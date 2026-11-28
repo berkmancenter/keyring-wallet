@@ -78,6 +78,30 @@ describe('HCP_COPY', () => {
     expect(HCP_COPY.MemoryNotSaved.source).toBe('PROPOSED')
   })
 
+  // C7: companion finding 6's copy for Approve (`07-approve`, Keyring's own lines), Agent list (`10-agent-list`), New
+  // memory (`03-new-memory`) and Revoke (`17-revoke`) and its after-states, verbatim, with each placeholder named.
+  it.each([
+    ['ApproveTitle', 'Connect "{{name}}"?'],
+    ['ApproveOwnTerminal', 'Only continue if you ran the command in your own terminal just now.'],
+    ['Approve', 'Approve'],
+    ['StatusConnectedUntil', 'Connected until {{time}}'],
+    ['StatusExpired', 'Expired'],
+    ['StatusRevoked', 'Revoked'],
+    ['NewMemoryTitle', 'Add a memory for "{{name}}"'],
+    ['NewMemoryField', 'What should it know?'],
+    ['NewMemorySave', 'Save'],
+    ['NewMemoryHelper', 'Saved as something you said.'],
+    ['RevokeTitle', 'Revoke "{{name}}"?'],
+    ['RevokeBody', "It stops at once. We'll tell it, and show you when it has heard."],
+    ['Revoke', 'Revoke'],
+    ['Keep', 'Keep'],
+    ['RevokeTelling', 'Revoked. Telling "{{name}}"…'],
+    ['RevokeTold', 'Revoked. "{{name}}" was told at {{time}}.'],
+    ['RevokeNotTold', 'Revoked. We couldn\'t tell "{{name}}". Anything it read stops being usable at {{time}}.'],
+  ] as const satisfies readonly (readonly [HcpCopyKey, string])[])('%s is finding 6’s English, verbatim', (key, en) => {
+    expect(HCP_COPY[key].en).toBe(en)
+  })
+
   it('"Revoked." alone is PROPOSED, names no one, and is the opening of the other notice lines in each language', () => {
     const line = HCP_COPY.RevokeNothingDisclosed
     expect(line.en).toBe('Revoked.')

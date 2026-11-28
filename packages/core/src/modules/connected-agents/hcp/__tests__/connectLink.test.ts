@@ -71,6 +71,19 @@ describe('readHcpConnectLink', () => {
     expect(readHcpConnectLink(link)).toBeUndefined()
   })
 
+  // C7, C1's QR: only version 0.1 of the hcp-connect flow is read, in the relative and the absolute form.
+  it('refuses another version of the hcp-connect flow, in either _type form', () => {
+    for (const version of ['0.2', '1.0', '0.10', '0']) {
+      for (const type of [
+        `/vti/flow/hcp-connect/${version}`,
+        `https://link.trustoverip.org/vti/flow/hcp-connect/${version}`,
+      ]) {
+        expect(readHcpConnectLink(`${BASE}_from=${CLIENT}&_id=${UUID}&_type=${type}`)).toBeUndefined()
+      }
+    }
+    expect(readHcpConnectLink(`${BASE}${ok}`)).toEqual({ clientVid: CLIENT, uuid: UUID, threadId: `urn:uuid:${UUID}` })
+  })
+
   /**
    * The absolute `_type` form with its first `n` characters percent-encoded: the same link, read to the same parts,
    * two bytes longer per escape. Every well-formed link has an even length (166 or 194 bytes, plus two per escape),

@@ -22,6 +22,7 @@ import {
   useHcpPorts,
   type HcpPorts,
 } from '../hooks'
+import { hcpStatus } from '../status'
 import { HcpConnectionStore } from '../store'
 import { HCP_ENTRIES_CREATE, HCP_GRANTS_REVOKE, type HcpConnection } from '../types'
 import { CLIENT_VID, GRANT, HELD_AT, hcpApproval, LINK, NUMBER, THREAD } from './fixtures/hcpApproval'
@@ -124,6 +125,35 @@ describe('useHcpConnections', () => {
     await waitFor(() => expect(result.current.loading).toBe(false))
     expect(order).toEqual(['reconcile', 'list'])
     expect(result.current.connections.map((c) => c.grantId)).toEqual([GRANT])
+  })
+
+  // C7, C2: the list shows the statuses "Expired" and "Revoked", so it lists those connections, each with its status.
+  it('lists an expired and a revoked connection beside a connected one (hcpStatus words each)', async () => {
+    const { store, wrapper } = setup()
+    const expired = connection({
+      id: 'did:example:expired',
+      grantId: `${GRANT}-e`,
+      expiresAt: new Date(NOW).toISOString(),
+    })
+    const revoked = connection({
+      id: 'did:example:revoked',
+      grantId: `${GRANT}-r`,
+      revokedAt: new Date(NOW - 1000).toISOString(),
+      notice: { state: 'telling' },
+    })
+    await store.put(connection())
+    await store.put(expired)
+    await store.put(revoked)
+    const { result } = renderHook(() => useHcpConnections(), { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    const byId = new Map(result.current.connections.map((c) => [c.id, hcpStatus(c, new Date(NOW)).key]))
+    expect(byId).toEqual(
+      new Map([
+        [CLIENT_VID, 'StatusConnectedUntil'],
+        ['did:example:expired', 'StatusExpired'],
+        ['did:example:revoked', 'StatusRevoked'],
+      ])
+    )
   })
 })
 
