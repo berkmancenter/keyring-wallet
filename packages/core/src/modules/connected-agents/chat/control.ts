@@ -216,6 +216,13 @@ interface ControlIntent extends Record<string, unknown> {
   roomId?: string
   writtenAt: string
   sentAt?: string
+  /**
+   * When the carrier refused it (`refused`, or `closedMediator`): a refusal spends the intent as a send does, so the
+   * repair never sends it again. Only an intent the carrier did not take (unreachable, paced, a crash) is resent.
+   */
+  refusedAt?: string
+  /** What refused it, with the code where one was given. */
+  refusal?: { result: 'refused' | 'closedMediator'; code?: string }
 }
 
 interface LastSent extends Record<string, unknown> {
@@ -453,8 +460,8 @@ export class AgentControl {
    * room B: each is its own intent (agent, type and room), written before the send and kept until the carrier takes
    * it, then sent again by {@link resendPending}. It keeps its first envelope `id` while it offers the same room the
    * same way, and every send of it, first or again, is stamped by the state rule (at least one second after the last
-   * room offer sent to that agent), so a resent offer is newer than the last one the agent applied. A refusal drops
-   * the intent and is returned: the room row records it (fb-P1c). Unreachable keeps it.
+   * room offer sent to that agent), so a resent offer is newer than the last one the agent applied. A refusal settles
+   * the intent, as for every type, and is returned: the room row records it (fb-P1c). Unreachable keeps it.
    */
   public async sendRoomOffer(id: string, offer: RoomOffer): Promise<ControlSendResult | ControlSendSkipped> {
     return this.sendWithIntent(
@@ -465,7 +472,7 @@ export class AgentControl {
         payload: { ...offer },
         roomId: offer.roomId,
       }),
-      { roomId: offer.roomId, stamped: true, dropOnRefusal: true }
+      { roomId: offer.roomId, stamped: true }
     )
   }
 
@@ -546,11 +553,8 @@ export class AgentControl {
       record: AgentConnection,
       existing: ControlIntent | undefined
     ) => Pick<ControlIntent, 'id' | 'payload' | 'grantDigest' | 'roomId'> | ControlSendSkipped,
-    /**
-     * `roomId`: one intent per room (a room offer). `stamped`: each send is stamped by the state rule. `dropOnRefusal`:
-     * a refusal drops the intent rather than keeping it to resend.
-     */
-    options: { roomId?: string; stamped?: boolean; dropOnRefusal?: boolean } = {}
+    /** `roomId`: one intent per room (a room offer). `stamped`: each send is stamped by the state rule. */
+    options: { roomId?: string; stamped?: boolean } = {}
   ): Promise<ControlSendResult | ControlSendSkipped> {
     const key = intentKey(id, envelopeBaseType(type), options.roomId)
     const prepared = await withKeyLock(`${RECORD_TYPE}|${INTENT}-write|${key}`, async () => {
@@ -579,12 +583,15 @@ export class AgentControl {
     const result = options.stamped
       ? await this.stamped(id, type, (at) => this.sendEnvelope(record, type, intent.payload, { id: intent.id, at }))
       : await this.sendEnvelope(record, type, intent.payload, { id: intent.id })
-    if (options.dropOnRefusal && (result.result === 'closedMediator' || result.result === 'refused')) {
+    if (result.result === 'closedMediator' || result.result === 'refused') {
+      // A refusal spends the intent: settled, never sent again by the repair. Kept, so a view can say it was refused.
+      const refusal = { result: result.result, ...(result.code ? { code: result.code } : {}) }
       await withKeyLock(`${RECORD_TYPE}|${INTENT}-write|${key}`, async () => {
         const now = await getKeyed<ControlIntent>(this.deps.agent, RECORD_TYPE, INTENT, key)
-        if (now?.id === intent.id) await deleteKeyed(this.deps.agent, RECORD_TYPE, INTENT, key)
+        if (now?.id === intent.id)
+          await putKeyed(this.deps.agent, RECORD_TYPE, INTENT, key, { ...now, refusedAt: iso(this.now), refusal })
       })
-      this.deps.agent.config.logger.info(`${LOG_PREFIX} ${type} to ${id} refused (${result.result}); dropped`)
+      this.deps.agent.config.logger.info(`${LOG_PREFIX} ${type} to ${id} refused (${result.result}); settled`)
       return result
     }
     if (result.result === 'sent') {
@@ -602,14 +609,15 @@ export class AgentControl {
 
   /**
    * The repair: send again every intent the carrier has not taken (a crash between the intent and the send, or a send
-   * that was not `sent`). A grant intent whose grant was re-issued since sends the current grant instead. An intent
-   * whose record is gone is dropped. Must run at app start (`services.reconcile`, after `reconcileAgents`).
+   * answered unreachable or paced). A refused intent is settled and never resent: a refusal spends it. A grant intent
+   * whose grant was re-issued since sends the current grant instead. An intent whose record is gone is dropped. Must
+   * run at app start (`services.reconcile`, after `reconcileAgents`).
    */
   public async resendPending(): Promise<{ sent: string[]; pending: string[]; dropped: string[] }> {
     const outcome = { sent: [] as string[], pending: [] as string[], dropped: [] as string[] }
     const intents = await listKeyed<ControlIntent>(this.deps.agent, RECORD_TYPE, INTENT)
     for (const intent of intents) {
-      if (intent.sentAt) continue
+      if (intent.sentAt || intent.refusedAt) continue
       const label = `${intent.agentId} ${intent.type}`
       const base = envelopeBaseType(intent.type)
       let result: ControlSendResult | ControlSendSkipped
@@ -628,8 +636,8 @@ export class AgentControl {
       if (result.result === 'noRecord' || result.result === 'noGrant' || result.result === 'notActive') {
         await deleteKeyed(this.deps.agent, RECORD_TYPE, INTENT, intentKey(intent.agentId, base, intent.roomId))
         outcome.dropped.push(label)
-      } else if (base === BASE.roomOffer && (result.result === 'closedMediator' || result.result === 'refused')) {
-        // sendRoomOffer dropped it: a refused offer is the room row's to record (fb-P1c), not sent again.
+      } else if (result.result === 'closedMediator' || result.result === 'refused') {
+        // Refused on this resend: settled, so it leaves the repair (the room row records a refused offer, fb-P1c).
         outcome.dropped.push(label)
       } else if (result.result === 'sent') outcome.sent.push(label)
       else outcome.pending.push(label)

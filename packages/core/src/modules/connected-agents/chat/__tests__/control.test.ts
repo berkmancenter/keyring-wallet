@@ -400,6 +400,41 @@ describe('the intent before an irreversible send', () => {
     expect(await t.control.intentFor(record.id, ENVELOPE_TYPE.vdcGrant)).toBeUndefined()
   })
 
+  it('a refusal spends the intent: a refused grant or revoked message is never sent again by the repair', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    t.answerWith(async () => ({ result: 'refused', code: 'policy' }))
+    expect(await t.control.sendVdcGrant(t.record.id)).toMatchObject({ result: 'refused' })
+    await t.store.update(t.record.id, (r) => ({ ...r, state: 'revoking' }))
+    t.answerWith(async () => ({ result: 'closedMediator', refused: 'send' }) as CarrierResult)
+    await t.control.tellAgent({ id: t.record.id })
+    expect(t.sent).toHaveLength(2)
+    expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.vdcGrant)).toMatchObject({
+      refusedAt: expect.any(String),
+      refusal: { result: 'refused', code: 'policy' },
+    })
+    expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.revoked)).toMatchObject({
+      refusal: { result: 'closedMediator' },
+    })
+    // Every app start runs the repair; a refused intent is not among what it sends.
+    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
+    for (let start = 0; start < 3; start++)
+      expect(await t.control.resendPending()).toEqual({ sent: [], pending: [], dropped: [] })
+    expect(t.sent).toHaveLength(2)
+  })
+
+  it('CONTROL: an unreachable grant is kept and resent by the repair, once', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    t.answerWith(async () => ({ result: 'unreachable', reason: 'transport' }))
+    await t.control.sendVdcGrant(t.record.id)
+    expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.vdcGrant)).not.toHaveProperty('refusedAt')
+    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
+    expect((await t.control.resendPending()).sent).toEqual([`${t.record.id} ${ENVELOPE_TYPE.vdcGrant}`])
+    expect(await t.control.resendPending()).toEqual({ sent: [], pending: [], dropped: [] })
+    expect(t.sent).toHaveLength(2)
+  })
+
   it('control: a record with no grant has nothing to send', async () => {
     const t = setup()
     await t.store.put(t.record)
@@ -507,12 +542,15 @@ describe('the room offer: one intent per room, resent newer than the last applie
     expect(Date.parse(changed.issuedAt) - Date.parse(same.issuedAt)).toBe(1000)
   })
 
-  it('a refused offer is dropped and returned, never resent; CONTROL: an unreachable one is kept', async () => {
+  it('a refused offer is settled and returned, never resent; CONTROL: an unreachable one is kept', async () => {
     const t = setup()
     await connectedWithGrant(t)
     t.answerWith(async () => ({ result: 'refused', code: 'room.closed' }))
     expect(await t.control.sendRoomOffer(t.record.id, roomA)).toMatchObject({ result: 'refused', code: 'room.closed' })
-    expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.roomOffer, roomA.roomId)).toBeUndefined()
+    expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.roomOffer, roomA.roomId)).toMatchObject({
+      refusedAt: expect.any(String),
+      refusal: { result: 'refused', code: 'room.closed' },
+    })
     t.answerWith(async () => ({ result: 'unreachable', reason: 'transport' }))
     expect(await t.control.sendRoomOffer(t.record.id, roomB)).toMatchObject({ result: 'unreachable' })
     expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.roomOffer, roomB.roomId)).toBeDefined()
@@ -521,14 +559,18 @@ describe('the room offer: one intent per room, resent newer than the last applie
     expect(t.sent.map((s) => body(s.plaintext).payload.roomId)).toEqual([roomA.roomId, roomB.roomId, roomB.roomId])
   })
 
-  it('a resend refused by a closed mediator is dropped by the repair', async () => {
+  it('a resend refused by a closed mediator is settled by the repair, and leaves it', async () => {
     const t = setup()
     await connectedWithGrant(t)
     t.answerWith(async () => ({ result: 'paced', retryAt: t.now() + 30_000, retryAfterMs: 30_000 }))
     await t.control.sendRoomOffer(t.record.id, roomA)
     t.answerWith(async () => ({ result: 'closedMediator', refused: 'send' }) as CarrierResult)
     expect(await t.control.resendPending()).toEqual({ sent: [], pending: [], dropped: [label(t)] })
-    expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.roomOffer, roomA.roomId)).toBeUndefined()
+    expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.roomOffer, roomA.roomId)).toMatchObject({
+      refusal: { result: 'closedMediator' },
+    })
+    expect(await t.control.resendPending()).toEqual({ sent: [], pending: [], dropped: [] })
+    expect(t.sent).toHaveLength(2)
   })
 })
 
