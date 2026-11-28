@@ -67,7 +67,8 @@ describe('hcpStatus', () => {
     expect(hcpText('RevokeNothingDisclosed', 'en')).toBe('Revoked.')
   })
 
-  // C7: each state of an agent's row and details, worded through the copy, is finding 6's line for it.
+  // C7: each state of an agent's row and details, worded through the copy, is finding 6's line for it, and the
+  // PROPOSED "Revoked." alone for nothing disclosed.
   it('each state reads as finding 6’s line: connected, expired, revoked telling, told, not told and nothing disclosed', () => {
     const words = (c: HcpConnection, now: Date) => {
       const s = hcpStatus(c, now)

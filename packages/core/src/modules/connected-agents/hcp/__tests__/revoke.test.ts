@@ -169,7 +169,7 @@ describe('revokeHcpGrant', () => {
   // grants/revoke (a VTA refusal is the refusal path above), and then reads Revoked, Telling, not Expired. Its control
   // is the revoke of a grant still connected, above.
   it('an expired grant not yet revoked is revoked: grants/revoke is sent, and it then reads revoked, telling', async () => {
-    const expired = connection({ expiresAt: iso(REVOKED_AT - HOUR) })
+    const expired = connection({ approvedAt: iso(REVOKED_AT - 5 * HOUR), expiresAt: iso(REVOKED_AT - HOUR) })
     const { deps, store, task } = await setup(expired)
     expect(hcpStatus(expired, new Date(REVOKED_AT))).toEqual({ key: 'StatusExpired' })
     const result = await revokeHcpGrant(deps, CLIENT_VID)
@@ -392,7 +392,14 @@ describe('pollHcpNotice: the summary read by our grant', () => {
         grants: [{ grantId: GRANT, status: 'expired' }],
       },
     ])
-    const after = await noticeAfter(value)
+    // A 4-hour grant that expired an hour before the revoke, so the VTA lists it expired.
+    const expiredThenRevoked = connection({
+      approvedAt: iso(REVOKED_AT - 5 * HOUR),
+      expiresAt: iso(REVOKED_AT - HOUR),
+      revokedAt: iso(REVOKED_AT),
+      notice: { state: 'telling' },
+    })
+    const after = await noticeAfter(value, expiredThenRevoked)
     expect(after?.notice).toEqual({ state: 'told', at: iso(REVOKED_AT + 4 * SECOND) })
     expect(after && hcpStatus(after, new Date(at))).toEqual({
       key: 'StatusRevoked',

@@ -130,14 +130,20 @@ describe('useHcpConnections', () => {
   // C7, C2: the list shows the statuses "Expired" and "Revoked", so it lists those connections, each with its status.
   it('lists an expired and a revoked connection beside a connected one (hcpStatus words each)', async () => {
     const { store, wrapper } = setup()
+    const fiveHoursBefore = new Date(NOW - 5 * 3600 * 1000).toISOString()
+    // A 4-hour grant approved five hours ago, so it expired an hour ago.
     const expired = connection({
       id: 'did:example:expired',
-      grantId: `${GRANT}-e`,
-      expiresAt: new Date(NOW).toISOString(),
+      grantId: 'urn:uuid:6c1e7f2a-8b3d-4e5f-9a0b-1c2d3e4f5a6b',
+      approvedAt: fiveHoursBefore,
+      expiresAt: new Date(NOW - 3600 * 1000).toISOString(),
     })
     const revoked = connection({
       id: 'did:example:revoked',
-      grantId: `${GRANT}-r`,
+      grantId: 'urn:uuid:7d2f8a3b-9c4e-4f60-8b1c-2d3e4f5a6b7c',
+      // Approved two hours ago, revoked a second ago, two hours before it would have expired.
+      approvedAt: new Date(NOW - 2 * 3600 * 1000).toISOString(),
+      expiresAt: new Date(NOW + 2 * 3600 * 1000).toISOString(),
       revokedAt: new Date(NOW - 1000).toISOString(),
       notice: { state: 'telling' },
     })
