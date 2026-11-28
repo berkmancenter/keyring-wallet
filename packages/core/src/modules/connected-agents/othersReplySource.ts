@@ -9,7 +9,7 @@
  *   plugin's release checklist (§3.13, D16). The date must be a real calendar date; it is not range-checked against
  *   today, so this module's answer does not depend on the clock.
  *
- * The release gate (fb-P1h) reads this, not a free-text status, and is written the strict way round: a locale passes
+ * The release gate (fb-P1h, not built yet) is to read this, not a free-text status, and is written the strict way round: a locale passes
  * only on a value recognised as approved for it. A typo, an empty string, a missing locale, the plan arm on a
  * translation, and any shape not listed above all fail.
  *

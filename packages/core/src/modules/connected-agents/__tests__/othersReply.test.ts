@@ -77,6 +77,8 @@ describe('the others-reply vectors', () => {
     // an arm on the wrong locale: the plan is en's source alone, and en is the source, not a reviewed translation
     expect(othersReplyApproved('fr', 'plan §3.13')).toBe(false)
     expect(othersReplyApproved('en', reviewed)).toBe(false)
+    expect(othersReplyApproved('pt-br', 'plan §3.13')).toBe(false)
+    expect(othersReplyApproved('pt-br', 'PROPOSED')).toBe(false)
     // a locale the vectors do not carry, or a different spelling of one, never passes
     for (const locale of ['de', 'pt-BR', 'FR', ''])
       expect([locale, othersReplyApproved(locale, reviewed)]).toEqual([locale, false])
