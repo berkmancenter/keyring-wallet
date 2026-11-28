@@ -467,6 +467,8 @@ def main_vdc():
     altered = json.loads(json.dumps(grant))
     altered["credentialSubject"]["delegation"]["scope"].append("keyring.agent.room-present")
     other_grant = signed_vc("ownerPersona", grant_claims(delegation={"scope": ["keyring.agent.chat"]}), GRANT_FROM)
+    two_defects = signed_vc("otherPersona", grant_claims(issuer="otherPersona"), GRANT_FROM)
+    two_defects["credentialSubject"]["delegation"]["scope"].append("keyring.agent.room-present")
     accepts_other = signed_vc("agentDid", {
         **{k: v for k, v in acceptance.items() if k != "proof"},
         "credentialSubject": {"id": VDC_DIDS["ownerPersona"],
@@ -490,6 +492,9 @@ def main_vdc():
          "reason": "grant-proof"},
         {"name": "an acceptance of another grant", "role": "acceptance", "credential": accepts_other,
          "reason": "accepts-other-grant"},
+        {"name": "two defects, pinning the order: issued by another persona AND altered after signing; the proofs "
+                 "are checked last, so the reason is wrong-issuer", "role": "grant", "credential": two_defects,
+         "reason": "wrong-issuer"},
     ]
     out = {
         "description": "The owner's VDC grant to a paired agent and the agent's acceptance, with what a receiver "
@@ -498,6 +503,9 @@ def main_vdc():
                        "Reasons are vdc.ts's VdcProblem names.",
         "version": 1,
         "rules": {
+            "order": "shape, issuer, subject, validity, digest, then the proofs (keyring-wallet vdc.ts's "
+                     "verifyVdcPair order): each check before the proofs only refuses, so nothing is believed "
+                     "unverified",
             "digest": "accepts = multibase base58btc of the sha2-256 multihash (0x12 0x20) of the JCS of the grant "
                       "without proof; compared as decoded bytes",
             "grant": "issuer = ownerPersonaDid, credentialSubject.id = agentDid, at most 7 days, a non-empty scope, "
