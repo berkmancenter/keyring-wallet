@@ -37,6 +37,10 @@ import {
   type MemoryPort,
 } from './memories'
 import { reconcileAgents, removeAgentEntries, type RevokeDeps, type RevokeVta } from './revoke'
+import { addAgentToRoom, type RoomAddPorts, type RoomAgentsPort, settleRoomAdds } from './rooms/addToRoom'
+import { roomRecordAgentsSetting } from './rooms/communitySetting'
+import { KeyedRoomAddIntentStore } from './rooms/roomIntent'
+import { roomContextsOf } from './status'
 import { AgentConnectionStore, KeyedLockoutStore, KeyedSpentRequestStore } from './store'
 import type { AgentConnection } from './types'
 import type { VdcSignPort } from './vdc'
@@ -48,8 +52,8 @@ export interface VtaSession {
   getState(): { managerDid?: string }
 }
 
-/** The personas this phone holds (`VtiIdentityStore.listPersonas`). */
-export type PersonaSource = () => Promise<{ did: string; vtaDid?: string; label?: string }[]>
+/** The personas this phone holds (`VtiIdentityStore.listPersonas`); `contextId` is the VTA context its keys are in. */
+export type PersonaSource = () => Promise<{ did: string; vtaDid?: string; label?: string; contextId?: string }[]>
 
 /**
  * The phone's administrator signer for `deviceEnrol` (`identify` for `authentication`, the grant for `assertionMethod`,
@@ -154,7 +158,36 @@ export function connectedAgentsServices(
     connections,
     vdcSign,
     revokeEntry: revokeEntryPort(revokeVta),
+    // The rooms' persona contexts are allowed on the entry: Restore never narrows them away (fb-P1c).
+    roomContextsOf,
   })
+  // P1's room add (backlog 3, fb-P1c). Its offer and grant go through the chat's control, which the root builds after
+  // these services and binds here (an effect, so the root's opening reconcile may run before it: its settle step then
+  // waits for the next reconcile); with none bound the add writes nothing and answers `unreachable`.
+  let control: RoomAddPorts['control'] | undefined
+  const roomIntents = new KeyedRoomAddIntentStore(agent)
+  // Ruling 7's interim: the room-record member `agents`. No listing Keyring reads carries it yet, so every room reads
+  // `notStated` until a community sets it.
+  const communitySetting: RoomAddPorts['communitySetting'] = async () => roomRecordAgentsSetting(undefined)
+  // The persona store's context for the persona (as `personaForCommunity` reads it for polls).
+  const personaContextOf: RoomAddPorts['personaContextOf'] = async (personaDid) =>
+    (await personas()).find((p) => p.did === personaDid)?.contextId
+  const roomPorts = (bound: RoomAddPorts['control']): RoomAddPorts => ({
+    clock,
+    access,
+    connections,
+    vdcSign,
+    intents: roomIntents,
+    control: bound,
+    communitySetting,
+    personaContextOf,
+  })
+  const rooms: RoomAgentsPort = {
+    add: (input) =>
+      control ? addAgentToRoom(roomPorts(control), input) : Promise.resolve({ ok: false, code: 'unreachable' }),
+    communitySetting,
+    personaContextOf,
+  }
   // Step 7.16's delete (#1090). The delete is sent with `waitForConsent: false`; `approvalRules.test.ts` scans only
   // `trust-tasks/module`, so `services.test.ts` checks it.
   const deletePorts: DeleteMemoryPorts = {
@@ -213,6 +246,10 @@ export function connectedAgentsServices(
   const reconcileOnce = async () => {
     await step(async () => (await driverFor(() => undefined)).reconcilePairing())
     await step(() => reconcileAgents(revokeDeps))
+    // The room adds a crash cut short (fb-P1c's repair, `settleRoomAdds`), right after `reconcileAgents`. Only with the
+    // chat's control bound: it sends the offer, so without it the intents wait for the next reconcile.
+    const bound = control
+    if (bound) await step(() => settleRoomAdds(roomPorts(bound)))
     // Only with the HCP ports, which the root builds only with `isHcpEnabled()`: no HCP port, no HCP step.
     if (hcp) {
       await step(() =>
@@ -231,7 +268,14 @@ export function connectedAgentsServices(
       records = await connections.list()
       lastReads = await readAgentEntries(access, records)
     })
-    await step(() => reissueDueGrants({ clock, vdcSign, connections }, records, lastReads))
+    await step(async () => {
+      const { reissued } = await reissueDueGrants({ clock, vdcSign, connections }, records, lastReads)
+      // A re-issued grant is sent to its agent (control.ts: "after each re-issue"), so fb-P1c's `vdc` repair ends with
+      // the agent holding the grant that names room-present. Without the chat's control it waits in the record, and
+      // the next connect's send carries it.
+      const sender = control
+      if (sender) for (const id of reissued) await sender.sendVdcGrant(id).catch(() => undefined)
+    })
   }
   // One reconcile at a time: one asked while another runs joins it, so the root's opening reconcile and a list's own
   // never run the same repairs side by side (`reconcileHcpApprovals` sends each revoke once per run).
@@ -276,6 +320,13 @@ export function connectedAgentsServices(
     actions,
     revokeDeps,
     driver: (onState) => driverFor(onState),
+    rooms,
+    bindControl: (next) => {
+      control = next
+      return () => {
+        if (control === next) control = undefined
+      }
+    },
   }
 
   function driverFor(onState: Parameters<typeof AgentConnectDriver.create>[1]) {

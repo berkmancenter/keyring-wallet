@@ -81,6 +81,12 @@ const Mounted: React.FC<{ children: React.ReactNode; noVta?: React.ReactNode }> 
     return () => chat.stop()
   }, [chat])
 
+  // P1's room add sends its offer and grant through the chat's control (backlog 3, fb-P1c): bound while both live.
+  useEffect(() => {
+    if (!chat || !built) return undefined
+    return built.services.bindControl?.(chat.control)
+  }, [chat, built])
+
   // No services without an administered VTA. A screen that asked for `noVta` says so (the 7.11 walk found the agent
   // screens blank); the rest (the Contacts rows) draw nothing, as before. Not while the app's agent is still starting:
   // that is a wait, not a missing VTA.
