@@ -10,6 +10,7 @@ import path from 'path'
 import en from '../../../localization/en/en.json'
 import fr from '../../../localization/fr/fr.json'
 import ptBr from '../../../localization/pt-br/pt-br.json'
+import { OTHERS_REPLY_PLAN_SOURCE, othersReplyApproved, othersReplySourceArm } from '../othersReplySource'
 import { SETTLED_ELSEWHERE } from '../proposedCopy'
 import vectors from '../vectors/others-reply.json'
 
@@ -28,6 +29,7 @@ const KEYRING: Record<Locale, string | undefined> = {
 const drift = (vector: Record<Locale, string>, copy: Record<Locale, string | undefined>) =>
   LOCALES.filter((locale) => copy[locale] !== vector[locale])
 
+// Six levels up from __tests__: connected-agents, modules, src, core, packages, then the repository root.
 const PLAN = readFileSync(path.resolve(__dirname, '../../../../../../docs/plans/agent-connect-plan.md'), 'utf8')
 /** §3.13's table row for a locale: `| fr | "…" |`. */
 const planRow = (locale: Locale) => {
@@ -37,10 +39,59 @@ const planRow = (locale: Locale) => {
 }
 
 describe('the others-reply vectors', () => {
-  it('carry the three locales Keyring is localized in, and their review status', () => {
+  it('carry the three locales Keyring is localized in, and a source for each, at version 2', () => {
     expect(Object.keys(vectors).filter((key) => (LOCALES as readonly string[]).includes(key))).toEqual([...LOCALES])
-    expect(vectors.status).toBe('fr and pt-br drafts, not reviewed (D16)')
     for (const locale of LOCALES) expect(vectors[locale]).toMatch(/\S/)
+    expect(vectors.version).toBe(2)
+    expect(Object.keys(vectors.source)).toEqual([...LOCALES])
+    // one place for the review state: no free-text status beside source
+    expect('status' in vectors).toBe(false)
+  })
+
+  it('name the plan as the source of en, and fr and pt-br as PROPOSED until the plan owner approves them (D16)', () => {
+    // A tripwire: a reviewed date is set only on the plan owner's word, and this test changes with it.
+    expect(vectors.source).toEqual({ en: OTHERS_REPLY_PLAN_SOURCE, fr: 'PROPOSED', 'pt-br': 'PROPOSED' })
+    expect(LOCALES.filter((locale) => !othersReplyApproved(locale, vectors.source[locale]))).toEqual(['fr', 'pt-br'])
+  })
+
+  it('a source is one of three arms, and only the arm approved for its locale passes', () => {
+    const reviewed = { reviewed: '2026-12-01' }
+    expect(othersReplySourceArm('plan §3.13')).toBe('plan')
+    expect(othersReplySourceArm('PROPOSED')).toBe('proposed')
+    expect(othersReplySourceArm(reviewed)).toBe('reviewed')
+    expect(othersReplyApproved('en', 'plan §3.13')).toBe(true)
+    expect(othersReplyApproved('fr', reviewed)).toBe(true)
+    expect(othersReplyApproved('pt-br', reviewed)).toBe(true)
+    expect(othersReplyApproved('fr', 'PROPOSED')).toBe(false)
+    expect(othersReplyApproved('en', 'PROPOSED')).toBe(false)
+    // an arm on the wrong locale: the plan is en's source alone, and en is the source, not a reviewed translation
+    expect(othersReplyApproved('fr', 'plan §3.13')).toBe(false)
+    expect(othersReplyApproved('en', reviewed)).toBe(false)
+  })
+
+  it('control: a value that is none of the arms is no arm, and fails for every locale', () => {
+    // control: a typo, an empty or missing value, and shapes nobody listed are refused, not read as approved
+    const neither: unknown[] = [
+      'PROPOSD',
+      '',
+      'plan §3.14',
+      undefined,
+      null,
+      42,
+      ['PROPOSED'],
+      {},
+      { reviewed: 'yes' },
+      { reviewed: '2026-02-30' },
+      { reviewed: '2026-12-01T00:00:00Z' },
+      { reviewed: 20261201 },
+      { reviewed: '2026-12-01', by: 'someone' },
+      { Reviewed: '2026-12-01' },
+    ]
+    for (const value of neither) {
+      expect([value, othersReplySourceArm(value)]).toEqual([value, undefined])
+      for (const locale of LOCALES)
+        expect([locale, value, othersReplyApproved(locale, value)]).toEqual([locale, value, false])
+    }
   })
 
   it("are §3.13's table, word for word", () => {
