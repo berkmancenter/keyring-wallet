@@ -148,6 +148,23 @@ describe('reporting the version in use', () => {
   })
 })
 
+describe('listAclChecked: the access list and whether it is only part of it', () => {
+  it('says partial for 0.1/0.2 truncated and for a 0.3 nextCursor; CONTROL: a whole list is not partial', async () => {
+    const entries = [{ subject: PHONE, role: 'admin' }]
+    for (const [answer, partial] of [
+      [{ entries, truncated: true }, true],
+      [{ entries, nextCursor: 'c2' }, true],
+      [{ entries, truncated: false }, false],
+      [{ entries }, false],
+    ] as const) {
+      const { vta } = agentServing(V01, () => answer)
+      await expect(vta.listAclChecked()).resolves.toEqual({ entries, partial })
+      // listAcl answers the same entries, as before.
+      await expect(vta.listAcl()).resolves.toEqual(entries)
+    }
+  })
+})
+
 describe('the access list, against an agent that serves only 0.1 (v0.52.0 to 0d3f268e)', () => {
   it('asks list in 0.4, then 0.3, 0.2 and 0.1, and asks 0.1 straight away the next time', async () => {
     const { vta, sent } = agentServing(V01, () => ({ entries: [{ subject: PHONE, role: 'admin' }], truncated: false }))
