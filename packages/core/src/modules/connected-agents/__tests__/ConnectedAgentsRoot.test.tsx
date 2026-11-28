@@ -1,14 +1,20 @@
 /**
  * `ConnectedAgentsRoot` (backlog 2, fb-W1): nothing with the flag off or with no administered VTA; with both, the
- * services for that VTA, mounted, reconciled once; the HCP ports only with `isHcpEnabled()`.
+ * services for that VTA, mounted, reconciled once; the HCP ports only with `isHcpEnabled()`. The agent chat (backlog
+ * 3, fb-C5): built and mounted only with the flag and the build both on, started, and stopped on unmount.
  */
 import type { Agent } from '@credo-ts/core'
 import { act, render } from '@testing-library/react-native'
 import React from 'react'
 import { Text } from 'react-native'
+import Config from 'react-native-config'
 
 import { memoryGenericRecords } from '../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
 import { setAgentConnectEnabled } from '../agentConnectFlag'
+import { AgentChatCarrier } from '../chat/carrier'
+import { AgentControl } from '../chat/control'
+import { createAgentChat } from '../chat/mountChat'
+import { type AgentChatService, useAgentChatService } from '../chat/useAgentChat'
 import { useConnectedAgentsServices, type ConnectedAgentsServices } from '../ConnectedAgentsProvider'
 import { administeredVtaDid, ConnectedAgentsRoot } from '../ConnectedAgentsRoot'
 import { setHcpEnabled } from '../hcp/hcpFlag'
@@ -75,7 +81,24 @@ jest.mock('../hcp/hooks', () => {
   return { ...actual, hcpPorts: jest.fn(actual.hcpPorts) }
 })
 
+// fb-C5: the chat's builder and the two constructors it calls, spied, each still the real thing.
+jest.mock('../chat/mountChat', () => {
+  const actual = jest.requireActual('../chat/mountChat')
+  return { ...actual, createAgentChat: jest.fn(actual.createAgentChat) }
+})
+jest.mock('../chat/carrier', () => {
+  const actual = jest.requireActual('../chat/carrier')
+  return { ...actual, AgentChatCarrier: jest.fn((deps) => new actual.AgentChatCarrier(deps)) }
+})
+jest.mock('../chat/control', () => {
+  const actual = jest.requireActual('../chat/control')
+  return { ...actual, AgentControl: jest.fn((deps) => new actual.AgentControl(deps)) }
+})
+
 const built = connectedAgentsServices as jest.MockedFunction<typeof connectedAgentsServices>
+const builtChat = createAgentChat as jest.MockedFunction<typeof createAgentChat>
+const carrierMade = AgentChatCarrier as unknown as jest.Mock
+const controlMade = AgentControl as unknown as jest.Mock
 const builtHcp = hcpPorts as jest.MockedFunction<typeof hcpPorts>
 
 const agent = () =>
@@ -84,9 +107,10 @@ const agent = () =>
     kms: { randomBytes: ({ length }: { length: number }) => new Uint8Array(length).fill(7) },
   }) as unknown as Agent
 
-let seen: { services?: ConnectedAgentsServices; hcp?: unknown; hcpError?: string } = {}
+let seen: { services?: ConnectedAgentsServices; chat?: AgentChatService; hcp?: unknown; hcpError?: string } = {}
 const Child: React.FC = () => {
   seen.services = useConnectedAgentsServices()
+  seen.chat = useAgentChatService()
   return <Text>the agent screens</Text>
 }
 const HcpChild: React.FC = () => {
@@ -124,12 +148,18 @@ beforeEach(() => {
   mockReconciled.length = 0
   built.mockClear()
   builtHcp.mockClear()
+  builtChat.mockClear()
+  carrierMade.mockClear()
+  controlMade.mockClear()
   mockAgent.current = agent()
   mockVta.link = { kind: 'linked', vtaDid: VTA }
 })
 afterEach(() => {
+  // The build first: with it off, the switch's setter does nothing, and the flag would stay on into the next test.
+  Config.KEYRING_AGENT_CONNECT_BUILD = '1'
   setHcpEnabled(false)
   setAgentConnectEnabled(false)
+  jest.restoreAllMocks()
 })
 
 describe('administeredVtaDid', () => {
@@ -205,5 +235,74 @@ describe('ConnectedAgentsRoot', () => {
     const ports = builtHcp.mock.results[0].value
     expect(built.mock.calls[0][5]).toBe(ports)
     expect(seen.hcp).toBe(ports)
+  })
+})
+
+describe('the agent chat (fb-C5)', () => {
+  it('with the flag and the build on, the chat is built once and mounted: useAgentChatService returns it', async () => {
+    setAgentConnectEnabled(true)
+    root()
+    await act(async () => undefined)
+    expect(builtChat).toHaveBeenCalledTimes(1)
+    expect(seen.chat).toBe(builtChat.mock.results[0].value.chat)
+    expect(carrierMade).toHaveBeenCalledTimes(1)
+    expect(controlMade).toHaveBeenCalledTimes(1)
+    const [deps] = builtChat.mock.calls[0]
+    expect(deps.agent).toBe(mockAgent.current)
+  })
+
+  it('CONTROL: with the flag off, nothing of the chat is built and no service is mounted', () => {
+    root()
+    expect(builtChat).not.toHaveBeenCalled()
+    expect(carrierMade).not.toHaveBeenCalled()
+    expect(controlMade).not.toHaveBeenCalled()
+  })
+
+  it('CONTROL: with the flag on but the build off (a store build), nothing of the chat is built either', () => {
+    setAgentConnectEnabled(true)
+    Config.KEYRING_AGENT_CONNECT_BUILD = '0'
+    root()
+    expect(builtChat).not.toHaveBeenCalled()
+    expect(carrierMade).not.toHaveBeenCalled()
+    expect(controlMade).not.toHaveBeenCalled()
+    expect(seen.chat).toBeUndefined()
+  })
+
+  it('starts it once mounted; an unmount stops the chat, then the control; a second mount builds a fresh pair', async () => {
+    setAgentConnectEnabled(true)
+    const order: string[] = []
+    const start = jest.spyOn(jest.requireActual('../chat/useAgentChat').AgentChatService.prototype, 'start')
+    jest
+      .spyOn(jest.requireActual('../chat/useAgentChat').AgentChatService.prototype, 'stop')
+      .mockImplementation(() => void order.push('chat.stop'))
+    jest
+      .spyOn(jest.requireActual('../chat/control').AgentControl.prototype, 'stop')
+      .mockImplementation(() => void order.push('control.stop'))
+    const first = root()
+    await act(async () => undefined)
+    expect(start).toHaveBeenCalledTimes(1)
+    first.unmount()
+    expect(order).toEqual(['chat.stop', 'control.stop'])
+
+    root()
+    await act(async () => undefined)
+    expect(builtChat).toHaveBeenCalledTimes(2)
+    expect(builtChat.mock.results[1].value).not.toBe(builtChat.mock.results[0].value)
+    expect(controlMade).toHaveBeenCalledTimes(2)
+  })
+
+  it('CONTROL: a re-render without an unmount builds nothing new and stops nothing', async () => {
+    setAgentConnectEnabled(true)
+    const stop = jest.spyOn(jest.requireActual('../chat/useAgentChat').AgentChatService.prototype, 'stop')
+    const view = root()
+    await act(async () => undefined)
+    view.rerender(
+      <ConnectedAgentsRoot>
+        <Child />
+      </ConnectedAgentsRoot>
+    )
+    await act(async () => undefined)
+    expect(builtChat).toHaveBeenCalledTimes(1)
+    expect(stop).not.toHaveBeenCalled()
   })
 })
