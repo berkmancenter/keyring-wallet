@@ -24,6 +24,7 @@
  */
 import { useAgent } from '@bifold/react-hooks'
 import React, { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { vtaAgent, type VtaAgentState } from '../trust-tasks/module/vtaAgent'
 import { GenericRecordsIdentityStore } from '../trust-tasks/module/VtiIdentityStore'
@@ -32,7 +33,7 @@ import { isAgentConnectEnabled } from './agentConnectFlag'
 import { chatIdentityKms } from './chat/chatIdentity'
 import { createAgentChat } from './chat/mountChat'
 import { AgentChatProvider, chatModuleEvents } from './chat/useAgentChat'
-import { ConnectedAgentsProvider } from './ConnectedAgentsProvider'
+import { ConnectedAgentsProvider, useSettingsLocale } from './ConnectedAgentsProvider'
 import { isHcpEnabled } from './hcp/hcpFlag'
 import { HcpPortsProvider, hcpPorts } from './hcp/hooks'
 import { connectedAgentsServices } from './services'
@@ -86,6 +87,10 @@ const Mounted: React.FC<{ children: React.ReactNode; noVta?: React.ReactNode }> 
     if (!chat || !built) return undefined
     return built.services.bindControl?.(chat.control)
   }, [chat, built])
+
+  // fb-P1e: an app-language change sends the settings again in that locale (behind the P1 switch).
+  const { i18n } = useTranslation()
+  useSettingsLocale(built?.services, i18n?.language)
 
   // No services without an administered VTA. A screen that asked for `noVta` says so (the 7.11 walk found the agent
   // screens blank); the rest (the Contacts rows) draw nothing, as before. Not while the app's agent is still starting:

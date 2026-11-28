@@ -26,6 +26,7 @@ import {
   type ControlReceipt,
   LIVENESS_WINDOW_MS,
   type LiveAgentConnection,
+  settingsLocaleOf,
   VDC_ACCEPTANCE_TYPE,
 } from '../control'
 import {
@@ -874,5 +875,92 @@ describe('receiving', () => {
       result: 'noRecord',
       chatDid: t.keyring.did,
     })
+  })
+})
+
+// fb-P1e: the settings go through an intent per agent, which holds the newest payload and is resent until it is sent.
+describe('settings with an intent (fb-P1e)', () => {
+  it('an Off sent while the agent is unreachable keeps its intent, and the repair sends it after the On', async () => {
+    const t = setup()
+    await connectedWithGrant(t, { answersOthers: true })
+    await t.control.sendSettings(t.record.id, { locale: 'fr' })
+    // control: an On delivered at once leaves its intent sent, so the repair has nothing to send.
+    expect((await t.control.intentFor(t.record.id, ENVELOPE_TYPE.settings))?.sentAt).toEqual(expect.any(String))
+    expect(await t.control.resendPending()).toEqual({ sent: [], pending: [], dropped: [] })
+
+    t.answerWith(async () => ({ result: 'unreachable', reason: 'transport' }))
+    await t.store.update(t.record.id, (r) => ({ ...r, answersOthers: false }))
+    t.advance(200)
+    await t.control.sendSettings(t.record.id)
+    const off = await t.control.intentFor(t.record.id, ENVELOPE_TYPE.settings)
+    expect(off?.payload).toEqual({ answersOthers: false, locale: 'fr', handle: t.record.handle })
+    expect(off?.sentAt).toBeUndefined()
+
+    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
+    t.advance(5 * MINUTE)
+    expect((await t.control.resendPending()).sent).toEqual([`${t.record.id} ${ENVELOPE_TYPE.settings}`])
+    const [on, lost, resent] = t.sent.map((s) => body(s.plaintext))
+    expect(resent.id).toBe(lost.id)
+    expect(resent.payload.answersOthers).toBe(false)
+    expect(Date.parse(resent.issuedAt)).toBeGreaterThan(Date.parse(on.issuedAt))
+    // The agent, which applied the On, applies the resent Off: it is newer state.
+    const agentSeen = new MemorySeenIdStore()
+    await agentSeen.markApplied(t.theAgent.did, 'keyring/agent/settings', on.issuedAt)
+    expect((await t.agentReads(t.sent[2].plaintext, agentSeen)).result).toBe('ok')
+    // Once sent, the repair has nothing left.
+    expect(await t.control.resendPending()).toEqual({ sent: [], pending: [], dropped: [] })
+  })
+
+  it('every send carries all four members, locale always: the one given, else the one last intended, else en', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    await t.control.sendSettings(t.record.id)
+    expect(body(t.sent[0].plaintext).payload).toEqual({
+      version: '1.0',
+      answersOthers: false,
+      locale: 'en',
+      handle: t.record.handle,
+    })
+    await t.control.sendSettings(t.record.id, { locale: 'pt-br' })
+    t.advance(MINUTE)
+    await t.control.sendSettings(t.record.id)
+    expect(body(t.sent[2].plaintext).payload.locale).toBe('pt-br')
+  })
+
+  it('a locale change resends with the same answersOthers, as a new document', async () => {
+    const t = setup()
+    await connectedWithGrant(t, { answersOthers: true })
+    await t.control.sendSettings(t.record.id, { locale: 'en' })
+    t.advance(MINUTE)
+    await t.control.sendSettings(t.record.id, { locale: 'fr' })
+    const [first, second] = t.sent.map((s) => body(s.plaintext))
+    expect(second.payload).toMatchObject({ answersOthers: true, locale: 'fr' })
+    expect(second.id).not.toBe(first.id)
+  })
+
+  it('a pending settings intent for an agent revoked since is dropped by the repair, never sent', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    t.answerWith(async () => ({ result: 'unreachable', reason: 'transport' }))
+    await t.control.sendSettings(t.record.id)
+    await t.store.update(t.record.id, (r) => ({ ...r, state: 'revoked' }))
+    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
+    expect(await t.control.resendPending()).toEqual({
+      sent: [],
+      pending: [],
+      dropped: [`${t.record.id} ${ENVELOPE_TYPE.settings}`],
+    })
+    // control: only the first, unreachable, send went out.
+    expect(t.sent).toHaveLength(1)
+    expect(await t.control.sendSettings(t.record.id)).toEqual({ result: 'notActive' })
+  })
+
+  it('settingsLocaleOf names the app language as the document does', () => {
+    expect(settingsLocaleOf('fr-CA')).toBe('fr')
+    expect(settingsLocaleOf('pt-BR')).toBe('pt-br')
+    expect(settingsLocaleOf('en')).toBe('en')
+    // control: an unknown language is en, never itself.
+    expect(settingsLocaleOf('de')).toBe('en')
+    expect(settingsLocaleOf(undefined)).toBe('en')
   })
 })

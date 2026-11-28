@@ -13,6 +13,9 @@ import { getKeyed, putKeyed } from '../trust-tasks/module/keyedRecords'
 import { consentPendingOf, VTA_TASK, type VtaClient } from '../trust-tasks/module/VtaClient'
 import { type AgentContextSweepPorts, sweepAgentContexts } from './agentContextSweep'
 import { AgentActions, type RevokeEntryPort } from './actions'
+import { type AnswersOthersPorts, setAnswersOthers } from './answersOthers'
+import { type AgentControl, type SettingsLocale } from './chat/control'
+import { ENVELOPE_TYPE } from './chat/envelope'
 import type { AgentAccessPort } from './carriage'
 import type { AdministratorSigner } from './deviceEnrolDraft'
 import type { AgentActionsPort, ConnectedAgentsServices } from './ConnectedAgentsProvider'
@@ -51,6 +54,12 @@ export interface VtaSession {
   withAgentSession<T>(agent: Agent, vtaDid: string, use: (client: VtaClient) => Promise<T>): Promise<T>
   getState(): { managerDid?: string }
 }
+
+/** What the services use of the chat's control (`ConnectedAgentsRoot` binds it once the chat is built). */
+export type BoundControl = Pick<
+  AgentControl,
+  'sendRoomOffer' | 'sendVdcGrant' | 'sendSettings' | 'resendPending' | 'intentFor'
+>
 
 /** The personas this phone holds (`VtiIdentityStore.listPersonas`); `contextId` is the VTA context its keys are in. */
 export type PersonaSource = () => Promise<{ did: string; vtaDid?: string; label?: string; contextId?: string }[]>
@@ -164,7 +173,18 @@ export function connectedAgentsServices(
   // P1's room add (backlog 3, fb-P1c). Its offer and grant go through the chat's control, which the root builds after
   // these services and binds here (an effect, so the root's opening reconcile may run before it: its settle step then
   // waits for the next reconcile); with none bound the add writes nothing and answers `unreachable`.
-  let control: RoomAddPorts['control'] | undefined
+  let control: BoundControl | undefined
+  // "Answers other people" (fb-P1e): agents whose change was stored while no control was bound, sent once one is;
+  // and the app's language as the settings document names it, which `setSettingsLocale` keeps current.
+  const untold = new Set<string>()
+  let locale: SettingsLocale = 'en'
+  const answersPorts = (): AnswersOthersPorts => ({
+    clock,
+    connections,
+    ...(control ? { control } : {}),
+    locale: () => locale,
+    untold: (agentId) => untold.add(agentId),
+  })
   const roomIntents = new KeyedRoomAddIntentStore(agent)
   // Ruling 7's interim: the room-record member `agents`. No listing Keyring reads carries it yet, so every room reads
   // `notStated` until a community sets it.
@@ -214,6 +234,8 @@ export function connectedAgentsServices(
     // The one path for the act (fb-W1): a screen asks `useKeepConnectedOffered` first, then calls this, and
     // `keepConnected` itself refuses an agent it is not offered for (`notOffered`).
     keepConnected: (agentId) => keepConnected(keepPorts, agentId),
+    // fb-P1e: the record first, then the settings through the control's intent.
+    setAnswersOthers: (agentId, on) => setAnswersOthers(answersPorts(), agentId, on),
   }
   // Step 7.10's revoke, for the routed container's own `revokeAgentConnection(deps, id)` (`useRevokeDeps`): the same
   // store and VTA calls the reconcile uses, so a revoke left `revoking` is the one the reconcile runs again. `tellAgent`
@@ -250,6 +272,11 @@ export function connectedAgentsServices(
     // chat's control bound: it sends the offer, so without it the intents wait for the next reconcile.
     const bound = control
     if (bound) await step(() => settleRoomAdds(roomPorts(bound)))
+    // The control's repair (fb-C3's `resendPending`, its caller named in fb-P1e): every intent the carrier has not
+    // taken, settings, room offers, grants and revokes, is sent again. Its own step, after the room adds settle.
+    if (bound) await step(() => bound.resendPending())
+    // Then each active agent's settings against what its intent carried (fb-P1e): a change lost before its intent.
+    if (bound) await step(() => syncSettings(bound))
     // Only with the HCP ports, which the root builds only with `isHcpEnabled()`: no HCP port, no HCP step.
     if (hcp) {
       await step(() =>
@@ -323,10 +350,43 @@ export function connectedAgentsServices(
     rooms,
     bindControl: (next) => {
       control = next
+      // What was stored or changed before any control was bound goes now (fb-P1e).
+      void syncSettings(next).catch(() => undefined)
       return () => {
         if (control === next) control = undefined
       }
     },
+    // fb-P1e: stored, and not yet taken by the carrier (an intent neither sent nor refused, or no control yet).
+    settingsPending: async (agentId) => {
+      if (untold.has(agentId)) return true
+      const intent = await control?.intentFor(agentId, ENVELOPE_TYPE.settings)
+      return intent !== undefined && !intent.sentAt && !intent.refusedAt
+    },
+    // fb-P1e: an app-language change sends the settings again, with the same `answersOthers`, to the active agents
+    // whose last settings named another locale (`syncSettings`). Without a control yet, the bind does it.
+    setSettingsLocale: async (next) => {
+      locale = next
+      const bound = control
+      if (bound) await syncSettings(bound)
+    },
+  }
+
+  /**
+   * The settings each active agent should hold, against what its intent last carried (fb-P1e's repair, from the review):
+   * sent when `answersOthers` or the locale differs, or when there is no intent and the setting is On (an agent never
+   * told reads Off, the plugin's default). So a change the app stored and then lost before its intent (a crash, or
+   * no control yet) still reaches the agent. **Its callers:** `bindControl`, `setSettingsLocale` and the reconcile.
+   */
+  async function syncSettings(bound: BoundControl): Promise<void> {
+    for (const record of await connections.list()) {
+      if (record.state !== 'active') continue
+      const intent = await bound.intentFor(record.id, ENVELOPE_TYPE.settings)
+      const needed = intent
+        ? intent.payload.answersOthers !== record.answersOthers || intent.payload.locale !== locale
+        : record.answersOthers
+      untold.delete(record.id)
+      if (needed) await bound.sendSettings(record.id, { locale }).catch(() => undefined)
+    }
   }
 
   function driverFor(onState: Parameters<typeof AgentConnectDriver.create>[1]) {
