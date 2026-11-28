@@ -6,6 +6,7 @@
  * @module directory/directoryService
  */
 import { refusalCode } from '../rooms/real/wire'
+import { isBusyRefusal } from '../trust-tasks/module/refusalRetry'
 import type { OperationStatus } from '../rooms/types'
 
 import {
@@ -252,7 +253,9 @@ export class AgentDirectoryService implements DirectoryService {
       return await this.backend.communityTask(communityDid, type, payload)
     } catch (e) {
       const code = refusalCode(e)
-      if (code) throw new DirectoryRefused(operation, code, code === 'rateLimited', message(e))
+      // Worth asking again: the directory's own `rateLimited`, or a community over its operation budget
+      // (`unavailable`; refusalRetry.ts), which is busy, not refusing.
+      if (code) throw new DirectoryRefused(operation, code, code === 'rateLimited' || isBusyRefusal(e), message(e))
       throw e
     }
   }

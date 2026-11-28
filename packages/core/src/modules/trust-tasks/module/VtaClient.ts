@@ -106,6 +106,7 @@ import { isConnectDrainEarlyOn } from './connectDrainSwitch'
 import { isKeyCopiesTogetherOn } from './keyCopySweep'
 import { isReplacedSessionStopsOn } from './replacedSessionSwitch'
 import { didOfKeyId, isAgentsOwnDid, isAgentsOwnPersona } from './agentOwnIdentity'
+import { refusalRetryOf } from './refusalRetry'
 import {
   besideQueue,
   goesFirst,
@@ -1065,6 +1066,19 @@ export class VtaRepliesNotArriving extends Error {
     super(`${LOG_PREFIX} ${taskType} not sent; replies are not reaching this phone`)
     this.name = 'VtaRepliesNotArriving'
   }
+}
+
+/**
+ * The refusal a VTA's answer to `type` is, when it is a trust-task-error: its code, words and `details`, and whether
+ * and when it may be sent again (`refusalRetry.ts`). Undefined for any other answer.
+ */
+export function vtaTaskRefusal(
+  body: { type?: string; payload?: unknown } | undefined,
+  type: string
+): VtiRefusal | undefined {
+  if (!String(body?.type ?? '').startsWith(TASK_ERROR)) return undefined
+  const p = body?.payload as { code?: string; message?: string; details?: unknown } | undefined
+  return new VtiRefusal(p?.code ?? 'unknown', p?.message ?? `the VTA refused ${type}`, p?.details, refusalRetryOf(p))
 }
 
 export class VtaClient {
@@ -2112,10 +2126,8 @@ export class VtaClient {
           logger.warn(`${LOG_PREFIX} reply proof does not verify (${verdict.detail}): ${type}`)
       })
       const body = answer.body as { type?: string; payload?: unknown } | undefined
-      if (String(body?.type ?? '').startsWith(TASK_ERROR)) {
-        const p = body?.payload as { code?: string; message?: string; details?: unknown } | undefined
-        throw new VtiRefusal(p?.code ?? 'unknown', p?.message ?? `the VTA refused ${type}`, p?.details)
-      }
+      const refusal = vtaTaskRefusal(body, type)
+      if (refusal) throw refusal
       return (body?.payload ?? body) as T
     }
   }
