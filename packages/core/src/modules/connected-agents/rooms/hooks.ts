@@ -4,6 +4,8 @@
  * may sit outside `ConnectedAgentsRoot`), or with no rooms service.
  *
  * - `useRoomAgents(roomId)` and `useAddAgentToRoom(roomId)`: fb-P1c (step 7.13).
+ * - `useRoomMentionables(roomId)`, `useMemberListAgents(roomId)` and `useAgentIdentity(roomId, did)`: fb-P1d (7.14).
+ *   They read only the phone's own records: no network call.
  *
  * The result types are Section B's, declared here because the views that will own them (`AgentRoomSection.tsx`,
  * `AgentRoomSheet.tsx`, T1) are not on the branch yet; when they land they import these, or declare the same.
@@ -16,10 +18,17 @@
  *   sent again (fb-P1b). Its own line, never a retry.
  * - `inRoom` rows carry `offerRefused: true` for that room, so the section can say so after the sheet closes.
  * - `useRoomAgents` also answers `refresh`, for the view to call after an add.
+ * - `RoomMentionable` also carries `agentDid`, which `useRoomSend` puts in `mentions`: the agent's current key, which
+ *   is not its record id after a key swap.
+ * - `useMemberListAgents().others` stays empty, and `useAgentIdentity` never answers `verified`: both need fb-P1f's
+ *   `verifyDelegationRecord`, which is not on this branch (and no room's profile lists `delegation` yet).
+ * - `useAgentIdentity` takes a third, optional argument `{ byAgent?, calledName? }`: whether the post was by an agent.
+ *   Without it Keyring cannot tell another party's agent (`unverified`) from a person (`none`).
+ * - `useAgentIdentity` answers `{ kind: 'own', …, revoked: true }` for a revoked own agent (the brief's own line).
  *
  * @module connected-agents/rooms/hooks
  */
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 
 import { useRoomsService } from '../../rooms/useRoomsService'
 import type { Room } from '../../rooms/types'
@@ -79,6 +88,24 @@ export const NO_ROOM_AGENTS: RoomAgents = {
 
 /** The states whose agent is shown as in a room: it may still have access (a `revoking` agent may). */
 export const IN_ROOM_STATES: readonly AgentConnectionState[] = ['active', 'expired', 'revoking']
+
+/** The room hooks loaded on screen, told when an add has changed a record's rooms (fb-P1d review). */
+const roomAgentsListeners = new Set<() => void>()
+
+/** An add recorded a room: every room hook on screen loads again, so a mention just after it finds the agent. */
+export function roomAgentsChanged(): void {
+  for (const listener of [...roomAgentsListeners]) listener()
+}
+
+function useReloadOnRoomAgentsChanged(refresh: () => Promise<void>): void {
+  useEffect(() => {
+    const listener = () => void refresh()
+    roomAgentsListeners.add(listener)
+    return () => {
+      roomAgentsListeners.delete(listener)
+    }
+  }, [refresh])
+}
 
 const roomRow = (record: AgentConnection, roomId: string) => (record.rooms ?? []).find((r) => r.roomId === roomId)
 
@@ -196,6 +223,7 @@ export function useRoomAgents(roomId: string): RoomAgents & { refresh: () => Pro
     }
   }, [services, roomsService, roomId])
   const { value, refresh } = useLoaded(load, NO_ROOM_AGENTS)
+  useReloadOnRoomAgentsChanged(refresh)
   // A gate shut since the last load answers empty at once, not the last load's answer.
   return { ...(services && roomsService ? value : NO_ROOM_AGENTS), refresh }
 }
@@ -228,7 +256,9 @@ export function useAddAgentToRoom(roomId: string): { add(agentId: string): Promi
           },
           actingAs: room.actingAs.did,
         })
-        return addRoomOutcomeOf(result)
+        const outcome = addRoomOutcomeOf(result)
+        if (outcome === 'added' || outcome === 'offerRefused') roomAgentsChanged()
+        return outcome
       } catch {
         // A store that could not be written, or a control that threw: the view's promise never rejects.
         return 'unreachable'
@@ -237,4 +267,138 @@ export function useAddAgentToRoom(roomId: string): { add(agentId: string): Promi
     [services, roomsService, roomId]
   )
   return { add }
+}
+
+// ---- fb-P1d: mentions, the Agents section and the identity sheet (7.14) --------------------------------------------
+
+/** Section B's T2 type, with fb's `agentDid`. */
+export interface RoomMentionable {
+  agentId: string
+  name: string
+  handle: string
+  /** The agent's current key, as `mentions` carries it. */
+  agentDid: string
+}
+
+/** Section B's T4 types. */
+export interface AgentRow {
+  did: string
+  name: string
+  handle: string
+  owner: string
+  agentId?: string
+}
+export type AgentIdentity =
+  | { kind: 'none' }
+  | { kind: 'own'; agentId: string; name: string; handle: string; owner: string; revoked?: true }
+  | { kind: 'verified'; name?: string; owner: string; handle?: string; did: string; verifiedName?: string }
+  | { kind: 'unverified'; did: string; calledName?: string }
+
+const NO_MENTIONABLES: RoomMentionable[] = []
+const NO_MEMBER_AGENTS: { own: AgentRow[]; others: AgentRow[] } = { own: [], others: [] }
+const NONE: AgentIdentity = { kind: 'none' }
+
+/** The services with the P1 switch on, or undefined (switch off, or outside a provider). */
+function useP1Records(): ConnectedAgentsServices | undefined {
+  const services = useOptionalConnectedAgentsServices()
+  return isAgentRoomsEnabled() ? services : undefined
+}
+
+/**
+ * The owner's agents that can be mentioned in this room (T2): `active` ones whose record lists this room. **Decided
+ * here:** only `active`, since an agent that is not cannot answer.
+ */
+export function useRoomMentionables(roomId: string): RoomMentionable[] {
+  const services = useP1Records()
+  const load = useCallback(async () => {
+    if (!services) return NO_MENTIONABLES
+    try {
+      return (await services.listConnections())
+        .filter((r) => r.state === 'active' && roomRow(r, roomId) !== undefined)
+        .map((r) => ({ agentId: r.id, name: r.name, handle: r.handle, agentDid: r.agentDid }))
+    } catch {
+      return NO_MENTIONABLES
+    }
+  }, [services, roomId])
+  const { value, refresh } = useLoaded(load, NO_MENTIONABLES)
+  useReloadOnRoomAgentsChanged(refresh)
+  return services ? value : NO_MENTIONABLES
+}
+
+const ownerNameOf = async (services: ConnectedAgentsServices) => {
+  const personas = await services.personas().catch(() => [] as { did: string; name: string }[])
+  return (did: string) => personas.find((p) => p.did === did)?.name ?? ''
+}
+
+/**
+ * The Agents section of the room's members (T4): `own` is the owner's agents whose record lists this room, in the
+ * states that may still have access (`active`, `expired`, `revoking`; **decided here**, not `revoked`), from the
+ * records alone, so it does not depend on `listCommunityMembers` (which a member gets as `adminOnly`). `others` stays
+ * empty: see the module's "Differs" lines.
+ */
+export function useMemberListAgents(roomId: string): { own: AgentRow[]; others: AgentRow[] } {
+  const services = useP1Records()
+  const load = useCallback(async () => {
+    if (!services) return NO_MEMBER_AGENTS
+    try {
+      const [records, ownerName] = await Promise.all([services.listConnections(), ownerNameOf(services)])
+      const own = records
+        .filter((r) => IN_ROOM_STATES.includes(r.state) && roomRow(r, roomId) !== undefined)
+        .map((r) => ({
+          did: r.agentDid,
+          name: r.name,
+          handle: r.handle,
+          owner: ownerName(r.ownerPersonaDid),
+          agentId: r.id,
+        }))
+      return { own, others: [] }
+    } catch {
+      return NO_MEMBER_AGENTS
+    }
+  }, [services, roomId])
+  const { value, refresh } = useLoaded(load, NO_MEMBER_AGENTS)
+  useReloadOnRoomAgentsChanged(refresh)
+  return services ? value : NO_MEMBER_AGENTS
+}
+
+/**
+ * Who the author `did` of a post in this room is, for the identity sheet (T4): `own` for one of the owner's agents
+ * (with `revoked: true` once revoked: its posts are still marked, `markOwnAgents`), `unverified` for a post by another
+ * party's agent (`byAgent`), and `none` for a person, or with the switch off.
+ */
+export function useAgentIdentity(
+  roomId: string,
+  did: string,
+  post: { byAgent?: boolean; calledName?: string } = {}
+): AgentIdentity {
+  const services = useP1Records()
+  const { byAgent, calledName } = post
+  const asked = `${roomId}\n${did}\n${byAgent ? 1 : 0}\n${calledName ?? ''}`
+  const load = useCallback(async (): Promise<{ key: string; identity: AgentIdentity }> => {
+    const key = `${roomId}\n${did}\n${byAgent ? 1 : 0}\n${calledName ?? ''}`
+    if (!services) return { key, identity: NONE }
+    try {
+      const [records, ownerName] = await Promise.all([services.listConnections(), ownerNameOf(services)])
+      const own = records.find((r) => r.agentDid === did && r.state !== 'pairing' && r.state !== 'notFinished')
+      if (own)
+        return {
+          key,
+          identity: {
+            kind: 'own',
+            agentId: own.id,
+            name: own.name,
+            handle: own.handle,
+            owner: ownerName(own.ownerPersonaDid),
+            ...(own.state === 'revoked' ? { revoked: true as const } : {}),
+          },
+        }
+      if (byAgent) return { key, identity: { kind: 'unverified', did, ...(calledName ? { calledName } : {}) } }
+      return { key, identity: NONE }
+    } catch {
+      return { key, identity: NONE }
+    }
+  }, [services, roomId, did, byAgent, calledName])
+  const { value } = useLoaded(load, { key: '', identity: NONE })
+  // Keyed by everything asked: an answer for the author shown before is never read as this one's.
+  return services && value.key === asked ? value.identity : NONE
 }

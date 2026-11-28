@@ -399,6 +399,24 @@ describe('a message', () => {
     expect(s.sealedBody().body).toEqual(PLAIN)
   })
 
+  // P1, fb-P1d: the owner's agents a message mentions.
+  it('with mentions the profile does not list, is byte-identical to today’s sealed post', async () => {
+    const s = setup({ listed: ['kind'] })
+    const today = setup({ listed: ['kind'] })
+    await send(s, { type: 'message', body: 'hello @notes-helper-7f3k', mentions: ['did:key:z6MkHelper'] })
+    await send(today, { type: 'message', body: 'hello @notes-helper-7f3k' })
+    expect(JSON.stringify(s.sealedBody())).toBe(JSON.stringify(today.sealedBody()))
+    expect(s.sealedBody().body.mentions).toBeUndefined()
+  })
+
+  it('control: a profile that lists mentions adds exactly that member', async () => {
+    const s = setup({ listed: ['kind', 'mentions'] })
+    const today = setup({ listed: ['kind', 'mentions'] })
+    await send(s, { type: 'message', body: 'hello @notes-helper-7f3k', mentions: ['did:key:z6MkHelper'] })
+    await send(today, { type: 'message', body: 'hello @notes-helper-7f3k' })
+    expect(s.sealedBody().body).toEqual({ ...today.sealedBody().body, mentions: ['did:key:z6MkHelper'] })
+  })
+
   it('a plain body goes at seal 0.2 wherever the agent serves it, as today, and is refused where it serves no 0.2', async () => {
     const both = setup()
     await send(both, { type: 'message', body: 'hello' })
