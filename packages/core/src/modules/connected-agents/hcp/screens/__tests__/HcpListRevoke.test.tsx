@@ -6,10 +6,12 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import { readFileSync } from 'fs'
 import path from 'path'
 import React from 'react'
-import { ActivityIndicator } from 'react-native'
+import { ActivityIndicator, StyleSheet } from 'react-native'
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import { BasicAppContext } from '../../../../../../__tests__/helpers/app'
 import { testIdWithKey } from '../../../../../utils/testable'
+import { AGENT_COLORS } from '../../../components/agentStyle'
 import {
   formatSampleTime,
   HCP_CONNECTED,
@@ -22,7 +24,7 @@ import type { HcpRevokeResult } from '../../revoke'
 import type { HcpNoticeLine as HcpNoticeLineData } from '../../status'
 import type { HcpConnection } from '../../types'
 import HcpAgentListView, { HcpAgentListViewProps } from '../HcpAgentListView'
-import HcpNoticeLine from '../HcpNoticeLine'
+import HcpNoticeLine, { HCP_NOTICE_ICONS, HcpNoticeIcons } from '../HcpNoticeLine'
 import HcpRevokeSheet, { HcpRevokeSheetProps } from '../HcpRevokeSheet'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
@@ -66,6 +68,105 @@ describe('HcpNoticeLine', () => {
     const tree = show(<HcpNoticeLine line={line} formatTime={formatTime} />)
     expect(tree.queryByText(/2026-11-27T/)).toBeNull()
   })
+
+  /** What the line draws around its words: its icons by name, its spinners, its box, and the words' colour. */
+  const drawn = (line: HcpNoticeLineData, words: string) => {
+    const tree = show(<HcpNoticeLine line={line} formatTime={formatTime} />)
+    const box = StyleSheet.flatten(tree.getByTestId(id('HcpNoticeLine')).props.style) ?? {}
+    return {
+      icons: tree.UNSAFE_queryAllByType(Icon).map((icon) => icon.props.name),
+      spinners: tree.UNSAFE_queryAllByType(ActivityIndicator).length,
+      box: { borderWidth: box.borderWidth, backgroundColor: box.backgroundColor, borderColor: box.borderColor },
+      color: StyleSheet.flatten(tree.getByText(words).props.style).color,
+    }
+  }
+
+  it('nothing disclosed is bare text in the muted colour: no icon, no spinner, no box, no border', () => {
+    expect(drawn({ key: 'RevokeNothingDisclosed' }, en('RevokeNothingDisclosed'))).toEqual({
+      icons: [],
+      spinners: 0,
+      box: { borderWidth: undefined, backgroundColor: undefined, borderColor: undefined },
+      color: AGENT_COLORS.muted,
+    })
+  })
+
+  // control: told and not told still draw their icons and their boxes, so the assertion above can fail.
+  it.each<[string, HcpNoticeLineData, string, string]>([
+    [
+      'told',
+      { key: 'RevokeTold', params: { name: 'Notes helper', time: '2026-11-27T14:02:00.000Z' } },
+      en('RevokeTold', { name: 'Notes helper', time: 'at 14:02' }),
+      'check',
+    ],
+    [
+      'not told',
+      { key: 'RevokeNotTold', params: { name: 'Notes helper', time: '2026-11-27T14:17:00.000Z' } },
+      en('RevokeNotTold', { name: 'Notes helper', time: 'at 14:17' }),
+      'alert-outline',
+    ],
+  ])('control: %s still draws its icon in a bordered box, not in the muted colour', (_, line, words, icon) => {
+    const seen = drawn(line, words)
+    expect(seen.icons).toEqual([icon])
+    expect(seen.spinners).toBe(0)
+    expect(seen.box.borderWidth).toBe(1.5)
+    expect(seen.box.backgroundColor).toEqual(expect.any(String))
+    expect(seen.box.borderColor).toEqual(expect.any(String))
+    expect(seen.color).not.toBe(AGENT_COLORS.muted)
+  })
+
+  // control: telling keeps its spinner and its box, and draws no icon.
+  it('control: telling still draws a spinner in a bordered box, and no icon', () => {
+    const seen = drawn(
+      { key: 'RevokeTelling', params: { name: 'Notes helper' } },
+      en('RevokeTelling', { name: 'Notes helper' })
+    )
+    expect(seen.icons).toEqual([])
+    expect(seen.spinners).toBe(1)
+    expect(seen.box.borderWidth).toBe(1.5)
+  })
+
+  it('the icon map names every settled notice, with no icon for nothing disclosed', () => {
+    expect(HCP_NOTICE_ICONS).toEqual({
+      RevokeTold: 'check',
+      RevokeNotTold: 'alert-outline',
+      RevokeNothingDisclosed: undefined,
+    })
+    expect(Object.keys(HCP_NOTICE_ICONS).sort()).toEqual(['RevokeNotTold', 'RevokeNothingDisclosed', 'RevokeTold'])
+    // A map that leaves a settled key out is a type error (checked by the tsc ratchet), so a new variant cannot
+    // inherit a tick through a catch-all.
+    // @ts-expect-error RevokeNothingDisclosed is missing
+    const missing: HcpNoticeIcons = { RevokeTold: 'check', RevokeNotTold: 'alert-outline' }
+    expect(missing).toBeDefined()
+  })
+
+  // control: a map that names every settled key types, so the @ts-expect-error above is about the missing key only.
+  it('control: a map naming every settled key, one of them with no icon, type-checks', () => {
+    const full: HcpNoticeIcons = {
+      RevokeTold: 'check',
+      RevokeNotTold: 'alert-outline',
+      RevokeNothingDisclosed: undefined,
+    }
+    expect(full).toEqual(HCP_NOTICE_ICONS)
+  })
+
+  it('nothing disclosed keeps its marker, announced as text with its words as the label', () => {
+    const tree = show(<HcpNoticeLine line={{ key: 'RevokeNothingDisclosed' }} formatTime={formatTime} />)
+    const marker = tree.getByTestId(id('HcpNoticeLine'))
+    expect(marker.props.accessible).toBe(true)
+    expect(marker.props.accessibilityLabel).toBe(en('RevokeNothingDisclosed'))
+    expect(marker.props.accessibilityRole).toBeUndefined()
+  })
+
+  // control: the label is the line's own words, not a fixed string: the told line's label differs.
+  it('control: the told line is labelled with its own words, not "Revoked." alone', () => {
+    const tree = show(
+      <HcpNoticeLine
+        line={{ key: 'RevokeTold', params: { name: 'Notes helper', time: '2026-11-27T14:02:00.000Z' } }}
+        formatTime={formatTime}
+      />
+    )
+    expect(tree.getByTestId(id('HcpNoticeLine')).props.accessibilityLabel).not.toBe(en('RevokeNothingDisclosed'))
+  })
 })
 
 describe('HcpAgentListView', () => {
@@ -107,6 +208,7 @@ describe('HcpAgentListView', () => {
       en('StatusRevoked'),
       en('RevokeNotTold', { name: 'Notes helper', time: 'at 14:17' }),
     ],
+    ['revoked, nothing disclosed', HCP_REVOKED.nothingDisclosed, en('StatusRevoked'), en('RevokeNothingDisclosed')],
   ])('a %s row shows its status, and a revoked one its notice line', (_, connection, status, notice) => {
     const { tree } = list({ connections: [connection] })
     expect(tree.getByText(status)).toBeTruthy()

@@ -98,6 +98,16 @@
       "appOnly": [{ "what": "\"Connect an agent\" under the row", "why": "the list's bottom bar (frame 52)" }]
     },
     {
+      "id": "hcp-list-revoked-nothing-disclosed",
+      "step": "7.27",
+      "marker": "HcpNoticeLine",
+      "frame": null,
+      "noFrame": "frame 55 does not draw this line: \"Revoked.\" alone, when nothing was disclosed, is bare muted text, not a notice",
+      "kit": null,
+      "words": ["Hcp.StatusRevoked", "Hcp.RevokeNothingDisclosed", "ConnectedAgents.ConnectAnAgent"],
+      "appOnly": [{ "what": "\"Connect an agent\" under the row", "why": "the list's bottom bar (frame 52)" }]
+    },
+    {
       "id": "hcp-revoke",
       "step": "7.27",
       "marker": "HcpRevokeSheet",

@@ -9,16 +9,29 @@ import type { HcpNoticeLine as HcpNoticeLineData } from '../status'
 
 import { useHcpCopy } from './useHcpCopy'
 
+type NoticeKey = HcpNoticeLineData['key']
+/** The keys after telling has ended one way or another: each names its mark, or no mark, in HCP_NOTICE_ICONS. */
+type SettledKey = Exclude<NoticeKey, 'RevokeTelling'>
+type Tone = { bg: string; border: string; text: string }
+
 // Canvas frame 55: telling in Keyring's purple with a spinner, told in green with a tick, not told in amber with a
 // warning sign. The colour and the mark only repeat the words. "Revoked." alone (nothing was disclosed, so no one is
-// left to tell) is not in the frame; it is drawn as told, since nothing is outstanding.
-const TOLD = { bg: '#EEF6EA', border: '#7FB27A', text: '#1F4A1A' } as const
-const TONES = {
+// left to tell) is not in the frame and is not a notice: it is bare text in the muted colour, with no box, no border
+// and no mark, so that it does not read as one of the three notices.
+// Both maps are typed over every key, so a new notice variant is a type error here, never an inherited tick.
+const TONES: { [K in NoticeKey]: Tone | undefined } = {
   RevokeTelling: { bg: '#F3EBF3', border: AGENT_COLORS.primary, text: AGENT_COLORS.text },
-  RevokeTold: TOLD,
+  RevokeTold: { bg: '#EEF6EA', border: '#7FB27A', text: '#1F4A1A' },
   RevokeNotTold: { bg: '#FFF6E5', border: '#F2C66D', text: AGENT_COLORS.warnText },
-  RevokeNothingDisclosed: TOLD,
-} as const
+  RevokeNothingDisclosed: undefined,
+}
+/** The mark of each settled notice, or `undefined` for none: every settled key is named, with no catch-all. */
+export type HcpNoticeIcons = { [K in SettledKey]: 'check' | 'alert-outline' | undefined }
+export const HCP_NOTICE_ICONS: HcpNoticeIcons = {
+  RevokeTold: 'check',
+  RevokeNotTold: 'alert-outline',
+  RevokeNothingDisclosed: undefined,
+}
 
 const styles = StyleSheet.create({
   box: {
@@ -54,24 +67,18 @@ const HcpNoticeLine: React.FC<HcpNoticeLineProps> = ({ line, formatTime }) => {
         ? hcp(line.key, line.params)
         : hcp(line.key, { ...line.params, time: formatTime(line.params.time) })
   const tone = TONES[line.key]
+  const icon = line.key === 'RevokeTelling' ? undefined : HCP_NOTICE_ICONS[line.key]
+  const color = tone ? tone.text : AGENT_COLORS.muted
   return (
     <View
-      style={[styles.box, { backgroundColor: tone.bg, borderColor: tone.border }]}
+      style={tone ? [styles.box, { backgroundColor: tone.bg, borderColor: tone.border }] : undefined}
       accessible
       accessibilityLabel={text}
       testID={testIdWithKey('HcpNoticeLine')}
     >
-      {line.key === 'RevokeTelling' ? (
-        <ActivityIndicator size="small" color={AGENT_COLORS.primary} />
-      ) : (
-        <Icon
-          name={line.key === 'RevokeNotTold' ? 'alert-outline' : 'check'}
-          size={22}
-          color={tone.text}
-          accessibilityElementsHidden
-        />
-      )}
-      <ThemedText style={[styles.text, { color: tone.text }]}>{text}</ThemedText>
+      {line.key === 'RevokeTelling' ? <ActivityIndicator size="small" color={AGENT_COLORS.primary} /> : null}
+      {icon ? <Icon name={icon} size={22} color={color} accessibilityElementsHidden /> : null}
+      <ThemedText style={[styles.text, { color }]}>{text}</ThemedText>
     </View>
   )
 }

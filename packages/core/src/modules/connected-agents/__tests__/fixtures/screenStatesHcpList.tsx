@@ -41,8 +41,11 @@ export const HCP_EXPIRED: HcpConnection = {
 
 const REVOKED_AT = '2026-11-27T14:01:00.000Z'
 
-/** The connected sample, revoked, with each of the three notices of frame 55. */
-export const HCP_REVOKED: Record<'telling' | 'told' | 'notTold', HcpConnection> = {
+/**
+ * The connected sample, revoked, with each of the three notices of frame 55, and with nothing disclosed ("Revoked."
+ * alone, which no frame draws).
+ */
+export const HCP_REVOKED: Record<'telling' | 'told' | 'notTold' | 'nothingDisclosed', HcpConnection> = {
   telling: { ...HCP_CONNECTED, revokedAt: REVOKED_AT, notice: { state: 'telling' } },
   told: { ...HCP_CONNECTED, revokedAt: REVOKED_AT, notice: { state: 'told', at: '2026-11-27T14:02:00.000Z' } },
   notTold: {
@@ -50,6 +53,7 @@ export const HCP_REVOKED: Record<'telling' | 'told' | 'notTold', HcpConnection> 
     revokedAt: REVOKED_AT,
     notice: { state: 'notTold', usableUntil: '2026-11-27T14:17:00.000Z' },
   },
+  nothingDisclosed: { ...HCP_CONNECTED, revokedAt: REVOKED_AT, notice: { state: 'nothingDisclosed' } },
 }
 
 const list = (connections: HcpConnection[]) => (
@@ -72,6 +76,7 @@ export const SCREEN_STATES: Record<string, () => React.ReactElement> = {
   'hcp-list-revoked-telling': () => list([HCP_REVOKED.telling]),
   'hcp-list-revoked-told': () => list([HCP_REVOKED.told]),
   'hcp-list-revoked-not-told': () => list([HCP_REVOKED.notTold]),
+  'hcp-list-revoked-nothing-disclosed': () => list([HCP_REVOKED.nothingDisclosed]),
   'hcp-revoke': () => sheet({ ok: true, connection: HCP_REVOKED.telling }),
   'hcp-revoke-unreachable': () =>
     sheet({ ok: false, unreachable: true, message: { key: 'RevokeUnreachable', params: { name: 'Notes helper' } } }),
