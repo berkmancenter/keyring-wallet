@@ -38,11 +38,19 @@ const id = (key: string) => testIdWithKey(key)
 const show = (node: React.ReactElement) => render(<BasicAppContext>{node}</BasicAppContext>)
 const none = () => undefined
 const row = (over: Partial<AgentRow>): AgentRow => ({ ...OWN_ROW, ...over })
+/** The other member's agent of the section's second row, verified. */
+const VERIFIED_OTHER: AgentIdentity = {
+  kind: 'verified',
+  name: OTHER_ROW.name,
+  owner: OTHER_ROW.owner,
+  handle: OTHER_ROW.handle,
+  did: OTHER_ROW.did,
+}
 
 describe('AgentsSection', () => {
   it('with own agents only gets the first caption', () => {
     const tree = show(<AgentsSection own={[OWN_ROW]} others={[]} onOpen={none} />)
-    expect(tree.getByTestId(id('AgentsSectionCaption'))).toHaveTextContent('ConnectedAgents.AgentsSectionCaption')
+    expect(tree.getByTestId(id('AgentsSectionCaption'))).toHaveTextContent(/ConnectedAgents\.AgentsSectionCaption$/)
     expect(tree.queryByText('ConnectedAgents.AgentsSectionCaptionOthers')).toBeNull()
   })
 
@@ -139,10 +147,13 @@ describe('AgentIdentityBody', () => {
   })
 
   it('a row opens the verified variant: the mark, the ✓ line and "Not a member"', () => {
-    const tree = show(<MembersAndSheet identities={{ [OWN_ROW.did]: OWN, [OTHER_ROW.did]: VERIFIED }} />)
+    const tree = show(<MembersAndSheet identities={{ [OWN_ROW.did]: OWN, [OTHER_ROW.did]: VERIFIED_OTHER }} />)
     fireEvent.press(tree.getAllByTestId(id('AgentsSectionRow'))[1])
     const body = tree.getByTestId(id('AgentIdentity'))
+    // The sheet is the pressed row's agent, not the first one's.
+    expect(within(body).getByRole('header')).toHaveTextContent('Study helper')
     expect(body).toHaveTextContent(/Rooms\.AgentBadge/)
+    expect(within(body).getByTestId(id('AgentAvatar'), { includeHiddenElements: true })).toBeTruthy()
     // The icon's glyph is part of a line's text: the words are matched at its end.
     expect(tree.getByTestId(id('AgentIdentityVerified'))).toHaveTextContent(/ConnectedAgents\.VerifiedFromDelegation$/)
     expect(tree.getByText('ConnectedAgents.NotMemberPostsWith')).toBeTruthy()
@@ -163,16 +174,20 @@ describe('AgentIdentityBody', () => {
   })
 
   it('a row opens the unverified variant: no mark, OwnerUnknown, and the DID as its heading even with a name', () => {
-    const tree = show(<MembersAndSheet identities={{ [OWN_ROW.did]: OWN, [OTHER_ROW.did]: UNVERIFIED }} />)
+    const unverified = { ...UNVERIFIED, did: OTHER_ROW.did, calledName: OTHER_ROW.name }
+    const tree = show(<MembersAndSheet identities={{ [OWN_ROW.did]: OWN, [OTHER_ROW.did]: unverified }} />)
     fireEvent.press(tree.getAllByTestId(id('AgentsSectionRow'))[1])
     const body = tree.getByTestId(id('AgentIdentity'))
     expect(tree.getByTestId(id('AgentIdentityUnknown'))).toHaveTextContent(/ConnectedAgents\.OwnerUnknown$/)
-    // No mark and no robot (PLAN:861). The section's rows behind it are the member's own, so look inside the body.
+    // No mark and no robot (PLAN:861), looked for inside the body: the section's rows behind it draw both.
     expect(body).not.toHaveTextContent(/Rooms\.AgentBadge/)
+    expect(within(body).queryByTestId(id('AgentTag'), { includeHiddenElements: true })).toBeNull()
+    expect(within(body).queryByTestId(id('AgentAvatar'), { includeHiddenElements: true })).toBeNull()
+    // control: the rows behind it do draw them, so the queries above can find them.
     expect(tree.queryAllByTestId(id('AgentTag'), { includeHiddenElements: true })).toHaveLength(2)
-    expect(tree.queryAllByTestId(id('AgentAvatar'), { includeHiddenElements: true })).toHaveLength(2)
     const heading = within(body).getByRole('header')
-    expect(heading).toHaveTextContent(shortDid(UNVERIFIED.did))
+    expect(heading).toHaveTextContent(shortDid(OTHER_ROW.did))
+    expect(heading).not.toHaveTextContent(/Study helper/)
     expect(heading).not.toHaveTextContent(/Notes helper/)
     expect(body).toHaveTextContent(/ConnectedAgents\.CallsItself/)
     expect(tree.getByTestId(id('AgentIdentityDid'))).toHaveTextContent('ConnectedAgents.ItsIdentity')
@@ -210,6 +225,7 @@ describe('AgentIdentityBody', () => {
     expect(copy.props.accessibilityLabel).toBe('Rooms.CopyId')
     fireEvent.press(copy)
     expect(setString).toHaveBeenCalledWith(UNVERIFIED.did)
+    expect(tree.getByTestId(id('AgentIdentityCopy')).props.accessibilityLabel).toBe('Rooms.IdCopied')
     expect(tree.getByTestId(id('AgentIdentityDid'))).not.toHaveTextContent(UNVERIFIED.did)
     setString.mockRestore()
   })
@@ -253,7 +269,10 @@ describe('with the switches off, the members tab and the identity sheet are as o
     expect(/listCommunityMembers/.test(read('components/RoomMembersTab.tsx'))).toBe(true)
   })
 
-  // What the tab will draw: the section only when isAgentRoomsEnabled() and a list isn't empty.
+  // A stand-in, not the brief's control: what the tab will draw (the section only when isAgentRoomsEnabled() and a
+  // list isn't empty), restated in test code because the tab is not wired in this part. It checks the rule, not
+  // RoomMembersTab; the real control ("always call the hook, and this fails") comes with the wiring follow-up. The
+  // file-reading test above is what guards the tab today.
   const Gated: React.FC<{ own: AgentRow[]; others: AgentRow[] }> = ({ own, others }) =>
     isAgentRoomsEnabled() && (own.length > 0 || others.length > 0) ? (
       <AgentsSection own={own} others={others} onOpen={none} />

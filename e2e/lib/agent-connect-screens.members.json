@@ -45,11 +45,7 @@
       "frameOnly": [
         {
           "what": "the members tab behind the sheet, with its Agents section",
-          "why": "the state room-members-agents draws the section; RoomIdentitySheet presents this body in its bottom sheet"
-        },
-        {
-          "what": "the section's row without \"Belongs to Ada\"",
-          "why": "the brief's row is the name, the mark, \"Belongs to\" and the handle for every agent, as frame 38 draws it"
+          "why": "the state room-members-agents draws the section (with \"Belongs to\" on every row, as frame 38 does; frame 14's row behind the sheet lacks it); RoomIdentitySheet presents this body in its bottom sheet"
         },
         {
           "what": "\"What others see\" outside the card",
