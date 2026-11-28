@@ -2669,6 +2669,7 @@
     "DirectoryUnreadable": "This community's directory terms could not be read, so Keyring won't send your request. Try again later, or ask the community.",
     "DirectoryNotShown": "Keyring hasn't shown you this community's current directory terms yet. Read them, then send your request again.",
     "AgentBusy": "Your agent is busy right now. Wait a minute and try again.",
+    "CommunityBusy": "The community is busy right now. Wait a minute and try again.",
     "ShowDetails": "Details"
   },
   "CreateAgent": {
