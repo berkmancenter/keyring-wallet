@@ -122,17 +122,36 @@ describe('AnswersOthersRow and its confirmation', () => {
     const onTurnOn = jest.fn(() => new Promise<AnswersOthersSetResult>((resolve) => (answer = resolve)))
     const onKeepOff = jest.fn()
     const tree = show(<AnswersOthersConfirmSheet name="Notes helper" onTurnOn={onTurnOn} onKeepOff={onKeepOff} />)
-    // control: before the press, "Turn on" is enabled.
-    expect(tree.getByTestId(id('AnswersOnTurnOn')).props.accessibilityState.disabled).toBe(false)
-    fireEvent.press(tree.getByTestId(id('AnswersOnTurnOn')))
-    fireEvent.press(tree.getByTestId(id('AnswersOnTurnOn')))
-    await act(async () => undefined)
+    const turnOn = () => tree.getByTestId(id('AnswersOnTurnOn'))
+    const keepOff = () => tree.getByTestId(id('AnswersOnKeepOff'))
+    // control: before the press, both buttons are enabled.
+    expect(turnOn()).toBeEnabled()
+    expect(keepOff()).toBeEnabled()
+
+    // "Calls it once": two presses inside one act, so nothing re-renders between them. The second press meets a button
+    // that is still enabled, and only the sheet's `running` ref stops it. Two separate fireEvent.press calls would each
+    // flush, so the second would meet the re-rendered, disabled button, and the ref would carry nothing.
+    act(() => {
+      fireEvent.press(turnOn())
+      fireEvent.press(turnOn())
+    })
     expect(onTurnOn).toHaveBeenCalledTimes(1)
-    expect(tree.getByTestId(id('AnswersOnTurnOn')).props.accessibilityState.disabled).toBe(true)
-    expect(tree.getByTestId(id('AnswersOnKeepOff')).props.accessibilityState.disabled).toBe(true)
-    await act(async () => answer('saved'))
-    expect(tree.getByTestId(id('AnswersOnTurnOn')).props.accessibilityState.disabled).toBe(false)
+
+    // "Keeps Turn on disabled": after the re-render, both buttons read disabled while set(true) runs. The sheet's
+    // `disabled={busy}` is the only source of this (it does not also put `disabled` in accessibilityState), so the
+    // assertion reads that prop.
+    expect(turnOn()).toBeDisabled()
+    expect(keepOff()).toBeDisabled()
+    fireEvent.press(keepOff())
     expect(onKeepOff).not.toHaveBeenCalled()
+
+    // control: once set(true) answers, both are enabled again and "Keep it off" works.
+    await act(async () => answer('saved'))
+    expect(turnOn()).toBeEnabled()
+    expect(keepOff()).toBeEnabled()
+    fireEvent.press(keepOff())
+    expect(onKeepOff).toHaveBeenCalledTimes(1)
+    expect(onTurnOn).toHaveBeenCalledTimes(1)
   })
 
   it('offered: false (a repair; its caller is fb\'s hook-check value in useAnswersOthers, D23) reads "Off" with no switch, and still the help and "What others see"', () => {

@@ -54,7 +54,9 @@ const AnswersOthersConfirmSheet: React.FC<AnswersOthersConfirmSheetProps> = ({ n
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
   // Once while it runs: the ref holds before the re-render that disables the button, so a second press in the same
-  // frame sends nothing.
+  // frame sends nothing. After that re-render, `disabled={busy}` is the one source of both buttons' disabled state:
+  // TouchableOpacity reads it for the press and adds it to the accessibilityState it draws. Don't also put `disabled`
+  // in `accessibilityState`: TouchableOpacity falls back to that, and the `disabled` prop would then change nothing.
   const running = useRef(false)
   const mounted = useRef(true)
   useEffect(
@@ -95,7 +97,6 @@ const AnswersOthersConfirmSheet: React.FC<AnswersOthersConfirmSheetProps> = ({ n
           testID={testIdWithKey('AnswersOnKeepOff')}
           accessibilityRole="button"
           accessibilityLabel={t('ConnectedAgents.KeepItOff')}
-          accessibilityState={{ disabled: busy }}
         >
           <ThemedText style={styles.keepText}>{t('ConnectedAgents.KeepItOff')}</ThemedText>
         </TouchableOpacity>
@@ -106,7 +107,7 @@ const AnswersOthersConfirmSheet: React.FC<AnswersOthersConfirmSheetProps> = ({ n
           testID={testIdWithKey('AnswersOnTurnOn')}
           accessibilityRole="button"
           accessibilityLabel={t('ConnectedAgents.TurnOn')}
-          accessibilityState={{ disabled: busy, busy }}
+          accessibilityState={{ busy }}
         >
           {busy ? (
             <ActivityIndicator color={AGENT_COLORS.primary} />
