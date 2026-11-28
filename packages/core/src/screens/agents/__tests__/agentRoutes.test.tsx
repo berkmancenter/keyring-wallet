@@ -414,6 +414,20 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     await waitFor(() => expect(view.getByTestId(id('ConnectKeepConnectedLine'))).toBeTruthy())
   })
 
+  // With the chat service mounted (R3), Open chat is Connected's main action, in place of See details (#1060 P-e).
+  it('with the chat mounted, confirmed offers Open chat, which opens the new agent’s chat', () => {
+    mockChatService = {}
+    pairingIn({
+      phase: 'confirmed',
+      agent: { name: 'Notes helper', agentDid: 'did:key:agent-1', expiresAt: new Date(NOW + 3_600_000).toISOString() },
+    })
+    const nav = navigation()
+    const view = connect(nav)
+    expect(view.getByTestId(id('ConnectConnected'))).toBeTruthy()
+    fireEvent.press(view.getByTestId(id('ConnectOpenChat')))
+    expect(nav.replace).toHaveBeenCalledWith(Screens.AgentChat, { agentId: 'did:key:agent-1', name: 'Notes helper' })
+  })
+
   it.each([[{ phase: 'cancelled' }], [{ phase: 'notFinished' }]])('%j goes back to AI agents', (state) => {
     pairingIn(state)
     const nav = navigation()

@@ -32,6 +32,7 @@ import {
   usePersonas,
 } from '../../modules/connected-agents/ConnectedAgentsProvider'
 import { lineOfAction } from '../../modules/connected-agents/actionLine'
+import { useAgentChatService } from '../../modules/connected-agents/chat/useAgentChat'
 import type { AgentActionLine } from '../../modules/connected-agents/components/AgentActionNotice'
 import { MATCH_NUMBER_DIGITS, aclScopeFor, pairingLinkFromTrigger } from '../../modules/connected-agents/pairing'
 import ApproveView from '../../modules/connected-agents/screens/ApproveView'
@@ -93,6 +94,8 @@ const Connected: React.FC<{
       if (line) setKeepConnectedLine(line)
     })
   }, [actions, agentId, name])
+  // "Open chat" only while the chat service is mounted: until then See details stays the main action.
+  const chat = useAgentChatService()
   return (
     <ConnectedView
       name={name}

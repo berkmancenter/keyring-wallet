@@ -280,6 +280,7 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
           )
         }
         onConnectAgain={() => navigation.navigate(Screens.ConnectAgent, { againFrom: agentId })}
+        onMessage={chat ? () => navigation.navigate(Screens.AgentChat, { agentId, name: agent.name }) : undefined}
         onKeepConnected={keepConnectedOffered ? () => act('keepConnected', actions.keepConnected(agentId)) : undefined}
         onRevoke={() => setSheet('revoke')}
       />
