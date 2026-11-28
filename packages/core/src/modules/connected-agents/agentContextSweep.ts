@@ -17,7 +17,9 @@
  * **Never while a pairing may be in flight.** The context is created before the grant, so "nothing names it" is as true
  * of a pairing about to succeed as of one abandoned. Nothing tells the reconcile that a pairing is running, so time does:
  * a context is deleted only after it was first seen unnamed and is still unnamed {@link SWEEP_GRACE_MS} later, longer
- * than any pairing lives. The first sighting is a record (`seen`), so the grace survives a restart.
+ * than any pairing lives. The first sighting is a record (`seen`), so the grace survives a restart. The grace is read
+ * from the phone's clock: a clock that jumps a day ahead mid-pairing can delete the pairing's empty context. Nothing
+ * is lost (it held nothing), but that pairing's grant then fails and the person pairs again.
  *
  * **The intent before the delete.** `vta/contexts/delete/1.2` is written as an intent first, then sent without `force`
  * (so the VTA itself refuses a context its own counter finds anything in, ACL entries included) and without waiting for

@@ -164,6 +164,15 @@ describe('listAclChecked: the access list and whether it is only part of it', ()
       await expect(vta.listAcl()).resolves.toEqual(entries)
     }
   })
+
+  it('says partial for a nextCursor that repeats on every page, whether it reads page 1 or follows the cursor', async () => {
+    // Page 1 alone is partial; a reader that follows the cursor sees it again and stops, partial too (#1163).
+    const entries = [{ subject: PHONE, role: 'admin' }]
+    const { vta } = agentServing(V01, () => ({ entries, nextCursor: 'again' }))
+    const listed = await vta.listAclChecked()
+    expect(listed.partial).toBe(true)
+    expect(listed.entries).toEqual(expect.arrayContaining(entries))
+  })
 })
 
 describe('the access list, against an agent that serves only 0.1 (v0.52.0 to 0d3f268e)', () => {
