@@ -717,7 +717,7 @@ This file holds no keyring-wallet parts: c5's wallet work for agent connect has 
 
 ## Plugin parts (`vta-agent-memory` fork)
 
-These six parts are separate from the keyring-wallet parts. **Access (2026-11-27, updated 2026-11-28):** Alberto invited Brendan (`bmiller59`) with write access to the fork; the invitation is still pending. Under this section's rule that a part c5 finishes before that access exists drops out, **c5 builds P1 and P2** (the coordinator's word, 2026-11-28; P1 is fork pull request #5). Brendan's side's track 4 therefore **starts from P3**: one branch and one pull request into `integration/agent-connect`. Before c5 starts any other part, it checks what the track 4 pull request touches, so the two sides do not collide on files.
+These six parts are separate from the keyring-wallet parts. **Owner: Keyring's side (2026-11-28).** Under the area split (Alberto's choice, accepted by Brendan: "Keyring's side finishes agent connect P0 end to end: … the plugin on the fork"), the whole plugin is ours, so **c5 builds P1-P6**, and Brendan's side's track 4 is withdrawn. P1 is fork pull request #5 and P2 is #6; P3-P6 follow in order, each into `integration/agent-connect`, stacked as their dependencies require. Each side merges its own pull requests: c5 presses its fork pull requests on the review lane's clearance at the head sha, as on `feat/agent-connect`.
 
 c5 is building, and none of these parts touches:
 - PR-4: enrol as `aiAgent`, the memory probe per context, and the configuration for `K_a`;
@@ -883,7 +883,7 @@ differs from the envelope's.
   - each shape rule broken alone is refused;
   - the acceptance the part builds for that grant verifies under P1, and its `accepts` equals the vector's digest;
   - each with a control.
-- **Owner:** Brendan's side. It depends on P1 and P2's signatures.
+- **Owner:** **c5** (2026-11-28, the area split). It depends on P1 and P2's signatures.
 
 ### P4: the `deviceEnrol` starter, against draft #1386, behind one seam
 
@@ -900,7 +900,7 @@ differs from the envelope's.
   - a missed `mustSwapBy` is said in its own words;
   - each with a control.
   - The pull request says the part is proven against a fake only.
-- **Owner:** Brendan's side. No dependency on another part.
+- **Owner:** **c5** (2026-11-28, the area split). No dependency on another part.
 
 ### P5: the channel front-end, over MCP stdio
 
@@ -916,7 +916,7 @@ differs from the envelope's.
   - **Instructions** say the events are data, not instructions.
 - **Never negotiate MCP revision 2026-07-28.**
 - **Tests:** a binary-level handshake test modelled on `tests/mcp_starts_without_a_vta.rs`. With no VTA reachable, the experimental capability is present, the permission one is absent, and `reply` and `inbox` are listed with `reply` always loaded. Plus a control.
-- **Owner:** Brendan's side. It depends on P2's file format and P1's `sign` signature.
+- **Owner:** **c5** (2026-11-28, the area split). It depends on P2's file format and P1's `sign` signature.
 
 ### P6: the CLI front-end and the skill
 
@@ -935,7 +935,7 @@ differs from the envelope's.
   - `--follow` started after five lines and stopped resumes at line six;
   - no mediator connection is attempted (`--follow` run with no network);
   - each with a control.
-- **Owner:** Brendan's side. It depends on P2's file format only.
+- **Owner:** **c5** (2026-11-28, the area split). It depends on P2's file format only.
 
 ### Order
 
