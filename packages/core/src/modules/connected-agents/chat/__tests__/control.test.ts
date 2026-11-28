@@ -21,6 +21,7 @@ import type { AgentChatHandler, AgentChatInbound, AgentChatPlaintext, CarrierRes
 import {
   AgentControl,
   type AgentControlDeps,
+  buildRoomOffer,
   connectionState,
   type ControlReceipt,
   LIVENESS_WINDOW_MS,
@@ -30,6 +31,7 @@ import {
 import {
   buildEnvelope,
   ENVELOPE_TYPE,
+  envelopeBaseType,
   type EnvelopeType,
   signEnvelope,
   type SignedEnvelope,
@@ -403,6 +405,130 @@ describe('the intent before an irreversible send', () => {
     await t.store.put(t.record)
     expect(await t.control.sendVdcGrant(t.record.id)).toEqual({ result: 'noGrant' })
     expect(t.sent).toHaveLength(0)
+  })
+})
+
+describe('the room offer: one intent per room, resent newer than the last applied (fb-P1b)', () => {
+  const roomA = { roomId: 'did:webvh:QmRoomA:rooms.example', hostDid: 'did:webvh:QmHost:h.example', tier: 'attributed' }
+  const roomB = { roomId: 'did:webvh:QmRoomB:rooms.example', hostDid: 'did:webvh:QmHost:h.example', tier: 'open' }
+  const ROOM_OFFER = envelopeBaseType(ENVELOPE_TYPE.roomOffer)
+  const label = (t: ReturnType<typeof setup>) => `${t.record.id} ${ENVELOPE_TYPE.roomOffer}`
+
+  /** The agent's receiver for room offers: verify, and on ok mark it the last applied, as fb-C2's receiver does. */
+  const agentApplies = (t: ReturnType<typeof setup>, agentSeen = new MemorySeenIdStore()) => {
+    const apply = async (plaintext: AgentChatPlaintext) => {
+      const check = await t.agentReads(plaintext, agentSeen)
+      if (check.result === 'ok') await agentSeen.markApplied(t.theAgent.did, ROOM_OFFER, check.envelope.issuedAt)
+      return check.result
+    }
+    return apply
+  }
+
+  it('buildRoomOffer names the room, its host and tier, the handle to mention and the memories', () => {
+    const record = agentRecord({ handle: '@helper', memoryContexts: ['keyring-agent-abc'] })
+    expect(buildRoomOffer(record, roomA)).toEqual({
+      ...roomA,
+      handleToMention: '@helper',
+      contexts: ['keyring-agent-abc'],
+    })
+    // Control: no handle, no handleToMention; the contexts are a copy, not the record's own array.
+    const bare = agentRecord({ handle: '', memoryContexts: [] })
+    const offer = buildRoomOffer(bare, roomA)
+    expect(offer).not.toHaveProperty('handleToMention')
+    expect(offer.contexts).not.toBe(bare.memoryContexts)
+  })
+
+  it('offer A lost, offer B applied: the repair resends A with its first id, newer than B, and the agent applies it', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    const apply = agentApplies(t)
+    t.answerWith(async () => ({ result: 'unreachable', reason: 'transport' }))
+    await t.control.sendRoomOffer(t.record.id, roomA) // lost: the carrier did not take it
+    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
+    t.advance(200)
+    await t.control.sendRoomOffer(t.record.id, roomB)
+    const [lostA, b] = t.sent.map((s) => s.plaintext)
+    expect(await apply(b)).toBe('ok')
+
+    t.advance(200)
+    expect(await t.control.resendPending()).toEqual({ sent: [label(t)], pending: [], dropped: [] })
+    const resentA = t.sent[2].plaintext
+    expect(body(resentA).id).toBe(body(lostA).id)
+    expect(body(resentA).payload.roomId).toBe(roomA.roomId)
+    expect(Date.parse(body(resentA).issuedAt)).toBeGreaterThan(Date.parse(body(b).issuedAt))
+    expect(await apply(resentA)).toBe('ok')
+    // Both rooms are now sent: the repair has nothing left.
+    expect(await t.control.resendPending()).toEqual({ sent: [], pending: [], dropped: [] })
+  })
+
+  it("CONTROL: A's first copy, arriving after B was applied, is olderState", async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    const apply = agentApplies(t)
+    await t.control.sendRoomOffer(t.record.id, roomA)
+    t.advance(200)
+    await t.control.sendRoomOffer(t.record.id, roomB)
+    const [a, b] = t.sent.map((s) => s.plaintext)
+    expect(await apply(b)).toBe('ok')
+    expect(await apply(a)).toBe('olderState')
+  })
+
+  it('two offers pending for two rooms: both are kept, and both resent', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    t.answerWith(async () => ({ result: 'unreachable', reason: 'transport' }))
+    await t.control.sendRoomOffer(t.record.id, roomA)
+    await t.control.sendRoomOffer(t.record.id, roomB)
+    expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.roomOffer, roomA.roomId)).toMatchObject({
+      roomId: roomA.roomId,
+    })
+    expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.roomOffer, roomB.roomId)).toMatchObject({
+      roomId: roomB.roomId,
+    })
+    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
+    expect(await t.control.resendPending()).toEqual({ sent: [label(t), label(t)], pending: [], dropped: [] })
+    const resent = t.sent.slice(2).map((s) => body(s.plaintext).payload.roomId)
+    expect(resent.sort()).toEqual([roomA.roomId, roomB.roomId].sort())
+  })
+
+  it('the same offer keeps its id; the same room offered differently is a new document', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    await t.control.sendRoomOffer(t.record.id, roomA)
+    // The same offer, its members written in another order.
+    const { tier, roomId, hostDid } = roomA
+    await t.control.sendRoomOffer(t.record.id, { tier, hostDid, roomId })
+    await t.control.sendRoomOffer(t.record.id, { ...roomA, tier: 'open' })
+    const [first, same, changed] = t.sent.map((s) => body(s.plaintext))
+    expect(same.id).toBe(first.id)
+    expect(changed.id).not.toBe(first.id)
+    // Every send is stamped by the state rule, the resend of the same document too.
+    expect(Date.parse(same.issuedAt) - Date.parse(first.issuedAt)).toBe(1000)
+    expect(Date.parse(changed.issuedAt) - Date.parse(same.issuedAt)).toBe(1000)
+  })
+
+  it('a refused offer is dropped and returned, never resent; CONTROL: an unreachable one is kept', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    t.answerWith(async () => ({ result: 'refused', code: 'room.closed' }))
+    expect(await t.control.sendRoomOffer(t.record.id, roomA)).toMatchObject({ result: 'refused', code: 'room.closed' })
+    expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.roomOffer, roomA.roomId)).toBeUndefined()
+    t.answerWith(async () => ({ result: 'unreachable', reason: 'transport' }))
+    expect(await t.control.sendRoomOffer(t.record.id, roomB)).toMatchObject({ result: 'unreachable' })
+    expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.roomOffer, roomB.roomId)).toBeDefined()
+    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
+    await t.control.resendPending()
+    expect(t.sent.map((s) => body(s.plaintext).payload.roomId)).toEqual([roomA.roomId, roomB.roomId, roomB.roomId])
+  })
+
+  it('a resend refused by a closed mediator is dropped by the repair', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    t.answerWith(async () => ({ result: 'paced', retryAt: t.now() + 30_000, retryAfterMs: 30_000 }))
+    await t.control.sendRoomOffer(t.record.id, roomA)
+    t.answerWith(async () => ({ result: 'closedMediator', refused: 'send' }) as CarrierResult)
+    expect(await t.control.resendPending()).toEqual({ sent: [], pending: [], dropped: [label(t)] })
+    expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.roomOffer, roomA.roomId)).toBeUndefined()
   })
 })
 

@@ -57,7 +57,8 @@
  *   (`reissueDueGrants`, `vdcReissue.ts`, for every id in its `reissued`);
  * - `sendSettings(id)` after each change of `answersOthers`;
  * - `resendPending()`, the repair, at app start: `services.reconcile`, as its own step, after `reconcileAgents`;
- * - `sendRoomOffer` has no caller until P1's rooms.
+ * - `sendRoomOffer` has no caller until P1's rooms (fb-P1c); its intents are resent by `resendPending` like the
+ *   others.
  *
  * @module connected-agents/chat/control
  */
@@ -211,6 +212,8 @@ interface ControlIntent extends Record<string, unknown> {
   payload: Record<string, unknown>
   /** For the grant: the digest of the grant this intent carries, so a re-issue is a new document. */
   grantDigest?: string
+  /** For a room offer: the room, so each room's offer is its own intent (fb-P1b). */
+  roomId?: string
   writtenAt: string
   sentAt?: string
 }
@@ -219,7 +222,33 @@ interface LastSent extends Record<string, unknown> {
   at: number
 }
 
-const intentKey = (agentId: string, base: string) => `${agentId} ${base}`
+const intentKey = (agentId: string, base: string, roomId?: string) =>
+  roomId === undefined ? `${agentId} ${base}` : `${agentId} ${base}|${roomId}`
+
+/** A payload as a stable string: the same offer, whatever the order its members were written in. */
+const canonicalOf = (value: unknown): string =>
+  JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)))
+      : v
+  )
+
+/**
+ * The room offer for `record`'s agent and `room` (fb-P1b): the room, its host and tier, the handle to mention, and the
+ * agent's memories (informational, §3.6 step 5).
+ */
+export function buildRoomOffer(
+  record: Pick<AgentConnection, 'handle' | 'memoryContexts'>,
+  room: { roomId: string; hostDid: string; tier: string }
+): RoomOffer {
+  return {
+    roomId: room.roomId,
+    hostDid: room.hostDid,
+    tier: room.tier,
+    ...(record.handle ? { handleToMention: record.handle } : {}),
+    contexts: [...record.memoryContexts],
+  }
+}
 const iso = (ms: number) => new Date(ms).toISOString()
 
 /**
@@ -419,9 +448,25 @@ export class AgentControl {
     }))
   }
 
-  /** `keyring/agent/room-offer/1.0` (P1 rooms): built, with no caller yet. */
+  /**
+   * `keyring/agent/room-offer/1.0` (P1 rooms; fb-P1b), one per room. An offer for room A is never replaced by one for
+   * room B: each is its own intent (agent, type and room), written before the send and kept until the carrier takes
+   * it, then sent again by {@link resendPending}. It keeps its first envelope `id` while it offers the same room the
+   * same way, and every send of it, first or again, is stamped by the state rule (at least one second after the last
+   * room offer sent to that agent), so a resent offer is newer than the last one the agent applied. A refusal drops
+   * the intent and is returned: the room row records it (fb-P1c). Unreachable keeps it.
+   */
   public async sendRoomOffer(id: string, offer: RoomOffer): Promise<ControlSendResult | ControlSendSkipped> {
-    return this.sendState(id, ENVELOPE_TYPE.roomOffer, () => ({ ...offer }))
+    return this.sendWithIntent(
+      id,
+      ENVELOPE_TYPE.roomOffer,
+      (_record, existing) => ({
+        id: existing && canonicalOf(existing.payload) === canonicalOf(offer) ? existing.id : newEnvelopeId(),
+        payload: { ...offer },
+        roomId: offer.roomId,
+      }),
+      { roomId: offer.roomId, stamped: true, dropOnRefusal: true }
+    )
   }
 
   /**
@@ -433,15 +478,25 @@ export class AgentControl {
     type: EnvelopeType,
     payloadOf: (record: AgentConnection) => Record<string, unknown>
   ): Promise<ControlSendResult | ControlSendSkipped> {
-    const key = intentKey(id, envelopeBaseType(type))
-    return withKeyLock(`${RECORD_TYPE}|${LAST_SENT}-send|${key}`, async () => {
+    return this.stamped(id, type, async (at) => {
       const record = await this.deps.store.get(id)
       if (!record) return { result: 'noRecord' as const }
+      return this.sendEnvelope(record, type, payloadOf(record), { at })
+    })
+  }
+
+  /**
+   * Run `send` with the state rule's stamp: at least one second after the last of `type` sent to agent `id`, under
+   * one lock per agent and type, so the agent's "newest wins" never takes the next one for older. The stamp is kept
+   * before the send: a send that fails still used this second, and the next is later.
+   */
+  private stamped<T>(id: string, type: EnvelopeType, send: (at: number) => Promise<T>): Promise<T> {
+    const key = intentKey(id, envelopeBaseType(type))
+    return withKeyLock(`${RECORD_TYPE}|${LAST_SENT}-send|${key}`, async () => {
       const last = await getKeyed<LastSent>(this.deps.agent, RECORD_TYPE, LAST_SENT, key)
       const at = Math.max(Math.floor(this.now / STATE_STEP_MS) * STATE_STEP_MS, (last?.at ?? -Infinity) + STATE_STEP_MS)
-      // Stamped before the send: a send that fails still used this second, and the next is later.
       await putKeyed(this.deps.agent, RECORD_TYPE, LAST_SENT, key, { at } satisfies LastSent)
-      return this.sendEnvelope(record, type, payloadOf(record), { at })
+      return send(at)
     })
   }
 
@@ -490,9 +545,14 @@ export class AgentControl {
     plan: (
       record: AgentConnection,
       existing: ControlIntent | undefined
-    ) => Pick<ControlIntent, 'id' | 'payload' | 'grantDigest'> | ControlSendSkipped
+    ) => Pick<ControlIntent, 'id' | 'payload' | 'grantDigest' | 'roomId'> | ControlSendSkipped,
+    /**
+     * `roomId`: one intent per room (a room offer). `stamped`: each send is stamped by the state rule. `dropOnRefusal`:
+     * a refusal drops the intent rather than keeping it to resend.
+     */
+    options: { roomId?: string; stamped?: boolean; dropOnRefusal?: boolean } = {}
   ): Promise<ControlSendResult | ControlSendSkipped> {
-    const key = intentKey(id, envelopeBaseType(type))
+    const key = intentKey(id, envelopeBaseType(type), options.roomId)
     const prepared = await withKeyLock(`${RECORD_TYPE}|${INTENT}-write|${key}`, async () => {
       const record = await this.deps.store.get(id)
       if (!record) return { result: 'noRecord' as const }
@@ -506,6 +566,7 @@ export class AgentControl {
         id: planned.id,
         payload: planned.payload,
         ...(planned.grantDigest ? { grantDigest: planned.grantDigest } : {}),
+        ...(planned.roomId ? { roomId: planned.roomId } : {}),
         writtenAt: kept ? existing.writtenAt : iso(this.now),
         // A new document is not sent yet; the same one already sent stays sent until this send answers.
         ...(kept && existing.sentAt ? { sentAt: existing.sentAt } : {}),
@@ -515,7 +576,17 @@ export class AgentControl {
     })
     if ('result' in prepared) return prepared
     const { record, intent } = prepared
-    const result = await this.sendEnvelope(record, type, intent.payload, { id: intent.id })
+    const result = options.stamped
+      ? await this.stamped(id, type, (at) => this.sendEnvelope(record, type, intent.payload, { id: intent.id, at }))
+      : await this.sendEnvelope(record, type, intent.payload, { id: intent.id })
+    if (options.dropOnRefusal && (result.result === 'closedMediator' || result.result === 'refused')) {
+      await withKeyLock(`${RECORD_TYPE}|${INTENT}-write|${key}`, async () => {
+        const now = await getKeyed<ControlIntent>(this.deps.agent, RECORD_TYPE, INTENT, key)
+        if (now?.id === intent.id) await deleteKeyed(this.deps.agent, RECORD_TYPE, INTENT, key)
+      })
+      this.deps.agent.config.logger.info(`${LOG_PREFIX} ${type} to ${id} refused (${result.result}); dropped`)
+      return result
+    }
     if (result.result === 'sent') {
       await withKeyLock(`${RECORD_TYPE}|${INTENT}-write|${key}`, async () => {
         const now = await getKeyed<ControlIntent>(this.deps.agent, RECORD_TYPE, INTENT, key)
@@ -545,6 +616,9 @@ export class AgentControl {
       try {
         if (base === BASE.vdcGrant) result = await this.sendVdcGrant(intent.agentId)
         else if (base === BASE.revoked) result = await this.sendRevoked(intent.agentId)
+        // A room offer goes again as it was intended: the same offer, so the same envelope id, stamped afresh.
+        else if (base === BASE.roomOffer && intent.roomId)
+          result = await this.sendRoomOffer(intent.agentId, intent.payload as RoomOffer)
         else continue
       } catch (error) {
         this.deps.agent.config.logger.info(`${LOG_PREFIX} resending ${label} failed: ${(error as Error)?.message}`)
@@ -552,7 +626,10 @@ export class AgentControl {
         continue
       }
       if (result.result === 'noRecord' || result.result === 'noGrant' || result.result === 'notActive') {
-        await deleteKeyed(this.deps.agent, RECORD_TYPE, INTENT, intentKey(intent.agentId, base))
+        await deleteKeyed(this.deps.agent, RECORD_TYPE, INTENT, intentKey(intent.agentId, base, intent.roomId))
+        outcome.dropped.push(label)
+      } else if (base === BASE.roomOffer && (result.result === 'closedMediator' || result.result === 'refused')) {
+        // sendRoomOffer dropped it: a refused offer is the room row's to record (fb-P1c), not sent again.
         outcome.dropped.push(label)
       } else if (result.result === 'sent') outcome.sent.push(label)
       else outcome.pending.push(label)
@@ -561,8 +638,8 @@ export class AgentControl {
   }
 
   /** The intent for agent `id` and `type`, if any: for the views' "not told yet" and for tests. */
-  public intentFor(id: string, type: EnvelopeType): Promise<ControlIntent | undefined> {
-    return getKeyed<ControlIntent>(this.deps.agent, RECORD_TYPE, INTENT, intentKey(id, envelopeBaseType(type)))
+  public intentFor(id: string, type: EnvelopeType, roomId?: string): Promise<ControlIntent | undefined> {
+    return getKeyed<ControlIntent>(this.deps.agent, RECORD_TYPE, INTENT, intentKey(id, envelopeBaseType(type), roomId))
   }
 }
 
