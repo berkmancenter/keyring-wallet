@@ -10,7 +10,7 @@ import type { HcpNoticeLine as HcpNoticeLineData } from '../status'
 import { useHcpCopy } from './useHcpCopy'
 
 type NoticeKey = HcpNoticeLineData['key']
-/** The keys after telling has ended one way or another: each names its mark, or no mark, in HCP_NOTICE_ICONS. */
+/** Every key but RevokeTelling (which draws a spinner): each names its mark, or none, in HCP_NOTICE_ICONS. */
 type SettledKey = Exclude<NoticeKey, 'RevokeTelling'>
 type Tone = { bg: string; border: string; text: string }
 
@@ -18,8 +18,8 @@ type Tone = { bg: string; border: string; text: string }
 // warning sign. The colour and the mark only repeat the words. "Revoked." alone (nothing was disclosed, so no one is
 // left to tell) is not in the frame and is not a notice: it is bare text in the muted colour, with no box, no border
 // and no mark, so that it does not read as one of the three notices.
-// Both maps are typed over every key, so a new notice variant is a type error here, never an inherited tick; only
-// "Revoked." alone may go without a tone.
+// TONES is typed over every key and HCP_NOTICE_ICONS over every key but RevokeTelling, so a new notice variant is a type
+// error here, never an inherited tick; only "Revoked." alone may go without a tone.
 const TONES: { [K in NoticeKey]: K extends 'RevokeNothingDisclosed' ? undefined : Tone } = {
   RevokeTelling: { bg: '#F3EBF3', border: AGENT_COLORS.primary, text: AGENT_COLORS.text },
   RevokeTold: { bg: '#EEF6EA', border: '#7FB27A', text: '#1F4A1A' },
@@ -44,8 +44,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
-  // No box, but the same row, so the text's flex: 1 still spans the width rather than the height (inside a ScrollView a
-  // column would give it no height).
+  // No box, but the same row as styles.box, so the text's flex: 1 acts along the width as it does in the boxed lines.
   bare: { flexDirection: 'row' },
   text: { flex: 1, fontFamily: 'SourceSans3-Bold', fontSize: 17, lineHeight: 23 },
 })

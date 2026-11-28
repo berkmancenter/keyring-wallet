@@ -87,8 +87,7 @@ describe('HcpNoticeLine', () => {
       icons: [],
       spinners: 0,
       box: { borderWidth: undefined, backgroundColor: undefined, borderColor: undefined },
-      // Still a row, so the words' flex: 1 spans the width and not the height (a column inside the list's ScrollView
-      // would give them no height).
+      // Still a row, as the boxed lines are, so the words' flex: 1 acts along the width.
       direction: 'row',
       color: AGENT_COLORS.muted,
     })
