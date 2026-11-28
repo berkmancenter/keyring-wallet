@@ -178,6 +178,8 @@ ISSUED = "2026-11-20T11:59:00Z"
 STALE = "2026-11-13T11:00:00Z"  # 7 days and 1 hour behind NOW
 AHEAD = "2026-11-20T12:10:00Z"  # 10 minutes ahead of NOW
 EARLIER = "2026-11-20T11:30:00Z"
+EDGE_AHEAD = "2026-11-20T12:05:00Z"  # exactly 300 s ahead of NOW
+EDGE_BEHIND = "2026-11-13T12:00:00Z"  # exactly 604800 s behind NOW
 
 
 def signed(sender, recipient, type_, payload, doc_id, issued=ISSUED, keys=None, dids=None):
@@ -337,9 +339,16 @@ def main_introduction():
     older = introduction("granter", uuid(311), issued=EARLIER)
     two_defects = json.loads(json.dumps(introduction("otherAdmin", uuid(327))))
     two_defects["payload"]["chatDid"] = INTRO_DIDS["otherAgentDid"]
+    wrong_vta_altered = json.loads(json.dumps(introduction("granter", uuid(328), vta=OTHER_VTA_DID)))
+    wrong_vta_altered["payload"]["mediatorDid"] = "did:webvh:QmElsewhere:mediator.example.org"
 
     valid = [
         {"name": "the first introduction", "receiver": receiver(), "document": first, "expect": "accept"},
+        {"name": "at the edge ahead: issued exactly 300 s after the receiver's clock is accepted (inclusive)",
+         "receiver": receiver(), "document": introduction("granter", uuid(303), issued=EDGE_AHEAD), "expect": "accept"},
+        {"name": "at the edge behind: issued exactly 604800 s before the receiver's clock is accepted (inclusive)",
+         "receiver": receiver(), "document": introduction("granter", uuid(304), issued=EDGE_BEHIND),
+         "expect": "accept"},
         {"name": "a newer introduction with a different chatDid, after one applied earlier: it replaces it",
          "receiver": receiver(lastIntroduction=EARLIER), "document": replacing, "expect": "accept"},
     ]
@@ -373,6 +382,9 @@ def main_introduction():
         {"name": "two defects, pinning the order: signed by another administrator AND altered after signing; the "
                  "proof is checked first, so the reason is proof",
          "receiver": receiver(), "document": two_defects, "expect": "refuse", "reason": "proof"},
+        {"name": "two defects, pinning the order: names another VTA AND altered after signing; the proof is "
+                 "checked before the VTA, so the reason is proof",
+         "receiver": receiver(), "document": wrong_vta_altered, "expect": "refuse", "reason": "proof"},
     ]
     out = {
         "description": "Keyring's introduction to a paired agent and what the agent refuses (plan §11 Q7, option 3, "
@@ -387,7 +399,8 @@ def main_introduction():
             "issuer": "refuse an issuer other than receiver.granter, the entry's delegatedBy, else its createdBy",
             "vta": "refuse a payload.vtaDid other than receiver.vtaDid, the VTA the agent is pinned to",
             "proof": "DataIntegrityProof, eddsa-jcs-2022, proofPurpose assertionMethod, by the issuer's key",
-            "freshness": "refuse issuedAt more than 300 s ahead of, or more than 604800 s behind, the receiver's now",
+            "freshness": "refuse issuedAt more than 300 s ahead of, or more than 604800 s behind, the receiver's now; "
+                         "exactly 300 s ahead and exactly 604800 s behind are accepted",
             "seenIds": "refuse an id in receiver.seenIds; record it before acting",
             "recipient": "refuse a recipient other than receiver.did",
             "state": "refuse one not newer than receiver.lastIntroduction; a newer one replaces the chatDid, "
