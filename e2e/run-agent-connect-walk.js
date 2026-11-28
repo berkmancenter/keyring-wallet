@@ -158,7 +158,10 @@ try {
     out,
     pairsFile(plan, results, {
       platform,
-      appCommit: git("rev-parse", "--short", "HEAD"),
+      // The build under test, not this checkout: a Test build's commit is in its manifest.txt (`wallet=`).
+      appCommit:
+        process.env.APP_COMMIT ||
+        `${git("rev-parse", "--short", "HEAD")} (this checkout; APP_COMMIT not given)`,
       planCommit: git(
         "log",
         "-1",
