@@ -275,6 +275,91 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
     expect(sendVdcGrant).not.toHaveBeenCalled()
   })
 
+  it("runs the control's repair, resendPending, in the reconcile once a control is bound (fb-P1e)", async () => {
+    const { session } = fakeSession('did:peer:2.admin')
+    const services = connectedAgentsServices(agent(), VTA, session, async () => [])
+    const resendPending = jest.fn(async () => ({ sent: [], pending: [], dropped: [] }))
+    const unbind = services.bindControl!({ sendRoomOffer: jest.fn(), sendVdcGrant: jest.fn(), resendPending } as never)
+    await services.reconcile()
+    expect(resendPending).toHaveBeenCalledTimes(1)
+    // control: unbound, the reconcile does not ask it.
+    unbind()
+    await services.reconcile()
+    expect(resendPending).toHaveBeenCalledTimes(1)
+  })
+
+  it('a change stored and lost before its intent (a crash) is sent by the next bind (fb-P1e)', async () => {
+    const { session } = fakeSession('did:peer:2.admin')
+    const a = agent()
+    await new AgentConnectionStore(a).put(agentRecord({ answersOthers: true }))
+    const services = connectedAgentsServices(
+      a,
+      VTA,
+      session,
+      async () => [],
+      () => FIXTURE_NOW
+    )
+    const sendSettings = jest.fn(async () => ({ result: 'sent' }))
+    // The intent still carries the Off sent before the crash.
+    const intentFor = jest.fn(async () => ({ payload: { answersOthers: false, locale: 'en' }, sentAt: 'x' }))
+    services.bindControl!({ sendSettings, intentFor } as never)
+    await new Promise((r) => setTimeout(r, 10))
+    expect(sendSettings).toHaveBeenCalledWith(agentRecord().id, { locale: 'en' })
+  })
+
+  it('an Answers other people change stored with no control is sent once one is bound (fb-P1e)', async () => {
+    const { session } = fakeSession('did:peer:2.admin')
+    const a = agent()
+    const record = agentRecord()
+    await new AgentConnectionStore(a).put(record)
+    const services = connectedAgentsServices(
+      a,
+      VTA,
+      session,
+      async () => [],
+      () => FIXTURE_NOW
+    )
+    expect(await services.actions.setAnswersOthers!(record.id, true)).toEqual({ ok: true, delivery: 'pending' })
+    expect(await services.settingsPending!(record.id)).toBe(true)
+    expect((await new AgentConnectionStore(a).get(record.id))?.answersOthers).toBe(true)
+    const sendSettings = jest.fn(async () => ({ result: 'sent' }))
+    services.bindControl!({ sendSettings, intentFor: jest.fn(async () => undefined) } as never)
+    await new Promise((r) => setTimeout(r, 10))
+    expect(sendSettings).toHaveBeenCalledWith(record.id, { locale: 'en' })
+    // control: once handed over, it is the control's intent that says pending, and this one has none.
+    expect(await services.settingsPending!(record.id)).toBe(false)
+  })
+
+  it('a language change resends settings only to active agents whose last settings named another locale', async () => {
+    const { session } = fakeSession('did:peer:2.admin')
+    const a = agent()
+    const store = new AgentConnectionStore(a)
+    await store.put(agentRecord({ id: 'did:key:z6MkFr' }))
+    await store.put(agentRecord({ id: 'did:key:z6MkEn' }))
+    await store.put(agentRecord({ id: 'did:key:z6MkNone' }))
+    await store.put(agentRecord({ id: 'did:key:z6MkGone', state: 'revoked' }))
+    const services = connectedAgentsServices(
+      a,
+      VTA,
+      session,
+      async () => [],
+      () => FIXTURE_NOW
+    )
+    const sendSettings = jest.fn(async () => ({ result: 'sent' }))
+    const intentFor = jest.fn(async (id: string) =>
+      id === 'did:key:z6MkNone'
+        ? undefined
+        : { payload: { answersOthers: false, locale: id === 'did:key:z6MkFr' ? 'fr' : 'en' } }
+    )
+    services.bindControl!({ sendSettings, intentFor } as never)
+    // The bind's own pass (in the app's locale, still en) is not what this test is about.
+    await new Promise((r) => setTimeout(r, 10))
+    sendSettings.mockClear()
+    await services.setSettingsLocale!('fr')
+    // control: the agent already in fr, and the one never sent settings, are not sent anything.
+    expect(sendSettings.mock.calls).toEqual([['did:key:z6MkEn', { locale: 'fr' }]])
+  })
+
   it('the room add answers unreachable and asks the VTA nothing while no control is bound (fb-P1c)', async () => {
     const { session, calls } = fakeSession('did:peer:2.admin')
     const services = connectedAgentsServices(agent(), VTA, session, async () => [])

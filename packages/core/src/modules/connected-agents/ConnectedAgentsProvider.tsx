@@ -9,8 +9,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 
 import type { ActionResult } from './actions'
-import type { AgentControl } from './chat/control'
+import { isAgentRoomsEnabled } from './agentRoomsFlag'
+import { answersOthersOffered, type AnswersOthersResult } from './answersOthers'
+import { type SettingsLocale, settingsLocaleOf } from './chat/settingsLocale'
 import type { RoomAgentsPort } from './rooms/addToRoom'
+import type { BoundControl } from './services'
 import type { DeleteMemoryResult, DeletePreview } from './deleteMemory'
 import type { KeepConnectedResult } from './keepConnected'
 import type { ConnectGuard, MemoryCount } from './memories'
@@ -78,7 +81,11 @@ export interface ConnectedAgentsServices {
    * Give the services the chat's control (`ConnectedAgentsRoot`, once the chat is built): the room add sends its offer
    * and grant through it, and the reconcile settles room adds with it. Answers the unbind.
    */
-  bindControl?(control: Pick<AgentControl, 'sendRoomOffer' | 'sendVdcGrant'>): () => void
+  bindControl?(control: BoundControl): () => void
+  /** fb-P1e: whether an "Answers other people" change is stored and not yet taken by the carrier. */
+  settingsPending?(agentId: string): Promise<boolean>
+  /** fb-P1e: the app's language changed: the settings go again, with the same `answersOthers`, in this locale. */
+  setSettingsLocale?(locale: SettingsLocale): Promise<void>
 }
 
 /** The actions the agent list and the details call (`AgentActions`), by the agent's record id. */
@@ -94,6 +101,11 @@ export interface AgentActionsPort {
    * `useKeepConnectedOffered(agentId)` said true. It refuses an agent it is not offered for (`notOffered`).
    */
   keepConnected(agentId: string): Promise<KeepConnectedResult>
+  /**
+   * fb-P1e's "Answers other people" (`connected-agents/answersOthers.ts`): the record first, then the settings through
+   * the control's intent. Optional, so services built without it (tests, the HCP lane's fakes) still type.
+   */
+  setAnswersOthers?(agentId: string, on: boolean): Promise<AnswersOthersResult>
 }
 
 const ServicesContext = createContext<ConnectedAgentsServices | undefined>(undefined)
@@ -177,14 +189,153 @@ export function useAgentConnections(): { agents: AgentView[]; loading: boolean; 
   return { agents: value, loading, refresh }
 }
 
-/** One agent's view, or undefined (not found, or still pairing). */
+/** P1's lines on one agent (fb-P1e): none with `isAgentRoomsEnabled()` false. */
+type AgentP1Lines = {
+  agentId?: string
+  persona?: string
+  actNames: string[]
+  rooms: { roomId: string; name: string }[]
+}
+const NO_P1_LINES: AgentP1Lines = { actNames: [], rooms: [] }
+
+/**
+ * P1's lines for one agent's details (fb-P1e, the seam with eb's T3), from the record and the entry as the last
+ * reconcile read it, never a fresh listing:
+ * - `persona`: the name of the persona whose rooms the agent can use; absent before its first room.
+ * - `actNames`: the names of every context in the entry's `act`, the persona's context by the persona's name. A
+ *   context with no name is left out, never shown by its id.
+ * - `rooms`: the rooms it was added to, by the label each had at the add.
+ */
+export async function agentP1Lines(services: ConnectedAgentsServices, agentId: string): Promise<AgentP1Lines> {
+  const record = (await services.listConnections()).find((r) => r.id === agentId)
+  if (!record) return { ...NO_P1_LINES, agentId }
+  const [names, personas] = await Promise.all([
+    services.memoryNames().catch(() => ({}) as Record<string, string>),
+    services.personas().catch(() => [] as { did: string; name: string }[]),
+  ])
+  const personaName = (did: string) => personas.find((p) => p.did === did)?.name || undefined
+  const rooms = record.rooms ?? []
+  const contextName = (context: string) =>
+    names[context] || personaName(rooms.find((r) => r.personaContext === context)?.personaDid ?? '')
+  const act = services.entryContexts?.(agentId) ?? []
+  const persona = rooms.length > 0 ? personaName(rooms[0].personaDid) : undefined
+  return {
+    agentId,
+    ...(persona ? { persona } : {}),
+    actNames: act.map(contextName).filter((n): n is string => typeof n === 'string' && n.length > 0),
+    rooms: rooms.map((r) => ({ roomId: r.roomId, name: r.name })),
+  }
+}
+
+/** One agent's view, or undefined (not found, or still pairing), with P1's lines (fb-P1e). */
 export function useAgentConnection(agentId: string): {
   agent?: AgentView
   loading: boolean
   refresh: () => Promise<void>
+  persona?: string
+  actNames: string[]
+  rooms: { roomId: string; name: string }[]
 } {
-  const { agents, loading, refresh } = useAgentConnections()
-  return { agent: agents.find((a) => a.id === agentId), loading, refresh }
+  const services = useConnectedAgentsServices()
+  const { agents, loading, refresh: refreshViews } = useAgentConnections()
+  const on = isAgentRoomsEnabled()
+  const load = useCallback(
+    async () => (on ? agentP1Lines(services, agentId).catch(() => NO_P1_LINES) : NO_P1_LINES),
+    [services, agentId, on]
+  )
+  const { value: lines, refresh: refreshLines } = useLoaded(load, NO_P1_LINES)
+  const refresh = useCallback(async () => {
+    await refreshViews()
+    await refreshLines()
+  }, [refreshViews, refreshLines])
+  // Keyed by the agent: lines loaded for the agent shown before are never read as this one's.
+  const mine = on && lines.agentId === agentId ? lines : NO_P1_LINES
+  return {
+    agent: agents.find((a) => a.id === agentId),
+    loading,
+    refresh,
+    ...(mine.persona ? { persona: mine.persona } : {}),
+    actNames: mine.actNames,
+    rooms: mine.rooms,
+  }
+}
+
+/** How often `useAnswersOthers` asks again while a change waits for the carrier (fb-P1e). */
+export const ANSWERS_PENDING_POLL_MS = 15_000
+
+/**
+ * "Answers other people" for one agent (fb-P1e, eb's T3). `offered` is the hook check (`OTHERS_HOOK_CHECK_PASSED`),
+ * an `active` base-path agent and `isAgentRoomsEnabled()`. `pending` is true while the change is stored and not yet
+ * taken by the carrier. `set` answers `'saved'` once the record is written, whether the settings went or wait; and
+ * `'notSaved'` for `noRecord`, `notOffered` or a store write that failed. Off needs no confirmation and On does: the
+ * confirmation is the view's.
+ */
+export function useAnswersOthers(agentId: string): {
+  value: boolean
+  offered: boolean
+  pending: boolean
+  set(on: boolean): Promise<'saved' | 'notSaved'>
+} {
+  const services = useConnectedAgentsServices()
+  const on = isAgentRoomsEnabled()
+  const load = useCallback(async () => {
+    if (!on) return { agentId, value: false, offered: false, pending: false }
+    const record = (await services.listConnections()).find((r) => r.id === agentId)
+    const pending = record ? await (services.settingsPending?.(agentId) ?? Promise.resolve(false)) : false
+    return {
+      agentId,
+      value: record?.answersOthers ?? false,
+      offered: answersOthersOffered(record, services.clock()),
+      pending,
+    }
+  }, [services, agentId, on])
+  const { value, refresh } = useLoaded<{ agentId?: string; value: boolean; offered: boolean; pending: boolean }>(load, {
+    value: false,
+    offered: false,
+    pending: false,
+  })
+  const set = useCallback(
+    async (next: boolean): Promise<'saved' | 'notSaved'> => {
+      if (!on || !services.actions.setAnswersOthers) return 'notSaved'
+      try {
+        const result = await services.actions.setAnswersOthers(agentId, next)
+        return result.ok ? 'saved' : 'notSaved'
+      } catch {
+        return 'notSaved'
+      } finally {
+        await refresh().catch(() => undefined)
+      }
+    },
+    [services, agentId, on, refresh]
+  )
+  const mine = value.agentId === agentId
+  // While a change waits for the carrier, it is asked again, so the line goes once the repair has sent it.
+  const waiting = on && mine && value.pending
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setInterval(() => void refresh().catch(() => undefined), ANSWERS_PENDING_POLL_MS)
+    return () => clearInterval(timer)
+  }, [waiting, refresh])
+  return {
+    value: on && mine && value.value,
+    offered: on && mine && value.offered,
+    pending: on && mine && value.pending,
+    set,
+  }
+}
+
+/**
+ * fb-P1e: on an app-language change, the settings go again to every active agent, with the same `answersOthers`.
+ * **Its caller is** `ConnectedAgentsRoot`, once per mounted services. Asks nothing while `isAgentRoomsEnabled()` is
+ * false.
+ */
+export function useSettingsLocale(services: ConnectedAgentsServices | undefined, language: string | undefined): void {
+  const on = isAgentRoomsEnabled()
+  const locale = settingsLocaleOf(language)
+  useEffect(() => {
+    if (!on || !services?.setSettingsLocale) return
+    void services.setSettingsLocale(locale).catch(() => undefined)
+  }, [services, locale, on])
 }
 
 /** The second source for `ListContacts` (#1060 finding 10): the agents with access, by name. */
