@@ -138,8 +138,8 @@ describe('AnswersOthersRow and its confirmation', () => {
     expect(onTurnOn).toHaveBeenCalledTimes(1)
 
     // "Keeps Turn on disabled": after the re-render, both buttons read disabled while set(true) runs. The sheet's
-    // `disabled={busy}` is the only source of this (it does not also put `disabled` in accessibilityState), so the
-    // assertion reads that prop.
+    // `disabled={busy}` is the only source of this (it does not also put `disabled` in accessibilityState), so
+    // toBeDisabled reads the accessibilityState that TouchableOpacity builds from that prop.
     expect(turnOn()).toBeDisabled()
     expect(keepOff()).toBeDisabled()
     fireEvent.press(keepOff())
