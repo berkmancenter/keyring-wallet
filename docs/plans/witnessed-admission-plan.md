@@ -1,55 +1,99 @@
-# Witnessed admission — joining a community on witnessed relationships, without naming them
+# Witnessed admission — joining a community on witnessed relationships: the Keyring side
 
-**Scope.** A community can require that an applicant has formed one, two or three
-relationships in a live, witnessed exchange, and admit them automatically when they can
-show it. The applicant proves "I hold *k* attestations from *k* distinct people the
-witness saw me meet" without revealing who those people are, which witness session
-produced each, or where and when it happened. Each requirement can ask for Bluetooth
-proximity and for a hardware-backed, biometric-gated device signature, and the witness
-(not the community) checks both at the moment of the exchange.
+**Status:** Proposed. No product code is written. The plaintext path waits on VTI
+steps 1 and 2 ([VTI #2869](https://github.com/OpenVTC/verifiable-trust-infrastructure/pull/2869));
+the hidden-vetting variant waits on Q1 and Q2 (§10). A Phase 0 spike in the VTI
+repository proved the hidden-vetting variant's central claim (§9).
+**Scope:** what Keyring (the wallet and its witness server) builds so a community can
+admit an applicant on relationships a trusted witness saw them form, on either of two
+coexisting paths. The community's side of the plaintext path is VTI's.
+**Companions:** [`witnessed-admission-plan/`](./witnessed-admission-plan/) — review index in §11.
+**Related:** the community's side, in VTI #2869: the design note
+`docs/05-design-notes/witnessed-admission.md` and its implementation plan
+`docs/05-design-notes/witnessed-admission-plan.md` (cited below as "the VTI design
+note" and "the VTI plan").
 
-The design reuses hidden vetting — the Predicate Credential System (PCS) engine the VTA
-already runs and the wallet already drives — and changes **who plays which role**: the
-witness takes the community's part as helper and token issuer; the person the applicant
-met becomes the attester. No new cryptography is proposed.
+## Overview
+<!-- plan-part: human -->
 
-**Status.** Proposed. No product code is written. A Phase 0 spike (a test in the VTI
-repository, no source change) proved the central claim; see §9 and the companion
-[`2026-11-04-bam.md`](./witnessed-admission-plan/2026-11-04-bam.md), which holds the
-evidence, the rejected alternatives' full reasoning and the complete threat table.
+> **Human part: for people deciding and reviewing.** What this is, what a person
+> sees, how we'll know it works, and what is needed from whom. It adds nothing: the
+> numbered precision part below is authoritative, and if the two disagree, the
+> precision part wins and this part is the bug.
 
-**Companions.** [`2026-11-04-bam.md`](./witnessed-admission-plan/2026-11-04-bam.md) —
-findings, decisions and the spike (cited as "BAM-04" below).
+A community can let people in automatically when they have met members of the
+community, or other attendees of its event, in person, with a trusted witness there
+to see it. Keyring already runs that witnessed exchange. What it cannot do yet is
+use the exchange when the person asks to join (§1).
 
-**What this plan does not do, and why.**
+There are two ways to do it, and both are planned, because they suit different
+communities (§3.1):
 
-- **It does not present a VRC and its VWC to the community.** The witnessed VRC path
-  cannot satisfy a join criterion today, and fixing it exposes the people involved;
-  the reasons are standing rationale in §3.1.
-- **It makes no claim a third party can audit.** The community sees that a witness it
-  trusts issued tokens, not the sessions behind them (§4.5). That is the price of not
-  naming counterparties.
-- **It does not make proximity a cryptographic claim.** The witness enforces its
-  proximity standards in code and the community trusts that enforcement (§4.4). No
-  distance bounding is attempted.
-- **It does not prove statements about existing Ed25519/JCS credentials in zero
-  knowledge.** No such prover exists in VTI and the measured routes are far too slow for
-  a phone (§3.4).
+- **The plaintext path.** At the join, the person shows the community the
+  relationship credential, the witness's credential for it, and the record of the
+  witnessed session. It is the shorter route. The community learns who the person
+  met, so it fits communities where that is not sensitive, such as a public event.
+  VTI #2869 designs the community's side; this plan covers what Keyring adds: a
+  picker that answers a credential requirement in the join flow, attaching the
+  witnessed credentials and their evidence, and keeping one identifier across the
+  witnessing and the join (§4.6–§4.8, steps A1–A4 in §7).
+- **The hidden-vetting variant.** The person instead proves "*k* people a witness I
+  trust saw me meet vouched for me" without saying who they are. It reuses the
+  hidden vetting the wallet already drives, with the witness as helper, and needs
+  more work on both sides (§2, §4.1–§4.5, Phases 0–8 in §7).
+
+```mermaid
+flowchart LR
+  X[Witnessed exchange<br/>already shipped] --> P{Community's criterion}
+  P -->|plaintext path<br/>VTI #2869| A[Wallet presents VRC + VWC<br/>+ outcome evidence]
+  P -->|hidden-vetting variant| B[Wallet proves k witnessed<br/>attestations, attesters hidden]
+  A --> J[Admitted automatically]
+  B --> J
+```
+
+**What is needed from whom.** The plaintext path needs VTI steps 1 and 2 (evidence
+on the join paths, binding to a presented relationship credential) and VTI decision
+D1 (§5). The hidden-vetting variant needs the VTI maintainers to accept a criterion
+that carries a witness's keys (Q1) and a green hidden-vetting baseline (Q2). Alberto
+reviews the Keyring side before merge (Q8). How Keyring keeps one identifier without
+giving up pairwise identifiers by default is open (Q9).
+
+**How we will know it works.** For the plaintext path, a wallet joins a local
+community with a listed witness on one witnessed relationship, and the community's
+record shows the evidence was checked and not stored. For the hidden-vetting
+variant, a two-phone run admits an applicant on two attesters, and the community's
+record shows only tags (§7).
 
 ---
 
+<!-- plan-part: precision -->
+
+> **Precision part: for implementers and agents.** Complete, exact and normative:
+> implement from this part. Sections are numbered, and a bare `§n` means this
+> plan's section n.
+
 ## 1. Today, and what changes
+
+References to Keyring code are to `packages/` at keyring-wallet `main` `0725fa612`.
 
 ### 1.1 What exists
 
 | Piece | Where | State |
 |---|---|---|
-| Witnessed VRC exchange: session, BLE locality leg, VWC, witness-share | `bifold/packages/core/src/modules/trust-tasks/{ceremony,witnessCeremony}.ts`; `bifold/packages/witness-server` | Shipped. Failure is soft: "continuing unwitnessed" |
-| BLE locality, hardware attestation evidence | [`locality-plan.md`](./locality-plan.md); [`docs/HARDWARE_ATTESTATION_FLOW.md`](../HARDWARE_ATTESTATION_FLOW.md) | Shipped; the iOS leg's remaining limits are in §10 |
-| Hidden vetting, applicant and vetter sides, as VTA `vta/pcs/*` tasks driven by the wallet | `core/.../module/{hiddenVettingAdapter,hiddenVetterAdapter,hiddenVetterRounds,hiddenVetting}.ts`; [`keyring-on-the-vta-farm/community_vetting_subtask.md`](./keyring-on-the-vta-farm/community_vetting_subtask.md) | Implemented, unit-tested, with a device e2e leg (`e2e/gate/legs/hv.sh`). No recorded green run on current `main`; aimed at a Farm community, not the local lab |
-| The community's side of hidden vetting | VTI `vtc-service/src/vetting/{pcs,pcs_issue}.rs`, feature `vetting-pcs` (off by default) | The community is both helper and token issuer; its keys are **derived from its own signer** (§5) |
+| Witnessed VRC exchange: session, BLE locality leg, VWC, witness-share | `packages/core/src/modules/trust-tasks/{ceremony,witnessCeremony}.ts`; `packages/witness-server` | Shipped. Failure is soft: "continuing unwitnessed" (`ceremony.ts:1484`) |
+| BLE locality, hardware attestation evidence | [`locality-plan.md`](./locality-plan.md); [`docs/HARDWARE_ATTESTATION_FLOW.md`](../HARDWARE_ATTESTATION_FLOW.md) | Shipped; the iOS leg's remaining limits are in this plan's §10 |
+| The join flow | `packages/core/src/modules/trust-tasks/screens/joinWays.ts`, `module/{vtiJoin,vtiAgent,joinManifest,joinSubmission}.ts` | Submits only an invitation as a join credential (`vtiJoin.ts:149`); a way that asks for a credential is marked `credentialNotYet` (`joinWays.ts:85-89`) and never suggested (`:194-198`) |
+| Hidden vetting, applicant and vetter sides, as VTA `vta/pcs/*` tasks driven by the wallet | `packages/core/src/modules/trust-tasks/module/{hiddenVettingAdapter,hiddenVetterAdapter,hiddenVetterRounds,hiddenVetting}.ts`; [`keyring-on-the-vta-farm/community_vetting_subtask.md`](./keyring-on-the-vta-farm/community_vetting_subtask.md) | Implemented, unit-tested, with a device e2e leg (`e2e/gate/legs/hv.sh`). No recorded green run on current `main`; aimed at a Farm community, not the local lab |
+| The community's side of both paths | VTI | Plaintext path: not built, designed in VTI #2869. Hidden vetting: the community is both helper and token issuer, with keys derived from its own signer (§5) |
 
 ### 1.2 What changes
+
+**Plaintext path (VTI #2869, its step 5).** The wallet answers a credential criterion
+in the join flow, presents the witnessed VRC and its VWC with the session's outcome
+evidence, and joins under the DID that issued the VRC and opened the witness session
+(§4.6–§4.8).
+
+**Hidden-vetting variant.**
 
 1. The witness issues the root credentials and the tokens, under the community's
    published parameters, instead of the community.
@@ -63,7 +107,7 @@ findings, decisions and the spike (cited as "BAM-04" below).
 
 ---
 
-## 2. Roles and protocol
+## 2. Roles and protocol (hidden-vetting variant)
 
 | Role | Who | What they do |
 |---|---|---|
@@ -111,31 +155,37 @@ exchange**. The applicant's proof audience is the same string.
 
 ---
 
-## 3. Why this shape — standing rationale for the rejected options
+## 3. Why this shape — the two paths, and the rejected options
 
-### 3.1 Presenting the witnessed VRC and VWC to the community
+### 3.1 Presenting the witnessed VRC and VWC to the community: the plaintext path
 
-A VWC counts at the community only if three things hold, and none holds today for a join:
+The two paths coexist; they meet different criteria, and a community chooses by
+whether it can accept learning who vouched for the applicant.
 
-- **The join evaluator has no outcome evidence.** Both join paths pass an empty evidence
-  list into `witness::assess` (VTI `vtc-service/src/join/criteria.rs:739`,
-  `routes/join_requests/present.rs:~372`), so a trusted witness's VWC is
-  `noOutcomeEvidence`. Only `vtc/members/personhood/assert/0.2` carries evidence. The
-  community's own documentation says "the join paths carry no outcome evidence yet"
-  (`docs/05-design-notes/witness-host-service.md:325`).
-- **The VRC edge must already be in the community's graph.** `resolve_binding` scans
-  stored relationships (`witness.rs:241-268`), and publishing is member-only by default
-  policy (`policies/default/relationships.rego:60-80`). An applicant is not yet a member.
-- **The VRC's issuer is the wrong DID.** The wallet issues VRCs under a per-peer
-  `did:peer:0` (`vrc/vrc-manager.ts:535-585`; `ceremony.ts:1283-1335`), the VWC's subject
-  is that DID, and the join applicant is the community persona. The community requires
-  them to be equal (`witness.rs:241-268`, `check_pair` `:624-634`).
+- **The plaintext path** is the shorter route. The community checks the VWC against
+  its trusted witnesses, pairs it with the session's outcome evidence, and binds it
+  to the VRC presented with the join. It discloses the counterparty to the community
+  and requires one DID across the VRC's issuer, the witness session and the join.
+  It fits communities where the relationship is not sensitive, such as a public event.
+- **The hidden-vetting variant** (§2, §4.1–§4.5) is the privacy-preserving one. The
+  community learns that *k* distinct attesters a trusted witness saw vouched for the
+  applicant, and not who they are. It costs more: a witness-side issuer, applicant-bound
+  tokens and a VTC change (§5).
 
-Making them equal means issuing witnessed VRCs under the persona, which shows the
-community who vouched for the applicant and the witness a stable identifier for every
-exchange. The privacy cost, not the plumbing, is why this plan does not take that path.
-It also needs a new carrier for the VRC (the join's credential check rejects a credential
-whose subject is not the applicant, `criteria.rs:825-836`).
+Why a witnessed VRC cannot admit today, and the community's side of the fix, are
+designed in VTI #2869 and not repeated here:
+
+- the four gaps on the join paths: `witnessed-admission.md` §4;
+- phase 1, one witnessed VRC admits (outcome evidence on the join paths, binding to a
+  VRC presented with the join, one DID, the criterion): `witnessed-admission.md` §5;
+- k of n distinct witnessed VRCs: `witnessed-admission.md` §6;
+- the threats a community accepts on this path: `witnessed-admission.md` §8;
+- the steps, decisions D1–D4 and their order: the VTI plan, `witnessed-admission-plan.md`
+  in `docs/05-design-notes/` of the VTI repository.
+
+Keyring's part of the plaintext path is in §4.6–§4.8 and steps A1–A4 (§7).
+
+---
 
 ### 3.2 The witness as a PCS "vetter"
 
@@ -180,6 +230,9 @@ cannot be counted without linkable disclosures.
 ---
 
 ## 4. Design
+
+§4.1–§4.5 design the hidden-vetting variant; §4.6–§4.8 are Keyring's part of the
+plaintext path.
 
 ### 4.1 Counting and thresholds
 
@@ -234,60 +287,171 @@ design too.
 
 The community cannot see whether an exchange occurred. It trusts the witness, which is
 the authority decision VTI separates from verification ("verification is not authority",
-VTI considerations, VTI-CMP-030). Operators who need an audit trail keep the plaintext
-VWC path for the relationship graph after admission; the two can coexist.
+VTI considerations, VTI-CMP-030). A community that needs to see the counterparty and
+the witnessed session uses the plaintext path instead (§3.1); the two coexist.
+
+### 4.6 Plaintext path: answering a credential criterion in the join flow
+
+Today the join flow cannot present a held credential: `vtiJoin.ts` submits only an
+invitation (`:149`), and `joinWays.ts` marks a way that asks for a credential as
+`credentialNotYet` (`:85-89`) and leaves it out of the suggested ways (`:194-198`).
+
+- **A credential picker.** For a way whose `requires.credentials` names types
+  (`joinWays.ts:149-150`; the types come from the criterion's DCQL query,
+  `joinManifest.ts:254-260`), the wallet lists the held credentials that match and lets
+  the person choose. A way with at least one match is usable and can be suggested; the
+  `credentialNotYet` flag remains for a way nothing held matches.
+- **A witnessed-relationship entry.** For a criterion that asks for a
+  `witnessed/1` statement (`witnessed-admission.md` §5.4, VTI #2869), each choice is one
+  witnessed relationship: the VWC, the VRC its digest names, and the retained outcome
+  evidence. Only relationships with all three are offered.
+- **Disclosure before sending.** The picker says, per choice, that the community will
+  see the counterparty named in the VRC and the witness that saw the exchange. Nothing
+  is sent until the person confirms.
+- **Where it lands.** `joinWays.ts` (the way's state and the suggestion rule),
+  `vtiJoin.ts` (the credentials passed to submit), and `vtiAgent.ts` `apply` (`:3015`)
+  and `supplement` (`:2816`).
+
+### 4.7 Plaintext path: attaching the VRC, the VWC and the outcome evidence
+
+- **In the presentation.** The VP carries both the VRC and its VWC. This follows the
+  VTI plan's decision D1, option (a), which is recommended there and still open.
+  *Conditional design:* if D1 settles on (b), a separate carrier, the VRC moves beside
+  the evidence; if (c), the wallet publishes the edge before joining. Step A2 waits on D1.
+- **The evidence.** `extensions.outcomeEvidence` on `vtc/join-requests/submit/0.3` and
+  `supplement/0.1`: an array of 1 to 16 `{ "session", "outcome" }` entries in the shape
+  `vta/witness/accept/0.2` returns (VTI plan, decision D2). The wallet already retains the
+  witness's `submit#response` as outcome evidence (`ceremony.ts:816-826`); it must also
+  keep the session document it sent, paired with the VWC, so an entry can be rebuilt at
+  join time.
+- **Size.** The community caps `extensions` at 16 KiB. The wallet measures the
+  serialised extensions before submitting and refuses with a clear message rather than
+  dropping entries.
+- **The VTC-initiated present path** needs `credential-exchange/present/0.2` (VTI plan,
+  step 3). The wallet answers it once that version is published; until then the
+  plaintext path uses submit and supplement only.
+
+### 4.8 One DID across the witnessing and the join
+
+The community requires the VRC's issuer, the VWC's subject, the witness session's opener
+and the applicant to be one DID (`witnessed-admission.md` §5.3, VTI #2869). Keyring does
+not meet that today: it issues each VRC under a `did:peer:0` minted for one counterparty
+(`packages/core/src/modules/vrc/vrc-manager.ts` `getOrCreateRelationshipDid`,
+`:569-623`; used by the ceremony at `ceremony.ts:488` and `:1253`), and joins under the
+community persona, whose DID must match any invitation (`vtiJoin.ts:104`).
+
+- **Proposed:** an exchange the person marks, before it starts, as "for joining
+  <community>" issues the VRC and opens the witness session under that community's
+  persona DID. Every other exchange keeps a pairwise DID. The wallet says, at that
+  choice, that the counterparty and the witness will see the persona's DID.
+- **Rejected: joining under the relationship DID.** The applicant would be a different
+  identity for each counterparty and could not hold the community's membership on its
+  persona.
+- **Not Keyring's:** linking a relationship DID to an applicant DID at the VTC is out of
+  scope for phase 1 on the VTI side.
+- **Conditional:** this choice is not decided (Q9). The privacy cost it carries is the
+  reason the hidden-vetting variant exists; the hidden-vetting variant does not need it,
+  because the applicant's identity enters only through the bound token (§4.3).
 
 ---
 
-## 5. What changes outside keyring-wallet and bifold
+## 5. What changes outside keyring-wallet
 
-This cannot be done in keyring-wallet and its bifold submodule alone.
-
-| Component | Change | Needed for |
-|---|---|---|
-| **VTC** (VTI `vtc-service`) | **Required.** Let a hidden-vetting criterion carry externally supplied helper and token keys. Today the keys are *derived from the community's own signer* and published by `pcs_issue::publish` (`pcs_issue.rs:420-445`, "an operator publishes what this returns, and never types a key in"); `pcs_issue::issuer` (`:464-475`) and `routes/vetting_hidden.rs:215-250` refuse a criterion whose keys differ from the derived ones. Verification already reads the stored keys (`vetting/pcs.rs:538`), so only the publish path and the derived-key checks change, plus turning off community-side issuance for such a criterion. Namespace the spent-serial ledger per witness (`spent_key`, `vetting/pcs.rs:368`). Add the missing check that the submission's `join_did` equals the authenticated applicant (`join_did` is never compared today). The VTC must be built with feature `vetting-pcs` | Every phase from 2. Estimate ~1 week (inferred; the rest of `vetting_hidden.rs` is not read) |
-| **VTA** (VTI `vta-service`) | The VTA is **not** hard-wired to the community (helper keys, labels and community arrive as the `parameters` of each `vta/pcs/*` payload; `operations/pcs.rs:381-413`) and has no outbound path to the helper (the wallet relays). **Not needed** for the MVP in which the attester draws tokens as a vetter with the witness as helper. **Needed** for applicant-bound tokens: an applicant-side token wallet (today wallets exist only inside the vetter engine, `operations/pcs.rs:588-607`, and `tokens_request` returns `NotFound` without a vetter record, `:688-691`), plus single-use token export and import tasks, with spec bundles | Phase 4. Estimate 1–1.5 weeks (inferred) |
-| **`vti-vetting-pcs`** (VTI crate) | The bound-token helpers (`TokenWallet::prepare_with_serials`), a flag-aware count wrapper, a multi-helper verify wrapper with cross-proof tag dedupe, and a persistent `SpentLedger`. **Conditional:** dropping `requirements_digest` from `StatementMeta` (`meta.rs:20`) so a criteria edit does not void collected attestations; this changes existing hidden vetting and needs the VTI maintainers' agreement (§9, Phase 0) | Phases 1, 4, 5 |
-| **PCS core** (`predicate-credential-system` 0.1.0, crates.io, single individual owner) | None | — |
-| **Spec** (Trust Tasks, VTI) | None for the MVP: the join carries the proof in `extensions`, and the new witness tasks are staged locally like `witnessShareSpec.ts`. A typed member for the proof in submit/supplement 0.4 and a `witness/pcs/*` profile follow | Phase 8 |
+| Path | Component | Change | Needed for |
+|---|---|---|---|
+| Plaintext | **VTC** and the Trust Task registry | Designed in VTI #2869: the steps, their checks and decisions D1–D4 are in the VTI plan. Keyring needs its steps 1 (outcome evidence on submit and supplement) and 2 (binding to a presented VRC, after D1); the present path needs its step 3 | Steps A2–A4 |
+| Hidden vetting | **VTC** (VTI `vtc-service`) | **Required, and not part of VTI #2869.** A hidden-vetting criterion must carry externally supplied helper and token keys: today the VTC derives them from its own signer and refuses a criterion whose keys differ (`vetting/pcs_issue.rs`, `routes/vetting_hidden.rs`). Also: community-side issuance off for such a criterion, the spent-serial ledger namespaced per witness, and a check that the submission's `join_did` equals the authenticated applicant. Feature `vetting-pcs`. The evidence is in BAM-04 Part B.8 | Phase 2 onward |
+| Hidden vetting | **VTA** (VTI `vta-service`) | Not needed for the MVP (the wallet relays; parameters arrive per payload). Needed for applicant-bound tokens: an applicant-side token wallet and single-use token export and import tasks, with spec bundles | Phase 4 |
+| Hidden vetting | **`vti-vetting-pcs`** (VTI crate) | Bound-token helpers, a flag-aware count wrapper, a multi-helper verify wrapper with cross-proof tag dedupe, and a persistent spent ledger. **Conditional:** dropping `requirements_digest` from `StatementMeta` so a criteria edit does not void collected attestations; this changes existing hidden vetting and needs the VTI maintainers' agreement | Phases 1, 4, 5 |
+| Hidden vetting | **PCS core** (`predicate-credential-system` 0.1.0) | None | — |
+| Hidden vetting | **Spec** (Trust Tasks, VTI) | None for the MVP: the proof travels in `extensions`. A typed member and a `witness/pcs/*` profile follow | Phase 8 |
 
 ---
 
 ## 6. Where the change lands in this repository
 
-- **Witness** (`bifold/packages/witness-server/src/trustTasks/WitnessTaskSessions.ts`):
-  a `witness/pcs/root` and `witness/pcs/token` pair registered beside `witness/session`
-  (`register()` ~207-277; `handleDocument` switch ~292-299; `handleDiscovery`
-  `supportedTypes` ~373-379). The token is issued from the `submit` handler after the
+Paths are under `packages/`; line numbers are at keyring-wallet `main` `0725fa612`.
+
+**Plaintext path**
+
+- **Join flow:** the picker and the way's state in
+  `core/src/modules/trust-tasks/screens/joinWays.ts`; the credentials and
+  `extensions.outcomeEvidence` in `module/vtiJoin.ts` and `module/vtiAgent.ts`
+  (`apply` `:3015`, `supplement` `:2816`); a `witnessed/1` query recognised in
+  `module/joinManifest.ts`.
+- **Evidence retention:** the session document kept with the VWC and the retained
+  `submit#response`, in `core/src/modules/trust-tasks/{ceremony,witnessCeremony}.ts`
+  (inbound witness responses, `ceremony.ts:816-826`; `runWitnessSession`,
+  `witnessCeremony.ts:297`).
+- **The persona-scoped exchange:** the DID choice in
+  `core/src/modules/vrc/vrc-manager.ts` (`getOrCreateRelationshipDid`, `:569-623`) and its
+  callers in `ceremony.ts` (`:488`, `:1253`).
+
+**Hidden-vetting variant**
+
+- **Witness** (`witness-server/src/trustTasks/WitnessTaskSessions.ts`): a
+  `witness/pcs/root` and `witness/pcs/token` pair registered beside `witness/session`
+  (`register()` `:207`; the `handleDocument` dispatch `:279-295`; `handleDiscovery`
+  `supportedTypes` `:373-379`). The token is issued from the `submit` handler after the
   locality check and before `buildVwcJson`. Per-session, per-pair and per-epoch counters
-  need persistence (`sessions` is an in-memory map).
+  need persistence (`sessions` is an in-memory map, `:199`).
 - **Witness PCS issuer:** a small **Rust sidecar** called through the `WitnessTaskHost`
-  interface (`:159-196`). Native speed, the issuer secret stays out of the Node process,
+  interface (`:159`). Native speed, the issuer secret stays out of the Node process,
   and blind signing is serialised by one process. WASM or a Rust `vti-witness` can
   replace it later.
-- **Wallet ceremony** (`core/.../trust-tasks/{ceremony,witnessCeremony}.ts`): a token
-  request beside `runWitnessSession`, reusing `awaitWitnessResponse` /
-  `resolveWitnessResponse` and extending the inbound branch (`ceremony.ts:741-752`); a
-  pairwise hand-off task (A to B) and an attestation-return task, registered with
-  `registerTrustTask` and advertised in `SUPPORTED_TASK_TYPES` (`ceremony.ts:~167-173`).
-  These steps are **mandatory**, so they cannot reuse the existing soft-fail.
+- **Wallet ceremony** (`core/src/modules/trust-tasks/{ceremony,witnessCeremony}.ts`): a
+  token request beside `runWitnessSession`, reusing `awaitWitnessResponse`
+  (`witnessCeremony.ts:237`) and `resolveWitnessResponse` (`:227`) and extending the
+  inbound branch (`ceremony.ts:816-826`); a pairwise hand-off task (A to B) and an
+  attestation-return task, registered with `registerTrustTask` and advertised in
+  `SUPPORTED_TASK_TYPES` (`ceremony.ts:218-223`). These steps are **mandatory**, so they
+  cannot reuse the existing soft-fail.
 - **Attestation in the session:** a direct `pcsAttest` from the inbound hand-off handler
   on B's side, not the vetter desk and ticket path (`hiddenVetterAdapter.attest`), inside
   a bounded window.
 - **Join:** `extensions.witnessedRelationships` beside `hiddenVetting` in `vtiAgent.ts`
-  (`apply`/`supplement` ~1768, 1921-1985), and a new criterion kind in `joinManifest.ts`
-  (`HIDDEN_VETTING_EXT` :191), `screens/joinWays.ts` and `joinSubmission.ts` (:91).
-- **VTA client:** `VtaClient.ts` `pcsRootRequest` (2508), `pcsTokensRequest` (2540) and
-  `pcsAttest` (2566) carry the new inputs in Phase 4.
+  (`apply` `:3015`, the hidden-vetting extension `:3030-3079`), and a new criterion kind
+  in `joinManifest.ts` (`HIDDEN_VETTING_EXT` `:191`), `screens/joinWays.ts` and
+  `joinSubmission.ts` (the join needs, `:23-40`).
+- **VTA client:** `module/VtaClient.ts` `pcsRootRequest` (`:3299`), `pcsTokensRequest`
+  (`:3331`) and `pcsAttest` (`:3357`) carry the new inputs in Phase 4.
 
 ---
 
 ## 7. Phases
 
-Effort figures are estimates from reading the code, not measurements. Sizes marked
-"inferred" rest on files not read in full.
+Two tracks, independent of each other. Track A is the plaintext path; Track B is the
+hidden-vetting variant. Effort figures in Track B are estimates from reading the code,
+not measurements.
 
-### Phase 0 — Baselines and agreements (no product code) — ~1 week
+### Track A — the plaintext path
+
+**A1. Answer a credential criterion.** The picker and the way's state (§4.6), for any
+credential type a query names, without the witnessed entry.
+*Acceptance.* Unit tests: a way asking for a held type is usable and suggested; one
+asking for a type nothing held matches stays `credentialNotYet`; the submitted VP
+carries exactly the chosen credentials; nothing is sent before the confirmation.
+
+**A2. Attach the VRC, the VWC and the evidence** (§4.7). Waits on VTI step 1, and on
+D1 for the VRC's place.
+*Acceptance.* Unit tests: a witnessed relationship with its VRC, VWC and evidence
+produces a VP with both credentials and an `extensions.outcomeEvidence` entry in the
+`vta/witness/accept/0.2` shape; one missing any of the three is not offered; an
+over-cap submission is refused with its message.
+
+**A3. One DID** (§4.8). Waits on Q9.
+*Acceptance.* Unit tests: a "for joining" exchange issues the VRC and opens the witness
+session under the persona's DID; an ordinary exchange still uses a pairwise DID; the
+disclosure is shown before the exchange starts.
+
+**A4. End to end.** Waits on VTI steps 1 and 2.
+*Acceptance.* A wallet joins a local VTC that lists the witness, on one witnessed
+relationship, under an automatic `witnessed/1` criterion; the same join without the
+evidence is not admitted; the community's stored request carries no evidence.
+
+### Track B — the hidden-vetting variant
+
+#### Phase 0 — Baselines and agreements (no product code) — ~1 week
 
 1. Record a green `hv` leg (`e2e/gate/legs/hv.sh`) against a Farm community on current
    `main`, or script a PCS-enabled community in `scripts/openvtc/local-vti-stack`
@@ -297,13 +461,13 @@ Effort figures are estimates from reading the code, not measurements. Sizes mark
    maintainers, and tell the PCS crate's owner: the README says "not on crates.io"
    although it is published; ask for an organisation-level owner and a versioning policy.
 3. Push the spike (`vti-vetting-pcs/tests/witness_helper_spike.rs`) to a branch where it
-   survives, and re-verify the citations in this plan at the pins.
+   survives, and re-verify the VTI citations in this plan at the pins.
 
 *Acceptance.* A dated result (pass or the exact failure) for the `hv` leg on `main`;
 written agreement or an explicit "no" from the VTI maintainers on the VTC change; the
 spike is on a pushed branch and its 15 tests pass from a clean checkout.
 
-### Phase 1 — The witness issues roots and tokens — ~2–3 weeks
+#### Phase 1 — The witness issues roots and tokens — ~2–3 weeks
 
 Sidecar issuer per community; `witness/pcs/root` and `witness/pcs/token`; the hardware and
 BLE checks gating issuance; a **durable, idempotent** drip record: a fresh session
@@ -319,15 +483,15 @@ none; a restart mid-issuance returns the same answer; a second root for the same
 key and label is refused; the published parameters verify an issued token in a Rust test
 against the community's verifier type.
 
-### Phase 2 — The VTC accepts the witness's keys — ~1 week (inferred), external
+#### Phase 2 — The VTC accepts the witness's keys — external
 
-The change in §5, plus the `join_did` check.
+The hidden-vetting VTC change in §5, plus the `join_did` check. Not part of VTI #2869.
 
 *Acceptance.* A criterion published with a witness's keys admits an applicant with *n*
 distinct attesters in a VTC integration test; a derived-key criterion behaves exactly as
 before; a criterion naming the wrong witness's keys rejects.
 
-### Phase 3 — The wallet: attester draws tokens (MVP, no applicant binding) — ~3–4 weeks
+#### Phase 3 — The wallet: attester draws tokens (MVP, no applicant binding) — ~3–4 weeks
 
 Enrolment with the witness; the token returned in the live session; B's in-session
 attestation; A's verification; the join criterion kind and `extensions` submission. The
@@ -339,7 +503,7 @@ configured in Phase 2; the community's record shows only tags; the unit tests of
 a failed witnessed step stops the exchange rather than continuing unwitnessed.
 Token redirection remains possible in this phase and is recorded as a residual (§8).
 
-### Phase 4 — Tokens bound to the applicant — ~2.5–3 weeks, external (VTA)
+#### Phase 4 — Tokens bound to the applicant — ~2.5–3 weeks, external (VTA)
 
 The applicant's token wallet in the VTA, single-use export and import, the crate helpers,
 the community's binding check, and the wallet request in the live session.
@@ -352,7 +516,7 @@ here but needs native arkworks in React Native and is the heaviest option.
 an honest three-attester run counts three; both are tests in the VTI repository and a
 two-phone run.
 
-### Phase 5 — BLE and hardware/biometric flags — ~1–2 weeks
+#### Phase 5 — BLE and hardware/biometric flags — ~1–2 weeks
 
 Flag-bearing labels, the flag-aware count, criterion fields, and the wallet's disclosure
 of what each flag asks the witness to check.
@@ -360,23 +524,24 @@ of what each flag asks the witness to check.
 *Acceptance.* A requirement for BLE counts only `/ble` tokens; "at least 2 of 3 hardware"
 counts by label; an iOS and an Android run both obtain flagged tokens.
 
-### Phase 6 — Several witnesses and thresholds — ~1–2 weeks
+#### Phase 6 — Several witnesses and thresholds — ~1–2 weeks
 
 A criterion with several requirements, each naming witnesses, met all-of or k-of-n, one
-proof per witness key and cross-proof tag dedupe.
+proof per witness key and cross-proof tag dedupe. (Counting *k* of *n* on the plaintext
+path is the VTC's, `witnessed-admission.md` §6 in VTI #2869.)
 
 *Acceptance.* A 2-of-3 requirement across two witnesses admits and denies in the cases the
 criterion states; an attester who holds roots with two witnesses and the same key counts
 once.
 
-### Phase 7 — Review and production gate — external
+#### Phase 7 — Review and production gate — external
 
 An external cryptographic review of PCS and of this plan's wrappers. Until then the feature
 stays behind its flag, as a pilot.
 
 *Acceptance.* A written review with no unresolved high findings, owned by Brendan (§10 Q7).
 
-### Phase 8 — Specification
+#### Phase 8 — Specification
 
 A witness-PCS Trust Task profile and a typed member in submit/supplement 0.4, with a
 composition note that the helper is the party that evaluated completion (VTI-CMP-022) and
@@ -384,15 +549,24 @@ that VTI-CMP-023 does not apply because no `taskContext` credential is presented
 
 *Acceptance.* The profile is published upstream or recorded as declined.
 
-**Order and parallelism.** Phase 0, then Phases 1, 2 in parallel, then 3, 4, then 5, 6.
-Phase 3 is the first end-to-end proof. Total for the single-witness MVP (0–3): about
-7–10 weeks of engineering; the full scope about 13–20.
+**Order and parallelism.** Track A runs beside Track B. In Track A, A1 needs nothing;
+A2 and A4 wait on VTI; A3 waits on Q9. In Track B: Phase 0, then Phases 1, 2 in
+parallel, then 3, 4, then 5, 6. Phase 3 is the first end-to-end proof of the variant.
+Total for the variant's single-witness MVP (0–3): about 7–10 weeks of engineering; the
+full scope about 13–20.
 
 ---
 
 ## 8. Security model: what is not closed
 
-The full table (18 rows) is in BAM-04 Part E. The standing residuals:
+**Plaintext path.** The threats a community accepts are listed in VTI #2869,
+`witnessed-admission.md` §8. On the wallet side, the person discloses the counterparty
+and the witness to the community, and with a persona-scoped exchange the counterparty
+and the witness see the persona's DID. The wallet states both before anything is sent.
+See this plan's §4.6 and §4.8.
+
+**Hidden-vetting variant.** The full table (18 rows) is in BAM-04 Part E. The standing
+residuals:
 
 - **Attester substitution.** A token is a bearer object and the community counts distinct
   attester *tags*, not people in the room. An attester can hand their token to an enrolled
@@ -439,9 +613,9 @@ VTC publish path (§5), or the network behaviour of a live session.
 
 ## 10. Open questions
 
-1. **VTC change.** Will the VTI maintainers accept externally supplied keys on a
-   hidden-vetting criterion, and the `StatementMeta` change? (Brendan with the VTI
-   maintainers; blocks Phase 2.)
+1. **VTC change for the hidden-vetting variant.** Will the VTI maintainers accept
+   externally supplied keys on a hidden-vetting criterion, and the `StatementMeta`
+   change? (Brendan with the VTI maintainers; blocks Phase 2.)
 2. **Hidden-vetting baseline.** Is `hv` green on `main`? (Phase 0; the Farm.)
 3. **Applicant role.** The applicant's VTA grant must be `admin` or `initiator` for
    `pcs-applicant`; is that acceptable for ordinary applicants?
@@ -455,11 +629,35 @@ VTC publish path (§5), or the network behaviour of a live session.
 7. **Cryptographic review.** Who commissions it, and what blocks production without it.
 8. **Reviewer.** Keyring-wallet changes and this plan are reviewed by Alberto (AL) before
    merge.
+9. **One DID on the plaintext path.** Is the persona-scoped exchange of §4.8 the way
+   Keyring meets the one-DID rule, and is the disclosure wording enough? Not decided;
+   Brendan and Alberto. Blocks step A3.
+10. **Where the VRC travels.** The VTI plan's decision D1 is open; step A2's carriage
+    follows it (§4.7). Decided on the VTI side, in VTI #2869.
 
 ---
 
-## 11. Review index
+## 11. History and reviews
 
-| Companion | Concerns |
-|---|---|
-| [`2026-11-04-bam.md`](./witnessed-admission-plan/2026-11-04-bam.md) | Decisions D1–D10; findings by round; positions superseded in the investigation; the spike; the full threat table; what is still unverified |
+Each revision of this plan, and the dated companion that explains it.
+
+| Date | Companion | What drove the revision |
+|---|---|---|
+| 2026-11-04 | [`2026-11-04-bam.md`](./witnessed-admission-plan/2026-11-04-bam.md) | The first plan. Decisions D1–D10; findings by round; positions superseded in the investigation; the spike; the full threat table; what is still unverified |
+| 2026-11-28 | [`2026-11-28-bam.md`](./witnessed-admission-plan/2026-11-28-bam.md) | The community's side of the plaintext path moved to VTI #2869; the two paths coexist; the plan keeps the Keyring side and moves to the two-part format; Keyring references re-checked against `main` |
+
+---
+
+## 12. Scope and non-goals
+
+- **Two paths, both Keyring's to support.** The plaintext path presents a VRC and its
+  VWC to the community (§3.1, §4.6–§4.8); the hidden-vetting variant does not (§2,
+  §4.1–§4.5). The community's side of the plaintext path is not planned here.
+- **The hidden-vetting variant makes no claim a third party can audit.** The community
+  sees that a witness it trusts issued tokens, not the sessions behind them (§4.5). That
+  is the price of not naming counterparties.
+- **Neither path makes proximity a cryptographic claim.** The witness enforces its
+  proximity standards in code and the community trusts that enforcement (§4.4). No
+  distance bounding is attempted.
+- **No zero knowledge over existing Ed25519/JCS credentials.** No such prover exists in
+  VTI and the measured routes are far too slow for a phone (§3.4).
