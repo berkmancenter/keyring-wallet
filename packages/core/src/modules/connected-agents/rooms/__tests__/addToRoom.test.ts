@@ -305,6 +305,17 @@ describe('addAgentToRoom: the write and its read-back (fb-P1c steps 3 to 5)', ()
     expect(s.byId.get(s.record.id)!.rooms).toBeUndefined()
   })
 
+  it.each([['room-open'], ['roomOpen'], ['roomPresent']])(
+    'an entry already holding %s is not widened: notApplied, with nothing written',
+    async (held) => {
+      const s = setup({
+        vta: { entry: { capabilityScope: { stated: 'listed', capabilities: ['memory-read', held] } } },
+      })
+      expect(await s.add()).toEqual({ ok: false, code: 'notApplied' })
+      expect(s.vta.writes).toHaveLength(0)
+    }
+  )
+
   it('an entry whose capabilities are not stated as listed is notApplied, with nothing written', async () => {
     const s = setup({ vta: { entry: { capabilityScope: { stated: 'ceiling' } } } })
     expect(await s.add()).toEqual({ ok: false, code: 'notApplied' })

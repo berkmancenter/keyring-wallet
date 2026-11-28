@@ -3,6 +3,8 @@ import type { Agent } from '@credo-ts/core'
 import { memoryGenericRecords } from '../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
 import { VTA_TASK } from '../../trust-tasks/module/VtaClient'
 import { AgentActions } from '../actions'
+import { setAgentConnectEnabled } from '../agentConnectFlag'
+import { setAgentRoomsEnabled } from '../agentRoomsFlag'
 import { AgentConnectDriver } from '../driver'
 import { ACL_UPDATE_03, KeepConnectedIntentStore } from '../keepConnected'
 import type { HcpApprovalSource } from '../hcp/approvals'
@@ -65,6 +67,17 @@ jest.mock('../../trust-tasks/documentProof', () => ({
 }))
 
 const VTA = 'did:webvh:QmVta:vta.example.org'
+
+// P1's service steps run only with its switch on (the final review of backlog 3's fb track): on here, off in the
+// case that says so.
+beforeEach(() => {
+  setAgentConnectEnabled(true)
+  setAgentRoomsEnabled(true)
+})
+afterEach(() => {
+  setAgentRoomsEnabled(false)
+  setAgentConnectEnabled(false)
+})
 
 const mockReconcileHcpApprovals = reconcileHcpApprovals as jest.MockedFunction<typeof reconcileHcpApprovals>
 
@@ -286,6 +299,36 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
     unbind()
     await services.reconcile()
     expect(resendPending).toHaveBeenCalledTimes(1)
+  })
+
+  it('with the P1 switch off: no room add, no Answers other people change, no settle and no settings sync', async () => {
+    setAgentRoomsEnabled(false)
+    const { session } = fakeSession('did:peer:2.admin')
+    const a = agent()
+    await new AgentConnectionStore(a).put(agentRecord({ answersOthers: true }))
+    const services = connectedAgentsServices(
+      a,
+      VTA,
+      session,
+      async () => [],
+      () => FIXTURE_NOW
+    )
+    const sendSettings = jest.fn(async () => ({ result: 'sent' }))
+    const resendPending = jest.fn(async () => ({ sent: [], pending: [], dropped: [] }))
+    services.bindControl!({ sendSettings, resendPending, intentFor: jest.fn(async () => undefined) } as never)
+    mockSteps.length = 0
+    await services.reconcile()
+    expect(mockSteps).not.toContain('settleRoomAdds')
+    expect(sendSettings).not.toHaveBeenCalled()
+    // The control's own repair is not P1's, and still runs.
+    expect(resendPending).toHaveBeenCalled()
+    expect(await services.actions.setAnswersOthers!(agentRecord().id, false)).toEqual({ ok: false, code: 'notOffered' })
+    const input = { agentId: agentRecord().id, room: { roomId: 'r', tier: 'open' as const }, actingAs: 'did:webvh:p' }
+    expect(await services.rooms!.add(input)).toEqual({ ok: false, code: 'notOffered' })
+    // control: switched on, the sync sends the stored On.
+    setAgentRoomsEnabled(true)
+    await services.reconcile()
+    expect(sendSettings).toHaveBeenCalledWith(agentRecord().id, { locale: 'en' })
   })
 
   it('a change stored and lost before its intent (a crash) is sent by the next bind (fb-P1e)', async () => {
