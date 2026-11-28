@@ -73,9 +73,9 @@ for (const recording of ran) {
 // the administrator's answer naming the creator in `createdBy` is what says the VTA refused this caller.
 const ownEntryRan = recordings.filter((recording) => !recording.cases["own-entry"]?.notRunnable);
 
-test("own-entry is recorded for every VTA version, ran on 0.84.0 and 0.87.0, and says why not on 0.79.0", () => {
+test("own-entry is recorded for every VTA version, ran on 0.84.0, 0.87.0 and 0.87.2, and says why not on 0.79.0", () => {
   for (const recording of recordings) assert.ok(recording.cases["own-entry"], recording.name);
-  assert.deepEqual(ownEntryRan.map((recording) => recording.source.version).sort(), ["0.84.0", "0.87.0"]);
+  assert.deepEqual(ownEntryRan.map((recording) => recording.source.version).sort(), ["0.84.0", "0.87.0", "0.87.2"]);
   const pinned = recordings.find((recording) => recording.source.version === "0.79.0");
   assert.match(pinned.cases["own-entry"].notRunnable.join(" "), /acl\/show\/0\.3 is not served/);
   assert.match(pinned.cases["own-entry"].notRunnable.join(" "), /acl\/list\/0\.4 is not served/);

@@ -41,7 +41,7 @@ node scripts/openvtc/setup-external.mjs                  # once, at the reposito
 
 cd tsp-reference/ref-25-agent-pairing
 npm install
-npm test                                # 134 offline tests: packing, forward, refusal reading, the links, a VTA's answers, document proofs, recording under names, the recordings, the notification checks, and track C's HCP interfaces
+npm test                                # 142 offline tests: packing, forward, refusal reading, the links, a VTA's answers, document proofs, recording under names, the recordings, the notification checks, and track C's HCP interfaces
 lab/mediator.sh up mailbox              # or: open, deny
 npm start                               # every case for that mode, against the recorded result
 lab/mediator.sh down
@@ -227,6 +227,11 @@ commits, so the rung ran on three builds, each a debug build from a checkout at 
 | The seeded administrator | roles `admin`, no scopes, 27 capabilities, on all three | | |
 | The 16 cases | **none can run**: `acl/grant` 0.3 and `vta/memory/put` 0.3 are not served | 16 recorded, each repeats | 16 recorded, each repeats, **the same as 0.84.0 on every case** |
 
+**VTI-Fig, vta 0.87.2 at `bf35b6787`**, what the Farm runs from 2026-11-28, is recorded beside them: its 16
+cases are each the same as 0.87.0's (`fixtures/vta-cases-0.87.2.json`, held to 0.87.0's by `recordings.test.mjs`),
+and a document it signed as a persona verifies (`fixtures/vta-signed-as-persona-0.87.2.json`). Its served versions
+were not recorded separately; the plan's tables name the three builds above.
+
 A VTA serves one version of each `acl` task, not two. So a client speaks `acl/grant` 0.3 to a 0.84.0 or a 0.87.0
 and 0.2 to a 0.79.0, and agent connect as the plan describes it needs 0.84.0 or later.
 
@@ -308,7 +313,7 @@ asserts each line of the table above on those recorded entries, with no VTA runn
 ### Brendan's Q7: can an agent read its own entry? (measured 2026-11-27)
 
 One case, `own-entry`: Keyring grants a fresh key an `application` entry for one memory, the agent signs in with it
-and asks about itself. It is not one of step 0.1's items. The same on 0.84.0 and 0.87.0:
+and asks about itself. It is not one of step 0.1's items. The same on 0.84.0, 0.87.0 and 0.87.2 (Fig):
 
 | The agent asks | Answer |
 |---|---|
@@ -320,7 +325,7 @@ and asks about itself. It is not one of step 0.1's items. The same on 0.84.0 and
 So an agent entry cannot learn who created its entry, or read the entry at all, through a task it is allowed. The
 creator is the entry's `createdBy` member, which `acl/show` and `acl/list` render; both tasks open with
 `require_manage` (`vta-service` `operations/acl_v0_3.rs`, `vti-common` `auth/extractor.rs`), which admits only an
-administrator or an initiator, the same at 0.84.0 and 0.87.0. The refusal is that role gate, not the finer filter
+administrator or an initiator, the same at 0.84.0, 0.87.0 and 0.87.2. The refusal is that role gate, not the finer filter
 after it in both tasks (`is_acl_entry_auditable`: `acl/show` answers an entry the caller may not audit as
 `entry: null`, so a read does not disclose it exists): an agent never reaches that filter, and neither layer allows
 a caller to read its own entry. On 0.79.0
