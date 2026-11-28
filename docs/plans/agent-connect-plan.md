@@ -434,20 +434,20 @@ What else the pinned mailbox configuration says (`mailbox.toml` at `a9dae0ac`): 
 
 ### 2.6 Which VTA versions agent connect runs on (measured)
 
-Asked of three lab VTAs on 2026-11-26 by the rung (`vta-serves.mjs`, `vta-run.mjs`; each a debug build on localhost over the HTTPS binding, [`2026-11-26-al.md`](./agent-connect-plan/2026-11-26-al.md) finding 7). A VTA that is asked for a version it does not serve answers `unsupportedVersion` and lists the versions it serves.
+This section describes vta 0.87.2 at `bf35b6787` (VTI-Fig). That is the build the Farm runs, and #1146 moves the VTI pin in `scripts/openvtc/PINS.json` to it. The rung asked it on 2026-11-28 (`vta-serves.mjs`, `vta-run.mjs`), as a debug build on localhost over the HTTPS binding. The recordings are `fixtures/vta-0.87.2.json` and `fixtures/vta-cases-0.87.2.json`. The pin in `PINS.json` today, vta 0.84.0 at `97fda9813`, serves the same version of every task in this table. The builds measured before Fig are in [`2026-11-28-al.md`](./agent-connect-plan/2026-11-28-al.md). A VTA that is asked for a version it does not serve answers `unsupportedVersion` and lists the versions it serves.
 
-| | vta 0.79.0 at `f7b78e29d` (the pin in `PINS.json`) | vta 0.84.0 at `97fda9813` (the tag the Farm's gate VTAs run) | vta 0.87.0 at `4e5861d95` (this plan's read) |
-|---|---|---|---|
-| `acl/grant`, `acl/revoke`, `acl/update` | 0.2 | 0.3 | 0.3 |
-| `acl/list` | 0.3 | 0.4 | 0.4 |
-| `vta/memory/put`, `list`, `delete` | 0.1, 0.2 | 0.1 to 0.3 | 0.1 to 0.3 |
-| `vta/memory/get` | 0.1 | 0.1, 0.2 | 0.1, 0.2 |
-| `vta/contexts/delete` | 1.1 | 1.2 | 1.2 |
-| `acl/swap-key` 0.1, `device/register` 0.2, `device/list` 0.3, `device/disable` 0.1, `vta/contexts/create` 1.0, `rooms/keys/present` 0.2, `rooms/keys/act` 0.8 to 0.12, `keys/sign-document` 0.1, `vta/webvh/dids/create` 1.2 | the same on all three | | |
-| `auth/oob/*` | not served by a VTA on any of the three (ledger AC-36) | | |
-| The rung's 14 cases (step 0.1) | none can run | recorded, each repeats | recorded, each repeats, the same as 0.84.0 on every case |
+| | vta 0.87.2 at `bf35b6787` (VTI-Fig, what the Farm runs) |
+|---|---|
+| `acl/grant`, `acl/revoke`, `acl/update` | 0.3 |
+| `acl/list` | 0.4 |
+| `vta/memory/put`, `list`, `delete` | 0.1 to 0.3 |
+| `vta/memory/get` | 0.1, 0.2 |
+| `vta/contexts/delete` | 1.2 |
+| `acl/swap-key` 0.1, `device/register` 0.2, `device/list` 0.3, `device/disable` 0.1, `vta/contexts/create` 1.0, `rooms/keys/present` 0.2, `rooms/keys/act` 0.8 to 0.12, `keys/sign-document` 0.1, `vta/webvh/dids/create` 1.2 | served, at the versions named |
+| `auth/oob/*` | not served (ledger AC-36) |
+| The rung's 14 cases (step 0.1) | recorded, each repeats |
 
-- **Agent connect needs a VTA at 0.84.0 or later.** A VTA serves one version of each `acl` task, so an entry with `purposes`, which `acl/grant` 0.3 requires and 0.2 does not carry, cannot be made on 0.79.0.
+- **Agent connect needs a VTA at 0.84.0 or later.** A VTA serves one version of each `acl` task, so an entry with `purposes`, which `acl/grant` 0.3 requires and 0.2 does not carry, cannot be made on 0.79.0, which serves `acl/grant` 0.2 and runs none of the rung's cases (`fixtures/vta-0.79.0.json`, `fixtures/vta-0.84.0.json`; [`2026-11-28-al.md`](./agent-connect-plan/2026-11-28-al.md) keeps the table of all three builds).
 - **Keyring says so to a person on an older VTA, before anything is created.** The check sits with the `auth/whoami` guard of §3.15, at the start of a connect: Keyring asks for the newest `acl/list` it speaks (`VTA_TASK_VERSIONS`, §2.2), and an `unsupportedVersion` answer whose served versions stop below 0.4 ends the connect with the "Your agent needs an update" state the sign-in flow already has. No version string is parsed: the VTA's own list of served versions is the test.
 
 ## 3. Design
