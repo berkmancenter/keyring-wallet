@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decide, fingerprintDiff, linkFiles } from './linkTrigger.mjs';
+import { decide, fingerprintDiff, linkFiles, rangeFiles } from './linkTrigger.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const gate = readFileSync(path.join(here, 'gate.sh'), 'utf8');
@@ -21,30 +21,30 @@ const FP = { runners: { 'mini-prague': '0.65.0' }, pnm: { 'pins/gate-pnm3': 'aaa
 
 test('(a) the link rule: link screens, clients and harness count; tests and other files do not', () => {
   const files = [
-    'bifold/packages/core/src/modules/trust-tasks/module/VtaClient.ts',
-    'bifold/packages/core/src/modules/trust-tasks/module/vtaAgent.ts',
-    'bifold/packages/core/src/modules/trust-tasks/screens/VtaLink.tsx',
-    'bifold/packages/core/src/modules/trust-tasks/screens/MyAgent.tsx',
-    'bifold/packages/core/src/modules/trust-tasks/screens/linkFailureWords.ts',
+    'packages/core/src/modules/trust-tasks/module/VtaClient.ts',
+    'packages/core/src/modules/trust-tasks/module/vtaAgent.ts',
+    'packages/core/src/modules/trust-tasks/screens/VtaLink.tsx',
+    'packages/core/src/modules/trust-tasks/screens/MyAgent.tsx',
+    'packages/core/src/modules/trust-tasks/screens/linkFailureWords.ts',
     'e2e/run-vta-link.js', 'e2e/lib/aclCleanup.js', 'e2e/lib/pages/link.js',
     'e2e/gate/legs/linkfail.sh', 'e2e/gate/legs/linkwait.sh', 'e2e/gate/legs/pnmlink.sh',
   ];
   assert.deepEqual(linkFiles(files), files);
   assert.deepEqual(linkFiles([
-    'bifold/packages/core/src/modules/trust-tasks/__tests__/VtaClient.test.ts', 'e2e/lib/aclCleanup.test.mjs',
-    'bifold/packages/core/src/modules/chat/inbound.ts', 'app/src/screens/Developer.tsx', 'e2e/gate/legs/kk.sh',
+    'packages/core/src/modules/trust-tasks/__tests__/VtaClient.test.ts', 'e2e/lib/aclCleanup.test.mjs',
+    'packages/core/src/modules/chat/inbound.ts', 'app/src/screens/Developer.tsx', 'e2e/gate/legs/kk.sh',
   ]), []);
 });
 
 test('regression (ac on #874): #974\'s own files, inside the 278.7 pin bump, trigger through the trust-tasks package', () => {
   const pr974 = [
-    'bifold/packages/core/__tests__/modules/trust-tasks/sharedConnectRealKms.test.ts',
-    'bifold/packages/core/src/modules/trust-tasks/module/sharedConnect.ts',
-    'bifold/packages/core/src/modules/trust-tasks/module/sharedConnectCeremony.ts',
-    'bifold/packages/core/src/modules/trust-tasks/module/sharedConnectStore.ts',
-    'bifold/packages/trust-tasks/src/documentProof.ts',
+    'packages/core/__tests__/modules/trust-tasks/sharedConnectRealKms.test.ts',
+    'packages/core/src/modules/trust-tasks/module/sharedConnect.ts',
+    'packages/core/src/modules/trust-tasks/module/sharedConnectCeremony.ts',
+    'packages/core/src/modules/trust-tasks/module/sharedConnectStore.ts',
+    'packages/trust-tasks/src/documentProof.ts',
   ];
-  assert.deepEqual(linkFiles(pr974), ['bifold/packages/trust-tasks/src/documentProof.ts']);
+  assert.deepEqual(linkFiles(pr974), ['packages/trust-tasks/src/documentProof.ts']);
   assert.equal(decide({ files: pr974, prevFingerprint: FP, fingerprint: FP }).run, true);
 });
 
@@ -81,6 +81,51 @@ test('(b) end to end: the fingerprint is recorded, unchanged reads no trigger, a
     assert.match(moved.stdout, /VTA mini-prague: 0\.65\.0 → 0\.66\.0/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/**
+ * A wallet repo across the fold and the move: gl1, gl2 carry bifold as a gitlink (pins 1 and 2 of a stand-in clone),
+ * fold has the framework as a tree under bifold/, move renames it to packages/ (Phase 2), after changes x.ts and
+ * VtaClient.ts (a link path) under packages/, plain changes app/ only.
+ */
+function movedRepo() {
+  const top = mkdtempSync(path.join(tmpdir(), 'move-w-')), clone = mkdtempSync(path.join(tmpdir(), 'move-b-'));
+  const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' }).trim();
+  const commit = (dir, m) => { git(dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', m); return git(dir, 'rev-parse', 'HEAD'); };
+  const put = (dir, rel, body) => { mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); writeFileSync(path.join(dir, rel), body); };
+  const VTA = 'packages/core/src/modules/trust-tasks/module/VtaClient.ts';
+  git(clone, 'init', '-q'); put(clone, 'packages/core/src/x.ts', '1'); put(clone, VTA, '1'); git(clone, 'add', '-A');
+  const pin1 = commit(clone, 'b1'); put(clone, VTA, '2'); git(clone, 'add', '-A'); const pin2 = commit(clone, 'b2');
+  git(top, 'init', '-q'); put(top, 'app/src/a.ts', 'a'); git(top, 'add', 'app');
+  git(top, 'update-index', '--add', '--cacheinfo', `160000,${pin1},bifold`); const gl1 = commit(top, 'gitlink pin1');
+  git(top, 'update-index', '--add', '--cacheinfo', `160000,${pin2},bifold`); const gl2 = commit(top, 'gitlink pin2');
+  git(top, 'rm', '-q', '--cached', 'bifold'); put(top, 'bifold/packages/core/src/x.ts', '1'); put(top, `bifold/${VTA}`, '2'); put(top, 'bifold/packages/core/testids.json', '{}'); git(top, 'add', 'bifold'); const fold = commit(top, 'fold');
+  git(top, 'mv', 'bifold/packages', 'packages'); const move = commit(top, 'move');
+  put(top, 'packages/core/src/x.ts', '3'); put(top, VTA, '3'); git(top, 'add', 'packages'); const after = commit(top, 'change x and VtaClient');
+  put(top, 'app/src/a.ts', 'b'); git(top, 'add', 'app'); const plain = commit(top, 'app only');
+  return { top, clone, gl1, gl2, fold, move, after, plain, done: () => { rmSync(top, { recursive: true, force: true }); rmSync(clone, { recursive: true, force: true }); } };
+}
+
+test('(a) across the move: a packages/ range reads the framework from the wallet diff; one reaching back before the move runs the link legs', () => {
+  const r = movedRepo();
+  try {
+    const moved = rangeFiles(`${r.move}..${r.after}`, r.top);
+    assert.equal(moved.rangeKnown, true);
+    assert.match(decide({ ...moved, prevFingerprint: FP, fingerprint: FP }).why.join(), /link file changed: packages\/core\/src\/modules\/trust-tasks\/module\/VtaClient\.ts/);
+    // Control: a packages/ range that touches no link file is a NO, so the move did not make every night a run.
+    assert.equal(decide({ ...rangeFiles(`${r.after}..${r.plain}`, r.top), prevFingerprint: FP, fingerprint: FP }).run, false);
+    // Reaching back before the move (the folded tree, or the gitlink, at the base): unknown, with the reason, so it runs.
+    for (const base of [r.fold, r.gl2]) {
+      const crossing = rangeFiles(`${base}..${r.after}`, r.top);
+      assert.equal(crossing.rangeKnown, false);
+      assert.match(crossing.rangeWhy, /before the move of the framework into packages\//);
+      assert.equal(decide({ ...crossing, prevFingerprint: FP, fingerprint: FP }).run, true);
+    }
+    // Both ends before the move: unknown too (this tool reads the packages/ layout), never a quiet NO.
+    assert.equal(rangeFiles(`${r.gl1}..${r.gl2}`, r.top).rangeKnown, false);
+  } finally {
+    r.done();
   }
 });
 

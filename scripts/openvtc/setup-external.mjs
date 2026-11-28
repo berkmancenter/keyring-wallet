@@ -17,12 +17,16 @@ import { existsSync, readFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { pinState } from "./pinState.mjs";
+
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../..");
 const externalDir = join(repoRoot, "external");
 const pins = JSON.parse(readFileSync(join(here, "PINS.json"), "utf8"));
 
 const STATUS_ONLY = process.argv.includes("--status");
+// Lets setup move a clone back to an older pin (pinState "rewind"); without it, that is said and left alone.
+const REWIND = process.argv.includes("--rewind");
 const ORG = "https://github.com/OpenVTC";
 
 const git = (args, cwd) =>
@@ -41,19 +45,60 @@ for (const [name, pin] of Object.entries(pins.repos)) {
   const dir = join(externalDir, name);
   const url = pin.url ?? `${ORG}/${name}.git`;
 
-  if (!existsSync(dir)) {
+  const fresh = !existsSync(dir);
+  if (fresh) {
     if (STATUS_ONLY) {
       console.log(`  ✗ ${name.padEnd(34)} missing`);
       problems++;
       continue;
     }
     console.log(`  … cloning ${name}`);
+    // A full clone on purpose: no --depth, no --single-branch. vta-agent-memory-agent-connect pins a commit that is
+    // only on integration/agent-connect, not on the fork's default branch, so a shallow or single-branch clone
+    // cannot check it out ("could not check out 4057a5a9f"), while every other entry would still work.
     execFileSync("git", ["clone", "--quiet", url, dir], { stdio: "inherit" });
   }
 
   const head = git(["rev-parse", "--short", "HEAD"], dir);
-  if (head === pin.sha) {
+  const resolved = (() => {
+    try {
+      return git(["rev-parse", "--verify", "--quiet", `${pin.sha}^{commit}`], dir);
+    } catch {
+      return undefined;
+    }
+  })();
+  const behind = (() => {
+    if (!resolved) return false;
+    try {
+      git(["merge-base", "--is-ancestor", resolved, "HEAD"], dir);
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  const state = pinState({
+    head,
+    headCommit: git(["rev-parse", "HEAD"], dir),
+    pinSha: pin.sha,
+    pinCommit: resolved,
+    pinBehindHead: behind,
+    fresh,
+  });
+  if (state === "pinned") {
     console.log(`  ✓ ${name.padEnd(34)} ${pin.sha} (pinned)`);
+    continue;
+  }
+  // At the pin, but PINS.json spells it otherwise: said loudly, not checked out again (wallet #901, #902).
+  if (state === "misnamed") {
+    console.log(`  ! ${name.padEnd(34)} is at the pin, but PINS.json names it ${pin.sha}; git abbreviates it ${head}: write that`);
+    problems++;
+    continue;
+  }
+  // Past the pin: checking it out moves the clone back, which is what setup run from a stale tree does (its
+  // PINS.json older than the clone). Said, and left alone, unless asked with --rewind.
+  if (state === "rewind" && !REWIND) {
+    console.log(`  ! ${name.padEnd(34)} is at ${head}, past the pin ${pin.sha}: is this tree's PINS.json current? --rewind moves it back`);
+    problems++;
     continue;
   }
 

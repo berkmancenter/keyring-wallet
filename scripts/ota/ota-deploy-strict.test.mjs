@@ -44,6 +44,7 @@ console.log(JSON.stringify(slurp ? [out] : out))
 /**
  * A repository at <base> plus one commit touching `file`; returns how to run the publisher in it. tier: a stand-in
  * tier.mjs that prints this verdict and exits with this code, for the outcomes a real change can't be made to give.
+ * The framework is packages/ of the repository (since Phase 2 of the fold): the fixture carries one source file there.
  */
 const repoWith = (file, { tier } = {}) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'ota-deploy-strict-'))
@@ -61,10 +62,10 @@ const repoWith = (file, { tier } = {}) => {
     const stub = `console.log(${JSON.stringify(JSON.stringify({ reasons: {}, flags: [], held: [], strict: ['sign-in / key handling'], unchecked: [], ...tier.verdict }))}); process.exitCode = ${tier.exit}\n`
     writeFileSync(path.join(dir, 'scripts/release/tier.mjs'), stub)
   }
+  // ota-deploy reads HEAD:packages, the framework's tree id (what the manifests call "bifold").
+  mkdirSync(path.join(dir, 'packages/core/src'), { recursive: true })
+  writeFileSync(path.join(dir, 'packages/core/src/index.ts'), 'export const core = 1\n')
   git('add', '.')
-  // ota-deploy reads HEAD:bifold; any commit id serves as the gitlink.
-  git('update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},bifold`)
-  mkdirSync(path.join(dir, 'bifold')) // as an uninitialised submodule is, so the tree reads clean
   git('commit', '-q', '-m', 'base')
   const base = git('rev-parse', 'HEAD')
   mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
@@ -116,6 +117,14 @@ test('a plain ota change passes without any proof, as before', () => {
   const r = repoWith('app/src/screens/Home.tsx')('none')
   assert.doesNotMatch(r.stdout, /ota-strict/)
   assert.match(r.stderr, PASSED_THE_GATE)
+})
+
+test('the framework is packages/ of the repository: a core screen change reads ota and passes the gate', () => {
+  const r = repoWith('packages/core/src/screens/Home.tsx')('none')
+  assert.doesNotMatch(r.stdout, /ota-strict/)
+  assert.match(r.stderr, PASSED_THE_GATE)
+  // And the publisher reads the framework's id from the wallet tree (HEAD:packages), never a second repository.
+  assert.doesNotMatch(r.stderr, /fatal|cannot resolve|HEAD:bifold|HEAD:packages/)
 })
 
 test('a store change is refused whatever is proven', () => {

@@ -1,7 +1,7 @@
 name: Post-release smoke
 
 # The owner's pipeline (10-29): a release follows the merge, and the released commit is tested after it.
-# After every "OTA publish (ring 0)" run that published (a dry run, promote, withdraw or device test publishes
+# After every "OTA release" run that published (a dry run, promote, withdraw or device test publishes
 # nothing and this stops at once), scripts/ota/post-release.mjs:
 #   - dispatches Test builds on the released branch and waits for the run built from the released commit,
 #   - dispatches gate-smoke.yml on that run (both platforms) and waits for it,
@@ -16,7 +16,10 @@ run-name: Post-release · ${{ github.event.workflow_run.display_title }}
 
 on:
   workflow_run:
-    # By name, both: ota-publish.yml is being renamed to "OTA release", and this must follow it across the rename.
+    # By name. ota-publish.yml is "OTA release" on main, but a release is published from the release/* or
+    # hotfix/* branch it fixes, and the run takes its name from that branch's copy: release/244-250 and the
+    # hotfix branches cut from them still name it "OTA publish (ring 0)". Keep the old name while a store build
+    # from those branches can still receive an update, or a publish from one runs no smoke and no brake.
     workflows: ["OTA publish (ring 0)", "OTA release"]
     types: [completed]
 
@@ -52,11 +55,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          submodules: true
-
-      # The changed screens read through the bifold pin move: both pins' objects must be in the submodule.
-      - name: Fetch bifold's history
-        run: git -C bifold fetch --quiet origin '+refs/heads/*:refs/remotes/origin/*'
 
       - uses: actions/setup-node@v4
         with:
@@ -107,20 +105,9 @@ jobs:
         run: node scripts/ota/brake.mjs rerun --gate-smoke "$GATE_SMOKE" --platforms "$PLATFORMS"
 
       # withdraw.mjs runs the hot-updater CLI from app/, as ota-publish.yml's withdraw does.
-      - name: Check out the submodule for the install
-        if: ${{ steps.rerun.outputs.still_red == 'true' }}
-        run: git submodule update --init --depth 1 bifold
-
       - name: Setup NodeJS
         if: ${{ steps.rerun.outputs.still_red == 'true' }}
         uses: ./.github/workflows/actions/setup-node
-
-      - name: Build bifold packages
-        if: ${{ steps.rerun.outputs.still_red == 'true' }}
-        working-directory: bifold
-        run: |
-          yarn install --immutable
-          yarn build
 
       - name: Install dependencies
         if: ${{ steps.rerun.outputs.still_red == 'true' }}

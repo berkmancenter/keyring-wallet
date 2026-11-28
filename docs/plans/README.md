@@ -3,6 +3,11 @@
 Living planning documents for cross-cutting workstreams, and the lightweight
 protocol we use to agree on them.
 
+Paths: since Phase 2 of [single-codebase-plan.md](./single-codebase-plan.md) the framework's packages live at
+`packages/*` of this repository. A `bifold/packages/…` path in an older plan or companion names the same file as it
+stood before the move (and, before the fold of 2026-11-22, in the `keyring-bifold` repository); those documents are
+history and are not rewritten.
+
 | Plan | Scope | Status |
 |---|---|---|
 | [openvtc-integration-plan.md](./openvtc-integration-plan.md) | Making Keyring interoperable with the OpenVTC / First Person Project infrastructure — TSP as the message envelope, Trust Tasks as the operation layer, the VTA as the server-side counterpart | Active. Phase A/B complete, Phase C in progress |
@@ -28,6 +33,13 @@ protocol we use to agree on them.
 | [community-polls-plan.md](./community-polls-plan.md) | A member votes in a community's polls and elections from the phone, with blind tickets, as a voter only. Companion: [research](./community-polls-plan/2026-11-02-al.md). | Proposed |
 | [rooms-chat-plan.md](./rooms-chat-plan.md) | A room's conversation on the shared record format (trust-tasks-tf #1027): replies, reactions, withdrawn messages and edits. Reader-safe first, then reading rules, display, batch reads and writing, each with what it waits on. | Accepted, building |
 | [relationship-over-tsp-plan.md](./relationship-over-tsp-plan.md) | The peer-to-peer relationship ceremony without a prior DIDComm connection: a shared-connect trigger link carries the inviter's peer DID, the scanner proposes, five documents follow with a proof on each, over the TSP binding with DIDComm v2 allowed. Work packages, the minimal one-way demo for the 7-10 November 2026 Interop Builder Weekend, cuts, risks. Companion: [notes](./relationship-over-tsp-plan/2026-11-05-bam.md). | **Draft** for review by Alberto Leon; not to merge before his review. Nothing built |
+| [rcard-profile-picture-plan.md](./rcard-profile-picture-plan.md) | A per-holder profile picture on the R-Card: a vCard `PHOTO` (base64 JPEG data URI, capped at 256×256 px) in the R-Card's jCard payload, shown in the VRC contact list and contact details. Companion: [`2026-09-18-bam.md`](./rcard-profile-picture-plan/2026-09-18-bam.md) (the crop moved into the app's own center-crop) | No status line in the plan. `processRCardPhoto` exists in bifold (`packages/core/src/modules/vrc/utils/rcardPhoto.ts`), so at least part is built; not checked against the plan's steps |
+| [reference-app-sdk-packaging.md](./reference-app-sdk-packaging.md) | Whether and how to package this repo as a reference app plus SDK, so developers can stand up small demo apps on the same Keyring/Credo/VRC/Trust Task infrastructure. Sibling of the OpenVTC plan | Exploratory working notes, not a commitment; not yet in the plan + companion structure. Companions record R1–R5 as built |
+| [release-cadence-and-testing-strategy/](./release-cadence-and-testing-strategy/) | Release cadence and the release gate's test strategy. **No parent plan file in the repo:** `release-cadence-and-testing-strategy.md` is a local export that was never committed. The folder holds [`gate_efficiency_subtask.md`](./release-cadence-and-testing-strategy/gate_efficiency_subtask.md) (what the gate is for, and how it gets cheaper) and its dated companions | Subtask design approved by the project lead on 2026-10-14 (per the subtask); the subtask's own phases name what each waits on |
+| [agent-connect-plan.md](./agent-connect-plan.md) | A person connects their own Claude session (reaching their VTA by MCP) to Keyring by QR, chats with it, adds it to `open` or `attributed` data rooms, and revokes it, with no VTI change outside the HCP increments (the Human Context Protocol in the VTA and Keyring), which are behind flags and off by default. The agent is a presenter, never a room member; mention-only behaviour is **not enforced**. Companions: [`2026-11-20-bam.md`](./agent-connect-plan/2026-11-20-bam.md), [`2026-11-25-bam.md`](./agent-connect-plan/2026-11-25-bam.md) (the HCP lane, the one-week demo and HCP increments inside P0 to P2) | **Draft.** Nothing built; Phase 0 is a lab reference rung (`ref-25-agent-pairing`). Revision 6; the plugin repository is decided (D39); HCP is an increment inside each tier behind flags (D43), the first a one-week demo, and the base path takes HCP's grant model (D42) |
+| [data-rooms-performance-plan.md](./data-rooms-performance-plan.md) | How fast a data room reaches the screen and how it stays current: the chain from Keyring's start through the VTA, the community and the room to drawn messages; what the phone keeps and in what order it refreshes; how it hears of new records; several identities. The product owner's brainstorm of 2026-11-22, recorded as requirements with a measurement step first | Brainstorm. Nothing designed or decided; Phase 0 measures the loading chain |
+| [single-codebase-plan.md](./single-codebase-plan.md) | Folding the `keyring-bifold` submodule into this repository: one repository, one commit and one PR per change, the framework's history kept on a `history/bifold` ref because `main` accepts only signed commits, two moves (same paths first, then `packages/*` with one install), the OTA transition at store build 281, and how the parallel DIDComm v2 workstream is carried across. Companions: [research and decisions](./single-codebase-plan/2026-11-20-al.md), [review](./single-codebase-plan/2026-11-20-bam.md). | **Proposed 2026-11-20**, top priority. Phase 0 (record the cut, rehearse the squash on a throwaway repository) starting; nothing merged |
+| [sedi-demos-move-plan.md](./sedi-demos-move-plan.md) | Moving every SEDI demo (State card pass, Guardian card link, state-office screen, state roots, demo switches and Developer rows), the guardianship flow and trusted approvers ("Who approves") off `main` onto a `sedi-demos` branch, while keeping the `did:webs` resolution that joining, signing in to and being vetted by a `did:webs` community use. Decides that state-verified approvers go with the demo, that the verifying resolver loses its demo gate, and that the KERI holder plan's code moves with the demo. Everything removed stays on `sedi-demos`; a live join to the `sedi-vtc` community proves the result (S7b). Companions: [inventory](./sedi-demos-move-plan/2026-11-23-bam.md), [review](./sedi-demos-move-plan/2026-11-23-al.md), [requirements and review findings applied](./sedi-demos-move-plan/2026-11-23-bam-2.md). | **Draft**, reviewed 2026-11-23; "Confirm it's you" stays and the KERI holder plan is parked (Alberto). Nothing built |
 | [witnessed-admission-plan.md](./witnessed-admission-plan.md) | A community admits an applicant automatically when they hold one to three attestations from people a trusted witness saw them meet, with optional Bluetooth proximity and hardware/biometric device checks done by the witness, and without revealing who the attesters are. Reuses hidden vetting (PCS): the witness is the helper and token issuer, the counterparty the attester, the token bound to the applicant. **Needs one change outside this repository**: the VTC must accept externally supplied helper and token keys on a hidden-vetting criterion (VTA changes only for applicant-bound tokens). Companion [`2026-11-04-bam.md`](./witnessed-admission-plan/2026-11-04-bam.md) keeps the evidence, the rejected options and the spike | **Proposed.** No product code. A Phase 0 spike in the VTI repository (15 tests, no source change) proves the verifier accepts a witness's keys. Blocked on the VTI maintainers' agreement to the VTC change (Q1) and on a recorded green `hv` baseline (Q2) |
 
 ## Why documents instead of only pull-request threads
@@ -50,17 +62,41 @@ invisible to an agent reading the codebase. So:
    They live in the plan's companion folder, named `YYYY-MM-DD-initials.md` —
    one file per author per working session. Authoring conventions (what goes in
    the plan vs. a dated companion, citation rules) are in
-   [`CLAUDE.md`](./CLAUDE.md).
+   [`CLAUDE.md`](./CLAUDE.md). Every plan and companion has two parts: a short
+   human `## Overview` (or `## Summary` in a companion) and a numbered precision
+   section for implementers, each opened by a marker
+   (`<!-- plan-part: human -->`, `<!-- plan-part: precision -->`) and a banner
+   saying who it is for; the precision part is authoritative.
+   [`CLAUDE.md`](./CLAUDE.md) gives the structure, the order of work and the
+   mockup kit, and [`PLAN_TEMPLATE.md`](./PLAN_TEMPLATE.md) a skeleton.
 3. **A proposal gets a response with evidence**, not opinions: claim → verdict
    → citation (file path, commit, or a runnable check).
-4. **Agreed items merge into the living plan**, which bumps its revision line
-   and names the proposal it absorbed. Rejected items are recorded *with their
+4. **Agreed items merge into the living plan** in the present tense, with no
+   revision marker; the companion records which of its items were absorbed (and
+   the plan's review index links it). Rejected items are recorded *with their
    reasoning* so they don't come back around.
 5. **Claims about upstream get verified against the pinned clones before
    adoption.** This is the load-bearing rule. The upstream repositories change
    daily; several claims in the first review round were accurate when written
    and stale a week later. `scripts/openvtc/` exists to make that verification
    reproducible for everyone.
+6. **A plan is done when its feature branch merges into `main`** and two things are
+   recorded: the plan's status line (and its row in the table above) says
+   `Implemented` with the merged PRs, and a dated companion lists every
+   deviation from the plan, or says there were none. Until then it is
+   "Accepted, building". Details: [`CLAUDE.md`](./CLAUDE.md), "When the plan is
+   done".
+7. **Structure is checked mechanically** for plans in the two-part format:
+   `node --experimental-strip-types scripts/plans/check-plans.ts` locally, and
+   the Plan structure workflow on PRs touching `docs/plans/`. Legacy plans are
+   skipped until they migrate ([`CLAUDE.md`](./CLAUDE.md), "Checking a plan's
+   structure").
+8. **Tiers, lanes and asks.** A new plan carries `<!-- plan-format: tiers -->`:
+   P0, P1 and P2 are iterative MVPs (each works on its own; none depends on a
+   later tier), steps have owners and sit in lanes with a stack table showing
+   what can run in parallel, and upstream asks are recorded with the step and
+   tier they block and a fallback, not filed ([`CLAUDE.md`](./CLAUDE.md), "Tiers,
+   lanes and upstream asks").
 
 ## Working on this workstream
 

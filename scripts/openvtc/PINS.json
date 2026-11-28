@@ -1,7 +1,20 @@
 {
-  "updated": "2026-10-23",
+  "updated": "2026-11-28",
   "note": "Pins are the SHAs the reference corpus was last validated against. Advance only via tools/sync-external.mjs --advance.",
   "repos": {
+    "vta-agent-memory-agent-connect": {
+      "url": "https://github.com/albertoleon7794/vta-agent-memory.git",
+      "branch": "integration/agent-connect",
+      "sha": "4057a5a9f",
+      "commitDate": "2026-11-26",
+      "pinnedOn": "2026-11-28",
+      "why": "Keyring's own fork of vta-agent-memory, where the agent connect plugin work (plan D45, \u00a77.6, track B) lands on branch integration/agent-connect before any of it goes upstream: pairing with the link and QR code and the owner's grant at the pinned VTA (PR-3b, 4057a5a). Reviews of Keyring's agent connect work read the plugin side here. A separate clone: the upstream entry vta-agent-memory stays at OpenVTC main 80047d9, the base the fork extends. `branch` names the branch sync-external digests and advances on, since the fork's default branch is main.",
+      "watch": [
+        "src/",
+        "Cargo.toml",
+        "docs/"
+      ]
+    },
     "vta-browser-plugin": {
       "sha": "bf92427",
       "commitDate": "2026-10-22",
@@ -15,28 +28,41 @@
       ]
     },
     "verifiable-trust-infrastructure": {
-      "sha": "49f5f1be",
-      "commitDate": "2026-10-07",
-      "pinnedOn": "2026-10-07",
-      "why": "Tag VTI-Eucalyptus (vta-service 0.56.0, vta-sdk 0.64.2), the release milestone after Dogwood. vta-sdk here accepts only the DTG v1 shapes (vetted/1 StatementCredential, role VAC); card-verify moved to them in the same pull request.",
+      "sha": "97fda9813",
+      "commitDate": "2026-11-23",
+      "pinnedOn": "2026-11-26",
+      "why": "Tag vta-service-v0.84.0 (vta-sdk 0.91.0), what every Farm VTA runs (0.84.0 per the nightly watch, 2026-11-24), matched as the plan owner's rule asks; 0.84.0 to 0.87.0 serves the same task set. On Alberto's word (2026-11-26). card-verify moved to this vta-sdk and to its Cargo.lock versions in the same pull request.",
       "watch": [
         "CHANGELOG.md",
         "docs/02-vta/",
         "docs/05-design-notes/",
         "vta-sdk/src/protocol/",
         "vta-service/src/messaging/",
-        "vta-service/Cargo.toml"
+        "vta-service/Cargo.toml",
+        "vta-service/src/trust_tasks/room_read.rs",
+        "vta-service/src/operations/room_groups.rs",
+        "vta-service/src/operations/room_groups/"
       ]
     },
     "verifiable-trust-infrastructure-v047": {
       "url": "https://github.com/OpenVTC/verifiable-trust-infrastructure.git",
-      "sha": "439a0333",
+      "sha": "439a03335",
       "commitDate": "2026-10-01",
       "pinnedOn": "2026-10-01",
       "why": "A second, separate clone of VTI at tag vta-service-v0.47.0 (DTG Credentials v1, #1859): card-verify-v047 is built from it so bifold's vti-conformance job can have vta-sdk 0.58 judge the vetted/1 statement Keyring writes behind its off-by-default flag (228). The main pin above, its clone and the frozen lab do not move with it.",
       "watch": [
         "vta-sdk/src/vetting/",
         "vta-sdk/src/protocols/vetting.rs"
+      ]
+    },
+    "verifiable-trust-infrastructure-hcp": {
+      "url": "https://github.com/OpenVTC/verifiable-trust-infrastructure.git",
+      "sha": "0cc18df23",
+      "commitDate": "2026-11-26",
+      "pinnedOn": "2026-11-28",
+      "why": "A third, separate clone of VTI at main 0cc18df23 (#2823, the merge that added docs/05-design-notes/hcp.md, blob 06537e4f6f8579a993996d6def00440b3fb10fe0), only to read the HCP V0 contract the agent connect work builds to (hcp.md §5.1, the consent-request effect kinds). No tagged release contains hcp.md yet: VTI-Fig (bf35b6787) was cut before it. The main pin above stays at what the Farm runs (Alberto's rule) and does not move with this one; nothing builds from this clone. This entry is removed once the main pin is a tagged release that contains hcp.md and the Farm runs it.",
+      "watch": [
+        "docs/05-design-notes/hcp.md"
       ]
     },
     "affinidi-tdk-rs": {
@@ -47,6 +73,18 @@
       "why": "#967: affinidi-tsp 0.3.0, TSP 1.0 (YTSP-BAA), the Rust side the bridge build interoperates with. Since #949 (eafbd150) the mediator lives in its own repository, so this pin no longer holds the mediator's source; the lab builds its mediator from its own checkout (local-vti-stack, TDK_SRC) and does not move with this pin.",
       "watch": [
         "crates/messaging/affinidi-tsp/"
+      ]
+    },
+    "affinidi-messaging-mediator": {
+      "url": "https://github.com/affinidi/affinidi-messaging-mediator.git",
+      "sha": "f6ed815",
+      "commitDate": "2026-11-15",
+      "pinnedOn": "2026-11-21",
+      "why": "The mediator's own repository since affinidi-tdk-rs #949. Pinned at v0.53.0's commit, the version the wallet mailbox runs (deploy/keyring-messaging/mailbox/Dockerfile pins the same commit in full), so what is read here is what was deployed and measured: the account and ACL rules, the config schema, the wake protocol. v0.53.0 is a tag on a release branch, not on main; upstream-watching reads main through sync-external.mjs, not this pin.",
+      "watch": [
+        "crates/affinidi-messaging-mediator/src/monitor.rs",
+        "crates/affinidi-messaging-mediator/src/messages/protocols/routing.rs",
+        "crates/affinidi-messaging-mediator/src/handlers/authenticate/"
       ]
     },
     "openvtc": {
@@ -93,10 +131,10 @@
     },
     "dtgwg-trust-tasks-tf": {
       "url": "https://github.com/trustoverip/dtgwg-trust-tasks-tf.git",
-      "sha": "7b6bb488",
-      "commitDate": "2026-10-05",
-      "pinnedOn": "2026-10-07",
-      "why": "Tag trust-tasks-v0.27.7, the trust-tasks-rs version VTI vta-service-v0.55.0 builds with. Publishes the hidden-vetting task specs (vtc/vetting/hidden/{publish,show,withdraw}/0.1, vtc/vetting/pcs-challenge/0.1), vtc/vetting/vetters/event-mode/0.1, and the hidden path in vetting/attestation/0.1, so they can be cited and used as fixtures at a pin.",
+      "sha": "2a66a0351",
+      "commitDate": "2026-11-10",
+      "pinnedOn": "2026-11-10",
+      "why": "AclEntry 0.3 (purposes), acl/list/0.4 and acl/{grant,revoke,update}/0.3: what VTI main 887370a3b serves and bifold #1005 sends; the previous pin predated them, so #1005's payload checks had to read unpinned origin/main",
       "watch": [
         "SPEC.md",
         "specs/_framework/",
@@ -112,10 +150,10 @@
     },
     "dtgwg-cred-spec": {
       "url": "https://github.com/trustoverip/dtgwg-cred-spec.git",
-      "sha": "b89f389",
-      "commitDate": "2026-08-12",
-      "pinnedOn": "2026-08-18",
-      "why": "Seeded for the locality plan: the VWC schema half (witnessContext, taskContext, digest) could not be verified locally. HEAD at #14 \u2014 digest REQUIRED; #18 (taskDigestMultibase on the credential) still open.",
+      "sha": "3fbaeb6",
+      "commitDate": "2026-11-24",
+      "pinnedOn": "2026-11-25",
+      "why": "Upstream main at #94, Working Draft 0.7.0: the VDC (#19), the VAC (#29), the VSC with witnessed/1 (5a660ea), issuerScope (#30, #68, #74), the decided registry context IRIs (#64), Data Integrity securing and taskContext binding (#56), and the salt for context v3 (#87, v3 not yet published, so no salt is emitted). The previous pin predated all of these, though Keyring's VRC, VMC, vetting and witness code and agent connect's VDC (step 7.3) were already written against them.",
       "watch": [
         "spec/body.md",
         "spec/terms-definitions/",
@@ -128,6 +166,28 @@
       "commitDate": "2026-09-28",
       "pinnedOn": "2026-10-06",
       "why": "The source of the published crate predicate-credential-system 0.1.0 (tag predicate-credential-system-v0.1.0), so citations in the zero-knowledge work name a pinned commit. Main is 3 commits ahead with a dependency bump only (affinidi-did-resolver-cache-sdk 0.8.40), not yet released.",
+      "watch": [
+        "src/",
+        "Cargo.toml",
+        "docs/"
+      ]
+    },
+    "hcp-spec": {
+      "url": "https://github.com/loyalagents/hcp-spec.git",
+      "sha": "b790561",
+      "commitDate": "2026-11-09",
+      "pinnedOn": "2026-11-25",
+      "why": "Human Context Protocol 2.0-draft-3 (spec/2.0-draft-3/specification.md, schemas/2.0-draft-3/): the text the agent connect plan's HCP companion cites by section and line, and the commit the hcp/* Trust Task suite (trustoverip/dtgwg-trust-tasks-tf #1380) carries. Not an OpenVTC repository, so it names its own URL.",
+      "watch": [
+        "spec/2.0-draft-3/specification.md",
+        "schemas/2.0-draft-3/"
+      ]
+    },
+    "vta-agent-memory": {
+      "sha": "80047d9",
+      "commitDate": "2026-11-24",
+      "pinnedOn": "2026-11-26",
+      "why": "The agent connect plan's plugin (decision D45): Keyring's pairing, mediator session and chat, channel and inbox, sender gate and the hcp agent CLI are built by extending this repository, not a new one (plan \u00a73.12, \u00a77.6, \u00a77.27 track B). Pinned at main, vta-sdk 0.94 and vti-secrets 0.43 (#63).",
       "watch": [
         "src/",
         "Cargo.toml",
