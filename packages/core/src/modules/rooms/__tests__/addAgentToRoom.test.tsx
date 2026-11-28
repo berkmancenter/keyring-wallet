@@ -127,9 +127,15 @@ describe('with the switches off', () => {
     }
     walk(src)
     return files.flatMap((file) =>
-      [...readFileSync(file, 'utf8').matchAll(VIEWS)].map((m) => `${path.relative(src, file)} -> ${m[1]}`)
+      [...withoutTypeImports(readFileSync(file, 'utf8')).matchAll(VIEWS)].map(
+        (m) => `${path.relative(src, file)} -> ${m[1]}`
+      )
     )
   }
+  // A type-only import is erased from the build, so it reaches no view: later parts import the seam's types from these
+  // files (backlog 3, Section B, "The result types, exactly"; Part T2's ComposerMoreSheet takes the setting and tier).
+  const TYPE_IMPORT = /import\s+type\s[^;]*?from\s*['"][^'"]*['"]/g
+  const withoutTypeImports = (source: string) => source.replace(TYPE_IMPORT, '')
 
   test("room info is as on the tip: no agents section, and the hook's switches-off answer draws nothing", async () => {
     // The hook's answer with either switch off is `offered: false` (the seam), whatever else it holds.
@@ -155,6 +161,9 @@ describe('with the switches off', () => {
     // Control: the pattern finds an import of a view, and not a name that only starts the same.
     const sample = `import X from '../components/AgentRoomSheet'\nimport Y from '../components/AgentRoomSheetOld'`
     expect([...sample.matchAll(VIEWS)].map((m) => m[1])).toEqual(['AgentRoomSheet'])
+    // Control: a type-only import is not counted, and an import of a value beside it still is.
+    const types = `import type { RoomAgentsTier } from './AgentRoomSection'\nimport X, { y } from './AgentRoomSection'`
+    expect([...withoutTypeImports(types).matchAll(VIEWS)].map((m) => m[1])).toEqual(['AgentRoomSection'])
   })
 })
 

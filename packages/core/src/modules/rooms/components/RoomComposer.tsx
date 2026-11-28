@@ -183,6 +183,23 @@ export const RoomComposer: React.FC<RoomComposerProps> = ({
     afterMore.current = undefined
     next?.()
   }
+  // Opened, or closed with nothing chosen: no row's action is left waiting, so a later dismissal never runs one.
+  const openMore = () => {
+    afterMore.current = undefined
+    setMoreOpen(true)
+  }
+  const dismissMore = () => {
+    afterMore.current = undefined
+    setMoreOpen(false)
+  }
+  // The sheet goes, and stays gone, when the "+" does (a reply or an edit starts, the room stops taking files, the
+  // member can no longer post) or the sheet is no longer given: it never comes back unasked.
+  const sheetHere = !!moreSheet && !!attachHere && !unavailable
+  useEffect(() => {
+    if (sheetHere) return
+    afterMore.current = undefined
+    setMoreOpen(false)
+  }, [sheetHere])
   const mentioning = mentionables ? mentionQuery(text) : undefined
   const styles = StyleSheet.create({
     bar: {
@@ -271,11 +288,12 @@ export const RoomComposer: React.FC<RoomComposerProps> = ({
     postingAsInitial: { fontSize: 12, fontWeight: '700', color: ColorPalette.grayscale.white },
     postingAsText: { flexShrink: 1, fontSize: 14, color: ColorPalette.grayscale.mediumGrey },
     postingAsName: { fontWeight: '700', color: ColorPalette.brand.primary },
-    // The "+" sheet over the room, as RoomWithdrawSheet: a dimmed backdrop that closes it, the sheet at the foot.
+    // The "+" sheet over the room, as RoomWithdrawSheet: a dimmed backdrop that closes it, the sheet at the foot. White,
+    // as frames 32 and 33 draw it: its rows use agent connect's fixed colours (agentStyle), not the theme's.
     moreLayout: { flex: 1, justifyContent: 'flex-end' },
     moreBackdrop: { backgroundColor: 'rgba(0, 0, 0, 0.35)' },
     moreSheet: {
-      backgroundColor: ColorPalette.brand.primaryBackground,
+      backgroundColor: '#FFFFFF',
       borderTopLeftRadius: 20,
       borderTopRightRadius: 20,
     },
@@ -424,7 +442,7 @@ export const RoomComposer: React.FC<RoomComposerProps> = ({
       <View style={styles.bar} testID={testIdWithKey('RoomComposer')}>
         {attachHere ? (
           <Pressable
-            onPress={moreSheet ? () => setMoreOpen(true) : attach}
+            onPress={moreSheet ? openMore : attach}
             style={TAP_TARGET}
             accessibilityRole="button"
             accessibilityLabel={moreSheet ? t('ConnectedAgents.ComposerAdd') : t('Rooms.FileAttach')}
@@ -463,16 +481,16 @@ export const RoomComposer: React.FC<RoomComposerProps> = ({
       </View>
       {moreSheet ? (
         <Modal
-          visible={moreOpen && !!attachHere}
+          visible={moreOpen && sheetHere}
           transparent
           animationType="fade"
-          onRequestClose={() => setMoreOpen(false)}
+          onRequestClose={dismissMore}
           onDismiss={moreClosed}
         >
           <View style={styles.moreLayout}>
             <Pressable
               style={[StyleSheet.absoluteFill, styles.moreBackdrop]}
-              onPress={() => setMoreOpen(false)}
+              onPress={dismissMore}
               accessibilityRole="button"
               accessibilityLabel={t('Global.Close')}
               testID={testIdWithKey('ComposerMoreBackdrop')}
@@ -484,7 +502,7 @@ export const RoomComposer: React.FC<RoomComposerProps> = ({
                 tier={moreSheet.tier}
                 onAddFile={() => closeMoreThen(() => void attachRef.current())}
                 onAddAgent={() => closeMoreThen(moreSheet.onAddAgent)}
-                onClose={() => setMoreOpen(false)}
+                onClose={dismissMore}
               />
             </SafeAreaView>
           </View>

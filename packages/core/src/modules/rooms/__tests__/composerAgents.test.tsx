@@ -63,10 +63,14 @@ describe('with the switches off, or no active agent (no moreSheet, no mentionabl
       const { tree } = drawComposer()
       type(tree, text)
       expect(tree.queryByTestId(id('MentionSuggestions'))).toBeNull()
-      return JSON.stringify(tree.toJSON()).replace(/"value":"[^"]*"/, '')
+      return JSON.stringify(tree.toJSON()).replace(/"value":"[^"]*"/g, '')
     }
-    // control: with mentionables given, the "@" adds the list, and the trees differ.
+    // An "@" changes nothing but the field's value: no list and no other node (the send state is the same for both).
     expect(drawn('hi @no')).toBe(drawn('hi xno'))
+    // And with mentionables given, the same "@" does change the tree, so the comparison above can tell.
+    const { tree } = drawComposer({ mentionables: MENTIONABLES })
+    type(tree, 'hi @no')
+    expect(JSON.stringify(tree.toJSON()).replace(/"value":"[^"]*"/g, '')).not.toBe(drawn('hi xno'))
   })
 })
 
@@ -77,6 +81,7 @@ describe('with an active agent (moreSheet given)', () => {
   })
 
   test('"+" opens the sheet, labelled "Add", and "Add a file" still picks a file once the sheet has gone', async () => {
+    Platform.OS = 'ios'
     const { tree } = drawComposer({ moreSheet: moreSheet() })
     const plus = tree.getByTestId(id('RoomComposerAttach'))
     expect(plus.props.accessibilityLabel).toBe('ConnectedAgents.ComposerAdd')
@@ -88,11 +93,40 @@ describe('with an active agent (moreSheet given)', () => {
     await act(async () => fireEvent.press(tree.getByTestId(id('ComposerMoreAddFile'))))
     expect(tree.queryByTestId(id('ComposerMoreSheet'))).toBeNull()
     // iOS: the picker waits for the sheet's modal to be dismissed, since nothing is presented over a closing modal.
-    if (Platform.OS === 'ios') {
-      expect(picker).not.toHaveBeenCalled()
-      await act(async () => tree.UNSAFE_getByType(Modal).props.onDismiss())
-    }
+    expect(picker).not.toHaveBeenCalled()
+    await act(async () => tree.UNSAFE_getByType(Modal).props.onDismiss())
     expect(picker).toHaveBeenCalledTimes(1)
+  })
+
+  test('on iOS, a row whose sheet went before its dismissal never runs later, and the sheet never comes back unasked', async () => {
+    Platform.OS = 'ios'
+    const sheet = moreSheet()
+    const reply = { kind: 'reply' as const, name: 'Noor Haddad', text: 'Did anyone write it up?', onCancel: jest.fn() }
+    const { props, tree } = drawComposer({ moreSheet: sheet })
+    const replyStartsAndEnds = () => {
+      tree.rerender(<BasicAppContext>{<RoomComposer {...props} context={reply} />}</BasicAppContext>)
+      tree.rerender(<BasicAppContext>{<RoomComposer {...props} />}</BasicAppContext>)
+    }
+    // The sheet open when a reply starts goes with the "+", and does not come back when the reply ends.
+    await act(async () => fireEvent.press(tree.getByTestId(id('RoomComposerAttach'))))
+    expect(tree.UNSAFE_getByType(Modal).props.visible).toBe(true)
+    replyStartsAndEnds()
+    // control: drop the effect that closes the sheet when `sheetHere` goes false, and the sheet is back here.
+    expect(tree.UNSAFE_getByType(Modal).props.visible).toBe(false)
+
+    // "Add my agent" pressed, then a reply starts before the modal says it is dismissed: the waiting row goes too.
+    await act(async () => fireEvent.press(tree.getByTestId(id('RoomComposerAttach'))))
+    await act(async () => fireEvent.press(tree.getByTestId(id('ComposerMoreAddAgent'))))
+    replyStartsAndEnds()
+    await act(async () => tree.UNSAFE_getByType(Modal).props.onDismiss())
+    expect(sheet.onAddAgent).not.toHaveBeenCalled()
+
+    // Opened again and closed with nothing chosen: the dismissal runs nothing.
+    await act(async () => fireEvent.press(tree.getByTestId(id('RoomComposerAttach'))))
+    await act(async () => fireEvent.press(tree.getByTestId(id('ComposerMoreBackdrop'))))
+    await act(async () => tree.UNSAFE_getByType(Modal).props.onDismiss())
+    expect(sheet.onAddAgent).not.toHaveBeenCalled()
+    expect(picker).not.toHaveBeenCalled()
   })
 
   test('on Android, "Add a file" picks at once as the sheet closes', async () => {
@@ -220,9 +254,18 @@ describe('the mention insert (mentionables given)', () => {
     const { tree } = drawComposer({ mentionables: MENTIONABLES, onSend })
     type(tree, 'please @no')
     fireEvent.press(tree.getAllByTestId(id('MentionSuggestionRow'))[0])
-    type(tree, 'please @notes-helper-7f3k summarise my notes')
+    // Sent straight after the pick: the inserted text itself, as the field holds it.
     await act(async () => fireEvent.press(tree.getByTestId(id('RoomComposerSend'))))
-    expect(onSend).toHaveBeenCalledWith('please @notes-helper-7f3k summarise my notes', undefined)
+    expect(onSend).toHaveBeenCalledWith('please @notes-helper-7f3k ', undefined)
+  })
+
+  test("in an edit, a pick changes the edit's words and leaves the kept draft alone", () => {
+    const onTextChange = jest.fn()
+    const edit = { kind: 'edit' as const, text: 'ask @no', onCancel: jest.fn() }
+    const { tree } = drawComposer({ mentionables: MENTIONABLES, onTextChange, context: edit, draft: 'Half a post' })
+    fireEvent.press(tree.getAllByTestId(id('MentionSuggestionRow'))[0])
+    expect(field(tree).props.value).toBe('ask @notes-helper-7f3k ')
+    expect(onTextChange).not.toHaveBeenCalled()
   })
 
   test('nothing is offered for an "@" inside a word, after a space, or when no agent matches', () => {
