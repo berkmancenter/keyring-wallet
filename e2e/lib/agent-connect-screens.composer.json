@@ -1,0 +1,67 @@
+{
+  "about": "Agent connect steps 7.13 and 7.14 (docs/plans/agent-connect-plan.md §3.6, §3.8, §3.15, D28): the composer's \"+\" sheet, \"Add a file\" and \"Add my agent\" (frames 32 and 33), and the mention insert (frame 31). Added to the base manifest agent-connect-screens.json; the same rules apply. Drawn in packages/core/src/modules/connected-agents/__tests__/fixtures/screenStatesComposer.tsx from the seam's types (backlog 3, Section B, Part T2). The views are not reachable yet: Room passes the composer its moreSheet and mentionables once fb's useRoomAgents and useRoomMentionables merge. Frames 32 and 33 predate backlog 3's ruling 7 (11-28): they draw the sheet over an attributed and a private room, which each state's frameOnly says.",
+  "canvas": "docs/plans/agent-connect-plan/canvas/",
+  "kit": "docs/plans/agent-connect-plan/mockups/",
+  "states": [
+    {
+      "id": "composer-plus",
+      "step": "7.13",
+      "marker": "ComposerMoreSheet",
+      "frame": "32-composer-plus.png",
+      "kit": "12-composer-add-sheet.svg",
+      "words": ["ConnectedAgents.AddAFile", "ConnectedAgents.AddMyAgent"],
+      "frameOnly": [
+        {
+          "what": "the room behind the sheet, its header and its post",
+          "why": "the composer's screen draws the room; this state draws the sheet's contents"
+        },
+        {
+          "what": "\"Add my agent\" enabled in a room marked \"Attributed\"",
+          "why": "agents work in open rooms only (backlog 3, ruling 7, 11-28): in an attributed room the row is off, with \"Agents can't read or answer in attributed rooms\"; this state draws an open room whose community said yes"
+        }
+      ]
+    },
+    {
+      "id": "composer-plus-refused",
+      "step": "7.13",
+      "marker": "ComposerMoreSetting",
+      "frame": "33-composer-plus-refused.png",
+      "kit": null,
+      "words": ["ConnectedAgents.AddAFile", "ConnectedAgents.AddMyAgent", "ConnectedAgents.CommunityNotStated"],
+      "frameOnly": [
+        {
+          "what": "the room behind the sheet, its header and its post",
+          "why": "the composer's screen draws the room; this state draws the sheet's contents"
+        },
+        {
+          "what": "the sheet over a room marked \"Private\"",
+          "why": "a private room is not offered (backlog 3, ruling 7: useRoomAgents gives offered: false), so its \"+\" picks a file at once; this state draws an open room whose community has not said agents are allowed (§3.8)"
+        }
+      ]
+    },
+    {
+      "id": "composer-mention",
+      "step": "7.14",
+      "marker": "RoomComposerInput",
+      "frame": "31-room-mention.png",
+      "kit": null,
+      "words": [],
+      "noWords": "frame 31 is the room with the inserted handle and the agent's post: its words are the handle, which is the agent's own and not a string, and the existing \"AI agent\" mark on the agent's post, drawn by RoomPostBubble; this state draws the composer holding the whole handle as the insert leaves it",
+      "frameOnly": [
+        {
+          "what": "the room's header, the posts (Noor's, the owner's with the handle, the agent's with \"AI agent\") and \"Writing as Ada\"",
+          "why": "drawn by Room and RoomPostBubble, which this part does not change; this state draws the composer alone"
+        }
+      ]
+    },
+    {
+      "id": "composer-mention-suggestions",
+      "step": "7.14",
+      "marker": "MentionSuggestions",
+      "frame": null,
+      "noFrame": "\"@no\" typed: the owner's agents in the room whose name or handle holds \"no\", each with its name, \"AI agent\" and its handle; picking one puts the whole handle in the field (PLAN:1371). The plan gives no insert gesture and no frame draws it (Part T2, decided)",
+      "kit": null,
+      "words": ["Rooms.AgentBadge"]
+    }
+  ]
+}
