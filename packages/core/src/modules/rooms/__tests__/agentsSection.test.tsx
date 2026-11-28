@@ -218,16 +218,18 @@ describe('AgentIdentityBody', () => {
     expect(webvh.queryByText('ConnectedAgents.NoVerifiedName')).toBeNull()
   })
 
-  it('the copy action copies the whole DID, not its shortened form', () => {
+  describe('the copy action', () => {
     const setString = jest.spyOn(Clipboard, 'setString')
-    const tree = show(<AgentIdentityBody identity={UNVERIFIED} />)
-    const copy = tree.getByTestId(id('AgentIdentityCopy'))
-    expect(copy.props.accessibilityLabel).toBe('Rooms.CopyId')
-    fireEvent.press(copy)
-    expect(setString).toHaveBeenCalledWith(UNVERIFIED.did)
-    expect(tree.getByTestId(id('AgentIdentityCopy')).props.accessibilityLabel).toBe('Rooms.IdCopied')
-    expect(tree.getByTestId(id('AgentIdentityDid'))).not.toHaveTextContent(UNVERIFIED.did)
-    setString.mockRestore()
+    afterAll(() => setString.mockRestore())
+
+    it('copies the whole DID (the line shows the short form: see "the values each line names")', () => {
+      const tree = show(<AgentIdentityBody identity={UNVERIFIED} />)
+      const copy = tree.getByTestId(id('AgentIdentityCopy'))
+      expect(copy.props.accessibilityLabel).toBe('Rooms.CopyId')
+      fireEvent.press(copy)
+      expect(setString).toHaveBeenCalledWith(UNVERIFIED.did)
+      expect(tree.getByTestId(id('AgentIdentityCopy')).props.accessibilityLabel).toBe('Rooms.IdCopied')
+    })
   })
 
   it("the revoked-own repair (caller: fb's markOwnAgents, which still marks a revoked agent's past posts as the owner's) draws the own body with Revoked, without MentionAs or the setting", () => {
@@ -244,6 +246,79 @@ describe('AgentIdentityBody', () => {
     expect(live.getByText('ConnectedAgents.MentionAs')).toBeTruthy()
     expect(live.getByTestId(id('AnswersOthers'))).toBeTruthy()
     expect(live.queryByTestId(id('AgentIdentityRevoked'))).toBeNull()
+  })
+})
+
+/**
+ * The test translator returns the bare key and drops its values, so the tests above prove which line is drawn, not
+ * whose name is in it. Here a translator that writes the values out ("Key:owner=Ada") is swapped in, as
+ * SignInScreen.test.tsx swaps the module's useTranslation, and every call's options are kept to check that names go
+ * in unescaped.
+ */
+describe('the values each line names', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const translated = require('react-i18next') as { useTranslation: () => unknown }
+  const mocked = translated.useTranslation
+  let calls: Array<{ key: string; options?: Record<string, unknown> }> = []
+  const t = (key: string, options?: Record<string, unknown>) => {
+    calls.push({ key, options })
+    const values = Object.entries(options ?? {}).filter(([name]) => name !== 'interpolation')
+    return values.length ? `${key}:${values.map(([name, value]) => `${name}=${String(value)}`).join(',')}` : key
+  }
+  beforeEach(() => {
+    calls = []
+    translated.useTranslation = () => ({ t, i18n: { language: 'en', t } })
+  })
+  afterEach(() => {
+    translated.useTranslation = mocked
+  })
+
+  it('the own body names its owner and its handle', () => {
+    const tree = show(<AgentIdentityBody identity={OWN} />)
+    expect(tree.getByTestId(id('AgentIdentityOwner'))).toHaveTextContent('ConnectedAgents.BelongsTo:owner=Ada')
+    expect(tree.getByText('ConnectedAgents.MentionAs:handle=notes-helper-7f3k')).toBeTruthy()
+  })
+
+  it("the verified body names the agent's owner, its handle and its short DID", () => {
+    const tree = show(<AgentIdentityBody identity={VERIFIED_OTHER} />)
+    expect(tree.getByTestId(id('AgentIdentityOwner'))).toHaveTextContent('ConnectedAgents.BelongsTo:owner=Noor Haddad')
+    expect(tree.getByText('ConnectedAgents.NotMemberPostsWith:owner=Noor Haddad')).toBeTruthy()
+    expect(tree.getByText('ConnectedAgents.MentionAs:handle=study-helper-2c9d')).toBeTruthy()
+    expect(tree.getByTestId(id('AgentIdentityDid'))).toHaveTextContent(
+      `ConnectedAgents.ItsIdentity:did=${shortDid(OTHER_ROW.did)}`
+    )
+    // control: the short form is not the whole DID, so the line above would fail on the whole one.
+    expect(shortDid(OTHER_ROW.did)).not.toBe(OTHER_ROW.did)
+  })
+
+  it('a verified name is named', () => {
+    const tree = show(<AgentIdentityBody identity={{ ...VERIFIED, verifiedName: 'agents.example.org/@notes' }} />)
+    expect(tree.getByTestId(id('AgentIdentityVerifiedName'))).toHaveTextContent(
+      /ConnectedAgents\.VerifiedName:name=agents\.example\.org\/@notes$/
+    )
+  })
+
+  it('the unverified body names the name it gave itself, under the DID', () => {
+    const tree = show(<AgentIdentityBody identity={UNVERIFIED} />)
+    expect(tree.getByText('ConnectedAgents.CallsItself:name=Notes helper')).toBeTruthy()
+    expect(tree.getByTestId(id('AgentIdentityDid'))).toHaveTextContent(
+      `ConnectedAgents.ItsIdentity:did=${shortDid(UNVERIFIED.did)}`
+    )
+  })
+
+  it("each section row names its own agent's owner", () => {
+    const tree = show(<AgentsSection own={[OWN_ROW]} others={[OTHER_ROW]} onOpen={none} />)
+    const rows = tree.getAllByTestId(id('AgentsSectionRow'))
+    expect(rows[0]).toHaveTextContent(/ConnectedAgents\.BelongsTo:owner=Ada/)
+    expect(rows[1]).toHaveTextContent(/ConnectedAgents\.BelongsTo:owner=Noor Haddad/)
+  })
+
+  it('every name goes in unescaped, so "Noor\'s" is not drawn as "Noor&#39;s"', () => {
+    show(<AgentsSection own={[OWN_ROW]} others={[OTHER_ROW]} onOpen={none} />)
+    for (const identity of [OWN, VERIFIED_OTHER, UNVERIFIED]) show(<AgentIdentityBody identity={identity} />)
+    const withValues = calls.filter((c) => Object.keys(c.options ?? {}).some((name) => name !== 'interpolation'))
+    expect(withValues.length).toBeGreaterThan(8)
+    expect(withValues.filter((c) => c.options?.interpolation === undefined).map((c) => c.key)).toEqual([])
   })
 })
 
