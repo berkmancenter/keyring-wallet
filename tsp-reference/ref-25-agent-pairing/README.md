@@ -208,6 +208,24 @@ node vta-run.mjs           # the 16 cases, against the recorded result for this 
 lab/vta.sh down
 ```
 
+### With a mediator, for the plugin's pairing (agent connect 7.12)
+
+The plugin's `pair` refuses a VTA that advertises no DIDComm mediator. So 7.12's plugin rows run the VTA with
+`LAB_VTA_MEDIATOR_DID` set, which points it at the lab mediator. That mediator is a lab-patched build, because
+upstream's refuses to authenticate a VTA whose `did:webvh` is on localhost. Both are **declared fixture
+deviations**, opt-in and off by default. The headers of `lab/vta.sh` and `lab/mediator.sh` say what each changes.
+The patch is `lab/mediator-allow-private.diff`, and it is never for upstream. Neither deviation touches the
+recorded cases: the mediator cases run on the unpatched build, and the 16 VTA cases run without a mediator.
+
+```sh
+MEDIATOR_SRC=<the patched worktree> LAB_MEDIATOR_ALLOW_PRIVATE_HOSTS=1 lab/mediator.sh up open
+LAB_VTA_MEDIATOR_DID="$(lab/mediator.sh status | node -pe 'JSON.parse(require("fs").readFileSync(0)).mediatorDid')" \
+  lab/vta.sh up <path to target/debug/vta> "$(git -C <that checkout> rev-parse HEAD)"
+```
+
+With these, the VTA's log reads "VTA messaging connected to mediator", and the mediator's log reads "Authentication
+successful" for the VTA's `did:webvh`.
+
 ### Three versions (measured 2026-11-26)
 
 `scripts/openvtc/PINS.json` pins VTI at `f7b78e29d`, which is vta 0.79.0. The plan's VTA facts were read at later
