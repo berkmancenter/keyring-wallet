@@ -20,7 +20,7 @@
  * @module trust-tasks/screens/plainError
  */
 
-import { isBusyRefusal } from '../module/refusalRetry'
+import { busyLine, isBusyRefusal } from '../module/refusalRetry'
 
 export interface PlainError {
   /** The i18n key of the sentence to show. */
@@ -107,9 +107,9 @@ export function plainError(error: unknown): PlainError {
   if (DIRECTORY_FAILURES[fullCode]) return { line: DIRECTORY_FAILURES[fullCode], detail, retry: false }
   const code = fullCode.split(':').pop()
   if (code && JOIN_REFUSALS[code]) return { line: JOIN_REFUSALS[code], detail, retry: false }
-  // "Busy, ask again soon", said by the refusal's code or its `retryable`, not its words: an operation budget's
-  // `unavailable` reads "temporarily unavailable", which BUSY below does not match (refusalRetry.ts).
-  if (isBusyRefusal(error)) return { line: 'Errors.AgentBusy', detail, retry: true }
+  // "Busy, ask again soon", said by the refusal's code `unavailable`, not its words: an operation budget's refusal
+  // reads "temporarily unavailable", which BUSY below does not match. Named for whoever said it (refusalRetry.ts).
+  if (isBusyRefusal(error)) return { line: busyLine(error), detail, retry: true }
   // By name, not `instanceof`: this module stays free of the agent's imports.
   if ((error instanceof Error && error.name === 'VtiSentNoAnswer') || SENT_NO_ANSWER.test(bare)) {
     return { line: 'Errors.SentNoAnswer', detail, retry: false }

@@ -22,6 +22,14 @@ const final = {
   ...fixture,
   payload: { code: 'taskFailed', message: 'the request conflicts with the record', retryable: false },
 }
+/**
+ * The control the review asked for: `retryable: true` under another code. At 70a7616b3 upstream marks more than forty
+ * codes retryable that want something done, not a wait; `stepUpRequired` is one. It must read exactly as it did.
+ */
+const retryableNotBusy = {
+  ...fixture,
+  payload: { code: 'stepUpRequired', message: 'this operation needs a fresh step-up', retryable: true },
+}
 /** The document as a DIDComm plaintext carries it, as `refusalOf` reads one. */
 const asPlaintext = (doc: Record<string, unknown>) => ({ id: 'm-1', type: doc.type as string, body: doc })
 
@@ -38,18 +46,19 @@ describe('what a trust-task-error says about sending again', () => {
 })
 
 describe.each([
-  ['a VTA answering (VtaClient)', (doc: Record<string, unknown>) => vtaTaskRefusal(doc, LIST)],
+  ['a VTA answering (VtaClient)', 'Errors.AgentBusy', (doc: Record<string, unknown>) => vtaTaskRefusal(doc, LIST)],
   [
     'a community answering over DIDComm (vtiAgent)',
+    'Errors.CommunityBusy',
     (doc: Record<string, unknown>) => refusalOf(asPlaintext(doc) as never),
   ],
-])('%s', (_who, read) => {
+])('%s', (_who, busy, read) => {
   it('keeps the refusal retryable, with its time, and a person is told it is busy', () => {
     const refusal = read(fixture)
     expect(refusal).toBeInstanceOf(VtiRefusal)
     expect(refusal).toMatchObject({ code: 'unavailable', retryable: true, retryAfter: '2026-11-28T17:30:02Z' })
     expect(isBusyRefusal(refusal)).toBe(true)
-    expect(plainError(refusal)).toMatchObject({ line: 'Errors.AgentBusy', retry: true })
+    expect(plainError(refusal)).toMatchObject({ line: busy, retry: true })
   })
 
   it('the control: taskFailed, not retryable, stays a refusal that is not busy', () => {
@@ -57,11 +66,20 @@ describe.each([
     expect(refusal).toMatchObject({ code: 'taskFailed', retryable: false })
     expect(refusal?.retryAfter).toBeUndefined()
     expect(isBusyRefusal(refusal)).toBe(false)
-    expect(plainError(refusal).line).not.toBe('Errors.AgentBusy')
+    expect(plainError(refusal).line).not.toBe(busy)
+  })
+
+  it('the control: retryable under another code is not busy, and reads as it did without the retry fields', () => {
+    const refusal = read(retryableNotBusy)
+    expect(refusal).toMatchObject({ code: 'stepUpRequired', retryable: true })
+    expect(isBusyRefusal(refusal)).toBe(false)
+    const without = new VtiRefusal('stepUpRequired', 'this operation needs a fresh step-up')
+    expect(plainError(refusal)).toEqual(plainError(without))
+    expect(plainError(refusal).line).not.toMatch(/Busy$/)
   })
 })
 
-describe('busy is read from the code and retryable, never the words', () => {
+describe('busy is read from the code alone, never retryable and never the words', () => {
   it('unavailable is busy even when it does not say retryable, and by its last segment when namespaced', () => {
     expect(isBusyRefusal(new VtiRefusal('unavailable', 'temporarily unavailable'))).toBe(true)
     expect(isBusyRefusal(new VtiRefusal('vtc/directory/entries/list:unavailable', 'x'))).toBe(true)
@@ -70,5 +88,25 @@ describe('busy is read from the code and retryable, never the words', () => {
   it('a refusal whose words mention unavailable, under another code, is not', () => {
     expect(isBusyRefusal(new VtiRefusal('notMember', 'temporarily unavailable to non-members'))).toBe(false)
     expect(isBusyRefusal(new Error('temporarily unavailable'))).toBe(false)
+  })
+
+  it('retryable alone is not busy', () => {
+    for (const code of [
+      'stepUpRequired',
+      'versionConflict',
+      'consentRequired',
+      'matchCodeMismatch',
+      'challengeExpired',
+    ]) {
+      expect(isBusyRefusal(new VtiRefusal(code, 'x', undefined, { retryable: true }))).toBe(false)
+    }
+  })
+
+  it('a busy refusal says who is busy: a community by name, anyone else as the agent', () => {
+    const said = (by?: 'community' | 'agent') =>
+      plainError(new VtiRefusal('unavailable', 'temporarily unavailable', undefined, { retryable: true, by })).line
+    expect(said('community')).toBe('Errors.CommunityBusy')
+    expect(said('agent')).toBe('Errors.AgentBusy')
+    expect(said()).toBe('Errors.AgentBusy')
   })
 })

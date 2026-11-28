@@ -254,7 +254,7 @@ export class AgentDirectoryService implements DirectoryService {
     } catch (e) {
       const code = refusalCode(e)
       // Worth asking again: the directory's own `rateLimited`, or a community over its operation budget
-      // (`unavailable`, marked retryable; refusalRetry.ts), which is busy, not refusing.
+      // (`unavailable`; refusalRetry.ts), which is busy, not refusing.
       if (code) throw new DirectoryRefused(operation, code, code === 'rateLimited' || isBusyRefusal(e), message(e))
       throw e
     }

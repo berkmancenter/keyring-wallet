@@ -74,7 +74,7 @@ import { readManifest, type VtiManifest } from './joinManifest'
 import { classifyCredential } from './vtiInbox'
 import { PCS_CHALLENGE_TYPE, pcsChallengeRequest, readPcsChallenge, type PcsChallenge } from './pcsChallenge'
 import { DisclosureNotShown, MalformedDisclosure, disclosureShown } from './directoryDisclosure'
-import { refusalRetryOf, type RefusalRetry } from './refusalRetry'
+import { refusalRetryOf, type RefusalParty, type RefusalRetry } from './refusalRetry'
 import {
   JOIN_MANIFEST_TYPES,
   joinTaskType,
@@ -394,6 +394,8 @@ export class VtiRefusal extends Error {
   readonly retryable: boolean
   /** The framework's `retryAfter`, the earliest time to send again, when the refusal names one. */
   readonly retryAfter?: string
+  /** Who refused, when the reader that built this knows (`refusalRetry.ts`). */
+  readonly by?: RefusalParty
 
   constructor(
     readonly code: string,
@@ -406,6 +408,7 @@ export class VtiRefusal extends Error {
     this.name = 'VtiRefusal'
     this.retryable = retry?.retryable === true
     if (retry?.retryAfter) this.retryAfter = retry.retryAfter
+    if (retry?.by) this.by = retry.by
   }
 }
 
@@ -531,7 +534,7 @@ export const refusalOf = (plaintext: DidCommV2PlaintextMessage): VtiRefusal | un
     payload?.code ?? 'unknown',
     payload?.message ?? 'The community refused the request.',
     payload?.details,
-    refusalRetryOf(payload)
+    { ...refusalRetryOf(payload), by: 'community' }
   )
 }
 
