@@ -74,6 +74,7 @@ import { readManifest, type VtiManifest } from './joinManifest'
 import { classifyCredential } from './vtiInbox'
 import { PCS_CHALLENGE_TYPE, pcsChallengeRequest, readPcsChallenge, type PcsChallenge } from './pcsChallenge'
 import { DisclosureNotShown, MalformedDisclosure, disclosureShown } from './directoryDisclosure'
+import { refusalRetryOf, type RefusalRetry } from './refusalRetry'
 import {
   JOIN_MANIFEST_TYPES,
   joinTaskType,
@@ -389,14 +390,22 @@ export function unwrapBindingEnvelope(plaintext: DidCommV2PlaintextMessage): Did
  * sentence a person reads.
  */
 export class VtiRefusal extends Error {
+  /** The framework's `retryable`: the same document may be sent again (`refusalRetry.ts`). False when not said. */
+  readonly retryable: boolean
+  /** The framework's `retryAfter`, the earliest time to send again, when the refusal names one. */
+  readonly retryAfter?: string
+
   constructor(
     readonly code: string,
     message: string,
     /** The framework's `details`, when the refusal carries any (a consent challenge does). */
-    readonly details?: unknown
+    readonly details?: unknown,
+    retry?: RefusalRetry
   ) {
     super(message)
     this.name = 'VtiRefusal'
+    this.retryable = retry?.retryable === true
+    if (retry?.retryAfter) this.retryAfter = retry.retryAfter
   }
 }
 
@@ -513,15 +522,16 @@ export const openJoinRequestOf = (refusal: unknown): OpenJoinRequest | undefined
 export const isUnsupportedJoinVersion = (refusal: unknown): boolean =>
   refusal instanceof VtiRefusal && ['unsupportedVersion', 'unsupportedType'].includes(refusal.code)
 
-/** A refusal arrives as a document in its own right, not as a verdict. */
-const refusalOf = (plaintext: DidCommV2PlaintextMessage): VtiRefusal | undefined => {
+/** A refusal arrives as a document in its own right, not as a verdict. Exported for its tests. */
+export const refusalOf = (plaintext: DidCommV2PlaintextMessage): VtiRefusal | undefined => {
   if (!String(plaintext.type ?? '').startsWith(TASK_ERROR)) return undefined
   const payload = (plaintext.body as { payload?: { code?: string; message?: string; details?: unknown } } | undefined)
     ?.payload
   return new VtiRefusal(
     payload?.code ?? 'unknown',
     payload?.message ?? 'The community refused the request.',
-    payload?.details
+    payload?.details,
+    refusalRetryOf(payload)
   )
 }
 
