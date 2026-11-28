@@ -221,8 +221,8 @@ interface ControlIntent extends Record<string, unknown> {
    * repair never sends it again. Only an intent the carrier did not take (unreachable, paced, a crash) is resent.
    */
   refusedAt?: string
-  /** What refused it, with the code where one was given. */
-  refusal?: { result: 'refused' | 'closedMediator'; code?: string }
+  /** What refused it, as the carrier answered: given back, unsent, to any later send of the same document. */
+  refusal?: Extract<CarrierResult, { result: 'refused' | 'closedMediator' }>
 }
 
 interface LastSent extends Record<string, unknown> {
@@ -557,13 +557,22 @@ export class AgentControl {
     options: { roomId?: string; stamped?: boolean } = {}
   ): Promise<ControlSendResult | ControlSendSkipped> {
     const key = intentKey(id, envelopeBaseType(type), options.roomId)
-    const prepared = await withKeyLock(`${RECORD_TYPE}|${INTENT}-write|${key}`, async () => {
+    type Prepared =
+      | ControlSendSkipped
+      | { refusedBefore: ControlSendResult }
+      | { record: AgentConnection; intent: ControlIntent }
+    const prepared = await withKeyLock<Prepared>(`${RECORD_TYPE}|${INTENT}-write|${key}`, async () => {
       const record = await this.deps.store.get(id)
       if (!record) return { result: 'noRecord' as const }
       const existing = await getKeyed<ControlIntent>(this.deps.agent, RECORD_TYPE, INTENT, key)
       const planned = plan(record, existing)
       if ('result' in planned) return planned
       const kept = existing !== undefined && existing.id === planned.id
+      // The same document, already refused: a refusal spends it for every caller, not only for the repair. A retried
+      // revoke's tellAgent or a room row's repeated offer gets the stored refusal back, unsent, and the intent stays
+      // settled. A new document (a re-issued grant, a changed offer) has a new id and is sent.
+      if (kept && existing.refusedAt && existing.refusal)
+        return { refusedBefore: { ...existing.refusal, envelopeId: existing.id } }
       const intent: ControlIntent = {
         agentId: id,
         type,
@@ -579,13 +588,18 @@ export class AgentControl {
       return { record, intent }
     })
     if ('result' in prepared) return prepared
+    if ('refusedBefore' in prepared) {
+      this.deps.agent.config.logger.info(`${LOG_PREFIX} ${type} to ${id} was refused before; not sent again`)
+      return prepared.refusedBefore
+    }
     const { record, intent } = prepared
     const result = options.stamped
       ? await this.stamped(id, type, (at) => this.sendEnvelope(record, type, intent.payload, { id: intent.id, at }))
       : await this.sendEnvelope(record, type, intent.payload, { id: intent.id })
     if (result.result === 'closedMediator' || result.result === 'refused') {
       // A refusal spends the intent: settled, never sent again by the repair. Kept, so a view can say it was refused.
-      const refusal = { result: result.result, ...(result.code ? { code: result.code } : {}) }
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { envelopeId: _envelopeId, ...refusal } = result
       await withKeyLock(`${RECORD_TYPE}|${INTENT}-write|${key}`, async () => {
         const now = await getKeyed<ControlIntent>(this.deps.agent, RECORD_TYPE, INTENT, key)
         if (now?.id === intent.id)

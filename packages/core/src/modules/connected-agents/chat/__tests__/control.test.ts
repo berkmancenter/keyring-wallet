@@ -423,6 +423,64 @@ describe('the intent before an irreversible send', () => {
     expect(t.sent).toHaveLength(2)
   })
 
+  it('a refused revoked notice is not sent again by a second tellAgent (a retried revoke), which gets the refusal back', async () => {
+    const t = setup()
+    await connectedWithGrant(t, { state: 'revoking' })
+    t.answerWith(async () => ({ result: 'refused', code: 'policy' }))
+    await t.control.tellAgent({ id: t.record.id })
+    await t.control.tellAgent({ id: t.record.id })
+    expect(t.sent).toHaveLength(1)
+    expect(await t.control.sendRevoked(t.record.id)).toMatchObject({
+      result: 'refused',
+      code: 'policy',
+      envelopeId: body(t.sent[0].plaintext).id,
+    })
+    expect(t.sent).toHaveLength(1)
+    expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.revoked)).toMatchObject({
+      refusedAt: expect.any(String),
+    })
+  })
+
+  it('a second tellAgent after a refusal, then an unreachable carrier: still settled, and the repair sends nothing', async () => {
+    const t = setup()
+    await connectedWithGrant(t, { state: 'revoking' })
+    t.answerWith(async () => ({ result: 'refused', code: 'policy' }))
+    await t.control.tellAgent({ id: t.record.id })
+    t.answerWith(async () => ({ result: 'unreachable', reason: 'transport' }))
+    await t.control.tellAgent({ id: t.record.id })
+    expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.revoked)).toMatchObject({
+      refusedAt: expect.any(String),
+    })
+    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
+    expect(await t.control.resendPending()).toEqual({ sent: [], pending: [], dropped: [] })
+    expect(t.sent).toHaveLength(1)
+  })
+
+  it('CONTROL: an unreachable revoked notice is sent again by a second tellAgent, with the same id', async () => {
+    const t = setup()
+    await connectedWithGrant(t, { state: 'revoking' })
+    t.answerWith(async () => ({ result: 'unreachable', reason: 'transport' }))
+    await t.control.tellAgent({ id: t.record.id })
+    await t.control.tellAgent({ id: t.record.id })
+    expect(t.sent).toHaveLength(2)
+    expect(body(t.sent[1].plaintext).id).toBe(body(t.sent[0].plaintext).id)
+  })
+
+  it('a refused grant is not sent again for the same grant; CONTROL: a re-issued grant (a new document) is sent', async () => {
+    const t = setup()
+    const { record } = await connectedWithGrant(t)
+    t.answerWith(async () => ({ result: 'refused', code: 'policy' }))
+    await t.control.sendVdcGrant(record.id)
+    expect(await t.control.sendVdcGrant(record.id)).toMatchObject({ result: 'refused' })
+    expect(t.sent).toHaveLength(1)
+    const reissued = signedBy({ ...(record.vdcGrant as object), validFrom: '2026-11-27T00:00:00Z' }, 'x')
+    await t.store.update(record.id, (r) => ({ ...r, vdcGrant: reissued as unknown as Record<string, unknown> }))
+    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
+    expect(await t.control.sendVdcGrant(record.id)).toMatchObject({ result: 'sent' })
+    expect(t.sent).toHaveLength(2)
+    expect(body(t.sent[1].plaintext).id).not.toBe(body(t.sent[0].plaintext).id)
+  })
+
   it('CONTROL: an unreachable grant is kept and resent by the repair, once', async () => {
     const t = setup()
     await connectedWithGrant(t)
@@ -557,6 +615,23 @@ describe('the room offer: one intent per room, resent newer than the last applie
     t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
     await t.control.resendPending()
     expect(t.sent.map((s) => body(s.plaintext).payload.roomId)).toEqual([roomA.roomId, roomB.roomId, roomB.roomId])
+  })
+
+  it('the same offer, refused, is not sent again by a repeated sendRoomOffer; CONTROL: a changed offer for that room is', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    t.answerWith(async () => ({ result: 'refused', code: 'room.closed' }))
+    await t.control.sendRoomOffer(t.record.id, roomA)
+    expect(await t.control.sendRoomOffer(t.record.id, { ...roomA })).toMatchObject({
+      result: 'refused',
+      code: 'room.closed',
+      envelopeId: body(t.sent[0].plaintext).id,
+    })
+    expect(t.sent).toHaveLength(1)
+    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
+    expect(await t.control.sendRoomOffer(t.record.id, { ...roomA, tier: 'open' })).toMatchObject({ result: 'sent' })
+    expect(t.sent).toHaveLength(2)
+    expect(body(t.sent[1].plaintext).id).not.toBe(body(t.sent[0].plaintext).id)
   })
 
   it('a resend refused by a closed mediator is settled by the repair, and leaves it', async () => {
