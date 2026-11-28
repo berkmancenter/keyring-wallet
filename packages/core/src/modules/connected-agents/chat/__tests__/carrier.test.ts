@@ -285,6 +285,93 @@ describe('the closed mediator (§2.4, §2.5)', () => {
     )
     expect(await carrier.send(record, text('x'))).toMatchObject({ result: 'closedMediator', refused: 'send' })
   })
+
+  it.each([
+    [
+      '400 w.m.message.anonymous (the refusal the authcrypt outer forward exists to avoid)',
+      new MediatorRefusalError('anonymous', 400, 'w.m.message.anonymous'),
+      'w.m.message.anonymous',
+    ],
+    ['401 Missing credentials (a status alone)', new MediatorRefusalError('Missing credentials', 401), 'http 401'],
+    [
+      'a 403 with a code this carrier has no case for',
+      new MediatorRefusalError('refused', 403, 'e.p.authorization.something_new'),
+      'e.p.authorization.something_new',
+    ],
+    [
+      'a problem-report’s words with a code this carrier has no case for',
+      new Error('[TrustTasks:VtiMediator] mediator refused: w.m.message.anonymous — anonymous (thread abc)'),
+      'w.m.message.anonymous',
+    ],
+  ])('an unrecognised refusal, %s, is closedMediator and spends the action', async (_, error, code) => {
+    const { carrier, store, fake } = setup()
+    const record = await connected(store)
+    fake.session.sendTo.mockRejectedValueOnce(error)
+
+    const result = await carrier.send(record, text('x'))
+    expect(result).toEqual({ result: 'closedMediator', refused: 'send', code })
+    expect(sendOfferedAgain(result)).toBe(false)
+  })
+
+  it('a self-grant refused with a code this carrier has no case for is closedMediator, and nothing is sent', async () => {
+    const { carrier, store, fake } = setup()
+    const record = await connected(store)
+    fake.session.ask.mockRejectedValueOnce(
+      new Error('[TrustTasks:VtiMediator] mediator refused: e.p.authorization.unknown — no (thread x)')
+    )
+
+    const result = await carrier.send(record, text('x'))
+    expect(result).toEqual({ result: 'closedMediator', refused: 'selfGrant', code: 'e.p.authorization.unknown' })
+    expect(sendOfferedAgain(result)).toBe(false)
+    expect(fake.sent).toHaveLength(0)
+  })
+})
+
+describe('a connection refused is transport, not a refusal (ECONNREFUSED)', () => {
+  const econnrefused = () =>
+    Object.assign(new Error('connect ECONNREFUSED 10.0.2.2:3010: connection refused'), {
+      code: 'ECONNREFUSED',
+      errno: -111,
+      syscall: 'connect',
+    })
+
+  it('a self-grant whose ask fails with ECONNREFUSED is unreachable (transport), offered again, and asked again', async () => {
+    const { carrier, store, fake } = setup()
+    const record = await connected(store)
+    fake.session.ask.mockRejectedValueOnce(econnrefused())
+
+    const result = await carrier.send(record, text('x'))
+    expect(result).toMatchObject({ result: 'unreachable', reason: 'transport' })
+    expect(sendOfferedAgain(result)).toBe(true)
+    expect(await carrier.send(record, text('y'))).toMatchObject({ result: 'sent' })
+    expect(fake.session.ask).toHaveBeenCalledTimes(2)
+  })
+
+  it('control: the mediator’s own refusal of the self-grant, in the session’s words, is closedMediator', async () => {
+    const { carrier, store, fake } = setup()
+    const record = await connected(store)
+    fake.session.ask.mockRejectedValueOnce(
+      new Error('[TrustTasks:VtiMediator] mediator refused: e.p.authorization.send_forwarded — no (thread x)')
+    )
+    expect(await carrier.send(record, text('x'))).toEqual({
+      result: 'closedMediator',
+      refused: 'selfGrant',
+      code: 'e.p.authorization.send_forwarded',
+    })
+  })
+
+  it('a send that fails with ECONNREFUSED (its words, or a Node error’s own code) is unreachable (transport)', async () => {
+    const { carrier, store, fake } = setup()
+    const record = await connected(store)
+    fake.session.sendTo.mockRejectedValueOnce(econnrefused())
+    const result = await carrier.send(record, text('x'))
+    expect(result).toMatchObject({ result: 'unreachable', reason: 'transport' })
+    expect(sendOfferedAgain(result)).toBe(true)
+
+    expect(mediatorRefusalOf(econnrefused())).toBeUndefined()
+    expect(mediatorRefusalOf(new Error('connect ECONNREFUSED 10.0.2.2:3010: connection refused'))).toBeUndefined()
+    expect(mediatorRefusalOf(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }))).toBeUndefined()
+  })
 })
 
 describe('pacing (§3.5: 503 e.p.limits.queue.peer)', () => {
