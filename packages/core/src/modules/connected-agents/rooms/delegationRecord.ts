@@ -36,7 +36,8 @@ const DID_PATTERN = /^did:[a-z0-9]+:\S+$/
  * - `valid-from`: the grant or the acceptance is not yet valid at `now`.
  * - `valid-until`: the grant has lapsed at `now`. A reader judges validity: after Revoke a copy stays valid only to its
  *   `validUntil` (§3.4). Only the grant's `validUntil` is read here; the acceptance cannot lapse apart from it, because
- *   {@link verifyVdcPair} refuses a pair whose two `validUntil` differ (`valid-until-differs`, whatever `now` is).
+ *   {@link verifyVdcPair}, which does not read `now`, refuses a pair whose two `validUntil` differ. While the grant is
+ *   valid at `now`, such a pair is refused as `valid-until-differs`; from the grant's `validUntil` on, as `valid-until`.
  * - Otherwise {@link verifyVdcPair}'s reason, run with `ownerPersonaDid` the grant's `issuer` and `agentDid` the author:
  *   an acceptance by another DID is `wrong-issuer`, one whose proof is not the author's is `acceptance-proof`.
  */

@@ -163,15 +163,20 @@ describe('verifyDelegationRecord', () => {
     expect(await read(body(p), { now: Date.parse(p.grant.validUntil) - 1 })).toEqual({ ok: true, ownerDid: PERSONA })
   })
 
-  it('an acceptance that lapses before its grant is refused as valid-until-differs, whenever it is read', async () => {
+  it('an acceptance that lapses before its grant is refused: valid-until-differs while the grant is valid, then valid-until', async () => {
     // Only the grant's validUntil is judged against now. The acceptance's cannot lapse apart from it: verifyVdcPair
-    // refuses a pair whose two validUntil differ, so the pair is refused before, at and after the acceptance's lapse.
+    // refuses a pair whose two validUntil differ, so the pair is refused before, at and after the acceptance's lapse,
+    // and from the grant's own validUntil on, the grant's lapse is the reason.
     const { grant } = pair()
     const lapsesFirst = new Date(NOW + HOUR).toISOString()
     const acceptance = sign({ ...buildVdcAcceptance(grant, NOW - HOUR + 60_000), validUntil: lapsesFirst })
     expect(Date.parse(lapsesFirst)).toBeLessThan(Date.parse(grant.validUntil))
     for (const now of [NOW, Date.parse(lapsesFirst), NOW + 2 * HOUR])
       expect(await read(body({ grant, acceptance }), { now })).toEqual({ ok: false, reason: 'valid-until-differs' })
+    expect(await read(body({ grant, acceptance }), { now: Date.parse(grant.validUntil) })).toEqual({
+      ok: false,
+      reason: 'valid-until',
+    })
     // control: the acceptance with its grant's validUntil passes at each of those moments
     const matching = sign(buildVdcAcceptance(grant, NOW - HOUR + 60_000))
     for (const now of [NOW, Date.parse(lapsesFirst), NOW + 2 * HOUR])

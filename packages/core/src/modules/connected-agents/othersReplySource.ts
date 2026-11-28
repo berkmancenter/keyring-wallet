@@ -5,7 +5,9 @@
  * - `"plan §3.13"`: en only. The text is the plan's own, which the test checks against §3.13's table.
  * - `"PROPOSED"`: a translation not yet read. fr and pt-br start here (D16).
  * - `{ "reviewed": "<YYYY-MM-DD>" }`: a translation approved on that day. Set only on the plan owner's word: it is the
- *   record that the translation was approved.
+ *   record that the translation was approved. Only the date is held here: the reviewer's name is recorded in the
+ *   plugin's release checklist (§3.13, D16). The date must be a real calendar date; it is not range-checked against
+ *   today, so this module's answer does not depend on the clock.
  *
  * The release gate (fb-P1h) reads this, not a free-text status, and is written the strict way round: a locale passes
  * only on a value recognised as approved for it. A typo, an empty string, a missing locale, the plan arm on a

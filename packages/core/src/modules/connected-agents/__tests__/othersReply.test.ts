@@ -10,7 +10,12 @@ import path from 'path'
 import en from '../../../localization/en/en.json'
 import fr from '../../../localization/fr/fr.json'
 import ptBr from '../../../localization/pt-br/pt-br.json'
-import { OTHERS_REPLY_PLAN_SOURCE, othersReplyApproved, othersReplySourceArm } from '../othersReplySource'
+import {
+  OTHERS_REPLY_PLAN_SOURCE,
+  OTHERS_REPLY_PROPOSED,
+  othersReplyApproved,
+  othersReplySourceArm,
+} from '../othersReplySource'
 import { SETTLED_ELSEWHERE } from '../proposedCopy'
 import vectors from '../vectors/others-reply.json'
 
@@ -50,7 +55,11 @@ describe('the others-reply vectors', () => {
 
   it('name the plan as the source of en, and fr and pt-br as PROPOSED until the plan owner approves them (D16)', () => {
     // A tripwire: a reviewed date is set only on the plan owner's word, and this test changes with it.
-    expect(vectors.source).toEqual({ en: OTHERS_REPLY_PLAN_SOURCE, fr: 'PROPOSED', 'pt-br': 'PROPOSED' })
+    expect(vectors.source).toEqual({
+      en: OTHERS_REPLY_PLAN_SOURCE,
+      fr: OTHERS_REPLY_PROPOSED,
+      'pt-br': OTHERS_REPLY_PROPOSED,
+    })
     expect(LOCALES.filter((locale) => !othersReplyApproved(locale, vectors.source[locale]))).toEqual(['fr', 'pt-br'])
   })
 
