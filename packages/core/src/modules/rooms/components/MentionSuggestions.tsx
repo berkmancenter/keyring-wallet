@@ -87,8 +87,8 @@ const MentionSuggestions: React.FC<MentionSuggestionsProps> = ({ items, query, o
   if (rows.length === 0) return null
   const badge = t('Rooms.AgentBadge')
   return (
-    // Announced as it appears (Android's live region; iOS reads the rows as focus reaches them).
-    <View style={styles.list} accessibilityLiveRegion="polite" testID={testIdWithKey('MentionSuggestions')}>
+    // Not a live region: its rows change with every key typed, and a screen reader would read them out each time.
+    <View style={styles.list} testID={testIdWithKey('MentionSuggestions')}>
       {rows.map((item, i) => (
         <Pressable
           key={item.handle}

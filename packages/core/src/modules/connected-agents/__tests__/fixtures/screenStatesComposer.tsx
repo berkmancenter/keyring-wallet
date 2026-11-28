@@ -7,9 +7,9 @@
  */
 import React from 'react'
 
-import { RoomAgents } from '../../../rooms/components/AgentRoomSection'
+import type { RoomAgents } from '../../../rooms/components/AgentRoomSection'
 import ComposerMoreSheet from '../../../rooms/components/ComposerMoreSheet'
-import { RoomMentionable } from '../../../rooms/components/MentionSuggestions'
+import type { RoomMentionable } from '../../../rooms/components/MentionSuggestions'
 import { RoomComposer } from '../../../rooms/components/RoomComposer'
 
 const none = () => undefined

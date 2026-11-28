@@ -134,7 +134,7 @@ describe('with the switches off', () => {
   }
   // A type-only import is erased from the build, so it reaches no view: later parts import the seam's types from these
   // files (backlog 3, Section B, "The result types, exactly"; Part T2's ComposerMoreSheet takes the setting and tier).
-  const TYPE_IMPORT = /import\s+type\s[^;]*?from\s*['"][^'"]*['"]/g
+  const TYPE_IMPORT = /^import\s+type\s[^'"]*?\sfrom\s*['"][^'"]*['"]/gm
   const withoutTypeImports = (source: string) => source.replace(TYPE_IMPORT, '')
 
   test("room info is as on the tip: no agents section, and the hook's switches-off answer draws nothing", async () => {
@@ -164,6 +164,9 @@ describe('with the switches off', () => {
     // Control: a type-only import is not counted, and an import of a value beside it still is.
     const types = `import type { RoomAgentsTier } from './AgentRoomSection'\nimport X, { y } from './AgentRoomSection'`
     expect([...withoutTypeImports(types).matchAll(VIEWS)].map((m) => m[1])).toEqual(['AgentRoomSection'])
+    // Control: "import type" in a comment does not take the real import on the next line with it.
+    const comment = `// we import type names here\nimport X from './AgentRoomSheet'`
+    expect([...withoutTypeImports(comment).matchAll(VIEWS)].map((m) => m[1])).toEqual(['AgentRoomSheet'])
   })
 })
 

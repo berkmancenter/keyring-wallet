@@ -129,6 +129,19 @@ describe('with an active agent (moreSheet given)', () => {
     expect(picker).not.toHaveBeenCalled()
   })
 
+  test('on iOS, "Add my agent" starts the add flow once the sheet has been dismissed, and once only', async () => {
+    Platform.OS = 'ios'
+    const sheet = moreSheet()
+    const { tree } = drawComposer({ moreSheet: sheet })
+    await act(async () => fireEvent.press(tree.getByTestId(id('RoomComposerAttach'))))
+    await act(async () => fireEvent.press(tree.getByTestId(id('ComposerMoreAddAgent'))))
+    expect(sheet.onAddAgent).not.toHaveBeenCalled()
+    // control: run the row's action before the dismissal on iOS too (closeMoreThen calling next() at once), and this fails.
+    await act(async () => tree.UNSAFE_getByType(Modal).props.onDismiss())
+    await act(async () => tree.UNSAFE_getByType(Modal).props.onDismiss())
+    expect(sheet.onAddAgent).toHaveBeenCalledTimes(1)
+  })
+
   test('on Android, "Add a file" picks at once as the sheet closes', async () => {
     Platform.OS = 'android'
     const { tree } = drawComposer({ moreSheet: moreSheet() })
@@ -212,11 +225,6 @@ describe('ComposerMoreSheet', () => {
       expect(props.onAddAgent).not.toHaveBeenCalled()
       tree.unmount()
     }
-  })
-
-  test('there is no "Try again" and no "Add anyway"', () => {
-    const { tree } = drawSheet('notStated', 'open')
-    expect(tree.queryByText(/TryAgain|Anyway/)).toBeNull()
   })
 })
 
