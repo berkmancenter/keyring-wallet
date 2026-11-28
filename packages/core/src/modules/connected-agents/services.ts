@@ -203,8 +203,8 @@ export function connectedAgentsServices(
     records: () => connections.list(),
     countItems: (contextId) => countMemory(memory, contextId),
     deleteContext: async (id) => {
-      // version-pinned: §3.15 names vta/contexts/delete/1.2; without force, so the VTA refuses a context it counts
-      // anything in
+      // Without force, so the VTA itself refuses a context its counter finds anything in.
+      // version-pinned: §3.15 names vta/contexts/delete/1.2
       await ownTask(VTA_TASK.contextsDelete12, { id, force: false })
     },
     isHeld: (error) => consentPendingOf(error) !== undefined,
