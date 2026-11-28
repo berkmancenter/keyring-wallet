@@ -49,6 +49,12 @@ jest.mock('../../../modules/connected-agents/revoke', () => ({
   ...jest.requireActual('../../../modules/connected-agents/revoke'),
   revokeAgentConnection: jest.fn(),
 }))
+// The agent chat's service (fb-C4's AgentChatProvider): mounted or not, per test (R3).
+let mockChatService: object | undefined
+jest.mock('../../../modules/connected-agents/chat/useAgentChat', () => ({
+  ...jest.requireActual('../../../modules/connected-agents/chat/useAgentChat'),
+  useAgentChatService: () => mockChatService,
+}))
 jest.mock('../../../contexts/biometric-confirmation', () => ({
   requestBiometricConfirmationUI: jest.fn(async () => ({ status: 'confirmed', timestamp: '' })),
 }))
@@ -150,6 +156,7 @@ const screenProps = (nav: Nav, params?: object) =>
 let agentActions: ReturnType<typeof actions>
 
 beforeEach(() => {
+  mockChatService = undefined
   agentActions = actions()
   const agents = [agentView()]
   mockHooks.useAgentConnections = jest.fn(() => ({ agents, loading: false, refresh: jest.fn(async () => undefined) }))
@@ -243,12 +250,40 @@ describe('AgentDetailsScreen', () => {
     expect(view.queryByTestId(id('AgentDetailsKeepConnected'))).toBeNull()
   })
 
+  // With the chat (R3): Message opens this agent's chat, offered only while the chat service is mounted.
+  it('Message opens the agent chat, only with the chat service mounted', () => {
+    expect(details().queryByTestId(id('AgentDetailsMessage'))).toBeNull()
+    mockChatService = {}
+    const nav = navigation()
+    const view = details(nav)
+    fireEvent.press(view.getByTestId(id('AgentDetailsMessage')))
+    expect(nav.navigate).toHaveBeenCalledWith(Screens.AgentChat, { agentId: 'did:key:agent-1', name: 'Notes helper' })
+  })
+
   it('Keep it connected shows only when useKeepConnectedOffered says so, and acts through the actions', async () => {
     mockHooks.useKeepConnectedOffered = jest.fn(() => true)
     const view = details()
     expect(mockHooks.useKeepConnectedOffered).toHaveBeenCalledWith('did:key:agent-1')
     fireEvent.press(view.getByTestId(id('AgentDetailsKeepConnected')))
     await waitFor(() => expect(agentActions.keepConnected).toHaveBeenCalledWith('did:key:agent-1'))
+  })
+
+  it('a Keep it connected that did not fully happen draws its line in place of the control (#1122 obligation 1)', async () => {
+    mockHooks.useKeepConnectedOffered = jest.fn(() => true)
+    agentActions.keepConnected = jest.fn(async () => ({ ok: false as const, code: 'notRecorded' as const }))
+    const view = details()
+    fireEvent.press(view.getByTestId(id('AgentDetailsKeepConnected')))
+    await waitFor(() => expect(view.getByTestId(id('AgentDetailsKeepConnectedLine'))).toBeTruthy())
+    expect(view.queryByTestId(id('AgentDetailsKeepConnected'))).toBeNull()
+  })
+
+  it('CONTROL: a Keep it connected that succeeded draws no line', async () => {
+    mockHooks.useKeepConnectedOffered = jest.fn(() => true)
+    agentActions.keepConnected = jest.fn(async () => ({ ok: true as const }))
+    const view = details()
+    fireEvent.press(view.getByTestId(id('AgentDetailsKeepConnected')))
+    await waitFor(() => expect(agentActions.keepConnected).toHaveBeenCalled())
+    expect(view.queryByTestId(id('AgentDetailsKeepConnectedLine'))).toBeNull()
   })
 
   it('Revoke calls revokeAgentConnection with the deps and the id, and closes on revoked', async () => {
@@ -365,6 +400,32 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     expect(view.getByTestId(id('ConnectConnected'))).toBeTruthy()
     fireEvent.press(view.getByTestId(id('ConnectSeeDetails')))
     expect(nav.replace).toHaveBeenCalledWith(Screens.AgentDetails, { agentId: 'did:key:agent-1', name: 'Notes helper' })
+  })
+
+  it("Connected's Keep it connected that did not fully happen draws its line, where it used to be swallowed", async () => {
+    pairingIn({
+      phase: 'confirmed',
+      agent: { name: 'Notes helper', agentDid: 'did:key:agent-1', expiresAt: new Date(NOW + 3_600_000).toISOString() },
+    })
+    mockHooks.useKeepConnectedOffered = jest.fn(() => true)
+    agentActions.keepConnected = jest.fn(async () => ({ ok: false as const, code: 'unreachable' as const }))
+    const view = connect(navigation())
+    fireEvent.press(view.getByTestId(id('ConnectKeepConnected')))
+    await waitFor(() => expect(view.getByTestId(id('ConnectKeepConnectedLine'))).toBeTruthy())
+  })
+
+  // With the chat service mounted (R3), Open chat is Connected's main action, in place of See details (#1060 P-e).
+  it('with the chat mounted, confirmed offers Open chat, which opens the new agent’s chat', () => {
+    mockChatService = {}
+    pairingIn({
+      phase: 'confirmed',
+      agent: { name: 'Notes helper', agentDid: 'did:key:agent-1', expiresAt: new Date(NOW + 3_600_000).toISOString() },
+    })
+    const nav = navigation()
+    const view = connect(nav)
+    expect(view.getByTestId(id('ConnectConnected'))).toBeTruthy()
+    fireEvent.press(view.getByTestId(id('ConnectOpenChat')))
+    expect(nav.replace).toHaveBeenCalledWith(Screens.AgentChat, { agentId: 'did:key:agent-1', name: 'Notes helper' })
   })
 
   it.each([[{ phase: 'cancelled' }], [{ phase: 'notFinished' }]])('%j goes back to AI agents', (state) => {

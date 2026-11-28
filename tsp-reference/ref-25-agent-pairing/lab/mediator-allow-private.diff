@@ -1,0 +1,19 @@
+diff --git a/crates/affinidi-messaging-mediator/src/common/config/mod.rs b/crates/affinidi-messaging-mediator/src/common/config/mod.rs
+index 0006f54..c556beb 100644
+--- a/crates/affinidi-messaging-mediator/src/common/config/mod.rs
++++ b/crates/affinidi-messaging-mediator/src/common/config/mod.rs
+@@ -96,6 +96,14 @@ fn did_resolver_cache_config(settings: &DidResolverSettings) -> DIDCacheConfig {
+     if let Some(address) = &settings.address {
+         config = config.with_network_mode(address);
+     }
++    // LAB PATCH (Keyring's agent connect lab, never upstream): a lab mediator on loopback resolves private hosts, so a
++    // VTA whose did:webvh is on localhost can authenticate. Only with LAB_MEDIATOR_ALLOW_PRIVATE_HOSTS=1; unset, the
++    // resolver keeps HostPolicy::PublicOnly as upstream builds it.
++    if std::env::var("LAB_MEDIATOR_ALLOW_PRIVATE_HOSTS").as_deref() == Ok("1") {
++        config = config.with_host_policy(
++            affinidi_did_resolver_cache_sdk::network_resolvers::HostPolicy::AllowPrivate,
++        );
++    }
+     config.build()
+ }
+ 
