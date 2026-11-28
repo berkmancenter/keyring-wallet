@@ -58,7 +58,9 @@ const Mounted: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     return { services: connectedAgentsServices(agent, vtaDid, vtaAgent, personas, Date.now, hcp), hcp }
   }, [agent, vtaDid])
 
-  // The agent chat, once per services: behind both gates, or nothing is built and no session opens.
+  // The agent chat, once per services: behind both gates, or nothing is built and no session opens. Measured in #1159:
+  // under the root's own gate this check is redundant (`isAgentConnectEnabled()` already requires the build), so
+  // removing it alone leaves every test green; it is kept as defence in depth should the root's gate ever move.
   const chat = useMemo(() => {
     if (!agent || !built || !isAgentConnectEnabled() || !agentConnectAvailableInBuild()) return undefined
     return createAgentChat({
