@@ -189,6 +189,8 @@ describe('ConnectedAgents words', () => {
       // The build setting (agentConnectBuild.ts), exported for the Developer screen to hide the switch rows: a switch,
       // like agentConnectFlag, with no words.
       'index.ts -> agentConnectBuild',
+      'modules/rooms/components/AgentsSection.tsx -> components/AgentMark',
+      'modules/rooms/components/AgentsSection.tsx -> components/agentStyle',
       'modules/rooms/roomLinks.ts -> agentConnectFlag',
       'modules/trust-tasks/module/triggerLink.ts -> agentConnectFlag',
       'modules/trust-tasks/module/vtiLinks.ts -> agentConnectFlag',

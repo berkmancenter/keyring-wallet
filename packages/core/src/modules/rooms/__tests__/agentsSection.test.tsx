@@ -1,0 +1,283 @@
+/**
+ * The members tab's Agents section and an agent's identity body (§3.6, §3.16, §6; step 7.14; canvas frames 14 and 38
+ * to 40; backlog 3 Section B, part T4). Views only: the props are shaped as the seam gives `useMemberListAgents(roomId)`
+ * and `useAgentIdentity(roomId, did)`, and nothing here is reachable from the app. RoomMembersTab, RoomPart and
+ * RoomIdentitySheet are not touched by this part: their wiring (the hooks, the gate and the sheet's choice of body)
+ * comes once fb's logic part merges.
+ *
+ * Where a test needs the gate, it composes the views here as the brief says the containers will (the tab draws the
+ * section "when isAgentRoomsEnabled() and own or others isn't empty"; the sheet draws the body "for anything but
+ * 'none'"): a few lines of test code, not a hook, a fake of one or a container in a shared file.
+ */
+import Clipboard from '@react-native-clipboard/clipboard'
+import { fireEvent, render, within } from '@testing-library/react-native'
+import { readFileSync } from 'fs'
+import path from 'path'
+import React from 'react'
+import { Text } from 'react-native'
+
+import { BasicAppContext } from '../../../../__tests__/helpers/app'
+import { testIdWithKey } from '../../../utils/testable'
+import { setAgentConnectEnabled } from '../../connected-agents/agentConnectFlag'
+import { isAgentRoomsEnabled, setAgentRoomsEnabled } from '../../connected-agents/agentRoomsFlag'
+import { answersRow } from '../../connected-agents/__tests__/fixtures/screenStatesAnswers'
+import {
+  OTHER_ROW,
+  OWN,
+  OWN_ROW,
+  UNVERIFIED,
+  VERIFIED,
+} from '../../connected-agents/__tests__/fixtures/screenStatesMembers'
+import AgentIdentityBody, { AgentIdentity, isAgentIdentity } from '../../connected-agents/screens/AgentIdentityBody'
+import { shortDid } from '../../trust-tasks/screens/communityName'
+import AgentsSection, { AgentRow, agentsInOrder } from '../components/AgentsSection'
+
+jest.mock('@bifold/credo-tsp-adapter', () => ({}))
+
+const id = (key: string) => testIdWithKey(key)
+const show = (node: React.ReactElement) => render(<BasicAppContext>{node}</BasicAppContext>)
+const none = () => undefined
+const row = (over: Partial<AgentRow>): AgentRow => ({ ...OWN_ROW, ...over })
+
+describe('AgentsSection', () => {
+  it('with own agents only gets the first caption', () => {
+    const tree = show(<AgentsSection own={[OWN_ROW]} others={[]} onOpen={none} />)
+    expect(tree.getByTestId(id('AgentsSectionCaption'))).toHaveTextContent('ConnectedAgents.AgentsSectionCaption')
+    expect(tree.queryByText('ConnectedAgents.AgentsSectionCaptionOthers')).toBeNull()
+  })
+
+  it('with a verified other agent gets the second caption', () => {
+    const tree = show(<AgentsSection own={[OWN_ROW]} others={[OTHER_ROW]} onOpen={none} />)
+    expect(tree.getByTestId(id('AgentsSectionCaption'))).toHaveTextContent('ConnectedAgents.AgentsSectionCaptionOthers')
+    // control: the first caption is not also drawn.
+    expect(tree.queryByText('ConnectedAgents.AgentsSectionCaption')).toBeNull()
+  })
+
+  it('draws the heading, and each row with its name, the mark, the owner and the handle', () => {
+    const tree = show(<AgentsSection own={[OWN_ROW]} others={[OTHER_ROW]} onOpen={none} />)
+    expect(tree.getByText('ConnectedAgents.AgentsSection')).toBeTruthy()
+    const rows = tree.getAllByTestId(id('AgentsSectionRow'))
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toHaveTextContent(/Notes helper/)
+    expect(rows[0]).toHaveTextContent(/Rooms\.AgentBadge/)
+    expect(rows[0]).toHaveTextContent(/ConnectedAgents\.BelongsTo/)
+    expect(rows[0]).toHaveTextContent(/@notes-helper-7f3k/)
+    expect(rows[1]).toHaveTextContent(/@study-helper-2c9d/)
+    expect(tree.getAllByTestId(id('AgentAvatar'), { includeHiddenElements: true })).toHaveLength(2)
+  })
+
+  it('puts own agents first, then the others, each sorted by name', () => {
+    const own = [row({ did: 'o2', name: 'Zed helper' }), row({ did: 'o1', name: 'Alpha helper' })]
+    const others = [row({ did: 'x2', name: 'Yarrow' }), row({ did: 'x1', name: 'Aardvark' })]
+    expect(agentsInOrder(own, others).map((r) => r.did)).toEqual(['o1', 'o2', 'x1', 'x2'])
+    const tree = show(<AgentsSection own={own} others={others} onOpen={none} />)
+    const names = tree.getAllByTestId(id('AgentsSectionRow')).map((r) => r.props.accessibilityLabel.split(',')[0])
+    expect(names).toEqual(['Alpha helper', 'Zed helper', 'Aardvark', 'Yarrow'])
+    // control: an "other" that sorts first by name still comes after every own agent.
+    expect(names.indexOf('Aardvark')).toBeGreaterThan(names.indexOf('Zed helper'))
+  })
+
+  it('does not reorder the lists it is given', () => {
+    const own = [row({ did: 'o2', name: 'Zed helper' }), row({ did: 'o1', name: 'Alpha helper' })]
+    agentsInOrder(own, [])
+    expect(own.map((r) => r.did)).toEqual(['o2', 'o1'])
+  })
+
+  it('a row opens the sheet with its DID', () => {
+    const onOpen = jest.fn()
+    const tree = show(<AgentsSection own={[OWN_ROW]} others={[OTHER_ROW]} onOpen={onOpen} />)
+    fireEvent.press(tree.getAllByTestId(id('AgentsSectionRow'))[1])
+    expect(onOpen).toHaveBeenCalledTimes(1)
+    expect(onOpen).toHaveBeenCalledWith(OTHER_ROW.did)
+  })
+})
+
+/** The sheet's choice of body, as RoomIdentitySheet will make it: the agent's for anything but 'none'. */
+const Sheet: React.FC<{ identity: AgentIdentity }> = ({ identity }) =>
+  isAgentIdentity(identity) ? (
+    <AgentIdentityBody identity={identity} answersOthers={identity.kind === 'own' ? answersRow() : undefined} />
+  ) : (
+    <Text testID={id('PersonBody')}>person</Text>
+  )
+
+/** The section opening the sheet, as RoomMembersTab will compose them through onOpenIdentity. */
+const MembersAndSheet: React.FC<{ identities: Record<string, AgentIdentity>; others?: AgentRow[] }> = ({
+  identities,
+  others = [OTHER_ROW],
+}) => {
+  const [open, setOpen] = React.useState<string>()
+  return (
+    <>
+      <AgentsSection own={[OWN_ROW]} others={others} onOpen={setOpen} />
+      {open ? <Sheet identity={identities[open]} /> : null}
+    </>
+  )
+}
+
+describe('AgentIdentityBody', () => {
+  it("a 'none' identity draws the person sheet", () => {
+    expect(isAgentIdentity({ kind: 'none' })).toBe(false)
+    const tree = show(<Sheet identity={{ kind: 'none' }} />)
+    expect(tree.getByTestId(id('PersonBody'))).toBeTruthy()
+    expect(tree.queryByTestId(id('AgentIdentity'))).toBeNull()
+    // control: every other kind draws the agent's body.
+    for (const identity of [OWN, VERIFIED, UNVERIFIED]) expect(isAgentIdentity(identity)).toBe(true)
+  })
+
+  it('a row opens the own variant: the owner, "Mention it as" and the setting', () => {
+    const tree = show(<MembersAndSheet identities={{ [OWN_ROW.did]: OWN, [OTHER_ROW.did]: VERIFIED }} />)
+    fireEvent.press(tree.getAllByTestId(id('AgentsSectionRow'))[0])
+    const body = tree.getByTestId(id('AgentIdentity'))
+    expect(tree.getByTestId(id('AgentIdentityOwner'))).toHaveTextContent('ConnectedAgents.BelongsTo')
+    expect(body).toHaveTextContent(/ConnectedAgents\.MentionAs/)
+    expect(tree.getByTestId(id('AnswersOthers'))).toBeTruthy()
+    expect(tree.getByTestId(id('AnswersOthersSwitch'))).toBeTruthy()
+    // The own agent is Keyring's: no delegation line, no "Not a member", no "can't tell".
+    expect(tree.queryByTestId(id('AgentIdentityVerified'))).toBeNull()
+    expect(tree.queryByText('ConnectedAgents.NotMemberPostsWith')).toBeNull()
+    expect(tree.queryByTestId(id('AgentIdentityUnknown'))).toBeNull()
+  })
+
+  it('a row opens the verified variant: the mark, the ✓ line and "Not a member"', () => {
+    const tree = show(<MembersAndSheet identities={{ [OWN_ROW.did]: OWN, [OTHER_ROW.did]: VERIFIED }} />)
+    fireEvent.press(tree.getAllByTestId(id('AgentsSectionRow'))[1])
+    const body = tree.getByTestId(id('AgentIdentity'))
+    expect(body).toHaveTextContent(/Rooms\.AgentBadge/)
+    // The icon's glyph is part of a line's text: the words are matched at its end.
+    expect(tree.getByTestId(id('AgentIdentityVerified'))).toHaveTextContent(/ConnectedAgents\.VerifiedFromDelegation$/)
+    expect(tree.getByText('ConnectedAgents.NotMemberPostsWith')).toBeTruthy()
+    expect(tree.getByTestId(id('AgentIdentityOwner'))).toHaveTextContent('ConnectedAgents.BelongsTo')
+    expect(body).toHaveTextContent(/ConnectedAgents\.MentionAs/)
+    expect(tree.getByTestId(id('AgentIdentityDid'))).toHaveTextContent('ConnectedAgents.ItsIdentity')
+    expect(tree.queryByTestId(id('AgentIdentityUnknown'))).toBeNull()
+    expect(tree.queryByTestId(id('AnswersOthers'))).toBeNull()
+  })
+
+  it('the verified heading is the shortened DID when there is no name, and "Mention it as" needs a handle', () => {
+    const tree = show(<AgentIdentityBody identity={{ ...VERIFIED, name: undefined, handle: undefined }} />)
+    expect(tree.getByRole('header')).toHaveTextContent(shortDid(VERIFIED.did))
+    expect(shortDid(VERIFIED.did)).not.toBe(VERIFIED.did)
+    expect(tree.queryByText('ConnectedAgents.MentionAs')).toBeNull()
+    // control: with a name, the name is the heading.
+    expect(show(<AgentIdentityBody identity={VERIFIED} />).getByRole('header')).toHaveTextContent('Notes helper')
+  })
+
+  it('a row opens the unverified variant: no mark, OwnerUnknown, and the DID as its heading even with a name', () => {
+    const tree = show(<MembersAndSheet identities={{ [OWN_ROW.did]: OWN, [OTHER_ROW.did]: UNVERIFIED }} />)
+    fireEvent.press(tree.getAllByTestId(id('AgentsSectionRow'))[1])
+    const body = tree.getByTestId(id('AgentIdentity'))
+    expect(tree.getByTestId(id('AgentIdentityUnknown'))).toHaveTextContent(/ConnectedAgents\.OwnerUnknown$/)
+    // No mark and no robot (PLAN:861). The section's rows behind it are the member's own, so look inside the body.
+    expect(body).not.toHaveTextContent(/Rooms\.AgentBadge/)
+    expect(tree.queryAllByTestId(id('AgentTag'), { includeHiddenElements: true })).toHaveLength(2)
+    expect(tree.queryAllByTestId(id('AgentAvatar'), { includeHiddenElements: true })).toHaveLength(2)
+    const heading = within(body).getByRole('header')
+    expect(heading).toHaveTextContent(shortDid(UNVERIFIED.did))
+    expect(heading).not.toHaveTextContent(/Notes helper/)
+    expect(body).toHaveTextContent(/ConnectedAgents\.CallsItself/)
+    expect(tree.getByTestId(id('AgentIdentityDid'))).toHaveTextContent('ConnectedAgents.ItsIdentity')
+    expect(tree.queryByTestId(id('AgentIdentityOwner'))).toBeNull()
+    expect(tree.queryByTestId(id('AgentIdentityVerified'))).toBeNull()
+  })
+
+  it('unverified without a claimed name draws no "calls itself"', () => {
+    const tree = show(<AgentIdentityBody identity={{ kind: 'unverified', did: UNVERIFIED.did }} />)
+    expect(tree.queryByText('ConnectedAgents.CallsItself')).toBeNull()
+    // control: the same with a name draws it.
+    expect(show(<AgentIdentityBody identity={UNVERIFIED} />).getByText('ConnectedAgents.CallsItself')).toBeTruthy()
+  })
+
+  it('a did:key shows NoVerifiedName, and a verified webvh name shows VerifiedName', () => {
+    const key = show(<AgentIdentityBody identity={VERIFIED} />)
+    expect(key.getByTestId(id('AgentIdentityVerifiedName'))).toHaveTextContent(/ConnectedAgents\.NoVerifiedName$/)
+    const webvh = show(
+      <AgentIdentityBody
+        identity={{
+          ...VERIFIED,
+          did: 'did:webvh:QmExampleScid:agents.example.org:notes',
+          verifiedName: 'agents.example.org/@notes',
+        }}
+      />
+    )
+    expect(webvh.getByTestId(id('AgentIdentityVerifiedName'))).toHaveTextContent(/ConnectedAgents\.VerifiedName$/)
+    expect(webvh.queryByText('ConnectedAgents.NoVerifiedName')).toBeNull()
+  })
+
+  it('the copy action copies the whole DID, not its shortened form', () => {
+    const setString = jest.spyOn(Clipboard, 'setString')
+    const tree = show(<AgentIdentityBody identity={UNVERIFIED} />)
+    const copy = tree.getByTestId(id('AgentIdentityCopy'))
+    expect(copy.props.accessibilityLabel).toBe('Rooms.CopyId')
+    fireEvent.press(copy)
+    expect(setString).toHaveBeenCalledWith(UNVERIFIED.did)
+    expect(tree.getByTestId(id('AgentIdentityDid'))).not.toHaveTextContent(UNVERIFIED.did)
+    setString.mockRestore()
+  })
+
+  it("the revoked-own repair (caller: fb's markOwnAgents, which still marks a revoked agent's past posts as the owner's) draws the own body with Revoked, without MentionAs or the setting", () => {
+    const tree = show(<AgentIdentityBody identity={{ ...OWN, revoked: true }} answersOthers={answersRow()} />)
+    expect(tree.getByTestId(id('AgentIdentityOwner'))).toHaveTextContent('ConnectedAgents.BelongsTo')
+    expect(tree.getByTestId(id('AgentIdentityRevoked'))).toHaveTextContent('ConnectedAgents.StatusRevoked')
+    expect(tree.getByTestId(id('AgentTag'))).toBeTruthy()
+    expect(tree.queryByText('ConnectedAgents.MentionAs')).toBeNull()
+    expect(tree.queryByTestId(id('AnswersOthers'))).toBeNull()
+    // Still the owner's agent: "Keyring can't tell who this belongs to." would be false here.
+    expect(tree.queryByTestId(id('AgentIdentityUnknown'))).toBeNull()
+    // control: the same agent, not revoked, draws "Mention it as" and the setting, and no Revoked.
+    const live = show(<AgentIdentityBody identity={OWN} answersOthers={answersRow()} />)
+    expect(live.getByText('ConnectedAgents.MentionAs')).toBeTruthy()
+    expect(live.getByTestId(id('AnswersOthers'))).toBeTruthy()
+    expect(live.queryByTestId(id('AgentIdentityRevoked'))).toBeNull()
+  })
+})
+
+// RoomMembersTab, RoomPart and RoomIdentitySheet are not part of this views-only part, so with either switch off the
+// members tab and the identity sheet are exactly as on the tip: they reach neither view nor either hook. Read from the
+// files, as the reachability list in connected-agents' components.test.tsx reads imports.
+const ROOMS = path.resolve(__dirname, '..')
+const read = (file: string) => readFileSync(path.join(ROOMS, file), 'utf8')
+const P1_NAMES = /AgentsSection|AgentIdentityBody|useMemberListAgents|useAgentIdentity/
+
+describe('with the switches off, the members tab and the identity sheet are as on the tip', () => {
+  it('RoomMembersTab, RoomPart and RoomIdentitySheet reach neither view nor either hook', () => {
+    for (const file of ['components/RoomMembersTab.tsx', 'screens/RoomPart.tsx', 'components/RoomIdentitySheet.tsx'])
+      expect([file, P1_NAMES.test(read(file))]).toEqual([file, false])
+    // control: the pattern finds the names in a file that uses them.
+    expect(P1_NAMES.test(read('__tests__/agentsSection.test.tsx'))).toBe(true)
+  })
+
+  it('the section never reaches the community listing, so no agent is added to its rows (PLAN:628)', () => {
+    const source = read('components/AgentsSection.tsx')
+    expect(/listCommunityMembers|CommunityRoomMember|RoomsService/.test(source.replace(/^\s*\*.*$/gm, ''))).toBe(false)
+    // control: the reader sees those names where they are used.
+    expect(/listCommunityMembers/.test(read('components/RoomMembersTab.tsx'))).toBe(true)
+  })
+
+  // What the tab will draw: the section only when isAgentRoomsEnabled() and a list isn't empty.
+  const Gated: React.FC<{ own: AgentRow[]; others: AgentRow[] }> = ({ own, others }) =>
+    isAgentRoomsEnabled() && (own.length > 0 || others.length > 0) ? (
+      <AgentsSection own={own} others={others} onOpen={none} />
+    ) : null
+
+  afterEach(() => {
+    setAgentRoomsEnabled(false)
+    setAgentConnectEnabled(false)
+  })
+
+  it.each([
+    ['both switches off', false, false],
+    ['agent connect on and the rooms switch off', true, false],
+    ['the rooms switch on and agent connect off', false, true],
+  ])('with %s, no section', (_, connect, rooms) => {
+    setAgentConnectEnabled(connect)
+    setAgentRoomsEnabled(rooms)
+    expect(show(<Gated own={[OWN_ROW]} others={[OTHER_ROW]} />).queryByTestId(id('AgentsSection'))).toBeNull()
+  })
+
+  it('control: with both on, the section is drawn, so the checks above can fail; and not with both lists empty', () => {
+    setAgentConnectEnabled(true)
+    setAgentRoomsEnabled(true)
+    expect(show(<Gated own={[OWN_ROW]} others={[]} />).getByTestId(id('AgentsSection'))).toBeTruthy()
+    expect(show(<Gated own={[]} others={[]} />).queryByTestId(id('AgentsSection'))).toBeNull()
+  })
+})
