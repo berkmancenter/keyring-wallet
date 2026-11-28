@@ -11,6 +11,7 @@ import en from '../../../localization/en/en.json'
 import fr from '../../../localization/fr/fr.json'
 import ptBr from '../../../localization/pt-br/pt-br.json'
 import {
+  OTHERS_REPLY_LOCALES,
   OTHERS_REPLY_PLAN_SOURCE,
   OTHERS_REPLY_PROPOSED,
   othersReplyApproved,
@@ -19,7 +20,7 @@ import {
 import { SETTLED_ELSEWHERE } from '../proposedCopy'
 import vectors from '../vectors/others-reply.json'
 
-const LOCALES = ['en', 'fr', 'pt-br'] as const
+const LOCALES = OTHERS_REPLY_LOCALES
 type Locale = (typeof LOCALES)[number]
 
 const othersReply = (file: unknown) =>
@@ -76,6 +77,10 @@ describe('the others-reply vectors', () => {
     // an arm on the wrong locale: the plan is en's source alone, and en is the source, not a reviewed translation
     expect(othersReplyApproved('fr', 'plan §3.13')).toBe(false)
     expect(othersReplyApproved('en', reviewed)).toBe(false)
+    // a locale the vectors do not carry, or a different spelling of one, never passes
+    for (const locale of ['de', 'pt-BR', 'FR', ''])
+      expect([locale, othersReplyApproved(locale, reviewed)]).toEqual([locale, false])
+    expect(othersReplyApproved('EN', 'plan §3.13')).toBe(false)
   })
 
   it('control: a value that is none of the arms is no arm, and fails for every locale', () => {

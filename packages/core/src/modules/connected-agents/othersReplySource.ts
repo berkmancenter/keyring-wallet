@@ -38,8 +38,15 @@ export function othersReplySourceArm(value: unknown): OthersReplySourceArm | und
   return isCalendarDate((value as { reviewed: unknown }).reviewed) ? 'reviewed' : undefined
 }
 
-/** Whether a locale's `source` lets it ship: the plan arm for en, a reviewed date for any other locale. */
+/** The locales the vectors carry: the three Keyring is localized in. */
+export const OTHERS_REPLY_LOCALES = ['en', 'fr', 'pt-br'] as const
+
+/**
+ * Whether a locale's `source` lets it ship: the plan arm for en, a reviewed date for fr and pt-br. A locale outside
+ * those three (another language, or a different spelling such as `pt-BR`) never passes.
+ */
 export function othersReplyApproved(locale: string, value: unknown): boolean {
+  if (!(OTHERS_REPLY_LOCALES as readonly string[]).includes(locale)) return false
   const arm = othersReplySourceArm(value)
   return locale === 'en' ? arm === 'plan' : arm === 'reviewed'
 }

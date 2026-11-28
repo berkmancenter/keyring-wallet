@@ -33,11 +33,14 @@ const DID_PATTERN = /^did:[a-z0-9]+:\S+$/
  * - `issuerNotPersona`: the grant's issuer is not a DID, or is the author itself (an agent cannot vouch for itself).
  *   Keyring cannot tell a persona DID from any other DID by its text, so this is the most it checks; the owner's name
  *   is then resolved from `ownerDid` the way Keyring resolves any member.
+ * - `valid-from` / `valid-until` as a shape problem ({@link vdcShapeProblem}), whatever `now` is: either credential's
+ *   `validFrom` or `validUntil` is not a date, or its `validUntil` is not after its `validFrom`.
  * - `valid-from`: the grant or the acceptance is not yet valid at `now`.
  * - `valid-until`: the grant has lapsed at `now`. A reader judges validity: after Revoke a copy stays valid only to its
- *   `validUntil` (§3.4). Only the grant's `validUntil` is read here; the acceptance cannot lapse apart from it, because
- *   {@link verifyVdcPair}, which does not read `now`, refuses a pair whose two `validUntil` differ. While the grant is
- *   valid at `now`, such a pair is refused as `valid-until-differs`; from the grant's `validUntil` on, as `valid-until`.
+ *   `validUntil` (§3.4). Only the grant's `validUntil` is judged against `now`; the acceptance cannot lapse apart from
+ *   it, because {@link verifyVdcPair}, which does not read `now`, refuses a pair whose two `validUntil` differ. While
+ *   the grant is valid at `now`, a pair that otherwise verifies but whose acceptance runs to another `validUntil`
+ *   (earlier or later) is refused as `valid-until-differs`; from the grant's `validUntil` on, as `valid-until`.
  * - Otherwise {@link verifyVdcPair}'s reason, run with `ownerPersonaDid` the grant's `issuer` and `agentDid` the author:
  *   an acceptance by another DID is `wrong-issuer`, one whose proof is not the author's is `acceptance-proof`.
  */
