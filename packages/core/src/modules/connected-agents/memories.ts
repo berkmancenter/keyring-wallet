@@ -92,11 +92,10 @@ export type CreateAgentContextResult = { ok: true; id: string } | { ok: false; c
  * Like a memory create (step 5), it is sent without waiting for consent: one an approval rule holds is
  * `heldForApproval`, never retried. A collision with an existing id is a redraw.
  *
- * **Left by an unfinished pairing (an obligation, not yet built):** the id lives only in the pairing machine's memory,
- * and the leftover cleanup acts by subject (`PairingCleanup`), so a pairing that ends before its grant leaves an empty
- * `keyring-agent-*` context that nothing names and the picker hides. Its repair is a sweep findable by prefix alone:
- * list the contexts, and remove each `keyring-agent-*` one no ACL entry's `act` holds. Its caller is to be
- * `services.reconcile()`, after `sweepNotFinished`. Tracked in the review of the PR that adds this function.
+ * **Left by an unfinished pairing:** the id lives only in the pairing machine's memory, and the leftover cleanup acts
+ * by subject (`PairingCleanup`), so a pairing that ends before its grant leaves an empty `keyring-agent-*` context
+ * that nothing names and the picker hides. `sweepAgentContexts` (agentContextSweep.ts) collects it by prefix alone,
+ * from `services.reconcile()` after `sweepNotFinished`.
  */
 export async function createAgentContext(
   port: Pick<MemoryPort, 'listContexts' | 'createContext'>,

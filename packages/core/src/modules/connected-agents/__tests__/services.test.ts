@@ -43,6 +43,10 @@ jest.mock('../keepConnected', () => {
   const actual = jest.requireActual('../keepConnected')
   return { ...actual, settleKeepConnected: mockStep('settleKeepConnected', actual.settleKeepConnected) }
 })
+jest.mock('../agentContextSweep', () => {
+  const actual = jest.requireActual('../agentContextSweep')
+  return { ...actual, sweepAgentContexts: mockStep('sweepAgentContexts', actual.sweepAgentContexts) }
+})
 jest.mock('../vdcReissue', () => {
   const actual = jest.requireActual('../vdcReissue')
   return { ...actual, reissueDueGrants: mockStep('reissueDueGrants', actual.reissueDueGrants) }
@@ -214,6 +218,7 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
     'reconcilePairing',
     'reconcileAgents',
     'sweepNotFinished',
+    'sweepAgentContexts',
     'settleKeepConnected',
     'readAgentEntries',
     'reissueDueGrants',
@@ -337,6 +342,56 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
     ).reconcile()
     expect(await store.get(record.id)).toMatchObject({ grantType: 'persistent', persistentElectedAt: startedAt })
     expect(await intents.list()).toEqual([])
+  })
+})
+
+describe("the leftover agent-context sweep's ports (#1143's repair)", () => {
+  const ORPHAN = 'keyring-agent-abcdefghij'
+  const sweepSession = (entries: unknown[] = []) =>
+    fakeSession('did:peer:2.admin', {
+      listContexts: () => [{ id: ORPHAN, name: 'Notes helper' }, { id: 'vta' }],
+      listAclChecked: () => ({ entries, partial: false }),
+      // vta/memory/list/0.3: no items
+      task: (type) => (type === VTA_TASK.contextsDelete12 ? {} : { items: [] }),
+    })
+
+  it('deletes an orphan past the grace with contexts/delete 1.2, without force and never waiting for consent', async () => {
+    const { session, calls } = sweepSession()
+    let now = FIXTURE_NOW
+    const services = connectedAgentsServices(
+      agent(),
+      VTA,
+      session,
+      async () => [],
+      () => now
+    )
+    await services.reconcile()
+    const deletes = () => calls.filter((c) => c.method === 'task' && c.args[0] === VTA_TASK.contextsDelete12)
+    expect(deletes()).toHaveLength(0)
+    now += 24 * 60 * 60 * 1000
+    await services.reconcile()
+    expect(deletes()).toHaveLength(1)
+    const [, payload, , , , options] = deletes()[0].args
+    expect(payload).toEqual({ id: ORPHAN, force: false })
+    expect(options).toEqual({ waitForConsent: false })
+  })
+
+  it('CONTROL: an orphan an entry names is never deleted, past the grace too', async () => {
+    const { session, calls } = sweepSession([
+      { subject: 'did:key:z6MkAgent', act: { stated: 'contexts', contexts: [ORPHAN] } },
+    ])
+    let now = FIXTURE_NOW
+    const services = connectedAgentsServices(
+      agent(),
+      VTA,
+      session,
+      async () => [],
+      () => now
+    )
+    await services.reconcile()
+    now += 48 * 60 * 60 * 1000
+    await services.reconcile()
+    expect(calls.filter((c) => c.method === 'task' && c.args[0] === VTA_TASK.contextsDelete12)).toHaveLength(0)
   })
 })
 

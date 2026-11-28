@@ -2630,16 +2630,25 @@ export class VtaClient {
    * `direction`, trust_tasks/acl.rs:42-48), so callers filter here.
    */
   async listAcl(): Promise<VtaAclEntry[]> {
+    return (await this.listAclChecked()).entries
+  }
+
+  /**
+   * As {@link listAcl}, and also whether the VTA answered only part of the list. A decision that an entry is absent
+   * (the leftover agent-context sweep's "no entry holds it") must not rest on a partial list: it reads `partial`.
+   */
+  async listAclChecked(): Promise<{ entries: VtaAclEntry[]; partial: boolean }> {
     const { answer } = await this.versions.ask('aclList', VTA_TASK_VERSIONS.aclList, (uri) =>
       this.task<{ entries?: unknown; truncated?: unknown; nextCursor?: unknown }>(uri, {})
     )
     // 0.1 and 0.2 say a partial page with `truncated`; 0.3 with a `nextCursor`.
-    if (answer?.truncated === true || typeof answer?.nextCursor === 'string') {
+    const partial = answer?.truncated === true || typeof answer?.nextCursor === 'string'
+    if (partial) {
       this.agent.config.logger.warn(
         `${LOG_PREFIX} ${this.vtaDid} answered a partial access list; showing the first page`
       )
     }
-    return parseAclEntries(answer?.entries)
+    return { entries: parseAclEntries(answer?.entries), partial }
   }
 
   /**
