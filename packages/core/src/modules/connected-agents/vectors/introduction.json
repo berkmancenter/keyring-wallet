@@ -6,7 +6,7 @@
     "issuer": "refuse an issuer other than receiver.granter, the entry's delegatedBy, else its createdBy",
     "vta": "refuse a payload.vtaDid other than receiver.vtaDid, the VTA the agent is pinned to",
     "proof": "DataIntegrityProof, eddsa-jcs-2022, proofPurpose assertionMethod, by the issuer's key",
-    "freshness": "refuse issuedAt more than 300 s ahead of, or more than 604800 s behind, the receiver's now",
+    "freshness": "refuse issuedAt more than 300 s ahead of, or more than 604800 s behind, the receiver's now; exactly 300 s ahead and exactly 604800 s behind are accepted",
     "seenIds": "refuse an id in receiver.seenIds; record it before acting",
     "recipient": "refuse a recipient other than receiver.did",
     "state": "refuse one not newer than receiver.lastIntroduction; a newer one replaces the chatDid, ownerPersonaDid and mediatorDid applied before"
@@ -52,6 +52,70 @@
           "verificationMethod": "did:key:z6Mkfn9MFNKAQ4RVwxRXSM2p2B8kJpntJAavPqENwvr8daWx#z6Mkfn9MFNKAQ4RVwxRXSM2p2B8kJpntJAavPqENwvr8daWx",
           "proofPurpose": "assertionMethod",
           "proofValue": "z2wSnJEZsCrLG7vnkwdEpTiazriEhVF4bRYaJxJuJwuEfS9ekTPrAvQApU8VnrDuz4q3kfV3vDzKBFnwQsnJLM2tf"
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "name": "at the edge ahead: issued exactly 300 s after the receiver's clock is accepted (inclusive)",
+      "receiver": {
+        "did": "did:key:z6MkmuVtF44v2X8h53qdjng8hRgRVsnFH4m14z5uwE4NuPe6",
+        "granter": "did:key:z6Mkfn9MFNKAQ4RVwxRXSM2p2B8kJpntJAavPqENwvr8daWx",
+        "vtaDid": "did:webvh:QmVta:vta.example.org",
+        "now": "2026-11-20T12:00:00Z"
+      },
+      "document": {
+        "type": "keyring/agent/introduction/1.0",
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000303",
+        "issuer": "did:key:z6Mkfn9MFNKAQ4RVwxRXSM2p2B8kJpntJAavPqENwvr8daWx",
+        "recipient": "did:key:z6MkmuVtF44v2X8h53qdjng8hRgRVsnFH4m14z5uwE4NuPe6",
+        "issuedAt": "2026-11-20T12:05:00Z",
+        "payload": {
+          "version": "1.0",
+          "chatDid": "did:key:z6MkmYfXi4nM8PKsWHzYSta1cwf4pXwXwFWjc8SpqEoRC8XA",
+          "ownerPersonaDid": "did:webvh:QmPersona:persona.example.org",
+          "mediatorDid": "did:webvh:QmMediator:mailbox.example.org",
+          "vtaDid": "did:webvh:QmVta:vta.example.org"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-20T12:05:00Z",
+          "verificationMethod": "did:key:z6Mkfn9MFNKAQ4RVwxRXSM2p2B8kJpntJAavPqENwvr8daWx#z6Mkfn9MFNKAQ4RVwxRXSM2p2B8kJpntJAavPqENwvr8daWx",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5327QqL88hXTDTiqHdUSEE1gXYNJg9MBED8eth4HLCyXheShSNmGN6Jqi6Ad3t3L1jb44qNc9FohTwYXqN8C3Skb"
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "name": "at the edge behind: issued exactly 604800 s before the receiver's clock is accepted (inclusive)",
+      "receiver": {
+        "did": "did:key:z6MkmuVtF44v2X8h53qdjng8hRgRVsnFH4m14z5uwE4NuPe6",
+        "granter": "did:key:z6Mkfn9MFNKAQ4RVwxRXSM2p2B8kJpntJAavPqENwvr8daWx",
+        "vtaDid": "did:webvh:QmVta:vta.example.org",
+        "now": "2026-11-20T12:00:00Z"
+      },
+      "document": {
+        "type": "keyring/agent/introduction/1.0",
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000304",
+        "issuer": "did:key:z6Mkfn9MFNKAQ4RVwxRXSM2p2B8kJpntJAavPqENwvr8daWx",
+        "recipient": "did:key:z6MkmuVtF44v2X8h53qdjng8hRgRVsnFH4m14z5uwE4NuPe6",
+        "issuedAt": "2026-11-13T12:00:00Z",
+        "payload": {
+          "version": "1.0",
+          "chatDid": "did:key:z6MkmYfXi4nM8PKsWHzYSta1cwf4pXwXwFWjc8SpqEoRC8XA",
+          "ownerPersonaDid": "did:webvh:QmPersona:persona.example.org",
+          "mediatorDid": "did:webvh:QmMediator:mailbox.example.org",
+          "vtaDid": "did:webvh:QmVta:vta.example.org"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-13T12:00:00Z",
+          "verificationMethod": "did:key:z6Mkfn9MFNKAQ4RVwxRXSM2p2B8kJpntJAavPqENwvr8daWx#z6Mkfn9MFNKAQ4RVwxRXSM2p2B8kJpntJAavPqENwvr8daWx",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5uaQdRiDtVmJtbfeW8RukREofkQFrNPNtae6SutFejs9oaisxTWYpLDsXXYi1n9LJDDd2TtdeNb23WFFCvNZkuEs"
         }
       },
       "expect": "accept"
@@ -420,6 +484,39 @@
           "verificationMethod": "did:key:z6MkgmDsMoKE3bis2QCUqxwn79ctBBxkZ6bKNTDdoran41Lo#z6MkgmDsMoKE3bis2QCUqxwn79ctBBxkZ6bKNTDdoran41Lo",
           "proofPurpose": "assertionMethod",
           "proofValue": "z3bY8qJiXYButxsfye7for5Eeiz4zdVZNdhQqLh96uQFLX9Rbq1BqhNgCBLcUYPaBEySjt2PtyRJQgJnjec7Ziytn"
+        }
+      },
+      "expect": "refuse",
+      "reason": "proof"
+    },
+    {
+      "name": "two defects, pinning the order: names another VTA AND altered after signing; the proof is checked before the VTA, so the reason is proof",
+      "receiver": {
+        "did": "did:key:z6MkmuVtF44v2X8h53qdjng8hRgRVsnFH4m14z5uwE4NuPe6",
+        "granter": "did:key:z6Mkfn9MFNKAQ4RVwxRXSM2p2B8kJpntJAavPqENwvr8daWx",
+        "vtaDid": "did:webvh:QmVta:vta.example.org",
+        "now": "2026-11-20T12:00:00Z"
+      },
+      "document": {
+        "type": "keyring/agent/introduction/1.0",
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000328",
+        "issuer": "did:key:z6Mkfn9MFNKAQ4RVwxRXSM2p2B8kJpntJAavPqENwvr8daWx",
+        "recipient": "did:key:z6MkmuVtF44v2X8h53qdjng8hRgRVsnFH4m14z5uwE4NuPe6",
+        "issuedAt": "2026-11-20T11:59:00Z",
+        "payload": {
+          "version": "1.0",
+          "chatDid": "did:key:z6MkmYfXi4nM8PKsWHzYSta1cwf4pXwXwFWjc8SpqEoRC8XA",
+          "ownerPersonaDid": "did:webvh:QmPersona:persona.example.org",
+          "mediatorDid": "did:webvh:QmElsewhere:mediator.example.org",
+          "vtaDid": "did:webvh:QmOtherVta:other.example.org"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-20T11:59:00Z",
+          "verificationMethod": "did:key:z6Mkfn9MFNKAQ4RVwxRXSM2p2B8kJpntJAavPqENwvr8daWx#z6Mkfn9MFNKAQ4RVwxRXSM2p2B8kJpntJAavPqENwvr8daWx",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z61nTsLeM1BTg6x9RrXavHknxciH88btFkQDswkFPBrppsJtxW6J5AJEiVMbHGmJaa6Kdvr8EQusM7kLYA4H6Fia8"
         }
       },
       "expect": "refuse",
