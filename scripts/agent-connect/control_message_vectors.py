@@ -335,6 +335,8 @@ def main_introduction():
     altered = json.loads(json.dumps(first))
     altered["payload"]["chatDid"] = INTRO_DIDS["otherAgentDid"]
     older = introduction("granter", uuid(311), issued=EARLIER)
+    two_defects = json.loads(json.dumps(introduction("otherAdmin", uuid(327))))
+    two_defects["payload"]["chatDid"] = INTRO_DIDS["otherAgentDid"]
 
     valid = [
         {"name": "the first introduction", "receiver": receiver(), "document": first, "expect": "accept"},
@@ -368,6 +370,9 @@ def main_introduction():
         {"name": "older introduction after a newer one applied: distinct ids, but it would undo the newer",
          "receiver": receiver(lastIntroduction=ISSUED), "document": older,
          "expect": "refuse", "reason": "older-state"},
+        {"name": "two defects, pinning the order: signed by another administrator AND altered after signing; the "
+                 "proof is checked first, so the reason is proof",
+         "receiver": receiver(), "document": two_defects, "expect": "refuse", "reason": "proof"},
     ]
     out = {
         "description": "Keyring's introduction to a paired agent and what the agent refuses (plan §11 Q7, option 3, "
@@ -377,6 +382,8 @@ def main_introduction():
                        "implementations.",
         "version": 1,
         "rules": {
+            "order": "the proof first, then issuer, recipient, freshness, seen ids, vtaDid and state (keyring-wallet "
+                     "chat/envelope.ts's order): nothing in a document is believed until its proof verifies",
             "issuer": "refuse an issuer other than receiver.granter, the entry's delegatedBy, else its createdBy",
             "vta": "refuse a payload.vtaDid other than receiver.vtaDid, the VTA the agent is pinned to",
             "proof": "DataIntegrityProof, eddsa-jcs-2022, proofPurpose assertionMethod, by the issuer's key",
