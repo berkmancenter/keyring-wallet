@@ -112,6 +112,16 @@ export enum Screens {
   CommunityMembers = 'Community members',
   CommunityCard = 'Your community card',
   CommunityMemberCard = 'Member card',
+  // Agent connect (docs/plans/agent-connect-plan.md §6), registered only with its developer switch on.
+  AiAgents = 'AI agents',
+  AgentDetails = 'Agent details',
+  ConnectAgent = 'Connect an agent',
+  HcpConnect = 'Connect an agent (HCP)',
+  AgentMemories = 'Your memories',
+  // An agent's chat (§7.9), in Messages and in My Agent.
+  AgentChat = 'Agent chat',
+  // The VTA's own screens, under Settings once agent connect is on (§7.8).
+  MyVta = 'My VTA',
 }
 
 export enum Stacks {
@@ -222,6 +232,14 @@ export type MyAgentStackParams = {
   [Screens.EditRCard]: { profileId: string } | undefined
   // Every room and offer the member has (rooms flag on only).
   [Screens.RoomsHome]: undefined
+  // Agent connect (developer switch on only): the owner's AI agents, one of them, connecting one, and the memories.
+  [Screens.AiAgents]: undefined
+  [Screens.AgentDetails]: { agentId: string; name: string }
+  // `againFrom`: "Connect again", from an expired agent's id.
+  [Screens.ConnectAgent]: { againFrom?: string } | undefined
+  [Screens.HcpConnect]: { link: string }
+  [Screens.AgentMemories]: { agentId?: string } | undefined
+  [Screens.AgentChat]: { agentId: string; name: string }
 } & RoomScreenParams
 
 /** What a room opens on, in My Agent and in Messages alike (rooms in Messages, R2). */
@@ -292,6 +310,8 @@ export type MessageStackParams = {
   [Screens.ProofDetails]: { recordId: string; isHistory?: boolean }
   [Screens.ProofRequest]: { proofId: string }
   [Screens.JSONDetails]: { jsonBlob: any }
+  // Agent connect (developer switch on only): an agent's chat, from its row in Messages (§7.9).
+  [Screens.AgentChat]: { agentId: string; name: string }
 } & RoomScreenParams
 
 export type ProofRequestsStackParams = {
@@ -352,6 +372,8 @@ export type SettingStackParams = {
   // profileId given: edit that profile. Omitted: create a new one.
   [Screens.EditRCard]: { profileId: string } | undefined
   [Screens.MyProfiles]: undefined
+  // "My VTA" (agent connect on only): the VTA's screens, moved here from the My Agent tab (§7.8).
+  [Screens.MyVta]: NavigatorScreenParams<MyAgentStackParams> | undefined
 }
 
 export type NotificationStackParams = {

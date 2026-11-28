@@ -1,8 +1,11 @@
 /**
  * The socket's receive path, end to end from `socket.onmessage`: every frame the mediator sends reaches its handling,
  * once, in order, whatever else arrives around it. This path carries every released VTI session's traffic (rooms and
- * community tasks, the VTA, the mailbox). Before this suite no test drove more than one frame through `onmessage`:
- * the session suites call `handleFrame` directly, below it, so an `onmessage` that lost frames would go unseen.
+ * community tasks, the VTA, the mailbox). It is the first suite to drive `onmessage` end to end; the session suites
+ * call `handleFrame` directly, below it, so an `onmessage` that lost frames would go unseen. Keep it entering at
+ * `onmessage`. Since `sendToSettled`, each frame also goes through `takeFrame`, which numbers it while it is handled:
+ * deliberately dropping every second frame there left all pre-existing session suites green. (One file for main's
+ * #1120 and the feature's #1118: the four cases are the same, and the feature adds the in-flight checks.)
  */
 import type { DidCommV2PlaintextMessage } from '@credo-ts/didcomm'
 
@@ -120,10 +123,14 @@ afterEach(async () => {
 
 describe('the receive path from the socket', () => {
   test('every peer frame the socket delivers is handed on, once each, in the order delivered', async () => {
-    const { frame, handed, settle } = await openSession()
+    const { session, frame, handed, settle } = await openSession()
     for (let n = 1; n <= 6; n++) frame(`peer-${n}`, { type: BASIC, from: 'did:peer:2.a-peer', body: { n } })
     await settle()
     expect(handed).toEqual(['1', '2', '3', '4', '5', '6'])
+    // Each frame got its own number, and nothing is left listed as in flight once every frame is handled: a leak
+    // here would grow without bound on a socket that stays open, and no other test would see it.
+    expect(session['frameSeq']).toBe(6)
+    expect(session['framesInFlight'].size).toBe(0)
   })
 
   test('CONTROL: the session holds one socket through all of it; none of these cases reopens', async () => {
@@ -134,13 +141,14 @@ describe('the receive path from the socket', () => {
   })
 
   test('a frame whose handling fails is reported once and takes nothing with it: no other frame, not the socket', async () => {
-    const { frame, handed, settle, deliver, opened, onError } = await openSession()
+    const { session, frame, handed, settle, deliver, opened, onError } = await openSession()
     frame('peer-1', { type: BASIC, from: 'did:peer:2.a-peer', body: { n: 1 } })
     // No decrypt for this one: its handling fails.
     deliver(JSON.stringify({ protected: 'e30', ciphertext: 'unopenable' }))
     frame('peer-3', { type: BASIC, from: 'did:peer:2.a-peer', body: { n: 3 } })
     await settle()
     expect(handed).toEqual(['1', '3'])
+    expect(session['framesInFlight'].size).toBe(0)
     // handleFrame catches its own failure and reports it (onError); nothing rejects unhandled, and the session does
     // not reopen, so a failure that recurs on every drain cannot make the socket flap.
     expect(onError).toHaveBeenCalledTimes(1)
@@ -149,7 +157,7 @@ describe('the receive path from the socket', () => {
   })
 
   test('the mediator’s own frames between them are taken as before: each problem-report said, no peer frame lost', async () => {
-    const { frame, handed, settle } = await openSession()
+    const { session, frame, handed, settle } = await openSession()
     for (let n = 1; n <= 4; n++) {
       frame(`peer-${n}`, { type: BASIC, from: 'did:peer:2.a-peer', body: { n } })
       frame(`pr-${n}`, {
@@ -163,5 +171,6 @@ describe('the receive path from the socket', () => {
     expect(handed).toEqual(['1', '2', '3', '4'])
     const said = warn.mock.calls.map(([line]) => String(line)).join('\n')
     for (let n = 1; n <= 4; n++) expect(said).toContain(`e.p.msg.code-${n}`)
+    expect(session['framesInFlight'].size).toBe(0)
   })
 })
