@@ -135,6 +135,14 @@ def b58encode(data):
     return "1" * (len(data) - len(data.lstrip(b"\0"))) + out
 
 
+def b58decode(text):
+    n = 0
+    for ch in text:
+        n = n * 58 + B58.index(ch)
+    body = n.to_bytes((n.bit_length() + 7) // 8, "big") if n else b""
+    return b"\0" * (len(text) - len(text.lstrip("1"))) + body
+
+
 def did_key(public):
     """did:key for an Ed25519 public key: multicodec 0xed01, base58btc multibase."""
     return "did:key:z" + b58encode(b"\xed\x01" + public)
@@ -394,8 +402,10 @@ def main_introduction():
                        "implementations.",
         "version": 1,
         "rules": {
-            "order": "the proof first, then issuer, recipient, freshness, seen ids, vtaDid and state (keyring-wallet "
-                     "chat/envelope.ts's order): nothing in a document is believed until its proof verifies",
+            "order": "the proof first, as keyring-wallet chat/envelope.ts checks it, so nothing in a document is "
+                     "believed until its proof verifies; then the issuer against the granter (refused as wrong-issuer, "
+                     "where envelope.ts folds a wrong issuer into proof), recipient, freshness, seen ids, vtaDid and "
+                     "state",
             "issuer": "refuse an issuer other than receiver.granter, the entry's delegatedBy, else its createdBy",
             "vta": "refuse a payload.vtaDid other than receiver.vtaDid, the VTA the agent is pinned to",
             "proof": "DataIntegrityProof, eddsa-jcs-2022, proofPurpose assertionMethod, by the issuer's key",
@@ -415,8 +425,200 @@ def main_introduction():
     sys.stdout.write("\n")
 
 
+# --- the VDC grant and the agent's acceptance (plan §3.4; keyring-wallet connected-agents/vdc.ts) ------------------
+#
+# The owner's persona grants the agent's lasting key `K_a` a delegation credential; the agent accepts it with a
+# credential of its own whose `accepts` is the grant's digest (JCS without `proof`, SHA-256, multihash, base58btc).
+# Its own file, `vdc.json`, and its own keys: the files above are unchanged by it. The persona here is a did:key so the
+# vectors verify offline; Keyring's real persona is a did:webvh, which a verifier resolves.
+
+VDC_KEYS = {name: seed(name) for name in ("ownerPersona", "otherPersona")}
+VDC_KEYS.update({name: KEYS[name] for name in ("agentDid", "otherAgentDid")})
+VDC_DIDS = {name: did_key(secret_to_public(s)) for name, s in VDC_KEYS.items()}
+VDC_CONTEXT = ["https://www.w3.org/ns/credentials/v2", "https://registry.trustoverip.org/dtg/context/v1"]
+VDC_TYPE = ["VerifiableCredential", "DTGCredential", "DelegationCredential"]
+GRANT_FROM = "2026-11-20T11:00:00Z"
+GRANT_UNTIL = "2026-11-27T11:00:00Z"  # 7 days, the longest a VDC lives
+ACCEPTED_AT = "2026-11-20T11:01:00Z"
+
+
+def signed_vc(signer, claims, created):
+    vm = VDC_DIDS[signer] + "#" + VDC_DIDS[signer][len("did:key:"):]
+    config = {
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": created,
+        "verificationMethod": vm,
+        "proofPurpose": "assertionMethod",
+    }
+    data = hashlib.sha256(jcs(config).encode()).digest() + hashlib.sha256(jcs(claims).encode()).digest()
+    signature = sign(VDC_KEYS[signer], data)
+    assert verify(secret_to_public(VDC_KEYS[signer]), data, signature)
+    return {**claims, "proof": {**config, "proofValue": "z" + b58encode(signature)}}
+
+
+def digest_multibase(credential):
+    claims = {k: v for k, v in credential.items() if k != "proof"}
+    return "z" + b58encode(bytes([0x12, 0x20]) + hashlib.sha256(jcs(claims).encode()).digest())
+
+
+def proof_ok(vc, did):
+    """Whether vc's eddsa-jcs-2022 proof verifies under did's key."""
+    proof = vc.get("proof") or {}
+    if proof.get("verificationMethod", "").split("#")[0] != did or not proof.get("proofValue", "").startswith("z"):
+        return False
+    config = {k: v for k, v in proof.items() if k != "proofValue"}
+    claims = {k: v for k, v in vc.items() if k != "proof"}
+    data = hashlib.sha256(jcs(config).encode()).digest() + hashlib.sha256(jcs(claims).encode()).digest()
+    public = next(secret_to_public(s) for n, s in VDC_KEYS.items() if VDC_DIDS[n] == did)
+    return verify(public, data, b58decode(proof["proofValue"][1:]))
+
+
+def verify_vdc_pair(grant, acceptance, owner, agent):
+    """keyring-wallet vdc.ts verifyVdcPair, in its order, for the generator's own check of every case; the shape rules
+    are the ones these vectors exercise."""
+    for vc, role in ((grant, "grant"), (acceptance, "acceptance")):
+        d = vc["credentialSubject"].get("delegation", {})
+        if role == "grant" and "accepts" in d:
+            return "grant-carries-accepts"
+        if role == "acceptance" and "scope" in d:
+            return "acceptance-carries-scope"
+    if grant["issuer"] != owner or acceptance["issuer"] != agent:
+        return "wrong-issuer"
+    if grant["credentialSubject"]["id"] != agent or acceptance["credentialSubject"]["id"] != owner:
+        return "wrong-subject"
+    if acceptance["validUntil"] != grant["validUntil"]:
+        return "valid-until-differs"
+    from datetime import datetime
+    span = datetime.fromisoformat(grant["validUntil"].replace("Z", "+00:00")) - \
+        datetime.fromisoformat(grant["validFrom"].replace("Z", "+00:00"))
+    if span.total_seconds() > 7 * 24 * 3600:
+        return "too-long"
+    if acceptance["credentialSubject"]["delegation"]["accepts"] != digest_multibase(grant):
+        return "accepts-other-grant"
+    if not proof_ok(grant, owner):
+        return "grant-proof"
+    if not proof_ok(acceptance, agent):
+        return "acceptance-proof"
+    return None
+
+
+def grant_claims(issuer="ownerPersona", subject="agentDid", until=GRANT_UNTIL, delegation=None):
+    return {
+        "@context": VDC_CONTEXT,
+        "type": VDC_TYPE,
+        "issuer": VDC_DIDS[issuer],
+        "issuerScope": "directed",
+        "validFrom": GRANT_FROM,
+        "validUntil": until,
+        "credentialSubject": {"id": VDC_DIDS[subject],
+                              "delegation": delegation or {"scope": ["keyring.agent.chat", "keyring.agent.memory"]}},
+    }
+
+
+def main_vdc():
+    grant = signed_vc("ownerPersona", grant_claims(), GRANT_FROM)
+    digest = digest_multibase(grant)
+    acceptance = signed_vc("agentDid", {
+        "@context": VDC_CONTEXT,
+        "type": VDC_TYPE,
+        "issuer": VDC_DIDS["agentDid"],
+        "issuerScope": "directed",
+        "validFrom": ACCEPTED_AT,
+        "validUntil": GRANT_UNTIL,
+        "credentialSubject": {"id": VDC_DIDS["ownerPersona"], "delegation": {"accepts": digest}},
+    }, ACCEPTED_AT)
+    altered = json.loads(json.dumps(grant))
+    altered["credentialSubject"]["delegation"]["scope"].append("keyring.agent.room-present")
+    other_grant = signed_vc("ownerPersona", grant_claims(delegation={"scope": ["keyring.agent.chat"]}), GRANT_FROM)
+    two_defects = signed_vc("otherPersona", grant_claims(issuer="otherPersona"), GRANT_FROM)
+    two_defects["credentialSubject"]["delegation"]["scope"].append("keyring.agent.room-present")
+    accepts_other = signed_vc("agentDid", {
+        **{k: v for k, v in acceptance.items() if k != "proof"},
+        "credentialSubject": {"id": VDC_DIDS["ownerPersona"],
+                              "delegation": {"accepts": digest_multibase(other_grant)}},
+    }, ACCEPTED_AT)
+    def acceptance_for(g):
+        return signed_vc("agentDid", {
+            "@context": VDC_CONTEXT,
+            "type": VDC_TYPE,
+            "issuer": VDC_DIDS["agentDid"],
+            "issuerScope": "directed",
+            "validFrom": ACCEPTED_AT,
+            "validUntil": g["validUntil"],
+            "credentialSubject": {"id": g["issuer"], "delegation": {"accepts": digest_multibase(g)}},
+        }, ACCEPTED_AT)
+
+    refuse = [
+        {"name": "a grant issued by another persona than the owner's", "role": "grant",
+         "credential": signed_vc("otherPersona", grant_claims(issuer="otherPersona"), GRANT_FROM),
+         "reason": "wrong-issuer"},
+        {"name": "a grant to another agent", "role": "grant",
+         "credential": signed_vc("ownerPersona", grant_claims(subject="otherAgentDid"), GRANT_FROM),
+         "reason": "wrong-subject"},
+        {"name": "a grant that lives longer than 7 days", "role": "grant",
+         "credential": signed_vc("ownerPersona", grant_claims(until="2026-11-27T11:00:01Z"), GRANT_FROM),
+         "reason": "too-long"},
+        {"name": "a grant carrying accepts, which only an acceptance carries", "role": "grant",
+         "credential": signed_vc("ownerPersona", grant_claims(delegation={"scope": ["keyring.agent.chat"],
+                                                                          "accepts": digest}), GRANT_FROM),
+         "reason": "grant-carries-accepts"},
+        {"name": "a grant whose scope changed after it was signed", "role": "grant", "credential": altered,
+         "reason": "grant-proof"},
+        {"name": "an acceptance of another grant", "role": "acceptance", "credential": accepts_other,
+         "reason": "accepts-other-grant"},
+        {"name": "two defects, pinning the order: issued by another persona AND altered after signing; the proofs "
+                 "are checked last, so the reason is wrong-issuer", "role": "grant", "credential": two_defects,
+         "reason": "wrong-issuer"},
+    ]
+    # Each case is a pair: a grant case carries the acceptance made for that very grant, an acceptance case names its
+    # grant, so a pair check (verifyVdcPair) meets the case's own defect and nothing the pairing adds.
+    for case in refuse:
+        if case["role"] == "grant":
+            case["acceptance"] = acceptance_for(case["credential"])
+        else:
+            case["grant"] = grant
+    for case in refuse:
+        pair = (case["credential"], case["acceptance"]) if case["role"] == "grant" else (case["grant"], case["credential"])
+        got = verify_vdc_pair(*pair, VDC_DIDS["ownerPersona"], VDC_DIDS["agentDid"])
+        assert got == case["reason"], (case["name"], got)
+    assert verify_vdc_pair(grant, acceptance, VDC_DIDS["ownerPersona"], VDC_DIDS["agentDid"]) is None
+    out = {
+        "description": "The owner's VDC grant to a paired agent and the agent's acceptance, with what a receiver "
+                       "refuses (plan §3.4; keyring-wallet connected-agents/vdc.ts). Generated by "
+                       "scripts/agent-connect/control_message_vectors.py --vdc, independent of both implementations. "
+                       "Reasons are vdc.ts's VdcProblem names.",
+        "version": 1,
+        "rules": {
+            "order": "shape, issuer, subject, validity, digest, then the proofs (keyring-wallet vdc.ts's "
+                     "verifyVdcPair order): each check before the proofs only refuses, so nothing is believed "
+                     "unverified",
+            "digest": "accepts = multibase base58btc of the sha2-256 multihash (0x12 0x20) of the JCS of the grant "
+                      "without proof; compared as decoded bytes",
+            "grant": "issuer = ownerPersonaDid, credentialSubject.id = agentDid, at most 7 days, a non-empty scope, "
+                     "no accepts, a proof by the issuer for assertionMethod",
+            "acceptance": "issuer = agentDid, credentialSubject.id = ownerPersonaDid, the grant's validUntil, "
+                          "accepts = the grant's digest, no scope, a proof by the agent",
+            "cases": "each refusal is a pair, checked as one (verifyVdcPair): a grant case with the acceptance made "
+                     "for that grant (case.acceptance), an acceptance case with its grant (case.grant); each pair "
+                     "gives the case's reason, which the generator checks before writing",
+        },
+        "dids": VDC_DIDS,
+        "ownerPersonaDid": VDC_DIDS["ownerPersona"],
+        "agentDid": VDC_DIDS["agentDid"],
+        "grant": grant,
+        "grantDigest": digest,
+        "acceptance": acceptance,
+        "refuse": refuse,
+    }
+    json.dump(out, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--introduction"]:
         main_introduction()
+    elif sys.argv[1:] == ["--vdc"]:
+        main_vdc()
     else:
         main()
