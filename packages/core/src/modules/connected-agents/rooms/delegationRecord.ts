@@ -33,8 +33,10 @@ const DID_PATTERN = /^did:[a-z0-9]+:\S+$/
  * - `issuerNotPersona`: the grant's issuer is not a DID, or is the author itself (an agent cannot vouch for itself).
  *   Keyring cannot tell a persona DID from any other DID by its text, so this is the most it checks; the owner's name
  *   is then resolved from `ownerDid` the way Keyring resolves any member.
- * - `valid-from` / `valid-until`: the grant or the acceptance is not yet valid, or has lapsed, at `now`. A reader
- *   judges validity: after Revoke a copy stays valid only to its `validUntil` (§3.4).
+ * - `valid-from`: the grant or the acceptance is not yet valid at `now`.
+ * - `valid-until`: the grant has lapsed at `now`. A reader judges validity: after Revoke a copy stays valid only to its
+ *   `validUntil` (§3.4). Only the grant's `validUntil` is read here; the acceptance cannot lapse apart from it, because
+ *   {@link verifyVdcPair} refuses a pair whose two `validUntil` differ (`valid-until-differs`, whatever `now` is).
  * - Otherwise {@link verifyVdcPair}'s reason, run with `ownerPersonaDid` the grant's `issuer` and `agentDid` the author:
  *   an acceptance by another DID is `wrong-issuer`, one whose proof is not the author's is `acceptance-proof`.
  */

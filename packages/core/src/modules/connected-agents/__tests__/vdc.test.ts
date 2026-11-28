@@ -223,6 +223,23 @@ describe('refused (§7.3), each against a pair that otherwise verifies', () => {
     expect(await check(long, longAcceptance)).toEqual({ ok: false, reason: 'too-long' })
   })
 
+  it("an acceptance whose validUntil is not its grant's, earlier or later", async () => {
+    const { grant, acceptance } = await pair()
+    const until = (validUntil: string) => signer.sign({ ...acceptance, validUntil } as UnsignedVdc)
+    const earlier = await until('2026-11-26T12:00:00Z')
+    const later = await until('2026-12-03T12:00:00Z')
+    expect(Date.parse(earlier.validUntil)).toBeLessThan(Date.parse(grant.validUntil))
+    expect(Date.parse(later.validUntil)).toBeGreaterThan(Date.parse(grant.validUntil))
+    expect(await check(grant, earlier)).toEqual({ ok: false, reason: 'valid-until-differs' })
+    expect(await check(grant, later)).toEqual({ ok: false, reason: 'valid-until-differs' })
+    // control: the same acceptance re-signed with the grant's own validUntil verifies
+    expect(await check(grant, await until(grant.validUntil))).toEqual({ ok: true })
+    // control: the same instant written another way is the same validUntil (compared as instants, not text)
+    const respelled = grant.validUntil.replace(/Z$/, '.000Z')
+    expect(respelled).not.toBe(grant.validUntil)
+    expect(await check(grant, await until(respelled))).toEqual({ ok: true })
+  })
+
   it('control: the constants are the ones the specification names', () => {
     expect(VDC_CONTEXT).toEqual([
       'https://www.w3.org/ns/credentials/v2',

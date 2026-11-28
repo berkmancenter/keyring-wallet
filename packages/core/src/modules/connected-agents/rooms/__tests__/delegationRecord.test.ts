@@ -163,6 +163,21 @@ describe('verifyDelegationRecord', () => {
     expect(await read(body(p), { now: Date.parse(p.grant.validUntil) - 1 })).toEqual({ ok: true, ownerDid: PERSONA })
   })
 
+  it('an acceptance that lapses before its grant is refused as valid-until-differs, whenever it is read', async () => {
+    // Only the grant's validUntil is judged against now. The acceptance's cannot lapse apart from it: verifyVdcPair
+    // refuses a pair whose two validUntil differ, so the pair is refused before, at and after the acceptance's lapse.
+    const { grant } = pair()
+    const lapsesFirst = new Date(NOW + HOUR).toISOString()
+    const acceptance = sign({ ...buildVdcAcceptance(grant, NOW - HOUR + 60_000), validUntil: lapsesFirst })
+    expect(Date.parse(lapsesFirst)).toBeLessThan(Date.parse(grant.validUntil))
+    for (const now of [NOW, Date.parse(lapsesFirst), NOW + 2 * HOUR])
+      expect(await read(body({ grant, acceptance }), { now })).toEqual({ ok: false, reason: 'valid-until-differs' })
+    // control: the acceptance with its grant's validUntil passes at each of those moments
+    const matching = sign(buildVdcAcceptance(grant, NOW - HOUR + 60_000))
+    for (const now of [NOW, Date.parse(lapsesFirst), NOW + 2 * HOUR])
+      expect(await read(body({ grant, acceptance: matching }), { now })).toEqual({ ok: true, ownerDid: PERSONA })
+  })
+
   it('a claim changed after signing breaks the grant proof, even with an acceptance of the changed grant', async () => {
     const { grant } = pair()
     const widened = { ...grant, credentialSubject: { ...grant.credentialSubject, delegation: { scope: ['x'] } } }
