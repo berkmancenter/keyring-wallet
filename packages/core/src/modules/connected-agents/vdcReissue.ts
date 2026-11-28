@@ -12,7 +12,22 @@ import { personaSigningKeyId } from './driver'
 import type { EntryRead } from './entryRead'
 import { statusOf } from './status'
 import type { AgentConnection } from './types'
-import { buildVdcGrant, issueVdc, shouldReissueVdc, vdcScopeFor, vtaVdcSigner, type VdcSignPort } from './vdc'
+import {
+  buildVdcGrant,
+  grantScopeOf,
+  issueVdc,
+  shouldReissueVdc,
+  vdcScopeOf,
+  vtaVdcSigner,
+  type VdcSignPort,
+} from './vdc'
+
+/**
+ * Whether a stored grant names a scope other than `wanted`, whatever the order. A grant naming none is left to the
+ * time rule: it is not this repair's to judge.
+ */
+const scopeDiffers = (held: readonly string[] | undefined, wanted: readonly string[]) =>
+  held !== undefined && (held.length !== wanted.length || wanted.some((s) => !held.includes(s)))
 
 export type VdcReissuePorts = {
   clock: () => number
@@ -53,19 +68,21 @@ export async function reissueDueGrants(
     const validUntil = grantValidUntil(record)
     if (validUntil === undefined) continue
     if (record.grantType === 'temporary' && statusOf(record, now) === 'expired') continue
-    const due = shouldReissueVdc({
-      state: record.state,
-      entryConfirmedPresent: reads.get(record.id)?.kind === 'listed',
-      grantValidUntil: validUntil,
-      now,
-    })
-    if (!due) continue
+    const entryConfirmedPresent = reads.get(record.id)?.kind === 'listed'
+    const due = shouldReissueVdc({ state: record.state, entryConfirmedPresent, grantValidUntil: validUntil, now })
+    // A grant whose scope is not the record's (a room added whose new grant could not be issued, fb-P1c's `vdc`) is
+    // re-issued too: this is that failure's repair, and its caller is the services' reconcile.
+    const scopeMoved =
+      record.state === 'active' &&
+      entryConfirmedPresent &&
+      scopeDiffers(grantScopeOf(record.vdcGrant), vdcScopeOf(record))
+    if (!due && !scopeMoved) continue
     try {
       const keyId = (ports.signingKeyIdOf ?? personaSigningKeyId)(record.ownerPersonaDid)
       const unsigned = buildVdcGrant({
         personaDid: record.ownerPersonaDid,
         agentDid: record.agentDid,
-        scope: vdcScopeFor({ memory: record.memoryContexts.length > 0, roomAdded: false }),
+        scope: vdcScopeOf(record),
         now,
         // A persistent agent's entry has no expiry, so its grant runs the full 7 days.
         ...(record.grantType === 'temporary' && record.expiresAt ? { entryExpiresAt: record.expiresAt } : {}),

@@ -38,7 +38,7 @@ import {
   type SpentRequestStore,
 } from './pairing'
 import type { AgentConnection } from './types'
-import { buildVdcGrant, issueVdc, vdcScopeFor, vtaVdcSigner, type VdcSignPort } from './vdc'
+import { buildVdcGrant, issueVdc, vdcScopeOf, vtaVdcSigner, type VdcSignPort } from './vdc'
 
 /** The `auth/oob` service while no VTA serves it (step 7.1: `unsupportedType` on 0.79.0, 0.84.0 and 0.87.0). */
 export const unservedOob: OobServicePort = {
@@ -289,7 +289,7 @@ export class AgentConnectDriver {
       const unsigned = buildVdcGrant({
         personaDid: record.ownerPersonaDid,
         agentDid: record.agentDid,
-        scope: vdcScopeFor({ memory: record.memoryContexts.length > 0, roomAdded: false }),
+        scope: vdcScopeOf(record),
         now: clock(),
         ...(record.expiresAt ? { entryExpiresAt: record.expiresAt } : {}),
       })

@@ -9,6 +9,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 
 import type { ActionResult } from './actions'
+import type { AgentControl } from './chat/control'
+import type { RoomAgentsPort } from './rooms/addToRoom'
 import type { DeleteMemoryResult, DeletePreview } from './deleteMemory'
 import type { KeepConnectedResult } from './keepConnected'
 import type { ConnectGuard, MemoryCount } from './memories'
@@ -70,6 +72,13 @@ export interface ConnectedAgentsServices {
    */
   revokeDeps: RevokeDeps<AgentConnection>
   reachability?: (agentId: string) => Reachability
+  /** P1's rooms (backlog 3, fb-P1c): the add and what the room hooks read. Absent in services built without them. */
+  rooms?: RoomAgentsPort
+  /**
+   * Give the services the chat's control (`ConnectedAgentsRoot`, once the chat is built): the room add sends its offer
+   * and grant through it, and the reconcile settles room adds with it. Answers the unbind.
+   */
+  bindControl?(control: Pick<AgentControl, 'sendRoomOffer' | 'sendVdcGrant'>): () => void
 }
 
 /** The actions the agent list and the details call (`AgentActions`), by the agent's record id. */
@@ -93,6 +102,14 @@ export const ConnectedAgentsProvider: React.FC<{ services: ConnectedAgentsServic
   services,
   children,
 }) => <ServicesContext.Provider value={services}>{children}</ServicesContext.Provider>
+
+/**
+ * The services, or undefined outside a provider: for hooks on screens that may sit outside `ConnectedAgentsRoot` (the
+ * rooms screens, backlog 3), which then answer empty.
+ */
+export function useOptionalConnectedAgentsServices(): ConnectedAgentsServices | undefined {
+  return useContext(ServicesContext)
+}
 
 export function useConnectedAgentsServices(): ConnectedAgentsServices {
   const services = useContext(ServicesContext)

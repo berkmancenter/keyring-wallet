@@ -20,9 +20,9 @@ import { completeEnrolment } from './carriage'
 import type { ConnectionRecords } from './driver'
 import { personaSigningKeyId } from './driver'
 import { NOT_FINISHED_AFTER_MS, TEMPORARY_GRANT_MS } from './pairing'
-import { expiresAtMs, memoryDrift, statusOf } from './status'
+import { expiresAtMs, memoryDrift, roomContextsOf, statusOf } from './status'
 import type { AgentConnection } from './types'
-import { buildVdcGrant, issueVdc, vdcScopeFor, vtaVdcSigner, type VdcSignPort } from './vdc'
+import { buildVdcGrant, issueVdc, vdcScopeOf, vtaVdcSigner, type VdcSignPort } from './vdc'
 
 /** Why an action did not do what was asked. Each is a fact for the screen to word (§6), not words. */
 export type ActionFailure =
@@ -68,7 +68,10 @@ export type ActionPorts = {
   signingKeyIdOf?: (personaDid: string) => string
   /** Step 7.10's revoke (#1077). Absent until it is on the branch. */
   revokeEntry?: RevokeEntryPort
-  /** The persona contexts of the agent's rooms, which its entry may hold (§3.15 item 5). P0 has no rooms. */
+  /**
+   * The persona contexts of the agent's rooms, which its entry may hold (§3.15 item 5). Default: the record's
+   * `rooms[].personaContext` (`roomContextsOf`, fb-P1c).
+   */
   roomContextsOf?: (record: AgentConnection) => readonly string[]
 }
 
@@ -130,7 +133,7 @@ export class AgentActions {
     const record = await this.ports.connections.get(id)
     if (!record) return fail('noRecord')
     if (record.state !== 'active') return fail('notOffered')
-    const allowed = allowedBesideMemories(record, this.ports.roomContextsOf?.(record))
+    const allowed = allowedBesideMemories(record, (this.ports.roomContextsOf ?? roomContextsOf)(record))
     try {
       const entry = await entryOf(this.ports.access, record)
       if (!entry) return fail('notListed')
@@ -204,7 +207,7 @@ export class AgentActions {
       const unsigned = buildVdcGrant({
         personaDid: record.ownerPersonaDid,
         agentDid: record.agentDid,
-        scope: vdcScopeFor({ memory: record.memoryContexts.length > 0, roomAdded: false }),
+        scope: vdcScopeOf(record),
         now: clock(),
         entryExpiresAt: expiresAt,
       })

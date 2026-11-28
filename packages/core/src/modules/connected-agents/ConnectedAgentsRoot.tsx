@@ -81,6 +81,12 @@ const Mounted: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     return () => chat.stop()
   }, [chat])
 
+  // P1's room add sends its offer and grant through the chat's control (backlog 3, fb-P1c): bound while both live.
+  useEffect(() => {
+    if (!chat || !built) return undefined
+    return built.services.bindControl?.(chat.control)
+  }, [chat, built])
+
   if (!built) return null
   const withChat = chat ? <AgentChatProvider chat={chat.chat}>{children}</AgentChatProvider> : children
   const inner = built.hcp ? <HcpPortsProvider ports={built.hcp}>{withChat}</HcpPortsProvider> : withChat

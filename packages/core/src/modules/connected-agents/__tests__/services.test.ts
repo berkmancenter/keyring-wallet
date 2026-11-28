@@ -13,6 +13,7 @@ import { revokeAgentConnection, type RevokeVta } from '../revoke'
 import { administratorSigner, connectedAgentsServices, revokeEntryPort, vtaPorts, type VtaSession } from '../services'
 import { AgentConnectionStore } from '../store'
 import { agentRecord, FIXTURE_NOW } from '../testing/fixtures'
+import { reissueDueGrants } from '../vdcReissue'
 
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
 
@@ -50,6 +51,10 @@ jest.mock('../agentContextSweep', () => {
 jest.mock('../vdcReissue', () => {
   const actual = jest.requireActual('../vdcReissue')
   return { ...actual, reissueDueGrants: mockStep('reissueDueGrants', actual.reissueDueGrants) }
+})
+jest.mock('../rooms/addToRoom', () => {
+  const actual = jest.requireActual('../rooms/addToRoom')
+  return { ...actual, settleRoomAdds: mockStep('settleRoomAdds', actual.settleRoomAdds) }
 })
 jest.mock('../../trust-tasks/documentProof', () => ({
   signDocumentProof: jest.fn(async (_agent: unknown, doc: Record<string, unknown>, did: string, opts: unknown) => ({
@@ -241,6 +246,58 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
       await expect(connectedAgentsServices(agent(), VTA, session, async () => []).reconcile()).resolves.toBeUndefined()
       expect(mockSteps).toEqual(ORDER)
     }
+  })
+
+  it("with the chat's control bound, settles room adds as its own step, right after reconcileAgents (fb-P1c)", async () => {
+    const { session } = fakeSession('did:peer:2.admin')
+    const services = connectedAgentsServices(agent(), VTA, session, async () => [])
+    const unbind = services.bindControl!({ sendRoomOffer: jest.fn(), sendVdcGrant: jest.fn() } as never)
+    await services.reconcile()
+    expect(mockSteps).toEqual([ORDER[0], ORDER[1], 'settleRoomAdds', ...ORDER.slice(2)])
+    // control: unbound, the step is not run (the intents wait for a reconcile with the control).
+    mockSteps.length = 0
+    unbind()
+    await services.reconcile()
+    expect(mockSteps).toEqual(ORDER)
+  })
+
+  it("sends each re-issued grant through the chat's control, the vdc repair's last step (fb-P1c)", async () => {
+    const { session } = fakeSession('did:peer:2.admin')
+    const services = connectedAgentsServices(agent(), VTA, session, async () => [])
+    const sendVdcGrant = jest.fn(async () => ({ result: 'sent' }))
+    services.bindControl!({ sendRoomOffer: jest.fn(), sendVdcGrant } as never)
+    ;(reissueDueGrants as jest.Mock).mockImplementationOnce(async () => ({ reissued: ['did:key:z6MkA'], failed: [] }))
+    await services.reconcile()
+    expect(sendVdcGrant).toHaveBeenCalledWith('did:key:z6MkA')
+    // control: with nothing re-issued, nothing is sent.
+    sendVdcGrant.mockClear()
+    await services.reconcile()
+    expect(sendVdcGrant).not.toHaveBeenCalled()
+  })
+
+  it('the room add answers unreachable and asks the VTA nothing while no control is bound (fb-P1c)', async () => {
+    const { session, calls } = fakeSession('did:peer:2.admin')
+    const services = connectedAgentsServices(agent(), VTA, session, async () => [])
+    const input = {
+      agentId: 'did:key:z6MkNobody',
+      room: { roomId: 'r', tier: 'open' as const, host: 'did:web:h', communityDid: 'did:web:c' },
+      actingAs: 'did:webvh:p',
+    }
+    expect(await services.rooms!.add(input)).toEqual({ ok: false, code: 'unreachable' })
+    expect(calls).toHaveLength(0)
+    // control: bound, the add runs (and refuses an unknown agent itself).
+    services.bindControl!({ sendRoomOffer: jest.fn(), sendVdcGrant: jest.fn() } as never)
+    expect(await services.rooms!.add(input)).toEqual({ ok: false, code: 'noRecord' })
+  })
+
+  it("reads the persona's context from the persona store, and every room's setting as not stated (ruling 7)", async () => {
+    const { session } = fakeSession('did:peer:2.admin')
+    const services = connectedAgentsServices(agent(), VTA, session, async () => [
+      { did: 'did:webvh:p', contextId: 'ctx-p' },
+    ])
+    expect(await services.rooms!.personaContextOf('did:webvh:p')).toBe('ctx-p')
+    expect(await services.rooms!.personaContextOf('did:webvh:other')).toBeUndefined()
+    expect(await services.rooms!.communitySetting('did:web:c', 'r')).toBe('notStated')
   })
 
   it('with the HCP ports, runs reconcileHcpApprovals as its own step, right after reconcileAgents (fb-W1)', async () => {
