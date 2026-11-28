@@ -1,20 +1,26 @@
 /**
  * The introduction (§11 Q7, option 3): Keyring's first document to an agent, signed by the entry's granter. These
- * cases sign with a real Ed25519 did:key and verify with Keyring's own proof check, standalone. The cross-check
- * against the independently generated vectors (`vectors/introduction.json`) joins when that file lands.
+ * cases sign with a real Ed25519 did:key and verify with Keyring's own proof check, and are cross-checked against the
+ * independently generated vectors (`vectors/introduction.json`, version 1): every valid case accepted, every refusal
+ * refused for the reason the file names, its two-defect cases pinning the order.
  */
+import { readFileSync } from 'fs'
+import { join } from 'path'
+
 import { DidKey, TypedArrayEncoder } from '@credo-ts/core'
 import { ed25519 } from '@noble/curves/ed25519.js'
 
 import { verifyDocumentProof } from '../../../trust-tasks/documentProof'
 import {
   INTRODUCTION_TYPE,
+  INTRODUCTION_VERSION,
   IntroductionGranterNotHeld,
   buildIntroduction,
   checkIntroduction,
   granterOf,
   signIntroduction,
   type IntroductionReceiver,
+  type IntroductionRefusal,
   type SignedIntroduction,
 } from '../introduction'
 
@@ -232,5 +238,81 @@ describe('checkIntroduction: the receiver rules of the shared vectors, as Keyrin
     const ok = await signed()
     expect(await reason(ok, receiver({ now: '2026-11-20T11:55:00Z' }))).toBe('accept')
     expect(await reason(ok, receiver({ now: '2026-11-27T12:00:00Z' }))).toBe('accept')
+  })
+})
+
+describe('the shared vectors (vectors/introduction.json), read by Keyring', () => {
+  interface Case {
+    name: string
+    receiver: IntroductionReceiver
+    document: SignedIntroduction
+    expect: 'accept' | 'refuse'
+    reason?: IntroductionRefusal
+  }
+  const vectors = JSON.parse(readFileSync(join(__dirname, '..', '..', 'vectors', 'introduction.json'), 'utf8')) as {
+    version: number
+    rules: Record<string, string>
+    valid: Case[]
+    refuse: Case[]
+  }
+  const outcome = async (c: Case) => {
+    const out = await checkIntroduction(verifier, c.document, c.receiver)
+    return out.result === 'accept' ? 'accept' : out.reason
+  }
+
+  it('is the version this reader knows, with the cases it was read for', () => {
+    expect(vectors.version).toBe(1)
+    // A file cut short would pass the loops below on fewer cases: the counts are part of the check.
+    expect(vectors.valid).toHaveLength(4)
+    expect(vectors.refuse).toHaveLength(11)
+    expect(vectors.rules.order).toMatch(/^the proof first/)
+  })
+
+  it.each(vectors.valid.map((c) => [c.name, c] as const))('accepts: %s', async (_name, c) => {
+    expect(await outcome(c)).toBe('accept')
+  })
+
+  it.each(vectors.refuse.map((c) => [c.name, c] as const))('refuses: %s', async (_name, c) => {
+    expect(c.expect).toBe('refuse')
+    expect(await outcome(c)).toBe(c.reason)
+  })
+
+  it('CONTROL: each refused document, with only the receiver fixed to fit it, is no longer refused for that reason', async () => {
+    // The two-defect cases are left out: their second defect (the alteration) still refuses them, as proof.
+    const fixable: Partial<Record<IntroductionRefusal, (c: Case) => Partial<IntroductionReceiver>>> = {
+      'wrong-issuer': (c) => ({ granter: c.document.issuer }),
+      'wrong-vta': (c) => ({ vtaDid: c.document.payload.vtaDid }),
+      recipient: (c) => ({ did: c.document.recipient }),
+      stale: (c) => ({ now: c.document.issuedAt }),
+      future: (c) => ({ now: c.document.issuedAt }),
+      repeated: () => ({ seenIds: [] }),
+      'older-state': () => ({ lastIntroduction: undefined }),
+    }
+    let fixed = 0
+    for (const c of vectors.refuse) {
+      const fit = c.reason && fixable[c.reason]
+      if (!fit) continue
+      expect(await outcome({ ...c, receiver: { ...c.receiver, ...fit(c) } })).toBe('accept')
+      fixed++
+    }
+    expect(fixed).toBe(8)
+  })
+
+  it("Keyring builds the first valid case's document, member for member, before it is signed", () => {
+    const [first] = vectors.valid
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { proof: _proof, ...unsigned } = first.document
+    const built = buildIntroduction({
+      granterDid: first.document.issuer,
+      agentDid: first.document.recipient,
+      chatDid: first.document.payload.chatDid,
+      ownerPersonaDid: first.document.payload.ownerPersonaDid,
+      mediatorDid: first.document.payload.mediatorDid,
+      vtaDid: first.document.payload.vtaDid,
+      id: first.document.id,
+      now: new Date(first.document.issuedAt),
+    })
+    expect(built).toEqual(unsigned)
+    expect(built.payload.version).toBe(INTRODUCTION_VERSION)
   })
 })

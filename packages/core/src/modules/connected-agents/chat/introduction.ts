@@ -183,10 +183,12 @@ export type IntroductionCheck =
 const PAYLOAD_MEMBERS = ['chatDid', 'ownerPersonaDid', 'mediatorDid', 'vtaDid'] as const
 
 /**
- * The receiver's rules, as the shared vectors state them: Keyring's reading of the file, so the file is a check on
- * this side too and not only a description. The plugin, which receives introductions, applies the same rules. In
- * order: the shape; the issuer is the granter; a valid `assertionMethod` proof by it; addressed to the receiver; for
- * the pinned VTA; fresh (300 s ahead, 604800 s behind); not seen; newer than the last introduction applied.
+ * The receiver's rules, as the shared vectors state them (`vectors/introduction.json`, `rules`): Keyring's reading of
+ * the file, so the file is a check on this side too and not only a description. The plugin, which receives
+ * introductions, applies the same rules. In the vectors' order, envelope.ts's: the shape; then the proof first, a
+ * valid `assertionMethod` proof by the document's own issuer, since nothing in a document is believed until its proof
+ * verifies; then the issuer is the granter; addressed to the receiver; fresh (300 s ahead, 604800 s behind); not seen;
+ * for the pinned VTA; newer than the last introduction applied.
  */
 export async function checkIntroduction(
   agent: Agent,
@@ -209,16 +211,16 @@ export async function checkIntroduction(
     return refuse('malformed', 'no payload at version 1')
   for (const member of PAYLOAD_MEMBERS)
     if (typeof payload[member] !== 'string' || !payload[member]) return refuse('malformed', `no ${member}`)
+  if (!(await verifyDocumentProof(agent, d as never, d.issuer, { proofPurpose: 'assertionMethod' })))
+    return refuse('proof', `no valid assertionMethod proof by its issuer`)
   if (d.issuer !== receiver.granter) return refuse('wrong-issuer', `issued by ${d.issuer}, not the granter`)
-  if (!(await verifyDocumentProof(agent, d as never, receiver.granter, { proofPurpose: 'assertionMethod' })))
-    return refuse('proof', `no valid assertionMethod proof by the granter`)
   if (d.recipient !== receiver.did) return refuse('recipient', `addressed to ${d.recipient}`)
-  if (payload.vtaDid !== receiver.vtaDid) return refuse('wrong-vta', `for ${payload.vtaDid}, not the pinned VTA`)
   const now = new Date(receiver.now).getTime()
   const at = Date.parse(d.issuedAt)
   if (at > now + ENVELOPE_MAX_AHEAD_MS) return refuse('future', `issued at ${d.issuedAt}, ahead of the receiver`)
   if (at < now - ENVELOPE_MAX_AGE_MS) return refuse('stale', `issued at ${d.issuedAt}, too long ago`)
   if (receiver.seenIds?.includes(d.id)) return refuse('repeated', `${d.id} was already seen`)
+  if (payload.vtaDid !== receiver.vtaDid) return refuse('wrong-vta', `for ${payload.vtaDid}, not the pinned VTA`)
   if (receiver.lastIntroduction !== undefined && at <= Date.parse(receiver.lastIntroduction))
     return refuse('older-state', `issued at ${d.issuedAt}, not after the last applied ${receiver.lastIntroduction}`)
   return { result: 'accept', introduction: d as SignedIntroduction }
