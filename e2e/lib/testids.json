@@ -8,6 +8,8 @@
       "src/screens/CredentialOffer.tsx"
     ],
     "AcceptDevCredentialsSwitchElement": ["src/screens/Developer.tsx"],
+    "ActingAsOption": ["src/modules/connected-agents/components/ActingAsRow.tsx"],
+    "ActingAsRow": ["src/modules/connected-agents/components/ActingAsRow.tsx"],
     "AddContact": ["src/screens/Messages.tsx"],
     "AddProfile": ["src/modules/vrc/screens/MyProfiles.tsx"],
     "AgentActivity": ["src/modules/trust-tasks/screens/VtaAgentSettings.ids.ts"],
@@ -40,7 +42,10 @@
     "AgentCatchingUp": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
     "AgentChips": ["src/modules/trust-tasks/screens/AgentChips.tsx"],
     "AgentCommunityHighlighted": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
-    "AgentContactCard": ["src/modules/connected-agents/components/AgentContactCard.tsx"],
+    "AgentContactCard": [
+      "src/modules/connected-agents/components/AgentContactCard.tsx",
+      "src/modules/vrc/screens/ListContacts.tsx"
+    ],
     "AgentContinueVetting": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
     "AgentCreateAddress": ["src/modules/trust-tasks/screens/VtaCreateAgent.ids.ts"],
     "AgentCreateAddressContinue": ["src/modules/trust-tasks/screens/VtaCreateAgent.ids.ts"],
@@ -1117,6 +1122,7 @@
     "MyQRShareLinkError": ["src/components/misc/QRScanner.tsx"],
     "MyQRShareLinkKeepOpen": ["src/components/misc/QRScanner.tsx"],
     "MyQRShareLinkNote": ["src/components/misc/QRScanner.tsx"],
+    "MyVtaRow": ["src/screens/Settings.tsx"],
     "NameInput": ["src/components/forms/WalletNameForm.tsx", "src/screens/RenameContact.tsx"],
     "NewMessageAddContact": ["src/screens/NewMessage.tsx"],
     "NewMessageContact": ["src/screens/NewMessage.tsx"],
