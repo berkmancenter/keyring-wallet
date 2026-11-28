@@ -17,6 +17,7 @@ import {
   setSharedConnectInviteEnabled,
   setAgentConnectEnabled,
   setHcpEnabled,
+  agentConnectAvailableInBuild,
   setTrustedApproversEnabled,
   setStateVerifiedApproversEnabled,
   setTrustTestStateEnabled,
@@ -1275,44 +1276,50 @@ const Developer: React.FC = () => {
             value={enableSharedConnectInvite}
           />
         </SectionRow>
-        <SectionRow
-          title={t('Developer.EnableAgentConnect')}
-          accessibilityLabel={t('Developer.EnableAgentConnect')}
-          testID={testIdWithKey('ToggleEnableAgentConnect')}
-          switchOn={enableAgentConnect}
-          showRowSeparator
-          // The row toggles too, as the shared-connect row above (iOS hides the Switch from automation).
-          onPress={toggleEnableAgentConnectSwitch}
-        >
-          <Switch
-            trackColor={{ false: ColorPalette.grayscale.lightGrey, true: ColorPalette.brand.primaryDisabled }}
-            thumbColor={enableAgentConnect ? ColorPalette.brand.primary : ColorPalette.grayscale.mediumGrey}
-            ios_backgroundColor={ColorPalette.grayscale.lightGrey}
-            onValueChange={toggleEnableAgentConnectSwitch}
-            value={enableAgentConnect}
-          />
-        </SectionRow>
-        <SectionRow
-          title={t('Developer.EnableHcp')}
-          accessibilityLabel={t('Developer.EnableHcp')}
-          testID={testIdWithKey('ToggleEnableHcp')}
-          // Shown off while agent connect is off, whatever was saved: bifold's isHcpEnabled() needs both.
-          switchOn={enableAgentConnect && enableHcp}
-          disabled={!enableAgentConnect}
-          showRowSeparator
-          onPress={toggleEnableHcpSwitch}
-        >
-          <Switch
-            trackColor={{ false: ColorPalette.grayscale.lightGrey, true: ColorPalette.brand.primaryDisabled }}
-            thumbColor={
-              enableAgentConnect && enableHcp ? ColorPalette.brand.primary : ColorPalette.grayscale.mediumGrey
-            }
-            ios_backgroundColor={ColorPalette.grayscale.lightGrey}
-            onValueChange={toggleEnableHcpSwitch}
-            value={enableAgentConnect && enableHcp}
-            disabled={!enableAgentConnect}
-          />
-        </SectionRow>
+        {/* Agent connect's switch rows only in a build that carries it (agentConnectBuild.ts): a store build shows
+            neither, so nothing on this screen can turn agent connect on there (decided 2026-11-28). */}
+        {agentConnectAvailableInBuild() ? (
+          <>
+            <SectionRow
+              title={t('Developer.EnableAgentConnect')}
+              accessibilityLabel={t('Developer.EnableAgentConnect')}
+              testID={testIdWithKey('ToggleEnableAgentConnect')}
+              switchOn={enableAgentConnect}
+              showRowSeparator
+              // The row toggles too, as the shared-connect row above (iOS hides the Switch from automation).
+              onPress={toggleEnableAgentConnectSwitch}
+            >
+              <Switch
+                trackColor={{ false: ColorPalette.grayscale.lightGrey, true: ColorPalette.brand.primaryDisabled }}
+                thumbColor={enableAgentConnect ? ColorPalette.brand.primary : ColorPalette.grayscale.mediumGrey}
+                ios_backgroundColor={ColorPalette.grayscale.lightGrey}
+                onValueChange={toggleEnableAgentConnectSwitch}
+                value={enableAgentConnect}
+              />
+            </SectionRow>
+            <SectionRow
+              title={t('Developer.EnableHcp')}
+              accessibilityLabel={t('Developer.EnableHcp')}
+              testID={testIdWithKey('ToggleEnableHcp')}
+              // Shown off while agent connect is off, whatever was saved: bifold's isHcpEnabled() needs both.
+              switchOn={enableAgentConnect && enableHcp}
+              disabled={!enableAgentConnect}
+              showRowSeparator
+              onPress={toggleEnableHcpSwitch}
+            >
+              <Switch
+                trackColor={{ false: ColorPalette.grayscale.lightGrey, true: ColorPalette.brand.primaryDisabled }}
+                thumbColor={
+                  enableAgentConnect && enableHcp ? ColorPalette.brand.primary : ColorPalette.grayscale.mediumGrey
+                }
+                ios_backgroundColor={ColorPalette.grayscale.lightGrey}
+                onValueChange={toggleEnableHcpSwitch}
+                value={enableAgentConnect && enableHcp}
+                disabled={!enableAgentConnect}
+              />
+            </SectionRow>
+          </>
+        ) : null}
         <SectionRow
           title={t('Developer.EnableTrustedApprovers')}
           accessibilityLabel={t('Developer.EnableTrustedApprovers')}
