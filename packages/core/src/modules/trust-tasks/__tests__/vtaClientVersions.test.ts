@@ -149,11 +149,12 @@ describe('reporting the version in use', () => {
 })
 
 describe('listAclChecked: the access list and whether it is only part of it', () => {
-  it('says partial for 0.1/0.2 truncated and for a 0.3 nextCursor; CONTROL: a whole list is not partial', async () => {
+  // Only the cases that hold whether or not listAclChecked follows a cursor (#1163 into main makes it page): a truncated
+  // page that names no cursor is partial either way, and a whole list is not. A page with a cursor is #1163's to test.
+  it('says partial for a truncated page with no cursor; CONTROL: a whole list is not partial', async () => {
     const entries = [{ subject: PHONE, role: 'admin' }]
     for (const [answer, partial] of [
       [{ entries, truncated: true }, true],
-      [{ entries, nextCursor: 'c2' }, true],
       [{ entries, truncated: false }, false],
       [{ entries }, false],
     ] as const) {
