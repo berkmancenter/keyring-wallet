@@ -24,6 +24,7 @@ import {
   useMemoryCounts,
   useRevokeDeps,
 } from '../../modules/connected-agents/ConnectedAgentsProvider'
+import { useAgentChatService } from '../../modules/connected-agents/chat/useAgentChat'
 import { MEMORY_COUNT_WARNING } from '../../modules/connected-agents/memories'
 import { TEMPORARY_GRANT_MS } from '../../modules/connected-agents/pairing'
 import { revokeAgentConnection } from '../../modules/connected-agents/revoke'
@@ -212,6 +213,8 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
   const { agent, refresh } = useAgentConnection(agentId)
   const actions = useAgentActions()
   const keepConnectedOffered = useKeepConnectedOffered(agentId)
+  // "Message" only while the chat service is mounted (fb-C4's AgentChatProvider): never a button to a chat that isn't.
+  const chat = useAgentChatService()
   const contextIds = useMemo(() => agent?.memories.map((m) => m.id) ?? [], [agent])
   const counted = useMemoryCounts(agentId, contextIds)
   const [sheet, setSheet] = useState<Sheet>()

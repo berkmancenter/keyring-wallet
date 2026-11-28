@@ -195,11 +195,16 @@ describe('ConnectedAgents words', () => {
       'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsProvider',
       'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsRoot',
       'modules/vrc/screens/ListContacts.tsx -> agentConnectFlag',
+      'navigators/MessageStack.tsx -> agentConnectFlag',
       'navigators/MyAgentStack.tsx -> ConnectedAgentsRoot',
       'navigators/MyAgentStack.tsx -> agentConnectFlag',
       'navigators/SettingStack.tsx -> agentConnectFlag',
       // Sorted by code unit, so an upper-case name comes before `agents/`.
+      'screens/Messages.tsx -> agentConnectFlag',
+      'screens/Messages.tsx -> chat/messageRows',
       'screens/Settings.tsx -> agentConnectFlag',
+      'screens/agents/AgentChatScreen.tsx -> chat/useAgentChat',
+      'screens/agents/AgentChatScreen.tsx -> screens/AgentChatView',
       'screens/agents/AgentDetailsScreen.tsx -> ConnectedAgentsProvider',
       'screens/agents/AgentDetailsScreen.tsx -> actionLine',
       'screens/agents/AgentDetailsScreen.tsx -> actions',
@@ -236,6 +241,7 @@ describe('ConnectedAgents words', () => {
       'container-api.ts',
       'container-impl.ts',
       'modules/vrc/screens/ListContacts.tsx',
+      'screens/Messages.tsx',
       'types/agent-contact-card.ts',
     ])
   })

@@ -77,12 +77,13 @@ const AgentScanCamera: React.FC<{ onLink: (link: string) => void }> = ({ onLink 
 }
 
 /** "Keep it connected" on the Connected screen: offered only when `useKeepConnectedOffered` says so (step 7.28). */
-const Connected: React.FC<{ agentId: string; name: string; until: string; onSeeDetails: () => void }> = ({
-  agentId,
-  name,
-  until,
-  onSeeDetails,
-}) => {
+const Connected: React.FC<{
+  agentId: string
+  name: string
+  until: string
+  onSeeDetails: () => void
+  onOpenChat: () => void
+}> = ({ agentId, name, until, onSeeDetails, onOpenChat }) => {
   const offered = useKeepConnectedOffered(agentId)
   const actions = useAgentActions()
   // Keep it connected's line, kept for this visit: it spends the control, and a re-read does not bring it back.
@@ -96,6 +97,7 @@ const Connected: React.FC<{ agentId: string; name: string; until: string; onSeeD
     <ConnectedView
       name={name}
       until={until}
+      onOpenChat={chat ? onOpenChat : undefined}
       onSeeDetails={onSeeDetails}
       onKeepConnected={offered ? keepConnected : undefined}
       keepConnectedLine={keepConnectedLine}
@@ -216,6 +218,9 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) =
           until={formatAgentTime(Date.parse(state.agent.expiresAt))}
           onSeeDetails={() =>
             navigation.replace(Screens.AgentDetails, { agentId: state.agent.agentDid, name: state.agent.name })
+          }
+          onOpenChat={() =>
+            navigation.replace(Screens.AgentChat, { agentId: state.agent.agentDid, name: state.agent.name })
           }
         />
       )
