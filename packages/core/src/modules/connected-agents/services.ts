@@ -13,6 +13,7 @@ import { getKeyed, putKeyed } from '../trust-tasks/module/keyedRecords'
 import { consentPendingOf, VTA_TASK, type VtaClient } from '../trust-tasks/module/VtaClient'
 import { type AgentContextSweepPorts, sweepAgentContexts } from './agentContextSweep'
 import { AgentActions, type RevokeEntryPort } from './actions'
+import { isAgentRoomsEnabled } from './agentRoomsFlag'
 import { type AnswersOthersPorts, setAnswersOthers } from './answersOthers'
 import { type AgentControl, type SettingsLocale } from './chat/control'
 import { ENVELOPE_TYPE } from './chat/envelope'
@@ -204,7 +205,11 @@ export function connectedAgentsServices(
   })
   const rooms: RoomAgentsPort = {
     add: (input) =>
-      control ? addAgentToRoom(roomPorts(control), input) : Promise.resolve({ ok: false, code: 'unreachable' }),
+      !isAgentRoomsEnabled()
+        ? Promise.resolve({ ok: false, code: 'notOffered' })
+        : control
+          ? addAgentToRoom(roomPorts(control), input)
+          : Promise.resolve({ ok: false, code: 'unreachable' }),
     communitySetting,
     personaContextOf,
   }
@@ -235,7 +240,10 @@ export function connectedAgentsServices(
     // `keepConnected` itself refuses an agent it is not offered for (`notOffered`).
     keepConnected: (agentId) => keepConnected(keepPorts, agentId),
     // fb-P1e: the record first, then the settings through the control's intent.
-    setAnswersOthers: (agentId, on) => setAnswersOthers(answersPorts(), agentId, on),
+    setAnswersOthers: (agentId, on) =>
+      isAgentRoomsEnabled()
+        ? setAnswersOthers(answersPorts(), agentId, on)
+        : Promise.resolve({ ok: false, code: 'notOffered' }),
   }
   // Step 7.10's revoke, for the routed container's own `revokeAgentConnection(deps, id)` (`useRevokeDeps`): the same
   // store and VTA calls the reconcile uses, so a revoke left `revoking` is the one the reconcile runs again. `tellAgent`
@@ -270,13 +278,15 @@ export function connectedAgentsServices(
     await step(() => reconcileAgents(revokeDeps))
     // The room adds a crash cut short (fb-P1c's repair, `settleRoomAdds`), right after `reconcileAgents`. Only with the
     // chat's control bound: it sends the offer, so without it the intents wait for the next reconcile.
+    // P1's steps run only with `isAgentRoomsEnabled()` (final review): nothing P1 is done with the switch off.
     const bound = control
-    if (bound) await step(() => settleRoomAdds(roomPorts(bound)))
-    // The control's repair (fb-C3's `resendPending`, its caller named in fb-P1e): every intent the carrier has not
-    // taken, settings, room offers, grants and revokes, is sent again. Its own step, after the room adds settle.
-    if (bound) await step(() => bound.resendPending())
-    // Then each active agent's settings against what its intent carried (fb-P1e): a change lost before its intent.
+    if (bound && isAgentRoomsEnabled()) await step(() => settleRoomAdds(roomPorts(bound)))
+    // Each active agent's settings against what its intent carried (fb-P1e): a change lost before its intent. Before
+    // the resend, so a locale change is one send, not the old locale's resend and then the new one.
     if (bound) await step(() => syncSettings(bound))
+    // The control's repair (fb-C3's `resendPending`, its caller named in fb-P1e): every intent the carrier has not
+    // taken, settings, room offers, grants and revokes, is sent again. Not P1's alone, so not behind its switch.
+    if (bound) await step(() => bound.resendPending())
     // Only with the HCP ports, which the root builds only with `isHcpEnabled()`: no HCP port, no HCP step.
     if (hcp) {
       await step(() =>
@@ -378,13 +388,16 @@ export function connectedAgentsServices(
    * no control yet) still reaches the agent. **Its callers:** `bindControl`, `setSettingsLocale` and the reconcile.
    */
   async function syncSettings(bound: BoundControl): Promise<void> {
+    // P1's: nothing is sent with the switch off (final review).
+    if (!isAgentRoomsEnabled()) return
     for (const record of await connections.list()) {
+      // An agent no longer active is never told, so it is not waiting either.
+      untold.delete(record.id)
       if (record.state !== 'active') continue
       const intent = await bound.intentFor(record.id, ENVELOPE_TYPE.settings)
       const needed = intent
         ? intent.payload.answersOthers !== record.answersOthers || intent.payload.locale !== locale
         : record.answersOthers
-      untold.delete(record.id)
       if (needed) await bound.sendSettings(record.id, { locale }).catch(() => undefined)
     }
   }

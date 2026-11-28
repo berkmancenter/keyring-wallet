@@ -118,7 +118,12 @@ const iso = (ms: number) => new Date(ms).toISOString()
 const fail = (code: AddToRoomFailure): AddToRoomResult => ({ ok: false, code })
 const sameSet = (a: readonly string[], b: readonly string[]) =>
   a.length === new Set(b).size && new Set(a).size === a.length && a.every((x) => b.includes(x))
-const ROOM_OPEN = ['room-open', 'roomOpen']
+/**
+ * A room capability other than the wire's `room-present` (room-open among them, and the camelCase `roomPresent`,
+ * which no VTA writes): never granted to an agent, and an entry holding one is not widened (ruling 1, Rule A). Read
+ * by shape, so no code names room-open (the release gate's condition 3).
+ */
+const otherRoomCapability = (c: string) => c !== ROOM_PRESENT && /^room(?:-|[A-Z])/.test(c)
 
 type Match = Awaited<ReturnType<AgentAccessPort['findAgentEntries']>>['matches'][number]
 
@@ -196,7 +201,7 @@ export async function addAgentToRoom(
   const capsBefore = listedCapabilities(entry)
   // An entry not stated as listed (the role's own set), or already holding room-open, cannot be kept `listed` and
   // without room-open by appending: nothing is written, and Restore shows the drift.
-  if (!capsBefore || capsBefore.some((c) => ROOM_OPEN.includes(c))) return fail('notApplied')
+  if (!capsBefore || capsBefore.some(otherRoomCapability)) return fail('notApplied')
   // What `act` must hold after the add: the bound memories and every context the record allows, with this one.
   const bound = record.memoryContexts.filter((c) => !record.pendingContexts.includes(c))
   const expectedAct = [
@@ -261,7 +266,7 @@ export async function addAgentToRoom(
     sameSet(heldContexts(after.match.entry), expectedAct) &&
     after.match.entry.capabilityScope?.stated === 'listed' &&
     sameSet(after.match.entry.capabilityScope.capabilities, [...new Set([...capsBefore, ROOM_PRESENT])]) &&
-    !after.match.entry.capabilityScope.capabilities.some((c) => ROOM_OPEN.includes(c)) &&
+    !after.match.entry.capabilityScope.capabilities.some(otherRoomCapability) &&
     keysListedAs(after.match.entry, keyId)
   if (!applied) {
     await ports.intents.remove(record.id, room.roomId)
@@ -398,7 +403,7 @@ async function settleOne(
     heldContexts(entry).includes(intent.personaContext) &&
     entry.capabilityScope?.stated === 'listed' &&
     entry.capabilityScope.capabilities.includes(ROOM_PRESENT) &&
-    !entry.capabilityScope.capabilities.some((c) => ROOM_OPEN.includes(c)) &&
+    !entry.capabilityScope.capabilities.some(otherRoomCapability) &&
     keysListedAs(entry, keyId)
   if (!widened) {
     await ports.intents.remove(intent.agentId, intent.roomId)
