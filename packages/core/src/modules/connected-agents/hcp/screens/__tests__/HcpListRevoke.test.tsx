@@ -77,6 +77,7 @@ describe('HcpNoticeLine', () => {
       icons: tree.UNSAFE_queryAllByType(Icon).map((icon) => icon.props.name),
       spinners: tree.UNSAFE_queryAllByType(ActivityIndicator).length,
       box: { borderWidth: box.borderWidth, backgroundColor: box.backgroundColor, borderColor: box.borderColor },
+      direction: box.flexDirection,
       color: StyleSheet.flatten(tree.getByText(words).props.style).color,
     }
   }
@@ -86,6 +87,9 @@ describe('HcpNoticeLine', () => {
       icons: [],
       spinners: 0,
       box: { borderWidth: undefined, backgroundColor: undefined, borderColor: undefined },
+      // Still a row, so the words' flex: 1 spans the width and not the height (a column inside the list's ScrollView
+      // would give them no height).
+      direction: 'row',
       color: AGENT_COLORS.muted,
     })
   })
@@ -125,13 +129,8 @@ describe('HcpNoticeLine', () => {
     expect(seen.box.borderWidth).toBe(1.5)
   })
 
-  it('the icon map names every settled notice, with no icon for nothing disclosed', () => {
-    expect(HCP_NOTICE_ICONS).toEqual({
-      RevokeTold: 'check',
-      RevokeNotTold: 'alert-outline',
-      RevokeNothingDisclosed: undefined,
-    })
-    expect(Object.keys(HCP_NOTICE_ICONS).sort()).toEqual(['RevokeNotTold', 'RevokeNothingDisclosed', 'RevokeTold'])
+  // The icons drawn are asserted by rendering, above; this is the type half: the map has no catch-all.
+  it('an icon map that leaves out a settled notice does not type-check', () => {
     // A map that leaves a settled key out is a type error (checked by the tsc ratchet), so a new variant cannot
     // inherit a tick through a catch-all.
     // @ts-expect-error RevokeNothingDisclosed is missing

@@ -18,8 +18,9 @@ type Tone = { bg: string; border: string; text: string }
 // warning sign. The colour and the mark only repeat the words. "Revoked." alone (nothing was disclosed, so no one is
 // left to tell) is not in the frame and is not a notice: it is bare text in the muted colour, with no box, no border
 // and no mark, so that it does not read as one of the three notices.
-// Both maps are typed over every key, so a new notice variant is a type error here, never an inherited tick.
-const TONES: { [K in NoticeKey]: Tone | undefined } = {
+// Both maps are typed over every key, so a new notice variant is a type error here, never an inherited tick; only
+// "Revoked." alone may go without a tone.
+const TONES: { [K in NoticeKey]: K extends 'RevokeNothingDisclosed' ? undefined : Tone } = {
   RevokeTelling: { bg: '#F3EBF3', border: AGENT_COLORS.primary, text: AGENT_COLORS.text },
   RevokeTold: { bg: '#EEF6EA', border: '#7FB27A', text: '#1F4A1A' },
   RevokeNotTold: { bg: '#FFF6E5', border: '#F2C66D', text: AGENT_COLORS.warnText },
@@ -43,6 +44,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
+  // No box, but the same row, so the text's flex: 1 still spans the width rather than the height (inside a ScrollView a
+  // column would give it no height).
+  bare: { flexDirection: 'row' },
   text: { flex: 1, fontFamily: 'SourceSans3-Bold', fontSize: 17, lineHeight: 23 },
 })
 
@@ -71,7 +75,7 @@ const HcpNoticeLine: React.FC<HcpNoticeLineProps> = ({ line, formatTime }) => {
   const color = tone ? tone.text : AGENT_COLORS.muted
   return (
     <View
-      style={tone ? [styles.box, { backgroundColor: tone.bg, borderColor: tone.border }] : undefined}
+      style={tone ? [styles.box, { backgroundColor: tone.bg, borderColor: tone.border }] : styles.bare}
       accessible
       accessibilityLabel={text}
       testID={testIdWithKey('HcpNoticeLine')}
