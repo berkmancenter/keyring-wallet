@@ -3,7 +3,7 @@
  * token, the status chip, the memory picker and the memory-access notice; and the ConnectedAgents.* words in en, fr
  * and pt-br, with the proposals the plan does not have yet listed in PROPOSED_COPY.
  */
-import { fireEvent, render, waitFor } from '@testing-library/react-native'
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import { readdirSync, readFileSync, statSync } from 'fs'
 import path from 'path'
 import React from 'react'
@@ -186,12 +186,51 @@ describe('ConnectedAgents words', () => {
     )
     expect(reaches.sort()).toEqual([
       'container-impl.ts -> components/AgentContactCard',
+      // The build setting (agentConnectBuild.ts), exported for the Developer screen to hide the switch rows: a switch,
+      // like agentConnectFlag, with no words.
+      'index.ts -> agentConnectBuild',
+      'modules/rooms/roomLinks.ts -> agentConnectFlag',
       'modules/trust-tasks/module/triggerLink.ts -> agentConnectFlag',
+      'modules/trust-tasks/module/vtiLinks.ts -> agentConnectFlag',
+      'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsProvider',
+      'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsRoot',
+      'modules/vrc/screens/ListContacts.tsx -> agentConnectFlag',
+      'navigators/MyAgentStack.tsx -> ConnectedAgentsRoot',
+      'navigators/MyAgentStack.tsx -> agentConnectFlag',
+      'navigators/SettingStack.tsx -> agentConnectFlag',
+      // Sorted by code unit, so an upper-case name comes before `agents/`.
+      'screens/Settings.tsx -> agentConnectFlag',
+      'screens/agents/AgentDetailsScreen.tsx -> ConnectedAgentsProvider',
+      'screens/agents/AgentDetailsScreen.tsx -> memories',
+      'screens/agents/AgentDetailsScreen.tsx -> pairing',
+      'screens/agents/AgentDetailsScreen.tsx -> revoke',
+      'screens/agents/AgentDetailsScreen.tsx -> screens/AgentDetailsView',
+      'screens/agents/AgentDetailsScreen.tsx -> screens/ApproveView',
+      'screens/agents/AgentDetailsScreen.tsx -> screens/ChangeMemoriesView',
+      'screens/agents/AgentDetailsScreen.tsx -> screens/RevokeAgentSheet',
+      'screens/agents/AgentMemoriesScreen.tsx -> ConnectedAgentsProvider',
+      'screens/agents/AgentMemoriesScreen.tsx -> screens/DeleteMemorySheet',
+      'screens/agents/AgentMemoriesScreen.tsx -> screens/MemoriesListView',
+      'screens/agents/AiAgentsScreen.tsx -> ConnectedAgentsProvider',
+      'screens/agents/AiAgentsScreen.tsx -> screens/AgentListView',
+      'screens/agents/ConnectAgentScreen.tsx -> ConnectedAgentsProvider',
+      'screens/agents/ConnectAgentScreen.tsx -> pairing',
+      'screens/agents/ConnectAgentScreen.tsx -> screens/ApproveView',
+      'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectAgentForm',
+      'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectFailureView',
+      'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectNumberView',
+      'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectScanView',
+      'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectedView',
     ])
     const namesToken = files
       .filter((file) => readFileSync(file, 'utf8').includes('COMPONENT_AGENT_CONTACT_CARD'))
       .map((file) => path.relative(src, file))
-    expect(namesToken.sort()).toEqual(['container-api.ts', 'container-impl.ts', 'types/agent-contact-card.ts'])
+    expect(namesToken.sort()).toEqual([
+      'container-api.ts',
+      'container-impl.ts',
+      'modules/vrc/screens/ListContacts.tsx',
+      'types/agent-contact-card.ts',
+    ])
   })
 
   it('keeps the plan copy rules: no "instant", "encrypted", "private" or "no trace" (§6, §7.10)', () => {
@@ -353,6 +392,12 @@ describe('MemoryPicker', () => {
     expect(create.props.accessibilityState.disabled).toBe(true)
     fireEvent.changeText(tree.getByTestId(id('MemoryPickerName')), '  Housing ')
     fireEvent.press(tree.getByTestId(id('MemoryPickerCreate')))
+    // Settle the create's own promise inside act before looking: the picker closes the name field only after it
+    // resolves, and a bare waitFor (1 s by default) timed out once on a loaded CI runner (#1127, part 2/4).
+    expect(onCreate).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      await onCreate.mock.results[0].value
+    })
     await waitFor(() => expect(tree.queryByTestId(id('MemoryPickerName'))).toBeNull())
     expect(onCreate).toHaveBeenCalledWith('Housing')
     const housing = rows(tree).find((r) => r.props.accessibilityLabel === 'Housing')

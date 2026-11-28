@@ -4,8 +4,8 @@
  *
  * **Sending.** From Keyring's `chatDid` (`K_c`, `./chatIdentity.ts`), an authcrypt DIDComm v2 message to the agent's
  * current key (`agentDid`), wrapped in an **authcrypt** `routing/2.0/forward` with `next` = `K_a`, posted to **the
- * owner's own mediator** (P0, §3.5) over a {@link VtiMediatorSession} signed in as `chatDid` (`sendTo`, which
- * authcrypts the inner message and calls `forward`). The session packs every frame to the mediator with `chatDid`'s
+ * owner's own mediator** (P0, §3.5) over a {@link VtiMediatorSession} signed in as `chatDid` (`sendToSettled`,
+ * which authcrypts the inner message, forwards it and fences it: fb-P1a, #1118). The session packs every frame to the mediator with `chatDid`'s
  * key as sender, so an anoncrypt outer forward is never sent: the mailbox's configuration refuses one
  * (`block_anonymous_outer_envelope`, measured 400 `w.m.message.anonymous`, §2.4).
  *
@@ -16,11 +16,14 @@
  * which a restore of its store can roll back. A refused self-grant is {@link CarrierResult} `closedMediator`, and
  * nothing is sent.
  *
- * **Results.** Every send ends in one code, each with its own copy in §6: `sent`; `closedMediator` (403
- * `e.p.authorization.send` or `send_forwarded`, or the self-grant refused); `paced` (503 `e.p.limits.queue.peer`,
- * honouring `Retry-After`: until then a send is answered `paced` without touching the network, never retried at
- * once); `unreachable` (no mediator to send through, the sign-in failed, the agent has no account there yet, or the
- * transport failed), with its reason.
+ * **Results.** Every send ends in one code, each with its own copy in §6: `sent` (our mediator did not refuse the frame:
+ * fenced, or not refused within the session's bound; see {@link AgentChatCarrier.send}); `closedMediator` (403
+ * `e.p.authorization.send` or `send_forwarded`, or the self-grant refused); `refused` (any other refusal this carrier
+ * has no case for: a code or a status alone, never offered again); `paced` (503 `e.p.limits.queue.peer`, honouring
+ * `Retry-After`: until then a send is answered `paced` without touching the network, never retried at once);
+ * `unreachable` (no mediator to send through, the sign-in failed, the agent has no account there yet, the
+ * transport failed, or the session stopped before the send settled), with its reason. A refusal is decided on what the error carried, a status or the mediator's
+ * code, never on its words ({@link mediatorRefusalOf}); only an error carrying neither is `transport`.
  *
  * **Receiving.** {@link AgentChatCarrier.onMessage} delivers what arrives for a `chatDid` on its session. The handlers
  * are awaited before the session acknowledges the message, so a handler that throws leaves it queued at the mediator
@@ -32,10 +35,9 @@
  * a resend passes the same `id`: a send cannot be taken back, so its record goes first.
  *
  * **Not here.** `chatDid` is never announced to the agent (§11 Q7 is open), and nothing is signed as a chat or control
- * envelope (fb-C2). How a refusal reaches this carrier: `VtiMediatorSession` sends on its socket and, today, only logs
- * the mediator's problem-report about a forward, so a refused forward does not yet reject `sendTo`; the mapping below
- * reads a refusal from whatever the session rejects with (an HTTP status and `Retry-After`, or the mediator's code in a
- * problem-report's words), ready for the session change that surfaces them.
+ * envelope (fb-C2). How a refusal reaches this carrier: `VtiMediatorSession.sendToSettled` rejects with the mediator's
+ * problem-report words when our mediator refuses the forward (threaded to it by `pthid`), and the mapping below reads
+ * the refusal from them (an HTTP status and `Retry-After`, or the mediator's code in the words).
  *
  * **Who calls it (not wired here; fb-C1 writes no existing file).** One carrier per app is built beside the
  * connected-agents services (fb-W1's `ConnectedAgentsRoot`, or fb-C3 where it first sends), and closed with them.
@@ -55,6 +57,7 @@ import {
   resolveVtiMediator,
   vtiClientIdentityFromDid,
   type VtiClientIdentity,
+  type SettledSend,
   type VtiMediatorEndpoints,
   VtiMediatorSession,
 } from '../../trust-tasks/module/VtiMediatorTransport'
@@ -94,12 +97,32 @@ export type UnreachableReason =
   | 'signIn'
   /** 403 `e.p.delivery.refused`: the agent has no account at the mediator yet (§2.4); a later send may reach it. */
   | 'recipientUnknown'
-  /** The send or the self-grant failed without a refusal from the mediator (a closed socket, no answer in time). */
+  /**
+   * The send or the self-grant failed with an error carrying neither a status nor a mediator's code (a closed or
+   * refused socket, `ECONNREFUSED`, no answer in time). A refusal with a code this carrier has no case for is not
+   * this: it is `refused`.
+   */
   | 'transport'
+  /**
+   * The session stopped before the send settled (`sendToSettled`'s `stopped`): no evidence either way, least of all
+   * when the mediator closed the socket. Offered again; a resend keeps the message's `id`, so a copy that did arrive is
+   * dropped by the receiver's seen ids.
+   */
+  | 'unsettled'
 
 /** The outcome of one {@link AgentChatCarrier.send}; each has its own copy in §6, never a generic failure line. */
 export type CarrierResult =
-  | { result: 'sent'; id: string }
+  | {
+      result: 'sent'
+      id: string
+      /** How the session settled it: fenced by our mediator, or not refused within its bound. Never "delivered". */
+      settled: 'fenced' | 'notRefusedWithin'
+    }
+  | {
+      /** A refusal this carrier has no case for: a code, or a status alone. Not offered again. */
+      result: 'refused'
+      code?: string
+    }
   | {
       result: 'closedMediator'
       /** What refused: the self-grant, or the send itself. */
@@ -152,8 +175,12 @@ export type AgentChatHandler = (message: AgentChatInbound) => void | Promise<voi
 export interface ChatMediatorSession {
   start(): Promise<void>
   stop(): Promise<void>
-  /** Authcrypt `plaintext` to `peerDid` and forward it, authcrypted, through the mediator with `next` = `peerDid`. */
-  sendTo(peerDid: string, plaintext: DidCommV2PlaintextMessage): Promise<void>
+  /**
+   * Authcrypt `plaintext` to `peerDid`, forward it through the mediator with `next` = `peerDid`, and settle it:
+   * rejects with the mediator's words on its refusal, else answers how it ended (`fenced`, `notRefusedWithin`, or
+   * `stopped`).
+   */
+  sendToSettled(peerDid: string, plaintext: DidCommV2PlaintextMessage): Promise<SettledSend>
   /** A signed Trust Task document to the mediator itself; resolves with its answer, rejects with its refusal. */
   ask(document: Record<string, unknown>): Promise<DidCommV2PlaintextMessage>
 }
@@ -214,6 +241,17 @@ const CODE_PATTERNS: [string, RegExp][] = [
 
 const codeIn = (text: string): string | undefined => CODE_PATTERNS.find(([, pattern]) => pattern.test(text))?.[0]
 
+// A DIDComm problem code as a problem-report's words carry it: sorter `e` or `w`, scope `p` or `m`, then its
+// descriptors (`w.m.message.anonymous`). A socket's words never hold one ("connect ECONNREFUSED …: connection refused").
+const PROBLEM_CODE = /\b[ew]\.[pm](?:\.[a-z0-9_-]+)+/
+
+// The shape of a mediator's code in an error's `code`: dotted. A Node or fetch error's own code (`ECONNREFUSED`,
+// `ERR_SOCKET_CLOSED`, `UND_ERR_CONNECT_TIMEOUT`) never has a dot, and is the transport's, not the mediator's.
+const DOTTED_CODE = /^[a-z0-9_-]+(?:\.[a-z0-9_-]+)+$/i
+
+/** The mediator's code in an error's words: one this carrier knows (with or without its scope), else any problem code. */
+const mediatorCodeIn = (text: string): string | undefined => codeIn(text) ?? PROBLEM_CODE.exec(text)?.[0]
+
 const numberOf = (value: unknown): number | undefined => {
   const n = typeof value === 'string' ? Number(value.trim()) : value
   return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : undefined
@@ -221,8 +259,11 @@ const numberOf = (value: unknown): number | undefined => {
 
 /**
  * The mediator's refusal in what a session rejected with, if it carries one: an HTTP status (`status` or
- * `statusCode`), a code (`code`, or one of {@link MEDIATOR_CODES} in the message), and `Retry-After` in seconds
- * (`retryAfterSeconds`, `retryAfter`, or a `retry-after` header). Undefined for an error that says none of these.
+ * `statusCode`), a code (a dotted `code`, or a mediator's code in the message: one of {@link MEDIATOR_CODES} or any
+ * DIDComm problem code, as the session's "refused: <code> …" words carry it), and `Retry-After` in seconds
+ * (`retryAfterSeconds`, `retryAfter`, or a `retry-after` header). Undefined for an error that carries neither a status
+ * nor a code: that, and only that, is a transport failure. The words alone never make a refusal ("connection
+ * refused" is a closed socket), and a Node error's own `code` (`ECONNREFUSED`) is not the mediator's.
  */
 export function mediatorRefusalOf(error: unknown): MediatorRefusal | undefined {
   if (!error || typeof error !== 'object') return undefined
@@ -237,7 +278,9 @@ export function mediatorRefusalOf(error: unknown): MediatorRefusal | undefined {
   }
   const status = numberOf(e.status) ?? numberOf(e.statusCode)
   const message = typeof e.message === 'string' ? e.message : ''
-  const code = (typeof e.code === 'string' ? (codeIn(e.code) ?? e.code) : undefined) ?? codeIn(message)
+  const fieldCode =
+    typeof e.code === 'string' ? (codeIn(e.code) ?? (DOTTED_CODE.test(e.code) ? e.code : undefined)) : undefined
+  const code = fieldCode ?? mediatorCodeIn(message)
   const headers = e.headers as { get?: (name: string) => unknown } | Record<string, unknown> | undefined
   const header =
     headers && typeof (headers as { get?: unknown }).get === 'function'
@@ -248,8 +291,13 @@ export function mediatorRefusalOf(error: unknown): MediatorRefusal | undefined {
   return { status, code, retryAfterSeconds }
 }
 
+/** `refusal`'s code for a {@link CarrierResult}: the mediator's own, else its HTTP status. */
+const refusalCode = (refusal: MediatorRefusal): string | undefined =>
+  refusal.code ?? (refusal.status === undefined ? undefined : `http ${refusal.status}`)
+
 type Classified =
   | { result: 'closedMediator'; code?: string; lostGrant: boolean }
+  | { result: 'refused'; code?: string }
   | { result: 'paced'; retryAfterSeconds: number }
   | { result: 'unreachable'; reason: UnreachableReason }
 
@@ -266,10 +314,12 @@ export function classifySendFailure(error: unknown): Classified {
     // The forwarding right is gone (a mediator's store rolled back): the next session asks for it again.
     return { result: 'closedMediator', code, lostGrant: true }
   }
-  if (code === MEDIATOR_CODES.send || (status === 403 && code === undefined)) {
-    return { result: 'closedMediator', code: code ?? (status === 403 ? 'http 403' : undefined), lostGrant: false }
-  }
-  return { result: 'unreachable', reason: 'transport' }
+  // 403 `e.p.authorization.send`: the mediator does not let this phone send, which is what `closedMediator`'s words say.
+  if (code === MEDIATOR_CODES.send) return { result: 'closedMediator', code, lostGrant: false }
+  // Every other refusal: a code this carrier has no case for (400 `w.m.message.anonymous`, a 403 with a new code) or a
+  // status alone (401 "Missing credentials"). `closedMediator`'s words would be false for it, so it is `refused`; the
+  // mediator said no, and a refusal spends the action, so it is never `transport`: only an error that carried neither is.
+  return { result: 'refused', code: refusalCode(refusal) }
 }
 
 /** One signed-in session for one `chatDid` at one mediator. */
@@ -282,8 +332,6 @@ type Line = {
 }
 
 type SelfGrantOutcome = { granted: true } | { granted: false; refused: boolean; code?: string; detail?: string }
-
-const isRefusalWords = (message: string): boolean => /\brefused\b/.test(message) || codeIn(message) !== undefined
 
 /**
  * The carrier for every agent chat on this phone. One session per `chatDid` and mediator, opened on the first send or
@@ -307,6 +355,11 @@ export class AgentChatCarrier {
    * Send `plaintext` to `record`'s agent. Makes the chat identity first if the record has none (never announcing it,
    * §11 Q7), signs in, self-grants once per session, then sends. Never throws for a mediator's refusal or a transport
    * failure: each is a {@link CarrierResult}. Throws only when the record is gone (`AgentChatRecordMissing`).
+   *
+   * **`sent` means our mediator did not refuse the frame, not that the agent has the message or will get it.** Record
+   * it as sent, never as delivered. `settled` says how: `fenced` (our mediator took it: a status-request after it was
+   * answered with no refusal before) or `notRefusedWithin` (the session's bound passed with no refusal on a live
+   * socket). A session that stopped before either is `unreachable`/`unsettled` and offered again (ac's mapping, #1118).
    */
   public async send(record: AgentConnection, plaintext: AgentChatPlaintext): Promise<CarrierResult> {
     const { chatDid } = await ensureChatIdentity(this.deps.store, record, this.deps.kms)
@@ -337,8 +390,14 @@ export class AgentChatCarrier {
       to: [record.agentDid],
     }
     try {
-      await line.session.sendTo(record.agentDid, message)
-      return { result: 'sent', id }
+      const settled = await line.session.sendToSettled(record.agentDid, message)
+      if (settled.settled === 'stopped')
+        return {
+          result: 'unreachable',
+          reason: 'unsettled',
+          detail: `the session stopped ${settled.afterMs} ms after the send`,
+        }
+      return { result: 'sent', id, settled: settled.settled }
     } catch (error) {
       const outcome = classifySendFailure(error)
       this.deps.agent.config.logger.info(
@@ -353,6 +412,7 @@ export class AgentChatCarrier {
         if (outcome.lostGrant) line.grant = undefined
         return { result: 'closedMediator', refused: 'send', code: outcome.code }
       }
+      if (outcome.result === 'refused') return { result: 'refused', code: outcome.code }
       return { result: 'unreachable', reason: outcome.reason, detail: (error as Error)?.message }
     }
   }
@@ -456,7 +516,8 @@ export class AgentChatCarrier {
   /**
    * `messaging/account/update` with `acl.sendForwarded: true`, signed by `chatDid` for `authentication`, naming the
    * account by the sha256 of `chatDid`. Granted only when the answer shows the right on (the mailbox's own reading,
-   * `walletMailbox.ts`); any other answer, and the mediator's refusal, is refused; no answer is a transport failure.
+   * `walletMailbox.ts`); any other answer, and the mediator's refusal (a rejection carrying a status or a code,
+   * {@link mediatorRefusalOf}), is refused; a rejection carrying neither (no answer, a closed socket) is transport.
    */
   private async askSelfGrant(line: Line): Promise<SelfGrantOutcome> {
     const document = {
@@ -475,12 +536,11 @@ export class AgentChatCarrier {
         : await signDocumentProof(this.deps.agent, document, line.chatDid, { proofPurpose: 'authentication' })
       answer = await line.session.ask(signed)
     } catch (error) {
-      const message = (error as Error)?.message ?? String(error)
+      // Refused only on what the error carried (a status or the mediator's code), never on its words: "connect
+      // ECONNREFUSED …: connection refused" is a closed socket, and spends nothing.
       const refusal = mediatorRefusalOf(error)
-      if (refusal?.code || refusal?.status === 403 || isRefusalWords(message)) {
-        return { granted: false, refused: true, code: refusal?.code ?? codeIn(message) }
-      }
-      return { granted: false, refused: false, detail: message }
+      if (refusal) return { granted: false, refused: true, code: refusalCode(refusal) }
+      return { granted: false, refused: false, detail: (error as Error)?.message ?? String(error) }
     }
     const body = (answer.body ?? {}) as { type?: unknown; payload?: unknown }
     const payload = body.payload as

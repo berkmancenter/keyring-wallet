@@ -5,6 +5,7 @@ import { memoryGenericRecords } from '../../../../../__tests__/modules/vrc/fixtu
 import {
   VtiMediatorSession,
   type VtiClientIdentity,
+  type SettledSend,
   type VtiMediatorEndpoints,
 } from '../../../trust-tasks/module/VtiMediatorTransport'
 import { mailboxAccountKey, MEDIATOR_ACCOUNT_UPDATE } from '../../../trust-tasks/module/walletMailbox'
@@ -69,9 +70,11 @@ function fakeSession() {
       asked.push(document)
       return grantedAnswer()
     }),
-    sendTo: jest.fn(async (peer: string, plaintext: DidCommV2PlaintextMessage) => {
+    // `sendToSettled` (#1118): fenced unless a test sets otherwise; a refusal rejects with the mediator's words.
+    sendToSettled: jest.fn(async (peer: string, plaintext: DidCommV2PlaintextMessage): Promise<SettledSend> => {
       calls.push('sendTo')
       sent.push({ peer, plaintext })
+      return { id: 'urn:uuid:forward', settled: 'fenced' }
     }),
   }
   return { session, calls, sent, asked }
@@ -139,7 +142,7 @@ describe('sending (§3.5)', () => {
 
     const result = await carrier.send(record, text('hello'))
 
-    expect(result).toEqual({ result: 'sent', id: expect.stringMatching(/^urn:uuid:/) })
+    expect(result).toEqual({ result: 'sent', id: expect.stringMatching(/^urn:uuid:/), settled: 'fenced' })
     const chatDid = (await store.get(record.id))?.chatDid
     expect(chatDid).toBe('did:key:z6MkChat1')
     expect(makeSession.mock.calls[0][1].did).toBe(chatDid)
@@ -246,13 +249,13 @@ describe('the closed mediator (§2.4, §2.5)', () => {
     expect(await carrier.send(record, text('x'))).toMatchObject({ result: 'unreachable', reason: 'transport' })
     expect(await carrier.send(record, text('y'))).toMatchObject({ result: 'sent' })
     expect(fake.session.ask).toHaveBeenCalledTimes(2)
-    expect(fake.session.sendTo).toHaveBeenCalledTimes(1)
+    expect(fake.session.sendToSettled).toHaveBeenCalledTimes(1)
   })
 
   it('HTTP 403 e.p.authorization.send is closedMediator', async () => {
     const { carrier, store, fake } = setup()
     const record = await connected(store)
-    fake.session.sendTo.mockRejectedValueOnce(new MediatorRefusalError('refused', 403, 'e.p.authorization.send'))
+    fake.session.sendToSettled.mockRejectedValueOnce(new MediatorRefusalError('refused', 403, 'e.p.authorization.send'))
     expect(await carrier.send(record, text('x'))).toEqual({
       result: 'closedMediator',
       refused: 'send',
@@ -263,7 +266,7 @@ describe('the closed mediator (§2.4, §2.5)', () => {
   it('HTTP 403 e.p.authorization.send_forwarded is closedMediator, and the next send asks for the grant again', async () => {
     const { carrier, store, fake } = setup()
     const record = await connected(store)
-    fake.session.sendTo.mockRejectedValueOnce(
+    fake.session.sendToSettled.mockRejectedValueOnce(
       new MediatorRefusalError('refused', 403, 'e.p.authorization.send_forwarded')
     )
 
@@ -274,16 +277,128 @@ describe('the closed mediator (§2.4, §2.5)', () => {
     expect(await carrier.send(record, text('y'))).toMatchObject({ result: 'sent' })
     // The refused send is not in `calls`: its implementation was replaced for that one call.
     expect(fake.calls).toEqual(['start', 'ask', 'ask', 'sendTo'])
-    expect(fake.session.sendTo).toHaveBeenCalledTimes(2)
+    expect(fake.session.sendToSettled).toHaveBeenCalledTimes(2)
   })
 
   it('the refusal read from a problem-report’s words maps the same way', async () => {
     const { carrier, store, fake } = setup()
     const record = await connected(store)
-    fake.session.sendTo.mockRejectedValueOnce(
+    fake.session.sendToSettled.mockRejectedValueOnce(
       new Error('mediator refused: e.p.authorization.send — not allowed (thread abc)')
     )
     expect(await carrier.send(record, text('x'))).toMatchObject({ result: 'closedMediator', refused: 'send' })
+  })
+
+  it.each([
+    [
+      '400 w.m.message.anonymous (the refusal the authcrypt outer forward exists to avoid)',
+      new MediatorRefusalError('anonymous', 400, 'w.m.message.anonymous'),
+      'w.m.message.anonymous',
+    ],
+    ['401 Missing credentials (a status alone)', new MediatorRefusalError('Missing credentials', 401), 'http 401'],
+    [
+      'a 403 with a code this carrier has no case for',
+      new MediatorRefusalError('refused', 403, 'e.p.authorization.something_new'),
+      'e.p.authorization.something_new',
+    ],
+    [
+      'a problem-report’s words with a code this carrier has no case for',
+      new Error('[TrustTasks:VtiMediator] mediator refused: w.m.message.anonymous — anonymous (thread abc)'),
+      'w.m.message.anonymous',
+    ],
+  ])('an unrecognised refusal, %s, is refused (not closedMediator) and spends the action', async (_, error, code) => {
+    const { carrier, store, fake } = setup()
+    const record = await connected(store)
+    fake.session.sendToSettled.mockRejectedValueOnce(error)
+
+    const result = await carrier.send(record, text('x'))
+    // fb-P1a: closedMediator's words ("Your mediator doesn't allow this phone") would be false for an unknown refusal.
+    expect(result).toEqual({ result: 'refused', code })
+    expect(sendOfferedAgain(result)).toBe(false)
+  })
+
+  it('a send the session settled without a fence is sent, notRefusedWithin', async () => {
+    const { carrier, store, fake } = setup()
+    const record = await connected(store)
+    fake.session.sendToSettled.mockResolvedValueOnce({ id: 'urn:uuid:f', settled: 'notRefusedWithin', withinMs: 5000 })
+    expect(await carrier.send(record, text('x'))).toMatchObject({ result: 'sent', settled: 'notRefusedWithin' })
+  })
+
+  it('a session that stopped before the send settled is unreachable (unsettled) and offered again', async () => {
+    const { carrier, store, fake } = setup()
+    const record = await connected(store)
+    fake.session.sendToSettled.mockResolvedValueOnce({ id: 'urn:uuid:f', settled: 'stopped', afterMs: 120 })
+    const result = await carrier.send(record, text('x'))
+    expect(result).toMatchObject({ result: 'unreachable', reason: 'unsettled' })
+    expect(sendOfferedAgain(result)).toBe(true)
+  })
+
+  it('CONTROL: a session that fenced the send is sent and not offered again', async () => {
+    const { carrier, store } = setup()
+    const record = await connected(store)
+    const result = await carrier.send(record, text('x'))
+    expect(result).toMatchObject({ result: 'sent', settled: 'fenced' })
+    expect(sendOfferedAgain(result)).toBe(false)
+  })
+
+  it('a self-grant refused with a code this carrier has no case for is closedMediator, and nothing is sent', async () => {
+    const { carrier, store, fake } = setup()
+    const record = await connected(store)
+    fake.session.ask.mockRejectedValueOnce(
+      new Error('[TrustTasks:VtiMediator] mediator refused: e.p.authorization.unknown — no (thread x)')
+    )
+
+    const result = await carrier.send(record, text('x'))
+    expect(result).toEqual({ result: 'closedMediator', refused: 'selfGrant', code: 'e.p.authorization.unknown' })
+    expect(sendOfferedAgain(result)).toBe(false)
+    expect(fake.sent).toHaveLength(0)
+  })
+})
+
+describe('a connection refused is transport, not a refusal (ECONNREFUSED)', () => {
+  const econnrefused = () =>
+    Object.assign(new Error('connect ECONNREFUSED 10.0.2.2:3010: connection refused'), {
+      code: 'ECONNREFUSED',
+      errno: -111,
+      syscall: 'connect',
+    })
+
+  it('a self-grant whose ask fails with ECONNREFUSED is unreachable (transport), offered again, and asked again', async () => {
+    const { carrier, store, fake } = setup()
+    const record = await connected(store)
+    fake.session.ask.mockRejectedValueOnce(econnrefused())
+
+    const result = await carrier.send(record, text('x'))
+    expect(result).toMatchObject({ result: 'unreachable', reason: 'transport' })
+    expect(sendOfferedAgain(result)).toBe(true)
+    expect(await carrier.send(record, text('y'))).toMatchObject({ result: 'sent' })
+    expect(fake.session.ask).toHaveBeenCalledTimes(2)
+  })
+
+  it('control: the mediator’s own refusal of the self-grant, in the session’s words, is closedMediator', async () => {
+    const { carrier, store, fake } = setup()
+    const record = await connected(store)
+    fake.session.ask.mockRejectedValueOnce(
+      new Error('[TrustTasks:VtiMediator] mediator refused: e.p.authorization.send_forwarded — no (thread x)')
+    )
+    expect(await carrier.send(record, text('x'))).toEqual({
+      result: 'closedMediator',
+      refused: 'selfGrant',
+      code: 'e.p.authorization.send_forwarded',
+    })
+  })
+
+  it('a send that fails with ECONNREFUSED (its words, or a Node error’s own code) is unreachable (transport)', async () => {
+    const { carrier, store, fake } = setup()
+    const record = await connected(store)
+    fake.session.sendToSettled.mockRejectedValueOnce(econnrefused())
+    const result = await carrier.send(record, text('x'))
+    expect(result).toMatchObject({ result: 'unreachable', reason: 'transport' })
+    expect(sendOfferedAgain(result)).toBe(true)
+
+    expect(mediatorRefusalOf(econnrefused())).toBeUndefined()
+    expect(mediatorRefusalOf(new Error('connect ECONNREFUSED 10.0.2.2:3010: connection refused'))).toBeUndefined()
+    expect(mediatorRefusalOf(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }))).toBeUndefined()
   })
 })
 
@@ -291,14 +406,16 @@ describe('pacing (§3.5: 503 e.p.limits.queue.peer)', () => {
   it('a 503 waits its Retry-After: sends before then are paced without touching the network, never retried at once', async () => {
     const { carrier, store, fake, advance } = setup()
     const record = await connected(store)
-    fake.session.sendTo.mockRejectedValueOnce(new MediatorRefusalError('queue full', 503, 'e.p.limits.queue.peer', 30))
+    fake.session.sendToSettled.mockRejectedValueOnce(
+      new MediatorRefusalError('queue full', 503, 'e.p.limits.queue.peer', 30)
+    )
 
     expect(await carrier.send(record, text('51st'))).toEqual({
       result: 'paced',
       retryAt: FIXTURE_NOW + 30_000,
       retryAfterMs: 30_000,
     })
-    expect(fake.session.sendTo).toHaveBeenCalledTimes(1)
+    expect(fake.session.sendToSettled).toHaveBeenCalledTimes(1)
 
     advance(10_000)
     expect(await carrier.send(record, text('too soon'))).toEqual({
@@ -306,25 +423,27 @@ describe('pacing (§3.5: 503 e.p.limits.queue.peer)', () => {
       retryAt: FIXTURE_NOW + 30_000,
       retryAfterMs: 20_000,
     })
-    expect(fake.session.sendTo).toHaveBeenCalledTimes(1)
+    expect(fake.session.sendToSettled).toHaveBeenCalledTimes(1)
 
     advance(20_000)
     expect(await carrier.send(record, text('now'))).toMatchObject({ result: 'sent' })
-    expect(fake.session.sendTo).toHaveBeenCalledTimes(2)
+    expect(fake.session.sendToSettled).toHaveBeenCalledTimes(2)
   })
 
   it('a Retry-After in a response header is honoured', async () => {
     const { carrier, store, fake } = setup()
     const record = await connected(store)
     const error = Object.assign(new Error('503'), { status: 503, headers: { 'retry-after': '45' } })
-    fake.session.sendTo.mockRejectedValueOnce(error)
+    fake.session.sendToSettled.mockRejectedValueOnce(error)
     expect(await carrier.send(record, text('x'))).toMatchObject({ result: 'paced', retryAfterMs: 45_000 })
   })
 
   it(`a 503 with no Retry-After waits ${DEFAULT_RETRY_AFTER_SECONDS} s`, async () => {
     const { carrier, store, fake } = setup()
     const record = await connected(store)
-    fake.session.sendTo.mockRejectedValueOnce(new MediatorRefusalError('queue full', 503, 'e.p.limits.queue.peer'))
+    fake.session.sendToSettled.mockRejectedValueOnce(
+      new MediatorRefusalError('queue full', 503, 'e.p.limits.queue.peer')
+    )
     expect(await carrier.send(record, text('x'))).toMatchObject({
       result: 'paced',
       retryAfterMs: DEFAULT_RETRY_AFTER_SECONDS * 1000,
@@ -335,7 +454,9 @@ describe('pacing (§3.5: 503 e.p.limits.queue.peer)', () => {
     const { carrier, store, fake } = setup()
     const one = await connected(store)
     const two = await connected(store, { id: 'did:key:z6MkOtherAgent' })
-    fake.session.sendTo.mockRejectedValueOnce(new MediatorRefusalError('queue full', 503, 'e.p.limits.queue.peer', 30))
+    fake.session.sendToSettled.mockRejectedValueOnce(
+      new MediatorRefusalError('queue full', 503, 'e.p.limits.queue.peer', 30)
+    )
     expect(await carrier.send(one, text('x'))).toMatchObject({ result: 'paced' })
     expect(await carrier.send(two, text('y'))).toMatchObject({ result: 'sent' })
   })
@@ -345,14 +466,14 @@ describe('unreachable', () => {
   it('403 e.p.delivery.refused (the agent has no account there yet) is unreachable, recipientUnknown', async () => {
     const { carrier, store, fake } = setup()
     const record = await connected(store)
-    fake.session.sendTo.mockRejectedValueOnce(new MediatorRefusalError('refused', 403, 'e.p.delivery.refused'))
+    fake.session.sendToSettled.mockRejectedValueOnce(new MediatorRefusalError('refused', 403, 'e.p.delivery.refused'))
     expect(await carrier.send(record, text('x'))).toMatchObject({ result: 'unreachable', reason: 'recipientUnknown' })
   })
 
   it('a closed socket is unreachable, transport', async () => {
     const { carrier, store, fake } = setup()
     const record = await connected(store)
-    fake.session.sendTo.mockRejectedValueOnce(new Error('socket closed while the message was packed'))
+    fake.session.sendToSettled.mockRejectedValueOnce(new Error('socket closed while the message was packed'))
     expect(await carrier.send(record, text('x'))).toMatchObject({ result: 'unreachable', reason: 'transport' })
   })
 })
@@ -364,7 +485,9 @@ describe('a refusal spends the action', () => {
     expect(sendOfferedAgain({ result: 'closedMediator', refused: 'send' })).toBe(false)
     expect(sendOfferedAgain({ result: 'closedMediator', refused: 'selfGrant' })).toBe(false)
     expect(sendOfferedAgain({ result: 'paced', retryAt: 1, retryAfterMs: 1 })).toBe(false)
-    expect(sendOfferedAgain({ result: 'sent', id: 'urn:uuid:x' })).toBe(false)
+    expect(sendOfferedAgain({ result: 'sent', id: 'urn:uuid:x', settled: 'fenced' })).toBe(false)
+    expect(sendOfferedAgain({ result: 'refused', code: 'w.m.message.anonymous' })).toBe(false)
+    expect(sendOfferedAgain({ result: 'unreachable', reason: 'unsettled' })).toBe(true)
   })
 })
 
@@ -490,10 +613,12 @@ describe('on the wire, through the real VtiMediatorSession', () => {
       },
     } as unknown as Agent
     const socket = { readyState: 1, send: jest.fn() }
+    let real: VtiMediatorSession | undefined
     const { carrier, store } = setup({
       agent,
       makeSession: (a, identity, mediator, onMessage) => {
         const session = new VtiMediatorSession(a, identity, mediator, { onMessage })
+        real = session
         const s = session as unknown as Record<string, unknown>
         s.start = async () => {
           s.socket = socket
@@ -505,10 +630,18 @@ describe('on the wire, through the real VtiMediatorSession', () => {
     })
     const record = await connected(store, { agentDid })
 
-    expect(await carrier.send(record, text('hello'))).toMatchObject({ result: 'sent' })
+    const sending = carrier.send(record, text('hello'))
+    // The forward, then the fence (#1118): the mediator answers the fence's status-request, as it does on the wire.
+    for (let i = 0; i < 50 && packs.length < 3; i++) await new Promise((r) => setImmediate(r))
+    const fence = packs[2]?.plaintext
+    expect(fence).toMatchObject({ type: 'https://didcomm.org/messagepickup/3.0/status-request', to: [MEDIATOR] })
+    await (real as unknown as { handleFrame(raw: string): Promise<void> }).handleFrame(
+      JSON.stringify({ type: 'https://didcomm.org/messagepickup/3.0/status', thid: fence.id, body: {} })
+    )
+    expect(await sending).toMatchObject({ result: 'sent', settled: 'fenced' })
 
     const chatDid = (await store.get(record.id))!.chatDid!
-    expect(packs).toHaveLength(2)
+    expect(packs).toHaveLength(3)
     const [inner, outer] = packs
     // Inner: from chatDid to K_a, authcrypt (a sender key and its skid).
     expect(inner.plaintext).toMatchObject({ from: chatDid, to: [agentDid], type: CHAT })
@@ -525,6 +658,8 @@ describe('on the wire, through the real VtiMediatorSession', () => {
     expect(outer.options.senderKey).toBeDefined()
     expect(outer.options.senderKeySkid).toBe(`${chatDid}#x25519`)
     expect(outer.options.recipientKey).toMatchObject({ keyId: mediatorEndpoints.kid })
-    expect(socket.send).toHaveBeenCalledTimes(1)
+    // The fence asks for this chat identity's own status, from it.
+    expect(fence).toMatchObject({ from: chatDid, body: { recipient_did: chatDid } })
+    expect(socket.send).toHaveBeenCalledTimes(2)
   })
 })

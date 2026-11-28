@@ -218,6 +218,16 @@ test("2.6, the cases: 14 of step 0.1; none can run at the pin; 0.84.0 and 0.87.0
   }
 });
 
+// VTI-Fig (vta 0.87.2), what the Farm runs from 2026-11-28: its cases are recorded beside the three versions above,
+// which this file's plan tables name, and are held to 0.87.0's.
+test("2.6, Fig: vta 0.87.2 records the same cases as 0.87.0, each with the same result", () => {
+  const fig = recorded("vta-cases-0.87.2");
+  assert.equal(fig.source.version, "0.87.2");
+  assert.match(fig.source.commit, /^bf35b6787/);
+  assert.deepEqual(Object.keys(fig.cases), Object.keys(cases["0.87.0"]));
+  for (const [name, result] of Object.entries(fig.cases)) assert.deepEqual(result, cases["0.87.0"][name], name);
+});
+
 test("no recorded case is a case that threw", () => {
   for (const version of VERSIONS) for (const [name, result] of Object.entries(cases[version])) assert.equal("error" in result, false, `${version} ${name}`);
   for (const [mode, set] of Object.entries({ open, mailbox, deny })) for (const [name, result] of Object.entries(set)) assert.equal("error" in result, false, `${mode} ${name}`);
