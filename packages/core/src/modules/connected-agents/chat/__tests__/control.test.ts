@@ -74,6 +74,7 @@ function setup(overrides: Partial<AgentControlDeps> = {}) {
   let answer: (plaintext: AgentChatPlaintext) => Promise<CarrierResult> = async (plaintext) => ({
     result: 'sent',
     id: plaintext.id!,
+    settled: 'fenced',
   })
   const carrier = {
     send: jest.fn(async (record: AgentConnection, plaintext: AgentChatPlaintext) => {
@@ -293,7 +294,7 @@ describe('the intent before an irreversible send', () => {
     let intentAtSend: unknown
     t.answerWith(async (plaintext) => {
       intentAtSend = await t.control.intentFor(t.record.id, ENVELOPE_TYPE.revoked)
-      return { result: 'sent', id: plaintext.id! }
+      return { result: 'sent', id: plaintext.id!, settled: 'fenced' as const }
     })
     await t.control.tellAgent({ id: t.record.id })
     const id = body(t.sent[0].plaintext).id
@@ -313,7 +314,7 @@ describe('the intent before an irreversible send', () => {
     // revokeAgentConnection moves on to revoked; the record is still there.
     await t.store.update(t.record.id, (r) => ({ ...r, state: 'revoked' }))
 
-    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id! }))
+    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
     t.advance(5 * MINUTE)
     expect(await t.control.resendPending()).toEqual({
       sent: [`${t.record.id} ${ENVELOPE_TYPE.revoked}`],
@@ -338,7 +339,7 @@ describe('the intent before an irreversible send', () => {
     expect(intent).toBeDefined()
     expect(intent).not.toHaveProperty('sentAt')
 
-    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id! }))
+    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
     expect((await t.control.resendPending()).sent).toEqual([`${t.record.id} ${ENVELOPE_TYPE.vdcGrant}`])
     expect(body(t.sent[1].plaintext).id).toBe(intent!.id)
   })
@@ -378,7 +379,7 @@ describe('the intent before an irreversible send', () => {
     await t.control.sendVdcGrant(record.id)
     const reissued = signedBy({ ...(record.vdcGrant as object), validFrom: '2026-11-27T00:00:00Z' }, 'x')
     await t.store.update(record.id, (r) => ({ ...r, vdcGrant: reissued as unknown as Record<string, unknown> }))
-    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id! }))
+    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
     await t.control.resendPending()
     const [first, current] = t.sent.map((s) => body(s.plaintext))
     expect(current.payload.vdc).toEqual(reissued)

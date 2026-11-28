@@ -15,9 +15,11 @@
  * - `sent`: at the mediator;
  * - `paced` (503 `e.p.limits.queue.peer`): waits for the `Retry-After` and is resent then, with the same envelope id,
  *   in order, and so is every message sent meanwhile;
- * - `refused` (`closedMediator`): the mediator refused it. A refusal spends the action (backlog 2's common rule):
+ * - `refused` (`closedMediator`, or the carrier's `refused`: a refusal with no case of its own, fb-P1a): the mediator
+ *   refused it. A refusal spends the action (backlog 2's common rule):
  *   it is never resent and {@link AgentChatService.retry} does not offer it;
- * - `notSent` (`unreachable`, or the send failed before the carrier): offered again through `retry`, same envelope id.
+ * - `notSent` (`unreachable`, including a session that stopped before the send settled, or the send failed before
+ *   the carrier): offered again through `retry`, same envelope id.
  * A `sending` message found at start (a crash between the record and the send) is resent, with its envelope id; a copy
  * the agent already had is `repeated` there and does nothing.
  *
@@ -364,7 +366,7 @@ export class AgentChatService {
           ? 'sent'
           : result.result === 'paced'
             ? 'paced'
-            : result.result === 'closedMediator'
+            : result.result === 'closedMediator' || result.result === 'refused'
               ? 'refused'
               : 'notSent'
     } catch (error) {

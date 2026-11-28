@@ -64,7 +64,7 @@ function setup() {
   const chatListeners = new Set<AgentChatListener>()
   const receiptListeners = new Set<ControlListener>()
   const calls: string[] = []
-  let answer: () => CarrierResult = () => ({ result: 'sent', id: 'x' })
+  let answer: () => CarrierResult = () => ({ result: 'sent', id: 'x', settled: 'fenced' })
   const sendEnvelope = jest.fn(
     async (_record: AgentConnection, _type: string, payload: Record<string, unknown>, options?: { id?: string }) => {
       // What is stored at the moment of the send.
@@ -192,6 +192,22 @@ describe('sending', () => {
     expect(t.events.byConnection().size).toBe(0)
   })
 
+  it("the carrier's own `refused` (a refusal with no case, fb-P1a) is refused too, and never offered again", async () => {
+    const t = await started(setup())
+    t.answerWith(() => ({ result: 'refused', code: 'w.m.message.anonymous' }))
+    const result = await t.service.send(t.record.id, 'hello')
+    expect(result).toMatchObject({ result: 'refused' })
+    const { eventId } = result as { eventId: string }
+    await expect(t.service.retry(t.record.id, eventId)).rejects.toThrow(/not a message to send again/)
+    expect(t.sendEnvelope).toHaveBeenCalledTimes(1)
+  })
+
+  it('CONTROL: a session that stopped before the send settled is notSent, and is offered again', async () => {
+    const t = await started(setup())
+    t.answerWith(() => ({ result: 'unreachable', reason: 'unsettled' }))
+    expect(await t.service.send(t.record.id, 'hello')).toMatchObject({ result: 'notSent' })
+  })
+
   it('a refused send (closed mediator) is refused, and is never offered again', async () => {
     const t = await started(setup())
     t.answerWith(() => ({ result: 'closedMediator', refused: 'send' }))
@@ -207,7 +223,7 @@ describe('sending', () => {
     t.answerWith(() => ({ result: 'unreachable', reason: 'transport' }))
     const first = await t.service.send(t.record.id, 'hello')
     expect(first).toMatchObject({ result: 'notSent' })
-    t.answerWith(() => ({ result: 'sent', id: 'x' }))
+    t.answerWith(() => ({ result: 'sent', id: 'x', settled: 'fenced' }))
     expect(await t.service.retry(t.record.id, (first as { eventId: string }).eventId)).toMatchObject({ result: 'sent' })
     const [a, b] = t.sendEnvelope.mock.calls
     expect(b[3]).toEqual(a[3])
@@ -282,7 +298,7 @@ describe('pacing (503 e.p.limits.queue.peer)', () => {
     expect(t.timers).toHaveLength(1)
     expect(t.timers[0].ms).toBe(30_000)
 
-    t.answerWith(() => ({ result: 'sent', id: 'x' }))
+    t.answerWith(() => ({ result: 'sent', id: 'x', settled: 'fenced' }))
     t.advance(30_000)
     await act(async () => {
       t.timers[0].run()
