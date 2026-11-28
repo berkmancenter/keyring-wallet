@@ -42,8 +42,8 @@ export interface Developer {
    */
   enableSharedConnectInvite: boolean
   /**
-   * Agent connect (docs/plans/agent-connect-plan.md): the AI agent screens, behind the developer switch. bifold's
-   * setAgentConnectEnabled; the stacks read it when they mount, so a change applies in full on the next launch.
+   * Agent connect (docs/plans/agent-connect-plan.md): the AI agent screens, behind the developer switch (bifold's
+   * agentConnectFlag.ts); the stacks read it when they mount, so a change applies in full on the next launch.
    */
   enableAgentConnect: boolean
   /**

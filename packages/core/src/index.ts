@@ -57,6 +57,8 @@ import { TourProvider } from './contexts/tour/tour-provider'
 import { useDeveloperMode } from './hooks/developer-mode'
 import usePreventScreenCapture from './hooks/screen-capture'
 import useBifoldAgentSetup from './hooks/useBifoldAgentSetup'
+import { agentConnectAvailableInBuild } from './modules/connected-agents/agentConnectBuild'
+import { setAgentConnectEnabled as setAgentConnectFlag } from './modules/connected-agents/agentConnectFlag'
 import { OpenIDCredentialRecordProvider } from './modules/openid/context/OpenIDCredentialRecordProvider'
 import { RefreshOrchestrator } from './modules/openid/refresh/refreshOrchestrator'
 import { DefaultScreenLayoutOptions } from './navigators/defaultLayoutOptions'
@@ -282,7 +284,11 @@ export type {
 } from './modules/chat'
 export { EnforcementCheckCard, EnforcementCheckIds } from './modules/trust-tasks'
 // The agent-connect developer switches, for the app's Developer settings and its start-up apply (backlog 2, R4).
-export { setAgentConnectEnabled } from './modules/connected-agents/agentConnectFlag'
+// Agent connect's is exported behind the build (agentConnectBuild.ts): in a build without agent connect the export does
+// nothing, as the flag's own setter refuses too, so a store build cannot turn it on through this package (2026-11-28).
+export const setAgentConnectEnabled = (enabled: boolean): void => {
+  if (agentConnectAvailableInBuild()) setAgentConnectFlag(enabled)
+}
 export { setHcpEnabled } from './modules/connected-agents/hcp/hcpFlag'
 export {
   setupTrustTasksInbound,
@@ -691,4 +697,4 @@ export {
 } from './modules/trust-tasks/module/vtaKeys'
 // Whether this build carries agent connect at all: false in every store build (decided 2026-11-28). The Developer
 // screen hides agent connect's and the rooms tier's switch rows with it.
-export { agentConnectAvailableInBuild } from './modules/connected-agents/agentConnectBuild'
+export { agentConnectAvailableInBuild }
