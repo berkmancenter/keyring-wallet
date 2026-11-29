@@ -15,6 +15,17 @@
 #
 # Environment: MEDIATOR_SRC (the clone), LAB_DIR (state and keys, default ~/vti-stack/agent-connect-lab),
 # LAB_MEDIATOR_PORT (7061), LAB_REDIS_PORT (6391).
+#
+# A DECLARED FIXTURE DEVIATION, for a lab VTA only (`LAB_VTA_MEDIATOR_DID` in lab/vta.sh): upstream's mediator
+# resolves DIDs with HostPolicy::PublicOnly, so it refuses to authenticate a VTA whose did:webvh is on localhost (403).
+# `mediator-allow-private.diff` beside this script is a lab patch, never for upstream: "the lab mediator resolves
+# private hosts, so a localhost did:webvh can authenticate". It applies only with LAB_MEDIATOR_ALLOW_PRIVATE_HOSTS=1.
+# Build it in a separate worktree of the clone at the pinned commit, never in the clone itself, and point MEDIATOR_SRC
+# there:
+#   git -C external/affinidi-messaging-mediator worktree add <dir> <the pinned commit>
+#   git -C <dir> apply <this folder>/mediator-allow-private.diff   # then the two cargo builds above, in <dir>
+#   MEDIATOR_SRC=<dir> LAB_MEDIATOR_ALLOW_PRIVATE_HOSTS=1 lab/mediator.sh up open
+# The mediator cases (record.mjs, the fixtures/recorded-<mode>.json files) are measured on the unpatched build.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)

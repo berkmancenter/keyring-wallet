@@ -11,6 +11,7 @@ import type { Agent } from '@credo-ts/core'
 import { signDocumentProof, verifyDocumentProof } from '../trust-tasks/documentProof'
 import { getKeyed, putKeyed } from '../trust-tasks/module/keyedRecords'
 import { consentPendingOf, VTA_TASK, type VtaClient } from '../trust-tasks/module/VtaClient'
+import { type AgentContextSweepPorts, sweepAgentContexts } from './agentContextSweep'
 import { AgentActions, type RevokeEntryPort } from './actions'
 import type { AgentAccessPort } from './carriage'
 import type { AdministratorSigner } from './deviceEnrolDraft'
@@ -27,7 +28,14 @@ import {
   settleKeepConnected,
   type KeepConnectedPorts,
 } from './keepConnected'
-import { connectGuard, countMemory, createMemory, pickerMemories, type MemoryPort } from './memories'
+import {
+  connectGuard,
+  countMemory,
+  createAgentContext,
+  createMemory,
+  pickerMemories,
+  type MemoryPort,
+} from './memories'
 import { reconcileAgents, removeAgentEntries, type RevokeDeps, type RevokeVta } from './revoke'
 import { AgentConnectionStore, KeyedLockoutStore, KeyedSpentRequestStore } from './store'
 import type { AgentConnection } from './types'
@@ -91,7 +99,8 @@ export function vtaPorts(agent: Agent, vtaDid: string, session: VtaSession) {
   const ownTask = (type: string, payload: Record<string, unknown>) =>
     on((c) => c.task(type, payload, 30000, {}, undefined, { waitForConsent: false }))
   const listAcl = () => on((c) => c.listAcl())
-  return { access, vdcSign, memory, revokeVta, ownTask, listAcl }
+  const listAclChecked = () => on((c) => c.listAclChecked())
+  return { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked }
 }
 
 /**
@@ -136,7 +145,7 @@ export function connectedAgentsServices(
   clock: () => number = Date.now,
   hcp?: HcpPorts
 ): ConnectedAgentsServices {
-  const { access, vdcSign, memory, revokeVta, ownTask, listAcl } = vtaPorts(agent, vtaDid, session)
+  const { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked } = vtaPorts(agent, vtaDid, session)
   const connections = new AgentConnectionStore(agent)
   const randomBytes = (length: number) => agent.kms.randomBytes({ length })
   const agentActions = new AgentActions({
@@ -187,6 +196,20 @@ export function connectedAgentsServices(
       // the next, and the reconcile is asked again at the next opening.
     }
   }
+  const contextSweepPorts: AgentContextSweepPorts = {
+    agent,
+    listContexts: memory.listContexts,
+    listEntries: listAclChecked,
+    records: () => connections.list(),
+    countItems: (contextId) => countMemory(memory, contextId),
+    deleteContext: async (id) => {
+      // Without force, so the VTA itself refuses a context its counter finds anything in.
+      // version-pinned: §3.15 names vta/contexts/delete/1.2
+      await ownTask(VTA_TASK.contextsDelete12, { id, force: false })
+    },
+    isHeld: (error) => consentPendingOf(error) !== undefined,
+    clock,
+  }
   const reconcileOnce = async () => {
     await step(async () => (await driverFor(() => undefined)).reconcilePairing())
     await step(() => reconcileAgents(revokeDeps))
@@ -197,6 +220,9 @@ export function connectedAgentsServices(
       )
     }
     await step(() => agentActions.sweepNotFinished())
+    // The leftover agent contexts (#1143's repair): after the leftover pairings, never on a partial listing, and only
+    // past a grace longer than any pairing, so a pairing in flight is never swept.
+    await step(() => sweepAgentContexts(contextSweepPorts))
     await step(() => settleKeepConnected({ access, connections, intents: keepIntents }))
     // A store that cannot be read leaves no reads: no drift is shown from an older reconcile, and nothing is due.
     let records: AgentConnection[] = []
@@ -264,6 +290,9 @@ export function connectedAgentsServices(
         connections,
         lockoutStore: new KeyedLockoutStore(agent),
         spent: new KeyedSpentRequestStore(agent, clock),
+        // A connect with no memory gets its own empty context (§3.3), made as a memory is (step 5).
+        createAgentContext: (name) =>
+          createAgentContext(memory, name, randomBytes, (error) => consentPendingOf(error) !== undefined),
       },
       onState
     )

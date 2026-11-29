@@ -34,9 +34,16 @@ const recorded = (name) => JSON.parse(read(`./fixtures/${name}.json`));
 const open = recorded("recorded-open").cases;
 const mailbox = recorded("recorded-mailbox").cases;
 const deny = recorded("recorded-deny").cases;
+// The three builds measured before VTI-Fig. Section 2.6's table no longer names them (its companion 2026-11-28-al.md
+// keeps their table); its floor bullet rests on them, and the tests of these three quote that bullet.
 const VERSIONS = ["0.79.0", "0.84.0", "0.87.0"];
 const serves = Object.fromEntries(VERSIONS.map((version) => [version, recorded(`vta-${version}`).serves]));
 const cases = Object.fromEntries(VERSIONS.map((version) => [version, recorded(`vta-cases-${version}`).cases]));
+// VTI-Fig, the build section 2.6's one column describes: what the Farm runs.
+const FIG = "0.87.2";
+const figServes = recorded(`vta-${FIG}`);
+const FLOOR =
+  "- **Agent connect needs a VTA at 0.84.0 or later.** A VTA serves one version of each `acl` task, so an entry with `purposes`, which `acl/grant` 0.3 requires and 0.2 does not carry, cannot be made on 0.79.0, which serves `acl/grant` 0.2 and runs none of the rung's cases (`fixtures/vta-0.79.0.json`, `fixtures/vta-0.84.0.json`; [`2026-11-28-al.md`](./agent-connect-plan/2026-11-28-al.md) keeps the table of all three builds).";
 
 
 const delivered = { send: { status: 200 }, delivered: true };
@@ -45,13 +52,13 @@ const noSession = refused(401);
 const QUEUE_FULL = { accepted: 50, refusal: { status: 503, code: "e.p.limits.queue.peer", retryAfter: 30 } };
 
 test("a row is compared by its words: re-aligned it is the same row, and with one value changed it is not", () => {
-  const row = "| `acl/list` | 0.3 | 0.4 | 0.4 |";
+  const row = "| `acl/list` | 0.4 |";
   planHas(row);
-  planHas("| `acl/list`   |  0.3 | 0.4   | 0.4 |  ");
-  assert.throws(() => planHas("| `acl/list` | 0.3 | 0.4 | 0.5 |"), /no longer has the row/);
-  assert.throws(() => planHas("| `acl/list` | 0.3 | 0.4 |"), /no longer has the row/);
+  planHas("| `acl/list`   |  0.4   |  ");
+  assert.throws(() => planHas("| `acl/list` | 0.5 |"), /no longer has the row/);
+  assert.throws(() => planHas("| `acl/list` |"), /no longer has the row/);
   // Spaces inside a cell's words still count: this is not the same text.
-  assert.throws(() => planHas("| `acl/list` | 0. 3 | 0.4 | 0.4 |"), /no longer has the row/);
+  assert.throws(() => planHas("| `acl/list` | 0. 4 |"), /no longer has the row/);
 });
 
 /**
@@ -158,17 +165,14 @@ test("2.4, a deny-all default: authentication succeeds, the socket does not open
 const servedBy = (family) => VERSIONS.map((version) => serves[version][family]);
 const notServed = (answer) => typeof answer === "string" && answer.startsWith("not served");
 
-test("2.6, the access-list tasks: 0.2 at the pin, 0.3 on the other two, and one version each", () => {
-  planHas("| `acl/grant`, `acl/revoke`, `acl/update` | 0.2 | 0.3 | 0.3 |");
-  planHas("| `acl/list` | 0.3 | 0.4 | 0.4 |");
+test("2.6, the floor's three builds, the access-list tasks: 0.2 on 0.79.0, 0.3 on the other two, and one version each", () => {
+  planHas(FLOOR);
   for (const family of ["acl/grant", "acl/revoke", "acl/update"]) assert.deepEqual(servedBy(family), [["0.2"], ["0.3"], ["0.3"]], family);
   assert.deepEqual(servedBy("acl/list"), [["0.3"], ["0.4"], ["0.4"]]);
 });
 
-test("2.6, memory: put, list and delete up to 0.2 at the pin and 0.3 after; get up to 0.1 and 0.2", () => {
-  planHas("| `vta/memory/put`, `list`, `delete` | 0.1, 0.2 | 0.1 to 0.3 | 0.1 to 0.3 |");
-  planHas("| `vta/memory/get` | 0.1 | 0.1, 0.2 | 0.1, 0.2 |");
-  planHas("| `vta/contexts/delete` | 1.1 | 1.2 | 1.2 |");
+test("2.6, the floor's three builds, memory: put, list and delete up to 0.2 on 0.79.0 and 0.3 after; get up to 0.1 and 0.2", () => {
+  planHas(FLOOR);
   for (const family of ["vta/memory/put", "vta/memory/list", "vta/memory/delete"]) {
     assert.deepEqual(servedBy(family), [["0.1", "0.2"], ["0.1", "0.2", "0.3"], ["0.1", "0.2", "0.3"]], family);
   }
@@ -176,8 +180,8 @@ test("2.6, memory: put, list and delete up to 0.2 at the pin and 0.3 after; get 
   assert.deepEqual(servedBy("vta/contexts/delete"), [["1.1"], ["1.2"], ["1.2"]]);
 });
 
-test("2.6, the tasks the row calls the same on all three", () => {
-  planHas("| `acl/swap-key` 0.1, `device/register` 0.2, `device/list` 0.3, `device/disable` 0.1, `vta/contexts/create` 1.0, `rooms/keys/present` 0.2, `rooms/keys/act` 0.8 to 0.12, `keys/sign-document` 0.1, `vta/webvh/dids/create` 1.2 | the same on all three | | |");
+test("2.6, the floor's three builds: the tasks served the same on all three", () => {
+  planHas(FLOOR);
   const same = {
     "acl/swap-key": ["0.1"],
     "device/register": ["0.2"],
@@ -192,8 +196,8 @@ test("2.6, the tasks the row calls the same on all three", () => {
   for (const [family, versions] of Object.entries(same)) assert.deepEqual(servedBy(family), [versions, versions, versions], family);
 });
 
-test("2.6, auth/oob: no VTA of the three serves any of its tasks", () => {
-  planHas("| `auth/oob/*` | not served by a VTA on any of the three (ledger AC-36) | | |");
+test("2.6, the floor's three builds: none serves any auth/oob task", () => {
+  planHas(FLOOR);
   for (const version of VERSIONS) {
     const oob = Object.entries(serves[version]).filter(([family]) => family.startsWith("auth/oob/"));
     assert.equal(oob.length, 6, version);
@@ -203,8 +207,8 @@ test("2.6, auth/oob: no VTA of the three serves any of its tasks", () => {
   assert.equal(notServed(serves["0.87.0"]["acl/grant"]), false);
 });
 
-test("2.6, the cases: 14 of step 0.1; none can run at the pin; 0.84.0 and 0.87.0 agree on every case", () => {
-  planHas("| The rung's 14 cases (step 0.1) | none can run | recorded, each repeats | recorded, each repeats, the same as 0.84.0 on every case |");
+test("2.6, the floor's three builds, the cases: 14 of step 0.1; none can run on 0.79.0; 0.84.0 and 0.87.0 agree on every case", () => {
+  planHas(FLOOR);
   const names = Object.keys(cases["0.87.0"]);
   for (const version of VERSIONS) assert.deepEqual(Object.keys(cases[version]), names, `${version} records the same cases, in the same order`);
   // Every case but the one for step 7.5 and the one for Brendan's Q7 belongs to step 0.1.
@@ -216,6 +220,88 @@ test("2.6, the cases: 14 of step 0.1; none can run at the pin; 0.84.0 and 0.87.0
     assert.equal("notRunnable" in cases["0.84.0"][name], false, `0.84.0 ${name}`);
     assert.deepEqual(cases["0.84.0"][name], cases["0.87.0"][name], name);
   }
+});
+
+// VTI-Fig (vta 0.87.2), what the Farm runs from 2026-11-28 and the build section 2.6's one column describes: its
+// cases are recorded beside the three builds above, and are held to 0.87.0's.
+test("2.6, Fig: vta 0.87.2 records the same cases as 0.87.0, each with the same result", () => {
+  const fig = recorded("vta-cases-0.87.2");
+  assert.equal(fig.source.version, "0.87.2");
+  assert.match(fig.source.commit, /^bf35b6787/);
+  assert.deepEqual(Object.keys(fig.cases), Object.keys(cases["0.87.0"]));
+  for (const [name, result] of Object.entries(fig.cases)) assert.deepEqual(result, cases["0.87.0"][name], name);
+});
+
+// ── section 2.6's one column: vta 0.87.2 (VTI-Fig), held to fixtures/vta-0.87.2.json
+
+const figServed = (family) => figServes.serves[family];
+
+test("2.6, Fig: the recording is of 0.87.2 at bf35b6787, and the header names that build", () => {
+  planHas("| | vta 0.87.2 at `bf35b6787` (VTI-Fig, what the Farm runs) |");
+  assert.equal(figServes.source.version, FIG);
+  assert.match(figServes.source.commit, /^bf35b6787/);
+  // The three builds before it are other builds, not this one re-labelled.
+  for (const version of VERSIONS) assert.notEqual(recorded(`vta-${version}`).binarySha256, figServes.binarySha256, version);
+});
+
+test("2.6, Fig, the access-list tasks: 0.3, and acl/list 0.4, one version each", () => {
+  planHas("| `acl/grant`, `acl/revoke`, `acl/update` | 0.3 |");
+  planHas("| `acl/list` | 0.4 |");
+  for (const family of ["acl/grant", "acl/revoke", "acl/update"]) assert.deepEqual(figServed(family), ["0.3"], family);
+  assert.deepEqual(figServed("acl/list"), ["0.4"]);
+});
+
+test("2.6, Fig, memory: put, list and delete 0.1 to 0.3; get 0.1 and 0.2; contexts/delete 1.2", () => {
+  planHas("| `vta/memory/put`, `list`, `delete` | 0.1 to 0.3 |");
+  planHas("| `vta/memory/get` | 0.1, 0.2 |");
+  planHas("| `vta/contexts/delete` | 1.2 |");
+  for (const family of ["vta/memory/put", "vta/memory/list", "vta/memory/delete"]) {
+    assert.deepEqual(figServed(family), ["0.1", "0.2", "0.3"], family);
+  }
+  assert.deepEqual(figServed("vta/memory/get"), ["0.1", "0.2"]);
+  assert.deepEqual(figServed("vta/contexts/delete"), ["1.2"]);
+});
+
+test("2.6, Fig: the tasks the row names are served, at the versions it names", () => {
+  planHas("| `acl/swap-key` 0.1, `device/register` 0.2, `device/list` 0.3, `device/disable` 0.1, `vta/contexts/create` 1.0, `rooms/keys/present` 0.2, `rooms/keys/act` 0.8 to 0.12, `keys/sign-document` 0.1, `vta/webvh/dids/create` 1.2 | served, at the versions named |");
+  const named = {
+    "acl/swap-key": ["0.1"],
+    "device/register": ["0.2"],
+    "device/list": ["0.3"],
+    "device/disable": ["0.1"],
+    "vta/contexts/create": ["1.0"],
+    "rooms/keys/present": ["0.2"],
+    "rooms/keys/act": ["0.8", "0.9", "0.10", "0.11", "0.12"],
+    "keys/sign-document": ["0.1"],
+    "vta/webvh/dids/create": ["1.2"],
+  };
+  for (const [family, versions] of Object.entries(named)) assert.deepEqual(figServed(family), versions, family);
+});
+
+test("2.6, Fig, auth/oob: none of its tasks is served", () => {
+  planHas("| `auth/oob/*` | not served (ledger AC-36) |");
+  const oob = Object.entries(figServes.serves).filter(([family]) => family.startsWith("auth/oob/"));
+  assert.equal(oob.length, 6);
+  for (const [family, answer] of oob) assert.ok(notServed(answer), family);
+  // The control: a family that is served is not read as "not served".
+  assert.equal(notServed(figServed("acl/grant")), false);
+});
+
+test("2.6, Fig, the cases: 14 of step 0.1, each recorded and runnable", () => {
+  planHas("| The rung's 14 cases (step 0.1) | recorded, each repeats |");
+  const fig = recorded(`vta-cases-${FIG}`).cases;
+  const notStep01 = ["pairing-readback", "own-entry"];
+  assert.equal(Object.keys(fig).filter((name) => !notStep01.includes(name)).length, 14);
+  for (const [name, result] of Object.entries(fig)) {
+    assert.equal("notRunnable" in result, false, name);
+    assert.equal("error" in result, false, name);
+  }
+});
+
+test("2.6: the pin today, 0.84.0, serves what 0.87.2 serves, as the section's opening says", () => {
+  planHas("This section describes vta 0.87.2 at `bf35b6787` (VTI-Fig). That is the build the Farm runs, and #1146 moves the VTI pin in `scripts/openvtc/PINS.json` to it. The rung asked it on 2026-11-28 (`vta-serves.mjs`, `vta-run.mjs`), as a debug build on localhost over the HTTPS binding. The recordings are `fixtures/vta-0.87.2.json` and `fixtures/vta-cases-0.87.2.json`. The pin in `PINS.json` today, vta 0.84.0 at `97fda9813`, serves the same version of every task in this table. The builds measured before Fig are in [`2026-11-28-al.md`](./agent-connect-plan/2026-11-28-al.md). A VTA that is asked for a version it does not serve answers `unsupportedVersion` and lists the versions it serves.");
+  assert.deepEqual(serves["0.84.0"], figServes.serves);
+  assert.equal(recorded("vta-0.84.0").source.commit.slice(0, 9), "97fda9813");
 });
 
 test("no recorded case is a case that threw", () => {

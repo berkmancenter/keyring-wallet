@@ -7,7 +7,12 @@
  * differs per room, so it is in view at the moment of posting, not only in the header.
  *
  * "+" on the left picks one file to post (up to 25 MiB), shown above the field until it is sent or taken off; a
- * file too large is refused there and then, before anything is prepared.
+ * file too large is refused there and then, before anything is prepared. Given `moreSheet` (agent connect, step 7.13,
+ * D28), the "+" opens a sheet instead, "Add a file" and "Add my agent", and is labelled "Add"; without it, the "+" is
+ * exactly as before.
+ *
+ * Given `mentionables` (step 7.14), an "@" typed at the start of the last word lists the owner's agents in the room
+ * above the field, and picking one puts its whole handle in the text. Without it, the field is exactly as before.
  *
  * The text is kept as a draft by the screen (useRoomDraft): `onTextChange` hears every change, a send's emptied field
  * included, and `draft` is the kept text handed back, put in the field as it arrives.
@@ -24,7 +29,8 @@
  */
 import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { DeviceEventEmitter, Pressable, StyleSheet, TextInput, View } from 'react-native'
+import { DeviceEventEmitter, Modal, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import {
@@ -43,13 +49,20 @@ import { removeRoomFileCopy } from '../real/files/tempCopies'
 import type { RoomsAttachment } from '../types'
 import { MAX_POST_LENGTH } from '../useRoomSend'
 
+import ComposerMoreSheet, { type ComposerMoreSheetData } from './ComposerMoreSheet'
 import { fileSizeText } from './fileWords'
+import MentionSuggestions, { insertMention, type MentionItem, mentionQuery } from './MentionSuggestions'
 import { initialsOf } from './RoomIdentitySheet'
 
 /** What the next Send does, when it isn't a plain post. */
 export type ComposerContext =
   | { kind: 'reply'; name: string; text: string; onCancel: () => void }
   | { kind: 'edit'; text: string; onCancel: () => void }
+
+/** The "+" sheet's rows (from `useRoomAgents`), and what "Add my agent" does: start the owner's agent add flow. */
+export interface ComposerMoreSheetProp extends ComposerMoreSheetData {
+  onAddAgent: () => void
+}
 
 export interface RoomComposerProps {
   /**
@@ -82,6 +95,13 @@ export interface RoomComposerProps {
    * held, as while a send is out, never hidden: the composer keeps its place when the room arrives.
    */
   waiting?: boolean
+  /**
+   * The "+" sheet (D28): given only with agent rooms on and an `active` agent, and then the "+" opens it and is
+   * labelled "Add". Absent, the "+" picks a file at once, labelled "Attach a file", as before.
+   */
+  moreSheet?: ComposerMoreSheetProp
+  /** The owner's agents in this room, offered as "@" is typed (step 7.14). Absent, nothing is offered. */
+  mentionables?: MentionItem[]
 }
 
 export const RoomComposer: React.FC<RoomComposerProps> = ({
@@ -97,6 +117,8 @@ export const RoomComposer: React.FC<RoomComposerProps> = ({
   draft,
   onTextChange,
   waiting = false,
+  moreSheet,
+  mentionables,
 }) => {
   const { t, i18n } = useTranslation()
   const { ColorPalette } = useTheme()
@@ -147,6 +169,38 @@ export const RoomComposer: React.FC<RoomComposerProps> = ({
   const [refused, setRefused] = useState<'tooLarge' | 'tooLargeHere' | 'unreadable'>()
   const canSend = (text.trim().length > 0 || !!file) && !sending && !waiting
   const attachHere = canAttach && !context
+  const [moreOpen, setMoreOpen] = useState(false)
+  // What a "+" sheet row asked for, done once the sheet has gone: iOS presents nothing new (the document picker, the
+  // add flow's sheet) while a modal is still being dismissed, so there it waits for the modal's onDismiss.
+  const afterMore = useRef<(() => void) | undefined>(undefined)
+  const closeMoreThen = (next: () => void) => {
+    setMoreOpen(false)
+    if (Platform.OS === 'ios') afterMore.current = next
+    else next()
+  }
+  const moreClosed = () => {
+    const next = afterMore.current
+    afterMore.current = undefined
+    next?.()
+  }
+  // Opened, or closed with nothing chosen: no row's action is left waiting, so a later dismissal never runs one.
+  const openMore = () => {
+    afterMore.current = undefined
+    setMoreOpen(true)
+  }
+  const dismissMore = () => {
+    afterMore.current = undefined
+    setMoreOpen(false)
+  }
+  // The sheet goes, and stays gone, when the "+" does (a reply or an edit starts, the room stops taking files, the
+  // member can no longer post) or the sheet is no longer given: it never comes back unasked.
+  const sheetHere = !!moreSheet && !!attachHere && !unavailable
+  useEffect(() => {
+    if (sheetHere) return
+    afterMore.current = undefined
+    setMoreOpen(false)
+  }, [sheetHere])
+  const mentioning = mentionables ? mentionQuery(text) : undefined
   const styles = StyleSheet.create({
     bar: {
       flexDirection: 'row',
@@ -234,6 +288,15 @@ export const RoomComposer: React.FC<RoomComposerProps> = ({
     postingAsInitial: { fontSize: 12, fontWeight: '700', color: ColorPalette.grayscale.white },
     postingAsText: { flexShrink: 1, fontSize: 14, color: ColorPalette.grayscale.mediumGrey },
     postingAsName: { fontWeight: '700', color: ColorPalette.brand.primary },
+    // The "+" sheet over the room, as RoomWithdrawSheet: a dimmed backdrop that closes it, the sheet at the foot. White,
+    // as frames 32 and 33 draw it: its rows use agent connect's fixed colours (agentStyle), not the theme's.
+    moreLayout: { flex: 1, justifyContent: 'flex-end' },
+    moreBackdrop: { backgroundColor: 'rgba(0, 0, 0, 0.35)' },
+    moreSheet: {
+      backgroundColor: '#FFFFFF',
+      borderTopLeftRadius: 20,
+      borderTopRightRadius: 20,
+    },
   })
 
   const attach = async () => {
@@ -369,13 +432,20 @@ export const RoomComposer: React.FC<RoomComposerProps> = ({
             : t(refused === 'tooLarge' ? 'Rooms.FileTooLarge' : 'Rooms.FileUnreadable')}
         </ThemedText>
       ) : null}
+      {mentionables && mentioning !== undefined ? (
+        <MentionSuggestions
+          items={mentionables}
+          query={mentioning}
+          onPick={(handle) => change(insertMention(text, handle))}
+        />
+      ) : null}
       <View style={styles.bar} testID={testIdWithKey('RoomComposer')}>
         {attachHere ? (
           <Pressable
-            onPress={attach}
+            onPress={moreSheet ? openMore : attach}
             style={TAP_TARGET}
             accessibilityRole="button"
-            accessibilityLabel={t('Rooms.FileAttach')}
+            accessibilityLabel={moreSheet ? t('ConnectedAgents.ComposerAdd') : t('Rooms.FileAttach')}
             testID={testIdWithKey('RoomComposerAttach')}
           >
             <Icon name="plus" size={26} color={ColorPalette.brand.text} />
@@ -409,6 +479,35 @@ export const RoomComposer: React.FC<RoomComposerProps> = ({
           </View>
         </Pressable>
       </View>
+      {moreSheet ? (
+        <Modal
+          visible={moreOpen && sheetHere}
+          transparent
+          animationType="fade"
+          onRequestClose={dismissMore}
+          onDismiss={moreClosed}
+        >
+          <View style={styles.moreLayout}>
+            <Pressable
+              style={[StyleSheet.absoluteFill, styles.moreBackdrop]}
+              onPress={dismissMore}
+              accessibilityRole="button"
+              accessibilityLabel={t('Global.Close')}
+              testID={testIdWithKey('ComposerMoreBackdrop')}
+            />
+            <SafeAreaView edges={['bottom']} style={styles.moreSheet}>
+              <ComposerMoreSheet
+                showAddAgent={moreSheet.showAddAgent}
+                setting={moreSheet.setting}
+                tier={moreSheet.tier}
+                onAddFile={() => closeMoreThen(() => void attachRef.current())}
+                onAddAgent={() => closeMoreThen(moreSheet.onAddAgent)}
+                onClose={dismissMore}
+              />
+            </SafeAreaView>
+          </View>
+        </Modal>
+      ) : null}
     </>
   )
 }

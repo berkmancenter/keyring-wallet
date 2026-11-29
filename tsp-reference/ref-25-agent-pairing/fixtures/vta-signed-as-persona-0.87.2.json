@@ -1,0 +1,91 @@
+{
+  "source": {
+    "repository": "OpenVTC/verifiable-trust-infrastructure",
+    "commit": "bf35b67872f91ca87d572d95967cb59af6ee2d35",
+    "version": "0.87.2",
+    "profile": "debug"
+  },
+  "personaDocument": {
+    "@context": [
+      "https://www.w3.org/ns/did/v1",
+      "https://www.w3.org/ns/cid/v1"
+    ],
+    "alsoKnownAs": [
+      "did:scid:vh:1:QmPJJL1xF9vWS8QDcVJsZ8cNyVv4B28qC6Q7aVe2Bd6zar?src=localhost%3A8161/personas/keyring-persona-eqe742ehm2"
+    ],
+    "assertionMethod": [
+      "did:webvh:QmPJJL1xF9vWS8QDcVJsZ8cNyVv4B28qC6Q7aVe2Bd6zar:localhost%3A8161:personas:keyring-persona-eqe742ehm2#key-0"
+    ],
+    "authentication": [
+      "did:webvh:QmPJJL1xF9vWS8QDcVJsZ8cNyVv4B28qC6Q7aVe2Bd6zar:localhost%3A8161:personas:keyring-persona-eqe742ehm2#key-0"
+    ],
+    "id": "did:webvh:QmPJJL1xF9vWS8QDcVJsZ8cNyVv4B28qC6Q7aVe2Bd6zar:localhost%3A8161:personas:keyring-persona-eqe742ehm2",
+    "keyAgreement": [
+      "did:webvh:QmPJJL1xF9vWS8QDcVJsZ8cNyVv4B28qC6Q7aVe2Bd6zar:localhost%3A8161:personas:keyring-persona-eqe742ehm2#key-1"
+    ],
+    "service": [
+      {
+        "id": "did:webvh:QmPJJL1xF9vWS8QDcVJsZ8cNyVv4B28qC6Q7aVe2Bd6zar:localhost%3A8161:personas:keyring-persona-eqe742ehm2#files",
+        "serviceEndpoint": "http://localhost:8161/personas/keyring-persona-eqe742ehm2",
+        "type": "relativeRef"
+      },
+      {
+        "@context": "https://identity.foundation/linked-vp/contexts/v1",
+        "id": "did:webvh:QmPJJL1xF9vWS8QDcVJsZ8cNyVv4B28qC6Q7aVe2Bd6zar:localhost%3A8161:personas:keyring-persona-eqe742ehm2#whois",
+        "serviceEndpoint": "http://localhost:8161/personas/keyring-persona-eqe742ehm2/whois.vp",
+        "type": "LinkedVerifiablePresentation"
+      }
+    ],
+    "verificationMethod": [
+      {
+        "controller": "did:webvh:QmPJJL1xF9vWS8QDcVJsZ8cNyVv4B28qC6Q7aVe2Bd6zar:localhost%3A8161:personas:keyring-persona-eqe742ehm2",
+        "id": "did:webvh:QmPJJL1xF9vWS8QDcVJsZ8cNyVv4B28qC6Q7aVe2Bd6zar:localhost%3A8161:personas:keyring-persona-eqe742ehm2#key-0",
+        "publicKeyMultibase": "z6MkkE6rD4L9pkHyXR5aXHjNQWtVgrMVZmvcFBSWHLvpYZbc",
+        "type": "Multikey"
+      },
+      {
+        "controller": "did:webvh:QmPJJL1xF9vWS8QDcVJsZ8cNyVv4B28qC6Q7aVe2Bd6zar:localhost%3A8161:personas:keyring-persona-eqe742ehm2",
+        "id": "did:webvh:QmPJJL1xF9vWS8QDcVJsZ8cNyVv4B28qC6Q7aVe2Bd6zar:localhost%3A8161:personas:keyring-persona-eqe742ehm2#key-1",
+        "publicKeyMultibase": "z6LSiDRFK4tYmVLbtvQy5abcWsHvWB7q9B9xYBc56afJQq1y",
+        "type": "Multikey"
+      }
+    ]
+  },
+  "credential": {
+    "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://registry.trustoverip.org/dtg/context/v1"
+    ],
+    "credentialSubject": {
+      "delegation": {
+        "scope": [
+          "keyring.agent.chat",
+          "keyring.agent.memory"
+        ]
+      },
+      "id": "did:key:z6Mkjdk2u9e2Wenu7BLpsG6k7NnWTZ7unY2jHsFRdBLLiNXN"
+    },
+    "id": "urn:uuid:9418d731-48ff-4d99-81c9-82b22ddadb7e",
+    "issuer": "did:webvh:QmPJJL1xF9vWS8QDcVJsZ8cNyVv4B28qC6Q7aVe2Bd6zar:localhost%3A8161:personas:keyring-persona-eqe742ehm2",
+    "issuerScope": "directed",
+    "proof": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://registry.trustoverip.org/dtg/context/v1"
+      ],
+      "created": "2026-11-28T16:44:13Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z66iXor1sVN7o3zgQZfeHPwroqMA5kgrBqyuHcTv55U4kTrzrAjTdLWFHfGqzfdAu1BdtkqE4FCHAPfdMg7t59UuM",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:webvh:QmPJJL1xF9vWS8QDcVJsZ8cNyVv4B28qC6Q7aVe2Bd6zar:localhost%3A8161:personas:keyring-persona-eqe742ehm2#key-0"
+    },
+    "type": [
+      "VerifiableCredential",
+      "DTGCredential",
+      "DelegationCredential"
+    ],
+    "validFrom": "2026-11-28T16:44:13Z",
+    "validUntil": "2026-12-05T16:44:13Z"
+  }
+}
