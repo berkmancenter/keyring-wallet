@@ -31,6 +31,21 @@ export interface AgentMessageRow {
   lastText?: string
   /** ISO instant of the last message. */
   lastAt?: string
+  /** The last message is a notice Keyring wrote (step 7.23, ruling 5), drawn with the Keyring mark, not as the owner's. */
+  fromKeyring?: true
+}
+
+/**
+ * The tag a stored chat event carries when it is a Keyring notice (`control.ts`'s `KEYRING_NOTICE_MEMBER` in the
+ * event the agent receives): step 7.23's chat line for a removed credential (ruling 5's interim (a)). Nothing stores
+ * the phone's own copy of that notice yet: it is sent by the control, and storing it as a chat event is
+ * `useAgentChat.ts`'s, which no part of 7.23 writes. Until then no row carries the tag, and none is marked.
+ */
+export const KEYRING_NOTICE_TAG = 'keyringNotice'
+
+/** Whether a stored chat event is a notice Keyring wrote, to be drawn with the Keyring mark (frame 47). */
+export function isKeyringNotice(event: Pick<ChatEventRecord, 'getTag'>): boolean {
+  return event.getTag(KEYRING_NOTICE_TAG) !== undefined
 }
 
 const NO_ROWS: AgentMessageRow[] = []
@@ -53,6 +68,7 @@ export function agentMessageRows(
       name,
       ...(last.content?.text !== undefined ? { lastText: last.content.text } : {}),
       lastAt: last.sentTime.toISOString(),
+      ...(isKeyringNotice(last) ? { fromKeyring: true as const } : {}),
     }
   })
 }

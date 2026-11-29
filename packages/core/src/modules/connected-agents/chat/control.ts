@@ -13,6 +13,9 @@
  * | `keyring/agent/vdc-acceptance/1.0` | from the agent | checked with `verifyVdcPair`; on `ok` stored as `vdcAcceptance` |
  * | `keyring/agent/heartbeat/1.0` | from the agent | records `lastHeartbeatAt` |
  *
+ * And one Keyring notice over `keyring/chat/1.0` (step 7.23, ruling 5's interim (a)): {@link AgentControl.sendCredentialRemoved},
+ * intent first, resent by {@link AgentControl.resendPending}.
+ *
  * **On the wire.** One DIDComm v2 plaintext per envelope: its `type` is the envelope's `type`, its `id` the envelope's
  * `id` (so a resend keeps both), and its `body` the signed envelope itself. The receiver checks the envelope, never
  * the DIDComm members around it (decided here; the plugin reads the same, recorded in the PR).
@@ -65,6 +68,8 @@
 import type { Agent } from '@credo-ts/core'
 import { taskDigestMultibase } from '@bifold/trust-tasks'
 
+import { CHAT_PROFILE } from '../../chat/chatEvent'
+import { newEventId } from '../../chat/eventId'
 import { verifyDocumentProof } from '../../trust-tasks/documentProof'
 import { deleteKeyed, getKeyed, listKeyed, putKeyed, withKeyLock } from '../../trust-tasks/module/keyedRecords'
 import type { AgentConnectionStore } from '../store'
@@ -214,6 +219,12 @@ interface ControlIntent extends Record<string, unknown> {
   grantDigest?: string
   /** For a room offer: the room, so each room's offer is its own intent (fb-P1b). */
   roomId?: string
+  /**
+   * For a Keyring notice in the chat (step 7.23, ruling 5's interim (a)): `credential-removed|<memoryId>|<key>`, so each removed
+   * item's notice is its own intent (the brief's `credential-removed|<agentId>|<key>`, with the memory, since one
+   * credential given to two memories is two items).
+   */
+  noticeKey?: string
   writtenAt: string
   sentAt?: string
   /**
@@ -224,6 +235,15 @@ interface ControlIntent extends Record<string, unknown> {
   /** What refused it, as the carrier answered: given back, unsent, to any later send of the same document. */
   refusal?: Extract<CarrierResult, { result: 'refused' | 'closedMediator' }>
 }
+
+/**
+ * The member of a `keyring.chat/1` event that marks it as a notice Keyring wrote, not the owner's words (step 7.23,
+ * ruling 5's interim (a)): the chat draws it with the Keyring mark (`messageRows.ts`, U23-c).
+ */
+export const KEYRING_NOTICE_MEMBER = 'keyringNotice'
+
+/** The agent states a Keyring notice goes to: never one revoked, being revoked, pairing or not finished. */
+const NOTICE_STATES: ReadonlySet<AgentConnection['state']> = new Set(['active', 'expired'])
 
 interface LastSent extends Record<string, unknown> {
   at: number
@@ -543,6 +563,48 @@ export class AgentControl {
   }
 
   /**
+   * Step 7.23's notice that a credential given to the agent was removed (ruling 5's interim (a), frame 47): an ordinary
+   * `keyring/chat/1.0` message from the owner's chat identity carrying `text` (§6's words), marked as Keyring's own with
+   * {@link KEYRING_NOTICE_MEMBER} (a reader ignores a member it does not know, `chat/chatEvent.ts`). Intent first, one
+   * per agent, memory and item (`memoryId`, `key`: one credential given to two memories is two notices), resent by {@link resendPending} with the same event and envelope `id`; a second
+   * call for the same item sends that same document again, never a second notice. Never sent to an agent revoked or
+   * being revoked, pairing or not finished (the brief's K23-d: no chat message to a revoked agent).
+   */
+  public async sendCredentialRemoved(
+    id: string,
+    text: string,
+    item: { memoryId: string; key: string }
+  ): Promise<ControlSendResult | ControlSendSkipped> {
+    return this.sendNotice(id, `credential-removed|${item.memoryId}|${item.key}`, () => ({
+      profile: CHAT_PROFILE,
+      eventId: newEventId(),
+      type: 'message',
+      clientTs: iso(this.now),
+      content: { format: 'text/plain', text },
+      [KEYRING_NOTICE_MEMBER]: 'credential-removed',
+    }))
+  }
+
+  /** A Keyring notice by its intent: the one written, or, with none, the event `fresh` makes. */
+  private sendNotice(
+    id: string,
+    noticeKey: string,
+    fresh?: () => Record<string, unknown>
+  ): Promise<ControlSendResult | ControlSendSkipped> {
+    return this.sendWithIntent(
+      id,
+      ENVELOPE_TYPE.chat,
+      (record, existing) => {
+        if (!NOTICE_STATES.has(record.state)) return { result: 'notActive' }
+        const payload = existing?.payload ?? fresh?.()
+        if (!payload) return { result: 'noRecord' }
+        return { id: existing?.id ?? newEnvelopeId(), payload, noticeKey }
+      },
+      { noticeKey }
+    )
+  }
+
+  /**
    * Write the intent (under one lock per agent and type), then sign and send it, then mark it sent. The send runs
    * outside the intent's lock: the record is written before it, so a crash in the send leaves an intent to repair.
    */
@@ -552,11 +614,14 @@ export class AgentControl {
     plan: (
       record: AgentConnection,
       existing: ControlIntent | undefined
-    ) => Pick<ControlIntent, 'id' | 'payload' | 'grantDigest' | 'roomId'> | ControlSendSkipped,
-    /** `roomId`: one intent per room (a room offer). `stamped`: each send is stamped by the state rule. */
-    options: { roomId?: string; stamped?: boolean } = {}
+    ) => Pick<ControlIntent, 'id' | 'payload' | 'grantDigest' | 'roomId' | 'noticeKey'> | ControlSendSkipped,
+    /**
+     * `roomId`: one intent per room (a room offer). `noticeKey`: one intent per Keyring notice (step 7.23). `stamped`:
+     * each send is stamped by the state rule.
+     */
+    options: { roomId?: string; noticeKey?: string; stamped?: boolean } = {}
   ): Promise<ControlSendResult | ControlSendSkipped> {
-    const key = intentKey(id, envelopeBaseType(type), options.roomId)
+    const key = intentKey(id, envelopeBaseType(type), options.roomId ?? options.noticeKey)
     type Prepared =
       | ControlSendSkipped
       | { refusedBefore: ControlSendResult }
@@ -580,6 +645,7 @@ export class AgentControl {
         payload: planned.payload,
         ...(planned.grantDigest ? { grantDigest: planned.grantDigest } : {}),
         ...(planned.roomId ? { roomId: planned.roomId } : {}),
+        ...(planned.noticeKey ? { noticeKey: planned.noticeKey } : {}),
         writtenAt: kept ? existing.writtenAt : iso(this.now),
         // A new document is not sent yet; the same one already sent stays sent until this send answers.
         ...(kept && existing.sentAt ? { sentAt: existing.sentAt } : {}),
@@ -641,6 +707,9 @@ export class AgentControl {
         // A room offer goes again as it was intended: the same offer, so the same envelope id, stamped afresh.
         else if (base === BASE.roomOffer && intent.roomId)
           result = await this.sendRoomOffer(intent.agentId, intent.payload as RoomOffer)
+        // A Keyring notice (step 7.23) goes again as it was written: the same event, the same envelope id.
+        else if (base === BASE.chat && intent.noticeKey)
+          result = await this.sendNotice(intent.agentId, intent.noticeKey)
         else continue
       } catch (error) {
         this.deps.agent.config.logger.info(`${LOG_PREFIX} resending ${label} failed: ${(error as Error)?.message}`)
@@ -648,7 +717,12 @@ export class AgentControl {
         continue
       }
       if (result.result === 'noRecord' || result.result === 'noGrant' || result.result === 'notActive') {
-        await deleteKeyed(this.deps.agent, RECORD_TYPE, INTENT, intentKey(intent.agentId, base, intent.roomId))
+        await deleteKeyed(
+          this.deps.agent,
+          RECORD_TYPE,
+          INTENT,
+          intentKey(intent.agentId, base, intent.roomId ?? intent.noticeKey)
+        )
         outcome.dropped.push(label)
       } else if (result.result === 'closedMediator' || result.result === 'refused') {
         // Refused on this resend: settled, so it leaves the repair (the room row records a refused offer, fb-P1c).

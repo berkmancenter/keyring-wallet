@@ -12,7 +12,13 @@ import { ChatEventRecord } from '../../../chat/records/ChatEventRecord'
 import { setAgentConnectEnabled } from '../../agentConnectFlag'
 import { AgentConnectionStore } from '../../store'
 import { agentRecord, FIXTURE_NOW } from '../../testing/fixtures'
-import { AGENT_MESSAGE_ROW_KIND, agentMessageRows, useAgentMessageRows } from '../messageRows'
+import {
+  AGENT_MESSAGE_ROW_KIND,
+  agentMessageRows,
+  isKeyringNotice,
+  KEYRING_NOTICE_TAG,
+  useAgentMessageRows,
+} from '../messageRows'
 import { type AgentChatEvents, AgentChatProvider, AgentChatService } from '../useAgentChat'
 
 const HOUR = 60 * 60 * 1000
@@ -100,6 +106,32 @@ describe('agentMessageRows', () => {
 
   it('names the row kind messagesListItems gives it', () => {
     expect(AGENT_MESSAGE_ROW_KIND).toBe('agent')
+  })
+
+  // Step 7.23 (K23-d, ruling 5's interim (a)): Keyring's notice is drawn with the Keyring mark, not as the owner's.
+  it("marks a row whose last message is Keyring's notice", () => {
+    const connectionId = 'agent-chat:' + notes.id
+    const notice = message(connectionId, 'Keyring: "Membership" was revoked', FIXTURE_NOW, 'sent')
+    notice.setTag(KEYRING_NOTICE_TAG, 'credential-removed')
+    expect(isKeyringNotice(notice)).toBe(true)
+    expect(agentMessageRows([notes], new Map([[connectionId, [notice]]]), FIXTURE_NOW)).toEqual([
+      {
+        agentId: notes.id,
+        name: 'Notes helper',
+        lastText: 'Keyring: "Membership" was revoked',
+        lastAt: new Date(FIXTURE_NOW).toISOString(),
+        fromKeyring: true,
+      },
+    ])
+  })
+
+  it("control: the owner's own message is not marked", () => {
+    const connectionId = 'agent-chat:' + notes.id
+    const own = message(connectionId, 'hello', FIXTURE_NOW, 'sent')
+    expect(isKeyringNotice(own)).toBe(false)
+    expect(agentMessageRows([notes], new Map([[connectionId, [own]]]), FIXTURE_NOW)[0]).not.toHaveProperty(
+      'fromKeyring'
+    )
   })
 })
 

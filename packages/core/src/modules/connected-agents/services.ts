@@ -48,6 +48,15 @@ import { isAgentRoomsEnabled } from './agentRoomsFlag'
 import { credentialFactsOf, giveCredential, type GiveOutcome, type GivePorts } from './credentials/give'
 import { GivenCredentialStore, type GiveInput, type GivenCredentialPort } from './credentials/givenStore'
 import { readAgentEntry } from './entryRead'
+import { VAULT_QUERY } from '../trust-tasks/module/vtiCardVault'
+import {
+  credentialRemovedText,
+  reconcileGivenCredentials,
+  RemovalIntentStore,
+  type ReconcileGivenPorts,
+  type RemovalIntentPort,
+  type VaultStatus,
+} from './credentials/reconcile'
 
 /** The part of `vtaAgent` these services use. */
 export interface VtaSession {
@@ -217,6 +226,8 @@ export function connectedAgentsServices(
     isHeld: (error) => consentPendingOf(error) !== undefined,
     clock,
   }
+  // Step 7.23 (K23-d): its own block's ports, used only with the P1 switch on.
+  const credentialReconcile = credentialReconcilePorts(agent, vtaDid, session, { connections, memory, clock })
   const reconcileOnce = async () => {
     await step(async () => (await driverFor(() => undefined)).reconcilePairing())
     await step(() => reconcileAgents(revokeDeps))
@@ -238,6 +249,8 @@ export function connectedAgentsServices(
       records = await connections.list()
       lastReads = await readAgentEntries(access, records)
     })
+    // Step 7.23's given credentials (K23-d), after the entry reads and only with the P1 switch on.
+    if (isAgentRoomsEnabled()) await step(() => reconcileGivenCredentials(credentialReconcile))
     await step(() => reissueDueGrants({ clock, vdcSign, connections }, records, lastReads))
   }
   // One reconcile at a time: one asked while another runs joins it, so the root's opening reconcile and a list's own
@@ -349,6 +362,72 @@ export function credentialGivePorts(
     nonce: async () => TypedArrayEncoder.toBase64Url(agent.kms.randomBytes({ length: 16 })),
     given: deps.given ?? new GivenCredentialStore(agent),
     isHeld: (error) => consentPendingOf(error) !== undefined,
+    log: (line) => agent.config?.logger?.warn(line),
+  }
+}
+
+/**
+ * The ports the reconcile of given credentials takes (K23-d), over the same session. `tell` is the chat control's
+ * `sendCredentialRemoved`; the services do not hold the chat's control (`ConnectedAgentsRoot` builds it, and no part
+ * of 7.23 writes that file), so until a caller gives it the removal intents wait and the agent is told at the first
+ * reconcile that has it.
+ */
+export function credentialReconcilePorts(
+  agent: Agent,
+  vtaDid: string,
+  session: VtaSession,
+  deps: {
+    connections: Pick<AgentConnectionStore, 'get'>
+    memory: Pick<MemoryPort, 'listContexts'>
+    given?: GivenCredentialPort
+    intents?: RemovalIntentPort
+    clock?: () => number
+    tell?: ReconcileGivenPorts['tell']
+  }
+): ReconcileGivenPorts {
+  const on = <T>(use: (client: VtaClient) => Promise<T>) => session.withAgentSession(agent, vtaDid, use)
+  const query = (status: VaultStatus['status']) =>
+    on((c) =>
+      c.task<{ credentials?: { id?: unknown; status?: unknown; lifecycle?: unknown }[] }>(
+        VAULT_QUERY,
+        { status, includeArchived: true, includeDeleted: true },
+        undefined,
+        {},
+        undefined,
+        { waitForConsent: false }
+      )
+    )
+  return {
+    clock: deps.clock ?? Date.now,
+    given: deps.given ?? new GivenCredentialStore(agent),
+    intents: deps.intents ?? new RemovalIntentStore(agent),
+    connections: deps.connections,
+    vta: {
+      memoryGet: (item) => on((c) => c.memoryGet(item)),
+      memoryPut: (item) => on((c) => c.memoryPut(item)),
+      memoryDelete: (item) => on((c) => c.memoryDelete(item)),
+    },
+    // One listing per status that matters (the query needs a filter, and has none by id): `unknown` changes nothing.
+    statuses: async () => {
+      const statuses = new Map<string, VaultStatus>()
+      for (const status of ['revoked', 'expired', 'valid'] as const) {
+        for (const d of (await query(status))?.credentials ?? []) {
+          if (typeof d.id !== 'string') continue
+          const lifecycle = d.lifecycle === 'archived' || d.lifecycle === 'deleted' ? d.lifecycle : 'active'
+          statuses.set(d.id, { status, lifecycle })
+        }
+      }
+      return statuses
+    },
+    removedText: async (intent) => {
+      const memory = (await deps.memory.listContexts()).find((c) => c.id === intent.memoryId)
+      return credentialRemovedText(
+        intent.name,
+        typeof memory?.name === 'string' ? memory.name : intent.memoryId,
+        intent.reason
+      )
+    },
+    ...(deps.tell ? { tell: deps.tell } : {}),
     log: (line) => agent.config?.logger?.warn(line),
   }
 }

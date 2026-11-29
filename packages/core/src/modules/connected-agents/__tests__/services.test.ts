@@ -56,6 +56,14 @@ jest.mock('../vdcReissue', () => {
   const actual = jest.requireActual('../vdcReissue')
   return { ...actual, reissueDueGrants: mockStep('reissueDueGrants', actual.reissueDueGrants) }
 })
+// Step 7.23 (K23-d).
+jest.mock('../credentials/reconcile', () => {
+  const actual = jest.requireActual('../credentials/reconcile')
+  return {
+    ...actual,
+    reconcileGivenCredentials: mockStep('reconcileGivenCredentials', actual.reconcileGivenCredentials),
+  }
+})
 jest.mock('../../trust-tasks/documentProof', () => ({
   signDocumentProof: jest.fn(async (_agent: unknown, doc: Record<string, unknown>, did: string, opts: unknown) => ({
     ...doc,
@@ -234,6 +242,28 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
     const { session } = fakeSession('did:peer:2.admin')
     await connectedAgentsServices(agent(), VTA, session, async () => []).reconcile()
     expect(mockSteps).toEqual(ORDER)
+  })
+
+  // Step 7.23 (K23-d): the given credentials' step, after the entry reads, only with the P1 switch on.
+  it('with the P1 switch on, reconciles the given credentials right after the entry reads', async () => {
+    setAgentConnectEnabled(true)
+    setAgentRoomsEnabled(true)
+    try {
+      const { session } = fakeSession('did:peer:2.admin')
+      await connectedAgentsServices(agent(), VTA, session, async () => []).reconcile()
+      expect(mockSteps).toEqual([...ORDER.slice(0, -1), 'reconcileGivenCredentials', 'reissueDueGrants'])
+    } finally {
+      setAgentRoomsEnabled(false)
+      setAgentConnectEnabled(false)
+    }
+  })
+
+  it('control: with the switch off there is no given-credentials step', async () => {
+    setAgentConnectEnabled(true)
+    const { session } = fakeSession('did:peer:2.admin')
+    await connectedAgentsServices(agent(), VTA, session, async () => []).reconcile()
+    expect(mockSteps).not.toContain('reconcileGivenCredentials')
+    setAgentConnectEnabled(false)
   })
 
   it('one step failing still runs the rest, and the reconcile itself does not fail', async () => {

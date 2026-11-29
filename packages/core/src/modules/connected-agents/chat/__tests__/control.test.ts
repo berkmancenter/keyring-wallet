@@ -24,6 +24,7 @@ import {
   buildRoomOffer,
   connectionState,
   type ControlReceipt,
+  KEYRING_NOTICE_MEMBER,
   LIVENESS_WINDOW_MS,
   type LiveAgentConnection,
   VDC_ACCEPTANCE_TYPE,
@@ -874,5 +875,115 @@ describe('receiving', () => {
       result: 'noRecord',
       chatDid: t.keyring.did,
     })
+  })
+})
+
+// Step 7.23's notice that a given credential was removed (the brief's K23-d, ruling 5's interim (a)).
+describe('sendCredentialRemoved (step 7.23, K23-d)', () => {
+  const KEY = 'credential/urn%3Auuid%3Amembership-held'
+  const MEMORY = 'keyring-memory-educat1on'
+  const ITEM = { memoryId: MEMORY, key: KEY }
+  const TEXT =
+    'Keyring: "Membership" was revoked, so it has been removed from the memory "Education". Stop using what it said.'
+
+  it("sends one keyring/chat/1.0 message with the text, marked as Keyring's notice, intent first", async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    let intentAtSend: unknown
+    t.answerWith(async (plaintext) => {
+      intentAtSend = await t.control.intentFor(t.record.id, ENVELOPE_TYPE.chat, `credential-removed|${MEMORY}|${KEY}`)
+      return { result: 'sent', id: plaintext.id!, settled: 'fenced' as const }
+    })
+    await expect(t.control.sendCredentialRemoved(t.record.id, TEXT, ITEM)).resolves.toMatchObject({
+      result: 'sent',
+    })
+    expect(intentAtSend).toMatchObject({ type: ENVELOPE_TYPE.chat, noticeKey: `credential-removed|${MEMORY}|${KEY}` })
+    const sent = body(t.sent[0].plaintext)
+    expect(sent.type).toBe(ENVELOPE_TYPE.chat)
+    expect(sent.payload).toMatchObject({
+      profile: 'keyring.chat/1',
+      type: 'message',
+      content: { format: 'text/plain', text: TEXT },
+      [KEYRING_NOTICE_MEMBER]: 'credential-removed',
+    })
+    // The agent reads it as any chat envelope from Keyring.
+    await expect(t.agentReads(t.sent[0].plaintext)).resolves.toMatchObject({
+      envelope: expect.objectContaining({ type: ENVELOPE_TYPE.chat }),
+    })
+  })
+
+  it('a notice the carrier did not take is resent by the repair with the same event and envelope id', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    t.answerWith(async () => ({ result: 'unreachable', reason: 'transport' }))
+    await t.control.sendCredentialRemoved(t.record.id, TEXT, ITEM)
+    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
+    t.advance(5 * MINUTE)
+    expect((await t.control.resendPending()).sent).toEqual([`${t.record.id} ${ENVELOPE_TYPE.chat}`])
+    const [first, again] = t.sent.map((s) => body(s.plaintext))
+    expect(again.id).toBe(first.id)
+    expect(again.payload.eventId).toBe(first.payload.eventId)
+    expect(await t.control.resendPending()).toEqual({ sent: [], pending: [], dropped: [] })
+  })
+
+  it('a second notice for the same item sends the same document again, never a second notice', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    await t.control.sendCredentialRemoved(t.record.id, TEXT, ITEM)
+    await t.control.sendCredentialRemoved(t.record.id, 'other words', ITEM)
+    const [first, again] = t.sent.map((s) => body(s.plaintext))
+    expect(again.id).toBe(first.id)
+    expect(again.payload.content).toEqual(first.payload.content)
+  })
+
+  it('control: another item is its own notice', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    await t.control.sendCredentialRemoved(t.record.id, TEXT, ITEM)
+    await t.control.sendCredentialRemoved(t.record.id, TEXT, { memoryId: MEMORY, key: 'credential/another' })
+    const [first, second] = t.sent.map((s) => body(s.plaintext))
+    expect(second.id).not.toBe(first.id)
+  })
+
+  it('the same credential given to two memories is two notices, each with its own words', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    await t.control.sendCredentialRemoved(t.record.id, TEXT, ITEM)
+    await t.control.sendCredentialRemoved(t.record.id, 'the other memory', {
+      memoryId: 'keyring-memory-hea1thcar',
+      key: KEY,
+    })
+    const [first, second] = t.sent.map((s) => body(s.plaintext))
+    expect(second.id).not.toBe(first.id)
+    expect(second.payload.content).toEqual({ format: 'text/plain', text: 'the other memory' })
+  })
+
+  it('a notice still to resend for an agent revoked since is dropped by the repair, and not tried again', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    t.answerWith(async () => ({ result: 'unreachable', reason: 'transport' }))
+    await t.control.sendCredentialRemoved(t.record.id, TEXT, ITEM)
+    await t.store.update(t.record.id, (r) => ({ ...r, state: 'revoked' }))
+    expect((await t.control.resendPending()).dropped).toEqual([`${t.record.id} ${ENVELOPE_TYPE.chat}`])
+    expect(
+      await t.control.intentFor(t.record.id, ENVELOPE_TYPE.chat, `credential-removed|${MEMORY}|${KEY}`)
+    ).toBeUndefined()
+    expect(await t.control.resendPending()).toEqual({ sent: [], pending: [], dropped: [] })
+  })
+
+  it('is never sent to a revoked agent', async () => {
+    const t = setup()
+    await connectedWithGrant(t, { state: 'revoked' })
+    await expect(t.control.sendCredentialRemoved(t.record.id, TEXT, ITEM)).resolves.toEqual({
+      result: 'notActive',
+    })
+    expect(t.sent).toEqual([])
+  })
+
+  it('control: an active agent is sent it', async () => {
+    const t = setup()
+    await connectedWithGrant(t, { state: 'active' })
+    await t.control.sendCredentialRemoved(t.record.id, TEXT, ITEM)
+    expect(t.sent).toHaveLength(1)
   })
 })
