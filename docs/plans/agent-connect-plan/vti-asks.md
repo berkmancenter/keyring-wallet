@@ -29,6 +29,7 @@ Fields: **id**; **what we hit**; **evidence** (a path at a named commit, or a me
 | AC-33 | VTI-Q46 |
 | AC-34 | VTI-Q47 |
 | AC-35 | VTI-Q48 |
+| AC-39 | VTI-Q49 |
 | AC-25 | VTI-Q38 |
 | AC-09, AC-10, AC-11 | VTI-Q36 |
 
@@ -324,3 +325,14 @@ Added with plan D45: the plugin extends OpenVTC's `vta-agent-memory` rather than
 - **Evidence:** `src/enrol.rs` (lines 98-115, 148-195, 233), `src/config.rs:142`, `src/setup.rs:278`, `src/store.rs:83`, at `80047d95`.
 - **Extension:** a configuration and tools that hold a set of contexts read from the redeemed entry; the consumer kind registered at enrolment. Questions, not a defect: plan §11 Q6.
 - **Severity:** P0 works around (the fork branch carries the plan's design); the maintainers' answer decides the upstream merge of step 7.6.
+
+## The agent's granter (2026-11-29)
+
+Added with plan D51 (§11 Q7(a)): Keyring's introduction to its agent is signed by the granter of the agent's ACL entry, so the agent must know who that is ([`2026-11-29-al.md`](./2026-11-29-al.md) finding 3, on `feat/agent-connect`). Evidence is the pinned VTI clone, read with `git show`.
+
+### AC-39 An agent cannot learn the granter of its own ACL entry
+
+- **Hit:** the agent accepts Keyring's introduction only from the entry's granter (`delegatedBy`, else `createdBy`), and nothing the VTA answers an `application` entry names it: `auth/whoami/0.1` returns `session`, `roles`, `scopes` and `capabilities`, and `acl/show/0.3`, which would return the entry, needs an administrator or an initiator.
+- **Evidence:** `vta-service/src/trust_tasks/auth.rs:755-758` (whoami's body) and `vta-service/src/operations/acl_v0_3.rs:677` (`auth.require_manage()` in `show`), the same at `vta-service-v0.84.0` (`97fda9813`), `vta-service-v0.87.2` (`6e0ea69ab`) and `origin/main` (`0a749f27f`).
+- **Extension:** the granter in `auth/whoami` (for example `grantedBy`, the entry's `delegatedBy` else `createdBy`), or `acl/show` allowed for an entry reading its own record.
+- **Severity:** P0 works around: a lab declares the granter by hand (`pair --granter-did`, recorded as a fixture deviation), not announced to testers (plan D51). Registered as VTI-Q49. **Not yet raised** upstream.
