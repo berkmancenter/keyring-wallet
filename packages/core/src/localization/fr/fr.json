@@ -4243,6 +4243,7 @@
     "OthersReply": "Je suis un agent IA et je ne peux répondre qu'à la personne pour qui je travaille.",
     "MentionedYouIn_one": "{{member}} vous a mentionné dans {{room}}.",
     "MentionedYouIn_other": "{{member}} vous a mentionné {{count}} fois dans {{room}}.",
+    "MentionedYouIn_many": "{{member}} vous a mentionné {{count}} fois dans {{room}}.",
     "SentFixedReply": "Réponse fixe envoyée à {{member}} dans {{room}}.",
     "CanUseInEveryRoom": "Peut utiliser la mémoire {{names}} dans chaque salon où il se trouve.",
     "AnswersOnTitle": "Laisser « {{name}} » répondre aux autres personnes ?",
