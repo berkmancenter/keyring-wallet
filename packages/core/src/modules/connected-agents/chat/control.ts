@@ -72,6 +72,7 @@ import { CHAT_PROFILE } from '../../chat/chatEvent'
 import { newEventId } from '../../chat/eventId'
 import { verifyDocumentProof } from '../../trust-tasks/documentProof'
 import { deleteKeyed, getKeyed, listKeyed, putKeyed, withKeyLock } from '../../trust-tasks/module/keyedRecords'
+import { isAgentRoomsEnabled } from '../agentRoomsFlag'
 import type { AgentConnectionStore } from '../store'
 import type { AgentConnection } from '../types'
 import { type VdcProblem, type VdcProofVerifier, verifyVdcPair } from '../vdc'
@@ -707,10 +708,15 @@ export class AgentControl {
         // A room offer goes again as it was intended: the same offer, so the same envelope id, stamped afresh.
         else if (base === BASE.roomOffer && intent.roomId)
           result = await this.sendRoomOffer(intent.agentId, intent.payload as RoomOffer)
-        // A Keyring notice (step 7.23) goes again as it was written: the same event, the same envelope id.
-        else if (base === BASE.chat && intent.noticeKey)
+        // A Keyring notice (step 7.23) goes again as it was written: the same event, the same envelope id. Only with
+        // the P1 switch on, as the reconcile that writes it: with it off nothing of 7.23 runs, and the intent is kept.
+        else if (base === BASE.chat && intent.noticeKey) {
+          if (!isAgentRoomsEnabled()) {
+            outcome.pending.push(label)
+            continue
+          }
           result = await this.sendNotice(intent.agentId, intent.noticeKey)
-        else continue
+        } else continue
       } catch (error) {
         this.deps.agent.config.logger.info(`${LOG_PREFIX} resending ${label} failed: ${(error as Error)?.message}`)
         outcome.pending.push(label)

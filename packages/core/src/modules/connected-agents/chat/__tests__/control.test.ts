@@ -39,6 +39,8 @@ import {
   verifyEnvelope,
 } from '../envelope'
 import { MemorySeenIdStore } from '../seenIds'
+import { setAgentConnectEnabled } from '../../agentConnectFlag'
+import { setAgentRoomsEnabled } from '../../agentRoomsFlag'
 
 const logger = { info: () => undefined, debug: () => undefined, warn: () => undefined, error: () => undefined }
 const MINUTE = 60 * 1000
@@ -885,6 +887,36 @@ describe('sendCredentialRemoved (step 7.23, K23-d)', () => {
   const ITEM = { memoryId: MEMORY, key: KEY }
   const TEXT =
     'Keyring: "Membership" was revoked, so it has been removed from the memory "Education". Stop using what it said.'
+
+  // A notice is written only with the P1 switch on (the reconcile that writes it gates on it), and resent only then.
+  beforeEach(() => {
+    setAgentConnectEnabled(true)
+    setAgentRoomsEnabled(true)
+  })
+  afterEach(() => {
+    setAgentRoomsEnabled(false)
+    setAgentConnectEnabled(false)
+  })
+
+  it('with the P1 switch off, the repair resends no notice and keeps its intent', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    t.answerWith(async () => ({ result: 'unreachable', reason: 'transport' }))
+    await t.control.sendCredentialRemoved(t.record.id, TEXT, ITEM)
+    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
+    t.advance(5 * MINUTE)
+    setAgentRoomsEnabled(false)
+    const label = `${t.record.id} ${ENVELOPE_TYPE.chat}`
+    expect(await t.control.resendPending()).toEqual({ sent: [], pending: [label], dropped: [] })
+    expect(t.sent).toHaveLength(1)
+    expect(
+      await t.control.intentFor(t.record.id, ENVELOPE_TYPE.chat, `credential-removed|${MEMORY}|${KEY}`)
+    ).toMatchObject({ noticeKey: `credential-removed|${MEMORY}|${KEY}` })
+    // Control: with the switch on again, the same repair sends it.
+    setAgentRoomsEnabled(true)
+    expect((await t.control.resendPending()).sent).toEqual([label])
+    expect(t.sent).toHaveLength(2)
+  })
 
   it("sends one keyring/chat/1.0 message with the text, marked as Keyring's notice, intent first", async () => {
     const t = setup()
