@@ -226,6 +226,26 @@ LAB_VTA_MEDIATOR_DID="$(lab/mediator.sh status | node -pe 'JSON.parse(require("f
 With these, the VTA's log reads "VTA messaging connected to mediator", and the mediator's log reads "Authentication
 successful" for the VTA's `did:webvh`.
 
+### From a phone (a release build)
+
+A release build refuses cleartext, so neither `http://localhost` nor a did:peer naming `http://127.0.0.1` can be
+reached from it. Two more opt-ins put both at https hosts. Each is a declared fixture deviation, and each mints fresh,
+throwaway identities. One way to get the hosts is a cloudflared quick tunnel each, to 127.0.0.1:8161 and 127.0.0.1:7061.
+
+- `LAB_MEDIATOR_PUBLIC_URL` (lab/mediator.sh): the mediator's did:peer names that https/wss host. A changed URL makes
+  a new identity, and the old one is moved aside. The mediator also lists that origin in `cors_allow_origin`, as the
+  wallet's mailbox does for its own hostname: a phone's React Native WebSocket sends it, and the mediator refuses an
+  unlisted origin. The private-hosts patch is not needed then, because the VTA's DID is on a public host.
+- `LAB_VTA_PUBLIC_URL` (lab/vta.sh): the VTA's `public_url` and did:webvh are at that host.
+
+```sh
+LAB_MEDIATOR_PUBLIC_URL=https://<mediator host> lab/mediator.sh up open
+LAB_VTA_PUBLIC_URL=https://<vta host> LAB_VTA_MEDIATOR_DID="<the mediator's did:peer>" \
+  lab/vta.sh up <path to target/debug/vta> "$(git -C <that checkout> rev-parse HEAD)"
+```
+
+First used for agent connect step 7.11's emulator walk (2026-11-28, wallet #1164).
+
 ### Three versions (measured 2026-11-26)
 
 `scripts/openvtc/PINS.json` pins VTI at `f7b78e29d`, which is vta 0.79.0. The plan's VTA facts were read at later
