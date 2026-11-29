@@ -107,6 +107,21 @@ describe('readHcpAudit', () => {
     expect(read.events[0]).toMatchObject({ categories: ['work_context'], grantId: expect.any(String) })
   })
 
+  it('keeps data.outcome as given, and null where it is absent, not a string, or under v1’s detail', async () => {
+    const answer = {
+      events: [
+        auditEvent('revocation.notified', at(0), { data: { outcome: 'abandoned', attempts: 5 } }),
+        auditEvent('revocation.notified', at(1), { data: { outcome: 'pending' } }),
+        auditEvent('revocation.notified', at(2), { data: { outcome: 1 } }),
+        auditEvent('revocation.notified', at(3), { detail: { outcome: 'delivered' } }),
+        auditEvent('revocation.notified', at(4)),
+      ],
+    }
+    expectValid(S.response, answer)
+    const read = await readHcpAudit(fakeVta(() => answer).port, { client: CLIENT })
+    expect(read.events.map((e) => e.outcome)).toEqual(['abandoned', 'pending', null, null, null])
+  })
+
   it('an answer with no events list is a refusal of its own code, not unreachable', async () => {
     const vta = fakeVta(() => ({ entries: [] }))
     const read = await readHcpAudit(vta.port, { client: CLIENT })
