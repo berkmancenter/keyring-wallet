@@ -328,11 +328,11 @@ Added with plan D45: the plugin extends OpenVTC's `vta-agent-memory` rather than
 
 ## The agent's granter (2026-11-29)
 
-Added with plan D51 (§11 Q7(a)): Keyring's introduction to its agent is signed by the granter of the agent's ACL entry, so the agent must know who that is ([`2026-11-29-al.md`](./2026-11-29-al.md) finding 3, on `feat/agent-connect`). Evidence is the pinned VTI clone, read with `git show`.
+Added with plan D51 (§11 Q7(a)): Keyring's introduction to its agent is signed by the granter of the agent's ACL entry, so the agent must know who that is. D51 and its companion, `2026-11-29-al.md` finding 3, are recorded in [#1188](https://github.com/berkmancenter/keyring-wallet/pull/1188) on `feat/agent-connect`. Evidence is the pinned VTI clone, read with `git show`.
 
-### AC-39 An agent cannot learn the granter of its own ACL entry
+### AC-39 An agent cannot learn who delegated its own ACL entry
 
-- **Hit:** the agent accepts Keyring's introduction only from the entry's granter (`delegatedBy`, else `createdBy`), and nothing the VTA answers an `application` entry names it: `auth/whoami/0.1` returns `session`, `roles`, `scopes` and `capabilities`, and `acl/show/0.3`, which would return the entry, needs an administrator or an initiator.
-- **Evidence:** `vta-service/src/trust_tasks/auth.rs:755-758` (whoami's body) and `vta-service/src/operations/acl_v0_3.rs:677` (`auth.require_manage()` in `show`), the same at `vta-service-v0.84.0` (`97fda9813`), `vta-service-v0.87.2` (`6e0ea69ab`) and `origin/main` (`0a749f27f`).
-- **Extension:** the granter in `auth/whoami` (for example `grantedBy`, the entry's `delegatedBy` else `createdBy`), or `acl/show` allowed for an entry reading its own record.
-- **Severity:** P0 works around: a lab declares the granter by hand (`pair --granter-did`, recorded as a fixture deviation), not announced to testers (plan D51). Registered as VTI-Q49. **Not yet raised** upstream.
+- **Hit:** the agent accepts Keyring's introduction only from the entry's granter (`delegatedBy`, else `createdBy`). It can learn `createdBy`, since its own `acl/swap-key/0.1` answer at pairing returns the entry with it. Nothing the VTA answers an `application` entry gives it `delegatedBy`: `auth/whoami/0.1` returns `session`, `roles`, `scopes` and `capabilities`, `acl/show/0.3` needs an administrator or an initiator, and the swap answer's entry has no `delegatedBy`.
+- **Evidence:** `vta-service/src/trust_tasks/acl.rs:627-636` and `vta-sdk/src/protocols/acl_management/entry.rs:340` (the swap answer's entry, with `createdBy`), `vta-service/src/trust_tasks/auth.rs:755-758` (whoami's body), `vta-service/src/operations/acl_v0_3.rs:677` (`auth.require_manage()` in `show`). The same at `vta-service-v0.84.0` (`97fda9813`), `vta-service-v0.87.2` (`6e0ea69ab`, the 0.87.2 that VTI-Fig `bf35b6787` releases) and `origin/main` (`0a749f27f`).
+- **Extension:** `delegatedBy`, or the resolved granter (`delegatedBy`, else `createdBy`), served to the entry itself: for example in `auth/whoami` or the swap answer.
+- **Severity:** P0 works around. On the fallback the entry is written by Keyring, so its granter is `createdBy`. The plugin declares it by hand (`pair --granter-did`, recorded as a fixture deviation, not announced to testers) until it reads the swap answer. Only a delegated entry needs this ask. Registered as VTI-Q49. **Not yet raised** upstream.
