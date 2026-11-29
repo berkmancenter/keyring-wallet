@@ -300,6 +300,10 @@ describe('ConnectedAgents words', () => {
       'screens/agents/HcpConnectScreen.tsx -> hcp/hooks',
       'screens/agents/HcpConnectScreen.tsx -> hcp/screens/HcpConnectFlowView',
       'screens/agents/HcpConnectScreen.tsx -> screens/ConnectFailureView',
+      'screens/agents/HcpNewMemoryScreen.tsx -> hcp/hooks',
+      'screens/agents/HcpNewMemoryScreen.tsx -> hcp/newMemory',
+      'screens/agents/HcpNewMemoryScreen.tsx -> hcp/screens/HcpNewMemoryView',
+      'screens/agents/HcpNewMemoryScreen.tsx -> hcp/screens/useHcpCopy',
     ])
     const namesToken = files
       .filter((file) => readFileSync(file, 'utf8').includes('COMPONENT_AGENT_CONTACT_CARD'))

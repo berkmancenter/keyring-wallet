@@ -102,7 +102,8 @@ const BaseAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
  * - Connect opens the scanner (`ConnectScanView`, with the camera and "Paste the link instead") in a sheet; the link it
  *   reads goes to `HcpConnect`, which checks that it is an HCP connect link.
  * - Revoke opens `HcpRevokeSheet` over `useHcpActions().revoke`, so the demo's revoke can be driven from the list.
- * - A tap on a card opens nothing: the HCP lane has no details screen among P0's routes.
+ * - A tap on a card opens the agent's new memory (`HcpNewMemory`). Provisional: the design opens it from the agent's
+ *   details, which the HCP lane does not have yet (see `HcpNewMemoryScreen.tsx`).
  * - The listing is read again on each return to this screen, and after each revoke.
  */
 const HcpAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
@@ -141,7 +142,10 @@ const HcpAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
         connections={loading && connections.length === 0 ? undefined : connections}
         now={new Date()}
         formatTime={(iso) => formatAgentTime(Date.parse(iso))}
-        onOpen={() => undefined}
+        onOpen={(id) => {
+          const connection = connections.find((c) => c.id === id)
+          if (connection) navigation.navigate(Screens.HcpNewMemory, { id, name: connection.name })
+        }}
         onRevoke={(id) => setRevoking(id)}
         onConnect={() => setScanning(true)}
       />

@@ -117,6 +117,7 @@ export enum Screens {
   AgentDetails = 'Agent details',
   ConnectAgent = 'Connect an agent',
   HcpConnect = 'Connect an agent (HCP)',
+  HcpNewMemory = 'New memory (HCP)',
   AgentMemories = 'Your memories',
   // An agent's chat (§7.9), in Messages and in My Agent.
   AgentChat = 'Agent chat',
@@ -238,6 +239,8 @@ export type MyAgentStackParams = {
   // `againFrom`: "Connect again", from an expired agent's id.
   [Screens.ConnectAgent]: { againFrom?: string } | undefined
   [Screens.HcpConnect]: { link: string }
+  // The HCP lane's new memory, for the agent named (HCP switch on only).
+  [Screens.HcpNewMemory]: { id: string; name: string }
   [Screens.AgentMemories]: { agentId?: string } | undefined
   [Screens.AgentChat]: { agentId: string; name: string }
 } & RoomScreenParams

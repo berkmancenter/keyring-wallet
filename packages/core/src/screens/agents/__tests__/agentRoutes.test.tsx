@@ -28,7 +28,10 @@ import AgentDetailsScreen from '../AgentDetailsScreen'
 import AgentMemoriesScreen from '../AgentMemoriesScreen'
 import AiAgentsScreen from '../AiAgentsScreen'
 import ConnectAgentScreen from '../ConnectAgentScreen'
+import ConnectedView from '../../../modules/connected-agents/screens/ConnectedView'
+import { formatAgentTime } from '../AgentDetailsScreen'
 import HcpConnectScreen from '../HcpConnectScreen'
+import HcpNewMemoryScreen, { hcpMemoryLanguageOf } from '../HcpNewMemoryScreen'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
@@ -384,6 +387,15 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       // and the base revoke is never the one called
       expect(revokeAgentConnection).not.toHaveBeenCalled()
     })
+
+    it('with HCP on, a tap on an agent card opens its new memory, by its id and name', () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      const nav = navigation()
+      const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+      fireEvent.press(view.getByText('Notes helper'))
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpNewMemory, { id: HCP_CONNECTION.id, name: 'Notes helper' })
+    })
   })
 
   describe('HcpConnectScreen', () => {
@@ -480,6 +492,12 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(flow.approve).not.toHaveBeenCalled()
     })
 
+    it("Done's Connected until is the grant term's expiresAt (#1130), formatted for the phone", () => {
+      const { view } = named({ state: 'approved', view: HCP_VIEW })
+      // The words are keys in this test's i18n, so the time is read from the view's own prop.
+      expect(view.UNSAFE_getByType(ConnectedView).props.until).toBe(formatAgentTime(Date.parse(HCP_VIEW.expiresAt)))
+    })
+
     it('Done is the base Connected view, and See details goes back to the list', () => {
       const { view, nav } = named({ state: 'approved', view: HCP_VIEW })
       fireEvent.press(view.getByTestId(id('ConnectSeeDetails')))
@@ -495,6 +513,49 @@ describe('the HCP routes (backlog 4 part 5)', () => {
     it('a cancelled flow goes back to the list', () => {
       const { nav } = named({ state: 'cancelled', message: { key: 'ApproveCancelled' } })
       expect(nav.navigate).toHaveBeenCalledWith(Screens.AiAgents)
+    })
+  })
+
+  describe('HcpNewMemoryScreen', () => {
+    const memory = (nav = navigation()) => ({
+      nav,
+      view: show(<HcpNewMemoryScreen {...screenProps(nav, { id: HCP_CONNECTION.id, name: 'Notes helper' })} />),
+    })
+    const save = (view: ReturnType<typeof show>, text: string) => {
+      fireEvent.changeText(view.getByTestId(id('HcpNewMemoryField')), text)
+      fireEvent.press(view.getByTestId(id('HcpNewMemorySave')))
+    }
+
+    it("Save adds the text through useHcpActions().newMemory, in the app's language, and goes back once saved", async () => {
+      hcpActions.newMemory.mockResolvedValue({ ok: true, entry: {} })
+      const { view, nav } = memory()
+      expect(view.getByText('Add a memory for "Notes helper"')).toBeTruthy()
+      save(view, "I'm vegetarian")
+      await waitFor(() => expect(nav.goBack).toHaveBeenCalledTimes(1))
+      expect(hcpActions.newMemory).toHaveBeenCalledTimes(1)
+      expect(hcpActions.newMemory).toHaveBeenCalledWith({
+        text: "I'm vegetarian",
+        language: 'en',
+        now: expect.any(Date),
+      })
+    })
+
+    it('control: a save the VTA refused keeps the screen, with its line, and does not go back', async () => {
+      hcpActions.newMemory.mockResolvedValue({ ok: false, refused: 'hcp:x', message: { key: 'MemoryRefused' } })
+      const { view, nav } = memory()
+      save(view, "I'm vegetarian")
+      await waitFor(() => expect(view.getByTestId(id('HcpNewMemoryOutcome'))).toBeTruthy())
+      expect(nav.goBack).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['en', 'en'],
+      ['fr', 'fr'],
+      ['pt-BR', 'pt-BR'],
+      ['pt', 'pt-BR'],
+      ['de', 'en'],
+    ])("an entry's language for the app's %s is %s", (app, entry) => {
+      expect(hcpMemoryLanguageOf(app)).toBe(entry)
     })
   })
 })
@@ -931,7 +992,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     setAgentConnectEnabled(false)
     const names = stack().map((s) => s.name)
     expect(names).toContain(Screens.MyAgent)
-    for (const name of [...AGENT_SCREENS, Screens.HcpConnect]) expect(names).not.toContain(name)
+    for (const name of [...AGENT_SCREENS, Screens.HcpConnect, Screens.HcpNewMemory]) expect(names).not.toContain(name)
   })
 
   it('control: with HCP on but agent connect off, the stack is still as it was', () => {
@@ -939,7 +1000,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     setHcpEnabled(true)
     const names = stack().map((s) => s.name)
     expect(names).toContain(Screens.MyAgent)
-    for (const name of [...AGENT_SCREENS, Screens.HcpConnect]) expect(names).not.toContain(name)
+    for (const name of [...AGENT_SCREENS, Screens.HcpConnect, Screens.HcpNewMemory]) expect(names).not.toContain(name)
   })
 
   it('with HCP on too, HcpConnect is registered after the four and the chat, inside the root, titled as Connect', () => {
@@ -954,13 +1015,25 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     expect((hcp?.options as { title: string }).title).toBe('ConnectedAgents.ConnectAnAgent')
   })
 
+  it('with HCP on too, HcpNewMemory is registered after HcpConnect, inside the root, titled New memory', () => {
+    setAgentConnectEnabled(true)
+    setHcpEnabled(true)
+    const screens = stack()
+    const names = screens.map((s) => s.name)
+    expect(names.indexOf(Screens.HcpNewMemory)).toBe(names.indexOf(Screens.HcpConnect) + 1)
+    const memory = screens.find((s) => s.name === Screens.HcpNewMemory)
+    expect((memory?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(HcpNewMemoryScreen)')
+    expect((memory?.options as { title: string }).title).toBe('ConnectedAgents.NewMemory')
+  })
+
   it('with it on, the four are registered first (R2: the tab opens on them), each inside the root', () => {
     setAgentConnectEnabled(true)
     const screens = stack()
     const names = screens.map((s) => s.name)
     expect(names.slice(0, 4)).toEqual(AGENT_SCREENS)
-    // control: with HCP off, HcpConnect is not registered.
+    // control: with HCP off, neither HCP route is registered.
     expect(names).not.toContain(Screens.HcpConnect)
+    expect(names).not.toContain(Screens.HcpNewMemory)
     const details = screens.find((s) => s.name === Screens.AgentDetails)
     const options = details?.options as (a: { route: { params: { name: string } } }) => { title: string }
     expect(options({ route: { params: { name: 'Notes helper' } } }).title).toBe('Notes helper')
