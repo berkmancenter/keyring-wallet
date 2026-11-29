@@ -513,9 +513,44 @@ export interface VtaAclEntry {
   capabilityScope?: { stated: 'ceiling' } | { stated: 'none' } | { stated: 'listed'; capabilities: string[] }
   /**
    * The key scope, as stated (`acl/_shared` 0.2 and later: `all`, `none` or `listed`). Absent on a 0.1 entry, which
-   * carries none. An AI agent's entry must state `none` (agent connect, §3.3).
+   * carries none. An agent's entry states `none` when paired (agent connect, §3.3); a room add lists the persona's
+   * signing key (rule A). For `listed`, `keys` holds the key ids named: the VTA's key record ids, matched exactly, the
+   * ids a `keys/sign` request names. Read through {@link keyScopeAllows}.
    */
-  keys?: { scope: string }
+  keys?: { scope: string; keys?: string[] }
+}
+
+/**
+ * Whether a key scope lets key `keyId` through, as the VTA reads it (`KeyScope::allows`, vta-service
+ * `operations/keys/gates.rs` at VTI bf35b6787): `all` every key, `none` none, `listed` exactly the ids it names. A scope
+ * absent or unknown allows nothing.
+ *
+ * **Not proof that the agent can sign with it.** The key scope only narrows the entry's contexts: the VTA accepts an
+ * update listing a key outside them, and then refuses every signature with it (measured on the 0.87.2 lab, d3,
+ * 2026-11-28: `updateListingAKeyOutsideItsContexts: ok`, `aListedKeyOutsideItsContexts: permissionDenied`). Reach needs
+ * this AND the key's context in the entry's `act`; an accepted listed write proves neither.
+ */
+export function keyScopeAllows(keys: VtaAclEntry['keys'], keyId: string): boolean {
+  if (keys?.scope === 'all') return true
+  if (keys?.scope === 'listed') return (keys.keys ?? []).includes(keyId)
+  return false
+}
+
+/**
+ * Whether a key scope lists exactly `keyIds`, as a set: the keep-or-write question ("does the entry already list what
+ * this change would write?"). Order-insensitive on purpose: the VTA reads a listed scope back sorted (`acl/show` 0.3,
+ * `acl/list` 0.4, measured on the 0.87.2 lab), not in the order it was written. Repeated ids count once, as
+ * `agentAccessWrites` sends them. Only a `listed` scope lists anything; `all` is not a list of these keys.
+ *
+ * False whenever either side is empty: an empty listed list is what a MALFORMED listed scope reads as ({@link keysFrom}),
+ * and nothing is "already listed" against an empty wanted set, which `agentAccessWrites` would refuse to write anyway.
+ */
+export function keyScopeListsExactly(keys: VtaAclEntry['keys'], keyIds: readonly string[]): boolean {
+  if (keys?.scope !== 'listed') return false
+  const held = new Set(keys.keys ?? [])
+  const wanted = new Set(keyIds)
+  if (held.size === 0 || wanted.size === 0) return false
+  return held.size === wanted.size && [...wanted].every((id) => held.has(id))
 }
 
 /** Where an entry's capability narrowing travels in the 0.1 shape, the VTA's own extension member. */
@@ -610,10 +645,17 @@ function capabilityScopeFrom(raw: Record<string, unknown>): {
   return fromExt ? { capabilityScope: { stated: 'listed', capabilities: fromExt } } : {}
 }
 
-/** An entry's stated key scope: `{scope}` with a string scope, or nothing. */
-function keysFrom(value: unknown): { keys?: { scope: string } } {
+/**
+ * An entry's stated key scope: `{scope}` with a string scope, or nothing; for `listed`, also the key ids it names. A
+ * listed scope whose list is missing, empty or holds no id (malformed at `acl/_shared` 0.3) reads as naming none, never
+ * as `all`.
+ */
+function keysFrom(value: unknown): { keys?: VtaAclEntry['keys'] } {
   const stated = statedScope(value)
-  return stated ? { keys: { scope: stated.scope } } : {}
+  if (!stated) return {}
+  if (stated.scope !== 'listed') return { keys: { scope: stated.scope } }
+  const ids = stringsOf((value as { keys?: unknown }).keys).filter((id) => id.trim() !== '')
+  return { keys: { scope: 'listed', keys: [...new Set(ids)] } }
 }
 
 /** Read an `AclEntry` off the wire, keeping only the members Keyring uses; undefined if it is not one. */
@@ -729,6 +771,29 @@ export type AgentAccessChange = {
    * grant" (`specs/acl/update/0.3/payload.schema.json`, trust-tasks at `2a66a0351`).
    */
   expiresAt?: string
+  /**
+   * The key scope wanted, replacing the entry's wholesale (`acl/update` 0.3's `keys`): the key ids the entry may sign
+   * with, or `'none'`. A room add lists the persona's signing key (rule A), so the list is the WHOLE set wanted, the
+   * ids already listed included. Never `all`: an agent's entry is never given every key.
+   */
+  keys?: readonly string[] | 'none'
+}
+
+/** The longest key id `acl/_shared` 0.3 accepts in a listed key scope. */
+export const ACL_KEY_ID_MAX = 512
+
+/** A key scope to write: `none`, or the ids listed (each non-empty and within {@link ACL_KEY_ID_MAX}, at least one). */
+function keyScopeOf(keys: readonly string[] | 'none'): Record<string, unknown> {
+  if (keys === 'none') return { scope: 'none' }
+  const ids = [...new Set(keys)]
+  if (ids.length === 0)
+    throw new Error(`${LOG_PREFIX} a listed key scope names at least one key; ask for 'none' instead`)
+  for (const id of ids)
+    if (typeof id !== 'string' || id.trim() === '' || id.length > ACL_KEY_ID_MAX)
+      throw new Error(
+        `${LOG_PREFIX} a listed key id must be a non-empty string of at most ${ACL_KEY_ID_MAX} characters`
+      )
+  return { scope: 'listed', keys: ids }
 }
 
 /**
@@ -763,6 +828,7 @@ export function agentAccessWrites(change: AgentAccessChange): { type: string; pa
     if (added) update.act = { scope: 'contexts', contexts: to }
   }
   if (change.capabilities) update.capabilities = capabilityScopeOf(change.capabilities)
+  if (change.keys !== undefined) update.keys = keyScopeOf(change.keys)
   if (change.expiresAt !== undefined) {
     if (Number.isNaN(Date.parse(change.expiresAt))) throw new Error(`${LOG_PREFIX} an agent's new expiry is not a time`)
     update.expiresAt = change.expiresAt
@@ -2734,7 +2800,7 @@ export class VtaClient {
   }
 
   /**
-   * Change an agent's contexts or capabilities (§3.15 "Change memories", §3.6 a room add): the writes of
+   * Change an agent's contexts, capabilities or key scope (§3.15 "Change memories", §3.6 a room add): the writes of
    * {@link agentAccessWrites}, narrowing first, at 0.3 only. Answers the entry after the last write.
    *
    * Not atomic. If a later write fails after the narrowing landed, the call throws and the entry is left narrowed.
