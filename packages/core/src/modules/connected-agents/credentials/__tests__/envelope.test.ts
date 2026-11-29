@@ -43,6 +43,7 @@ const vectors = JSON.parse(
   rules: Record<string, string>
   full: { input: EnvelopeInput; storedAs: string; bytes: number; text: string }
   claimsOnly: { input: EnvelopeInput; pad: Pad; storedAs: string; bytes: number; text: string }
+  sdJwt: { input: EnvelopeInput; storedAs: string; bytes: number; text: string }
   marker: { of: 'full'; at: string; reason: 'revoked' | 'expired'; bytes: number; text: string }
   sizes: SizeCase[]
 }
@@ -340,6 +341,12 @@ describe('readEnvelope', () => {
       { ...env, validUntil: 'never' },
       { ...env, validUntil: '2027-13-45T00:00:00Z' },
       { ...env, givenAt: 'yesterday' },
+      // Real times to Date.parse, but with no offset: read as local time or as UTC depending on the form, so the
+      // instant would depend on the phone's time zone. Only the ISO pattern refuses them.
+      { ...env, validUntil: '2027-11-01T00:00:00' },
+      { ...env, validUntil: '2027-11-01' },
+      { ...env, givenAt: '2026-11-29T09:00:00' },
+      { ...marker, revoked: { at: '2026-12-03', reason: 'revoked' } },
       { ...env, status: 'valid' },
       { ...marker, claims: { name: 'x' } },
       { ...marker, presentation: 'x' },
@@ -376,6 +383,23 @@ describe('the shared vectors (vectors/credential-envelope.json), rebuilt by enve
     const r = textOf(buildEnvelope(expand(vectors.claimsOnly.input, vectors.claimsOnly.pad)))
     expect(r).toEqual({ text: vectors.claimsOnly.text, storedAs: vectors.claimsOnly.storedAs })
     expect(utf8ByteLength(r.text)).toBe(vectors.claimsOnly.bytes)
+  })
+
+  it('rebuilds the SD-JWT-VC envelope byte for byte, its digests resolved at every depth', () => {
+    const r = textOf(buildEnvelope(vectors.sdJwt.input))
+    expect(r).toEqual({ text: vectors.sdJwt.text, storedAs: vectors.sdJwt.storedAs })
+    expect(utf8ByteLength(r.text)).toBe(vectors.sdJwt.bytes)
+    expect(readEnvelope(vectors.sdJwt.text)).toMatchObject({ ok: true, state: 'valid' })
+    // control: the generator's own reading, written out. The nested and array-element disclosures are resolved, the
+    // undisclosed digests and the disclosure no digest names are left out, and a named but undisclosed claim is absent.
+    expect((JSON.parse(vectors.sdJwt.text) as CredentialEnvelope).claims).toEqual({
+      name: 'Ana Gonçalves',
+      memberOf: 'Riverside Food Co-op',
+      role: 'member',
+      address: { country: 'PT', street: 'Rua Augusta 1' },
+      nationalities: ['PT'],
+    })
+    expect(vectors.sdJwt.input.disclosed).toContain('birthdate')
   })
 
   it('rebuilds the marker byte for byte', () => {
