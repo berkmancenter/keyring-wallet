@@ -851,3 +851,123 @@ describe('administratorSigner (§7.5): the phone signs as its administrator DID'
     await expect(signer.sign({ a: 1 }, 'authentication')).rejects.toThrow(/no administrator key/)
   })
 })
+
+describe("step 7.23's give port (K23-c): the services' credentials.give over the same VTA session", () => {
+  const CREDENTIAL = 'urn:uuid:membership-did-key'
+  const record = agentRecord()
+  const GET_02 = 'https://trusttasks.org/spec/vault/credentials/get/0.2'
+  const answers = (): Record<string, Answer> => ({
+    findAgentEntries: () => ({
+      complete: true,
+      matches: [
+        {
+          deviceId: record.deviceId,
+          entry: {
+            subject: record.agentDid,
+            role: 'application',
+            act: { stated: 'contexts', contexts: record.contexts },
+          },
+        },
+      ],
+    }),
+    task: (type) =>
+      type === GET_02
+        ? {
+            format: 'ldp_vc',
+            credential: {
+              id: CREDENTIAL,
+              type: ['VerifiableCredential', 'MembershipCredential'],
+              issuer: 'did:webvh:QmIssuer:issuer.example',
+              credentialSubject: { id: 'did:key:z6MkHeld', memberOf: 'Lab' },
+              proof: { cryptosuite: 'eddsa-jcs-2022' },
+            },
+          }
+        : {},
+    presentCredential: () => ({
+      presentation: { verifiableCredential: [{ credentialSubject: { id: 'did:key:z6MkHeld', memberOf: 'Lab' } }] },
+      disclosed: ['memberOf'],
+    }),
+    memoryGet: () => undefined,
+    memoryPut: () => ({ version: 1 }),
+  })
+  const input = {
+    credentialId: CREDENTIAL,
+    agentId: record.id,
+    memoryId: record.memoryContexts[0],
+    claims: ['memberOf'],
+    purpose: 'Show the lab I am a member',
+  }
+
+  it('reads the facts with vault/credentials/get/0.2 never waiting for consent, presents, and puts, on this VTA', async () => {
+    const { session, calls } = fakeSession('did:peer:2.admin', answers())
+    const a = agent()
+    await new AgentConnectionStore(a).put(record)
+    const services = connectedAgentsServices(
+      a,
+      VTA,
+      session,
+      async () => [],
+      () => FIXTURE_NOW
+    )
+    expect(await services.credentials.give(input)).toEqual({
+      result: 'given',
+      key: 'credential/urn%3Auuid%3Amembership-did-key',
+      storedAs: 'presentation',
+    })
+    expect(calls.map((c) => c.method)).toEqual([
+      'findAgentEntries',
+      'task',
+      'presentCredential',
+      'memoryGet',
+      'memoryPut',
+      'findAgentEntries',
+    ])
+    expect(calls.every((c) => c.vtaDid === VTA)).toBe(true)
+    expect(calls[1].args).toEqual([GET_02, { id: CREDENTIAL }, 30000, {}, undefined, { waitForConsent: false }])
+    expect(calls[2].args[0]).toMatchObject({ id: CREDENTIAL, audience: record.agentDid, claims: ['memberOf'] })
+    expect(calls[4].args[0]).toMatchObject({
+      contextId: record.memoryContexts[0],
+      key: 'credential/urn%3Auuid%3Amembership-did-key',
+    })
+    expect(await services.credentials.pendingGives()).toEqual([])
+  })
+
+  it('with the P1 switch off (ruling 9 interim) it sends nothing and answers notActive; control: on, it gives', async () => {
+    setAgentRoomsEnabled(false)
+    const { session, calls } = fakeSession('did:peer:2.admin', answers())
+    const a = agent()
+    await new AgentConnectionStore(a).put(record)
+    const services = connectedAgentsServices(
+      a,
+      VTA,
+      session,
+      async () => [],
+      () => FIXTURE_NOW
+    )
+    expect(await services.credentials.give(input)).toEqual({ result: 'refused', code: 'notActive' })
+    expect(await services.credentials.pendingGives()).toEqual([])
+    expect(calls).toEqual([])
+    setAgentRoomsEnabled(true)
+    expect((await services.credentials.give(input)).result).toBe('given')
+  })
+
+  it('a present with no answer leaves the give pending, offered again', async () => {
+    const { session } = fakeSession('did:peer:2.admin', {
+      ...answers(),
+      presentCredential: () => {
+        throw new Error('timed out')
+      },
+    })
+    const a = agent()
+    await new AgentConnectionStore(a).put(record)
+    const services = connectedAgentsServices(
+      a,
+      VTA,
+      session,
+      async () => [],
+      () => FIXTURE_NOW
+    )
+    expect(await services.credentials.give(input)).toEqual({ result: 'unreachable' })
+    expect(await services.credentials.pendingGives()).toMatchObject([{ agentId: record.id, credentialId: CREDENTIAL }])
+  })
+})
