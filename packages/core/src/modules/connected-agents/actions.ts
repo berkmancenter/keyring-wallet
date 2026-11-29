@@ -140,6 +140,8 @@ export class AgentActions {
     try {
       const entry = await entryOf(this.ports.access, record)
       if (!entry) return fail('notListed')
+      // Listed is not live: an expired entry is not narrowed either; the write would be for nothing (`entryLive`).
+      if (!entryLive(entry, this.ports.clock())) return fail('expired')
       const held = heldContexts(entry)
       const extra = memoryDrift(record, held, allowed)?.extra ?? []
       if (extra.length === 0) return ok
@@ -169,8 +171,11 @@ export class AgentActions {
     const done = await completeEnrolment(
       this.ports.access,
       { deviceId: record.deviceId, agentDid: record.agentDid, contextsToAdd: record.pendingContexts },
-      record.memoryContexts
+      record.memoryContexts,
+      this.ports.clock()
     )
+    // The entry itself has expired (listed, past its own expiry): nothing was sent, and the pending memories stay.
+    if (!done.complete && done.expired) return fail('expired')
     const pendingContexts = done.complete ? [] : done.missing
     await this.ports.connections.update(id, (r) => ({
       ...r,
