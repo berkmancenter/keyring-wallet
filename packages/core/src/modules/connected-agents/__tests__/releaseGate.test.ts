@@ -740,7 +740,7 @@ describe("the release gate's room conditions (backlog 3, fb-P1h)", () => {
     const developerRow = join(APP_SRC, 'screens', 'Developer.tsx')
     const coreIndex = join(CORE_SRC, 'index.ts')
     const withoutB3Z = files.filter((f) => f.path !== developerRow && f.path !== coreIndex)
-    expect(withoutB3Z.length).toBe(files.length - 2)
+    expect(withoutB3Z).toHaveLength(files.length - 2)
     expect(roomGate(withoutB3Z, nativeOfTree()).roomsReachable).toBe(false)
   })
 
