@@ -12,7 +12,7 @@
 import type { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Modal } from 'react-native'
+import { Modal, StyleSheet, View } from 'react-native'
 
 import { requestBiometricConfirmationUI, type BiometricConfirmationCopy } from '../../contexts/biometric-confirmation'
 import {
@@ -34,6 +34,7 @@ import AgentDetailsView, {
 } from '../../modules/connected-agents/screens/AgentDetailsView'
 import ApproveView from '../../modules/connected-agents/screens/ApproveView'
 import ChangeMemoriesView from '../../modules/connected-agents/screens/ChangeMemoriesView'
+import KeepConnectedSheet from '../../modules/connected-agents/screens/KeepConnectedSheet'
 import { agentActionLine, lineOfAction } from '../../modules/connected-agents/actionLine'
 import type { ActionResult } from '../../modules/connected-agents/actions'
 import type { AgentActionLine, AgentActionName } from '../../modules/connected-agents/components/AgentActionNotice'
@@ -94,6 +95,71 @@ export function askBiometric(name: string, id: string, copy: BiometricConfirmati
       return false
     }
   }
+}
+
+/**
+ * "Keep it connected" (§7.28, D42): before the act, the owner is told what it means (the sheet's own words,
+ * `KeepConnectedTitle` and `KeepConnectedBody`) and confirms with the phone's face or fingerprint check. HCP 2.0-draft-3
+ * 6.1.4: "Before the act, the Authorizing Principal MUST be told what persistent access means". True only when it was
+ * confirmed; closing it leaves the agent temporary, as "Not now" does.
+ */
+export function askKeepConnected(
+  t: ReturnType<typeof useTranslation>['t'],
+  name: string,
+  id: string
+): () => Promise<boolean> {
+  return askBiometric(name, id, {
+    title: t('ConnectedAgents.KeepConnectedTitle', { name }),
+    description: t('ConnectedAgents.KeepConnectedBody'),
+  })
+}
+
+const keepStyles = StyleSheet.create({
+  // Canvas 5c draws Keep it connected as a bottom sheet over a scrim.
+  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 0, 0, 0.4)' },
+})
+
+/**
+ * "Keep it connected" (§7.28, D42; canvas 5c) as a sheet, for the details and the Connected screen alike: the UI lane's
+ * `KeepConnectedSheet`, given the one biometric as its `confirm` ({@link askKeepConnected}; the act takes none). Only on
+ * a confirmed check does `actions.keepConnected` run. On success the sheet closes. A result that did not fully happen
+ * is drawn on the sheet as its line, in place of "Keep connected", and handed to `onLine`. A throw, or a rejection
+ * anywhere in that, is drawn as not confirmed, never as nothing. "Not now" sends nothing.
+ */
+export const AgentKeepConnectedSheet: React.FC<{
+  agentId: string
+  name: string
+  /** Called once the sheet is closed, kept or not, so the caller re-reads its agent. */
+  onClose: () => void
+  /** The act's line when it did not fully happen, for the screen that opened the sheet to draw after it closes. */
+  onLine?: (line: AgentActionLine) => void
+}> = ({ agentId, name, onClose, onLine }) => {
+  const { t } = useTranslation()
+  const actions = useAgentActions()
+  const [line, setLine] = useState<AgentActionLine>()
+  const confirm = useMemo(() => askKeepConnected(t, name, agentId), [t, name, agentId])
+  const onConfirmed = useCallback(async () => {
+    let drawn: AgentActionLine | undefined
+    try {
+      drawn = await lineOfAction('keepConnected', actions.keepConnected(agentId), name)
+    } catch {
+      // lineOfAction answers a throw itself; this is for anything after it, so the sheet never goes blank.
+      drawn = agentActionLine('keepConnected', 'unreachable', name) ?? undefined
+    }
+    if (!drawn) {
+      onClose()
+      return
+    }
+    setLine(drawn)
+    onLine?.(drawn)
+  }, [actions, agentId, name, onClose, onLine])
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View style={keepStyles.scrim}>
+        <KeepConnectedSheet name={name} confirm={confirm} onConfirmed={onConfirmed} onNotNow={onClose} line={line} />
+      </View>
+    </Modal>
+  )
 }
 
 /**
@@ -204,7 +270,7 @@ const ChangeMemoriesSheet: React.FC<{ agent: ListedAgent; onChanged: () => void;
   )
 }
 
-type Sheet = 'memories' | 'extend' | 'revoke' | undefined
+type Sheet = 'memories' | 'extend' | 'revoke' | 'keepConnected' | undefined
 
 type AgentDetailsScreenProps = StackScreenProps<MyAgentStackParams, Screens.AgentDetails>
 
@@ -281,12 +347,15 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
         }
         onConnectAgain={() => navigation.navigate(Screens.ConnectAgent, { againFrom: agentId })}
         onMessage={chat ? () => navigation.navigate(Screens.AgentChat, { agentId, name: agent.name }) : undefined}
-        onKeepConnected={keepConnectedOffered ? () => act('keepConnected', actions.keepConnected(agentId)) : undefined}
+        onKeepConnected={keepConnectedOffered ? () => setSheet('keepConnected') : undefined}
         onRevoke={() => setSheet('revoke')}
       />
       {sheet === 'memories' ? <ChangeMemoriesSheet agent={agent} onChanged={refresh} onClose={close} /> : null}
       {sheet === 'extend' ? <AgentExtendSheet agent={agent} onClose={close} onLine={note('extend')} /> : null}
       {sheet === 'revoke' ? <AgentRevokeSheet agentId={agentId} name={agent.name} onClose={close} /> : null}
+      {sheet === 'keepConnected' ? (
+        <AgentKeepConnectedSheet agentId={agentId} name={agent.name} onClose={close} onLine={note('keepConnected')} />
+      ) : null}
     </>
   )
 }

@@ -57,7 +57,7 @@ export interface ConnectedAgentsServices {
   /** Step 7.16's delete, only after the owner confirmed the preview. */
   deleteMemory(memoryId: string, confirmed: true): Promise<DeleteMemoryResult>
   /**
-   * Whether "Keep it connected" is offered for this agent (false while `KEEP_CONNECTED_MEASURED` is false). The act
+   * Whether "Keep it connected" is offered for this agent (only for an `active` temporary agent that has not expired, now that `KEEP_CONNECTED_MEASURED` is true). The act
    * itself is `actions.keepConnected`, the one path (fb-W1), so the two cannot drift apart.
    */
   keepConnectedOffered(agentId: string): Promise<boolean>

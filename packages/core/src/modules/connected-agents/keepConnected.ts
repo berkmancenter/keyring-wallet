@@ -2,10 +2,17 @@
  * "Keep it connected" (docs/plans/agent-connect-plan.md §7.28, D42): a temporary agent's entry is made permanent, the
  * record becomes persistent, and its VDC grant is re-issued for the full 7 days.
  *
- * Built to the source reading of VTI `97fda9813` (`acl_v0_3.rs:984` maps an explicit `"expiresAt": null` to
- * `clear_expiry`, and `acl.rs:1239-1240` sets `entry.expires_at = None`), and shipped unoffered: §7.28 asks for the lab
- * measurement first, and until {@link KEEP_CONNECTED_MEASURED} is flipped the act is absent and Extend renews (the
- * plan's fallback). "Not now" is the screen closing its sheet, so it has nothing here.
+ * Measured as §7.28 asks, on the ref-25 lab at VTA 0.87.2 (VTI `bf35b6787`), by d3 on 2026-11-29
+ * (`~/vti-stack/agent-connect-lab/expiry-clear-0.87.2.json`):
+ * - `acl/update/0.3` with exactly `{subject, expiresAt: null}` answers ok, and `acl/show` 0.3 and `acl/list` 0.4 read
+ *   the entry back with no `expiresAt`. After its old expiry has passed, the entry still signs in: it is permanent.
+ * - The controls hold. An explicit time sets exactly that expiry. A writer whose own entry expires is refused the
+ *   clear (VTI-ACL-053). An entry left with its expiry is refused at sign-in once it passes.
+ * - Source at `bf35b6787`: `acl_v0_3.rs:912` reads `expiresAt` as nullable, `:984` maps an explicit null to
+ *   `clear_expiry`, `acl.rs:1239` clears it.
+ * - **An expired entry is still listed**, with its past `expiresAt`: the VTA enforces an expiry at sign-in, not by
+ *   removing the entry. So a listed entry is no proof of a connection.
+ * "Not now" is the screen closing its sheet, so it has nothing here.
  *
  * Not `narrowOrWidenCapabilities`: its `AgentAccessChange.expiresAt` refuses null by design (#1082).
  *
@@ -31,8 +38,11 @@ import { statusOf } from './status'
 import type { AgentConnection } from './types'
 import { buildVdcGrant, issueVdc, vdcScopeFor, vtaVdcSigner, type VdcSignPort } from './vdc'
 
-/** Whether the lab measured that an explicit null clears an entry's expiry (§7.28). Flipped after d3's measurement. */
-export const KEEP_CONNECTED_MEASURED = false
+/**
+ * Whether the lab measured that an explicit null clears an entry's expiry (§7.28): it did, at VTA 0.87.2 (the module's
+ * comment has the evidence). The act is offered wherever the record allows it.
+ */
+export const KEEP_CONNECTED_MEASURED = true
 
 /** `acl/update` at 0.3, the version that clears an expiry with an explicit null. Pinned where it is sent. */
 export const ACL_UPDATE_03 = 'https://trusttasks.org/spec/acl/update/0.3'
