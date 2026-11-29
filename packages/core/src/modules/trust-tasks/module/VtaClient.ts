@@ -785,6 +785,12 @@ export const ACL_KEY_ID_MAX = 512
 /** A key scope to write: `none`, or the ids listed (each non-empty and within {@link ACL_KEY_ID_MAX}, at least one). */
 function keyScopeOf(keys: readonly string[] | 'none'): Record<string, unknown> {
   if (keys === 'none') return { scope: 'none' }
+  // The type says an array; a JavaScript caller can still pass a string, and `new Set('all')` is ['a', 'l'], a listed
+  // scope of two one-letter keys. Anything but an array is refused, the string 'all' included.
+  if (!Array.isArray(keys))
+    throw new Error(
+      `${LOG_PREFIX} a key scope to write is an array of key ids or 'none', never ${JSON.stringify(keys)}`
+    )
   const ids = [...new Set(keys)]
   if (ids.length === 0)
     throw new Error(`${LOG_PREFIX} a listed key scope names at least one key; ask for 'none' instead`)

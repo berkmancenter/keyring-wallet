@@ -413,6 +413,34 @@ describe("an agent's key scope (rule A: a room add lists the persona's signing k
     expect(keyScopeListsExactly(undefined, [PERSONA_KEY])).toBe(false)
   })
 
+  it("a non-array key scope (the string 'all', any other string, an object) is refused before anything is sent", async () => {
+    const { vta, sent } = withVta(() => listing({ scope: 'none' }))
+    for (const keys of ['all', PERSONA_KEY, { scope: 'all' }, 7])
+      await expect(vta.narrowOrWidenCapabilities({ subject: K_A, keys: keys as never })).rejects.toThrow(
+        "an array of key ids or 'none'"
+      )
+    expect(sent).toEqual([])
+    // control: 'none' and an array still write
+    await vta.narrowOrWidenCapabilities({ subject: K_A, keys: 'none' })
+    await vta.narrowOrWidenCapabilities({ subject: K_A, keys: [PERSONA_KEY] })
+    expect(sent.map((s) => s.payload.keys)).toEqual([{ scope: 'none' }, { scope: 'listed', keys: [PERSONA_KEY] }])
+  })
+
+  it('a read {scope: all} carrying a key list is all, never those keys listed', async () => {
+    // Off the schema on purpose (KeyScopeAll has no keys): the parser keeps the scope and drops the stray list.
+    const vta = client()
+    jest
+      .spyOn(vta, 'task')
+      .mockResolvedValueOnce({
+        entry: { ...wireEntry(K_A, ['a']), keys: { scope: 'all', keys: [OTHER_KEY] } },
+      } as never)
+    const read = (await vta.narrowOrWidenCapabilities({ subject: K_A, keys: 'none' })).keys
+    expect(read).toEqual({ scope: 'all' })
+    expect(keyScopeListsExactly(read, [OTHER_KEY])).toBe(false)
+    // control: as the VTA reads `all`, every key passes the key scope (reach still needs the context)
+    expect(keyScopeAllows(read, PERSONA_KEY)).toBe(true)
+  })
+
   it('an empty set on either side is never "already listed": a malformed listed scope reads as an empty list', async () => {
     // What a malformed listed scope reads as, off the schema on purpose (as in the malformed-read test above).
     const vta = client()
