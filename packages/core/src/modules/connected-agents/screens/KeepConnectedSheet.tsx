@@ -16,7 +16,11 @@ export interface KeepConnectedSheetProps {
    * biometric of a Keep it connected (the act itself takes none). True only when it was confirmed.
    */
   confirm: () => Promise<boolean>
-  /** Called once, and only after `confirm` resolved true: the container runs the act and hands back its `line`. */
+  /**
+   * Called once, and only after `confirm` resolved true: the container runs the act and hands back its `line`. The
+   * container must catch the act's failure itself (as `lineOfAction` does, a throw becoming ActionNotConfirmed): if
+   * this rejects, the sheet only re-enables "Not now" and draws no line, so the failure would go unsaid.
+   */
   onConfirmed: () => void | Promise<void>
   /** "Not now": closes, sends nothing, and leaves the agent temporary. */
   onNotNow: () => void
