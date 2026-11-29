@@ -90,8 +90,8 @@ describe('ConnectedAgents words', () => {
     // Control: a proposal's words are not in §6, and a key word-for-word in §6 inside a longer string is not "quoted".
     // The control's subject is a string still proposed. Guarded first, so the day none is left (or this one settles)
     // the failure is here and says so ("Received array" without it), not a confusing one below: repoint it then.
-    expect(Object.keys(PROPOSED_COPY)).toContain('MemoryChangeFailed')
-    expect(settled('MemoryChangeFailed')).toBe(false)
+    expect(Object.keys(PROPOSED_COPY)).toContain('NoVtaTitle')
+    expect(settled('NoVtaTitle')).toBe(false)
     // Control that never runs out: a sentence the plan does not say is not settled, and a settled key reads true.
     expect(settled('SeeDetails')).toBe(true)
     expect(quotedIn6('Keyring never says this sentence anywhere.')).toBe(false)
@@ -204,7 +204,12 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/components/ComposerMoreSheet.tsx -> components/agentStyle',
       'modules/rooms/components/MentionSuggestions.tsx -> components/AgentMark',
       'modules/rooms/components/MentionSuggestions.tsx -> components/agentStyle',
+      // P1's mentions and the agent mark (backlog 3, fb-P1d): logic only, no words, each gated on isAgentRoomsEnabled().
+      'modules/rooms/real/agentRoomsService.ts -> rooms/mentions',
       'modules/rooms/roomLinks.ts -> agentConnectFlag',
+      'modules/rooms/useRoomPosts.ts -> rooms/mentions',
+      'modules/rooms/useRoomSend.ts -> rooms/hooks',
+      'modules/rooms/useRoomSend.ts -> rooms/mentions',
       'modules/trust-tasks/module/triggerLink.ts -> agentConnectFlag',
       'modules/trust-tasks/module/vtiLinks.ts -> agentConnectFlag',
       'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsProvider',
@@ -231,16 +236,17 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AgentDetailsScreen.tsx -> screens/AgentDetailsView',
       'screens/agents/AgentDetailsScreen.tsx -> screens/ApproveView',
       'screens/agents/AgentDetailsScreen.tsx -> screens/ChangeMemoriesView',
+      'screens/agents/AgentDetailsScreen.tsx -> screens/KeepConnectedSheet',
       'screens/agents/AgentDetailsScreen.tsx -> screens/RevokeAgentSheet',
       'screens/agents/AgentMemoriesScreen.tsx -> ConnectedAgentsProvider',
       'screens/agents/AgentMemoriesScreen.tsx -> screens/DeleteMemorySheet',
       'screens/agents/AgentMemoriesScreen.tsx -> screens/MemoriesListView',
+      'screens/agents/AgentNoVta.tsx -> screens/AgentPrerequisiteView',
       'screens/agents/AiAgentsScreen.tsx -> ConnectedAgentsProvider',
       'screens/agents/AiAgentsScreen.tsx -> actionLine',
       'screens/agents/AiAgentsScreen.tsx -> components/AgentActionNotice',
       'screens/agents/AiAgentsScreen.tsx -> screens/AgentListView',
       'screens/agents/ConnectAgentScreen.tsx -> ConnectedAgentsProvider',
-      'screens/agents/ConnectAgentScreen.tsx -> actionLine',
       'screens/agents/ConnectAgentScreen.tsx -> chat/useAgentChat',
       'screens/agents/ConnectAgentScreen.tsx -> components/AgentActionNotice',
       'screens/agents/ConnectAgentScreen.tsx -> pairing',

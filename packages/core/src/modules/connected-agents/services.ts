@@ -13,6 +13,10 @@ import { getKeyed, putKeyed } from '../trust-tasks/module/keyedRecords'
 import { consentPendingOf, VTA_TASK, type VtaClient } from '../trust-tasks/module/VtaClient'
 import { type AgentContextSweepPorts, sweepAgentContexts } from './agentContextSweep'
 import { AgentActions, type RevokeEntryPort } from './actions'
+import { isAgentRoomsEnabled } from './agentRoomsFlag'
+import { type AnswersOthersPorts, setAnswersOthers } from './answersOthers'
+import { type AgentControl, type SettingsLocale } from './chat/control'
+import { ENVELOPE_TYPE } from './chat/envelope'
 import type { AgentAccessPort } from './carriage'
 import type { AdministratorSigner } from './deviceEnrolDraft'
 import type { AgentActionsPort, ConnectedAgentsServices } from './ConnectedAgentsProvider'
@@ -37,6 +41,10 @@ import {
   type MemoryPort,
 } from './memories'
 import { reconcileAgents, removeAgentEntries, type RevokeDeps, type RevokeVta } from './revoke'
+import { addAgentToRoom, type RoomAddPorts, type RoomAgentsPort, settleRoomAdds } from './rooms/addToRoom'
+import { roomRecordAgentsSetting } from './rooms/communitySetting'
+import { KeyedRoomAddIntentStore } from './rooms/roomIntent'
+import { roomContextsOf } from './status'
 import { AgentConnectionStore, KeyedLockoutStore, KeyedSpentRequestStore } from './store'
 import type { AgentConnection } from './types'
 import type { VdcSignPort } from './vdc'
@@ -48,8 +56,14 @@ export interface VtaSession {
   getState(): { managerDid?: string }
 }
 
-/** The personas this phone holds (`VtiIdentityStore.listPersonas`). */
-export type PersonaSource = () => Promise<{ did: string; vtaDid?: string; label?: string }[]>
+/** What the services use of the chat's control (`ConnectedAgentsRoot` binds it once the chat is built). */
+export type BoundControl = Pick<
+  AgentControl,
+  'sendRoomOffer' | 'sendVdcGrant' | 'sendSettings' | 'resendPending' | 'intentFor'
+>
+
+/** The personas this phone holds (`VtiIdentityStore.listPersonas`); `contextId` is the VTA context its keys are in. */
+export type PersonaSource = () => Promise<{ did: string; vtaDid?: string; label?: string; contextId?: string }[]>
 
 /**
  * The phone's administrator signer for `deviceEnrol` (`identify` for `authentication`, the grant for `assertionMethod`,
@@ -81,6 +95,8 @@ export function vtaPorts(agent: Agent, vtaDid: string, session: VtaSession) {
     findAgentEntries: (query) =>
       on((c) => c.findAgentEntries(query)) as ReturnType<AgentAccessPort['findAgentEntries']>,
     narrowOrWidenCapabilities: (change) => on((c) => c.narrowOrWidenCapabilities(change)),
+    // `VtaClient`'s `AgentAccessChange.keys` (#1174) carries the listed keys a room add writes.
+    writesListedKeys: true,
   }
   const vdcSign: VdcSignPort = { task: (type, payload) => on((c) => c.task(type, payload)) }
   const memory: MemoryPort = {
@@ -154,7 +170,51 @@ export function connectedAgentsServices(
     connections,
     vdcSign,
     revokeEntry: revokeEntryPort(revokeVta),
+    // The rooms' persona contexts are allowed on the entry: Restore never narrows them away (fb-P1c).
+    roomContextsOf,
   })
+  // P1's room add (backlog 3, fb-P1c). Its offer and grant go through the chat's control, which the root builds after
+  // these services and binds here (an effect, so the root's opening reconcile may run before it: its settle step then
+  // waits for the next reconcile); with none bound the add writes nothing and answers `unreachable`.
+  let control: BoundControl | undefined
+  // "Answers other people" (fb-P1e): agents whose change was stored while no control was bound, sent once one is;
+  // and the app's language as the settings document names it, which `setSettingsLocale` keeps current.
+  const untold = new Set<string>()
+  let locale: SettingsLocale = 'en'
+  const answersPorts = (): AnswersOthersPorts => ({
+    clock,
+    connections,
+    ...(control ? { control } : {}),
+    locale: () => locale,
+    untold: (agentId) => untold.add(agentId),
+  })
+  const roomIntents = new KeyedRoomAddIntentStore(agent)
+  // Ruling 7's interim: the room-record member `agents`. No listing Keyring reads carries it yet, so every room reads
+  // `notStated` until a community sets it.
+  const communitySetting: RoomAddPorts['communitySetting'] = async () => roomRecordAgentsSetting(undefined)
+  // The persona store's context for the persona (as `personaForCommunity` reads it for polls).
+  const personaContextOf: RoomAddPorts['personaContextOf'] = async (personaDid) =>
+    (await personas()).find((p) => p.did === personaDid)?.contextId
+  const roomPorts = (bound: RoomAddPorts['control']): RoomAddPorts => ({
+    clock,
+    access,
+    connections,
+    vdcSign,
+    intents: roomIntents,
+    control: bound,
+    communitySetting,
+    personaContextOf,
+  })
+  const rooms: RoomAgentsPort = {
+    add: (input) =>
+      !isAgentRoomsEnabled()
+        ? Promise.resolve({ ok: false, code: 'notOffered' })
+        : control
+          ? addAgentToRoom(roomPorts(control), input)
+          : Promise.resolve({ ok: false, code: 'unreachable' }),
+    communitySetting,
+    personaContextOf,
+  }
   // Step 7.16's delete (#1090). The delete is sent with `waitForConsent: false`; `approvalRules.test.ts` scans only
   // `trust-tasks/module`, so `services.test.ts` checks it.
   const deletePorts: DeleteMemoryPorts = {
@@ -167,7 +227,7 @@ export function connectedAgentsServices(
     task: memory.task,
     store: connections,
   }
-  // Step 7.28's "Keep it connected" (fb-4): built, and offered only once `KEEP_CONNECTED_MEASURED` is true. Its intent
+  // Step 7.28's "Keep it connected" (fb-4): offered now that `KEEP_CONNECTED_MEASURED` is true (measured at 0.87.2). Its intent
   // is written under `keyring/keep-connected` before the update is sent, and the reconcile settles any it left.
   const keepIntents = new KeepConnectedIntentStore(agent)
   const keepPorts: KeepConnectedPorts = { clock, access, task: ownTask, vdcSign, connections, intents: keepIntents }
@@ -181,6 +241,11 @@ export function connectedAgentsServices(
     // The one path for the act (fb-W1): a screen asks `useKeepConnectedOffered` first, then calls this, and
     // `keepConnected` itself refuses an agent it is not offered for (`notOffered`).
     keepConnected: (agentId) => keepConnected(keepPorts, agentId),
+    // fb-P1e: the record first, then the settings through the control's intent.
+    setAnswersOthers: (agentId, on) =>
+      isAgentRoomsEnabled()
+        ? setAnswersOthers(answersPorts(), agentId, on)
+        : Promise.resolve({ ok: false, code: 'notOffered' }),
   }
   // Step 7.10's revoke, for the routed container's own `revokeAgentConnection(deps, id)` (`useRevokeDeps`): the same
   // store and VTA calls the reconcile uses, so a revoke left `revoking` is the one the reconcile runs again. `tellAgent`
@@ -213,6 +278,17 @@ export function connectedAgentsServices(
   const reconcileOnce = async () => {
     await step(async () => (await driverFor(() => undefined)).reconcilePairing())
     await step(() => reconcileAgents(revokeDeps))
+    // The room adds a crash cut short (fb-P1c's repair, `settleRoomAdds`), right after `reconcileAgents`. Only with the
+    // chat's control bound: it sends the offer, so without it the intents wait for the next reconcile.
+    // P1's steps run only with `isAgentRoomsEnabled()` (final review): nothing P1 is done with the switch off.
+    const bound = control
+    if (bound && isAgentRoomsEnabled()) await step(() => settleRoomAdds(roomPorts(bound)))
+    // Each active agent's settings against what its intent carried (fb-P1e): a change lost before its intent. Before
+    // the resend, so a locale change is one send, not the old locale's resend and then the new one.
+    if (bound) await step(() => syncSettings(bound))
+    // The control's repair (fb-C3's `resendPending`, its caller named in fb-P1e): every intent the carrier has not
+    // taken, settings, room offers, grants and revokes, is sent again. Not P1's alone, so not behind its switch.
+    if (bound) await step(() => bound.resendPending())
     // Only with the HCP ports, which the root builds only with `isHcpEnabled()`: no HCP port, no HCP step.
     if (hcp) {
       await step(() =>
@@ -231,7 +307,14 @@ export function connectedAgentsServices(
       records = await connections.list()
       lastReads = await readAgentEntries(access, records)
     })
-    await step(() => reissueDueGrants({ clock, vdcSign, connections }, records, lastReads))
+    await step(async () => {
+      const { reissued } = await reissueDueGrants({ clock, vdcSign, connections }, records, lastReads)
+      // A re-issued grant is sent to its agent (control.ts: "after each re-issue"), so fb-P1c's `vdc` repair ends with
+      // the agent holding the grant that names room-present. Without the chat's control it waits in the record, and
+      // the next connect's send carries it.
+      const sender = control
+      if (sender) for (const id of reissued) await sender.sendVdcGrant(id).catch(() => undefined)
+    })
   }
   // One reconcile at a time: one asked while another runs joins it, so the root's opening reconcile and a list's own
   // never run the same repairs side by side (`reconcileHcpApprovals` sends each revoke once per run).
@@ -276,6 +359,49 @@ export function connectedAgentsServices(
     actions,
     revokeDeps,
     driver: (onState) => driverFor(onState),
+    rooms,
+    bindControl: (next) => {
+      control = next
+      // What was stored or changed before any control was bound goes now (fb-P1e).
+      void syncSettings(next).catch(() => undefined)
+      return () => {
+        if (control === next) control = undefined
+      }
+    },
+    // fb-P1e: stored, and not yet taken by the carrier (an intent neither sent nor refused, or no control yet).
+    settingsPending: async (agentId) => {
+      if (untold.has(agentId)) return true
+      const intent = await control?.intentFor(agentId, ENVELOPE_TYPE.settings)
+      return intent !== undefined && !intent.sentAt && !intent.refusedAt
+    },
+    // fb-P1e: an app-language change sends the settings again, with the same `answersOthers`, to the active agents
+    // whose last settings named another locale (`syncSettings`). Without a control yet, the bind does it.
+    setSettingsLocale: async (next) => {
+      locale = next
+      const bound = control
+      if (bound) await syncSettings(bound)
+    },
+  }
+
+  /**
+   * The settings each active agent should hold, against what its intent last carried (fb-P1e's repair, from the review):
+   * sent when `answersOthers` or the locale differs, or when there is no intent and the setting is On (an agent never
+   * told reads Off, the plugin's default). So a change the app stored and then lost before its intent (a crash, or
+   * no control yet) still reaches the agent. **Its callers:** `bindControl`, `setSettingsLocale` and the reconcile.
+   */
+  async function syncSettings(bound: BoundControl): Promise<void> {
+    // P1's: nothing is sent with the switch off (final review).
+    if (!isAgentRoomsEnabled()) return
+    for (const record of await connections.list()) {
+      // An agent no longer active is never told, so it is not waiting either.
+      untold.delete(record.id)
+      if (record.state !== 'active') continue
+      const intent = await bound.intentFor(record.id, ENVELOPE_TYPE.settings)
+      const needed = intent
+        ? intent.payload.answersOthers !== record.answersOthers || intent.payload.locale !== locale
+        : record.answersOthers
+      if (needed) await bound.sendSettings(record.id, { locale }).catch(() => undefined)
+    }
   }
 
   function driverFor(onState: Parameters<typeof AgentConnectDriver.create>[1]) {

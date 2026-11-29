@@ -91,6 +91,30 @@ export type AgentConnection = {
   chatConnectionId?: string
   vdcGrant?: Record<string, unknown>
   vdcAcceptance?: Record<string, unknown>
+  /** The rooms the agent was added to (P1, step 7.13). Absent means none, so records stored before P1 still read. */
+  rooms?: AgentRoom[]
+}
+
+/**
+ * One room an agent was added to (P1, step 7.13; backlog 3 fb-P1c). The access is persona-wide (ruling 1): the add put
+ * the persona's context in the entry's `act`, so the agent can use every room the owner is in as that persona. The row
+ * is the room the agent was offered, which tells it to watch that room.
+ */
+export type AgentRoom = {
+  roomId: string
+  hostDid: string
+  communityDid?: string
+  /** The room's label at the add, for the details' rooms list (inert text). */
+  name: string
+  tier: 'open' | 'attributed'
+  /** ISO instant. */
+  addedAt: string
+  /** Whom the owner acts as in the room. */
+  personaDid: string
+  /** The context the add put in `act`. */
+  personaContext: string
+  /** The agent's chat refused this room's offer: it is spent, never sent again (fb-P1b). */
+  offerRefused?: true
 }
 
 /** What a screen shows for one agent (the seam agreed with the UI/UX lane, 2026-11-26). */

@@ -55,8 +55,15 @@ import { withKeyLock } from '../../trust-tasks/module/keyedRecords'
 import type { AgentConnectionStore } from '../store'
 import type { AgentConnection } from '../types'
 import { agentChatConnectionId } from './chatIdentity'
-import { type AgentChatEnvelope, type AgentControl, connectionState, type LiveAgentConnection } from './control'
+import {
+  type AgentChatEnvelope,
+  type AgentControl,
+  type AgentMentionReport,
+  connectionState,
+  type LiveAgentConnection,
+} from './control'
 import { ENVELOPE_TYPE, newEnvelopeId } from './envelope'
+import { type MentionReport, type MentionReportStore, MemoryMentionReportStore } from './mentionReport'
 
 export const LOG_PREFIX = '[ConnectedAgents:AgentChat]'
 
@@ -84,6 +91,15 @@ export interface AgentChatMessage {
   /** A photo or file the agent sent: not carried in P0, so the bubble says it is unsupported. */
   unsupportedAttachment: boolean
   delivery?: AgentChatDelivery
+}
+
+/**
+ * A mention report as the view draws it (backlog 3 B2 = (a), T5): its own line in the chat, by Keyring, never a
+ * message and never from the member. `id` is the envelope id; `at` when this phone took it.
+ */
+export interface AgentChatMentionReport extends MentionReport {
+  id: string
+  at: string
 }
 
 /** What a send came to. Each has its own words in the view; none is a generic failure. */
@@ -123,9 +139,12 @@ export function chatModuleEvents(agent: Agent): AgentChatEvents {
 }
 
 export interface AgentChatServiceDeps {
-  control: Pick<AgentControl, 'sendEnvelope' | 'onChat' | 'onReceipt'>
+  /** `onMentionReport` is optional so a control built before the mention report (or a test's fake) still mounts. */
+  control: Pick<AgentControl, 'sendEnvelope' | 'onChat' | 'onReceipt'> & Partial<Pick<AgentControl, 'onMentionReport'>>
   store: AgentConnectionStore
   events: AgentChatEvents
+  /** Where the mention reports are kept: `KeyedMentionReportStore` in the app. Default: in memory. */
+  reports?: MentionReportStore
   logger?: { info(message: string): void }
   now?: () => number
   setTimer?: (run: () => void, ms: number) => unknown
@@ -209,8 +228,11 @@ export class AgentChatService {
   private readonly pacedTimers = new Map<string, unknown>()
   private unsubscribe: (() => void)[] = []
   private version = 0
+  private readonly reports: MentionReportStore
 
-  public constructor(public readonly deps: AgentChatServiceDeps) {}
+  public constructor(public readonly deps: AgentChatServiceDeps) {
+    this.reports = deps.reports ?? new MemoryMentionReportStore()
+  }
 
   private get now(): number {
     return (this.deps.now ?? Date.now)()
@@ -234,6 +256,9 @@ export class AgentChatService {
         // hooks read it again. A refusal changes nothing on the record; only the version state may have moved.
         if (receipt.result !== 'refused' || before !== this.mismatched.has(receipt.agentId)) this.changed()
       }),
+      ...(this.deps.control.onMentionReport
+        ? [this.deps.control.onMentionReport((message) => this.receiveReport(message))]
+        : []),
     ]
     for (const record of await this.deps.store.list()) {
       if (record.chatConnectionId) await this.resume(record.id, ['sending', 'paced']).catch(() => undefined)
@@ -459,6 +484,29 @@ export class AgentChatService {
     this.changed()
     if (wasStopped || this.pacedTimers.has(agentId)) void this.resume(agentId, ['paced']).catch(() => undefined)
   }
+
+  /**
+   * A mention report from the agent, its envelope checked and its payload read (fb-C3, `parseMentionReport`): kept,
+   * never as a chat event, so it is not a message, has no sender, and neither lifts nor counts toward the stop at 20
+   * (it answers nothing the owner sent). A store failure throws, so the control releases the id and the carrier leaves
+   * the report queued.
+   */
+  public async receiveReport({ agentId, envelope, report }: AgentMentionReport): Promise<void> {
+    await this.reports.add({ ...report, agentId, envelopeId: envelope.id, at: new Date(this.now).toISOString() })
+    this.changed()
+  }
+
+  /** Agent `agentId`'s mention reports, oldest first, as the view draws them. */
+  public async mentionReports(agentId: string): Promise<AgentChatMentionReport[]> {
+    return (await this.reports.list(agentId)).map(({ envelopeId, at, member, room, count, replied }) => ({
+      id: envelopeId,
+      at,
+      member,
+      room,
+      count,
+      replied,
+    }))
+  }
 }
 
 const AgentChatContext = createContext<AgentChatService | undefined>(undefined)
@@ -482,6 +530,8 @@ const noSubscribe = () => () => undefined
 export interface UseAgentChat {
   /** Undefined until the chat's events have been read (unknown is not empty). */
   messages?: AgentChatMessage[]
+  /** The agent's mention reports, oldest first: undefined until read. Drawn as Keyring's own lines (T5). */
+  reports?: AgentChatMentionReport[]
   send(text: string, options?: { inReplyTo?: string }): Promise<AgentChatSendResult>
   state: AgentChatState
   unanswered: number
@@ -511,6 +561,17 @@ export function useAgentChat(agentId: string): UseAgentChat {
       live = false
     }
   }, [chat, agentId, version])
+  const [reports, setReports] = useState<AgentChatMentionReport[] | undefined>()
+  useEffect(() => {
+    let live = true
+    void chat.mentionReports(agentId).then(
+      (r) => live && setReports(r),
+      () => undefined
+    )
+    return () => {
+      live = false
+    }
+  }, [chat, agentId, version])
   useEffect(() => {
     const timer = setInterval(() => setTick((t) => t + 1), LIVENESS_TICK_MS)
     return () => clearInterval(timer)
@@ -534,5 +595,5 @@ export function useAgentChat(agentId: string): UseAgentChat {
   const react = useCallback((target: string, emoji: string) => chat.react(agentId, target, emoji), [chat, agentId])
   const removeReaction = useCallback((id: string) => chat.removeReaction(agentId, id), [chat, agentId])
   const retry = useCallback((id: string) => chat.retry(agentId, id), [chat, agentId])
-  return { ...view, send, react, removeReaction, retry }
+  return { ...view, reports, send, react, removeReaction, retry }
 }

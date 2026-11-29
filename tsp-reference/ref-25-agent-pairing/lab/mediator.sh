@@ -26,6 +26,11 @@
 #   git -C <dir> apply <this folder>/mediator-allow-private.diff   # then the two cargo builds above, in <dir>
 #   MEDIATOR_SRC=<dir> LAB_MEDIATOR_ALLOW_PRIVATE_HOSTS=1 lab/mediator.sh up open
 # The mediator cases (record.mjs, the fixtures/recorded-<mode>.json files) are measured on the unpatched build.
+#
+# A DECLARED FIXTURE DEVIATION, opt-in: with LAB_MEDIATOR_PUBLIC_URL set (an https URL, e.g. a cloudflared quick tunnel to
+# 127.0.0.1:$LAB_MEDIATOR_PORT), the mediator's did:peer names that host for its REST and WebSocket endpoints instead of
+# 127.0.0.1, so a phone's release build, which refuses cleartext, can reach it. A fresh did:peer each time. Unset, the
+# mediator is exactly as before.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -65,6 +70,18 @@ up)
     i=0; until redis-cli -p "$redis_port" ping >/dev/null 2>&1; do i=$((i + 1)); [ $i -lt 50 ] || { echo "redis did not start" >&2; exit 1; }; sleep 0.1; done
   fi
 
+  public=${LAB_MEDIATOR_PUBLIC_URL:-http://127.0.0.1:$port}
+  # The identity names its endpoints, so a different public URL needs a new one: the old is moved aside, not deleted.
+  if [ -f "$dir/conf/mediator.toml" ] && ! grep -qF "public_url = \"$public\"" "$dir/recipe.toml" 2>/dev/null; then
+    aside="$dir/conf.before-$(date -u +%Y%m%dT%H%M%SZ)"
+    mkdir -p "$aside"
+    # Move only what is there: an identity made before the recipe was kept has a conf/ and no recipe.toml, and under
+    # `set -e` a failed `mv` would end the script with no word of why.
+    for f in conf recipe.toml setup.log; do
+      if [ -e "$dir/$f" ]; then mv "$dir/$f" "$aside/"; fi
+    done
+    echo "public URL changed to $public: a new identity (the old is in $aside)" >&2
+  fi
   if [ ! -f "$dir/conf/mediator.toml" ]; then
     cat > "$dir/recipe.toml" <<RECIPE
 [deployment]
@@ -73,7 +90,7 @@ protocols = ["didcomm", "tsp"]
 use_vta = false
 [identity]
 did_method = "did:peer"
-public_url = "http://127.0.0.1:$port"
+public_url = "$public"
 [secrets]
 storage = "file://$dir/conf/secrets.json"
 allow_plaintext_file = true
@@ -104,6 +121,18 @@ RECIPE
   # from another mode would carry that mode's accounts. The instance is this lab's alone.
   redis-cli -p "$redis_port" flushall >/dev/null
   python3 "$here/mediator_config.py" "$mode" "$dir/conf/mediator.toml" "$mailbox" "$dir/conf/mediator-$mode.toml" > "$dir/config-$mode.json"
+  # At a public URL, a phone's React Native WebSocket sends that URL's origin, which the mediator refuses unless it is
+  # listed (VTI-05). The wallet's mailbox lists its own hostname the same way (mailbox.toml, CORS_ALLOW_ORIGIN).
+  if [ -n "${LAB_MEDIATOR_PUBLIC_URL:-}" ]; then
+    python3 - "$dir/conf/mediator-$mode.toml" "$public" <<'PY'
+import sys
+path, origin = sys.argv[1], sys.argv[2]
+lines = open(path).read().split("\n")
+i = lines.index("[security]")
+lines.insert(i + 1, f'cors_allow_origin = "{origin}"')
+open(path, "w").write("\n".join(lines))
+PY
+  fi
   chmod 600 "$dir/conf/mediator-$mode.toml"
   # Every descriptor is redirected, so the mediator never holds the caller's terminal or pipe open.
   (

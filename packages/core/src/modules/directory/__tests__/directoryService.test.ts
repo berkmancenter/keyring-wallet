@@ -223,6 +223,20 @@ describe('what a screen shows when the directory cannot be read', () => {
     })
     await expect(service.listMembers(COMMUNITY)).rejects.toMatchObject({ code: 'rateLimited', retryable: true })
   })
+
+  it('reports a community over its operation budget (unavailable) as retryable: busy, not refused', async () => {
+    // VTI #2860: a community answers a client over its budget with `unavailable`, retryable, a retryAfter time.
+    const busy = setup(() => {
+      throw new FakeRefusal('unavailable')
+    })
+    await expect(busy.service.listMembers(COMMUNITY)).rejects.toMatchObject({ code: 'unavailable', retryable: true })
+    await expect(busy.service.setMyName(COMMUNITY, 'Ana', 3)).rejects.toMatchObject({ retryable: true })
+    // The control: a refusal by the task's own code stays final.
+    const refused = setup(() => {
+      throw new FakeRefusal('taskFailed', { code: 'vtc/directory/entries/list:notMember' })
+    })
+    await expect(refused.service.listMembers(COMMUNITY)).rejects.toMatchObject({ code: 'notMember', retryable: false })
+  })
 })
 
 describe('a room author’s own name', () => {

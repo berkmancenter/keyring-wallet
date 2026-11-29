@@ -79,8 +79,10 @@ describe('an agent or host that is busy', () => {
   it('says to wait a minute, in every language', () => {
     for (const lang of ['en', 'fr', 'pt-br']) {
       const errors = jest.requireActual(`../../../localization/${lang}/${lang}.json`).Errors as Record<string, string>
-      expect(errors.AgentBusy).toEqual(expect.any(String))
-      expect(errors.AgentBusy).not.toMatch(/429|503|1015|rate/i)
+      for (const key of ['AgentBusy', 'CommunityBusy']) {
+        expect(errors[key]).toEqual(expect.any(String))
+        expect(errors[key]).not.toMatch(/429|503|1015|rate/i)
+      }
     }
   })
 })

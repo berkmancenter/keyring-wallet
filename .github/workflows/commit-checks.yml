@@ -6,6 +6,9 @@ on:
     # main. The main ruleset still only requires them for PRs into main. "edited" covers the retarget to main
     # after the PR below merges.
     types: [opened, synchronize, reopened, edited]
+  # The merge queue (feat/agent-connect, 2026-11-28): a queued pull request is checked again on the queue's own
+  # commit, so this context must report on merge_group too, or the queue waits on it forever.
+  merge_group:
 
 permissions:
   contents: read
@@ -20,29 +23,38 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          # merge_group only: the queue's branch (gh-readonly-queue/<base>/pr-<number>-<head sha>) and its range.
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          QUEUE_HEAD: ${{ github.event.merge_group.head_sha }}
         run: |
           set -euo pipefail
           fail=0
 
-          commits=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}/commits" --paginate --jq '.[] | @base64')
-
-          for row in $commits; do
-            data=$(echo "$row" | base64 -d)
+          # One commit, as the API lists it (base64 of its JSON). "queue" is a commit of the queued range: one GitHub
+          # made (committer web-flow: the queue's squash or merge commit, whose message GitHub wrote) must be verified,
+          # and needs no sign-off of its own; any other is held to the full rule.
+          check() {
+            local data sha author_login committer_login message verified reason
+            data=$(echo "$1" | base64 -d)
             sha=$(echo "$data" | jq -r '.sha')
             author_login=$(echo "$data" | jq -r '.author.login // empty')
+            committer_login=$(echo "$data" | jq -r '.committer.login // empty')
             message=$(echo "$data" | jq -r '.commit.message')
             verified=$(echo "$data" | jq -r '.commit.verification.verified')
             reason=$(echo "$data" | jq -r '.commit.verification.reason')
 
             # Dependabot can't add a DCO sign-off, but its commits are already
             # GitHub-verified, so only the sign-off check is skipped for it.
-            if [ "$author_login" = "dependabot[bot]" ]; then
+            # The same holds for a commit GitHub itself made in the merge queue.
+            if [ "$author_login" = "dependabot[bot]" ] || { [ "$2" = queue ] && [ "$committer_login" = "web-flow" ]; }; then
               if [ "$verified" != "true" ]; then
-                echo "::error::Commit $sha (dependabot) is not cryptographically verified by GitHub (reason: $reason)"
+                echo "::error::Commit $sha (${author_login:-$committer_login}) is not cryptographically verified by GitHub (reason: $reason)"
                 fail=1
               fi
-              continue
+              return 0
             fi
 
             if ! printf '%s\n' "$message" | grep -qE '^Signed-off-by: .+ <.+@.+>$'; then
@@ -54,6 +66,33 @@ jobs:
               echo "::error::Commit $sha is not cryptographically verified by GitHub (reason: $reason). Configure commit signing: https://docs.github.com/en/authentication/managing-commit-signature-verification"
               fail=1
             fi
+          }
+
+          if [ "$EVENT" = merge_group ]; then
+            # The queued pull request's own commits, as on pull_request: a squash queue leaves them out of the range.
+            if [[ "$QUEUE_REF" =~ /pr-([0-9]+)-[0-9a-f]+$ ]]; then
+              PR_NUMBER="${BASH_REMATCH[1]}"
+            else
+              echo "::error::Cannot read the pull request number from the queue's ref '$QUEUE_REF'"
+              exit 1
+            fi
+            echo "Merge queue: pull request #$PR_NUMBER, range $QUEUE_BASE..$QUEUE_HEAD"
+            # Assigned first: a failed call fails the step here, where a `for … in $(…)` would loop over nothing.
+            queued=$(gh api "repos/${REPO}/compare/${QUEUE_BASE}...${QUEUE_HEAD}" --paginate --jq '.commits[] | @base64') \
+              || { echo "::error::Could not list the queued range's commits from GitHub ($QUEUE_BASE...$QUEUE_HEAD)"; exit 1; }
+            for row in $queued; do
+              check "$row" queue
+            done
+          fi
+
+          if [ -z "${PR_NUMBER:-}" ]; then
+            echo "::error::No pull request to check (event $EVENT)"
+            exit 1
+          fi
+          commits=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}/commits" --paginate --jq '.[] | @base64') \
+            || { echo "::error::Could not list pull request #$PR_NUMBER's commits from GitHub"; exit 1; }
+          for row in $commits; do
+            check "$row" pr
           done
 
           exit $fail

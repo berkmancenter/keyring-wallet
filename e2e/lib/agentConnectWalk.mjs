@@ -133,7 +133,7 @@ export const REACH = {
  */
 export const EXTRAS = [
   { id: "ai-agents-empty", route: "aiAgents", marker: "AgentList", frame: null, why: "the list with no agent yet: frame 12 draws agents" },
-  { id: "settings-my-vta", route: "settings", marker: "MyVtaRow", frame: "20-settings.png", why: "frame 20; not in the catalogue" },
+  { id: "settings-my-vta", route: "settings", marker: "MyVtaRow", frame: "20-settings.png", why: "the My VTA row, frame 20" },
 ];
 
 /** Expand a route's `{ route }` steps into plain steps, refusing a cycle or an unknown route. */
