@@ -49,7 +49,15 @@ import { hcpWhatItSawView } from '../whatItSaw/view'
 import { whatItSawSchemas } from '../whatItSaw/__tests__/fixtures/whatItSawSchemas'
 import { expectValid, hcpSchemas } from './fixtures/hcpSchemas'
 
-type Doc = { type: string; id?: string; issuedAt?: string; parentThreadId?: string; payload: Record<string, any> }
+type Doc = {
+  type: string
+  id?: string
+  issuer?: string
+  threadId?: string
+  issuedAt?: string
+  parentThreadId?: string
+  payload: Record<string, any>
+}
 type Exchange = { section: string; from: string; to: string; transport: string; type: string; doc: Doc }
 type LabEntry = { at: string; from?: string; to?: string; type: string; notice?: boolean; doc: Doc }
 
@@ -168,41 +176,47 @@ describe('C6 replay: the consent request (A9 golden, sections 2, 14, 15)', () =>
     }
   })
 
-  it.each([0, 1, 2])('consent request %i validates against the VTI task-consent/request schema Keyring pins (97fda9813)', (i) => {
-    const validate = consentSchema()
-    const ok = validate(goldenConsent(i).payload)
-    if (!ok) throw new Error(JSON.stringify(validate.errors, null, 1))
-  })
+  it.each([0, 1, 2])(
+    'consent request %i validates against the VTI task-consent/request schema Keyring pins (97fda9813)',
+    (i) => {
+      const validate = consentSchema()
+      const ok = validate(goldenConsent(i).payload)
+      if (!ok) throw new Error(JSON.stringify(validate.errors, null, 1))
+    }
+  )
 
-  it.each([0, 1, 2])('consent request %i arrives through keepManagerMessage and readHcpEffects reads all six §5.1 effects', (i) => {
-    const doc = goldenConsent(i)
-    const approval = received(doc, T0)
-    expect(approval.parentThreadId).toBe(doc.parentThreadId)
-    expect(approval.taskType).toBe(HCP_GRANTS_REQUEST)
-    expect(approval.status).toBe('pending')
-    const effects = readHcpEffects(approval)
-    expect(effects).toBeDefined()
-    expect(effects!.client).toEqual({
-      clientId: AGENT_DID_KEY,
-      name: 'Agent ….example',
-      operator: { id: AGENT_DID_KEY, name: 'Client Operator not configured' },
-    })
-    expect(effects!.categories).toEqual([{ category: 'preferences', description: 'preferences', actions: ['read'] }])
-    expect(effects!.purposes).toEqual([
-      {
-        purpose: 'https://registry.trustoverip.org/dtg/purpose/task-execution/1',
-        description: 'Carry out a task you asked the agent to do',
-      },
-    ])
-    expect(effects!.choices).toEqual([])
-    expect(effects!.useUntil).toEqual({ maxUseSeconds: 3600 })
-    expect(effects!.term).toEqual({ persistence: 'temporary', expiresAt: iso(T0 + 4 * 3600_000) })
-    expect(effects!.directives).toEqual({ followsDirectives: false })
-    expect(effects!.rows).toEqual(doc.payload.effects.map((e: { summary: string }) => e.summary))
-    const view = hcpApproveView('My travel agent', effects!, doc.parentThreadId!)
-    expect(view.clientVid).toBe(AGENT_DID_KEY)
-    expect(view.persistence).toBe('temporary')
-  })
+  it.each([0, 1, 2])(
+    'consent request %i arrives through keepManagerMessage and readHcpEffects reads all six §5.1 effects',
+    (i) => {
+      const doc = goldenConsent(i)
+      const approval = received(doc, T0)
+      expect(approval.parentThreadId).toBe(doc.parentThreadId)
+      expect(approval.taskType).toBe(HCP_GRANTS_REQUEST)
+      expect(approval.status).toBe('pending')
+      const effects = readHcpEffects(approval)
+      expect(effects).toBeDefined()
+      expect(effects!.client).toEqual({
+        clientId: AGENT_DID_KEY,
+        name: 'Agent ….example',
+        operator: { id: AGENT_DID_KEY, name: 'Client Operator not configured' },
+      })
+      expect(effects!.categories).toEqual([{ category: 'preferences', description: 'preferences', actions: ['read'] }])
+      expect(effects!.purposes).toEqual([
+        {
+          purpose: 'https://registry.trustoverip.org/dtg/purpose/task-execution/1',
+          description: 'Carry out a task you asked the agent to do',
+        },
+      ])
+      expect(effects!.choices).toEqual([])
+      expect(effects!.useUntil).toEqual({ maxUseSeconds: 3600 })
+      expect(effects!.term).toEqual({ persistence: 'temporary', expiresAt: iso(T0 + 4 * 3600_000) })
+      expect(effects!.directives).toEqual({ followsDirectives: false })
+      expect(effects!.rows).toEqual(doc.payload.effects.map((e: { summary: string }) => e.summary))
+      const view = hcpApproveView('My travel agent', effects!, doc.parentThreadId!)
+      expect(view.clientVid).toBe(AGENT_DID_KEY)
+      expect(view.persistence).toBe('temporary')
+    }
+  )
 
   it('with an Ed25519 did:key agent, the scanned link finds the request and the approve flow completes', async () => {
     const doc = goldenConsent(0)
@@ -439,14 +453,20 @@ describe.each(['run1', 'run2'])('C6 replay: lab %s (unnormalised VTA output, vta
     for (const r of audits) expectValid(S[HCP_AUDIT_READ].response, r.doc.payload)
     for (const r of summaries) expectValid(S[HCP_DISCLOSURES_SUMMARY].response, r.doc.payload)
     expectValid(S[HCP_GRANTS_REVOKE].response, revokeResp.doc.payload)
-    for (const r of responses('hcp/entries/create/0.1#response')) expectValid(S[HCP_ENTRIES_CREATE].response, r.doc.payload)
+    for (const r of responses('hcp/entries/create/0.1#response'))
+      expectValid(S[HCP_ENTRIES_CREATE].response, r.doc.payload)
   })
 
   it('entries/create responses: addHcpMemory takes the entry', async () => {
     for (const r of responses('hcp/entries/create/0.1#response')) {
       const { port } = capturedPort({ [HCP_ENTRIES_CREATE]: r.doc.payload })
       const out = await addHcpMemory(
-        { port, session: { getState: () => ({ managerDid: 'did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq' }) } as never },
+        {
+          port,
+          session: {
+            getState: () => ({ managerDid: 'did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq' }),
+          } as never,
+        },
         { text: 'I’m vegetarian', language: 'en', now: new Date(r.at) }
       )
       expect(out).toEqual({ ok: true, entry: r.doc.payload.entry })
@@ -489,10 +509,14 @@ describe.each(['run1', 'run2'])('C6 replay: lab %s (unnormalised VTA output, vta
     for (const s of summaries.filter((x) => x.at > revokeResp.at)) {
       const store = new HcpConnectionStore({ genericRecords: memoryGenericRecords() } as unknown as Agent)
       await store.put({ ...base(), grantId, revokedAt, notice: { state: 'telling' } })
-      const { port } = capturedPort({ [HCP_AUDIT_READ]: { error: 'unavailable' }, [HCP_DISCLOSURES_SUMMARY]: s.doc.payload })
+      const { port } = capturedPort({
+        [HCP_AUDIT_READ]: { error: 'unavailable' },
+        [HCP_DISCLOSURES_SUMMARY]: s.doc.payload,
+      })
       const out = await pollHcpNotice({ port, store, clock: () => new Date(s.at) }, agentVid)
       const entry = s.doc.payload.clients[0]
-      if (entry.notification === 'delivered') expect(out.connection?.notice).toEqual({ state: 'told', at: entry.usableUntil })
+      if (entry.notification === 'delivered')
+        expect(out.connection?.notice).toEqual({ state: 'told', at: entry.usableUntil })
       else expect(out.connection?.notice?.state).toBe('telling')
     }
   })
@@ -506,7 +530,12 @@ describe.each(['run1', 'run2'])('C6 replay: lab %s (unnormalised VTA output, vta
     const summary = await readHcpSummary(port, agentVid)
     expect(audit.failure).toBeUndefined()
     expect(summary.ok && summary.value?.retrievals).toBe(2)
-    const view = hcpWhatItSawView({ name: 'Lab agent', grantIds: [grantId] }, audit, summary, new Date(audits[audits.length - 1].at))
+    const view = hcpWhatItSawView(
+      { name: 'Lab agent', grantIds: [grantId] },
+      audit,
+      summary,
+      new Date(audits[audits.length - 1].at)
+    )
     if ('off' in view) throw new Error('off')
     expect(view.rows.map((r) => r.key)).toEqual([
       'WhatItSawTold',
