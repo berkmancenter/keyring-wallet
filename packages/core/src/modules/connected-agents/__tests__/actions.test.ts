@@ -456,3 +456,30 @@ describe('listed is not live: an entry the VTA still lists after its own expiry 
     expect(inTime.vta.writes).toHaveLength(1)
   })
 })
+
+describe('listed is not live: Restore and Try again on an entry past its own expiry (0.87.2)', () => {
+  const PAST = new Date(FIXTURE_NOW - 60_000).toISOString()
+
+  it('Restore refuses it as expired and sends nothing; CONTROL: a live entry is restored', async () => {
+    const t = setup()
+    await t.connections.put(agentRecord())
+    t.vta.put(agentRecord().agentDid, [EDU, OTHER], { expiresAt: PAST }, agentRecord().deviceId)
+    expect(await t.actions.restore(agentRecord().id)).toEqual({ ok: false, code: 'expired' })
+    expect(t.vta.writes).toEqual([])
+    const live = setup()
+    await live.ready()
+    live.vta.put(agentRecord().agentDid, [EDU, OTHER], {}, agentRecord().deviceId)
+    expect(await live.actions.restore(agentRecord().id)).toEqual({ ok: true })
+    expect(live.vta.writes).toHaveLength(1)
+  })
+
+  it('Try again on a record not yet expired whose entry has: expired, nothing sent, the pending memory kept', async () => {
+    const record = agentRecord({ memoryContexts: [EDU, HEALTH], pendingContexts: [HEALTH] })
+    const t = setup(record)
+    await t.connections.put(record)
+    t.vta.put(record.agentDid, [EDU], { expiresAt: PAST }, record.deviceId)
+    expect(await t.actions.retryPending(record.id)).toEqual({ ok: false, code: 'expired' })
+    expect(t.vta.writes).toEqual([])
+    expect((await t.connections.get(record.id))?.pendingContexts).toEqual([HEALTH])
+  })
+})

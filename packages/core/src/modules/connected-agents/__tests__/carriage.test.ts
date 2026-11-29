@@ -534,6 +534,24 @@ describe('completeEnrolment: the memories the draft grant could not carry', () =
     ])
   })
 
+  it('given now, an entry listed past its own expiry is not widened: expired, and nothing is sent', async () => {
+    const a = fakeAccess(held(['a']))
+    expect(await completeEnrolment(a.port, agent, ['a', 'b'], T0 + 1)).toEqual({
+      complete: false,
+      missing: ['b'],
+      expired: true,
+    })
+    expect(a.calls.some((c) => c.method === 'narrowOrWidenCapabilities')).toBe(false)
+  })
+
+  it('CONTROL: before its expiry it is widened, and without now (the pairing itself) it is widened as before', async () => {
+    const before = fakeAccess(held(['a']))
+    expect(await completeEnrolment(before.port, agent, ['a', 'b'], T0 - 1)).toEqual({ complete: true })
+    expect(before.calls.some((c) => c.method === 'narrowOrWidenCapabilities')).toBe(true)
+    const pairing = fakeAccess(held(['a']))
+    expect(await completeEnrolment(pairing.port, agent, ['a', 'b'])).toEqual({ complete: true })
+  })
+
   it('is safe to re-send: an entry that already holds them is written nothing', async () => {
     const a = fakeAccess(held(['a', 'b']))
     expect(await completeEnrolment(a.port, agent, ['a', 'b'])).toEqual({ complete: true })
