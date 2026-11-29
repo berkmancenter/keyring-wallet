@@ -30,7 +30,7 @@ Fields: **id**; **what we hit**; **evidence** (a path at a named commit, or a me
 | AC-34 | VTI-Q47 |
 | AC-35 | VTI-Q48 |
 | AC-39 | VTI-Q49 |
-| AC-40 | VTI-Q50 |
+| AC-40 | VTI-Q51 |
 | AC-25 | VTI-Q38 |
 | AC-09, AC-10, AC-11 | VTI-Q36 |
 
@@ -347,4 +347,4 @@ Added with plan D53: the agent reads the rooms it is in from each room's host di
 - **Hit:** the agent must notice its owner's mentions in the rooms it is in. It holds `rooms/keys/present`. `rooms/keys/watch` is refused to a delegate, and `rooms/keys/read` and `rooms/keys/browse` need `roomOpen`, so the agent can neither be told of a new record nor read one through its owner's VTA.
 - **Evidence:** `docs/02-vta/data-rooms.md:2506-2507` (`rooms/keys/watch/0.1`, "refused to a delegate"; `0.2`, "as 0.1"), `:2514-2515` (`browse` and `read`, "`roomOpen` capability") and `:2518` (`present`, "`roomPresent` capability"), at `origin/main` (`0a749f27f`).
 - **Extension:** a room watch, or a read or browse, open to a delegate holding `roomPresent` for the rooms it is present in.
-- **Severity:** P0 works around. The agent mints a `read` leaf with `rooms/keys/present` and lists the room's records from its host, polling each room at a fixed, modest interval with a per-room watermark (D53), so a mention is seen up to one interval late. Live watching replaces polling once this is offered. Registered as VTI-Q50. **Not yet raised** upstream.
+- **Severity:** P0 works around. The agent mints a `read` leaf with `rooms/keys/present` and lists the room's records from its host, polling each room at a fixed, modest interval with a per-room watermark (D53), so a mention is seen up to one interval late. Live watching replaces polling once this is offered. Registered as VTI-Q51. **Not yet raised** upstream.
