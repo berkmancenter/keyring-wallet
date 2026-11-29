@@ -53,6 +53,7 @@
     "AgentChatKeyringLine": ["src/modules/connected-agents/screens/AgentChatView.tsx"],
     "AgentChatSend": ["src/modules/connected-agents/screens/AgentChatView.tsx"],
     "AgentChatState": ["src/modules/connected-agents/screens/AgentChatView.tsx"],
+    "AgentCheckAgain": ["src/modules/connected-agents/screens/AgentPrerequisiteView.tsx"],
     "AgentChips": ["src/modules/trust-tasks/screens/AgentChips.tsx"],
     "AgentCommunityHighlighted": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
     "AgentContactCard": [
@@ -186,6 +187,7 @@
     "AgentOpenMyVta": ["src/modules/connected-agents/screens/AgentPrerequisiteView.tsx"],
     "AgentOtherWaiting": ["src/modules/trust-tasks/screens/OtherAgentsRequests.tsx"],
     "AgentOthers": ["src/modules/trust-tasks/screens/VtaAgentSettings.ids.ts"],
+    "AgentPersonasUnread": ["src/modules/connected-agents/screens/AgentPrerequisiteView.tsx"],
     "AgentPickerRow": ["src/modules/rooms/components/AgentPickerSheet.tsx"],
     "AgentPickerSheet": ["src/modules/rooms/components/AgentPickerSheet.tsx"],
     "AgentRequests": ["src/modules/trust-tasks/screens/RequestsSection.tsx"],
@@ -2413,6 +2415,9 @@
     },
     {
       "src/modules/chat/emoji/EmojiPickerSheet.tsx": "EmojiPickerIds.sheetClose"
+    },
+    {
+      "src/modules/connected-agents/screens/AgentPrerequisiteView.tsx": "TEST_IDS[kind]"
     },
     {
       "src/modules/directory/components/CommunityDirectorySection.tsx": "key"

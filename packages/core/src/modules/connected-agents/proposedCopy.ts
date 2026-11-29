@@ -56,6 +56,9 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   NoPersonaTitle: 'the 7.11 walk, finding 8: connect with no persona, which spun on checking for good',
   NoPersonaBody: 'the 7.11 walk, finding 8: as above; menu is the Settings tab label',
   OpenMyVta: 'the 7.11 walk, findings 3 and 8: the one way on from either',
+  PersonasUnreadTitle: "#1173's review: connect when the personas could not be read, never shown as having none",
+  PersonasUnreadBody: "#1173's review: as above",
+  CheckAgain: "#1173's review: reads the personas again; a failed local read may well work the next time",
   WhatItSawNotTold:
     'WO-24 (7.29 C4, #1171): What it saw, a revoke notice not shown delivered (HCP 6.2.3, data.outcome abandoned)',
   // Step 7.23, give a credential (the 7.23 brief, U23-0). Ruling 7: the words §6 does not cover.

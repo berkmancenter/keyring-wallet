@@ -33,4 +33,26 @@ describe('AgentPrerequisiteView', () => {
     expect(view.getByText('ConnectedAgents.NoPersonaTitle')).toBeTruthy()
     expect(view.queryByTestId(id('AgentOpenMyVta'))).toBeNull()
   })
+
+  it('personasUnread says it could not check, never that one is missing, and its button checks again', () => {
+    const onCheckAgain = jest.fn()
+    const onOpenMyVta = jest.fn()
+    const view = show(
+      <AgentPrerequisiteView kind="personasUnread" onCheckAgain={onCheckAgain} onOpenMyVta={onOpenMyVta} />
+    )
+    expect(view.getByTestId(id('AgentPersonasUnread'))).toBeTruthy()
+    expect(view.getByText('ConnectedAgents.PersonasUnreadTitle')).toBeTruthy()
+    expect(view.getByText('ConnectedAgents.PersonasUnreadBody')).toBeTruthy()
+    expect(view.queryByText('ConnectedAgents.NoPersonaTitle')).toBeNull()
+    // Open My VTA would send a person to join a community they may already have.
+    expect(view.queryByTestId(id('AgentOpenMyVta'))).toBeNull()
+    fireEvent.press(view.getByTestId(id('AgentCheckAgain')))
+    expect(onCheckAgain).toHaveBeenCalledTimes(1)
+  })
+
+  it('// control: personasUnread with no way to check again given draws no button', () => {
+    const view = show(<AgentPrerequisiteView kind="personasUnread" />)
+    expect(view.getByText('ConnectedAgents.PersonasUnreadTitle')).toBeTruthy()
+    expect(view.queryByTestId(id('AgentCheckAgain'))).toBeNull()
+  })
 })

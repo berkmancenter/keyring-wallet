@@ -290,14 +290,30 @@ export function usePersonas(): { did: string; name: string }[] {
 }
 
 /**
- * The phone's personas for this VTA, with whether they are still being read. A screen that must tell "none" from "not
- * read yet" uses this: the connect form waits while `loading`, and says a persona is needed once it reads none.
+ * The phone's personas for this VTA, with whether they are still being read and whether the read failed. A screen that
+ * must tell "none" from "not read yet" and from "could not read" uses this: the connect form waits while `loading`,
+ * says it could not check when `failed` (offering `refresh`), and says a persona is needed only once it reads none.
+ * A failed read is never shown as none: that would tell a person who has a community identity that they lack one.
  */
-export function usePersonaList(): { personas: { did: string; name: string }[]; loading: boolean } {
+export function usePersonaList(): {
+  personas: { did: string; name: string }[]
+  loading: boolean
+  failed: boolean
+  refresh: () => Promise<void>
+} {
   const services = useConnectedAgentsServices()
-  const load = useCallback(() => services.personas(), [services])
-  const { value, loading } = useLoaded(load, [] as { did: string; name: string }[])
-  return { personas: value, loading }
+  const load = useCallback(async () => {
+    try {
+      return { personas: await services.personas(), failed: false }
+    } catch {
+      return { personas: [] as { did: string; name: string }[], failed: true }
+    }
+  }, [services])
+  const { value, loading, refresh } = useLoaded(load, {
+    personas: [] as { did: string; name: string }[],
+    failed: false,
+  })
+  return { personas: value.personas, loading, failed: value.failed, refresh }
 }
 
 /**
