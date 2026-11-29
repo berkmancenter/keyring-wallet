@@ -91,7 +91,12 @@ function fakeVta(options: {
         ...(change.capabilities
           ? { capabilityScope: { stated: 'listed' as const, capabilities: [...change.capabilities] } }
           : {}),
-        ...(change.keys ? { keys: { scope: change.keys.scope, keys: [...change.keys.keys] } } : {}),
+        // As #1174's `keyScopeOf`: a list replaces the entry's key scope wholesale, `'none'` empties it.
+        ...(change.keys === 'none'
+          ? { keys: { scope: 'none' } }
+          : change.keys
+            ? { keys: { scope: 'listed', keys: [...new Set(change.keys)] } }
+            : {}),
       }
     },
   }
@@ -250,7 +255,8 @@ describe('addAgentToRoom: the write and its read-back (fb-P1c steps 3 to 5)', ()
     })
     expect(s.vta.current().keys).toEqual({ scope: 'listed', keys: [PERSONA_KEY] })
     expect(s.vta.writes[0].capabilities).toEqual(['memory-read', 'memory-write', ROOM_PRESENT])
-    expect(s.vta.writes[0].keys).toEqual({ scope: 'listed', keys: [PERSONA_KEY] })
+    // #1174's `AgentAccessChange.keys`: the whole set of key ids wanted, as a plain list.
+    expect(s.vta.writes[0].keys).toEqual([PERSONA_KEY])
   })
 
   it('control: an entry read back with one more capability is notApplied', async () => {
@@ -502,6 +508,90 @@ describe('addAgentToRoom: the checks before any network call', () => {
     const s = setup()
     expect(await s.add(room({ communityDid: undefined }))).toEqual({ ok: false, code: 'communityNotStated' })
     expect(s.settingCalls).toHaveLength(0)
+  })
+
+  describe('one persona per agent (ruling 4/B9 interim): a second persona is refused, never replaces the key', () => {
+    const OTHER = 'did:webvh:persona.example:other'
+    const OTHER_CONTEXT = 'persona-ctx-other'
+    const otherRoom = {
+      roomId: 'room-chess',
+      hostDid: 'did:web:host.example',
+      name: 'Chess',
+      tier: 'open' as const,
+      addedAt: new Date(FIXTURE_NOW).toISOString(),
+      personaDid: OTHER,
+      personaContext: OTHER_CONTEXT,
+    }
+    const nothingDone = (s: ReturnType<typeof setup>) => {
+      expect(s.written).toHaveLength(0)
+      expect(s.vta.writes).toHaveLength(0)
+      expect(s.signed).toHaveLength(0)
+      expect(s.chat.offers).toHaveLength(0)
+      expect(s.intents.size).toBe(0)
+    }
+
+    it('an add acting as a persona other than ownerPersonaDid is otherPersona: no intent, write, grant or offer', async () => {
+      // Its context is known, so only the persona rule refuses it.
+      const s = setup()
+      s.ports.personaContextOf = async (did) => (did === OTHER ? OTHER_CONTEXT : PERSONA_CONTEXT)
+      expect(await s.add(room(), OTHER)).toEqual({ ok: false, code: 'otherPersona' })
+      nothingDone(s)
+      expect(s.vta.queries).toHaveLength(0)
+      // Asked again, the answer is the same: a refusal, not a retry.
+      expect(await s.add(room(), OTHER)).toEqual({ ok: false, code: 'otherPersona' })
+      nothingDone(s)
+    })
+
+    it('a record already in a room under another persona is otherPersona, its keys never rewritten', async () => {
+      // The entry shows that room's access with keys not yet listed, so only the record's room row refuses the add:
+      // without it, the add would pass every other check and list this persona's key over the other persona's room.
+      const s = setup({
+        record: { rooms: [otherRoom], contexts: [...agentRecord().contexts, OTHER_CONTEXT] },
+        vta: {
+          entry: {
+            act: { stated: 'contexts', contexts: [EDU, HEALTH, OTHER_CONTEXT] },
+            capabilityScope: { stated: 'listed', capabilities: ['memory-read', 'memory-write', ROOM_PRESENT] },
+            keys: { scope: 'none' },
+          },
+        },
+      })
+      expect(await s.add()).toEqual({ ok: false, code: 'otherPersona' })
+      nothingDone(s)
+      expect(s.vta.current().keys).toEqual({ scope: 'none' })
+    })
+
+    it("an entry whose keys list another key is otherPersona, with nothing written (line 241's replacement)", async () => {
+      const s = setup({ vta: { entry: { keys: { scope: 'listed', keys: [`${OTHER}#key-0`] } } } })
+      expect(await s.add()).toEqual({ ok: false, code: 'otherPersona' })
+      nothingDone(s)
+      expect(s.vta.current().keys).toEqual({ scope: 'listed', keys: [`${OTHER}#key-0`] })
+    })
+
+    it('control: the same agent, under ownerPersonaDid, with a room of that persona or its key listed, is added', async () => {
+      const ownRoom = { ...otherRoom, personaDid: PERSONA, personaContext: PERSONA_CONTEXT }
+      const listed = setup({
+        record: { rooms: [ownRoom], contexts: [...agentRecord().contexts, PERSONA_CONTEXT] },
+        vta: {
+          entry: {
+            act: { stated: 'contexts', contexts: [EDU, HEALTH, PERSONA_CONTEXT] },
+            capabilityScope: { stated: 'listed', capabilities: ['memory-read', 'memory-write', ROOM_PRESENT] },
+            keys: { scope: 'listed', keys: [PERSONA_KEY] },
+          },
+        },
+      })
+      expect(await listed.add()).toEqual({ ok: true, offer: 'sent' })
+      expect(listed.vta.writes).toHaveLength(0)
+      const first = setup()
+      expect(await first.add()).toEqual({ ok: true, offer: 'sent' })
+      expect(first.vta.writes[0].keys).toEqual([PERSONA_KEY])
+    })
+
+    it('a persona whose context the phone does not know is noPersonaContext, not otherPersona; nothing written', async () => {
+      const s = setup()
+      s.ports.personaContextOf = async () => undefined
+      expect(await s.add()).toEqual({ ok: false, code: 'noPersonaContext' })
+      nothingDone(s)
+    })
   })
 
   it('refuses another persona, an agent already in the room, a record not active, and none', async () => {

@@ -291,6 +291,7 @@ describe("addRoomOutcomeOf: fb-P1c's mapping, one case per row", () => {
     ['alreadyInRoom', 'notAddable'],
     ['tierNotSupported', 'notAddable'],
     ['otherPersona', 'notAddable'],
+    ['noPersonaContext', 'notAddable'],
     ['notAiAgent', 'notAddable'],
   ]
   it.each(failures)('%s is %s', (code, outcome) => {

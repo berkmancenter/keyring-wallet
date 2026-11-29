@@ -87,10 +87,11 @@ export interface AgentAccessPort {
     /** The capability set wanted, replacing the entry's (`VtaClient`'s `AgentAccessChange.capabilities`). */
     capabilities?: readonly string[]
     /**
-     * The key scope wanted (a room add, ruling 1: listed as the persona's signing key). `VtaClient`'s
-     * `AgentAccessChange` does not carry it yet, so a real VTA is not asked for it and the add's read-back refuses.
+     * The key scope wanted, replacing the entry's wholesale: the key ids listed (the whole set), or `'none'` (a room
+     * add, ruling 1: listed as the persona's signing key). The signature of `VtaClient`'s `AgentAccessChange.keys` in
+     * #1174; until that lands and WO-30 wires it, `vtaPorts` does not write it (see `writesListedKeys`).
      */
-    keys?: { scope: 'listed'; keys: readonly string[] }
+    keys?: readonly string[] | 'none'
     expiresAt?: string
   }): Promise<unknown>
   /**
