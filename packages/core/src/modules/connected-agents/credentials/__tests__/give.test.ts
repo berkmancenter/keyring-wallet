@@ -711,6 +711,10 @@ describe('the local record (givenStore, step 8)', () => {
         givenAt: new Date(FIXTURE_NOW).toISOString(),
         validUntil: '2030-01-01T00:00:00.000Z',
         digest: valueDigest(itemOf(t)!.value),
+        format: 'sd-jwt-vc',
+        issuer: ISSUER,
+        givenFor: 'Apply for the course on my behalf',
+        audience: AGENT.agentDid,
       },
     ])
     expect(JSON.stringify(records)).not.toContain('Ada')
