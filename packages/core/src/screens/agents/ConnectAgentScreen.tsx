@@ -45,7 +45,7 @@ import { readTrigger } from '../../modules/trust-tasks/module/triggerLink'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 
 import { askBiometric, formatAgentTime, pickerCreate } from './AgentDetailsScreen'
-import { openMyVta } from './AgentNoVta'
+import { useOpenMyVta } from './AgentNoVta'
 
 type ConnectAgentScreenProps = StackScreenProps<MyAgentStackParams, Screens.ConnectAgent>
 
@@ -113,6 +113,7 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) =
   const { t } = useTranslation()
   const pairing = useAgentPairing()
   const guard = useConnectGuard()
+  const openMyVta = useOpenMyVta()
   const { memories, loading: memoriesLoading, create } = useMemories()
   const { personas, loading: personasLoading } = usePersonaList()
   // A scanned code the pairing cannot take, and the digits typed (kept under a wrong number, §6).
@@ -195,7 +196,7 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) =
           onCreateMemory={pickerCreate(create)}
           onContinue={onContinue}
           onClose={back}
-          onOpenMyVta={() => openMyVta(navigation)}
+          onOpenMyVta={openMyVta}
         />
       )
     case 'awaitingScan':

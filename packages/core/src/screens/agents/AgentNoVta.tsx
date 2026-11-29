@@ -1,25 +1,27 @@
-import { useNavigation } from '@react-navigation/native'
-import React from 'react'
+import { NavigationProp, useNavigation } from '@react-navigation/native'
+import React, { useCallback } from 'react'
 
 import AgentPrerequisiteView from '../../modules/connected-agents/screens/AgentPrerequisiteView'
-import { Screens, Stacks } from '../../types/navigators'
-
-type Navigates = { navigate: (name: string, params?: object) => void }
+import { RootStackParams, Screens, Stacks } from '../../types/navigators'
 
 /**
  * Settings' "My VTA" (§7.8, R2): where the VTA is linked, and where a community is joined or its identities brought
- * back. The agent screens send a person there when agent connect lacks either.
+ * back. The agent screens send a person there when agent connect lacks either. Typed against the root stack, where
+ * the Settings stack is mounted, so the compiler checks the route and its params; an agent screen's own navigation
+ * hands the call up to it.
  */
-export const openMyVta = (navigation: unknown): void =>
-  (navigation as Navigates).navigate(Stacks.SettingStack, { screen: Screens.MyVta })
+export const useOpenMyVta = (): (() => void) => {
+  const navigation = useNavigation<NavigationProp<RootStackParams>>()
+  return useCallback(() => navigation.navigate(Stacks.SettingStack, { screen: Screens.MyVta }), [navigation])
+}
 
 /**
  * What an agent screen draws when this phone administers no VTA: `ConnectedAgentsRoot`'s `noVta`, given by the My
  * Agent stack (the Contacts rows give none). A container: the view and its words are the module's.
  */
 const AgentNoVta: React.FC = () => {
-  const navigation = useNavigation()
-  return <AgentPrerequisiteView kind="noVta" onOpenMyVta={() => openMyVta(navigation)} />
+  const openMyVta = useOpenMyVta()
+  return <AgentPrerequisiteView kind="noVta" onOpenMyVta={openMyVta} />
 }
 
 export default AgentNoVta

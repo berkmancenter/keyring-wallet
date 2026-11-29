@@ -396,14 +396,32 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
   it('with no persona, read to the end, it says one is needed and opens My VTA, never "checking" for good', () => {
     pairingIn({ phase: 'idle' })
     mockHooks.usePersonaList = jest.fn(() => ({ personas: [], loading: false }))
-    const nav = navigation()
-    const view = connect(nav)
+    const view = connect()
     expect(view.getByTestId(id('AgentNoPersona'))).toBeTruthy()
     expect(view.getByText('ConnectedAgents.NoPersonaTitle')).toBeTruthy()
     expect(view.queryByTestId(id('ConnectAgentChecking'))).toBeNull()
     expect(view.queryByTestId(id('ConnectAgentContinue'))).toBeNull()
+    // Open My VTA goes through the root navigation (useOpenMyVta), where the Settings stack is mounted.
+    const root = useNavigation()
+    ;(root.navigate as jest.Mock).mockClear()
     fireEvent.press(view.getByTestId(id('AgentOpenMyVta')))
-    expect(nav.navigate).toHaveBeenCalledWith(Stacks.SettingStack, { screen: Screens.MyVta })
+    expect(root.navigate).toHaveBeenCalledWith(Stacks.SettingStack, { screen: Screens.MyVta })
+  })
+
+  // The persona list is read only once the guard says ok: a guard that is still checking or has refused keeps its own
+  // view, so a phone that cannot pair at all is never told it only lacks a community identity.
+  it.each([
+    ['checking', 'ConnectAgentChecking'],
+    ['notAdministrator', 'ConnectFailure'],
+    ['vtaTooOld', 'ConnectFailure'],
+    ['unreachable', 'ConnectFailure'],
+  ])('a guard of %s with no persona draws %s, never the no-persona view', (guardValue, testId) => {
+    pairingIn({ phase: 'idle' })
+    mockHooks.useConnectGuard = jest.fn(() => guardValue)
+    mockHooks.usePersonaList = jest.fn(() => ({ personas: [], loading: false }))
+    const view = connect()
+    expect(view.getByTestId(id(testId))).toBeTruthy()
+    expect(view.queryByTestId(id('AgentNoPersona'))).toBeNull()
   })
 
   it('// control: with a persona, the form is drawn, with no prerequisite view', () => {
