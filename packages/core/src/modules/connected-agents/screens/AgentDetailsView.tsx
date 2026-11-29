@@ -6,7 +6,9 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 import Button, { ButtonType } from '../../../components/buttons/Button'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
+import AgentActionNotice, { AgentActionLine, AgentActionName } from '../components/AgentActionNotice'
 import { AgentAvatar, AgentTag } from '../components/AgentMark'
+import AnswersOthersRow, { AnswersOthersRowProps } from '../components/AnswersOthersRow'
 import { AgentStatusChip } from '../components/AgentStatusChip'
 import { AGENT_COLORS } from '../components/agentStyle'
 import MemoryAccessNotice, { NoticeMemory } from '../components/MemoryAccessNotice'
@@ -36,6 +38,12 @@ export interface AgentDetailsViewProps {
   counts?: Record<string, MemoryCountData>
   /** The count above which a memory is called out (MEMORY_COUNT_WARNING; #1060 P-c proposes 1,000). */
   warnAbove: number
+  /**
+   * The line each action's last outcome left (ac's #1122 obligation 1), from the logic's `agentActionLine`. An action
+   * with a line draws the line where its control was, and not the control: the line spends the action. Left out, the
+   * details are as before.
+   */
+  actionLines?: Partial<Record<AgentActionName, AgentActionLine>>
   onChangeMemories: () => void
   onRestore: () => void
   onRetryPending: () => void
@@ -48,7 +56,19 @@ export interface AgentDetailsViewProps {
   onKeepConnected?: () => void
   /** "Revoke": left out until step 7.10 wires the revoke sheet (#1060 P-f). */
   onRevoke?: () => void
+  // P1 (step 7.14; canvas frame 16). The caller gives each only when `isAgentRoomsEnabled()`; with all four left out,
+  // the details are as in P0.
+  /** The agent's handle, from its record (`useAgentConnection(id)`): "Mention it as @<handle>." under the owner. */
+  handle?: string
+  /** The name of the persona whose rooms the agent can use; absent while it has been added to no room (ruling 6). */
+  persona?: string
+  /** Every context in the entry's `act`, by name, so the persona's context shows (PLAN:1361). Drawn with `persona`. */
+  actNames?: string[]
+  /** "Answers other people": `useAnswersOthers(id)`'s state with the caller's handlers (a base-path agent only). */
+  answersOthers?: AnswersOthersRowProps
 }
+
+export type { AgentActionLine, AgentActionLineKey, AgentActionName } from '../components/AgentActionNotice'
 
 const styles = StyleSheet.create({
   body: { padding: 16, gap: 14, paddingBottom: 28 },
@@ -67,6 +87,7 @@ const styles = StyleSheet.create({
   rule: { borderTopWidth: 1, borderTopColor: '#E7E7E9' },
   factText: { flex: 1, fontFamily: 'SourceSans3-Regular', fontSize: 17, lineHeight: 23, color: AGENT_COLORS.text },
   bold: { fontFamily: 'SourceSans3-Bold' },
+  mention: { fontFamily: 'SourceSans3-Regular', fontSize: 15, lineHeight: 20, color: AGENT_COLORS.muted },
   memory: { paddingLeft: 36, paddingVertical: 10, gap: 4 },
   small: { fontFamily: 'SourceSans3-Regular', fontSize: 15, lineHeight: 20, color: AGENT_COLORS.muted },
   warn: {
@@ -87,14 +108,20 @@ const styles = StyleSheet.create({
 
 /**
  * An agent's details (§6 "Agent bottom sheet and agent details"; canvas frame 11 in its no-room form, frame 11d for
- * the counts). The header title is the agent's name, set by the navigator (§6, #1060 finding 9). P0 has
- * no rooms, so neither "in every room it is in" nor any "Can read all of <room>" line is drawn, and the P1 lines
- * ("Mention it as", "Answers other people", "Add a credential") are left out.
+ * the counts). The header title is the agent's name, set by the navigator (§6, #1060 finding 9).
+ *
+ * The P1 lines (step 7.14; frame 16) are drawn only from their props: "Mention it as" with `handle`, "Answers other
+ * people" with `answersOthers`, and with `persona` the room form of the access lines: "Can use memory <names> in every
+ * room it is in." from `actNames`, and one "It can use every open room you're in as <persona>." in place of §6's
+ * per-room "Can read all of <room>" lines (ruling 6). Without `persona` the no-room form is drawn: "in every room it is
+ * in" is never said of an agent in no room, where it would claim rooms that do not exist. "Add a credential" is step
+ * 7.23 and is left out.
  */
 const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
   agent,
   counts,
   warnAbove,
+  actionLines = {},
   onChangeMemories,
   onRestore,
   onRetryPending,
@@ -104,10 +131,17 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
   onMessage,
   onKeepConnected,
   onRevoke,
+  handle,
+  persona,
+  actNames,
+  answersOthers,
 }) => {
   const { t } = useTranslation()
   const actions = rowActions(agent)
   const names = agent.memories.map((m) => m.name).join(', ')
+  // The room form's access line names every context the entry can use, the persona's included (PLAN:1361). Without
+  // `actNames` it falls back to the bound memories, which are part of `act`.
+  const roomNames = (actNames ?? agent.memories.map((m) => m.name)).join(', ')
   const chip =
     agent.status === 'connectedUntil' ? (
       <AgentStatusChip status="connectedUntil" until={agent.until ?? ''} />
@@ -127,6 +161,7 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
             <AgentTag />
           </View>
           <ThemedText style={styles.line}>{t('ConnectedAgents.BelongsTo', { owner: agent.ownerName })}</ThemedText>
+          {handle ? <ThemedText style={styles.mention}>{t('ConnectedAgents.MentionAs', { handle })}</ThemedText> : null}
           <View style={{ paddingTop: 4 }}>{chip}</View>
         </View>
       </View>
@@ -140,7 +175,10 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
           accessibilityLabel={t('ConnectedAgents.Message')}
         />
       ) : null}
-      {onKeepConnected && agent.temporary && actions.includes('extend') ? (
+      {/* Drawn whatever the record now says: "It's kept connected, but…" is shown once the agent is persistent. */}
+      {actionLines.keepConnected ? (
+        <AgentActionNotice line={actionLines.keepConnected} testID={testIdWithKey('AgentDetailsKeepConnectedLine')} />
+      ) : onKeepConnected && agent.temporary && actions.includes('extend') ? (
         <Button
           title={t('ConnectedAgents.KeepConnected')}
           buttonType={ButtonType.Secondary}
@@ -160,10 +198,15 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
         <MemoryAccessNotice
           extra={agent.drift.extra}
           missing={agent.drift.missing}
-          onRestore={onRestore}
+          onRestore={actionLines.restore ? undefined : onRestore}
           onRevoke={onRevoke}
         />
       ) : null}
+      {actionLines.restore ? (
+        <AgentActionNotice line={actionLines.restore} testID={testIdWithKey('AgentDetailsRestoreLine')} />
+      ) : null}
+
+      {answersOthers ? <AnswersOthersRow {...answersOthers} /> : null}
 
       <View style={styles.group} testID={testIdWithKey('AgentDetailsMemories')}>
         <View style={styles.fact} accessible>
@@ -210,21 +253,41 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
             </View>
           )
         })}
-        {agent.pending.map((memory) => (
+        {agent.pending.map((memory, i) => (
           <View key={`pending-${memory.id}`} style={styles.memory} testID={testIdWithKey('AgentDetailsPending')}>
             <ThemedText style={styles.small}>{t('ConnectedAgents.PendingMemory', { memory: memory.name })}</ThemedText>
-            <TouchableOpacity
-              onPress={onRetryPending}
-              accessibilityRole="button"
-              accessibilityLabel={t('ConnectedAgents.TryAgain')}
-              testID={testIdWithKey('AgentDetailsRetryPending')}
-              style={{ minHeight: 44, justifyContent: 'center' }}
-            >
-              <ThemedText style={styles.link}>{t('ConnectedAgents.TryAgain')}</ThemedText>
-            </TouchableOpacity>
+            {/* §6 keeps "Try again" after a failed retry; only a retry the logic says is gone or no longer offered
+                leaves a line, and then the retry is spent. */}
+            {actionLines.retryPending ? null : (
+              <TouchableOpacity
+                onPress={onRetryPending}
+                accessibilityRole="button"
+                accessibilityLabel={t('ConnectedAgents.TryAgain')}
+                testID={testIdWithKey('AgentDetailsRetryPending')}
+                style={{ minHeight: 44, justifyContent: 'center' }}
+              >
+                <ThemedText style={styles.link}>{t('ConnectedAgents.TryAgain')}</ThemedText>
+              </TouchableOpacity>
+            )}
+            {/* One line for the one retry, under the last pending memory. */}
+            {actionLines.retryPending && i === agent.pending.length - 1 ? (
+              <AgentActionNotice
+                line={actionLines.retryPending}
+                testID={testIdWithKey('AgentDetailsRetryPendingLine')}
+              />
+            ) : null}
           </View>
         ))}
-        {agent.memories.length > 0 ? (
+        {persona !== undefined ? (
+          roomNames ? (
+            <View style={[styles.fact, styles.rule]} accessible>
+              <Icon name="check" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
+              <ThemedText style={styles.factText}>
+                {t('ConnectedAgents.CanUseInEveryRoom', { names: roomNames })}
+              </ThemedText>
+            </View>
+          ) : null
+        ) : agent.memories.length > 0 ? (
           <View style={[styles.fact, styles.rule]} accessible>
             <Icon name="check" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
             <ThemedText style={styles.factText}>{t('ConnectedAgents.CanUseMemory', { names })}</ThemedText>
@@ -247,10 +310,16 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
             <Icon name="chevron-right" size={22} color="#8E8E93" accessibilityElementsHidden />
           </TouchableOpacity>
         )}
+        {persona !== undefined ? (
+          <View style={[styles.fact, styles.rule]} accessible>
+            <Icon name="eye-outline" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
+            <ThemedText style={styles.factText}>{t('ConnectedAgents.CanUseEveryRoomAs', { persona })}</ThemedText>
+          </View>
+        ) : null}
       </View>
 
       <View style={styles.two}>
-        {actions.includes('extend') ? (
+        {actions.includes('extend') && !actionLines.extend ? (
           <View style={styles.half}>
             <Button
               title={t('ConnectedAgents.Extend')}
@@ -272,7 +341,7 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
             />
           </View>
         ) : null}
-        {actions.includes('remove') ? (
+        {actions.includes('remove') && !actionLines.remove ? (
           <View style={styles.half}>
             <Button
               title={t('ConnectedAgents.Remove')}
@@ -295,6 +364,12 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
           </View>
         ) : null}
       </View>
+      {actionLines.extend ? (
+        <AgentActionNotice line={actionLines.extend} testID={testIdWithKey('AgentDetailsExtendLine')} />
+      ) : null}
+      {actionLines.remove ? (
+        <AgentActionNotice line={actionLines.remove} testID={testIdWithKey('AgentDetailsRemoveLine')} />
+      ) : null}
     </ScrollView>
   )
 }

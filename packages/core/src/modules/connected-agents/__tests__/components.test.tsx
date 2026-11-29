@@ -3,7 +3,7 @@
  * token, the status chip, the memory picker and the memory-access notice; and the ConnectedAgents.* words in en, fr
  * and pt-br, with the proposals the plan does not have yet listed in PROPOSED_COPY.
  */
-import { fireEvent, render, waitFor } from '@testing-library/react-native'
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import { readdirSync, readFileSync, statSync } from 'fs'
 import path from 'path'
 import React from 'react'
@@ -90,8 +90,8 @@ describe('ConnectedAgents words', () => {
     // Control: a proposal's words are not in §6, and a key word-for-word in §6 inside a longer string is not "quoted".
     // The control's subject is a string still proposed. Guarded first, so the day none is left (or this one settles)
     // the failure is here and says so ("Received array" without it), not a confusing one below: repoint it then.
-    expect(Object.keys(PROPOSED_COPY)).toContain('MemoryChangeFailed')
-    expect(settled('MemoryChangeFailed')).toBe(false)
+    expect(Object.keys(PROPOSED_COPY)).toContain('NoVtaTitle')
+    expect(settled('NoVtaTitle')).toBe(false)
     // Control that never runs out: a sentence the plan does not say is not settled, and a settled key reads true.
     expect(settled('SeeDetails')).toBe(true)
     expect(quotedIn6('Keyring never says this sentence anywhere.')).toBe(false)
@@ -186,31 +186,66 @@ describe('ConnectedAgents words', () => {
     )
     expect(reaches.sort()).toEqual([
       'container-impl.ts -> components/AgentContactCard',
+      // The build setting (agentConnectBuild.ts), exported for the Developer screen to hide the switch rows: a switch,
+      // like agentConnectFlag, with no words.
+      'index.ts -> agentConnectBuild',
+      'index.ts -> agentConnectFlag',
+      'index.ts -> hcp/hcpFlag',
+      'modules/rooms/components/AgentPickerSheet.tsx -> components/AgentMark',
+      'modules/rooms/components/AgentPickerSheet.tsx -> components/agentStyle',
+      'modules/rooms/components/AgentRoomSection.tsx -> components/AgentMark',
+      'modules/rooms/components/AgentRoomSheet.tsx -> components/AgentMark',
+      'modules/rooms/components/AgentRoomSheet.tsx -> components/agentStyle',
+      'modules/rooms/components/AgentsSection.tsx -> components/AgentMark',
+      'modules/rooms/components/AgentsSection.tsx -> components/agentStyle',
+      'modules/rooms/components/ComposerMoreSheet.tsx -> components/agentStyle',
+      'modules/rooms/components/MentionSuggestions.tsx -> components/AgentMark',
+      'modules/rooms/components/MentionSuggestions.tsx -> components/agentStyle',
+      // P1's mentions and the agent mark (backlog 3, fb-P1d): logic only, no words, each gated on isAgentRoomsEnabled().
+      'modules/rooms/real/agentRoomsService.ts -> rooms/mentions',
       'modules/rooms/roomLinks.ts -> agentConnectFlag',
+      'modules/rooms/useRoomPosts.ts -> rooms/mentions',
+      'modules/rooms/useRoomSend.ts -> rooms/hooks',
+      'modules/rooms/useRoomSend.ts -> rooms/mentions',
       'modules/trust-tasks/module/triggerLink.ts -> agentConnectFlag',
       'modules/trust-tasks/module/vtiLinks.ts -> agentConnectFlag',
       'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsProvider',
       'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsRoot',
       'modules/vrc/screens/ListContacts.tsx -> agentConnectFlag',
+      'navigators/MessageStack.tsx -> agentConnectFlag',
       'navigators/MyAgentStack.tsx -> ConnectedAgentsRoot',
       'navigators/MyAgentStack.tsx -> agentConnectFlag',
       'navigators/SettingStack.tsx -> agentConnectFlag',
       // Sorted by code unit, so an upper-case name comes before `agents/`.
+      'screens/Messages.tsx -> agentConnectFlag',
+      'screens/Messages.tsx -> chat/messageRows',
       'screens/Settings.tsx -> agentConnectFlag',
+      'screens/agents/AgentChatScreen.tsx -> chat/useAgentChat',
+      'screens/agents/AgentChatScreen.tsx -> screens/AgentChatView',
       'screens/agents/AgentDetailsScreen.tsx -> ConnectedAgentsProvider',
+      'screens/agents/AgentDetailsScreen.tsx -> actionLine',
+      'screens/agents/AgentDetailsScreen.tsx -> actions',
+      'screens/agents/AgentDetailsScreen.tsx -> chat/useAgentChat',
+      'screens/agents/AgentDetailsScreen.tsx -> components/AgentActionNotice',
       'screens/agents/AgentDetailsScreen.tsx -> memories',
       'screens/agents/AgentDetailsScreen.tsx -> pairing',
       'screens/agents/AgentDetailsScreen.tsx -> revoke',
       'screens/agents/AgentDetailsScreen.tsx -> screens/AgentDetailsView',
       'screens/agents/AgentDetailsScreen.tsx -> screens/ApproveView',
       'screens/agents/AgentDetailsScreen.tsx -> screens/ChangeMemoriesView',
+      'screens/agents/AgentDetailsScreen.tsx -> screens/KeepConnectedSheet',
       'screens/agents/AgentDetailsScreen.tsx -> screens/RevokeAgentSheet',
       'screens/agents/AgentMemoriesScreen.tsx -> ConnectedAgentsProvider',
       'screens/agents/AgentMemoriesScreen.tsx -> screens/DeleteMemorySheet',
       'screens/agents/AgentMemoriesScreen.tsx -> screens/MemoriesListView',
+      'screens/agents/AgentNoVta.tsx -> screens/AgentPrerequisiteView',
       'screens/agents/AiAgentsScreen.tsx -> ConnectedAgentsProvider',
+      'screens/agents/AiAgentsScreen.tsx -> actionLine',
+      'screens/agents/AiAgentsScreen.tsx -> components/AgentActionNotice',
       'screens/agents/AiAgentsScreen.tsx -> screens/AgentListView',
       'screens/agents/ConnectAgentScreen.tsx -> ConnectedAgentsProvider',
+      'screens/agents/ConnectAgentScreen.tsx -> chat/useAgentChat',
+      'screens/agents/ConnectAgentScreen.tsx -> components/AgentActionNotice',
       'screens/agents/ConnectAgentScreen.tsx -> pairing',
       'screens/agents/ConnectAgentScreen.tsx -> screens/ApproveView',
       'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectAgentForm',
@@ -226,6 +261,7 @@ describe('ConnectedAgents words', () => {
       'container-api.ts',
       'container-impl.ts',
       'modules/vrc/screens/ListContacts.tsx',
+      'screens/Messages.tsx',
       'types/agent-contact-card.ts',
     ])
   })
@@ -389,6 +425,12 @@ describe('MemoryPicker', () => {
     expect(create.props.accessibilityState.disabled).toBe(true)
     fireEvent.changeText(tree.getByTestId(id('MemoryPickerName')), '  Housing ')
     fireEvent.press(tree.getByTestId(id('MemoryPickerCreate')))
+    // Settle the create's own promise inside act before looking: the picker closes the name field only after it
+    // resolves, and a bare waitFor (1 s by default) timed out once on a loaded CI runner (#1127, part 2/4).
+    expect(onCreate).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      await onCreate.mock.results[0].value
+    })
     await waitFor(() => expect(tree.queryByTestId(id('MemoryPickerName'))).toBeNull())
     expect(onCreate).toHaveBeenCalledWith('Housing')
     const housing = rows(tree).find((r) => r.props.accessibilityLabel === 'Housing')

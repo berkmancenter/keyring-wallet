@@ -47,6 +47,8 @@ export const ENVELOPE_TYPE = {
   vdcGrant: 'keyring/agent/vdc-grant/1.0',
   vdcAcceptance: 'keyring/agent/vdc-acceptance/1.0',
   heartbeat: 'keyring/agent/heartbeat/1.0',
+  /** The agent's report of a mention by someone else (backlog 3 B2 = (a); `vectors/mention-report.json`). */
+  mentionReport: 'keyring/agent/mention-report/1.0',
 } as const
 
 export type EnvelopeType = (typeof ENVELOPE_TYPE)[keyof typeof ENVELOPE_TYPE]
@@ -63,6 +65,8 @@ const NEEDED_MEMBERS: Record<string, readonly string[]> = {
   'keyring/agent/vdc-grant': ['vdc'],
   'keyring/agent/vdc-acceptance': ['vdc'],
   'keyring/agent/heartbeat': ['at'],
+  // Not in control-messages.json: its own vector, `vectors/mention-report.json`, whose "needed" rule this is.
+  'keyring/agent/mention-report': ['member', 'room', 'count', 'replied'],
 }
 
 /** The types whose newest applied state wins (the vectors' `rules.state`). */

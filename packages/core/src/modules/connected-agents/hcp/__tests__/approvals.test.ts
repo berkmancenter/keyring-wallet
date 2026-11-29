@@ -5,7 +5,7 @@
  */
 import type { VtiApproval } from '../../../trust-tasks/module/vtaAgent'
 import { findHcpApproval, hcpApprovalThread, hcpOperatorId, readHcpEffects, vtaAgentApprovalSource } from '../approvals'
-import { HCP_EFFECT_KINDS, HCP_ENTRIES_CREATE } from '../types'
+import { HCP_EFFECT_KINDS, HCP_ENTRIES_CREATE, HCP_GRANTS_REQUEST } from '../types'
 import {
   CLIENT_VID,
   GRANT,
@@ -103,6 +103,16 @@ describe('findHcpApproval', () => {
     expect(
       findHcpApproval([withDetail(0, { ...CLIENT, threadId: THREAD }, { parentThreadId: undefined })], LINK, NOW)
     ).toBeUndefined()
+  })
+
+  // C7, C1's version accept: the suite is pinned at grants/request 0.1, so a request of another version is not taken.
+  it('does not take a grants/request of another version than the pinned 0.1', () => {
+    const base = HCP_GRANTS_REQUEST.replace(/\/0\.1$/, '')
+    expect(base).not.toBe(HCP_GRANTS_REQUEST)
+    for (const version of ['0.2', '1.0', '0.10']) {
+      expect(findHcpApproval([hcpApproval({ taskType: `${base}/${version}` })], LINK, NOW)).toBeUndefined()
+    }
+    expect(findHcpApproval([hcpApproval()], LINK, NOW)?.taskType).toBe(HCP_GRANTS_REQUEST)
   })
 
   it('takes it up to one millisecond before its expiresAt', () => {

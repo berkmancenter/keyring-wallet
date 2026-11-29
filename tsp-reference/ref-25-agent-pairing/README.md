@@ -41,7 +41,7 @@ node scripts/openvtc/setup-external.mjs                  # once, at the reposito
 
 cd tsp-reference/ref-25-agent-pairing
 npm install
-npm test                                # 131 offline tests: packing, forward, refusal reading, the links, a VTA's answers, document proofs, recording under names, the recordings, the notification checks, and track C's HCP interfaces
+npm test                                # 149 offline tests: packing, forward, refusal reading, the links, a VTA's answers, document proofs, recording under names, the recordings, the notification checks, and track C's HCP interfaces
 lab/mediator.sh up mailbox              # or: open, deny
 npm start                               # every case for that mode, against the recorded result
 lab/mediator.sh down
@@ -211,6 +211,44 @@ node vta-run.mjs           # the 16 cases, against the recorded result for this 
 lab/vta.sh down
 ```
 
+### With a mediator, for the plugin's pairing (agent connect 7.12)
+
+The plugin's `pair` refuses a VTA that advertises no DIDComm mediator. So 7.12's plugin rows run the VTA with
+`LAB_VTA_MEDIATOR_DID` set, which points it at the lab mediator. That mediator is a lab-patched build, because
+upstream's refuses to authenticate a VTA whose `did:webvh` is on localhost. Both are **declared fixture
+deviations**, opt-in and off by default. The headers of `lab/vta.sh` and `lab/mediator.sh` say what each changes.
+The patch is `lab/mediator-allow-private.diff`, and it is never for upstream. Neither deviation touches the
+recorded cases: the mediator cases run on the unpatched build, and the 16 VTA cases run without a mediator.
+
+```sh
+MEDIATOR_SRC=<the patched worktree> LAB_MEDIATOR_ALLOW_PRIVATE_HOSTS=1 lab/mediator.sh up open
+LAB_VTA_MEDIATOR_DID="$(lab/mediator.sh status | node -pe 'JSON.parse(require("fs").readFileSync(0)).mediatorDid')" \
+  lab/vta.sh up <path to target/debug/vta> "$(git -C <that checkout> rev-parse HEAD)"
+```
+
+With these, the VTA's log reads "VTA messaging connected to mediator", and the mediator's log reads "Authentication
+successful" for the VTA's `did:webvh`.
+
+### From a phone (a release build)
+
+A release build refuses cleartext, so neither `http://localhost` nor a did:peer naming `http://127.0.0.1` can be
+reached from it. Two more opt-ins put both at https hosts. Each is a declared fixture deviation, and each mints fresh,
+throwaway identities. One way to get the hosts is a cloudflared quick tunnel each, to 127.0.0.1:8161 and 127.0.0.1:7061.
+
+- `LAB_MEDIATOR_PUBLIC_URL` (lab/mediator.sh): the mediator's did:peer names that https/wss host. A changed URL makes
+  a new identity, and the old one is moved aside. The mediator also lists that origin in `cors_allow_origin`, as the
+  wallet's mailbox does for its own hostname: a phone's React Native WebSocket sends it, and the mediator refuses an
+  unlisted origin. The private-hosts patch is not needed then, because the VTA's DID is on a public host.
+- `LAB_VTA_PUBLIC_URL` (lab/vta.sh): the VTA's `public_url` and did:webvh are at that host.
+
+```sh
+LAB_MEDIATOR_PUBLIC_URL=https://<mediator host> lab/mediator.sh up open
+LAB_VTA_PUBLIC_URL=https://<vta host> LAB_VTA_MEDIATOR_DID="<the mediator's did:peer>" \
+  lab/vta.sh up <path to target/debug/vta> "$(git -C <that checkout> rev-parse HEAD)"
+```
+
+First used for agent connect step 7.11's emulator walk (2026-11-28, wallet #1164).
+
 ### Three versions (measured 2026-11-26)
 
 `scripts/openvtc/PINS.json` pins VTI at `f7b78e29d`, which is vta 0.79.0. The plan's VTA facts were read at later
@@ -229,6 +267,11 @@ commits, so the rung ran on three builds, each a debug build from a checkout at 
 | `auth/oob/*`, `task-consent/request` | not served (`unsupportedType`) on all three | | |
 | The seeded administrator | roles `admin`, no scopes, 27 capabilities, on all three | | |
 | The 16 cases | **none can run**: `acl/grant` 0.3 and `vta/memory/put` 0.3 are not served | 16 recorded, each repeats | 16 recorded, each repeats, **the same as 0.84.0 on every case** |
+
+**VTI-Fig, vta 0.87.2 at `bf35b6787`**, what the Farm runs from 2026-11-28, is recorded beside them: its 16
+cases are each the same as 0.87.0's (`fixtures/vta-cases-0.87.2.json`, held to 0.87.0's by `recordings.test.mjs`),
+and a document it signed as a persona verifies (`fixtures/vta-signed-as-persona-0.87.2.json`). Its served versions
+were not recorded separately; the plan's tables name the three builds above.
 
 A VTA serves one version of each `acl` task, not two. So a client speaks `acl/grant` 0.3 to a 0.84.0 or a 0.87.0
 and 0.2 to a 0.79.0, and agent connect as the plan describes it needs 0.84.0 or later.
@@ -311,7 +354,7 @@ asserts each line of the table above on those recorded entries, with no VTA runn
 ### Brendan's Q7: can an agent read its own entry? (measured 2026-11-27)
 
 One case, `own-entry`: Keyring grants a fresh key an `application` entry for one memory, the agent signs in with it
-and asks about itself. It is not one of step 0.1's items. The same on 0.84.0 and 0.87.0:
+and asks about itself. It is not one of step 0.1's items. The same on 0.84.0, 0.87.0 and 0.87.2 (Fig):
 
 | The agent asks | Answer |
 |---|---|
@@ -323,7 +366,7 @@ and asks about itself. It is not one of step 0.1's items. The same on 0.84.0 and
 So an agent entry cannot learn who created its entry, or read the entry at all, through a task it is allowed. The
 creator is the entry's `createdBy` member, which `acl/show` and `acl/list` render; both tasks open with
 `require_manage` (`vta-service` `operations/acl_v0_3.rs`, `vti-common` `auth/extractor.rs`), which admits only an
-administrator or an initiator, the same at 0.84.0 and 0.87.0. The refusal is that role gate, not the finer filter
+administrator or an initiator, the same at 0.84.0, 0.87.0 and 0.87.2. The refusal is that role gate, not the finer filter
 after it in both tasks (`is_acl_entry_auditable`: `acl/show` answers an entry the caller may not audit as
 `entry: null`, so a read does not disclose it exists): an agent never reaches that filter, and neither layer allows
 a caller to read its own entry. On 0.79.0

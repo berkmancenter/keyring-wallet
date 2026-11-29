@@ -42,6 +42,7 @@ import {
   type PairingTransport,
   type ProveOutcome,
 } from './pairing'
+import { entryLive } from './entryRead'
 
 /** What sending one `auth/oob` document to the owner's VTA came to. */
 export type OobSendResult = { answer: Record<string, unknown> } | { refused: string } | { unreachable: string }
@@ -61,7 +62,8 @@ export type AccessEntry = {
   act?: { stated: string; contexts?: string[] }
   capabilityScope?: { stated: 'ceiling' } | { stated: 'none' } | { stated: 'listed'; capabilities: string[] }
   purposes?: { scope: 'any' } | { scope: 'listed'; purposes: string[] }
-  keys?: { scope: string }
+  /** `keys` is the listed key ids when the scope is `listed` and the listing carried them. */
+  keys?: { scope: string; keys?: string[] }
   expiresAt?: string
 }
 
@@ -82,8 +84,20 @@ export interface AgentAccessPort {
   narrowOrWidenCapabilities(change: {
     subject: string
     act?: { from: readonly string[]; to: readonly string[] }
+    /** The capability set wanted, replacing the entry's (`VtaClient`'s `AgentAccessChange.capabilities`). */
+    capabilities?: readonly string[]
+    /**
+     * The key scope wanted, replacing the entry's wholesale: the key ids listed (the whole set; a room add, ruling 1,
+     * lists the persona's signing key), or `'none'`: `VtaClient`'s `AgentAccessChange.keys` (#1174).
+     */
+    keys?: readonly string[] | 'none'
     expiresAt?: string
   }): Promise<unknown>
+  /**
+   * True only for a port that writes `keys` above (`vtaPorts` does, through #1174's `VtaClient`). A port without it
+   * makes a room add that needs the keys changed write nothing (fb-P1c review).
+   */
+  readonly writesListedKeys?: true
 }
 
 export type CarriageDeps = {
@@ -268,7 +282,8 @@ export function accessEntryReader(access: AgentAccessPort): EntryReader {
   }
 }
 
-export type EnrolmentCompletion = { complete: true } | { complete: false; missing: string[] }
+/** `expired`: the entry is listed but its own expiry has passed (`entryLive`), so nothing was sent. */
+export type EnrolmentCompletion = { complete: true } | { complete: false; missing: string[]; expired?: true }
 
 /**
  * Finish a `deviceEnrol` pairing whose grant carried one memory (§7.5): add the agent's `contextsToAdd` with one
@@ -277,11 +292,16 @@ export type EnrolmentCompletion = { complete: true } | { complete: false; missin
  * owner removed since is never re-added. This finishes the widening the owner approved at Approve for this pairing; it
  * is not a "Change memories" widening (§7.7, D34). A failure leaves the agent connected with what its entry holds, and
  * says which memories are missing.
+ *
+ * Given `now`, a listed entry whose own expiry has passed is not widened (`entryLive`: at VTA 0.87.2 an expired entry
+ * stays listed): it answers `expired`, the memories still missing, and nothing is sent. `now` is required, so no caller
+ * skips the check by leaving it out: only the pairing passes `undefined`, on purpose (its entry was just written).
  */
 export async function completeEnrolment(
   access: AgentAccessPort,
   agent: Pick<ConfirmedAgent, 'deviceId' | 'agentDid' | 'contextsToAdd'>,
-  currentChoice: readonly string[]
+  currentChoice: readonly string[],
+  now: number | undefined
 ): Promise<EnrolmentCompletion> {
   const wanted = agent.contextsToAdd.filter((c) => currentChoice.includes(c))
   if (wanted.length === 0) return { complete: true }
@@ -289,6 +309,7 @@ export async function completeEnrolment(
     const found = await access.findAgentEntries({ deviceId: agent.deviceId, subject: agent.agentDid })
     const match = found.matches.find((m) => m.deviceId === agent.deviceId) ?? found.matches[0]
     if (!match) return { complete: false, missing: wanted }
+    if (now !== undefined && !entryLive(match.entry, now)) return { complete: false, missing: wanted, expired: true }
     const held = match.entry.act?.stated === 'contexts' ? [...(match.entry.act.contexts ?? [])] : []
     const toAdd = wanted.filter((c) => !held.includes(c))
     if (toAdd.length === 0) return { complete: true }

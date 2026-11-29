@@ -3,6 +3,9 @@
  * placeholder names in all three, the brief's English where it fixes it, none of the words plan §6's copy rules
  * forbid, and a refusal that offers no retry.
  */
+import en from '../../../../../localization/en/en.json'
+import fr from '../../../../../localization/fr/fr.json'
+import ptBr from '../../../../../localization/pt-br/pt-br.json'
 import { hcpPlaceholders } from '../../copy'
 import { WHAT_IT_SAW_COPY, WHAT_IT_SAW_REFUSAL_KEYS, whatItSawText, type WhatItSawCopyKey } from '../copy'
 
@@ -17,13 +20,17 @@ const BRIEF: [WhatItSawCopyKey, string][] = [
   ['WhatItSawUnreachable', "We couldn't reach your VTA, so this list may be out of date."],
   ['WhatItSawRefused', "Your VTA didn't share this list."],
 ]
-/** Beyond the brief's table, each PROPOSED: the singular, no `until`, an unlabelled purpose, and `More` reworded. */
+/**
+ * Beyond the brief's table, each PROPOSED: the singular, no `until`, an unlabelled purpose, `More` reworded, and an
+ * abandoned revoke notice.
+ */
 const ADDED: WhatItSawCopyKey[] = [
   'WhatItSawSummaryOne',
   'WhatItSawSummaryNoUntil',
   'WhatItSawSummaryOneNoUntil',
   'WhatItSawReadOther',
   'WhatItSawMore',
+  'WhatItSawNotTold',
 ]
 const KEYS = [...BRIEF.map(([k]) => k), ...ADDED]
 const RETRY = /try again|again|retry|réessa|relance|de nouveau|à nouveau|tente de novo|novamente|de novo/i
@@ -67,6 +74,13 @@ describe('WHAT_IT_SAW_COPY', () => {
   it('control: the checks bite on a string that breaks them', () => {
     expect('Please try again.').toMatch(RETRY)
     expect(hcpPlaceholders('Ce que « {{nom}} » a vu')).not.toEqual(hcpPlaceholders(WHAT_IT_SAW_COPY.WhatItSawTitle.en))
+  })
+
+  it('WhatItSawNotTold is in the localization files as ConnectedAgents.WhatItSawNotTold, word for word', () => {
+    const { en: enText, fr: frText, ptBr: ptBrText } = WHAT_IT_SAW_COPY.WhatItSawNotTold
+    expect(en.ConnectedAgents.WhatItSawNotTold).toBe(enText)
+    expect(fr.ConnectedAgents.WhatItSawNotTold).toBe(frText)
+    expect(ptBr.ConnectedAgents.WhatItSawNotTold).toBe(ptBrText)
   })
 
   it('fills placeholders, and leaves a missing one showing', () => {

@@ -5,6 +5,9 @@
  * `source` is where the English comes from. Every French and Portuguese string is PROPOSED: each needs a native
  * reader's approval before it moves into the localization files. Plan §6's copy rules hold for all of them.
  *
+ * One exception: `WhatItSawNotTold` is in the localization files too, as `ConnectedAgents.WhatItSawNotTold`, its
+ * English and its French and Portuguese all still PROPOSED pending that approval.
+ *
  * @module connected-agents/hcp/whatItSaw/copy
  */
 import type { HcpCopyLanguage, HcpCopySource } from '../copy'
@@ -23,6 +26,7 @@ export type WhatItSawCopyKey =
   | 'WhatItSawConnected'
   | 'WhatItSawRevoked'
   | 'WhatItSawTold'
+  | 'WhatItSawNotTold'
   | 'WhatItSawEmpty'
   | 'WhatItSawUnreachable'
   | 'WhatItSawRefused'
@@ -98,6 +102,15 @@ export const WHAT_IT_SAW_COPY: Record<
     fr: 'Informé de la révocation, {{time}}',
     ptBr: 'Avisado da revogação, {{time}}',
     source: 'companion finding 6, the time PROPOSED',
+  },
+  // Beyond the brief's table: a `revocation.notified` whose outcome is not `delivered` (HCP 6.2.3, 8.2). The VTA
+  // logs one on abandonment too, and "Told it was revoked" would then be untrue. Also in the localization files as
+  // `ConnectedAgents.WhatItSawNotTold`.
+  WhatItSawNotTold: {
+    en: 'Stopped trying to tell it it was revoked, {{time}}',
+    fr: "Nous avons cessé d'essayer de l'informer de la révocation, {{time}}",
+    ptBr: 'Paramos de tentar avisá-lo da revogação, {{time}}',
+    source: 'PROPOSED',
   },
   WhatItSawEmpty: {
     en: "It hasn't read anything yet.",

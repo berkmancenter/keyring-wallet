@@ -8,6 +8,7 @@ import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
 import { AgentAvatar } from '../components/AgentMark'
 import { AgentStatus, AgentStatusChip, AgentStatusChipProps } from '../components/AgentStatusChip'
+import AgentActionNotice, { AgentActionLine } from '../components/AgentActionNotice'
 import { AGENT_COLORS } from '../components/agentStyle'
 import MemoryAccessNotice, { NoticeMemory } from '../components/MemoryAccessNotice'
 
@@ -21,6 +22,11 @@ export type AgentRowData = {
   temporary: boolean
   keyChanged: boolean
   drift?: { extra: NoticeMemory[]; missing: NoticeMemory[] }
+  /**
+   * P1 (step 7.14; canvas frame 12): the record's `answersOthers`, given by the caller only when
+   * `isAgentRoomsEnabled()`. Drawn as "Answers other people: Off" or "On" under the status; left out, no line.
+   */
+  answersOthers?: boolean
 }
 
 /** Which actions a row offers (§6 "Agent list rows"; #1060 findings 12 and 13 for Expired and Not finished). */
@@ -96,6 +102,11 @@ export interface AgentListViewProps {
   agents?: AgentRowData[]
   onOpen: (id: string) => void
   onConnect: () => void
+  /**
+   * Per agent id, the line Extend's or Remove's last outcome left (ac's #1122 obligation 1), from the logic's
+   * `agentActionLine`. A row draws the line in place of that action: the line spends it. Left out, rows are as before.
+   */
+  actionLines?: Record<string, Partial<Record<'extend' | 'remove', AgentActionLine>>>
   onExtend: (id: string) => void
   onRemove: (id: string) => void
   onConnectAgain: (id: string) => void
@@ -107,12 +118,14 @@ export interface AgentListViewProps {
  * "AI agents" (§6 "Agent list rows"; canvas frames 6 and 6b): one dashed card per agent with the robot, its name and
  * its status in words; "changed its key" as a warning line; a changed memory set as the notice, without its buttons
  * (they are on the details); and the actions the status allows. "Connect an agent" at the bottom. A tap on a card
- * opens the agent's details. The "Answers other people" line is P1 (step 7.14) and is not drawn here.
+ * opens the agent's details. The "Answers other people" line is P1 (step 7.14; frame 12): drawn under the status only
+ * for a row whose `answersOthers` is given. This list is the base path's; the HCP list is its own.
  */
 const AgentListView: React.FC<AgentListViewProps> = ({
   agents,
   onOpen,
   onConnect,
+  actionLines,
   onExtend,
   onRemove,
   onConnectAgain,
@@ -134,7 +147,11 @@ const AgentListView: React.FC<AgentListViewProps> = ({
       ) : (
         <ScrollView contentContainerStyle={styles.body}>
           {agents.map((agent) => {
-            const actions = rowActions(agent).filter((a) => handler[a] !== undefined)
+            const lines = actionLines?.[agent.id] ?? {}
+            // An action whose outcome left a line is spent: its line is drawn, and it is not offered again here.
+            const actions = rowActions(agent).filter(
+              (a) => handler[a] !== undefined && !((a === 'extend' || a === 'remove') && lines[a])
+            )
             const ended = agent.status === 'expired' || agent.status === 'revoked' || agent.status === 'notFinished'
             return (
               <View key={agent.id} style={[styles.card, ended && styles.cardEnded]} testID={testIdWithKey('AgentRow')}>
@@ -152,6 +169,13 @@ const AgentListView: React.FC<AgentListViewProps> = ({
                   </View>
                   <Icon name="chevron-right" size={24} color="#8E8E93" accessibilityElementsHidden />
                 </TouchableOpacity>
+                {agent.answersOthers !== undefined ? (
+                  <ThemedText style={styles.sub} testID={testIdWithKey('AgentRowAnswersOthers')}>
+                    {agent.answersOthers
+                      ? t('ConnectedAgents.AnswersOthersOnLine')
+                      : t('ConnectedAgents.AnswersOthersOffLine')}
+                  </ThemedText>
+                ) : null}
                 {agent.keyChanged ? (
                   <View
                     style={styles.warn}
@@ -170,6 +194,12 @@ const AgentListView: React.FC<AgentListViewProps> = ({
                 ) : null}
                 {agent.status === 'notFinished' ? (
                   <ThemedText style={styles.sub}>{t('ConnectedAgents.NotFinishedLine')}</ThemedText>
+                ) : null}
+                {lines.extend ? (
+                  <AgentActionNotice line={lines.extend} testID={testIdWithKey('AgentRowExtendLine')} />
+                ) : null}
+                {lines.remove ? (
+                  <AgentActionNotice line={lines.remove} testID={testIdWithKey('AgentRowRemoveLine')} />
                 ) : null}
                 {actions.length > 0 ? (
                   <View style={styles.actions}>

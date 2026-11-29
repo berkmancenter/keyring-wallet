@@ -498,7 +498,14 @@ export interface HeldBackCommunity {
 /** One thing a member writes. A key is opaque: it never says what a record is, answers or holds. */
 export type RecordWrite =
   /** A message, a reply if it names one. `idempotencyKey`: this send's own, so a retry after a lost answer is one record. */
-  | { type: 'message'; body: string; inReplyTo?: { key: string; version?: number }; idempotencyKey?: string }
+  | {
+      type: 'message'
+      body: string
+      inReplyTo?: { key: string; version?: number }
+      idempotencyKey?: string
+      /** The DIDs of the owner's agents it mentions (P1, fb-P1d): sealed only where the room's profile lists them. */
+      mentions?: string[]
+    }
   /** A new reaction. A writer already holding one with this value and target reuses it: `changeReaction`. */
   | { type: 'reaction'; value: string; target: { key: string; version?: number } }
   /** A new value on this member's own reaction record, in one write. */

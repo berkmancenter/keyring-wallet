@@ -42,6 +42,12 @@ export interface HcpAuditEvent {
   disclosed?: { useUntil: string }[]
   /** The event type's own members (HCP 8.2), such as `outcome` and `lastUseUntil` on `revocation.notified`. */
   data?: Record<string, unknown>
+  /**
+   * `data.outcome`, or null where it is absent or not a string. HCP 8.2 fixes it for `revocation.notified` as
+   * `delivered` or `abandoned` (HCP 6.2.3 logs the event on either); kept as given, so the view decides what an
+   * unknown value means.
+   */
+  outcome: string | null
 }
 
 /**
@@ -95,6 +101,7 @@ function readEvent(value: unknown): HcpAuditEvent | undefined {
     ...(isString(initiator.role) ? { initiatorRole: initiator.role } : {}),
     ...(disclosed ? { disclosed } : {}),
     ...(isObject(e.data) ? { data: e.data } : {}),
+    outcome: isObject(e.data) && isString(e.data.outcome) ? e.data.outcome : null,
   }
 }
 

@@ -14,6 +14,7 @@ import {
   useKeepConnectedOffered,
   useMemories,
   useMemoryCounts,
+  usePersonaList,
   usePersonas,
   useRevokeDeps,
   type ConnectedAgentsServices,
@@ -265,6 +266,46 @@ describe('memories', () => {
     const { services } = fakeServices()
     const { result } = renderHook(() => usePersonas(), { wrapper: wrap(services) })
     await waitFor(() => expect(result.current).toEqual([{ did: 'did:webvh:persona.example:ada', name: 'Ada' }]))
+  })
+})
+
+// A failed read is not "none" (#1173's review): the connect form says a persona is needed only once the read says so.
+describe('usePersonaList', () => {
+  it('a read that fails says failed, with no personas, and never reads as loaded-empty', async () => {
+    const { services } = fakeServices({
+      personas: async () => {
+        throw new Error('the identity store could not be read')
+      },
+    })
+    const { result } = renderHook(() => usePersonaList(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current).toMatchObject({ personas: [], failed: true })
+  })
+
+  it('// control: a read that answers none is loaded-empty, not failed', async () => {
+    const { services } = fakeServices({ personas: async () => [] })
+    const { result } = renderHook(() => usePersonaList(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current).toMatchObject({ personas: [], failed: false })
+  })
+
+  it('refresh reads again: a failed read followed by one that answers gives the personas, no longer failed', async () => {
+    let fail = true
+    const { services } = fakeServices({
+      personas: async () => {
+        if (fail) throw new Error('not yet')
+        return [{ did: 'did:webvh:persona.example:ada', name: 'Ada' }]
+      },
+    })
+    const { result } = renderHook(() => usePersonaList(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.failed).toBe(true))
+    fail = false
+    await act(() => result.current.refresh())
+    expect(result.current).toMatchObject({
+      personas: [{ did: 'did:webvh:persona.example:ada', name: 'Ada' }],
+      failed: false,
+      loading: false,
+    })
   })
 })
 

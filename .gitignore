@@ -110,3 +110,7 @@ artifacts/
 # the Android build script copies in for the duration of one build.
 app/.env.pushtest
 app/android/app/src/release/google-services.json
+
+# Python bytecode (the agent-connect vector generator and any other script)
+__pycache__/
+*.pyc

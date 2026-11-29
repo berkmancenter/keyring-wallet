@@ -103,6 +103,44 @@ describe('hcpStatus', () => {
     expect(hcpText('RevokeNothingDisclosed', 'en')).toBe('Revoked.')
   })
 
+  // C7: each state of an agent's row and details, worded through the copy, is finding 6's line for it, and the
+  // PROPOSED "Revoked." alone for nothing disclosed.
+  it('each state reads as finding 6’s line: connected, expired, revoked telling, told, not told and nothing disclosed', () => {
+    const words = (c: HcpConnection, now: Date) => {
+      const s = hcpStatus(c, now)
+      if (s.key === 'StatusExpired') return [hcpText(s.key, 'en')]
+      if (s.key === 'StatusConnectedUntil') return [hcpText(s.key, 'en', s.params)]
+      const params = s.notice.key === 'RevokeNothingDisclosed' ? {} : s.notice.params
+      return [hcpText(s.key, 'en'), hcpText(s.notice.key, 'en', params)]
+    }
+    const base = { revokedAt: '2026-11-27T11:00:00.000Z' }
+    expect(words(connection(), at(-1))).toEqual([`Connected until ${EXPIRES}`])
+    expect(words(connection(), at(0))).toEqual(['Expired'])
+    expect(words(connection({ ...base, notice: { state: 'telling' } }), at(1))).toEqual([
+      'Revoked',
+      'Revoked. Telling "My notes agent"…',
+    ])
+    expect(words(connection({ ...base, notice: { state: 'told', at: '2026-11-27T11:00:04.000Z' } }), at(-1))).toEqual([
+      'Revoked',
+      'Revoked. "My notes agent" was told at 2026-11-27T11:00:04.000Z.',
+    ])
+    // Before its usableUntil: once that has passed, the line is RevokeNotToldPast's ("stopped being usable").
+    const beforeUsableUntil = new Date('2026-11-27T11:05:00.000Z')
+    expect(
+      words(
+        connection({ ...base, notice: { state: 'notTold', usableUntil: '2026-11-27T11:15:00.000Z' } }),
+        beforeUsableUntil
+      )
+    ).toEqual([
+      'Revoked',
+      'Revoked. We couldn\'t tell "My notes agent". Anything it read stops being usable at 2026-11-27T11:15:00.000Z.',
+    ])
+    expect(words(connection({ ...base, notice: { state: 'nothingDisclosed' } }), at(-1))).toEqual([
+      'Revoked',
+      'Revoked.',
+    ])
+  })
+
   // control: a notice still telling, on the same record, is not that line.
   it('control: the same record still telling reads RevokeTelling, not RevokeNothingDisclosed', () => {
     const revoked = connection({ revokedAt: '2026-11-27T11:00:00.000Z', notice: { state: 'telling' } })
