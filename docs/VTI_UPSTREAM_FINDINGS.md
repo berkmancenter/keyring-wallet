@@ -1,6 +1,6 @@
 # VTI upstream findings
 
-**Version 1.58 — 2026-11-29.** A living document: every finding here was measured
+**Version 1.59 — 2026-11-29.** A living document: every finding here was measured
 against a local VTI stack this repository can build, and each carries the
 command that produced it, what was observed, and where in upstream's source the
 behaviour lives. Entries are updated in place as they are resolved — see
@@ -68,7 +68,7 @@ from a report or an issue always lands on the right entry.
 | [VTI-42](#vti-42--a-community-names-withdraw01-as-the-remedy-and-its-didcomm-router-has-never-heard-of-it) | A DIDComm router that has never heard of verbs its own service dispatches (VTC and VTA) | **High** | **Resolved upstream** in VTI #1687 (09-23): the binding envelope is the intended — and now the only — DIDComm carriage for every verb, on both services; refusals of a task-typed message name the envelope and are threaded. Keyring sends it (keyring-bifold#76) | F′ |
 | [VTI-43](#vti-43--a-tsp-reply-sent-before-the-relationship-is-accepted-never-arrives) | A TSP reply sent before the relationship is accepted never arrives | **High** | **Fixed upstream** in VTI #1675 (09-23): a relationship-control frame now completes before anything the same sender sent after it. Recurred on the Farm before the fix reached it (VTA 0.39.0) | F′ |
 | [VTI-44](#vti-44--the-mediator-reads-a-discover-features-query-only-in-its-own-spelling-and-answers-the-specs-with-nothing) | The mediator reads a Discover Features query only in its own spelling, and answers the spec's with nothing | Low | New — read in source at the deployed mediator, the last pre-move commit and the current pin; measured live on a local mediator | I |
-| [VTI-45](#vti-45--a-credential-whose-subject-is-a-persona-cannot-be-presented-the-consent-record-takes-only-a-didkey) | A credential whose subject is a persona cannot be presented: the consent record takes only a did:key | Medium | New — measured on era J with a did:key control, read in source at `bf35b6787` | J |
+| [VTI-45](#vti-45--a-credential-whose-subject-is-a-persona-cannot-be-presented-the-consent-record-takes-only-a-didkey) | A credential whose subject is a persona cannot be presented: the consent record takes only a did:key | Medium | New — measured on era J with a did:key control, read in source at `bf35b6787` · **Reported upstream** as verifiable-trust-infrastructure#2896 | J |
 | [VTI-46](#vti-46--after-a-mediator-loses-its-sessions-a-vta-keeps-retrying-a-dead-token-until-it-is-due-for-refresh) | After a mediator loses its sessions, a VTA keeps retrying a dead token until it is due for refresh | Low | New — measured on era J with a control, read in source at the SDK the VTA locks and at the pinned and current `affinidi-tdk-rs` · **Reported upstream** as affinidi-tdk-rs#1193 | J |
 
 ## Findings by feature
@@ -1720,6 +1720,8 @@ a refusal. The fix we would suggest is accepting the specification's spelling
 
 *Observed on era **J** (see [Stack under test](#stack-under-test)), with a control; read in source at `bf35b6787`.*
 
+**Reported upstream:** [verifiable-trust-infrastructure#2896](https://github.com/OpenVTC/verifiable-trust-infrastructure/issues/2896) (2026-11-29). When it was filed, `vta-vault/src/consent.rs` on VTI `main` (`684fc0b6f`) still decoded the data subject with `JwsKey::from_did_key` (:272).
+
 (a) **What happens.** `vault/credentials/present/0.1` refuses a credential whose
 subject is a persona the VTA holds, a `did:webvh` it minted with
 `vta/webvh/dids/create/1.2`:
@@ -2523,6 +2525,7 @@ file store.
 
 | Version | Date | Change |
 | --- | --- | --- |
+| 1.59 | 2026-11-29 | **VTI-45 reported upstream** as verifiable-trust-infrastructure#2896. `vta-vault/src/consent.rs:272` read again on VTI `main` at `684fc0b6f`: still `did:key` only. |
 | 1.58 | 2026-11-29 | **VTI-Q49** (new): an agent can read its entry's `createdBy` from its own `acl/swap-key` answer, but nothing tells it `delegatedBy`: `auth/whoami` names neither, `acl/show` needs an administrator or initiator, and the swap answer has no `delegatedBy`. The agent-connect introduction is signed by the entry's granter (plan D51, #1188). Read at `vta-service-v0.84.0`, `v0.87.2` and `origin/main` `0a749f27f`. |
 | 1.57 | 2026-11-29 | **VTI-46 reported upstream** as affinidi-tdk-rs#1193. **VTI-45:** the identifier rule behind `keys/create` and `keys/import` cited by line (`vta-sdk/src/identifier.rs:29`, `:61`; `vta-service/src/operations/keys/records.rs:138`, `:414`), read at `bf35b6787`. |
 | 1.56 | 2026-11-29 | **VTI-45** (new): at VTI-Fig `bf35b6787` a credential whose subject is a persona cannot be presented, because the consent record `present` makes first checks its proof against a `did:key` only (`vta-vault/src/consent.rs:272`); a `did:key` subject presents, which is the control. **VTI-46** (new): after a mediator loses its sessions, a VTA retries its dead access token on every WebSocket upgrade (401) until the token is due for refresh, about 15 minutes at a 900 s lifetime, because the TDK WebSocket transport never invalidates its cached token on a 401; a restart that keeps the store is the control. **Era J** added. |
