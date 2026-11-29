@@ -4159,6 +4159,7 @@
     "OthersReply": "Sou um agente de IA e só posso responder à pessoa para quem trabalho.",
     "MentionedYouIn_one": "{{member}} mencionou você em {{room}}.",
     "MentionedYouIn_other": "{{member}} mencionou você {{count}} vezes em {{room}}.",
+    "MentionedYouIn_many": "{{member}} mencionou você {{count}} vezes em {{room}}.",
     "SentFixedReply": "Resposta fixa enviada a {{member}} em {{room}}.",
     "CanUseInEveryRoom": "Pode usar a memória {{names}} em todas as salas em que está.",
     "AnswersOnTitle": "Deixar \"{{name}}\" responder a outras pessoas?",

@@ -34,16 +34,50 @@ const FR = (fr as unknown as { ConnectedAgents: Strings }).ConnectedAgents
 const PT = (ptBr as unknown as { ConnectedAgents: Strings }).ConnectedAgents
 const placeholders = (text: string) => (text.match(/{{\s*\w+\s*}}/g) ?? []).map((p) => p.replace(/\s/g, '')).sort()
 
+/**
+ * A locale's own plural forms beside en's: `_many`, for a plural en has (its `_other`), in a locale whose CLDR rules
+ * have that category. English has only `one` and `other`, so it never carries one; fr and pt need it for whole
+ * millions, or i18next falls back to the English line.
+ */
+const ownPluralForms = (strings: Strings, locale: string) =>
+  Object.keys(strings).filter(
+    (key) =>
+      key.endsWith('_many') &&
+      `${key.slice(0, -5)}_other` in EN &&
+      new Intl.PluralRules(locale).resolvedOptions().pluralCategories.includes('many')
+  )
+
 describe('ConnectedAgents words', () => {
-  it('has every key in fr and pt-br, with the same placeholders, and nothing else', () => {
+  it('has every key in fr and pt-br, with the same placeholders, and nothing else but their own plural forms', () => {
     expect(Object.keys(EN).length).toBeGreaterThan(90)
-    for (const other of [FR, PT]) {
-      expect(Object.keys(other).sort()).toEqual(Object.keys(EN).sort())
+    for (const [locale, other] of [
+      ['fr', FR],
+      ['pt-BR', PT],
+    ] as const) {
+      const own = ownPluralForms(other, locale)
+      expect(
+        Object.keys(other)
+          .filter((key) => !own.includes(key))
+          .sort()
+      ).toEqual(Object.keys(EN).sort())
       for (const key of Object.keys(EN)) {
         expect([key, placeholders(other[key])]).toEqual([key, placeholders(EN[key])])
         expect(other[key].trim()).not.toBe('')
       }
+      for (const key of own) {
+        expect([key, placeholders(other[key])]).toEqual([key, placeholders(EN[`${key.slice(0, -5)}_other`])])
+        expect(other[key].trim()).not.toBe('')
+      }
     }
+  })
+
+  // control: a _many form is the locale's own only where its rules have `many`; English, which has none, may not.
+  it('control: takes a _many form as its own in fr and pt-BR, never in en', () => {
+    const many = { MentionedYouIn_many: EN.MentionedYouIn_other }
+    expect(ownPluralForms(many, 'fr')).toEqual(['MentionedYouIn_many'])
+    expect(ownPluralForms(many, 'pt-BR')).toEqual(['MentionedYouIn_many'])
+    expect(ownPluralForms(many, 'en')).toEqual([])
+    expect(ownPluralForms({ Nothing_many: 'x' }, 'fr')).toEqual([])
   })
 
   // The plan's §6 is the source: a string it quotes is settled, one it does not is a proposal (or a no-room cut of a
