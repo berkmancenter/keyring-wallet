@@ -5,6 +5,9 @@
  * `source` is where the English comes from. Every French and Portuguese string is PROPOSED: each needs a native
  * reader's approval before it moves into the localization files. Plan §6's copy rules hold for all of them.
  *
+ * One exception: `WhatItSawNotTold` is in the localization files too, as `ConnectedAgents.WhatItSawNotTold`, its
+ * English and its French and Portuguese all still PROPOSED pending that approval.
+ *
  * @module connected-agents/hcp/whatItSaw/copy
  */
 import type { HcpCopyLanguage, HcpCopySource } from '../copy'
@@ -105,7 +108,7 @@ export const WHAT_IT_SAW_COPY: Record<
   // `ConnectedAgents.WhatItSawNotTold`.
   WhatItSawNotTold: {
     en: 'Stopped trying to tell it it was revoked, {{time}}',
-    fr: "On a cessé de tenter de l'informer de la révocation, {{time}}",
+    fr: "Nous avons cessé d'essayer de l'informer de la révocation, {{time}}",
     ptBr: 'Paramos de tentar avisá-lo da revogação, {{time}}',
     source: 'PROPOSED',
   },

@@ -4274,6 +4274,6 @@
     "KeepNotSaved": "Rien n'a été envoyé, car ce téléphone n'a pas pu enregistrer la demande.",
     "KeepNotRecorded": "Votre VTA garde maintenant « {{name}} » connecté, mais ce téléphone ne l'a pas encore enregistré.",
     "KeepNoCredential": "Il reste connecté, mais sa nouvelle attestation n'a pas pu être émise.",
-    "WhatItSawNotTold": "On a cessé de tenter de l'informer de la révocation, {{time}}"
+    "WhatItSawNotTold": "Nous avons cessé d'essayer de l'informer de la révocation, {{time}}"
   }
 }

@@ -289,7 +289,7 @@ describe('hcpWhatItSawView', () => {
       const audit = await auditOf([notified(AT, 'abandoned')])
       const [row] = asView(hcpWhatItSawView(AGENT, audit, await summaryOf(), LATER)).rows
       expect(row).toEqual({ key: 'WhatItSawNotTold', params: { time: AT } })
-      expect(hcpWhatItSawText(row, 'fr')).toBe(`On a cessé de tenter de l'informer de la révocation, ${AT}`)
+      expect(hcpWhatItSawText(row, 'fr')).toBe(`Nous avons cessé d'essayer de l'informer de la révocation, ${AT}`)
       expect(hcpWhatItSawText(row, 'ptBr')).toBe(`Paramos de tentar avisá-lo da revogação, ${AT}`)
     })
   })
