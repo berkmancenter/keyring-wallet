@@ -271,7 +271,7 @@ export const HCP_DISCLOSURES_SUMMARY = 'https://trusttasks.org/spec/hcp/disclosu
 
 /**
  * The effect kinds of an HCP grant's consent request: the V0 contract of VTI `docs/05-design-notes/hcp.md` §5.1, as at
- * VTI commit 216fd014b (blob 06537e4f6f8579a993996d6def00440b3fb10fe0). Against the earlier five: `hcpClient` and
+ * VTI commit 0cc18df23 (blob 06537e4f6f8579a993996d6def00440b3fb10fe0). Against the earlier five: `hcpClient` and
  * `hcpUseUntil` rename `hcpGrantClient` and `hcpGrantUseUntil`; `hcpGrantTerm` keeps its name with the detail
  * `{ persistence, expiresAt }`; `hcpGrantAccess` splits into one `hcpCategory` per category and one `hcpPurpose` per
  * purpose; `hcpDirectives` is new; `hcpGrantNotSignIn` is gone. Any other kind is shown by its `summary`.

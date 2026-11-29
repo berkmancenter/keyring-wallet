@@ -32,7 +32,7 @@ export const ROWS = [
   'It follows the instructions you give it about answering.',
 ]
 
-/** A consent request's effects as VTI hcp.md §5.1 (VTI 216fd014b) has the VTA write them: no `grantId`. */
+/** A consent request's effects as VTI hcp.md §5.1 (VTI 0cc18df23, blob 06537e4f6) has the VTA write them: no `grantId`. */
 export function hcpEffects(): Record<string, unknown>[] {
   return [
     {
