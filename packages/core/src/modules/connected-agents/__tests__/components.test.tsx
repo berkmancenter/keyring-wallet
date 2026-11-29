@@ -196,6 +196,8 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/components/AgentRoomSection.tsx -> components/AgentMark',
       'modules/rooms/components/AgentRoomSheet.tsx -> components/AgentMark',
       'modules/rooms/components/AgentRoomSheet.tsx -> components/agentStyle',
+      'modules/rooms/components/AgentsSection.tsx -> components/AgentMark',
+      'modules/rooms/components/AgentsSection.tsx -> components/agentStyle',
       'modules/rooms/components/ComposerMoreSheet.tsx -> components/agentStyle',
       'modules/rooms/components/MentionSuggestions.tsx -> components/AgentMark',
       'modules/rooms/components/MentionSuggestions.tsx -> components/agentStyle',
