@@ -14,10 +14,11 @@ import ptBr from '../../../localization/pt-br/pt-br.json'
 import { testIdWithKey } from '../../../utils/testable'
 import { AgentActionLine, AgentActionLineKey, agentActionLineTone } from '../components/AgentActionNotice'
 import { PickerMemory } from '../components/MemoryPicker'
+import { agentActionLine } from '../actionLine'
 import { PROPOSED_COPY } from '../proposedCopy'
 import AgentDetailsView, { AgentDetailsData, AgentDetailsViewProps } from '../screens/AgentDetailsView'
 import AgentListView, { AgentRowData } from '../screens/AgentListView'
-import ChangeMemoriesView, { ChangeMemoriesViewProps } from '../screens/ChangeMemoriesView'
+import ChangeMemoriesView, { ChangeMemoriesViewProps, MemoryChangeResult } from '../screens/ChangeMemoriesView'
 import ConnectedView from '../screens/ConnectedView'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
@@ -76,7 +77,7 @@ describe("the action lines' words", () => {
     // The line for "not reached, refused, or sent with no answer" must be true in all three.
     expect(EN.ActionNotConfirmed).not.toMatch(/nothing (was )?changed|couldn't reach/i)
     // control: the pattern bites on the words this rule replaced.
-    expect(/nothing (was )?changed/i.test(EN.MemoryChangeFailed)).toBe(true)
+    expect(/nothing (was )?changed/i.test("That change didn't go through, so nothing changed.")).toBe(true)
   })
 })
 
@@ -253,7 +254,6 @@ describe('ChangeMemoriesView with a line', () => {
     await widenHousing(tree)
     expect(tree.getByText(words('ActionNotApplied'))).toBeTruthy()
     expect(tree.queryByTestId(id('ChangeMemoriesYes'))).toBeNull()
-    expect(tree.queryByTestId(id('ChangeMemoriesFailed'))).toBeNull()
     expect(onWiden).toHaveBeenCalledTimes(1)
     fireEvent.press(tree.getByTestId(id('ChangeMemoriesNo')))
     expect(tree.queryByTestId(id('ChangeMemoriesSheet'))).toBeNull()
@@ -266,15 +266,27 @@ describe('ChangeMemoriesView with a line', () => {
     const { tree } = view({ onWiden })
     await widenHousing(tree)
     expect(tree.getByText(words('ActionNotConfirmed'))).toBeTruthy()
-    expect(tree.queryByText('ConnectedAgents.MemoryChangeFailed')).toBeNull()
   })
 
-  it('// control: a failure with no line is drawn as before, until every caller passes one', async () => {
-    const onWiden = jest.fn(async () => ({ ok: false as const, code: 'notApplied' }))
-    const { tree } = view({ onWiden })
-    await widenHousing(tree)
-    expect(tree.getByText('ConnectedAgents.MemoryChangeFailed')).toBeTruthy()
-    expect(tree.queryByTestId(id('ChangeMemoriesLine'))).toBeNull()
+  it('a failure always carries its line: one without is a type error, and every widen or narrow failure has one', () => {
+    // Enforced by the type check (tsconfig.ratchet.json includes tests): were `line` optional again, this directive
+    // would go unused and fail it.
+    // @ts-expect-error a failure must carry its line
+    const lineless: MemoryChangeResult = { ok: false, code: 'notApplied' }
+    expect(lineless.ok).toBe(false)
+    // The caller's map gives every widen and narrow failure a line (only retryPending may answer with none).
+    for (const code of ['noRecord', 'notOffered', 'notListed', 'unreachable', 'notApplied', 'lastMemory'] as const) {
+      expect([code, agentActionLine('addMemory', code)]).toEqual([
+        code,
+        expect.objectContaining({ key: expect.any(String) }),
+      ])
+      expect([code, agentActionLine('removeMemory', code)]).toEqual([
+        code,
+        expect.objectContaining({ key: expect.any(String) }),
+      ])
+    }
+    // control: the one action that may answer with no line still does.
+    expect(agentActionLine('retryPending', 'unreachable')).toBeNull()
   })
 })
 

@@ -106,6 +106,7 @@ import { isConnectDrainEarlyOn } from './connectDrainSwitch'
 import { isKeyCopiesTogetherOn } from './keyCopySweep'
 import { isReplacedSessionStopsOn } from './replacedSessionSwitch'
 import { didOfKeyId, isAgentsOwnDid, isAgentsOwnPersona } from './agentOwnIdentity'
+import { refusalRetryOf } from './refusalRetry'
 import {
   besideQueue,
   goesFirst,
@@ -1331,6 +1332,37 @@ export class VtaRepliesNotArriving extends Error {
   }
 }
 
+/** The most pages {@link VtaClient.listAclChecked} reads: 2,000 entries at the VTA's default page of 100. */
+export const ACL_LIST_MAX_PAGES = 20
+
+/**
+ * Whether an `acl/list` page says more remain, and the cursor to ask for them with: `nextCursor` (0.3, 0.4), or
+ * `cursor` beside `truncated: true` (0.1, 0.2). A truncated page with no cursor remains, but cannot be continued.
+ */
+export function aclListContinuation(
+  page: { truncated?: unknown; nextCursor?: unknown; cursor?: unknown } | undefined
+): {
+  remaining: boolean
+  cursor?: string
+} {
+  if (typeof page?.nextCursor === 'string' && page.nextCursor) return { remaining: true, cursor: page.nextCursor }
+  if (page?.truncated !== true) return { remaining: false }
+  return typeof page.cursor === 'string' && page.cursor ? { remaining: true, cursor: page.cursor } : { remaining: true }
+}
+
+/**
+ * The refusal a VTA's answer to `type` is, when it is a trust-task-error: its code, words and `details`, and whether
+ * and when it may be sent again (`refusalRetry.ts`). Undefined for any other answer.
+ */
+export function vtaTaskRefusal(
+  body: { type?: string; payload?: unknown } | undefined,
+  type: string
+): VtiRefusal | undefined {
+  if (!String(body?.type ?? '').startsWith(TASK_ERROR)) return undefined
+  const p = body?.payload as { code?: string; message?: string; details?: unknown } | undefined
+  return new VtiRefusal(p?.code ?? 'unknown', p?.message ?? `the VTA refused ${type}`, p?.details, refusalRetryOf(p))
+}
+
 export class VtaClient {
   private session?: VtiMediatorSession
   private mediator?: VtiMediatorEndpoints
@@ -2376,10 +2408,8 @@ export class VtaClient {
           logger.warn(`${LOG_PREFIX} reply proof does not verify (${verdict.detail}): ${type}`)
       })
       const body = answer.body as { type?: string; payload?: unknown } | undefined
-      if (String(body?.type ?? '').startsWith(TASK_ERROR)) {
-        const p = body?.payload as { code?: string; message?: string; details?: unknown } | undefined
-        throw new VtiRefusal(p?.code ?? 'unknown', p?.message ?? `the VTA refused ${type}`, p?.details)
-      }
+      const refusal = vtaTaskRefusal(body, type)
+      if (refusal) throw refusal
       return (body?.payload ?? body) as T
     }
   }
@@ -2693,34 +2723,49 @@ export class VtaClient {
   }
 
   /**
-   * The agent's access list: `acl/list/0.1` with no filter. The answer is
-   * `{entries, truncated, cursor?, redactedFields?}` (vta-sdk
-   * acl_management/list.rs:77-93); this VTA returns every entry in one page and
-   * says so with `truncated: false` (vta-service operations/acl.rs:1034-1057).
-   * Only rows the caller may audit come back. The request's `role` filter is
-   * not applied by the trust-task handler (it passes only `scope` and
-   * `direction`, trust_tasks/acl.rs:42-48), so callers filter here.
+   * The agent's whole access list, with no filter: every page. Only rows the caller may audit come back, and callers
+   * filter by role themselves. See {@link listAclChecked}.
    */
   async listAcl(): Promise<VtaAclEntry[]> {
     return (await this.listAclChecked()).entries
   }
 
   /**
-   * As {@link listAcl}, and also whether the VTA answered only part of the list. A decision that an entry is absent
-   * (the leftover agent-context sweep's "no entry holds it") must not rest on a partial list: it reads `partial`.
+   * As {@link listAcl}, and whether the list is still partial after reading every page this reads. A decision that an
+   * entry is absent must not rest on a partial list: it reads `partial`.
+   *
+   * The access list pages. At vta 0.87.2 (VTI-Fig, `bf35b6787`) `acl/list` 0.4 answers at most 100 entries to a
+   * request that names no `limit`, sorted by DID, with a `nextCursor` when more remain (vta-service
+   * operations/acl_v0_3.rs, `DEFAULT_LIMIT` 100, `MAX_LIMIT` 500). Measured on a lab VTA at that commit on 2026-11-28:
+   * of 106 entries the first page held 100, and the cursor brought the other 6. Past 100 entries, a phone's own entry
+   * can be on the second page. So this follows the continuation in the version that answered, as `cursor`. 0.3 and 0.4
+   * name it `nextCursor`; 0.1 and 0.2 say `truncated` with a `cursor` (vta-sdk acl_management/list.rs).
+   * It stops after {@link ACL_LIST_MAX_PAGES} pages, at a cursor it has already sent, or at a `truncated` page that
+   * names no cursor, and says `partial` then.
    */
   async listAclChecked(): Promise<{ entries: VtaAclEntry[]; partial: boolean }> {
-    const { answer } = await this.versions.ask('aclList', VTA_TASK_VERSIONS.aclList, (uri) =>
-      this.task<{ entries?: unknown; truncated?: unknown; nextCursor?: unknown }>(uri, {})
+    type Page = { entries?: unknown; truncated?: unknown; nextCursor?: unknown; cursor?: unknown }
+    const { uri, answer } = await this.versions.ask('aclList', VTA_TASK_VERSIONS.aclList, (type) =>
+      this.task<Page>(type, {})
     )
-    // 0.1 and 0.2 say a partial page with `truncated`; 0.3 with a `nextCursor`.
-    const partial = answer?.truncated === true || typeof answer?.nextCursor === 'string'
+    const entries = parseAclEntries(answer?.entries)
+    let more = aclListContinuation(answer)
+    const sent = new Set<string>()
+    let pages = 1
+    while (more.cursor !== undefined && pages < ACL_LIST_MAX_PAGES && !sent.has(more.cursor)) {
+      sent.add(more.cursor)
+      const page = await this.task<Page>(uri, { cursor: more.cursor })
+      entries.push(...parseAclEntries(page?.entries))
+      more = aclListContinuation(page)
+      pages += 1
+    }
+    const partial = more.remaining
     if (partial) {
       this.agent.config.logger.warn(
-        `${LOG_PREFIX} ${this.vtaDid} answered a partial access list; showing the first page`
+        `${LOG_PREFIX} ${this.vtaDid} answered a partial access list after ${pages} page(s); showing ${entries.length} entries`
       )
     }
-    return { entries: parseAclEntries(answer?.entries), partial }
+    return { entries, partial }
   }
 
   /**

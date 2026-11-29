@@ -2543,6 +2543,7 @@
     "DirectoryUnreadable": "Não foi possível ler os termos do diretório desta comunidade, então o Keyring não vai enviar seu pedido. Tente mais tarde ou fale com a comunidade.",
     "DirectoryNotShown": "O Keyring ainda não mostrou os termos atuais do diretório desta comunidade. Leia-os e envie seu pedido de novo.",
     "AgentBusy": "Seu agente está ocupado agora. Espere um minuto e tente de novo.",
+    "CommunityBusy": "A comunidade está ocupada agora. Espere um minuto e tente de novo.",
     "ShowDetails": "Detalhes"
   },
   "CreateAgent": {
@@ -4036,7 +4037,6 @@
     "ContainsOtherMemories": "Contém outras memórias",
     "MemoryNameTaken": "Você já tem uma memória com esse nome.",
     "MemoryCreateFailed": "Não foi possível criar a memória. Tente de novo.",
-    "MemoryChangeFailed": "Essa alteração não foi concluída, então nada mudou.",
     "MemoryHeldForApproval": "Seu VTA pede aprovação antes de criar uma memória, então esta não foi criada.",
     "ScanTitle": "Escaneie o código no seu terminal",
     "PasteLinkInstead": "Colar o link em vez disso",

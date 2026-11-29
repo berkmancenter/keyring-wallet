@@ -2669,6 +2669,7 @@
     "DirectoryUnreadable": "This community's directory terms could not be read, so Keyring won't send your request. Try again later, or ask the community.",
     "DirectoryNotShown": "Keyring hasn't shown you this community's current directory terms yet. Read them, then send your request again.",
     "AgentBusy": "Your agent is busy right now. Wait a minute and try again.",
+    "CommunityBusy": "The community is busy right now. Wait a minute and try again.",
     "ShowDetails": "Details"
   },
   "CreateAgent": {
@@ -4162,7 +4163,6 @@
     "ContainsOtherMemories": "Contains other memories",
     "MemoryNameTaken": "You already have a memory with that name.",
     "MemoryCreateFailed": "Couldn't create the memory. Try again.",
-    "MemoryChangeFailed": "That change didn't go through, so nothing changed.",
     "MemoryHeldForApproval": "Your VTA asks for approval before a memory is made, so this one wasn't made.",
     "ScanTitle": "Scan the code in your terminal",
     "PasteLinkInstead": "Paste the link instead",
