@@ -1,0 +1,287 @@
+/**
+ * The HCP V0 demo script, driven through Keyring's own screens (step 7.27; the lab-run doc's "The script", steps 3,
+ * 4, 6 and 8): scan the agent's link on "AI agents", name it, type the number, approve the six §5.1 effects behind the
+ * phone's face or fingerprint check, add the memory "I'm vegetarian", see the agent in the list, revoke it, and see
+ * "Telling…" become "was told at <time>".
+ *
+ * Nothing about the HCP lane is mocked: the screens run the real hooks over the real `HcpConnectionStore` (in-memory
+ * records), the real approve flow, revoke and notice poll. The VTA is a fake that checks every request against the
+ * pinned HCP and audit schemas and keeps an audit log the way the VTA does (`grant.issued` on approval, `grant.revoked`
+ * on revoke, the agent's `context.read` and its acknowledged notice). The consent request is
+ * `fixtures/hcpApproval.ts`'s, the six §5.1 kinds as in the c6 replay. Navigation is followed by hand: each screen's
+ * `navigate` call is checked, then the next screen is drawn with those params.
+ */
+import type { Agent } from '@credo-ts/core'
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
+import React from 'react'
+
+import { BasicAppContext } from '../../../../__tests__/helpers/app'
+import { memoryGenericRecords } from '../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
+import { requestBiometricConfirmationUI } from '../../../contexts/biometric-confirmation'
+import { setAgentConnectEnabled } from '../../../modules/connected-agents/agentConnectFlag'
+import {
+  ConnectedAgentsProvider,
+  type ConnectedAgentsServices,
+} from '../../../modules/connected-agents/ConnectedAgentsProvider'
+import type { HcpApprovalSource } from '../../../modules/connected-agents/hcp/approvals'
+import { hcpConnectLink } from '../../../modules/connected-agents/hcp/connectLink'
+import { hcpText } from '../../../modules/connected-agents/hcp/copy'
+import { HCP_GRANT_ISSUED_EVENT } from '../../../modules/connected-agents/hcp/grantId'
+import { setHcpEnabled } from '../../../modules/connected-agents/hcp/hcpFlag'
+import { HcpPortsProvider, type HcpPorts } from '../../../modules/connected-agents/hcp/hooks'
+import { HCP_MEMORY_CATEGORY } from '../../../modules/connected-agents/hcp/newMemory'
+import { HCP_GRANTS_REVOKE, HCP_ENTRIES_CREATE } from '../../../modules/connected-agents/hcp/types'
+import { HcpConnectionStore } from '../../../modules/connected-agents/hcp/store'
+import { HCP_AUDIT_READ } from '../../../modules/connected-agents/hcp/whatItSaw/audit'
+import { whatItSawSchemas } from '../../../modules/connected-agents/hcp/whatItSaw/__tests__/fixtures/whatItSawSchemas'
+import {
+  CLIENT_VID,
+  GRANT,
+  HELD_AT,
+  hcpApproval,
+  NUMBER,
+  ROWS,
+  THREAD,
+  UUID,
+} from '../../../modules/connected-agents/hcp/__tests__/fixtures/hcpApproval'
+import { expectValid, hcpSchemas } from '../../../modules/connected-agents/hcp/__tests__/fixtures/hcpSchemas'
+import type { VtiApproval } from '../../../modules/trust-tasks/module/vtaAgent'
+import { Screens } from '../../../types/navigators'
+import { testIdWithKey } from '../../../utils/testable'
+import { formatAgentTime } from '../AgentDetailsScreen'
+import AiAgentsScreen from '../AiAgentsScreen'
+import HcpConnectScreen from '../HcpConnectScreen'
+import HcpNewMemoryScreen from '../HcpNewMemoryScreen'
+
+jest.mock('@bifold/credo-tsp-adapter', () => ({}))
+jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
+jest.mock('../../../contexts/biometric-confirmation', () => ({
+  requestBiometricConfirmationUI: jest.fn(async () => ({ status: 'confirmed', timestamp: '' })),
+}))
+jest.mock('../../../components/misc/ScanCamera', () => ({ __esModule: true, default: () => null }))
+jest.mock('react-native-permissions', () => ({
+  PERMISSIONS: { IOS: { CAMERA: 'camera' }, ANDROID: { CAMERA: 'camera' } },
+  RESULTS: { GRANTED: 'granted' },
+  request: jest.fn(async () => 'denied'),
+}))
+
+const S = { ...hcpSchemas(), ...whatItSawSchemas() }
+const MANAGER = 'did:key:z6MkManagerOfThePhone'
+const PROVIDER = 'did:web:vta.example'
+const NAME = 'Notes helper'
+const LINK = hcpConnectLink({ clientVid: CLIENT_VID, uuid: UUID })
+const en = (key: Parameters<typeof hcpText>[0], params?: Record<string, string>) => hcpText(key, 'en', params)
+const id = (key: string) => testIdWithKey(key)
+const iso = (ms: number) => new Date(ms).toISOString()
+
+const navigation = () => ({
+  navigate: jest.fn(),
+  replace: jest.fn(),
+  goBack: jest.fn(),
+  addListener: jest.fn(() => () => undefined),
+})
+const screenProps = (nav: ReturnType<typeof navigation>, params?: object) =>
+  ({ navigation: nav, route: { key: 'r', name: 'r', params } }) as unknown as { navigation: never; route: never }
+
+/** The person's VTA, as far as the demo reaches it: the consent request, the HCP tasks and the audit log. */
+function demoVta(clock: () => number) {
+  let approvals: VtiApproval[] = [hcpApproval()]
+  const listeners = new Set<() => void>()
+  const audit: Record<string, unknown>[] = []
+  const event = (eventType: string, at: number, role: string, change: Record<string, unknown> = {}) =>
+    audit.push({
+      eventId: `urn:uuid:00000000-0000-4000-8000-${String(audit.length + 1).padStart(12, '0')}`,
+      eventType,
+      timestamp: iso(at),
+      participants: {
+        initiator: { role, id: role === 'context-client' ? CLIENT_VID : MANAGER },
+        provider: { id: PROVIDER },
+      },
+      entryId: null,
+      relatedEntryId: null,
+      purpose: null,
+      purposeDescription: null,
+      grantId: GRANT,
+      ...change,
+    })
+  const source: HcpApprovalSource = {
+    list: () => approvals,
+    subscribe: (l) => {
+      listeners.add(l)
+      return () => {
+        listeners.delete(l)
+      }
+    },
+    decide: jest.fn(async (approvalId: string, decision: 'approve' | 'deny') => {
+      approvals = approvals.map((a) =>
+        a.id === approvalId ? { ...a, status: decision === 'approve' ? 'approved' : 'denied' } : a
+      )
+      // The VTA issues the grant on approval (HCP 8.1, "Any new grant").
+      if (decision === 'approve')
+        event(HCP_GRANT_ISSUED_EVENT, clock(), 'hcp-provider', {
+          data: { threadId: THREAD, expiresAt: '2026-11-27T14:00:00Z' },
+        })
+      listeners.forEach((l) => l())
+    }),
+  }
+  const task = jest.fn(async (type: string, payload: Record<string, unknown>) => {
+    expectValid(S[type].request, payload)
+    let answer: Record<string, unknown>
+    if (type === HCP_ENTRIES_CREATE) answer = { entry: { id: 'urn:uuid:5e0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d' } }
+    else if (type === HCP_GRANTS_REVOKE) {
+      event('grant.revoked', clock(), 'management-client')
+      answer = {}
+    } else if (type === HCP_AUDIT_READ)
+      answer = {
+        events: audit.filter(
+          (e) =>
+            (payload.eventType === undefined || e.eventType === payload.eventType) &&
+            (payload.from === undefined || Date.parse(e.timestamp as string) >= Date.parse(payload.from as string))
+        ),
+      }
+    else throw Object.assign(new Error('refused'), { name: 'VtiRefusal', code: 'notSupported' })
+    if (type !== HCP_ENTRIES_CREATE) expectValid(S[type].response, answer)
+    return answer
+  })
+  return { source, task, event }
+}
+
+describe('the HCP V0 demo script, on Keyring', () => {
+  let now = HELD_AT + 10 * 1000
+  const clock = () => now
+
+  beforeEach(() => {
+    now = HELD_AT + 10 * 1000
+    setAgentConnectEnabled(true)
+    setHcpEnabled(true)
+  })
+  afterEach(() => {
+    jest.useRealTimers()
+    setHcpEnabled(false)
+    setAgentConnectEnabled(false)
+  })
+
+  it('scan, number, approve the six effects, add "I\'m vegetarian", list, revoke, then "Telling…" and "was told at"', async () => {
+    const vta = demoVta(clock)
+    const agent = { genericRecords: memoryGenericRecords() } as unknown as Agent
+    const store = new HcpConnectionStore(agent)
+    const ports: HcpPorts = {
+      port: { task: vta.task },
+      store,
+      source: vta.source,
+      lockout: { state: async () => ({ locked: false }), recordWrongNumber: async () => ({ locked: false }) },
+      session: { getState: () => ({ managerDid: MANAGER }) },
+      clock: () => new Date(clock()),
+    }
+    const services = { reconcile: async () => undefined } as unknown as ConnectedAgentsServices
+    const show = (node: React.ReactElement) =>
+      render(
+        <BasicAppContext>
+          <ConnectedAgentsProvider services={services}>
+            <HcpPortsProvider ports={ports}>{node}</HcpPortsProvider>
+          </ConnectedAgentsProvider>
+        </BasicAppContext>
+      )
+
+    // 3. "AI agents" (HCP on): Connect opens the scanner; the scanned link goes to HcpConnect.
+    const listNav = navigation()
+    const list = show(<AiAgentsScreen {...screenProps(listNav)} />)
+    await waitFor(() => expect(list.getByTestId(id('HcpAgentList'))).toBeTruthy())
+    fireEvent.press(list.getByTestId(id('HcpAgentListConnect')))
+    fireEvent.press(list.getByTestId(id('ConnectScanPaste')))
+    fireEvent.changeText(list.getByTestId(id('ConnectScanLink')), LINK)
+    fireEvent.press(list.getByTestId(id('ConnectScanLinkContinue')))
+    expect(listNav.navigate).toHaveBeenCalledWith(Screens.HcpConnect, { link: LINK })
+    list.unmount()
+
+    // The person names it, and types the number the agent's terminal shows.
+    const connectNav = navigation()
+    const connect = show(<HcpConnectScreen {...screenProps(connectNav, { link: LINK })} />)
+    fireEvent.changeText(connect.getByTestId(id('HcpConnectNameField')), NAME)
+    fireEvent.press(connect.getByTestId(id('HcpConnectNameContinue')))
+    await waitFor(() => expect(connect.getByTestId(id('ConnectNumberField'))).toBeTruthy())
+    fireEvent.changeText(connect.getByTestId(id('ConnectNumberField')), NUMBER)
+    fireEvent.press(connect.getByTestId(id('ConnectNumberContinue')))
+
+    // 4. Approve: the VTA's six summaries verbatim and in order, then Keyring's own not-signing-in line.
+    await waitFor(() => expect(connect.getByTestId(id('HcpApprove'))).toBeTruthy())
+    const rows = connect.getAllByTestId(id('HcpApproveRow'))
+    expect(rows).toHaveLength(6)
+    ROWS.forEach((row) => expect(connect.getByText(row)).toBeTruthy())
+    expect(connect.getByText(en('ApproveNotSignIn'))).toBeTruthy()
+    expect(vta.source.decide).not.toHaveBeenCalled()
+    await act(async () => {
+      fireEvent.press(connect.getByTestId(id('HcpApproveButton')))
+    })
+    // Only behind the phone's face or fingerprint check.
+    expect(requestBiometricConfirmationUI).toHaveBeenCalled()
+    await waitFor(() => expect(vta.source.decide).toHaveBeenCalledWith(hcpApproval().id, 'approve'))
+    await waitFor(() => expect(connect.getByTestId(id('ConnectConnected'))).toBeTruthy())
+    const recorded = await store.list()
+    expect(recorded.map((c) => [c.id, c.name, c.threadId])).toEqual([[CLIENT_VID, NAME, THREAD]])
+    fireEvent.press(connect.getByTestId(id('ConnectSeeDetails')))
+    expect(connectNav.navigate).toHaveBeenCalledWith(Screens.AiAgents)
+    connect.unmount()
+
+    // The list shows it connected; a tap on its card opens its new memory.
+    const list2Nav = navigation()
+    const list2 = show(<AiAgentsScreen {...screenProps(list2Nav)} />)
+    await waitFor(() => expect(list2.getByText(NAME)).toBeTruthy())
+    fireEvent.press(list2.getByText(NAME))
+    expect(list2Nav.navigate).toHaveBeenCalledWith(Screens.HcpNewMemory, { id: CLIENT_VID, name: NAME })
+    list2.unmount()
+
+    // 6. "I'm vegetarian": a person-declared general_preferences entry, tokenless, about the phone's manager DID.
+    const memoryNav = navigation()
+    const memory = show(<HcpNewMemoryScreen {...screenProps(memoryNav, { id: CLIENT_VID, name: NAME })} />)
+    fireEvent.changeText(memory.getByTestId(id('HcpNewMemoryField')), "I'm vegetarian")
+    await act(async () => {
+      fireEvent.press(memory.getByTestId(id('HcpNewMemorySave')))
+    })
+    await waitFor(() => expect(memoryNav.goBack).toHaveBeenCalledTimes(1))
+    const created = vta.task.mock.calls.filter((c) => c[0] === HCP_ENTRIES_CREATE)
+    expect(created).toHaveLength(1)
+    expect(JSON.stringify(created[0][1])).toContain("I'm vegetarian")
+    expect(JSON.stringify(created[0][1])).toContain(HCP_MEMORY_CATEGORY)
+    expect(JSON.stringify(created[0][1])).toContain(MANAGER)
+    expect(created[0][1]).not.toHaveProperty('accessToken')
+    memory.unmount()
+
+    // 7. The agent's next answer read it (the VTA logs the read under the grant).
+    now += 60 * 1000
+    vta.event('context.read', now, 'context-client', {
+      categories: [HCP_MEMORY_CATEGORY],
+      disclosed: [
+        { entryId: 'urn:uuid:5e0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d', version: 1, useUntil: iso(now + 600_000) },
+      ],
+    })
+
+    // 8. Revoke from the list: "Revoked. Telling…" at once.
+    now += 60 * 1000
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })
+    // The list reads its statuses at the phone's time: the fixture's day, not today's.
+    jest.setSystemTime(now)
+    const list3 = show(<AiAgentsScreen {...screenProps(navigation())} />)
+    await waitFor(() => expect(list3.getByTestId(id('HcpAgentRowRevoke'))).toBeTruthy())
+    fireEvent.press(list3.getByTestId(id('HcpAgentRowRevoke')))
+    await act(async () => {
+      fireEvent.press(list3.getByTestId(id('HcpRevokeConfirm')))
+    })
+    await waitFor(() => expect(vta.task.mock.calls.filter((c) => c[0] === HCP_GRANTS_REVOKE)).toHaveLength(1))
+    expect(vta.task.mock.calls.find((c) => c[0] === HCP_GRANTS_REVOKE)![1]).toEqual({ grantId: GRANT })
+    await waitFor(() => expect(list3.queryByTestId(id('HcpRevokeSheet'))).toBeNull())
+    await waitFor(() => expect(list3.getByText(en('RevokeTelling', { name: NAME }))).toBeTruthy())
+
+    // 9. The agent is told: the VTA logs the delivered notice; the list's poll reads it on its next tick.
+    const toldAt = now + 3 * 1000
+    vta.event('revocation.notified', toldAt, 'hcp-provider', { data: { attempts: 1, outcome: 'delivered' } })
+    now += 10 * 1000
+    await act(async () => {
+      jest.advanceTimersByTime(5 * 1000)
+    })
+    const told = en('RevokeTold', { name: NAME, time: formatAgentTime(toldAt) })
+    await waitFor(() => expect(list3.getByText(told)).toBeTruthy())
+    expect(list3.queryByText(en('RevokeTelling', { name: NAME }))).toBeNull()
+    list3.unmount()
+  })
+})
