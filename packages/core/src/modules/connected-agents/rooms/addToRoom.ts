@@ -38,7 +38,8 @@
  * of key ids wanted, or `'none'`), which `vtaPorts` passes to `VtaClient.narrowOrWidenCapabilities` and so declares
  * `writesListedKeys`. "Already listed" and the read-back are #1174's `keyScopeListsExactly` (a set compare: the VTA
  * reads a listed scope back sorted). A port that does not say it writes them still answers `notApplied` before the
- * intent and before any write, so `act` and the capabilities are never widened with the keys left unrestricted.
+ * intent and before any write, so `act` and the capabilities are never widened with the keys left unrestricted. With
+ * ruling 7's interim (no community states the setting) every real add is still refused at step 1.
  *
  * **Listed is not live (#1194):** an entry read back past its own `expiresAt` is `entryExpired` before the intent
  * (nothing written, no grant, no offer); the read-back and {@link settleRoomAdds} hold to the same rule.
