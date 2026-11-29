@@ -9,6 +9,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 
 import type { ActionResult } from './actions'
+import type { CredentialPorts } from './credentials/hooks'
 import type { DeleteMemoryResult, DeletePreview } from './deleteMemory'
 import type { KeepConnectedResult } from './keepConnected'
 import type { ConnectGuard, MemoryCount } from './memories'
@@ -70,6 +71,11 @@ export interface ConnectedAgentsServices {
    */
   revokeDeps: RevokeDeps<AgentConnection>
   reachability?: (agentId: string) => Reachability
+  /**
+   * Step 7.23's credential ports, for the hooks in `credentials/hooks.ts` (K23-e). Absent, or with the P1 switch
+   * (`isAgentRoomsEnabled()`) off, every credential hook answers empty and the give sends nothing.
+   */
+  credentials?: CredentialPorts
 }
 
 /** The actions the agent list and the details call (`AgentActions`), by the agent's record id. */
