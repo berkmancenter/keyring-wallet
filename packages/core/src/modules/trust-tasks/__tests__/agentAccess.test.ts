@@ -429,11 +429,9 @@ describe("an agent's key scope (rule A: a room add lists the persona's signing k
   it('a read {scope: all} carrying a key list is all, never those keys listed', async () => {
     // Off the schema on purpose (KeyScopeAll has no keys): the parser keeps the scope and drops the stray list.
     const vta = client()
-    jest
-      .spyOn(vta, 'task')
-      .mockResolvedValueOnce({
-        entry: { ...wireEntry(K_A, ['a']), keys: { scope: 'all', keys: [OTHER_KEY] } },
-      } as never)
+    jest.spyOn(vta, 'task').mockResolvedValueOnce({
+      entry: { ...wireEntry(K_A, ['a']), keys: { scope: 'all', keys: [OTHER_KEY] } },
+    } as never)
     const read = (await vta.narrowOrWidenCapabilities({ subject: K_A, keys: 'none' })).keys
     expect(read).toEqual({ scope: 'all' })
     expect(keyScopeListsExactly(read, [OTHER_KEY])).toBe(false)
