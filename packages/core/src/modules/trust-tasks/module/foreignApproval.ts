@@ -27,6 +27,7 @@ import { VTA_TASK_VERSIONS } from './VtaClient'
 import { VtiRefusal } from './vtiAgent'
 import { isDigestMultibase } from './vettingShape'
 import { checkVtaReply } from './vtaReplyProof'
+import { refusalRetryOf } from './refusalRetry'
 
 const LOG_PREFIX = '[VTI] foreign approval'
 const TASK_ERROR = 'https://trusttasks.org/spec/trust-task-error/'
@@ -135,7 +136,7 @@ async function readReply(agent: Agent, reply: DidCommV2PlaintextMessage, from: s
   const body = (reply.body ?? {}) as Record<string, unknown>
   if (String(body.type ?? '').startsWith(TASK_ERROR)) {
     const p = body.payload as { code?: string; message?: string; details?: unknown } | undefined
-    throw new VtiRefusal(p?.code ?? 'unknown', p?.message ?? `the agent refused ${type}`, p?.details)
+    throw new VtiRefusal(p?.code ?? 'unknown', p?.message ?? `the agent refused ${type}`, p?.details, refusalRetryOf(p))
   }
   // A reply not proven to be the asking agent's is not its answer (plan §9 change 2).
   const verdict = await checkVtaReply(agent, body, from)
