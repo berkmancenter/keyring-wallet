@@ -3,7 +3,7 @@
 Each step of [`docs/plans/agent-connect-plan.md`](../plans/agent-connect-plan.md) (§7) with its owner, its state and
 the pull requests that carry it. Kept by hand: it is a snapshot, not a live view.
 
-**As of 2026-11-28, about 18:15 PST.** All times are Pacific (PST, UTC-8). First drafted 2026-11-28 at 08:25 PST;
+**As of 2026-11-28, about 18:20 PST.** All times are Pacific (PST, UTC-8). First drafted 2026-11-28 at 08:25 PST;
 Keyring's corrections of 17:15 PST applied; every row then refreshed from GitHub.
 
 ## Sources
@@ -48,8 +48,9 @@ Keyring's corrections of 17:15 PST applied; every row then refreshed from GitHub
 
 - **"(inferred)"** marks a step mapping made for this ledger from a title, a commit message or a brief section that
   cites the plan's text, not from an explicit step number.
-- Test and docs PRs are listed in the Notes for context. They do not change a step's state. The one exception is a
-  step whose work is itself a run and its record (the 7.11 walk): the PR that records the run is the step's own PR.
+- Test and docs PRs are listed in the Notes for context. They do not change a step's state. The exceptions are steps
+  whose work is itself a measurement or a run and its record: 7.1's measurements and the 7.11 walk. There the test or
+  docs PR is the step's own PR, and rule (b) below counts it.
 
 ---
 
@@ -62,12 +63,12 @@ Keyring's corrections of 17:15 PST applied; every row then refreshed from GitHub
 | 7.3 | Step 4: VDC | Keyring | merged to feat | #1037; #1098 (fb-3, re-issue policy, inferred) | fb-3 cites §3.4, the re-issue rules in 7.3's acceptance. Tests: #1148 (the VDC grant and acceptance vectors), #1160 (`verifyVdcPair` reads them). |
 | 7.4 | Step 3: VTA client additions | Keyring | merged to feat | #1036 | |
 | 7.5 | Step 2: pairing carriage | Keyring | merged to feat | #1049 | `deviceEnrol` against draft #1386, behind a seam, plus the fallback. Test #1050. Docs #1048. |
-| 7.6 | Step 10: plugin, pairing and chat | Keyring | in a PR (open), on the plugin fork | Fork PRs, not in this repository. Merged into the fork's `integration/agent-connect` (11-28, 18:07 to 18:09 PST): fork #1 (pair registers the agent and proves every memory), #2 (pair refuses a VTA with no mediator), #3 (accept the introduction only from the entry's granter), #4 (the core of the agent's mediator session). Open: fork #5 (P1, signed envelope), #6 (P2, inbox), #7 (serve owns the mediator session), #9 (P3, VDC grant check), #10 (P4, `deviceEnrol`), #11 (P5, channel), #12 (P6, inbox and status), #13 (serve rebuilds a dead session) | Of the 13 fork PRs Keyring reported at 17:15 PST, all reworked after review, 4 have since merged and 9 are open. Fork #8 is a test PR (a fake Keyring and mediator, and a lab tool for 7.12). Docs #1066. Shared control-message vectors #1074. |
+| 7.6 | Step 10: plugin, pairing and chat | Keyring | in a PR (open), on the plugin fork | Fork PRs, not in this repository. Merged into the fork's `integration/agent-connect` (11-28, 18:07 to 18:09 PST): fork #1 (pair registers the agent and proves every memory), #2 (pair refuses a VTA with no mediator), #3 (accept the introduction only from the entry's granter), #4 (the core of the agent's mediator session). Open: fork #5 (P1, signed envelope), #6 (P2, inbox), #7 (serve owns the mediator session, draft), #9 (P3, VDC grant check), #10 (P4, `deviceEnrol`), #11 (P5, channel, draft), #12 (P6, inbox and status, draft), #13 (serve rebuilds a dead session, draft) | Of the 13 fork PRs Keyring reported at 17:15 PST, all reworked after review, 4 have since merged and 9 are open. Fork #8 is a test PR (draft: a fake Keyring and mediator, and a lab tool for 7.12). Docs #1066. Shared control-message vectors #1074. |
 | 7.7 | Step 5: store, list and connect screens, the agent as a contact | Keyring | merged to feat | #1061, #1071, #1072, #1079, #1080, #1065, #1068, #1070, #1073, #1082; #1084 (inferred); #1097 fb-2 (inferred); #1103 fb-5 (inferred); #1119 fb-W1 (inferred); #1101 U5 (backlog 1 cites §7.7); #1143 and its repair #1161 (a connect with no memory, inferred); #1173 (7.11 findings 3 and 8: the screens say what is missing, inferred) | Everything sits behind the developer switch, which is absent from store builds (#1131). Docs #1060, #1086. |
 | 7.8 | Step 5a: My Agent tab opens on the AI agents; "My VTA" under Settings | Keyring | merged to feat | #1122 (R2, with R1); #1173 (the My Agent tab with no VTA linked, inferred) | |
 | 7.9 | Step 6: one-to-one chat | Keyring | merged to feat | #1149 (fb-C1, the carrier and K_c, replacing #1117), #1116 (fb-C2), #1152 (fb-C3 and fb-C4, replacing #1121), #1159 (fb-C5, the chat mount), #1158 (R3 chat views and R4 developer switches, replacing #1126 and #1157), #1141 (the Q7 option 3 introduction signer) and its fix #1156, #1113 (chat-wait words, inferred) | The introduction has no sender yet, on purpose (Keyring, 11-28). #1117, #1126 and #1157 were closed unmerged. GitHub shows #1121 as merged at the same minute as #1152, because #1152 carried its commits. #1118, the settled send, is the base #1149 sends on. Tests: #1142 (introduction vectors). Docs #1162 (the chat's own gate is redundant under the root's). R4 is a release-gate item for 7.7 and 7.9 together. |
 | 7.10 | Step 9: revoke | Keyring | merged to feat | #1077, #1089; wired in #1103 (fb-5); routed in #1122 (R1); #1144 (each action's failure has its own line, #1122 obligation 1, inferred), #1151 (no agent action fails silently) | Test #1088. |
-| 7.11 | Step 10a: every screen on an emulator, against the mockups | Keyring | in a PR (open) | Open: #1164 (the first walks, companion `2026-11-28-al-2`). Merged: #1145 (R5, the walk written, not yet run) | #1164: two walks on an Android emulator against the Fig lab VTA; linked, 2 of 6 routed states reached; the four connect states wait on a lab community (the phone has no persona). It names three app defects; #1173 (merged) fixes findings 3 and 8. Its latest review is "NOT CLEARED" (11-28 17:56 PST, two text fixes). Screen-catalogue checks that lead into it: #1081, #1087, #1094, #1102. |
+| 7.11 | Step 10a: every screen on an emulator, against the mockups | Keyring | in a PR (open) | Open: #1164 (the first walks, companion `2026-11-28-al-2`). Merged: #1145 (R5, the walk written, not yet run) | #1164: two walks on an Android emulator against the Fig lab VTA; linked, 2 of 6 routed states reached; the four connect states wait on a lab community (the phone has no persona). It names three app defects; #1173 (merged) fixes findings 3 and 8. Its latest review is "CLEARED" (11-28 18:18 PST). Screen-catalogue checks that lead into it: #1081, #1087, #1094, #1102. |
 | 7.12 | Step 11: P0 lab and Farm validation | Keyring | not started | none in this repository | Keyring reports (11-28 17:15 PST) that the plugin half of rows 5, 7 and 8, plus A1, is proven on the Fig lab VTA with deviations declared; no PR records it yet. Supporting: fork #8 (a lab tool for the 7.12 run, open), #1147, #1150 and #1168 (ref-25 at VTI-Fig, the lab mediator, https hosts). This is the P0 exit, so no P0 step is "verified". |
 | 7.27 | Step 23: P0 HCP increment, the demo | Brendan's side | in a PR (open) | See the HCP table | |
 | 7.28 | Step 24: HCP grant model on the base path | Keyring | partly merged | See the HCP table | |
@@ -107,9 +108,9 @@ CLI and plugin) and D (the demo environment) are elsewhere and **not checked**.
 
 | Step | Tier | Title | Owner | State | PRs | Notes |
 |---|---|---|---|---|---|---|
-| 7.27 | P0 | P0 HCP increment, the demo | Brendan's side | in a PR (open) | Merged: #1091 (C0), #1093 (C1 to C3, C6; docs #1104 say C1 landed inside it), #1125 (revoke notice by grant, backlog 2 track 5), #1170 (C7's P0 part, the HCP jest). Open: #1138, #1139, #1140 (U1, U2, U3 views, drafts; they replace #1109, #1110, #1111, all closed), #1130 (HCP §5.1 consent effects, the revoke notice and the reconcile, aligned with VTI's `hcp.md`) | Tests: #1100 (HCP rung part 2). C8: no PR identified. Demo `agent-connect-p0-hcp`: not run. #1130's latest review: "NOT CLEARED" (11-28 07:47 PST). #1138 to #1140: "OUT OF SCOPE" for the review lane, as Brendan's side's area. |
+| 7.27 | P0 | P0 HCP increment, the demo | Brendan's side | in a PR (open) | Merged: #1091 (C0), #1093 (C1 to C3, C6; docs #1104 say C1 landed inside it), #1125 (revoke notice by grant, backlog 2 track 5). Open: #1138, #1139, #1140 (U1, U2, U3 views, drafts; they replace #1109, #1110, #1111, all closed; #1139 is stacked on #1138's branch and #1140 on #1139's), #1130 (HCP §5.1 consent effects, the revoke notice and the reconcile, aligned with VTI's `hcp.md`) | Tests: #1100 (HCP rung part 2), #1170 (C7's P0 part, the HCP jest). C8: no PR identified. Demo `agent-connect-p0-hcp`: not run. #1130's latest review: "NOT CLEARED" (11-28 07:47 PST). #1138 to #1140: "OUT OF SCOPE" for the review lane, as Brendan's side's area. |
 | 7.28 | P0 | HCP grant model on the base path (C9) | Keyring | partly merged | #1099 (fb-4, "Keep it connected", built but not offered) | `KEEP_CONNECTED_MEASURED` stays false until the lab measures whether `acl/update` removes `expiresAt`, which the plan says comes first. The titles don't show whether the "For 4 hours" Approve copy is already in the 7.7 PRs. |
-| 7.29 | P1 | P1 HCP increment | Brendan's side | partly merged | #1105 (C4, "What my agent saw") and its fix #1171 (an abandoned revoke notice), #1106 (C5, "Answers on"), #1108 (C10, the access-token seam only), #1170 (C7's P1 part, the HCP jest) | No PR for C11, C12 or C13, the plugin's B5 and B7 to B9, or D5. Docs #1107. |
+| 7.29 | P1 | P1 HCP increment | Brendan's side | partly merged | #1105 (C4, "What my agent saw") and its fix #1171 (an abandoned revoke notice), #1106 (C5, "Answers on"), #1108 (C10, the access-token seam only) | Tests: #1170 (C7's P1 part, the HCP jest). No PR for C11, C12 or C13, the plugin's B5 and B7 to B9, or D5. Docs #1107. |
 | 7.30 | P2 | P2 HCP increment | to be decided | not started | none | |
 
 ---
@@ -144,7 +145,7 @@ A step counts on the day of the PR that completes it. Two rules give different d
 | 11-25 | 0 (the plan itself, #958) | 0 |
 | 11-26 | 6: 7.1, 7.2, 7.3, 7.4, 7.5, 7.10 | 4: 7.1, 7.2, 7.4, 7.5 |
 | 11-27 | 3: 7.7 (#1082), 7.8 (#1122), 7.16 (#1112) | 2: 7.3 (#1098), 7.16 (#1122) |
-| 11-28, to 18:15 | 0 | 4: 7.7 (#1173), 7.8 (#1173), 7.9 (#1159), 7.10 (#1151) |
+| 11-28, to 18:20 | 0 | 4: 7.7 (#1173), 7.8 (#1173), 7.9 (#1159), 7.10 (#1151) |
 | Total | 9 | 10 |
 
 7.9 has no merged PR whose title names its step number, so rule (a) cannot date it.
@@ -177,6 +178,7 @@ These are merged into `feat/agent-connect` since the plan (#958, 11-25 17:53 PST
   - #1081, #1087, #1094, #1102: screen catalogue (before 7.11);
   - #1088: Revoke sheet states (7.10);
   - #1100: HCP rung part 2 (7.27);
+  - #1170: HCP jest, C7's P0 and P1 parts (7.27 and 7.29);
   - #1129: MemoryPicker test;
   - #1142: introduction vectors (7.9);
   - #1145: the 7.11 walk, written (7.11);
@@ -197,7 +199,7 @@ These are merged into `feat/agent-connect` since the plan (#958, 11-25 17:53 PST
 
 ### Open, not mapped to a step
 
-- #1114: docs, ref-25's test count ("NOT CLEARED", 11-27 15:37 PST).
+- #1114: docs, draft, ref-25's test count ("NOT CLEARED", 11-27 15:37 PST).
 - #1172: CI, the six required checks report on `merge_group`, for a merge queue on `feat/agent-connect` ("CLEARED",
   11-28 17:53 PST).
 
