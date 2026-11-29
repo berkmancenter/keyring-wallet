@@ -204,6 +204,14 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/components/ComposerMoreSheet.tsx -> components/agentStyle',
       'modules/rooms/components/MentionSuggestions.tsx -> components/AgentMark',
       'modules/rooms/components/MentionSuggestions.tsx -> components/agentStyle',
+      // T4: the identity sheet asks useAgentIdentity, and the members tab draws the Agents section, behind the switch.
+      'modules/rooms/components/RoomIdentitySheet.tsx -> ConnectedAgentsProvider',
+      'modules/rooms/components/RoomIdentitySheet.tsx -> agentRoomsFlag',
+      'modules/rooms/components/RoomIdentitySheet.tsx -> components/AnswersOthersRow',
+      'modules/rooms/components/RoomIdentitySheet.tsx -> rooms/hooks',
+      'modules/rooms/components/RoomIdentitySheet.tsx -> screens/AgentIdentityBody',
+      'modules/rooms/components/RoomIdentitySheet.tsx -> screens/AnswersOthersConfirmSheet',
+      'modules/rooms/components/RoomMembersTab.tsx -> agentRoomsFlag',
       // P1's mentions and the agent mark (backlog 3, fb-P1d): logic only, no words, each gated on isAgentRoomsEnabled().
       'modules/rooms/real/agentRoomsService.ts -> rooms/mentions',
       'modules/rooms/roomLinks.ts -> agentConnectFlag',
@@ -211,6 +219,7 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/screens/Room.tsx -> agentRoomsFlag',
       'modules/rooms/screens/Room.tsx -> rooms/hooks',
       'modules/rooms/screens/RoomInfo.tsx -> agentRoomsFlag',
+      'modules/rooms/screens/RoomPart.tsx -> rooms/hooks',
       'modules/rooms/useRoomPosts.ts -> rooms/mentions',
       'modules/rooms/useRoomSend.ts -> rooms/hooks',
       'modules/rooms/useRoomSend.ts -> rooms/mentions',

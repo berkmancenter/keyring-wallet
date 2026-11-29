@@ -907,6 +907,10 @@ const Room: React.FC = () => {
         {known ? (
           <RoomIdentitySheet
             identity={sheetFor}
+            // Step 7.14: the room, and whether this author's posts here are an agent's, so the sheet can tell another
+            // party's agent from a person (fb's useAgentIdentity). Read by the sheet only with the rooms switch on.
+            roomId={roomId}
+            byAgent={sheetFor && posts?.some((p) => p.byAgent && p.author?.did === sheetFor.did) ? true : undefined}
             communityDid={known.room.communityDid}
             mine={sheetFor?.did === known.room.actingAs.did}
             me={me}

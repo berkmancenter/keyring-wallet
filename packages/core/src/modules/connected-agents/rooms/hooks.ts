@@ -5,7 +5,8 @@
  *
  * - `useRoomAgents(roomId)` and `useAddAgentToRoom(roomId)`: fb-P1c (step 7.13).
  * - `useRoomMentionables(roomId)`, `useMemberListAgents(roomId)` and `useAgentIdentity(roomId, did)`: fb-P1d (7.14).
- *   They read only the phone's own records: no network call.
+ *   They read only the phone's own records: no network call, except `useAgentIdentity`'s read of a delegation
+ *   through the optional {@link MemberDelegationPort}, where a service gives it.
  *
  * The result types are Section B's, declared here because the views that will own them (`AgentRoomSection.tsx`,
  * `AgentRoomSheet.tsx`, T1) are not on the branch yet; when they land they import these, or declare the same.
@@ -20,23 +21,36 @@
  * - `useRoomAgents` also answers `refresh`, for the view to call after an add.
  * - `RoomMentionable` also carries `agentDid`, which `useRoomSend` puts in `mentions`: the agent's current key, which
  *   is not its record id after a key swap.
- * - `useMemberListAgents().others` stays empty, and `useAgentIdentity` never answers `verified`: both need fb-P1f's
- *   `verifyDelegationRecord`, which is not on this branch (and no room's profile lists `delegation` yet).
+ * - `useAgentIdentity` answers `verified` only when fb-P1f's `verifyDelegationRecord` answers `ok` for the author's
+ *   `memberProfile` record in this room, and the owner's DID resolves to a name the way Keyring resolves any member
+ *   (one of this phone's personas, else the member's own name for them or the name on their directory card; never
+ *   the DID). The record and the room's `recordMembers` listing are read through the rooms port's optional
+ *   {@link MemberDelegationPort}, which no service gives yet, so today it never does. A genuine pair whose owner has
+ *   no name is `unverified`.
+ * - `useMemberListAgents().others` stays empty: filling it needs a listing of the room's authors' profile records,
+ *   which no service reads (and no room's profile lists `delegation` yet).
  * - `useAgentIdentity` takes a third, optional argument `{ byAgent?, calledName? }`: whether the post was by an agent.
- *   Without it Keyring cannot tell another party's agent (`unverified`) from a person (`none`).
+ *   Without it, and without a verified delegation, Keyring cannot tell another party's agent (`unverified`) from a
+ *   person (`none`).
  * - `useAgentIdentity` answers `{ kind: 'own', …, revoked: true }` for a revoked own agent (the brief's own line).
  *
  * @module connected-agents/rooms/hooks
  */
 import { useCallback, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 
+import { useMemberWords } from '../../rooms/components/memberWords'
+import { memberText } from '../../rooms/components/roomWords'
 import { useRoomsService } from '../../rooms/useRoomsService'
 import type { Room } from '../../rooms/types'
 import { isAgentRoomsEnabled } from '../agentRoomsFlag'
 import { type ConnectedAgentsServices, useLoaded, useOptionalConnectedAgentsServices } from '../ConnectedAgentsProvider'
+import { deriveHandle } from '../handle'
 import { statusOf } from '../status'
 import type { AgentConnection, AgentConnectionState } from '../types'
+import type { VdcProofVerifier } from '../vdc'
 import type { AddToRoomResult, RoomAgentsPort } from './addToRoom'
+import { verifyDelegationRecord } from './delegationRecord'
 
 // ---- Section B's types (T1) --------------------------------------------------------------------------------------
 
@@ -364,9 +378,85 @@ export function useMemberListAgents(roomId: string): { own: AgentRow[]; others: 
 }
 
 /**
+ * What `verified` needs that no rooms service reads yet (fb-P1f, §3.16): an optional part of the services' rooms port.
+ * Absent, `useAgentIdentity` never answers `verified`.
+ */
+export interface MemberDelegationPort {
+  /**
+   * The author's `memberProfile` record body in this room, and whether the room's profile lists `delegation` in
+   * `recordMembers` (`recordFeaturesIn(roomId).listed`). Undefined: no record was read.
+   */
+  memberDelegation?(
+    roomId: string,
+    authorDid: string
+  ): Promise<{ profileBody: Record<string, unknown>; roomListsDelegation: boolean } | undefined>
+  /** Checks a credential's proof against its controller (the agent's `verifyDocumentProof`, as the chat's control). */
+  verifyVdc?: VdcProofVerifier
+}
+
+/**
+ * The identity a verified delegation gives the author `did` (§3.16 layer 2), or undefined when there is none: no port,
+ * no record, or any refusal of {@link verifyDelegationRecord} (`notListed` among them). `verified` comes only from its
+ * `ok`, and only with a name for the owner from `ownerName`; a genuine pair whose owner has no name is `unverified`,
+ * since "Belongs to" is never drawn from the DID alone. Exported for tests.
+ */
+export async function delegatedIdentity(
+  services: ConnectedAgentsServices,
+  roomId: string,
+  did: string,
+  ownerName: (ownerDid: string) => string | undefined,
+  calledName?: string
+): Promise<AgentIdentity | undefined> {
+  const port = services.rooms as (RoomAgentsPort & MemberDelegationPort) | undefined
+  if (!roomId || !port?.memberDelegation || !port.verifyVdc) return undefined
+  const read = await port.memberDelegation(roomId, did).catch(() => undefined)
+  if (!read) return undefined
+  const check = await verifyDelegationRecord({
+    profileBody: read.profileBody,
+    authorDid: did,
+    roomListsDelegation: read.roomListsDelegation,
+    verify: port.verifyVdc,
+    now: services.clock(),
+  }).catch(() => undefined)
+  if (!check?.ok) return undefined
+  // The name it wrote in its record (`title`, §3.16): verified now, with its handle derived as anyone derives it.
+  const title = typeof read.profileBody.title === 'string' ? read.profileBody.title.trim() : ''
+  const owner = ownerName(check.ownerDid)
+  if (!owner) {
+    const claimed = title || calledName
+    return { kind: 'unverified', did, ...(claimed ? { calledName: claimed } : {}) }
+  }
+  const handle = title ? deriveHandle(title, did, []) : undefined
+  return {
+    kind: 'verified',
+    did,
+    owner,
+    ...(title ? { name: title } : {}),
+    ...(handle?.ok ? { handle: handle.handle } : {}),
+  }
+}
+
+/**
+ * A member's name the way the rooms screens name any member: the member's own name for them, else the name on their
+ * directory card (`PetnamesProvider`'s). Undefined when there is only the DID's stand-in ("Member …saddle").
+ */
+function useMemberName(): (did: string) => string | undefined {
+  const { t } = useTranslation()
+  const memberWords = useMemberWords()
+  return useCallback(
+    (did: string) => {
+      const words = memberWords({ did })
+      return words === memberText(t, { did }) ? undefined : words
+    },
+    [memberWords, t]
+  )
+}
+
+/**
  * Who the author `did` of a post in this room is, for the identity sheet (T4): `own` for one of the owner's agents
- * (with `revoked: true` once revoked: its posts are still marked, `markOwnAgents`), `unverified` for a post by another
- * party's agent (`byAgent`), and `none` for a person, or with the switch off.
+ * (with `revoked: true` once revoked: its posts are still marked, `markOwnAgents`), `verified` for an author whose
+ * profile record carries a verified delegation ({@link delegatedIdentity}), `unverified` for a post by another party's
+ * agent (`byAgent`) without one, and `none` for a person, or with the switch off.
  */
 export function useAgentIdentity(
   roomId: string,
@@ -374,6 +464,7 @@ export function useAgentIdentity(
   post: { byAgent?: boolean; calledName?: string } = {}
 ): AgentIdentity {
   const services = useP1Records()
+  const memberName = useMemberName()
   const { byAgent, calledName } = post
   const asked = `${roomId}\n${did}\n${byAgent ? 1 : 0}\n${calledName ?? ''}`
   const load = useCallback(async (): Promise<{ key: string; identity: AgentIdentity }> => {
@@ -394,12 +485,20 @@ export function useAgentIdentity(
             ...(own.state === 'revoked' ? { revoked: true as const } : {}),
           },
         }
+      const delegated = await delegatedIdentity(
+        services,
+        roomId,
+        did,
+        (ownerDid) => ownerName(ownerDid) || memberName(ownerDid),
+        calledName
+      )
+      if (delegated) return { key, identity: delegated }
       if (byAgent) return { key, identity: { kind: 'unverified', did, ...(calledName ? { calledName } : {}) } }
       return { key, identity: NONE }
     } catch {
       return { key, identity: NONE }
     }
-  }, [services, roomId, did, byAgent, calledName])
+  }, [services, roomId, did, byAgent, calledName, memberName])
   const { value } = useLoaded(load, { key: '', identity: NONE })
   // Keyed by everything asked: an answer for the author shown before is never read as this one's.
   return services && value.key === asked ? value.identity : NONE

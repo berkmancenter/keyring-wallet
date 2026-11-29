@@ -1486,6 +1486,7 @@
     "RoomMembersLeave": ["src/modules/rooms/components/RoomMembersTab.tsx"],
     "RoomMembersList": ["src/modules/rooms/components/RoomMembersTab.tsx"],
     "RoomMembersNone": ["src/modules/rooms/components/RoomMembersTab.tsx"],
+    "RoomMembersPeople": ["src/modules/rooms/components/RoomMembersTab.tsx"],
     "RoomMembersReading": ["src/modules/rooms/components/RoomMembersTab.tsx"],
     "RoomMembersUnavailable": ["src/modules/rooms/components/RoomMembersTab.tsx"],
     "RoomMembersYourAccess": ["src/modules/rooms/components/RoomMembersTab.tsx"],
