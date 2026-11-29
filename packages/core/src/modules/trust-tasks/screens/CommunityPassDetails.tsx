@@ -24,6 +24,7 @@ import { useTheme } from '../../../contexts/theme'
 import { readReduceMotion, useReduceMotion } from '../../../hooks/reduce-motion'
 import { CredentialErrors, GenericCredentialExchangeRecord } from '../../../types/credentials'
 import { testIdWithKey } from '../../../utils/testable'
+import { GiveToAgentRow, type GiveToAgentRowProps } from '../../connected-agents/screens/GiveCredentialPickView'
 import { useCredentialErrorsFromRegistry } from '../../openid/hooks/useCredentialErrorsFromRegistry'
 import CommunityPass from '../components/CommunityPass'
 import { CLOSE_ROW_HEIGHT, OPEN_GAP, OPEN_PAGE_TOP, PASS_MARGIN } from '../components/passGeometry'
@@ -45,6 +46,12 @@ export interface CommunityPassDetailsProps {
   onClose?: () => void
   /** Opened in place: how far below its place here the pass sat in the stack (passGeometry's liftFrom); it lifts from there. */
   liftFrom?: number
+  /**
+   * "Give to an agent" (step 7.23, canvas frame 41; ruling 1's interim (a): a card the vault holds and can present),
+   * from `useGivableCredential(credentialId)`. Drawn under the card's rows only when given, givable and the P1 switch is
+   * on (`GiveToAgentRow`).
+   */
+  giveToAgent?: GiveToAgentRowProps
 }
 
 /** The lift's and the reveal's timing: the pass settles first, the rest of the card follows it in. */
@@ -61,6 +68,7 @@ export const CommunityPassDetails: React.FC<CommunityPassDetailsProps> = ({
   onOpenCommunity,
   onClose,
   liftFrom,
+  giveToAgent,
 }) => {
   const { t } = useTranslation()
   const { ColorPalette } = useTheme()
@@ -205,6 +213,7 @@ export const CommunityPassDetails: React.FC<CommunityPassDetailsProps> = ({
             />
           </View>
         </View>
+        {giveToAgent ? <GiveToAgentRow {...giveToAgent} /> : null}
         <Button
           title={t('Community.PassOpenCommunity')}
           buttonType={ButtonType.Secondary}

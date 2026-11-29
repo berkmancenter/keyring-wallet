@@ -204,6 +204,9 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/roomLinks.ts -> agentConnectFlag',
       'modules/trust-tasks/module/triggerLink.ts -> agentConnectFlag',
       'modules/trust-tasks/module/vtiLinks.ts -> agentConnectFlag',
+      // Step 7.23's "Give to an agent" row (U23-a; ruling 1's interim (a)), drawn from a prop only with the P1 switch on.
+      'modules/trust-tasks/screens/CommunityCardDetails.tsx -> screens/GiveCredentialPickView',
+      'modules/trust-tasks/screens/CommunityPassDetails.tsx -> screens/GiveCredentialPickView',
       'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsProvider',
       'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsRoot',
       'modules/vrc/screens/ListContacts.tsx -> agentConnectFlag',
