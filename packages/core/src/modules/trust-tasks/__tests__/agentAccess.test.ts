@@ -17,8 +17,10 @@ import {
   AgentAccessUnsupportedError,
   VTA_TASK,
   VtaClient,
+  ACL_KEY_ID_MAX,
   agentAccessWrites,
   agentGrantPayload,
+  keyScopeAllows,
   pageContinuation,
 } from '../module/VtaClient'
 import { VtiRefusal } from '../module/vtiAgent'
@@ -298,6 +300,98 @@ describe('narrowOrWidenCapabilities: narrow through acl/revoke 0.3, widen throug
       vta.narrowOrWidenCapabilities({ subject: K_A, act: { from: ['a', 'b'], to: ['a', 'c'] } })
     ).rejects.toBeInstanceOf(AgentAccessUnsupportedError)
     expect(sent.map((s) => s.type)).toEqual([VTA_TASK.aclRevoke03])
+  })
+})
+
+describe("an agent's key scope (rule A: a room add lists the persona's signing key)", () => {
+  const PERSONA_KEY = 'did:webvh:QmPersona:example.org:alice#key-0'
+  const OTHER_KEY = 'did:webvh:QmPersona:example.org:bob#key-0'
+  const listing = (keys: Record<string, unknown>) => ({ entry: { ...wireEntry(K_A, ['a']), keys } })
+
+  it('writes a listed key scope as one acl/update 0.3, the schema holds it, and the answer reads it back', async () => {
+    const { vta, sent } = withVta(() => listing({ scope: 'listed', keys: [PERSONA_KEY] }))
+    const entry = await vta.narrowOrWidenCapabilities({ subject: K_A, keys: [PERSONA_KEY] })
+    expect(sent).toEqual([
+      { type: VTA_TASK.aclUpdate03, payload: { subject: K_A, keys: { scope: 'listed', keys: [PERSONA_KEY] } } },
+    ])
+    expect(entry.keys).toEqual({ scope: 'listed', keys: [PERSONA_KEY] })
+    expect(keyScopeAllows(entry.keys, PERSONA_KEY)).toBe(true)
+    // control: a key it does not list is not reachable
+    expect(keyScopeAllows(entry.keys, OTHER_KEY)).toBe(false)
+  })
+
+  it("'none' is written as {scope: none}; with a widening, both go in the one update", () => {
+    expect(agentAccessWrites({ subject: K_A, keys: 'none' })).toEqual([
+      { type: VTA_TASK.aclUpdate03, payload: { subject: K_A, keys: { scope: 'none' } } },
+    ])
+    expect(agentAccessWrites({ subject: K_A, act: { from: ['a'], to: ['a', 'room'] }, keys: [PERSONA_KEY] })).toEqual([
+      {
+        type: VTA_TASK.aclUpdate03,
+        payload: {
+          subject: K_A,
+          act: { scope: 'contexts', contexts: ['a', 'room'] },
+          keys: { scope: 'listed', keys: [PERSONA_KEY] },
+        },
+      },
+    ])
+    // control: no key scope asked, none sent
+    expect(agentAccessWrites({ subject: K_A, act: { from: ['a'], to: ['a', 'room'] } })[0].payload).not.toHaveProperty(
+      'keys'
+    )
+  })
+
+  it('a repeated id is sent once; an empty list, a blank id or one too long is refused before anything is sent', () => {
+    expect(agentAccessWrites({ subject: K_A, keys: [PERSONA_KEY, PERSONA_KEY] })[0].payload.keys).toEqual({
+      scope: 'listed',
+      keys: [PERSONA_KEY],
+    })
+    expect(() => agentAccessWrites({ subject: K_A, keys: [] })).toThrow("ask for 'none' instead")
+    expect(() => agentAccessWrites({ subject: K_A, keys: [' '] })).toThrow('non-empty string')
+    expect(() => agentAccessWrites({ subject: K_A, keys: ['k'.repeat(ACL_KEY_ID_MAX + 1)] })).toThrow(
+      'non-empty string'
+    )
+    // control: the longest id the schema accepts is written, and the schema holds the payload
+    const longest = 'k'.repeat(ACL_KEY_ID_MAX)
+    const [write] = agentAccessWrites({ subject: K_A, keys: [longest] })
+    expectValid(S.request(VTA_TASK.aclUpdate03), write.payload)
+  })
+
+  it("CONTROL: the refusals are the schema's: acl/update 0.3 itself rejects an empty list and a blank id", () => {
+    const validate = S.request(VTA_TASK.aclUpdate03)
+    expect(validate({ subject: K_A, keys: { scope: 'listed', keys: [] } })).toBe(false)
+    expect(validate({ subject: K_A, keys: { scope: 'listed', keys: [''] } })).toBe(false)
+    expect(validate({ subject: K_A, keys: { scope: 'listed', keys: [PERSONA_KEY] } })).toBe(true)
+  })
+
+  it('findAgentEntries reads the listed ids off acl/list 0.4, its answer held to the schema', async () => {
+    const { vta } = withVta((type) => {
+      if (type.includes('/device/list/')) return { devices: [binding('dev-1', K_A)] }
+      if (type.includes('/acl/list/'))
+        return { entries: [{ ...wireEntry(K_A, ['a']), keys: { scope: 'listed', keys: [PERSONA_KEY, OTHER_KEY] } }] }
+      throw new Error(`unexpected ${type}`)
+    })
+    const [match] = (await vta.findAgentEntries({ deviceId: 'dev-1' })).matches
+    expect(match.entry.keys).toEqual({ scope: 'listed', keys: [PERSONA_KEY, OTHER_KEY] })
+    expect(keyScopeAllows(match.entry.keys, PERSONA_KEY)).toBe(true)
+  })
+
+  it('a malformed listed scope (no list, an empty one, only blanks) reads as naming none, never as all', async () => {
+    // Off the schema on purpose: the parser's own answer to what a VTA should never send.
+    const vta = client()
+    for (const keys of [{ scope: 'listed' }, { scope: 'listed', keys: [] }, { scope: 'listed', keys: ['', 7] }]) {
+      jest.spyOn(vta, 'task').mockResolvedValueOnce({ entry: { ...wireEntry(K_A, ['a']), keys } } as never)
+      const entry = await vta.narrowOrWidenCapabilities({ subject: K_A, keys: 'none' })
+      expect(entry.keys).toEqual({ scope: 'listed', keys: [] })
+      expect(keyScopeAllows(entry.keys, PERSONA_KEY)).toBe(false)
+    }
+  })
+
+  it('keyScopeAllows reads a scope as the VTA does; CONTROL: absent or unknown reaches nothing', () => {
+    expect(keyScopeAllows({ scope: 'all' }, PERSONA_KEY)).toBe(true)
+    expect(keyScopeAllows({ scope: 'none' }, PERSONA_KEY)).toBe(false)
+    expect(keyScopeAllows({ scope: 'listed', keys: [PERSONA_KEY] }, PERSONA_KEY)).toBe(true)
+    expect(keyScopeAllows(undefined, PERSONA_KEY)).toBe(false)
+    expect(keyScopeAllows({ scope: 'someday' }, PERSONA_KEY)).toBe(false)
   })
 })
 
