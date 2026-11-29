@@ -84,6 +84,8 @@ function fakeVta(options: {
       writes.push(change)
       if (options.refuse) throw Object.assign(new Error('acl:refused'), { name: 'VtiRefusal' })
       if (options.throwOnWrite) throw new Error('network')
+      // As #1174's `keyScopeOf`: an empty list is refused, never written as a listed scope with no key.
+      if (Array.isArray(change.keys) && change.keys.length === 0) throw new Error("ask for 'none' instead")
       written = true
       entry = {
         ...entry,
@@ -560,7 +562,7 @@ describe('addAgentToRoom: the checks before any network call', () => {
       expect(s.vta.current().keys).toEqual({ scope: 'none' })
     })
 
-    it("an entry whose keys list another key is otherPersona, with nothing written (line 241's replacement)", async () => {
+    it('an entry whose keys list another key is otherPersona, with nothing written (the wholesale keys write)', async () => {
       const s = setup({ vta: { entry: { keys: { scope: 'listed', keys: [`${OTHER}#key-0`] } } } })
       expect(await s.add()).toEqual({ ok: false, code: 'otherPersona' })
       nothingDone(s)
