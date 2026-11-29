@@ -194,6 +194,7 @@ describe('ConnectedAgents words', () => {
       'modules/vrc/screens/ListContacts.tsx -> agentConnectFlag',
       'navigators/MyAgentStack.tsx -> ConnectedAgentsRoot',
       'navigators/MyAgentStack.tsx -> agentConnectFlag',
+      'navigators/MyAgentStack.tsx -> hcp/hcpFlag',
       'navigators/SettingStack.tsx -> agentConnectFlag',
       // Sorted by code unit, so an upper-case name comes before `agents/`.
       'screens/Settings.tsx -> agentConnectFlag',
@@ -209,7 +210,12 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AgentMemoriesScreen.tsx -> screens/DeleteMemorySheet',
       'screens/agents/AgentMemoriesScreen.tsx -> screens/MemoriesListView',
       'screens/agents/AiAgentsScreen.tsx -> ConnectedAgentsProvider',
+      'screens/agents/AiAgentsScreen.tsx -> hcp/hcpFlag',
+      'screens/agents/AiAgentsScreen.tsx -> hcp/hooks',
+      'screens/agents/AiAgentsScreen.tsx -> hcp/screens/HcpAgentListView',
+      'screens/agents/AiAgentsScreen.tsx -> hcp/screens/HcpRevokeSheet',
       'screens/agents/AiAgentsScreen.tsx -> screens/AgentListView',
+      'screens/agents/AiAgentsScreen.tsx -> screens/ConnectScanView',
       'screens/agents/ConnectAgentScreen.tsx -> ConnectedAgentsProvider',
       'screens/agents/ConnectAgentScreen.tsx -> pairing',
       'screens/agents/ConnectAgentScreen.tsx -> screens/ApproveView',
@@ -218,6 +224,10 @@ describe('ConnectedAgents words', () => {
       'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectNumberView',
       'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectScanView',
       'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectedView',
+      'screens/agents/HcpConnectScreen.tsx -> hcp/connectLink',
+      'screens/agents/HcpConnectScreen.tsx -> hcp/hooks',
+      'screens/agents/HcpConnectScreen.tsx -> hcp/screens/HcpConnectFlowView',
+      'screens/agents/HcpConnectScreen.tsx -> screens/ConnectFailureView',
     ])
     const namesToken = files
       .filter((file) => readFileSync(file, 'utf8').includes('COMPONENT_AGENT_CONTACT_CARD'))

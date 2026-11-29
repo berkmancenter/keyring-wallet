@@ -48,8 +48,11 @@ type ConnectAgentScreenProps = StackScreenProps<MyAgentStackParams, Screens.Conn
 /** Why a connect ended (`failureCopy.ts`'s `ConnectEnd`), as the failure view takes it. */
 type ConnectEnd = React.ComponentProps<typeof ConnectFailureView>['end']
 
-/** The camera, once the phone allows it; without it the slot is empty and "Paste the link instead" still works. */
-const AgentScanCamera: React.FC<{ onLink: (link: string) => void }> = ({ onLink }) => {
+/**
+ * The camera, once the phone allows it; without it the slot is empty and "Paste the link instead" still works. Exported
+ * for "AI agents"' HCP scanner, so both lanes scan with the same camera.
+ */
+export const AgentScanCamera: React.FC<{ onLink: (link: string) => void }> = ({ onLink }) => {
   const [allowed, setAllowed] = useState(false)
   useEffect(() => {
     let live = true
