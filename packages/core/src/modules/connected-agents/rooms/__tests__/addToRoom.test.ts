@@ -5,6 +5,7 @@
 import { type ActionRecords, AgentActions } from '../../actions'
 import type { AccessEntry, AgentAccessPort } from '../../carriage'
 import type { ControlSendResult, ControlSendSkipped, RoomOffer } from '../../chat/control'
+import type { EntryRead } from '../../entryRead'
 import { AI_AGENT_KIND } from '../../pairing'
 import { viewOf } from '../../status'
 import { agentRecord, FIXTURE_NOW, fixtureNames } from '../../testing/fixtures'
@@ -206,6 +207,10 @@ function setup(
 }
 
 const sorted = (xs: readonly string[] | undefined) => [...(xs ?? [])].sort()
+
+/** One read of the entry as `reissueDueGrants` takes it (#1194's `EntryRead`): listed, with no expiry of its own. */
+const LISTED_ENTRY: AccessEntry = { subject: agentRecord().agentDid, role: 'application' }
+const LISTED_LIVE: EntryRead = { kind: 'listed', entry: LISTED_ENTRY }
 
 describe('addAgentToRoom: the write and its read-back (fb-P1c steps 3 to 5)', () => {
   it("leaves the entry's act exactly the memories, the agent's own context and the persona's context", async () => {
@@ -889,7 +894,7 @@ describe('after an add: Extend, the details and the re-issue', () => {
     const result = await reissueDueGrants(
       { clock: () => FIXTURE_NOW, vdcSign, connections: s.ports.connections },
       [stale],
-      new Map([[stale.id, { kind: 'listed', contexts: [] } as never]])
+      new Map([[stale.id, LISTED_LIVE]])
     )
     expect(result.reissued).toEqual([stale.id])
     expect(grantScopeOf(s.byId.get(stale.id)!.vdcGrant)).toContain(AGENT_VDC_SCOPE.roomPresent)
@@ -897,7 +902,7 @@ describe('after an add: Extend, the details and the re-issue', () => {
     const again = await reissueDueGrants(
       { clock: () => FIXTURE_NOW, vdcSign, connections: s.ports.connections },
       [s.byId.get(stale.id)!],
-      new Map([[stale.id, { kind: 'listed', contexts: [] } as never]])
+      new Map([[stale.id, LISTED_LIVE]])
     )
     expect(again.reissued).toEqual([])
   })
@@ -915,9 +920,34 @@ describe('after an add: Extend, the details and the re-issue', () => {
     const result = await reissueDueGrants(
       { clock: () => FIXTURE_NOW, vdcSign: signer().vdcSign, connections },
       [record],
-      new Map([[record.id, { kind: 'listed', contexts: [] } as never]])
+      new Map([[record.id, LISTED_LIVE]])
     )
     expect(result.reissued).toEqual([record.id])
+  })
+
+  it('does not re-issue a moved scope for an entry listed past its own expiresAt (#1194: listed is not live)', async () => {
+    const record = agentRecord({
+      memoryContexts: [],
+      contexts: ['own-ctx'],
+      vdcGrant: {
+        validUntil: new Date(FIXTURE_NOW + 6 * 24 * 60 * 60 * 1000).toISOString(),
+        credentialSubject: { delegation: { scope: [AGENT_VDC_SCOPE.chat, AGENT_VDC_SCOPE.memory] } },
+      },
+    })
+    const { connections } = store([record])
+    const { vdcSign, signed } = signer()
+    const lapsed: EntryRead = {
+      kind: 'listed',
+      entry: { ...LISTED_ENTRY, expiresAt: new Date(FIXTURE_NOW - 1000).toISOString() },
+    }
+    const result = await reissueDueGrants(
+      { clock: () => FIXTURE_NOW, vdcSign, connections },
+      [record],
+      new Map([[record.id, lapsed]])
+    )
+    expect(result).toEqual({ reissued: [], failed: [] })
+    expect(signed).toHaveLength(0)
+    // control: the same record with a live entry is re-issued (the case above).
   })
 
   it("control: a grant whose scope is the record's, with days left, is not re-issued", async () => {
@@ -931,7 +961,7 @@ describe('after an add: Extend, the details and the re-issue', () => {
     const result = await reissueDueGrants(
       { clock: () => FIXTURE_NOW, vdcSign: signer().vdcSign, connections },
       [record],
-      new Map([[record.id, { kind: 'listed', contexts: [] } as never]])
+      new Map([[record.id, LISTED_LIVE]])
     )
     expect(result.reissued).toEqual([])
   })
