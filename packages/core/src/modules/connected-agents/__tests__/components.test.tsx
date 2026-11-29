@@ -224,6 +224,9 @@ describe('ConnectedAgents words', () => {
       // like agentConnectFlag, with no words.
       'index.ts -> agentConnectBuild',
       'index.ts -> agentConnectFlag',
+      // P1's rooms switch (agentRoomsFlag.ts), exported for the Developer screen's "Agents in rooms (P1)" row (B3-Z):
+      // a switch, like agentConnectFlag, with no words.
+      'index.ts -> agentRoomsFlag',
       'index.ts -> hcp/hcpFlag',
       'modules/rooms/components/AgentPickerSheet.tsx -> components/AgentMark',
       'modules/rooms/components/AgentPickerSheet.tsx -> components/agentStyle',
