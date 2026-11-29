@@ -8,11 +8,19 @@
  *
  * 1. **Checks, no network:** the record is `active` (`notOffered`), the room is `open` (`tierNotSupported`: agents
  *    work only in open rooms), the agent is not in it (`alreadyInRoom`), the owner acts in it as the agent's
- *    `ownerPersonaDid` (`otherPersona`, ruling 4's interim), and the community said yes (`communityNo`,
- *    `communityNotStated`; no `communityDid` is `communityNotStated`).
+ *    `ownerPersonaDid` and no room on the record is under another persona (`otherPersona`, ruling 4/B9's interim), the
+ *    community said yes (`communityNo`, `communityNotStated`; no `communityDid` is `communityNotStated`), and the
+ *    phone knows the persona's context (`noPersonaContext`).
  * 2. **The kind, read back on every add (ruling 1, Rule B):** the entry's device, by its `deviceId`, must read back
  *    as an AI agent ({@link requireAiAgentKind}); anything else, absent or unreadable included, and an entry with no
- *    device registered, is `notAiAgent`: no intent, no VTA write, no grant, no offer.
+ *    device registered, is `notAiAgent`: no intent, no VTA write, no grant, no offer. An entry whose keys are already
+ *    listed with another key is `otherPersona` too.
+ *
+ * **One persona per agent (ruling 4/B9's interim):** the keys are written wholesale (#1174's `keys: string[] |
+ * 'none'`), so an add under a second persona would replace the first persona's signing key with its own and cut the
+ * first persona's rooms off. Rooms are offered only where the owner acts as `ownerPersonaDid`, so a second persona
+ * should not arise; the add makes it a refusal of its own (`otherPersona`, the view's `notAddable`, never a retry)
+ * rather than a replacement.
  * 3. **The write:** the intent first ({@link RoomAddIntentStore}), then one `narrowOrWidenCapabilities` with only the
  *    members that change: `act` gains the persona's context, the capabilities stay `{ scope: listed }` and gain only
  *    `room-present` (never the role's own set, never `room-open`, Rule A), and the keys are listed as exactly the
@@ -32,8 +40,10 @@
  * **Differs from the brief's `AddToRoomResult`:** `offer` can also be `'refused'`, so a refused offer has its own
  * line (the work order: "map it to its own line, never a retry").
  *
- * **The keys (met, not covered by the brief):** `VtaClient`'s `AgentAccessChange` does not carry `keys`, and its
- * listing keeps only a key scope, not the listed ids (`trust-tasks/**`, which this part does not touch). So the add
+ * **The keys (met, not covered by the brief):** the port's `keys` has the signature of #1174's
+ * `AgentAccessChange.keys` (the whole list of key ids wanted, or `'none'`), but today's `VtaClient` does not carry it,
+ * and its listing keeps only a key scope, not the listed ids (`trust-tasks/**`, which this part does not touch; WO-30
+ * wires the real call once #1174 merges). So the add
  * writes only through a port that says it writes them (`AgentAccessPort.writesListedKeys`); against today's VTA port
  * an add whose keys need listing answers `notApplied` before the intent and before any write, so `act` and the
  * capabilities are never widened with the keys left unrestricted. With ruling 7's interim every real add is refused at
@@ -80,6 +90,7 @@ export type AddToRoomFailure =
   | 'communityNo'
   | 'communityNotStated'
   | 'otherPersona'
+  | 'noPersonaContext'
   | 'notAiAgent'
   | 'notListed'
   | 'refused'
@@ -156,6 +167,10 @@ function listedCapabilities(entry: AccessEntry): string[] | undefined {
 const keysListedAs = (entry: AccessEntry, keyId: string) =>
   entry.keys?.scope === 'listed' && sameSet(entry.keys.keys ?? [], [keyId])
 
+/** Whether the entry's keys are listed with a key id other than `keyId`. */
+const listsAnotherKey = (entry: AccessEntry, keyId: string) =>
+  entry.keys?.scope === 'listed' && (entry.keys.keys ?? []).some((k) => k !== keyId)
+
 /**
  * Add the agent `agentId` to `room`, where the owner acts as `actingAs`. Each answer is a fact for the view to word;
  * see the module's steps.
@@ -171,7 +186,11 @@ export async function addAgentToRoom(
   if (record.state !== 'active' || statusOf(record, ports.clock()) === 'expired') return fail('notOffered')
   if (room.tier !== 'open' || !room.host) return fail('tierNotSupported')
   if ((record.rooms ?? []).some((r) => r.roomId === room.roomId)) return fail('alreadyInRoom')
+  // One persona per agent (ruling 4/B9's interim). The add lists the keys wholesale (step 3), so an add under a second
+  // persona would replace the first persona's key: an add under any persona but `ownerPersonaDid`, or onto a record
+  // with a room under another persona, is `otherPersona`, before any write, and never retried.
   if (actingAs !== record.ownerPersonaDid) return fail('otherPersona')
+  if ((record.rooms ?? []).some((r) => r.personaDid !== actingAs)) return fail('otherPersona')
   if (!room.communityDid) return fail('communityNotStated')
   let setting: CommunityAgentsSetting
   let personaContext: string | undefined
@@ -184,7 +203,7 @@ export async function addAgentToRoom(
     return fail('unreachable')
   }
   // A persona whose context the phone does not know cannot key the access to it.
-  if (!personaContext) return fail('otherPersona')
+  if (!personaContext) return fail('noPersonaContext')
   const keyId = (ports.signingKeyIdOf ?? personaSigningKeyId)(actingAs)
 
   // 2. The kind, read back from the entry's device on every add (Rule B).
@@ -198,6 +217,8 @@ export async function addAgentToRoom(
   if (read.kind === 'notListed') return fail('notListed')
   if (!requireAiAgentKind(read.device ?? {})) return fail('notAiAgent')
   const entry = read.match.entry
+  // The same rule on the entry: keys already listed with another key (another persona's) are not replaced by this one.
+  if (listsAnotherKey(entry, keyId)) return fail('otherPersona')
   const capsBefore = listedCapabilities(entry)
   // An entry not stated as listed (the role's own set), or already holding room-open, cannot be kept `listed` and
   // without room-open by appending: nothing is written, and Restore shows the drift.
@@ -238,7 +259,7 @@ export async function addAgentToRoom(
     subject: entry.subject,
     ...(held.includes(personaContext) ? {} : { act: { from: held, to: [...held, personaContext] } }),
     ...(capsBefore.includes(ROOM_PRESENT) ? {} : { capabilities: [...capsBefore, ROOM_PRESENT] }),
-    ...(keysNeeded ? { keys: { scope: 'listed' as const, keys: [keyId] } } : {}),
+    ...(keysNeeded ? { keys: [keyId] } : {}),
   }
   if (change.act || change.capabilities || change.keys) {
     try {

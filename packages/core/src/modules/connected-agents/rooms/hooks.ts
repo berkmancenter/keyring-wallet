@@ -205,6 +205,7 @@ export function addRoomOutcomeOf(result: AddToRoomResult): AddRoomOutcome {
     case 'alreadyInRoom':
     case 'tierNotSupported':
     case 'otherPersona':
+    case 'noPersonaContext':
     case 'notAiAgent':
       return 'notAddable'
   }
