@@ -197,7 +197,22 @@ jobs:
           # so what it adds to the queue is what is tested.
           BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
           PR_CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
-        run: node scripts/ci/select-tests.mjs plan --base "${BASE}" --out "$RUNNER_TEMP/test-plan.json"
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          QUEUE_HEAD: ${{ github.event.merge_group.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # On a queue entry there is no pull_request count, so GitHub's own count of the queued change stands in: the
+          # selector's guard (an empty diff while GitHub lists files is a broken checkout) then fires there too.
+          if [ "$EVENT" = merge_group ]; then
+            PR_CHANGED_FILES=$(gh api "repos/${REPO}/compare/${QUEUE_BASE}...${QUEUE_HEAD}" --jq '.files | length') \
+              || { echo "::error::Could not read the queued change's files from GitHub ($QUEUE_BASE...$QUEUE_HEAD)"; exit 1; }
+            export PR_CHANGED_FILES
+            echo "Queued change: $PR_CHANGED_FILES file(s) by GitHub's count"
+          fi
+          node scripts/ci/select-tests.mjs plan --base "${BASE}" --out "$RUNNER_TEMP/test-plan.json"
 
       - name: Restore dependencies
         if: steps.plan.outputs.work == 'true'
