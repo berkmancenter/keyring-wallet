@@ -371,14 +371,23 @@ describe('giveCredential: the mapping (each row; a refusal spends the action)', 
     await expect(giveCredential(ports, giveInput())).resolves.toEqual({ result: 'refused', code: 'malformedRequest' })
   })
 
-  it('a persona-subject card is refused malformedRequest as the lab measured (VTI-45), never offered again', async () => {
+  it('a persona-subject card is refused malformedRequest, the code the lab measured (VTI-45), and sends no present', async () => {
     const { ports, lab, given } = setup()
     await expect(giveCredential(ports, giveInput({ credentialId: PERSONA_CARD.id }))).resolves.toEqual({
       result: 'refused',
       code: 'malformedRequest',
     })
     expect(given.intents.size).toBe(0)
-    expect(lab.calls.map((c) => c.method)).toEqual(['present'])
+    expect(lab.calls).toEqual([])
+    expect(lab.nonces).toEqual([])
+  })
+
+  it('a credential whose subject the phone cannot read is refused the same, with no present', async () => {
+    const { ports, lab, given } = setup()
+    ports.describe = async () => ({ ...factsOf(HELD_DI), subject: undefined })
+    await expect(giveCredential(ports, giveInput())).resolves.toEqual({ result: 'refused', code: 'malformedRequest' })
+    expect(given.intents.size).toBe(0)
+    expect(lab.calls).toEqual([])
   })
 
   it('control: a did:key subject the VTA holds is given', async () => {

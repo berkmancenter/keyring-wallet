@@ -9,6 +9,8 @@
  *    record's `contexts` (the whole `act`, with a room's persona context) is never read here.
  * 2. **Intent first**, keyed `credential-give|<agentId>|<memoryId>|<credentialId>`, holding the input.
  * 3. **`act` read before**, with `entryRead.ts`'s reader, and kept.
+ * 3a. **The subject rule** ({@link isGivableSubject}, K23-e), on the vault credential's facts: a subject that is not
+ *    a `did:key` is `refused` `malformedRequest`, the code VTI-45's `present` would answer, with no `present` sent.
  * 4. **Present** (`vault/credentials/present/0.1`): the vault credential's `id`, `audience` the agent's DID, a fresh
  *    16-byte nonce, `claims` the ticked names, `purpose` the owner's text. It makes the consent record itself.
  * 5. **Build** the envelope (K23-b); `tooLarge` is the refusal `tooLarge`, and nothing is written.
@@ -25,7 +27,8 @@
  * `valueTooLarge` is `tooLarge`; either drops the intent (a refusal spends the action). No answer is `unreachable`
  * and a consent hold `heldForApproval`, and both keep the intent. A present that succeeded before a put that got no
  * answer keeps no presentation: a retry presents again with a new nonce. `malformedRequest` is VTI-45's refusal of a
- * persona subject (`CredentialCannotBeGivenYet`), spent like any other, never retried.
+ * persona subject (`CredentialCannotBeGivenYet`), spent like any other, never retried; step 3a answers it before
+ * `present` for a subject the phone can see is not a `did:key`.
  *
  * Beyond the brief's table (recorded in the PR): `put`'s `versionConflict` (the key changed between the read and the
  * write) is `keyTaken`, as the same rule says; the vault's `get` refusing `notFound` is `notFound`, as `present` would
@@ -148,6 +151,15 @@ export function isGivableMemory(
   )
 }
 
+/**
+ * Ruling 1's narrowed rule, in one place: a subject `present` can give on vta 0.87.2 is a `did:key` (VTI-45 refuses a
+ * persona). Whether the VTA holds that key is not known here; one it does not hold is `present`'s `notFound`. The
+ * hooks offer only what passes it, and the give applies it again before `present` (step 4a).
+ */
+export function isGivableSubject(subject: string | undefined): boolean {
+  return typeof subject === 'string' && subject.startsWith('did:key:')
+}
+
 /** A failure on its way out of the flow: `phase` says which call it came from, for the mapping. */
 type Phase = 'read' | 'describe' | 'present' | 'put' | 'local'
 
@@ -261,6 +273,9 @@ async function giveOnce(ports: GivePorts, input: GiveInput): Promise<GiveOutcome
     phase = 'describe'
     const facts = await ports.describe(input.credentialId)
     if (!facts) return await spend('formatUnsupported')
+    // VTI-45: `present` refuses a subject that is not a `did:key` `malformedRequest`. The give answers that itself and
+    // sends no `present`, so "nothing presents a persona-subject card" holds of the service, not only of the views.
+    if (!isGivableSubject(facts.subject)) return await spend('malformedRequest')
 
     phase = 'local'
     const nonce = await ports.nonce()

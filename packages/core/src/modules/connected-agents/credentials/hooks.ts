@@ -31,7 +31,7 @@ import type { CardVaultState } from '../../trust-tasks/module/vtiCardVault'
 import { isAgentRoomsEnabled } from '../agentRoomsFlag'
 import { useConnectedAgentsServices, useLoaded } from '../ConnectedAgentsProvider'
 import { readEnvelope } from './envelope'
-import { credentialFactsOf, isGivableMemory, type CredentialFacts, type GiveOutcome } from './give'
+import { credentialFactsOf, isGivableMemory, isGivableSubject, type CredentialFacts, type GiveOutcome } from './give'
 import { valueDigest, type GiveInput, type GivenCredential } from './givenStore'
 
 /** One credential the phone keeps a copy of. */
@@ -66,13 +66,8 @@ export type GivableReason = 'notInVault' | 'format' | 'notPresentable' | 'subjec
 
 export type Givability = { givable: boolean; reason?: GivableReason }
 
-/**
- * Ruling 1's narrowed rule, in one place: a subject `present` can give on vta 0.87.2 is a `did:key` (VTI-45 refuses a
- * persona). Whether the VTA holds that key is not known here; one it does not hold is `present`'s `notFound`.
- */
-export function isGivableSubject(subject: string | undefined): boolean {
-  return typeof subject === 'string' && subject.startsWith('did:key:')
-}
+/** Ruling 1's narrowed rule lives in `give.ts`, so the give applies the same one; re-exported for the views. */
+export { isGivableSubject }
 
 const NOT_GIVABLE: Givability = { givable: false }
 

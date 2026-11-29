@@ -788,7 +788,7 @@ describe('the give port (step 7.23, K23-c)', () => {
     expect(JSON.stringify(calls)).not.toMatch(/acl\/|grantApplication|narrowOrWidenCapabilities|revokeSubject/)
   })
 
-  it('a persona subject is refused malformedRequest, never a retry (VTI-45)', async () => {
+  it('a persona subject is refused malformedRequest, never a retry, and no present is sent (VTI-45)', async () => {
     setAgentConnectEnabled(true)
     setAgentRoomsEnabled(true)
     const { ports, calls } = await portsFor('did:webvh:persona.example:ada')
@@ -796,7 +796,9 @@ describe('the give port (step 7.23, K23-c)', () => {
       result: 'refused',
       code: 'malformedRequest',
     })
-    expect(calls.map((c) => c.method)).not.toContain('memoryPut')
+    const methods = calls.map((c) => c.method)
+    expect(methods).not.toContain('presentCredential')
+    expect(methods).not.toContain('memoryPut')
   })
 
   it('with the P1 switch off, the give sends nothing and throws', async () => {
