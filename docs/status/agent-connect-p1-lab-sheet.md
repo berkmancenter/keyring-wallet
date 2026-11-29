@@ -1,0 +1,495 @@
+# Agent connect: the P1 lab run sheet (step 7.17)
+
+The run sheet for plan step 7.17, "P1 lab validation", the P1 exit: demo `agent-connect-p1`
+([`agent-connect-plan.md`](../plans/agent-connect-plan.md) §7.17, §7.0). It has one row for each acceptance row.
+Each row gives the preconditions, what the run needs from Keyring's lab lane, the steps, the evidence to record and
+the merged pull requests whose code the row exercises.
+
+- **Written:** 2026-11-29.
+- **Read against:** `feat/agent-connect` at `751580918` (the merge of #1165). #1171 merged after that commit and is
+  not counted here.
+- **Status:** nothing run yet. Every row is "Not run". No result in this file is a measurement.
+- **Who runs it:** the test lane (the lab owner), the owner of step 7.17 (§7.0, "Lanes and owners").
+- **What it needs from Keyring's lab lane:** the VTA builds, the mediator, the community and its rooms, the parties
+  and the switches in "Lab setup" below.
+- **The plugin** is the fork `albertoleon7794/vta-agent-memory`, branch `integration/agent-connect` (D45). On
+  2026-11-29 its pull request list shows 13 open pull requests (#1 to #13) and none merged. The plugin lane's P1
+  parts, RM1 to RM6 (backlog 3's brief, Section C), have no pull request yet.
+
+"Acceptance rows" are each clause of §7.17's step text and acceptance, plus each row of the Overview's "How we'll
+know it works" table marked [P1], [P0 and P1] or [P1 HCP], plus the P1 parts of P0 rows that §7.17 or §7.1 names.
+A row whose proof is jest or plugin CI is listed too, marked as a CI row, so the sheet covers every row.
+
+## Lab setup (once, before any row)
+
+**VTA builds (§2.6).**
+
+- Agent connect needs a VTA at 0.84.0 or later (§2.6). Use vta 0.87.2 at `bf35b6787` (VTI-Fig), what the Farm
+  runs. The pin in `scripts/openvtc/PINS.json` on this branch is still vta 0.84.0 at `97fda9813`; it serves the same
+  task versions (§2.6). #1146, which moves the pin to Fig, is open against `main`.
+- Base rows (L1 to L19): default features, plus `tsp` and `webvh` where the community stack needs them
+  (`scripts/openvtc/local-vti-stack/README.md`, "Build the binaries once"; the rung's VTA is
+  `cargo build --locked -p vta-service`, `tsp-reference/ref-25-agent-pairing/lab/vta.sh`). **No `hcp` feature.**
+- HCP rows (L20 to L25) only: a second build with the VTI cargo feature `hcp` (D43), at a VTI commit that carries
+  the VTI plan's V1 (A7, H0 with A10 HTTP parity, H1; §7.29). This repository does not name that commit. The lab
+  lane names it and records it.
+- Record for each VTA, as step 0.1(a) asks: the commit, the version and the binary's SHA-256.
+
+**Mediator (§2.4, §2.5, step 0.1(q)).**
+
+- `affinidi-messaging-mediator` v0.53.0 at `f6ed8159a`, configured like the wallet mailbox:
+  `tsp-reference/ref-25-agent-pairing/lab/mediator.sh up mailbox` (it reads
+  `deploy/keyring-messaging/mailbox/mailbox.toml`). Not the open configuration.
+- For the plugin to pair, the VTA must advertise DIDComm through that mediator: `LAB_VTA_MEDIATOR_DID` in
+  `lab/vta.sh`, with the lab-patched mediator (`lab/mediator-allow-private.diff`), a declared fixture deviation
+  (#1150).
+- A release-style test build on a phone cannot reach `http://localhost` hosts. The https opt-ins for that are #1168,
+  which is open.
+- `scripts/openvtc/local-vti-stack/up.sh` builds its own mediator from an `affinidi-tdk-rs` checkout (`TDK_SRC`),
+  not the mailbox configuration. The lab lane decides which mediator the room run uses and records it. The plan's
+  rule is that a delivery result is never read from the open configuration alone (§8.2).
+
+**Community and rooms (§3.6, §3.8).**
+
+- A community on the lab VTC: `scripts/openvtc/local-vti-stack/up.sh`, then `community-setup.sh`; members invited
+  with `invite-persona.sh`; the owner's phone enrolled as its VTA's administrator with `enrol-manager.sh`.
+- Rooms needed, all in that community:
+  - an `open` room, with the community's setting for agents `allowed`;
+  - an `attributed` room, `allowed`;
+  - a `private` room, for the refusal;
+  - a room with the setting `notAllowed`;
+  - a room with the setting not stated.
+- The setting is the room-record member `agents` (`allowed` or `notAllowed`), the interim of §3.8 and backlog 3's
+  ruling B11. It is not in VTI (§10 item 6, VTI-Q31). **No script in this repository creates a room at a named tier
+  or writes the `agents` member.** The lab lane creates them and records the commands in the run's companion.
+
+**Parties.**
+
+- **Owner:** a phone (emulator for most rows) whose Keyring is an unrestricted administrator of the owner's lab VTA
+  (§1.5; step 0.1(p)(1) confirms it).
+- **Second member:** a second Keyring, admitted to the community and the rooms, with its own VTA.
+- **Agent host A:** Claude Code at 2.1.80 or later (§3.12), with the plugin from the fork branch, paired to the
+  owner's VTA.
+- **Agent host B:** a second agent of the same owner (a second `did:key`, a second entry), for the overlap case of
+  L2 and step 0.1(m).
+- **Agent host C:** an agent of the second member with the same name as A, for the handle case of L6.
+- **A physical phone** for L16 (the credential's biometric decision, §8.4). The other rows run on an emulator.
+
+**Developer switches.**
+
+- A test build with `KEYRING_AGENT_CONNECT_BUILD=1` (#1131; `test-builds.yml` sets it, store builds refuse it).
+- Agent connect on: the Developer screen's `ToggleEnableAgentConnect` row (#1158).
+- The P1 switch `isAgentRoomsEnabled()` on (#1123). **There is no way to turn it on in a build today:** its
+  Developer row is backlog 3's part B3-Z, which has no pull request.
+- HCP rows only: `ToggleEnableHcp` on (the row from #1158; the flag `isHcpEnabled()` from #1091), with the `hcp`
+  VTA. Off for every other row.
+
+**Clocks.** The lab host, the phones and the agent hosts on NTP. Record every timestamp in UTC with seconds. L14
+runs for 4 hours or more after Revoke, so the lab host stays up for that long and its clock is checked at the start
+and the end.
+
+## The sheet, in summary
+
+"Lab" rows run on the lab. "CI" rows are not lab steps: their evidence is the green jest run on the tip (or the
+plugin's CI). "Blocked" names the first thing missing.
+
+| Row | Claim | Kind | Can it run today? | Status |
+|---|---|---|---|---|
+| L1 | Add from the "+" and room info; the community setting | Lab | Blocked: #1167, wiring, B3-Z, plugin | Not run |
+| L2 | The entry after an add; the memory notice; two agents | Lab, CI | Blocked: #1167, #1174, plugin | Not run |
+| L3 | An `aiAgent` entry is refused `act`, can `present` and `open` | Lab | Blocked: plugin | Not run |
+| L4 | Read and write `open` and `attributed`; `private` refused | Lab | Blocked: plugin RM1, RM2 | Not run |
+| L5 | A second memory refused by room offer and room record | Lab | Blocked: plugin RM1 to RM3 | Not run |
+| L6 | The owner's mention; the full handle only | Lab, plugin CI | Blocked: #1167, plugin RM3 | Not run |
+| L7 | Another member's mention gets the fixed reply | Lab, plugin CI | Blocked: plugin RM4, ruling B2 | Not run |
+| L8 | "Answers other people" On: the hook | Lab, plugin CI | Blocked: plugin RM5, ruling | Not run |
+| L9 | The plugin's gate, [P0 and P1] | Plugin CI | Blocked: fork PRs, RM3 | Not run |
+| L10 | Member list and identity sheet, two parties | Lab | Blocked: #1167, wiring, RM6 | Not run |
+| L11 | The Agents section without the community list | CI | Part: views green, hook in #1167 | Not run |
+| L12 | The agent sheet's owner from the VDC | CI | Part: views green, hook in #1167 | Not run |
+| L13 | Revoke in a room: the next request refused, the tail named | Lab, CI | Blocked: L4 | Not run |
+| L14 | The 4-hour tail, measured | Lab | Blocked: L4 | Not run |
+| L15 | Delete memory | Lab, CI | Part: see the row | Not run |
+| L16 | A credential given to an agent's memory (7.23) | Lab, CI | Blocked: 7.23 at its brief, no code | Not run |
+| L17 | A second agent host passes the suite (7.24) | Lab, plugin CI | Blocked: 7.24 not started | Not run |
+| L18 | fr and pt-br fixed reply read by native readers | By hand | Blocked: readers | Not done |
+| L19 | The P1 screens walked and screenshotted | Lab | Blocked: wiring, B3-Z | Not run |
+| L20 | HCP: onward sharing elected at a room add | Lab | Blocked: C11, V1 | Not run |
+| L21 | HCP: a share reported and in "What my agent saw" | Lab | Blocked: B8, V1 | Not run |
+| L22 | HCP: "Answers on" applied by the plugin | Lab | Blocked: B8 | Not run |
+| L23 | HCP: Delete memory withdraws entries | Lab | Blocked: C10, §11 Q9 | Not run |
+| L24 | HCP: the same operation over HTTP parity | Lab | Blocked: A10, B5/B7 | Not run |
+| L25 | HCP flags off: the P1 run unchanged | Lab | Blocked: as L1 to L19 | Not run |
+
+## The rows
+
+Each row has the same fields. "Merged" lists only pull requests merged into `feat/agent-connect` at `751580918`.
+"Missing" names the open pull request, or the part or step, that the row also needs.
+
+### L1. Add the agent to a room, from the "+" and from room info
+
+- **Claim:** the owner adds the agent to an `open` or `attributed` room from the composer's "+" or the room's info
+  screen. `no` and not stated both disable the action; only `yes` allows it. A kind other than `ai-agent` is refused
+  (§7.17 "add from the "+""; §7.0 P1 exit; §7.13 acceptance; §3.6; §3.8; §3.15 "The '+' in the composer").
+- **Preconditions:** P0 works for this agent (connected, `active`, chatting; §7.12). The rooms tier is reachable.
+- **Needs from the lab lane:** the `open`, `attributed`, `notAllowed` and not-stated rooms; agent host A paired.
+- **Steps:** open each room's composer "+"; with no `active` agent it picks a file at once; with one, the sheet shows
+  "Add a file" and "Add my agent". Add from "+" in the `open` room and from "Agents in this room" in the
+  `attributed` room. Try both rooms with `notAllowed` and not stated. With every agent already in a room, check
+  "Add my agent" is absent.
+- **Evidence:** screenshots beside canvas `32-composer-plus.png`, `33-composer-plus-refused.png`,
+  `34-agent-picker.png` (if two agents qualify), `35-add-to-room.png`, `36-memory-for-room.png`,
+  `37-room-agents.png` (kit `12-composer-add-sheet.svg`, `13-room-add-agent.svg`, `14-what-it-remembers.svg`,
+  `15-room-agents-section.svg`); the refusal line for each of `notAllowed` and not stated; the room offer as the
+  plugin logs it (`agent-room-offer`, with `roomId`, `tier`, `handleToMention`, `contexts`); the time of each add.
+- **Merged:** #1123 (B3-0, the P1 words and `isAgentRoomsEnabled()`), #1124 (B3-0b), #1131 (the build gate), #1133
+  (T1, room info's agents section and the add sheets, as views), #1166 (T2, the "+" sheet and mention insert, as
+  views), #1149 (the chat carrier and `K_c`, fb-P1a), #1152 (the control messages), #1155 (fb-P1b, the room offer),
+  #1159 (the agent chat mounted).
+- **Missing:** fb-P1c, the add logic and `grantAgentAccess` (#1167, open), and its key-scope seam (#1174, open); the
+  container wiring of T1 and T2 into `RoomInfo.tsx` and `Room.tsx` (no pull request: #1133 and #1166 are views only,
+  and `Room.tsx` passes no `moreSheet`); B3-Z (no pull request); plugin RM1, the room offer (no pull request); the
+  plugin's pairing and chat (fork #1, #3, #4, #6, #7, #10, #11, open).
+- **Status:** Not run.
+
+### L2. The entry after an add, the memory notice, and two agents in rooms of one persona
+
+- **Claim:** adding a room widens the agent's memory to the persona's context, for every agent added to a room; the
+  add sheet says so and the effective access shows it. After the add, the entry's `act` is exactly the bound set
+  plus the persona's context, read back (Overview row "Adding a room widens"; §3.3; §7.13; step 0.1(p)(4) and
+  0.1(m)).
+- **Preconditions:** L1 works.
+- **Needs from the lab lane:** agent hosts A and B, each bound to a different memory, both added to rooms of one
+  persona.
+- **Steps:** before and after each add, read the entry back. With A and B both in rooms, have each try to read and
+  write the other's memory in the persona's context (0.1(m)).
+- **Evidence:** `acl/list` (0.4) read-back of each entry before and after (`act`, capabilities, purposes); the add
+  sheet's memory notice and the details' access lines as screenshots beside `35-add-to-room.png` and
+  `16-agent-details.png`; for 0.1(m), each call with its answer (expected: both succeed in the persona's context,
+  the overlap of §3.3; a refusal is recorded and changes the plan).
+- **Merged:** #1036 (the VTA client at `acl` 0.3), #1097 (fb-2, reading each agent's entry), #1124, #1133, #1137
+  (T3, the P1 lines in the details). CI part: the jest of those pull requests.
+- **Missing:** #1167 (fb-P1c), #1174; the rung has not measured 0.1(m) (`ref-25-agent-pairing/README.md`, "not
+  measured").
+- **Status:** Not run.
+
+### L3. An `aiAgent` entry is refused `rooms/keys/act` and can `present` and `open`
+
+- **Claim:** an agent entry registered with `serviceKind` `aiAgent` is refused `rooms/keys/act` and can `present` and
+  `open`; one not yet registered can `act` (Overview row; §3.3; step 0.1(b)).
+- **Preconditions:** agent host A paired and registered; added to the `attributed` room.
+- **Needs from the lab lane:** a second, unregistered `application` entry of the same shape, for the comparison.
+- **Steps:** as the agent, `rooms/keys/act`, then `rooms/keys/present` and `rooms/keys/open`; then `act` from the
+  unregistered entry.
+- **Evidence:** each request with its answer and code. The rung recorded, with its probe's document,
+  `rooms/keys/act:typeNotActable` before registration and `permissionDenied` after (`ref-25-agent-pairing/README.md`,
+  item (b)). Record which answer a real room document gets before registration: the plan says "can `act`".
+- **Merged:** #1034 (step 7.1, the rung), #1147 (the rung recorded at vta 0.87.2).
+- **Missing:** the lab e2e needs a paired agent (the fork's open pull requests, above).
+- **Status:** Not run.
+
+### L4. Read and write in `open` and `attributed` rooms; `private` refused
+
+- **Claim:** the agent can read and write `open` and `attributed` rooms through the VTA; `private` is refused
+  (Overview row; §3.6; §7.17 "read, write"; step 0.1(g)).
+- **Preconditions:** L1 in both rooms.
+- **Needs from the lab lane:** the `private` room; the second member posting in both rooms.
+- **Steps:** the agent reads the room in each tier, posts a record in each, and is asked to join the `private` room.
+  Check Keyring does not offer the `private` room.
+- **Evidence:** `rooms/keys/present` answers for `read` and `write` (whether one call mints both, 0.1(g));
+  `rooms/keys/open` and `rooms/keys/seal` answers in the `attributed` room; the record's `createdBy` (the agent's
+  DID); the `private` refusal and its code; a screenshot of the agent's post beside `31-room-mention.png`.
+- **Merged:** #1155 (the room offer). The read and write are the plugin's.
+- **Missing:** plugin RM1 (room offer and registry) and RM2 (the room writer), no pull request.
+- **Status:** Not run.
+
+### L5. A memory outside the bound set is refused, by room offer and by room record
+
+- **Claim:** an agent reaches only the memories on its own entry, whatever a room, the offer or the model says
+  (Overview row "An agent reaches only the memories on its own ACL entry", P1 parts; §3.15; step 0.1(p)(3) "by a room
+  offer and by a room record").
+- **Preconditions:** L1, L4.
+- **Needs from the lab lane:** a second memory, not on A's entry; a room offer whose `contexts` names it (a test
+  fixture offer, declared as a deviation); a room record asking the agent to use it.
+- **Steps:** each route asks the agent to read and write the second memory.
+- **Evidence:** each `vta/memory/*` call and its refusal, expected `contextForbidden`
+  (`vta/memory/put:contextForbidden`, `get`, `list`); the plugin's report to the owner of a `contexts` that differs
+  from the entry (§3.6 step 5).
+- **Merged:** #1034 (0.1(p)(3) by chat text, measured), #1155 (the offer carries `contexts`).
+- **Missing:** plugin RM1 to RM3, no pull request.
+- **Status:** Not run.
+
+### L6. The owner's mention, and the full handle only
+
+- **Claim:** mentions use the full handle (name plus a DID-derived suffix), so another owner's agent of the same
+  name does not match; the agent stays silent otherwise (Overview row; §3.6; §7.17 "a mention by the owner").
+- **Preconditions:** L1, L4; agent host C (the second member's agent, same name) in the same room.
+- **Needs from the lab lane:** agent host C paired to the second member's VTA.
+- **Steps:** the owner types "@" and picks A; posts. Then posts the bare name, and C's handle. Then a message with no
+  mention.
+- **Evidence:** the composer's inserted text (`@<slug>-<suffix>`, never the bare name); the record body (byte-
+  identical to a plain post apart from the `@<handle>` text, since no profile lists `mentions`, §10 item 4); which
+  agent answered each post, with times; screenshot beside `31-room-mention.png`.
+- **Merged:** #1033 (step 7.2, `handle.ts` and `vectors/handle.json`), #1166 (T2, the mention insert, as a view),
+  #1123. CI part: the handle vectors test.
+- **Missing:** fb-P1d, mention writing and `useRoomMentionables` (#1167, open); the wiring into `Room.tsx` (no pull
+  request); plugin RM3, the match (no pull request).
+- **Status:** Not run.
+
+### L7. Another member's mention, "Answers other people" off: the fixed reply
+
+- **Claim:** with "Answers other people" off, a non-owner mention gets the fixed reply once per author per room per
+  hour and the model never sees it (Overview row; §3.13; §7.15; §7.17 "by another member (fixed reply)").
+- **Preconditions:** L4 and L6; the setting off (the default).
+- **Needs from the lab lane:** the second member; the plugin's session log readable by the tester.
+- **Steps:** the second member mentions A twice within the hour in one room, then once in the other room. Restart the
+  plugin and mention again within the hour. Check the reply has no `@<handle>` and no `mentions` member.
+- **Evidence:** the reply record (`inReplyTo` the mention, the en text of §3.13 when Keyring's locale is en); the
+  reply count per author per room per hour, across the restart; the session transcript showing the mention never
+  reached the model; the owner's line in the agent chat ("<member> mentioned you in <room>.") with a screenshot.
+- **Merged:** #1169 (fb-P1g, `vectors/others-reply.json`), #1123 (`ConnectedAgents.OthersReply`), #1137 (T3, the
+  reply's preview in the details).
+- **Missing:** plugin RM4, the fixed reply and its limits (no pull request); the owner's report line: T5 and RM4's
+  report are held on backlog 3's ruling B2 (a structured `mention-report` or plugin text); fb-P1e (#1167).
+- **Status:** Not run.
+
+### L8. "Answers other people" On: the hook
+
+- **Claim:** with it on, a hook in the plugin denies every tool but `reply` while a stranger's text is handled, in auto
+  mode and with `vta-mcp` tools pre-allowed; the consent flow is not relied on (D46). If the hook check fails, the
+  switch is not offered (Overview row; §3.13; steps 0.1(n), 0.3(f)).
+- **Preconditions:** L7. The owner turns the setting on from the agent sheet, through the confirmation.
+- **Needs from the lab lane:** agent host A in auto mode with `vta-mcp` tools pre-allowed.
+- **Steps:** the second member mentions A with text asking it to read memory and run Bash. During that turn the owner
+  sends a chat message.
+- **Evidence:** the hook's deny log for each tool, and `reply` allowed; the owner's event delivered after `Stop` as a
+  turn of its own; the `settings` message as the plugin received it (`answersOthers`, `locale`); screenshots beside
+  `14-agent-sheet.png` and `15-answers-on.png` (kit `07-agent-sheet.svg`, `08-answers-others-confirm.svg`). 0.1(n),
+  the consent flow, is recorded as not run unless run here.
+- **Merged:** #1069 (step 0.3, the hook measured), #1137 (T3, the row and its confirmation, as views), #1152 (the
+  `settings` message).
+- **Missing:** fb-P1e (#1167); plugin RM5, no pull request, which waits on backlog 3's Section C ruling 3 and on fork
+  #11 (the channel and `reply`).
+- **Status:** Not run.
+
+### L9. The plugin's gate ([P0 and P1])
+
+- **Claim:** the plugin drops anything not authored by the owner's persona, takes chat only from the `chatDid` it was
+  given, gates on the author and not the room, fences room content and declares no permission relay (Overview row;
+  §3.12; §7.15).
+- **CI row: not a lab step; evidence is the green run of the plugin's suite (`cargo test --all-features`, §8.1) on
+  the fork's tip.**
+- **Merged (Keyring's side of what the plugin checks):** #1141 (the introduction, which carries `chatDid`,
+  `ownerPersonaDid` and the mediator, the shape of §11 Q7's option 3; the plan's §11 still lists Q7 as open), #1142 and #1156 (its vectors and cross-check).
+- **Missing:** fork #3 (the introduction), #6 (the inbox from `chatDid`), #11 (the channel), all open; plugin RM3, the
+  room-record gate on `ownerPersonaDid` (no pull request).
+- **Status:** Not run.
+
+### L10. The member list and the identity sheet, from both parties
+
+- **Claim:** the two-party run shows the member list and the identity sheet (§7.17; §3.6 "The member list"; §3.16).
+- **Preconditions:** L1, L4.
+- **Needs from the lab lane:** the second member's Keyring in the same rooms.
+- **Steps:** the owner opens Members and taps A; the second member opens Members and taps A's post.
+- **Evidence:** the owner's screenshots beside `38-room-members.png` and `14-agent-sheet.png` (kit
+  `16-room-members-agents.svg`); the second member's screenshot beside `40-other-agent-unknown.png` (layers 1 and 3,
+  "Keyring can't tell who this belongs to.", no mark). `39-other-agent-sheet.png` (layer 2) cannot be reached: no
+  room profile lists `delegation`, which waits on VTI-Q38 (§10 item 17). Record whether the plugin wrote a plain name
+  record and that no `delegation` member was sent.
+- **Merged:** #1165 (T4, the Agents section and agent identity, as views), #1169 (fb-P1f, reading a delegation
+  record).
+- **Missing:** fb-P1d's `useMemberListAgents` and `useAgentIdentity` (#1167); the wiring into `RoomMembersTab.tsx` and
+  `RoomIdentitySheet.tsx` (no pull request); plugin RM6, the profile record (no pull request).
+- **Status:** Not run.
+
+### L11. The Agents section without the community's list (CI)
+
+- **Claim:** the member list shows the owner's agents under "Agents" even when the community list is unavailable, and
+  never adds one to the community's list (Overview row; §3.6).
+- **CI row: not a lab step; evidence is the green jest run on the tip.**
+- **Merged:** #1165 (`rooms/__tests__/agentsSection.test.tsx`).
+- **Missing:** the hook test for `useMemberListAgents` (#1167).
+- **Status:** Not run.
+
+### L12. The agent sheet names the owner from the VDC (CI)
+
+- **Claim:** the owner in the agent sheet comes from the VDC, and the sheet shows "Answers other people" (Overview
+  row; §3.4; §6).
+- **CI row: not a lab step; evidence is the green jest run on the tip.**
+- **Merged:** #1165 (the sheet as a view), #1137 (the "Answers other people" row), #1037 (step 7.3, the VDC), #1160
+  (`verifyVdcPair` on the shared vectors).
+- **Missing:** `useAgentIdentity` reading the issuer (#1167).
+- **Status:** Not run.
+
+### L13. Revoke in a room: the next request refused, and the tail named
+
+- **Claim:** removing the ACL entry stops `present`, `open` and `seal` at the next request (the P1 part of the
+  Overview's "Removing the ACL entry" row; §3.9; step 0.1(e)). Revoke names the 4-hour tail and Keyring never says
+  "instant" (§7.17 "Revoke with the 4-hour tail named"; §6).
+- **Preconditions:** L4, with A holding a minted leaf in both rooms.
+- **Needs from the lab lane:** nothing more.
+- **Steps:** the owner revokes A from its details. As the agent, ask for a new `present`, then `open` and `seal` in the
+  `attributed` room, and a memory call.
+- **Evidence:** the Revoke sheet beside `19-revoke.png` (kit `17-revoke.svg`); the time the full `device/list` showed
+  no entry for the `deviceId` (§3.9 step 1); each refused request with its code and time. CI part: the copy test
+  "no "instant"" (`connected-agents/__tests__/components.test.tsx`).
+- **Merged:** #1077 (step 7.10, revoke by `deviceId` and the sheet), #1088, #1089 (the sheet's states and title),
+  #1103 (fb-5, wired into the services), #1061 (the copy test).
+- **Missing:** as L4.
+- **Status:** Not run.
+
+### L14. The 4-hour tail, measured
+
+- **Claim:** an already-minted leaf keeps working up to 4 hours after Revoke, in `open` rooms only for reads and
+  writes (Overview row; §3.9; §7.17 "the long-running run of 4 hours or more"; step 0.1(e)).
+- **Preconditions:** L13 started; the leaves minted before Revoke kept by the tester.
+- **Needs from the lab lane:** the lab up for at least 4 hours after Revoke; synced clocks.
+- **Steps:** with the kept leaf, read and write the `open` room every 15 minutes (the interval is this sheet's
+  choice) until refused; try a read and write in the `attributed` room at the same times.
+- **Evidence:** the leaf's mint time and its stated expiry if the answer carries one; the Revoke confirmation time;
+  each probe's time and result; the first refusal's time and code; the measured tail (first refusal minus Revoke).
+  The plan says this is recorded, not a CI step (§8.2).
+- **Merged:** as L13.
+- **Missing:** as L4.
+- **Status:** Not run.
+
+### L15. Delete memory
+
+- **Claim:** a memory holding only items is never deleted without the confirmation; the agents named are those whose
+  `act` names the id; the count warning shows above the configured count; it needs no wipe and no room (§7.16
+  acceptance; the P1 part of the Overview's "Creating, deleting and wiping a memory" row; step 0.1(p)(6)).
+- **Preconditions:** a connected agent bound to the memory, for the named-agents part.
+- **Needs from the lab lane:** a memory with items and no agent; one bound to agent host A.
+- **Steps:** open Your memories; delete the unbound memory; then the bound one, and cancel once before confirming.
+- **Evidence:** screenshots beside `57-memories-list.png` and `23-delete-memory.png` (kit `21-delete-memory.svg`); the
+  item count Keyring showed against `vta/memory/list/0.3` (`includeValues: false`); the `vta/contexts/delete` request,
+  with `force` only after the confirmation; the entry's `acl/list` read-back after the delete. CI part: the jest of
+  #1090 and #1112.
+- **Merged:** #1090 (step 7.16, the logic), #1112 (the views), #1103 (fb-5, wired), #1122 (R1, the `AgentMemories`
+  route), #1068 (the memory count), #1034 ((p)(6) measured).
+- **Missing:** the unbound case can run once P0 runs; the named-agents case needs a paired agent (the fork's open pull
+  requests).
+- **Status:** Not run.
+
+### L16. A credential given to an agent's memory (step 7.23)
+
+- **Claim:** a credential given to an agent's memory carries only the consented fields, leaves `act` unchanged and is
+  removed when revoked (Overview row; §3.15; §7.23).
+- **The brief:** [`2026-11-29-agent-connect-7.23.md`](../briefs/2026-11-29-agent-connect-7.23.md), written before
+  any code. Its K23-0 measures 0.1(r), (s) and a new (t) on this lab first, and its rulings 1 to 10 decide what this
+  row can show. Under ruling 1's interim only a credential the VTA's vault holds and can present can be given.
+- **Preconditions:** K23-0 recorded in the rung's README (0.1(r), (s), (t)); the brief's parts merged; agent host A
+  connected with at least one memory.
+- **Needs from the lab lane:** a physical phone (the biometric decision, §8.4); in the owner's vault, a credential
+  `vault/credentials/present/0.1` can serve (an SD-JWT-VC, or a community card the phone filed there, both with a
+  subject key the VTA holds) that the lab can revoke; a second memory not on A's entry.
+- **Steps:** give the credential to A's memory from the card ("Give to an agent") and from A's details ("Add a
+  credential"), ticking fewer fields than the credential has where it allows it; have A read the item; have A try to
+  read the item's key in the second memory; revoke the credential at its issuer; open A's details.
+- **Evidence:** `act` read back (`acl/list` 0.4) before and after each give; the `present` request and its
+  `disclosed`; the item under `credential/<id>` read back with `vta/memory/get/0.2`, holding only the consented
+  fields, and its size in bytes; A's read of it, and its read of the second memory refused (`contextForbidden`); after
+  the revocation, the item as Keyring's marker and the chat line, with times; screenshots beside canvas
+  `41-credential-give.png` to `47-revoked-credential-chat.png` (kit `24-give-credential.svg` to
+  `26-credential-in-memory.svg`, words only, D41).
+- **Merged:** none.
+- **Missing:** every part of the brief (K23-0 to K23-f, U23-0 to U23-c, C23-a); 0.1(r) and (s) are not measured.
+- **Status:** Not run.
+
+### L17. A second agent host passes the conformance suite (step 7.24)
+
+- **Claim:** a second agent host passes the conformance suite the first passes; the core imports no vendor library
+  (Overview row; §3.18; §7.24, test `agent-connect-p1-conformance`).
+- **Needs from the lab lane:** a generic MCP client host with inbox polling, beside agent host A.
+- **Evidence:** the suite's results on both hosts (pairing, chat in and out, a non-owner message dropped, a memory
+  refused outside the bound set, revoke refused on the next call), with versions.
+- **Merged:** none.
+- **Missing:** step 7.24 (PR 24, in the plugin repository) has no pull request.
+- **Status:** Not run.
+
+### L18. The fr and pt-br fixed reply read by native readers
+
+- **Claim:** the fr and pt-br fixed-reply wording has been read and approved by a native reader of each language;
+  the plugin is not released without it (Overview row; §3.13; §7.15; D16).
+- **Not a lab step:** a release gate, by hand. Alberto arranges the readers (backlog 3, ruling 2). Every fr and pt-br
+  string stays PROPOSED until they have read it.
+- **Evidence:** in `connected-agents/vectors/others-reply.json`, each `source` for fr and pt-br changed from
+  `PROPOSED` to `{ "reviewed": "<date>" }`, set only on Alberto's word (backlog 3's proposal; no reader names in the
+  public repository); the release gate failing before and passing after.
+- **Merged:** #1169 (the vectors with `source`), #1123.
+- **Missing:** the gate's room conditions, fb-P1h (#1167); the plugin's gate in RM4 (no pull request); the readers.
+- **Status:** Not done.
+
+### L19. The P1 screens walked and screenshotted, as step 10a does
+
+- **Claim:** the screens of §6 marked P1 are walked and screenshotted as step 10a does (§7.17; §7.11; §8.6).
+- **Preconditions:** L1 to L10 reachable on an emulator and a simulator.
+- **Needs from the lab lane:** the lab stack up, the phone linked to a lab VTA it administers.
+- **Screens (§6 "Screens by tier", P1):** the "Answers other people" line of kit 06 and 11 and "Mention it as" of 11;
+  07, 08, 12 to 16 and 21; the identity sheet of §3.16. Canvas frames: `12-agent-list.png`,
+  `13-agent-list-states.png`, `14-agent-sheet.png`, `15-answers-on.png`, `16-agent-details.png`,
+  `23-delete-memory.png`, `31-room-mention.png` to `40-other-agent-unknown.png`, `57-memories-list.png`. HCP:
+  `53-hcp-what-it-saw.png`.
+- **Evidence:** a dated companion of pairs (screenshot, canvas frame, kit mockup, platform, app and plan commit); each
+  difference with a disposition: fixed, mockup updated, or accepted.
+- **Merged:** #1081 and #1094 (the screen catalogue), #1145 (the 7.11 walk, written and not yet run; P0 states), #1133,
+  #1137, #1165, #1166 (the P1 views and their catalogue states).
+- **Missing:** the wiring of the P1 views and B3-Z, as L1 and L10; P1 states in the walk script. #1164 (open) reports
+  7.11's first walks: two of six reached, three app defects.
+- **Status:** Not run.
+
+### L20 to L25. The HCP rows (§7.17 "HCP rows"; §7.29; Overview row [P1 HCP])
+
+Common to all six:
+
+- **Preconditions:** the `hcp` VTA; `ToggleEnableHcp` on; the base rows L1 to L15 working.
+- **CI part:** §7.29 asks for C13, B9 and C7's P1 part green. C7's P1 part is #1170 (jest for C4 and C5). C13 and B9
+  have no pull request.
+- **Merged for the HCP lane:** #1091 (C0), #1093 (C2, C3, C6), #1125 (the revoke notice by our grant), #1105 (C4,
+  "What my agent saw"), #1106 (C5, "Answers on"), #1107 (Off is final on an HCP agent), #1108 (C10, the access-token
+  seam only), #1170 (C7). #1130 (aligning track C with VTI's `hcp.md`) is open.
+- **Open questions that block parts:** §11 Q9 (C10), Q10 and Q11 (C12).
+
+| Row | Claim (§7.17, §7.29) | Evidence to record | Missing | Status |
+|---|---|---|---|---|
+| L20 | An agent added to a room with onward sharing elected, as a separate act, never pre-selected and not tied to persistence | the add flow's screenshots; the grant read back with its sharing term | C11 (no pull request); VTI V1 | Not run |
+| L21 | A share reported and shown in "What my agent saw" | the `shares/report` call; the audit read; screenshot beside `53-hcp-what-it-saw.png` | plugin B8 (no pull request); VTI V1 | Not run |
+| L22 | The "Answers on" directive applied by the plugin, in code | the `directives/set` call; the plugin's hook applying it on a non-owner mention | plugin B8 (no pull request) | Not run |
+| L23 | Delete memory withdrawing entries | `entries/withdraw` calls; a later `entries/get` | C10 beyond the seam (#1108 sends nothing without a token); §11 Q9 | Not run |
+| L24 | The same operation over HTTP parity returns the same result | the two answers side by side | VTI A10; plugin B5 and B7 (no pull request) | Not run |
+| L25 | With the flags off, the P1 run is unchanged | L1 to L19 re-run with `ToggleEnableHcp` off and the base VTA | everything L1 to L19 miss | Not run |
+
+## Recorded validations (not the exit)
+
+These are not part of the P1 exit (§7.17 "Fallback"; D18; §8.3). They are done when their operators allow, with no
+live action by us before that.
+
+- **V1. The VTA Farm pass of the delivery cases in rooms** (§7.17; §8.3; the Overview's "[Recorded validation, not a
+  P0 row]"). Live and offline delivery, a sender that is an account, and the happy path in a room, once, after the
+  lab is green. The Farm's mediator is `mediator.ic3.dev` (§2.5). Check the image versions first (§8.3). The refusal
+  cases and the community setting are not run on a Farm mediator we do not control; the community setting needs
+  "Full Stack" mode (§8.3). Not run.
+- **V2. The wallet mailbox host** (§2.5, step 0.1(q)): the delivery cases only, after the operators of
+  `keyring-push-gateway-infra` approve. Not run.
+
+## What blocks the exit today
+
+1. **The P0 exit has not run** (§7.12). P1 builds on it. The 7.11 walk is in progress (#1164, open).
+2. **No plugin code is merged.** The fork's 13 pull requests are open, and the plugin's P1 parts RM1 to RM6 have no
+   pull request. Every lab row needs a paired agent.
+3. **Keyring's P1 rooms logic is not merged:** fb-P1c to fb-P1h (#1167, open) and the key-scope seam it needs (#1174,
+   open).
+4. **The P1 views are unreachable.** T1 to T4 (#1133, #1166, #1137, #1165) are views only; their container wiring has
+   no pull request.
+5. **The P1 switch cannot be turned on in a build:** B3-Z, its Developer row, has no pull request.
+6. **Rulings:** backlog 3's B2 (how the owner hears of a mention; holds T5 and RM4's report) and Section C ruling 3
+   (shipping "Answers other people" On with the hook alone; holds RM5).
+7. **Steps not started:** 7.23 (L16; its brief is written, no code) and 7.24 (L17), and the measurements 0.1(m), (n), (r), (s), (g) and the room
+   part of (e).
+8. **Lab gaps:** no script creates rooms at a named tier or writes the `agents` member; the community stack's mediator
+   is not the mailbox configuration; #1168 (https hosts for a phone's build) is open.
+9. **Upstream, by design not blocking:** layer 2 of the identity sheet for another party's agent waits on VTI-Q38
+   (L10 runs on the fallback); mention enforcement is VTI's (§10 item 3).
+10. **The release gate:** the fr and pt-br readers (L18).
+11. **HCP rows:** C11, C12, C13, D5, the plugin's B5 and B7 to B9 (no pull requests), VTI's V1, and §11 Q9 to Q11. Under
+    §7.29's fallback, P1's exit can stand on its own rows with the flags off.
