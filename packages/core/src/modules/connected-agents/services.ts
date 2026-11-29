@@ -41,6 +41,13 @@ import { AgentConnectionStore, KeyedLockoutStore, KeyedSpentRequestStore } from 
 import type { AgentConnection } from './types'
 import type { VdcSignPort } from './vdc'
 import { reissueDueGrants } from './vdcReissue'
+// Step 7.23 (the credentials' block at the end of this file).
+import { TypedArrayEncoder } from '@credo-ts/core'
+import { VAULT_GET_02 } from '../trust-tasks/module/vtiCardVault'
+import { isAgentRoomsEnabled } from './agentRoomsFlag'
+import { credentialFactsOf, giveCredential, type GiveOutcome, type GivePorts } from './credentials/give'
+import { GivenCredentialStore, type GiveInput, type GivenCredentialPort } from './credentials/givenStore'
+import { readAgentEntry } from './entryRead'
 
 /** The part of `vtaAgent` these services use. */
 export interface VtaSession {
@@ -296,5 +303,70 @@ export function connectedAgentsServices(
       },
       onState
     )
+  }
+}
+
+// ─── Step 7.23: giving a credential to an agent's memory (the brief's K23-c) ────────────────────────────────────────
+// Its own block, behind the P1 switch as the rooms ports are (ruling 9's interim: `isAgentRoomsEnabled()`), so a merge
+// with the P0 side's edits to this file stays line-disjoint.
+
+/** The ports the give takes, over the administered VTA's signed-in session. */
+export function credentialGivePorts(
+  agent: Agent,
+  vtaDid: string,
+  session: VtaSession,
+  deps: {
+    connections: Pick<AgentConnectionStore, 'get'>
+    access: Pick<AgentAccessPort, 'findAgentEntries'>
+    given?: GivenCredentialPort
+    clock?: () => number
+  }
+): GivePorts {
+  const on = <T>(use: (client: VtaClient) => Promise<T>) => session.withAgentSession(agent, vtaDid, use)
+  return {
+    clock: deps.clock ?? Date.now,
+    connections: deps.connections,
+    readEntry: (record) => readAgentEntry(deps.access, record),
+    vta: {
+      presentCredential: (request) => on((c) => c.presentCredential(request)),
+      memoryGet: (item) => on((c) => c.memoryGet(item)),
+      memoryPut: (item) => on((c) => c.memoryPut(item)),
+    },
+    describe: async (credentialId) =>
+      credentialFactsOf(
+        await on((c) =>
+          c.task(
+            // version-pinned: present/0.1 is served from vta 0.87.2, which serves vault/credentials/get only at 0.2
+            VAULT_GET_02,
+            { id: credentialId },
+            undefined,
+            {},
+            undefined,
+            { waitForConsent: false }
+          )
+        )
+      ),
+    nonce: async () => TypedArrayEncoder.toBase64Url(agent.kms.randomBytes({ length: 16 })),
+    given: deps.given ?? new GivenCredentialStore(agent),
+    isHeld: (error) => consentPendingOf(error) !== undefined,
+    log: (line) => agent.config?.logger?.warn(line),
+  }
+}
+
+/** The P1 switch is off: nothing of step 7.23 runs. */
+export class AgentCredentialsOffError extends Error {
+  public constructor() {
+    super('giving a credential is off: agent connect P1 is not on')
+    this.name = 'AgentCredentialsOffError'
+  }
+}
+
+/** The give, as the hooks call it (K23-e). With the P1 switch off it sends nothing and throws. */
+export function credentialGiveService(ports: GivePorts) {
+  return {
+    give: (input: GiveInput): Promise<GiveOutcome> => {
+      if (!isAgentRoomsEnabled()) return Promise.reject(new AgentCredentialsOffError())
+      return giveCredential(ports, input)
+    },
   }
 }

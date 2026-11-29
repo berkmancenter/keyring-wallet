@@ -11,6 +11,11 @@ import { reconcileHcpApprovals } from '../hcp/reconcile'
 import { NOT_FINISHED_AFTER_MS } from '../pairing'
 import { revokeAgentConnection, type RevokeVta } from '../revoke'
 import { administratorSigner, connectedAgentsServices, revokeEntryPort, vtaPorts, type VtaSession } from '../services'
+// Step 7.23's give port (K23-c).
+import { VtiRefusal } from '../../trust-tasks/module/vtiAgent'
+import { setAgentConnectEnabled } from '../agentConnectFlag'
+import { setAgentRoomsEnabled } from '../agentRoomsFlag'
+import { AgentCredentialsOffError, credentialGivePorts, credentialGiveService } from '../services'
 import { AgentConnectionStore } from '../store'
 import { agentRecord, FIXTURE_NOW } from '../testing/fixtures'
 
@@ -652,5 +657,130 @@ describe('administratorSigner (§7.5): the phone signs as its administrator DID'
     const signer = administratorSigner(agent(), { getState: () => ({}) })
     expect(() => signer.did).toThrow(/no administrator key/)
     await expect(signer.sign({ a: 1 }, 'authentication')).rejects.toThrow(/no administrator key/)
+  })
+})
+
+// Step 7.23's give port (the brief's K23-c). The fake VTA answers `present` as the lab measured: a `did:key` subject
+// the VTA holds presents; any other subject is refused `malformedRequest` (VTI-45).
+describe('the give port (step 7.23, K23-c)', () => {
+  const CREDENTIAL = 'urn:uuid:membership-held'
+  const MEMORY = 'keyring-memory-educat1on'
+  const vaultCredential = (subject: string) => ({
+    format: 'ldp_vc',
+    credential: {
+      type: ['VerifiableCredential', 'MembershipCredential'],
+      issuer: 'did:webvh:issuer.example',
+      credentialSubject: { id: subject, givenName: 'Ada', memberOf: 'Example' },
+      proof: { cryptosuite: 'eddsa-jcs-2022' },
+    },
+  })
+  function giveSession(subject: string) {
+    const memory = new Map<string, { value: string; version: number }>()
+    return fakeSession('did:peer:2.admin', {
+      task: (type, payload) =>
+        type === 'https://trusttasks.org/spec/vault/credentials/get/0.2'
+          ? vaultCredential(subject)
+          : (() => {
+              throw new Error(`unexpected task ${String(type)} ${JSON.stringify(payload)}`)
+            })(),
+      presentCredential: (request) => {
+        if (!subject.startsWith('did:key:'))
+          throw new VtiRefusal('vault/credentials/present:malformedRequest', 'consent dataSubject not a did:key')
+        const r = request as { audience: string; nonce: string }
+        return {
+          presentation: {
+            verifiableCredential: [{ credentialSubject: { id: subject, givenName: 'Ada', memberOf: 'Example' } }],
+            proof: { domain: r.audience, challenge: r.nonce },
+          },
+          disclosed: ['givenName', 'memberOf'],
+        }
+      },
+      memoryGet: (item) => memory.get((item as { key: string }).key),
+      memoryPut: (item) => {
+        const { key, value } = item as { key: string; value: string }
+        memory.set(key, { value, version: 1 })
+        return { version: 1 }
+      },
+      findAgentEntries: () => ({
+        complete: true,
+        matches: [
+          {
+            deviceId: 'device-notes-helper',
+            entry: { subject: 'did:key:z6MkNotesHelperFixture', act: { stated: 'contexts', contexts: [MEMORY] } },
+          },
+        ],
+      }),
+    })
+  }
+
+  async function portsFor(subject: string) {
+    const { session, calls } = giveSession(subject)
+    const a = agent()
+    const connections = new AgentConnectionStore(a)
+    await connections.put(agentRecord())
+    const access = vtaPorts(a, VTA, session).access
+    const ports = credentialGivePorts(a, VTA, session, { connections, access, clock: () => FIXTURE_NOW })
+    return { ports, calls }
+  }
+
+  const input = {
+    credentialId: CREDENTIAL,
+    agentId: 'did:key:z6MkNotesHelperFixture',
+    memoryId: MEMORY,
+    claims: ['givenName', 'memberOf'],
+    purpose: 'For booking travel',
+  }
+
+  afterEach(() => {
+    setAgentRoomsEnabled(false)
+    setAgentConnectEnabled(false)
+  })
+
+  it('gives through the session to the administered VTA: get, present, the key read, the put; no acl/ task', async () => {
+    setAgentConnectEnabled(true)
+    setAgentRoomsEnabled(true)
+    const { ports, calls } = await portsFor('did:key:z6MkSubjectTheVtaHolds')
+    await expect(credentialGiveService(ports).give(input)).resolves.toEqual({
+      result: 'given',
+      key: 'credential/urn%3Auuid%3Amembership-held',
+      storedAs: 'presentation',
+    })
+    const give = calls.filter((c) => c.method !== 'findAgentEntries')
+    expect(give.map((c) => `${c.method}@${c.vtaDid}`)).toEqual([
+      `task@${VTA}`,
+      `presentCredential@${VTA}`,
+      `memoryGet@${VTA}`,
+      `memoryPut@${VTA}`,
+    ])
+    // The vault's get is never waited on for consent; the nonce is 16 bytes, base64url.
+    expect(give[0].args[5]).toEqual({ waitForConsent: false })
+    expect((give[1].args[0] as { nonce: string }).nonce).toBe('BwcHBwcHBwcHBwcHBwcHBw')
+    expect(JSON.stringify(calls)).not.toMatch(/acl\/|grantApplication|narrowOrWidenCapabilities|revokeSubject/)
+  })
+
+  it('a persona subject is refused malformedRequest, never a retry (VTI-45)', async () => {
+    setAgentConnectEnabled(true)
+    setAgentRoomsEnabled(true)
+    const { ports, calls } = await portsFor('did:webvh:persona.example:ada')
+    await expect(credentialGiveService(ports).give(input)).resolves.toEqual({
+      result: 'refused',
+      code: 'malformedRequest',
+    })
+    expect(calls.map((c) => c.method)).not.toContain('memoryPut')
+  })
+
+  it('with the P1 switch off, the give sends nothing and throws', async () => {
+    setAgentConnectEnabled(true)
+    const { ports, calls } = await portsFor('did:key:z6MkSubjectTheVtaHolds')
+    await expect(credentialGiveService(ports).give(input)).rejects.toBeInstanceOf(AgentCredentialsOffError)
+    expect(calls).toEqual([])
+  })
+
+  it('control: with the switch on, the same give is sent', async () => {
+    setAgentConnectEnabled(true)
+    setAgentRoomsEnabled(true)
+    const { ports, calls } = await portsFor('did:key:z6MkSubjectTheVtaHolds')
+    await credentialGiveService(ports).give(input)
+    expect(calls.length).toBeGreaterThan(0)
   })
 })
