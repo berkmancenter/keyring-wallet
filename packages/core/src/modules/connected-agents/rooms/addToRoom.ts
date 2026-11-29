@@ -175,7 +175,8 @@ function listedCapabilities(entry: AccessEntry): string[] | undefined {
  * Whether the entry's keys are listed as exactly `keyId` (the brief's add rules: "keys as listed with exactly that
  * persona's signing key"): #1174's {@link keyScopeAllows} lets the key through, and {@link keyScopeListsExactly} (a
  * set compare) says nothing else is listed beside it. `keyScopeAllows` alone would pass `all` and a list naming
- * another key too.
+ * another key too. The exact match is the binding check (it implies `keyScopeAllows`); the work order names both, and
+ * `keyScopeAllows` keeps the VTA's own reading of the scope in the condition should the exact compare ever change.
  */
 const keysListedAs = (entry: AccessEntry, keyId: string) =>
   keyScopeAllows(entry.keys, keyId) && keyScopeListsExactly(entry.keys, [keyId])

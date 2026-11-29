@@ -88,8 +88,8 @@ export interface AgentAccessPort {
     capabilities?: readonly string[]
     /**
      * The key scope wanted, replacing the entry's wholesale: the key ids listed (the whole set; a room add, ruling 1,
-     * lists the persona's signing key), or `'none'`: `VtaClient`'s `AgentAccessChange.keys` (#1174), which every port
-     * writes (one `acl/update` 0.3 with `keys: { scope: 'listed', keys }`).
+     * lists the persona's signing key), or `'none'`: `VtaClient`'s `AgentAccessChange.keys` (#1174). A port must write
+     * it: `vtaPorts` sends it in the change's `acl/update` 0.3 as `keys: { scope: 'listed', keys }`.
      */
     keys?: readonly string[] | 'none'
     expiresAt?: string

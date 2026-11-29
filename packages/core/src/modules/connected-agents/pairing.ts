@@ -359,6 +359,10 @@ const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.l
  * unknown scope, a listed scope with no ids (malformed), and one naming any other key, alone (another persona's, or
  * another key of this persona) or beside the persona's. With no `personaKeyId`, only `none` is kept.
  *
+ * The rule holds on every rotation check, the first pairing's included, where no room add has run yet: the listed set
+ * is accepted there too. It cannot reach further: the persona's key signs only with its context in `act` (#1174's
+ * reach note), which only a room add writes, and `act` is held to the grant's contexts exactly below.
+ *
  * The set compare is `keyScopeListsExactly`'s, written out here so this pure module does not import `VtaClient`.
  */
 function keysKept(keys: ListedEntry['keys'], personaKeyId: string | undefined): boolean {

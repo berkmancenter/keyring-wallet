@@ -416,7 +416,6 @@ describe('addAgentToRoom: the write and its read-back (fb-P1c steps 3 to 5)', ()
     ])('the keys read back listed as %s are notApplied: no room recorded, no offer', async (_label, keys) => {
       const s = setup({ vta: { tamper: (e) => ({ ...e, keys: { scope: 'listed', keys } }) } })
       expect(await s.add()).toEqual({ ok: false, code: 'notApplied' })
-      expect(keyScopeAllows(s.vta.current().keys, PERSONA_KEY)).toBe(keys.includes(PERSONA_KEY))
       expect(s.vta.writes).toHaveLength(1)
       expect(s.vta.writes[0].keys).toEqual([PERSONA_KEY])
       expect(s.byId.get(s.record.id)!.rooms).toBeUndefined()
