@@ -89,11 +89,16 @@ describe('ChangeMemoriesView', () => {
     expect(props.confirm).not.toHaveBeenCalled()
   })
 
-  it('says when the VTA did not make the change, and keeps the question open', async () => {
-    const { tree } = view({ onNarrow: jest.fn(async () => ({ ok: false as const, code: 'vta-unreachable' })) })
+  it('says when the VTA did not make the change, with the line the caller gives, and keeps the question open', async () => {
+    const onNarrow = jest.fn(async () => ({
+      ok: false as const,
+      code: 'unreachable',
+      line: { key: 'ActionNotConfirmed' as const },
+    }))
+    const { tree } = view({ onNarrow })
     fireEvent.press(rowFor(tree, 'Healthcare'))
     fireEvent.press(tree.getByTestId(id('ChangeMemoriesYes')))
-    await waitFor(() => expect(tree.getByTestId(id('ChangeMemoriesFailed'))).toBeTruthy())
+    await waitFor(() => expect(tree.getByTestId(id('ChangeMemoriesLine'))).toBeTruthy())
     expect(tree.getByTestId(id('ChangeMemoriesSheet'))).toBeTruthy()
   })
 

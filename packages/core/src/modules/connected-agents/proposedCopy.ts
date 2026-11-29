@@ -12,7 +12,6 @@
  * @module connected-agents/proposedCopy
  */
 export const PROPOSED_COPY: Readonly<Record<string, string>> = {
-  MemoryChangeFailed: 'seam gap: a widen or narrow the VTA did not make',
   MemoriesTitle: 'backlog (memories list heading, step 7.16): no words in the plan',
   DeleteMemoryBodyNoAgents_one: 'backlog (step 7.16): the delete body when no agent is bound',
   DeleteMemoryBodyNoAgents_other: 'backlog (step 7.16): as above',
