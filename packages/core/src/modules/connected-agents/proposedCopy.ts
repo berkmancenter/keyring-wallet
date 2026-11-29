@@ -58,7 +58,87 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   OpenMyVta: 'the 7.11 walk, findings 3 and 8: the one way on from either',
   WhatItSawNotTold:
     'WO-24 (7.29 C4, #1171): What it saw, a revoke notice not shown delivered (HCP 6.2.3, data.outcome abandoned)',
+  // Step 7.23, give a credential (the 7.23 brief, U23-0). Ruling 7: the words §6 does not cover.
+  CredentialExpiredRemoved: '7.23 ruling 7: a given credential that expired, its item marked (ruling 4)',
+  WholeCredentialShared:
+    '7.23 rulings 2 and 7: a credential the VTA can present only whole, every row ticked and fixed (interim (a))',
+  CredentialChanged: '7.23 rulings 6 and 7: an item something other than Keyring rewrote (interim (a))',
+  CredentialTooLarge: '7.23 ruling 7: too large for a memory even as its claims alone (K23-b, tooLarge)',
+  CredentialNotPresentable: '7.23 ruling 7: the VTA cannot present it now (notPresentable)',
+  CredentialUnreachable: '7.23 ruling 7: the VTA unreachable at the give; offered again (unreachable)',
+  CredentialAgentNotActive:
+    '7.23 ruling 7: an agent not active (notActive). Not "extend it": §6 offers an expired agent Connect again, not Extend',
+  // Step 7.23: the rest of the give's outcome lines (U23-b: each GiveOutcome has its own line, no generic failure).
+  CredentialFormatUnsupported: '7.23 (U23-b): the VTA presents no credential of this format (formatUnsupported)',
+  CredentialClaimNotHeld: '7.23 (U23-b): a ticked claim the credential does not carry (claimNotHeld)',
+  CredentialWouldOverDisclose: '7.23 (U23-b): the credential cannot leave out a claim not ticked (wouldOverDisclose)',
+  CredentialNotFound: '7.23 (U23-b): the vault does not hold it, or not with a subject key Keyring may use (notFound)',
+  CredentialMemoryNotHeld: '7.23 (U23-b): a memory the entry does not hold yet, or not a given memory (notBound)',
+  CredentialKeyTaken: "7.23 (U23-b): the item's key holds something Keyring did not write; left (keyTaken)",
+  CredentialHeldForApproval: '7.23 (U23-b): the VTA held the present for approval, never "Try again" (heldForApproval)',
+  CredentialGiven: '7.23 (U23-b): the give done; §6 words no outcome line (given, presentation)',
+  CredentialGivenClaimsOnly: '7.23 (U23-b): the give done as the claims alone, over 64 KiB (given, claimsOnly)',
+  // Step 7.23: forms §6's credential copy needs and does not word.
+  ShareTheseBodyNoDate:
+    '7.23 (U23-b): the approval body of a credential with no end date; §6 words only "until <date>"',
+  FieldList: '7.23 (U23-b): "<fields>" in the approval body, the last two joined',
+  CredentialIssuedBy: '7.23 ruling 2: the issuer above the rows, not a field to pick',
+  CredentialValid: '7.23 (U23-c): a valid item with no end date; §6 words only "Valid until <date>"',
+  SentByKeyring: "7.23 ruling 5 (U23-c): the Keyring mark on the chat line, said aloud; not the owner's bubble",
 }
+
+/**
+ * The step 7.23 keys ("Give a credential", the 7.23 brief's U23-0), settled and proposed. Every French and Portuguese
+ * string among them is PROPOSED (backlog 3's rule, Alberto 11-28): the release gate stays closed until native readers
+ * have read them. Kept as a list so a test can hold the three languages to the same keys and the copy rules.
+ */
+export const CREDENTIAL_COPY_KEYS: readonly string[] = [
+  'GiveToAnAgent',
+  'GivePickTitle',
+  'GivePickAgent',
+  'KeepItIn',
+  'CanUseOnlyMemories',
+  'AgentHasNoMemory',
+  'AddACredential',
+  'PickCredentialFor',
+  'NoCredentialsToGive',
+  'GiveCredentialTitle',
+  'GiveCredentialBody',
+  'CredentialIssuedBy',
+  'WholeCredentialShared',
+  'WhatItsFor',
+  'WhatItsForHint',
+  'ShareTheseTitle',
+  'ShareTheseBody',
+  'ShareTheseBodyNoDate',
+  'FieldList',
+  'SeesOnlyTheseFields',
+  'Share',
+  'NotNow',
+  'CredentialGiven',
+  'CredentialGivenClaimsOnly',
+  'CredentialNotPresentable',
+  'CredentialFormatUnsupported',
+  'CredentialClaimNotHeld',
+  'CredentialWouldOverDisclose',
+  'CredentialNotFound',
+  'CredentialTooLarge',
+  'CredentialAgentNotActive',
+  'CredentialMemoryNotHeld',
+  'CredentialKeyTaken',
+  'CredentialUnreachable',
+  'CredentialHeldForApproval',
+  'MemoryCredentials',
+  'CredentialValidUntil',
+  'CredentialValid',
+  'CredentialRevokedRemoved',
+  'CredentialExpiredRemoved',
+  'CredentialChanged',
+  'OtherThingsItRemembers',
+  'NoCredentialsInMemory',
+  'CredentialRevokedChat',
+  'SentByKeyring',
+]
 
 /**
  * Strings that are a §6 string with its room sentence left out, by the plan's own rule for P0 ("The no-room form":
