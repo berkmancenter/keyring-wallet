@@ -3,8 +3,10 @@
 Each step of [`docs/plans/agent-connect-plan.md`](../plans/agent-connect-plan.md) (§7) with its owner, its state and
 the pull requests that carry it. Kept by hand: it is a snapshot, not a live view.
 
-**As of 2026-11-28, about 18:20 PST.** All times are Pacific (PST, UTC-8). First drafted 2026-11-28 at 08:25 PST;
-Keyring's corrections of 17:15 PST applied; every row then refreshed from GitHub.
+**As of 2026-11-28, about 18:50 PST.** All times are Pacific (PST, UTC-8). First drafted 2026-11-28 at 08:25 PST;
+Keyring's corrections of 17:15 PST applied; every row then refreshed from GitHub at 18:20 PST. Keyring's review of
+this ledger (18:35 PST) corrected its rows, and those rows, the merges and the open PRs' reviews were read again at
+18:50 PST.
 
 ## Sources
 
@@ -15,13 +17,14 @@ Keyring's corrections of 17:15 PST applied; every row then refreshed from GitHub
   - backlog 1: `docs/agent-connect-backlog-1` (fb-1 to fb-5, HCP parts 1 to 5, U1 to U5);
   - backlog 2: `docs/agent-connect-backlog-2` (fb-W1, fb-C1 to fb-C5, R1 to R5, plugin P1 to P6);
   - backlog 3: `docs/agent-connect-backlog-3` at `7db740218` (fb-P1a to fb-P1h, B3-0, B3-Z, T1 to T5, RM1 to RM6).
-- **Merged:** pull requests merged into `feat/agent-connect`, from GitHub. The tip is `72d576fb1` (#1168), merged
-  11-28 18:06 PST.
-- **Open PRs:** read live between 18:10 and 18:20 PST on 11-28, with their latest formal review. No open PR has a
+- **Merged:** pull requests merged into `feat/agent-connect`, from GitHub. The tip is `d12c5bf16` (#1172), merged
+  11-28 18:20 PST.
+- **Open PRs:** read live between 18:10 and 18:20 PST on 11-28, and again at 18:50 PST, with their latest formal
+  review. No open PR has a
   GitHub review decision; the review lane's verdicts are in its review bodies ("CLEARED at", "NOT CLEARED at", "OUT OF
   SCOPE at").
 - **Plugin:** the pull requests on Keyring's plugin fork, `albertoleon7794/vta-agent-memory`, read live at the same
-  time.
+  times.
 - **Owners:** as agreed on 11-28, with the owners Keyring settled at 17:15 PST:
   - **Keyring** owns P0 end to end, including 7.28: the chat chain, fb-C5, the plugin, the 7.11 walk and the 7.12
     proof. It also owns fb-P1a and fb-P1b, and 7.24 with the plugin.
@@ -63,8 +66,8 @@ Keyring's corrections of 17:15 PST applied; every row then refreshed from GitHub
 | 7.3 | Step 4: VDC | Keyring | merged to feat | #1037; #1098 (fb-3, re-issue policy, inferred) | fb-3 cites §3.4, the re-issue rules in 7.3's acceptance. Tests: #1148 (the VDC grant and acceptance vectors), #1160 (`verifyVdcPair` reads them). |
 | 7.4 | Step 3: VTA client additions | Keyring | merged to feat | #1036 | |
 | 7.5 | Step 2: pairing carriage | Keyring | merged to feat | #1049 | `deviceEnrol` against draft #1386, behind a seam, plus the fallback. Test #1050. Docs #1048. |
-| 7.6 | Step 10: plugin, pairing and chat | Keyring | in a PR (open), on the plugin fork | Fork PRs, not in this repository. Merged into the fork's `integration/agent-connect` (11-28, 18:07 to 18:09 PST): fork #1 (pair registers the agent and proves every memory), #2 (pair refuses a VTA with no mediator), #3 (accept the introduction only from the entry's granter), #4 (the core of the agent's mediator session). Open: fork #5 (P1, signed envelope), #6 (P2, inbox), #7 (serve owns the mediator session, draft), #9 (P3, VDC grant check), #10 (P4, `deviceEnrol`), #11 (P5, channel, draft), #12 (P6, inbox and status, draft), #13 (serve rebuilds a dead session, draft) | Of the 13 fork PRs Keyring reported at 17:15 PST, all reworked after review, 4 have since merged and 9 are open. Fork #8 is a test PR (draft: a fake Keyring and mediator, and a lab tool for 7.12). Docs #1066. Shared control-message vectors #1074. |
-| 7.7 | Step 5: store, list and connect screens, the agent as a contact | Keyring | merged to feat | #1061, #1071, #1072, #1079, #1080, #1065, #1068, #1070, #1073, #1082; #1084 (inferred); #1097 fb-2 (inferred); #1103 fb-5 (inferred); #1119 fb-W1 (inferred); #1101 U5 (backlog 1 cites §7.7); #1143 and its repair #1161 (a connect with no memory, inferred); #1173 (7.11 findings 3 and 8: the screens say what is missing, inferred) | Everything sits behind the developer switch, which is absent from store builds (#1131). Docs #1060, #1086. |
+| 7.6 | Step 10: plugin, pairing and chat | Keyring | in a PR (open), on the plugin fork | Fork PRs, not in this repository. Merged into the fork's `integration/agent-connect` (11-28, 18:07 to 18:35 PST): fork #1 (pair registers the agent and proves every memory), #2 (pair refuses a VTA with no mediator), #3 (accept the introduction only from the entry's granter), #4 (the core of the agent's mediator session), #5 (P1, signed envelope, 18:20 PST), #6 (P2, inbox, 18:21 PST), #9 (P3, VDC grant check, 18:27 PST), #10 (P4, `deviceEnrol`, 18:35 PST). Open: fork #7 (serve owns the mediator session, into `integration/agent-connect`), #11 (P5, channel, draft) and #12 (P6, inbox and status, draft), both based on `agent-connect/pr6c-serve-owner`, and #13 (serve rebuilds a dead session, draft, based on `agent-connect/p5-channel`) | Of the 13 fork PRs Keyring reported at 17:15 PST, all reworked after review, 8 have since merged and 5 are open (Keyring's review counted 7 and 6 at 18:35 PST, just before #10 merged). Fork #8 is a test PR (draft, based on `agent-connect/pr6c-serve-owner`: a fake Keyring and mediator, and a lab tool for 7.12). Docs #1066. Shared control-message vectors #1074. |
+| 7.7 | Step 5: store, list and connect screens, the agent as a contact | Keyring | in a PR (open) | Merged: #1061, #1071, #1072, #1079, #1080, #1065, #1068, #1070, #1073, #1082; #1084 (inferred); #1097 fb-2 (inferred); #1103 fb-5 (inferred); #1119 fb-W1 (inferred); #1101 U5 (backlog 1 cites §7.7); #1143 and its repair #1161 (a connect with no memory, inferred); #1173 (7.11 findings 3 and 8: the screens say what is missing, inferred). Open: #1179 (a persona list that could not be read says so, never that the phone has none, inferred) | #1179 follows #1173's finding 8, the connect form's no-persona view, so it is mapped here like #1173. Its latest review is "CLEARED" (11-28 18:43 PST). Everything sits behind the developer switch, which is absent from store builds (#1131). Docs #1060, #1086. |
 | 7.8 | Step 5a: My Agent tab opens on the AI agents; "My VTA" under Settings | Keyring | merged to feat | #1122 (R2, with R1); #1173 (the My Agent tab with no VTA linked, inferred) | |
 | 7.9 | Step 6: one-to-one chat | Keyring | merged to feat | #1149 (fb-C1, the carrier and K_c, replacing #1117), #1116 (fb-C2), #1152 (fb-C3 and fb-C4, replacing #1121), #1159 (fb-C5, the chat mount), #1158 (R3 chat views and R4 developer switches, replacing #1126 and #1157), #1141 (the Q7 option 3 introduction signer) and its fix #1156, #1113 (chat-wait words, inferred) | The introduction has no sender yet, on purpose (Keyring, 11-28). #1117, #1126 and #1157 were closed unmerged. GitHub shows #1121 as merged at the same minute as #1152, because #1152 carried its commits. #1118, the settled send, is the base #1149 sends on. Tests: #1142 (introduction vectors). Docs #1162 (the chat's own gate is redundant under the root's). R4 is a release-gate item for 7.7 and 7.9 together. |
 | 7.10 | Step 9: revoke | Keyring | merged to feat | #1077, #1089; wired in #1103 (fb-5); routed in #1122 (R1); #1144 (each action's failure has its own line, #1122 obligation 1, inferred), #1151 (no agent action fails silently) | Test #1088. |
@@ -77,8 +80,8 @@ Keyring's corrections of 17:15 PST applied; every row then refreshed from GitHub
 
 | Step | Title | Owner | State | PRs | Notes |
 |---|---|---|---|---|---|
-| 7.13 | Step 7: add an agent to a room | Keyring (fb-P1a, fb-P1b); Brendan's side (fb-P1c on, T1, T2, B3-Z) | in a PR (open) | Merged: #1123 (B3-0, the P1 words and the rooms switch), #1124 (B3-0b room words, inferred), #1149 (fb-P1a, with fb-C1; inferred to 7.13: the brief gives no step), #1155 (fb-P1b, inferred likewise), #1133 (T1 views), #1166 (T2 views, 7.13 and 7.14). Open: #1167 (fb-P1c, and fb-P1h, inferred), #1174 (the listed key scope in `VtaClient`, the seam fb-P1c needs, inferred), #1177 (B3-Z, the developer switch row "Agents in rooms (P1)", draft) | B3-0 and B3-Z are shared by 7.13 and 7.14. #1167's latest review: "NOT CLEARED", only for conflicts with the feat tip (11-28 18:00 PST, a seam watch). #1174's: "NOT CLEARED", an empty `keyIds` can read as a match (18:00 PST). |
-| 7.14 | Step 8: mentions, mark, member list, agent sheet, "Answers other people" | Brendan's side | in a PR (open) | Merged: #1169 (fb-P1f, with fb-P1g), #1166 (T2 views), #1137 (T3 views), #1165 (T4 views). Open: #1167 (fb-P1d, fb-P1e), #1176 (B2 = (a), the mention report message, and T5, its line in the agent chat), #1177 (B3-Z) | #1169 replaces #1132, which is still open as a draft ("NOT CLEARED", 11-27 21:38 PST). #1176 is a shared seam: its vector is the contract the plugin's RM4 sends to, so Keyring's review lane must clear it before it merges; no review yet. |
+| 7.13 | Step 7: add an agent to a room | Keyring (fb-P1a, fb-P1b); Brendan's side (fb-P1c on, T1, T2, B3-Z) | in a PR (open) | Merged: #1123 (B3-0, the P1 words and the rooms switch), #1124 (B3-0b room words, inferred), #1149 (fb-P1a, with fb-C1; inferred to 7.13: the brief gives no step), #1155 (fb-P1b, inferred likewise), #1133 (T1 views), #1166 (T2 views, 7.13 and 7.14). Open: #1167 (fb-P1c, and fb-P1h, inferred), #1174 (the listed key scope in `VtaClient`, the seam fb-P1c needs, inferred), #1177 (B3-Z, the developer switch row "Agents in rooms (P1)", draft) | B3-0 and B3-Z are shared by 7.13 and 7.14. #1167's latest review: "NOT CLEARED", only for conflicts with the feat tip (11-28 18:00 PST, a seam watch). #1174's: "CLEARED" at `3acb9bf15` (18:34 PST), which makes an empty key scope on either side never a match; it supersedes the "NOT CLEARED" of 18:00 PST. |
+| 7.14 | Step 8: mentions, mark, member list, agent sheet, "Answers other people" | Brendan's side | in a PR (open) | Merged: #1169 (fb-P1f, with fb-P1g), #1166 (T2 views), #1137 (T3 views), #1165 (T4 views). Open: #1167 (fb-P1d, fb-P1e), #1176 (B2 = (a), the mention report message, and T5, its line in the agent chat), #1177 (B3-Z) | #1169 replaces #1132, which is still open as a draft ("NOT CLEARED", 11-27 21:38 PST). #1176 is a shared seam: its vector is the contract the plugin's RM4 sends to, so Keyring's review lane must clear it before it merges. Its latest review is "CLEARED" (11-28 18:33 PST). |
 | 7.15 | Step 10b: plugin, rooms, mentions and "Answers other people" | Brendan's side | partly merged | Merged: #1169 (fb-P1g, "Keyring's side of 7.15"). Plugin RM1 to RM6: no PR on the fork | RM4 sends the mention report whose vector #1176 adds (open, under 7.14). The plugin's RM parts follow its P1 to P6 (7.6). |
 | 7.16 | Step 12: delete memory | Brendan's side (backlog 1 calls it "Brendan's 7.16"; the 11-28 agreement doesn't name it) | merged to feat | #1090 (logic), #1112 (U4 views); wired in #1103 (fb-5); routed in #1122 (R1) | Behind the developer switch. |
 | 7.17 | Step 13: P1 lab validation | Brendan's side | not started | none | This is the P1 exit. The P1 lab run sheet is in docs #1175 (open, draft). |
@@ -121,15 +124,15 @@ CLI and plugin) and D (the demo environment) are elsewhere and **not checked**.
 
 | Tier (plan's) | Steps | not started | in a PR (open) | partly merged | merged to feat | verified | % merged |
 |---|---|---|---|---|---|---|---|
-| P0, all (7.1 to 7.12, 7.27, 7.28) | 14 | 1 | 3 | 1 | 9 | 0 | **64%** |
-| P0, without the HCP increments | 12 | 1 | 2 | 0 | 9 | 0 | 75% |
+| P0, all (7.1 to 7.12, 7.27, 7.28) | 14 | 1 | 4 | 1 | 8 | 0 | **57%** |
+| P0, without the HCP increments | 12 | 1 | 3 | 0 | 8 | 0 | 67% |
 | P1, all (7.13 to 7.17, 7.23, 7.24, 7.29) | 8 | 3 | 2 | 2 | 1 | 0 | **13%** |
 | P1, without the HCP increment | 7 | 3 | 2 | 1 | 1 | 0 | 14% |
 | P2, all (7.18 to 7.22, 7.25, 7.26, 7.30) | 8 | 8 | 0 | 0 | 0 | 0 | **0%** |
 | HCP increments only (7.27 to 7.30) | 4 | 1 | 1 | 2 | 0 | 0 | **0%** |
 
 - "% merged" counts only steps in "merged to feat" (or "verified"). Partly merged steps count as not merged.
-- The P0 open steps are 7.6 (on the plugin fork), 7.11 (the walk's record) and 7.27. The P0 step not started is 7.12,
+- The P0 open steps are 7.6 (on the plugin fork), 7.7 (#1179), 7.11 (the walk's record) and 7.27. The P0 step not started is 7.12,
   the exit.
 
 ### Steps merged per day (PST)
@@ -144,11 +147,12 @@ A step counts on the day of the PR that completes it. Two rules give different d
 |---|---|---|
 | 11-25 | 0 (the plan itself, #958) | 0 |
 | 11-26 | 6: 7.1, 7.2, 7.3, 7.4, 7.5, 7.10 | 4: 7.1, 7.2, 7.4, 7.5 |
-| 11-27 | 3: 7.7 (#1082), 7.8 (#1122), 7.16 (#1112) | 2: 7.3 (#1098), 7.16 (#1122) |
-| 11-28, to 18:20 | 0 | 4: 7.7 (#1173), 7.8 (#1173), 7.9 (#1159), 7.10 (#1151) |
-| Total | 9 | 10 |
+| 11-27 | 2: 7.8 (#1122), 7.16 (#1112) | 2: 7.3 (#1098), 7.16 (#1122) |
+| 11-28, to 18:50 | 0 | 3: 7.8 (#1173), 7.9 (#1159), 7.10 (#1151) |
+| Total | 8 | 9 |
 
-7.9 has no merged PR whose title names its step number, so rule (a) cannot date it.
+7.9 has no merged PR whose title names its step number, so rule (a) cannot date it. 7.7 is not counted: #1179 is
+open for it.
 
 ---
 
@@ -192,7 +196,11 @@ These are merged into `feat/agent-connect` since the plan (#958, 11-25 17:53 PST
   - #1086: screens' notes;
   - #1127: merge main;
   - two "merge main" commits on 11-26 (00:48 and 09:26) with no PR number;
-  - #1135: CI rungs.
+  - #1135: CI rungs;
+  - #1172: the six required checks report on `merge_group` (11-28 18:20 PST). The merge queue it prepares is live:
+    the ruleset "Agent connect feature branch: merge queue" has been active on `feat/agent-connect` since 11-28 18:21
+    PST. It merges by squash, in ALLGREEN groups, and requires the six checks (DCO sign-off and commit signature,
+    Lint+Format+Types, Testing, Workflow files, Framework tests, Type check (ratchet)).
 - **Before the plan:** the 60 first-parent merges from 11-20 to 11-25 14:28 are main's history from before the
   feature branch's agent connect work. Going by their titles they are rooms, mailbox, fold, CI and links work. None
   names agent connect.
@@ -200,8 +208,6 @@ These are merged into `feat/agent-connect` since the plan (#958, 11-25 17:53 PST
 ### Open, not mapped to a step
 
 - #1114: docs, draft, ref-25's test count ("NOT CLEARED", 11-27 15:37 PST).
-- #1172: CI, the six required checks report on `merge_group`, for a merge queue on `feat/agent-connect` ("CLEARED",
-  11-28 17:53 PST).
 
 ## Gaps and things not confirmed
 
@@ -212,7 +218,7 @@ These are merged into `feat/agent-connect` since the plan (#958, 11-25 17:53 PST
 - **7.12:** Keyring's partial proof on the Fig lab VTA is from its 11-28 corrections; no PR in this repository records
   it yet.
 - **Items whose brief names no step:** fb-P1a, fb-P1b, fb-P1h, fb-2, fb-5, fb-W1 and R4. Their step mapping is marked
-  "inferred". So are #1143, #1161, #1173 and #1174, which no brief names.
+  "inferred". So are #1143, #1161, #1173, #1174 and #1179, which no brief names.
 - **R4** (the developer switches, #1158) is a release-gate item for 7.7 and 7.9 together. It is listed under 7.9
   because #1158 also carries R3.
 - **On `main`, not yet in `feat/agent-connect`:** #1154 (a VTA over its operation budget reads as busy) and #1163
