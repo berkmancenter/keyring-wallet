@@ -293,6 +293,7 @@ describe("addRoomOutcomeOf: fb-P1c's mapping, one case per row", () => {
     ['otherPersona', 'notAddable'],
     ['noPersonaContext', 'notAddable'],
     ['notAiAgent', 'notAddable'],
+    ['entryExpired', 'notAddable'],
   ]
   it.each(failures)('%s is %s', (code, outcome) => {
     expect(addRoomOutcomeOf({ ok: false, code })).toBe(outcome)

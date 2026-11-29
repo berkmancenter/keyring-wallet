@@ -88,15 +88,14 @@ export interface AgentAccessPort {
     capabilities?: readonly string[]
     /**
      * The key scope wanted, replacing the entry's wholesale: the key ids listed (the whole set; a room add, ruling 1,
-     * lists the persona's signing key), or `'none'`. The signature of `VtaClient`'s `AgentAccessChange.keys` in
-     * #1174; until that lands and WO-30 wires it, `vtaPorts` does not write it (see `writesListedKeys`).
+     * lists the persona's signing key), or `'none'`: `VtaClient`'s `AgentAccessChange.keys` (#1174).
      */
     keys?: readonly string[] | 'none'
     expiresAt?: string
   }): Promise<unknown>
   /**
-   * True only for a port that writes `keys` above. Unset for `vtaPorts` (today's `VtaClient` drops it), so a room add
-   * that needs the keys changed writes nothing (fb-P1c review).
+   * True only for a port that writes `keys` above (`vtaPorts` does, through #1174's `VtaClient`). A port without it
+   * makes a room add that needs the keys changed write nothing (fb-P1c review).
    */
   readonly writesListedKeys?: true
 }

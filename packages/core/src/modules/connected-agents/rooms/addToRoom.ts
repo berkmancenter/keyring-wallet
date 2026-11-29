@@ -34,13 +34,14 @@
  * **Differs from the brief's `AddToRoomResult`:** `offer` can also be `'refused'`, so a refused offer has its own
  * line (the work order: "map it to its own line, never a retry").
  *
- * **The keys (met, not covered by the brief):** the port's `keys` has the signature of #1174's
- * `AgentAccessChange.keys` (the whole list of key ids wanted, or `'none'`), but today's `VtaClient` does not carry it,
- * and its listing keeps only a key scope, not the listed ids (`trust-tasks/**`, which this part does not touch; WO-30
- * wires the real call once #1174 merges). So the add writes only through a port that says it writes them
- * (`AgentAccessPort.writesListedKeys`); against today's VTA port an add whose keys need listing answers `notApplied`
- * before the intent and before any write, so `act` and the capabilities are never widened with the keys left
- * unrestricted. With ruling 7's interim every real add is refused at step 1 anyway.
+ * **The keys (met, not covered by the brief):** the port's `keys` is #1174's `AgentAccessChange.keys` (the whole list
+ * of key ids wanted, or `'none'`), which `vtaPorts` passes to `VtaClient.narrowOrWidenCapabilities` and so declares
+ * `writesListedKeys`. "Already listed" and the read-back are #1174's `keyScopeListsExactly` (a set compare: the VTA
+ * reads a listed scope back sorted). A port that does not say it writes them still answers `notApplied` before the
+ * intent and before any write, so `act` and the capabilities are never widened with the keys left unrestricted.
+ *
+ * **Listed is not live (#1194):** an entry read back past its own `expiresAt` is `entryExpired` before the intent
+ * (nothing written, no grant, no offer); the read-back and {@link settleRoomAdds} hold to the same rule.
  *
  * **One persona per agent (ruling 4/B9's interim):** the keys are written wholesale, so an add under a second persona
  * would replace the first persona's signing key with its own and cut the first persona's rooms off. Rooms are offered
@@ -55,11 +56,13 @@
  * @module connected-agents/rooms/addToRoom
  */
 import type { RoomSummary } from '../../rooms/types'
+import { keyScopeListsExactly } from '../../trust-tasks/module/VtaClient'
 import type { ActionRecords } from '../actions'
 import { allowedBesideMemories, heldContexts } from '../actions'
 import type { AccessEntry, AgentAccessPort } from '../carriage'
 import { type AgentControl, buildRoomOffer } from '../chat/control'
 import { personaSigningKeyId } from '../driver'
+import { entryLive } from '../entryRead'
 import { AI_AGENT_KIND } from '../pairing'
 import { roomContextsOf, statusOf } from '../status'
 import type { AgentConnection, AgentRoom } from '../types'
@@ -91,6 +94,7 @@ export type AddToRoomFailure =
   | 'noPersonaContext'
   | 'notAiAgent'
   | 'notListed'
+  | 'entryExpired'
   | 'refused'
   | 'unreachable'
   | 'notApplied'
@@ -162,8 +166,8 @@ function listedCapabilities(entry: AccessEntry): string[] | undefined {
   return undefined
 }
 
-const keysListedAs = (entry: AccessEntry, keyId: string) =>
-  entry.keys?.scope === 'listed' && sameSet(entry.keys.keys ?? [], [keyId])
+/** Whether the entry's keys are listed as exactly `keyId` (#1174's {@link keyScopeListsExactly}, a set compare). */
+const keysListedAs = (entry: AccessEntry, keyId: string) => keyScopeListsExactly(entry.keys, [keyId])
 
 /** Whether the entry's keys are listed with a key id other than `keyId`. */
 const listsAnotherKey = (entry: AccessEntry, keyId: string) =>
@@ -213,6 +217,9 @@ export async function addAgentToRoom(
   }
   if (read.kind === 'partial') return fail('unreachable')
   if (read.kind === 'notListed') return fail('notListed')
+  // Listed is not live (`entryLive`, #1194): at VTA 0.87.2 an entry past its own expiry stays listed, and is no
+  // connection to widen. Nothing is written, no intent, no grant, no offer.
+  if (!entryLive(read.match.entry, ports.clock())) return fail('entryExpired')
   if (!requireAiAgentKind(read.device ?? {})) return fail('notAiAgent')
   const entry = read.match.entry
   // The same rule on the entry: keys already listed with another key (another persona's) are not replaced by this one.
@@ -282,6 +289,7 @@ export async function addAgentToRoom(
   if (after.kind === 'partial') return fail('unreachable')
   const applied =
     after.kind === 'listed' &&
+    entryLive(after.match.entry, ports.clock()) &&
     sameSet(heldContexts(after.match.entry), expectedAct) &&
     after.match.entry.capabilityScope?.stated === 'listed' &&
     sameSet(after.match.entry.capabilityScope.capabilities, [...new Set([...capsBefore, ROOM_PRESENT])]) &&
@@ -419,6 +427,8 @@ async function settleOne(
   const entry = read.kind === 'listed' ? read.match.entry : undefined
   const widened =
     entry !== undefined &&
+    // An entry past its own expiry is no connection to record a room on (`entryLive`): the intent is dropped.
+    entryLive(entry, ports.clock()) &&
     heldContexts(entry).includes(intent.personaContext) &&
     entry.capabilityScope?.stated === 'listed' &&
     entry.capabilityScope.capabilities.includes(ROOM_PRESENT) &&

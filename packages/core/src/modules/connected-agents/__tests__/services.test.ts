@@ -138,6 +138,15 @@ describe('vtaPorts: every call on a signed-in session to the administered VTA', 
       `whoAmI@${VTA}`,
     ])
   })
+
+  it("writes the listed keys (#1174): declares writesListedKeys and hands the change's keys to VtaClient as given", async () => {
+    const { session, calls } = fakeSession('did:peer:2.admin')
+    const ports = vtaPorts(agent(), VTA, session)
+    expect(ports.access.writesListedKeys).toBe(true)
+    const change = { subject: 'did:key:z', capabilities: ['room-present'], keys: ['did:webvh:p#key-0'] }
+    await ports.access.narrowOrWidenCapabilities(change)
+    expect(calls.map((c) => [c.method, c.args])).toEqual([['narrowOrWidenCapabilities', [change]]])
+  })
 })
 
 describe('connectedAgentsServices', () => {
