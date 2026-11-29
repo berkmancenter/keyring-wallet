@@ -205,6 +205,7 @@ const translation = {
     "EnableSharedConnectInvite": "Show a code for others to scan (experimental; needs the switch above)",
     "EnableAgentConnect": "AI agents: connect an agent (developer)",
     "EnableHcp": "HCP lane for AI agents (developer; needs the switch above)",
+    "EnableAgentRooms": "Agents in rooms (P1)",
     "EnableTrustedApprovers": "Trusted approvers: someone you trust approves for you (experimental). Turn it on on both phones: while it's off, requests to be an approver are ignored.",
     "EnableStateVerifiedApprovers": "State-verified approvers: check an approver's state Guardian card (experimental)",
     "EnableTrustTestState": "Trust the test state (K0), for testing only",
