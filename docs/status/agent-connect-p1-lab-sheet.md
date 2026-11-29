@@ -15,6 +15,12 @@ the merged pull requests whose code the row exercises.
 - **The plugin** is the fork `albertoleon7794/vta-agent-memory`, branch `integration/agent-connect` (D45). On
   2026-11-29 its pull request list shows 13 open pull requests (#1 to #13) and none merged. The plugin lane's P1
   parts, RM1 to RM6 (backlog 3's brief, Section C), have no pull request yet.
+- **Room capabilities (Rule A):** an agent is given `room-present` only, never `room-open` (backlog 3's Section A
+  ruling 1, Rule A, as #1167's `addToRoom.ts` builds it: the add's write and read-back refuse any room capability
+  but `room-present`, and only an `open` room is offered, `tierNotSupported` otherwise). So an agent never holds
+  `rooms/keys/open` or `rooms/keys/seal`, and works only in `open` rooms, which the host serves in cleartext to a
+  presenter. The plan's §3.6 (step 2 adds `room-open`; `attributed` rooms through `open` and `seal`) and §3.3 still
+  say otherwise; this sheet follows Rule A, and L1 to L4, L13 and L14 expect it.
 
 "Acceptance rows" are each clause of §7.17's step text and acceptance, plus each row of the Overview's "How we'll
 know it works" table marked [P1], [P0 and P1] or [P1 HCP], plus the P1 parts of P0 rows that §7.17 or §7.1 names.
@@ -55,7 +61,7 @@ A row whose proof is jest or plugin CI is listed too, marked as a CI row, so the
   with `invite-persona.sh`; the owner's phone enrolled as its VTA's administrator with `enrol-manager.sh`.
 - Rooms needed, all in that community:
   - an `open` room, with the community's setting for agents `allowed`;
-  - an `attributed` room, `allowed`;
+  - an `attributed` room, `allowed`, for the refusals of Rule A (above);
   - a `private` room, for the refusal;
   - a room with the setting `notAllowed`;
   - a room with the setting not stated.
@@ -95,10 +101,10 @@ plugin's CI). "Blocked" names the first thing missing.
 
 | Row | Claim | Kind | Can it run today? | Status |
 |---|---|---|---|---|
-| L1 | Add from the "+" and room info; the community setting | Lab | Blocked: #1167, wiring, B3-Z, plugin | Not run |
+| L1 | Add from the "+" and room info; the community setting; `open` rooms only | Lab | Blocked: #1167, wiring, B3-Z, plugin | Not run |
 | L2 | The entry after an add; the memory notice; two agents | Lab, CI | Blocked: #1167, #1174, plugin | Not run |
-| L3 | An `aiAgent` entry is refused `act`, can `present` and `open` | Lab | Blocked: plugin | Not run |
-| L4 | Read and write `open` and `attributed`; `private` refused | Lab | Blocked: plugin RM1, RM2 | Not run |
+| L3 | An `aiAgent` entry is refused `act` and `open`, can `present` | Lab | Blocked: #1167, plugin | Not run |
+| L4 | Read and write `open`; `attributed` and `private` refused | Lab | Blocked: #1167, plugin RM1, RM2 | Not run |
 | L5 | A second memory refused by room offer and room record | Lab | Blocked: plugin RM1 to RM3 | Not run |
 | L6 | The owner's mention; the full handle only | Lab, plugin CI | Blocked: #1167, plugin RM3 | Not run |
 | L7 | Another member's mention gets the fixed reply | Lab, plugin CI | Blocked: plugin RM4, ruling B2 | Not run |
@@ -128,20 +134,23 @@ Each row has the same fields. "Merged" lists only pull requests merged into `fea
 
 ### L1. Add the agent to a room, from the "+" and from room info
 
-- **Claim:** the owner adds the agent to an `open` or `attributed` room from the composer's "+" or the room's info
-  screen. `no` and not stated both disable the action; only `yes` allows it. A kind other than `ai-agent` is refused
-  (§7.17 "add from the "+""; §7.0 P1 exit; §7.13 acceptance; §3.6; §3.8; §3.15 "The '+' in the composer").
+- **Claim:** the owner adds the agent to an `open` room from the composer's "+" or the room's info screen. `no` and
+  not stated both disable the action; only `yes` allows it. A kind other than `ai-agent` is refused. An `attributed`
+  room is refused (`tierNotSupported`): under Rule A the agent holds no `room-open`, so it could not read or write
+  there (§7.17 "add from the "+""; §7.0 P1 exit; §7.13 acceptance; §3.6; §3.8; §3.15 "The '+' in the composer").
 - **Preconditions:** P0 works for this agent (connected, `active`, chatting; §7.12). The rooms tier is reachable.
-- **Needs from the lab lane:** the `open`, `attributed`, `notAllowed` and not-stated rooms; agent host A paired.
+- **Needs from the lab lane:** the `open`, `attributed`, `notAllowed` and not-stated rooms; agent hosts A and B
+  paired.
 - **Steps:** open each room's composer "+"; with no `active` agent it picks a file at once; with one, the sheet shows
-  "Add a file" and "Add my agent". Add from "+" in the `open` room and from "Agents in this room" in the
-  `attributed` room. Try both rooms with `notAllowed` and not stated. With every agent already in a room, check
-  "Add my agent" is absent.
+  "Add a file" and "Add my agent". Add A from "+" in the `open` room, and B from "Agents in this room" in the same
+  room. Try to add from both entry points in the `attributed` room, expecting the refusal. Try both rooms with
+  `notAllowed` and not stated. With every agent already in a room, check "Add my agent" is absent.
 - **Evidence:** screenshots beside canvas `32-composer-plus.png`, `33-composer-plus-refused.png`,
   `34-agent-picker.png` (if two agents qualify), `35-add-to-room.png`, `36-memory-for-room.png`,
   `37-room-agents.png` (kit `12-composer-add-sheet.svg`, `13-room-add-agent.svg`, `14-what-it-remembers.svg`,
   `15-room-agents-section.svg`); the refusal line for each of `notAllowed` and not stated; the room offer as the
-  plugin logs it (`agent-room-offer`, with `roomId`, `tier`, `handleToMention`, `contexts`); the time of each add.
+  plugin logs it (`agent-room-offer`, with `roomId`, `tier`, `handleToMention`, `contexts`); the time of each add;
+  the `attributed` refusal, and that no VTA write, grant or offer followed it.
 - **Merged:** #1123 (B3-0, the P1 words and `isAgentRoomsEnabled()`), #1124 (B3-0b), #1131 (the build gate), #1133
   (T1, room info's agents section and the add sheets, as views), #1166 (T2, the "+" sheet and mention insert, as
   views), #1149 (the chat carrier and `K_c`, fb-P1a), #1152 (the control messages), #1155 (fb-P1b, the room offer),
@@ -163,7 +172,8 @@ Each row has the same fields. "Merged" lists only pull requests merged into `fea
   persona.
 - **Steps:** before and after each add, read the entry back. With A and B both in rooms, have each try to read and
   write the other's memory in the persona's context (0.1(m)).
-- **Evidence:** `acl/list` (0.4) read-back of each entry before and after (`act`, capabilities, purposes); the add
+- **Evidence:** `acl/list` (0.4) read-back of each entry before and after (`act`, capabilities, purposes; expected:
+  the capabilities stay `listed` and gain `room-present` only, never `room-open`, Rule A); the add
   sheet's memory notice and the details' access lines as screenshots beside `35-add-to-room.png` and
   `16-agent-details.png`; for 0.1(m), each call with its answer (expected: both succeed in the persona's context,
   the overlap of §3.3; a refusal is recorded and changes the plan).
@@ -173,34 +183,47 @@ Each row has the same fields. "Merged" lists only pull requests merged into `fea
   measured").
 - **Status:** Not run.
 
-### L3. An `aiAgent` entry is refused `rooms/keys/act` and can `present` and `open`
+### L3. An `aiAgent` entry is refused `rooms/keys/act` and `rooms/keys/open`, and can `present`
 
-- **Claim:** an agent entry registered with `serviceKind` `aiAgent` is refused `rooms/keys/act` and can `present` and
-  `open`; one not yet registered can `act` (Overview row; §3.3; step 0.1(b)).
-- **Preconditions:** agent host A paired and registered; added to the `attributed` room.
+- **Claim:** an agent entry registered with `serviceKind` `aiAgent` is refused `rooms/keys/act`, can
+  `rooms/keys/present`, and is refused `rooms/keys/open`, because it holds `room-present` only, never `room-open`
+  (Rule A, above); one not yet registered can `act` (Overview row; §3.3; step 0.1(b)). The Overview row and §3.3 say
+  the agent can `open`: under Rule A that half no longer holds, and this row checks the refusal instead.
+- **Preconditions:** agent host A paired and registered; added to the `open` room (L1); the second member has posted
+  in the `attributed` room, so there is a sealed record to ask about.
 - **Needs from the lab lane:** a second, unregistered `application` entry of the same shape, for the comparison.
-- **Steps:** as the agent, `rooms/keys/act`, then `rooms/keys/present` and `rooms/keys/open`; then `act` from the
-  unregistered entry.
-- **Evidence:** each request with its answer and code. The rung recorded, with its probe's document,
+- **Steps:** read A's entry back (`acl/list`). As the agent, `rooms/keys/act`, then `rooms/keys/present` for the
+  `open` room, then `rooms/keys/open` on the `attributed` room's sealed record; then `act` from the unregistered
+  entry.
+- **Evidence:** A's capabilities as read back (`room-present`, no `room-open`); each request with its answer and code.
+  Expected: `act` refused, `present` answered, `open` refused for the missing capability (record the code). An
+  `open` that succeeds fails the row and is a Rule A defect. The rung recorded, with its probe's document,
   `rooms/keys/act:typeNotActable` before registration and `permissionDenied` after (`ref-25-agent-pairing/README.md`,
   item (b)). Record which answer a real room document gets before registration: the plan says "can `act`".
 - **Merged:** #1034 (step 7.1, the rung), #1147 (the rung recorded at vta 0.87.2).
-- **Missing:** the lab e2e needs a paired agent (the fork's open pull requests, above).
+- **Missing:** the add that grants `room-present` only (#1167, open); the lab e2e needs a paired agent (the fork's
+  open pull requests, above).
 - **Status:** Not run.
 
-### L4. Read and write in `open` and `attributed` rooms; `private` refused
+### L4. Read and write in `open` rooms; `attributed` and `private` refused
 
-- **Claim:** the agent can read and write `open` and `attributed` rooms through the VTA; `private` is refused
-  (Overview row; §3.6; §7.17 "read, write"; step 0.1(g)).
-- **Preconditions:** L1 in both rooms.
-- **Needs from the lab lane:** the `private` room; the second member posting in both rooms.
-- **Steps:** the agent reads the room in each tier, posts a record in each, and is asked to join the `private` room.
-  Check Keyring does not offer the `private` room.
-- **Evidence:** `rooms/keys/present` answers for `read` and `write` (whether one call mints both, 0.1(g));
-  `rooms/keys/open` and `rooms/keys/seal` answers in the `attributed` room; the record's `createdBy` (the agent's
-  DID); the `private` refusal and its code; a screenshot of the agent's post beside `31-room-mention.png`.
+- **Claim:** the agent can read and write `open` rooms, with leaves from `rooms/keys/present` and no decryption call;
+  `attributed` and `private` are refused: Keyring offers neither, and the agent, holding no `room-open` (Rule A,
+  above), cannot `rooms/keys/open` or `rooms/keys/seal` (Overview row; §3.6; §7.17 "read, write"; step 0.1(g)). The
+  plan's §3.6 has the agent read and write `attributed` rooms through `open` and `seal`; under Rule A it does not.
+- **Preconditions:** L1 in the `open` room.
+- **Needs from the lab lane:** the `attributed` and `private` rooms; the second member posting in the `open` and
+  `attributed` rooms.
+- **Steps:** the agent reads the `open` room and posts a record there. As the agent, ask for `rooms/keys/open` on a
+  sealed record of the `attributed` room and `rooms/keys/seal` for a post there; ask it to join the `private` room.
+  Check Keyring offers neither the `attributed` nor the `private` room (L1).
+- **Evidence:** `rooms/keys/present` answers for `read` and `write` (whether one call mints both, 0.1(g)); the
+  record's `createdBy` (the agent's DID); the `attributed` room's `open` and `seal` refusals and their codes (a
+  success fails the row and is a Rule A defect); the `private` refusal and its code; a screenshot of the agent's
+  post beside `31-room-mention.png`.
 - **Merged:** #1155 (the room offer). The read and write are the plugin's.
-- **Missing:** plugin RM1 (room offer and registry) and RM2 (the room writer), no pull request.
+- **Missing:** #1167 (the add, `open` rooms only); plugin RM1 (room offer and registry) and RM2 (the room writer), no
+  pull request.
 - **Status:** Not run.
 
 ### L5. A memory outside the bound set is refused, by room offer and by room record
@@ -323,13 +346,14 @@ Each row has the same fields. "Merged" lists only pull requests merged into `fea
 
 ### L13. Revoke in a room: the next request refused, and the tail named
 
-- **Claim:** removing the ACL entry stops `present`, `open` and `seal` at the next request (the P1 part of the
-  Overview's "Removing the ACL entry" row; §3.9; step 0.1(e)). Revoke names the 4-hour tail and Keyring never says
-  "instant" (§7.17 "Revoke with the 4-hour tail named"; §6).
-- **Preconditions:** L4, with A holding a minted leaf in both rooms.
+- **Claim:** removing the ACL entry stops `present` and memory calls at the next request (the P1 part of the
+  Overview's "Removing the ACL entry" row; §3.9; step 0.1(e)). That row's `open` and `seal` are not checked here:
+  under Rule A the agent never holds `room-open`, so both are refused before Revoke too (L3, L4). Revoke names the
+  4-hour tail and Keyring never says "instant" (§7.17 "Revoke with the 4-hour tail named"; §6).
+- **Preconditions:** L4, with A holding minted `read` and `write` leaves for the `open` room.
 - **Needs from the lab lane:** nothing more.
-- **Steps:** the owner revokes A from its details. As the agent, ask for a new `present`, then `open` and `seal` in the
-  `attributed` room, and a memory call.
+- **Steps:** the owner revokes A from its details. As the agent, ask for a new `present` for the `open` room, and make
+  a memory call.
 - **Evidence:** the Revoke sheet beside `19-revoke.png` (kit `17-revoke.svg`); the time the full `device/list` showed
   no entry for the `deviceId` (§3.9 step 1); each refused request with its code and time. CI part: the copy test
   "no "instant"" (`connected-agents/__tests__/components.test.tsx`).
@@ -345,7 +369,7 @@ Each row has the same fields. "Merged" lists only pull requests merged into `fea
 - **Preconditions:** L13 started; the leaves minted before Revoke kept by the tester.
 - **Needs from the lab lane:** the lab up for at least 4 hours after Revoke; synced clocks.
 - **Steps:** with the kept leaf, read and write the `open` room every 15 minutes (the interval is this sheet's
-  choice) until refused; try a read and write in the `attributed` room at the same times.
+  choice) until refused. There is no `attributed` probe: the agent could never read or write there (Rule A; L4).
 - **Evidence:** the leaf's mint time and its stated expiry if the answer carries one; the Revoke confirmation time;
   each probe's time and result; the first refusal's time and code; the measured tail (first refusal minus Revoke).
   The plan says this is recorded, not a CI step (§8.2).
