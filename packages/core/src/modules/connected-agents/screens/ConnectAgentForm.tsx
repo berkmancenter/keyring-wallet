@@ -18,7 +18,14 @@ import ConnectFailureView from './ConnectFailureView'
 export const AGENT_NAME_MAX = 64
 
 /** The connect guard, run before the picker shows (§1.5, §2.6, §3.15). */
-export type ConnectGuard = 'checking' | 'ok' | 'notAdministrator' | 'vtaTooOld' | 'unreachable' | 'noPersona'
+export type ConnectGuard =
+  | 'checking'
+  | 'ok'
+  | 'notAdministrator'
+  | 'vtaTooOld'
+  | 'unreachable'
+  | 'noPersona'
+  | 'personasUnread'
 
 /**
  * What the name step hands on. The logic fills the persona and the empty context (seam, point 4); with more than one
@@ -82,6 +89,8 @@ export interface ConnectAgentFormProps {
    * Left out, a phone without a persona still gets the words, with no button.
    */
   onOpenMyVta?: () => void
+  /** With `guard` `'personasUnread'`: reads the phone's personas again. Left out, the words stand with no button. */
+  onCheckAgain?: () => void
 }
 
 /**
@@ -103,6 +112,7 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
   onContinue,
   onClose,
   onOpenMyVta,
+  onCheckAgain,
 }) => {
   const { t } = useTranslation()
   const [name, setName] = useState('')
@@ -126,6 +136,11 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
   // in place of a "checking" spinner that never ended (the 7.11 walk, companion 2026-11-28-al-2, finding 8).
   if (guard === 'noPersona') {
     return <AgentPrerequisiteView kind="noPersona" onOpenMyVta={onOpenMyVta} />
+  }
+  // The personas could not be read: whether there is one is unknown, so the words say it could not check, never that
+  // one is missing, and offer to read again (a local read that failed may well work the next time).
+  if (guard === 'personasUnread') {
+    return <AgentPrerequisiteView kind="personasUnread" onCheckAgain={onCheckAgain} />
   }
   if (guard !== 'ok') {
     return <ConnectFailureView end={guard === 'unreachable' ? 'vta-unreachable' : guard} onClose={onClose} />

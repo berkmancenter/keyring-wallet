@@ -2543,6 +2543,7 @@
     "DirectoryUnreadable": "Não foi possível ler os termos do diretório desta comunidade, então o Keyring não vai enviar seu pedido. Tente mais tarde ou fale com a comunidade.",
     "DirectoryNotShown": "O Keyring ainda não mostrou os termos atuais do diretório desta comunidade. Leia-os e envie seu pedido de novo.",
     "AgentBusy": "Seu agente está ocupado agora. Espere um minuto e tente de novo.",
+    "CommunityBusy": "A comunidade está ocupada agora. Espere um minuto e tente de novo.",
     "ShowDetails": "Detalhes"
   },
   "CreateAgent": {
@@ -4036,7 +4037,6 @@
     "ContainsOtherMemories": "Contém outras memórias",
     "MemoryNameTaken": "Você já tem uma memória com esse nome.",
     "MemoryCreateFailed": "Não foi possível criar a memória. Tente de novo.",
-    "MemoryChangeFailed": "Essa alteração não foi concluída, então nada mudou.",
     "MemoryHeldForApproval": "Seu VTA pede aprovação antes de criar uma memória, então esta não foi criada.",
     "ScanTitle": "Escaneie o código no seu terminal",
     "PasteLinkInstead": "Colar o link em vez disso",
@@ -4180,6 +4180,7 @@
     "ActionGone": "Este agente não está mais neste celular.",
     "ActionNotOffered": "Isso não está mais disponível para \"{{name}}\".",
     "ActionNotListed": "Seu VTA não lista mais \"{{name}}\".",
+    "ActionExpired": "O acesso deste agente já terminou, então nada foi enviado. Conecte-o novamente para usá-lo.",
     "ActionNotConfirmed": "Seu VTA não confirmou esta mudança.",
     "ActionNotApplied": "Seu VTA respondeu, mas não mostra esta mudança.",
     "RestoreLastMemory": "Um agente não pode ficar sem memória, então nada foi alterado.",
@@ -4195,6 +4196,9 @@
     "NoPersonaTitle": "Primeiro, você precisa de uma identidade de comunidade",
     "NoPersonaBody": "Um agente que você conecta age por uma das suas identidades de comunidade, e este celular ainda não tem nenhuma. Em {{menu}}, em Meu VTA, entre em uma comunidade ou recupere as comunidades que seu VTA já guarda.",
     "OpenMyVta": "Abrir Meu VTA",
+    "PersonasUnreadTitle": "Não foi possível verificar suas identidades de comunidade",
+    "PersonasUnreadBody": "Este celular não conseguiu ler suas identidades de comunidade agora, então ainda não sabe se você tem uma. Nada foi alterado.",
+    "CheckAgain": "Verificar de novo",
     "WhatItSawNotTold": "Paramos de tentar avisá-lo da revogação, {{time}}"
   }
 }

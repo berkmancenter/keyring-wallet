@@ -48,6 +48,7 @@
     "AgentChatInput": ["src/modules/connected-agents/screens/AgentChatView.tsx"],
     "AgentChatSend": ["src/modules/connected-agents/screens/AgentChatView.tsx"],
     "AgentChatState": ["src/modules/connected-agents/screens/AgentChatView.tsx"],
+    "AgentCheckAgain": ["src/modules/connected-agents/screens/AgentPrerequisiteView.tsx"],
     "AgentChips": ["src/modules/trust-tasks/screens/AgentChips.tsx"],
     "AgentCommunityHighlighted": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
     "AgentContactCard": [
@@ -180,6 +181,7 @@
     "AgentOpenMyVta": ["src/modules/connected-agents/screens/AgentPrerequisiteView.tsx"],
     "AgentOtherWaiting": ["src/modules/trust-tasks/screens/OtherAgentsRequests.tsx"],
     "AgentOthers": ["src/modules/trust-tasks/screens/VtaAgentSettings.ids.ts"],
+    "AgentPersonasUnread": ["src/modules/connected-agents/screens/AgentPrerequisiteView.tsx"],
     "AgentPickerRow": ["src/modules/rooms/components/AgentPickerSheet.tsx"],
     "AgentPickerSheet": ["src/modules/rooms/components/AgentPickerSheet.tsx"],
     "AgentRequests": ["src/modules/trust-tasks/screens/RequestsSection.tsx"],
@@ -414,7 +416,6 @@
     "CardStatusNoticeTryAgain": ["src/modules/trust-tasks/screens/cardStatusNotice.tsx"],
     "Change Pin": ["src/screens/Settings.tsx"],
     "ChangeMemories": ["src/modules/connected-agents/screens/ChangeMemoriesView.tsx"],
-    "ChangeMemoriesFailed": ["src/modules/connected-agents/screens/ChangeMemoriesView.tsx"],
     "ChangeMemoriesLine": ["src/modules/connected-agents/screens/ChangeMemoriesView.tsx"],
     "ChangeMemoriesNo": ["src/modules/connected-agents/screens/ChangeMemoriesView.tsx"],
     "ChangeMemoriesSheet": ["src/modules/connected-agents/screens/ChangeMemoriesView.tsx"],
@@ -1053,6 +1054,10 @@
     "JoinWaysTitle": ["src/modules/trust-tasks/screens/VtiJoin.ids.ts"],
     "JoinWaysVettingNotSupported": ["src/modules/trust-tasks/screens/JoinWaysCard.tsx"],
     "JoinWillShow": ["src/modules/trust-tasks/screens/VtiJoin.ids.ts"],
+    "KeepConnectedSheet": ["src/modules/connected-agents/screens/KeepConnectedSheet.tsx"],
+    "KeepConnectedSheetConfirm": ["src/modules/connected-agents/screens/KeepConnectedSheet.tsx"],
+    "KeepConnectedSheetLine": ["src/modules/connected-agents/screens/KeepConnectedSheet.tsx"],
+    "KeepConnectedSheetNotNow": ["src/modules/connected-agents/screens/KeepConnectedSheet.tsx"],
     "KeepMessages": ["src/screens/Settings.tsx"],
     "KeysMoved": ["src/modules/trust-tasks/screens/KeysMovedNotice.tsx"],
     "KeysMovedDevices": ["src/modules/trust-tasks/screens/KeysMovedNotice.tsx"],
@@ -2384,6 +2389,9 @@
     },
     {
       "src/modules/chat/emoji/EmojiPickerSheet.tsx": "EmojiPickerIds.sheetClose"
+    },
+    {
+      "src/modules/connected-agents/screens/AgentPrerequisiteView.tsx": "TEST_IDS[kind]"
     },
     {
       "src/modules/directory/components/CommunityDirectorySection.tsx": "key"

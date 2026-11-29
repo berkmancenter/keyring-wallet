@@ -9,7 +9,7 @@
  */
 
 import { personaSigningKeyId } from './driver'
-import type { EntryRead } from './entryRead'
+import { entryLive, type EntryRead } from './entryRead'
 import { statusOf } from './status'
 import type { AgentConnection } from './types'
 import {
@@ -48,6 +48,10 @@ function grantValidUntil(record: AgentConnection): string | undefined {
   return typeof until === 'string' ? until : undefined
 }
 
+/** Whether one read proved the entry listed AND live at `now` (`entryLive`): presence alone is not enough. */
+const liveRead = (read: EntryRead | undefined, now: number): boolean =>
+  read?.kind === 'listed' && entryLive(read.entry, now)
+
 /**
  * Re-issue every due grant, one record at a time. A record is due when `shouldReissueVdc` says so for its state, its
  * read (only `listed` confirms the entry present) and its grant's `validUntil`.
@@ -68,7 +72,8 @@ export async function reissueDueGrants(
     const validUntil = grantValidUntil(record)
     if (validUntil === undefined) continue
     if (record.grantType === 'temporary' && statusOf(record, now) === 'expired') continue
-    const entryConfirmedPresent = reads.get(record.id)?.kind === 'listed'
+    // Listed is not live (`entryLive`): an entry whose own expiry has passed is no entry to grant for.
+    const entryConfirmedPresent = liveRead(reads.get(record.id), now)
     const due = shouldReissueVdc({ state: record.state, entryConfirmedPresent, grantValidUntil: validUntil, now })
     // A grant whose scope is not the record's (a room added whose new grant could not be issued, fb-P1c's `vdc`) is
     // re-issued too: this is that failure's repair, and its caller is the services' reconcile.

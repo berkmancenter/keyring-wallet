@@ -185,7 +185,7 @@ const ChangeMemoriesSheet: React.FC<{ agent: ListedAgent; onChanged: () => void;
       const result = await change
       onChanged()
       if (result.ok) return result
-      return { ...result, line: agentActionLine(action, result.code, agent.name) ?? undefined }
+      return { ...result, line: agentActionLine(action, result.code, agent.name) }
     },
     [onChanged, agent.name]
   )

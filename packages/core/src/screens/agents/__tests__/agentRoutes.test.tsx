@@ -176,7 +176,12 @@ beforeEach(() => {
   }))
   mockHooks.useMemoryCounts = jest.fn(() => [])
   mockHooks.usePersonas = jest.fn(() => [{ did: 'did:web:brook', name: 'Brook' }])
-  mockHooks.usePersonaList = jest.fn(() => ({ personas: [{ did: 'did:web:brook', name: 'Brook' }], loading: false }))
+  mockHooks.usePersonaList = jest.fn(() => ({
+    personas: [{ did: 'did:web:brook', name: 'Brook' }],
+    loading: false,
+    failed: false,
+    refresh: jest.fn(async () => undefined),
+  }))
   mockHooks.useKeepConnectedOffered = jest.fn(() => false)
   mockHooks.useRevokeDeps = jest.fn(() => DEPS)
   mockHooks.useDeleteMemory = jest.fn(() => ({
@@ -386,7 +391,7 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
 
   it('the form waits at "checking" while the personas are read, so a choice never goes without one', () => {
     pairingIn({ phase: 'idle' })
-    mockHooks.usePersonaList = jest.fn(() => ({ personas: [], loading: true }))
+    mockHooks.usePersonaList = jest.fn(() => ({ personas: [], loading: true, failed: false, refresh: jest.fn() }))
     const view = connect()
     expect(view.getByTestId(id('ConnectAgentChecking'))).toBeTruthy()
     expect(view.queryByTestId(id('ConnectAgentContinue'))).toBeNull()
@@ -395,7 +400,7 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
 
   it('with no persona, read to the end, it says one is needed and opens My VTA, never "checking" for good', () => {
     pairingIn({ phase: 'idle' })
-    mockHooks.usePersonaList = jest.fn(() => ({ personas: [], loading: false }))
+    mockHooks.usePersonaList = jest.fn(() => ({ personas: [], loading: false, failed: false, refresh: jest.fn() }))
     const view = connect()
     expect(view.getByTestId(id('AgentNoPersona'))).toBeTruthy()
     expect(view.getByText('ConnectedAgents.NoPersonaTitle')).toBeTruthy()
@@ -418,10 +423,23 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
   ])('a guard of %s with no persona draws %s, never the no-persona view', (guardValue, testId) => {
     pairingIn({ phase: 'idle' })
     mockHooks.useConnectGuard = jest.fn(() => guardValue)
-    mockHooks.usePersonaList = jest.fn(() => ({ personas: [], loading: false }))
+    mockHooks.usePersonaList = jest.fn(() => ({ personas: [], loading: false, failed: false, refresh: jest.fn() }))
     const view = connect()
     expect(view.getByTestId(id(testId))).toBeTruthy()
     expect(view.queryByTestId(id('AgentNoPersona'))).toBeNull()
+  })
+
+  // A failed read is not "none" (#1173's review): the screen says it could not check and offers to read again.
+  it('with the personas unread, it says it could not check, never that one is needed, and Check again reads again', () => {
+    pairingIn({ phase: 'idle' })
+    const refresh = jest.fn(async () => undefined)
+    mockHooks.usePersonaList = jest.fn(() => ({ personas: [], loading: false, failed: true, refresh }))
+    const view = connect()
+    expect(view.getByTestId(id('AgentPersonasUnread'))).toBeTruthy()
+    expect(view.queryByTestId(id('AgentNoPersona'))).toBeNull()
+    expect(view.queryByTestId(id('ConnectAgentContinue'))).toBeNull()
+    fireEvent.press(view.getByTestId(id('AgentCheckAgain')))
+    expect(refresh).toHaveBeenCalledTimes(1)
   })
 
   it('// control: with a persona, the form is drawn, with no prerequisite view', () => {

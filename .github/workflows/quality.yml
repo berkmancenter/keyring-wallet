@@ -6,6 +6,9 @@ on:
     # main. The main ruleset still only requires them for PRs into main. "edited" covers the retarget to main
     # after the PR below merges.
     types: [opened, synchronize, reopened, labeled, edited]
+  # The merge queue (feat/agent-connect, 2026-11-28): "Workflow files", "Lint+Format+Types" and "Testing" are required
+  # there, so they report on the queue's commit too. No path filter on either trigger: every job runs.
+  merge_group:
 
 jobs:
   workflows:

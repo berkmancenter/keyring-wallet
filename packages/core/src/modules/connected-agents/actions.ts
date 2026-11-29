@@ -18,6 +18,7 @@
 import type { AgentAccessPort, AccessEntry } from './carriage'
 import { completeEnrolment } from './carriage'
 import type { ConnectionRecords } from './driver'
+import { entryLive } from './entryRead'
 import { personaSigningKeyId } from './driver'
 import { NOT_FINISHED_AFTER_MS, TEMPORARY_GRANT_MS } from './pairing'
 import { expiresAtMs, memoryDrift, roomContextsOf, statusOf } from './status'
@@ -32,6 +33,11 @@ export type ActionFailure =
   | 'notOffered'
   /** The VTA does not list the agent's entry, or listed only part of the access list. */
   | 'notListed'
+  /**
+   * The VTA still lists the entry, but its own `expiresAt` has passed: the agent's access has ended (`entryLive`), and
+   * nothing was sent, since an update would revive it.
+   */
+  | 'expired'
   /** The VTA could not be reached, or refused the write. */
   | 'unreachable'
   /** The write was sent, and the entry read back does not show it. */
@@ -137,6 +143,8 @@ export class AgentActions {
     try {
       const entry = await entryOf(this.ports.access, record)
       if (!entry) return fail('notListed')
+      // Listed is not live: an expired entry is not narrowed either; the write would be for nothing (`entryLive`).
+      if (!entryLive(entry, this.ports.clock())) return fail('expired')
       const held = heldContexts(entry)
       const extra = memoryDrift(record, held, allowed)?.extra ?? []
       if (extra.length === 0) return ok
@@ -161,11 +169,16 @@ export class AgentActions {
     const record = await this.ports.connections.get(id)
     if (!record) return fail('noRecord')
     if (record.state !== 'active' || record.pendingContexts.length === 0) return fail('notOffered')
+    // An expired agent's memories are not widened: its access has ended, and the widening would be for nothing.
+    if (statusOf(record, this.ports.clock()) === 'expired') return fail('notOffered')
     const done = await completeEnrolment(
       this.ports.access,
       { deviceId: record.deviceId, agentDid: record.agentDid, contextsToAdd: record.pendingContexts },
-      record.memoryContexts
+      record.memoryContexts,
+      this.ports.clock()
     )
+    // The entry itself has expired (listed, past its own expiry): nothing was sent, and the pending memories stay.
+    if (!done.complete && done.expired) return fail('expired')
     const pendingContexts = done.complete ? [] : done.missing
     await this.ports.connections.update(id, (r) => ({
       ...r,
@@ -178,8 +191,10 @@ export class AgentActions {
   /**
    * Extend a temporary agent that has not expired (§7.7): `expiresAt` 4 hours ahead with `acl/update` 0.3, then a new
    * VDC issued and stored at once through `issueVdc` (its delivery to the agent is the chat's, §7.9, #1060 finding 8).
-   * The screen has re-asked through Approve and the biometric. An expired agent is offered "Connect again" instead:
-   * the VTA deletes an expired entry at its next sweep, and `acl/update` then answers `notFound`.
+   * The screen has re-asked through Approve and the biometric. An expired agent is offered "Connect again" instead,
+   * never Extend: at VTA 0.87.2 the VTA does not delete an expired entry, it keeps it listed and refuses its sign-in,
+   * so `acl/update` would succeed and revive it (d3's measurement, `entryLive`). The record's status and the listed
+   * entry's own `expiresAt` must both say it has not ended; an entry already expired is `expired`, and nothing is sent.
    */
   public async extend(id: string): Promise<ActionResult> {
     const { clock, access, connections, vdcSign } = this.ports
@@ -192,6 +207,7 @@ export class AgentActions {
     try {
       const entry = await entryOf(access, record)
       if (!entry) return fail('notListed')
+      if (!entryLive(entry, now)) return fail('expired')
       await access.narrowOrWidenCapabilities({ subject: entry.subject, expiresAt })
       const after = await entryOf(access, record)
       if (!after) return fail('notListed')
@@ -285,6 +301,8 @@ export class AgentActions {
     try {
       const entry = await entryOf(this.ports.access, record)
       if (!entry) return fail('notListed')
+      // Listed is not live: an entry whose own expiry has passed is not changed (`entryLive`).
+      if (!entryLive(entry, this.ports.clock())) return fail('expired')
       const held = heldContexts(entry)
       const to = target(held)
       if (to.length === 0) return fail('lastMemory')

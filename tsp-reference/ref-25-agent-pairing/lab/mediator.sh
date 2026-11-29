@@ -74,7 +74,12 @@ up)
   # The identity names its endpoints, so a different public URL needs a new one: the old is moved aside, not deleted.
   if [ -f "$dir/conf/mediator.toml" ] && ! grep -qF "public_url = \"$public\"" "$dir/recipe.toml" 2>/dev/null; then
     aside="$dir/conf.before-$(date -u +%Y%m%dT%H%M%SZ)"
-    mv "$dir/conf" "$aside" && mv "$dir/recipe.toml" "$aside/" 2>/dev/null; mv "$dir/setup.log" "$aside/" 2>/dev/null
+    mkdir -p "$aside"
+    # Move only what is there: an identity made before the recipe was kept has a conf/ and no recipe.toml, and under
+    # `set -e` a failed `mv` would end the script with no word of why.
+    for f in conf recipe.toml setup.log; do
+      if [ -e "$dir/$f" ]; then mv "$dir/$f" "$aside/"; fi
+    done
     echo "public URL changed to $public: a new identity (the old is in $aside)" >&2
   fi
   if [ ! -f "$dir/conf/mediator.toml" ]; then
