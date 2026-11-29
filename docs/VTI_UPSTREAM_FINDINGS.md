@@ -1,6 +1,6 @@
 # VTI upstream findings
 
-**Version 1.55 — 2026-11-25.** A living document: every finding here was measured
+**Version 1.56 — 2026-11-29.** A living document: every finding here was measured
 against a local VTI stack this repository can build, and each carries the
 command that produced it, what was observed, and where in upstream's source the
 behaviour lives. Entries are updated in place as they are resolved — see
@@ -68,6 +68,8 @@ from a report or an issue always lands on the right entry.
 | [VTI-42](#vti-42--a-community-names-withdraw01-as-the-remedy-and-its-didcomm-router-has-never-heard-of-it) | A DIDComm router that has never heard of verbs its own service dispatches (VTC and VTA) | **High** | **Resolved upstream** in VTI #1687 (09-23): the binding envelope is the intended — and now the only — DIDComm carriage for every verb, on both services; refusals of a task-typed message name the envelope and are threaded. Keyring sends it (keyring-bifold#76) | F′ |
 | [VTI-43](#vti-43--a-tsp-reply-sent-before-the-relationship-is-accepted-never-arrives) | A TSP reply sent before the relationship is accepted never arrives | **High** | **Fixed upstream** in VTI #1675 (09-23): a relationship-control frame now completes before anything the same sender sent after it. Recurred on the Farm before the fix reached it (VTA 0.39.0) | F′ |
 | [VTI-44](#vti-44--the-mediator-reads-a-discover-features-query-only-in-its-own-spelling-and-answers-the-specs-with-nothing) | The mediator reads a Discover Features query only in its own spelling, and answers the spec's with nothing | Low | New — read in source at the deployed mediator, the last pre-move commit and the current pin; measured live on a local mediator | I |
+| [VTI-45](#vti-45--a-credential-whose-subject-is-a-persona-cannot-be-presented-the-consent-record-takes-only-a-didkey) | A credential whose subject is a persona cannot be presented: the consent record takes only a did:key | Medium | New — measured on era J with a did:key control, read in source at `bf35b6787` | J |
+| [VTI-46](#vti-46--after-a-mediator-loses-its-sessions-a-vta-keeps-retrying-a-dead-token-until-it-is-due-for-refresh) | After a mediator loses its sessions, a VTA keeps retrying a dead token until it is due for refresh | Low | New — measured on era J with a control, read in source at the SDK the VTA locks and at the pinned and current `affinidi-tdk-rs` | J |
 
 ## Findings by feature
 
@@ -102,6 +104,7 @@ particular none are the images a VTA Farm currently offers.
 | **H** | 2026-09-21 (evening) | `a96fe02f` — upstream main; carries #1579, #1581, #1591–#1593, #1601 and the persona/face work (#1594–#1606); `affinidi-messaging-sdk` 0.26.12 from upstream's own lockfile; `vta` built `--features tsp` | `ad36f0b1` — upstream main, mediator **0.28.11** (#843, #844), `--features tsp` | `5365da7` — upstream main (#205) |
 | **G** | 2026-09-21 | `6bd52cab` as era C, **plus `affinidi-messaging-sdk` 0.26.12** (carries tdk-rs #838) in the lockfile; `vta` built **`--features tsp`**; alice and the community VTA advertise `TSPTransport` (`vta services tsp enable`), the VTC by a DID-log edit (VTI-35) | `15499952` as era E — mediator 0.28.9, rebuilt **`--features tsp`** | `35244b7` — daemon 0.8.3 |
 | **I** | 2026-11-20 | not involved | `c0a69f1e` — the last `affinidi-tdk-rs` commit before the mediator moved to its own repository (#949), 20 commits after the version Keyring deploys (`55580615`, mediator **0.33.1**), default features, built locally; its own Redis, no persistence. The code in question reads identically at `55580615`, `c0a69f1e` and the current pin `7609754e` | not involved |
+| **J** | 2026-11-28 → 11-29 | `bf35b67872` — tag VTI-Fig, what the VTA Farm runs; vta **0.87.2**, a debug build (`cargo build --locked -p vta-service`), one VTA on localhost serving its own `did:webvh`, reached over its HTTPS binding; `affinidi-messaging-sdk` 0.51.0 and `affinidi-tdk-common` 0.8.0 from its lockfile | `affinidi-messaging-mediator` `f6ed8159a` (v0.53.0), a debug build, the version the wallet's mailbox deploys; `open` configuration; access token 900 s, refresh 86400 s | not involved |
 
 **Era F′ — the Farm's VTAs upgraded, 2026-09-22.** The Farm moved its VTAs from
 `vta 0.36.0-d383d17e` to **`0.37.1-d9a5be02`** (upstream #1634), newer than the
@@ -1713,6 +1716,137 @@ asks a mediator or VTA what it serves, it must not read an empty `disclose` as
 a refusal. The fix we would suggest is accepting the specification's spelling
 (serde aliases on the key and lowercase variants), and answering in it.
 
+### VTI-45 — A credential whose subject is a persona cannot be presented: the consent record takes only a did:key
+
+*Observed on era **J** (see [Stack under test](#stack-under-test)), with a control; read in source at `bf35b6787`.*
+
+(a) **What happens.** `vault/credentials/present/0.1` refuses a credential whose
+subject is a persona the VTA holds, a `did:webvh` it minted with
+`vta/webvh/dids/create/1.2`:
+
+```
+malformedRequest: validation error: consent dataSubject not a did:key:
+unsupported or malformed key: did:webvh:… is not a did:key
+```
+
+The same present, of the same kind of credential with a `did:key` subject the
+VTA holds, succeeds: `disclosed` `["givenName", "memberOf"]`, a 1,514-byte
+presentation.
+
+| Subject of the credential | `present` answer |
+| --- | --- |
+| a persona the VTA holds (`did:webvh:…:personas:…`) | `malformedRequest`, as above |
+| control: a `did:key` the VTA holds in a context | `ok`, both claims disclosed |
+
+Both credentials are Data Integrity `eddsa-jcs-2022` VCs with claims `givenName`
+and `memberOf`, put in the vault with `vault/credentials/receive/0.1` as `ldp_vc`
+(both receives answered `ok`, status `valid`). Both presents came from an
+administrator entry with every capability (`credential-present` among them),
+naming both claims.
+
+**What it costs.** A wallet whose credentials name its persona as their subject
+cannot present any of them through the VTA. That is the common case: a
+community's membership, role and vetter cards are issued to the persona. It
+fails closed: nothing is disclosed and no presentation is made, so this is a
+reachability defect, not a disclosure one.
+
+(b) **How to reproduce.** On a lab VTA at `bf35b6787`:
+
+1. Create a persona context and its DID.
+2. Receive a Data Integrity VC whose `credentialSubject.id` is that DID.
+3. Present it, naming every claim (a Data Integrity credential cannot disclose
+   less).
+
+For the control, give the VTA a `did:key` holder in a context and repeat. Our
+lab's fixture steps, declared:
+
+- **The credentials are lab-issued**, by a fresh `did:key`.
+- **A `did:key` holder cannot be made in-band.** `keys/create` and `keys/import`
+  name a key with an identifier held to `[A-Za-z0-9._-]` and at most 64 bytes,
+  and a `did:key` holder is looked up as `<did>#<multibase>`
+  (`vta-service/src/operations/holder_keys.rs:116-125`). So the lab VTA was
+  unsealed with its administrator's key (`vta unseal`), the key was minted with
+  the offline `vta create-did-key --context <id>`, the daemon was restarted on
+  the same data, and the VTA was re-sealed (`vta bootstrap-admin --did <admin>`).
+  The offline CLI's refusal confirmed the seal.
+
+(c) **Where it lives.** At `bf35b6787`:
+
+- `vta-service/src/operations/credential_exchange.rs` `present_named`:
+  - It accepts a persona holder: `resolve_persona_holder_keys` (:1656), for a
+    subject that is not a `did:key`.
+  - It then makes the disclosure's consent record before the presentation:
+    `consent::create` with `HolderIdentity::Subject(&subject)` (:1674-1677).
+- `vta-vault/src/consent.rs` `create`:
+  - It sets `data_subject` to the holder's DID (:413), signs the record with the
+    holder's key (:432), then calls `record.verify_proof()` (:435).
+  - `verify_proof` decodes the data subject with
+    `vta_sdk::jws::JwsKey::from_did_key(&self.data_subject)` (:272), which takes
+    only a `did:key`.
+
+So the persona branch of `present_named` finds the persona's keys and then
+cannot complete.
+
+(d) **What we do meanwhile.** Keyring does not build a credential present on
+this path for persona-subject cards until it is fixed. Our plan for an agent's
+use of a credential had assumed `present` serves a persona subject, and that
+assumption is withdrawn. The fix we would suggest is that a consent record's data
+subject may be a DID the VTA holds, its proof checked against the key that DID's
+own document lists for `authentication`. That is the key `present_named` already
+resolves for a persona.
+
+### VTI-46 — After a mediator loses its sessions, a VTA keeps retrying a dead token until it is due for refresh
+
+*Observed on era **J** (see [Stack under test](#stack-under-test)), with a control; read in source at three revisions.*
+
+(a) **What happens.** A VTA holds a live session at its mediator. When the
+mediator's store is cleared, every session it issued is gone, but the VTA keeps
+retrying the WebSocket upgrade with the access token it already has. Each upgrade
+is refused `401`, and the VTA does not authenticate again until that token is due
+for refresh. Then the refresh is refused (`401`), it authenticates in full, and
+it reconnects.
+
+| After the mediator's store is cleared | Mediator authentications | The VTA's WebSocket upgrades |
+| --- | --- | --- |
+| +2 min | 0 | 6 × 401 |
+| +10 min | 0 | 14 × 401 |
+| +16 min | 1 (`refresh` 401, then `challenge` 200, `authenticate` 200) | 16 × 401, then 101 |
+
+The access token lived 900 s here, so the VTA was unreachable over DIDComm and
+TSP for about fifteen minutes. It recovers on its own.
+
+Control: the mediator process restarted with its store kept. The VTA reconnected
+within three minutes on the same token (101), with no new authentication.
+
+**What it costs.** A mediator restart that drops its sessions leaves every VTA
+behind it unreachable, for up to the mediator's access-token lifetime. Nothing
+tells the person why their agent went quiet.
+
+(b) **How to reproduce.** Run a VTA against a mediator. Clear the mediator's store
+(our lab's `lab/mediator.sh up` does this on every start) without restarting the
+VTA. Watch the mediator's `route=/mediator/v1/ws` statuses and its `Authentication
+successful` lines, for longer than the access-token lifetime.
+
+(c) **Where it lives.** The messaging SDK the VTA uses, not the VTA:
+
+- `affinidi-messaging-sdk` 0.51.0 (the version `bf35b6787`'s lockfile takes),
+  `transports/websockets/websocket.rs` `_create_socket`: each new socket calls
+  `tdk_common.authentication().authenticate(profile, mediator, …)`.
+- `affinidi-tdk-common` 0.8.0, `tasks/authentication.rs`: `authenticate` returns a
+  cached record "directly" while it "is not due for refresh". The cache has an
+  `invalidate` that drops a pair's tokens, but nothing in the messaging SDK calls
+  it, so a `401` at the upgrade leaves the dead token cached for the next attempt.
+- The same holds at the `affinidi-tdk-rs` pin `7609754e` and at its `main`
+  `3b80512d` (2026-11-27): the WebSocket transport there calls no `invalidate(`
+  and handles no `401`. Read with `git show <rev>:<path>`.
+
+(d) **What we do meanwhile.** Nothing in the app: this is between a VTA and its
+mediator. On our lab, after a mediator restart we restart the VTA too. The fix we
+would suggest is that a `401` at the upgrade (or from any authenticated request)
+invalidates the pair's cached tokens and authenticates afresh before the next
+attempt. Not measured: the VTA Farm mediator's token lifetime, other TDK clients,
+and Keyring's own phone transport after the same clear.
+
 ## Beyond VTI
 
 Findings in other upstreams that a VTI deployment exposes. Numbered `EXT-NN`,
@@ -2384,6 +2518,7 @@ file store.
 
 | Version | Date | Change |
 | --- | --- | --- |
+| 1.56 | 2026-11-29 | **VTI-45** (new): at VTI-Fig `bf35b6787` a credential whose subject is a persona cannot be presented, because the consent record `present` makes first checks its proof against a `did:key` only (`vta-vault/src/consent.rs:272`); a `did:key` subject presents, which is the control. **VTI-46** (new): after a mediator loses its sessions, a VTA retries its dead access token on every WebSocket upgrade (401) until the token is due for refresh, about 15 minutes at a 900 s lifetime, because the TDK WebSocket transport never invalidates its cached token on a 401; a restart that keeps the store is the control. **Era J** added. |
 | 1.55 | 2026-11-25 | **VTI-Q35 narrowed:** the consent request is pushed to the approver set (`task-consent/request/0.1`, through TSP, DIDComm or REST; delivery receipts and the mediator wake from `3ee07a12`) and answered with `task-consent/decision/0.2` signed for `assertionMethod`, which Keyring already does; still open are which tasks an agent's writes are held under, who writes the rule and whether enforcement is on. Read at `3ee07a12`. |
 | 1.54 | 2026-11-25 | **VTI-Q35 reframed:** an entry's `stepUp` fields gate nothing at runtime and step-up is only self-approval (read at the pin `f7b78e29d`), so the question is now how an owner's wallet approves an agent's act through the consent flow (`requireConsent` with the wallet in the approver set) and whether the request reaches the wallet. |
 | 1.53 | 2026-11-24 | **VTI-Q47** (new): a typed credential value for agent memory beside text; no blob type found. **VTI-Q48** (new): a room join request. Read at VTI `4e5861d95`. |
