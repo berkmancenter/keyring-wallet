@@ -16,9 +16,12 @@ the build §2.6 says agent connect runs on and the Farm runs), in a local clone 
 VTA paths below are in that repository at that commit. Keyring paths are under `packages/core/src/` unless they say
 otherwise.
 
-## What the VTA does today, read from source (it changes the plan's flow)
+## What the VTA does today, read from source and measured (it changes the plan's flow)
 
-These are read from source, not measured. Step 0.1(r) and (s) still measure them on the lab (part K23-0).
+These were read from source first. K23-0 then measured them on the lab: Keyring's lab lane, reported 2026-11-28, on
+the lab VTA at vta 0.87.2, `bf35b6787` (the build read here). Each fact says what the lab found; "K23-0: the
+results" below holds them all. Facts 3 and 7 are corrected by it: a credential whose subject is a persona cannot be
+presented on this build (VTI-45), and that is every community card Keyring keeps in the vault.
 
 1. **`vault/credentials/present/0.1` makes its own consent record.** The handler (`vta-service/src/trust_tasks/cred_vault.rs:497`)
    checks `CredentialPresent` (`:506`) and calls `present_to_audience` (`vta-service/src/operations/credential_exchange.rs:1561`),
@@ -27,6 +30,9 @@ These are read from source, not measured. Step 0.1(r) and (s) still measure them
    disclosure"). The plan's flow step (3) says Keyring "creates the consent record if a wire task exists for it": no
    separate call is needed. That answers 0.1(r) from source. The plan's fallback ("if no wire task creates the consent
    record ... the owner gives the credential by the fields the VTA can present") does not arise.
+   *Measured (K23-0):* **not reached** as (r) was written, for a persona subject: the present was refused at the
+   consent record's proof check (fact 3), so no presentation was made. And the consent list the VTA serves, `consent/list` 1.1, lists a bridge's grants, not the vault's
+   disclosure records, so whether the record is listable stays **open**. Fact 1 stands as read from source.
 2. **An unrestricted administrator holds `CredentialPresent`.** It is in the capabilities derived for `Role::Admin`
    and `Role::Initiator`, never `Role::Application` (`vti-common/src/acl/mod.rs:360-372`, `derived_capabilities_for_role` at `:531-608`). Keyring's
    administrator entry is written with no scopes by `grantAdmin` (§3.15). The rung records the lab's seeded
@@ -34,17 +40,32 @@ These are read from source, not measured. Step 0.1(r) and (s) still measure them
    (`tsp-reference/ref-25-agent-pairing/README.md:245`); 27 is the size of the derived `Admin` set, which includes
    `CredentialPresent`, but the names were not recorded. Whether Keyring's own entry holds it is the open half of
    0.1(s).
-3. **Only credentials in the VTA's vault can be presented, in two formats.** `present_named`
+   *Measured (K23-0), confirmed:* the administrator entry is `capabilities { scope: 'ceiling' }`, and `whoami` shows
+   `credential-present`. An `application` entry is refused `CredentialPresent` under `listed` and under `ceiling`.
+3. **Only credentials in the VTA's vault can be presented, in two formats, and today only with a `did:key` subject.**
+   `present_named`
    (`credential_exchange.rs:1588-1718`) reads the credential from the vault (`vault::storage::get`), refuses any
    format but SD-JWT-VC and Data Integrity `eddsa-jcs-2022` (`formatUnsupported`), refuses one not usable now
    (`notPresentable`: revoked, suspended, outside its validity, archived or deleted), and needs a key for the
    credential's subject that the caller may use: a `did:key` in a context the caller acts in, or a persona the VTA
    holds (`:1643-1670`); anything short of that is `notFound`. A credential Keyring holds only in its own Credo wallet
    is not in the vault, so `present` cannot present it.
+   *Corrected by K23-0:* `present` itself accepts a persona holder (`credential_exchange.rs:1656`,
+   `resolve_persona_holder_keys`), but the consent record it makes (fact 1) is checked by the vault's consent proof
+   check, which decodes the subject as a `did:key` only (`vta-vault/src/consent.rs:272`, `JwsKey::from_did_key`). A
+   persona-subject Data Integrity credential is therefore refused `malformedRequest`, "consent dataSubject not a
+   did:key". The positive control passed: the same administrator, the same claims and VC kind, with a `did:key`
+   subject the VTA holds, presented, disclosing `givenName` and `memberOf`. Keyring records this as **VTI-45**. So on
+   vta 0.87.2 only a vault credential whose subject is a `did:key` the VTA holds can be presented.
+   *Also measured:* an SD-JWT-VC cannot be staged with `vault/credentials/receive` (it takes `ldp_vc` or `mso_mdoc`
+   only); one reaches the vault only through credential exchange from an issuer. So (s)'s SD-JWT-VC present was not
+   run.
 4. **A credential that cannot disclose less is refused unless every claim is named.** Claims every presentation
    carries must all be named, or the answer is `wouldOverDisclose` with `details.undisclosed` (`:1631-1641`). For a
    Data Integrity credential that is every claim. Only an SD-JWT-VC's selectively disclosable claims can be left out.
    A claim the credential does not carry is `claimNotHeld` with `details.claims`.
+   *Measured (K23-0), confirmed:* naming one claim on a Data Integrity credential gives `wouldOverDisclose {
+   undisclosed: ['memberOf'] }`.
 5. **The request and answer.** `{ id, audience, nonce, claims (1 to 64 names), purpose? (1 to 256 characters,
    "never sent to the verifier"), ext? }`, answered `{ presentation, disclosed }`, `disclosed` being the claim
    **names** (`vti-specs-core/trust-tasks/vault/credentials/present/0.1.bundle.json`). The claim values are inside
@@ -56,9 +77,11 @@ These are read from source, not measured. Step 0.1(r) and (s) still measure them
    (membership, role and vetter-grant cards, `CardKind` at `:93`) into the VTA's vault with
    `vault/credentials/receive/0.1`, filed under the persona's context and keyed by the credential's own `id`
    (`keepCardsInAgent`, `:201`). The phone receives them at the persona's DID (the module's header), and they carry
-   a Data Integrity proof, so they are the likeliest credentials `present` can serve today, all claims at once (fact
-   4). Their exact proof suite, and so whether `present` takes them, is K23-0's case (t): a card with a proof set
-   from two keys (the header's VTI-44 (e)) may differ.
+   a Data Integrity proof.
+   *Corrected by K23-0:* their subject is the persona, so on vta 0.87.2 `present` refuses every one of them
+   (`malformedRequest`, VTI-45, fact 3), whatever their proof suite. **Today no community card can be given.** Once
+   VTI-45 is fixed upstream they are the credentials `present` can serve, all claims at once (fact 4); a card with a
+   proof set from two keys (the header's VTI-44 (e)) is then still K23-0's case (t) to re-run.
 8. **A memory item.** `vta/memory/put/0.3` takes `contextId`, `key`, `value` (UTF-8 text, at most 65,536 bytes),
    `expectedVersion`, an optional `purpose` and `ext` (§3.15). Keyring has no client for `put`, `get` or `delete`
    today: `memories.ts` sends only `vta/memory/list/0.3` (`MEMORY_LIST_TASK`, `memories.ts:37`) through its `task`
@@ -102,8 +125,10 @@ Two more, from backlog 3, and one new:
 
 ## Order, as tracks
 
-- **First: K23-0, the measurements** (0.1(r), (s) and a new (t), Section A). Nothing that calls the VTA merges
-  before it, because facts 1 to 4 above are read, not measured. The pure parts (K23-b, U23-0) can start beside it.
+- **First: K23-0, the measurements** (0.1(r), (s) and a new (t), Section A). Run by Keyring's lab lane on
+  2026-11-28 (results in K23-0 below). Its result differed from facts 3 and 7, which stopped K23-a to K23-e until
+  this brief was corrected; this revision is that correction, and it holds once Keyring's review lane re-clears it.
+  What K23-0 left open is re-run when its blocker clears (K23-0, "Still to measure").
 - **Track A, logic (Section A):**
   - K23-a (the VTA client) and K23-b (the envelope, pure) in parallel;
   - then K23-c (the give flow), after both;
@@ -120,15 +145,44 @@ Two more, from backlog 3, and one new:
 - **Track C, the plugin (Section C):** C23-a after K23-b merges (it reads the envelope vectors); C23-b waits on
   ruling 5.
 
+### What can be built now, and what stays blocked until ruling 1 is answered
+
+Today no credential Keyring keeps can be given (facts 3 and 7, VTI-45). The logic and the views can still be built
+against fakes whose credential has a **`did:key` subject the VTA holds**: that is the case K23-0's positive control
+measured, and the one a fixed VTI-45 or ruling 1's option (b) leaves standing. Fakes answer as the lab did.
+
+| Part | Now, against `did:key` fakes | Blocked until ruling 1 is answered (VTI-45 fixed upstream, or option (b)) |
+|---|---|---|
+| K23-a | all of it | none |
+| K23-b | all of it, `format` the two `present` serves | the formats option (b) would add, if it is chosen |
+| K23-c | all of it, the presenter behind a port (`present` today) | a Credo presenter, under (b) |
+| K23-d | the reconcile of vault-held credentials | the status of a Credo-held credential, under (b) |
+| K23-e | five hooks; `useGivableCredential` with the narrowed rule of ruling 1's interim | widening that rule (persona subjects after VTI-45, or Credo-held under (b)) |
+| K23-f | all of it | none |
+| U23-0 | all of it | none |
+| U23-a | frames 42 and 43 (the pickers, "Add a credential" on the agent's details) | frame 41's row: which screen it sits on depends on the answer (community card screens, or Credential Details) |
+| U23-b, U23-c | all of it | none |
+| C23-a | all of it, after K23-b | none |
+| Lab | none | the P1 lab sheet's credential rows and the exit demo: there is no givable credential to give |
+
+Each part built now says in its PR which column it is in. Nothing merged now offers "Give to an agent" on a real
+credential: with the narrowed rule no credential Keyring files is givable, so the rows are absent.
+
 ## Rulings only Alberto or Brendan can give
 
 "The plan owner" is Brendan. Each part that meets one builds the interim named here and says so in its PR.
 
-1. **Which credentials can be given (plan owner).** The plan says "a credential held by Keyring or its VTA vault",
-   and frame 41 puts "Give to an agent" on the wallet's Credential Details. `present` can serve only vault-held
-   SD-JWT-VC and Data Integrity credentials whose subject key the VTA holds (facts 3 and 7). Options:
-   - (a) P1 offers "Give to an agent" only on a credential the vault holds and can present: today, the community
-     cards `vtiCardVault.ts` keeps there. Elsewhere the row is absent. Those cards are drawn on the community card
+1. **Which credentials can be given (plan owner). This now needs an answer before P1 can give anything.** The plan
+   says "a credential held by Keyring or its VTA vault", and frame 41 puts "Give to an agent" on the wallet's
+   Credential Details. `present` can serve only vault-held SD-JWT-VC and Data Integrity credentials whose subject key
+   the VTA holds (fact 3), and on vta 0.87.2, K23-0 measured, only when that subject is a `did:key`: a persona
+   subject is refused `malformedRequest` (VTI-45). Every community card Keyring keeps in the vault has a persona
+   subject (fact 7), so **today no community card can be given**, and option (a) below gives nothing until VTI-45
+   is fixed. The two routes to a givable credential are: **VTI-45 fixed upstream** (then (a) holds as written), or
+   **option (b)**. Option (c) does not help: a Credo-held credential's subject key is not the VTA's (`notFound`),
+   and one issued to a persona DID meets VTI-45. Options:
+   - (a) P1 offers "Give to an agent" only on a credential the vault holds and can present: once VTI-45 is fixed,
+     the community cards `vtiCardVault.ts` keeps there. Elsewhere the row is absent. Those cards are drawn on the community card
      screens (`modules/trust-tasks/screens/CommunityCardDetails.tsx`, `CommunityPassDetails.tsx`, with their
      `CardKeptRow`), not on the wallet's Credential Details that frame 41 draws, so under (a) the row moves there and
      the canvas note on frame 41 ("where it sits on this screen is assumed") is answered by the UI/UX lane.
@@ -138,8 +192,12 @@ Two more, from backlog 3, and one new:
    - (c) Also a Credo-held credential, first pushed into the vault with `vault/credentials/receive/0.1`. Its subject
      key is in Credo, not the VTA, so `present` would still answer `notFound` (fact 3): this works only for a
      credential issued to a persona DID.
-   Interim: (a). We recommend (a) for P1, because it is the plan's route, and (b) as a later step with its own
-   consent record.
+   Interim (corrected by K23-0): (a), narrowed to what vta 0.87.2 presents: givable only when the vault holds the
+   credential, its format is one `present` serves, and its subject is a `did:key` the VTA holds. No credential
+   Keyring files meets that today, so in the app the row is absent everywhere; the parts are built and tested
+   against `did:key` fakes ("What can be built now" above), and frame 41's placement waits. We still recommend (a)
+   for P1, because it is the plan's route, with VTI-45 asked upstream as the thing P1's exit waits on; (b) is the
+   route if P1 cannot wait for it, with its own consent record (D36). The ruling is the plan owner's.
 2. **A credential with no selective disclosure (plan owner, then the UI/UX lane).** Frame 44 draws each field with
    its own tick. For a Data Integrity card every claim is disclosed or none (fact 4), and "Issuer" is not a subject
    claim at all. Options: (a) draw every row ticked and fixed, with a line saying the whole credential is shared;
@@ -148,6 +206,7 @@ Two more, from backlog 3, and one new:
 3. **The plan's flow step (3) and its fallback (plan owner).** Fact 1 says `present` makes the consent record
    itself. Options: (a) the plan says so and drops "if a wire task exists" and the fallback, once K23-0 measures it;
    (b) leave the plan as it is. Interim: (a) is built (no separate consent call); the plan edit is Brendan's.
+   K23-0 did not reach (r) (fact 1), so the plan edit waits until (r) is measured.
 4. **A revoked or expired credential's item: deleted or marked (plan owner).** The plan says "deletes or marks the
    item ("Revoked: removed from memory")", and frame 46 lists revoked items in a memory. Options: (a) overwrite the
    item with a marker envelope carrying no presentation and no claims; (b) delete it with `vta/memory/delete/0.3`
@@ -168,7 +227,8 @@ Two more, from backlog 3, and one new:
 7. **Words the plan does not cover (UI/UX lane, Alberto).** Built as PROPOSED English: a credential that expired
    ("Credential. Expired: removed from memory"); the whole-credential line of ruling 2; the changed item of ruling 6;
    the refusals of K23-c's mapping that the plan does not word (too large even as claims, not presentable, the VTA
-   unreachable); an agent whose entry has expired, which cannot take a credential until Extend.
+   unreachable, and `malformedRequest`, VTI-45's refusal, worded as "This credential can't be given yet"); an agent
+   whose entry has expired, which cannot take a credential until Extend.
 8. **The purpose's two homes (plan owner).** The owner's "What it's for" text goes to `present`'s `purpose` (kept in
    the VTA's consent record, never sent to the verifier, fact 5). Should it also be in the envelope, so the agent
    knows what it was given for? Interim: yes, as `givenFor`. Reason: the agent is the one asked to use it for that.
@@ -208,7 +268,7 @@ as the control.
 
 | Hook | Part | What it answers |
 |---|---|---|
-| `useGivableCredential(credentialId)` | K23-e | `{ givable: boolean; reason?: 'notInVault' \| 'format' \| 'notPresentable' }`. Draws or hides frame 41's row |
+| `useGivableCredential(credentialId)` | K23-e | `{ givable: boolean; reason?: 'notInVault' \| 'format' \| 'notPresentable' \| 'subject' }`. Draws or hides frame 41's row. `subject`: not a `did:key` the VTA holds (ruling 1's interim) |
 | `useGiveTargets()` | K23-e | `{ agents: { id, name, memories: { id, name }[], pickable: boolean }[] }`: `active` agents; `pickable` false with no memory |
 | `useGivableCredentials()` | K23-e | `{ id, name, issuer }[]` for frame 43: the credentials `useGivableCredential` would allow |
 | `useCredentialFields(credentialId)` | K23-e | `{ fields: { claim, label, value, fixed: boolean }[]; issuer; validUntil? }` |
@@ -219,7 +279,7 @@ as the control.
 export type GiveOutcome =
   | { result: 'given'; key: string; storedAs: 'presentation' | 'claimsOnly' }
   | { result: 'refused'; code: 'notPresentable' | 'formatUnsupported' | 'claimNotHeld' | 'wouldOverDisclose'
-      | 'notFound' | 'tooLarge' | 'notActive' | 'notBound' | 'keyTaken' }
+      | 'notFound' | 'malformedRequest' | 'tooLarge' | 'notActive' | 'notBound' | 'keyTaken' }
   | { result: 'unreachable' }          // offered again; the intent stays
   | { result: 'heldForApproval' }      // the VTA's consent flow held a call (consentPendingOf), as memories.ts does
 ```
@@ -248,8 +308,8 @@ none of them: `keyring/chat/1.0` is already an envelope type, `envelope.ts:44`).
 
 | Part | Start after | Why |
 |---|---|---|
-| K23-0 | the lab up with vta 0.87.2 (§2.6) | it measures facts 1 to 4 |
-| K23-a | K23-0 | its tests' fakes answer as the lab did |
+| K23-0 | the lab up with vta 0.87.2 (§2.6) | it measures facts 1 to 4. Run 2026-11-28; what is left re-runs when its blocker clears |
+| K23-a | K23-0 and this brief re-cleared at its corrected head | its tests' fakes answer as the lab did |
 | K23-b | none | pure |
 | K23-c | K23-a, K23-b | it calls both |
 | K23-d | K23-c | it reads K23-c's local records |
@@ -279,6 +339,31 @@ On the lab, in the rung that holds step 0.1's cases (`tsp-reference/ref-25-agent
 - *Acceptance:* each recorded with the command that produced it. A result that differs from facts 1 to 4 stops
   K23-a to K23-e until this brief is corrected.
 - Control: the same present from an `application` entry (an agent's) is refused for the capability.
+
+### K23-0: the results, as measured
+
+Measured by Keyring's lab lane, reported 2026-11-28, on the lab VTA at vta 0.87.2, `bf35b6787`. The two VTA source
+lines the lab cites were read at that commit for this revision (`credential_exchange.rs:1656`, `consent.rs:272`).
+The commands and recordings go into the rung's README (`tsp-reference/ref-25-agent-pairing/`) with K23-0's PR.
+
+| Case | Result | Against the brief |
+|---|---|---|
+| (r) | Not reached for a persona subject: the present was refused at the consent proof check ((t)). `consent/list` 1.1 lists a bridge's grants, not the vault's disclosure records, so "listable or not" stays open | fact 1 unmeasured |
+| (s), the entry | The administrator entry is `capabilities { scope: 'ceiling' }`; `whoami` shows `credential-present` | fact 2 confirmed |
+| (s), the SD-JWT-VC | Not run: `vault/credentials/receive` stages only `ldp_vc` or `mso_mdoc`; an SD-JWT-VC reaches the vault only through credential exchange from an issuer | fact 3 (corrected: how one gets there) |
+| (t) | A persona-subject Data Integrity credential: `malformedRequest`, "consent dataSubject not a did:key" (`vta-vault/src/consent.rs:272`); `present` itself accepts the persona holder (`credential_exchange.rs:1656`). Keyring's **VTI-45** | facts 3 and 7 **differ**: corrected above |
+| (t), positive control | The same administrator, claims and VC kind, with a `did:key` subject the VTA holds: present ok, disclosing `givenName` and `memberOf` | the narrowed fact 3 |
+| (t), one claim | Naming one claim on a Data Integrity credential: `wouldOverDisclose { undisclosed: ['memberOf'] }` | fact 4 confirmed |
+| Control | An `application` entry is refused `CredentialPresent` under `listed` and under `ceiling` | fact 2 confirmed |
+
+**Still to measure**, each re-run when its blocker clears and recorded the same way:
+
+- (r) on the `did:key` control or, after VTI-45, a community card: that the record exists, by a task that lists the
+  vault's disclosure records if the VTA serves one; else "made, not listable".
+- (s)'s SD-JWT-VC present, once an issuer has issued one into the lab vault by credential exchange: `disclosed`, the
+  size, and the key-binding JWT's `aud`.
+- (t) on a community card after VTI-45 is fixed, including a card with a two-key proof set (fact 7), and a revoked or
+  expired credential's `notPresentable` (not reported on 11-28).
 
 ## K23-a: the VTA client
 
@@ -366,7 +451,7 @@ export type CredentialEnvelope = {
 | VTA or local answer | `GiveOutcome` | The intent |
 |---|---|---|
 | put answered | `given` | completed |
-| `present:notPresentable`, `formatUnsupported`, `claimNotHeld`, `wouldOverDisclose`, `notFound` | `refused` with that code | dropped (a refusal spends the action) |
+| `present:notPresentable`, `formatUnsupported`, `claimNotHeld`, `wouldOverDisclose`, `notFound`, `malformedRequest` | `refused` with that code | dropped (a refusal spends the action) |
 | `put:valueTooLarge` (should not happen after K23-b's rule) | `refused`, `tooLarge` | dropped |
 | the VTA unreachable, a timeout | `unreachable` | kept, offered again |
 | a consent hold (`consentPendingOf`, as `services.ts` uses it) | `heldForApproval` | kept |
@@ -414,12 +499,15 @@ same reconcile (one at a time, as `reconciling` already does).
 `isAgentRoomsEnabled()` (ruling 9).
 
 - `useGivableCredential` answers from the vault state `vtiCardVault.ts` already caches (`cardVaultStateOf`, `:119`),
-  never a network call while the screen draws.
+  never a network call while the screen draws, with ruling 1's narrowed rule: a subject that is not a `did:key` the
+  VTA holds is `{ givable: false, reason: 'subject' }`. The rule is one named function, so a fixed VTI-45 or ruling 1's
+  answer widens it in one place.
 - `useMemoryCredentials` reads the local records and, once, the items, when the sheet opens (never on a timer, as the
   counts in §3.15 are).
 - Tests: each hook's switch-off case answers empty (control: switch on); `useGiveTargets` leaves out an agent not
   `active` and marks one with no memory not pickable (control: one with a memory is pickable);
-  `useGivableCredential` is `false` for a credential not in the vault (control: a card in the vault is `true`).
+  `useGivableCredential` is `false` for a credential not in the vault, and `false` with `subject` for a vault
+  credential with a persona subject (control: a vault credential with a `did:key` subject the VTA holds is `true`).
 
 ## K23-f: the release gate's conditions
 
@@ -456,8 +544,8 @@ Portuguese as PROPOSED, plus ruling 7's PROPOSED English. Names follow §6's pat
 `AgentHasNoMemory`, `AddACredential`, `PickCredentialFor`, `NoCredentialsToGive`, `WhatItsFor`, `WhatItsForHint`,
 `MemoryCredentials`, `OtherThingsItRemembers`, `NoCredentialsInMemory`, `CredentialRevokedChat`; and the PROPOSED
 `CredentialExpiredRemoved`, `WholeCredentialShared`, `CredentialChanged`, `CredentialTooLarge`,
-`CredentialNotPresentable`. The existing tests in `connected-agents/__tests__/components.test.tsx` already hold the
-rule: the three files carry the same keys, and every `ConnectedAgents.*` string is either quoted in §6 or listed in
+`CredentialNotPresentable`, `CredentialCannotBeGivenYet`. The existing tests in
+`connected-agents/__tests__/components.test.tsx` already hold the rule: the three files carry the same keys, and every `ConnectedAgents.*` string is either quoted in §6 or listed in
 `PROPOSED_COPY` (`proposedCopy.ts`). So ruling 7's words go in `PROPOSED_COPY` with the ruling beside them. Tests: a
 key missing from one language fails (control: present in all three); no string has a forbidden word (K23-f's second
 condition).
@@ -526,11 +614,17 @@ In `vta-agent-memory`'s `integration/agent-connect`, as backlog 3's track C.
   `docs/VTI_UPSTREAM_FINDINGS.md`, `docs/plans/agent-connect-plan/vti-asks.md` AC-34), and `docs/plans/peer-message-notifications-plan.md:21,50`
   cites a VTI-Q47 from "the VTI findings source (v2.13)" for a reading of `consent_request.rs`. Whether that is
   another register's number or a clash was not checked; the plans' owners should say which.
+- **"VTI-45" may name two things too.** This brief uses it as Keyring's lab lane recorded K23-0's finding (a
+  persona subject refused by the vault's consent proof check). `docs/plans/openvtc-rooms-plan.md:127` and
+  `docs/plans/openvtc-rooms-plan/2026-10-13-bam.md:49` cite a VTI-45 for `room-host` verifying a request's proof
+  over the document as received. Whether those are two registers or a clash was not checked; Keyring's findings
+  owner should say which before the number is cited upstream.
 - **The plan's flow step (3)** is ruling 3: if K23-0 confirms fact 1, §3.15's step (3), §7.23's fallback and step
   0.1(r)'s "if (r) shows no wire task" read differently. Those are plan edits for Brendan, not made here.
 
 ## Done means
 
 Every part merged into `feat/agent-connect` behind the switch, with its tests and controls green; K23-0's results in
-the rung's README; the rulings answered or their interims named in each PR; and the credential rows of the P1 lab
-sheet (`docs/status/agent-connect-p1-lab-sheet.md`) run on the lab.
+the rung's README, with its "Still to measure" cases run; ruling 1 answered and its route open (VTI-45 fixed
+upstream, or option (b) built), the parts it blocks done; the other rulings answered or their interims named in each
+PR; and the credential rows of the P1 lab sheet (`docs/status/agent-connect-p1-lab-sheet.md`) run on the lab.
