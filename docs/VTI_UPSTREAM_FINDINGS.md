@@ -1,6 +1,6 @@
 # VTI upstream findings
 
-**Version 1.56 — 2026-11-29.** A living document: every finding here was measured
+**Version 1.57 — 2026-11-29.** A living document: every finding here was measured
 against a local VTI stack this repository can build, and each carries the
 command that produced it, what was observed, and where in upstream's source the
 behaviour lives. Entries are updated in place as they are resolved — see
@@ -69,7 +69,7 @@ from a report or an issue always lands on the right entry.
 | [VTI-43](#vti-43--a-tsp-reply-sent-before-the-relationship-is-accepted-never-arrives) | A TSP reply sent before the relationship is accepted never arrives | **High** | **Fixed upstream** in VTI #1675 (09-23): a relationship-control frame now completes before anything the same sender sent after it. Recurred on the Farm before the fix reached it (VTA 0.39.0) | F′ |
 | [VTI-44](#vti-44--the-mediator-reads-a-discover-features-query-only-in-its-own-spelling-and-answers-the-specs-with-nothing) | The mediator reads a Discover Features query only in its own spelling, and answers the spec's with nothing | Low | New — read in source at the deployed mediator, the last pre-move commit and the current pin; measured live on a local mediator | I |
 | [VTI-45](#vti-45--a-credential-whose-subject-is-a-persona-cannot-be-presented-the-consent-record-takes-only-a-didkey) | A credential whose subject is a persona cannot be presented: the consent record takes only a did:key | Medium | New — measured on era J with a did:key control, read in source at `bf35b6787` | J |
-| [VTI-46](#vti-46--after-a-mediator-loses-its-sessions-a-vta-keeps-retrying-a-dead-token-until-it-is-due-for-refresh) | After a mediator loses its sessions, a VTA keeps retrying a dead token until it is due for refresh | Low | New — measured on era J with a control, read in source at the SDK the VTA locks and at the pinned and current `affinidi-tdk-rs` | J |
+| [VTI-46](#vti-46--after-a-mediator-loses-its-sessions-a-vta-keeps-retrying-a-dead-token-until-it-is-due-for-refresh) | After a mediator loses its sessions, a VTA keeps retrying a dead token until it is due for refresh | Low | New — measured on era J with a control, read in source at the SDK the VTA locks and at the pinned and current `affinidi-tdk-rs` · **Reported upstream** as affinidi-tdk-rs#1193 | J |
 
 ## Findings by feature
 
@@ -1762,9 +1762,11 @@ lab's fixture steps, declared:
 
 - **The credentials are lab-issued**, by a fresh `did:key`.
 - **A `did:key` holder cannot be made in-band.** `keys/create` and `keys/import`
-  name a key with an identifier held to `[A-Za-z0-9._-]` and at most 64 bytes,
-  and a `did:key` holder is looked up as `<did>#<multibase>`
-  (`vta-service/src/operations/holder_keys.rs:116-125`). So the lab VTA was
+  name a key with an identifier held to `[A-Za-z0-9._-]` and at most 64 bytes
+  (`vta-sdk/src/identifier.rs:29` and `:61`, applied to `keys/create`'s `key_id` at
+  `vta-service/src/operations/keys/records.rs:138` and to the label `keys/import`
+  uses as its key id at `:414`), and a `did:key` holder is looked up as
+  `<did>#<multibase>` (`vta-service/src/operations/holder_keys.rs:116-125`). So the lab VTA was
   unsealed with its administrator's key (`vta unseal`), the key was minted with
   the offline `vta create-did-key --context <id>`, the daemon was restarted on
   the same data, and the VTA was re-sealed (`vta bootstrap-admin --did <admin>`).
@@ -1798,6 +1800,8 @@ resolves for a persona.
 ### VTI-46 — After a mediator loses its sessions, a VTA keeps retrying a dead token until it is due for refresh
 
 *Observed on era **J** (see [Stack under test](#stack-under-test)), with a control; read in source at three revisions.*
+
+**Reported upstream:** [affinidi-tdk-rs#1193](https://github.com/affinidi/affinidi-tdk-rs/issues/1193) (2026-11-29).
 
 (a) **What happens.** A VTA holds a live session at its mediator. When the
 mediator's store is cleared, every session it issued is gone, but the VTA keeps
@@ -2518,6 +2522,7 @@ file store.
 
 | Version | Date | Change |
 | --- | --- | --- |
+| 1.57 | 2026-11-29 | **VTI-46 reported upstream** as affinidi-tdk-rs#1193. **VTI-45:** the identifier rule behind `keys/create` and `keys/import` cited by line (`vta-sdk/src/identifier.rs:29`, `:61`; `vta-service/src/operations/keys/records.rs:138`, `:414`), read at `bf35b6787`. |
 | 1.56 | 2026-11-29 | **VTI-45** (new): at VTI-Fig `bf35b6787` a credential whose subject is a persona cannot be presented, because the consent record `present` makes first checks its proof against a `did:key` only (`vta-vault/src/consent.rs:272`); a `did:key` subject presents, which is the control. **VTI-46** (new): after a mediator loses its sessions, a VTA retries its dead access token on every WebSocket upgrade (401) until the token is due for refresh, about 15 minutes at a 900 s lifetime, because the TDK WebSocket transport never invalidates its cached token on a 401; a restart that keeps the store is the control. **Era J** added. |
 | 1.55 | 2026-11-25 | **VTI-Q35 narrowed:** the consent request is pushed to the approver set (`task-consent/request/0.1`, through TSP, DIDComm or REST; delivery receipts and the mediator wake from `3ee07a12`) and answered with `task-consent/decision/0.2` signed for `assertionMethod`, which Keyring already does; still open are which tasks an agent's writes are held under, who writes the rule and whether enforcement is on. Read at `3ee07a12`. |
 | 1.54 | 2026-11-25 | **VTI-Q35 reframed:** an entry's `stepUp` fields gate nothing at runtime and step-up is only self-approval (read at the pin `f7b78e29d`), so the question is now how an owner's wallet approves an agent's act through the consent flow (`requireConsent` with the wallet in the approver set) and whether the request reaches the wallet. |
