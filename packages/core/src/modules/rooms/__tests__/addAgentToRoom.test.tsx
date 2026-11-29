@@ -197,7 +197,7 @@ describe('with the switches off', () => {
     }
   })
 
-  test('the views are reached only through the add flow, which only RoomInfo mounts (behind the switch)', () => {
+  test('the views are reached only through the add flow, which RoomInfo and Room mount behind the switch', () => {
     expect(importers()).toEqual([
       'modules/rooms/components/AddAgentFlow.tsx -> WhatItRemembersSheet',
       'modules/rooms/components/AddAgentFlow.tsx -> AgentPickerSheet',
