@@ -11,6 +11,8 @@
  *   - `stopped` (20 with no reply): "Waiting for your session" above the composer, and the composer disabled;
  *   - `versionMismatch`: its line in place of the composer;
  *   - `waiting`: no line; the messages show.
+ * - **Keyring's line** (step 7.23, frame 47; P1): a message marked `fromKeyring` is drawn centred with the Keyring
+ *   mark, said aloud as "Sent by Keyring", not as the owner's bubble.
  *
  * @module connected-agents/screens/AgentChatView
  */
@@ -21,6 +23,7 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
+import { isAgentRoomsEnabled } from '../agentRoomsFlag'
 import { AgentAvatar, AgentTag } from '../components/AgentMark'
 import { AGENT_COLORS } from '../components/agentStyle'
 
@@ -30,6 +33,14 @@ export interface AgentChatViewMessage {
   mine: boolean
   text: string
   at: string
+  /**
+   * Sent by Keyring for the owner and marked so (step 7.23, ruling 5's interim (a): the line telling the agent a given
+   * credential was revoked, §6; canvas frame 47). With the P1 switch on it is drawn as Keyring's line, centred with the
+   * Keyring mark, not as the owner's bubble; with it off, as any message of the owner's. Read only with `mine`: an
+   * agent's message is never drawn as Keyring's. The row's mark comes from `chat/messageRows.ts` (K23-d), and must be
+   * taken from Keyring's own send (its `credential-removed|…` intent), never from a message's text or envelope.
+   */
+  fromKeyring?: boolean
 }
 
 export type AgentChatViewState = 'connected' | 'waiting' | 'notConnected' | 'versionMismatch'
@@ -90,6 +101,19 @@ const styles = StyleSheet.create({
   time: { fontSize: 12, color: AGENT_COLORS.muted },
   timeMine: { alignSelf: 'flex-end' },
   timeTheirs: { alignSelf: 'flex-start' },
+  // Keyring's own line (frame 47): centred, grey, with the mark; never the owner's purple bubble.
+  keyring: {
+    alignSelf: 'center',
+    flexDirection: 'row',
+    gap: 10,
+    maxWidth: '92%',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 14,
+    backgroundColor: AGENT_COLORS.quietBg,
+  },
+  keyringText: { flex: 1, fontSize: 16, lineHeight: 21, color: AGENT_COLORS.quietText },
+  timeKeyring: { alignSelf: 'center' },
   waiting: {
     alignSelf: 'center',
     marginVertical: 8,
@@ -136,6 +160,7 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
   onBack,
 }) => {
   const { t } = useTranslation()
+  const rooms = isAgentRoomsEnabled()
   const [text, setText] = useState('')
   // Stopped at 20: nothing more is sent until the agent answers, so the composer takes nothing.
   const composerOff = stopped
@@ -187,19 +212,37 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
         keyExtractor={(m) => m.id}
         contentContainerStyle={styles.list}
         keyboardShouldPersistTaps="handled"
-        renderItem={({ item }) => (
-          <View style={styles.bubbleRow}>
-            <View
-              style={[styles.bubble, item.mine ? styles.mine : styles.theirs]}
-              testID={testIdWithKey('AgentChatBubble')}
-            >
-              <ThemedText style={item.mine ? styles.mineText : styles.theirsText}>{item.text}</ThemedText>
+        renderItem={({ item }) =>
+          // Only a message of the owner's side can be Keyring's: one from the agent is never drawn with the mark.
+          item.mine && item.fromKeyring && rooms ? (
+            <View style={styles.bubbleRow}>
+              <View
+                style={styles.keyring}
+                accessible
+                accessibilityLabel={`${t('ConnectedAgents.SentByKeyring')}. ${item.text}`}
+                testID={testIdWithKey('AgentChatKeyringLine')}
+              >
+                {/* A key, Keyring's own sign; not the frame's padlock, which would read as "secured" (§6 copy rules). */}
+                <Icon name="key-chain-variant" size={20} color={AGENT_COLORS.quietText} accessibilityElementsHidden />
+
+                <ThemedText style={styles.keyringText}>{item.text}</ThemedText>
+              </View>
+              <ThemedText style={[styles.time, styles.timeKeyring]}>{formatTime(item.at)}</ThemedText>
             </View>
-            <ThemedText style={[styles.time, item.mine ? styles.timeMine : styles.timeTheirs]}>
-              {formatTime(item.at)}
-            </ThemedText>
-          </View>
-        )}
+          ) : (
+            <View style={styles.bubbleRow}>
+              <View
+                style={[styles.bubble, item.mine ? styles.mine : styles.theirs]}
+                testID={testIdWithKey('AgentChatBubble')}
+              >
+                <ThemedText style={item.mine ? styles.mineText : styles.theirsText}>{item.text}</ThemedText>
+              </View>
+              <ThemedText style={[styles.time, item.mine ? styles.timeMine : styles.timeTheirs]}>
+                {formatTime(item.at)}
+              </ThemedText>
+            </View>
+          )
+        }
         ListFooterComponent={
           stopped && state !== 'versionMismatch' ? (
             <View style={styles.waiting} testID={testIdWithKey('AgentChatState')}>
