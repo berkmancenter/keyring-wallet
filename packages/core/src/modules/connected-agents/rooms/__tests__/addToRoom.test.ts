@@ -50,7 +50,7 @@ function fakeVta(options: {
   refuse?: boolean
   throwOnWrite?: boolean
   tamper?: (entry: AccessEntry) => AccessEntry
-  /** A port that cannot write the listed keys (today's `VtaClient`). */
+  /** A port that does not declare it writes the listed keys (`writesListedKeys` unset). */
   noKeys?: boolean
 }) {
   const subject = options.subject ?? agentRecord().agentDid
@@ -282,7 +282,7 @@ describe('addAgentToRoom: the write and its read-back (fb-P1c steps 3 to 5)', ()
     expect(await s.add()).toEqual({ ok: false, code: 'notApplied' })
   })
 
-  it('control: the listed keys read back without their ids (what VtaClient parses today) is notApplied', async () => {
+  it('control: the listed keys read back without their ids (a malformed listed scope) is notApplied', async () => {
     const s = setup({ vta: { tamper: (e) => ({ ...e, keys: { scope: 'listed' } }) } })
     expect(await s.add()).toEqual({ ok: false, code: 'notApplied' })
   })
@@ -368,7 +368,7 @@ describe('addAgentToRoom: the write and its read-back (fb-P1c steps 3 to 5)', ()
     expect(order).toEqual(['intent', 'write'])
   })
 
-  it('a port that cannot write the listed keys (today’s VtaClient) is notApplied, with no intent and no write', async () => {
+  it('a port that does not declare writesListedKeys is notApplied, with no intent and no write', async () => {
     const s = setup({ vta: { noKeys: true } })
     expect(await s.add()).toEqual({ ok: false, code: 'notApplied' })
     expect(s.written).toHaveLength(0)
@@ -382,12 +382,60 @@ describe('addAgentToRoom: the write and its read-back (fb-P1c steps 3 to 5)', ()
     expect(s.vta.writes[0].keys).toBeUndefined()
   })
 
+  it("keyScopeListsExactly (#1174): the persona's key listed twice is already exactly it, so no keys are written", async () => {
+    const s = setup({ vta: { entry: { keys: { scope: 'listed', keys: [PERSONA_KEY, PERSONA_KEY] } } } })
+    expect(await s.add()).toEqual({ ok: true, offer: 'sent' })
+    expect(s.vta.writes).toHaveLength(1)
+    expect(s.vta.writes[0].keys).toBeUndefined()
+    // control: keys `none` (the fixture's default) are written as the persona's key, in "Rule A" above.
+  })
+
   it('an entry that has drifted already is not widened: notApplied, with no intent and no write', async () => {
     const s = setup({ vta: { entry: { act: { stated: 'contexts', contexts: [EDU, HEALTH, 'stray'] } } } })
     expect(await s.add()).toEqual({ ok: false, code: 'notApplied' })
     expect(s.written).toHaveLength(0)
     expect(s.vta.writes).toHaveLength(0)
     // control: without the stray context it writes (every other case here).
+  })
+
+  describe('listed is not live (#1194): an entry past its own expiresAt is not widened', () => {
+    const at = (ms: number) => new Date(ms).toISOString()
+
+    it('an entry listed past its own expiresAt is entryExpired: no write, no intent, no grant, no offer', async () => {
+      // The record's own expiry is still ahead (the fixture's), so only the entry's says it has lapsed.
+      const s = setup({ vta: { entry: { expiresAt: at(FIXTURE_NOW - 1000) } } })
+      expect(await s.add()).toEqual({ ok: false, code: 'entryExpired' })
+      expect(s.vta.writes).toHaveLength(0)
+      expect(s.written).toHaveLength(0)
+      expect(s.intents.size).toBe(0)
+      expect(s.chat.grants).toHaveLength(0)
+      expect(s.chat.offers).toHaveLength(0)
+      expect(s.byId.get(s.record.id)!.rooms).toBeUndefined()
+    })
+
+    it('an entry whose expiresAt is exactly now is not live either', async () => {
+      const s = setup({ vta: { entry: { expiresAt: at(FIXTURE_NOW) } } })
+      expect(await s.add()).toEqual({ ok: false, code: 'entryExpired' })
+      expect(s.vta.writes).toHaveLength(0)
+    })
+
+    it.each([
+      ['a future expiresAt', { expiresAt: at(FIXTURE_NOW + 60_000) }],
+      ['no expiresAt', {}],
+    ])('control: an entry with %s is added, written once and offered', async (_label, entry) => {
+      const s = setup({ vta: { entry } })
+      expect(await s.add()).toEqual({ ok: true, offer: 'sent' })
+      expect(s.vta.writes).toHaveLength(1)
+      expect(s.chat.offers).toHaveLength(1)
+    })
+
+    it('an entry read back past its expiry after the write is notApplied: no room recorded, no offer', async () => {
+      const s = setup({ vta: { tamper: (e) => ({ ...e, expiresAt: at(FIXTURE_NOW - 1000) }) } })
+      expect(await s.add()).toEqual({ ok: false, code: 'notApplied' })
+      expect(s.byId.get(s.record.id)!.rooms).toBeUndefined()
+      expect(s.intents.size).toBe(0)
+      expect(s.chat.offers).toHaveLength(0)
+    })
   })
 
   it('a revoke that starts during the add records no room, sends nothing and is notOffered', async () => {
@@ -699,6 +747,26 @@ describe('settleRoomAdds: the repair, run by the reconcile', () => {
     expect(s.byId.get(s.record.id)!.rooms?.map((r) => r.roomId)).toEqual(['room-book-club'])
     expect(s.intents.size).toBe(0)
     expect(s.chat.offers).toHaveLength(1)
+  })
+
+  it('drops an intent whose widened entry is past its own expiresAt (#1194): nothing recorded, no offer', async () => {
+    const s = setup({
+      intents: [intent],
+      vta: {
+        entry: {
+          act: { stated: 'contexts', contexts: [EDU, HEALTH, PERSONA_CONTEXT] },
+          capabilityScope: { stated: 'listed', capabilities: ['memory-read', 'memory-write', ROOM_PRESENT] },
+          keys: { scope: 'listed', keys: [PERSONA_KEY] },
+          expiresAt: new Date(FIXTURE_NOW - 1000).toISOString(),
+        },
+      },
+    })
+    expect(await settleRoomAdds(s.ports)).toEqual({ settled: [], dropped: [`${intent.agentId}|room-book-club`] })
+    expect(s.byId.get(s.record.id)!.rooms).toBeUndefined()
+    expect(s.intents.size).toBe(0)
+    expect(s.chat.offers).toHaveLength(0)
+    expect(s.chat.grants).toHaveLength(0)
+    // control: the same entry with no expiry is settled (the first case in this block).
   })
 
   it('control: an intent whose entry lacks the context is dropped, and nothing is recorded', async () => {

@@ -95,6 +95,8 @@ export function vtaPorts(agent: Agent, vtaDid: string, session: VtaSession) {
     findAgentEntries: (query) =>
       on((c) => c.findAgentEntries(query)) as ReturnType<AgentAccessPort['findAgentEntries']>,
     narrowOrWidenCapabilities: (change) => on((c) => c.narrowOrWidenCapabilities(change)),
+    // `VtaClient`'s `AgentAccessChange.keys` (#1174) carries the listed keys a room add writes.
+    writesListedKeys: true,
   }
   const vdcSign: VdcSignPort = { task: (type, payload) => on((c) => c.task(type, payload)) }
   const memory: MemoryPort = {

@@ -207,6 +207,7 @@ export function addRoomOutcomeOf(result: AddToRoomResult): AddRoomOutcome {
     case 'otherPersona':
     case 'noPersonaContext':
     case 'notAiAgent':
+    case 'entryExpired':
       return 'notAddable'
   }
 }
