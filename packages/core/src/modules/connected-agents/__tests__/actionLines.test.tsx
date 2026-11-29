@@ -32,6 +32,7 @@ const EVERY_KEY: Record<AgentActionLineKey, true> = {
   ActionGone: true,
   ActionNotOffered: true,
   ActionNotListed: true,
+  ActionExpired: true,
   ActionNotConfirmed: true,
   ActionNotApplied: true,
   RestoreLastMemory: true,

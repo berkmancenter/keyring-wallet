@@ -27,6 +27,7 @@ export type AgentActionLineKey =
   | 'ActionGone'
   | 'ActionNotOffered'
   | 'ActionNotListed'
+  | 'ActionExpired'
   | 'ActionNotConfirmed'
   | 'ActionNotApplied'
   | 'RestoreLastMemory'

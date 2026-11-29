@@ -38,6 +38,8 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   ActionGone: '#1122 obligation 1: an action on an agent whose record is gone (noRecord)',
   ActionNotOffered: '#1122 obligation 1: an action the agent status no longer offers (notOffered)',
   ActionNotListed: '#1122 obligation 1: an action on an agent the VTA no longer lists (notListed)',
+  ActionExpired:
+    'the expired failure code: an Extend, Keep it connected or memory change for an agent whose access has already ended on the VTA; nothing is sent',
   ActionNotConfirmed:
     '#1122 obligation 1: an action the VTA did not confirm: not reached, refused, or sent with no answer (unreachable)',
   ActionNotApplied: '#1122 obligation 1: an action the VTA answered whose read-back does not show it (notApplied)',

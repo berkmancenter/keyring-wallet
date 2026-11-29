@@ -86,6 +86,33 @@ const grantOf = (record: AgentConnection | undefined) =>
     | { validUntil: string; issuer: string; credentialSubject: { id: string; delegation: { scope: string[] } } }
     | undefined
 
+describe('reissueDueGrants: listed is not live (VTA 0.87.2 keeps an expired entry listed)', () => {
+  const withEntryExpiry = (subject: string, expiresAt: string): EntryRead => ({
+    kind: 'listed',
+    entry: { subject, role: 'application', act: { stated: 'contexts', contexts: [] }, expiresAt } as AccessEntry,
+  })
+
+  it('a due persistent record whose entry is listed with a past expiresAt gets no new grant', async () => {
+    const record = persistent('did:key:z6MkLapsedEntry', 10 * HOUR)
+    const reads = new Map([[record.id, withEntryExpiry(record.agentDid, new Date(NOW - HOUR).toISOString())]])
+    const { result, db, sign } = run([record], reads)
+    expect(await result).toEqual({ reissued: [], failed: [] })
+    expect(db.updated).toEqual([])
+    expect(sign.sent).toEqual([])
+  })
+
+  it('CONTROL: the same record, its entry listed with a future expiresAt or none, is re-issued', async () => {
+    const future = persistent('did:key:z6MkFutureEntry', 10 * HOUR)
+    const none = persistent('did:key:z6MkNoExpiryEntry', 10 * HOUR)
+    const reads = new Map<string, EntryRead>([
+      [future.id, withEntryExpiry(future.agentDid, new Date(NOW + HOUR).toISOString())],
+      [none.id, listed(none.agentDid)],
+    ])
+    const { result } = run([future, none], reads)
+    expect(await result).toEqual({ reissued: [future.id, none.id], failed: [] })
+  })
+})
+
 describe('reissueDueGrants', () => {
   it('re-issues a grant with 48 hours or less left, and leaves one with more alone', async () => {
     const due = persistent('did:key:z6MkDue', 47 * HOUR)

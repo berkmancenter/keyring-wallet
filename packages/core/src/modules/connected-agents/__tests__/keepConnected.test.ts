@@ -341,6 +341,24 @@ describe('keepConnected', () => {
   })
 })
 
+describe('listed is not live: keepConnected on an entry the VTA still lists after its own expiry (0.87.2)', () => {
+  it('refuses it as expired, writes no intent and sends nothing, so an expired entry is not revived', async () => {
+    const record = temporary()
+    const past = new Date(NOW - 60_000).toISOString()
+    const { ports, tasks, events } = setup(record, { port: access([listedWith(record.agentDid, past)]) })
+    expect(await keepConnected(ports, record.id)).toEqual({ ok: false, code: 'expired' })
+    expect(tasks).toEqual([])
+    expect(events).toEqual([])
+  })
+
+  it('CONTROL: the same agent, its entry still ahead of its expiry, is kept connected', async () => {
+    const record = temporary()
+    const { ports, tasks } = setup(record)
+    expect(await keepConnected(ports, record.id)).toEqual({ ok: true })
+    expect(tasks).toHaveLength(1)
+  })
+})
+
 describe('settleKeepConnected', () => {
   const STARTED = new Date(NOW - HOUR).toISOString()
   const intentFor = (record: AgentConnection): KeepConnectedIntent => ({

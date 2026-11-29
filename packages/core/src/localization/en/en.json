@@ -4306,6 +4306,7 @@
     "ActionGone": "This agent is no longer on this phone.",
     "ActionNotOffered": "This isn't available for \"{{name}}\" any more.",
     "ActionNotListed": "Your VTA doesn't list \"{{name}}\" any more.",
+    "ActionExpired": "This agent's access has already ended, so nothing was sent. Connect it again to use it.",
     "ActionNotConfirmed": "Your VTA didn't confirm this change.",
     "ActionNotApplied": "Your VTA answered, but it doesn't show this change.",
     "RestoreLastMemory": "An agent can't be left with no memory, so nothing was changed.",

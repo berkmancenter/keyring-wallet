@@ -25,6 +25,7 @@ const BY_CODE: Record<Exclude<AgentActionCode, 'vdc'>, AgentActionLineKey> = {
   noRecord: 'ActionGone',
   notOffered: 'ActionNotOffered',
   notListed: 'ActionNotListed',
+  expired: 'ActionExpired',
   // Not "couldn't reach": `unreachable` also covers a write that was sent and not answered, so only "didn't confirm"
   // is true in every case.
   unreachable: 'ActionNotConfirmed',

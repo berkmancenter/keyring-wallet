@@ -26,7 +26,7 @@ import type { Agent } from '@credo-ts/core'
 import { deleteKeyed, listKeyed, putKeyed } from '../trust-tasks/module/keyedRecords'
 import type { AgentAccessPort } from './carriage'
 import { personaSigningKeyId } from './driver'
-import { readAgentEntry } from './entryRead'
+import { entryLive, readAgentEntry } from './entryRead'
 import { statusOf } from './status'
 import type { AgentConnection } from './types'
 import { buildVdcGrant, issueVdc, vdcScopeFor, vtaVdcSigner, type VdcSignPort } from './vdc'
@@ -130,7 +130,16 @@ export type KeepConnectedResult =
   | { ok: true }
   | {
       ok: false
-      code: 'noRecord' | 'notOffered' | 'notListed' | 'notSaved' | 'unreachable' | 'notApplied' | 'notRecorded' | 'vdc'
+      code:
+        | 'noRecord'
+        | 'notOffered'
+        | 'notListed'
+        | 'expired'
+        | 'notSaved'
+        | 'unreachable'
+        | 'notApplied'
+        | 'notRecorded'
+        | 'vdc'
     }
 
 const fail = (code: Extract<KeepConnectedResult, { ok: false }>['code']): KeepConnectedResult => ({ ok: false, code })
@@ -174,6 +183,8 @@ export async function keepConnected(ports: KeepConnectedPorts, id: string): Prom
   const read = await readAgentEntry(ports.access, record)
   if (read.kind === 'unknown') return fail('unreachable')
   if (read.kind === 'notListed') return fail('notListed')
+  // Listed is not live: clearing the expiry of an entry already expired would revive it (`entryLive`).
+  if (!entryLive(read.entry, now)) return fail('expired')
 
   const electedAt = new Date(now).toISOString()
   try {
