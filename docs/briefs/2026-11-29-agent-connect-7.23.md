@@ -629,8 +629,8 @@ In `vta-agent-memory`'s `integration/agent-connect`, as backlog 3's track C.
   `docs/VTI_UPSTREAM_FINDINGS.md` at b788ecb34 (2026-11-28). `docs/plans/openvtc-rooms-plan.md:127` and
   `docs/plans/openvtc-rooms-plan/2026-10-13-bam.md:49` cite a VTI-45 for `room-host` verifying a request's proof
   over the document as received; that citation comes from a plan companion dated 2026-10-13, before Keyring's
-  register had a VTI-45, so it is another register's number, not a clash in Keyring's (checked by Alberto's review
-  of 2026-11-29). The brief's use is Keyring's.
+  register had a VTI-45, so it is another register's number, not a clash in Keyring's (checked by the review lane's
+  review 6101770731 on PR #1175, 2026-11-29). The brief's use is Keyring's.
 - **The plan's flow step (3)** is ruling 3: if K23-0 confirms fact 1, §3.15's step (3), §7.23's fallback and step
   0.1(r)'s "if (r) shows no wire task" read differently. Those are plan edits for Brendan, not made here.
 
