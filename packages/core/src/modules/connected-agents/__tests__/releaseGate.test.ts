@@ -575,3 +575,248 @@ describe('control: the build gate bites', () => {
     expect(buildGate([build, connect, rooms, inTest])).toEqual([])
   })
 })
+
+// ─── Step 7.23's conditions (docs/briefs/2026-11-29-agent-connect-7.23.md, K23-f) ───────────────────────────────────
+// Additive: the conditions above stay exactly as written.
+
+const CREDENTIALS_DIR = join('connected-agents', 'credentials') + sep
+const SERVICES_FILE = join('connected-agents', 'services.ts')
+/** Where 7.23's block of `services.ts` starts: it runs to the end of the file. */
+const SERVICES_723 = '// ─── Step 7.23:'
+/**
+ * What writes the agent's `act` or its key: an `acl/grant`, `acl/update`, `acl/revoke` or `acl/swap-key` task by its
+ * URI or its `VTA_TASK` name, or a client or port method that sends one.
+ */
+const ACL_WRITE = [
+  /\bacl\/(?:grant|update|revoke|swap-key)(?![\w-])/,
+  /\bVTA_TASK(?:_VERSIONS)?\.acl(?:Grant|Update|Revoke|SwapKey)\w*/,
+  // By bracket, by destructuring, or as the family name a version ladder takes (`versions.ask('aclGrant', ...)`).
+  /\bacl(?:Grant|Update|Revoke|SwapKey)\w*\b/,
+  /\.(?:grantApplication|grantAdmin|narrowOrWidenCapabilities|revokeSubject|labelAclEntry|rotateManagerKey|resolvePendingSwap)\s*\(/,
+  /\bagentAccessWrites\s*\(/,
+  /\bownTask\s*\(/,
+]
+
+/**
+ * 7.23's code that sends an `acl/` write (the brief's rule: the agent's `act` is never written by any part of 7.23):
+ * every non-test file under `connected-agents/credentials/`, and `services.ts` from its 7.23 block to the end. Read
+ * from live code, comments blanked (as #1083 made the gate read it), strings kept, since a task URI is one.
+ */
+export function credentialAclWrites(files: SourceFile[]): string[] {
+  const found: string[] = []
+  for (const f of files) {
+    if (isTest(f.path)) continue
+    let text: string | undefined
+    if (f.path.includes(CREDENTIALS_DIR)) text = blanked(f.path, f.text, false)
+    else if (f.path.endsWith(SERVICES_FILE)) {
+      const at = f.text.indexOf(SERVICES_723)
+      if (at < 0) {
+        found.push(`${SERVICES_FILE}: its 7.23 block marker is missing, so the block cannot be read`)
+        continue
+      }
+      text = blanked(f.path, f.text, false).slice(at)
+    }
+    if (text === undefined) continue
+    for (const pattern of ACL_WRITE) {
+      const m = text.match(pattern)
+      if (m) found.push(`${relative(CORE_SRC, f.path)}: ${m[0].trim()}`)
+    }
+  }
+  return found
+}
+
+/** The words §3.15 and §6 keep out of every credential string (in each language: the English and its translations). */
+const FORBIDDEN = [
+  /encrypt/i,
+  /\bprivate\b/i,
+  /no trace/i,
+  /chiffr/i,
+  /privé/i,
+  /\btraces?\b/i,
+  /criptograf/i,
+  /cifrad/i,
+  /privad[oa]/i,
+  /rastro/i,
+]
+
+/**
+ * The credential copy 7.23's code writes itself (the chat line the reconcile sends, `credentialRemovedText`): every
+ * string literal in a non-test file under `connected-agents/credentials/`, held to the same words.
+ */
+export function forbiddenCredentialCodeCopy(files: SourceFile[]): string[] {
+  const found: string[] = []
+  for (const f of files) {
+    if (isTest(f.path) || !f.path.includes(CREDENTIALS_DIR)) continue
+    const kind = /\.[jt]sx$/.test(f.path) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+    const source = ts.createSourceFile(f.path, f.text, ts.ScriptTarget.Latest, false, kind)
+    const visit = (node: ts.Node) => {
+      const literal =
+        ts.isStringLiteral(node) ||
+        ts.isNoSubstitutionTemplateLiteral(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddle(node) ||
+        ts.isTemplateTail(node)
+      if (literal) {
+        const text = (node as ts.LiteralLikeNode).text
+        const word = FORBIDDEN.find((w) => w.test(text))
+        if (word) found.push(`${relative(CORE_SRC, f.path)}: "${text}" (${word})`)
+      }
+      node.forEachChild(visit)
+    }
+    visit(source)
+  }
+  return found
+}
+
+/** U23-0's keys (the brief's list), and any other `ConnectedAgents` key that names a credential. */
+const CREDENTIAL_KEYS = [
+  'GiveToAnAgent',
+  'GiveCredentialTitle',
+  'GiveCredentialBody',
+  'ShareTheseTitle',
+  'ShareTheseBody',
+  'SeesOnlyTheseFields',
+  'Share',
+  'NotNow',
+  'CredentialValidUntil',
+  'CredentialRevokedRemoved',
+  'GivePickTitle',
+  'KeepItIn',
+  'CanUseOnlyMemories',
+  'AgentHasNoMemory',
+  'AddACredential',
+  'PickCredentialFor',
+  'NoCredentialsToGive',
+  'WhatItsFor',
+  'WhatItsForHint',
+  'MemoryCredentials',
+  'OtherThingsItRemembers',
+  'NoCredentialsInMemory',
+  'CredentialRevokedChat',
+  'CredentialExpiredRemoved',
+  'WholeCredentialShared',
+  'CredentialChanged',
+  'CredentialTooLarge',
+  'CredentialNotPresentable',
+  'CredentialCannotBeGivenYet',
+]
+
+const flatten = (o: unknown, prefix = ''): [string, string][] =>
+  o && typeof o === 'object'
+    ? Object.entries(o as Record<string, unknown>).flatMap(([k, v]) =>
+        typeof v === 'string' ? [[prefix + k, v] as [string, string]] : flatten(v, `${prefix}${k}.`)
+      )
+    : []
+
+/** Each credential string, in each locale file given (`{ name: parsed JSON }`), that says a forbidden word. */
+export function forbiddenCredentialCopy(locales: Record<string, unknown>): string[] {
+  const found: string[] = []
+  for (const [name, json] of Object.entries(locales)) {
+    const strings = flatten((json as { ConnectedAgents?: unknown })?.ConnectedAgents)
+    for (const [key, text] of strings) {
+      const leaf = key.split('.').pop() as string
+      if (!CREDENTIAL_KEYS.includes(leaf) && !/Credential/.test(leaf)) continue
+      const word = FORBIDDEN.find((w) => w.test(text))
+      if (word) found.push(`${name} ConnectedAgents.${key}: "${text}" (${word})`)
+    }
+  }
+  return found
+}
+
+const LOCALES = ['en', 'fr', 'pt-br'].map((l) => [l, join(CORE_SRC, 'localization', l, `${l}.json`)] as const)
+
+describe("step 7.23's release conditions (K23-f)", () => {
+  it("no 7.23 code calls acl/grant, acl/update, acl/revoke or acl/swap-key: the agent's act is never written", () => {
+    const files = sources(join(CORE_SRC, 'modules', 'connected-agents'))
+    // The gate reads what is there: the credentials folder and the services' 7.23 block both exist.
+    expect(files.some((f) => f.path.includes(CREDENTIALS_DIR) && !isTest(f.path))).toBe(true)
+    expect(files.find((f) => f.path.endsWith(SERVICES_FILE))?.text).toContain(SERVICES_723)
+    expect(credentialAclWrites(files)).toEqual([])
+  })
+
+  it('no credential string in the three locale files says "encrypted", "private" or "no trace"', () => {
+    const locales = Object.fromEntries(LOCALES.map(([l, path]) => [l, JSON.parse(readFileSync(path, 'utf8'))]))
+    expect(Object.keys(locales)).toEqual(['en', 'fr', 'pt-br'])
+    expect(forbiddenCredentialCopy(locales)).toEqual([])
+    // U23-0's keys are not in the locale files yet: the copy 7.23 writes today is its own (the reconcile's chat line).
+    expect(forbiddenCredentialCodeCopy(sources(join(CORE_SRC, 'modules', 'connected-agents')))).toEqual([])
+  })
+})
+
+describe("control: step 7.23's conditions bite", () => {
+  const dir = join(CORE_SRC, 'modules', 'connected-agents', 'credentials')
+  const at = (name: string, text: string) => ({ path: join(dir, name), text })
+
+  it('a credentials file that sends an acl/ task, by URI, by name or by a method that sends one, is caught', () => {
+    for (const code of [
+      "c.task('https://trusttasks.org/spec/acl/grant/0.3', {})",
+      "const words = { 'acl/grant': 'Grant access' }",
+      'c.task(VTA_TASK.aclUpdate03, {})',
+      "c.task(VTA_TASK['aclRevoke03'], {})",
+      'const { aclSwapKey } = VTA_TASK',
+      "versions.ask('aclGrant', ladder, send)",
+      'await vta.revokeSubject(did)',
+      "on((c) => c.task('https://trusttasks.org/spec/acl/swap-key/0.1', {}))",
+      'await access.narrowOrWidenCapabilities(change)',
+    ])
+      expect(credentialAclWrites([at('x.ts', code)])).not.toEqual([])
+  })
+
+  it('a credentials file whose own copy says a forbidden word is caught; its comments are not copy', () => {
+    expect(forbiddenCredentialCodeCopy([at('x.ts', "const line = 'Kept encrypted in its memory.'")])).toHaveLength(1)
+    expect(forbiddenCredentialCodeCopy([at('x.ts', 'const line = `Your ${what} is private`')])).toHaveLength(1)
+    // control
+    expect(
+      forbiddenCredentialCodeCopy([at('x.ts', "// never says encrypted\nconst line = 'Removed from memory.'")])
+    ).toEqual([])
+  })
+
+  it("the services' 7.23 block is read too, and only it", () => {
+    const services = join(CORE_SRC, 'modules', 'connected-agents', 'services.ts')
+    const before = 'const revokeVta = { revokeSubject: (did) => on((c) => c.revokeSubject(did)) }\n'
+    const block = `${SERVICES_723} giving a credential\nexport const x = () => on((c) => c.grantApplication(g))\n`
+    expect(credentialAclWrites([{ path: services, text: before + block }])).toEqual([
+      expect.stringContaining('grantApplication'),
+    ])
+    expect(credentialAclWrites([{ path: services, text: `${before}${SERVICES_723} giving a credential\n` }])).toEqual(
+      []
+    )
+    expect(credentialAclWrites([{ path: services, text: before }])).toEqual([
+      expect.stringContaining('marker is missing'),
+    ])
+  })
+
+  it('a comment naming acl/grant, a test file, and a file outside 7.23 are not caught', () => {
+    expect(credentialAclWrites([at('x.ts', '// never sends acl/grant/0.3 or calls .revokeSubject(')])).toEqual([])
+    expect(credentialAclWrites([at(join('__tests__', 'x.test.ts'), 'await vta.revokeSubject(did)')])).toEqual([])
+    expect(
+      credentialAclWrites([
+        { path: join(CORE_SRC, 'modules', 'connected-agents', 'revoke.ts'), text: 'x.revokeSubject(d)' },
+      ])
+    ).toEqual([])
+  })
+
+  it('a credential string that says a forbidden word, in any of the three, is caught', () => {
+    for (const [locale, text] of [
+      ['en', 'Kept encrypted in its memory.'],
+      ['en', 'Your private copy.'],
+      ['en', 'It leaves no trace.'],
+      ['fr', 'Gardé chiffré dans sa mémoire.'],
+      ['pt-br', 'Guardado sem rastro.'],
+    ] as const) {
+      expect(forbiddenCredentialCopy({ [locale]: { ConnectedAgents: { WholeCredentialShared: text } } })).toHaveLength(
+        1
+      )
+    }
+    expect(
+      forbiddenCredentialCopy({ en: { ConnectedAgents: { Nested: { CredentialChanged: 'Private now' } } } })
+    ).toHaveLength(1)
+  })
+
+  it("the same words in a string that is not a credential's are not this condition's", () => {
+    expect(forbiddenCredentialCopy({ en: { ConnectedAgents: { RoomPrivacy: 'A private room.' } } })).toEqual([])
+    expect(
+      forbiddenCredentialCopy({ en: { ConnectedAgents: { CredentialValidUntil: 'Valid until {{date}}' } } })
+    ).toEqual([])
+  })
+})
