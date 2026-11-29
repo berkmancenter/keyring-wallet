@@ -25,7 +25,7 @@
  * independently of this file by `scripts/agent-connect/credential_envelope_vectors.py`.
  *
  * Its input is limited upstream: at VTI-Fig `bf35b6787`, `present` refuses a credential whose subject is a persona the
- * VTA holds (VTI-45, `docs/VTI_UPSTREAM_FINDINGS.md` 1.56), so until that is fixed the give only reaches this module
+ * VTA holds (VTI-45 in `docs/VTI_UPSTREAM_FINDINGS.md`), so until that is fixed the give only reaches this module
  * for a `did:key` subject. The vectors' subjects are `did:key`s for that reason, and do not cover a persona-subject card.
  *
  * Pure: no storage, no network, no clock (every time is an input).

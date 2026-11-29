@@ -357,8 +357,8 @@ def main():
             "subjectId": "the subject's id is not in disclosed here, so it is not in claims; whether present names "
                          "it as a claim is the lab's to measure (K23-0). The subject (credentialSubject.id; an "
                          "SD-JWT-VC's sub) is a did:key in every case here, because at VTI-Fig bf35b6787 present "
-                         "refuses a credential whose subject is a persona the VTA holds (VTI-45, "
-                         "docs/VTI_UPSTREAM_FINDINGS.md 1.56): these vectors do not cover a persona-subject credential",
+                         "refuses a credential whose subject is a persona the VTA holds (VTI-45 in "
+                         "docs/VTI_UPSTREAM_FINDINGS.md): these vectors do not cover a persona-subject credential",
             "pad": "a size case's input has the string at pad.path (under presentation) replaced by pad.char "
                    "repeated pad.count times; expect.bytes, expect.characters (UTF-16 code units) and expect.sha256 "
                    "(hex, of the UTF-8 text) are of the text so built",
