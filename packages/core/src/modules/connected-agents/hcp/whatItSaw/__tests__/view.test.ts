@@ -333,7 +333,7 @@ describe('hcpWhatItSawView', () => {
         ISSUED,
         READ,
         REVOKED,
-        auditEvent('revocation.notified', '2026-11-27T10:21:00.000Z'),
+        auditEvent('revocation.notified', '2026-11-27T10:21:00.000Z', { data: { outcome: 'delivered' } }),
       ])
       // HCP 8.6: with the notice delivered, usableUntil is the time of delivery.
       const summary = await endedSummary({
