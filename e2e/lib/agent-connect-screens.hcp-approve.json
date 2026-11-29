@@ -43,9 +43,12 @@
       "marker": "HcpApprove",
       "frame": "50-hcp-approve.png",
       "kit": null,
-      "words": ["Hcp.ApproveTitle", "Hcp.ApproveOwnTerminal", "Hcp.Approve"],
+      "words": ["Hcp.ApproveTitle", "Hcp.ApproveNotSignIn", "Hcp.ApproveOwnTerminal", "Hcp.Approve"],
       "frameOnly": [
-        { "what": "the canvas note box (\"Canvas note, not on the phone\")", "why": "a canvas note, not on the phone" },
+        {
+          "what": "the canvas note box (\"Canvas note, not on the phone\")",
+          "why": "a canvas note, not on the phone"
+        },
         {
           "what": "the band \"HCP lane: behind the flag, off by default\"",
           "why": "a canvas label for the lane, not on the phone"
@@ -57,14 +60,51 @@
       ]
     },
     {
+      "id": "hcp-approve-approve-no-purpose",
+      "step": "7.27",
+      "marker": "HcpApprove",
+      "frame": "50-hcp-approve.png",
+      "kit": null,
+      "words": [
+        "Hcp.ApproveTitle",
+        "Hcp.ApproveAllowsPurposes",
+        "Hcp.ApproveNotSignIn",
+        "Hcp.ApproveOwnTerminal",
+        "Hcp.Approve"
+      ],
+      "frameOnly": [
+        {
+          "what": "the canvas note box (\"Canvas note, not on the phone\")",
+          "why": "a canvas note, not on the phone"
+        },
+        {
+          "what": "the band \"HCP lane: behind the flag, off by default\"",
+          "why": "a canvas label for the lane, not on the phone"
+        },
+        {
+          "what": "the \"<categories>\" stand-in in the second row",
+          "why": "the rows are the VTA's effect summaries, verbatim (data, not words); the drawing passes a sample row"
+        }
+      ],
+      "appOnly": [
+        {
+          "what": "\"<name> didn't say what it needs this for…\" with the purposes it may use",
+          "why": "the request named no purpose (`hcpPurpose` with `choose: true`, VTI A3); frame 50 draws a request that names its purpose"
+        }
+      ]
+    },
+    {
       "id": "hcp-approve-approving",
       "step": "7.27",
       "marker": "HcpApprove",
       "frame": "50-hcp-approve.png",
       "kit": null,
-      "words": ["Hcp.ApproveTitle", "Hcp.ApproveOwnTerminal", "Hcp.Approve"],
+      "words": ["Hcp.ApproveTitle", "Hcp.ApproveNotSignIn", "Hcp.ApproveOwnTerminal", "Hcp.Approve"],
       "frameOnly": [
-        { "what": "the canvas note box (\"Canvas note, not on the phone\")", "why": "a canvas note, not on the phone" },
+        {
+          "what": "the canvas note box (\"Canvas note, not on the phone\")",
+          "why": "a canvas note, not on the phone"
+        },
         {
           "what": "the band \"HCP lane: behind the flag, off by default\"",
           "why": "a canvas label for the lane, not on the phone"

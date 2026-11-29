@@ -12,7 +12,7 @@ import type * as reactI18next from 'react-i18next'
 import { BasicAppContext } from '../../../../../../__tests__/helpers/app'
 import { testIdWithKey } from '../../../../../utils/testable'
 import { buildHcpWordSource, HCP_WORD_SOURCE } from '../../../__tests__/fixtures/hcpWordSource'
-import { HCP_APPROVAL_VIEW } from '../../../__tests__/fixtures/screenStatesHcpApprove'
+import { HCP_APPROVAL_VIEW, HCP_APPROVAL_VIEW_NO_PURPOSE } from '../../../__tests__/fixtures/screenStatesHcpApprove'
 import type { HcpApproveState } from '../../approveFlow'
 import { HCP_COPY, hcpText } from '../../copy'
 import HcpApproveView, { HcpApproveViewProps } from '../HcpApproveView'
@@ -57,17 +57,43 @@ describe('HcpApproveView', () => {
   const disabled = (tree: ReturnType<typeof show>) =>
     tree.getByTestId(id('HcpApproveButton')).props.accessibilityState.disabled
 
-  it('draws the title, the rows verbatim and in order, the warning box, then Approve', () => {
+  it('draws the title, the six rows verbatim and in order, the not-signing-in line, the warning box, then Approve', () => {
     const { tree } = approve()
-    expect(tree.getAllByTestId(id('HcpApproveRow'))).toHaveLength(5)
+    expect(tree.getAllByTestId(id('HcpApproveRow'))).toHaveLength(6)
     expect(textsOf(tree.toJSON())).toEqual([
       en('ApproveTitle', { name: 'Notes helper' }),
       ...HCP_APPROVAL_VIEW.rows,
+      en('ApproveNotSignIn'),
       en('ApproveOwnTerminal'),
       en('Approve'),
     ])
     expect(tree.getByTestId(id('ConnectNotice')).props.accessibilityLabel).toBe(en('ApproveOwnTerminal'))
     expect(tree.getByTestId(id('HcpApproveButton')).props.accessibilityLabel).toBe(en('Approve'))
+  })
+
+  it('draws the not-signing-in line on every consent, whatever rows arrive (none included)', () => {
+    for (const rows of [[], ['A kind Keyring does not know.'], HCP_APPROVAL_VIEW.rows]) {
+      const { tree } = approve({ view: { ...HCP_APPROVAL_VIEW, rows } })
+      expect(textsOf(tree.getByTestId(id('HcpApproveNotSignIn')))).toEqual([en('ApproveNotSignIn')])
+      tree.unmount()
+    }
+  })
+
+  it('draws the purposes it may use when the request named none, before the not-signing-in line', () => {
+    const { tree } = approve({ view: HCP_APPROVAL_VIEW_NO_PURPOSE })
+    expect(textsOf(tree.getByTestId(id('HcpApprovePurposes')))).toEqual([
+      en('ApproveAllowsPurposes', { name: 'Notes helper' }),
+      ...HCP_APPROVAL_VIEW_NO_PURPOSE.purposesAllowed!.rows,
+    ])
+    const texts = textsOf(tree.toJSON())
+    expect(texts.indexOf(en('ApproveNotSignIn'))).toBeGreaterThan(
+      texts.indexOf(en('ApproveAllowsPurposes', { name: 'Notes helper' }))
+    )
+  })
+
+  it('control: a request that names its purpose draws no purposes block', () => {
+    const { tree } = approve()
+    expect(tree.queryByTestId(id('HcpApprovePurposes'))).toBeNull()
   })
 
   it('draws one row per summary it is given, each in its own row', () => {

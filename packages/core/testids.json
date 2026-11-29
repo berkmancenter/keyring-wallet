@@ -887,6 +887,8 @@
     "HardwareAttestationChangedEnterPIN": ["src/screens/PINVerify.tsx"],
     "HcpApprove": ["src/modules/connected-agents/hcp/screens/HcpApproveView.tsx"],
     "HcpApproveButton": ["src/modules/connected-agents/hcp/screens/HcpApproveView.tsx"],
+    "HcpApproveNotSignIn": ["src/modules/connected-agents/hcp/screens/HcpApproveView.tsx"],
+    "HcpApprovePurposes": ["src/modules/connected-agents/hcp/screens/HcpApproveView.tsx"],
     "HcpApproveRow": ["src/modules/connected-agents/hcp/screens/HcpApproveView.tsx"],
     "HcpConnectEnd": ["src/modules/connected-agents/hcp/screens/HcpConnectFlowView.tsx"],
     "HcpConnectEndClose": ["src/modules/connected-agents/hcp/screens/HcpConnectFlowView.tsx"],

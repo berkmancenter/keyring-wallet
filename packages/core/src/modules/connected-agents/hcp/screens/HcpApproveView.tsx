@@ -20,16 +20,18 @@ const styles = StyleSheet.create({
   card: { backgroundColor: '#FFFFFF', borderRadius: 12, borderWidth: 1, borderColor: '#D9D9DE', paddingHorizontal: 14 },
   row: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', paddingVertical: 12 },
   rule: { borderTopWidth: 1, borderTopColor: '#E7E7E9' },
+  list: { flex: 1, gap: 4 },
   text: { flex: 1, fontFamily: 'SourceSans3-Regular', fontSize: 17, lineHeight: 23, color: AGENT_COLORS.text },
   bar: { padding: 16, borderTopWidth: 1, borderTopColor: '#E7E7E9' },
 })
 
 /**
- * The icon for each row, by position: the rows are the five effects' summaries in `HCP_EFFECT_KINDS` order (client,
- * access, use-until, term, not signing in), as frame 50 draws them. A row past the fifth (which `readHcpEffects`
- * never gives) takes a plain dot.
+ * The rows are the VTA's effect summaries, verbatim and in the order it sent them (VTI hcp.md §5.1: six kinds today,
+ * and a kind Keyring does not know is still a row). Keyring cannot tell from a summary which effect it states, so every
+ * effect row takes the same mark; only Keyring's own "not signing in" line, always last, takes the key (frame 50).
  */
-const ROW_ICONS = ['office-building-outline', 'eye-outline', 'timer-sand', 'clock-outline', 'key-outline']
+const ROW_ICON = 'check-circle-outline'
+const NOT_SIGN_IN_ICON = 'key-outline'
 
 export interface HcpApproveViewProps {
   /** The name the person gave the agent (Keyring's, never the request's). */
@@ -45,8 +47,10 @@ export interface HcpApproveViewProps {
 }
 
 /**
- * HCP Approve (canvas frame 50; plan §6 "HCP lane screens"): "Connect "<name>"?", the VTA's five effect summaries as
- * rows, verbatim and in order (data, not words: drawn as plain text, never interpreted), the "Only continue if…"
+ * HCP Approve (canvas frame 50; plan §6 "HCP lane screens"): "Connect "<name>"?", the VTA's effect summaries as rows,
+ * verbatim and in order (data, not words: drawn as plain text, never interpreted), then, when the request named no
+ * purpose, "<name> didn't say what it needs this for…" with the purposes it may use, then Keyring's own "Approving
+ * gives access. It is not signing in.", the "Only continue if…"
  * warning box, and Approve. Approve asks the phone's face or fingerprint check and approves only when it resolves
  * exactly `true`: once while a check is open, and spent after success.
  */
@@ -92,15 +96,30 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({ name, view, busy, confi
               accessible
               testID={testIdWithKey('HcpApproveRow')}
             >
-              <Icon
-                name={ROW_ICONS[i] ?? 'circle-small'}
-                size={22}
-                color={AGENT_COLORS.primary}
-                accessibilityElementsHidden
-              />
+              <Icon name={ROW_ICON} size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
               <ThemedText style={styles.text}>{row}</ThemedText>
             </View>
           ))}
+          {view.purposesAllowed ? (
+            <View style={[styles.row, styles.rule]} accessible testID={testIdWithKey('HcpApprovePurposes')}>
+              <Icon name={ROW_ICON} size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
+              <View style={styles.list}>
+                <ThemedText style={styles.text}>
+                  {hcp(view.purposesAllowed.key, view.purposesAllowed.params)}
+                </ThemedText>
+                {view.purposesAllowed.rows.map((row, i) => (
+                  <ThemedText key={i} style={styles.text}>
+                    {row}
+                  </ThemedText>
+                ))}
+              </View>
+            </View>
+          ) : null}
+          {/* Keyring's own line, on every HCP consent whatever effects arrive: never an effect, so none can drop it. */}
+          <View style={[styles.row, styles.rule]} accessible testID={testIdWithKey('HcpApproveNotSignIn')}>
+            <Icon name={NOT_SIGN_IN_ICON} size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
+            <ThemedText style={styles.text}>{hcp(view.notSignIn.key)}</ThemedText>
+          </View>
         </View>
         <ConnectNotice tone="warn" text={hcp(view.warning.key)} />
       </ScrollView>
