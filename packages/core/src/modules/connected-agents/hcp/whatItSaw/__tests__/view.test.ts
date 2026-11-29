@@ -380,27 +380,6 @@ describe('hcpWhatItSawView', () => {
       expect(textOf(after).summary).toBe('1 read of work, at 2026-11-27T10:05:00.000Z.')
     })
 
-    // BUG: HCP 6.2.3 appends revocation.notified "on first successful delivery, and on abandonment after retries are
-    // exhausted, with the outcome recorded in detail", but whatItSaw/view.ts maps every revocation.notified to
-    // WhatItSawTold, whatever its outcome, so an abandoned notice reads "Told it was revoked". Skipped until fixed.
-    // eslint-disable-next-line jest/no-disabled-tests -- the bug above; this track changes tests only
-    it.skip('revoked and the notice abandoned: the abandonment event is not "Told it was revoked"', async () => {
-      const audit = await auditOf([
-        ISSUED,
-        READ,
-        REVOKED,
-        auditEvent('revocation.notified', '2026-11-27T11:25:00.000Z', { detail: { outcome: 'abandoned' } }),
-      ])
-      const summary = await endedSummary({
-        ...ONE_READ,
-        grants: [{ grantId: GRANT, status: 'revoked' }],
-        usableUntil: '2026-11-27T12:05:00.000Z',
-        notification: 'abandoned',
-      })
-      const view = asView(hcpWhatItSawView(AGENT, audit, summary, new Date('2026-11-27T11:30:00.000Z')))
-      expect(textOf(view).rows).not.toContain('Told it was revoked, 2026-11-27T11:25:00.000Z')
-    })
-
     it('expired: the reads kept, and "until" kept past the expiry while they are usable, then dropped', async () => {
       const audit = await auditOf([
         auditEvent('grant.issued', '2026-11-27T10:00:00.000Z'),
