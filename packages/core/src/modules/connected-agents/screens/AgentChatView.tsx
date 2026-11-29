@@ -6,6 +6,10 @@
  *   left out when no owner's name is given. The navigator's header is hidden for this screen.
  * - **The bubbles** are plain, like a person's chat: only the header differs (§6). Mine on the right, the agent's on
  *   the left, each with its time.
+ * - **The mention reports** (backlog 3 B2 = (a), Part T5; frame 27): each is its own line, centred among the bubbles
+ *   by its time, in Keyring's words (`mentionReportLines`: "<member> mentioned you in <room>.", with a count when there
+ *   were several, and "Sent the fixed reply to <member> in <room>." when it was). Never a bubble, never on either side,
+ *   with no sender: the member did not write it and the agent's words are not in it.
  * - **The states** (frame 28), each with its own words, never a generic failure:
  *   - `notConnected`: "Not connected right now" under the header; the composer stays (the message waits for the agent);
  *   - `stopped` (20 with no reply): "Waiting for your session" above the composer, and the composer disabled;
@@ -14,13 +18,14 @@
  *
  * @module connected-agents/screens/AgentChatView
  */
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FlatList, Pressable, StyleSheet, TextInput, View } from 'react-native'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
+import { type MentionReport, mentionReportLines } from '../chat/mentionReport'
 import { AgentAvatar, AgentTag } from '../components/AgentMark'
 import { AGENT_COLORS } from '../components/agentStyle'
 
@@ -32,6 +37,30 @@ export interface AgentChatViewMessage {
   at: string
 }
 
+/** One mention report as the view draws it (T5): the parsed report, its envelope id, and when it came (ISO). */
+export interface AgentChatViewReport extends MentionReport {
+  id: string
+  at: string
+}
+
+type ChatItem = { kind: 'message'; message: AgentChatViewMessage } | { kind: 'report'; report: AgentChatViewReport }
+
+/**
+ * The messages and the reports as one list, by time. Each list is oldest first; at the same instant a message comes
+ * before a report, so a report never sits above what it arrived after.
+ */
+function chatItems(messages: readonly AgentChatViewMessage[], reports: readonly AgentChatViewReport[]): ChatItem[] {
+  const items: ChatItem[] = []
+  let r = 0
+  for (const message of messages) {
+    const at = Date.parse(message.at)
+    while (r < reports.length && Date.parse(reports[r].at) < at) items.push({ kind: 'report', report: reports[r++] })
+    items.push({ kind: 'message', message })
+  }
+  while (r < reports.length) items.push({ kind: 'report', report: reports[r++] })
+  return items
+}
+
 export type AgentChatViewState = 'connected' | 'waiting' | 'notConnected' | 'versionMismatch'
 
 export interface AgentChatViewProps {
@@ -40,6 +69,8 @@ export interface AgentChatViewProps {
   ownerName?: string
   /** Oldest first. */
   messages: AgentChatViewMessage[]
+  /** The agent's mention reports, oldest first (T5). Absent or empty: none is drawn. */
+  reports?: AgentChatViewReport[]
   state: AgentChatViewState
   /** Stopped at 20 messages with no reply. */
   stopped: boolean
@@ -99,6 +130,17 @@ const styles = StyleSheet.create({
     backgroundColor: AGENT_COLORS.quietBg,
   },
   waitingText: { fontSize: 15, color: AGENT_COLORS.quietText },
+  // Frame 27: a quiet pill in the middle, as the waiting line, with no time and no sender.
+  report: {
+    alignSelf: 'center',
+    maxWidth: '88%',
+    gap: 2,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: AGENT_COLORS.quietBg,
+  },
+  reportText: { fontSize: 15, color: AGENT_COLORS.quietText, textAlign: 'center' },
   composer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -129,6 +171,7 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
   name,
   ownerName,
   messages,
+  reports,
   state,
   stopped,
   onSend,
@@ -136,6 +179,7 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
   onBack,
 }) => {
   const { t } = useTranslation()
+  const items = useMemo(() => chatItems(messages, reports ?? []), [messages, reports])
   const [text, setText] = useState('')
   // Stopped at 20: nothing more is sent until the agent answers, so the composer takes nothing.
   const composerOff = stopped
@@ -183,23 +227,38 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
       ) : null}
 
       <FlatList
-        data={messages}
-        keyExtractor={(m) => m.id}
+        data={items}
+        keyExtractor={(item) => (item.kind === 'message' ? `m ${item.message.id}` : `r ${item.report.id}`)}
         contentContainerStyle={styles.list}
         keyboardShouldPersistTaps="handled"
-        renderItem={({ item }) => (
-          <View style={styles.bubbleRow}>
-            <View
-              style={[styles.bubble, item.mine ? styles.mine : styles.theirs]}
-              testID={testIdWithKey('AgentChatBubble')}
-            >
-              <ThemedText style={item.mine ? styles.mineText : styles.theirsText}>{item.text}</ThemedText>
+        renderItem={({ item: listItem }) => {
+          if (listItem.kind === 'report') {
+            // Keyring's own line: no side, no bubble, no sender (T5).
+            return (
+              <View style={styles.report} accessible testID={testIdWithKey('AgentChatMentionReport')}>
+                {mentionReportLines(listItem.report, t).map((line) => (
+                  <ThemedText key={line} style={styles.reportText}>
+                    {line}
+                  </ThemedText>
+                ))}
+              </View>
+            )
+          }
+          const item = listItem.message
+          return (
+            <View style={styles.bubbleRow}>
+              <View
+                style={[styles.bubble, item.mine ? styles.mine : styles.theirs]}
+                testID={testIdWithKey('AgentChatBubble')}
+              >
+                <ThemedText style={item.mine ? styles.mineText : styles.theirsText}>{item.text}</ThemedText>
+              </View>
+              <ThemedText style={[styles.time, item.mine ? styles.timeMine : styles.timeTheirs]}>
+                {formatTime(item.at)}
+              </ThemedText>
             </View>
-            <ThemedText style={[styles.time, item.mine ? styles.timeMine : styles.timeTheirs]}>
-              {formatTime(item.at)}
-            </ThemedText>
-          </View>
-        )}
+          )
+        }}
         ListFooterComponent={
           stopped && state !== 'versionMismatch' ? (
             <View style={styles.waiting} testID={testIdWithKey('AgentChatState')}>
