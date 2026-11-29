@@ -59,6 +59,28 @@ describe('KeepConnectedSheet', () => {
     expect(props.onConfirmed).toHaveBeenCalledTimes(1)
   })
 
+  // A press while the check is still open (the biometric prompt up, not answered) must not ask a second time: the
+  // first answer is the only one, and it hands on once.
+  it('a second press while the biometric is still asking asks nothing more: one check, one hand-on', async () => {
+    let answer: (passed: boolean) => void = () => undefined
+    const confirm = jest.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          answer = resolve
+        })
+    )
+    const { props, tree } = sheet({ confirm })
+    fireEvent.press(tree.getByTestId(id('KeepConnectedSheetConfirm')))
+    fireEvent.press(tree.getByTestId(id('KeepConnectedSheetConfirm')))
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(props.onConfirmed).not.toHaveBeenCalled()
+    await act(async () => {
+      answer(true)
+    })
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(props.onConfirmed).toHaveBeenCalledTimes(1)
+  })
+
   it('a declined check hands on nothing and leaves the question open; a check that throws is declined', async () => {
     const declined = sheet({ confirm: jest.fn(async () => false) })
     await keep(declined.tree)
