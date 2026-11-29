@@ -6,6 +6,9 @@
  *
  * Nothing here logs a payload or a response.
  *
+ * An answer with no `context.read` ("It hasn't read anything yet.") is only as true as the VTA's audit log is complete:
+ * Keyring cannot see a disclosure the VTA did not record.
+ *
  * @module connected-agents/hcp/whatItSaw/audit
  */
 import { callHcp, type HcpCallFailure, type HcpVtaPort } from '../vtaPort'
