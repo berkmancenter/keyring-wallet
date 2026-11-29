@@ -48,7 +48,7 @@ export function administeredVtaDid(state: Pick<VtaAgentState, 'link'>): string |
 
 const administered = () => administeredVtaDid(vtaAgent.getState())
 
-const Mounted: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+const Mounted: React.FC<{ children: React.ReactNode; noVta?: React.ReactNode }> = ({ children, noVta }) => {
   const { agent } = useAgent()
   const vtaDid = useSyncExternalStore(vtaAgent.subscribe, administered)
   const built = useMemo(() => {
@@ -81,12 +81,21 @@ const Mounted: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     return () => chat.stop()
   }, [chat])
 
-  if (!built) return null
+  // No services without an administered VTA. A screen that asked for `noVta` says so (the 7.11 walk found the agent
+  // screens blank); the rest (the Contacts rows) draw nothing, as before. Not while the app's agent is still starting:
+  // that is a wait, not a missing VTA.
+  if (!built) return agent && !vtaDid ? <>{noVta ?? null}</> : null
   const withChat = chat ? <AgentChatProvider chat={chat.chat}>{children}</AgentChatProvider> : children
   const inner = built.hcp ? <HcpPortsProvider ports={built.hcp}>{withChat}</HcpPortsProvider> : withChat
   return <ConnectedAgentsProvider services={built.services}>{inner}</ConnectedAgentsProvider>
 }
 
-/** Renders `children` inside the agent-connect services, only when agent connect is on and a VTA is administered. */
-export const ConnectedAgentsRoot: React.FC<{ children: React.ReactNode }> = ({ children }) =>
-  isAgentConnectEnabled() ? <Mounted>{children}</Mounted> : null
+/**
+ * Renders `children` inside the agent-connect services, only when agent connect is on and a VTA is administered. With
+ * agent connect on and no VTA administered, it renders `noVta` (default nothing): the agent screens pass a view that
+ * says what is missing, and the Contacts rows pass none.
+ */
+export const ConnectedAgentsRoot: React.FC<{ children: React.ReactNode; noVta?: React.ReactNode }> = ({
+  children,
+  noVta,
+}) => (isAgentConnectEnabled() ? <Mounted noVta={noVta}>{children}</Mounted> : null)

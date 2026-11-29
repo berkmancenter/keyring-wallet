@@ -232,6 +232,7 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AgentMemoriesScreen.tsx -> ConnectedAgentsProvider',
       'screens/agents/AgentMemoriesScreen.tsx -> screens/DeleteMemorySheet',
       'screens/agents/AgentMemoriesScreen.tsx -> screens/MemoriesListView',
+      'screens/agents/AgentNoVta.tsx -> screens/AgentPrerequisiteView',
       'screens/agents/AiAgentsScreen.tsx -> ConnectedAgentsProvider',
       'screens/agents/AiAgentsScreen.tsx -> actionLine',
       'screens/agents/AiAgentsScreen.tsx -> components/AgentActionNotice',

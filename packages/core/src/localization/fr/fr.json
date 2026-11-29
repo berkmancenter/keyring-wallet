@@ -4274,6 +4274,11 @@
     "KeepNotSaved": "Rien n'a été envoyé, car ce téléphone n'a pas pu enregistrer la demande.",
     "KeepNotRecorded": "Votre VTA garde maintenant « {{name}} » connecté, mais ce téléphone ne l'a pas encore enregistré.",
     "KeepNoCredential": "Il reste connecté, mais sa nouvelle attestation n'a pas pu être émise.",
+    "NoVtaTitle": "Liez d'abord votre VTA",
+    "NoVtaBody": "Vos agents IA passent par votre VTA. Liez-le dans {{menu}}, sous Mon VTA, puis revenez ici.",
+    "NoPersonaTitle": "Il vous faut d'abord une identité de communauté",
+    "NoPersonaBody": "Un agent que vous connectez agit pour l'une de vos identités de communauté, et ce téléphone n'en a pas encore. Dans {{menu}}, sous Mon VTA, rejoignez une communauté, ou récupérez les communautés que votre VTA détient déjà.",
+    "OpenMyVta": "Ouvrir Mon VTA",
     "WhatItSawNotTold": "Nous avons cessé d'essayer de l'informer de la révocation, {{time}}"
   }
 }

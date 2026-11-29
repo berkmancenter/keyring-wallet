@@ -4190,6 +4190,11 @@
     "KeepNotSaved": "Nada foi enviado, porque este celular não conseguiu salvar o pedido.",
     "KeepNotRecorded": "Seu VTA agora mantém \"{{name}}\" conectado, mas este celular ainda não registrou isso.",
     "KeepNoCredential": "Ele continua conectado, mas a nova credencial não pôde ser emitida.",
+    "NoVtaTitle": "Primeiro, conecte seu VTA",
+    "NoVtaBody": "Seus agentes de IA funcionam pelo seu VTA. Conecte-o em {{menu}}, em Meu VTA, e depois volte aqui.",
+    "NoPersonaTitle": "Primeiro, você precisa de uma identidade de comunidade",
+    "NoPersonaBody": "Um agente que você conecta age por uma das suas identidades de comunidade, e este celular ainda não tem nenhuma. Em {{menu}}, em Meu VTA, entre em uma comunidade ou recupere as comunidades que seu VTA já guarda.",
+    "OpenMyVta": "Abrir Meu VTA",
     "WhatItSawNotTold": "Paramos de tentar avisá-lo da revogação, {{time}}"
   }
 }

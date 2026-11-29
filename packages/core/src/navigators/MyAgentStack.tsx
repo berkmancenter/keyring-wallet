@@ -9,6 +9,7 @@ import { ConnectedAgentsRoot } from '../modules/connected-agents/ConnectedAgents
 import AgentChatScreen from '../screens/agents/AgentChatScreen'
 import AgentDetailsScreen from '../screens/agents/AgentDetailsScreen'
 import AgentMemoriesScreen from '../screens/agents/AgentMemoriesScreen'
+import AgentNoVta from '../screens/agents/AgentNoVta'
 import AiAgentsScreen from '../screens/agents/AiAgentsScreen'
 import ConnectAgentScreen from '../screens/agents/ConnectAgentScreen'
 import { vtaAgent } from '../modules/trust-tasks/module/vtaAgent'
@@ -25,12 +26,13 @@ interface MyAgentStackProps {
 }
 
 /**
- * An agent-connect screen inside `ConnectedAgentsRoot`, which builds the services its hooks read (and renders nothing
- * while no VTA is administered). A stack's children can only be screens, so each screen carries the root itself.
+ * An agent-connect screen inside `ConnectedAgentsRoot`, which builds the services its hooks read. While no VTA is
+ * administered it draws `AgentNoVta` instead: what is missing, and "Open My VTA" (the 7.11 walk found it blank). A
+ * stack's children can only be screens, so each screen carries the root itself.
  */
 function inConnectedAgentsRoot<P extends object>(Screen: React.ComponentType<P>): React.FC<P> {
   const Rooted: React.FC<P> = (props) => (
-    <ConnectedAgentsRoot>
+    <ConnectedAgentsRoot noVta={<AgentNoVta />}>
       <Screen {...props} />
     </ConnectedAgentsRoot>
   )
