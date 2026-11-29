@@ -731,15 +731,17 @@ describe("the release gate's room conditions (backlog 3, fb-P1h)", () => {
   it('the wired tree passes, with the switch reachable or not', () => {
     const files = treeFiles()
     expect(roomGate(files, nativeOfTree()).missing).toEqual([])
-    // The P1 switch is not reachable yet (no Developer row, B3-Z): conditions 1 and 2 are asked of it as if it were.
     expect(roomGate(files, nativeOfTree(), { assumeReachable: true }).missing).toEqual([])
   })
 
-  it('today the P1 switch is not reachable; control: a row that names its setter makes it so', () => {
+  it('B3-Z makes the P1 switch reachable; control: a tree without the Developer row and the index.ts export is not', () => {
     const files = treeFiles()
-    expect(roomGate(files, nativeOfTree()).roomsReachable).toBe(false)
-    const row = { path: join(APP_SRC, 'screens', 'Developer.tsx'), text: 'onToggle={(v) => setAgentRoomsEnabled(v)}' }
-    expect(roomGate([...files, row], nativeOfTree()).roomsReachable).toBe(true)
+    expect(roomGate(files, nativeOfTree()).roomsReachable).toBe(true)
+    const developerRow = join(APP_SRC, 'screens', 'Developer.tsx')
+    const coreIndex = join(CORE_SRC, 'index.ts')
+    const withoutB3Z = files.filter((f) => f.path !== developerRow && f.path !== coreIndex)
+    expect(withoutB3Z.length).toBe(files.length - 2)
+    expect(roomGate(withoutB3Z, nativeOfTree()).roomsReachable).toBe(false)
   })
 
   const root = join('/r', 'packages', 'core', 'src', 'modules')
