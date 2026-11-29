@@ -15,12 +15,6 @@
  *    as an AI agent ({@link requireAiAgentKind}); anything else, absent or unreadable included, and an entry with no
  *    device registered, is `notAiAgent`: no intent, no VTA write, no grant, no offer. An entry whose keys are already
  *    listed with another key is `otherPersona` too.
- *
- * **One persona per agent (ruling 4/B9's interim):** the keys are written wholesale (#1174's `keys: string[] |
- * 'none'`), so an add under a second persona would replace the first persona's signing key with its own and cut the
- * first persona's rooms off. Rooms are offered only where the owner acts as `ownerPersonaDid`, so a second persona
- * should not arise; the add makes it a refusal of its own (`otherPersona`, the view's `notAddable`, never a retry)
- * rather than a replacement.
  * 3. **The write:** the intent first ({@link RoomAddIntentStore}), then one `narrowOrWidenCapabilities` with only the
  *    members that change: `act` gains the persona's context, the capabilities stay `{ scope: listed }` and gain only
  *    `room-present` (never the role's own set, never `room-open`, Rule A), and the keys are listed as exactly the
@@ -43,11 +37,15 @@
  * **The keys (met, not covered by the brief):** the port's `keys` has the signature of #1174's
  * `AgentAccessChange.keys` (the whole list of key ids wanted, or `'none'`), but today's `VtaClient` does not carry it,
  * and its listing keeps only a key scope, not the listed ids (`trust-tasks/**`, which this part does not touch; WO-30
- * wires the real call once #1174 merges). So the add
- * writes only through a port that says it writes them (`AgentAccessPort.writesListedKeys`); against today's VTA port
- * an add whose keys need listing answers `notApplied` before the intent and before any write, so `act` and the
- * capabilities are never widened with the keys left unrestricted. With ruling 7's interim every real add is refused at
- * step 1 anyway.
+ * wires the real call once #1174 merges). So the add writes only through a port that says it writes them
+ * (`AgentAccessPort.writesListedKeys`); against today's VTA port an add whose keys need listing answers `notApplied`
+ * before the intent and before any write, so `act` and the capabilities are never widened with the keys left
+ * unrestricted. With ruling 7's interim every real add is refused at step 1 anyway.
+ *
+ * **One persona per agent (ruling 4/B9's interim):** the keys are written wholesale, so an add under a second persona
+ * would replace the first persona's signing key with its own and cut the first persona's rooms off. Rooms are offered
+ * only where the owner acts as `ownerPersonaDid`, so a second persona should not arise; the add makes it a refusal of
+ * its own (`otherPersona`, the view's `notAddable`, never a retry) rather than a replacement.
  *
  * **Before the write**, the entry must hold exactly what the record allows (plus, at most, this persona's context):
  * an entry that has drifted is not widened (`notApplied`, nothing written).
