@@ -193,7 +193,9 @@ credential: with the narrowed rule no credential Keyring files is givable, so th
      key is in Credo, not the VTA, so `present` would still answer `notFound` (fact 3): this works only for a
      credential issued to a persona DID.
    Interim (corrected by K23-0): (a), narrowed to what vta 0.87.2 presents: givable only when the vault holds the
-   credential, its format is one `present` serves, and its subject is a `did:key` the VTA holds. No credential
+   credential, its format is one `present` serves, and its subject is a `did:key`. Whether the VTA holds that key is
+   not known on the phone, so it is not part of the rule: an unheld key is `present`'s `notFound`, which K23-c's
+   mapping already spends. No credential
    Keyring files meets that today, so in the app the row is absent everywhere; the parts are built and tested
    against `did:key` fakes ("What can be built now" above), and frame 41's placement waits. We still recommend (a)
    for P1, because it is the plan's route, with VTI-45 asked upstream as the thing P1's exit waits on; (b) is the
@@ -268,7 +270,7 @@ as the control.
 
 | Hook | Part | What it answers |
 |---|---|---|
-| `useGivableCredential(credentialId)` | K23-e | `{ givable: boolean; reason?: 'notInVault' \| 'format' \| 'notPresentable' \| 'subject' }`. Draws or hides frame 41's row. `subject`: not a `did:key` the VTA holds (ruling 1's interim) |
+| `useGivableCredential(credentialId)` | K23-e | `{ givable: boolean; reason?: 'notInVault' \| 'format' \| 'notPresentable' \| 'subject' }`. Draws or hides frame 41's row. `subject`: the subject is not a `did:key` (ruling 1's interim) |
 | `useGiveTargets()` | K23-e | `{ agents: { id, name, memories: { id, name }[], pickable: boolean }[] }`: `active` agents; `pickable` false with no memory |
 | `useGivableCredentials()` | K23-e | `{ id, name, issuer }[]` for frame 43: the credentials `useGivableCredential` would allow |
 | `useCredentialFields(credentialId)` | K23-e | `{ fields: { claim, label, value, fixed: boolean }[]; issuer; validUntil? }` |
@@ -459,12 +461,18 @@ export type CredentialEnvelope = {
 - **Decided here:** a present that succeeded and a put that then failed unreachable leave the intent with the
   presentation **not kept**; the retry presents again with a new nonce. Reason: Keyring keeps no copy of a
   presentation it did not deliver, and a presentation is cheap to make again.
-- Tests, each with its control: the envelope written holds only the ticked claims (control: one more ticked, one more
-  present); `act` read before and after is equal and no `acl/*` task is sent (control: a fake whose second read
-  differs logs the drift and still answers `given`); a memory outside `memoryContexts` sends nothing (control: one
-  inside sends the present); each mapping row; a declined biometric is the view's and sends nothing (U23-b's test);
-  an unreachable put keeps the intent and the retry uses a new nonce (control: a `given` completes it). Mutation:
-  pass `record.contexts` in place of `memoryContexts`, and "a persona context is never offered" goes red.
+- **The fake `present`** keys its answer on the credential's subject, as the lab measured (K23-0's (t)):
+  `malformedRequest`, "consent dataSubject not a did:key", for a subject that is not a `did:key`, and `ok` for a
+  `did:key` subject, the control. No fake answers `ok` whatever the subject, so no test gives a persona-subject
+  credential through a fake that says yes.
+- Tests, each with its control: a persona-subject credential is `refused`, `malformedRequest`, and nothing is put
+  (control: a `did:key` subject is `given`); the envelope written holds only the ticked claims (control: one more
+  ticked, one more present); `act` read before and after is equal and no `acl/*` task is sent (control: a fake
+  whose second read differs logs the drift and still answers `given`); a memory outside `memoryContexts` sends
+  nothing (control: one inside sends the present); each mapping row; a declined biometric is the view's and sends
+  nothing (U23-b's test); an unreachable put keeps the intent and the retry uses a new nonce (control: a `given`
+  completes it). Mutation: pass `record.contexts` in place of `memoryContexts`, and "a persona context is never
+  offered" goes red.
 
 ## K23-d: the reconcile and telling the agent
 
@@ -499,15 +507,17 @@ same reconcile (one at a time, as `reconciling` already does).
 `isAgentRoomsEnabled()` (ruling 9).
 
 - `useGivableCredential` answers from the vault state `vtiCardVault.ts` already caches (`cardVaultStateOf`, `:119`),
-  never a network call while the screen draws, with ruling 1's narrowed rule: a subject that is not a `did:key` the
-  VTA holds is `{ givable: false, reason: 'subject' }`. The rule is one named function, so a fixed VTI-45 or ruling 1's
-  answer widens it in one place.
+  never a network call while the screen draws, with ruling 1's narrowed rule: a subject that is not a `did:key` is
+  `{ givable: false, reason: 'subject' }`. The subject is the held credential's `subjectDid`, which the phone already
+  keeps. Whether the VTA holds that key is not known locally and is not checked here: a `did:key` the VTA does not
+  hold is answered `notFound` by `present`, which K23-c's mapping spends as a refusal. The rule is one named
+  function, so a fixed VTI-45 or ruling 1's answer widens it in one place.
 - `useMemoryCredentials` reads the local records and, once, the items, when the sheet opens (never on a timer, as the
   counts in §3.15 are).
 - Tests: each hook's switch-off case answers empty (control: switch on); `useGiveTargets` leaves out an agent not
   `active` and marks one with no memory not pickable (control: one with a memory is pickable);
   `useGivableCredential` is `false` for a credential not in the vault, and `false` with `subject` for a vault
-  credential with a persona subject (control: a vault credential with a `did:key` subject the VTA holds is `true`).
+  credential with a persona subject (control: a vault credential with a `did:key` subject is `true`).
 
 ## K23-f: the release gate's conditions
 
@@ -614,11 +624,13 @@ In `vta-agent-memory`'s `integration/agent-connect`, as backlog 3's track C.
   `docs/VTI_UPSTREAM_FINDINGS.md`, `docs/plans/agent-connect-plan/vti-asks.md` AC-34), and `docs/plans/peer-message-notifications-plan.md:21,50`
   cites a VTI-Q47 from "the VTI findings source (v2.13)" for a reading of `consent_request.rs`. Whether that is
   another register's number or a clash was not checked; the plans' owners should say which.
-- **"VTI-45" may name two things too.** This brief uses it as Keyring's lab lane recorded K23-0's finding (a
-  persona subject refused by the vault's consent proof check). `docs/plans/openvtc-rooms-plan.md:127` and
+- **"VTI-45" names two things, from two registers.** This brief uses it as Keyring's register records K23-0's
+  finding (a persona subject refused by the vault's consent proof check): it first appears in
+  `docs/VTI_UPSTREAM_FINDINGS.md` at b788ecb34 (2026-11-28). `docs/plans/openvtc-rooms-plan.md:127` and
   `docs/plans/openvtc-rooms-plan/2026-10-13-bam.md:49` cite a VTI-45 for `room-host` verifying a request's proof
-  over the document as received. Whether those are two registers or a clash was not checked; Keyring's findings
-  owner should say which before the number is cited upstream.
+  over the document as received; that citation comes from a plan companion dated 2026-10-13, before Keyring's
+  register had a VTI-45, so it is another register's number, not a clash in Keyring's (checked by Alberto's review
+  of 2026-11-29). The brief's use is Keyring's.
 - **The plan's flow step (3)** is ruling 3: if K23-0 confirms fact 1, §3.15's step (3), §7.23's fallback and step
   0.1(r)'s "if (r) shows no wire task" read differently. Those are plan edits for Brendan, not made here.
 

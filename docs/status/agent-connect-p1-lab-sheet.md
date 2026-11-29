@@ -116,7 +116,7 @@ plugin's CI). "Blocked" names the first thing missing.
 | L13 | Revoke in a room: the next request refused, the tail named | Lab, CI | Blocked: L4 | Not run |
 | L14 | The 4-hour tail, measured | Lab | Blocked: L4 | Not run |
 | L15 | Delete memory | Lab, CI | Part: see the row | Not run |
-| L16 | A credential given to an agent's memory (7.23) | Lab, CI | Blocked: 7.23 at its brief, no code | Not run |
+| L16 | A credential given to an agent's memory (7.23) | Lab, CI | Blocked: 7.23 at its brief, no code; no givable credential until the brief's ruling 1 is answered (VTI-45 fixed upstream, or option (b)) | Not run |
 | L17 | A second agent host passes the suite (7.24) | Lab, plugin CI | Blocked: 7.24 not started | Not run |
 | L18 | fr and pt-br fixed reply read by native readers | By hand | Blocked: readers | Not done |
 | L19 | The P1 screens walked and screenshotted | Lab | Blocked: wiring, B3-Z | Not run |
@@ -400,13 +400,18 @@ Each row has the same fields. "Merged" lists only pull requests merged into `fea
 - **Claim:** a credential given to an agent's memory carries only the consented fields, leaves `act` unchanged and is
   removed when revoked (Overview row; §3.15; §7.23).
 - **The brief:** [`2026-11-29-agent-connect-7.23.md`](../briefs/2026-11-29-agent-connect-7.23.md), written before
-  any code. Its K23-0 measures 0.1(r), (s) and a new (t) on this lab first, and its rulings 1 to 10 decide what this
-  row can show. Under ruling 1's interim only a credential the VTA's vault holds and can present can be given.
-- **Preconditions:** K23-0 recorded in the rung's README (0.1(r), (s), (t)); the brief's parts merged; agent host A
-  connected with at least one memory.
-- **Needs from the lab lane:** a physical phone (the biometric decision, §8.4); in the owner's vault, a credential
-  `vault/credentials/present/0.1` can serve (an SD-JWT-VC, or a community card the phone filed there, both with a
-  subject key the VTA holds) that the lab can revoke; a second memory not on A's entry.
+  any code. Its K23-0 ran on this lab on 2026-11-28 (0.1(r), (s) and a new (t)), and its rulings 1 to 10 decide what
+  this row can show. At vta 0.87.2 `present` refuses a credential whose subject is a persona (`malformedRequest`,
+  VTI-45), so no community card Keyring files can be given; under ruling 1's interim only a vault credential with a
+  `did:key` subject is offered, and none Keyring files has one. This row waits on ruling 1: VTI-45 fixed upstream, or
+  option (b) built.
+- **Preconditions:** ruling 1 answered and its route open; K23-0's "Still to measure" cases recorded in the rung's
+  README; the brief's parts merged; agent host A connected with at least one memory.
+- **Needs from the lab lane:** a physical phone (the biometric decision, §8.4); a credential the lab can revoke that
+  ruling 1's route makes givable: after VTI-45 is fixed, a community card the phone filed in the owner's vault; under
+  option (b), a Credo-held credential. Not an SD-JWT-VC staged with `vault/credentials/receive`, which takes only
+  `ldp_vc` or `mso_mdoc`; one reaches the vault only through credential exchange from an issuer. A second memory not
+  on A's entry.
 - **Steps:** give the credential to A's memory from the card ("Give to an agent") and from A's details ("Add a
   credential"), ticking fewer fields than the credential has where it allows it; have A read the item; have A try to
   read the item's key in the second memory; revoke the credential at its issuer; open A's details.
@@ -417,7 +422,9 @@ Each row has the same fields. "Merged" lists only pull requests merged into `fea
   `41-credential-give.png` to `47-revoked-credential-chat.png` (kit `24-give-credential.svg` to
   `26-credential-in-memory.svg`, words only, D41).
 - **Merged:** none.
-- **Missing:** every part of the brief (K23-0 to K23-f, U23-0 to U23-c, C23-a); 0.1(r) and (s) are not measured.
+- **Missing:** ruling 1's answer (VTI-45 fixed upstream, or option (b)); every part of the brief (K23-a to K23-f,
+  U23-0 to U23-c, C23-a) and K23-0's PR with its recordings; K23-0's "Still to measure" cases: (r) (the consent
+  record), (s)'s SD-JWT-VC present, and (t) on a community card after VTI-45 is fixed.
 - **Status:** Not run.
 
 ### L17. A second agent host passes the conformance suite (step 7.24)
@@ -508,8 +515,9 @@ live action by us before that.
 5. **The P1 switch cannot be turned on in a build:** B3-Z, its Developer row, has no pull request.
 6. **Rulings:** backlog 3's B2 (how the owner hears of a mention; holds T5 and RM4's report) and Section C ruling 3
    (shipping "Answers other people" On with the hook alone; holds RM5).
-7. **Steps not started:** 7.23 (L16; its brief is written, no code) and 7.24 (L17), and the measurements 0.1(m), (n), (r), (s), (g) and the room
-   part of (e).
+7. **Steps not started:** 7.23 (L16; its brief is written, no code, and nothing is givable until its ruling 1 is
+   answered, VTI-45) and 7.24 (L17), and the measurements 0.1(m), (n), (g) and the room part of (e). 0.1(r) and (s)
+   ran with K23-0 on 2026-11-28 and are only partly answered (the brief's "Still to measure").
 8. **Lab gaps:** no script creates rooms at a named tier or writes the `agents` member; the community stack's mediator
    is not the mailbox configuration; #1168 (https hosts for a phone's build) is open.
 9. **Upstream, by design not blocking:** layer 2 of the identity sheet for another party's agent waits on VTI-Q38
