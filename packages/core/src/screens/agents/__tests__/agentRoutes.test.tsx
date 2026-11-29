@@ -272,6 +272,30 @@ describe('AgentDetailsScreen', () => {
     expect(nav.navigate).toHaveBeenCalledWith(Screens.AgentChat, { agentId: 'did:key:agent-1', name: 'Notes helper' })
   })
 
+  // 7.16's first entrance (backlog 4 part 1): the memories group's "Your memories" opens the memories list.
+  it('"Your memories" opens the memories list, which this stack registers', () => {
+    const nav = navigation()
+    const view = details(nav)
+    const row = view.getByTestId(id('AgentDetailsYourMemories'))
+    // At the end of the memories group, not elsewhere on the page.
+    expect(view.getByTestId(id('AgentDetailsMemories'))).toContainElement(row)
+    expect(nav.navigate).not.toHaveBeenCalled()
+    fireEvent.press(row)
+    expect(nav.navigate).toHaveBeenCalledWith(Screens.AgentMemories)
+  })
+
+  it('"Your memories" is offered for an expired agent too: the list is every memory, not this agent\'s grant', () => {
+    mockHooks.useAgentConnection = jest.fn(() => ({
+      agent: agentView({ status: 'expired', expiresAt: NOW - 1 }),
+      loading: false,
+      refresh: jest.fn(async () => undefined),
+    }))
+    const view = details()
+    // Control: Change memories, which acts on the grant, is not.
+    expect(view.queryByTestId(id('AgentDetailsChangeMemories'))).toBeNull()
+    expect(view.getByTestId(id('AgentDetailsYourMemories'))).toBeTruthy()
+  })
+
   // Keep it connected (step 7.28, canvas 5c): the press opens KeepConnectedSheet; its "Keep connected" takes the one
   // biometric (the containers' confirm), and only then is the act run.
   const ask = () => requestBiometricConfirmationUI as jest.Mock

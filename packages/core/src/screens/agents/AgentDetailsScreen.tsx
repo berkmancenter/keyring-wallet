@@ -349,6 +349,8 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
         onMessage={chat ? () => navigation.navigate(Screens.AgentChat, { agentId, name: agent.name }) : undefined}
         onKeepConnected={keepConnectedOffered ? () => setSheet('keepConnected') : undefined}
         onRevoke={() => setSheet('revoke')}
+        // "Your memories" (§7.16, the first of its two entrances): every memory, not only this agent's.
+        onOpenMemories={() => navigation.navigate(Screens.AgentMemories)}
       />
       {sheet === 'memories' ? <ChangeMemoriesSheet agent={agent} onChanged={refresh} onClose={close} /> : null}
       {sheet === 'extend' ? <AgentExtendSheet agent={agent} onClose={close} onLine={note('extend')} /> : null}

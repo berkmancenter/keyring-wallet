@@ -246,13 +246,16 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/useRoomSend.ts -> rooms/mentions',
       'modules/trust-tasks/module/triggerLink.ts -> agentConnectFlag',
       'modules/trust-tasks/module/vtiLinks.ts -> agentConnectFlag',
+      // 7.16's second entrance (backlog 4 part 1): the VTA home's "Your memories" row, drawn only with the switch on.
+      'modules/trust-tasks/screens/VtaAgentHome.tsx -> agentConnectFlag',
       'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsProvider',
       'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsRoot',
       'modules/vrc/screens/ListContacts.tsx -> agentConnectFlag',
       'navigators/MessageStack.tsx -> agentConnectFlag',
-      'navigators/MyAgentStack.tsx -> ConnectedAgentsRoot',
       'navigators/MyAgentStack.tsx -> agentConnectFlag',
       'navigators/SettingStack.tsx -> agentConnectFlag',
+      // The agent screens' root wrapper, moved out of MyAgentStack so VtaStack registers "Your memories" in it too.
+      'navigators/inConnectedAgentsRoot.tsx -> ConnectedAgentsRoot',
       // Sorted by code unit, so an upper-case name comes before `agents/`.
       'screens/Messages.tsx -> agentConnectFlag',
       'screens/Messages.tsx -> chat/messageRows',
