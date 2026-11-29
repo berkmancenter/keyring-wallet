@@ -299,11 +299,22 @@ describe('acl: list 0.4, the rest 0.3, then list 0.3 and the rest 0.2, then 0.1'
     expect(task.mock.calls[0][1]).toEqual({ subject: 'did:key:z6MkOld', revocation: { kind: 'entry' } })
   })
 
-  it('says a 0.3 page with a nextCursor is partial, as 0.1 and 0.2 say it with truncated', async () => {
+  it('follows a nextCursor, and a nextCursor that repeats on every page reads as partial', async () => {
+    // A 0.3/0.4 page with a nextCursor is asked for its next page by that cursor (vtaClientAclPages.test). A cursor
+    // that comes back on every page cannot be continued, so the list stays partial, said in the log.
     const vta = client()
-    jest.spyOn(vta, 'task').mockResolvedValueOnce({ entries: [], nextCursor: 'more' })
-    await vta.listAcl()
+    const task = jest.spyOn(vta, 'task').mockResolvedValue({ entries: [], nextCursor: 'more' })
+    await expect(vta.listAclChecked()).resolves.toEqual({ entries: [], partial: true })
+    expect(task.mock.calls.map((c) => c[1])).toEqual([{}, { cursor: 'more' }])
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('answered a partial access list'))
+  })
+
+  it('CONTROL: a 0.3/0.4 page with no nextCursor is the whole list, asked once', async () => {
+    const vta = client()
+    const task = jest.spyOn(vta, 'task').mockResolvedValue({ entries: [] })
+    await expect(vta.listAclChecked()).resolves.toEqual({ entries: [], partial: false })
+    expect(task).toHaveBeenCalledTimes(1)
+    expect(logger.warn).not.toHaveBeenCalled()
   })
 
   it('My devices lists the access list at 0.4 first', async () => {

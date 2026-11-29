@@ -1,7 +1,20 @@
 {
-  "updated": "2026-11-26",
+  "updated": "2026-11-28",
   "note": "Pins are the SHAs the reference corpus was last validated against. Advance only via tools/sync-external.mjs --advance.",
   "repos": {
+    "vta-agent-memory-agent-connect": {
+      "url": "https://github.com/albertoleon7794/vta-agent-memory.git",
+      "branch": "integration/agent-connect",
+      "sha": "4057a5a9f",
+      "commitDate": "2026-11-26",
+      "pinnedOn": "2026-11-28",
+      "why": "Keyring's own fork of vta-agent-memory, where the agent connect plugin work (plan D45, \u00a77.6, track B) lands on branch integration/agent-connect before any of it goes upstream: pairing with the link and QR code and the owner's grant at the pinned VTA (PR-3b, 4057a5a). Reviews of Keyring's agent connect work read the plugin side here. A separate clone: the upstream entry vta-agent-memory stays at OpenVTC main 80047d9, the base the fork extends. `branch` names the branch sync-external digests and advances on, since the fork's default branch is main.",
+      "watch": [
+        "src/",
+        "Cargo.toml",
+        "docs/"
+      ]
+    },
     "vta-browser-plugin": {
       "sha": "bf92427",
       "commitDate": "2026-10-22",
@@ -40,6 +53,16 @@
       "watch": [
         "vta-sdk/src/vetting/",
         "vta-sdk/src/protocols/vetting.rs"
+      ]
+    },
+    "verifiable-trust-infrastructure-hcp": {
+      "url": "https://github.com/OpenVTC/verifiable-trust-infrastructure.git",
+      "sha": "0cc18df23",
+      "commitDate": "2026-11-26",
+      "pinnedOn": "2026-11-28",
+      "why": "A third, separate clone of VTI at main 0cc18df23 (#2823, the merge that added docs/05-design-notes/hcp.md, blob 06537e4f6f8579a993996d6def00440b3fb10fe0), only to read the HCP V0 contract the agent connect work builds to (hcp.md §5.1, the consent-request effect kinds). No tagged release contains hcp.md yet: VTI-Fig (bf35b6787) was cut before it. The main pin above stays at what the Farm runs (Alberto's rule) and does not move with this one; nothing builds from this clone. This entry is removed once the main pin is a tagged release that contains hcp.md and the Farm runs it.",
+      "watch": [
+        "docs/05-design-notes/hcp.md"
       ]
     },
     "affinidi-tdk-rs": {

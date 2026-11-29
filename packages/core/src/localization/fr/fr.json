@@ -2630,6 +2630,7 @@
     "DirectoryUnreadable": "Les conditions de l’annuaire de cette communauté n’ont pas pu être lues, donc Keyring n’enverra pas votre demande. Réessayez plus tard, ou contactez la communauté.",
     "DirectoryNotShown": "Keyring ne vous a pas encore montré les conditions actuelles de l’annuaire de cette communauté. Lisez-les, puis renvoyez votre demande.",
     "AgentBusy": "Votre agent est occupé pour le moment. Attendez une minute et réessayez.",
+    "CommunityBusy": "La communauté est occupée pour le moment. Attendez une minute et réessayez.",
     "ShowDetails": "Détails"
   },
   "CreateAgent": {
