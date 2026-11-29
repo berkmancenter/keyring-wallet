@@ -1,8 +1,9 @@
 /**
  * `hcpWhatItSawView` over answers read through the real `readHcpAudit` and `readHcpSummary` from a fake VTA: the row
  * per event type, the grant filter, newest first, the summary line, empty, the 500 cut, unreachable and refusal kept
- * apart, and an unknown purpose never showing its IRI.
+ * apart, an unknown purpose never showing its IRI, and a revoked or an expired grant as the screen would word it.
  */
+import { HCP_DISCLOSURES_SUMMARY } from '../../types'
 import type { HcpCallOutcome } from '../../vtaPort'
 import { HcpOffError } from '../../vtaPort'
 import { HCP_AUDIT_READ, readHcpAudit, type HcpAuditRead } from '../audit'
@@ -14,6 +15,7 @@ import {
   fakeVta,
   GRANT,
   OTHER_GRANT,
+  PERSONALISATION,
   readEvent,
   refusal,
   summaryAnswer,
@@ -21,7 +23,8 @@ import {
 } from './fixtures/fakeVta'
 import { expectValid, whatItSawSchemas } from './fixtures/whatItSawSchemas'
 
-const S = whatItSawSchemas()[HCP_AUDIT_READ]
+const SCHEMAS = whatItSawSchemas()
+const S = SCHEMAS[HCP_AUDIT_READ]
 const NOW = new Date('2026-11-27T10:25:00.000Z')
 const AGENT = { name: 'My notes agent', grantIds: [GRANT] }
 
@@ -291,6 +294,147 @@ describe('hcpWhatItSawView', () => {
       expect(row).toEqual({ key: 'WhatItSawNotTold', params: { time: AT } })
       expect(hcpWhatItSawText(row, 'fr')).toBe(`Nous avons cessé d'essayer de l'informer de la révocation, ${AT}`)
       expect(hcpWhatItSawText(row, 'ptBr')).toBe(`Paramos de tentar avisá-lo da revogação, ${AT}`)
+    })
+  })
+
+  describe('a revoked or expired grant', () => {
+    const SUMMARY = SCHEMAS[HCP_DISCLOSURES_SUMMARY]
+
+    /**
+     * The summary read with `change` applied to its entry, the answer checked against the response schema. The view
+     * does not read `grants[].status`; it is set so that the answer is the one a VTA would give for that grant.
+     */
+    async function endedSummary(
+      change: Record<string, unknown>
+    ): Promise<HcpCallOutcome<HcpClientSummary | undefined>> {
+      const answer = summaryAnswer(change)
+      expectValid(SUMMARY.response, answer)
+      return readHcpSummary(fakeVta(() => answer).port, CLIENT)
+    }
+
+    const textOf = (view: HcpWhatItSawView) => ({
+      title: hcpWhatItSawText(view.title, 'en'),
+      summary: view.summaryLine && hcpWhatItSawText(view.summaryLine, 'en'),
+      rows: view.rows.map((row) => hcpWhatItSawText(row, 'en')),
+    })
+
+    const ISSUED = auditEvent('grant.issued', '2026-11-27T10:00:00.000Z')
+    const READ = readEvent('2026-11-27T10:05:00.000Z', ['work_context'])
+    const REVOKED = auditEvent('grant.revoked', '2026-11-27T10:20:00.000Z')
+    const ONE_READ = {
+      categories: ['work_context'],
+      retrievals: 1,
+      firstAt: '2026-11-27T10:05:00.000Z',
+      lastAt: '2026-11-27T10:05:00.000Z',
+    }
+
+    it('revoked and told: finding 6’s rows, the read before the revoke kept, and no "until" past the delivery', async () => {
+      const audit = await auditOf([
+        ISSUED,
+        READ,
+        REVOKED,
+        auditEvent('revocation.notified', '2026-11-27T10:21:00.000Z'),
+      ])
+      // HCP 8.6: with the notice delivered, usableUntil is the time of delivery.
+      const summary = await endedSummary({
+        ...ONE_READ,
+        grants: [{ grantId: GRANT, status: 'revoked' }],
+        usableUntil: '2026-11-27T10:21:00.000Z',
+        notification: 'delivered',
+      })
+      const view = asView(hcpWhatItSawView(AGENT, audit, summary, NOW))
+      expect(textOf(view)).toEqual({
+        title: 'What "My notes agent" saw',
+        summary: '1 read of work, at 2026-11-27T10:05:00.000Z.',
+        rows: [
+          'Told it was revoked, 2026-11-27T10:21:00.000Z',
+          'Revoked, 2026-11-27T10:20:00.000Z',
+          'Read your work to personalize its answers for you, 2026-11-27T10:05:00.000Z',
+          'Connected, 2026-11-27T10:00:00.000Z',
+        ],
+      })
+      expect(view.empty).toBeUndefined()
+      expect(view.error).toBeUndefined()
+    })
+
+    it('revoked, the notice not yet delivered: no "Told" row, and "until" while the read is usable, then dropped', async () => {
+      // Within HCP 9.9's retries (at least 5 attempts over at least 1 hour): no revocation.notified yet.
+      const audit = await auditOf([ISSUED, READ, REVOKED])
+      const summary = await endedSummary({
+        ...ONE_READ,
+        grants: [{ grantId: GRANT, status: 'revoked' }],
+        usableUntil: '2026-11-27T10:35:00.000Z',
+        notification: 'none',
+      })
+      expect(textOf(asView(hcpWhatItSawView(AGENT, audit, summary, NOW)))).toEqual({
+        title: 'What "My notes agent" saw',
+        summary: '1 read of work, at 2026-11-27T10:05:00.000Z. It can use what it read until 2026-11-27T10:35:00.000Z.',
+        rows: [
+          'Revoked, 2026-11-27T10:20:00.000Z',
+          'Read your work to personalize its answers for you, 2026-11-27T10:05:00.000Z',
+          'Connected, 2026-11-27T10:00:00.000Z',
+        ],
+      })
+      // Once the read's use-until has passed, the summary no longer says it can use it.
+      const after = asView(hcpWhatItSawView(AGENT, audit, summary, new Date('2026-11-27T10:40:00.000Z')))
+      expect(textOf(after).summary).toBe('1 read of work, at 2026-11-27T10:05:00.000Z.')
+    })
+
+    // BUG: HCP 6.2.3 appends revocation.notified "on first successful delivery, and on abandonment after retries are
+    // exhausted, with the outcome recorded in detail", but whatItSaw/view.ts maps every revocation.notified to
+    // WhatItSawTold, whatever its outcome, so an abandoned notice reads "Told it was revoked". Skipped until fixed.
+    // eslint-disable-next-line jest/no-disabled-tests -- the bug above; this track changes tests only
+    it.skip('revoked and the notice abandoned: the abandonment event is not "Told it was revoked"', async () => {
+      const audit = await auditOf([
+        ISSUED,
+        READ,
+        REVOKED,
+        auditEvent('revocation.notified', '2026-11-27T11:25:00.000Z', { detail: { outcome: 'abandoned' } }),
+      ])
+      const summary = await endedSummary({
+        ...ONE_READ,
+        grants: [{ grantId: GRANT, status: 'revoked' }],
+        usableUntil: '2026-11-27T12:05:00.000Z',
+        notification: 'abandoned',
+      })
+      const view = asView(hcpWhatItSawView(AGENT, audit, summary, new Date('2026-11-27T11:30:00.000Z')))
+      expect(textOf(view).rows).not.toContain('Told it was revoked, 2026-11-27T11:25:00.000Z')
+    })
+
+    it('expired: the reads kept, and "until" kept past the expiry while they are usable, then dropped', async () => {
+      const audit = await auditOf([
+        auditEvent('grant.issued', '2026-11-27T10:00:00.000Z'),
+        readEvent('2026-11-27T10:05:00.000Z', ['work_context']),
+        readEvent('2026-11-27T13:50:00.000Z', ['health_context'], TASK_EXECUTION),
+      ])
+      // A 4-hour grant issued at 10:00 expired at 14:00; what it read at 13:50 stays usable until 14:10.
+      const summary = await endedSummary({
+        grants: [{ grantId: GRANT, status: 'expired' }],
+        categories: ['work_context', 'health_context'],
+        purposes: [PERSONALISATION, TASK_EXECUTION],
+        retrievals: 2,
+        lastAt: '2026-11-27T13:50:00.000Z',
+        usableUntil: '2026-11-27T14:10:00.000Z',
+      })
+      const rows = [
+        'Read your health information to do the tasks you ask of it, 2026-11-27T13:50:00.000Z',
+        'Read your work to personalize its answers for you, 2026-11-27T10:05:00.000Z',
+        'Connected, 2026-11-27T10:00:00.000Z',
+      ]
+      const expired = asView(hcpWhatItSawView(AGENT, audit, summary, new Date('2026-11-27T14:05:00.000Z')))
+      expect(textOf(expired)).toEqual({
+        title: 'What "My notes agent" saw',
+        summary:
+          '2 reads of work and health information, last at 2026-11-27T13:50:00.000Z. It can use what it read until 2026-11-27T14:10:00.000Z.',
+        rows,
+      })
+      expect(expired.empty).toBeUndefined()
+      const later = asView(hcpWhatItSawView(AGENT, audit, summary, new Date('2026-11-27T15:00:00.000Z')))
+      expect(textOf(later)).toEqual({
+        title: 'What "My notes agent" saw',
+        summary: '2 reads of work and health information, last at 2026-11-27T13:50:00.000Z.',
+        rows,
+      })
     })
   })
 })
