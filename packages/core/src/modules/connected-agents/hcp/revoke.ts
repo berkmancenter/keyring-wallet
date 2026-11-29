@@ -41,7 +41,8 @@
  * - {@link nextHcpPoll} is the schedule: every 5 s for 2 minutes after the revoke, then every minute until 25 hours
  *   after it, then stop. A poll at or after the stop that leaves the notice `telling` settles it as `notTold`.
  * - `told`, `notTold`, `nothingDisclosed`, `ended` and `disconnected` never go back to `telling`.
- * - {@link useHcpNotice} polls on that schedule while mounted. Exported from the hcp folder only; nothing imports it.
+ * - {@link useHcpNotice} polls on that schedule while mounted. Exported from the hcp folder only: `./hooks.ts`'s
+ *   `useHcpNoticePoll` uses it over the phone's ports, for "AI agents"' HCP list.
  *
  * Nothing here logs a payload or a response.
  *

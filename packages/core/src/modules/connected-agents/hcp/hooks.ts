@@ -7,6 +7,7 @@
  * - {@link useHcpApproveFlow}: scan, match and approve (`./approveFlow.ts`) over `vtaAgent`'s approvals, writing the
  *   approval in flight before the approval and the connection after it (`./store.ts`).
  * - {@link useHcpActions}: Revoke (`./revoke.ts`) and a new memory (`./newMemory.ts`).
+ * - {@link useHcpNoticePoll}: after a revoke, whether the client was told (`./revoke.ts`'s `useHcpNotice`).
  *
  * Every result is the existing function's own: a code or copy key the screens word. Nothing here logs a payload, a
  * response or the match number.
@@ -31,7 +32,7 @@ import { KeyedLockoutStore } from '../store'
 import { vtaAgentApprovalSource, type HcpApprovalSource } from './approvals'
 import { createHcpApproveFlow, type HcpApproveFlow, type HcpApproveState } from './approveFlow'
 import { addHcpMemory, type HcpAddMemoryInput, type HcpAddMemoryResult } from './newMemory'
-import { revokeHcpGrant, type HcpRevokeResult } from './revoke'
+import { revokeHcpGrant, useHcpNotice, type HcpRevokeResult } from './revoke'
 import { beginHcpApproval, HcpConnectionStore, recordHcpApproval } from './store'
 import type { HcpConnection, HcpConnectLink } from './types'
 import { hcpVtaPort, type HcpVtaPort } from './vtaPort'
@@ -170,4 +171,14 @@ export function useHcpActions(): {
     }),
     [port, store, session, clock]
   )
+}
+
+/**
+ * The notice of HCP connection `id` after a revoke, polled on `./revoke.ts`'s schedule while mounted (`useHcpNotice`
+ * over this phone's ports): "Telling…" until the VTA's audit log says the client was told, or the notice otherwise
+ * settles. Returns the record as last read; it polls nothing for a record that is not revoked or already settled.
+ */
+export function useHcpNoticePoll(id: string): HcpConnection | undefined {
+  const { port, store, clock } = useHcpPorts()
+  return useHcpNotice({ port, store, clock }, id)
 }

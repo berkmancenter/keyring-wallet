@@ -18,7 +18,7 @@ import { Modal } from 'react-native'
 
 import { useAgentActions, useAgentConnections } from '../../modules/connected-agents/ConnectedAgentsProvider'
 import { isHcpEnabled } from '../../modules/connected-agents/hcp/hcpFlag'
-import { useHcpActions, useHcpConnections } from '../../modules/connected-agents/hcp/hooks'
+import { useHcpActions, useHcpConnections, useHcpNoticePoll } from '../../modules/connected-agents/hcp/hooks'
 import HcpAgentListView from '../../modules/connected-agents/hcp/screens/HcpAgentListView'
 import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
 import AgentListView from '../../modules/connected-agents/screens/AgentListView'
@@ -97,6 +97,22 @@ const BaseAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
 }
 
 /**
+ * Polls one revoked HCP connection's notice while the list is open (`useHcpNoticePoll`), and calls `onChange` when the
+ * notice it reads changes ("Telling…" to "was told at <time>"), so the list reads its records again. Draws nothing.
+ */
+const HcpNoticePoll: React.FC<{ id: string; onChange: () => void }> = ({ id, onChange }) => {
+  const state = useHcpNoticePoll(id)?.notice?.state
+  const seen = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (state === undefined) return
+    // The first read is what the list already shows; only a change after it is news.
+    if (seen.current !== undefined && seen.current !== state) onChange()
+    seen.current = state
+  }, [state, onChange])
+  return null
+}
+
+/**
  * The HCP list (HCP on): `HcpAgentListView` over `useHcpConnections()`.
  *
  * - Connect opens the scanner (`ConnectScanView`, with the camera and "Paste the link instead") in a sheet; the link it
@@ -104,7 +120,8 @@ const BaseAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
  * - Revoke opens `HcpRevokeSheet` over `useHcpActions().revoke`, so the demo's revoke can be driven from the list.
  * - A tap on a card opens the agent's new memory (`HcpNewMemory`). Provisional: the design opens it from the agent's
  *   details, which the HCP lane does not have yet (see `HcpNewMemoryScreen.tsx`).
- * - The listing is read again on each return to this screen, and after each revoke.
+ * - The listing is read again on each return to this screen, and after each revoke. While the list is open, each
+ *   revoked connection's notice is polled (`HcpNoticePoll`), so its line moves from "Telling…" to "was told at <time>".
  */
 const HcpAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
   const { connections, loading, refresh } = useHcpConnections()
@@ -149,6 +166,11 @@ const HcpAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
         onRevoke={(id) => setRevoking(id)}
         onConnect={() => setScanning(true)}
       />
+      {connections
+        .filter((c) => c.revokedAt)
+        .map((c) => (
+          <HcpNoticePoll key={c.id} id={c.id} onChange={refresh} />
+        ))}
       {scanning ? (
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setScanning(false)}>
           <ConnectScanView camera={<AgentScanCamera onLink={onLink} />} onLink={onLink} />

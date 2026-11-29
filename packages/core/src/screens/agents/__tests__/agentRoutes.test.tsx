@@ -58,7 +58,7 @@ jest.mock('../../../modules/connected-agents/ConnectedAgentsProvider', () => {
 })
 // The HCP hooks, as fakes too: the real ones need the HCP ports, which `ConnectedAgentsRoot` builds only with HCP on.
 jest.mock('../../../modules/connected-agents/hcp/hooks', () => {
-  const names = ['useHcpConnections', 'useHcpApproveFlow', 'useHcpActions']
+  const names = ['useHcpConnections', 'useHcpApproveFlow', 'useHcpActions', 'useHcpNoticePoll']
   return Object.fromEntries(names.map((n) => [n, (...args: unknown[]) => mockHooks[n](...args)]))
 })
 jest.mock('../../../modules/connected-agents/revoke', () => ({
@@ -312,6 +312,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
     }))
     mockHooks.useHcpActions = jest.fn(() => hcpActions)
     mockHooks.useHcpApproveFlow = jest.fn(() => hcpFlow())
+    mockHooks.useHcpNoticePoll = jest.fn(() => undefined)
   })
   afterEach(() => {
     setHcpEnabled(false)
@@ -386,6 +387,32 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       await waitFor(() => expect(view.queryByTestId(id('HcpRevokeSheet'))).toBeNull())
       // and the base revoke is never the one called
       expect(revokeAgentConnection).not.toHaveBeenCalled()
+    })
+
+    it("with HCP on, each revoked connection's notice is polled, and a change reads the list again", async () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      const revoked = { ...HCP_CONNECTION, revokedAt: '2099-01-01T09:00:00.000Z', notice: { state: 'telling' } }
+      const refresh = jest.fn(async () => undefined)
+      mockHooks.useHcpConnections = jest.fn(() => ({
+        connections: [revoked, { ...HCP_CONNECTION, id: 'did:key:z6MkOther', name: 'Other' }],
+        loading: false,
+        refresh,
+      }))
+      let read: object = revoked
+      mockHooks.useHcpNoticePoll = jest.fn(() => read)
+      const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      // only the revoked one is polled
+      expect(mockHooks.useHcpNoticePoll.mock.calls.map((c) => c[0])).toEqual([HCP_CONNECTION.id])
+      // control: the first read is what the list shows, so it reads nothing again
+      expect(refresh).not.toHaveBeenCalled()
+      read = { ...revoked, notice: { state: 'told', at: '2099-01-01T09:00:05.000Z' } }
+      view.rerender(
+        <BasicAppContext>
+          <AiAgentsScreen {...screenProps(navigation())} />
+        </BasicAppContext>
+      )
+      await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
     })
 
     it('with HCP on, a tap on an agent card opens its new memory, by its id and name', () => {
