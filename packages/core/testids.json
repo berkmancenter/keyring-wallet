@@ -416,7 +416,6 @@
     "CardStatusNoticeTryAgain": ["src/modules/trust-tasks/screens/cardStatusNotice.tsx"],
     "Change Pin": ["src/screens/Settings.tsx"],
     "ChangeMemories": ["src/modules/connected-agents/screens/ChangeMemoriesView.tsx"],
-    "ChangeMemoriesFailed": ["src/modules/connected-agents/screens/ChangeMemoriesView.tsx"],
     "ChangeMemoriesLine": ["src/modules/connected-agents/screens/ChangeMemoriesView.tsx"],
     "ChangeMemoriesNo": ["src/modules/connected-agents/screens/ChangeMemoriesView.tsx"],
     "ChangeMemoriesSheet": ["src/modules/connected-agents/screens/ChangeMemoriesView.tsx"],
