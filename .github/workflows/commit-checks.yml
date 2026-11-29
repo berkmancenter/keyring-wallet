@@ -78,7 +78,8 @@ jobs:
             fi
             echo "Merge queue: pull request #$PR_NUMBER, range $QUEUE_BASE..$QUEUE_HEAD"
             # Assigned first: a failed call fails the step here, where a `for … in $(…)` would loop over nothing.
-            queued=$(gh api "repos/${REPO}/compare/${QUEUE_BASE}...${QUEUE_HEAD}" --paginate --jq '.commits[] | @base64')
+            queued=$(gh api "repos/${REPO}/compare/${QUEUE_BASE}...${QUEUE_HEAD}" --paginate --jq '.commits[] | @base64') \
+              || { echo "::error::Could not list the queued range's commits from GitHub ($QUEUE_BASE...$QUEUE_HEAD)"; exit 1; }
             for row in $queued; do
               check "$row" queue
             done
@@ -88,7 +89,8 @@ jobs:
             echo "::error::No pull request to check (event $EVENT)"
             exit 1
           fi
-          commits=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}/commits" --paginate --jq '.[] | @base64')
+          commits=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}/commits" --paginate --jq '.[] | @base64') \
+            || { echo "::error::Could not list pull request #$PR_NUMBER's commits from GitHub"; exit 1; }
           for row in $commits; do
             check "$row" pr
           done
