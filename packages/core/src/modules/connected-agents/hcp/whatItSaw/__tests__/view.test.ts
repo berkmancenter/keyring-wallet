@@ -51,6 +51,12 @@ const FAILS = {
 const failingAudit = (how: keyof typeof FAILS) => readHcpAudit(fakeVta(FAILS[how]).port, { client: CLIENT })
 const failingSummary = (how: keyof typeof FAILS) => readHcpSummary(fakeVta(FAILS[how]).port, CLIENT)
 
+/** A `revocation.notified` with HCP 8.2's `data` for `outcome` (delivered or abandoned). */
+const notified = (timestamp: string, outcome: string) =>
+  auditEvent('revocation.notified', timestamp, {
+    data: { outcome, attempts: outcome === 'delivered' ? 1 : 5, lastUseUntil: '2026-11-27T12:05:00.000Z' },
+  })
+
 describe('hcpWhatItSawView', () => {
   it('maps each event type to its row, newest first, and leaves other event types out', async () => {
     const audit = await auditOf([
@@ -59,7 +65,7 @@ describe('hcpWhatItSawView', () => {
       auditEvent('rule.set', '2026-11-27T10:06:00.000Z'),
       readEvent('2026-11-27T10:10:00.000Z', ['health_context'], TASK_EXECUTION),
       auditEvent('grant.revoked', '2026-11-27T10:20:00.000Z'),
-      auditEvent('revocation.notified', '2026-11-27T10:21:00.000Z'),
+      notified('2026-11-27T10:21:00.000Z', 'delivered'),
     ])
     const view = asView(hcpWhatItSawView(AGENT, audit, await summaryOf(), NOW))
     expect(view.title).toEqual({ key: 'WhatItSawTitle', params: { name: 'My notes agent' } })
@@ -242,6 +248,55 @@ describe('hcpWhatItSawView', () => {
     expect(hcpWhatItSawView(AGENT, await auditOf([]), await failingSummary('off'), NOW)).toEqual({ off: true })
   })
 
+  // HCP 6.2.3 appends revocation.notified "on first successful delivery, and on abandonment after retries are
+  // exhausted, with the outcome recorded in detail"; HCP 8.2 records it as `data.outcome`, `delivered` or `abandoned`.
+  describe('the revoke notice', () => {
+    const ISSUED = auditEvent('grant.issued', '2026-11-27T10:00:00.000Z')
+    const READ = readEvent('2026-11-27T10:05:00.000Z', ['work_context'])
+    const REVOKED = auditEvent('grant.revoked', '2026-11-27T10:20:00.000Z')
+    const AT = '2026-11-27T11:25:00.000Z'
+    const LATER = new Date('2026-11-27T11:30:00.000Z')
+
+    const rowsOf = async (event: unknown) => {
+      const audit = await auditOf([ISSUED, READ, REVOKED, event])
+      return asView(hcpWhatItSawView(AGENT, audit, await summaryOf(), LATER)).rows.map((row) =>
+        hcpWhatItSawText(row, 'en')
+      )
+    }
+
+    it('revoked and the notice abandoned: the abandonment event is not "Told it was revoked"', async () => {
+      expect(await rowsOf(notified(AT, 'abandoned'))).toEqual([
+        'Stopped trying to tell it it was revoked, 2026-11-27T11:25:00.000Z',
+        'Revoked, 2026-11-27T10:20:00.000Z',
+        'Read your work to personalize its answers for you, 2026-11-27T10:05:00.000Z',
+        'Connected, 2026-11-27T10:00:00.000Z',
+      ])
+    })
+
+    it('control: revoked and the notice delivered is "Told it was revoked"', async () => {
+      expect((await rowsOf(notified(AT, 'delivered')))[0]).toBe('Told it was revoked, 2026-11-27T11:25:00.000Z')
+    })
+
+    it.each([
+      ['no data', {}],
+      ['data with no outcome', { data: { attempts: 5 } }],
+      ['an outcome it does not know', { data: { outcome: 'pending' } }],
+      ['an outcome that is not a string', { data: { outcome: true } }],
+      ['the outcome under v1’s `detail`, not `data`', { detail: { outcome: 'delivered' } }],
+    ])('%s: not told, never a delivery it cannot see', async (_, change) => {
+      const rows = await rowsOf(auditEvent('revocation.notified', AT, change))
+      expect(rows[0]).toBe('Stopped trying to tell it it was revoked, 2026-11-27T11:25:00.000Z')
+    })
+
+    it('the abandoned row in each language, every placeholder filled', async () => {
+      const audit = await auditOf([notified(AT, 'abandoned')])
+      const [row] = asView(hcpWhatItSawView(AGENT, audit, await summaryOf(), LATER)).rows
+      expect(row).toEqual({ key: 'WhatItSawNotTold', params: { time: AT } })
+      expect(hcpWhatItSawText(row, 'fr')).toBe(`Nous avons cessé d'essayer de l'informer de la révocation, ${AT}`)
+      expect(hcpWhatItSawText(row, 'ptBr')).toBe(`Paramos de tentar avisá-lo da revogação, ${AT}`)
+    })
+  })
+
   describe('a revoked or expired grant', () => {
     const SUMMARY = SCHEMAS[HCP_DISCLOSURES_SUMMARY]
 
@@ -278,7 +333,7 @@ describe('hcpWhatItSawView', () => {
         ISSUED,
         READ,
         REVOKED,
-        auditEvent('revocation.notified', '2026-11-27T10:21:00.000Z'),
+        auditEvent('revocation.notified', '2026-11-27T10:21:00.000Z', { data: { outcome: 'delivered' } }),
       ])
       // HCP 8.6: with the notice delivered, usableUntil is the time of delivery.
       const summary = await endedSummary({
@@ -323,27 +378,6 @@ describe('hcpWhatItSawView', () => {
       // Once the read's use-until has passed, the summary no longer says it can use it.
       const after = asView(hcpWhatItSawView(AGENT, audit, summary, new Date('2026-11-27T10:40:00.000Z')))
       expect(textOf(after).summary).toBe('1 read of work, at 2026-11-27T10:05:00.000Z.')
-    })
-
-    // BUG: HCP 6.2.3 appends revocation.notified "on first successful delivery, and on abandonment after retries are
-    // exhausted, with the outcome recorded in detail", but whatItSaw/view.ts maps every revocation.notified to
-    // WhatItSawTold, whatever its outcome, so an abandoned notice reads "Told it was revoked". Skipped until fixed.
-    // eslint-disable-next-line jest/no-disabled-tests -- the bug above; this track changes tests only
-    it.skip('revoked and the notice abandoned: the abandonment event is not "Told it was revoked"', async () => {
-      const audit = await auditOf([
-        ISSUED,
-        READ,
-        REVOKED,
-        auditEvent('revocation.notified', '2026-11-27T11:25:00.000Z', { detail: { outcome: 'abandoned' } }),
-      ])
-      const summary = await endedSummary({
-        ...ONE_READ,
-        grants: [{ grantId: GRANT, status: 'revoked' }],
-        usableUntil: '2026-11-27T12:05:00.000Z',
-        notification: 'abandoned',
-      })
-      const view = asView(hcpWhatItSawView(AGENT, audit, summary, new Date('2026-11-27T11:30:00.000Z')))
-      expect(textOf(view).rows).not.toContain('Told it was revoked, 2026-11-27T11:25:00.000Z')
     })
 
     it('expired: the reads kept, and "until" kept past the expiry while they are usable, then dropped', async () => {

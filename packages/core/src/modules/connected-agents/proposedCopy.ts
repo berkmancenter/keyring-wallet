@@ -51,6 +51,8 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   KeepNotSaved: '#1122 obligation 1: a Keep it connected whose intent was not saved, so nothing was sent (notSaved)',
   KeepNotRecorded: '#1122 obligation 1: a Keep it connected the VTA made and the phone did not record (notRecorded)',
   KeepNoCredential: '#1122 obligation 1: a Keep it connected made whose new credential was not issued (vdc)',
+  WhatItSawNotTold:
+    'WO-24 (7.29 C4, #1171): What it saw, a revoke notice not shown delivered (HCP 6.2.3, data.outcome abandoned)',
 }
 
 /**
