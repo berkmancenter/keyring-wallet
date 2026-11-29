@@ -12,6 +12,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import React from 'react'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
+import { requestBiometricConfirmationUI } from '../../../contexts/biometric-confirmation'
 import { setAgentConnectEnabled } from '../../../modules/connected-agents/agentConnectFlag'
 import { revokeAgentConnection } from '../../../modules/connected-agents/revoke'
 import ListContacts from '../../../modules/vrc/screens/ListContacts'
@@ -183,6 +184,10 @@ beforeEach(() => {
     refresh: jest.fn(async () => undefined),
   }))
   mockHooks.useKeepConnectedOffered = jest.fn(() => false)
+  // A queued answer one test leaves unconsumed must not reach the next: every test starts from a confirmed biometric.
+  ;(requestBiometricConfirmationUI as jest.Mock)
+    .mockReset()
+    .mockImplementation(async () => ({ status: 'confirmed', timestamp: '' }))
   mockHooks.useRevokeDeps = jest.fn(() => DEPS)
   mockHooks.useDeleteMemory = jest.fn(() => ({
     preview: jest.fn(async () => ({
@@ -267,30 +272,93 @@ describe('AgentDetailsScreen', () => {
     expect(nav.navigate).toHaveBeenCalledWith(Screens.AgentChat, { agentId: 'did:key:agent-1', name: 'Notes helper' })
   })
 
-  it('Keep it connected shows only when useKeepConnectedOffered says so, and acts through the actions', async () => {
+  // Keep it connected (step 7.28, canvas 5c): the press opens KeepConnectedSheet; its "Keep connected" takes the one
+  // biometric (the containers' confirm), and only then is the act run.
+  const ask = () => requestBiometricConfirmationUI as jest.Mock
+  const keepFrom = async (view: ReturnType<typeof render>, opener: string) => {
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id(opener)))
+    })
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('KeepConnectedSheetConfirm')))
+    })
+  }
+
+  it('Keep it connected opens the sheet, and acting waits for its Keep connected and the one biometric', async () => {
     mockHooks.useKeepConnectedOffered = jest.fn(() => true)
+    agentActions.keepConnected = jest.fn(async () => ({ ok: true as const }))
+    ask().mockClear()
     const view = details()
     expect(mockHooks.useKeepConnectedOffered).toHaveBeenCalledWith('did:key:agent-1')
-    fireEvent.press(view.getByTestId(id('AgentDetailsKeepConnected')))
-    await waitFor(() => expect(agentActions.keepConnected).toHaveBeenCalledWith('did:key:agent-1'))
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('AgentDetailsKeepConnected')))
+    })
+    expect(view.getByTestId(id('KeepConnectedSheet'))).toBeTruthy()
+    expect(ask()).not.toHaveBeenCalled()
+    expect(agentActions.keepConnected).not.toHaveBeenCalled()
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('KeepConnectedSheetConfirm')))
+    })
+    expect(ask()).toHaveBeenCalledTimes(1)
+    expect(ask().mock.calls[0][4]).toEqual({
+      // The sheet's own words, by key (this suite's translator answers keys), as Extend repeats Approve's.
+      title: 'ConnectedAgents.KeepConnectedTitle',
+      description: 'ConnectedAgents.KeepConnectedBody',
+    })
+    await waitFor(() => expect(agentActions.keepConnected).toHaveBeenCalledTimes(1))
+    expect(agentActions.keepConnected).toHaveBeenCalledWith('did:key:agent-1')
+    // Kept: the sheet closes, and no line is drawn.
+    await waitFor(() => expect(view.queryByTestId(id('KeepConnectedSheet'))).toBeNull())
+    expect(view.queryByTestId(id('AgentDetailsKeepConnectedLine'))).toBeNull()
   })
 
-  it('a Keep it connected that did not fully happen draws its line in place of the control (#1122 obligation 1)', async () => {
+  it('CONTROL: Not now sends nothing and asks nothing, and a declined biometric leaves the sheet open, unsent', async () => {
+    mockHooks.useKeepConnectedOffered = jest.fn(() => true)
+    agentActions.keepConnected = jest.fn(async () => ({ ok: true as const }))
+    ask().mockClear()
+    const view = details()
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('AgentDetailsKeepConnected')))
+    })
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('KeepConnectedSheetNotNow')))
+    })
+    expect(view.queryByTestId(id('KeepConnectedSheet'))).toBeNull()
+    expect(ask()).not.toHaveBeenCalled()
+    ask().mockResolvedValueOnce({ status: 'cancelled', timestamp: '' })
+    await keepFrom(view, 'AgentDetailsKeepConnected')
+    expect(ask()).toHaveBeenCalledTimes(1)
+    expect(view.getByTestId(id('KeepConnectedSheet'))).toBeTruthy()
+    expect(agentActions.keepConnected).not.toHaveBeenCalled()
+    // A second press after the declined check asks again, exactly once, and only that confirmed one acts.
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('KeepConnectedSheetConfirm')))
+    })
+    expect(ask()).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(agentActions.keepConnected).toHaveBeenCalledTimes(1))
+  })
+
+  it('a Keep it connected that did not fully happen draws its line on the sheet, and on the details once closed', async () => {
     mockHooks.useKeepConnectedOffered = jest.fn(() => true)
     agentActions.keepConnected = jest.fn(async () => ({ ok: false as const, code: 'notRecorded' as const }))
     const view = details()
-    fireEvent.press(view.getByTestId(id('AgentDetailsKeepConnected')))
-    await waitFor(() => expect(view.getByTestId(id('AgentDetailsKeepConnectedLine'))).toBeTruthy())
+    await keepFrom(view, 'AgentDetailsKeepConnected')
+    await waitFor(() => expect(view.getByTestId(id('KeepConnectedSheetLine'))).toBeTruthy())
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('KeepConnectedSheetNotNow')))
+    })
+    expect(view.getByTestId(id('AgentDetailsKeepConnectedLine'))).toBeTruthy()
     expect(view.queryByTestId(id('AgentDetailsKeepConnected'))).toBeNull()
   })
 
-  it('CONTROL: a Keep it connected that succeeded draws no line', async () => {
+  it('an act that rejects is drawn as a line (not confirmed), never as a blank sheet', async () => {
     mockHooks.useKeepConnectedOffered = jest.fn(() => true)
-    agentActions.keepConnected = jest.fn(async () => ({ ok: true as const }))
+    agentActions.keepConnected = jest.fn(async () => {
+      throw new Error('crashed')
+    })
     const view = details()
-    fireEvent.press(view.getByTestId(id('AgentDetailsKeepConnected')))
-    await waitFor(() => expect(agentActions.keepConnected).toHaveBeenCalled())
-    expect(view.queryByTestId(id('AgentDetailsKeepConnectedLine'))).toBeNull()
+    await keepFrom(view, 'AgentDetailsKeepConnected')
+    await waitFor(() => expect(view.getByTestId(id('KeepConnectedSheetLine'))).toBeTruthy())
   })
 
   it('Revoke calls revokeAgentConnection with the deps and the id, and closes on revoked', async () => {
@@ -461,7 +529,39 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     expect(nav.replace).toHaveBeenCalledWith(Screens.AgentDetails, { agentId: 'did:key:agent-1', name: 'Notes helper' })
   })
 
-  it("Connected's Keep it connected that did not fully happen draws its line, where it used to be swallowed", async () => {
+  it("Connected's Keep it connected opens the sheet; Keep connected takes one biometric, then the act; CONTROL: Not now sends nothing", async () => {
+    pairingIn({
+      phase: 'confirmed',
+      agent: { name: 'Notes helper', agentDid: 'did:key:agent-1', expiresAt: new Date(NOW + 3_600_000).toISOString() },
+    })
+    const ask = requestBiometricConfirmationUI as jest.Mock
+    mockHooks.useKeepConnectedOffered = jest.fn(() => true)
+    agentActions.keepConnected = jest.fn(async () => ({ ok: true as const }))
+    ask.mockClear()
+    const view = connect(navigation())
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ConnectKeepConnected')))
+    })
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('KeepConnectedSheetNotNow')))
+    })
+    expect(ask).not.toHaveBeenCalled()
+    expect(agentActions.keepConnected).not.toHaveBeenCalled()
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ConnectKeepConnected')))
+    })
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('KeepConnectedSheetConfirm')))
+    })
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(ask.mock.calls[0][4]).toEqual({
+      title: 'ConnectedAgents.KeepConnectedTitle',
+      description: 'ConnectedAgents.KeepConnectedBody',
+    })
+    await waitFor(() => expect(agentActions.keepConnected).toHaveBeenCalledTimes(1))
+  })
+
+  it("Connected's Keep it connected that did not fully happen draws its line, on the sheet and on Connected", async () => {
     pairingIn({
       phase: 'confirmed',
       agent: { name: 'Notes helper', agentDid: 'did:key:agent-1', expiresAt: new Date(NOW + 3_600_000).toISOString() },
@@ -469,8 +569,14 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     mockHooks.useKeepConnectedOffered = jest.fn(() => true)
     agentActions.keepConnected = jest.fn(async () => ({ ok: false as const, code: 'unreachable' as const }))
     const view = connect(navigation())
-    fireEvent.press(view.getByTestId(id('ConnectKeepConnected')))
-    await waitFor(() => expect(view.getByTestId(id('ConnectKeepConnectedLine'))).toBeTruthy())
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ConnectKeepConnected')))
+    })
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('KeepConnectedSheetConfirm')))
+    })
+    await waitFor(() => expect(view.getByTestId(id('KeepConnectedSheetLine'))).toBeTruthy())
+    expect(view.getByTestId(id('ConnectKeepConnectedLine'))).toBeTruthy()
   })
 
   // With the chat service mounted (R3), Open chat is Connected's main action, in place of See details (#1060 P-e).

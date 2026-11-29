@@ -281,13 +281,14 @@ export type EnrolmentCompletion = { complete: true } | { complete: false; missin
  * says which memories are missing.
  *
  * Given `now`, a listed entry whose own expiry has passed is not widened (`entryLive`: at VTA 0.87.2 an expired entry
- * stays listed): it answers `expired`, the memories still missing, and nothing is sent.
+ * stays listed): it answers `expired`, the memories still missing, and nothing is sent. `now` is required, so no caller
+ * skips the check by leaving it out: only the pairing passes `undefined`, on purpose (its entry was just written).
  */
 export async function completeEnrolment(
   access: AgentAccessPort,
   agent: Pick<ConfirmedAgent, 'deviceId' | 'agentDid' | 'contextsToAdd'>,
   currentChoice: readonly string[],
-  now?: number
+  now: number | undefined
 ): Promise<EnrolmentCompletion> {
   const wanted = agent.contextsToAdd.filter((c) => currentChoice.includes(c))
   if (wanted.length === 0) return { complete: true }

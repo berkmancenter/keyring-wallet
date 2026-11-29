@@ -242,7 +242,8 @@ export class AgentConnectDriver {
     await connections.put(record)
     this.handles = [...this.handles, record.handle]
     if (record.pendingContexts.length > 0) {
-      const done = await completeEnrolment(access, agent, record.memoryContexts)
+      // `undefined`: the pairing's own entry was just written, so no expiry check applies here (completeEnrolment).
+      const done = await completeEnrolment(access, agent, record.memoryContexts, undefined)
       const pendingContexts = done.complete ? [] : done.missing
       record = (await connections.update(record.id, (r) => ({ ...r, pendingContexts }))) ?? {
         ...record,

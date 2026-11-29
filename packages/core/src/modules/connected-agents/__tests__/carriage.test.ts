@@ -528,7 +528,7 @@ describe('completeEnrolment: the memories the draft grant could not carry', () =
 
   it('adds them with one acl/update, computed from the entry as read back', async () => {
     const a = fakeAccess(held(['a']))
-    expect(await completeEnrolment(a.port, agent, ['a', 'b'])).toEqual({ complete: true })
+    expect(await completeEnrolment(a.port, agent, ['a', 'b'], undefined)).toEqual({ complete: true })
     expect(a.calls.filter((c) => c.method === 'narrowOrWidenCapabilities')).toEqual([
       { method: 'narrowOrWidenCapabilities', arg: { subject: K_A, act: { from: ['a'], to: ['a', 'b'] } } },
     ])
@@ -544,23 +544,23 @@ describe('completeEnrolment: the memories the draft grant could not carry', () =
     expect(a.calls.some((c) => c.method === 'narrowOrWidenCapabilities')).toBe(false)
   })
 
-  it('CONTROL: before its expiry it is widened, and without now (the pairing itself) it is widened as before', async () => {
+  it('CONTROL: before its expiry it is widened, and with now undefined (the pairing itself) it is widened as before', async () => {
     const before = fakeAccess(held(['a']))
     expect(await completeEnrolment(before.port, agent, ['a', 'b'], T0 - 1)).toEqual({ complete: true })
     expect(before.calls.some((c) => c.method === 'narrowOrWidenCapabilities')).toBe(true)
     const pairing = fakeAccess(held(['a']))
-    expect(await completeEnrolment(pairing.port, agent, ['a', 'b'])).toEqual({ complete: true })
+    expect(await completeEnrolment(pairing.port, agent, ['a', 'b'], undefined)).toEqual({ complete: true })
   })
 
   it('is safe to re-send: an entry that already holds them is written nothing', async () => {
     const a = fakeAccess(held(['a', 'b']))
-    expect(await completeEnrolment(a.port, agent, ['a', 'b'])).toEqual({ complete: true })
+    expect(await completeEnrolment(a.port, agent, ['a', 'b'], undefined)).toEqual({ complete: true })
     expect(a.calls.some((c) => c.method === 'narrowOrWidenCapabilities')).toBe(false)
   })
 
   it('never re-adds a memory the owner removed since', async () => {
     const a = fakeAccess(held(['a']))
-    expect(await completeEnrolment(a.port, agent, ['a'])).toEqual({ complete: true })
+    expect(await completeEnrolment(a.port, agent, ['a'], undefined)).toEqual({ complete: true })
     expect(a.calls).toEqual([])
   })
 
@@ -569,6 +569,6 @@ describe('completeEnrolment: the memories the draft grant could not carry', () =
     a.port.narrowOrWidenCapabilities = async () => {
       throw new Error('offline')
     }
-    expect(await completeEnrolment(a.port, agent, ['a', 'b'])).toEqual({ complete: false, missing: ['b'] })
+    expect(await completeEnrolment(a.port, agent, ['a', 'b'], undefined)).toEqual({ complete: false, missing: ['b'] })
   })
 })
