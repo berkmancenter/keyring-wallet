@@ -16,7 +16,7 @@ import { setAgentConnectEnabled } from '../../../modules/connected-agents/agentC
 import { revokeAgentConnection } from '../../../modules/connected-agents/revoke'
 import ListContacts from '../../../modules/vrc/screens/ListContacts'
 import MyAgentStack from '../../../navigators/MyAgentStack'
-import { Screens } from '../../../types/navigators'
+import { Screens, Stacks } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
 import AgentDetailsScreen from '../AgentDetailsScreen'
 import AgentMemoriesScreen from '../AgentMemoriesScreen'
@@ -39,6 +39,7 @@ jest.mock('../../../modules/connected-agents/ConnectedAgentsProvider', () => {
     'useMemories',
     'useMemoryCounts',
     'usePersonas',
+    'usePersonaList',
     'useKeepConnectedOffered',
     'useRevokeDeps',
     'useDeleteMemory',
@@ -175,6 +176,7 @@ beforeEach(() => {
   }))
   mockHooks.useMemoryCounts = jest.fn(() => [])
   mockHooks.usePersonas = jest.fn(() => [{ did: 'did:web:brook', name: 'Brook' }])
+  mockHooks.usePersonaList = jest.fn(() => ({ personas: [{ did: 'did:web:brook', name: 'Brook' }], loading: false }))
   mockHooks.useKeepConnectedOffered = jest.fn(() => false)
   mockHooks.useRevokeDeps = jest.fn(() => DEPS)
   mockHooks.useDeleteMemory = jest.fn(() => ({
@@ -382,12 +384,33 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     expect(view.getByTestId(id(testId))).toBeTruthy()
   })
 
-  it('the form waits at "checking" until a persona is known, so a choice never goes without one', () => {
+  it('the form waits at "checking" while the personas are read, so a choice never goes without one', () => {
     pairingIn({ phase: 'idle' })
-    mockHooks.usePersonas = jest.fn(() => [])
+    mockHooks.usePersonaList = jest.fn(() => ({ personas: [], loading: true }))
     const view = connect()
     expect(view.getByTestId(id('ConnectAgentChecking'))).toBeTruthy()
     expect(view.queryByTestId(id('ConnectAgentContinue'))).toBeNull()
+    expect(view.queryByTestId(id('AgentNoPersona'))).toBeNull()
+  })
+
+  it('with no persona, read to the end, it says one is needed and opens My VTA, never "checking" for good', () => {
+    pairingIn({ phase: 'idle' })
+    mockHooks.usePersonaList = jest.fn(() => ({ personas: [], loading: false }))
+    const nav = navigation()
+    const view = connect(nav)
+    expect(view.getByTestId(id('AgentNoPersona'))).toBeTruthy()
+    expect(view.getByText('ConnectedAgents.NoPersonaTitle')).toBeTruthy()
+    expect(view.queryByTestId(id('ConnectAgentChecking'))).toBeNull()
+    expect(view.queryByTestId(id('ConnectAgentContinue'))).toBeNull()
+    fireEvent.press(view.getByTestId(id('AgentOpenMyVta')))
+    expect(nav.navigate).toHaveBeenCalledWith(Stacks.SettingStack, { screen: Screens.MyVta })
+  })
+
+  it('// control: with a persona, the form is drawn, with no prerequisite view', () => {
+    pairingIn({ phase: 'idle' })
+    const view = connect()
+    expect(view.getByTestId(id('ConnectAgentContinue'))).toBeTruthy()
+    expect(view.queryByTestId(id('AgentNoPersona'))).toBeNull()
   })
 
   it('confirmed draws Connected, and See details opens the new agent', () => {

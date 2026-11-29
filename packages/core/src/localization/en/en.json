@@ -4315,6 +4315,11 @@
     "RemoveGoneUnproven": "Keyring can't show yet that \"{{name}}\" is gone from your VTA, so it stays here for now.",
     "KeepNotSaved": "Nothing was sent, because this phone couldn't save the request.",
     "KeepNotRecorded": "Your VTA now keeps \"{{name}}\" connected, but this phone hasn't recorded that yet.",
-    "KeepNoCredential": "It's kept connected, but its new credential couldn't be issued."
+    "KeepNoCredential": "It's kept connected, but its new credential couldn't be issued.",
+    "NoVtaTitle": "Link your VTA first",
+    "NoVtaBody": "Your AI agents work through your VTA. Link it in {{menu}}, under My VTA, then come back here.",
+    "NoPersonaTitle": "You need a community identity first",
+    "NoPersonaBody": "An agent you connect acts for one of your community identities, and this phone has none yet. In {{menu}}, under My VTA, join a community, or bring back the communities your VTA already holds.",
+    "OpenMyVta": "Open My VTA"
   }
 }

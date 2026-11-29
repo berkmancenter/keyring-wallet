@@ -11,13 +11,14 @@ import { AGENT_COLORS } from '../components/agentStyle'
 import MemoryPicker, { CreateMemoryResult, PickerMemory } from '../components/MemoryPicker'
 import { AGENT_PURPOSES, AgentPurpose } from '../pairing'
 
+import AgentPrerequisiteView from './AgentPrerequisiteView'
 import ConnectFailureView from './ConnectFailureView'
 
 /** The agent's name: 1 to 64 characters (the pairing machine's `choiceProblem` checks it again). */
 export const AGENT_NAME_MAX = 64
 
 /** The connect guard, run before the picker shows (§1.5, §2.6, §3.15). */
-export type ConnectGuard = 'checking' | 'ok' | 'notAdministrator' | 'vtaTooOld' | 'unreachable'
+export type ConnectGuard = 'checking' | 'ok' | 'notAdministrator' | 'vtaTooOld' | 'unreachable' | 'noPersona'
 
 /**
  * What the name step hands on. The logic fills the persona and the empty context (seam, point 4); with more than one
@@ -76,6 +77,11 @@ export interface ConnectAgentFormProps {
   onCreateMemory: (name: string) => Promise<CreateMemoryResult>
   onContinue: (choice: ConnectFormChoice) => void
   onClose: () => void
+  /**
+   * With `guard` `'noPersona'`: opens Settings' "My VTA", where a community is joined or its identities brought back.
+   * Left out, a phone without a persona still gets the words, with no button.
+   */
+  onOpenMyVta?: () => void
 }
 
 /**
@@ -96,6 +102,7 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
   onCreateMemory,
   onContinue,
   onClose,
+  onOpenMyVta,
 }) => {
   const { t } = useTranslation()
   const [name, setName] = useState('')
@@ -114,6 +121,11 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
         <ActivityIndicator accessibilityLabel={t('ConnectedAgents.ConnectAnAgent')} />
       </View>
     )
+  }
+  // No persona, read to the end: the agent acts for one (§3.4), so the connect cannot start. Says so and where to get one,
+  // in place of a "checking" spinner that never ended (the 7.11 walk, companion 2026-11-28-al-2, finding 8).
+  if (guard === 'noPersona') {
+    return <AgentPrerequisiteView kind="noPersona" onOpenMyVta={onOpenMyVta} />
   }
   if (guard !== 'ok') {
     return <ConnectFailureView end={guard === 'unreachable' ? 'vta-unreachable' : guard} onClose={onClose} />

@@ -290,6 +290,17 @@ export function usePersonas(): { did: string; name: string }[] {
 }
 
 /**
+ * The phone's personas for this VTA, with whether they are still being read. A screen that must tell "none" from "not
+ * read yet" uses this: the connect form waits while `loading`, and says a persona is needed once it reads none.
+ */
+export function usePersonaList(): { personas: { did: string; name: string }[]; loading: boolean } {
+  const services = useConnectedAgentsServices()
+  const load = useCallback(() => services.personas(), [services])
+  const { value, loading } = useLoaded(load, [] as { did: string; name: string }[])
+  return { personas: value, loading }
+}
+
+/**
  * Step 7.7's actions, for the list and the details (§3.15 items 4 and 5, §7.7). Each answers what the VTA did; the
  * screen has already taken the owner's decision (the biometric before a widening and Extend, a confirmation before a
  * narrowing and Restore), and refreshes its own listing after.

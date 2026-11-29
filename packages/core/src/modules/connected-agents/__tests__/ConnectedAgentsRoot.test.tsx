@@ -306,3 +306,51 @@ describe('the agent chat (fb-C5)', () => {
     expect(stop).not.toHaveBeenCalled()
   })
 })
+
+describe("ConnectedAgentsRoot's noVta (the 7.11 walk, companion 2026-11-28-al-2, finding 3)", () => {
+  const rooted = (noVta?: React.ReactNode) =>
+    render(
+      <ConnectedAgentsRoot noVta={noVta}>
+        <Text>the agent screens</Text>
+      </ConnectedAgentsRoot>
+    )
+
+  it('with agent connect on and no VTA administered, draws what the screen gave it, never a blank screen', () => {
+    setAgentConnectEnabled(true)
+    mockVta.link = { kind: 'notLinked' }
+    const view = rooted(<Text>link your VTA first</Text>)
+    expect(view.getByText('link your VTA first')).toBeTruthy()
+    expect(view.queryByText('the agent screens')).toBeNull()
+  })
+
+  it('a revoked link is no administered VTA either, and says so', () => {
+    setAgentConnectEnabled(true)
+    mockVta.link = { kind: 'revoked', vtaDid: VTA }
+    expect(rooted(<Text>link your VTA first</Text>).getByText('link your VTA first')).toBeTruthy()
+  })
+
+  it('a screen that gives none (the Contacts rows) still draws nothing', () => {
+    setAgentConnectEnabled(true)
+    mockVta.link = { kind: 'notLinked' }
+    expect(rooted().toJSON()).toBeNull()
+  })
+
+  it("while the app's agent is still starting, draws nothing: that is a wait, not a missing VTA", () => {
+    setAgentConnectEnabled(true)
+    mockVta.link = { kind: 'notLinked' }
+    mockAgent.current = undefined
+    expect(rooted(<Text>link your VTA first</Text>).queryByText('link your VTA first')).toBeNull()
+  })
+
+  it('// control: with a VTA administered, the screens are drawn and the view is not', () => {
+    setAgentConnectEnabled(true)
+    const view = rooted(<Text>link your VTA first</Text>)
+    expect(view.getByText('the agent screens')).toBeTruthy()
+    expect(view.queryByText('link your VTA first')).toBeNull()
+  })
+
+  it('with agent connect off, draws neither', () => {
+    mockVta.link = { kind: 'notLinked' }
+    expect(rooted(<Text>link your VTA first</Text>).toJSON()).toBeNull()
+  })
+})
