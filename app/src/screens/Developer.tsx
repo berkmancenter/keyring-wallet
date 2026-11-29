@@ -17,6 +17,7 @@ import {
   setSharedConnectInviteEnabled,
   setAgentConnectEnabled,
   setHcpEnabled,
+  setAgentRoomsEnabled,
   agentConnectAvailableInBuild,
   setTrustedApproversEnabled,
   setStateVerifiedApproversEnabled,
@@ -134,6 +135,7 @@ const Developer: React.FC = () => {
   )
   const [enableAgentConnect, setEnableAgentConnect] = useState(!!store.developer.enableAgentConnect)
   const [enableHcp, setEnableHcp] = useState(!!store.developer.enableHcp)
+  const [enableAgentRooms, setEnableAgentRooms] = useState(!!store.developer.enableAgentRooms)
   const [enableTrustedApprovers, setEnableTrustedApprovers] = useState(!!store.developer.enableTrustedApprovers)
   const [enableStateVerifiedApprovers, setEnableStateVerifiedApprovers] = useState(
     !!store.developer.enableStateVerifiedApprovers
@@ -550,6 +552,20 @@ const Developer: React.FC = () => {
     })
     setHcpEnabled(next)
     setEnableHcp(next)
+  }
+
+  const toggleEnableAgentRoomsSwitch = () => {
+    // Only while agent connect is on: bifold's isAgentRoomsEnabled() needs both, so the row could do nothing.
+    if (!enableAgentConnect) return
+    const next = !enableAgentRooms
+    dispatch({
+      type: BCDispatchAction.TOGGLE_AGENT_ROOMS,
+      payload: [next],
+    })
+    // The P1 views read it when they draw; the start-up apply (container-imp.ts) hands the saved choice to bifold on
+    // every launch.
+    setAgentRoomsEnabled(next)
+    setEnableAgentRooms(next)
   }
 
   const toggleEnableTrustedApproversSwitch = () => {
@@ -1315,6 +1331,31 @@ const Developer: React.FC = () => {
                 ios_backgroundColor={ColorPalette.grayscale.lightGrey}
                 onValueChange={toggleEnableHcpSwitch}
                 value={enableAgentConnect && enableHcp}
+                disabled={!enableAgentConnect}
+              />
+            </SectionRow>
+            {/* P1, agents in rooms (backlog 3, ruling 1; B3-Z): its own switch, below the HCP row so that row's "the
+                switch above" still names agent connect's. */}
+            <SectionRow
+              title={t('Developer.EnableAgentRooms')}
+              accessibilityLabel={t('Developer.EnableAgentRooms')}
+              testID={testIdWithKey('ToggleEnableAgentRooms')}
+              // Shown off while agent connect is off, whatever was saved: bifold's isAgentRoomsEnabled() needs both.
+              switchOn={enableAgentConnect && enableAgentRooms}
+              disabled={!enableAgentConnect}
+              showRowSeparator
+              onPress={toggleEnableAgentRoomsSwitch}
+            >
+              <Switch
+                trackColor={{ false: ColorPalette.grayscale.lightGrey, true: ColorPalette.brand.primaryDisabled }}
+                thumbColor={
+                  enableAgentConnect && enableAgentRooms
+                    ? ColorPalette.brand.primary
+                    : ColorPalette.grayscale.mediumGrey
+                }
+                ios_backgroundColor={ColorPalette.grayscale.lightGrey}
+                onValueChange={toggleEnableAgentRoomsSwitch}
+                value={enableAgentConnect && enableAgentRooms}
                 disabled={!enableAgentConnect}
               />
             </SectionRow>

@@ -28,6 +28,7 @@ import {
   setSharedConnectInviteEnabled,
   setAgentConnectEnabled,
   setHcpEnabled,
+  setAgentRoomsEnabled,
   setTrustedApproversEnabled,
   setStateVerifiedApproversEnabled,
   setTrustTestStateEnabled,
@@ -399,6 +400,7 @@ export class AppContainer implements Container {
         enableSharedConnectInvite,
         enableAgentConnect,
         enableHcp,
+        enableAgentRooms,
         enableTrustedApprovers,
         enableStateVerifiedApprovers,
         enableTrustTestState,
@@ -439,6 +441,7 @@ export class AppContainer implements Container {
         loadSwitch(BCLocalStorageKeys.EnableSharedConnectInvite, (val) => (enableSharedConnectInvite = val)),
         loadSwitch(BCLocalStorageKeys.EnableAgentConnect, (val) => (enableAgentConnect = val)),
         loadSwitch(BCLocalStorageKeys.EnableHcp, (val) => (enableHcp = val)),
+        loadSwitch(BCLocalStorageKeys.EnableAgentRooms, (val) => (enableAgentRooms = val)),
         // As above: bifold's isTrustedApproversEnabled() (with its remote off) is this flag's only kill path, so every
         // reader goes through it, never the saved value.
         loadSwitch(BCLocalStorageKeys.EnableTrustedApprovers, (val) => (enableTrustedApprovers = val)),
@@ -493,6 +496,7 @@ export class AppContainer implements Container {
           enableSharedConnectInvite,
           enableAgentConnect,
           enableHcp,
+          enableAgentRooms,
           enableTrustedApprovers,
           enableStateVerifiedApprovers,
           enableTrustTestState,
@@ -509,9 +513,11 @@ export class AppContainer implements Container {
       // Before the QR sheet first opens: it offers "Show a code" only while this is on.
       setSharedConnectInviteEnabled(state.developer.enableSharedConnectInvite)
       // Before the first stack mounts: the agent routes, the My Agent tab's first screen and the "My VTA" row read
-      // these once, when their stacks mount. bifold's isHcpEnabled() needs both on.
+      // these once, when their stacks mount. bifold's isHcpEnabled() and isAgentRoomsEnabled() each need agent connect
+      // on too.
       setAgentConnectEnabled(state.developer.enableAgentConnect)
       setHcpEnabled(state.developer.enableHcp)
+      setAgentRoomsEnabled(state.developer.enableAgentRooms)
       // Before the agent's first message is read: an offer or an approver's request that arrives is dropped while off.
       setTrustedApproversEnabled(state.developer.enableTrustedApprovers)
       // Before a Guardian card arrives or Who approves opens: both read these at each check.
