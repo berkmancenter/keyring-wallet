@@ -1,0 +1,8 @@
+{
+  "description": "The fixed reply an agent sends, with \"Answers other people\" off, to a mention by anyone but its owner (docs/plans/agent-connect-plan.md §3.13), shared by Keyring and the agent-connect plugin so the two copies cannot drift (§8.1). Keyring's test checks its locale files' ConnectedAgents.OthersReply against it (connected-agents/__tests__/othersReply.test.ts); the plugin's test checks its src/core/others/messages.json. The English is the source. Each PROPOSED wording becomes { \"reviewed\": \"<ISO date>\" } only on Alberto's word, in a pull request that says so; no reader is named here.",
+  "version": 1,
+  "en": "I'm an AI agent and I can't respond to anyone but the person I work for.",
+  "fr": "Je suis un agent IA et je ne peux répondre qu'à la personne pour qui je travaille.",
+  "pt-br": "Sou um agente de IA e só posso responder à pessoa para quem trabalho.",
+  "source": { "en": "plan §3.13", "fr": "PROPOSED", "pt-br": "PROPOSED" }
+}
