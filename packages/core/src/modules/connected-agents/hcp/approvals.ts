@@ -56,8 +56,10 @@ export interface HcpEffects {
   /** The named purposes read (never a `choose: true` one). */
   purposes: HcpPurposeDetail[]
   /**
-   * The `choose: true` purposes (the request names none), each by its summary, with its purpose and description when
-   * its detail reads: kept out of `rows`, and shown as the purposes approving allows (`./approveView.ts`).
+   * The `choose: true` purposes when the request names no purpose at all, each by its summary, with its purpose and
+   * description when its detail reads: kept out of `rows`, and shown as the purposes approving allows
+   * (`./approveView.ts`). VTI A3 writes one, naming the purpose approving allows (its first configured purpose). Where
+   * named purposes come too (one access detail names none, another does), it is an ordinary row, and this is empty.
    */
   choices: { summary: string; purpose?: string; description?: string }[]
   useUntil?: HcpUseUntilDetail
@@ -135,9 +137,10 @@ export function hcpOperatorId(operator: HcpOperator | undefined): string | undef
 }
 
 /**
- * The effects, read. A `choose: true` purpose goes to `choices`, not to `rows`, detected before its detail is
- * validated, so a malformed one can never read as an ordinary row. Requests that mix named and `choose: true`
- * purposes, or carry no `hcpCategory` at all, are outside VTI hcp.md §5.1 and refused. Order and count are not fixed beyond what §5.1 says: every effect must be an object with a
+ * The effects, read. A `choose: true` purpose is detected before its detail is validated, so a malformed one never
+ * reads as a named purpose. With no named purpose it goes to `choices`, not to `rows`; beside named ones (VTI A3 writes
+ * both when one access detail names no purpose and another does) its summary, which says what approving allows, is a
+ * row in its place. A request with no `hcpCategory` at all is outside VTI hcp.md §5.1 and refused. Order and count are not fixed beyond what §5.1 says: every effect must be an object with a
  * non-empty `summary` (the row a surface must show), and there must be exactly one `hcpClient` and exactly one
  * `hcpGrantTerm` whose `detail` reads, since the match and the record need them. A second `hcpUseUntil` or
  * `hcpDirectives` (one per request) also refuses, as the two could disagree. Categories and purposes are as many as
@@ -147,7 +150,7 @@ export function hcpOperatorId(operator: HcpOperator | undefined): string | undef
 export function readHcpEffects(approval: Pick<VtiApproval, 'effects'>): HcpEffects | undefined {
   const effects = approval.effects
   if (!Array.isArray(effects) || effects.length === 0) return undefined
-  const rows: string[] = []
+  const read: { summary: string; isChoice: boolean }[] = []
   const clients: HcpClientDetail[] = []
   const terms: HcpGrantTermDetail[] = []
   const categories: HcpCategoryDetail[] = []
@@ -210,15 +213,18 @@ export function readHcpEffects(approval: Pick<VtiApproval, 'effects'>): HcpEffec
         // An unknown kind (or none): its summary is the row, and nothing is refused.
         break
     }
-    if (!isChoice) rows.push(summary)
+    read.push({ summary, isChoice })
   }
   if (clients.length !== 1 || terms.length !== 1 || useUntilCount > 1 || directivesCount > 1) return undefined
-  if (categoryCount === 0 || (choices.length > 0 && namedPurposeCount > 0)) return undefined
+  if (categoryCount === 0) return undefined
+  // Beside named purposes, a choice is a row: its summary says what approving allows for the rest.
+  const mixed = choices.length > 0 && namedPurposeCount > 0
+  const rows = read.filter((r) => mixed || !r.isChoice).map((r) => r.summary)
   return {
     client: clients[0],
     categories,
     purposes,
-    choices,
+    choices: mixed ? [] : choices,
     ...(useUntil ? { useUntil } : {}),
     term: terms[0],
     ...(directives ? { directives } : {}),

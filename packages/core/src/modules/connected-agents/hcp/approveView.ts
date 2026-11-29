@@ -32,8 +32,9 @@ export function hcpApproveView(name: string, effects: HcpEffects, threadId: stri
     operator: effects.client.operator,
     persistence: effects.term.persistence,
     ...(effects.useUntil ? { maxUseSeconds: effects.useUntil.maxUseSeconds } : {}),
-    // The request names no purpose. No picker: no choice would reach the VTA, so the grant allows them all, and the
-    // screen states that scope. TODO(vti): offer a choice once task-consent/decision can carry it.
+    // The request names no purpose. No picker: the decision carries none, and the VTA grants the purpose its
+    // `choose: true` effect names (VTI A3: its first configured purpose), so the screen states that scope by the
+    // effect's own summary. Beside named purposes such an effect is an ordinary row (`./approvals.ts`).
     ...(effects.choices.length > 0
       ? {
           purposesAllowed: {

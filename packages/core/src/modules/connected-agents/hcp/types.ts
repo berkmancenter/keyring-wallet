@@ -106,10 +106,10 @@ export type HcpApprovalView = {
   /** `hcpUseUntil.maxUseSeconds`, when the request gave it: how long a disclosed copy may be used. */
   maxUseSeconds?: number
   /**
-   * Present when the request names no purpose (`hcpPurpose` effects with `choose: true`). No picker is offered: VTI has
-   * not defined how a choice would reach the VTA (`task-consent/decision` carries approve or deny only), so approving
-   * allows every one of them, and the screen says so with their summaries as rows.
-   * TODO(vti): offer a choice once the decision can carry it to the VTA.
+   * Present when the request names no purpose (`hcpPurpose` effects with `choose: true`). No picker is offered:
+   * `task-consent/decision` carries approve or deny only, and VTI A3 grants the purpose the `choose: true` effect names
+   * (its first configured purpose), so the screen states that scope with the effects' summaries as rows. Beside named
+   * purposes a `choose: true` effect is an ordinary row instead (`./approvals.ts`).
    */
   purposesAllowed?: { key: 'ApproveAllowsPurposes'; params: { name: string }; rows: string[] }
 }

@@ -191,9 +191,44 @@ describe('readHcpEffects', () => {
     expect(read?.choices).toEqual([{ summary: CHOOSE.summary }])
   })
 
-  it('N6: refuses named and choose:true purposes mixed, and a request with no hcpCategory', () => {
-    expect(readHcpEffects(hcpApproval({ effects: [...hcpEffects(), CHOOSE] }))).toBeUndefined()
+  it('N6: refuses a request with no hcpCategory', () => {
     expect(readHcpEffects(hcpApproval({ effects: without(1) }))).toBeUndefined()
+  })
+
+  // VTI A3 (vta-hcp request.rs `effects`, merged in #2867): one access detail naming purposes and another naming none
+  // give the named hcpPurpose effects plus one `choose: true` effect naming the purpose approving allows (the VTA's
+  // first configured purpose), in that order.
+  const A3_CHOICE = {
+    kind: 'hcpPurpose',
+    summary:
+      'The agent named no purpose for some of what it asks. Approving allows: Carry out a task you asked the agent to do.',
+    detail: {
+      purpose: 'https://registry.trustoverip.org/dtg/purpose/task-execution/1',
+      description: 'Carry out a task you asked the agent to do',
+      choose: true,
+    },
+  }
+
+  it('reads named and choose:true purposes together (VTI A3): the choice is a row in its place, not a picker', () => {
+    const effects = hcpEffects()
+    const mixed = [...effects.slice(0, 3), A3_CHOICE, ...effects.slice(3)]
+    const read = readHcpEffects(hcpApproval({ effects: mixed }))
+    expect(read).toBeDefined()
+    expect(read?.rows).toEqual([...ROWS.slice(0, 3), A3_CHOICE.summary, ...ROWS.slice(3)])
+    expect(read?.choices).toEqual([])
+    expect(read?.purposes).toHaveLength(1)
+    // control: with no named purpose, the same effect is a choice, out of the rows
+    const only = readHcpEffects(hcpApproval({ effects: choosing(A3_CHOICE) }))
+    expect(only?.rows).toEqual(ROWS_BUT_PURPOSE)
+    expect(only?.choices).toEqual([
+      { summary: A3_CHOICE.summary, purpose: A3_CHOICE.detail.purpose, description: A3_CHOICE.detail.description },
+    ])
+  })
+
+  it('matches a mixed-purpose consent to its link, where it used to be dropped (VTI A3)', () => {
+    const effects = hcpEffects()
+    const mixed = hcpApproval({ effects: [...effects.slice(0, 3), A3_CHOICE, ...effects.slice(3)] })
+    expect(findHcpApproval([mixed], LINK, NOW)).toBe(mixed)
   })
 
   it('reads an operator given as text, and an opportunistic detail grantId', () => {

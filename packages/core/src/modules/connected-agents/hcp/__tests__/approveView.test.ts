@@ -63,6 +63,18 @@ describe('hcpApproveView', () => {
     expect(hcpApproveView('My helper', read(), THREAD).purposesAllowed).toBeUndefined()
   })
 
+  it('VTI A3: beside a named purpose, a choose:true one is a row in its place and there is no "didn\'t say" line', () => {
+    const choice = {
+      kind: 'hcpPurpose',
+      summary: 'The agent named no purpose for some of what it asks. Approving allows: research.',
+      detail: { purpose: 'https://example.org/purpose/research', description: 'research', choose: true },
+    }
+    const effects = hcpEffects().flatMap((e, i) => (i === 2 ? [e, choice] : [e]))
+    const view = hcpApproveView('My helper', read(effects), THREAD)
+    expect(view.rows).toEqual([...ROWS.slice(0, 3), choice.summary, ...ROWS.slice(3)])
+    expect(view.purposesAllowed).toBeUndefined()
+  })
+
   describe('"not signing in" is Keyring’s own line on every consent, never an effect', () => {
     const NOT_SIGN_IN = 'Approving gives access. It is not signing in.'
     const SIX_KINDS = ['hcpClient', 'hcpCategory', 'hcpPurpose', 'hcpUseUntil', 'hcpGrantTerm', 'hcpDirectives']
