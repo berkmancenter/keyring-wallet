@@ -4320,6 +4320,7 @@
     "NoVtaBody": "Your AI agents work through your VTA. Link it in {{menu}}, under My VTA, then come back here.",
     "NoPersonaTitle": "You need a community identity first",
     "NoPersonaBody": "An agent you connect acts for one of your community identities, and this phone has none yet. In {{menu}}, under My VTA, join a community, or bring back the communities your VTA already holds.",
-    "OpenMyVta": "Open My VTA"
+    "OpenMyVta": "Open My VTA",
+    "WhatItSawNotTold": "Stopped trying to tell it it was revoked, {{time}}"
   }
 }

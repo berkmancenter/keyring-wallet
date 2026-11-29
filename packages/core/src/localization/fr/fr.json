@@ -4278,6 +4278,7 @@
     "NoVtaBody": "Vos agents IA passent par votre VTA. Liez-le dans {{menu}}, sous Mon VTA, puis revenez ici.",
     "NoPersonaTitle": "Il vous faut d'abord une identité de communauté",
     "NoPersonaBody": "Un agent que vous connectez agit pour l'une de vos identités de communauté, et ce téléphone n'en a pas encore. Dans {{menu}}, sous Mon VTA, rejoignez une communauté, ou récupérez les communautés que votre VTA détient déjà.",
-    "OpenMyVta": "Ouvrir Mon VTA"
+    "OpenMyVta": "Ouvrir Mon VTA",
+    "WhatItSawNotTold": "Nous avons cessé d'essayer de l'informer de la révocation, {{time}}"
   }
 }
