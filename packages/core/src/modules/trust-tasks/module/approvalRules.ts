@@ -140,8 +140,14 @@ export const PHONE_SENDS: readonly string[] = [
   'device/wipe/0.2',
   'vault/credentials/get/0.1',
   'vault/credentials/get/0.2',
+  // Step 7.23's give: the present a trusted approver's `shareCredential` rule holds (the phone waits for the yes), and
+  // the reads and writes the give and its reconcile make in the agent's memory.
+  'vault/credentials/present/0.1',
   'vault/credentials/query/0.1',
   'vault/credentials/receive/0.1',
+  'vta/memory/put/0.3',
+  'vta/memory/get/0.2',
+  'vta/memory/delete/0.3',
   'vault/list/0.1',
   'vault/list/0.2',
   'vault/list/0.3',
