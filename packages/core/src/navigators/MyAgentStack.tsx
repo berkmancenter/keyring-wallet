@@ -7,11 +7,13 @@ import { TOKENS, useServices } from '../container-api'
 import { isAgentConnectEnabled } from '../modules/connected-agents/agentConnectFlag'
 import { ConnectedAgentsRoot } from '../modules/connected-agents/ConnectedAgentsRoot'
 import AgentChatScreen from '../screens/agents/AgentChatScreen'
+import { isHcpEnabled } from '../modules/connected-agents/hcp/hcpFlag'
 import AgentDetailsScreen from '../screens/agents/AgentDetailsScreen'
 import AgentMemoriesScreen from '../screens/agents/AgentMemoriesScreen'
 import AgentNoVta from '../screens/agents/AgentNoVta'
 import AiAgentsScreen from '../screens/agents/AiAgentsScreen'
 import ConnectAgentScreen from '../screens/agents/ConnectAgentScreen'
+import HcpConnectScreen from '../screens/agents/HcpConnectScreen'
 import { vtaAgent } from '../modules/trust-tasks/module/vtaAgent'
 import { agentHomeScreen } from '../modules/trust-tasks/screens/agentHome'
 import { useTheme } from '../contexts/theme'
@@ -45,6 +47,7 @@ const AgentDetails = inConnectedAgentsRoot(AgentDetailsScreen)
 const ConnectAgent = inConnectedAgentsRoot(ConnectAgentScreen)
 const AgentMemories = inConnectedAgentsRoot(AgentMemoriesScreen)
 const AgentChat = inConnectedAgentsRoot(AgentChatScreen)
+const HcpConnect = inConnectedAgentsRoot(HcpConnectScreen)
 
 /**
  * The My Agent tab. With agent connect's developer switch off, the VTA's screens (`VtaStack.tsx`'s lists), as always.
@@ -82,6 +85,9 @@ const MyAgentStack: React.FC<MyAgentStackProps> = ({ route, navigation }) => {
   const [ScreenOptionsDictionary, config] = useServices([TOKENS.OBJECT_SCREEN_CONFIG, TOKENS.CONFIG])
   // Agent connect's developer switch, read once when the stack mounts: a change applies on the next launch.
   const [agentConnect] = useState(isAgentConnectEnabled)
+  // The HCP demo's switch (it needs agent connect's too), read the same way. Off, HcpConnect is not registered, so the
+  // stack is as it was before the HCP lane had a route.
+  const [hcp] = useState(isHcpEnabled)
 
   if (!agentConnect)
     return (
@@ -122,6 +128,13 @@ const MyAgentStack: React.FC<MyAgentStackProps> = ({ route, navigation }) => {
         component={AgentChat}
         options={{ headerShown: false, ...ScreenOptionsDictionary[Screens.AgentChat] }}
       />
+      {hcp ? (
+        <Stack.Screen
+          name={Screens.HcpConnect}
+          component={HcpConnect}
+          options={{ title: t('ConnectedAgents.ConnectAnAgent'), ...ScreenOptionsDictionary[Screens.HcpConnect] }}
+        />
+      ) : null}
       {roomScreens(Stack, { t, options: ScreenOptionsDictionary })}
     </Stack.Navigator>
   )
