@@ -1,8 +1,9 @@
 /**
  * The agent chat's control messages and the VDC acceptance (plan §3.4, §3.9, §7.9; backlog 2, fb-C3).
  *
- * The six control types of the vectors (`connected-agents/vectors/control-messages.json`, version 1), each signed and
- * checked as an envelope (`./envelope.ts`, fb-C2) and carried by the chat carrier (`./carrier.ts`, fb-C1):
+ * The six control types of the vectors (`connected-agents/vectors/control-messages.json`, version 1), and the mention
+ * report of its own vector (`vectors/mention-report.json`, backlog 3 B2), each signed and checked as an envelope
+ * (`./envelope.ts`, fb-C2) and carried by the chat carrier (`./carrier.ts`, fb-C1):
  *
  * | Type | Direction | What Keyring does |
  * |---|---|---|
@@ -12,6 +13,7 @@
  * | `keyring/agent/vdc-grant/1.0` | to the agent | {@link AgentControl.sendVdcGrant}, the stored `vdcGrant`; intent first |
  * | `keyring/agent/vdc-acceptance/1.0` | from the agent | checked with `verifyVdcPair`; on `ok` stored as `vdcAcceptance` |
  * | `keyring/agent/heartbeat/1.0` | from the agent | records `lastHeartbeatAt` |
+ * | `keyring/agent/mention-report/1.0` | from the agent | `parseMentionReport`; on `ok` to `onMentionReport` |
  *
  * **On the wire.** One DIDComm v2 plaintext per envelope: its `type` is the envelope's `type`, its `id` the envelope's
  * `id` (so a resend keeps both), and its `body` the signed envelope itself. The receiver checks the envelope, never
@@ -42,6 +44,11 @@
  *   `lastReplyAt` (a refused acceptance writes nothing on the record). Each is the document's `issuedAt`, never later than the receiver's now and never
  *   moved back, so a heartbeat drained late from the mediator's queue does not read as fresh. {@link connectionState}
  *   is `notConnected` when neither came within 20 minutes (the plugin beats every 10).
+ * - **The mention report** (backlog 3 B2 = (a); `./mentionReport.ts`): its payload is read by `parseMentionReport`. A
+ *   refused one is a `mentionReportRefused` receipt, spent like a refused acceptance: nothing is handed on, stored or
+ *   drawn, and the record is left as it was. A report read `ok` goes to the listeners of
+ *   {@link AgentControl.onMentionReport} (the chat service, which keeps it) and counts as a reply. With none listening
+ *   it throws, so it stays queued, as chat does. It is never handed to the chat listeners: it is not a chat event.
  * - **Chat** (`keyring/chat/1.0`) is handed to the listeners of {@link AgentControl.onChat} (fb-C4's hook). With none
  *   listening it throws, so the message stays queued, as the carrier does with no handler.
  * - A type Keyring only sends (settings, room offer, revoked, grant) arriving here is `notForKeyring`, and nothing acts.
@@ -73,6 +80,7 @@ import type { AgentConnection } from '../types'
 import { type VdcProblem, type VdcProofVerifier, verifyVdcPair } from '../vdc'
 import type { AgentChatCarrier, AgentChatInbound, CarrierResult } from './carrier'
 import { type ChatIdentityKms, ensureChatIdentity } from './chatIdentity'
+import { type MentionReport, type MentionReportRefusal, parseMentionReport } from './mentionReport'
 import {
   buildEnvelope,
   ENVELOPE_TYPE,
@@ -119,6 +127,7 @@ const BASE = {
   vdcGrant: envelopeBaseType(ENVELOPE_TYPE.vdcGrant),
   vdcAcceptance: envelopeBaseType(VDC_ACCEPTANCE_TYPE),
   heartbeat: envelopeBaseType(ENVELOPE_TYPE.heartbeat),
+  mentionReport: envelopeBaseType(ENVELOPE_TYPE.mentionReport),
 } as const
 
 /** What the chat adds to an agent's record (§3.11 has `lastSeenAt`; the brief names these two). ISO instants. */
@@ -201,12 +210,17 @@ export type ControlReceipt =
   | { result: 'accepted'; agentId: string }
   | { result: 'acceptanceRefused'; agentId: string; reason: AcceptanceRefusalReason }
   | { result: 'chat'; agentId: string }
+  | { result: 'mentionReport'; agentId: string }
+  | { result: 'mentionReportRefused'; agentId: string; reason: MentionReportRefusal }
   | { result: 'notForKeyring'; agentId: string; type: string }
 
 /** A `keyring/chat/1.0` envelope from an agent, checked; for fb-C4. */
 export type AgentChatEnvelope = { agentId: string; record: LiveAgentConnection; envelope: SignedEnvelope }
 export type AgentChatListener = (message: AgentChatEnvelope) => void | Promise<void>
 export type ControlListener = (receipt: ControlReceipt) => void
+/** A mention report from an agent, its envelope checked and its payload read (`parseMentionReport`). */
+export type AgentMentionReport = { agentId: string; envelope: SignedEnvelope; report: MentionReport }
+export type MentionReportListener = (message: AgentMentionReport) => void | Promise<void>
 
 /** An intent: what Keyring is about to send, written before the send. One per agent and type. */
 interface ControlIntent extends Record<string, unknown> {
@@ -268,6 +282,7 @@ const iso = (ms: number) => new Date(ms).toISOString()
  */
 export class AgentControl {
   private readonly chatListeners = new Set<AgentChatListener>()
+  private readonly reportListeners = new Set<MentionReportListener>()
   private readonly listeners = new Set<ControlListener>()
   private unsubscribe?: () => void
 
@@ -295,6 +310,14 @@ export class AgentControl {
     this.chatListeners.add(listener)
     return () => {
       this.chatListeners.delete(listener)
+    }
+  }
+
+  /** Hand every mention report read `ok` to `listener` (the chat service keeps them). Returns the unsubscribe. */
+  public onMentionReport(listener: MentionReportListener): () => void {
+    this.reportListeners.add(listener)
+    return () => {
+      this.reportListeners.delete(listener)
     }
   }
 
@@ -363,6 +386,22 @@ export class AgentControl {
       }
       await this.heard(record.id, 'lastReplyAt', heardAt)
       return { result: 'chat', agentId: record.id }
+    }
+    if (base === BASE.mentionReport) {
+      const parsed = parseMentionReport(envelope.payload)
+      if (!parsed.ok) {
+        // Spent, as a refused acceptance is: a resend of the same document is `repeated`, and nothing is drawn.
+        this.deps.agent.config.logger.info(
+          `${LOG_PREFIX} a mention report from ${record.id} was refused: ${parsed.reason}`
+        )
+        return { result: 'mentionReportRefused', agentId: record.id, reason: parsed.reason }
+      }
+      if (this.reportListeners.size === 0) throw new Error(`${LOG_PREFIX} no mention report listener for ${record.id}`)
+      for (const listener of [...this.reportListeners]) {
+        await listener({ agentId: record.id, envelope, report: parsed.report })
+      }
+      await this.heard(record.id, 'lastReplyAt', heardAt)
+      return { result: 'mentionReport', agentId: record.id }
     }
     // The rest are the types Keyring only sends (`receiveEnvelope` refuses one it does not know, `unknownType`).
     return { result: 'notForKeyring', agentId: record.id, type: envelope.type }

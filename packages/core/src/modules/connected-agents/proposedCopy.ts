@@ -34,6 +34,12 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
     'backlog 3 (step 7.13, decided 11-28): agents work in open rooms only; the add is off in an attributed room',
   AnswersOthersPending:
     'backlog 3 ruling 3 (step 7.14): the change is stored, not yet sent; `settings` has no acknowledgement',
+  MentionedYouIn_one:
+    'backlog 3 B2 = (a) (step 7.14): the plural key of §6\'s "<member> mentioned you in <room>.", judged by its _other',
+  MentionedYouIn_other:
+    'backlog 3 B2 = (a) (step 7.14): §6 asks for "a count when there are several in an hour" and gives no count words',
+  SentFixedReply:
+    'backlog 3 B2 = (a) (step 7.14): RM4\'s "Sent the fixed reply" line, now drawn by Keyring; §6 gives no words',
   ActionGone: '#1122 obligation 1: an action on an agent whose record is gone (noRecord)',
   ActionNotOffered: '#1122 obligation 1: an action the agent status no longer offers (notOffered)',
   ActionNotListed: '#1122 obligation 1: an action on an agent the VTA no longer lists (notListed)',
