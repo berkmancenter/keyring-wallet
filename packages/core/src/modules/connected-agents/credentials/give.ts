@@ -154,7 +154,7 @@ export function isGivableMemory(
 /**
  * Ruling 1's narrowed rule, in one place: a subject `present` can give on vta 0.87.2 is a `did:key` (VTI-45 refuses a
  * persona). Whether the VTA holds that key is not known here; one it does not hold is `present`'s `notFound`. The
- * hooks offer only what passes it, and the give applies it again before `present` (step 4a).
+ * hooks offer only what passes it, and the give applies it again before `present` (step 3a).
  */
 export function isGivableSubject(subject: string | undefined): boolean {
   return typeof subject === 'string' && subject.startsWith('did:key:')
