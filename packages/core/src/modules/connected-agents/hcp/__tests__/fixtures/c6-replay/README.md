@@ -10,7 +10,7 @@ Real VTA output for the HCP V0 flow, replayed through Keyring's HCP readers by `
   `urn:uuid:id-N`, challenges/digests/tokens/refs are numbered placeholders, proofs `<proof>`. The test rehydrates
   these placeholders with fixed values (documented in the test) before reading.
 - `lab-run1.json`, `lab-run2.json`: the two official passes of the 2026-11-29 local lab run,
-  `/var/tmp/brendan-hcp-v0-lab-2026-11-29/logs/hcp-lab-run{1,2}.json` (VTA image `vta:hcp-684fc0b6`, i.e. VTI main
+  `openvti-starter lab driver (scripts/hcp-lab.ts) output hcp-lab-run{1,2}.json` (VTA image `vta:hcp-684fc0b6`, i.e. VTI main
   `684fc0b6f` with the `hcp` feature; mediator 0.57.0 over a tunnel; the openvti-starter stand-in Management Client in
   Keyring's place; lab driver openvti-starter `lab/hcp-v0-2026-11-29` @ `4d06a65`, agent client `4ba8e2c`). Copied
   unchanged apart from one added top-level `source` member naming the origin (source sha256 run1 `5062cb02…a68f6`,

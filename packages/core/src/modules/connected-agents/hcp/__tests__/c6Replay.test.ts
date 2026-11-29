@@ -5,7 +5,7 @@
  * Sources (see fixtures/c6-replay/README.md):
  * - VTI A9 golden transcript, VTI main 684fc0b6f, vta-service/tests/it/hcp_demo.transcript.golden.txt
  *   (normalised by hcp_demo.rs; placeholders rehydrated here with the fixed values below);
- * - the 2026-11-29 lab run, /var/tmp/brendan-hcp-v0-lab-2026-11-29/logs/hcp-lab-run{1,2}.json
+ * - the 2026-11-29 lab run, openvti-starter lab driver (scripts/hcp-lab.ts) output hcp-lab-run{1,2}.json
  *   (image vta:hcp-684fc0b6 = VTI main 684fc0b6f + hcp; stand-in Management Client in Keyring's place).
  *
  * The VTA side is replaced by a port that answers each task with the captured response's `payload` (or throws a

@@ -1,5 +1,5 @@
 {
- "source": "/var/tmp/brendan-hcp-v0-lab-2026-11-29/logs/hcp-lab-run2.json (VTA image vta:hcp-684fc0b6, VTI main 684fc0b6f + hcp; mediator 0.57.0 tunnel; stand-in Management Client in Keyring's place)",
+ "source": "openvti-starter lab driver (scripts/hcp-lab.ts) output hcp-lab-run2.json (VTA image vta:hcp-684fc0b6, VTI main 684fc0b6f + hcp; mediator 0.57.0 tunnel; stand-in Management Client in Keyring's place)",
  "label": "run2",
  "startedAt": "2026-11-29T17:43:46.294Z",
  "steps": [
