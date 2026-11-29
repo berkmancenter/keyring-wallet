@@ -99,7 +99,9 @@ import {
   RecordSendingOff,
   requirePermitted,
   requireReactionValue,
+  type WrittenMembers,
 } from './recordWrites'
+import { mentionsMember } from '../../connected-agents/rooms/mentions'
 import { holdRoomFileTransfer, sweepRoomFileCopiesOnce } from './files/tempCopies'
 import {
   KEYS_ACT_TYPES,
@@ -131,7 +133,6 @@ import {
   type OpenedRecord,
   type RecordMeta,
   parseProfileRead,
-  type RecordMembers,
   type RenewalRecord,
   type RoomMembershipRecord,
 } from './wire'
@@ -2514,12 +2515,13 @@ export class AgentRoomsService implements RoomsService {
     let expectedVersion = 0
     let ownKey = false
     let body: string
-    let members: RecordMembers
+    let members: WrittenMembers
     if (write.type === 'message') {
       key = write.idempotencyKey ? postKey(write.idempotencyKey) : this.backend.newId()
       ownKey = !!write.idempotencyKey
       body = write.body
-      members = messageMembers(write.inReplyTo, features, now)
+      // The mentioned agents only where the profile lists `mentions` (fb-P1d): otherwise the body is as before.
+      members = { ...messageMembers(write.inReplyTo, features, now), ...mentionsMember(write.mentions ?? [], features) }
     } else if (write.type === 'reaction') {
       requireReactionValue(write.value)
       key = this.backend.newId()
@@ -2594,7 +2596,7 @@ export class AgentRoomsService implements RoomsService {
     host: string,
     key: string,
     expectedVersion: number,
-    note: { title: string; body?: string; file?: FileManifest; members?: RecordMembers },
+    note: { title: string; body?: string; file?: FileManifest; members?: WrittenMembers },
     ownKey: boolean,
     options: { blobs?: string[] } = {}
   ): Promise<{ key: string; version: number }> {

@@ -174,6 +174,145 @@ export function releaseGate(files: SourceFile[]): {
   return { flagReachable, revokeWired, acceptanceWired, missing }
 }
 
+// ---- P1's room conditions (backlog 3, fb-P1h) --------------------------------------------------------------------
+
+// The switch's own file is `ROOMS_FLAG_FILE`, declared with the build gate below (read at call time).
+const ROOMS_SETTER = /\bsetAgentRoomsEnabled\b/
+// A string naming the capability, in any quote a source can use (a template literal included).
+const ROOM_PRESENT_NAMED = /[`'"]room-present[`'"]/
+const ROOM_OPEN_NAMED = /[`'"](?:room-open|roomOpen)[`'"]/
+const ADD_EXPORT = /export\s+(?:async\s+)?function\s+addAgentToRoom\b|export\s+const\s+addAgentToRoom\b/
+/**
+ * Condition 3's one exception: the type declaration in the package's `rooms/types.ts`, which names the capability
+ * upstream has. Only the declaration itself, up to its end, is set aside.
+ */
+export const ROOM_OPEN_EXCEPTION = {
+  file: join('packages', 'core', 'src', 'modules', 'rooms', 'types.ts'),
+  declaration: /export\s+type\s+AgentRoomCapability\s*=[^;\n]*/,
+}
+const NATIVE_LOCALES = ['fr', 'pt-br'] as const
+const STORE_REFUSAL_NAME = /^\s*-?\s*name:\s*Refuse agent connect in a store build\s*$/m
+const STORE_REFUSAL_CHECK = /grep -qE '\^KEYRING_AGENT_CONNECT_BUILD' app\/\.env[^\n]*exit 1/
+
+/**
+ * Whether the file calls `name` (a call expression, read with TypeScript's parser): a declaration, a method or type
+ * signature, a comment and a string never count, and a call split across lines does.
+ */
+export function callsNamed(path: string, text: string, name: string): boolean {
+  const kind = /\.[jt]sx$/.test(path) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, false, kind)
+  let found = false
+  const visit = (node: ts.Node): void => {
+    if (found) return
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression
+      if (
+        (ts.isIdentifier(callee) && callee.text === name) ||
+        (ts.isPropertyAccessExpression(callee) && callee.name.text === name)
+      ) {
+        found = true
+        return
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  return found
+}
+
+/** The locales of `others-reply.json` still not read by a native reader: anything but `{ "reviewed": "<ISO date>" }`. */
+export function proposedLocales(othersReply: string | undefined): string[] {
+  let source: Record<string, unknown> | undefined
+  try {
+    const parsed = othersReply === undefined ? undefined : (JSON.parse(othersReply) as { source?: unknown })
+    source =
+      parsed?.source && typeof parsed.source === 'object' ? (parsed.source as Record<string, unknown>) : undefined
+  } catch {
+    source = undefined
+  }
+  // Exactly `{ "reviewed": "<a real ISO date>" }`: no other key, and a date that round-trips (no 2026-02-31).
+  const reviewed = (value: unknown) => {
+    if (!value || typeof value !== 'object' || Object.keys(value).join() !== 'reviewed') return false
+    const date = (value as { reviewed?: unknown }).reviewed
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false
+    const ms = Date.parse(`${date}T00:00:00Z`)
+    return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === date
+  }
+  return NATIVE_LOCALES.filter((locale) => !reviewed(source?.[locale]))
+}
+
+/**
+ * Whether a store build can carry agent connect: `staging.yaml` no longer carries both refusals (#1131). A refusal
+ * counts only as a live step: its name and its check in the same step, not commented out, and with no `if:` or
+ * `continue-on-error:` that could skip or soften it. Anything else errs strict (the build can carry it).
+ */
+export function storeBuildCanCarry(staging: string | undefined): boolean {
+  if (staging === undefined) return true
+  const lines = staging.split('\n').filter((l) => !/^\s*#/.test(l))
+  // Steps start at a `- ` list item; each block runs to the next one.
+  const blocks: string[] = []
+  for (const line of lines) {
+    if (/^\s*-\s/.test(line) || blocks.length === 0) blocks.push(line)
+    else blocks[blocks.length - 1] += `\n${line}`
+  }
+  const refusals = blocks.filter(
+    (b) => STORE_REFUSAL_NAME.test(b) && STORE_REFUSAL_CHECK.test(b) && !/^\s*(?:if|continue-on-error)\s*:/m.test(b)
+  )
+  return refusals.length < 2
+}
+
+/**
+ * The release gate's room conditions (fb-P1h). Conditions 1 and 2 apply while the P1 switch is reachable
+ * (`setAgentRoomsEnabled` mentioned outside the tests and its file, or its initial value not the literal `false`, read
+ * as `SETTER` and `defaultOn` are); `assumeReachable` asks them of a tree where it is not yet, to show they hold.
+ * Condition 3 applies always. Condition 4, the native read, applies whenever a store build can carry agent connect:
+ * a false match errs strict.
+ */
+export function roomGate(
+  files: SourceFile[],
+  native: { othersReply?: string; staging?: string },
+  options: { assumeReachable?: boolean } = {}
+): { roomsReachable: boolean; missing: string[] } {
+  const raw = files.filter((f) => !isTest(f.path))
+  const live = raw.map((f) => ({ path: f.path, text: blanked(f.path, f.text, false) }))
+  const bare = new Map(raw.map((f) => [f.path, blanked(f.path, f.text, true)]))
+  const flagFile = live.find((f) => f.path.endsWith(ROOMS_FLAG_FILE))
+  const setterCalls = raw.filter((f) => !f.path.endsWith(ROOMS_FLAG_FILE) && ROOMS_SETTER.test(f.text))
+  const defaultOn = !!flagFile && !/let agentRoomsEnabled = false\b/.test(flagFile.text)
+  const roomsReachable = setterCalls.length > 0 || defaultOn
+  const missing: string[] = []
+  // A call, as the parser reads it: never a comment, a string, a declaration or a signature.
+  const rawText = new Map(raw.map((f) => [f.path, f.text]))
+  const calls = (path: string, name: string) => callsNamed(path, rawText.get(path) ?? '', name)
+  if (roomsReachable || options.assumeReachable) {
+    // 1. Every file naming room-present calls the kind check.
+    for (const f of live)
+      if (ROOM_PRESENT_NAMED.test(f.text) && !calls(f.path, 'requireAiAgentKind'))
+        missing.push(`room condition 1: ${f.path} names room-present and does not call requireAiAgentKind(`)
+    // 2. addAgentToRoom is exported from a file that calls both checks.
+    const adds = live.filter((f) => ADD_EXPORT.test(bare.get(f.path) ?? ''))
+    if (adds.length === 0) missing.push('room condition 2: no file exports addAgentToRoom')
+    for (const f of adds) {
+      if (!calls(f.path, 'requireAiAgentKind'))
+        missing.push(`room condition 2: ${f.path} does not call requireAiAgentKind(`)
+      if (!calls(f.path, 'communityAgentsSetting'))
+        missing.push(`room condition 2: ${f.path} does not call communityAgentsSetting(`)
+    }
+  }
+  // 3. Always: nothing names room-open in a string but the type declaration upstream's capability is read by.
+  for (const f of live) {
+    const text = f.path.endsWith(ROOM_OPEN_EXCEPTION.file)
+      ? f.text.replace(ROOM_OPEN_EXCEPTION.declaration, (m) => ' '.repeat(m.length))
+      : f.text
+    if (ROOM_OPEN_NAMED.test(text)) missing.push(`room condition 3: ${f.path} names room-open (never an agent's)`)
+  }
+  // 4. The native read (ruling 2's release gate).
+  const proposed = proposedLocales(native.othersReply)
+  if (proposed.length > 0 && storeBuildCanCarry(native.staging))
+    missing.push(`room condition 4: others-reply.json still PROPOSED for ${proposed.join(', ')}`)
+  return { roomsReachable, missing }
+}
+
 function sources(root: string): SourceFile[] {
   if (!existsSync(root)) return []
   const walk = (dir: string): string[] =>
@@ -573,5 +712,280 @@ describe('control: the build gate bites', () => {
     expect(buildGate([connect, rooms])).toEqual([`${BUILD_FILE} is missing`])
     const inTest = { path: join(root, '__tests__', 'x.test.ts'), text: 'setAgentConnectEnabled(true)' }
     expect(buildGate([build, connect, rooms, inTest])).toEqual([])
+  })
+})
+
+/** The tree's own files for the room conditions: `others-reply.json` (fb-P1g's, absent until it lands) and staging. */
+const REPO_ROOT = join(CORE_SRC, '..', '..', '..')
+const nativeOfTree = () => {
+  const read = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : undefined)
+  return {
+    othersReply: read(join(CORE_SRC, 'modules', 'connected-agents', 'vectors', 'others-reply.json')),
+    staging: read(join(REPO_ROOT, '.github', 'workflows', 'staging.yaml')),
+  }
+}
+
+describe("the release gate's room conditions (backlog 3, fb-P1h)", () => {
+  const treeFiles = () => [...sources(CORE_SRC), ...sources(APP_SRC)]
+
+  it('the wired tree passes, with the switch reachable or not', () => {
+    const files = treeFiles()
+    expect(roomGate(files, nativeOfTree()).missing).toEqual([])
+    // The P1 switch is not reachable yet (no Developer row, B3-Z): conditions 1 and 2 are asked of it as if it were.
+    expect(roomGate(files, nativeOfTree(), { assumeReachable: true }).missing).toEqual([])
+  })
+
+  it('today the P1 switch is not reachable; control: a row that names its setter makes it so', () => {
+    const files = treeFiles()
+    expect(roomGate(files, nativeOfTree()).roomsReachable).toBe(false)
+    const row = { path: join(APP_SRC, 'screens', 'Developer.tsx'), text: 'onToggle={(v) => setAgentRoomsEnabled(v)}' }
+    expect(roomGate([...files, row], nativeOfTree()).roomsReachable).toBe(true)
+  })
+
+  const root = join('/r', 'packages', 'core', 'src', 'modules')
+  const flagOff: SourceFile = {
+    path: join(root, ROOMS_FLAG_FILE),
+    text: 'let agentRoomsEnabled = false\nexport function setAgentRoomsEnabled(e: boolean) { agentRoomsEnabled = e }',
+  }
+  const row: SourceFile = { path: join('/r', 'app', 'src', 'Developer.tsx'), text: 'setAgentRoomsEnabled(v)' }
+  const add: SourceFile = {
+    path: join(root, 'connected-agents', 'rooms', 'addToRoom.ts'),
+    text: [
+      "export const ROOM_PRESENT = 'room-present'",
+      'export function requireAiAgentKind(m: { kind?: string }) { return m.kind === KIND }',
+      'export async function addAgentToRoom(p: P) {',
+      '  communityAgentsSetting(await p.communitySetting())',
+      '  if (!requireAiAgentKind(device)) return',
+      '}',
+    ].join('\n'),
+  }
+  const vdc: SourceFile = {
+    path: join(root, 'connected-agents', 'vdc.ts'),
+    text: "export const AGENT_VDC_SCOPE = { roomPresent: 'keyring.agent.room-present' }",
+  }
+  const types: SourceFile = {
+    path: join(root, 'rooms', 'types.ts'),
+    text: "export type AgentRoomCapability = 'roomPresent' | 'roomOpen'",
+  }
+  const wired = () => [flagOff, row, add, vdc, types]
+  const reviewed = JSON.stringify({
+    source: { en: 'plan §3.13', fr: { reviewed: '2026-12-01' }, 'pt-br': { reviewed: '2026-12-01' } },
+  })
+  const native = { othersReply: reviewed, staging: nativeOfTree().staging }
+  const swap = (from: SourceFile, to: Partial<SourceFile>) => wired().map((f) => (f === from ? { ...f, ...to } : f))
+
+  it('control: the wired fixture passes, and vdc.ts’s keyring.agent.room-present does not trip condition 1', () => {
+    expect(roomGate(wired(), native)).toEqual({ roomsReachable: true, missing: [] })
+  })
+
+  it('condition 1: a file naming room-present without the kind check fails and names its file', () => {
+    const grant: SourceFile = {
+      path: join(root, 'connected-agents', 'grant.ts'),
+      text: "capabilities: ['room-present']",
+    }
+    expect(roomGate([...wired(), grant], native).missing).toEqual([
+      `room condition 1: ${grant.path} names room-present and does not call requireAiAgentKind(`,
+    ])
+  })
+
+  it('condition 2: removing either call fails and names it; a call only in a comment or a string does not count', () => {
+    const noKind = add.text.replace('if (!requireAiAgentKind(device)) return', '// requireAiAgentKind(device)')
+    expect(roomGate(swap(add, { text: noKind }), native).missing).toEqual([
+      `room condition 1: ${add.path} names room-present and does not call requireAiAgentKind(`,
+      `room condition 2: ${add.path} does not call requireAiAgentKind(`,
+    ])
+    const noSetting = add.text.replace(
+      'communityAgentsSetting(await p.communitySetting())',
+      "const hint = 'communityAgentsSetting(x)'"
+    )
+    expect(roomGate(swap(add, { text: noSetting }), native).missing).toEqual([
+      `room condition 2: ${add.path} does not call communityAgentsSetting(`,
+    ])
+    expect(
+      roomGate(
+        wired().filter((f) => f !== add),
+        native
+      ).missing
+    ).toEqual(['room condition 2: no file exports addAgentToRoom'])
+  })
+
+  it('conditions 1 and 2 are not asked while the switch is unreachable; control: reachable, they are', () => {
+    const grant: SourceFile = {
+      path: join(root, 'connected-agents', 'grant.ts'),
+      text: "capabilities: ['room-present']",
+    }
+    const unreachable = [flagOff, grant, types]
+    expect(roomGate(unreachable, native).missing).toEqual([])
+    expect(roomGate(unreachable, native, { assumeReachable: true }).missing.length).toBeGreaterThan(0)
+    // A default turned on is reachable, as `defaultOn` reads agent connect's.
+    const on = { ...flagOff, text: 'let agentRoomsEnabled = true' }
+    expect(roomGate([on, grant, types], native).roomsReachable).toBe(true)
+  })
+
+  it("condition 3: a source that writes ['room-present', 'room-open'] fails and names its file, switch or not", () => {
+    const writer: SourceFile = {
+      path: join(root, 'connected-agents', 'writer.ts'),
+      text: "access.narrowOrWidenCapabilities({ capabilities: ['room-present', 'room-open'] })",
+    }
+    const missing = [`room condition 3: ${writer.path} names room-open (never an agent's)`]
+    expect(roomGate([...wired(), writer], native).missing).toEqual(expect.arrayContaining([...missing]))
+    expect(roomGate([flagOff, types, writer], native).missing).toEqual(missing)
+    const camel = { ...writer, text: "grant('roomOpen')" }
+    expect(roomGate([flagOff, types, camel], native).missing).toEqual(missing)
+  })
+
+  it('condition 3, controls: the AgentRoomCapability declaration passes, and a comment naming roomOpen passes', () => {
+    const comment: SourceFile = {
+      path: join(root, 'connected-agents', 'note.ts'),
+      text: "// never 'roomOpen' for an agent",
+    }
+    expect(roomGate([flagOff, types, comment], native).missing).toEqual([])
+    // The same declaration in any other file is not the exception.
+    const elsewhere = { ...types, path: join(root, 'connected-agents', 'types.ts') }
+    expect(roomGate([flagOff, elsewhere], native).missing).toEqual([
+      `room condition 3: ${elsewhere.path} names room-open (never an agent's)`,
+    ])
+  })
+
+  it('condition 3: without the exception, the real tree fails on rooms/types.ts', () => {
+    const files = treeFiles()
+    const real = files.find((f) => f.path.endsWith(ROOM_OPEN_EXCEPTION.file))
+    expect(real).toBeDefined()
+    // The same file, at a path the exception does not name: the declaration now counts.
+    const moved = { ...real!, path: real!.path.replace(/types\.ts$/, 'typesMoved.ts') }
+    const tree = files.map((f) => (f === real ? moved : f))
+    expect(roomGate(tree, nativeOfTree()).missing).toEqual([
+      `room condition 3: ${moved.path} names room-open (never an agent's)`,
+    ])
+  })
+
+  it('conditions 1 and 3 read every quote: a template literal and a double-quoted string count', () => {
+    for (const text of ['grant(`room-open`)', 'grant("roomOpen")']) {
+      const writer = { path: join(root, 'connected-agents', 'writer.ts'), text }
+      expect([text, roomGate([flagOff, types, writer], native).missing]).toEqual([
+        text,
+        [`room condition 3: ${writer.path} names room-open (never an agent's)`],
+      ])
+    }
+    const grant = { path: join(root, 'connected-agents', 'grant.ts'), text: 'caps.push(`room-present`)' }
+    expect(roomGate([...wired(), grant], native).missing).toEqual([
+      `room condition 1: ${grant.path} names room-present and does not call requireAiAgentKind(`,
+    ])
+  })
+
+  it('condition 2: a string naming requireAiAgentKind, a comment naming communityAgentsSetting, or a signature does not count', () => {
+    const kindInString = add.text.replace(
+      'if (!requireAiAgentKind(device)) return',
+      "const hint = 'requireAiAgentKind(x)'"
+    )
+    expect(roomGate(swap(add, { text: kindInString }), native).missing).toContain(
+      `room condition 2: ${add.path} does not call requireAiAgentKind(`
+    )
+    const settingInComment = add.text.replace(
+      'communityAgentsSetting(await p.communitySetting())',
+      '// communityAgentsSetting(await p.communitySetting())'
+    )
+    expect(roomGate(swap(add, { text: settingInComment }), native).missing).toEqual([
+      `room condition 2: ${add.path} does not call communityAgentsSetting(`,
+    ])
+    // A method shorthand or a type signature by that name is not a call either.
+    const signatures = add.text.replace(
+      'communityAgentsSetting(await p.communitySetting())',
+      'const o = { communityAgentsSetting(v: unknown) { return v } }\ntype T = { communityAgentsSetting(v: unknown): string }'
+    )
+    expect(roomGate(swap(add, { text: signatures }), native).missing).toEqual([
+      `room condition 2: ${add.path} does not call communityAgentsSetting(`,
+    ])
+    // control: a call split across lines counts.
+    const split = add.text.replace(
+      'communityAgentsSetting(await p.communitySetting())',
+      'communityAgentsSetting(\n  x\n)'
+    )
+    expect(roomGate(swap(add, { text: split }), native).missing).toEqual([])
+  })
+
+  describe('condition 4: the native read', () => {
+    const staging = nativeOfTree().staging ?? ''
+    const unrefused = staging
+      .split('\n')
+      .filter((l) => !/KEYRING_AGENT_CONNECT_BUILD/.test(l))
+      .join('\n')
+    const withSource = (source: unknown) => JSON.stringify(source === undefined ? {} : { source })
+
+    it('the wired tree passes: PROPOSED (or no file yet) while both refusals are present', () => {
+      expect(storeBuildCanCarry(staging)).toBe(false)
+      expect(proposedLocales(nativeOfTree().othersReply)).toEqual(['fr', 'pt-br'])
+      expect(
+        roomGate([flagOff, types], { othersReply: withSource({ fr: 'PROPOSED', 'pt-br': 'PROPOSED' }), staging })
+          .missing
+      ).toEqual([])
+    })
+
+    it('with the refusals removed, PROPOSED fails and names each locale still PROPOSED', () => {
+      expect(storeBuildCanCarry(unrefused)).toBe(true)
+      const fr = withSource({ fr: 'PROPOSED', 'pt-br': { reviewed: '2026-12-01' } })
+      expect(roomGate([flagOff, types], { othersReply: fr, staging: unrefused }).missing).toEqual([
+        'room condition 4: others-reply.json still PROPOSED for fr',
+      ])
+      const both = withSource({ fr: 'PROPOSED', 'pt-br': 'PROPOSED' })
+      expect(roomGate([flagOff, types], { othersReply: both, staging: unrefused }).missing).toEqual([
+        'room condition 4: others-reply.json still PROPOSED for fr, pt-br',
+      ])
+    })
+
+    it('controls: both reviewed with a date passes; "soon" fails; a missing source fails rather than passing', () => {
+      const ok = withSource({ fr: { reviewed: '2026-12-01' }, 'pt-br': { reviewed: '2026-12-01' } })
+      expect(roomGate([flagOff, types], { othersReply: ok, staging: unrefused }).missing).toEqual([])
+      const soon = withSource({ fr: { reviewed: 'soon' }, 'pt-br': { reviewed: '2026-12-01' } })
+      expect(roomGate([flagOff, types], { othersReply: soon, staging: unrefused }).missing).toEqual([
+        'room condition 4: others-reply.json still PROPOSED for fr',
+      ])
+      expect(roomGate([flagOff, types], { othersReply: withSource(undefined), staging: unrefused }).missing).toEqual([
+        'room condition 4: others-reply.json still PROPOSED for fr, pt-br',
+      ])
+    })
+
+    it('refusals commented out, or made skippable, do not count; control: the real file counts both', () => {
+      expect(storeBuildCanCarry(staging)).toBe(false)
+      const commented = staging.replace(/^(\s*)(- name: Refuse agent connect in a store build)$/gm, '$1# $2')
+      expect(storeBuildCanCarry(commented)).toBe(true)
+      const commentedChecks = staging
+        .split('\n')
+        .map((l) => (/KEYRING_AGENT_CONNECT_BUILD' app/.test(l) ? `# ${l}` : l))
+        .join('\n')
+      expect(storeBuildCanCarry(commentedChecks)).toBe(true)
+      const skippable = staging.replace(
+        /^(\s*)- name: Refuse agent connect in a store build$/gm,
+        '$1- name: Refuse agent connect in a store build\n$1  continue-on-error: true'
+      )
+      expect(storeBuildCanCarry(skippable)).toBe(true)
+      const guarded = staging.replace(
+        /^(\s*)- name: Refuse agent connect in a store build$/gm,
+        '$1- name: Refuse agent connect in a store build\n$1  if: ${{ false }}'
+      )
+      expect(storeBuildCanCarry(guarded)).toBe(true)
+    })
+
+    it('an impossible date, or a key beside reviewed, is still PROPOSED', () => {
+      expect(
+        proposedLocales(withSource({ fr: { reviewed: '2026-02-31' }, 'pt-br': { reviewed: '2026-12-01' } }))
+      ).toEqual(['fr'])
+      expect(
+        proposedLocales(withSource({ fr: { reviewed: '2026-12-01', by: 'x' }, 'pt-br': { reviewed: '2026-12-01' } }))
+      ).toEqual(['fr'])
+      // control: both clean dates are read.
+      expect(
+        proposedLocales(withSource({ fr: { reviewed: '2026-12-01' }, 'pt-br': { reviewed: '2026-02-28' } }))
+      ).toEqual([])
+    })
+
+    it('one refusal removed is enough to count as a store build that can carry agent connect', () => {
+      const lines = staging.split('\n')
+      const first = lines.findIndex((l) => /KEYRING_AGENT_CONNECT_BUILD/.test(l))
+      const oneLeft = lines.filter((_l, i) => i !== first).join('\n')
+      expect(storeBuildCanCarry(oneLeft)).toBe(true)
+      // control: no staging file read at all errs strict too.
+      expect(storeBuildCanCarry(undefined)).toBe(true)
+    })
   })
 })

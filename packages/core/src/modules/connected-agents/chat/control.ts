@@ -6,8 +6,8 @@
  *
  * | Type | Direction | What Keyring does |
  * |---|---|---|
- * | `keyring/agent/settings/1.0` | to the agent | {@link AgentControl.sendSettings}, on a change of `answersOthers`; newest wins |
- * | `keyring/agent/room-offer/1.0` | to the agent | {@link AgentControl.sendRoomOffer} (P1 rooms: built, no caller yet) |
+ * | `keyring/agent/settings/1.0` | to the agent | {@link AgentControl.sendSettings}, on a change of `answersOthers`; intent first; newest wins |
+ * | `keyring/agent/room-offer/1.0` | to the agent | {@link AgentControl.sendRoomOffer}, from a room add (P1, fb-P1c) |
  * | `keyring/agent/revoked/1.0` | to the agent | {@link AgentControl.tellAgent}, `revokeAgentConnection`'s `tellAgent`; intent first |
  * | `keyring/agent/vdc-grant/1.0` | to the agent | {@link AgentControl.sendVdcGrant}, the stored `vdcGrant`; intent first |
  * | `keyring/agent/vdc-acceptance/1.0` | from the agent | checked with `verifyVdcPair`; on `ok` stored as `vdcAcceptance` |
@@ -22,7 +22,8 @@
  * after the carrier answers `sent`. A crash between the two leaves an intent not marked sent, which
  * {@link AgentControl.resendPending} sends again with the same envelope `id`; a copy the agent already had is
  * `repeated` there and does nothing. A re-issued grant is a new document with a new `id`; a resend of one grant keeps
- * its `id`. The settings and the room offer need no intent: the newest wins, and a lost one is replaced by the next.
+ * its `id`. The room offer (fb-P1b) and the settings (fb-P1e) have an intent too: an offer for room A is never replaced
+ * by one for room B, and an Off may have no next to replace it.
  *
  * **Newest wins.** For the two state types the receiver refuses a document not newer than the last it applied, and an
  * envelope's `issuedAt` is in whole seconds. So two settings sent within one second would make the second
@@ -55,10 +56,10 @@
  * - `tellAgent` is `useRevokeDeps()`'s `tellAgent` (fb-W1's hook, in `ConnectedAgentsProvider.tsx`);
  * - `sendVdcGrant(id)` must run after the driver stores a connection's grant (`driver.ts`) and after each re-issue
  *   (`reissueDueGrants`, `vdcReissue.ts`, for every id in its `reissued`);
- * - `sendSettings(id)` after each change of `answersOthers`;
- * - `resendPending()`, the repair, at app start: `services.reconcile`, as its own step, after `reconcileAgents`;
- * - `sendRoomOffer` has no caller until P1's rooms (fb-P1c); its intents are resent by `resendPending` like the
- *   others.
+ * - `sendSettings(id)` after each change of `answersOthers` (`setAnswersOthers`, fb-P1e) and on an app-language change
+ *   (`useSettingsLocale`);
+ * - `resendPending()`, the repair: `services.reconcile`, as its own step, after `reconcileAgents` (fb-P1e);
+ * - `sendRoomOffer`: `addAgentToRoom` (fb-P1c); its intents are resent by `resendPending` like the others.
  *
  * @module connected-agents/chat/control
  */
@@ -85,6 +86,7 @@ import {
   type UnsignedEnvelope,
 } from './envelope'
 import type { SeenIdStore } from './seenIds'
+import { isSettingsLocale, type SettingsLocale } from './settingsLocale'
 
 export const LOG_PREFIX = '[ConnectedAgents:ChatControl]'
 
@@ -105,6 +107,8 @@ const ACCEPTANCE_REFUSAL = 'acceptance-refusal'
  * `ENVELOPE_TYPE.vdcAcceptance`.
  */
 export const VDC_ACCEPTANCE_TYPE = 'keyring/agent/vdc-acceptance/1.0'
+
+export { isSettingsLocale, SETTINGS_LOCALES, type SettingsLocale, settingsLocaleOf } from './settingsLocale'
 
 /** The base type (without its version) of each control type, as `envelopeBaseType` gives it. */
 const BASE = {
@@ -443,16 +447,36 @@ export class AgentControl {
     return { ...result, envelopeId: signed.id }
   }
 
-  /** `keyring/agent/settings/1.0` with the record's `answersOthers` and handle: after each change of the setting. */
+  /**
+   * `keyring/agent/settings/1.0` (fb-P1e): the whole state, never a delta. Every send carries `answersOthers` and the
+   * handle as the record holds them now, and `locale`, always: the one given, else the one last intended, else `en`.
+   * After each change of the setting, and on an app-language change.
+   *
+   * **Decided in the brief: settings get an intent.** "A lost one is replaced by the next" fails for an Off, which may
+   * have no next: the intent (one per agent) holds the newest payload, is written before the send and kept until the
+   * carrier takes it, and {@link resendPending} sends it again. A new payload is a new document (a new `id`); the same
+   * payload keeps its `id`. Each send is stamped by the state rule, so a resend is newer than the last the agent applied.
+   */
   public async sendSettings(
     id: string,
-    options: { locale?: string } = {}
+    options: { locale?: SettingsLocale } = {}
   ): Promise<ControlSendResult | ControlSendSkipped> {
-    return this.sendState(id, ENVELOPE_TYPE.settings, (record) => ({
-      answersOthers: record.answersOthers,
-      handle: record.handle,
-      ...(options.locale ? { locale: options.locale } : {}),
-    }))
+    return this.sendWithIntent(
+      id,
+      ENVELOPE_TYPE.settings,
+      (record, existing) => {
+        // Never to an agent being revoked, revoked or expired: the repair then drops a settings intent left from before.
+        if (record.state !== 'active') return { result: 'notActive' }
+        const kept = existing?.payload.locale
+        const locale = options.locale ?? (isSettingsLocale(kept) ? kept : 'en')
+        const payload = { answersOthers: record.answersOthers, locale, handle: record.handle }
+        return {
+          id: existing && canonicalOf(existing.payload) === canonicalOf(payload) ? existing.id : newEnvelopeId(),
+          payload,
+        }
+      },
+      { stamped: true }
+    )
   }
 
   /**
@@ -479,6 +503,9 @@ export class AgentControl {
   /**
    * A state type to the agent, stamped at least one second after the last of its type sent to it, so the agent's
    * "newest wins" never takes it for older. One at a time per agent and type.
+   *
+   * No caller since fb-P1e: both state types now go through an intent ({@link sendWithIntent} with `stamped`). Left
+   * for a separate tidy-up.
    */
   private sendState(
     id: string,
@@ -637,6 +664,8 @@ export class AgentControl {
       let result: ControlSendResult | ControlSendSkipped
       try {
         if (base === BASE.vdcGrant) result = await this.sendVdcGrant(intent.agentId)
+        // Settings go again as the record holds them now (the newest state), in the locale last intended.
+        else if (base === BASE.settings) result = await this.sendSettings(intent.agentId)
         else if (base === BASE.revoked) result = await this.sendRevoked(intent.agentId)
         // A room offer goes again as it was intended: the same offer, so the same envelope id, stamped afresh.
         else if (base === BASE.roomOffer && intent.roomId)

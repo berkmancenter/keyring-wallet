@@ -62,7 +62,8 @@ export type AccessEntry = {
   act?: { stated: string; contexts?: string[] }
   capabilityScope?: { stated: 'ceiling' } | { stated: 'none' } | { stated: 'listed'; capabilities: string[] }
   purposes?: { scope: 'any' } | { scope: 'listed'; purposes: string[] }
-  keys?: { scope: string }
+  /** `keys` is the listed key ids when the scope is `listed` and the listing carried them. */
+  keys?: { scope: string; keys?: string[] }
   expiresAt?: string
 }
 
@@ -83,8 +84,20 @@ export interface AgentAccessPort {
   narrowOrWidenCapabilities(change: {
     subject: string
     act?: { from: readonly string[]; to: readonly string[] }
+    /** The capability set wanted, replacing the entry's (`VtaClient`'s `AgentAccessChange.capabilities`). */
+    capabilities?: readonly string[]
+    /**
+     * The key scope wanted, replacing the entry's wholesale: the key ids listed (the whole set; a room add, ruling 1,
+     * lists the persona's signing key), or `'none'`: `VtaClient`'s `AgentAccessChange.keys` (#1174).
+     */
+    keys?: readonly string[] | 'none'
     expiresAt?: string
   }): Promise<unknown>
+  /**
+   * True only for a port that writes `keys` above (`vtaPorts` does, through #1174's `VtaClient`). A port without it
+   * makes a room add that needs the keys changed write nothing (fb-P1c review).
+   */
+  readonly writesListedKeys?: true
 }
 
 export type CarriageDeps = {

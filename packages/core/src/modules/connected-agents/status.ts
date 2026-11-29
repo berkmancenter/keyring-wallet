@@ -73,6 +73,11 @@ export function memoryDrift(
   return extra.length || missing.length ? { extra, missing } : undefined
 }
 
+/** The persona contexts of the rooms the agent was added to (P1, fb-P1c), which its entry may hold. */
+export function roomContextsOf(record: Pick<AgentConnection, 'rooms'>): string[] {
+  return [...new Set((record.rooms ?? []).map((r) => r.personaContext))]
+}
+
 /** The context's name, or a fixed placeholder: a context id is never shown as a label (§6, copy rules for memory). */
 export type MemoryNames = (contextId: string) => string | undefined
 
@@ -95,7 +100,7 @@ export function viewOf(
   const status = statusOf(record, opts.now, opts.reach)
   if (!status) return undefined
   const ref = named(opts.names)
-  const allowed = record.contexts.filter((c) => !record.memoryContexts.includes(c))
+  const allowed = [...record.contexts.filter((c) => !record.memoryContexts.includes(c)), ...roomContextsOf(record)]
   const drift = opts.entryContexts ? memoryDrift(record, opts.entryContexts, allowed) : undefined
   const expiresAt = expiresAtMs(record)
   return {

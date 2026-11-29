@@ -36,7 +36,7 @@ import { personaSigningKeyId } from './driver'
 import { entryLive, readAgentEntry } from './entryRead'
 import { statusOf } from './status'
 import type { AgentConnection } from './types'
-import { buildVdcGrant, issueVdc, vdcScopeFor, vtaVdcSigner, type VdcSignPort } from './vdc'
+import { buildVdcGrant, issueVdc, vdcScopeOf, vtaVdcSigner, type VdcSignPort } from './vdc'
 
 /**
  * Whether the lab measured that an explicit null clears an entry's expiry (§7.28): it did, at VTA 0.87.2 (the module's
@@ -234,7 +234,7 @@ export async function keepConnected(ports: KeepConnectedPorts, id: string): Prom
     const unsigned = buildVdcGrant({
       personaDid: persistent.ownerPersonaDid,
       agentDid: persistent.agentDid,
-      scope: vdcScopeFor({ memory: persistent.memoryContexts.length > 0, roomAdded: false }),
+      scope: vdcScopeOf(persistent),
       now,
     })
     const grant = (await issueVdc(unsigned, vtaVdcSigner(ports.vdcSign, keyId))) as unknown as Record<string, unknown>
