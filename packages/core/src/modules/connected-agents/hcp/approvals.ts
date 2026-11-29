@@ -111,7 +111,7 @@ function purposeDetail(d: unknown): HcpPurposeDetail | undefined {
   return { purpose: d.purpose, description: d.description }
 }
 
-function useUntilDetail(d: unknown): HcpUseUntilDetail | undefined {
+function readUseUntilDetail(d: unknown): HcpUseUntilDetail | undefined {
   if (!isPlain(d) || !isPositiveInteger(d.maxUseSeconds)) return undefined
   return { maxUseSeconds: d.maxUseSeconds }
 }
@@ -203,7 +203,7 @@ export function readHcpEffects(approval: Pick<VtiApproval, 'effects'>): HcpEffec
       }
       case 'hcpUseUntil':
         useUntilCount++
-        useUntil = useUntilDetail(e.detail) ?? useUntil
+        useUntil = readUseUntilDetail(e.detail) ?? useUntil
         break
       case 'hcpDirectives':
         directivesCount++
