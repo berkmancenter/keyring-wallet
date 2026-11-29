@@ -10,6 +10,7 @@
     "AcceptDevCredentialsSwitchElement": ["src/screens/Developer.tsx"],
     "ActingAsOption": ["src/modules/connected-agents/components/ActingAsRow.tsx"],
     "ActingAsRow": ["src/modules/connected-agents/components/ActingAsRow.tsx"],
+    "AddAgentFlowScrim": ["src/modules/rooms/components/AddAgentFlow.tsx"],
     "AddContact": ["src/screens/Messages.tsx"],
     "AddProfile": ["src/modules/vrc/screens/MyProfiles.tsx"],
     "AgentActionLine": ["src/modules/connected-agents/components/AgentActionNotice.tsx"],

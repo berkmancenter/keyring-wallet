@@ -191,6 +191,9 @@ describe('ConnectedAgents words', () => {
       'index.ts -> agentConnectBuild',
       'index.ts -> agentConnectFlag',
       'index.ts -> hcp/hcpFlag',
+      // T1's add flow (backlog 3, Section B): fb's room hooks in, the views out; mounted by RoomInfo behind the switch.
+      'modules/rooms/components/AddAgentFlow.tsx -> rooms/hooks',
+      'modules/rooms/components/AddAgentFlow.tsx -> screens/WhatItRemembersSheet',
       'modules/rooms/components/AgentPickerSheet.tsx -> components/AgentMark',
       'modules/rooms/components/AgentPickerSheet.tsx -> components/agentStyle',
       'modules/rooms/components/AgentRoomSection.tsx -> components/AgentMark',
@@ -204,6 +207,7 @@ describe('ConnectedAgents words', () => {
       // P1's mentions and the agent mark (backlog 3, fb-P1d): logic only, no words, each gated on isAgentRoomsEnabled().
       'modules/rooms/real/agentRoomsService.ts -> rooms/mentions',
       'modules/rooms/roomLinks.ts -> agentConnectFlag',
+      'modules/rooms/screens/RoomInfo.tsx -> agentRoomsFlag',
       'modules/rooms/useRoomPosts.ts -> rooms/mentions',
       'modules/rooms/useRoomSend.ts -> rooms/hooks',
       'modules/rooms/useRoomSend.ts -> rooms/mentions',

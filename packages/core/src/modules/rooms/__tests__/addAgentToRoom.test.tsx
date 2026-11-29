@@ -18,6 +18,7 @@ import type * as reactI18next from 'react-i18next'
 import { AccessibilityInfo } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
+import { Screens, Stacks, TabStacks } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
 import { setAgentConnectEnabled } from '../../connected-agents/agentConnectFlag'
 import { setAgentRoomsEnabled } from '../../connected-agents/agentRoomsFlag'
@@ -38,6 +39,19 @@ import AgentRoomSheet, { AddRoomOutcome } from '../components/AgentRoomSheet'
 
 let mockService: RoomsService | undefined
 let mockParams: Record<string, string> | undefined
+// fb's room hooks, mocked for the container (AddAgentFlow, RoomInfoAgents): each test sets what they answer, and
+// counts their calls, so the switches-off control can see that none ran.
+let mockRoomAgents: RoomAgents & { refresh: () => Promise<void> }
+const mockUseRoomAgents = jest.fn()
+const mockAdd = jest.fn()
+jest.mock('../../connected-agents/rooms/hooks', () => ({
+  ...jest.requireActual('../../connected-agents/rooms/hooks'),
+  useRoomAgents: (roomId: string) => {
+    mockUseRoomAgents(roomId)
+    return mockRoomAgents
+  },
+  useAddAgentToRoom: () => ({ add: mockAdd }),
+}))
 jest.mock('../useRoomsService', () => ({ useRoomsService: () => mockService }))
 jest.mock('@react-navigation/elements', () => ({ useHeaderHeight: () => 100 }))
 jest.mock('@react-navigation/native', () => ({
@@ -74,6 +88,12 @@ const keysInOrder = (node: unknown, out: string[] = []): string[] => {
   return out
 }
 const texts = (tree: ReturnType<typeof show>) => keysInOrder(tree.toJSON())
+
+beforeEach(() => {
+  mockRoomAgents = { ...ROOM_AGENTS, refresh: jest.fn(async () => undefined) }
+  mockUseRoomAgents.mockClear()
+  mockAdd.mockReset()
+})
 
 afterEach(() => {
   jest.restoreAllMocks()
@@ -144,20 +164,46 @@ describe('with the switches off', () => {
     expect(agentRoomSection(off)).toBeNull()
     expect(show(section(off)).queryByTestId(id('AgentRoomSection'))).toBeNull()
 
-    setAgentConnectEnabled(true)
-    setAgentRoomsEnabled(false)
     mockService = createSampleRoomsService()
     mockParams = { roomId: 'did:webvh:sample:planning' }
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const RoomInfo = require('../screens/RoomInfo').default as React.FC
-    const tree = show(<RoomInfo />)
-    await waitFor(() => tree.getByTestId(id('RoomTitle')))
-    expect(tree.queryByTestId(id('AgentRoomSection'))).toBeNull()
-    expect(tree.queryByTestId(id('AgentRoomAdd'))).toBeNull()
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const flow = require('../components/AddAgentFlow') as typeof import('../components/AddAgentFlow')
+    // The hooks answer a full section here, so only RoomInfo's own gate can keep it away.
+    for (const [connect, rooms] of [
+      [false, false],
+      [true, false],
+      [false, true],
+    ] as const) {
+      setAgentConnectEnabled(connect)
+      setAgentRoomsEnabled(rooms)
+      mockUseRoomAgents.mockClear()
+      // control: drop the isAgentRoomsEnabled() check before RoomInfoAgents in RoomInfo, and this fails.
+      const tree = show(<RoomInfo />)
+      await waitFor(() => tree.getByTestId(id('RoomTitle')))
+      expect(tree.queryByTestId(id('AgentRoomSection'))).toBeNull()
+      expect(tree.queryByTestId(id('AgentRoomAdd'))).toBeNull()
+      expect(mockUseRoomAgents).not.toHaveBeenCalled()
+      // The tip's tree: the same screen with the one new mount drawing nothing. Byte for byte the same.
+      const drawn = JSON.stringify(tree.toJSON())
+      tree.unmount()
+      const spy = jest.spyOn(flow, 'RoomInfoAgents').mockImplementation(() => null)
+      const tip = show(<RoomInfo />)
+      await waitFor(() => tip.getByTestId(id('RoomTitle')))
+      expect(drawn).toBe(JSON.stringify(tip.toJSON()))
+      tip.unmount()
+      spy.mockRestore()
+    }
   })
 
-  test("the views are reachable from nowhere yet: their container comes with fb's room hooks", () => {
-    expect(importers()).toEqual([])
+  test('the views are reached only through the add flow, which only RoomInfo mounts (behind the switch)', () => {
+    expect(importers()).toEqual([
+      'modules/rooms/components/AddAgentFlow.tsx -> WhatItRemembersSheet',
+      'modules/rooms/components/AddAgentFlow.tsx -> AgentPickerSheet',
+      'modules/rooms/components/AddAgentFlow.tsx -> AgentRoomSection',
+      'modules/rooms/components/AddAgentFlow.tsx -> AgentRoomSheet',
+    ])
     // Control: the pattern finds an import of a view, and not a name that only starts the same.
     const sample = `import X from '../components/AgentRoomSheet'\nimport Y from '../components/AgentRoomSheetOld'`
     expect([...sample.matchAll(VIEWS)].map((m) => m[1])).toEqual(['AgentRoomSheet'])
@@ -167,6 +213,226 @@ describe('with the switches off', () => {
     // Control: "import type" in a comment does not take the real import on the next line with it.
     const comment = `// we import type names here\nimport X from './AgentRoomSheet'`
     expect([...withoutTypeImports(comment).matchAll(VIEWS)].map((m) => m[1])).toEqual(['AgentRoomSheet'])
+  })
+})
+
+describe('room info, wired to the room hooks (both switches on)', () => {
+  const ROOM = 'did:webvh:sample:planning'
+  const navigate = () =>
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require('@react-navigation/native') as { useNavigation: () => { navigate: jest.Mock } }).useNavigation().navigate
+  const openRoomInfo = async (room: Partial<RoomAgents> = {}) => {
+    setAgentConnectEnabled(true)
+    setAgentRoomsEnabled(true)
+    mockRoomAgents = { ...mockRoomAgents, ...room }
+    mockService = createSampleRoomsService()
+    mockParams = { roomId: ROOM }
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const RoomInfo = require('../screens/RoomInfo').default as React.FC
+    const tree = show(<RoomInfo />)
+    await waitFor(() => tree.getByTestId(id('AgentRoomSection')))
+    return tree
+  }
+  const pressAdd = (tree: ReturnType<typeof show>) => fireEvent.press(tree.getByTestId(id('AgentRoomAdd')))
+
+  beforeEach(() => navigate().mockClear())
+
+  test('draws the section from useRoomAgents for this room, under the parts', async () => {
+    const tree = await openRoomInfo()
+    expect(mockUseRoomAgents).toHaveBeenCalledWith(ROOM)
+    expect(tree.getAllByTestId(id('AgentRoomRow'))).toHaveLength(1)
+    // Under the parts card, before "You in this room".
+    const order = texts(tree)
+    expect(order.indexOf('Rooms.Members')).toBeLessThan(order.indexOf('ConnectedAgents.AgentsInThisRoom'))
+    expect(order.indexOf('ConnectedAgents.AgentsInThisRoom')).toBeLessThan(order.indexOf('Rooms.YouHere'))
+  })
+
+  test("the section is absent when the hook says not offered, or no agent is in or addable: today's room info", async () => {
+    setAgentConnectEnabled(true)
+    setAgentRoomsEnabled(true)
+    mockService = createSampleRoomsService()
+    mockParams = { roomId: ROOM }
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const RoomInfo = require('../screens/RoomInfo').default as React.FC
+    for (const room of [{ offered: false }, { inRoom: [], addable: [] }]) {
+      mockRoomAgents = { ...ROOM_AGENTS, ...room, refresh: jest.fn() }
+      const tree = show(<RoomInfo />)
+      await waitFor(() => tree.getByTestId(id('RoomTitle')))
+      expect(tree.queryByTestId(id('AgentRoomSection'))).toBeNull()
+      tree.unmount()
+    }
+  })
+
+  test.each([
+    ['yes', 1],
+    ['no', 0],
+    ['notStated', 0],
+  ] as const)(
+    'setting %s: only yes lets "Add an agent" start the flow, from this screen (PLAN:1361)',
+    async (setting, n) => {
+      const tree = await openRoomInfo({ setting })
+      pressAdd(tree)
+      expect(tree.queryAllByTestId(id('AgentRoomSheet'))).toHaveLength(n)
+    }
+  )
+
+  test('an attributed room: "Add an agent" is off with AgentsNotInAttributed even on yes, and pressing it starts nothing', async () => {
+    const tree = await openRoomInfo({ tier: 'attributed', setting: 'yes' })
+    expect(tree.getByTestId(id('AgentRoomSetting')).props.children).toBe('ConnectedAgents.AgentsNotInAttributed')
+    expect(tree.queryByTestId(id('AgentRoomNote'))).toBeNull()
+    pressAdd(tree)
+    expect(tree.queryByTestId(id('AgentRoomSheet'))).toBeNull()
+    expect(tree.queryByTestId(id('AgentPickerSheet'))).toBeNull()
+    expect(mockAdd).not.toHaveBeenCalled()
+  })
+
+  test('one addable agent skips the picker; two show it, and a pick opens the add sheet for that agent', async () => {
+    const spy = withParams()
+    const one = await openRoomInfo({ addable: [INBOX_TRIAGE] })
+    pressAdd(one)
+    expect(one.queryByTestId(id('AgentPickerSheet'))).toBeNull()
+    expect(one.getByText(/ConnectedAgents.AddToRoomTitle .*Inbox triage/)).toBeTruthy()
+    one.unmount()
+
+    const two = await openRoomInfo({ addable: [INBOX_TRIAGE, STUDY_BUDDY] })
+    pressAdd(two)
+    expect(two.getAllByTestId(id('AgentPickerRow'))).toHaveLength(2)
+    expect(two.queryByTestId(id('AgentRoomSheet'))).toBeNull()
+    fireEvent.press(two.getAllByTestId(id('AgentPickerRow'))[1])
+    expect(two.queryByTestId(id('AgentPickerSheet'))).toBeNull()
+    expect(two.getByText(/ConnectedAgents.AddToRoomTitle .*Study buddy/)).toBeTruthy()
+    // Study buddy is already in another room of the persona: no widening, so the "already" body.
+    expect(two.queryByTestId(id('AgentRoomSheetMemory'))).toBeNull()
+    expect(two.getByText(/ConnectedAgents.AddToRoomBodyAlready/)).toBeTruthy()
+    spy.mockRestore()
+  })
+
+  test("fb's 'offerRefused' (the room is recorded; no words of its own yet) is drawn as added, never as a refusal", async () => {
+    mockAdd.mockResolvedValue('offerRefused')
+    const tree = await openRoomInfo({ addable: [STUDY_BUDDY] })
+    pressAdd(tree)
+    fireEvent.press(tree.getByTestId(id('AgentRoomSheetAdd')))
+    await waitFor(() => tree.getByTestId(id('WhatItRemembersDone')))
+    expect(tree.queryByTestId(id('AgentRoomSheetOutcome'))).toBeNull()
+  })
+
+  test('the flow offers only what the hook gives as addable (fb leaves an expired agent out of it)', async () => {
+    // An expired agent in the room is never offered: only `addable` reaches the flow.
+    const expired = { ...STUDY_BUDDY, agentId: 'agent-expired', name: 'Expired' }
+    const tree = await openRoomInfo({ addable: [STUDY_BUDDY], inRoom: [NOTES_HELPER, expired] })
+    pressAdd(tree)
+    expect(tree.queryByTestId(id('AgentPickerSheet'))).toBeNull()
+    fireEvent.press(tree.getByTestId(id('AgentRoomSheetAdd')))
+    await waitFor(() => expect(mockAdd).toHaveBeenCalledWith(STUDY_BUDDY.agentId))
+  })
+
+  test("'added' shows What it remembers on that agent, with its names and the persona", async () => {
+    const spy = withParams()
+    mockAdd.mockResolvedValue('added')
+    const tree = await openRoomInfo({ addable: [STUDY_BUDDY] })
+    pressAdd(tree)
+    fireEvent.press(tree.getByTestId(id('AgentRoomSheetAdd')))
+    await waitFor(() => tree.getByTestId(id('WhatItRemembersDone')))
+    expect(tree.queryByTestId(id('AgentRoomSheet'))).toBeNull()
+    expect(
+      tree.getByText('ConnectedAgents.WhatItRemembersBody {"name":"Study buddy","names":"Education"}')
+    ).toBeTruthy()
+    expect(tree.getByText(`ConnectedAgents.CanUseEveryRoomAs {"persona":"${PERSONA}"}`)).toBeTruthy()
+    expect(mockRoomAgents.refresh).toHaveBeenCalled()
+    // "Connect another agent" goes to R1's ConnectAgent, in the My Agent stack.
+    fireEvent.press(tree.getByTestId(id('WhatItRemembersConnectAnother')))
+    expect(navigate()).toHaveBeenCalledWith(Stacks.TabStack, {
+      screen: TabStacks.MyAgentStack,
+      params: { screen: Screens.ConnectAgent, params: undefined, initial: false },
+    })
+    expect(tree.queryByTestId(id('WhatItRemembersDone'))).toBeNull()
+    spy.mockRestore()
+  })
+
+  test.each([
+    ['refused', 'ConnectedAgents.AddRoomRefused'],
+    ['unreachable', 'ConnectedAgents.AddRoomUnreachable'],
+    ['notAddable', 'ConnectedAgents.AddRoomNotAddable'],
+    ['accessChanged', 'ConnectedAgents.MemoryAccessChanged'],
+    ['settingNo', 'ConnectedAgents.CommunityNo'],
+    ['settingNotStated', 'ConnectedAgents.CommunityNotStated'],
+  ] as const)('%s shows its own line, then only "Done": no "Add to room" and no "Try again"', async (outcome, line) => {
+    mockAdd.mockResolvedValue(outcome)
+    const tree = await openRoomInfo({ addable: [STUDY_BUDDY] })
+    pressAdd(tree)
+    fireEvent.press(tree.getByTestId(id('AgentRoomSheetAdd')))
+    await waitFor(() => tree.getByTestId(id('AgentRoomSheetOutcome')))
+    expect(tree.getByTestId(id('AgentRoomSheetOutcome')).props.children).toBe(line)
+    expect(tree.queryByTestId(id('AgentRoomSheetAdd'))).toBeNull()
+    expect(texts(tree).filter((k) => /TryAgain/.test(k))).toEqual([])
+    expect(tree.queryByTestId(id('WhatItRemembersDone'))).toBeNull()
+    fireEvent.press(tree.getByTestId(id('AgentRoomSheetDone')))
+    expect(tree.queryByTestId(id('AgentRoomSheet'))).toBeNull()
+    // Starting again from the row is a new flow, with "Add to room" back.
+    pressAdd(tree)
+    expect(tree.getByTestId(id('AgentRoomSheetAdd'))).toBeTruthy()
+  })
+
+  test('a throwing add is drawn as unreachable, never as nothing', async () => {
+    mockAdd.mockRejectedValue(new Error('store'))
+    const tree = await openRoomInfo({ addable: [STUDY_BUDDY] })
+    pressAdd(tree)
+    fireEvent.press(tree.getByTestId(id('AgentRoomSheetAdd')))
+    await waitFor(() => tree.getByTestId(id('AgentRoomSheetOutcome')))
+    expect(tree.getByTestId(id('AgentRoomSheetOutcome')).props.children).toBe('ConnectedAgents.AddRoomUnreachable')
+  })
+
+  test("'accessChanged' (a repair; its caller is useAgentActions().restore, from AgentDetails' Restore): See details opens AgentDetails", async () => {
+    mockAdd.mockResolvedValue('accessChanged')
+    const tree = await openRoomInfo({ addable: [STUDY_BUDDY] })
+    pressAdd(tree)
+    fireEvent.press(tree.getByTestId(id('AgentRoomSheetAdd')))
+    await waitFor(() => tree.getByTestId(id('AgentRoomSheetSeeDetails')))
+    fireEvent.press(tree.getByTestId(id('AgentRoomSheetSeeDetails')))
+    expect(navigate()).toHaveBeenCalledWith(Stacks.TabStack, {
+      screen: TabStacks.MyAgentStack,
+      params: {
+        screen: Screens.AgentDetails,
+        params: { agentId: STUDY_BUDDY.agentId, name: STUDY_BUDDY.name },
+        initial: false,
+      },
+    })
+    expect(tree.queryByTestId(id('AgentRoomSheet'))).toBeNull()
+  })
+
+  test('a double press calls add once', async () => {
+    let answer: (o: string) => void = () => undefined
+    mockAdd.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    const tree = await openRoomInfo({ addable: [STUDY_BUDDY] })
+    pressAdd(tree)
+    const add = tree.getByTestId(id('AgentRoomSheetAdd'))
+    act(() => {
+      fireEvent.press(add)
+      fireEvent.press(add)
+    })
+    expect(mockAdd).toHaveBeenCalledTimes(1)
+    await act(async () => answer('added'))
+    expect(mockAdd).toHaveBeenCalledTimes(1)
+  })
+
+  test('"Not now" closes the sheet with nothing sent', async () => {
+    const tree = await openRoomInfo({ addable: [STUDY_BUDDY] })
+    pressAdd(tree)
+    fireEvent.press(tree.getByTestId(id('AgentRoomSheetNotNow')))
+    expect(tree.queryByTestId(id('AgentRoomSheet'))).toBeNull()
+    expect(mockAdd).not.toHaveBeenCalled()
+  })
+
+  test('a row opens What it remembers on that agent', async () => {
+    const spy = withParams()
+    const tree = await openRoomInfo()
+    fireEvent.press(tree.getByTestId(id('AgentRoomRow')))
+    expect(
+      tree.getByText('ConnectedAgents.WhatItRemembersBody {"name":"Notes helper","names":"Education, Healthcare"}')
+    ).toBeTruthy()
+    fireEvent.press(tree.getByTestId(id('WhatItRemembersDone')))
+    expect(tree.queryByTestId(id('WhatItRemembersDone'))).toBeNull()
+    spy.mockRestore()
   })
 })
 
