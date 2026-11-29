@@ -541,11 +541,15 @@ export function keyScopeAllows(keys: VtaAclEntry['keys'], keyId: string): boolea
  * this change would write?"). Order-insensitive on purpose: the VTA reads a listed scope back sorted (`acl/show` 0.3,
  * `acl/list` 0.4, measured on the 0.87.2 lab), not in the order it was written. Repeated ids count once, as
  * `agentAccessWrites` sends them. Only a `listed` scope lists anything; `all` is not a list of these keys.
+ *
+ * False whenever either side is empty: an empty listed list is what a MALFORMED listed scope reads as ({@link keysFrom}),
+ * and nothing is "already listed" against an empty wanted set, which `agentAccessWrites` would refuse to write anyway.
  */
 export function keyScopeListsExactly(keys: VtaAclEntry['keys'], keyIds: readonly string[]): boolean {
   if (keys?.scope !== 'listed') return false
   const held = new Set(keys.keys ?? [])
   const wanted = new Set(keyIds)
+  if (held.size === 0 || wanted.size === 0) return false
   return held.size === wanted.size && [...wanted].every((id) => held.has(id))
 }
 

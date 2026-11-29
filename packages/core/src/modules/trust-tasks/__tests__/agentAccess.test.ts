@@ -413,6 +413,21 @@ describe("an agent's key scope (rule A: a room add lists the persona's signing k
     expect(keyScopeListsExactly(undefined, [PERSONA_KEY])).toBe(false)
   })
 
+  it('an empty set on either side is never "already listed": a malformed listed scope reads as an empty list', async () => {
+    // What a malformed listed scope reads as, off the schema on purpose (as in the malformed-read test above).
+    const vta = client()
+    jest
+      .spyOn(vta, 'task')
+      .mockResolvedValueOnce({ entry: { ...wireEntry(K_A, ['a']), keys: { scope: 'listed' } } } as never)
+    const malformed = (await vta.narrowOrWidenCapabilities({ subject: K_A, keys: 'none' })).keys
+    expect(malformed).toEqual({ scope: 'listed', keys: [] })
+    expect(keyScopeListsExactly(malformed, [])).toBe(false)
+    expect(keyScopeListsExactly(malformed, [PERSONA_KEY])).toBe(false)
+    expect(keyScopeListsExactly({ scope: 'listed', keys: [PERSONA_KEY] }, [])).toBe(false)
+    // control: a well-formed list against the same set is still the set
+    expect(keyScopeListsExactly({ scope: 'listed', keys: [PERSONA_KEY] }, [PERSONA_KEY])).toBe(true)
+  })
+
   it('keyScopeAllows reads a scope as the VTA does; CONTROL: absent or unknown reaches nothing', () => {
     expect(keyScopeAllows({ scope: 'all' }, PERSONA_KEY)).toBe(true)
     expect(keyScopeAllows({ scope: 'none' }, PERSONA_KEY)).toBe(false)
