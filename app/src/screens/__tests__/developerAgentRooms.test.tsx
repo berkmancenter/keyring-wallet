@@ -178,6 +178,7 @@ describe('the "Agents in rooms (P1)" developer row', () => {
     // And turning it off again is what the launch after that applies.
     await act(async () => fireEvent.press(tree.getByTestId(ROOMS_ROW)))
     expect(saved.get(BCLocalStorageKeys.EnableAgentRooms)).toBe(false)
+    mockSetAgentRoomsEnabled.mockClear()
     expect(await nextLaunch()).toEqual({ stored: false, told: false })
   })
 

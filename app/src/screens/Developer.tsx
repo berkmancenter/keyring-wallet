@@ -562,8 +562,8 @@ const Developer: React.FC = () => {
       type: BCDispatchAction.TOGGLE_AGENT_ROOMS,
       payload: [next],
     })
-    // The P1 views read it when they draw; the start-up apply (container-imp.ts) hands the saved choice to bifold on
-    // every launch.
+    // The P1 views will read it once they are mounted behind it; the start-up apply (container-imp.ts) hands the saved
+    // choice to bifold on every launch.
     setAgentRoomsEnabled(next)
     setEnableAgentRooms(next)
   }

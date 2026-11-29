@@ -513,10 +513,11 @@ export class AppContainer implements Container {
       // Before the QR sheet first opens: it offers "Show a code" only while this is on.
       setSharedConnectInviteEnabled(state.developer.enableSharedConnectInvite)
       // Before the first stack mounts: the agent routes, the My Agent tab's first screen and the "My VTA" row read
-      // these once, when their stacks mount. bifold's isHcpEnabled() and isAgentRoomsEnabled() each need agent connect
-      // on too.
+      // these once, when their stacks mount. bifold's isHcpEnabled() needs both on.
       setAgentConnectEnabled(state.developer.enableAgentConnect)
       setHcpEnabled(state.developer.enableHcp)
+      // P1's rooms switch (B3-Z): nothing reads it at mount yet; bifold's isAgentRoomsEnabled() needs agent connect on
+      // too.
       setAgentRoomsEnabled(state.developer.enableAgentRooms)
       // Before the agent's first message is read: an offer or an approver's request that arrives is dropped while off.
       setTrustedApproversEnabled(state.developer.enableTrustedApprovers)
