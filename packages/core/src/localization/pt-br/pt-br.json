@@ -4190,6 +4190,7 @@
     "RemoveGoneUnproven": "O Keyring ainda não consegue mostrar que \"{{name}}\" saiu do seu VTA, então ele fica aqui por enquanto.",
     "KeepNotSaved": "Nada foi enviado, porque este celular não conseguiu salvar o pedido.",
     "KeepNotRecorded": "Seu VTA agora mantém \"{{name}}\" conectado, mas este celular ainda não registrou isso.",
-    "KeepNoCredential": "Ele continua conectado, mas a nova credencial não pôde ser emitida."
+    "KeepNoCredential": "Ele continua conectado, mas a nova credencial não pôde ser emitida.",
+    "WhatItSawNotTold": "Paramos de tentar avisá-lo da revogação, {{time}}"
   }
 }
