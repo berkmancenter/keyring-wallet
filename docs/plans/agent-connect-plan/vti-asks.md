@@ -30,6 +30,7 @@ Fields: **id**; **what we hit**; **evidence** (a path at a named commit, or a me
 | AC-34 | VTI-Q47 |
 | AC-35 | VTI-Q48 |
 | AC-39 | VTI-Q49 |
+| AC-40 | VTI-Q51 |
 | AC-25 | VTI-Q38 |
 | AC-09, AC-10, AC-11 | VTI-Q36 |
 
@@ -336,3 +337,14 @@ Added with plan D51 (§11 Q7(a)): Keyring's introduction to its agent is signed 
 - **Evidence:** `vta-service/src/trust_tasks/acl.rs:627-636` and `vta-sdk/src/protocols/acl_management/entry.rs:340` (the swap answer's entry, with `createdBy`), `vta-service/src/trust_tasks/auth.rs:755-758` (whoami's body), `vta-service/src/operations/acl_v0_3.rs:677` (`auth.require_manage()` in `show`). The same at `vta-service-v0.84.0` (`97fda9813`), `vta-service-v0.87.2` (`6e0ea69ab`, the 0.87.2 that VTI-Fig `bf35b6787` releases) and `origin/main` (`0a749f27f`).
 - **Extension:** `delegatedBy`, or the resolved granter (`delegatedBy`, else `createdBy`), served to the entry itself: for example in `auth/whoami` or the swap answer.
 - **Severity:** P0 works around. On the fallback the entry is written by Keyring, so its granter is `createdBy`. The plugin declares it by hand (`pair --granter-did`, recorded as a fixture deviation, not announced to testers) until it reads the swap answer. Only a delegated entry needs this ask. Registered as VTI-Q49. **Not yet raised** upstream.
+
+## The agent's room reads (2026-11-29)
+
+Added with plan D53: the agent reads the rooms it is in from each room's host directly, within D52's bounds, polling. D53 and its companion, `2026-11-29-al-3.md` finding 1, are recorded in [#1212](https://github.com/berkmancenter/keyring-wallet/pull/1212) on `feat/agent-connect`. Evidence is the pinned VTI clone, read with `git show`.
+
+### AC-40 A delegate can neither watch a room nor read it through the VTA
+
+- **Hit:** the agent must notice its owner's mentions in the rooms it is in. It holds `rooms/keys/present`. `rooms/keys/watch` is refused to a delegate, and `rooms/keys/read` and `rooms/keys/browse` need `roomOpen`, so the agent can neither be told of a new record nor read one through its owner's VTA.
+- **Evidence:** `docs/02-vta/data-rooms.md:2506-2507` (`rooms/keys/watch/0.1`, "refused to a delegate"; `0.2`, "as 0.1"), `:2514-2515` (`browse` and `read`, "`roomOpen` capability") and `:2518` (`present`, "`roomPresent` capability"), at `origin/main` (`0a749f27f`).
+- **Extension:** a room watch, or a read or browse, open to a delegate holding `roomPresent` for the rooms it is present in.
+- **Severity:** P0 works around. The agent lists the room's records from its host itself, polling each room at a fixed, modest interval with a per-room watermark (D53), so a mention is seen up to one interval late. Live watching replaces polling once this is offered. Registered as VTI-Q51. **Not yet raised** upstream.
