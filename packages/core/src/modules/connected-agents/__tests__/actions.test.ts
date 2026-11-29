@@ -404,3 +404,55 @@ describe('helpers', () => {
     expect(heldContexts({ subject: 's', role: 'application', act: { stated: 'none' } })).toEqual([])
   })
 })
+
+describe('listed is not live: an entry the VTA still lists after its own expiry (0.87.2)', () => {
+  const PAST = new Date(FIXTURE_NOW - 60_000).toISOString()
+  // The record says 2.5 hours left; the entry itself has already expired (a drift the record cannot see).
+  const expiredEntry = async (t: ReturnType<typeof setup>) => {
+    const record = agentRecord()
+    await t.connections.put(record)
+    t.vta.put(record.agentDid, [...record.contexts], { expiresAt: PAST }, record.deviceId)
+    return record
+  }
+
+  it('Extend refuses it as expired and sends nothing, so it is not revived', async () => {
+    const t = setup()
+    const record = await expiredEntry(t)
+    expect(await t.actions.extend(record.id)).toEqual({ ok: false, code: 'expired' })
+    expect(t.vta.writes).toEqual([])
+    expect(t.signed).toEqual([])
+  })
+
+  it('widen and narrow refuse it as expired and send nothing', async () => {
+    const t = setup()
+    const record = await expiredEntry(t)
+    expect(await t.actions.widen(record.id, OTHER)).toEqual({ ok: false, code: 'expired' })
+    expect(await t.actions.narrow(record.id, HEALTH)).toEqual({ ok: false, code: 'expired' })
+    expect(t.vta.writes).toEqual([])
+  })
+
+  it('CONTROL: the same actions on an entry with a future expiry, or none, are sent', async () => {
+    const t = setup()
+    await t.ready() // the entry carries the record's future expiresAt
+    expect(await t.actions.widen(agentRecord().id, OTHER)).toEqual({ ok: true })
+    expect(await t.actions.extend(agentRecord().id)).toEqual({ ok: true })
+    const none = setup()
+    await none.connections.put(agentRecord())
+    none.vta.put(agentRecord().agentDid, [...agentRecord().contexts], {}, agentRecord().deviceId)
+    expect(await none.actions.narrow(agentRecord().id, HEALTH)).toEqual({ ok: true })
+  })
+
+  it('Try again does not widen an agent whose record has expired; CONTROL: before its expiry it does', async () => {
+    const record = agentRecord({ memoryContexts: [EDU, HEALTH], pendingContexts: [HEALTH] })
+    const late = setup(record, Date.parse(record.expiresAt as string) + 60_000)
+    await late.connections.put(record)
+    late.vta.put(record.agentDid, [EDU], {}, record.deviceId)
+    expect(await late.actions.retryPending(record.id)).toEqual({ ok: false, code: 'notOffered' })
+    expect(late.vta.writes).toEqual([])
+    const inTime = setup(record)
+    await inTime.connections.put(record)
+    inTime.vta.put(record.agentDid, [EDU], {}, record.deviceId)
+    expect(await inTime.actions.retryPending(record.id)).toEqual({ ok: true })
+    expect(inTime.vta.writes).toHaveLength(1)
+  })
+})
