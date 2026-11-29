@@ -4315,6 +4315,7 @@
     "RemoveGoneUnproven": "Keyring can't show yet that \"{{name}}\" is gone from your VTA, so it stays here for now.",
     "KeepNotSaved": "Nothing was sent, because this phone couldn't save the request.",
     "KeepNotRecorded": "Your VTA now keeps \"{{name}}\" connected, but this phone hasn't recorded that yet.",
-    "KeepNoCredential": "It's kept connected, but its new credential couldn't be issued."
+    "KeepNoCredential": "It's kept connected, but its new credential couldn't be issued.",
+    "WhatItSawNotTold": "Stopped trying to tell it it was revoked, {{time}}"
   }
 }

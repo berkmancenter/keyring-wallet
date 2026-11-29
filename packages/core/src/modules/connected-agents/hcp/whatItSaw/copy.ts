@@ -23,6 +23,7 @@ export type WhatItSawCopyKey =
   | 'WhatItSawConnected'
   | 'WhatItSawRevoked'
   | 'WhatItSawTold'
+  | 'WhatItSawNotTold'
   | 'WhatItSawEmpty'
   | 'WhatItSawUnreachable'
   | 'WhatItSawRefused'
@@ -98,6 +99,15 @@ export const WHAT_IT_SAW_COPY: Record<
     fr: 'Informé de la révocation, {{time}}',
     ptBr: 'Avisado da revogação, {{time}}',
     source: 'companion finding 6, the time PROPOSED',
+  },
+  // Beyond the brief's table: a `revocation.notified` whose outcome is not `delivered` (HCP 6.2.3, 8.2). The VTA
+  // logs one on abandonment too, and "Told it was revoked" would then be untrue. Also in the localization files as
+  // `ConnectedAgents.WhatItSawNotTold`.
+  WhatItSawNotTold: {
+    en: 'Stopped trying to tell it it was revoked, {{time}}',
+    fr: "On a cessé de tenter de l'informer de la révocation, {{time}}",
+    ptBr: 'Paramos de tentar avisá-lo da revogação, {{time}}',
+    source: 'PROPOSED',
   },
   WhatItSawEmpty: {
     en: "It hasn't read anything yet.",
