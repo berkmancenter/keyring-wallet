@@ -4224,6 +4224,7 @@
     "CredentialGiven": "\"{{credential}}\" está guardada na memória \"{{memory}}\".",
     "CredentialGivenClaimsOnly": "\"{{credential}}\" era grande demais para ser guardada com a prova, então só os campos escolhidos estão guardados na memória \"{{memory}}\".",
     "CredentialNotPresentable": "Seu VTA não pode compartilhar esta credencial agora. Ela pode estar revogada ou expirada. Nada foi compartilhado.",
+    "CredentialCannotBeGivenYet": "Esta credencial ainda não pode ser dada. Nada foi compartilhado.",
     "CredentialFormatUnsupported": "Seu VTA não pode compartilhar este tipo de credencial. Nada foi compartilhado.",
     "CredentialClaimNotHeld": "A credencial não tem todos os campos escolhidos. Nada foi compartilhado.",
     "CredentialWouldOverDisclose": "Esta credencial não pode ser compartilhada sem campos que você não escolheu. Nada foi compartilhado.",

@@ -285,6 +285,21 @@ describe('each outcome has its own line', () => {
     expect(onShare).toHaveBeenCalledTimes(1)
   })
 
+  it('malformedRequest (VTI-45, a persona subject): "can\'t be given yet", never "revoked or expired"', async () => {
+    const { tree } = sheet({ result: 'refused', code: 'malformedRequest' })
+    await share(tree)
+    expect(tree.getByText('ConnectedAgents.CredentialCannotBeGivenYet')).toBeTruthy()
+    expect(tree.queryByText('ConnectedAgents.CredentialNotPresentable')).toBeNull()
+    expect(tree.queryByTestId(id('ShareCredentialShare'))).toBeNull()
+  })
+
+  it("control: notPresentable keeps its own line, not VTI-45's", async () => {
+    const { tree } = sheet({ result: 'refused', code: 'notPresentable' })
+    await share(tree)
+    expect(tree.getByText('ConnectedAgents.CredentialNotPresentable')).toBeTruthy()
+    expect(tree.queryByText('ConnectedAgents.CredentialCannotBeGivenYet')).toBeNull()
+  })
+
   it('a refusal stays spent when the sheet is closed and opened again (control: before any share, "Share" is there)', async () => {
     const { tree, props } = view({
       give: jest.fn(async () => ({ result: 'refused' as const, code: 'notFound' as const })),

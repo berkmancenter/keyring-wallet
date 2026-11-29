@@ -204,7 +204,9 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/roomLinks.ts -> agentConnectFlag',
       'modules/trust-tasks/module/triggerLink.ts -> agentConnectFlag',
       'modules/trust-tasks/module/vtiLinks.ts -> agentConnectFlag',
-      // Step 7.23's "Give to an agent" row (U23-a; ruling 1's interim (a)), drawn from a prop only with the P1 switch on.
+      // Step 7.23's "Give to an agent" row (U23-a; ruling 1's interim (a)), drawn from a prop only with the P1 switch on
+      // and a givable card. None is givable today (VTI-45: a persona subject), so it stays absent until VTI-45 is fixed
+      // upstream or ruling 1's option (b) is built.
       'modules/trust-tasks/screens/CommunityCardDetails.tsx -> screens/GiveCredentialPickView',
       'modules/trust-tasks/screens/CommunityPassDetails.tsx -> screens/GiveCredentialPickView',
       'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsProvider',

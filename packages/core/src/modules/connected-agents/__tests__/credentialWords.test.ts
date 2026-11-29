@@ -72,6 +72,7 @@ const RULING_7 = [
   'CredentialChanged',
   'CredentialTooLarge',
   'CredentialNotPresentable',
+  'CredentialCannotBeGivenYet',
 ]
 
 describe('the 7.23 words', () => {

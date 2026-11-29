@@ -36,6 +36,11 @@ export type GiveRefusal =
   | 'claimNotHeld'
   | 'wouldOverDisclose'
   | 'notFound'
+  /**
+   * VTI-45: on vta 0.87.2 the vault's consent check takes only a `did:key` subject, so a persona-subject credential
+   * (every community card today) is refused. Its own line, never `notPresentable`'s "revoked or expired".
+   */
+  | 'malformedRequest'
   | 'tooLarge'
   | 'notActive'
   | 'notBound'
@@ -57,6 +62,7 @@ export const REFUSAL_KEY: Record<GiveRefusal, string> = {
   claimNotHeld: 'ConnectedAgents.CredentialClaimNotHeld',
   wouldOverDisclose: 'ConnectedAgents.CredentialWouldOverDisclose',
   notFound: 'ConnectedAgents.CredentialNotFound',
+  malformedRequest: 'ConnectedAgents.CredentialCannotBeGivenYet',
   tooLarge: 'ConnectedAgents.CredentialTooLarge',
   notActive: 'ConnectedAgents.CredentialAgentNotActive',
   notBound: 'ConnectedAgents.CredentialMemoryNotHeld',

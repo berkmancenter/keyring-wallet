@@ -65,7 +65,9 @@ export const CommunityCardDetails: React.FC<{
   store?: Pick<VtiCommunityStore, 'listMemberships'>
   /**
    * "Give to an agent" (step 7.23, canvas frame 41; ruling 1's interim (a)), from `useGivableCredential(credentialId)`.
-   * Drawn above "Open community" only when given, givable and the P1 switch is on (`GiveToAgentRow`).
+   * Drawn above "Open community" only when given, givable and the P1 switch is on (`GiveToAgentRow`). Today no
+   * community card is givable (its subject is a persona, refused by the vault: VTI-45), so the row stays absent until
+   * VTI-45 is fixed upstream or ruling 1's option (b) is built.
    */
   giveToAgent?: GiveToAgentRowProps
 }> = ({ card, onOpenCommunity, store, giveToAgent }) => {

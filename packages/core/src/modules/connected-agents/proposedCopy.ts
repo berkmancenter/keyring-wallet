@@ -68,6 +68,8 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   CredentialChanged: '7.23 rulings 6 and 7: an item something other than Keyring rewrote (interim (a))',
   CredentialTooLarge: '7.23 ruling 7: too large for a memory even as its claims alone (K23-b, tooLarge)',
   CredentialNotPresentable: '7.23 ruling 7: the VTA cannot present it now (notPresentable)',
+  CredentialCannotBeGivenYet:
+    "7.23 ruling 7: VTI-45's refusal, a subject the vault's consent check cannot take, not a did:key (malformedRequest)",
   CredentialUnreachable: '7.23 ruling 7: the VTA unreachable at the give; offered again (unreachable)',
   CredentialAgentNotActive:
     '7.23 ruling 7: an agent not active (notActive). Not "extend it": §6 offers an expired agent Connect again, not Extend',
@@ -121,6 +123,7 @@ export const CREDENTIAL_COPY_KEYS: readonly string[] = [
   'CredentialGiven',
   'CredentialGivenClaimsOnly',
   'CredentialNotPresentable',
+  'CredentialCannotBeGivenYet',
   'CredentialFormatUnsupported',
   'CredentialClaimNotHeld',
   'CredentialWouldOverDisclose',

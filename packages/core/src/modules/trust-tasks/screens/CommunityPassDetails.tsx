@@ -47,9 +47,10 @@ export interface CommunityPassDetailsProps {
   /** Opened in place: how far below its place here the pass sat in the stack (passGeometry's liftFrom); it lifts from there. */
   liftFrom?: number
   /**
-   * "Give to an agent" (step 7.23, canvas frame 41; ruling 1's interim (a): a card the vault holds and can present),
-   * from `useGivableCredential(credentialId)`. Drawn under the card's rows only when given, givable and the P1 switch is
-   * on (`GiveToAgentRow`).
+   * "Give to an agent" (step 7.23, canvas frame 41; ruling 1's interim (a)), from `useGivableCredential(credentialId)`.
+   * Drawn under the card's rows only when given, givable and the P1 switch is on (`GiveToAgentRow`). Today no
+   * community card is givable (its subject is a persona, refused by the vault: VTI-45), so the row stays absent until
+   * VTI-45 is fixed upstream or ruling 1's option (b) is built.
    */
   giveToAgent?: GiveToAgentRowProps
 }

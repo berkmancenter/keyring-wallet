@@ -4308,6 +4308,7 @@
     "CredentialGiven": "« {{credential}} » est gardée dans la mémoire « {{memory}} ».",
     "CredentialGivenClaimsOnly": "« {{credential}} » était trop volumineuse pour être gardée avec sa preuve : seuls les champs choisis sont gardés dans la mémoire « {{memory}} ».",
     "CredentialNotPresentable": "Votre VTA ne peut pas partager cette attestation pour le moment. Elle est peut-être révoquée ou expirée. Rien n'a été partagé.",
+    "CredentialCannotBeGivenYet": "Cette attestation ne peut pas encore être donnée. Rien n'a été partagé.",
     "CredentialFormatUnsupported": "Votre VTA ne peut pas partager ce type d'attestation. Rien n'a été partagé.",
     "CredentialClaimNotHeld": "L'attestation ne contient pas tous les champs choisis. Rien n'a été partagé.",
     "CredentialWouldOverDisclose": "Cette attestation ne peut pas être partagée sans des champs que vous n'avez pas choisis. Rien n'a été partagé.",

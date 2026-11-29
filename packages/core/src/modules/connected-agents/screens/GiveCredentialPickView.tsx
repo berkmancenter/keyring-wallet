@@ -4,8 +4,12 @@
  *
  * - `GiveToAgentRow`, frame 41: "Give to an agent" on a credential's details, drawn only where the seam's
  *   `useGivableCredential(credentialId)` says `givable`. Under ruling 1's interim (a) only a credential the VTA's vault
- *   holds and can present is givable: today the community cards, so the row sits on the community card screens
- *   (`CommunityPassDetails`, `CommunityCardDetails`), not on the wallet's Credential Details that frame 41 draws.
+ *   holds and can present is givable, and on vta 0.87.2 (K23-0) only one whose subject is a `did:key`: a persona
+ *   subject is refused (VTI-45). Every community card has a persona subject, so **today no community card is
+ *   givable** and the row is never drawn. It sits on the community card screens (`CommunityPassDetails`,
+ *   `CommunityCardDetails`), not on the wallet's Credential Details that frame 41 draws, because those are the cards
+ *   the vault holds; it stays absent there until VTI-45 is fixed upstream or ruling 1's option (b) is built, and
+ *   frame 41's placement waits on ruling 1.
  * - `GiveCredentialPickView`, frame 42: "Give "<credential>" to an agent", the section "Agent" with one row per agent
  *   `useGiveTargets()` offers, then "Keep it in" with the chosen agent's memories and "<agent> can use only the
  *   memories you gave it.", and "Next". An agent with no memory is drawn and cannot be picked, with "<agent> has no
@@ -32,8 +36,11 @@ import { testIdWithKey } from '../../../utils/testable'
 import { isAgentRoomsEnabled } from '../agentRoomsFlag'
 import { AGENT_COLORS, AGENT_ICON } from '../components/agentStyle'
 
-/** `useGivableCredential(credentialId)` (the 7.23 brief, "The seam"). */
-export type GivableCredential = { givable: boolean; reason?: 'notInVault' | 'format' | 'notPresentable' }
+/**
+ * `useGivableCredential(credentialId)` (the 7.23 brief, "The seam"). `subject`: the credential's subject is not a
+ * `did:key` (ruling 1's interim, narrowed by K23-0: VTI-45), so the vault cannot present it.
+ */
+export type GivableCredential = { givable: boolean; reason?: 'notInVault' | 'format' | 'notPresentable' | 'subject' }
 
 /** One agent of `useGiveTargets().agents`: an `active` agent; `pickable` is false when it has no memory. */
 export type GiveTarget = { id: string; name: string; memories: { id: string; name: string }[]; pickable: boolean }

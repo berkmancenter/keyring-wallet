@@ -56,7 +56,7 @@ describe('GiveToAgentRow (frame 41)', () => {
   })
 
   it('is absent when the seam says it is not givable, whatever the reason', () => {
-    for (const reason of ['notInVault', 'format', 'notPresentable'] as const) {
+    for (const reason of ['notInVault', 'format', 'notPresentable', 'subject'] as const) {
       const tree = show(<GiveToAgentRow givable={{ givable: false, reason }} onPress={jest.fn()} />)
       expect([reason, tree.queryByTestId(id('GiveToAnAgent'))]).toEqual([reason, null])
     }
