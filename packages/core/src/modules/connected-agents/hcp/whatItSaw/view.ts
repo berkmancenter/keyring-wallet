@@ -24,7 +24,9 @@ import type { HcpClientSummary } from './summary'
 export type WhatItSawRow =
   | { key: 'WhatItSawRead'; params: { category: HcpCategoryLabel; purpose: HcpPurposeLabel; time: string } }
   | { key: 'WhatItSawReadOther'; params: { category: HcpCategoryLabel; time: string } }
-  | { key: 'WhatItSawConnected' | 'WhatItSawRevoked' | 'WhatItSawTold'; params: { time: string } }
+  | { key: GrantEventKey; params: { time: string } }
+
+type GrantEventKey = 'WhatItSawConnected' | 'WhatItSawRevoked' | 'WhatItSawTold' | 'WhatItSawNotTold'
 
 export type WhatItSawSummaryLine =
   | { key: 'WhatItSawSummary'; params: { n: number; categories: HcpCategoryLabel[]; last: string; until: string } }
@@ -67,10 +69,16 @@ type Failure = 'refused' | 'unreachable' | 'off'
 const failureOf = (failure: HcpCallFailure): Failure =>
   onHcpFailure<Failure>(failure, { refused: () => 'refused', unreachable: () => 'unreachable', off: () => 'off' })
 
-const EVENT_ROWS: Record<string, 'WhatItSawConnected' | 'WhatItSawRevoked' | 'WhatItSawTold'> = {
-  'grant.issued': 'WhatItSawConnected',
-  'grant.revoked': 'WhatItSawRevoked',
-  'revocation.notified': 'WhatItSawTold',
+/**
+ * The row of each grant event. `revocation.notified` is logged on delivery and on abandonment alike (HCP 6.2.3), so
+ * its row depends on `data.outcome` (HCP 8.2): only `delivered` is told. An abandoned notice, one with no outcome,
+ * or one with an outcome this view does not know is not told, so the view never claims a delivery it cannot see.
+ */
+const EVENT_ROWS: Record<string, (event: HcpAuditEvent) => GrantEventKey> = {
+  'grant.issued': () => 'WhatItSawConnected',
+  'grant.revoked': () => 'WhatItSawRevoked',
+  // TODO: WhatItSawNotTold's words are proposed (PROPOSED_COPY, WO-24); not in the plan yet.
+  'revocation.notified': (event) => (event.outcome === 'delivered' ? 'WhatItSawTold' : 'WhatItSawNotTold'),
 }
 
 /**
@@ -90,7 +98,7 @@ function rowsOf(event: HcpAuditEvent): WhatItSawRow[] {
     })
   }
   const key = Object.prototype.hasOwnProperty.call(EVENT_ROWS, event.eventType)
-    ? EVENT_ROWS[event.eventType]
+    ? EVENT_ROWS[event.eventType](event)
     : undefined
   return key ? [{ key, params: { time } }] : []
 }
