@@ -122,6 +122,24 @@ describe('hcpAnswersView', () => {
       loadHcpAnswersView(store, { connectionId: CLIENT_VID, name: NAME, operatorId: OPERATOR })
     ).resolves.toEqual(hcpAnswersView('off', NAME))
   })
+
+  it('loadHcpAnswersView after an unanswered Off: off, disabled, locked, and unconfirmed', async () => {
+    let fail = false
+    const { deps, store } = setup((payload, n) => (fail ? new Error('timeout') : validAnswer(payload, n)))
+    await changeHcpAnswers(deps, target(true))
+    fail = true
+    await changeHcpAnswers(deps, target(false))
+    await expect(
+      loadHcpAnswersView(store, { connectionId: CLIENT_VID, name: NAME, operatorId: OPERATOR })
+    ).resolves.toEqual({
+      state: 'offForGood',
+      row: { key: 'AnswersRow' },
+      value: { key: 'AnswersValueOff' },
+      switch: { on: false, enabled: false },
+      help: { key: 'AnswersLocked' },
+      unconfirmed: { turn: 'off', message: { key: 'AnswersUnreachable' } },
+    })
+  })
 })
 
 describe('changeHcpAnswers', () => {
@@ -182,6 +200,30 @@ describe('changeHcpAnswers', () => {
     })
     await expect(store.get(CLIENT_VID)).resolves.toBeUndefined()
     await expect(store.listIntents()).resolves.toEqual([])
+  })
+
+  it('a refused Off leaves the switch on and enabled, the turn-off confirmation still offered, nothing recorded', async () => {
+    const { deps, store, sent } = setup((payload, n) =>
+      n === 2 ? refusal('permissionDenied') : validAnswer(payload, n)
+    )
+    await changeHcpAnswers(deps, target(true))
+    await expect(changeHcpAnswers(deps, target(false))).resolves.toEqual({
+      ok: false,
+      refused: 'permissionDenied',
+      view: hcpAnswersView('on', NAME),
+      message: { key: 'AnswersRefused' },
+    })
+    await expect(store.listIntents()).resolves.toEqual([])
+    await expect(store.get(CLIENT_VID)).resolves.toMatchObject({ state: 'on' })
+    const after = await loadHcpAnswersView(store, { connectionId: CLIENT_VID, name: NAME, operatorId: OPERATOR })
+    expect(after).toEqual(hcpAnswersView('on', NAME))
+    // The Off asked again is sent, and only then is the switch off for good.
+    await expect(changeHcpAnswers(deps, target(false))).resolves.toEqual({
+      ok: true,
+      view: hcpAnswersView('offForGood', NAME),
+      sent: true,
+    })
+    expect(sent.map((p) => p.effect)).toEqual(['permit', 'deny', 'deny'])
   })
 
   it('an unreachable VTA records nothing but keeps the intent: a failed Off reads off for good, unconfirmed', async () => {

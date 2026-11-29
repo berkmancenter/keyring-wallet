@@ -13,7 +13,15 @@
 # Build a binary from a checkout of OpenVTC/verifiable-trust-infrastructure at the commit under test:
 #   cargo build --locked -p vta-service        # default features; the binary is target/debug/vta
 #
-# Environment: LAB_DIR (default ~/vti-stack/agent-connect-lab), LAB_VTA_PORT (8161).
+# Environment: LAB_DIR (default ~/vti-stack/agent-connect-lab), LAB_VTA_PORT (8161), LAB_VTA_MEDIATOR_DID (unset).
+#
+# A DECLARED FIXTURE DEVIATION, opt-in: with LAB_VTA_MEDIATOR_DID set (the lab mediator's did:peer, from
+# `lab/mediator.sh status`), the VTA is set up with `[messaging] kind = "existing"` pointing at that mediator, so its
+# DID document advertises DIDComm through it, as a Farm VTA's does through its mediator. Upstream's local recipe has
+# no mediator; this is the one difference, and only when the variable is set. It exists for agent connect 7.12's
+# plugin rows, whose pairing refuses a VTA that advertises no DIDComm mediator. Unset, the VTA is exactly as before.
+# The mediator has to be the lab-patched build (lab/mediator.sh's header, `mediator-allow-private.diff`): upstream's
+# refuses to authenticate a localhost did:webvh. The 16 VTA cases (vta-run.mjs) are recorded without a mediator.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -40,6 +48,11 @@ up)
   stop
   export VTA_ALLOW_PRIVATE_ENDPOINTS=1 RUST_MIN_STACK=33554432
   admin=$(node "$here/admin-key.mjs" "$dir/admin-seed.hex")
+  if [ -n "${LAB_VTA_MEDIATOR_DID:-}" ]; then
+    messaging=$(printf '[messaging]\nkind = "existing"\ndid  = "%s"' "$LAB_VTA_MEDIATOR_DID")
+  else
+    messaging=$(printf '[messaging]\nkind = "skip"')
+  fi
   cat > "$dir/setup.toml" <<RECIPE
 config_path      = "$dir/config.toml"
 data_dir         = "$dir/data"
@@ -61,8 +74,7 @@ format = "text"
 [secrets]
 backend = "plaintext"
 
-[messaging]
-kind = "skip"
+$messaging
 
 [vta_did]
 kind = "create_webvh"

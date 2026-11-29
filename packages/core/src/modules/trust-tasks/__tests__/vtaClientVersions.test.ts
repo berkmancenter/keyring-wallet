@@ -148,6 +148,33 @@ describe('reporting the version in use', () => {
   })
 })
 
+describe('listAclChecked: the access list and whether it is only part of it', () => {
+  // Only the cases that hold whether or not listAclChecked follows a cursor (#1163 into main makes it page): a truncated
+  // page that names no cursor is partial either way, and a whole list is not. A page with a cursor is #1163's to test.
+  it('says partial for a truncated page with no cursor; CONTROL: a whole list is not partial', async () => {
+    const entries = [{ subject: PHONE, role: 'admin' }]
+    for (const [answer, partial] of [
+      [{ entries, truncated: true }, true],
+      [{ entries, truncated: false }, false],
+      [{ entries }, false],
+    ] as const) {
+      const { vta } = agentServing(V01, () => answer)
+      await expect(vta.listAclChecked()).resolves.toEqual({ entries, partial })
+      // listAcl answers the same entries, as before.
+      await expect(vta.listAcl()).resolves.toEqual(entries)
+    }
+  })
+
+  it('says partial for a nextCursor that repeats on every page, whether it reads page 1 or follows the cursor', async () => {
+    // Page 1 alone is partial; a reader that follows the cursor sees it again and stops, partial too (#1163).
+    const entries = [{ subject: PHONE, role: 'admin' }]
+    const { vta } = agentServing(V01, () => ({ entries, nextCursor: 'again' }))
+    const listed = await vta.listAclChecked()
+    expect(listed.partial).toBe(true)
+    expect(listed.entries).toEqual(expect.arrayContaining(entries))
+  })
+})
+
 describe('the access list, against an agent that serves only 0.1 (v0.52.0 to 0d3f268e)', () => {
   it('asks list in 0.4, then 0.3, 0.2 and 0.1, and asks 0.1 straight away the next time', async () => {
     const { vta, sent } = agentServing(V01, () => ({ entries: [{ subject: PHONE, role: 'admin' }], truncated: false }))
