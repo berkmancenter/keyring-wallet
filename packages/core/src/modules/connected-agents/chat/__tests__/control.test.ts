@@ -14,6 +14,8 @@ import { ed25519 } from '@noble/curves/ed25519.js'
 import { memoryGenericRecords } from '../../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
 import { parseChatEvent } from '../../../chat/chatEvent'
 import type { ChatEventRecord } from '../../../chat/records/ChatEventRecord'
+import { setAgentConnectEnabled } from '../../agentConnectFlag'
+import { setAgentRoomsEnabled } from '../../agentRoomsFlag'
 import type { RevokeDeps } from '../../revoke'
 import { AgentConnectionStore } from '../../store'
 import { agentRecord, FIXTURE_NOW } from '../../testing/fixtures'
@@ -975,6 +977,29 @@ describe("Keyring's credential-removed line (7.23 K23-d, ruling 5's interim)", (
   const TEXT =
     'Keyring: "Degree" was revoked, so it has been removed from the memory "Education". Stop using what it said.'
   const lineKey = (item: typeof ITEM) => `credential-removed|${item.memoryId}|${item.itemKey}`
+  // P1's (7.23): the repair resends the line only with the switch on; on here, off in the case that says so.
+  beforeEach(() => {
+    setAgentConnectEnabled(true)
+    setAgentRoomsEnabled(true)
+  })
+  afterEach(() => {
+    setAgentRoomsEnabled(false)
+    setAgentConnectEnabled(false)
+  })
+
+  it('with the P1 switch off the repair leaves the line unsent, and sends it once the switch is on', async () => {
+    const t = await lineSetup()
+    t.answerWith(async () => ({ result: 'unreachable', reason: 'transport' }))
+    await t.control.sendCredentialRemoved(t.record.id, TEXT, ITEM)
+    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
+    setAgentRoomsEnabled(false)
+    expect(await t.control.resendPending()).toEqual({ sent: [], pending: [], dropped: [] })
+    expect(t.sent).toHaveLength(1)
+    // control: the switch on, the same repair sends it.
+    setAgentRoomsEnabled(true)
+    expect((await t.control.resendPending()).sent).toEqual([`${t.record.id} ${ENVELOPE_TYPE.chat}`])
+    expect(t.sent).toHaveLength(2)
+  })
 
   /** The chat module's events, in memory: where the phone keeps the line. */
   function fakeLines() {

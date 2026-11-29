@@ -82,6 +82,7 @@ import { newEventId } from '../../chat/eventId'
 import { ChatEventRecord } from '../../chat/records/ChatEventRecord'
 import { verifyDocumentProof } from '../../trust-tasks/documentProof'
 import { deleteKeyed, getKeyed, listKeyed, putKeyed, withKeyLock } from '../../trust-tasks/module/keyedRecords'
+import { isAgentRoomsEnabled } from '../agentRoomsFlag'
 import type { AgentConnectionStore } from '../store'
 import type { AgentConnection } from '../types'
 import { type VdcProblem, type VdcProofVerifier, verifyVdcPair } from '../vdc'
@@ -812,9 +813,12 @@ export class AgentControl {
         // A room offer goes again as it was intended: the same offer, so the same envelope id, stamped afresh.
         else if (base === BASE.roomOffer && intent.roomId)
           result = await this.sendRoomOffer(intent.agentId, intent.payload as RoomOffer)
-        // Keyring's line goes again as it was intended: the same document, the same event id.
-        else if (base === BASE.chat && intent.lineKey) result = await this.resendLine(intent)
-        else continue
+        // Keyring's line goes again as it was intended: the same document, the same event id. P1's (7.23), so only
+        // with its switch on; off, the intent is left as it is for a later repair.
+        else if (base === BASE.chat && intent.lineKey) {
+          if (!isAgentRoomsEnabled()) continue
+          result = await this.resendLine(intent)
+        } else continue
       } catch (error) {
         this.deps.agent.config.logger.info(`${LOG_PREFIX} resending ${label} failed: ${(error as Error)?.message}`)
         outcome.pending.push(label)
