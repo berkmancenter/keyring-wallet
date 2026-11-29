@@ -521,15 +521,32 @@ export interface VtaAclEntry {
 }
 
 /**
- * Whether a key scope lets its entry reach key `keyId`, as the VTA reads it (`KeyScope::allows`, vta-service
+ * Whether a key scope lets key `keyId` through, as the VTA reads it (`KeyScope::allows`, vta-service
  * `operations/keys/gates.rs` at VTI bf35b6787): `all` every key, `none` none, `listed` exactly the ids it names. A scope
- * absent or unknown allows nothing: this says what an entry is known to reach, never what it might. The key scope only
- * narrows: a key outside the entry's contexts stays unreachable whatever this answers.
+ * absent or unknown allows nothing.
+ *
+ * **Not proof that the agent can sign with it.** The key scope only narrows the entry's contexts: the VTA accepts an
+ * update listing a key outside them, and then refuses every signature with it (measured on the 0.87.2 lab, d3,
+ * 2026-11-28: `updateListingAKeyOutsideItsContexts: ok`, `aListedKeyOutsideItsContexts: permissionDenied`). Reach needs
+ * this AND the key's context in the entry's `act`; an accepted listed write proves neither.
  */
 export function keyScopeAllows(keys: VtaAclEntry['keys'], keyId: string): boolean {
   if (keys?.scope === 'all') return true
   if (keys?.scope === 'listed') return (keys.keys ?? []).includes(keyId)
   return false
+}
+
+/**
+ * Whether a key scope lists exactly `keyIds`, as a set: the keep-or-write question ("does the entry already list what
+ * this change would write?"). Order-insensitive on purpose: the VTA reads a listed scope back sorted (`acl/show` 0.3,
+ * `acl/list` 0.4, measured on the 0.87.2 lab), not in the order it was written. Repeated ids count once, as
+ * `agentAccessWrites` sends them. Only a `listed` scope lists anything; `all` is not a list of these keys.
+ */
+export function keyScopeListsExactly(keys: VtaAclEntry['keys'], keyIds: readonly string[]): boolean {
+  if (keys?.scope !== 'listed') return false
+  const held = new Set(keys.keys ?? [])
+  const wanted = new Set(keyIds)
+  return held.size === wanted.size && [...wanted].every((id) => held.has(id))
 }
 
 /** Where an entry's capability narrowing travels in the 0.1 shape, the VTA's own extension member. */

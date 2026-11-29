@@ -21,6 +21,7 @@ import {
   agentAccessWrites,
   agentGrantPayload,
   keyScopeAllows,
+  keyScopeListsExactly,
   pageContinuation,
 } from '../module/VtaClient'
 import { VtiRefusal } from '../module/vtiAgent'
@@ -384,6 +385,32 @@ describe("an agent's key scope (rule A: a room add lists the persona's signing k
       expect(entry.keys).toEqual({ scope: 'listed', keys: [] })
       expect(keyScopeAllows(entry.keys, PERSONA_KEY)).toBe(false)
     }
+  })
+
+  it('two keys written in one order are read back sorted, as the VTA answers, and still read as the set written', async () => {
+    // The double answers as acl/show 0.3 and acl/list 0.4 do on the 0.87.2 lab: the listed ids sorted.
+    const written = [PERSONA_KEY, OTHER_KEY].sort().reverse()
+    const { vta, sent } = withVta((_type, payload) => {
+      const keys = (payload.keys as { keys: string[] }).keys
+      return listing({ scope: 'listed', keys: [...keys].sort() })
+    })
+    const entry = await vta.narrowOrWidenCapabilities({ subject: K_A, keys: written })
+    expect((sent[0].payload.keys as { keys: string[] }).keys).toEqual(written)
+    // The answer's order is not the written order: an array comparison would call this a different set.
+    expect(entry.keys?.keys).not.toEqual(written)
+    expect(keyScopeListsExactly(entry.keys, written)).toBe(true)
+    for (const id of written) expect(keyScopeAllows(entry.keys, id)).toBe(true)
+  })
+
+  it('keyScopeListsExactly is a set comparison; CONTROL: one key more, one fewer, or another scope is not the set', () => {
+    const both = { scope: 'listed', keys: [OTHER_KEY, PERSONA_KEY] }
+    expect(keyScopeListsExactly(both, [PERSONA_KEY, OTHER_KEY])).toBe(true)
+    expect(keyScopeListsExactly(both, [PERSONA_KEY, OTHER_KEY, PERSONA_KEY])).toBe(true)
+    expect(keyScopeListsExactly(both, [PERSONA_KEY])).toBe(false)
+    expect(keyScopeListsExactly({ scope: 'listed', keys: [PERSONA_KEY] }, [PERSONA_KEY, OTHER_KEY])).toBe(false)
+    expect(keyScopeListsExactly({ scope: 'all' }, [PERSONA_KEY])).toBe(false)
+    expect(keyScopeListsExactly({ scope: 'none' }, [])).toBe(false)
+    expect(keyScopeListsExactly(undefined, [PERSONA_KEY])).toBe(false)
   })
 
   it('keyScopeAllows reads a scope as the VTA does; CONTROL: absent or unknown reaches nothing', () => {
