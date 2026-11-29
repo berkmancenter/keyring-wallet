@@ -140,6 +140,11 @@ export const PHONE_SENDS: readonly string[] = [
   'device/wipe/0.2',
   'vault/credentials/get/0.1',
   'vault/credentials/get/0.2',
+  // Agent connect's give (step 7.23, K23-a): the phone presents to its agent and writes the copy to the agent's memory.
+  'vault/credentials/present/0.1',
+  'vta/memory/put/0.3',
+  'vta/memory/get/0.2',
+  'vta/memory/delete/0.3',
   'vault/credentials/query/0.1',
   'vault/credentials/receive/0.1',
   'vault/list/0.1',

@@ -240,6 +240,17 @@ export const VTA_TASK = {
   vaultUpsert04: 'https://trusttasks.org/spec/vault/upsert/0.4',
   vaultSignTrustTask: 'https://trusttasks.org/spec/vault/sign-trust-task/0.1',
   vaultSignTrustTask02: 'https://trusttasks.org/spec/vault/sign-trust-task/0.2',
+  // Agent connect's credentials (plan §7.23, §3.15 "Task versions the memory work uses"): the highest version the
+  // pinned VTA (vta 0.87.2, `bf35b6787`) serves of each, and only that one. A VTA that refuses one `unsupportedVersion`
+  // has refused it: nothing steps down to an older version (the brief's K23-a).
+  /** `vta/memory/put/0.3`: `{ contextId, key, value, expectedVersion?, purpose?, ext? }`, answered with the item's `version`. */
+  memoryPut03: 'https://trusttasks.org/spec/vta/memory/put/0.3',
+  /** `vta/memory/get/0.2`: `{ contextId, keys, purpose?, includeDeleted? }`, answered `{ items, missing, deferred? }`. */
+  memoryGet02: 'https://trusttasks.org/spec/vta/memory/get/0.2',
+  /** `vta/memory/delete/0.3`: `{ contextId, key, expectedVersion?, purpose?, ext? }`. */
+  memoryDelete03: 'https://trusttasks.org/spec/vta/memory/delete/0.3',
+  /** `vault/credentials/present/0.1`: makes its own consent record (`present_to_audience`), answered `{ presentation, disclosed }`. */
+  credentialsPresent01: 'https://trusttasks.org/spec/vault/credentials/present/0.1',
 } as const
 
 /**
@@ -292,6 +303,36 @@ export const VTA_TASK_VERSIONS = {
   // one or the other, never both (VTA_TASK.vtaDidsList01). Each is asked in its own payload (VtaClient.listDids).
   didsList: [VTA_TASK.vtaDidsList01, VTA_TASK.didsList],
 } as const
+
+/** A `vta/memory/put/0.3` request as `VtaClient.memoryPut` sends it: no `purpose` (the brief's K23-a). */
+export interface VtaMemoryPut {
+  contextId: string
+  key: string
+  /** UTF-8 text, at most 65,536 bytes as the VTA measures it. */
+  value: string
+  expectedVersion?: number
+}
+
+/** One live memory item as `vta/memory/get/0.2` answers it. */
+export interface VtaMemoryItem {
+  value: string
+  version: number
+}
+
+/** A `vault/credentials/present/0.1` request: `claims` 1 to 64 names, `purpose` 1 to 256 characters. */
+export interface VtaPresentRequest {
+  id: string
+  audience: string
+  nonce: string
+  claims: readonly string[]
+  purpose: string
+}
+
+/** `present`'s answer: the presentation, carried unchanged, and the claim names it discloses (never their values). */
+export interface VtaPresentation {
+  presentation: string | Record<string, unknown>
+  disclosed: string[]
+}
 
 /** The `type` of the DIDComm message a sealed vault secret travels in (vta-sdk didcomm_session.rs:567-570; informational). */
 export const VAULT_SECRET_MESSAGE_TYPE = 'https://trusttasks.org/spec/vault/_shared/0.1/vault-secret'
@@ -3002,6 +3043,101 @@ export class VtaClient {
     return this.task<VtaContext>(VTA_TASK.contextsCreate, { id, name }, undefined, {}, undefined, {
       waitForConsent: false,
     })
+  }
+
+  // Agent connect's credentials (plan §7.23, the brief's K23-a). Each of the four is sent by this phone about its own
+  // VTA, so one an approval rule holds is refused at once, as held (`consentPendingOf`), never waited on, as
+  // `createContext` is: the give flow answers that `heldForApproval` and keeps its intent (K23-c's mapping), rather
+  // than block a screen on an approval that may be this phone's own (approvalRules.ts, PHONE_SENDS). A
+  // refusal reaches the caller as the `VtiRefusal` the VTA sent, its code (`vault/credentials/present:wouldOverDisclose`,
+  // `vta/memory/put:valueTooLarge`, ...) and `details` unchanged, so the give flow maps it; nothing here turns one
+  // refusal into another or into a generic failure. Each is sent at the one version the pinned VTA serves: a VTA
+  // answering `unsupportedVersion` has refused it, and nothing steps down.
+
+  /**
+   * Write one memory item with `vta/memory/put/0.3`. No `expectedVersion` writes the key only if it is absent or
+   * deleted; with one, only over that version (`versionConflict` otherwise).
+   *
+   * Names no `purpose` (decided in the brief's K23-a): the owner's administrator writes, a purpose binds reads by the
+   * agent's entry (§3.3), and a write naming one would record a use that did not happen.
+   */
+  async memoryPut(item: VtaMemoryPut): Promise<{ version: number }> {
+    const payload: Record<string, unknown> = { contextId: item.contextId, key: item.key, value: item.value }
+    if (item.expectedVersion !== undefined) payload.expectedVersion = item.expectedVersion
+    // version-pinned: §3.15 names vta/memory/put/0.3, the highest the pinned VTA serves
+    const answer = await this.task<{ version?: unknown }>(VTA_TASK.memoryPut03, payload, undefined, {}, undefined, {
+      waitForConsent: false,
+    })
+    if (typeof answer?.version !== 'number')
+      throw new Error(`${LOG_PREFIX} ${VTA_TASK.memoryPut03} answered no version`)
+    return { version: answer.version }
+  }
+
+  /**
+   * Read one memory item with `vta/memory/get/0.2` (one key in `keys`; `includeDeleted` is never sent, so the VTA
+   * lists a deleted item as missing, and an item it returns marked `deleted` anyway is not taken as live). `undefined`
+   * when the VTA lists the key as missing; an answer that neither returns a live item nor lists the key as missing (a
+   * `deferred` key, which the VTA did not read) throws, since "absent" would let a caller write over an item it never
+   * saw.
+   */
+  async memoryGet(item: { contextId: string; key: string }): Promise<VtaMemoryItem | undefined> {
+    const answer = await this.task<{ items?: unknown; missing?: unknown }>(
+      // version-pinned: §3.15 names vta/memory/get/0.2, the highest the pinned VTA serves
+      VTA_TASK.memoryGet02,
+      { contextId: item.contextId, keys: [item.key] },
+      undefined,
+      {},
+      undefined,
+      { waitForConsent: false }
+    )
+    const items = Array.isArray(answer?.items) ? (answer.items as Record<string, unknown>[]) : []
+    const found = items.find((i) => i?.key === item.key && i.deleted !== true)
+    if (found) {
+      if (typeof found.value !== 'string' || typeof found.version !== 'number')
+        throw new Error(`${LOG_PREFIX} ${VTA_TASK.memoryGet02} answered an item with no value or version`)
+      return { value: found.value, version: found.version }
+    }
+    if (Array.isArray(answer?.missing) && answer.missing.includes(item.key)) return undefined
+    throw new Error(`${LOG_PREFIX} ${VTA_TASK.memoryGet02} neither returned the key nor listed it as missing`)
+  }
+
+  /** Delete one memory item with `vta/memory/delete/0.3`. */
+  async memoryDelete(item: { contextId: string; key: string }): Promise<void> {
+    // version-pinned: §3.15 names vta/memory/delete/0.3, the highest the pinned VTA serves
+    await this.task(VTA_TASK.memoryDelete03, { contextId: item.contextId, key: item.key }, undefined, {}, undefined, {
+      waitForConsent: false,
+    })
+  }
+
+  /**
+   * Present one vault credential with `vault/credentials/present/0.1`, which makes the consent record itself (the
+   * brief's fact 1), so no separate consent call is made. `purpose` is kept in that record and never sent to the
+   * verifier. On vta 0.87.2 only a credential whose subject is a `did:key` the VTA holds presents; a persona subject
+   * is refused `malformedRequest` (VTI-45), and that refusal reaches the caller as sent.
+   */
+  async presentCredential(request: VtaPresentRequest): Promise<VtaPresentation> {
+    const answer = await this.task<{ presentation?: unknown; disclosed?: unknown }>(
+      // version-pinned: §7.23 names vault/credentials/present/0.1, the one version the pinned VTA serves
+      VTA_TASK.credentialsPresent01,
+      {
+        id: request.id,
+        audience: request.audience,
+        nonce: request.nonce,
+        claims: [...request.claims],
+        purpose: request.purpose,
+      },
+      undefined,
+      {},
+      undefined,
+      { waitForConsent: false }
+    )
+    const { presentation, disclosed } = answer ?? {}
+    const isPresentation =
+      typeof presentation === 'string' ||
+      (typeof presentation === 'object' && presentation !== null && !Array.isArray(presentation))
+    if (!isPresentation || !Array.isArray(disclosed) || !disclosed.every((d) => typeof d === 'string'))
+      throw new Error(`${LOG_PREFIX} ${VTA_TASK.credentialsPresent01} answered no presentation or disclosed names`)
+    return { presentation: presentation as VtaPresentation['presentation'], disclosed: disclosed as string[] }
   }
 
   /**

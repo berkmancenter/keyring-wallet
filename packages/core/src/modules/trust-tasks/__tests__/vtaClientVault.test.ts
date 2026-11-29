@@ -261,3 +261,174 @@ describe("the sign-in's port onto VtaClient", () => {
     await expect(vtaSignInPort(vta, { platform: 'ios' }).register(ext)).resolves.toBe('alreadyRegistered')
   })
 })
+
+// Agent connect's credentials (plan §7.23, the brief's K23-a). The fake answers as the lab measured on vta 0.87.2,
+// `bf35b6787` (the brief's K23-0 results): a `did:key` subject the VTA holds presents, disclosing `givenName` and
+// `memberOf`; a persona subject is refused `malformedRequest` at the consent proof check (VTI-45); naming one claim of a
+// Data Integrity credential is `wouldOverDisclose { undisclosed: ['memberOf'] }`.
+describe("agent connect's credential calls", () => {
+  const AGENT = 'did:key:z6MkAgent'
+  const vaultCredentials: Record<string, { subject: string; claims: string[] }> = {
+    'urn:uuid:held': { subject: 'did:key:z6MkHeldByTheVta', claims: ['givenName', 'memberOf'] },
+    'urn:uuid:persona-card': { subject: 'did:webvh:persona.example', claims: ['givenName', 'memberOf'] },
+  }
+  const PRESENT = 'vault/credentials/present'
+
+  /** `vault/credentials/present/0.1` as the lab measured it. */
+  function labPresent(payload: Record<string, unknown>) {
+    const credential = vaultCredentials[payload.id as string]
+    if (!credential) throw new VtiRefusal(`${PRESENT}:notFound`, 'no such credential')
+    if (!credential.subject.startsWith('did:key:'))
+      throw new VtiRefusal(`${PRESENT}:malformedRequest`, 'consent dataSubject not a did:key')
+    const named = payload.claims as string[]
+    const notHeld = named.filter((c) => !credential.claims.includes(c))
+    if (notHeld.length) throw new VtiRefusal(`${PRESENT}:claimNotHeld`, 'claims not held', { claims: notHeld })
+    const undisclosed = credential.claims.filter((c) => !named.includes(c))
+    if (undisclosed.length) throw new VtiRefusal(`${PRESENT}:wouldOverDisclose`, 'would disclose more', { undisclosed })
+    return {
+      presentation: { type: ['VerifiablePresentation'], proof: { domain: payload.audience, nonce: payload.nonce } },
+      disclosed: [...credential.claims],
+    }
+  }
+
+  /** A VTA serving only the tasks in `answers`; any other is refused `unsupportedVersion`. */
+  function fakeVta(answers: Record<string, (payload: Record<string, unknown>) => unknown>) {
+    const vta = client()
+    const task = jest.spyOn(vta, 'task').mockImplementation((async (type: string, payload: Record<string, unknown>) => {
+      const answer = answers[type]
+      if (!answer) throw new VtiRefusal('unsupportedVersion', `${type} is not served`)
+      return answer(payload)
+    }) as never)
+    return { vta, task }
+  }
+
+  const present = { id: 'urn:uuid:held', audience: AGENT, nonce: 'bm9uY2U', purpose: 'For booking travel' }
+  const both = ['givenName', 'memberOf']
+
+  it('sends each call at its pinned URI with its exact payload, never waiting for consent', async () => {
+    const { vta, task } = fakeVta({
+      [VTA_TASK.memoryPut03]: () => ({ contextId: 'keyring-memory-a', key: 'credential/x', version: 4 }),
+      [VTA_TASK.memoryGet02]: () => ({ items: [{ key: 'credential/x', value: 'text', version: 4, deleted: false }] }),
+      [VTA_TASK.memoryDelete03]: () => ({ key: 'credential/x' }),
+      [VTA_TASK.credentialsPresent01]: labPresent,
+    })
+    const item = { contextId: 'keyring-memory-a', key: 'credential/x' }
+    await expect(vta.memoryPut({ ...item, value: 'text' })).resolves.toEqual({ version: 4 })
+    await vta.memoryPut({ ...item, value: 'text 2', expectedVersion: 4 })
+    await expect(vta.memoryGet(item)).resolves.toEqual({ value: 'text', version: 4 })
+    await vta.memoryDelete(item)
+    await expect(vta.presentCredential({ ...present, claims: both })).resolves.toEqual({
+      presentation: { type: ['VerifiablePresentation'], proof: { domain: AGENT, nonce: 'bm9uY2U' } },
+      disclosed: both,
+    })
+    // the pinned URI: each written out here, not read from VTA_TASK, so a changed constant is caught
+    expect(task.mock.calls.map((c) => [c[0], c[1]])).toEqual([
+      ['https://trusttasks.org/spec/vta/memory/put/0.3', { ...item, value: 'text' }],
+      ['https://trusttasks.org/spec/vta/memory/put/0.3', { ...item, value: 'text 2', expectedVersion: 4 }],
+      ['https://trusttasks.org/spec/vta/memory/get/0.2', { contextId: 'keyring-memory-a', keys: ['credential/x'] }],
+      ['https://trusttasks.org/spec/vta/memory/delete/0.3', item],
+      [
+        'https://trusttasks.org/spec/vault/credentials/present/0.1',
+        { id: 'urn:uuid:held', audience: AGENT, nonce: 'bm9uY2U', claims: both, purpose: 'For booking travel' },
+      ],
+    ])
+    // No call waits for a consent hold: each is refused at once, as held.
+    expect(task.mock.calls.map((c) => (c[5] as { waitForConsent?: boolean } | undefined)?.waitForConsent)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+    ])
+  })
+
+  it('takes a VTA that answers only unsupportedVersion as a refusal, never a step down to an older version', async () => {
+    const { vta, task } = fakeVta({})
+    const unsupported = { code: 'unsupportedVersion' }
+    await expect(vta.memoryPut({ contextId: 'c', key: 'k', value: 'v' })).rejects.toMatchObject(unsupported)
+    await expect(vta.memoryGet({ contextId: 'c', key: 'k' })).rejects.toMatchObject(unsupported)
+    await expect(vta.memoryDelete({ contextId: 'c', key: 'k' })).rejects.toMatchObject(unsupported)
+    await expect(vta.presentCredential({ ...present, claims: both })).rejects.toMatchObject(unsupported)
+    // One call each, at the pinned version: nothing was asked again at an older one.
+    expect(task.mock.calls.map((c) => c[0])).toEqual([
+      VTA_TASK.memoryPut03,
+      VTA_TASK.memoryGet02,
+      VTA_TASK.memoryDelete03,
+      VTA_TASK.credentialsPresent01,
+    ])
+  })
+
+  it('control: a VTA serving the pinned versions answers them', async () => {
+    const { vta } = fakeVta({
+      [VTA_TASK.memoryPut03]: () => ({ version: 1 }),
+      [VTA_TASK.memoryGet02]: () => ({ items: [{ key: 'k', value: 'v', version: 1 }], missing: [] }),
+      [VTA_TASK.memoryDelete03]: () => ({ key: 'k' }),
+      [VTA_TASK.credentialsPresent01]: labPresent,
+    })
+    await expect(vta.memoryPut({ contextId: 'c', key: 'k', value: 'v' })).resolves.toEqual({ version: 1 })
+    await expect(vta.memoryGet({ contextId: 'c', key: 'k' })).resolves.toEqual({ value: 'v', version: 1 })
+    await expect(vta.memoryDelete({ contextId: 'c', key: 'k' })).resolves.toBeUndefined()
+    await expect(vta.presentCredential({ ...present, claims: both })).resolves.toMatchObject({ disclosed: both })
+  })
+
+  it('keeps wouldOverDisclose with its code and details.undisclosed, as the lab measured naming one claim', async () => {
+    const { vta } = fakeVta({ [VTA_TASK.credentialsPresent01]: labPresent })
+    const refused = vta.presentCredential({ ...present, claims: ['givenName'] })
+    await expect(refused).rejects.toBeInstanceOf(VtiRefusal)
+    await expect(refused).rejects.toMatchObject({
+      code: `${PRESENT}:wouldOverDisclose`,
+      details: { undisclosed: ['memberOf'] },
+    })
+  })
+
+  it('control: claimNotHeld keeps its own code and details.claims', async () => {
+    const { vta } = fakeVta({ [VTA_TASK.credentialsPresent01]: labPresent })
+    await expect(vta.presentCredential({ ...present, claims: [...both, 'age'] })).rejects.toMatchObject({
+      code: `${PRESENT}:claimNotHeld`,
+      details: { claims: ['age'] },
+    })
+  })
+
+  it('keeps a persona subject refused as the lab measured it: malformedRequest (VTI-45)', async () => {
+    const { vta } = fakeVta({ [VTA_TASK.credentialsPresent01]: labPresent })
+    await expect(
+      vta.presentCredential({ ...present, id: 'urn:uuid:persona-card', claims: both })
+    ).rejects.toMatchObject({ code: `${PRESENT}:malformedRequest`, message: 'consent dataSubject not a did:key' })
+  })
+
+  it('control: a notFound from present stays notFound, never read as claimNotHeld', async () => {
+    const { vta } = fakeVta({ [VTA_TASK.credentialsPresent01]: labPresent })
+    const refused = vta.presentCredential({ ...present, id: 'urn:uuid:not-in-the-vault', claims: ['givenName'] })
+    await expect(refused).rejects.toMatchObject({ code: `${PRESENT}:notFound` })
+    await expect(refused).rejects.not.toMatchObject({ code: `${PRESENT}:claimNotHeld` })
+  })
+
+  it('keeps a valueTooLarge refusal from put as sent', async () => {
+    const tooLarge = new VtiRefusal('vta/memory/put:valueTooLarge', 'too large', { maxBytes: 65536 })
+    const { vta } = fakeVta({
+      [VTA_TASK.memoryPut03]: () => {
+        throw tooLarge
+      },
+    })
+    await expect(vta.memoryPut({ contextId: 'c', key: 'k', value: 'v' })).rejects.toBe(tooLarge)
+  })
+
+  it('answers a key the VTA lists as missing as undefined', async () => {
+    const { vta } = fakeVta({ [VTA_TASK.memoryGet02]: () => ({ items: [], missing: ['credential/x'] }) })
+    await expect(vta.memoryGet({ contextId: 'c', key: 'credential/x' })).resolves.toBeUndefined()
+  })
+
+  it('control: a key neither returned nor listed missing (deferred) throws, never read as absent', async () => {
+    const { vta } = fakeVta({ [VTA_TASK.memoryGet02]: () => ({ items: [], missing: [], deferred: ['credential/x'] }) })
+    await expect(vta.memoryGet({ contextId: 'c', key: 'credential/x' })).rejects.toThrow(/neither returned/)
+  })
+
+  it('refuses a present answer with no presentation, and a put answer with no version', async () => {
+    const { vta } = fakeVta({
+      [VTA_TASK.credentialsPresent01]: () => ({ disclosed: ['givenName'] }),
+      [VTA_TASK.memoryPut03]: () => ({ key: 'k' }),
+    })
+    await expect(vta.presentCredential({ ...present, claims: ['givenName'] })).rejects.toThrow(/no presentation/)
+    await expect(vta.memoryPut({ contextId: 'c', key: 'k', value: 'v' })).rejects.toThrow(/no version/)
+  })
+})
