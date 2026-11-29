@@ -19,6 +19,7 @@ import {
   useHcpNotice,
   type HcpRevokeDeps,
 } from '../revoke'
+import { hcpStatus } from '../status'
 import { HcpConnectionStore } from '../store'
 import { HCP_DISCLOSURES_SUMMARY, HCP_GRANTS_REVOKE, type HcpConnection } from '../types'
 import { HcpOffError, type HcpVtaPort } from '../vtaPort'
@@ -162,6 +163,25 @@ describe('revokeHcpGrant', () => {
       message: { key: 'RevokeRefused', params: { name: 'My notes agent' } },
     })
     expect(await store.get(CLIENT_VID)).toEqual(connection())
+  })
+
+  // C7, an expired grant: revokeHcpGrant does not look at expiresAt, so an expired grant not yet revoked is still sent
+  // grants/revoke (a VTA refusal is the refusal path above), and then reads Revoked, Telling, not Expired. Its control
+  // is the revoke of a grant still connected, above.
+  it('an expired grant not yet revoked is revoked: grants/revoke is sent, and it then reads revoked, telling', async () => {
+    const expired = connection({ approvedAt: iso(REVOKED_AT - 5 * HOUR), expiresAt: iso(REVOKED_AT - HOUR) })
+    const { deps, store, task } = await setup(expired)
+    expect(hcpStatus(expired, new Date(REVOKED_AT))).toEqual({ key: 'StatusExpired' })
+    const result = await revokeHcpGrant(deps, CLIENT_VID)
+    expect(task).toHaveBeenCalledTimes(1)
+    expect(task.mock.calls[0]).toEqual([HCP_GRANTS_REVOKE, { grantId: GRANT }])
+    const after: HcpConnection = { ...expired, revokedAt: iso(REVOKED_AT), notice: { state: 'telling' } }
+    expect(result).toEqual({ ok: true, connection: after })
+    expect(await store.get(CLIENT_VID)).toEqual(after)
+    expect(hcpStatus(after, new Date(REVOKED_AT))).toEqual({
+      key: 'StatusRevoked',
+      notice: { key: 'RevokeTelling', params: { name: 'My notes agent' } },
+    })
   })
 
   it('sends nothing for a record already revoked, or no record', async () => {
@@ -360,6 +380,31 @@ describe('pollHcpNotice: the summary read by our grant', () => {
       },
     ])
     expect((await noticeAfter(value))?.notice).toEqual({ state: 'notTold', usableUntil: iso(REVOKED_AT + 15 * MINUTE) })
+  })
+
+  // C7, an expired grant: unlike abandoned, a delivery after our revoke is ours whatever status the grant is listed with.
+  // Its control is "abandoned while our grant is listed active or expired is not ours: telling", above.
+  it('delivered after our revoke while our grant is listed expired: told at that time', async () => {
+    const value = summary([
+      {
+        notification: 'delivered',
+        usableUntil: iso(REVOKED_AT + 4 * SECOND),
+        grants: [{ grantId: GRANT, status: 'expired' }],
+      },
+    ])
+    // A 4-hour grant that expired an hour before the revoke, so the VTA lists it expired.
+    const expiredThenRevoked = connection({
+      approvedAt: iso(REVOKED_AT - 5 * HOUR),
+      expiresAt: iso(REVOKED_AT - HOUR),
+      revokedAt: iso(REVOKED_AT),
+      notice: { state: 'telling' },
+    })
+    const after = await noticeAfter(value, expiredThenRevoked)
+    expect(after?.notice).toEqual({ state: 'told', at: iso(REVOKED_AT + 4 * SECOND) })
+    expect(after && hcpStatus(after, new Date(at))).toEqual({
+      key: 'StatusRevoked',
+      notice: { key: 'RevokeTold', params: { name: 'My notes agent', time: iso(REVOKED_AT + 4 * SECOND) } },
+    })
   })
 
   it('a refusal or an unreachable VTA is no answer, not nothing disclosed: telling', async () => {
