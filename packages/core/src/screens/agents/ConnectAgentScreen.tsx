@@ -115,7 +115,7 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) =
   const guard = useConnectGuard()
   const openMyVta = useOpenMyVta()
   const { memories, loading: memoriesLoading, create } = useMemories()
-  const { personas, loading: personasLoading } = usePersonaList()
+  const { personas, loading: personasLoading, failed: personasFailed, refresh: readPersonasAgain } = usePersonaList()
   // A scanned code the pairing cannot take, and the digits typed (kept under a wrong number, §6).
   const [refused, setRefused] = useState<ConnectEnd | undefined>()
   const [typed, setTyped] = useState('')
@@ -191,12 +191,23 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) =
           // Held at "checking" while the personas are read; read to the end with none, the connect cannot start (an agent
           // acts for a persona), so the form says so and where to get one instead of "checking" for good (the 7.11 walk,
           // companion 2026-11-28-al-2, finding 8).
-          guard={guard === 'ok' ? (personasLoading ? 'checking' : personas.length === 0 ? 'noPersona' : 'ok') : guard}
+          guard={
+            guard === 'ok'
+              ? personasLoading
+                ? 'checking'
+                : personasFailed
+                  ? 'personasUnread'
+                  : personas.length === 0
+                    ? 'noPersona'
+                    : 'ok'
+              : guard
+          }
           memories={memoriesLoading ? undefined : memories}
           onCreateMemory={pickerCreate(create)}
           onContinue={onContinue}
           onClose={back}
           onOpenMyVta={openMyVta}
+          onCheckAgain={() => void readPersonasAgain()}
         />
       )
     case 'awaitingScan':
