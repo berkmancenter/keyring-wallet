@@ -227,7 +227,7 @@ export function connectedAgentsServices(
     task: memory.task,
     store: connections,
   }
-  // Step 7.28's "Keep it connected" (fb-4): built, and offered only once `KEEP_CONNECTED_MEASURED` is true. Its intent
+  // Step 7.28's "Keep it connected" (fb-4): offered now that `KEEP_CONNECTED_MEASURED` is true (measured at 0.87.2). Its intent
   // is written under `keyring/keep-connected` before the update is sent, and the reconcile settles any it left.
   const keepIntents = new KeepConnectedIntentStore(agent)
   const keepPorts: KeepConnectedPorts = { clock, access, task: ownTask, vdcSign, connections, intents: keepIntents }

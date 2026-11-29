@@ -780,7 +780,7 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
     expect(Object.keys(services)).not.toContain('keepConnected')
   })
 
-  it('Keep it connected is not offered while it is unmeasured, nor for an agent with no record', async () => {
+  it('Keep it connected is offered for an agent its record allows; CONTROL: not for no record, nor an expired one', async () => {
     const record = agentRecord()
     const a = agent()
     await new AgentConnectionStore(a).put(record)
@@ -791,8 +791,11 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
       async () => [],
       () => FIXTURE_NOW
     )
-    expect(await services.keepConnectedOffered(record.id)).toBe(false)
+    expect(await services.keepConnectedOffered(record.id)).toBe(true)
     expect(await services.keepConnectedOffered('did:key:z6MkNoSuchAgent')).toBe(false)
+    const expired = agentRecord({ id: 'did:key:z6MkExpired', expiresAt: new Date(FIXTURE_NOW - 60_000).toISOString() })
+    await new AgentConnectionStore(a).put(expired)
+    expect(await services.keepConnectedOffered(expired.id)).toBe(false)
   })
 })
 
