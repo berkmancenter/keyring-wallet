@@ -20,6 +20,9 @@ on:
     # requires them for PRs into main. "edited" covers the retarget to main after the PR below merges, so the two
     # required framework checks report on the new base.
     types: [opened, synchronize, reopened, labeled, edited]
+  # The merge queue (feat/agent-connect, 2026-11-28): "Framework tests" and "Type check (ratchet)" are required there,
+  # so they report on the queue's commit too, with no path filter. The tests select against the queue's base.
+  merge_group:
   push:
     branches: [main]
     paths:
@@ -168,7 +171,7 @@ jobs:
   test-part:
     runs-on: ubuntu-22.04
     name: Framework tests part ${{ matrix.part }}/4
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     strategy:
       fail-fast: false
       matrix:
@@ -190,9 +193,11 @@ jobs:
       - name: Select tests
         id: plan
         env:
-          BASE_REF: ${{ github.base_ref }}
+          # A pull request selects against its base branch; a merge queue entry against the commit it is queued onto,
+          # so what it adds to the queue is what is tested.
+          BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
           PR_CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
-        run: node scripts/ci/select-tests.mjs plan --base "origin/${BASE_REF}" --out "$RUNNER_TEMP/test-plan.json"
+        run: node scripts/ci/select-tests.mjs plan --base "${BASE}" --out "$RUNNER_TEMP/test-plan.json"
 
       - name: Restore dependencies
         if: steps.plan.outputs.work == 'true'
@@ -245,7 +250,7 @@ jobs:
     runs-on: ubuntu-22.04
     name: Framework tests
     needs: test-part
-    if: always() && github.event_name == 'pull_request'
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     outputs:
       scope: ${{ needs.test-part.outputs.scope }}
     steps:
@@ -260,7 +265,7 @@ jobs:
   scope:
     name: Framework tests scope · ${{ needs.test.outputs.scope || 'unknown' }}
     needs: test
-    if: always() && github.event_name == 'pull_request'
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-22.04
     steps:
       - name: Scope
