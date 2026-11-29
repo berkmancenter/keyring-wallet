@@ -77,6 +77,7 @@ const failureOf = (failure: HcpCallFailure): Failure =>
 const EVENT_ROWS: Record<string, (event: HcpAuditEvent) => GrantEventKey> = {
   'grant.issued': () => 'WhatItSawConnected',
   'grant.revoked': () => 'WhatItSawRevoked',
+  // TODO: WhatItSawNotTold's words are proposed (PROPOSED_COPY, WO-24); not in the plan yet.
   'revocation.notified': (event) => (event.outcome === 'delivered' ? 'WhatItSawTold' : 'WhatItSawNotTold'),
 }
 
