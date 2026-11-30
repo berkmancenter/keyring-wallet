@@ -9,7 +9,8 @@
  *   DRY=1 node e2e/lab-agent-connect/run.mjs     print every step, with its commands and environment; run none
  *
  * The settings are in lab.config.json; the environment overrides only LAB_HOME, LAB_VTA_BIN, LAB_MEDIATOR_SRC,
- * LAB_VTA_PUBLIC_URL, LAB_MEDIATOR_PUBLIC_URL, LAB_AVD, GATE_HOME, LAB_KEEP and DRY (lib/config.mjs).
+ * LAB_VTA_PUBLIC_URL, LAB_MEDIATOR_PUBLIC_URL, LAB_AVD, LAB_PLUGIN_SRC, LAB_APK, LAB_APP_ID, LAB_APP_COMMIT, GATE_HOME,
+ * LAB_KEEP and DRY (lib/config.mjs).
  * Exit 0 when every step that ran passed; 1 when one failed or a check refused; 2 on a usage error.
  */
 import { spawnSync } from "node:child_process";
@@ -21,6 +22,8 @@ import { fileURLToPath } from "node:url";
 
 import { configProblems, resolveSettings } from "./lib/config.mjs";
 import { emulatorProblems, farmProblems, publicUrlProblems } from "./lib/guards.mjs";
+import { pairSteps } from "./lib/leg.mjs";
+import { effects } from "./lib/legRun.mjs";
 import { releaseLock, takeLock } from "./lib/lock.mjs";
 import { mediatorPinProblems, missingTools, vtaPinProblems } from "./lib/pins.mjs";
 import { DRY_CONTEXT, commandsOf, describeStep, planRun } from "./lib/plan.mjs";
@@ -48,8 +51,8 @@ if (problems.length) {
 }
 const s = resolveSettings(config, process.env, homedir());
 
-/** The leg's own steps, from the later parts. Each is `{ id, title, phase: "leg", build(ctx) | run(ctx), skip? }`. */
-const leg = [];
+/** The leg's own steps (lib/leg.mjs): part 2, pairing. */
+const leg = [...pairSteps(s, repo)];
 
 const plan = planRun(s, repo, leg);
 const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
@@ -139,7 +142,10 @@ let lockHeld = false;
 const results = [];
 const ctx = { runDir, settings: s };
 
-/** Run one command, its output to the log; resolve to its stdout, or throw with its exit and last lines. */
+/**
+ * Run one command, its output to the log; resolve to `{ stdout, status }`, or throw with its exit and last lines. An
+ * exit the command lists in `allowExit` is returned, not thrown (a driver's "waits" exit).
+ */
 function runCmd(c) {
   const env = { ...process.env, ...(c.env ?? {}) };
   log(`$ ${c.cmd} ${c.args.join(" ")}`);
@@ -147,11 +153,11 @@ function runCmd(c) {
   if (r.stdout) appendFileSync(logFile, r.stdout);
   if (r.stderr) appendFileSync(logFile, r.stderr);
   if (r.error) throw new Error(`${c.cmd}: ${r.error.message}`);
-  if (r.status !== 0) {
+  if (r.status !== 0 && !(c.allowExit ?? []).includes(r.status)) {
     const tail = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim().split("\n").slice(-3).join(" | ");
     throw new Error(`${c.cmd} exited ${r.status}: ${tail}`);
   }
-  return r.stdout ?? "";
+  return { stdout: r.stdout ?? "", status: r.status };
 }
 
 /** Run one step; record `ok`, `skipped: <why>` or `failed: <why>`. */
@@ -175,17 +181,17 @@ async function runStep(st) {
     const why = st.skip?.(ctx);
     if (why) return done(`skipped: ${why}`);
     if (st.skipWhenExists && existsSync(st.skipWhenExists)) return done(`skipped: ${st.skipWhenExists} exists`);
-    if (st.run) {
-      const r = await st.run(ctx, { log, runCmd });
-      return r?.skipped ? done(`skipped: ${r.skipped}`, r.extra) : done("ok", r?.extra);
+    const farm = farmProblems(commandsOf([st], ctx), s.farm);
+    if (farm.length) return done(`failed: ${farm.join("; ")}`);
+    if (st.effect) {
+      const r = await effects[st.effect](st, ctx, { log, runCmd, settings: s, repo });
+      return r?.skipped ? done(`skipped: ${r.skipped}`) : done("ok");
     }
     const built = st.build(ctx);
-    const farm = farmProblems(built.cmds.map((c) => ({ id: st.id, ...c })), s.farm);
-    if (farm.length) return done(`failed: ${farm.join("; ")}`);
-    let out = "";
-    for (const c of built.cmds) out = runCmd(c);
-    built.capture?.(out, ctx);
-    return done("ok");
+    let last = { stdout: "", status: 0 };
+    for (const c of built.cmds) last = runCmd(c);
+    const r = built.capture?.(last.stdout, ctx, last.status);
+    return r?.skipped ? done(`skipped: ${r.skipped}`) : done("ok");
   } catch (err) {
     return done(`failed: ${String(err?.message ?? err).split("\n")[0]}`);
   }

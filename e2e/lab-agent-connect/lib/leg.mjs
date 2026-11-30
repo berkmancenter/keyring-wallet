@@ -1,0 +1,124 @@
+/**
+ * The leg's own steps, run on the lab once it is up (plan.mjs's `leg` phase), as data: part 2, pairing.
+ *
+ * A step that needs more than commands in order names an `effect` that run.mjs takes from legRun.mjs (the link step
+ * grants the phone's key while its driver waits). Everything here is pure, so a DRY run prints it and the tests read
+ * it: the inputs the leg needs, the drivers' environment, and how a driver's result line is read.
+ *
+ * @module e2e/lab-agent-connect/lib/leg
+ */
+import { join } from "node:path";
+
+import { phoneReachProblems } from "./guards.mjs";
+
+/** Why the phone's steps cannot run: no Test build to install, or no https host for the phone to reach the lab at. */
+export function phoneInputProblems(s, exists) {
+  const out = [];
+  if (!s.app.apk) out.push("LAB_APK is not set: the Test build (KEYRING_AGENT_CONNECT_BUILD=1) to install on the emulator");
+  else if (!exists(s.app.apk)) out.push(`no Test build at LAB_APK=${s.app.apk}`);
+  return [...out, ...phoneReachProblems(s)];
+}
+
+/** Why the plugin checkout cannot be used: at another commit than the pin. A missing checkout is cloned instead. */
+export function pluginPinProblems(pin, { exists, commit }) {
+  if (!exists) return [];
+  return commit === pin.commit ? [] : [`the plugin checkout ${pin.src} is at ${commit || "no commit"}, not the pin ${pin.commit}: it is never moved here`];
+}
+
+/** The environment every e2e driver gets on the lab: the lab's own emulator, Appium ports and run directory. */
+export function driverEnv(s, ctx) {
+  return {
+    PLATFORM: "android",
+    ANDROID_UDID: s.emulator.serial,
+    ANDROID_SERIAL: s.emulator.serial,
+    ANDROID_AVD: s.emulator.avd,
+    ...(s.app.apk ? { ANDROID_APK: s.app.apk } : {}),
+    ...(s.app.appId ? { E2E_APP_ID: s.app.appId } : {}),
+    APPIUM_PORT: String(s.appium.port),
+    ANDROID_SYSTEM_PORT: String(s.appium.systemPort),
+    E2E_RUN_DIR: ctx.runDir,
+    E2E_RELEASE: "1",
+    OWNER_PIN: s.emulator.pin,
+  };
+}
+
+/** The last `<tag> <json>` line a driver printed, parsed, or null. */
+export function resultLine(tag, out) {
+  const lines = String(out ?? "").split("\n").filter((l) => l.startsWith(`${tag} `));
+  if (!lines.length) return null;
+  return JSON.parse(lines[lines.length - 1].slice(tag.length + 1));
+}
+
+/** The pairing's steps. */
+export function pairSteps(s, repo) {
+  const e2e = join(repo, "e2e");
+  return [
+    {
+      id: "phone-inputs",
+      title: "the phone's inputs: a Test build to install (LAB_APK), and the lab at two https hosts",
+      phase: "leg",
+      effect: "phoneInputs",
+    },
+    {
+      id: "e2e-packages",
+      title: "the e2e harness's packages (npm ci in e2e/, once)",
+      phase: "leg",
+      build: () => ({ cmds: [{ cmd: "npm", args: ["ci", "--no-audit", "--no-fund"], cwd: e2e }] }),
+      skipWhenExists: join(e2e, "node_modules"),
+    },
+    {
+      id: "plugin-checkout",
+      title: `the plugin from Keyring's fork at the pin: ${s.plugin.repository} at ${s.plugin.commit.slice(0, 9)} in ${s.plugin.src} (cloned when absent, never moved)`,
+      phase: "leg",
+      effect: "pluginCheckout",
+      cmds: [
+        { cmd: "git", args: ["clone", "--no-checkout", s.plugin.url, s.plugin.src] },
+        { cmd: "git", args: ["-C", s.plugin.src, "checkout", "--detach", s.plugin.commit] },
+      ],
+    },
+    {
+      id: "plugin-build",
+      title: "the plugin's binary, built at the pin (cargo is a no-op when it is current)",
+      phase: "leg",
+      build: () => ({ cmds: [{ cmd: "cargo", args: ["build", "--locked", "--bin", "vta-agent-memory"], cwd: s.plugin.src, timeoutMin: 60 }] }),
+    },
+    {
+      id: "link-phone",
+      title: "install, onboard and link the phone to the lab VTA by its address (prep-link-lab-vta.mjs); the lab owner's grant for its key by ref-25's administrator",
+      phase: "leg",
+      effect: "linkPhone",
+      cmds: [{ cmd: "node", args: [join(e2e, "prep-link-lab-vta.mjs")], cwd: e2e }],
+      env: (ctx) => ({ ...driverEnv(s, ctx), VTA_DID: ctx.vtaDid, GRANT_DIR: join(ctx.runDir, "grant"), E2E_KEEP_APP: "1" }),
+    },
+    {
+      id: "pair",
+      title: `pair through "Connect an agent": the plugin's pair CLI at the pin, the link pasted, the number typed when asked, Approve with fingerprint ${s.emulator.fingerprint}`,
+      phase: "leg",
+      build: (ctx) => ({
+        cmds: [
+          {
+            cmd: "node",
+            args: [join(e2e, "run-agent-connect-pair.mjs")],
+            cwd: e2e,
+            env: {
+              ...driverEnv(s, ctx),
+              E2E_KEEP_STATE: "1",
+              VTA_DID: ctx.vtaDid,
+              PAIR_BIN: s.plugin.bin,
+              PAIR_HOME: join(ctx.runDir, "plugin-home"),
+              FINGER: String(s.emulator.fingerprint),
+              AGENT_NAME: s.pairing.agentName,
+            },
+            allowExit: [3],
+            timeoutMin: 20,
+          },
+        ],
+        capture: (out, c, status) => {
+          c.pair = resultLine("LAB-PAIR", out) ?? { outcome: "failed", error: "no LAB-PAIR line" };
+          if (status === 3) return { skipped: c.pair.why ?? "waits on the local lab community" };
+          return undefined;
+        },
+      }),
+    },
+  ];
+}

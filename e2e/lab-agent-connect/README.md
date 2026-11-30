@@ -31,7 +31,12 @@ Test build on the emulator.
 | up | `vta-up` | `lab/vta.sh up <pinned binary> <pinned commit>`, advertising that mediator; its status is held to the pins |
 | up | `emulator-up` | `scripts/emu.sh start <the lab's AVD> --port 5590`, with the lab's own emu.sh state directory |
 | up | `emulator-ready` | the keyguard unlocked with the AVD's PIN, the screen kept on, the lab's ports reversed to the emulator |
-| leg | (parts 2 to 4) | the pairing, the walk and the P1 hook |
+| leg | `phone-inputs` | a Test build to install (`LAB_APK`) and both https hosts (below) |
+| leg | `e2e-packages` | `npm ci` in `e2e/`, once |
+| leg | `plugin-checkout`, `plugin-build` | the plugin from Keyring's fork at the pinned commit, cloned when absent and built with `cargo build --locked` |
+| leg | `link-phone` | install, onboard and link the phone to the lab VTA by its address; the lab owner's grant for its key |
+| leg | `pair` | "Connect an agent" in the app and the plugin's `pair` in a terminal (below) |
+| leg | (parts 3 and 4) | the walk and the P1 hook |
 | down | `emulator-down`, `vta-down`, `mediator-down` | always, in reverse, even after a failure (unless `LAB_KEEP=1`) |
 
 A run writes `run.json` (every step's outcome: `ok`, `skipped: <why>` or `failed: <why>`) and `lab.log` (every
@@ -60,6 +65,42 @@ The mediator is ref-25's unpatched build. Its private-hosts patch (`lab/mediator
 when the VTA's DID is at a public host, which a phone needs anyway (below).
 
 A pin moves only in a commit that says why, with the new build's sha256 measured.
+
+## Pairing
+
+`e2e/run-agent-connect-pair.mjs` pairs the way a person does (plan §3.2), on the installed and linked Test build:
+
+1. **In the app:** My Agent → "Connect an agent" → a name → Continue, to the scanner.
+2. **In a terminal:** the plugin's own `vta-agent-memory pair --vta-did <the lab VTA>`, built from Keyring's fork at the
+   commit `lab.config.json` pins (the one `scripts/openvtc/PINS.json` pins as `vta-agent-memory-agent-connect`), in a
+   home of its own under the run directory. On a machine with no plugin config, its normal command asks for the VTA's
+   DID again, and the driver types it, as a person would. No other flag is passed.
+3. **The link:** read from the terminal and pasted into "Paste the link instead". The emulator has no camera on the
+   terminal.
+4. **The number:** when the phone asks for it, the driver reads the number the terminal printed and types it into the
+   number field. When the phone asks and the terminal shows none, the driver stops: it never guesses and never fills it
+   in. At the pinned commit the plugin pairs by the plan's P0 fallback, because no VTA serves `auth/oob` (vta 0.87.2
+   included). So there is no number, the phone goes straight to Approve, and the run records that.
+5. **Approve:** the driver taps Approve and touches the emulator's fingerprint at the system's prompt
+   (`adb emu finger touch 1`, then `remove`), as the e2e gate's sign-in leg does. Once the phone shows Connected, the
+   terminal prints "Approved".
+
+**The hard line.** Nothing in the product is changed to make this run: no variable, build flag, Developer switch or
+plugin option skips or pre-fills the number or skips the biometric. The only switch turned on is the one that shows
+agent connect at all, as the walk turns it on. A test holds the leg's commands and the driver to that.
+**A physical phone stays an attended run:** the driver refuses any device that is not an emulator.
+
+**The link's grant** (not the pairing's) is a declared lab deviation, as in companion 2026-11-28-al-2: the phone links
+the lab VTA by its address and shows a temporary key. ref-25's administrator then grants that key at the lab VTA's
+loopback URL (`lib/grant.mjs`, the entry ref-25's K23-0 case gives Keyring). The agent's own entry is made by the
+phone, at Approve.
+
+**A pairing can wait on the community.** Connecting needs a persona, and a phone gets one only by joining a community
+(companion 2026-11-28-al-2, finding 8). Until Keyring's local lab community is online, "Connect an agent" shows "no
+persona", and the `pair` step is recorded as **skipped: waits on the local lab community**, not as passed or failed.
+
+The driver writes `pair-result.json` (the outcome, whether a number was asked and typed, the fingerprint touches, the
+agent's DID) and `pair-terminal.txt` (everything the terminal printed) to the run directory.
 
 ## Public hosts
 
@@ -113,4 +154,10 @@ ref-25's default lab (`~/vti-stack/agent-connect-lab`, ports 8161, 7061, 6391).
 | `lib/lock.mjs` | The gate's run lock: the rule (pure) and taking it (effects injected) |
 | `lib/pins.mjs` | What is on disk against the pins (pure) |
 | `lib/plan.mjs` | The steps as data, and how a DRY run prints them (pure) |
+| `lib/leg.mjs` | The leg's steps: the pairing's inputs, the drivers' environment, the result lines (pure) |
+| `lib/legRun.mjs` | The effects the leg's steps name: the plugin checkout, the link with its grant |
+| `lib/pairOutput.mjs` | The plugin's terminal read as a person reads it, and the number rule (pure) |
+| `lib/fingerprint.mjs` | The emulator's fingerprint, the gate's way (pure) |
+| `lib/grant.mjs` | The lab owner's grant for the phone's link key (the entry pure; the call through ref-25's client) |
+| `../run-agent-connect-pair.mjs` | The pairing driver: the app and the terminal |
 | `lib/*.test.mjs` | `node --test`, built-ins only: CI's e2e step runs them with no install |

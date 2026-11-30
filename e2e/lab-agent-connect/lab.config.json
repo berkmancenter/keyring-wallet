@@ -26,7 +26,26 @@
       "sha256": "c6492c18bfb6c2a69bb75c77cee52f98a53ee3ecee9b59d57a2f1cced63dbe59",
       "recordedIn": "tsp-reference/ref-25-agent-pairing/fixtures/recorded-open.json",
       "mode": "open"
+    },
+    "plugin": {
+      "what": "The agent connect plugin's pair CLI, from Keyring's fork of vta-agent-memory: the commit scripts/openvtc/PINS.json pins as vta-agent-memory-agent-connect",
+      "repository": "albertoleon7794/vta-agent-memory",
+      "url": "https://github.com/albertoleon7794/vta-agent-memory.git",
+      "branch": "integration/agent-connect",
+      "version": "0.8.2",
+      "commit": "4057a5a9fe039e82c48141af453c266a490d675c",
+      "profile": "debug",
+      "build": "cargo build --locked --bin vta-agent-memory, in a checkout at the commit above (run.mjs does it, under the lock)",
+      "source": "plugin-src",
+      "binary": "target/debug/vta-agent-memory"
     }
+  },
+  "appium": {
+    "port": 4790,
+    "systemPort": 8290
+  },
+  "pairing": {
+    "agentName": "Lab agent"
   },
   "ports": {
     "vta": 8171,

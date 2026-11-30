@@ -30,7 +30,10 @@ export function configProblems(config) {
   };
   pin("vta", ["version", "commit", "binary", "sha256"]);
   pin("mediator", ["version", "commit", "source", "binary", "setupBinary", "sha256", "mode"]);
-  if (config?.pins?.mediator?.mode && !["open", "mailbox", "deny"].includes(config.pins.mediator.mode))
+  pin("plugin", ["url", "commit", "source", "binary"]);
+  if (!Number.isInteger(config?.appium?.port) || !Number.isInteger(config?.appium?.systemPort))
+    out.push("appium.port and appium.systemPort are port numbers");
+  if (config?.pins?.mediator?.mode &&!["open", "mailbox", "deny"].includes(config.pins.mediator.mode))
     out.push("pins.mediator.mode is not one of open, mailbox, deny (lab/mediator.sh's modes)");
   for (const k of ["vta", "mediator", "redis"])
     if (!Number.isInteger(config?.ports?.[k])) out.push(`ports.${k} is not a port number`);
@@ -49,6 +52,8 @@ export function configProblems(config) {
  * - LAB_VTA_BIN, LAB_MEDIATOR_SRC: the pinned prebuilt VTA binary, and the built mediator checkout;
  * - LAB_VTA_PUBLIC_URL, LAB_MEDIATOR_PUBLIC_URL: the https hosts a phone's release build reaches them at;
  * - LAB_AVD: another AVD of the lab's own (never a gate's: guards.mjs);
+ * - LAB_PLUGIN_SRC: the plugin checkout (default: the config's, under the lab home; cloned there at the pin if absent);
+ * - LAB_APK, LAB_APP_ID, LAB_APP_COMMIT: the Test build to install, its bundle id when not the default, and its commit;
  * - GATE_HOME: where the gate's run lock lives (the gate's own variable);
  * - LAB_KEEP=1: leave the lab running at the end;
  * - DRY=1: print every step, run none.
@@ -58,6 +63,8 @@ export function resolveSettings(config, env, home) {
   const v = config.pins.vta;
   const m = config.pins.mediator;
   const mediatorSrc = expandPath(env.LAB_MEDIATOR_SRC || m.source, home, labHome);
+  const pl = config.pins.plugin;
+  const pluginSrc = expandPath(env.LAB_PLUGIN_SRC || pl.source, home, labHome);
   return {
     dry: env.DRY === "1",
     keep: env.LAB_KEEP === "1",
@@ -78,6 +85,10 @@ export function resolveSettings(config, env, home) {
       redisPort: config.ports.redis,
       publicUrl: env.LAB_MEDIATOR_PUBLIC_URL || "",
     },
+    plugin: { ...pl, src: pluginSrc, bin: join(pluginSrc, pl.binary) },
+    app: { apk: env.LAB_APK || "", appId: env.LAB_APP_ID || "", commit: env.LAB_APP_COMMIT || "" },
+    appium: { ...config.appium },
+    pairing: { ...config.pairing },
     emulator: {
       ...config.emulator,
       avd: env.LAB_AVD || config.emulator.avd,

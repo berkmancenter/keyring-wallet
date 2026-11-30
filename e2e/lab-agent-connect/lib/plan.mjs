@@ -188,9 +188,19 @@ export function planRun(s, repo, leg = []) {
   return { checks: checkSteps(s), up: upSteps(s, repo), leg, down: downSteps(s, repo) };
 }
 
+/**
+ * A step's commands against `ctx`: a `build` step's, or the commands an `effect` step declares it may run, each with
+ * the step's own environment (`env(ctx)`) under the command's.
+ */
+export function stepCommands(st, ctx) {
+  if (st.build) return st.build(ctx).cmds;
+  const env = st.env ? st.env(ctx) : undefined;
+  return (st.cmds ?? []).map((c) => (env ? { ...c, env: { ...env, ...(c.env ?? {}) } } : c));
+}
+
 /** Every command of `steps`, built against `ctx`, flattened with its step's id: for the Farm guard and the DRY print. */
 export function commandsOf(steps, ctx) {
-  return steps.flatMap((st) => (st.build ? st.build(ctx).cmds.map((c) => ({ id: st.id, ...c })) : []));
+  return steps.flatMap((st) => stepCommands(st, ctx).map((c) => ({ id: st.id, ...c })));
 }
 
 const quote = (a) => (/^[A-Za-z0-9_./:=@%+,-]+$/.test(a) ? a : `'${String(a).replace(/'/g, `'\\''`)}'`);
@@ -199,9 +209,11 @@ const quote = (a) => (/^[A-Za-z0-9_./:=@%+,-]+$/.test(a) ? a : `'${String(a).rep
 export function describeStep(st, ctx, n) {
   const lines = [`${String(n).padStart(2, " ")}. [${st.phase}] ${st.id}: ${st.title}`];
   if (st.check) lines.push(`      check: ${st.check}`);
+  if (st.effect) lines.push(`      effect: ${st.effect}${st.cmds?.length ? ", which may run:" : ""}`);
   if (st.skipWhenExists) lines.push(`      (skipped when ${st.skipWhenExists} exists)`);
-  if (st.build)
-    for (const c of st.build(ctx).cmds) {
+  if (st.describe) for (const l of st.describe(ctx)) lines.push(`      ${l}`);
+  if (st.build || st.cmds)
+    for (const c of stepCommands(st, ctx)) {
       const env = Object.entries(c.env ?? {}).map(([k, v]) => `${k}=${quote(v)}`);
       const cwd = c.cwd ? `(cd ${quote(c.cwd)} && ` : "";
       lines.push(`      $ ${cwd}${[...env, c.cmd, ...c.args].map((x, i) => (i < env.length ? x : quote(x))).join(" ")}${cwd ? ")" : ""}`);
