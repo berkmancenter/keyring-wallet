@@ -117,6 +117,7 @@ export enum Screens {
   AgentDetails = 'Agent details',
   ConnectAgent = 'Connect an agent',
   HcpConnect = 'Connect an agent (HCP)',
+  HcpAgentDetails = 'Agent details (HCP)',
   AgentMemories = 'Your memories',
   // The VTA's own screens, under Settings once agent connect is on (§7.8).
   MyVta = 'My VTA',
@@ -236,6 +237,8 @@ export type MyAgentStackParams = {
   // `againFrom`: "Connect again", from an expired agent's id.
   [Screens.ConnectAgent]: { againFrom?: string } | undefined
   [Screens.HcpConnect]: { link: string }
+  // An HCP connection's details (HCP on only): `connectionId` is the record's id, the client's VID.
+  [Screens.HcpAgentDetails]: { connectionId: string; name: string }
   [Screens.AgentMemories]: { agentId?: string } | undefined
 } & RoomScreenParams
 

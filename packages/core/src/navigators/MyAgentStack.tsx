@@ -11,6 +11,7 @@ import AgentDetailsScreen from '../screens/agents/AgentDetailsScreen'
 import AgentMemoriesScreen from '../screens/agents/AgentMemoriesScreen'
 import AiAgentsScreen from '../screens/agents/AiAgentsScreen'
 import ConnectAgentScreen from '../screens/agents/ConnectAgentScreen'
+import HcpAgentDetailsScreen from '../screens/agents/HcpAgentDetailsScreen'
 import HcpConnectScreen from '../screens/agents/HcpConnectScreen'
 import { vtaAgent } from '../modules/trust-tasks/module/vtaAgent'
 import { agentHomeScreen } from '../modules/trust-tasks/screens/agentHome'
@@ -44,6 +45,7 @@ const AgentDetails = inConnectedAgentsRoot(AgentDetailsScreen)
 const ConnectAgent = inConnectedAgentsRoot(ConnectAgentScreen)
 const AgentMemories = inConnectedAgentsRoot(AgentMemoriesScreen)
 const HcpConnect = inConnectedAgentsRoot(HcpConnectScreen)
+const HcpAgentDetails = inConnectedAgentsRoot(HcpAgentDetailsScreen)
 
 /**
  * The My Agent tab. With agent connect's developer switch off, the VTA's screens (`VtaStack.tsx`'s lists), as always.
@@ -82,7 +84,7 @@ const MyAgentStack: React.FC<MyAgentStackProps> = ({ route, navigation }) => {
   // Agent connect's developer switch, read once when the stack mounts: a change applies on the next launch.
   const [agentConnect] = useState(isAgentConnectEnabled)
   // The HCP demo's switch (it needs agent connect's too), read the same way. Off, HcpConnect is not registered, so the
-  // stack is as it was before the HCP lane had a route.
+  // stack is as it was before the HCP lane had a route. HcpAgentDetails (backlog 5 part 5) is registered the same way.
   const [hcp] = useState(isHcpEnabled)
 
   if (!agentConnect)
@@ -123,6 +125,14 @@ const MyAgentStack: React.FC<MyAgentStackProps> = ({ route, navigation }) => {
           name={Screens.HcpConnect}
           component={HcpConnect}
           options={{ title: t('ConnectedAgents.ConnectAnAgent'), ...ScreenOptionsDictionary[Screens.HcpConnect] }}
+        />
+      ) : null}
+      {hcp ? (
+        <Stack.Screen
+          name={Screens.HcpAgentDetails}
+          component={HcpAgentDetails}
+          // The agent's own name, as the base details.
+          options={({ route }) => ({ title: route.params.name, ...ScreenOptionsDictionary[Screens.HcpAgentDetails] })}
         />
       ) : null}
       {roomScreens(Stack, { t, options: ScreenOptionsDictionary })}

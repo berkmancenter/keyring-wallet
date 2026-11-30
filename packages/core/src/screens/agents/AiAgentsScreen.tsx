@@ -9,7 +9,7 @@
  *
  * With HCP on (`isHcpEnabled()`, read once when the screen mounts), this screen draws the HCP list instead
  * (`HcpAgentListView` over `useHcpConnections()`; backlog 2 R1, "Decided here"; backlog 4 part 5): its Connect opens the
- * scanner, and the link read goes to `HcpConnect`. One screen never shows both lists or two Connect buttons. With HCP
+ * scanner, and the link read goes to `HcpConnect`; a tap on a card opens `HcpAgentDetails`. One screen never shows both lists or two Connect buttons. With HCP
  * off the base list is drawn exactly as before, and no HCP hook is called.
  */
 import type { StackScreenProps } from '@react-navigation/stack'
@@ -88,7 +88,7 @@ const BaseAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
  * - Connect opens the scanner (`ConnectScanView`, with the camera and "Paste the link instead") in a sheet; the link it
  *   reads goes to `HcpConnect`, which checks that it is an HCP connect link.
  * - Revoke opens `HcpRevokeSheet` over `useHcpActions().revoke`, so the demo's revoke can be driven from the list.
- * - A tap on a card opens nothing: the HCP lane has no details screen among P0's routes.
+ * - A tap on a card opens its details (`HcpAgentDetails`; backlog 5 part 5).
  * - The listing is read again on each return to this screen, and after each revoke.
  */
 const HcpAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
@@ -127,7 +127,10 @@ const HcpAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
         connections={loading && connections.length === 0 ? undefined : connections}
         now={new Date()}
         formatTime={(iso) => formatAgentTime(Date.parse(iso))}
-        onOpen={() => undefined}
+        onOpen={(id) => {
+          const connection = connections.find((c) => c.id === id)
+          if (connection) navigation.navigate(Screens.HcpAgentDetails, { connectionId: id, name: connection.name })
+        }}
         onRevoke={(id) => setRevoking(id)}
         onConnect={() => setScanning(true)}
       />

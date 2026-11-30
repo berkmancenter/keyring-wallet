@@ -9,10 +9,13 @@
  * - The HCP routes (backlog 4 part 5, HCP-R): with HCP off, "AI agents" draws the base list and calls no HCP hook, and
  *   HcpConnect is not registered (the control); with HCP on, it draws the HCP list, whose Connect scans a link into
  *   HcpConnect, and HcpConnect draws the HCP approve flow over `useHcpApproveFlow()`.
+ * - The HCP details (backlog 5 part 5, HCP-DET): a tap on an HCP card and Done's "See details" open HcpAgentDetails,
+ *   whose Revoke and New memory go through `useHcpActions()`; with HCP off it is not registered (the control).
  */
 import { useNavigation } from '@react-navigation/native'
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import React from 'react'
+import { ActivityIndicator } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { setAgentConnectEnabled } from '../../../modules/connected-agents/agentConnectFlag'
@@ -27,6 +30,7 @@ import AgentDetailsScreen from '../AgentDetailsScreen'
 import AgentMemoriesScreen from '../AgentMemoriesScreen'
 import AiAgentsScreen from '../AiAgentsScreen'
 import ConnectAgentScreen from '../ConnectAgentScreen'
+import HcpAgentDetailsScreen from '../HcpAgentDetailsScreen'
 import HcpConnectScreen from '../HcpConnectScreen'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
@@ -307,6 +311,13 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       // the base Connect still opens the base connect screen
       fireEvent.press(view.getByTestId(id('AgentListConnect')))
       expect(nav.navigate).toHaveBeenCalledWith(Screens.ConnectAgent)
+      // and a tap on a row still opens the base details, never the HCP details (backlog 5 part 5)
+      fireEvent.press(view.getByTestId(id('AgentRowOpen')))
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.AgentDetails, {
+        agentId: 'did:key:agent-1',
+        name: 'Notes helper',
+      })
+      expect(nav.navigate).not.toHaveBeenCalledWith(Screens.HcpAgentDetails, expect.anything())
     })
 
     it('control: the HCP flag on its own, without agent connect, is HCP off', () => {
@@ -344,6 +355,20 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpConnect, { link: HCP_LINK })
       expect(nav.navigate).not.toHaveBeenCalledWith(Screens.ConnectAgent)
       expect(view.queryByTestId(id('ConnectScan'))).toBeNull()
+    })
+
+    it("with HCP on, a tap on a card opens that connection's HCP details, never the base details", () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      const nav = navigation()
+      const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+      fireEvent.press(view.getByLabelText('Notes helper, Rooms.AgentBadge'))
+      expect(nav.navigate).toHaveBeenCalledTimes(1)
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpAgentDetails, {
+        connectionId: HCP_CONNECTION.id,
+        name: 'Notes helper',
+      })
+      expect(nav.navigate).not.toHaveBeenCalledWith(Screens.AgentDetails, expect.anything())
     })
 
     it('with HCP on, Revoke on a row opens the HCP revoke sheet, whose Revoke is useHcpActions().revoke', async () => {
@@ -458,10 +483,16 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(flow.approve).not.toHaveBeenCalled()
     })
 
-    it('Done is the base Connected view, and See details goes back to the list', () => {
+    it("Done is the base Connected view, and See details opens the new connection's details in its place", () => {
       const { view, nav } = named({ state: 'approved', view: HCP_VIEW })
       fireEvent.press(view.getByTestId(id('ConnectSeeDetails')))
-      expect(nav.navigate).toHaveBeenCalledWith(Screens.AiAgents)
+      expect(nav.replace).toHaveBeenCalledWith(Screens.HcpAgentDetails, {
+        connectionId: HCP_CLIENT,
+        name: 'Notes helper',
+      })
+      // not the list, and not the base details
+      expect(nav.navigate).not.toHaveBeenCalledWith(Screens.AiAgents)
+      expect(nav.replace).not.toHaveBeenCalledWith(Screens.AgentDetails, expect.anything())
     })
 
     it('an end (expired) draws its notice, and Close goes back to the list', () => {
@@ -473,6 +504,101 @@ describe('the HCP routes (backlog 4 part 5)', () => {
     it('a cancelled flow goes back to the list', () => {
       const { nav } = named({ state: 'cancelled', message: { key: 'ApproveCancelled' } })
       expect(nav.navigate).toHaveBeenCalledWith(Screens.AiAgents)
+    })
+  })
+
+  describe('HcpAgentDetailsScreen (backlog 5 part 5)', () => {
+    const details = (nav = navigation(), connectionId = HCP_CONNECTION.id) =>
+      show(<HcpAgentDetailsScreen {...screenProps(nav, { connectionId, name: 'Notes helper' })} />)
+
+    it('draws the connection from useHcpConnections: its status, "What <name> remembers" and Revoke', () => {
+      const view = details()
+      expect(view.getByTestId(id('HcpAgentDetails'))).toBeTruthy()
+      expect(view.getByText('Notes helper')).toBeTruthy()
+      expect(view.getByTestId(id('HcpAgentDetailsStatus'))).toBeTruthy()
+      expect(view.getByText('ConnectedAgents.WhatItRemembers')).toBeTruthy()
+      expect(view.getByTestId(id('HcpAgentDetailsNewMemory'))).toBeTruthy()
+      expect(view.getByTestId(id('HcpAgentDetailsRevoke'))).toBeTruthy()
+      // the base hooks are never the ones read
+      expect(mockHooks.useAgentConnection).not.toHaveBeenCalled()
+      expect(mockHooks.useAgentConnections).not.toHaveBeenCalled()
+    })
+
+    it('New memory opens HcpNewMemoryView, whose Save is useHcpActions().newMemory, and a save closes it', async () => {
+      hcpActions.newMemory.mockResolvedValue({ ok: true, entry: { id: 'e1' } })
+      const view = details()
+      expect(view.queryByTestId(id('HcpNewMemory'))).toBeNull()
+      fireEvent.press(view.getByTestId(id('HcpAgentDetailsNewMemory')))
+      expect(view.getByTestId(id('HcpNewMemory'))).toBeTruthy()
+      expect(hcpActions.newMemory).not.toHaveBeenCalled()
+      fireEvent.changeText(view.getByTestId(id('HcpNewMemoryField')), 'I am vegetarian.')
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('HcpNewMemorySave')))
+      })
+      expect(hcpActions.newMemory).toHaveBeenCalledTimes(1)
+      expect(hcpActions.newMemory).toHaveBeenCalledWith({
+        text: 'I am vegetarian.',
+        language: 'en',
+        now: expect.any(Date),
+      })
+      await waitFor(() => expect(view.queryByTestId(id('HcpNewMemory'))).toBeNull())
+      // and nothing was revoked
+      expect(hcpActions.revoke).not.toHaveBeenCalled()
+    })
+
+    it('control: a save that fails keeps the new memory open, with its words', async () => {
+      hcpActions.newMemory.mockResolvedValue({ ok: false, unreachable: true, message: { key: 'MemoryNotSaved' } })
+      const view = details()
+      fireEvent.press(view.getByTestId(id('HcpAgentDetailsNewMemory')))
+      fireEvent.changeText(view.getByTestId(id('HcpNewMemoryField')), 'I am vegetarian.')
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('HcpNewMemorySave')))
+      })
+      expect(view.getByTestId(id('HcpNewMemory'))).toBeTruthy()
+      expect(view.getByTestId(id('HcpNewMemoryOutcome'))).toBeTruthy()
+    })
+
+    it('Revoke opens the HCP revoke sheet, whose Revoke is useHcpActions().revoke, and reads the listing again', async () => {
+      const refresh = jest.fn(async () => undefined)
+      mockHooks.useHcpConnections = jest.fn(() => ({ connections: [HCP_CONNECTION], loading: false, refresh }))
+      const view = details()
+      fireEvent.press(view.getByTestId(id('HcpAgentDetailsRevoke')))
+      expect(view.getByTestId(id('HcpRevokeSheet'))).toBeTruthy()
+      expect(hcpActions.revoke).not.toHaveBeenCalled()
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('HcpRevokeConfirm')))
+      })
+      expect(hcpActions.revoke).toHaveBeenCalledTimes(1)
+      expect(hcpActions.revoke).toHaveBeenCalledWith(HCP_CONNECTION.id)
+      await waitFor(() => expect(view.queryByTestId(id('HcpRevokeSheet'))).toBeNull())
+      expect(refresh).toHaveBeenCalled()
+      expect(revokeAgentConnection).not.toHaveBeenCalled()
+    })
+
+    it('a revoked connection shows its status line, with no Revoke and no New memory', () => {
+      mockHooks.useHcpConnections = jest.fn(() => ({
+        connections: [{ ...HCP_CONNECTION, revokedAt: HCP_CONNECTION.approvedAt, notice: { state: 'telling' } }],
+        loading: false,
+        refresh: jest.fn(async () => undefined),
+      }))
+      const view = details()
+      expect(view.getByTestId(id('HcpNoticeLine'))).toBeTruthy()
+      expect(view.queryByTestId(id('HcpAgentDetailsRevoke'))).toBeNull()
+      expect(view.queryByTestId(id('HcpAgentDetailsNewMemory'))).toBeNull()
+    })
+
+    it('control: a connection the listing does not have draws nothing, and nothing is revoked or saved', () => {
+      const view = details(navigation(), 'did:key:z6MkSomeoneElse')
+      expect(view.queryByTestId(id('HcpAgentDetails'))).toBeNull()
+      expect(hcpActions.revoke).not.toHaveBeenCalled()
+      expect(hcpActions.newMemory).not.toHaveBeenCalled()
+    })
+
+    it('waits while the first listing is read', () => {
+      mockHooks.useHcpConnections = jest.fn(() => ({ connections: [], loading: true, refresh: jest.fn() }))
+      const view = details()
+      expect(view.queryByTestId(id('HcpAgentDetails'))).toBeNull()
+      expect(view.UNSAFE_getByType(ActivityIndicator)).toBeTruthy()
     })
   })
 })
@@ -688,6 +814,7 @@ describe('control: the containers are what calls the hooks', () => {
 
 describe('MyAgentStack registers the agent screens only with the switch on', () => {
   const AGENT_SCREENS = [Screens.AiAgents, Screens.AgentDetails, Screens.ConnectAgent, Screens.AgentMemories]
+  const HCP_SCREENS = [Screens.HcpConnect, Screens.HcpAgentDetails]
   const stack = () => {
     mockStack.screens = []
     show(<MyAgentStack />)
@@ -702,7 +829,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     setAgentConnectEnabled(false)
     const names = stack().map((s) => s.name)
     expect(names).toContain(Screens.MyAgent)
-    for (const name of [...AGENT_SCREENS, Screens.HcpConnect]) expect(names).not.toContain(name)
+    for (const name of [...AGENT_SCREENS, ...HCP_SCREENS]) expect(names).not.toContain(name)
   })
 
   it('control: with HCP on but agent connect off, the stack is still as it was', () => {
@@ -710,7 +837,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     setHcpEnabled(true)
     const names = stack().map((s) => s.name)
     expect(names).toContain(Screens.MyAgent)
-    for (const name of [...AGENT_SCREENS, Screens.HcpConnect]) expect(names).not.toContain(name)
+    for (const name of [...AGENT_SCREENS, ...HCP_SCREENS]) expect(names).not.toContain(name)
   })
 
   it('with HCP on too, HcpConnect is registered after the four, inside the root, titled as Connect', () => {
@@ -718,10 +845,20 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     setHcpEnabled(true)
     const screens = stack()
     const names = screens.map((s) => s.name)
-    expect(names.slice(0, 5)).toEqual([...AGENT_SCREENS, Screens.HcpConnect])
+    expect(names.slice(0, 6)).toEqual([...AGENT_SCREENS, ...HCP_SCREENS])
     const hcp = screens.find((s) => s.name === Screens.HcpConnect)
     expect((hcp?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(HcpConnectScreen)')
     expect((hcp?.options as { title: string }).title).toBe('ConnectedAgents.ConnectAnAgent')
+  })
+
+  it("with HCP on too, HcpAgentDetails is registered after HcpConnect, inside the root, titled with the agent's name", () => {
+    setAgentConnectEnabled(true)
+    setHcpEnabled(true)
+    const screens = stack()
+    const details = screens.find((s) => s.name === Screens.HcpAgentDetails)
+    expect((details?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(HcpAgentDetailsScreen)')
+    const options = details?.options as (a: { route: { params: { name: string } } }) => { title: string }
+    expect(options({ route: { params: { name: 'Notes helper' } } }).title).toBe('Notes helper')
   })
 
   it('with it on, the four are registered first (R2: the tab opens on them), each inside the root', () => {
@@ -729,8 +866,8 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     const screens = stack()
     const names = screens.map((s) => s.name)
     expect(names.slice(0, 4)).toEqual(AGENT_SCREENS)
-    // control: with HCP off, HcpConnect is not registered.
-    expect(names).not.toContain(Screens.HcpConnect)
+    // control: with HCP off, neither HCP route is registered.
+    for (const name of HCP_SCREENS) expect(names).not.toContain(name)
     const details = screens.find((s) => s.name === Screens.AgentDetails)
     const options = details?.options as (a: { route: { params: { name: string } } }) => { title: string }
     expect(options({ route: { params: { name: 'Notes helper' } } }).title).toBe('Notes helper')

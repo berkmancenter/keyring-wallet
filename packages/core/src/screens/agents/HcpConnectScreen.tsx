@@ -9,8 +9,9 @@
  *   2). The flow starts once with that name and the link.
  * - From then on the flow's state picks the view (`HcpConnectFlowView`). Approve asks for the phone's face or
  *   fingerprint check (the same biometric `confirm` as the base path's Approve).
- * - Cancel, Close, and the flow's `cancelled` all go back to "AI agents"; so does "See details" on Done, since the HCP
- *   lane has no details screen yet and the list shows the new connection.
+ * - Cancel, Close, and the flow's `cancelled` all go back to "AI agents". "See details" on Done opens the new
+ *   connection's details (`HcpAgentDetails`) in place of this screen, as the base path's "See details" does, so Back
+ *   from the details is the list (backlog 5 part 5).
  *
  * Registered only when `isHcpEnabled()` (`MyAgentStack.tsx`), which is also when `ConnectedAgentsRoot` mounts the
  * HCP ports this screen's hook needs.
@@ -151,7 +152,11 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
       onSubmitNumber={(digits) => void flow.typeNumber(digits).catch(() => undefined)}
       onCancel={() => void flow.cancel().catch(() => undefined)}
       onClose={back}
-      onSeeDetails={back}
+      onSeeDetails={() =>
+        state.state === 'approved'
+          ? navigation.replace(Screens.HcpAgentDetails, { connectionId: state.view.clientVid, name })
+          : back()
+      }
     />
   )
 }
