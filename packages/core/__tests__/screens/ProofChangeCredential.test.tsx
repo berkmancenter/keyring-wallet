@@ -13,12 +13,11 @@ import {
 import mockRNCNetInfo from '@react-native-community/netinfo/jest/netinfo-mock'
 import { useNavigation } from '@react-navigation/native'
 import '@testing-library/jest-native'
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react-native'
+import { cleanup, fireEvent, render } from '@testing-library/react-native'
 import React from 'react'
 
 import ProofChangeCredential from '../../src/screens/ProofChangeCredential'
 import { testIdWithKey } from '../../src/utils/testable'
-import timeTravel from '../helpers/timetravel'
 import { BasicAppContext } from '../helpers/app'
 
 jest.mock('react-native/Libraries/EventEmitter/NativeEventEmitter')
@@ -277,12 +276,9 @@ describe('ProofChangeCredential Screen', () => {
         </BasicAppContext>
       )
 
-      await waitFor(() => {
-        timeTravel(1000)
-      })
-
       // findBy, not getBy: the row exists only once the credentials have loaded, and until then the screen shows
-      // RecordLoading. The waitFor above returns at once (its callback never throws), so it waits for nothing.
+      // RecordLoading. (A `waitFor(() => { timeTravel(1000) })` here returned at once, its callback never throwing, so
+      // it waited for nothing; findBy waits, advancing the fake timers as it polls.)
       const firstCred = await tree.findByTestId(testIdWithKey(`select:${credentialId}`))
       expect(firstCred).not.toBeNull()
       fireEvent(firstCred, 'press')
@@ -293,12 +289,13 @@ describe('ProofChangeCredential Screen', () => {
     test('a slow credential load: the row is selected once it has loaded, not looked for while RecordLoading shows', async () => {
       const { agent } = useAgent()
 
-      // @ts-expect-error this method will be replaced with a mock which does have this method
-      agent?.modules.didcomm.proofs.getFormatData.mockResolvedValue(testProofFormatData)
-
+      const proofs = agent?.modules.didcomm.proofs as unknown as {
+        getFormatData: jest.Mock
+        getCredentialsForRequest: jest.Mock
+      }
+      proofs.getFormatData.mockResolvedValue(testProofFormatData)
       // The credentials arrive 300 ms late, as a loaded CI runner can make them: the flake this guards against.
-      // @ts-expect-error this method will be replaced with a mock which does have this method
-      agent?.modules.didcomm.proofs.getCredentialsForRequest.mockImplementation(
+      proofs.getCredentialsForRequest.mockImplementationOnce(
         () => new Promise((resolve) => setTimeout(() => resolve(testRetrievedCredentials2), 300))
       )
 
