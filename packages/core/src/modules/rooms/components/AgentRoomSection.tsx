@@ -81,10 +81,10 @@ export const agentRoomSection = (room: RoomAgents): AgentRoomSectionData | null 
   }
 }
 
-/** Why "Add an agent" is off, if it is: the tier first (ruling 7), then the community's setting (§3.8, PLAN:644). */
 // Names are drawn as text, not HTML: the app's i18next escapes values by default (as AgentsSection's owners are).
 const RAW = { interpolation: { escapeValue: false } }
 
+/** Why "Add an agent" is off, if it is: the tier first (ruling 7), then the community's setting (§3.8, PLAN:644). */
 const addOffReason = (tier: RoomAgentsTier, setting: RoomAgentsSetting) => {
   if (tier === 'attributed') return 'ConnectedAgents.AgentsNotInAttributed'
   if (setting === 'no') return 'ConnectedAgents.CommunityNo'
