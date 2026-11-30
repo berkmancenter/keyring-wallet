@@ -1,0 +1,253 @@
+# The agent connect lab leg
+
+An on-demand run of agent connect on the lab (plan [§7.12, §7.17 and §8.2](../../docs/plans/agent-connect-plan.md)):
+ref-25's lab VTA and mediator, started from pinned prebuilt binaries, and the lab's own Android emulator, with the
+leg's steps run on them. One command, one lock, no Farm.
+
+```sh
+DRY=1 node e2e/lab-agent-connect/run.mjs     # print every step, with its commands and environment; run none
+node e2e/lab-agent-connect/run.mjs           # the whole leg; the lab is stopped at the end
+LAB_KEEP=1 node e2e/lab-agent-connect/run.mjs  # ... and left up afterwards: this holds up the nightly gate until `down`
+node e2e/lab-agent-connect/run.mjs down      # stop what a LAB_KEEP=1 run left up
+node --test e2e/lab-agent-connect/lib/*.test.mjs   # the pure parts' tests (no lab, no device)
+```
+
+It lives in `e2e/` only. It changes nothing in `app/` or `packages/`, and it needs nothing from them but an installed
+Test build on the emulator.
+
+## What it does, in order
+
+| Phase | Step | What |
+|---|---|---|
+| check | `config` | `lab.config.json` is complete: full commits, sha256 pins, ports, the emulator |
+| check | `guards` | the emulator is the lab's own (below), the public URLs are https and not the Farm, and no step names the Farm |
+| check | `tools` | `node`, `python3`, `redis-server`, `redis-cli`, `curl`, `git`, `adb`, `npm` and the Android emulator are there (the SDK's `platform-tools` is put first on PATH for every step, so `adb` is the SDK's) |
+| check | `pin-vta` | the VTA binary's sha256 is the pin's |
+| check | `pin-mediator` | the mediator checkout is at the pinned commit, both binaries are built, and the mediator's sha256 is the pin's |
+| check | `avd` | the lab's AVD exists |
+| check | `lock` | the machine's busy file is claimed, where one is configured; else the e2e gate's run lock is taken (below) |
+| up | `ref25-packages` | `npm ci` in `tsp-reference/ref-25-agent-pairing`, once: its lab scripts load its packages |
+| up | `mediator-up` | `lab/mediator.sh up open`, in the lab's own directory and ports; its status is held to the pins |
+| up | `vta-up` | `lab/vta.sh up <pinned binary> <pinned commit>`, advertising that mediator; its status is held to the pins |
+| up | `emulator-up` | `scripts/emu.sh start <the lab's AVD> --port 5590`, with the lab's own emu.sh state directory |
+| up | `emulator-ready` | the keyguard unlocked with the AVD's PIN, the screen kept on, the lab's ports reversed to the emulator |
+| leg | `phone-inputs` | a Test build to install (`LAB_APK`) and both https hosts (below) |
+| leg | `e2e-packages` | `npm ci` in `e2e/`, once |
+| leg | `plugin-checkout`, `plugin-build` | the plugin from Keyring's fork at the pinned commit, cloned when absent and built with `cargo build --locked`; a checkout at another commit or with local changes is refused, never moved or cleaned |
+| leg | `link-phone` | install, onboard and link the phone to the lab VTA by its address; the lab owner's grant for its key |
+| leg | `pair` | "Connect an agent" in the app and the plugin's `pair` in a terminal (below) |
+| leg | `p1-stack`, `p1-rooms-plan`, `p1-rooms` | the P1 hook: **skipped** until `LAB_COMMUNITY` names the local lab community (below) |
+| leg | `walk` | `run-agent-connect-walk.js` with `WALK_LAB=1`: every walk state that needs no community (below) |
+| leg | `companion` | the dated run companion in the run directory (`LAB_COMPANION_DIR` to write it beside the plan), written from the walk's rows (below) |
+| down | `emulator-down`, `vta-down`, `mediator-down` | always, in reverse, even after a failure or a stop (only `LAB_KEEP=1` on a run that was not stopped skips them) |
+
+A run writes `run.json` (every step's outcome: `ok`, `skipped: <why>` or `failed: <why>`) and `lab.log` (every
+command and its output) to `<LAB_HOME>/runs/<UTC time>/`. It exits 0 only when no step failed.
+
+## The pinned binaries
+
+Every pin is in **one file, [`lab.config.json`](./lab.config.json)**, and the run refuses any binary whose sha256 is not
+the pin's. The pins are the builds ref-25 recorded:
+
+| Pin | Build | sha256 | Recorded in |
+|---|---|---|---|
+| `vta` | vta 0.87.2 (VTI-Fig, what the Farm runs) at `bf35b6787`, `cargo build --locked -p vta-service`, debug | `1fa42cb3…` | `tsp-reference/ref-25-agent-pairing/fixtures/vta-0.87.2.json` |
+| `mediator` | affinidi-messaging-mediator v0.53.0 (the wallet mailbox's) at `f6ed8159a`, debug, unpatched | `c6492c18…` | `tsp-reference/ref-25-agent-pairing/fixtures/recorded-open.json` |
+
+They are built once, by hand, and kept under the lab home (`~/.keyring-fleet/lab-agent-connect` unless `LAB_HOME` says
+otherwise); the run never builds them:
+
+- `<LAB_HOME>/bin/vta-0.87.2`: the VTA binary (`LAB_VTA_BIN` to use another path). Its sha256 must be the pin's, so it is
+  the very file ref-25 measured, or a build that reproduces it.
+- `<LAB_HOME>/mediator-src`: a checkout of the mediator at the pinned commit, with `target/debug/mediator` and
+  `target/debug/mediator-setup` built in it (`LAB_MEDIATOR_SRC` to use another). `lab/mediator.sh` reads its commit and
+  version from the checkout, so a checkout is what it takes, not a lone binary.
+
+The mediator is ref-25's unpatched build. Its private-hosts patch (`lab/mediator-allow-private.diff`) is not needed
+when the VTA's DID is at a public host, which a phone needs anyway (below).
+
+A pin moves only in a commit that says why, with the new build's sha256 measured.
+
+## Pairing
+
+`e2e/run-agent-connect-pair.mjs` pairs the way a person does (plan §3.2), on the installed and linked Test build:
+
+1. **In the app:** My Agent → "Connect an agent" → a name → Continue, to the scanner.
+2. **In a terminal:** the plugin's own `vta-agent-memory pair --vta-did <the lab VTA>`, built from Keyring's fork at the
+   commit `lab.config.json` pins (the one `scripts/openvtc/PINS.json` pins as `vta-agent-memory-agent-connect`), in a
+   home of its own under the run directory. On a machine with no plugin config, its normal command asks for the VTA's
+   DID again, and the driver types it, as a person would. No other flag is passed.
+3. **The link:** read from the terminal and pasted into "Paste the link instead". The emulator has no camera on the
+   terminal.
+4. **The number:** when the phone asks for it, the driver reads the number the terminal printed and types it into the
+   number field. When the phone asks and the terminal shows none, the driver stops: it never guesses and never fills it
+   in. At the pinned commit the plugin pairs by the plan's P0 fallback, because no VTA serves `auth/oob` (vta 0.87.2
+   included). So there is no number, the phone goes straight to Approve, and the run records that.
+5. **Approve:** the driver taps Approve and touches the emulator's fingerprint at the system's prompt
+   (`adb emu finger touch 1`, then `remove`), as the e2e gate's sign-in leg does. Once the phone shows Connected, the
+   terminal prints "Approved".
+
+**The hard line.** Nothing in the product is changed to make this run: no variable, build flag, Developer switch or
+plugin option skips or pre-fills the number or skips the biometric. The only switch turned on is the one that shows
+agent connect at all, as the walk turns it on. A test holds the leg's commands and the driver to that.
+**A physical phone stays an attended run:** the driver refuses any device that is not an emulator.
+
+**The link's grant** (not the pairing's) is a declared lab deviation, as in companion 2026-11-28-al-2: the phone links
+the lab VTA by its address and shows a temporary key. ref-25's administrator then grants that key at the lab VTA's
+loopback URL (`lib/grant.mjs`, the entry ref-25's K23-0 case gives Keyring). The agent's own entry is made by the
+phone, at Approve.
+
+**A pairing can wait on the community.** Connecting needs a persona, and a phone gets one only by joining a community
+(companion 2026-11-28-al-2, finding 8). Until Keyring's local lab community is online, "Connect an agent" shows "no
+persona", and the `pair` step is recorded as **skipped: waits on the local lab community**, not as passed or failed.
+
+The driver writes `pair-result.json` (the outcome, whether a number was asked and typed, the fingerprint touches, the
+agent's DID) and `pair-terminal.txt` (everything the terminal printed) to the run directory.
+
+## The walk and its run companion
+
+After the pairing, `e2e/run-agent-connect-walk.js` walks the screen catalogue on the same install
+(`E2E_KEEP_STATE=1`), in its lab mode (`WALK_LAB=1`, `planLabWalk` in `e2e/lib/agentConnectWalk.mjs`):
+
+- every state the plain walk reaches is walked, each screenshotted beside its frame;
+- with an agent paired (`WALK_PAIRED=1`), so are the states one agent makes reachable: the list, its details, the revoke
+  sheet with no rooms, its contact row and its chat;
+- every state that needs **the local lab community** is not walked and is recorded as **"waits on the local lab
+  community: <what it needs>"**, never as passed: the rooms, members, mention, answers and composer manifests, the
+  revoke sheet's rooms line, two personas, and, while the phone holds no persona (`WALK_PERSONA=0`, when the pairing
+  waited), everything behind "Connect an agent";
+- every other state keeps the plain walk's reason (a failure to stage, a transient state, several agents).
+
+The walk writes its rows as `agent-connect-walk-android.json` in the run directory. The `companion` step writes from
+them a **new dated run companion**, `<date>-<initials>.md` (`-2`, `-3` … when that name is taken; the initials are
+`LAB_RUN_INITIALS`, else from git's `user.name`), in the two-part form the plans checker asks for, with the screenshots
+copied into `walk-<date>-<initials>/` beside it. It goes in **the run directory**, so a run writes nothing into the
+checkout; `LAB_COMPANION_DIR=docs/plans/agent-connect-plan` (from the repository root) writes it beside the plan
+instead. It prints the row to add to the plan's review index (§12). Committing the companion, with that row in the same
+commit, is the person's who ran it: the run never commits.
+
+A row is "reached" only when the walk reached its marker in this run. A row that fails its route keeps the walk's
+reason, and the walk goes on. A walk that stops (no session, no Settings) is recorded in the companion, and the step fails.
+
+## The P1 hook
+
+The P1 rows need the local lab community: Keyring's local VTI stack (`scripts/openvtc/local-vti-stack`, its `up.sh`
+and `community-setup.sh`) with the P1 lab's five rooms (`rooms-setup.sh`). The hook is the step that uses them, and it
+is **off until `LAB_COMMUNITY` is set**. Until then each of its steps is recorded as **skipped: the P1 hook is off:
+LAB_COMMUNITY is not set (Keyring's local lab community is not online yet)**, and the walk's community rows wait on it.
+
+```sh
+LAB_COMMUNITY=did:webvh:…   # the community's VTC DID, as its stack.env records it (VTC_DID)
+LAB_STACK_DIR=/path/to/the/lab/stack   # the directory that stack's up.sh ran with
+```
+
+On, before the walk, it:
+
+1. `p1-stack`: refuses a `LAB_COMMUNITY` that is not a DID, a `LAB_STACK_DIR` that is `~/vti-stack` (the live shared
+   stack's directory), a `stack.env` whose `VTC_DID` is another community, and any of its URLs that is the Farm; then
+   runs `stack-health.sh`, which reports and heals nothing;
+2. `p1-rooms-plan`: `rooms-setup.sh --dry-run`, its own plan, which contacts nothing and writes nothing;
+3. `p1-rooms`: `rooms-setup.sh` at the terminal. A room it has to create asks for the admin's passkey gesture there; a
+   re-run finds each room again by its tag and asks for nothing. Then `$LAB_STACK_DIR/rooms.json` must be complete, for
+   that community, with all five slots, and the walk gets `WALK_COMMUNITY=1`: the community's rows are walked, or
+   listed with their own reason, instead of waiting.
+
+It does not start the stack, join the phone to the community, or offer members a place in the rooms: those stay the
+lab's own steps (the stack's README, "Rooms for the P1 lab", and the P1 lab sheet).
+
+## Public hosts
+
+A Test build is a release build: it refuses cleartext, so a phone cannot resolve a `did:webvh` on `localhost` or reach a
+mediator at `http://127.0.0.1` (companion [2026-11-28-al-2](../../docs/plans/agent-connect-plan/2026-11-28-al-2.md),
+findings 5 and 6). The phone's steps therefore need two https hosts, set before the run:
+
+- `LAB_VTA_PUBLIC_URL`: an https URL that reaches `127.0.0.1:8171` (the lab VTA);
+- `LAB_MEDIATOR_PUBLIC_URL`: an https URL that reaches `127.0.0.1:7071` (the lab mediator).
+
+The run does not open tunnels: how they are opened (a quick tunnel, the lab's own domains) is the lab owner's, and
+both are declared lab deviations of ref-25 (`lab/vta.sh`, `lab/mediator.sh`). Each run mints a fresh, throwaway DID for
+both. A URL that is not https, that is a Farm host, or that is the live shared stack's (`keyring-vti-*.ngrok.app`) is
+refused.
+
+## The emulator
+
+The lab boots **its own AVD, `AgentConnect_Lab_API_33`, on console port 5590** (`emulator-5590`), never the gate's:
+the run refuses any AVD a gate leg uses (`Pixel_6_API_33`, `Pixel_8_API_33`, `Signin_API_33`, `Lostreq_API_33`, and
+whatever `AVD`, `SIGNIN_AVD` or `LOSTREQ_AVD` name) and any gate port (5554, 5570, 5572, 5574). It is started and
+stopped through `scripts/emu.sh` with the lab's own state directory, so `emu.sh stop` here stops only this emulator; and
+`emu.sh start` refuses when any emulator is already running, so the gate's phone is never touched.
+
+Make the AVD once, as the gate's `Signin_API_33` was made: API 33, Google APIs, x86_64 (arm64 on Apple silicon), a
+device PIN `1234` and fingerprint 1 enrolled (Settings → Security → Fingerprint, touching with
+`adb emu finger touch 1`). Keyring's user-verification key is biometric only, so the fingerprint is what Approve needs.
+`LAB_AVD` names another AVD of the lab's own.
+
+## One heavy run at a time
+
+Which lock the run takes depends on the machine (`lib/lock.mjs`). In both cases the wait is at most
+`lock.waitMinutes` (120); then the run refuses, naming what it waited for.
+
+**A machine with a busy file** (a shared Mac, where the other heavy users honour one): set `LAB_BUSY_FILE` to it on
+that machine, for example `LAB_BUSY_FILE=~/.keyring-gate/MACBOOK-BUSY`. It overrides `lock.busyFile` in
+`lab.config.json`, which is `null`, so no machine's path is committed. The run then:
+
+1. waits while the gate's `mac_busy` holds (`e2e/gate/gate.sh`: an `xcodebuild`, `cargo`, `rustc`, `docker-buildx`,
+   `qemu-system` or `emulator` running, a Gradle build, or a booted simulator) or a live `run.lock.d` exists;
+2. claims the busy file by a no-clobber create (node's `openSync(path, "wx")`, the shell's `set -C`), writing one line
+   that names the run and its pid: `lab-agent-connect run <run id> pid=<pid> started=<UTC time>`;
+3. removes it at the end only when that line is still its own. A busy file is never taken over, even when its pid is
+   gone: the run says so and waits, and removing it is left to a person.
+
+`run.mjs down` claims the busy file the same way but does not wait on `mac_busy`, since the emulator it would wait on is
+the lab's own, the one it stops.
+
+**A machine with no busy file** (`LAB_BUSY_FILE` unset): the run takes **the e2e gate's own run lock**,
+`~/.keyring-fleet/gate/run.lock.d` (`GATE_HOME` moves it, as it moves the gate's), by the gate's protocol: a directory
+made by `mkdir` holding the owner's pid, a dead owner's lock taken over by an atomic rename (`e2e/gate/gate.sh`,
+`run_lock`). So a lab run waits for a gate, a gate waits for a lab run, and two lab runs never overlap.
+
+**A stop** (ctrl-C, `kill`, a closed terminal: INT, TERM or HUP) is handled like the gate's `stop_forward` and
+`gate_unlock` (`lib/sequence.mjs`): the running command is sent TERM, with its whole process group (a driver's Appium
+included), and KILL 30 s later if it is still there; no further step starts; the down steps run, so the emulator, VTA,
+mediator and Redis are stopped; then the lock is released, and the run exits 128 + the signal's number (130 for
+ctrl-C, 143 for TERM). A stop that comes while the lock is still being waited for ends the wait at once and starts
+nothing. How long a stop takes: up to 30 s for the running command, then the down steps (`emu.sh stop` and the lab
+scripts' `down`, usually well under a minute). A step that runs in-process (the link's grant call) finishes first. A
+second stop does not cut the teardown short. Only KILL (`kill -9`), which no process can handle, leaves the lab up and a
+dead pid in the lock: then run `run.mjs down`.
+
+**`LAB_KEEP=1`** leaves the lab and its emulator up and releases the lock at the end. **A kept lab holds up the nightly
+gate until `run.mjs down`**: a running emulator is one of `mac_busy`'s conditions, and `scripts/emu.sh start` refuses
+while any emulator runs. The run says so as its last line. A stop on a `LAB_KEEP=1` run still runs the down steps.
+
+## No Farm calls
+
+The run reads no gate env file and runs no `pnm`, `pnm-locked`, `cnm` or Farm health script. Before anything starts, and
+again before each step, every command's arguments and environment are checked for a Farm host (`ic3.dev`,
+`firstperson.dev`) and for the
+gate's Farm variables (`GATE_ENV`, `RUNNER_MAIN_*`, `C_DID`, `HV_C_*`); a match refuses the step. The lab's VTA, mediator
+and Redis listen on loopback, on ports of their own (8171, 7071, 6393), with their state under the lab home, apart from
+ref-25's default lab (`~/vti-stack/agent-connect-lab`, ports 8161, 7061, 6391).
+
+## Files
+
+| File | What |
+|---|---|
+| `run.mjs` | The orchestrator: the effects (processes, files, the lock, the stop signals) |
+| `lib/sequence.mjs` | The order a run takes its steps in, and what a stop does: the teardown, then the release |
+| `lab.config.json` | The pins and the fixed settings: the one config file |
+| `lib/config.mjs` | The config read and checked, and the run's settings (pure) |
+| `lib/guards.mjs` | The lab's own emulator, no Farm, public URLs (pure) |
+| `lib/lock.mjs` | The busy file or the gate's run lock, and the gate's `mac_busy` rule: the rules (pure) and taking them (effects injected) |
+| `lib/pins.mjs` | What is on disk against the pins (pure) |
+| `lib/plan.mjs` | The steps as data, and how a DRY run prints them (pure) |
+| `lib/leg.mjs` | The leg's steps: the pairing's inputs, the drivers' environment, the result lines (pure) |
+| `lib/legRun.mjs` | The effects the leg's steps name: the plugin checkout, the link with its grant, the companion, the P1 hook |
+| `lib/pairOutput.mjs` | The plugin's terminal read as a person reads it, and the number rule (pure) |
+| `lib/fingerprint.mjs` | The emulator's fingerprint, the gate's way (pure) |
+| `lib/grant.mjs` | The lab owner's grant for the phone's link key (the entry pure; the call through ref-25's client) |
+| `lib/companion.mjs` | The dated run companion from the walk's rows, and its review-index row (pure) |
+| `lib/p1.mjs` | The P1 hook: off until `LAB_COMMUNITY`; the stack, the rooms (pure) |
+| `../run-agent-connect-pair.mjs` | The pairing driver: the app and the terminal |
+| `../run-agent-connect-walk.js`, `../lib/agentConnectWalk.mjs` | The walk, and its plan with the lab mode (`planLabWalk`) |
+| `lib/*.test.mjs` | `node --test`, built-ins only: CI's e2e step runs them with no install |

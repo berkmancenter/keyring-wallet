@@ -671,6 +671,13 @@ export interface RoomsService {
   recordSendingOn?(): boolean
   /** What this room lets its member write: `real/recordWrites.ts`. Absent: the sheet offers less. */
   recordFeaturesIn?(roomId: string): Promise<RecordFeatures>
+  /**
+   * The body of one author's `memberProfile` record in this room, every member kept (plan §3.16: an agent's carries
+   * its `delegation`), or undefined where none is found. Absent: no profile is read (the sample).
+   */
+  memberProfileOf?(roomId: string, authorDid: string): Promise<Record<string, unknown> | undefined>
+  /** Every author's `memberProfile` body in this room, as `memberProfileOf` picks each. Absent: none is read. */
+  memberProfiles?(roomId: string): Promise<{ authorDid: string; profileBody: Record<string, unknown> }[]>
   /** Writes a message, reply or reaction, by the writer's rule. Off in every build until a maintainer says otherwise. */
   sendRecord?(roomId: string, write: RecordWrite): Promise<{ key: string; version: number }>
   openFile(roomId: string, fileId: string, options?: RoomsTransferOptions): Promise<OpenedFile>

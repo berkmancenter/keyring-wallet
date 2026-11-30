@@ -9,7 +9,13 @@ import type { ControlSendResult, ControlSendSkipped, RoomOffer } from '../../cha
 import type { EntryRead } from '../../entryRead'
 import { AI_AGENT_KIND } from '../../pairing'
 import { viewOf } from '../../status'
-import { agentRecord, FIXTURE_NOW, fixtureNames } from '../../testing/fixtures'
+import {
+  agentRecord,
+  FIXTURE_NOW,
+  fixtureNames,
+  LONGEST_ROOM_NAME,
+  NOT_DRAWABLE_ROOM_NAMES,
+} from '../../testing/fixtures'
 import type { AgentConnection } from '../../types'
 import { AGENT_VDC_SCOPE, grantScopeOf, type VdcSignPort } from '../../vdc'
 import { reissueDueGrants } from '../../vdcReissue'
@@ -796,6 +802,45 @@ describe('addAgentToRoom: the first grant and the offer (steps 6 and 7)', () => 
     })
   })
 
+  it("room offer 1.1: a room with the community's name offers it as roomName, kept on the intent", async () => {
+    const s = setup()
+    await s.add(room({ name: 'Book club', nameFrom: 'community' }))
+    expect(s.written[0].roomName).toBe('Book club')
+    expect(s.chat.offers[0].offer).toMatchObject({ roomId: 'room-book-club', roomName: 'Book club' })
+  })
+
+  it.each([
+    ["the member's own label", { name: 'My books', nameFrom: 'personal' as const }],
+    ["a short form of the room's ID", { name: 'Room 3f9a…', nameFrom: 'roomId' as const }],
+    ['a label of unknown origin', { name: 'Book club' }],
+    ['no name', { name: undefined, nameFrom: 'community' as const }],
+    ['an empty community name', { name: '', nameFrom: 'community' as const }],
+  ])('CONTROL, room offer 1.1: a room with %s gives no roomName key', async (_what, label) => {
+    const s = setup()
+    await s.add(room(label))
+    expect(s.written[0]).not.toHaveProperty('roomName')
+    expect(s.chat.offers).toHaveLength(1)
+    expect(s.chat.offers[0].offer).not.toHaveProperty('roomName')
+  })
+
+  it.each(NOT_DRAWABLE_ROOM_NAMES)(
+    'CONTROL, room offer 1.1: a community name with %s is not a name by the mention report: no roomName key',
+    async (_what, name) => {
+      const s = setup()
+      await s.add(room({ name, nameFrom: 'community' }))
+      expect(s.written[0]).not.toHaveProperty('roomName')
+      expect(s.chat.offers).toHaveLength(1)
+      expect(s.chat.offers[0].offer).not.toHaveProperty('roomName')
+    }
+  )
+
+  it('room offer 1.1: a community name of 200 code points is offered unchanged as roomName', async () => {
+    const s = setup()
+    await s.add(room({ name: LONGEST_ROOM_NAME, nameFrom: 'community' }))
+    expect(s.written[0].roomName).toBe(LONGEST_ROOM_NAME)
+    expect(s.chat.offers[0].offer).toMatchObject({ roomName: LONGEST_ROOM_NAME })
+  })
+
   it('an offer not taken by the carrier is pending', async () => {
     const s = setup({ offer: () => ({ result: 'unreachable', reason: 'transport', envelopeId: 'e' }) })
     expect(await s.add()).toEqual({ ok: true, offer: 'pending' })
@@ -848,6 +893,23 @@ describe('settleRoomAdds: the repair, run by the reconcile', () => {
     expect(s.byId.get(s.record.id)!.rooms?.map((r) => r.roomId)).toEqual(['room-book-club'])
     expect(s.intents.size).toBe(0)
     expect(s.chat.offers).toHaveLength(1)
+    // An intent from before 1.1 holds no roomName: the offer has none.
+    expect(s.chat.offers[0].offer).not.toHaveProperty('roomName')
+  })
+
+  it("offers the intent's roomName (room-offer 1.1) when the repair records the room", async () => {
+    const s = setup({
+      intents: [{ ...intent, roomName: 'Book club' }],
+      vta: {
+        entry: {
+          act: { stated: 'contexts', contexts: [EDU, HEALTH, PERSONA_CONTEXT] },
+          capabilityScope: { stated: 'listed', capabilities: ['memory-read', 'memory-write', ROOM_PRESENT] },
+          keys: { scope: 'listed', keys: [PERSONA_KEY] },
+        },
+      },
+    })
+    expect(await settleRoomAdds(s.ports)).toEqual({ settled: [`${intent.agentId}|room-book-club`], dropped: [] })
+    expect(s.chat.offers[0].offer).toMatchObject({ roomName: 'Book club' })
   })
 
   it('drops an intent whose widened entry is past its own expiresAt (#1194): nothing recorded, no offer', async () => {

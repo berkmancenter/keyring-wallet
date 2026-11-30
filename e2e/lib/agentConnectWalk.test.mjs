@@ -51,6 +51,21 @@ test("a manifest state the table does not name is listed as 'no route written', 
   );
 });
 
+test("the memories list and the delete sheet (7.16) are not marked as having no route: the app opens them now", () => {
+  // Backlog 4 part 1 gave AgentMemories its two entrances, so the "noRoute" need went with its entries (removed, not
+  // pointed at another need). Until their routes are written they are listed as "no route written".
+  assert.equal(NEEDS.noRoute, undefined);
+  const deleteStates = readManifests(here)
+    .find((m) => m.file === "agent-connect-screens.delete.json")
+    .states.map((s) => s.id);
+  assert.ok(deleteStates.includes("memories-list"));
+  const plan = planWalk(readManifests(here));
+  for (const id of deleteStates) {
+    assert.equal(REACH[id], undefined, id);
+    assert.equal(plan.find((p) => p.id === id).reason, "no route written for this state yet", id);
+  }
+});
+
 test("// control: a table naming a state no manifest has is refused", () => {
   assert.throws(() => planWalk([{ file: BASE_MANIFEST, states: [] }], { gone: { route: "aiAgents" } }, []), /gone/);
 });
@@ -134,7 +149,12 @@ test("every P1 state with a frame names its kit mockup, or says why there is non
 });
 
 test("every P1 state has a route or a reason in the table, never 'no route written'", () => {
-  const p1 = readManifests(here).flatMap((m) => m.states.filter((s) => P1_STEPS.has(s.step)).map((s) => s.id));
+  // Except the 7.16 delete states: the app opens them since #1214, and until their routes are written they are listed
+  // as "no route written" (the test above, from feat/agent-connect).
+  const p1 = readManifests(here).flatMap((m) =>
+    m.file === "agent-connect-screens.delete.json" ? [] : m.states.filter((s) => P1_STEPS.has(s.step)).map((s) => s.id)
+  );
+  assert.ok(p1.length > 20, "the P1 manifests are read");
   for (const id of p1) assert.ok(REACH[id], id);
   for (const p of planWalk(readManifests(here), REACH, EXTRAS, ROUTES, { p1: true }).filter((x) => p1.includes(x.id)))
     assert.notEqual(p.reason, "no route written for this state yet", p.id);

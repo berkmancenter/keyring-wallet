@@ -8,9 +8,12 @@
 
 import type { Agent } from '@credo-ts/core'
 
+import type { RoomsService } from '../rooms/types'
 import { signDocumentProof, verifyDocumentProof } from '../trust-tasks/documentProof'
+import { type AgentNameDocument, verifiedAgentName } from '../trust-tasks/module/agentLabel'
 import { getKeyed, putKeyed } from '../trust-tasks/module/keyedRecords'
 import { consentPendingOf, VTA_TASK, type VtaClient } from '../trust-tasks/module/VtaClient'
+import { GenericRecordsCommunityStore } from '../trust-tasks/module/VtiCommunityStore'
 import { type AgentContextSweepPorts, sweepAgentContexts } from './agentContextSweep'
 import { AgentActions, type RevokeEntryPort } from './actions'
 import { isAgentRoomsEnabled } from './agentRoomsFlag'
@@ -18,8 +21,25 @@ import { type AnswersOthersPorts, setAnswersOthers } from './answersOthers'
 import { type AgentControl, type SettingsLocale } from './chat/control'
 import { ENVELOPE_TYPE } from './chat/envelope'
 import type { AgentAccessPort } from './carriage'
+import {
+  credentialFactsOf,
+  giveCredential,
+  type GiveInput,
+  type GiveOutcome,
+  type GivePorts,
+  pendingGives,
+} from './credentials/give'
+import { KeyedGivenStore, KeyedGiveIntentStore } from './credentials/givenStore'
+import { vaultCardsOf } from './credentials/hooks'
+import {
+  GIVEN_STATUS_FILTERS,
+  KeyedRemovalIntentStore,
+  queryDescriptors,
+  reconcileGivenCredentials,
+  type ReconcileGivenPorts,
+} from './credentials/reconcile'
 import type { AdministratorSigner } from './deviceEnrolDraft'
-import type { AgentActionsPort, ConnectedAgentsServices } from './ConnectedAgentsProvider'
+import type { AgentActionsPort, ConnectedAgentsServices, CredentialsPort } from './ConnectedAgentsProvider'
 import type { HcpPorts } from './hcp/hooks'
 import { reconcileHcpApprovals } from './hcp/reconcile'
 import { deleteMemory, previewDelete, type DeleteMemoryPorts } from './deleteMemory'
@@ -43,6 +63,7 @@ import {
 import { reconcileAgents, removeAgentEntries, type RevokeDeps, type RevokeVta } from './revoke'
 import { addAgentToRoom, type RoomAddPorts, type RoomAgentsPort, settleRoomAdds } from './rooms/addToRoom'
 import { roomRecordAgentsSetting } from './rooms/communitySetting'
+import { DELEGATION_MEMBER, WEBVH_PREFIX } from './rooms/delegationRecord'
 import { KeyedRoomAddIntentStore } from './rooms/roomIntent'
 import { roomContextsOf } from './status'
 import { AgentConnectionStore, KeyedLockoutStore, KeyedSpentRequestStore } from './store'
@@ -60,7 +81,52 @@ export interface VtaSession {
 export type BoundControl = Pick<
   AgentControl,
   'sendRoomOffer' | 'sendVdcGrant' | 'sendSettings' | 'resendPending' | 'intentFor'
->
+> &
+  // Step 7.23's line (K23-d). Optional, so a control bound before it (or a test's) still binds: then no line is sent
+  // and the credential reconcile's intents wait.
+  Partial<Pick<AgentControl, 'sendCredentialRemoved'>>
+
+/**
+ * The rooms service's reads the rooms port's delegation read uses (§3.16), asked for at each read: the service the app
+ * registered then, or undefined (none registered).
+ */
+export type RoomRecordSource = () =>
+  | Pick<RoomsService, 'recordFeaturesIn' | 'memberProfileOf' | 'memberProfiles'>
+  | undefined
+
+/**
+ * A room author's verified agent name (§3.16 layer 3), as `VtaClient.agentLabel` reads a VTA's: the DID document's
+ * `alsoKnownAs` claims, each counted only when it resolves forward to the same DID (`verifiedAgentName`). Only for a
+ * `did:webvh`: any other DID answers undefined at once, with nothing resolved or fetched. Never throws: a document
+ * that cannot be resolved, or a name that does not check out, is no name. `fetchImpl` is for tests.
+ */
+export function verifiedAgentNameOf(
+  agent: Pick<Agent, 'dids'>,
+  fetchImpl?: Parameters<typeof verifiedAgentName>[2]
+): (did: string) => Promise<string | undefined> {
+  return async (did) => {
+    if (!did.startsWith(WEBVH_PREFIX)) return undefined
+    try {
+      const doc = await agent.dids.resolveDidDocument(did)
+      return await verifiedAgentName(did, doc as AgentNameDocument, fetchImpl)
+    } catch {
+      return undefined
+    }
+  }
+}
+
+/**
+ * Step 7.23's give port (the brief's K23-c), over the same VTA session; K23-e's `useGiveCredential` calls it. With the
+ * P1 switch off (ruling 9's interim, `isAgentRoomsEnabled()`) `give` sends nothing and answers `notActive`, and nothing
+ * is pending.
+ */
+export type CredentialGivePort = Pick<CredentialsPort, 'give' | 'pendingGives'>
+
+/** The services with step 7.23's port, which `ConnectedAgentsProvider` exposes to the hooks (K23-e). */
+export type ConnectedAgentsServicesWithCredentials = ConnectedAgentsServices & { credentials: CredentialsPort }
+
+/** `vault/credentials/get/0.2`: the version vta 0.87.2 serves, the build `present` is measured on (§2.6). */
+const VAULT_CREDENTIALS_GET_02 = 'https://trusttasks.org/spec/vault/credentials/get/0.2'
 
 /** The personas this phone holds (`VtiIdentityStore.listPersonas`); `contextId` is the VTA context its keys are in. */
 export type PersonaSource = () => Promise<{ did: string; vtaDid?: string; label?: string; contextId?: string }[]>
@@ -115,7 +181,22 @@ export function vtaPorts(agent: Agent, vtaDid: string, session: VtaSession) {
     on((c) => c.task(type, payload, 30000, {}, undefined, { waitForConsent: false }))
   const listAcl = () => on((c) => c.listAcl())
   const listAclChecked = () => on((c) => c.listAclChecked())
-  return { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked }
+  // Step 7.23's calls (K23-a): the present, the agent's memory item, and the vault credential's facts.
+  const give: Pick<GivePorts, 'presenter' | 'memory' | 'credentialFacts'> & Pick<ReconcileGivenPorts, 'descriptors'> = {
+    presenter: { present: (request) => on((c) => c.presentCredential(request)) },
+    memory: {
+      get: (item) => on((c) => c.memoryGet(item)),
+      put: (item) => on((c) => c.memoryPut(item)),
+    },
+    credentialFacts: async (id) =>
+      // version-pinned: vault/credentials/get/0.2, as vta 0.87.2 serves it
+      credentialFactsOf(await ownTask(VAULT_CREDENTIALS_GET_02, { id }), id),
+    // K23-d-Q: never an empty filter, which vta 0.87.2 refuses (filterRequired); the query has no per-id filter, so
+    // it is asked with AGENT_CARD_QUERIES' filters and read by id. get/0.2 answers no status (see reconcile.ts).
+    // version-pinned: vault/credentials/query/0.1, as vta 0.87.2 serves it
+    descriptors: (ids) => queryDescriptors(ownTask, GIVEN_STATUS_FILTERS, ids),
+  }
+  return { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked, give }
 }
 
 /**
@@ -151,6 +232,10 @@ export function revokeEntryPort(vta: RevokeVta): RevokeEntryPort {
  *
  * `hcp` is given only with `isHcpEnabled()` (`ConnectedAgentsRoot` builds it): the reconcile then also runs
  * `reconcileHcpApprovals` over those ports. Without it no HCP port is built and the reconcile has no HCP step.
+ *
+ * `roomRecords` is the rooms service registered now, asked at each read (`ConnectedAgentsRoot` passes the container's):
+ * the rooms port reads an author's delegation through it (§3.16). Without it, or without the reads it needs, nothing
+ * is read and no author is `verified`.
  */
 export function connectedAgentsServices(
   agent: Agent,
@@ -158,9 +243,15 @@ export function connectedAgentsServices(
   session: VtaSession,
   personas: PersonaSource,
   clock: () => number = Date.now,
-  hcp?: HcpPorts
-): ConnectedAgentsServices {
-  const { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked } = vtaPorts(agent, vtaDid, session)
+  hcp?: HcpPorts,
+  roomRecords?: RoomRecordSource
+): ConnectedAgentsServicesWithCredentials {
+  const { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked, give } = vtaPorts(
+    agent,
+    vtaDid,
+    session
+  )
+  const agentNameOf = verifiedAgentNameOf(agent)
   const connections = new AgentConnectionStore(agent)
   const randomBytes = (length: number) => agent.kms.randomBytes({ length })
   const agentActions = new AgentActions({
@@ -213,6 +304,30 @@ export function connectedAgentsServices(
           : Promise.resolve({ ok: false, code: 'unreachable' }),
     communitySetting,
     personaContextOf,
+    // §3.16 layer 2 (backlog 6, DLG-P): the author's `memberProfile` body, read only where the room's profile lists
+    // `delegation` (`verifyDelegationRecord` then answers `notListed`, and the record is not read). Nothing is read
+    // with the P1 switch off or with no rooms service registered.
+    memberDelegation: async (roomId, authorDid) => {
+      const reader = isAgentRoomsEnabled() ? roomRecords?.() : undefined
+      if (!reader?.recordFeaturesIn || !reader.memberProfileOf) return undefined
+      const { listed } = await reader.recordFeaturesIn(roomId)
+      if (!listed.includes(DELEGATION_MEMBER)) return { profileBody: {}, roomListsDelegation: false }
+      const profileBody = await reader.memberProfileOf(roomId, authorDid)
+      return profileBody ? { profileBody, roomListsDelegation: true } : undefined
+    },
+    // The same for every author in the room, for the member list's Agents section (backlog 6, DLG-L).
+    memberDelegations: async (roomId) => {
+      const reader = isAgentRoomsEnabled() ? roomRecords?.() : undefined
+      if (!reader?.recordFeaturesIn || !reader.memberProfiles) return undefined
+      const { listed } = await reader.recordFeaturesIn(roomId)
+      if (!listed.includes(DELEGATION_MEMBER)) return { roomListsDelegation: false, profiles: [] }
+      return { roomListsDelegation: true, profiles: await reader.memberProfiles(roomId) }
+    },
+    // As the chat's control checks an acceptance (`chat/control.ts`, `defaultVdcVerifier`).
+    verifyVdc: (credential, controller) =>
+      verifyDocumentProof(agent, credential, controller, { proofPurpose: 'assertionMethod' }),
+    // §3.16 layer 3 (backlog 6, DLG-N): nothing is resolved or fetched with the P1 switch off.
+    verifiedName: (did) => (isAgentRoomsEnabled() ? agentNameOf(did) : Promise.resolve(undefined)),
   }
   // Step 7.16's delete (#1090). The delete is sent with `waitForConsent: false`; `approvalRules.test.ts` scans only
   // `trust-tasks/module`, so `services.test.ts` checks it.
@@ -250,6 +365,61 @@ export function connectedAgentsServices(
   // store and VTA calls the reconcile uses, so a revoke left `revoking` is the one the reconcile runs again. `tellAgent`
   // stays absent until the chat's control messages (fb-C3) give one.
   const revokeDeps: RevokeDeps<AgentConnection> = { store: connections, vta: revokeVta, now: clock }
+  // Step 7.23's give (K23-c). Its intents and local records are keyed records; the act drift it reports is logged
+  // only, and left to the details' drift (`entryContexts`, from the next reconcile's reads).
+  const giveIntents = new KeyedGiveIntentStore(agent)
+  const givenStore = new KeyedGivenStore(agent)
+  const givePorts: GivePorts = {
+    clock,
+    randomBytes,
+    connections,
+    access,
+    ...give,
+    intents: giveIntents,
+    given: givenStore,
+    onActDrift: (agentId) =>
+      agent.config?.logger?.warn(`[connected-agents] the entry's act read after a give differs for ${agentId}`),
+  }
+  // K23-e's reads, for the hooks: the cards the phone filed in this VTA's vault (its own records, for this VTA's
+  // personas), one vault credential, the local records and one memory item. The VTA calls send nothing with the switch
+  // off.
+  const communityStore = new GenericRecordsCommunityStore(agent)
+  const credentials: CredentialsPort = {
+    give: (input: GiveInput): Promise<GiveOutcome> =>
+      isAgentRoomsEnabled()
+        ? giveCredential(givePorts, input)
+        : Promise.resolve({ result: 'refused', code: 'notActive' }),
+    pendingGives: async () => (isAgentRoomsEnabled() ? pendingGives(giveIntents) : []),
+    vaultCards: async () => {
+      if (!isAgentRoomsEnabled()) return []
+      const holders = (await personas()).filter((p) => p.vtaDid === undefined || p.vtaDid === vtaDid).map((p) => p.did)
+      return vaultCardsOf(communityStore, holders)
+    },
+    vaultCredential: async (id) =>
+      // version-pinned: vault/credentials/get/0.2, as vta 0.87.2 serves it
+      isAgentRoomsEnabled() ? ownTask(VAULT_CREDENTIALS_GET_02, { id }) : undefined,
+    given: async () => (isAgentRoomsEnabled() ? givenStore.list() : []),
+    memoryItem: async (item) => (isAgentRoomsEnabled() ? give.memory.get(item) : undefined),
+  }
+  // Step 7.23's reconcile (K23-d): the given credentials' vault status, ruling 4's marker, ruling 6's changed item,
+  // and ruling 5's chat line through the bound control (none bound: the lines wait for the next reconcile).
+  const removalIntents = new KeyedRemovalIntentStore(agent)
+  const credentialReconcilePorts = (bound: BoundControl | undefined): ReconcileGivenPorts => {
+    const send = bound?.sendCredentialRemoved?.bind(bound)
+    return {
+      clock,
+      connections,
+      given: givenStore,
+      descriptors: give.descriptors,
+      memory: give.memory,
+      memoryName: async (memoryId) => {
+        const name = (await memory.listContexts()).find((c) => c.id === memoryId)?.name
+        return typeof name === 'string' ? name : undefined
+      },
+      intents: removalIntents,
+      ...(send ? { tell: send } : {}),
+    }
+  }
   // The entries as the last reconcile read them, by record id: the details' drift reads these, never a fresh listing.
   let lastReads: ReadonlyMap<string, EntryRead> = new Map()
   const step = async (run: () => Promise<unknown>) => {
@@ -306,6 +476,9 @@ export function connectedAgentsServices(
       records = await connections.list()
       lastReads = await readAgentEntries(access, records)
     })
+    // Step 7.23's reconcile of the given credentials (K23-d), after the entries are read, P1's switch on only. Its
+    // lines go through the control bound now; one it hands over is resent by the next run's `resendPending`.
+    if (isAgentRoomsEnabled()) await step(() => reconcileGivenCredentials(credentialReconcilePorts(control)))
     await step(async () => {
       const { reissued } = await reissueDueGrants({ clock, vdcSign, connections }, records, lastReads)
       // A re-issued grant is sent to its agent (control.ts: "after each re-issue"), so fb-P1c's `vdc` repair ends with
@@ -342,8 +515,9 @@ export function connectedAgentsServices(
     // HCP approvals in flight are completed or their grants revoked, and retiring grants revoked (§7.27 track C, part
     // 3); those Not finished for 10 minutes are removed (§3.10); a "Keep it connected" left unfinished is settled from a
     // fresh read of its entry (§7.28, fb-4), before the reads below so a record it makes persistent is read and
-    // re-issued as one; each active or expired agent's entry is read once, kept for drift; and grants with 48 hours or
-    // less left are re-issued from those reads (§3.4).
+    // re-issued as one; each active or expired agent's entry is read once, kept for drift; with the P1 switch on, each
+    // given credential's vault status is reconciled with its memory item and the agent told (§3.15, 7.23 K23-d); and
+    // grants with 48 hours or less left are re-issued from those reads (§3.4).
     reconcile: () => {
       if (!reconciling) reconciling = reconcileOnce().finally(() => (reconciling = undefined))
       return reconciling
@@ -357,6 +531,7 @@ export function connectedAgentsServices(
     },
     actions,
     revokeDeps,
+    credentials,
     driver: (onState) => driverFor(onState),
     rooms,
     bindControl: (next) => {

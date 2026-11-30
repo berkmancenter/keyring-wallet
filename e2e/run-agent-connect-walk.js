@@ -10,7 +10,8 @@
  *   without it, the connect form ends at "not an administrator" and the walk says so at the first connect state.
  *
  * Output: the screenshots, and agent-connect-walk-<platform>.md, the pairs file the dated 7.11 companion is written
- * from, in the run directory (lib/runDir.js). A state that fails to reach its marker is recorded with the reason and the
+ * from, in the run directory (lib/runDir.js), with agent-connect-walk-<platform>.json, the same rows as data for the lab
+ * leg's run companion (e2e/lab-agent-connect, WALK_LAB=1: see its README, "The walk and its run companion"). A state that fails to reach its marker is recorded with the reason and the
  * walk goes on, so one broken route never hides the rest.
  *
  * WRITTEN, NOT YET RUN (2026-11-28): no device has walked these routes yet.
@@ -32,7 +33,7 @@ import { writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { pairsFile, planWalk, readManifests } from "./lib/agentConnectWalk.mjs";
+import { pairsFile, planLabWalk, planWalk, readManifests } from "./lib/agentConnectWalk.mjs";
 import { printFailure, printSuccess } from "./lib/banner.js";
 import { TEST_ID_PREFIX, androidCaps, iosCaps } from "./lib/config.js";
 import {
@@ -126,13 +127,25 @@ async function home(driver) {
 
 let driver;
 const results = [];
-const plan = planWalk(
-  readManifests(`${here}/lib`),
-  undefined,
-  undefined,
-  undefined,
-  { p1: walkP1 },
-);
+let fatal = null;
+// WALK_LAB=1: the lab leg's walk (e2e/lab-agent-connect), after its pairing. WALK_PAIRED=1 when an agent paired;
+// WALK_PERSONA=0 when the phone holds no persona; WALK_COMMUNITY=1 once the local lab community is online. A state
+// that needs the community is then planned as "waits on the local lab community" and is never walked.
+const lab = process.env.WALK_LAB === "1";
+// The P1 routes are the P1 lab's (row L19), not the lab leg's: there every P1 state waits on the local lab community.
+if (lab && walkP1)
+  throw new Error(
+    "WALK_P1=1 is not for the lab leg's walk (WALK_LAB=1): its P1 states wait on the local lab community",
+  );
+const plan = lab
+  ? planLabWalk(readManifests(`${here}/lib`), {
+      paired: process.env.WALK_PAIRED === "1",
+      persona: process.env.WALK_PERSONA !== "0",
+      community: process.env.WALK_COMMUNITY === "1",
+    })
+  : planWalk(readManifests(`${here}/lib`), undefined, undefined, undefined, {
+      p1: walkP1,
+    });
 try {
   await ensureAppium();
   const caps = platform === "android" ? androidCaps() : iosCaps();
@@ -193,6 +206,7 @@ try {
   }
 } catch (err) {
   console.error(err);
+  fatal = String(err?.message ?? err).split("\n")[0];
   printFailure("agent-connect-walk");
   process.exitCode = 1;
 } finally {
@@ -217,6 +231,11 @@ try {
     }),
   );
   console.log(`[walk] pairs file: ${out}`);
+  // The rows as data, for the lab leg's run companion (e2e/lab-agent-connect/lib/companion.mjs).
+  writeFileSync(
+    runPath(`agent-connect-walk-${platform}.json`),
+    `${JSON.stringify({ lab, fatal, plan: plan.map(({ steps: _s, ...p }) => p), results }, null, 2)}\n`,
+  );
   const failed = results.filter((r) => r.outcome !== "reached").length;
   if (!process.exitCode && failed === 0) printSuccess("agent-connect-walk");
   else if (!process.exitCode) {

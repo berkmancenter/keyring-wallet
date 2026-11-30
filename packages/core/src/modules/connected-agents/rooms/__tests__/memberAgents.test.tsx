@@ -21,6 +21,7 @@ import type { VdcProofVerifier } from '../../vdc'
 import { DELEGATION_MEMBER } from '../delegationRecord'
 import {
   delegatedIdentity,
+  isAgentIdentitySettled,
   type MemberDelegationPort,
   roomAgentsChanged,
   useAgentIdentity,
@@ -108,6 +109,24 @@ describe('useRoomMentionables', () => {
     ])
   })
 
+  it('leaves out an expired or revoking agent still in this room (§7.13: the "+" then picks a file at once)', async () => {
+    // Both are in the room's "Agents in this room" (IN_ROOM_STATES), but neither is active, so neither may make the
+    // composer's "+" open its sheet, and neither is mentionable.
+    const expired = agentRecord({
+      id: 'did:key:z6MkLapsed',
+      name: 'Lapsed',
+      handle: 'lapsed-5abc',
+      state: 'expired',
+      rooms: [row(ROOM)],
+    })
+    const { result } = renderHook(() => useRoomMentionables(ROOM), {
+      wrapper: wrapper([expired, revoking, here]),
+    })
+    // control: the active agent in the same room is listed, so the answer has loaded.
+    await waitFor(() => expect(result.current).toHaveLength(1))
+    expect(result.current.map((m) => m.agentId)).toEqual([here.id])
+  })
+
   it('is empty with the switch off', async () => {
     setAgentRoomsEnabled(false)
     const { result } = renderHook(() => useRoomMentionables(ROOM), { wrapper: wrapper([here]) })
@@ -153,7 +172,8 @@ describe('useMemberListAgents', () => {
       { did: 'did:key:z6MkHereNow', name: 'Here', handle: 'here-1abc', owner: 'Ada at work', agentId: here.id },
       { did: revoking.agentDid, name: 'Going', handle: 'going-4abc', owner: 'Ada at work', agentId: revoking.id },
     ])
-    // others stays empty: no service lists the room's authors' profile records (the module's "Differs" lines).
+    // others is empty: these services have no rooms port to read the authors' profile records through (DLG-L's
+    // tests, memberListOthers.test.tsx, give one).
     expect(result.current.others).toEqual([])
   })
 
@@ -199,8 +219,7 @@ describe('useAgentIdentity', () => {
     expect(agent.result.current).toEqual({ kind: 'unverified', did: 'did:key:z6MkStranger', calledName: 'Helper' })
     // control: the same DID on a person's post is none.
     const person = renderHook(() => useAgentIdentity(ROOM, 'did:key:z6MkStranger'), { wrapper: wrapper([here]) })
-    await settle()
-    expect(person.result.current).toEqual({ kind: 'none' })
+    await waitFor(() => expect(person.result.current).toEqual({ kind: 'none' }))
   })
 
   it("with no rooms port, another party's agent is unverified, never verified", async () => {
@@ -218,6 +237,92 @@ describe('useAgentIdentity', () => {
     })
     await settle()
     expect(result.current).toEqual({ kind: 'none' })
+  })
+})
+
+/**
+ * IDN-L (backlog 5 part 2): while its read is out the hook answers `'loading'`, separate from `'none'`, so the sheet can
+ * draw neither body; once it settles, the identity.
+ */
+describe('useAgentIdentity: loading', () => {
+  /** Services whose `listConnections` answers only when `release` is called. */
+  function held(records: AgentConnection[]) {
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((r) => (release = r))
+    const services = {
+      clock: () => FIXTURE_NOW,
+      listConnections: async () => {
+        await gate
+        return records
+      },
+      personas: async () => [{ did: PERSONA, name: 'Ada at work' }],
+    } as unknown as ConnectedAgentsServices
+    const Wrap = ({ children }: { children: React.ReactNode }) => (
+      <ConnectedAgentsProvider services={services}>{children}</ConnectedAgentsProvider>
+    )
+    return { Wrap, release: () => act(async () => release()) }
+  }
+
+  it("is 'loading' until its read settles, never 'none'; control: then the own agent", async () => {
+    const { Wrap, release } = held([here])
+    const { result } = renderHook(() => useAgentIdentity(ROOM, 'did:key:z6MkHereNow', { byAgent: true }), {
+      wrapper: Wrap,
+    })
+    await settle()
+    expect(result.current).toEqual({ kind: 'loading' })
+    expect(isAgentIdentitySettled(result.current)).toBe(false)
+    await release()
+    await waitFor(() => expect(result.current.kind).toBe('own'))
+    expect(isAgentIdentitySettled(result.current)).toBe(true)
+  })
+
+  it("a post that isn't an agent's is 'loading', then settles as 'none'", async () => {
+    const { Wrap, release } = held([here])
+    const { result } = renderHook(() => useAgentIdentity(ROOM, 'did:key:z6MkStranger'), { wrapper: Wrap })
+    await settle()
+    expect(result.current).toEqual({ kind: 'loading' })
+    await release()
+    await waitFor(() => expect(result.current).toEqual({ kind: 'none' }))
+    await settle()
+    expect(result.current).toEqual({ kind: 'none' })
+    expect(isAgentIdentitySettled(result.current)).toBe(true)
+  })
+
+  it('asking for another author is loading again, never the answer for the one before', async () => {
+    const { result, rerender } = renderHook(
+      ({ did, byAgent }: { did: string; byAgent: boolean }) => useAgentIdentity(ROOM, did, { byAgent }),
+      { wrapper: wrapper([here]), initialProps: { did: 'did:key:z6MkHereNow', byAgent: true } }
+    )
+    await waitFor(() => expect(result.current.kind).toBe('own'))
+    const seen: string[] = []
+    rerender({ did: 'did:key:z6MkStranger', byAgent: false })
+    seen.push(result.current.kind)
+    await waitFor(() => expect(result.current).toEqual({ kind: 'none' }))
+    // The first render for the new author is loading, not the own agent's answer, nor 'none' before its read.
+    expect(seen).toEqual(['loading'])
+  })
+
+  it("with the switch off it is 'none' from the first render, never 'loading'", async () => {
+    setAgentRoomsEnabled(false)
+    const { Wrap } = held([here])
+    const seen: string[] = []
+    const { result } = renderHook(
+      () => {
+        const answer = useAgentIdentity(ROOM, 'did:key:z6MkHereNow', { byAgent: true })
+        seen.push(answer.kind)
+        return answer
+      },
+      { wrapper: Wrap }
+    )
+    await settle()
+    expect(result.current).toEqual({ kind: 'none' })
+    expect(new Set(seen)).toEqual(new Set(['none']))
+    // control: with the switch on, the same services answer 'loading' while the read is held.
+    setAgentRoomsEnabled(true)
+    const on = renderHook(() => useAgentIdentity(ROOM, 'did:key:z6MkHereNow', { byAgent: true }), {
+      wrapper: held([here]).Wrap,
+    })
+    expect(on.result.current).toEqual({ kind: 'loading' })
   })
 })
 
@@ -326,8 +431,8 @@ describe('useAgentIdentity: a verified delegation', () => {
     const agent = asked(delegationWrapper({ profileBody: forged, roomListsDelegation: true }, options).Wrap)
     await waitFor(() => expect(agent.result.current.kind).toBe('unverified'))
     const person = asked(delegationWrapper({ profileBody: forged, roomListsDelegation: true }, options).Wrap, {})
-    await settle()
-    expect(person.result.current).toEqual({ kind: 'none' })
+    // 'loading' while the proof is checked (IDN-L), then 'none'.
+    await waitFor(() => expect(person.result.current).toEqual({ kind: 'none' }))
   })
 
   it('no record, or a read that fails, is unverified', async () => {

@@ -5,8 +5,8 @@
  *
  * - `useRoomAgents(roomId)` and `useAddAgentToRoom(roomId)`: fb-P1c (step 7.13).
  * - `useRoomMentionables(roomId)`, `useMemberListAgents(roomId)` and `useAgentIdentity(roomId, did)`: fb-P1d (7.14).
- *   They read only the phone's own records: no network call, except `useAgentIdentity`'s read of a delegation
- *   through the optional {@link MemberDelegationPort}, where a service gives it.
+ *   They read only the phone's own records: no network call, except the reads of delegations by `useAgentIdentity`
+ *   and `useMemberListAgents().others` through the optional {@link MemberDelegationPort}, where a service gives it.
  *
  * The result types are Section B's, declared here because the views that will own them (`AgentRoomSection.tsx`,
  * `AgentRoomSheet.tsx`, T1) are not on the branch yet; when they land they import these, or declare the same.
@@ -25,14 +25,24 @@
  *   `memberProfile` record in this room, and the owner's DID resolves to a name the way Keyring resolves any member
  *   (one of this phone's personas, else the member's own name for them or the name on their directory card; never
  *   the DID). The record and the room's `recordMembers` listing are read through the rooms port's optional
- *   {@link MemberDelegationPort}, which no service gives yet, so today it never does. A genuine pair whose owner has
- *   no name is `unverified`.
- * - `useMemberListAgents().others` stays empty: filling it needs a listing of the room's authors' profile records,
- *   which no service reads (and no room's profile lists `delegation` yet).
+ *   {@link MemberDelegationPort}, which `connectedAgentsServices` gives (backlog 6, DLG-P) over the registered rooms
+ *   service's `memberProfileOf` and `recordFeaturesIn`. No room's profile lists `delegation` yet (VTI-Q38), so in the
+ *   app it still never does. A genuine pair whose owner has no name is `unverified`. A `verified` `did:webvh` author
+ *   carries `verifiedName`, from the port's `verifiedName` (backlog 6, DLG-N); a `did:key` asks nothing and has none.
+ *   `unverified` never carries one: `AgentIdentityBody` draws the name only for `verified`.
+ * - `useMemberListAgents().others` lists only other members' agents whose profile record carries a verified
+ *   delegation, read through the rooms port's `memberDelegations` (backlog 6, DLG-L), with a name for the owner, a
+ *   `title` and a handle; never one of the owner's own agents. No room's profile lists `delegation` yet (VTI-Q38), so
+ *   in the app it is still empty.
  * - `useAgentIdentity` takes a third, optional argument `{ byAgent?, calledName? }`: whether the post was by an agent.
  *   Without it, and without a verified delegation, Keyring cannot tell another party's agent (`unverified`) from a
  *   person (`none`).
  * - `useAgentIdentity` answers `{ kind: 'own', …, revoked: true }` for a revoked own agent (the brief's own line).
+ * - `useAgentIdentity`'s `own` names the owner from the stored grant's `issuer` ({@link ownAgentOwner}, backlog 7,
+ *   OWN-VDC), and from the record's `ownerPersonaDid` only where the grant names none of this phone's personas.
+ * - `useAgentIdentity` answers `{ kind: 'loading' }` (backlog 5, IDN-L) until its read for what was asked settles, so
+ *   a sheet never draws a person for a moment before it learns the author is an agent. It is never `'loading'` where
+ *   nothing is read (the switch off, or outside a provider): that is `'none'` at once.
  *
  * @module connected-agents/rooms/hooks
  */
@@ -49,8 +59,8 @@ import { deriveHandle } from '../handle'
 import { statusOf } from '../status'
 import type { AgentConnection, AgentConnectionState } from '../types'
 import type { VdcProofVerifier } from '../vdc'
-import type { AddToRoomResult, RoomAgentsPort } from './addToRoom'
-import { verifyDelegationRecord } from './delegationRecord'
+import type { AddToRoomResult, MemberDelegationPort, RoomAgentsPort } from './addToRoom'
+import { verifyDelegationRecord, WEBVH_PREFIX } from './delegationRecord'
 
 // ---- Section B's types (T1) --------------------------------------------------------------------------------------
 
@@ -269,6 +279,7 @@ export function useAddAgentToRoom(roomId: string): { add(agentId: string): Promi
             host: room.host,
             communityDid: room.communityDid,
             name: String(room.name),
+            nameFrom: room.nameFrom,
           },
           actingAs: room.actingAs.did,
         })
@@ -314,6 +325,20 @@ const NO_MENTIONABLES: RoomMentionable[] = []
 const NO_MEMBER_AGENTS: { own: AgentRow[]; others: AgentRow[] } = { own: [], others: [] }
 const NONE: AgentIdentity = { kind: 'none' }
 
+/**
+ * `useAgentIdentity` before its read for what was asked has settled (IDN-L): neither a person nor an agent yet, so
+ * separate from `'none'`. The identity sheet draws neither body for it.
+ */
+export interface AgentIdentityLoading {
+  kind: 'loading'
+}
+/** What `useAgentIdentity` answers: an identity, or `'loading'` until it has one. */
+export type AgentIdentityAnswer = AgentIdentity | AgentIdentityLoading
+const LOADING: AgentIdentityLoading = { kind: 'loading' }
+/** Whether `useAgentIdentity`'s answer has settled: anything but `'loading'`. */
+export const isAgentIdentitySettled = (answer: AgentIdentityAnswer): answer is AgentIdentity =>
+  answer.kind !== 'loading'
+
 /** The services with the P1 switch on, or undefined (switch off, or outside a provider). */
 function useP1Records(): ConnectedAgentsServices | undefined {
   const services = useOptionalConnectedAgentsServices()
@@ -347,13 +372,31 @@ const ownerNameOf = async (services: ConnectedAgentsServices) => {
 }
 
 /**
+ * The owner of one of the owner's own agents, as the identity sheet names it (backlog 7, OWN-VDC; Plan §6, "read from
+ * the VDC's issuer, resolved to the persona's name"): the stored grant's `issuer`, the persona that signed it, by its
+ * name. **Decided here:** where the record has no stored grant, its `issuer` is not a string, or the issuer is not one
+ * of this phone's personas (no name), today's answer, the record's `ownerPersonaDid`; an issuer that is another of the
+ * phone's personas than `ownerPersonaDid` names that persona, since the grant is what that persona signed. Exported
+ * for tests.
+ */
+export function ownAgentOwner(
+  record: Pick<AgentConnection, 'ownerPersonaDid' | 'vdcGrant'>,
+  ownerName: (did: string) => string
+): string {
+  const issuer = record.vdcGrant?.issuer
+  return (typeof issuer === 'string' && ownerName(issuer)) || ownerName(record.ownerPersonaDid)
+}
+
+/**
  * The Agents section of the room's members (T4): `own` is the owner's agents whose record lists this room, in the
  * states that may still have access (`active`, `expired`, `revoking`; **decided here**, not `revoked`), from the
- * records alone, so it does not depend on `listCommunityMembers` (which a member gets as `adminOnly`). `others` stays
- * empty: see the module's "Differs" lines.
+ * records alone, so it does not depend on `listCommunityMembers` (which a member gets as `adminOnly`). `others` is
+ * {@link otherAgentsIn}: other members' agents with a verified delegation, read through the rooms port (DLG-L). A
+ * failure there leaves `others` empty and `own` as it is.
  */
 export function useMemberListAgents(roomId: string): { own: AgentRow[]; others: AgentRow[] } {
   const services = useP1Records()
+  const memberName = useMemberName()
   const load = useCallback(async () => {
     if (!services) return NO_MEMBER_AGENTS
     try {
@@ -367,32 +410,24 @@ export function useMemberListAgents(roomId: string): { own: AgentRow[]; others: 
           owner: ownerName(r.ownerPersonaDid),
           agentId: r.id,
         }))
-      return { own, others: [] }
+      const others = await otherAgentsIn(
+        services,
+        roomId,
+        records,
+        (ownerDid) => ownerName(ownerDid) || memberName(ownerDid)
+      ).catch(() => [] as AgentRow[])
+      return { own, others }
     } catch {
       return NO_MEMBER_AGENTS
     }
-  }, [services, roomId])
+  }, [services, roomId, memberName])
   const { value, refresh } = useLoaded(load, NO_MEMBER_AGENTS)
   useReloadOnRoomAgentsChanged(refresh)
   return services ? value : NO_MEMBER_AGENTS
 }
 
-/**
- * What `verified` needs that no rooms service reads yet (fb-P1f, §3.16): an optional part of the services' rooms port.
- * Absent, `useAgentIdentity` never answers `verified`.
- */
-export interface MemberDelegationPort {
-  /**
-   * The author's `memberProfile` record body in this room, and whether the room's profile lists `delegation` in
-   * `recordMembers` (`recordFeaturesIn(roomId).listed`). Undefined: no record was read.
-   */
-  memberDelegation?(
-    roomId: string,
-    authorDid: string
-  ): Promise<{ profileBody: Record<string, unknown>; roomListsDelegation: boolean } | undefined>
-  /** Checks a credential's proof against its controller (the agent's `verifyDocumentProof`, as the chat's control). */
-  verifyVdc?: VdcProofVerifier
-}
+/** The rooms port's optional delegation read (`addToRoom.ts`, which the port type extends). */
+export type { MemberDelegationPort }
 
 /**
  * The identity a verified delegation gives the author `did` (§3.16 layer 2), or undefined when there is none: no port,
@@ -407,15 +442,35 @@ export async function delegatedIdentity(
   ownerName: (ownerDid: string) => string | undefined,
   calledName?: string
 ): Promise<AgentIdentity | undefined> {
-  const port = services.rooms as (RoomAgentsPort & MemberDelegationPort) | undefined
+  const port = services.rooms
   if (!roomId || !port?.memberDelegation || !port.verifyVdc) return undefined
   const read = await port.memberDelegation(roomId, did).catch(() => undefined)
   if (!read) return undefined
+  const identity = await identityFromRecord(services, port.verifyVdc, did, read, ownerName, calledName)
+  if (identity?.kind !== 'verified') return identity
+  // §3.16 layer 3 (DLG-N): a `did:webvh` author's verified agent name, through the port; any other DID asks nothing.
+  const verifiedName = did.startsWith(WEBVH_PREFIX) ? await port.verifiedName?.(did).catch(() => undefined) : undefined
+  return verifiedName ? { ...identity, verifiedName } : identity
+}
+
+/**
+ * What one author's profile record says of them once checked: undefined for any refusal of
+ * {@link verifyDelegationRecord}; on its `ok`, `verified` with a name for the owner from `ownerName`, else
+ * `unverified` ("Belongs to" is never drawn from the DID alone). Shared by the identity sheet and the member list.
+ */
+async function identityFromRecord(
+  services: ConnectedAgentsServices,
+  verify: VdcProofVerifier,
+  did: string,
+  read: { profileBody: Record<string, unknown>; roomListsDelegation: boolean },
+  ownerName: (ownerDid: string) => string | undefined,
+  calledName?: string
+): Promise<AgentIdentity | undefined> {
   const check = await verifyDelegationRecord({
     profileBody: read.profileBody,
     authorDid: did,
     roomListsDelegation: read.roomListsDelegation,
-    verify: port.verifyVdc,
+    verify,
     now: services.clock(),
   }).catch(() => undefined)
   if (!check?.ok) return undefined
@@ -434,6 +489,41 @@ export async function delegatedIdentity(
     ...(title ? { name: title } : {}),
     ...(handle?.ok ? { handle: handle.handle } : {}),
   }
+}
+
+/**
+ * The member list's other agents (backlog 6, DLG-L; Plan :1398, "includes a verified other agent with the second
+ * caption and never on a claim alone"): the room's authors' profile records, each checked with
+ * {@link verifyDelegationRecord}, and only a verified pair kept, with a name for its owner (`ownerName`), its own
+ * name (`title`) and the handle derived from it, since a row draws all three. One of the owner's own agents, by any
+ * key its record knows, is never listed here: it is `own` where it is in the room, and nowhere else. Empty with no
+ * port, where the room's profile does not list `delegation`, or on any failure. Exported for tests.
+ */
+export async function otherAgentsIn(
+  services: ConnectedAgentsServices,
+  roomId: string,
+  records: readonly AgentConnection[],
+  ownerName: (ownerDid: string) => string | undefined
+): Promise<AgentRow[]> {
+  const port = services.rooms
+  if (!roomId || !port?.memberDelegations || !port.verifyVdc) return []
+  const read = await port.memberDelegations(roomId).catch(() => undefined)
+  if (!read?.roomListsDelegation) return []
+  const ownDids = new Set(records.flatMap((r) => [r.id, r.agentDid]))
+  const rows: AgentRow[] = []
+  for (const { authorDid, profileBody } of read.profiles) {
+    if (ownDids.has(authorDid) || rows.some((r) => r.did === authorDid)) continue
+    const identity = await identityFromRecord(
+      services,
+      port.verifyVdc,
+      authorDid,
+      { profileBody, roomListsDelegation: true },
+      ownerName
+    )
+    if (identity?.kind === 'verified' && identity.name && identity.handle)
+      rows.push({ did: authorDid, name: identity.name, handle: identity.handle, owner: identity.owner })
+  }
+  return rows
 }
 
 /**
@@ -456,13 +546,14 @@ function useMemberName(): (did: string) => string | undefined {
  * Who the author `did` of a post in this room is, for the identity sheet (T4): `own` for one of the owner's agents
  * (with `revoked: true` once revoked: its posts are still marked, `markOwnAgents`), `verified` for an author whose
  * profile record carries a verified delegation ({@link delegatedIdentity}), `unverified` for a post by another party's
- * agent (`byAgent`) without one, and `none` for a person, or with the switch off.
+ * agent (`byAgent`) without one, and `none` for a person, or with the switch off. `loading` until the read for this
+ * room, DID and post settles: a change of any of them is `loading` again, never the answer for the one before.
  */
 export function useAgentIdentity(
   roomId: string,
   did: string,
   post: { byAgent?: boolean; calledName?: string } = {}
-): AgentIdentity {
+): AgentIdentityAnswer {
   const services = useP1Records()
   const memberName = useMemberName()
   const { byAgent, calledName } = post
@@ -481,7 +572,7 @@ export function useAgentIdentity(
             agentId: own.id,
             name: own.name,
             handle: own.handle,
-            owner: ownerName(own.ownerPersonaDid),
+            owner: ownAgentOwner(own, ownerName),
             ...(own.state === 'revoked' ? { revoked: true as const } : {}),
           },
         }
@@ -500,6 +591,8 @@ export function useAgentIdentity(
     }
   }, [services, roomId, did, byAgent, calledName, memberName])
   const { value } = useLoaded(load, { key: '', identity: NONE })
-  // Keyed by everything asked: an answer for the author shown before is never read as this one's.
-  return services && value.key === asked ? value.identity : NONE
+  // Keyed by everything asked: an answer for the author shown before is never read as this one's. Nothing is read
+  // without services, so that is 'none' at once; with them, it is 'loading' until this read settles.
+  if (!services) return NONE
+  return value.key === asked ? value.identity : LOADING
 }

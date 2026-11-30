@@ -8,17 +8,16 @@ import {
   DidCommProofRole,
   DidCommProofState,
   DidCommAttachment,
-  DidCommAttachmentData
+  DidCommAttachmentData,
 } from '@credo-ts/didcomm'
 import mockRNCNetInfo from '@react-native-community/netinfo/jest/netinfo-mock'
 import { useNavigation } from '@react-navigation/native'
 import '@testing-library/jest-native'
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react-native'
+import { cleanup, fireEvent, render } from '@testing-library/react-native'
 import React from 'react'
 
 import ProofChangeCredential from '../../src/screens/ProofChangeCredential'
 import { testIdWithKey } from '../../src/utils/testable'
-import timeTravel from '../helpers/timetravel'
 import { BasicAppContext } from '../helpers/app'
 
 jest.mock('react-native/Libraries/EventEmitter/NativeEventEmitter')
@@ -277,15 +276,57 @@ describe('ProofChangeCredential Screen', () => {
         </BasicAppContext>
       )
 
-      await waitFor(() => {
-        timeTravel(1000)
-      })
-
-      const firstCred = tree.getByTestId(testIdWithKey(`select:${credentialId}`))
+      // findBy, not getBy: the row exists only once the credentials have loaded, and until then the screen shows
+      // RecordLoading. (A `waitFor(() => { timeTravel(1000) })` here returned at once, its callback never throwing, so
+      // it waited for nothing; findBy waits, advancing the fake timers as it polls.)
+      const firstCred = await tree.findByTestId(testIdWithKey(`select:${credentialId}`))
       expect(firstCred).not.toBeNull()
       fireEvent(firstCred, 'press')
       expect(navigation.goBack).toBeCalledTimes(1)
       expect(onCredChange).toBeCalledTimes(1)
+    })
+
+    test('a slow credential load: the row is selected once it has loaded, not looked for while RecordLoading shows', async () => {
+      const { agent } = useAgent()
+
+      const proofs = agent?.modules.didcomm.proofs as unknown as {
+        getFormatData: jest.Mock
+        getCredentialsForRequest: jest.Mock
+      }
+      proofs.getFormatData.mockResolvedValue(testProofFormatData)
+      // The credentials arrive 300 ms late, as a loaded CI runner can make them: the flake this guards against. The
+      // screen asks twice (retrieveCredentialsForProof's Promise.all), so both calls are set here: the test must not
+      // lean on what an earlier test left (clearAllMocks keeps implementations).
+      const slow = () => new Promise((resolve) => setTimeout(() => resolve(testRetrievedCredentials2), 300))
+      proofs.getCredentialsForRequest.mockImplementationOnce(slow).mockImplementationOnce(slow)
+
+      const navigation = useNavigation()
+      const onCredChange = jest.fn()
+      const tree = render(
+        <BasicAppContext>
+          <ProofChangeCredential
+            navigation={navigation as any}
+            route={
+              {
+                params: {
+                  proofId: testProofRequest.id,
+                  selectedCred: credentialId,
+                  altCredentials: [credentialId, credentialId2],
+                  onCredChange,
+                },
+              } as any
+            }
+          />
+        </BasicAppContext>
+      )
+
+      // Still loading at first: the row is not there yet.
+      expect(tree.queryByTestId(testIdWithKey(`select:${credentialId}`))).toBeNull()
+      const firstCred = await tree.findByTestId(testIdWithKey(`select:${credentialId}`))
+      fireEvent(firstCred, 'press')
+      expect(navigation.goBack).toBeCalledTimes(1)
+      expect(onCredChange).toBeCalledTimes(1)
+      expect(proofs.getCredentialsForRequest).toHaveBeenCalledTimes(2)
     })
   })
 })
