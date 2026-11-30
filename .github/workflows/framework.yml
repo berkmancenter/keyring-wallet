@@ -95,8 +95,24 @@ jobs:
       - name: Setup NodeJS
         uses: ./.github/workflows/actions/setup-node
 
+      # The framework tests' own dependency cache (the "Restore dependencies" step of the test-part job in
+      # framework.yml), restored here and never saved: the same paths and the same key, or the entry does not match.
+      # On a hit the install below downloads nothing, so a refused binary download cannot fail it.
+      # scripts/ci/yarn-install.test.mjs holds every copy of the paths and the key to that step's.
+      - name: Restore dependencies (saved by the framework tests)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            node_modules
+            app/node_modules
+            packages/*/node_modules
+            .yarn/cache
+            .yarn/install-state.gz
+          key: framework-deps-v2-${{ runner.os }}-${{ hashFiles('yarn.lock', '.yarnrc.yml', '.yarn/patches/**', 'package.json', 'app/package.json', 'packages/*/package.json', '.github/workflows/actions/setup-node/action.yml') }}
+
+      # Tried again when it fails: scripts/ci/yarn-install.sh says why.
       - name: Install dependencies
-        run: yarn install --immutable
+        run: bash scripts/ci/yarn-install.sh
 
       - name: Build the Node-consumed packages
         run: yarn build:packages
@@ -227,9 +243,10 @@ jobs:
             .yarn/install-state.gz
           key: framework-deps-v2-${{ runner.os }}-${{ hashFiles('yarn.lock', '.yarnrc.yml', '.yarn/patches/**', 'package.json', 'app/package.json', 'packages/*/package.json', '.github/workflows/actions/setup-node/action.yml') }}
 
+      # Tried again when it fails: scripts/ci/yarn-install.sh says why.
       - name: Install dependencies
         if: steps.plan.outputs.work == 'true'
-        run: yarn install --immutable
+        run: bash scripts/ci/yarn-install.sh
 
       - name: Build what the tests load
         if: steps.plan.outputs.work == 'true' && steps.plan.outputs.build != ''
@@ -304,8 +321,24 @@ jobs:
       - name: Setup NodeJS
         uses: ./.github/workflows/actions/setup-node
 
+      # The framework tests' own dependency cache (the "Restore dependencies" step of the test-part job in
+      # framework.yml), restored here and never saved: the same paths and the same key, or the entry does not match.
+      # On a hit the install below downloads nothing, so a refused binary download cannot fail it.
+      # scripts/ci/yarn-install.test.mjs holds every copy of the paths and the key to that step's.
+      - name: Restore dependencies (saved by the framework tests)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            node_modules
+            app/node_modules
+            packages/*/node_modules
+            .yarn/cache
+            .yarn/install-state.gz
+          key: framework-deps-v2-${{ runner.os }}-${{ hashFiles('yarn.lock', '.yarnrc.yml', '.yarn/patches/**', 'package.json', 'app/package.json', 'packages/*/package.json', '.github/workflows/actions/setup-node/action.yml') }}
+
+      # Tried again when it fails: scripts/ci/yarn-install.sh says why.
       - name: Install dependencies
-        run: yarn install --immutable
+        run: bash scripts/ci/yarn-install.sh
 
       - name: Build the Node-consumed packages
         run: yarn build:packages
