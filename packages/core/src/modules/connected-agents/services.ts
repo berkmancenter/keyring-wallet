@@ -20,6 +20,15 @@ import { type AnswersOthersPorts, setAnswersOthers } from './answersOthers'
 import { type AgentControl, type SettingsLocale } from './chat/control'
 import { ENVELOPE_TYPE } from './chat/envelope'
 import type { AgentAccessPort } from './carriage'
+import {
+  credentialFactsOf,
+  giveCredential,
+  type GiveInput,
+  type GiveOutcome,
+  type GivePorts,
+  pendingGives,
+} from './credentials/give'
+import { type GiveIntent, KeyedGivenStore, KeyedGiveIntentStore } from './credentials/givenStore'
 import type { AdministratorSigner } from './deviceEnrolDraft'
 import type { AgentActionsPort, ConnectedAgentsServices } from './ConnectedAgentsProvider'
 import type { HcpPorts } from './hcp/hooks'
@@ -94,6 +103,23 @@ export function verifiedAgentNameOf(
   }
 }
 
+/**
+ * Step 7.23's give port (the brief's K23-c), over the same VTA session. K23-e's hooks (`useGiveCredential`) take it;
+ * until then nothing in the app calls it. With the P1 switch off (ruling 9's interim, `isAgentRoomsEnabled()`) `give`
+ * sends nothing and answers `notActive`, and nothing is pending.
+ */
+export interface CredentialGivePort {
+  give(input: GiveInput): Promise<GiveOutcome>
+  /** The gives left in flight (no answer, or a consent hold), for the view to offer again. */
+  pendingGives(): Promise<GiveIntent[]>
+}
+
+/** The services with step 7.23's give port beside them; `ConnectedAgentsProvider` exposes it in K23-e. */
+export type ConnectedAgentsServicesWithCredentials = ConnectedAgentsServices & { credentials: CredentialGivePort }
+
+/** `vault/credentials/get/0.2`: the version vta 0.87.2 serves, the build `present` is measured on (§2.6). */
+const VAULT_CREDENTIALS_GET_02 = 'https://trusttasks.org/spec/vault/credentials/get/0.2'
+
 /** The personas this phone holds (`VtiIdentityStore.listPersonas`); `contextId` is the VTA context its keys are in. */
 export type PersonaSource = () => Promise<{ did: string; vtaDid?: string; label?: string; contextId?: string }[]>
 
@@ -147,7 +173,18 @@ export function vtaPorts(agent: Agent, vtaDid: string, session: VtaSession) {
     on((c) => c.task(type, payload, 30000, {}, undefined, { waitForConsent: false }))
   const listAcl = () => on((c) => c.listAcl())
   const listAclChecked = () => on((c) => c.listAclChecked())
-  return { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked }
+  // Step 7.23's calls (K23-a): the present, the agent's memory item, and the vault credential's facts.
+  const give: Pick<GivePorts, 'presenter' | 'memory' | 'credentialFacts'> = {
+    presenter: { present: (request) => on((c) => c.presentCredential(request)) },
+    memory: {
+      get: (item) => on((c) => c.memoryGet(item)),
+      put: (item) => on((c) => c.memoryPut(item)),
+    },
+    credentialFacts: async (id) =>
+      // version-pinned: vault/credentials/get/0.2, as vta 0.87.2 serves it
+      credentialFactsOf(await ownTask(VAULT_CREDENTIALS_GET_02, { id }), id),
+  }
+  return { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked, give }
 }
 
 /**
@@ -196,8 +233,12 @@ export function connectedAgentsServices(
   clock: () => number = Date.now,
   hcp?: HcpPorts,
   roomRecords?: RoomRecordSource
-): ConnectedAgentsServices {
-  const { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked } = vtaPorts(agent, vtaDid, session)
+): ConnectedAgentsServicesWithCredentials {
+  const { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked, give } = vtaPorts(
+    agent,
+    vtaDid,
+    session
+  )
   const agentNameOf = verifiedAgentNameOf(agent)
   const connections = new AgentConnectionStore(agent)
   const randomBytes = (length: number) => agent.kms.randomBytes({ length })
@@ -312,6 +353,27 @@ export function connectedAgentsServices(
   // store and VTA calls the reconcile uses, so a revoke left `revoking` is the one the reconcile runs again. `tellAgent`
   // stays absent until the chat's control messages (fb-C3) give one.
   const revokeDeps: RevokeDeps<AgentConnection> = { store: connections, vta: revokeVta, now: clock }
+  // Step 7.23's give (K23-c). Its intents and local records are keyed records; the act drift it reports is logged
+  // only, and left to the details' drift (`entryContexts`, from the next reconcile's reads).
+  const giveIntents = new KeyedGiveIntentStore(agent)
+  const givePorts: GivePorts = {
+    clock,
+    randomBytes,
+    connections,
+    access,
+    ...give,
+    intents: giveIntents,
+    given: new KeyedGivenStore(agent),
+    onActDrift: (agentId) =>
+      agent.config?.logger?.warn(`[connected-agents] the entry's act read after a give differs for ${agentId}`),
+  }
+  const credentials: CredentialGivePort = {
+    give: (input) =>
+      isAgentRoomsEnabled()
+        ? giveCredential(givePorts, input)
+        : Promise.resolve({ result: 'refused', code: 'notActive' }),
+    pendingGives: async () => (isAgentRoomsEnabled() ? pendingGives(giveIntents) : []),
+  }
   // The entries as the last reconcile read them, by record id: the details' drift reads these, never a fresh listing.
   let lastReads: ReadonlyMap<string, EntryRead> = new Map()
   const step = async (run: () => Promise<unknown>) => {
@@ -419,6 +481,7 @@ export function connectedAgentsServices(
     },
     actions,
     revokeDeps,
+    credentials,
     driver: (onState) => driverFor(onState),
     rooms,
     bindControl: (next) => {
