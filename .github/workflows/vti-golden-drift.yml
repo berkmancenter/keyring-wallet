@@ -1,0 +1,51 @@
+name: VTI golden drift
+
+# Keyring's C6 replay reads a fixture parsed from VTI's A9 golden (vta-service/tests/it/hcp_demo.transcript.golden.txt
+# in OpenVTC/verifiable-trust-infrastructure). This goes red the day VTI main changes that file, so the fixture is
+# rebuilt and the replay rerun before the change reaches a demo. scripts/vti-golden-drift.mjs says what it compares and
+# its exit codes (1 drift, 2 network, 3 fixture); the c6-replay README says what to do when it fires.
+#
+# A schedule runs only from the default branch: until this file is on main, only workflow_dispatch and the pull
+# requests below run it.
+
+on:
+  schedule:
+    # Late in the UTC day, so a golden change made during VTI's working day is caught that same day.
+    - cron: "41 22 * * *"
+  workflow_dispatch:
+  pull_request:
+    # Only the fixtures, the check and this file: no other pull request runs it.
+    paths:
+      - "packages/core/src/modules/connected-agents/hcp/__tests__/fixtures/c6-replay/**"
+      - "scripts/vti-golden-drift*"
+      - ".github/workflows/vti-golden-drift.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vti-golden-drift-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  drift:
+    name: VTI golden drift
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20.19.2
+
+      # Node built-ins only: no install. The tests fake every fetch.
+      - name: Test the check
+        run: node --test scripts/vti-golden-drift.test.mjs
+
+      # The token is read-only (contents: read) and goes to api.github.com only, for VTI main's head and the golden's
+      # history in a drift report (the anonymous API limit is shared by every job on the runner's address).
+      - name: Compare the golden at VTI main with the fixture's source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/vti-golden-drift.mjs
