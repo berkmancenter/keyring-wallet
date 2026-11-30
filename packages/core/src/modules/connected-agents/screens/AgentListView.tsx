@@ -93,6 +93,14 @@ const styles = StyleSheet.create({
   action: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   actionText: { fontFamily: 'SourceSans3-Bold', fontSize: 17, color: AGENT_COLORS.primary },
   danger: { color: AGENT_COLORS.danger },
+  empty: {
+    fontFamily: 'SourceSans3-Regular',
+    fontSize: 17,
+    lineHeight: 24,
+    color: AGENT_COLORS.muted,
+    textAlign: 'center',
+    marginTop: 24,
+  },
   bottomPad: { height: 12 },
   bar: { padding: 16, borderTopWidth: 1, borderTopColor: '#E7E7E9' },
 })
@@ -146,6 +154,13 @@ const AgentListView: React.FC<AgentListViewProps> = ({
         <ActivityIndicator style={{ marginTop: 32 }} testID={testIdWithKey('AgentListLoading')} />
       ) : (
         <ScrollView contentContainerStyle={styles.body}>
+          {/* Read and empty: one line, so the list never reads as broken (§6, approved 2026-11-30). Never while the
+              agents are being read, and never beside a row. */}
+          {agents.length === 0 ? (
+            <ThemedText style={styles.empty} testID={testIdWithKey('AgentListNone')}>
+              {t('ConnectedAgents.NoAgentsYet')}
+            </ThemedText>
+          ) : null}
           {agents.map((agent) => {
             const lines = actionLines?.[agent.id] ?? {}
             // An action whose outcome left a line is spent: its line is drawn, and it is not offered again here.
