@@ -23,6 +23,8 @@
 
 import { digestBytesEqual, taskDigestMultibase } from '@bifold/trust-tasks'
 
+import type { AgentConnection } from './types'
+
 export const W3C_VC_V2_CONTEXT = 'https://www.w3.org/ns/credentials/v2'
 /** Compared as an exact string (Base Structure). `v1` carries no `salt` and MUST NOT (Context Versions). */
 export const DTG_CONTEXT_V1 = 'https://registry.trustoverip.org/dtg/context/v1'
@@ -78,6 +80,21 @@ export function vdcScopeFor(options: { memory: boolean; roomAdded: boolean }): s
     ...(options.memory ? [AGENT_VDC_SCOPE.memory] : []),
     ...(options.roomAdded ? [AGENT_VDC_SCOPE.roomPresent] : []),
   ]
+}
+
+/**
+ * The grant's scope for a record (backlog 3, fb-P1c): memory when it is bound to a memory, room-present once it has
+ * been added to a room. Every grant Keyring issues for a record takes its scope from here.
+ */
+export function vdcScopeOf(record: Pick<AgentConnection, 'memoryContexts' | 'rooms'>): string[] {
+  return vdcScopeFor({ memory: record.memoryContexts.length > 0, roomAdded: (record.rooms?.length ?? 0) > 0 })
+}
+
+/** The scope a stored grant names (`credentialSubject.delegation.scope`), or undefined when it names none. */
+export function grantScopeOf(grant: Record<string, unknown> | undefined): string[] | undefined {
+  const subject = grant?.credentialSubject as { delegation?: { scope?: unknown } } | undefined
+  const scope = subject?.delegation?.scope
+  return Array.isArray(scope) && scope.every((s) => typeof s === 'string') ? [...(scope as string[])] : undefined
 }
 
 /**

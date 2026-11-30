@@ -14,6 +14,7 @@
  */
 import { AgentChatCarrier, type AgentChatCarrierDeps } from './carrier'
 import { AgentControl } from './control'
+import { KeyedMentionReportStore } from './mentionReport'
 import { KeyedSeenIdStore, type SeenIdStore } from './seenIds'
 import { type AgentChatEvents, AgentChatService } from './useAgentChat'
 
@@ -49,6 +50,7 @@ export function createAgentChat(deps: AgentChatMountDeps): AgentChat {
     control,
     store: deps.store,
     events,
+    reports: new KeyedMentionReportStore(deps.agent),
     ...(logger ? { logger } : {}),
     ...(deps.now ? { now: deps.now } : {}),
   })

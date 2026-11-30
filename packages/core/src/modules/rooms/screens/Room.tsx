@@ -58,7 +58,10 @@ import { useMeasuredKeyboardOffset } from '../../trust-tasks/screens/keyboardOff
 import { localDayKey } from '../../../utils/localDay'
 import { testIdWithKey } from '../../../utils/testable'
 import EmojiPickerSheet from '../../chat/emoji/EmojiPickerSheet'
-import { type ComposerContext, RoomComposer } from '../components/RoomComposer'
+import { isAgentRoomsEnabled } from '../../connected-agents/agentRoomsFlag'
+import { useRoomAgents, useRoomMentionables } from '../../connected-agents/rooms/hooks'
+import { AddAgentFlowFor } from '../components/AddAgentFlow'
+import { type ComposerContext, RoomComposer, type RoomComposerProps } from '../components/RoomComposer'
 import { RoomFileSheet } from '../components/RoomFileSheet'
 import { isUnconfirmed, RoomFromLastTime } from '../components/RoomFromLastTime'
 import { useFloatingDay } from '../components/useFloatingDay'
@@ -184,6 +187,45 @@ const RoomMarkerChips: React.FC<{ tallies: readonly RoomReactionTally[]; onOpen:
     </View>
   )
 }
+
+/**
+ * The composer with P1's "+" sheet and mentions (steps 7.13 and 7.14; backlog 3, Section B, Part T2), fed by fb's
+ * `useRoomAgents` and `useRoomMentionables`. "Add my agent" starts T1's add flow on the same answer.
+ *
+ * - The "+" opens the sheet only when the room is offered and the owner has an `active` agent here: one addable, or
+ *   one already in the room (**decided here**: an active agent of another persona can't be added to this room, so it
+ *   gives no sheet). Otherwise the "+" picks a file at once, as on the tip.
+ * - "@" offers the owner's active agents in this room, only when the room is offered.
+ */
+const AgentRoomComposer: React.FC<RoomComposerProps & { roomId: string }> = ({ roomId, ...props }) => {
+  const room = useRoomAgents(roomId)
+  const mentionables = useRoomMentionables(roomId)
+  const [adding, setAdding] = useState(false)
+  const hasAgent = room.offered && (room.addable.length > 0 || mentionables.length > 0)
+  return (
+    <>
+      <RoomComposer
+        {...props}
+        moreSheet={
+          hasAgent
+            ? {
+                showAddAgent: room.addable.length > 0,
+                setting: room.setting,
+                tier: room.tier,
+                onAddAgent: () => setAdding(true),
+              }
+            : undefined
+        }
+        mentionables={room.offered && mentionables.length > 0 ? mentionables : undefined}
+      />
+      <AddAgentFlowFor roomId={roomId} room={room} start={adding} onEnd={() => setAdding(false)} />
+    </>
+  )
+}
+
+/** The room's composer: P1's, only when `isAgentRoomsEnabled()`; with either switch off, the tip's, and no hook runs. */
+const Composer: React.FC<RoomComposerProps & { roomId: string }> = ({ roomId, ...props }) =>
+  isAgentRoomsEnabled() ? <AgentRoomComposer roomId={roomId} {...props} /> : <RoomComposer {...props} />
 
 const Room: React.FC = () => {
   const { t } = useTranslation()
@@ -754,10 +796,11 @@ const Room: React.FC = () => {
             {unavailable ? null : capabilities && isComingSoon(capabilities.write) ? (
               <RoomFeatureCard status={capabilities.write} feature="write" strip />
             ) : (
-              <RoomComposer
+              <Composer
                 // A screen reused for another room (navigating to a room already in the stack updates its params)
                 // starts its field afresh: the last room's words never sit in this one's, or are saved as its draft.
                 key={roomId}
+                roomId={roomId}
                 onSend={send}
                 context={composerContext}
                 unavailable={cannotPost}
@@ -864,6 +907,10 @@ const Room: React.FC = () => {
         {known ? (
           <RoomIdentitySheet
             identity={sheetFor}
+            // Step 7.14: the room, and whether this author's posts here are an agent's, so the sheet can tell another
+            // party's agent from a person (fb's useAgentIdentity). Read by the sheet only with the rooms switch on.
+            roomId={roomId}
+            byAgent={sheetFor && posts?.some((p) => p.byAgent && p.author?.did === sheetFor.did) ? true : undefined}
             communityDid={known.room.communityDid}
             mine={sheetFor?.did === known.room.actingAs.did}
             me={me}

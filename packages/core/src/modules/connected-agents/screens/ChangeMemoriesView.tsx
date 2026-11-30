@@ -7,15 +7,14 @@ import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
 import { AGENT_COLORS } from '../components/agentStyle'
 import AgentActionNotice, { AgentActionLine } from '../components/AgentActionNotice'
-import ConnectNotice from '../components/ConnectNotice'
 import MemoryPicker, { CreateMemoryResult, PickerMemory } from '../components/MemoryPicker'
 
 /**
- * A widen or narrow, as the logic answers it; the view re-reads the agent's memories after either. A failure carries
- * the line the logic's `agentActionLine('addMemory' | 'removeMemory', code)` gives it (ac's #1122 obligation 1); one
- * without a line is drawn as before, with MemoryChangeFailed, until every caller passes one.
+ * A widen or narrow, as the logic answers it; the view re-reads the agent's memories after either. A failure always
+ * carries the line the logic's `agentActionLine('addMemory' | 'removeMemory', code)` gives it (ac's #1122 obligation
+ * 1), and the view draws that line; a call that throws is drawn as ActionNotConfirmed.
  */
-export type MemoryChangeResult = { ok: true } | { ok: false; code: string; line?: AgentActionLine }
+export type MemoryChangeResult = { ok: true } | { ok: false; code: string; line: AgentActionLine }
 
 export interface ChangeMemoriesViewProps {
   agentName: string
@@ -68,7 +67,6 @@ const ChangeMemoriesView: React.FC<ChangeMemoriesViewProps> = ({
   const { t } = useTranslation()
   const [ask, setAsk] = useState<Ask | undefined>()
   const [working, setWorking] = useState(false)
-  const [failed, setFailed] = useState(false)
   // The line the last change left. It spends the change: the sheet then offers only its closing button, and choosing
   // the memory again opens a new sheet, a new action, not a retry inside this one.
   const [line, setLine] = useState<AgentActionLine | undefined>()
@@ -80,7 +78,6 @@ const ChangeMemoriesView: React.FC<ChangeMemoriesViewProps> = ({
     if (working || ask) return
     const memory = known().find((m) => m.id === id)
     if (!memory) return
-    setFailed(false)
     setLine(undefined)
     setAsk({ kind: current.includes(id) ? 'narrow' : 'widen', memory })
   }
@@ -115,8 +112,7 @@ const ChangeMemoriesView: React.FC<ChangeMemoriesViewProps> = ({
       }
       const result = await (ask.kind === 'widen' ? onWiden(ask.memory.id) : onNarrow(ask.memory.id))
       if (result.ok) setAsk(undefined)
-      else if (result.line) setLine(result.line)
-      else setFailed(true)
+      else setLine(result.line)
     } catch {
       // A throw is no answer: true whatever happened, the VTA did not confirm the change.
       setLine({ key: 'ActionNotConfirmed' })
@@ -144,13 +140,6 @@ const ChangeMemoriesView: React.FC<ChangeMemoriesViewProps> = ({
             {ask.kind === 'widen' ? t('ConnectedAgents.WidenBody') : t('ConnectedAgents.NarrowBody', { memory })}
           </ThemedText>
           {line ? <AgentActionNotice line={line} testID={testIdWithKey('ChangeMemoriesLine')} /> : null}
-          {failed ? (
-            // TODO: proposed words for a change the VTA did not make (PROPOSED_COPY); not in the plan yet.
-            <ConnectNotice
-              text={t('ConnectedAgents.MemoryChangeFailed')}
-              testID={testIdWithKey('ChangeMemoriesFailed')}
-            />
-          ) : null}
           {line ? null : (
             <Button
               title={ask.kind === 'widen' ? t('ConnectedAgents.Allow') : t('ConnectedAgents.StopUsing')}

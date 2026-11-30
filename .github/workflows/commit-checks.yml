@@ -33,6 +33,28 @@ jobs:
           set -euo pipefail
           fail=0
 
+          # The merge queue's squash is signed by GitHub, and that signature comes out invalid when a line of the
+          # squash's message begins with a git commit header word and a space (#1254: a wrapped body line beginning
+          # "committer to be GitHub ..."; the queue then removed the pull request every time). The squash is composed
+          # from the pull request's title and its commits' messages, so each is read here, where rewording is cheap.
+          # Only "committer" is measured, and only in the queue's squash; the other six are the same header position,
+          # refused as a precaution. The merge button's squash is not evidence either way: 80fc12997 on main (#661) has
+          # a body line beginning "parent" and is verified.
+          # Exactly as git writes a header: lower case, at the start of the line, followed by a space. So
+          # "Author: x", "Author x" and "the committer is" all pass.
+          HEADER_WORD='^(tree|parent|author|committer|gpgsig|encoding|mergetag) '
+          # $1 the text, $2 what it is ("Commit <sha>", "Pull request #N's title").
+          header_word_lines() {
+            local hit n line
+            while IFS= read -r hit; do
+              [ -n "$hit" ] || continue
+              n=${hit%%:*}
+              line=${hit#*:}
+              echo "::error::$2, line $n, begins with the git header word '${line%% *}': '${line:0:80}'. GitHub's signature on the merge queue's squash is invalid when a message line starts with one (tree, parent, author, committer, gpgsig, encoding, mergetag); re-wrap or reword that line"
+              fail=1
+            done < <(printf '%s\n' "$1" | grep -nE "$HEADER_WORD" || true)
+          }
+
           # One commit, as the API lists it (base64 of its JSON). "queue" is a commit of the queued range: one GitHub
           # made (committer web-flow: the queue's squash or merge commit, whose message GitHub wrote) must be verified,
           # and needs no sign-off of its own; any other is held to the full rule.
@@ -47,9 +69,15 @@ jobs:
             reason=$(echo "$data" | jq -r '.commit.verification.reason')
 
             # Dependabot can't add a DCO sign-off, but its commits are already
-            # GitHub-verified, so only the sign-off check is skipped for it.
+            # GitHub-verified, so only the sign-off check is skipped for it. The
+            # author alone is not enough to say it is dependabot's: its commits are
+            # committed by GitHub (web-flow) or by the bot itself.
             # The same holds for a commit GitHub itself made in the merge queue.
-            if [ "$author_login" = "dependabot[bot]" ] || { [ "$2" = queue ] && [ "$committer_login" = "web-flow" ]; }; then
+            is_dependabot=false
+            if [ "$author_login" = "dependabot[bot]" ] && { [ "$committer_login" = "web-flow" ] || [ "$committer_login" = "dependabot[bot]" ]; }; then
+              is_dependabot=true
+            fi
+            if [ "$is_dependabot" = true ] || { [ "$2" = queue ] && [ "$committer_login" = "web-flow" ]; }; then
               if [ "$verified" != "true" ]; then
                 echo "::error::Commit $sha (${author_login:-$committer_login}) is not cryptographically verified by GitHub (reason: $reason)"
                 fail=1
@@ -60,6 +88,41 @@ jobs:
             if ! printf '%s\n' "$message" | grep -qE '^Signed-off-by: .+ <.+@.+>$'; then
               echo "::error::Commit $sha is missing a Signed-off-by trailer"
               fail=1
+            elif [ "$committer_login" != "web-flow" ]; then
+              # commitlint's rule, which the hook enforces only locally: a commit a person made, a merge included, carries
+              # exactly one Signed-off-by, as its last non-empty line. A merge committed with --no-edit after a conflict
+              # keeps git's "# Conflicts:" block after the sign-off (#1202, #1214, #1245), and the queue's squash carries
+              # those lines onto the branch. A commit GitHub made (committer web-flow: a squash or merge it composed, on
+              # main or in a queue) may carry several sign-offs from a multi-commit squash, and keeps the rule above.
+              signoffs=$(printf '%s\n' "$message" | grep -cE '^Signed-off-by: ' || true)
+              last=$(printf '%s\n' "$message" | grep -vE '^[[:space:]]*$' | tail -n 1)
+              if [ "$signoffs" -ne 1 ]; then
+                echo "::error::Commit $sha has $signoffs Signed-off-by lines; a commit carries exactly one, as its last line"
+                fail=1
+              elif ! printf '%s\n' "$last" | grep -qE '^Signed-off-by: .+ <.+@.+>$'; then
+                if printf '%s\n' "$last" | grep -qE '^#'; then
+                  echo "::error::Commit $sha has a '#' comment line after its Signed-off-by: '$last' (a merge committed with --no-edit keeps git's '# Conflicts:' block; re-commit it with --cleanup=strip)"
+                else
+                  echo "::error::Commit $sha's last line is not its Signed-off-by: '$last' follows it (a merge committed with --no-edit keeps a '# Conflicts:' block; re-commit it with --cleanup=strip)"
+                fi
+                fail=1
+              fi
+            fi
+
+            # Lines of a message a person wrote that must not reach the branch. A commit GitHub made (committer
+            # web-flow) is left out, as it is for the sign-off-last rule: the pull request that carries it cannot reword
+            # it. That includes one GitHub made from words a person typed (a web edit, a committed suggestion, a
+            # conflict resolved on the web). Measured 2026-11-30: of the 155 such commits between main and
+            # feat/agent-connect, none has either kind of line. Should one have a header-word line, the queue's squash
+            # fails the verified check on merge_group and the pull request leaves the queue: nothing reaches the branch.
+            if [ "$committer_login" != "web-flow" ]; then
+              # git's conflict block, wherever it sits: before the sign-off the rule above does not see it.
+              while IFS= read -r hit; do
+                [ -n "$hit" ] || continue
+                echo "::error::Commit $sha, line ${hit%%:*}, is git's '# Conflicts:' block (a merge committed with --no-edit keeps it; re-commit it with --cleanup=strip)"
+                fail=1
+              done < <(printf '%s\n' "$message" | grep -nE '^# Conflicts:' || true)
+              header_word_lines "$message" "Commit $sha"
             fi
 
             if [ "$verified" != "true" ]; then
@@ -78,7 +141,22 @@ jobs:
             fi
             echo "Merge queue: pull request #$PR_NUMBER, range $QUEUE_BASE..$QUEUE_HEAD"
             # Assigned first: a failed call fails the step here, where a `for … in $(…)` would loop over nothing.
-            queued=$(gh api "repos/${REPO}/compare/${QUEUE_BASE}...${QUEUE_HEAD}" --paginate --jq '.commits[] | @base64')
+            queued=$(gh api "repos/${REPO}/compare/${QUEUE_BASE}...${QUEUE_HEAD}" --paginate --jq '.commits[] | @base64') \
+              || { echo "::error::Could not list the queued range's commits from GitHub ($QUEUE_BASE...$QUEUE_HEAD)"; exit 1; }
+            # Never "nothing to check" as a pass, and never fewer than the range holds (the API lists at most 250).
+            queued_total=$(gh api "repos/${REPO}/compare/${QUEUE_BASE}...${QUEUE_HEAD}" --jq '.total_commits') \
+              || { echo "::error::Could not read the queued range's size from GitHub"; exit 1; }
+            listed=$(printf '%s\n' $queued | grep -c . || true)
+            # A count that is not a number (null, empty) would make the comparison below error, which an `if` reads as
+            # false: the guard would be skipped with only a shell warning. So a count GitHub cannot give is a refusal.
+            if ! [[ "$queued_total" =~ ^[0-9]+$ ]]; then
+              echo "::error::GitHub's count of the queued range's commits is not a number ('$queued_total'); refusing to pass"
+              exit 1
+            fi
+            if [ "$listed" -eq 0 ] || [ "$listed" -ne "$queued_total" ]; then
+              echo "::error::The queued range lists $listed of its $queued_total commits; refusing to pass without checking every one"
+              exit 1
+            fi
             for row in $queued; do
               check "$row" queue
             done
@@ -88,9 +166,33 @@ jobs:
             echo "::error::No pull request to check (event $EVENT)"
             exit 1
           fi
-          commits=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}/commits" --paginate --jq '.[] | @base64')
+          commits=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}/commits" --paginate --jq '.[] | @base64') \
+            || { echo "::error::Could not list pull request #$PR_NUMBER's commits from GitHub"; exit 1; }
+          # Never "nothing to check" as a pass, and never fewer than the pull request holds (the API lists at most 250).
+          pr_total=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.commits') \
+            || { echo "::error::Could not read pull request #$PR_NUMBER's size from GitHub"; exit 1; }
+          listed=$(printf '%s\n' $commits | grep -c . || true)
+          # As above: a count that is not a number would skip the comparison, so it is a refusal.
+          if ! [[ "$pr_total" =~ ^[0-9]+$ ]]; then
+            echo "::error::GitHub's count of pull request #$PR_NUMBER's commits is not a number ('$pr_total'); refusing to pass"
+            exit 1
+          fi
+          if [ "$listed" -eq 0 ] || [ "$listed" -ne "$pr_total" ]; then
+            echo "::error::Pull request #$PR_NUMBER lists $listed of its $pr_total commits; refusing to pass without checking every one (past 250, split it)"
+            exit 1
+          fi
           for row in $commits; do
             check "$row" pr
           done
+
+          # The pull request's own title and description, on both events. Today the squash takes its title from the
+          # title (or from the commit's subject, when there is one commit) and its body from the commits' messages, so
+          # the description is read against a change of that setting; it is fixed by editing it, which re-runs this.
+          pr_title=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.title // ""') \
+            || { echo "::error::Could not read pull request #$PR_NUMBER's title from GitHub"; exit 1; }
+          pr_body=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.body // ""') \
+            || { echo "::error::Could not read pull request #$PR_NUMBER's description from GitHub"; exit 1; }
+          header_word_lines "$pr_title" "Pull request #$PR_NUMBER's title"
+          header_word_lines "$pr_body" "Pull request #$PR_NUMBER's description"
 
           exit $fail

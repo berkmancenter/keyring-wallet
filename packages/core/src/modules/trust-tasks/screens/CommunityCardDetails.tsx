@@ -21,7 +21,6 @@ import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
 import { Screens, Stacks, TabStacks } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
-import { GiveToAgentRow, type GiveToAgentRowProps } from '../../connected-agents/screens/GiveCredentialPickView'
 import { classifyCredential } from '../module/vtiInbox'
 import { GenericRecordsCommunityStore, type VtiCommunityStore } from '../module/VtiCommunityStore'
 import { isCommunityCard, roleShownWithMembershipCard } from '../module/vtiWalletCards'
@@ -63,14 +62,7 @@ export const CommunityCardDetails: React.FC<{
   onOpenCommunity: (did: string) => void
   /** The community store; the agent's by default. */
   store?: Pick<VtiCommunityStore, 'listMemberships'>
-  /**
-   * "Give to an agent" (step 7.23, canvas frame 41; ruling 1's interim (a)), from `useGivableCredential(credentialId)`.
-   * Drawn above "Open community" only when given, givable and the P1 switch is on (`GiveToAgentRow`). Today no
-   * community card is givable (its subject is a persona, refused by the vault: VTI-45), so the row stays absent until
-   * VTI-45 is fixed upstream or ruling 1's option (b) is built.
-   */
-  giveToAgent?: GiveToAgentRowProps
-}> = ({ card, onOpenCommunity, store, giveToAgent }) => {
+}> = ({ card, onOpenCommunity, store }) => {
   const { t } = useTranslation()
   const { ColorPalette } = useTheme()
   const { agent } = useAgent()
@@ -111,7 +103,6 @@ export const CommunityCardDetails: React.FC<{
       <ThemedText style={styles.muted} testID={testIdWithKey('CommunityCardFrom')}>
         {t('Community.CardFromCommunity', { community, interpolation: { escapeValue: false } })}
       </ThemedText>
-      {giveToAgent ? <GiveToAgentRow {...giveToAgent} /> : null}
       <Button
         title={t('Community.CardOpenCommunity', { community, interpolation: { escapeValue: false } })}
         buttonType={ButtonType.Secondary}

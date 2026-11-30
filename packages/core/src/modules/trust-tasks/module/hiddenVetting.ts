@@ -140,8 +140,9 @@ export async function hiddenVettingUsable(client: VtaClient, published: unknown)
   }
 
   let entries
+  let partial
   try {
-    entries = await client.listAcl()
+    ;({ entries, partial } = await client.listAclChecked())
   } catch {
     // `acl/list` requires manage authority at the agent
     // (`vta-service/src/trust_tasks/acl.rs` calls `auth.require_manage()`), so
@@ -151,7 +152,9 @@ export async function hiddenVettingUsable(client: VtaClient, published: unknown)
     return { usable: false, because: 'cannotTell' }
   }
   const mineEntry = entries.find((entry) => entry.subject === mine)
-  if (!mineEntry) return { usable: false, because: 'phoneNotAllowed' }
+  // Absent from a list the VTA answered only in part is not absent: the entry may be on a page not read
+  // (VtaClient.listAclChecked), so the phone has learnt nothing about itself, as when the list cannot be read.
+  if (!mineEntry) return { usable: false, because: partial ? 'cannotTell' : 'phoneNotAllowed' }
 
   // The role must derive the capability: narrowing can only narrow, never add.
   if (!APPLICANT_ROLES.includes(mineEntry.role)) return { usable: false, because: 'phoneNotAllowed' }

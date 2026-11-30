@@ -106,6 +106,7 @@ import { isConnectDrainEarlyOn } from './connectDrainSwitch'
 import { isKeyCopiesTogetherOn } from './keyCopySweep'
 import { isReplacedSessionStopsOn } from './replacedSessionSwitch'
 import { didOfKeyId, isAgentsOwnDid, isAgentsOwnPersona } from './agentOwnIdentity'
+import { refusalRetryOf } from './refusalRetry'
 import {
   besideQueue,
   goesFirst,
@@ -240,6 +241,13 @@ export const VTA_TASK = {
   vaultUpsert04: 'https://trusttasks.org/spec/vault/upsert/0.4',
   vaultSignTrustTask: 'https://trusttasks.org/spec/vault/sign-trust-task/0.1',
   vaultSignTrustTask02: 'https://trusttasks.org/spec/vault/sign-trust-task/0.2',
+  // Step 7.23 (giving a credential to an agent's memory, plan §3.15 "Task versions the memory work uses"): each pinned
+  // to one version, never laddered. put and delete 0.3 and get 0.2 are the highest vta 0.87.2 serves; an agent that
+  // answers `unsupportedVersion` is refused, never asked another version (VtaClient's step 7.23 calls, memoryPut on).
+  memoryPut03: 'https://trusttasks.org/spec/vta/memory/put/0.3',
+  memoryGet02: 'https://trusttasks.org/spec/vta/memory/get/0.2',
+  memoryDelete03: 'https://trusttasks.org/spec/vta/memory/delete/0.3',
+  credentialsPresent01: 'https://trusttasks.org/spec/vault/credentials/present/0.1',
 } as const
 
 /**
@@ -785,6 +793,12 @@ export const ACL_KEY_ID_MAX = 512
 /** A key scope to write: `none`, or the ids listed (each non-empty and within {@link ACL_KEY_ID_MAX}, at least one). */
 function keyScopeOf(keys: readonly string[] | 'none'): Record<string, unknown> {
   if (keys === 'none') return { scope: 'none' }
+  // The type says an array; a JavaScript caller can still pass a string, and `new Set('all')` is ['a', 'l'], a listed
+  // scope of two one-letter keys. Anything but an array is refused, the string 'all' included.
+  if (!Array.isArray(keys))
+    throw new Error(
+      `${LOG_PREFIX} a key scope to write is an array of key ids or 'none', never ${JSON.stringify(keys)}`
+    )
   const ids = [...new Set(keys)]
   if (ids.length === 0)
     throw new Error(`${LOG_PREFIX} a listed key scope names at least one key; ask for 'none' instead`)
@@ -1324,6 +1338,72 @@ export class VtaRepliesNotArriving extends Error {
     this.name = 'VtaRepliesNotArriving'
   }
 }
+
+/** The most pages {@link VtaClient.listAclChecked} reads: 2,000 entries at the VTA's default page of 100. */
+export const ACL_LIST_MAX_PAGES = 20
+
+/**
+ * Whether an `acl/list` page says more remain, and the cursor to ask for them with: `nextCursor` (0.3, 0.4), or
+ * `cursor` beside `truncated: true` (0.1, 0.2). A truncated page with no cursor remains, but cannot be continued.
+ */
+export function aclListContinuation(
+  page: { truncated?: unknown; nextCursor?: unknown; cursor?: unknown } | undefined
+): {
+  remaining: boolean
+  cursor?: string
+} {
+  if (typeof page?.nextCursor === 'string' && page.nextCursor) return { remaining: true, cursor: page.nextCursor }
+  if (page?.truncated !== true) return { remaining: false }
+  return typeof page.cursor === 'string' && page.cursor ? { remaining: true, cursor: page.cursor } : { remaining: true }
+}
+
+/**
+ * The refusal a VTA's answer to `type` is, when it is a trust-task-error: its code, words and `details`, and whether
+ * and when it may be sent again (`refusalRetry.ts`). Undefined for any other answer.
+ */
+export function vtaTaskRefusal(
+  body: { type?: string; payload?: unknown } | undefined,
+  type: string
+): VtiRefusal | undefined {
+  if (!String(body?.type ?? '').startsWith(TASK_ERROR)) return undefined
+  const p = body?.payload as { code?: string; message?: string; details?: unknown } | undefined
+  return new VtiRefusal(p?.code ?? 'unknown', p?.message ?? `the VTA refused ${type}`, p?.details, refusalRetryOf(p))
+}
+
+/**
+ * A memory item as `memoryGet` answers it: its text and the context counter value its last write took, which a
+ * conditional `memoryPut` names as `expectedVersion` (`vta/_shared/0.1` MemoryRecord).
+ */
+export interface VtaMemoryItem {
+  value: string
+  version: number
+}
+
+/** `vault/credentials/present/0.1`'s request (its bundle's schema, at vta 0.87.2). */
+export interface CredentialPresentRequest {
+  /** The vault credential's id. */
+  id: string
+  /** The verifier: for agent connect, the agent's DID. */
+  audience: string
+  /** Fresh for every present (16 bytes from the phone's secure generator, base64url: the caller's). */
+  nonce: string
+  /** The claim names to disclose, 1 to 64. */
+  claims: string[]
+  /** The owner's "What it's for": kept in the VTA's consent record, never sent to the verifier. */
+  purpose: string
+}
+
+/** `vault/credentials/present/0.1`'s answer. `disclosed` holds claim names only; the values are in the presentation. */
+export interface CredentialPresentation {
+  /** An SD-JWT-VC's compact form, or a Data Integrity verifiable presentation. */
+  presentation: string | Record<string, unknown>
+  disclosed: string[]
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const isMemoryVersion = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 1
 
 export class VtaClient {
   private session?: VtiMediatorSession
@@ -2370,10 +2450,8 @@ export class VtaClient {
           logger.warn(`${LOG_PREFIX} reply proof does not verify (${verdict.detail}): ${type}`)
       })
       const body = answer.body as { type?: string; payload?: unknown } | undefined
-      if (String(body?.type ?? '').startsWith(TASK_ERROR)) {
-        const p = body?.payload as { code?: string; message?: string; details?: unknown } | undefined
-        throw new VtiRefusal(p?.code ?? 'unknown', p?.message ?? `the VTA refused ${type}`, p?.details)
-      }
+      const refusal = vtaTaskRefusal(body, type)
+      if (refusal) throw refusal
       return (body?.payload ?? body) as T
     }
   }
@@ -2687,34 +2765,49 @@ export class VtaClient {
   }
 
   /**
-   * The agent's access list: `acl/list/0.1` with no filter. The answer is
-   * `{entries, truncated, cursor?, redactedFields?}` (vta-sdk
-   * acl_management/list.rs:77-93); this VTA returns every entry in one page and
-   * says so with `truncated: false` (vta-service operations/acl.rs:1034-1057).
-   * Only rows the caller may audit come back. The request's `role` filter is
-   * not applied by the trust-task handler (it passes only `scope` and
-   * `direction`, trust_tasks/acl.rs:42-48), so callers filter here.
+   * The agent's whole access list, with no filter: every page. Only rows the caller may audit come back, and callers
+   * filter by role themselves. See {@link listAclChecked}.
    */
   async listAcl(): Promise<VtaAclEntry[]> {
     return (await this.listAclChecked()).entries
   }
 
   /**
-   * As {@link listAcl}, and also whether the VTA answered only part of the list. A decision that an entry is absent
-   * (the leftover agent-context sweep's "no entry holds it") must not rest on a partial list: it reads `partial`.
+   * As {@link listAcl}, and whether the list is still partial after reading every page this reads. A decision that an
+   * entry is absent must not rest on a partial list: it reads `partial`.
+   *
+   * The access list pages. At vta 0.87.2 (VTI-Fig, `bf35b6787`) `acl/list` 0.4 answers at most 100 entries to a
+   * request that names no `limit`, sorted by DID, with a `nextCursor` when more remain (vta-service
+   * operations/acl_v0_3.rs, `DEFAULT_LIMIT` 100, `MAX_LIMIT` 500). Measured on a lab VTA at that commit on 2026-11-28:
+   * of 106 entries the first page held 100, and the cursor brought the other 6. Past 100 entries, a phone's own entry
+   * can be on the second page. So this follows the continuation in the version that answered, as `cursor`. 0.3 and 0.4
+   * name it `nextCursor`; 0.1 and 0.2 say `truncated` with a `cursor` (vta-sdk acl_management/list.rs).
+   * It stops after {@link ACL_LIST_MAX_PAGES} pages, at a cursor it has already sent, or at a `truncated` page that
+   * names no cursor, and says `partial` then.
    */
   async listAclChecked(): Promise<{ entries: VtaAclEntry[]; partial: boolean }> {
-    const { answer } = await this.versions.ask('aclList', VTA_TASK_VERSIONS.aclList, (uri) =>
-      this.task<{ entries?: unknown; truncated?: unknown; nextCursor?: unknown }>(uri, {})
+    type Page = { entries?: unknown; truncated?: unknown; nextCursor?: unknown; cursor?: unknown }
+    const { uri, answer } = await this.versions.ask('aclList', VTA_TASK_VERSIONS.aclList, (type) =>
+      this.task<Page>(type, {})
     )
-    // 0.1 and 0.2 say a partial page with `truncated`; 0.3 with a `nextCursor`.
-    const partial = answer?.truncated === true || typeof answer?.nextCursor === 'string'
+    const entries = parseAclEntries(answer?.entries)
+    let more = aclListContinuation(answer)
+    const sent = new Set<string>()
+    let pages = 1
+    while (more.cursor !== undefined && pages < ACL_LIST_MAX_PAGES && !sent.has(more.cursor)) {
+      sent.add(more.cursor)
+      const page = await this.task<Page>(uri, { cursor: more.cursor })
+      entries.push(...parseAclEntries(page?.entries))
+      more = aclListContinuation(page)
+      pages += 1
+    }
+    const partial = more.remaining
     if (partial) {
       this.agent.config.logger.warn(
-        `${LOG_PREFIX} ${this.vtaDid} answered a partial access list; showing the first page`
+        `${LOG_PREFIX} ${this.vtaDid} answered a partial access list after ${pages} page(s); showing ${entries.length} entries`
       )
     }
-    return { entries: parseAclEntries(answer?.entries), partial }
+    return { entries, partial }
   }
 
   /**
@@ -3068,6 +3161,119 @@ export class VtaClient {
     return this.task<VtaContext>(VTA_TASK.contextsCreate, { id, name }, undefined, {}, undefined, {
       waitForConsent: false,
     })
+  }
+
+  /*
+   * Step 7.23's calls (plan §3.15, "Credential values"; the 7.23 brief's K23-a), made by the owner's unrestricted
+   * administrator session. Each is pinned to one version and is never stepped down: a VTA that answers
+   * `unsupportedVersion` is refused like any other refusal. A refusal reaches the caller as the VtiRefusal the VTA's
+   * answer is (`vtaTaskRefusal`), its code (`vault/credentials/present:wouldOverDisclose`,
+   * `vta/memory/put:valueTooLarge`, ...) and `details` kept as sent, so the give flow maps each one; nothing here turns
+   * one into a generic failure.
+   *
+   * The three memory calls are the phone's own housekeeping of an agent's memory, so a call held for consent is
+   * refused at once, as held (`consentPendingOf`), rather than waited on, as `createContext` is. `presentCredential`
+   * waits: a hold there is a trusted approver's `shareCredential` rule (trustedApprovers.ts), and waiting for that
+   * approver's yes is the point of the rule.
+   */
+
+  /**
+   * `vta/memory/put/0.3`: write `value` under `key` in the memory `contextId`. With `expectedVersion` the write applies
+   * only over that version (0: only where no live item is); without it, it applies whatever is there. Answers the
+   * version the write took.
+   *
+   * Names no `purpose`: purposes bind reads by the agent's entry (§3.3), and Keyring's own write naming one would record
+   * a use that did not happen (the 7.23 brief, K23-a, "Decided here").
+   */
+  async memoryPut(item: {
+    contextId: string
+    key: string
+    value: string
+    expectedVersion?: number
+  }): Promise<{ version: number }> {
+    const payload = {
+      contextId: item.contextId,
+      key: item.key,
+      value: item.value,
+      ...(item.expectedVersion !== undefined ? { expectedVersion: item.expectedVersion } : {}),
+    }
+    // version-pinned: §3.15 names vta/memory/put/0.3; an older one is never asked
+    const answer = await this.task<unknown>(VTA_TASK.memoryPut03, payload, undefined, {}, undefined, {
+      waitForConsent: false,
+    })
+    const version = isObject(answer) ? answer.version : undefined
+    if (!isMemoryVersion(version)) throw new Error(`${LOG_PREFIX} vta/memory/put answered without a version`)
+    return { version }
+  }
+
+  /**
+   * `vta/memory/get/0.2` for one key: its text and version, or undefined when the memory holds no live item there (the
+   * key is `missing`, or a tombstone). A key the VTA defers to a later request is not an answer, and throws.
+   */
+  async memoryGet(item: { contextId: string; key: string }): Promise<VtaMemoryItem | undefined> {
+    const answer = await this.task<unknown>(
+      // version-pinned: §3.15 names vta/memory/get/0.2; an older one is never asked
+      VTA_TASK.memoryGet02,
+      { contextId: item.contextId, keys: [item.key] },
+      undefined,
+      {},
+      undefined,
+      { waitForConsent: false }
+    )
+    if (!isObject(answer) || !Array.isArray(answer.items) || !Array.isArray(answer.missing))
+      throw new Error(`${LOG_PREFIX} vta/memory/get answered without items and missing`)
+    if (Array.isArray(answer.deferred) && answer.deferred.includes(item.key))
+      throw new Error(`${LOG_PREFIX} vta/memory/get deferred the key it was asked for`)
+    const record = answer.items.find(
+      (r: unknown) => isObject(r) && r.key === item.key && r.contextId === item.contextId
+    )
+    if (!isObject(record) || record.deleted === true) return undefined
+    if (typeof record.value !== 'string' || !isMemoryVersion(record.version))
+      throw new Error(`${LOG_PREFIX} vta/memory/get answered an item without its value or version`)
+    return { value: record.value, version: record.version }
+  }
+
+  /** `vta/memory/delete/0.3`: forget the item under `key` (the VTA keeps a tombstone). Answers whether one was there. */
+  async memoryDelete(item: { contextId: string; key: string }): Promise<{ existed: boolean }> {
+    const answer = await this.task<unknown>(
+      // version-pinned: §3.15 names vta/memory/delete/0.3; an older one is never asked
+      VTA_TASK.memoryDelete03,
+      { contextId: item.contextId, key: item.key },
+      undefined,
+      {},
+      undefined,
+      { waitForConsent: false }
+    )
+    if (!isObject(answer) || typeof answer.existed !== 'boolean')
+      throw new Error(`${LOG_PREFIX} vta/memory/delete answered without existed`)
+    return { existed: answer.existed }
+  }
+
+  /**
+   * `vault/credentials/present/0.1`: present the vault credential `id` to `audience`, disclosing `claims`. The VTA makes
+   * the consent record itself, with `purpose` (the 7.23 brief's fact 1), so nothing is sent before it. Answers the
+   * presentation and the names it disclosed.
+   */
+  async presentCredential(request: CredentialPresentRequest): Promise<CredentialPresentation> {
+    const payload = {
+      id: request.id,
+      audience: request.audience,
+      nonce: request.nonce,
+      claims: [...request.claims],
+      purpose: request.purpose,
+    }
+    // version-pinned: vault/credentials/present is served at 0.1 only (the rung, ref-25's README)
+    const answer = await this.task<unknown>(VTA_TASK.credentialsPresent01, payload)
+    const presentation = isObject(answer) ? answer.presentation : undefined
+    const disclosed = isObject(answer) ? answer.disclosed : undefined
+    const presented =
+      (typeof presentation === 'string' && presentation.length > 0) ||
+      (isObject(presentation) && Object.keys(presentation).length > 0)
+    if (!presented || !Array.isArray(disclosed) || !disclosed.every((name) => typeof name === 'string'))
+      throw new Error(
+        `${LOG_PREFIX} vault/credentials/present answered without a presentation and its disclosed claims`
+      )
+    return { presentation: presentation as CredentialPresentation['presentation'], disclosed: [...disclosed] }
   }
 
   /**

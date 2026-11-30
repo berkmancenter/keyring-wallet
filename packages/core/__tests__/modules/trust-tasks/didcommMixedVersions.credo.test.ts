@@ -33,7 +33,7 @@ import {
 } from '@credo-ts/didcomm'
 import { agentDependencies } from '@credo-ts/node'
 import { askarNodeJS as askar } from '@openwallet-foundation/askar-nodejs'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
@@ -44,6 +44,7 @@ import {
   resetTspCapabilityQuestions,
   TSP_ENVELOPE_PROTOCOL_URI,
 } from '../../../src/modules/trust-tasks/module/contactTspCapability'
+import { removeStoreDir } from '../../helpers/storeDir'
 
 type Versions = ('v1' | 'v2')[]
 
@@ -153,7 +154,7 @@ afterEach(async () => {
   hub.clear()
 })
 
-afterAll(() => rmSync(storeDir, { recursive: true, force: true }))
+afterAll(() => removeStoreDir(storeDir))
 
 describe('mixed DIDComm versions between real agents', () => {
   test('1. a v1-only agent (278/279) refuses an out-of-band/2.0 invitation', async () => {

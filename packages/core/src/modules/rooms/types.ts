@@ -498,7 +498,14 @@ export interface HeldBackCommunity {
 /** One thing a member writes. A key is opaque: it never says what a record is, answers or holds. */
 export type RecordWrite =
   /** A message, a reply if it names one. `idempotencyKey`: this send's own, so a retry after a lost answer is one record. */
-  | { type: 'message'; body: string; inReplyTo?: { key: string; version?: number }; idempotencyKey?: string }
+  | {
+      type: 'message'
+      body: string
+      inReplyTo?: { key: string; version?: number }
+      idempotencyKey?: string
+      /** The DIDs of the owner's agents it mentions (P1, fb-P1d): sealed only where the room's profile lists them. */
+      mentions?: string[]
+    }
   /** A new reaction. A writer already holding one with this value and target reuses it: `changeReaction`. */
   | { type: 'reaction'; value: string; target: { key: string; version?: number } }
   /** A new value on this member's own reaction record, in one write. */
@@ -664,6 +671,13 @@ export interface RoomsService {
   recordSendingOn?(): boolean
   /** What this room lets its member write: `real/recordWrites.ts`. Absent: the sheet offers less. */
   recordFeaturesIn?(roomId: string): Promise<RecordFeatures>
+  /**
+   * The body of one author's `memberProfile` record in this room, every member kept (plan §3.16: an agent's carries
+   * its `delegation`), or undefined where none is found. Absent: no profile is read (the sample).
+   */
+  memberProfileOf?(roomId: string, authorDid: string): Promise<Record<string, unknown> | undefined>
+  /** Every author's `memberProfile` body in this room, as `memberProfileOf` picks each. Absent: none is read. */
+  memberProfiles?(roomId: string): Promise<{ authorDid: string; profileBody: Record<string, unknown> }[]>
   /** Writes a message, reply or reaction, by the writer's rule. Off in every build until a maintainer says otherwise. */
   sendRecord?(roomId: string, write: RecordWrite): Promise<{ key: string; version: number }>
   openFile(roomId: string, fileId: string, options?: RoomsTransferOptions): Promise<OpenedFile>

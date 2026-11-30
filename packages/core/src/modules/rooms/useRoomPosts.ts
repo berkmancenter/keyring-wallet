@@ -24,6 +24,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { markOwnAgents, useOwnAgentDids } from '../connected-agents/rooms/mentions'
 import { useAgentSession } from './agentSession'
 import { isRecordJson, newestFirst, postOf, type RoomPost, withRepliesToReactions } from './roomPosts'
 import { inertFlags, toInertText } from './inertText'
@@ -670,6 +671,9 @@ export function useRoomPosts(
     () => actingAs ?? (drawnBeforeAs ? { did: drawnBeforeAs } : undefined),
     [actingAs, drawnBeforeAs]
   )
+  // The writer of each drawn post by its key: `createdBy` where the host recorded it, else the author. Kept for the
+  // agent mark below, which is applied outside the read effect so the owner's agents loading never reads again.
+  const writers = useRef(new Map<string, string>())
   useEffect(() => {
     // A copy taken down (above) is still this render's `listing` when the room's arrival reruns this effect with it.
     if (!service || !listing || listing === takenDown.current) return
@@ -678,7 +682,10 @@ export function useRoomPosts(
     const unopened = reads.current.unopened
     const page = listing.notes.slice(0, shown)
     const postOfSummary = (summary: NoteSummary) => {
-      const post = postOf(read.get(readKey(summary)) ?? summary, drawnAs)
+      const source = read.get(readKey(summary)) ?? summary
+      const post = postOf(source, drawnAs)
+      const writer = (source.createdBy ?? post.author)?.did
+      if (writer) writers.current.set(post.key, writer)
       const why = post.unread ? unopened.get(readKey(summary)) : undefined
       return why ? { ...post, unreadWhy: why } : post
     }
@@ -791,6 +798,27 @@ export function useRoomPosts(
     }
   }, [service, roomId, listing, shown, drawnAs, afterListings])
 
+  // The owner's own agents' posts carry the agent mark (P1, fb-P1d), by their writer. Empty with the P1 switch off or
+  // outside the agent-connect services: no post is marked, and the posts are the same array.
+  const ownDids = useOwnAgentDids()
+  const marked = useMemo(() => {
+    if (!posts || ownDids.size === 0) return posts
+    const flags = markOwnAgents(
+      posts.map((p) => {
+        const writer = writers.current.get(p.key)
+        return { byAgent: p.byAgent, author: writer ? { did: writer } : p.author }
+      }),
+      ownDids
+    )
+    let changed = false
+    const out = posts.map((p, i) => {
+      if (flags[i].byAgent === p.byAgent) return p
+      changed = true
+      return { ...p, byAgent: true }
+    })
+    return changed ? out : posts
+  }, [posts, ownDids])
+
   // The opening's line, said only when the screen says it drew the posts (`painted`, from its list's layout), never
   // when they are set: 279.4 said "9 posts shown in 135 ms" while the room screen still showed its spinner (YJPT-6WC8).
   const sayOpened = useCallback(() => {
@@ -877,7 +905,7 @@ export function useRoomPosts(
   }, [back, failed, listing, pollFailed])
 
   return {
-    posts,
+    posts: marked,
     hasOlder: !!listing && (listing.notes.length > shown || !!listing.older),
     check: listing?.check,
     incomplete: !!listing && !listing.complete,

@@ -17,6 +17,22 @@
 import type { AccessEntry, AgentAccessPort } from './carriage'
 import type { AgentConnection } from './types'
 
+/**
+ * Whether a listed entry still gives access at `now`: no `expiresAt`, or one still ahead. An `expiresAt` that is not a
+ * time proves nothing, so it is not live.
+ *
+ * **Listed is not live.** At VTA 0.87.2 (VTI `bf35b6787`) an expired entry stays listed by `acl/show` 0.3 and
+ * `acl/list` 0.4, with its past `expiresAt`; the VTA enforces an expiry at sign-in, not by removing the entry (measured
+ * by d3 on 2026-11-29, `~/vti-stack/agent-connect-lab/expiry-clear-0.87.2.json`: the control left with its expiry is
+ * still listed and its sign-in is refused `permissionDenied`). So anything that decides "connected" or "still has
+ * access" from a listed entry reads this, never presence alone. An update to an expired entry would revive it.
+ */
+export function entryLive(entry: Pick<AccessEntry, 'expiresAt'>, now: number): boolean {
+  if (entry.expiresAt === undefined) return true
+  const at = Date.parse(entry.expiresAt)
+  return Number.isFinite(at) && at > now
+}
+
 /** What one read of an agent's entry proved. */
 export type EntryRead = { kind: 'listed'; entry: AccessEntry } | { kind: 'notListed' } | { kind: 'unknown' }
 

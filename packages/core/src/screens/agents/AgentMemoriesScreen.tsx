@@ -5,7 +5,9 @@
  * "Delete" on a row previews the delete (`useDeleteMemory().preview`) and opens the sheet on that answer; the sheet's
  * own "Delete" is the only caller of `useDeleteMemory().remove(id, true)`. Once a memory is gone the list is read again.
  *
- * Registered by R1 only: it is reached from the details' memories group and, after R2, from "My VTA".
+ * Reached from the plan's two entrances (§7.16; backlog 4 part 1): the "Your memories" row at the end of the agent
+ * details' memories group (`MyAgentStack`), and the same row on the VTA's home under Settings' "My VTA" (`VtaStack`).
+ * Both stacks register it only with the agent connect switch on.
  */
 import type { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useMemo, useState } from 'react'

@@ -6,11 +6,10 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 import Button, { ButtonType } from '../../../components/buttons/Button'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
-import { isAgentRoomsEnabled } from '../agentRoomsFlag'
 import AgentActionNotice, { AgentActionLine, AgentActionName } from '../components/AgentActionNotice'
 import { AgentAvatar, AgentTag } from '../components/AgentMark'
 import AnswersOthersRow, { AnswersOthersRowProps } from '../components/AnswersOthersRow'
-import { AgentStatus, AgentStatusChip } from '../components/AgentStatusChip'
+import { AgentStatusChip } from '../components/AgentStatusChip'
 import { AGENT_COLORS } from '../components/agentStyle'
 import MemoryAccessNotice, { NoticeMemory } from '../components/MemoryAccessNotice'
 
@@ -57,6 +56,11 @@ export interface AgentDetailsViewProps {
   onKeepConnected?: () => void
   /** "Revoke": left out until step 7.10 wires the revoke sheet (#1060 P-f). */
   onRevoke?: () => void
+  /**
+   * "Your memories" (step 7.16; canvas frame 57): a row at the end of the memories group that opens the memories list.
+   * P1 (plan §7.0): the caller gives it only when `isAgentRoomsEnabled()`. Left out, the group is as before.
+   */
+  onOpenMemories?: () => void
   // P1 (step 7.14; canvas frame 16). The caller gives each only when `isAgentRoomsEnabled()`; with all four left out,
   // the details are as in P0.
   /** The agent's handle, from its record (`useAgentConnection(id)`): "Mention it as @<handle>." under the owner. */
@@ -67,17 +71,7 @@ export interface AgentDetailsViewProps {
   actNames?: string[]
   /** "Answers other people": `useAnswersOthers(id)`'s state with the caller's handlers (a base-path agent only). */
   answersOthers?: AnswersOthersRowProps
-  /**
-   * "Add a credential" (step 7.23, canvas frame 43; the 7.23 brief, U23-a), drawn after "Change memories" only when
-   * given and `isAgentRoomsEnabled()`, and only for an agent whose record is `active` (TAKES_CREDENTIAL): one that is
-   * not cannot take a credential (ruling 7), and `useGiveTargets` offers only `active` agents (the brief's flow, step 2).
-   * Opens `AddCredentialView` for this agent.
-   */
-  onAddCredential?: () => void
 }
-
-/** The statuses of an `active` record (status.ts): the agents that can take a credential (step 7.23). */
-export const TAKES_CREDENTIAL: readonly AgentStatus[] = ['connected', 'connectedUntil', 'unreachable']
 
 export type { AgentActionLine, AgentActionLineKey, AgentActionName } from '../components/AgentActionNotice'
 
@@ -125,8 +119,8 @@ const styles = StyleSheet.create({
  * people" with `answersOthers`, and with `persona` the room form of the access lines: "Can use memory <names> in every
  * room it is in." from `actNames`, and one "It can use every open room you're in as <persona>." in place of §6's
  * per-room "Can read all of <room>" lines (ruling 6). Without `persona` the no-room form is drawn: "in every room it is
- * in" is never said of an agent in no room, where it would claim rooms that do not exist. "Add a credential" (step
- * 7.23) is drawn only from `onAddCredential`, with the P1 switch on.
+ * in" is never said of an agent in no room, where it would claim rooms that do not exist. "Add a credential" is step
+ * 7.23 and is left out.
  */
 const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
   agent,
@@ -142,11 +136,11 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
   onMessage,
   onKeepConnected,
   onRevoke,
+  onOpenMemories,
   handle,
   persona,
   actNames,
   answersOthers,
-  onAddCredential,
 }) => {
   const { t } = useTranslation()
   const actions = rowActions(agent)
@@ -322,29 +316,24 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
             <Icon name="chevron-right" size={22} color="#8E8E93" accessibilityElementsHidden />
           </TouchableOpacity>
         )}
-        {onAddCredential && isAgentRoomsEnabled() && TAKES_CREDENTIAL.includes(agent.status) ? (
-          <TouchableOpacity
-            style={[styles.fact, styles.rule]}
-            onPress={onAddCredential}
-            accessibilityRole="button"
-            accessibilityLabel={t('ConnectedAgents.AddACredential')}
-            testID={testIdWithKey('AgentDetailsAddCredential')}
-          >
-            <Icon
-              name="card-account-details-outline"
-              size={22}
-              color={AGENT_COLORS.primary}
-              accessibilityElementsHidden
-            />
-            <ThemedText style={[styles.factText, styles.link]}>{t('ConnectedAgents.AddACredential')}</ThemedText>
-            <Icon name="chevron-right" size={22} color="#8E8E93" accessibilityElementsHidden />
-          </TouchableOpacity>
-        ) : null}
         {persona !== undefined ? (
           <View style={[styles.fact, styles.rule]} accessible>
             <Icon name="eye-outline" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
             <ThemedText style={styles.factText}>{t('ConnectedAgents.CanUseEveryRoomAs', { persona })}</ThemedText>
           </View>
+        ) : null}
+        {onOpenMemories ? (
+          <TouchableOpacity
+            style={[styles.fact, styles.rule]}
+            onPress={onOpenMemories}
+            accessibilityRole="button"
+            accessibilityLabel={t('ConnectedAgents.MemoriesTitle')}
+            testID={testIdWithKey('AgentDetailsYourMemories')}
+          >
+            <Icon name="layers-outline" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
+            <ThemedText style={[styles.factText, styles.link]}>{t('ConnectedAgents.MemoriesTitle')}</ThemedText>
+            <Icon name="chevron-right" size={22} color="#8E8E93" accessibilityElementsHidden />
+          </TouchableOpacity>
         ) : null}
       </View>
 

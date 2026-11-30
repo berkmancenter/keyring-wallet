@@ -174,6 +174,145 @@ export function releaseGate(files: SourceFile[]): {
   return { flagReachable, revokeWired, acceptanceWired, missing }
 }
 
+// ---- P1's room conditions (backlog 3, fb-P1h) --------------------------------------------------------------------
+
+// The switch's own file is `ROOMS_FLAG_FILE`, declared with the build gate below (read at call time).
+const ROOMS_SETTER = /\bsetAgentRoomsEnabled\b/
+// A string naming the capability, in any quote a source can use (a template literal included).
+const ROOM_PRESENT_NAMED = /[`'"]room-present[`'"]/
+const ROOM_OPEN_NAMED = /[`'"](?:room-open|roomOpen)[`'"]/
+const ADD_EXPORT = /export\s+(?:async\s+)?function\s+addAgentToRoom\b|export\s+const\s+addAgentToRoom\b/
+/**
+ * Condition 3's one exception: the type declaration in the package's `rooms/types.ts`, which names the capability
+ * upstream has. Only the declaration itself, up to its end, is set aside.
+ */
+export const ROOM_OPEN_EXCEPTION = {
+  file: join('packages', 'core', 'src', 'modules', 'rooms', 'types.ts'),
+  declaration: /export\s+type\s+AgentRoomCapability\s*=[^;\n]*/,
+}
+const NATIVE_LOCALES = ['fr', 'pt-br'] as const
+const STORE_REFUSAL_NAME = /^\s*-?\s*name:\s*Refuse agent connect in a store build\s*$/m
+const STORE_REFUSAL_CHECK = /grep -qE '\^KEYRING_AGENT_CONNECT_BUILD' app\/\.env[^\n]*exit 1/
+
+/**
+ * Whether the file calls `name` (a call expression, read with TypeScript's parser): a declaration, a method or type
+ * signature, a comment and a string never count, and a call split across lines does.
+ */
+export function callsNamed(path: string, text: string, name: string): boolean {
+  const kind = /\.[jt]sx$/.test(path) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, false, kind)
+  let found = false
+  const visit = (node: ts.Node): void => {
+    if (found) return
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression
+      if (
+        (ts.isIdentifier(callee) && callee.text === name) ||
+        (ts.isPropertyAccessExpression(callee) && callee.name.text === name)
+      ) {
+        found = true
+        return
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  return found
+}
+
+/** The locales of `others-reply.json` still not read by a native reader: anything but `{ "reviewed": "<ISO date>" }`. */
+export function proposedLocales(othersReply: string | undefined): string[] {
+  let source: Record<string, unknown> | undefined
+  try {
+    const parsed = othersReply === undefined ? undefined : (JSON.parse(othersReply) as { source?: unknown })
+    source =
+      parsed?.source && typeof parsed.source === 'object' ? (parsed.source as Record<string, unknown>) : undefined
+  } catch {
+    source = undefined
+  }
+  // Exactly `{ "reviewed": "<a real ISO date>" }`: no other key, and a date that round-trips (no 2026-02-31).
+  const reviewed = (value: unknown) => {
+    if (!value || typeof value !== 'object' || Object.keys(value).join() !== 'reviewed') return false
+    const date = (value as { reviewed?: unknown }).reviewed
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false
+    const ms = Date.parse(`${date}T00:00:00Z`)
+    return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === date
+  }
+  return NATIVE_LOCALES.filter((locale) => !reviewed(source?.[locale]))
+}
+
+/**
+ * Whether a store build can carry agent connect: `staging.yaml` no longer carries both refusals (#1131). A refusal
+ * counts only as a live step: its name and its check in the same step, not commented out, and with no `if:` or
+ * `continue-on-error:` that could skip or soften it. Anything else errs strict (the build can carry it).
+ */
+export function storeBuildCanCarry(staging: string | undefined): boolean {
+  if (staging === undefined) return true
+  const lines = staging.split('\n').filter((l) => !/^\s*#/.test(l))
+  // Steps start at a `- ` list item; each block runs to the next one.
+  const blocks: string[] = []
+  for (const line of lines) {
+    if (/^\s*-\s/.test(line) || blocks.length === 0) blocks.push(line)
+    else blocks[blocks.length - 1] += `\n${line}`
+  }
+  const refusals = blocks.filter(
+    (b) => STORE_REFUSAL_NAME.test(b) && STORE_REFUSAL_CHECK.test(b) && !/^\s*(?:if|continue-on-error)\s*:/m.test(b)
+  )
+  return refusals.length < 2
+}
+
+/**
+ * The release gate's room conditions (fb-P1h). Conditions 1 and 2 apply while the P1 switch is reachable
+ * (`setAgentRoomsEnabled` mentioned outside the tests and its file, or its initial value not the literal `false`, read
+ * as `SETTER` and `defaultOn` are); `assumeReachable` asks them of a tree where it is not yet, to show they hold.
+ * Condition 3 applies always. Condition 4, the native read, applies whenever a store build can carry agent connect:
+ * a false match errs strict.
+ */
+export function roomGate(
+  files: SourceFile[],
+  native: { othersReply?: string; staging?: string },
+  options: { assumeReachable?: boolean } = {}
+): { roomsReachable: boolean; missing: string[] } {
+  const raw = files.filter((f) => !isTest(f.path))
+  const live = raw.map((f) => ({ path: f.path, text: blanked(f.path, f.text, false) }))
+  const bare = new Map(raw.map((f) => [f.path, blanked(f.path, f.text, true)]))
+  const flagFile = live.find((f) => f.path.endsWith(ROOMS_FLAG_FILE))
+  const setterCalls = raw.filter((f) => !f.path.endsWith(ROOMS_FLAG_FILE) && ROOMS_SETTER.test(f.text))
+  const defaultOn = !!flagFile && !/let agentRoomsEnabled = false\b/.test(flagFile.text)
+  const roomsReachable = setterCalls.length > 0 || defaultOn
+  const missing: string[] = []
+  // A call, as the parser reads it: never a comment, a string, a declaration or a signature.
+  const rawText = new Map(raw.map((f) => [f.path, f.text]))
+  const calls = (path: string, name: string) => callsNamed(path, rawText.get(path) ?? '', name)
+  if (roomsReachable || options.assumeReachable) {
+    // 1. Every file naming room-present calls the kind check.
+    for (const f of live)
+      if (ROOM_PRESENT_NAMED.test(f.text) && !calls(f.path, 'requireAiAgentKind'))
+        missing.push(`room condition 1: ${f.path} names room-present and does not call requireAiAgentKind(`)
+    // 2. addAgentToRoom is exported from a file that calls both checks.
+    const adds = live.filter((f) => ADD_EXPORT.test(bare.get(f.path) ?? ''))
+    if (adds.length === 0) missing.push('room condition 2: no file exports addAgentToRoom')
+    for (const f of adds) {
+      if (!calls(f.path, 'requireAiAgentKind'))
+        missing.push(`room condition 2: ${f.path} does not call requireAiAgentKind(`)
+      if (!calls(f.path, 'communityAgentsSetting'))
+        missing.push(`room condition 2: ${f.path} does not call communityAgentsSetting(`)
+    }
+  }
+  // 3. Always: nothing names room-open in a string but the type declaration upstream's capability is read by.
+  for (const f of live) {
+    const text = f.path.endsWith(ROOM_OPEN_EXCEPTION.file)
+      ? f.text.replace(ROOM_OPEN_EXCEPTION.declaration, (m) => ' '.repeat(m.length))
+      : f.text
+    if (ROOM_OPEN_NAMED.test(text)) missing.push(`room condition 3: ${f.path} names room-open (never an agent's)`)
+  }
+  // 4. The native read (ruling 2's release gate).
+  const proposed = proposedLocales(native.othersReply)
+  if (proposed.length > 0 && storeBuildCanCarry(native.staging))
+    missing.push(`room condition 4: others-reply.json still PROPOSED for ${proposed.join(', ')}`)
+  return { roomsReachable, missing }
+}
+
 function sources(root: string): SourceFile[] {
   if (!existsSync(root)) return []
   const walk = (dir: string): string[] =>
@@ -573,5 +712,1178 @@ describe('control: the build gate bites', () => {
     expect(buildGate([connect, rooms])).toEqual([`${BUILD_FILE} is missing`])
     const inTest = { path: join(root, '__tests__', 'x.test.ts'), text: 'setAgentConnectEnabled(true)' }
     expect(buildGate([build, connect, rooms, inTest])).toEqual([])
+  })
+})
+
+/** The tree's own files for the room conditions: `others-reply.json` (fb-P1g's, absent until it lands) and staging. */
+const REPO_ROOT = join(CORE_SRC, '..', '..', '..')
+const nativeOfTree = () => {
+  const read = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : undefined)
+  return {
+    othersReply: read(join(CORE_SRC, 'modules', 'connected-agents', 'vectors', 'others-reply.json')),
+    staging: read(join(REPO_ROOT, '.github', 'workflows', 'staging.yaml')),
+  }
+}
+
+describe("the release gate's room conditions (backlog 3, fb-P1h)", () => {
+  const treeFiles = () => [...sources(CORE_SRC), ...sources(APP_SRC)]
+
+  it('the wired tree passes, with the switch reachable or not', () => {
+    const files = treeFiles()
+    expect(roomGate(files, nativeOfTree()).missing).toEqual([])
+    expect(roomGate(files, nativeOfTree(), { assumeReachable: true }).missing).toEqual([])
+  })
+
+  it('B3-Z makes the P1 switch reachable; control: a tree without the Developer row and the index.ts export is not', () => {
+    const files = treeFiles()
+    expect(roomGate(files, nativeOfTree()).roomsReachable).toBe(true)
+    const developerRow = join(APP_SRC, 'screens', 'Developer.tsx')
+    const coreIndex = join(CORE_SRC, 'index.ts')
+    const withoutB3Z = files.filter((f) => f.path !== developerRow && f.path !== coreIndex)
+    expect(withoutB3Z).toHaveLength(files.length - 2)
+    expect(roomGate(withoutB3Z, nativeOfTree()).roomsReachable).toBe(false)
+  })
+
+  const root = join('/r', 'packages', 'core', 'src', 'modules')
+  const flagOff: SourceFile = {
+    path: join(root, ROOMS_FLAG_FILE),
+    text: 'let agentRoomsEnabled = false\nexport function setAgentRoomsEnabled(e: boolean) { agentRoomsEnabled = e }',
+  }
+  const row: SourceFile = { path: join('/r', 'app', 'src', 'Developer.tsx'), text: 'setAgentRoomsEnabled(v)' }
+  const add: SourceFile = {
+    path: join(root, 'connected-agents', 'rooms', 'addToRoom.ts'),
+    text: [
+      "export const ROOM_PRESENT = 'room-present'",
+      'export function requireAiAgentKind(m: { kind?: string }) { return m.kind === KIND }',
+      'export async function addAgentToRoom(p: P) {',
+      '  communityAgentsSetting(await p.communitySetting())',
+      '  if (!requireAiAgentKind(device)) return',
+      '}',
+    ].join('\n'),
+  }
+  const vdc: SourceFile = {
+    path: join(root, 'connected-agents', 'vdc.ts'),
+    text: "export const AGENT_VDC_SCOPE = { roomPresent: 'keyring.agent.room-present' }",
+  }
+  const types: SourceFile = {
+    path: join(root, 'rooms', 'types.ts'),
+    text: "export type AgentRoomCapability = 'roomPresent' | 'roomOpen'",
+  }
+  const wired = () => [flagOff, row, add, vdc, types]
+  const reviewed = JSON.stringify({
+    source: { en: 'plan §3.13', fr: { reviewed: '2026-12-01' }, 'pt-br': { reviewed: '2026-12-01' } },
+  })
+  const native = { othersReply: reviewed, staging: nativeOfTree().staging }
+  const swap = (from: SourceFile, to: Partial<SourceFile>) => wired().map((f) => (f === from ? { ...f, ...to } : f))
+
+  it('control: the wired fixture passes, and vdc.ts’s keyring.agent.room-present does not trip condition 1', () => {
+    expect(roomGate(wired(), native)).toEqual({ roomsReachable: true, missing: [] })
+  })
+
+  it('condition 1: a file naming room-present without the kind check fails and names its file', () => {
+    const grant: SourceFile = {
+      path: join(root, 'connected-agents', 'grant.ts'),
+      text: "capabilities: ['room-present']",
+    }
+    expect(roomGate([...wired(), grant], native).missing).toEqual([
+      `room condition 1: ${grant.path} names room-present and does not call requireAiAgentKind(`,
+    ])
+  })
+
+  it('condition 2: removing either call fails and names it; a call only in a comment or a string does not count', () => {
+    const noKind = add.text.replace('if (!requireAiAgentKind(device)) return', '// requireAiAgentKind(device)')
+    expect(roomGate(swap(add, { text: noKind }), native).missing).toEqual([
+      `room condition 1: ${add.path} names room-present and does not call requireAiAgentKind(`,
+      `room condition 2: ${add.path} does not call requireAiAgentKind(`,
+    ])
+    const noSetting = add.text.replace(
+      'communityAgentsSetting(await p.communitySetting())',
+      "const hint = 'communityAgentsSetting(x)'"
+    )
+    expect(roomGate(swap(add, { text: noSetting }), native).missing).toEqual([
+      `room condition 2: ${add.path} does not call communityAgentsSetting(`,
+    ])
+    expect(
+      roomGate(
+        wired().filter((f) => f !== add),
+        native
+      ).missing
+    ).toEqual(['room condition 2: no file exports addAgentToRoom'])
+  })
+
+  it('conditions 1 and 2 are not asked while the switch is unreachable; control: reachable, they are', () => {
+    const grant: SourceFile = {
+      path: join(root, 'connected-agents', 'grant.ts'),
+      text: "capabilities: ['room-present']",
+    }
+    const unreachable = [flagOff, grant, types]
+    expect(roomGate(unreachable, native).missing).toEqual([])
+    expect(roomGate(unreachable, native, { assumeReachable: true }).missing.length).toBeGreaterThan(0)
+    // A default turned on is reachable, as `defaultOn` reads agent connect's.
+    const on = { ...flagOff, text: 'let agentRoomsEnabled = true' }
+    expect(roomGate([on, grant, types], native).roomsReachable).toBe(true)
+  })
+
+  it("condition 3: a source that writes ['room-present', 'room-open'] fails and names its file, switch or not", () => {
+    const writer: SourceFile = {
+      path: join(root, 'connected-agents', 'writer.ts'),
+      text: "access.narrowOrWidenCapabilities({ capabilities: ['room-present', 'room-open'] })",
+    }
+    const missing = [`room condition 3: ${writer.path} names room-open (never an agent's)`]
+    expect(roomGate([...wired(), writer], native).missing).toEqual(expect.arrayContaining([...missing]))
+    expect(roomGate([flagOff, types, writer], native).missing).toEqual(missing)
+    const camel = { ...writer, text: "grant('roomOpen')" }
+    expect(roomGate([flagOff, types, camel], native).missing).toEqual(missing)
+  })
+
+  it('condition 3, controls: the AgentRoomCapability declaration passes, and a comment naming roomOpen passes', () => {
+    const comment: SourceFile = {
+      path: join(root, 'connected-agents', 'note.ts'),
+      text: "// never 'roomOpen' for an agent",
+    }
+    expect(roomGate([flagOff, types, comment], native).missing).toEqual([])
+    // The same declaration in any other file is not the exception.
+    const elsewhere = { ...types, path: join(root, 'connected-agents', 'types.ts') }
+    expect(roomGate([flagOff, elsewhere], native).missing).toEqual([
+      `room condition 3: ${elsewhere.path} names room-open (never an agent's)`,
+    ])
+  })
+
+  it('condition 3: without the exception, the real tree fails on rooms/types.ts', () => {
+    const files = treeFiles()
+    const real = files.find((f) => f.path.endsWith(ROOM_OPEN_EXCEPTION.file))
+    expect(real).toBeDefined()
+    // The same file, at a path the exception does not name: the declaration now counts.
+    const moved = { ...real!, path: real!.path.replace(/types\.ts$/, 'typesMoved.ts') }
+    const tree = files.map((f) => (f === real ? moved : f))
+    expect(roomGate(tree, nativeOfTree()).missing).toEqual([
+      `room condition 3: ${moved.path} names room-open (never an agent's)`,
+    ])
+  })
+
+  it('conditions 1 and 3 read every quote: a template literal and a double-quoted string count', () => {
+    for (const text of ['grant(`room-open`)', 'grant("roomOpen")']) {
+      const writer = { path: join(root, 'connected-agents', 'writer.ts'), text }
+      expect([text, roomGate([flagOff, types, writer], native).missing]).toEqual([
+        text,
+        [`room condition 3: ${writer.path} names room-open (never an agent's)`],
+      ])
+    }
+    const grant = { path: join(root, 'connected-agents', 'grant.ts'), text: 'caps.push(`room-present`)' }
+    expect(roomGate([...wired(), grant], native).missing).toEqual([
+      `room condition 1: ${grant.path} names room-present and does not call requireAiAgentKind(`,
+    ])
+  })
+
+  it('condition 2: a string naming requireAiAgentKind, a comment naming communityAgentsSetting, or a signature does not count', () => {
+    const kindInString = add.text.replace(
+      'if (!requireAiAgentKind(device)) return',
+      "const hint = 'requireAiAgentKind(x)'"
+    )
+    expect(roomGate(swap(add, { text: kindInString }), native).missing).toContain(
+      `room condition 2: ${add.path} does not call requireAiAgentKind(`
+    )
+    const settingInComment = add.text.replace(
+      'communityAgentsSetting(await p.communitySetting())',
+      '// communityAgentsSetting(await p.communitySetting())'
+    )
+    expect(roomGate(swap(add, { text: settingInComment }), native).missing).toEqual([
+      `room condition 2: ${add.path} does not call communityAgentsSetting(`,
+    ])
+    // A method shorthand or a type signature by that name is not a call either.
+    const signatures = add.text.replace(
+      'communityAgentsSetting(await p.communitySetting())',
+      'const o = { communityAgentsSetting(v: unknown) { return v } }\ntype T = { communityAgentsSetting(v: unknown): string }'
+    )
+    expect(roomGate(swap(add, { text: signatures }), native).missing).toEqual([
+      `room condition 2: ${add.path} does not call communityAgentsSetting(`,
+    ])
+    // control: a call split across lines counts.
+    const split = add.text.replace(
+      'communityAgentsSetting(await p.communitySetting())',
+      'communityAgentsSetting(\n  x\n)'
+    )
+    expect(roomGate(swap(add, { text: split }), native).missing).toEqual([])
+  })
+
+  describe('condition 4: the native read', () => {
+    const staging = nativeOfTree().staging ?? ''
+    const unrefused = staging
+      .split('\n')
+      .filter((l) => !/KEYRING_AGENT_CONNECT_BUILD/.test(l))
+      .join('\n')
+    const withSource = (source: unknown) => JSON.stringify(source === undefined ? {} : { source })
+
+    it('the wired tree passes: PROPOSED (or no file yet) while both refusals are present', () => {
+      expect(storeBuildCanCarry(staging)).toBe(false)
+      expect(proposedLocales(nativeOfTree().othersReply)).toEqual(['fr', 'pt-br'])
+      expect(
+        roomGate([flagOff, types], { othersReply: withSource({ fr: 'PROPOSED', 'pt-br': 'PROPOSED' }), staging })
+          .missing
+      ).toEqual([])
+    })
+
+    it('with the refusals removed, PROPOSED fails and names each locale still PROPOSED', () => {
+      expect(storeBuildCanCarry(unrefused)).toBe(true)
+      const fr = withSource({ fr: 'PROPOSED', 'pt-br': { reviewed: '2026-12-01' } })
+      expect(roomGate([flagOff, types], { othersReply: fr, staging: unrefused }).missing).toEqual([
+        'room condition 4: others-reply.json still PROPOSED for fr',
+      ])
+      const both = withSource({ fr: 'PROPOSED', 'pt-br': 'PROPOSED' })
+      expect(roomGate([flagOff, types], { othersReply: both, staging: unrefused }).missing).toEqual([
+        'room condition 4: others-reply.json still PROPOSED for fr, pt-br',
+      ])
+    })
+
+    it('controls: both reviewed with a date passes; "soon" fails; a missing source fails rather than passing', () => {
+      const ok = withSource({ fr: { reviewed: '2026-12-01' }, 'pt-br': { reviewed: '2026-12-01' } })
+      expect(roomGate([flagOff, types], { othersReply: ok, staging: unrefused }).missing).toEqual([])
+      const soon = withSource({ fr: { reviewed: 'soon' }, 'pt-br': { reviewed: '2026-12-01' } })
+      expect(roomGate([flagOff, types], { othersReply: soon, staging: unrefused }).missing).toEqual([
+        'room condition 4: others-reply.json still PROPOSED for fr',
+      ])
+      expect(roomGate([flagOff, types], { othersReply: withSource(undefined), staging: unrefused }).missing).toEqual([
+        'room condition 4: others-reply.json still PROPOSED for fr, pt-br',
+      ])
+    })
+
+    it('refusals commented out, or made skippable, do not count; control: the real file counts both', () => {
+      expect(storeBuildCanCarry(staging)).toBe(false)
+      const commented = staging.replace(/^(\s*)(- name: Refuse agent connect in a store build)$/gm, '$1# $2')
+      expect(storeBuildCanCarry(commented)).toBe(true)
+      const commentedChecks = staging
+        .split('\n')
+        .map((l) => (/KEYRING_AGENT_CONNECT_BUILD' app/.test(l) ? `# ${l}` : l))
+        .join('\n')
+      expect(storeBuildCanCarry(commentedChecks)).toBe(true)
+      const skippable = staging.replace(
+        /^(\s*)- name: Refuse agent connect in a store build$/gm,
+        '$1- name: Refuse agent connect in a store build\n$1  continue-on-error: true'
+      )
+      expect(storeBuildCanCarry(skippable)).toBe(true)
+      const guarded = staging.replace(
+        /^(\s*)- name: Refuse agent connect in a store build$/gm,
+        '$1- name: Refuse agent connect in a store build\n$1  if: ${{ false }}'
+      )
+      expect(storeBuildCanCarry(guarded)).toBe(true)
+    })
+
+    it('an impossible date, or a key beside reviewed, is still PROPOSED', () => {
+      expect(
+        proposedLocales(withSource({ fr: { reviewed: '2026-02-31' }, 'pt-br': { reviewed: '2026-12-01' } }))
+      ).toEqual(['fr'])
+      expect(
+        proposedLocales(withSource({ fr: { reviewed: '2026-12-01', by: 'x' }, 'pt-br': { reviewed: '2026-12-01' } }))
+      ).toEqual(['fr'])
+      // control: both clean dates are read.
+      expect(
+        proposedLocales(withSource({ fr: { reviewed: '2026-12-01' }, 'pt-br': { reviewed: '2026-02-28' } }))
+      ).toEqual([])
+    })
+
+    it('one refusal removed is enough to count as a store build that can carry agent connect', () => {
+      const lines = staging.split('\n')
+      const first = lines.findIndex((l) => /KEYRING_AGENT_CONNECT_BUILD/.test(l))
+      const oneLeft = lines.filter((_l, i) => i !== first).join('\n')
+      expect(storeBuildCanCarry(oneLeft)).toBe(true)
+      // control: no staging file read at all errs strict too.
+      expect(storeBuildCanCarry(undefined)).toBe(true)
+    })
+  })
+})
+
+// ---- 7.23's credential conditions (docs/briefs/2026-11-29-agent-connect-7.23.md, K23-f) -------------------------
+//
+// Additive: the conditions above stay as written. Both apply always, switch or not: 7.23's rule is that no part of it
+// writes the agent's `act`, and §3.15 and §6 keep the words out of its copy whatever builds carry it.
+
+const CREDENTIALS_DIR = `${join('connected-agents', 'credentials')}${sep}`
+const inCredentials = (path: string) => path.includes(CREDENTIALS_DIR) && !isTest(path)
+
+/**
+ * An `acl/` task named in live code: its URI or path (`'https://trusttasks.org/spec/acl/list/0.4'`, `` `acl/${verb}` ``),
+ * or its client constant or version family (`VTA_TASK.aclGrant03`, `versions.ask('aclRevoke', …)`). Any verb, reads
+ * included: a file under `credentials/` names none, and reads the agent's entry through `entryRead.ts`'s reader.
+ */
+const ACL_TASK_NAMED = /\bacl\/(?:[a-z][\w-]*|\$\{[^}]*\})|\bacl[A-Z]\w*/
+/** What writes the agent's entry (`act`, its keys or its expiry): an `acl/` write by URI, path or client name. */
+const ACL_WRITE_NAMED = /\bacl\/(?:grant|revoke|update|swap-key)(?![\w-])|\bacl(?:Grant|Revoke|Update|SwapKey)\w*/
+
+/** The name a function-like node is called by: a declaration, a method, or a function bound to a name or a key. */
+function functionName(node: ts.Node): string | undefined {
+  const named = (n: ts.Node | undefined) =>
+    n && (ts.isIdentifier(n) || ts.isStringLiteral(n) || ts.isPrivateIdentifier(n)) ? n.text : undefined
+  if (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) return named(node.name)
+  if (
+    (ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node) || ts.isPropertyDeclaration(node)) &&
+    node.initializer &&
+    (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))
+  )
+    return named(node.name)
+  return undefined
+}
+
+/** A module-scope `const`/`let` that is not a function, or a module-scope class: what an import can name besides one. */
+function containerName(node: ts.Node): string | undefined {
+  if (
+    ts.isVariableDeclaration(node) &&
+    ts.isIdentifier(node.name) &&
+    ts.isVariableDeclarationList(node.parent) &&
+    ts.isVariableStatement(node.parent.parent) &&
+    ts.isSourceFile(node.parent.parent.parent)
+  )
+    return node.name.text
+  if (ts.isClassDeclaration(node) && node.name && ts.isSourceFile(node.parent)) return node.name.text
+  return undefined
+}
+
+/**
+ * A named piece of a file: a function (`fn`), or a module-scope value or class. `code` is its own live code (comments
+ * blanked, strings kept), less the named pieces declared inside it, which are `nested` and read on their own; a
+ * nameless callback's code and calls are its encloser's. `calls` are the plain calls it makes (`f(…)`), `methodCalls`
+ * the calls on a receiver (`a.b.f(…)`, read as `f`).
+ */
+type Entity = {
+  name: string
+  fn: boolean
+  code: string
+  calls: Set<string>
+  methodCalls: Set<string>
+  nested: Entity[]
+}
+
+const parse = (file: SourceFile) =>
+  ts.createSourceFile(
+    file.path,
+    file.text,
+    ts.ScriptTarget.Latest,
+    true,
+    /\.[jt]sx$/.test(file.path) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  )
+
+/** Record a call on whichever set it belongs in: a plain call by its name, a call on a receiver by its member. */
+function noteCall(node: ts.Node, calls: Set<string>, methodCalls: Set<string>): void {
+  if (!ts.isCallExpression(node)) return
+  const callee = node.expression
+  if (ts.isIdentifier(callee)) calls.add(callee.text)
+  else if (ts.isPropertyAccessExpression(callee)) methodCalls.add(callee.name.text)
+}
+
+/** Every named piece of a file, at any depth (see {@link Entity}). */
+function entitiesOf(file: SourceFile): Entity[] {
+  const source = parse(file)
+  const live = blanked(file.path, file.text, false)
+  const all: Entity[] = []
+  type Frame = { entity: Entity; cut: [number, number][] }
+  const visit = (node: ts.Node, owner: Frame | undefined): void => {
+    const fnName = functionName(node)
+    const name = fnName ?? containerName(node)
+    if (name !== undefined) {
+      const entity: Entity = {
+        name,
+        fn: fnName !== undefined,
+        code: '',
+        calls: new Set(),
+        methodCalls: new Set(),
+        nested: [],
+      }
+      const start = node.getStart(source)
+      if (owner) {
+        owner.entity.nested.push(entity)
+        owner.cut.push([start, node.end])
+      }
+      const frame: Frame = { entity, cut: [] }
+      ts.forEachChild(node, (child) => visit(child, frame))
+      const parts: string[] = []
+      let at = start
+      for (const [from, to] of frame.cut) {
+        parts.push(live.slice(at, from))
+        at = to
+      }
+      parts.push(live.slice(at, node.end))
+      entity.code = parts.join(' ')
+      all.push(entity)
+      return
+    }
+    if (owner) noteCall(node, owner.entity.calls, owner.entity.methodCalls)
+    ts.forEachChild(node, (child) => visit(child, owner))
+  }
+  visit(source, undefined)
+  return all
+}
+
+/** Every call a whole file makes, module scope included, split as {@link Entity}'s are. */
+function callsOf(file: SourceFile): { calls: Set<string>; methodCalls: Set<string> } {
+  const calls = new Set<string>()
+  const methodCalls = new Set<string>()
+  const visit = (node: ts.Node): void => {
+    noteCall(node, calls, methodCalls)
+    ts.forEachChild(node, visit)
+  }
+  visit(parse(file))
+  return { calls, methodCalls }
+}
+
+/** A relative module specifier, resolved to a file of the tree the way `importedFiles` does. */
+function resolveSpecifier(from: SourceFile, spec: string, byPath: Map<string, SourceFile>): SourceFile | undefined {
+  if (!spec.startsWith('.')) return undefined
+  const base = resolve(dirname(from.path), spec)
+  return EXTENSIONS.map((ext) => byPath.get(base + ext)).find((f) => f !== undefined)
+}
+
+type Binding = { file: SourceFile; name: string; spec: string }
+
+/**
+ * The values a file imports from a relative path, by local name: the file they resolve to and the name exported
+ * there (`default` for a default import). A type-only import is left out: it sends nothing.
+ */
+function relativeImports(file: SourceFile, byPath: Map<string, SourceFile>): Map<string, Binding> {
+  const found = new Map<string, Binding>()
+  for (const statement of parse(file).statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue
+    const clause = statement.importClause
+    if (!clause || clause.isTypeOnly) continue
+    const spec = statement.moduleSpecifier.text
+    const target = resolveSpecifier(file, spec, byPath)
+    if (!target) continue
+    if (clause.name) found.set(clause.name.text, { file: target, name: 'default', spec })
+    const bindings = clause.namedBindings
+    if (bindings && ts.isNamedImports(bindings))
+      for (const element of bindings.elements)
+        if (!element.isTypeOnly)
+          found.set(element.name.text, { file: target, name: (element.propertyName ?? element.name).text, spec })
+  }
+  return found
+}
+
+/**
+ * Where a name a file exports but does not declare comes from: `export { a as b } from './x'`, `export * from './x'`,
+ * `export { a as b }`, or, for `default`, `export default a` and `export default function a`. A star re-export is
+ * followed to any depth (`export * from './b'`, where `b.ts` holds `export * from './c'`); a cycle of stars ends.
+ */
+function exportedFrom(
+  file: SourceFile,
+  name: string,
+  byPath: Map<string, SourceFile>,
+  declares: (f: SourceFile, n: string) => boolean,
+  seen: Set<string> = new Set()
+): Omit<Binding, 'spec'> | undefined {
+  const key = `${file.path}#${name}`
+  if (seen.has(key)) return undefined
+  seen.add(key)
+  for (const statement of parse(file).statements) {
+    if (name === 'default') {
+      if (ts.isExportAssignment(statement) && ts.isIdentifier(statement.expression))
+        return { file, name: statement.expression.text }
+      if (
+        (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) &&
+        statement.name &&
+        statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword)
+      )
+        return { file, name: statement.name.text }
+    }
+    if (!ts.isExportDeclaration(statement) || statement.isTypeOnly) continue
+    const spec =
+      statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)
+        ? statement.moduleSpecifier.text
+        : undefined
+    const target = spec === undefined ? file : resolveSpecifier(file, spec, byPath)
+    if (!target) continue
+    const clause = statement.exportClause
+    if (!clause) {
+      // `export *` does not carry `default`.
+      if (
+        name !== 'default' &&
+        target !== file &&
+        (declares(target, name) || exportedFrom(target, name, byPath, declares, seen) !== undefined)
+      )
+        return { file: target, name }
+    } else if (ts.isNamedExports(clause)) {
+      for (const element of clause.elements)
+        if (element.name.text === name) return { file: target, name: (element.propertyName ?? element.name).text }
+    }
+  }
+  return undefined
+}
+
+const hasModifier = (node: ts.Node, kind: ts.SyntaxKind) =>
+  ts.canHaveModifiers(node) && (ts.getModifiers(node) ?? []).some((m) => m.kind === kind)
+
+/** The names a binding pattern binds (`const { a, b: [c] } = …` binds `a` and `c`). */
+function boundNames(name: ts.BindingName): string[] {
+  if (ts.isIdentifier(name)) return [name.text]
+  return name.elements.flatMap((e) => (ts.isBindingElement(e) ? boundNames(e.name) : []))
+}
+
+/**
+ * Every value name a file exports: its own exported declarations, `default`, its named re-exports, and, followed to any
+ * depth, its star re-exports' names. Type-only exports are left out: they send nothing.
+ */
+function exportedNames(file: SourceFile, byPath: Map<string, SourceFile>, seen: Set<string> = new Set()): Set<string> {
+  const names = new Set<string>()
+  if (seen.has(file.path)) return names
+  seen.add(file.path)
+  for (const statement of parse(file).statements) {
+    if (ts.isExportAssignment(statement)) names.add('default')
+    else if (ts.isExportDeclaration(statement)) {
+      if (statement.isTypeOnly) continue
+      const clause = statement.exportClause
+      if (clause && ts.isNamedExports(clause)) {
+        for (const element of clause.elements) if (!element.isTypeOnly) names.add(element.name.text)
+      } else if (clause) names.add(clause.name.text)
+      else if (statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)) {
+        const target = resolveSpecifier(file, statement.moduleSpecifier.text, byPath)
+        if (target) for (const n of exportedNames(target, byPath, seen)) if (n !== 'default') names.add(n)
+      }
+    } else if (hasModifier(statement, ts.SyntaxKind.ExportKeyword)) {
+      if (hasModifier(statement, ts.SyntaxKind.DefaultKeyword)) names.add('default')
+      else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && statement.name)
+        names.add(statement.name.text)
+      else if (ts.isVariableStatement(statement))
+        for (const d of statement.declarationList.declarations) for (const n of boundNames(d.name)) names.add(n)
+    }
+  }
+  return names
+}
+
+/**
+ * How a file reaches a module other than by an `import` declaration (read by {@link relativeImports}): a named
+ * re-export (`export { a as b } from './x'`, carrying `name`), a star or namespace re-export (`export * from './x'`,
+ * `export * as ns from './x'`), or an import at run time (`import('./x')`, `require('./x')`, `import x = require('./x')`).
+ * Those last carry no `name`: the whole module is reached. `spec` is undefined when the path is computed, and `file`
+ * is when the path is not relative or not in the tree (a package's, read as an import of one is: not at all).
+ */
+type Reach = {
+  how: 're-exports' | 'imports at run time'
+  spec?: string
+  file?: SourceFile
+  name?: string
+  local?: string
+}
+
+function otherReaches(file: SourceFile, byPath: Map<string, SourceFile>): Reach[] {
+  const found: Reach[] = []
+  const source = parse(file)
+  for (const statement of source.statements) {
+    if (!ts.isExportDeclaration(statement) || statement.isTypeOnly) continue
+    if (!statement.moduleSpecifier || !ts.isStringLiteral(statement.moduleSpecifier)) continue
+    const spec = statement.moduleSpecifier.text
+    const target = resolveSpecifier(file, spec, byPath)
+    const clause = statement.exportClause
+    if (clause && ts.isNamedExports(clause)) {
+      for (const element of clause.elements)
+        if (!element.isTypeOnly)
+          found.push({
+            how: 're-exports',
+            spec,
+            file: target,
+            name: (element.propertyName ?? element.name).text,
+            local: element.name.text,
+          })
+    } else found.push({ how: 're-exports', spec, file: target, local: clause ? clause.name.text : '*' })
+  }
+  const visit = (node: ts.Node): void => {
+    let arg: ts.Expression | undefined
+    let runTime = false
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression
+      if (callee.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(callee) && callee.text === 'require')) {
+        runTime = true
+        arg = node.arguments[0]
+      }
+    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+      if (!node.isTypeOnly) {
+        runTime = true
+        arg = node.moduleReference.expression
+      }
+    }
+    if (runTime) {
+      const spec = arg && (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg)) ? arg.text : undefined
+      found.push({
+        how: 'imports at run time',
+        spec,
+        file: spec === undefined ? undefined : resolveSpecifier(file, spec, byPath),
+      })
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  return found
+}
+
+/** The VTA client and its ports: where a method name means one thing, the call that reaches the VTA. */
+const VTA_LAYER = (path: string) =>
+  path.includes(`${join('trust-tasks', 'module')}${sep}`) || path.endsWith(join('connected-agents', 'services.ts'))
+
+/**
+ * The methods that send an `acl/` write, read from the VTA layer's live code rather than kept as a list (`VtaClient`,
+ * `vtaDevices.ts` and the rest of `trust-tasks/module/`, and `services.ts`'s ports): a function there whose own code
+ * names an `acl/` write (`ACL_WRITE_NAMED`), and then, within the same file, to a fixpoint, one that calls one of
+ * those by name. The ports file is read last and against the client's writers too: a port that wraps a client
+ * writer under a name of its own (`revokeEntryPort: () => c.revokeSubject(…)`) is a writer. Read across files by
+ * name, the closure would join every `get` and `set` of the tree; read within a file, a name means the file's own
+ * function. A port declared only as a type (`AgentAccessPort`'s members) has no code, and is found through the
+ * implementation that has (`services.ts`, `VtaClient`), which shares its name.
+ */
+export function aclWriterMethods(files: SourceFile[]): Set<string> {
+  const names = new Set<string>()
+  const closeOver = (f: SourceFile, outside: Set<string>) => {
+    const fns = entitiesOf(f).filter((e) => e.fn)
+    const writers = new Set(
+      fns
+        .filter((e) => ACL_WRITE_NAMED.test(e.code) || [...e.methodCalls].some((m) => outside.has(m)))
+        .map((e) => e.name)
+    )
+    for (let grew = true; grew; ) {
+      grew = false
+      for (const e of fns)
+        if (!writers.has(e.name) && [...e.calls, ...e.methodCalls].some((c) => writers.has(c))) {
+          writers.add(e.name)
+          grew = true
+        }
+    }
+    return writers
+  }
+  const layer = files.filter((f) => !isTest(f.path) && VTA_LAYER(f.path))
+  const isPorts = (f: SourceFile) => f.path.endsWith(join('connected-agents', 'services.ts'))
+  for (const f of layer.filter((g) => !isPorts(g))) for (const name of closeOver(f, new Set())) names.add(name)
+  const client = new Set(names)
+  for (const f of layer.filter(isPorts)) for (const name of closeOver(f, client)) names.add(name)
+  return names
+}
+
+/**
+ * Whether a name, as one file declares or re-exports it, can send an `acl/` write: its own code names one, it calls a
+ * method of {@link aclWriterMethods}, it makes a plain call to a name that can (declared in the same file, or imported
+ * from a relative path and read in that file, the same way), or a named piece declared inside it can (a component's
+ * callback, a class's method, an object's member). Over-counting errs strict: any piece of that name in the file counts.
+ */
+function writerCheck(files: SourceFile[], methods: Set<string>): (file: SourceFile, name: string) => boolean {
+  const byPath = new Map(files.map((f) => [resolve(f.path), f] as const))
+  const entities = new Map<string, Entity[]>()
+  const imports = new Map<string, Map<string, Binding>>()
+  const entitiesIn = (f: SourceFile) => {
+    if (!entities.has(f.path)) entities.set(f.path, entitiesOf(f))
+    return entities.get(f.path)!
+  }
+  const importsIn = (f: SourceFile) => {
+    if (!imports.has(f.path)) imports.set(f.path, relativeImports(f, byPath))
+    return imports.get(f.path)!
+  }
+  const declares = (f: SourceFile, n: string) => entitiesIn(f).some((e) => e.name === n)
+  const memo = new Map<string, boolean>()
+  const entityWrites = (f: SourceFile, e: Entity, seen: Set<string>): boolean =>
+    ACL_WRITE_NAMED.test(e.code) ||
+    [...e.methodCalls].some((m) => methods.has(m)) ||
+    [...e.calls].some((c) => nameWrites(f, c, seen)) ||
+    e.nested.some((n) => entityWrites(f, n, seen))
+  const nameWrites = (f: SourceFile, name: string, seen: Set<string>): boolean => {
+    const key = `${f.path}#${name}`
+    const known = memo.get(key)
+    if (known !== undefined) return known
+    // A cycle (mutual recursion) adds nothing the first visit does not already read.
+    if (seen.has(key)) return false
+    seen.add(key)
+    const local = entitiesIn(f).filter((e) => e.name === name)
+    let writes: boolean
+    if (local.length > 0) writes = local.some((e) => entityWrites(f, e, seen))
+    else {
+      const from = importsIn(f).get(name) ?? exportedFrom(f, name, byPath, declares)
+      writes = from !== undefined && !(from.file === f && from.name === name) && nameWrites(from.file, from.name, seen)
+    }
+    memo.set(key, writes)
+    return writes
+  }
+  return (file, name) => nameWrites(file, name, new Set())
+}
+
+/**
+ * Condition 1: no file under `connected-agents/credentials/` sends an `acl/` task (7.23's rule: the agent's `act` is
+ * never written by any part of 7.23). Read from live code (comments blanked, strings kept, since a task URI is one), a
+ * file fails when it:
+ *
+ * - names an `acl/` task of any verb (`ACL_TASK_NAMED`);
+ * - calls a method that sends an `acl/` write ({@link aclWriterMethods}), on a port, the client or anything else;
+ * - imports, from a relative path outside `credentials/`, a value that can send one ({@link writerCheck}): a helper
+ *   such as `revokeAgentConnection`, or a component or a service holding one. Imported or called, it counts. A star
+ *   re-export on the way (`export * from …`) is followed to any depth;
+ * - re-exports such a value from a relative path outside `credentials/` (`export { revokeAgentConnection } from
+ *   '../revoke'`), or star-re-exports a module there that exports one: a barrel inside the module is read itself, so
+ *   a file importing through it from `./…` is covered by the barrel's own finding;
+ * - imports a module at run time (`import('…')`, `require('…')`, `import x = require('…')`) by a relative path outside
+ *   `credentials/` when that module exports a value that can send one, or by a path it cannot read (a computed one).
+ *   The whole module is reached, so any such value in it counts.
+ *
+ * Reading the agent's entry (`entryRead.ts`'s `readAgentEntry`, over `findAgentEntries`) is not a write, and is what
+ * §7.23's acceptance asks for: `act` read before and after. `files` is the whole tree, so the writers are read from it.
+ *
+ * **What it cannot see:** an import through a package specifier or a path alias, or a namespace import or re-export
+ * outside `credentials/` (`import * as x`, whose `x.f(…)` is read as a method call only); a call by a computed name; a
+ * write sent by code handed in at run time under a method name no file of the VTA layer declares.
+ */
+export function credentialAclSends(files: SourceFile[]): string[] {
+  const methods = aclWriterMethods(files)
+  const writes = writerCheck(files, methods)
+  const byPath = new Map(files.map((f) => [resolve(f.path), f] as const))
+  const problems: string[] = []
+  for (const f of files.filter((g) => inCredentials(g.path))) {
+    const named = blanked(f.path, f.text, false).match(ACL_TASK_NAMED)
+    if (named) problems.push(`credential condition 1: ${f.path} names an acl/ task (${named[0]})`)
+    for (const name of [...callsOf(f).methodCalls].filter((m) => methods.has(m)).sort())
+      problems.push(`credential condition 1: ${f.path} calls ${name}(, which sends an acl/ write`)
+    for (const [local, from] of relativeImports(f, byPath))
+      if (!inCredentials(from.file.path) && writes(from.file, from.name))
+        problems.push(
+          `credential condition 1: ${f.path} imports ${local} from ${from.spec}, which can send an acl/ write`
+        )
+    for (const reach of otherReaches(f, byPath)) {
+      if (reach.spec === undefined) {
+        problems.push(
+          `credential condition 1: ${f.path} imports at run time from a computed path, which it cannot read`
+        )
+        continue
+      }
+      const target = reach.file
+      if (!target || inCredentials(target.path)) continue
+      const what =
+        reach.how === 're-exports'
+          ? `re-exports ${reach.local} from ${reach.spec}`
+          : `imports ${reach.spec} at run time`
+      if (reach.name !== undefined) {
+        if (writes(target, reach.name))
+          problems.push(`credential condition 1: ${f.path} ${what}, which can send an acl/ write`)
+      } else if ([...exportedNames(target, byPath)].some((n) => writes(target, n)))
+        problems.push(`credential condition 1: ${f.path} ${what}, which exports a value that can send an acl/ write`)
+    }
+  }
+  return problems
+}
+
+/**
+ * U23-0's credential keys (the 7.23 brief's list). A credential string is a `ConnectedAgents` string under one of
+ * these keys, under any other key naming a credential, or whose text names one in its own language. Reading more
+ * strings than the list errs strict.
+ */
+export const CREDENTIAL_KEYS = [
+  'GiveToAnAgent',
+  'GiveCredentialTitle',
+  'GiveCredentialBody',
+  'ShareTheseTitle',
+  'ShareTheseBody',
+  'SeesOnlyTheseFields',
+  'Share',
+  'NotNow',
+  'CredentialValidUntil',
+  'CredentialRevokedRemoved',
+  'GivePickTitle',
+  'KeepItIn',
+  'CanUseOnlyMemories',
+  'AgentHasNoMemory',
+  'AddACredential',
+  'PickCredentialFor',
+  'NoCredentialsToGive',
+  'WhatItsFor',
+  'WhatItsForHint',
+  'MemoryCredentials',
+  'OtherThingsItRemembers',
+  'NoCredentialsInMemory',
+  'CredentialRevokedChat',
+  'CredentialExpiredRemoved',
+  'WholeCredentialShared',
+  'CredentialChanged',
+  'CredentialTooLarge',
+  'CredentialNotPresentable',
+  'CredentialCannotBeGivenYet',
+] as const
+const NAMES_A_CREDENTIAL = /credential|credencia|attestation/i
+
+/**
+ * The words §3.15 and §6 keep out of the copy: "encrypted", "private" and "no trace", in English and as French and
+ * Portuguese say them, each read in all three files (a PROPOSED string may still be English). French "chiffre" (a
+ * digit) is not "chiffré" (encrypted), and the number step says it, so only the second is read.
+ */
+const FORBIDDEN_WORDS: RegExp[] = [
+  /\bencrypt/i,
+  /\bprivate/i,
+  /\bno trace\b/i,
+  /chiffr(?:é|ement)/i,
+  /(?<!\p{L})privée?s?(?!\p{L})/iu,
+  /\b(?:sans|aucune) (?:laisser de )?traces?\b/i,
+  /criptograf/i,
+  /(?<!\p{L})privad[oa]s?(?!\p{L})/iu,
+  /\b(?:sem|nenhum) (?:deixar )?rastros?\b/i,
+]
+
+const isCredentialString = (key: string, text: string) =>
+  (CREDENTIAL_KEYS as readonly string[]).includes(key) || /credential/i.test(key) || NAMES_A_CREDENTIAL.test(text)
+
+/**
+ * The keys of the credential strings condition 2 reads in one locale file's parsed JSON (see {@link CREDENTIAL_KEYS}),
+ * or `undefined` when the file was not read or holds no `ConnectedAgents` object. The tree test counts them, so a
+ * condition that reads nothing does not pass.
+ */
+export function credentialStringsRead(json: unknown): string[] | undefined {
+  const strings = (json as { ConnectedAgents?: unknown } | undefined)?.ConnectedAgents
+  if (!strings || typeof strings !== 'object') return undefined
+  return Object.entries(strings as Record<string, unknown>)
+    .filter(([key, text]) => typeof text === 'string' && isCredentialString(key, text))
+    .map(([key]) => key)
+}
+
+/**
+ * Condition 2: no credential string in a locale file says a forbidden word. `locales` is each file's parsed JSON by
+ * language; a file not read (`undefined`) or holding no `ConnectedAgents` object fails, so a moved file is not a pass.
+ */
+export function credentialCopyProblems(locales: Record<string, unknown>): string[] {
+  const problems: string[] = []
+  for (const [lang, json] of Object.entries(locales)) {
+    const strings = (json as { ConnectedAgents?: unknown } | undefined)?.ConnectedAgents
+    if (!strings || typeof strings !== 'object') {
+      problems.push(`credential condition 2: ${lang} has no ConnectedAgents strings to read`)
+      continue
+    }
+    for (const [key, text] of Object.entries(strings as Record<string, unknown>)) {
+      if (typeof text !== 'string' || !isCredentialString(key, text)) continue
+      const word = FORBIDDEN_WORDS.map((w) => text.match(w)).find((m) => m !== null)
+      if (word) problems.push(`credential condition 2: ${lang} ConnectedAgents.${key} says "${word[0]}"`)
+    }
+  }
+  return problems
+}
+
+const LOCALES = ['en', 'fr', 'pt-br'] as const
+const localesOfTree = (): Record<string, unknown> =>
+  Object.fromEntries(
+    LOCALES.map((lang) => {
+      const path = join(CORE_SRC, 'localization', lang, `${lang}.json`)
+      return [lang, existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as unknown) : undefined]
+    })
+  )
+
+describe("the release gate's credential conditions (7.23, K23-f)", () => {
+  const treeFiles = () => [...sources(CORE_SRC), ...sources(APP_SRC)]
+
+  describe('condition 1: no file under connected-agents/credentials/ sends an acl/ task', () => {
+    it('the tree holds it, and the reading is not empty', () => {
+      const files = treeFiles()
+      // Controls: the module is read (give, the reconcile and the hooks are there), and the writers are found.
+      const credentials = files.filter((f) => inCredentials(f.path)).map((f) => relative(CORE_SRC, f.path))
+      expect(credentials).toEqual(
+        expect.arrayContaining(
+          ['give.ts', 'reconcile.ts', 'hooks.ts'].map((n) => join('modules', 'connected-agents', 'credentials', n))
+        )
+      )
+      const methods = aclWriterMethods(files)
+      for (const name of ['revokeSubject', 'narrowOrWidenCapabilities', 'grantApplication', 'grantAdmin'])
+        expect([name, methods.has(name)]).toEqual([name, true])
+      // A read is not a write: the give reads the entry before and after, through entryRead's reader.
+      expect(methods.has('findAgentEntries')).toBe(false)
+      expect(credentialAclSends(files)).toEqual([])
+    })
+
+    it('the real tree with a writer called or imported in give.ts fails, naming it; control: unchanged, it passes', () => {
+      const files = treeFiles()
+      const real = files.find((f) => f.path.endsWith(join('connected-agents', 'credentials', 'give.ts')))
+      expect(real).toBeDefined()
+      const swap = (text: string) => files.map((f) => (f === real ? { ...real!, text } : f))
+      expect(credentialAclSends(swap(`${real!.text}\nexport const drop = (v: V) => v.revokeSubject(did)\n`))).toEqual([
+        `credential condition 1: ${real!.path} calls revokeSubject(, which sends an acl/ write`,
+      ])
+      // Read through revoke.ts's own code: revokeAgentConnection reaches the VTA's revoke.
+      expect(credentialAclSends(swap(`import { revokeAgentConnection } from '../revoke'\n${real!.text}`))).toEqual([
+        `credential condition 1: ${real!.path} imports revokeAgentConnection from ../revoke, which can send an acl/ write`,
+      ])
+      // A barrel inside the module, relaying the writer to give.ts: the relay is read and named.
+      const relay = {
+        path: join(dirname(real!.path), 'relay.ts'),
+        text: "export { revokeAgentConnection } from '../revoke'\n",
+      }
+      const relayed = swap(`import { revokeAgentConnection } from './relay'\n${real!.text}`)
+      expect(credentialAclSends([...relayed, relay])).toEqual([
+        `credential condition 1: ${relay.path} re-exports revokeAgentConnection from ../revoke, which can send an acl/ write`,
+      ])
+      expect(credentialAclSends(files)).toEqual([])
+    })
+
+    const root = join('/r', 'packages', 'core', 'src', 'modules')
+    const client: SourceFile = {
+      path: join(root, 'trust-tasks', 'module', 'VtaClient.ts'),
+      text: [
+        'export class VtaClient {',
+        '  async narrowOrWidenCapabilities(change: Change) {',
+        '    return this.accessWrites(change)',
+        '  }',
+        '  private async accessWrites(change: Change) {',
+        '    return this.task(VTA_TASK.aclUpdate03, change)',
+        '  }',
+        '  async findAgentEntries(query: Query) {',
+        "    return this.versions.ask('aclList', VTA_TASK_VERSIONS.aclList, (type) => this.task(type, query))",
+        '  }',
+        '}',
+      ].join('\n'),
+    }
+    const ports: SourceFile = {
+      path: join(root, 'connected-agents', 'services.ts'),
+      text: 'export const access = {\n  widen: (c: Change) => on((v) => v.narrowOrWidenCapabilities(c)),\n}',
+    }
+    const actions: SourceFile = {
+      path: join(root, 'connected-agents', 'actions.ts'),
+      text: [
+        'export async function removeMemory(p: Ports, change: Change) {',
+        '  await p.access.narrowOrWidenCapabilities(change)',
+        '}',
+        'export const helpers = { drop: (p: Ports) => removeMemory(p, change) }',
+        'export function countMemories(p: Ports) { return p.records.length }',
+      ].join('\n'),
+    }
+    const barrel: SourceFile = {
+      path: join(root, 'connected-agents', 'index.ts'),
+      text: "export { removeMemory as dropMemory } from './actions'\nexport * from './entryRead'",
+    }
+    const entryRead: SourceFile = {
+      path: join(root, 'connected-agents', 'entryRead.ts'),
+      text: 'export async function readAgentEntry(access: Access, record: R) {\n  return access.findAgentEntries({ deviceId: record.deviceId })\n}',
+    }
+    const give: SourceFile = {
+      path: join(root, 'connected-agents', 'credentials', 'give.ts'),
+      text: [
+        "import { readAgentEntry } from '../entryRead'",
+        "import { countMemories } from '../actions'",
+        "import type { removeMemory } from '../actions'",
+        '// Nothing here sends an acl/ task: no acl/update, no VTA_TASK.aclUpdate03.',
+        'export async function giveCredential(p: Ports) {',
+        '  const before = await readAgentEntry(p.access, record)',
+        '  await p.memory.put(item)',
+        '}',
+      ].join('\n'),
+    }
+    const tree = (...extra: SourceFile[]) => [client, ports, actions, barrel, entryRead, give, ...extra]
+    const swapGive = (text: string) => tree().map((f) => (f === give ? { ...give, text } : f))
+
+    it('control: the fixture tree passes, reading the entry and a comment naming acl/update included', () => {
+      expect(credentialAclSends(tree())).toEqual([])
+      // Within the client's file, a method calling a method that names the write is a writer; the read is not.
+      expect([...aclWriterMethods(tree())].sort()).toEqual(['accessWrites', 'narrowOrWidenCapabilities', 'widen'])
+    })
+
+    it('a file under credentials/ naming an acl/ task by URI, path or client name is caught', () => {
+      for (const [text, match] of [
+        ["await vta.task('https://trusttasks.org/spec/acl/update/0.3', change)", 'acl/update'],
+        ['await vta.task(`acl/${verb}`, change)', 'acl/${verb}'],
+        ['await vta.task(VTA_TASK.aclGrant03, grant)', 'aclGrant03'],
+        ["await versions.ask('aclRevoke', ladder, send)", 'aclRevoke'],
+        // A read named directly counts too: the module reads the entry only through entryRead's reader.
+        ['await vta.task(VTA_TASK.aclList04, query)', 'aclList04'],
+      ] as const) {
+        expect([text, credentialAclSends(swapGive(text))]).toEqual([
+          text,
+          [`credential condition 1: ${give.path} names an acl/ task (${match})`],
+        ])
+      }
+    })
+
+    it('a file under credentials/ calling a writer method, on the client or a port, is caught and names it', () => {
+      expect(credentialAclSends(swapGive('await p.access.narrowOrWidenCapabilities(change)'))).toEqual([
+        `credential condition 1: ${give.path} calls narrowOrWidenCapabilities(, which sends an acl/ write`,
+      ])
+      // A port wrapping the client's writer under a name of its own is a writer by that name.
+      expect(credentialAclSends(swapGive('await access.widen(change)'))).toEqual([
+        `credential condition 1: ${give.path} calls widen(, which sends an acl/ write`,
+      ])
+    })
+
+    it('importing a helper that can send one is caught: directly, renamed, inside an object, or re-exported', () => {
+      for (const [text, local, spec] of [
+        ["import { removeMemory } from '../actions'", 'removeMemory', '../actions'],
+        ["import { removeMemory as rm } from '../actions'", 'rm', '../actions'],
+        ["import { helpers } from '../actions'", 'helpers', '../actions'],
+        ["import { dropMemory } from '..'", 'dropMemory', '..'],
+      ] as const) {
+        expect([text, credentialAclSends(swapGive(text))]).toEqual([
+          text,
+          [`credential condition 1: ${give.path} imports ${local} from ${spec}, which can send an acl/ write`],
+        ])
+      }
+    })
+
+    const inModule = (name: string, text: string): SourceFile => ({
+      path: join(root, 'connected-agents', 'credentials', name),
+      text,
+    })
+    const outside = (name: string, text: string): SourceFile => ({ path: join(root, 'connected-agents', name), text })
+
+    it('a barrel inside credentials/ relaying a writer is caught and named; control: one relaying a read passes', () => {
+      const viaRelay = (relayText: string) => [
+        ...swapGive("import { removeMemory } from './relay'\nawait removeMemory(p, change)"),
+        inModule('relay.ts', relayText),
+      ]
+      const relayPath = join(root, 'connected-agents', 'credentials', 'relay.ts')
+      for (const [text, local, tail] of [
+        ["export { removeMemory } from '../actions'", 'removeMemory', 'can send an acl/ write'],
+        ["export { removeMemory as rm } from '../actions'", 'rm', 'can send an acl/ write'],
+        ["export * from '../actions'", '*', 'exports a value that can send an acl/ write'],
+        ["export * as acts from '../actions'", 'acts', 'exports a value that can send an acl/ write'],
+        ["export * from '..'", '*', 'exports a value that can send an acl/ write'],
+      ] as const)
+        expect([text, credentialAclSends(viaRelay(text))]).toEqual([
+          text,
+          [`credential condition 1: ${relayPath} re-exports ${local} from ${text.split("'")[1]}, which ${tail}`],
+        ])
+      for (const text of [
+        "export { countMemories, readAgentEntry } from '..'",
+        "export { countMemories } from '../actions'",
+        "export * from '../entryRead'",
+        "export type { removeMemory } from '../actions'",
+        "export { type removeMemory } from '../actions'",
+      ])
+        expect([text, credentialAclSends(viaRelay(text))]).toEqual([text, []])
+    })
+
+    it('a star re-export chain of any depth is followed; control: a chain ending in a read passes', () => {
+      const chain = [outside('mutA.ts', "export * from './mutB'"), outside('mutB.ts', "export * from './actions'")]
+      expect(credentialAclSends([...swapGive("import { removeMemory } from '../mutA'"), ...chain])).toEqual([
+        `credential condition 1: ${give.path} imports removeMemory from ../mutA, which can send an acl/ write`,
+      ])
+      const toRead = [outside('mutA.ts', "export * from './mutB'"), outside('mutB.ts', "export * from './entryRead'")]
+      expect(credentialAclSends([...swapGive("import { readAgentEntry } from '../mutA'"), ...toRead])).toEqual([])
+      // A cycle of stars ends, and names nothing that is not there.
+      const cycle = [outside('mutA.ts', "export * from './mutB'"), outside('mutB.ts', "export * from './mutA'")]
+      expect(credentialAclSends([...swapGive("import { removeMemory } from '../mutA'"), ...cycle])).toEqual([])
+    })
+
+    it('an import at run time of a module that exports a writer is caught; a computed path fails closed', () => {
+      for (const [text, spec] of [
+        ["const { removeMemory } = await import('../actions')", '../actions'],
+        ["(await import('../actions')).removeMemory(p, change)", '../actions'],
+        ["const a = require('../actions')", '../actions'],
+        ["import a = require('../actions')", '../actions'],
+        ['const m = await import(`../actions`)', '../actions'],
+        ["const m = await import('..')", '..'],
+      ] as const)
+        expect([text, credentialAclSends(swapGive(text))]).toEqual([
+          text,
+          [
+            `credential condition 1: ${give.path} imports ${spec} at run time, which exports a value that can send an acl/ write`,
+          ],
+        ])
+      for (const text of ['const m = await import(where)', 'const m = require(`../${name}`)'])
+        expect([text, credentialAclSends(swapGive(text))]).toEqual([
+          text,
+          [`credential condition 1: ${give.path} imports at run time from a computed path, which it cannot read`],
+        ])
+      // Controls: a module holding only reads, one inside credentials/ (read itself), and a package.
+      const envelope = inModule('envelope.ts', 'export const seal = (x: string) => x')
+      for (const text of [
+        "const { readAgentEntry } = await import('../entryRead')",
+        "const m = await import('./envelope')",
+        "const r = require('react')",
+      ])
+        expect([text, credentialAclSends([...swapGive(text), envelope])]).toEqual([text, []])
+    })
+
+    it('controls: a read through a re-export, a type-only import, a comment, a string or a signature does not count', () => {
+      for (const text of [
+        "import { readAgentEntry } from '..'",
+        "import type { removeMemory } from '../actions'",
+        "import { type removeMemory } from '../actions'",
+        '// p.access.narrowOrWidenCapabilities(change)',
+        "const hint = 'narrowOrWidenCapabilities(change)'",
+        'type T = { narrowOrWidenCapabilities(c: Change): Promise<void> }',
+      ])
+        expect([text, credentialAclSends(swapGive(text))]).toEqual([text, []])
+    })
+
+    it('controls: a file outside credentials/, and a test under it, are not this condition', () => {
+      const elsewhere = { ...give, path: join(root, 'connected-agents', 'keep.ts'), text: 'access.widen(change)' }
+      expect(credentialAclSends(tree(elsewhere))).toEqual([])
+      // A test under credentials/ is not read: its fakes may name acl tasks.
+      const inTest = { ...give, path: join(root, 'connected-agents', 'credentials', '__tests__', 'give.test.ts') }
+      expect(credentialAclSends(tree({ ...inTest, text: 'VTA_TASK.aclGrant03' }))).toEqual([])
+    })
+  })
+
+  describe('condition 2: no credential string says "encrypted", "private" or "no trace"', () => {
+    it('the three locale files hold it', () => {
+      const locales = localesOfTree()
+      expect(Object.keys(locales)).toEqual(['en', 'fr', 'pt-br'])
+      // Control: each file is read and has the namespace (a missing one is a problem, not a pass).
+      for (const lang of LOCALES)
+        expect([
+          lang,
+          Object.keys((locales[lang] as { ConnectedAgents?: object }).ConnectedAgents ?? {}).length > 0,
+        ]).toEqual([lang, true])
+      // Control: the condition reads credential strings in each file (3 today: VerifiedFromDelegation,
+      // ExtendNoCredential, KeepNoCredential), so strings moved or renamed away do not leave it reading none.
+      const read = Object.fromEntries(LOCALES.map((lang) => [lang, credentialStringsRead(locales[lang]) ?? []]))
+      for (const lang of LOCALES) expect([lang, read[lang].length > 0]).toEqual([lang, true])
+      // Once U23-0's keys land (any one of them in any file), every one of them is read in all three files.
+      if (LOCALES.some((lang) => read[lang].some((k) => (CREDENTIAL_KEYS as readonly string[]).includes(k))))
+        for (const lang of LOCALES)
+          expect([lang, CREDENTIAL_KEYS.filter((k) => !read[lang].includes(k))]).toEqual([lang, []])
+      expect(credentialCopyProblems(locales)).toEqual([])
+    })
+
+    it('control: the strings read are counted by file, and none are read in a file without them', () => {
+      expect(credentialStringsRead(clean().en)).toEqual(['GiveCredentialBody'])
+      expect(credentialStringsRead({ ConnectedAgents: { Other: 'Hello' } })).toEqual([])
+      expect(credentialStringsRead({ Global: {} })).toBeUndefined()
+      expect(credentialStringsRead(undefined)).toBeUndefined()
+    })
+
+    const clean = () => ({
+      en: { ConnectedAgents: { GiveCredentialBody: 'Your agent sees only the fields you pick.', Other: 'Hello' } },
+      fr: { ConnectedAgents: { GiveCredentialBody: 'Votre agent ne voit que les champs choisis.', Other: 'Bonjour' } },
+      'pt-br': { ConnectedAgents: { GiveCredentialBody: 'Seu agente vê só os campos escolhidos.', Other: 'Olá' } },
+    })
+    const withString = (lang: 'en' | 'fr' | 'pt-br', key: string, text: string) => {
+      const l = clean()
+      ;(l[lang].ConnectedAgents as Record<string, string>)[key] = text
+      return l
+    }
+
+    it('control: clean credential strings pass, and "chiffre" (a digit) is not "chiffré"', () => {
+      expect(credentialCopyProblems(clean())).toEqual([])
+      expect(credentialCopyProblems(withString('fr', 'NumberDigitFilled', 'Chiffre 1 sur 4'))).toEqual([])
+    })
+
+    it('a fixture credential string with each word is caught, in each language, naming the file and the key', () => {
+      for (const [lang, key, text, word] of [
+        ['en', 'GiveCredentialBody', 'Your credential is encrypted end to end.', 'encrypt'],
+        ['en', 'WholeCredentialShared', 'Kept private to your agent.', 'private'],
+        ['en', 'CredentialRevokedRemoved', 'Removed with no trace.', 'no trace'],
+        ['fr', 'GiveCredentialBody', 'Votre attestation est chiffrée.', 'chiffré'],
+        ['fr', 'ShareTheseBody', 'Ces champs restent privés.', 'privés'],
+        ['fr', 'CredentialRevokedRemoved', 'Supprimée sans laisser de trace.', 'sans laisser de trace'],
+        ['pt-br', 'GiveCredentialBody', 'Sua credencial é criptografada.', 'criptograf'],
+        ['pt-br', 'ShareTheseBody', 'Estes campos ficam privados.', 'privados'],
+        ['pt-br', 'CredentialRevokedRemoved', 'Removida sem deixar rastro.', 'sem deixar rastro'],
+        // A PROPOSED string still in English is read in its file too.
+        ['pt-br', 'CredentialChanged', 'Changed (private)', 'private'],
+      ] as const) {
+        expect([lang, key, credentialCopyProblems(withString(lang, key, text))]).toEqual([
+          lang,
+          key,
+          [`credential condition 2: ${lang} ConnectedAgents.${key} says "${word}"`],
+        ])
+      }
+    })
+
+    it('a string is a credential string by U23-0 key, by a key naming a credential, or by naming one itself', () => {
+      // U23-0's `Share` names no credential, but is on the list.
+      expect(credentialCopyProblems(withString('en', 'Share', 'Share privately'))).toHaveLength(1)
+      expect(credentialCopyProblems(withString('en', 'KeepNoCredential', 'No trace left'))).toHaveLength(1)
+      expect(credentialCopyProblems(withString('fr', 'Something', 'Une attestation privée'))).toHaveLength(1)
+      // Control: a string that is none of these is not this condition's (components.test.tsx holds the English ones).
+      expect(credentialCopyProblems(withString('en', 'Something', 'A private room'))).toEqual([])
+    })
+
+    it('a locale file not read, or without the namespace, fails rather than passing', () => {
+      expect(credentialCopyProblems({ ...clean(), fr: undefined })).toEqual([
+        'credential condition 2: fr has no ConnectedAgents strings to read',
+      ])
+      expect(credentialCopyProblems({ ...clean(), 'pt-br': { Global: {} } })).toEqual([
+        'credential condition 2: pt-br has no ConnectedAgents strings to read',
+      ])
+    })
   })
 })
