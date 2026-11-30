@@ -241,6 +241,31 @@ describe('useAgentConnections', () => {
     expect(result.current).toMatchObject({ agents: [], read: true })
   })
 
+  it('an older read still pending when the newest answers KEEP_LOADED never lands when it resolves late', async () => {
+    let releaseA: (records: ReturnType<typeof agentRecord>[]) => void = () => undefined
+    const stale = [agentRecord({ id: 'did:key:z6MkStaleAgent', name: 'Stale' })]
+    const { services } = scripted([
+      async () => oneAgent, // the first read: one agent, shown
+      () => new Promise((resolve) => (releaseA = resolve)), // refresh A: held
+      throwing, // refresh B, the newest: KEEP_LOADED
+    ])
+    const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.agents).toHaveLength(1))
+    let a: Promise<void> = Promise.resolve()
+    await act(async () => {
+      a = result.current.refresh()
+      await result.current.refresh()
+    })
+    expect(result.current.agents.map((v) => v.name)).toEqual(['One'])
+    await act(async () => {
+      releaseA(stale)
+      await a
+    })
+    // A was overtaken by B: its stale answer never lands, and what was shown stays.
+    expect(result.current.agents.map((v) => v.name)).toEqual(['One'])
+    expect(result.current.read).toBe(true)
+  })
+
   it('// control: a listing that answers none is read and empty', async () => {
     const { services } = fakeServices({ listConnections: async () => [] })
     const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
