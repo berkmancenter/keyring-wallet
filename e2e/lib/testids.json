@@ -110,6 +110,7 @@
     "AgentDetailsRetryPendingLine": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],
     "AgentDetailsRevoke": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],
     "AgentDetailsToggle": ["src/modules/trust-tasks/screens/VtaAgentSettings.ids.ts"],
+    "AgentDetailsYourMemories": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],
     "AgentDeviceAdd": ["src/modules/trust-tasks/screens/VtaDevices.tsx"],
     "AgentDeviceError": ["src/modules/trust-tasks/screens/VtaDevices.tsx"],
     "AgentDeviceList": ["src/modules/trust-tasks/screens/VtaDevices.tsx"],
@@ -145,6 +146,7 @@
     "AgentHome": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
     "AgentHomeLeaving": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
     "AgentHomeLink": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
+    "AgentHomeMemories": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
     "AgentHomeName": ["src/modules/trust-tasks/screens/AgentChips.tsx"],
     "AgentHomeTitle": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
     "AgentIdentity": ["src/modules/connected-agents/screens/AgentIdentityBody.tsx"],
@@ -3207,6 +3209,9 @@
     },
     {
       "src/modules/trust-tasks/screens/VtaAgentHome.tsx": "VtaAgentHomeIds.journeyRow"
+    },
+    {
+      "src/modules/trust-tasks/screens/VtaAgentHome.tsx": "VtaAgentHomeIds.memories"
     },
     {
       "src/modules/trust-tasks/screens/VtaAgentHome.tsx": "VtaAgentHomeIds.nextInvitation"
