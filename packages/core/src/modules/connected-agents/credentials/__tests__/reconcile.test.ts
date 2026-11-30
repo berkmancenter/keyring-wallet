@@ -27,6 +27,7 @@ import {
   removedLineText,
   type TellAgent,
   type VaultDescriptor,
+  type VaultQueryFilter,
 } from '../reconcile'
 
 const AGENT = agentRecord()
@@ -452,7 +453,7 @@ describe("the vault's status", () => {
 
 describe('the vault query is never sent with an empty filter (K23-d-Q)', () => {
   const QUERY_01 = 'https://trusttasks.org/spec/vault/credentials/query/0.1'
-  const FILTERS = [{ purpose: 'membership' }, { type: 'AuthorityCredential' }]
+  const FILTERS: VaultQueryFilter[] = [{ purpose: 'membership' }, { type: 'AuthorityCredential' }]
 
   /** A VTA whose every query lists `listed`, recording each payload; one with no scanned member is refused. */
   function vault(listed: Record<string, unknown>[]) {
@@ -482,7 +483,8 @@ describe('the vault query is never sent with an empty filter (K23-d-Q)', () => {
   })
 
   it('a filter with no scanned member is refused before any query; control: none sent with no credential', async () => {
-    for (const bad of [{}, { subjectDid: 'did:key:z6MkHeldByTheVta' }, { purpose: '' }]) {
+    const unfiltered: VaultQueryFilter[] = [{}, { subjectDid: 'did:key:z6MkHeldByTheVta' }, { purpose: '' }]
+    for (const bad of unfiltered) {
       const v = vault([])
       await expect(queryDescriptors(v.task, [FILTERS[0], bad], [CREDENTIAL])).rejects.toThrow(/unfiltered/)
       expect(v.sent).toEqual([])
