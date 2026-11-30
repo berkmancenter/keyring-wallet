@@ -55,9 +55,11 @@ import VtiInvited from '../modules/trust-tasks/screens/VtiInvited'
 import VtiJoin from '../modules/trust-tasks/screens/VtiJoin'
 import VtiVetting from '../modules/trust-tasks/screens/VtiVetting'
 import EditRCard from '../modules/vrc/screens/EditRCard'
+import AgentMemoriesScreen from '../screens/agents/AgentMemoriesScreen'
 import { MyAgentStackParams, Screens } from '../types/navigators'
 
 import { useDefaultStackOptions } from './defaultStackOptions'
+import { inConnectedAgentsRoot } from './inConnectedAgentsRoot'
 
 type Stack = ReturnType<typeof createStackNavigator<MyAgentStackParams>>
 type Config = TokenMapping[typeof TOKENS.CONFIG]
@@ -294,6 +296,9 @@ export function roomScreens(
   )
 }
 
+/** "Your memories" (step 7.16) in the moved stack, inside the agent-connect services as in `MyAgentStack`. */
+const AgentMemories = inConnectedAgentsRoot(AgentMemoriesScreen)
+
 interface VtaStackProps {
   route?: RouteProp<ParamListBase>
 }
@@ -301,6 +306,10 @@ interface VtaStackProps {
 /**
  * "My VTA" (§7.8, frame 20): today's VTA screens under Settings, registered with the agent-connect switch on. It lands
  * where the My Agent tab landed before (`agentHomeScreen`): a linked phone on the agent home.
+ *
+ * After them, "Your memories" (plan §7.16; backlog 4 part 1): the memories are the VTA's, so its home opens the list
+ * here, the second of the plan's two entrances (the agent details are the first). This stack is mounted only with the
+ * switch on, so the screen is never registered with it off.
  */
 const VtaStack: React.FC<VtaStackProps> = () => {
   const Stack = createStackNavigator<MyAgentStackParams>()
@@ -314,6 +323,11 @@ const VtaStack: React.FC<VtaStackProps> = () => {
     <Stack.Navigator initialRouteName={agentHomeScreen(link)} screenOptions={{ ...defaultStackOptions }}>
       {vtaScreens(Stack, deps)}
       {roomScreens(Stack, { t, options: ScreenOptionsDictionary })}
+      <Stack.Screen
+        name={Screens.AgentMemories}
+        component={AgentMemories}
+        options={{ title: t('ConnectedAgents.MemoriesTitle'), ...ScreenOptionsDictionary[Screens.AgentMemories] }}
+      />
     </Stack.Navigator>
   )
 }

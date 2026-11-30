@@ -1,0 +1,66 @@
+{
+ "era": {
+  "vta": "0.87.2",
+  "commit": "bf35b67872f91ca87d572d95967cb59af6ee2d35",
+  "binarySha256": "1fa42cb3473c8dba1913156689726137f09b0789f96a661e0bc658d16a6c9a66",
+  "mediator": "none (HTTPS binding only)"
+ },
+ "receive": {
+  "code": "ok",
+  "answer": {
+   "id": "lab-card-6vtcouu4pv",
+   "purpose": "membership",
+   "status": "valid",
+   "types": [
+    "VerifiableCredential",
+    "LabMembershipCredential"
+   ]
+  }
+ },
+ "keyringAdminGrant": "ok",
+ "s_capability": {
+  "entryCapabilities": {
+   "scope": "ceiling"
+  },
+  "explicitList": false,
+  "whoamiCount": 27,
+  "holdsCredentialPresent": true
+ },
+ "r_withIdNamed": {
+  "code": "vault/credentials/present:claimNotHeld",
+  "details": {
+   "claims": [
+    "id"
+   ]
+  }
+ },
+ "r_present": {
+  "code": "malformedRequest",
+  "details": "malformed request: validation error: consent dataSubject not a did:key: unsupported or malformed key: did:webvh:QmTnF7mWvtswn9btAmbodxe9xpuW5BC55GhUFcXYCxkidV:localhost%3A8161:personas:keyring-persona-2qmwcv74ec is not a did:key"
+ },
+ "r_consentListed": {
+  "task": "consent/list/1.1",
+  "code": "ok",
+  "grantsBefore": 0,
+  "grantsAfter": 0,
+  "mentionsTheCredential": false
+ },
+ "fact4_oneClaim": {
+  "code": "vault/credentials/present:wouldOverDisclose",
+  "details": {
+   "undisclosed": [
+    "memberOf"
+   ]
+  }
+ },
+ "CONTROL_application_listed": {
+  "grant": "ok",
+  "present": "permissionDenied",
+  "message": "permission denied: credential-vault present denied: did:key:z6MkoZShwaqUthsxHGPg9C8cB5z1qrHkvGoUvN3B2AHLGRx4 does not carry the CredentialPresent capability"
+ },
+ "CONTROL_application_ceiling": {
+  "grant": "ok",
+  "present": "permissionDenied",
+  "message": "permission denied: credential-vault present denied: did:key:z6Mkvabm3GEUPcEhUFes9DVed57quGGvkBXwmzqeyBFHyTW2 does not carry the CredentialPresent capability"
+ }
+}
