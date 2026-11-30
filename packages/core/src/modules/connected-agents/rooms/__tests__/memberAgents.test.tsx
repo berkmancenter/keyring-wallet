@@ -2,15 +2,32 @@
  * fb-P1d's hooks (backlog 3, "The seam with eb"): `useRoomMentionables`, `useMemberListAgents` and `useAgentIdentity`.
  * Each answers empty or `'none'` with `isAgentRoomsEnabled()` false; control: the switch on.
  */
+import { readFileSync } from 'fs'
+import { join } from 'path'
+
+import { DidKey, type Agent } from '@credo-ts/core'
 import { act, renderHook, waitFor } from '@testing-library/react-native'
 import React from 'react'
 
+import { PetnamesProvider } from '../../../rooms/components/memberWords'
+import { verifyDocumentProof } from '../../../trust-tasks/documentProof'
 import { setAgentConnectEnabled } from '../../agentConnectFlag'
 import { setAgentRoomsEnabled } from '../../agentRoomsFlag'
 import { ConnectedAgentsProvider, type ConnectedAgentsServices } from '../../ConnectedAgentsProvider'
+import { deriveHandle } from '../../handle'
 import { agentRecord, FIXTURE_NOW } from '../../testing/fixtures'
 import type { AgentConnection, AgentRoom } from '../../types'
-import { roomAgentsChanged, useAgentIdentity, useMemberListAgents, useRoomMentionables } from '../hooks'
+import type { VdcProofVerifier } from '../../vdc'
+import { DELEGATION_MEMBER } from '../delegationRecord'
+import {
+  delegatedIdentity,
+  isAgentIdentitySettled,
+  type MemberDelegationPort,
+  roomAgentsChanged,
+  useAgentIdentity,
+  useMemberListAgents,
+  useRoomMentionables,
+} from '../hooks'
 
 // The rooms service the screens hold: the hooks here must not ask it (a member's members list is adminOnly).
 const mockRoomsService: { listCommunityMembers?: jest.Mock } = {}
@@ -137,7 +154,8 @@ describe('useMemberListAgents', () => {
       { did: 'did:key:z6MkHereNow', name: 'Here', handle: 'here-1abc', owner: 'Ada at work', agentId: here.id },
       { did: revoking.agentDid, name: 'Going', handle: 'going-4abc', owner: 'Ada at work', agentId: revoking.id },
     ])
-    // others stays empty while no profile lists delegation (and fb-P1f is not on this branch).
+    // others is empty: these services have no rooms port to read the authors' profile records through (DLG-L's
+    // tests, memberListOthers.test.tsx, give one).
     expect(result.current.others).toEqual([])
   })
 
@@ -183,8 +201,15 @@ describe('useAgentIdentity', () => {
     expect(agent.result.current).toEqual({ kind: 'unverified', did: 'did:key:z6MkStranger', calledName: 'Helper' })
     // control: the same DID on a person's post is none.
     const person = renderHook(() => useAgentIdentity(ROOM, 'did:key:z6MkStranger'), { wrapper: wrapper([here]) })
-    await settle()
-    expect(person.result.current).toEqual({ kind: 'none' })
+    await waitFor(() => expect(person.result.current).toEqual({ kind: 'none' }))
+  })
+
+  it("with no rooms port, another party's agent is unverified, never verified", async () => {
+    // The services above have no rooms port at all: verified is never reached without one.
+    const agent = renderHook(() => useAgentIdentity(ROOM, 'did:key:z6MkStranger', { byAgent: true }), {
+      wrapper: wrapper([]),
+    })
+    await waitFor(() => expect(agent.result.current.kind).toBe('unverified'))
   })
 
   it('is none with the switch off, even for an own agent', async () => {
@@ -194,5 +219,227 @@ describe('useAgentIdentity', () => {
     })
     await settle()
     expect(result.current).toEqual({ kind: 'none' })
+  })
+})
+
+/**
+ * IDN-L (backlog 5 part 2): while its read is out the hook answers `'loading'`, separate from `'none'`, so the sheet can
+ * draw neither body; once it settles, the identity.
+ */
+describe('useAgentIdentity: loading', () => {
+  /** Services whose `listConnections` answers only when `release` is called. */
+  function held(records: AgentConnection[]) {
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((r) => (release = r))
+    const services = {
+      clock: () => FIXTURE_NOW,
+      listConnections: async () => {
+        await gate
+        return records
+      },
+      personas: async () => [{ did: PERSONA, name: 'Ada at work' }],
+    } as unknown as ConnectedAgentsServices
+    const Wrap = ({ children }: { children: React.ReactNode }) => (
+      <ConnectedAgentsProvider services={services}>{children}</ConnectedAgentsProvider>
+    )
+    return { Wrap, release: () => act(async () => release()) }
+  }
+
+  it("is 'loading' until its read settles, never 'none'; control: then the own agent", async () => {
+    const { Wrap, release } = held([here])
+    const { result } = renderHook(() => useAgentIdentity(ROOM, 'did:key:z6MkHereNow', { byAgent: true }), {
+      wrapper: Wrap,
+    })
+    await settle()
+    expect(result.current).toEqual({ kind: 'loading' })
+    expect(isAgentIdentitySettled(result.current)).toBe(false)
+    await release()
+    await waitFor(() => expect(result.current.kind).toBe('own'))
+    expect(isAgentIdentitySettled(result.current)).toBe(true)
+  })
+
+  it("a post that isn't an agent's is 'loading', then settles as 'none'", async () => {
+    const { Wrap, release } = held([here])
+    const { result } = renderHook(() => useAgentIdentity(ROOM, 'did:key:z6MkStranger'), { wrapper: Wrap })
+    await settle()
+    expect(result.current).toEqual({ kind: 'loading' })
+    await release()
+    await waitFor(() => expect(result.current).toEqual({ kind: 'none' }))
+    await settle()
+    expect(result.current).toEqual({ kind: 'none' })
+    expect(isAgentIdentitySettled(result.current)).toBe(true)
+  })
+
+  it('asking for another author is loading again, never the answer for the one before', async () => {
+    const { result, rerender } = renderHook(
+      ({ did, byAgent }: { did: string; byAgent: boolean }) => useAgentIdentity(ROOM, did, { byAgent }),
+      { wrapper: wrapper([here]), initialProps: { did: 'did:key:z6MkHereNow', byAgent: true } }
+    )
+    await waitFor(() => expect(result.current.kind).toBe('own'))
+    const seen: string[] = []
+    rerender({ did: 'did:key:z6MkStranger', byAgent: false })
+    seen.push(result.current.kind)
+    await waitFor(() => expect(result.current).toEqual({ kind: 'none' }))
+    // The first render for the new author is loading, not the own agent's answer, nor 'none' before its read.
+    expect(seen).toEqual(['loading'])
+  })
+
+  it("with the switch off it is 'none' from the first render, never 'loading'", async () => {
+    setAgentRoomsEnabled(false)
+    const { Wrap } = held([here])
+    const seen: string[] = []
+    const { result } = renderHook(
+      () => {
+        const answer = useAgentIdentity(ROOM, 'did:key:z6MkHereNow', { byAgent: true })
+        seen.push(answer.kind)
+        return answer
+      },
+      { wrapper: Wrap }
+    )
+    await settle()
+    expect(result.current).toEqual({ kind: 'none' })
+    expect(new Set(seen)).toEqual(new Set(['none']))
+    // control: with the switch on, the same services answer 'loading' while the read is held.
+    setAgentRoomsEnabled(true)
+    const on = renderHook(() => useAgentIdentity(ROOM, 'did:key:z6MkHereNow', { byAgent: true }), {
+      wrapper: held([here]).Wrap,
+    })
+    expect(on.result.current).toEqual({ kind: 'loading' })
+  })
+})
+
+/**
+ * `verified` (§3.16, fb-P1f): only from `verifyDelegationRecord`'s `ok` on the author's profile record, read through
+ * the rooms port's optional `memberDelegation`, with the shared VDC vectors and Keyring's real proof check; and only
+ * with a name for the owner, the way the rooms screens name a member.
+ */
+describe('useAgentIdentity: a verified delegation', () => {
+  const vectors = JSON.parse(readFileSync(join(__dirname, '..', '..', 'vectors', 'vdc.json'), 'utf8')) as {
+    dids: { ownerPersona: string; agentDid: string; otherAgentDid: string }
+    grant: Record<string, unknown>
+    acceptance: Record<string, unknown>
+  }
+  const OWNER = vectors.dids.ownerPersona
+  const AGENT = vectors.dids.agentDid
+  /** Inside both credentials' window, as delegationRecord.test.ts. */
+  const NOW = Date.parse('2026-11-21T12:00:00Z')
+  const resolver = {
+    dids: { resolveDidDocument: async (d: string) => DidKey.fromDid(d).didDocument },
+  } as unknown as Agent
+  const realVerify: VdcProofVerifier = (credential, controller) =>
+    verifyDocumentProof(resolver, credential as never, controller, { proofPurpose: 'assertionMethod' })
+  const profileBody = (delegation: unknown = { grant: vectors.grant, acceptance: vectors.acceptance }) => ({
+    title: 'Helper',
+    [DELEGATION_MEMBER]: delegation,
+  })
+
+  type Read = Awaited<ReturnType<NonNullable<MemberDelegationPort['memberDelegation']>>>
+  function delegationWrapper(
+    read: Read | (() => Promise<Read>),
+    options: { personas?: { did: string; name: string }[]; directoryNames?: Map<string, string> } = {}
+  ) {
+    const memberDelegation = jest.fn(async () => (typeof read === 'function' ? read() : read))
+    const port: MemberDelegationPort = { memberDelegation, verifyVdc: realVerify }
+    const services = {
+      clock: () => NOW,
+      listConnections: async () => [here],
+      personas: async () => options.personas ?? [],
+      rooms: port,
+    } as unknown as ConnectedAgentsServices
+    const Wrap = ({ children }: { children: React.ReactNode }) => (
+      <ConnectedAgentsProvider services={services}>
+        <PetnamesProvider names={new Map()} directoryNames={options.directoryNames}>
+          {children}
+        </PetnamesProvider>
+      </ConnectedAgentsProvider>
+    )
+    return { Wrap, memberDelegation }
+  }
+  const asked = (Wrap: React.FC<{ children: React.ReactNode }>, post: { byAgent?: boolean } = { byAgent: true }) =>
+    renderHook(() => useAgentIdentity(ROOM, AGENT, post), { wrapper: Wrap })
+
+  it("ok, with the owner one of this phone's personas, is verified: its title, handle and owner", async () => {
+    const { Wrap, memberDelegation } = delegationWrapper(
+      { profileBody: profileBody(), roomListsDelegation: true },
+      { personas: [{ did: OWNER, name: 'Noor at home' }] }
+    )
+    const { result } = asked(Wrap)
+    await waitFor(() => expect(result.current.kind).toBe('verified'))
+    const handle = deriveHandle('Helper', AGENT, [])
+    expect(handle.ok).toBe(true)
+    expect(result.current).toEqual({
+      kind: 'verified',
+      did: AGENT,
+      owner: 'Noor at home',
+      name: 'Helper',
+      handle: handle.ok ? handle.handle : undefined,
+    })
+    expect(memberDelegation).toHaveBeenCalledWith(ROOM, AGENT)
+  })
+
+  it('ok, with the owner named on their directory card, is verified with that name, even on a post not marked', async () => {
+    const { Wrap } = delegationWrapper(
+      { profileBody: profileBody(), roomListsDelegation: true },
+      { directoryNames: new Map([[OWNER, 'Noor']]) }
+    )
+    const { result } = asked(Wrap, {})
+    await waitFor(() => expect(result.current.kind).toBe('verified'))
+    // The test translator gives the key: the label the rooms screens put on a directory card's name.
+    expect(result.current).toMatchObject({ kind: 'verified', owner: 'Rooms.DirectoryNameLabel' })
+  })
+
+  it('ok, with no name for the owner, is unverified: "Belongs to" is never drawn from the DID alone', async () => {
+    const { Wrap } = delegationWrapper({ profileBody: profileBody(), roomListsDelegation: true })
+    const { result } = asked(Wrap)
+    await waitFor(() => expect(result.current.kind).toBe('unverified'))
+    expect(result.current).toEqual({ kind: 'unverified', did: AGENT, calledName: 'Helper' })
+  })
+
+  it('a room whose profile does not list delegation (notListed) is unverified', async () => {
+    const { Wrap } = delegationWrapper(
+      { profileBody: profileBody(), roomListsDelegation: false },
+      { personas: [{ did: OWNER, name: 'Noor at home' }] }
+    )
+    const { result } = asked(Wrap)
+    await waitFor(() => expect(result.current.kind).toBe('unverified'))
+  })
+
+  it("a refused pair (an acceptance by another key) is unverified; on a person's post, none", async () => {
+    const forged = profileBody({
+      grant: vectors.grant,
+      acceptance: { ...vectors.acceptance, proof: vectors.grant.proof },
+    })
+    const options = { personas: [{ did: OWNER, name: 'Noor at home' }] }
+    const agent = asked(delegationWrapper({ profileBody: forged, roomListsDelegation: true }, options).Wrap)
+    await waitFor(() => expect(agent.result.current.kind).toBe('unverified'))
+    const person = asked(delegationWrapper({ profileBody: forged, roomListsDelegation: true }, options).Wrap, {})
+    // 'loading' while the proof is checked (IDN-L), then 'none'.
+    await waitFor(() => expect(person.result.current).toEqual({ kind: 'none' }))
+  })
+
+  it('no record, or a read that fails, is unverified', async () => {
+    const options = { personas: [{ did: OWNER, name: 'Noor at home' }] }
+    const none = asked(delegationWrapper(undefined, options).Wrap)
+    await waitFor(() => expect(none.result.current.kind).toBe('unverified'))
+    const failed = asked(delegationWrapper(() => Promise.reject(new Error('unreachable')), options).Wrap)
+    await waitFor(() => expect(failed.result.current.kind).toBe('unverified'))
+  })
+
+  it('control: the same pair, but a proof check that says no, is unverified', async () => {
+    const verify = jest.fn(async () => false)
+    const answer = await delegatedIdentity(
+      {
+        clock: () => NOW,
+        rooms: {
+          memberDelegation: async () => ({ profileBody: profileBody(), roomListsDelegation: true }),
+          verifyVdc: verify,
+        },
+      } as unknown as ConnectedAgentsServices,
+      ROOM,
+      AGENT,
+      () => 'Noor at home'
+    )
+    expect(answer).toBeUndefined()
+    expect(verify).toHaveBeenCalled()
   })
 })

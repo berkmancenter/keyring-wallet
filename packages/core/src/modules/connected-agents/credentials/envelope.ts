@@ -397,6 +397,18 @@ function decodeJson(b64url: string, what: string): unknown {
   }
 }
 
+/**
+ * An unpadded base64url (RFC 4648 §5) segment of JSON (a JWT's payload, an SD-JWT disclosure), parsed; undefined when
+ * it is not one. Credo's `TypedArrayEncoder.fromBase64` refuses unpadded input, which is how a JWT writes it.
+ */
+export function base64UrlJson(segment: string): unknown {
+  try {
+    return JSON.parse(utf8Decode(base64UrlDecode(segment)))
+  } catch {
+    return undefined
+  }
+}
+
 const B64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 
 /** Bytes to unpadded base64url (RFC 4648 §5), as an SD-JWT digest is written. */

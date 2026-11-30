@@ -71,7 +71,7 @@ import { entryLive } from '../entryRead'
 import { AI_AGENT_KIND } from '../pairing'
 import { roomContextsOf, statusOf } from '../status'
 import type { AgentConnection, AgentRoom } from '../types'
-import { buildVdcGrant, issueVdc, vdcScopeOf, vtaVdcSigner, type VdcSignPort } from '../vdc'
+import { buildVdcGrant, issueVdc, vdcScopeOf, vtaVdcSigner, type VdcProofVerifier, type VdcSignPort } from '../vdc'
 import { type CommunityAgentsSetting, communityAgentsSetting } from './communitySetting'
 import type { RoomAddIntent, RoomAddIntentStore } from './roomIntent'
 
@@ -124,8 +124,43 @@ export type RoomAddPorts = {
 /** The room as the add needs it: `name` is its label now, for the record's row (inert text). */
 export type RoomToAdd = Pick<RoomSummary, 'roomId' | 'tier' | 'host' | 'communityDid'> & { name?: string }
 
+/**
+ * What `useAgentIdentity`'s `verified` reads (fb-P1f, plan §3.16 layer 2; backlog 6, DLG-P): an optional part of the
+ * services' rooms port, which `connectedAgentsServices` gives. Absent, `useAgentIdentity` never answers `verified`.
+ */
+export interface MemberDelegationPort {
+  /**
+   * The author's `memberProfile` record body in this room, and whether the room's profile lists `delegation` in
+   * `recordMembers` (`recordFeaturesIn(roomId).listed`). Undefined: no record was read.
+   */
+  memberDelegation?(
+    roomId: string,
+    authorDid: string
+  ): Promise<{ profileBody: Record<string, unknown>; roomListsDelegation: boolean } | undefined>
+  /**
+   * Every author's `memberProfile` record body in this room, for the member list's Agents section (backlog 6, DLG-L),
+   * and whether the room's profile lists `delegation`. Where it does not, no record is read and `profiles` is empty.
+   * Undefined: nothing was read.
+   */
+  memberDelegations?(roomId: string): Promise<
+    | {
+        roomListsDelegation: boolean
+        profiles: { authorDid: string; profileBody: Record<string, unknown> }[]
+      }
+    | undefined
+  >
+  /** Checks a credential's proof against its controller (the agent's `verifyDocumentProof`, as the chat's control). */
+  verifyVdc?: VdcProofVerifier
+  /**
+   * The verified agent name a `did:webvh` author's DID document claims (§3.16 layer 3; `verifiedAgentName`: a name in
+   * `alsoKnownAs` that resolves forward to the same DID), or undefined. A DID of another method is never resolved, and
+   * nothing is fetched for it (backlog 6, DLG-N).
+   */
+  verifiedName?(did: string): Promise<string | undefined>
+}
+
 /** What the services give P1's room hooks (`connectedAgentsServices`' `rooms`; `rooms/hooks.ts`). */
-export interface RoomAgentsPort {
+export interface RoomAgentsPort extends MemberDelegationPort {
   /** {@link addAgentToRoom} over the services' ports; `unreachable`, with nothing written, while no chat is bound. */
   add(input: { agentId: string; room: RoomToAdd; actingAs: string }): Promise<AddToRoomResult>
   communitySetting(communityDid: string, roomId: string): Promise<CommunityAgentsSetting>

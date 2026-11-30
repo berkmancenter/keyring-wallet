@@ -668,6 +668,12 @@ export interface RecordMembers {
   editedAt?: string
 }
 
+/**
+ * The record kind of a member's name in a room (`rooms/_shared/0.3` `MemberProfileRecord`; VTI `vta-sdk`
+ * `MEMBER_PROFILE_KIND`): the name in `title`, written by the member and naming only its author.
+ */
+export const MEMBER_PROFILE_KIND = 'memberProfile'
+
 const RECORD_KIND = /^[a-z][A-Za-z0-9]*$/
 const RECORD_KIND_MAX = 64
 const RECORD_KEY_MAX = 512
@@ -757,6 +763,11 @@ export interface OpenedRecord extends RecordMeta, RecordMembers {
   notShown?: true
   /** Whether that signature was checked and holds (`files/sender.ts`); set by the service once checked. */
   sender?: SenderCheck
+  /**
+   * A record of kind {@link MEMBER_PROFILE_KIND}: its whole body as read, every member kept (its `delegation` among
+   * them, plan §3.16), for the service's `memberProfileOf`. Absent on any other record, and on a retracted one.
+   */
+  profileBody?: Record<string, unknown>
 }
 
 /** What a read says beside its record, under this member name (`org.openvtc.rooms`): one value, or in a batch one per key. */
@@ -866,6 +877,9 @@ function parseRecord(
     ...(signed ? { signed } : {}),
     ...(plaintext && !file && status !== 'retracted' ? { signedText: parsedBody ?? null } : {}),
     ...(notShown ? { notShown: true as const } : {}),
+    ...(members.kind === MEMBER_PROFILE_KIND && parsedBody && status !== 'retracted'
+      ? { profileBody: parsedBody }
+      : {}),
     ...members,
   }
 }

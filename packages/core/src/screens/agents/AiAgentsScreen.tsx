@@ -16,7 +16,13 @@ import type { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Modal } from 'react-native'
 
-import { useAgentActions, useAgentConnections } from '../../modules/connected-agents/ConnectedAgentsProvider'
+import {
+  useAgentActions,
+  useAgentConnections,
+  useConnectedAgentsServices,
+} from '../../modules/connected-agents/ConnectedAgentsProvider'
+import { isAgentRoomsEnabled } from '../../modules/connected-agents/agentRoomsFlag'
+import { answersOthersOffered } from '../../modules/connected-agents/answersOthers'
 import { isHcpEnabled } from '../../modules/connected-agents/hcp/hcpFlag'
 import { useHcpActions, useHcpConnections, useHcpNoticePoll } from '../../modules/connected-agents/hcp/hooks'
 import HcpAgentListView from '../../modules/connected-agents/hcp/screens/HcpAgentListView'
@@ -33,6 +39,42 @@ import { AgentScanCamera } from './ConnectAgentScreen'
 type AiAgentsScreenProps = StackScreenProps<MyAgentStackParams, Screens.AiAgents>
 
 type Sheet = { kind: 'extend' | 'revoke'; id: string } | undefined
+
+type ListedAgents = ReturnType<typeof useAgentConnections>['agents']
+
+/**
+ * Each listed agent's "Answers other people" line (step 7.14; backlog 3 T3, frame 12): the record's `answersOthers &&
+ * offered`, so the list never says "On" where the details say "Off". Mounted only with `isAgentRoomsEnabled()`, so with
+ * the switch off nothing here is asked and the list is the tip's; its hooks are called unconditionally inside it.
+ *
+ * **Why not `useAnswersOthers` per row:** it is one agent's hook, and the list has any number of rows. `AgentView`
+ * (what `useAgentConnections()` gives) does not carry `answersOthers`, so this reads the records once per listing and
+ * computes `offered` with the same `answersOthersOffered(record, now)` that `useAnswersOthers` uses (the hook check
+ * `OTHERS_HOOK_CHECK_PASSED`, an `active`, unexpired record). It is read again whenever the listing is. An agent with
+ * no record here gets no line, and a failed read draws none: never a guessed "Off".
+ */
+const AnswersOthersLines: React.FC<{
+  agents: ListedAgents
+  children: (answersOthers: Readonly<Record<string, boolean>>) => React.ReactNode
+}> = ({ agents, children }) => {
+  const services = useConnectedAgentsServices()
+  const [lines, setLines] = useState<Readonly<Record<string, boolean>>>({})
+  useEffect(() => {
+    let live = true
+    services
+      .listConnections()
+      .then((records) => {
+        const now = services.clock()
+        if (live)
+          setLines(Object.fromEntries(records.map((r) => [r.id, r.answersOthers && answersOthersOffered(r, now)])))
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [services, agents])
+  return <>{children(lines)}</>
+}
 
 /** The base list (HCP off), as it was before the HCP lane had a route. */
 const BaseAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
@@ -64,28 +106,42 @@ const BaseAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
   }, [refresh])
   const open = sheet ? agents.find((a) => a.id === sheet.id) : undefined
 
+  // P1's list line (backlog 3 T3) only with the rooms switch: with it off, the rows are the tip's.
+  const rooms = isAgentRoomsEnabled()
+  const list = (answersOthers?: Readonly<Record<string, boolean>>) => (
+    <AgentListView
+      agents={
+        loading && agents.length === 0
+          ? undefined
+          : answersOthers
+            ? agents.map((a) =>
+                a.id in answersOthers ? { ...agentRow(a), answersOthers: answersOthers[a.id] } : agentRow(a)
+              )
+            : agents.map(agentRow)
+      }
+      actionLines={lines}
+      onOpen={(id) => {
+        const agent = agents.find((a) => a.id === id)
+        if (agent) navigation.navigate(Screens.AgentDetails, { agentId: id, name: agent.name })
+      }}
+      onConnect={() => navigation.navigate(Screens.ConnectAgent)}
+      onExtend={(id) => setSheet({ kind: 'extend', id })}
+      onRemove={(id) => {
+        const name = agents.find((a) => a.id === id)?.name
+        void lineOfAction('remove', actions.remove(id), name)
+          .then((line) => {
+            if (line) note(id, 'remove')(line)
+          })
+          .finally(() => void refresh())
+      }}
+      onConnectAgain={(id) => navigation.navigate(Screens.ConnectAgent, { againFrom: id })}
+      onRevoke={(id) => setSheet({ kind: 'revoke', id })}
+    />
+  )
+
   return (
     <>
-      <AgentListView
-        agents={loading && agents.length === 0 ? undefined : agents.map(agentRow)}
-        actionLines={lines}
-        onOpen={(id) => {
-          const agent = agents.find((a) => a.id === id)
-          if (agent) navigation.navigate(Screens.AgentDetails, { agentId: id, name: agent.name })
-        }}
-        onConnect={() => navigation.navigate(Screens.ConnectAgent)}
-        onExtend={(id) => setSheet({ kind: 'extend', id })}
-        onRemove={(id) => {
-          const name = agents.find((a) => a.id === id)?.name
-          void lineOfAction('remove', actions.remove(id), name)
-            .then((line) => {
-              if (line) note(id, 'remove')(line)
-            })
-            .finally(() => void refresh())
-        }}
-        onConnectAgain={(id) => navigation.navigate(Screens.ConnectAgent, { againFrom: id })}
-        onRevoke={(id) => setSheet({ kind: 'revoke', id })}
-      />
+      {rooms ? <AnswersOthersLines agents={agents}>{list}</AnswersOthersLines> : list()}
       {open && sheet?.kind === 'extend' ? (
         <AgentExtendSheet agent={open} onClose={close} onLine={note(open.id, 'extend')} />
       ) : null}

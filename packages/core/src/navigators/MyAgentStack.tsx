@@ -5,12 +5,10 @@ import { useTranslation } from 'react-i18next'
 
 import { TOKENS, useServices } from '../container-api'
 import { isAgentConnectEnabled } from '../modules/connected-agents/agentConnectFlag'
-import { ConnectedAgentsRoot } from '../modules/connected-agents/ConnectedAgentsRoot'
 import AgentChatScreen from '../screens/agents/AgentChatScreen'
 import { isHcpEnabled } from '../modules/connected-agents/hcp/hcpFlag'
 import AgentDetailsScreen from '../screens/agents/AgentDetailsScreen'
 import AgentMemoriesScreen from '../screens/agents/AgentMemoriesScreen'
-import AgentNoVta from '../screens/agents/AgentNoVta'
 import AiAgentsScreen from '../screens/agents/AiAgentsScreen'
 import ConnectAgentScreen from '../screens/agents/ConnectAgentScreen'
 import HcpConnectScreen from '../screens/agents/HcpConnectScreen'
@@ -21,26 +19,12 @@ import { useTheme } from '../contexts/theme'
 import { MyAgentStackParams, Screens } from '../types/navigators'
 
 import { useDefaultStackOptions } from './defaultStackOptions'
+import { inConnectedAgentsRoot } from './inConnectedAgentsRoot'
 import { roomScreens, vtaScreens } from './VtaStack'
 
 interface MyAgentStackProps {
   route?: RouteProp<ParamListBase>
   navigation?: StackNavigationProp<ParamListBase>
-}
-
-/**
- * An agent-connect screen inside `ConnectedAgentsRoot`, which builds the services its hooks read. While no VTA is
- * administered it draws `AgentNoVta` instead: what is missing, and "Open My VTA" (the 7.11 walk found it blank). A
- * stack's children can only be screens, so each screen carries the root itself.
- */
-function inConnectedAgentsRoot<P extends object>(Screen: React.ComponentType<P>): React.FC<P> {
-  const Rooted: React.FC<P> = (props) => (
-    <ConnectedAgentsRoot noVta={<AgentNoVta />}>
-      <Screen {...props} />
-    </ConnectedAgentsRoot>
-  )
-  Rooted.displayName = `InConnectedAgentsRoot(${Screen.displayName ?? Screen.name ?? 'Screen'})`
-  return Rooted
 }
 
 const AiAgents = inConnectedAgentsRoot(AiAgentsScreen)
