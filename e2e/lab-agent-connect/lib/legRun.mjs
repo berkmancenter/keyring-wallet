@@ -6,11 +6,13 @@
  */
 import { spawn } from "node:child_process";
 import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
 import { companionName, initialsOf, nextReviewRow, reviewIndexRow, runCompanion, shotsFolder, walkRows } from "./companion.mjs";
 import { grantAdmin } from "./grant.mjs";
 import { companionDir, phoneInputProblems, pluginPinProblems } from "./leg.mjs";
+import { p1Problems, parseStackEnv, roomsProblems, stackProblems } from "./p1.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -113,5 +115,47 @@ export const effects = {
     log(`run companion: ${join(dir, file)}${shots.size ? `, ${shots.size} screenshot(s) in ${folder}/` : ""}`);
     log(`add this row to the plan's section 12 in the same commit:\n${reviewIndexRow(rev, file, run)}`);
     if (walk.fatal) throw new Error(`the walk stopped: ${walk.fatal} (the companion records it)`);
+  },
+
+  /** The P1 hook, on: the stack is the community LAB_COMMUNITY names, the lab's own, and healthy. */
+  async p1Stack(st, _ctx, { runCmd, settings: s }) {
+    const p = p1Problems(s.p1, homedir());
+    if (p.length) throw new Error(p.join("; "));
+    const envFile = join(s.p1.stackDir, "stack.env");
+    if (!existsSync(envFile)) throw new Error(`no ${envFile}: run the stack's up.sh and community-setup.sh first`);
+    const sp = stackProblems(s.p1, parseStackEnv(readFileSync(envFile, "utf8")), s.farm);
+    if (sp.length) throw new Error(sp.join("; "));
+    for (const c of st.cmds) runCmd(c);
+  },
+
+  /**
+   * The P1 hook's rooms: rooms-setup.sh at the terminal, its questions (the admin's passkey gesture) answered there,
+   * its output also in the log; then rooms.json, handed to the walk as `ctx.community`.
+   */
+  async p1Rooms(st, ctx, { log, settings: s }) {
+    const [c] = st.cmds;
+    log(`$ ${c.cmd} ${c.args.join(" ")} (at the terminal: a room it creates asks for the admin's passkey gesture)`);
+    const code = await new Promise((resolve, reject) => {
+      const p = spawn(c.cmd, c.args, { cwd: c.cwd, env: { ...process.env, ...c.env }, stdio: ["inherit", "pipe", "pipe"] });
+      const out = createWriteStream(join(ctx.runDir, "rooms-setup.log"));
+      for (const [from, to] of [[p.stdout, process.stdout], [p.stderr, process.stderr]]) {
+        from.on("data", (d) => {
+          to.write(d);
+          out.write(d);
+        });
+      }
+      p.on("error", reject);
+      p.on("exit", (n) => {
+        out.end();
+        resolve(n);
+      });
+    });
+    if (code !== 0) throw new Error(`rooms-setup.sh exited ${code} (see rooms-setup.log)`);
+    const file = join(s.p1.stackDir, "rooms.json");
+    const rooms = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+    const p = roomsProblems(rooms, s.p1.community);
+    if (p.length) throw new Error(p.join("; "));
+    ctx.community = { vtcDid: s.p1.community, rooms: rooms.rooms };
+    log(`the local lab community ${s.p1.community}: ${rooms.rooms.length} rooms; the walk walks its rows`);
   },
 };

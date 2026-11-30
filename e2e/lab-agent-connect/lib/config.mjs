@@ -56,6 +56,8 @@ export function configProblems(config) {
  * - LAB_APK, LAB_APP_ID, LAB_APP_COMMIT: the Test build to install, its bundle id when not the default, and its commit;
  * - LAB_COMPANION_DIR, LAB_RUN_INITIALS: where the run companion is written (default: docs/plans/agent-connect-plan/
  *   in this checkout) and whose initials name it (default: from git's user.name);
+ * - LAB_COMMUNITY, LAB_STACK_DIR: the P1 hook (p1.mjs), off until LAB_COMMUNITY names the local lab community by its
+ *   VTC DID; LAB_STACK_DIR is that community's stack directory;
  * - GATE_HOME: where the gate's run lock lives (the gate's own variable);
  * - LAB_KEEP=1: leave the lab running at the end;
  * - DRY=1: print every step, run none.
@@ -103,5 +105,6 @@ export function resolveSettings(config, env, home) {
     },
     farm: config.farm,
     companion: { dir: env.LAB_COMPANION_DIR ? expandPath(env.LAB_COMPANION_DIR, home) : "", initials: env.LAB_RUN_INITIALS || "" },
+    p1: { community: env.LAB_COMMUNITY || "", stackDir: env.LAB_STACK_DIR ? expandPath(env.LAB_STACK_DIR, home) : "" },
   };
 }

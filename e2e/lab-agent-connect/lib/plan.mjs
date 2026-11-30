@@ -211,6 +211,8 @@ export function describeStep(st, ctx, n) {
   if (st.check) lines.push(`      check: ${st.check}`);
   if (st.effect) lines.push(`      effect: ${st.effect}${st.cmds?.length ? ", which may run:" : ""}`);
   if (st.skipWhenExists) lines.push(`      (skipped when ${st.skipWhenExists} exists)`);
+  const skipped = st.skip?.(ctx);
+  if (skipped) lines.push(`      skipped: ${skipped}`);
   if (st.describe) for (const l of st.describe(ctx)) lines.push(`      ${l}`);
   if (st.build || st.cmds)
     for (const c of stepCommands(st, ctx)) {

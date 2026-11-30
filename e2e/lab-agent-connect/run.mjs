@@ -10,7 +10,7 @@
  *
  * The settings are in lab.config.json; the environment overrides only LAB_HOME, LAB_VTA_BIN, LAB_MEDIATOR_SRC,
  * LAB_VTA_PUBLIC_URL, LAB_MEDIATOR_PUBLIC_URL, LAB_AVD, LAB_PLUGIN_SRC, LAB_APK, LAB_APP_ID, LAB_APP_COMMIT,
- * LAB_COMPANION_DIR, LAB_RUN_INITIALS, GATE_HOME, LAB_KEEP and DRY (lib/config.mjs).
+ * LAB_COMPANION_DIR, LAB_RUN_INITIALS, LAB_COMMUNITY, LAB_STACK_DIR, GATE_HOME, LAB_KEEP and DRY (lib/config.mjs).
  * Exit 0 when every step that ran passed; 1 when one failed or a check refused; 2 on a usage error.
  */
 import { spawnSync } from "node:child_process";
@@ -25,6 +25,7 @@ import { emulatorProblems, farmProblems, publicUrlProblems } from "./lib/guards.
 import { pairSteps, walkSteps } from "./lib/leg.mjs";
 import { effects } from "./lib/legRun.mjs";
 import { releaseLock, takeLock } from "./lib/lock.mjs";
+import { p1Problems, p1Steps } from "./lib/p1.mjs";
 import { mediatorPinProblems, missingTools, vtaPinProblems } from "./lib/pins.mjs";
 import { DRY_CONTEXT, commandsOf, describeStep, planRun } from "./lib/plan.mjs";
 
@@ -51,8 +52,8 @@ if (problems.length) {
 }
 const s = resolveSettings(config, process.env, homedir());
 
-/** The leg's own steps (lib/leg.mjs): the pairing, then the walk and its run companion. */
-const leg = [...pairSteps(s, repo), ...walkSteps(s, repo)];
+/** The leg's own steps: the pairing, the P1 hook (off until LAB_COMMUNITY is set), the walk and its run companion. */
+const leg = [...pairSteps(s, repo), ...p1Steps(s, repo), ...walkSteps(s, repo)];
 
 const plan = planRun(s, repo, leg);
 const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
@@ -69,6 +70,7 @@ if (s.dry) {
   const refusals = [
     ...emulatorProblems(s.emulator, process.env),
     ...publicUrlProblems(s),
+    ...p1Problems(s.p1, homedir()),
     ...farmProblems(commandsOf(steps, ctx), s.farm),
   ];
   for (const r of refusals) console.log(`[lab] DRY: a run would refuse: ${r}`);
@@ -106,6 +108,7 @@ const checks = {
   guards: () => [
     ...emulatorProblems(s.emulator, process.env),
     ...publicUrlProblems(s),
+    ...p1Problems(s.p1, homedir()),
     ...farmProblems(commandsOf([...plan.up, ...plan.leg, ...plan.down], { ...DRY_CONTEXT, runDir, settings: s }), s.farm),
   ],
   tools: () => [

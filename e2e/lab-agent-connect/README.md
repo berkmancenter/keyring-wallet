@@ -36,9 +36,9 @@ Test build on the emulator.
 | leg | `plugin-checkout`, `plugin-build` | the plugin from Keyring's fork at the pinned commit, cloned when absent and built with `cargo build --locked` |
 | leg | `link-phone` | install, onboard and link the phone to the lab VTA by its address; the lab owner's grant for its key |
 | leg | `pair` | "Connect an agent" in the app and the plugin's `pair` in a terminal (below) |
+| leg | `p1-stack`, `p1-rooms-plan`, `p1-rooms` | the P1 hook: **skipped** until `LAB_COMMUNITY` names the local lab community (below) |
 | leg | `walk` | `run-agent-connect-walk.js` with `WALK_LAB=1`: every walk state that needs no community (below) |
 | leg | `companion` | the dated run companion in `docs/plans/agent-connect-plan/`, written from the walk's rows (below) |
-| leg | (part 4) | the P1 hook |
 | down | `emulator-down`, `vta-down`, `mediator-down` | always, in reverse, even after a failure (unless `LAB_KEEP=1`) |
 
 A run writes `run.json` (every step's outcome: `ok`, `skipped: <why>` or `failed: <why>`) and `lab.log` (every
@@ -128,6 +128,32 @@ the person's who ran it: the run never commits.
 A row is "reached" only when the walk reached its marker in this run. A row that fails its route keeps the walk's
 reason, and the walk goes on. A walk that stops (no session, no Settings) is recorded in the companion, and the step fails.
 
+## The P1 hook
+
+The P1 rows need the local lab community: Keyring's local VTI stack (`scripts/openvtc/local-vti-stack`, its `up.sh`
+and `community-setup.sh`) with the P1 lab's five rooms (`rooms-setup.sh`). The hook is the step that uses them, and it
+is **off until `LAB_COMMUNITY` is set**. Until then each of its steps is recorded as **skipped: the P1 hook is off:
+LAB_COMMUNITY is not set (Keyring's local lab community is not online yet)**, and the walk's community rows wait on it.
+
+```sh
+LAB_COMMUNITY=did:webvh:…   # the community's VTC DID, as its stack.env records it (VTC_DID)
+LAB_STACK_DIR=/path/to/the/lab/stack   # the directory that stack's up.sh ran with
+```
+
+On, before the walk, it:
+
+1. `p1-stack`: refuses a `LAB_COMMUNITY` that is not a DID, a `LAB_STACK_DIR` that is `~/vti-stack` (the live shared
+   stack's directory), a `stack.env` whose `VTC_DID` is another community, and any of its URLs that is the Farm; then
+   runs `stack-health.sh`, which reports and heals nothing;
+2. `p1-rooms-plan`: `rooms-setup.sh --dry-run`, its own plan, which contacts nothing and writes nothing;
+3. `p1-rooms`: `rooms-setup.sh` at the terminal. A room it has to create asks for the admin's passkey gesture there; a
+   re-run finds each room again by its tag and asks for nothing. Then `$LAB_STACK_DIR/rooms.json` must be complete, for
+   that community, with all five slots, and the walk gets `WALK_COMMUNITY=1`: the community's rows are walked, or
+   listed with their own reason, instead of waiting.
+
+It does not start the stack, join the phone to the community, or offer members a place in the rooms: those stay the
+lab's own steps (the stack's README, "Rooms for the P1 lab", and the P1 lab sheet).
+
 ## Public hosts
 
 A Test build is a release build: it refuses cleartext, so a phone cannot resolve a `did:webvh` on `localhost` or reach a
@@ -181,11 +207,12 @@ ref-25's default lab (`~/vti-stack/agent-connect-lab`, ports 8161, 7061, 6391).
 | `lib/pins.mjs` | What is on disk against the pins (pure) |
 | `lib/plan.mjs` | The steps as data, and how a DRY run prints them (pure) |
 | `lib/leg.mjs` | The leg's steps: the pairing's inputs, the drivers' environment, the result lines (pure) |
-| `lib/legRun.mjs` | The effects the leg's steps name: the plugin checkout, the link with its grant, the companion |
+| `lib/legRun.mjs` | The effects the leg's steps name: the plugin checkout, the link with its grant, the companion, the P1 hook |
 | `lib/pairOutput.mjs` | The plugin's terminal read as a person reads it, and the number rule (pure) |
 | `lib/fingerprint.mjs` | The emulator's fingerprint, the gate's way (pure) |
 | `lib/grant.mjs` | The lab owner's grant for the phone's link key (the entry pure; the call through ref-25's client) |
 | `lib/companion.mjs` | The dated run companion from the walk's rows, and its review-index row (pure) |
+| `lib/p1.mjs` | The P1 hook: off until `LAB_COMMUNITY`; the stack, the rooms (pure) |
 | `../run-agent-connect-pair.mjs` | The pairing driver: the app and the terminal |
 | `../run-agent-connect-walk.js`, `../lib/agentConnectWalk.mjs` | The walk, and its plan with the lab mode (`planLabWalk`) |
 | `lib/*.test.mjs` | `node --test`, built-ins only: CI's e2e step runs them with no install |
