@@ -29,7 +29,7 @@ import {
 } from '@credo-ts/didcomm'
 import { agentDependencies } from '@credo-ts/node'
 import { askarNodeJS as askar } from '@openwallet-foundation/askar-nodejs'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
@@ -43,6 +43,7 @@ import {
   openWalletMailbox,
   WALLET_MAILBOX_RECORD_TYPE,
 } from '../../../src/modules/trust-tasks/module/walletMailbox'
+import { removeStoreDir } from '../../helpers/storeDir'
 
 type Versions = ('v1' | 'v2')[]
 const hub = new Map<string, Agent>()
@@ -166,7 +167,7 @@ beforeAll(() => {
 
 afterAll(async () => {
   for (const agent of [...running]) await stop(agent)
-  rmSync(storeDir, { recursive: true, force: true })
+  removeStoreDir(storeDir)
   setDidCommV2Enabled(DIDCOMM_V2_ON_BY_DEFAULT)
 })
 

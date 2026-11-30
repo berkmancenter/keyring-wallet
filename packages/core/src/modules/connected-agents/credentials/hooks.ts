@@ -46,7 +46,7 @@ import {
 } from '../ConnectedAgentsProvider'
 import { statusOf } from '../status'
 import { base64UrlJson, readEnvelope } from './envelope'
-import { credentialFactsOf, givableMemory, type GiveInput, type GiveOutcome } from './give'
+import { credentialFactsOf, givableMemory, givableSubject, type GiveInput, type GiveOutcome } from './give'
 import { type GivenCredential, valueDigest } from './givenStore'
 
 // ---- The seam's types --------------------------------------------------------------------------------------------
@@ -106,16 +106,16 @@ function useReloadOnGiven(refresh: () => Promise<void>): void {
  * Whether a credential can be given (ruling 1's interim (a), narrowed to what vta 0.87.2 presents, the brief's K23-0):
  * the vault holds it (`kept`), its format is one `present` serves, it is within its validity by the phone's clock, and
  * its subject is a `did:key`. The phone's own copy (`card`) is what it filed in the vault; undefined when the phone
- * filed no such credential. **The one place the rule lives**: a fixed VTI-45 (persona subjects) or ruling 1's answer
- * widens it here.
+ * filed no such credential. **The one place the rule lives**: ruling 1's answer widens it here. Its subject check is
+ * the give's own, {@link givableSubject}, so a fixed VTI-45 (persona subjects) widens the row and the give together.
  */
 export function givableCredential(card: VaultCard | undefined, vault: CardVaultState, now: number): GivableCredential {
   if (!card || vault.state !== 'kept') return { givable: false, reason: 'notInVault' }
   const facts = credentialFactsOf({ credential: card.credential }, card.id)
   if (!facts?.format) return { givable: false, reason: 'format' }
   if (!withinValidity(card.credential, now)) return { givable: false, reason: 'notPresentable' }
-  // VTI-45: on vta 0.87.2 the vault's consent proof check decodes the subject as a `did:key` only.
-  if (!card.subjectDid.startsWith('did:key:')) return { givable: false, reason: 'subject' }
+  // VTI-45: the give's own subject rule, so the row and the service never disagree.
+  if (!givableSubject(card.subjectDid)) return { givable: false, reason: 'subject' }
   return { givable: true }
 }
 
