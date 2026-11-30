@@ -43,6 +43,7 @@ jest.mock('../../../modules/connected-agents/ConnectedAgentsProvider', () => {
     'usePersonas',
     'usePersonaList',
     'useKeepConnectedOffered',
+    'useAnswersOthers',
     'useRevokeDeps',
     'useDeleteMemory',
   ]
@@ -185,6 +186,8 @@ beforeEach(() => {
     refresh: jest.fn(async () => undefined),
   }))
   mockHooks.useKeepConnectedOffered = jest.fn(() => false)
+  // With the rooms switch on, the details also mount "Answers other people" (7.14), which reads this hook.
+  mockHooks.useAnswersOthers = jest.fn(() => ({ value: false, offered: false, pending: false, set: jest.fn() }))
   // A queued answer one test leaves unconsumed must not reach the next: every test starts from a confirmed biometric.
   ;(requestBiometricConfirmationUI as jest.Mock)
     .mockReset()
