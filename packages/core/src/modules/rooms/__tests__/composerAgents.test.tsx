@@ -2,13 +2,13 @@
  * Steps 7.13 and 7.14's composer views (docs/plans/agent-connect-plan.md §3.6, §3.8, §3.15, D28; canvas frames 31 to
  * 33): the "+" sheet with "Add a file" and "Add my agent", and the mention insert.
  *
- * Built views-first (backlog 3, Section B, Part T2): fb's `useRoomAgents` and `useRoomMentionables` have not merged, so
- * RoomComposer is drawn here with the props Room will pass, from fixtures typed with the seam's own types, with no
- * hook, fake or container. Room passing them, only with `isAgentRoomsEnabled()`, comes with that container.
+ * Built views-first (backlog 3, Section B, Part T2): RoomComposer is drawn here with the props Room passes, from
+ * fixtures typed with the seam's own types. The last block draws Room itself, wired to fb's `useRoomAgents` and
+ * `useRoomMentionables` (mocked), which it reads only with `isAgentRoomsEnabled()`.
  *
  * The test translation answers the key (`__mocks__/react-i18next.ts`), so the views are checked by key and testID.
  */
-import { act, fireEvent, render } from '@testing-library/react-native'
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import React from 'react'
 import { Modal, Platform } from 'react-native'
 
@@ -23,9 +23,40 @@ import ComposerMoreSheet from '../components/ComposerMoreSheet'
 import { insertMention, matchingMentions, mentionQuery } from '../components/MentionSuggestions'
 import { RoomComposer, type RoomComposerProps } from '../components/RoomComposer'
 import { pickRoomFile } from '../pickRoomFile'
+import { createSampleRoomsService } from '../sample/sampleRooms'
+import type { RoomsService } from '../types'
+import { setAgentConnectEnabled } from '../../connected-agents/agentConnectFlag'
+import { setAgentRoomsEnabled } from '../../connected-agents/agentRoomsFlag'
+import type { RoomAgents, RoomMentionable } from '../../connected-agents/rooms/hooks'
+import { ROOM_AGENTS } from '../../connected-agents/__tests__/fixtures/screenStatesRooms'
 
 jest.mock('../pickRoomFile', () => ({ pickRoomFile: jest.fn(async () => undefined) }))
 jest.mock('../real/files/tempCopies', () => ({ removeRoomFileCopy: jest.fn(async () => undefined) }))
+
+// For Room, wired (below): the rooms service, the route, and fb's room hooks, which each test sets and counts.
+let mockService: RoomsService | undefined
+let mockParams: Record<string, string> | undefined
+let mockRoomAgents: RoomAgents & { refresh: () => Promise<void> }
+let mockMentionables: RoomMentionable[]
+const mockHookCalls = jest.fn()
+jest.mock('../useRoomsService', () => ({ useRoomsService: () => mockService }))
+jest.mock('@react-navigation/elements', () => ({ useHeaderHeight: () => 100 }))
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('../../../../__mocks__/@react-navigation/native'),
+  useRoute: () => ({ params: mockParams }),
+}))
+jest.mock('../../connected-agents/rooms/hooks', () => ({
+  ...jest.requireActual('../../connected-agents/rooms/hooks'),
+  useRoomAgents: (roomId: string) => {
+    mockHookCalls('useRoomAgents', roomId)
+    return mockRoomAgents
+  },
+  useRoomMentionables: (roomId: string) => {
+    mockHookCalls('useRoomMentionables', roomId)
+    return mockMentionables
+  },
+  useAddAgentToRoom: () => ({ add: jest.fn(async () => 'added') }),
+}))
 
 const id = (key: string) => testIdWithKey(key)
 const picker = pickRoomFile as jest.MockedFunction<typeof pickRoomFile>
@@ -300,5 +331,120 @@ describe('the mention insert (mentionables given)', () => {
     expect(matchingMentions(MENTIONABLES, '7f3k').map((m) => m.handle)).toEqual(['notes-helper-7f3k'])
     expect(insertMention('ask @no', 'notes-helper-7f3k')).toBe('ask @notes-helper-7f3k ')
     expect(insertMention('ask\n@', 'notes-helper-7f3k')).toBe('ask\n@notes-helper-7f3k ')
+  })
+})
+
+describe("Room, wired to fb's room hooks", () => {
+  const ROOM = 'did:webvh:sample:planning'
+  const AGENT_MENTIONS: RoomMentionable[] = [{ ...NOTES_HELPER_MENTION, agentDid: 'did:key:z6MkNotesHelper7f3k' }]
+  const ios = Platform.OS
+  beforeEach(() => {
+    mockRoomAgents = { ...ROOM_AGENTS, refresh: jest.fn(async () => undefined) }
+    mockMentionables = AGENT_MENTIONS
+    mockHookCalls.mockClear()
+    mockService = createSampleRoomsService()
+    mockParams = { roomId: ROOM }
+  })
+  afterEach(() => {
+    Platform.OS = ios
+    setAgentRoomsEnabled(false)
+    setAgentConnectEnabled(false)
+  })
+  const openRoom = async (connect = true, rooms = true) => {
+    setAgentConnectEnabled(connect)
+    setAgentRoomsEnabled(rooms)
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const Room = require('../screens/Room').default as React.FC
+    const tree = render(
+      <BasicAppContext>
+        <Room />
+      </BasicAppContext>
+    )
+    await waitFor(() => tree.getByTestId(id('RoomComposerAttach')))
+    return tree
+  }
+
+  test.each([
+    [false, false],
+    [true, false],
+    [false, true],
+  ])(
+    'switches off (connect %s, rooms %s): "+" picks a file at once, labelled "Attach a file", and the composer reads no hook',
+    async (connect, rooms) => {
+      // The hooks answer an active agent here, so only Room's own gate keeps the sheet away.
+      const tree = await openRoom(connect, rooms)
+      const plus = tree.getByTestId(id('RoomComposerAttach'))
+      // control: mount AgentRoomComposer whatever isAgentRoomsEnabled() says (Room's Composer), and this fails.
+      expect(plus.props.accessibilityLabel).toBe('Rooms.FileAttach')
+      await act(async () => fireEvent.press(plus))
+      expect(picker).toHaveBeenCalledTimes(1)
+      expect(tree.queryByTestId(id('ComposerMoreSheet'))).toBeNull()
+      // The composer's hook does not run. (fb's useRoomSend reads useRoomMentionables for the `mentions` it sends, and
+      // that hook answers empty itself with the switch off: hooks.ts, not this screen's gate.)
+      expect(mockHookCalls).not.toHaveBeenCalledWith('useRoomAgents', expect.anything())
+      type(tree, 'hi @no')
+      expect(tree.queryByTestId(id('MentionSuggestions'))).toBeNull()
+    }
+  )
+
+  test('with no active agent here (none addable, none in the room), "+" still picks a file at once', async () => {
+    mockRoomAgents = { ...mockRoomAgents, inRoom: [], addable: [] }
+    mockMentionables = []
+    const tree = await openRoom()
+    const plus = tree.getByTestId(id('RoomComposerAttach'))
+    expect(plus.props.accessibilityLabel).toBe('Rooms.FileAttach')
+    await act(async () => fireEvent.press(plus))
+    expect(picker).toHaveBeenCalledTimes(1)
+    expect(mockHookCalls).toHaveBeenCalledWith('useRoomAgents', ROOM)
+  })
+
+  test('a room the hook does not offer: no sheet and no mentions, even with agents', async () => {
+    mockRoomAgents = { ...mockRoomAgents, offered: false }
+    const tree = await openRoom()
+    expect(tree.getByTestId(id('RoomComposerAttach')).props.accessibilityLabel).toBe('Rooms.FileAttach')
+    type(tree, 'hi @no')
+    expect(tree.queryByTestId(id('MentionSuggestions'))).toBeNull()
+  })
+
+  test('with an active agent, "+" is "Add" and opens the sheet; "Add my agent" starts the add flow', async () => {
+    Platform.OS = 'android'
+    const tree = await openRoom()
+    const plus = tree.getByTestId(id('RoomComposerAttach'))
+    expect(plus.props.accessibilityLabel).toBe('ConnectedAgents.ComposerAdd')
+    await act(async () => fireEvent.press(plus))
+    expect(picker).not.toHaveBeenCalled()
+    expect(tree.getByTestId(id('ComposerMoreAddAgent'))).toBeTruthy()
+    await act(async () => fireEvent.press(tree.getByTestId(id('ComposerMoreAddAgent'))))
+    // One agent addable (ROOM_AGENTS): the picker is skipped, and T1's add sheet opens on it.
+    await waitFor(() => tree.getByTestId(id('AgentRoomSheet')))
+    expect(tree.queryByTestId(id('AgentPickerSheet'))).toBeNull()
+  })
+
+  test('every agent already in the room: the sheet opens with "Add a file" and no "Add my agent"', async () => {
+    mockRoomAgents = { ...mockRoomAgents, addable: [] }
+    const tree = await openRoom()
+    await act(async () => fireEvent.press(tree.getByTestId(id('RoomComposerAttach'))))
+    expect(tree.getByTestId(id('ComposerMoreAddFile'))).toBeTruthy()
+    expect(tree.queryByTestId(id('ComposerMoreAddAgent'))).toBeNull()
+  })
+
+  test.each([
+    ['no', 'open', 'ConnectedAgents.CommunityNo'],
+    ['notStated', 'open', 'ConnectedAgents.CommunityNotStated'],
+    ['yes', 'attributed', 'ConnectedAgents.AgentsNotInAttributed'],
+  ] as const)('setting %s in an %s room: "Add my agent" is disabled with its line', async (setting, tier, line) => {
+    mockRoomAgents = { ...mockRoomAgents, setting, tier }
+    const tree = await openRoom()
+    await act(async () => fireEvent.press(tree.getByTestId(id('RoomComposerAttach'))))
+    expect(tree.getByTestId(id('ComposerMoreAddAgent')).props.accessibilityState).toMatchObject({ disabled: true })
+    expect(tree.getByTestId(id('ComposerMoreSetting')).props.children).toBe(line)
+  })
+
+  test('"@no" offers the agents useRoomMentionables gives, and a pick puts the whole handle in the field', async () => {
+    const tree = await openRoom()
+    type(tree, 'ask @no')
+    expect(mockHookCalls).toHaveBeenCalledWith('useRoomMentionables', ROOM)
+    await act(async () => fireEvent.press(tree.getAllByTestId(id('MentionSuggestionRow'))[0]))
+    expect(field(tree).props.value).toBe('ask @notes-helper-7f3k ')
   })
 })

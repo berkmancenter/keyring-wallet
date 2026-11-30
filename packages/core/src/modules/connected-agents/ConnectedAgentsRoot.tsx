@@ -5,7 +5,8 @@
  * release gate keeps that switch off in every release.
  *
  * - `connectedAgentsServices(agent, vtaDid, vtaAgent, personas)`: the app's Credo agent, the VTA the phone is linked
- *   to (its administrator), `vtaAgent` for the signed-in session, and the phone's personas.
+ *   to (its administrator), `vtaAgent` for the signed-in session, and the phone's personas. Also the rooms service
+ *   registered on the container, asked at each read, for the rooms port's delegation read (§3.16; backlog 6, DLG-P).
  * - With `isHcpEnabled()`, also the HCP ports (`hcpVtaPort`, `HcpConnectionStore`, `vtaAgent`'s approvals), given to
  *   the services (their reconcile runs `reconcileHcpApprovals`) and mounted for the HCP hooks. With HCP off none is
  *   built.
@@ -23,9 +24,11 @@
  * @module connected-agents/ConnectedAgentsRoot
  */
 import { useAgent } from '@bifold/react-hooks'
-import React, { useEffect, useMemo, useSyncExternalStore } from 'react'
+import React, { useContext, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { type Container, ContainerContext, TOKENS } from '../../container-api'
+import type { RoomsService } from '../rooms/types'
 import { vtaAgent, type VtaAgentState } from '../trust-tasks/module/vtaAgent'
 import { GenericRecordsIdentityStore } from '../trust-tasks/module/VtiIdentityStore'
 import { agentConnectAvailableInBuild } from './agentConnectBuild'
@@ -49,14 +52,32 @@ export function administeredVtaDid(state: Pick<VtaAgentState, 'link'>): string |
 
 const administered = () => administeredVtaDid(vtaAgent.getState())
 
+/**
+ * The rooms service the app registered on the container (`rooms/register.ts`), or undefined: none registered, or no
+ * container. A development build may register the sample service, which gives no `memberProfileOf`, so nothing is
+ * read through it.
+ */
+export function registeredRoomsService(container: Container | undefined): RoomsService | undefined {
+  try {
+    return container?.resolve(TOKENS.UTIL_ROOMS_SERVICE)
+  } catch {
+    return undefined
+  }
+}
+
 const Mounted: React.FC<{ children: React.ReactNode; noVta?: React.ReactNode }> = ({ children, noVta }) => {
   const { agent } = useAgent()
   const vtaDid = useSyncExternalStore(vtaAgent.subscribe, administered)
+  // The rooms service registered now, asked at each read (backlog 6, DLG-P), so registering one later rebuilds nothing.
+  const container = useContext(ContainerContext)
+  const containerRef = useRef(container)
+  containerRef.current = container
   const built = useMemo(() => {
     if (!agent || !vtaDid) return undefined
     const personas = () => new GenericRecordsIdentityStore(agent).listPersonas()
     const hcp = isHcpEnabled() ? hcpPorts(agent, vtaDid, vtaAgent) : undefined
-    return { services: connectedAgentsServices(agent, vtaDid, vtaAgent, personas, Date.now, hcp), hcp }
+    const roomRecords = () => registeredRoomsService(containerRef.current)
+    return { services: connectedAgentsServices(agent, vtaDid, vtaAgent, personas, Date.now, hcp, roomRecords), hcp }
   }, [agent, vtaDid])
 
   // The agent chat, once per services: behind both gates, or nothing is built and no session opens. Measured in #1159:

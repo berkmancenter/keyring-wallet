@@ -251,6 +251,9 @@ describe('ConnectedAgents words', () => {
       // a switch, like agentConnectFlag, with no words.
       'index.ts -> agentRoomsFlag',
       'index.ts -> hcp/hcpFlag',
+      // T1's add flow (backlog 3, Section B): fb's room hooks in, the views out; mounted by RoomInfo behind the switch.
+      'modules/rooms/components/AddAgentFlow.tsx -> rooms/hooks',
+      'modules/rooms/components/AddAgentFlow.tsx -> screens/WhatItRemembersSheet',
       'modules/rooms/components/AgentPickerSheet.tsx -> components/AgentMark',
       'modules/rooms/components/AgentPickerSheet.tsx -> components/agentStyle',
       'modules/rooms/components/AgentRoomSection.tsx -> components/AgentMark',
@@ -261,21 +264,37 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/components/ComposerMoreSheet.tsx -> components/agentStyle',
       'modules/rooms/components/MentionSuggestions.tsx -> components/AgentMark',
       'modules/rooms/components/MentionSuggestions.tsx -> components/agentStyle',
+      // T4: the identity sheet asks useAgentIdentity, and the members tab draws the Agents section, behind the switch.
+      'modules/rooms/components/RoomIdentitySheet.tsx -> ConnectedAgentsProvider',
+      'modules/rooms/components/RoomIdentitySheet.tsx -> agentRoomsFlag',
+      'modules/rooms/components/RoomIdentitySheet.tsx -> components/AnswersOthersRow',
+      'modules/rooms/components/RoomIdentitySheet.tsx -> rooms/hooks',
+      'modules/rooms/components/RoomIdentitySheet.tsx -> screens/AgentIdentityBody',
+      'modules/rooms/components/RoomIdentitySheet.tsx -> screens/AnswersOthersConfirmSheet',
+      'modules/rooms/components/RoomMembersTab.tsx -> agentRoomsFlag',
       // P1's mentions and the agent mark (backlog 3, fb-P1d): logic only, no words, each gated on isAgentRoomsEnabled().
       'modules/rooms/real/agentRoomsService.ts -> rooms/mentions',
       'modules/rooms/roomLinks.ts -> agentConnectFlag',
+      // T2: Room's composer reads the room hooks only with the switch on.
+      'modules/rooms/screens/Room.tsx -> agentRoomsFlag',
+      'modules/rooms/screens/Room.tsx -> rooms/hooks',
+      'modules/rooms/screens/RoomInfo.tsx -> agentRoomsFlag',
+      'modules/rooms/screens/RoomPart.tsx -> rooms/hooks',
       'modules/rooms/useRoomPosts.ts -> rooms/mentions',
       'modules/rooms/useRoomSend.ts -> rooms/hooks',
       'modules/rooms/useRoomSend.ts -> rooms/mentions',
       'modules/trust-tasks/module/triggerLink.ts -> agentConnectFlag',
       'modules/trust-tasks/module/vtiLinks.ts -> agentConnectFlag',
+      // 7.16's second entrance (backlog 4 part 1): the VTA home's "Your memories" row, drawn only with the P1 switch on.
+      'modules/trust-tasks/screens/VtaAgentHome.tsx -> agentRoomsFlag',
       'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsProvider',
       'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsRoot',
       'modules/vrc/screens/ListContacts.tsx -> agentConnectFlag',
       'navigators/MessageStack.tsx -> agentConnectFlag',
-      'navigators/MyAgentStack.tsx -> ConnectedAgentsRoot',
       'navigators/MyAgentStack.tsx -> agentConnectFlag',
       'navigators/SettingStack.tsx -> agentConnectFlag',
+      // The agent screens' root wrapper, moved out of MyAgentStack so VtaStack registers "Your memories" in it too.
+      'navigators/inConnectedAgentsRoot.tsx -> ConnectedAgentsRoot',
       // Sorted by code unit, so an upper-case name comes before `agents/`.
       'screens/Messages.tsx -> agentConnectFlag',
       'screens/Messages.tsx -> chat/messageRows',
@@ -285,12 +304,16 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AgentDetailsScreen.tsx -> ConnectedAgentsProvider',
       'screens/agents/AgentDetailsScreen.tsx -> actionLine',
       'screens/agents/AgentDetailsScreen.tsx -> actions',
+      // T3: the details' P1 lines and "Answers other people", and 7.16's first entrance, the details' "Your
+      // memories": all P1, given only with the rooms switch on.
+      'screens/agents/AgentDetailsScreen.tsx -> agentRoomsFlag',
       'screens/agents/AgentDetailsScreen.tsx -> chat/useAgentChat',
       'screens/agents/AgentDetailsScreen.tsx -> components/AgentActionNotice',
       'screens/agents/AgentDetailsScreen.tsx -> memories',
       'screens/agents/AgentDetailsScreen.tsx -> pairing',
       'screens/agents/AgentDetailsScreen.tsx -> revoke',
       'screens/agents/AgentDetailsScreen.tsx -> screens/AgentDetailsView',
+      'screens/agents/AgentDetailsScreen.tsx -> screens/AnswersOthersConfirmSheet',
       'screens/agents/AgentDetailsScreen.tsx -> screens/ApproveView',
       'screens/agents/AgentDetailsScreen.tsx -> screens/ChangeMemoriesView',
       'screens/agents/AgentDetailsScreen.tsx -> screens/KeepConnectedSheet',
@@ -301,6 +324,9 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AgentNoVta.tsx -> screens/AgentPrerequisiteView',
       'screens/agents/AiAgentsScreen.tsx -> ConnectedAgentsProvider',
       'screens/agents/AiAgentsScreen.tsx -> actionLine',
+      // T3: the list's "Answers other people" line, only with the rooms switch on.
+      'screens/agents/AiAgentsScreen.tsx -> agentRoomsFlag',
+      'screens/agents/AiAgentsScreen.tsx -> answersOthers',
       'screens/agents/AiAgentsScreen.tsx -> components/AgentActionNotice',
       'screens/agents/AiAgentsScreen.tsx -> screens/AgentListView',
       'screens/agents/ConnectAgentScreen.tsx -> ConnectedAgentsProvider',

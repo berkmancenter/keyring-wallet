@@ -122,6 +122,28 @@ describe('readHcpAudit', () => {
     expect(read.events.map((e) => e.outcome)).toEqual(['abandoned', 'pending', null, null, null])
   })
 
+  // VTI 2026-11-30: once the VTA sets a tokenless create's subject, the log names the person by the Management
+  // Client's pairwise subject.id, not the admin DID. Nothing Keyring reads from a row depends on which.
+  it('reads a Management Client row the same whether its initiator is the admin DID or the pairwise subject id', async () => {
+    const row = (id: string) =>
+      auditEvent('context.created', at(0), {
+        eventId: 'urn:uuid:00000000-0000-4000-8000-000000000001',
+        participants: { initiator: { role: 'management-client', id }, provider: { id: 'did:web:vta.example' } },
+        entryId: 'urn:uuid:00000000-0000-4000-8000-000000000002',
+        grantId: null,
+        categories: ['general_preferences'],
+      })
+    const admin = row('did:key:z6MknyZhxYKizGbyKw4ZhfNgock231itYRvj3xcyCT6Pqj6A')
+    const pairwise = row('urn:vti:hcp:subject:7c2e9a41d0b35f86e1a4c7d92b0f3e58a6c1d4e7f0a3b6c9d2e5f8a1b4c7d0e3')
+    expectValid(S.response, { events: [admin] })
+    expectValid(S.response, { events: [pairwise] })
+    const byAdmin = await readHcpAudit(fakeVta(() => ({ events: [admin] })).port, { client: CLIENT })
+    const byPairwise = await readHcpAudit(fakeVta(() => ({ events: [pairwise] })).port, { client: CLIENT })
+    expect(byPairwise.events).toHaveLength(1)
+    expect(byPairwise.events).toEqual(byAdmin.events)
+    expect(byPairwise.events[0]).toMatchObject({ initiatorRole: 'management-client', grantId: null })
+  })
+
   it('an answer with no events list is a refusal of its own code, not unreachable', async () => {
     const vta = fakeVta(() => ({ entries: [] }))
     const read = await readHcpAudit(vta.port, { client: CLIENT })
