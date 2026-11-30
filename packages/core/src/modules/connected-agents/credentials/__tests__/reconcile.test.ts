@@ -7,6 +7,7 @@
  * Mutation (recorded in the PR): with the removal intent's `put` dropped from `reconcileGivenCredentials`, "a crash
  * after the marker and before the message" goes red (the agent is never told).
  */
+import { AGENT_CARD_QUERIES } from '../../../trust-tasks/module/vtiCardVault'
 import { agentRecord, FIXTURE_NOW } from '../../testing/fixtures'
 import type { AgentConnection } from '../../types'
 import { buildEnvelope, readEnvelope } from '../envelope'
@@ -14,6 +15,9 @@ import { credentialItemKey } from '../give'
 import { type GivenCredential, type GivenStore, valueDigest } from '../givenStore'
 import {
   descriptorsOf,
+  GIVEN_STATUS_FILTERS,
+  isFilteredQuery,
+  queryDescriptors,
   reconcileGivenCredentials,
   type ReconcileGivenPorts,
   removalIntentKey,
@@ -443,6 +447,76 @@ describe("the vault's status", () => {
     // control: an answer that is not a listing is no descriptor.
     expect(descriptorsOf(undefined).size).toBe(0)
     expect(descriptorsOf({ credentials: 'x' }).size).toBe(0)
+  })
+})
+
+describe('the vault query is never sent with an empty filter (K23-d-Q)', () => {
+  const QUERY_01 = 'https://trusttasks.org/spec/vault/credentials/query/0.1'
+  const FILTERS = [{ purpose: 'membership' }, { type: 'AuthorityCredential' }]
+
+  /** A VTA whose every query lists `listed`, recording each payload; one with no scanned member is refused. */
+  function vault(listed: Record<string, unknown>[]) {
+    const sent: { type: string; payload: Record<string, unknown> }[] = []
+    const task = async (type: string, payload: Record<string, unknown>) => {
+      sent.push({ type, payload })
+      if (!isFilteredQuery(payload)) throw new Error('vault/credentials/query:filterRequired')
+      return { credentials: listed }
+    }
+    return { sent, task }
+  }
+
+  it('sends one filtered query per filter, each with the lifecycle modifiers, and none empty', async () => {
+    const v = vault([{ id: CREDENTIAL, types: ['VerifiableCredential'], status: 'valid' }])
+    await queryDescriptors(v.task, FILTERS, [CREDENTIAL])
+    expect(v.sent).toEqual([
+      { type: QUERY_01, payload: { purpose: 'membership', includeArchived: true, includeDeleted: true } },
+      { type: QUERY_01, payload: { type: 'AuthorityCredential', includeArchived: true, includeDeleted: true } },
+    ])
+    expect(v.sent.every((s) => isFilteredQuery(s.payload))).toBe(true)
+  })
+
+  it("the filters the services send are AGENT_CARD_QUERIES', and each names a member the VTA scans on", () => {
+    expect(GIVEN_STATUS_FILTERS).toEqual(AGENT_CARD_QUERIES)
+    expect(GIVEN_STATUS_FILTERS.length).toBeGreaterThan(0)
+    for (const filter of GIVEN_STATUS_FILTERS) expect(isFilteredQuery(filter)).toBe(true)
+  })
+
+  it('a filter with no scanned member is refused before any query; control: none sent with no credential', async () => {
+    for (const bad of [{}, { subjectDid: 'did:key:z6MkHeldByTheVta' }, { purpose: '' }]) {
+      const v = vault([])
+      await expect(queryDescriptors(v.task, [FILTERS[0], bad], [CREDENTIAL])).rejects.toThrow(/unfiltered/)
+      expect(v.sent).toEqual([])
+    }
+    const v = vault([])
+    expect((await queryDescriptors(v.task, FILTERS, [])).size).toBe(0)
+    expect(v.sent).toEqual([])
+  })
+
+  it('control: a given record still reads as revoked or expired through the filtered queries', async () => {
+    const listed = [
+      { id: 'urn:uuid:revoked', types: [], status: 'revoked' },
+      { id: 'urn:uuid:expired', types: [], status: 'expired' },
+      { id: 'urn:uuid:archived', types: [], status: 'valid', lifecycle: 'archived' },
+      { id: 'urn:uuid:valid', types: [], status: 'valid' },
+      { id: 'urn:uuid:not-asked', types: [], status: 'revoked' },
+    ]
+    const asked = ['urn:uuid:revoked', 'urn:uuid:expired', 'urn:uuid:archived', 'urn:uuid:valid', 'urn:uuid:unlisted']
+    const read = await queryDescriptors(vault(listed).task, FILTERS, asked)
+    expect([...read.keys()]).toEqual(asked.slice(0, 4))
+    const reason = (id: string) => removalReason(read.get(id), {}, FIXTURE_NOW)
+    expect(reason('urn:uuid:revoked')).toBe('revoked')
+    expect(reason('urn:uuid:expired')).toBe('expired')
+    expect(reason('urn:uuid:archived')).toBe('revoked')
+    expect(reason('urn:uuid:valid')).toBeUndefined()
+    // Absence is never removal: a credential no filter lists stays.
+    expect(reason('urn:uuid:unlisted')).toBeUndefined()
+  })
+
+  it('a query the VTA does not answer throws, so the reconcile falls back to the clock', async () => {
+    const task = async () => {
+      throw new Error('no answer')
+    }
+    await expect(queryDescriptors(task, FILTERS, [CREDENTIAL])).rejects.toThrow('no answer')
   })
 })
 

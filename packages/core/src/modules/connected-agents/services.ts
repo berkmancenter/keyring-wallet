@@ -30,11 +30,11 @@ import {
 import { KeyedGivenStore, KeyedGiveIntentStore } from './credentials/givenStore'
 import { vaultCardsOf } from './credentials/hooks'
 import {
-  descriptorsOf,
+  GIVEN_STATUS_FILTERS,
   KeyedRemovalIntentStore,
+  queryDescriptors,
   reconcileGivenCredentials,
   type ReconcileGivenPorts,
-  VAULT_CREDENTIALS_QUERY_01,
 } from './credentials/reconcile'
 import type { AdministratorSigner } from './deviceEnrolDraft'
 import type { AgentActionsPort, ConnectedAgentsServices, CredentialsPort } from './ConnectedAgentsProvider'
@@ -160,9 +160,10 @@ export function vtaPorts(agent: Agent, vtaDid: string, session: VtaSession) {
     credentialFacts: async (id) =>
       // version-pinned: vault/credentials/get/0.2, as vta 0.87.2 serves it
       credentialFactsOf(await ownTask(VAULT_CREDENTIALS_GET_02, { id }), id),
-    // K23-d: every descriptor, read by id (the query's per-id filter was not read at source).
+    // K23-d-Q: never an empty filter, which vta 0.87.2 refuses (filterRequired); the query has no per-id filter, so
+    // it is asked with AGENT_CARD_QUERIES' filters and read by id. get/0.2 answers no status (see reconcile.ts).
     // version-pinned: vault/credentials/query/0.1, as vta 0.87.2 serves it
-    descriptors: async () => descriptorsOf(await ownTask(VAULT_CREDENTIALS_QUERY_01, {})),
+    descriptors: (ids) => queryDescriptors(ownTask, GIVEN_STATUS_FILTERS, ids),
   }
   return { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked, give }
 }

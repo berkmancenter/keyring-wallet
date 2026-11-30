@@ -6,9 +6,10 @@
  * `reconcileGivenCredentials(ports)` is one step of `services.reconcile` (after the entries are read, with the P1
  * switch on only). For each local record (`givenStore.ts`) not marked yet:
  *
- * 1. **The vault's status**, from one `vault/credentials/query/0.1`: `revoked`, or a `lifecycle` other than `active`,
- *    is removal for `revoked`; `expired`, or a `validUntil` (the record's or the vault's) the phone's clock has passed,
- *    is removal for `expired`. `valid`, `unknown` and a credential the answer does not list change nothing.
+ * 1. **The vault's status**, from `vault/credentials/query/0.1` asked once per filter, never an empty one
+ *    ({@link queryDescriptors}): `revoked`, or a `lifecycle` other than `active`, is removal for `revoked`; `expired`,
+ *    or a `validUntil` (the record's or the vault's) the phone's clock has passed, is removal for `expired`. `valid`,
+ *    `unknown` and a credential no answer lists change nothing.
  * 2. **Removal** (ruling 4's interim, a marker): the intent to tell the agent is written first, keyed
  *    `credential-removed|<agentId>|<memoryId>|<key>`, only for an `active` agent; then ruling 4's marker is `put` at the
  *    item's current version (no `expectedVersion` when the item is gone), unless the item already is a marker for that
@@ -35,7 +36,16 @@
  * - The intent key carries the memory as well as the item key the brief names, so one credential in two of an agent's
  *   memories is two lines, each naming its memory.
  * - The chat line for an expired credential is PROPOSED English (ruling 7): §6 words only the revoked one.
- * - The query is sent with no filter and its answer read by id (the query's per-id filter was not read at source).
+ * - The query is never sent with an empty filter (K23-d-Q). vta 0.87.2 (`bf35b6787`, vta-vault `query.rs` `search`)
+ *   refuses one before any read (the 0.1 bundle's `filterRequired`), and the query has no per-id filter. The services
+ *   ask it with `AGENT_CARD_QUERIES`' filters ({@link GIVEN_STATUS_FILTERS}), each with `includeArchived` and
+ *   `includeDeleted`, and read the answers by id. `vault/credentials/get/0.2` is not used here: its answer is `format`
+ *   and the body only, with no `status` or `lifecycle` (`cred_vault.rs` `get_0_2_response`; the 0.2 bundle's response
+ *   schema).
+ * - At that build the query never lists a `revoked` or `expired` credential (`query.rs` `is_excluded_status`, §14
+ *   invariant 5), so the vault's `revoked` reaches this step only from a VTA that lists it. On 0.87.2 an archived or
+ *   deleted credential (through the two modifiers) and the clock mark the item. A credential no answer lists, which
+ *   includes one whose purpose and type no filter names, changes nothing: absence is never removal.
  *
  * @module connected-agents/credentials/reconcile
  */
@@ -66,6 +76,57 @@ export type VaultDescriptor = {
   /** `active`, `archived` or `deleted`. */
   lifecycle?: string
   validUntil?: string
+}
+
+/** One query's filter: the members of a `vault/credentials/query/0.1` payload that pick what it lists. */
+export type VaultQueryFilter = Readonly<Record<string, string>>
+
+/**
+ * The query's members the VTA scans on (vta-vault `query.rs` `CredentialQuery::is_empty`; the 0.1 bundle: "At least
+ * one of `type`, `communityDid`, `issuerDid`, `purpose` or `status` MUST be present"). `subjectDid`, `includeArchived`
+ * and `includeDeleted` do not count.
+ */
+const SCANNED_MEMBERS = ['type', 'communityDid', 'issuerDid', 'purpose', 'status'] as const
+
+/** Whether `filter` sets a member the VTA scans on, to a non-empty string: a query it does not refuse as empty. */
+export function isFilteredQuery(filter: Readonly<Record<string, unknown>>): boolean {
+  return SCANNED_MEMBERS.some((member) => typeof filter[member] === 'string' && filter[member] !== '')
+}
+
+/**
+ * The filters the reconcile's queries are sent with: `AGENT_CARD_QUERIES`' (`vtiCardVault.ts`), the ones that find
+ * every community card the agent keeps, by purpose and by type. They are kept here, equal to that list (a test holds
+ * them so), so connected-agents does not load the trust-tasks vault module at runtime.
+ */
+export const GIVEN_STATUS_FILTERS: readonly VaultQueryFilter[] = [
+  { purpose: 'membership' },
+  { purpose: 'role' },
+  { purpose: 'endorsement' },
+  { type: 'AuthorityCredential' },
+]
+
+/**
+ * The vault's descriptors of `credentialIds`: one `vault/credentials/query/0.1` per filter, each with `includeArchived`
+ * and `includeDeleted` so an archived or deleted credential is listed with its `lifecycle`. A filter with no scanned
+ * member is never sent: it throws before any query. The answers are read by id, the first listing of an id kept, and
+ * an id not asked for is dropped. A query that does not answer throws.
+ */
+export async function queryDescriptors(
+  task: (type: string, payload: Record<string, unknown>) => Promise<unknown>,
+  filters: readonly VaultQueryFilter[],
+  credentialIds: readonly string[]
+): Promise<Map<string, VaultDescriptor>> {
+  const out = new Map<string, VaultDescriptor>()
+  const wanted = new Set(credentialIds)
+  if (wanted.size === 0) return out
+  if (!filters.every(isFilteredQuery)) throw new Error('an unfiltered vault query is never sent')
+  for (const filter of filters) {
+    const answer = await task(VAULT_CREDENTIALS_QUERY_01, { ...filter, includeArchived: true, includeDeleted: true })
+    for (const [id, descriptor] of descriptorsOf(answer)) {
+      if (wanted.has(id) && !out.has(id)) out.set(id, descriptor)
+    }
+  }
+  return out
 }
 
 /** The descriptors of a query's answer, by credential id. */
@@ -168,7 +229,10 @@ export type ReconcileGivenPorts = {
   clock: () => number
   connections: { list(): Promise<AgentConnection[]> }
   given: GivenStore
-  /** The vault's descriptors (`vault/credentials/query/0.1`), by id. Throws when the VTA does not answer. */
+  /**
+   * The vault's descriptors (`vault/credentials/query/0.1`, filtered: {@link queryDescriptors}), by id. Throws when the
+   * VTA does not answer.
+   */
   descriptors(credentialIds: string[]): Promise<ReadonlyMap<string, VaultDescriptor>>
   memory: Pick<CredentialMemoryPort, 'get' | 'put'>
   /** A memory's name, for the line; its id when the name is not known. */
@@ -224,7 +288,7 @@ export async function reconcileGivenCredentials(ports: ReconcileGivenPorts): Pro
   const agents = new Map((await ports.connections.list()).map((r) => [r.id, r]))
   const live = (await ports.given.list()).filter((g) => !g.removed)
 
-  // 1. The vault's status, one query for every credential still in a memory. No answer: only the clock decides.
+  // 1. The vault's status, the same queries for every credential still in a memory. No answer: only the clock decides.
   let descriptors: ReadonlyMap<string, VaultDescriptor> = new Map()
   if (live.length > 0) {
     try {

@@ -5,6 +5,7 @@ import { VTA_TASK } from '../../trust-tasks/module/VtaClient'
 import { AgentActions } from '../actions'
 import { setAgentConnectEnabled } from '../agentConnectFlag'
 import { setAgentRoomsEnabled } from '../agentRoomsFlag'
+import { GIVEN_STATUS_FILTERS, isFilteredQuery } from '../credentials/reconcile'
 import { AgentConnectDriver } from '../driver'
 import { ACL_UPDATE_03, KeepConnectedIntentStore } from '../keepConnected'
 import type { HcpApprovalSource } from '../hcp/approvals'
@@ -1040,8 +1041,20 @@ describe("step 7.23's give port (K23-c): the services' credentials.give over the
     it("reads the vault's status never waiting for consent, writes the marker, and tells the agent once", async () => {
       const { services, calls, sendCredentialRemoved } = await givenThenRevoked()
       await services.reconcile()
-      const query = calls.find((c) => c.method === 'task' && c.args[0] === QUERY_01)
-      expect(query?.args).toEqual([QUERY_01, {}, 30000, {}, undefined, { waitForConsent: false }])
+      // K23-d-Q: one query per AGENT_CARD_QUERIES filter, never an empty one (vta 0.87.2 refuses it).
+      const queries = calls.filter((c) => c.method === 'task' && c.args[0] === QUERY_01)
+      expect(queries).toHaveLength(4)
+      expect(queries.map((c) => c.args)).toEqual(
+        GIVEN_STATUS_FILTERS.map((filter) => [
+          QUERY_01,
+          { ...filter, includeArchived: true, includeDeleted: true },
+          30000,
+          {},
+          undefined,
+          { waitForConsent: false },
+        ])
+      )
+      expect(queries.every((c) => isFilteredQuery(c.args[1] as Record<string, unknown>))).toBe(true)
       const put = calls.find((c) => c.method === 'memoryPut')
       expect(put?.args[0]).toMatchObject({
         contextId: record.memoryContexts[0],
