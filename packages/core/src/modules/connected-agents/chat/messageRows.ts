@@ -18,6 +18,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { foldChatEvents } from '../../chat/fold'
 import type { ChatEventRecord } from '../../chat/records/ChatEventRecord'
 import { isAgentConnectEnabled } from '../agentConnectFlag'
+import { isAgentRoomsEnabled } from '../agentRoomsFlag'
 import { agentContacts } from '../status'
 import type { AgentConnection } from '../types'
 import { isKeyringLine } from './control'
@@ -48,10 +49,13 @@ export function agentMessageRows(
   now: number
 ): AgentMessageRow[] {
   const byId = new Map(records.map((r) => [r.id, r]))
+  const p1 = isAgentRoomsEnabled()
   return agentContacts(records, now).map(({ agentId, name }) => {
     const record = byId.get(agentId) as AgentConnection
     const chat = events?.get(chatConnectionOf(record))
-    const messages = chat ? foldChatEvents([...chat]).messages : []
+    // Keyring's own lines are P1's (7.23): with its switch off, none is a row's preview, even one written while it was
+    // on; the row shows the last message before it, as the chat itself does (agentChatView).
+    const messages = chat ? foldChatEvents([...chat]).messages.filter((m) => p1 || !isKeyringLine(m)) : []
     const last = messages[messages.length - 1]
     if (!last) return { agentId, name }
     return {

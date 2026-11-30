@@ -348,14 +348,16 @@ describe("Keyring's own line in the chat (7.23): by Keyring, never the owner's, 
     expect(withLine.messages).toEqual(without.messages)
   })
 
-  it("never counts toward the stop at 20, whatever the switch; CONTROL: the owner's own message does", async () => {
+  it("never counts toward the stop at 20, with the switch on or off; CONTROL: the owner's own message does", async () => {
     setAgentConnectEnabled(true)
-    setAgentRoomsEnabled(true)
     const t = await started(setup())
     const lines = Array.from({ length: AGENT_CHAT_STOP_AFTER }, (_, i) => keyringLine(t.now() + i))
-    expect(view(lines, t.now() + 100)).toMatchObject({ unanswered: 0, stopped: false })
     await t.service.send(t.record.id, 'hello')
-    expect(view([...lines, ...(await t.stored())], t.now() + 100).unanswered).toBe(1)
+    for (const on of [true, false]) {
+      setAgentRoomsEnabled(on)
+      expect(view(lines, t.now() + 100)).toMatchObject({ unanswered: 0, stopped: false })
+      expect(view([...lines, ...(await t.stored())], t.now() + 100).unanswered).toBe(1)
+    }
   })
 })
 
