@@ -1477,7 +1477,7 @@ function moduleUses(file: SourceFile): ModuleUse[] {
     ) {
       const spec = statement.moduleSpecifier.text
       const clause = statement.exportClause
-      if (!clause) uses.push({ spec, kind: 'all' })
+      if (!clause) uses.push({ spec, kind: 'all', verb: 're-exports' })
       else if (ts.isNamespaceExport(clause))
         uses.push({ spec, kind: 'namespace', local: clause.name.text, verb: 're-exports' })
       else
@@ -1570,7 +1570,6 @@ export function credentialAclSends(files: SourceFile[], map: ModuleMap = NO_MODU
     seen.add(file.path)
     if (VTA_LAYER(file.path)) return 'the VTA layer'
     if (entitiesOf(file).some((e) => writes(file, e.name))) return 'a writer'
-    if ([...exportedNames(file, byPath)].some((n) => writes(file, n))) return 'a writer'
     for (const use of moduleUses(file)) {
       if (use.kind === 'computed' || (use.kind === 'named' && use.verb === 'imports')) continue
       const target = resolveSpecifier(file, use.spec, byPath) ?? bareSpecifier(file, use.spec, map, byPath)?.file
@@ -1585,7 +1584,8 @@ export function credentialAclSends(files: SourceFile[], map: ModuleMap = NO_MODU
           : wholeModule(target, seen)
       if (found) return found
     }
-    return undefined
+    // What the walk does not name: an imported writer passed on by `export { a }`.
+    return [...exportedNames(file, byPath)].some((n) => writes(file, n)) ? 'a writer' : undefined
   }
   const problems: string[] = []
   for (const f of files.filter((g) => inCredentials(g.path))) {
@@ -1875,6 +1875,12 @@ describe("the release gate's credential conditions (7.23, K23-f)", () => {
       expect(credentialAclSends([...relayed, relay])).toEqual([
         `credential condition 1: ${relay.path} re-exports revokeAgentConnection from ../revoke, which can send an acl/ write`,
       ])
+      // Keyring's note on #1228: a run-time import written with .js is read as the .ts it names.
+      expect(
+        credentialAclSends(swap(`${real!.text}\nexport const drop = async () => (await import('../revoke.js')).x\n`))
+      ).toEqual([
+        `credential condition 1: ${real!.path} imports ../revoke.js as a namespace (import()), which holds an acl/ writer`,
+      ])
       expect(credentialAclSends(files)).toEqual([])
     })
 
@@ -1992,10 +1998,19 @@ describe("the release gate's credential conditions (7.23, K23-f)", () => {
       ]
       const relayPath = join(root, 'connected-agents', 'credentials', 'relay.ts')
       for (const [text, problem] of [
-        ["export { removeMemory } from '../actions'", 're-exports removeMemory from ../actions, which can send an acl/ write'],
-        ["export { removeMemory as rm } from '../actions'", 're-exports rm from ../actions, which can send an acl/ write'],
+        [
+          "export { removeMemory } from '../actions'",
+          're-exports removeMemory from ../actions, which can send an acl/ write',
+        ],
+        [
+          "export { removeMemory as rm } from '../actions'",
+          're-exports rm from ../actions, which can send an acl/ write',
+        ],
         ["export * from '../actions'", 're-exports all of ../actions, which holds an acl/ writer'],
-        ["export * as acts from '../actions'", 're-exports ../actions as a namespace (acts), which holds an acl/ writer'],
+        [
+          "export * as acts from '../actions'",
+          're-exports ../actions as a namespace (acts), which holds an acl/ writer',
+        ],
         ["export * from '..'", 're-exports all of .., which holds an acl/ writer'],
       ] as const)
         expect([text, credentialAclSends(viaRelay(text))]).toEqual([
@@ -2025,24 +2040,48 @@ describe("the release gate's credential conditions (7.23, K23-f)", () => {
     })
 
     it('an import at run time of a module that exports a writer is caught; a computed path fails closed', () => {
-      for (const [text, spec] of [
-        ["const { removeMemory } = await import('../actions')", '../actions'],
-        ["(await import('../actions')).removeMemory(p, change)", '../actions'],
-        ["const a = require('../actions')", '../actions'],
-        ["import a = require('../actions')", '../actions'],
-        ['const m = await import(`../actions`)', '../actions'],
-        ["const m = await import('..')", '..'],
+      // A module that passes on a writer it imports (`export { a }`) exports one too.
+      const passOn = outside('passOn.ts', "import { removeMemory } from './actions'\nexport { removeMemory }")
+      for (const [text, problem] of [
+        [
+          "const { removeMemory } = await import('../actions')",
+          'imports ../actions as a namespace (import()), which holds an acl/ writer',
+        ],
+        [
+          "(await import('../actions')).removeMemory(p, change)",
+          'imports ../actions as a namespace (import()), which holds an acl/ writer',
+        ],
+        [
+          "const a = require('../actions')",
+          'imports ../actions as a namespace (require()), which holds an acl/ writer',
+        ],
+        ["import a = require('../actions')", 'imports ../actions as a namespace (a), which holds an acl/ writer'],
+        [
+          'const m = await import(`../actions`)',
+          'imports ../actions as a namespace (import()), which holds an acl/ writer',
+        ],
+        ["const m = await import('..')", 'imports .. as a namespace (import()), which holds an acl/ writer'],
+        [
+          "const m = await import('../passOn')",
+          'imports ../passOn as a namespace (import()), which holds an acl/ writer',
+        ],
+        // Computed paths: there is nothing to follow, so they fail closed.
+        [
+          'const m = await import(where)',
+          'imports by a computed path (import()), which the gate cannot follow to a file',
+        ],
+        [
+          'const m = require(`../${name}`)',
+          'imports by a computed path (require()), which the gate cannot follow to a file',
+        ],
+        [
+          'const later = (name: string) => import(name)',
+          'imports by a computed path (import()), which the gate cannot follow to a file',
+        ],
       ] as const)
-        expect([text, credentialAclSends(swapGive(text))]).toEqual([
+        expect([text, credentialAclSends([...swapGive(text), passOn])]).toEqual([
           text,
-          [
-            `credential condition 1: ${give.path} imports ${spec} at run time, which exports a value that can send an acl/ write`,
-          ],
-        ])
-      for (const text of ['const m = await import(where)', 'const m = require(`../${name}`)'])
-        expect([text, credentialAclSends(swapGive(text))]).toEqual([
-          text,
-          [`credential condition 1: ${give.path} imports at run time from a computed path, which it cannot read`],
+          [`credential condition 1: ${give.path} ${problem}`],
         ])
       // Controls: a module holding only reads, one inside credentials/ (read itself), and a package.
       const envelope = inModule('envelope.ts', 'export const seal = (x: string) => x')
@@ -2052,6 +2091,44 @@ describe("the release gate's credential conditions (7.23, K23-f)", () => {
         "const r = require('react')",
       ])
         expect([text, credentialAclSends([...swapGive(text), envelope])]).toEqual([text, []])
+    })
+
+    it('a path written with .js is read as the .ts it names; a relative path that lands on no file fails closed', () => {
+      for (const [text, problem] of [
+        [
+          "(await import('../actions.js')).removeMemory(p, change)",
+          'imports ../actions.js as a namespace (import()), which holds an acl/ writer',
+        ],
+        [
+          "import { removeMemory } from '../actions.js'",
+          'imports removeMemory from ../actions.js, which can send an acl/ write',
+        ],
+        ["export * from '../actions.js'", 're-exports all of ../actions.js, which holds an acl/ writer'],
+        // Nothing to read at the path: not a pass.
+        ["const m = await import('../revoke.js')", 'imports from ../revoke.js, which the gate cannot follow to a file'],
+        ["import { removeMemory } from '../gone'", 'imports from ../gone, which the gate cannot follow to a file'],
+        ["import '../gone.mjs'", 'imports from ../gone.mjs, which the gate cannot follow to a file'],
+      ] as const)
+        expect([text, credentialAclSends(swapGive(text))]).toEqual([
+          text,
+          [`credential condition 1: ${give.path} ${problem}`],
+        ])
+      // Controls: a read-only module by its .js name, and a type-only import of a path that is not there.
+      for (const text of [
+        "const { readAgentEntry } = await import('../entryRead.js')",
+        "import { readAgentEntry } from '../entryRead.js'",
+        "import type { Gone } from '../gone'",
+      ])
+        expect([text, credentialAclSends(swapGive(text))]).toEqual([text, []])
+    })
+
+    it('an import for its side effects runs the whole module, so one holding a writer is caught', () => {
+      expect(credentialAclSends(swapGive("import '../actions'"))).toEqual([
+        `credential condition 1: ${give.path} imports ../actions for its side effects, which holds an acl/ writer`,
+      ])
+      // Controls: a read-only module, and a package.
+      for (const text of ["import '../entryRead'", "import 'react-native-get-random-values'"])
+        expect([text, credentialAclSends(swapGive(text))]).toEqual([text, []])
     })
 
     it('controls: a read through a re-export, a type-only import, a comment, a string or a signature does not count', () => {
@@ -2209,7 +2286,6 @@ describe("the release gate's credential conditions (7.23, K23-f)", () => {
         "import { legacy } from '@bifold/oca/build/legacy'",
         "// import * as ports from '../services'",
         'const hint = "require(\'../services\')"',
-        'const later = (name: string) => import(name)',
       ])
         expect([text, credentialAclSends(withIndex(text), map)]).toEqual([text, []])
     })
