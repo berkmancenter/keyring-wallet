@@ -507,7 +507,7 @@ Common to all six:
 - **Merged for the HCP lane:** #1091 (C0), #1093 (C2, C3, C6), #1125 (the revoke notice by our grant), #1105 (C4,
   "What my agent saw"), #1106 (C5, "Answers on"), #1107 (Off is final on an HCP agent), #1108 (C10, the access-token
   seam only), #1170 (C7). #1130 (aligning track C with VTI's `hcp.md`) is open.
-- **Open questions that block parts:** §11 Q9 (C10), Q10 and Q11 (C12).
+- **Open questions that block parts:** §11 Q9 (C10) and Q11 (C12). §11 Q10 (C12) is decided by Brendan on 2026-11-30 (option A), as his side reports, with his confirmation with VTI pending; what C12 then builds is open.
 
 | Row | Claim (§7.17, §7.29) | Evidence to record | Missing | Status |
 |---|---|---|---|---|
