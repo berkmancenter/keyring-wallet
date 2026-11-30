@@ -1,0 +1,78 @@
+{
+  "about": "The agent connect lab leg's one config file: every pin and every fixed setting the orchestrator (run.mjs) uses. A pin moves only in a commit that says why, with the binary's sha256 measured on the build it names. Paths starting with ~/ are under the home of whoever runs it; a relative path is under labHome.",
+  "labHome": "~/.keyring-fleet/lab-agent-connect",
+  "pins": {
+    "vta": {
+      "what": "ref-25's lab VTA (tsp-reference/ref-25-agent-pairing/lab/vta.sh): vta 0.87.2, VTI-Fig, what the Farm runs",
+      "repository": "OpenVTC/verifiable-trust-infrastructure",
+      "version": "0.87.2",
+      "commit": "bf35b67872f91ca87d572d95967cb59af6ee2d35",
+      "profile": "debug",
+      "build": "cargo build --locked -p vta-service (default features), at the commit above",
+      "binary": "bin/vta-0.87.2",
+      "sha256": "1fa42cb3473c8dba1913156689726137f09b0789f96a661e0bc658d16a6c9a66",
+      "recordedIn": "tsp-reference/ref-25-agent-pairing/fixtures/vta-0.87.2.json"
+    },
+    "mediator": {
+      "what": "ref-25's lab mediator (tsp-reference/ref-25-agent-pairing/lab/mediator.sh): the wallet mailbox's mediator, v0.53.0, unpatched",
+      "repository": "affinidi/affinidi-messaging-mediator",
+      "version": "0.53.0",
+      "commit": "f6ed8159a761344a96b5256e09c10e36cd2359d7",
+      "profile": "debug",
+      "build": "cargo build --locked -p affinidi-messaging-mediator && cargo build --locked -p affinidi-messaging-mediator-setup --no-default-features, in a checkout at the commit above",
+      "source": "mediator-src",
+      "binary": "target/debug/mediator",
+      "setupBinary": "target/debug/mediator-setup",
+      "sha256": "c6492c18bfb6c2a69bb75c77cee52f98a53ee3ecee9b59d57a2f1cced63dbe59",
+      "recordedIn": "tsp-reference/ref-25-agent-pairing/fixtures/recorded-open.json",
+      "mode": "open"
+    },
+    "plugin": {
+      "what": "The agent connect plugin's pair CLI, from Keyring's fork of vta-agent-memory: the commit scripts/openvtc/PINS.json pins as vta-agent-memory-agent-connect",
+      "repository": "albertoleon7794/vta-agent-memory",
+      "url": "https://github.com/albertoleon7794/vta-agent-memory.git",
+      "branch": "integration/agent-connect",
+      "version": "0.8.2",
+      "commit": "4057a5a9fe039e82c48141af453c266a490d675c",
+      "profile": "debug",
+      "build": "cargo build --locked --bin vta-agent-memory, in a checkout at the commit above (run.mjs does it, under the lock)",
+      "source": "plugin-src",
+      "binary": "target/debug/vta-agent-memory"
+    }
+  },
+  "appium": {
+    "port": 4790,
+    "systemPort": 8290
+  },
+  "pairing": {
+    "agentName": "Lab agent"
+  },
+  "ports": {
+    "vta": 8171,
+    "mediator": 7071,
+    "redis": 6393
+  },
+  "emulator": {
+    "avd": "AgentConnect_Lab_API_33",
+    "port": 5590,
+    "memoryMb": 2048,
+    "pin": "1234",
+    "fingerprint": 1,
+    "gateAvds": ["Pixel_6_API_33", "Pixel_8_API_33", "Signin_API_33", "Lostreq_API_33"],
+    "gatePorts": [5554, 5570, 5572, 5574],
+    "gateAvdEnv": ["AVD", "SIGNIN_AVD", "LOSTREQ_AVD"]
+  },
+  "lock": {
+    "what": "One heavy run at a time. With busyFile null (LAB_BUSY_FILE unset): the e2e gate's own run lock, home/dir, so a lab run and a gate never run at once. With a busy file (a shared Mac's, set by LAB_BUSY_FILE on that machine): that file, claimed no-clobber, after waiting out the gate's mac_busy and a live run lock",
+    "home": "~/.keyring-fleet/gate",
+    "dir": "run.lock.d",
+    "busyFile": null,
+    "waitMinutes": 120
+  },
+  "farm": {
+    "what": "Nothing here calls the Farm: a step naming one of these is refused before anything runs",
+    "hosts": ["ic3.dev", "firstperson.dev"],
+    "commands": ["pnm", "pnm-locked", "cnm", "farm-health.sh"],
+    "envKeys": ["GATE_ENV", "RUNNER_MAIN_SLUG", "RUNNER_MAIN_DID", "RUNNER_MAIN_URL", "C_DID", "HV_C_DID", "HV_C_REST"]
+  }
+}
