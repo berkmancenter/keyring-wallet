@@ -1,6 +1,6 @@
 # The UI/UX canvas, exported
 
-Exported from the UI/UX lane's canvas, artifact version `1795797015-5052 (the UI/UX lane's canvas version 45, 2026-11-27)`, by `scripts/plans/export-canvas.py`.
+Exported from the UI/UX lane's canvas, artifact version `1796011848-e7b9 (the UI/UX lane's canvas version 49, 2026-11-30)`, by `scripts/plans/export-canvas.py`.
 One PNG per artboard, in the canvas's order, rendered with headless Chrome at the board's size at twice the
 pixel density from the published artboard files and their shared stylesheet; `sheet.png` is all of them, three
 to a row. These are the design the screens are built to (D41, the plan's section 8.6); the kit SVGs in `../mockups/`
@@ -73,3 +73,11 @@ partial commit does not require rebuilding it.
 | 56 | `56-memory-use.png` | 11d PROPOSED: how much each memory holds (P0, no rooms) | 390×1000 |
 | 57 | `57-memories-list.png` | 57 Your memories: the list (step 7.16, P1) | 390×844 |
 | 58 | `58-acting-as.png` | 58 Acting as: more than one persona (finding 18) | 390×844 |
+| 59 | `59-no-persona.png` | K24 PROPOSED: no community identity yet (finding 8, built in #1173) | 390×844 |
+| 60 | `60-personas-unread.png` | K25 PROPOSED: couldn't check the identities (built in #1179) | 390×844 |
+| 61 | `61-no-vta.png` | 6c PROPOSED: no VTA linked (finding 3, built in #1173) | 390×844 |
+| 62 | `62-agent-list-empty.png` | 6d PROPOSED: the empty list, linked, no agent yet (as built) | 390×844 |
+| 63 | `63-d55wording.png` | R2 PROPOSED: memory wording for D55 (reference, not a real screen) | 390×1180 |
+| 64 | `64-memories-entry-details.png` | 57a PROPOSED: Your memories from the agent details (#1214) | 390×1000 |
+| 65 | `65-memories-entry-vta.png` | 57b PROPOSED: Your memories from My VTA (#1214) | 390×844 |
+| 66 | `66-memories-list-from-vta.png` | 57c PROPOSED: frame 57 reached from My VTA (Menu tab) | 390×844 |

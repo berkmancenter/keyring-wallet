@@ -38,6 +38,8 @@
  *   Without it, and without a verified delegation, Keyring cannot tell another party's agent (`unverified`) from a
  *   person (`none`).
  * - `useAgentIdentity` answers `{ kind: 'own', …, revoked: true }` for a revoked own agent (the brief's own line).
+ * - `useAgentIdentity`'s `own` names the owner from the stored grant's `issuer` ({@link ownAgentOwner}, backlog 7,
+ *   OWN-VDC), and from the record's `ownerPersonaDid` only where the grant names none of this phone's personas.
  * - `useAgentIdentity` answers `{ kind: 'loading' }` (backlog 5, IDN-L) until its read for what was asked settles, so
  *   a sheet never draws a person for a moment before it learns the author is an agent. It is never `'loading'` where
  *   nothing is read (the switch off, or outside a provider): that is `'none'` at once.
@@ -277,6 +279,7 @@ export function useAddAgentToRoom(roomId: string): { add(agentId: string): Promi
             host: room.host,
             communityDid: room.communityDid,
             name: String(room.name),
+            nameFrom: room.nameFrom,
           },
           actingAs: room.actingAs.did,
         })
@@ -366,6 +369,22 @@ export function useRoomMentionables(roomId: string): RoomMentionable[] {
 const ownerNameOf = async (services: ConnectedAgentsServices) => {
   const personas = await services.personas().catch(() => [] as { did: string; name: string }[])
   return (did: string) => personas.find((p) => p.did === did)?.name ?? ''
+}
+
+/**
+ * The owner of one of the owner's own agents, as the identity sheet names it (backlog 7, OWN-VDC; Plan §6, "read from
+ * the VDC's issuer, resolved to the persona's name"): the stored grant's `issuer`, the persona that signed it, by its
+ * name. **Decided here:** where the record has no stored grant, its `issuer` is not a string, or the issuer is not one
+ * of this phone's personas (no name), today's answer, the record's `ownerPersonaDid`; an issuer that is another of the
+ * phone's personas than `ownerPersonaDid` names that persona, since the grant is what that persona signed. Exported
+ * for tests.
+ */
+export function ownAgentOwner(
+  record: Pick<AgentConnection, 'ownerPersonaDid' | 'vdcGrant'>,
+  ownerName: (did: string) => string
+): string {
+  const issuer = record.vdcGrant?.issuer
+  return (typeof issuer === 'string' && ownerName(issuer)) || ownerName(record.ownerPersonaDid)
 }
 
 /**
@@ -553,7 +572,7 @@ export function useAgentIdentity(
             agentId: own.id,
             name: own.name,
             handle: own.handle,
-            owner: ownerName(own.ownerPersonaDid),
+            owner: ownAgentOwner(own, ownerName),
             ...(own.state === 'revoked' ? { revoked: true as const } : {}),
           },
         }

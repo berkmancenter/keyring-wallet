@@ -105,3 +105,22 @@ export const SPECIAL_VIEWS = {
   keyChanged: () =>
     viewOf(agentRecord({ keyChanged: true }), { now: FIXTURE_NOW, names: fixtureNames, ownerName: 'Ada' }) as AgentView,
 }
+
+/**
+ * Community labels that are not a name by the mention report's `names` rule (`isDrawableName`), so Keyring sends no
+ * `roomName` for them (room-offer 1.1, WO-67): the plugin names the room in its report by that value, and the report
+ * would be refused as `room`. Written with escapes, so no invisible character sits in this file.
+ */
+export const NOT_DRAWABLE_ROOM_NAMES: readonly (readonly [string, string])[] = [
+  ['a leading space', ' Book club'],
+  ['a trailing space', 'Book club '],
+  ['a tab', 'Book\tclub'],
+  ['a newline', 'Book\nclub'],
+  ['U+200E (left-to-right mark)', 'Book\u200eclub'],
+  ['U+2028 (line separator)', 'Book\u2028club'],
+  ['a leading U+FEFF', '\ufeffBook club'],
+  ['201 code points', '\u{1f33b}'.repeat(201)],
+]
+
+/** The longest community label that is a name by the mention report's `names` rule: 200 code points. */
+export const LONGEST_ROOM_NAME = '\u{1f33b}'.repeat(200)

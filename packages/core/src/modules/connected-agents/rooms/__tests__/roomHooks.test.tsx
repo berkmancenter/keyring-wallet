@@ -220,6 +220,8 @@ describe('useAddAgentToRoom', () => {
           host: 'did:web:host.example',
           communityDid: 'did:web:community.example',
           name: 'Book club',
+          // Which label `name` is: only a community label is offered to the agent as roomName (room-offer 1.1).
+          nameFrom: 'community',
         },
         actingAs: PERSONA,
       },

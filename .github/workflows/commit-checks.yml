@@ -37,7 +37,9 @@ jobs:
           # squash's message begins with a git commit header word and a space (#1254: a wrapped body line beginning
           # "committer to be GitHub ..."; the queue then removed the pull request every time). The squash is composed
           # from the pull request's title and its commits' messages, so each is read here, where rewording is cheap.
-          # Only "committer" is measured; the other six are the same header position, refused as a precaution.
+          # Only "committer" is measured, and only in the queue's squash; the other six are the same header position,
+          # refused as a precaution. The merge button's squash is not evidence either way: 80fc12997 on main (#661) has
+          # a body line beginning "parent" and is verified.
           # Exactly as git writes a header: lower case, at the start of the line, followed by a space. So
           # "Author: x", "Author x" and "the committer is" all pass.
           HEADER_WORD='^(tree|parent|author|committer|gpgsig|encoding|mergetag) '
@@ -108,8 +110,11 @@ jobs:
             fi
 
             # Lines of a message a person wrote that must not reach the branch. A commit GitHub made (committer
-            # web-flow) is left out: a squash it composed earlier is already on the branch as it is, and a pull request
-            # that carries the branch on (feat/agent-connect into main) cannot reword it.
+            # web-flow) is left out, as it is for the sign-off-last rule: the pull request that carries it cannot reword
+            # it. That includes one GitHub made from words a person typed (a web edit, a committed suggestion, a
+            # conflict resolved on the web). Measured 2026-11-30: of the 155 such commits between main and
+            # feat/agent-connect, none has either kind of line. Should one have a header-word line, the queue's squash
+            # fails the verified check on merge_group and the pull request leaves the queue: nothing reaches the branch.
             if [ "$committer_login" != "web-flow" ]; then
               # git's conflict block, wherever it sits: before the sign-off the rule above does not see it.
               while IFS= read -r hit; do
