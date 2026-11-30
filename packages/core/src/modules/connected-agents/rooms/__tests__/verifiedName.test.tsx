@@ -118,6 +118,33 @@ describe("a verified agent's name (DLG-N)", () => {
     expect(nameLine(identity)).toHaveTextContent(/ConnectedAgents\.VerifiedName$/)
   })
 
+  it('the sheet draws the name as domain/@name; the identity keeps the whole https:// claim', async () => {
+    const world = nameWorld(WEBVH)
+    const port: MemberDelegationPort = {
+      memberDelegation: async () => ({
+        profileBody: { title: 'Notes', [DELEGATION_MEMBER]: pairFor(WEBVH) },
+        roomListsDelegation: true,
+      }),
+      verifyVdc: byIssuer,
+      verifiedName: verifiedAgentNameOf(world.agent, world.fetchImpl),
+    }
+    const identity = await identityOf(port, WEBVH)
+    // control: the value that is matched, compared or copied still carries the scheme.
+    expect(identity).toMatchObject({ verifiedName: 'https://agents.example.org/@notes' })
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const translated = require('react-i18next') as { useTranslation: () => unknown }
+    const mocked = translated.useTranslation
+    const t = (key: string, options?: { name?: string }) => (options?.name ? `${key}:name=${options.name}` : key)
+    translated.useTranslation = () => ({ t, i18n: { language: 'en', t } })
+    try {
+      const line = nameLine(identity)
+      expect(line).toHaveTextContent(/ConnectedAgents\.VerifiedName:name=agents\.example\.org\/@notes$/)
+      expect(line).not.toHaveTextContent(/https:/)
+    } finally {
+      translated.useTranslation = mocked
+    }
+  })
+
   it('control: one whose name doesn\'t lead back to it shows "No verified name"', async () => {
     const world = nameWorld('did:webvh:QmSomeoneElse:agents.example.org:other')
     const port: MemberDelegationPort = {
