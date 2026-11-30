@@ -34,16 +34,73 @@ const FR = (fr as unknown as { ConnectedAgents: Strings }).ConnectedAgents
 const PT = (ptBr as unknown as { ConnectedAgents: Strings }).ConnectedAgents
 const placeholders = (text: string) => (text.match(/{{\s*\w+\s*}}/g) ?? []).map((p) => p.replace(/\s/g, '')).sort()
 
+/**
+ * A locale's own plural forms beside en's: `_many`, for a plural en has (its `_other`), in a locale whose CLDR rules
+ * have that category. English has only `one` and `other`, so it never carries one; fr and pt need it for whole
+ * millions, or i18next falls back to the English line.
+ */
+const ownPluralForms = (strings: Strings, locale: string) =>
+  Object.keys(strings).filter(
+    (key) =>
+      key.endsWith('_many') &&
+      `${key.slice(0, -5)}_other` in EN &&
+      new Intl.PluralRules(locale).resolvedOptions().pluralCategories.includes('many')
+  )
+
 describe('ConnectedAgents words', () => {
-  it('has every key in fr and pt-br, with the same placeholders, and nothing else', () => {
+  it('has every key in fr and pt-br, with the same placeholders, and nothing else but their own plural forms', () => {
     expect(Object.keys(EN).length).toBeGreaterThan(90)
-    for (const other of [FR, PT]) {
-      expect(Object.keys(other).sort()).toEqual(Object.keys(EN).sort())
+    for (const [locale, other] of [
+      ['fr', FR],
+      ['pt-BR', PT],
+    ] as const) {
+      const own = ownPluralForms(other, locale)
+      expect(
+        Object.keys(other)
+          .filter((key) => !own.includes(key))
+          .sort()
+      ).toEqual(Object.keys(EN).sort())
       for (const key of Object.keys(EN)) {
         expect([key, placeholders(other[key])]).toEqual([key, placeholders(EN[key])])
         expect(other[key].trim()).not.toBe('')
       }
+      for (const key of own) {
+        expect([key, placeholders(other[key])]).toEqual([key, placeholders(EN[`${key.slice(0, -5)}_other`])])
+        expect(other[key].trim()).not.toBe('')
+      }
     }
+  })
+
+  // control: a _many form is the locale's own only where its rules have `many`; English, which has none, may not.
+  it('control: takes a _many form as its own in fr and pt-BR, never in en', () => {
+    const many = { MentionedYouIn_many: EN.MentionedYouIn_other }
+    expect(ownPluralForms(many, 'fr')).toEqual(['MentionedYouIn_many'])
+    expect(ownPluralForms(many, 'pt-BR')).toEqual(['MentionedYouIn_many'])
+    expect(ownPluralForms(many, 'en')).toEqual([])
+    expect(ownPluralForms({ Nothing_many: 'x' }, 'fr')).toEqual([])
+  })
+
+  /**
+   * The plurals with a {{count}} that a fr or pt-BR `_many` lacks or that differs from the locale's own `_other` (whole
+   * millions are `many` there; without the key i18next falls back to the English line).
+   */
+  const missingMany = (strings: Strings) =>
+    Object.keys(EN)
+      .filter((key) => key.endsWith('_other') && placeholders(EN[key]).includes('{{count}}'))
+      .map((key) => key.slice(0, -6))
+      .filter((base) => strings[`${base}_many`] !== strings[`${base}_other`])
+
+  it('gives every count plural a _many in fr and pt-br, with the words of its _other', () => {
+    expect(missingMany(FR)).toEqual([])
+    expect(missingMany(PT)).toEqual([])
+  })
+
+  // control: the check finds a dropped _many, and one whose words differ from the _other.
+  it('control: finds a count plural without its _many, or with other words', () => {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { FailLocked_many: _dropped, ...withoutOne } = FR
+    expect(missingMany(withoutOne)).toEqual(['FailLocked'])
+    expect(missingMany({ ...PT, MemoryCount_many: PT.MemoryCount_one })).toEqual(['MemoryCount'])
   })
 
   // The plan's §6 is the source: a string it quotes is settled, one it does not is a proposal (or a no-room cut of a
@@ -190,6 +247,9 @@ describe('ConnectedAgents words', () => {
       // like agentConnectFlag, with no words.
       'index.ts -> agentConnectBuild',
       'index.ts -> agentConnectFlag',
+      // P1's rooms switch (agentRoomsFlag.ts), exported for the Developer screen's "Agents in rooms (P1)" row (B3-Z):
+      // a switch, like agentConnectFlag, with no words.
+      'index.ts -> agentRoomsFlag',
       'index.ts -> hcp/hcpFlag',
       // T1's add flow (backlog 3, Section B): fb's room hooks in, the views out; mounted by RoomInfo behind the switch.
       'modules/rooms/components/AddAgentFlow.tsx -> rooms/hooks',
