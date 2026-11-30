@@ -119,6 +119,7 @@ export enum Screens {
   HcpConnect = 'Connect an agent (HCP)',
   HcpNewMemory = 'New memory (HCP)',
   HcpWhatItSaw = 'What it saw (HCP)',
+  HcpAgentDetails = 'Agent details (HCP)',
   AgentMemories = 'Your memories',
   // An agent's chat (§7.9), in Messages and in My Agent.
   AgentChat = 'Agent chat',
@@ -244,6 +245,8 @@ export type MyAgentStackParams = {
   [Screens.HcpNewMemory]: { id: string; name: string }
   // What the HCP agent named read, and what happened to its grant (HCP switch on only).
   [Screens.HcpWhatItSaw]: { id: string; name: string }
+  // An HCP connection's details (HCP on only): `connectionId` is the record's id, the client's VID.
+  [Screens.HcpAgentDetails]: { connectionId: string; name: string }
   [Screens.AgentMemories]: { agentId?: string } | undefined
   [Screens.AgentChat]: { agentId: string; name: string }
 } & RoomScreenParams

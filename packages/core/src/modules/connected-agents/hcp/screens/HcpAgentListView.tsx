@@ -47,8 +47,8 @@ const styles = StyleSheet.create({
   bar: { padding: 16, borderTopWidth: 1, borderTopColor: '#E7E7E9' },
 })
 
-/** Green while connected, grey once ended (the base chip's tones, canvas note o1, item 7). */
-const CHIP_TONE: Record<HcpStatus['key'], { bg: string; fg: string }> = {
+/** Green while connected, grey once ended (the base chip's tones, canvas note o1, item 7). The details use it too. */
+export const HCP_CHIP_TONE: Record<HcpStatus['key'], { bg: string; fg: string }> = {
   StatusConnectedUntil: { bg: AGENT_COLORS.okBg, fg: AGENT_COLORS.okText },
   StatusExpired: { bg: AGENT_COLORS.quietBg, fg: AGENT_COLORS.quietText },
   StatusRevoked: { bg: AGENT_COLORS.quietBg, fg: AGENT_COLORS.quietText },
@@ -104,7 +104,7 @@ const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
           {connections.map((c) => {
             const status = hcpStatus(c, now)
             const words = statusWords(status)
-            const tone = CHIP_TONE[status.key]
+            const tone = HCP_CHIP_TONE[status.key]
             const canRevoke = status.key === 'StatusConnectedUntil' && onRevoke !== undefined
             const sawWord = hcpWhatItSawText({ key: 'WhatItSawTitle', params: { name: c.name } }, lang)
             return (

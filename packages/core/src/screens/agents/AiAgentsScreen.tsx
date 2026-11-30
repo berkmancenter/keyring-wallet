@@ -9,8 +9,8 @@
  *
  * With HCP on (`isHcpEnabled()`, read once when the screen mounts), this screen draws the HCP list instead
  * (`HcpAgentListView` over `useHcpConnections()`; backlog 2 R1, "Decided here"; backlog 4 part 5): its Connect opens the
- * scanner, and the link read goes to `HcpConnect`. One screen never shows both lists or two Connect buttons. With HCP
- * off the base list is drawn exactly as before, and no HCP hook is called.
+ * scanner, and the link read goes to `HcpConnect`; a tap on a card opens `HcpAgentDetails`. One screen never shows
+ * both lists or two Connect buttons. With HCP off the base list is drawn exactly as before, and no HCP hook is called.
  */
 import type { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
@@ -174,9 +174,9 @@ const HcpNoticePoll: React.FC<{ id: string; onChange: () => void }> = ({ id, onC
  * - Connect opens the scanner (`ConnectScanView`, with the camera and "Paste the link instead") in a sheet; the link it
  *   reads goes to `HcpConnect`, which checks that it is an HCP connect link.
  * - Revoke opens `HcpRevokeSheet` over `useHcpActions().revoke`, so the demo's revoke can be driven from the list.
- * - "What <name> saw" on each card opens `HcpWhatItSaw`: what the agent read, and whether it was told of a revoke.
- * - A tap on a card opens the agent's new memory (`HcpNewMemory`). Provisional: the design opens it from the agent's
- *   details, which the HCP lane does not have yet (see `HcpNewMemoryScreen.tsx`).
+ * - "What it saw" on each card (frame 52) opens `HcpWhatItSaw`: what the agent read, and whether it was told of a
+ *   revoke.
+ * - A tap on a card opens its details (`HcpAgentDetails`; #1235's HCP-DET), where New memory and "Answers on" are.
  * - The listing is read again on each return to this screen, and after each revoke. While the list is open, each
  *   revoked connection's notice is polled (`HcpNoticePoll`), so its line moves from "Telling…" to "was told at <time>".
  */
@@ -218,7 +218,7 @@ const HcpAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
         formatTime={(iso) => formatAgentTime(Date.parse(iso))}
         onOpen={(id) => {
           const connection = connections.find((c) => c.id === id)
-          if (connection) navigation.navigate(Screens.HcpNewMemory, { id, name: connection.name })
+          if (connection) navigation.navigate(Screens.HcpAgentDetails, { connectionId: id, name: connection.name })
         }}
         onRevoke={(id) => setRevoking(id)}
         onWhatItSaw={(id) => {
