@@ -8,7 +8,7 @@ import {
   DidCommProofRole,
   DidCommProofState,
   DidCommAttachment,
-  DidCommAttachmentData
+  DidCommAttachmentData,
 } from '@credo-ts/didcomm'
 import mockRNCNetInfo from '@react-native-community/netinfo/jest/netinfo-mock'
 import { useNavigation } from '@react-navigation/native'
@@ -281,8 +281,50 @@ describe('ProofChangeCredential Screen', () => {
         timeTravel(1000)
       })
 
-      const firstCred = tree.getByTestId(testIdWithKey(`select:${credentialId}`))
+      // findBy, not getBy: the row exists only once the credentials have loaded, and until then the screen shows
+      // RecordLoading. The waitFor above returns at once (its callback never throws), so it waits for nothing.
+      const firstCred = await tree.findByTestId(testIdWithKey(`select:${credentialId}`))
       expect(firstCred).not.toBeNull()
+      fireEvent(firstCred, 'press')
+      expect(navigation.goBack).toBeCalledTimes(1)
+      expect(onCredChange).toBeCalledTimes(1)
+    })
+
+    test('a slow credential load: the row is selected once it has loaded, not looked for while RecordLoading shows', async () => {
+      const { agent } = useAgent()
+
+      // @ts-expect-error this method will be replaced with a mock which does have this method
+      agent?.modules.didcomm.proofs.getFormatData.mockResolvedValue(testProofFormatData)
+
+      // The credentials arrive 300 ms late, as a loaded CI runner can make them: the flake this guards against.
+      // @ts-expect-error this method will be replaced with a mock which does have this method
+      agent?.modules.didcomm.proofs.getCredentialsForRequest.mockImplementation(
+        () => new Promise((resolve) => setTimeout(() => resolve(testRetrievedCredentials2), 300))
+      )
+
+      const navigation = useNavigation()
+      const onCredChange = jest.fn()
+      const tree = render(
+        <BasicAppContext>
+          <ProofChangeCredential
+            navigation={navigation as any}
+            route={
+              {
+                params: {
+                  proofId: testProofRequest.id,
+                  selectedCred: credentialId,
+                  altCredentials: [credentialId, credentialId2],
+                  onCredChange,
+                },
+              } as any
+            }
+          />
+        </BasicAppContext>
+      )
+
+      // Still loading at first: the row is not there yet.
+      expect(tree.queryByTestId(testIdWithKey(`select:${credentialId}`))).toBeNull()
+      const firstCred = await tree.findByTestId(testIdWithKey(`select:${credentialId}`))
       fireEvent(firstCred, 'press')
       expect(navigation.goBack).toBeCalledTimes(1)
       expect(onCredChange).toBeCalledTimes(1)
