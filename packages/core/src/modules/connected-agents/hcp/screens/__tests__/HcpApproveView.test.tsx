@@ -230,6 +230,38 @@ describe('HcpApproveView', () => {
     })
   })
 
+  describe("every line's icon is decoration, hidden from screen readers on both platforms", () => {
+    const LINES = ['HcpApproveRow', 'HcpApprovePurposeAllowed', 'HcpApproveNotSignIn']
+    const view: HcpApprovalView = {
+      ...HCP_APPROVAL_VIEW,
+      purposesAllowed: { key: 'ApproveAllowsPurposes', params: { name: 'Notes helper' }, rows: ['For research.'] },
+    }
+
+    it('hides the icon of every row, purpose and the "not signing in" line (iOS and Android)', () => {
+      const { tree } = approve({ view })
+      const lines = LINES.flatMap((key) => tree.getAllByTestId(id(key)))
+      expect(lines).toHaveLength(HCP_APPROVAL_VIEW.rows.length + 2)
+      for (const line of lines) {
+        const icon = line.findByType(Icon)
+        expect(icon.props.accessibilityElementsHidden).toBe(true)
+        expect(icon.props.importantForAccessibility).toBe('no-hide-descendants')
+      }
+    })
+
+    // control: only the icon is hidden; each line itself is one accessible element whose words are found.
+    it('control: each line stays accessible, and its words are found', () => {
+      const { tree } = approve({ view })
+      for (const key of LINES) {
+        for (const line of tree.getAllByTestId(id(key))) {
+          expect(line.props.accessible).toBe(true)
+          expect(line.props.importantForAccessibility).toBeUndefined()
+        }
+      }
+      expect(tree.getByText('For research.')).toBeTruthy()
+      expect(tree.getByText(en('ApproveNotSignIn'))).toBeTruthy()
+    })
+  })
+
   describe('the purposes approving allows, when the request named none', () => {
     const allows = {
       key: 'ApproveAllowsPurposes' as const,
@@ -248,6 +280,19 @@ describe('HcpApproveView', () => {
       ])
       expect(tree.getAllByTestId(id('HcpApproveRow'))).toHaveLength(HCP_APPROVAL_VIEW.rows.length)
       expect(tree.getByTestId(id('HcpApproveNotSignIn'))).toBeTruthy()
+    })
+
+    it('draws it after the rows and before Keyring\'s "not signing in" line, the warning and Approve', () => {
+      const { tree } = approve({ view: { ...HCP_APPROVAL_VIEW, purposesAllowed: allows } })
+      expect(textsOf(tree.toJSON())).toEqual([
+        en('ApproveTitle', { name: 'Notes helper' }),
+        ...HCP_APPROVAL_VIEW.rows,
+        en('ApproveAllowsPurposes', { name: 'Notes helper' }),
+        ...allows.rows,
+        en('ApproveNotSignIn'),
+        en('ApproveOwnTerminal'),
+        en('Approve'),
+      ])
     })
 
     // control: a request that names its purpose has no such block, and none of its words.

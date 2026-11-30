@@ -20,9 +20,11 @@ const styles = StyleSheet.create({
   card: { backgroundColor: '#FFFFFF', borderRadius: 12, borderWidth: 1, borderColor: '#D9D9DE', paddingHorizontal: 14 },
   row: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', paddingVertical: 12 },
   rule: { borderTopWidth: 1, borderTopColor: '#E7E7E9' },
-  own: { paddingHorizontal: 14 },
+  // The card's padding and its 1px border, so this line's icon and text sit under the card rows'.
+  own: { paddingHorizontal: 15 },
+  words: { fontFamily: 'SourceSans3-Regular', fontSize: 17, lineHeight: 23, color: AGENT_COLORS.text },
+  text: { flex: 1 },
   lead: { paddingTop: 12, paddingBottom: 4 },
-  text: { flex: 1, fontFamily: 'SourceSans3-Regular', fontSize: 17, lineHeight: 23, color: AGENT_COLORS.text },
   bar: { padding: 16, borderTopWidth: 1, borderTopColor: '#E7E7E9' },
 })
 
@@ -121,7 +123,7 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({ name, view, busy, confi
                 testID={testIdWithKey('HcpApproveRow')}
               >
                 <RowIcon name={iconOf(view.rowKinds[i])} />
-                <ThemedText style={styles.text}>{row}</ThemedText>
+                <ThemedText style={[styles.words, styles.text]}>{row}</ThemedText>
               </View>
             ))}
           </View>
@@ -129,9 +131,7 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({ name, view, busy, confi
         {view.purposesAllowed && (
           // The request named no purpose: what approving allows, by the `choose: true` effects' own summaries.
           <View style={styles.card} testID={testIdWithKey('HcpApprovePurposesAllowed')}>
-            <ThemedText style={[styles.text, styles.lead]}>
-              {hcp(view.purposesAllowed.key, view.purposesAllowed.params)}
-            </ThemedText>
+            <ThemedText style={[styles.words, styles.lead]}>{hcp(view.purposesAllowed.key, { name })}</ThemedText>
             {view.purposesAllowed.rows.map((row, i) => (
               <View
                 key={i}
@@ -140,7 +140,7 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({ name, view, busy, confi
                 testID={testIdWithKey('HcpApprovePurposeAllowed')}
               >
                 <RowIcon name={HCP_ROW_ICONS.hcpPurpose} />
-                <ThemedText style={styles.text}>{row}</ThemedText>
+                <ThemedText style={[styles.words, styles.text]}>{row}</ThemedText>
               </View>
             ))}
           </View>
@@ -148,7 +148,7 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({ name, view, busy, confi
         {/* Keyring's own line, outside the VTA's rows: on every consent, whatever rows arrive (none included). */}
         <View style={[styles.row, styles.own]} accessible testID={testIdWithKey('HcpApproveNotSignIn')}>
           <RowIcon name={NOT_SIGN_IN_ICON} />
-          <ThemedText style={styles.text}>{hcp(view.notSignIn.key)}</ThemedText>
+          <ThemedText style={[styles.words, styles.text]}>{hcp(view.notSignIn.key)}</ThemedText>
         </View>
         <ConnectNotice tone="warn" text={hcp(view.warning.key)} />
       </ScrollView>
