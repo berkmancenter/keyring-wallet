@@ -143,7 +143,8 @@ This answers the question about them. Both are drafts and both conflict with `fe
 Our lanes are in them:
 
 - `packages/core/src/modules/connected-agents/pairing.ts`, `packages/core/src/modules/trust-tasks/module/VtaClient.ts`,
-  `packages/core/src/modules/connected-agents/carriage.ts`, and their fakes;
+  `packages/core/src/modules/connected-agents/carriage.ts` (and `packages/trust-tasks/src/carriage.ts`, the other
+  file of that name), and their fakes;
 - `packages/core/src/modules/connected-agents/ConnectedAgentsProvider.tsx`;
 - the ConnectFailure screen (`packages/core/src/modules/connected-agents/screens/ConnectFailureView.tsx` and its
   screen);
