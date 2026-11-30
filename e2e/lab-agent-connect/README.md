@@ -2,7 +2,7 @@
 
 An on-demand run of agent connect on the lab (plan [§7.12, §7.17 and §8.2](../../docs/plans/agent-connect-plan.md)):
 ref-25's lab VTA and mediator, started from pinned prebuilt binaries, and the lab's own Android emulator, with the
-leg's steps run on them. One command, one lock, no Farm.
+leg's steps run on them. One command, one lock, no Farm, unless its target names a Farm runner (below, "The target").
 
 ```sh
 DRY=1 node e2e/lab-agent-connect/run.mjs     # print every step, with its commands and environment; run none
@@ -41,8 +41,61 @@ Test build on the emulator.
 | leg | `companion` | the dated run companion in the run directory (`LAB_COMPANION_DIR` to write it beside the plan), written from the walk's rows (below) |
 | down | `emulator-down`, `vta-down`, `mediator-down` | always, in reverse, even after a failure or a stop (only `LAB_KEEP=1` on a run that was not stopped skips them) |
 
-A run writes `run.json` (every step's outcome: `ok`, `skipped: <why>` or `failed: <why>`) and `lab.log` (every
-command and its output) to `<LAB_HOME>/runs/<UTC time>/`. It exits 0 only when no step failed.
+A run writes `run.json` (the target, every step's outcome: `ok`, `skipped: <why>` or `failed: <why>`) and `lab.log`
+(every command and its output) to `<LAB_HOME>/runs/<UTC time>/`. It exits 0 only when no step failed.
+
+This is the local target's order. A farm target changes it as "The target" says.
+
+## The target
+
+Where the walk runs is **one setting in [`lab.config.json`](./lab.config.json), `target`**:
+
+- `"target": "local"`, the default (an absent `target` is the same): Keyring's local lab, everything above, unchanged.
+- `"target": { "farm": "<runner>" }`: a named Farm runner, described in the same file under `farm.runners` (a runner
+  name is lowercase letters, digits and hyphens, such as a runner's slug).
+
+```json
+"target": { "farm": "<runner>" },
+"farm": {
+  "vtaFloor": "0.84.0",
+  "runners": {
+    "<runner>": {
+      "vtaUrl": "https://<the runner's VTA host>",
+      "vtaDid": "did:webvh:<the runner's VTA DID>",
+      "communityDid": "did:webvh:<community C's VTC DID>",
+      "communityUrl": "https://<community C's VTC host>",
+      "writesApproved": "<who approved this run's writes on the runner, and when>"
+    }
+  }
+}
+```
+
+**There is no default runner.** A farm target that names no runner, or names one `farm.runners` does not describe,
+refuses to start (the `config` check, before anything runs, DRY=1 included). The committed file has no runner in it:
+Farm runner identities stay out of the repo (`e2e/gate/README.md`, "What stays out of the repo"), so the entry is
+added in the checkout that runs it and not committed.
+
+**A farm run needs the approval of Keyring's plan owner first.** It writes on the runner: the grant for the phone's
+link key (made by the runner's operator) and the agent's entry the phone makes at Approve. Get the plan owner's approval
+of those writes before the run, and record it in the runner's `writesApproved`: a runner entry without it is refused.
+
+On a farm target the run:
+
+1. **starts no local VTA or mediator**: no `pin-vta`, `pin-mediator`, `ref25-packages`, `mediator-up`, `vta-up` or their
+   down steps, and no ports reversed to the emulator; `python3` and Redis are not needed;
+2. **reads the runner's versions first** (`farm-vtc-version`, `farm-vta-version`: `curl` of community C's VTC
+   `/health` and the runner's VTA `/health`), records them in `run.json` and the run companion, and **stops before
+   pairing when the VTA is below `farm.vtaFloor` (0.84.0)**, or when its version cannot be read;
+3. **points the walk at that runner's VTA and community C**: the link and the pairing use the runner's VTA DID; the
+   phone reaches it at its own https hosts, so `LAB_VTA_PUBLIC_URL` and `LAB_MEDIATOR_PUBLIC_URL` are not needed. The
+   link's grant is the runner operator's, by hand: the log names the phone's temporary key, the operator grants it,
+   then creates the `granted` file the log names (the link waits 20 minutes for it). The phone's persona comes from
+   community C, joined beforehand as on any phone. The P1 hook is the local lab community's, so it is skipped;
+4. **still uses its own emulator and AVD** (`AgentConnect_Lab_API_33` on `emulator-5590`), never the e2e gate's phone
+   or AVD, and **still takes its one-heavy-run lock**, the same as the local target;
+5. **still keeps the hard line**: nothing skips or pre-fills the pairing number or skips the biometric.
+
+`DRY=1` prints the chosen target and every step, and contacts nothing, the runner included.
 
 ## The pinned binaries
 
@@ -225,7 +278,9 @@ while any emulator runs. The run says so as its last line. A stop on a `LAB_KEEP
 The run reads no gate env file and runs no `pnm`, `pnm-locked`, `cnm` or Farm health script. Before anything starts, and
 again before each step, every command's arguments and environment are checked for a Farm host (`ic3.dev`,
 `firstperson.dev`) and for the
-gate's Farm variables (`GATE_ENV`, `RUNNER_MAIN_*`, `C_DID`, `HV_C_*`); a match refuses the step. The lab's VTA, mediator
+gate's Farm variables (`GATE_ENV`, `RUNNER_MAIN_*`, `C_DID`, `HV_C_*`); a match refuses the step. On a farm target
+the named runner's own hosts (those in its `vtaUrl`, `vtaDid`, `communityUrl` and `communityDid`) are the one
+exception; every other Farm host, the Farm tools and the gate's variables stay refused. The lab's VTA, mediator
 and Redis listen on loopback, on ports of their own (8171, 7071, 6393), with their state under the lab home, apart from
 ref-25's default lab (`~/vti-stack/agent-connect-lab`, ports 8161, 7061, 6391).
 
@@ -237,10 +292,11 @@ ref-25's default lab (`~/vti-stack/agent-connect-lab`, ports 8161, 7061, 6391).
 | `lib/sequence.mjs` | The order a run takes its steps in, and what a stop does: the teardown, then the release |
 | `lab.config.json` | The pins and the fixed settings: the one config file |
 | `lib/config.mjs` | The config read and checked, and the run's settings (pure) |
+| `lib/target.mjs` | The target: local or a named Farm runner, the runner's entry, the VTA version floor (pure) |
 | `lib/guards.mjs` | The lab's own emulator, no Farm, public URLs (pure) |
 | `lib/lock.mjs` | The busy file or the gate's run lock, and the gate's `mac_busy` rule: the rules (pure) and taking them (effects injected) |
 | `lib/pins.mjs` | What is on disk against the pins (pure) |
-| `lib/plan.mjs` | The steps as data, and how a DRY run prints them (pure) |
+| `lib/plan.mjs` | The steps as data, for either target, and how a DRY run prints them (pure) |
 | `lib/leg.mjs` | The leg's steps: the pairing's inputs, the drivers' environment, the result lines (pure) |
 | `lib/legRun.mjs` | The effects the leg's steps name: the plugin checkout, the link with its grant, the companion, the P1 hook |
 | `lib/pairOutput.mjs` | The plugin's terminal read as a person reads it, and the number rule (pure) |

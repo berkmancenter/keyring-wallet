@@ -2,8 +2,9 @@
 /**
  * The agent connect lab leg, on demand (agent-connect-plan §7.12, §7.17, §8.2): ref-25's lab VTA and mediator from the
  * pinned prebuilt binaries, the lab's own Android emulator, and the leg's steps on them, under one lock: the machine's
- * busy file where one is configured, else the gate's run lock. No Farm calls. README.md beside this file says how to
- * prepare a machine and what each step proves.
+ * busy file where one is configured, else the gate's run lock. No Farm calls, unless lab.config.json's `target` names a
+ * Farm runner: then no local VTA or mediator is started, and the walk runs against that runner's VTA and community C
+ * (lib/target.mjs). README.md beside this file says how to prepare a machine, pick the target, and what each step proves.
  *
  *   node e2e/lab-agent-connect/run.mjs [run]     the whole leg: checks, the lab up, the leg, the lab down
  *   node e2e/lab-agent-connect/run.mjs down      stop what an earlier run left up (LAB_KEEP=1)
