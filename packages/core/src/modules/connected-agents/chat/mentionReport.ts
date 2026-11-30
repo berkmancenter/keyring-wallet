@@ -8,8 +8,9 @@
  * vector (`connected-agents/vectors/mention-report.json`, which the plugin's RM4 test reads too):
  *
  * - `member` and `room`: the names to draw, as the room shows them. Each is 1 to {@link MENTION_REPORT_NAME_MAX}
- *   characters, with no white space at either end and no character that could start a second line or reorder the
- *   line ({@link isDrawableName}). They are inert text: never resolved, never a link, never a sender.
+ *   characters, with no white space at either end ({@link NAME_WHITE_SPACE}: the plugin's Rust `str::trim` set, not
+ *   JavaScript's `trim()`) and no character that could start a second line or reorder the line
+ *   ({@link isDrawableName}). They are inert text: never resolved, never a link, never a sender.
  * - `count`: a whole number from 1 to 2^53 - 1, the mentions the report covers, answered or not.
  * - `replied`: whether the fixed reply (§3.13) was sent for them.
  * - At 1.0 any other member is refused (`extraMember`): a report carries no words of the plugin's. At a higher minor
@@ -23,14 +24,16 @@
  * `ConnectedAgents.SentFixedReply`.
  *
  * **Kept** as keyed records, one per report (kind: the agent's record id, key: the envelope id), so a copy of one report
- * is stored once and the line survives a restart ({@link KeyedMentionReportStore}).
+ * is stored once and the line survives a restart ({@link KeyedMentionReportStore}). Only the newest
+ * {@link MENTION_REPORTS_KEPT} per agent are kept: the plugin promises one per author per room per hour, and nothing
+ * else holds an agent that sends more to that.
  *
  * @module connected-agents/chat/mentionReport
  */
 import type { Agent } from '@credo-ts/core'
 import type { TFunction } from 'i18next'
 
-import { listKeyed, putKeyed } from '../../trust-tasks/module/keyedRecords'
+import { deleteKeyed, listKeyed, putKeyed } from '../../trust-tasks/module/keyedRecords'
 
 /** The members a 1.0 report has, beside `version`, in the order the vector checks them. */
 const REPORT_MEMBERS = ['member', 'room', 'count', 'replied'] as const
@@ -62,10 +65,32 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /**
+ * The characters that count as white space at either end of a name: Unicode's White_Space property, the set Rust's
+ * `char::is_whitespace` and `str::trim` use on the plugin's side (measured with rustc 1.98.1: these 25 code points and
+ * no other). JavaScript's `trim()` is not used: it also strips U+FEFF and leaves U+0085, so a name could pass one side
+ * and be refused by the other. Both of those are forbidden anywhere as well ({@link FORBIDDEN_IN_NAME}), so neither
+ * side has to agree on whether they are white space. Inclusive ranges.
+ */
+export const NAME_WHITE_SPACE: readonly (readonly [number, number])[] = [
+  [0x0009, 0x000d],
+  [0x0020, 0x0020],
+  [0x0085, 0x0085],
+  [0x00a0, 0x00a0],
+  [0x1680, 0x1680],
+  [0x2000, 0x200a],
+  [0x2028, 0x2029],
+  [0x202f, 0x202f],
+  [0x205f, 0x205f],
+  [0x3000, 0x3000],
+]
+
+/**
  * The characters a name may not hold anywhere: the C0, DEL and C1 controls (a line break among them), U+061C, the
- * left-to-right and right-to-left marks, the line and paragraph separators, and the bidirectional embeddings,
- * overrides and isolates. Any of them could draw a line Keyring did not write, or reorder the one it did. Written as
- * code points, inclusive ranges, so no invisible character sits in this file.
+ * left-to-right and right-to-left marks, the line and paragraph separators, the bidirectional embeddings, overrides
+ * and isolates, and U+FEFF. All but the last could draw a line Keyring did not write, or reorder the one it did.
+ * U+FEFF (the zero-width no-break space) is white space to JavaScript's `trim()` and not to Rust's, so it is refused
+ * wherever it stands and both sides read it the same. Written as code points, inclusive ranges, so no invisible
+ * character sits in this file.
  */
 const FORBIDDEN_IN_NAME: readonly (readonly [number, number])[] = [
   [0x0000, 0x001f],
@@ -75,20 +100,25 @@ const FORBIDDEN_IN_NAME: readonly (readonly [number, number])[] = [
   [0x2028, 0x2029],
   [0x202a, 0x202e],
   [0x2066, 0x2069],
+  [0xfeff, 0xfeff],
 ]
 
-const forbiddenInName = (value: string) =>
-  [...value].some((ch) => {
-    const code = ch.codePointAt(0) as number
-    return FORBIDDEN_IN_NAME.some(([from, to]) => code >= from && code <= to)
-  })
+const inRanges = (ranges: readonly (readonly [number, number])[], ch: string) => {
+  const code = ch.codePointAt(0) as number
+  return ranges.some(([from, to]) => code >= from && code <= to)
+}
 
-/** A `member` or `room` Keyring may draw: see the module's rule. */
+/**
+ * A `member` or `room` Keyring may draw: see the module's rule. Its length is checked before anything else is done
+ * with it: a string of more than twice {@link MENTION_REPORT_NAME_MAX} UTF-16 units has more than that many code
+ * points whatever it holds, so an oversized name is refused without being read.
+ */
 export function isDrawableName(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length === 0) return false
-  if (value !== value.trim()) return false
-  if ([...value].length > MENTION_REPORT_NAME_MAX) return false
-  return !forbiddenInName(value)
+  if (typeof value !== 'string' || value.length === 0 || value.length > 2 * MENTION_REPORT_NAME_MAX) return false
+  const chars = [...value]
+  if (chars.length > MENTION_REPORT_NAME_MAX) return false
+  if (inRanges(NAME_WHITE_SPACE, chars[0]) || inRanges(NAME_WHITE_SPACE, chars[chars.length - 1])) return false
+  return !chars.some((ch) => inRanges(FORBIDDEN_IN_NAME, ch))
 }
 
 /** The payload's minor, when its version is of major 1. */
@@ -149,15 +179,29 @@ export interface MentionReportStore {
 
 const RECORD_TYPE = 'keyring/agent-mention-report'
 
+/** How many reports are kept per agent: the newest, by the time this phone took them. */
+export const MENTION_REPORTS_KEPT = 100
+
 const byTime = (a: ReceivedMentionReport, b: ReceivedMentionReport) =>
   Date.parse(a.at) - Date.parse(b.at) || (a.envelopeId < b.envelopeId ? -1 : a.envelopeId > b.envelopeId ? 1 : 0)
 
-/** The reports in the wallet's generic records (`keyedRecords`): kind the agent's record id, key the envelope id. */
+/** Of one agent's reports, those past the newest {@link MENTION_REPORTS_KEPT}: the ones to drop. */
+const pastTheCap = (reports: ReceivedMentionReport[]) =>
+  [...reports].sort(byTime).slice(0, Math.max(0, reports.length - MENTION_REPORTS_KEPT))
+
+/**
+ * The reports in the wallet's generic records (`keyedRecords`): kind the agent's record id, key the envelope id. Each
+ * add drops the agent's reports past the newest {@link MENTION_REPORTS_KEPT}. Two adds at once may both drop, safely:
+ * only a report past the cap is ever dropped, and a report past the cap never comes back within it (a report added
+ * above it pushes it further down; one dropped above it was past the cap, so it was further down still).
+ */
 export class KeyedMentionReportStore implements MentionReportStore {
   public constructor(private readonly agent: Agent) {}
 
-  public add(report: ReceivedMentionReport): Promise<void> {
-    return putKeyed(this.agent, RECORD_TYPE, report.agentId, report.envelopeId, { ...report })
+  public async add(report: ReceivedMentionReport): Promise<void> {
+    await putKeyed(this.agent, RECORD_TYPE, report.agentId, report.envelopeId, { ...report })
+    const kept = await listKeyed<ReceivedMentionReport>(this.agent, RECORD_TYPE, report.agentId)
+    for (const old of pastTheCap(kept)) await deleteKeyed(this.agent, RECORD_TYPE, report.agentId, old.envelopeId)
   }
 
   public async list(agentId: string): Promise<ReceivedMentionReport[]> {
@@ -165,12 +209,14 @@ export class KeyedMentionReportStore implements MentionReportStore {
   }
 }
 
-/** The reports in memory: for tests, and a service built with no store. */
+/** The reports in memory: for tests, and a service built with no store. The same cap as the keyed store. */
 export class MemoryMentionReportStore implements MentionReportStore {
   private readonly reports = new Map<string, ReceivedMentionReport>()
 
   public async add(report: ReceivedMentionReport): Promise<void> {
     this.reports.set(`${report.agentId} ${report.envelopeId}`, { ...report })
+    for (const old of pastTheCap(await this.list(report.agentId)))
+      this.reports.delete(`${old.agentId} ${old.envelopeId}`)
   }
 
   public async list(agentId: string): Promise<ReceivedMentionReport[]> {

@@ -34,12 +34,16 @@
  * **Differs from the brief's `AddToRoomResult`:** `offer` can also be `'refused'`, so a refused offer has its own
  * line (the work order: "map it to its own line, never a retry").
  *
- * **The keys (met, not covered by the brief):** the port's `keys` is #1174's `AgentAccessChange.keys` (the whole list
- * of key ids wanted, or `'none'`), which `vtaPorts` passes to `VtaClient.narrowOrWidenCapabilities` and so declares
- * `writesListedKeys`. "Already listed" and the read-back are #1174's `keyScopeListsExactly` (a set compare: the VTA
- * reads a listed scope back sorted). A port that does not say it writes them still answers `notApplied` before the
- * intent and before any write, so `act` and the capabilities are never widened with the keys left unrestricted. With
- * ruling 7's interim (no community states the setting) every real add is still refused at step 1.
+ * **The keys (WO-30, as #1174 describes):** the write carries `keys: [personaSigningKeyId(personaDid)]`, #1174's
+ * `AgentAccessChange.keys`, the WHOLE set of key ids wanted (never a delta), which `vtaPorts` passes to
+ * `VtaClient.narrowOrWidenCapabilities`: one `acl/update` 0.3 with `keys: { scope: 'listed', keys: [...] }`, beside
+ * the `act` widening and the capabilities. It is sent whenever the entry's keys are not already exactly that set, so
+ * an entry paired with keys `none` gains them on its first room; a second room of the same persona sends no keys. The
+ * read-back requires `keyScopeAllows(entry.keys, keyId)` AND an exact match (`keyScopeListsExactly`, a set compare:
+ * the VTA reads a listed scope back sorted), so a listed set naming the key beside another, `all`, or a malformed
+ * listed scope is `notApplied`. This replaces #1167's stop (a port that did not declare `writesListedKeys` answered
+ * `notApplied` before any write): every `AgentAccessPort` writes the keys now. With ruling 7's interim (no community
+ * states the setting) every real add is still refused at step 1.
  *
  * **Listed is not live (#1194):** an entry read back past its own `expiresAt` is `entryExpired` before the intent
  * (nothing written, no grant, no offer); the read-back and {@link settleRoomAdds} hold to the same rule.
@@ -57,7 +61,7 @@
  * @module connected-agents/rooms/addToRoom
  */
 import type { RoomSummary } from '../../rooms/types'
-import { keyScopeListsExactly } from '../../trust-tasks/module/VtaClient'
+import { keyScopeAllows, keyScopeListsExactly } from '../../trust-tasks/module/VtaClient'
 import type { ActionRecords } from '../actions'
 import { allowedBesideMemories, heldContexts } from '../actions'
 import type { AccessEntry, AgentAccessPort } from '../carriage'
@@ -202,8 +206,15 @@ function listedCapabilities(entry: AccessEntry): string[] | undefined {
   return undefined
 }
 
-/** Whether the entry's keys are listed as exactly `keyId` (#1174's {@link keyScopeListsExactly}, a set compare). */
-const keysListedAs = (entry: AccessEntry, keyId: string) => keyScopeListsExactly(entry.keys, [keyId])
+/**
+ * Whether the entry's keys are listed as exactly `keyId` (the brief's add rules: "keys as listed with exactly that
+ * persona's signing key"): #1174's {@link keyScopeAllows} lets the key through, and {@link keyScopeListsExactly} (a
+ * set compare) says nothing else is listed beside it. `keyScopeAllows` alone would pass `all` and a list naming
+ * another key too. The exact match is the binding check (it implies `keyScopeAllows`); the work order names both, and
+ * `keyScopeAllows` keeps the VTA's own reading of the scope in the condition should the exact compare ever change.
+ */
+const keysListedAs = (entry: AccessEntry, keyId: string) =>
+  keyScopeAllows(entry.keys, keyId) && keyScopeListsExactly(entry.keys, [keyId])
 
 /** Whether the entry's keys are listed with a key id other than `keyId`. */
 const listsAnotherKey = (entry: AccessEntry, keyId: string) =>
@@ -273,10 +284,8 @@ export async function addAgentToRoom(
   // An entry that has drifted already (a context the record does not allow, or a bound memory lost) is not widened:
   // nothing is written, and Restore shows the drift.
   if (!sameSet([...new Set([...held, personaContext])], expectedAct)) return fail('notApplied')
+  // The keys are written, as the whole set, unless the entry lists exactly the persona's signing key already.
   const keysNeeded = !keysListedAs(entry, keyId)
-  // A port that cannot write the listed keys (today's `VtaClient`) would widen `act` and the capabilities with the keys
-  // left as they are: nothing is written (review of fb-P1c).
-  if (keysNeeded && !ports.access.writesListedKeys) return fail('notApplied')
 
   // 3. The intent, then the write: only the members that change.
   const row: RoomAddIntent['room'] = {
