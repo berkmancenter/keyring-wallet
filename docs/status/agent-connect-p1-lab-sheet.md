@@ -20,9 +20,9 @@ the merged pull requests whose code the row exercises.
   plugin lane's P1 parts, RM1 to RM6 (backlog 3's brief, Section C), this sheet does not record.
 - **Room capabilities (Rule A):** an agent is given `room-present` only, never `room-open` (backlog 3's Section A
   ruling 1, Rule A, as `addToRoom.ts` in #1199, the re-created #1167, builds it: the add's write and read-back refuse
-  any room capability but `room-present`, and only an `open` room is offered, `tierNotSupported` otherwise). So an agent never holds
-  `rooms/keys/open` or `rooms/keys/seal`, and works only in `open` rooms, which the host serves in cleartext to a
-  presenter. The plan's §3.6 (step 2 adds `room-open`; `attributed` rooms through `open` and `seal`) and §3.3 still
+  any room capability but `room-present`, and only an `open` room is offered, `tierNotSupported` otherwise). So an
+  agent never holds `rooms/keys/open` or `rooms/keys/seal`, and works only in `open` rooms, which the host serves in
+  cleartext to a presenter. The plan's §3.6 (step 2 adds `room-open`; `attributed` rooms through `open` and `seal`) and §3.3 still
   say otherwise; this sheet follows Rule A, and L1 to L4, L13 and L14 expect it.
 
 "Acceptance rows" are each clause of §7.17's step text and acceptance, plus each row of the Overview's "How we'll
@@ -242,7 +242,7 @@ Each row has the same fields. "Merged" lists only pull requests merged into `fea
   (`vta/memory/put:contextForbidden`, `get`, `list`); the plugin's report to the owner of a `contexts` that differs
   from the entry (§3.6 step 5).
 - **Merged:** #1034 (0.1(p)(3) by chat text, measured), #1155 (the offer carries `contexts`).
-- **Missing:** plugin RM1 to RM3, no pull request.
+- **Missing:** plugin RM1 to RM3.
 - **Status:** Not run.
 
 ### L6. The owner's mention, and the full handle only
