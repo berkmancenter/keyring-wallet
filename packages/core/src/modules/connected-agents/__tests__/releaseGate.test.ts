@@ -1413,16 +1413,20 @@ function bareSpecifier(
 }
 
 /**
- * How a file brings in another module, other than a relative named or default import (which `relativeImports` reads):
- * a namespace (`import * as x`, `export * as x`, `import x = require('…')`, `import('…')`, `require('…')`), a re-export (`export { a } from`,
- * `export * from`), or a named or default import through a specifier that is not relative. Type-only forms are left
- * out: they send nothing.
+ * How a file brings in another module: a namespace (`import * as x`, `export * as x`, `import x = require('…')`,
+ * `import('…')`, `require('…')`), a re-export (`export { a } from`, `export * from`), an import for its side effects
+ * only (`import './x'`, which runs the whole module), a named or default import, or an import at run time by a
+ * computed path (`import(name)`, `` require(`../${name}`) ``), which has no specifier to read. A relative named or
+ * default import is listed so that one resolving to no file is seen; what it sends is `relativeImports`'. Type-only
+ * forms are left out: they send nothing.
  */
-type ModuleUse = { spec: string } & (
-  | { kind: 'namespace'; local: string; verb: 'imports' | 're-exports' }
-  | { kind: 'all' }
-  | { kind: 'named'; local: string; name: string; verb: 'imports' | 're-exports' }
-)
+type ModuleUse =
+  | ({ spec: string } & (
+      | { kind: 'namespace'; local: string; verb: 'imports' | 're-exports' }
+      | { kind: 'all'; verb: 'imports' | 're-exports' }
+      | { kind: 'named'; local: string; name: string; verb: 'imports' | 're-exports' }
+    ))
+  | { kind: 'computed'; local: string }
 
 function moduleUses(file: SourceFile): ModuleUse[] {
   const uses: ModuleUse[] = []
@@ -1431,15 +1435,18 @@ function moduleUses(file: SourceFile): ModuleUse[] {
     if (
       ts.isImportEqualsDeclaration(statement) &&
       !statement.isTypeOnly &&
-      ts.isExternalModuleReference(statement.moduleReference) &&
-      ts.isStringLiteral(statement.moduleReference.expression)
-    )
-      uses.push({
-        spec: statement.moduleReference.expression.text,
-        kind: 'namespace',
-        local: statement.name.text,
-        verb: 'imports',
-      })
+      ts.isExternalModuleReference(statement.moduleReference)
+    ) {
+      const reference = statement.moduleReference.expression
+      uses.push(
+        ts.isStringLiteralLike(reference)
+          ? { spec: reference.text, kind: 'namespace', local: statement.name.text, verb: 'imports' }
+          : { kind: 'computed', local: statement.name.text }
+      )
+    }
+    // `import './x'`: no binding, but the module runs, so the whole of it is reached.
+    if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier) && !statement.importClause)
+      uses.push({ spec: statement.moduleSpecifier.text, kind: 'all', verb: 'imports' })
     if (
       ts.isImportDeclaration(statement) &&
       ts.isStringLiteral(statement.moduleSpecifier) &&
@@ -1448,12 +1455,6 @@ function moduleUses(file: SourceFile): ModuleUse[] {
     ) {
       const spec = statement.moduleSpecifier.text
       const { name, namedBindings } = statement.importClause
-      if (spec.startsWith('.')) {
-        // Named and default relative imports are relativeImports'; only the namespace is new here.
-        if (namedBindings && ts.isNamespaceImport(namedBindings))
-          uses.push({ spec, kind: 'namespace', local: namedBindings.name.text, verb: 'imports' })
-        continue
-      }
       if (name) uses.push({ spec, kind: 'named', local: name.text, name: 'default', verb: 'imports' })
       if (namedBindings && ts.isNamespaceImport(namedBindings))
         uses.push({ spec, kind: 'namespace', local: namedBindings.name.text, verb: 'imports' })
@@ -1495,12 +1496,15 @@ function moduleUses(file: SourceFile): ModuleUse[] {
     if (
       ts.isCallExpression(node) &&
       (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(node.expression) && node.expression.text === 'require')) &&
-      node.arguments.length > 0 &&
-      ts.isStringLiteralLike(node.arguments[0])
+        (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
     ) {
-      const how = node.expression.kind === ts.SyntaxKind.ImportKeyword ? 'import' : 'require'
-      uses.push({ spec: node.arguments[0].text, kind: 'namespace', local: `${how}()`, verb: 'imports' })
+      const local = `${node.expression.kind === ts.SyntaxKind.ImportKeyword ? 'import' : 'require'}()`
+      const arg = node.arguments[0]
+      uses.push(
+        arg && ts.isStringLiteralLike(arg)
+          ? { spec: arg.text, kind: 'namespace', local, verb: 'imports' }
+          : { kind: 'computed', local }
+      )
     }
     ts.forEachChild(node, visit)
   }
@@ -1516,23 +1520,31 @@ function moduleUses(file: SourceFile): ModuleUse[] {
  * - names an `acl/` task of any verb (`ACL_TASK_NAMED`);
  * - calls a method that sends an `acl/` write ({@link aclWriterMethods}), on a port, the client or anything else;
  * - imports, from a relative path outside `credentials/`, a value that can send one ({@link writerCheck}): a helper
- *   such as `revokeAgentConnection`, or a component or a service holding one. Imported or called, it counts;
+ *   such as `revokeAgentConnection`, or a component or a service holding one. Imported or called, it counts. A star
+ *   re-export on the way (`export * from …`) is followed to any depth, and a cycle of stars ends;
  * - imports the VTA layer (`trust-tasks/module/`, `services.ts`) as a namespace (`import * as x`, `export * as x`,
  *   `import x = require(…)`, `import('…')`, `require('…')`), or a module that is, re-exports or holds a writer that
- *   way; or re-exports such a module (`export * from`) or a value that can send one (`export { a } from`);
+ *   way, or imports such a module for its side effects (`import '…'`); or re-exports such a module (`export * from`)
+ *   or a value that can send one (`export { a } from`). A barrel inside `credentials/` is read itself, so the relay
+ *   is the file named, not the file importing through it from `./…`;
  * - imports a value from the VTA layer through a package specifier (`@bifold/core`, `@bifold/core/src/…`) or a path
  *   alias (a tsconfig `paths` entry, or a path under its `baseUrl`) that resolves there, followed through re-exports;
- *   or through either, a value elsewhere that can send one ({@link ModuleMap}). One of ours that lands on no file the
- *   gate reads (`@bifold/core/lib/…`) fails too: a form it cannot follow is a failure, not a pass.
+ *   or through either, a value elsewhere that can send one ({@link ModuleMap});
+ * - brings in a module by a form the gate cannot follow to a file: a relative path that lands on none (a path written
+ *   with `.js` is first read as the `.ts` it names), one of ours that lands on no file the gate reads
+ *   (`@bifold/core/lib/…`), or an import at run time by a computed path (`import(name)`). A form it cannot follow is
+ *   a failure, not a pass.
  *
  * Each failure names the file and the form. Reading the agent's entry (`entryRead.ts`'s `readAgentEntry`, over
  * `findAgentEntries`) is not a write, and is what §7.23's acceptance asks for: `act` read before and after. `files` is
  * the whole tree, so the writers are read from it; `map` is how the tree resolves a specifier that is not relative.
  *
- * **What it cannot see:** a call by a computed name, or an import by one (`import(name)`); a write sent by code
- * handed in at run time under a method name no file of the VTA layer declares; an alias that only a bundler or a test
- * runner knows (a Babel `module-resolver` alias, Metro's resolver, jest's `moduleNameMapper`): `packages/core`'s
- * Babel config has none, and a test below fails if one appears.
+ * **What it cannot see:** a call by a computed name (`x[name](…)`); a write sent by code handed in at run time under a
+ * method name no file of the VTA layer declares; a value a credentials file imports by name from a module outside
+ * `credentials/`, when that value reaches a writer only through its own module's namespace or run-time import and
+ * calls it as a member (`ns.f(…)`, read as a method call only; a namespace of that module is caught); an alias that only a bundler or a test runner knows (a Babel `module-resolver` alias,
+ * Metro's resolver, jest's `moduleNameMapper`): `packages/core`'s Babel config has none, and a test below fails if
+ * one appears.
  */
 export function credentialAclSends(files: SourceFile[], map: ModuleMap = NO_MODULE_MAP): string[] {
   const methods = aclWriterMethods(files)
@@ -1549,14 +1561,18 @@ export function credentialAclSends(files: SourceFile[], map: ModuleMap = NO_MODU
     const from = exportedFrom(file, name, byPath, declares)
     return from !== undefined && !(from.file === file && from.name === name) && fromVtaLayer(from.file, from.name, seen)
   }
-  /** What a whole module brings to a namespace: the VTA layer itself, or a writer it declares or re-exports. */
+  /**
+   * What a whole module brings to a namespace: the VTA layer itself, or a writer it declares, exports (an imported
+   * writer passed on by `export { a }` included) or re-exports, star chains followed to any depth.
+   */
   const wholeModule = (file: SourceFile, seen = new Set<string>()): 'the VTA layer' | 'a writer' | undefined => {
     if (seen.has(file.path)) return undefined
     seen.add(file.path)
     if (VTA_LAYER(file.path)) return 'the VTA layer'
     if (entitiesOf(file).some((e) => writes(file, e.name))) return 'a writer'
+    if ([...exportedNames(file, byPath)].some((n) => writes(file, n))) return 'a writer'
     for (const use of moduleUses(file)) {
-      if (use.kind === 'named' && use.verb === 'imports') continue
+      if (use.kind === 'computed' || (use.kind === 'named' && use.verb === 'imports')) continue
       const target = resolveSpecifier(file, use.spec, byPath) ?? bareSpecifier(file, use.spec, map, byPath)?.file
       if (!target) continue
       const found =
@@ -1584,6 +1600,10 @@ export function credentialAclSends(files: SourceFile[], map: ModuleMap = NO_MODU
         )
     for (const use of moduleUses(f)) {
       const problem = (what: string) => problems.push(`credential condition 1: ${f.path} ${what}`)
+      if (use.kind === 'computed') {
+        problem(`imports by a computed path (${use.local}), which the gate cannot follow to a file`)
+        continue
+      }
       const isRelative = use.spec.startsWith('.')
       const followed = isRelative ? undefined : bareSpecifier(f, use.spec, map, byPath)
       if (!isRelative && !followed) continue
@@ -1591,10 +1611,14 @@ export function credentialAclSends(files: SourceFile[], map: ModuleMap = NO_MODU
       const via = followed ? `, ${followed.form}` : ''
       const target = isRelative ? resolveSpecifier(f, use.spec, byPath) : followed!.file
       if (!target) {
-        if (followed?.cannotFollow) problem(`imports from ${use.spec}${via}, which the gate cannot follow to a file`)
+        // A relative path that lands on no file of the tree (`'../revoke.mjs'`) is not followed, so it fails.
+        if (isRelative || followed?.cannotFollow)
+          problem(`imports from ${use.spec}${via}, which the gate cannot follow to a file`)
         continue
       }
       if (inCredentials(target.path)) continue
+      // A relative named or default import is relativeImports' finding, above.
+      if (use.kind === 'named' && use.verb === 'imports' && isRelative) continue
       if (use.kind === 'named') {
         // A relative named import or re-export of the VTA layer is read as relativeImports reads one: by what it sends.
         if (!isRelative && fromVtaLayer(target, use.name))
@@ -1606,9 +1630,11 @@ export function credentialAclSends(files: SourceFile[], map: ModuleMap = NO_MODU
       const found = wholeModule(target)
       if (!found) continue
       const how =
-        use.kind === 'all'
-          ? `re-exports all of ${use.spec}${via}`
-          : `${use.verb} ${use.spec}${via}${via && ','} as a namespace (${use.local})`
+        use.kind === 'namespace'
+          ? `${use.verb} ${use.spec}${via}${via && ','} as a namespace (${use.local})`
+          : use.verb === 're-exports'
+            ? `re-exports all of ${use.spec}${via}`
+            : `imports ${use.spec}${via}${via && ','} for its side effects`
       problem(`${how}, ${found === 'the VTA layer' ? 'which reaches the VTA layer' : 'which holds an acl/ writer'}`)
     }
   }
@@ -1965,16 +1991,16 @@ describe("the release gate's credential conditions (7.23, K23-f)", () => {
         inModule('relay.ts', relayText),
       ]
       const relayPath = join(root, 'connected-agents', 'credentials', 'relay.ts')
-      for (const [text, local, tail] of [
-        ["export { removeMemory } from '../actions'", 'removeMemory', 'can send an acl/ write'],
-        ["export { removeMemory as rm } from '../actions'", 'rm', 'can send an acl/ write'],
-        ["export * from '../actions'", '*', 'exports a value that can send an acl/ write'],
-        ["export * as acts from '../actions'", 'acts', 'exports a value that can send an acl/ write'],
-        ["export * from '..'", '*', 'exports a value that can send an acl/ write'],
+      for (const [text, problem] of [
+        ["export { removeMemory } from '../actions'", 're-exports removeMemory from ../actions, which can send an acl/ write'],
+        ["export { removeMemory as rm } from '../actions'", 're-exports rm from ../actions, which can send an acl/ write'],
+        ["export * from '../actions'", 're-exports all of ../actions, which holds an acl/ writer'],
+        ["export * as acts from '../actions'", 're-exports ../actions as a namespace (acts), which holds an acl/ writer'],
+        ["export * from '..'", 're-exports all of .., which holds an acl/ writer'],
       ] as const)
         expect([text, credentialAclSends(viaRelay(text))]).toEqual([
           text,
-          [`credential condition 1: ${relayPath} re-exports ${local} from ${text.split("'")[1]}, which ${tail}`],
+          [`credential condition 1: ${relayPath} ${problem}`],
         ])
       for (const text of [
         "export { countMemories, readAgentEntry } from '..'",
