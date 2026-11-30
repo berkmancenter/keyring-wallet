@@ -166,12 +166,16 @@ export function useConnectedAgentsServices(): ConnectedAgentsServices {
 /** How often a pairing waiting for the agent's registration and rotation re-lists its entry (#1060 finding 11). */
 export const ENROLMENT_POLL_MS = 15_000
 
+/** A `useLoaded` load's answer for "keep what is shown": the newest read changes nothing (a read that could not run). */
+export const KEEP_LOADED: unique symbol = Symbol('keepLoaded')
+
 /**
- * Run `load` on mount and on `refresh`; the last answer wins, and an unmounted hook sets nothing. Exported for the
- * HCP hooks (`hcp/hooks.ts`), not for screens.
+ * Run `load` on mount and on `refresh`; the last answer wins, and an unmounted hook sets nothing. A load that answers
+ * `KEEP_LOADED` leaves the value as it is, so a caller never keeps a second copy of what is shown to fall back on.
+ * Exported for the HCP hooks (`hcp/hooks.ts`), not for screens.
  */
 export function useLoaded<T>(
-  load: () => Promise<T>,
+  load: () => Promise<T | typeof KEEP_LOADED>,
   initial: T
 ): { value: T; loading: boolean; refresh: () => Promise<void> } {
   const [value, setValue] = useState<T>(initial)
@@ -183,7 +187,7 @@ export function useLoaded<T>(
     setLoading(true)
     try {
       const next = await load()
-      if (live.current && mine === seq.current) setValue(next)
+      if (live.current && mine === seq.current && next !== KEEP_LOADED) setValue(next)
     } finally {
       if (live.current && mine === seq.current) setLoading(false)
     }
@@ -205,10 +209,10 @@ const NOT_READ: { agents: AgentView[]; read: boolean } = { agents: [], read: fal
  * The owner's agents as views, for "AI agents" and the details. Opening it is one of the points where the VDC policy
  * is asked (§3.4), so it reconciles first.
  *
- * `read` is true once a read has succeeded. A read that throws answers with what is SHOWN, never with a read that
- * resolved late and was not shown (`useLoaded` shows only the newest read): so a first read that fails stays
- * `read: false`, the list never says "No agents connected yet." of agents it could not read, and a failure never brings
- * back a list from before a newer read (a Remove or a Revoke since).
+ * `read` is true once a read has succeeded. A read that throws answers `KEEP_LOADED`: as the newest read it leaves
+ * the value as it is, and `useLoaded`'s newest-read-wins rule decides the rest, so no second copy of the state can go
+ * stale. A first read that fails stays `read: false`, the list never says "No agents connected yet." of agents it could
+ * not read, and a failure never brings back a list from before a newer read (a Remove or a Revoke since).
  */
 export function useAgentConnections(): {
   agents: AgentView[]
@@ -232,19 +236,15 @@ export function useAgentConnections(): {
       )
       .filter((v): v is AgentView => v !== undefined)
   }, [services])
-  // What is shown now, for a read that throws to answer with. Kept from the shown value, never from a read's own
-  // answer: a slower, older read can resolve after a newer one and is not shown, so it must not become the fallback.
-  const shown = useRef(NOT_READ)
   const loadRead = useCallback(async () => {
     try {
       return { agents: await load(), read: true }
     } catch {
-      // Not read: answer with what is shown, so nothing changes; the throw is not passed on as an unhandled rejection.
-      return shown.current
+      // Not read: keep what is shown; the throw is not passed on as an unhandled rejection.
+      return KEEP_LOADED
     }
   }, [load])
   const { value, loading, refresh } = useLoaded(loadRead, NOT_READ)
-  shown.current = value
   return { agents: value.agents, loading, read: value.read, refresh }
 }
 

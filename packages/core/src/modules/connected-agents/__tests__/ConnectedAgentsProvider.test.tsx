@@ -158,6 +158,89 @@ describe('useAgentConnections', () => {
     expect(result.current).toMatchObject({ agents: [], read: true })
   })
 
+  // #1271's third review: a read that throws in the same act as a successful one, before React draws the success,
+  // must not bring back what was shown before it. A failed read answers KEEP_LOADED, so there is no fallback copy.
+  const scripted = (answers: Array<() => Promise<ReturnType<typeof agentRecord>[]>>) =>
+    fakeServices({ listConnections: () => answers.shift()!() })
+  const throwing = async (): Promise<ReturnType<typeof agentRecord>[]> => {
+    throw new Error('cannot read now')
+  }
+  const oneAgent = [agentRecord({ id: 'did:key:z6MkOneAgent', name: 'One' })]
+
+  it('a read answering none, then at once a read that throws (one act): none, read', async () => {
+    const { services } = scripted([async () => oneAgent, async () => [], throwing])
+    const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.agents).toHaveLength(1))
+    await act(async () => {
+      await result.current.refresh()
+      await result.current.refresh()
+    })
+    expect(result.current).toMatchObject({ agents: [], read: true })
+  })
+
+  it('// control: the same throw after the none was drawn also leaves none, read', async () => {
+    const { services } = scripted([async () => oneAgent, async () => [], throwing])
+    const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.agents).toHaveLength(1))
+    await act(() => result.current.refresh())
+    expect(result.current.agents).toEqual([])
+    await act(() => result.current.refresh())
+    expect(result.current).toMatchObject({ agents: [], read: true })
+  })
+
+  it('a Remove, then a re-read and at once a re-read that throws (one act): the removed agent never comes back', async () => {
+    let held = [...oneAgent]
+    let fail = false
+    const { services } = fakeServices({
+      listConnections: async () => {
+        if (fail) throw new Error('cannot read now')
+        return held
+      },
+    })
+    const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.agents).toHaveLength(1))
+    held = [] // the Remove
+    await act(async () => {
+      await result.current.refresh()
+      fail = true
+      await result.current.refresh()
+    })
+    expect(result.current).toMatchObject({ agents: [], read: true })
+  })
+
+  it('// control: with no throw after the Remove, the re-read shows none', async () => {
+    let held = [...oneAgent]
+    const { services } = fakeServices({ listConnections: async () => held })
+    const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.agents).toHaveLength(1))
+    held = []
+    await act(() => result.current.refresh())
+    expect(result.current).toMatchObject({ agents: [], read: true })
+  })
+
+  it('a first read answering none, then a throw before it is drawn: read, never back to unread', async () => {
+    let releaseFirst: ((records: ReturnType<typeof agentRecord>[]) => void) | undefined
+    const { services } = scripted([() => new Promise((resolve) => (releaseFirst = resolve)), throwing])
+    const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+    // The first read is holding its listing before anything else happens.
+    await waitFor(() => expect(releaseFirst).toBeDefined())
+    await act(async () => {
+      releaseFirst!([])
+      // Let the first read finish (its answer handed to useLoaded, not yet drawn) before the next read starts, all in
+      // this one act: a macrotask lets its whole chain (reconcile, then the listing) settle.
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      await result.current.refresh()
+    })
+    expect(result.current).toMatchObject({ agents: [], read: true })
+  })
+
+  it('// control: a first read answering none, with nothing after it, is read and empty', async () => {
+    const { services } = scripted([async () => []])
+    const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current).toMatchObject({ agents: [], read: true })
+  })
+
   it('// control: a listing that answers none is read and empty', async () => {
     const { services } = fakeServices({ listConnections: async () => [] })
     const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
