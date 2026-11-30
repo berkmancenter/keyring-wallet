@@ -33,6 +33,7 @@ import { createHcpApproveFlow, type HcpApproveFlow, type HcpApproveState } from 
 import { addHcpMemory, type HcpAddMemoryInput, type HcpAddMemoryResult } from './newMemory'
 import { revokeHcpGrant, type HcpRevokeResult } from './revoke'
 import { beginHcpApproval, HcpConnectionStore, recordHcpApproval } from './store'
+import { type HcpSubjectCache, hcpSubjectStore } from './subject'
 import type { HcpConnection, HcpConnectLink } from './types'
 import { hcpVtaPort, type HcpVtaPort } from './vtaPort'
 
@@ -46,8 +47,10 @@ export interface HcpPorts {
   source: HcpApprovalSource
   /** The base path's wrong-number lockout, shared with pairing (`../lockout.ts`). */
   lockout: Pick<PairingLockout, 'state' | 'recordWrongNumber'>
-  /** The VTA session, for the manager DID a new memory is about. */
+  /** The VTA session, for the manager DID a new memory is sent under. */
   session: Pick<VtaSession, 'getState'>
+  /** The `subject.id` the VTA answered a create with (`./subject.ts`); {@link hcpPorts} always sets it. */
+  subjects?: HcpSubjectCache
   clock: () => Date
 }
 
@@ -68,6 +71,7 @@ export function hcpPorts(
     source,
     lockout: new PairingLockout(new KeyedLockoutStore(agent), clock),
     session,
+    subjects: hcpSubjectStore(agent, vtaDid, () => new Date(clock())),
     clock: () => new Date(clock()),
   }
 }
@@ -155,19 +159,19 @@ export function useHcpApproveFlow(): {
 
 /**
  * The HCP actions: `revoke` an HCP connection's grant by its record id (sent once; a refusal or an unreachable VTA
- * leaves the record unchanged), and `newMemory` (its subject the session's manager DID). Each answers the function's
+ * leaves the record unchanged), and `newMemory` (its subject the one the VTA answered, `./subject.ts`). Each answers the function's
  * own result; the screen refreshes its own listing after.
  */
 export function useHcpActions(): {
   revoke: (id: string) => Promise<HcpRevokeResult>
   newMemory: (input: HcpAddMemoryInput) => Promise<HcpAddMemoryResult>
 } {
-  const { port, store, session, clock } = useHcpPorts()
+  const { port, store, session, subjects, clock } = useHcpPorts()
   return useMemo(
     () => ({
       revoke: (id: string) => revokeHcpGrant({ port, store, clock }, id),
-      newMemory: (input: HcpAddMemoryInput) => addHcpMemory({ port, session }, input),
+      newMemory: (input: HcpAddMemoryInput) => addHcpMemory({ port, session, subjects }, input),
     }),
-    [port, store, session, clock]
+    [port, store, session, subjects, clock]
   )
 }

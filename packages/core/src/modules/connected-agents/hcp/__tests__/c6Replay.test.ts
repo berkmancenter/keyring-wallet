@@ -34,6 +34,7 @@ import { hcpMatchNumber } from '../matchNumber'
 import { addHcpMemory } from '../newMemory'
 import { pollHcpNotice, revokeHcpGrant } from '../revoke'
 import { beginHcpApproval, HcpConnectionStore, recordHcpApproval } from '../store'
+import { hcpSubjectStore } from '../subject'
 import {
   HCP_DISCLOSURES_SUMMARY,
   HCP_ENTRIES_CREATE,
@@ -284,15 +285,57 @@ describe('C6 replay: Management Client responses (A9 golden, rehydrated)', () =>
     return page
   }
 
-  it('entries/create response validates and addHcpMemory takes its entry', async () => {
+  /** Two creates through `addHcpMemory` against one captured answer, with a persisted subject cache. */
+  async function twoCreates(answer: Record<string, unknown>) {
+    const { port, sent } = capturedPort({ [HCP_ENTRIES_CREATE]: answer })
+    const agent = { genericRecords: memoryGenericRecords() } as unknown as Agent
+    const deps = {
+      port,
+      session: { getState: () => ({ managerDid: KEYRING_DID }) } as never,
+      subjects: hcpSubjectStore(agent, VTA_DID),
+    }
+    const memory = { text: 'Prefers a window seat', language: 'en' as const, now: new Date(T0) }
+    const first = await addHcpMemory(deps, memory)
+    const second = await addHcpMemory(deps, memory)
+    return { first, second, sent, cached: await hcpSubjectStore(agent, VTA_DID).get(KEYRING_DID) }
+  }
+
+  it('entries/create response (the whole Entry, item 9) validates; addHcpMemory takes it and caches its subject', async () => {
     const answer = resp('hcp/entries/create/0.1#response').payload
     expectValid(S[HCP_ENTRIES_CREATE].response, answer)
-    const { port } = capturedPort({ [HCP_ENTRIES_CREATE]: answer })
-    const out = await addHcpMemory(
-      { port, session: { getState: () => ({ managerDid: KEYRING_DID }) } as never },
-      { text: 'Prefers a window seat', language: 'en', now: new Date(T0) }
+    expect(answer.entry).not.toHaveProperty('ref')
+    const { first, sent, cached } = await twoCreates(answer)
+    // The golden's answer echoes what its Keyring sent (`urn:uuid:id-11`): VTI 684fc0b6f stores a tokenless
+    // create's subject.id as given.
+    const goldenSubject = `urn:uuid:${uuidOf(11)}`
+    expect(first).toEqual({
+      ok: true,
+      entry: answer.entry,
+      created: { id: `urn:uuid:${uuidOf(13)}`, subjectId: goldenSubject, version: 1 },
+    })
+    expect(cached).toBe(goldenSubject)
+    expect(sent[0].payload.subject).not.toEqual({ id: KEYRING_DID })
+    expect(sent[1].payload.subject).toEqual({ id: goldenSubject })
+    for (const s of sent) expect(JSON.stringify(s.payload)).not.toContain(KEYRING_DID)
+  })
+
+  // The VTA fix Glenn described on 2026-11-30 (not on VTI main yet): the VTA ignores the sent subject.id and answers
+  // the Management Client's pairwise id. Synthesised from the golden answer by replacing only the subject.
+  it('entries/create, the coming VTA fix: the pairwise subject it answers is cached and sent from then on', async () => {
+    const PAIRWISE = 'urn:vti:hcp:subject:7c2e9a41d0b35f86e1a4c7d92b0f3e58a6c1d4e7f0a3b6c9d2e5f8a1b4c7d0e3'
+    const answer = JSON.parse(
+      JSON.stringify(resp('hcp/entries/create/0.1#response').payload).replaceAll(`urn:uuid:${uuidOf(11)}`, PAIRWISE)
     )
-    expect(out).toEqual({ ok: true, entry: answer.entry })
+    expect(answer.entry.subject).toEqual({ id: PAIRWISE })
+    expectValid(S[HCP_ENTRIES_CREATE].response, answer)
+    const { first, second, sent, cached } = await twoCreates(answer)
+    expect(first).toMatchObject({ ok: true, created: { subjectId: PAIRWISE } })
+    expect(second).toMatchObject({ ok: true, created: { subjectId: PAIRWISE } })
+    expect(cached).toBe(PAIRWISE)
+    expect(sent[1].payload.subject).toEqual({ id: PAIRWISE })
+    expect((sent[1].payload.record as { provenance: { assertedBy: unknown } }).provenance.assertedBy).toEqual({
+      id: PAIRWISE,
+    })
   })
 
   it('grants/revoke response ({}) validates and revokeHcpGrant sets telling', async () => {
@@ -457,19 +500,24 @@ describe.each(['run1', 'run2'])('C6 replay: lab %s (unnormalised VTA output, vta
       expectValid(S[HCP_ENTRIES_CREATE].response, r.doc.payload)
   })
 
-  it('entries/create responses: addHcpMemory takes the entry', async () => {
+  it('entries/create responses: addHcpMemory takes the whole Entry and caches the subject it names', async () => {
     for (const r of responses('hcp/entries/create/0.1#response')) {
       const { port } = capturedPort({ [HCP_ENTRIES_CREATE]: r.doc.payload })
+      const agent = { genericRecords: memoryGenericRecords() } as unknown as Agent
+      const subjects = hcpSubjectStore(agent, VTA_DID)
+      const manager = 'did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq'
       const out = await addHcpMemory(
-        {
-          port,
-          session: {
-            getState: () => ({ managerDid: 'did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq' }),
-          } as never,
-        },
+        { port, session: { getState: () => ({ managerDid: manager }) } as never, subjects },
         { text: 'I’m vegetarian', language: 'en', now: new Date(r.at) }
       )
-      expect(out).toEqual({ ok: true, entry: r.doc.payload.entry })
+      const entry = r.doc.payload.entry
+      // The lab's stand-in sent its admin DID as subject.id and VTI 684fc0b6f stored it as given.
+      expect(out).toEqual({
+        ok: true,
+        entry,
+        created: { id: entry.id, subjectId: entry.subject.id, version: entry.record.version },
+      })
+      expect(await subjects.get(manager)).toBe(entry.subject.id)
     }
   })
 
