@@ -28,6 +28,8 @@ import { DeviceEventEmitter } from 'react-native'
 
 import { MAX_TEXT_LENGTH } from '../chat/chatEvent'
 import { newEventId } from '../chat/eventId'
+import { useRoomMentionables } from '../connected-agents/rooms/hooks'
+import { mentionedAgents } from '../connected-agents/rooms/mentions'
 
 import { permanentRefusal, type PostRefusal } from './postRefusal'
 import { holdRoomFileTransfer, removeRoomFileCopy } from './real/files/tempCopies'
@@ -75,6 +77,11 @@ export interface PendingPost {
   inReplyTo?: { key: string; version?: number }
   /** Sent as a record that says what it is (`sendRecord`), not as a note: only where the room takes that. */
   asRecord?: boolean
+  /**
+   * The DIDs of the owner's agents in this room whose whole handle the words mention (P1, fb-P1d). Sent only on the
+   * record path, sealed only where the profile lists `mentions`; the note path never writes it.
+   */
+  mentions?: string[]
 }
 
 /** How a post goes, beyond its words and file: decided by the screen from what the room takes (useRecordSending). */
@@ -163,6 +170,7 @@ async function deliver(service: RoomsService, roomId: string, post: PendingPost)
         body: post.body,
         idempotencyKey: post.localId,
         ...(post.inReplyTo ? { inReplyTo: post.inReplyTo } : {}),
+        ...(post.mentions?.length ? { mentions: post.mentions } : {}),
       })
     const preview = await service.prepareWrite(roomId, {
       title: '',
@@ -257,6 +265,10 @@ export function useRoomSend(
   )
   const onSentRef = useRef(onSent)
   onSentRef.current = onSent
+  // Empty with the P1 switch off or outside the agent-connect services: no post mentions anyone.
+  const mentionables = useRoomMentionables(roomId)
+  const mentionablesRef = useRef(mentionables)
+  mentionablesRef.current = mentionables
   const { onScreen = false, roomName } = where
 
   useEffect(() => {
@@ -306,6 +318,10 @@ export function useRoomSend(
         ...(!file && (options.asRecord || options.inReplyTo) ? { asRecord: true } : {}),
         ...(!file && options.inReplyTo ? { inReplyTo: options.inReplyTo } : {}),
       }
+      // The owner's agents in this room that the words mention by their whole handle (fb-P1d). The composer only
+      // inserts "@handle ", so onSend's signature is unchanged; a note (a file) never carries them.
+      const mentions = post.asRecord ? mentionedAgents(trimmed, mentionablesRef.current) : []
+      if (mentions.length > 0) post.mentions = mentions
       change(outboxOf(service, roomId), (all) => [post, ...all])
       void deliver(service, roomId, post)
       return true

@@ -1,0 +1,21 @@
+{
+ "era": {
+  "vta": "0.87.2",
+  "commit": "bf35b6787"
+ },
+ "subject": "did:key from vta create-did-key",
+ "receive": "ok",
+ "present": {
+  "code": "ok",
+  "disclosed": [
+   "givenName",
+   "memberOf"
+  ],
+  "presentationBytes": 1514
+ },
+ "consentList": {
+  "grantsBefore": 0,
+  "grantsAfter": 0,
+  "mentionsTheCredential": false
+ }
+}

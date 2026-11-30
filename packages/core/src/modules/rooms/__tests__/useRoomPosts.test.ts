@@ -5,7 +5,13 @@
  * Timers are stepped one interval at a time, and each test counts the asks.
  */
 import { act, renderHook } from '@testing-library/react-native'
+import React from 'react'
 import { AppState } from 'react-native'
+
+import { setAgentConnectEnabled } from '../../connected-agents/agentConnectFlag'
+import { setAgentRoomsEnabled } from '../../connected-agents/agentRoomsFlag'
+import { ConnectedAgentsProvider, type ConnectedAgentsServices } from '../../connected-agents/ConnectedAgentsProvider'
+import { agentRecord } from '../../connected-agents/testing/fixtures'
 
 import { toInertText } from '../inertText'
 import { PENDING_WRITE_MAX_MS } from '../pendingRecordWrites'
@@ -1114,5 +1120,47 @@ describe('the room in view', () => {
     const roomInView = jest.fn()
     await open(Object.assign(r.service, { roomInView }), false)
     expect(roomInView).not.toHaveBeenCalled()
+  })
+})
+
+// P1, fb-P1d: the owner's own agents' posts carry the agent mark.
+describe("the agent mark on the owner's agents' posts", () => {
+  const OWN_AGENT = 'did:key:z6MkOwnAgent'
+  const services = {
+    listConnections: async () => [agentRecord({ agentDid: OWN_AGENT })],
+  } as unknown as ConnectedAgentsServices
+  const wrapper = ({ children }: { children: React.ReactNode }) =>
+    React.createElement(ConnectedAgentsProvider, { services }, children)
+  afterEach(() => {
+    setAgentRoomsEnabled(false)
+    setAgentConnectEnabled(false)
+  })
+
+  const open = async () => {
+    const { service } = roomWith([
+      note('n1', 1, { author: { did: OWN_AGENT } }),
+      note('n2', 2, { author: { did: 'did:key:z6MkStranger', identityWords: 'Notes helper' } }),
+      note('n3', 3, { author: { did: 'did:key:z6MkStranger' }, createdBy: { did: OWN_AGENT } }),
+    ])
+    const hook = renderHook(() => useRoomPosts(service, ROOM, ME, true, false), { wrapper })
+    for (let i = 0; i < 6; i++) await flush()
+    const byKey = (key: string) => hook.result.current.posts?.find((p) => p.key === key)?.byAgent
+    return { service, byKey }
+  }
+
+  test('marks a post by an own agent, by createdBy before author; control: a stranger with the same name is not', async () => {
+    setAgentConnectEnabled(true)
+    setAgentRoomsEnabled(true)
+    const { byKey, service } = await open()
+    expect(byKey('n1')).toBe(true)
+    expect(byKey('n3')).toBe(true)
+    expect(byKey('n2')).toBe(false)
+    // The mark is applied after the reads: the owner's agents loading reads nothing again.
+    expect((service.readNote as jest.Mock).mock.calls.filter(([, key]) => key === 'n1')).toHaveLength(1)
+  })
+
+  test('marks nothing with the P1 switch off', async () => {
+    const { byKey } = await open()
+    expect(byKey('n1')).toBe(false)
   })
 })

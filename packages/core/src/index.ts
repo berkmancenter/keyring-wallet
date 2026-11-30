@@ -59,6 +59,7 @@ import usePreventScreenCapture from './hooks/screen-capture'
 import useBifoldAgentSetup from './hooks/useBifoldAgentSetup'
 import { agentConnectAvailableInBuild } from './modules/connected-agents/agentConnectBuild'
 import { setAgentConnectEnabled as setAgentConnectFlag } from './modules/connected-agents/agentConnectFlag'
+import { setAgentRoomsEnabled as setAgentRoomsFlag } from './modules/connected-agents/agentRoomsFlag'
 import { OpenIDCredentialRecordProvider } from './modules/openid/context/OpenIDCredentialRecordProvider'
 import { RefreshOrchestrator } from './modules/openid/refresh/refreshOrchestrator'
 import { DefaultScreenLayoutOptions } from './navigators/defaultLayoutOptions'
@@ -290,6 +291,11 @@ export const setAgentConnectEnabled = (enabled: boolean): void => {
   if (agentConnectAvailableInBuild()) setAgentConnectFlag(enabled)
 }
 export { setHcpEnabled } from './modules/connected-agents/hcp/hcpFlag'
+// P1's rooms switch, for the Developer screen's "Agents in rooms (P1)" row and the start-up apply (backlog 3, B3-Z).
+// Behind the build the same way; its own setter refuses too, and it reads on only while agent connect is on.
+export const setAgentRoomsEnabled = (enabled: boolean): void => {
+  if (agentConnectAvailableInBuild()) setAgentRoomsFlag(enabled)
+}
 export {
   setupTrustTasksInbound,
   setTspCarriageEnabled,

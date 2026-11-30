@@ -1,0 +1,17 @@
+{
+  "id": "urn:uuid:6f1c2a9e-3b7d-4c55-9a1e-2d8f0b4e7c11",
+  "threadId": "urn:uuid:0d4e8b2a-7c61-4f39-8e2b-5a9c3d1f6e70",
+  "type": "https://trusttasks.org/spec/trust-task-error/0.6",
+  "issuer": "did:webvh:QmCommunityExample:vtc.example",
+  "recipient": "did:peer:2.Ez6LSphoneExample",
+  "payload": {
+    "code": "unavailable",
+    "inResponseTo": {
+      "typeUri": "https://trusttasks.org/spec/vtc/directory/entries/list/0.1",
+      "id": "urn:uuid:0d4e8b2a-7c61-4f39-8e2b-5a9c3d1f6e70"
+    },
+    "message": "temporarily unavailable",
+    "retryable": true,
+    "retryAfter": "2026-11-28T17:30:02Z"
+  }
+}

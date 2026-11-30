@@ -2669,6 +2669,7 @@
     "DirectoryUnreadable": "This community's directory terms could not be read, so Keyring won't send your request. Try again later, or ask the community.",
     "DirectoryNotShown": "Keyring hasn't shown you this community's current directory terms yet. Read them, then send your request again.",
     "AgentBusy": "Your agent is busy right now. Wait a minute and try again.",
+    "CommunityBusy": "The community is busy right now. Wait a minute and try again.",
     "ShowDetails": "Details"
   },
   "CreateAgent": {
@@ -4162,7 +4163,6 @@
     "ContainsOtherMemories": "Contains other memories",
     "MemoryNameTaken": "You already have a memory with that name.",
     "MemoryCreateFailed": "Couldn't create the memory. Try again.",
-    "MemoryChangeFailed": "That change didn't go through, so nothing changed.",
     "MemoryHeldForApproval": "Your VTA asks for approval before a memory is made, so this one wasn't made.",
     "ScanTitle": "Scan the code in your terminal",
     "PasteLinkInstead": "Paste the link instead",
@@ -4283,6 +4283,9 @@
     "AnswersOthersNotSaved": "This setting wasn't changed.",
     "WhatOthersSee": "What others see",
     "OthersReply": "I'm an AI agent and I can't respond to anyone but the person I work for.",
+    "MentionedYouIn_one": "{{member}} mentioned you in {{room}}.",
+    "MentionedYouIn_other": "{{member}} mentioned you {{count}} times in {{room}}.",
+    "SentFixedReply": "Sent the fixed reply to {{member}} in {{room}}.",
     "CanUseInEveryRoom": "Can use memory {{names}} in every room it is in.",
     "AnswersOnTitle": "Let \"{{name}}\" answer other people?",
     "AnswersOnBody": "Anyone in a room can then ask it to do things by mentioning it. It could be tricked into using your memory or posting for you, and your phone cannot prevent that.",
@@ -4306,6 +4309,7 @@
     "ActionGone": "This agent is no longer on this phone.",
     "ActionNotOffered": "This isn't available for \"{{name}}\" any more.",
     "ActionNotListed": "Your VTA doesn't list \"{{name}}\" any more.",
+    "ActionExpired": "This agent's access has already ended, so nothing was sent. Connect it again to use it.",
     "ActionNotConfirmed": "Your VTA didn't confirm this change.",
     "ActionNotApplied": "Your VTA answered, but it doesn't show this change.",
     "RestoreLastMemory": "An agent can't be left with no memory, so nothing was changed.",
@@ -4315,6 +4319,15 @@
     "RemoveGoneUnproven": "Keyring can't show yet that \"{{name}}\" is gone from your VTA, so it stays here for now.",
     "KeepNotSaved": "Nothing was sent, because this phone couldn't save the request.",
     "KeepNotRecorded": "Your VTA now keeps \"{{name}}\" connected, but this phone hasn't recorded that yet.",
-    "KeepNoCredential": "It's kept connected, but its new credential couldn't be issued."
+    "KeepNoCredential": "It's kept connected, but its new credential couldn't be issued.",
+    "NoVtaTitle": "Link your VTA first",
+    "NoVtaBody": "Your AI agents work through your VTA. Link it in {{menu}}, under My VTA, then come back here.",
+    "NoPersonaTitle": "You need a community identity first",
+    "NoPersonaBody": "An agent you connect acts for one of your community identities, and this phone has none yet. In {{menu}}, under My VTA, join a community, or bring back the communities your VTA already holds.",
+    "OpenMyVta": "Open My VTA",
+    "PersonasUnreadTitle": "Couldn't check your community identities",
+    "PersonasUnreadBody": "This phone couldn't read its community identities just now, so it can't tell yet whether you have one. Nothing was changed.",
+    "CheckAgain": "Check again",
+    "WhatItSawNotTold": "Stopped trying to tell it it was revoked, {{time}}"
   }
 }

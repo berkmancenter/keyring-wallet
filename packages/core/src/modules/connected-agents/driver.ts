@@ -38,7 +38,7 @@ import {
   type SpentRequestStore,
 } from './pairing'
 import type { AgentConnection } from './types'
-import { buildVdcGrant, issueVdc, vdcScopeFor, vtaVdcSigner, type VdcSignPort } from './vdc'
+import { buildVdcGrant, issueVdc, vdcScopeOf, vtaVdcSigner, type VdcSignPort } from './vdc'
 
 /** The `auth/oob` service while no VTA serves it (step 7.1: `unsupportedType` on 0.79.0, 0.84.0 and 0.87.0). */
 export const unservedOob: OobServicePort = {
@@ -176,6 +176,8 @@ export class AgentConnectDriver {
       lockout: new PairingLockout(ports.lockoutStore, ports.clock),
       takenHandles: () => this.handles,
       createAgentContext: ports.createAgentContext,
+      // The key a room add lists, which a rotated entry may have kept (`entryKeptLimits`' room-added key set).
+      personaKeyIdOf: ports.signingKeyIdOf ?? personaSigningKeyId,
       onTransition: (state) => this.transition(state),
     })
   }
@@ -242,7 +244,8 @@ export class AgentConnectDriver {
     await connections.put(record)
     this.handles = [...this.handles, record.handle]
     if (record.pendingContexts.length > 0) {
-      const done = await completeEnrolment(access, agent, record.memoryContexts)
+      // `undefined`: the pairing's own entry was just written, so no expiry check applies here (completeEnrolment).
+      const done = await completeEnrolment(access, agent, record.memoryContexts, undefined)
       const pendingContexts = done.complete ? [] : done.missing
       record = (await connections.update(record.id, (r) => ({ ...r, pendingContexts }))) ?? {
         ...record,
@@ -289,7 +292,7 @@ export class AgentConnectDriver {
       const unsigned = buildVdcGrant({
         personaDid: record.ownerPersonaDid,
         agentDid: record.agentDid,
-        scope: vdcScopeFor({ memory: record.memoryContexts.length > 0, roomAdded: false }),
+        scope: vdcScopeOf(record),
         now: clock(),
         ...(record.expiresAt ? { entryExpiresAt: record.expiresAt } : {}),
       })

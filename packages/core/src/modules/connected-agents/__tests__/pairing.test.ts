@@ -25,6 +25,7 @@ import {
   lockedCopy,
 } from '../pairing'
 import { handleWithSuffix } from '../handle'
+import { personaSigningKeyId } from '../driver'
 
 const VTA = 'did:webvh:QmVtaScid:vta.example.org'
 const OTHER_VTA = 'did:webvh:QmOtherScid:vta.other.example'
@@ -140,6 +141,8 @@ function setup(
     taken?: string[]
     ownVta?: string | undefined
     createAgentContext?: ConstructorParameters<typeof PairingMachine>[0]['createAgentContext']
+    /** Absent: the driver's `personaSigningKeyId`, as `AgentConnectDriver` passes it. `null`: no dep at all. */
+    personaKeyIdOf?: ((personaDid: string) => string) | null
   } = {}
 ) {
   let now = T0
@@ -163,6 +166,7 @@ function setup(
       lockout: new PairingLockout(lockoutStore, clock),
       takenHandles: () => over.taken ?? [],
       createAgentContext: over.createAgentContext,
+      ...(over.personaKeyIdOf === null ? {} : { personaKeyIdOf: over.personaKeyIdOf ?? personaSigningKeyId }),
       onTransition: (s) => history.push(s),
     })
   return {
@@ -580,6 +584,64 @@ describe('step 10: the entry as the VTA lists it', () => {
     const t = await granted()
     t.entries.entry = rotated(t.transport.grants[0])
     expect((await t.machine.checkEnrolment()).phase).toBe('confirmed')
+  })
+
+  describe("the room-added key set rule (fb-P1c): keys none, or listed as exactly the persona's signing key", () => {
+    const PERSONA_KEY = personaSigningKeyId(PERSONA)
+    const listedAs = (keys?: string[]) => ({ keys: { scope: 'listed', ...(keys ? { keys } : {}) } })
+
+    it("a rotated entry whose keys are listed as exactly the persona's signing key is confirmed", async () => {
+      const t = await granted()
+      t.entries.entry = rotated(t.transport.grants[0], listedAs([PERSONA_KEY]))
+      expect((await t.machine.checkEnrolment()).phase).toBe('confirmed')
+    })
+
+    it('control: a different key id is refused as rotation-lost-limits', async () => {
+      const t = await granted()
+      t.entries.entry = rotated(t.transport.grants[0], listedAs([`${PERSONA}#key-1`]))
+      expect(await t.machine.checkEnrolment()).toMatchObject({
+        phase: 'failed',
+        reason: 'rotation-lost-limits',
+        cleanup: { vtaDid: VTA, subject: K_A },
+      })
+    })
+
+    it("the persona's key listed twice is still exactly it (a set, as the VTA reads a listed scope)", async () => {
+      const t = await granted()
+      t.entries.entry = rotated(t.transport.grants[0], listedAs([PERSONA_KEY, PERSONA_KEY]))
+      expect((await t.machine.checkEnrolment()).phase).toBe('confirmed')
+    })
+
+    it.each([
+      ["another persona's signing key", ['did:webvh:QmOther:other.example.org#key-0']],
+      ["the persona's key beside another", [PERSONA_KEY, `${PERSONA}#key-1`]],
+      ['no key ids (a malformed listed scope)', []],
+      ['ids the listing did not carry', undefined],
+    ])('control: keys listed as %s are refused as rotation-lost-limits', async (_, keys) => {
+      const t = await granted()
+      t.entries.entry = rotated(t.transport.grants[0], listedAs(keys))
+      expect(await t.machine.checkEnrolment()).toMatchObject({ phase: 'failed', reason: 'rotation-lost-limits' })
+    })
+
+    it.each([[{ scope: 'all' }], [{ scope: 'unknown' }]])('control: keys %j are refused', async (keys) => {
+      const t = await granted()
+      t.entries.entry = rotated(t.transport.grants[0], { keys })
+      expect(await t.machine.checkEnrolment()).toMatchObject({ phase: 'failed', reason: 'rotation-lost-limits' })
+    })
+
+    it("a machine given no persona key id keeps only keys none: the persona's key is refused", async () => {
+      const t = setup({ personaKeyIdOf: null })
+      await toApproval(t)
+      await t.machine.approve()
+      t.entries.entry = rotated(t.transport.grants[0], listedAs([PERSONA_KEY]))
+      expect(await t.machine.checkEnrolment()).toMatchObject({ phase: 'failed', reason: 'rotation-lost-limits' })
+      // control: keys none is still confirmed without it
+      const u = setup({ personaKeyIdOf: null })
+      await toApproval(u)
+      await u.machine.approve()
+      u.entries.entry = rotated(u.transport.grants[0])
+      expect((await u.machine.checkEnrolment()).phase).toBe('confirmed')
+    })
   })
 
   it('still under K_t after 10 minutes: Not finished, with the entry to remove', async () => {

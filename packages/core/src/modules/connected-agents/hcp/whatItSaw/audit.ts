@@ -29,6 +29,12 @@ export interface HcpAuditEvent {
   grantId: string | null
   categories: string[]
   purpose: string | null
+  /**
+   * `data.outcome`, or null where it is absent or not a string. HCP 8.2 fixes it for `revocation.notified` as
+   * `delivered` or `abandoned` (HCP 6.2.3 logs the event on either); kept as given, so the view decides what an
+   * unknown value means.
+   */
+  outcome: string | null
 }
 
 /**
@@ -59,6 +65,7 @@ function readEvent(value: unknown): HcpAuditEvent | undefined {
   const e = value as Record<string, unknown>
   if (!isString(e.eventId) || !isString(e.eventType) || !isString(e.timestamp)) return undefined
   if (Number.isNaN(Date.parse(e.timestamp))) return undefined
+  const data = typeof e.data === 'object' && e.data !== null ? (e.data as Record<string, unknown>) : {}
   return {
     eventId: e.eventId,
     eventType: e.eventType,
@@ -66,6 +73,7 @@ function readEvent(value: unknown): HcpAuditEvent | undefined {
     grantId: isString(e.grantId) ? e.grantId : null,
     categories: Array.isArray(e.categories) ? e.categories.filter(isString) : [],
     purpose: isString(e.purpose) ? e.purpose : null,
+    outcome: isString(data.outcome) ? data.outcome : null,
   }
 }
 
