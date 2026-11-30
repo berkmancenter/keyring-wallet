@@ -19,6 +19,7 @@ import {
   credentialFactsOf,
   credentialItemKey,
   type CredentialFacts,
+  givableSubject,
   giveCredential,
   type GiveInput,
   type GivePorts,
@@ -205,7 +206,9 @@ function setup(options: { record?: AgentConnection; acts?: (AccessEntry['act'] |
     },
     credentialFacts: async (id) => {
       calls.push(`credentialFacts:${id}`)
-      return CREDENTIALS[id]?.facts
+      const credential = CREDENTIALS[id]
+      // The vault's answer names the subject the credential holds (`credentialFactsOf`, K23-c-S).
+      return credential && { ...credential.facts, subject: credential.subject }
     },
     presenter: {
       present: async (request) => {
@@ -242,18 +245,20 @@ const input = (overrides: Partial<GiveInput> = {}): GiveInput => ({
 const itemOf = (t: ReturnType<typeof setup>, i: GiveInput = input()) =>
   t.memory.items.get(`${i.memoryId}|${credentialItemKey(i.credentialId)}`)
 
-describe('a persona-subject credential (VTI-45, ruling 1 interim)', () => {
-  it('is refused malformedRequest, as the lab measured, and nothing is put', async () => {
+describe('a persona-subject credential (VTI-45, ruling 1 interim; K23-c-S)', () => {
+  it('is refused malformedRequest after the facts, with no nonce drawn, no present sent and nothing put', async () => {
     const t = setup()
     const i = input({ credentialId: 'urn:uuid:membership-persona', claims: ['givenName', 'memberOf'] })
     expect(await giveCredential(t.ports, i)).toEqual({ result: 'refused', code: 'malformedRequest' })
+    // The service's own check, not the vault's refusal: nothing reaches `present`.
+    expect(t.presents).toEqual([])
+    expect(t.calls).toEqual([`findAgentEntries:${AGENT.deviceId}`, 'credentialFacts:urn:uuid:membership-persona'])
     expect(t.memory.puts).toEqual([])
-    expect(t.calls.some((c) => c.startsWith('memory'))).toBe(false)
     expect(t.intents.map.size).toBe(0)
     expect(t.given.map.size).toBe(0)
   })
 
-  it('control: the same credential with a did:key subject is given', async () => {
+  it('control: the same credential with a did:key subject is presented and given', async () => {
     const t = setup()
     const i = input({ credentialId: 'urn:uuid:membership-did-key', claims: ['givenName', 'memberOf'] })
     expect(await giveCredential(t.ports, i)).toEqual({
@@ -261,7 +266,35 @@ describe('a persona-subject credential (VTI-45, ruling 1 interim)', () => {
       key: credentialItemKey(i.credentialId),
       storedAs: 'presentation',
     })
+    expect(t.presents).toHaveLength(1)
+    expect(t.calls).toContain(`randomBytes:${NONCE_BYTES}`)
     expect(t.memory.puts).toHaveLength(1)
+  })
+
+  it('a subject the facts could not read is malformedRequest, with no present sent', async () => {
+    const t = setup()
+    const facts = CREDENTIALS['urn:uuid:membership-did-key'].facts
+    t.ports.credentialFacts = async () => ({ ...facts })
+    const i = input({ credentialId: 'urn:uuid:membership-did-key', claims: ['givenName', 'memberOf'] })
+    expect(await giveCredential(t.ports, i)).toEqual({ result: 'refused', code: 'malformedRequest' })
+    expect(t.presents).toEqual([])
+    expect(t.calls.some((c) => c.startsWith('randomBytes'))).toBe(false)
+    expect(t.intents.map.size).toBe(0)
+    // control: the same facts with their did:key subject are given.
+    t.ports.credentialFacts = async () => ({ ...facts, subject: DID_KEY_SUBJECT })
+    expect((await giveCredential(t.ports, i)).result).toBe('given')
+    expect(t.presents).toHaveLength(1)
+  })
+
+  it.each([
+    ['a persona did:webvh', PERSONA_SUBJECT, false],
+    ['a did:peer', 'did:peer:2.Ez6Lsk', false],
+    ['an empty string', '', false],
+    ['not read', undefined, false],
+    ['did:key in the middle', 'urn:did:key:z6Mk', false],
+    ['a did:key', DID_KEY_SUBJECT, true],
+  ])('givableSubject: %s (%s), givable %s', (_name, subject, givable) => {
+    expect(givableSubject(subject)).toBe(givable)
   })
 })
 
@@ -553,7 +586,12 @@ describe("the brief's mapping", () => {
         disclosed: ['givenName'],
       }),
     }
-    t.ports.credentialFacts = async () => ({ name: 'Big', format: 'eddsa-jcs-2022', issuer: ISSUER })
+    t.ports.credentialFacts = async () => ({
+      name: 'Big',
+      format: 'eddsa-jcs-2022',
+      issuer: ISSUER,
+      subject: DID_KEY_SUBJECT,
+    })
     expect(await giveCredential(t.ports, input({ claims: ['givenName'] }))).toEqual({
       result: 'refused',
       code: 'tooLarge',
@@ -572,7 +610,12 @@ describe("the brief's mapping", () => {
         disclosed: ['givenName'],
       }),
     }
-    t.ports.credentialFacts = async () => ({ name: 'Big proof', format: 'eddsa-jcs-2022', issuer: ISSUER })
+    t.ports.credentialFacts = async () => ({
+      name: 'Big proof',
+      format: 'eddsa-jcs-2022',
+      issuer: ISSUER,
+      subject: DID_KEY_SUBJECT,
+    })
     expect(await giveCredential(t.ports, input({ claims: ['givenName'] }))).toMatchObject({
       result: 'given',
       storedAs: 'claimsOnly',
@@ -711,6 +754,10 @@ describe('the local record (givenStore, step 8)', () => {
         givenAt: new Date(FIXTURE_NOW).toISOString(),
         validUntil: '2030-01-01T00:00:00.000Z',
         digest: valueDigest(itemOf(t)!.value),
+        format: 'sd-jwt-vc',
+        issuer: ISSUER,
+        givenFor: 'Apply for the course on my behalf',
+        audience: AGENT.agentDid,
       },
     ])
     expect(JSON.stringify(records)).not.toContain('Ada')
@@ -748,11 +795,12 @@ describe("credentialFactsOf (the vault's get 0.2 answer)", () => {
     },
   })
 
-  it('a Data Integrity eddsa-jcs-2022 credential: its format, issuer, validity, status and type as its name', () => {
+  it('a Data Integrity eddsa-jcs-2022 credential: its format, issuer, subject, validity, status and type as name', () => {
     expect(credentialFactsOf(di({ cryptosuite: 'eddsa-jcs-2022' }), 'urn:uuid:m')).toEqual({
       name: 'MembershipCredential',
       format: 'eddsa-jcs-2022',
       issuer: ISSUER,
+      subject: DID_KEY_SUBJECT,
       validUntil: '2027-01-01T00:00:00Z',
       status: { type: 'BitstringStatusListEntry', statusListIndex: '7' },
     })
@@ -771,6 +819,40 @@ describe("credentialFactsOf (the vault's get 0.2 answer)", () => {
     expect(
       credentialFactsOf({ format: 'dc+sd-jwt', credentialBase64: Buffer.from(compact).toString('base64') }, 'urn:x')
     ).toEqual({ name: 'Degree', format: 'sd-jwt-vc', issuer: ISSUER, validUntil: '2030-01-01T00:00:00.000Z' })
+  })
+
+  it("a Data Integrity credential's subject: credentialSubject.id, one id across several, else not read", () => {
+    const withSubject = (credentialSubject: unknown) => {
+      const answer = di({ cryptosuite: 'eddsa-jcs-2022' })
+      return credentialFactsOf({ ...answer, credential: { ...answer.credential, credentialSubject } }, 'urn:uuid:m')
+    }
+    expect(withSubject({ id: PERSONA_SUBJECT, memberOf: 'Lab' })?.subject).toBe(PERSONA_SUBJECT)
+    expect(withSubject([{ id: DID_KEY_SUBJECT }, { id: DID_KEY_SUBJECT, a: 1 }])?.subject).toBe(DID_KEY_SUBJECT)
+    // Not read: no id, an id not a string, two different ids, a subject that is not an object, none at all.
+    for (const unread of [
+      { memberOf: 'Lab' },
+      { id: 7 },
+      [{ id: DID_KEY_SUBJECT }, { id: PERSONA_SUBJECT }],
+      [{ id: DID_KEY_SUBJECT }, { memberOf: 'Lab' }],
+      'did:key:z6MkNotAnObject',
+      undefined,
+    ]) {
+      const facts = withSubject(unread)
+      expect(facts?.issuer).toBe(ISSUER)
+      expect(facts && 'subject' in facts).toBe(false)
+    }
+  })
+
+  it("an SD-JWT-VC's subject is its sub (control: no sub, no subject)", () => {
+    const factsOf = (payload: Record<string, unknown>) => {
+      const compact = `${b64url('{}')}.${b64url(JSON.stringify(payload))}.c2ln~`
+      return credentialFactsOf({ format: 'dc+sd-jwt', credentialBase64: Buffer.from(compact).toString('base64') }, 'u')
+    }
+    expect(factsOf({ iss: ISSUER, vct: 'Degree', sub: DID_KEY_SUBJECT })?.subject).toBe(DID_KEY_SUBJECT)
+    expect(factsOf({ iss: ISSUER, vct: 'Degree', sub: PERSONA_SUBJECT })?.subject).toBe(PERSONA_SUBJECT)
+    // control:
+    expect(factsOf({ iss: ISSUER, vct: 'Degree' })?.subject).toBeUndefined()
+    expect(factsOf({ iss: ISSUER, vct: 'Degree', sub: 7 })?.subject).toBeUndefined()
   })
 
   it('a JWT payload in unpadded base64url of any length is read (K23-e; control: a length a multiple of 3)', () => {

@@ -60,6 +60,21 @@ jobs:
             if ! printf '%s\n' "$message" | grep -qE '^Signed-off-by: .+ <.+@.+>$'; then
               echo "::error::Commit $sha is missing a Signed-off-by trailer"
               fail=1
+            elif [ "$committer_login" != "web-flow" ]; then
+              # commitlint's rule, which the hook enforces only locally: a commit a person made, a merge included, carries
+              # exactly one Signed-off-by, as its last non-empty line. A merge committed with --no-edit after a conflict
+              # keeps git's "# Conflicts:" block after the sign-off (#1202, #1214, #1245), and the queue's squash carries
+              # those lines onto the branch. A commit GitHub made (committer web-flow: a squash or merge it composed, on
+              # main or in a queue) may carry several sign-offs from a multi-commit squash, and keeps the rule above.
+              signoffs=$(printf '%s\n' "$message" | grep -cE '^Signed-off-by: ' || true)
+              last=$(printf '%s\n' "$message" | grep -vE '^[[:space:]]*$' | tail -n 1)
+              if [ "$signoffs" -ne 1 ]; then
+                echo "::error::Commit $sha has $signoffs Signed-off-by lines; a commit carries exactly one, as its last line"
+                fail=1
+              elif ! printf '%s\n' "$last" | grep -qE '^Signed-off-by: .+ <.+@.+>$'; then
+                echo "::error::Commit $sha's last line is not its Signed-off-by: '$last' follows it (a merge committed with --no-edit keeps a '# Conflicts:' block; re-commit it with --cleanup=strip)"
+                fail=1
+              fi
             fi
 
             if [ "$verified" != "true" ]; then

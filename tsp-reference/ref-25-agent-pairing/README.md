@@ -165,17 +165,20 @@ second implementation of each, written from the track C brief rather than from K
 - `hcp/number.mjs`: the four-digit match number, `SHA-256(threadId || 0x00 || clientVid)`'s first four bytes,
   modulo 10000. `fixtures/hcp-match-number.json` is Keyring's `hcp/__tests__/vectors/match-number.json`. The test
   computes every vector and requires the two files to be equal; a missing Keyring file fails, never skips.
-- `hcp/consent.mjs`: the `task-consent/request/0.1` payload the VTA sends Keyring for an HCP grant: the five effects
-  with their `summary` and `detail`, `expiresAt` 5 minutes after the VTA holds the request, and the framework
+- `hcp/consent.mjs`: the `task-consent/request/0.1` payload the VTA sends Keyring for an HCP grant: the six effect
+  kinds of VTI hcp.md §5.1 (VTI `0cc18df23`: `hcpClient`, one `hcpCategory` per category, one `hcpPurpose` per
+  purpose, `hcpUseUntil`, `hcpGrantTerm`, `hcpDirectives`) with their `summary` and `detail`, `expiresAt` 5 minutes
+  after the VTA holds the request, and the framework
   members (`sideEffects: "mutating"`, `exposure` `secret` and not acting as the subject, `approverSet: "owner"`,
   `minApprovals: 1`, `excludeRequester: true`). The test requires the effect kinds to equal Keyring's
   `HCP_EFFECT_KINDS`, read from `hcp/types.ts`. `node hcp/consent.mjs --record` rewrites
-  `fixtures/hcp-consent-request.json` from fixed inputs (the vectors' first thread and `did:key`), and the test
-  requires the file to equal what the code gives.
+  `fixtures/hcp-consent-request.json` from fixed inputs (the vectors' first thread, as the carrying document's
+  `parentThreadId`, and its `did:key`), and the test requires the file to equal what the code gives.
 
 The other direction is Keyring's `hcp/__tests__/rungConsent.test.ts`: it validates `fixtures/hcp-consent-request.json`
 against VTI's own `task-consent/request/0.1` schema (vendored at `97fda9813`, vta-service-v0.84.0) and runs track C's
-`readHcpEffects` and `findHcpApproval` on it, which accept it for the vectors' first link.
+`readHcpEffects` and `findHcpApproval` on it, which accept it for the vectors' first link, and requires its effects
+to equal Keyring's own approval fixture (`hcp/__tests__/fixtures/hcpApproval.ts`).
 
 ## What it does not prove
 

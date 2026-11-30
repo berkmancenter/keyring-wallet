@@ -12,9 +12,11 @@
  * 2. **The intent**, keyed `credential-give|<agentId>|<memoryId>|<credentialId>`, holding the input.
  * 3. **`act` read before**, by `deviceId` (`entryRead.ts`'s reader, called, not changed), and kept. An entry not
  *    listed, or listed past its expiry, is no connection to give to (`notActive`).
- * 4. **The credential's facts** (name, format, issuer, validity, status) from the vault, then **present** with a fresh
- *    16-byte nonce, `audience` the agent's DID, `claims` the ticked names and `purpose` the owner's text. The VTA makes
- *    the consent record itself (the brief's fact 1, ruling 3's interim): no consent call is sent.
+ * 4. **The credential's facts** (name, format, issuer, subject, validity, status) from the vault. A subject that is
+ *    not a `did:key`, or that cannot be read, is `malformedRequest` ({@link givableSubject}, the hooks' rule too), and
+ *    nothing is presented. Then **present** with a fresh 16-byte nonce, `audience` the agent's DID, `claims` the
+ *    ticked names and `purpose` the owner's text. The VTA makes the consent record itself (the brief's fact 1, ruling
+ *    3's interim): no consent call is sent.
  * 5. **Build** the envelope (K23-b); `tooLarge` is the refusal `tooLarge`, and nothing is written.
  * 6. **Put.** The key is read first. Absent: written with no `expectedVersion` (the brief's step 6). Present and
  *    Keyring's own (its digest is a local record's for that memory and key, or one a put of this intent may have
@@ -41,6 +43,9 @@
  * - A presentation `buildEnvelope` cannot read as its format (`EnvelopePresentationError`) is `formatUnsupported`, and
  *   a credential whose format the vault's answer does not show as one `present` serves is `formatUnsupported` before
  *   anything is presented.
+ * - The subject is checked after the format, as `givableCredential` does: a credential that fails both is
+ *   `formatUnsupported`. A Data Integrity credential with several subjects has one subject only when every one names
+ *   the same id; otherwise its subject is not read, and the give is `malformedRequest`.
  * - `put:versionConflict` (the item changed between the read and the write) is `keyTaken`; any other put or get
  *   refusal is `notBound` (the VTA would not let Keyring use that memory).
  * - An input with no claim, more than 64, or a purpose empty or over 256 characters (the present's own bounds) is
@@ -108,8 +113,24 @@ export type CredentialFacts = {
   /** Undefined when the vault's answer does not show a format `present` serves. */
   format?: EnvelopeFormat
   issuer: string
+  /**
+   * The credential's subject: a Data Integrity credential's `credentialSubject.id` (one id, shared by every subject
+   * when there are several), or an SD-JWT-VC's `sub`. Undefined when the answer shows none, or more than one.
+   */
+  subject?: string
   validUntil?: string
   status?: Record<string, unknown>
+}
+
+/**
+ * Whether a credential's subject is one `present` can give (ruling 1's interim (a), narrowed to what vta 0.87.2
+ * presents, the brief's K23-0): a `did:key`. VTI-45: on vta 0.87.2 the vault's consent proof check decodes the subject
+ * as a `did:key` only, so a persona subject is refused. A subject not read (undefined) is never givable. **The one
+ * place the subject rule lives**: the give (step 4) and the hooks' `givableCredential` both call it; a fixed VTI-45
+ * widens it here.
+ */
+export function givableSubject(subject: string | undefined): subject is string {
+  return typeof subject === 'string' && subject.startsWith('did:key:')
 }
 
 /** Presents a vault credential to a verifier. Today `vault/credentials/present/0.1` (`VtaClient.presentCredential`). */
@@ -260,6 +281,8 @@ export async function giveCredential(ports: GivePorts, input: GiveInput): Promis
   if (!facts) return end(refused('notFound'))
   const format = facts.format
   if (!format) return end(refused('formatUnsupported'))
+  // The subject, before the nonce and the present: nothing presents a credential the vault refuses (VTI-45).
+  if (!givableSubject(facts.subject)) return end(refused('malformedRequest'))
   const nonce = TypedArrayEncoder.toBase64Url(ports.randomBytes(NONCE_BYTES))
   let presented: CredentialPresentation
   try {
@@ -339,9 +362,18 @@ export async function giveCredential(ports: GivePorts, input: GiveInput): Promis
     givenAt,
     ...(facts.validUntil ? { validUntil: facts.validUntil } : {}),
     digest,
+    format,
+    issuer: facts.issuer,
+    givenFor: input.purpose,
+    audience: record.agentDid,
   })
+  // The item holds the live envelope again, so the other record is neither removed nor changed (K23-d's marks).
   for (const other of local)
-    if (other.agentId !== record.id && other.digest !== digest) await ports.given.put({ ...other, digest })
+    if (other.agentId !== record.id && other.digest !== digest) {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { removed: _removed, changedAt: _changedAt, ...kept } = other
+      await ports.given.put({ ...kept, digest })
+    }
   await ports.intents.remove(record.id, input.memoryId, input.credentialId)
   return { result: 'given', key, storedAs: built.storedAs }
 }
@@ -391,6 +423,15 @@ function w3cName(credential: Record<string, unknown>, credentialId: string): str
   return types.filter((t) => t !== 'VerifiableCredential').pop() ?? credentialId
 }
 
+/** A Data Integrity credential's one subject id: the id every `credentialSubject` names, else undefined. */
+function w3cSubject(credential: Record<string, unknown>): string | undefined {
+  const subjects = Array.isArray(credential.credentialSubject)
+    ? credential.credentialSubject
+    : [credential.credentialSubject]
+  const ids = new Set(subjects.map((s) => (isObject(s) ? text(s.id) : undefined)))
+  return ids.size === 1 ? [...ids][0] : undefined
+}
+
 /** The payload of an SD-JWT-VC's issuer-signed JWT, when `compact` is one. */
 function sdJwtPayload(compact: string): Record<string, unknown> | undefined {
   const jwt = compact.split('~')[0].split('.')
@@ -413,10 +454,12 @@ export function credentialFactsOf(answer: unknown, credentialId: string): Creden
     if (!issuer) return undefined
     const validUntil = text(credential.validUntil) ?? text(credential.expirationDate)
     const status = isObject(credential.credentialStatus) ? credential.credentialStatus : undefined
+    const subject = w3cSubject(credential)
     return {
       name: w3cName(credential, credentialId),
       ...(eddsaJcs(credential) ? { format: 'eddsa-jcs-2022' as const } : {}),
       issuer,
+      ...(subject ? { subject } : {}),
       ...(validUntil ? { validUntil } : {}),
       ...(status ? { status } : {}),
     }
@@ -434,10 +477,12 @@ export function credentialFactsOf(answer: unknown, credentialId: string): Creden
   if (!payload || !issuer) return undefined
   const validUntil = isoOfSeconds(payload.exp)
   const status = isObject(payload.status) ? payload.status : undefined
+  const subject = text(payload.sub)
   return {
     name: text(payload.name) ?? text(payload.vct) ?? credentialId,
     format: 'sd-jwt-vc',
     issuer,
+    ...(subject ? { subject } : {}),
     ...(validUntil ? { validUntil } : {}),
     ...(status ? { status } : {}),
   }

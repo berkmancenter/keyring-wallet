@@ -176,16 +176,27 @@ describe('the My Agent tab', () => {
 })
 
 describe('"My VTA" under Settings', () => {
-  it('VtaStack is the VTA screens of today, the same order and first screen, with the rooms', () => {
+  it('VtaStack is the VTA screens of today, the same order and first screen, with the rooms, then "Your memories"', () => {
     setAgentConnectEnabled(false)
     const before = stackOf(<MyAgentStack />)
     setAgentConnectEnabled(true)
     const moved = stackOf(<VtaStack />)
-    expect(moved.names).toEqual([...VTA, ...ROOMS])
+    // §7.16's second entrance (backlog 4 part 1): the VTA home's "Your memories" opens the list in this stack.
+    expect(moved.names).toEqual([...VTA, ...ROOMS, Screens.AgentMemories])
     expect(moved.initial).toBe(before.initial)
     // The same components: the list is one function both stacks call, not a copy.
     const components = (screens: Registered[]) => screens.map((s) => s.component)
-    expect(components(moved.screens)).toEqual(components(before.screens))
+    expect(components(moved.screens.slice(0, VTA.length + ROOMS.length))).toEqual(components(before.screens))
+  })
+
+  it('"Your memories" in VtaStack is the agent screen inside the root, titled as in the My Agent tab', () => {
+    setAgentConnectEnabled(true)
+    const memories = stackOf(<VtaStack />).screens.find((s) => s.name === Screens.AgentMemories)
+    expect((memories?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(AgentMemoriesScreen)')
+    expect(memories?.options).toEqual(expect.objectContaining({ title: 'ConnectedAgents.MemoriesTitle' }))
+    // Control: the tab registers the same screen under the same title.
+    const tab = stackOf(<MyAgentStack />).screens.find((s) => s.name === Screens.AgentMemories)
+    expect(tab?.options).toEqual(memories?.options)
   })
 
   it('no screen in the moved stack calls the VTA "your agent" without its header saying "My VTA" (§7.8)', () => {

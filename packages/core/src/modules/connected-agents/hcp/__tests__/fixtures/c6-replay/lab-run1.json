@@ -1,0 +1,1794 @@
+{
+  "source": "openvti-starter lab driver (scripts/hcp-lab.ts) output hcp-lab-run1.json (VTA image vta:hcp-684fc0b6, VTI main 684fc0b6f + hcp; mediator 0.57.0 tunnel; stand-in Management Client in Keyring's place)",
+  "label": "run1",
+  "startedAt": "2026-11-29T17:42:57.408Z",
+  "steps": [
+    {
+      "step": "0 wiring",
+      "ok": true,
+      "ms": 2110,
+      "detail": {
+        "vtaDid": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "mediatorDid": "did:webvh:QmQDCqCEK7JGgG64wunCJzFGRdYTeoEqsJ4xu6yRcdHBes:classroom-estimated-principles-destiny.trycloudflare.com",
+        "standin": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "agent": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U\u2026"
+      }
+    },
+    {
+      "step": "0b TSP relationships (stand-in, agent)",
+      "ok": true,
+      "ms": 394,
+      "detail": {}
+    },
+    {
+      "step": "1a stand-in summary before (governance over TSP from the admin DID)",
+      "ok": true,
+      "ms": 436,
+      "detail": {
+        "kind": "summary",
+        "clients": []
+      }
+    },
+    {
+      "step": "1b seed: hcp/entries/create (person-declared, tokenless)",
+      "ok": true,
+      "ms": 486,
+      "detail": {
+        "kind": "created",
+        "entry": {
+          "assertion": {
+            "declarationType": "person-declared"
+          },
+          "classification": {
+            "categories": ["preferences"]
+          },
+          "content": {
+            "language": "en",
+            "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+            "value": "Prefers a window seat"
+          },
+          "id": "urn:uuid:71c8edd9-c51d-8d36-bdc9-21dd437378dd",
+          "record": {
+            "provenance": {
+              "assertedAt": "2026-11-29T17:43:00Z",
+              "assertedBy": {
+                "assurance": "authenticated",
+                "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq"
+              },
+              "authorizedUnder": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+              "recordedAt": "2026-11-29T17:43:00Z",
+              "recordedByProvider": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+              "source": "management-client",
+              "submittedByClient": {
+                "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                "name": "Management Client",
+                "operator": {
+                  "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                  "name": "Authorizing Principal"
+                }
+              }
+            },
+            "status": "active",
+            "version": 1
+          },
+          "schema": "https://hcp.example/spec/entry/2.0",
+          "subject": {
+            "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq"
+          },
+          "type": ["ContextEntry"]
+        }
+      }
+    },
+    {
+      "step": "2-3 consent request pushed to the stand-in (parentThreadId = scanned thread, number checked)",
+      "ok": true,
+      "ms": 886,
+      "detail": {
+        "kinds": ["items", "categories", "purposes", "client"],
+        "text": "[ ] Agent: Agent \u2026uY29tIn0, run by Client Operator not configured (did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0) (did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0)\n[ ] read: preferences (preferences)\n[ ] Purpose: Carry out a task you asked the agent to do (https://registry.trustoverip.org/dtg/purpose/task-execution/1)\n[ ] Each answer usable for up to 1 h after it is read\n[ ] Temporary access, ends 2026-11-29T21:48:00Z\n[ ] Does not follow your directives",
+        "expiresAt": "2026-11-29T17:48:00Z",
+        "parentThreadId": "urn:uuid:25125165-bacb-4ce8-b203-4d4493f32a8c",
+        "effects": ["hcpClient", "hcpCategory", "hcpPurpose", "hcpUseUntil", "hcpGrantTerm", "hcpDirectives"]
+      }
+    },
+    {
+      "step": "4 stand-in approves (task-consent/decision 0.2, assertionMethod)",
+      "ok": true,
+      "ms": 951,
+      "detail": {
+        "kind": "approved",
+        "threadId": "urn:uuid:25125165-bacb-4ce8-b203-4d4493f32a8c",
+        "status": "granted"
+      }
+    },
+    {
+      "step": "5a resubmission: grant + token",
+      "ok": true,
+      "ms": 4373,
+      "detail": {
+        "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+        "expiresAt": "2026-11-29T21:43:06Z",
+        "tokenExpiresAt": "2026-11-29T21:43:06Z",
+        "tokenCount": 1
+      }
+    },
+    {
+      "step": "5b query: answers from context",
+      "ok": true,
+      "ms": 456,
+      "detail": {
+        "entries": [
+          {
+            "ref": "39f0f70090c3e480096380a6b82503cd99341c1aa529f4abc432501dd64b8a4e",
+            "categories": ["preferences"],
+            "useUntil": "2026-11-29T18:43:07Z",
+            "text": "Prefers a window seat"
+          }
+        ],
+        "minimization": {
+          "method": "lexical"
+        },
+        "purpose": "https://registry.trustoverip.org/dtg/purpose/task-execution/1"
+      }
+    },
+    {
+      "step": "6 the person adds a memory (hcp/entries/create)",
+      "ok": true,
+      "ms": 1417,
+      "detail": {
+        "ok": true
+      }
+    },
+    {
+      "step": "7 next answer uses it (lexical order puts it first)",
+      "ok": true,
+      "ms": 458,
+      "detail": {
+        "entries": [
+          {
+            "text": "I'm vegetarian",
+            "useUntil": "2026-11-29T18:43:09Z"
+          },
+          {
+            "text": "Prefers a window seat",
+            "useUntil": "2026-11-29T18:43:09Z"
+          }
+        ]
+      }
+    },
+    {
+      "step": "8a revoke (hcp/grants/revoke, tokenless)",
+      "ok": true,
+      "ms": 400,
+      "detail": {
+        "kind": "revoked",
+        "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+        "revokedAt": "2026-11-29T17:43:09Z"
+      }
+    },
+    {
+      "step": "9a old token refused hcp:invalidToken",
+      "ok": true,
+      "ms": 406,
+      "detail": {
+        "kind": "refused",
+        "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+        "code": "hcp:invalidToken",
+        "message": "the access token is not valid",
+        "grantForgotten": true
+      }
+    },
+    {
+      "step": "9b notice received, processed and acknowledged",
+      "ok": true,
+      "ms": 6261,
+      "detail": {
+        "loop": {
+          "stopped": "signal",
+          "delivered": 1,
+          "dropped": 0
+        },
+        "notice": {
+          "noticeId": "urn:uuid:e7b5d57c-c2d2-46f8-bc3c-d8d295688e6f",
+          "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+          "revokedAt": "2026-11-29T17:43:09Z"
+        }
+      }
+    },
+    {
+      "step": "8b Keyring-style Telling\u2026 -> told",
+      "ok": true,
+      "ms": 6261,
+      "detail": {
+        "states": ["telling", "told"],
+        "final": {
+          "state": "told",
+          "source": "audit",
+          "revokedAt": "2026-11-29T17:43:09Z",
+          "at": "2026-11-29T17:43:11Z"
+        }
+      }
+    },
+    {
+      "step": "9c after the notice the client holds nothing (no-grant)",
+      "ok": true,
+      "ms": 0,
+      "detail": {
+        "kind": "no-grant",
+        "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313"
+      }
+    },
+    {
+      "step": "10a audit read (hcp/audit/read)",
+      "ok": true,
+      "ms": 354,
+      "detail": {
+        "eventTypes": ["grant.issued", "context.read", "context.read", "grant.revoked", "revocation.notified"]
+      }
+    },
+    {
+      "step": "10b disclosure summary (notification delivered)",
+      "ok": true,
+      "ms": 375,
+      "detail": {
+        "kind": "summary",
+        "clients": [
+          {
+            "categories": ["preferences"],
+            "client": {
+              "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+              "name": "Agent \u2026uY29tIn0",
+              "operator": {
+                "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+                "name": "Client Operator not configured"
+              }
+            },
+            "entries": 2,
+            "firstAt": "2026-11-29T17:43:07Z",
+            "grants": [
+              {
+                "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+                "status": "revoked"
+              }
+            ],
+            "lastAt": "2026-11-29T17:43:09Z",
+            "notification": "delivered",
+            "purposes": ["https://registry.trustoverip.org/dtg/purpose/task-execution/1"],
+            "retrievals": 2,
+            "usableUntil": "2026-11-29T17:43:11Z"
+          }
+        ]
+      }
+    }
+  ],
+  "transcript": [
+    {
+      "at": "2026-11-29T17:42:59.913Z",
+      "from": "standin",
+      "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#request",
+      "threadId": "urn:uuid:2a29da0f-a7be-4b5b-aaac-34419fb25c84",
+      "doc": {
+        "id": "urn:uuid:2a29da0f-a7be-4b5b-aaac-34419fb25c84",
+        "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#request",
+        "issuer": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "recipient": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:42:59Z",
+        "threadId": "urn:uuid:2a29da0f-a7be-4b5b-aaac-34419fb25c84",
+        "payload": {},
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:42:59Z",
+          "verificationMethod": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq#z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+          "proofPurpose": "authentication",
+          "proofValue": "z3UJopH4YjUDrTCQJr9rteLuf4UtPQ9Tof4tAYQGvoXZoFphFSHf9VgHZuaQmpzuRpJLMAZQwEoL6bMWCpDij7e1c"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:00.348Z",
+      "to": "standin",
+      "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#response",
+      "threadId": "urn:uuid:2a29da0f-a7be-4b5b-aaac-34419fb25c84",
+      "doc": {
+        "id": "urn:uuid:91230f84-73be-4b6e-b6e2-0e5a24e3ceac",
+        "issuedAt": "2026-11-29T17:43:00Z",
+        "issuer": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "payload": {
+          "clients": []
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:00Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "zkt5XAswdb7sN31NuLun2NmUbriaFDtGw9yaVhkGgTjtwSGufw5wAbvP11qV6aasc3sAkFHLk9zAxNa533Vp8XDJ",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com#key-0"
+        },
+        "recipient": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "threadId": "urn:uuid:2a29da0f-a7be-4b5b-aaac-34419fb25c84",
+        "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:00.349Z",
+      "from": "standin",
+      "type": "https://trusttasks.org/spec/hcp/entries/create/0.1#request",
+      "threadId": "urn:uuid:9215d318-7118-43d4-ad61-308b4070efcd",
+      "doc": {
+        "id": "urn:uuid:9215d318-7118-43d4-ad61-308b4070efcd",
+        "type": "https://trusttasks.org/spec/hcp/entries/create/0.1#request",
+        "issuer": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "recipient": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:00Z",
+        "threadId": "urn:uuid:9215d318-7118-43d4-ad61-308b4070efcd",
+        "payload": {
+          "schema": "https://hcp.example/spec/entry/2.0",
+          "subject": {
+            "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq"
+          },
+          "content": {
+            "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+            "value": "Prefers a window seat",
+            "language": "en"
+          },
+          "classification": {
+            "categories": ["preferences"]
+          },
+          "assertion": {
+            "declarationType": "person-declared"
+          },
+          "record": {
+            "provenance": {
+              "source": "management-client"
+            }
+          }
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:00Z",
+          "verificationMethod": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq#z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+          "proofPurpose": "authentication",
+          "proofValue": "z2eLvTFN38t2hVrFM3WxAS7mTnqbEASaLTx9e8MRFnb67FUcdJTQJ16KkL2hJqwh35hcX3yjB1iQJbMSjyEBJCtCJ"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:00.834Z",
+      "to": "standin",
+      "type": "https://trusttasks.org/spec/hcp/entries/create/0.1#response",
+      "threadId": "urn:uuid:9215d318-7118-43d4-ad61-308b4070efcd",
+      "doc": {
+        "id": "urn:uuid:fd69ad72-99f3-4f45-9563-1a6ee7b8ebf3",
+        "issuedAt": "2026-11-29T17:43:00Z",
+        "issuer": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "payload": {
+          "entry": {
+            "assertion": {
+              "declarationType": "person-declared"
+            },
+            "classification": {
+              "categories": ["preferences"]
+            },
+            "content": {
+              "language": "en",
+              "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+              "value": "Prefers a window seat"
+            },
+            "id": "urn:uuid:71c8edd9-c51d-8d36-bdc9-21dd437378dd",
+            "record": {
+              "provenance": {
+                "assertedAt": "2026-11-29T17:43:00Z",
+                "assertedBy": {
+                  "assurance": "authenticated",
+                  "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq"
+                },
+                "authorizedUnder": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                "recordedAt": "2026-11-29T17:43:00Z",
+                "recordedByProvider": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+                "source": "management-client",
+                "submittedByClient": {
+                  "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                  "name": "Management Client",
+                  "operator": {
+                    "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                    "name": "Authorizing Principal"
+                  }
+                }
+              },
+              "status": "active",
+              "version": 1
+            },
+            "schema": "https://hcp.example/spec/entry/2.0",
+            "subject": {
+              "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq"
+            },
+            "type": ["ContextEntry"]
+          }
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:00Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z2vDBxudybptxHB28xANDarpESCj6aYUJnENWug6V9aVTfKaNG7SCRdrmQ6iKufT8W7B8Aag5KAd2QRsdZ5ZJnX8Y",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com#key-0"
+        },
+        "recipient": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "threadId": "urn:uuid:9215d318-7118-43d4-ad61-308b4070efcd",
+        "type": "https://trusttasks.org/spec/hcp/entries/create/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:00.835Z",
+      "from": "agent",
+      "type": "https://trusttasks.org/spec/hcp/grants/request/0.1#request",
+      "threadId": "urn:uuid:25125165-bacb-4ce8-b203-4d4493f32a8c",
+      "doc": {
+        "id": "urn:uuid:25125165-bacb-4ce8-b203-4d4493f32a8c",
+        "type": "https://trusttasks.org/spec/hcp/grants/request/0.1#request",
+        "issuer": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+        "recipient": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:00Z",
+        "threadId": "urn:uuid:25125165-bacb-4ce8-b203-4d4493f32a8c",
+        "payload": {
+          "access": [
+            {
+              "type": "https://hcp.example/spec/authorization/context-access",
+              "actions": ["read"],
+              "categories": ["preferences"],
+              "purposes": [
+                {
+                  "code": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+                  "description": "Book travel the way you like it"
+                }
+              ]
+            }
+          ]
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:00Z",
+          "verificationMethod": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0#key-2",
+          "proofPurpose": "authentication",
+          "proofValue": "z3wu52BPWQiE6CzxwHrdDfJd9w5HbYMYQRC3A8CWrVLUARfgjTfnj5eUSFSm3YK8x3GMCvppHF1NGU3EfcLKpLDun"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:01.255Z",
+      "to": "agent",
+      "type": "https://trusttasks.org/spec/trust-task-next-step/0.1",
+      "threadId": "urn:uuid:25125165-bacb-4ce8-b203-4d4493f32a8c",
+      "doc": {
+        "id": "urn:uuid:9ee83c9a-bc49-49f4-8a08-e971b4164ff6",
+        "issuedAt": "2026-11-29T17:43:00Z",
+        "issuer": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "payload": {
+          "continuation": "resubmit",
+          "expects": [
+            {
+              "hint": {
+                "retryAfter": 5
+              },
+              "reason": "The request is with the person, who has not decided yet.",
+              "typeUri": "https://trusttasks.org/spec/hcp/grants/request/0.1#request"
+            }
+          ],
+          "inResponseTo": {
+            "id": "urn:uuid:25125165-bacb-4ce8-b203-4d4493f32a8c",
+            "typeUri": "https://trusttasks.org/spec/hcp/grants/request/0.1#request"
+          }
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:00Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z3Tc2vdRGPjA6wn7anefDFa9phbEiyrgDPC1SWYTuDDgQXXjC6UpoZGFQc7sQS2xhbgCdycEQexWGmkE9YFU9FoqV",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com#key-0"
+        },
+        "recipient": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+        "threadId": "urn:uuid:25125165-bacb-4ce8-b203-4d4493f32a8c",
+        "type": "https://trusttasks.org/spec/trust-task-next-step/0.1"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:01.720Z",
+      "from": "standin",
+      "type": "https://trusttasks.org/spec/task-consent/decision/0.2#request",
+      "threadId": "urn:uuid:16ea726c-6e38-4ee1-bc57-1514c25f3b1a",
+      "doc": {
+        "id": "urn:uuid:16ea726c-6e38-4ee1-bc57-1514c25f3b1a",
+        "type": "https://trusttasks.org/spec/task-consent/decision/0.2#request",
+        "issuer": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "recipient": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:01Z",
+        "threadId": "urn:uuid:16ea726c-6e38-4ee1-bc57-1514c25f3b1a",
+        "payload": {
+          "challenge": "ceebeb7a564045679504eba39e9d40a2a750c766f09945749a80edd4d95ebcd9",
+          "payloadDigest": "zQmQc3ccTHxRk11dyuWTkH4vugihUMMUPTka9uvShsBRM4T",
+          "decision": "approve"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:01Z",
+          "verificationMethod": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq#z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zf5MAysiFg1wjvrH4SBK2a9UwGPrZcffqF7AcUr6j2Qvu4kdnjW9v2KNtZzvMrDbhPPG4eAR562yHJMyDApSriVG"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:02.671Z",
+      "to": "standin",
+      "type": "https://trusttasks.org/spec/task-consent/decision/0.2#response",
+      "threadId": "urn:uuid:16ea726c-6e38-4ee1-bc57-1514c25f3b1a",
+      "doc": {
+        "id": "urn:uuid:2ee94f4a-25e7-415a-8ac0-2f40dc448dc1",
+        "issuedAt": "2026-11-29T17:43:01Z",
+        "issuer": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "payload": {
+          "approvals": 1,
+          "payloadDigest": "zQmQc3ccTHxRk11dyuWTkH4vugihUMMUPTka9uvShsBRM4T",
+          "status": "granted"
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:01Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z2md6t33vA3WsVVL49e9ksa2LF8Z3zg8FF56F8qDF9yZk6LoLT9TKt8h9YCb8eJZpGzdFF969wTp8R8JzK1vLejE",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com#key-0"
+        },
+        "recipient": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "threadId": "urn:uuid:16ea726c-6e38-4ee1-bc57-1514c25f3b1a",
+        "type": "https://trusttasks.org/spec/task-consent/decision/0.2#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:06.260Z",
+      "from": "agent",
+      "type": "https://trusttasks.org/spec/hcp/grants/request/0.1#request",
+      "threadId": "urn:uuid:25125165-bacb-4ce8-b203-4d4493f32a8c",
+      "doc": {
+        "id": "urn:uuid:647cc761-c763-430c-9943-a0d8481e8b7b",
+        "type": "https://trusttasks.org/spec/hcp/grants/request/0.1#request",
+        "issuer": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+        "recipient": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:06Z",
+        "threadId": "urn:uuid:25125165-bacb-4ce8-b203-4d4493f32a8c",
+        "payload": {
+          "access": [
+            {
+              "type": "https://hcp.example/spec/authorization/context-access",
+              "actions": ["read"],
+              "categories": ["preferences"],
+              "purposes": [
+                {
+                  "code": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+                  "description": "Book travel the way you like it"
+                }
+              ]
+            }
+          ]
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:06Z",
+          "verificationMethod": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0#key-2",
+          "proofPurpose": "authentication",
+          "proofValue": "z2hgLffKg3VK5wZ8aG2TZhcTPZHPzBhdbJ9MVBeLkM7f7RcENoVbdVtikNCqFHgLHZrZqGBnz3kLCuMyxNzW5y7nT"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:07.045Z",
+      "to": "agent",
+      "type": "https://trusttasks.org/spec/hcp/grants/request/0.1#response",
+      "threadId": "urn:uuid:25125165-bacb-4ce8-b203-4d4493f32a8c",
+      "doc": {
+        "id": "urn:uuid:16cdf725-41fc-475a-9b7e-252b65881716",
+        "issuedAt": "2026-11-29T17:43:06Z",
+        "issuer": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "payload": {
+          "accessTokenDigest": "uEiDo7-1o9vXSQ5VKgCgGNk5Dm-az0bqtoUyrMS4ELOsYsA",
+          "grant": {
+            "access": [
+              {
+                "actions": ["read"],
+                "categories": ["preferences"],
+                "purposes": [
+                  {
+                    "code": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+                    "description": "Carry out a task you asked the agent to do"
+                  }
+                ],
+                "type": "https://hcp.example/spec/authorization/context-access"
+              }
+            ],
+            "authorizingPrincipal": {
+              "id": "urn:vti:hcp:subject:ac5d79626067ef2d7943e54da06a58331f9c83d4abdba081faaa841a231a96b4"
+            },
+            "client": {
+              "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+              "name": "Agent \u2026uY29tIn0",
+              "operator": {
+                "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+                "name": "Client Operator not configured"
+              }
+            },
+            "expiresAt": "2026-11-29T21:43:06Z",
+            "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+            "grantType": "temporary",
+            "issuedAt": "2026-11-29T17:43:06Z",
+            "status": "active",
+            "subject": {
+              "id": "urn:vti:hcp:subject:ac5d79626067ef2d7943e54da06a58331f9c83d4abdba081faaa841a231a96b4"
+            }
+          },
+          "tokenExpiresAt": "2026-11-29T21:43:06Z"
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:06Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z5YvkHoGaBRGL2p2RaTz6XdzsviRfpgfEMMu1iW6VKvxFXsXAuiuSLkWD8hscRPcK9WbnkKhR2yYBsutkGV1jHBNw",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com#key-0"
+        },
+        "recipient": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+        "threadId": "urn:uuid:25125165-bacb-4ce8-b203-4d4493f32a8c",
+        "type": "https://trusttasks.org/spec/hcp/grants/request/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:07.047Z",
+      "from": "agent",
+      "type": "https://trusttasks.org/spec/hcp/entries/query/0.1#request",
+      "threadId": "urn:uuid:3777388d-b8dc-4718-b633-2ba33bbdc75c",
+      "doc": {
+        "id": "urn:uuid:3777388d-b8dc-4718-b633-2ba33bbdc75c",
+        "type": "https://trusttasks.org/spec/hcp/entries/query/0.1#request",
+        "issuer": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+        "recipient": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:07Z",
+        "threadId": "urn:uuid:3777388d-b8dc-4718-b633-2ba33bbdc75c",
+        "payload": {
+          "query": "seat",
+          "purpose": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+          "accessTokenDigest": "uEiDo7-1o9vXSQ5VKgCgGNk5Dm-az0bqtoUyrMS4ELOsYsA",
+          "categories": ["preferences"]
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:07Z",
+          "verificationMethod": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0#key-2",
+          "proofPurpose": "authentication",
+          "proofValue": "z33r87SMDgmEC9aSLfBCaTzAJAJq6QB2DgGj8RDxEkFia2ktmVoVz92rU5MtvhdGn9ngikHKysawh4ZFNU9ZVhNxZ"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:07.501Z",
+      "to": "agent",
+      "type": "https://trusttasks.org/spec/hcp/entries/query/0.1#response",
+      "threadId": "urn:uuid:3777388d-b8dc-4718-b633-2ba33bbdc75c",
+      "doc": {
+        "id": "urn:uuid:2c0f5d52-142b-4369-aa1c-5d2f25bd30b7",
+        "issuedAt": "2026-11-29T17:43:07Z",
+        "issuer": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "payload": {
+          "categoriesSearched": ["preferences"],
+          "directives": [],
+          "entries": [
+            {
+              "assertion": {
+                "declarationType": "person-declared"
+              },
+              "classification": {
+                "categories": ["preferences"]
+              },
+              "content": {
+                "language": "en",
+                "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+                "value": "Prefers a window seat"
+              },
+              "ref": "39f0f70090c3e480096380a6b82503cd99341c1aa529f4abc432501dd64b8a4e",
+              "standing": {
+                "assurance": "authenticated",
+                "confirmed": false
+              },
+              "useUntil": "2026-11-29T18:43:07Z",
+              "version": 1
+            }
+          ],
+          "minimization": {
+            "method": "lexical"
+          },
+          "respondedAt": "2026-11-29T17:43:07Z",
+          "retrievalId": "urn:uuid:c84a0242-ff95-46e5-8d2a-8a8fe920beca"
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:07Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "zB6D7mAQGxdgTRBDqf6KdhkPitPtL47hND9mA6u1KaBnYVo83NioMUQZaxA7roiTf5E6HBPfFMXWJ53ZVRkDFBpg",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com#key-0"
+        },
+        "recipient": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+        "threadId": "urn:uuid:3777388d-b8dc-4718-b633-2ba33bbdc75c",
+        "type": "https://trusttasks.org/spec/hcp/entries/query/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:07.502Z",
+      "from": "standin",
+      "type": "https://trusttasks.org/spec/hcp/entries/create/0.1#request",
+      "threadId": "urn:uuid:493b2dd7-9bce-448a-a4bf-7fd51f791562",
+      "doc": {
+        "id": "urn:uuid:493b2dd7-9bce-448a-a4bf-7fd51f791562",
+        "type": "https://trusttasks.org/spec/hcp/entries/create/0.1#request",
+        "issuer": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "recipient": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:07Z",
+        "threadId": "urn:uuid:493b2dd7-9bce-448a-a4bf-7fd51f791562",
+        "payload": {
+          "schema": "https://hcp.example/spec/entry/2.0",
+          "subject": {
+            "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq"
+          },
+          "content": {
+            "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+            "value": "I'm vegetarian",
+            "language": "en"
+          },
+          "classification": {
+            "categories": ["preferences"]
+          },
+          "assertion": {
+            "declarationType": "person-declared"
+          },
+          "record": {
+            "provenance": {
+              "source": "management-client"
+            }
+          }
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:07Z",
+          "verificationMethod": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq#z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+          "proofPurpose": "authentication",
+          "proofValue": "z2nhUycnsbz7a8La3R1K7a7BqmiSZBfrt23SFtd5pJCgdZEVLv3djEYLmFAXE69G2tTaWSHXoRXURoK2R47vfzwPG"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:08.918Z",
+      "to": "standin",
+      "type": "https://trusttasks.org/spec/hcp/entries/create/0.1#response",
+      "threadId": "urn:uuid:493b2dd7-9bce-448a-a4bf-7fd51f791562",
+      "doc": {
+        "id": "urn:uuid:d1cfb004-0931-4228-a763-d1a190c820b4",
+        "issuedAt": "2026-11-29T17:43:07Z",
+        "issuer": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "payload": {
+          "entry": {
+            "assertion": {
+              "declarationType": "person-declared"
+            },
+            "classification": {
+              "categories": ["preferences"]
+            },
+            "content": {
+              "language": "en",
+              "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+              "value": "I'm vegetarian"
+            },
+            "id": "urn:uuid:a3f86c0c-58ff-8edd-92e6-3a159393afcd",
+            "record": {
+              "provenance": {
+                "assertedAt": "2026-11-29T17:43:07Z",
+                "assertedBy": {
+                  "assurance": "authenticated",
+                  "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq"
+                },
+                "authorizedUnder": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                "recordedAt": "2026-11-29T17:43:07Z",
+                "recordedByProvider": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+                "source": "management-client",
+                "submittedByClient": {
+                  "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                  "name": "Management Client",
+                  "operator": {
+                    "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                    "name": "Authorizing Principal"
+                  }
+                }
+              },
+              "status": "active",
+              "version": 1
+            },
+            "schema": "https://hcp.example/spec/entry/2.0",
+            "subject": {
+              "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq"
+            },
+            "type": ["ContextEntry"]
+          }
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:07Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z3rBvgVWGoizvQBNe5Kpu1M3AX78pfjdB5Kjn9PkULSsBGfGyxLDARfBFeDyWPq2zXWLXNym7FfpvkzVFHiLbM8HA",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com#key-0"
+        },
+        "recipient": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "threadId": "urn:uuid:493b2dd7-9bce-448a-a4bf-7fd51f791562",
+        "type": "https://trusttasks.org/spec/hcp/entries/create/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:08.919Z",
+      "from": "agent",
+      "type": "https://trusttasks.org/spec/hcp/entries/query/0.1#request",
+      "threadId": "urn:uuid:e157c48b-970f-404f-8dc6-d18c4872e263",
+      "doc": {
+        "id": "urn:uuid:e157c48b-970f-404f-8dc6-d18c4872e263",
+        "type": "https://trusttasks.org/spec/hcp/entries/query/0.1#request",
+        "issuer": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+        "recipient": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:08Z",
+        "threadId": "urn:uuid:e157c48b-970f-404f-8dc6-d18c4872e263",
+        "payload": {
+          "query": "vegetarian dinner",
+          "purpose": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+          "accessTokenDigest": "uEiDo7-1o9vXSQ5VKgCgGNk5Dm-az0bqtoUyrMS4ELOsYsA",
+          "categories": ["preferences"]
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:08Z",
+          "verificationMethod": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0#key-2",
+          "proofPurpose": "authentication",
+          "proofValue": "z64mutjYX1TTXpBYLnNr7cKaHP7aMuEA7DGbvnhkUQ2W6j946hTX6DfLFQCquoqE6DRbJV68Njm8uYV8YZAVhdrUY"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:09.376Z",
+      "to": "agent",
+      "type": "https://trusttasks.org/spec/hcp/entries/query/0.1#response",
+      "threadId": "urn:uuid:e157c48b-970f-404f-8dc6-d18c4872e263",
+      "doc": {
+        "id": "urn:uuid:4ffaf16c-795f-4dfd-a10d-6ccb8fdbae92",
+        "issuedAt": "2026-11-29T17:43:09Z",
+        "issuer": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "payload": {
+          "categoriesSearched": ["preferences"],
+          "directives": [],
+          "entries": [
+            {
+              "assertion": {
+                "declarationType": "person-declared"
+              },
+              "classification": {
+                "categories": ["preferences"]
+              },
+              "content": {
+                "language": "en",
+                "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+                "value": "I'm vegetarian"
+              },
+              "ref": "5f64dbae2414cc5f006d37e106b29188f7aabdf32232be6cb0f19b8d84d05e38",
+              "standing": {
+                "assurance": "authenticated",
+                "confirmed": false
+              },
+              "useUntil": "2026-11-29T18:43:09Z",
+              "version": 1
+            },
+            {
+              "assertion": {
+                "declarationType": "person-declared"
+              },
+              "classification": {
+                "categories": ["preferences"]
+              },
+              "content": {
+                "language": "en",
+                "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+                "value": "Prefers a window seat"
+              },
+              "ref": "39f0f70090c3e480096380a6b82503cd99341c1aa529f4abc432501dd64b8a4e",
+              "standing": {
+                "assurance": "authenticated",
+                "confirmed": false
+              },
+              "useUntil": "2026-11-29T18:43:09Z",
+              "version": 1
+            }
+          ],
+          "minimization": {
+            "method": "lexical"
+          },
+          "respondedAt": "2026-11-29T17:43:09Z",
+          "retrievalId": "urn:uuid:0e602bcf-906d-4921-8331-66e9ec97e1c1"
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:09Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "zp4yLxnMCryMTpatQG2xHbS78fHmGyshR8cqjPhYva3jYrwDra787JqdE2XjWrzexsDbh6aQcP7jjXMJ9HqDodmA",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com#key-0"
+        },
+        "recipient": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+        "threadId": "urn:uuid:e157c48b-970f-404f-8dc6-d18c4872e263",
+        "type": "https://trusttasks.org/spec/hcp/entries/query/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:09.377Z",
+      "from": "standin",
+      "type": "https://trusttasks.org/spec/hcp/grants/revoke/0.1#request",
+      "threadId": "urn:uuid:c8d806f1-b581-440a-a8a4-c96e11a89167",
+      "doc": {
+        "id": "urn:uuid:c8d806f1-b581-440a-a8a4-c96e11a89167",
+        "type": "https://trusttasks.org/spec/hcp/grants/revoke/0.1#request",
+        "issuer": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "recipient": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:09Z",
+        "threadId": "urn:uuid:c8d806f1-b581-440a-a8a4-c96e11a89167",
+        "payload": {
+          "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:09Z",
+          "verificationMethod": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq#z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+          "proofPurpose": "authentication",
+          "proofValue": "z3RCvVs6J8RWwms9jKcwcy6rjKfn8S66iuzfAc22PFN3EqqucY8a6Qfp7jTgvnJ2L4JGco6fGPTLnaKBmGhTqh5VU"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:09.776Z",
+      "to": "standin",
+      "type": "https://trusttasks.org/spec/hcp/grants/revoke/0.1#response",
+      "threadId": "urn:uuid:c8d806f1-b581-440a-a8a4-c96e11a89167",
+      "doc": {
+        "id": "urn:uuid:0e4cac45-25aa-40b7-ba4e-e6f8a20ab618",
+        "issuedAt": "2026-11-29T17:43:09Z",
+        "issuer": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "payload": {},
+        "proof": {
+          "created": "2026-11-29T17:43:09Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z3sBrEZp3kHps78qbkZvjBoXnNHS4LxNkWX5Pq7Fcn3JGZwm4kfmq79A1pDN2ZFAd4paLzJTLEQ38DEgtb9s4i2A9",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com#key-0"
+        },
+        "recipient": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "threadId": "urn:uuid:c8d806f1-b581-440a-a8a4-c96e11a89167",
+        "type": "https://trusttasks.org/spec/hcp/grants/revoke/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:09.777Z",
+      "from": "agent",
+      "type": "https://trusttasks.org/spec/hcp/entries/query/0.1#request",
+      "threadId": "urn:uuid:2a6533a5-5291-48c6-b648-fcb19a40790f",
+      "doc": {
+        "id": "urn:uuid:2a6533a5-5291-48c6-b648-fcb19a40790f",
+        "type": "https://trusttasks.org/spec/hcp/entries/query/0.1#request",
+        "issuer": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+        "recipient": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:09Z",
+        "threadId": "urn:uuid:2a6533a5-5291-48c6-b648-fcb19a40790f",
+        "payload": {
+          "query": "seat",
+          "purpose": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+          "accessTokenDigest": "uEiDo7-1o9vXSQ5VKgCgGNk5Dm-az0bqtoUyrMS4ELOsYsA",
+          "categories": ["preferences"]
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:09Z",
+          "verificationMethod": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0#key-2",
+          "proofPurpose": "authentication",
+          "proofValue": "z2ejziWPLDgER3p1SseNJM1pjNQs6AVVbkPnp37GLTFjUFppq8QcUdVDGv12ntdrMfkkGEnLcKiPBcSxKQM4G6A8L"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:10.182Z",
+      "to": "agent",
+      "type": "https://trusttasks.org/spec/trust-task-error/0.6",
+      "threadId": "urn:uuid:2a6533a5-5291-48c6-b648-fcb19a40790f",
+      "doc": {
+        "id": "urn:uuid:cce65236-5dcb-4b9f-9ff0-7e1e5448f0cd",
+        "issuedAt": "2026-11-29T17:43:09Z",
+        "issuer": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "payload": {
+          "code": "hcp:invalidToken",
+          "inResponseTo": {
+            "id": "urn:uuid:2a6533a5-5291-48c6-b648-fcb19a40790f",
+            "typeUri": "https://trusttasks.org/spec/hcp/entries/query/0.1#request"
+          },
+          "message": "the access token is not valid",
+          "retryable": false
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:09Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z2vFcUSU2tsRnHprY1uE6DHf7P2KLigFbLhhg3bvq4XYvhZrsEj8GKGmyprSBV1B1je1rSLfNWBLF9by28ZdYF8gH",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com#key-0"
+        },
+        "recipient": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+        "threadId": "urn:uuid:2a6533a5-5291-48c6-b648-fcb19a40790f",
+        "type": "https://trusttasks.org/spec/trust-task-error/0.6"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:10.183Z",
+      "from": "standin",
+      "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#request",
+      "threadId": "urn:uuid:90aff6c2-033f-4904-8122-2361df772bb0",
+      "doc": {
+        "id": "urn:uuid:90aff6c2-033f-4904-8122-2361df772bb0",
+        "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#request",
+        "issuer": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "recipient": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:10Z",
+        "threadId": "urn:uuid:90aff6c2-033f-4904-8122-2361df772bb0",
+        "payload": {
+          "client": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:10Z",
+          "verificationMethod": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq#z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+          "proofPurpose": "authentication",
+          "proofValue": "z3jBKouRaWsHKhZxsPiG9nZSauwzrtXWshbj1DR3b7L9eDL2k65tjfgwRpXmYfnUPWXrsSGouW9PyiEaEt5trAt9s"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:10.620Z",
+      "to": "standin",
+      "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#response",
+      "threadId": "urn:uuid:90aff6c2-033f-4904-8122-2361df772bb0",
+      "doc": {
+        "id": "urn:uuid:9c2709ae-a607-4d45-916c-fc033e7a3419",
+        "issuedAt": "2026-11-29T17:43:10Z",
+        "issuer": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "payload": {
+          "events": [
+            {
+              "data": {
+                "acr": null,
+                "modality": "task-consent"
+              },
+              "entryId": null,
+              "eventId": "urn:uuid:0545018b-021f-4d4f-97a7-b4a889bbd94e",
+              "eventType": "grant.issued",
+              "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com"
+                }
+              },
+              "purpose": null,
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:06Z"
+            },
+            {
+              "categories": ["preferences"],
+              "data": {
+                "categoriesSearched": ["preferences"]
+              },
+              "disclosed": [
+                {
+                  "entryId": "urn:uuid:71c8edd9-c51d-8d36-bdc9-21dd437378dd",
+                  "useUntil": "2026-11-29T18:43:07Z",
+                  "version": 1
+                }
+              ],
+              "entryId": null,
+              "eventId": "urn:uuid:7f5dc5fc-0708-4fe4-a56e-031a425c05a4",
+              "eventType": "context.read",
+              "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com"
+                },
+                "retrievalId": "urn:uuid:c84a0242-ff95-46e5-8d2a-8a8fe920beca"
+              },
+              "purpose": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:07Z"
+            },
+            {
+              "categories": ["preferences"],
+              "data": {
+                "categoriesSearched": ["preferences"]
+              },
+              "disclosed": [
+                {
+                  "entryId": "urn:uuid:a3f86c0c-58ff-8edd-92e6-3a159393afcd",
+                  "useUntil": "2026-11-29T18:43:09Z",
+                  "version": 1
+                },
+                {
+                  "entryId": "urn:uuid:71c8edd9-c51d-8d36-bdc9-21dd437378dd",
+                  "useUntil": "2026-11-29T18:43:09Z",
+                  "version": 1
+                }
+              ],
+              "entryId": null,
+              "eventId": "urn:uuid:f82c7237-e9e6-4f80-a619-83ac5ceccb06",
+              "eventType": "context.read",
+              "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com"
+                },
+                "retrievalId": "urn:uuid:0e602bcf-906d-4921-8331-66e9ec97e1c1"
+              },
+              "purpose": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:09Z"
+            },
+            {
+              "entryId": null,
+              "eventId": "urn:uuid:f9270698-5272-4cf8-91ed-a6d5905623e5",
+              "eventType": "grant.revoked",
+              "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0"
+                },
+                "initiator": {
+                  "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                  "role": "management-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com"
+                }
+              },
+              "purpose": null,
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:09Z"
+            }
+          ]
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:10Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z1tkwRacpmLczP8yJ3MAmrLK7MEfwsNyfi7GE89EQpvFTfs6WxK8VHxd7EAQsvks6BRzc75WxTechiBZQ8weUgT",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com#key-0"
+        },
+        "recipient": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "threadId": "urn:uuid:90aff6c2-033f-4904-8122-2361df772bb0",
+        "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:10.621Z",
+      "from": "standin",
+      "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#request",
+      "threadId": "urn:uuid:fdb1378c-8181-4e12-8346-7986b718984e",
+      "doc": {
+        "id": "urn:uuid:fdb1378c-8181-4e12-8346-7986b718984e",
+        "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#request",
+        "issuer": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "recipient": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:10Z",
+        "threadId": "urn:uuid:fdb1378c-8181-4e12-8346-7986b718984e",
+        "payload": {
+          "client": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:10Z",
+          "verificationMethod": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq#z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+          "proofPurpose": "authentication",
+          "proofValue": "z5pV5Hab8SYTmoukSv4tb1DpkA12W4vuJ7dwQYhRzqYdPbZHzWQmMAZi6rUCtMWYxnkw5mcDWeaPLPcMGogmuV4N1"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:11.007Z",
+      "to": "standin",
+      "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#response",
+      "threadId": "urn:uuid:fdb1378c-8181-4e12-8346-7986b718984e",
+      "doc": {
+        "id": "urn:uuid:5202bd85-ee57-4f0e-9c47-85ac97e5b566",
+        "issuedAt": "2026-11-29T17:43:10Z",
+        "issuer": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "payload": {
+          "clients": [
+            {
+              "categories": ["preferences"],
+              "client": {
+                "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+                "name": "Agent \u2026uY29tIn0",
+                "operator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+                  "name": "Client Operator not configured"
+                }
+              },
+              "entries": 2,
+              "firstAt": "2026-11-29T17:43:07Z",
+              "grants": [
+                {
+                  "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+                  "status": "revoked"
+                }
+              ],
+              "lastAt": "2026-11-29T17:43:09Z",
+              "notification": "none",
+              "purposes": ["https://registry.trustoverip.org/dtg/purpose/task-execution/1"],
+              "retrievals": 2,
+              "usableUntil": "2026-11-29T18:43:09Z"
+            }
+          ]
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:10Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z4vYhE2TCeASZukkCvkuPuKPWucEeYaFo4whbsZX2NaZZAmv8Tdx15rMCX5GCw9VWBhTFRURFYpq3S9dyrHD7cxws",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com#key-0"
+        },
+        "recipient": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "threadId": "urn:uuid:fdb1378c-8181-4e12-8346-7986b718984e",
+        "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:11.212Z",
+      "to": "agent",
+      "notice": true,
+      "type": "https://trusttasks.org/spec/hcp/grants/revoked/0.1",
+      "doc": {
+        "id": "urn:uuid:92244d78-d95c-4c5d-88db-3de4673068f5",
+        "issuedAt": "2026-11-29T17:43:09Z",
+        "issuer": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "payload": {
+          "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+          "noticeId": "urn:uuid:e7b5d57c-c2d2-46f8-bc3c-d8d295688e6f",
+          "revokedAt": "2026-11-29T17:43:09Z"
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:09Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z4qYhHVyzmci4cA9TN1Ec5pL7SwwYKiUSRDGBBvZSSoQ4rdShJjsCbpWjwPynJG5HajVPAHUSEGyW76Mtbqo7auBr",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com#key-0"
+        },
+        "recipient": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+        "threadId": "urn:uuid:e7b5d57c-c2d2-46f8-bc3c-d8d295688e6f",
+        "type": "https://trusttasks.org/spec/hcp/grants/revoked/0.1"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:14.012Z",
+      "from": "standin",
+      "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#request",
+      "threadId": "urn:uuid:8f9eda27-134b-4f1f-aec2-183b15f26132",
+      "doc": {
+        "id": "urn:uuid:8f9eda27-134b-4f1f-aec2-183b15f26132",
+        "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#request",
+        "issuer": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "recipient": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:14Z",
+        "threadId": "urn:uuid:8f9eda27-134b-4f1f-aec2-183b15f26132",
+        "payload": {
+          "client": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:14Z",
+          "verificationMethod": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq#z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+          "proofPurpose": "authentication",
+          "proofValue": "z2aAwaRdd5yNvzHnaichE7guwTDdQ11Wiqjva6azM4HJtHFdiHXsDVFro1zp1aCV3fmjGnp9bQ5c9BSWV9pP5tgkN"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:14.381Z",
+      "to": "standin",
+      "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#response",
+      "threadId": "urn:uuid:8f9eda27-134b-4f1f-aec2-183b15f26132",
+      "doc": {
+        "id": "urn:uuid:3b6d581f-c50c-4042-a0ab-d3c1a3e02bb9",
+        "issuedAt": "2026-11-29T17:43:14Z",
+        "issuer": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "payload": {
+          "events": [
+            {
+              "data": {
+                "acr": null,
+                "modality": "task-consent"
+              },
+              "entryId": null,
+              "eventId": "urn:uuid:0545018b-021f-4d4f-97a7-b4a889bbd94e",
+              "eventType": "grant.issued",
+              "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com"
+                }
+              },
+              "purpose": null,
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:06Z"
+            },
+            {
+              "categories": ["preferences"],
+              "data": {
+                "categoriesSearched": ["preferences"]
+              },
+              "disclosed": [
+                {
+                  "entryId": "urn:uuid:71c8edd9-c51d-8d36-bdc9-21dd437378dd",
+                  "useUntil": "2026-11-29T18:43:07Z",
+                  "version": 1
+                }
+              ],
+              "entryId": null,
+              "eventId": "urn:uuid:7f5dc5fc-0708-4fe4-a56e-031a425c05a4",
+              "eventType": "context.read",
+              "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com"
+                },
+                "retrievalId": "urn:uuid:c84a0242-ff95-46e5-8d2a-8a8fe920beca"
+              },
+              "purpose": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:07Z"
+            },
+            {
+              "categories": ["preferences"],
+              "data": {
+                "categoriesSearched": ["preferences"]
+              },
+              "disclosed": [
+                {
+                  "entryId": "urn:uuid:a3f86c0c-58ff-8edd-92e6-3a159393afcd",
+                  "useUntil": "2026-11-29T18:43:09Z",
+                  "version": 1
+                },
+                {
+                  "entryId": "urn:uuid:71c8edd9-c51d-8d36-bdc9-21dd437378dd",
+                  "useUntil": "2026-11-29T18:43:09Z",
+                  "version": 1
+                }
+              ],
+              "entryId": null,
+              "eventId": "urn:uuid:f82c7237-e9e6-4f80-a619-83ac5ceccb06",
+              "eventType": "context.read",
+              "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com"
+                },
+                "retrievalId": "urn:uuid:0e602bcf-906d-4921-8331-66e9ec97e1c1"
+              },
+              "purpose": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:09Z"
+            },
+            {
+              "entryId": null,
+              "eventId": "urn:uuid:f9270698-5272-4cf8-91ed-a6d5905623e5",
+              "eventType": "grant.revoked",
+              "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0"
+                },
+                "initiator": {
+                  "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                  "role": "management-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com"
+                }
+              },
+              "purpose": null,
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:09Z"
+            },
+            {
+              "data": {
+                "noticeId": "urn:uuid:e7b5d57c-c2d2-46f8-bc3c-d8d295688e6f",
+                "outcome": "delivered"
+              },
+              "entryId": null,
+              "eventId": "urn:uuid:ca4f31ae-da39-44ea-b356-c6d5410fd78f",
+              "eventType": "revocation.notified",
+              "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com"
+                }
+              },
+              "purpose": null,
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:11Z"
+            }
+          ]
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:14Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z2YWoNkzbJMMnZEDW3P1GPMEh4rPL1VkfhgQdRVPJRpoAax5fTnwmGh1eC5sWRCX4hQuzefg1brMECq4gXyFqC7yF",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com#key-0"
+        },
+        "recipient": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "threadId": "urn:uuid:8f9eda27-134b-4f1f-aec2-183b15f26132",
+        "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:16.444Z",
+      "from": "standin",
+      "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#request",
+      "threadId": "urn:uuid:5b52afa6-604b-48ac-b543-8d98e0176b55",
+      "doc": {
+        "id": "urn:uuid:5b52afa6-604b-48ac-b543-8d98e0176b55",
+        "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#request",
+        "issuer": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "recipient": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:16Z",
+        "threadId": "urn:uuid:5b52afa6-604b-48ac-b543-8d98e0176b55",
+        "payload": {
+          "client": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:16Z",
+          "verificationMethod": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq#z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+          "proofPurpose": "authentication",
+          "proofValue": "z3SaDgwuZK3oSCGVAK18BUh4V4bL35P1c2xdcWX3Prd2efU2x6zxzW2Zao9RaVYuVorPFyyPaWrvhoXdqHaoZB3dC"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:16.797Z",
+      "to": "standin",
+      "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#response",
+      "threadId": "urn:uuid:5b52afa6-604b-48ac-b543-8d98e0176b55",
+      "doc": {
+        "id": "urn:uuid:5e7309a8-36cb-4b46-a616-d15b53a6e5a4",
+        "issuedAt": "2026-11-29T17:43:16Z",
+        "issuer": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "payload": {
+          "events": [
+            {
+              "data": {
+                "acr": null,
+                "modality": "task-consent"
+              },
+              "entryId": null,
+              "eventId": "urn:uuid:0545018b-021f-4d4f-97a7-b4a889bbd94e",
+              "eventType": "grant.issued",
+              "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com"
+                }
+              },
+              "purpose": null,
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:06Z"
+            },
+            {
+              "categories": ["preferences"],
+              "data": {
+                "categoriesSearched": ["preferences"]
+              },
+              "disclosed": [
+                {
+                  "entryId": "urn:uuid:71c8edd9-c51d-8d36-bdc9-21dd437378dd",
+                  "useUntil": "2026-11-29T18:43:07Z",
+                  "version": 1
+                }
+              ],
+              "entryId": null,
+              "eventId": "urn:uuid:7f5dc5fc-0708-4fe4-a56e-031a425c05a4",
+              "eventType": "context.read",
+              "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com"
+                },
+                "retrievalId": "urn:uuid:c84a0242-ff95-46e5-8d2a-8a8fe920beca"
+              },
+              "purpose": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:07Z"
+            },
+            {
+              "categories": ["preferences"],
+              "data": {
+                "categoriesSearched": ["preferences"]
+              },
+              "disclosed": [
+                {
+                  "entryId": "urn:uuid:a3f86c0c-58ff-8edd-92e6-3a159393afcd",
+                  "useUntil": "2026-11-29T18:43:09Z",
+                  "version": 1
+                },
+                {
+                  "entryId": "urn:uuid:71c8edd9-c51d-8d36-bdc9-21dd437378dd",
+                  "useUntil": "2026-11-29T18:43:09Z",
+                  "version": 1
+                }
+              ],
+              "entryId": null,
+              "eventId": "urn:uuid:f82c7237-e9e6-4f80-a619-83ac5ceccb06",
+              "eventType": "context.read",
+              "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com"
+                },
+                "retrievalId": "urn:uuid:0e602bcf-906d-4921-8331-66e9ec97e1c1"
+              },
+              "purpose": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:09Z"
+            },
+            {
+              "entryId": null,
+              "eventId": "urn:uuid:f9270698-5272-4cf8-91ed-a6d5905623e5",
+              "eventType": "grant.revoked",
+              "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0"
+                },
+                "initiator": {
+                  "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                  "role": "management-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com"
+                }
+              },
+              "purpose": null,
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:09Z"
+            },
+            {
+              "data": {
+                "noticeId": "urn:uuid:e7b5d57c-c2d2-46f8-bc3c-d8d295688e6f",
+                "outcome": "delivered"
+              },
+              "entryId": null,
+              "eventId": "urn:uuid:ca4f31ae-da39-44ea-b356-c6d5410fd78f",
+              "eventType": "revocation.notified",
+              "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com"
+                }
+              },
+              "purpose": null,
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:11Z"
+            }
+          ]
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:16Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z2PwLHp2jGT8t4FibcGDvP9E1G6EYBSEEakSZnCfb2tyJiCAgYt57hamazbCRxi7S72EyAa1WmgYSnsDH6i7SvdtD",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com#key-0"
+        },
+        "recipient": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "threadId": "urn:uuid:5b52afa6-604b-48ac-b543-8d98e0176b55",
+        "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:16.798Z",
+      "from": "standin",
+      "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#request",
+      "threadId": "urn:uuid:909c3b98-a103-4301-9870-cb514e7810c9",
+      "doc": {
+        "id": "urn:uuid:909c3b98-a103-4301-9870-cb514e7810c9",
+        "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#request",
+        "issuer": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "recipient": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:16Z",
+        "threadId": "urn:uuid:909c3b98-a103-4301-9870-cb514e7810c9",
+        "payload": {
+          "client": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:16Z",
+          "verificationMethod": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq#z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+          "proofPurpose": "authentication",
+          "proofValue": "z5nESjJ9nbPmJzyKRVLKWPYz7PGwUBrDNKmjzD7LomvmrYKdfGFP5KNpJt8SQPctSs71LJipkg1B7XnksRKVj2ptM"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:17.172Z",
+      "to": "standin",
+      "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#response",
+      "threadId": "urn:uuid:909c3b98-a103-4301-9870-cb514e7810c9",
+      "doc": {
+        "id": "urn:uuid:6a2089a3-b622-4427-b593-0ca60043a3cb",
+        "issuedAt": "2026-11-29T17:43:16Z",
+        "issuer": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com",
+        "payload": {
+          "clients": [
+            {
+              "categories": ["preferences"],
+              "client": {
+                "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+                "name": "Agent \u2026uY29tIn0",
+                "operator": {
+                  "id": "did:peer:2.Ez6LSteSqCm35qgerpyrEeeaqC86fRwn6eE2BDUMZqdYSu86U.Vz6MkjakqMpJuwUoLGDdSNSN4foeNPRfCcWREjeMVSKQs36F7.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbVFEQ3FDRUs3SkdnRzY0d3VuQ0p6RkdSZFlUZW9FcXNKNHh1NnlSY2RIQmVzOmNsYXNzcm9vbS1lc3RpbWF0ZWQtcHJpbmNpcGxlcy1kZXN0aW55LnRyeWNsb3VkZmxhcmUuY29tIn0",
+                  "name": "Client Operator not configured"
+                }
+              },
+              "entries": 2,
+              "firstAt": "2026-11-29T17:43:07Z",
+              "grants": [
+                {
+                  "grantId": "urn:uuid:3e6a68f4-ab5e-4b29-ad79-da3cd5991313",
+                  "status": "revoked"
+                }
+              ],
+              "lastAt": "2026-11-29T17:43:09Z",
+              "notification": "delivered",
+              "purposes": ["https://registry.trustoverip.org/dtg/purpose/task-execution/1"],
+              "retrievals": 2,
+              "usableUntil": "2026-11-29T17:43:11Z"
+            }
+          ]
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:16Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "zKm8WyVLwpNKM2y1d3JHnfBLNLScSYaoHyM6cJehrzQQFVys8Gw9zAPUn8QcXjn5DhGK5PZ9y1gTy9wqj4VYKCoN",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmTWMs9g59y8gyYS18kRfoqbjicoBDjQ9WhwT4jqr8zGj4:tapes-operate-ken-scholarship.trycloudflare.com#key-0"
+        },
+        "recipient": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "threadId": "urn:uuid:909c3b98-a103-4301-9870-cb514e7810c9",
+        "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#response"
+      }
+    }
+  ]
+}

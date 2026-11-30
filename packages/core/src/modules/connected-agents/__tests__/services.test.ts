@@ -4,14 +4,16 @@ import { memoryGenericRecords } from '../../../../__tests__/modules/vrc/fixtures
 import { VTA_TASK } from '../../trust-tasks/module/VtaClient'
 import { AgentActions } from '../actions'
 import { setAgentConnectEnabled } from '../agentConnectFlag'
-import { setAgentRoomsEnabled } from '../agentRoomsFlag'
+import { isAgentRoomsEnabled, setAgentRoomsEnabled } from '../agentRoomsFlag'
 import { AgentConnectDriver } from '../driver'
 import { ACL_UPDATE_03, KeepConnectedIntentStore } from '../keepConnected'
 import type { HcpApprovalSource } from '../hcp/approvals'
 import { hcpPorts } from '../hcp/hooks'
 import { reconcileHcpApprovals } from '../hcp/reconcile'
+import { MEMORY_LIST_TASK } from '../memories'
 import { NOT_FINISHED_AFTER_MS } from '../pairing'
 import { revokeAgentConnection, type RevokeVta } from '../revoke'
+import { KeyedRoomAddIntentStore, ROOM_ADD_RECORD_TYPE } from '../rooms/roomIntent'
 import { administratorSigner, connectedAgentsServices, revokeEntryPort, vtaPorts, type VtaSession } from '../services'
 import { AgentConnectionStore } from '../store'
 import { agentRecord, FIXTURE_NOW } from '../testing/fixtures'
@@ -798,6 +800,165 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
   })
 })
 
+// Brief backlog 7 part 3 (ACC-MEM), #1175's "none" 7. Plan §7.16: the delete is "stand-alone: it needs no wipe and no
+// room". Every other test here turns the rooms switch on, so this one runs the delete with it off: no rooms service
+// (`services.rooms` answers `notOffered`, and the delete is called on the services with `rooms` taken away), no
+// room-add intent and no `rooms` on any record. Only the services are under test; the UI entrances stay #1214's,
+// behind the P1 switch.
+describe('deleting a memory with no rooms service and no room record (7.16, ACC-MEM)', () => {
+  const MEMORY = 'keyring-memory-educat1on'
+  const notes = agentRecord()
+  const travel = agentRecord({
+    id: 'did:key:z6MkTravelAgent',
+    agentDid: 'did:key:z6MkTravelAgent',
+    name: 'Travel agent',
+  })
+  const ROOM = {
+    roomId: 'room-1',
+    hostDid: 'did:web:h',
+    communityDid: 'did:web:c',
+    name: 'Lab',
+    tier: 'open' as const,
+    personaDid: 'did:webvh:p',
+    personaContext: 'ctx-p',
+  }
+
+  // The owner's VTA: two entries name the memory, one with `all` names nothing; three items, one of them deleted.
+  const deleteSession = () =>
+    fakeSession('did:peer:2.admin', {
+      listAcl: () => [
+        { subject: notes.agentDid, act: { stated: 'contexts', contexts: [MEMORY] } },
+        { subject: travel.agentDid, act: { stated: 'byShape', contexts: [MEMORY, 'keyring-memory-hea1thcar'] } },
+        { subject: 'did:key:z6MkEverything', label: 'Everything', act: { stated: 'all' } },
+      ],
+      task: (type) =>
+        type === MEMORY_LIST_TASK
+          ? {
+              items: [
+                { key: 'a', updatedAt: '2026-11-29T10:00:00.000Z' },
+                { key: 'b', updatedAt: '2026-11-30T09:00:00.000Z' },
+                { key: 'c', deleted: true },
+              ],
+            }
+          : {},
+    })
+
+  // The whole path, as the sheet takes it: the count and the bound agents named, a delete not confirmed (refused,
+  // nothing sent), then the confirmed delete with force. `withRooms`: the rooms switch on, the chat's control bound,
+  // a room-add intent stored and the agent's record carrying the room.
+  async function runDelete(withRooms: boolean) {
+    setAgentRoomsEnabled(withRooms)
+    const { session, calls } = deleteSession()
+    const a = agent()
+    const store = new AgentConnectionStore(a)
+    await store.put(withRooms ? { ...notes, rooms: [{ ...ROOM, addedAt: notes.createdAt }] } : notes)
+    await store.put(travel)
+    if (withRooms) {
+      await new KeyedRoomAddIntentStore(a).put({
+        agentId: notes.id,
+        roomId: ROOM.roomId,
+        personaContext: ROOM.personaContext,
+        at: notes.createdAt,
+        room: {
+          roomId: ROOM.roomId,
+          hostDid: ROOM.hostDid,
+          name: ROOM.name,
+          tier: ROOM.tier,
+          personaDid: ROOM.personaDid,
+          personaContext: ROOM.personaContext,
+        },
+      })
+    }
+    const built = connectedAgentsServices(
+      a,
+      VTA,
+      session,
+      async () => [],
+      () => FIXTURE_NOW
+    )
+    if (withRooms) built.bindControl!({ sendRoomOffer: jest.fn(), sendVdcGrant: jest.fn() } as never)
+    // With no rooms: the rooms port refuses (asked only then: an add that ran would write), and the delete runs on
+    // services with no `rooms` at all.
+    const input = { agentId: notes.id, room: { roomId: 'r', tier: 'open' as const }, actingAs: 'did:webvh:p' }
+    const roomsAnswer = withRooms ? { switchOn: isAgentRoomsEnabled() } : await built.rooms!.add(input)
+    const { rooms: _rooms, ...noRooms } = built
+    const services = withRooms ? built : noRooms
+    const roomRecords = () =>
+      (a.genericRecords as unknown as ReturnType<typeof memoryGenericRecords>).records.filter(
+        (r) => r.tags.recordType === ROOM_ADD_RECORD_TYPE
+      )
+    const roomsBefore = {
+      intents: (await new KeyedRoomAddIntentStore(a).list()).length,
+      records: roomRecords().length,
+      onRecords: (await store.list()).filter((r) => (r.rooms ?? []).length > 0).length,
+    }
+    calls.length = 0
+
+    const preview = await services.previewDelete(MEMORY)
+    const deletes = () => calls.filter((c) => c.method === 'task' && c.args[0] === VTA_TASK.contextsDelete12)
+    const previewSent = deletes().length
+    await expect(services.deleteMemory(MEMORY, false as unknown as true)).rejects.toThrow(/owner confirms/)
+    const unconfirmedSent = deletes().length
+    const result = await services.deleteMemory(MEMORY, true)
+    const after = (await store.list()).map((r) => ({
+      id: r.id,
+      memoryContexts: r.memoryContexts,
+      contexts: r.contexts,
+    }))
+    return {
+      roomsAnswer,
+      roomsBefore,
+      preview,
+      previewSent,
+      unconfirmedSent,
+      result,
+      sent: deletes().map((c) => c.args.slice(0, 2)),
+      after,
+      hasRooms: 'rooms' in services,
+    }
+  }
+
+  it('the delete completes and names the bound agents, with no rooms service and no room record', async () => {
+    const run = await runDelete(false)
+    // No rooms service and no room record: the precondition this test is about.
+    expect(run.roomsAnswer).toEqual({ ok: false, code: 'notOffered' })
+    expect(run.hasRooms).toBe(false)
+    expect(run.roomsBefore).toEqual({ intents: 0, records: 0, onRecords: 0 })
+    // The count (the deleted item left out) and the bound agents, named by their records.
+    expect(run.preview).toEqual({
+      ok: true,
+      count: { ok: true, count: 2, lastChange: '2026-11-30T09:00:00.000Z', complete: true },
+      overWarning: false,
+      agents: [
+        { subject: notes.agentDid, name: 'Notes helper' },
+        { subject: travel.agentDid, name: 'Travel agent' },
+      ],
+    })
+    // The preview sends no delete, and neither does a delete not confirmed.
+    expect(run.previewSent).toBe(0)
+    expect(run.unconfirmedSent).toBe(0)
+    // Confirmed: one delete, with force, and both records lose the memory.
+    expect(run.result).toEqual({ ok: true, recordsNotUpdated: 0 })
+    expect(run.sent).toEqual([[VTA_TASK.contextsDelete12, { id: MEMORY, force: true }]])
+    expect(run.after).toEqual([
+      { id: notes.id, memoryContexts: ['keyring-memory-hea1thcar'], contexts: ['keyring-memory-hea1thcar'] },
+      { id: travel.id, memoryContexts: ['keyring-memory-hea1thcar'], contexts: ['keyring-memory-hea1thcar'] },
+    ])
+  })
+
+  it('CONTROL: the same delete with the rooms service present and a room record gives the same answer', async () => {
+    const without = await runDelete(false)
+    const withRooms = await runDelete(true)
+    // The rooms are really there in the control.
+    expect(withRooms.roomsAnswer).toEqual({ switchOn: true })
+    expect(withRooms.hasRooms).toBe(true)
+    expect(withRooms.roomsBefore).toEqual({ intents: 1, records: 1, onRecords: 1 })
+    const { roomsAnswer: _a, roomsBefore: _b, hasRooms: _c, ...answerWithout } = without
+    const { roomsAnswer: _d, roomsBefore: _e, hasRooms: _f, ...answerWith } = withRooms
+    expect(answerWith).toEqual(answerWithout)
+  })
+})
+
 describe('a memory create an approval rule holds (#1060 finding 20)', () => {
   it("is heldForApproval with the client's own consent classifier; any other refusal is failed", async () => {
     const { VtiRefusal } = jest.requireActual('../../trust-tasks/module/vtiAgent') as {
@@ -950,6 +1111,35 @@ describe("step 7.23's give port (K23-c): the services' credentials.give over the
     expect((await services.credentials.give(input)).result).toBe('given')
   })
 
+  it("K23-e's reads: with the switch off none sends anything (control: on, the pinned vault get and the item)", async () => {
+    setAgentRoomsEnabled(false)
+    const { session, calls } = fakeSession('did:peer:2.admin', answers())
+    const a = agent()
+    const services = connectedAgentsServices(
+      a,
+      VTA,
+      session,
+      async () => [],
+      () => FIXTURE_NOW
+    )
+    const item = { contextId: record.memoryContexts[0], key: 'credential/x' }
+    expect(await services.credentials.vaultCards()).toEqual([])
+    expect(await services.credentials.vaultCredential(CREDENTIAL)).toBeUndefined()
+    expect(await services.credentials.given()).toEqual([])
+    expect(await services.credentials.memoryItem(item)).toBeUndefined()
+    expect(calls).toEqual([])
+    // control:
+    setAgentRoomsEnabled(true)
+    expect(await services.credentials.vaultCredential(CREDENTIAL)).toMatchObject({ format: 'ldp_vc' })
+    await services.credentials.memoryItem(item)
+    expect(calls.map((c) => c.method)).toEqual(['task', 'memoryGet'])
+    expect(calls[0].args).toEqual([GET_02, { id: CREDENTIAL }, 30000, {}, undefined, { waitForConsent: false }])
+    expect(calls[1].args[0]).toEqual(item)
+    // The cards are the phone's own records: no VTA call.
+    expect(await services.credentials.vaultCards()).toEqual([])
+    expect(calls).toHaveLength(2)
+  })
+
   it('a present with no answer leaves the give pending, offered again', async () => {
     const { session } = fakeSession('did:peer:2.admin', {
       ...answers(),
@@ -968,5 +1158,79 @@ describe("step 7.23's give port (K23-c): the services' credentials.give over the
     )
     expect(await services.credentials.give(input)).toEqual({ result: 'unreachable' })
     expect(await services.credentials.pendingGives()).toMatchObject([{ agentId: record.id, credentialId: CREDENTIAL }])
+  })
+
+  describe("the reconcile's step for given credentials (K23-d)", () => {
+    const QUERY_01 = 'https://trusttasks.org/spec/vault/credentials/query/0.1'
+    const revokedAnswers = (): Record<string, Answer> => {
+      const base = answers()
+      return {
+        ...base,
+        task: (type, payload) =>
+          type === QUERY_01
+            ? { credentials: [{ id: CREDENTIAL, status: 'revoked', lifecycle: 'active' }] }
+            : base.task(type, payload),
+      }
+    }
+
+    async function givenThenRevoked() {
+      const { session, calls } = fakeSession('did:peer:2.admin', revokedAnswers())
+      const a = agent()
+      await new AgentConnectionStore(a).put(record)
+      const services = connectedAgentsServices(
+        a,
+        VTA,
+        session,
+        async () => [],
+        () => FIXTURE_NOW
+      )
+      expect((await services.credentials.give(input)).result).toBe('given')
+      calls.length = 0
+      const sendCredentialRemoved = jest.fn(async () => ({ result: 'sent' as const }))
+      services.bindControl!({
+        sendSettings: jest.fn(),
+        resendPending: jest.fn(async () => ({ sent: [], pending: [], dropped: [] })),
+        intentFor: jest.fn(async () => undefined),
+        sendVdcGrant: jest.fn(),
+        sendCredentialRemoved,
+      } as never)
+      return { services, calls, sendCredentialRemoved }
+    }
+
+    it("reads the vault's status never waiting for consent, writes the marker, and tells the agent once", async () => {
+      const { services, calls, sendCredentialRemoved } = await givenThenRevoked()
+      await services.reconcile()
+      const query = calls.find((c) => c.method === 'task' && c.args[0] === QUERY_01)
+      expect(query?.args).toEqual([QUERY_01, {}, 30000, {}, undefined, { waitForConsent: false }])
+      const put = calls.find((c) => c.method === 'memoryPut')
+      expect(put?.args[0]).toMatchObject({
+        contextId: record.memoryContexts[0],
+        key: 'credential/urn%3Auuid%3Amembership-did-key',
+      })
+      expect(JSON.parse((put?.args[0] as { value: string }).value)).toMatchObject({
+        revoked: { reason: 'revoked' },
+        claims: {},
+      })
+      expect(sendCredentialRemoved).toHaveBeenCalledTimes(1)
+      expect(sendCredentialRemoved).toHaveBeenCalledWith(
+        record.id,
+        'Keyring: "MembershipCredential" was revoked, so it has been removed from the memory "Education". Stop using what it said.',
+        { memoryId: record.memoryContexts[0], itemKey: 'credential/urn%3Auuid%3Amembership-did-key' }
+      )
+      await services.reconcile()
+      expect(sendCredentialRemoved).toHaveBeenCalledTimes(1)
+    })
+
+    it('with the P1 switch off it reads no status, writes nothing and tells nobody; control: on, it does', async () => {
+      const { services, calls, sendCredentialRemoved } = await givenThenRevoked()
+      setAgentRoomsEnabled(false)
+      await services.reconcile()
+      expect(calls.some((c) => c.method === 'task' && c.args[0] === QUERY_01)).toBe(false)
+      expect(calls.some((c) => c.method === 'memoryPut')).toBe(false)
+      expect(sendCredentialRemoved).not.toHaveBeenCalled()
+      setAgentRoomsEnabled(true)
+      await services.reconcile()
+      expect(sendCredentialRemoved).toHaveBeenCalledTimes(1)
+    })
   })
 })

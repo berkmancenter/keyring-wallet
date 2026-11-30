@@ -37,8 +37,8 @@ export const HCP_CATEGORY_LABELS = {
 export type HcpCategoryLabel = keyof typeof HCP_CATEGORY_LABELS
 
 /**
- * The two purposes plan §6 names, by the `<name>` of their D44 IRI. A purpose that is neither, or none, has no label
- * of its own: its row uses the copy key `WhatItSawReadOther` ("…for another purpose") instead.
+ * The two purposes plan §6 names, keyed by their Appendix H registered name. A purpose that is neither, or none, has
+ * no label of its own: its row uses the copy key `WhatItSawReadOther` ("…for another purpose") instead.
  */
 export const HCP_PURPOSE_LABELS = {
   personalisation: {
@@ -66,13 +66,24 @@ export function hcpCategoryLabel(category: string): HcpCategoryLabel {
 const D44_PURPOSE = /^https:\/\/registry\.trustoverip\.org\/dtg\/purpose\/([^/?#]+)\/[^/?#]+$/
 
 /**
+ * The D44 IRI `<name>` of each labelled purpose. The registry writes it in kebab-case (`purpose-list.json` in
+ * trustoverip/dtgwg-vsc-registry @ e1be0b9: `personalisation/1`, `task-execution/1`), and the VTA sends exactly that
+ * (`vta-hcp` `FALLBACK_PURPOSE`, the consent's `hcpPurpose.detail.purpose`, `context.read.purpose`), so the label
+ * key's camelCase spelling is never matched against an IRI.
+ */
+const D44_PURPOSE_NAMES: Readonly<Record<string, HcpPurposeLabel>> = {
+  personalisation: 'personalisation',
+  'task-execution': 'taskExecution',
+}
+
+/**
  * The label of a purpose IRI, matched on its D44 `<name>` alone; undefined for any other IRI or for none, which must
  * then read "for another purpose", never the IRI.
  */
 export function hcpPurposeLabel(purpose: string | null | undefined): HcpPurposeLabel | undefined {
   const name = typeof purpose === 'string' ? D44_PURPOSE.exec(purpose)?.[1] : undefined
-  return name !== undefined && Object.prototype.hasOwnProperty.call(HCP_PURPOSE_LABELS, name)
-    ? (name as HcpPurposeLabel)
+  return name !== undefined && Object.prototype.hasOwnProperty.call(D44_PURPOSE_NAMES, name)
+    ? D44_PURPOSE_NAMES[name]
     : undefined
 }
 

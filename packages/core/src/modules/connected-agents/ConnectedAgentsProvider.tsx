@@ -8,10 +8,13 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 
+import type { VtaMemoryItem } from '../trust-tasks/module/VtaClient'
 import type { ActionResult } from './actions'
 import { isAgentRoomsEnabled } from './agentRoomsFlag'
 import { answersOthersOffered, type AnswersOthersResult } from './answersOthers'
 import { type SettingsLocale, settingsLocaleOf } from './chat/settingsLocale'
+import type { GiveInput, GiveOutcome } from './credentials/give'
+import type { GivenCredential, GiveIntent } from './credentials/givenStore'
 import type { RoomAgentsPort } from './rooms/addToRoom'
 import type { BoundControl } from './services'
 import type { DeleteMemoryResult, DeletePreview } from './deleteMemory'
@@ -86,6 +89,37 @@ export interface ConnectedAgentsServices {
   settingsPending?(agentId: string): Promise<boolean>
   /** fb-P1e: the app's language changed: the settings go again, with the same `answersOthers`, in this locale. */
   setSettingsLocale?(locale: SettingsLocale): Promise<void>
+  /**
+   * Step 7.23's give and what its hooks read (the brief's K23-c to K23-e, `credentials/hooks.ts`). Absent in services
+   * built without it (tests, the HCP lane's fakes), and then every credential hook answers empty.
+   */
+  credentials?: CredentialsPort
+}
+
+/** A credential the phone filed in the VTA's vault (`vtiCardVault.ts`), as the phone keeps its own copy. */
+export type VaultCard = {
+  /** The credential's own `id`, the vault's key for it. */
+  id: string
+  /** The DID the credential was issued to, as the phone recorded it. */
+  subjectDid: string
+  /** The phone's copy, verbatim. */
+  credential: Record<string, unknown>
+}
+
+/** Step 7.23's port (the 7.23 brief, "The seam"): the give, and the reads its hooks make. */
+export interface CredentialsPort {
+  /** The give (K23-c). With the P1 switch off it sends nothing and answers `notActive`. */
+  give(input: GiveInput): Promise<GiveOutcome>
+  /** The gives left in flight (no answer, or a consent hold), for the view to offer again. */
+  pendingGives(): Promise<GiveIntent[]>
+  /** The cards this phone filed in the VTA's vault, from its own records: never a network call. */
+  vaultCards(): Promise<VaultCard[]>
+  /** One vault credential's `vault/credentials/get/0.2` answer: the Give screen's one read. */
+  vaultCredential(credentialId: string): Promise<unknown>
+  /** The local records of the credentials given (`givenStore.ts`): no claim value. */
+  given(): Promise<GivenCredential[]>
+  /** One item of an agent's memory (`vta/memory/get`, K23-a's pinned version); undefined when there is none. */
+  memoryItem(item: { contextId: string; key: string }): Promise<VtaMemoryItem | undefined>
 }
 
 /** The actions the agent list and the details call (`AgentActions`), by the agent's record id. */
