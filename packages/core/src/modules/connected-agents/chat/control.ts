@@ -133,6 +133,16 @@ export { isSettingsLocale, SETTINGS_LOCALES, type SettingsLocale, settingsLocale
 export const KEYRING_LINE_TAG = 'agentKeyringLine'
 export type KeyringLineKind = 'credentialRemoved'
 
+/**
+ * Whether a chat event is a line Keyring sent itself ({@link AgentControl.sendCredentialRemoved}, tagged
+ * {@link KEYRING_LINE_TAG}): drawn with the Keyring mark, never as the owner's bubble (7.23 U23-c). Here, beside the tag,
+ * so `messageRows.ts` and `useAgentChat.ts` read one definition: each imports this file, and `messageRows.ts` imports
+ * `useAgentChat.ts`, so the hook importing it back would make a cycle.
+ */
+export function isKeyringLine(event: Pick<ChatEventRecord, 'role' | 'getTag'>): boolean {
+  return event.role === 'sent' && typeof event.getTag(KEYRING_LINE_TAG) === 'string'
+}
+
 /** The intent's own part for a credential-removed line: one per memory item, so two removals never replace each other. */
 const CREDENTIAL_REMOVED = 'credential-removed'
 

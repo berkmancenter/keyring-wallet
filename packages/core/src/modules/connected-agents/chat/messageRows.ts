@@ -18,9 +18,10 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { foldChatEvents } from '../../chat/fold'
 import type { ChatEventRecord } from '../../chat/records/ChatEventRecord'
 import { isAgentConnectEnabled } from '../agentConnectFlag'
+import { isAgentRoomsEnabled } from '../agentRoomsFlag'
 import { agentContacts } from '../status'
 import type { AgentConnection } from '../types'
-import { KEYRING_LINE_TAG } from './control'
+import { isKeyringLine } from './control'
 import { chatConnectionOf, useAgentChatService } from './useAgentChat'
 
 /** The row kind the agent chats take in `messagesListItems` (§3.14). */
@@ -36,13 +37,8 @@ export interface AgentMessageRow {
   lastByKeyring?: true
 }
 
-/**
- * Whether a chat event is a line Keyring sent itself (`AgentControl.sendCredentialRemoved`, tagged
- * `KEYRING_LINE_TAG`): drawn with the Keyring mark, never as the owner's bubble (7.23 U23-c).
- */
-export function isKeyringLine(event: Pick<ChatEventRecord, 'role' | 'getTag'>): boolean {
-  return event.role === 'sent' && typeof event.getTag(KEYRING_LINE_TAG) === 'string'
-}
+/** Whether a chat event is a line Keyring sent itself: one definition, in `control.ts`, beside its tag. */
+export { isKeyringLine } from './control'
 
 const NO_ROWS: AgentMessageRow[] = []
 
@@ -53,10 +49,13 @@ export function agentMessageRows(
   now: number
 ): AgentMessageRow[] {
   const byId = new Map(records.map((r) => [r.id, r]))
+  const p1 = isAgentRoomsEnabled()
   return agentContacts(records, now).map(({ agentId, name }) => {
     const record = byId.get(agentId) as AgentConnection
     const chat = events?.get(chatConnectionOf(record))
-    const messages = chat ? foldChatEvents([...chat]).messages : []
+    // Keyring's own lines are P1's (7.23): with its switch off, none is a row's preview, even one written while it was
+    // on; the row shows the last message before it, as the chat itself does (agentChatView).
+    const messages = chat ? foldChatEvents([...chat]).messages.filter((m) => p1 || !isKeyringLine(m)) : []
     const last = messages[messages.length - 1]
     if (!last) return { agentId, name }
     return {
