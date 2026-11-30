@@ -1,6 +1,7 @@
 /**
- * "Your memories" on the VTA home (agent-connect plan §7.16; backlog 4 part 1): with agent connect's switch on, the
- * home is "My VTA" under Settings and offers the memories list (VtaStack registers it). With the switch off the home
+ * "Your memories" on the VTA home (agent-connect plan §7.16; backlog 4 part 1). 7.16 is P1 (§7.0): with the rooms
+ * tier's switch on (which needs agent connect's, so the home is "My VTA" under Settings) the home offers the memories
+ * list (VtaStack registers it). With agent connect on but the P1 switch off, or with both off, the home
  * is as before: no row (the control, beside the Devices card that shows the home did draw).
  */
 import { useNavigation } from '@react-navigation/native'
@@ -13,6 +14,7 @@ import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
 import { setAgentConnectEnabled } from '../../connected-agents/agentConnectFlag'
+import { setAgentRoomsEnabled } from '../../connected-agents/agentRoomsFlag'
 import { vtaAgent } from '../module/vtaAgent'
 import { VtaAgentHomeIds } from '../screens/VtaAgentHome.ids'
 import VtaAgentHome, { forgetAgentHoldings } from '../screens/VtaAgentHome'
@@ -65,13 +67,17 @@ describe('"Your memories" on the VTA home', () => {
     })
     ;(useNavigation().navigate as jest.Mock).mockClear()
   })
+  const tiers = (p0: boolean, p1: boolean) => {
+    setAgentConnectEnabled(p0)
+    setAgentRoomsEnabled(p1)
+  }
   afterEach(() => {
-    setAgentConnectEnabled(false)
+    tiers(false, false)
     jest.useRealTimers()
   })
 
-  it('switch on: the row opens the memories list', async () => {
-    setAgentConnectEnabled(true)
+  it('agent connect and the P1 switch on: the row opens the memories list', async () => {
+    tiers(true, true)
     const tree = await renderHome()
     const row = tree.getByTestId(id(VtaAgentHomeIds.memories))
     // The words (the icons are glyphs in the text too).
@@ -82,18 +88,25 @@ describe('"Your memories" on the VTA home', () => {
     expect(navigate).toHaveBeenCalledWith(Screens.AgentMemories)
   })
 
-  it('control: switch off, the home is as before, with no row', async () => {
-    setAgentConnectEnabled(false)
+  it('control: agent connect on and the P1 switch off, the home has no row', async () => {
+    tiers(true, false)
     const tree = await renderHome()
     // The home did draw: the Devices card the row would sit under is there.
     expect(tree.getByTestId(id('AgentDevices'))).toBeTruthy()
     expect(tree.queryByTestId(id(VtaAgentHomeIds.memories))).toBeNull()
   })
 
-  it('reads the switch once, when the screen mounts, as the stacks do', async () => {
-    setAgentConnectEnabled(false)
+  it('control: both switches off, the home is as before, with no row', async () => {
+    tiers(false, false)
     const tree = await renderHome()
-    setAgentConnectEnabled(true)
+    expect(tree.getByTestId(id('AgentDevices'))).toBeTruthy()
+    expect(tree.queryByTestId(id(VtaAgentHomeIds.memories))).toBeNull()
+  })
+
+  it('reads the switch once, when the screen mounts, as the stacks do', async () => {
+    tiers(true, false)
+    const tree = await renderHome()
+    tiers(true, true)
     tree.rerender(home())
     expect(tree.queryByTestId(id(VtaAgentHomeIds.memories))).toBeNull()
   })

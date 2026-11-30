@@ -246,8 +246,8 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/useRoomSend.ts -> rooms/mentions',
       'modules/trust-tasks/module/triggerLink.ts -> agentConnectFlag',
       'modules/trust-tasks/module/vtiLinks.ts -> agentConnectFlag',
-      // 7.16's second entrance (backlog 4 part 1): the VTA home's "Your memories" row, drawn only with the switch on.
-      'modules/trust-tasks/screens/VtaAgentHome.tsx -> agentConnectFlag',
+      // 7.16's second entrance (backlog 4 part 1): the VTA home's "Your memories" row, drawn only with the P1 switch on.
+      'modules/trust-tasks/screens/VtaAgentHome.tsx -> agentRoomsFlag',
       'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsProvider',
       'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsRoot',
       'modules/vrc/screens/ListContacts.tsx -> agentConnectFlag',
@@ -265,6 +265,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AgentDetailsScreen.tsx -> ConnectedAgentsProvider',
       'screens/agents/AgentDetailsScreen.tsx -> actionLine',
       'screens/agents/AgentDetailsScreen.tsx -> actions',
+      // 7.16's first entrance, the details' "Your memories", is P1: given only with the rooms switch on.
+      'screens/agents/AgentDetailsScreen.tsx -> agentRoomsFlag',
       'screens/agents/AgentDetailsScreen.tsx -> chat/useAgentChat',
       'screens/agents/AgentDetailsScreen.tsx -> components/AgentActionNotice',
       'screens/agents/AgentDetailsScreen.tsx -> memories',

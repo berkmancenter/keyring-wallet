@@ -14,6 +14,7 @@ import React from 'react'
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { requestBiometricConfirmationUI } from '../../../contexts/biometric-confirmation'
 import { setAgentConnectEnabled } from '../../../modules/connected-agents/agentConnectFlag'
+import { setAgentRoomsEnabled } from '../../../modules/connected-agents/agentRoomsFlag'
 import { revokeAgentConnection } from '../../../modules/connected-agents/revoke'
 import ListContacts from '../../../modules/vrc/screens/ListContacts'
 import MyAgentStack from '../../../navigators/MyAgentStack'
@@ -272,28 +273,58 @@ describe('AgentDetailsScreen', () => {
     expect(nav.navigate).toHaveBeenCalledWith(Screens.AgentChat, { agentId: 'did:key:agent-1', name: 'Notes helper' })
   })
 
-  // 7.16's first entrance (backlog 4 part 1): the memories group's "Your memories" opens the memories list.
-  it('"Your memories" opens the memories list, which this stack registers', () => {
-    const nav = navigation()
-    const view = details(nav)
-    const row = view.getByTestId(id('AgentDetailsYourMemories'))
-    // At the end of the memories group, not elsewhere on the page.
-    expect(view.getByTestId(id('AgentDetailsMemories'))).toContainElement(row)
-    expect(nav.navigate).not.toHaveBeenCalled()
-    fireEvent.press(row)
-    expect(nav.navigate).toHaveBeenCalledWith(Screens.AgentMemories)
-  })
+  // 7.16's first entrance (backlog 4 part 1): the memories group's "Your memories" opens the memories list. 7.16 is P1
+  // (plan §7.0), so the row is offered only with the rooms switch on as well as agent connect's.
+  describe('"Your memories" (P1)', () => {
+    const tiers = (p0: boolean, p1: boolean) => {
+      setAgentConnectEnabled(p0)
+      setAgentRoomsEnabled(p1)
+    }
+    beforeEach(() => tiers(true, true))
+    afterEach(() => tiers(false, false))
 
-  it('"Your memories" is offered for an expired agent too: the list is every memory, not this agent\'s grant', () => {
-    mockHooks.useAgentConnection = jest.fn(() => ({
-      agent: agentView({ status: 'expired', expiresAt: NOW - 1 }),
-      loading: false,
-      refresh: jest.fn(async () => undefined),
-    }))
-    const view = details()
-    // Control: Change memories, which acts on the grant, is not.
-    expect(view.queryByTestId(id('AgentDetailsChangeMemories'))).toBeNull()
-    expect(view.getByTestId(id('AgentDetailsYourMemories'))).toBeTruthy()
+    it('"Your memories" opens the memories list, which this stack registers', () => {
+      const nav = navigation()
+      const view = details(nav)
+      const row = view.getByTestId(id('AgentDetailsYourMemories'))
+      // At the end of the memories group, not elsewhere on the page.
+      expect(view.getByTestId(id('AgentDetailsMemories'))).toContainElement(row)
+      expect(nav.navigate).not.toHaveBeenCalled()
+      fireEvent.press(row)
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.AgentMemories)
+    })
+
+    it('"Your memories" is offered for an expired agent too: the list is every memory, not this agent\'s grant', () => {
+      mockHooks.useAgentConnection = jest.fn(() => ({
+        agent: agentView({ status: 'expired', expiresAt: NOW - 1 }),
+        loading: false,
+        refresh: jest.fn(async () => undefined),
+      }))
+      const view = details()
+      // Control: Change memories, which acts on the grant, is not.
+      expect(view.queryByTestId(id('AgentDetailsChangeMemories'))).toBeNull()
+      expect(view.getByTestId(id('AgentDetailsYourMemories'))).toBeTruthy()
+    })
+
+    it('control: agent connect on and the P1 switch off, the details offer no "Your memories"', () => {
+      tiers(true, false)
+      const view = details()
+      // The details did draw, memories group and all.
+      expect(view.getByTestId(id('AgentDetailsMemories'))).toBeTruthy()
+      expect(view.queryByTestId(id('AgentDetailsYourMemories'))).toBeNull()
+    })
+
+    it('reads the P1 switch once, when the screen mounts', () => {
+      tiers(true, false)
+      const view = details()
+      tiers(true, true)
+      view.rerender(
+        <BasicAppContext>
+          <AgentDetailsScreen {...screenProps(navigation(), { agentId: 'did:key:agent-1', name: 'Notes helper' })} />
+        </BasicAppContext>
+      )
+      expect(view.queryByTestId(id('AgentDetailsYourMemories'))).toBeNull()
+    })
   })
 
   // Keep it connected (step 7.28, canvas 5c): the press opens KeepConnectedSheet; its "Keep connected" takes the one

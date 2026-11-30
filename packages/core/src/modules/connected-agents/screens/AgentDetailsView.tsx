@@ -58,7 +58,7 @@ export interface AgentDetailsViewProps {
   onRevoke?: () => void
   /**
    * "Your memories" (step 7.16; canvas frame 57): a row at the end of the memories group that opens the memories list.
-   * Left out, the group is as before.
+   * P1 (plan §7.0): the caller gives it only when `isAgentRoomsEnabled()`. Left out, the group is as before.
    */
   onOpenMemories?: () => void
   // P1 (step 7.14; canvas frame 16). The caller gives each only when `isAgentRoomsEnabled()`; with all four left out,

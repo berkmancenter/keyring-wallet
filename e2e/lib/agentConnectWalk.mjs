@@ -108,8 +108,9 @@ export const REACH = {
   "revoke-no-rooms": { needs: "agent" },
   "revoke-unreachable": { needs: "failure" },
   "revoke-not-confirmed": { needs: "failure" },
-  // agent-connect-screens.delete.json (step 7.16): reached since backlog 4 part 1, from the agent details and from
-  // "My VTA"'s home ("Your memories"). Their routes are not written yet, so they are listed as "no route written".
+  // agent-connect-screens.delete.json (step 7.16, P1): reached since backlog 4 part 1, with the P1 switch on, from the
+  // agent details and from "My VTA"'s home ("Your memories"). Their routes are not written yet, so they are listed as
+  // "no route written".
   // agent-connect-screens.u5-acting-as.json (finding 18)
   "connect-acting-as": { needs: "personas" },
   "connect-acting-as-chosen": { needs: "personas" },

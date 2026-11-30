@@ -1,5 +1,5 @@
 {
-  "about": "Agent connect step 7.16, deleting a memory (docs/plans/agent-connect-plan.md §3.15): the memories list (frame 57) and the delete sheet (frame 23), with what Delete came to. Same form as agent-connect-screens.json, which the catalogue (screenCatalogue.test.tsx) reads with this file; the drawings are __tests__/fixtures/screenStatesDelete.tsx. The views are behind the flag; with it on, \"Your memories\" in the agent details and on My VTA's home opens the list.",
+  "about": "Agent connect step 7.16, deleting a memory (docs/plans/agent-connect-plan.md §3.15): the memories list (frame 57) and the delete sheet (frame 23), with what Delete came to. Same form as agent-connect-screens.json, which the catalogue (screenCatalogue.test.tsx) reads with this file; the drawings are __tests__/fixtures/screenStatesDelete.tsx. The views are behind the flag; with the P1 switch on too (step 7.16 is P1), \"Your memories\" in the agent details and on My VTA's home opens the list.",
   "canvas": "docs/plans/agent-connect-plan/canvas/",
   "kit": "docs/plans/agent-connect-plan/mockups/",
   "states": [

@@ -24,6 +24,7 @@ import {
   useMemoryCounts,
   useRevokeDeps,
 } from '../../modules/connected-agents/ConnectedAgentsProvider'
+import { isAgentRoomsEnabled } from '../../modules/connected-agents/agentRoomsFlag'
 import { useAgentChatService } from '../../modules/connected-agents/chat/useAgentChat'
 import { MEMORY_COUNT_WARNING } from '../../modules/connected-agents/memories'
 import { TEMPORARY_GRANT_MS } from '../../modules/connected-agents/pairing'
@@ -284,6 +285,8 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
   const contextIds = useMemo(() => agent?.memories.map((m) => m.id) ?? [], [agent])
   const counted = useMemoryCounts(agentId, contextIds)
   const [sheet, setSheet] = useState<Sheet>()
+  // "Your memories" is P1 (plan §7.0 and §7.16): offered only with the rooms tier's switch on, read once at mount.
+  const [memoriesList] = useState(isAgentRoomsEnabled)
   // Each action's line, kept for this visit: a re-read never brings back the control a line spent.
   const [lines, setLines] = useState<Partial<Record<AgentActionName, AgentActionLine>>>({})
   const note = useCallback(
@@ -349,8 +352,8 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
         onMessage={chat ? () => navigation.navigate(Screens.AgentChat, { agentId, name: agent.name }) : undefined}
         onKeepConnected={keepConnectedOffered ? () => setSheet('keepConnected') : undefined}
         onRevoke={() => setSheet('revoke')}
-        // "Your memories" (§7.16, the first of its two entrances): every memory, not only this agent's.
-        onOpenMemories={() => navigation.navigate(Screens.AgentMemories)}
+        // "Your memories" (§7.16, P1, the first of its two entrances): every memory, not only this agent's.
+        onOpenMemories={memoriesList ? () => navigation.navigate(Screens.AgentMemories) : undefined}
       />
       {sheet === 'memories' ? <ChangeMemoriesSheet agent={agent} onChanged={refresh} onClose={close} /> : null}
       {sheet === 'extend' ? <AgentExtendSheet agent={agent} onClose={close} onLine={note('extend')} /> : null}
