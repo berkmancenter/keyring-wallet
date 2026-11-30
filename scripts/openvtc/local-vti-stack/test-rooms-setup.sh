@@ -21,7 +21,24 @@ STUB="$T/stubbin"; mkdir -p "$STUB" "$T/home" "$T/stack/vtc" "$T/vti/target/debu
 for b in "$T/vti/target/debug/"{vta,vtc,cnm} "$T/tdk/target/debug/"{mediator,mediator-setup} "$T/webvh/target/debug/did-hosting-daemon" "$STUB/pnm" "$STUB/ngrok"; do
   printf '#!/bin/sh\necho "stub 1.2.3"\n' > "$b"; chmod +x "$b"
 done
-printf '#!/bin/sh\nexit 0\n' > "$STUB/lsof"; chmod +x "$STUB/lsof"
+# lsof: nothing listens, unless LSOF_PID is set; then it holds :8200, and a cwd
+# query answers LSOF_CWD (empty: lsof cannot tell, as for another user's process).
+cat > "$STUB/lsof" <<'SH'
+#!/bin/sh
+case " $* " in
+  *" -d cwd "*) [ -n "${LSOF_CWD:-}" ] && printf 'p%s\nfcwd\nn%s\n' "$LSOF_PID" "$LSOF_CWD" ;;
+  *" -iTCP:8200 "*) [ -n "${LSOF_PID:-}" ] && echo "$LSOF_PID" ;;
+esac
+exit 0
+SH
+chmod +x "$STUB/lsof"
+# The VTC stub also records where, and with what, it is started.
+cat > "$T/vti/target/debug/vtc" <<SH
+#!/bin/sh
+echo "stub 1.2.3"
+[ "\$1" = --config ] && { pwd -P > "$T/vtc-cwd"; printf '%s\n' "\$@" > "$T/vtc-args"; }
+exit 0
+SH
 printf '#!/bin/sh\n[ "$3" = ping ] && echo PONG\nexit 0\n' > "$STUB/redis-cli"; chmod +x "$STUB/redis-cli"
 # `node` records how it was called, and does nothing else.
 printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/node-args"\n' "$T" > "$STUB/node"; chmod +x "$STUB/node"
@@ -98,6 +115,43 @@ else
   case "$out" in *"node_modules"*) ok "refused: ref-20's node_modules missing (npm ci there)" ;; *) bad "rc=$rc: $out" ;; esac
 fi
 node_called && bad "node was called with community rooms off" || ok "node not called"
+
+echo "guard: STACK_DIR must be set"
+run_rs STACK_DIR= --
+[ "$rc" = 2 ] && case "$out" in *"STACK_DIR is not set"*) true ;; *) false ;; esac && ok "an unset STACK_DIR refused (rc 2)" || bad "unset STACK_DIR (rc=$rc): $out"
+case "$out" in *"== binaries"*) bad "ran preflight first" ;; *) ok "refused before preflight" ;; esac
+node_called && bad "node was called" || ok "node not called"
+
+echo "--prepare: stops only a VTC this stack started"
+if [ -d "$REPO/tsp-reference/ref-20-local-vetting/node_modules" ]; then
+  cp "$T/stack/vtc/config.toml" "$T/config.before"
+  # A real process stands in for the listener, started from another directory. Its
+  # command line names STACK_DIR, so Linux preflight takes it for this stack's (macOS
+  # preflight cannot tell at all); only its working directory says otherwise.
+  mkdir -p "$T/elsewhere"
+  (cd "$T/elsewhere" && exec bash -c 'sleep 300; :' held-by "$T/stack") & other=$!
+  sleep 0.3
+  run_rs LSOF_PID="$other" -- --prepare
+  [ "$rc" = 2 ] && case "$out" in *"held by pid $other"*"not $T/stack"*) true ;; *) false ;; esac && ok "a :8200 listener from another directory refused, naming its pid (rc 2)" || bad "foreign listener (rc=$rc): $out"
+  kill -0 "$other" 2>/dev/null && ok "that listener survives" || bad "that listener was killed"
+  cmp -s "$T/stack/vtc/config.toml" "$T/config.before" && ok "the VTC config is unchanged" || bad "the VTC config was changed"
+  [ -e "$T/vtc-args" ] && bad "a VTC was started" || ok "no VTC started"
+  node_called && bad "node was called" || ok "node not called"
+  kill "$other" 2>/dev/null; wait "$other" 2>/dev/null
+
+  # The lab's own VTC: lsof gives STACK_DIR as its cwd (the pid is gone, as if it had just stopped).
+  run_rs LSOF_PID=2147480000 LSOF_CWD="$T/stack" ROOMS_SETUP_VTC_WAIT=0 -- --prepare
+  [ "$rc" = 0 ] && ok "the lab's own VTC: --prepare goes on (rc 0)" || bad "own VTC (rc=$rc): $out"
+  grep -q '^\[rooms\.community\]' "$T/stack/vtc/config.toml" && ok "[rooms.community] added" || bad "no [rooms.community]"
+  case "$out" in *"Keychain"*) ok "says where pnm may wait" ;; *) bad "no line before pnm: $out" ;; esac
+  sleep 0.3
+  [ "$(cat "$T/vtc-cwd" 2>/dev/null)" = "$(cd "$T/stack" && pwd -P)" ] && ok "the VTC restarted from STACK_DIR" || bad "VTC cwd: $(cat "$T/vtc-cwd" 2>/dev/null)"
+  [ "$(cat "$T/vtc-args" 2>/dev/null)" = "$(printf '%s\n' --config vtc/config.toml)" ] && ok "as up.sh starts it (--config vtc/config.toml)" || bad "VTC args: $(cat "$T/vtc-args" 2>/dev/null)"
+  node_called && ok "then the helper runs" || bad "node not called"
+  cp "$T/config.before" "$T/stack/vtc/config.toml"; rm -f "$T/vtc-cwd" "$T/vtc-args"
+else
+  echo "  skip  (no $REPO/tsp-reference/ref-20-local-vetting/node_modules: npm ci there)"
+fi
 
 echo "the lab VTC handed to the helper"
 printf '\n[rooms.community]\ncontext = "vtc"\n' >> "$T/stack/vtc/config.toml"

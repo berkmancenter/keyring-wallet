@@ -65,7 +65,7 @@ function statefulCommunity({ items = [], extra = {} } = {}) {
       return [200, { room, roomProfile: "written" }];
     },
     "policy/active/0.1": () => [200, { bindings: state.active ? [{ purpose: "rooms", policy: state.active }] : [] }],
-    "policy/upsert/0.2": (p) => [200, { created: true, policy: { id: "pol-1", name: p.name, module: p.module } }],
+    "policy/upsert/0.3": (p) => [200, { created: true, policy: { id: "pol-1", name: p.name, module: p.module } }],
     "policy/activate/0.1": (p) => {
       state.active = { id: p.id, name: LAB_POLICY_NAME, module: readFileSync(POLICY, "utf8") };
       return [200, { activated: p.id, purpose: p.purpose }];
@@ -91,8 +91,8 @@ test("a fresh lab community: the five rooms are created, the lab policy first fo
   const privateCreate = c.seen.indexOf(creates[2]);
   assert.ok(order.indexOf("policy/activate/0.1") > c.seen.indexOf(creates[1]), "the policy is changed only when the private room is due");
   assert.ok(order.indexOf("policy/activate/0.1") < privateCreate, "the policy is active before the private create");
-  assert.equal(order.filter((s) => s === "policy/upsert/0.2").length, 1);
-  const upsert = c.seen.find((s) => s.short === "policy/upsert/0.2").doc.payload;
+  assert.equal(order.filter((s) => s === "policy/upsert/0.3").length, 1);
+  const upsert = c.seen.find((s) => s.short === "policy/upsert/0.3").doc.payload;
   assert.deepEqual(upsert.ext, { "org.openvtc.purpose": "rooms" });
   assert.match(upsert.module, /"open", "attributed", "private"/);
 
@@ -145,6 +145,37 @@ test("a room found with the wrong tier is refused, and nothing is created for it
   const api = client({ base: BASE, vtcDid: VTC_DID, holder, log: quiet, fetchImpl: c.fetchImpl });
   await assert.rejects(run({ api, vtcDid: VTC_DID, base: BASE, out: outFile(), policyFile: POLICY, log: quiet }), /open-allowed: the room did:x:1 is attributed, not open/);
   assert.equal(c.seen.filter((s) => s.short.endsWith("create/0.5")).length, 0);
+});
+
+test("a room found with the wrong agents setting is refused, and nothing is created for it", async () => {
+  const room = (slot, tags) => ({ label: `P1 lab: ${slot}`, tags: ["p1-lab", `p1-lab-${slot}`, ...tags], room: { roomId: `did:x:${slot}`, visibility: "open" } });
+  for (const [tags, has] of [
+    [["agents-allowed"], "agents-allowed"],
+    [[], "no agents tag"],
+    [["agents-notallowed", "agents-allowed"], "agents-notallowed, agents-allowed"],
+  ]) {
+    const c = statefulCommunity({ items: [room("open-not-allowed", tags)] });
+    const api = client({ base: BASE, vtcDid: VTC_DID, holder, log: quiet, fetchImpl: c.fetchImpl });
+    const out = outFile();
+    await assert.rejects(
+      run({ api, vtcDid: VTC_DID, base: BASE, out, policyFile: POLICY, log: quiet }),
+      new RegExp(`open-not-allowed: the room did:x:open-not-allowed carries ${has}, not agents-notallowed; remove it or its tag first`),
+    );
+    // The slots before it were made; the mismatched one is neither recorded nor created again.
+    assert.equal(c.seen.filter((s) => s.short.endsWith("create/0.5")).length, 3);
+    const written = JSON.parse(readFileSync(out, "utf8"));
+    assert.equal(written.complete, false);
+    assert.ok(!written.rooms.some((r) => r.slot === "open-not-allowed"));
+  }
+});
+
+test("a reused room whose agents tag matches its slot is recorded with that setting", async () => {
+  const ok = { label: "P1 lab: open-not-allowed", tags: ["p1-lab", "p1-lab-open-not-allowed", "agents-notallowed"], room: { roomId: "did:x:ok", visibility: "open" } };
+  const c = statefulCommunity({ items: [ok] });
+  const api = client({ base: BASE, vtcDid: VTC_DID, holder, log: quiet, fetchImpl: c.fetchImpl });
+  const doc = await run({ api, vtcDid: VTC_DID, base: BASE, out: outFile(), policyFile: POLICY, log: quiet });
+  const r = doc.rooms.find((x) => x.slot === "open-not-allowed");
+  assert.deepEqual([r.roomId, r.agents, r.reused], ["did:x:ok", "notAllowed", true]);
 });
 
 test("a refused create keeps the rooms made so far in rooms.json, complete: false", async () => {
@@ -233,6 +264,18 @@ test("unsupportedVersion: asked again once at the community's newest served vers
   const r = await api.send(TASK.create05, createPayload(SLOTS[0]));
   assert.equal(r.status, 200);
   assert.equal(r.typeUri, `${SPEC}vtc/rooms/community/create/0.4`);
+});
+
+test("policy/upsert is sent at 0.3 first, and a community serving only 0.2 is asked again at 0.2", async () => {
+  assert.equal(TASK.policyUpsert, `${SPEC}policy/upsert/0.3`);
+  const c = fakeCommunity({
+    "policy/upsert/0.3": () => [400, { code: "unsupportedVersion", details: { servedVersions: [`${SPEC}policy/upsert/0.2`] } }],
+    "policy/upsert/0.2": (p) => [200, { created: true, policy: { id: "pol-2", name: p.name } }],
+  });
+  const api = client({ base: BASE, vtcDid: VTC_DID, holder, log: quiet, fetchImpl: c.fetchImpl });
+  const r = await api.send(TASK.policyUpsert, { name: LAB_POLICY_NAME, module: "package vtc.rooms\n" });
+  assert.equal(r.status, 200);
+  assert.deepEqual(c.seen.map((s) => s.short), ["policy/upsert/0.3", "policy/upsert/0.2"]);
 });
 
 test("an already active lab policy is not uploaded again", async () => {

@@ -52,8 +52,14 @@
 #     (and `vta_context = "vtc"` if it is missing);
 #   - at the community VTA (pnm profile $STACK_DIR/pnm-community), give the VTC's
 #     DID an `initiator` entry in context `vtc`, with key-mint, credential-write,
-#     vault-write, room-open and external-auth-use;
-#   - restart the lab VTC.
+#     vault-write, room-open and external-auth-use (`pnm acl create`, or
+#     `acl change-role` and `acl update` when the VTC already has an entry);
+#   - restart the lab VTC, from $STACK_DIR as up.sh starts it.
+# It stops only a VTC this stack started: before it changes anything, it reads
+# the working directory of whatever listens on :8200 (lsof, or /proc on Linux).
+# When that is not $STACK_DIR, or cannot be read, it refuses and names the PID.
+# The live shared stack's VTC listens on the same port, and preflight cannot
+# tell whose a port is on macOS, so this check is the one that holds there.
 #
 # A create needs the admin's passkey gesture, bound to that one request. The VTC
 # asks for it (operation-bound step-up). The script prints the console link and
@@ -65,18 +71,28 @@
 # Lab only. It runs preflight.sh's checks first. It refuses LAB_ALLOW_LIVE_DOMAINS=1
 # (the live shared stack's override). It refuses a stack.env whose VTC is not the
 # lab ngrok.yml's own `vtc` host, so it talks only to this lab's VTC: never the
-# live shared stack, never the Farm. It writes only $STACK_DIR/rooms.json and, with
-# --prepare, the lab VTC's config.
+# live shared stack, never the Farm. Everything it writes or changes is in the lab:
+#   - $STACK_DIR/rooms.json;
+#   - the five rooms, in the lab community;
+#   - the lab `rooms` policy, uploaded and activated there (only when the private
+#     room is missing and that policy is not already active);
+#   - with --prepare: the lab VTC's config, the VTC's `initiator` entry at the
+#     lab's community VTA, and a restart of the lab VTC.
 #
-# Same env as up.sh: STACK_DIR VTI_SRC PNM_BIN (and preflight's).
+# STACK_DIR is required: unset, it refuses (up.sh's default, ~/vti-stack, is the
+# live shared stack's directory). VTI_SRC as up.sh. PNM_BIN defaults to
+# $STACK_DIR/bin/pnm, the lab's own signed pnm. And preflight's env.
 # `./test-rooms-setup.sh` tests it offline.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
-STACK_DIR="${STACK_DIR:-$HOME/vti-stack}"
+if [ -z "${STACK_DIR:-}" ]; then
+  echo "rooms-setup: refusing: STACK_DIR is not set. Set it to the lab stack's directory (up.sh's default, ~/vti-stack, is the live shared stack's)." >&2
+  exit 2
+fi
 VTI_SRC="${VTI_SRC:-$HOME/Documents/vti-main}"
-PNM_BIN="${PNM_BIN:-$HOME/vti-stack/bin/pnm}"
+PNM_BIN="${PNM_BIN:-$STACK_DIR/bin/pnm}"
 VTC_BIN="$VTI_SRC/target/debug/vtc"
 REF20="$REPO/tsp-reference/ref-20-local-vetting"
 CRED="$STACK_DIR/vtc-admin-credential.json"
@@ -158,21 +174,52 @@ fi
 [ "${#missing[@]}" = 0 ] || die "missing: ${missing[*]}"
 
 # ---- prepare ----------------------------------------------------------------
-# Stop a daemon and wait for its port to free (community-setup.sh's stop_and_wait).
+listener_pid() { lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null | head -1 || true; }
+
+# A process's working directory, physical: lsof's cwd entry (macOS and Linux),
+# else /proc. Empty when neither can tell.
+pid_cwd() {
+  local cwd
+  cwd=$(lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1 || true)
+  [ -n "$cwd" ] || cwd=$(readlink "/proc/$1/cwd" 2>/dev/null || true)
+  [ -n "$cwd" ] || return 0
+  (cd "$cwd" 2>/dev/null && pwd -P) || printf '%s\n' "$cwd"
+}
+
+# Refuse unless whatever listens on :port was started from $STACK_DIR. The live
+# shared stack's VTC runs the same command line on the same port, so only its
+# working directory tells the two apart.
+require_ours() {
+  local port=$1 pid cwd stack
+  pid=$(listener_pid "$port")
+  [ -n "$pid" ] || return 0
+  stack=$(cd "$STACK_DIR" && pwd -P)
+  cwd=$(pid_cwd "$pid")
+  if [ "$cwd" != "$stack" ]; then
+    RC=2 die "refusing: :$port is held by pid $pid ($(ps -o comm= -p "$pid" 2>/dev/null || echo '?')), whose working directory is ${cwd:-unknown}, not $STACK_DIR. It is not this lab's VTC (the live shared stack's listens on :$port too), so it is not stopped. Nothing was changed. Stop it yourself if it is yours."
+  fi
+}
+
+# Stop the lab VTC and wait for its port to free (community-setup.sh's
+# stop_and_wait), after checking again that it is this stack's.
 stop_and_wait() {
   local port=$1 pid
-  pid=$(lsof -nP -iTCP:"$port" -sTCP:LISTEN -t 2>/dev/null | head -1 || true)
+  require_ours "$port"
+  pid=$(listener_pid "$port")
   [ -n "$pid" ] || return 0
-  kill "$pid"
+  kill "$pid" 2>/dev/null || return 0
   for _ in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || return 0; sleep 1; done
   kill -9 "$pid" 2>/dev/null || true
   sleep 2
 }
 
+pnm_community() { PNM_HOME="$STACK_DIR/pnm-community" PNM_VTA=community "$PNM_BIN" "$@"; }
+
 if [ "$PREPARE" = 1 ]; then
   log "prepare: community rooms on the lab VTC"
   [ -x "$VTC_BIN" ] || die "no $VTC_BIN"
   [ -x "$PNM_BIN" ] || die "no $PNM_BIN"
+  require_ours 8200
   changed=0
   if ! grep -q '^vta_context' "$VTC_CONFIG"; then
     # A top-level key has to come before the first table.
@@ -187,24 +234,28 @@ if [ "$PREPARE" = 1 ]; then
     echo "  [rooms.community] already present"
   fi
   # The VTC's entry at the community VTA (online; pnm drives the running VTA).
-  if PNM_HOME="$STACK_DIR/pnm-community" PNM_VTA=community "$PNM_BIN" acl create --did "$VTC_DID" \
-       --role initiator --contexts vtc --capabilities "$CAPS" --label "community (rooms, P1 lab)" >/dev/null 2>&1; then
+  # A freshly built or re-signed pnm may first wait on a macOS Keychain dialog.
+  echo "  asking the community VTA through $PNM_BIN (if nothing happens, look for a Keychain dialog)"
+  # The create's stderr is kept back: it fails, as expected, when the VTC already has an entry.
+  if create_err=$(pnm_community acl create --did "$VTC_DID" \
+       --role initiator --contexts vtc --capabilities "$CAPS" --label "community (rooms, P1 lab)" 2>&1 >/dev/null); then
     echo "  created the VTC's initiator entry at the community VTA"
   else
     # An entry exists already (vtc setup's `application` one): change it in place.
-    PNM_HOME="$STACK_DIR/pnm-community" PNM_VTA=community "$PNM_BIN" acl change-role --did "$VTC_DID" \
-      --from application --to initiator >/dev/null 2>&1 || true
-    if PNM_HOME="$STACK_DIR/pnm-community" PNM_VTA=community "$PNM_BIN" acl update "$VTC_DID" \
-         --capabilities "$CAPS" >/dev/null 2>&1; then
+    pnm_community acl change-role --did "$VTC_DID" --from application --to initiator >/dev/null 2>&1 || true
+    if pnm_community acl update "$VTC_DID" --capabilities "$CAPS" >/dev/null; then
       echo "  updated the VTC's entry at the community VTA to initiator ($CAPS)"
     else
+      echo "  acl create said: ${create_err:-nothing}" >&2
       die "could not create or update the VTC's entry at the community VTA; check with: PNM_HOME=$STACK_DIR/pnm-community PNM_VTA=community $PNM_BIN acl list --context vtc --direction any"
     fi
   fi
   if [ "$changed" = 1 ]; then
     stop_and_wait 8200
-    nohup "$VTC_BIN" --config "$VTC_CONFIG" > "$STACK_DIR/logs/vtc.log" 2>&1 &
-    sleep 12
+    # As up.sh and restart.sh start it: from $STACK_DIR, so the check above knows it next time.
+    mkdir -p "$STACK_DIR/logs"
+    (cd "$STACK_DIR" && nohup "$VTC_BIN" --config vtc/config.toml > logs/vtc.log 2>&1 &)
+    sleep "${ROOMS_SETUP_VTC_WAIT:-12}"
     echo "  restarted the lab VTC"
   fi
 elif ! rooms_on; then

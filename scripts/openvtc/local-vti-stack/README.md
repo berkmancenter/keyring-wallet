@@ -203,13 +203,19 @@ and look for `vetting criterion restored` / `criterion.json` in the output.
 
 `rooms-setup.sh` makes the rooms that the P1 lab sheet's "Community and rooms" asks for
 ([`agent-connect-p1-lab-sheet.md`](../../../docs/status/agent-connect-p1-lab-sheet.md), plan §7.17). Run it after
-`up.sh` and `community-setup.sh`, at a terminal:
+`up.sh` and `community-setup.sh`, at a terminal. `STACK_DIR` is required, and names the lab stack (unset, the
+script refuses: `up.sh`'s default, `~/vti-stack`, is the live shared stack's directory). `PNM_BIN` defaults to
+`$STACK_DIR/bin/pnm`, the lab's own signed `pnm`:
 
 ```sh
+export STACK_DIR=/path/to/the/lab/stack    # the directory the lab's up.sh ran with
 ./rooms-setup.sh --dry-run    # the checks and the plan; contacts nothing, writes nothing
 ./rooms-setup.sh --prepare    # first time on a stack: turn community rooms on, then make the rooms
 ./rooms-setup.sh              # later runs: find each room again (by its tag), make any that is missing
 ```
+
+A reused room must match its slot: a room carrying the slot's tag but another tier, or another `agents-*` tag (or
+none), is refused, and the script names it.
 
 The community owns each room (`vtc/rooms/community/create`):
 
@@ -233,7 +239,18 @@ the rooms that exist, with `complete: false`.
 - It refuses `LAB_ALLOW_LIVE_DOMAINS=1`, the live shared stack's override.
 - It refuses a `stack.env` whose VTC is not the lab `ngrok.yml`'s own `vtc` host, so it never talks to the live
   stack or the Farm.
-- It writes only `$STACK_DIR/rooms.json`, plus the lab VTC's config with `--prepare`.
+- It refuses an unset `STACK_DIR`.
+- Everything it writes or changes is in the lab:
+  - `$STACK_DIR/rooms.json`;
+  - the five rooms, in the lab community;
+  - the lab `rooms` policy, uploaded and activated there (only when the private room is missing and that policy
+    is not already active);
+  - with `--prepare`: the lab VTC's config, the VTC's `initiator` entry at the lab's community VTA, and a restart
+    of the lab VTC.
+- `--prepare` stops only a VTC this stack started. Before it changes anything, it reads the working directory of
+  whatever listens on :8200. If that is not `$STACK_DIR`, or can't be read, it refuses and names the PID. The live
+  shared stack's VTC listens on the same port, and on macOS preflight can't tell whose a port is, so this check is
+  the one that protects the live VTC there.
 
 **Before the first run.**
 
@@ -245,8 +262,10 @@ the rooms that exist, with `complete: false`.
   it on"); `up.sh` does none of them:
   - it adds `[rooms.community] context = "vtc"` to the lab VTC's config;
   - it gives the VTC's DID an `initiator` entry at the community VTA, with `key-mint`, `credential-write`,
-    `vault-write`, `room-open` and `external-auth-use`;
-  - it restarts the VTC.
+    `vault-write`, `room-open` and `external-auth-use` (`pnm acl create`, or `acl change-role` and `acl update`
+    when the VTC already has an entry). It prints a line first: a freshly built or re-signed `pnm` may wait on a
+    macOS Keychain dialog before it reads anything;
+  - it restarts the VTC from `$STACK_DIR`, as `up.sh` starts it.
 
 **Fixture deviations.**
 

@@ -23,7 +23,8 @@ const SPEC = "https://trusttasks.org/spec/";
 export const TASK = {
   create05: `${SPEC}vtc/rooms/community/create/0.5`,
   list04: `${SPEC}vtc/rooms/community/list/0.4`,
-  policyUpsert: `${SPEC}policy/upsert/0.2`,
+  // 0.3 is what the lab's VTI (Fig) serves; an older community answers unsupportedVersion and is asked at 0.2.
+  policyUpsert: `${SPEC}policy/upsert/0.3`,
   policyActivate: `${SPEC}policy/activate/0.1`,
   policyActive: `${SPEC}policy/active/0.1`,
   stepUpAnswer: `${SPEC}auth/step-up/approve-response/0.7`,
@@ -55,6 +56,9 @@ export const SLOTS = [
 
 const settingWord = (agents) => (agents === null ? "not stated" : agents);
 
+/** The tag that records a slot's agents setting: `agents-allowed`, `agents-notallowed` or `agents-notstated`. */
+export const agentsTag = (agents) => `agents-${agents === null ? "notstated" : agents.toLowerCase()}`;
+
 /** What a slot's room is created with: label, tier, a plain-text description and its tags. */
 export function createPayload({ slot, tier, agents }) {
   return {
@@ -62,7 +66,7 @@ export function createPayload({ slot, tier, agents }) {
     visibility: tier,
     reason: "P1 lab fixture (agent connect plan 7.17; the lab sheet's Community and rooms)",
     description: `P1 lab room, ${tier}. The lab records its agents setting as: ${settingWord(agents)}. A lab fixture, not a real community's room.`,
-    tags: [LAB_TAG, `${LAB_TAG}-${slot}`, `agents-${agents === null ? "notstated" : agents.toLowerCase()}`],
+    tags: [LAB_TAG, `${LAB_TAG}-${slot}`, agentsTag(agents)],
   };
 }
 
@@ -208,8 +212,12 @@ export async function listLabRooms(api) {
   throw new Error("more than 50 pages of lab rooms");
 }
 
-/** The existing room for `slot`, the oldest when there are several; throws when its tier is not the slot's. */
-export function findSlotRoom(items, { slot, tier }, log = () => {}) {
+/**
+ * The existing room for `slot`, the oldest when there are several. Throws when its tier is not the slot's, or when
+ * its agents tag is not the slot's (or it carries none, or more than one): rooms.json records the slot's setting, so
+ * a reused room must carry that same setting.
+ */
+export function findSlotRoom(items, { slot, tier, agents }, log = () => {}) {
   const mine = items
     .filter((it) => Array.isArray(it.tags) && it.tags.includes(`${LAB_TAG}-${slot}`) && it.room?.roomId)
     .sort((a, b) => String(a.room.createdAt ?? "").localeCompare(String(b.room.createdAt ?? "")));
@@ -217,6 +225,12 @@ export function findSlotRoom(items, { slot, tier }, log = () => {}) {
   if (mine.length > 1) log(`  ${slot}: ${mine.length} rooms carry its tag; reusing the oldest, ${mine[0].room.roomId}`);
   if (mine[0].room.visibility !== tier) {
     throw new Error(`${slot}: the room ${mine[0].room.roomId} is ${mine[0].room.visibility}, not ${tier}; remove it or its tag first`);
+  }
+  const want = agentsTag(agents);
+  const carried = mine[0].tags.filter((t) => t.startsWith("agents-"));
+  if (carried.length !== 1 || carried[0] !== want) {
+    const has = carried.length ? carried.join(", ") : "no agents tag";
+    throw new Error(`${slot}: the room ${mine[0].room.roomId} carries ${has}, not ${want}; remove it or its tag first`);
   }
   return mine[0];
 }
