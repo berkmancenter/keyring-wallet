@@ -80,7 +80,7 @@ import type { AgentConnection } from '../types'
 import { type VdcProblem, type VdcProofVerifier, verifyVdcPair } from '../vdc'
 import type { AgentChatCarrier, AgentChatInbound, CarrierResult } from './carrier'
 import { type ChatIdentityKms, ensureChatIdentity } from './chatIdentity'
-import { type MentionReport, type MentionReportRefusal, parseMentionReport } from './mentionReport'
+import { isDrawableName, type MentionReport, type MentionReportRefusal, parseMentionReport } from './mentionReport'
 import {
   buildEnvelope,
   ENVELOPE_TYPE,
@@ -267,7 +267,9 @@ const canonicalOf = (value: unknown): string =>
  * The room offer for `record`'s agent and `room` (fb-P1b): the room, its host and tier, the handle to mention, and the
  * agent's memories (informational, §3.6 step 5), and since 1.1 the room's name as the room shows it to its members
  * (`room.name`, the name Keyring holds for the room; WO-67, A1). A room whose name Keyring does not know (absent, empty
- * or only white space) gives no `roomName` key: never an empty string.
+ * or only white space) gives no `roomName` key: never an empty string. So does a name the plugin could not name the
+ * room by in its mention report: `roomName` is sent only when it is a name by the report's `names` rule
+ * ({@link isDrawableName}), and then unchanged, never trimmed or altered.
  */
 export function buildRoomOffer(
   record: Pick<AgentConnection, 'handle' | 'memoryContexts'>,
@@ -283,11 +285,16 @@ export function buildRoomOffer(
   })
 }
 
-/** `offer` with its `roomName` only when it is a name: absent, empty or only white space drops the key. */
+/**
+ * `offer` with its `roomName`, unchanged, only when it is a name by the mention report's `names` rule
+ * ({@link isDrawableName}). Any other (absent, empty, only white space, white space at either end, a line or direction
+ * control, more than 200 code points) drops the key, the same as an unknown name: the plugin names the room in its
+ * mention report by this value, and Keyring would refuse every such report as `room`.
+ */
 function withKnownRoomName(offer: RoomOffer): RoomOffer {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { roomName, ...rest } = offer
-  return typeof roomName === 'string' && roomName.trim() !== '' ? { ...rest, roomName } : rest
+  return isDrawableName(roomName) ? { ...rest, roomName } : rest
 }
 const iso = (ms: number) => new Date(ms).toISOString()
 
@@ -534,14 +541,15 @@ export class AgentControl {
   }
 
   /**
-   * `keyring/agent/room-offer/1.1` (P1 rooms; fb-P1b; 1.1 adds `roomName`, WO-67), one per room. A `roomName` that
-   * is absent, empty or only white space is not sent: the payload then has no `roomName` key. An offer for room A is
-   * never replaced by one for room B: each is its own intent (agent, type and room), written before the send and kept
-   * until the carrier takes it, then sent again by {@link resendPending}. It keeps its first envelope `id` while it
-   * offers the same room the same way, and every send of it, first or again, is stamped by the state rule (at least
-   * one second after the last room offer sent to that agent), so a resent offer is newer than the last one the agent
-   * applied. A refusal settles the intent, as for every type, and is returned: the room row records it (fb-P1c).
-   * Unreachable keeps it.
+   * `keyring/agent/room-offer/1.1` (P1 rooms; fb-P1b; 1.1 adds `roomName`, WO-67), one per room. A `roomName` is
+   * sent unchanged when it is a name by the mention report's `names` rule ({@link isDrawableName}), and not at all
+   * otherwise (absent, empty, only white space, or not drawable): the payload then has no `roomName` key. An offer
+   * for room A is never replaced by one for room B: each is its own intent (agent, type and room), written before the
+   * send and kept until the carrier takes it, then sent again by {@link resendPending}. It keeps its first envelope
+   * `id` while it offers the same room the same way, and every send of it, first or again, is stamped by the state
+   * rule (at least one second after the last room offer sent to that agent), so a resent offer is newer than the last
+   * one the agent applied. A refusal settles the intent, as for every type, and is returned: the room row records it
+   * (fb-P1c). Unreachable keeps it.
    */
   public async sendRoomOffer(id: string, given: RoomOffer): Promise<ControlSendResult | ControlSendSkipped> {
     const offer = withKnownRoomName(given)

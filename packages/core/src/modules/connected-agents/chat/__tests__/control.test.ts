@@ -14,7 +14,7 @@ import { ed25519 } from '@noble/curves/ed25519.js'
 import { memoryGenericRecords } from '../../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
 import type { RevokeDeps } from '../../revoke'
 import { AgentConnectionStore } from '../../store'
-import { agentRecord, FIXTURE_NOW } from '../../testing/fixtures'
+import { agentRecord, FIXTURE_NOW, LONGEST_ROOM_NAME, NOT_DRAWABLE_ROOM_NAMES } from '../../testing/fixtures'
 import type { AgentConnection } from '../../types'
 import { buildVdcAcceptance, buildVdcGrant, type SignedVdc, vdcScopeFor } from '../../vdc'
 import type { AgentChatHandler, AgentChatInbound, AgentChatPlaintext, CarrierResult } from '../carrier'
@@ -38,6 +38,7 @@ import {
   type SignedEnvelope,
   verifyEnvelope,
 } from '../envelope'
+import { isDrawableName } from '../mentionReport'
 import { MemorySeenIdStore } from '../seenIds'
 
 const logger = { info: () => undefined, debug: () => undefined, warn: () => undefined, error: () => undefined }
@@ -247,6 +248,31 @@ describe("Keyring's four types round-trip through the envelope", () => {
     expect((await t.agentReads(plaintext)).result).toBe('ok')
     expect(body(plaintext).payload).toEqual({ ...offer, version: '1.1' })
     expect(body(plaintext).payload).not.toHaveProperty('roomName')
+  })
+
+  it.each(NOT_DRAWABLE_ROOM_NAMES)(
+    'CONTROL, room offer 1.1: a room name with %s is not a name by the mention report, so no roomName key',
+    async (_what, name) => {
+      const t = setup()
+      await connectedWithGrant(t)
+      const offer = { roomId: 'did:webvh:QmRoom:rooms.example', hostDid: 'did:webvh:QmHost:h.example', tier: 'open' }
+      expect(await t.control.sendRoomOffer(t.record.id, { ...offer, roomName: name })).toMatchObject({ result: 'sent' })
+      const [{ plaintext }] = t.sent
+      expect((await t.agentReads(plaintext)).result).toBe('ok')
+      expect(body(plaintext).payload).toEqual({ ...offer, version: '1.1' })
+    }
+  )
+
+  it('room offer 1.1: a room name of 200 code points is a name by the mention report, sent unchanged', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    const offer = { roomId: 'did:webvh:QmRoom:rooms.example', hostDid: 'did:webvh:QmHost:h.example', tier: 'open' }
+    expect(await t.control.sendRoomOffer(t.record.id, { ...offer, roomName: LONGEST_ROOM_NAME })).toMatchObject({
+      result: 'sent',
+    })
+    const [{ plaintext }] = t.sent
+    expect((await t.agentReads(plaintext)).result).toBe('ok')
+    expect(body(plaintext).payload).toEqual({ ...offer, version: '1.1', roomName: LONGEST_ROOM_NAME })
   })
 
   it('revoked: revokedAt, and the agent accepts it', async () => {
@@ -575,6 +601,22 @@ describe('the room offer: one intent per room, resent newer than the last applie
     expect(buildRoomOffer(record, roomA)).not.toHaveProperty('roomName')
     expect(buildRoomOffer(record, { ...roomA, name: '' })).not.toHaveProperty('roomName')
     expect(buildRoomOffer(record, { ...roomA, name: ' \t' })).not.toHaveProperty('roomName')
+  })
+
+  it.each(NOT_DRAWABLE_ROOM_NAMES)(
+    'CONTROL, buildRoomOffer: a room name with %s is not a name by the mention report, so no roomName key',
+    (_what, name) => {
+      expect(isDrawableName(name)).toBe(false)
+      const offer = buildRoomOffer(agentRecord({ handle: '@helper', memoryContexts: [] }), { ...roomA, name })
+      expect(offer).not.toHaveProperty('roomName')
+      expect(offer).toMatchObject(roomA)
+    }
+  )
+
+  it('buildRoomOffer: a room name of 200 code points is a name by the mention report, given unchanged', () => {
+    expect(isDrawableName(LONGEST_ROOM_NAME)).toBe(true)
+    const record = agentRecord({ handle: '@helper', memoryContexts: [] })
+    expect(buildRoomOffer(record, { ...roomA, name: LONGEST_ROOM_NAME }).roomName).toBe(LONGEST_ROOM_NAME)
   })
 
   it('offer A lost, offer B applied: the repair resends A with its first id, newer than B, and the agent applies it', async () => {

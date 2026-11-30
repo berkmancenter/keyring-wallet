@@ -9,7 +9,13 @@ import type { ControlSendResult, ControlSendSkipped, RoomOffer } from '../../cha
 import type { EntryRead } from '../../entryRead'
 import { AI_AGENT_KIND } from '../../pairing'
 import { viewOf } from '../../status'
-import { agentRecord, FIXTURE_NOW, fixtureNames } from '../../testing/fixtures'
+import {
+  agentRecord,
+  FIXTURE_NOW,
+  fixtureNames,
+  LONGEST_ROOM_NAME,
+  NOT_DRAWABLE_ROOM_NAMES,
+} from '../../testing/fixtures'
 import type { AgentConnection } from '../../types'
 import { AGENT_VDC_SCOPE, grantScopeOf, type VdcSignPort } from '../../vdc'
 import { reissueDueGrants } from '../../vdcReissue'
@@ -815,6 +821,24 @@ describe('addAgentToRoom: the first grant and the offer (steps 6 and 7)', () => 
     expect(s.written[0]).not.toHaveProperty('roomName')
     expect(s.chat.offers).toHaveLength(1)
     expect(s.chat.offers[0].offer).not.toHaveProperty('roomName')
+  })
+
+  it.each(NOT_DRAWABLE_ROOM_NAMES)(
+    'CONTROL, room offer 1.1: a community name with %s is not a name by the mention report: no roomName key',
+    async (_what, name) => {
+      const s = setup()
+      await s.add(room({ name, nameFrom: 'community' }))
+      expect(s.written[0]).not.toHaveProperty('roomName')
+      expect(s.chat.offers).toHaveLength(1)
+      expect(s.chat.offers[0].offer).not.toHaveProperty('roomName')
+    }
+  )
+
+  it('room offer 1.1: a community name of 200 code points is offered unchanged as roomName', async () => {
+    const s = setup()
+    await s.add(room({ name: LONGEST_ROOM_NAME, nameFrom: 'community' }))
+    expect(s.written[0].roomName).toBe(LONGEST_ROOM_NAME)
+    expect(s.chat.offers[0].offer).toMatchObject({ roomName: LONGEST_ROOM_NAME })
   })
 
   it('an offer not taken by the carrier is pending', async () => {

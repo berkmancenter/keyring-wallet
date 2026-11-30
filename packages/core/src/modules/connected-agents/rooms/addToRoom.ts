@@ -28,7 +28,8 @@
  *    stored, then `sendVdcGrant`. A failure is `vdc`, with the room kept: `reissueDueGrants` re-issues a grant whose
  *    scope is not the record's, from the services' reconcile.
  * 7. **The offer:** `sendRoomOffer(buildRoomOffer(...))`, with the room's community label as its `roomName` when the
- *    add had one (kept on the intent; room-offer 1.1, WO-67): `sent`, or `pending` (the control's intent resends it). A
+ *    add had one that is a name by the mention report's `names` rule (`isDrawableName`), unchanged (kept on the
+ *    intent; room-offer 1.1, WO-67): `sent`, or `pending` (the control's intent resends it). A
  *    refused offer is spent (fb-P1b): it is recorded on the row as `offerRefused` and answered `offer: 'refused'`,
  *    its own outcome, never a retry.
  *
@@ -67,6 +68,7 @@ import type { ActionRecords } from '../actions'
 import { allowedBesideMemories, heldContexts } from '../actions'
 import type { AccessEntry, AgentAccessPort } from '../carriage'
 import { type AgentControl, buildRoomOffer } from '../chat/control'
+import { isDrawableName } from '../chat/mentionReport'
 import { personaSigningKeyId } from '../driver'
 import { entryLive } from '../entryRead'
 import { AI_AGENT_KIND } from '../pairing'
@@ -276,7 +278,7 @@ export async function addAgentToRoom(
     personaContext,
     at: iso(ports.clock()),
     room: row,
-    ...(room.nameFrom === 'community' && room.name?.trim() ? { roomName: room.name } : {}),
+    ...(room.nameFrom === 'community' && isDrawableName(room.name) ? { roomName: room.name } : {}),
   }
   await ports.intents.put(intent)
   const change: Parameters<AgentAccessPort['narrowOrWidenCapabilities']>[0] = {

@@ -27,7 +27,8 @@ export type RoomAddIntent = {
   /**
    * The room's name as the room shows it to its members (the community's label), for the offer's `roomName`
    * (room-offer 1.1, WO-67). Absent when the add knew no such name: the room's label was the member's own or a short
-   * form of its ID, or the intent was written before 1.1. Never empty.
+   * form of its ID, the community's label is not a name by the mention report's `names` rule (`isDrawableName`), or
+   * the intent was written before 1.1. Never empty, and never altered from the label.
    */
   roomName?: string
 }

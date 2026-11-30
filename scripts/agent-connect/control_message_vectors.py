@@ -314,8 +314,10 @@ def main():
             "state": "for keyring/agent/settings and keyring/agent/room-offer, refuse one not newer than the last "
                      "of its type applied",
             "roomName": "keyring/agent/room-offer/1.1 adds an optional roomName, the room's name as the room shows "
-                        "it to its members: omitted when the sender does not know it, never an empty string. A 1.0 "
-                        "offer is the same without it, and the state rule above covers both minors as one type",
+                        "it to its members: omitted when the sender does not know it, never an empty string. A "
+                        "roomName is a name by mention-report.json's names rule, sent exactly as the room shows it; "
+                        "a name that is not is omitted, never altered. A 1.0 offer is the same without it, and the "
+                        "state rule above covers both minors as one type",
         },
         "dids": DIDS,
         "valid": valid,
