@@ -267,6 +267,10 @@ export function storeBuildCanCarry(staging: string | undefined): boolean {
  * as `SETTER` and `defaultOn` are); `assumeReachable` asks them of a tree where it is not yet, to show they hold.
  * Condition 3 applies always. Condition 4, the native read, applies whenever a store build can carry agent connect:
  * a false match errs strict.
+ *
+ * The tree's files it reads (`roomSources`) are the P0 conditions' (`packages/core/src` and `app/src`) and also
+ * `app/container-imp.ts` (GATE-CI), where the app's start-up apply sits, outside `app/src`: a setter named there makes
+ * the switch reachable as one named anywhere else does, whether it goes through `index.ts`'s wrapper or not.
  */
 export function roomGate(
   files: SourceFile[],
@@ -725,8 +729,21 @@ const nativeOfTree = () => {
   }
 }
 
+/**
+ * The app's container, outside `app/src`: its start-up apply names each switch's setter (GATE-CI; the "not blocking"
+ * point of #1177's reviews 6104229539 and 6104635543). Only the room conditions read it: the P0 conditions' file set
+ * (`releaseGate`'s and `buildGate`'s) is unchanged.
+ */
+const APP_CONTAINER = join(APP_SRC, '..', 'container-imp.ts')
+/** The room conditions' file set: the P0 conditions' (`packages/core/src` and `app/src`) and `app/container-imp.ts`. */
+const roomSources = (): SourceFile[] => [
+  ...sources(CORE_SRC),
+  ...sources(APP_SRC),
+  ...(existsSync(APP_CONTAINER) ? [{ path: APP_CONTAINER, text: readFileSync(APP_CONTAINER, 'utf8') }] : []),
+]
+
 describe("the release gate's room conditions (backlog 3, fb-P1h)", () => {
-  const treeFiles = () => [...sources(CORE_SRC), ...sources(APP_SRC)]
+  const treeFiles = roomSources
 
   it('the wired tree passes, with the switch reachable or not', () => {
     const files = treeFiles()
@@ -902,6 +919,78 @@ describe("the release gate's room conditions (backlog 3, fb-P1h)", () => {
       'communityAgentsSetting(\n  x\n)'
     )
     expect(roomGate(swap(add, { text: split }), native).missing).toEqual([])
+  })
+
+  describe('the file set also reads app/container-imp.ts (GATE-CI)', () => {
+    const container = (text: string): SourceFile => ({ path: join('/r', 'app', 'container-imp.ts'), text })
+    // The flag's own setter, imported from its file rather than through `index.ts`'s wrapper.
+    const direct = container(
+      [
+        "import { setAgentRoomsEnabled } from '@bifold/core/src/modules/connected-agents/agentRoomsFlag'",
+        'setAgentRoomsEnabled(state.developer.enableAgentRooms)',
+      ].join('\n')
+    )
+    const grant: SourceFile = {
+      path: join(root, 'connected-agents', 'grant.ts'),
+      text: "capabilities: ['room-present']",
+    }
+
+    it('the room file set holds it, which packages/core/src and app/src (the P0 file set) do not', () => {
+      const rooms = roomSources()
+      const p0 = [...sources(CORE_SRC), ...sources(APP_SRC)]
+      expect(rooms.filter((f) => f.path === APP_CONTAINER)).toHaveLength(1)
+      expect(p0.some((f) => f.path === APP_CONTAINER)).toBe(false)
+      expect(rooms.map((f) => f.path)).toEqual([...p0.map((f) => f.path), APP_CONTAINER])
+    })
+
+    it('control: a container-imp.ts that calls the setter directly, not through the wrapper, is caught', () => {
+      // Unreachable, the unwired grant is not asked about; the direct call makes the switch reachable, and it is.
+      expect(roomGate([flagOff, types, grant], native)).toEqual({ roomsReachable: false, missing: [] })
+      expect(roomGate([flagOff, types, grant, direct], native)).toEqual({
+        roomsReachable: true,
+        missing: [
+          `room condition 1: ${grant.path} names room-present and does not call requireAiAgentKind(`,
+          'room condition 2: no file exports addAgentToRoom',
+        ],
+      })
+      // In the tree: the real container-imp.ts swapped for the fixture, every other caller of the setter set aside.
+      const files = treeFiles()
+      const others = files.filter(
+        (f) =>
+          f.path !== APP_CONTAINER && !isTest(f.path) && !f.path.endsWith(ROOMS_FLAG_FILE) && ROOMS_SETTER.test(f.text)
+      )
+      const tree = (text: string) =>
+        files.filter((f) => !others.includes(f)).map((f) => (f.path === APP_CONTAINER ? { ...f, text } : f))
+      expect(roomGate(tree(''), nativeOfTree()).roomsReachable).toBe(false)
+      expect(roomGate(tree(direct.text), nativeOfTree()).roomsReachable).toBe(true)
+    })
+
+    it("B3-Z's reachability still holds with it read: its files make the switch reachable, and without them it is not", () => {
+      // B3-Z's three callers: the Developer row, index.ts's gated wrapper, and the start-up apply through the wrapper.
+      const developerRow: SourceFile = {
+        path: join('/r', 'app', 'src', 'screens', 'Developer.tsx'),
+        text: '{agentConnectAvailableInBuild() && <Row onToggle={(v) => setAgentRoomsEnabled(v)} />}',
+      }
+      const wrapper: SourceFile = {
+        path: join('/r', 'packages', 'core', 'src', 'index.ts'),
+        text: [
+          "import { setAgentRoomsEnabled as setAgentRoomsFlag } from './modules/connected-agents/agentRoomsFlag'",
+          'export const setAgentRoomsEnabled = (enabled: boolean): void => {',
+          '  if (agentConnectAvailableInBuild()) setAgentRoomsFlag(enabled)',
+          '}',
+        ].join('\n'),
+      }
+      const startUp = container(
+        "import { setAgentRoomsEnabled } from '@bifold/core'\nsetAgentRoomsEnabled(state.developer.enableAgentRooms)"
+      )
+      const b3z = [developerRow, wrapper, startUp]
+      expect(roomGate([flagOff, types, add, vdc, ...b3z], native)).toEqual({ roomsReachable: true, missing: [] })
+      for (const one of b3z) expect(roomGate([flagOff, types, one], native).roomsReachable).toBe(true)
+      // Without them, as before B3-Z: the container with no setter named is read, and the switch is not reachable.
+      expect(roomGate([flagOff, types, add, vdc, container('setLivePickupEnabled(on)')], native).roomsReachable).toBe(
+        false
+      )
+    })
   })
 
   describe('condition 4: the native read', () => {
