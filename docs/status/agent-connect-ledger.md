@@ -58,7 +58,7 @@ marked open in the docs") lists for this ledger were corrected.
 | merged to feat | Every part of the step that a brief or a PR title names has merged into `feat/agent-connect`. |
 | verified | The plan or a merged PR says a phase-end check passed. **No step qualifies.** No P0 or P1 exit run (7.12, 7.17) has merged. |
 | partly merged | **Added for this ledger.** Some of the step's work packages are merged, the rest have no PR, and none is open. It is counted as not merged. |
-| merged on the fork | **Added for this ledger, for 7.6 only** (no step is in it now: fork #26 is open). Every PR for the step on the plugin fork has merged into the fork's `integration/agent-connect`, and none is open. The plugin is not in this repository, so this stands in for "merged to feat" and is counted as merged. |
+| merged on the fork | **Added for this ledger, for 7.6 only** (7.6 is in it: fork #26, its last open PR, merged 11-29 15:29 PST). Every PR for the step on the plugin fork has merged into the fork's `integration/agent-connect`, and none is open. The plugin is not in this repository, so this stands in for "merged to feat" and is counted as merged. |
 
 - **"(inferred)"** marks a step mapping made for this ledger from a title, a commit message or a brief section that
   cites the plan's text, not from an explicit step number.
@@ -77,7 +77,7 @@ marked open in the docs") lists for this ledger were corrected.
 | 7.3 | Step 4: VDC | Keyring | merged to feat | #1037; #1098 (fb-3, re-issue policy, inferred) | fb-3 cites §3.4, the re-issue rules in 7.3's acceptance. Tests: #1148 (the VDC grant and acceptance vectors), #1160 (`verifyVdcPair` reads them). |
 | 7.4 | Step 3: VTA client additions | Keyring | merged to feat | #1036 | |
 | 7.5 | Step 2: pairing carriage | Keyring | merged to feat | #1049 | `deviceEnrol` against draft #1386, behind a seam, plus the fallback. Test #1050. Docs #1048. |
-| 7.6 | Step 10: plugin, pairing and chat | Keyring | in a PR (open) | Fork PRs, not in this repository. Open: fork #26 (review follow-ups to #23, #24 and #25, among them the send queue's; opened 11-29). Merged into the fork's `integration/agent-connect`: the first 16 (11-28, 18:07 to 23:20 PST), and fork #22 (the owner's send queue is kept across a restart, "the later item from #15", 11-29 13:53 PST, inferred) and #23 (its follow-up, 14:48 PST, inferred): fork #1 (pair registers the agent and proves every memory), #2 (pair refuses a VTA with no mediator), #3 (accept the introduction only from the entry's granter), #4 (the core of the agent's mediator session), #5 (P1, signed envelope, 18:20 PST), #6 (P2, inbox, 18:21 PST), #9 (P3, VDC grant check, 18:27 PST), #10 (P4, `deviceEnrol`, 18:35 PST), #7 (serve owns the mediator session, 19:00 PST), #12 (P6, inbox and status, 19:01 PST), #11 (P5, channel, 19:30 PST), #13 (serve rebuilds a dead session, 19:32 PST), #14 (serve's reconnect loop moves into `connect::owner`, 19:58 PST), #15 (the owner answers Keyring's VDC grant over the chat, D49 and D50, 23:05 PST, inferred) | Fork #8 (a fake Keyring and mediator, and a lab tool for 7.12, 19:01 PST) and #16 (the owner's and the acceptance's signer checks, 23:20 PST) are test PRs. Docs #1066. Shared control-message vectors #1074. The step was "merged on the fork" until fork #26 opened; it carries #23's review points as well as the room reader's (7.15), so it is listed under both. The plugin's RM parts are under 7.15. 7.24 has no fork PR. |
+| 7.6 | Step 10: plugin, pairing and chat | Keyring | merged on the fork | Fork PRs, not in this repository. None is open. Merged into the fork's `integration/agent-connect`: the first 16 (11-28, 18:07 to 23:20 PST), and fork #22 (the owner's send queue is kept across a restart, "the later item from #15", 11-29 13:53 PST, inferred), #23 (its follow-up, 14:48 PST, inferred) and #26 (review follow-ups to #23, #24 and #25, among them the send queue's; 15:29 PST): fork #1 (pair registers the agent and proves every memory), #2 (pair refuses a VTA with no mediator), #3 (accept the introduction only from the entry's granter), #4 (the core of the agent's mediator session), #5 (P1, signed envelope, 18:20 PST), #6 (P2, inbox, 18:21 PST), #9 (P3, VDC grant check, 18:27 PST), #10 (P4, `deviceEnrol`, 18:35 PST), #7 (serve owns the mediator session, 19:00 PST), #12 (P6, inbox and status, 19:01 PST), #11 (P5, channel, 19:30 PST), #13 (serve rebuilds a dead session, 19:32 PST), #14 (serve's reconnect loop moves into `connect::owner`, 19:58 PST), #15 (the owner answers Keyring's VDC grant over the chat, D49 and D50, 23:05 PST, inferred) | Fork #8 (a fake Keyring and mediator, and a lab tool for 7.12, 19:01 PST) and #16 (the owner's and the acceptance's signer checks, 23:20 PST) are test PRs. Docs #1066. Shared control-message vectors #1074. The step was "in a PR (open)" on 11-29 while each of fork #22, #23 and #26 was open (the last from 15:06 to 15:29 PST); #26 carries #23's review points as well as the room reader's (7.15), so it is listed under both. The plugin's RM parts are under 7.15. 7.24 has no fork PR. |
 | 7.7 | Step 5: store, list and connect screens, the agent as a contact | Keyring | merged to feat | #1061, #1071, #1072, #1079, #1080, #1065, #1068, #1070, #1073, #1082; #1084 (inferred); #1097 fb-2 (inferred); #1103 fb-5 (inferred); #1119 fb-W1 (inferred); #1101 U5 (backlog 1 cites §7.7); #1143 and its repair #1161 (a connect with no memory, inferred); #1173 (7.11 findings 3 and 8: the screens say what is missing, inferred); #1179 (a persona list that could not be read says so, never that the phone has none, 11-28 19:20 PST, inferred) | #1179 follows #1173's finding 8, the connect form's no-persona view, so it is mapped here like #1173. Everything sits behind the developer switch, which is absent from store builds (#1131). Docs #1060, #1086. |
 | 7.8 | Step 5a: My Agent tab opens on the AI agents; "My VTA" under Settings | Keyring | merged to feat | #1122 (R2, with R1); #1173 (the My Agent tab with no VTA linked, inferred) | |
 | 7.9 | Step 6: one-to-one chat | Keyring | merged to feat | #1149 (fb-C1, the carrier and K_c, replacing #1117), #1116 (fb-C2), #1152 (fb-C3 and fb-C4, replacing #1121), #1159 (fb-C5, the chat mount), #1158 (R3 chat views and R4 developer switches, replacing #1126 and #1157), #1141 (the Q7 option 3 introduction signer) and its fix #1156, #1113 (chat-wait words, inferred) | The introduction has no sender yet, on purpose (Keyring, 11-28). #1117, #1126 and #1157 were closed unmerged. GitHub shows #1121 as merged at the same minute as #1152, because #1152 carried its commits. #1118, the settled send, is the base #1149 sends on. Tests: #1142 (introduction vectors). Docs #1162 (the chat's own gate is redundant under the root's). R4 is a release-gate item for 7.7 and 7.9 together. |
@@ -93,7 +93,7 @@ marked open in the docs") lists for this ledger were corrected.
 |---|---|---|---|---|---|
 | 7.13 | Step 7: add an agent to a room | Keyring (fb-P1a, fb-P1b); Brendan's side (fb-P1c on, T1, T2, B3-Z) | in a PR (open) | Merged: #1123 (B3-0, the P1 words and the rooms switch), #1124 (B3-0b room words, inferred), #1149 (fb-P1a, with fb-C1; inferred to 7.13: the brief gives no step), #1155 (fb-P1b, inferred likewise), #1133 (T1 views), #1166 (T2 views, 7.13 and 7.14), #1174 (the listed key scope in `VtaClient`, the seam fb-P1c needs, 11-28 19:03 PST, inferred) and its follow-up #1180 (a key scope to write is checked at run time, 19:57 PST), #1199 (fb-P1c, and fb-P1h, inferred; 11-29 10:27 PST), #1201 (fb-P1c, room access writes the listed key; 12:36 PST), #1177 (B3-Z, the developer switch row "Agents in rooms (P1)"; 12:46 PST). Open: #1204 (T1 to T4, the P1 views wired to the hooks, 7.13 and 7.14; ready, opened 12:11 PST) | B3-0 and B3-Z are shared by 7.13 and 7.14. #1199 supersedes #1167: the same tree, re-created so every commit is signed off. #1167 was closed unmerged (11-29 08:41 PST); #1199's latest review is "CLEARED" (08:41 PST). #1204 touches the seam with Keyring (fb's hooks) and has no formal review yet. |
 | 7.14 | Step 8: mentions, mark, member list, agent sheet, "Answers other people" | Brendan's side | in a PR (open) | Merged: #1169 (fb-P1f, with fb-P1g), #1166 (T2 views), #1137 (T3 views), #1165 (T4 views), #1199 (fb-P1d, fb-P1e; 11-29 10:27 PST), #1176 (B2 = (a), the mention report message, and T5, its line in the agent chat; 11-29 10:38 PST), #1200 (B2, #1176's review points; 12:36 PST), #1177 (B3-Z; 12:46 PST). Open: #1204 (T1 to T4 wired) | #1169 replaced #1132, which was closed unmerged (11-29 15:03 PST). #1176 was a shared seam: its vector is the contract the plugin's RM4 sends to. Keyring's review lane cleared it (11-28 18:33 PST) before it merged. |
-| 7.15 | Step 10b: plugin, rooms, mentions and "Answers other people" | Brendan's side | in a PR (open) | Merged: #1169 (fb-P1g, "Keyring's side of 7.15"). Plugin, merged into the fork's `integration/agent-connect` on 11-29: fork #17 (the agent records the open rooms Keyring offers, RM1, inferred; 11:31 PST), #18 (the agent writes its own room records, RM2, inferred; 12:08 PST), #19 (the host lookup held to D52's bounds; 12:48 PST), #20 (a kept room offer, the registry replaced whole; 13:06 PST), #21 (the room registry belongs to the current pairing; 13:32 PST), #24 (RM3's pure half: the mention match and the owner gate on the host-recorded author; 14:49 PST), #25 (RM3's reader, from each room's host within D52's bounds; 14:56 PST). Open: fork #26 (review follow-ups to #23, #24 and #25) | #19 to #21 are follow-ups to RM1 and RM2 (inferred). #24 and #25 say in their bodies that they are RM3. RM4 to RM6 have no fork PR yet; RM4 sends the mention report whose vector #1176 adds (merged, under 7.14). |
+| 7.15 | Step 10b: plugin, rooms, mentions and "Answers other people" | Brendan's side | in a PR (open) | Merged: #1169 (fb-P1g, "Keyring's side of 7.15"). Plugin, merged into the fork's `integration/agent-connect` on 11-29: fork #17 (the agent records the open rooms Keyring offers, RM1, inferred; 11:31 PST), #18 (the agent writes its own room records, RM2, inferred; 12:08 PST), #19 (the host lookup held to D52's bounds; 12:48 PST), #20 (a kept room offer, the registry replaced whole; 13:06 PST), #21 (the room registry belongs to the current pairing; 13:32 PST), #24 (RM3's pure half: the mention match and the owner gate on the host-recorded author; 14:49 PST), #25 (RM3's reader, from each room's host within D52's bounds; 14:56 PST), #26 (review follow-ups to #23, #24 and #25; 15:29 PST). Open: fork #27 (one pass over the offered rooms keeps the owner's mentions in the inbox, fenced as room messages; opened 15:35 PST) | #19 to #21 are follow-ups to RM1 and RM2 (inferred). #24, #25 and #27 say in their bodies that they are RM3 (#27 its last pure part, which nothing calls yet). RM4 to RM6 have no fork PR yet; RM4 sends the mention report whose vector #1176 adds (merged, under 7.14). |
 | 7.16 | Step 12: delete memory | Brendan's side (backlog 1 calls it "Brendan's 7.16"; the 11-28 agreement doesn't name it) | in a PR (open) | Merged: #1090 (logic), #1112 (U4 views); wired in #1103 (fb-5); routed in #1122 (R1). Open: #1214 (7.16-E, "Your memories" reachable from the agent details and My VTA; draft, opened 11-29 14:13 PST) | Behind the developer switch. Backlog 4's part 1 (7.16-E) found that nothing on the tip navigates to the memories list, so the step has an open part again. That brief holds the part until 7.16's owner and entrances are decided. |
 | 7.17 | Step 13: P1 lab validation | Brendan's side | not started | none | This is the P1 exit. The P1 lab run sheet is in docs #1175 (open, draft). Docs #1218 (P1-RUN-0, the run companion with the CI rows; open, draft) records no lab run. |
 | 7.23 | Step 19: give a credential to an agent's memory | Brendan's side | in a PR (open) | Merged: #1186 (K23-b, the credential envelope; 11-29 11:13 PST). Open: #1183 (U23-0 to U23-c, the credential screens as views, draft), #1193 (K23-a and K23-c to K23-f against `did:key` fakes, draft, stacked on #1186's branch), #1208 (K23-a, the VTA client's memory and credential calls, draft; its base on GitHub is `main`), #1215 (K23-c, the give flow, draft, stacked on #1208's branch) | All are built to the 7.23 brief in docs #1175 (open, draft), which Keyring's review lane cleared (11-29 08:22 PST). #1186 is a shared seam: the plugin's C23-a reads its vector `credential-envelope.json`; its last review before it merged was "CLEARED" (10:37 PST). #1183's latest review is "SEAM WATCH" (08:54 PST) and #1193's "SEAM WATCH" (01:08 PST), not clearances, as both are drafts. #1208 and #1215 have no review yet. Test #1209 (K23-0 recorded in ref-25, with (r) on the `did:key` control; 13:24 PST). |
@@ -135,21 +135,22 @@ CLI and plugin) and D (the demo environment) are elsewhere and **not checked**.
 
 | Tier (plan's) | Steps | not started | in a PR (open) | partly merged | merged to feat | verified | % merged |
 |---|---|---|---|---|---|---|---|
-| P0, all (7.1 to 7.12, 7.27, 7.28) | 14 | 1 | 2 | 1 | 10 | 0 | **71%** |
-| P0, without the HCP increments | 12 | 1 | 1 | 1 | 9 | 0 | 75% |
+| P0, all (7.1 to 7.12, 7.27, 7.28) | 14 | 1 | 1 | 1 | 11 | 0 | **79%** |
+| P0, without the HCP increments | 12 | 1 | 0 | 1 | 10 | 0 | 83% |
 | P1, all (7.13 to 7.17, 7.23, 7.24, 7.29) | 8 | 2 | 6 | 0 | 0 | 0 | **0%** |
 | P1, without the HCP increment | 7 | 2 | 5 | 0 | 0 | 0 | 0% |
 | P2, all (7.18 to 7.22, 7.25, 7.26, 7.30) | 8 | 8 | 0 | 0 | 0 | 0 | **0%** |
 | HCP increments only (7.27 to 7.30) | 4 | 1 | 2 | 0 | 1 | 0 | **25%** |
 
-- "% merged" counts only steps in "merged to feat" (or "verified"). Partly merged steps count as not merged. A step
-  "merged on the fork" would count under "merged to feat"; no step is in that state now.
-- The P0 open steps are 7.6 (fork #26) and 7.27. 7.11 is partly merged: four of the walk's six states are not reached
-  yet. The P0 step not started is 7.12, the exit.
-- **Changes since the 10:45 PST snapshot.** No step moved to "merged to feat". Three moved back to "in a PR (open)"
-  because a new part of theirs opened: 7.6 (fork #26), 7.16 (#1214, 7.16-E) and 7.29 (#1210, HCP-V). 7.15 moved
-  from "partly merged" to "in a PR (open)" (fork #17 to #25 merged, #26 open). So P0 falls from 79% to 71% and P1
-  from 13% to 0%, while more of each step's work is merged than before.
+- "% merged" counts only steps in "merged to feat" (or "verified"). Partly merged steps count as not merged. 7.6
+  ("merged on the fork") is counted under "merged to feat".
+- The P0 open step is 7.27. 7.11 is partly merged: four of the walk's six states are not reached yet. The P0 step
+  not started is 7.12, the exit.
+- **Changes since the 10:45 PST snapshot.** No step moved to "merged to feat". Two moved back to "in a PR (open)"
+  because a new part of theirs opened: 7.16 (#1214, 7.16-E) and 7.29 (#1210, HCP-V). 7.6 is "merged on the fork"
+  again: fork #22, #23 and #26 opened and merged after 10:45 PST, the last at 15:29. 7.15 moved from "partly merged"
+  to "in a PR (open)" (fork #17 to #26 merged, #27 open). So P0 stays at 79% and P1 falls from 13% to 0%, while more
+  of each step's work is merged than before.
 
 ### Steps merged per day (PST)
 
@@ -165,12 +166,12 @@ A step counts on the day of the PR that completes it. Two rules give different d
 | 11-26 | 6: 7.1, 7.2, 7.3, 7.4, 7.5, 7.10 | 4: 7.1, 7.2, 7.4, 7.5 |
 | 11-27 | 2: 7.7 (#1082), 7.8 (#1122) | 1: 7.3 (#1098) |
 | 11-28 | 0 | 4: 7.7 (#1179), 7.8 (#1173), 7.9 (#1159), 7.10 (#1191) |
-| 11-29, to 15:45 | 1: 7.28 (#1197) | 1: 7.28 (#1197) |
-| Total | 9 | 10 |
+| 11-29, to 15:45 | 1: 7.28 (#1197) | 2: 7.6 (fork #26), 7.28 (#1197) |
+| Total | 9 | 11 |
 
-7.9 has no merged PR whose title names its step number, so rule (a) cannot date it. 7.6 and 7.16, counted on 11-28
-and 11-27 in the 10:45 PST snapshot, are open again and are no longer counted. No step was completed after 10:45 PST
-on 11-29.
+7.6 and 7.9 have no merged PR whose title names their step number, so rule (a) cannot date them. 7.6 is dated by
+its fork PRs: the 10:45 PST snapshot dated it 11-28 (fork #15), and its last fork PR is now #26 (11-29 15:29 PST).
+7.16, counted on 11-27 in that snapshot, is open again and is no longer counted.
 
 ---
 
@@ -250,7 +251,7 @@ These are merged into `feat/agent-connect` since the plan (#958, 11-25 17:53 PST
 
 - **The plugin:** the fork's PRs were read live, but which fork PR carries which part (P1 to P6) comes from their
   titles. Fork #15's, #22's and #23's mapping to 7.6 is inferred, and so is #17's to RM1, #18's to RM2 and #19 to #21's
-  to their follow-ups. #24 and #25 name RM3 in their bodies. RM4 to RM6 and 7.24 have no fork PR.
+  to their follow-ups. #24, #25 and #27 name RM3 in their bodies. RM4 to RM6 and 7.24 have no fork PR.
 - **Tracks outside this repository:** HCP tracks A, B and D were not checked.
 - **Missing PRs for named work:** no PR found for RM4 to RM6, or HCP C11 to C13. HCP C8 is the canvas frames 50 to
   55, which are on the tip (see 7.27).
