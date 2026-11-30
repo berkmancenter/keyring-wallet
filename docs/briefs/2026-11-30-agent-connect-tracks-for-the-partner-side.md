@@ -22,7 +22,7 @@
   `packages/core/src/modules/` unless they say otherwise.
 - **Plan:** `docs/plans/agent-connect-plan.md` at that tip. "Plan §N" is a section of that file.
 - **The plugin:** Keyring's fork of `vta-agent-memory`, branch `integration/agent-connect`, at `9cf334713`.
-- **Open PRs named here, at their heads when this was written:** #1183 `bcff5be47`, #1242 `82ce8b4fe`, #1237
+- **Open PRs named here, at their heads when this was written:** #1183 `bcff5be47`, #1242 `6784525c8`, #1237
   `6a1da0604`, #1276 (open).
 
 **Every track's tests** come with a CONTROL (the case that must still pass) and a mutation that turns the new test
@@ -36,33 +36,56 @@ red. Name the mutation in the PR body, say that it was applied, and say that it 
 
 - **The rule:** a credential revoked at its issuer must read as revoked before it can be given to an agent.
 - **What it is** (two decisions by Alberto on 2026-11-30): **Keyring itself reads the issuer's status list, on the
-  phone, before a give**, the way `trust-tasks/module/vtiDeliveredCheck.ts` already checks a delivered credential.
-  The VTA cannot tell a client a held credential's status.
+  phone, before a give.** The VTA cannot tell a client a held credential's status. Brendan's side reports this is
+  already built and tested on their side (*reported*); this track is the acceptance that PR is reviewed against.
 - **Why the VTA cannot be asked** (*read* at vta 0.87.2, `bf35b6787`):
   - `vault/credentials/query/0.1` never lists a revoked or expired credential, whatever the filter
     (`vta-vault/src/query.rs:337-343`, `:402-407`; our own `credentials/reconcile.ts:45-48` says the same). So a
     revoked credential is **absent** from the query, never labelled `revoked`;
   - the present's refusal `notPresentable` is already handled and tested at the base
     (`credentials/__tests__/give.test.ts:483-495`); `give.ts:286-300` has no status check before the present.
-- **Where:** `connected-agents/credentials/` (`give.ts` and its tests). `give.ts` already keeps the credential's
-  status member among its facts: `credentialStatus` for a W3C credential (`give.ts:456`), the `status` claim for an
-  SD-JWT (`give.ts:479`).
-- **Scope:** before a give, read the issuer's status list for that credential, on the phone.
-  - Revoked there: the give is refused, with nothing presented and nothing written to a memory.
-  - **A status list that cannot be reached**, by his three rules:
+- **The reader: the existing one, unchanged. No second fetcher.** `trust-tasks/module/vtiDeliveredCheck.ts:120`
+  calls `checkCredentialStatus` in `trust-tasks/module/vtiStatusList.ts:218`. It reads the W3C `credentialStatus`
+  entry and answers `ok`, `revoked`, `none` or `unknown`. It fetches under fixed constraints (*read* at the base):
+  - HTTPS only, no userinfo, no loopback or private address (`vtiStatusList.ts:98-135`);
+  - a redirect is an error (`:279`); a 10 s timeout (`:48`); a 2 MiB cap (`:45`);
+  - the list is signed by the credential's own issuer, for the same purpose (`:308-313`).
+- **Where the give changes:** `connected-agents/credentials/` (`give.ts` and its tests). `give.ts` already keeps
+  the credential's status member among its facts: `credentialStatus` for a W3C credential (`give.ts:456`), the
+  `status` claim for an SD-JWT (`give.ts:479`).
+- **What each answer means at a give:**
+  - **`revoked`:** the give is refused, with nothing presented and nothing written to a memory.
+  - **`ok`:** the give proceeds.
+  - **`unknown`**, every kind of it (a rejected URL, a network error, a timeout, a non-200 answer, an oversize or
+    non-JSON body, a wrong issuer, a bad signature, a wrong purpose, a list that cannot be decoded, an index past
+    the end): it never reads as not revoked. Alberto's three rules apply:
     1. the agent's existing copy is kept;
     2. the person sees "Couldn't check whether it was revoked";
     3. a NEW give is refused until the list reads.
-- **Copy:** that one string is decided, and it is the only user-facing text written in this track. Write no other
-  copy; any other refusal is a fact (a code) for the view to word.
+  - **`none`** (a credential with no status member): there is nothing to check, so the give proceeds as today.
+    *The coordinator's reading, to be confirmed by Alberto.*
+  - **An SD-JWT:** `sd-jwt-vc` is one of the two formats that can be given (`credentials/envelope.ts:49`), and the
+    existing reader reads only the W3C entry. So an SD-JWT that carries a `status` claim Keyring cannot read is
+    `unknown`, and the three rules apply: a new give is refused. Write NO new reader for it in this track. *The
+    coordinator's reading, to be confirmed by Alberto.*
+- **Copy:** that one string is decided, and it is the only user-facing text written in this track. It goes in
+  `packages/core/src/localization/en/en.json`. `releaseGate.test.ts` lists the credential strings and reads fr and
+  pt-br, so the fr and pt-br wordings are added as PROPOSED. Write no other copy; any other refusal is a fact (a
+  code) for the view to word.
 - **The fake VTA** leaves a revoked credential absent from the query. It never answers `status: revoked`.
+- **In the tests,** the status list comes through the reader's `fetchImpl` option (`vtiStatusList.ts:222`), never
+  from the network.
 - **Acceptance:**
   - a credential revoked at its issuer's status list is refused at the give, with nothing presented and nothing
     written;
   - control: the same credential, not revoked, is given;
-  - a status list that cannot be reached: a new give is refused, the person's line is the string above, and a copy
-    the agent already has is kept;
+  - an `unknown` from the network (the list cannot be reached): a new give is refused, the person's line is the
+    string above, and a copy the agent already has is kept;
+  - at least one `unknown` that is not the network (a bad signature, a wrong issuer or an index past the end, for
+    example), with its own mutation: it is refused the same way and never read as not revoked;
   - control: once the list reads and the credential is not revoked, the give goes through;
+  - `none` gives as today, and an SD-JWT with a `status` claim is refused as `unknown`, each as marked above;
+  - the reader's own file is unchanged, and no second fetcher exists;
   - the fake VTA's query does not list the revoked credential.
 - **Also in this track** (from #1284's cleared review): the stored record types `GIVEN_RECORD_TYPE` and
   `GIVE_INTENT_RECORD_TYPE` (`credentials/givenStore.ts:21`, `:24`) are asserted only through the code's own
@@ -110,26 +133,33 @@ rebase as suits you.
     `src/connect/introduction.rs:123-134`).
   - **What to pass:** the phone's own administrator DID at the VTA. It is the DID that will grant the agent's
     entry: in the lab's pairing, the entry's `createdBy` and `delegatedBy` were both that DID (*measured*).
-  - **Where the driver reads it, before `pair` starts** (the agent's entry does not exist yet): from the lab's own
-    VTA, `device/list`, as the lab's administrator.
+  - **Where the leg reads it: after the link step ends, and before `pair` starts.** The phone's own row exists only
+    once its link has finished (the grant runs mid-link, under the phone's temporary key), and the agent's entry
+    does not exist yet. Read it from the lab's own VTA, `device/list`, as the lab's administrator.
     - **Route, and only this one:** the lab VTA at its loopback URL, through ref-25's client, as
       `e2e/lab-agent-connect/lib/grant.mjs:46-57` signs in and calls (it is loopback-only by `:40-41`, and is called
       at `lib/legRun.mjs:64`). `device/list` is recorded at 0.3 in `tsp-reference/ref-25-agent-pairing/README.md:265`.
       **Never through `pnm`:** `e2e/run-vta-approvals.js:165` lists devices with `pnm` against whichever VTA `pnm`
       is configured for, and that is not this lab's.
-    - **Place:** the driver's own environment (`e2e/run-agent-connect-pair.mjs:14-16`) has no VTA address and no
+    - **Place:** the driver's own environment (`e2e/run-agent-connect-pair.mjs:15-17`) has no VTA address and no
       administrator seed, and no lab code lists devices today. So read it where the leg already holds both, beside
       the grant in `lib/legRun.mjs`, and hand the driver the value.
-    - **Which row:** the phone's own device has `consumerKind` `companion` (our lab's reader printed that member as
-      `kind`) and `formFactor` `mobile`, and its `consumerDid` is the value (*measured* on our lab, one phone linked). The agent's device, once it exists,
-      is `consumerKind` `service` with `serviceKind` `aiAgent`.
-    - **Stop rule:** `device/list` includes disabled and wiped bindings (`trust-tasks/module/vtaDevices.ts:117`).
-      Exactly one enabled companion, mobile row: use it. None, or more than one: stop, pass nothing, and say so in
-      the run.
-    - **Not the `acl/list` label:** this leg grants the phone's entry as "Keyring (lab leg)" (`grant.mjs:21`), so a
+    - **Which row:** `consumerKind` is an object. A phone's row carries
+      `consumerKind: { kind: "companion", formFactor: "mobile" }`, and an agent's
+      `consumerKind: { kind: "service", serviceKind: "aiAgent" }`. Through ref-25's client the rows are in
+      `payload.devices`, and the test is
+      `row.consumerKind.kind === "companion" && row.consumerKind.formFactor === "mobile"`. That row's `consumerDid`
+      is the value (*measured* on our lab, one phone linked). The shape is *read* in the `device-binding-0.2` schema
+      fixture under `trust-tasks/__tests__/fixtures/acl-schemas-0.3/`, `trust-tasks/module/vtaDevices.ts:270`, and
+      `tsp-reference/ref-25-agent-pairing/fixtures/vta-cases-0.87.2.json:239-243`.
+    - **Stop rule:** a row is enabled when it has no `disabledAt` and no `wipedAt`. `device/list` leaves disabled
+      and wiped rows out unless asked for them, and its answer is paged: read every page. Exactly one enabled
+      companion, mobile row: use it. None, or more than one: stop, pass nothing, and say so in the run.
+    - **Not the `acl/list` label:** this leg grants the phone's entry as "Keyring (lab leg)" (`grant.mjs:22`), so a
       search for another label finds nothing here.
-  - **Check after Approve:** read the agent's new entry and compare its `createdBy` with the value passed. They
-    must be the same string; if not, the run fails and says both (shortened).
+  - **Check after Approve:** read the agent's new entry by the same route (the lab VTA at loopback, ref-25's
+    client, as the lab's administrator, `acl/list`), and compare its `createdBy` with the value passed. They must
+    be the same string; if not, the run fails and says both (shortened).
   - **Its form:** on a real lab it is a `did:peer` (method 2), about a thousand characters, not a `did:key`
     (*measured*). The plugin compares the whole string, so pass it exactly as the VTA gives it. It stayed the same
     across two pairings on one phone and VTA (*measured*); a re-link of the phone would change it (*not measured*).
@@ -185,9 +215,10 @@ rebase as suits you.
 
 ### 4. #1183 and #1242: out of draft (tonight)
 
-Both are drafts, and both conflict with `feat/agent-connect` today.
+Both are drafts. When this was written #1183 (`bcff5be47`) conflicted with `feat/agent-connect`, and #1242
+(`6784525c8`) merged cleanly.
 
-- **Scope:** merge `feat/agent-connect` into each, mark each ready, and our review lane takes it at that head. We
+- **Scope:** merge `feat/agent-connect` into each where it conflicts or is behind, mark each ready, and our review lane takes it at that head. We
   only seam-watch drafts.
 - **Acceptance:** each is ready for review, mergeable, with its checks green at the head after the merge.
 
@@ -235,5 +266,5 @@ Our lanes are in them:
 
 ## Reviews under way
 
-#1243, #1276, #1280, #1282, #1283 and #1284 were with our reviewers when this was written. The verdicts land on
-each PR.
+#1243, #1276, #1282 and #1284 were with our reviewers when this was written; #1280 and #1283 have merged. The
+verdicts land on each PR.
