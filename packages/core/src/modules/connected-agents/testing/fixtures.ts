@@ -116,9 +116,9 @@ export const NOT_DRAWABLE_ROOM_NAMES: readonly (readonly [string, string])[] = [
   ['a trailing space', 'Book club '],
   ['a tab', 'Book\tclub'],
   ['a newline', 'Book\nclub'],
-  ['U+200E (left-to-right mark)', 'Book‎club'],
-  ['U+2028 (line separator)', 'Book club'],
-  ['a leading U+FEFF', '﻿Book club'],
+  ['U+200E (left-to-right mark)', 'Book\u200eclub'],
+  ['U+2028 (line separator)', 'Book\u2028club'],
+  ['a leading U+FEFF', '\ufeffBook club'],
   ['201 code points', '\u{1f33b}'.repeat(201)],
 ]
 
