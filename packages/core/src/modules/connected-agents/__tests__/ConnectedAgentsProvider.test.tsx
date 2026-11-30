@@ -93,6 +93,44 @@ describe('useAgentConnections', () => {
     expect(reconciled).toHaveLength(1)
     expect(result.current.agents.map((a) => a.status).sort()).toEqual([...AGENT_STATUSES].sort())
     expect(result.current.agents.some((a) => a.name === 'Still pairing')).toBe(false)
+    expect(result.current.read).toBe(true)
+  })
+
+  // #1271's review: a list that cannot be read is not an empty one, so the screen never says "No agents connected yet."
+  it('a listing that throws leaves the list unread, with no agents, never read and empty', async () => {
+    const { services } = fakeServices({
+      listConnections: async () => {
+        throw new Error('the connection store could not be read')
+      },
+    })
+    const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current).toMatchObject({ agents: [], read: false })
+  })
+
+  it('a later listing that throws keeps the agents last read, still read', async () => {
+    let fail = false
+    const { services } = fakeServices()
+    const list = services.listConnections
+    services.listConnections = async () => {
+      if (fail) throw new Error('not this time')
+      return list()
+    }
+    const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.read).toBe(true))
+    const before = result.current.agents.length
+    expect(before).toBeGreaterThan(0)
+    fail = true
+    await act(() => result.current.refresh())
+    expect(result.current.read).toBe(true)
+    expect(result.current.agents).toHaveLength(before)
+  })
+
+  it('// control: a listing that answers none is read and empty', async () => {
+    const { services } = fakeServices({ listConnections: async () => [] })
+    const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current).toMatchObject({ agents: [], read: true })
   })
 
   it("useAgentConnection finds one agent's view by id", async () => {

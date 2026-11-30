@@ -202,7 +202,20 @@ export function useLoaded<T>(
  * The owner's agents as views, for "AI agents" and the details. Opening it is one of the points where the VDC policy
  * is asked (§3.4), so it reconciles first.
  */
-export function useAgentConnections(): { agents: AgentView[]; loading: boolean; refresh: () => Promise<void> } {
+/** Nothing read yet: a first read that throws leaves this, so an unread list is never shown as an empty one. */
+const NOT_READ: { agents: AgentView[]; read: boolean } = { agents: [], read: false }
+
+/**
+ * The owner's agents as views, with `read` true once a read has succeeded. A read that throws keeps the last answer,
+ * so a first read that fails stays `read: false`, and the list never says "No agents connected yet." of agents it could
+ * not read.
+ */
+export function useAgentConnections(): {
+  agents: AgentView[]
+  loading: boolean
+  read: boolean
+  refresh: () => Promise<void>
+} {
   const services = useConnectedAgentsServices()
   const load = useCallback(async () => {
     await services.reconcile().catch(() => undefined)
@@ -219,8 +232,19 @@ export function useAgentConnections(): { agents: AgentView[]; loading: boolean; 
       )
       .filter((v): v is AgentView => v !== undefined)
   }, [services])
-  const { value, loading, refresh } = useLoaded(load, [] as AgentView[])
-  return { agents: value, loading, refresh }
+  // The last answer read: a read that throws keeps it (the list last shown stays) and is not passed on, so it never
+  // surfaces as an unhandled rejection; before any read succeeds that is NOT_READ.
+  const last = useRef(NOT_READ)
+  const loadRead = useCallback(async () => {
+    try {
+      last.current = { agents: await load(), read: true }
+    } catch {
+      // Not read: keep the last answer, so an unread list is never shown as an empty one.
+    }
+    return last.current
+  }, [load])
+  const { value, loading, refresh } = useLoaded(loadRead, NOT_READ)
+  return { agents: value.agents, loading, read: value.read, refresh }
 }
 
 /** P1's lines on one agent (fb-P1e): none with `isAgentRoomsEnabled()` false. */

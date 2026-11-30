@@ -68,7 +68,7 @@ const AnswersOthersLines: React.FC<{
 }
 
 const AiAgentsScreen: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
-  const { agents, loading, refresh } = useAgentConnections()
+  const { agents, loading, read, refresh } = useAgentConnections()
   const actions = useAgentActions()
   const [sheet, setSheet] = useState<Sheet>()
   // Each agent's Extend and Remove lines, kept for this visit: a re-read never brings back a control a line spent.
@@ -109,6 +109,7 @@ const AiAgentsScreen: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
               )
             : agents.map(agentRow)
       }
+      read={read}
       actionLines={lines}
       onOpen={(id) => {
         const agent = agents.find((a) => a.id === id)

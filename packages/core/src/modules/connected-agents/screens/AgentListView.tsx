@@ -108,6 +108,11 @@ const styles = StyleSheet.create({
 export interface AgentListViewProps {
   /** The owner's agents; undefined while they are read. */
   agents?: AgentRowData[]
+  /**
+   * Whether the list has been read successfully. "No agents connected yet." is drawn only then, with no agent: a read
+   * that failed is never told as an empty list. Left out, the line is never drawn.
+   */
+  read?: boolean
   onOpen: (id: string) => void
   onConnect: () => void
   /**
@@ -138,6 +143,7 @@ const AgentListView: React.FC<AgentListViewProps> = ({
   onRemove,
   onConnectAgain,
   onRevoke,
+  read,
 }) => {
   const { t } = useTranslation()
   const label: Record<'extend' | 'revoke' | 'remove' | 'connectAgain', string> = {
@@ -156,7 +162,7 @@ const AgentListView: React.FC<AgentListViewProps> = ({
         <ScrollView contentContainerStyle={styles.body}>
           {/* Read and empty: one line, so the list never reads as broken (§6, approved 2026-11-30). Never while the
               agents are being read, and never beside a row. */}
-          {agents.length === 0 ? (
+          {read && agents.length === 0 ? (
             <ThemedText style={styles.empty} testID={testIdWithKey('AgentListNone')}>
               {t('ConnectedAgents.NoAgentsYet')}
             </ThemedText>
