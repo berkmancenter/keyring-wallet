@@ -8,6 +8,7 @@
 
 import type { Agent } from '@credo-ts/core'
 
+import type { RoomsService } from '../rooms/types'
 import { signDocumentProof, verifyDocumentProof } from '../trust-tasks/documentProof'
 import { getKeyed, putKeyed } from '../trust-tasks/module/keyedRecords'
 import { consentPendingOf, VTA_TASK, type VtaClient } from '../trust-tasks/module/VtaClient'
@@ -43,6 +44,7 @@ import {
 import { reconcileAgents, removeAgentEntries, type RevokeDeps, type RevokeVta } from './revoke'
 import { addAgentToRoom, type RoomAddPorts, type RoomAgentsPort, settleRoomAdds } from './rooms/addToRoom'
 import { roomRecordAgentsSetting } from './rooms/communitySetting'
+import { DELEGATION_MEMBER } from './rooms/delegationRecord'
 import { KeyedRoomAddIntentStore } from './rooms/roomIntent'
 import { roomContextsOf } from './status'
 import { AgentConnectionStore, KeyedLockoutStore, KeyedSpentRequestStore } from './store'
@@ -61,6 +63,12 @@ export type BoundControl = Pick<
   AgentControl,
   'sendRoomOffer' | 'sendVdcGrant' | 'sendSettings' | 'resendPending' | 'intentFor'
 >
+
+/**
+ * The rooms service's reads the rooms port's delegation read uses (§3.16), asked for at each read: the service the app
+ * registered then, or undefined (none registered).
+ */
+export type RoomRecordSource = () => Pick<RoomsService, 'recordFeaturesIn' | 'memberProfileOf'> | undefined
 
 /** The personas this phone holds (`VtiIdentityStore.listPersonas`); `contextId` is the VTA context its keys are in. */
 export type PersonaSource = () => Promise<{ did: string; vtaDid?: string; label?: string; contextId?: string }[]>
@@ -152,6 +160,10 @@ export function revokeEntryPort(vta: RevokeVta): RevokeEntryPort {
  *
  * `hcp` is given only with `isHcpEnabled()` (`ConnectedAgentsRoot` builds it): the reconcile then also runs
  * `reconcileHcpApprovals` over those ports. Without it no HCP port is built and the reconcile has no HCP step.
+ *
+ * `roomRecords` is the rooms service registered now, asked at each read (`ConnectedAgentsRoot` passes the container's):
+ * the rooms port reads an author's delegation through it (§3.16). Without it, or without the reads it needs, nothing
+ * is read and no author is `verified`.
  */
 export function connectedAgentsServices(
   agent: Agent,
@@ -159,7 +171,8 @@ export function connectedAgentsServices(
   session: VtaSession,
   personas: PersonaSource,
   clock: () => number = Date.now,
-  hcp?: HcpPorts
+  hcp?: HcpPorts,
+  roomRecords?: RoomRecordSource
 ): ConnectedAgentsServices {
   const { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked } = vtaPorts(agent, vtaDid, session)
   const connections = new AgentConnectionStore(agent)
@@ -214,6 +227,20 @@ export function connectedAgentsServices(
           : Promise.resolve({ ok: false, code: 'unreachable' }),
     communitySetting,
     personaContextOf,
+    // §3.16 layer 2 (backlog 6, DLG-P): the author's `memberProfile` body, read only where the room's profile lists
+    // `delegation` (`verifyDelegationRecord` then answers `notListed`, and the record is not read). Nothing is read
+    // with the P1 switch off or with no rooms service registered.
+    memberDelegation: async (roomId, authorDid) => {
+      const reader = isAgentRoomsEnabled() ? roomRecords?.() : undefined
+      if (!reader?.recordFeaturesIn || !reader.memberProfileOf) return undefined
+      const { listed } = await reader.recordFeaturesIn(roomId)
+      if (!listed.includes(DELEGATION_MEMBER)) return { profileBody: {}, roomListsDelegation: false }
+      const profileBody = await reader.memberProfileOf(roomId, authorDid)
+      return profileBody ? { profileBody, roomListsDelegation: true } : undefined
+    },
+    // As the chat's control checks an acceptance (`chat/control.ts`, `defaultVdcVerifier`).
+    verifyVdc: (credential, controller) =>
+      verifyDocumentProof(agent, credential, controller, { proofPurpose: 'assertionMethod' }),
   }
   // Step 7.16's delete (#1090). The delete is sent with `waitForConsent: false`; `approvalRules.test.ts` scans only
   // `trust-tasks/module`, so `services.test.ts` checks it.

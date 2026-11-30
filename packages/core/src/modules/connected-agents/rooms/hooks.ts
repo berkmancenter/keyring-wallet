@@ -25,8 +25,9 @@
  *   `memberProfile` record in this room, and the owner's DID resolves to a name the way Keyring resolves any member
  *   (one of this phone's personas, else the member's own name for them or the name on their directory card; never
  *   the DID). The record and the room's `recordMembers` listing are read through the rooms port's optional
- *   {@link MemberDelegationPort}, which no service gives yet, so today it never does. A genuine pair whose owner has
- *   no name is `unverified`.
+ *   {@link MemberDelegationPort}, which `connectedAgentsServices` gives (backlog 6, DLG-P) over the registered rooms
+ *   service's `memberProfileOf` and `recordFeaturesIn`. No room's profile lists `delegation` yet (VTI-Q38), so in the
+ *   app it still never does. A genuine pair whose owner has no name is `unverified`.
  * - `useMemberListAgents().others` stays empty: filling it needs a listing of the room's authors' profile records,
  *   which no service reads (and no room's profile lists `delegation` yet).
  * - `useAgentIdentity` takes a third, optional argument `{ byAgent?, calledName? }`: whether the post was by an agent.
@@ -51,8 +52,7 @@ import { type ConnectedAgentsServices, useLoaded, useOptionalConnectedAgentsServ
 import { deriveHandle } from '../handle'
 import { statusOf } from '../status'
 import type { AgentConnection, AgentConnectionState } from '../types'
-import type { VdcProofVerifier } from '../vdc'
-import type { AddToRoomResult, RoomAgentsPort } from './addToRoom'
+import type { AddToRoomResult, MemberDelegationPort, RoomAgentsPort } from './addToRoom'
 import { verifyDelegationRecord } from './delegationRecord'
 
 // ---- Section B's types (T1) --------------------------------------------------------------------------------------
@@ -394,22 +394,8 @@ export function useMemberListAgents(roomId: string): { own: AgentRow[]; others: 
   return services ? value : NO_MEMBER_AGENTS
 }
 
-/**
- * What `verified` needs that no rooms service reads yet (fb-P1f, §3.16): an optional part of the services' rooms port.
- * Absent, `useAgentIdentity` never answers `verified`.
- */
-export interface MemberDelegationPort {
-  /**
-   * The author's `memberProfile` record body in this room, and whether the room's profile lists `delegation` in
-   * `recordMembers` (`recordFeaturesIn(roomId).listed`). Undefined: no record was read.
-   */
-  memberDelegation?(
-    roomId: string,
-    authorDid: string
-  ): Promise<{ profileBody: Record<string, unknown>; roomListsDelegation: boolean } | undefined>
-  /** Checks a credential's proof against its controller (the agent's `verifyDocumentProof`, as the chat's control). */
-  verifyVdc?: VdcProofVerifier
-}
+/** The rooms port's optional delegation read (`addToRoom.ts`, which the port type extends). */
+export type { MemberDelegationPort }
 
 /**
  * The identity a verified delegation gives the author `did` (§3.16 layer 2), or undefined when there is none: no port,
@@ -424,7 +410,7 @@ export async function delegatedIdentity(
   ownerName: (ownerDid: string) => string | undefined,
   calledName?: string
 ): Promise<AgentIdentity | undefined> {
-  const port = services.rooms as (RoomAgentsPort & MemberDelegationPort) | undefined
+  const port = services.rooms
   if (!roomId || !port?.memberDelegation || !port.verifyVdc) return undefined
   const read = await port.memberDelegation(roomId, did).catch(() => undefined)
   if (!read) return undefined

@@ -67,7 +67,7 @@ import { entryLive } from '../entryRead'
 import { AI_AGENT_KIND } from '../pairing'
 import { roomContextsOf, statusOf } from '../status'
 import type { AgentConnection, AgentRoom } from '../types'
-import { buildVdcGrant, issueVdc, vdcScopeOf, vtaVdcSigner, type VdcSignPort } from '../vdc'
+import { buildVdcGrant, issueVdc, vdcScopeOf, vtaVdcSigner, type VdcProofVerifier, type VdcSignPort } from '../vdc'
 import { type CommunityAgentsSetting, communityAgentsSetting } from './communitySetting'
 import type { RoomAddIntent, RoomAddIntentStore } from './roomIntent'
 
@@ -120,8 +120,25 @@ export type RoomAddPorts = {
 /** The room as the add needs it: `name` is its label now, for the record's row (inert text). */
 export type RoomToAdd = Pick<RoomSummary, 'roomId' | 'tier' | 'host' | 'communityDid'> & { name?: string }
 
+/**
+ * What `useAgentIdentity`'s `verified` reads (fb-P1f, plan §3.16 layer 2; backlog 6, DLG-P): an optional part of the
+ * services' rooms port, which `connectedAgentsServices` gives. Absent, `useAgentIdentity` never answers `verified`.
+ */
+export interface MemberDelegationPort {
+  /**
+   * The author's `memberProfile` record body in this room, and whether the room's profile lists `delegation` in
+   * `recordMembers` (`recordFeaturesIn(roomId).listed`). Undefined: no record was read.
+   */
+  memberDelegation?(
+    roomId: string,
+    authorDid: string
+  ): Promise<{ profileBody: Record<string, unknown>; roomListsDelegation: boolean } | undefined>
+  /** Checks a credential's proof against its controller (the agent's `verifyDocumentProof`, as the chat's control). */
+  verifyVdc?: VdcProofVerifier
+}
+
 /** What the services give P1's room hooks (`connectedAgentsServices`' `rooms`; `rooms/hooks.ts`). */
-export interface RoomAgentsPort {
+export interface RoomAgentsPort extends MemberDelegationPort {
   /** {@link addAgentToRoom} over the services' ports; `unreachable`, with nothing written, while no chat is bound. */
   add(input: { agentId: string; room: RoomToAdd; actingAs: string }): Promise<AddToRoomResult>
   communitySetting(communityDid: string, roomId: string): Promise<CommunityAgentsSetting>

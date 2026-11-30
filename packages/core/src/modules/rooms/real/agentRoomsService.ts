@@ -129,6 +129,7 @@ import {
   vaultCredentialSubject,
   type FileManifest,
   type HeldRoom,
+  MEMBER_PROFILE_KIND,
   type OfferRecord,
   type OpenedRecord,
   type RecordMeta,
@@ -435,6 +436,16 @@ const listedKey = (roomId: string, key: string) => `${roomId}\n${key}`
  * least recently used goes. Ten rooms of fifty posts each fit.
  */
 export const MAX_OPENED_RECORDS = 500
+
+/** The most of one author's records `memberProfileOf` opens looking for its name record (decided there). */
+export const MEMBER_PROFILE_READS = 50
+
+/** Listing rows, the one the host stored last first (`bodyStoredAt`, else `updatedAt`), then the greater version. */
+const storedAt = (r: RecordMeta) => {
+  const at = Date.parse(r.bodyStoredAt ?? r.updatedAt ?? '')
+  return Number.isNaN(at) ? -Infinity : at
+}
+const newestStoredFirst = (a: RecordMeta, b: RecordMeta) => storedAt(b) - storedAt(a) || b.version - a.version
 
 /** The most keys one read may name (`rooms/keys/read/0.2`, *Why 32*). */
 export const READ_BATCH_MAX = 32
@@ -1326,6 +1337,32 @@ export class AgentRoomsService implements RoomsService {
       if (wanted.length > 1) this.startBatch(batchType, roomId, wanted)
     }
     return keys.map((key) => this.readNote(roomId, key))
+  }
+
+  /**
+   * The body of `authorDid`'s `memberProfile` record in this room (plan §3.16; VTI `data-rooms.md`, "Which name is an
+   * author's"), every member kept, or undefined when none is found. Of the records whose current version is by that
+   * author, the one the host stored most recently (`bodyStoredAt`, else `updatedAt`; of two at the same time the
+   * greater `version`) gives it: they are opened in that order, a copy already opened at the listed version reused,
+   * and the first that reads as a `memberProfile` by that author is the answer, since every one after it was stored
+   * before it.
+   *
+   * **Decided here:** at most {@link MEMBER_PROFILE_READS} of the author's records are opened. An author who wrote more
+   * since its name record reads as having none, which no reader treats as more than "not verified". A read that fails
+   * fails the whole answer rather than passing over a newer record to an older one.
+   */
+  public async memberProfileOf(roomId: string, authorDid: string): Promise<Record<string, unknown> | undefined> {
+    const room = await this.requireInRoom(roomId, 'listNotes')
+    const listing = parseBrowse(await this.agentTask(this.browseType(), { roomId, host: room.host }))
+    const rows = listing.records
+      .filter((r) => r.status !== 'retracted' && r.author === authorDid)
+      .sort(newestStoredFirst)
+      .slice(0, MEMBER_PROFILE_READS)
+    for (const row of rows) {
+      const read = this.openedAt(roomId, row.key, row.version) ?? (await this.readRecord(room, roomId, row.key))
+      if (read.kind === MEMBER_PROFILE_KIND && read.author === authorDid && read.profileBody) return read.profileBody
+    }
+    return undefined
   }
 
   /**
