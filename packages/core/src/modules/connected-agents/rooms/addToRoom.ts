@@ -133,6 +133,18 @@ export interface MemberDelegationPort {
     roomId: string,
     authorDid: string
   ): Promise<{ profileBody: Record<string, unknown>; roomListsDelegation: boolean } | undefined>
+  /**
+   * Every author's `memberProfile` record body in this room, for the member list's Agents section (backlog 6, DLG-L),
+   * and whether the room's profile lists `delegation`. Where it does not, no record is read and `profiles` is empty.
+   * Undefined: nothing was read.
+   */
+  memberDelegations?(roomId: string): Promise<
+    | {
+        roomListsDelegation: boolean
+        profiles: { authorDid: string; profileBody: Record<string, unknown> }[]
+      }
+    | undefined
+  >
   /** Checks a credential's proof against its controller (the agent's `verifyDocumentProof`, as the chat's control). */
   verifyVdc?: VdcProofVerifier
   /**

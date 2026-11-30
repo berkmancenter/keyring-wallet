@@ -183,3 +183,28 @@ describe('memberProfileOf (§3.16)', () => {
     expect(reads()).toHaveLength(MEMBER_PROFILE_READS)
   })
 })
+
+describe("memberProfiles (DLG-L): every author's, from one listing", () => {
+  it("answers each author's profile as memberProfileOf picks it, leaving out an author with none", async () => {
+    const { service } = await serviceOver([
+      profile('old', 1, { bodyStoredAt: '2026-11-20T08:00:00Z' }, 'Old'),
+      message('plain', 2, { author: 'did:key:z6MkPerson' }),
+      profile('theirs', 3, { author: OTHER }, 'Theirs'),
+      profile('new', 4, { bodyStoredAt: '2026-11-21T08:00:00Z' }, 'New'),
+    ])
+    const profiles = await service.memberProfiles(ROOM)
+    expect(profiles.map((p) => [p.authorDid, p.profileBody.title])).toEqual([
+      [AGENT, 'New'],
+      [OTHER, 'Theirs'],
+    ])
+    expect(profiles[0].profileBody).toMatchObject({ delegation: DELEGATION })
+  })
+
+  it("an author whose read fails is left out, and the others' still answer", async () => {
+    const { service } = await serviceOver(
+      [profile('mine', 1), profile('theirs', 2, { author: OTHER }, 'Theirs')],
+      new Set(['mine'])
+    )
+    expect((await service.memberProfiles(ROOM)).map((p) => p.authorDid)).toEqual([OTHER])
+  })
+})

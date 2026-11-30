@@ -1354,7 +1354,35 @@ export class AgentRoomsService implements RoomsService {
   public async memberProfileOf(roomId: string, authorDid: string): Promise<Record<string, unknown> | undefined> {
     const room = await this.requireInRoom(roomId, 'listNotes')
     const listing = parseBrowse(await this.agentTask(this.browseType(), { roomId, host: room.host }))
-    const rows = listing.records
+    return this.profileAmong(room, roomId, listing.records, authorDid)
+  }
+
+  /**
+   * Every author's `memberProfile` body in this room (plan §3.16; backlog 6, DLG-L), each chosen as
+   * {@link memberProfileOf} chooses one, from one listing, in the order the authors first appear in it. An author
+   * with none is left out. **Decided here:** an author whose read fails is left out too, so one record that cannot be
+   * opened does not empty the whole list; `memberProfileOf` for that author still fails.
+   */
+  public async memberProfiles(roomId: string): Promise<{ authorDid: string; profileBody: Record<string, unknown> }[]> {
+    const room = await this.requireInRoom(roomId, 'listNotes')
+    const listing = parseBrowse(await this.agentTask(this.browseType(), { roomId, host: room.host }))
+    const authors = [...new Set(listing.records.flatMap((r) => (r.author ? [r.author] : [])))]
+    const profiles: { authorDid: string; profileBody: Record<string, unknown> }[] = []
+    for (const authorDid of authors) {
+      const profileBody = await this.profileAmong(room, roomId, listing.records, authorDid).catch(() => undefined)
+      if (profileBody) profiles.push({ authorDid, profileBody })
+    }
+    return profiles
+  }
+
+  /** {@link memberProfileOf}'s pick among one listing's rows. */
+  private async profileAmong(
+    room: KnownRoom,
+    roomId: string,
+    records: readonly RecordMeta[],
+    authorDid: string
+  ): Promise<Record<string, unknown> | undefined> {
+    const rows = records
       .filter((r) => r.status !== 'retracted' && r.author === authorDid)
       .sort(newestStoredFirst)
       .slice(0, MEMBER_PROFILE_READS)

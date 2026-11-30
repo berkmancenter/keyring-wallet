@@ -69,7 +69,9 @@ export type BoundControl = Pick<
  * The rooms service's reads the rooms port's delegation read uses (§3.16), asked for at each read: the service the app
  * registered then, or undefined (none registered).
  */
-export type RoomRecordSource = () => Pick<RoomsService, 'recordFeaturesIn' | 'memberProfileOf'> | undefined
+export type RoomRecordSource = () =>
+  | Pick<RoomsService, 'recordFeaturesIn' | 'memberProfileOf' | 'memberProfiles'>
+  | undefined
 
 /**
  * A room author's verified agent name (§3.16 layer 3), as `VtaClient.agentLabel` reads a VTA's: the DID document's
@@ -260,6 +262,14 @@ export function connectedAgentsServices(
       if (!listed.includes(DELEGATION_MEMBER)) return { profileBody: {}, roomListsDelegation: false }
       const profileBody = await reader.memberProfileOf(roomId, authorDid)
       return profileBody ? { profileBody, roomListsDelegation: true } : undefined
+    },
+    // The same for every author in the room, for the member list's Agents section (backlog 6, DLG-L).
+    memberDelegations: async (roomId) => {
+      const reader = isAgentRoomsEnabled() ? roomRecords?.() : undefined
+      if (!reader?.recordFeaturesIn || !reader.memberProfiles) return undefined
+      const { listed } = await reader.recordFeaturesIn(roomId)
+      if (!listed.includes(DELEGATION_MEMBER)) return { roomListsDelegation: false, profiles: [] }
+      return { roomListsDelegation: true, profiles: await reader.memberProfiles(roomId) }
     },
     // As the chat's control checks an acceptance (`chat/control.ts`, `defaultVdcVerifier`).
     verifyVdc: (credential, controller) =>
