@@ -1,12 +1,12 @@
 // yarn-install.sh tries a failed install again, and the workflows that use it restore the one dependency cache.
 //
 // Two halves. The script, run with a `yarn` and a `sleep` of the test's own on PATH, so nothing is installed and
-// nothing waits. And the workflows: every job that restores the framework tests' dependency cache must name the same
-// paths and the same key as the step that saves it, or its restore silently matches nothing and the job is back to
-// downloading on every run.
+// nothing waits. And the workflows: every step that saves or restores the framework's dependency cache must name the
+// same paths and the same key, or a restore silently matches nothing and the job is back to downloading on every
+// run; and that key must hash everything an install script reads, or a restored entry stands in for a tree it is not.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -98,9 +98,14 @@ test('the number of tries and the wait are settable, and a bad setting is refuse
 
 // ───────────────────────────────────────────────────────────────── the workflows
 
-/** Every step of a workflow that names the dependency cache's key: what it uses, its paths, its key, and whether it has restore-keys. */
+const workflow = (file) => readFileSync(path.join(repo, '.github', 'workflows', file), 'utf8')
+
+/**
+ * Every step of a workflow that names the dependency cache's key: what it uses, its paths, its key, whether it has
+ * restore-keys, and what its job runs on.
+ */
 function cacheSteps(file) {
-  const lines = readFileSync(path.join(repo, '.github', 'workflows', file), 'utf8').split('\n')
+  const lines = workflow(file).split('\n')
   const steps = []
   lines.forEach((line, at) => {
     const key = line.match(/^\s+key: (framework-deps-v2-.*)$/)
@@ -117,6 +122,8 @@ function cacheSteps(file) {
       if (/^\s+key:/.test(l)) break
       if (l.trim()) paths.push(l.trim())
     }
+    let job = at
+    while (job > 0 && !/^ {4}runs-on:/.test(lines[job])) job -= 1
     steps.push({
       file,
       line: at + 1,
@@ -124,30 +131,98 @@ function cacheSteps(file) {
       paths: pathAt < 0 ? undefined : paths,
       key: key[1],
       restoreKeys: step.some((l) => /^\s+restore-keys:/.test(l)),
+      runsOn: lines[job].trim(),
     })
   })
   return steps
 }
 
-test('every job that restores the dependency cache names the paths and the key of the step that saves it', () => {
-  const framework = cacheSteps('framework.yml')
-  const quality = cacheSteps('quality.yml')
-  // framework.yml: the test-part job saves and restores; the lint and typecheck jobs only restore.
-  assert.deepEqual(framework.map((s) => s.uses).sort(), ['actions/cache/restore@v4', 'actions/cache/restore@v4', 'actions/cache@v4'])
+const SAVES = 'actions/cache@v4'
+const RESTORES = 'actions/cache/restore@v4'
+const PATHS = ['node_modules', 'app/node_modules', 'packages/*/node_modules', '.yarn/cache', '.yarn/install-state.gz']
+
+/** Every workflow file there is, so that one added later is read too. */
+const workflowFiles = () =>
+  readdirSync(path.join(repo, '.github', 'workflows'))
+    .filter((name) => /\.ya?ml$/.test(name))
+    .sort()
+
+test('every workflow file is read: the key is named only where this suite holds it, and nowhere in another form', () => {
+  const files = workflowFiles()
+  assert.ok(files.length >= 20, `only ${files.length} workflow files were found: the directory was not read`)
+  const steps = files.flatMap(cacheSteps)
+  // The files that use the cache, by name. A workflow that starts to use it shows up here and must be added on
+  // purpose, with its steps held to the rules below.
+  assert.deepEqual([...new Set(steps.map((s) => s.file))].sort(), ['framework-full.yml', 'framework.yml', 'quality.yml'])
+  // Every mention of the key's name, in any file, is one of those steps' `key:` lines: none in a `restore-keys`, a
+  // `run` script or another version of the name, which the rules below would never see.
+  const mentions = files.flatMap((file) =>
+    workflow(file)
+      .split('\n')
+      .map((line, at) => ({ file, line: at + 1, text: line }))
+      .filter((l) => /framework-deps/.test(l.text) && !/^\s*#/.test(l.text))
+  )
+  assert.deepEqual(
+    mentions.map((m) => `${m.file}:${m.line}`),
+    steps.map((s) => `${s.file}:${s.line}`)
+  )
+})
+
+test('every step that saves or restores the dependency cache names the same paths and the same key', () => {
+  const steps = workflowFiles().flatMap(cacheSteps)
+  const uses = (file) => steps.filter((s) => s.file === file).map((s) => s.uses)
+  // Two steps save. framework-full.yml runs on main, so its entry is the one every pull request and the merge queue
+  // can read. framework.yml's test-part job saves on a miss, where only its own pull request or queue entry reads it.
+  assert.deepEqual(uses('framework-full.yml'), [SAVES])
+  assert.deepEqual(uses('framework.yml').sort(), [RESTORES, RESTORES, SAVES])
   // quality.yml: Lint+Format+Types and Testing only restore.
-  assert.deepEqual(quality.map((s) => s.uses), ['actions/cache/restore@v4', 'actions/cache/restore@v4'])
-  const saver = framework.find((s) => s.uses === 'actions/cache@v4')
-  assert.deepEqual(saver.paths, ['node_modules', 'app/node_modules', 'packages/*/node_modules', '.yarn/cache', '.yarn/install-state.gz'])
-  for (const step of [...framework, ...quality]) {
+  assert.deepEqual(uses('quality.yml'), [RESTORES, RESTORES])
+  assert.equal(steps.length, 6)
+  const saver = steps.find((s) => s.file === 'framework-full.yml')
+  assert.deepEqual(saver.paths, PATHS)
+  for (const step of steps) {
     const where = `${step.file}:${step.line}`
     assert.equal(step.key, saver.key, where)
     // The paths are part of what an entry is found by, in their order: a different list matches nothing.
-    assert.deepEqual(step.paths, saver.paths, where)
-    // An entry for another lockfile is another tree: never a fallback.
+    assert.deepEqual(step.paths, PATHS, where)
+    // An entry for another lockfile, or other patches, is another tree: never a fallback.
     assert.equal(step.restoreKeys, false, where)
+    // The entry holds native builds, and the key names the system, not the image: every job is on the one image.
+    assert.equal(step.runsOn, 'runs-on: ubuntu-22.04', where)
   }
-  // The other workflow that names the key agrees with it too.
-  for (const step of cacheSteps('framework-full.yml')) assert.equal(step.key, saver.key, `${step.file}:${step.line}`)
+})
+
+test('the key hashes everything an install script reads, since no install script runs when an entry is restored', () => {
+  const [saver] = cacheSteps('framework-full.yml')
+  const hashed = [...saver.key.matchAll(/'([^']+)'/g)].map((m) => m[1])
+  assert.deepEqual(hashed, [
+    'yarn.lock',
+    '.yarnrc.yml',
+    '.yarn/patches/**',
+    'app/patches/**',
+    'package.json',
+    'app/package.json',
+    'packages/*/package.json',
+    '.github/workflows/actions/setup-node/action.yml',
+  ])
+  assert.match(saver.key, /^framework-deps-v2-\$\{\{ runner\.os \}\}-\$\{\{ hashFiles\(/)
+  // The install scripts of every workspace, all of them. On a restored entry yarn runs none, so whatever one reads
+  // must be in the key, or an entry made from other inputs is used as if it were this checkout's. A script added
+  // here means reading the key again.
+  const manifests = ['package.json', 'app/package.json', ...readdirSync(path.join(repo, 'packages')).map((name) => `packages/${name}/package.json`)]
+  const scripts = {}
+  for (const file of manifests) {
+    if (!existsSync(path.join(repo, file))) continue
+    const found = Object.entries(JSON.parse(readFileSync(path.join(repo, file), 'utf8')).scripts ?? {}).filter(([name]) => ['preinstall', 'install', 'postinstall'].includes(name))
+    if (found.length) scripts[file] = Object.fromEntries(found)
+  }
+  assert.deepEqual(scripts, {
+    // Sets up the git hooks; writes nothing under node_modules.
+    'package.json': { preinstall: 'npx husky install .husky' },
+    // Applies app/patches to node_modules: the reason 'app/patches/**' is in the key.
+    'app/package.json': { postinstall: 'patch-package' },
+  })
+  assert.ok(readdirSync(path.join(repo, 'app', 'patches')).some((name) => name.endsWith('.patch')))
 })
 
 test('the installs of the two pull-request workflows go through yarn-install.sh, each from its own directory', () => {
