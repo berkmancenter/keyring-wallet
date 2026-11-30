@@ -592,16 +592,22 @@ Re-read at `aa283b717` (P1-ACC-2): six of the seven are now pinned, and one half
 1. **§7.13 (6), now pinned:** the "+" when the owner's only agent in the room is `expired` or `revoking`. It needed
    no lab and no new copy, so backlog 6's part 11 (P1-ACC-F) took it: the tests named in its row, each turned red by
    its mutation (`useRoomMentionables` listing every in-room state; `Room.tsx` opening the sheet on `inRoom`).
-2. **§7.14 (8):** an own agent's owner named from the stored VDC's issuer. It needs product code in `rooms/hooks.ts`,
-   not a test alone.
-3. **§7.14 (9):** "Keyring never signs as the agent". A static test could pin it.
-4. **§7.14 (11):** an acceptance with no proof, and the §7 step 4 refusals not yet run (`grant-carries-accepts`, the
-   shape refusals). Test-only, from `vectors/vdc.json`. Whether another persona's grant should be refused is a plan
-   question.
-5. **§7.14 (14):** `verifiedName` for a `did:webvh` author. Needs product code (backlog 6 part 7, DLG-N).
-6. **§7.14 (15):** a verified other agent in `others`, and none on a claim alone. Needs product code and a seam file
-   (backlog 6 part 8, DLG-L).
-7. **§7.16 (4):** a delete with the rooms switch off. Test-only.
+2. **§7.14 (8), now pinned:** an own agent's owner named from the stored VDC's issuer. Backlog 7 part 7 (OWN-VDC,
+   #1259) closed it: see its row.
+3. **§7.14 (9), now pinned:** "Keyring never signs as the agent". Backlog 7 part 1 (ACC-NS, #1249) closed it: see its
+   row.
+4. **§7.14 (11), still partly open.** Backlog 7 part 2 (ACC-DR, #1250) closed two halves: an acceptance with no proof,
+   and `grant-carries-accepts` with the rest of the vectors' refuse cases. Still "none": §7 step 4's shape refusals
+   (no `DTGCredential`, `issuerScope`, no `validUntil`, `scope`, an acceptance carrying `scope`, the `@context`
+   order) through `verifyDelegationRecord`. The reason: the vectors hold no shape case, and ACC-DR's scope was the
+   vectors. It is test-only, needs no lab and no product code, and is a candidate part. Whether another persona's grant
+   should be refused is still a plan question (#1250's open question); today's behaviour is pinned.
+5. **§7.14 (14), now pinned:** `verifiedName` for a `did:webvh` author. Backlog 6 part 7 (DLG-N, #1245) closed it:
+   see its row.
+6. **§7.14 (15), now pinned:** a verified other agent in `others`, and none on a claim alone. Backlog 6 part 8
+   (DLG-L, #1245) closed it: see its row.
+7. **§7.16 (4), now pinned:** a delete with the rooms switch off. Backlog 7 part 3 (ACC-MEM, #1252) closed it: see its
+   row.
 
 ## Recorded validations (not the exit)
 
