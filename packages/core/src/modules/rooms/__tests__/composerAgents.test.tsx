@@ -398,6 +398,29 @@ describe("Room, wired to fb's room hooks", () => {
     expect(mockHookCalls).toHaveBeenCalledWith('useRoomAgents', ROOM)
   })
 
+  test('with only an expired or revoking agent in the room (none addable, none active), "+" picks a file at once', async () => {
+    // §7.13: "the "+" picks a file at once when the owner has no `active` agent". An expired or revoking agent is in
+    // `inRoom` (IN_ROOM_STATES) but never in `useRoomMentionables`, which lists active agents only.
+    mockRoomAgents = { ...mockRoomAgents, addable: [] }
+    mockMentionables = []
+    expect(mockRoomAgents.inRoom.length).toBeGreaterThan(0)
+    const tree = await openRoom()
+    const plus = tree.getByTestId(id('RoomComposerAttach'))
+    expect(plus.props.accessibilityLabel).toBe('Rooms.FileAttach')
+    await act(async () => fireEvent.press(plus))
+    expect(picker).toHaveBeenCalledTimes(1)
+    expect(tree.queryByTestId(id('ComposerMoreSheet'))).toBeNull()
+  })
+
+  test('control: the same room with that agent active opens the sheet', async () => {
+    mockRoomAgents = { ...mockRoomAgents, addable: [] }
+    const tree = await openRoom()
+    expect(tree.getByTestId(id('RoomComposerAttach')).props.accessibilityLabel).toBe('ConnectedAgents.ComposerAdd')
+    await act(async () => fireEvent.press(tree.getByTestId(id('RoomComposerAttach'))))
+    expect(picker).not.toHaveBeenCalled()
+    expect(tree.getByTestId(id('ComposerMoreSheet'))).toBeTruthy()
+  })
+
   test('a room the hook does not offer: no sheet and no mentions, even with agents', async () => {
     mockRoomAgents = { ...mockRoomAgents, offered: false }
     const tree = await openRoom()
