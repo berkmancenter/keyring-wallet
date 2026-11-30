@@ -25,7 +25,8 @@
  *   `revokedAt + maxUseSeconds` when the request gave `maxUseSeconds` (a copy disclosed just before the revoke is
  *   usable that long, and a read cut at its maximum may miss the latest `useUntil`). With no `maxUseSeconds` (no
  *   `hcpUseUntil` effect) there is no bound: the largest `useUntil` read, else `revokedAt`.
- * - Where the audit read is refused or malformed (an older VTA), the poll falls back to `hcp/disclosures/summary/0.1`
+ * - Where the audit read is refused or malformed (an older VTA), or the record's stored times can't be read (the audit
+ *   read then ends as a failure, never a `RangeError`), the poll falls back to `hcp/disclosures/summary/0.1`
  *   `{ client }`, best-effort and read by our grant (backlog 2, track 5):
  *   - an OK answer with no `clients` entry for the client, or an entry whose `grants` does not list our `grantId`,
  *     read once the log's 60 s delay has passed since the revoke: nothing was disclosed under our grant, so
@@ -66,7 +67,7 @@ import {
   type HcpNoticeState,
 } from './types'
 import { callHcp, type HcpCallFailure, type HcpVtaPort, onHcpFailure } from './vtaPort'
-import { type HcpAuditEvent, isInstant, readHcpAudit } from './whatItSaw/audit'
+import { HCP_AUDIT_MALFORMED, type HcpAuditEvent, isInstant, readHcpAudit } from './whatItSaw/audit'
 
 export interface HcpRevokeDeps {
   port: HcpVtaPort
@@ -262,6 +263,9 @@ type AuditNotice =
   | { telling: true; usableUntil?: string; step1?: HcpAuditStep1 }
   | { failure: HcpCallFailure }
 
+/** A record whose stored times can't be read: taken as a malformed answer, so the summary stands in. */
+const UNREADABLE_RECORD: HcpCallFailure = { ok: false, refused: HCP_AUDIT_MALFORMED }
+
 const ofGrant = (events: HcpAuditEvent[], eventType: string, grantId: string) =>
   events
     .filter((e) => e.eventType === eventType && e.grantId === grantId)
@@ -282,8 +286,12 @@ const latest = (times: string[]) =>
  */
 export function stopsBeingUsable(c: HcpConnection & { revokedAt: string }, read?: string): string {
   const known = read ?? c.lastUsableUntil
+  // An unreadable `revokedAt` gives no bound, never a `RangeError` (guarded as `hcpIssueWindow` in `./grantId.ts` is).
+  const revokedAt = Date.parse(c.revokedAt)
   const bound =
-    c.maxUseSeconds !== undefined ? new Date(Date.parse(c.revokedAt) + c.maxUseSeconds * 1000).toISOString() : undefined
+    c.maxUseSeconds !== undefined && !Number.isNaN(revokedAt)
+      ? new Date(revokedAt + c.maxUseSeconds * 1000).toISOString()
+      : undefined
   return latest([known, bound].filter((t): t is string => t !== undefined)) ?? c.revokedAt
 }
 
@@ -294,9 +302,13 @@ export function stopsBeingUsable(c: HcpConnection & { revokedAt: string }, read?
  */
 async function readNoticeFromAudit(port: HcpVtaPort, c: Revoked, now: Date): Promise<AuditNotice> {
   const revokedAt = Date.parse(c.revokedAt)
-  const sinceRevoke = now.getTime() - revokedAt
   // From the approval's start, never `approvedAt`, which the reconcile can date as late as the request's expiry.
-  const sinceApproval = new Date(Date.parse(c.approvalStartedAt ?? c.approvedAt) - HCP_AUDIT_SKEW_MS).toISOString()
+  const approvalStart = Date.parse(c.approvalStartedAt ?? c.approvedAt)
+  // A stored time that can't be read ends the read as a failure, never a `RangeError` (guarded as `hcpIssueWindow` in
+  // `./grantId.ts` is): the summary then stands in, as for an answer the module can't read.
+  if (Number.isNaN(revokedAt) || Number.isNaN(approvalStart)) return { failure: UNREADABLE_RECORD }
+  const sinceRevoke = now.getTime() - revokedAt
+  const sinceApproval = new Date(approvalStart - HCP_AUDIT_SKEW_MS).toISOString()
   const kept = c.auditStep1
 
   let revokedEventAt = kept?.revokedEventAt
@@ -326,6 +338,8 @@ async function readNoticeFromAudit(port: HcpVtaPort, c: Revoked, now: Date): Pro
 
   // R, the revoke instant: the provider's `grant.revoked`, else (until it is seen) our own `revokedAt`.
   const r = revokedEventAt !== undefined ? Math.min(Date.parse(revokedEventAt), revokedAt) : revokedAt
+  // A kept `revokedEventAt` is a stored time too.
+  if (Number.isNaN(r)) return { failure: UNREADABLE_RECORD }
   const notices = await readHcpAudit(port, {
     client: c.id,
     eventType: HCP_REVOCATION_NOTIFIED_EVENT,
