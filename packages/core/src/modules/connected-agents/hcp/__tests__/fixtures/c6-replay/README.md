@@ -18,8 +18,8 @@ Real VTA output for the HCP V0 flow, replayed through Keyring's HCP readers by `
   grants/revoke, entries/create, task-consent/decision response, grants/revoked notice) but NOT the pushed
   `task-consent/request` document (the stand-in recorded only its rendered text).
 
-Fixture sha256: `a9-golden-684fc0b6f.json` `cefbe48d…77546a`, `lab-run1.json` `1d978de7…633bc8`, `lab-run2.json`
-`b0615042…bce09`. The lab captures name throwaway trycloudflare quick-tunnel hosts that no longer exist; nothing in
+Fixture sha256 (as formatted by the framework's prettier, 2-space JSON; the content is unchanged by the formatting):
+`a9-golden-684fc0b6f.json` `7ae302e7…7f810f1e`, `lab-run1.json` `9b203f79…2be62c`, `lab-run2.json` `e44d45d5…3d58`. The lab captures name throwaway trycloudflare quick-tunnel hosts that no longer exist; nothing in
 them is a secret (the lab's DIDs and grants were made for the run and discarded with its stack).
 
 What the replay found when first run against PR #1130 @ `563e61293`: `hcpPurposeLabel` did not recognise the
