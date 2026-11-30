@@ -21,6 +21,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', paddingVertical: 12 },
   rule: { borderTopWidth: 1, borderTopColor: '#E7E7E9' },
   own: { paddingHorizontal: 14 },
+  lead: { paddingTop: 12, paddingBottom: 4 },
   text: { flex: 1, fontFamily: 'SourceSans3-Regular', fontSize: 17, lineHeight: 23, color: AGENT_COLORS.text },
   bar: { padding: 16, borderTopWidth: 1, borderTopColor: '#E7E7E9' },
 })
@@ -45,6 +46,17 @@ const iconOf = (kind: HcpEffectKind | null | undefined): string =>
 /** Keyring's own "not signing in" line (frame 50 drew it as the last row, when it was still an effect). */
 const NOT_SIGN_IN_ICON = 'key-outline'
 
+/** A row's icon: decoration, hidden from screen readers on both platforms (the row's text is its label). */
+const RowIcon: React.FC<{ name: string }> = ({ name }) => (
+  <Icon
+    name={name}
+    size={22}
+    color={AGENT_COLORS.primary}
+    accessibilityElementsHidden
+    importantForAccessibility="no-hide-descendants"
+  />
+)
+
 export interface HcpApproveViewProps {
   /** The name the person gave the agent (Keyring's, never the request's). */
   name: string
@@ -61,8 +73,9 @@ export interface HcpApproveViewProps {
 /**
  * HCP Approve (canvas frame 50; plan §6 "HCP lane screens"): "Connect "<name>"?", the VTA's effect summaries as rows,
  * verbatim and in order (data, not words: drawn as plain text, never interpreted), each with its kind's icon, then
- * Keyring's own "not signing in" line outside those rows, the "Only continue if…" warning box, and Approve. Approve asks the phone's face or fingerprint check and approves only when it resolves
- * exactly `true`: once while a check is open, and spent after success.
+ * the purposes approving allows when the request named none (`purposesAllowed`), Keyring's own "not signing in" line
+ * outside those rows, the "Only continue if…" warning box, and Approve. Approve asks the phone's face or fingerprint
+ * check and approves only when it resolves exactly `true`: once while a check is open, and spent after success.
  */
 const HcpApproveView: React.FC<HcpApproveViewProps> = ({ name, view, busy, confirm, onApprove }) => {
   const hcp = useHcpCopy()
@@ -97,28 +110,44 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({ name, view, busy, confi
             {hcp(view.title.key, { name })}
           </ThemedText>
         </View>
-        <View style={styles.card}>
-          {view.rows.map((row, i) => (
-            <View
-              // The rows are a fixed list in a fixed order; the position is their identity.
-              key={i}
-              style={[styles.row, i > 0 && styles.rule]}
-              accessible
-              testID={testIdWithKey('HcpApproveRow')}
-            >
-              <Icon
-                name={iconOf(view.rowKinds[i])}
-                size={22}
-                color={AGENT_COLORS.primary}
-                accessibilityElementsHidden
-              />
-              <ThemedText style={styles.text}>{row}</ThemedText>
-            </View>
-          ))}
-        </View>
+        {view.rows.length > 0 && (
+          <View style={styles.card} testID={testIdWithKey('HcpApproveRows')}>
+            {view.rows.map((row, i) => (
+              <View
+                // The rows do not change while shown; the index is a stable key.
+                key={i}
+                style={[styles.row, i > 0 && styles.rule]}
+                accessible
+                testID={testIdWithKey('HcpApproveRow')}
+              >
+                <RowIcon name={iconOf(view.rowKinds[i])} />
+                <ThemedText style={styles.text}>{row}</ThemedText>
+              </View>
+            ))}
+          </View>
+        )}
+        {view.purposesAllowed && (
+          // The request named no purpose: what approving allows, by the `choose: true` effects' own summaries.
+          <View style={styles.card} testID={testIdWithKey('HcpApprovePurposesAllowed')}>
+            <ThemedText style={[styles.text, styles.lead]}>
+              {hcp(view.purposesAllowed.key, view.purposesAllowed.params)}
+            </ThemedText>
+            {view.purposesAllowed.rows.map((row, i) => (
+              <View
+                key={i}
+                style={[styles.row, styles.rule]}
+                accessible
+                testID={testIdWithKey('HcpApprovePurposeAllowed')}
+              >
+                <RowIcon name={HCP_ROW_ICONS.hcpPurpose} />
+                <ThemedText style={styles.text}>{row}</ThemedText>
+              </View>
+            ))}
+          </View>
+        )}
         {/* Keyring's own line, outside the VTA's rows: on every consent, whatever rows arrive (none included). */}
         <View style={[styles.row, styles.own]} accessible testID={testIdWithKey('HcpApproveNotSignIn')}>
-          <Icon name={NOT_SIGN_IN_ICON} size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
+          <RowIcon name={NOT_SIGN_IN_ICON} />
           <ThemedText style={styles.text}>{hcp(view.notSignIn.key)}</ThemedText>
         </View>
         <ConnectNotice tone="warn" text={hcp(view.warning.key)} />

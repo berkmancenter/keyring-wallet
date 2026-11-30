@@ -220,6 +220,42 @@ describe('HcpApproveView', () => {
       expect(lineOf(tree)).toEqual([NOT_SIGN_IN])
       expect(tree.getAllByText(NOT_SIGN_IN)).toHaveLength(2)
     })
+
+    it('draws no empty rows card when there are no rows', () => {
+      const { tree } = approve({ view: { ...HCP_APPROVAL_VIEW, rows: [], rowKinds: [] } })
+      expect(tree.queryByTestId(id('HcpApproveRows'))).toBeNull()
+      // control: with rows, the card is there and holds them.
+      const { tree: withRows } = approve()
+      expect(withRows.getByTestId(id('HcpApproveRows'))).toBeTruthy()
+    })
+  })
+
+  describe('the purposes approving allows, when the request named none', () => {
+    const allows = {
+      key: 'ApproveAllowsPurposes' as const,
+      params: { name: 'Notes helper' },
+      rows: ['For research.', 'For your diet.'],
+    }
+
+    it('draws the line and each purpose summary verbatim, apart from the rows, with the purpose icon', () => {
+      const { tree } = approve({ view: { ...HCP_APPROVAL_VIEW, purposesAllowed: allows } })
+      const block = tree.getByTestId(id('HcpApprovePurposesAllowed'))
+      expect(textsOf(block)).toEqual([en('ApproveAllowsPurposes', { name: 'Notes helper' }), ...allows.rows])
+      const purposes = tree.getAllByTestId(id('HcpApprovePurposeAllowed'))
+      expect(purposes.map((p) => p.findByType(Icon).props.name)).toEqual([
+        HCP_ROW_ICONS.hcpPurpose,
+        HCP_ROW_ICONS.hcpPurpose,
+      ])
+      expect(tree.getAllByTestId(id('HcpApproveRow'))).toHaveLength(HCP_APPROVAL_VIEW.rows.length)
+      expect(tree.getByTestId(id('HcpApproveNotSignIn'))).toBeTruthy()
+    })
+
+    // control: a request that names its purpose has no such block, and none of its words.
+    it('control: draws nothing of it when the view has no purposesAllowed', () => {
+      const { tree } = approve()
+      expect(tree.queryByTestId(id('HcpApprovePurposesAllowed'))).toBeNull()
+      expect(tree.queryByText(en('ApproveAllowsPurposes', { name: 'Notes helper' }))).toBeNull()
+    })
   })
 })
 
