@@ -39,8 +39,8 @@ export const P1_AGENT = "Notes helper";
 export const p1RoomLabel = (slot) => `P1 lab: ${slot}`;
 export const P1_GIVEN = {
   agent: `the owner's agent "${P1_AGENT}" connected (L1), acting as the persona the owner uses in the lab community, with a memory`,
-  inRoom: `"${P1_AGENT}" in the room "${p1RoomLabel("open-allowed")}", and the owner a member of that room`,
-  notStatedRoom: `the owner a member of "${p1RoomLabel("open-not-stated")}", "${P1_AGENT}" not in it`,
+  inRoom: `"${P1_AGENT}" in the room "${p1RoomLabel("open-allowed")}", and the owner a member of that room, listed in Messages`,
+  notStatedRoom: `the owner a member of "${p1RoomLabel("open-not-stated")}", listed in Messages, "${P1_AGENT}" not in it`,
 };
 
 /** Every manifest in `dir`, the base first by its name, the others in name order (as the jest catalogue reads them). */
