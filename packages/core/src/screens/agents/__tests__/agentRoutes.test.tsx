@@ -454,14 +454,17 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpNewMemory, { id: HCP_CONNECTION.id, name: 'Notes helper' })
     })
 
-    it('with HCP on, "What "<name>" saw" on an agent card opens what it saw, by its id and name', () => {
+    it('with HCP on, "What it saw" on an agent card opens what it saw, by its id and name', () => {
       setAgentConnectEnabled(true)
       setHcpEnabled(true)
       const nav = navigation()
       const view = show(<AiAgentsScreen {...screenProps(nav)} />)
       fireEvent.press(view.getByTestId(id('HcpAgentRowWhatItSaw')))
       expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: HCP_CONNECTION.id, name: 'Notes helper' })
-      expect(view.getByText('What "Notes helper" saw')).toBeTruthy()
+      // frame 52's short label, read aloud as the screen's title, which names the agent
+      expect(view.getByText('What it saw')).toBeTruthy()
+      expect(view.getByLabelText('What "Notes helper" saw')).toBeTruthy()
+      expect(nav.navigate).not.toHaveBeenCalledWith(Screens.HcpNewMemory, expect.anything())
     })
   })
 

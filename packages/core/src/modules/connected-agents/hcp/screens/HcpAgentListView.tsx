@@ -65,7 +65,7 @@ export interface HcpAgentListViewProps {
   onOpen: (id: string) => void
   /** Left out until the wiring passes the revoke sheet: no Revoke action meanwhile. */
   onRevoke?: (id: string) => void
-  /** "What <name> saw" (frame 52's "What it saw"), on every row; left out, not drawn. */
+  /** "What it saw" (frame 52), on every row; left out, not drawn. */
   onWhatItSaw?: (id: string) => void
   onConnect: () => void
 }
@@ -75,8 +75,9 @@ export interface HcpAgentListViewProps {
  * connection with the robot, its name and its status in words (`hcpStatus`). A revoked row adds its notice line under
  * the status (Brendan, 2026-11-25: the after-revoke line is a status line on the list row and the details). "Revoke"
  * only on a connected row, and only when `onRevoke` is given. "What it saw" (step 7.29) on every row when
- * `onWhatItSaw` is given, worded as the screen it opens is titled ("What "<name>" saw"), since no shorter label is in
- * the copy. "Connect an agent" at the bottom. A view: it reads no store and revokes nothing.
+ * `onWhatItSaw` is given: frame 52's short label (`WhatItSawAction`), read aloud as the screen it opens is titled
+ * ("What "<name>" saw"), so each row's action names its agent. "Connect an agent" at the bottom. A view: it reads no
+ * store and revokes nothing.
  */
 const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
   connections,
@@ -91,6 +92,7 @@ const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
   const hcp = useHcpCopy()
   const lang = hcpLanguageOf(i18n?.language ?? 'en')
   const revokeWord = hcp('Revoke')
+  const sawLabel = hcpWhatItSawText({ key: 'WhatItSawAction' }, lang)
 
   const statusWords = (status: HcpStatus): string =>
     status.key === 'StatusConnectedUntil' ? hcp(status.key, { time: formatTime(status.params.time) }) : hcp(status.key)
@@ -106,7 +108,7 @@ const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
             const words = statusWords(status)
             const tone = HCP_CHIP_TONE[status.key]
             const canRevoke = status.key === 'StatusConnectedUntil' && onRevoke !== undefined
-            const sawWord = hcpWhatItSawText({ key: 'WhatItSawTitle', params: { name: c.name } }, lang)
+            const sawTitle = hcpWhatItSawText({ key: 'WhatItSawTitle', params: { name: c.name } }, lang)
             return (
               <View
                 key={c.id}
@@ -136,10 +138,10 @@ const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
                         style={styles.action}
                         onPress={() => onWhatItSaw(c.id)}
                         accessibilityRole="button"
-                        accessibilityLabel={sawWord}
+                        accessibilityLabel={sawTitle}
                         testID={testIdWithKey('HcpAgentRowWhatItSaw')}
                       >
-                        <ThemedText style={styles.link}>{sawWord}</ThemedText>
+                        <ThemedText style={styles.link}>{sawLabel}</ThemedText>
                       </TouchableOpacity>
                     ) : null}
                     {canRevoke ? (
