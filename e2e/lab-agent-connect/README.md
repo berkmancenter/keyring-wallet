@@ -85,7 +85,8 @@ On a farm target the run:
    down steps, and no ports reversed to the emulator; `python3` and Redis are not needed;
 2. **reads the runner's versions first** (`farm-vtc-version`, `farm-vta-version`: `curl` of community C's VTC
    `/health` and the runner's VTA `/health`), records them in `run.json` and the run companion, and **stops before
-   pairing when the VTA is below `farm.vtaFloor` (0.84.0)**, or when its version cannot be read;
+   pairing when the VTA is below `farm.vtaFloor` (0.84.0)**, or when its version cannot be read. A VTC or VTA that does
+   not answer at all stops the run there too; a VTC that answers without a version is recorded as unreadable;
 3. **points the walk at that runner's VTA and community C**: the link and the pairing use the runner's VTA DID; the
    phone reaches it at its own https hosts, so `LAB_VTA_PUBLIC_URL` and `LAB_MEDIATOR_PUBLIC_URL` are not needed. The
    link's grant is the runner operator's, by hand: the log names the phone's temporary key, the operator grants it,
@@ -96,6 +97,9 @@ On a farm target the run:
 5. **still keeps the hard line**: nothing skips or pre-fills the pairing number or skips the biometric.
 
 `DRY=1` prints the chosen target and every step, and contacts nothing, the runner included.
+
+`run.mjs down` stops what the current target starts: on a farm target, only the emulator. After a `LAB_KEEP=1` run on
+the local target, run `down` before switching the target to a farm runner.
 
 ## The pinned binaries
 
