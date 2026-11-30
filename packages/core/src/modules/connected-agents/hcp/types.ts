@@ -114,7 +114,8 @@ export type HcpApprovalView = {
    * Present when the request names no purpose (`hcpPurpose` effects with `choose: true`). No picker is offered:
    * `task-consent/decision` carries approve or deny only, and VTI A3 grants the purpose the `choose: true` effect names
    * (its first configured purpose), so the screen states that scope with the effects' summaries as rows. Beside named
-   * purposes a `choose: true` effect is an ordinary row instead (`./approvals.ts`).
+   * purposes a `choose: true` effect is an ordinary row instead (`./approvals.ts`). `params.name` is the same name as
+   * the title's; HcpApproveView draws the line with its own `name` prop, as it does the title.
    */
   purposesAllowed?: { key: 'ApproveAllowsPurposes'; params: { name: string }; rows: string[] }
 }

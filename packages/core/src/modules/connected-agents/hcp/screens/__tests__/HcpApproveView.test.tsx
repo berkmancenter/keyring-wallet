@@ -295,6 +295,14 @@ describe('HcpApproveView', () => {
       ])
     })
 
+    it('names the agent with the name the person gave (the prop), as the title does', () => {
+      const view = { ...HCP_APPROVAL_VIEW, purposesAllowed: { ...allows, params: { name: 'Request name' } } }
+      const { tree } = approve({ name: 'My notes', view })
+      expect(tree.getByText(en('ApproveAllowsPurposes', { name: 'My notes' }))).toBeTruthy()
+      // control: the other name, the one in the view's params, is drawn nowhere.
+      expect(tree.queryByText(en('ApproveAllowsPurposes', { name: 'Request name' }))).toBeNull()
+    })
+
     // control: a request that names its purpose has no such block, and none of its words.
     it('control: draws nothing of it when the view has no purposesAllowed', () => {
       const { tree } = approve()
