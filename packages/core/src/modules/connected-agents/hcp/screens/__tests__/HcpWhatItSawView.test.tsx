@@ -76,6 +76,37 @@ describe('HcpWhatItSawView', () => {
     ])
   })
 
+  // VTI #2935: the VTA logs `revocation.notified` on abandonment too, with `attempts` and `lastUseUntil`. Read by this
+  // grant (trust-tasks #1408), an abandoned notice never reads "Told", and another grant's delivered one is not ours.
+  it('a notice the VTA gave up on reads "Stopped trying to tell it", with the struck bell; another grant\'s is not shown', () => {
+    const [issued] = WHAT_IT_SAW_EVENTS
+    const notified = (n: number, grantId: string, outcome: string) => ({
+      ...issued,
+      eventId: `urn:uuid:00000000-0000-4000-8000-00000000009${n}`,
+      eventType: 'revocation.notified',
+      timestamp: `2026-11-28T09:0${n}:00.000Z`,
+      grantId,
+      outcome,
+      data: { outcome, attempts: 5, lastUseUntil: '2026-11-28T09:30:00.000Z' },
+    })
+    const v = hcpWhatItSawView(
+      WHAT_IT_SAW_AGENT,
+      {
+        events: [issued, notified(1, 'urn:uuid:another-grant', 'delivered'), notified(2, issued.grantId!, 'abandoned')],
+        cut: false,
+      },
+      { ok: true, value: undefined },
+      WHAT_IT_SAW_NOW
+    )
+    if ('off' in v) throw new Error('off')
+    const tree = show(<HcpWhatItSawView view={v} formatTime={formatTime} />)
+    expect(tree.getAllByTestId(id('HcpWhatItSawRow')).map((r) => r.props.accessibilityLabel)).toEqual([
+      'Stopped trying to tell it it was revoked, at 09:02',
+      'Connected, at 11:05',
+    ])
+    expect(tree.UNSAFE_getAllByType(Icon).map((i) => i.props.name)).toEqual(['bell-off-outline', 'check'])
+  })
+
   it("draws each row's icon: an eye for a read and a tick for Connected, as frame 53", () => {
     const tree = show(<HcpWhatItSawView view={model('hcp-what-it-saw')} formatTime={formatTime} />)
     expect(tree.UNSAFE_getAllByType(Icon).map((i) => i.props.name)).toEqual(['eye-outline', 'eye-outline', 'check'])

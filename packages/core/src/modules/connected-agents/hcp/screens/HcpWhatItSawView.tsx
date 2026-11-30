@@ -43,7 +43,9 @@ const styles = StyleSheet.create({
 
 /**
  * The icon of each kind of row: an eye for a read and a tick for "Connected", as frame 53 draws them. The frame draws
- * no revoked or told row, so those two are this view's (the base list's "Revoked" and the notice line's bell).
+ * no revoked or told row, so those are this view's (the base list's "Revoked", the notice line's bell, and the bell
+ * struck through for a notice the VTA gave up on: `revocation.notified` for this grant with any outcome but
+ * `delivered`, as trust-tasks #1408 reads it per grant).
  * Typed by the row's key, so a row kind added to the view model fails the type check here until it has its icon.
  */
 export const WHAT_IT_SAW_ICONS: Record<WhatItSawRow['key'], string> = {
@@ -52,6 +54,7 @@ export const WHAT_IT_SAW_ICONS: Record<WhatItSawRow['key'], string> = {
   WhatItSawConnected: 'check',
   WhatItSawRevoked: 'close-circle-outline',
   WhatItSawTold: 'bell-outline',
+  WhatItSawNotTold: 'bell-off-outline',
 }
 
 /** The time parameters of every line of the view: each is an ISO-8601 instant the screen formats. */

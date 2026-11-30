@@ -23,7 +23,9 @@ export const formatSampleTime = (iso: string) => iso.slice(11, 16)
 // Sample data, as frame 53 draws it: made-up names and ids only.
 export const WHAT_IT_SAW_AGENT = { name: 'Notes helper', grantIds: ['urn:uuid:3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b'] }
 const GRANT = WHAT_IT_SAW_AGENT.grantIds[0]
+// The D44 IRIs as the VTA sends them (kebab-case `<name>`; VTI 1cb1ab7f0a's golden reads `task-execution/1`).
 const PERSONALISATION = 'https://registry.trustoverip.org/dtg/purpose/personalisation/1'
+const TASK_EXECUTION = 'https://registry.trustoverip.org/dtg/purpose/task-execution/1'
 
 const event = (n: number, eventType: string, timestamp: string, extra: Partial<HcpAuditEvent> = {}): HcpAuditEvent => ({
   eventId: `urn:uuid:00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
@@ -32,6 +34,7 @@ const event = (n: number, eventType: string, timestamp: string, extra: Partial<H
   grantId: GRANT,
   categories: [],
   purpose: null,
+  outcome: null,
   ...extra,
 })
 
@@ -44,7 +47,7 @@ export const WHAT_IT_SAW_EVENTS: HcpAuditEvent[] = [
   }),
   event(3, 'context.read', '2026-11-27T11:42:00.000Z', {
     categories: ['coordination_context'],
-    purpose: 'https://registry.trustoverip.org/dtg/purpose/taskExecution/1',
+    purpose: TASK_EXECUTION,
   }),
 ]
 
@@ -52,7 +55,11 @@ export const WHAT_IT_SAW_EVENTS: HcpAuditEvent[] = [
 const REVOKED_EVENTS: HcpAuditEvent[] = [
   ...WHAT_IT_SAW_EVENTS,
   event(4, 'grant.revoked', '2026-11-27T11:48:00.000Z'),
-  event(5, 'revocation.notified', '2026-11-27T11:49:00.000Z'),
+  // Delivered, read by this grant (trust-tasks #1408), with VTI #2935's `attempts` and `lastUseUntil` in `data`.
+  event(5, 'revocation.notified', '2026-11-27T11:49:00.000Z', {
+    outcome: 'delivered',
+    data: { outcome: 'delivered', attempts: 1, lastUseUntil: '2026-11-27T11:57:00.000Z' },
+  }),
 ]
 
 export const WHAT_IT_SAW_SUMMARY: HcpClientSummary = {
