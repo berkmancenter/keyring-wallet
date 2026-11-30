@@ -4,6 +4,7 @@
 import { readHcpEffects, type HcpEffects } from '../approvals'
 import { hcpApproveView } from '../approveView'
 import { hcpText } from '../copy'
+import { HCP_EFFECT_KINDS } from '../types'
 import { CLIENT_VID, GRANT, GRANT_EXPIRES_AT, hcpApproval, hcpEffects, ROWS, THREAD } from './fixtures/hcpApproval'
 
 jest.mock('../../../trust-tasks/module/vtaAgent', () => ({ vtaAgent: {} }))
@@ -19,6 +20,7 @@ describe('hcpApproveView', () => {
     expect(hcpApproveView('My helper', read(), THREAD)).toEqual({
       title: { key: 'ApproveTitle', params: { name: 'My helper' } },
       rows: ROWS,
+      rowKinds: [...HCP_EFFECT_KINDS],
       warning: { key: 'ApproveOwnTerminal' },
       notSignIn: { key: 'ApproveNotSignIn' },
       approve: { key: 'Approve' },
@@ -53,6 +55,8 @@ describe('hcpApproveView', () => {
     )
     const view = hcpApproveView('My helper', read(effects), THREAD)
     expect(view.rows).toEqual(ROWS.filter((_, i) => i !== 2))
+    // The kinds drop the same row: each row keeps its own kind.
+    expect(view.rowKinds).toEqual(HCP_EFFECT_KINDS.filter((_, i) => i !== 2))
     expect(view.purposesAllowed).toEqual({
       key: 'ApproveAllowsPurposes',
       params: { name: 'My helper' },
@@ -72,6 +76,7 @@ describe('hcpApproveView', () => {
     const effects = hcpEffects().flatMap((e, i) => (i === 2 ? [e, choice] : [e]))
     const view = hcpApproveView('My helper', read(effects), THREAD)
     expect(view.rows).toEqual([...ROWS.slice(0, 3), choice.summary, ...ROWS.slice(3)])
+    expect(view.rowKinds).toEqual([...HCP_EFFECT_KINDS.slice(0, 3), 'hcpPurpose', ...HCP_EFFECT_KINDS.slice(3)])
     expect(view.purposesAllowed).toBeUndefined()
   })
 

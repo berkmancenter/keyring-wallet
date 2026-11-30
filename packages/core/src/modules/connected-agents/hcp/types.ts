@@ -81,6 +81,11 @@ export type HcpApprovalView = {
   title: { key: 'ApproveTitle'; params: { name: string } }
   /** Every effect's summary, verbatim, in the order the VTA sent them (an unknown kind included). */
   rows: string[]
+  /**
+   * Each row's effect kind, index for index with `rows`: `null` for a kind Keyring does not know (or none). The screen
+   * keys a row's icon by it, never by position, so reordered or added kinds never move an icon onto another row.
+   */
+  rowKinds: (HcpEffectKind | null)[]
   /** "Only continue if you ran the command…" */
   warning: { key: 'ApproveOwnTerminal' }
   /**

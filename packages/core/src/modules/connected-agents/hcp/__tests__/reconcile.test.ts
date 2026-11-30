@@ -277,6 +277,7 @@ describe('reconcileHcpApprovals', () => {
     const viewFor = (grantId: string, threadId = grantId === GRANT ? THREAD : SECOND_THREAD): HcpApprovalView => ({
       title: { key: 'ApproveTitle', params: { name: 'My notes agent' } },
       rows: [],
+      rowKinds: [],
       warning: { key: 'ApproveOwnTerminal' },
       notSignIn: { key: 'ApproveNotSignIn' },
       approve: { key: 'Approve' },

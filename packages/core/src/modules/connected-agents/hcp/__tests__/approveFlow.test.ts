@@ -18,7 +18,7 @@ import {
   type HcpApproveState,
 } from '../approveFlow'
 import { setHcpEnabled } from '../hcpFlag'
-import type { HcpApprovalView } from '../types'
+import { HCP_EFFECT_KINDS, type HcpApprovalView } from '../types'
 import {
   CLIENT_VID,
   GRANT_EXPIRES_AT,
@@ -138,6 +138,7 @@ function setup(
 const EXPECTED_VIEW: HcpApprovalView = {
   title: { key: 'ApproveTitle', params: { name: 'My helper' } },
   rows: ROWS,
+  rowKinds: [...HCP_EFFECT_KINDS],
   warning: { key: 'ApproveOwnTerminal' },
   notSignIn: { key: 'ApproveNotSignIn' },
   approve: { key: 'Approve' },

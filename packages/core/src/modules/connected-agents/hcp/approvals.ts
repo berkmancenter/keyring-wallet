@@ -13,11 +13,13 @@
 import type { VtiApproval } from '../../trust-tasks/module/vtaAgent'
 import { vtaAgent } from '../../trust-tasks/module/vtaAgent'
 import {
+  HCP_EFFECT_KINDS,
   HCP_GRANTS_REQUEST,
   type HcpCategoryDetail,
   type HcpClientDetail,
   type HcpConnectLink,
   type HcpDirectivesDetail,
+  type HcpEffectKind,
   type HcpGrantTermDetail,
   type HcpOperator,
   type HcpPurposeDetail,
@@ -66,6 +68,8 @@ export interface HcpEffects {
   term: HcpGrantTermDetail
   directives?: HcpDirectivesDetail
   rows: string[]
+  /** Each row's kind, index for index with `rows`: `null` for a kind Keyring does not know (or none). */
+  rowKinds: (HcpEffectKind | null)[]
 }
 
 const URN_UUID = /^urn:uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
@@ -77,6 +81,7 @@ type Plain = Record<string, unknown>
 const isPlain = (v: unknown): v is Plain => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 const isTextList = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.every(isText)
+const isEffectKind = (v: unknown): v is HcpEffectKind => (HCP_EFFECT_KINDS as readonly unknown[]).includes(v)
 const isPositiveInteger = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0
 
 function operatorOf(v: unknown): HcpOperator | undefined {
@@ -150,7 +155,7 @@ export function hcpOperatorId(operator: HcpOperator | undefined): string | undef
 export function readHcpEffects(approval: Pick<VtiApproval, 'effects'>): HcpEffects | undefined {
   const effects = approval.effects
   if (!Array.isArray(effects) || effects.length === 0) return undefined
-  const read: { summary: string; isChoice: boolean }[] = []
+  const read: { summary: string; kind: HcpEffectKind | null; isChoice: boolean }[] = []
   const clients: HcpClientDetail[] = []
   const terms: HcpGrantTermDetail[] = []
   const categories: HcpCategoryDetail[] = []
@@ -213,13 +218,13 @@ export function readHcpEffects(approval: Pick<VtiApproval, 'effects'>): HcpEffec
         // An unknown kind (or none): its summary is the row, and nothing is refused.
         break
     }
-    read.push({ summary, isChoice })
+    read.push({ summary, kind: isEffectKind(e.kind) ? e.kind : null, isChoice })
   }
   if (clients.length !== 1 || terms.length !== 1 || useUntilCount > 1 || directivesCount > 1) return undefined
   if (categoryCount === 0) return undefined
   // Beside named purposes, a choice is a row: its summary says what approving allows for the rest.
   const mixed = choices.length > 0 && namedPurposeCount > 0
-  const rows = read.filter((r) => mixed || !r.isChoice).map((r) => r.summary)
+  const shown = read.filter((r) => mixed || !r.isChoice)
   return {
     client: clients[0],
     categories,
@@ -228,7 +233,8 @@ export function readHcpEffects(approval: Pick<VtiApproval, 'effects'>): HcpEffec
     ...(useUntil ? { useUntil } : {}),
     term: terms[0],
     ...(directives ? { directives } : {}),
-    rows,
+    rows: shown.map((r) => r.summary),
+    rowKinds: shown.map((r) => r.kind),
   }
 }
 

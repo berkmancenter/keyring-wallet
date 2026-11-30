@@ -43,6 +43,7 @@ const { grantId: _noGrant, ...approved } = connection()
 const view = (change: Partial<HcpApprovalView> = {}): HcpApprovalView => ({
   title: { key: 'ApproveTitle', params: { name: 'My notes agent' } },
   rows: [],
+  rowKinds: [],
   warning: { key: 'ApproveOwnTerminal' },
   notSignIn: { key: 'ApproveNotSignIn' },
   approve: { key: 'Approve' },

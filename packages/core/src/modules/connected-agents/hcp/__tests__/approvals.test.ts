@@ -150,12 +150,15 @@ describe('readHcpEffects', () => {
       term: { persistence: 'temporary', expiresAt: GRANT_EXPIRES_AT },
       directives: { followsDirectives: true },
       rows: ROWS,
+      rowKinds: [...HCP_EFFECT_KINDS],
     })
   })
 
-  it('keeps the order sent for the rows, whatever it is', () => {
+  it('keeps the order sent for the rows, whatever it is, each row with its own kind', () => {
     const effects = [...hcpEffects()].reverse()
-    expect(readHcpEffects(hcpApproval({ effects }))?.rows).toEqual([...ROWS].reverse())
+    const read = readHcpEffects(hcpApproval({ effects }))
+    expect(read?.rows).toEqual([...ROWS].reverse())
+    expect(read?.rowKinds).toEqual([...HCP_EFFECT_KINDS].reverse())
   })
 
   it('keeps an unknown kind, or one with no kind, as its row only', () => {
@@ -166,6 +169,8 @@ describe('readHcpEffects', () => {
     ]
     const read = readHcpEffects(hcpApproval({ effects }))
     expect(read?.rows).toEqual([...ROWS, 'New.', 'Bare.'])
+    // A kind Keyring does not know, and no kind, are both `null`: the screen draws a plain dot for them.
+    expect(read?.rowKinds).toEqual([...HCP_EFFECT_KINDS, null, null])
     expect(read?.categories).toHaveLength(1)
   })
 

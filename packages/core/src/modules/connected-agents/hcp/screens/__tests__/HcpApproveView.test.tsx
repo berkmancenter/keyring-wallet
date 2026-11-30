@@ -8,6 +8,7 @@ import { readFileSync } from 'fs'
 import path from 'path'
 import React from 'react'
 import type * as reactI18next from 'react-i18next'
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import { BasicAppContext } from '../../../../../../__tests__/helpers/app'
 import { testIdWithKey } from '../../../../../utils/testable'
@@ -15,7 +16,8 @@ import { buildHcpWordSource, HCP_WORD_SOURCE } from '../../../__tests__/fixtures
 import { HCP_APPROVAL_VIEW } from '../../../__tests__/fixtures/screenStatesHcpApprove'
 import type { HcpApproveState } from '../../approveFlow'
 import { HCP_COPY, hcpText } from '../../copy'
-import HcpApproveView, { HcpApproveViewProps } from '../HcpApproveView'
+import { HCP_EFFECT_KINDS, type HcpApprovalView } from '../../types'
+import HcpApproveView, { HCP_ROW_ICONS, HCP_UNKNOWN_ROW_ICON, HcpApproveViewProps } from '../HcpApproveView'
 import HcpConnectFlowView, { HcpConnectFlowViewProps } from '../HcpConnectFlowView'
 import { hcpLanguageOf, useHcpCopy } from '../useHcpCopy'
 
@@ -57,12 +59,13 @@ describe('HcpApproveView', () => {
   const disabled = (tree: ReturnType<typeof show>) =>
     tree.getByTestId(id('HcpApproveButton')).props.accessibilityState.disabled
 
-  it('draws the title, the rows verbatim and in order, the warning box, then Approve', () => {
+  it('draws the title, the rows verbatim and in order, Keyring\'s "not signing in" line, the warning box, then Approve', () => {
     const { tree } = approve()
-    expect(tree.getAllByTestId(id('HcpApproveRow'))).toHaveLength(5)
+    expect(tree.getAllByTestId(id('HcpApproveRow'))).toHaveLength(6)
     expect(textsOf(tree.toJSON())).toEqual([
       en('ApproveTitle', { name: 'Notes helper' }),
       ...HCP_APPROVAL_VIEW.rows,
+      en('ApproveNotSignIn'),
       en('ApproveOwnTerminal'),
       en('Approve'),
     ])
@@ -71,7 +74,7 @@ describe('HcpApproveView', () => {
   })
 
   it('draws one row per summary it is given, each in its own row', () => {
-    const view = { ...HCP_APPROVAL_VIEW, rows: ['First.', 'Second.'] }
+    const view: HcpApprovalView = { ...HCP_APPROVAL_VIEW, rows: ['First.', 'Second.'], rowKinds: ['hcpClient', null] }
     const { tree } = approve({ view })
     const rows = tree.getAllByTestId(id('HcpApproveRow'))
     expect(rows.map((row) => textsOf(row))).toEqual([['First.'], ['Second.']])
@@ -146,6 +149,77 @@ describe('HcpApproveView', () => {
     expect(props.onApprove).not.toHaveBeenCalled()
     press(tree)
     await waitFor(() => expect(props.onApprove).toHaveBeenCalledTimes(1))
+  })
+
+  describe("each row's icon is its effect kind's, never its position's", () => {
+    /** The icon drawn in each row, in order. */
+    const rowIcons = (tree: ReturnType<typeof show>) =>
+      tree.getAllByTestId(id('HcpApproveRow')).map((row) => row.findByType(Icon).props.name as string)
+    const withRows = (rowKinds: HcpApprovalView['rowKinds']): HcpApprovalView => ({
+      ...HCP_APPROVAL_VIEW,
+      rows: rowKinds.map((kind, i) => `Row ${i} (${kind ?? 'unknown'}).`),
+      rowKinds,
+    })
+
+    it('has one icon for every §5.1 kind, and none for a kind that is not one', () => {
+      expect(Object.keys(HCP_ROW_ICONS).sort()).toEqual([...HCP_EFFECT_KINDS].sort())
+      const icons = HCP_EFFECT_KINDS.map((kind) => HCP_ROW_ICONS[kind])
+      expect(new Set(icons).size).toBe(HCP_EFFECT_KINDS.length)
+      expect(icons).not.toContain(HCP_UNKNOWN_ROW_ICON)
+    })
+
+    it('draws the six kinds in the order sent with their own icons', () => {
+      const { tree } = approve()
+      expect(rowIcons(tree)).toEqual(HCP_APPROVAL_VIEW.rowKinds.map((kind) => kind && HCP_ROW_ICONS[kind]))
+    })
+
+    it('keeps each icon with its kind when the VTA sends the kinds in another order, or repeats one', () => {
+      const kinds: HcpApprovalView['rowKinds'] = [...HCP_EFFECT_KINDS].reverse()
+      kinds.splice(3, 0, 'hcpCategory', 'hcpPurpose')
+      const { tree } = approve({ view: withRows(kinds) })
+      expect(rowIcons(tree)).toEqual(kinds.map((kind) => kind && HCP_ROW_ICONS[kind]))
+      // By position, the first row (the directives) would have taken the client's icon.
+      expect(rowIcons(tree)[0]).toBe(HCP_ROW_ICONS.hcpDirectives)
+    })
+
+    // control: the icons above are read from the rows, so a row Keyring has no kind for does show the plain dot.
+    it('control: a kind Keyring does not know takes the plain dot, beside known ones', () => {
+      const { tree } = approve({ view: withRows(['hcpClient', null, 'hcpGrantTerm']) })
+      expect(rowIcons(tree)).toEqual([HCP_ROW_ICONS.hcpClient, HCP_UNKNOWN_ROW_ICON, HCP_ROW_ICONS.hcpGrantTerm])
+    })
+  })
+
+  describe('"not signing in" is Keyring\'s own line on every consent, outside the VTA\'s rows', () => {
+    const NOT_SIGN_IN = en('ApproveNotSignIn')
+    const lineOf = (tree: ReturnType<typeof show>) => textsOf(tree.getByTestId(id('HcpApproveNotSignIn')))
+    const rowTexts = (tree: ReturnType<typeof show>) =>
+      tree.queryAllByTestId(id('HcpApproveRow')).flatMap((row) => textsOf(row))
+
+    it.each<[string, Pick<HcpApprovalView, 'rows' | 'rowKinds'>]>([
+      ['the six §5.1 kinds', HCP_APPROVAL_VIEW],
+      ['no rows at all', { rows: [], rowKinds: [] }],
+      ['only a kind Keyring does not know', { rows: ['Something new.'], rowKinds: [null] }],
+      [
+        'the six kinds and an unknown one',
+        { rows: [...HCP_APPROVAL_VIEW.rows, 'Something new.'], rowKinds: [...HCP_APPROVAL_VIEW.rowKinds, null] },
+      ],
+    ])('draws it once, and never as a row, for %s', (_, rows) => {
+      const { tree } = approve({ view: { ...HCP_APPROVAL_VIEW, ...rows } })
+      expect(lineOf(tree)).toEqual([NOT_SIGN_IN])
+      expect(tree.getAllByText(NOT_SIGN_IN)).toHaveLength(1)
+      expect(tree.queryAllByTestId(id('HcpApproveRow'))).toHaveLength(rows.rows.length)
+      expect(rowTexts(tree)).toEqual(rows.rows)
+    })
+
+    // control: the row query above does find a row with these very words when the VTA sends them (an older VTA's
+    // retired effect): it is drawn verbatim as a row, and Keyring's own line still stands apart from it.
+    it("control: a VTA row with the same words is a row, and Keyring's line is still drawn on its own", () => {
+      const view = { ...HCP_APPROVAL_VIEW, rows: [NOT_SIGN_IN], rowKinds: [null] }
+      const { tree } = approve({ view })
+      expect(rowTexts(tree)).toEqual([NOT_SIGN_IN])
+      expect(lineOf(tree)).toEqual([NOT_SIGN_IN])
+      expect(tree.getAllByText(NOT_SIGN_IN)).toHaveLength(2)
+    })
   })
 })
 

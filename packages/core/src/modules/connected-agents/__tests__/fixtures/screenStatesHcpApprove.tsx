@@ -16,22 +16,28 @@ import type { WordSource } from './wordSource'
 const none = () => undefined
 const yes = async () => true
 
-// Sample data, as frame 50 draws it: made-up names only. The rows are the VTA's, data rather than words.
+// Sample data, one row per VTI hcp.md §5.1 kind in the order the VTA writes them: made-up names only. The rows are the
+// VTA's, data rather than words; "not signing in" is Keyring's own line (`notSignIn`), never a row.
 export const HCP_APPROVAL_VIEW: HcpApprovalView = {
   title: { key: 'ApproveTitle', params: { name: 'Notes helper' } },
   rows: [
     'Run by Example Labs.',
-    'It can read general preferences to personalise its answers for you and do the tasks you ask of it.',
+    'It can read your general preferences.',
+    'To personalise its answers for you.',
     'It can keep what it reads for up to 15 minutes after reading it.',
     'For 4 hours, until 14:30.',
-    'Approving gives access. It is not signing in.',
+    'It follows the instructions you give it about answering.',
   ],
+  rowKinds: ['hcpClient', 'hcpCategory', 'hcpPurpose', 'hcpUseUntil', 'hcpGrantTerm', 'hcpDirectives'],
   warning: { key: 'ApproveOwnTerminal' },
+  notSignIn: { key: 'ApproveNotSignIn' },
   approve: { key: 'Approve' },
   clientVid: 'did:key:z6MkNotes',
-  grantId: 'urn:uuid:3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b',
   threadId: 'urn:uuid:7c2a9e41-5b3d-4f6a-8e1c-0a9b8d7c6e51',
-  expiresInSeconds: 4 * 60 * 60,
+  expiresAt: '2026-11-27T14:30:00Z',
+  operator: { id: 'did:web:labs.example', name: 'Example Labs' },
+  persistence: 'temporary',
+  maxUseSeconds: 15 * 60,
 }
 
 const flow = (state: HcpApproveState) => (

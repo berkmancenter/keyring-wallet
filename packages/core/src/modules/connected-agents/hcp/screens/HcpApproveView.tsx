@@ -8,7 +8,7 @@ import { testIdWithKey } from '../../../../utils/testable'
 import { AgentAvatar } from '../../components/AgentMark'
 import { AGENT_COLORS } from '../../components/agentStyle'
 import ConnectNotice from '../../components/ConnectNotice'
-import type { HcpApprovalView } from '../types'
+import type { HcpApprovalView, HcpEffectKind } from '../types'
 
 import { useHcpCopy } from './useHcpCopy'
 
@@ -20,16 +20,30 @@ const styles = StyleSheet.create({
   card: { backgroundColor: '#FFFFFF', borderRadius: 12, borderWidth: 1, borderColor: '#D9D9DE', paddingHorizontal: 14 },
   row: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', paddingVertical: 12 },
   rule: { borderTopWidth: 1, borderTopColor: '#E7E7E9' },
+  own: { paddingHorizontal: 14 },
   text: { flex: 1, fontFamily: 'SourceSans3-Regular', fontSize: 17, lineHeight: 23, color: AGENT_COLORS.text },
   bar: { padding: 16, borderTopWidth: 1, borderTopColor: '#E7E7E9' },
 })
 
 /**
- * The icon for each row, by position: the rows are the five effects' summaries in `HCP_EFFECT_KINDS` order (client,
- * access, use-until, term, not signing in), as frame 50 draws them. A row past the fifth (which `readHcpEffects`
- * never gives) takes a plain dot.
+ * The icon for each row, by the row's effect kind (`view.rowKinds`), never its position: the VTA sends the kinds in
+ * any order and as many categories and purposes as it likes. Typed over every `HcpEffectKind`, so a kind added to
+ * `HCP_EFFECT_KINDS` without an icon here does not compile. A row of a kind Keyring does not know takes a plain dot.
  */
-const ROW_ICONS = ['office-building-outline', 'eye-outline', 'timer-sand', 'clock-outline', 'key-outline']
+export const HCP_ROW_ICONS: Record<HcpEffectKind, string> = {
+  hcpClient: 'office-building-outline',
+  hcpCategory: 'eye-outline',
+  hcpPurpose: 'target',
+  hcpUseUntil: 'timer-sand',
+  hcpGrantTerm: 'clock-outline',
+  hcpDirectives: 'clipboard-check-outline',
+}
+/** A row whose kind Keyring does not know. */
+export const HCP_UNKNOWN_ROW_ICON = 'circle-small'
+const iconOf = (kind: HcpEffectKind | null | undefined): string =>
+  kind && Object.prototype.hasOwnProperty.call(HCP_ROW_ICONS, kind) ? HCP_ROW_ICONS[kind] : HCP_UNKNOWN_ROW_ICON
+/** Keyring's own "not signing in" line (frame 50 drew it as the last row, when it was still an effect). */
+const NOT_SIGN_IN_ICON = 'key-outline'
 
 export interface HcpApproveViewProps {
   /** The name the person gave the agent (Keyring's, never the request's). */
@@ -45,9 +59,9 @@ export interface HcpApproveViewProps {
 }
 
 /**
- * HCP Approve (canvas frame 50; plan §6 "HCP lane screens"): "Connect "<name>"?", the VTA's five effect summaries as
- * rows, verbatim and in order (data, not words: drawn as plain text, never interpreted), the "Only continue if…"
- * warning box, and Approve. Approve asks the phone's face or fingerprint check and approves only when it resolves
+ * HCP Approve (canvas frame 50; plan §6 "HCP lane screens"): "Connect "<name>"?", the VTA's effect summaries as rows,
+ * verbatim and in order (data, not words: drawn as plain text, never interpreted), each with its kind's icon, then
+ * Keyring's own "not signing in" line outside those rows, the "Only continue if…" warning box, and Approve. Approve asks the phone's face or fingerprint check and approves only when it resolves
  * exactly `true`: once while a check is open, and spent after success.
  */
 const HcpApproveView: React.FC<HcpApproveViewProps> = ({ name, view, busy, confirm, onApprove }) => {
@@ -93,7 +107,7 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({ name, view, busy, confi
               testID={testIdWithKey('HcpApproveRow')}
             >
               <Icon
-                name={ROW_ICONS[i] ?? 'circle-small'}
+                name={iconOf(view.rowKinds[i])}
                 size={22}
                 color={AGENT_COLORS.primary}
                 accessibilityElementsHidden
@@ -101,6 +115,11 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({ name, view, busy, confi
               <ThemedText style={styles.text}>{row}</ThemedText>
             </View>
           ))}
+        </View>
+        {/* Keyring's own line, outside the VTA's rows: on every consent, whatever rows arrive (none included). */}
+        <View style={[styles.row, styles.own]} accessible testID={testIdWithKey('HcpApproveNotSignIn')}>
+          <Icon name={NOT_SIGN_IN_ICON} size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
+          <ThemedText style={styles.text}>{hcp(view.notSignIn.key)}</ThemedText>
         </View>
         <ConnectNotice tone="warn" text={hcp(view.warning.key)} />
       </ScrollView>

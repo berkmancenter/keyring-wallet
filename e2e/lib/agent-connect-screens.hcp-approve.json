@@ -43,7 +43,7 @@
       "marker": "HcpApprove",
       "frame": "50-hcp-approve.png",
       "kit": null,
-      "words": ["Hcp.ApproveTitle", "Hcp.ApproveOwnTerminal", "Hcp.Approve"],
+      "words": ["Hcp.ApproveTitle", "Hcp.ApproveNotSignIn", "Hcp.ApproveOwnTerminal", "Hcp.Approve"],
       "frameOnly": [
         { "what": "the canvas note box (\"Canvas note, not on the phone\")", "why": "a canvas note, not on the phone" },
         {
@@ -62,7 +62,7 @@
       "marker": "HcpApprove",
       "frame": "50-hcp-approve.png",
       "kit": null,
-      "words": ["Hcp.ApproveTitle", "Hcp.ApproveOwnTerminal", "Hcp.Approve"],
+      "words": ["Hcp.ApproveTitle", "Hcp.ApproveNotSignIn", "Hcp.ApproveOwnTerminal", "Hcp.Approve"],
       "frameOnly": [
         { "what": "the canvas note box (\"Canvas note, not on the phone\")", "why": "a canvas note, not on the phone" },
         {
