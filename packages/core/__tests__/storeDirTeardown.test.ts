@@ -48,13 +48,10 @@ describe('removeStoreDir', () => {
     warn.mockRestore()
   })
 
-  it('CONTROL: the same failure from a plain call throws, which is what failed the suite', () => {
-    const rm = (dir: string) => {
-      throw enotempty(dir)
-    }
-    expect(() => rm('/tmp/store-dir-z')).toThrow('ENOTEMPTY')
-    // and a real rmSync of a missing directory with force is quiet, so the helper never warns for nothing
+  it('CONTROL: a removal that succeeds, or finds nothing to remove, never warns: only a failure does', () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+    // through the helper, both times: an rm that answers, and a real rmSync of a directory never made (force: quiet)
+    removeStoreDir('/tmp/store-dir-ok', jest.fn() as never)
     removeStoreDir(join(tmpdir(), 'store-dir-never-made-' + process.pid), rmSync)
     expect(warn).not.toHaveBeenCalled()
     warn.mockRestore()
