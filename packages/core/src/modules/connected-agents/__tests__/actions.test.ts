@@ -5,7 +5,7 @@ import { AgentActions, allowedBesideMemories, heldContexts } from '../actions'
 import type { AccessEntry, AgentAccessPort } from '../carriage'
 import { NOT_FINISHED_AFTER_MS, TEMPORARY_GRANT_MS } from '../pairing'
 import { AgentConnectionStore } from '../store'
-import { agentRecord, FIXTURE_NOW } from '../testing/fixtures'
+import { agentRecord, FIXTURE_NOW, vtaListedExpiry } from '../testing/fixtures'
 import type { AgentConnection } from '../types'
 import { KEYS_SIGN_DOCUMENT_TASK, type VdcSignPort } from '../vdc'
 
@@ -20,8 +20,10 @@ class FakeVta implements AgentAccessPort {
   public mode: 'ok' | 'ignore' | 'refuse' | 'partial' = 'ok'
   public grantApplication = async () => undefined
   public put(subject: string, contexts: string[], extra: Partial<AccessEntry> = {}, deviceId?: string) {
+    // As a VTA lists it: an expiry in whole seconds.
+    const listed = extra.expiresAt ? { ...extra, expiresAt: vtaListedExpiry(extra.expiresAt) } : extra
     this.entries.set(subject, {
-      entry: { subject, role: 'application', act: { stated: 'contexts', contexts }, ...extra },
+      entry: { subject, role: 'application', act: { stated: 'contexts', contexts }, ...listed },
       deviceId,
     })
   }
@@ -39,7 +41,8 @@ class FakeVta implements AgentAccessPort {
     const held = this.entries.get(change.subject)
     if (!held) throw new Error('notFound')
     if (change.act) held.entry.act = { stated: 'contexts', contexts: [...change.act.to] }
-    if (change.expiresAt) held.entry.expiresAt = change.expiresAt
+    if (change.capabilities) held.entry.capabilityScope = { stated: 'listed', capabilities: [...change.capabilities] }
+    if (change.expiresAt) held.entry.expiresAt = vtaListedExpiry(change.expiresAt)
     return undefined
   }
 }
@@ -101,6 +104,79 @@ describe('Change memories (§3.15 item 4)', () => {
     expect(await t.connections.get(agentRecord().id)).toMatchObject({
       memoryContexts: [EDU, HEALTH, OTHER],
       contexts: [EDU, HEALTH, OTHER],
+    })
+  })
+
+  describe('an agent connected with no memory: its own context, and memory-read alone', () => {
+    const OWN = 'keyring-agent-aaaaaaaaaa'
+    const noMemory = agentRecord({ contexts: [OWN], memoryContexts: [], capabilities: ['memory-read'] })
+    /** The record, and the entry as the VTA lists it, with the capabilities given. */
+    const withEntry = async (capabilities: string[] | undefined, record = noMemory) => {
+      const t = setup(record)
+      await t.ready()
+      t.vta.put(
+        record.agentDid,
+        [...record.contexts],
+        {
+          expiresAt: record.expiresAt,
+          ...(capabilities ? { capabilityScope: { stated: 'listed', capabilities } } : {}),
+        },
+        record.deviceId
+      )
+      return t
+    }
+
+    it('its first memory gives it exactly memory-write, in the same write, and the record follows', async () => {
+      const t = await withEntry(['memory-read'])
+      expect(await t.actions.widen(noMemory.id, OTHER)).toEqual({ ok: true })
+      expect(t.vta.writes).toEqual([
+        {
+          subject: noMemory.agentDid,
+          act: { from: [OWN], to: [OWN, OTHER] },
+          capabilities: ['memory-read', 'memory-write'],
+        },
+      ])
+      expect(await t.connections.get(noMemory.id)).toMatchObject({
+        memoryContexts: [OTHER],
+        capabilities: ['memory-read', 'memory-write'],
+      })
+    })
+
+    it('nothing but memory-write is added: a capability it already holds stays, and none other appears', async () => {
+      const t = await withEntry(['memory-read', 'room-present'])
+      await t.actions.widen(noMemory.id, OTHER)
+      expect(t.vta.writes[0].capabilities).toEqual(['memory-read', 'room-present', 'memory-write'])
+    })
+
+    it('taking its last memory away takes memory-write back, and leaves it on its own context', async () => {
+      const t = await withEntry(['memory-read'])
+      await t.actions.widen(noMemory.id, OTHER)
+      expect(await t.actions.narrow(noMemory.id, OTHER)).toEqual({ ok: true })
+      expect(t.vta.writes[1]).toEqual({
+        subject: noMemory.agentDid,
+        act: { from: [OWN, OTHER], to: [OWN] },
+        capabilities: ['memory-read'],
+      })
+      expect(await t.connections.get(noMemory.id)).toMatchObject({ memoryContexts: [], capabilities: ['memory-read'] })
+    })
+
+    it('CONTROL: with two memories, taking one away leaves memory-write', async () => {
+      const t = await withEntry(['memory-read'])
+      await t.actions.widen(noMemory.id, OTHER)
+      await t.actions.widen(noMemory.id, EDU)
+      expect(await t.actions.narrow(noMemory.id, OTHER)).toEqual({ ok: true })
+      expect(t.vta.writes[2]).toEqual({ subject: noMemory.agentDid, act: { from: [OWN, OTHER, EDU], to: [OWN, EDU] } })
+      expect(await t.connections.get(noMemory.id)).toMatchObject({ capabilities: ['memory-read', 'memory-write'] })
+    })
+
+    it.each([
+      ['an entry that already reads and writes', ['memory-read', 'memory-write']],
+      ['an entry that lists no memory-read', ['room-present']],
+      ['an entry whose listing does not state its capabilities', undefined],
+    ])('CONTROL: %s is given a memory with no capability change', async (_what, capabilities) => {
+      const t = await withEntry(capabilities)
+      expect(await t.actions.widen(noMemory.id, OTHER)).toEqual({ ok: true })
+      expect(t.vta.writes).toEqual([{ subject: noMemory.agentDid, act: { from: [OWN], to: [OWN, OTHER] } }])
     })
   })
 

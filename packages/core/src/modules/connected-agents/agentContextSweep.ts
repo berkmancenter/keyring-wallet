@@ -84,6 +84,24 @@ export type SweepOutcome = {
 
 const isAgentContext = (id: string) => id.startsWith(AGENT_CONTEXT_PREFIX) && !id.includes('/')
 
+/**
+ * Remove the context a pairing made for its agent, once the VTA has refused that pairing's grant (`PairingMachine`'s
+ * `removeAgentContext`). No grace: the pairing that made it has ended, and its grant wrote no entry. Under the sweep's
+ * own rules all the same: only an agent context by its prefix, only while its items are counted as none (a context
+ * holding anything is a memory), and deleted without `force`, so the VTA refuses one an entry names. What is kept
+ * here is the sweep's to decide later.
+ */
+export async function removeRefusedAgentContext(
+  ports: Pick<AgentContextSweepPorts, 'countItems' | 'deleteContext'>,
+  contextId: string
+): Promise<'removed' | 'kept'> {
+  if (!isAgentContext(contextId)) return 'kept'
+  const items = await ports.countItems(contextId).catch((): MemoryCount => ({ ok: false }))
+  if (!items.ok || !items.complete || items.count > 0) return 'kept'
+  await ports.deleteContext(contextId)
+  return 'removed'
+}
+
 /** The sweep: see the module's comment for what it keeps, when it waits and how it deletes. */
 export async function sweepAgentContexts(ports: AgentContextSweepPorts): Promise<SweepOutcome> {
   const outcome: SweepOutcome = { deleted: [], waiting: [], kept: [], held: [], failed: [] }

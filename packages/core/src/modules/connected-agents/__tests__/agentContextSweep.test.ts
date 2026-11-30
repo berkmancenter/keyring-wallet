@@ -11,6 +11,7 @@ import {
   type AgentContextSweepPorts,
   SWEEP_GRACE_MS,
   type SweepAclEntry,
+  removeRefusedAgentContext,
   sweepAgentContexts,
 } from '../agentContextSweep'
 import type { MemoryCount } from '../memories'
@@ -243,4 +244,47 @@ describe('the delete', () => {
     expect(await getKeyed(t.ports.agent, 'keyring/agent-context-sweep', 'seen', ORPHAN)).toBeUndefined()
     expect(t.deleted.mock.calls.map(([id]) => id)).toEqual([ORPHAN, OTHER, OTHER])
   })
+})
+
+describe("the context of a pairing whose grant the VTA refused: removed at once, under the sweep's rules", () => {
+  const AGENT_CONTEXT = 'keyring-agent-aaaaaaaaaa'
+  const ports = (count: Awaited<ReturnType<AgentContextSweepPorts['countItems']>> | Error) => {
+    const deleted: string[] = []
+    return {
+      deleted,
+      countItems: async () => {
+        if (count instanceof Error) throw count
+        return count
+      },
+      deleteContext: async (id: string) => {
+        deleted.push(id)
+      },
+    }
+  }
+
+  it('an agent context that holds nothing is deleted', async () => {
+    const p = ports({ ok: true, count: 0, complete: true })
+    expect(await removeRefusedAgentContext(p, AGENT_CONTEXT)).toBe('removed')
+    expect(p.deleted).toEqual([AGENT_CONTEXT])
+  })
+
+  it.each([
+    ['holds an item', { ok: true as const, count: 1, complete: true }],
+    ['was counted only in part', { ok: true as const, count: 0, complete: false }],
+    ['could not be counted', { ok: false as const }],
+    ['could not be reached', new Error('unreachable')],
+  ])('CONTROL: one that %s is kept: a context holding anything is a memory', async (_what, count) => {
+    const p = ports(count)
+    expect(await removeRefusedAgentContext(p, AGENT_CONTEXT)).toBe('kept')
+    expect(p.deleted).toEqual([])
+  })
+
+  it.each(['keyring-memory-aaaaaaaaaa', 'keyring-agent-aaaaaaaaaa/child', 'vtc', ''])(
+    'CONTROL: %s is not an agent context, and is never deleted from here',
+    async (id) => {
+      const p = ports({ ok: true, count: 0, complete: true })
+      expect(await removeRefusedAgentContext(p, id)).toBe('kept')
+      expect(p.deleted).toEqual([])
+    }
+  )
 })

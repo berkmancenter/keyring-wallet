@@ -82,6 +82,8 @@ export type DriverPorts = {
   signingKeyIdOf?: (personaDid: string) => string
   /** Create the agent's own context for a connect with no memory (`memories.ts`'s `createAgentContext`). */
   createAgentContext?: PairingDeps['createAgentContext']
+  /** Remove that context when the VTA refuses the pairing's grant (`vta/contexts/delete` without `force`). */
+  removeAgentContext?: PairingDeps['removeAgentContext']
 }
 
 /** What persisting a pairing's end came to. */
@@ -176,6 +178,7 @@ export class AgentConnectDriver {
       lockout: new PairingLockout(ports.lockoutStore, ports.clock),
       takenHandles: () => this.handles,
       createAgentContext: ports.createAgentContext,
+      removeAgentContext: ports.removeAgentContext,
       // The key a room add lists, which a rotated entry may have kept (`entryKeptLimits`' room-added key set).
       personaKeyIdOf: ports.signingKeyIdOf ?? personaSigningKeyId,
       onTransition: (state) => this.transition(state),

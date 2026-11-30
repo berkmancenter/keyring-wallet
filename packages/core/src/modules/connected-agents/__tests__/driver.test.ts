@@ -15,6 +15,7 @@ import {
   type PairingLink,
   type SpentRequestStore,
 } from '../pairing'
+import { refusalError, vtaGrantRefusal } from '../testing/fixtures'
 import type { AgentConnection } from '../types'
 import { KEYS_SIGN_DOCUMENT_TASK, type VdcSignPort } from '../vdc'
 
@@ -114,6 +115,9 @@ function fakeVta() {
   const signed: Record<string, unknown>[] = []
   const access: AgentAccessPort = {
     async grantApplication(grant) {
+      // As a VTA: an entry it cannot hold is refused, not taken.
+      const refusal = vtaGrantRefusal(grant)
+      if (refusal) throw refusalError(refusal)
       grants.push(grant)
       return { entry: {} }
     },

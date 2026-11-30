@@ -1,0 +1,388 @@
+{
+  "about": "What a VTA 0.87.2 (bf35b6787) lists for the entry Keyring grants an agent, recorded on 2026-11-30. `withMemory` and `noMemory`: a throwaway lab VTA on loopback, the grant sent exactly as `agentGrantPayload` builds it, with an expiry that carries milliseconds; then the agent's sign-in, its registration as an AI agent and its key swap. `phoneWire`: one entry of `acl/list` 0.4 as a phone received it on the local lab the same day, after a real pairing; its `createdBy` and `delegatedBy` (the phone's own did:peer:2) are replaced by a placeholder. Every identifier is a throwaway.",
+  "source": {
+    "vta": {
+      "repository": "OpenVTC/verifiable-trust-infrastructure",
+      "commit": "bf35b67872f91ca87d572d95967cb59af6ee2d35",
+      "version": "0.87.2",
+      "profile": "debug"
+    },
+    "recordedAt": "2026-11-30T22:22:51.363Z"
+  },
+  "withMemory": {
+    "sent": {
+      "entry": {
+        "subject": "did:key:z6MkrZUQvPhmvfRMezisdfkkMXccykeuLNEpnDSzKAMvf98S",
+        "role": "application",
+        "act": {
+          "scope": "contexts",
+          "contexts": [
+            "keyring-memory-educat1on"
+          ]
+        },
+        "keys": {
+          "scope": "none"
+        },
+        "capabilities": {
+          "scope": "listed",
+          "grants": [
+            {
+              "capability": "memory-read"
+            },
+            {
+              "capability": "memory-write"
+            }
+          ]
+        },
+        "purposes": {
+          "scope": "listed",
+          "purposes": [
+            "personalisation",
+            "taskExecution"
+          ]
+        },
+        "label": "Notes helper",
+        "expiresAt": "2026-12-01T02:12:44.537Z"
+      }
+    },
+    "grantAnswer": {
+      "entry": {
+        "act": {
+          "contexts": [
+            "keyring-memory-educat1on"
+          ],
+          "scope": "contexts"
+        },
+        "approve": {
+          "scope": "none"
+        },
+        "capabilities": {
+          "grants": [
+            {
+              "capability": "memory-read"
+            },
+            {
+              "capability": "memory-write"
+            }
+          ],
+          "scope": "listed"
+        },
+        "createdAt": "2026-11-30T22:22:51Z",
+        "createdBy": "did:key:z6MkkSKxLMz3YmRKspJbchRE2qvBqpZRX2jQgMtuENHiQPmN",
+        "delegatedBy": "did:key:z6MkkSKxLMz3YmRKspJbchRE2qvBqpZRX2jQgMtuENHiQPmN",
+        "expiresAt": "2026-12-01T02:12:44Z",
+        "keys": {
+          "scope": "none"
+        },
+        "label": "Notes helper",
+        "purposes": {
+          "purposes": [
+            "personalisation",
+            "taskExecution"
+          ],
+          "scope": "listed"
+        },
+        "role": "application",
+        "subject": "did:key:z6MkrZUQvPhmvfRMezisdfkkMXccykeuLNEpnDSzKAMvf98S"
+      }
+    },
+    "listed": {
+      "act": {
+        "contexts": [
+          "keyring-memory-educat1on"
+        ],
+        "scope": "contexts"
+      },
+      "approve": {
+        "scope": "none"
+      },
+      "capabilities": {
+        "grants": [
+          {
+            "capability": "memory-read"
+          },
+          {
+            "capability": "memory-write"
+          }
+        ],
+        "scope": "listed"
+      },
+      "createdAt": "2026-11-30T22:22:51Z",
+      "createdBy": "did:key:z6MkkSKxLMz3YmRKspJbchRE2qvBqpZRX2jQgMtuENHiQPmN",
+      "delegatedBy": "did:key:z6MkkSKxLMz3YmRKspJbchRE2qvBqpZRX2jQgMtuENHiQPmN",
+      "expiresAt": "2026-12-01T02:12:44Z",
+      "keys": {
+        "scope": "none"
+      },
+      "label": "Notes helper",
+      "purposes": {
+        "purposes": [
+          "personalisation",
+          "taskExecution"
+        ],
+        "scope": "listed"
+      },
+      "role": "application",
+      "subject": "did:key:z6MkgUyyimaxxgBhLCEhYoGfdV1fUccpVeTWv6PuXQbgfMU8"
+    },
+    "shown": {
+      "entry": {
+        "act": {
+          "contexts": [
+            "keyring-memory-educat1on"
+          ],
+          "scope": "contexts"
+        },
+        "approve": {
+          "scope": "none"
+        },
+        "capabilities": {
+          "grants": [
+            {
+              "capability": "memory-read"
+            },
+            {
+              "capability": "memory-write"
+            }
+          ],
+          "scope": "listed"
+        },
+        "createdAt": "2026-11-30T22:22:51Z",
+        "createdBy": "did:key:z6MkkSKxLMz3YmRKspJbchRE2qvBqpZRX2jQgMtuENHiQPmN",
+        "delegatedBy": "did:key:z6MkkSKxLMz3YmRKspJbchRE2qvBqpZRX2jQgMtuENHiQPmN",
+        "expiresAt": "2026-12-01T02:12:44Z",
+        "keys": {
+          "scope": "none"
+        },
+        "label": "Notes helper",
+        "purposes": {
+          "purposes": [
+            "personalisation",
+            "taskExecution"
+          ],
+          "scope": "listed"
+        },
+        "role": "application",
+        "subject": "did:key:z6MkgUyyimaxxgBhLCEhYoGfdV1fUccpVeTWv6PuXQbgfMU8"
+      }
+    },
+    "device": {
+      "capabilities": [
+        "memoryRead",
+        "memoryWrite"
+      ],
+      "consumerDid": "did:key:z6MkgUyyimaxxgBhLCEhYoGfdV1fUccpVeTWv6PuXQbgfMU8",
+      "consumerKind": {
+        "kind": "service",
+        "serviceKind": "aiAgent"
+      },
+      "deviceId": "dev-33788368-6719-4dfe-860e-4978e4227b12",
+      "displayName": "Notes helper",
+      "lastSeenAt": "2026-11-30T22:22:51.320287+00:00",
+      "pushCapable": false,
+      "registeredAt": "2026-11-30T22:22:51.320287+00:00"
+    }
+  },
+  "noMemory": {
+    "sent": {
+      "entry": {
+        "subject": "did:key:z6MkhyjmeZA4mvTsJ5d71dB2SgAMm7nbqHFvKMMNskDvdpar",
+        "role": "application",
+        "act": {
+          "scope": "contexts",
+          "contexts": [
+            "keyring-agent-aaaaaaaaaa"
+          ]
+        },
+        "keys": {
+          "scope": "none"
+        },
+        "capabilities": {
+          "scope": "listed",
+          "grants": [
+            {
+              "capability": "memory-read"
+            }
+          ]
+        },
+        "purposes": {
+          "scope": "listed",
+          "purposes": [
+            "personalisation",
+            "taskExecution"
+          ]
+        },
+        "label": "Notes helper",
+        "expiresAt": "2026-12-01T02:12:44.537Z"
+      }
+    },
+    "grantAnswer": {
+      "entry": {
+        "act": {
+          "contexts": [
+            "keyring-agent-aaaaaaaaaa"
+          ],
+          "scope": "contexts"
+        },
+        "approve": {
+          "scope": "none"
+        },
+        "capabilities": {
+          "grants": [
+            {
+              "capability": "memory-read"
+            }
+          ],
+          "scope": "listed"
+        },
+        "createdAt": "2026-11-30T22:22:51Z",
+        "createdBy": "did:key:z6MkkSKxLMz3YmRKspJbchRE2qvBqpZRX2jQgMtuENHiQPmN",
+        "delegatedBy": "did:key:z6MkkSKxLMz3YmRKspJbchRE2qvBqpZRX2jQgMtuENHiQPmN",
+        "expiresAt": "2026-12-01T02:12:44Z",
+        "keys": {
+          "scope": "none"
+        },
+        "label": "Notes helper",
+        "purposes": {
+          "purposes": [
+            "personalisation",
+            "taskExecution"
+          ],
+          "scope": "listed"
+        },
+        "role": "application",
+        "subject": "did:key:z6MkhyjmeZA4mvTsJ5d71dB2SgAMm7nbqHFvKMMNskDvdpar"
+      }
+    },
+    "listed": {
+      "act": {
+        "contexts": [
+          "keyring-agent-aaaaaaaaaa"
+        ],
+        "scope": "contexts"
+      },
+      "approve": {
+        "scope": "none"
+      },
+      "capabilities": {
+        "grants": [
+          {
+            "capability": "memory-read"
+          }
+        ],
+        "scope": "listed"
+      },
+      "createdAt": "2026-11-30T22:22:51Z",
+      "createdBy": "did:key:z6MkkSKxLMz3YmRKspJbchRE2qvBqpZRX2jQgMtuENHiQPmN",
+      "delegatedBy": "did:key:z6MkkSKxLMz3YmRKspJbchRE2qvBqpZRX2jQgMtuENHiQPmN",
+      "expiresAt": "2026-12-01T02:12:44Z",
+      "keys": {
+        "scope": "none"
+      },
+      "label": "Notes helper",
+      "purposes": {
+        "purposes": [
+          "personalisation",
+          "taskExecution"
+        ],
+        "scope": "listed"
+      },
+      "role": "application",
+      "subject": "did:key:z6MkkjE3QuyvsB2rh1pPTjoApbwaWz7GQYGcPDninnbWTs6s"
+    },
+    "shown": {
+      "entry": {
+        "act": {
+          "contexts": [
+            "keyring-agent-aaaaaaaaaa"
+          ],
+          "scope": "contexts"
+        },
+        "approve": {
+          "scope": "none"
+        },
+        "capabilities": {
+          "grants": [
+            {
+              "capability": "memory-read"
+            }
+          ],
+          "scope": "listed"
+        },
+        "createdAt": "2026-11-30T22:22:51Z",
+        "createdBy": "did:key:z6MkkSKxLMz3YmRKspJbchRE2qvBqpZRX2jQgMtuENHiQPmN",
+        "delegatedBy": "did:key:z6MkkSKxLMz3YmRKspJbchRE2qvBqpZRX2jQgMtuENHiQPmN",
+        "expiresAt": "2026-12-01T02:12:44Z",
+        "keys": {
+          "scope": "none"
+        },
+        "label": "Notes helper",
+        "purposes": {
+          "purposes": [
+            "personalisation",
+            "taskExecution"
+          ],
+          "scope": "listed"
+        },
+        "role": "application",
+        "subject": "did:key:z6MkkjE3QuyvsB2rh1pPTjoApbwaWz7GQYGcPDninnbWTs6s"
+      }
+    },
+    "device": {
+      "capabilities": [
+        "memoryRead"
+      ],
+      "consumerDid": "did:key:z6MkkjE3QuyvsB2rh1pPTjoApbwaWz7GQYGcPDninnbWTs6s",
+      "consumerKind": {
+        "kind": "service",
+        "serviceKind": "aiAgent"
+      },
+      "deviceId": "dev-2f09b5b6-1618-4896-b27f-a66feef82df0",
+      "displayName": "Notes helper",
+      "lastSeenAt": "2026-11-30T22:22:51.352487+00:00",
+      "pushCapable": false,
+      "registeredAt": "2026-11-30T22:22:51.352487+00:00"
+    }
+  },
+  "phoneWire": {
+    "listed": {
+      "act": {
+        "contexts": [
+          "keyring-memory-qfzxqb2lnl"
+        ],
+        "scope": "contexts"
+      },
+      "approve": {
+        "scope": "none"
+      },
+      "capabilities": {
+        "grants": [
+          {
+            "capability": "memory-read"
+          },
+          {
+            "capability": "memory-write"
+          }
+        ],
+        "scope": "listed"
+      },
+      "createdAt": "2026-11-30T22:12:44Z",
+      "createdBy": "did:peer:2.the-phone",
+      "delegatedBy": "did:peer:2.the-phone",
+      "expiresAt": "2026-12-01T02:12:44Z",
+      "keys": {
+        "scope": "none"
+      },
+      "label": "Notes helper 3",
+      "purposes": {
+        "purposes": [
+          "personalisation",
+          "taskExecution"
+        ],
+        "scope": "listed"
+      },
+      "role": "application",
+      "subject": "did:key:z6MkgynX8pf9U3b3Rwci227xaekJYBBvXqoJvv9SQLnvbG14"
+    }
+  }
+}
