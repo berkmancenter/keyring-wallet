@@ -357,6 +357,20 @@ describe('what an ended pairing leaves at the VTA is recorded as Not finished (Â
     expect(t.connections.records.get(K_A)).toMatchObject({ state: 'notFinished', deviceId: 'dev-1' })
   })
 
+  it("the driver gives the machine the persona's signing key: a rotated entry listing exactly it is confirmed", async () => {
+    const t = await setup()
+    await toEnrolment(t)
+    t.vta.rotate({ keys: { scope: 'listed', keys: [personaSigningKeyId(PERSONA)] } })
+    expect((await t.driver.poll()).phase).toBe('confirmed')
+  })
+
+  it('control: a rotated entry listing a different key id is rotation-lost-limits', async () => {
+    const t = await setup()
+    await toEnrolment(t)
+    t.vta.rotate({ keys: { scope: 'listed', keys: [`${PERSONA}#key-1`] } })
+    expect(await t.driver.poll()).toMatchObject({ phase: 'failed', reason: 'rotation-lost-limits' })
+  })
+
   it('a pairing still not enrolled after ten minutes is recorded under K_t', async () => {
     const t = await setup()
     await toEnrolment(t)

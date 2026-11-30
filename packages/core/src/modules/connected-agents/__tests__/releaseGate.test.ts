@@ -748,15 +748,17 @@ describe("the release gate's room conditions (backlog 3, fb-P1h)", () => {
   it('the wired tree passes, with the switch reachable or not', () => {
     const files = treeFiles()
     expect(roomGate(files, nativeOfTree()).missing).toEqual([])
-    // The P1 switch is not reachable yet (no Developer row, B3-Z): conditions 1 and 2 are asked of it as if it were.
     expect(roomGate(files, nativeOfTree(), { assumeReachable: true }).missing).toEqual([])
   })
 
-  it('today the P1 switch is not reachable; control: a row that names its setter makes it so', () => {
+  it('B3-Z makes the P1 switch reachable; control: a tree without the Developer row and the index.ts export is not', () => {
     const files = treeFiles()
-    expect(roomGate(files, nativeOfTree()).roomsReachable).toBe(false)
-    const row = { path: join(APP_SRC, 'screens', 'Developer.tsx'), text: 'onToggle={(v) => setAgentRoomsEnabled(v)}' }
-    expect(roomGate([...files, row], nativeOfTree()).roomsReachable).toBe(true)
+    expect(roomGate(files, nativeOfTree()).roomsReachable).toBe(true)
+    const developerRow = join(APP_SRC, 'screens', 'Developer.tsx')
+    const coreIndex = join(CORE_SRC, 'index.ts')
+    const withoutB3Z = files.filter((f) => f.path !== developerRow && f.path !== coreIndex)
+    expect(withoutB3Z).toHaveLength(files.length - 2)
+    expect(roomGate(withoutB3Z, nativeOfTree()).roomsReachable).toBe(false)
   })
 
   const root = join('/r', 'packages', 'core', 'src', 'modules')
@@ -1245,14 +1247,19 @@ function relativeImports(file: SourceFile, byPath: Map<string, SourceFile>): Map
 
 /**
  * Where a name a file exports but does not declare comes from: `export { a as b } from './x'`, `export * from './x'`,
- * `export { a as b }`, or, for `default`, `export default a` and `export default function a`.
+ * `export { a as b }`, or, for `default`, `export default a` and `export default function a`. A star re-export is
+ * followed to any depth (`export * from './b'`, where `b.ts` holds `export * from './c'`); a cycle of stars ends.
  */
 function exportedFrom(
   file: SourceFile,
   name: string,
   byPath: Map<string, SourceFile>,
-  declares: (f: SourceFile, n: string) => boolean
+  declares: (f: SourceFile, n: string) => boolean,
+  seen: Set<string> = new Set()
 ): Omit<Binding, 'spec'> | undefined {
+  const key = `${file.path}#${name}`
+  if (seen.has(key)) return undefined
+  seen.add(key)
   for (const statement of parse(file).statements) {
     if (name === 'default') {
       if (ts.isExportAssignment(statement) && ts.isIdentifier(statement.expression))
@@ -1273,13 +1280,124 @@ function exportedFrom(
     if (!target) continue
     const clause = statement.exportClause
     if (!clause) {
-      if (target !== file && declares(target, name)) return { file: target, name }
+      // `export *` does not carry `default`.
+      if (
+        name !== 'default' &&
+        target !== file &&
+        (declares(target, name) || exportedFrom(target, name, byPath, declares, seen) !== undefined)
+      )
+        return { file: target, name }
     } else if (ts.isNamedExports(clause)) {
       for (const element of clause.elements)
         if (element.name.text === name) return { file: target, name: (element.propertyName ?? element.name).text }
     }
   }
   return undefined
+}
+
+const hasModifier = (node: ts.Node, kind: ts.SyntaxKind) =>
+  ts.canHaveModifiers(node) && (ts.getModifiers(node) ?? []).some((m) => m.kind === kind)
+
+/** The names a binding pattern binds (`const { a, b: [c] } = …` binds `a` and `c`). */
+function boundNames(name: ts.BindingName): string[] {
+  if (ts.isIdentifier(name)) return [name.text]
+  return name.elements.flatMap((e) => (ts.isBindingElement(e) ? boundNames(e.name) : []))
+}
+
+/**
+ * Every value name a file exports: its own exported declarations, `default`, its named re-exports, and, followed to any
+ * depth, its star re-exports' names. Type-only exports are left out: they send nothing.
+ */
+function exportedNames(file: SourceFile, byPath: Map<string, SourceFile>, seen: Set<string> = new Set()): Set<string> {
+  const names = new Set<string>()
+  if (seen.has(file.path)) return names
+  seen.add(file.path)
+  for (const statement of parse(file).statements) {
+    if (ts.isExportAssignment(statement)) names.add('default')
+    else if (ts.isExportDeclaration(statement)) {
+      if (statement.isTypeOnly) continue
+      const clause = statement.exportClause
+      if (clause && ts.isNamedExports(clause)) {
+        for (const element of clause.elements) if (!element.isTypeOnly) names.add(element.name.text)
+      } else if (clause) names.add(clause.name.text)
+      else if (statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)) {
+        const target = resolveSpecifier(file, statement.moduleSpecifier.text, byPath)
+        if (target) for (const n of exportedNames(target, byPath, seen)) if (n !== 'default') names.add(n)
+      }
+    } else if (hasModifier(statement, ts.SyntaxKind.ExportKeyword)) {
+      if (hasModifier(statement, ts.SyntaxKind.DefaultKeyword)) names.add('default')
+      else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && statement.name)
+        names.add(statement.name.text)
+      else if (ts.isVariableStatement(statement))
+        for (const d of statement.declarationList.declarations) for (const n of boundNames(d.name)) names.add(n)
+    }
+  }
+  return names
+}
+
+/**
+ * How a file reaches a module other than by an `import` declaration (read by {@link relativeImports}): a named
+ * re-export (`export { a as b } from './x'`, carrying `name`), a star or namespace re-export (`export * from './x'`,
+ * `export * as ns from './x'`), or an import at run time (`import('./x')`, `require('./x')`, `import x = require('./x')`).
+ * Those last carry no `name`: the whole module is reached. `spec` is undefined when the path is computed, and `file`
+ * is when the path is not relative or not in the tree (a package's, read as an import of one is: not at all).
+ */
+type Reach = {
+  how: 're-exports' | 'imports at run time'
+  spec?: string
+  file?: SourceFile
+  name?: string
+  local?: string
+}
+
+function otherReaches(file: SourceFile, byPath: Map<string, SourceFile>): Reach[] {
+  const found: Reach[] = []
+  const source = parse(file)
+  for (const statement of source.statements) {
+    if (!ts.isExportDeclaration(statement) || statement.isTypeOnly) continue
+    if (!statement.moduleSpecifier || !ts.isStringLiteral(statement.moduleSpecifier)) continue
+    const spec = statement.moduleSpecifier.text
+    const target = resolveSpecifier(file, spec, byPath)
+    const clause = statement.exportClause
+    if (clause && ts.isNamedExports(clause)) {
+      for (const element of clause.elements)
+        if (!element.isTypeOnly)
+          found.push({
+            how: 're-exports',
+            spec,
+            file: target,
+            name: (element.propertyName ?? element.name).text,
+            local: element.name.text,
+          })
+    } else found.push({ how: 're-exports', spec, file: target, local: clause ? clause.name.text : '*' })
+  }
+  const visit = (node: ts.Node): void => {
+    let arg: ts.Expression | undefined
+    let runTime = false
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression
+      if (callee.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(callee) && callee.text === 'require')) {
+        runTime = true
+        arg = node.arguments[0]
+      }
+    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+      if (!node.isTypeOnly) {
+        runTime = true
+        arg = node.moduleReference.expression
+      }
+    }
+    if (runTime) {
+      const spec = arg && (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg)) ? arg.text : undefined
+      found.push({
+        how: 'imports at run time',
+        spec,
+        file: spec === undefined ? undefined : resolveSpecifier(file, spec, byPath),
+      })
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  return found
 }
 
 /** The VTA client and its ports: where a method name means one thing, the call that reaches the VTA. */
@@ -1376,14 +1494,21 @@ function writerCheck(files: SourceFile[], methods: Set<string>): (file: SourceFi
  * - names an `acl/` task of any verb (`ACL_TASK_NAMED`);
  * - calls a method that sends an `acl/` write ({@link aclWriterMethods}), on a port, the client or anything else;
  * - imports, from a relative path outside `credentials/`, a value that can send one ({@link writerCheck}): a helper
- *   such as `revokeAgentConnection`, or a component or a service holding one. Imported or called, it counts.
+ *   such as `revokeAgentConnection`, or a component or a service holding one. Imported or called, it counts. A star
+ *   re-export on the way (`export * from …`) is followed to any depth;
+ * - re-exports such a value from a relative path outside `credentials/` (`export { revokeAgentConnection } from
+ *   '../revoke'`), or star-re-exports a module there that exports one: a barrel inside the module is read itself, so
+ *   a file importing through it from `./…` is covered by the barrel's own finding;
+ * - imports a module at run time (`import('…')`, `require('…')`, `import x = require('…')`) by a relative path outside
+ *   `credentials/` when that module exports a value that can send one, or by a path it cannot read (a computed one).
+ *   The whole module is reached, so any such value in it counts.
  *
  * Reading the agent's entry (`entryRead.ts`'s `readAgentEntry`, over `findAgentEntries`) is not a write, and is what
  * §7.23's acceptance asks for: `act` read before and after. `files` is the whole tree, so the writers are read from it.
  *
- * **What it cannot see:** an import through a package specifier or a path alias, or a namespace import
- * (`import * as x`, whose `x.f(…)` is read as a method call only); a call by a computed name; a write sent by code
- * handed in at run time under a method name no file of the VTA layer declares.
+ * **What it cannot see:** an import through a package specifier or a path alias, or a namespace import or re-export
+ * outside `credentials/` (`import * as x`, whose `x.f(…)` is read as a method call only); a call by a computed name; a
+ * write sent by code handed in at run time under a method name no file of the VTA layer declares.
  */
 export function credentialAclSends(files: SourceFile[]): string[] {
   const methods = aclWriterMethods(files)
@@ -1400,6 +1525,25 @@ export function credentialAclSends(files: SourceFile[]): string[] {
         problems.push(
           `credential condition 1: ${f.path} imports ${local} from ${from.spec}, which can send an acl/ write`
         )
+    for (const reach of otherReaches(f, byPath)) {
+      if (reach.spec === undefined) {
+        problems.push(
+          `credential condition 1: ${f.path} imports at run time from a computed path, which it cannot read`
+        )
+        continue
+      }
+      const target = reach.file
+      if (!target || inCredentials(target.path)) continue
+      const what =
+        reach.how === 're-exports'
+          ? `re-exports ${reach.local} from ${reach.spec}`
+          : `imports ${reach.spec} at run time`
+      if (reach.name !== undefined) {
+        if (writes(target, reach.name))
+          problems.push(`credential condition 1: ${f.path} ${what}, which can send an acl/ write`)
+      } else if ([...exportedNames(target, byPath)].some((n) => writes(target, n)))
+        problems.push(`credential condition 1: ${f.path} ${what}, which exports a value that can send an acl/ write`)
+    }
   }
   return problems
 }
@@ -1459,6 +1603,22 @@ const FORBIDDEN_WORDS: RegExp[] = [
   /\b(?:sem|nenhum) (?:deixar )?rastros?\b/i,
 ]
 
+const isCredentialString = (key: string, text: string) =>
+  (CREDENTIAL_KEYS as readonly string[]).includes(key) || /credential/i.test(key) || NAMES_A_CREDENTIAL.test(text)
+
+/**
+ * The keys of the credential strings condition 2 reads in one locale file's parsed JSON (see {@link CREDENTIAL_KEYS}),
+ * or `undefined` when the file was not read or holds no `ConnectedAgents` object. The tree test counts them, so a
+ * condition that reads nothing does not pass.
+ */
+export function credentialStringsRead(json: unknown): string[] | undefined {
+  const strings = (json as { ConnectedAgents?: unknown } | undefined)?.ConnectedAgents
+  if (!strings || typeof strings !== 'object') return undefined
+  return Object.entries(strings as Record<string, unknown>)
+    .filter(([key, text]) => typeof text === 'string' && isCredentialString(key, text))
+    .map(([key]) => key)
+}
+
 /**
  * Condition 2: no credential string in a locale file says a forbidden word. `locales` is each file's parsed JSON by
  * language; a file not read (`undefined`) or holding no `ConnectedAgents` object fails, so a moved file is not a pass.
@@ -1472,10 +1632,7 @@ export function credentialCopyProblems(locales: Record<string, unknown>): string
       continue
     }
     for (const [key, text] of Object.entries(strings as Record<string, unknown>)) {
-      if (typeof text !== 'string') continue
-      const credential =
-        (CREDENTIAL_KEYS as readonly string[]).includes(key) || /credential/i.test(key) || NAMES_A_CREDENTIAL.test(text)
-      if (!credential) continue
+      if (typeof text !== 'string' || !isCredentialString(key, text)) continue
       const word = FORBIDDEN_WORDS.map((w) => text.match(w)).find((m) => m !== null)
       if (word) problems.push(`credential condition 2: ${lang} ConnectedAgents.${key} says "${word[0]}"`)
     }
@@ -1524,6 +1681,15 @@ describe("the release gate's credential conditions (7.23, K23-f)", () => {
       // Read through revoke.ts's own code: revokeAgentConnection reaches the VTA's revoke.
       expect(credentialAclSends(swap(`import { revokeAgentConnection } from '../revoke'\n${real!.text}`))).toEqual([
         `credential condition 1: ${real!.path} imports revokeAgentConnection from ../revoke, which can send an acl/ write`,
+      ])
+      // A barrel inside the module, relaying the writer to give.ts: the relay is read and named.
+      const relay = {
+        path: join(dirname(real!.path), 'relay.ts'),
+        text: "export { revokeAgentConnection } from '../revoke'\n",
+      }
+      const relayed = swap(`import { revokeAgentConnection } from './relay'\n${real!.text}`)
+      expect(credentialAclSends([...relayed, relay])).toEqual([
+        `credential condition 1: ${relay.path} re-exports revokeAgentConnection from ../revoke, which can send an acl/ write`,
       ])
       expect(credentialAclSends(files)).toEqual([])
     })
@@ -1629,6 +1795,81 @@ describe("the release gate's credential conditions (7.23, K23-f)", () => {
       }
     })
 
+    const inModule = (name: string, text: string): SourceFile => ({
+      path: join(root, 'connected-agents', 'credentials', name),
+      text,
+    })
+    const outside = (name: string, text: string): SourceFile => ({ path: join(root, 'connected-agents', name), text })
+
+    it('a barrel inside credentials/ relaying a writer is caught and named; control: one relaying a read passes', () => {
+      const viaRelay = (relayText: string) => [
+        ...swapGive("import { removeMemory } from './relay'\nawait removeMemory(p, change)"),
+        inModule('relay.ts', relayText),
+      ]
+      const relayPath = join(root, 'connected-agents', 'credentials', 'relay.ts')
+      for (const [text, local, tail] of [
+        ["export { removeMemory } from '../actions'", 'removeMemory', 'can send an acl/ write'],
+        ["export { removeMemory as rm } from '../actions'", 'rm', 'can send an acl/ write'],
+        ["export * from '../actions'", '*', 'exports a value that can send an acl/ write'],
+        ["export * as acts from '../actions'", 'acts', 'exports a value that can send an acl/ write'],
+        ["export * from '..'", '*', 'exports a value that can send an acl/ write'],
+      ] as const)
+        expect([text, credentialAclSends(viaRelay(text))]).toEqual([
+          text,
+          [`credential condition 1: ${relayPath} re-exports ${local} from ${text.split("'")[1]}, which ${tail}`],
+        ])
+      for (const text of [
+        "export { countMemories, readAgentEntry } from '..'",
+        "export { countMemories } from '../actions'",
+        "export * from '../entryRead'",
+        "export type { removeMemory } from '../actions'",
+        "export { type removeMemory } from '../actions'",
+      ])
+        expect([text, credentialAclSends(viaRelay(text))]).toEqual([text, []])
+    })
+
+    it('a star re-export chain of any depth is followed; control: a chain ending in a read passes', () => {
+      const chain = [outside('mutA.ts', "export * from './mutB'"), outside('mutB.ts', "export * from './actions'")]
+      expect(credentialAclSends([...swapGive("import { removeMemory } from '../mutA'"), ...chain])).toEqual([
+        `credential condition 1: ${give.path} imports removeMemory from ../mutA, which can send an acl/ write`,
+      ])
+      const toRead = [outside('mutA.ts', "export * from './mutB'"), outside('mutB.ts', "export * from './entryRead'")]
+      expect(credentialAclSends([...swapGive("import { readAgentEntry } from '../mutA'"), ...toRead])).toEqual([])
+      // A cycle of stars ends, and names nothing that is not there.
+      const cycle = [outside('mutA.ts', "export * from './mutB'"), outside('mutB.ts', "export * from './mutA'")]
+      expect(credentialAclSends([...swapGive("import { removeMemory } from '../mutA'"), ...cycle])).toEqual([])
+    })
+
+    it('an import at run time of a module that exports a writer is caught; a computed path fails closed', () => {
+      for (const [text, spec] of [
+        ["const { removeMemory } = await import('../actions')", '../actions'],
+        ["(await import('../actions')).removeMemory(p, change)", '../actions'],
+        ["const a = require('../actions')", '../actions'],
+        ["import a = require('../actions')", '../actions'],
+        ['const m = await import(`../actions`)', '../actions'],
+        ["const m = await import('..')", '..'],
+      ] as const)
+        expect([text, credentialAclSends(swapGive(text))]).toEqual([
+          text,
+          [
+            `credential condition 1: ${give.path} imports ${spec} at run time, which exports a value that can send an acl/ write`,
+          ],
+        ])
+      for (const text of ['const m = await import(where)', 'const m = require(`../${name}`)'])
+        expect([text, credentialAclSends(swapGive(text))]).toEqual([
+          text,
+          [`credential condition 1: ${give.path} imports at run time from a computed path, which it cannot read`],
+        ])
+      // Controls: a module holding only reads, one inside credentials/ (read itself), and a package.
+      const envelope = inModule('envelope.ts', 'export const seal = (x: string) => x')
+      for (const text of [
+        "const { readAgentEntry } = await import('../entryRead')",
+        "const m = await import('./envelope')",
+        "const r = require('react')",
+      ])
+        expect([text, credentialAclSends([...swapGive(text), envelope])]).toEqual([text, []])
+    })
+
     it('controls: a read through a re-export, a type-only import, a comment, a string or a signature does not count', () => {
       for (const text of [
         "import { readAgentEntry } from '..'",
@@ -1660,7 +1901,22 @@ describe("the release gate's credential conditions (7.23, K23-f)", () => {
           lang,
           Object.keys((locales[lang] as { ConnectedAgents?: object }).ConnectedAgents ?? {}).length > 0,
         ]).toEqual([lang, true])
+      // Control: the condition reads credential strings in each file (3 today: VerifiedFromDelegation,
+      // ExtendNoCredential, KeepNoCredential), so strings moved or renamed away do not leave it reading none.
+      const read = Object.fromEntries(LOCALES.map((lang) => [lang, credentialStringsRead(locales[lang]) ?? []]))
+      for (const lang of LOCALES) expect([lang, read[lang].length > 0]).toEqual([lang, true])
+      // Once U23-0's keys land (any one of them in any file), every one of them is read in all three files.
+      if (LOCALES.some((lang) => read[lang].some((k) => (CREDENTIAL_KEYS as readonly string[]).includes(k))))
+        for (const lang of LOCALES)
+          expect([lang, CREDENTIAL_KEYS.filter((k) => !read[lang].includes(k))]).toEqual([lang, []])
       expect(credentialCopyProblems(locales)).toEqual([])
+    })
+
+    it('control: the strings read are counted by file, and none are read in a file without them', () => {
+      expect(credentialStringsRead(clean().en)).toEqual(['GiveCredentialBody'])
+      expect(credentialStringsRead({ ConnectedAgents: { Other: 'Hello' } })).toEqual([])
+      expect(credentialStringsRead({ Global: {} })).toBeUndefined()
+      expect(credentialStringsRead(undefined)).toBeUndefined()
     })
 
     const clean = () => ({

@@ -24,6 +24,7 @@ import {
 } from '../hooks'
 import { hcpStatus } from '../status'
 import { HcpConnectionStore } from '../store'
+import { hcpSubjectStore } from '../subject'
 import { HCP_ENTRIES_CREATE, HCP_GRANTS_REVOKE, type HcpConnection } from '../types'
 import { CLIENT_VID, GRANT, HELD_AT, hcpApproval, LINK, NUMBER, THREAD } from './fixtures/hcpApproval'
 
@@ -31,6 +32,7 @@ jest.mock('../../../trust-tasks/module/vtaAgent', () => ({ vtaAgent: {} }))
 
 const NOW = HELD_AT + 10 * 1000
 const MANAGER = 'did:webvh:QmManager:vta.example.org'
+const VTA_SUBJECT = 'urn:vti:hcp:subject:5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a'
 
 function fakeSource(initial: VtiApproval[]) {
   let approvals = initial
@@ -63,13 +65,14 @@ function setup(approvals: VtiApproval[] = [hcpApproval()]) {
     port: {
       task: async (type, payload) => {
         sent.push({ type, payload })
-        return type === HCP_ENTRIES_CREATE ? { entry: { id: 'entry-1' } } : {}
+        return type === HCP_ENTRIES_CREATE ? { entry: { id: 'entry-1', subject: { id: VTA_SUBJECT } } } : {}
       },
     },
     store,
     source,
     lockout: { state: async () => ({ locked: false }), recordWrongNumber: async () => ({ locked: false }) },
     session: { getState: () => ({ managerDid: MANAGER }) },
+    subjects: hcpSubjectStore(agent, 'did:webvh:QmVta:vta.example'),
     clock: () => new Date(NOW),
   }
   const order: string[] = []
@@ -183,7 +186,9 @@ describe('useHcpApproveFlow', () => {
     expect(result.current.state.state).toBe('approved')
     expect(putInFlight.mock.invocationCallOrder[0]).toBeLessThan(decide.mock.invocationCallOrder[0])
     expect(decide).toHaveBeenCalledWith('consent-1', 'approve')
-    expect(await store.get(CLIENT_VID)).toMatchObject({ grantId: GRANT, name: 'Notes' })
+    // No grantId yet: a §5.1 request names none; the record is the scanned thread's.
+    expect(await store.get(CLIENT_VID)).toMatchObject({ threadId: THREAD, name: 'Notes' })
+    expect((await store.get(CLIENT_VID))?.grantId).toBeUndefined()
     expect(await store.listInFlight()).toEqual([])
   })
 
@@ -243,15 +248,19 @@ describe('useHcpActions', () => {
     expect(sent).toEqual([{ type: HCP_GRANTS_REVOKE, payload: { grantId: GRANT } }])
   })
 
-  it("newMemory sends hcp/entries/create about the session's manager DID", async () => {
+  it('newMemory sends hcp/entries/create, not about the manager DID, then about the subject the VTA answered', async () => {
     const { sent, wrapper } = setup()
     const { result } = renderHook(() => useHcpActions(), { wrapper })
     let outcome: Awaited<ReturnType<typeof result.current.newMemory>> | undefined
     await act(async () => {
       outcome = await result.current.newMemory({ text: 'I prefer mornings', language: 'en', now: new Date(NOW) })
     })
-    expect(outcome).toEqual({ ok: true, entry: { id: 'entry-1' } })
-    expect(sent.map((s) => s.type)).toEqual([HCP_ENTRIES_CREATE])
-    expect(JSON.stringify(sent[0].payload)).toContain(MANAGER)
+    expect(outcome).toMatchObject({ ok: true, created: { id: 'entry-1', subjectId: VTA_SUBJECT } })
+    await act(async () => {
+      await result.current.newMemory({ text: 'I prefer evenings', language: 'en', now: new Date(NOW) })
+    })
+    expect(sent.map((s) => s.type)).toEqual([HCP_ENTRIES_CREATE, HCP_ENTRIES_CREATE])
+    expect(JSON.stringify(sent[0].payload)).not.toContain(MANAGER)
+    expect(sent[1].payload.subject).toEqual({ id: VTA_SUBJECT })
   })
 })
