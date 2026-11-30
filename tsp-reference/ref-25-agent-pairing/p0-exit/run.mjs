@@ -19,22 +19,30 @@
 // firstperson.dev are refused whatever is listed.
 //
 // Files, under <LAB_STACK_DIR>/p0-exit/<run id>/ (or --out <dir>): result.json, rows.md, cleanup.json. Exit status:
-// 0 every row passed; 1 a row failed; 3 no row failed but one did not run or was not counted; 2 refused or misused.
+// 0 every judged row passed; 1 a row failed; 3 no row failed but one did not run or was not counted; 2 refused or
+// misused; 4 the rows did not fail and the cleanup left something on the lab, or could not run.
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addressableDid, callableUrl, inside, labDir, Refusal, tunnelHosts } from "./guard.mjs";
+import { addressableDid, callableUrl, inside, labDir, labEnv, noForeignMediator, outDir, Refusal, tunnelHosts } from "./guard.mjs";
 import { code, FAIL, NOT_COVERED, PASS, ROWS, runRows, summarize } from "./rows.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rung = resolve(here, "..");
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
-const valueOf = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-const known = new Set(["--dry-run", "--keep", "--only", "--out", "--cleanup", "--expiry-seconds", "--help", "-h"]);
+/** The flags that take a value. One given with none (the end of the line, or another flag next) is a misuse, never "absent". */
+const VALUED = ["--only", "--out", "--cleanup", "--expiry-seconds"];
+const valueOf = (name) => {
+  if (!args.includes(name)) return undefined;
+  const value = args[args.indexOf(name) + 1];
+  if (value === undefined || value.startsWith("-")) throw new Refusal(`${name} needs a value (see --help)`);
+  return value;
+};
+const known = new Set(["--dry-run", "--keep", ...VALUED, "--help", "-h"]);
 
 export const PLAYED_BY =
   "This run plays the owner with the lab VTA's administrator key, and the agent with a fresh did:key. A PASS proves what the VTA and the mediator do. It does not prove the phone's code path: no pairing number is typed and no biometric is asked here. The phone rows come from the phone walk (e2e/lab-agent-connect) and the attended run on a physical phone.";
@@ -83,10 +91,10 @@ function usage() {
 /** The lab as its own status commands report it, with every host checked before anything is called. */
 function readLab(dir, env) {
   const tunnels = tunnelHosts(env);
-  const labEnv = { ...env, LAB_DIR: dir };
+  const childEnv = labEnv(env, dir);
   let vta;
   try {
-    vta = JSON.parse(execFileSync(join(rung, "lab", "vta.sh"), ["status"], { encoding: "utf8", env: labEnv }));
+    vta = JSON.parse(execFileSync(join(rung, "lab", "vta.sh"), ["status"], { encoding: "utf8", env: childEnv, stdio: ["ignore", "pipe", "pipe"] }));
   } catch {
     throw new Refusal(`no lab VTA is running in ${dir}: start one with \`LAB_DIR=${dir} lab/vta.sh up <vta binary> <commit>\``);
   }
@@ -103,13 +111,24 @@ function readLab(dir, env) {
   let mediator;
   let mediatorNote;
   try {
-    mediator = JSON.parse(execFileSync(join(rung, "lab", "mediator.sh"), ["status"], { encoding: "utf8", env: labEnv, stdio: ["ignore", "pipe", "pipe"] }));
+    mediator = JSON.parse(execFileSync(join(rung, "lab", "mediator.sh"), ["status"], { encoding: "utf8", env: childEnv, stdio: ["ignore", "pipe", "pipe"] }));
   } catch (error) {
     const said = [error?.stderr, error?.stdout].map((text) => String(text ?? "").trim()).filter(Boolean).join(" ").split("\n").pop();
     mediatorNote = `no lab mediator answered \`lab/mediator.sh status\` for ${dir} (in a git worktree it needs MEDIATOR_SRC)${said ? `: ${said}` : ""}`;
   }
-  if (mediator) addressableDid(mediator.mediatorDid, "the lab mediator's DID");
-  return { dir, vta, seedFile, mediator, mediatorNote, tunnels, labEnv };
+  if (mediator) {
+    addressableDid(mediator.mediatorDid, "the lab mediator's DID");
+    // The mediator is found by a port, and loopback does not tell this lab's from another stack's on the same machine.
+    // `lab/mediator.sh up` writes down the DID of the one it started; what answers now must be that one.
+    const recorded = join(dir, "mediator", "did");
+    if (!existsSync(recorded)) {
+      mediatorNote = `the lab directory holds no record of its mediator's DID (${recorded}): it was started by an earlier lab/mediator.sh. Start it again with this one, so the run can tell it is this lab's`;
+      mediator = undefined;
+    } else if (readFileSync(recorded, "utf8").trim() !== mediator.mediatorDid) {
+      throw new Refusal(`what answers as the lab mediator is not the one this lab started: its DID differs from ${recorded}. Is LAB_MEDIATOR_PORT the port it was started on?`);
+    }
+  }
+  return { dir, vta, seedFile, mediator, mediatorNote, tunnels, childEnv };
 }
 
 async function main() {
@@ -117,13 +136,16 @@ async function main() {
   const unknown = args.filter((a) => a.startsWith("-") && !known.has(a));
   if (unknown.length) throw new Refusal(`unknown argument: ${unknown.join(", ")} (see --help)`);
   const dry = flag("--dry-run");
-  const only = valueOf("--only")?.split(",");
+  // Read first, so a flag with no value is a misuse before anything else is looked at.
+  const given = Object.fromEntries(VALUED.map((name) => [name, valueOf(name)]));
+  const only = given["--only"]?.split(",");
   const badOnly = (only ?? []).filter((id) => !ROWS.some((row) => row.id === id));
   if (badOnly.length) throw new Refusal(`--only names no such row: ${badOnly.join(", ")} (rows: ${ROWS.map((row) => row.id).join(", ")})`);
-  const expirySeconds = Number(valueOf("--expiry-seconds") ?? 30);
+  const expirySeconds = Number(given["--expiry-seconds"] ?? 30);
   if (!Number.isInteger(expirySeconds) || expirySeconds < 5 || expirySeconds > 600) throw new Refusal("--expiry-seconds takes a whole number from 5 to 600");
 
   const dir = labDir(process.env);
+  noForeignMediator(process.env);
   console.log(PLAYED_BY);
   console.log("");
 
@@ -153,6 +175,19 @@ async function main() {
     return;
   }
 
+  // A cleanup file is checked before the lab is asked anything: only a list this tool wrote is ever acted on, since
+  // it removes what the file names (memories with `force`).
+  const cleanupFile = given["--cleanup"];
+  let toClean;
+  if (cleanupFile) {
+    try {
+      toClean = JSON.parse(readFileSync(cleanupFile, "utf8"));
+    } catch {
+      throw new Refusal(`${cleanupFile} is not a cleanup file this tool wrote: it cannot be read as JSON. Nothing was removed.`);
+    }
+    if (toClean?.tool !== "p0-exit" || !Array.isArray(toClean.subjects) || !Array.isArray(toClean.contexts)) throw new Refusal(`${cleanupFile} is not a cleanup file this tool wrote. Nothing was removed.`);
+  }
+
   // Imported here, so a dry run and a refusal load nothing that could open a socket.
   const { identityFromSeed, mintIdentity } = await import("../identity.mjs");
   const { call, signIn, trySignIn } = await import("../vta.mjs");
@@ -167,18 +202,18 @@ async function main() {
     call,
   };
 
-  const cleanupFile = valueOf("--cleanup");
   if (cleanupFile) {
-    const manifest = JSON.parse(readFileSync(cleanupFile, "utf8"));
+    const manifest = toClean;
     if (manifest.vta?.vtaDid !== at.vtaDid) throw new Refusal(`${cleanupFile} is for the VTA ${manifest.vta?.vtaDid}, and the lab in ${dir} is ${at.vtaDid}. Nothing was removed.`);
     const done = await cleanUp(vta, admin, manifest);
     writeFileSync(cleanupFile, `${JSON.stringify({ ...manifest, cleaned: done }, null, 2)}\n`);
     console.log(`cleanup: ${compact(done)}`);
+    process.exitCode = cleanedAll(done) ? 0 : 4;
     return;
   }
 
   const runId = `${stamp()}-${uniq().slice(0, 6)}`;
-  const out = resolve(valueOf("--out") ?? join(dir, "p0-exit", runId));
+  const out = given["--out"] ? outDir(given["--out"], dir) : join(dir, "p0-exit", runId);
   mkdirSync(out, { recursive: true });
   const manifest = { tool: "p0-exit", runId, vta: at, labDir: dir, contexts: [], subjects: [], devices: [], mediatorAccounts: [], note: "Written before each thing is made. `node p0-exit/run.mjs --cleanup <this file>` removes the contexts and the entries; a device goes with its entry; a mediator account stays until the lab mediator is stopped (its Redis saves nothing)." };
   const plural = { context: "contexts", subject: "subjects", device: "devices", mediatorAccount: "mediatorAccounts" };
@@ -228,7 +263,8 @@ async function main() {
     mediatorCases = async () => {
       const mode = lab.mediator.mode;
       const started = Date.now();
-      const ran = spawnSync(process.execPath, [join(rung, "run.mjs"), "--quiet"], { cwd: rung, env: lab.labEnv, encoding: "utf8" });
+      // Its own environment, never the caller's: it has no MEDIATOR_DID or MEDIATOR_MODE to take in place of this lab's status.
+      const ran = spawnSync(process.execPath, [join(rung, "run.mjs"), "--quiet"], { cwd: rung, env: lab.childEnv, encoding: "utf8" });
       const reportFile = join(rung, "out", `report-${mode}.json`);
       const recordedFile = join(rung, "fixtures", `recorded-${mode}.json`);
       if (!existsSync(reportFile)) return { error: `run.mjs wrote no report (exit ${ran.status}): ${String(ran.stderr).trim().split("\n").pop()}` };
@@ -296,31 +332,55 @@ async function main() {
     notCovered: NOT_COVERED,
   };
 
+  // The run's files first: a cleanup that goes wrong must not cost the run its result.
+  const save = () => {
+    writeFileSync(join(out, "result.json"), `${JSON.stringify(result, null, 2)}\n`);
+    writeFileSync(join(out, "rows.md"), rowsMarkdown(result));
+  };
+  save();
+
+  let cleaned = true;
   if (flag("--keep")) {
     console.log(`\nkept: what the run made is listed in ${join(out, "cleanup.json")}`);
   } else {
-    manifest.cleaned = await cleanUp(vta, admin, manifest);
+    try {
+      manifest.cleaned = await cleanUp(vta, admin, manifest);
+    } catch (error) {
+      manifest.cleaned = { error: String(error?.message ?? error) };
+    }
     saveManifest();
     result.cleanup = manifest.cleaned;
+    cleaned = cleanedAll(manifest.cleaned);
+    save();
     console.log(`\ncleanup: ${compact(manifest.cleaned)}`);
+    if (!cleaned) console.log(`cleanup left something on the lab, or could not run: see ${join(out, "cleanup.json")}, and run --cleanup with it`);
   }
-  writeFileSync(join(out, "result.json"), `${JSON.stringify(result, null, 2)}\n`);
-  writeFileSync(join(out, "rows.md"), rowsMarkdown(result));
 
   console.log(`\n${exit}: ${summary.pass} passed, ${summary.fail} failed, ${summary.notRun} not run, ${summary.notCounted} not counted, ${summary.measured} recorded and not judged, of ${ROWS.length} rows.`);
   console.log(`result: ${join(out, "result.json")}`);
   console.log(`rows:   ${join(out, "rows.md")}`);
   // Sockets a failed row left open would keep the process alive.
-  setTimeout(() => process.exit(exit === PASS ? 0 : exit === FAIL ? 1 : 3), 200);
+  setTimeout(() => process.exit(exit === FAIL ? 1 : !cleaned ? 4 : exit === PASS ? 0 : 3), 200);
 }
 
-/** Remove what a run made: each entry still listed, then each memory. Reports what went and what is left. */
-async function cleanUp(vta, admin, manifest) {
+/** Whether a cleanup removed everything it was asked to. */
+export const cleanedAll = (done) => Boolean(done) && !done.error && Array.isArray(done.left) && done.left.length === 0;
+
+/**
+ * Remove what a run made: each entry still listed, then each memory; then look again. Reports what went and what is
+ * left. A list that does not answer is an error, never "nothing there".
+ */
+export async function cleanUp(vta, admin, manifest) {
   const A = await vta.signIn(admin);
-  const done = { entriesRemoved: 0, entriesAlreadyGone: 0, contextsRemoved: 0, left: [] };
-  const listed = new Set(((await vta.call(A, "acl/list/0.4", {})).payload?.entries ?? []).map((entry) => entry.subject));
+  const list = async (path, member) => {
+    const answer = await vta.call(A, path, {});
+    if (!answer.ok || !Array.isArray(answer.payload?.[member])) throw new Error(`${path} gave no list: ${code(answer)}`);
+    return answer.payload[member];
+  };
+  const done = { entriesRemoved: 0, entriesAlreadyGone: 0, contextsRemoved: 0, contextsAlreadyGone: 0, left: [] };
+  const entries = new Set((await list("acl/list/0.4", "entries")).map((entry) => entry.subject));
   for (const subject of manifest.subjects ?? []) {
-    if (!listed.has(subject)) {
+    if (!entries.has(subject)) {
       done.entriesAlreadyGone += 1;
       continue;
     }
@@ -328,11 +388,19 @@ async function cleanUp(vta, admin, manifest) {
     if (answer.ok) done.entriesRemoved += 1;
     else done.left.push({ subject, why: code(answer) });
   }
+  const contexts = new Set((await list("vta/contexts/list/1.0", "contexts")).map((context) => context.id));
   for (const id of manifest.contexts ?? []) {
+    if (!contexts.has(id)) {
+      done.contextsAlreadyGone += 1;
+      continue;
+    }
     const answer = await vta.call(A, "vta/contexts/delete/1.2", { id, force: true });
     if (answer.ok) done.contextsRemoved += 1;
-    else if (!/notFound/i.test(`${answer.code} ${answer.message}`)) done.left.push({ context: id, why: code(answer) });
+    else done.left.push({ context: id, why: code(answer) });
   }
+  // A device goes with its entry. Looked for afterwards, so one that stayed is reported.
+  const devices = new Set((await list("device/list/0.3", "devices")).map((device) => device.deviceId));
+  for (const deviceId of manifest.devices ?? []) if (devices.has(deviceId)) done.left.push({ device: deviceId, why: "still listed" });
   done.mediatorAccountsLeft = (manifest.mediatorAccounts ?? []).length;
   return done;
 }

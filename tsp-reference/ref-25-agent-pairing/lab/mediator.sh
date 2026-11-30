@@ -16,6 +16,9 @@
 # Environment: MEDIATOR_SRC (the clone), LAB_DIR (state and keys, default ~/vti-stack/agent-connect-lab),
 # LAB_MEDIATOR_PORT (7061), LAB_REDIS_PORT (6391).
 #
+# `up` writes the DID of the mediator it started to LAB_DIR/mediator/did, and `status` refuses when what answers on the
+# port has another: a port does not tell this lab's mediator from another stack's on the same machine.
+#
 # A DECLARED FIXTURE DEVIATION, for a lab VTA only (`LAB_VTA_MEDIATOR_DID` in lab/vta.sh): upstream's mediator
 # resolves DIDs with HostPolicy::PublicOnly, so it refuses to authenticate a VTA whose did:webvh is on localhost (403).
 # `mediator-allow-private.diff` beside this script is a lab patch, never for upstream: "the lab mediator resolves
@@ -145,17 +148,32 @@ PY
     [ $i -lt 100 ] || { echo "the mediator did not answer on $base" >&2; exit 1; }; sleep 0.2
   done
   printf '%s' "$mode" > "$dir/mode"
+  # What this lab's mediator is, written down by the script that started it. `status` and the P0 run (p0-exit/) hold
+  # whatever answers on the port to it, so another stack's mediator on the same machine is never taken for this one.
+  sleep 0.5; running || { echo "the mediator exited; see $dir/mediator.log" >&2; exit 1; }
+  curl -fs -m 3 "$base/.well-known/did" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"])' > "$dir/did"
+  [ -s "$dir/did" ] || { echo "the mediator gave no DID on $base" >&2; exit 1; }
+  chmod 600 "$dir/did"
   exec "$0" status
   ;;
 down)
   stop_mediator
+  rm -f "$dir/did"
   if [ -f "$lab/redis/redis.pid" ]; then redis-cli -p "$redis_port" shutdown nosave >/dev/null 2>&1 || true; fi
   echo "stopped"
   ;;
 status)
   running || { echo '{"running": false}'; exit 1; }
   mode=$(cat "$dir/mode")
-  did=$(curl -fs -m 3 "$base/.well-known/did" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"])')
+  did=$(curl -fs -m 3 "$base/.well-known/did" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"])' 2>/dev/null) || did=
+  if [ -z "$did" ]; then
+    echo "nothing on $base answers as a mediator. Is LAB_MEDIATOR_PORT the port this lab's was started on?" >&2
+    echo '{"running": false}'; exit 1
+  fi
+  if [ -f "$dir/did" ] && [ "$did" != "$(cat "$dir/did")" ]; then
+    echo "what answers on $base is not this lab's mediator: its DID is not the one recorded when this lab's was started. Is LAB_MEDIATOR_PORT the port it was started on?" >&2
+    echo '{"running": false}'; exit 1
+  fi
   python3 - "$mode" "$did" "$base" "$(git -C "$src" rev-parse HEAD)" "$(sed -n 's/^version = "\(.*\)"/\1/p' "$src/Cargo.toml" | head -n 1)" "$(sha256 "$bin")" "$dir/config-$mode.json" "$dir/mediator.log" <<'PY'
 import json, sys
 mode, did, base, commit, version, digest, config, log = sys.argv[1:]

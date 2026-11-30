@@ -7,7 +7,11 @@ import { readFileSync } from "node:fs";
 const clone = (value) => JSON.parse(JSON.stringify(value));
 /** An entry as a VTA returns one: its members in the VTA's own order (here, by name), not the order it was sent in. */
 const stored = (value) => (Array.isArray(value) ? value.map(stored) : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, stored(value[key])])) : value);
-const refuse = (code, status = 403, message = code) => ({ ok: false, status, code, message });
+/** A refusal as a Trust Task error: a code on a 4xx status. */
+const refuse = (code, status = 422, message = code) => ({ ok: false, status, code, message });
+const denied = () => refuse("permissionDenied", 403);
+/** An error that is not a refusal: the server failed. */
+const broken = () => ({ ok: false, status: 500, message: "internal error" });
 const ok = (payload = {}) => ({ ok: true, status: 200, payload });
 
 export function fakeLab(faults = {}) {
@@ -25,37 +29,40 @@ export function fakeLab(faults = {}) {
   const wire = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
   const expired = (entry) => Boolean(entry?.expiresAt) && Date.parse(entry.expiresAt) <= clock;
   const mayReach = (entry, contextId) => entry.act?.scope === "all" || (entry.act?.contexts ?? []).includes(contextId);
+  const anyRevoked = () => revoked.size > 0;
 
   const mint = () => {
     counter += 1;
     return { did: `did:key:zParty${counter}`, authVm: `did:key:zParty${counter}#k`, kid: `did:key:zParty${counter}#x` };
   };
   const admin = { did: adminDid };
+  const session = (identity) => ({ identity, token: `token-${identity.did}-${(counter += 1)}`, session: { issuedAt: wire(clock), expiresAt: wire(clock + 900e3) } });
 
   const signIn = (identity) => {
-    if (faults.adminCannotSignIn && identity.did === adminDid) throw new Error("auth/authenticate refused: 403 permissionDenied");
-    if (identity.did !== adminDid) {
-      const entry = entries.get(identity.did);
-      const accepted = (faults.signInAfterRevokeAccepted && revoked.has(identity.did)) || (faults.signInWithASwappedOutKeyAccepted && swappedOut.has(identity.did));
-      if (accepted) return { identity, token: `token-${identity.did}-${(counter += 1)}`, claims: { contexts: [] }, session: { issuedAt: wire(clock), expiresAt: wire(clock + 900e3) } };
-      if (!entry || disabled.has(identity.did)) throw Object.assign(new Error("auth/authenticate refused: 403 permissionDenied"), { answer: refuse("permissionDenied") });
-      if (expired(entry) && !faults.expiryNotEnforcedAtSignIn) throw Object.assign(new Error("auth/authenticate refused: 403 permissionDenied"), { answer: refuse("permissionDenied") });
-    }
-    // A session carries what its entry allowed when it was opened, and ends 15 minutes later.
-    const claims = { contexts: identity.did === adminDid ? "all" : [...(entries.get(identity.did).act?.contexts ?? [])] };
-    return { identity, token: `token-${identity.did}-${(counter += 1)}`, claims, session: { issuedAt: wire(clock), expiresAt: wire(clock + 900e3) } };
+    const refused = () => Object.assign(new Error("auth/authenticate refused: 403 permissionDenied"), { answer: denied() });
+    if (faults.adminCannotSignIn && identity.did === adminDid) throw refused();
+    if (identity.did === adminDid) return session(identity);
+    const entry = entries.get(identity.did);
+    const wasRevoked = revoked.has(identity.did);
+    const wasSwappedOut = swappedOut.has(identity.did);
+    if ((faults.signInAfterRevokeAccepted && wasRevoked) || (faults.signInWithASwappedOutKeyAccepted && wasSwappedOut)) return session(identity);
+    // A VTA that does not answer the sign-in at all: an error, and not a refusal.
+    if ((faults.signInAfterRevokeGetsNoAnswer && (wasRevoked || wasSwappedOut)) || (faults.signInAfterExpiryGetsNoAnswer && expired(entry))) throw new Error("fetch failed");
+    if (!entry || disabled.has(identity.did)) throw refused();
+    if (expired(entry) && !faults.expiryNotEnforcedAtSignIn) throw refused();
+    return session(identity);
   };
   const trySignIn = (identity) => {
     try {
       return { ok: true, session: signIn(identity) };
     } catch (error) {
-      return { ok: false, status: 403, code: "permissionDenied", error: String(error.message) };
+      return { ok: false, status: error.answer?.status, code: error.answer?.code, error: String(error.message) };
     }
   };
 
   /** The refusal for a memory call, or undefined when it is served. Access first, then the purpose of a read. */
-  const memory = (path, session, payload) => {
-    const who = session.identity.did;
+  const memory = (path, by, payload) => {
+    const who = by.identity.did;
     if (who === adminDid) return undefined;
     const route = path.split("/").slice(0, 3).join("/");
     const verb = route.split("/")[2];
@@ -63,45 +70,68 @@ export function fakeLab(faults = {}) {
     const entry = disabled.has(who) ? undefined : entries.get(who);
     if (!entry) {
       // The entry is gone and the session is still open.
-      if (reads) return faults.openSessionReadsServedAfterRevoke ? undefined : refuse(`${route}:purposeNotGranted`);
-      if (faults.openSessionWritesServedAfterRevoke && session.claims.contexts.includes(payload.contextId)) return undefined;
-      return refuse("permissionDenied");
+      if (faults.errorsAfterRevoke) return broken();
+      if (reads) {
+        if (faults.openSessionReadsServedAfterRevoke || (faults.openSessionGetServedAfterRevoke && verb === "get") || (faults.openSessionListServedAfterRevoke && verb === "list")) return undefined;
+        return refuse(`${route}:purposeNotGranted`);
+      }
+      return faults.openSessionWritesServedAfterRevoke ? undefined : denied();
     }
-    if (expired(entry) && !faults.openSessionServedAfterExpiry) return refuse("permissionDenied");
-    if (!mayReach(entry, payload.contextId) && !(faults.outsideAllowed ?? []).includes(verb)) return refuse(`${route}:contextForbidden`);
+    if (expired(entry)) {
+      if (faults.errorsAfterExpiry) return broken();
+      const served = faults.openSessionServedAfterExpiry || (faults.openSessionReadServedAfterExpiry && reads) || (faults.openSessionWriteServedAfterExpiry && !reads);
+      if (!served) return denied();
+    }
+    if (!mayReach(entry, payload.contextId)) {
+      if ((faults.outsideAllowed ?? []).includes(verb)) return undefined;
+      // Refused, and for a reason that is not the memory being outside the set.
+      return faults.outsideRefusedForAnotherReason ? denied() : refuse(`${route}:contextForbidden`);
+    }
     const granted = (purpose) => entry.purposes?.scope === "any" || (entry.purposes?.purposes ?? []).includes(purpose);
-    if (reads && !faults.readsNotPurposeBound && !granted(payload.purpose)) return refuse(`${route}:purposeNotGranted`);
+    if (reads && !granted(payload.purpose)) {
+      const served = faults.readsNotPurposeBound || (faults.readsServeNoPurpose && payload.purpose === undefined) || (faults.readsServeAnyNamedPurpose && payload.purpose !== undefined);
+      if (!served) return refuse(`${route}:purposeNotGranted`);
+    }
     if (!reads && payload.purpose !== undefined && !granted(payload.purpose)) return refuse(`${route}:purposeNotGranted`);
     return undefined;
   };
 
-  const call = (session, path, payload = {}) => {
-    calls.push({ by: session.identity.did, path, payload: clone(payload) });
-    const who = session.identity.did;
+  const call = (by, path, payload = {}) => {
+    calls.push({ by: by.identity.did, path, payload: clone(payload) });
+    const thrower = (faults.throws ?? []).includes(path);
+    if (thrower) throw new Error(`${path}: the connection was reset`);
+    const who = by.identity.did;
     const isAdmin = who === adminDid;
-    const adminOnly = () => (isAdmin ? undefined : refuse("permissionDenied"));
+    const adminOnly = () => (isAdmin ? undefined : denied());
     switch (path) {
       case "auth/whoami/0.1":
-        return isAdmin || (entries.has(who) && !disabled.has(who)) ? ok({ subject: who }) : refuse("permissionDenied");
+        return isAdmin || (entries.has(who) && !disabled.has(who)) ? ok({ subject: who }) : denied();
       case "vta/contexts/create/1.0": {
-        const denied = adminOnly();
-        if (denied) return denied;
-        if (contexts.has(payload.id)) return refuse("taskFailed", 409, "conflict");
+        const no = adminOnly();
+        if (no) return no;
+        if (contexts.has(payload.id)) return refuse("taskFailed", 422, "conflict");
         contexts.set(payload.id, new Map());
         return ok({ id: payload.id, name: payload.name });
       }
+      case "vta/contexts/list/1.0": {
+        const no = adminOnly();
+        if (no) return no;
+        if (faults.listsFail) return broken();
+        return ok({ contexts: [...contexts.keys()].map((id) => ({ id })) });
+      }
       case "vta/contexts/delete/1.2": {
-        const denied = adminOnly();
-        if (denied) return denied;
-        if (!contexts.has(payload.id)) return refuse("vta/contexts/delete:notFound", 404);
+        const no = adminOnly();
+        if (no) return no;
+        if (!contexts.has(payload.id)) return refuse("vta/contexts/delete:notFound");
+        if (faults.contextDeleteRefused) return refuse("vta/contexts/delete:notEmpty");
         contexts.delete(payload.id);
         return ok({});
       }
       case "acl/grant/0.3": {
-        const denied = adminOnly();
-        if (denied) return denied;
+        const no = adminOnly();
+        if (no) return no;
         const entry = clone(payload.entry);
-        if (!(entry.act?.contexts ?? []).every((id) => contexts.has(id))) return refuse("taskFailed", 400);
+        if (!(entry.act?.contexts ?? []).every((id) => contexts.has(id))) return refuse("taskFailed", 422);
         if (faults.grantRewritesExpiry && entry.expiresAt) entry.expiresAt = wire(Date.parse(entry.expiresAt) + 3600e3);
         if (faults.grantShiftsExpiryMs && entry.expiresAt) entry.expiresAt = wire(Date.parse(entry.expiresAt) + faults.grantShiftsExpiryMs);
         // The one the agent's reads do not name, so only the read-back can notice.
@@ -110,24 +140,25 @@ export function fakeLab(faults = {}) {
         return ok({ entry: stored(entries.get(entry.subject)) });
       }
       case "acl/list/0.4": {
-        const denied = adminOnly();
-        if (denied) return denied;
+        const no = adminOnly();
+        if (no) return no;
+        if (faults.listsFail || (faults.listsFailAfterRevoke && anyRevoked())) return broken();
         return ok({ entries: [...entries.values()].map(stored) });
       }
       case "acl/show/0.3": {
-        const denied = adminOnly();
-        if (denied) return denied;
+        const no = adminOnly();
+        if (no) return no;
         const entry = entries.get(payload.subject);
-        if (!entry) return refuse("acl/show:subjectNotPresent", 404);
+        if (!entry) return refuse("acl/show:subjectNotPresent");
         const shown = stored(entry);
         if (faults.showDiffersFromList) shown.label = `${shown.label} (shown)`;
         return ok({ entry: shown });
       }
       case "acl/update/0.3": {
-        const denied = adminOnly();
-        if (denied) return denied;
+        const no = adminOnly();
+        if (no) return no;
         const entry = entries.get(payload.subject);
-        if (!entry) return refuse("acl/update:subjectNotPresent", 404);
+        if (!entry) return refuse("acl/update:subjectNotPresent");
         if ("expiresAt" in payload) {
           if (payload.expiresAt === null) {
             if (faults.clearRefused) return refuse("acl/update:malformedRequest", 400);
@@ -142,9 +173,13 @@ export function fakeLab(faults = {}) {
         return ok({ entry: stored(entry) });
       }
       case "acl/revoke/0.3": {
-        const denied = adminOnly();
-        if (denied) return denied;
-        if (!entries.has(payload.subject)) return faults.revokeOfAStaleKeyAnswersOk ? ok({}) : refuse("acl/revoke:subjectNotPresent", 404);
+        const no = adminOnly();
+        if (no) return no;
+        if (!entries.has(payload.subject)) {
+          if (faults.revokeOfAStaleKeyAnswersOk) return ok({});
+          // Not a refusal: the server failed.
+          return faults.revokeOfAStaleKeyFails ? broken() : refuse("acl/revoke:subjectNotPresent");
+        }
         if (faults.revokeDoesNotRemove) return ok({});
         revoked.add(payload.subject);
         if (faults.revokeLeavesTheEntryListed) disabled.add(payload.subject);
@@ -154,8 +189,8 @@ export function fakeLab(faults = {}) {
       }
       case "acl/swap-key/0.1": {
         const entry = entries.get(who);
-        if (!entry || payload.currentSubject !== who) return refuse("permissionDenied");
-        if (!payload.linkProof) return refuse("taskFailed", 400, "acl:link_proof_required");
+        if (!entry || payload.currentSubject !== who) return denied();
+        if (!payload.linkProof) return refuse("taskFailed", 422, "acl:link_proof_required");
         entries.delete(who);
         swappedOut.add(who);
         const moved = { ...entry, subject: payload.newSubject };
@@ -171,40 +206,47 @@ export function fakeLab(faults = {}) {
         return ok({});
       }
       case "device/register/0.2": {
-        if (!entries.has(who) || disabled.has(who)) return refuse("permissionDenied");
-        if ([...devices.values()].some((device) => device.consumerDid === who)) return refuse("device/register:alreadyRegistered", 409);
-        if (faults.registerRefused) return refuse("permissionDenied");
+        if (!entries.has(who) || disabled.has(who)) {
+          if (faults.errorsAfterRevoke) return broken();
+          if (faults.enrolmentAcceptedAfterRevoke) return ok({ binding: { deviceId: "device-after-revoke" } });
+          // A task that failed for some other reason: an error, and not the refusal of an enrolment.
+          if (faults.enrolmentFailsForAnotherReason) return refuse("taskFailed", 422, "task failed: storage unavailable");
+          return refuse("taskFailed", 422, `task failed: not found: device/register:noPendingEnrolment — DID ${who}`);
+        }
+        if ([...devices.values()].some((device) => device.consumerDid === who)) return refuse("device/register:alreadyRegistered");
+        if (faults.registerRefused) return denied();
         counter += 1;
         const deviceId = `device-${counter}`;
         devices.set(deviceId, { deviceId, consumerDid: who, consumerKind: faults.deviceKindIsNotAnAgent ? { kind: "browser" } : clone(payload.consumerKind) });
         return ok({ binding: { deviceId } });
       }
       case "device/list/0.3": {
-        const denied = adminOnly();
-        if (denied) return denied;
+        const no = adminOnly();
+        if (no) return no;
+        if (faults.listsFail || (faults.listsFailAfterRevoke && anyRevoked())) return broken();
         return ok({ devices: [...devices.values()].map(clone) });
       }
       case "vta/memory/put/0.3": {
-        const denied = memory(path, session, payload);
-        if (denied) return denied;
-        if (!contexts.has(payload.contextId)) return refuse("vta/memory/put:notFound", 404);
-        if (faults.putFails) return refuse("taskFailed", 500);
+        const no = memory(path, by, payload);
+        if (no) return no;
+        if (!contexts.has(payload.contextId)) return refuse("vta/memory/put:notFound");
+        if (faults.putFails) return broken();
         contexts.get(payload.contextId).set(payload.key, payload.value);
         return ok({});
       }
       case "vta/memory/get/0.2": {
-        const denied = memory(path, session, payload);
-        if (denied) return denied;
+        const no = memory(path, by, payload);
+        if (no) return no;
         return ok({ items: (payload.keys ?? []).map((key) => ({ key, value: contexts.get(payload.contextId)?.get(key) })) });
       }
       case "vta/memory/delete/0.3": {
-        const denied = memory(path, session, payload);
-        if (denied) return denied;
+        const no = memory(path, by, payload);
+        if (no) return no;
         return ok({ existed: Boolean(contexts.get(payload.contextId)?.delete(payload.key)) });
       }
       case "vta/memory/list/0.3": {
-        const denied = memory(path, session, payload);
-        if (denied) return denied;
+        const no = memory(path, by, payload);
+        if (no) return no;
         return ok({ items: [...(contexts.get(payload.contextId) ?? new Map()).keys()].map((key) => ({ key })) });
       }
       default:
@@ -273,6 +315,8 @@ export function fakeLab(faults = {}) {
       expirySeconds: 30,
       ...extra,
     }),
+    vta: { signIn, trySignIn, call },
+    admin,
     calls,
     created,
     entries,

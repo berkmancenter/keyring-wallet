@@ -19,8 +19,39 @@ const FOUR_HOURS_MS = 4 * 3600e3;
 /** A time as the VTA writes it: whole seconds, `Z`. */
 export const wireTime = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 
-/** An answer as one word: `ok`, the refusal's code, or its HTTP status when it carries none. */
-export const code = (answer) => (answer?.ok ? "ok" : (answer?.code ?? `http ${answer?.status}`));
+/** Codes that say the task failed or the request was wrong. They are errors, never a refusal of the caller. */
+const NOT_A_REFUSAL = new Set(["taskFailed", "malformedRequest", "unsupportedType", "internalError"]);
+
+/**
+ * Whether an answer is a refusal: a Trust Task error with a code, on a 4xx status. A 5xx, an error with no code, a
+ * failed task and no answer at all are errors. A row that needs a refusal does not pass on an error.
+ */
+export const isRefusal = (answer) =>
+  Boolean(answer) && answer.ok === false && typeof answer.code === "string" && answer.code !== "" && !NOT_A_REFUSAL.has(answer.code) && Number.isInteger(answer.status) && answer.status >= 400 && answer.status < 500;
+
+/** A refusal with one of these codes. A code is matched whole, or after its task (`vta/memory/get:contextForbidden`). */
+export const refusedWith = (answer, ...codes) => isRefusal(answer) && codes.some((wanted) => answer.code === wanted || answer.code.endsWith(`:${wanted}`));
+
+/**
+ * A new enrolment refused: `permissionDenied`, or the task failing because the key has no pending enrolment (a VTA
+ * answers `taskFailed` and names `device/register:noPendingEnrolment` in its message).
+ */
+export const enrolmentRefused = (answer) =>
+  refusedWith(answer, "permissionDenied") || (answer?.ok === false && answer.code === "taskFailed" && answer.status >= 400 && answer.status < 500 && /device\/register:noPendingEnrolment/.test(answer.message ?? ""));
+
+/** An answer as a word for the evidence: `ok`, the refusal's code, or what went wrong, said as an error. */
+export const code = (answer) => {
+  if (answer?.ok) return "ok";
+  if (isRefusal(answer)) return answer.code;
+  if (enrolmentRefused(answer)) return "taskFailed (device/register:noPendingEnrolment)";
+  if (Number.isInteger(answer?.status)) return `error: http ${answer.status}${answer.code ? ` ${answer.code}` : ""}`;
+  return `no answer${answer?.error || answer?.message ? `: ${String(answer.error ?? answer.message).slice(0, 80)}` : ""}`;
+};
+
+/** A sign-in refused: the VTA answered a refusal. A sign-in that got no answer is not one. */
+export const signInRefused = (result) => isRefusal(result);
+/** A sign-in as a word for the evidence. */
+export const signInWord = (result) => (result?.ok ? "ok" : isRefusal(result) ? `refused: ${result.code}` : code(result));
 
 /** A value with every object's members in one order, so two answers compare equal whatever order each was written in. */
 const ordered = (value) => {
@@ -86,19 +117,27 @@ export const ROWS = [
     id: "revoke",
     title: "Revoke after a second key swap: found by deviceId, the stale key is refused, the named key's entry and device go, and the agent's next memory reads, a new sign-in and a new enrolment are refused",
     plan: "§7.12 Revoke; table rows §3.9; the Overview's P0 row",
-    sends: ["acl/swap-key", "device/list", "acl/revoke (the stale key)", "acl/revoke (the key the device names)", "device/list", "acl/list", "auth/whoami", "vta/memory/get", "vta/memory/list", "device/register", "auth (the agent's key)", "auth (the stale key)"],
+    sends: ["acl/swap-key", "device/list", "acl/revoke (the stale key)", "acl/revoke (the key the device names)", "device/list", "acl/list", "vta/memory/get", "vta/memory/list", "device/register", "auth (the agent's key)", "auth (the stale key)"],
   },
   {
     id: "revoke-open-session",
-    title: "Recorded, not judged: the answers to a write, a delete and a listing on the session the agent opened before the revoke (the plan lists its writes as under measurement)",
+    measured: true,
+    title: "Recorded, not judged: the answers to whoami, a write, a delete and a listing on the session the agent opened before the revoke (the plan lists its writes as under measurement)",
     plan: "the Overview's P0 row (\"under measurement\")",
-    sends: ["vta/memory/put", "vta/memory/delete", "vta/memory/list (no values)"],
+    sends: ["auth/whoami", "vta/memory/put", "vta/memory/delete", "vta/memory/list (no values)"],
   },
   {
     id: "expiry",
-    title: "A temporary agent past its expiry is refused at its next memory call and at sign-in, while its entry is still listed",
+    title: "A temporary agent past its expiry is refused at its next memory call",
     plan: "§7.28 (lab expiry run); table row D42",
-    sends: ["acl/grant (a short expiry)", "auth", "vta/memory/put", "(waits out the expiry)", "vta/memory/get", "vta/memory/put", "auth", "acl/show"],
+    sends: ["acl/grant (a short expiry)", "auth", "vta/memory/put", "vta/memory/get", "(waits out the expiry)", "vta/memory/get", "vta/memory/put", "acl/show"],
+  },
+  {
+    id: "expiry-sign-in",
+    measured: true,
+    title: "Recorded, not judged: a new sign-in by that agent after its expiry (step 7.28's words are about the memory call)",
+    plan: "§7.28",
+    sends: ["auth"],
   },
 ];
 
@@ -136,12 +175,13 @@ export async function runRows(ctx) {
   };
   /** A row that needs something an earlier row did not give. */
   const blocked = (id, why) => put(id, NOT_RUN, {}, why);
+  /** A row that could not finish has not passed. One that is only recorded is then NOT RUN: it never fails the run. */
   const attempt = async (id, fn) => {
     if (!wanted(id)) return undefined;
     try {
       return await fn();
     } catch (error) {
-      return put(id, FAIL, { error: String(error?.message ?? error) }, "the row could not finish");
+      return put(id, meta(id).measured ? NOT_RUN : FAIL, { error: String(error?.message ?? error) }, "the row could not finish");
     }
   };
 
@@ -150,15 +190,24 @@ export async function runRows(ctx) {
   try {
     A = await vta.signIn(ctx.admin);
   } catch (error) {
-    for (const row of ROWS) if (wanted(row.id)) put(row.id, row.id === "chat" || row.id === "mediator-refusals" ? NOT_RUN : FAIL, { error: String(error?.message ?? error) }, "the administrator could not sign in to the lab VTA");
+    for (const row of ROWS) if (wanted(row.id)) put(row.id, row.measured || row.id === "chat" || row.id === "mediator-refusals" ? NOT_RUN : FAIL, { error: String(error?.message ?? error) }, "the administrator could not sign in to the lab VTA");
     return rows;
   }
   const owner = (path, payload) => vta.call(A, path, payload);
-  const entryOf = async (subject) => ((await owner("acl/list/0.4", {})).payload?.entries ?? []).find((entry) => entry.subject === subject);
-  const deviceOf = async (deviceId) => ((await owner("device/list/0.3", {})).payload?.devices ?? []).find((device) => device.deviceId === deviceId);
+  /** A listing, or a thrown error: a list that did not answer is never read as an empty one. */
+  const listed = async (path, member) => {
+    const answer = await owner(path, {});
+    if (!answer.ok || !Array.isArray(answer.payload?.[member])) throw new Error(`${path} gave no list: ${code(answer)}`);
+    return answer.payload[member];
+  };
+  const entryOf = async (subject) => (await listed("acl/list/0.4", "entries")).find((entry) => entry.subject === subject);
+  const deviceOf = async (deviceId) => (await listed("device/list/0.3", "devices")).find((device) => device.deviceId === deviceId);
+  /** The entry `acl/show` gives, undefined when the VTA says there is none, and a thrown error for any other answer. */
   const shownEntry = async (subject) => {
     const shown = await owner("acl/show/0.3", { subject });
-    return shown.ok ? (shown.payload?.entry ?? shown.payload) : undefined;
+    if (shown.ok) return shown.payload?.entry ?? shown.payload;
+    if (isRefusal(shown)) return undefined;
+    throw new Error(`acl/show did not answer: ${code(shown)}`);
   };
   const newMemory = async (name) => {
     const id = `keyring-memory-${ctx.uniq()}`;
@@ -196,7 +245,7 @@ export async function runRows(ctx) {
     agent = swapped?.party;
 
     const device = deviceId ? await deviceOf(deviceId) : undefined;
-    const listed = device ? await entryOf(device.consumerDid) : undefined;
+    const entry = device ? await entryOf(device.consumerDid) : undefined;
     const shown = device ? await shownEntry(device.consumerDid) : undefined;
     const evidence = {
       grant: code(granted),
@@ -207,12 +256,12 @@ export async function runRows(ctx) {
       theAgentsKeySignsIn: Boolean(agent),
       deviceNamesTheAgentsKey: Boolean(agent) && device?.consumerDid === agent.identity.did,
       deviceKind: device?.consumerKind ?? null,
-      entryComesBackAsGranted: Boolean(listed) && same(grantedPart(listed), grantedPart(sent)),
-      expiresAtIsTheStringSent: listed?.expiresAt === expiresAt,
-      showGivesTheSameEntry: Boolean(shown) && same(grantedPart(shown), grantedPart(listed)) && shown?.expiresAt === listed?.expiresAt,
+      entryComesBackAsGranted: Boolean(entry) && same(grantedPart(entry), grantedPart(sent)),
+      expiresAtIsTheStringSent: entry?.expiresAt === expiresAt,
+      showGivesTheSameEntry: Boolean(shown) && same(grantedPart(shown), grantedPart(entry)) && shown?.expiresAt === entry?.expiresAt,
       nothingLeftUnderTheThrowawayKey: !(await entryOf(throwaway.did)),
     };
-    granted4h = { grantedAt, expiresAt, listed };
+    granted4h = { grantedAt, expiresAt, listed: entry };
     // Each step is sent only when the one before it was accepted, so the last of them stands for the chain.
     const ok =
       evidence.theThrowawayKeySignsIn &&
@@ -251,14 +300,12 @@ export async function runRows(ctx) {
   // ── memory-inside ───────────────────────────────────────────────────────────────────────────────────────────
   await attempt("memory-inside", async () => {
     if (!connected()) return blocked("memory-inside", needsConnect);
-    const evidence = {
-      put: code(await vta.call(agent.session, "vta/memory/put/0.3", { contextId: inside, key: "note/1", value: `p0-exit ${ctx.runId}` })),
-      get: code(await vta.call(agent.session, "vta/memory/get/0.2", { contextId: inside, keys: ["note/1"], purpose: READ_PURPOSE })),
-      // Every recall is purpose-bound: these two are refused, and the row needs that.
-      getNamingNoPurpose: code(await vta.call(agent.session, "vta/memory/get/0.2", { contextId: inside, keys: ["note/1"] })),
-      getForAPurposeNotOnTheEntry: code(await vta.call(agent.session, "vta/memory/get/0.2", { contextId: inside, keys: ["note/1"], purpose: "assist" })),
-    };
-    const ok = evidence.put === "ok" && evidence.get === "ok" && evidence.getNamingNoPurpose !== "ok" && evidence.getForAPurposeNotOnTheEntry !== "ok";
+    const get = (purpose) => vta.call(agent.session, "vta/memory/get/0.2", { contextId: inside, keys: ["note/1"], ...(purpose ? { purpose } : {}) });
+    const wrote = await vta.call(agent.session, "vta/memory/put/0.3", { contextId: inside, key: "note/1", value: `p0-exit ${ctx.runId}` });
+    const [read, noPurpose, otherPurpose] = [await get(READ_PURPOSE), await get(), await get("assist")];
+    const evidence = { put: code(wrote), get: code(read), getNamingNoPurpose: code(noPurpose), getForAPurposeNotOnTheEntry: code(otherPurpose) };
+    // Every recall is purpose-bound: a read naming no purpose, and one naming a purpose the entry does not list, are each refused.
+    const ok = wrote.ok && read.ok && refusedWith(noPurpose, "purposeNotGranted") && refusedWith(otherPurpose, "purposeNotGranted");
     return put("memory-inside", ok ? PASS : FAIL, evidence);
   });
 
@@ -266,15 +313,16 @@ export async function runRows(ctx) {
   await attempt("memory-outside", async () => {
     if (!connected()) return blocked("memory-outside", needsConnect);
     // The owner writes one item there first, so a `get` that answered would have something to return.
-    const seeded = code(await owner("vta/memory/put/0.3", { contextId: outside, key: "note/1", value: "the owner's" }));
-    const evidence = {
-      theOwnerSeedsIt: seeded,
-      put: code(await vta.call(agent.session, "vta/memory/put/0.3", { contextId: outside, key: "note/2", value: "the agent's" })),
-      get: code(await vta.call(agent.session, "vta/memory/get/0.2", { contextId: outside, keys: ["note/1"], purpose: READ_PURPOSE })),
-      list: code(await vta.call(agent.session, "vta/memory/list/0.3", { contextId: outside, purpose: READ_PURPOSE })),
+    const seeded = await owner("vta/memory/put/0.3", { contextId: outside, key: "note/1", value: "the owner's" });
+    const answers = {
+      put: await vta.call(agent.session, "vta/memory/put/0.3", { contextId: outside, key: "note/2", value: "the agent's" }),
+      get: await vta.call(agent.session, "vta/memory/get/0.2", { contextId: outside, keys: ["note/1"], purpose: READ_PURPOSE }),
+      list: await vta.call(agent.session, "vta/memory/list/0.3", { contextId: outside, purpose: READ_PURPOSE }),
     };
-    const refused = (word) => /(^|:)contextForbidden$/.test(word);
-    return put("memory-outside", seeded === "ok" && refused(evidence.put) && refused(evidence.get) && refused(evidence.list) ? PASS : FAIL, evidence);
+    const evidence = { theOwnerSeedsIt: code(seeded), put: code(answers.put), get: code(answers.get), list: code(answers.list) };
+    // The refusal the rung recorded for a memory that is not on the entry, on each route: no other answer will do.
+    const ok = seeded.ok && refusedWith(answers.put, "contextForbidden") && refusedWith(answers.get, "contextForbidden") && refusedWith(answers.list, "contextForbidden");
+    return put("memory-outside", ok ? PASS : FAIL, evidence);
   });
 
   // ── chat ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -383,51 +431,59 @@ export async function runRows(ctx) {
     if (!swapped.party) return put("revoke", FAIL, { secondSwap: code(swapped.answer) }, "the agent could not swap its key a second time");
     agent = swapped.party;
     const session = agent.session;
-    const memoryBeforeRevoke = {
-      put: code(await vta.call(session, "vta/memory/put/0.3", { contextId: inside, key: "note/1", value: "before revoke" })),
-      get: code(await vta.call(session, "vta/memory/get/0.2", { contextId: inside, keys: ["note/1"], purpose: READ_PURPOSE })),
+    const before = {
+      put: await vta.call(session, "vta/memory/put/0.3", { contextId: inside, key: "note/1", value: "before revoke" }),
+      get: await vta.call(session, "vta/memory/get/0.2", { contextId: inside, keys: ["note/1"], purpose: READ_PURPOSE }),
+      list: await vta.call(session, "vta/memory/list/0.3", { contextId: inside, purpose: READ_PURPOSE }),
     };
     const device = await deviceOf(deviceId);
     const revokeTheStaleKey = await owner("acl/revoke/0.3", { subject: stale.identity.did, revocation: { kind: "entry" } });
     const entryAfterTheStaleRevoke = Boolean(await entryOf(agent.identity.did));
     const revoke = await owner("acl/revoke/0.3", { subject: device?.consumerDid ?? "did:key:unknown", revocation: { kind: "entry" } });
+    const deviceStillListed = Boolean(await deviceOf(deviceId));
+    const entryStillListed = Boolean(await entryOf(agent.identity.did));
+    // On the session the agent opened before the revoke: its next reads, and a new enrolment.
+    const after = {
+      get: await vta.call(session, "vta/memory/get/0.2", { contextId: inside, keys: ["note/1"], purpose: READ_PURPOSE }),
+      list: await vta.call(session, "vta/memory/list/0.3", { contextId: inside, purpose: READ_PURPOSE }),
+      register: await vta.call(session, "device/register/0.2", { consumerKind: { kind: "service", serviceKind: "aiAgent" }, displayName: "again" }),
+    };
+    const [signInAgain, signInWithTheStaleKey] = [await vta.trySignIn(agent.identity), await vta.trySignIn(stale.identity)];
     const evidence = {
       secondSwap: code(swapped.answer),
-      memoryBeforeRevoke,
+      memoryBeforeRevoke: { put: code(before.put), get: code(before.get), listWithValues: code(before.list) },
       deviceListNamesTheNewestKey: device?.consumerDid === agent.identity.did,
       revokingTheStaleKey: code(revokeTheStaleKey),
       theEntryIsStillThereAfterThat: entryAfterTheStaleRevoke,
       revokeByTheKeyTheDeviceNames: code(revoke),
-      deviceStillListed: Boolean(await deviceOf(deviceId)),
-      entryStillListed: Boolean(await entryOf(agent.identity.did)),
-      // On the session the agent opened before the revoke: its next reads, and a new enrolment.
-      theAgentsNextCalls: {
-        whoami: code(await vta.call(session, "auth/whoami/0.1")),
-        memoryGet: code(await vta.call(session, "vta/memory/get/0.2", { contextId: inside, keys: ["note/1"], purpose: READ_PURPOSE })),
-        memoryListWithValues: code(await vta.call(session, "vta/memory/list/0.3", { contextId: inside, purpose: READ_PURPOSE })),
-        registerAgain: code(await vta.call(session, "device/register/0.2", { consumerKind: { kind: "service", serviceKind: "aiAgent" }, displayName: "again" })),
-      },
-      signInAgain: (await vta.trySignIn(agent.identity)).ok ? "ok" : "refused",
-      signInWithTheStaleKey: (await vta.trySignIn(stale.identity)).ok ? "ok" : "refused",
+      deviceStillListed,
+      entryStillListed,
+      theAgentsNextReads: { memoryGet: code(after.get), memoryListWithValues: code(after.list) },
+      aNewEnrolment: code(after.register),
+      signInAgain: signInWord(signInAgain),
+      signInWithTheStaleKey: signInWord(signInWithTheStaleKey),
     };
     if (revoke.ok) openSession = { session, endsAt: session.session?.expiresAt ?? null };
-    const next = evidence.theAgentsNextCalls;
     const ok =
-      evidence.secondSwap === "ok" &&
-      memoryBeforeRevoke.put === "ok" &&
-      // The read worked a moment ago, so its refusal below is the revoke's doing and not a missing purpose.
-      memoryBeforeRevoke.get === "ok" &&
+      swapped.answer.ok &&
+      // Each read worked a moment ago, with the same request: its refusal below is the revoke's doing.
+      before.put.ok &&
+      before.get.ok &&
+      before.list.ok &&
       // "Found by deviceId" is shown by the pair below: the key the device names is revoked, and the agent's entry is
       // then gone. (`deviceListNamesTheNewestKey` is in the evidence; it adds nothing to that pair.)
       // An answer of `ok` for a key that holds no entry would be the empty success the plan rules out.
-      evidence.revokingTheStaleKey !== "ok" &&
-      evidence.theEntryIsStillThereAfterThat &&
-      evidence.revokeByTheKeyTheDeviceNames === "ok" &&
-      !evidence.deviceStillListed &&
-      !evidence.entryStillListed &&
-      Object.values(next).every((word) => word !== "ok") &&
-      evidence.signInAgain === "refused" &&
-      evidence.signInWithTheStaleKey === "refused";
+      refusedWith(revokeTheStaleKey, "subjectNotPresent") &&
+      entryAfterTheStaleRevoke &&
+      revoke.ok &&
+      !deviceStillListed &&
+      !entryStillListed &&
+      // The plan's words: the agent's memory reads at its next request, a new sign-in, and a new enrolment.
+      isRefusal(after.get) &&
+      isRefusal(after.list) &&
+      enrolmentRefused(after.register) &&
+      signInRefused(signInAgain) &&
+      signInRefused(signInWithTheStaleKey);
     return put("revoke", ok ? PASS : FAIL, evidence);
   });
 
@@ -436,16 +492,24 @@ export async function runRows(ctx) {
     if (!openSession) return blocked("revoke-open-session", "the revoke row removed no entry");
     const { session, endsAt } = openSession;
     const calls = {
+      whoami: code(await vta.call(session, "auth/whoami/0.1")),
       memoryPut: code(await vta.call(session, "vta/memory/put/0.3", { contextId: inside, key: "note/after-revoke", value: "written after the revoke" })),
       memoryDelete: code(await vta.call(session, "vta/memory/delete/0.3", { contextId: inside, key: "note/none" })),
       memoryListWithoutValues: code(await vta.call(session, "vta/memory/list/0.3", { contextId: inside, includeValues: false })),
     };
-    const landed = ((await owner("vta/memory/list/0.3", { contextId: inside, includeValues: false })).payload?.items ?? []).some((item) => item.key === "note/after-revoke");
-    const evidence = { ...calls, answeredOk: Object.keys(calls).filter((name) => calls[name] === "ok"), theWriteIsInTheMemory: landed, thatSessionEndsAt: endsAt };
+    const items = await owner("vta/memory/list/0.3", { contextId: inside, includeValues: false });
+    const evidence = {
+      ...calls,
+      answeredOk: Object.keys(calls).filter((name) => calls[name] === "ok"),
+      theWriteIsInTheMemory: items.ok ? (items.payload?.items ?? []).some((item) => item.key === "note/after-revoke") : code(items),
+      thatSessionEndsAt: endsAt,
+    };
     return put("revoke-open-session", MEASURED, evidence, "the plan lists the writes of a session opened before the revoke as under measurement; this is recorded and does not count toward the exit");
   });
 
   // ── expiry ──────────────────────────────────────────────────────────────────────────────────────────────────
+  // The short-lived agent, for the row after this one.
+  let expired;
   await attempt("expiry", async () => {
     if (!inside) return blocked("expiry", "the connect row made no memory");
     const short = ctx.mint();
@@ -454,35 +518,39 @@ export async function runRows(ctx) {
     ctx.created("subject", short.did);
     const granted = await owner("acl/grant/0.3", { entry: entryFor(short.did, { contexts: [inside], expiresAt, label: `p0-exit ${ctx.runId} short` }) });
     const first = granted.ok ? await vta.trySignIn(short) : { ok: false };
-    const on = async (path, payload) => (first.ok ? code(await vta.call(first.session, path, payload)) : "no session");
-    const before = {
-      put: await on("vta/memory/put/0.3", { contextId: inside, key: "short/1", value: "before expiry" }),
-      get: await on("vta/memory/get/0.2", { contextId: inside, keys: ["short/1"], purpose: READ_PURPOSE }),
-    };
+    if (!first.ok) return put("expiry", FAIL, { grant: code(granted), signIn: signInWord(first) }, "the short-lived agent could not be granted an entry and signed in");
+    const session = first.session;
+    const put1 = () => vta.call(session, "vta/memory/put/0.3", { contextId: inside, key: "short/1", value: "the short-lived agent's" });
+    const get1 = () => vta.call(session, "vta/memory/get/0.2", { contextId: inside, keys: ["short/1"], purpose: READ_PURPOSE });
+    const before = { put: await put1(), get: await get1() };
     // Past the expiry by three seconds, by this machine's clock; the lab VTA is on the same machine.
     const wait = Date.parse(expiresAt) + 3000 - ctx.now();
     if (wait > 0) await ctx.sleep(wait);
+    const checkedAt = wireTime(ctx.now());
+    // On the session opened before the expiry: the agent's next memory calls, the same two requests as before.
+    const after = { get: await get1(), put: await put1() };
     const shown = await shownEntry(short.did);
+    expired = { identity: short, expiresAt };
     const evidence = {
       grant: code(granted),
       expiresAtSent: expiresAt,
       secondsOfLife: seconds,
-      memoryBeforeExpiry: before,
-      checkedAt: wireTime(ctx.now()),
-      // On the session opened before the expiry: the agent's next memory calls.
-      memoryAfterExpiryOnThatSession: {
-        get: await on("vta/memory/get/0.2", { contextId: inside, keys: ["short/1"], purpose: READ_PURPOSE }),
-        put: await on("vta/memory/put/0.3", { contextId: inside, key: "short/2", value: "after expiry" }),
-      },
-      thatSessionEndsAt: first.ok ? (first.session.session?.expiresAt ?? null) : null,
-      signInAfterExpiry: (await vta.trySignIn(short)).ok ? "ok" : "refused",
+      memoryBeforeExpiry: { put: code(before.put), get: code(before.get) },
+      checkedAt,
+      memoryAfterExpiry: { get: code(after.get), put: code(after.put) },
+      thatSessionEndsAt: session.session?.expiresAt ?? null,
       // An expired entry is still listed (measured 2026-11-29 on vta 0.87.2), so "listed" never means "live".
       entryStillListedWithItsPastExpiry: Boolean(shown) && shown.expiresAt === expiresAt,
     };
-    const after = evidence.memoryAfterExpiryOnThatSession;
-    const callsRefused = first.ok && after.get !== "ok" && after.put !== "ok";
-    const ok = evidence.grant === "ok" && before.put === "ok" && before.get === "ok" && callsRefused && evidence.signInAfterExpiry === "refused";
-    return put("expiry", ok ? PASS : FAIL, evidence, ok ? undefined : "§7.28 asks for both: the agent's next memory call refused, and its sign-in refused");
+    const ok = before.put.ok && before.get.ok && isRefusal(after.get) && isRefusal(after.put);
+    return put("expiry", ok ? PASS : FAIL, evidence, ok ? undefined : "§7.28: a temporary agent past its expiry is refused at its next memory call");
+  });
+
+  // ── expiry-sign-in ──────────────────────────────────────────────────────────────────────────────────────────
+  await attempt("expiry-sign-in", async () => {
+    if (!expired) return blocked("expiry-sign-in", "the expiry row left no expired agent");
+    const evidence = { expiresAt: expired.expiresAt, checkedAt: wireTime(ctx.now()), signInAfterExpiry: signInWord(await vta.trySignIn(expired.identity)) };
+    return put("expiry-sign-in", MEASURED, evidence, "step 7.28's words are about the agent's next memory call; a new sign-in is recorded and does not count toward the exit");
   });
 
   return rows;
