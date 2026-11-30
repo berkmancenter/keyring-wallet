@@ -217,9 +217,13 @@ function runCmd(c) {
       appendFileSync(logFile, d);
     });
     let timedOut = false;
+    const entry = { p, group: true };
     const timer = setTimeout(() => {
       timedOut = true;
-      signalChild({ p, group: true }, "SIGTERM");
+      signalChild(entry, "SIGTERM");
+      setTimeout(() => {
+        if (p.exitCode === null && p.signalCode === null) signalChild(entry, "SIGKILL");
+      }, KILL_AFTER_MS).unref();
     }, (c.timeoutMin ?? 30) * 60000);
     p.on("error", (e) => {
       clearTimeout(timer);
