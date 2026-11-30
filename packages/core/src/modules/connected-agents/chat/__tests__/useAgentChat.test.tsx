@@ -10,11 +10,19 @@ import React from 'react'
 import { memoryGenericRecords } from '../../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
 import { newEventId } from '../../../chat/eventId'
 import { ChatEventRecord } from '../../../chat/records/ChatEventRecord'
+import { setAgentConnectEnabled } from '../../agentConnectFlag'
+import { setAgentRoomsEnabled } from '../../agentRoomsFlag'
 import { AgentConnectionStore } from '../../store'
 import { agentRecord, FIXTURE_NOW } from '../../testing/fixtures'
 import type { AgentConnection } from '../../types'
 import type { CarrierResult } from '../carrier'
-import type { AgentChatListener, ControlListener, ControlReceipt, LiveAgentConnection } from '../control'
+import {
+  type AgentChatListener,
+  type ControlListener,
+  type ControlReceipt,
+  KEYRING_LINE_TAG,
+  type LiveAgentConnection,
+} from '../control'
 import { ENVELOPE_TYPE, type SignedEnvelope } from '../envelope'
 import {
   AGENT_CHAT_STOP_AFTER,
@@ -285,6 +293,69 @@ describe('the stop at 20 (§3.5)', () => {
     t.answerWith(() => ({ result: 'unreachable', reason: 'transport' }))
     for (let i = 0; i < AGENT_CHAT_STOP_AFTER; i++) await t.service.send(t.record.id, `m${i}`)
     expect(agentChatView(undefined, await t.stored(), { now: t.now(), versionMismatch: false }).unanswered).toBe(0)
+  })
+})
+
+describe("Keyring's own line in the chat (7.23): by Keyring, never the owner's, and only with the P1 switch on", () => {
+  /** A credential-removed line as AgentControl.keepLine stores it: sent, no delivery tag, tagged as Keyring's. */
+  const keyringLine = (at: number) =>
+    new ChatEventRecord({
+      connectionId: CONNECTION,
+      role: 'sent',
+      eventId: newEventId(),
+      eventType: 'message',
+      clientTs: new Date(at).toISOString(),
+      sentTime: new Date(at),
+      content: { format: 'text/plain', text: 'Keyring: "Degree" was revoked, so it has been removed.' },
+      tags: { [KEYRING_LINE_TAG]: 'credentialRemoved' },
+    })
+  const view = (events: ChatEventRecord[], now: number) =>
+    agentChatView(undefined, events, { now, versionMismatch: false })
+
+  afterEach(() => {
+    setAgentRoomsEnabled(false)
+    setAgentConnectEnabled(false)
+  })
+
+  it('with the switch on, the line reads as byKeyring with no delivery; the owner and the agent are unchanged', async () => {
+    setAgentConnectEnabled(true)
+    setAgentRoomsEnabled(true)
+    const t = await started(setup())
+    await t.service.send(t.record.id, 'hello')
+    t.advance(1000)
+    await t.fromAgent(reply())
+    const line = keyringLine(t.now() + 1000)
+    const { messages } = view([...(await t.stored()), line], t.now() + 2000)
+    const mine = messages?.find((m) => m.eventId === line.eventId)
+    expect(mine).toMatchObject({ role: 'sent', byKeyring: true, text: line.content?.text })
+    expect(mine).not.toHaveProperty('delivery')
+    // control: the owner's message keeps its delivery and is not Keyring's; the agent's reply is neither
+    const owner = messages?.find((m) => m.text === 'hello')
+    expect(owner).toMatchObject({ role: 'sent', delivery: 'sent' })
+    expect(owner).not.toHaveProperty('byKeyring')
+    expect(messages?.find((m) => m.role === 'received')).not.toHaveProperty('byKeyring')
+  })
+
+  it('with the switch off, the line is left out of the chat; CONTROL: everything else is as it was', async () => {
+    setAgentConnectEnabled(true)
+    setAgentRoomsEnabled(false)
+    const t = await started(setup())
+    await t.service.send(t.record.id, 'hello')
+    const line = keyringLine(t.now() + 1000)
+    const withLine = view([...(await t.stored()), line], t.now() + 2000)
+    const without = view(await t.stored(), t.now() + 2000)
+    expect(withLine.messages?.some((m) => m.eventId === line.eventId)).toBe(false)
+    expect(withLine.messages).toEqual(without.messages)
+  })
+
+  it("never counts toward the stop at 20, whatever the switch; CONTROL: the owner's own message does", async () => {
+    setAgentConnectEnabled(true)
+    setAgentRoomsEnabled(true)
+    const t = await started(setup())
+    const lines = Array.from({ length: AGENT_CHAT_STOP_AFTER }, (_, i) => keyringLine(t.now() + i))
+    expect(view(lines, t.now() + 100)).toMatchObject({ unanswered: 0, stopped: false })
+    await t.service.send(t.record.id, 'hello')
+    expect(view([...lines, ...(await t.stored())], t.now() + 100).unanswered).toBe(1)
   })
 })
 
