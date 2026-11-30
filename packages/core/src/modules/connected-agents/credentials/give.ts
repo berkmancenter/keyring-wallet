@@ -13,9 +13,10 @@
  * 3. **`act` read before**, by `deviceId` (`entryRead.ts`'s reader, called, not changed), and kept. An entry not
  *    listed, or listed past its expiry, is no connection to give to (`notActive`).
  * 4. **The credential's facts** (name, format, issuer, subject, validity, status) from the vault. A subject that is
- *    not a `did:key`, or that cannot be read, is `malformedRequest` ({@link givableSubject}, the rule the hooks use too)
- *    and nothing is presented. Then **present** with a fresh 16-byte nonce, `audience` the agent's DID, `claims` the ticked names and `purpose` the owner's text. The VTA makes
- *    the consent record itself (the brief's fact 1, ruling 3's interim): no consent call is sent.
+ *    not a `did:key`, or that cannot be read, is `malformedRequest` ({@link givableSubject}, the hooks' rule too), and
+ *    nothing is presented. Then **present** with a fresh 16-byte nonce, `audience` the agent's DID, `claims` the
+ *    ticked names and `purpose` the owner's text. The VTA makes the consent record itself (the brief's fact 1, ruling
+ *    3's interim): no consent call is sent.
  * 5. **Build** the envelope (K23-b); `tooLarge` is the refusal `tooLarge`, and nothing is written.
  * 6. **Put.** The key is read first. Absent: written with no `expectedVersion` (the brief's step 6). Present and
  *    Keyring's own (its digest is a local record's for that memory and key, or one a put of this intent may have
@@ -42,6 +43,9 @@
  * - A presentation `buildEnvelope` cannot read as its format (`EnvelopePresentationError`) is `formatUnsupported`, and
  *   a credential whose format the vault's answer does not show as one `present` serves is `formatUnsupported` before
  *   anything is presented.
+ * - The subject is checked after the format, as `givableCredential` does: a credential that fails both is
+ *   `formatUnsupported`. A Data Integrity credential with several subjects has one subject only when every one names
+ *   the same id; otherwise its subject is not read, and the give is `malformedRequest`.
  * - `put:versionConflict` (the item changed between the read and the write) is `keyTaken`; any other put or get
  *   refusal is `notBound` (the VTA would not let Keyring use that memory).
  * - An input with no claim, more than 64, or a purpose empty or over 256 characters (the present's own bounds) is

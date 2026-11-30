@@ -106,8 +106,8 @@ function useReloadOnGiven(refresh: () => Promise<void>): void {
  * Whether a credential can be given (ruling 1's interim (a), narrowed to what vta 0.87.2 presents, the brief's K23-0):
  * the vault holds it (`kept`), its format is one `present` serves, it is within its validity by the phone's clock, and
  * its subject is a `did:key`. The phone's own copy (`card`) is what it filed in the vault; undefined when the phone
- * filed no such credential. **The one place the rule lives**: a fixed VTI-45 (persona subjects) or ruling 1's answer
- * widens it here. Its subject check is the give's own, {@link givableSubject}.
+ * filed no such credential. **The one place the rule lives**: ruling 1's answer widens it here. Its subject check is
+ * the give's own, {@link givableSubject}, so a fixed VTI-45 (persona subjects) widens the row and the give together.
  */
 export function givableCredential(card: VaultCard | undefined, vault: CardVaultState, now: number): GivableCredential {
   if (!card || vault.state !== 'kept') return { givable: false, reason: 'notInVault' }
