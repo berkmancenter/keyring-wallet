@@ -33,6 +33,36 @@ Fixture sha256 (as formatted by the framework's prettier, 2-space JSON; the cont
 `a9-golden-3a1abb27.json` `93a40835…330090ec`, `a9-golden-1cb1ab7f0a.json` `1678924f…fc7e1656`, `lab-run1.json` `9b203f79…2be62c`, `lab-run2.json` `e44d45d5…3d58`. The lab captures name throwaway trycloudflare quick-tunnel hosts that no longer exist; nothing in
 them is a secret (the lab's DIDs and grants were made for the run and discarded with its stack).
 
+The parser is `parseGolden` in `scripts/vti-golden-drift.mjs` (a JavaScript port of the original Python; it rebuilds all
+three `a9-golden-*.json` fixtures from their goldens exactly, as parsed JSON).
+
+## The drift alarm
+
+`.github/workflows/vti-golden-drift.yml` runs `node scripts/vti-golden-drift.mjs` daily (22:41 UTC), on demand, and on
+pull requests touching these fixtures or the check. It fetches the A9 golden at VTI `main` and at the commit the fixture
+`c6Replay.test.ts` loads was built from (its `source`), and goes red when they differ (exit 1: the log and the run's
+summary show VTI main's head, the newest commit touching the golden, and a unified diff). A fetch that fails is exit 2,
+never a pass: rerun the job. Exit 3 means this fixture no longer rebuilds from the golden at its own `source`: it was
+edited by hand, or the parser changed; regenerate it as below.
+
+**When the drift alarm fires:**
+
+1. Read the diff and the commit(s) that changed the golden (the summary links the newest one; VTI's history for
+   `vta-service/tests/it/hcp_demo.transcript.golden.txt` has the rest), and note which HCP task and behaviour changed.
+2. Regenerate the fixture from VTI main with the same parser, then format it:
+   `node scripts/vti-golden-drift.mjs --write main` writes `a9-golden-<sha8>.json` here (the commit main resolved to);
+   then, from `packages/core`, `yarn prettier --write src/modules/connected-agents/hcp/__tests__/fixtures/c6-replay/`.
+   Add it beside the old one, as the fixtures above were.
+3. Point `c6Replay.test.ts` at the new file (`load('a9-golden-<sha8>.json')`; the check reads that line) and add an
+   entry above: the VTI commit, the golden's sha256, the commit that last changed it, and what changed.
+4. Rerun the replay and the HCP suites, from `packages/core`:
+   `yarn test src/modules/connected-agents/hcp src/screens/agents` (c6Replay, the HCP readers and stores, and the HCP
+   screens with `agentRoutes` and `hcpDemoScript`). Fix what the change breaks.
+5. Check the contract: if the change alters what Keyring sends or reads (a field, a type, a state, the order of a
+   step), compare it with VTI's HCP demo contract and the HCP spec and say so in the PR; a golden-only change (a
+   renumbered placeholder, a new field the readers ignore) needs only the replay to say it is read.
+6. Rerun `node scripts/vti-golden-drift.mjs`: exit 0 once the new fixture is the one the replay loads.
+
 What the replay found when first run against PR #1130 @ `563e61293`: `hcpPurposeLabel` did not recognise the
 registry's kebab-case `task-execution` purpose name, so every real read showed as "for another purpose" (fixed in
 `whatItSaw/labels.ts`). The demo VTA's `preferences` category is not an HCP 4.5 registered name and labels as
