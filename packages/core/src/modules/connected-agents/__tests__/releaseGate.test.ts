@@ -1251,7 +1251,7 @@ function exportedNames(file: SourceFile, byPath: Map<string, SourceFile>, seen: 
  * re-export (`export { a as b } from './x'`, carrying `name`), a star or namespace re-export (`export * from './x'`,
  * `export * as ns from './x'`), or an import at run time (`import('./x')`, `require('./x')`, `import x = require('./x')`).
  * Those last carry no `name`: the whole module is reached. `spec` is undefined when the path is computed, and `file`
- * when it is not relative or not in the tree.
+ * is when the path is not relative or not in the tree (a package's, read as an import of one is: not at all).
  */
 type Reach = {
   how: 're-exports' | 'imports at run time'
