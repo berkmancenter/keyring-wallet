@@ -80,6 +80,29 @@ describe('ConnectedAgents words', () => {
     expect(ownPluralForms({ Nothing_many: 'x' }, 'fr')).toEqual([])
   })
 
+  /**
+   * The plurals with a {{count}} that a fr or pt-BR `_many` lacks or that differs from the locale's own `_other` (whole
+   * millions are `many` there; without the key i18next falls back to the English line).
+   */
+  const missingMany = (strings: Strings) =>
+    Object.keys(EN)
+      .filter((key) => key.endsWith('_other') && placeholders(EN[key]).includes('{{count}}'))
+      .map((key) => key.slice(0, -6))
+      .filter((base) => strings[`${base}_many`] !== strings[`${base}_other`])
+
+  it('gives every count plural a _many in fr and pt-br, with the words of its _other', () => {
+    expect(missingMany(FR)).toEqual([])
+    expect(missingMany(PT)).toEqual([])
+  })
+
+  // control: the check finds a dropped _many, and one whose words differ from the _other.
+  it('control: finds a count plural without its _many, or with other words', () => {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { FailLocked_many: _dropped, ...withoutOne } = FR
+    expect(missingMany(withoutOne)).toEqual(['FailLocked'])
+    expect(missingMany({ ...PT, MemoryCount_many: PT.MemoryCount_one })).toEqual(['MemoryCount'])
+  })
+
   // The plan's §6 is the source: a string it quotes is settled, one it does not is a proposal (or a no-room cut of a
   // settled one). Derived, not kept by hand, so the list cannot drift from the plan in either direction.
   const PLAN = readFileSync(path.resolve(__dirname, '../../../../../../docs/plans/agent-connect-plan.md'), 'utf8')
