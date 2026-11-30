@@ -65,7 +65,7 @@ import type { AccessEntry, AgentAccessPort } from '../carriage'
 import { entryLive, readAgentEntry } from '../entryRead'
 import { statusOf } from '../status'
 import type { AgentConnection } from '../types'
-import { buildEnvelope, EnvelopePresentationError, readEnvelope, type EnvelopeFormat } from './envelope'
+import { base64UrlJson, buildEnvelope, EnvelopePresentationError, readEnvelope, type EnvelopeFormat } from './envelope'
 import { type GivenStore, type GiveIntent, type GiveIntentStore, valueDigest } from './givenStore'
 
 /** What the owner asked to give (the seam's `useGiveCredential().give` input). The biometric is the view's, before. */
@@ -404,12 +404,9 @@ function w3cName(credential: Record<string, unknown>, credentialId: string): str
 function sdJwtPayload(compact: string): Record<string, unknown> | undefined {
   const jwt = compact.split('~')[0].split('.')
   if (jwt.length !== 3 || !compact.includes('~')) return undefined
-  try {
-    const payload: unknown = JSON.parse(TypedArrayEncoder.toUtf8String(TypedArrayEncoder.fromBase64(jwt[1])))
-    return isObject(payload) ? payload : undefined
-  } catch {
-    return undefined
-  }
+  // Unpadded base64url, as a JWT writes it (Credo's `fromBase64` refuses a payload whose length is not a multiple of 3).
+  const payload = base64UrlJson(jwt[1])
+  return isObject(payload) ? payload : undefined
 }
 
 /**
