@@ -32,6 +32,7 @@ import { HcpPortsProvider, type HcpPorts } from '../../../modules/connected-agen
 import { HCP_MEMORY_CATEGORY } from '../../../modules/connected-agents/hcp/newMemory'
 import { HCP_GRANTS_REVOKE, HCP_ENTRIES_CREATE } from '../../../modules/connected-agents/hcp/types'
 import { HcpConnectionStore } from '../../../modules/connected-agents/hcp/store'
+import { hcpSubjectStore } from '../../../modules/connected-agents/hcp/subject'
 import { HCP_AUDIT_READ } from '../../../modules/connected-agents/hcp/whatItSaw/audit'
 import { whatItSawSchemas } from '../../../modules/connected-agents/hcp/whatItSaw/__tests__/fixtures/whatItSawSchemas'
 import {
@@ -67,6 +68,8 @@ jest.mock('react-native-permissions', () => ({
 
 const S = { ...hcpSchemas(), ...whatItSawSchemas() }
 const MANAGER = 'did:key:z6MkManagerOfThePhone'
+/** The person as the VTA names them to the Management Client: its pairwise subject.id, not the manager DID. */
+const SUBJECT = 'urn:vti:hcp:subject:9a8b7c6d5e4f30211203f4e5d6c7b8a99a8b7c6d5e4f30211203f4e5d6c7b8a9'
 const PROVIDER = 'did:web:vta.example'
 const NAME = 'Notes helper'
 const LINK = hcpConnectLink({ clientVid: CLIENT_VID, uuid: UUID })
@@ -83,6 +86,34 @@ const navigation = () => ({
 const screenProps = (nav: ReturnType<typeof navigation>, params?: object) =>
   ({ navigation: nav, route: { key: 'r', name: 'r', params } }) as unknown as { navigation: never; route: never }
 
+/** The Entry a tokenless create answers, as VTI's `entries::entry_json` builds it, with the VTA's subject. */
+function createdEntry(write: Record<string, unknown>, at: number) {
+  const provenance = (write.record as { provenance: Record<string, unknown> }).provenance
+  const client = { id: MANAGER, name: 'Management Client', operator: { id: MANAGER, name: 'Authorizing Principal' } }
+  return {
+    schema: write.schema,
+    id: 'urn:uuid:5e0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d',
+    type: ['ContextEntry'],
+    subject: { id: SUBJECT },
+    content: write.content,
+    assertion: write.assertion,
+    classification: write.classification,
+    record: {
+      status: 'active',
+      version: 1,
+      provenance: {
+        assertedBy: { id: SUBJECT, assurance: 'authenticated' },
+        assertedAt: provenance.assertedAt,
+        source: provenance.source,
+        submittedByClient: client,
+        authorizedUnder: MANAGER,
+        recordedByProvider: PROVIDER,
+        recordedAt: iso(at),
+      },
+    },
+  }
+}
+
 /** The person's VTA, as far as the demo reaches it: the consent request, the HCP tasks and the audit log. */
 function demoVta(clock: () => number) {
   let approvals: VtiApproval[] = [hcpApproval()]
@@ -94,7 +125,7 @@ function demoVta(clock: () => number) {
       eventType,
       timestamp: iso(at),
       participants: {
-        initiator: { role, id: role === 'context-client' ? CLIENT_VID : MANAGER },
+        initiator: { role, id: role === 'context-client' ? CLIENT_VID : SUBJECT },
         provider: { id: PROVIDER },
       },
       entryId: null,
@@ -127,7 +158,8 @@ function demoVta(clock: () => number) {
   const task = jest.fn(async (type: string, payload: Record<string, unknown>) => {
     expectValid(S[type].request, payload)
     let answer: Record<string, unknown>
-    if (type === HCP_ENTRIES_CREATE) answer = { entry: { id: 'urn:uuid:5e0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d' } }
+    // The whole Entry (VTI demo contract item 9), its subject the VTA's own whatever the create sent.
+    if (type === HCP_ENTRIES_CREATE) answer = { entry: createdEntry(payload, clock()) }
     else if (type === HCP_GRANTS_REVOKE) {
       event('grant.revoked', clock(), 'management-client')
       answer = {}
@@ -140,7 +172,7 @@ function demoVta(clock: () => number) {
         ),
       }
     else throw Object.assign(new Error('refused'), { name: 'VtiRefusal', code: 'notSupported' })
-    if (type !== HCP_ENTRIES_CREATE) expectValid(S[type].response, answer)
+    expectValid(S[type].response, answer)
     return answer
   })
   return { source, task, event }
@@ -171,6 +203,7 @@ describe('the HCP V0 demo script, on Keyring', () => {
       source: vta.source,
       lockout: { state: async () => ({ locked: false }), recordWrongNumber: async () => ({ locked: false }) },
       session: { getState: () => ({ managerDid: MANAGER }) },
+      subjects: hcpSubjectStore(agent, PROVIDER),
       clock: () => new Date(clock()),
     }
     const services = { reconcile: async () => undefined } as unknown as ConnectedAgentsServices
@@ -231,7 +264,8 @@ describe('the HCP V0 demo script, on Keyring', () => {
     expect(list2Nav.navigate).toHaveBeenCalledWith(Screens.HcpNewMemory, { id: CLIENT_VID, name: NAME })
     list2.unmount()
 
-    // 6. "I'm vegetarian": a person-declared general_preferences entry, tokenless, about the phone's manager DID.
+    // 6. "I'm vegetarian": a person-declared general_preferences entry, tokenless. Its subject is not the manager DID:
+    // the VTA sets the canonical one and answers it, and Keyring keeps it for the next create.
     const memoryNav = navigation()
     const memory = show(<HcpNewMemoryScreen {...screenProps(memoryNav, { id: CLIENT_VID, name: NAME })} />)
     fireEvent.changeText(memory.getByTestId(id('HcpNewMemoryField')), "I'm vegetarian")
@@ -243,7 +277,8 @@ describe('the HCP V0 demo script, on Keyring', () => {
     expect(created).toHaveLength(1)
     expect(JSON.stringify(created[0][1])).toContain("I'm vegetarian")
     expect(JSON.stringify(created[0][1])).toContain(HCP_MEMORY_CATEGORY)
-    expect(JSON.stringify(created[0][1])).toContain(MANAGER)
+    expect(JSON.stringify(created[0][1])).not.toContain(MANAGER)
+    expect(await ports.subjects?.get(MANAGER)).toBe(SUBJECT)
     expect(created[0][1]).not.toHaveProperty('accessToken')
     memory.unmount()
 
