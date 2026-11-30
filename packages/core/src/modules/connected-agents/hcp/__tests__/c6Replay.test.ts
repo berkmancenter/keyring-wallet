@@ -3,7 +3,8 @@
  * through Keyring's HCP readers.
  *
  * Sources (see fixtures/c6-replay/README.md):
- * - VTI A9 golden transcript, VTI main 1cb1ab7f0a (V0 complete, with #2905), vta-service/tests/it/hcp_demo.transcript.golden.txt
+ * - VTI A9 golden transcript, VTI main 3a1abb27 (V0 complete, with #2905, and #2935's attempts and lastUseUntil on
+ *   revocation.notified), vta-service/tests/it/hcp_demo.transcript.golden.txt
  *   (normalised by hcp_demo.rs; placeholders rehydrated here with the fixed values below);
  * - the 2026-11-29 lab run, openvti-starter lab driver (scripts/hcp-lab.ts) output hcp-lab-run{1,2}.json
  *   (image vta:hcp-684fc0b6 = VTI main 684fc0b6f + hcp; stand-in Management Client in Keyring's place).
@@ -64,7 +65,7 @@ type LabEntry = { at: string; from?: string; to?: string; type: string; notice?:
 
 const DIR = join(__dirname, 'fixtures', 'c6-replay')
 const load = (f: string) => JSON.parse(readFileSync(join(DIR, f), 'utf8'))
-const GOLDEN: Exchange[] = load('a9-golden-1cb1ab7f0a.json').exchanges
+const GOLDEN: Exchange[] = load('a9-golden-3a1abb27.json').exchanges
 const LAB: Record<string, { transcript: LabEntry[] }> = { run1: load('lab-run1.json'), run2: load('lab-run2.json') }
 
 // ---- Rehydrating the golden transcript's placeholders -------------------------------------------------------------
@@ -403,7 +404,11 @@ describe('C6 replay: Management Client responses (A9 golden, rehydrated)', () =>
       revokedAt,
       notice: { state: 'telling' },
     })
-    const { port } = capturedPort({ [HCP_AUDIT_READ]: goldenAudit() })
+    const audit = goldenAudit()
+    // VTI #2935 (main 3a1abb27): the delivered notice carries its attempts and lastUseUntil, which the poll ignores.
+    const notified = audit.events.find((e: { eventType: string }) => e.eventType === 'revocation.notified')
+    expect(notified.data).toMatchObject({ outcome: 'delivered', attempts: 1, lastUseUntil: expect.any(String) })
+    const { port } = capturedPort({ [HCP_AUDIT_READ]: audit })
     const out = await pollHcpNotice({ port, store, clock: () => new Date(T0 + 60_000) }, AGENT_DID_KEY)
     expect(out.connection?.notice).toEqual({ state: 'told', at: iso(T0 + 50_000) })
   })

@@ -2,6 +2,12 @@
 
 Real VTA output for the HCP V0 flow, replayed through Keyring's HCP readers by `../../c6Replay.test.ts`.
 
+- `a9-golden-3a1abb27.json`: the same, from the A9 golden at VTI main `3a1abb27` (`3a1abb27d4e9ef4f938a356501f67523b5b6f533`;
+  file sha256 `68160e2f563e1ecf96d742aa8414027a6aba3c5b1eb1dcc48309b17fe9192f5c`, last changed in `150892bedd`, #2935),
+  parsed by the same parser. It replaces `a9-golden-1cb1ab7f0a.json` in the replay. The only change is #2935's: the
+  delivered `revocation.notified` row's `data` gains `attempts` and `lastUseUntil`, which the notice poll ignores
+  (the replay checks they are there). #2939 (binding before status) does not change the golden. The parse was checked
+  by re-parsing the 1cb1ab7f0a golden into its fixture, byte for byte after the framework's prettier.
 - `a9-golden-1cb1ab7f0a.json`: every exchange of VTI's A9 golden transcript,
   `vta-service/tests/it/hcp_demo.transcript.golden.txt` at VTI main `1cb1ab7f0a` (all V0 tasks, with #2905 and #2906;
   file sha256 `f6ccca6386d48ae5ffa02e640c5a3a9a7e8b9401929531fc3654bf9f8ac67e37`, last changed in `d1b974e73`, #2905),
@@ -24,7 +30,7 @@ Real VTA output for the HCP V0 flow, replayed through Keyring's HCP readers by `
   `task-consent/request` document (the stand-in recorded only its rendered text).
 
 Fixture sha256 (as formatted by the framework's prettier, 2-space JSON; the content is unchanged by the formatting):
-`a9-golden-1cb1ab7f0a.json` `1678924f…fc7e1656`, `lab-run1.json` `9b203f79…2be62c`, `lab-run2.json` `e44d45d5…3d58`. The lab captures name throwaway trycloudflare quick-tunnel hosts that no longer exist; nothing in
+`a9-golden-3a1abb27.json` `93a40835…330090ec`, `a9-golden-1cb1ab7f0a.json` `1678924f…fc7e1656`, `lab-run1.json` `9b203f79…2be62c`, `lab-run2.json` `e44d45d5…3d58`. The lab captures name throwaway trycloudflare quick-tunnel hosts that no longer exist; nothing in
 them is a secret (the lab's DIDs and grants were made for the run and discarded with its stack).
 
 What the replay found when first run against PR #1130 @ `563e61293`: `hcpPurposeLabel` did not recognise the
