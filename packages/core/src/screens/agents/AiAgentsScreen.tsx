@@ -9,8 +9,8 @@
  *
  * With HCP on (`isHcpEnabled()`, read once when the screen mounts), this screen draws the HCP list instead
  * (`HcpAgentListView` over `useHcpConnections()`; backlog 2 R1, "Decided here"; backlog 4 part 5): its Connect opens the
- * scanner, and the link read goes to `HcpConnect`; a tap on a card opens `HcpAgentDetails`. One screen never shows both lists or two Connect buttons. With HCP
- * off the base list is drawn exactly as before, and no HCP hook is called.
+ * scanner, and the link read goes to `HcpConnect`; a tap on a card opens `HcpAgentDetails`. One screen never shows
+ * both lists or two Connect buttons. With HCP off the base list is drawn exactly as before, and no HCP hook is called.
  */
 import type { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
