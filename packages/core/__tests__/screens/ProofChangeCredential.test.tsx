@@ -294,10 +294,11 @@ describe('ProofChangeCredential Screen', () => {
         getCredentialsForRequest: jest.Mock
       }
       proofs.getFormatData.mockResolvedValue(testProofFormatData)
-      // The credentials arrive 300 ms late, as a loaded CI runner can make them: the flake this guards against.
-      proofs.getCredentialsForRequest.mockImplementationOnce(
-        () => new Promise((resolve) => setTimeout(() => resolve(testRetrievedCredentials2), 300))
-      )
+      // The credentials arrive 300 ms late, as a loaded CI runner can make them: the flake this guards against. The
+      // screen asks twice (retrieveCredentialsForProof's Promise.all), so both calls are set here: the test must not
+      // lean on what an earlier test left (clearAllMocks keeps implementations).
+      const slow = () => new Promise((resolve) => setTimeout(() => resolve(testRetrievedCredentials2), 300))
+      proofs.getCredentialsForRequest.mockImplementationOnce(slow).mockImplementationOnce(slow)
 
       const navigation = useNavigation()
       const onCredChange = jest.fn()
@@ -325,6 +326,7 @@ describe('ProofChangeCredential Screen', () => {
       fireEvent(firstCred, 'press')
       expect(navigation.goBack).toBeCalledTimes(1)
       expect(onCredChange).toBeCalledTimes(1)
+      expect(proofs.getCredentialsForRequest).toHaveBeenCalledTimes(2)
     })
   })
 })
