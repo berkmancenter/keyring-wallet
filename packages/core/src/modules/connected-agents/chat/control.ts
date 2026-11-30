@@ -535,12 +535,13 @@ export class AgentControl {
 
   /**
    * `keyring/agent/room-offer/1.1` (P1 rooms; fb-P1b; 1.1 adds `roomName`, WO-67), one per room. A `roomName` that
-   * is absent, empty or only white space is not sent: the payload then has no `roomName` key. An offer for room A is never replaced by one for
-   * room B: each is its own intent (agent, type and room), written before the send and kept until the carrier takes
-   * it, then sent again by {@link resendPending}. It keeps its first envelope `id` while it offers the same room the
-   * same way, and every send of it, first or again, is stamped by the state rule (at least one second after the last
-   * room offer sent to that agent), so a resent offer is newer than the last one the agent applied. A refusal settles
-   * the intent, as for every type, and is returned: the room row records it (fb-P1c). Unreachable keeps it.
+   * is absent, empty or only white space is not sent: the payload then has no `roomName` key. An offer for room A is
+   * never replaced by one for room B: each is its own intent (agent, type and room), written before the send and kept
+   * until the carrier takes it, then sent again by {@link resendPending}. It keeps its first envelope `id` while it
+   * offers the same room the same way, and every send of it, first or again, is stamped by the state rule (at least
+   * one second after the last room offer sent to that agent), so a resent offer is newer than the last one the agent
+   * applied. A refusal settles the intent, as for every type, and is returned: the room row records it (fb-P1c).
+   * Unreachable keeps it.
    */
   public async sendRoomOffer(id: string, given: RoomOffer): Promise<ControlSendResult | ControlSendSkipped> {
     const offer = withKnownRoomName(given)

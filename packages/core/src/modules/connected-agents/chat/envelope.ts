@@ -154,8 +154,8 @@ export function newEnvelopeId(): string {
 
 /**
  * An envelope at its type's version (the payload's `version` is the type's: `1.1` for `room-offer/1.1`, `1.0` for the
- * others), ready to sign. A resend passes the first send's `id`, so the receiver sees one
- * document however often it arrives.
+ * others), ready to sign. A resend passes the first send's `id`, so the receiver sees one document however often it
+ * arrives.
  */
 export function buildEnvelope(input: {
   type: EnvelopeType
