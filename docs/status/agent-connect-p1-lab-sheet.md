@@ -11,13 +11,16 @@ the merged pull requests whose code the row exercises.
 - **PR states updated:** 2026-11-30, against `feat/agent-connect` at `573873ed3`. Only pull request states and the
   "Missing" lines changed; every row is still "Not run" and the claims are unchanged. A pull request that merged
   after `751580918` is marked merged where it is named, and is not added to "Merged".
+- **PR states updated again:** 2026-11-30, against `feat/agent-connect` at `bdf797191` (the merge of #1204), under
+  the same rule, for #1204, #1223 (`rooms-setup.sh`) and the 7.23 parts.
 - **Status:** nothing run yet. Every row is "Not run". No result in this file is a measurement.
 - **Who runs it:** the test lane (the lab owner), the owner of step 7.17 (§7.0, "Lanes and owners").
 - **What it needs from Keyring's lab lane:** the VTA builds, the mediator, the community and its rooms, the parties
   and the switches in "Lab setup" below.
 - **The plugin** is the fork `albertoleon7794/vta-agent-memory`, branch `integration/agent-connect` (D45). On
-  2026-11-30 its pull request list shows 29 pull requests (#1 to #29), all merged, none open. Which of them carry the
-  plugin lane's P1 parts, RM1 to RM6 (backlog 3's brief, Section C), this sheet does not record.
+  2026-11-30 its pull request list shows 35 pull requests (#1 to #35): 34 merged, #33 closed unmerged, none open.
+  Which of them carry the plugin lane's P1 parts, RM1 to RM6 (backlog 3's brief, Section C), this sheet does not
+  record.
 - **Room capabilities (Rule A):** an agent is given `room-present` only, never `room-open` (backlog 3's Section A
   ruling 1, Rule A, as `addToRoom.ts` in #1199, the re-created #1167, builds it: the add's write and read-back refuse
   any room capability but `room-present`, and only an `open` room is offered, `tierNotSupported` otherwise). So an
@@ -69,8 +72,17 @@ A row whose proof is jest or plugin CI is listed too, marked as a CI row, so the
   - a room with the setting `notAllowed`;
   - a room with the setting not stated.
 - The setting is the room-record member `agents` (`allowed` or `notAllowed`), the interim of §3.8 and backlog 3's
-  ruling B11. It is not in VTI (§10 item 6, VTI-Q31). **No script in this repository creates a room at a named tier
-  or writes the `agents` member.** The lab lane creates them and records the commands in the run's companion.
+  ruling B11. It is not in VTI (§10 item 6, VTI-Q31). `scripts/openvtc/local-vti-stack/rooms-setup.sh` (#1223,
+  merged since `751580918`) creates the five rooms at their tiers. It runs after `up.sh` and `community-setup.sh` and
+  writes `$STACK_DIR/rooms.json`. Its header declares two fixture deviations:
+  1. The private room needs a `rooms` policy that allows one, so the script uploads and activates
+     `rooms-lab-policy.rego` (the default with `private` allowed), which stays active.
+  2. **It does not write the `agents` member**, since no VTI record carries one. It records the setting in
+     `rooms.json`, as a tag only administrators see and as a line in the room's description. Keyring reads none of
+     these.
+
+  Offering the members places in the rooms, and their acceptance, are still the lab lane's steps. The lab lane
+  records them, and its run of the script, in the run's companion.
 
 **Parties.**
 
@@ -104,7 +116,7 @@ plugin's CI). "Blocked" names the first thing missing.
 
 | Row | Claim | Kind | Can it run today? | Status |
 |---|---|---|---|---|
-| L1 | Add from the "+" and room info; the community setting; `open` rooms only | Lab | Blocked: wiring (#1204, open), plugin | Not run |
+| L1 | Add from the "+" and room info; the community setting; `open` rooms only | Lab | Blocked: plugin; every room reads "not stated" | Not run |
 | L2 | The entry after an add; the memory notice; two agents | Lab, CI | Blocked: plugin | Not run |
 | L3 | An `aiAgent` entry is refused `act` and `open`, can `present` | Lab | Blocked: plugin | Not run |
 | L4 | Read and write `open`; `attributed` and `private` refused | Lab | Blocked: plugin RM1, RM2 | Not run |
@@ -113,16 +125,16 @@ plugin's CI). "Blocked" names the first thing missing.
 | L7 | Another member's mention gets the fixed reply | Lab, plugin CI | Blocked: plugin RM4, ruling B2 | Not run |
 | L8 | "Answers other people" On: the hook | Lab, plugin CI | Blocked: plugin RM5, ruling | Not run |
 | L9 | The plugin's gate, [P0 and P1] | Plugin CI | Blocked: RM3 | Not run |
-| L10 | Member list and identity sheet, two parties | Lab | Blocked: wiring (#1204, open), RM6 | Not run |
+| L10 | Member list and identity sheet, two parties | Lab | Blocked: RM6 | Not run |
 | L11 | The Agents section without the community list | CI | Part: views green, hook in #1199 (merged) | Not run |
 | L12 | The agent sheet's owner from the VDC | CI | Part: views green, hook in #1199 (merged) | Not run |
 | L13 | Revoke in a room: the next request refused, the tail named | Lab, CI | Blocked: L4 | Not run |
 | L14 | The 4-hour tail, measured | Lab | Blocked: L4 | Not run |
 | L15 | Delete memory | Lab, CI | Part: see the row | Not run |
-| L16 | A credential given to an agent's memory (7.23) | Lab, CI | Blocked: 7.23 at its brief, no code; no givable credential until the brief's ruling 1 is answered (VTI-45 fixed upstream, or option (b)) | Not run |
+| L16 | A credential given to an agent's memory (7.23) | Lab, CI | Blocked: 7.23's parts open (K23-b merged); no givable credential until the brief's ruling 1 is answered (VTI-45 fixed upstream, or option (b)) | Not run |
 | L17 | A second agent host passes the suite (7.24) | Lab, plugin CI | Blocked: 7.24 not started | Not run |
 | L18 | fr and pt-br fixed reply read by native readers | By hand | Blocked: readers | Not done |
-| L19 | The P1 screens walked and screenshotted | Lab | Blocked: wiring (#1204, open) | Not run |
+| L19 | The P1 screens walked and screenshotted | Lab | Blocked: P1 states in the walk script | Not run |
 | L20 | HCP: onward sharing elected at a room add | Lab | Blocked: C11, V1 | Not run |
 | L21 | HCP: a share reported and in "What my agent saw" | Lab | Blocked: B8, V1 | Not run |
 | L22 | HCP: "Answers on" applied by the plugin | Lab | Blocked: B8 | Not run |
@@ -158,10 +170,15 @@ Each row has the same fields. "Merged" lists only pull requests merged into `fea
   (T1, room info's agents section and the add sheets, as views), #1166 (T2, the "+" sheet and mention insert, as
   views), #1149 (the chat carrier and `K_c`, fb-P1a), #1152 (the control messages), #1155 (fb-P1b, the room offer),
   #1159 (the agent chat mounted).
-- **Missing:** the container wiring of T1 and T2 into `RoomInfo.tsx` and `Room.tsx` (#1204, open: #1133 and #1166
-  are views only, and on the tip `Room.tsx` passes no `moreSheet`); plugin RM1, the room offer. Merged since
-  `751580918`: fb-P1c, the add logic and `grantAgentAccess` (#1199, the re-created #1167), its key-scope seam
-  (#1174), B3-Z (#1177), and the plugin's pairing and chat (fork #1, #3, #4, #6, #7, #10, #11).
+- **What the run will see of the community setting:** Keyring's `communitySetting` port
+  (`connected-agents/services.ts`) answers "not stated" for every room today, and `rooms-setup.sh` keeps the setting
+  only where Keyring does not read it (its deviation 2, above). So every room reads as not stated, the `allowed` rooms
+  included: "This room's owner hasn't said that agents are allowed.", with the add disabled.
+- **Missing:** plugin RM1, the room offer; a setting Keyring reads (where a community states it is still open, backlog 3's
+  question B11). Merged since `751580918`: the container wiring of T1 and T2 into `RoomInfo.tsx` and `Room.tsx`
+  (#1204); fb-P1c, the add logic and `grantAgentAccess` (#1199, the re-created #1167), its key-scope seam (#1174),
+  B3-Z (#1177), and the plugin's pairing and chat (fork #1, #3, #4, #6, #7, #10, #11); the lab's rooms
+  (`rooms-setup.sh`, #1223).
 - **Status:** Not run.
 
 ### L2. The entry after an add, the memory notice, and two agents in rooms of one persona
@@ -258,8 +275,8 @@ Each row has the same fields. "Merged" lists only pull requests merged into `fea
   agent answered each post, with times; screenshot beside `31-room-mention.png`.
 - **Merged:** #1033 (step 7.2, `handle.ts` and `vectors/handle.json`), #1166 (T2, the mention insert, as a view),
   #1123. CI part: the handle vectors test.
-- **Missing:** the wiring into `Room.tsx` (#1204, open); plugin RM3, the match. Merged since `751580918`: fb-P1d,
-  mention writing and `useRoomMentionables` (#1199, the re-created #1167).
+- **Missing:** plugin RM3, the match. Merged since `751580918`: fb-P1d, mention writing and `useRoomMentionables`
+  (#1199, the re-created #1167); the wiring into `Room.tsx` (#1204).
 - **Status:** Not run.
 
 ### L7. Another member's mention, "Answers other people" off: the fixed reply
@@ -325,9 +342,9 @@ Each row has the same fields. "Merged" lists only pull requests merged into `fea
   record and that no `delegation` member was sent.
 - **Merged:** #1165 (T4, the Agents section and agent identity, as views), #1169 (fb-P1f, reading a delegation
   record).
-- **Missing:** the wiring into `RoomMembersTab.tsx` and `RoomIdentitySheet.tsx` (#1204, open); plugin RM6, the
-  profile record. Merged since `751580918`: fb-P1d's `useMemberListAgents` and `useAgentIdentity` (#1199, the
-  re-created #1167).
+- **Missing:** plugin RM6, the profile record. Merged since `751580918`: fb-P1d's `useMemberListAgents` and
+  `useAgentIdentity` (#1199, the re-created #1167); the wiring into `RoomMembersTab.tsx` and `RoomIdentitySheet.tsx`
+  (#1204).
 - **Status:** Not run.
 
 ### L11. The Agents section without the community's list (CI)
@@ -429,9 +446,12 @@ Each row has the same fields. "Merged" lists only pull requests merged into `fea
   `41-credential-give.png` to `47-revoked-credential-chat.png` (kit `24-give-credential.svg` to
   `26-credential-in-memory.svg`, words only, D41).
 - **Merged:** none.
-- **Missing:** ruling 1's answer (VTI-45 fixed upstream, or option (b)); every part of the brief (K23-a to K23-f,
-  U23-0 to U23-c, C23-a) and K23-0's PR with its recordings; K23-0's "Still to measure" cases: (r) (the consent
-  record), (s)'s SD-JWT-VC present, and (t) on a community card after VTI-45 is fixed.
+- **Missing:** ruling 1's answer (VTI-45 fixed upstream, or option (b)); the brief's parts still open: K23-a
+  (#1208), K23-c (#1215), K23-d (#1222), K23-e (#1224), K23-f (#1228), K23-c-S (#1236), U23-0 to U23-c (#1183), and
+  C23-a (the plugin's, with no pull request on the fork); K23-0's cases not yet measured: (s)'s SD-JWT-VC present, (t)
+  on a community card after VTI-45 is fixed, and `notPresentable`. Merged since `751580918`: K23-b, the credential
+  envelope (#1186), and K23-0's record in the rung (#1209), which records (r) on the `did:key` control (the consent
+  record is made, and is not listable).
 - **Status:** Not run.
 
 ### L17. A second agent host passes the conformance suite (step 7.24)
@@ -473,8 +493,8 @@ Each row has the same fields. "Merged" lists only pull requests merged into `fea
   difference with a disposition: fixed, mockup updated, or accepted.
 - **Merged:** #1081 and #1094 (the screen catalogue), #1145 (the 7.11 walk, written and not yet run; P0 states), #1133,
   #1137, #1165, #1166 (the P1 views and their catalogue states).
-- **Missing:** the wiring of the P1 views (#1204, open), as L1 and L10; P1 states in the walk script. Merged since
-  `751580918`: B3-Z (#1177). #1164 (merged) reports 7.11's first walks: two of six reached, three app defects.
+- **Missing:** P1 states in the walk script. Merged since `751580918`: B3-Z (#1177); the wiring of the P1 views
+  (#1204), as in L1 and L10. #1164 (merged) reports 7.11's first walks: two of six reached, three app defects.
 - **Status:** Not run.
 
 ### L20 to L25. The HCP rows (§7.17 "HCP rows"; §7.29; Overview row [P1 HCP])
@@ -514,20 +534,23 @@ live action by us before that.
 ## What blocks the exit today
 
 1. **The P0 exit has not run** (§7.12). P1 builds on it. The 7.11 walk is in progress (its first walks, #1164, merged).
-2. **The plugin's P1 parts.** The fork's 29 pull requests have merged; this sheet does not record which of them carry
-   RM1 to RM6. Every lab row needs a paired agent.
+2. **The plugin's P1 parts.** Of the fork's 35 pull requests, 34 have merged and #33 was closed. This sheet does not
+   record which of them carry RM1 to RM6. Every lab row needs a paired agent.
 3. **Keyring's P1 rooms logic:** fb-P1c to fb-P1h (#1199, the re-created #1167) and the key-scope seam it needs
    (#1174) have merged since `751580918`.
-4. **The P1 views are unreachable.** T1 to T4 (#1133, #1166, #1137, #1165) are views only; their container wiring is
-   #1204, open.
+4. **The P1 views' wiring:** T1 to T4 (#1133, #1166, #1137, #1165) are views only. Their container wiring, #1204,
+   has merged since `751580918`.
 5. **The P1 switch:** B3-Z, its Developer row, is #1177, merged since `751580918`.
 6. **Rulings:** backlog 3's B2 (how the owner hears of a mention; holds T5 and RM4's report) and Section C ruling 3
    (shipping "Answers other people" On with the hook alone; holds RM5).
-7. **Steps not started:** 7.23 (L16; its brief is written, no code, and nothing is givable until its ruling 1 is
-   answered, VTI-45) and 7.24 (L17), and the measurements 0.1(m), (n), (g) and the room part of (e). 0.1(r) and (s)
-   ran with K23-0 on 2026-11-28 and are only partly answered (the brief's "Still to measure").
-8. **Lab gaps:** no script creates rooms at a named tier or writes the `agents` member; the community stack's mediator
-   is not the mailbox configuration; #1168 (https hosts for a phone's build) is merged.
+7. **Steps not done:** 7.23 (L16: K23-b (#1186) and K23-0's record (#1209) have merged; K23-a, c to f and K23-c-S
+   (#1208, #1215, #1222, #1224, #1228, #1236) and U23 (#1183) are open; nothing is givable until its ruling 1 is
+   answered, VTI-45), 7.24 (L17, not started), and the measurements 0.1(m), (n), (g) and the room part of (e).
+   0.1(r) and (s) ran with K23-0 on 2026-11-28 and are only partly answered (the brief's "Still to measure").
+8. **Lab gaps:** `rooms-setup.sh` (#1223, merged) creates the rooms at their tiers, with two declared deviations: a
+   lab `rooms` policy that allows `private`, and the `agents` setting kept in `rooms.json`, a tag and the description
+   rather than the room record. Keyring's `communitySetting` reads "not stated" for every room. The community stack's
+   mediator is not the mailbox configuration; #1168 (https hosts for a phone's build) is merged.
 9. **Upstream, by design not blocking:** layer 2 of the identity sheet for another party's agent waits on VTI-Q38
    (L10 runs on the fallback); mention enforcement is VTI's (§10 item 3).
 10. **The release gate:** the fr and pt-br readers (L18).
