@@ -41,7 +41,7 @@ Test build on the emulator.
 | leg | `companion` | the dated run companion in the run directory (`LAB_COMPANION_DIR` to write it beside the plan), written from the walk's rows (below) |
 | down | `emulator-down`, `vta-down`, `mediator-down` | always, in reverse, even after a failure or a stop (only `LAB_KEEP=1` on a run that was not stopped skips them) |
 
-A run writes `run.json` (the target, every step's outcome: `ok`, `skipped: <why>` or `failed: <why>`) and `lab.log`
+A run writes `run.json` (the target, on a farm target what the run left on the runner, every step's outcome: `ok`, `skipped: <why>` or `failed: <why>`) and `lab.log`
 (every command and its output) to `<LAB_HOME>/runs/<UTC time>/`. It exits 0 only when no step failed.
 
 This is the local target's order. A farm target changes it as "The target" says.
@@ -64,7 +64,7 @@ Where the walk runs is **one setting in [`lab.config.json`](./lab.config.json), 
       "vtaDid": "did:webvh:<the runner's VTA DID>",
       "communityDid": "did:webvh:<community C's VTC DID>",
       "communityUrl": "https://<community C's VTC host>",
-      "writesApproved": "<who approved this run's writes on the runner, and when>"
+      "writesApproved": "<who approved the writes on the runner, and when: YYYY-MM-DD>"
     }
   }
 }
@@ -75,9 +75,36 @@ refuses to start (the `config` check, before anything runs, DRY=1 included). The
 Farm runner identities stay out of the repo (`e2e/gate/README.md`, "What stays out of the repo"), so the entry is
 added in the checkout that runs it and not committed.
 
-**A farm run needs the approval of Keyring's plan owner first.** It writes on the runner: the grant for the phone's
-link key (made by the runner's operator) and the agent's entry the phone makes at Approve. Get the plan owner's approval
-of those writes before the run, and record it in the runner's `writesApproved`: a runner entry without it is refused.
+**A runner entry is held to the Farm's runners**, at the same check. It is refused when:
+
+- the runner is a person's own agent (`alice`, `alberto3`, `alberto-push-vta-2`, `farm`: the same refused set as
+  `e2e/lib/aclCleanup.js` and the gate's `CI_REFUSED_SLUGS`), by its name, or by a host label (any dot-separated part,
+  in any case) in its `vtaUrl`, `vtaDid`, `communityUrl` or `communityDid`;
+- `vtaDid` does not name `vtaUrl`'s host, or `communityDid` does not name `communityUrl`'s host (a `did:web` or
+  `did:webvh` on that host; any other DID names no host);
+- any host in those four fields is not a Farm host (`farm.hosts`), or is the live shared stack's
+  (`keyring-vti-*.ngrok.app`).
+
+**A farm run needs the approval of Keyring's plan owner first, for each run.** It writes on the runner: the grant for
+the phone's link key (made by the runner's operator) and the agent's entry the phone makes at Approve. Two things say
+so, and a run refuses without either:
+
+- the record, in the file: the runner's `writesApproved` names who approved those writes and the date (YYYY-MM-DD);
+- the yes for this run: `LAB_FARM_RUN=<runner>`, set on the command line of the one run the plan owner said yes to,
+  and equal to the target's runner. It never picks the target (that is the file's alone); it can only let a run that
+  the file already targets go ahead. Without it, or naming another runner, the `config` check refuses before anything
+  runs. `DRY=1` needs no yes: it prints that a run would refuse without it. `run.mjs down` needs none either.
+
+```sh
+LAB_FARM_RUN=<runner> node e2e/lab-agent-connect/run.mjs
+```
+
+**What a farm run leaves on the runner.** The run removes nothing there: the runner's administration is its
+operator's, and the run never runs a Farm tool. After the run the runner still holds the grant for the phone's link
+key, the phone's link, and the agent's entry made at Approve. **The runner's operator removes them**, under the same
+approval, once the run's results are recorded. `run.json` names them under `target.runnerWrites`: `phoneLinkKey` (the
+phone's temporary key, from `grant/temp-did.txt`) and `agentDid` (the paired agent, from `pair-result.json`), each null
+when the run stopped before making it. Get the first real farm run's removal agreed with the operator before it.
 
 On a farm target the run:
 
@@ -96,7 +123,8 @@ On a farm target the run:
    or AVD, and **still takes its one-heavy-run lock**, the same as the local target;
 5. **still keeps the hard line**: nothing skips or pre-fills the pairing number or skips the biometric.
 
-`DRY=1` prints the chosen target and every step, and contacts nothing, the runner included.
+`DRY=1` prints the chosen target and every step, and contacts nothing, the runner included. Without `LAB_FARM_RUN` it
+also prints that a run would refuse.
 
 `run.mjs down` stops what the current target starts: on a farm target, only the emulator. After a `LAB_KEEP=1` run on
 the local target, run `down` before switching the target to a farm runner.
