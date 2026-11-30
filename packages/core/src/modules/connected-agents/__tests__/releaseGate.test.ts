@@ -989,3 +989,645 @@ describe("the release gate's room conditions (backlog 3, fb-P1h)", () => {
     })
   })
 })
+
+// ---- 7.23's credential conditions (docs/briefs/2026-11-29-agent-connect-7.23.md, K23-f) -------------------------
+//
+// Additive: the conditions above stay as written. Both apply always, switch or not: 7.23's rule is that no part of it
+// writes the agent's `act`, and §3.15 and §6 keep the words out of its copy whatever builds carry it.
+
+const CREDENTIALS_DIR = `${join('connected-agents', 'credentials')}${sep}`
+const inCredentials = (path: string) => path.includes(CREDENTIALS_DIR) && !isTest(path)
+
+/**
+ * An `acl/` task named in live code: its URI or path (`'https://trusttasks.org/spec/acl/list/0.4'`, `` `acl/${verb}` ``),
+ * or its client constant or version family (`VTA_TASK.aclGrant03`, `versions.ask('aclRevoke', …)`). Any verb, reads
+ * included: a file under `credentials/` names none, and reads the agent's entry through `entryRead.ts`'s reader.
+ */
+const ACL_TASK_NAMED = /\bacl\/(?:[a-z][\w-]*|\$\{[^}]*\})|\bacl[A-Z]\w*/
+/** What writes the agent's entry (`act`, its keys or its expiry): an `acl/` write by URI, path or client name. */
+const ACL_WRITE_NAMED = /\bacl\/(?:grant|revoke|update|swap-key)(?![\w-])|\bacl(?:Grant|Revoke|Update|SwapKey)\w*/
+
+/** The name a function-like node is called by: a declaration, a method, or a function bound to a name or a key. */
+function functionName(node: ts.Node): string | undefined {
+  const named = (n: ts.Node | undefined) =>
+    n && (ts.isIdentifier(n) || ts.isStringLiteral(n) || ts.isPrivateIdentifier(n)) ? n.text : undefined
+  if (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) return named(node.name)
+  if (
+    (ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node) || ts.isPropertyDeclaration(node)) &&
+    node.initializer &&
+    (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))
+  )
+    return named(node.name)
+  return undefined
+}
+
+/** A module-scope `const`/`let` that is not a function, or a module-scope class: what an import can name besides one. */
+function containerName(node: ts.Node): string | undefined {
+  if (
+    ts.isVariableDeclaration(node) &&
+    ts.isIdentifier(node.name) &&
+    ts.isVariableDeclarationList(node.parent) &&
+    ts.isVariableStatement(node.parent.parent) &&
+    ts.isSourceFile(node.parent.parent.parent)
+  )
+    return node.name.text
+  if (ts.isClassDeclaration(node) && node.name && ts.isSourceFile(node.parent)) return node.name.text
+  return undefined
+}
+
+/**
+ * A named piece of a file: a function (`fn`), or a module-scope value or class. `code` is its own live code (comments
+ * blanked, strings kept), less the named pieces declared inside it, which are `nested` and read on their own; a
+ * nameless callback's code and calls are its encloser's. `calls` are the plain calls it makes (`f(…)`), `methodCalls`
+ * the calls on a receiver (`a.b.f(…)`, read as `f`).
+ */
+type Entity = {
+  name: string
+  fn: boolean
+  code: string
+  calls: Set<string>
+  methodCalls: Set<string>
+  nested: Entity[]
+}
+
+const parse = (file: SourceFile) =>
+  ts.createSourceFile(
+    file.path,
+    file.text,
+    ts.ScriptTarget.Latest,
+    true,
+    /\.[jt]sx$/.test(file.path) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  )
+
+/** Record a call on whichever set it belongs in: a plain call by its name, a call on a receiver by its member. */
+function noteCall(node: ts.Node, calls: Set<string>, methodCalls: Set<string>): void {
+  if (!ts.isCallExpression(node)) return
+  const callee = node.expression
+  if (ts.isIdentifier(callee)) calls.add(callee.text)
+  else if (ts.isPropertyAccessExpression(callee)) methodCalls.add(callee.name.text)
+}
+
+/** Every named piece of a file, at any depth (see {@link Entity}). */
+function entitiesOf(file: SourceFile): Entity[] {
+  const source = parse(file)
+  const live = blanked(file.path, file.text, false)
+  const all: Entity[] = []
+  type Frame = { entity: Entity; cut: [number, number][] }
+  const visit = (node: ts.Node, owner: Frame | undefined): void => {
+    const fnName = functionName(node)
+    const name = fnName ?? containerName(node)
+    if (name !== undefined) {
+      const entity: Entity = {
+        name,
+        fn: fnName !== undefined,
+        code: '',
+        calls: new Set(),
+        methodCalls: new Set(),
+        nested: [],
+      }
+      const start = node.getStart(source)
+      if (owner) {
+        owner.entity.nested.push(entity)
+        owner.cut.push([start, node.end])
+      }
+      const frame: Frame = { entity, cut: [] }
+      ts.forEachChild(node, (child) => visit(child, frame))
+      const parts: string[] = []
+      let at = start
+      for (const [from, to] of frame.cut) {
+        parts.push(live.slice(at, from))
+        at = to
+      }
+      parts.push(live.slice(at, node.end))
+      entity.code = parts.join(' ')
+      all.push(entity)
+      return
+    }
+    if (owner) noteCall(node, owner.entity.calls, owner.entity.methodCalls)
+    ts.forEachChild(node, (child) => visit(child, owner))
+  }
+  visit(source, undefined)
+  return all
+}
+
+/** Every call a whole file makes, module scope included, split as {@link Entity}'s are. */
+function callsOf(file: SourceFile): { calls: Set<string>; methodCalls: Set<string> } {
+  const calls = new Set<string>()
+  const methodCalls = new Set<string>()
+  const visit = (node: ts.Node): void => {
+    noteCall(node, calls, methodCalls)
+    ts.forEachChild(node, visit)
+  }
+  visit(parse(file))
+  return { calls, methodCalls }
+}
+
+/** A relative module specifier, resolved to a file of the tree the way `importedFiles` does. */
+function resolveSpecifier(from: SourceFile, spec: string, byPath: Map<string, SourceFile>): SourceFile | undefined {
+  if (!spec.startsWith('.')) return undefined
+  const base = resolve(dirname(from.path), spec)
+  return EXTENSIONS.map((ext) => byPath.get(base + ext)).find((f) => f !== undefined)
+}
+
+type Binding = { file: SourceFile; name: string; spec: string }
+
+/**
+ * The values a file imports from a relative path, by local name: the file they resolve to and the name exported
+ * there (`default` for a default import). A type-only import is left out: it sends nothing.
+ */
+function relativeImports(file: SourceFile, byPath: Map<string, SourceFile>): Map<string, Binding> {
+  const found = new Map<string, Binding>()
+  for (const statement of parse(file).statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue
+    const clause = statement.importClause
+    if (!clause || clause.isTypeOnly) continue
+    const spec = statement.moduleSpecifier.text
+    const target = resolveSpecifier(file, spec, byPath)
+    if (!target) continue
+    if (clause.name) found.set(clause.name.text, { file: target, name: 'default', spec })
+    const bindings = clause.namedBindings
+    if (bindings && ts.isNamedImports(bindings))
+      for (const element of bindings.elements)
+        if (!element.isTypeOnly)
+          found.set(element.name.text, { file: target, name: (element.propertyName ?? element.name).text, spec })
+  }
+  return found
+}
+
+/**
+ * Where a name a file exports but does not declare comes from: `export { a as b } from './x'`, `export * from './x'`,
+ * `export { a as b }`, or, for `default`, `export default a` and `export default function a`.
+ */
+function exportedFrom(
+  file: SourceFile,
+  name: string,
+  byPath: Map<string, SourceFile>,
+  declares: (f: SourceFile, n: string) => boolean
+): Omit<Binding, 'spec'> | undefined {
+  for (const statement of parse(file).statements) {
+    if (name === 'default') {
+      if (ts.isExportAssignment(statement) && ts.isIdentifier(statement.expression))
+        return { file, name: statement.expression.text }
+      if (
+        (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) &&
+        statement.name &&
+        statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword)
+      )
+        return { file, name: statement.name.text }
+    }
+    if (!ts.isExportDeclaration(statement) || statement.isTypeOnly) continue
+    const spec =
+      statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)
+        ? statement.moduleSpecifier.text
+        : undefined
+    const target = spec === undefined ? file : resolveSpecifier(file, spec, byPath)
+    if (!target) continue
+    const clause = statement.exportClause
+    if (!clause) {
+      if (target !== file && declares(target, name)) return { file: target, name }
+    } else if (ts.isNamedExports(clause)) {
+      for (const element of clause.elements)
+        if (element.name.text === name) return { file: target, name: (element.propertyName ?? element.name).text }
+    }
+  }
+  return undefined
+}
+
+/** The VTA client and its ports: where a method name means one thing, the call that reaches the VTA. */
+const VTA_LAYER = (path: string) =>
+  path.includes(`${join('trust-tasks', 'module')}${sep}`) || path.endsWith(join('connected-agents', 'services.ts'))
+
+/**
+ * The methods that send an `acl/` write, read from the VTA layer's live code rather than kept as a list (`VtaClient`,
+ * `vtaDevices.ts` and the rest of `trust-tasks/module/`, and `services.ts`'s ports): a function there whose own code
+ * names an `acl/` write (`ACL_WRITE_NAMED`), and then, within the same file, to a fixpoint, one that calls one of
+ * those by name. The ports file is read last and against the client's writers too: a port that wraps a client
+ * writer under a name of its own (`revokeEntryPort: () => c.revokeSubject(…)`) is a writer. Read across files by
+ * name, the closure would join every `get` and `set` of the tree; read within a file, a name means the file's own
+ * function. A port declared only as a type (`AgentAccessPort`'s members) has no code, and is found through the
+ * implementation that has (`services.ts`, `VtaClient`), which shares its name.
+ */
+export function aclWriterMethods(files: SourceFile[]): Set<string> {
+  const names = new Set<string>()
+  const closeOver = (f: SourceFile, outside: Set<string>) => {
+    const fns = entitiesOf(f).filter((e) => e.fn)
+    const writers = new Set(
+      fns
+        .filter((e) => ACL_WRITE_NAMED.test(e.code) || [...e.methodCalls].some((m) => outside.has(m)))
+        .map((e) => e.name)
+    )
+    for (let grew = true; grew; ) {
+      grew = false
+      for (const e of fns)
+        if (!writers.has(e.name) && [...e.calls, ...e.methodCalls].some((c) => writers.has(c))) {
+          writers.add(e.name)
+          grew = true
+        }
+    }
+    return writers
+  }
+  const layer = files.filter((f) => !isTest(f.path) && VTA_LAYER(f.path))
+  const isPorts = (f: SourceFile) => f.path.endsWith(join('connected-agents', 'services.ts'))
+  for (const f of layer.filter((g) => !isPorts(g))) for (const name of closeOver(f, new Set())) names.add(name)
+  const client = new Set(names)
+  for (const f of layer.filter(isPorts)) for (const name of closeOver(f, client)) names.add(name)
+  return names
+}
+
+/**
+ * Whether a name, as one file declares or re-exports it, can send an `acl/` write: its own code names one, it calls a
+ * method of {@link aclWriterMethods}, it makes a plain call to a name that can (declared in the same file, or imported
+ * from a relative path and read in that file, the same way), or a named piece declared inside it can (a component's
+ * callback, a class's method, an object's member). Over-counting errs strict: any piece of that name in the file counts.
+ */
+function writerCheck(files: SourceFile[], methods: Set<string>): (file: SourceFile, name: string) => boolean {
+  const byPath = new Map(files.map((f) => [resolve(f.path), f] as const))
+  const entities = new Map<string, Entity[]>()
+  const imports = new Map<string, Map<string, Binding>>()
+  const entitiesIn = (f: SourceFile) => {
+    if (!entities.has(f.path)) entities.set(f.path, entitiesOf(f))
+    return entities.get(f.path)!
+  }
+  const importsIn = (f: SourceFile) => {
+    if (!imports.has(f.path)) imports.set(f.path, relativeImports(f, byPath))
+    return imports.get(f.path)!
+  }
+  const declares = (f: SourceFile, n: string) => entitiesIn(f).some((e) => e.name === n)
+  const memo = new Map<string, boolean>()
+  const entityWrites = (f: SourceFile, e: Entity, seen: Set<string>): boolean =>
+    ACL_WRITE_NAMED.test(e.code) ||
+    [...e.methodCalls].some((m) => methods.has(m)) ||
+    [...e.calls].some((c) => nameWrites(f, c, seen)) ||
+    e.nested.some((n) => entityWrites(f, n, seen))
+  const nameWrites = (f: SourceFile, name: string, seen: Set<string>): boolean => {
+    const key = `${f.path}#${name}`
+    const known = memo.get(key)
+    if (known !== undefined) return known
+    // A cycle (mutual recursion) adds nothing the first visit does not already read.
+    if (seen.has(key)) return false
+    seen.add(key)
+    const local = entitiesIn(f).filter((e) => e.name === name)
+    let writes: boolean
+    if (local.length > 0) writes = local.some((e) => entityWrites(f, e, seen))
+    else {
+      const from = importsIn(f).get(name) ?? exportedFrom(f, name, byPath, declares)
+      writes = from !== undefined && !(from.file === f && from.name === name) && nameWrites(from.file, from.name, seen)
+    }
+    memo.set(key, writes)
+    return writes
+  }
+  return (file, name) => nameWrites(file, name, new Set())
+}
+
+/**
+ * Condition 1: no file under `connected-agents/credentials/` sends an `acl/` task (7.23's rule: the agent's `act` is
+ * never written by any part of 7.23). Read from live code (comments blanked, strings kept, since a task URI is one), a
+ * file fails when it:
+ *
+ * - names an `acl/` task of any verb (`ACL_TASK_NAMED`);
+ * - calls a method that sends an `acl/` write ({@link aclWriterMethods}), on a port, the client or anything else;
+ * - imports, from a relative path outside `credentials/`, a value that can send one ({@link writerCheck}): a helper
+ *   such as `revokeAgentConnection`, or a component or a service holding one. Imported or called, it counts.
+ *
+ * Reading the agent's entry (`entryRead.ts`'s `readAgentEntry`, over `findAgentEntries`) is not a write, and is what
+ * §7.23's acceptance asks for: `act` read before and after. `files` is the whole tree, so the writers are read from it.
+ *
+ * **What it cannot see:** an import through a package specifier or a path alias, or a namespace import
+ * (`import * as x`, whose `x.f(…)` is read as a method call only); a call by a computed name; a write sent by code
+ * handed in at run time under a method name no file of the VTA layer declares.
+ */
+export function credentialAclSends(files: SourceFile[]): string[] {
+  const methods = aclWriterMethods(files)
+  const writes = writerCheck(files, methods)
+  const byPath = new Map(files.map((f) => [resolve(f.path), f] as const))
+  const problems: string[] = []
+  for (const f of files.filter((g) => inCredentials(g.path))) {
+    const named = blanked(f.path, f.text, false).match(ACL_TASK_NAMED)
+    if (named) problems.push(`credential condition 1: ${f.path} names an acl/ task (${named[0]})`)
+    for (const name of [...callsOf(f).methodCalls].filter((m) => methods.has(m)).sort())
+      problems.push(`credential condition 1: ${f.path} calls ${name}(, which sends an acl/ write`)
+    for (const [local, from] of relativeImports(f, byPath))
+      if (!inCredentials(from.file.path) && writes(from.file, from.name))
+        problems.push(
+          `credential condition 1: ${f.path} imports ${local} from ${from.spec}, which can send an acl/ write`
+        )
+  }
+  return problems
+}
+
+/**
+ * U23-0's credential keys (the 7.23 brief's list). A credential string is a `ConnectedAgents` string under one of
+ * these keys, under any other key naming a credential, or whose text names one in its own language. Reading more
+ * strings than the list errs strict.
+ */
+export const CREDENTIAL_KEYS = [
+  'GiveToAnAgent',
+  'GiveCredentialTitle',
+  'GiveCredentialBody',
+  'ShareTheseTitle',
+  'ShareTheseBody',
+  'SeesOnlyTheseFields',
+  'Share',
+  'NotNow',
+  'CredentialValidUntil',
+  'CredentialRevokedRemoved',
+  'GivePickTitle',
+  'KeepItIn',
+  'CanUseOnlyMemories',
+  'AgentHasNoMemory',
+  'AddACredential',
+  'PickCredentialFor',
+  'NoCredentialsToGive',
+  'WhatItsFor',
+  'WhatItsForHint',
+  'MemoryCredentials',
+  'OtherThingsItRemembers',
+  'NoCredentialsInMemory',
+  'CredentialRevokedChat',
+  'CredentialExpiredRemoved',
+  'WholeCredentialShared',
+  'CredentialChanged',
+  'CredentialTooLarge',
+  'CredentialNotPresentable',
+  'CredentialCannotBeGivenYet',
+] as const
+const NAMES_A_CREDENTIAL = /credential|credencia|attestation/i
+
+/**
+ * The words §3.15 and §6 keep out of the copy: "encrypted", "private" and "no trace", in English and as French and
+ * Portuguese say them, each read in all three files (a PROPOSED string may still be English). French "chiffre" (a
+ * digit) is not "chiffré" (encrypted), and the number step says it, so only the second is read.
+ */
+const FORBIDDEN_WORDS: RegExp[] = [
+  /\bencrypt/i,
+  /\bprivate/i,
+  /\bno trace\b/i,
+  /chiffr(?:é|ement)/i,
+  /(?<!\p{L})privée?s?(?!\p{L})/iu,
+  /\b(?:sans|aucune) (?:laisser de )?traces?\b/i,
+  /criptograf/i,
+  /(?<!\p{L})privad[oa]s?(?!\p{L})/iu,
+  /\b(?:sem|nenhum) (?:deixar )?rastros?\b/i,
+]
+
+/**
+ * Condition 2: no credential string in a locale file says a forbidden word. `locales` is each file's parsed JSON by
+ * language; a file not read (`undefined`) or holding no `ConnectedAgents` object fails, so a moved file is not a pass.
+ */
+export function credentialCopyProblems(locales: Record<string, unknown>): string[] {
+  const problems: string[] = []
+  for (const [lang, json] of Object.entries(locales)) {
+    const strings = (json as { ConnectedAgents?: unknown } | undefined)?.ConnectedAgents
+    if (!strings || typeof strings !== 'object') {
+      problems.push(`credential condition 2: ${lang} has no ConnectedAgents strings to read`)
+      continue
+    }
+    for (const [key, text] of Object.entries(strings as Record<string, unknown>)) {
+      if (typeof text !== 'string') continue
+      const credential =
+        (CREDENTIAL_KEYS as readonly string[]).includes(key) || /credential/i.test(key) || NAMES_A_CREDENTIAL.test(text)
+      if (!credential) continue
+      const word = FORBIDDEN_WORDS.map((w) => text.match(w)).find((m) => m !== null)
+      if (word) problems.push(`credential condition 2: ${lang} ConnectedAgents.${key} says "${word[0]}"`)
+    }
+  }
+  return problems
+}
+
+const LOCALES = ['en', 'fr', 'pt-br'] as const
+const localesOfTree = (): Record<string, unknown> =>
+  Object.fromEntries(
+    LOCALES.map((lang) => {
+      const path = join(CORE_SRC, 'localization', lang, `${lang}.json`)
+      return [lang, existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as unknown) : undefined]
+    })
+  )
+
+describe("the release gate's credential conditions (7.23, K23-f)", () => {
+  const treeFiles = () => [...sources(CORE_SRC), ...sources(APP_SRC)]
+
+  describe('condition 1: no file under connected-agents/credentials/ sends an acl/ task', () => {
+    it('the tree holds it, and the reading is not empty', () => {
+      const files = treeFiles()
+      // Controls: the module is read (give, the reconcile and the hooks are there), and the writers are found.
+      const credentials = files.filter((f) => inCredentials(f.path)).map((f) => relative(CORE_SRC, f.path))
+      expect(credentials).toEqual(
+        expect.arrayContaining(
+          ['give.ts', 'reconcile.ts', 'hooks.ts'].map((n) => join('modules', 'connected-agents', 'credentials', n))
+        )
+      )
+      const methods = aclWriterMethods(files)
+      for (const name of ['revokeSubject', 'narrowOrWidenCapabilities', 'grantApplication', 'grantAdmin'])
+        expect([name, methods.has(name)]).toEqual([name, true])
+      // A read is not a write: the give reads the entry before and after, through entryRead's reader.
+      expect(methods.has('findAgentEntries')).toBe(false)
+      expect(credentialAclSends(files)).toEqual([])
+    })
+
+    it('the real tree with a writer called or imported in give.ts fails, naming it; control: unchanged, it passes', () => {
+      const files = treeFiles()
+      const real = files.find((f) => f.path.endsWith(join('connected-agents', 'credentials', 'give.ts')))
+      expect(real).toBeDefined()
+      const swap = (text: string) => files.map((f) => (f === real ? { ...real!, text } : f))
+      expect(credentialAclSends(swap(`${real!.text}\nexport const drop = (v: V) => v.revokeSubject(did)\n`))).toEqual([
+        `credential condition 1: ${real!.path} calls revokeSubject(, which sends an acl/ write`,
+      ])
+      // Read through revoke.ts's own code: revokeAgentConnection reaches the VTA's revoke.
+      expect(credentialAclSends(swap(`import { revokeAgentConnection } from '../revoke'\n${real!.text}`))).toEqual([
+        `credential condition 1: ${real!.path} imports revokeAgentConnection from ../revoke, which can send an acl/ write`,
+      ])
+      expect(credentialAclSends(files)).toEqual([])
+    })
+
+    const root = join('/r', 'packages', 'core', 'src', 'modules')
+    const client: SourceFile = {
+      path: join(root, 'trust-tasks', 'module', 'VtaClient.ts'),
+      text: [
+        'export class VtaClient {',
+        '  async narrowOrWidenCapabilities(change: Change) {',
+        '    return this.accessWrites(change)',
+        '  }',
+        '  private async accessWrites(change: Change) {',
+        '    return this.task(VTA_TASK.aclUpdate03, change)',
+        '  }',
+        '  async findAgentEntries(query: Query) {',
+        "    return this.versions.ask('aclList', VTA_TASK_VERSIONS.aclList, (type) => this.task(type, query))",
+        '  }',
+        '}',
+      ].join('\n'),
+    }
+    const ports: SourceFile = {
+      path: join(root, 'connected-agents', 'services.ts'),
+      text: 'export const access = {\n  widen: (c: Change) => on((v) => v.narrowOrWidenCapabilities(c)),\n}',
+    }
+    const actions: SourceFile = {
+      path: join(root, 'connected-agents', 'actions.ts'),
+      text: [
+        'export async function removeMemory(p: Ports, change: Change) {',
+        '  await p.access.narrowOrWidenCapabilities(change)',
+        '}',
+        'export const helpers = { drop: (p: Ports) => removeMemory(p, change) }',
+        'export function countMemories(p: Ports) { return p.records.length }',
+      ].join('\n'),
+    }
+    const barrel: SourceFile = {
+      path: join(root, 'connected-agents', 'index.ts'),
+      text: "export { removeMemory as dropMemory } from './actions'\nexport * from './entryRead'",
+    }
+    const entryRead: SourceFile = {
+      path: join(root, 'connected-agents', 'entryRead.ts'),
+      text: 'export async function readAgentEntry(access: Access, record: R) {\n  return access.findAgentEntries({ deviceId: record.deviceId })\n}',
+    }
+    const give: SourceFile = {
+      path: join(root, 'connected-agents', 'credentials', 'give.ts'),
+      text: [
+        "import { readAgentEntry } from '../entryRead'",
+        "import { countMemories } from '../actions'",
+        "import type { removeMemory } from '../actions'",
+        '// Nothing here sends an acl/ task: no acl/update, no VTA_TASK.aclUpdate03.',
+        'export async function giveCredential(p: Ports) {',
+        '  const before = await readAgentEntry(p.access, record)',
+        '  await p.memory.put(item)',
+        '}',
+      ].join('\n'),
+    }
+    const tree = (...extra: SourceFile[]) => [client, ports, actions, barrel, entryRead, give, ...extra]
+    const swapGive = (text: string) => tree().map((f) => (f === give ? { ...give, text } : f))
+
+    it('control: the fixture tree passes, reading the entry and a comment naming acl/update included', () => {
+      expect(credentialAclSends(tree())).toEqual([])
+      // Within the client's file, a method calling a method that names the write is a writer; the read is not.
+      expect([...aclWriterMethods(tree())].sort()).toEqual(['accessWrites', 'narrowOrWidenCapabilities', 'widen'])
+    })
+
+    it('a file under credentials/ naming an acl/ task by URI, path or client name is caught', () => {
+      for (const [text, match] of [
+        ["await vta.task('https://trusttasks.org/spec/acl/update/0.3', change)", 'acl/update'],
+        ['await vta.task(`acl/${verb}`, change)', 'acl/${verb}'],
+        ['await vta.task(VTA_TASK.aclGrant03, grant)', 'aclGrant03'],
+        ["await versions.ask('aclRevoke', ladder, send)", 'aclRevoke'],
+        // A read named directly counts too: the module reads the entry only through entryRead's reader.
+        ['await vta.task(VTA_TASK.aclList04, query)', 'aclList04'],
+      ] as const) {
+        expect([text, credentialAclSends(swapGive(text))]).toEqual([
+          text,
+          [`credential condition 1: ${give.path} names an acl/ task (${match})`],
+        ])
+      }
+    })
+
+    it('a file under credentials/ calling a writer method, on the client or a port, is caught and names it', () => {
+      expect(credentialAclSends(swapGive('await p.access.narrowOrWidenCapabilities(change)'))).toEqual([
+        `credential condition 1: ${give.path} calls narrowOrWidenCapabilities(, which sends an acl/ write`,
+      ])
+      // A port wrapping the client's writer under a name of its own is a writer by that name.
+      expect(credentialAclSends(swapGive('await access.widen(change)'))).toEqual([
+        `credential condition 1: ${give.path} calls widen(, which sends an acl/ write`,
+      ])
+    })
+
+    it('importing a helper that can send one is caught: directly, renamed, inside an object, or re-exported', () => {
+      for (const [text, local, spec] of [
+        ["import { removeMemory } from '../actions'", 'removeMemory', '../actions'],
+        ["import { removeMemory as rm } from '../actions'", 'rm', '../actions'],
+        ["import { helpers } from '../actions'", 'helpers', '../actions'],
+        ["import { dropMemory } from '..'", 'dropMemory', '..'],
+      ] as const) {
+        expect([text, credentialAclSends(swapGive(text))]).toEqual([
+          text,
+          [`credential condition 1: ${give.path} imports ${local} from ${spec}, which can send an acl/ write`],
+        ])
+      }
+    })
+
+    it('controls: a read through a re-export, a type-only import, a comment, a string or a signature does not count', () => {
+      for (const text of [
+        "import { readAgentEntry } from '..'",
+        "import type { removeMemory } from '../actions'",
+        "import { type removeMemory } from '../actions'",
+        '// p.access.narrowOrWidenCapabilities(change)',
+        "const hint = 'narrowOrWidenCapabilities(change)'",
+        'type T = { narrowOrWidenCapabilities(c: Change): Promise<void> }',
+      ])
+        expect([text, credentialAclSends(swapGive(text))]).toEqual([text, []])
+    })
+
+    it('controls: a file outside credentials/, and a test under it, are not this condition', () => {
+      const elsewhere = { ...give, path: join(root, 'connected-agents', 'keep.ts'), text: 'access.widen(change)' }
+      expect(credentialAclSends(tree(elsewhere))).toEqual([])
+      // A test under credentials/ is not read: its fakes may name acl tasks.
+      const inTest = { ...give, path: join(root, 'connected-agents', 'credentials', '__tests__', 'give.test.ts') }
+      expect(credentialAclSends(tree({ ...inTest, text: 'VTA_TASK.aclGrant03' }))).toEqual([])
+    })
+  })
+
+  describe('condition 2: no credential string says "encrypted", "private" or "no trace"', () => {
+    it('the three locale files hold it', () => {
+      const locales = localesOfTree()
+      expect(Object.keys(locales)).toEqual(['en', 'fr', 'pt-br'])
+      // Control: each file is read and has the namespace (a missing one is a problem, not a pass).
+      for (const lang of LOCALES)
+        expect([
+          lang,
+          Object.keys((locales[lang] as { ConnectedAgents?: object }).ConnectedAgents ?? {}).length > 0,
+        ]).toEqual([lang, true])
+      expect(credentialCopyProblems(locales)).toEqual([])
+    })
+
+    const clean = () => ({
+      en: { ConnectedAgents: { GiveCredentialBody: 'Your agent sees only the fields you pick.', Other: 'Hello' } },
+      fr: { ConnectedAgents: { GiveCredentialBody: 'Votre agent ne voit que les champs choisis.', Other: 'Bonjour' } },
+      'pt-br': { ConnectedAgents: { GiveCredentialBody: 'Seu agente vê só os campos escolhidos.', Other: 'Olá' } },
+    })
+    const withString = (lang: 'en' | 'fr' | 'pt-br', key: string, text: string) => {
+      const l = clean()
+      ;(l[lang].ConnectedAgents as Record<string, string>)[key] = text
+      return l
+    }
+
+    it('control: clean credential strings pass, and "chiffre" (a digit) is not "chiffré"', () => {
+      expect(credentialCopyProblems(clean())).toEqual([])
+      expect(credentialCopyProblems(withString('fr', 'NumberDigitFilled', 'Chiffre 1 sur 4'))).toEqual([])
+    })
+
+    it('a fixture credential string with each word is caught, in each language, naming the file and the key', () => {
+      for (const [lang, key, text, word] of [
+        ['en', 'GiveCredentialBody', 'Your credential is encrypted end to end.', 'encrypt'],
+        ['en', 'WholeCredentialShared', 'Kept private to your agent.', 'private'],
+        ['en', 'CredentialRevokedRemoved', 'Removed with no trace.', 'no trace'],
+        ['fr', 'GiveCredentialBody', 'Votre attestation est chiffrée.', 'chiffré'],
+        ['fr', 'ShareTheseBody', 'Ces champs restent privés.', 'privés'],
+        ['fr', 'CredentialRevokedRemoved', 'Supprimée sans laisser de trace.', 'sans laisser de trace'],
+        ['pt-br', 'GiveCredentialBody', 'Sua credencial é criptografada.', 'criptograf'],
+        ['pt-br', 'ShareTheseBody', 'Estes campos ficam privados.', 'privados'],
+        ['pt-br', 'CredentialRevokedRemoved', 'Removida sem deixar rastro.', 'sem deixar rastro'],
+        // A PROPOSED string still in English is read in its file too.
+        ['pt-br', 'CredentialChanged', 'Changed (private)', 'private'],
+      ] as const) {
+        expect([lang, key, credentialCopyProblems(withString(lang, key, text))]).toEqual([
+          lang,
+          key,
+          [`credential condition 2: ${lang} ConnectedAgents.${key} says "${word}"`],
+        ])
+      }
+    })
+
+    it('a string is a credential string by U23-0 key, by a key naming a credential, or by naming one itself', () => {
+      // U23-0's `Share` names no credential, but is on the list.
+      expect(credentialCopyProblems(withString('en', 'Share', 'Share privately'))).toHaveLength(1)
+      expect(credentialCopyProblems(withString('en', 'KeepNoCredential', 'No trace left'))).toHaveLength(1)
+      expect(credentialCopyProblems(withString('fr', 'Something', 'Une attestation privée'))).toHaveLength(1)
+      // Control: a string that is none of these is not this condition's (components.test.tsx holds the English ones).
+      expect(credentialCopyProblems(withString('en', 'Something', 'A private room'))).toEqual([])
+    })
+
+    it('a locale file not read, or without the namespace, fails rather than passing', () => {
+      expect(credentialCopyProblems({ ...clean(), fr: undefined })).toEqual([
+        'credential condition 2: fr has no ConnectedAgents strings to read',
+      ])
+      expect(credentialCopyProblems({ ...clean(), 'pt-br': { Global: {} } })).toEqual([
+        'credential condition 2: pt-br has no ConnectedAgents strings to read',
+      ])
+    })
+  })
+})
