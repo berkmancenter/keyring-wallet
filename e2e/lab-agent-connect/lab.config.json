@@ -1,6 +1,7 @@
 {
   "about": "The agent connect lab leg's one config file: every pin and every fixed setting the orchestrator (run.mjs) uses. A pin moves only in a commit that says why, with the binary's sha256 measured on the build it names. Paths starting with ~/ are under the home of whoever runs it; a relative path is under labHome.",
   "labHome": "~/.keyring-fleet/lab-agent-connect",
+  "target": "local",
   "pins": {
     "vta": {
       "what": "ref-25's lab VTA (tsp-reference/ref-25-agent-pairing/lab/vta.sh): vta 0.87.2, VTI-Fig, what the Farm runs",
@@ -70,9 +71,11 @@
     "waitMinutes": 120
   },
   "farm": {
-    "what": "Nothing here calls the Farm: a step naming one of these is refused before anything runs",
+    "what": "On the local target nothing here calls the Farm: a step naming one of these is refused before anything runs. On a farm target (\"target\": { \"farm\": \"<runner>\" }) the named runner's own hosts, from its entry in runners, are the one exception; the tools and variables stay refused. There is no default runner, and runners has no entry until one is added with the plan owner's approval of the writes (README, \"The target\")",
     "hosts": ["ic3.dev", "firstperson.dev"],
     "commands": ["pnm", "pnm-locked", "cnm", "farm-health.sh"],
-    "envKeys": ["GATE_ENV", "RUNNER_MAIN_SLUG", "RUNNER_MAIN_DID", "RUNNER_MAIN_URL", "C_DID", "HV_C_DID", "HV_C_REST"]
+    "envKeys": ["GATE_ENV", "RUNNER_MAIN_SLUG", "RUNNER_MAIN_DID", "RUNNER_MAIN_URL", "C_DID", "HV_C_DID", "HV_C_REST"],
+    "vtaFloor": "0.84.0",
+    "runners": {}
   }
 }

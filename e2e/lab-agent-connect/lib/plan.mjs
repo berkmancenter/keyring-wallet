@@ -15,7 +15,10 @@
  */
 import { join } from "node:path";
 
-import { lockName } from "./lock.mjs";
+import { emulatorProblems, farmProblems, publicUrlProblems } from "./guards.mjs";
+import { lockName, lockProblems } from "./lock.mjs";
+import { p1Problems } from "./p1.mjs";
+import { healthVersion, isFarm, targetLine, vtaFloorProblems } from "./target.mjs";
 
 /** Placeholders a DRY run prints where a real run uses what an earlier step found. */
 export const DRY_CONTEXT = Object.freeze({
@@ -24,6 +27,21 @@ export const DRY_CONTEXT = Object.freeze({
   vtaBaseUrl: "<the VTA base URL, from lab/vta.sh status>",
   adminSeedFile: "<the VTA administrator seed file, from lab/vta.sh status>",
 });
+
+/**
+ * The DRY context for `s`'s target: on a farm target the VTA is the runner's, from the config, and there is no local
+ * mediator or administrator seed.
+ */
+export function dryContext(s) {
+  if (!isFarm(s)) return { ...DRY_CONTEXT };
+  return {
+    mediatorDid: "<none: a farm target starts no mediator>",
+    vtaDid: s.target.vtaDid,
+    vtaBaseUrl: s.target.vtaUrl,
+    adminSeedFile: "<none: the runner's operator grants the link>",
+    farmVersions: { vta: "<read from the runner's VTA /health at the start>", vtc: "<read from community C's VTC /health at the start>" },
+  };
+}
 
 /** The first JSON object in `text` (lab/*.sh print their status as JSON after any other line). */
 export function firstJson(text) {
@@ -46,26 +64,85 @@ export function labEnv(s) {
   };
 }
 
-/** The steps that refuse before anything starts. Each names its check; run.mjs does it. */
+/** The tools a run needs on this machine: the local lab's scripts need python3 and Redis; a farm target does not. */
+export const toolsFor = (s) =>
+  isFarm(s) ? ["node", "curl", "git", "adb", "npm"] : ["node", "python3", "redis-server", "redis-cli", "curl", "git", "adb", "npm"];
+
+/**
+ * The steps that refuse before anything starts. Each names its check; run.mjs does it. A farm target has no local VTA
+ * or mediator, so no pin of theirs is checked.
+ */
 export function checkSteps(s) {
+  const farm = isFarm(s);
   return [
     { id: "config", title: "lab.config.json is complete, and its pins are full commits and sha256s", phase: "check", check: "config" },
-    { id: "guards", title: `the emulator is the lab's own (${s.emulator.avd} on ${s.emulator.serial}), and no step calls the Farm`, phase: "check", check: "guards" },
-    { id: "tools", title: "node, python3, redis-server, redis-cli, curl, git, adb and the Android emulator are on this machine", phase: "check", check: "tools" },
-    { id: "pin-vta", title: `the VTA binary ${s.vta.bin} is vta ${s.vta.version} at ${s.vta.commit.slice(0, 9)}: its sha256 is the pin's`, phase: "check", check: "pin-vta" },
-    { id: "pin-mediator", title: `the mediator checkout ${s.mediator.src} is at ${s.mediator.commit.slice(0, 9)} (v${s.mediator.version}), built, and its binary's sha256 is the pin's`, phase: "check", check: "pin-mediator" },
+    {
+      id: "guards",
+      title: farm
+        ? `the emulator is the lab's own (${s.emulator.avd} on ${s.emulator.serial}), and no step calls the Farm beyond the runner ${s.target.runner}'s own hosts`
+        : `the emulator is the lab's own (${s.emulator.avd} on ${s.emulator.serial}), and no step calls the Farm`,
+      phase: "check",
+      check: "guards",
+    },
+    { id: "tools", title: `${toolsFor(s).join(", ")} and the Android emulator are on this machine`, phase: "check", check: "tools" },
+    ...(farm
+      ? []
+      : [
+          { id: "pin-vta", title: `the VTA binary ${s.vta.bin} is vta ${s.vta.version} at ${s.vta.commit.slice(0, 9)}: its sha256 is the pin's`, phase: "check", check: "pin-vta" },
+          { id: "pin-mediator", title: `the mediator checkout ${s.mediator.src} is at ${s.mediator.commit.slice(0, 9)} (v${s.mediator.version}), built, and its binary's sha256 is the pin's`, phase: "check", check: "pin-mediator" },
+        ]),
     { id: "avd", title: `the AVD ${s.emulator.avd} exists (made once by hand: README, "The emulator")`, phase: "check", check: "avd" },
     { id: "lock", title: `take ${lockName(s.lock)}: one heavy run at a time`, phase: "check", check: "lock" },
   ];
 }
 
-/** The lab and the emulator, in order. */
+/**
+ * A farm target's first up steps: the runner's VTC and VTA versions read from their `/health`, recorded for the run
+ * companion; a VTA below the floor (or one whose version cannot be read) fails the step, so the run stops before
+ * pairing. The VTA's DID and URL are the runner's, from the config.
+ */
+export function farmUpSteps(s) {
+  const t = s.target;
+  const health = (url) => ({ cmd: "curl", args: ["-fsS", "-m", "20", `${url}/health`], timeoutMin: 2 });
+  return [
+    {
+      id: "farm-vtc-version",
+      title: `community C's VTC version, read from ${t.communityUrl}/health and recorded`,
+      phase: "up",
+      build: () => ({
+        cmds: [health(t.communityUrl)],
+        capture: (out, ctx) => {
+          ctx.farmVersions = { ...ctx.farmVersions, vtc: healthVersion(out) || `unreadable: ${String(out).trim().slice(0, 80)}` };
+        },
+      }),
+    },
+    {
+      id: "farm-vta-version",
+      title: `the runner ${t.runner}'s VTA version, read from ${t.vtaUrl}/health and recorded; below ${t.vtaFloor}, the run stops before pairing`,
+      phase: "up",
+      build: () => ({
+        cmds: [health(t.vtaUrl)],
+        capture: (out, ctx) => {
+          const v = healthVersion(out);
+          ctx.farmVersions = { ...ctx.farmVersions, vta: v || `unreadable: ${String(out).trim().slice(0, 80)}` };
+          const p = vtaFloorProblems(v, t.vtaFloor);
+          if (p.length) throw new Error(p.join("; "));
+          ctx.vtaDid = t.vtaDid;
+          ctx.vtaBaseUrl = t.vtaUrl;
+        },
+      }),
+    },
+  ];
+}
+
+/** The lab and the emulator, in order. On a farm target: the runner's versions, then the emulator; no VTA or mediator. */
 export function upSteps(s, repo) {
   const r = ref25(repo);
   const env = labEnv(s);
   const emu = { EMU_STATE_DIR: s.emulator.stateDir };
   const adb = (...args) => ({ cmd: "adb", args: ["-s", s.emulator.serial, ...args] });
-  return [
+  const farm = isFarm(s);
+  const local = [
     {
       id: "ref25-packages",
       title: "ref-25's packages, which its lab scripts load (npm ci there, once)",
@@ -125,6 +202,8 @@ export function upSteps(s, repo) {
         },
       }),
     },
+  ];
+  const phone = [
     {
       id: "emulator-up",
       title: `the lab's own emulator: ${s.emulator.avd} as ${s.emulator.serial} (scripts/emu.sh, which refuses when any emulator is already running)`,
@@ -141,7 +220,9 @@ export function upSteps(s, repo) {
     },
     {
       id: "emulator-ready",
-      title: "the emulator unlocked with its PIN and kept awake; the lab's ports reversed to it (loopback mode)",
+      title: farm
+        ? "the emulator unlocked with its PIN and kept awake (the phone reaches the runner at its own https hosts: no ports reversed)"
+        : "the emulator unlocked with its PIN and kept awake; the lab's ports reversed to it (loopback mode)",
       phase: "up",
       build: () => ({
         cmds: [
@@ -151,25 +232,32 @@ export function upSteps(s, repo) {
           adb("shell", "wm", "dismiss-keyguard"),
           adb("shell", "input", "text", s.emulator.pin),
           adb("shell", "input", "keyevent", "66"),
-          adb("reverse", `tcp:${s.vta.port}`, `tcp:${s.vta.port}`),
-          adb("reverse", `tcp:${s.mediator.port}`, `tcp:${s.mediator.port}`),
+          ...(farm
+            ? []
+            : [adb("reverse", `tcp:${s.vta.port}`, `tcp:${s.vta.port}`), adb("reverse", `tcp:${s.mediator.port}`, `tcp:${s.mediator.port}`)]),
         ],
       }),
     },
   ];
+  return [...(farm ? farmUpSteps(s) : local), ...phone];
 }
 
-/** Everything `upSteps` started, stopped in reverse. Each is run even when one before it failed. */
+/**
+ * Everything `upSteps` started, stopped in reverse. Each is run even when one before it failed. A farm target started
+ * only the emulator; the runner is never stopped from here.
+ */
 export function downSteps(s, repo) {
   const r = ref25(repo);
   const env = labEnv(s);
+  const emulatorDown = {
+    id: "emulator-down",
+    title: `stop the lab's emulator ${s.emulator.serial} (only the one this lab's emu.sh state names)`,
+    phase: "down",
+    build: () => ({ cmds: [{ cmd: "bash", args: [join(repo, "scripts", "emu.sh"), "stop"], env: { EMU_STATE_DIR: s.emulator.stateDir } }] }),
+  };
+  if (isFarm(s)) return [emulatorDown];
   return [
-    {
-      id: "emulator-down",
-      title: `stop the lab's emulator ${s.emulator.serial} (only the one this lab's emu.sh state names)`,
-      phase: "down",
-      build: () => ({ cmds: [{ cmd: "bash", args: [join(repo, "scripts", "emu.sh"), "stop"], env: { EMU_STATE_DIR: s.emulator.stateDir } }] }),
-    },
+    emulatorDown,
     {
       id: "vta-down",
       title: "stop the lab VTA",
@@ -206,6 +294,38 @@ export function commandsOf(steps, ctx) {
 }
 
 const quote = (a) => (/^[A-Za-z0-9_./:=@%+,-]+$/.test(a) ? a : `'${String(a).replace(/'/g, `'\\''`)}'`);
+
+/**
+ * What a DRY run prints, as lines: the target chosen, every step with its commands, and what a real run would refuse.
+ * Nothing is run and nothing is contacted (a farm target's runner included): the steps are only built and printed.
+ * `opts`: `{ command, plan, runDir, env, home }`.
+ */
+export function dryReport(s, { command, plan, runDir, env = {}, home = "" }) {
+  const ctx = { ...dryContext(s), runDir, settings: s };
+  const steps = command === "down" ? plan.down : [...plan.checks, ...plan.up, ...plan.leg, ...plan.down];
+  const lines = [
+    `[lab] DRY: ${steps.length} steps; nothing is run${isFarm(s) ? ", and the runner is not contacted" : ""}. Lab home ${s.labHome}; run directory ${runDir}.`,
+    `[lab] DRY: target ${targetLine(s.target)}.`,
+  ];
+  if (isFarm(s))
+    lines.push(
+      `[lab] DRY: a run reads the runner's VTA and VTC versions first and stops before pairing below vta ${s.target.vtaFloor}; its writes on the runner were approved: ${s.target.writesApproved}.`,
+    );
+  steps.forEach((st, i) => lines.push(describeStep(st, ctx, i + 1)));
+  const refusals = [
+    ...emulatorProblems(s.emulator, env),
+    ...publicUrlProblems(s),
+    ...lockProblems(s.lock),
+    ...p1Problems(s.p1, home),
+    ...farmProblems(commandsOf(steps, ctx), s.farm),
+  ];
+  for (const r of refusals) lines.push(`[lab] DRY: a run would refuse: ${r}`);
+  if (command === "run") {
+    lines.push("[lab] DRY: the down steps run even when an earlier step fails, and after a stop (INT, TERM, HUP); LAB_KEEP=1 skips them on a run that was not stopped.");
+    if (s.keep) lines.push("[lab] DRY: LAB_KEEP=1: a kept lab's emulator holds up the nightly gate until `run.mjs down`.");
+  }
+  return lines;
+}
 
 /** How a DRY run prints one step: its title, then each command as a shell line with its environment. */
 export function describeStep(st, ctx, n) {

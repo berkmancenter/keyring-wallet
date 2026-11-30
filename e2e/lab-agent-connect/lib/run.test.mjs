@@ -17,6 +17,7 @@ test("DRY=1 run.mjs prints every step and runs none (no lab home, no lock, no em
   const r = spawnSync(process.execPath, [run], { env: { PATH: process.env.PATH, HOME: home, DRY: "1" }, encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /DRY: \d+ steps; nothing is run/);
+  assert.match(r.stdout, /\[lab\] DRY: target local: /, "the committed config's target");
   for (const id of ["lock", "pin-vta", "pin-mediator", "mediator-up", "vta-up", "emulator-up", "emulator-down", "mediator-down"])
     assert.match(r.stdout, new RegExp(`\\] ${id}: `), id);
   assert.equal(existsSync(home), false, "a DRY run created nothing");

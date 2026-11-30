@@ -30,8 +30,9 @@ import { effects } from "./lib/legRun.mjs";
 import { lockProblems, releaseRunLock, takeRunLock } from "./lib/lock.mjs";
 import { p1Problems, p1Steps } from "./lib/p1.mjs";
 import { mediatorPinProblems, missingTools, vtaPinProblems } from "./lib/pins.mjs";
-import { DRY_CONTEXT, commandsOf, describeStep, planRun } from "./lib/plan.mjs";
+import { commandsOf, dryContext, dryReport, planRun, toolsFor } from "./lib/plan.mjs";
 import { createSequence } from "./lib/sequence.mjs";
+import { targetLine } from "./lib/target.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "..", "..");
@@ -75,22 +76,7 @@ const runDir = join(s.labHome, "runs", stamp);
 // DRY: print every step, run none. The pure refusals are evaluated (they run nothing) and printed as what a run would
 // refuse.
 if (s.dry) {
-  const ctx = { ...DRY_CONTEXT, runDir, settings: s };
-  const steps = command === "down" ? plan.down : [...plan.checks, ...plan.up, ...plan.leg, ...plan.down];
-  console.log(`[lab] DRY: ${steps.length} steps; nothing is run. Lab home ${s.labHome}; run directory ${runDir}.`);
-  steps.forEach((st, i) => console.log(describeStep(st, ctx, i + 1)));
-  const refusals = [
-    ...emulatorProblems(s.emulator, process.env),
-    ...publicUrlProblems(s),
-    ...lockProblems(s.lock),
-    ...p1Problems(s.p1, homedir()),
-    ...farmProblems(commandsOf(steps, ctx), s.farm),
-  ];
-  for (const r of refusals) console.log(`[lab] DRY: a run would refuse: ${r}`);
-  if (command === "run") {
-    console.log("[lab] DRY: the down steps run even when an earlier step fails, and after a stop (INT, TERM, HUP); LAB_KEEP=1 skips them on a run that was not stopped.");
-    if (s.keep) console.log("[lab] DRY: LAB_KEEP=1: a kept lab's emulator holds up the nightly gate until `run.mjs down`.");
-  }
+  for (const line of dryReport(s, { command, plan, runDir, env: process.env, home: homedir() })) console.log(line);
   process.exit(0);
 }
 
@@ -123,10 +109,10 @@ const checks = {
     ...publicUrlProblems(s),
     ...lockProblems(s.lock),
     ...p1Problems(s.p1, homedir()),
-    ...farmProblems(commandsOf([...plan.up, ...plan.leg, ...plan.down], { ...DRY_CONTEXT, runDir, settings: s }), s.farm),
+    ...farmProblems(commandsOf([...plan.up, ...plan.leg, ...plan.down], { ...dryContext(s), runDir, settings: s }), s.farm),
   ],
   tools: () => [
-    ...missingTools(["node", "python3", "redis-server", "redis-cli", "curl", "git", "adb", "npm"], onPath).map((t) => `${t} is not on PATH`),
+    ...missingTools(toolsFor(s), onPath).map((t) => `${t} is not on PATH`),
     ...(executable(emulatorBin()) ? [] : [`no Android emulator at ${emulatorBin()} (ANDROID_HOME)`]),
   ],
   "pin-vta": () =>
@@ -303,7 +289,7 @@ const seq = createSequence({
 });
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => seq.stop(sig));
 
-log(`${command}: lab home ${s.labHome}; run directory ${runDir}`);
+log(`${command}: target ${targetLine(s.target)}; lab home ${s.labHome}; run directory ${runDir}`);
 let exit = 1;
 try {
   exit = await seq.run();
@@ -312,6 +298,7 @@ try {
     command,
     startedAt: stamp,
     ...(seq.state.stopping ? { stoppedBy: seq.state.stopping } : {}),
+    target: s.target.kind === "farm" ? { ...s.target, versions: ctx.farmVersions ?? null } : s.target,
     pins: config.pins,
     lab: { mediatorDid: ctx.mediatorDid ?? null, vtaDid: ctx.vtaDid ?? null, vtaBaseUrl: ctx.vtaBaseUrl ?? null },
     emulator: { avd: s.emulator.avd, serial: s.emulator.serial },

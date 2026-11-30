@@ -6,6 +6,8 @@
  */
 import { isAbsolute, join } from "node:path";
 
+import { allowedFarmHosts, resolveTarget, targetProblems } from "./target.mjs";
+
 const SHA256 = /^[0-9a-f]{64}$/;
 const COMMIT = /^[0-9a-f]{40}$/;
 
@@ -50,11 +52,14 @@ export function configProblems(config) {
   if (lock.busyFile != null && (typeof lock.busyFile !== "string" || !lock.busyFile))
     out.push("lock.busyFile is a path or null");
   if (!Array.isArray(config?.farm?.hosts) || !Array.isArray(config?.farm?.commands)) out.push("farm.hosts and farm.commands are lists");
-  return out;
+  if (config?.farm?.runners != null && (typeof config.farm.runners !== "object" || Array.isArray(config.farm.runners)))
+    out.push("farm.runners is an object of named runners");
+  return [...out, ...targetProblems(config)];
 }
 
 /**
- * The settings of one run, from the config and the environment. Only these come from the environment:
+ * The settings of one run, from the config and the environment. The target (local, or a named Farm runner) comes from
+ * the config only (target.mjs). Only these come from the environment:
  * - LAB_HOME: where the lab keeps its binaries, state and keys (default: the config's labHome);
  * - LAB_VTA_BIN, LAB_MEDIATOR_SRC: the pinned prebuilt VTA binary, and the built mediator checkout;
  * - LAB_VTA_PUBLIC_URL, LAB_MEDIATOR_PUBLIC_URL: the https hosts a phone's release build reaches them at;
@@ -78,8 +83,10 @@ export function resolveSettings(config, env, home) {
   const mediatorSrc = expandPath(env.LAB_MEDIATOR_SRC || m.source, home, labHome);
   const pl = config.pins.plugin;
   const pluginSrc = expandPath(env.LAB_PLUGIN_SRC || pl.source, home, labHome);
+  const target = resolveTarget(config);
   return {
     dry: env.DRY === "1",
+    target,
     keep: env.LAB_KEEP === "1",
     labHome,
     stateDir: join(labHome, "state"),
@@ -113,7 +120,9 @@ export function resolveSettings(config, env, home) {
       busyFile: env.LAB_BUSY_FILE || config.lock.busyFile ? expandPath(env.LAB_BUSY_FILE || config.lock.busyFile, home) : "",
       waitMinutes: config.lock.waitMinutes ?? 120,
     },
-    farm: config.farm,
+    // On a farm target, the one runner's own hosts are allowed (guards.mjs); every other Farm host, tool and variable
+    // stays refused.
+    farm: { ...config.farm, allowHosts: allowedFarmHosts(target, config.farm.hosts) },
     companion: { dir: env.LAB_COMPANION_DIR ? expandPath(env.LAB_COMPANION_DIR, home) : "", initials: env.LAB_RUN_INITIALS || "" },
     p1: { community: env.LAB_COMMUNITY || "", stackDir: env.LAB_STACK_DIR ? expandPath(env.LAB_STACK_DIR, home) : "" },
   };
