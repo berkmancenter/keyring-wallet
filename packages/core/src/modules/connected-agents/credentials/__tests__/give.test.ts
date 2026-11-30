@@ -773,6 +773,18 @@ describe("credentialFactsOf (the vault's get 0.2 answer)", () => {
     ).toEqual({ name: 'Degree', format: 'sd-jwt-vc', issuer: ISSUER, validUntil: '2030-01-01T00:00:00.000Z' })
   })
 
+  it('a JWT payload in unpadded base64url of any length is read (K23-e; control: a length a multiple of 3)', () => {
+    // Each payload's base64url length mod 4 is 2, 3 and 0: only the last decodes as padded base64 would.
+    for (const extra of ['a', 'ab', 'abc']) {
+      const payload = { iss: ISSUER, vct: 'Degree', x: extra, _sd: ['-_'] }
+      const compact = `${b64url('{"alg":"EdDSA"}')}.${b64url(JSON.stringify(payload))}.c2ln~`
+      expect(
+        credentialFactsOf({ format: 'dc+sd-jwt', credentialBase64: Buffer.from(compact).toString('base64') }, 'u')
+          ?.issuer
+      ).toBe(ISSUER)
+    }
+  })
+
   it('no credential, or one with no issuer, is undefined', () => {
     expect(credentialFactsOf({}, 'urn:x')).toBeUndefined()
     expect(credentialFactsOf({ credential: { id: 'urn:x' } }, 'urn:x')).toBeUndefined()
