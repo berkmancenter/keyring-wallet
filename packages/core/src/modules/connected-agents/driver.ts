@@ -176,6 +176,8 @@ export class AgentConnectDriver {
       lockout: new PairingLockout(ports.lockoutStore, ports.clock),
       takenHandles: () => this.handles,
       createAgentContext: ports.createAgentContext,
+      // The key a room add lists, which a rotated entry may have kept (`entryKeptLimits`' room-added key set).
+      personaKeyIdOf: ports.signingKeyIdOf ?? personaSigningKeyId,
       onTransition: (state) => this.transition(state),
     })
   }

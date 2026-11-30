@@ -374,6 +374,115 @@ without the member differ. `cases.test.mjs` asserts each line of the table on th
 with them: a broken probe would also record `permissionDenied` everywhere, and only the administrator's answer
 says the VTA refused this caller.
 
+### K23-0: presenting a vault credential (agent connect 7.23, measured 2026-11-29)
+
+Step 0.1(r), (s) and a new (t), as the 7.23 brief defines them: can Keyring's administrator present a credential
+from the VTA's vault with `vault/credentials/present/0.1`, with no consent call before it, and is the VTA's consent
+record for it listable afterwards? Two scripts, two recordings, and `k23-0.test.mjs` asserts each line of the table
+below on the recordings, with no VTA running.
+
+**Era.** VTI-Fig: vta 0.87.2 at `bf35b67872f91ca87d572d95967cb59af6ee2d35`, a debug build
+(`cargo build --locked -p vta-service`), binary sha256
+`1fa42cb3473c8dba1913156689726137f09b0789f96a661e0bc658d16a6c9a66`. One VTA under `lab/vta.sh`, no mediator, over
+its HTTPS binding. Both runs used that one binary file, between 02:53 and 03:28 UTC.
+
+**Declared fixture steps.**
+
+- **The credentials are lab-issued.** Each is a Data Integrity `eddsa-jcs-2022` VC with claims `givenName` and
+  `memberOf`, signed by a fresh `did:key` issuer, put in the vault with `vault/credentials/receive/0.1` as `ldp_vc`.
+  A real community card, from a real issuer, is not measured here (below).
+- **The `did:key` holder is made offline, after an unseal.** `keys/create` and `keys/import` cannot make one in-band.
+  They name a key by an identifier held to `[A-Za-z0-9._-]`, at most 64 bytes (`vta-sdk/src/identifier.rs:29`,
+  `:61`, applied at `vta-service/src/operations/keys/records.rs:138` and `:414`), and a `did:key` holder is looked up
+  as `<did>#<multibase>`. So the lab VTA was unsealed with its administrator's key (`lab/unseal.mjs`), the key was
+  minted with `vta create-did-key`, the daemon was restarted on the same data, and the VTA was re-sealed afterwards.
+  The offline CLI's refusal afterwards confirmed the seal.
+
+| Case | Result | Recording |
+|---|---|---|
+| (s), the entry | Keyring's administrator entry, as `grantAdmin` writes it at acl 0.3, is `capabilities { scope: 'ceiling' }`, with no explicit list. Its `auth/whoami` holds 27 capabilities, `credential-present` among them | `s_capability` |
+| (t) | A credential whose subject is a persona the VTA holds (`vta/webvh/dids/create/1.2`) is refused `malformedRequest`, "consent dataSubject not a did:key". Nothing is disclosed. This is **VTI-45**, reported upstream as verifiable-trust-infrastructure#2896 | `r_present` |
+| (t), positive control | The same administrator, claims and kind of credential, with a `did:key` subject the VTA holds in a context: **ok**, `disclosed` `givenName` and `memberOf`, a presentation of 1,514 bytes | `k23-0-didkey`: `present` |
+| (t), one claim | Naming one claim of a Data Integrity credential: `wouldOverDisclose`, `undisclosed` `memberOf` | `fact4_oneClaim` |
+| (t), a claim not carried | Naming `id` with both claims: `claimNotHeld`, `claims` `id` | `r_withIdNamed` |
+| (r) | `consent/list` 1.1 lists 0 grants before and 0 after, and never names the credential: on the refused persona present, and on the `did:key` present that succeeded. **Made, not listable** (below) | `r_consentListed`; `k23-0-didkey`: `consentList` |
+| Control | An `application` entry acting in the persona's context is refused `permissionDenied`, "does not carry the CredentialPresent capability", under `listed` and under `ceiling` capabilities | `CONTROL_application_listed`, `CONTROL_application_ceiling` |
+
+**(r): made, not listable.** The record is made, and the source shows why it cannot be listed. Read at
+`bf35b6787` with `git show`:
+
+- `present_named` makes the consent record before the presentation exists (`vta-service/src/operations/credential_exchange.rs:1673-1686`).
+- `consent::create` verifies the record's proof and then stores it under `consent:<id>` (`vta-vault/src/consent.rs:435`, `:437`).
+- The presentation is built only from that stored record. `gate_present` reads it back by id and refuses `notFound` without it (`vta-vault/src/present.rs:204`), so a present that succeeded made one.
+- The vault's own `list` is "the holder's local audit surface", and "there is no wire endpoint that returns it" (`vta-vault/src/consent.rs:38`, `:488`).
+- `consent/list` 1.1 lists a bridge's grants, not these records.
+
+So the `did:key` run's `0 → 0` is the expected answer, not a broken probe. For a persona, the proof check at `:435` fails before `:437`, so no record is stored.
+
+**Commands.** The sequence as run, from this directory, with local paths replaced by placeholders:
+
+```sh
+B=<path to that vta binary>; D=<the lab VTA's directory>
+lab/vta.sh up "$B" "$(git -C <the VTI checkout> rev-parse bf35b6787)"
+
+# (s), (t) on a persona, (r) on it, one claim, the application control
+node k23-0.mjs > fixtures/k23-0-0.87.2.json
+
+# the did:key positive control (fixture steps: unseal, a context, the offline mint, restart, run, re-seal)
+ADMIN=$(lab/vta.sh status | node -pe 'JSON.parse(require("fs").readFileSync(0)).adminDid')
+CTX=keyring-holder-k23
+# the context first, over the API as the administrator (vta/contexts/create/1.0 { id: CTX, name: "Holder" }):
+# create-did-key needs a terminal to create one itself
+kill "$(cat "$D/vta.pid")"                                        # the daemon stopped
+node lab/unseal.mjs "$B" "$D" "$D/admin-seed.hex" "$ADMIN"
+(cd "$D" && VTA_ALLOW_PRIVATE_ENDPOINTS=1 RUST_MIN_STACK=33554432 \
+  "$B" create-did-key --config config.toml --context "$CTX" --label k23-holder < /dev/null)  # prints the did:key
+(cd "$D" && VTA_ALLOW_PRIVATE_ENDPOINTS=1 RUST_MIN_STACK=33554432 \
+  nohup "$B" --config config.toml >> vta.log 2>&1 < /dev/null & echo $! > "$D/vta.pid")       # same data
+node k23-0-didkey.mjs <that did:key> "$CTX" > fixtures/k23-0-didkey-0.87.2.json
+kill "$(cat "$D/vta.pid")"
+(cd "$D" && RUST_MIN_STACK=33554432 "$B" bootstrap-admin --config config.toml --did "$ADMIN" < /dev/null)  # re-seal
+lab/vta.sh down
+```
+
+`lab/vta.sh up` runs setup each time, deleting the lab VTA's data, so a minted `did:key` does not outlive the lab
+VTA that holds it.
+
+**What the runs printed**, trimmed. The two recordings are the full output.
+
+```text
+# k23-0.mjs, r_present
+malformed request: validation error: consent dataSubject not a did:key: unsupported or malformed key:
+did:webvh:QmTnF7…:localhost%3A8161:personas:keyring-persona-2qmwcv74ec is not a did:key
+
+# lab/unseal.mjs
+  VTA unsealed successfully.
+  Authenticated as: did:key:z6MknwBv… (keyring-admin)
+  WARNING: Offline CLI commands are now re-enabled.
+
+# k23-0-didkey.mjs
+"present": { "code": "ok", "disclosed": ["givenName", "memberOf"], "presentationBytes": 1514 }
+"consentList": { "grantsBefore": 0, "grantsAfter": 0, "mentionsTheCredential": false }
+
+# bootstrap-admin, then the offline CLI
+  The VTA is now sealed. Offline CLI commands that modify state are disabled.
+Error: configuration error: VTA is sealed (by did:key:z6MknwBv… on 2026-11-28 21:27:27 -06:00). …
+```
+
+**About the recordings.** They are raw output, not passed through `record.mjs`, so the throwaway DIDs and ids in
+them differ on every run. `k23-0-didkey.mjs` records the short commit only; the era above is the binary it ran on.
+`k23-0.mjs` was run again from this directory at 21:06 UTC the same day, on the same binary. Every member of its
+output matched the recording once the throwaway DIDs and ids were set aside. `k23-0-didkey.mjs` was not run again,
+because that would mean unsealing the lab VTA again.
+
+**Not measured.**
+
+- (s)'s SD-JWT-VC present. `vault/credentials/receive` stages only `ldp_vc` or `mso_mdoc`, so an SD-JWT-VC reaches the
+  vault only through credential exchange from an issuer.
+- (t) on a real community card, filed by Keyring's `vtiCardVault.ts`, and on a card with a two-key proof set. Both
+  wait on the VTI-45 fix and the lab community.
+- A revoked or expired credential's `notPresentable`.
+
 ## Item 0.3: the notification checks
 
 Item 0.3 asks how a Claude Code session is told a message arrived. It needs no mediator or VTA, so its probes live in
@@ -392,7 +501,8 @@ the hook denies every tool but `reply` in auto mode with the tools pre-allowed.
   its HTTPS binding.
 - **For step 7.5:** the same sequence with Keyring's own client in place of the rung's administrator, and the
   `auth/oob` `deviceEnrol` path, which no lab VTA serves.
-- The parts that decide later tiers: (g), (i), (k), (m), (n), (r), (s), the room parts of (p) and (e).
+- The parts that decide later tiers: (g), (i), (k), (m), (n), the room parts of (p) and (e). (r) and (s) are in
+  "K23-0" above, except (s)'s SD-JWT-VC present and (t) on a real community card.
 
 Pinned against: `affinidi-messaging-mediator` `f6ed8159a` (v0.53.0); VTI `f7b78e29d` (the link producer, and vta 0.79.0), `97fda9813` (vta 0.84.0) and `4e5861d95` (vta 0.87.0);
 `@openvtc/vti-didcomm-js` 0.16.1, `@noble/curves` 2.x.
