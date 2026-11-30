@@ -1,0 +1,116 @@
+# The agent connect lab leg
+
+An on-demand run of agent connect on the lab (plan [§7.12, §7.17 and §8.2](../../docs/plans/agent-connect-plan.md)):
+ref-25's lab VTA and mediator, started from pinned prebuilt binaries, and the lab's own Android emulator, with the
+leg's steps run on them. One command, one lock, no Farm.
+
+```sh
+DRY=1 node e2e/lab-agent-connect/run.mjs     # print every step, with its commands and environment; run none
+node e2e/lab-agent-connect/run.mjs           # the whole leg; the lab is stopped at the end
+LAB_KEEP=1 node e2e/lab-agent-connect/run.mjs  # ... and left up afterwards
+node e2e/lab-agent-connect/run.mjs down      # stop what a LAB_KEEP=1 run left up
+node --test e2e/lab-agent-connect/lib/*.test.mjs   # the pure parts' tests (no lab, no device)
+```
+
+It lives in `e2e/` only. It changes nothing in `app/` or `packages/`, and it needs nothing from them but an installed
+Test build on the emulator.
+
+## What it does, in order
+
+| Phase | Step | What |
+|---|---|---|
+| check | `config` | `lab.config.json` is complete: full commits, sha256 pins, ports, the emulator |
+| check | `guards` | the emulator is the lab's own (below), the public URLs are https and not the Farm, and no step names the Farm |
+| check | `tools` | `node`, `python3`, `redis-server`, `redis-cli`, `curl`, `git`, `adb`, `npm` and the Android emulator are there |
+| check | `pin-vta` | the VTA binary's sha256 is the pin's |
+| check | `pin-mediator` | the mediator checkout is at the pinned commit, both binaries are built, and the mediator's sha256 is the pin's |
+| check | `avd` | the lab's AVD exists |
+| check | `lock` | the e2e gate's run lock is taken (below) |
+| up | `ref25-packages` | `npm ci` in `tsp-reference/ref-25-agent-pairing`, once: its lab scripts load its packages |
+| up | `mediator-up` | `lab/mediator.sh up open`, in the lab's own directory and ports; its status is held to the pins |
+| up | `vta-up` | `lab/vta.sh up <pinned binary> <pinned commit>`, advertising that mediator; its status is held to the pins |
+| up | `emulator-up` | `scripts/emu.sh start <the lab's AVD> --port 5590`, with the lab's own emu.sh state directory |
+| up | `emulator-ready` | the keyguard unlocked with the AVD's PIN, the screen kept on, the lab's ports reversed to the emulator |
+| leg | (parts 2 to 4) | the pairing, the walk and the P1 hook |
+| down | `emulator-down`, `vta-down`, `mediator-down` | always, in reverse, even after a failure (unless `LAB_KEEP=1`) |
+
+A run writes `run.json` (every step's outcome: `ok`, `skipped: <why>` or `failed: <why>`) and `lab.log` (every
+command and its output) to `<LAB_HOME>/runs/<UTC time>/`. It exits 0 only when no step failed.
+
+## The pinned binaries
+
+Every pin is in **one file, [`lab.config.json`](./lab.config.json)**, and the run refuses any binary whose sha256 is not
+the pin's. The pins are the builds ref-25 recorded:
+
+| Pin | Build | sha256 | Recorded in |
+|---|---|---|---|
+| `vta` | vta 0.87.2 (VTI-Fig, what the Farm runs) at `bf35b6787`, `cargo build --locked -p vta-service`, debug | `1fa42cb3…` | `tsp-reference/ref-25-agent-pairing/fixtures/vta-0.87.2.json` |
+| `mediator` | affinidi-messaging-mediator v0.53.0 (the wallet mailbox's) at `f6ed8159a`, debug, unpatched | `c6492c18…` | `tsp-reference/ref-25-agent-pairing/fixtures/recorded-open.json` |
+
+They are built once, by hand, and kept under the lab home (`~/.keyring-fleet/lab-agent-connect` unless `LAB_HOME` says
+otherwise); the run never builds them:
+
+- `<LAB_HOME>/bin/vta-0.87.2`: the VTA binary (`LAB_VTA_BIN` to use another path). Its sha256 must be the pin's, so it is
+  the very file ref-25 measured, or a build that reproduces it.
+- `<LAB_HOME>/mediator-src`: a checkout of the mediator at the pinned commit, with `target/debug/mediator` and
+  `target/debug/mediator-setup` built in it (`LAB_MEDIATOR_SRC` to use another). `lab/mediator.sh` reads its commit and
+  version from the checkout, so a checkout is what it takes, not a lone binary.
+
+The mediator is ref-25's unpatched build. Its private-hosts patch (`lab/mediator-allow-private.diff`) is not needed
+when the VTA's DID is at a public host, which a phone needs anyway (below).
+
+A pin moves only in a commit that says why, with the new build's sha256 measured.
+
+## Public hosts
+
+A Test build is a release build: it refuses cleartext, so a phone cannot resolve a `did:webvh` on `localhost` or reach a
+mediator at `http://127.0.0.1` (companion [2026-11-28-al-2](../../docs/plans/agent-connect-plan/2026-11-28-al-2.md),
+findings 5 and 6). The phone's steps therefore need two https hosts, set before the run:
+
+- `LAB_VTA_PUBLIC_URL`: an https URL that reaches `127.0.0.1:8171` (the lab VTA);
+- `LAB_MEDIATOR_PUBLIC_URL`: an https URL that reaches `127.0.0.1:7071` (the lab mediator).
+
+The run does not open tunnels: how they are opened (a quick tunnel, the lab's own domains) is the lab owner's, and
+both are declared lab deviations of ref-25 (`lab/vta.sh`, `lab/mediator.sh`). Each run mints a fresh, throwaway DID for
+both. A URL that is not https, or that is a Farm host, is refused.
+
+## The emulator
+
+The lab boots **its own AVD, `AgentConnect_Lab_API_33`, on console port 5590** (`emulator-5590`), never the gate's:
+the run refuses any AVD a gate leg uses (`Pixel_6_API_33`, `Pixel_8_API_33`, `Signin_API_33`, `Lostreq_API_33`, and
+whatever `AVD`, `SIGNIN_AVD` or `LOSTREQ_AVD` name) and any gate port (5554, 5570, 5572, 5574). It is started and
+stopped through `scripts/emu.sh` with the lab's own state directory, so `emu.sh stop` here stops only this emulator; and
+`emu.sh start` refuses when any emulator is already running, so the gate's phone is never touched.
+
+Make the AVD once, as the gate's `Signin_API_33` was made: API 33, Google APIs, x86_64 (arm64 on Apple silicon), a
+device PIN `1234` and fingerprint 1 enrolled (Settings → Security → Fingerprint, touching with
+`adb emu finger touch 1`). Keyring's user-verification key is biometric only, so the fingerprint is what Approve needs.
+`LAB_AVD` names another AVD of the lab's own.
+
+## One heavy run at a time
+
+The run takes **the e2e gate's own run lock**, `~/.keyring-fleet/gate/run.lock.d` (`GATE_HOME` moves it, as it moves
+the gate's), by the gate's protocol: a directory made by `mkdir` holding the owner's pid, a dead owner's lock taken over
+by an atomic rename (`e2e/gate/gate.sh`, `run_lock`). So a lab run waits for a gate, a gate waits for a lab run, and two
+lab runs never overlap. The wait is at most `lock.waitMinutes` (120); then the run refuses, naming the owner.
+
+## No Farm calls
+
+The run reads no gate env file and runs no `pnm`, `pnm-locked`, `cnm` or Farm health script. Before anything starts, and
+again before each step, every command's arguments and environment are checked for a Farm host (`ic3.dev`) and for the
+gate's Farm variables (`GATE_ENV`, `RUNNER_MAIN_*`, `C_DID`, `HV_C_*`); a match refuses the step. The lab's VTA, mediator
+and Redis listen on loopback, on ports of their own (8171, 7071, 6393), with their state under the lab home, apart from
+ref-25's default lab (`~/vti-stack/agent-connect-lab`, ports 8161, 7061, 6391).
+
+## Files
+
+| File | What |
+|---|---|
+| `run.mjs` | The orchestrator: the effects (processes, files, the lock) |
+| `lab.config.json` | The pins and the fixed settings: the one config file |
+| `lib/config.mjs` | The config read and checked, and the run's settings (pure) |
+| `lib/guards.mjs` | The lab's own emulator, no Farm, public URLs (pure) |
+| `lib/lock.mjs` | The gate's run lock: the rule (pure) and taking it (effects injected) |
+| `lib/pins.mjs` | What is on disk against the pins (pure) |
+| `lib/plan.mjs` | The steps as data, and how a DRY run prints them (pure) |
+| `lib/*.test.mjs` | `node --test`, built-ins only: CI's e2e step runs them with no install |
