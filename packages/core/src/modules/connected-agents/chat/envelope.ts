@@ -34,7 +34,10 @@ import { utils } from '@credo-ts/core'
 import { signDocumentProof, verifyDocumentProof, wireTimestamp } from '../../trust-tasks/documentProof'
 import { ENVELOPE_MAX_AGE_MS, ENVELOPE_MAX_AHEAD_MS, type SeenIdStore } from './seenIds'
 
-/** Keyring's own envelope version, the one it sends: major 1, minor 0. */
+/**
+ * Keyring's own envelope version: major 1, minor 0. A type at a later minor (the room offer's 1.1) is sent at its own
+ * minor: {@link buildEnvelope} writes the payload's `version` from the type.
+ */
 export const ENVELOPE_VERSION = '1.0'
 const OWN_MAJOR = 1
 
@@ -42,7 +45,8 @@ const OWN_MAJOR = 1
 export const ENVELOPE_TYPE = {
   chat: 'keyring/chat/1.0',
   settings: 'keyring/agent/settings/1.0',
-  roomOffer: 'keyring/agent/room-offer/1.0',
+  /** 1.1 adds the optional `roomName` (WO-67, A1); a 1.0 offer, without it, reads the same by the minor rule. */
+  roomOffer: 'keyring/agent/room-offer/1.1',
   revoked: 'keyring/agent/revoked/1.0',
   vdcGrant: 'keyring/agent/vdc-grant/1.0',
   vdcAcceptance: 'keyring/agent/vdc-acceptance/1.0',
@@ -149,7 +153,8 @@ export function newEnvelopeId(): string {
 }
 
 /**
- * An envelope at Keyring's version, ready to sign. A resend passes the first send's `id`, so the receiver sees one
+ * An envelope at its type's version (the payload's `version` is the type's: `1.1` for `room-offer/1.1`, `1.0` for the
+ * others), ready to sign. A resend passes the first send's `id`, so the receiver sees one
  * document however often it arrives.
  */
 export function buildEnvelope(input: {
@@ -166,7 +171,7 @@ export function buildEnvelope(input: {
     recipient: input.recipient,
     // Whole seconds, as the vectors and every verifier that rebuilds an instant write them.
     issuedAt: wireTimestamp(new Date(Math.floor(now.getTime() / 1000) * 1000)),
-    payload: { ...input.payload, version: ENVELOPE_VERSION },
+    payload: { ...input.payload, version: input.type.slice(input.type.lastIndexOf('/') + 1) },
   }
 }
 

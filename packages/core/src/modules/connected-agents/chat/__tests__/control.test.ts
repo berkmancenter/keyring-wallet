@@ -209,7 +209,44 @@ describe("Keyring's four types round-trip through the envelope", () => {
     expect(await t.control.sendRoomOffer(t.record.id, offer)).toMatchObject({ result: 'sent' })
     const [{ plaintext }] = t.sent
     expect((await t.agentReads(plaintext)).result).toBe('ok')
-    expect(body(plaintext)).toMatchObject({ type: ENVELOPE_TYPE.roomOffer, payload: { ...offer, version: '1.0' } })
+    expect(body(plaintext)).toMatchObject({
+      type: 'keyring/agent/room-offer/1.1',
+      payload: { ...offer, version: '1.1' },
+    })
+    expect(body(plaintext).payload).not.toHaveProperty('roomName')
+  })
+
+  it('room offer 1.1: an offer from a room with a name carries it as roomName, and the agent accepts it', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    const offer = {
+      roomId: 'did:webvh:QmRoom:rooms.example',
+      hostDid: 'did:webvh:QmHost:h.example',
+      tier: 'attributed',
+      roomName: 'Book club',
+    }
+    expect(await t.control.sendRoomOffer(t.record.id, offer)).toMatchObject({ result: 'sent' })
+    const [{ plaintext }] = t.sent
+    expect((await t.agentReads(plaintext)).result).toBe('ok')
+    expect(body(plaintext)).toMatchObject({
+      type: 'keyring/agent/room-offer/1.1',
+      payload: { ...offer, version: '1.1' },
+    })
+  })
+
+  it.each([
+    ['absent', undefined],
+    ['empty', ''],
+    ['only white space', '  '],
+  ])('CONTROL, room offer 1.1: a room name %s gives no roomName key, never an empty string', async (_what, name) => {
+    const t = setup()
+    await connectedWithGrant(t)
+    const offer = { roomId: 'did:webvh:QmRoom:rooms.example', hostDid: 'did:webvh:QmHost:h.example', tier: 'open' }
+    expect(await t.control.sendRoomOffer(t.record.id, { ...offer, roomName: name })).toMatchObject({ result: 'sent' })
+    const [{ plaintext }] = t.sent
+    expect((await t.agentReads(plaintext)).result).toBe('ok')
+    expect(body(plaintext).payload).toEqual({ ...offer, version: '1.1' })
+    expect(body(plaintext).payload).not.toHaveProperty('roomName')
   })
 
   it('revoked: revokedAt, and the agent accepts it', async () => {
@@ -530,6 +567,14 @@ describe('the room offer: one intent per room, resent newer than the last applie
     const offer = buildRoomOffer(bare, roomA)
     expect(offer).not.toHaveProperty('handleToMention')
     expect(offer.contexts).not.toBe(bare.memoryContexts)
+  })
+
+  it('buildRoomOffer: a room with a name gives its roomName (1.1); CONTROL: a room with no name gives no roomName key', () => {
+    const record = agentRecord({ handle: '@helper', memoryContexts: [] })
+    expect(buildRoomOffer(record, { ...roomA, name: 'Book club' })).toMatchObject({ roomName: 'Book club' })
+    expect(buildRoomOffer(record, roomA)).not.toHaveProperty('roomName')
+    expect(buildRoomOffer(record, { ...roomA, name: '' })).not.toHaveProperty('roomName')
+    expect(buildRoomOffer(record, { ...roomA, name: ' \t' })).not.toHaveProperty('roomName')
   })
 
   it('offer A lost, offer B applied: the repair resends A with its first id, newer than B, and the agent applies it', async () => {

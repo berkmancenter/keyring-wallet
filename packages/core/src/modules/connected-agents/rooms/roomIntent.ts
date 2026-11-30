@@ -24,6 +24,12 @@ export type RoomAddIntent = {
   /** ISO instant the intent was written. */
   at: string
   room: Omit<AgentRoom, 'addedAt' | 'offerRefused'>
+  /**
+   * The room's name as the room shows it to its members (the community's label), for the offer's `roomName`
+   * (room-offer 1.1, WO-67). Absent when the add knew no such name: the room's label was the member's own or a short
+   * form of its ID, or the intent was written before 1.1. Never empty.
+   */
+  roomName?: string
 }
 
 /** Where the intents live. Production: {@link KeyedRoomAddIntentStore}; a test passes a map. */
