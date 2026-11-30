@@ -276,9 +276,28 @@ describe('AgentDetailsScreen', () => {
     expect(nav.navigate).toHaveBeenCalledWith(Screens.AgentChat, { agentId: 'did:key:agent-1', name: 'Notes helper' })
   })
 
-  // 7.16's first entrance (backlog 4 part 1): the memories group's "Your memories" opens the memories list. 7.16 is P1
+  // 7.16's first entrance (backlog 4 part 1): "Your memories", in its own group after the memories group, opens the
+  // memories list. 7.16 is P1
   // (plan §7.0), so the row is offered only with the rooms switch on as well as agent connect's.
   describe('"Your memories" (P1)', () => {
+    type TreeNode = { props?: Record<string, unknown>; children?: (TreeNode | string)[] | null }
+    const holdsTestId = (node: TreeNode, testID: string): boolean =>
+      node.props?.testID === testID ||
+      (node.children ?? []).some((c) => typeof c !== 'string' && holdsTestId(c, testID))
+    /** The host element drawn right after the one with `testID`, among its siblings. */
+    const nextSiblingOf = (root: unknown, testID: string): TreeNode | undefined => {
+      const visit = (node: TreeNode): TreeNode | undefined => {
+        const kids = (node.children ?? []).filter((c): c is TreeNode => typeof c !== 'string')
+        const at = kids.findIndex((c) => c.props?.testID === testID)
+        if (at >= 0) return kids[at + 1]
+        for (const kid of kids) {
+          const found = visit(kid)
+          if (found) return found
+        }
+        return undefined
+      }
+      return [root].flat().reduce<TreeNode | undefined>((found, n) => found ?? visit(n as TreeNode), undefined)
+    }
     const tiers = (p0: boolean, p1: boolean) => {
       setAgentConnectEnabled(p0)
       setAgentRoomsEnabled(p1)
@@ -290,8 +309,17 @@ describe('AgentDetailsScreen', () => {
       const nav = navigation()
       const view = details(nav)
       const row = view.getByTestId(id('AgentDetailsYourMemories'))
-      // At the end of the memories group, not elsewhere on the page.
-      expect(view.getByTestId(id('AgentDetailsMemories'))).toContainElement(row)
+      // In a group of its own, not inside this agent's memories group, so it does not read as this agent's list
+      // (plan §6; Keyring's room-copy brief, item 2), with its helper under the label.
+      expect(view.getByTestId(id('AgentDetailsMemories'))).not.toContainElement(row)
+      expect(row).toHaveTextContent(/ConnectedAgents\.MemoriesTitle/)
+      expect(row).toHaveTextContent(/ConnectedAgents\.MemoriesEntryHelper/)
+      expect(row.props.accessibilityHint).toBe('ConnectedAgents.MemoriesEntryHelper')
+      // ...and that group comes right after the memories group.
+      const next = nextSiblingOf(view.toJSON(), id('AgentDetailsMemories'))
+      expect(next ? holdsTestId(next, id('AgentDetailsYourMemories')) : false).toBe(true)
+      // control: `next` is a sibling, not an ancestor holding both groups.
+      expect(holdsTestId(next as TreeNode, id('AgentDetailsMemories'))).toBe(false)
       expect(nav.navigate).not.toHaveBeenCalled()
       fireEvent.press(row)
       expect(nav.navigate).toHaveBeenCalledWith(Screens.AgentMemories)
