@@ -18,11 +18,12 @@ import { AskarModule, AskarStoreManager } from '@credo-ts/askar'
 import { Agent, Module } from '@credo-ts/core'
 import { agentDependencies } from '@credo-ts/node'
 import { askarNodeJS as askar } from '@openwallet-foundation/askar-nodejs'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
 import { oldStoreClosed } from '../lockShutdown'
+import { removeStoreDir } from '../../../__tests__/helpers/storeDir'
 
 const GUARD =
   "credo's shutdown no longer behaves as utils/lockShutdown.ts assumes. Agent.shutdown (Agent.mjs:67-72), " +
@@ -93,7 +94,7 @@ describe('GUARD: what credo leaves behind when a shutdown fails, and what oldSto
         // already closed or never opened
       }
     }
-    for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
+    for (const dir of dirs) removeStoreDir(dir)
   })
 
   it('a healthy shutdown closes the store, and the store manager says so (the control for the checks below)', async () => {

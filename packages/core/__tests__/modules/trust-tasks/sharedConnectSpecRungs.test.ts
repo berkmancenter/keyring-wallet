@@ -31,7 +31,7 @@ import { AskarModule } from '@credo-ts/askar'
 import { Agent, W3cCredentialsModule } from '@credo-ts/core'
 import { agentDependencies } from '@credo-ts/node'
 import { askarNodeJS as askar } from '@openwallet-foundation/askar-nodejs'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
@@ -61,6 +61,7 @@ import {
 import type { VtiMediatorEndpoints } from '../../../src/modules/trust-tasks/module/VtiMediatorTransport'
 import { createVrcDocumentLoader } from '../../../src/modules/vrc/createVrcDocumentLoader'
 import { RelationshipDidModule } from '../../../src/modules/vrc/module/RelationshipDidModule'
+import { removeStoreDir } from '../../helpers/storeDir'
 
 const RELAY = 'did:web:relay.example.org'
 const MEDIATOR = { did: RELAY, wsEndpoint: 'wss://relay.example.org/ws' } as unknown as VtiMediatorEndpoints
@@ -113,7 +114,7 @@ describe('shared-connect rungs: Keyring as shipped vs an independent spec invite
   })
   afterAll(async () => {
     await agent?.shutdown()
-    rmSync(storeDir, { recursive: true, force: true })
+    removeStoreDir(storeDir)
   })
 
   /** Scan the inviter's code and tap Connect, through the real start path with a fake relay. */

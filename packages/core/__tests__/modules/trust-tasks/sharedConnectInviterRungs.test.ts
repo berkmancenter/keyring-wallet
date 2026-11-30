@@ -28,7 +28,7 @@ import { Agent, W3cCredentialsModule } from '@credo-ts/core'
 import { agentDependencies } from '@credo-ts/node'
 import { askarNodeJS as askar } from '@openwallet-foundation/askar-nodejs'
 import { decodeEnvelope } from '@openvtc/vti-tsp-js-v1'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
@@ -49,6 +49,7 @@ import type { VtiMediatorEndpoints } from '../../../src/modules/trust-tasks/modu
 import { createVrcDocumentLoader } from '../../../src/modules/vrc/createVrcDocumentLoader'
 import { RelationshipDidModule } from '../../../src/modules/vrc/module/RelationshipDidModule'
 import { vrcFlowStore } from '../../../src/modules/vrc/witnessStatusStore'
+import { removeStoreDir } from '../../helpers/storeDir'
 
 const RELAY = 'did:web:relay.example.org'
 const MEDIATOR = { did: RELAY, wsEndpoint: 'wss://relay.example.org/ws' } as unknown as VtiMediatorEndpoints
@@ -104,7 +105,7 @@ describe('shared-connect inviter rungs: Keyring as shipped vs an independent spe
   })
   afterAll(async () => {
     await agent?.shutdown()
-    rmSync(storeDir, { recursive: true, force: true })
+    removeStoreDir(storeDir)
   })
 
   /** Keyring shows a code, on a fake relay that routes each frame by the receiver its envelope names. */

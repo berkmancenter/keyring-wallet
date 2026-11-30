@@ -508,6 +508,20 @@ describe('reading the entry back (step 10)', () => {
     })
   })
 
+  it("carries a listed key scope's ids, as VtaClient parses them, for the room-added key set rule (fb-P1c)", () => {
+    const [entry] = parseAclEntries([
+      { subject: K_A, role: 'application', keys: { scope: 'listed', keys: ['did:example:p#key-0'] } },
+    ])
+    expect(listedEntryFrom({ entry: entry as AccessEntry }).keys).toEqual({
+      scope: 'listed',
+      keys: ['did:example:p#key-0'],
+    })
+    // control: a scope other than listed carries no ids
+    expect(listedEntryFrom({ entry: { subject: K_A, role: 'application', keys: { scope: 'none' } } }).keys).toEqual({
+      scope: 'none',
+    })
+  })
+
   it('an entry whose key scope is not stated reads as unknown, which no limit check accepts', () => {
     expect(listedEntryFrom({ entry: { subject: K_A, role: 'application' } }).keys).toEqual({ scope: 'unknown' })
   })

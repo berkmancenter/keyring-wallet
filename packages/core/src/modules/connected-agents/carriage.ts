@@ -88,16 +88,12 @@ export interface AgentAccessPort {
     capabilities?: readonly string[]
     /**
      * The key scope wanted, replacing the entry's wholesale: the key ids listed (the whole set; a room add, ruling 1,
-     * lists the persona's signing key), or `'none'`: `VtaClient`'s `AgentAccessChange.keys` (#1174).
+     * lists the persona's signing key), or `'none'`: `VtaClient`'s `AgentAccessChange.keys` (#1174). A port must write
+     * it: `vtaPorts` sends it in the change's `acl/update` 0.3 as `keys: { scope: 'listed', keys }`.
      */
     keys?: readonly string[] | 'none'
     expiresAt?: string
   }): Promise<unknown>
-  /**
-   * True only for a port that writes `keys` above (`vtaPorts` does, through #1174's `VtaClient`). A port without it
-   * makes a room add that needs the keys changed write nothing (fb-P1c review).
-   */
-  readonly writesListedKeys?: true
 }
 
 export type CarriageDeps = {
@@ -249,8 +245,12 @@ export function listedEntryFrom(match: { entry: AccessEntry; deviceId?: string; 
     role: entry.role,
     contexts: entry.act?.stated === 'contexts' ? [...(entry.act.contexts ?? [])] : [],
     capabilities,
-    // An entry whose key scope the listing did not state reads as unknown, which no limit check accepts.
-    keys: { scope: entry.keys?.scope ?? 'unknown' },
+    // An entry whose key scope the listing did not state reads as unknown, which no limit check accepts. A listed
+    // scope keeps its ids (#1174), which `entryKeptLimits` holds to the room-added key set (fb-P1c).
+    keys: {
+      scope: entry.keys?.scope ?? 'unknown',
+      ...(entry.keys?.scope === 'listed' && entry.keys.keys ? { keys: [...entry.keys.keys] } : {}),
+    },
     purposes: entry.purposes?.scope === 'listed' ? [...entry.purposes.purposes] : entry.purposes ? ['any'] : [],
     ...(entry.expiresAt ? { expiresAt: entry.expiresAt } : {}),
   }

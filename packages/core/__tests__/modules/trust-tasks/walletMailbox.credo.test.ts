@@ -27,7 +27,7 @@ import {
 import { agentDependencies } from '@credo-ts/node'
 import { askarNodeJS as askar } from '@openwallet-foundation/askar-nodejs'
 import { createHash } from 'crypto'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
@@ -46,6 +46,7 @@ import {
   type VtiClientIdentity,
 } from '../../../src/modules/trust-tasks/module/VtiMediatorTransport'
 import { acceptConfigForInvitation } from '../../../src/modules/trust-tasks/v2Routing'
+import { removeStoreDir } from '../../helpers/storeDir'
 
 const storeDir = mkdtempSync(join(tmpdir(), 'wallet-mailbox-'))
 const running: Agent[] = []
@@ -220,7 +221,7 @@ beforeAll(() => {
 afterAll(async () => {
   DIDCOMM_V2_MINT_REMOTE_OFF.off = true
   for (const agent of running) await agent.shutdown()
-  rmSync(storeDir, { recursive: true, force: true })
+  removeStoreDir(storeDir)
 })
 
 describe('one mailbox per phone, between real agents', () => {

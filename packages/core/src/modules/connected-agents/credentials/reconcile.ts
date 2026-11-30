@@ -100,13 +100,26 @@ export function removalReason(
 }
 
 /**
+ * The removal lines whose words §6 does not have yet, by reason, each with the ruling it waits on. They are the text
+ * the agent reads, not locale strings, so `PROPOSED_COPY` (locale keys only) does not list them. A test reads §6:
+ * a reason not listed here builds §6's line word for word, and a listed one that §6 now quotes fails until it leaves
+ * this list (with its words changed to the plan's, if they differ).
+ */
+export const PROPOSED_REMOVED_LINES: Readonly<Partial<Record<MarkReason, string>>> = {
+  expired: 'ruling 7 (7.23 brief, UI/UX lane): PROPOSED English; §6 words only the revoked line',
+}
+
+/**
  * The chat line telling the agent (§6, "Telling the agent a credential was revoked"). The expired line is PROPOSED
- * English (ruling 7). It is the text the agent reads, so it is not a locale string.
+ * English (ruling 7, listed in {@link PROPOSED_REMOVED_LINES}). It is the text the agent reads, so it is not a locale
+ * string.
  */
 export function removedLineText(credential: string, memory: string, reason: MarkReason): string {
   return reason === 'revoked'
-    ? `Keyring: "${credential}" was revoked, so it has been removed from the memory "${memory}". Stop using what it said.`
-    : `Keyring: "${credential}" has expired, so it has been removed from the memory "${memory}". Stop using what it said.`
+    ? // §6's words (plan §6, "Telling the agent a credential was revoked"); a test holds them to the plan.
+      `Keyring: "${credential}" was revoked, so it has been removed from the memory "${memory}". Stop using what it said.`
+    : // PROPOSED English (ruling 7): §6 has no expired line. Listed in PROPOSED_REMOVED_LINES.
+      `Keyring: "${credential}" has expired, so it has been removed from the memory "${memory}". Stop using what it said.`
 }
 
 /** A line owed to the agent: written before the marker, removed once the chat's control holds the line. */
