@@ -751,13 +751,14 @@ describe("the release gate's room conditions (backlog 3, fb-P1h)", () => {
     expect(roomGate(files, nativeOfTree(), { assumeReachable: true }).missing).toEqual([])
   })
 
-  it('B3-Z makes the P1 switch reachable; control: a tree without the Developer row and the index.ts export is not', () => {
+  it('B3-Z makes the P1 switch reachable; control: a tree without the Developer row, the index.ts export and the start-up apply is not', () => {
     const files = treeFiles()
     expect(roomGate(files, nativeOfTree()).roomsReachable).toBe(true)
     const developerRow = join(APP_SRC, 'screens', 'Developer.tsx')
     const coreIndex = join(CORE_SRC, 'index.ts')
-    const withoutB3Z = files.filter((f) => f.path !== developerRow && f.path !== coreIndex)
-    expect(withoutB3Z).toHaveLength(files.length - 2)
+    // B3-Z's third caller, the start-up apply in app/container-imp.ts, which the room file set reads (GATE-CI).
+    const withoutB3Z = files.filter((f) => f.path !== developerRow && f.path !== coreIndex && f.path !== APP_CONTAINER)
+    expect(withoutB3Z).toHaveLength(files.length - 3)
     expect(roomGate(withoutB3Z, nativeOfTree()).roomsReachable).toBe(false)
   })
 
