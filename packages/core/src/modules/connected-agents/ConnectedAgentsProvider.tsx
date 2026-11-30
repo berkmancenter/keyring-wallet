@@ -198,17 +198,17 @@ export function useLoaded<T>(
   return { value, loading, refresh }
 }
 
-/**
- * The owner's agents as views, for "AI agents" and the details. Opening it is one of the points where the VDC policy
- * is asked (§3.4), so it reconciles first.
- */
-/** Nothing read yet: a first read that throws leaves this, so an unread list is never shown as an empty one. */
+/** Nothing read yet: until a read succeeds, the list is unread, never an empty one. */
 const NOT_READ: { agents: AgentView[]; read: boolean } = { agents: [], read: false }
 
 /**
- * The owner's agents as views, with `read` true once a read has succeeded. A read that throws keeps the last answer,
- * so a first read that fails stays `read: false`, and the list never says "No agents connected yet." of agents it could
- * not read.
+ * The owner's agents as views, for "AI agents" and the details. Opening it is one of the points where the VDC policy
+ * is asked (§3.4), so it reconciles first.
+ *
+ * `read` is true once a read has succeeded. A read that throws answers with what is SHOWN, never with a read that
+ * resolved late and was not shown (`useLoaded` shows only the newest read): so a first read that fails stays
+ * `read: false`, the list never says "No agents connected yet." of agents it could not read, and a failure never brings
+ * back a list from before a newer read (a Remove or a Revoke since).
  */
 export function useAgentConnections(): {
   agents: AgentView[]
@@ -232,18 +232,19 @@ export function useAgentConnections(): {
       )
       .filter((v): v is AgentView => v !== undefined)
   }, [services])
-  // The last answer read: a read that throws keeps it (the list last shown stays) and is not passed on, so it never
-  // surfaces as an unhandled rejection; before any read succeeds that is NOT_READ.
-  const last = useRef(NOT_READ)
+  // What is shown now, for a read that throws to answer with. Kept from the shown value, never from a read's own
+  // answer: a slower, older read can resolve after a newer one and is not shown, so it must not become the fallback.
+  const shown = useRef(NOT_READ)
   const loadRead = useCallback(async () => {
     try {
-      last.current = { agents: await load(), read: true }
+      return { agents: await load(), read: true }
     } catch {
-      // Not read: keep the last answer, so an unread list is never shown as an empty one.
+      // Not read: answer with what is shown, so nothing changes; the throw is not passed on as an unhandled rejection.
+      return shown.current
     }
-    return last.current
   }, [load])
   const { value, loading, refresh } = useLoaded(loadRead, NOT_READ)
+  shown.current = value
   return { agents: value.agents, loading, read: value.read, refresh }
 }
 

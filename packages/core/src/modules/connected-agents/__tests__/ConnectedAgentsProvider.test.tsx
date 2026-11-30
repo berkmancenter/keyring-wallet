@@ -126,6 +126,38 @@ describe('useAgentConnections', () => {
     expect(result.current.agents).toHaveLength(before)
   })
 
+  // #1271's second review: a slower, older read that lands after a newer one is not shown (useLoaded keeps the newest),
+  // so a read that throws next must answer with what is shown, never with that late one.
+  it('a read that throws after an older read landed late answers with what is shown, not with the late read', async () => {
+    const one = [agentRecord({ id: 'did:key:z6MkOneAgent', name: 'One' })]
+    let releaseA: (records: typeof one) => void = () => undefined
+    const answers: Array<() => Promise<typeof one>> = [
+      async () => one, // the first read: one agent, shown
+      () => new Promise((resolve) => (releaseA = resolve)), // refresh A: held
+      async () => [], // refresh B: none, shown
+      async () => {
+        throw new Error('refresh C cannot read')
+      },
+    ]
+    const { services } = fakeServices({ listConnections: () => answers.shift()!() })
+    const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.agents).toHaveLength(1))
+    let a: Promise<void> = Promise.resolve()
+    await act(async () => {
+      a = result.current.refresh()
+      await result.current.refresh()
+    })
+    expect(result.current).toMatchObject({ agents: [], read: true })
+    await act(async () => {
+      releaseA(one)
+      await a
+    })
+    // A landed late and is not shown.
+    expect(result.current).toMatchObject({ agents: [], read: true })
+    await act(() => result.current.refresh())
+    expect(result.current).toMatchObject({ agents: [], read: true })
+  })
+
   it('// control: a listing that answers none is read and empty', async () => {
     const { services } = fakeServices({ listConnections: async () => [] })
     const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
