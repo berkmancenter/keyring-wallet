@@ -16,9 +16,7 @@
         "role": "application",
         "act": {
           "scope": "contexts",
-          "contexts": [
-            "keyring-memory-educat1on"
-          ]
+          "contexts": ["keyring-memory-educat1on"]
         },
         "keys": {
           "scope": "none"
@@ -36,10 +34,7 @@
         },
         "purposes": {
           "scope": "listed",
-          "purposes": [
-            "personalisation",
-            "taskExecution"
-          ]
+          "purposes": ["personalisation", "taskExecution"]
         },
         "label": "Notes helper",
         "expiresAt": "2026-12-01T02:12:44.537Z"
@@ -48,9 +43,7 @@
     "grantAnswer": {
       "entry": {
         "act": {
-          "contexts": [
-            "keyring-memory-educat1on"
-          ],
+          "contexts": ["keyring-memory-educat1on"],
           "scope": "contexts"
         },
         "approve": {
@@ -76,10 +69,7 @@
         },
         "label": "Notes helper",
         "purposes": {
-          "purposes": [
-            "personalisation",
-            "taskExecution"
-          ],
+          "purposes": ["personalisation", "taskExecution"],
           "scope": "listed"
         },
         "role": "application",
@@ -88,9 +78,7 @@
     },
     "listed": {
       "act": {
-        "contexts": [
-          "keyring-memory-educat1on"
-        ],
+        "contexts": ["keyring-memory-educat1on"],
         "scope": "contexts"
       },
       "approve": {
@@ -116,10 +104,7 @@
       },
       "label": "Notes helper",
       "purposes": {
-        "purposes": [
-          "personalisation",
-          "taskExecution"
-        ],
+        "purposes": ["personalisation", "taskExecution"],
         "scope": "listed"
       },
       "role": "application",
@@ -128,9 +113,7 @@
     "shown": {
       "entry": {
         "act": {
-          "contexts": [
-            "keyring-memory-educat1on"
-          ],
+          "contexts": ["keyring-memory-educat1on"],
           "scope": "contexts"
         },
         "approve": {
@@ -156,10 +139,7 @@
         },
         "label": "Notes helper",
         "purposes": {
-          "purposes": [
-            "personalisation",
-            "taskExecution"
-          ],
+          "purposes": ["personalisation", "taskExecution"],
           "scope": "listed"
         },
         "role": "application",
@@ -167,10 +147,7 @@
       }
     },
     "device": {
-      "capabilities": [
-        "memoryRead",
-        "memoryWrite"
-      ],
+      "capabilities": ["memoryRead", "memoryWrite"],
       "consumerDid": "did:key:z6MkgUyyimaxxgBhLCEhYoGfdV1fUccpVeTWv6PuXQbgfMU8",
       "consumerKind": {
         "kind": "service",
@@ -190,9 +167,7 @@
         "role": "application",
         "act": {
           "scope": "contexts",
-          "contexts": [
-            "keyring-agent-aaaaaaaaaa"
-          ]
+          "contexts": ["keyring-agent-aaaaaaaaaa"]
         },
         "keys": {
           "scope": "none"
@@ -207,10 +182,7 @@
         },
         "purposes": {
           "scope": "listed",
-          "purposes": [
-            "personalisation",
-            "taskExecution"
-          ]
+          "purposes": ["personalisation", "taskExecution"]
         },
         "label": "Notes helper",
         "expiresAt": "2026-12-01T02:12:44.537Z"
@@ -219,9 +191,7 @@
     "grantAnswer": {
       "entry": {
         "act": {
-          "contexts": [
-            "keyring-agent-aaaaaaaaaa"
-          ],
+          "contexts": ["keyring-agent-aaaaaaaaaa"],
           "scope": "contexts"
         },
         "approve": {
@@ -244,10 +214,7 @@
         },
         "label": "Notes helper",
         "purposes": {
-          "purposes": [
-            "personalisation",
-            "taskExecution"
-          ],
+          "purposes": ["personalisation", "taskExecution"],
           "scope": "listed"
         },
         "role": "application",
@@ -256,9 +223,7 @@
     },
     "listed": {
       "act": {
-        "contexts": [
-          "keyring-agent-aaaaaaaaaa"
-        ],
+        "contexts": ["keyring-agent-aaaaaaaaaa"],
         "scope": "contexts"
       },
       "approve": {
@@ -281,10 +246,7 @@
       },
       "label": "Notes helper",
       "purposes": {
-        "purposes": [
-          "personalisation",
-          "taskExecution"
-        ],
+        "purposes": ["personalisation", "taskExecution"],
         "scope": "listed"
       },
       "role": "application",
@@ -293,9 +255,7 @@
     "shown": {
       "entry": {
         "act": {
-          "contexts": [
-            "keyring-agent-aaaaaaaaaa"
-          ],
+          "contexts": ["keyring-agent-aaaaaaaaaa"],
           "scope": "contexts"
         },
         "approve": {
@@ -318,10 +278,7 @@
         },
         "label": "Notes helper",
         "purposes": {
-          "purposes": [
-            "personalisation",
-            "taskExecution"
-          ],
+          "purposes": ["personalisation", "taskExecution"],
           "scope": "listed"
         },
         "role": "application",
@@ -329,9 +286,7 @@
       }
     },
     "device": {
-      "capabilities": [
-        "memoryRead"
-      ],
+      "capabilities": ["memoryRead"],
       "consumerDid": "did:key:z6MkkjE3QuyvsB2rh1pPTjoApbwaWz7GQYGcPDninnbWTs6s",
       "consumerKind": {
         "kind": "service",
@@ -347,9 +302,7 @@
   "phoneWire": {
     "listed": {
       "act": {
-        "contexts": [
-          "keyring-memory-qfzxqb2lnl"
-        ],
+        "contexts": ["keyring-memory-qfzxqb2lnl"],
         "scope": "contexts"
       },
       "approve": {
@@ -375,10 +328,7 @@
       },
       "label": "Notes helper 3",
       "purposes": {
-        "purposes": [
-          "personalisation",
-          "taskExecution"
-        ],
+        "purposes": ["personalisation", "taskExecution"],
         "scope": "listed"
       },
       "role": "application",
