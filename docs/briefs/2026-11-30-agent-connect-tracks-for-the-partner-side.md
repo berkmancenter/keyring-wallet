@@ -17,7 +17,7 @@
 
 **What was read**
 
-- **Feature branch:** `feat/agent-connect` at `4060ee8e3` (our #1281 is merged there: `scripts/openvtc/PINS.json`
+- **Feature branch:** `feat/agent-connect` at `32986487c` (our #1281 is merged there: `scripts/openvtc/PINS.json`
   and `e2e/lab-agent-connect/lab.config.json` pin the plugin at `9cf334713`). Keyring paths are under
   `packages/core/src/modules/` unless they say otherwise.
 - **Plan:** `docs/plans/agent-connect-plan.md` at that tip. "Plan §N" is a section of that file.
@@ -35,29 +35,40 @@ red. Name the mutation in the PR body, say that it was applied, and say that it 
 ### 1. K23-R: a credential revoked at its issuer reads as revoked before it can be given (7.23; tonight)
 
 - **The rule:** a credential revoked at its issuer must read as revoked before it can be given to an agent.
-- **Where:** `connected-agents/credentials/` (`give.ts`, `reconcile.ts`, their tests).
-- **What the code does today** (*read* at the base):
-  - `give.ts` reads the credential's facts before it presents. The `status` it keeps there is the credential's own
-    `credentialStatus` member (`give.ts:456`, `:479`), not the vault's word for whether it is revoked;
-  - `give.ts` maps the VTA's refusal of the present, keeping its code: `notPresentable` is one (`give.ts:187-188`);
-  - `reconcile.ts` reads the vault's status of credentials already given, from `vault/credentials/query/0.1`.
-- **What the VTA answers** (*read* at vta 0.87.2, `bf35b6787`, in `docs/briefs/2026-11-29-agent-connect-7.23.md`,
-  facts 3 and 6):
-  - `vault/credentials/query/0.1` answers descriptors with `status` one of `valid`, `expired`, `revoked`, `unknown`,
-    and `lifecycle` `active`, `archived` or `deleted`;
-  - `vault/credentials/present/0.1` refuses a credential not usable now as `notPresentable`.
-- **Scope:** tests against a fake that answers as a real VTA 0.87.2 does, for a credential the issuer revoked: the
-  give is refused before anything is presented to the agent or written to a memory.
-- **No user-facing words are written in this track.** The refusal is a fact (an existing code) for the view to
-  word; the words are the UI/UX lane's.
+- **What it is** (two decisions by Alberto on 2026-11-30): **Keyring itself reads the issuer's status list, on the
+  phone, before a give**, the way `trust-tasks/module/vtiDeliveredCheck.ts` already checks a delivered credential.
+  The VTA cannot tell a client a held credential's status.
+- **Why the VTA cannot be asked** (*read* at vta 0.87.2, `bf35b6787`):
+  - `vault/credentials/query/0.1` never lists a revoked or expired credential, whatever the filter
+    (`vta-vault/src/query.rs:337-343`, `:402-407`; our own `credentials/reconcile.ts:45-48` says the same). So a
+    revoked credential is **absent** from the query, never labelled `revoked`;
+  - the present's refusal `notPresentable` is already handled and tested at the base
+    (`credentials/__tests__/give.test.ts:483-495`); `give.ts:286-300` has no status check before the present.
+- **Where:** `connected-agents/credentials/` (`give.ts` and its tests). `give.ts` already keeps the credential's
+  status member among its facts: `credentialStatus` for a W3C credential (`give.ts:456`), the `status` claim for an
+  SD-JWT (`give.ts:479`).
+- **Scope:** before a give, read the issuer's status list for that credential, on the phone.
+  - Revoked there: the give is refused, with nothing presented and nothing written to a memory.
+  - **A status list that cannot be reached**, by his three rules:
+    1. the agent's existing copy is kept;
+    2. the person sees "Couldn't check whether it was revoked";
+    3. a NEW give is refused until the list reads.
+- **Copy:** that one string is decided, and it is the only user-facing text written in this track. Write no other
+  copy; any other refusal is a fact (a code) for the view to word.
+- **The fake VTA** leaves a revoked credential absent from the query. It never answers `status: revoked`.
 - **Acceptance:**
-  - a revoked credential is refused at the give, with nothing written to a memory and nothing sent to the agent;
-  - control: the same credential, valid, is given;
-  - the fake's answers are the 0.87.2 shapes above;
-  - the PR says which answer the refusal rests on: the vault query's `status: revoked`, or the present's
-    `notPresentable`.
-- **Not known here:** how and when the VTA's vault learns of a revocation at the issuer is *not measured*. Our lab
-  measures it afterwards.
+  - a credential revoked at its issuer's status list is refused at the give, with nothing presented and nothing
+    written;
+  - control: the same credential, not revoked, is given;
+  - a status list that cannot be reached: a new give is refused, the person's line is the string above, and a copy
+    the agent already has is kept;
+  - control: once the list reads and the credential is not revoked, the give goes through;
+  - the fake VTA's query does not list the revoked credential.
+- **Also in this track** (from #1284's cleared review): the stored record types `GIVEN_RECORD_TYPE` and
+  `GIVE_INTENT_RECORD_TYPE` (`credentials/givenStore.ts:21`, `:24`) are asserted only through the code's own
+  constants. Add two expect lines with the literal strings, `'keyring/credential-given'` and
+  `'keyring/credential-give'`.
+- **Afterwards, ours:** our lab measures it on a real VTA.
 - **Held until then:** giving credentials to an agent stays out of store builds until the lab confirms that
   revocation is detected. Don't change that in this track.
 
@@ -99,12 +110,26 @@ rebase as suits you.
     `src/connect/introduction.rs:123-134`).
   - **What to pass:** the phone's own administrator DID at the VTA. It is the DID that will grant the agent's
     entry: in the lab's pairing, the entry's `createdBy` and `delegatedBy` were both that DID (*measured*).
-  - **Where the driver reads it, before `pair` starts** (the agent's entry does not exist yet): from the VTA, as
-    the lab's administrator, `device/list`. The phone's own device is `{ kind: companion, formFactor: mobile }`, and
-    its `consumerDid` is the value (*measured* on our lab, one phone linked). The agent's device, once it exists, is
-    `{ kind: service, serviceKind: aiAgent }`, so filter on `companion`. With several phones linked, it must be the
-    device of the phone that approves. `acl/list` also shows it (role `admin`, label `keyring-admin`), which is
-    weaker with several phones.
+  - **Where the driver reads it, before `pair` starts** (the agent's entry does not exist yet): from the lab's own
+    VTA, `device/list`, as the lab's administrator.
+    - **Route, and only this one:** the lab VTA at its loopback URL, through ref-25's client, as
+      `e2e/lab-agent-connect/lib/grant.mjs:46-57` signs in and calls (it is loopback-only by `:40-41`, and is called
+      at `lib/legRun.mjs:64`). `device/list` is recorded at 0.3 in `tsp-reference/ref-25-agent-pairing/README.md:265`.
+      **Never through `pnm`:** `e2e/run-vta-approvals.js:165` lists devices with `pnm` against whichever VTA `pnm`
+      is configured for, and that is not this lab's.
+    - **Place:** the driver's own environment (`e2e/run-agent-connect-pair.mjs:14-16`) has no VTA address and no
+      administrator seed, and no lab code lists devices today. So read it where the leg already holds both, beside
+      the grant in `lib/legRun.mjs`, and hand the driver the value.
+    - **Which row:** the phone's own device has `consumerKind` `companion` (our lab's reader printed that member as
+      `kind`) and `formFactor` `mobile`, and its `consumerDid` is the value (*measured* on our lab, one phone linked). The agent's device, once it exists,
+      is `consumerKind` `service` with `serviceKind` `aiAgent`.
+    - **Stop rule:** `device/list` includes disabled and wiped bindings (`trust-tasks/module/vtaDevices.ts:117`).
+      Exactly one enabled companion, mobile row: use it. None, or more than one: stop, pass nothing, and say so in
+      the run.
+    - **Not the `acl/list` label:** this leg grants the phone's entry as "Keyring (lab leg)" (`grant.mjs:21`), so a
+      search for another label finds nothing here.
+  - **Check after Approve:** read the agent's new entry and compare its `createdBy` with the value passed. They
+    must be the same string; if not, the run fails and says both (shortened).
   - **Its form:** on a real lab it is a `did:peer` (method 2), about a thousand characters, not a `did:key`
     (*measured*). The plugin compares the whole string, so pass it exactly as the VTA gives it. It stayed the same
     across two pairings on one phone and VTA (*measured*); a re-link of the phone would change it (*not measured*).
@@ -113,7 +138,9 @@ rebase as suits you.
     passed".
   - **Declared as a deviation, in two places:** a paragraph in `e2e/lab-agent-connect/README.md` beside "The link's
     grant" (`:95`), and a member in the run's `pair-result.json` (written at `run-agent-connect-pair.mjs:225`), for
-    example `granterDeclared: true` with the DID shortened. Never the whole DID in a committed file.
+    example `granterDeclared: true` with the DID shortened. Never the whole DID in a committed file, and shortened too
+    in the driver's `LAB-PAIR` line and in the kept terminal text (`pair-terminal.txt`), where the plugin prints the
+    granter whole.
   - **Not known:** whether the plugin then accepts an introduction signed by a `did:peer` granter. The check verifies
     the proof with `TrustTaskVmResolver::did_key_only()` (`src/connect/introduction.rs:123-134`), which at
     `vta-sdk` 0.94.0 resolves `did:peer` without the network (*read*, not run). The lab's run did not reach an
@@ -139,19 +166,21 @@ rebase as suits you.
 - **(c) The number line.** `pairOutput.mjs:28` (`NUMBER_LINE`) reads any line that names a number. A memory named
   `my-number-notes` with 12 items prints `memory      my-number-notes (12 on its first page)`, and "12" is taken
   as the pairing number (*read*: two digits pass its check).
-- **(d) The pin comparison.** `pair.test.mjs:143` compares `lab.config.json`'s commit with `PINS.json`'s sha by
-  `startsWith`. `PINS.json` holds 9 characters by its own convention, and it is not in this track. So in this
-  track, in `pair.test.mjs` only: also hold that `lab.config.json`'s `commit` is a full 40-character hex sha, and
-  say in a comment that the comparison with `PINS.json` can hold only its 9 characters. Lengthening `PINS.json`'s
-  sha is ours.
+- **(d) The pin comparison: nothing to build here.** `pair.test.mjs:143` compares `lab.config.json`'s commit with
+  `PINS.json`'s sha by `startsWith`, so only `PINS.json`'s 9 characters are held. The base already refuses a
+  `lab.config.json` commit that is not 40 hex (`lib/config.mjs:10`, `:27`; asserted at `pair.test.mjs:139`), so there
+  is no new test to write in this folder. The one real gap is `PINS.json`'s short sha, and lengthening it is ours.
 - **Acceptance:**
-  - the driver reads the phone's administrator DID from `device/list` before `pair`, passes it as `--granter-did`,
-    and the README and `pair-result.json` declare it;
+  - the leg reads the phone's administrator DID from the lab VTA's `device/list` before `pair`, by the route above,
+    and the driver passes it as `--granter-did`; the README and `pair-result.json` declare it;
+  - with no enabled companion row, or more than one, the run stops and passes nothing (a test, with the one-row
+    control);
+  - after Approve the entry's `createdBy` equals the value passed, or the run fails;
+  - the granter is shortened wherever the run keeps or prints it;
   - `pair.test.mjs:216` and README step 2 match the new command;
   - `pairOutput.mjs` reads the output above (both forms of the registered line), with a test on that text and a
     control on the old output;
   - a memory named with "number" is not read as the pairing number, with a control (a real number line still is);
-  - `lab.config.json`'s commit shortened to fewer than 40 characters fails the pin test;
   - the hard line of the README stands: nothing skips or pre-fills the number or skips the biometric.
 
 ### 4. #1183 and #1242: out of draft (tonight)
@@ -192,10 +221,16 @@ Our lanes are in them:
 - `packages/core/src/modules/connected-agents/ConnectedAgentsProvider.tsx`;
 - the ConnectFailure screen: `packages/core/src/modules/connected-agents/screens/ConnectFailureView.tsx` and
   `packages/core/src/screens/agents/ConnectAgentScreen.tsx`;
-- the Developer screen (`app/src/screens/Developer.tsx`) and the agent-connect build-flag files
+- the Developer screen (`app/src/screens/Developer.tsx`) and its tests
+  (`app/src/screens/__tests__/developerAgentConnect.test.tsx`, `developerAgentRooms.test.tsx`), and the
+  agent-connect build-flag files
   (`packages/core/src/modules/connected-agents/agentConnectBuild.ts` and its tests);
 - the My devices list: `packages/core/src/modules/trust-tasks/screens/VtaDevices.tsx`, `DevicesCard.tsx`,
-  `DeviceRow.tsx` and `deviceWords.ts` there, and `packages/core/src/modules/trust-tasks/module/vtaDevices.ts`;
+  `DeviceRow.tsx`, `DeviceNamePrompt.tsx` and `deviceWords.ts` there,
+  `packages/core/src/modules/trust-tasks/module/vtaDevices.ts`, and the devices tests under
+  `packages/core/src/modules/trust-tasks/__tests__/`;
+- the "also open" notice: `packages/core/src/modules/trust-tasks/screens/SiblingNotice.tsx`, `SiblingNoticeHost.tsx`
+  and `packages/core/src/modules/trust-tasks/module/vtaPresence.ts`;
 - plan §3.3 and §11 Q7.
 
 ## Reviews under way
