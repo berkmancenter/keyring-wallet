@@ -3,7 +3,7 @@
  * through Keyring's HCP readers.
  *
  * Sources (see fixtures/c6-replay/README.md):
- * - VTI A9 golden transcript, VTI main 684fc0b6f, vta-service/tests/it/hcp_demo.transcript.golden.txt
+ * - VTI A9 golden transcript, VTI main 1cb1ab7f0a (V0 complete, with #2905), vta-service/tests/it/hcp_demo.transcript.golden.txt
  *   (normalised by hcp_demo.rs; placeholders rehydrated here with the fixed values below);
  * - the 2026-11-29 lab run, openvti-starter lab driver (scripts/hcp-lab.ts) output hcp-lab-run{1,2}.json
  *   (image vta:hcp-684fc0b6 = VTI main 684fc0b6f + hcp; stand-in Management Client in Keyring's place).
@@ -64,7 +64,7 @@ type LabEntry = { at: string; from?: string; to?: string; type: string; notice?:
 
 const DIR = join(__dirname, 'fixtures', 'c6-replay')
 const load = (f: string) => JSON.parse(readFileSync(join(DIR, f), 'utf8'))
-const GOLDEN: Exchange[] = load('a9-golden-684fc0b6f.json').exchanges
+const GOLDEN: Exchange[] = load('a9-golden-1cb1ab7f0a.json').exchanges
 const LAB: Record<string, { transcript: LabEntry[] }> = { run1: load('lab-run1.json'), run2: load('lab-run2.json') }
 
 // ---- Rehydrating the golden transcript's placeholders -------------------------------------------------------------
@@ -300,42 +300,57 @@ describe('C6 replay: Management Client responses (A9 golden, rehydrated)', () =>
     return { first, second, sent, cached: await hcpSubjectStore(agent, VTA_DID).get(KEYRING_DID) }
   }
 
+  /** The person's id as the VTA names it to its Management Client (contract item 10): `<hex-2>`, rehydrated. */
+  const PAIRWISE = 'urn:vti:hcp:subject:hex2replay'
+
   it('entries/create response (the whole Entry, item 9) validates; addHcpMemory takes it and caches its subject', async () => {
     const answer = resp('hcp/entries/create/0.1#response').payload
     expectValid(S[HCP_ENTRIES_CREATE].response, answer)
     expect(answer.entry).not.toHaveProperty('ref')
-    const { first, sent, cached } = await twoCreates(answer)
-    // The golden's answer echoes what its Keyring sent (`urn:uuid:id-11`): VTI 684fc0b6f stores a tokenless
-    // create's subject.id as given.
-    const goldenSubject = `urn:uuid:${uuidOf(11)}`
+    // VTI #2905 (contract item 10): the VTA ignores the subject.id a tokenless create sends (the golden's Keyring sent
+    // `urn:uuid:id-11`) and answers the person's pairwise id, in subject, assertedBy and the client's operator.
+    expect(answer.entry.subject).toEqual({ id: PAIRWISE })
+    expect(answer.entry.record.provenance.assertedBy.id).toBe(PAIRWISE)
+    expect(answer.entry.record.provenance.submittedByClient).toMatchObject({
+      id: KEYRING_DID,
+      operator: { id: PAIRWISE },
+    })
+    const { first, second, sent, cached } = await twoCreates(answer)
     expect(first).toEqual({
       ok: true,
       entry: answer.entry,
-      created: { id: `urn:uuid:${uuidOf(13)}`, subjectId: goldenSubject, version: 1 },
+      created: { id: `urn:uuid:${uuidOf(13)}`, subjectId: PAIRWISE, version: 1 },
     })
-    expect(cached).toBe(goldenSubject)
-    expect(sent[0].payload.subject).not.toEqual({ id: KEYRING_DID })
-    expect(sent[1].payload.subject).toEqual({ id: goldenSubject })
-    for (const s of sent) expect(JSON.stringify(s.payload)).not.toContain(KEYRING_DID)
-  })
-
-  // The VTA fix Glenn described on 2026-11-30 (not on VTI main yet): the VTA ignores the sent subject.id and answers
-  // the Management Client's pairwise id. Synthesised from the golden answer by replacing only the subject.
-  it('entries/create, the coming VTA fix: the pairwise subject it answers is cached and sent from then on', async () => {
-    const PAIRWISE = 'urn:vti:hcp:subject:7c2e9a41d0b35f86e1a4c7d92b0f3e58a6c1d4e7f0a3b6c9d2e5f8a1b4c7d0e3'
-    const answer = JSON.parse(
-      JSON.stringify(resp('hcp/entries/create/0.1#response').payload).replaceAll(`urn:uuid:${uuidOf(11)}`, PAIRWISE)
-    )
-    expect(answer.entry.subject).toEqual({ id: PAIRWISE })
-    expectValid(S[HCP_ENTRIES_CREATE].response, answer)
-    const { first, second, sent, cached } = await twoCreates(answer)
-    expect(first).toMatchObject({ ok: true, created: { subjectId: PAIRWISE } })
     expect(second).toMatchObject({ ok: true, created: { subjectId: PAIRWISE } })
     expect(cached).toBe(PAIRWISE)
+    expect(sent[0].payload.subject).not.toEqual({ id: KEYRING_DID })
     expect(sent[1].payload.subject).toEqual({ id: PAIRWISE })
     expect((sent[1].payload.record as { provenance: { assertedBy: unknown } }).provenance.assertedBy).toEqual({
       id: PAIRWISE,
     })
+    for (const s of sent) expect(JSON.stringify(s.payload)).not.toContain(KEYRING_DID)
+  })
+
+  // A VTA before #2905 (the demo image, VTI 684fc0b6f) stored and echoed the sent subject.id. Synthesised from the
+  // golden answer by putting back only what that VTA answered: still cached, and sent from then on.
+  it('entries/create on a VTA before #2905, which echoes the sent subject: still cached and sent after', async () => {
+    const ECHOED = `urn:uuid:${uuidOf(11)}`
+    const answer = JSON.parse(
+      JSON.stringify(resp('hcp/entries/create/0.1#response').payload).replaceAll(PAIRWISE, ECHOED)
+    )
+    expect(answer.entry.subject).toEqual({ id: ECHOED })
+    expectValid(S[HCP_ENTRIES_CREATE].response, answer)
+    const { first, sent, cached } = await twoCreates(answer)
+    expect(first).toMatchObject({ ok: true, created: { subjectId: ECHOED } })
+    expect(cached).toBe(ECHOED)
+    expect(sent[1].payload.subject).toEqual({ id: ECHOED })
+  })
+
+  it('audit/read names the person on their own context.created by the pairwise id, never the Keyring DID', () => {
+    const created = goldenAudit().events.find((e: { eventType: string }) => e.eventType === 'context.created')
+    expect(created.grantId).toBeNull()
+    expect(created.participants.authorizingPrincipal).toEqual({ id: PAIRWISE })
+    expect(created.participants.initiator).toEqual({ id: KEYRING_DID, role: 'management-client' })
   })
 
   it('grants/revoke response ({}) validates and revokeHcpGrant sets telling', async () => {

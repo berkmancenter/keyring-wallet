@@ -1,5 +1,5 @@
 {
-  "source": "verifiable-trust-infrastructure main 684fc0b6f, vta-service/tests/it/hcp_demo.transcript.golden.txt (normalised by hcp_demo.rs Transcript::normalise)",
+  "source": "verifiable-trust-infrastructure main 1cb1ab7f0a, vta-service/tests/it/hcp_demo.transcript.golden.txt (normalised by hcp_demo.rs Transcript::normalise)",
   "exchanges": [
     {
       "section": "1. Grant request (hcp/grants/request 0.1), held with trust-task-next-step",
@@ -96,14 +96,14 @@
             {
               "detail": {
                 "clientId": "<agent>",
-                "name": "Agent \u2026.example",
+                "name": "Agent ….example",
                 "operator": {
                   "id": "<agent>",
                   "name": "Client Operator not configured"
                 }
               },
               "kind": "hcpClient",
-              "summary": "Agent \u2026.example (<agent>), operated by Client Operator not configured, asks to use your context."
+              "summary": "Agent ….example (<agent>), operated by Client Operator not configured, asks to use your context."
             },
             {
               "detail": {
@@ -293,7 +293,7 @@
             },
             "client": {
               "id": "<agent>",
-              "name": "Agent \u2026.example",
+              "name": "Agent ….example",
               "operator": {
                 "id": "<agent>",
                 "name": "Client Operator not configured"
@@ -394,7 +394,7 @@
                 "assertedAt": "<time>",
                 "assertedBy": {
                   "assurance": "authenticated",
-                  "id": "urn:uuid:id-11"
+                  "id": "urn:vti:hcp:subject:<hex-2>"
                 },
                 "authorizedUnder": "<keyring>",
                 "recordedAt": "<time>",
@@ -404,7 +404,7 @@
                   "id": "<keyring>",
                   "name": "Management Client",
                   "operator": {
-                    "id": "<keyring>",
+                    "id": "urn:vti:hcp:subject:<hex-2>",
                     "name": "Authorizing Principal"
                   }
                 }
@@ -414,7 +414,7 @@
             },
             "schema": "https://hcp.example/spec/entry/2.0",
             "subject": {
-              "id": "urn:uuid:id-11"
+              "id": "urn:vti:hcp:subject:<hex-2>"
             },
             "type": ["ContextEntry"]
           }
@@ -1043,14 +1043,14 @@
             {
               "detail": {
                 "clientId": "<agent>",
-                "name": "Agent \u2026.example",
+                "name": "Agent ….example",
                 "operator": {
                   "id": "<agent>",
                   "name": "Client Operator not configured"
                 }
               },
               "kind": "hcpClient",
-              "summary": "Agent \u2026.example (<agent>), operated by Client Operator not configured, asks to use your context."
+              "summary": "Agent ….example (<agent>), operated by Client Operator not configured, asks to use your context."
             },
             {
               "detail": {
@@ -1335,14 +1335,14 @@
             {
               "detail": {
                 "clientId": "<agent>",
-                "name": "Agent \u2026.example",
+                "name": "Agent ….example",
                 "operator": {
                   "id": "<agent>",
                   "name": "Client Operator not configured"
                 }
               },
               "kind": "hcpClient",
-              "summary": "Agent \u2026.example (<agent>), operated by Client Operator not configured, asks to use your context."
+              "summary": "Agent ….example (<agent>), operated by Client Operator not configured, asks to use your context."
             },
             {
               "detail": {
@@ -1517,7 +1517,7 @@
               "categories": ["preferences"],
               "client": {
                 "id": "<agent>",
-                "name": "Agent \u2026.example",
+                "name": "Agent ….example",
                 "operator": {
                   "id": "<agent>",
                   "name": "Client Operator not configured"
@@ -1620,6 +1620,9 @@
               "eventType": "context.created",
               "grantId": null,
               "participants": {
+                "authorizingPrincipal": {
+                  "id": "urn:vti:hcp:subject:<hex-2>"
+                },
                 "initiator": {
                   "id": "<keyring>",
                   "role": "management-client"
