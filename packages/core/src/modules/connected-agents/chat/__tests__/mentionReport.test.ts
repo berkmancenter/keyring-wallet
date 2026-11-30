@@ -244,8 +244,14 @@ describe('the envelope around it', () => {
     }
   })
 
+  it('refuses a version that is not digits only first, as malformed: the type and payload versions do not parse', async () => {
+    const versions = vector.refuse.filter((c) => c.reason === 'version')
+    expect(versions.map((c) => c.payload.version)).toContain('1.+1')
+    for (const c of versions) expect([c.name, (await check(c.payload)).result]).toEqual([c.name, 'malformed'])
+  })
+
   it('leaves the rest to the report: the envelope accepts them, the parser refuses them', async () => {
-    for (const c of vector.refuse.filter((r) => r.reason !== 'missing')) {
+    for (const c of vector.refuse.filter((r) => r.reason !== 'missing' && r.reason !== 'version')) {
       expect([c.name, (await check(c.payload)).result]).toEqual([c.name, 'ok'])
     }
   })

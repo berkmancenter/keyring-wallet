@@ -19,7 +19,8 @@
     "length": "a reader may refuse a name longer than 400 UTF-16 code units (or 800 UTF-8 bytes) before reading any of it: such a name has more than 200 characters whatever it holds, so the outcome is the same",
     "count": "a whole number from 1 to 9007199254740991 (2^53 - 1); not a boolean, not a string",
     "replied": "true or false",
-    "order": "missing, extraMember, member, room, count, replied: a payload with two defects is refused for the first"
+    "version": "a string major.minor of digits only (^1\\.(\\d+)$ for major 1); anything else, another major or a minor that is not digits only such as 1.+1, is refused (version), and Keyring's envelope check refuses it first, as malformed or versionMismatch",
+    "order": "version, missing, extraMember, member, room, count, replied: a payload with two defects is refused for the first"
   },
   "valid": [
     {
@@ -577,6 +578,28 @@
         "replied": true
       },
       "reason": "member"
+    },
+    {
+      "name": "two defects, pinning the order: a bad member and a bad room; member is checked before room",
+      "payload": {
+        "version": "1.0",
+        "member": "",
+        "room": "Book\nclub",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "member"
+    },
+    {
+      "name": "version: a minor that is not digits only (1.+1), which a number parse would read as 1.1",
+      "payload": {
+        "version": "1.+1",
+        "member": "Dana Reyes",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "version"
     }
   ]
 }
