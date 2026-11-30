@@ -81,7 +81,8 @@
 #
 # STACK_DIR is required: unset, it refuses (up.sh's default, ~/vti-stack, is the
 # live shared stack's directory). VTI_SRC as up.sh. PNM_BIN defaults to
-# $STACK_DIR/bin/pnm, the lab's own signed pnm. And preflight's env.
+# $STACK_DIR/bin/pnm, the lab's own signed pnm, and is exported so preflight checks
+# that one. And preflight's env.
 # `./test-rooms-setup.sh` tests it offline.
 set -euo pipefail
 
@@ -93,6 +94,8 @@ if [ -z "${STACK_DIR:-}" ]; then
 fi
 VTI_SRC="${VTI_SRC:-$HOME/Documents/vti-main}"
 PNM_BIN="${PNM_BIN:-$STACK_DIR/bin/pnm}"
+# Exported, so preflight.sh checks this pnm, not its own default ($HOME/vti-stack/bin/pnm).
+export PNM_BIN
 VTC_BIN="$VTI_SRC/target/debug/vtc"
 REF20="$REPO/tsp-reference/ref-20-local-vetting"
 CRED="$STACK_DIR/vtc-admin-credential.json"

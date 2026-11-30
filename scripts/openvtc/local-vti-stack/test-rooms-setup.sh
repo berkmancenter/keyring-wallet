@@ -56,12 +56,15 @@ printf '[server]\nport = 8200\n' > "$T/stack/vtc/config.toml"
 printf '{"did":"did:key:zStub","privateKeyMultibase":"zStub"}\n' > "$T/stack/vtc-admin-credential.json"
 
 run_rs() { # extra env assignments, then -- and the script's arguments
-  local envs=()
-  while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do envs+=("$1"); shift; done
+  # NO_PNM_BIN=1 among them leaves PNM_BIN unset.
+  local envs=() pnm=(PNM_BIN="$STUB/pnm")
+  while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do
+    if [ "$1" = NO_PNM_BIN=1 ]; then pnm=(); else envs+=("$1"); fi; shift
+  done
   [ "${1:-}" = "--" ] && shift
   rm -f "$T/node-args"
   out=$(env -i PATH="$STUB:$PATH" HOME="$T/home" STACK_DIR="$T/stack" VTI_SRC="$T/vti" WEBVH_SRC="$T/webvh" \
-    TDK_SRC="$T/tdk" PNM_BIN="$STUB/pnm" REDIS_DB=5 ${envs[@]+"${envs[@]}"} "$HERE/rooms-setup.sh" "$@" 2>&1); rc=$?
+    TDK_SRC="$T/tdk" ${pnm[@]+"${pnm[@]}"} REDIS_DB=5 ${envs[@]+"${envs[@]}"} "$HERE/rooms-setup.sh" "$@" 2>&1); rc=$?
 }
 node_called() { [ -f "$T/node-args" ]; }
 
@@ -97,6 +100,24 @@ rm "$T/stack/stack.env"
 run_rs --
 [ "$rc" = 1 ] && case "$out" in *"run ./up.sh first"*) true ;; *) false ;; esac && ok "no stack.env refused" || bad "no stack.env (rc=$rc): $out"
 stack_env "https://lab-vtc.example.test"
+
+echo "PNM_BIN: preflight checks the lab's pnm"
+# PNM_BIN unset and no $HOME/vti-stack: rooms-setup's default, $STACK_DIR/bin/pnm,
+# must reach preflight (whose own default is $HOME/vti-stack/bin/pnm).
+mkdir -p "$T/stack/bin"; cp "$STUB/pnm" "$T/stack/bin/pnm"
+[ -e "$T/home/vti-stack" ] && bad "test setup: $T/home/vti-stack exists"
+run_rs NO_PNM_BIN=1 -- --dry-run
+[ "$rc" = 0 ] && ok "PNM_BIN unset: exit code 0" || bad "PNM_BIN unset (rc=$rc): $out"
+case "$out" in *"ok    $T/stack/bin/pnm "*) ok "preflight checked \$STACK_DIR/bin/pnm" ;; *) bad "preflight did not check $T/stack/bin/pnm: $out" ;; esac
+case "$out" in *"$T/home/vti-stack"*) bad "preflight looked at \$HOME/vti-stack" ;; *) ok "preflight did not look at \$HOME/vti-stack" ;; esac
+rm -rf "$T/stack/bin"
+# Control: PNM_BIN set explicitly is the one preflight checks.
+mkdir -p "$T/otherpnm"; cp "$STUB/pnm" "$T/otherpnm/pnm"
+run_rs PNM_BIN="$T/otherpnm/pnm" -- --dry-run
+[ "$rc" = 0 ] && ok "PNM_BIN set: exit code 0" || bad "PNM_BIN set (rc=$rc): $out"
+case "$out" in *"ok    $T/otherpnm/pnm "*) ok "preflight checked the PNM_BIN given" ;; *) bad "preflight did not check $T/otherpnm/pnm: $out" ;; esac
+case "$out" in *"$T/stack/bin/pnm"*) bad "preflight looked at \$STACK_DIR/bin/pnm despite PNM_BIN" ;; *) ok "and not \$STACK_DIR/bin/pnm" ;; esac
+rm -rf "$T/otherpnm"
 
 echo "--dry-run: the plan, nothing contacted or written"
 run_rs -- --dry-run
