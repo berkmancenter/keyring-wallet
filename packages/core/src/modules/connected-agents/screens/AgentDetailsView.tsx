@@ -56,6 +56,11 @@ export interface AgentDetailsViewProps {
   onKeepConnected?: () => void
   /** "Revoke": left out until step 7.10 wires the revoke sheet (#1060 P-f). */
   onRevoke?: () => void
+  /**
+   * "Your memories" (step 7.16; canvas frame 57): a row at the end of the memories group that opens the memories list.
+   * P1 (plan §7.0): the caller gives it only when `isAgentRoomsEnabled()`. Left out, the group is as before.
+   */
+  onOpenMemories?: () => void
   // P1 (step 7.14; canvas frame 16). The caller gives each only when `isAgentRoomsEnabled()`; with all four left out,
   // the details are as in P0.
   /** The agent's handle, from its record (`useAgentConnection(id)`): "Mention it as @<handle>." under the owner. */
@@ -131,6 +136,7 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
   onMessage,
   onKeepConnected,
   onRevoke,
+  onOpenMemories,
   handle,
   persona,
   actNames,
@@ -315,6 +321,19 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
             <Icon name="eye-outline" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
             <ThemedText style={styles.factText}>{t('ConnectedAgents.CanUseEveryRoomAs', { persona })}</ThemedText>
           </View>
+        ) : null}
+        {onOpenMemories ? (
+          <TouchableOpacity
+            style={[styles.fact, styles.rule]}
+            onPress={onOpenMemories}
+            accessibilityRole="button"
+            accessibilityLabel={t('ConnectedAgents.MemoriesTitle')}
+            testID={testIdWithKey('AgentDetailsYourMemories')}
+          >
+            <Icon name="layers-outline" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
+            <ThemedText style={[styles.factText, styles.link]}>{t('ConnectedAgents.MemoriesTitle')}</ThemedText>
+            <Icon name="chevron-right" size={22} color="#8E8E93" accessibilityElementsHidden />
+          </TouchableOpacity>
         ) : null}
       </View>
 
