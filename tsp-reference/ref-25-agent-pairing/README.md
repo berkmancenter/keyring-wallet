@@ -41,7 +41,7 @@ node scripts/openvtc/setup-external.mjs                  # once, at the reposito
 
 cd tsp-reference/ref-25-agent-pairing
 npm install
-npm test                                # 149 offline tests: packing, forward, refusal reading, the links, a VTA's answers, document proofs, recording under names, the recordings, the notification checks, and track C's HCP interfaces
+npm test                                # 214 offline tests: packing, forward, refusal reading, the links, a VTA's answers, document proofs, recording under names, the recordings, the notification checks, track C's HCP interfaces, and the P0 lab run's guard and rows
 lab/mediator.sh up mailbox              # or: open, deny
 npm start                               # every case for that mode, against the recorded result
 lab/mediator.sh down
@@ -228,6 +228,21 @@ LAB_VTA_MEDIATOR_DID="$(lab/mediator.sh status | node -pe 'JSON.parse(require("f
 
 With these, the VTA's log reads "VTA messaging connected to mediator", and the mediator's log reads "Authentication
 successful" for the VTA's `did:webvh`.
+
+### The P0 lab run (agent connect 7.12)
+
+[`p0-exit/`](p0-exit/README.md) is the two-party lab run of step 7.12 at protocol level, with the lab rows of step
+7.28: connect, memory inside and outside the bound set, a chat round trip, the mediator's refusals, "Extend", "Keep it
+connected", revoke after a key swap, and expiry. It runs against a lab that is already up, prints PASS or FAIL for each
+row with its evidence, and writes a result file the run companion cites.
+
+```sh
+LAB_STACK_DIR=<the lab's directory> node p0-exit/run.mjs --dry-run
+LAB_STACK_DIR=<the lab's directory> node p0-exit/run.mjs
+```
+
+It plays the owner with the lab VTA's administrator key, so a PASS proves what the VTA and the mediator do and not the
+phone's code path. Its README is the runbook.
 
 ### From a phone (a release build)
 
