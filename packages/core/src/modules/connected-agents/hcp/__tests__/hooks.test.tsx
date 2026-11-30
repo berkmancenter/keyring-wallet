@@ -22,7 +22,9 @@ import {
   useHcpPorts,
   type HcpPorts,
 } from '../hooks'
+import { hcpStatus } from '../status'
 import { HcpConnectionStore } from '../store'
+import { hcpSubjectStore } from '../subject'
 import { HCP_ENTRIES_CREATE, HCP_GRANTS_REVOKE, type HcpConnection } from '../types'
 import { CLIENT_VID, GRANT, HELD_AT, hcpApproval, LINK, NUMBER, THREAD } from './fixtures/hcpApproval'
 
@@ -30,6 +32,7 @@ jest.mock('../../../trust-tasks/module/vtaAgent', () => ({ vtaAgent: {} }))
 
 const NOW = HELD_AT + 10 * 1000
 const MANAGER = 'did:webvh:QmManager:vta.example.org'
+const VTA_SUBJECT = 'urn:vti:hcp:subject:5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a'
 
 function fakeSource(initial: VtiApproval[]) {
   let approvals = initial
@@ -62,13 +65,14 @@ function setup(approvals: VtiApproval[] = [hcpApproval()]) {
     port: {
       task: async (type, payload) => {
         sent.push({ type, payload })
-        return type === HCP_ENTRIES_CREATE ? { entry: { id: 'entry-1' } } : {}
+        return type === HCP_ENTRIES_CREATE ? { entry: { id: 'entry-1', subject: { id: VTA_SUBJECT } } } : {}
       },
     },
     store,
     source,
     lockout: { state: async () => ({ locked: false }), recordWrongNumber: async () => ({ locked: false }) },
     session: { getState: () => ({ managerDid: MANAGER }) },
+    subjects: hcpSubjectStore(agent, 'did:webvh:QmVta:vta.example'),
     clock: () => new Date(NOW),
   }
   const order: string[] = []
@@ -125,6 +129,41 @@ describe('useHcpConnections', () => {
     expect(order).toEqual(['reconcile', 'list'])
     expect(result.current.connections.map((c) => c.grantId)).toEqual([GRANT])
   })
+
+  // C7, C2: the list shows the statuses "Expired" and "Revoked", so it lists those connections, each with its status.
+  it('lists an expired and a revoked connection beside a connected one (hcpStatus words each)', async () => {
+    const { store, wrapper } = setup()
+    const fiveHoursBefore = new Date(NOW - 5 * 3600 * 1000).toISOString()
+    // A 4-hour grant approved five hours ago, so it expired an hour ago.
+    const expired = connection({
+      id: 'did:example:expired',
+      grantId: 'urn:uuid:6c1e7f2a-8b3d-4e5f-9a0b-1c2d3e4f5a6b',
+      approvedAt: fiveHoursBefore,
+      expiresAt: new Date(NOW - 3600 * 1000).toISOString(),
+    })
+    const revoked = connection({
+      id: 'did:example:revoked',
+      grantId: 'urn:uuid:7d2f8a3b-9c4e-4f60-8b1c-2d3e4f5a6b7c',
+      // Approved two hours ago, revoked a second ago, two hours before it would have expired.
+      approvedAt: new Date(NOW - 2 * 3600 * 1000).toISOString(),
+      expiresAt: new Date(NOW + 2 * 3600 * 1000).toISOString(),
+      revokedAt: new Date(NOW - 1000).toISOString(),
+      notice: { state: 'telling' },
+    })
+    await store.put(connection())
+    await store.put(expired)
+    await store.put(revoked)
+    const { result } = renderHook(() => useHcpConnections(), { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    const byId = new Map(result.current.connections.map((c) => [c.id, hcpStatus(c, new Date(NOW)).key]))
+    expect(byId).toEqual(
+      new Map([
+        [CLIENT_VID, 'StatusConnectedUntil'],
+        ['did:example:expired', 'StatusExpired'],
+        ['did:example:revoked', 'StatusRevoked'],
+      ])
+    )
+  })
 })
 
 describe('useHcpApproveFlow', () => {
@@ -147,7 +186,9 @@ describe('useHcpApproveFlow', () => {
     expect(result.current.state.state).toBe('approved')
     expect(putInFlight.mock.invocationCallOrder[0]).toBeLessThan(decide.mock.invocationCallOrder[0])
     expect(decide).toHaveBeenCalledWith('consent-1', 'approve')
-    expect(await store.get(CLIENT_VID)).toMatchObject({ grantId: GRANT, name: 'Notes' })
+    // No grantId yet: a §5.1 request names none; the record is the scanned thread's.
+    expect(await store.get(CLIENT_VID)).toMatchObject({ threadId: THREAD, name: 'Notes' })
+    expect((await store.get(CLIENT_VID))?.grantId).toBeUndefined()
     expect(await store.listInFlight()).toEqual([])
   })
 
@@ -207,15 +248,19 @@ describe('useHcpActions', () => {
     expect(sent).toEqual([{ type: HCP_GRANTS_REVOKE, payload: { grantId: GRANT } }])
   })
 
-  it("newMemory sends hcp/entries/create about the session's manager DID", async () => {
+  it('newMemory sends hcp/entries/create, not about the manager DID, then about the subject the VTA answered', async () => {
     const { sent, wrapper } = setup()
     const { result } = renderHook(() => useHcpActions(), { wrapper })
     let outcome: Awaited<ReturnType<typeof result.current.newMemory>> | undefined
     await act(async () => {
       outcome = await result.current.newMemory({ text: 'I prefer mornings', language: 'en', now: new Date(NOW) })
     })
-    expect(outcome).toEqual({ ok: true, entry: { id: 'entry-1' } })
-    expect(sent.map((s) => s.type)).toEqual([HCP_ENTRIES_CREATE])
-    expect(JSON.stringify(sent[0].payload)).toContain(MANAGER)
+    expect(outcome).toMatchObject({ ok: true, created: { id: 'entry-1', subjectId: VTA_SUBJECT } })
+    await act(async () => {
+      await result.current.newMemory({ text: 'I prefer evenings', language: 'en', now: new Date(NOW) })
+    })
+    expect(sent.map((s) => s.type)).toEqual([HCP_ENTRIES_CREATE, HCP_ENTRIES_CREATE])
+    expect(JSON.stringify(sent[0].payload)).not.toContain(MANAGER)
+    expect(sent[1].payload.subject).toEqual({ id: VTA_SUBJECT })
   })
 })

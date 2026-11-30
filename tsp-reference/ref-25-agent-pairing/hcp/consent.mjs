@@ -1,8 +1,10 @@
 // hcp/consent.mjs: the `task-consent/request/0.1` payload a VTA sends Keyring for an HCP grant.
 //
-// The VTA holds the CLI's `hcp/grants/request` and asks the person's phone to approve it. The track C brief
-// ("The consent request the VTA sends for an HCP grant") fixes the task type, the requester and the five effects;
-// the backlog brief's Section B part 2 fixes the framework members. This is the rung's reading of both, written
+// The VTA holds the CLI's `hcp/grants/request` and asks the person's phone to approve it. The effects are the V0
+// contract of VTI `docs/05-design-notes/hcp.md` §5.1 (VTI 0cc18df23, blob 06537e4f6): one `hcpClient`, one
+// `hcpCategory` per category, one `hcpPurpose` per purpose, `hcpUseUntil`, `hcpGrantTerm` and `hcpDirectives`. The
+// backlog brief's Section B part 2 fixes the framework members. The thread is not in the payload: the document that
+// carries it names the held `grants/request` as its `parentThreadId`. This is the rung's reading of §5.1, written
 // apart from Keyring, which reads such a payload in `hcp/approvals.ts`.
 //
 //   node hcp/consent.mjs --record    rewrites fixtures/hcp-consent-request.json from RECORD_INPUTS below
@@ -11,11 +13,11 @@ import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 export const HCP_GRANTS_REQUEST = "https://trusttasks.org/spec/hcp/grants/request/0.1";
-/** The five effect kinds, in the order the VTA sends them. */
-export const HCP_EFFECT_KINDS = ["hcpGrantClient", "hcpGrantAccess", "hcpGrantUseUntil", "hcpGrantTerm", "hcpGrantNotSignIn"];
+/** The six effect kinds of §5.1, in the order the VTA sends them. */
+export const HCP_EFFECT_KINDS = ["hcpClient", "hcpCategory", "hcpPurpose", "hcpUseUntil", "hcpGrantTerm", "hcpDirectives"];
 /** The consent request lapses 5 minutes after the VTA holds the grant request. */
 export const HCP_CONSENT_WINDOW_MS = 5 * 60 * 1000;
-/** Every HCP demo grant is temporary, for 4 hours from approval. */
+/** Every HCP demo grant is temporary, for 4 hours. */
 export const HCP_GRANT_SECONDS = 4 * 60 * 60;
 
 const URN_UUID = /^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -24,12 +26,8 @@ const URN_UUID = /^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{
 const list = (items) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 /** `general_preferences` as people read it: `general preferences`. */
 const categoryWords = (category) => category.replace(/_/g, " ");
-
-function accessSummary(access) {
-  return access
-    .map((a) => `It can read ${list(a.categories.map(categoryWords))} to ${list(a.purposes.map((p) => p.description))}.`)
-    .join(" ");
-}
+/** An RFC 3339 instant to the second, as the VTA writes one. */
+const instant = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 
 function keepForSummary(maxUseSeconds) {
   const minutes = maxUseSeconds / 60;
@@ -37,59 +35,66 @@ function keepForSummary(maxUseSeconds) {
 }
 
 function check(inputs) {
-  const { clientVid, clientName, operator, threadId, grantId, access, maxUseSeconds, heldAt } = inputs;
+  const { clientVid, clientName, operator, threadId, categories, purposes, maxUseSeconds, heldAt } = inputs;
   const text = (v) => typeof v === "string" && v.length > 0;
   if (!text(clientVid) || !text(clientName)) throw new Error("clientVid and clientName are required");
   if (!operator || !text(operator.id) || !text(operator.name)) throw new Error("operator needs an id and a name");
-  if (!URN_UUID.test(threadId) || !URN_UUID.test(grantId)) throw new Error("threadId and grantId are urn:uuid v4");
-  if (!Array.isArray(access) || access.length === 0) throw new Error("access is a non-empty list");
-  for (const a of access) {
-    const ok =
-      Array.isArray(a?.actions) && a.actions.length > 0 && a.actions.every(text) &&
-      Array.isArray(a.categories) && a.categories.length > 0 && a.categories.every(text) &&
-      Array.isArray(a.purposes) && a.purposes.length > 0 && a.purposes.every((p) => text(p?.code) && text(p?.description));
-    if (!ok) throw new Error("each access entry has actions, categories and purposes");
+  if (!URN_UUID.test(threadId)) throw new Error("threadId is a urn:uuid v4");
+  if (!Array.isArray(categories) || categories.length === 0) throw new Error("categories is a non-empty list");
+  for (const c of categories) {
+    const ok = text(c?.category) && text(c.description) && Array.isArray(c.actions) && c.actions.length > 0 && c.actions.every(text);
+    if (!ok) throw new Error("each category has a category, a description and actions");
   }
+  if (!Array.isArray(purposes) || purposes.length === 0) throw new Error("purposes is a non-empty list");
+  if (!purposes.every((p) => text(p?.purpose) && text(p.description))) throw new Error("each purpose has a purpose and a description");
   // Whole minutes, so that the summary's number is the detail's.
   if (!Number.isInteger(maxUseSeconds) || maxUseSeconds <= 0 || maxUseSeconds % 60 !== 0) {
     throw new Error("maxUseSeconds is a positive whole number of minutes");
   }
+  if (typeof inputs.followsDirectives !== "boolean") throw new Error("followsDirectives is true or false");
   if (!Number.isFinite(Date.parse(heldAt))) throw new Error("heldAt is an instant");
   if (!text(inputs.challenge) || !text(inputs.payloadDigest)) throw new Error("challenge and payloadDigest are required");
 }
 
 /**
  * The payload of the `task-consent/request/0.1` the VTA sends for an HCP grant, its members in the order of the
- * schema's `propertyOrder`. `heldAt` is when the VTA held the grant request (an ISO-8601 instant).
+ * schema's `propertyOrder`. `heldAt` is when the VTA held the grant request (an ISO-8601 instant); the grant's term
+ * ends 4 hours after it at the latest.
  */
 export function hcpConsentRequest(inputs) {
   check(inputs);
-  const { clientVid, clientName, operator, threadId, grantId, access, maxUseSeconds, heldAt, challenge, payloadDigest } =
-    inputs;
+  const { clientVid, clientName, operator, categories, purposes, maxUseSeconds, followsDirectives, heldAt } = inputs;
+  const { challenge, payloadDigest } = inputs;
+  const held = Date.parse(heldAt);
   const effects = [
     {
-      kind: "hcpGrantClient",
+      kind: "hcpClient",
       summary: `Run by ${operator.name}.`,
-      detail: { clientVid, clientName, operator: { id: operator.id, name: operator.name }, threadId, grantId },
+      detail: { clientId: clientVid, name: clientName, operator: { id: operator.id, name: operator.name } },
     },
-    {
-      kind: "hcpGrantAccess",
-      summary: accessSummary(access),
-      detail: {
-        access: access.map((a) => ({
-          actions: [...a.actions],
-          categories: [...a.categories],
-          purposes: a.purposes.map((p) => ({ code: p.code, description: p.description })),
-        })),
-      },
-    },
-    { kind: "hcpGrantUseUntil", summary: keepForSummary(maxUseSeconds), detail: { maxUseSeconds } },
+    ...categories.map((c) => ({
+      kind: "hcpCategory",
+      summary: `It can ${list(c.actions)} your ${categoryWords(c.category)}.`,
+      detail: { category: c.category, description: c.description, actions: [...c.actions] },
+    })),
+    ...purposes.map((p) => ({
+      kind: "hcpPurpose",
+      summary: `To ${p.description}.`,
+      detail: { purpose: p.purpose, description: p.description },
+    })),
+    { kind: "hcpUseUntil", summary: keepForSummary(maxUseSeconds), detail: { maxUseSeconds } },
     {
       kind: "hcpGrantTerm",
       summary: "For 4 hours from when you approve.",
-      detail: { grantType: "temporary", expiresInSeconds: HCP_GRANT_SECONDS },
+      detail: { persistence: "temporary", expiresAt: instant(held + HCP_GRANT_SECONDS * 1000) },
     },
-    { kind: "hcpGrantNotSignIn", summary: "Approving gives access. It is not signing in.", detail: {} },
+    {
+      kind: "hcpDirectives",
+      summary: followsDirectives
+        ? "It follows the instructions you give it about answering."
+        : "It does not say it follows the instructions you give it.",
+      detail: { followsDirectives },
+    },
   ];
   return {
     challenge,
@@ -102,7 +107,7 @@ export function hcpConsentRequest(inputs) {
     approverSet: "owner",
     minApprovals: 1,
     excludeRequester: true,
-    expiresAt: new Date(Date.parse(heldAt) + HCP_CONSENT_WINDOW_MS).toISOString(),
+    expiresAt: new Date(held + HCP_CONSENT_WINDOW_MS).toISOString(),
   };
 }
 
@@ -116,15 +121,10 @@ export const RECORD_INPUTS = {
   clientName: "hcp-cli",
   operator: { id: "did:web:labs.example", name: "Example Labs" },
   threadId: "urn:uuid:7c2a9e41-5b3d-4f6a-8e1c-0a9b8d7c6e51",
-  grantId: "urn:uuid:3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b",
-  access: [
-    {
-      actions: ["read"],
-      categories: ["general_preferences"],
-      purposes: [{ code: "personalization", description: "tailor its answers" }],
-    },
-  ],
+  categories: [{ category: "general_preferences", description: "General preferences", actions: ["read"] }],
+  purposes: [{ purpose: "https://registry.trustoverip.org/dtg/purpose/personalisation/1", description: "tailor its answers" }],
   maxUseSeconds: 600,
+  followsDirectives: true,
   heldAt: "2026-11-27T10:00:00.000Z",
   challenge: "hcp-rung-challenge-7c2a9e41-5b3d",
   payloadDigest: "zQmbWqxBEKC3P8tqsKc98xmWNzrzDtRLMiMPL8wBuTGsMnR",
@@ -132,8 +132,16 @@ export const RECORD_INPUTS = {
 
 export const RECORD_FILE = new URL("../fixtures/hcp-consent-request.json", import.meta.url);
 
-/** The fixture: its inputs, and the payload `hcpConsentRequest` gives for them. */
-export const recordFixture = () => ({ version: 1, inputs: RECORD_INPUTS, payload: hcpConsentRequest(RECORD_INPUTS) });
+/**
+ * The fixture: its inputs, the `parentThreadId` of the document that carries the payload (the held `grants/request`'s
+ * `threadId`), and the payload `hcpConsentRequest` gives for them. Version 2: the §5.1 effects.
+ */
+export const recordFixture = () => ({
+  version: 2,
+  inputs: RECORD_INPUTS,
+  parentThreadId: RECORD_INPUTS.threadId,
+  payload: hcpConsentRequest(RECORD_INPUTS),
+});
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   if (!process.argv.includes("--record")) {

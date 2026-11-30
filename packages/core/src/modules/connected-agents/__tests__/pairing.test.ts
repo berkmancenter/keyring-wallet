@@ -3,7 +3,7 @@
  * `auth/oob` transport (a fake until VTI serves `deviceEnrol`, ledger AC-36; the real one is step 7.5), the
  * VTA's listing, the spent-request store and the lockout's store.
  */
-import { LockoutStore, PairingLockout } from '../lockout'
+import { LOCKOUT_THRESHOLD, LockoutStore, PairingLockout } from '../lockout'
 import {
   AgentAclScope,
   AgentConnectChoice,
@@ -21,9 +21,11 @@ import {
   ProveOutcome,
   SpentRequestStore,
   TEMPORARY_GRANT_MS,
+  aclScopeFor,
   lockedCopy,
 } from '../pairing'
 import { handleWithSuffix } from '../handle'
+import { personaSigningKeyId } from '../driver'
 
 const VTA = 'did:webvh:QmVtaScid:vta.example.org'
 const OTHER_VTA = 'did:webvh:QmOtherScid:vta.other.example'
@@ -133,7 +135,16 @@ class MemoryLockoutStore implements LockoutStore {
   }
 }
 
-function setup(over: { administers?: string[]; taken?: string[]; ownVta?: string | undefined } = {}) {
+function setup(
+  over: {
+    administers?: string[]
+    taken?: string[]
+    ownVta?: string | undefined
+    createAgentContext?: ConstructorParameters<typeof PairingMachine>[0]['createAgentContext']
+    /** Absent: the driver's `personaSigningKeyId`, as `AgentConnectDriver` passes it. `null`: no dep at all. */
+    personaKeyIdOf?: ((personaDid: string) => string) | null
+  } = {}
+) {
   let now = T0
   const clock = () => now
   const transport = new FakeTransport()
@@ -154,6 +165,8 @@ function setup(over: { administers?: string[]; taken?: string[]; ownVta?: string
       spent,
       lockout: new PairingLockout(lockoutStore, clock),
       takenHandles: () => over.taken ?? [],
+      createAgentContext: over.createAgentContext,
+      ...(over.personaKeyIdOf === null ? {} : { personaKeyIdOf: over.personaKeyIdOf ?? personaSigningKeyId }),
       onTransition: (s) => history.push(s),
     })
   return {
@@ -573,6 +586,64 @@ describe('step 10: the entry as the VTA lists it', () => {
     expect((await t.machine.checkEnrolment()).phase).toBe('confirmed')
   })
 
+  describe("the room-added key set rule (fb-P1c): keys none, or listed as exactly the persona's signing key", () => {
+    const PERSONA_KEY = personaSigningKeyId(PERSONA)
+    const listedAs = (keys?: string[]) => ({ keys: { scope: 'listed', ...(keys ? { keys } : {}) } })
+
+    it("a rotated entry whose keys are listed as exactly the persona's signing key is confirmed", async () => {
+      const t = await granted()
+      t.entries.entry = rotated(t.transport.grants[0], listedAs([PERSONA_KEY]))
+      expect((await t.machine.checkEnrolment()).phase).toBe('confirmed')
+    })
+
+    it('control: a different key id is refused as rotation-lost-limits', async () => {
+      const t = await granted()
+      t.entries.entry = rotated(t.transport.grants[0], listedAs([`${PERSONA}#key-1`]))
+      expect(await t.machine.checkEnrolment()).toMatchObject({
+        phase: 'failed',
+        reason: 'rotation-lost-limits',
+        cleanup: { vtaDid: VTA, subject: K_A },
+      })
+    })
+
+    it("the persona's key listed twice is still exactly it (a set, as the VTA reads a listed scope)", async () => {
+      const t = await granted()
+      t.entries.entry = rotated(t.transport.grants[0], listedAs([PERSONA_KEY, PERSONA_KEY]))
+      expect((await t.machine.checkEnrolment()).phase).toBe('confirmed')
+    })
+
+    it.each([
+      ["another persona's signing key", ['did:webvh:QmOther:other.example.org#key-0']],
+      ["the persona's key beside another", [PERSONA_KEY, `${PERSONA}#key-1`]],
+      ['no key ids (a malformed listed scope)', []],
+      ['ids the listing did not carry', undefined],
+    ])('control: keys listed as %s are refused as rotation-lost-limits', async (_, keys) => {
+      const t = await granted()
+      t.entries.entry = rotated(t.transport.grants[0], listedAs(keys))
+      expect(await t.machine.checkEnrolment()).toMatchObject({ phase: 'failed', reason: 'rotation-lost-limits' })
+    })
+
+    it.each([[{ scope: 'all' }], [{ scope: 'unknown' }]])('control: keys %j are refused', async (keys) => {
+      const t = await granted()
+      t.entries.entry = rotated(t.transport.grants[0], { keys })
+      expect(await t.machine.checkEnrolment()).toMatchObject({ phase: 'failed', reason: 'rotation-lost-limits' })
+    })
+
+    it("a machine given no persona key id keeps only keys none: the persona's key is refused", async () => {
+      const t = setup({ personaKeyIdOf: null })
+      await toApproval(t)
+      await t.machine.approve()
+      t.entries.entry = rotated(t.transport.grants[0], listedAs([PERSONA_KEY]))
+      expect(await t.machine.checkEnrolment()).toMatchObject({ phase: 'failed', reason: 'rotation-lost-limits' })
+      // control: keys none is still confirmed without it
+      const u = setup({ personaKeyIdOf: null })
+      await toApproval(u)
+      await u.machine.approve()
+      u.entries.entry = rotated(u.transport.grants[0])
+      expect((await u.machine.checkEnrolment()).phase).toBe('confirmed')
+    })
+  })
+
   it('still under K_t after 10 minutes: Not finished, with the entry to remove', async () => {
     const t = await granted()
     t.entries.entry = { ...rotated(t.transport.grants[0]), subject: K_T }
@@ -620,5 +691,64 @@ describe('the choice', () => {
   ])('%s is refused before anything starts', async (_, over) => {
     const t = setup()
     expect(await t.machine.start(choice(over))).toEqual({ phase: 'failed', reason: 'invalid-choice' })
+  })
+})
+
+describe('a connect with no memory chosen (§3.3: the agent gets a new empty context of its own)', () => {
+  const noMemory = { memoryContexts: [], agentContext: undefined }
+
+  it('makes the agent its own context, named after it, and goes on to the scan with it', async () => {
+    const createAgentContext = jest.fn(async () => ({ ok: true as const, id: 'keyring-agent-aaaaaaaaaa' }))
+    const t = setup({ createAgentContext })
+    const state = await t.machine.start(choice({ ...noMemory, name: '  Laptop agent ' }))
+    expect(createAgentContext).toHaveBeenCalledWith('Laptop agent')
+    expect(state).toMatchObject({ phase: 'awaitingScan', choice: { agentContext: 'keyring-agent-aaaaaaaaaa' } })
+    // The entry it asks for is that context alone, with no memory capability.
+    const granted = aclScopeFor((state as Extract<PairingState, { phase: 'awaitingScan' }>).choice, T0)
+    expect(granted).toMatchObject({ contexts: ['keyring-agent-aaaaaaaaaa'], capabilities: { scope: 'none' } })
+  })
+
+  it('a context held for approval ends with the memory-held line, not the generic one', async () => {
+    const t = setup({ createAgentContext: async () => ({ ok: false, code: 'heldForApproval' }) })
+    expect(await t.machine.start(choice(noMemory))).toEqual({ phase: 'failed', reason: 'memory-held-for-approval' })
+  })
+
+  it('a context that could not be made ends as the VTA unreachable, not the generic one', async () => {
+    const t = setup({ createAgentContext: async () => ({ ok: false, code: 'failed' }) })
+    expect(await t.machine.start(choice(noMemory))).toEqual({ phase: 'failed', reason: 'vta-unreachable' })
+  })
+
+  it('CONTROL: with memories chosen, no context is made and the choice goes on as it was', async () => {
+    const createAgentContext = jest.fn(async () => ({ ok: true as const, id: 'keyring-agent-aaaaaaaaaa' }))
+    const t = setup({ createAgentContext })
+    const state = await t.machine.start(choice())
+    expect(createAgentContext).not.toHaveBeenCalled()
+    expect(state).toMatchObject({ phase: 'awaitingScan' })
+    expect((state as Extract<PairingState, { phase: 'awaitingScan' }>).choice.agentContext).toBeUndefined()
+  })
+
+  it('while locked, nothing is made at the VTA: the lock is read before the context is', async () => {
+    const createAgentContext = jest.fn(async () => ({ ok: true as const, id: 'keyring-agent-aaaaaaaaaa' }))
+    const t = setup({ createAgentContext })
+    const lockout = new PairingLockout(t.lockoutStore, () => T0)
+    for (let i = 0; i < LOCKOUT_THRESHOLD; i++) await lockout.recordWrongNumber()
+    expect(await t.rebuild().start(choice(noMemory))).toMatchObject({ phase: 'locked' })
+    // A lockout is for stopping writes at the person's VTA: a reorder that made the context first would write one here.
+    expect(createAgentContext).not.toHaveBeenCalled()
+  })
+
+  it('CONTROL: without the means to make a context, a choice with no memory still ends invalid-choice', async () => {
+    const t = setup()
+    expect(await t.machine.start(choice(noMemory))).toEqual({ phase: 'failed', reason: 'invalid-choice' })
+  })
+
+  it('CONTROL: another problem with the choice is still refused, and nothing is made', async () => {
+    const createAgentContext = jest.fn(async () => ({ ok: true as const, id: 'keyring-agent-aaaaaaaaaa' }))
+    const t = setup({ createAgentContext })
+    expect(await t.machine.start(choice({ ...noMemory, name: '  ' }))).toEqual({
+      phase: 'failed',
+      reason: 'invalid-choice',
+    })
+    expect(createAgentContext).not.toHaveBeenCalled()
   })
 })

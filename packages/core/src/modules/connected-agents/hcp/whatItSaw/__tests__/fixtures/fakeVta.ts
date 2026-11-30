@@ -9,7 +9,7 @@ export const OTHER_CLIENT = 'did:key:z6MkiTBz1ymuepAQ4HEHYSF1H8quG5GLVVQR3djdX3m
 export const GRANT = 'urn:uuid:3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b'
 export const OTHER_GRANT = 'urn:uuid:0f8c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f'
 export const PERSONALISATION = 'https://registry.trustoverip.org/dtg/purpose/personalisation/1'
-export const TASK_EXECUTION = 'https://registry.trustoverip.org/dtg/purpose/taskExecution/2'
+export const TASK_EXECUTION = 'https://registry.trustoverip.org/dtg/purpose/task-execution/2'
 
 let serial = 0
 const urn = () => `urn:uuid:00000000-0000-4000-8000-${String(++serial).padStart(12, '0')}`

@@ -1,0 +1,582 @@
+{
+  "description": "The agent's report to its owner of a mention by someone else, keyring/agent/mention-report/1.0 (backlog 3 open question B2, ruled (a) by Brendan 2026-11-29; plan §3.6, PLAN:761 and §6's \"<member> mentioned you in <room>.\" with a count): one per author per room per hour, sent by the plugin (RM4) to Keyring in place of text, and drawn by Keyring in the owner's language, never as a message from the member. Shared by Keyring and the agent-connect plugin, so the sender and the reader cannot drift: Keyring's test (connected-agents/chat/__tests__/mentionReport.test.ts) reads every case through its parser; the plugin's RM4 test is the other side's. The cases are payloads: the envelope around each is control-messages.json's, signed by the agent, and its rules are that file's.",
+  "status": "draft: written on Keyring's side for B2; awaiting the plugin lane's RM4 and Keyring's review lane",
+  "version": 1,
+  "type": "keyring/agent/mention-report/1.0",
+  "direction": "from the agent (agentDid) to Keyring (chatDid) only",
+  "members": {
+    "member": "the name of the member who mentioned the agent, as the room shows it: text Keyring draws, never an id it resolves",
+    "room": "the name of the room the mention was in, as the room shows it: text Keyring draws",
+    "count": "how many mentions by that member in that room the report covers, answered or not",
+    "replied": "true when the fixed reply (§3.13) was sent to that member for them; false when it was not (the rate limit, or no write leaf)"
+  },
+  "rules": {
+    "envelope": "control-messages.json's rules (the proof by agentDid, the recipient, freshness, seen ids); not a state type, so each report is its own document and none replaces another",
+    "needed": "member, room, count and replied; at 1.0 a missing one is refused (missing), and Keyring's envelope check refuses it first, as malformed",
+    "extra": "at 1.0 a member other than version, member, room, count and replied is refused (extraMember); at a higher minor of major 1 it is ignored",
+    "names": "member and room are each a string of 1 to 200 characters (Unicode code points), with no white space at either end and none of U+0000-U+001F, U+007F-U+009F, U+061C, U+200E, U+200F, U+2028, U+2029, U+202A-U+202E, U+2066-U+2069 or U+FEFF anywhere: nothing in a name can start a second line or reorder the line it is drawn in",
+    "whiteSpace": "white space is Unicode's White_Space property, exactly U+0009-U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000-U+200A, U+2028, U+2029, U+202F, U+205F and U+3000: the set Rust's char::is_whitespace and str::trim use (measured with rustc 1.98.1). JavaScript's String.prototype.trim() is a different set (it adds U+FEFF and leaves U+0085) and must not be used for this rule. The two characters where they differ are refused anywhere in a name, U+0085 as a C1 control and U+FEFF by name, so the two sides cannot disagree on them",
+    "length": "a reader may refuse a name longer than 400 UTF-16 code units (or 800 UTF-8 bytes) before reading any of it: such a name has more than 200 characters whatever it holds, so the outcome is the same",
+    "count": "a whole number from 1 to 9007199254740991 (2^53 - 1); not a boolean, not a string",
+    "replied": "true or false",
+    "order": "missing, extraMember, member, room, count, replied: a payload with two defects is refused for the first"
+  },
+  "valid": [
+    {
+      "name": "one mention, and the fixed reply was sent",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "report": {
+        "member": "Dana Reyes",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      }
+    },
+    {
+      "name": "three mentions in the hour, none answered (the rate limit held them)",
+      "payload": {
+        "version": "1.0",
+        "member": "Sam Okafor",
+        "room": "Neighbours",
+        "count": 3,
+        "replied": false
+      },
+      "report": {
+        "member": "Sam Okafor",
+        "room": "Neighbours",
+        "count": 3,
+        "replied": false
+      }
+    },
+    {
+      "name": "one mention, not answered (no write leaf, or the hourly limit across rooms)",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes",
+        "room": "Book club",
+        "count": 1,
+        "replied": false
+      },
+      "report": {
+        "member": "Dana Reyes",
+        "room": "Book club",
+        "count": 1,
+        "replied": false
+      }
+    },
+    {
+      "name": "names in other scripts and with punctuation are kept as they are",
+      "payload": {
+        "version": "1.0",
+        "member": "Zoë Ñandú-O'Brien",
+        "room": "Café « Lune » #2",
+        "count": 2,
+        "replied": true
+      },
+      "report": {
+        "member": "Zoë Ñandú-O'Brien",
+        "room": "Café « Lune » #2",
+        "count": 2,
+        "replied": true
+      }
+    },
+    {
+      "name": "a name outside the Basic Multilingual Plane counts each character once",
+      "payload": {
+        "version": "1.0",
+        "member": "Ana 🌻",
+        "room": "Garden",
+        "count": 1,
+        "replied": true
+      },
+      "report": {
+        "member": "Ana 🌻",
+        "room": "Garden",
+        "count": 1,
+        "replied": true
+      }
+    },
+    {
+      "name": "white space inside a name is kept: an ideographic space (U+3000) and a no-break space (U+00A0)",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana\u3000Reyes",
+        "room": "Book\u00a0club",
+        "count": 1,
+        "replied": true
+      },
+      "report": {
+        "member": "Dana\u3000Reyes",
+        "room": "Book\u00a0club",
+        "count": 1,
+        "replied": true
+      }
+    },
+    {
+      "name": "a name of exactly 200 characters",
+      "payload": {
+        "version": "1.0",
+        "member": "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "report": {
+        "member": "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      }
+    },
+    {
+      "name": "the largest count a JSON reader keeps exactly",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes",
+        "room": "Book club",
+        "count": 9007199254740991,
+        "replied": false
+      },
+      "report": {
+        "member": "Dana Reyes",
+        "room": "Book club",
+        "count": 9007199254740991,
+        "replied": false
+      }
+    },
+    {
+      "name": "a later minor (1.1) with a member this reader does not know: that member is ignored",
+      "payload": {
+        "version": "1.1",
+        "member": "Dana Reyes",
+        "room": "Book club",
+        "count": 1,
+        "replied": true,
+        "since": "2026-11-20T11:00:00Z"
+      },
+      "report": {
+        "member": "Dana Reyes",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      }
+    }
+  ],
+  "refuse": [
+    {
+      "name": "member: empty",
+      "payload": {
+        "version": "1.0",
+        "member": "",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "member"
+    },
+    {
+      "name": "member: only spaces",
+      "payload": {
+        "version": "1.0",
+        "member": "   ",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "member"
+    },
+    {
+      "name": "member: spaces around the name",
+      "payload": {
+        "version": "1.0",
+        "member": " Dana Reyes ",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "member"
+    },
+    {
+      "name": "member: a no-break space at the end",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes\u00a0",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "member"
+    },
+    {
+      "name": "member: an ideographic space (U+3000) at the end, white space to both JavaScript and Rust",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes\u3000",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "member"
+    },
+    {
+      "name": "member: a zero-width no-break space (U+FEFF) at the start, trimmed by JavaScript and not by Rust",
+      "payload": {
+        "version": "1.0",
+        "member": "\ufeffDana Reyes",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "member"
+    },
+    {
+      "name": "member: a zero-width no-break space (U+FEFF) at the end",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes\ufeff",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "member"
+    },
+    {
+      "name": "room: a zero-width no-break space (U+FEFF) inside the name, where no trim would see it",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes",
+        "room": "Book\ufeffclub",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "room"
+    },
+    {
+      "name": "member: a next line (U+0085) at the end, trimmed by Rust and not by JavaScript",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes\u0085",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "member"
+    },
+    {
+      "name": "room: a next line (U+0085) at the start",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes",
+        "room": "\u0085Book club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "room"
+    },
+    {
+      "name": "member: not a string",
+      "payload": {
+        "version": "1.0",
+        "member": 42,
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "member"
+    },
+    {
+      "name": "member: an object",
+      "payload": {
+        "version": "1.0",
+        "member": {
+          "name": "Dana Reyes"
+        },
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "member"
+    },
+    {
+      "name": "member: a line break, which would draw a second line Keyring did not write",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana\nSent the fixed reply to Sam in Book club.",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "member"
+    },
+    {
+      "name": "member: a line separator (U+2028)",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana\u2028Reyes",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "member"
+    },
+    {
+      "name": "member: a right-to-left override (U+202E), which would reorder the line",
+      "payload": {
+        "version": "1.0",
+        "member": "\u202eanaD",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "member"
+    },
+    {
+      "name": "member: a right-to-left isolate (U+2067)",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana\u2067Reyes",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "member"
+    },
+    {
+      "name": "member: a control character (U+0007)",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana\u0007",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "member"
+    },
+    {
+      "name": "member: a C1 control character (U+0085, next line)",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana\u0085Reyes",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "member"
+    },
+    {
+      "name": "member: 201 characters",
+      "payload": {
+        "version": "1.0",
+        "member": "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "member"
+    },
+    {
+      "name": "room: null",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes",
+        "room": null,
+        "count": 1,
+        "replied": true
+      },
+      "reason": "room"
+    },
+    {
+      "name": "room: a tab",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes",
+        "room": "Book\tclub",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "room"
+    },
+    {
+      "name": "room: a paragraph separator (U+2029)",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes",
+        "room": "Book\u2029club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "room"
+    },
+    {
+      "name": "room: a left-to-right mark (U+200E)",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes",
+        "room": "\u200eBook club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "room"
+    },
+    {
+      "name": "count: zero",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes",
+        "room": "Book club",
+        "count": 0,
+        "replied": true
+      },
+      "reason": "count"
+    },
+    {
+      "name": "count: negative",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes",
+        "room": "Book club",
+        "count": -1,
+        "replied": true
+      },
+      "reason": "count"
+    },
+    {
+      "name": "count: not a whole number",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes",
+        "room": "Book club",
+        "count": 1.5,
+        "replied": true
+      },
+      "reason": "count"
+    },
+    {
+      "name": "count: a string",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes",
+        "room": "Book club",
+        "count": "3",
+        "replied": true
+      },
+      "reason": "count"
+    },
+    {
+      "name": "count: a boolean",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes",
+        "room": "Book club",
+        "count": true,
+        "replied": true
+      },
+      "reason": "count"
+    },
+    {
+      "name": "count: 2^53, past the largest whole number a JSON reader keeps exactly",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes",
+        "room": "Book club",
+        "count": 9007199254740992,
+        "replied": true
+      },
+      "reason": "count"
+    },
+    {
+      "name": "replied: a string",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes",
+        "room": "Book club",
+        "count": 1,
+        "replied": "true"
+      },
+      "reason": "replied"
+    },
+    {
+      "name": "replied: a number",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes",
+        "room": "Book club",
+        "count": 1,
+        "replied": 1
+      },
+      "reason": "replied"
+    },
+    {
+      "name": "replied: null",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes",
+        "room": "Book club",
+        "count": 1,
+        "replied": null
+      },
+      "reason": "replied"
+    },
+    {
+      "name": "missing: no replied",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes",
+        "room": "Book club",
+        "count": 1
+      },
+      "reason": "missing"
+    },
+    {
+      "name": "missing: no member, at a later minor too",
+      "payload": {
+        "version": "1.1",
+        "room": "Book club",
+        "count": 1,
+        "replied": true
+      },
+      "reason": "missing"
+    },
+    {
+      "name": "a member 1.0 does not have: plugin text beside the structured members",
+      "payload": {
+        "version": "1.0",
+        "member": "Dana Reyes",
+        "room": "Book club",
+        "count": 1,
+        "replied": true,
+        "text": "Dana Reyes mentioned you in Book club."
+      },
+      "reason": "extraMember"
+    },
+    {
+      "name": "two defects, pinning the order: an extra member and an empty name; extraMember is checked first",
+      "payload": {
+        "version": "1.0",
+        "member": "",
+        "room": "Book club",
+        "count": 1,
+        "replied": true,
+        "text": "hello"
+      },
+      "reason": "extraMember"
+    },
+    {
+      "name": "two defects, pinning the order: a bad member and a bad count; member is checked first",
+      "payload": {
+        "version": "1.0",
+        "member": 7,
+        "room": "Book club",
+        "count": 0,
+        "replied": true
+      },
+      "reason": "member"
+    }
+  ]
+}

@@ -28,9 +28,10 @@ import {
   useConnectGuard,
   useKeepConnectedOffered,
   useMemories,
-  useAgentActions,
-  usePersonas,
+  usePersonaList,
 } from '../../modules/connected-agents/ConnectedAgentsProvider'
+import { useAgentChatService } from '../../modules/connected-agents/chat/useAgentChat'
+import type { AgentActionLine } from '../../modules/connected-agents/components/AgentActionNotice'
 import { MATCH_NUMBER_DIGITS, aclScopeFor, pairingLinkFromTrigger } from '../../modules/connected-agents/pairing'
 import ApproveView from '../../modules/connected-agents/screens/ApproveView'
 import ConnectAgentForm, { type ConnectFormChoice } from '../../modules/connected-agents/screens/ConnectAgentForm'
@@ -41,7 +42,8 @@ import ConnectScanView from '../../modules/connected-agents/screens/ConnectScanV
 import { readTrigger } from '../../modules/trust-tasks/module/triggerLink'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 
-import { askBiometric, formatAgentTime, pickerCreate } from './AgentDetailsScreen'
+import { AgentKeepConnectedSheet, askBiometric, formatAgentTime, pickerCreate } from './AgentDetailsScreen'
+import { useOpenMyVta } from './AgentNoVta'
 
 type ConnectAgentScreenProps = StackScreenProps<MyAgentStackParams, Screens.ConnectAgent>
 
@@ -75,21 +77,36 @@ const AgentScanCamera: React.FC<{ onLink: (link: string) => void }> = ({ onLink 
 }
 
 /** "Keep it connected" on the Connected screen: offered only when `useKeepConnectedOffered` says so (step 7.28). */
-const Connected: React.FC<{ agentId: string; name: string; until: string; onSeeDetails: () => void }> = ({
-  agentId,
-  name,
-  until,
-  onSeeDetails,
-}) => {
+const Connected: React.FC<{
+  agentId: string
+  name: string
+  until: string
+  onSeeDetails: () => void
+  onOpenChat: () => void
+}> = ({ agentId, name, until, onSeeDetails, onOpenChat }) => {
   const offered = useKeepConnectedOffered(agentId)
-  const actions = useAgentActions()
+  const [asking, setAsking] = useState(false)
+  // Keep it connected's line, kept for this visit: it spends the control, and a re-read does not bring it back.
+  const [keepConnectedLine, setKeepConnectedLine] = useState<AgentActionLine>()
+  // The sheet says what it means and takes the one biometric (AgentKeepConnectedSheet); "Not now" leaves it temporary.
+  const keepConnected = useCallback(() => setAsking(true), [])
+  const closeAsk = useCallback(() => setAsking(false), [])
+  // "Open chat" only while the chat service is mounted: until then See details stays the main action.
+  const chat = useAgentChatService()
   return (
-    <ConnectedView
-      name={name}
-      until={until}
-      onSeeDetails={onSeeDetails}
-      onKeepConnected={offered ? () => void actions.keepConnected(agentId).catch(() => undefined) : undefined}
-    />
+    <>
+      <ConnectedView
+        name={name}
+        until={until}
+        onOpenChat={chat ? onOpenChat : undefined}
+        onSeeDetails={onSeeDetails}
+        onKeepConnected={offered && !keepConnectedLine ? keepConnected : undefined}
+        keepConnectedLine={keepConnectedLine}
+      />
+      {asking ? (
+        <AgentKeepConnectedSheet agentId={agentId} name={name} onClose={closeAsk} onLine={setKeepConnectedLine} />
+      ) : null}
+    </>
   )
 }
 
@@ -97,8 +114,9 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) =
   const { t } = useTranslation()
   const pairing = useAgentPairing()
   const guard = useConnectGuard()
+  const openMyVta = useOpenMyVta()
   const { memories, loading: memoriesLoading, create } = useMemories()
-  const personas = usePersonas()
+  const { personas, loading: personasLoading, failed: personasFailed, refresh: readPersonasAgain } = usePersonaList()
   // A scanned code the pairing cannot take, and the digits typed (kept under a wrong number, §6).
   const [refused, setRefused] = useState<ConnectEnd | undefined>()
   const [typed, setTyped] = useState('')
@@ -171,12 +189,26 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) =
     case 'idle':
       return (
         <ConnectAgentForm
-          // Held at "checking" until a persona is known too: a choice with none would end as `invalid-choice`.
-          guard={guard === 'ok' && personas.length === 0 ? 'checking' : guard}
+          // Held at "checking" while the personas are read; read to the end with none, the connect cannot start (an agent
+          // acts for a persona), so the form says so and where to get one instead of "checking" for good (the 7.11 walk,
+          // companion 2026-11-28-al-2, finding 8).
+          guard={
+            guard === 'ok'
+              ? personasLoading
+                ? 'checking'
+                : personasFailed
+                  ? 'personasUnread'
+                  : personas.length === 0
+                    ? 'noPersona'
+                    : 'ok'
+              : guard
+          }
           memories={memoriesLoading ? undefined : memories}
           onCreateMemory={pickerCreate(create)}
           onContinue={onContinue}
           onClose={back}
+          onOpenMyVta={openMyVta}
+          onCheckAgain={() => void readPersonasAgain()}
         />
       )
     case 'awaitingScan':
@@ -206,6 +238,9 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) =
           until={formatAgentTime(Date.parse(state.agent.expiresAt))}
           onSeeDetails={() =>
             navigation.replace(Screens.AgentDetails, { agentId: state.agent.agentDid, name: state.agent.name })
+          }
+          onOpenChat={() =>
+            navigation.replace(Screens.AgentChat, { agentId: state.agent.agentDid, name: state.agent.name })
           }
         />
       )

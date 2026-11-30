@@ -12,7 +12,6 @@
  * @module connected-agents/proposedCopy
  */
 export const PROPOSED_COPY: Readonly<Record<string, string>> = {
-  MemoryChangeFailed: 'seam gap: a widen or narrow the VTA did not make',
   MemoriesTitle: 'backlog (memories list heading, step 7.16): no words in the plan',
   DeleteMemoryBodyNoAgents_one: 'backlog (step 7.16): the delete body when no agent is bound',
   DeleteMemoryBodyNoAgents_other: 'backlog (step 7.16): as above',
@@ -35,6 +34,40 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
     'backlog 3 (step 7.13, decided 11-28): agents work in open rooms only; the add is off in an attributed room',
   AnswersOthersPending:
     'backlog 3 ruling 3 (step 7.14): the change is stored, not yet sent; `settings` has no acknowledgement',
+  MentionedYouIn_one:
+    'backlog 3 B2 = (a) (step 7.14): the plural key of §6\'s "<member> mentioned you in <room>.", judged by its _other',
+  MentionedYouIn_other:
+    'backlog 3 B2 = (a) (step 7.14): §6 asks for "a count when there are several in an hour" and gives no count words',
+  SentFixedReply:
+    'backlog 3 B2 = (a) (step 7.14): RM4\'s "Sent the fixed reply" line, now drawn by Keyring; §6 gives no words',
+  ActionGone: '#1122 obligation 1: an action on an agent whose record is gone (noRecord)',
+  ActionNotOffered: '#1122 obligation 1: an action the agent status no longer offers (notOffered)',
+  ActionNotListed: '#1122 obligation 1: an action on an agent the VTA no longer lists (notListed)',
+  ActionExpired:
+    'the expired failure code: an Extend, Keep it connected or memory change for an agent whose access has already ended on the VTA; nothing is sent',
+  ActionNotConfirmed:
+    '#1122 obligation 1: an action the VTA did not confirm: not reached, refused, or sent with no answer (unreachable)',
+  ActionNotApplied: '#1122 obligation 1: an action the VTA answered whose read-back does not show it (notApplied)',
+  RestoreLastMemory: '#1122 obligation 1: a Restore or memory change that would leave no memory (lastMemory)',
+  ExtendNoCredential: '#1122 obligation 1: an Extend done whose new credential was not issued (vdc)',
+  RemoveNotAvailable:
+    '#1122 obligation 1: a Remove the VTA still lists, with the step 7.10 revoke absent (revokeUnavailable)',
+  RemoveNotConfirmed:
+    '#1122 obligation 1: a Remove whose revoke a full listing does not show done (revokeNotConfirmed)',
+  RemoveGoneUnproven: '#1122 obligation 1: a Remove with no deviceId, the entry absence unproven (goneUnproven)',
+  KeepNotSaved: '#1122 obligation 1: a Keep it connected whose intent was not saved, so nothing was sent (notSaved)',
+  KeepNotRecorded: '#1122 obligation 1: a Keep it connected the VTA made and the phone did not record (notRecorded)',
+  KeepNoCredential: '#1122 obligation 1: a Keep it connected made whose new credential was not issued (vdc)',
+  NoVtaTitle: 'the 7.11 walk, finding 3: an agent screen with no VTA linked, which was blank',
+  NoVtaBody: 'the 7.11 walk, finding 3: as above; menu is the Settings tab label',
+  NoPersonaTitle: 'the 7.11 walk, finding 8: connect with no persona, which spun on checking for good',
+  NoPersonaBody: 'the 7.11 walk, finding 8: as above; menu is the Settings tab label',
+  OpenMyVta: 'the 7.11 walk, findings 3 and 8: the one way on from either',
+  PersonasUnreadTitle: "#1173's review: connect when the personas could not be read, never shown as having none",
+  PersonasUnreadBody: "#1173's review: as above",
+  CheckAgain: "#1173's review: reads the personas again; a failed local read may well work the next time",
+  WhatItSawNotTold:
+    'WO-24 (7.29 C4, #1171): What it saw, a revoke notice not shown delivered (HCP 6.2.3, data.outcome abandoned)',
 }
 
 /**

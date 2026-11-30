@@ -1,0 +1,74 @@
+/**
+ * The agent chat, built and run as one (backlog 3, fb-C5): the carrier (#1117), the control over it (#1116's
+ * envelope and seen ids, fb-C3) and the chat service over the control (fb-C4). `ConnectedAgentsRoot` builds it once,
+ * behind both gates, and mounts the service for `useAgentChat`, which is what makes Message and Open chat reachable.
+ *
+ * - **Order.** {@link AgentChat.start} starts the control, then the chat: `chat.start()` is the repair that resends a
+ *   crash's `sending` messages, and those go through the control, so it must be listening first. `stop()` stops the
+ *   chat, then the control, then closes the carrier's sessions; a stop before the start has finished leaves the chat
+ *   unstarted.
+ * - **`chatDid` is not announced here.** The carrier may mint the chat identity on the first send, but nothing this
+ *   file builds sends it to the agent; the introduction (§11 Q7, option 3) is its own document, sent elsewhere.
+ *
+ * @module connected-agents/chat/mountChat
+ */
+import { AgentChatCarrier, type AgentChatCarrierDeps } from './carrier'
+import { AgentControl } from './control'
+import { KeyedMentionReportStore } from './mentionReport'
+import { KeyedSeenIdStore, type SeenIdStore } from './seenIds'
+import { type AgentChatEvents, AgentChatService } from './useAgentChat'
+
+export interface AgentChatMountDeps extends AgentChatCarrierDeps {
+  /** The app's chat events (`chatModuleEvents(agent)`). */
+  events: AgentChatEvents
+  /** Keyring's seen ids as receiver. Default: {@link KeyedSeenIdStore} over `agent`. */
+  seen?: SeenIdStore
+}
+
+export interface AgentChat {
+  control: AgentControl
+  chat: AgentChatService
+  /** The control, then the chat (whose start resends a crash's `sending` messages). */
+  start(): Promise<void>
+  /** The chat, then the control; then the carrier's sessions are closed. */
+  stop(): void
+}
+
+export function createAgentChat(deps: AgentChatMountDeps): AgentChat {
+  const { events, seen, ...carrierDeps } = deps
+  const carrier = new AgentChatCarrier(carrierDeps)
+  const control = new AgentControl({
+    agent: deps.agent,
+    store: deps.store,
+    kms: deps.kms,
+    carrier,
+    seen: seen ?? new KeyedSeenIdStore(deps.agent),
+    ...(deps.now ? { now: deps.now } : {}),
+  })
+  const logger = deps.agent.config?.logger
+  const chat = new AgentChatService({
+    control,
+    store: deps.store,
+    events,
+    reports: new KeyedMentionReportStore(deps.agent),
+    ...(logger ? { logger } : {}),
+    ...(deps.now ? { now: deps.now } : {}),
+  })
+  let stopped = false
+  return {
+    control,
+    chat,
+    start: async () => {
+      await control.start()
+      // A stop that came while the control started: the chat stays unstarted, so nothing listens after the unmount.
+      if (stopped) return
+      await chat.start()
+    },
+    stop: () => {
+      stopped = true
+      chat.stop()
+      control.stop()
+      void carrier.close().catch(() => undefined)
+    },
+  }
+}

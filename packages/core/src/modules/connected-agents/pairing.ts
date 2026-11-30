@@ -149,7 +149,8 @@ export type ListedEntry = {
   role: string
   contexts: string[]
   capabilities: { scope: 'listed'; listed: string[] } | { scope: 'none' }
-  keys: { scope: string }
+  /** `keys` holds the listed key ids when the scope is `listed` and the listing carried them (#1174). */
+  keys: { scope: string; keys?: string[] }
   purposes: string[]
   expiresAt?: string
 }
@@ -183,6 +184,8 @@ export type PairingFailure =
   | 'rotation-lost-limits'
   | 'handle-collision'
   | 'invalid-choice'
+  /** No memory was chosen, and the agent's own context was held for approval at the VTA (step 5). */
+  | 'memory-held-for-approval'
 
 /**
  * The owner-facing words for each failure, as the plan gives them (§3.2, §3.10). Where the plan gives none yet,
@@ -200,6 +203,7 @@ export const PAIRING_FAILURE_COPY: Record<PairingFailure, string | undefined> = 
   'rotation-lost-limits': undefined,
   'handle-collision': undefined,
   'invalid-choice': undefined,
+  'memory-held-for-approval': "Your VTA asks for approval before a memory is made, so this one wasn't made.",
 }
 
 /** The lock's words, with the minutes left. */
@@ -279,6 +283,18 @@ export type PairingDeps = {
   lockout: PairingLockout
   /** The handles the owner's other agents hold. */
   takenHandles: () => Iterable<string>
+  /**
+   * Create the agent's own context, for a choice with no memory (§3.3's `act` row; `memories.ts`'s
+   * `createAgentContext`). Without it such a choice cannot be granted and ends `invalid-choice`.
+   */
+  createAgentContext?: (
+    agentName: string
+  ) => Promise<{ ok: true; id: string } | { ok: false; code: 'heldForApproval' | 'failed' }>
+  /**
+   * The persona's signing key id, as a room add lists it (`driver.ts`' `personaSigningKeyId`, or the driver's
+   * `signingKeyIdOf`). Without it a rotated entry keeps its keys only as `none` ({@link entryKeptLimits}).
+   */
+  personaKeyIdOf?: (personaDid: string) => string
   onTransition?: (state: PairingState) => void
 }
 
@@ -335,18 +351,41 @@ export function aclScopeFor(choice: AgentConnectChoice, approvedAt: number): Age
 const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x))
 
 /**
+ * **The room-added key set rule (fb-P1c, the question #1174 left to it):** the grant writes an agent's keys as
+ * `{ scope: none }`, and a room add (`rooms/addToRoom.ts`, ruling 1) replaces them, wholesale, with
+ * `{ scope: listed, keys: [<the persona's signing key>] }`. So a rotated entry has kept its keys only as one of those
+ * two: `none`, or `listed` with exactly `personaKeyId`, as a set (#1174's `keyScopeListsExactly`: the VTA reads a
+ * listed scope back sorted, and a repeated id counts once). Every other key set is refused: `all`, an absent or
+ * unknown scope, a listed scope with no ids (malformed), and one naming any other key, alone (another persona's, or
+ * another key of this persona) or beside the persona's. With no `personaKeyId`, only `none` is kept.
+ *
+ * The rule holds on every rotation check, the first pairing's included, where no room add has run yet: the listed set
+ * is accepted there too. It cannot reach further: the persona's key signs only with its context in `act` (#1174's
+ * reach note), which only a room add writes, and `act` is held to the grant's contexts exactly below.
+ *
+ * The set compare is `keyScopeListsExactly`'s, written out here so this pure module does not import `VtaClient`.
+ */
+function keysKept(keys: ListedEntry['keys'], personaKeyId: string | undefined): boolean {
+  if (keys.scope === 'none') return true
+  if (keys.scope !== 'listed' || !personaKeyId) return false
+  const listed = new Set(keys.keys ?? [])
+  return listed.size === 1 && listed.has(personaKeyId)
+}
+
+/**
  * Whether a rotated entry kept everything the grant set (§3.10: "Rotation lost `expiresAt`, capabilities or kind").
- * Which members `acl/swap-key` actually keeps is measured in step 0.1(c); this check holds whatever it finds.
+ * Which members `acl/swap-key` actually keeps is measured in step 0.1(c); this check holds whatever it finds. The keys
+ * are `none` or exactly the room-added key set, `personaKeyId` ({@link keysKept}).
  *
  * Every comparison is exact set equality, and that is load-bearing: on the `deviceEnrol` path the machine checks the
  * entry against the contexts the grant wrote, a narrower set than chosen (§7.5). Loosened to containment ("kept at
  * least these"), that narrowing would let an entry with extra contexts through.
  */
-export function entryKeptLimits(entry: ListedEntry, scope: AgentAclScope): boolean {
+export function entryKeptLimits(entry: ListedEntry, scope: AgentAclScope, personaKeyId?: string): boolean {
   if (entry.consumerKind !== AI_AGENT_KIND) return false
   if (!entry.deviceId) return false
   if (entry.role !== scope.role) return false
-  if (entry.keys.scope !== 'none') return false
+  if (!keysKept(entry.keys, personaKeyId)) return false
   if (!sameSet(entry.contexts, scope.contexts)) return false
   if (!sameSet(entry.purposes, scope.purposes)) return false
   if (entry.capabilities.scope !== scope.capabilities.scope) return false
@@ -397,9 +436,18 @@ export class PairingMachine {
   /** Step 1: the owner chose the name, memories and purposes. Refused while locked. */
   public async start(choice: AgentConnectChoice): Promise<PairingState> {
     if (this.current.phase !== 'idle') throw new Error(`start in phase ${this.current.phase}`)
-    if (choiceProblem(choice)) return this.fail('invalid-choice')
+    const problem = choiceProblem(choice)
+    // A choice with no memory is a legitimate one: its context is the agent's own, made here. Only without the means
+    // to make it is it not one.
+    const needsOwnContext = problem === 'contexts' && this.deps.createAgentContext !== undefined
+    if (problem && !needsOwnContext) return this.fail('invalid-choice')
     const lock = await this.deps.lockout.state()
     if (lock.locked) return this.set({ phase: 'locked', lockout: lock })
+    if (needsOwnContext && this.deps.createAgentContext) {
+      const made = await this.deps.createAgentContext(sanitizeLabel(choice.name) as string)
+      if (!made.ok) return this.fail(made.code === 'heldForApproval' ? 'memory-held-for-approval' : 'vta-unreachable')
+      return this.set({ phase: 'awaitingScan', choice: { ...choice, agentContext: made.id } })
+    }
     return this.set({ phase: 'awaitingScan', choice })
   }
 
@@ -575,7 +623,8 @@ export class PairingMachine {
       // and an entry that lost it has none to prove it gone by.
       ...(entry.expiresAt ? { expiresAt: entry.expiresAt } : {}),
     }
-    if (!entryKeptLimits(entry, { ...s.scope, contexts: s.grantedContexts }))
+    const personaKeyId = this.deps.personaKeyIdOf?.(s.choice.ownerPersonaDid)
+    if (!entryKeptLimits(entry, { ...s.scope, contexts: s.grantedContexts }, personaKeyId))
       return this.fail('rotation-lost-limits', { cleanup: rotatedCleanup })
     const handle = deriveHandle(s.choice.name, entry.subject, this.deps.takenHandles())
     if (!handle.ok) return this.fail('handle-collision', { cleanup: rotatedCleanup })

@@ -6,6 +6,9 @@ on:
     # main. The main ruleset still only requires them for PRs into main. "edited" covers the retarget to main
     # after the PR below merges.
     types: [opened, synchronize, reopened, labeled, edited]
+  # The merge queue (feat/agent-connect, 2026-11-28): "Workflow files", "Lint+Format+Types" and "Testing" are required
+  # there, so they report on the queue's commit too. No path filter on either trigger: every job runs.
+  merge_group:
 
 jobs:
   workflows:
@@ -45,6 +48,20 @@ jobs:
           guards=$(grep -c 'E2E_CLOCKS would be baked into a store build' .github/workflows/staging.yaml || true)
           if [ "$guards" -lt 2 ]; then
             echo "::error::staging.yaml must refuse E2E_CLOCKS in both the Android and the iOS build (found $guards guards)"; exit 1
+          fi
+
+      # Agent connect is absent from store builds until Alberto releases it (decided 2026-11-28): only test builds
+      # and the development sample carry it, and staging refuses a .env that does, in both its app jobs.
+      - name: Only test and development builds carry agent connect
+        run: |
+          found=$(grep -l 'KEYRING_AGENT_CONNECT_BUILD[=]' .github/workflows/*.yml .github/workflows/*.yaml \
+            | grep -vx '.github/workflows/test-builds.yml' || true)
+          if [ -n "$found" ]; then
+            echo "::error::Only test-builds.yml may set KEYRING_AGENT_CONNECT_BUILD:"; echo "$found"; exit 1
+          fi
+          guards=$(grep -c 'KEYRING_AGENT_CONNECT_BUILD would be baked into a store build' .github/workflows/staging.yaml || true)
+          if [ "$guards" -lt 2 ]; then
+            echo "::error::staging.yaml must refuse KEYRING_AGENT_CONNECT_BUILD in both the Android and the iOS build (found $guards guards)"; exit 1
           fi
 
   lint:

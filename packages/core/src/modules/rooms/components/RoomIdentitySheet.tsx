@@ -7,12 +7,19 @@
  * members see the identity, not the name. Another member can be given a name of the member's own ("Name them"), kept
  * on this phone and always shown as theirs; a name can be given or changed here, not left blank.
  *
+ * With agent connect's rooms tier on (`isAgentRoomsEnabled()`, step 7.14, §3.16), the sheet asks
+ * `useAgentIdentity(roomId, did)` who the author is, and for an agent draws `AgentIdentityBody` in place of the
+ * person's; until the hook settles (`'loading'`) it draws neither body. The hook is called inside the sheet, so its callers don't change; it is mounted only with the switch on,
+ * so with it off the sheet is today's for every DID. For the owner's own agent (not revoked), "Answers other people"
+ * is `useAnswersOthers(agentId)`, as in the agent's details; its confirmation replaces the agent's body inside this
+ * sheet rather than opening a second modal above it.
+ *
  * @module rooms/components/RoomIdentitySheet
  */
 import Clipboard from '@react-native-clipboard/clipboard'
-import React, { useState } from 'react'
+import React, { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native'
+import { ActivityIndicator, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
@@ -23,6 +30,15 @@ import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
 import { initialsOf } from '../../../utils/initials'
 import { testIdWithKey } from '../../../utils/testable'
+import { isAgentRoomsEnabled } from '../../connected-agents/agentRoomsFlag'
+import type { AnswersOthersRowProps, AnswersOthersSetResult } from '../../connected-agents/components/AnswersOthersRow'
+import { useAnswersOthers } from '../../connected-agents/ConnectedAgentsProvider'
+import { isAgentIdentitySettled, useAgentIdentity } from '../../connected-agents/rooms/hooks'
+import AgentIdentityBody, {
+  type AgentIdentityShown,
+  isAgentIdentity,
+} from '../../connected-agents/screens/AgentIdentityBody'
+import AnswersOthersConfirmSheet from '../../connected-agents/screens/AnswersOthersConfirmSheet'
 import { communityLabelOf } from '../../trust-tasks/screens/communityName'
 import type { Identity } from '../types'
 import { PETNAME_MAX } from '../petnames'
@@ -51,6 +67,15 @@ export interface RoomIdentitySheetProps {
    * is what the room calls them. Without it, the sheet offers no card.
    */
   onViewCard?: (did: string, standIn: string) => void
+  /**
+   * The room, for `useAgentIdentity` (step 7.14). Without it an own agent is still found from Keyring's records, but no
+   * delegation is read, so another party's agent is never `verified`.
+   */
+  roomId?: string
+  /** Whether the identity was opened as an agent's (a post by an agent, or the members' Agents section). */
+  byAgent?: boolean
+  /** The name the agent goes by there, a claim: shown only as "calls itself" when nothing verifies it. */
+  calledName?: string
 }
 
 export const RoomIdentitySheet: React.FC<RoomIdentitySheetProps> = ({
@@ -61,21 +86,204 @@ export const RoomIdentitySheet: React.FC<RoomIdentitySheetProps> = ({
   onClose,
   onOpenProfile,
   onViewCard,
+  roomId,
+  byAgent,
+  calledName,
 }) => (
   <SafeAreaModal visible={!!identity} transparent animationType="slide" onRequestClose={onClose}>
     {identity ? (
-      <SheetBody
-        identity={identity}
-        communityDid={communityDid}
-        mine={mine}
-        me={me}
-        onClose={onClose}
-        onOpenProfile={onOpenProfile}
-        onViewCard={onViewCard}
-      />
+      // The gate is the sheet's own, not only the hook's: with the switch off nothing of step 7.14 is mounted or asked.
+      isAgentRoomsEnabled() && !mine ? (
+        <AgentOrPersonBody
+          identity={identity}
+          communityDid={communityDid}
+          mine={mine}
+          me={me}
+          onClose={onClose}
+          onOpenProfile={onOpenProfile}
+          onViewCard={onViewCard}
+          roomId={roomId}
+          byAgent={byAgent}
+          calledName={calledName}
+        />
+      ) : (
+        <SheetBody
+          identity={identity}
+          communityDid={communityDid}
+          mine={mine}
+          me={me}
+          onClose={onClose}
+          onOpenProfile={onOpenProfile}
+          onViewCard={onViewCard}
+        />
+      )
     ) : null}
   </SafeAreaModal>
 )
+
+type BodyProps = Omit<RoomIdentitySheetProps, 'identity'> & { identity: Identity }
+
+/**
+ * Who the author is (step 7.14): the agent's body for anything but `'none'`, else today's person body. Until the hook
+ * settles (`'loading'`, backlog 5 IDN-L) it draws neither: only the sheet's frame, so a person is never drawn for a
+ * moment before the agent.
+ */
+const AgentOrPersonBody: React.FC<BodyProps> = ({ roomId, byAgent, calledName, ...person }) => {
+  const found = useAgentIdentity(roomId ?? '', person.identity.did, { byAgent, calledName })
+  if (!isAgentIdentitySettled(found)) return <LoadingSheetBody onClose={person.onClose} />
+  return isAgentIdentity(found) ? (
+    <AgentSheetBody identity={found} onClose={person.onClose} />
+  ) : (
+    <SheetBody {...person} />
+  )
+}
+
+/**
+ * The sheet's frame while `useAgentIdentity` has not settled: neither the person's body nor the agent's, only a
+ * spinner and Close, so a read that is slow can still be closed.
+ */
+const LoadingSheetBody: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const { t } = useTranslation()
+  const { ColorPalette } = useTheme()
+  const styles = StyleSheet.create({
+    backdrop: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.4)' },
+    sheet: {
+      backgroundColor: ColorPalette.brand.primaryBackground,
+      borderTopLeftRadius: 20,
+      borderTopRightRadius: 20,
+      paddingHorizontal: 20,
+      paddingTop: 20,
+      gap: 14,
+    },
+  })
+  return (
+    <View style={{ flex: 1 }}>
+      <Pressable
+        style={styles.backdrop}
+        onPress={onClose}
+        accessibilityRole="button"
+        accessibilityLabel={t('Global.Close') as string}
+        testID={testIdWithKey('RoomIdentityBackdrop')}
+      />
+      <SafeAreaView edges={['bottom']} style={styles.sheet} testID={testIdWithKey('RoomIdentityLoading')}>
+        <ActivityIndicator color={ColorPalette.brand.primary} />
+        <Button
+          title={t('Global.Close')}
+          buttonType={ButtonType.Secondary}
+          onPress={onClose}
+          testID={testIdWithKey('RoomIdentityClose')}
+        />
+      </SafeAreaView>
+    </View>
+  )
+}
+
+/** The agent's body in the sheet's frame, with Close. */
+const AgentSheetBody: React.FC<{ identity: AgentIdentityShown; onClose: () => void }> = ({ identity, onClose }) => {
+  const { t } = useTranslation()
+  const { ColorPalette } = useTheme()
+  const styles = StyleSheet.create({
+    backdrop: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.4)' },
+    sheet: {
+      backgroundColor: ColorPalette.brand.primaryBackground,
+      borderTopLeftRadius: 20,
+      borderTopRightRadius: 20,
+      paddingHorizontal: 20,
+      paddingTop: 20,
+      gap: 14,
+    },
+  })
+  const close = (
+    <Button
+      title={t('Global.Close')}
+      buttonType={ButtonType.Secondary}
+      onPress={onClose}
+      testID={testIdWithKey('RoomIdentityClose')}
+    />
+  )
+  return (
+    <View style={{ flex: 1 }}>
+      <Pressable
+        style={styles.backdrop}
+        onPress={onClose}
+        accessibilityRole="button"
+        accessibilityLabel={t('Global.Close') as string}
+        testID={testIdWithKey('RoomIdentityBackdrop')}
+      />
+      <SafeAreaView edges={['bottom']} style={styles.sheet} testID={testIdWithKey('RoomIdentitySheet')}>
+        {/* The setting only for an own agent that is not revoked: the revoked one is fb's markOwnAgents repair. */}
+        {identity.kind === 'own' && !identity.revoked ? (
+          <OwnAgentAnswers agentId={identity.agentId} name={identity.name}>
+            {(answersOthers) => (
+              <>
+                <AgentIdentityBody identity={identity} answersOthers={answersOthers} />
+                {close}
+              </>
+            )}
+          </OwnAgentAnswers>
+        ) : (
+          <>
+            <AgentIdentityBody identity={identity} />
+            {close}
+          </>
+        )}
+      </SafeAreaView>
+    </View>
+  )
+}
+
+/**
+ * "Answers other people" for an own agent, as the agent's details give it (T3): turning it on asks first
+ * (`AnswersOthersConfirmSheet`, whose "Turn on" alone calls `set(true)`), turning it off calls `set(false)` at once, and
+ * a `set` that throws is `'notSaved'`. `notSaved` holds until the next change, which clears it as its `set` starts. The
+ * confirmation is drawn in this sheet in place of the body, so no second modal opens above the sheet.
+ */
+const OwnAgentAnswers: React.FC<{
+  agentId: string
+  name: string
+  children: (answersOthers: AnswersOthersRowProps) => React.ReactNode
+}> = ({ agentId, name, children }) => {
+  const { value, offered, pending, set } = useAnswersOthers(agentId)
+  const [notSaved, setNotSaved] = useState(false)
+  const [asking, setAsking] = useState(false)
+  // Only the latest change may say it wasn't saved: an earlier one that fails after a later one saved says nothing.
+  const latest = useRef(0)
+  const change = useCallback(
+    async (on: boolean): Promise<AnswersOthersSetResult> => {
+      const mine = ++latest.current
+      setNotSaved(false)
+      let result: AnswersOthersSetResult
+      try {
+        result = await set(on)
+      } catch {
+        result = 'notSaved'
+      }
+      if (result === 'notSaved' && mine === latest.current) setNotSaved(true)
+      return result
+    },
+    [set]
+  )
+  const turnOn = useCallback(async () => {
+    const result = await change(true)
+    setAsking(false)
+    return result
+  }, [change])
+  const keepOff = useCallback(() => setAsking(false), [])
+  if (asking) return <AnswersOthersConfirmSheet name={name} onTurnOn={turnOn} onKeepOff={keepOff} />
+  return (
+    <>
+      {children({
+        name,
+        value,
+        offered,
+        pending,
+        notSaved,
+        onTurnOn: () => setAsking(true),
+        onTurnOff: () => void change(false),
+      })}
+    </>
+  )
+}
 
 const SheetBody: React.FC<Omit<RoomIdentitySheetProps, 'identity'> & { identity: Identity }> = ({
   identity,

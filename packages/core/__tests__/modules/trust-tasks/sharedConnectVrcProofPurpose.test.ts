@@ -24,12 +24,13 @@ import { AskarModule } from '@credo-ts/askar'
 import { Agent } from '@credo-ts/core'
 import { agentDependencies } from '@credo-ts/node'
 import { askarNodeJS as askar } from '@openwallet-foundation/askar-nodejs'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
 import { Inviter, signJcs } from '../../../src/modules/trust-tasks/__tests__/fixtures/shared-connect/inviter'
 import { verifySharedConnectVrc } from '../../../src/modules/trust-tasks/module/sharedConnectCredential'
+import { removeStoreDir } from '../../helpers/storeDir'
 
 describe('the JCS VRC verify names a key under the issuer assertionMethod', () => {
   let agent: Agent
@@ -56,7 +57,7 @@ describe('the JCS VRC verify names a key under the issuer assertionMethod', () =
 
   afterAll(async () => {
     await agent?.shutdown()
-    rmSync(storeDir, { recursive: true, force: true })
+    removeStoreDir(storeDir)
   })
 
   const issuer = new Inviter('did:web:relay.example.org')

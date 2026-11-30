@@ -6,7 +6,8 @@
  * Files: opening one shows the attachment sheet; "Add a file" goes back to the chat with its "+" open, since a file is
  * posted from the composer. Notes: a member who may write adds a titled note and edits their own, through the note
  * editor's check before posting; the notes are read again while they are in view, as the chat's posts are. Members: a
- * name opens that member's sheet, and leaving is on the community's screen.
+ * name opens that member's sheet, and leaving is on the community's screen. With agent connect's rooms tier on, the
+ * room's agents (`useMemberListAgents`) are given to the members tab, and one opens the same sheet as an agent's.
  *
  * @module rooms/screens/RoomPart
  */
@@ -22,6 +23,7 @@ import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
 import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
+import { useMemberListAgents } from '../../connected-agents/rooms/hooks'
 import { useDirectoryNames, useDirectoryService } from '../../directory/useDirectory'
 import { PetnamesProvider } from '../components/memberWords'
 import { RoomFileSheet } from '../components/RoomFileSheet'
@@ -73,6 +75,10 @@ const RoomPart: React.FC = () => {
   const me = useMyName(room?.communityDid)
   const petnames = usePetnames(room?.communityDid)
   const directoryNames = useDirectoryNames(useDirectoryService(), room?.communityDid, NO_DIDS)
+  // The members' Agents section (step 7.14): empty with agent connect's rooms tier off, and the tab draws it only on.
+  const agents = useMemberListAgents(roomId)
+  // An agent opened from that section: the sheet is told it is an agent's, with the name it goes by.
+  const sheetAgent = sheetFor && [...agents.own, ...agents.others].find((a) => a.did === sheetFor.did)
 
   const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: ColorPalette.brand.primaryBackground },
@@ -166,6 +172,7 @@ const RoomPart: React.FC = () => {
           <RoomMembersTab
             me={me}
             onOpenIdentity={setSheetFor}
+            agents={agents}
             service={service}
             room={room}
             status={roomCapabilities.listCommunityMembers}
@@ -179,6 +186,9 @@ const RoomPart: React.FC = () => {
         <RoomFileSheet service={service} roomId={roomId} file={openedFile} onClose={() => setOpenedFile(undefined)} />
         <RoomIdentitySheet
           identity={sheetFor}
+          roomId={roomId}
+          byAgent={sheetAgent ? true : undefined}
+          calledName={sheetAgent?.name}
           communityDid={room.communityDid}
           mine={sheetFor?.did === room.actingAs.did}
           me={me}

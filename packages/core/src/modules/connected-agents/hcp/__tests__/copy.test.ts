@@ -40,6 +40,20 @@ const KEYS: HcpCopyKey[] = [
   'ApproveCancelled',
   // Added for backlog 2, track 5: nothing was disclosed under the grant, so "Revoked." alone.
   'RevokeNothingDisclosed',
+  // Added for the VTI hcp.md §5.1 contract: the request names no purpose, so the purposes approving allows.
+  'ApproveAllowsPurposes',
+  // Added at review: terms V0 cannot approve (not temporary; an expiry outside the next 24 hours).
+  'ApproveNotTemporary',
+  'ApproveBadTerm',
+  // Added for the VTI hcp.md §5.1 contract: "not signing in" is Keyring's own line, no longer an effect.
+  'ApproveNotSignIn',
+  // Added for the "Telling…" rule: not told with the time past; already expired; already disconnected.
+  'RevokeNotToldPast',
+  'RevokeAlreadyEnded',
+  'RevokeAlreadyDisconnected',
+  // Added at review of the §5.1 alignment: a revoke with nothing sent, the grant not yet issued or not told apart.
+  'RevokeNotYetIssued',
+  'RevokeGrantAmbiguous',
 ]
 const APPROVE_ENDINGS = [
   'ApproveNotApproved',
@@ -78,15 +92,51 @@ describe('HCP_COPY', () => {
     expect(HCP_COPY.MemoryNotSaved.source).toBe('PROPOSED')
   })
 
+  // C7: companion finding 6's copy for Approve (`07-approve`, Keyring's own lines), Agent list (`10-agent-list`), New
+  // memory (`03-new-memory`) and Revoke (`17-revoke`) and its after-states, verbatim, with each placeholder named.
+  it.each([
+    ['ApproveTitle', 'Connect "{{name}}"?'],
+    ['ApproveOwnTerminal', 'Only continue if you ran the command in your own terminal just now.'],
+    ['Approve', 'Approve'],
+    ['StatusConnectedUntil', 'Connected until {{time}}'],
+    ['StatusExpired', 'Expired'],
+    ['StatusRevoked', 'Revoked'],
+    ['NewMemoryTitle', 'Add a memory for "{{name}}"'],
+    ['NewMemoryField', 'What should it know?'],
+    ['NewMemorySave', 'Save'],
+    ['NewMemoryHelper', 'Saved as something you said.'],
+    ['RevokeTitle', 'Revoke "{{name}}"?'],
+    ['RevokeBody', "It stops at once. We'll tell it, and show you when it has heard."],
+    ['Revoke', 'Revoke'],
+    ['Keep', 'Keep'],
+    ['RevokeTelling', 'Revoked. Telling "{{name}}"…'],
+    ['RevokeTold', 'Revoked. "{{name}}" was told at {{time}}.'],
+    ['RevokeNotTold', 'Revoked. We couldn\'t tell "{{name}}". Anything it read stops being usable at {{time}}.'],
+  ] as const satisfies readonly (readonly [HcpCopyKey, string])[])('%s is finding 6’s English, verbatim', (key, en) => {
+    expect(HCP_COPY[key].en).toBe(en)
+  })
+
   it('"Revoked." alone is PROPOSED, names no one, and is the opening of the other notice lines in each language', () => {
     const line = HCP_COPY.RevokeNothingDisclosed
     expect(line.en).toBe('Revoked.')
     expect(line.source).toBe('PROPOSED')
     expect(hcpPlaceholders(line.en)).toEqual([])
     for (const lang of ['en', 'fr', 'ptBr'] as const) {
-      for (const key of ['RevokeTelling', 'RevokeTold', 'RevokeNotTold'] as const) {
+      for (const key of ['RevokeTelling', 'RevokeTold', 'RevokeNotTold', 'RevokeNotToldPast'] as const) {
         expect(HCP_COPY[key][lang].startsWith(`${line[lang]} `)).toBe(true)
       }
+    }
+  })
+
+  it('the "Telling…" rule’s new lines are PROPOSED and name the agent; the past tense differs from the present', () => {
+    for (const key of ['RevokeNotToldPast', 'RevokeAlreadyEnded', 'RevokeAlreadyDisconnected'] as const) {
+      expect(HCP_COPY[key].source).toBe('PROPOSED')
+      expect(hcpPlaceholders(HCP_COPY[key].en)).toContain('name')
+    }
+    expect(hcpPlaceholders(HCP_COPY.RevokeNotToldPast.en)).toEqual(hcpPlaceholders(HCP_COPY.RevokeNotTold.en))
+    for (const lang of ['en', 'fr', 'ptBr'] as const) {
+      expect(HCP_COPY.RevokeNotToldPast[lang]).not.toBe(HCP_COPY.RevokeNotTold[lang])
+      expect(HCP_COPY.RevokeAlreadyEnded[lang]).not.toBe(HCP_COPY.RevokeAlreadyDisconnected[lang])
     }
   })
 

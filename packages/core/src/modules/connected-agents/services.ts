@@ -11,10 +11,33 @@ import type { Agent } from '@credo-ts/core'
 import { signDocumentProof, verifyDocumentProof } from '../trust-tasks/documentProof'
 import { getKeyed, putKeyed } from '../trust-tasks/module/keyedRecords'
 import { consentPendingOf, VTA_TASK, type VtaClient } from '../trust-tasks/module/VtaClient'
+import { GenericRecordsCommunityStore } from '../trust-tasks/module/VtiCommunityStore'
+import { type AgentContextSweepPorts, sweepAgentContexts } from './agentContextSweep'
 import { AgentActions, type RevokeEntryPort } from './actions'
+import { isAgentRoomsEnabled } from './agentRoomsFlag'
+import { type AnswersOthersPorts, setAnswersOthers } from './answersOthers'
+import { type AgentControl, type SettingsLocale } from './chat/control'
+import { ENVELOPE_TYPE } from './chat/envelope'
 import type { AgentAccessPort } from './carriage'
+import {
+  credentialFactsOf,
+  giveCredential,
+  type GiveInput,
+  type GiveOutcome,
+  type GivePorts,
+  pendingGives,
+} from './credentials/give'
+import { KeyedGivenStore, KeyedGiveIntentStore } from './credentials/givenStore'
+import { vaultCardsOf } from './credentials/hooks'
+import {
+  descriptorsOf,
+  KeyedRemovalIntentStore,
+  reconcileGivenCredentials,
+  type ReconcileGivenPorts,
+  VAULT_CREDENTIALS_QUERY_01,
+} from './credentials/reconcile'
 import type { AdministratorSigner } from './deviceEnrolDraft'
-import type { AgentActionsPort, ConnectedAgentsServices } from './ConnectedAgentsProvider'
+import type { AgentActionsPort, ConnectedAgentsServices, CredentialsPort } from './ConnectedAgentsProvider'
 import type { HcpPorts } from './hcp/hooks'
 import { reconcileHcpApprovals } from './hcp/reconcile'
 import { deleteMemory, previewDelete, type DeleteMemoryPorts } from './deleteMemory'
@@ -27,8 +50,19 @@ import {
   settleKeepConnected,
   type KeepConnectedPorts,
 } from './keepConnected'
-import { connectGuard, countMemory, createMemory, pickerMemories, type MemoryPort } from './memories'
+import {
+  connectGuard,
+  countMemory,
+  createAgentContext,
+  createMemory,
+  pickerMemories,
+  type MemoryPort,
+} from './memories'
 import { reconcileAgents, removeAgentEntries, type RevokeDeps, type RevokeVta } from './revoke'
+import { addAgentToRoom, type RoomAddPorts, type RoomAgentsPort, settleRoomAdds } from './rooms/addToRoom'
+import { roomRecordAgentsSetting } from './rooms/communitySetting'
+import { KeyedRoomAddIntentStore } from './rooms/roomIntent'
+import { roomContextsOf } from './status'
 import { AgentConnectionStore, KeyedLockoutStore, KeyedSpentRequestStore } from './store'
 import type { AgentConnection } from './types'
 import type { VdcSignPort } from './vdc'
@@ -40,8 +74,30 @@ export interface VtaSession {
   getState(): { managerDid?: string }
 }
 
-/** The personas this phone holds (`VtiIdentityStore.listPersonas`). */
-export type PersonaSource = () => Promise<{ did: string; vtaDid?: string; label?: string }[]>
+/** What the services use of the chat's control (`ConnectedAgentsRoot` binds it once the chat is built). */
+export type BoundControl = Pick<
+  AgentControl,
+  'sendRoomOffer' | 'sendVdcGrant' | 'sendSettings' | 'resendPending' | 'intentFor'
+> &
+  // Step 7.23's line (K23-d). Optional, so a control bound before it (or a test's) still binds: then no line is sent
+  // and the credential reconcile's intents wait.
+  Partial<Pick<AgentControl, 'sendCredentialRemoved'>>
+
+/**
+ * Step 7.23's give port (the brief's K23-c), over the same VTA session; K23-e's `useGiveCredential` calls it. With the
+ * P1 switch off (ruling 9's interim, `isAgentRoomsEnabled()`) `give` sends nothing and answers `notActive`, and nothing
+ * is pending.
+ */
+export type CredentialGivePort = Pick<CredentialsPort, 'give' | 'pendingGives'>
+
+/** The services with step 7.23's port, which `ConnectedAgentsProvider` exposes to the hooks (K23-e). */
+export type ConnectedAgentsServicesWithCredentials = ConnectedAgentsServices & { credentials: CredentialsPort }
+
+/** `vault/credentials/get/0.2`: the version vta 0.87.2 serves, the build `present` is measured on (§2.6). */
+const VAULT_CREDENTIALS_GET_02 = 'https://trusttasks.org/spec/vault/credentials/get/0.2'
+
+/** The personas this phone holds (`VtiIdentityStore.listPersonas`); `contextId` is the VTA context its keys are in. */
+export type PersonaSource = () => Promise<{ did: string; vtaDid?: string; label?: string; contextId?: string }[]>
 
 /**
  * The phone's administrator signer for `deviceEnrol` (`identify` for `authentication`, the grant for `assertionMethod`,
@@ -72,6 +128,7 @@ export function vtaPorts(agent: Agent, vtaDid: string, session: VtaSession) {
     grantApplication: (grant) => on((c) => c.grantApplication(grant)),
     findAgentEntries: (query) =>
       on((c) => c.findAgentEntries(query)) as ReturnType<AgentAccessPort['findAgentEntries']>,
+    // `VtaClient`'s `AgentAccessChange.keys` (#1174) carries the listed keys a room add writes.
     narrowOrWidenCapabilities: (change) => on((c) => c.narrowOrWidenCapabilities(change)),
   }
   const vdcSign: VdcSignPort = { task: (type, payload) => on((c) => c.task(type, payload)) }
@@ -91,7 +148,22 @@ export function vtaPorts(agent: Agent, vtaDid: string, session: VtaSession) {
   const ownTask = (type: string, payload: Record<string, unknown>) =>
     on((c) => c.task(type, payload, 30000, {}, undefined, { waitForConsent: false }))
   const listAcl = () => on((c) => c.listAcl())
-  return { access, vdcSign, memory, revokeVta, ownTask, listAcl }
+  const listAclChecked = () => on((c) => c.listAclChecked())
+  // Step 7.23's calls (K23-a): the present, the agent's memory item, and the vault credential's facts.
+  const give: Pick<GivePorts, 'presenter' | 'memory' | 'credentialFacts'> & Pick<ReconcileGivenPorts, 'descriptors'> = {
+    presenter: { present: (request) => on((c) => c.presentCredential(request)) },
+    memory: {
+      get: (item) => on((c) => c.memoryGet(item)),
+      put: (item) => on((c) => c.memoryPut(item)),
+    },
+    credentialFacts: async (id) =>
+      // version-pinned: vault/credentials/get/0.2, as vta 0.87.2 serves it
+      credentialFactsOf(await ownTask(VAULT_CREDENTIALS_GET_02, { id }), id),
+    // K23-d: every descriptor, read by id (the query's per-id filter was not read at source).
+    // version-pinned: vault/credentials/query/0.1, as vta 0.87.2 serves it
+    descriptors: async () => descriptorsOf(await ownTask(VAULT_CREDENTIALS_QUERY_01, {})),
+  }
+  return { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked, give }
 }
 
 /**
@@ -135,8 +207,12 @@ export function connectedAgentsServices(
   personas: PersonaSource,
   clock: () => number = Date.now,
   hcp?: HcpPorts
-): ConnectedAgentsServices {
-  const { access, vdcSign, memory, revokeVta, ownTask, listAcl } = vtaPorts(agent, vtaDid, session)
+): ConnectedAgentsServicesWithCredentials {
+  const { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked, give } = vtaPorts(
+    agent,
+    vtaDid,
+    session
+  )
   const connections = new AgentConnectionStore(agent)
   const randomBytes = (length: number) => agent.kms.randomBytes({ length })
   const agentActions = new AgentActions({
@@ -145,7 +221,51 @@ export function connectedAgentsServices(
     connections,
     vdcSign,
     revokeEntry: revokeEntryPort(revokeVta),
+    // The rooms' persona contexts are allowed on the entry: Restore never narrows them away (fb-P1c).
+    roomContextsOf,
   })
+  // P1's room add (backlog 3, fb-P1c). Its offer and grant go through the chat's control, which the root builds after
+  // these services and binds here (an effect, so the root's opening reconcile may run before it: its settle step then
+  // waits for the next reconcile); with none bound the add writes nothing and answers `unreachable`.
+  let control: BoundControl | undefined
+  // "Answers other people" (fb-P1e): agents whose change was stored while no control was bound, sent once one is;
+  // and the app's language as the settings document names it, which `setSettingsLocale` keeps current.
+  const untold = new Set<string>()
+  let locale: SettingsLocale = 'en'
+  const answersPorts = (): AnswersOthersPorts => ({
+    clock,
+    connections,
+    ...(control ? { control } : {}),
+    locale: () => locale,
+    untold: (agentId) => untold.add(agentId),
+  })
+  const roomIntents = new KeyedRoomAddIntentStore(agent)
+  // Ruling 7's interim: the room-record member `agents`. No listing Keyring reads carries it yet, so every room reads
+  // `notStated` until a community sets it.
+  const communitySetting: RoomAddPorts['communitySetting'] = async () => roomRecordAgentsSetting(undefined)
+  // The persona store's context for the persona (as `personaForCommunity` reads it for polls).
+  const personaContextOf: RoomAddPorts['personaContextOf'] = async (personaDid) =>
+    (await personas()).find((p) => p.did === personaDid)?.contextId
+  const roomPorts = (bound: RoomAddPorts['control']): RoomAddPorts => ({
+    clock,
+    access,
+    connections,
+    vdcSign,
+    intents: roomIntents,
+    control: bound,
+    communitySetting,
+    personaContextOf,
+  })
+  const rooms: RoomAgentsPort = {
+    add: (input) =>
+      !isAgentRoomsEnabled()
+        ? Promise.resolve({ ok: false, code: 'notOffered' })
+        : control
+          ? addAgentToRoom(roomPorts(control), input)
+          : Promise.resolve({ ok: false, code: 'unreachable' }),
+    communitySetting,
+    personaContextOf,
+  }
   // Step 7.16's delete (#1090). The delete is sent with `waitForConsent: false`; `approvalRules.test.ts` scans only
   // `trust-tasks/module`, so `services.test.ts` checks it.
   const deletePorts: DeleteMemoryPorts = {
@@ -158,7 +278,7 @@ export function connectedAgentsServices(
     task: memory.task,
     store: connections,
   }
-  // Step 7.28's "Keep it connected" (fb-4): built, and offered only once `KEEP_CONNECTED_MEASURED` is true. Its intent
+  // Step 7.28's "Keep it connected" (fb-4): offered now that `KEEP_CONNECTED_MEASURED` is true (measured at 0.87.2). Its intent
   // is written under `keyring/keep-connected` before the update is sent, and the reconcile settles any it left.
   const keepIntents = new KeepConnectedIntentStore(agent)
   const keepPorts: KeepConnectedPorts = { clock, access, task: ownTask, vdcSign, connections, intents: keepIntents }
@@ -172,11 +292,71 @@ export function connectedAgentsServices(
     // The one path for the act (fb-W1): a screen asks `useKeepConnectedOffered` first, then calls this, and
     // `keepConnected` itself refuses an agent it is not offered for (`notOffered`).
     keepConnected: (agentId) => keepConnected(keepPorts, agentId),
+    // fb-P1e: the record first, then the settings through the control's intent.
+    setAnswersOthers: (agentId, on) =>
+      isAgentRoomsEnabled()
+        ? setAnswersOthers(answersPorts(), agentId, on)
+        : Promise.resolve({ ok: false, code: 'notOffered' }),
   }
   // Step 7.10's revoke, for the routed container's own `revokeAgentConnection(deps, id)` (`useRevokeDeps`): the same
   // store and VTA calls the reconcile uses, so a revoke left `revoking` is the one the reconcile runs again. `tellAgent`
   // stays absent until the chat's control messages (fb-C3) give one.
   const revokeDeps: RevokeDeps<AgentConnection> = { store: connections, vta: revokeVta, now: clock }
+  // Step 7.23's give (K23-c). Its intents and local records are keyed records; the act drift it reports is logged
+  // only, and left to the details' drift (`entryContexts`, from the next reconcile's reads).
+  const giveIntents = new KeyedGiveIntentStore(agent)
+  const givenStore = new KeyedGivenStore(agent)
+  const givePorts: GivePorts = {
+    clock,
+    randomBytes,
+    connections,
+    access,
+    ...give,
+    intents: giveIntents,
+    given: givenStore,
+    onActDrift: (agentId) =>
+      agent.config?.logger?.warn(`[connected-agents] the entry's act read after a give differs for ${agentId}`),
+  }
+  // K23-e's reads, for the hooks: the cards the phone filed in this VTA's vault (its own records, for this VTA's
+  // personas), one vault credential, the local records and one memory item. The VTA calls send nothing with the switch
+  // off.
+  const communityStore = new GenericRecordsCommunityStore(agent)
+  const credentials: CredentialsPort = {
+    give: (input: GiveInput): Promise<GiveOutcome> =>
+      isAgentRoomsEnabled()
+        ? giveCredential(givePorts, input)
+        : Promise.resolve({ result: 'refused', code: 'notActive' }),
+    pendingGives: async () => (isAgentRoomsEnabled() ? pendingGives(giveIntents) : []),
+    vaultCards: async () => {
+      if (!isAgentRoomsEnabled()) return []
+      const holders = (await personas()).filter((p) => p.vtaDid === undefined || p.vtaDid === vtaDid).map((p) => p.did)
+      return vaultCardsOf(communityStore, holders)
+    },
+    vaultCredential: async (id) =>
+      // version-pinned: vault/credentials/get/0.2, as vta 0.87.2 serves it
+      isAgentRoomsEnabled() ? ownTask(VAULT_CREDENTIALS_GET_02, { id }) : undefined,
+    given: async () => (isAgentRoomsEnabled() ? givenStore.list() : []),
+    memoryItem: async (item) => (isAgentRoomsEnabled() ? give.memory.get(item) : undefined),
+  }
+  // Step 7.23's reconcile (K23-d): the given credentials' vault status, ruling 4's marker, ruling 6's changed item,
+  // and ruling 5's chat line through the bound control (none bound: the lines wait for the next reconcile).
+  const removalIntents = new KeyedRemovalIntentStore(agent)
+  const credentialReconcilePorts = (bound: BoundControl | undefined): ReconcileGivenPorts => {
+    const send = bound?.sendCredentialRemoved?.bind(bound)
+    return {
+      clock,
+      connections,
+      given: givenStore,
+      descriptors: give.descriptors,
+      memory: give.memory,
+      memoryName: async (memoryId) => {
+        const name = (await memory.listContexts()).find((c) => c.id === memoryId)?.name
+        return typeof name === 'string' ? name : undefined
+      },
+      intents: removalIntents,
+      ...(send ? { tell: send } : {}),
+    }
+  }
   // The entries as the last reconcile read them, by record id: the details' drift reads these, never a fresh listing.
   let lastReads: ReadonlyMap<string, EntryRead> = new Map()
   const step = async (run: () => Promise<unknown>) => {
@@ -187,9 +367,34 @@ export function connectedAgentsServices(
       // the next, and the reconcile is asked again at the next opening.
     }
   }
+  const contextSweepPorts: AgentContextSweepPorts = {
+    agent,
+    listContexts: memory.listContexts,
+    listEntries: listAclChecked,
+    records: () => connections.list(),
+    countItems: (contextId) => countMemory(memory, contextId),
+    deleteContext: async (id) => {
+      // Without force, so the VTA itself refuses a context its counter finds anything in.
+      // version-pinned: §3.15 names vta/contexts/delete/1.2
+      await ownTask(VTA_TASK.contextsDelete12, { id, force: false })
+    },
+    isHeld: (error) => consentPendingOf(error) !== undefined,
+    clock,
+  }
   const reconcileOnce = async () => {
     await step(async () => (await driverFor(() => undefined)).reconcilePairing())
     await step(() => reconcileAgents(revokeDeps))
+    // The room adds a crash cut short (fb-P1c's repair, `settleRoomAdds`), right after `reconcileAgents`. Only with the
+    // chat's control bound: it sends the offer, so without it the intents wait for the next reconcile.
+    // P1's steps run only with `isAgentRoomsEnabled()` (final review): nothing P1 is done with the switch off.
+    const bound = control
+    if (bound && isAgentRoomsEnabled()) await step(() => settleRoomAdds(roomPorts(bound)))
+    // Each active agent's settings against what its intent carried (fb-P1e): a change lost before its intent. Before
+    // the resend, so a locale change is one send, not the old locale's resend and then the new one.
+    if (bound) await step(() => syncSettings(bound))
+    // The control's repair (fb-C3's `resendPending`, its caller named in fb-P1e): every intent the carrier has not
+    // taken, settings, room offers, grants and revokes, is sent again. Not P1's alone, so not behind its switch.
+    if (bound) await step(() => bound.resendPending())
     // Only with the HCP ports, which the root builds only with `isHcpEnabled()`: no HCP port, no HCP step.
     if (hcp) {
       await step(() =>
@@ -197,6 +402,9 @@ export function connectedAgentsServices(
       )
     }
     await step(() => agentActions.sweepNotFinished())
+    // The leftover agent contexts (#1143's repair): after the leftover pairings, never on a partial listing, and only
+    // past a grace longer than any pairing, so a pairing in flight is never swept.
+    await step(() => sweepAgentContexts(contextSweepPorts))
     await step(() => settleKeepConnected({ access, connections, intents: keepIntents }))
     // A store that cannot be read leaves no reads: no drift is shown from an older reconcile, and nothing is due.
     let records: AgentConnection[] = []
@@ -205,7 +413,17 @@ export function connectedAgentsServices(
       records = await connections.list()
       lastReads = await readAgentEntries(access, records)
     })
-    await step(() => reissueDueGrants({ clock, vdcSign, connections }, records, lastReads))
+    // Step 7.23's reconcile of the given credentials (K23-d), after the entries are read, P1's switch on only. Its
+    // lines go through the control bound now; one it hands over is resent by the next run's `resendPending`.
+    if (isAgentRoomsEnabled()) await step(() => reconcileGivenCredentials(credentialReconcilePorts(control)))
+    await step(async () => {
+      const { reissued } = await reissueDueGrants({ clock, vdcSign, connections }, records, lastReads)
+      // A re-issued grant is sent to its agent (control.ts: "after each re-issue"), so fb-P1c's `vdc` repair ends with
+      // the agent holding the grant that names room-present. Without the chat's control it waits in the record, and
+      // the next connect's send carries it.
+      const sender = control
+      if (sender) for (const id of reissued) await sender.sendVdcGrant(id).catch(() => undefined)
+    })
   }
   // One reconcile at a time: one asked while another runs joins it, so the root's opening reconcile and a list's own
   // never run the same repairs side by side (`reconcileHcpApprovals` sends each revoke once per run).
@@ -234,8 +452,9 @@ export function connectedAgentsServices(
     // HCP approvals in flight are completed or their grants revoked, and retiring grants revoked (§7.27 track C, part
     // 3); those Not finished for 10 minutes are removed (§3.10); a "Keep it connected" left unfinished is settled from a
     // fresh read of its entry (§7.28, fb-4), before the reads below so a record it makes persistent is read and
-    // re-issued as one; each active or expired agent's entry is read once, kept for drift; and grants with 48 hours or
-    // less left are re-issued from those reads (§3.4).
+    // re-issued as one; each active or expired agent's entry is read once, kept for drift; with the P1 switch on, each
+    // given credential's vault status is reconciled with its memory item and the agent told (§3.15, 7.23 K23-d); and
+    // grants with 48 hours or less left are re-issued from those reads (§3.4).
     reconcile: () => {
       if (!reconciling) reconciling = reconcileOnce().finally(() => (reconciling = undefined))
       return reconciling
@@ -249,7 +468,51 @@ export function connectedAgentsServices(
     },
     actions,
     revokeDeps,
+    credentials,
     driver: (onState) => driverFor(onState),
+    rooms,
+    bindControl: (next) => {
+      control = next
+      // What was stored or changed before any control was bound goes now (fb-P1e).
+      void syncSettings(next).catch(() => undefined)
+      return () => {
+        if (control === next) control = undefined
+      }
+    },
+    // fb-P1e: stored, and not yet taken by the carrier (an intent neither sent nor refused, or no control yet).
+    settingsPending: async (agentId) => {
+      if (untold.has(agentId)) return true
+      const intent = await control?.intentFor(agentId, ENVELOPE_TYPE.settings)
+      return intent !== undefined && !intent.sentAt && !intent.refusedAt
+    },
+    // fb-P1e: an app-language change sends the settings again, with the same `answersOthers`, to the active agents
+    // whose last settings named another locale (`syncSettings`). Without a control yet, the bind does it.
+    setSettingsLocale: async (next) => {
+      locale = next
+      const bound = control
+      if (bound) await syncSettings(bound)
+    },
+  }
+
+  /**
+   * The settings each active agent should hold, against what its intent last carried (fb-P1e's repair, from the review):
+   * sent when `answersOthers` or the locale differs, or when there is no intent and the setting is On (an agent never
+   * told reads Off, the plugin's default). So a change the app stored and then lost before its intent (a crash, or
+   * no control yet) still reaches the agent. **Its callers:** `bindControl`, `setSettingsLocale` and the reconcile.
+   */
+  async function syncSettings(bound: BoundControl): Promise<void> {
+    // P1's: nothing is sent with the switch off (final review).
+    if (!isAgentRoomsEnabled()) return
+    for (const record of await connections.list()) {
+      // An agent no longer active is never told, so it is not waiting either.
+      untold.delete(record.id)
+      if (record.state !== 'active') continue
+      const intent = await bound.intentFor(record.id, ENVELOPE_TYPE.settings)
+      const needed = intent
+        ? intent.payload.answersOthers !== record.answersOthers || intent.payload.locale !== locale
+        : record.answersOthers
+      if (needed) await bound.sendSettings(record.id, { locale }).catch(() => undefined)
+    }
   }
 
   function driverFor(onState: Parameters<typeof AgentConnectDriver.create>[1]) {
@@ -264,6 +527,9 @@ export function connectedAgentsServices(
         connections,
         lockoutStore: new KeyedLockoutStore(agent),
         spent: new KeyedSpentRequestStore(agent, clock),
+        // A connect with no memory gets its own empty context (§3.3), made as a memory is (step 5).
+        createAgentContext: (name) =>
+          createAgentContext(memory, name, randomBytes, (error) => consentPendingOf(error) !== undefined),
       },
       onState
     )

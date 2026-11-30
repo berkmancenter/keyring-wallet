@@ -1,0 +1,213 @@
+/**
+ * The agent chat, built and run as one (backlog 3, fb-C5): the control starts before the chat (whose start resends a
+ * crash's `sending` messages), the teardown runs the other way, and nothing built here announces `chatDid`: a real
+ * carrier, control and service over a fake mediator session.
+ */
+import { DidKey, TypedArrayEncoder, type Agent } from '@credo-ts/core'
+import type { DidCommV2PlaintextMessage } from '@credo-ts/didcomm'
+import { ed25519 } from '@noble/curves/ed25519.js'
+
+import { memoryGenericRecords } from '../../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
+import type { ChatEventRecord } from '../../../chat/records/ChatEventRecord'
+import type { SettledSend, VtiMediatorEndpoints } from '../../../trust-tasks/module/VtiMediatorTransport'
+import { MEDIATOR_ACCOUNT_UPDATE } from '../../../trust-tasks/module/walletMailbox'
+import { AgentConnectionStore } from '../../store'
+import { agentRecord, FIXTURE_NOW } from '../../testing/fixtures'
+import { AgentChatCarrier, type ChatMediatorSession } from '../carrier'
+import { AgentControl, type LiveAgentConnection } from '../control'
+import { buildEnvelope, ENVELOPE_TYPE, signEnvelope, type SignedEnvelope } from '../envelope'
+import { createAgentChat } from '../mountChat'
+import { MemorySeenIdStore } from '../seenIds'
+import { type AgentChatEvents, AgentChatService } from '../useAgentChat'
+
+const logger = { info: () => undefined, debug: () => undefined, warn: () => undefined, error: () => undefined }
+const MEDIATOR = 'did:peer:2.owners-mediator'
+const NONE: ChatEventRecord[] = []
+
+function didKeySigner() {
+  const secret = ed25519.utils.randomSecretKey()
+  const publicKey = ed25519.getPublicKey(secret)
+  const did = `did:key:z${TypedArrayEncoder.toBase58(new Uint8Array([0xed, 0x01, ...publicKey]))}`
+  const agent = {
+    dids: { resolveDidDocument: async (d: string) => DidKey.fromDid(d).didDocument, getCreatedDids: async () => [] },
+    dependencyManager: {
+      resolve: () => ({ sign: async ({ data }: { data: Uint8Array }) => ({ signature: ed25519.sign(data, secret) }) }),
+    },
+  }
+  return { did, agent }
+}
+
+function memoryEvents(): AgentChatEvents {
+  let byConnection = new Map<string, ChatEventRecord[]>()
+  const listeners = new Set<() => void>()
+  const put = async (record: ChatEventRecord) => {
+    const kept = (byConnection.get(record.connectionId) ?? []).filter((e) => e.id !== record.id)
+    byConnection = new Map(byConnection)
+    byConnection.set(record.connectionId, [...kept, record])
+    listeners.forEach((l) => l())
+  }
+  return {
+    snapshot: (connectionId) => byConnection.get(connectionId) ?? NONE,
+    all: () => byConnection,
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    list: async (connectionId) => [...(byConnection.get(connectionId) ?? [])],
+    save: put,
+    update: put,
+  }
+}
+
+const mediatorEndpoints: VtiMediatorEndpoints = {
+  did: MEDIATOR,
+  authEndpoint: 'https://mediator.example/mediator/v1',
+  wsEndpoint: 'wss://mediator.example/mediator/v1/ws',
+  publicJwk: { kty: 'OKP', crv: 'X25519', x: 'mediator' } as never,
+  kid: `${MEDIATOR}#key-2`,
+}
+
+/** The whole chat over a fake mediator session that logs every plaintext it is given to send. */
+function setup() {
+  const keyring = didKeySigner()
+  const theAgent = didKeySigner()
+  const agent = { ...keyring.agent, genericRecords: memoryGenericRecords(), config: { logger } } as unknown as Agent
+  const store = new AgentConnectionStore(agent)
+  const outbound: DidCommV2PlaintextMessage[] = []
+  let inbound: ((plaintext: DidCommV2PlaintextMessage) => Promise<void>) | undefined
+  const session = {
+    start: jest.fn(async () => undefined),
+    stop: jest.fn(async () => undefined),
+    ask: jest.fn(
+      async (): Promise<DidCommV2PlaintextMessage> => ({
+        id: 'answer-1',
+        type: 'https://trusttasks.org/binding/didcomm/0.1/envelope',
+        from: MEDIATOR,
+        body: { type: `${MEDIATOR_ACCOUNT_UPDATE}#response`, payload: { account: { acl: { sendForwarded: true } } } },
+      })
+    ),
+    sendToSettled: jest.fn(async (_peer: string, plaintext: DidCommV2PlaintextMessage): Promise<SettledSend> => {
+      outbound.push(plaintext)
+      return { id: 'urn:uuid:forward', settled: 'fenced' }
+    }),
+  }
+  const now = FIXTURE_NOW
+  const mounted = createAgentChat({
+    agent,
+    store,
+    kms: { createDidKey: async () => keyring.did },
+    events: memoryEvents(),
+    seen: new MemorySeenIdStore(),
+    mediatorFor: async () => MEDIATOR,
+    resolveMediator: async () => mediatorEndpoints,
+    identityOf: async (_agent, did) => ({ did, kid: `${did}#x25519`, senderKey: {} as never }),
+    makeSession: (_agent, _identity, _mediator, onMessage) => {
+      inbound = onMessage
+      return session as unknown as ChatMediatorSession
+    },
+    signForMediator: async (document) => ({ ...document, proof: { type: 'DataIntegrityProof' } }),
+    now: () => now,
+  })
+  const record = agentRecord({ id: theAgent.did, agentDid: theAgent.did })
+
+  /** The agent's own signed envelope to Keyring's chat identity, as its session delivers it. */
+  const fromAgent = async (
+    type: (typeof ENVELOPE_TYPE)[keyof typeof ENVELOPE_TYPE],
+    payload: Record<string, unknown>
+  ) => {
+    const chatDid = (await store.get(record.id))!.chatDid!
+    const unsigned = buildEnvelope({ type, recipient: chatDid, payload, now: new Date(now) })
+    const envelope = await signEnvelope(theAgent.agent as never, unsigned, theAgent.did)
+    await inbound!({ id: envelope.id, type: envelope.type, from: theAgent.did, to: [chatDid], body: envelope } as never)
+  }
+  return { mounted, store, record, outbound, session, keyring, fromAgent }
+}
+
+afterEach(() => jest.restoreAllMocks())
+
+describe('start and stop', () => {
+  it('starts the control, and only once it has started, the chat', async () => {
+    const order: string[] = []
+    let started!: () => void
+    jest.spyOn(AgentControl.prototype, 'start').mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          order.push('control.start')
+          started = () => {
+            order.push('control.started')
+            resolve()
+          }
+        }) as never
+    )
+    const chatStart = jest.spyOn(AgentChatService.prototype, 'start').mockImplementation(async () => {
+      order.push('chat.start')
+    })
+    const { mounted } = setup()
+    const running = mounted.start()
+    await Promise.resolve()
+    expect(chatStart).not.toHaveBeenCalled()
+    started()
+    await running
+    expect(order).toEqual(['control.start', 'control.started', 'chat.start'])
+  })
+
+  it('stops the chat, then the control, then closes the carrier', async () => {
+    const order: string[] = []
+    jest.spyOn(AgentChatService.prototype, 'stop').mockImplementation(() => void order.push('chat.stop'))
+    jest.spyOn(AgentControl.prototype, 'stop').mockImplementation(() => void order.push('control.stop'))
+    jest.spyOn(AgentChatCarrier.prototype, 'close').mockImplementation(async () => void order.push('carrier.close'))
+    const { mounted } = setup()
+    await mounted.start()
+    mounted.stop()
+    expect(order).toEqual(['chat.stop', 'control.stop', 'carrier.close'])
+  })
+
+  it('a stop before the start has finished leaves the chat unstarted', async () => {
+    let started!: () => void
+    jest
+      .spyOn(AgentControl.prototype, 'start')
+      .mockImplementation(() => new Promise<void>((resolve) => (started = resolve)) as never)
+    const chatStart = jest.spyOn(AgentChatService.prototype, 'start')
+    const { mounted } = setup()
+    const running = mounted.start()
+    mounted.stop()
+    started()
+    await running
+    expect(chatStart).not.toHaveBeenCalled()
+  })
+
+  it("CONTROL: with no stop, the chat's start runs once the control has started", async () => {
+    const chatStart = jest.spyOn(AgentChatService.prototype, 'start')
+    const { mounted } = setup()
+    await mounted.start()
+    expect(chatStart).toHaveBeenCalledTimes(1)
+    mounted.stop()
+  })
+})
+
+describe('chatDid is not announced (§11 Q7: the introduction is its own document)', () => {
+  it('a chat message, a settings change and a heartbeat carry chatDid in no payload; it is only the signer', async () => {
+    const t = setup()
+    await t.store.put(t.record)
+    await t.mounted.start()
+
+    await t.mounted.chat.send(t.record.id, 'a message the scan must see')
+    const chatDid = (await t.store.get(t.record.id))!.chatDid!
+    expect(chatDid).toBe(t.keyring.did)
+    await t.store.update(t.record.id, (r) => ({ ...r, answersOthers: true }))
+    await t.mounted.control.sendSettings(t.record.id)
+    await t.fromAgent(ENVELOPE_TYPE.heartbeat, { at: new Date(FIXTURE_NOW).toISOString() })
+
+    // The heartbeat went the whole inbound way: the record has it.
+    expect(((await t.store.get(t.record.id)) as LiveAgentConnection).lastHeartbeatAt).toBeDefined()
+    const envelopes = t.outbound.map((p) => p.body as unknown as SignedEnvelope)
+    expect(envelopes.map((e) => e.type)).toEqual([ENVELOPE_TYPE.chat, ENVELOPE_TYPE.settings])
+    for (const envelope of envelopes) expect(JSON.stringify(envelope.payload)).not.toContain(chatDid)
+
+    // CONTROL: the scan reads the real documents. The message's own text is in its payload, and chatDid is there as
+    // the signer, so a payload naming it would have been seen.
+    expect(JSON.stringify(envelopes[0].payload)).toContain('a message the scan must see')
+    for (const envelope of envelopes) expect(envelope.issuer).toBe(chatDid)
+    t.mounted.stop()
+  })
+})
