@@ -159,31 +159,37 @@ function outerSigner(fn: ts.Node): string | undefined {
   return undefined
 }
 
-type Resolved = { names: Set<string>; passThrough?: string }
+type Resolved = { names: Set<string>; inCallees: Set<string>; passThrough?: string }
 
-/** Every name the signer expression mentions, following local bindings. */
+/**
+ * Every name the signer expression mentions, following local bindings. A local helper called in it (`managerDid()`)
+ * is read too, but its names go to `inCallees`: they count against the signer (a helper returning the agent's DID),
+ * never for it (`personaSigningKeyId`'s own `personaDid` parameter is not who signs).
+ */
 function resolveSigner(expr: ts.Node): Resolved {
-  const out: Resolved = { names: new Set() }
+  const out: Resolved = { names: new Set(), inCallees: new Set() }
   const seen = new Set<ts.Node>()
-  const visit = (node: ts.Node) => {
+  const visit = (node: ts.Node, inCallee: boolean) => {
     if (seen.has(node)) return
     seen.add(node)
-    // A call's callee is named but not followed: the signer is in its arguments, and following a helper into its body
-    // (`personaSigningKeyId`'s own `personaDid` parameter) would credit every call to the helper's parameter name.
+    const names = inCallee ? out.inCallees : out.names
     if (ts.isCallExpression(node)) {
-      for (const name of calleeNames(node.expression)) out.names.add(name)
+      for (const name of calleeNames(node.expression)) names.add(name)
       const callee = node.expression
-      if (ts.isPropertyAccessExpression(callee)) visit(callee.expression)
-      if (ts.isParenthesizedExpression(callee)) {
-        const inner = callee.expression
-        for (const side of ts.isBinaryExpression(inner) ? [inner.left, inner.right] : [inner])
-          if (ts.isPropertyAccessExpression(side)) visit(side.expression)
+      const inner = ts.isParenthesizedExpression(callee) ? callee.expression : callee
+      for (const side of ts.isBinaryExpression(inner) ? [inner.left, inner.right] : [inner]) {
+        // `a.f(…)`: `a` is read as the signer's own; a local `f`'s body only against it.
+        if (ts.isPropertyAccessExpression(side)) visit(side.expression, inCallee)
+        if (ts.isIdentifier(side)) {
+          const binding = lookup(side.text, side)
+          if (binding?.kind === 'variable' && binding.init) visit(binding.init, true)
+        }
       }
-      node.arguments.forEach(visit)
+      node.arguments.forEach((a) => visit(a, inCallee))
       return
     }
     if (ts.isIdentifier(node)) {
-      out.names.add(node.text)
+      names.add(node.text)
       // A property name (`a.b`'s `b`, `{ b: … }`'s `b`) is a name, not a binding to follow.
       const parent = node.parent
       const isMember =
@@ -191,13 +197,13 @@ function resolveSigner(expr: ts.Node): Resolved {
         (parent && ts.isPropertyAssignment(parent) && parent.name === node)
       if (isMember) return
       const binding = lookup(node.text, node)
-      if (binding?.kind === 'variable' && binding.init) visit(binding.init)
-      if (binding?.kind === 'parameter' && binding.owner) out.passThrough ??= binding.owner
+      if (binding?.kind === 'variable' && binding.init) visit(binding.init, inCallee)
+      if (binding?.kind === 'parameter' && binding.owner && !inCallee) out.passThrough ??= binding.owner
       return
     }
-    node.forEachChild(visit)
+    node.forEachChild((child) => visit(child, inCallee))
   }
-  visit(expr)
+  visit(expr, false)
   return out
 }
 
@@ -240,8 +246,8 @@ export function checkTree(files: SourceFile[]): { sites: SigningSite[]; findings
     for (const { node, signer } of signingCalls(source)) {
       const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1
       const text = signer.getText(source)
-      const { names, passThrough } = resolveSigner(signer)
-      const agent = [...names].filter((n) => AGENT.test(n))
+      const { names, inCallees, passThrough } = resolveSigner(signer)
+      const agent = [...new Set([...names, ...inCallees])].filter((n) => AGENT.test(n))
       const known = [...names].filter((n) => n in SIGNS_AS)
       let verdict: string
       if (agent.length) {
@@ -327,6 +333,21 @@ describe('Keyring never signs as the agent (plan §7.14, clause 9)', () => {
     expect(report(findings)).toEqual([
       'keepAgent.ts:2 signs as the agent (agentDid): record.agentDid',
       'keepAgent.ts:3 signs as the agent (agentDid): keyId',
+    ])
+  })
+
+  it("a local helper named like the phone's signer but returning the agent's DID fails", () => {
+    const fixture: SourceFile = {
+      path: 'helper.ts',
+      text: [
+        'export async function f(agent: any, doc: any, record: { agentDid: string }) {',
+        '  const managerDid = () => record.agentDid',
+        '  return signDocumentProof(agent, doc, managerDid(), {})',
+        '}',
+      ].join('\n'),
+    }
+    expect(report(checkTree([...tree, fixture]).findings)).toEqual([
+      'helper.ts:3 signs as the agent (agentDid): managerDid()',
     ])
   })
 
