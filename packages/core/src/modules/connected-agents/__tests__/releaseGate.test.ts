@@ -1542,9 +1542,9 @@ function moduleUses(file: SourceFile): ModuleUse[] {
  * **What it cannot see:** a call by a computed name (`x[name](…)`); a write sent by code handed in at run time under a
  * method name no file of the VTA layer declares; a value a credentials file imports by name from a module outside
  * `credentials/`, when that value reaches a writer only through its own module's namespace or run-time import and
- * calls it as a member (`ns.f(…)`, read as a method call only; a namespace of that module is caught); an alias that only a bundler or a test runner knows (a Babel `module-resolver` alias,
- * Metro's resolver, jest's `moduleNameMapper`): `packages/core`'s Babel config has none, and a test below fails if
- * one appears.
+ * calls it as a member (`ns.f(…)`, read as a method call only; a namespace of that module is caught); an alias that
+ * only a bundler or a test runner knows (a Babel `module-resolver` alias, Metro's resolver, jest's
+ * `moduleNameMapper`): `packages/core`'s Babel config has none, and a test below fails if one appears.
  */
 export function credentialAclSends(files: SourceFile[], map: ModuleMap = NO_MODULE_MAP): string[] {
   const methods = aclWriterMethods(files)
