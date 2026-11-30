@@ -28,7 +28,8 @@
 #   1. A private room needs a `rooms` policy that allows one. The VTC's shipped
 #      default refuses `private` (`private-tier-not-enabled`), for the community's
 #      own rooms too. Before it creates the private room, this script uploads and
-#      activates rooms-lab-policy.rego: the default with `private` allowed.
+#      activates rooms-lab-policy.rego: the default with `private` allowed. It
+#      stays active, so the lab's members may then create private rooms too.
 #   2. The `agents` setting is not the room-record member the sheet names. No VTI
 #      record carries an `agents` member (VTI-Q31, plan §3.8), so nothing can be
 #      written there. The lab records it in three places instead:
@@ -111,7 +112,9 @@ fi
 VTC_URL="" VTC_DID=""
 # shellcheck disable=SC1091
 source "$STACK_DIR/stack.env"
-[ -n "$VTC_URL" ] && [ -n "$VTC_DID" ] || die "$STACK_DIR/stack.env names no VTC_URL or VTC_DID: run ./up.sh again"
+if [ -z "$VTC_URL" ] || [ -z "$VTC_DID" ]; then
+  die "$STACK_DIR/stack.env names no VTC_URL or VTC_DID: run ./up.sh again"
+fi
 
 # The VTC must be the one the lab's own ngrok.yml names. preflight has already
 # refused a keyring-vti-* host in that file; this refuses a stack.env pointing
@@ -122,8 +125,9 @@ case "$VTC_URL" in https://*) ;; *) die "VTC_URL $VTC_URL is not https" ;; esac
 case "$VTC_HOST" in
   keyring-vti-*.ngrok.app) RC=2 die "refusing $VTC_HOST: keyring-vti-*.ngrok.app is the live shared stack" ;;
 esac
-[ -n "$LAB_VTC_HOST" ] && [ "$VTC_HOST" = "$LAB_VTC_HOST" ] \
-  || RC=2 die "refusing: stack.env's VTC is $VTC_HOST, but the lab ngrok.yml's vtc host is ${LAB_VTC_HOST:-unset}. This script talks only to the lab's own VTC."
+if [ -z "$LAB_VTC_HOST" ] || [ "$VTC_HOST" != "$LAB_VTC_HOST" ]; then
+  RC=2 die "refusing: stack.env's VTC is $VTC_HOST, but the lab ngrok.yml's vtc host is ${LAB_VTC_HOST:-unset}. This script talks only to the lab's own VTC."
+fi
 BASE="https://$VTC_HOST/v1"
 echo "  lab VTC $VTC_DID at $BASE"
 

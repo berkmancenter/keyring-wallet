@@ -252,8 +252,9 @@ the rooms that exist, with `complete: false`.
 
 1. **A lab `rooms` policy that allows `private`.** The VTC's shipped default refuses a private room
    (`private-tier-not-enabled`), for the community's own rooms too. So before it creates the private room, the
-   script uploads and activates `rooms-lab-policy.rego`: the default with `private` allowed. Never upload it to a
-   community that is not a lab.
+   script uploads and activates `rooms-lab-policy.rego`: the default with `private` allowed. It stays active, so
+   the lab's members may then create private rooms of their own too. Never upload it to a community that is not a
+   lab.
 2. **The `agents` setting is not the room-record member the sheet names.** No VTI record carries an `agents` member
    (VTI-Q31, plan §3.8), so nothing can be written there. The lab records the setting in three places:
    - in `rooms.json`;
