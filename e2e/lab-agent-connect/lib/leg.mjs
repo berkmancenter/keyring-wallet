@@ -1,5 +1,6 @@
 /**
- * The leg's own steps, run on the lab once it is up (plan.mjs's `leg` phase), as data: part 2, pairing.
+ * The leg's own steps, run on the lab once it is up (plan.mjs's `leg` phase), as data: the pairing (part 2), then the
+ * walk and its run companion (part 3).
  *
  * A step that needs more than commands in order names an `effect` that run.mjs takes from legRun.mjs (the link step
  * grants the phone's key while its driver waits). Everything here is pure, so a DRY run prints it and the tests read
@@ -119,6 +120,52 @@ export function pairSteps(s, repo) {
           return undefined;
         },
       }),
+    },
+  ];
+}
+
+/**
+ * The walk's lab switches (run-agent-connect-walk.js, WALK_LAB=1), from what the pairing found: an agent to walk to
+ * when it paired; no persona when it waited on the community; the community's states walked only once the P1 hook
+ * (part 4) has set the community up in this run.
+ */
+export function walkEnv(s, ctx) {
+  return {
+    ...driverEnv(s, ctx),
+    E2E_KEEP_STATE: "1",
+    WALK_LAB: "1",
+    WALK_PAIRED: ctx.pair?.outcome === "paired" ? "1" : "0",
+    WALK_PERSONA: ctx.pair?.outcome === "waits" ? "0" : "1",
+    WALK_COMMUNITY: ctx.community ? "1" : "0",
+    ...(s.app.commit ? { APP_COMMIT: s.app.commit } : {}),
+  };
+}
+
+/** Where the run companion goes: LAB_COMPANION_DIR, else docs/plans/agent-connect-plan/ in this checkout. */
+export const companionDir = (s, repo) => s.companion?.dir || join(repo, "docs", "plans", "agent-connect-plan");
+
+/** The walk after pairing, and the dated run companion written from it. */
+export function walkSteps(s, repo) {
+  const e2e = join(repo, "e2e");
+  return [
+    {
+      id: "walk",
+      title: "the walk (run-agent-connect-walk.js, WALK_LAB=1) over every state that needs no community; the others wait on it",
+      phase: "leg",
+      build: (ctx) => ({
+        // Exit 1 is a row not reached, which the companion records; a walk that stopped is read from its JSON there.
+        cmds: [{ cmd: "node", args: [join(e2e, "run-agent-connect-walk.js")], cwd: e2e, env: walkEnv(s, ctx), allowExit: [1], timeoutMin: 90 }],
+      }),
+    },
+    {
+      id: "companion",
+      title: `the dated run companion in ${companionDir(s, repo)}, from the walk's rows, with the review-index row to add to the plan's section 12`,
+      phase: "leg",
+      effect: "companion",
+      describe: () => [
+        "reads <run directory>/agent-connect-walk-android.json and pair-result.json; copies the screenshots beside the companion",
+        `names it <date>-<initials>[-n].md (initials: LAB_RUN_INITIALS, else git's user.name); prints the section 12 row to add`,
+      ],
     },
   ];
 }

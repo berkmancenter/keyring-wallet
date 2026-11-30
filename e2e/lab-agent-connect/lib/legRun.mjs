@@ -5,11 +5,12 @@
  * @module e2e/lab-agent-connect/lib/legRun
  */
 import { spawn } from "node:child_process";
-import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 
+import { companionName, initialsOf, nextReviewRow, reviewIndexRow, runCompanion, shotsFolder, walkRows } from "./companion.mjs";
 import { grantAdmin } from "./grant.mjs";
-import { phoneInputProblems, pluginPinProblems } from "./leg.mjs";
+import { companionDir, phoneInputProblems, pluginPinProblems } from "./leg.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -60,5 +61,57 @@ export const effects = {
     out.end();
     if (code !== 0) throw new Error(`prep-link-lab-vta.mjs exited ${code} (see link.log)`);
     if (!granted) log("the phone linked without asking for a grant (a link already granted)");
+  },
+
+  /**
+   * The dated run companion from the walk's rows (companion.mjs), its screenshots copied into a folder beside it, and
+   * the review-index row printed for whoever commits it. A walk that stopped is recorded, then fails the step.
+   */
+  async companion(_st, ctx, { log, runCmd, settings: s, repo }) {
+    const walkFile = join(ctx.runDir, "agent-connect-walk-android.json");
+    if (!existsSync(walkFile)) throw new Error(`the walk wrote no rows (${walkFile})`);
+    const walk = JSON.parse(readFileSync(walkFile, "utf8"));
+    const pairFile = join(ctx.runDir, "pair-result.json");
+    const pair = ctx.pair ?? (existsSync(pairFile) ? JSON.parse(readFileSync(pairFile, "utf8")) : null);
+    let initials = s.companion.initials;
+    if (!initials) {
+      try {
+        initials = initialsOf(runCmd({ cmd: "git", args: ["-C", repo, "config", "user.name"] }).stdout.trim());
+      } catch {
+        initials = "";
+      }
+    }
+    if (!initials) throw new Error("no initials to name the companion by: set LAB_RUN_INITIALS or git's user.name");
+    const dir = companionDir(s, repo);
+    mkdirSync(dir, { recursive: true });
+    const date = new Date().toISOString().slice(0, 10);
+    const file = companionName(date, initials, readdirSync(dir));
+    const folder = shotsFolder(file);
+    const rows = walkRows(walk.plan, walk.results);
+    const shots = new Map();
+    for (const r of rows) {
+      if (!r.screenshot || !existsSync(r.screenshot)) continue;
+      mkdirSync(join(dir, folder), { recursive: true });
+      copyFileSync(r.screenshot, join(dir, folder, basename(r.screenshot)));
+      shots.set(r.id, `./${folder}/${basename(r.screenshot)}`);
+    }
+    const run = {
+      date,
+      runId: basename(ctx.runDir),
+      pins: { vta: s.vta, mediator: s.mediator, plugin: s.plugin },
+      lab: { vtaDid: ctx.vtaDid, mediatorDid: ctx.mediatorDid },
+      emulator: s.emulator,
+      app: s.app,
+      pair,
+      rows,
+      walkFatal: walk.fatal ?? null,
+      shots: (r) => shots.get(r.id) ?? "",
+    };
+    writeFileSync(join(dir, file), runCompanion(run));
+    const planFile = join(repo, "docs", "plans", "agent-connect-plan.md");
+    const rev = nextReviewRow(existsSync(planFile) ? readFileSync(planFile, "utf8") : "");
+    log(`run companion: ${join(dir, file)}${shots.size ? `, ${shots.size} screenshot(s) in ${folder}/` : ""}`);
+    log(`add this row to the plan's section 12 in the same commit:\n${reviewIndexRow(rev, file, run)}`);
+    if (walk.fatal) throw new Error(`the walk stopped: ${walk.fatal} (the companion records it)`);
   },
 };

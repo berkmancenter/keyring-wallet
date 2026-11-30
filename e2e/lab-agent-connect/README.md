@@ -36,7 +36,9 @@ Test build on the emulator.
 | leg | `plugin-checkout`, `plugin-build` | the plugin from Keyring's fork at the pinned commit, cloned when absent and built with `cargo build --locked` |
 | leg | `link-phone` | install, onboard and link the phone to the lab VTA by its address; the lab owner's grant for its key |
 | leg | `pair` | "Connect an agent" in the app and the plugin's `pair` in a terminal (below) |
-| leg | (parts 3 and 4) | the walk and the P1 hook |
+| leg | `walk` | `run-agent-connect-walk.js` with `WALK_LAB=1`: every walk state that needs no community (below) |
+| leg | `companion` | the dated run companion in `docs/plans/agent-connect-plan/`, written from the walk's rows (below) |
+| leg | (part 4) | the P1 hook |
 | down | `emulator-down`, `vta-down`, `mediator-down` | always, in reverse, even after a failure (unless `LAB_KEEP=1`) |
 
 A run writes `run.json` (every step's outcome: `ok`, `skipped: <why>` or `failed: <why>`) and `lab.log` (every
@@ -102,6 +104,30 @@ persona", and the `pair` step is recorded as **skipped: waits on the local lab c
 The driver writes `pair-result.json` (the outcome, whether a number was asked and typed, the fingerprint touches, the
 agent's DID) and `pair-terminal.txt` (everything the terminal printed) to the run directory.
 
+## The walk and its run companion
+
+After the pairing, `e2e/run-agent-connect-walk.js` walks the screen catalogue on the same install
+(`E2E_KEEP_STATE=1`), in its lab mode (`WALK_LAB=1`, `planLabWalk` in `e2e/lib/agentConnectWalk.mjs`):
+
+- every state the plain walk reaches is walked, each screenshotted beside its frame;
+- with an agent paired (`WALK_PAIRED=1`), so are the states one agent makes reachable: the list, its details, the revoke
+  sheet with no rooms, its contact row and its chat;
+- every state that needs **the local lab community** is not walked and is recorded as **"waits on the local lab
+  community: <what it needs>"**, never as passed: the rooms, members, mention, answers and composer manifests, the
+  revoke sheet's rooms line, two personas, and, while the phone holds no persona (`WALK_PERSONA=0`, when the pairing
+  waited), everything behind "Connect an agent";
+- every other state keeps the plain walk's reason (a failure to stage, a transient state, several agents).
+
+The walk writes its rows as `agent-connect-walk-android.json` in the run directory. The `companion` step writes from
+them a **new dated run companion**, `docs/plans/agent-connect-plan/<date>-<initials>.md` (`-2`, `-3` … when that name is
+taken; the initials are `LAB_RUN_INITIALS`, else from git's `user.name`; `LAB_COMPANION_DIR` writes it elsewhere), in the
+two-part form the plans checker asks for, with the screenshots copied into `walk-<date>-<initials>/` beside it. It
+prints the row to add to the plan's review index (§12). Committing the companion, with that row in the same commit, is
+the person's who ran it: the run never commits.
+
+A row is "reached" only when the walk reached its marker in this run. A row that fails its route keeps the walk's
+reason, and the walk goes on. A walk that stops (no session, no Settings) is recorded in the companion, and the step fails.
+
 ## Public hosts
 
 A Test build is a release build: it refuses cleartext, so a phone cannot resolve a `did:webvh` on `localhost` or reach a
@@ -155,9 +181,11 @@ ref-25's default lab (`~/vti-stack/agent-connect-lab`, ports 8161, 7061, 6391).
 | `lib/pins.mjs` | What is on disk against the pins (pure) |
 | `lib/plan.mjs` | The steps as data, and how a DRY run prints them (pure) |
 | `lib/leg.mjs` | The leg's steps: the pairing's inputs, the drivers' environment, the result lines (pure) |
-| `lib/legRun.mjs` | The effects the leg's steps name: the plugin checkout, the link with its grant |
+| `lib/legRun.mjs` | The effects the leg's steps name: the plugin checkout, the link with its grant, the companion |
 | `lib/pairOutput.mjs` | The plugin's terminal read as a person reads it, and the number rule (pure) |
 | `lib/fingerprint.mjs` | The emulator's fingerprint, the gate's way (pure) |
 | `lib/grant.mjs` | The lab owner's grant for the phone's link key (the entry pure; the call through ref-25's client) |
+| `lib/companion.mjs` | The dated run companion from the walk's rows, and its review-index row (pure) |
 | `../run-agent-connect-pair.mjs` | The pairing driver: the app and the terminal |
+| `../run-agent-connect-walk.js`, `../lib/agentConnectWalk.mjs` | The walk, and its plan with the lab mode (`planLabWalk`) |
 | `lib/*.test.mjs` | `node --test`, built-ins only: CI's e2e step runs them with no install |
