@@ -9,11 +9,21 @@ import { fileURLToPath } from "node:url";
 
 import { runCompanion } from "./companion.mjs";
 import { configProblems, resolveSettings } from "./config.mjs";
-import { farmProblems } from "./guards.mjs";
+import { farmProblems, isLiveStackHost, publicUrlProblems } from "./guards.mjs";
 import { pairSteps, phoneInputProblems, walkSteps } from "./leg.mjs";
 import { P1_FARM, p1Steps } from "./p1.mjs";
 import { commandsOf, dryContext, dryReport, planRun } from "./plan.mjs";
-import { allowedFarmHosts, healthVersion, parseTarget, targetProblems, versionBelow, vtaFloorProblems } from "./target.mjs";
+import {
+  allowedFarmHosts,
+  didHost,
+  farmRunProblems,
+  healthVersion,
+  parseTarget,
+  REFUSED_AGENTS,
+  targetProblems,
+  versionBelow,
+  vtaFloorProblems,
+} from "./target.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const configText = readFileSync(join(here, "..", "lab.config.json"), "utf8");
@@ -38,8 +48,8 @@ function farmConfig(target = { farm: "farm9-runner-lab" }, runner = RUNNER) {
 }
 
 const settingsOf = (c, env = {}) => resolveSettings(c, { LAB_APK: "/b/app.apk", ...env }, "/home/t");
-const dry = (c, command = "run") => {
-  const s = settingsOf(c);
+const dry = (c, command = "run", env = { LAB_FARM_RUN: "farm9-runner-lab" }) => {
+  const s = settingsOf(c, env);
   const leg = [...pairSteps(s, REPO), ...p1Steps(s, REPO), ...walkSteps(s, REPO)];
   return dryReport(s, { command, plan: planRun(s, REPO, leg), runDir: "/runs/T", env: {}, home: "/home/t" }).join("\n");
 };
@@ -85,6 +95,122 @@ test("a farm target naming a runner the config does not describe, or one without
   assert.ok(bad.some((x) => /vtaUrl is not an https URL/.test(x)));
   assert.ok(bad.some((x) => /communityDid is not a DID/.test(x)));
   assert.deepEqual(targetProblems(farmConfig()), []);
+});
+
+// ---- a person's own agents, the live shared stack, and hosts outside the Farm --------------------------------------
+
+/** The committed config with `entry` under the runner name `name`, targeted. */
+function namedConfig(name, entry = RUNNER) {
+  const c = config();
+  c.target = { farm: name };
+  c.farm.runners = { [name]: { ...entry } };
+  return c;
+}
+
+test("the control entry passes: a Farm runner's own hosts, each DID on its URL's host, an approval with a date", () => {
+  assert.deepEqual(configProblems(farmConfig()), []);
+  assert.deepEqual(configProblems(namedConfig("farm3-runner-1")), []);
+  assert.equal(didHost("did:webvh:QmX:vtc-c.ic3.dev:path"), "vtc-c.ic3.dev");
+  assert.equal(didHost("did:web:VTA.ic3.dev%3A8443"), "vta.ic3.dev");
+  assert.equal(didHost("did:webvh:QmX:vta.ic3.dev."), "vta.ic3.dev");
+  assert.equal(didHost("did:key:z6Mk"), "");
+});
+
+test("a person's own agent is never a farm target: by the runner's name", () => {
+  assert.deepEqual([...REFUSED_AGENTS], ["alice", "alberto3", "alberto-push-vta-2", "farm"]);
+  for (const name of REFUSED_AGENTS) {
+    const p = configProblems(namedConfig(name));
+    assert.equal(p.length, 1, `${name}: ${p.join("; ")}`);
+    assert.match(p[0], new RegExp(`the runner ${name} is a person's own agent`));
+  }
+});
+
+test("a person's own agent is never a farm target: by a host label in any of the four fields, in any case", () => {
+  const cases = {
+    vtaUrl: { vtaUrl: "https://alice.ic3.dev", vtaDid: "did:webvh:QmA:alice.ic3.dev" },
+    vtaDid: { vtaUrl: "https://ALBERTO3.ic3.dev", vtaDid: "did:webvh:QmA:alberto3.ic3.dev" },
+    communityUrl: { communityUrl: "https://vtc.alberto-push-vta-2.ic3.dev/", communityDid: "did:webvh:QmC:vtc.alberto-push-vta-2.ic3.dev" },
+    communityDid: { communityUrl: "https://farm.ic3.dev", communityDid: "did:webvh:QmC:Farm.ic3.dev" },
+  };
+  for (const [field, patch] of Object.entries(cases)) {
+    const p = configProblems(namedConfig("farm3-runner-1", { ...RUNNER, ...patch }));
+    assert.ok(p.some((x) => new RegExp(`${field} names .*a person's own agent`).test(x)), `${field}: ${p.join("; ")}`);
+    assert.ok(p.every((x) => /a person's own agent/.test(x)), `${field}: only that: ${p.join("; ")}`);
+  }
+  // A label that only contains a refused name is not that agent.
+  assert.deepEqual(configProblems(namedConfig("farm3-runner-1", { ...RUNNER, vtaUrl: "https://vta-alice-like.ic3.dev", vtaDid: "did:webvh:Q:vta-alice-like.ic3.dev" })), []);
+});
+
+test("each DID names its own URL's host: a VTA DID on another host, or one with no host, is refused", () => {
+  const vta = configProblems(farmConfig(undefined, { ...RUNNER, vtaDid: "did:webvh:QmX:vta-farm3-runner-prague.ic3.dev" }));
+  assert.equal(vta.length, 1, vta.join("; "));
+  assert.match(vta[0], /vtaDid names the host vta-farm3-runner-prague\.ic3\.dev, not vta-farm9-runner-lab\.ic3\.dev, .*vtaUrl's host/);
+  const vtc = configProblems(farmConfig(undefined, { ...RUNNER, communityDid: "did:webvh:QmX:vtc-d.ic3.dev" }));
+  assert.equal(vtc.length, 1, vtc.join("; "));
+  assert.match(vtc[0], /communityDid names the host vtc-d\.ic3\.dev, not vtc-c\.ic3\.dev/);
+  const key = configProblems(farmConfig(undefined, { ...RUNNER, vtaDid: "did:key:z6MkRunner" }));
+  assert.match(key.join("\n"), /vtaDid names no host, not vta-farm9-runner-lab\.ic3\.dev/);
+  assert.deepEqual(configProblems(farmConfig(undefined, { ...RUNNER, vtaUrl: "https://VTA-farm9-runner-lab.ic3.dev." })), [], "case and a trailing dot are the same host");
+});
+
+test("the live shared stack's hosts are never a farm target's, in any of the four fields, in any case", () => {
+  const live = "keyring-vti-vta.ngrok.app";
+  const cases = {
+    vtaUrl: { vtaUrl: `https://${live}`, vtaDid: `did:webvh:Q:${live}` },
+    vtaDid: { vtaUrl: `https://${live.toUpperCase()}`, vtaDid: `did:webvh:Q:${live.toUpperCase()}` },
+    communityUrl: { communityUrl: "https://keyring-vti-vtc.ngrok.app/", communityDid: "did:webvh:Q:keyring-vti-vtc.ngrok.app" },
+    communityDid: { communityUrl: "https://Keyring-VTI-vtc.ngrok.app.", communityDid: "did:webvh:Q:keyring-vti-vtc.ngrok.app." },
+  };
+  for (const [field, patch] of Object.entries(cases)) {
+    const c = namedConfig("farm3-runner-1", { ...RUNNER, ...patch });
+    const p = configProblems(c);
+    assert.ok(p.some((x) => new RegExp(`${field} names .*the live shared stack's host`).test(x)), `${field}: ${p.join("; ")}`);
+  }
+});
+
+test("a host that is not the Farm's is refused: a farm target names only Farm hosts", () => {
+  const p = configProblems(farmConfig(undefined, { ...RUNNER, vtaUrl: "https://example.com", vtaDid: "did:webvh:Q:example.com" }));
+  assert.ok(p.some((x) => /vtaUrl names example\.com, which is not a Farm host/.test(x)), p.join("; "));
+  assert.ok(p.some((x) => /vtaDid names example\.com, which is not a Farm host/.test(x)), p.join("; "));
+  const tail = configProblems(farmConfig(undefined, { ...RUNNER, communityUrl: "https://vtc-c.ic3.dev.example.org", communityDid: "did:webvh:Q:vtc-c.ic3.dev.example.org" }));
+  assert.ok(tail.some((x) => /communityUrl names vtc-c\.ic3\.dev\.example\.org, which is not a Farm host/.test(x)), tail.join("; "));
+});
+
+test("a live-stack or Farm host with a trailing dot is still that host (the lab's public URLs too)", () => {
+  assert.equal(isLiveStackHost("keyring-vti-vta.ngrok.app."), true);
+  const s = settingsOf(config(), { LAB_VTA_PUBLIC_URL: "https://keyring-vti-vta.ngrok.app.", LAB_MEDIATOR_PUBLIC_URL: "https://m.ic3.dev." });
+  const p = publicUrlProblems(s);
+  assert.ok(p.some((x) => /LAB_VTA_PUBLIC_URL is the live shared stack's host/.test(x)), p.join("; "));
+  assert.ok(p.some((x) => /LAB_MEDIATOR_PUBLIC_URL is a Farm host/.test(x)), p.join("; "));
+});
+
+// ---- the approval: the record in the file, and a yes for each run ---------------------------------------------------
+
+test("writesApproved names a date: a bare word is not an approval", () => {
+  for (const w of ["x", "no", "not approved", "yes"]) {
+    const p = targetProblems(farmConfig(undefined, { ...RUNNER, writesApproved: w }));
+    assert.equal(p.length, 1, w);
+    assert.match(p[0], /writesApproved names no date \(YYYY-MM-DD\)/);
+  }
+});
+
+test("a farm run needs LAB_FARM_RUN set to its runner for this run; it can only refuse, never pick the target", () => {
+  const c = farmConfig();
+  const unset = farmRunProblems(settingsOf(c));
+  assert.equal(unset.length, 1);
+  assert.equal(unset[0], "a farm run on farm9-runner-lab needs LAB_FARM_RUN=farm9-runner-lab, set for this run once the plan owner has said yes to it");
+  const other = farmRunProblems(settingsOf(c, { LAB_FARM_RUN: "farm3-runner-prague" }));
+  assert.match(other[0], /needs LAB_FARM_RUN=farm9-runner-lab, .*\(LAB_FARM_RUN is farm3-runner-prague\)/);
+  assert.deepEqual(farmRunProblems(settingsOf(c, { LAB_FARM_RUN: "farm9-runner-lab" })), []);
+  assert.deepEqual(farmRunProblems(settingsOf(config(), { LAB_FARM_RUN: "farm9-runner-lab" })), [], "the local target needs none");
+  assert.equal(settingsOf(config(), { LAB_FARM_RUN: "farm9-runner-lab" }).target.kind, "local", "it never picks the target");
+  // DRY is exempt: it prints that a run would refuse, and runs nothing.
+  assert.match(dry(c, "run", {}), /a run would refuse: a farm run on farm9-runner-lab needs LAB_FARM_RUN=farm9-runner-lab/);
+  assert.doesNotMatch(dry(c, "down", {}), /LAB_FARM_RUN/, "down stops only the emulator and needs no yes");
+  assert.doesNotMatch(dry(c), /a run would refuse/);
+  assert.match(dry(c), /\] config: .*LAB_FARM_RUN=farm9-runner-lab is set for this run/);
+  assert.match(dry(c), /\] phone-inputs: .*the phone reaches the runner farm9-runner-lab at its own https hosts/);
+  assert.doesNotMatch(dry(c), /the lab at two https hosts/);
 });
 
 // ---- the version floor ----------------------------------------------------------------------------------------------

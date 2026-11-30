@@ -24,9 +24,13 @@ export function emulatorProblems(emulator, env = {}) {
   return out;
 }
 
-const hostOf = (url) => {
+/** A host name as compared here: lowercase, without the trailing dot of a fully qualified name. */
+export const normalHost = (host) => String(host ?? "").toLowerCase().replace(/\.+$/, "");
+
+/** The host of `url`, as `normalHost` gives it; "" when it is not a URL. */
+export const hostOf = (url) => {
   try {
-    return new URL(url).hostname.toLowerCase();
+    return normalHost(new URL(url).hostname);
   } catch {
     return "";
   }
@@ -69,7 +73,7 @@ export function farmProblems(steps, farm) {
 }
 
 /** The live shared stack's public hosts (`keyring-vti-*.ngrok.app`): never the lab's. */
-export const isLiveStackHost = (host) => /^keyring-vti-[^.]*\.ngrok\.app$/i.test(host);
+export const isLiveStackHost = (host) => /^keyring-vti-[^.]*\.ngrok\.app$/i.test(normalHost(host));
 
 /** Why the public URLs cannot be used: each set one is https, not a Farm host, and not the live shared stack's. Unset is allowed here. */
 export function publicUrlProblems(settings) {

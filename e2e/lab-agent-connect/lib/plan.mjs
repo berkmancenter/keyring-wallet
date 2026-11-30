@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { emulatorProblems, farmProblems, publicUrlProblems } from "./guards.mjs";
 import { lockName, lockProblems } from "./lock.mjs";
 import { p1Problems } from "./p1.mjs";
-import { healthVersion, isFarm, targetLine, vtaFloorProblems } from "./target.mjs";
+import { farmRunProblems, healthVersion, isFarm, targetLine, vtaFloorProblems } from "./target.mjs";
 
 /** Placeholders a DRY run prints where a real run uses what an earlier step found. */
 export const DRY_CONTEXT = Object.freeze({
@@ -75,7 +75,14 @@ export const toolsFor = (s) =>
 export function checkSteps(s) {
   const farm = isFarm(s);
   return [
-    { id: "config", title: "lab.config.json is complete, and its pins are full commits and sha256s", phase: "check", check: "config" },
+    {
+      id: "config",
+      title: farm
+        ? `lab.config.json is complete, and its pins are full commits and sha256s; LAB_FARM_RUN=${s.target.runner} is set for this run (the plan owner's yes to it)`
+        : "lab.config.json is complete, and its pins are full commits and sha256s",
+      phase: "check",
+      check: "config",
+    },
     {
       id: "guards",
       title: farm
@@ -313,6 +320,7 @@ export function dryReport(s, { command, plan, runDir, env = {}, home = "" }) {
     );
   steps.forEach((st, i) => lines.push(describeStep(st, ctx, i + 1)));
   const refusals = [
+    ...(command === "run" ? farmRunProblems(s) : []),
     ...emulatorProblems(s.emulator, env),
     ...publicUrlProblems(s),
     ...lockProblems(s.lock),

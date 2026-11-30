@@ -64,7 +64,10 @@ export function pairSteps(s, repo) {
   return [
     {
       id: "phone-inputs",
-      title: "the phone's inputs: a Test build to install (LAB_APK), and the lab at two https hosts",
+      title:
+        s.target?.kind === "farm"
+          ? `the phone's inputs: a Test build to install (LAB_APK); the phone reaches the runner ${s.target.runner} at its own https hosts`
+          : "the phone's inputs: a Test build to install (LAB_APK), and the lab at two https hosts",
       phase: "leg",
       effect: "phoneInputs",
     },

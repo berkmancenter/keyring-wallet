@@ -12,8 +12,9 @@
  *
  * The settings are in lab.config.json; the environment overrides only LAB_HOME, LAB_VTA_BIN, LAB_MEDIATOR_SRC,
  * LAB_VTA_PUBLIC_URL, LAB_MEDIATOR_PUBLIC_URL, LAB_AVD, LAB_PLUGIN_SRC, LAB_APK, LAB_APP_ID, LAB_APP_COMMIT,
- * LAB_COMPANION_DIR, LAB_RUN_INITIALS, LAB_COMMUNITY, LAB_STACK_DIR, GATE_HOME, LAB_BUSY_FILE, LAB_KEEP and DRY
- * (lib/config.mjs). A stop (INT, TERM, HUP) stops the running command, runs the down steps, then releases the lock
+ * LAB_COMPANION_DIR, LAB_RUN_INITIALS, LAB_COMMUNITY, LAB_STACK_DIR, GATE_HOME, LAB_BUSY_FILE, LAB_FARM_RUN, LAB_KEEP
+ * and DRY (lib/config.mjs). LAB_FARM_RUN never picks the target: a run on a farm target needs it set to that runner's
+ * name, for that run, once the plan owner has said yes to it, and the `config` check refuses without it. A stop (INT, TERM, HUP) stops the running command, runs the down steps, then releases the lock
  * (lib/sequence.mjs). Exit 0 when every step that ran passed; 1 when one failed or a check refused; 2 on a usage
  * error; 128 + the signal's number after a stop.
  */
@@ -33,7 +34,7 @@ import { p1Problems, p1Steps } from "./lib/p1.mjs";
 import { mediatorPinProblems, missingTools, vtaPinProblems } from "./lib/pins.mjs";
 import { commandsOf, dryContext, dryReport, planRun, toolsFor } from "./lib/plan.mjs";
 import { createSequence } from "./lib/sequence.mjs";
-import { targetLine } from "./lib/target.mjs";
+import { farmRunProblems, targetLine } from "./lib/target.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "..", "..");
@@ -75,9 +76,10 @@ const runDir = join(s.labHome, "runs", stamp);
 
 // ------------------------------------------------------------------------------------------------------------------
 // DRY: print every step, run none. The pure refusals are evaluated (they run nothing) and printed as what a run would
-// refuse.
+// refuse. The print is written whole before the exit: an exit right after console.log can cut a piped print short.
 if (s.dry) {
-  for (const line of dryReport(s, { command, plan, runDir, env: process.env, home: homedir() })) console.log(line);
+  const text = `${dryReport(s, { command, plan, runDir, env: process.env, home: homedir() }).join("\n")}\n`;
+  await new Promise((resolve) => process.stdout.write(text, resolve));
   process.exit(0);
 }
 
@@ -89,6 +91,25 @@ const log = (line) => {
   console.log(l);
   appendFileSync(logFile, `${l}\n`);
 };
+
+/**
+ * What a farm run leaves on the runner, for its operator to remove (README, "The target"): the phone's link key, as
+ * the link wrote it, and the agent the pairing made. Null where the run did not get that far.
+ */
+function runnerWrites() {
+  const read = (p) => (existsSync(p) ? readFileSync(p, "utf8") : "");
+  let agentDid = null;
+  try {
+    agentDid = JSON.parse(read(join(runDir, "pair-result.json")) || "{}").agentDid ?? null;
+  } catch {
+    agentDid = null;
+  }
+  return {
+    removedBy: `the runner ${s.target.runner}'s operator, after the run: the run removes neither`,
+    phoneLinkKey: read(join(runDir, "grant", "temp-did.txt")).trim() || null,
+    agentDid,
+  };
+}
 
 const onPath = (t) => spawnSync("sh", ["-c", `command -v ${t}`], { stdio: "ignore" }).status === 0;
 const sha256 = (p) => createHash("sha256").update(readFileSync(p)).digest("hex");
@@ -104,7 +125,7 @@ const executable = (p) => {
 
 /** The in-process checks the `check` steps name. Each returns its problems. */
 const checks = {
-  config: () => [],
+  config: () => farmRunProblems(s),
   guards: () => [
     ...emulatorProblems(s.emulator, process.env),
     ...publicUrlProblems(s),
@@ -299,7 +320,7 @@ try {
     command,
     startedAt: stamp,
     ...(seq.state.stopping ? { stoppedBy: seq.state.stopping } : {}),
-    target: s.target.kind === "farm" ? { ...s.target, versions: ctx.farmVersions ?? null } : s.target,
+    target: s.target.kind === "farm" ? { ...s.target, versions: ctx.farmVersions ?? null, runnerWrites: runnerWrites() } : s.target,
     pins: config.pins,
     lab: { mediatorDid: ctx.mediatorDid ?? null, vtaDid: ctx.vtaDid ?? null, vtaBaseUrl: ctx.vtaBaseUrl ?? null },
     emulator: { avd: s.emulator.avd, serial: s.emulator.serial },

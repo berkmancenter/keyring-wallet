@@ -15,11 +15,46 @@
  *
  * @module e2e/lab-agent-connect/lib/target
  */
-import { farmHostsIn } from "./guards.mjs";
+import { farmHostsIn, hostOf, isFarmHost, isLiveStackHost, normalHost } from "./guards.mjs";
 
 const RUNNER_NAME = /^[a-z0-9][a-z0-9-]*$/;
 const DID = /^did:[a-z0-9]+:\S+$/;
 const VERSION = /^v?(\d+)\.(\d+)(?:\.(\d+))?/;
+const ISO_DATE = /\b\d{4}-\d{2}-\d{2}\b/;
+
+/**
+ * A person's own agents: never a farm target's runner, and never a host label in a runner's entry. The same refused set
+ * as e2e/lib/aclCleanup.js and e2e/gate/lib.sh (CI_REFUSED_SLUGS).
+ */
+export const REFUSED_AGENTS = Object.freeze(["alice", "alberto3", "alberto-push-vta-2", "farm"]);
+
+/** The four fields of a runner's entry that name its hosts. */
+const HOST_FIELDS = ["vtaUrl", "vtaDid", "communityUrl", "communityDid"];
+
+/**
+ * The host a `did:web` or `did:webvh` names (`did:web:<host>:…`, `did:webvh:<scid>:<host>:…`), lowercase, without a
+ * port (`%3A8080`) or a trailing dot; "" for any other DID.
+ */
+export function didHost(did) {
+  const parts = String(did ?? "").split(":");
+  const raw = parts[1] === "web" ? parts[2] : parts[1] === "webvh" ? parts[3] : "";
+  if (!raw) return "";
+  let h;
+  try {
+    h = decodeURIComponent(raw);
+  } catch {
+    h = raw;
+  }
+  return normalHost(h.split(":")[0]);
+}
+
+/** Every host a field names: its URL's or DID's own host, and any other host-like name in its text. */
+function hostsNamedIn(value) {
+  const text = String(value ?? "");
+  const own = text.startsWith("did:") ? didHost(text) : hostOf(text);
+  const named = [...text.matchAll(/[A-Za-z0-9.-]+\.[A-Za-z]{2,}\.?/g)].map((m) => normalHost(m[0]));
+  return [...new Set([own, ...named].filter(Boolean))];
+}
 
 /**
  * The target `raw` (lab.config.json's `target`) names, as `{ target, problems }`: `target` is `{ kind: "local" }` or
@@ -48,8 +83,19 @@ const isHttps = (u) => {
   }
 };
 
-/** Why `entry` (one of `farm.runners`) cannot be walked against: each field it needs, and the plan owner's approval. */
-export function runnerProblems(name, entry) {
+/**
+ * Why `entry` (one of `farm.runners`) cannot be walked against: each field it needs, its hosts, and the plan owner's
+ * approval. `farmHosts` is `farm.hosts`.
+ *
+ * - The runner is never a person's own agent (REFUSED_AGENTS), by its name or by a host label in any of its four fields.
+ * - Each DID names its URL's host: the VTA DID the VTA URL's, community C's DID the community URL's.
+ * - Every host in the four fields is a Farm host, and none is the live shared stack's (`keyring-vti-*.ngrok.app`).
+ * - `writesApproved` names who approved the writes and the date (YYYY-MM-DD); the run itself also needs LAB_FARM_RUN
+ *   (farmRunProblems).
+ */
+export function runnerProblems(name, entry, farmHosts = []) {
+  if (REFUSED_AGENTS.includes(String(name).toLowerCase()))
+    return [`the runner ${name} is a person's own agent (${REFUSED_AGENTS.join(", ")}): a farm target is a Farm runner, never one of those`];
   if (!entry || typeof entry !== "object") return [`farm.runners has no runner named ${name}: add its entry (README, "The target")`];
   const out = [];
   const at = (k) => `farm.runners.${name}.${k}`;
@@ -57,8 +103,24 @@ export function runnerProblems(name, entry) {
   if (!DID.test(String(entry.vtaDid ?? ""))) out.push(`${at("vtaDid")} is not a DID (the runner's VTA)`);
   if (!DID.test(String(entry.communityDid ?? ""))) out.push(`${at("communityDid")} is not a DID (community C's VTC)`);
   if (!isHttps(entry.communityUrl)) out.push(`${at("communityUrl")} is not an https URL (community C's VTC)`);
+  for (const k of HOST_FIELDS) {
+    for (const h of hostsNamedIn(entry[k])) {
+      const agent = h.split(".").find((label) => REFUSED_AGENTS.includes(label));
+      if (agent) out.push(`${at(k)} names ${h}, whose label ${agent} is a person's own agent: never a farm target's`);
+      if (isLiveStackHost(h)) out.push(`${at(k)} names ${h}, the live shared stack's host (keyring-vti-*.ngrok.app): never a farm target's`);
+      else if (!isFarmHost(h, farmHosts)) out.push(`${at(k)} names ${h}, which is not a Farm host (${farmHosts.join(", ")})`);
+    }
+  }
+  for (const [didKey, urlKey] of [["vtaDid", "vtaUrl"], ["communityDid", "communityUrl"]]) {
+    const urlHost = isHttps(entry[urlKey]) ? hostOf(entry[urlKey]) : "";
+    const dh = didHost(entry[didKey]);
+    if (urlHost && DID.test(String(entry[didKey] ?? "")) && dh !== urlHost)
+      out.push(`${at(didKey)} names ${dh ? `the host ${dh}` : "no host"}, not ${urlHost}, ${at(urlKey)}'s host: a DID and its URL are one service`);
+  }
   if (typeof entry.writesApproved !== "string" || !entry.writesApproved.trim())
     out.push(`${at("writesApproved")} is empty: a farm run writes on the runner (the link's grant, the agent's entry) only once Keyring's plan owner has approved those writes; say who approved them and when`);
+  else if (!ISO_DATE.test(entry.writesApproved))
+    out.push(`${at("writesApproved")} names no date (YYYY-MM-DD): say who approved the writes on the runner, and when`);
   return out;
 }
 
@@ -69,7 +131,23 @@ export function targetProblems(config) {
   if (target.kind === "local") return [];
   const out = [];
   if (!parseVersion(config?.farm?.vtaFloor)) out.push("farm.vtaFloor is not a version (the lowest VTA a farm run pairs against)");
-  return [...out, ...runnerProblems(target.runner, config?.farm?.runners?.[target.runner])];
+  const hosts = Array.isArray(config?.farm?.hosts) ? config.farm.hosts : [];
+  return [...out, ...runnerProblems(target.runner, config?.farm?.runners?.[target.runner], hosts)];
+}
+
+/**
+ * Why this run may not go ahead on a farm target: the per-run yes. `writesApproved` in the file is the record; each run
+ * also needs LAB_FARM_RUN set to the target's runner, for that run, once the plan owner has said yes to it. The value
+ * can only refuse: it never picks the target, which comes from lab.config.json alone. A local target needs nothing.
+ */
+export function farmRunProblems(s) {
+  if (s.target?.kind !== "farm") return [];
+  if (s.farmRun === s.target.runner) return [];
+  const r = s.target.runner;
+  return [
+    `a farm run on ${r} needs LAB_FARM_RUN=${r}, set for this run once the plan owner has said yes to it` +
+      (s.farmRun ? ` (LAB_FARM_RUN is ${s.farmRun})` : ""),
+  ];
 }
 
 /** The settings' `target`: the kind, and on a farm target the runner's name, VTA, community C and approval. */

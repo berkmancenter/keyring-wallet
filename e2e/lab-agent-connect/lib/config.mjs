@@ -73,6 +73,8 @@ export function configProblems(config) {
  * - GATE_HOME: where the gate's run lock lives (the gate's own variable);
  * - LAB_BUSY_FILE: the machine's busy file, claimed instead of the gate's run lock (lock.mjs; default: the config's
  *   lock.busyFile, which is null: no machine path is in the config);
+ * - LAB_FARM_RUN: on a farm target, the runner's name, set for one run once the plan owner has said yes to it; it can
+ *   only refuse (target.mjs, farmRunProblems), never pick the target;
  * - LAB_KEEP=1: leave the lab running at the end;
  * - DRY=1: print every step, run none.
  */
@@ -87,6 +89,7 @@ export function resolveSettings(config, env, home) {
   return {
     dry: env.DRY === "1",
     target,
+    farmRun: env.LAB_FARM_RUN || "",
     keep: env.LAB_KEEP === "1",
     labHome,
     stateDir: join(labHome, "state"),
