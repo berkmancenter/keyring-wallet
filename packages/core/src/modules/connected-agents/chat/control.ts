@@ -14,6 +14,7 @@
  * | `keyring/agent/vdc-acceptance/1.0` | from the agent | checked with `verifyVdcPair`; on `ok` stored as `vdcAcceptance` |
  * | `keyring/agent/heartbeat/1.0` | from the agent | records `lastHeartbeatAt` |
  * | `keyring/agent/mention-report/1.0` | from the agent | `parseMentionReport`; on `ok` to `onMentionReport` |
+ * | `keyring/chat/1.0`, Keyring's own line | to the agent | {@link AgentControl.sendCredentialRemoved} (7.23 K23-d); intent first |
  *
  * **On the wire.** One DIDComm v2 plaintext per envelope: its `type` is the envelope's `type`, its `id` the envelope's
  * `id` (so a resend keeps both), and its `body` the signed envelope itself. The receiver checks the envelope, never
@@ -67,19 +68,26 @@
  *   (`useSettingsLocale`);
  * - `resendPending()`, the repair: `services.reconcile`, as its own step, after `reconcileAgents` (fb-P1e);
  * - `sendRoomOffer`: `addAgentToRoom` (fb-P1c); its intents are resent by `resendPending` like the others.
+ * - `sendCredentialRemoved`: the credential reconcile (`credentials/reconcile.ts`, 7.23 K23-d), through
+ *   `services.reconcile`; its intents are resent by `resendPending` like the others.
  *
  * @module connected-agents/chat/control
  */
 import type { Agent } from '@credo-ts/core'
 import { taskDigestMultibase } from '@bifold/trust-tasks'
 
+import { CHAT_PROFILE } from '../../chat/chatEvent'
+import { getChatEventRepository } from '../../chat/ChatModule'
+import { newEventId } from '../../chat/eventId'
+import { ChatEventRecord } from '../../chat/records/ChatEventRecord'
 import { verifyDocumentProof } from '../../trust-tasks/documentProof'
 import { deleteKeyed, getKeyed, listKeyed, putKeyed, withKeyLock } from '../../trust-tasks/module/keyedRecords'
+import { isAgentRoomsEnabled } from '../agentRoomsFlag'
 import type { AgentConnectionStore } from '../store'
 import type { AgentConnection } from '../types'
 import { type VdcProblem, type VdcProofVerifier, verifyVdcPair } from '../vdc'
 import type { AgentChatCarrier, AgentChatInbound, CarrierResult } from './carrier'
-import { type ChatIdentityKms, ensureChatIdentity } from './chatIdentity'
+import { agentChatConnectionId, type ChatIdentityKms, ensureChatIdentity } from './chatIdentity'
 import { type MentionReport, type MentionReportRefusal, parseMentionReport } from './mentionReport'
 import {
   buildEnvelope,
@@ -117,6 +125,32 @@ const ACCEPTANCE_REFUSAL = 'acceptance-refusal'
 export const VDC_ACCEPTANCE_TYPE = 'keyring/agent/vdc-acceptance/1.0'
 
 export { isSettingsLocale, SETTINGS_LOCALES, type SettingsLocale, settingsLocaleOf } from './settingsLocale'
+
+/**
+ * The tag a chat event Keyring itself sent carries (7.23 ruling 5's interim, frame 47); its value is the line's kind.
+ * `messageRows.ts` reads it (`isKeyringLine`), so the line is drawn as Keyring's, not as the owner's bubble.
+ */
+export const KEYRING_LINE_TAG = 'agentKeyringLine'
+export type KeyringLineKind = 'credentialRemoved'
+
+/**
+ * Whether a chat event is a line Keyring sent itself ({@link AgentControl.sendCredentialRemoved}, tagged
+ * {@link KEYRING_LINE_TAG}): drawn with the Keyring mark, never as the owner's bubble (7.23 U23-c). Here, beside the tag,
+ * so `messageRows.ts` and `useAgentChat.ts` read one definition: each imports this file, and `messageRows.ts` imports
+ * `useAgentChat.ts`, so the hook importing it back would make a cycle.
+ */
+export function isKeyringLine(event: Pick<ChatEventRecord, 'role' | 'getTag'>): boolean {
+  return event.role === 'sent' && typeof event.getTag(KEYRING_LINE_TAG) === 'string'
+}
+
+/** The intent's own part for a credential-removed line: one per memory item, so two removals never replace each other. */
+const CREDENTIAL_REMOVED = 'credential-removed'
+
+/** Where Keyring's own lines are kept on the phone: the chat module's events (`ChatEventRepository`), a fake in tests. */
+export interface KeyringLineEvents {
+  list(connectionId: string): Promise<ChatEventRecord[]>
+  save(record: ChatEventRecord): Promise<void>
+}
 
 /** The base type (without its version) of each control type, as `envelopeBaseType` gives it. */
 const BASE = {
@@ -172,6 +206,8 @@ export interface AgentControlDeps {
   /** The VDC proofs' check. Default: `verifyDocumentProof` for `assertionMethod` by the expected controller. */
   verifyVdc?: VdcProofVerifier
   now?: () => number
+  /** Where Keyring's own chat lines are kept. Default: the chat module's repository on `agent`. */
+  lines?: KeyringLineEvents
 }
 
 /** A send's outcome: the carrier's result, and the envelope id it carried. */
@@ -232,6 +268,8 @@ interface ControlIntent extends Record<string, unknown> {
   grantDigest?: string
   /** For a room offer: the room, so each room's offer is its own intent (fb-P1b). */
   roomId?: string
+  /** For Keyring's credential-removed line: `credential-removed|<memoryId>|<item key>`, one intent per item (K23-d). */
+  lineKey?: string
   writtenAt: string
   sentAt?: string
   /**
@@ -609,6 +647,71 @@ export class AgentControl {
   }
 
   /**
+   * Keyring's own chat line telling the agent a credential it was given is gone (7.23 K23-d, ruling 5's interim): an
+   * ordinary `keyring/chat/1.0` message carrying `text`, so the agent's side needs no change. One intent per memory
+   * item (`memoryId` and `itemKey`), written before the send and resent by {@link resendPending}. After the intent and
+   * before each send, the line is kept once in the agent's chat on the phone, tagged {@link KEYRING_LINE_TAG}. A second
+   * call for the same item sends the same document again (its envelope `id` and event id), whatever `text` it passes.
+   * To an `active` agent only: a revoked one is never told.
+   *
+   * The line is not a message the owner wrote, so it carries no delivery tag: it is not counted toward the chat's stop
+   * at 20, and the chat's own resend never sends it. This intent is its delivery.
+   */
+  public async sendCredentialRemoved(
+    id: string,
+    text: string,
+    item: { memoryId: string; itemKey: string }
+  ): Promise<ControlSendResult | ControlSendSkipped> {
+    const lineKey = `${CREDENTIAL_REMOVED}|${item.memoryId}|${item.itemKey}`
+    return this.sendWithIntent(
+      id,
+      ENVELOPE_TYPE.chat,
+      (record, existing) => {
+        if (record.state !== 'active') return { result: 'notActive' }
+        if (existing) return { id: existing.id, payload: existing.payload, lineKey }
+        const event = {
+          profile: CHAT_PROFILE,
+          eventId: newEventId(),
+          type: 'message',
+          clientTs: iso(this.now),
+          content: { format: 'text/plain', text },
+        }
+        return { id: newEnvelopeId(), payload: event, lineKey }
+      },
+      { subKey: lineKey, beforeSend: (record, intent) => this.keepLine(record, intent, 'credentialRemoved') }
+    )
+  }
+
+  /** Keep Keyring's line in the agent's chat on the phone, once per event id. */
+  private async keepLine(record: AgentConnection, intent: ControlIntent, kind: KeyringLineKind): Promise<void> {
+    const lines = this.deps.lines ?? this.defaultLines()
+    const connectionId = record.chatConnectionId ?? agentChatConnectionId(record.id)
+    const event = intent.payload as { eventId: string; clientTs: string; content: ChatEventRecord['content'] }
+    if ((await lines.list(connectionId)).some((e) => e.eventId === event.eventId)) return
+    await lines.save(
+      new ChatEventRecord({
+        connectionId,
+        role: 'sent',
+        eventId: event.eventId,
+        eventType: 'message',
+        clientTs: event.clientTs,
+        sentTime: new Date(event.clientTs),
+        content: event.content,
+        tags: { [KEYRING_LINE_TAG]: kind },
+      })
+    )
+  }
+
+  private defaultLines(): KeyringLineEvents {
+    const { agent } = this.deps
+    const repository = getChatEventRepository(agent)
+    return {
+      list: (connectionId) => repository.findByConnection(agent.context, connectionId),
+      save: (record) => repository.save(agent.context, record),
+    }
+  }
+
+  /**
    * Write the intent (under one lock per agent and type), then sign and send it, then mark it sent. The send runs
    * outside the intent's lock: the record is written before it, so a crash in the send leaves an intent to repair.
    */
@@ -618,11 +721,20 @@ export class AgentControl {
     plan: (
       record: AgentConnection,
       existing: ControlIntent | undefined
-    ) => Pick<ControlIntent, 'id' | 'payload' | 'grantDigest' | 'roomId'> | ControlSendSkipped,
-    /** `roomId`: one intent per room (a room offer). `stamped`: each send is stamped by the state rule. */
-    options: { roomId?: string; stamped?: boolean } = {}
+    ) => Pick<ControlIntent, 'id' | 'payload' | 'grantDigest' | 'roomId' | 'lineKey'> | ControlSendSkipped,
+    /**
+     * `roomId`: one intent per room (a room offer). `subKey`: one intent per that key (Keyring's line, per item).
+     * `stamped`: each send is stamped by the state rule. `beforeSend`: run after the intent is written and before each
+     * send of it; a throw leaves the intent unsent, for the repair.
+     */
+    options: {
+      roomId?: string
+      subKey?: string
+      stamped?: boolean
+      beforeSend?: (record: AgentConnection, intent: ControlIntent) => Promise<void>
+    } = {}
   ): Promise<ControlSendResult | ControlSendSkipped> {
-    const key = intentKey(id, envelopeBaseType(type), options.roomId)
+    const key = intentKey(id, envelopeBaseType(type), options.roomId ?? options.subKey)
     type Prepared =
       | ControlSendSkipped
       | { refusedBefore: ControlSendResult }
@@ -646,6 +758,7 @@ export class AgentControl {
         payload: planned.payload,
         ...(planned.grantDigest ? { grantDigest: planned.grantDigest } : {}),
         ...(planned.roomId ? { roomId: planned.roomId } : {}),
+        ...(planned.lineKey ? { lineKey: planned.lineKey } : {}),
         writtenAt: kept ? existing.writtenAt : iso(this.now),
         // A new document is not sent yet; the same one already sent stays sent until this send answers.
         ...(kept && existing.sentAt ? { sentAt: existing.sentAt } : {}),
@@ -659,6 +772,7 @@ export class AgentControl {
       return prepared.refusedBefore
     }
     const { record, intent } = prepared
+    if (options.beforeSend) await options.beforeSend(record, intent)
     const result = options.stamped
       ? await this.stamped(id, type, (at) => this.sendEnvelope(record, type, intent.payload, { id: intent.id, at }))
       : await this.sendEnvelope(record, type, intent.payload, { id: intent.id })
@@ -709,14 +823,20 @@ export class AgentControl {
         // A room offer goes again as it was intended: the same offer, so the same envelope id, stamped afresh.
         else if (base === BASE.roomOffer && intent.roomId)
           result = await this.sendRoomOffer(intent.agentId, intent.payload as RoomOffer)
-        else continue
+        // Keyring's line goes again as it was intended: the same document, the same event id. P1's (7.23), so only
+        // with its switch on; off, the intent is left as it is for a later repair.
+        else if (base === BASE.chat && intent.lineKey) {
+          if (!isAgentRoomsEnabled()) continue
+          result = await this.resendLine(intent)
+        } else continue
       } catch (error) {
         this.deps.agent.config.logger.info(`${LOG_PREFIX} resending ${label} failed: ${(error as Error)?.message}`)
         outcome.pending.push(label)
         continue
       }
       if (result.result === 'noRecord' || result.result === 'noGrant' || result.result === 'notActive') {
-        await deleteKeyed(this.deps.agent, RECORD_TYPE, INTENT, intentKey(intent.agentId, base, intent.roomId))
+        const sub = intent.roomId ?? intent.lineKey
+        await deleteKeyed(this.deps.agent, RECORD_TYPE, INTENT, intentKey(intent.agentId, base, sub))
         outcome.dropped.push(label)
       } else if (result.result === 'closedMediator' || result.result === 'refused') {
         // Refused on this resend: settled, so it leaves the repair (the room row records a refused offer, fb-P1c).
@@ -725,6 +845,13 @@ export class AgentControl {
       else outcome.pending.push(label)
     }
     return outcome
+  }
+
+  /** A credential-removed line's intent sent again (its `lineKey` is `credential-removed|<memoryId>|<item key>`). */
+  private resendLine(intent: ControlIntent): Promise<ControlSendResult | ControlSendSkipped> {
+    const [, memoryId, ...itemKey] = (intent.lineKey as string).split('|')
+    const text = (intent.payload as { content?: { text?: string } }).content?.text ?? ''
+    return this.sendCredentialRemoved(intent.agentId, text, { memoryId, itemKey: itemKey.join('|') })
   }
 
   /** The intent for agent `id` and `type`, if any: for the views' "not told yet" and for tests. */

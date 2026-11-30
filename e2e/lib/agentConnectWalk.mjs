@@ -59,7 +59,6 @@ export const NEEDS = {
   failure: "a failure induced at the VTA or the mediator, which the lab can stage and a plain walk does not",
   transient: "a state the app passes through on its own in about a second; caught only by luck",
   twoAgents: "several agents in different states at once (expired, unreachable, revoked)",
-  noRoute: "a screen registered in the navigator that nothing in the app opens yet",
   personas: "a lab VTA with two personas, so the form asks which one",
 };
 
@@ -109,19 +108,9 @@ export const REACH = {
   "revoke-no-rooms": { needs: "agent" },
   "revoke-unreachable": { needs: "failure" },
   "revoke-not-confirmed": { needs: "failure" },
-  // agent-connect-screens.delete.json (step 7.16)
-  "memories-list": { needs: "noRoute", note: "AgentMemories is registered (R1); nothing navigates to it yet" },
-  "memories-list-count-failed": { needs: "noRoute" },
-  "memories-list-no-date": { needs: "noRoute" },
-  "memories-list-counting": { needs: "noRoute" },
-  "delete-memory": { needs: "noRoute" },
-  "delete-memory-no-agents": { needs: "noRoute" },
-  "delete-memory-unnamed-agent": { needs: "noRoute" },
-  "delete-memory-over-limit": { needs: "noRoute" },
-  "delete-memory-preview-unreachable": { needs: "noRoute" },
-  "delete-memory-held": { needs: "noRoute" },
-  "delete-memory-records-left": { needs: "noRoute" },
-  "delete-memory-unreachable": { needs: "noRoute" },
+  // agent-connect-screens.delete.json (step 7.16, P1): reached since backlog 4 part 1, with the P1 switch on, from the
+  // agent details and from "My VTA"'s home ("Your memories"). Their routes are not written yet, so they are listed as
+  // "no route written".
   // agent-connect-screens.u5-acting-as.json (finding 18)
   "connect-acting-as": { needs: "personas" },
   "connect-acting-as-chosen": { needs: "personas" },

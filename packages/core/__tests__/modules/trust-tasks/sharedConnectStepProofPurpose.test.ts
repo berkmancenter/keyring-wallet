@@ -25,7 +25,7 @@ import { AskarModule } from '@credo-ts/askar'
 import { Agent } from '@credo-ts/core'
 import { agentDependencies } from '@credo-ts/node'
 import { askarNodeJS as askar } from '@openwallet-foundation/askar-nodejs'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
@@ -35,6 +35,7 @@ import { defaultSharedConnectDeps } from '../../../src/modules/trust-tasks/modul
 import { createEncounterDid } from '../../../src/modules/trust-tasks/module/sharedConnectEncounter'
 import { signSharedConnectDocument } from '../../../src/modules/trust-tasks/module/sharedConnectCeremony'
 import type { VtiMediatorEndpoints } from '../../../src/modules/trust-tasks/module/VtiMediatorTransport'
+import { removeStoreDir } from '../../helpers/storeDir'
 
 const MEDIATOR = { did: 'did:web:relay.example.org', wsEndpoint: 'wss://relay.example.org/ws' } as VtiMediatorEndpoints
 
@@ -63,7 +64,7 @@ describe('shared-connect step documents are proved for authentication', () => {
 
   afterAll(async () => {
     await agent?.shutdown()
-    rmSync(storeDir, { recursive: true, force: true })
+    removeStoreDir(storeDir)
   })
 
   const step = (issuer: string, recipient: string) => ({

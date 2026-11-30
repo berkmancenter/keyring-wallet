@@ -337,6 +337,22 @@ describe('the values each line names', () => {
     )
   })
 
+  it('a verified name is drawn without its https:// scheme (§6 "domain/@name")', () => {
+    const claim = 'https://agents.example.org/@notes'
+    const tree = show(<AgentIdentityBody identity={{ ...VERIFIED, verifiedName: claim }} />)
+    expect(tree.getByTestId(id('AgentIdentityVerifiedName'))).toHaveTextContent(
+      /ConnectedAgents\.VerifiedName:name=agents\.example\.org\/@notes$/
+    )
+    expect(tree.getByTestId(id('AgentIdentityVerifiedName'))).not.toHaveTextContent(/https:/)
+    // control: any other scheme is drawn as it is, without guessing.
+    const other = show(
+      <AgentIdentityBody identity={{ ...VERIFIED, verifiedName: 'http://agents.example.org/@notes' }} />
+    )
+    expect(other.getByTestId(id('AgentIdentityVerifiedName'))).toHaveTextContent(
+      /ConnectedAgents\.VerifiedName:name=http:\/\/agents\.example\.org\/@notes$/
+    )
+  })
+
   it('the unverified body names the name it gave itself, under the DID', () => {
     const tree = show(<AgentIdentityBody identity={UNVERIFIED} />)
     expect(tree.getByText('ConnectedAgents.CallsItself:name=Notes helper')).toBeTruthy()

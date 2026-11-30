@@ -51,7 +51,12 @@ describe('purpose labels', () => {
       expect(hcpPurposeLabel(`https://registry.trustoverip.org/dtg/purpose/personalisation/${n}`)).toBe(
         'personalisation'
       )
-    expect(hcpPurposeLabel('https://registry.trustoverip.org/dtg/purpose/taskExecution/1')).toBe('taskExecution')
+    expect(hcpPurposeLabel('https://registry.trustoverip.org/dtg/purpose/task-execution/1')).toBe('taskExecution')
+  })
+
+  it('match the registry kebab-case <name> the VTA sends, not the label key spelling', () => {
+    expect(hcpPurposeLabel('https://registry.trustoverip.org/dtg/purpose/task-execution/2')).toBe('taskExecution')
+    expect(hcpPurposeLabel('https://registry.trustoverip.org/dtg/purpose/taskExecution/1')).toBeUndefined()
   })
 
   it('give no label for any other IRI, or for none', () => {

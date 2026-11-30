@@ -154,7 +154,8 @@ describe('useMemberListAgents', () => {
       { did: 'did:key:z6MkHereNow', name: 'Here', handle: 'here-1abc', owner: 'Ada at work', agentId: here.id },
       { did: revoking.agentDid, name: 'Going', handle: 'going-4abc', owner: 'Ada at work', agentId: revoking.id },
     ])
-    // others stays empty: no service lists the room's authors' profile records (the module's "Differs" lines).
+    // others is empty: these services have no rooms port to read the authors' profile records through (DLG-L's
+    // tests, memberListOthers.test.tsx, give one).
     expect(result.current.others).toEqual([])
   })
 

@@ -7,11 +7,17 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 
-import { DidKey, TypedArrayEncoder, type Agent } from '@credo-ts/core'
+import { type Agent, type BaseEvent, DidKey, EventEmitter, InjectionSymbols, TypedArrayEncoder } from '@credo-ts/core'
 import type { DidCommV2PlaintextMessage } from '@credo-ts/didcomm'
 import { ed25519 } from '@noble/curves/ed25519.js'
+import { filter, Subject } from 'rxjs'
 
 import { memoryGenericRecords } from '../../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
+import { parseChatEvent } from '../../../chat/chatEvent'
+import { chatEventsStore } from '../../../chat/chatEventsStore'
+import { ChatEventRecord } from '../../../chat/records/ChatEventRecord'
+import { setAgentConnectEnabled } from '../../agentConnectFlag'
+import { setAgentRoomsEnabled } from '../../agentRoomsFlag'
 import type { RevokeDeps } from '../../revoke'
 import { AgentConnectionStore } from '../../store'
 import { agentRecord, FIXTURE_NOW } from '../../testing/fixtures'
@@ -24,6 +30,8 @@ import {
   buildRoomOffer,
   connectionState,
   type ControlReceipt,
+  KEYRING_LINE_TAG,
+  type KeyringLineEvents,
   LIVENESS_WINDOW_MS,
   type LiveAgentConnection,
   settingsLocaleOf,
@@ -962,5 +970,242 @@ describe('settings with an intent (fb-P1e)', () => {
     // control: an unknown language is en, never itself.
     expect(settingsLocaleOf('de')).toBe('en')
     expect(settingsLocaleOf(undefined)).toBe('en')
+  })
+})
+
+describe("Keyring's credential-removed line (7.23 K23-d, ruling 5's interim)", () => {
+  const ITEM = { memoryId: 'keyring-memory-educat1on', itemKey: 'credential/urn%3Auuid%3Adegree' }
+  const OTHER_ITEM = { memoryId: 'keyring-memory-educat1on', itemKey: 'credential/urn%3Auuid%3Amember' }
+  const TEXT =
+    'Keyring: "Degree" was revoked, so it has been removed from the memory "Education". Stop using what it said.'
+  const lineKey = (item: typeof ITEM) => `credential-removed|${item.memoryId}|${item.itemKey}`
+  // P1's (7.23): the repair resends the line only with the switch on; on here, off in the case that says so.
+  beforeEach(() => {
+    setAgentConnectEnabled(true)
+    setAgentRoomsEnabled(true)
+  })
+  afterEach(() => {
+    setAgentRoomsEnabled(false)
+    setAgentConnectEnabled(false)
+  })
+
+  it('with the P1 switch off the repair leaves the line unsent, and sends it once the switch is on', async () => {
+    const t = await lineSetup()
+    t.answerWith(async () => ({ result: 'unreachable', reason: 'transport' }))
+    await t.control.sendCredentialRemoved(t.record.id, TEXT, ITEM)
+    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
+    setAgentRoomsEnabled(false)
+    expect(await t.control.resendPending()).toEqual({ sent: [], pending: [], dropped: [] })
+    expect(t.sent).toHaveLength(1)
+    // control: the switch on, the same repair sends it.
+    setAgentRoomsEnabled(true)
+    expect((await t.control.resendPending()).sent).toEqual([`${t.record.id} ${ENVELOPE_TYPE.chat}`])
+    expect(t.sent).toHaveLength(2)
+  })
+
+  /** The chat module's events, in memory: where the phone keeps the line. */
+  function fakeLines() {
+    const saved: ChatEventRecord[] = []
+    let fail = false
+    const lines: KeyringLineEvents = {
+      list: async (connectionId) => saved.filter((e) => e.connectionId === connectionId),
+      save: async (record) => {
+        if (fail) throw new Error('storage failed')
+        saved.push(record)
+      },
+    }
+    return {
+      lines,
+      saved,
+      failSave: (on: boolean) => {
+        fail = on
+      },
+    }
+  }
+
+  async function lineSetup() {
+    const store = fakeLines()
+    const t = setup({ lines: store.lines })
+    const { record } = await connectedWithGrant(t)
+    return { ...t, ...store, record }
+  }
+
+  it('on the default path (no lines fake) the line reaches an open chat: the store hears it, with no re-read', async () => {
+    // The agent as credo wires it for this: the chat module's real ChatEventRepository over a storage service, and an
+    // EventEmitter whose emit feeds agent.events.observable, which chatEventsStore follows. Any other token falls back
+    // to the suite's signer.
+    const t = setup()
+    const { record } = await connectedWithGrant(t)
+    const agent = t.deps.agent as unknown as Record<string, unknown>
+    const signer = (agent.dependencyManager as { resolve: (token: unknown) => unknown }).resolve
+    const saved: ChatEventRecord[] = []
+    const events = new Subject<BaseEvent>()
+    const registrations = new Map<unknown, { useFactory: (c: unknown) => unknown }>()
+    const singletons = new Map<unknown, unknown>([
+      [EventEmitter, { emit: (_ctx: unknown, event: BaseEvent) => events.next(event) }],
+      [
+        InjectionSymbols.StorageService,
+        {
+          save: async (_ctx: unknown, r: ChatEventRecord) => void saved.push(r),
+          getAll: async () => [...saved],
+          findByQuery: async (_ctx: unknown, _cls: unknown, query: Record<string, string>) =>
+            saved.filter((r) =>
+              Object.entries(query).every(([k, v]) => (r.getTags() as unknown as Record<string, unknown>)[k] === v)
+            ),
+        },
+      ],
+    ])
+    const container = {
+      isRegistered: (token: unknown) => registrations.has(token) || singletons.has(token),
+      register: (token: unknown, provider: { useFactory: (c: unknown) => unknown }) =>
+        void registrations.set(token, provider),
+      resolve: (token: unknown): unknown => {
+        if (singletons.has(token)) return singletons.get(token)
+        const registration = registrations.get(token)
+        if (!registration) return signer(token)
+        const instance = registration.useFactory(container)
+        singletons.set(token, instance)
+        return instance
+      },
+    }
+    Object.assign(agent, {
+      context: {},
+      dependencyManager: { container, resolve: container.resolve },
+      events: { observable: (type: string) => events.pipe(filter((e) => e.type === type)) },
+    })
+    chatEventsStore.attach(t.deps.agent)
+    try {
+      const connectionId = record.chatConnectionId as string
+      // The store's first read of every event is async: wait for it, so what follows is the event path alone.
+      for (let i = 0; i < 100 && chatEventsStore.chat(connectionId) === undefined; i++)
+        await new Promise((r) => setTimeout(r, 5))
+      expect(chatEventsStore.chat(connectionId)).toEqual([])
+
+      // CONTROL: a record written straight to storage, with no RecordSaved, is not heard; only the event moves the store.
+      saved.push(new ChatEventRecord({ connectionId, role: 'sent', eventId: 'unheard', eventType: 'message' } as never))
+      expect(chatEventsStore.chat(connectionId)).toEqual([])
+
+      expect(await t.control.sendCredentialRemoved(record.id, TEXT, ITEM)).toMatchObject({ result: 'sent' })
+      const heard = chatEventsStore.chat(connectionId) ?? []
+      expect(heard).toHaveLength(1)
+      expect(heard[0].getTag('agentKeyringLine')).toBe('credentialRemoved')
+      expect(heard[0].content?.text).toBe(TEXT)
+    } finally {
+      chatEventsStore.forget()
+    }
+  })
+
+  it('sends one keyring/chat/1.0 message carrying the text, which the agent reads as a chat message', async () => {
+    const t = await lineSetup()
+    expect(await t.control.sendCredentialRemoved(t.record.id, TEXT, ITEM)).toMatchObject({ result: 'sent' })
+    expect(t.sent).toHaveLength(1)
+    const sent = body(t.sent[0].plaintext)
+    expect(sent.type).toBe(ENVELOPE_TYPE.chat)
+    expect((await t.agentReads(t.sent[0].plaintext)).result).toBe('ok')
+    const parsed = parseChatEvent(sent.payload, { now: t.now() })
+    expect(parsed.ok && parsed.event.type === 'message' ? parsed.event.content?.text : undefined).toBe(TEXT)
+  })
+
+  it('writes its intent before the send, and marks it sent after', async () => {
+    const t = await lineSetup()
+    let atSend: unknown
+    t.answerWith(async (plaintext) => {
+      atSend = await t.control.intentFor(t.record.id, ENVELOPE_TYPE.chat, lineKey(ITEM))
+      return { result: 'sent', id: plaintext.id!, settled: 'fenced' as const }
+    })
+    await t.control.sendCredentialRemoved(t.record.id, TEXT, ITEM)
+    expect(atSend).toMatchObject({ agentId: t.record.id, type: ENVELOPE_TYPE.chat, lineKey: lineKey(ITEM) })
+    expect(atSend).not.toHaveProperty('sentAt')
+    expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.chat, lineKey(ITEM))).toMatchObject({
+      sentAt: expect.any(String),
+    })
+  })
+
+  it("keeps the line in the agent chat on the phone once, tagged as Keyring's", async () => {
+    const t = await lineSetup()
+    await t.control.sendCredentialRemoved(t.record.id, TEXT, ITEM)
+    expect(t.saved).toHaveLength(1)
+    const [line] = t.saved
+    expect(line).toMatchObject({ connectionId: `agent-chat:${t.record.id}`, role: 'sent', eventType: 'message' })
+    expect(line.content?.text).toBe(TEXT)
+    expect(line.getTag(KEYRING_LINE_TAG)).toBe('credentialRemoved')
+    expect(line.eventId).toBe(body(t.sent[0].plaintext).payload.eventId)
+    // control: no delivery tag, so the chat neither counts it toward the stop at 20 nor resends it itself.
+    expect(line.getTag('agentDelivery')).toBeUndefined()
+  })
+
+  it('a second call for the same item sends the same document and keeps no second line', async () => {
+    const t = await lineSetup()
+    await t.control.sendCredentialRemoved(t.record.id, TEXT, ITEM)
+    await t.control.sendCredentialRemoved(t.record.id, 'other words', ITEM)
+    const [first, again] = t.sent.map((s) => body(s.plaintext))
+    expect(again.id).toBe(first.id)
+    expect(again.payload).toEqual(first.payload)
+    expect(t.saved).toHaveLength(1)
+  })
+
+  it('control: another item is its own intent and its own line', async () => {
+    const t = await lineSetup()
+    await t.control.sendCredentialRemoved(t.record.id, TEXT, ITEM)
+    await t.control.sendCredentialRemoved(t.record.id, TEXT, OTHER_ITEM)
+    const [first, second] = t.sent.map((s) => body(s.plaintext))
+    expect(second.id).not.toBe(first.id)
+    expect(second.payload.eventId).not.toBe(first.payload.eventId)
+    expect(t.saved).toHaveLength(2)
+  })
+
+  it('a line the carrier did not take is resent by the repair, with the same envelope and event id', async () => {
+    const t = await lineSetup()
+    t.answerWith(async () => ({ result: 'unreachable', reason: 'transport' }))
+    await t.control.sendCredentialRemoved(t.record.id, TEXT, ITEM)
+    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
+    expect(await t.control.resendPending()).toEqual({
+      sent: [`${t.record.id} ${ENVELOPE_TYPE.chat}`],
+      pending: [],
+      dropped: [],
+    })
+    const [first, again] = t.sent.map((s) => body(s.plaintext))
+    expect(again.id).toBe(first.id)
+    expect(again.payload).toEqual(first.payload)
+    expect(t.saved).toHaveLength(1)
+    // control: once sent, the repair has nothing left.
+    expect(await t.control.resendPending()).toEqual({ sent: [], pending: [], dropped: [] })
+  })
+
+  it('a crash keeping the line leaves the intent; the repair keeps the line and sends it', async () => {
+    const t = await lineSetup()
+    t.failSave(true)
+    await expect(t.control.sendCredentialRemoved(t.record.id, TEXT, ITEM)).rejects.toThrow('storage failed')
+    expect(t.sent).toHaveLength(0)
+    expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.chat, lineKey(ITEM))).toBeDefined()
+    t.failSave(false)
+    expect((await t.control.resendPending()).sent).toEqual([`${t.record.id} ${ENVELOPE_TYPE.chat}`])
+    expect(t.saved).toHaveLength(1)
+    expect(t.sent).toHaveLength(1)
+  })
+
+  it('a revoked agent is never told: nothing is sent, kept or intended', async () => {
+    const t = await lineSetup()
+    await t.store.update(t.record.id, (r) => ({ ...r, state: 'revoked' }))
+    expect(await t.control.sendCredentialRemoved(t.record.id, TEXT, ITEM)).toEqual({ result: 'notActive' })
+    expect(t.sent).toHaveLength(0)
+    expect(t.saved).toHaveLength(0)
+    expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.chat, lineKey(ITEM))).toBeUndefined()
+  })
+
+  it('a line intent for an agent revoked since is dropped by the repair, never sent', async () => {
+    const t = await lineSetup()
+    t.answerWith(async () => ({ result: 'unreachable', reason: 'transport' }))
+    await t.control.sendCredentialRemoved(t.record.id, TEXT, ITEM)
+    await t.store.update(t.record.id, (r) => ({ ...r, state: 'revoked' }))
+    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
+    expect(await t.control.resendPending()).toEqual({
+      sent: [],
+      pending: [],
+      dropped: [`${t.record.id} ${ENVELOPE_TYPE.chat}`],
+    })
+    expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.chat, lineKey(ITEM))).toBeUndefined()
+    // control: only the first, unreachable, send went out.
+    expect(t.sent).toHaveLength(1)
   })
 })

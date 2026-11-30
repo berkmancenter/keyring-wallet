@@ -23,11 +23,12 @@ import { AskarModule } from '@credo-ts/askar'
 import { Agent, PeerDidNumAlgo } from '@credo-ts/core'
 import { agentDependencies } from '@credo-ts/node'
 import { askarNodeJS as askar } from '@openwallet-foundation/askar-nodejs'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
 import { openChallenge, sameChallenge, sealChallenge } from '../../../src/modules/vrc/contacts/continuityCrypto'
+import { removeStoreDir } from '../../helpers/storeDir'
 
 async function relationshipDid(agent: Agent): Promise<string> {
   const result = await agent.dids.create({
@@ -70,7 +71,7 @@ describe('continuity crypto on a real KMS', () => {
 
   afterAll(async () => {
     await agent?.shutdown()
-    rmSync(storeDir, { recursive: true, force: true })
+    removeStoreDir(storeDir)
   })
 
   test('a challenge sealed to one relationship DID opens with its key, and says which', async () => {

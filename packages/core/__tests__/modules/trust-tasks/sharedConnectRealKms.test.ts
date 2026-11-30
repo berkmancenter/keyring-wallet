@@ -23,7 +23,7 @@ import { AskarModule } from '@credo-ts/askar'
 import { Agent, JsonTransformer, PeerDidNumAlgo, W3cCredentialsModule } from '@credo-ts/core'
 import { agentDependencies } from '@credo-ts/node'
 import { askarNodeJS as askar } from '@openwallet-foundation/askar-nodejs'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
@@ -35,6 +35,7 @@ import {
 } from '../../../src/modules/trust-tasks/module/sharedConnectCredential'
 import { Inviter, signJcs, verifyJcs } from '../../../src/modules/trust-tasks/__tests__/fixtures/shared-connect/inviter'
 import { receivedVrcJson, storeReceivedVrc } from '../../../src/modules/trust-tasks/module/sharedConnectStore'
+import { removeStoreDir } from '../../helpers/storeDir'
 
 async function relationshipDid(agent: Agent): Promise<string> {
   const result = await agent.dids.create({
@@ -77,7 +78,7 @@ describe('shared-connect VRC on a real KMS', () => {
 
   afterAll(async () => {
     await agent?.shutdown()
-    rmSync(storeDir, { recursive: true, force: true })
+    removeStoreDir(storeDir)
   })
 
   test('signDocumentProof / verifyDocumentProof round-trip on a did:peer, and tampering fails', async () => {

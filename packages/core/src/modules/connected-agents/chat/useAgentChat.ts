@@ -52,6 +52,7 @@ import { foldChatEvents, type ChatReaction } from '../../chat/fold'
 import { getChatEventRepository } from '../../chat/ChatModule'
 import { ChatEventRecord, type ChatEventRole } from '../../chat/records/ChatEventRecord'
 import { withKeyLock } from '../../trust-tasks/module/keyedRecords'
+import { isAgentRoomsEnabled } from '../agentRoomsFlag'
 import type { AgentConnectionStore } from '../store'
 import type { AgentConnection } from '../types'
 import { agentChatConnectionId } from './chatIdentity'
@@ -60,6 +61,7 @@ import {
   type AgentControl,
   type AgentMentionReport,
   connectionState,
+  isKeyringLine,
   type LiveAgentConnection,
 } from './control'
 import { ENVELOPE_TYPE, newEnvelopeId } from './envelope'
@@ -91,6 +93,12 @@ export interface AgentChatMessage {
   /** A photo or file the agent sent: not carried in P0, so the bubble says it is unsupported. */
   unsupportedAttachment: boolean
   delivery?: AgentChatDelivery
+  /**
+   * A line Keyring sent itself (7.23, `isKeyringLine`), not one the owner wrote: drawn with the Keyring mark (U23-c),
+   * never as the owner's bubble. It has no `delivery`: the chat never sent it as the owner's, and its own intent is its
+   * delivery (`AgentControl.sendCredentialRemoved`). Present only with the P1 switch on; off, such a line is left out.
+   */
+  byKeyring?: true
 }
 
 /**
@@ -183,16 +191,20 @@ export function agentChatView(
   let messages: AgentChatMessage[] | undefined
   if (events) {
     const folded = foldChatEvents([...events])
-    messages = folded.messages.map((m) => ({
-      eventId: m.eventId,
-      role: m.role,
-      ...(m.content?.text !== undefined ? { text: m.content.text } : {}),
-      ...(m.inReplyTo ? { inReplyTo: m.inReplyTo } : {}),
-      at: m.sentTime.toISOString(),
-      reactions: folded.reactions.get(m.eventId) ?? [],
-      unsupportedAttachment: (m.attachments ?? []).some((a) => 'unsupported' in a),
-      ...(deliveryOf(m) ? { delivery: deliveryOf(m) } : {}),
-    }))
+    // Keyring's own lines are P1's (7.23): with the switch off they are left out, even one written while it was on.
+    const p1 = isAgentRoomsEnabled()
+    messages = folded.messages
+      .filter((m) => p1 || !isKeyringLine(m))
+      .map((m) => ({
+        eventId: m.eventId,
+        role: m.role,
+        ...(m.content?.text !== undefined ? { text: m.content.text } : {}),
+        ...(m.inReplyTo ? { inReplyTo: m.inReplyTo } : {}),
+        at: m.sentTime.toISOString(),
+        reactions: folded.reactions.get(m.eventId) ?? [],
+        unsupportedAttachment: (m.attachments ?? []).some((a) => 'unsupported' in a),
+        ...(isKeyringLine(m) ? { byKeyring: true as const } : deliveryOf(m) ? { delivery: deliveryOf(m) } : {}),
+      }))
   }
   const state: AgentChatState = options.versionMismatch
     ? 'versionMismatch'

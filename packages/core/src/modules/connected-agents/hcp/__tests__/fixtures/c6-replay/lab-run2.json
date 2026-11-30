@@ -1,0 +1,1794 @@
+{
+  "source": "openvti-starter lab driver (scripts/hcp-lab.ts) output hcp-lab-run2.json (VTA image vta:hcp-684fc0b6, VTI main 684fc0b6f + hcp; mediator 0.57.0 tunnel; stand-in Management Client in Keyring's place)",
+  "label": "run2",
+  "startedAt": "2026-11-29T17:43:46.294Z",
+  "steps": [
+    {
+      "step": "0 wiring",
+      "ok": true,
+      "ms": 1660,
+      "detail": {
+        "vtaDid": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "mediatorDid": "did:webvh:QmbqE9QYZp5CPT52vZEgo3dW3toK9twTUSVJtmF4DD6rZK:mpegs-estates-style-examine.trycloudflare.com",
+        "standin": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "agent": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z\u2026"
+      }
+    },
+    {
+      "step": "0b TSP relationships (stand-in, agent)",
+      "ok": true,
+      "ms": 325,
+      "detail": {}
+    },
+    {
+      "step": "1a stand-in summary before (governance over TSP from the admin DID)",
+      "ok": true,
+      "ms": 417,
+      "detail": {
+        "kind": "summary",
+        "clients": []
+      }
+    },
+    {
+      "step": "1b seed: hcp/entries/create (person-declared, tokenless)",
+      "ok": true,
+      "ms": 348,
+      "detail": {
+        "kind": "created",
+        "entry": {
+          "assertion": {
+            "declarationType": "person-declared"
+          },
+          "classification": {
+            "categories": ["preferences"]
+          },
+          "content": {
+            "language": "en",
+            "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+            "value": "Prefers a window seat"
+          },
+          "id": "urn:uuid:76da6229-5558-807c-9c79-57ee9538bde1",
+          "record": {
+            "provenance": {
+              "assertedAt": "2026-11-29T17:43:48Z",
+              "assertedBy": {
+                "assurance": "authenticated",
+                "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq"
+              },
+              "authorizedUnder": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+              "recordedAt": "2026-11-29T17:43:48Z",
+              "recordedByProvider": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+              "source": "management-client",
+              "submittedByClient": {
+                "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                "name": "Management Client",
+                "operator": {
+                  "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                  "name": "Authorizing Principal"
+                }
+              }
+            },
+            "status": "active",
+            "version": 1
+          },
+          "schema": "https://hcp.example/spec/entry/2.0",
+          "subject": {
+            "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq"
+          },
+          "type": ["ContextEntry"]
+        }
+      }
+    },
+    {
+      "step": "2-3 consent request pushed to the stand-in (parentThreadId = scanned thread, number checked)",
+      "ok": true,
+      "ms": 1533,
+      "detail": {
+        "kinds": ["items", "categories", "purposes", "client"],
+        "text": "[ ] Agent: Agent \u2026LmNvbSJ9, run by Client Operator not configured (did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9) (did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9)\n[ ] read: preferences (preferences)\n[ ] Purpose: Carry out a task you asked the agent to do (https://registry.trustoverip.org/dtg/purpose/task-execution/1)\n[ ] Each answer usable for up to 1 h after it is read\n[ ] Temporary access, ends 2026-11-29T21:48:49Z\n[ ] Does not follow your directives",
+        "expiresAt": "2026-11-29T17:48:49Z",
+        "parentThreadId": "urn:uuid:fc86b127-532d-4ef5-9e98-9c4f57b68310",
+        "effects": ["hcpClient", "hcpCategory", "hcpPurpose", "hcpUseUntil", "hcpGrantTerm", "hcpDirectives"]
+      }
+    },
+    {
+      "step": "4 stand-in approves (task-consent/decision 0.2, assertionMethod)",
+      "ok": true,
+      "ms": 369,
+      "detail": {
+        "kind": "approved",
+        "threadId": "urn:uuid:fc86b127-532d-4ef5-9e98-9c4f57b68310",
+        "status": "granted"
+      }
+    },
+    {
+      "step": "5a resubmission: grant + token",
+      "ok": true,
+      "ms": 4094,
+      "detail": {
+        "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+        "expiresAt": "2026-11-29T21:43:54Z",
+        "tokenExpiresAt": "2026-11-29T21:43:54Z",
+        "tokenCount": 1
+      }
+    },
+    {
+      "step": "5b query: answers from context",
+      "ok": true,
+      "ms": 396,
+      "detail": {
+        "entries": [
+          {
+            "ref": "3ba56e579c9581af47fe6b72babfd69cb3781e2ade18bd5bf1de71a1fe29b27c",
+            "categories": ["preferences"],
+            "useUntil": "2026-11-29T18:43:55Z",
+            "text": "Prefers a window seat"
+          }
+        ],
+        "minimization": {
+          "method": "lexical"
+        },
+        "purpose": "https://registry.trustoverip.org/dtg/purpose/task-execution/1"
+      }
+    },
+    {
+      "step": "6 the person adds a memory (hcp/entries/create)",
+      "ok": true,
+      "ms": 361,
+      "detail": {
+        "ok": true
+      }
+    },
+    {
+      "step": "7 next answer uses it (lexical order puts it first)",
+      "ok": true,
+      "ms": 355,
+      "detail": {
+        "entries": [
+          {
+            "text": "I'm vegetarian",
+            "useUntil": "2026-11-29T18:43:55Z"
+          },
+          {
+            "text": "Prefers a window seat",
+            "useUntil": "2026-11-29T18:43:55Z"
+          }
+        ]
+      }
+    },
+    {
+      "step": "8a revoke (hcp/grants/revoke, tokenless)",
+      "ok": true,
+      "ms": 302,
+      "detail": {
+        "kind": "revoked",
+        "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+        "revokedAt": "2026-11-29T17:43:56Z"
+      }
+    },
+    {
+      "step": "9a old token refused hcp:invalidToken",
+      "ok": true,
+      "ms": 336,
+      "detail": {
+        "kind": "refused",
+        "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+        "code": "hcp:invalidToken",
+        "message": "the access token is not valid",
+        "grantForgotten": true
+      }
+    },
+    {
+      "step": "9b notice received, processed and acknowledged",
+      "ok": true,
+      "ms": 5193,
+      "detail": {
+        "loop": {
+          "stopped": "signal",
+          "delivered": 1,
+          "dropped": 0
+        },
+        "notice": {
+          "noticeId": "urn:uuid:55727087-d026-4f16-990d-44617f7ff3e8",
+          "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+          "revokedAt": "2026-11-29T17:43:56Z"
+        }
+      }
+    },
+    {
+      "step": "8b Keyring-style Telling\u2026 -> told",
+      "ok": true,
+      "ms": 5193,
+      "detail": {
+        "states": ["telling", "told"],
+        "final": {
+          "state": "told",
+          "source": "audit",
+          "revokedAt": "2026-11-29T17:43:56Z",
+          "at": "2026-11-29T17:43:57Z"
+        }
+      }
+    },
+    {
+      "step": "9c after the notice the client holds nothing (no-grant)",
+      "ok": true,
+      "ms": 0,
+      "detail": {
+        "kind": "no-grant",
+        "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f"
+      }
+    },
+    {
+      "step": "10a audit read (hcp/audit/read)",
+      "ok": true,
+      "ms": 419,
+      "detail": {
+        "eventTypes": ["grant.issued", "context.read", "context.read", "grant.revoked", "revocation.notified"]
+      }
+    },
+    {
+      "step": "10b disclosure summary (notification delivered)",
+      "ok": true,
+      "ms": 423,
+      "detail": {
+        "kind": "summary",
+        "clients": [
+          {
+            "categories": ["preferences"],
+            "client": {
+              "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+              "name": "Agent \u2026LmNvbSJ9",
+              "operator": {
+                "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+                "name": "Client Operator not configured"
+              }
+            },
+            "entries": 2,
+            "firstAt": "2026-11-29T17:43:55Z",
+            "grants": [
+              {
+                "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+                "status": "revoked"
+              }
+            ],
+            "lastAt": "2026-11-29T17:43:55Z",
+            "notification": "delivered",
+            "purposes": ["https://registry.trustoverip.org/dtg/purpose/task-execution/1"],
+            "retrievals": 2,
+            "usableUntil": "2026-11-29T17:43:57Z"
+          }
+        ]
+      }
+    }
+  ],
+  "transcript": [
+    {
+      "at": "2026-11-29T17:43:48.283Z",
+      "from": "standin",
+      "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#request",
+      "threadId": "urn:uuid:22e88842-fb7a-451e-9fa0-5a6316d5091d",
+      "doc": {
+        "id": "urn:uuid:22e88842-fb7a-451e-9fa0-5a6316d5091d",
+        "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#request",
+        "issuer": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "recipient": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:48Z",
+        "threadId": "urn:uuid:22e88842-fb7a-451e-9fa0-5a6316d5091d",
+        "payload": {},
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:48Z",
+          "verificationMethod": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq#z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+          "proofPurpose": "authentication",
+          "proofValue": "z29HQyMbqJMG5GZTrL3pLd9snqjQ81Zn5o7LmrZSRADUH7X47ZwbfVRUQzj6Xyta8UTJiMiDY8jLJad8V1CmdsstU"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:48.698Z",
+      "to": "standin",
+      "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#response",
+      "threadId": "urn:uuid:22e88842-fb7a-451e-9fa0-5a6316d5091d",
+      "doc": {
+        "id": "urn:uuid:014c3d1c-2936-4468-8f54-5725f55c2206",
+        "issuedAt": "2026-11-29T17:43:48Z",
+        "issuer": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "payload": {
+          "clients": []
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:48Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "zydQnU4jtcw2sEorwGM4Y62o6v2AqLh4tBi3UxjamErQiiAiG1kiKcKHgkNECTrqrRsY58KxWtEtSLv9fB2DoZVW",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com#key-0"
+        },
+        "recipient": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "threadId": "urn:uuid:22e88842-fb7a-451e-9fa0-5a6316d5091d",
+        "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:48.699Z",
+      "from": "standin",
+      "type": "https://trusttasks.org/spec/hcp/entries/create/0.1#request",
+      "threadId": "urn:uuid:f5fb191d-9dad-4d5c-a1fd-9d35eae1bb30",
+      "doc": {
+        "id": "urn:uuid:f5fb191d-9dad-4d5c-a1fd-9d35eae1bb30",
+        "type": "https://trusttasks.org/spec/hcp/entries/create/0.1#request",
+        "issuer": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "recipient": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:48Z",
+        "threadId": "urn:uuid:f5fb191d-9dad-4d5c-a1fd-9d35eae1bb30",
+        "payload": {
+          "schema": "https://hcp.example/spec/entry/2.0",
+          "subject": {
+            "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq"
+          },
+          "content": {
+            "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+            "value": "Prefers a window seat",
+            "language": "en"
+          },
+          "classification": {
+            "categories": ["preferences"]
+          },
+          "assertion": {
+            "declarationType": "person-declared"
+          },
+          "record": {
+            "provenance": {
+              "source": "management-client"
+            }
+          }
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:48Z",
+          "verificationMethod": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq#z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+          "proofPurpose": "authentication",
+          "proofValue": "z3gv6fiMYjGAsiwMFFNZvJCH5xYmVP52UbS1qqzSiUM25g8NKp8PUYFEKpv9LJGa4EHgoPAEDVMrA33rGZ3S7upkM"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:49.046Z",
+      "to": "standin",
+      "type": "https://trusttasks.org/spec/hcp/entries/create/0.1#response",
+      "threadId": "urn:uuid:f5fb191d-9dad-4d5c-a1fd-9d35eae1bb30",
+      "doc": {
+        "id": "urn:uuid:2d52a611-5225-4378-a7fc-e7482d5eded9",
+        "issuedAt": "2026-11-29T17:43:48Z",
+        "issuer": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "payload": {
+          "entry": {
+            "assertion": {
+              "declarationType": "person-declared"
+            },
+            "classification": {
+              "categories": ["preferences"]
+            },
+            "content": {
+              "language": "en",
+              "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+              "value": "Prefers a window seat"
+            },
+            "id": "urn:uuid:76da6229-5558-807c-9c79-57ee9538bde1",
+            "record": {
+              "provenance": {
+                "assertedAt": "2026-11-29T17:43:48Z",
+                "assertedBy": {
+                  "assurance": "authenticated",
+                  "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq"
+                },
+                "authorizedUnder": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                "recordedAt": "2026-11-29T17:43:48Z",
+                "recordedByProvider": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+                "source": "management-client",
+                "submittedByClient": {
+                  "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                  "name": "Management Client",
+                  "operator": {
+                    "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                    "name": "Authorizing Principal"
+                  }
+                }
+              },
+              "status": "active",
+              "version": 1
+            },
+            "schema": "https://hcp.example/spec/entry/2.0",
+            "subject": {
+              "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq"
+            },
+            "type": ["ContextEntry"]
+          }
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:48Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z2UqjSKNTXsCW2X8A5DnTSZjNM8EEvJ8riJZuvRTu1GtscHz3EFb1DMPcT5DyPnm4z1xnaxegqQ7YYBMetcvktNEP",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com#key-0"
+        },
+        "recipient": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "threadId": "urn:uuid:f5fb191d-9dad-4d5c-a1fd-9d35eae1bb30",
+        "type": "https://trusttasks.org/spec/hcp/entries/create/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:49.047Z",
+      "from": "agent",
+      "type": "https://trusttasks.org/spec/hcp/grants/request/0.1#request",
+      "threadId": "urn:uuid:fc86b127-532d-4ef5-9e98-9c4f57b68310",
+      "doc": {
+        "id": "urn:uuid:fc86b127-532d-4ef5-9e98-9c4f57b68310",
+        "type": "https://trusttasks.org/spec/hcp/grants/request/0.1#request",
+        "issuer": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+        "recipient": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:49Z",
+        "threadId": "urn:uuid:fc86b127-532d-4ef5-9e98-9c4f57b68310",
+        "payload": {
+          "access": [
+            {
+              "type": "https://hcp.example/spec/authorization/context-access",
+              "actions": ["read"],
+              "categories": ["preferences"],
+              "purposes": [
+                {
+                  "code": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+                  "description": "Book travel the way you like it"
+                }
+              ]
+            }
+          ]
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:49Z",
+          "verificationMethod": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9#key-2",
+          "proofPurpose": "authentication",
+          "proofValue": "z3ud6ZnQ3vwxnffnWgSeK8gBZnPBZdXQHi2rmQHjPYQnS3Eeibh2ACz76ZCvJnu15EfEb4E1zMxaQnFXeo7mbTNbh"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:49.552Z",
+      "to": "agent",
+      "type": "https://trusttasks.org/spec/trust-task-next-step/0.1",
+      "threadId": "urn:uuid:fc86b127-532d-4ef5-9e98-9c4f57b68310",
+      "doc": {
+        "id": "urn:uuid:19201721-09d2-4363-ad48-f600ee987442",
+        "issuedAt": "2026-11-29T17:43:49Z",
+        "issuer": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "payload": {
+          "continuation": "resubmit",
+          "expects": [
+            {
+              "hint": {
+                "retryAfter": 5
+              },
+              "reason": "The request is with the person, who has not decided yet.",
+              "typeUri": "https://trusttasks.org/spec/hcp/grants/request/0.1#request"
+            }
+          ],
+          "inResponseTo": {
+            "id": "urn:uuid:fc86b127-532d-4ef5-9e98-9c4f57b68310",
+            "typeUri": "https://trusttasks.org/spec/hcp/grants/request/0.1#request"
+          }
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:49Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z5yeB3nh6hxGE1dW9CUn6V7ixApkrgyxgLKKBMTLR3we4ch5d68MZnrvvUFuvnstcroThtfEznLViZvYLfqqdj1Px",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com#key-0"
+        },
+        "recipient": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+        "threadId": "urn:uuid:fc86b127-532d-4ef5-9e98-9c4f57b68310",
+        "type": "https://trusttasks.org/spec/trust-task-next-step/0.1"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:50.580Z",
+      "from": "standin",
+      "type": "https://trusttasks.org/spec/task-consent/decision/0.2#request",
+      "threadId": "urn:uuid:f6a4e3e7-6690-4b03-9bbb-6fc80570776d",
+      "doc": {
+        "id": "urn:uuid:f6a4e3e7-6690-4b03-9bbb-6fc80570776d",
+        "type": "https://trusttasks.org/spec/task-consent/decision/0.2#request",
+        "issuer": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "recipient": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:50Z",
+        "threadId": "urn:uuid:f6a4e3e7-6690-4b03-9bbb-6fc80570776d",
+        "payload": {
+          "challenge": "9dcae1ef92854ae4bfb13dfa3806de00a071f5eed1c04b22aa2a1e51ff4c04e3",
+          "payloadDigest": "zQmPK9qa4yHo5Xr43VeBZr6UypN2pfLcWDyjZfea6GsBUuq",
+          "decision": "approve"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:50Z",
+          "verificationMethod": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq#z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5g7yATpdzcz1U66SL62ycRdAoZRSCcxwkY3z3PvVGGYBJbVApfRCzB9qCnNS3eAUHd2Wo5XnRevHSBZGnWm5TgNv"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:50.948Z",
+      "to": "standin",
+      "type": "https://trusttasks.org/spec/task-consent/decision/0.2#response",
+      "threadId": "urn:uuid:f6a4e3e7-6690-4b03-9bbb-6fc80570776d",
+      "doc": {
+        "id": "urn:uuid:bac55233-e729-45cf-aedd-9c5337bc1030",
+        "issuedAt": "2026-11-29T17:43:50Z",
+        "issuer": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "payload": {
+          "approvals": 1,
+          "payloadDigest": "zQmPK9qa4yHo5Xr43VeBZr6UypN2pfLcWDyjZfea6GsBUuq",
+          "status": "granted"
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:50Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "zpcMTE1rEJKztknPcXi2zZDyUpAuJw8QrzcqyAwrH6TB7ocoMZd8642v5a5Ws2z9ShS6pHPqe9VaQH1zU7j6XRe9",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com#key-0"
+        },
+        "recipient": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "threadId": "urn:uuid:f6a4e3e7-6690-4b03-9bbb-6fc80570776d",
+        "type": "https://trusttasks.org/spec/task-consent/decision/0.2#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:54.557Z",
+      "from": "agent",
+      "type": "https://trusttasks.org/spec/hcp/grants/request/0.1#request",
+      "threadId": "urn:uuid:fc86b127-532d-4ef5-9e98-9c4f57b68310",
+      "doc": {
+        "id": "urn:uuid:1c83bcf4-1b10-4d3d-8d0b-5f2e9f2f0d99",
+        "type": "https://trusttasks.org/spec/hcp/grants/request/0.1#request",
+        "issuer": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+        "recipient": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:54Z",
+        "threadId": "urn:uuid:fc86b127-532d-4ef5-9e98-9c4f57b68310",
+        "payload": {
+          "access": [
+            {
+              "type": "https://hcp.example/spec/authorization/context-access",
+              "actions": ["read"],
+              "categories": ["preferences"],
+              "purposes": [
+                {
+                  "code": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+                  "description": "Book travel the way you like it"
+                }
+              ]
+            }
+          ]
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:54Z",
+          "verificationMethod": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9#key-2",
+          "proofPurpose": "authentication",
+          "proofValue": "z3qG4Y5ZtEC4iDFFXmAfVvZXBqLe1Qq6vapkSdtkHyNWijhJw9LcjVVba5nLFU4s64SoorJb1YJED945mXegXizcf"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:55.042Z",
+      "to": "agent",
+      "type": "https://trusttasks.org/spec/hcp/grants/request/0.1#response",
+      "threadId": "urn:uuid:fc86b127-532d-4ef5-9e98-9c4f57b68310",
+      "doc": {
+        "id": "urn:uuid:126c7f1d-6c89-48e1-8518-a23d3c19a84f",
+        "issuedAt": "2026-11-29T17:43:54Z",
+        "issuer": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "payload": {
+          "accessTokenDigest": "uEiA7dMOwDVhwKnRUCIVzbfjEpln9n1-Viu56XVpDwIc_Mg",
+          "grant": {
+            "access": [
+              {
+                "actions": ["read"],
+                "categories": ["preferences"],
+                "purposes": [
+                  {
+                    "code": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+                    "description": "Carry out a task you asked the agent to do"
+                  }
+                ],
+                "type": "https://hcp.example/spec/authorization/context-access"
+              }
+            ],
+            "authorizingPrincipal": {
+              "id": "urn:vti:hcp:subject:6ccedc88f3352dedaca7d8d4f92ded63f3d264eed2055c2d2c459e509f095123"
+            },
+            "client": {
+              "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+              "name": "Agent \u2026LmNvbSJ9",
+              "operator": {
+                "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+                "name": "Client Operator not configured"
+              }
+            },
+            "expiresAt": "2026-11-29T21:43:54Z",
+            "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+            "grantType": "temporary",
+            "issuedAt": "2026-11-29T17:43:54Z",
+            "status": "active",
+            "subject": {
+              "id": "urn:vti:hcp:subject:6ccedc88f3352dedaca7d8d4f92ded63f3d264eed2055c2d2c459e509f095123"
+            }
+          },
+          "tokenExpiresAt": "2026-11-29T21:43:54Z"
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:54Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z56gD7AnRTKwKsnVaUmPKu5kdZq3pHvRZh9CEmDTVWn2E79VJWzefc5boirHCGg8CEajqXR8P1S5XQk8pJyNngvqt",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com#key-0"
+        },
+        "recipient": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+        "threadId": "urn:uuid:fc86b127-532d-4ef5-9e98-9c4f57b68310",
+        "type": "https://trusttasks.org/spec/hcp/grants/request/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:55.043Z",
+      "from": "agent",
+      "type": "https://trusttasks.org/spec/hcp/entries/query/0.1#request",
+      "threadId": "urn:uuid:77798ce2-de23-4744-9d14-c499c4615fed",
+      "doc": {
+        "id": "urn:uuid:77798ce2-de23-4744-9d14-c499c4615fed",
+        "type": "https://trusttasks.org/spec/hcp/entries/query/0.1#request",
+        "issuer": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+        "recipient": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:55Z",
+        "threadId": "urn:uuid:77798ce2-de23-4744-9d14-c499c4615fed",
+        "payload": {
+          "query": "seat",
+          "purpose": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+          "accessTokenDigest": "uEiA7dMOwDVhwKnRUCIVzbfjEpln9n1-Viu56XVpDwIc_Mg",
+          "categories": ["preferences"]
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:55Z",
+          "verificationMethod": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9#key-2",
+          "proofPurpose": "authentication",
+          "proofValue": "z3gbS4kdELGhnd84YTHsvj6abnbbLtjoSHEGq3iJMhjDYAC2x3EjmpXuin5bPdtM6UZd4taKF3FPvM18EGqfG82jH"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:55.438Z",
+      "to": "agent",
+      "type": "https://trusttasks.org/spec/hcp/entries/query/0.1#response",
+      "threadId": "urn:uuid:77798ce2-de23-4744-9d14-c499c4615fed",
+      "doc": {
+        "id": "urn:uuid:ac24a441-adca-4b2a-81da-929fb6f89b61",
+        "issuedAt": "2026-11-29T17:43:55Z",
+        "issuer": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "payload": {
+          "categoriesSearched": ["preferences"],
+          "directives": [],
+          "entries": [
+            {
+              "assertion": {
+                "declarationType": "person-declared"
+              },
+              "classification": {
+                "categories": ["preferences"]
+              },
+              "content": {
+                "language": "en",
+                "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+                "value": "Prefers a window seat"
+              },
+              "ref": "3ba56e579c9581af47fe6b72babfd69cb3781e2ade18bd5bf1de71a1fe29b27c",
+              "standing": {
+                "assurance": "authenticated",
+                "confirmed": false
+              },
+              "useUntil": "2026-11-29T18:43:55Z",
+              "version": 1
+            }
+          ],
+          "minimization": {
+            "method": "lexical"
+          },
+          "respondedAt": "2026-11-29T17:43:55Z",
+          "retrievalId": "urn:uuid:8a8840e9-a2b0-4173-af24-40a2e93e79ec"
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:55Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z3k89UaiQE5vvZM1khQNyDU2Q4sQhYrWezwE1v6ymUBSbAzmhsmawsKiccBeuSi35TR7JR6XSsMdccH9GkmQBPrF4",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com#key-0"
+        },
+        "recipient": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+        "threadId": "urn:uuid:77798ce2-de23-4744-9d14-c499c4615fed",
+        "type": "https://trusttasks.org/spec/hcp/entries/query/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:55.439Z",
+      "from": "standin",
+      "type": "https://trusttasks.org/spec/hcp/entries/create/0.1#request",
+      "threadId": "urn:uuid:5e16764d-d531-4f1d-b07e-ba3c968484ce",
+      "doc": {
+        "id": "urn:uuid:5e16764d-d531-4f1d-b07e-ba3c968484ce",
+        "type": "https://trusttasks.org/spec/hcp/entries/create/0.1#request",
+        "issuer": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "recipient": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:55Z",
+        "threadId": "urn:uuid:5e16764d-d531-4f1d-b07e-ba3c968484ce",
+        "payload": {
+          "schema": "https://hcp.example/spec/entry/2.0",
+          "subject": {
+            "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq"
+          },
+          "content": {
+            "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+            "value": "I'm vegetarian",
+            "language": "en"
+          },
+          "classification": {
+            "categories": ["preferences"]
+          },
+          "assertion": {
+            "declarationType": "person-declared"
+          },
+          "record": {
+            "provenance": {
+              "source": "management-client"
+            }
+          }
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:55Z",
+          "verificationMethod": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq#z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+          "proofPurpose": "authentication",
+          "proofValue": "z3Unfyf6vPc4Tyio7JKuBWDZo3XSY8A8KnBz9GMHJao6AiQ6vFW6jSUiMUvNDpYtgNKd8ccMDFBGe2vvLWr64GNHE"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:55.799Z",
+      "to": "standin",
+      "type": "https://trusttasks.org/spec/hcp/entries/create/0.1#response",
+      "threadId": "urn:uuid:5e16764d-d531-4f1d-b07e-ba3c968484ce",
+      "doc": {
+        "id": "urn:uuid:db4903bb-993d-49a8-85bd-8e5d6711a610",
+        "issuedAt": "2026-11-29T17:43:55Z",
+        "issuer": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "payload": {
+          "entry": {
+            "assertion": {
+              "declarationType": "person-declared"
+            },
+            "classification": {
+              "categories": ["preferences"]
+            },
+            "content": {
+              "language": "en",
+              "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+              "value": "I'm vegetarian"
+            },
+            "id": "urn:uuid:ebfec3d4-d413-8604-8868-4c8cf1b55c83",
+            "record": {
+              "provenance": {
+                "assertedAt": "2026-11-29T17:43:55Z",
+                "assertedBy": {
+                  "assurance": "authenticated",
+                  "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq"
+                },
+                "authorizedUnder": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                "recordedAt": "2026-11-29T17:43:55Z",
+                "recordedByProvider": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+                "source": "management-client",
+                "submittedByClient": {
+                  "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                  "name": "Management Client",
+                  "operator": {
+                    "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                    "name": "Authorizing Principal"
+                  }
+                }
+              },
+              "status": "active",
+              "version": 1
+            },
+            "schema": "https://hcp.example/spec/entry/2.0",
+            "subject": {
+              "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq"
+            },
+            "type": ["ContextEntry"]
+          }
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:55Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z2vSWftg1PfqZmnHsSGoPNUsb7cV3BdFFke6Cq5t1dU3JvBecPejq6wCWxHTDcnr9YrfZVDEpTyngUrbLpZ2qj7eX",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com#key-0"
+        },
+        "recipient": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "threadId": "urn:uuid:5e16764d-d531-4f1d-b07e-ba3c968484ce",
+        "type": "https://trusttasks.org/spec/hcp/entries/create/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:55.800Z",
+      "from": "agent",
+      "type": "https://trusttasks.org/spec/hcp/entries/query/0.1#request",
+      "threadId": "urn:uuid:c56e6313-bfbf-4938-a66f-50dc9f36c655",
+      "doc": {
+        "id": "urn:uuid:c56e6313-bfbf-4938-a66f-50dc9f36c655",
+        "type": "https://trusttasks.org/spec/hcp/entries/query/0.1#request",
+        "issuer": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+        "recipient": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:55Z",
+        "threadId": "urn:uuid:c56e6313-bfbf-4938-a66f-50dc9f36c655",
+        "payload": {
+          "query": "vegetarian dinner",
+          "purpose": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+          "accessTokenDigest": "uEiA7dMOwDVhwKnRUCIVzbfjEpln9n1-Viu56XVpDwIc_Mg",
+          "categories": ["preferences"]
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:55Z",
+          "verificationMethod": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9#key-2",
+          "proofPurpose": "authentication",
+          "proofValue": "z4p8o8DESkvrUeL4jM7FrnLghACr8Xw2dLkJWETxib8jhmnizt19NGetgBfmbs41pNzfkWPZiDnGRKxmq85E392uS"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:56.154Z",
+      "to": "agent",
+      "type": "https://trusttasks.org/spec/hcp/entries/query/0.1#response",
+      "threadId": "urn:uuid:c56e6313-bfbf-4938-a66f-50dc9f36c655",
+      "doc": {
+        "id": "urn:uuid:f2804a94-2ab5-40f2-b0a9-0847da3f05da",
+        "issuedAt": "2026-11-29T17:43:55Z",
+        "issuer": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "payload": {
+          "categoriesSearched": ["preferences"],
+          "directives": [],
+          "entries": [
+            {
+              "assertion": {
+                "declarationType": "person-declared"
+              },
+              "classification": {
+                "categories": ["preferences"]
+              },
+              "content": {
+                "language": "en",
+                "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+                "value": "I'm vegetarian"
+              },
+              "ref": "fa2b123b1eb2ab5fb3bba824858d6fa0ae282b20c3c31c25a53b34f31010a1db",
+              "standing": {
+                "assurance": "authenticated",
+                "confirmed": false
+              },
+              "useUntil": "2026-11-29T18:43:55Z",
+              "version": 1
+            },
+            {
+              "assertion": {
+                "declarationType": "person-declared"
+              },
+              "classification": {
+                "categories": ["preferences"]
+              },
+              "content": {
+                "language": "en",
+                "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+                "value": "Prefers a window seat"
+              },
+              "ref": "3ba56e579c9581af47fe6b72babfd69cb3781e2ade18bd5bf1de71a1fe29b27c",
+              "standing": {
+                "assurance": "authenticated",
+                "confirmed": false
+              },
+              "useUntil": "2026-11-29T18:43:55Z",
+              "version": 1
+            }
+          ],
+          "minimization": {
+            "method": "lexical"
+          },
+          "respondedAt": "2026-11-29T17:43:55Z",
+          "retrievalId": "urn:uuid:11f75eb6-3a6b-4427-8b16-3c22b4f223a9"
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:55Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z2HjdfPac8XCED2A6FaPckcCHsynu2dMf38nGZinUNCpNHpyAU4uU5h9Hh8RApsU7Yq88BM9sj64hMrpnfz6o7P4K",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com#key-0"
+        },
+        "recipient": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+        "threadId": "urn:uuid:c56e6313-bfbf-4938-a66f-50dc9f36c655",
+        "type": "https://trusttasks.org/spec/hcp/entries/query/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:56.155Z",
+      "from": "standin",
+      "type": "https://trusttasks.org/spec/hcp/grants/revoke/0.1#request",
+      "threadId": "urn:uuid:183be51c-5a22-46c6-97b1-00ed51c3c0f1",
+      "doc": {
+        "id": "urn:uuid:183be51c-5a22-46c6-97b1-00ed51c3c0f1",
+        "type": "https://trusttasks.org/spec/hcp/grants/revoke/0.1#request",
+        "issuer": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "recipient": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:56Z",
+        "threadId": "urn:uuid:183be51c-5a22-46c6-97b1-00ed51c3c0f1",
+        "payload": {
+          "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:56Z",
+          "verificationMethod": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq#z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+          "proofPurpose": "authentication",
+          "proofValue": "z5XLnzoLLWRnBqeuYk6eUH13DUHzJjD8ovLsis3ide8MXJW5YjGqja2MNA9cN7n43ytZMDKipZrGawJi2V9bQ6e76"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:56.456Z",
+      "to": "standin",
+      "type": "https://trusttasks.org/spec/hcp/grants/revoke/0.1#response",
+      "threadId": "urn:uuid:183be51c-5a22-46c6-97b1-00ed51c3c0f1",
+      "doc": {
+        "id": "urn:uuid:ec0ded0a-206a-4a7b-9455-8cadd643d59b",
+        "issuedAt": "2026-11-29T17:43:56Z",
+        "issuer": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "payload": {},
+        "proof": {
+          "created": "2026-11-29T17:43:56Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "zF2rRYFGVmXVtN9JejgyMDBa6ZK1fDvBwMXBXfZSp21RezJUtX4bUnwEKHuBi7FM6apWci8Us77zJsBYdKNiVGiS",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com#key-0"
+        },
+        "recipient": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "threadId": "urn:uuid:183be51c-5a22-46c6-97b1-00ed51c3c0f1",
+        "type": "https://trusttasks.org/spec/hcp/grants/revoke/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:56.457Z",
+      "from": "agent",
+      "type": "https://trusttasks.org/spec/hcp/entries/query/0.1#request",
+      "threadId": "urn:uuid:de6e462f-c624-4115-b6b3-04c7d0d8e9f9",
+      "doc": {
+        "id": "urn:uuid:de6e462f-c624-4115-b6b3-04c7d0d8e9f9",
+        "type": "https://trusttasks.org/spec/hcp/entries/query/0.1#request",
+        "issuer": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+        "recipient": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:56Z",
+        "threadId": "urn:uuid:de6e462f-c624-4115-b6b3-04c7d0d8e9f9",
+        "payload": {
+          "query": "seat",
+          "purpose": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+          "accessTokenDigest": "uEiA7dMOwDVhwKnRUCIVzbfjEpln9n1-Viu56XVpDwIc_Mg",
+          "categories": ["preferences"]
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:56Z",
+          "verificationMethod": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9#key-2",
+          "proofPurpose": "authentication",
+          "proofValue": "zzAcwt4xcAUAZDAdxk5MmVzCoAd26Pxx9wP6AX1Nqoe3WqAshWYE2Lcdy4KkZu3hBqAjHNaH35ukFCcj53bGMqeW"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:56.791Z",
+      "to": "agent",
+      "type": "https://trusttasks.org/spec/trust-task-error/0.6",
+      "threadId": "urn:uuid:de6e462f-c624-4115-b6b3-04c7d0d8e9f9",
+      "doc": {
+        "id": "urn:uuid:3e553e06-b035-4723-b2b8-b79c4d822fe3",
+        "issuedAt": "2026-11-29T17:43:56Z",
+        "issuer": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "payload": {
+          "code": "hcp:invalidToken",
+          "inResponseTo": {
+            "id": "urn:uuid:de6e462f-c624-4115-b6b3-04c7d0d8e9f9",
+            "typeUri": "https://trusttasks.org/spec/hcp/entries/query/0.1#request"
+          },
+          "message": "the access token is not valid",
+          "retryable": false
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:56Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z4BUjZvsSGVRV5DfCLpscmeKGvbh9219cteiGQJA7gJGNjndw9ThYYvupkrScGxbmsTeq3mwBZbUa2ArRCW8zqC2S",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com#key-0"
+        },
+        "recipient": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+        "threadId": "urn:uuid:de6e462f-c624-4115-b6b3-04c7d0d8e9f9",
+        "type": "https://trusttasks.org/spec/trust-task-error/0.6"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:56.795Z",
+      "from": "standin",
+      "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#request",
+      "threadId": "urn:uuid:603b0315-b0f7-463a-9aa6-09623272541b",
+      "doc": {
+        "id": "urn:uuid:603b0315-b0f7-463a-9aa6-09623272541b",
+        "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#request",
+        "issuer": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "recipient": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:56Z",
+        "threadId": "urn:uuid:603b0315-b0f7-463a-9aa6-09623272541b",
+        "payload": {
+          "client": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:56Z",
+          "verificationMethod": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq#z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+          "proofPurpose": "authentication",
+          "proofValue": "z5VNg8dS89zvuNijcgUBmxkznDiwHy2Xwzwp8kHE2UXx7Fqd7nxFF1nU49rxEDH8PTcH3ymUsqpNBiFKwddJzh9GM"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:56.798Z",
+      "to": "agent",
+      "notice": true,
+      "type": "https://trusttasks.org/spec/hcp/grants/revoked/0.1",
+      "doc": {
+        "id": "urn:uuid:1d33f4fb-6f77-42c4-92c6-6b1890c0a75e",
+        "issuedAt": "2026-11-29T17:43:56Z",
+        "issuer": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "payload": {
+          "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+          "noticeId": "urn:uuid:55727087-d026-4f16-990d-44617f7ff3e8",
+          "revokedAt": "2026-11-29T17:43:56Z"
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:56Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z3eoSBbAo9MvvT8KxsVvniTZ3jFTw7LRrsth5FxStvWDYGkfAjUCtsVgh8pT742DK1modkxqyBBndxkdfcS73uATX",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com#key-0"
+        },
+        "recipient": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+        "threadId": "urn:uuid:55727087-d026-4f16-990d-44617f7ff3e8",
+        "type": "https://trusttasks.org/spec/hcp/grants/revoked/0.1"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:57.235Z",
+      "to": "standin",
+      "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#response",
+      "threadId": "urn:uuid:603b0315-b0f7-463a-9aa6-09623272541b",
+      "doc": {
+        "id": "urn:uuid:4840e738-6743-4ae4-8af7-916a6806f27f",
+        "issuedAt": "2026-11-29T17:43:56Z",
+        "issuer": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "payload": {
+          "events": [
+            {
+              "data": {
+                "acr": null,
+                "modality": "task-consent"
+              },
+              "entryId": null,
+              "eventId": "urn:uuid:44d07467-db7a-4d19-a075-1c0f1ce2408e",
+              "eventType": "grant.issued",
+              "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com"
+                }
+              },
+              "purpose": null,
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:54Z"
+            },
+            {
+              "categories": ["preferences"],
+              "data": {
+                "categoriesSearched": ["preferences"]
+              },
+              "disclosed": [
+                {
+                  "entryId": "urn:uuid:76da6229-5558-807c-9c79-57ee9538bde1",
+                  "useUntil": "2026-11-29T18:43:55Z",
+                  "version": 1
+                }
+              ],
+              "entryId": null,
+              "eventId": "urn:uuid:8fb62a5b-a105-4e60-8d1e-b1032ea99e57",
+              "eventType": "context.read",
+              "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com"
+                },
+                "retrievalId": "urn:uuid:8a8840e9-a2b0-4173-af24-40a2e93e79ec"
+              },
+              "purpose": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:55Z"
+            },
+            {
+              "categories": ["preferences"],
+              "data": {
+                "categoriesSearched": ["preferences"]
+              },
+              "disclosed": [
+                {
+                  "entryId": "urn:uuid:ebfec3d4-d413-8604-8868-4c8cf1b55c83",
+                  "useUntil": "2026-11-29T18:43:55Z",
+                  "version": 1
+                },
+                {
+                  "entryId": "urn:uuid:76da6229-5558-807c-9c79-57ee9538bde1",
+                  "useUntil": "2026-11-29T18:43:55Z",
+                  "version": 1
+                }
+              ],
+              "entryId": null,
+              "eventId": "urn:uuid:eefdd475-761d-4d6b-b725-b1ffe386beee",
+              "eventType": "context.read",
+              "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com"
+                },
+                "retrievalId": "urn:uuid:11f75eb6-3a6b-4427-8b16-3c22b4f223a9"
+              },
+              "purpose": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:55Z"
+            },
+            {
+              "entryId": null,
+              "eventId": "urn:uuid:15dd7cf4-c356-4c06-97c2-d1792c25a232",
+              "eventType": "grant.revoked",
+              "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9"
+                },
+                "initiator": {
+                  "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                  "role": "management-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com"
+                }
+              },
+              "purpose": null,
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:56Z"
+            }
+          ]
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:56Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z5VXdWJHfCXFFozeNJ5s3h2erPECcmuATZiX8dLy4SX7drQHPT4YUa5zX82ubEQvkQSC4mkj8HeBJNtijUCD66PvU",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com#key-0"
+        },
+        "recipient": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "threadId": "urn:uuid:603b0315-b0f7-463a-9aa6-09623272541b",
+        "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:57.236Z",
+      "from": "standin",
+      "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#request",
+      "threadId": "urn:uuid:38e1a2a8-6986-420b-aa1c-0a28b381ba99",
+      "doc": {
+        "id": "urn:uuid:38e1a2a8-6986-420b-aa1c-0a28b381ba99",
+        "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#request",
+        "issuer": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "recipient": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:43:57Z",
+        "threadId": "urn:uuid:38e1a2a8-6986-420b-aa1c-0a28b381ba99",
+        "payload": {
+          "client": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:43:57Z",
+          "verificationMethod": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq#z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+          "proofPurpose": "authentication",
+          "proofValue": "z3Dwt77ko8x9Rk38PGCUWD3EDJ5MmoGNPaxvieEwVAewkRqnXxhGt9ztDUA4v5E8pFHgPFBYmHe9ZJUeJNUvQEFKZ"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:43:57.628Z",
+      "to": "standin",
+      "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#response",
+      "threadId": "urn:uuid:38e1a2a8-6986-420b-aa1c-0a28b381ba99",
+      "doc": {
+        "id": "urn:uuid:a885c931-f694-4d4f-9cc0-4891cf92669d",
+        "issuedAt": "2026-11-29T17:43:57Z",
+        "issuer": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "payload": {
+          "clients": [
+            {
+              "categories": ["preferences"],
+              "client": {
+                "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+                "name": "Agent \u2026LmNvbSJ9",
+                "operator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+                  "name": "Client Operator not configured"
+                }
+              },
+              "entries": 2,
+              "firstAt": "2026-11-29T17:43:55Z",
+              "grants": [
+                {
+                  "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+                  "status": "revoked"
+                }
+              ],
+              "lastAt": "2026-11-29T17:43:55Z",
+              "notification": "delivered",
+              "purposes": ["https://registry.trustoverip.org/dtg/purpose/task-execution/1"],
+              "retrievals": 2,
+              "usableUntil": "2026-11-29T17:43:57Z"
+            }
+          ]
+        },
+        "proof": {
+          "created": "2026-11-29T17:43:57Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "zXSGwbsZg8ChzLY2DEn5h3qdvVz8nxf9ekKQywm438fHDXULJ5tdioasAcex38LpxpDETWqKKx3KnXpHFkLnohk8",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com#key-0"
+        },
+        "recipient": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "threadId": "urn:uuid:38e1a2a8-6986-420b-aa1c-0a28b381ba99",
+        "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:44:00.633Z",
+      "from": "standin",
+      "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#request",
+      "threadId": "urn:uuid:74773a07-a29d-4d60-8041-bda839363445",
+      "doc": {
+        "id": "urn:uuid:74773a07-a29d-4d60-8041-bda839363445",
+        "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#request",
+        "issuer": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "recipient": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:44:00Z",
+        "threadId": "urn:uuid:74773a07-a29d-4d60-8041-bda839363445",
+        "payload": {
+          "client": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:44:00Z",
+          "verificationMethod": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq#z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+          "proofPurpose": "authentication",
+          "proofValue": "z2AcaWtshVm3Ea7uzQswjafL8dnF5fJtqPXN18nwgtZvhtC9zW1oEpxhgZGGShoVNjoKfcDnpjHnBtWWuQAiqLMbp"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:44:01.051Z",
+      "to": "standin",
+      "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#response",
+      "threadId": "urn:uuid:74773a07-a29d-4d60-8041-bda839363445",
+      "doc": {
+        "id": "urn:uuid:72e729ff-e891-4d40-810e-375c95747da2",
+        "issuedAt": "2026-11-29T17:44:00Z",
+        "issuer": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "payload": {
+          "events": [
+            {
+              "data": {
+                "acr": null,
+                "modality": "task-consent"
+              },
+              "entryId": null,
+              "eventId": "urn:uuid:44d07467-db7a-4d19-a075-1c0f1ce2408e",
+              "eventType": "grant.issued",
+              "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com"
+                }
+              },
+              "purpose": null,
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:54Z"
+            },
+            {
+              "categories": ["preferences"],
+              "data": {
+                "categoriesSearched": ["preferences"]
+              },
+              "disclosed": [
+                {
+                  "entryId": "urn:uuid:76da6229-5558-807c-9c79-57ee9538bde1",
+                  "useUntil": "2026-11-29T18:43:55Z",
+                  "version": 1
+                }
+              ],
+              "entryId": null,
+              "eventId": "urn:uuid:8fb62a5b-a105-4e60-8d1e-b1032ea99e57",
+              "eventType": "context.read",
+              "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com"
+                },
+                "retrievalId": "urn:uuid:8a8840e9-a2b0-4173-af24-40a2e93e79ec"
+              },
+              "purpose": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:55Z"
+            },
+            {
+              "categories": ["preferences"],
+              "data": {
+                "categoriesSearched": ["preferences"]
+              },
+              "disclosed": [
+                {
+                  "entryId": "urn:uuid:ebfec3d4-d413-8604-8868-4c8cf1b55c83",
+                  "useUntil": "2026-11-29T18:43:55Z",
+                  "version": 1
+                },
+                {
+                  "entryId": "urn:uuid:76da6229-5558-807c-9c79-57ee9538bde1",
+                  "useUntil": "2026-11-29T18:43:55Z",
+                  "version": 1
+                }
+              ],
+              "entryId": null,
+              "eventId": "urn:uuid:eefdd475-761d-4d6b-b725-b1ffe386beee",
+              "eventType": "context.read",
+              "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com"
+                },
+                "retrievalId": "urn:uuid:11f75eb6-3a6b-4427-8b16-3c22b4f223a9"
+              },
+              "purpose": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:55Z"
+            },
+            {
+              "entryId": null,
+              "eventId": "urn:uuid:15dd7cf4-c356-4c06-97c2-d1792c25a232",
+              "eventType": "grant.revoked",
+              "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9"
+                },
+                "initiator": {
+                  "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                  "role": "management-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com"
+                }
+              },
+              "purpose": null,
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:56Z"
+            },
+            {
+              "data": {
+                "noticeId": "urn:uuid:55727087-d026-4f16-990d-44617f7ff3e8",
+                "outcome": "delivered"
+              },
+              "entryId": null,
+              "eventId": "urn:uuid:b90ef4c9-6b2e-410f-aa7a-a7039b3e1ed7",
+              "eventType": "revocation.notified",
+              "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com"
+                }
+              },
+              "purpose": null,
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:57Z"
+            }
+          ]
+        },
+        "proof": {
+          "created": "2026-11-29T17:44:00Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "zcQ1PgvXjYfjyiPWBByeoo9JvcteWzbc9xXUfHc2EUZ86rVNCTadbHU9va6ReKJ7esrkNPRksJKwBMc7jrReNofa",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com#key-0"
+        },
+        "recipient": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "threadId": "urn:uuid:74773a07-a29d-4d60-8041-bda839363445",
+        "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:44:01.986Z",
+      "from": "standin",
+      "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#request",
+      "threadId": "urn:uuid:4a9348dc-c3cf-4ff9-acc3-fef077957d3f",
+      "doc": {
+        "id": "urn:uuid:4a9348dc-c3cf-4ff9-acc3-fef077957d3f",
+        "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#request",
+        "issuer": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "recipient": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:44:01Z",
+        "threadId": "urn:uuid:4a9348dc-c3cf-4ff9-acc3-fef077957d3f",
+        "payload": {
+          "client": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:44:01Z",
+          "verificationMethod": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq#z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+          "proofPurpose": "authentication",
+          "proofValue": "z2dDwmW7CwUQ3Z8LfUvPoS9e1PugmryS2y29VMwUTDJnVpq8zhEeYk9TAAYWhjZU2oe37aqeZfv66CPFYdUsACk8c"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:44:02.403Z",
+      "to": "standin",
+      "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#response",
+      "threadId": "urn:uuid:4a9348dc-c3cf-4ff9-acc3-fef077957d3f",
+      "doc": {
+        "id": "urn:uuid:b23c00d9-e318-4109-a1f7-272bdd4acf68",
+        "issuedAt": "2026-11-29T17:44:02Z",
+        "issuer": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "payload": {
+          "events": [
+            {
+              "data": {
+                "acr": null,
+                "modality": "task-consent"
+              },
+              "entryId": null,
+              "eventId": "urn:uuid:44d07467-db7a-4d19-a075-1c0f1ce2408e",
+              "eventType": "grant.issued",
+              "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com"
+                }
+              },
+              "purpose": null,
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:54Z"
+            },
+            {
+              "categories": ["preferences"],
+              "data": {
+                "categoriesSearched": ["preferences"]
+              },
+              "disclosed": [
+                {
+                  "entryId": "urn:uuid:76da6229-5558-807c-9c79-57ee9538bde1",
+                  "useUntil": "2026-11-29T18:43:55Z",
+                  "version": 1
+                }
+              ],
+              "entryId": null,
+              "eventId": "urn:uuid:8fb62a5b-a105-4e60-8d1e-b1032ea99e57",
+              "eventType": "context.read",
+              "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com"
+                },
+                "retrievalId": "urn:uuid:8a8840e9-a2b0-4173-af24-40a2e93e79ec"
+              },
+              "purpose": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:55Z"
+            },
+            {
+              "categories": ["preferences"],
+              "data": {
+                "categoriesSearched": ["preferences"]
+              },
+              "disclosed": [
+                {
+                  "entryId": "urn:uuid:ebfec3d4-d413-8604-8868-4c8cf1b55c83",
+                  "useUntil": "2026-11-29T18:43:55Z",
+                  "version": 1
+                },
+                {
+                  "entryId": "urn:uuid:76da6229-5558-807c-9c79-57ee9538bde1",
+                  "useUntil": "2026-11-29T18:43:55Z",
+                  "version": 1
+                }
+              ],
+              "entryId": null,
+              "eventId": "urn:uuid:eefdd475-761d-4d6b-b725-b1ffe386beee",
+              "eventType": "context.read",
+              "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com"
+                },
+                "retrievalId": "urn:uuid:11f75eb6-3a6b-4427-8b16-3c22b4f223a9"
+              },
+              "purpose": "https://registry.trustoverip.org/dtg/purpose/task-execution/1",
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:55Z"
+            },
+            {
+              "entryId": null,
+              "eventId": "urn:uuid:15dd7cf4-c356-4c06-97c2-d1792c25a232",
+              "eventType": "grant.revoked",
+              "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9"
+                },
+                "initiator": {
+                  "id": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+                  "role": "management-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com"
+                }
+              },
+              "purpose": null,
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:56Z"
+            },
+            {
+              "data": {
+                "noticeId": "urn:uuid:55727087-d026-4f16-990d-44617f7ff3e8",
+                "outcome": "delivered"
+              },
+              "entryId": null,
+              "eventId": "urn:uuid:b90ef4c9-6b2e-410f-aa7a-a7039b3e1ed7",
+              "eventType": "revocation.notified",
+              "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+              "participants": {
+                "clientOperator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9"
+                },
+                "initiator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+                  "role": "context-client"
+                },
+                "provider": {
+                  "id": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com"
+                }
+              },
+              "purpose": null,
+              "purposeDescription": null,
+              "relatedEntryId": null,
+              "timestamp": "2026-11-29T17:43:57Z"
+            }
+          ]
+        },
+        "proof": {
+          "created": "2026-11-29T17:44:02Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z5YnEUHeTyVEQXv5G7Krhs6oEUvw9mBFErizo2agTc6hFJfXu5G1vVDQmCgfEXDF65paMv3k5DNVQX5DfnWYE8VY4",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com#key-0"
+        },
+        "recipient": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "threadId": "urn:uuid:4a9348dc-c3cf-4ff9-acc3-fef077957d3f",
+        "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#response"
+      }
+    },
+    {
+      "at": "2026-11-29T17:44:02.404Z",
+      "from": "standin",
+      "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#request",
+      "threadId": "urn:uuid:eefcd9bf-a367-47aa-8306-77728c52f4d8",
+      "doc": {
+        "id": "urn:uuid:eefcd9bf-a367-47aa-8306-77728c52f4d8",
+        "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#request",
+        "issuer": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "recipient": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "issuedAt": "2026-11-29T17:44:02Z",
+        "threadId": "urn:uuid:eefcd9bf-a367-47aa-8306-77728c52f4d8",
+        "payload": {
+          "client": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-29T17:44:02Z",
+          "verificationMethod": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq#z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+          "proofPurpose": "authentication",
+          "proofValue": "z4naxREsXyp6Z5pTcZrkNNmA1Bhu8oq7Qs6UHn25JiSempNDpkt6jwHKvF7s7tYjWZnyjq3YgKMcmSs6seZXfRCmZ"
+        }
+      }
+    },
+    {
+      "at": "2026-11-29T17:44:02.827Z",
+      "to": "standin",
+      "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#response",
+      "threadId": "urn:uuid:eefcd9bf-a367-47aa-8306-77728c52f4d8",
+      "doc": {
+        "id": "urn:uuid:1b2ff51f-909b-4c57-b8d5-ca0e02c600d0",
+        "issuedAt": "2026-11-29T17:44:02Z",
+        "issuer": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com",
+        "payload": {
+          "clients": [
+            {
+              "categories": ["preferences"],
+              "client": {
+                "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+                "name": "Agent \u2026LmNvbSJ9",
+                "operator": {
+                  "id": "did:peer:2.Ez6LSijtkQjphbPjpyeyVK3BRB7YapxrqYGJtezESTNLmu94z.Vz6MkuGHtBPFmXXVpqBZtzW6yxXeHMfcZmvS1NMmwKw27DtpG.SeyJ0IjoiVFNQVHJhbnNwb3J0IiwicyI6ImRpZDp3ZWJ2aDpRbWJxRTlRWVpwNUNQVDUydlpFZ28zZFczdG9LOXR3VFVTVkp0bUY0REQ2clpLOm1wZWdzLWVzdGF0ZXMtc3R5bGUtZXhhbWluZS50cnljbG91ZGZsYXJlLmNvbSJ9",
+                  "name": "Client Operator not configured"
+                }
+              },
+              "entries": 2,
+              "firstAt": "2026-11-29T17:43:55Z",
+              "grants": [
+                {
+                  "grantId": "urn:uuid:544f14c4-564a-418b-be9f-45e46793c06f",
+                  "status": "revoked"
+                }
+              ],
+              "lastAt": "2026-11-29T17:43:55Z",
+              "notification": "delivered",
+              "purposes": ["https://registry.trustoverip.org/dtg/purpose/task-execution/1"],
+              "retrievals": 2,
+              "usableUntil": "2026-11-29T17:43:57Z"
+            }
+          ]
+        },
+        "proof": {
+          "created": "2026-11-29T17:44:02Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "authentication",
+          "proofValue": "z3cWYeGyyFQuTqd1iKRTRbfJ9joYWr8i6cgV4m5VWZB163KvTdfR4CV1KSkzZ49BZLypYoFFSXcKT6SpzMqTpbZvB",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:webvh:QmZsAf61rvGMYUakH2yRKD18Gmx6BgVHCdVz7UyZiGb7Zf:retail-consider-preventing-needed.trycloudflare.com#key-0"
+        },
+        "recipient": "did:key:z6MkkC3itPscLMw3fPaogcrZE4fW28qRKiJVeUZ2X2sBudzq",
+        "threadId": "urn:uuid:eefcd9bf-a367-47aa-8306-77728c52f4d8",
+        "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#response"
+      }
+    }
+  ]
+}

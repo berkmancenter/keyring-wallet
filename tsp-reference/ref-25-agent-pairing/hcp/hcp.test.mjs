@@ -159,7 +159,7 @@ test("control: one extra link member makes the link unreadable", () => {
 
 // The consent request
 
-test("the five effect kinds are Keyring's HCP_EFFECT_KINDS, in order", () => {
+test("the six effect kinds are Keyring's HCP_EFFECT_KINDS, in order", () => {
   assert.deepEqual(HCP_EFFECT_KINDS, keyringEffectKinds());
   assert.deepEqual(
     hcpConsentRequest(RECORD_INPUTS).effects.map((e) => e.kind),
@@ -176,6 +176,7 @@ test("control: one reordered kind is not Keyring's", () => {
 test("the consent fixture is what hcpConsentRequest gives for its inputs", () => {
   assert.deepEqual(consentFixture, recordFixture());
   assert.deepEqual(consentFixture.payload, hcpConsentRequest(consentFixture.inputs));
+  assert.equal(consentFixture.version, 2);
 });
 
 test("the consent request carries the task type, the requester, the framework members and a 5-minute expiry", () => {
@@ -192,56 +193,78 @@ test("the consent request carries the task type, the requester, the framework me
     payload.effects.map((e) => e.summary),
     [
       "Run by Example Labs.",
-      "It can read general preferences to tailor its answers.",
+      "It can read your general preferences.",
+      "To tailor its answers.",
       "It can keep what it reads for up to 10 minutes after reading it.",
       "For 4 hours from when you approve.",
-      "Approving gives access. It is not signing in.",
+      "It follows the instructions you give it about answering.",
     ],
   );
+  // §5.1's hcpClient: no threadId and no grantId (the thread is the document's parentThreadId).
   assert.deepEqual(payload.effects[0].detail, {
-    clientVid: RECORD_INPUTS.clientVid,
-    clientName: "hcp-cli",
+    clientId: RECORD_INPUTS.clientVid,
+    name: "hcp-cli",
     operator: { id: "did:web:labs.example", name: "Example Labs" },
-    threadId: RECORD_INPUTS.threadId,
-    grantId: RECORD_INPUTS.grantId,
   });
-  assert.deepEqual(payload.effects[3].detail, { grantType: "temporary", expiresInSeconds: 14400 });
-  assert.deepEqual(payload.effects[4].detail, {});
+  assert.deepEqual(payload.effects[1].detail, {
+    category: "general_preferences",
+    description: "General preferences",
+    actions: ["read"],
+  });
+  assert.deepEqual(payload.effects[2].detail, {
+    purpose: "https://registry.trustoverip.org/dtg/purpose/personalisation/1",
+    description: "tailor its answers",
+  });
+  assert.deepEqual(payload.effects[3].detail, { maxUseSeconds: 600 });
+  assert.deepEqual(payload.effects[4].detail, { persistence: "temporary", expiresAt: "2026-11-27T14:00:00Z" });
+  assert.deepEqual(payload.effects[5].detail, { followsDirectives: true });
 });
 
 test("the consent request's thread and client are the link's and the number's", () => {
   const link = readHcpConnectLink(hcpConnectLink({ clientVid: CLIENT, uuid: UUID }));
-  const detail = hcpConsentRequest(RECORD_INPUTS).effects[0].detail;
-  assert.equal(detail.threadId, link.threadId);
-  assert.equal(detail.clientVid, link.clientVid);
-  assert.equal(hcpMatchNumber(detail.threadId, detail.clientVid), first.number);
+  const { parentThreadId, payload } = recordFixture();
+  const client = payload.effects[0].detail;
+  assert.equal(parentThreadId, link.threadId);
+  assert.equal(client.clientId, link.clientVid);
+  assert.equal(hcpMatchNumber(parentThreadId, client.clientId), first.number);
 });
 
-test("the access summary lists several categories and purposes, and one minute is singular", () => {
+test("one hcpCategory per category and one hcpPurpose per purpose; one minute is singular", () => {
   const payload = hcpConsentRequest({
     ...RECORD_INPUTS,
-    access: [
-      {
-        actions: ["read"],
-        categories: ["general_preferences", "dietary_needs", "language"],
-        purposes: [
-          { code: "personalization", description: "tailor its answers" },
-          { code: "assist", description: "plan meals" },
-        ],
-      },
+    categories: [
+      { category: "general_preferences", description: "General preferences", actions: ["read"] },
+      { category: "work_context", description: "Work", actions: ["read", "write"] },
+    ],
+    purposes: [
+      { purpose: "https://registry.trustoverip.org/dtg/purpose/personalisation/1", description: "tailor its answers" },
+      { purpose: "https://registry.trustoverip.org/dtg/purpose/task-execution/1", description: "do what you ask" },
     ],
     maxUseSeconds: 60,
+    followsDirectives: false,
   });
-  assert.equal(
-    payload.effects[1].summary,
-    "It can read general preferences, dietary needs and language to tailor its answers and plan meals.",
+  assert.deepEqual(
+    payload.effects.map((e) => e.kind),
+    ["hcpClient", "hcpCategory", "hcpCategory", "hcpPurpose", "hcpPurpose", "hcpUseUntil", "hcpGrantTerm", "hcpDirectives"],
   );
-  assert.equal(payload.effects[2].summary, "It can keep what it reads for up to 1 minute after reading it.");
+  assert.deepEqual(
+    payload.effects.slice(1, 6).map((e) => e.summary),
+    [
+      "It can read your general preferences.",
+      "It can read and write your work context.",
+      "To tailor its answers.",
+      "To do what you ask.",
+      "It can keep what it reads for up to 1 minute after reading it.",
+    ],
+  );
+  assert.deepEqual(payload.effects[7].detail, { followsDirectives: false });
 });
 
 test("the consent request refuses inputs it cannot describe", () => {
   assert.throws(() => hcpConsentRequest({ ...RECORD_INPUTS, maxUseSeconds: 90 }));
   assert.throws(() => hcpConsentRequest({ ...RECORD_INPUTS, threadId: "7c2a9e41-5b3d-4f6a-8e1c-0a9b8d7c6e51" }));
-  assert.throws(() => hcpConsentRequest({ ...RECORD_INPUTS, access: [] }));
+  assert.throws(() => hcpConsentRequest({ ...RECORD_INPUTS, categories: [] }));
+  assert.throws(() => hcpConsentRequest({ ...RECORD_INPUTS, purposes: [] }));
+  assert.throws(() => hcpConsentRequest({ ...RECORD_INPUTS, followsDirectives: undefined }));
   assert.throws(() => hcpConsentRequest({ ...RECORD_INPUTS, heldAt: "not a time" }));
 });
