@@ -47,9 +47,15 @@ jobs:
             reason=$(echo "$data" | jq -r '.commit.verification.reason')
 
             # Dependabot can't add a DCO sign-off, but its commits are already
-            # GitHub-verified, so only the sign-off check is skipped for it.
+            # GitHub-verified, so only the sign-off check is skipped for it. The
+            # author alone is not enough to say it is dependabot's: its commits are
+            # committed by GitHub (web-flow) or by the bot itself.
             # The same holds for a commit GitHub itself made in the merge queue.
-            if [ "$author_login" = "dependabot[bot]" ] || { [ "$2" = queue ] && [ "$committer_login" = "web-flow" ]; }; then
+            is_dependabot=false
+            if [ "$author_login" = "dependabot[bot]" ] && { [ "$committer_login" = "web-flow" ] || [ "$committer_login" = "dependabot[bot]" ]; }; then
+              is_dependabot=true
+            fi
+            if [ "$is_dependabot" = true ] || { [ "$2" = queue ] && [ "$committer_login" = "web-flow" ]; }; then
               if [ "$verified" != "true" ]; then
                 echo "::error::Commit $sha (${author_login:-$committer_login}) is not cryptographically verified by GitHub (reason: $reason)"
                 fail=1
@@ -95,6 +101,20 @@ jobs:
             # Assigned first: a failed call fails the step here, where a `for … in $(…)` would loop over nothing.
             queued=$(gh api "repos/${REPO}/compare/${QUEUE_BASE}...${QUEUE_HEAD}" --paginate --jq '.commits[] | @base64') \
               || { echo "::error::Could not list the queued range's commits from GitHub ($QUEUE_BASE...$QUEUE_HEAD)"; exit 1; }
+            # Never "nothing to check" as a pass, and never fewer than the range holds (the API lists at most 250).
+            queued_total=$(gh api "repos/${REPO}/compare/${QUEUE_BASE}...${QUEUE_HEAD}" --jq '.total_commits') \
+              || { echo "::error::Could not read the queued range's size from GitHub"; exit 1; }
+            listed=$(printf '%s\n' $queued | grep -c . || true)
+            # A count that is not a number (null, empty) would make the comparison below error, which an `if` reads as
+            # false: the guard would be skipped with only a shell warning. So a count GitHub cannot give is a refusal.
+            if ! [[ "$queued_total" =~ ^[0-9]+$ ]]; then
+              echo "::error::GitHub's count of the queued range's commits is not a number ('$queued_total'); refusing to pass"
+              exit 1
+            fi
+            if [ "$listed" -eq 0 ] || [ "$listed" -ne "$queued_total" ]; then
+              echo "::error::The queued range lists $listed of its $queued_total commits; refusing to pass without checking every one"
+              exit 1
+            fi
             for row in $queued; do
               check "$row" queue
             done
@@ -106,6 +126,19 @@ jobs:
           fi
           commits=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}/commits" --paginate --jq '.[] | @base64') \
             || { echo "::error::Could not list pull request #$PR_NUMBER's commits from GitHub"; exit 1; }
+          # Never "nothing to check" as a pass, and never fewer than the pull request holds (the API lists at most 250).
+          pr_total=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.commits') \
+            || { echo "::error::Could not read pull request #$PR_NUMBER's size from GitHub"; exit 1; }
+          listed=$(printf '%s\n' $commits | grep -c . || true)
+          # As above: a count that is not a number would skip the comparison, so it is a refusal.
+          if ! [[ "$pr_total" =~ ^[0-9]+$ ]]; then
+            echo "::error::GitHub's count of pull request #$PR_NUMBER's commits is not a number ('$pr_total'); refusing to pass"
+            exit 1
+          fi
+          if [ "$listed" -eq 0 ] || [ "$listed" -ne "$pr_total" ]; then
+            echo "::error::Pull request #$PR_NUMBER lists $listed of its $pr_total commits; refusing to pass without checking every one (past 250, split it)"
+            exit 1
+          fi
           for row in $commits; do
             check "$row" pr
           done
