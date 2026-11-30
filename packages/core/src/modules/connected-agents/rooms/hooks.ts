@@ -277,6 +277,7 @@ export function useAddAgentToRoom(roomId: string): { add(agentId: string): Promi
             host: room.host,
             communityDid: room.communityDid,
             name: String(room.name),
+            nameFrom: room.nameFrom,
           },
           actingAs: room.actingAs.did,
         })
