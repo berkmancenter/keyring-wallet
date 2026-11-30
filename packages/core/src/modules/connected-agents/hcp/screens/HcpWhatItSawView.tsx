@@ -97,8 +97,8 @@ export interface HcpWhatItSawViewProps {
  * - `off` (the HCP flags were found off): nothing. No copy exists for it, on purpose (see the view model): with the
  *   flags off this screen is not reachable.
  *
- * A view: it reads nothing and calls nothing but its props. It is reachable from nowhere yet; where it opens from (the
- * agent's details, and "What it saw" on its list row, frame 52) is the wiring's.
+ * A view: it reads nothing and calls nothing but its props. `HcpWhatItSawScreen` draws it, opened from "What it saw" on
+ * the agent's list row (frame 52); the agent's details, the design's other way in, do not exist on the HCP lane yet.
  */
 const HcpWhatItSawView: React.FC<HcpWhatItSawViewProps> = ({ view, formatTime, onRetry }) => {
   const { t, i18n } = useTranslation()

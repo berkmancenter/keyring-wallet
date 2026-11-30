@@ -1,8 +1,8 @@
 /**
  * The HCP V0 demo script, driven through Keyring's own screens (step 7.27; the lab-run doc's "The script", steps 3,
  * 4, 6 and 8): scan the agent's link on "AI agents", name it, type the number, approve the six §5.1 effects behind the
- * phone's face or fingerprint check, add the memory "I'm vegetarian", see the agent in the list, revoke it, and see
- * "Telling…" become "was told at <time>".
+ * phone's face or fingerprint check, add the memory "I'm vegetarian", see the agent in the list, revoke it, see
+ * "Telling…" become "was told at <time>", and open "What <name> saw": the read, for its purpose, and the told notice.
  *
  * Nothing about the HCP lane is mocked: the screens run the real hooks over the real `HcpConnectionStore` (in-memory
  * records), the real approve flow, revoke and notice poll. The VTA is a fake that checks every request against the
@@ -30,11 +30,16 @@ import { HCP_GRANT_ISSUED_EVENT } from '../../../modules/connected-agents/hcp/gr
 import { setHcpEnabled } from '../../../modules/connected-agents/hcp/hcpFlag'
 import { HcpPortsProvider, type HcpPorts } from '../../../modules/connected-agents/hcp/hooks'
 import { HCP_MEMORY_CATEGORY } from '../../../modules/connected-agents/hcp/newMemory'
-import { HCP_GRANTS_REVOKE, HCP_ENTRIES_CREATE } from '../../../modules/connected-agents/hcp/types'
+import {
+  HCP_DISCLOSURES_SUMMARY,
+  HCP_GRANTS_REVOKE,
+  HCP_ENTRIES_CREATE,
+} from '../../../modules/connected-agents/hcp/types'
 import { HcpConnectionStore } from '../../../modules/connected-agents/hcp/store'
 import { hcpSubjectStore } from '../../../modules/connected-agents/hcp/subject'
 import { HCP_AUDIT_READ } from '../../../modules/connected-agents/hcp/whatItSaw/audit'
 import { whatItSawSchemas } from '../../../modules/connected-agents/hcp/whatItSaw/__tests__/fixtures/whatItSawSchemas'
+import { hcpWhatItSawText } from '../../../modules/connected-agents/hcp/whatItSaw/view'
 import {
   CLIENT_VID,
   GRANT,
@@ -53,6 +58,7 @@ import { formatAgentTime } from '../AgentDetailsScreen'
 import AiAgentsScreen from '../AiAgentsScreen'
 import HcpConnectScreen from '../HcpConnectScreen'
 import HcpNewMemoryScreen from '../HcpNewMemoryScreen'
+import HcpWhatItSawScreen from '../HcpWhatItSawScreen'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
@@ -71,6 +77,8 @@ const MANAGER = 'did:key:z6MkManagerOfThePhone'
 /** The person as the VTA names them to the Management Client: its pairwise subject.id, not the manager DID. */
 const SUBJECT = 'urn:vti:hcp:subject:9a8b7c6d5e4f30211203f4e5d6c7b8a99a8b7c6d5e4f30211203f4e5d6c7b8a9'
 const PROVIDER = 'did:web:vta.example'
+/** The D44 purpose the golden's reads carry, as the VTA sends it. */
+const TASK_EXECUTION = 'https://registry.trustoverip.org/dtg/purpose/task-execution/1'
 const NAME = 'Notes helper'
 const LINK = hcpConnectLink({ clientVid: CLIENT_VID, uuid: UUID })
 const en = (key: Parameters<typeof hcpText>[0], params?: Record<string, string>) => hcpText(key, 'en', params)
@@ -174,7 +182,8 @@ function demoVta(clock: () => number) {
     } else if (type === HCP_GRANTS_REVOKE) {
       event('grant.revoked', clock(), 'management-client')
       answer = {}
-    } else if (type === HCP_AUDIT_READ)
+    } else if (type === HCP_DISCLOSURES_SUMMARY) answer = summary()
+    else if (type === HCP_AUDIT_READ)
       answer = {
         events: audit.filter(
           (e) =>
@@ -186,6 +195,35 @@ function demoVta(clock: () => number) {
     expectValid(S[type].response, answer)
     return answer
   })
+  // The client's `disclosures/summary` entry (HCP 8.6), as the golden answers it, counted from the log.
+  const summary = () => {
+    const ofGrant = (t: string) => audit.filter((e) => e.eventType === t && e.grantId === GRANT)
+    const reads = ofGrant('context.read')
+    if (reads.length === 0) return { clients: [] }
+    const at = (e: Record<string, unknown>) => e.timestamp as string
+    const told = ofGrant('revocation.notified').find((e) => (e.data as { outcome: string }).outcome === 'delivered')
+    const useUntil = reads.flatMap((e) => (e.disclosed as { useUntil: string }[]).map((d) => d.useUntil)).sort()
+    return {
+      clients: [
+        {
+          client: {
+            id: CLIENT_VID,
+            name: 'Agent',
+            operator: { id: CLIENT_VID, name: 'Client Operator not configured' },
+          },
+          categories: [...new Set(reads.flatMap((e) => e.categories as string[]))],
+          entries: 1,
+          firstAt: at(reads[0]),
+          lastAt: at(reads[reads.length - 1]),
+          retrievals: reads.length,
+          purposes: [TASK_EXECUTION],
+          grants: [{ grantId: GRANT, status: ofGrant('grant.revoked').length > 0 ? 'revoked' : 'active' }],
+          notification: told ? 'delivered' : 'none',
+          usableUntil: told ? at(told) : useUntil[useUntil.length - 1],
+        },
+      ],
+    }
+  }
   return { source, task, event }
 }
 
@@ -295,8 +333,11 @@ describe('the HCP V0 demo script, on Keyring', () => {
 
     // 7. The agent's next answer read it (the VTA logs the read under the grant).
     now += 60 * 1000
+    const readAt = now
     vta.event('context.read', now, 'context-client', {
       categories: [HCP_MEMORY_CATEGORY],
+      purpose: TASK_EXECUTION,
+      data: { categoriesSearched: [HCP_MEMORY_CATEGORY] },
       disclosed: [
         { entryId: 'urn:uuid:5e0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d', version: 1, useUntil: iso(now + 600_000) },
       ],
@@ -307,8 +348,10 @@ describe('the HCP V0 demo script, on Keyring', () => {
     jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })
     // The list reads its statuses at the phone's time: the fixture's day, not today's.
     jest.setSystemTime(now)
-    const list3 = show(<AiAgentsScreen {...screenProps(navigation())} />)
+    const list3Nav = navigation()
+    const list3 = show(<AiAgentsScreen {...screenProps(list3Nav)} />)
     await waitFor(() => expect(list3.getByTestId(id('HcpAgentRowRevoke'))).toBeTruthy())
+    const revokedAt = now
     fireEvent.press(list3.getByTestId(id('HcpAgentRowRevoke')))
     await act(async () => {
       fireEvent.press(list3.getByTestId(id('HcpRevokeConfirm')))
@@ -318,10 +361,16 @@ describe('the HCP V0 demo script, on Keyring', () => {
     await waitFor(() => expect(list3.queryByTestId(id('HcpRevokeSheet'))).toBeNull())
     await waitFor(() => expect(list3.getByText(en('RevokeTelling', { name: NAME }))).toBeTruthy())
 
-    // 9. The agent is told: the VTA logs the delivered notice; the list's poll reads it on its next tick.
+    // 9. The agent is told: the VTA logs the delivered notice (with VTI #2935's attempts and lastUseUntil); the list's
+    // poll reads it, by our grant, on its next tick.
     const toldAt = now + 3 * 1000
     vta.event('revocation.notified', toldAt, 'context-client', {
-      data: { noticeId: 'urn:uuid:6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d', outcome: 'delivered' },
+      data: {
+        noticeId: 'urn:uuid:6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d',
+        outcome: 'delivered',
+        attempts: 1,
+        lastUseUntil: iso(readAt + 600_000),
+      },
     })
     now += 10 * 1000
     await act(async () => {
@@ -330,6 +379,29 @@ describe('the HCP V0 demo script, on Keyring', () => {
     const told = en('RevokeTold', { name: NAME, time: formatAgentTime(toldAt) })
     await waitFor(() => expect(list3.getByText(told)).toBeTruthy())
     expect(list3.queryByText(en('RevokeTelling', { name: NAME }))).toBeNull()
+
+    // 10. "What "Notes helper" saw", from its card: the grant's rows newest first, the read by its purpose's label.
+    fireEvent.press(list3.getByTestId(id('HcpAgentRowWhatItSaw')))
+    expect(list3Nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: CLIENT_VID, name: NAME })
     list3.unmount()
+    const saw = show(<HcpWhatItSawScreen {...screenProps(navigation(), { id: CLIENT_VID, name: NAME })} />)
+    await waitFor(() => expect(saw.getAllByTestId(id('HcpWhatItSawRow'))).toHaveLength(4))
+    const line = (key: Parameters<typeof hcpWhatItSawText>[0]['key'], ms: number, params = {}) =>
+      hcpWhatItSawText({ key, params: { ...params, time: formatAgentTime(ms) } }, 'en')
+    expect(saw.getAllByTestId(id('HcpWhatItSawRow')).map((r) => r.props.accessibilityLabel)).toEqual([
+      line('WhatItSawTold', toldAt),
+      line('WhatItSawRevoked', revokedAt),
+      line('WhatItSawRead', readAt, { category: HCP_MEMORY_CATEGORY, purpose: 'taskExecution' }),
+      line('WhatItSawConnected', HELD_AT + 10 * 1000),
+    ])
+    expect(
+      saw.getByText('Read your general preferences to do the tasks you ask of it, ' + formatAgentTime(readAt))
+    ).toBeTruthy()
+    expect(saw.getByTestId(id('HcpWhatItSawSummary'))).toBeTruthy()
+    expect(saw.queryByTestId(id('HcpWhatItSawError'))).toBeNull()
+    expect(vta.task.mock.calls.filter((c) => c[0] === HCP_DISCLOSURES_SUMMARY).map((c) => c[1])).toEqual([
+      { client: CLIENT_VID },
+    ])
+    saw.unmount()
   })
 })

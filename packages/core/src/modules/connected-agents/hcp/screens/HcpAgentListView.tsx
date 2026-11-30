@@ -11,8 +11,10 @@ import { AGENT_COLORS } from '../../components/agentStyle'
 import { hcpStatus, type HcpStatus } from '../status'
 import type { HcpConnection } from '../types'
 
+import { hcpWhatItSawText } from '../whatItSaw/view'
+
 import HcpNoticeLine from './HcpNoticeLine'
-import { useHcpCopy } from './useHcpCopy'
+import { hcpLanguageOf, useHcpCopy } from './useHcpCopy'
 
 // Canvas frame 52, drawn like the base list (screens/AgentListView, frame 12): one dashed card per agent, the robot,
 // the name and the status on a chip, the actions under a rule, and "Connect an agent" in the bottom bar.
@@ -39,6 +41,8 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: '#E7E7E9' },
   action: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   danger: { fontFamily: 'SourceSans3-Bold', fontSize: 17, color: AGENT_COLORS.danger },
+  link: { fontFamily: 'SourceSans3-Bold', fontSize: 17, color: AGENT_COLORS.primary },
+  actionRule: { borderLeftWidth: 1, borderLeftColor: '#E7E7E9' },
   bottomPad: { height: 12 },
   bar: { padding: 16, borderTopWidth: 1, borderTopColor: '#E7E7E9' },
 })
@@ -61,6 +65,8 @@ export interface HcpAgentListViewProps {
   onOpen: (id: string) => void
   /** Left out until the wiring passes the revoke sheet: no Revoke action meanwhile. */
   onRevoke?: (id: string) => void
+  /** "What <name> saw" (frame 52's "What it saw"), on every row; left out, not drawn. */
+  onWhatItSaw?: (id: string) => void
   onConnect: () => void
 }
 
@@ -68,8 +74,9 @@ export interface HcpAgentListViewProps {
  * The HCP agent list (canvas frame 52; plan §6 "HCP lane screens"; backlog Section C, U2): one card per HCP
  * connection with the robot, its name and its status in words (`hcpStatus`). A revoked row adds its notice line under
  * the status (Brendan, 2026-11-25: the after-revoke line is a status line on the list row and the details). "Revoke"
- * only on a connected row, and only when `onRevoke` is given. "Connect an agent" at the bottom. "What it saw" is P1
- * (step 7.29) and is not drawn. A view: it reads no store and revokes nothing.
+ * only on a connected row, and only when `onRevoke` is given. "What it saw" (step 7.29) on every row when
+ * `onWhatItSaw` is given, worded as the screen it opens is titled ("What "<name>" saw"), since no shorter label is in
+ * the copy. "Connect an agent" at the bottom. A view: it reads no store and revokes nothing.
  */
 const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
   connections,
@@ -77,10 +84,12 @@ const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
   formatTime,
   onOpen,
   onRevoke,
+  onWhatItSaw,
   onConnect,
 }) => {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const hcp = useHcpCopy()
+  const lang = hcpLanguageOf(i18n?.language ?? 'en')
   const revokeWord = hcp('Revoke')
 
   const statusWords = (status: HcpStatus): string =>
@@ -97,6 +106,7 @@ const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
             const words = statusWords(status)
             const tone = CHIP_TONE[status.key]
             const canRevoke = status.key === 'StatusConnectedUntil' && onRevoke !== undefined
+            const sawWord = hcpWhatItSawText({ key: 'WhatItSawTitle', params: { name: c.name } }, lang)
             return (
               <View
                 key={c.id}
@@ -119,17 +129,30 @@ const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
                   <Icon name="chevron-right" size={24} color="#8E8E93" accessibilityElementsHidden />
                 </TouchableOpacity>
                 {status.key === 'StatusRevoked' ? <HcpNoticeLine line={status.notice} formatTime={formatTime} /> : null}
-                {canRevoke ? (
+                {canRevoke || onWhatItSaw ? (
                   <View style={styles.actions}>
-                    <TouchableOpacity
-                      style={styles.action}
-                      onPress={() => onRevoke?.(c.id)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${revokeWord}, ${c.name}`}
-                      testID={testIdWithKey('HcpAgentRowRevoke')}
-                    >
-                      <ThemedText style={styles.danger}>{revokeWord}</ThemedText>
-                    </TouchableOpacity>
+                    {onWhatItSaw ? (
+                      <TouchableOpacity
+                        style={styles.action}
+                        onPress={() => onWhatItSaw(c.id)}
+                        accessibilityRole="button"
+                        accessibilityLabel={sawWord}
+                        testID={testIdWithKey('HcpAgentRowWhatItSaw')}
+                      >
+                        <ThemedText style={styles.link}>{sawWord}</ThemedText>
+                      </TouchableOpacity>
+                    ) : null}
+                    {canRevoke ? (
+                      <TouchableOpacity
+                        style={[styles.action, onWhatItSaw ? styles.actionRule : null]}
+                        onPress={() => onRevoke?.(c.id)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${revokeWord}, ${c.name}`}
+                        testID={testIdWithKey('HcpAgentRowRevoke')}
+                      >
+                        <ThemedText style={styles.danger}>{revokeWord}</ThemedText>
+                      </TouchableOpacity>
+                    ) : null}
                   </View>
                 ) : (
                   <View style={styles.bottomPad} />

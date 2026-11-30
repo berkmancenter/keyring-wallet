@@ -33,6 +33,7 @@ import ConnectedView from '../../../modules/connected-agents/screens/ConnectedVi
 import { formatAgentTime } from '../AgentDetailsScreen'
 import HcpConnectScreen from '../HcpConnectScreen'
 import HcpNewMemoryScreen, { hcpMemoryLanguageOf } from '../HcpNewMemoryScreen'
+import HcpWhatItSawScreen from '../HcpWhatItSawScreen'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
@@ -60,7 +61,7 @@ jest.mock('../../../modules/connected-agents/ConnectedAgentsProvider', () => {
 })
 // The HCP hooks, as fakes too: the real ones need the HCP ports, which `ConnectedAgentsRoot` builds only with HCP on.
 jest.mock('../../../modules/connected-agents/hcp/hooks', () => {
-  const names = ['useHcpConnections', 'useHcpApproveFlow', 'useHcpActions', 'useHcpNoticePoll']
+  const names = ['useHcpConnections', 'useHcpApproveFlow', 'useHcpActions', 'useHcpNoticePoll', 'useHcpWhatItSaw']
   return Object.fromEntries(names.map((n) => [n, (...args: unknown[]) => mockHooks[n](...args)]))
 })
 jest.mock('../../../modules/connected-agents/revoke', () => ({
@@ -426,6 +427,37 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       const view = show(<AiAgentsScreen {...screenProps(nav)} />)
       fireEvent.press(view.getByText('Notes helper'))
       expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpNewMemory, { id: HCP_CONNECTION.id, name: 'Notes helper' })
+    })
+
+    it('with HCP on, "What "<name>" saw" on an agent card opens what it saw, by its id and name', () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      const nav = navigation()
+      const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+      fireEvent.press(view.getByTestId(id('HcpAgentRowWhatItSaw')))
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: HCP_CONNECTION.id, name: 'Notes helper' })
+      expect(view.getByText('What "Notes helper" saw')).toBeTruthy()
+    })
+  })
+
+  describe('HcpWhatItSawScreen', () => {
+    it("reads what the named connection's agent saw, and offers Try again over the hook's retry", () => {
+      const retry = jest.fn()
+      mockHooks.useHcpWhatItSaw = jest.fn(() => ({
+        view: {
+          title: { key: 'WhatItSawTitle', params: { name: 'Notes helper' } },
+          rows: [],
+          error: { key: 'WhatItSawUnreachable' },
+        },
+        retry,
+      }))
+      const view = show(
+        <HcpWhatItSawScreen {...screenProps(navigation(), { id: HCP_CONNECTION.id, name: 'Notes helper' })} />
+      )
+      expect(mockHooks.useHcpWhatItSaw).toHaveBeenCalledWith(HCP_CONNECTION.id, 'Notes helper')
+      expect(view.getByText('What "Notes helper" saw')).toBeTruthy()
+      fireEvent.press(view.getByTestId(id('HcpWhatItSawRetry')))
+      expect(retry).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -1077,7 +1109,8 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     setAgentConnectEnabled(false)
     const names = stack().map((s) => s.name)
     expect(names).toContain(Screens.MyAgent)
-    for (const name of [...AGENT_SCREENS, Screens.HcpConnect, Screens.HcpNewMemory]) expect(names).not.toContain(name)
+    for (const name of [...AGENT_SCREENS, Screens.HcpConnect, Screens.HcpNewMemory, Screens.HcpWhatItSaw])
+      expect(names).not.toContain(name)
   })
 
   it('control: with HCP on but agent connect off, the stack is still as it was', () => {
@@ -1085,7 +1118,8 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     setHcpEnabled(true)
     const names = stack().map((s) => s.name)
     expect(names).toContain(Screens.MyAgent)
-    for (const name of [...AGENT_SCREENS, Screens.HcpConnect, Screens.HcpNewMemory]) expect(names).not.toContain(name)
+    for (const name of [...AGENT_SCREENS, Screens.HcpConnect, Screens.HcpNewMemory, Screens.HcpWhatItSaw])
+      expect(names).not.toContain(name)
   })
 
   it('with HCP on too, HcpConnect is registered after the four and the chat, inside the root, titled as Connect', () => {
@@ -1111,6 +1145,18 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     expect((memory?.options as { title: string }).title).toBe('ConnectedAgents.NewMemory')
   })
 
+  it('with HCP on too, HcpWhatItSaw is registered after HcpNewMemory, inside the root, with no header title', () => {
+    setAgentConnectEnabled(true)
+    setHcpEnabled(true)
+    const screens = stack()
+    const names = screens.map((s) => s.name)
+    expect(names.indexOf(Screens.HcpWhatItSaw)).toBe(names.indexOf(Screens.HcpNewMemory) + 1)
+    const saw = screens.find((s) => s.name === Screens.HcpWhatItSaw)
+    expect((saw?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(HcpWhatItSawScreen)')
+    // The view draws its own heading, "What "<name>" saw".
+    expect((saw?.options as { title: string }).title).toBe('')
+  })
+
   it('with it on, the four are registered first (R2: the tab opens on them), each inside the root', () => {
     setAgentConnectEnabled(true)
     const screens = stack()
@@ -1119,6 +1165,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     // control: with HCP off, neither HCP route is registered.
     expect(names).not.toContain(Screens.HcpConnect)
     expect(names).not.toContain(Screens.HcpNewMemory)
+    expect(names).not.toContain(Screens.HcpWhatItSaw)
     const details = screens.find((s) => s.name === Screens.AgentDetails)
     const options = details?.options as (a: { route: { params: { name: string } } }) => { title: string }
     expect(options({ route: { params: { name: 'Notes helper' } } }).title).toBe('Notes helper')

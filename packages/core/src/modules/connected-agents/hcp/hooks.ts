@@ -8,6 +8,7 @@
  *   approval in flight before the approval and the connection after it (`./store.ts`).
  * - {@link useHcpActions}: Revoke (`./revoke.ts`) and a new memory (`./newMemory.ts`).
  * - {@link useHcpNoticePoll}: after a revoke, whether the client was told (`./revoke.ts`'s `useHcpNotice`).
+ * - {@link useHcpWhatItSaw}: "What <name> saw", the audit and summary reads as `./whatItSaw/view.ts`'s view model.
  *
  * Every result is the existing function's own: a code or copy key the screens word. Nothing here logs a payload, a
  * response or the match number.
@@ -37,6 +38,9 @@ import { beginHcpApproval, HcpConnectionStore, recordHcpApproval } from './store
 import { type HcpSubjectCache, hcpSubjectStore } from './subject'
 import type { HcpConnection, HcpConnectLink } from './types'
 import { hcpVtaPort, type HcpVtaPort } from './vtaPort'
+import { readHcpAudit } from './whatItSaw/audit'
+import { readHcpSummary } from './whatItSaw/summary'
+import { hcpWhatItSawView, type HcpWhatItSawResult } from './whatItSaw/view'
 
 /** Everything the HCP hooks and the HCP reconcile use, behind one object. */
 export interface HcpPorts {
@@ -185,4 +189,56 @@ export function useHcpActions(): {
 export function useHcpNoticePoll(id: string): HcpConnection | undefined {
   const { port, store, clock } = useHcpPorts()
   return useHcpNotice({ port, store, clock }, id)
+}
+
+/**
+ * "What <name> saw" for HCP connection `id` (the client's VID): the audit read and the summary read for the client,
+ * side by side, as `hcpWhatItSawView`. Only events under the connection's own grant give rows (trust-tasks #1408 reads
+ * the notice per grant), so with no grant learnt yet there are none. A record that cannot be read counts as no grant.
+ */
+export async function loadHcpWhatItSaw(
+  deps: Pick<HcpPorts, 'port' | 'store' | 'clock'>,
+  id: string,
+  name: string
+): Promise<HcpWhatItSawResult> {
+  const [connection, audit, summary] = await Promise.all([
+    deps.store.get(id).catch(() => undefined),
+    readHcpAudit(deps.port, { client: id }),
+    readHcpSummary(deps.port, id),
+  ])
+  const grantIds = connection?.grantId ? [connection.grantId] : []
+  return hcpWhatItSawView({ name, grantIds }, audit, summary, deps.clock())
+}
+
+/**
+ * {@link loadHcpWhatItSaw} over this phone's ports, read once when mounted: `view` is undefined while it reads, and
+ * `retry` reads again (the view offers it only when the VTA could not be reached).
+ */
+export function useHcpWhatItSaw(id: string, name: string): { view?: HcpWhatItSawResult; retry: () => void } {
+  const { port, store, clock } = useHcpPorts()
+  const [view, setView] = useState<HcpWhatItSawResult | undefined>()
+  const [round, setRound] = useState(0)
+  useEffect(() => {
+    let live = true
+    setView(undefined)
+    loadHcpWhatItSaw({ port, store, clock }, id, name).then(
+      (v) => live && setView(v),
+      // The reads answer failures as values; a throw is an unreachable VTA, so "Try again" is offered.
+      () =>
+        live &&
+        setView(
+          hcpWhatItSawView(
+            { name, grantIds: [] },
+            { events: [], cut: false, failure: { ok: false, unreachable: true } },
+            { ok: true, value: undefined },
+            clock()
+          )
+        )
+    )
+    return () => {
+      live = false
+    }
+  }, [port, store, clock, id, name, round])
+  const retry = useCallback(() => setRound((r) => r + 1), [])
+  return { view, retry }
 }

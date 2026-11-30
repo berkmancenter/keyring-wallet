@@ -174,6 +174,7 @@ const HcpNoticePoll: React.FC<{ id: string; onChange: () => void }> = ({ id, onC
  * - Connect opens the scanner (`ConnectScanView`, with the camera and "Paste the link instead") in a sheet; the link it
  *   reads goes to `HcpConnect`, which checks that it is an HCP connect link.
  * - Revoke opens `HcpRevokeSheet` over `useHcpActions().revoke`, so the demo's revoke can be driven from the list.
+ * - "What <name> saw" on each card opens `HcpWhatItSaw`: what the agent read, and whether it was told of a revoke.
  * - A tap on a card opens the agent's new memory (`HcpNewMemory`). Provisional: the design opens it from the agent's
  *   details, which the HCP lane does not have yet (see `HcpNewMemoryScreen.tsx`).
  * - The listing is read again on each return to this screen, and after each revoke. While the list is open, each
@@ -220,6 +221,10 @@ const HcpAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
           if (connection) navigation.navigate(Screens.HcpNewMemory, { id, name: connection.name })
         }}
         onRevoke={(id) => setRevoking(id)}
+        onWhatItSaw={(id) => {
+          const connection = connections.find((c) => c.id === id)
+          if (connection) navigation.navigate(Screens.HcpWhatItSaw, { id, name: connection.name })
+        }}
         onConnect={() => setScanning(true)}
       />
       {connections
