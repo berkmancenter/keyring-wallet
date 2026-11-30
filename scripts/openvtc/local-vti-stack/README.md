@@ -199,6 +199,76 @@ that moment, not what was published before. To put it back by hand (same file,
 idempotent): `./invite-persona.sh --restore-criteria`, or `./community-setup.sh`,
 and look for `vetting criterion restored` / `criterion.json` in the output.
 
+## Rooms for the P1 lab
+
+`rooms-setup.sh` makes the rooms that the P1 lab sheet's "Community and rooms" asks for
+([`agent-connect-p1-lab-sheet.md`](../../../docs/status/agent-connect-p1-lab-sheet.md), plan §7.17). Run it after
+`up.sh` and `community-setup.sh`, at a terminal:
+
+```sh
+./rooms-setup.sh --dry-run    # the checks and the plan; contacts nothing, writes nothing
+./rooms-setup.sh --prepare    # first time on a stack: turn community rooms on, then make the rooms
+./rooms-setup.sh              # later runs: find each room again (by its tag), make any that is missing
+```
+
+The community owns each room (`vtc/rooms/community/create`):
+
+| Slot | Tier | `agents` | For |
+|---|---|---|---|
+| `open-allowed` | `open` | `allowed` | the rows that run in a room (L1 to L8, L10, L13, L14) |
+| `attributed-allowed` | `attributed` | `allowed` | the `tierNotSupported` refusal (Rule A) |
+| `private` | `private` | `allowed` | the private refusal |
+| `open-not-allowed` | `open` | `notAllowed` | "The owner of this room doesn't allow agents." |
+| `open-not-stated` | `open` | not stated | "This room's owner hasn't said that agents are allowed." |
+
+Each refusal has one cause: the private room is `allowed`, so it is refused for its tier, and the two setting rooms
+are `open`, so they are refused for their setting. `$STACK_DIR/rooms.json` gives each room's `slot`, `roomId`,
+`tier` and `agents` (`allowed`, `notAllowed`, or `null` for not stated). It also says whether this run made the
+room or found it (`reused`), and `complete: true` once all five exist. After a refused step, the file still lists
+the rooms that exist, with `complete: false`.
+
+**Lab only.**
+
+- It runs `preflight.sh` first.
+- It refuses `LAB_ALLOW_LIVE_DOMAINS=1`, the live shared stack's override.
+- It refuses a `stack.env` whose VTC is not the lab `ngrok.yml`'s own `vtc` host, so it never talks to the live
+  stack or the Farm.
+- It writes only `$STACK_DIR/rooms.json`, plus the lab VTC's config with `--prepare`.
+
+**Before the first run.**
+
+- **The admin needs a passkey.** A create needs the admin's passkey gesture, bound to that one request. The admin is
+  the one in `vtc-admin-credential.json`. Give it a passkey at the lab community through the install URL in "The
+  admin portal" below. The script prints the console's step-up link for each new room and waits: press Enter once
+  the page says the gesture is recorded, or paste the answer code it shows.
+- **`--prepare` turns community rooms on.** These are upstream's steps (VTI `docs/03-vtc/community-rooms.md`, "Turn
+  it on"); `up.sh` does none of them:
+  - it adds `[rooms.community] context = "vtc"` to the lab VTC's config;
+  - it gives the VTC's DID an `initiator` entry at the community VTA, with `key-mint`, `credential-write`,
+    `vault-write`, `room-open` and `external-auth-use`;
+  - it restarts the VTC.
+
+**Fixture deviations.**
+
+1. **A lab `rooms` policy that allows `private`.** The VTC's shipped default refuses a private room
+   (`private-tier-not-enabled`), for the community's own rooms too. So before it creates the private room, the
+   script uploads and activates `rooms-lab-policy.rego`: the default with `private` allowed. Never upload it to a
+   community that is not a lab.
+2. **The `agents` setting is not the room-record member the sheet names.** No VTI record carries an `agents` member
+   (VTI-Q31, plan §3.8), so nothing can be written there. The lab records the setting in three places:
+   - in `rooms.json`;
+   - as a tag (`agents-allowed`, `agents-notallowed`, `agents-notstated`), which only administrators see;
+   - as a plain line in the room's description, which members read in the room's profile.
+
+   Keyring reads none of these. Its port (`connected-agents/services.ts`, `communitySetting`) answers "not stated"
+   for every room today. So in the app every room reads "not stated" until that port reads a source.
+
+**Not done here:** offering members a place in the rooms (`cnm rooms members add`), and their acceptance. These
+are the lab lane's steps.
+
+`./test-rooms-setup.sh` tests the guards offline, with stubs, as `test-up.sh` does. It also runs
+`rooms-setup.test.mjs`, which drives the helper against a fake community. The suite needs ref-20's `npm ci`.
+
 ## What bites, and why the script does what it does
 
 - **`RUST_MIN_STACK=33554432` on every VTA and VTC.** `vta-service` 0.28.0
