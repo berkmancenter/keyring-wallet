@@ -11,6 +11,7 @@ import type { Agent } from '@credo-ts/core'
 import { signDocumentProof, verifyDocumentProof } from '../trust-tasks/documentProof'
 import { getKeyed, putKeyed } from '../trust-tasks/module/keyedRecords'
 import { consentPendingOf, VTA_TASK, type VtaClient } from '../trust-tasks/module/VtaClient'
+import { GenericRecordsCommunityStore } from '../trust-tasks/module/VtiCommunityStore'
 import { type AgentContextSweepPorts, sweepAgentContexts } from './agentContextSweep'
 import { AgentActions, type RevokeEntryPort } from './actions'
 import { isAgentRoomsEnabled } from './agentRoomsFlag'
@@ -26,7 +27,8 @@ import {
   type GivePorts,
   pendingGives,
 } from './credentials/give'
-import { type GiveIntent, KeyedGivenStore, KeyedGiveIntentStore } from './credentials/givenStore'
+import { KeyedGivenStore, KeyedGiveIntentStore } from './credentials/givenStore'
+import { vaultCardsOf } from './credentials/hooks'
 import {
   descriptorsOf,
   KeyedRemovalIntentStore,
@@ -35,7 +37,7 @@ import {
   VAULT_CREDENTIALS_QUERY_01,
 } from './credentials/reconcile'
 import type { AdministratorSigner } from './deviceEnrolDraft'
-import type { AgentActionsPort, ConnectedAgentsServices } from './ConnectedAgentsProvider'
+import type { AgentActionsPort, ConnectedAgentsServices, CredentialsPort } from './ConnectedAgentsProvider'
 import type { HcpPorts } from './hcp/hooks'
 import { reconcileHcpApprovals } from './hcp/reconcile'
 import { deleteMemory, previewDelete, type DeleteMemoryPorts } from './deleteMemory'
@@ -82,18 +84,14 @@ export type BoundControl = Pick<
   Partial<Pick<AgentControl, 'sendCredentialRemoved'>>
 
 /**
- * Step 7.23's give port (the brief's K23-c), over the same VTA session. K23-e's hooks (`useGiveCredential`) take it;
- * until then nothing in the app calls it. With the P1 switch off (ruling 9's interim, `isAgentRoomsEnabled()`) `give`
- * sends nothing and answers `notActive`, and nothing is pending.
+ * Step 7.23's give port (the brief's K23-c), over the same VTA session; K23-e's `useGiveCredential` calls it. With the
+ * P1 switch off (ruling 9's interim, `isAgentRoomsEnabled()`) `give` sends nothing and answers `notActive`, and nothing
+ * is pending.
  */
-export interface CredentialGivePort {
-  give(input: GiveInput): Promise<GiveOutcome>
-  /** The gives left in flight (no answer, or a consent hold), for the view to offer again. */
-  pendingGives(): Promise<GiveIntent[]>
-}
+export type CredentialGivePort = Pick<CredentialsPort, 'give' | 'pendingGives'>
 
-/** The services with step 7.23's give port beside them; `ConnectedAgentsProvider` exposes it in K23-e. */
-export type ConnectedAgentsServicesWithCredentials = ConnectedAgentsServices & { credentials: CredentialGivePort }
+/** The services with step 7.23's port, which `ConnectedAgentsProvider` exposes to the hooks (K23-e). */
+export type ConnectedAgentsServicesWithCredentials = ConnectedAgentsServices & { credentials: CredentialsPort }
 
 /** `vault/credentials/get/0.2`: the version vta 0.87.2 serves, the build `present` is measured on (§2.6). */
 const VAULT_CREDENTIALS_GET_02 = 'https://trusttasks.org/spec/vault/credentials/get/0.2'
@@ -320,12 +318,26 @@ export function connectedAgentsServices(
     onActDrift: (agentId) =>
       agent.config?.logger?.warn(`[connected-agents] the entry's act read after a give differs for ${agentId}`),
   }
-  const credentials: CredentialGivePort = {
-    give: (input) =>
+  // K23-e's reads, for the hooks: the cards the phone filed in this VTA's vault (its own records, for this VTA's
+  // personas), one vault credential, the local records and one memory item. The VTA calls send nothing with the switch
+  // off.
+  const communityStore = new GenericRecordsCommunityStore(agent)
+  const credentials: CredentialsPort = {
+    give: (input: GiveInput): Promise<GiveOutcome> =>
       isAgentRoomsEnabled()
         ? giveCredential(givePorts, input)
         : Promise.resolve({ result: 'refused', code: 'notActive' }),
     pendingGives: async () => (isAgentRoomsEnabled() ? pendingGives(giveIntents) : []),
+    vaultCards: async () => {
+      if (!isAgentRoomsEnabled()) return []
+      const holders = (await personas()).filter((p) => p.vtaDid === undefined || p.vtaDid === vtaDid).map((p) => p.did)
+      return vaultCardsOf(communityStore, holders)
+    },
+    vaultCredential: async (id) =>
+      // version-pinned: vault/credentials/get/0.2, as vta 0.87.2 serves it
+      isAgentRoomsEnabled() ? ownTask(VAULT_CREDENTIALS_GET_02, { id }) : undefined,
+    given: async () => (isAgentRoomsEnabled() ? givenStore.list() : []),
+    memoryItem: async (item) => (isAgentRoomsEnabled() ? give.memory.get(item) : undefined),
   }
   // Step 7.23's reconcile (K23-d): the given credentials' vault status, ruling 4's marker, ruling 6's changed item,
   // and ruling 5's chat line through the bound control (none bound: the lines wait for the next reconcile).

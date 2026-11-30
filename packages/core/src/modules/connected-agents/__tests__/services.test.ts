@@ -951,6 +951,35 @@ describe("step 7.23's give port (K23-c): the services' credentials.give over the
     expect((await services.credentials.give(input)).result).toBe('given')
   })
 
+  it("K23-e's reads: with the switch off none sends anything (control: on, the pinned vault get and the item)", async () => {
+    setAgentRoomsEnabled(false)
+    const { session, calls } = fakeSession('did:peer:2.admin', answers())
+    const a = agent()
+    const services = connectedAgentsServices(
+      a,
+      VTA,
+      session,
+      async () => [],
+      () => FIXTURE_NOW
+    )
+    const item = { contextId: record.memoryContexts[0], key: 'credential/x' }
+    expect(await services.credentials.vaultCards()).toEqual([])
+    expect(await services.credentials.vaultCredential(CREDENTIAL)).toBeUndefined()
+    expect(await services.credentials.given()).toEqual([])
+    expect(await services.credentials.memoryItem(item)).toBeUndefined()
+    expect(calls).toEqual([])
+    // control:
+    setAgentRoomsEnabled(true)
+    expect(await services.credentials.vaultCredential(CREDENTIAL)).toMatchObject({ format: 'ldp_vc' })
+    await services.credentials.memoryItem(item)
+    expect(calls.map((c) => c.method)).toEqual(['task', 'memoryGet'])
+    expect(calls[0].args).toEqual([GET_02, { id: CREDENTIAL }, 30000, {}, undefined, { waitForConsent: false }])
+    expect(calls[1].args[0]).toEqual(item)
+    // The cards are the phone's own records: no VTA call.
+    expect(await services.credentials.vaultCards()).toEqual([])
+    expect(calls).toHaveLength(2)
+  })
+
   it('a present with no answer leaves the give pending, offered again', async () => {
     const { session } = fakeSession('did:peer:2.admin', {
       ...answers(),
