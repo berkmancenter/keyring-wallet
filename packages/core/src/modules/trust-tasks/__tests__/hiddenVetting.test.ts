@@ -79,7 +79,7 @@ function refusal(code: string) {
 const attestations = (n: number) => Array.from({ length: n }, () => ({ meta: {} }))
 
 function fakeClient(over: Record<string, unknown> = {}) {
-  return {
+  const client: Record<string, unknown> = {
     managerDid: 'did:peer:2.Ephone',
     servesPcs: async () => true,
     // What a 0.60 agent answers about this session: capabilities already
@@ -107,7 +107,16 @@ function fakeClient(over: Record<string, unknown> = {}) {
     provePcs: async () => ({ proof: 'z2proof' }),
     deletePcsApplication: async () => undefined,
     ...over,
-  } as never
+  }
+  // hiddenVettingUsable reads listAclChecked. A case that gives only listAcl gets that list, whole; a case about a
+  // partial list gives listAclChecked itself.
+  if (!('listAclChecked' in over)) {
+    client.listAclChecked = async () => ({
+      entries: await (client.listAcl as () => Promise<unknown>)(),
+      partial: false,
+    })
+  }
+  return client as never
 }
 
 /**
@@ -220,6 +229,35 @@ describe('whether the round can be run at all', () => {
         ]),
     })
     expect(await hiddenVettingUsable(client, parameters)).toEqual({ usable: false, because: 'phoneNotAllowed' })
+  })
+
+  it('cannot tell when no entry covers this phone on a list the VTA answered only in part; CONTROL: whole, it refuses', async () => {
+    // Past 100 entries, sorted by DID, this phone's entry can be on a page that was not read: absent is not refused.
+    const someoneElse = parseAclEntries([
+      {
+        subject: 'did:peer:2.Esomebodyelse',
+        role: 'initiator',
+        scopes: ['vta'],
+        ext: { 'org.openvtc.capabilities': ['pcs-applicant'] },
+      },
+    ])
+    const partial = aclRouteClient({ listAclChecked: async () => ({ entries: someoneElse, partial: true }) })
+    expect(await hiddenVettingUsable(partial, parameters)).toEqual({ usable: false, because: 'cannotTell' })
+    const whole = aclRouteClient({ listAclChecked: async () => ({ entries: someoneElse, partial: false }) })
+    expect(await hiddenVettingUsable(whole, parameters)).toEqual({ usable: false, because: 'phoneNotAllowed' })
+  })
+
+  it('reads its own entry from a partial list when the entry is there', async () => {
+    const mine = parseAclEntries([
+      {
+        subject: 'did:peer:2.Ephone',
+        role: 'initiator',
+        scopes: ['vta'],
+        ext: { 'org.openvtc.capabilities': ['pcs-applicant'] },
+      },
+    ])
+    const client = aclRouteClient({ listAclChecked: async () => ({ entries: mine, partial: true }) })
+    expect(await hiddenVettingUsable(client, parameters)).toEqual({ usable: true, parameters })
   })
 
   it('refuses a role that does not derive the capability, however it is narrowed', async () => {

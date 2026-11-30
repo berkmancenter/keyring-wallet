@@ -8,6 +8,11 @@
  * The community's list is read when the tab is first shown, and only where the service says it can be; a refusal
  * (only administrators may see it) is said in the rooms screens' usual words.
  *
+ * With agent connect's rooms tier on (`isAgentRoomsEnabled()`, step 7.14), the agents in the room come first, in their
+ * own section, and the people then get the heading "Members". The agents are given by RoomPart
+ * (`useMemberListAgents`), never read from the community's list, so the section shows whether or not that list can be
+ * read, and no agent is ever one of its rows (PLAN:628).
+ *
  * @module rooms/components/RoomMembersTab
  */
 import type { TFunction } from 'i18next'
@@ -20,10 +25,12 @@ import Button, { ButtonType } from '../../../components/buttons/Button'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
 import { testIdWithKey } from '../../../utils/testable'
+import { isAgentRoomsEnabled } from '../../connected-agents/agentRoomsFlag'
 import { localDate } from '../../trust-tasks/screens/localTime'
 import type { CommunityRoomMember, Identity, OperationStatus, Room, RoomsService, RoomVerb } from '../types'
 import type { MyName } from '../useMyName'
 
+import { type AgentRow, AgentsSection } from './AgentsSection'
 import { roomHandle } from './RoomRow'
 import { isComingSoon, RoomFeatureCard } from './RoomFeatureCard'
 import { roomsStatusText } from './roomsStatusText'
@@ -51,6 +58,11 @@ export interface RoomMembersTabProps {
   me?: MyName
   /** Opens a member's sheet: their name, where it comes from, and the identity the room sees. */
   onOpenIdentity?: (identity: Identity) => void
+  /**
+   * The room's agents (`useMemberListAgents(roomId)`, step 7.14), drawn above the people only with
+   * `isAgentRoomsEnabled()` and when a list isn't empty.
+   */
+  agents?: { own: AgentRow[]; others: AgentRow[] }
 }
 
 export const RoomMembersTab: React.FC<RoomMembersTabProps> = ({
@@ -60,6 +72,7 @@ export const RoomMembersTab: React.FC<RoomMembersTabProps> = ({
   onLeave,
   me,
   onOpenIdentity,
+  agents,
 }) => {
   const { t } = useTranslation()
   const memberWords = useMemberWords()
@@ -69,6 +82,8 @@ export const RoomMembersTab: React.FC<RoomMembersTabProps> = ({
   // A refusal the service gives when asked: its reason, in the same words as a status known beforehand.
   const [refusedWords, setRefusedWords] = useState<string>()
   const { communityDid, roomId } = room
+  // Read at each render, as the hooks read it: with the switch off the tab is the tip's, whatever it is given.
+  const showAgents = isAgentRoomsEnabled() && !!agents && (agents.own.length > 0 || agents.others.length > 0)
 
   useEffect(() => {
     if (statusWords || !communityDid) return
@@ -216,7 +231,21 @@ export const RoomMembersTab: React.FC<RoomMembersTabProps> = ({
         {fact(t('Rooms.MembersUntil'), until, 'RoomMembersUntil')}
         {fact(t('Rooms.MembersAs'), me?.name ?? identityText(room.actingAs), 'RoomMembersAs', true)}
       </View>
+      {showAgents && agents ? (
+        <AgentsSection
+          own={agents.own}
+          others={agents.others}
+          // The agent's DID alone: the sheet asks `useAgentIdentity` who it is, and never takes its name as the
+          // community's words for a member.
+          onOpen={(did) => onOpenIdentity?.({ did })}
+        />
+      ) : null}
       <View style={{ gap: 6 }}>
+        {showAgents ? (
+          <ThemedText variant="bold" accessibilityRole="header" testID={testIdWithKey('RoomMembersPeople')}>
+            {t('Rooms.Members')}
+          </ThemedText>
+        ) : null}
         {list}
         <ThemedText variant="caption" style={styles.muted} testID={testIdWithKey('RoomMembersCaption')}>
           {t('Rooms.MembersCaption')}

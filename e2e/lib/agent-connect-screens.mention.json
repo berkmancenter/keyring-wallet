@@ -1,0 +1,41 @@
+{
+  "about": "Agent connect step 7.14, backlog 3 Part T5 (open question B2, ruled (a)): the agent chat with a mention report drawn as Keyring's own line (frame 27's \"Noor Haddad mentioned you in Campus notes.\"), and a report of several mentions that were answered with the fixed reply (no frame). Same form as agent-connect-screens.json, which the catalogue (screenCatalogue.test.tsx) reads with this file; the drawings are packages/core/src/modules/connected-agents/__tests__/fixtures/screenStatesMention.tsx. The report reaches the chat once the plugin's RM4 sends keyring/agent/mention-report/1.0.",
+  "canvas": "docs/plans/agent-connect-plan/canvas/",
+  "kit": "docs/plans/agent-connect-plan/mockups/",
+  "states": [
+    {
+      "id": "agent-chat-mention",
+      "step": "7.14",
+      "marker": "AgentChatMentionReport",
+      "frame": "27-agent-chat.png",
+      "kit": null,
+      "words": ["Rooms.AgentBadge", "ConnectedAgents.BelongsTo", "ConnectedAgents.MentionedYouIn"],
+      "frameOnly": [
+        {
+          "what": "the day line \"Today 10:38\" above the messages",
+          "why": "each bubble shows its own time under it instead (appOnly)"
+        }
+      ],
+      "appOnly": [
+        {
+          "what": "a time under each bubble",
+          "why": "the brief asks for bubbles with times, as a person's chat has; the report's line has none, as in the frame"
+        }
+      ]
+    },
+    {
+      "id": "agent-chat-mention-replied",
+      "step": "7.14",
+      "marker": "AgentChatMentionReport",
+      "frame": null,
+      "noFrame": "no frame draws it: several mentions in the hour with the fixed reply sent, the count form and the \"Sent the fixed reply\" line (backlog 3 B2, ruled (a))",
+      "kit": null,
+      "words": [
+        "Rooms.AgentBadge",
+        "ConnectedAgents.BelongsTo",
+        "ConnectedAgents.MentionedYouIn",
+        "ConnectedAgents.SentFixedReply"
+      ]
+    }
+  ]
+}

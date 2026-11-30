@@ -4,7 +4,7 @@
  * are read, and `entryContexts` gives drift a value only from a listed entry stating `contexts` or `none`.
  */
 import type { AccessEntry, AgentAccessPort } from '../carriage'
-import { entryContexts, readAgentEntries, readAgentEntry, type EntryRead } from '../entryRead'
+import { entryContexts, entryLive, readAgentEntries, readAgentEntry, type EntryRead } from '../entryRead'
 import { agentRecord } from '../testing/fixtures'
 import type { AgentConnection } from '../types'
 
@@ -182,5 +182,20 @@ describe('entryContexts', () => {
     const contexts = entryContexts({ kind: 'listed', entry: listed }) as string[]
     contexts.push('keyring-memory-b')
     expect(listed.act?.contexts).toEqual(['keyring-memory-a'])
+  })
+})
+
+describe('entryLive: listed is not live (VTA 0.87.2 keeps an expired entry listed)', () => {
+  const NOW = Date.parse('2026-11-29T06:00:00Z')
+  it('an entry whose own expiresAt has passed, or is now, is not live', () => {
+    expect(entryLive({ expiresAt: '2026-11-29T05:59:59Z' }, NOW)).toBe(false)
+    expect(entryLive({ expiresAt: '2026-11-29T06:00:00Z' }, NOW)).toBe(false)
+  })
+  it('an expiresAt that is not a time proves nothing, so it is not live', () => {
+    expect(entryLive({ expiresAt: 'tomorrow' }, NOW)).toBe(false)
+  })
+  it('CONTROL: a future expiresAt, or none (a persistent entry), is live', () => {
+    expect(entryLive({ expiresAt: '2026-11-29T06:00:01Z' }, NOW)).toBe(true)
+    expect(entryLive({}, NOW)).toBe(true)
   })
 })

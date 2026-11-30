@@ -7,7 +7,8 @@
     "freshness": "refuse issuedAt more than 300 s ahead of, or more than 604800 s behind, the receiver's now",
     "seenIds": "refuse an id already seen within the window; record it before acting",
     "recipient": "refuse a recipient other than the receiver's own chat identity",
-    "state": "for keyring/agent/settings and keyring/agent/room-offer, refuse one not newer than the last of its type applied"
+    "state": "for keyring/agent/settings and keyring/agent/room-offer, refuse one not newer than the last of its type applied",
+    "roomName": "keyring/agent/room-offer/1.1 adds an optional roomName, the room's name as the room shows it to its members: omitted when the sender does not know it, never an empty string. A roomName is a name by mention-report.json's names rule, sent exactly as the room shows it; a name that is not is omitted, never altered. A 1.0 offer is the same without it, and the state rule above covers both minors as one type"
   },
   "dids": {
     "chatDid": "did:key:z6MkmYfXi4nM8PKsWHzYSta1cwf4pXwXwFWjc8SpqEoRC8XA",
@@ -259,6 +260,75 @@
           "verificationMethod": "did:key:z6MkmuVtF44v2X8h53qdjng8hRgRVsnFH4m14z5uwE4NuPe6#z6MkmuVtF44v2X8h53qdjng8hRgRVsnFH4m14z5uwE4NuPe6",
           "proofPurpose": "assertionMethod",
           "proofValue": "z5bvKj7JYV4V9eAdmrqzvsL3YE81F887kUgLTGnnEJGdRKfuvmHdUyrJjKtQNs8XwGNdvmdXVU1DX3ys6ojguxMLm"
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "name": "room offer 1.1, with the room's name",
+      "receiver": {
+        "did": "did:key:z6MkmuVtF44v2X8h53qdjng8hRgRVsnFH4m14z5uwE4NuPe6",
+        "expectedIssuer": "did:key:z6MkmYfXi4nM8PKsWHzYSta1cwf4pXwXwFWjc8SpqEoRC8XA",
+        "now": "2026-11-20T12:00:00Z"
+      },
+      "document": {
+        "type": "keyring/agent/room-offer/1.1",
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000009",
+        "issuer": "did:key:z6MkmYfXi4nM8PKsWHzYSta1cwf4pXwXwFWjc8SpqEoRC8XA",
+        "recipient": "did:key:z6MkmuVtF44v2X8h53qdjng8hRgRVsnFH4m14z5uwE4NuPe6",
+        "issuedAt": "2026-11-20T11:59:00Z",
+        "payload": {
+          "version": "1.1",
+          "roomId": "did:webvh:QmRoom:rooms.example",
+          "hostDid": "did:webvh:QmHost:community.example",
+          "tier": "attributed",
+          "handleToMention": "notes-helper-qvi7",
+          "contexts": [
+            "keyring-memory-abcde12345"
+          ],
+          "roomName": "Book club"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-20T11:59:00Z",
+          "verificationMethod": "did:key:z6MkmYfXi4nM8PKsWHzYSta1cwf4pXwXwFWjc8SpqEoRC8XA#z6MkmYfXi4nM8PKsWHzYSta1cwf4pXwXwFWjc8SpqEoRC8XA",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4RjWQShjw6kSFNcL6WdGbwF5etCM3J2Z6K1UgFdMz5xUGHdVFAwmev8N5wmnH9fkbxPouvh6WQxgEJ9pooKHK2rz"
+        }
+      },
+      "expect": "accept"
+    },
+    {
+      "name": "room offer 1.1, the room's name unknown: no roomName key",
+      "receiver": {
+        "did": "did:key:z6MkmuVtF44v2X8h53qdjng8hRgRVsnFH4m14z5uwE4NuPe6",
+        "expectedIssuer": "did:key:z6MkmYfXi4nM8PKsWHzYSta1cwf4pXwXwFWjc8SpqEoRC8XA",
+        "now": "2026-11-20T12:00:00Z"
+      },
+      "document": {
+        "type": "keyring/agent/room-offer/1.1",
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000010",
+        "issuer": "did:key:z6MkmYfXi4nM8PKsWHzYSta1cwf4pXwXwFWjc8SpqEoRC8XA",
+        "recipient": "did:key:z6MkmuVtF44v2X8h53qdjng8hRgRVsnFH4m14z5uwE4NuPe6",
+        "issuedAt": "2026-11-20T11:59:00Z",
+        "payload": {
+          "version": "1.1",
+          "roomId": "did:webvh:QmRoom:rooms.example",
+          "hostDid": "did:webvh:QmHost:community.example",
+          "tier": "attributed",
+          "handleToMention": "notes-helper-qvi7",
+          "contexts": [
+            "keyring-memory-abcde12345"
+          ]
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-20T11:59:00Z",
+          "verificationMethod": "did:key:z6MkmYfXi4nM8PKsWHzYSta1cwf4pXwXwFWjc8SpqEoRC8XA#z6MkmYfXi4nM8PKsWHzYSta1cwf4pXwXwFWjc8SpqEoRC8XA",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5TwZFNDT12zWFGKqjUCT9UFC7b1WepjRKg9Tg4CkURdNgNqZx86gGjYESKd5oP7C32BxPKK3N12AFmnph8xJK4xZ"
         }
       },
       "expect": "accept"

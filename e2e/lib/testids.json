@@ -10,6 +10,7 @@
     "AcceptDevCredentialsSwitchElement": ["src/screens/Developer.tsx"],
     "ActingAsOption": ["src/modules/connected-agents/components/ActingAsRow.tsx"],
     "ActingAsRow": ["src/modules/connected-agents/components/ActingAsRow.tsx"],
+    "AddAgentFlowScrim": ["src/modules/rooms/components/AddAgentFlow.tsx"],
     "AddContact": ["src/screens/Messages.tsx"],
     "AddCredential": ["src/modules/connected-agents/screens/AddCredentialView.tsx"],
     "AddCredentialNext": ["src/modules/connected-agents/screens/AddCredentialView.tsx"],
@@ -51,6 +52,7 @@
     "AgentChatHeader": ["src/modules/connected-agents/screens/AgentChatView.tsx"],
     "AgentChatInput": ["src/modules/connected-agents/screens/AgentChatView.tsx"],
     "AgentChatKeyringLine": ["src/modules/connected-agents/screens/AgentChatView.tsx"],
+    "AgentChatMentionReport": ["src/modules/connected-agents/screens/AgentChatView.tsx"],
     "AgentChatSend": ["src/modules/connected-agents/screens/AgentChatView.tsx"],
     "AgentChatState": ["src/modules/connected-agents/screens/AgentChatView.tsx"],
     "AgentCheckAgain": ["src/modules/connected-agents/screens/AgentPrerequisiteView.tsx"],
@@ -114,6 +116,7 @@
     "AgentDetailsRetryPendingLine": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],
     "AgentDetailsRevoke": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],
     "AgentDetailsToggle": ["src/modules/trust-tasks/screens/VtaAgentSettings.ids.ts"],
+    "AgentDetailsYourMemories": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],
     "AgentDeviceAdd": ["src/modules/trust-tasks/screens/VtaDevices.tsx"],
     "AgentDeviceError": ["src/modules/trust-tasks/screens/VtaDevices.tsx"],
     "AgentDeviceList": ["src/modules/trust-tasks/screens/VtaDevices.tsx"],
@@ -149,6 +152,7 @@
     "AgentHome": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
     "AgentHomeLeaving": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
     "AgentHomeLink": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
+    "AgentHomeMemories": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
     "AgentHomeName": ["src/modules/trust-tasks/screens/AgentChips.tsx"],
     "AgentHomeTitle": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
     "AgentIdentity": ["src/modules/connected-agents/screens/AgentIdentityBody.tsx"],
@@ -422,7 +426,6 @@
     "CardStatusNoticeTryAgain": ["src/modules/trust-tasks/screens/cardStatusNotice.tsx"],
     "Change Pin": ["src/screens/Settings.tsx"],
     "ChangeMemories": ["src/modules/connected-agents/screens/ChangeMemoriesView.tsx"],
-    "ChangeMemoriesFailed": ["src/modules/connected-agents/screens/ChangeMemoriesView.tsx"],
     "ChangeMemoriesLine": ["src/modules/connected-agents/screens/ChangeMemoriesView.tsx"],
     "ChangeMemoriesNo": ["src/modules/connected-agents/screens/ChangeMemoriesView.tsx"],
     "ChangeMemoriesSheet": ["src/modules/connected-agents/screens/ChangeMemoriesView.tsx"],
@@ -1072,6 +1075,10 @@
     "JoinWaysTitle": ["src/modules/trust-tasks/screens/VtiJoin.ids.ts"],
     "JoinWaysVettingNotSupported": ["src/modules/trust-tasks/screens/JoinWaysCard.tsx"],
     "JoinWillShow": ["src/modules/trust-tasks/screens/VtiJoin.ids.ts"],
+    "KeepConnectedSheet": ["src/modules/connected-agents/screens/KeepConnectedSheet.tsx"],
+    "KeepConnectedSheetConfirm": ["src/modules/connected-agents/screens/KeepConnectedSheet.tsx"],
+    "KeepConnectedSheetLine": ["src/modules/connected-agents/screens/KeepConnectedSheet.tsx"],
+    "KeepConnectedSheetNotNow": ["src/modules/connected-agents/screens/KeepConnectedSheet.tsx"],
     "KeepMessages": ["src/screens/Settings.tsx"],
     "KeysMoved": ["src/modules/trust-tasks/screens/KeysMovedNotice.tsx"],
     "KeysMovedDevices": ["src/modules/trust-tasks/screens/KeysMovedNotice.tsx"],
@@ -1475,6 +1482,7 @@
     "RoomIdentityClose": ["src/modules/rooms/components/RoomIdentitySheet.tsx"],
     "RoomIdentityCopy": ["src/modules/rooms/components/RoomIdentitySheet.tsx"],
     "RoomIdentityDid": ["src/modules/rooms/components/RoomIdentitySheet.tsx"],
+    "RoomIdentityLoading": ["src/modules/rooms/components/RoomIdentitySheet.tsx"],
     "RoomIdentityName": ["src/modules/rooms/components/RoomIdentitySheet.tsx"],
     "RoomIdentityNameCancel": ["src/modules/rooms/components/RoomIdentitySheet.tsx"],
     "RoomIdentityNameInput": ["src/modules/rooms/components/RoomIdentitySheet.tsx"],
@@ -1503,6 +1511,7 @@
     "RoomMembersLeave": ["src/modules/rooms/components/RoomMembersTab.tsx"],
     "RoomMembersList": ["src/modules/rooms/components/RoomMembersTab.tsx"],
     "RoomMembersNone": ["src/modules/rooms/components/RoomMembersTab.tsx"],
+    "RoomMembersPeople": ["src/modules/rooms/components/RoomMembersTab.tsx"],
     "RoomMembersReading": ["src/modules/rooms/components/RoomMembersTab.tsx"],
     "RoomMembersUnavailable": ["src/modules/rooms/components/RoomMembersTab.tsx"],
     "RoomMembersYourAccess": ["src/modules/rooms/components/RoomMembersTab.tsx"],
@@ -3219,6 +3228,9 @@
     },
     {
       "src/modules/trust-tasks/screens/VtaAgentHome.tsx": "VtaAgentHomeIds.journeyRow"
+    },
+    {
+      "src/modules/trust-tasks/screens/VtaAgentHome.tsx": "VtaAgentHomeIds.memories"
     },
     {
       "src/modules/trust-tasks/screens/VtaAgentHome.tsx": "VtaAgentHomeIds.nextInvitation"

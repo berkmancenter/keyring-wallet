@@ -25,6 +25,7 @@ const BY_CODE: Record<Exclude<AgentActionCode, 'vdc'>, AgentActionLineKey> = {
   noRecord: 'ActionGone',
   notOffered: 'ActionNotOffered',
   notListed: 'ActionNotListed',
+  expired: 'ActionExpired',
   // Not "couldn't reach": `unreachable` also covers a write that was sent and not answered, so only "didn't confirm"
   // is true in every case.
   unreachable: 'ActionNotConfirmed',
@@ -41,6 +42,14 @@ const BY_CODE: Record<Exclude<AgentActionCode, 'vdc'>, AgentActionLineKey> = {
  * The line for `action` failing with `code`, carrying the agent's name for the lines whose words take it (a line
  * whose words do not ignores it); null where the screen keeps what it shows (`retryPending`'s `unreachable`).
  */
+// Only retryPending can answer with no line (an unreachable retry keeps what the screen shows), so every other action's
+// line is typed as present: a caller drawing one never needs a fallback for a null that cannot come.
+export function agentActionLine(
+  action: Exclude<AgentActionName, 'retryPending'>,
+  code: AgentActionCode,
+  name?: string
+): AgentActionLine
+export function agentActionLine(action: AgentActionName, code: AgentActionCode, name?: string): AgentActionLine | null
 export function agentActionLine(action: AgentActionName, code: AgentActionCode, name?: string): AgentActionLine | null {
   if (action === 'retryPending' && code === 'unreachable') return null
   const key: AgentActionLineKey =

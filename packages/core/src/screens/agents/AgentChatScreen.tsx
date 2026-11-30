@@ -6,6 +6,7 @@
  * A container only: it reads the hook and passes props.
  * - A message the agent sent with no text (a photo or a file, not carried in P0) shows `Chat.UnsupportedAttachment`,
  *   as a person's chat does.
+ * - The agent's mention reports (backlog 3 T5) pass through as the hook gives them; the view draws each as its own line.
  * - "Belongs to {owner}": the hook gives no owner's name, and no record holds one yet (the agent's record keeps the
  *   persona's DID; only `AgentView.ownerName` names it, and nothing sets that outside the fixtures). So none is passed,
  *   and the view leaves the line out rather than draw "Belongs to" with no name.
@@ -48,6 +49,7 @@ const Chat: React.FC<AgentChatScreenProps> = ({ navigation, route }) => {
     <AgentChatView
       name={name}
       messages={messages}
+      reports={chat.reports}
       state={chat.state}
       stopped={chat.stopped}
       onSend={(text) => void chat.send(text).catch(() => undefined)}

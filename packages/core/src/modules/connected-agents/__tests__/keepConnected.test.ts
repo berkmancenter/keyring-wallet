@@ -1,7 +1,7 @@
 /**
  * "Keep it connected" (backlog fb-4, plan §7.28): built to the source reading of VTI `97fda9813` and shipped unoffered.
  * The act reads the entry, sends `acl/update/0.3` with exactly `{ subject, expiresAt: null }`, reads it back, makes the
- * record persistent and re-issues its grant for 7 days. `keepConnectedOffered` stays false until the lab measures it.
+ * record persistent and re-issues its grant for 7 days. `keepConnectedOffered` follows the record now that the lab measured the act (0.87.2).
  * An intent is written before the send and settled after it; `settleKeepConnected` finishes one left behind.
  */
 import type { Agent } from '@credo-ts/core'
@@ -341,6 +341,24 @@ describe('keepConnected', () => {
   })
 })
 
+describe('listed is not live: keepConnected on an entry the VTA still lists after its own expiry (0.87.2)', () => {
+  it('refuses it as expired, writes no intent and sends nothing, so an expired entry is not revived', async () => {
+    const record = temporary()
+    const past = new Date(NOW - 60_000).toISOString()
+    const { ports, tasks, events } = setup(record, { port: access([listedWith(record.agentDid, past)]) })
+    expect(await keepConnected(ports, record.id)).toEqual({ ok: false, code: 'expired' })
+    expect(tasks).toEqual([])
+    expect(events).toEqual([])
+  })
+
+  it('CONTROL: the same agent, its entry still ahead of its expiry, is kept connected', async () => {
+    const record = temporary()
+    const { ports, tasks } = setup(record)
+    expect(await keepConnected(ports, record.id)).toEqual({ ok: true })
+    expect(tasks).toHaveLength(1)
+  })
+})
+
 describe('settleKeepConnected', () => {
   const STARTED = new Date(NOW - HOUR).toISOString()
   const intentFor = (record: AgentConnection): KeepConnectedIntent => ({
@@ -456,9 +474,9 @@ describe('KeepConnectedIntentStore', () => {
 })
 
 describe('keepConnectedOffered', () => {
-  it('is false while the act is not measured', () => {
-    expect(KEEP_CONNECTED_MEASURED).toBe(false)
-    expect(keepConnectedOffered(temporary(), NOW)).toBe(false)
+  it('is offered for an active temporary agent that has not expired, now that the act is measured (0.87.2)', () => {
+    expect(KEEP_CONNECTED_MEASURED).toBe(true)
+    expect(keepConnectedOffered(temporary(), NOW)).toBe(true)
   })
 
   it('is false for a persistent, an expired or a not active record', () => {
@@ -468,12 +486,12 @@ describe('keepConnectedOffered', () => {
     expect(keepConnectedOffered(temporary({ state: 'notFinished' }), NOW)).toBe(false)
   })
 
-  it('control: with every condition met and the constant false, still not offered', () => {
-    // control: an active temporary agent 2.5 hours from expiry meets every record condition; only the constant holds it
+  it('control: with every condition met, it is offered, so the refusals above are the conditions, not the constant', () => {
+    // An active temporary agent 2.5 hours from expiry meets every record condition.
     const record = temporary()
     expect(record.state).toBe('active')
     expect(record.grantType).toBe('temporary')
     expect(Date.parse(record.expiresAt as string)).toBeGreaterThan(NOW)
-    expect(keepConnectedOffered(record, NOW)).toBe(false)
+    expect(keepConnectedOffered(record, NOW)).toBe(true)
   })
 })

@@ -10,9 +10,11 @@ import { memoryGenericRecords } from '../../../../../__tests__/modules/vrc/fixtu
 import { newEventId } from '../../../chat/eventId'
 import { ChatEventRecord } from '../../../chat/records/ChatEventRecord'
 import { setAgentConnectEnabled } from '../../agentConnectFlag'
+import { setAgentRoomsEnabled } from '../../agentRoomsFlag'
 import { AgentConnectionStore } from '../../store'
 import { agentRecord, FIXTURE_NOW } from '../../testing/fixtures'
-import { AGENT_MESSAGE_ROW_KIND, agentMessageRows, useAgentMessageRows } from '../messageRows'
+import { KEYRING_LINE_TAG } from '../control'
+import { AGENT_MESSAGE_ROW_KIND, agentMessageRows, isKeyringLine, useAgentMessageRows } from '../messageRows'
 import { type AgentChatEvents, AgentChatProvider, AgentChatService } from '../useAgentChat'
 
 const HOUR = 60 * 60 * 1000
@@ -100,6 +102,76 @@ describe('agentMessageRows', () => {
 
   it('names the row kind messagesListItems gives it', () => {
     expect(AGENT_MESSAGE_ROW_KIND).toBe('agent')
+  })
+})
+
+describe("Keyring's own line (7.23 K23-d, ruling 5's interim)", () => {
+  const connectionId = 'agent-chat:' + notes.id
+  const keyringLine = (at: number) => {
+    const line = message(connectionId, 'Keyring: "Degree" was revoked', at, 'sent')
+    line.setTag(KEYRING_LINE_TAG, 'credentialRemoved')
+    return line
+  }
+  // Keyring's lines are P1's: on here, off in the cases that say so.
+  beforeEach(() => {
+    setAgentConnectEnabled(true)
+    setAgentRoomsEnabled(true)
+  })
+  afterEach(() => {
+    setAgentRoomsEnabled(false)
+    setAgentConnectEnabled(false)
+  })
+
+  it('with the P1 switch off, a line is never the preview: the row shows the message before it, or none', () => {
+    setAgentRoomsEnabled(false)
+    const owners = message(connectionId, 'mine', FIXTURE_NOW - 1000, 'sent')
+    const rows = agentMessageRows([notes], new Map([[connectionId, [owners, keyringLine(FIXTURE_NOW)]]]), FIXTURE_NOW)
+    expect(rows[0]).toEqual({
+      agentId: notes.id,
+      name: 'Notes helper',
+      lastText: 'mine',
+      lastAt: new Date(FIXTURE_NOW - 1000).toISOString(),
+    })
+    const onlyLine = agentMessageRows([notes], new Map([[connectionId, [keyringLine(FIXTURE_NOW)]]]), FIXTURE_NOW)
+    expect(onlyLine[0]).toEqual({ agentId: notes.id, name: 'Notes helper' })
+    // CONTROL: the same chats with the switch on show the line as the preview
+    setAgentRoomsEnabled(true)
+    expect(
+      agentMessageRows([notes], new Map([[connectionId, [owners, keyringLine(FIXTURE_NOW)]]]), FIXTURE_NOW)[0]
+    ).toMatchObject({ lastByKeyring: true, lastText: 'Keyring: "Degree" was revoked' })
+  })
+
+  it("a last message Keyring sent itself marks the row as Keyring's", () => {
+    const rows = agentMessageRows([notes], new Map([[connectionId, [keyringLine(FIXTURE_NOW)]]]), FIXTURE_NOW)
+    expect(rows).toEqual([
+      {
+        agentId: notes.id,
+        name: 'Notes helper',
+        lastText: 'Keyring: "Degree" was revoked',
+        lastAt: new Date(FIXTURE_NOW).toISOString(),
+        lastByKeyring: true,
+      },
+    ])
+  })
+
+  it("control: the owner's own message last is not marked, nor is a line followed by the agent's reply", () => {
+    const owners = message(connectionId, 'mine', FIXTURE_NOW, 'sent')
+    expect(agentMessageRows([notes], new Map([[connectionId, [owners]]]), FIXTURE_NOW)[0]).not.toHaveProperty(
+      'lastByKeyring'
+    )
+    const reply = message(connectionId, 'understood', FIXTURE_NOW + 1)
+    const rows = agentMessageRows([notes], new Map([[connectionId, [keyringLine(FIXTURE_NOW), reply]]]), FIXTURE_NOW)
+    expect(rows[0]).toMatchObject({ lastText: 'understood' })
+    expect(rows[0]).not.toHaveProperty('lastByKeyring')
+  })
+
+  it('isKeyringLine reads the tag on a sent event only', () => {
+    expect(isKeyringLine(keyringLine(FIXTURE_NOW))).toBe(true)
+    // control: the same tag on a received event is not Keyring's (the agent cannot set a phone-side tag anyway).
+    const received = message(connectionId, 'x', FIXTURE_NOW)
+    received.setTag(KEYRING_LINE_TAG, 'credentialRemoved')
+    expect(isKeyringLine(received)).toBe(false)
+    expect(isKeyringLine(message(connectionId, 'x', FIXTURE_NOW, 'sent'))).toBe(false)
   })
 })
 

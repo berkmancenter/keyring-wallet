@@ -18,13 +18,20 @@ import type { RecordMembers } from './wire'
 
 export type { RecordFeatures, RecordWrite } from '../types'
 
-/** The body members `recordMembers` governs. */
-export const GOVERNED_BODY_MEMBERS = ['kind', 'inReplyTo', 'writtenAt', 'editedAt'] as const
+/**
+ * The body members `recordMembers` governs. `mentions` (P1, backlog 3 fb-P1d) is the DIDs of the agents a message
+ * mentions: written only where the room's profile lists it (`mentionsMember`), and refused anywhere else. A known
+ * limit: an edit's new version does not carry them (`keptMembers`), so an edited message mentions no one.
+ */
+export const GOVERNED_BODY_MEMBERS = ['kind', 'inReplyTo', 'writtenAt', 'editedAt', 'mentions'] as const
 /** The members of a record's `file` it governs, listed under these names. */
 export const GOVERNED_FILE_MEMBERS = ['width', 'height', 'preview'] as const
 
+/** A record's members as a writer puts them: the wire's, and the mentioned agents' DIDs. */
+export type WrittenMembers = RecordMembers & { mentions?: readonly string[] }
+
 /** Every governed member this body uses, by the name the profile lists it under. */
-export function governedMembersIn(body: RecordMembers & { file?: object }): string[] {
+export function governedMembersIn(body: WrittenMembers & { file?: object }): string[] {
   const file = (body.file ?? {}) as Record<string, unknown>
   return [
     ...GOVERNED_BODY_MEMBERS.filter((m) => body[m] !== undefined),
@@ -60,7 +67,7 @@ export class RecordSendingOff extends Error {
 }
 
 /** The writer's rule: throws before anything is sealed or sent when this body uses what the room or agent won't take. */
-export function requirePermitted(members: RecordMembers, features: RecordFeatures): void {
+export function requirePermitted(members: WrittenMembers, features: RecordFeatures): void {
   const refused = governedMembersIn(members).filter((m) => !features.canSeal || !features.listed.includes(m))
   if (refused.length > 0) throw new RecordMembersNotPermitted(refused, features)
 }

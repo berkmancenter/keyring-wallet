@@ -1,0 +1,310 @@
+/**
+ * fb-P1c's hooks (backlog 3, "The seam with eb"): `useRoomAgents` and `useAddAgentToRoom`. Each answers empty with
+ * `isAgentRoomsEnabled()` false, or outside a provider; control: the switch on.
+ */
+import { renderHook, waitFor } from '@testing-library/react-native'
+import React from 'react'
+
+import type { Room } from '../../../rooms/types'
+import { setAgentConnectEnabled } from '../../agentConnectFlag'
+import { setAgentRoomsEnabled } from '../../agentRoomsFlag'
+import { ConnectedAgentsProvider, type ConnectedAgentsServices } from '../../ConnectedAgentsProvider'
+import { agentRecord, FIXTURE_MEMORIES, FIXTURE_NOW } from '../../testing/fixtures'
+import type { AgentConnection, AgentRoom } from '../../types'
+import {
+  addAgentToRoom,
+  type AddToRoomFailure,
+  type AddToRoomResult,
+  type RoomAddPorts,
+  type RoomAgentsPort,
+} from '../addToRoom'
+import type { CommunityAgentsSetting } from '../communitySetting'
+import { addRoomOutcomeOf, NO_ROOM_AGENTS, useAddAgentToRoom, useRoomAgents } from '../hooks'
+
+const mockRoom: { current: Room | Error } = { current: new Error('unset') }
+// One service object, as the real hook memoizes it.
+const mockRoomsService = {
+  getRoom: async () => {
+    if (mockRoom.current instanceof Error) throw mockRoom.current
+    return mockRoom.current
+  },
+}
+jest.mock('../../../rooms/useRoomsService', () => ({ useRoomsService: () => mockRoomsService }))
+
+const PERSONA = 'did:webvh:persona.example:ada'
+const OTHER_PERSONA = 'did:webvh:persona.example:bob'
+const PERSONA_CONTEXT = 'persona-ctx-ada'
+
+const room = (overrides: Partial<Room> = {}): Room =>
+  ({
+    roomId: 'room-book-club',
+    name: 'Book club',
+    nameFrom: 'community',
+    source: 'community',
+    communityDid: 'did:web:community.example',
+    tier: 'open',
+    host: 'did:web:host.example',
+    standing: 'member',
+    actingAs: { did: PERSONA },
+    ...overrides,
+  }) as Room
+
+const row = (overrides: Partial<AgentRoom> = {}): AgentRoom => ({
+  roomId: 'room-book-club',
+  hostDid: 'did:web:host.example',
+  name: 'Book club',
+  tier: 'open',
+  addedAt: new Date(FIXTURE_NOW).toISOString(),
+  personaDid: PERSONA,
+  personaContext: PERSONA_CONTEXT,
+  ...overrides,
+})
+
+function fakeServices(options: {
+  records: AgentConnection[]
+  setting?: CommunityAgentsSetting | (() => CommunityAgentsSetting)
+  add?: (input: Parameters<RoomAgentsPort['add']>[0]) => Promise<AddToRoomResult>
+}) {
+  const added: Parameters<RoomAgentsPort['add']>[0][] = []
+  const setting = options.setting ?? 'allowed'
+  const rooms: RoomAgentsPort = {
+    add: async (input) => {
+      added.push(input)
+      return options.add ? options.add(input) : { ok: true, offer: 'sent' }
+    },
+    communitySetting: async () => (typeof setting === 'function' ? setting() : setting),
+    personaContextOf: async (did) => (did === PERSONA ? PERSONA_CONTEXT : undefined),
+  }
+  const services = {
+    clock: () => FIXTURE_NOW,
+    listConnections: async () => options.records,
+    memoryNames: async () => ({ ...FIXTURE_MEMORIES, [PERSONA_CONTEXT]: 'Ada' }),
+    personas: async () => [{ did: PERSONA, name: 'Ada at work' }],
+    rooms,
+  } as unknown as ConnectedAgentsServices
+  return { services, added }
+}
+
+const wrap =
+  (services: ConnectedAgentsServices) =>
+  ({ children }: { children: React.ReactNode }) => (
+    <ConnectedAgentsProvider services={services}>{children}</ConnectedAgentsProvider>
+  )
+
+const fresh = agentRecord({ id: 'did:key:z6MkFresh', name: 'Fresh' })
+const elsewhere = agentRecord({
+  id: 'did:key:z6MkElsewhere',
+  name: 'Elsewhere',
+  rooms: [row({ roomId: 'room-other', name: 'Other' })],
+})
+const here = agentRecord({ id: 'did:key:z6MkHere', name: 'Here', rooms: [row()] })
+const otherPersona = agentRecord({ id: 'did:key:z6MkBobs', name: 'Bobs', ownerPersonaDid: OTHER_PERSONA })
+const widenedButNoRoom = agentRecord({
+  id: 'did:key:z6MkActOnly',
+  name: 'Act only',
+  contexts: ['keyring-memory-educat1on', PERSONA_CONTEXT],
+})
+
+beforeEach(() => {
+  setAgentConnectEnabled(true)
+  setAgentRoomsEnabled(true)
+  mockRoom.current = room()
+})
+afterEach(() => {
+  setAgentRoomsEnabled(false)
+  setAgentConnectEnabled(false)
+})
+
+describe('useRoomAgents', () => {
+  it('lists the agents in this room, and the addable ones with what each widens', async () => {
+    const { services } = fakeServices({ records: [fresh, elsewhere, here, otherPersona, widenedButNoRoom] })
+    const { result } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.offered).toBe(true))
+    expect(result.current.setting).toBe('yes')
+    expect(result.current.persona).toBe('Ada at work')
+    expect(result.current.tier).toBe('open')
+    expect(result.current.inRoom).toEqual([
+      { agentId: here.id, name: 'Here', memoryNames: ['Education', 'Healthcare'] },
+    ])
+    expect(result.current.addable.map((a) => [a.agentId, a.widens])).toEqual([
+      [fresh.id, { context: 'Ada' }],
+      // control: an agent added to another room of this persona is addable, with widens null, and not in inRoom.
+      [elsewhere.id, null],
+      // control: act already holding the persona's context, with no room of the persona on the record: widens set.
+      [widenedButNoRoom.id, { context: 'Ada' }],
+    ])
+  })
+
+  it('leaves out an agent of another persona (ruling 4) and one that is not active', async () => {
+    const revoked = agentRecord({ id: 'did:key:z6MkGone', state: 'revoked' })
+    const { services } = fakeServices({ records: [otherPersona, revoked] })
+    const { result } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.offered).toBe(true))
+    expect(result.current.addable).toEqual([])
+  })
+
+  it('in an attributed room, computes addable as in an open room', async () => {
+    mockRoom.current = room({ tier: 'attributed' })
+    const { services } = fakeServices({ records: [fresh] })
+    const { result } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.offered).toBe(true))
+    expect(result.current.tier).toBe('attributed')
+    expect(result.current.addable.map((a) => a.agentId)).toEqual([fresh.id])
+  })
+
+  it.each(['private', 'unknown'] as const)('is not offered in a %s room', async (tier) => {
+    mockRoom.current = room({ tier })
+    const { services } = fakeServices({ records: [fresh] })
+    const { result } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current).toEqual({ ...NO_ROOM_AGENTS, refresh: expect.any(Function) }))
+  })
+
+  it("a room with no community reads 'notStated'; a community's no reads 'no'", async () => {
+    mockRoom.current = room({ communityDid: undefined })
+    const { services } = fakeServices({ records: [fresh] })
+    const { result } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.offered).toBe(true))
+    expect(result.current.setting).toBe('notStated')
+    mockRoom.current = room()
+    const no = fakeServices({ records: [fresh], setting: 'notAllowed' })
+    const second = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(no.services) })
+    await waitFor(() => expect(second.result.current.setting).toBe('no'))
+  })
+
+  it('marks an in-room row whose offer was refused', async () => {
+    const refused = agentRecord({ id: 'did:key:z6MkRefused', name: 'Refused', rooms: [row({ offerRefused: true })] })
+    const { services } = fakeServices({ records: [refused] })
+    const { result } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.inRoom).toHaveLength(1))
+    expect(result.current.inRoom[0].offerRefused).toBe(true)
+  })
+
+  it('answers nothing with the P1 switch off', async () => {
+    setAgentRoomsEnabled(false)
+    const { services } = fakeServices({ records: [fresh, here] })
+    const { result } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(result.current.offered).toBe(false)
+    expect(result.current.inRoom).toEqual([])
+    expect(result.current.addable).toEqual([])
+  })
+
+  it('answers nothing at once when the switch goes off after a load; control: before, it answered', async () => {
+    const { services } = fakeServices({ records: [fresh] })
+    const { result, rerender } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.offered).toBe(true))
+    setAgentRoomsEnabled(false)
+    rerender({})
+    expect(result.current.offered).toBe(false)
+    expect(result.current.addable).toEqual([])
+  })
+
+  it('answers nothing outside a provider', async () => {
+    const { result } = renderHook(() => useRoomAgents('room-book-club'))
+    await new Promise((r) => setTimeout(r, 10))
+    expect(result.current.offered).toBe(false)
+  })
+})
+
+describe('useAddAgentToRoom', () => {
+  it('adds with the room read at the press and the persona the owner acts as there', async () => {
+    const { services, added } = fakeServices({ records: [fresh] })
+    const { result } = renderHook(() => useAddAgentToRoom('room-book-club'), { wrapper: wrap(services) })
+    expect(await result.current.add(fresh.id)).toBe('added')
+    expect(added).toEqual([
+      {
+        agentId: fresh.id,
+        room: {
+          roomId: 'room-book-club',
+          tier: 'open',
+          host: 'did:web:host.example',
+          communityDid: 'did:web:community.example',
+          name: 'Book club',
+          // Which label `name` is: only a community label is offered to the agent as roomName (room-offer 1.1).
+          nameFrom: 'community',
+        },
+        actingAs: PERSONA,
+      },
+    ])
+  })
+
+  it("re-reads the setting at the call: changed between the list and the press, it is 'settingNo'", async () => {
+    let setting: CommunityAgentsSetting = 'allowed'
+    // The real add, over ports whose community setting is read at the call; it refuses before any network call.
+    const realAdd = (input: Parameters<RoomAgentsPort['add']>[0]) =>
+      addAgentToRoom(
+        {
+          clock: () => FIXTURE_NOW,
+          connections: {
+            get: async (id: string) => (id === fresh.id ? fresh : undefined),
+            update: async () => undefined,
+          },
+          communitySetting: async () => setting,
+          personaContextOf: async () => PERSONA_CONTEXT,
+        } as unknown as RoomAddPorts,
+        input
+      )
+    const { services } = fakeServices({ records: [fresh], setting: () => setting, add: realAdd })
+    const list = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    await waitFor(() => expect(list.result.current.setting).toBe('yes'))
+    setting = 'notAllowed'
+    const { result } = renderHook(() => useAddAgentToRoom('room-book-club'), { wrapper: wrap(services) })
+    expect(await result.current.add(fresh.id)).toBe('settingNo')
+  })
+
+  it("is 'notAddable' with the switch off, and asks nothing", async () => {
+    setAgentRoomsEnabled(false)
+    const { services, added } = fakeServices({ records: [fresh] })
+    const { result } = renderHook(() => useAddAgentToRoom('room-book-club'), { wrapper: wrap(services) })
+    expect(await result.current.add(fresh.id)).toBe('notAddable')
+    expect(added).toHaveLength(0)
+  })
+
+  it("is 'unreachable' when the add throws, never a rejected promise", async () => {
+    const { services } = fakeServices({
+      records: [fresh],
+      add: async () => {
+        throw new Error('store')
+      },
+    })
+    const { result } = renderHook(() => useAddAgentToRoom('room-book-club'), { wrapper: wrap(services) })
+    expect(await result.current.add(fresh.id)).toBe('unreachable')
+  })
+
+  it("is 'unreachable' when the room cannot be read", async () => {
+    mockRoom.current = new Error('offline')
+    const { services } = fakeServices({ records: [fresh] })
+    const { result } = renderHook(() => useAddAgentToRoom('room-book-club'), { wrapper: wrap(services) })
+    expect(await result.current.add(fresh.id)).toBe('unreachable')
+  })
+})
+
+describe("addRoomOutcomeOf: fb-P1c's mapping, one case per row", () => {
+  const failures: [AddToRoomFailure, string][] = [
+    ['vdc', 'added'],
+    ['refused', 'refused'],
+    ['unreachable', 'unreachable'],
+    ['notApplied', 'accessChanged'],
+    ['notListed', 'accessChanged'],
+    ['communityNo', 'settingNo'],
+    ['communityNotStated', 'settingNotStated'],
+    ['noRecord', 'notAddable'],
+    ['notOffered', 'notAddable'],
+    ['alreadyInRoom', 'notAddable'],
+    ['tierNotSupported', 'notAddable'],
+    ['otherPersona', 'notAddable'],
+    ['noPersonaContext', 'notAddable'],
+    ['notAiAgent', 'notAddable'],
+    ['entryExpired', 'notAddable'],
+  ]
+  it.each(failures)('%s is %s', (code, outcome) => {
+    expect(addRoomOutcomeOf({ ok: false, code })).toBe(outcome)
+  })
+
+  it("an offer sent or pending is 'added'; a refused offer is its own outcome, never a retry", () => {
+    expect(addRoomOutcomeOf({ ok: true, offer: 'sent' })).toBe('added')
+    expect(addRoomOutcomeOf({ ok: true, offer: 'pending' })).toBe('added')
+    // control: the refused offer is not 'added' and not 'unreachable' (which the view would offer again).
+    expect(addRoomOutcomeOf({ ok: true, offer: 'refused' })).toBe('offerRefused')
+  })
+})

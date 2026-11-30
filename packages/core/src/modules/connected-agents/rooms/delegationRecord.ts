@@ -33,6 +33,12 @@ import { type SignedVdc, type VdcProblem, type VdcProofVerifier, vdcShapeProblem
 /** The record member that carries the pair (§3.16). */
 export const DELEGATION_MEMBER = 'delegation'
 
+/**
+ * The DID method whose document can claim a verified agent name (§3.16 layer 3, "a `did:webvh` author with a verified
+ * agent name shows it and a `did:key` shows 'No verified name'"): `did:webvh`, and no other.
+ */
+export const WEBVH_PREFIX = 'did:webvh:'
+
 /** A DID: `did:<method>:<method-specific id>` (DID Core §3.1, the method name lower-case alphanumerics). */
 const DID = /^did:[a-z0-9]+:.+$/
 
