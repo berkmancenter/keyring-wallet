@@ -105,6 +105,12 @@ jobs:
             queued_total=$(gh api "repos/${REPO}/compare/${QUEUE_BASE}...${QUEUE_HEAD}" --jq '.total_commits') \
               || { echo "::error::Could not read the queued range's size from GitHub"; exit 1; }
             listed=$(printf '%s\n' $queued | grep -c . || true)
+            # A count that is not a number (null, empty) would make the comparison below error, which an `if` reads as
+            # false: the guard would be skipped with only a shell warning. So a count GitHub cannot give is a refusal.
+            if ! [[ "$queued_total" =~ ^[0-9]+$ ]]; then
+              echo "::error::GitHub's count of the queued range's commits is not a number ('$queued_total'); refusing to pass"
+              exit 1
+            fi
             if [ "$listed" -eq 0 ] || [ "$listed" -ne "$queued_total" ]; then
               echo "::error::The queued range lists $listed of its $queued_total commits; refusing to pass without checking every one"
               exit 1
@@ -124,6 +130,11 @@ jobs:
           pr_total=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.commits') \
             || { echo "::error::Could not read pull request #$PR_NUMBER's size from GitHub"; exit 1; }
           listed=$(printf '%s\n' $commits | grep -c . || true)
+          # As above: a count that is not a number would skip the comparison, so it is a refusal.
+          if ! [[ "$pr_total" =~ ^[0-9]+$ ]]; then
+            echo "::error::GitHub's count of pull request #$PR_NUMBER's commits is not a number ('$pr_total'); refusing to pass"
+            exit 1
+          fi
           if [ "$listed" -eq 0 ] || [ "$listed" -ne "$pr_total" ]; then
             echo "::error::Pull request #$PR_NUMBER lists $listed of its $pr_total commits; refusing to pass without checking every one (past 250, split it)"
             exit 1
