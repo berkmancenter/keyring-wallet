@@ -10,6 +10,7 @@ import type { Agent } from '@credo-ts/core'
 
 import type { RoomsService } from '../rooms/types'
 import { signDocumentProof, verifyDocumentProof } from '../trust-tasks/documentProof'
+import { type AgentNameDocument, verifiedAgentName } from '../trust-tasks/module/agentLabel'
 import { getKeyed, putKeyed } from '../trust-tasks/module/keyedRecords'
 import { consentPendingOf, VTA_TASK, type VtaClient } from '../trust-tasks/module/VtaClient'
 import { type AgentContextSweepPorts, sweepAgentContexts } from './agentContextSweep'
@@ -44,7 +45,7 @@ import {
 import { reconcileAgents, removeAgentEntries, type RevokeDeps, type RevokeVta } from './revoke'
 import { addAgentToRoom, type RoomAddPorts, type RoomAgentsPort, settleRoomAdds } from './rooms/addToRoom'
 import { roomRecordAgentsSetting } from './rooms/communitySetting'
-import { DELEGATION_MEMBER } from './rooms/delegationRecord'
+import { DELEGATION_MEMBER, WEBVH_PREFIX } from './rooms/delegationRecord'
 import { KeyedRoomAddIntentStore } from './rooms/roomIntent'
 import { roomContextsOf } from './status'
 import { AgentConnectionStore, KeyedLockoutStore, KeyedSpentRequestStore } from './store'
@@ -69,6 +70,27 @@ export type BoundControl = Pick<
  * registered then, or undefined (none registered).
  */
 export type RoomRecordSource = () => Pick<RoomsService, 'recordFeaturesIn' | 'memberProfileOf'> | undefined
+
+/**
+ * A room author's verified agent name (§3.16 layer 3), as `VtaClient.agentLabel` reads a VTA's: the DID document's
+ * `alsoKnownAs` claims, each counted only when it resolves forward to the same DID (`verifiedAgentName`). Only for a
+ * `did:webvh`: any other DID answers undefined at once, with nothing resolved or fetched. Never throws: a document
+ * that cannot be resolved, or a name that does not check out, is no name. `fetchImpl` is for tests.
+ */
+export function verifiedAgentNameOf(
+  agent: Pick<Agent, 'dids'>,
+  fetchImpl?: Parameters<typeof verifiedAgentName>[2]
+): (did: string) => Promise<string | undefined> {
+  return async (did) => {
+    if (!did.startsWith(WEBVH_PREFIX)) return undefined
+    try {
+      const doc = await agent.dids.resolveDidDocument(did)
+      return await verifiedAgentName(did, doc as AgentNameDocument, fetchImpl)
+    } catch {
+      return undefined
+    }
+  }
+}
 
 /** The personas this phone holds (`VtiIdentityStore.listPersonas`); `contextId` is the VTA context its keys are in. */
 export type PersonaSource = () => Promise<{ did: string; vtaDid?: string; label?: string; contextId?: string }[]>
@@ -175,6 +197,7 @@ export function connectedAgentsServices(
   roomRecords?: RoomRecordSource
 ): ConnectedAgentsServices {
   const { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked } = vtaPorts(agent, vtaDid, session)
+  const agentNameOf = verifiedAgentNameOf(agent)
   const connections = new AgentConnectionStore(agent)
   const randomBytes = (length: number) => agent.kms.randomBytes({ length })
   const agentActions = new AgentActions({
@@ -241,6 +264,8 @@ export function connectedAgentsServices(
     // As the chat's control checks an acceptance (`chat/control.ts`, `defaultVdcVerifier`).
     verifyVdc: (credential, controller) =>
       verifyDocumentProof(agent, credential, controller, { proofPurpose: 'assertionMethod' }),
+    // §3.16 layer 3 (backlog 6, DLG-N): nothing is resolved or fetched with the P1 switch off.
+    verifiedName: (did) => (isAgentRoomsEnabled() ? agentNameOf(did) : Promise.resolve(undefined)),
   }
   // Step 7.16's delete (#1090). The delete is sent with `waitForConsent: false`; `approvalRules.test.ts` scans only
   // `trust-tasks/module`, so `services.test.ts` checks it.

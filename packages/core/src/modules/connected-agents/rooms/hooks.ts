@@ -27,7 +27,9 @@
  *   the DID). The record and the room's `recordMembers` listing are read through the rooms port's optional
  *   {@link MemberDelegationPort}, which `connectedAgentsServices` gives (backlog 6, DLG-P) over the registered rooms
  *   service's `memberProfileOf` and `recordFeaturesIn`. No room's profile lists `delegation` yet (VTI-Q38), so in the
- *   app it still never does. A genuine pair whose owner has no name is `unverified`.
+ *   app it still never does. A genuine pair whose owner has no name is `unverified`. A `verified` `did:webvh` author
+ *   carries `verifiedName`, from the port's `verifiedName` (backlog 6, DLG-N); a `did:key` asks nothing and has none.
+ *   `unverified` never carries one: `AgentIdentityBody` draws the name only for `verified`.
  * - `useMemberListAgents().others` stays empty: filling it needs a listing of the room's authors' profile records,
  *   which no service reads (and no room's profile lists `delegation` yet).
  * - `useAgentIdentity` takes a third, optional argument `{ byAgent?, calledName? }`: whether the post was by an agent.
@@ -53,7 +55,7 @@ import { deriveHandle } from '../handle'
 import { statusOf } from '../status'
 import type { AgentConnection, AgentConnectionState } from '../types'
 import type { AddToRoomResult, MemberDelegationPort, RoomAgentsPort } from './addToRoom'
-import { verifyDelegationRecord } from './delegationRecord'
+import { verifyDelegationRecord, WEBVH_PREFIX } from './delegationRecord'
 
 // ---- Section B's types (T1) --------------------------------------------------------------------------------------
 
@@ -430,12 +432,17 @@ export async function delegatedIdentity(
     return { kind: 'unverified', did, ...(claimed ? { calledName: claimed } : {}) }
   }
   const handle = title ? deriveHandle(title, did, []) : undefined
+  // §3.16 layer 3 (DLG-N): a `did:webvh` author's verified agent name, through the port; any other DID asks nothing.
+  const verifiedName = did.startsWith(WEBVH_PREFIX)
+    ? await port.verifiedName?.(did).catch(() => undefined)
+    : undefined
   return {
     kind: 'verified',
     did,
     owner,
     ...(title ? { name: title } : {}),
     ...(handle?.ok ? { handle: handle.handle } : {}),
+    ...(verifiedName ? { verifiedName } : {}),
   }
 }
 

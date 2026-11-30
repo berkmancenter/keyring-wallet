@@ -135,6 +135,12 @@ export interface MemberDelegationPort {
   ): Promise<{ profileBody: Record<string, unknown>; roomListsDelegation: boolean } | undefined>
   /** Checks a credential's proof against its controller (the agent's `verifyDocumentProof`, as the chat's control). */
   verifyVdc?: VdcProofVerifier
+  /**
+   * The verified agent name a `did:webvh` author's DID document claims (§3.16 layer 3; `verifiedAgentName`: a name in
+   * `alsoKnownAs` that resolves forward to the same DID), or undefined. A DID of another method is never resolved, and
+   * nothing is fetched for it (backlog 6, DLG-N).
+   */
+  verifiedName?(did: string): Promise<string | undefined>
 }
 
 /** What the services give P1's room hooks (`connectedAgentsServices`' `rooms`; `rooms/hooks.ts`). */
