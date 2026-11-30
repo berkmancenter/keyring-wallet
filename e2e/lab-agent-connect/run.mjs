@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * The agent connect lab leg, on demand (agent-connect-plan §7.12, §7.17, §8.2): ref-25's lab VTA and mediator from the
- * pinned prebuilt binaries, the lab's own Android emulator, and the leg's steps on them, under the gate's run lock.
- * No Farm calls. README.md beside this file says how to prepare a machine and what each step proves.
+ * pinned prebuilt binaries, the lab's own Android emulator, and the leg's steps on them, under one lock: the machine's
+ * busy file where one is configured, else the gate's run lock. No Farm calls. README.md beside this file says how to
+ * prepare a machine and what each step proves.
  *
  *   node e2e/lab-agent-connect/run.mjs [run]     the whole leg: checks, the lab up, the leg, the lab down
  *   node e2e/lab-agent-connect/run.mjs down      stop what an earlier run left up (LAB_KEEP=1)
@@ -10,24 +11,27 @@
  *
  * The settings are in lab.config.json; the environment overrides only LAB_HOME, LAB_VTA_BIN, LAB_MEDIATOR_SRC,
  * LAB_VTA_PUBLIC_URL, LAB_MEDIATOR_PUBLIC_URL, LAB_AVD, LAB_PLUGIN_SRC, LAB_APK, LAB_APP_ID, LAB_APP_COMMIT,
- * LAB_COMPANION_DIR, LAB_RUN_INITIALS, LAB_COMMUNITY, LAB_STACK_DIR, GATE_HOME, LAB_KEEP and DRY (lib/config.mjs).
- * Exit 0 when every step that ran passed; 1 when one failed or a check refused; 2 on a usage error.
+ * LAB_COMPANION_DIR, LAB_RUN_INITIALS, LAB_COMMUNITY, LAB_STACK_DIR, GATE_HOME, LAB_BUSY_FILE, LAB_KEEP and DRY
+ * (lib/config.mjs). A stop (INT, TERM, HUP) stops the running command, runs the down steps, then releases the lock
+ * (lib/sequence.mjs). Exit 0 when every step that ran passed; 1 when one failed or a check refused; 2 on a usage
+ * error; 128 + the signal's number after a stop.
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, appendFileSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { configProblems, resolveSettings } from "./lib/config.mjs";
 import { emulatorProblems, farmProblems, publicUrlProblems } from "./lib/guards.mjs";
 import { pairSteps, walkSteps } from "./lib/leg.mjs";
 import { effects } from "./lib/legRun.mjs";
-import { releaseLock, takeLock } from "./lib/lock.mjs";
+import { lockProblems, releaseRunLock, takeRunLock } from "./lib/lock.mjs";
 import { p1Problems, p1Steps } from "./lib/p1.mjs";
 import { mediatorPinProblems, missingTools, vtaPinProblems } from "./lib/pins.mjs";
 import { DRY_CONTEXT, commandsOf, describeStep, planRun } from "./lib/plan.mjs";
+import { createSequence } from "./lib/sequence.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "..", "..");
@@ -52,6 +56,14 @@ if (problems.length) {
 }
 const s = resolveSettings(config, process.env, homedir());
 
+// The Android SDK's own tools, first on PATH for every check and step: `adb` from its platform-tools, as the emulator
+// comes from its emulator/ (a Homebrew adb of another architecture may be on PATH and cannot run).
+const sdk =
+  process.env.ANDROID_HOME ||
+  process.env.ANDROID_SDK_ROOT ||
+  (platform() === "linux" ? join(homedir(), "Android", "Sdk") : join(homedir(), "Library", "Android", "sdk"));
+process.env.PATH = [join(sdk, "platform-tools"), process.env.PATH].filter(Boolean).join(delimiter);
+
 /** The leg's own steps: the pairing, the P1 hook (off until LAB_COMMUNITY is set), the walk and its run companion. */
 const leg = [...pairSteps(s, repo), ...p1Steps(s, repo), ...walkSteps(s, repo)];
 
@@ -70,11 +82,15 @@ if (s.dry) {
   const refusals = [
     ...emulatorProblems(s.emulator, process.env),
     ...publicUrlProblems(s),
+    ...lockProblems(s.lock),
     ...p1Problems(s.p1, homedir()),
     ...farmProblems(commandsOf(steps, ctx), s.farm),
   ];
   for (const r of refusals) console.log(`[lab] DRY: a run would refuse: ${r}`);
-  if (!s.keep && command === "run") console.log("[lab] DRY: the down steps run even when an earlier step fails (LAB_KEEP=1 skips them).");
+  if (command === "run") {
+    console.log("[lab] DRY: the down steps run even when an earlier step fails, and after a stop (INT, TERM, HUP); LAB_KEEP=1 skips them on a run that was not stopped.");
+    if (s.keep) console.log("[lab] DRY: LAB_KEEP=1: a kept lab's emulator holds up the nightly gate until `run.mjs down`.");
+  }
   process.exit(0);
 }
 
@@ -89,10 +105,7 @@ const log = (line) => {
 
 const onPath = (t) => spawnSync("sh", ["-c", `command -v ${t}`], { stdio: "ignore" }).status === 0;
 const sha256 = (p) => createHash("sha256").update(readFileSync(p)).digest("hex");
-const emulatorBin = () => {
-  const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || (platform() === "linux" ? join(homedir(), "Android", "Sdk") : join(homedir(), "Library", "Android", "sdk"));
-  return join(sdk, "emulator", "emulator");
-};
+const emulatorBin = () => join(sdk, "emulator", "emulator");
 const executable = (p) => {
   try {
     accessSync(p, constants.X_OK);
@@ -108,6 +121,7 @@ const checks = {
   guards: () => [
     ...emulatorProblems(s.emulator, process.env),
     ...publicUrlProblems(s),
+    ...lockProblems(s.lock),
     ...p1Problems(s.p1, homedir()),
     ...farmProblems(commandsOf([...plan.up, ...plan.leg, ...plan.down], { ...DRY_CONTEXT, runDir, settings: s }), s.farm),
   ],
@@ -141,27 +155,100 @@ const checks = {
   },
 };
 
-let lockHeld = false;
-const results = [];
-const ctx = { runDir, settings: s };
+// ------------------------------------------------------------------------------------------------------------------
+// Commands run as children with spawn, never spawnSync, so a stop is handled while one runs. Each command leads its
+// own process group, so a stop reaches what it started too (a driver's Appium); the one exception is a step at the
+// terminal (rooms-setup.sh), which stays in ours to read the terminal. `abortRunning` sends the running ones TERM, and
+// KILL after KILL_AFTER_MS; a lock wait in progress ends at once.
+const KILL_AFTER_MS = 30000;
+const running = new Set();
+const stopCtl = new AbortController();
+const sleep = (ms) =>
+  new Promise((r) => {
+    if (stopCtl.signal.aborted) return r();
+    const t = setTimeout(r, ms);
+    stopCtl.signal.addEventListener("abort", () => (clearTimeout(t), r()), { once: true });
+  });
+
+/** Send `sig` to a child (its whole group when it leads one); a child already gone is fine. */
+function signalChild({ p, group }, sig) {
+  try {
+    process.kill(group ? -p.pid : p.pid, sig);
+  } catch {
+    /* gone already */
+  }
+}
+
+/** Follow a child until it exits, so a stop can reach it. `group`: it was spawned `detached`, leading its own group. */
+function track(p, { group = false } = {}) {
+  const entry = { p, group };
+  running.add(entry);
+  p.on("exit", () => running.delete(entry));
+  return p;
+}
+
+function abortRunning() {
+  stopCtl.abort();
+  for (const entry of running) {
+    signalChild(entry, "SIGTERM");
+    setTimeout(() => {
+      if (running.has(entry)) signalChild(entry, "SIGKILL");
+    }, KILL_AFTER_MS).unref();
+  }
+}
 
 /**
- * Run one command, its output to the log; resolve to `{ stdout, status }`, or throw with its exit and last lines. An
- * exit the command lists in `allowExit` is returned, not thrown (a driver's "waits" exit).
+ * Run one command, its output to the log; resolve to `{ stdout, status }`, or reject with its exit and last lines. An
+ * exit the command lists in `allowExit` is returned, not thrown (a driver's "waits" exit). `timeoutMin` (30) ends it.
  */
 function runCmd(c) {
   const env = { ...process.env, ...(c.env ?? {}) };
   log(`$ ${c.cmd} ${c.args.join(" ")}`);
-  const r = spawnSync(c.cmd, c.args, { cwd: c.cwd ?? repo, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: (c.timeoutMin ?? 30) * 60000 });
-  if (r.stdout) appendFileSync(logFile, r.stdout);
-  if (r.stderr) appendFileSync(logFile, r.stderr);
-  if (r.error) throw new Error(`${c.cmd}: ${r.error.message}`);
-  if (r.status !== 0 && !(c.allowExit ?? []).includes(r.status)) {
-    const tail = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim().split("\n").slice(-3).join(" | ");
-    throw new Error(`${c.cmd} exited ${r.status}: ${tail}`);
-  }
-  return { stdout: r.stdout ?? "", status: r.status };
+  return new Promise((resolve, reject) => {
+    const p = track(spawn(c.cmd, c.args, { cwd: c.cwd ?? repo, env, stdio: ["ignore", "pipe", "pipe"], detached: true }), { group: true });
+    let out = "";
+    let err = "";
+    p.stdout.on("data", (d) => {
+      out += d;
+      appendFileSync(logFile, d);
+    });
+    p.stderr.on("data", (d) => {
+      err += d;
+      appendFileSync(logFile, d);
+    });
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      signalChild({ p, group: true }, "SIGTERM");
+    }, (c.timeoutMin ?? 30) * 60000);
+    p.on("error", (e) => {
+      clearTimeout(timer);
+      reject(new Error(`${c.cmd}: ${e.message}`));
+    });
+    p.on("exit", (code, signal) => {
+      clearTimeout(timer);
+      // Its output may still be in the pipes; a server it left behind keeps none of them (lab scripts redirect theirs).
+      const settle = () => {
+        if (timedOut) return reject(new Error(`${c.cmd}: timed out after ${c.timeoutMin ?? 30} min`));
+        if (stopCtl.signal.aborted && signal) return reject(new Error(`${c.cmd}: stopped (${signal})`));
+        const status = code ?? 1;
+        if (status !== 0 && !(c.allowExit ?? []).includes(status)) {
+          const tail = `${out}${err}`.trim().split("\n").slice(-3).join(" | ");
+          return reject(new Error(`${c.cmd} exited ${signal ?? status}: ${tail}`));
+        }
+        resolve({ stdout: out, status });
+      };
+      if (p.stdout.readableEnded && p.stderr.readableEnded) settle();
+      else {
+        const t = setTimeout(settle, 2000);
+        p.on("close", () => (clearTimeout(t), settle()));
+      }
+    });
+  });
 }
+
+const results = [];
+const ctx = { runDir, settings: s };
 
 /** Run one step; record `ok`, `skipped: <why>` or `failed: <why>`. */
 async function runStep(st) {
@@ -173,8 +260,9 @@ async function runStep(st) {
   };
   try {
     if (st.check === "lock") {
-      await takeLock({ dir: s.lock.dir, pid: process.pid, waitMinutes: s.lock.waitMinutes, log });
-      lockHeld = true;
+      // `down` stops this lab's own emulator, so the machine's emulator is not a reason to wait there.
+      const fx = { sleep, stopped: () => stopCtl.signal.aborted, ...(command === "down" ? { machine: () => ({}) } : {}) };
+      await takeRunLock(s.lock, { pid: process.pid, run: `lab-agent-connect ${command} ${basename(runDir)}`, log }, fx);
       return done("ok");
     }
     if (st.check) {
@@ -187,12 +275,12 @@ async function runStep(st) {
     const farm = farmProblems(commandsOf([st], ctx), s.farm);
     if (farm.length) return done(`failed: ${farm.join("; ")}`);
     if (st.effect) {
-      const r = await effects[st.effect](st, ctx, { log, runCmd, settings: s, repo });
+      const r = await effects[st.effect](st, ctx, { log, runCmd, track, settings: s, repo });
       return r?.skipped ? done(`skipped: ${r.skipped}`) : done("ok");
     }
     const built = st.build(ctx);
     let last = { stdout: "", status: 0 };
-    for (const c of built.cmds) last = runCmd(c);
+    for (const c of built.cmds) last = await runCmd(c);
     const r = built.capture?.(last.stdout, ctx, last.status);
     return r?.skipped ? done(`skipped: ${r.skipped}`) : done("ok");
   } catch (err) {
@@ -200,30 +288,26 @@ async function runStep(st) {
   }
 }
 
-const failed = (o) => o.startsWith("failed");
-let exit = 0;
+const seq = createSequence({
+  command,
+  plan,
+  keep: s.keep,
+  runStep,
+  release: () => releaseRunLock(s.lock, process.pid),
+  abort: abortRunning,
+  log,
+});
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => seq.stop(sig));
+
+log(`${command}: lab home ${s.labHome}; run directory ${runDir}`);
+let exit = 1;
 try {
-  log(`${command}: lab home ${s.labHome}; run directory ${runDir}`);
-  if (command === "down") {
-    await runStep(plan.checks.find((c) => c.check === "lock"));
-    if (lockHeld) for (const st of plan.down) await runStep(st);
-  } else {
-    let ok = true;
-    for (const st of plan.checks) if (ok && failed(await runStep(st))) ok = false;
-    // Nothing was started before every check passed, so a refusal leaves nothing to stop.
-    const started = ok;
-    for (const st of plan.up) if (ok && failed(await runStep(st))) ok = false;
-    for (const st of plan.leg) if (ok && failed(await runStep(st))) ok = false;
-    if (!ok) exit = 1;
-    if (started && !s.keep) for (const st of plan.down) await runStep(st);
-    else if (started) log("LAB_KEEP=1: the lab and the emulator are left up; `run.mjs down` stops them");
-  }
+  exit = await seq.run();
 } finally {
-  if (lockHeld && releaseLock({ dir: s.lock.dir, pid: process.pid })) log("run lock released");
-  if (results.some((r) => failed(r.outcome))) exit = 1;
   const record = {
     command,
     startedAt: stamp,
+    ...(seq.state.stopping ? { stoppedBy: seq.state.stopping } : {}),
     pins: config.pins,
     lab: { mediatorDid: ctx.mediatorDid ?? null, vtaDid: ctx.vtaDid ?? null, vtaBaseUrl: ctx.vtaBaseUrl ?? null },
     emulator: { avd: s.emulator.avd, serial: s.emulator.serial },
@@ -233,3 +317,5 @@ try {
   log(`record: ${join(runDir, "run.json")}`);
   process.exitCode = exit;
 }
+// A stop's KILL timers are unref'd and the signal listeners hold nothing open: leave now, with the run's exit.
+process.exit(exit);

@@ -7,7 +7,7 @@ leg's steps run on them. One command, one lock, no Farm.
 ```sh
 DRY=1 node e2e/lab-agent-connect/run.mjs     # print every step, with its commands and environment; run none
 node e2e/lab-agent-connect/run.mjs           # the whole leg; the lab is stopped at the end
-LAB_KEEP=1 node e2e/lab-agent-connect/run.mjs  # ... and left up afterwards
+LAB_KEEP=1 node e2e/lab-agent-connect/run.mjs  # ... and left up afterwards: this holds up the nightly gate until `down`
 node e2e/lab-agent-connect/run.mjs down      # stop what a LAB_KEEP=1 run left up
 node --test e2e/lab-agent-connect/lib/*.test.mjs   # the pure parts' tests (no lab, no device)
 ```
@@ -21,11 +21,11 @@ Test build on the emulator.
 |---|---|---|
 | check | `config` | `lab.config.json` is complete: full commits, sha256 pins, ports, the emulator |
 | check | `guards` | the emulator is the lab's own (below), the public URLs are https and not the Farm, and no step names the Farm |
-| check | `tools` | `node`, `python3`, `redis-server`, `redis-cli`, `curl`, `git`, `adb`, `npm` and the Android emulator are there |
+| check | `tools` | `node`, `python3`, `redis-server`, `redis-cli`, `curl`, `git`, `adb`, `npm` and the Android emulator are there (the SDK's `platform-tools` is put first on PATH for every step, so `adb` is the SDK's) |
 | check | `pin-vta` | the VTA binary's sha256 is the pin's |
 | check | `pin-mediator` | the mediator checkout is at the pinned commit, both binaries are built, and the mediator's sha256 is the pin's |
 | check | `avd` | the lab's AVD exists |
-| check | `lock` | the e2e gate's run lock is taken (below) |
+| check | `lock` | the machine's busy file is claimed, where one is configured; else the e2e gate's run lock is taken (below) |
 | up | `ref25-packages` | `npm ci` in `tsp-reference/ref-25-agent-pairing`, once: its lab scripts load its packages |
 | up | `mediator-up` | `lab/mediator.sh up open`, in the lab's own directory and ports; its status is held to the pins |
 | up | `vta-up` | `lab/vta.sh up <pinned binary> <pinned commit>`, advertising that mediator; its status is held to the pins |
@@ -33,13 +33,13 @@ Test build on the emulator.
 | up | `emulator-ready` | the keyguard unlocked with the AVD's PIN, the screen kept on, the lab's ports reversed to the emulator |
 | leg | `phone-inputs` | a Test build to install (`LAB_APK`) and both https hosts (below) |
 | leg | `e2e-packages` | `npm ci` in `e2e/`, once |
-| leg | `plugin-checkout`, `plugin-build` | the plugin from Keyring's fork at the pinned commit, cloned when absent and built with `cargo build --locked` |
+| leg | `plugin-checkout`, `plugin-build` | the plugin from Keyring's fork at the pinned commit, cloned when absent and built with `cargo build --locked`; a checkout at another commit or with local changes is refused, never moved or cleaned |
 | leg | `link-phone` | install, onboard and link the phone to the lab VTA by its address; the lab owner's grant for its key |
 | leg | `pair` | "Connect an agent" in the app and the plugin's `pair` in a terminal (below) |
 | leg | `p1-stack`, `p1-rooms-plan`, `p1-rooms` | the P1 hook: **skipped** until `LAB_COMMUNITY` names the local lab community (below) |
 | leg | `walk` | `run-agent-connect-walk.js` with `WALK_LAB=1`: every walk state that needs no community (below) |
-| leg | `companion` | the dated run companion in `docs/plans/agent-connect-plan/`, written from the walk's rows (below) |
-| down | `emulator-down`, `vta-down`, `mediator-down` | always, in reverse, even after a failure (unless `LAB_KEEP=1`) |
+| leg | `companion` | the dated run companion in the run directory (`LAB_COMPANION_DIR` to write it beside the plan), written from the walk's rows (below) |
+| down | `emulator-down`, `vta-down`, `mediator-down` | always, in reverse, even after a failure or a stop (only `LAB_KEEP=1` on a run that was not stopped skips them) |
 
 A run writes `run.json` (every step's outcome: `ok`, `skipped: <why>` or `failed: <why>`) and `lab.log` (every
 command and its output) to `<LAB_HOME>/runs/<UTC time>/`. It exits 0 only when no step failed.
@@ -119,11 +119,12 @@ After the pairing, `e2e/run-agent-connect-walk.js` walks the screen catalogue on
 - every other state keeps the plain walk's reason (a failure to stage, a transient state, several agents).
 
 The walk writes its rows as `agent-connect-walk-android.json` in the run directory. The `companion` step writes from
-them a **new dated run companion**, `docs/plans/agent-connect-plan/<date>-<initials>.md` (`-2`, `-3` … when that name is
-taken; the initials are `LAB_RUN_INITIALS`, else from git's `user.name`; `LAB_COMPANION_DIR` writes it elsewhere), in the
-two-part form the plans checker asks for, with the screenshots copied into `walk-<date>-<initials>/` beside it. It
-prints the row to add to the plan's review index (§12). Committing the companion, with that row in the same commit, is
-the person's who ran it: the run never commits.
+them a **new dated run companion**, `<date>-<initials>.md` (`-2`, `-3` … when that name is taken; the initials are
+`LAB_RUN_INITIALS`, else from git's `user.name`), in the two-part form the plans checker asks for, with the screenshots
+copied into `walk-<date>-<initials>/` beside it. It goes in **the run directory**, so a run writes nothing into the
+checkout; `LAB_COMPANION_DIR=docs/plans/agent-connect-plan` (from the repository root) writes it beside the plan
+instead. It prints the row to add to the plan's review index (§12). Committing the companion, with that row in the same
+commit, is the person's who ran it: the run never commits.
 
 A row is "reached" only when the walk reached its marker in this run. A row that fails its route keeps the walk's
 reason, and the walk goes on. A walk that stops (no session, no Settings) is recorded in the companion, and the step fails.
@@ -165,7 +166,8 @@ findings 5 and 6). The phone's steps therefore need two https hosts, set before 
 
 The run does not open tunnels: how they are opened (a quick tunnel, the lab's own domains) is the lab owner's, and
 both are declared lab deviations of ref-25 (`lab/vta.sh`, `lab/mediator.sh`). Each run mints a fresh, throwaway DID for
-both. A URL that is not https, or that is a Farm host, is refused.
+both. A URL that is not https, that is a Farm host, or that is the live shared stack's (`keyring-vti-*.ngrok.app`) is
+refused.
 
 ## The emulator
 
@@ -182,15 +184,47 @@ device PIN `1234` and fingerprint 1 enrolled (Settings → Security → Fingerpr
 
 ## One heavy run at a time
 
-The run takes **the e2e gate's own run lock**, `~/.keyring-fleet/gate/run.lock.d` (`GATE_HOME` moves it, as it moves
-the gate's), by the gate's protocol: a directory made by `mkdir` holding the owner's pid, a dead owner's lock taken over
-by an atomic rename (`e2e/gate/gate.sh`, `run_lock`). So a lab run waits for a gate, a gate waits for a lab run, and two
-lab runs never overlap. The wait is at most `lock.waitMinutes` (120); then the run refuses, naming the owner.
+Which lock the run takes depends on the machine (`lib/lock.mjs`). In both cases the wait is at most
+`lock.waitMinutes` (120); then the run refuses, naming what it waited for.
+
+**A machine with a busy file** (a shared Mac, where the other heavy users honour one): set `LAB_BUSY_FILE` to it on
+that machine, for example `LAB_BUSY_FILE=~/.keyring-gate/MACBOOK-BUSY`. It overrides `lock.busyFile` in
+`lab.config.json`, which is `null`, so no machine's path is committed. The run then:
+
+1. waits while the gate's `mac_busy` holds (`e2e/gate/gate.sh`: an `xcodebuild`, `cargo`, `rustc`, `docker-buildx`,
+   `qemu-system` or `emulator` running, a Gradle build, or a booted simulator) or a live `run.lock.d` exists;
+2. claims the busy file by a no-clobber create (node's `openSync(path, "wx")`, the shell's `set -C`), writing one line
+   that names the run and its pid: `lab-agent-connect run <run id> pid=<pid> started=<UTC time>`;
+3. removes it at the end only when that line is still its own. A busy file is never taken over, even when its pid is
+   gone: the run says so and waits, and removing it is left to a person.
+
+`run.mjs down` claims the busy file the same way but does not wait on `mac_busy`, since the emulator it would wait on is
+the lab's own, the one it stops.
+
+**A machine with no busy file** (`LAB_BUSY_FILE` unset): the run takes **the e2e gate's own run lock**,
+`~/.keyring-fleet/gate/run.lock.d` (`GATE_HOME` moves it, as it moves the gate's), by the gate's protocol: a directory
+made by `mkdir` holding the owner's pid, a dead owner's lock taken over by an atomic rename (`e2e/gate/gate.sh`,
+`run_lock`). So a lab run waits for a gate, a gate waits for a lab run, and two lab runs never overlap.
+
+**A stop** (ctrl-C, `kill`, a closed terminal: INT, TERM or HUP) is handled like the gate's `stop_forward` and
+`gate_unlock` (`lib/sequence.mjs`): the running command is sent TERM, with its whole process group (a driver's Appium
+included), and KILL 30 s later if it is still there; no further step starts; the down steps run, so the emulator, VTA,
+mediator and Redis are stopped; then the lock is released, and the run exits 128 + the signal's number (130 for
+ctrl-C, 143 for TERM). A stop that comes while the lock is still being waited for ends the wait at once and starts
+nothing. How long a stop takes: up to 30 s for the running command, then the down steps (`emu.sh stop` and the lab
+scripts' `down`, usually well under a minute). A step that runs in-process (the link's grant call) finishes first. A
+second stop does not cut the teardown short. Only KILL (`kill -9`), which no process can handle, leaves the lab up and a
+dead pid in the lock: then run `run.mjs down`.
+
+**`LAB_KEEP=1`** leaves the lab and its emulator up and releases the lock at the end. **A kept lab holds up the nightly
+gate until `run.mjs down`**: a running emulator is one of `mac_busy`'s conditions, and `scripts/emu.sh start` refuses
+while any emulator runs. The run says so as its last line. A stop on a `LAB_KEEP=1` run still runs the down steps.
 
 ## No Farm calls
 
 The run reads no gate env file and runs no `pnm`, `pnm-locked`, `cnm` or Farm health script. Before anything starts, and
-again before each step, every command's arguments and environment are checked for a Farm host (`ic3.dev`) and for the
+again before each step, every command's arguments and environment are checked for a Farm host (`ic3.dev`,
+`firstperson.dev`) and for the
 gate's Farm variables (`GATE_ENV`, `RUNNER_MAIN_*`, `C_DID`, `HV_C_*`); a match refuses the step. The lab's VTA, mediator
 and Redis listen on loopback, on ports of their own (8171, 7071, 6393), with their state under the lab home, apart from
 ref-25's default lab (`~/vti-stack/agent-connect-lab`, ports 8161, 7061, 6391).
@@ -199,11 +233,12 @@ ref-25's default lab (`~/vti-stack/agent-connect-lab`, ports 8161, 7061, 6391).
 
 | File | What |
 |---|---|
-| `run.mjs` | The orchestrator: the effects (processes, files, the lock) |
+| `run.mjs` | The orchestrator: the effects (processes, files, the lock, the stop signals) |
+| `lib/sequence.mjs` | The order a run takes its steps in, and what a stop does: the teardown, then the release |
 | `lab.config.json` | The pins and the fixed settings: the one config file |
 | `lib/config.mjs` | The config read and checked, and the run's settings (pure) |
 | `lib/guards.mjs` | The lab's own emulator, no Farm, public URLs (pure) |
-| `lib/lock.mjs` | The gate's run lock: the rule (pure) and taking it (effects injected) |
+| `lib/lock.mjs` | The busy file or the gate's run lock, and the gate's `mac_busy` rule: the rules (pure) and taking them (effects injected) |
 | `lib/pins.mjs` | What is on disk against the pins (pure) |
 | `lib/plan.mjs` | The steps as data, and how a DRY run prints them (pure) |
 | `lib/leg.mjs` | The leg's steps: the pairing's inputs, the drivers' environment, the result lines (pure) |

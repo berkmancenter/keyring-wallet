@@ -20,10 +20,18 @@ export function phoneInputProblems(s, exists) {
   return [...out, ...phoneReachProblems(s)];
 }
 
-/** Why the plugin checkout cannot be used: at another commit than the pin. A missing checkout is cloned instead. */
-export function pluginPinProblems(pin, { exists, commit }) {
+/**
+ * Why the plugin checkout cannot be used: at another commit than the pin, or with local changes (`changes`: what
+ * `git status --porcelain` printed). A missing checkout is cloned instead.
+ */
+export function pluginPinProblems(pin, { exists, commit, changes = "" }) {
   if (!exists) return [];
-  return commit === pin.commit ? [] : [`the plugin checkout ${pin.src} is at ${commit || "no commit"}, not the pin ${pin.commit}: it is never moved here`];
+  const out = [];
+  if (commit !== pin.commit) out.push(`the plugin checkout ${pin.src} is at ${commit || "no commit"}, not the pin ${pin.commit}: it is never moved here`);
+  const changed = String(changes).split("\n").filter((l) => l.trim());
+  if (changed.length)
+    out.push(`the plugin checkout ${pin.src} has local changes (${changed.length}, first: ${changed[0].trim()}): it is never cleaned here`);
+  return out;
 }
 
 /** The environment every e2e driver gets on the lab: the lab's own emulator, Appium ports and run directory. */
@@ -141,8 +149,11 @@ export function walkEnv(s, ctx) {
   };
 }
 
-/** Where the run companion goes: LAB_COMPANION_DIR, else docs/plans/agent-connect-plan/ in this checkout. */
-export const companionDir = (s, repo) => s.companion?.dir || join(repo, "docs", "plans", "agent-connect-plan");
+/**
+ * Where the run companion goes: LAB_COMPANION_DIR, else the run directory, so a run writes nothing into the checkout
+ * unless asked (LAB_COMPANION_DIR=docs/plans/agent-connect-plan writes it beside the plan).
+ */
+export const companionDir = (s, runDir) => s.companion?.dir || runDir;
 
 /** The walk after pairing, and the dated run companion written from it. */
 export function walkSteps(s, repo) {
@@ -159,7 +170,7 @@ export function walkSteps(s, repo) {
     },
     {
       id: "companion",
-      title: `the dated run companion in ${companionDir(s, repo)}, from the walk's rows, with the review-index row to add to the plan's section 12`,
+      title: `the dated run companion in ${companionDir(s, "the run directory")}, from the walk's rows, with the review-index row to add to the plan's section 12`,
       phase: "leg",
       effect: "companion",
       describe: () => [

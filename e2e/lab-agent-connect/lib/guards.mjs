@@ -64,7 +64,10 @@ export function farmProblems(steps, farm) {
   return out;
 }
 
-/** Why the public URLs cannot be used: each set one is https and not a Farm host. Unset is allowed here. */
+/** The live shared stack's public hosts (`keyring-vti-*.ngrok.app`): never the lab's. */
+export const isLiveStackHost = (host) => /^keyring-vti-[^.]*\.ngrok\.app$/i.test(host);
+
+/** Why the public URLs cannot be used: each set one is https, not a Farm host, and not the live shared stack's. Unset is allowed here. */
 export function publicUrlProblems(settings) {
   const out = [];
   for (const [name, url] of [
@@ -81,6 +84,7 @@ export function publicUrlProblems(settings) {
     }
     if (u.protocol !== "https:") out.push(`${name} must be https (a release build refuses cleartext): ${url}`);
     if (isFarmHost(hostOf(url), settings.farm.hosts)) out.push(`${name} is a Farm host: the lab leg never calls the Farm`);
+    if (isLiveStackHost(hostOf(url))) out.push(`${name} is the live shared stack's host (keyring-vti-*.ngrok.app): the lab uses its own`);
   }
   return out;
 }

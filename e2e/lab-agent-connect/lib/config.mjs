@@ -41,7 +41,14 @@ export function configProblems(config) {
   if (typeof e.avd !== "string" || !/^[A-Za-z0-9._-]+$/.test(e.avd)) out.push("emulator.avd is not an AVD name");
   if (!Number.isInteger(e.port) || e.port % 2 !== 0) out.push("emulator.port is not an even console port");
   if (!Array.isArray(e.gateAvds) || !Array.isArray(e.gatePorts)) out.push("emulator.gateAvds and gatePorts are lists");
-  if (typeof config?.lock?.home !== "string" || typeof config?.lock?.dir !== "string") out.push("lock.home and lock.dir are missing");
+  const lock = config?.lock ?? {};
+  if (typeof lock.home !== "string" || !lock.home) out.push("lock.home is missing");
+  // The stale branch renames and then recursively removes the lock directory: it must be one name under the gate home,
+  // never empty (the gate home itself), a path, or `.` and `..`.
+  if (typeof lock.dir !== "string" || !lock.dir || lock.dir.includes("/") || lock.dir === "." || lock.dir === "..")
+    out.push("lock.dir is not one directory name (no slash, not empty, not . or ..)");
+  if (lock.busyFile != null && (typeof lock.busyFile !== "string" || !lock.busyFile))
+    out.push("lock.busyFile is a path or null");
   if (!Array.isArray(config?.farm?.hosts) || !Array.isArray(config?.farm?.commands)) out.push("farm.hosts and farm.commands are lists");
   return out;
 }
@@ -59,6 +66,8 @@ export function configProblems(config) {
  * - LAB_COMMUNITY, LAB_STACK_DIR: the P1 hook (p1.mjs), off until LAB_COMMUNITY names the local lab community by its
  *   VTC DID; LAB_STACK_DIR is that community's stack directory;
  * - GATE_HOME: where the gate's run lock lives (the gate's own variable);
+ * - LAB_BUSY_FILE: the machine's busy file, claimed instead of the gate's run lock (lock.mjs; default: the config's
+ *   lock.busyFile, which is null: no machine path is in the config);
  * - LAB_KEEP=1: leave the lab running at the end;
  * - DRY=1: print every step, run none.
  */
@@ -101,6 +110,7 @@ export function resolveSettings(config, env, home) {
     },
     lock: {
       dir: join(expandPath(env.GATE_HOME || config.lock.home, home), config.lock.dir),
+      busyFile: env.LAB_BUSY_FILE || config.lock.busyFile ? expandPath(env.LAB_BUSY_FILE || config.lock.busyFile, home) : "",
       waitMinutes: config.lock.waitMinutes ?? 120,
     },
     farm: config.farm,

@@ -15,6 +15,8 @@
  */
 import { join } from "node:path";
 
+import { lockName } from "./lock.mjs";
+
 /** Placeholders a DRY run prints where a real run uses what an earlier step found. */
 export const DRY_CONTEXT = Object.freeze({
   mediatorDid: "<the mediator did:peer, from lab/mediator.sh status>",
@@ -53,7 +55,7 @@ export function checkSteps(s) {
     { id: "pin-vta", title: `the VTA binary ${s.vta.bin} is vta ${s.vta.version} at ${s.vta.commit.slice(0, 9)}: its sha256 is the pin's`, phase: "check", check: "pin-vta" },
     { id: "pin-mediator", title: `the mediator checkout ${s.mediator.src} is at ${s.mediator.commit.slice(0, 9)} (v${s.mediator.version}), built, and its binary's sha256 is the pin's`, phase: "check", check: "pin-mediator" },
     { id: "avd", title: `the AVD ${s.emulator.avd} exists (made once by hand: README, "The emulator")`, phase: "check", check: "avd" },
-    { id: "lock", title: `take the gate's run lock ${s.lock.dir}: one heavy run at a time`, phase: "check", check: "lock" },
+    { id: "lock", title: `take ${lockName(s.lock)}: one heavy run at a time`, phase: "check", check: "lock" },
   ];
 }
 

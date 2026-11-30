@@ -63,14 +63,15 @@
     "gateAvdEnv": ["AVD", "SIGNIN_AVD", "LOSTREQ_AVD"]
   },
   "lock": {
-    "what": "The e2e gate's own run lock: a lab run and a gate never run at once on one machine",
+    "what": "One heavy run at a time. With busyFile null (LAB_BUSY_FILE unset): the e2e gate's own run lock, home/dir, so a lab run and a gate never run at once. With a busy file (a shared Mac's, set by LAB_BUSY_FILE on that machine): that file, claimed no-clobber, after waiting out the gate's mac_busy and a live run lock",
     "home": "~/.keyring-fleet/gate",
     "dir": "run.lock.d",
+    "busyFile": null,
     "waitMinutes": 120
   },
   "farm": {
     "what": "Nothing here calls the Farm: a step naming one of these is refused before anything runs",
-    "hosts": ["ic3.dev"],
+    "hosts": ["ic3.dev", "firstperson.dev"],
     "commands": ["pnm", "pnm-locked", "cnm", "farm-health.sh"],
     "envKeys": ["GATE_ENV", "RUNNER_MAIN_SLUG", "RUNNER_MAIN_DID", "RUNNER_MAIN_URL", "C_DID", "HV_C_DID", "HV_C_REST"]
   }

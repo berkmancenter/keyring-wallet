@@ -114,7 +114,7 @@ test("the walk's switches follow the pairing", () => {
   assert.equal(walkEnv(s, { ...ctx, community: true }).WALK_COMMUNITY, "1");
 });
 
-test("the walk and companion steps print in a DRY run, and the companion goes to the plan's folder unless told", () => {
+test("the walk and companion steps print in a DRY run, and the companion goes to the run directory unless told", () => {
   const s = settings();
   const [walk, companion] = walkSteps(s, "/repo");
   assert.equal(walk.id, "walk");
@@ -122,9 +122,10 @@ test("the walk and companion steps print in a DRY run, and the companion goes to
   assert.match(describeStep(walk, ctx, 1), /run-agent-connect-walk\.js/);
   assert.match(describeStep(walk, ctx, 1), /WALK_LAB=1/);
   assert.equal(companion.effect, "companion");
-  assert.match(describeStep(companion, ctx, 2), /docs\/plans\/agent-connect-plan/);
-  assert.equal(companionDir(s, "/repo"), "/repo/docs/plans/agent-connect-plan");
-  assert.equal(companionDir(settings({ LAB_COMPANION_DIR: "~/c" }), "/repo"), "/home/t/c");
+  assert.match(describeStep(companion, ctx, 2), /companion in the run directory/);
+  assert.doesNotMatch(describeStep(companion, ctx, 2), /docs\/plans\/agent-connect-plan/);
+  assert.equal(companionDir(s, "/lab/runs/1"), "/lab/runs/1");
+  assert.equal(companionDir(settings({ LAB_COMPANION_DIR: "~/c" }), "/lab/runs/1"), "/home/t/c");
 });
 
 test("the companion's name: initials from a name, the next free suffix for the day", () => {

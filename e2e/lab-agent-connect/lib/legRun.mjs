@@ -1,6 +1,8 @@
 /**
  * The effects the leg's steps name (leg.mjs, `effect`), for run.mjs. Each is `(step, ctx, tools)`, where `tools` is
- * run.mjs's `{ log, runCmd, settings, repo }`; each resolves to nothing (ok) or `{ skipped }`, or throws (failed).
+ * run.mjs's `{ log, runCmd, track, settings, repo }`; each resolves to nothing (ok) or `{ skipped }`, or throws
+ * (failed). `runCmd` resolves to `{ stdout, status }`; a child an effect spawns itself goes to `track`, so a stop
+ * reaches it.
  *
  * @module e2e/lab-agent-connect/lib/legRun
  */
@@ -23,12 +25,16 @@ export const effects = {
     if (p.length) throw new Error(p.join("; "));
   },
 
-  /** The plugin checkout at the pin: cloned and checked out when absent; refused, never moved, when elsewhere. */
+  /**
+   * The plugin checkout at the pin: cloned and checked out when absent; refused, never moved or cleaned, when at
+   * another commit or with local changes.
+   */
   async pluginCheckout(st, _ctx, { settings, runCmd }) {
     const pl = settings.plugin;
-    if (!existsSync(pl.src)) for (const c of st.cmds) runCmd(c);
-    const commit = runCmd({ cmd: "git", args: ["-C", pl.src, "rev-parse", "HEAD"] }).stdout.trim();
-    const p = pluginPinProblems(pl, { exists: true, commit });
+    if (!existsSync(pl.src)) for (const c of st.cmds) await runCmd(c);
+    const commit = (await runCmd({ cmd: "git", args: ["-C", pl.src, "rev-parse", "HEAD"] })).stdout.trim();
+    const changes = (await runCmd({ cmd: "git", args: ["-C", pl.src, "status", "--porcelain"] })).stdout;
+    const p = pluginPinProblems(pl, { exists: true, commit, changes });
     if (p.length) throw new Error(p.join("; "));
   },
 
@@ -37,13 +43,13 @@ export const effects = {
    * GRANT_DIR/temp-did.txt and waits for GRANT_DIR/granted. Meanwhile this grants that key as ref-25's administrator
    * at the lab VTA's loopback URL (grant.mjs), then writes `granted`.
    */
-  async linkPhone(st, ctx, { log, repo }) {
+  async linkPhone(st, ctx, { log, repo, track = (p) => p }) {
     const env = st.env(ctx);
     mkdirSync(env.GRANT_DIR, { recursive: true });
     const out = createWriteStream(join(ctx.runDir, "link.log"));
     const [c] = st.cmds;
     log(`$ ${c.cmd} ${c.args.join(" ")} (output in link.log)`);
-    const p = spawn(c.cmd, c.args, { cwd: c.cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    const p = track(spawn(c.cmd, c.args, { cwd: c.cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"], detached: true }), { group: true });
     p.stdout.pipe(out);
     p.stderr.pipe(out);
     const exited = new Promise((r) => p.on("exit", (code) => r(code)));
@@ -78,13 +84,13 @@ export const effects = {
     let initials = s.companion.initials;
     if (!initials) {
       try {
-        initials = initialsOf(runCmd({ cmd: "git", args: ["-C", repo, "config", "user.name"] }).stdout.trim());
+        initials = initialsOf((await runCmd({ cmd: "git", args: ["-C", repo, "config", "user.name"] })).stdout.trim());
       } catch {
         initials = "";
       }
     }
     if (!initials) throw new Error("no initials to name the companion by: set LAB_RUN_INITIALS or git's user.name");
-    const dir = companionDir(s, repo);
+    const dir = companionDir(s, ctx.runDir);
     mkdirSync(dir, { recursive: true });
     const date = new Date().toISOString().slice(0, 10);
     const file = companionName(date, initials, readdirSync(dir));
@@ -125,18 +131,19 @@ export const effects = {
     if (!existsSync(envFile)) throw new Error(`no ${envFile}: run the stack's up.sh and community-setup.sh first`);
     const sp = stackProblems(s.p1, parseStackEnv(readFileSync(envFile, "utf8")), s.farm);
     if (sp.length) throw new Error(sp.join("; "));
-    for (const c of st.cmds) runCmd(c);
+    for (const c of st.cmds) await runCmd(c);
   },
 
   /**
    * The P1 hook's rooms: rooms-setup.sh at the terminal, its questions (the admin's passkey gesture) answered there,
    * its output also in the log; then rooms.json, handed to the walk as `ctx.community`.
    */
-  async p1Rooms(st, ctx, { log, settings: s }) {
+  async p1Rooms(st, ctx, { log, settings: s, track = (p) => p }) {
     const [c] = st.cmds;
     log(`$ ${c.cmd} ${c.args.join(" ")} (at the terminal: a room it creates asks for the admin's passkey gesture)`);
     const code = await new Promise((resolve, reject) => {
-      const p = spawn(c.cmd, c.args, { cwd: c.cwd, env: { ...process.env, ...c.env }, stdio: ["inherit", "pipe", "pipe"] });
+      // In our process group (not detached): it reads the terminal, which a background group may not.
+      const p = track(spawn(c.cmd, c.args, { cwd: c.cwd, env: { ...process.env, ...c.env }, stdio: ["inherit", "pipe", "pipe"] }));
       const out = createWriteStream(join(ctx.runDir, "rooms-setup.log"));
       for (const [from, to] of [[p.stdout, process.stdout], [p.stderr, process.stderr]]) {
         from.on("data", (d) => {

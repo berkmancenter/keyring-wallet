@@ -8,7 +8,17 @@ import { fileURLToPath } from "node:url";
 
 import { configProblems, expandPath, resolveSettings } from "./config.mjs";
 import { emulatorProblems, farmHostsIn, farmProblems, phoneReachProblems, publicUrlProblems } from "./guards.mjs";
-import { lockState, releaseLock, takeLock } from "./lock.mjs";
+import {
+  busyLine,
+  busyOwnerPid,
+  lockProblems,
+  lockState,
+  machineBusyReasons,
+  releaseLock,
+  releaseRunLock,
+  takeLock,
+  takeRunLock,
+} from "./lock.mjs";
 import { mediatorPinProblems, missingTools, vtaPinProblems } from "./pins.mjs";
 import { DRY_CONTEXT, commandsOf, describeStep, firstJson, planRun } from "./plan.mjs";
 
@@ -135,6 +145,9 @@ test("public URLs must be https and not on the Farm; a phone needs both", () => 
   assert.deepEqual(publicUrlProblems(settings({})), []);
   assert.match(publicUrlProblems(settings({ LAB_VTA_PUBLIC_URL: "http://vta.lab.example" }))[0], /must be https/);
   assert.match(publicUrlProblems(settings({ LAB_MEDIATOR_PUBLIC_URL: "https://mediator.ic3.dev" }))[0], /Farm host/);
+  assert.match(publicUrlProblems(settings({ LAB_VTA_PUBLIC_URL: "https://vta.firstperson.dev" }))[0], /Farm host/);
+  assert.match(publicUrlProblems(settings({ LAB_VTA_PUBLIC_URL: "https://keyring-vti-vta.ngrok.app" }))[0], /live shared stack/);
+  assert.deepEqual(publicUrlProblems(settings({ LAB_VTA_PUBLIC_URL: "https://keyring-lab-vta.ngrok.app" })), []);
   assert.equal(phoneReachProblems(settings({})).length, 2);
   assert.deepEqual(phoneReachProblems(settings({ LAB_VTA_PUBLIC_URL: "https://a.example", LAB_MEDIATOR_PUBLIC_URL: "https://b.example" })), []);
 });
@@ -206,6 +219,115 @@ test("the lock is released only by its owner", () => {
   assert.equal(m.dirs.has("/g/run.lock.d"), true);
   assert.equal(releaseLock({ dir: "/g/run.lock.d", pid: 7 }, m.fx), true);
   assert.equal(m.dirs.has("/g/run.lock.d"), false);
+});
+
+test("a stop ends a lock wait at once, taking nothing", async () => {
+  const m = memLock({ owners: { "/g/run.lock.d": "7" }, alive: () => true });
+  let stop = false;
+  const fx = { ...m.fx, sleep: async () => (stop = true), stopped: () => stop };
+  await assert.rejects(takeLock({ dir: "/g/run.lock.d", pid: 42, waitMinutes: 120 }, fx), /stopped while waiting/);
+  assert.equal(m.dirs.get("/g/run.lock.d"), "7");
+});
+
+test("lock.dir must be one directory name: empty, a path, . and .. are refused (its stale branch removes recursively)", () => {
+  for (const dir of ["", "a/b", "/", ".", "..", 3]) {
+    const c = config();
+    c.lock.dir = dir;
+    assert.ok(configProblems(c).some((x) => x.startsWith("lock.dir")), JSON.stringify(dir));
+  }
+  const c = config();
+  c.lock.busyFile = "";
+  assert.ok(configProblems(c).some((x) => x.startsWith("lock.busyFile")));
+});
+
+test("no busy file by default (no machine path in the config); LAB_BUSY_FILE names one", () => {
+  assert.equal(config().lock.busyFile, null);
+  assert.equal(settings().lock.busyFile, "");
+  assert.equal(settings({ LAB_BUSY_FILE: "~/.keyring-gate/MACBOOK-BUSY" }).lock.busyFile, "/home/t/.keyring-gate/MACBOOK-BUSY");
+  assert.deepEqual(lockProblems(settings({ LAB_BUSY_FILE: "/b/BUSY" }).lock), []);
+  assert.match(lockProblems({ busyFile: "rel/BUSY" })[0], /not an absolute path/);
+  assert.match(planRun(settings({ LAB_BUSY_FILE: "/b/BUSY" }), REPO).checks.at(-1).title, /busy file \/b\/BUSY/);
+  assert.match(planRun(settings(), REPO).checks.at(-1).title, /gate's run lock .*run\.lock\.d/);
+});
+
+test("the gate's mac_busy rule: a build, an emulator or a booted simulator is busy; an idle machine is not", () => {
+  assert.deepEqual(machineBusyReasons({ comms: "/sbin/launchd\nnode\n-zsh\n", args: "node x", simctl: "== Devices ==\n" }), []);
+  assert.deepEqual(machineBusyReasons({ comms: "/Users/x/Library/Android/sdk/emulator/emulator\ncargo\n" }), ["running: emulator, cargo"]);
+  assert.deepEqual(machineBusyReasons({ comms: "/opt/qemu/qemu-system\n" }), ["running: qemu-system"]);
+  assert.deepEqual(machineBusyReasons({ args: "java -cp gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain build" }), ["a Gradle build is running"]);
+  assert.deepEqual(machineBusyReasons({ simctl: "    iPhone 15 (ABC) (Booted)\n" }), ["a simulator is booted"]);
+});
+
+/** A busy file and a gate lock in memory, with the machine's state given. */
+function memBusy({ file = "", gate = null, alive = () => true, machine = {} } = {}) {
+  const files = new Map(file ? [["/b/BUSY", file]] : []);
+  const slept = [];
+  let t = 0;
+  return {
+    files,
+    slept,
+    fx: {
+      mkdirParents: () => {},
+      exists: (p) => p === "/g/run.lock.d" && gate !== null,
+      readPid: () => gate ?? "",
+      ageSeconds: () => 9999,
+      alive,
+      machine: () => machine,
+      createExclusive: (f, text) => {
+        if (files.has(f)) throw Object.assign(new Error("exists"), { code: "EEXIST" });
+        files.set(f, text);
+      },
+      readText: (f) => files.get(f) ?? "",
+      unlink: (f) => files.delete(f),
+      sleep: async (ms) => {
+        slept.push(ms);
+        t += ms;
+      },
+      now: () => t,
+    },
+  };
+}
+const BUSY_LOCK = { dir: "/g/run.lock.d", busyFile: "/b/BUSY", waitMinutes: 2 };
+
+test("with a busy file: claimed no-clobber with one line naming the run and its pid; run.lock.d is not taken", async () => {
+  const m = memBusy();
+  assert.deepEqual(await takeRunLock(BUSY_LOCK, { pid: 42, run: "lab-agent-connect run 1" }, m.fx), { taken: true });
+  assert.match(m.files.get("/b/BUSY"), /^lab-agent-connect run 1 pid=42 started=\S+\n$/);
+  assert.equal(busyOwnerPid(m.files.get("/b/BUSY")), "42");
+  assert.equal(busyOwnerPid(busyLine({ run: "x", pid: 7, at: "t" })), "7");
+});
+
+test("with a busy file: a held file, the machine busy, or a live run.lock.d is waited out, then refused, and nothing is taken", async () => {
+  const held = memBusy({ file: "the gate pid=7 started=t\n" });
+  await assert.rejects(takeRunLock(BUSY_LOCK, { pid: 42, run: "lab" }, held.fx), /\/b\/BUSY is held: the gate pid=7/);
+  assert.deepEqual(held.slept, [60000, 60000]);
+  assert.equal(held.files.get("/b/BUSY"), "the gate pid=7 started=t\n");
+
+  const emu = memBusy({ machine: { comms: "emulator\n" } });
+  await assert.rejects(takeRunLock(BUSY_LOCK, { pid: 42, run: "lab" }, emu.fx), /running: emulator/);
+  assert.equal(emu.files.has("/b/BUSY"), false);
+
+  const gate = memBusy({ gate: "9" });
+  await assert.rejects(takeRunLock(BUSY_LOCK, { pid: 42, run: "lab" }, gate.fx), /gate's run lock \/g\/run\.lock\.d is held \(pid 9\)/);
+  assert.equal(gate.files.has("/b/BUSY"), false);
+
+  // A run.lock.d whose owner is gone is no reason to wait.
+  const stale = memBusy({ gate: "9", alive: () => false });
+  assert.deepEqual(await takeRunLock(BUSY_LOCK, { pid: 42, run: "lab" }, stale.fx), { taken: true });
+});
+
+test("with a busy file: a held file whose pid is gone is never taken over, only named", async () => {
+  const m = memBusy({ file: "someone pid=7 started=t\n", alive: () => false });
+  await assert.rejects(takeRunLock(BUSY_LOCK, { pid: 42, run: "lab" }, m.fx), /pid 7 is gone: remove the file by hand/);
+  assert.equal(m.files.get("/b/BUSY"), "someone pid=7 started=t\n");
+});
+
+test("with a busy file: removed only by the run whose line it is", () => {
+  const m = memBusy({ file: "someone pid=7 started=t\n" });
+  assert.equal(releaseRunLock(BUSY_LOCK, 42, m.fx), false);
+  assert.equal(m.files.has("/b/BUSY"), true);
+  assert.equal(releaseRunLock(BUSY_LOCK, 7, m.fx), true);
+  assert.equal(m.files.has("/b/BUSY"), false);
 });
 
 // ---- the plan ---------------------------------------------------------------------------------------------------------

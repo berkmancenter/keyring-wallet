@@ -150,6 +150,8 @@ test("the plugin checkout is cloned when absent, used at the pin, and refused (n
   assert.deepEqual(pluginPinProblems(pl, { exists: false }), []);
   assert.deepEqual(pluginPinProblems(pl, { exists: true, commit: pl.commit }), []);
   assert.match(pluginPinProblems(pl, { exists: true, commit: "f".repeat(40) })[0], /never moved/);
+  assert.deepEqual(pluginPinProblems(pl, { exists: true, commit: pl.commit, changes: "\n" }), []);
+  assert.match(pluginPinProblems(pl, { exists: true, commit: pl.commit, changes: " M src/main.rs\n?? x\n" })[0], /local changes \(2, first: M src\/main\.rs\)/);
 });
 
 test("the phone's inputs: a Test build that exists, and both https hosts", () => {
