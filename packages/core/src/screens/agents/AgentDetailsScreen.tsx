@@ -10,7 +10,7 @@
  * for a call in a routed file outside the module, and a wrapper hook inside the module would not count.
  */
 import type { StackScreenProps } from '@react-navigation/stack'
-import React, { useCallback, useMemo, useState } from 'react'
+import React, { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Modal, StyleSheet, View } from 'react-native'
 
@@ -19,11 +19,14 @@ import {
   useAgentActions,
   useAgentConnection,
   useAgentConnections,
+  useAnswersOthers,
   useKeepConnectedOffered,
   useMemories,
   useMemoryCounts,
   useRevokeDeps,
 } from '../../modules/connected-agents/ConnectedAgentsProvider'
+import { isAgentRoomsEnabled } from '../../modules/connected-agents/agentRoomsFlag'
+import AnswersOthersConfirmSheet from '../../modules/connected-agents/screens/AnswersOthersConfirmSheet'
 import { useAgentChatService } from '../../modules/connected-agents/chat/useAgentChat'
 import { MEMORY_COUNT_WARNING } from '../../modules/connected-agents/memories'
 import { TEMPORARY_GRANT_MS } from '../../modules/connected-agents/pairing'
@@ -270,13 +273,94 @@ const ChangeMemoriesSheet: React.FC<{ agent: ListedAgent; onChanged: () => void;
   )
 }
 
+/** The details' P1 props (backlog 3 T3), given only with `isAgentRoomsEnabled()`. */
+type AgentDetailsP1 = Pick<
+  React.ComponentProps<typeof AgentDetailsView>,
+  'handle' | 'persona' | 'actNames' | 'answersOthers'
+>
+type AnswersOthersRowProps = NonNullable<AgentDetailsP1['answersOthers']>
+type AnswersOthersSetResult = Awaited<ReturnType<ReturnType<typeof useAnswersOthers>['set']>>
+
+const answersStyles = StyleSheet.create({
+  // Frame 15 draws the confirmation as a bottom sheet; the view is its contents only.
+  sheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 18, borderTopRightRadius: 18 },
+})
+
+/**
+ * "Answers other people" (step 7.14; backlog 3 T3) for one agent: `useAnswersOthers(agentId)` as the row's props, and
+ * its confirmation sheet. Mounted only with `isAgentRoomsEnabled()`, so with the switch off nothing here is asked and
+ * the details are the tip's; its hooks are called unconditionally inside it.
+ *
+ * - Turning it on opens `AnswersOthersConfirmSheet`; only its "Turn on" calls `set(true)`, and the sheet then closes.
+ *   "Keep it off" closes it and sends nothing.
+ * - Turning it off calls `set(false)` at once (PLAN:1041).
+ * - A `set` that throws is `'notSaved'`, so the row says "This setting wasn't changed." and never nothing. `notSaved`
+ *   holds until the next change, which clears it as its `set` starts. The switch stays at the hook's `value`.
+ */
+const AnswersOthersWiring: React.FC<{
+  agentId: string
+  name: string
+  children: (answersOthers: AnswersOthersRowProps) => React.ReactNode
+}> = ({ agentId, name, children }) => {
+  const { value, offered, pending, set } = useAnswersOthers(agentId)
+  const [notSaved, setNotSaved] = useState(false)
+  const [asking, setAsking] = useState(false)
+  // Only the latest change may say it wasn't saved: an earlier one that fails after a later one saved says nothing.
+  const latest = useRef(0)
+  const change = useCallback(
+    async (on: boolean): Promise<AnswersOthersSetResult> => {
+      const mine = ++latest.current
+      setNotSaved(false)
+      let result: AnswersOthersSetResult
+      try {
+        result = await set(on)
+      } catch {
+        result = 'notSaved'
+      }
+      if (result === 'notSaved' && mine === latest.current) setNotSaved(true)
+      return result
+    },
+    [set]
+  )
+  const turnOn = useCallback(async () => {
+    const result = await change(true)
+    setAsking(false)
+    return result
+  }, [change])
+  const keepOff = useCallback(() => setAsking(false), [])
+  return (
+    <>
+      {children({
+        name,
+        value,
+        offered,
+        pending,
+        notSaved,
+        onTurnOn: () => setAsking(true),
+        onTurnOff: () => void change(false),
+      })}
+      {asking ? (
+        <Modal visible transparent animationType="fade" onRequestClose={keepOff}>
+          <View style={keepStyles.scrim}>
+            <View style={answersStyles.sheet}>
+              <AnswersOthersConfirmSheet name={name} onTurnOn={turnOn} onKeepOff={keepOff} />
+            </View>
+          </View>
+        </Modal>
+      ) : null}
+    </>
+  )
+}
+
 type Sheet = 'memories' | 'extend' | 'revoke' | 'keepConnected' | undefined
 
 type AgentDetailsScreenProps = StackScreenProps<MyAgentStackParams, Screens.AgentDetails>
 
 const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, route }) => {
   const { agentId } = route.params
-  const { agent, refresh } = useAgentConnection(agentId)
+  const { agent, refresh, persona, actNames } = useAgentConnection(agentId)
+  // P1's lines (backlog 3 T3) only with the rooms switch: with it off, no new prop is passed at all.
+  const rooms = isAgentRoomsEnabled()
   const actions = useAgentActions()
   const keepConnectedOffered = useKeepConnectedOffered(agentId)
   // "Message" only while the chat service is mounted (fb-C4's AgentChatProvider): never a button to a chat that isn't.
@@ -324,32 +408,42 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
 
   // Not found, or still pairing: nothing to draw (the list does not offer it either).
   if (!agent) return null
+  const details = (p1?: AgentDetailsP1) => (
+    <AgentDetailsView
+      {...p1}
+      agent={agentRow(agent)}
+      counts={counts}
+      warnAbove={MEMORY_COUNT_WARNING}
+      onChangeMemories={() => setSheet('memories')}
+      actionLines={lines}
+      onRestore={() => act('restore', actions.restore(agentId))}
+      onRetryPending={() => act('retryPending', actions.retryPending(agentId))}
+      onExtend={() => setSheet('extend')}
+      onRemove={() =>
+        act(
+          'remove',
+          actions.remove(agentId).then((result) => {
+            // Removed: the record is gone, and with it what this screen drew.
+            if (result.ok) navigation.goBack()
+            return result
+          })
+        )
+      }
+      onConnectAgain={() => navigation.navigate(Screens.ConnectAgent, { againFrom: agentId })}
+      onMessage={chat ? () => navigation.navigate(Screens.AgentChat, { agentId, name: agent.name }) : undefined}
+      onKeepConnected={keepConnectedOffered ? () => setSheet('keepConnected') : undefined}
+      onRevoke={() => setSheet('revoke')}
+    />
+  )
   return (
     <>
-      <AgentDetailsView
-        agent={agentRow(agent)}
-        counts={counts}
-        warnAbove={MEMORY_COUNT_WARNING}
-        onChangeMemories={() => setSheet('memories')}
-        actionLines={lines}
-        onRestore={() => act('restore', actions.restore(agentId))}
-        onRetryPending={() => act('retryPending', actions.retryPending(agentId))}
-        onExtend={() => setSheet('extend')}
-        onRemove={() =>
-          act(
-            'remove',
-            actions.remove(agentId).then((result) => {
-              // Removed: the record is gone, and with it what this screen drew.
-              if (result.ok) navigation.goBack()
-              return result
-            })
-          )
-        }
-        onConnectAgain={() => navigation.navigate(Screens.ConnectAgent, { againFrom: agentId })}
-        onMessage={chat ? () => navigation.navigate(Screens.AgentChat, { agentId, name: agent.name }) : undefined}
-        onKeepConnected={keepConnectedOffered ? () => setSheet('keepConnected') : undefined}
-        onRevoke={() => setSheet('revoke')}
-      />
+      {rooms ? (
+        <AnswersOthersWiring agentId={agentId} name={agent.name}>
+          {(answersOthers) => details({ handle: agent.handle, persona, actNames, answersOthers })}
+        </AnswersOthersWiring>
+      ) : (
+        details()
+      )}
       {sheet === 'memories' ? <ChangeMemoriesSheet agent={agent} onChanged={refresh} onClose={close} /> : null}
       {sheet === 'extend' ? <AgentExtendSheet agent={agent} onClose={close} onLine={note('extend')} /> : null}
       {sheet === 'revoke' ? <AgentRevokeSheet agentId={agentId} name={agent.name} onClose={close} /> : null}
