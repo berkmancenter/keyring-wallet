@@ -21,7 +21,7 @@ import {
 import { agentRecord, FIXTURE_MEMORIES, FIXTURE_NOW } from '../../testing/fixtures'
 import type { AgentConnection } from '../../types'
 import { envelopeText, markRevoked, readEnvelope } from '../envelope'
-import type { GiveInput, GiveOutcome } from '../give'
+import { givableSubject, type GiveInput, type GiveOutcome } from '../give'
 import { type GivenCredential, valueDigest } from '../givenStore'
 import {
   credentialFieldsOf,
@@ -176,6 +176,15 @@ describe('givableCredential (ruling 1, narrowed to what vta 0.87.2 presents)', (
 
   it('control: the same card with a did:key subject is givable', () => {
     expect(givableCredential(DID_KEY_CARD, kept, FIXTURE_NOW)).toEqual({ givable: true })
+  })
+
+  it("the subject rule is the give's own (givableSubject): the row and the service agree on every subject", () => {
+    for (const subject of [DID_KEY_SUBJECT, PERSONA_SUBJECT, 'did:peer:2.Ez6Lsk', '', 'urn:did:key:z6Mk']) {
+      const card = diCard(`urn:uuid:card-${subject}`, subject)
+      const row = givableCredential(card, kept, FIXTURE_NOW)
+      expect(row.givable).toBe(givableSubject(subject))
+      if (!row.givable) expect(row.reason).toBe('subject')
+    }
   })
 
   it('a card the vault does not hold is notInVault (control: kept is givable)', () => {
