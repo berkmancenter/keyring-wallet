@@ -2,13 +2,20 @@
  * fb-P1c: adding an agent to a room (backlog 3, Section A). Each case has its control; the mutations the brief names
  * were run by hand against this file and are recorded in the PR.
  */
+import { agentAccessWrites, keyScopeAllows, VTA_TASK } from '../../../trust-tasks/module/VtaClient'
 import { type ActionRecords, AgentActions } from '../../actions'
 import type { AccessEntry, AgentAccessPort } from '../../carriage'
 import type { ControlSendResult, ControlSendSkipped, RoomOffer } from '../../chat/control'
 import type { EntryRead } from '../../entryRead'
 import { AI_AGENT_KIND } from '../../pairing'
 import { viewOf } from '../../status'
-import { agentRecord, FIXTURE_NOW, fixtureNames } from '../../testing/fixtures'
+import {
+  agentRecord,
+  FIXTURE_NOW,
+  fixtureNames,
+  LONGEST_ROOM_NAME,
+  NOT_DRAWABLE_ROOM_NAMES,
+} from '../../testing/fixtures'
 import type { AgentConnection } from '../../types'
 import { AGENT_VDC_SCOPE, grantScopeOf, type VdcSignPort } from '../../vdc'
 import { reissueDueGrants } from '../../vdcReissue'
@@ -51,8 +58,6 @@ function fakeVta(options: {
   refuse?: boolean
   throwOnWrite?: boolean
   tamper?: (entry: AccessEntry) => AccessEntry
-  /** A port that does not declare it writes the listed keys (`writesListedKeys` unset). */
-  noKeys?: boolean
 }) {
   const subject = options.subject ?? agentRecord().agentDid
   let entry: AccessEntry = {
@@ -72,7 +77,6 @@ function fakeVta(options: {
   })
   const queries: { deviceId?: string; subject?: string }[] = []
   const access: AgentAccessPort = {
-    ...(options.noKeys ? {} : { writesListedKeys: true as const }),
     grantApplication: async () => undefined,
     // As VtaClient's: the entry under the device's current key is found by the device, never by the stored key.
     findAgentEntries: async (query) => {
@@ -373,18 +377,116 @@ describe('addAgentToRoom: the write and its read-back (fb-P1c steps 3 to 5)', ()
     expect(order).toEqual(['intent', 'write'])
   })
 
-  it('a port that does not declare writesListedKeys is notApplied, with no intent and no write', async () => {
-    const s = setup({ vta: { noKeys: true } })
-    expect(await s.add()).toEqual({ ok: false, code: 'notApplied' })
-    expect(s.written).toHaveLength(0)
-    expect(s.vta.writes).toHaveLength(0)
-  })
+  describe("the listed key (WO-30, #1174): the add writes the persona's signing key, the whole set", () => {
+    it("an entry paired with keys none gets ONE acl/update 0.3 listing exactly the persona's key, beside act and capabilities", async () => {
+      const s = setup()
+      expect(s.vta.current().keys).toEqual({ scope: 'none' })
+      expect(await s.add()).toEqual({ ok: true, offer: 'sent' })
+      expect(s.vta.writes).toEqual([
+        {
+          subject: s.record.agentDid,
+          act: { from: [EDU, HEALTH], to: [EDU, HEALTH, PERSONA_CONTEXT] },
+          capabilities: ['memory-read', 'memory-write', ROOM_PRESENT],
+          keys: [PERSONA_KEY],
+        },
+      ])
+      // As `vtaPorts` sends it: VtaClient's `agentAccessWrites` makes it one acl/update 0.3, keys listed.
+      const wire = agentAccessWrites(s.vta.writes[0])
+      expect(wire).toHaveLength(1)
+      expect(wire[0].type).toBe(VTA_TASK.aclUpdate03)
+      expect(wire[0].payload.keys).toEqual({ scope: 'listed', keys: [PERSONA_KEY] })
+      expect(keyScopeAllows(s.vta.current().keys, PERSONA_KEY)).toBe(true)
+      expect(s.byId.get(s.record.id)!.rooms).toHaveLength(1)
+    })
 
-  it('control: the same port with the keys already listed as the persona key writes act and capabilities', async () => {
-    const s = setup({ vta: { noKeys: true, entry: { keys: { scope: 'listed', keys: [PERSONA_KEY] } } } })
-    expect(await s.add()).toEqual({ ok: true, offer: 'sent' })
-    expect(s.vta.writes).toHaveLength(1)
-    expect(s.vta.writes[0].keys).toBeUndefined()
+    it('an entry listed with no key yet that already holds the room access gets a keys-only write, the whole set', async () => {
+      const s = setup({
+        vta: {
+          entry: {
+            act: { stated: 'contexts', contexts: [EDU, HEALTH, PERSONA_CONTEXT] },
+            capabilityScope: { stated: 'listed', capabilities: ['memory-read', 'memory-write', ROOM_PRESENT] },
+          },
+        },
+        record: {
+          contexts: [EDU, HEALTH, PERSONA_CONTEXT],
+          capabilities: ['memory-read', 'memory-write', ROOM_PRESENT],
+        },
+      })
+      expect(await s.add()).toEqual({ ok: true, offer: 'sent' })
+      expect(s.vta.writes).toEqual([{ subject: s.record.agentDid, keys: [PERSONA_KEY] }])
+    })
+
+    it.each([
+      ['a different key id', [`${PERSONA}#key-1`]],
+      ["the persona's key beside another (keyScopeAllows holds, but not exactly)", [PERSONA_KEY, `${PERSONA}#key-1`]],
+    ])('the keys read back listed as %s are notApplied: no room recorded, no offer', async (_label, keys) => {
+      const s = setup({ vta: { tamper: (e) => ({ ...e, keys: { scope: 'listed', keys } }) } })
+      expect(await s.add()).toEqual({ ok: false, code: 'notApplied' })
+      expect(s.vta.writes).toHaveLength(1)
+      expect(s.vta.writes[0].keys).toEqual([PERSONA_KEY])
+      expect(s.byId.get(s.record.id)!.rooms).toBeUndefined()
+      expect(s.intents.size).toBe(0)
+      expect(s.chat.offers).toHaveLength(0)
+      expect(s.chat.grants).toHaveLength(0)
+    })
+
+    it("control: the keys read back as the VTA lists them, exactly the persona's key, are added", async () => {
+      const s = setup({ vta: { tamper: (e) => ({ ...e, keys: { scope: 'listed', keys: [PERSONA_KEY] } }) } })
+      expect(await s.add()).toEqual({ ok: true, offer: 'sent' })
+    })
+
+    describe('the rotation case: the agent swapped its key, and the entry is found by its device under the new one', () => {
+      const SWAPPED = 'did:key:z6MkSwappedKey'
+      const roomAccess = {
+        act: { stated: 'contexts' as const, contexts: [EDU, HEALTH, PERSONA_CONTEXT] },
+        capabilityScope: { stated: 'listed' as const, capabilities: ['memory-read', 'memory-write', ROOM_PRESENT] },
+      }
+      const inFirstRoom = {
+        contexts: [EDU, HEALTH, PERSONA_CONTEXT],
+        capabilities: ['memory-read', 'memory-write', ROOM_PRESENT],
+        rooms: [
+          {
+            roomId: 'room-first',
+            hostDid: 'did:web:host.example',
+            name: 'First',
+            tier: 'open' as const,
+            addedAt: new Date(FIXTURE_NOW).toISOString(),
+            personaDid: PERSONA,
+            personaContext: PERSONA_CONTEXT,
+          },
+        ],
+      }
+
+      it('a rotation that kept the listed key: a second room writes nothing to the VTA and is added', async () => {
+        const s = setup({
+          record: inFirstRoom,
+          vta: { subject: SWAPPED, entry: { ...roomAccess, keys: { scope: 'listed', keys: [PERSONA_KEY] } } },
+        })
+        expect(await s.add()).toEqual({ ok: true, offer: 'sent' })
+        expect(s.vta.writes).toHaveLength(0)
+        expect(s.byId.get(s.record.id)!.rooms?.map((r) => r.roomId)).toEqual(['room-first', 'room-book-club'])
+      })
+
+      it("a rotation that left the keys none: the whole set is written again, to the entry's new key", async () => {
+        const s = setup({
+          record: inFirstRoom,
+          vta: { subject: SWAPPED, entry: { ...roomAccess, keys: { scope: 'none' } } },
+        })
+        expect(await s.add()).toEqual({ ok: true, offer: 'sent' })
+        expect(s.vta.writes).toEqual([{ subject: SWAPPED, keys: [PERSONA_KEY] }])
+        expect(s.vta.current().keys).toEqual({ scope: 'listed', keys: [PERSONA_KEY] })
+      })
+
+      it("control: a rotated entry whose keys list another persona's key is otherPersona, never rewritten", async () => {
+        const other = 'did:webvh:persona.example:bea#key-0'
+        const s = setup({
+          record: inFirstRoom,
+          vta: { subject: SWAPPED, entry: { ...roomAccess, keys: { scope: 'listed', keys: [other] } } },
+        })
+        expect(await s.add()).toEqual({ ok: false, code: 'otherPersona' })
+        expect(s.vta.writes).toHaveLength(0)
+      })
+    })
   })
 
   it("keyScopeListsExactly (#1174): the persona's key listed twice is already exactly it, so no keys are written", async () => {
@@ -700,6 +802,45 @@ describe('addAgentToRoom: the first grant and the offer (steps 6 and 7)', () => 
     })
   })
 
+  it("room offer 1.1: a room with the community's name offers it as roomName, kept on the intent", async () => {
+    const s = setup()
+    await s.add(room({ name: 'Book club', nameFrom: 'community' }))
+    expect(s.written[0].roomName).toBe('Book club')
+    expect(s.chat.offers[0].offer).toMatchObject({ roomId: 'room-book-club', roomName: 'Book club' })
+  })
+
+  it.each([
+    ["the member's own label", { name: 'My books', nameFrom: 'personal' as const }],
+    ["a short form of the room's ID", { name: 'Room 3f9a…', nameFrom: 'roomId' as const }],
+    ['a label of unknown origin', { name: 'Book club' }],
+    ['no name', { name: undefined, nameFrom: 'community' as const }],
+    ['an empty community name', { name: '', nameFrom: 'community' as const }],
+  ])('CONTROL, room offer 1.1: a room with %s gives no roomName key', async (_what, label) => {
+    const s = setup()
+    await s.add(room(label))
+    expect(s.written[0]).not.toHaveProperty('roomName')
+    expect(s.chat.offers).toHaveLength(1)
+    expect(s.chat.offers[0].offer).not.toHaveProperty('roomName')
+  })
+
+  it.each(NOT_DRAWABLE_ROOM_NAMES)(
+    'CONTROL, room offer 1.1: a community name with %s is not a name by the mention report: no roomName key',
+    async (_what, name) => {
+      const s = setup()
+      await s.add(room({ name, nameFrom: 'community' }))
+      expect(s.written[0]).not.toHaveProperty('roomName')
+      expect(s.chat.offers).toHaveLength(1)
+      expect(s.chat.offers[0].offer).not.toHaveProperty('roomName')
+    }
+  )
+
+  it('room offer 1.1: a community name of 200 code points is offered unchanged as roomName', async () => {
+    const s = setup()
+    await s.add(room({ name: LONGEST_ROOM_NAME, nameFrom: 'community' }))
+    expect(s.written[0].roomName).toBe(LONGEST_ROOM_NAME)
+    expect(s.chat.offers[0].offer).toMatchObject({ roomName: LONGEST_ROOM_NAME })
+  })
+
   it('an offer not taken by the carrier is pending', async () => {
     const s = setup({ offer: () => ({ result: 'unreachable', reason: 'transport', envelopeId: 'e' }) })
     expect(await s.add()).toEqual({ ok: true, offer: 'pending' })
@@ -752,6 +893,23 @@ describe('settleRoomAdds: the repair, run by the reconcile', () => {
     expect(s.byId.get(s.record.id)!.rooms?.map((r) => r.roomId)).toEqual(['room-book-club'])
     expect(s.intents.size).toBe(0)
     expect(s.chat.offers).toHaveLength(1)
+    // An intent from before 1.1 holds no roomName: the offer has none.
+    expect(s.chat.offers[0].offer).not.toHaveProperty('roomName')
+  })
+
+  it("offers the intent's roomName (room-offer 1.1) when the repair records the room", async () => {
+    const s = setup({
+      intents: [{ ...intent, roomName: 'Book club' }],
+      vta: {
+        entry: {
+          act: { stated: 'contexts', contexts: [EDU, HEALTH, PERSONA_CONTEXT] },
+          capabilityScope: { stated: 'listed', capabilities: ['memory-read', 'memory-write', ROOM_PRESENT] },
+          keys: { scope: 'listed', keys: [PERSONA_KEY] },
+        },
+      },
+    })
+    expect(await settleRoomAdds(s.ports)).toEqual({ settled: [`${intent.agentId}|room-book-club`], dropped: [] })
+    expect(s.chat.offers[0].offer).toMatchObject({ roomName: 'Book club' })
   })
 
   it('drops an intent whose widened entry is past its own expiresAt (#1194): nothing recorded, no offer', async () => {

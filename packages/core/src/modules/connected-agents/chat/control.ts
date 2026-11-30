@@ -8,7 +8,7 @@
  * | Type | Direction | What Keyring does |
  * |---|---|---|
  * | `keyring/agent/settings/1.0` | to the agent | {@link AgentControl.sendSettings}, on a change of `answersOthers`; intent first; newest wins |
- * | `keyring/agent/room-offer/1.0` | to the agent | {@link AgentControl.sendRoomOffer}, from a room add (P1, fb-P1c) |
+ * | `keyring/agent/room-offer/1.1` | to the agent | {@link AgentControl.sendRoomOffer}, from a room add (P1, fb-P1c); 1.1 adds the optional `roomName` (WO-67) |
  * | `keyring/agent/revoked/1.0` | to the agent | {@link AgentControl.tellAgent}, `revokeAgentConnection`'s `tellAgent`; intent first |
  * | `keyring/agent/vdc-grant/1.0` | to the agent | {@link AgentControl.sendVdcGrant}, the stored `vdcGrant`; intent first |
  * | `keyring/agent/vdc-acceptance/1.0` | from the agent | checked with `verifyVdcPair`; on `ok` stored as `vdcAcceptance` |
@@ -88,7 +88,7 @@ import type { AgentConnection } from '../types'
 import { type VdcProblem, type VdcProofVerifier, verifyVdcPair } from '../vdc'
 import type { AgentChatCarrier, AgentChatInbound, CarrierResult } from './carrier'
 import { agentChatConnectionId, type ChatIdentityKms, ensureChatIdentity } from './chatIdentity'
-import { type MentionReport, type MentionReportRefusal, parseMentionReport } from './mentionReport'
+import { isDrawableName, type MentionReport, type MentionReportRefusal, parseMentionReport } from './mentionReport'
 import {
   buildEnvelope,
   ENVELOPE_TYPE,
@@ -132,6 +132,16 @@ export { isSettingsLocale, SETTINGS_LOCALES, type SettingsLocale, settingsLocale
  */
 export const KEYRING_LINE_TAG = 'agentKeyringLine'
 export type KeyringLineKind = 'credentialRemoved'
+
+/**
+ * Whether a chat event is a line Keyring sent itself ({@link AgentControl.sendCredentialRemoved}, tagged
+ * {@link KEYRING_LINE_TAG}): drawn with the Keyring mark, never as the owner's bubble (7.23 U23-c). Here, beside the tag,
+ * so `messageRows.ts` and `useAgentChat.ts` read one definition: each imports this file, and `messageRows.ts` imports
+ * `useAgentChat.ts`, so the hook importing it back would make a cycle.
+ */
+export function isKeyringLine(event: Pick<ChatEventRecord, 'role' | 'getTag'>): boolean {
+  return event.role === 'sent' && typeof event.getTag(KEYRING_LINE_TAG) === 'string'
+}
 
 /** The intent's own part for a credential-removed line: one per memory item, so two removals never replace each other. */
 const CREDENTIAL_REMOVED = 'credential-removed'
@@ -206,13 +216,18 @@ export type ControlSendResult = CarrierResult & { envelopeId: string }
 /** Why a send was not attempted: no record, or (for the grant) no grant stored or the agent not `active`. */
 export type ControlSendSkipped = { result: 'noRecord' } | { result: 'noGrant' } | { result: 'notActive' }
 
-/** A room offer's members (the vectors' `room-offer`): P1 rooms. */
+/** A room offer's members (the vectors' `room-offer`, at 1.1): P1 rooms. */
 export type RoomOffer = {
   roomId: string
   hostDid: string
   tier: string
   handleToMention?: string
   contexts?: string[]
+  /**
+   * 1.1: the room's name as the room shows it to its members, for the plugin's mention report (RM4b). Absent when
+   * Keyring does not know it; never an empty string (see {@link buildRoomOffer}).
+   */
+  roomName?: string
 }
 
 /** Why an acceptance was refused: `verifyVdcPair`'s reason, or the record's state. */
@@ -288,19 +303,36 @@ const canonicalOf = (value: unknown): string =>
 
 /**
  * The room offer for `record`'s agent and `room` (fb-P1b): the room, its host and tier, the handle to mention, and the
- * agent's memories (informational, §3.6 step 5).
+ * agent's memories (informational, §3.6 step 5), and since 1.1 the room's name as the room shows it to its members
+ * (`room.name`, the name Keyring holds for the room; WO-67, A1). A room whose name Keyring does not know (absent, empty
+ * or only white space) gives no `roomName` key: never an empty string. So does a name the plugin could not name the
+ * room by in its mention report: `roomName` is sent only when it is a name by the report's `names` rule
+ * ({@link isDrawableName}), and then unchanged, never trimmed or altered.
  */
 export function buildRoomOffer(
   record: Pick<AgentConnection, 'handle' | 'memoryContexts'>,
-  room: { roomId: string; hostDid: string; tier: string }
+  room: { roomId: string; hostDid: string; tier: string; name?: string }
 ): RoomOffer {
-  return {
+  return withKnownRoomName({
     roomId: room.roomId,
     hostDid: room.hostDid,
     tier: room.tier,
     ...(record.handle ? { handleToMention: record.handle } : {}),
     contexts: [...record.memoryContexts],
-  }
+    roomName: room.name,
+  })
+}
+
+/**
+ * `offer` with its `roomName`, unchanged, only when it is a name by the mention report's `names` rule
+ * ({@link isDrawableName}). Any other (absent, empty, only white space, white space at either end, a line or direction
+ * control, more than 200 code points) drops the key, the same as an unknown name: the plugin names the room in its
+ * mention report by this value, and Keyring would refuse every such report as `room`.
+ */
+function withKnownRoomName(offer: RoomOffer): RoomOffer {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { roomName, ...rest } = offer
+  return isDrawableName(roomName) ? { ...rest, roomName } : rest
 }
 const iso = (ms: number) => new Date(ms).toISOString()
 
@@ -547,14 +579,18 @@ export class AgentControl {
   }
 
   /**
-   * `keyring/agent/room-offer/1.0` (P1 rooms; fb-P1b), one per room. An offer for room A is never replaced by one for
-   * room B: each is its own intent (agent, type and room), written before the send and kept until the carrier takes
-   * it, then sent again by {@link resendPending}. It keeps its first envelope `id` while it offers the same room the
-   * same way, and every send of it, first or again, is stamped by the state rule (at least one second after the last
-   * room offer sent to that agent), so a resent offer is newer than the last one the agent applied. A refusal settles
-   * the intent, as for every type, and is returned: the room row records it (fb-P1c). Unreachable keeps it.
+   * `keyring/agent/room-offer/1.1` (P1 rooms; fb-P1b; 1.1 adds `roomName`, WO-67), one per room. A `roomName` is
+   * sent unchanged when it is a name by the mention report's `names` rule ({@link isDrawableName}), and not at all
+   * otherwise (absent, empty, only white space, or not drawable): the payload then has no `roomName` key. An offer
+   * for room A is never replaced by one for room B: each is its own intent (agent, type and room), written before the
+   * send and kept until the carrier takes it, then sent again by {@link resendPending}. It keeps its first envelope
+   * `id` while it offers the same room the same way, and every send of it, first or again, is stamped by the state
+   * rule (at least one second after the last room offer sent to that agent), so a resent offer is newer than the last
+   * one the agent applied. A refusal settles the intent, as for every type, and is returned: the room row records it
+   * (fb-P1c). Unreachable keeps it.
    */
-  public async sendRoomOffer(id: string, offer: RoomOffer): Promise<ControlSendResult | ControlSendSkipped> {
+  public async sendRoomOffer(id: string, given: RoomOffer): Promise<ControlSendResult | ControlSendSkipped> {
+    const offer = withKnownRoomName(given)
     return this.sendWithIntent(
       id,
       ENVELOPE_TYPE.roomOffer,

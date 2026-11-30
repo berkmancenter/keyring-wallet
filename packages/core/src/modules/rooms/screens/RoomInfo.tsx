@@ -24,7 +24,9 @@ import { Screens } from '../../../types/navigators'
 import { ToastType } from '../../../components/toast/BaseToast'
 import { testIdWithKey } from '../../../utils/testable'
 import { UNDO_WINDOW_MS } from '../../chat/pendingChatDeletes'
+import { isAgentRoomsEnabled } from '../../connected-agents/agentRoomsFlag'
 import { communityTarget } from '../../trust-tasks/module/vtiCommunityLink'
+import { RoomInfoAgents } from '../components/AddAgentFlow'
 import { ROOM_MARK_FILL, RoomHeader } from '../components/RoomHeader'
 import { initialsOf, RoomIdentitySheet } from '../components/RoomIdentitySheet'
 import { roleText } from '../components/RoomMembersTab'
@@ -181,6 +183,9 @@ const RoomInfo: React.FC = () => {
             </Pressable>
           </View>
         ))}
+        {/* P1's "Agents in this room" (step 7.13), only with both switches on: with either off, room info is as on the
+            tip, and no room hook runs. */}
+        {isAgentRoomsEnabled() ? <RoomInfoAgents roomId={roomId} /> : null}
 
         <ThemedText style={styles.caption} accessibilityRole="header">
           {t('Rooms.YouHere')}

@@ -33,6 +33,14 @@ export type AgentIdentity =
   | { kind: 'verified'; name?: string; owner: string; handle?: string; did: string; verifiedName?: string }
   | { kind: 'unverified'; did: string; calledName?: string }
 
+/**
+ * A verified agent name as the sheet draws it: `domain/@name` (§2.1, §6 "Verified name: <domain/@name>"). The port
+ * keeps the whole `alsoKnownAs` claim (`https://domain/@name`) wherever it is matched, compared or copied; only the
+ * drawn line drops a leading `https://`. Any other scheme is drawn as it is, without guessing.
+ */
+export const verifiedNameForDisplay = (name: string): string =>
+  /^https:\/\//i.test(name) ? name.slice('https://'.length) : name
+
 /** The variants this body draws: `'none'` is a person (or either switch off), and the sheet draws today's body. */
 export type AgentIdentityShown = Exclude<AgentIdentity, { kind: 'none' }>
 
@@ -231,7 +239,7 @@ const VerifiedBody: React.FC<{ identity: Extract<AgentIdentityShown, { kind: 've
           />
           <ThemedText style={styles.factText}>
             {identity.verifiedName
-              ? t('ConnectedAgents.VerifiedName', { name: identity.verifiedName, ...RAW })
+              ? t('ConnectedAgents.VerifiedName', { name: verifiedNameForDisplay(identity.verifiedName), ...RAW })
               : t('ConnectedAgents.NoVerifiedName')}
           </ThemedText>
         </View>

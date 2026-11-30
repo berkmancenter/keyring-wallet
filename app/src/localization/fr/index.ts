@@ -202,6 +202,7 @@ const translation = {
     "EnableSharedConnectInvite": "Afficher un code à scanner par d'autres (expérimental ; nécessite l'option ci-dessus)",
     "EnableAgentConnect": "Agents IA : connecter un agent (développeur)",
     "EnableHcp": "Volet HCP des agents IA (développeur ; nécessite l'option ci-dessus)",
+    "EnableAgentRooms": "Agents dans les salons (P1)",
     "EnableTrustedApprovers": "Approbateurs de confiance : une personne de confiance approuve pour vous (expérimental). Activez-le sur les deux téléphones : tant qu'il est désactivé, les demandes pour devenir approbateur sont ignorées.",
     "EnableStateVerifiedApprovers": "Approbateurs vérifiés par l'État : vérifier la carte de tuteur d'un approbateur (expérimental)",
     "EnableTrustTestState": "Faire confiance à l'État de test (K0), pour les tests uniquement",

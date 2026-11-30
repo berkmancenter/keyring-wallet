@@ -122,6 +122,59 @@ describe('the shared vectors (control-messages.json, version 1)', () => {
   })
 })
 
+describe('the room offer at 1.1 (WO-67): an optional roomName, against the shared vectors', () => {
+  const offers = vectors.valid.filter((v) => envelopeBaseType(v.document.type) === 'keyring/agent/room-offer')
+  const at11 = offers.filter((v) => v.document.type === 'keyring/agent/room-offer/1.1')
+  const named = at11.find((v) => 'roomName' in v.document.payload) as Vector
+  const unnamed = at11.find((v) => !('roomName' in v.document.payload)) as Vector
+  const at10 = offers.find((v) => v.document.type === 'keyring/agent/room-offer/1.0') as Vector
+
+  it('the vectors keep the 1.0 offer and have a 1.1 offer with roomName and one without it', () => {
+    expect(ENVELOPE_TYPE.roomOffer).toBe('keyring/agent/room-offer/1.1')
+    expect(at10).toBeDefined()
+    expect(named.document.payload).toMatchObject({ version: '1.1', roomName: 'Book club' })
+    expect(unnamed.document.payload).toMatchObject({ version: '1.1' })
+  })
+
+  it.each([
+    ['with roomName', () => named],
+    ['without roomName', () => unnamed],
+  ])('round-trips %s: Keyring builds the vector document from its members, and it verifies', async (_n, of) => {
+    const vector = of()
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { proof: _proof, issuer: _issuer, ...unsigned } = vector.document
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { version: _version, ...members } = vector.document.payload
+    const built = buildEnvelope({
+      type: ENVELOPE_TYPE.roomOffer,
+      recipient: vector.document.recipient,
+      payload: members,
+      id: vector.document.id,
+      now: new Date(vector.document.issuedAt),
+    })
+    expect(built).toEqual(unsigned)
+    // Through JSON and back, the document is unchanged and still verifies.
+    const wire = JSON.parse(JSON.stringify(vector.document))
+    expect(wire).toEqual(vector.document)
+    expect(await checkVector({ ...vector, document: wire })).toEqual({ result: 'ok', envelope: vector.document })
+  })
+
+  it('keeps the state order across the minors: a 1.0 offer not newer than an applied 1.1 one is olderState', async () => {
+    const seen = new MemorySeenIdStore()
+    const expectation = {
+      receiver: named.receiver.did,
+      issuer: named.receiver.expectedIssuer,
+      seen,
+      now: new Date(named.receiver.now),
+    }
+    const applied = await receiveEnvelope(verifier, named.document, expectation, async () => 'applied')
+    expect(applied.acted).toBe('applied')
+    expect(at10.document.issuedAt <= named.document.issuedAt).toBe(true)
+    expect((await verifyEnvelope(verifier, at10.document, expectation)).result).toBe('olderState')
+    expect((await verifyEnvelope(verifier, unnamed.document, expectation)).result).toBe('olderState')
+  })
+})
+
 describe("Keyring's own envelopes", () => {
   const keyring = didKeySigner()
   const agentSide = didKeySigner()

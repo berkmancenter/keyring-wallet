@@ -23,10 +23,14 @@ import {
   isDrawableName,
   KeyedMentionReportStore,
   MENTION_REPORT_NAME_MAX,
+  MENTION_REPORTS_KEPT,
   type MentionReport,
+  type MentionReportStore,
   mentionReportLines,
   MemoryMentionReportStore,
+  NAME_WHITE_SPACE,
   parseMentionReport,
+  type ReceivedMentionReport,
 } from '../mentionReport'
 import { MemorySeenIdStore } from '../seenIds'
 import { AgentChatService, type AgentChatEvents } from '../useAgentChat'
@@ -35,6 +39,7 @@ type Case = { name: string; payload: Record<string, unknown> }
 type Vector = {
   version: number
   type: string
+  rules: Record<string, string>
   valid: (Case & { report: MentionReport })[]
   refuse: (Case & { reason: string })[]
 }
@@ -142,6 +147,79 @@ describe('the shared vector (mention-report.json, version 1)', () => {
   })
 })
 
+describe("a name's white space and its length", () => {
+  const codePoints = (ranges: readonly (readonly [number, number])[]) =>
+    ranges.flatMap(([from, to]) => Array.from({ length: to - from + 1 }, (_, i) => from + i))
+  const hex = (code: number) => `U+${code.toString(16).toUpperCase().padStart(4, '0')}`
+  /** Every scalar value, surrogates left out. */
+  const everyCharacter = Array.from({ length: 0x110000 }, (_, code) => code).filter(
+    (code) => code < 0xd800 || code > 0xdfff
+  )
+  const whiteSpace = new Set(codePoints(NAME_WHITE_SPACE))
+  const isWhiteSpace = (code: number) => whiteSpace.has(code)
+  const trimmedByJs = (code: number) => `a${String.fromCodePoint(code)}`.trim() !== `a${String.fromCodePoint(code)}`
+
+  it("is the vector's named set: Unicode White_Space, the 25 characters Rust's str::trim strips", () => {
+    // The set is the list before the rule's first colon; what follows names the characters it is not.
+    const list = vector.rules.whiteSpace.slice(0, vector.rules.whiteSpace.indexOf(':'))
+    const named = [...list.matchAll(/U\+([0-9A-F]{4})(?:-U\+([0-9A-F]{4}))?/g)].map(
+      ([, from, to]) => [parseInt(from, 16), parseInt(to ?? from, 16)] as const
+    )
+    expect(codePoints(named).map(hex)).toEqual(codePoints(NAME_WHITE_SPACE).map(hex))
+    expect(codePoints(NAME_WHITE_SPACE)).toHaveLength(25)
+  })
+
+  // control: JavaScript's trim() is a different set, so the rule cannot be trim(): exactly U+0085 and U+FEFF differ.
+  it('control: trim() and the set differ on exactly U+0085 and U+FEFF, and both are refused anywhere', () => {
+    const differ = everyCharacter.filter((code) => trimmedByJs(code) !== isWhiteSpace(code))
+    expect(differ.map(hex)).toEqual(['U+0085', 'U+FEFF'])
+    for (const code of differ) {
+      const ch = String.fromCodePoint(code)
+      expect([hex(code), isDrawableName(`a${ch}`), isDrawableName(`${ch}a`), isDrawableName(`a${ch}a`)]).toEqual([
+        hex(code),
+        false,
+        false,
+        false,
+      ])
+    }
+    // Each has its vector cases.
+    for (const escape of ['\u0085', '\ufeff'])
+      expect(
+        vector.refuse.filter((c) => `${c.payload.member}${c.payload.room}`.includes(escape)).length
+      ).toBeGreaterThan(1)
+  })
+
+  it('refuses every white space character at either end of a name, and keeps it inside one', () => {
+    for (const code of codePoints(NAME_WHITE_SPACE)) {
+      const ch = String.fromCodePoint(code)
+      expect([hex(code), isDrawableName(`${ch}Dana`), isDrawableName(`Dana${ch}`)]).toEqual([hex(code), false, false])
+    }
+    expect(isDrawableName('Dana\u3000Reyes')).toBe(true)
+    expect(isDrawableName('Dana\u00a0Reyes')).toBe(true)
+  })
+
+  it('checks the length first: an oversized name is refused before any of it is read', () => {
+    const iterate = jest.spyOn(String.prototype, Symbol.iterator)
+    try {
+      expect(isDrawableName('M'.repeat(2 * MENTION_REPORT_NAME_MAX + 1))).toBe(false)
+      expect(isDrawableName(`${'M'.repeat(1_000_000)}\u202e`)).toBe(false)
+      expect(iterate).not.toHaveBeenCalled()
+      // control: a name within the UTF-16 bound is read, so the spy does see the work.
+      expect(isDrawableName('M'.repeat(MENTION_REPORT_NAME_MAX + 1))).toBe(false)
+      expect(iterate).toHaveBeenCalled()
+    } finally {
+      iterate.mockRestore()
+    }
+  })
+
+  it('keeps the bound safe: 200 characters of two UTF-16 units each is the longest a name can be, and is a name', () => {
+    const longest = '🌻'.repeat(MENTION_REPORT_NAME_MAX)
+    expect(longest).toHaveLength(2 * MENTION_REPORT_NAME_MAX)
+    expect(isDrawableName(longest)).toBe(true)
+    expect(isDrawableName(`${longest}a`)).toBe(false)
+  })
+})
+
 describe('the envelope around it', () => {
   const keyring = didKeySigner()
   const theAgent = didKeySigner()
@@ -166,8 +244,14 @@ describe('the envelope around it', () => {
     }
   })
 
+  it('refuses a version that is not digits only first, as malformed: the type and payload versions do not parse', async () => {
+    const versions = vector.refuse.filter((c) => c.reason === 'version')
+    expect(versions.map((c) => c.payload.version)).toContain('1.+1')
+    for (const c of versions) expect([c.name, (await check(c.payload)).result]).toEqual([c.name, 'malformed'])
+  })
+
   it('leaves the rest to the report: the envelope accepts them, the parser refuses them', async () => {
-    for (const c of vector.refuse.filter((r) => r.reason !== 'missing')) {
+    for (const c of vector.refuse.filter((r) => r.reason !== 'missing' && r.reason !== 'version')) {
       expect([c.name, (await check(c.payload)).result]).toEqual([c.name, 'ok'])
     }
   })
@@ -306,6 +390,56 @@ describe('the control and the chat service', () => {
   })
 })
 
+describe(`the stored reports: the newest ${MENTION_REPORTS_KEPT} per agent`, () => {
+  const VALID = vector.valid[0]
+  const minute = (n: number) => new Date(FIXTURE_NOW + n * 60_000).toISOString()
+  const received = (n: number, agentId = 'a'): ReceivedMentionReport => ({
+    ...VALID.report,
+    agentId,
+    envelopeId: `urn:uuid:${String(n).padStart(4, '0')}`,
+    at: minute(n),
+  })
+  const stores: [string, () => MentionReportStore][] = [
+    ['memory', () => new MemoryMentionReportStore()],
+    [
+      'keyed',
+      () =>
+        new KeyedMentionReportStore({ genericRecords: memoryGenericRecords(), config: { logger } } as unknown as Agent),
+    ],
+  ]
+
+  it.each(stores)("%s: one past the cap drops the oldest, and only that agent's", async (_name, make) => {
+    const s = make()
+    for (let n = 0; n <= MENTION_REPORTS_KEPT; n++) await s.add(received(n))
+    await s.add(received(0, 'b'))
+    const kept = await s.list('a')
+    expect(kept).toHaveLength(MENTION_REPORTS_KEPT)
+    expect(kept[0].envelopeId).toBe(received(1).envelopeId)
+    expect(kept[kept.length - 1].envelopeId).toBe(received(MENTION_REPORTS_KEPT).envelopeId)
+    expect((await s.list('b')).map((r) => r.envelopeId)).toEqual([received(0).envelopeId])
+  })
+
+  // control: at the cap exactly nothing is dropped, so the test above is the cap and not a loss of the first report.
+  it.each(stores)('control, %s: at exactly the cap every report is kept', async (_name, make) => {
+    const s = make()
+    for (let n = 0; n < MENTION_REPORTS_KEPT; n++) await s.add(received(n))
+    expect(await s.list('a')).toHaveLength(MENTION_REPORTS_KEPT)
+    expect((await s.list('a'))[0].envelopeId).toBe(received(0).envelopeId)
+  })
+
+  it.each(stores)(
+    '%s: keeps by time, not by arrival: a report older than all it keeps is the one dropped',
+    async (_name, make) => {
+      const s = make()
+      for (let n = 1; n <= MENTION_REPORTS_KEPT; n++) await s.add(received(n))
+      await s.add(received(0))
+      const kept = await s.list('a')
+      expect(kept).toHaveLength(MENTION_REPORTS_KEPT)
+      expect(kept.map((r) => r.envelopeId)).not.toContain(received(0).envelopeId)
+    }
+  )
+})
+
 describe("Keyring's words for it, in the owner's language", () => {
   const tFor = async (locale: Locale): Promise<TFunction> => {
     const instance = i18n.createInstance()
@@ -351,6 +485,30 @@ describe("Keyring's words for it, in the owner's language", () => {
     }
   )
 
+  it.each([
+    ['fr', 'Dana Reyes vous a mentionné 1000000 fois dans Book club.'],
+    ['pt-br', 'Dana Reyes mencionou você 1000000 vezes em Book club.'],
+  ] as const)("%s: a million mentions take the language's own many form", async (locale, million) => {
+    expect(new Intl.PluralRules(locale === 'pt-br' ? 'pt-BR' : locale).select(1_000_000)).toBe('many')
+    const t = await tFor(locale)
+    expect(mentionReportLines(report({ count: 1_000_000, replied: false }), t)).toEqual([million])
+  })
+
+  // control: without its _many form the same line is not the language's: i18next finds no key for `many`.
+  it.each(['fr', 'pt-br'] as const)(
+    'control, %s: without MentionedYouIn_many a million is not drawn in it',
+    async (locale) => {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { MentionedYouIn_many: _many, ...rest } = localeFile(locale).ConnectedAgents
+      const instance = i18n.createInstance()
+      const lng = locale === 'pt-br' ? 'pt-BR' : locale
+      await instance.init({ lng, resources: { [lng]: { translation: { ConnectedAgents: rest } } } })
+      const [line] = mentionReportLines(report({ count: 1_000_000, replied: false }), instance.t)
+      expect(line).not.toBe(mentionReportLines(report({ count: 1_000_000, replied: false }), await tFor(locale))[0])
+      expect(line).not.toContain('Dana Reyes')
+    }
+  )
+
   it('draws the names as they are: not escaped, not interpolated again', async () => {
     const t = await tFor('en')
     expect(mentionReportLines(report({ member: "Zoë O'Brien & co", room: '<b>{{count}}</b>' }), t)).toEqual([
@@ -379,5 +537,11 @@ describe("Keyring's words for it, in the owner's language", () => {
       expect(key in PROPOSED_COPY).toBe(true)
     }
     expect(localeFile('en').ConnectedAgents.MentionedYouIn_other).toContain('{{count}}')
+    // fr and pt-br's many form is their other form's words, proposed with it (PROPOSED_COPY lists en's keys only).
+    for (const locale of ['fr', 'pt-br'] as const) {
+      const strings = localeFile(locale).ConnectedAgents
+      expect([locale, strings.MentionedYouIn_many]).toEqual([locale, strings.MentionedYouIn_other])
+    }
+    expect('MentionedYouIn_many' in localeFile('en').ConnectedAgents).toBe(false)
   })
 })

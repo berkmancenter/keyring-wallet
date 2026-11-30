@@ -7,18 +7,20 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 
-import { DidKey, TypedArrayEncoder, type Agent } from '@credo-ts/core'
+import { type Agent, type BaseEvent, DidKey, EventEmitter, InjectionSymbols, TypedArrayEncoder } from '@credo-ts/core'
 import type { DidCommV2PlaintextMessage } from '@credo-ts/didcomm'
 import { ed25519 } from '@noble/curves/ed25519.js'
+import { filter, Subject } from 'rxjs'
 
 import { memoryGenericRecords } from '../../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
 import { parseChatEvent } from '../../../chat/chatEvent'
-import type { ChatEventRecord } from '../../../chat/records/ChatEventRecord'
+import { chatEventsStore } from '../../../chat/chatEventsStore'
+import { ChatEventRecord } from '../../../chat/records/ChatEventRecord'
 import { setAgentConnectEnabled } from '../../agentConnectFlag'
 import { setAgentRoomsEnabled } from '../../agentRoomsFlag'
 import type { RevokeDeps } from '../../revoke'
 import { AgentConnectionStore } from '../../store'
-import { agentRecord, FIXTURE_NOW } from '../../testing/fixtures'
+import { agentRecord, FIXTURE_NOW, LONGEST_ROOM_NAME, NOT_DRAWABLE_ROOM_NAMES } from '../../testing/fixtures'
 import type { AgentConnection } from '../../types'
 import { buildVdcAcceptance, buildVdcGrant, type SignedVdc, vdcScopeFor } from '../../vdc'
 import type { AgentChatHandler, AgentChatInbound, AgentChatPlaintext, CarrierResult } from '../carrier'
@@ -44,6 +46,7 @@ import {
   type SignedEnvelope,
   verifyEnvelope,
 } from '../envelope'
+import { isDrawableName } from '../mentionReport'
 import { MemorySeenIdStore } from '../seenIds'
 
 const logger = { info: () => undefined, debug: () => undefined, warn: () => undefined, error: () => undefined }
@@ -215,7 +218,69 @@ describe("Keyring's four types round-trip through the envelope", () => {
     expect(await t.control.sendRoomOffer(t.record.id, offer)).toMatchObject({ result: 'sent' })
     const [{ plaintext }] = t.sent
     expect((await t.agentReads(plaintext)).result).toBe('ok')
-    expect(body(plaintext)).toMatchObject({ type: ENVELOPE_TYPE.roomOffer, payload: { ...offer, version: '1.0' } })
+    expect(body(plaintext)).toMatchObject({
+      type: 'keyring/agent/room-offer/1.1',
+      payload: { ...offer, version: '1.1' },
+    })
+    expect(body(plaintext).payload).not.toHaveProperty('roomName')
+  })
+
+  it('room offer 1.1: an offer from a room with a name carries it as roomName, and the agent accepts it', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    const offer = {
+      roomId: 'did:webvh:QmRoom:rooms.example',
+      hostDid: 'did:webvh:QmHost:h.example',
+      tier: 'attributed',
+      roomName: 'Book club',
+    }
+    expect(await t.control.sendRoomOffer(t.record.id, offer)).toMatchObject({ result: 'sent' })
+    const [{ plaintext }] = t.sent
+    expect((await t.agentReads(plaintext)).result).toBe('ok')
+    expect(body(plaintext)).toMatchObject({
+      type: 'keyring/agent/room-offer/1.1',
+      payload: { ...offer, version: '1.1' },
+    })
+  })
+
+  it.each([
+    ['absent', undefined],
+    ['empty', ''],
+    ['only white space', '  '],
+  ])('CONTROL, room offer 1.1: a room name %s gives no roomName key, never an empty string', async (_what, name) => {
+    const t = setup()
+    await connectedWithGrant(t)
+    const offer = { roomId: 'did:webvh:QmRoom:rooms.example', hostDid: 'did:webvh:QmHost:h.example', tier: 'open' }
+    expect(await t.control.sendRoomOffer(t.record.id, { ...offer, roomName: name })).toMatchObject({ result: 'sent' })
+    const [{ plaintext }] = t.sent
+    expect((await t.agentReads(plaintext)).result).toBe('ok')
+    expect(body(plaintext).payload).toEqual({ ...offer, version: '1.1' })
+    expect(body(plaintext).payload).not.toHaveProperty('roomName')
+  })
+
+  it.each(NOT_DRAWABLE_ROOM_NAMES)(
+    'CONTROL, room offer 1.1: a room name with %s is not a name by the mention report, so no roomName key',
+    async (_what, name) => {
+      const t = setup()
+      await connectedWithGrant(t)
+      const offer = { roomId: 'did:webvh:QmRoom:rooms.example', hostDid: 'did:webvh:QmHost:h.example', tier: 'open' }
+      expect(await t.control.sendRoomOffer(t.record.id, { ...offer, roomName: name })).toMatchObject({ result: 'sent' })
+      const [{ plaintext }] = t.sent
+      expect((await t.agentReads(plaintext)).result).toBe('ok')
+      expect(body(plaintext).payload).toEqual({ ...offer, version: '1.1' })
+    }
+  )
+
+  it('room offer 1.1: a room name of 200 code points is a name by the mention report, sent unchanged', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    const offer = { roomId: 'did:webvh:QmRoom:rooms.example', hostDid: 'did:webvh:QmHost:h.example', tier: 'open' }
+    expect(await t.control.sendRoomOffer(t.record.id, { ...offer, roomName: LONGEST_ROOM_NAME })).toMatchObject({
+      result: 'sent',
+    })
+    const [{ plaintext }] = t.sent
+    expect((await t.agentReads(plaintext)).result).toBe('ok')
+    expect(body(plaintext).payload).toEqual({ ...offer, version: '1.1', roomName: LONGEST_ROOM_NAME })
   })
 
   it('revoked: revokedAt, and the agent accepts it', async () => {
@@ -536,6 +601,30 @@ describe('the room offer: one intent per room, resent newer than the last applie
     const offer = buildRoomOffer(bare, roomA)
     expect(offer).not.toHaveProperty('handleToMention')
     expect(offer.contexts).not.toBe(bare.memoryContexts)
+  })
+
+  it('buildRoomOffer: a room with a name gives its roomName (1.1); CONTROL: a room with no name gives no roomName key', () => {
+    const record = agentRecord({ handle: '@helper', memoryContexts: [] })
+    expect(buildRoomOffer(record, { ...roomA, name: 'Book club' })).toMatchObject({ roomName: 'Book club' })
+    expect(buildRoomOffer(record, roomA)).not.toHaveProperty('roomName')
+    expect(buildRoomOffer(record, { ...roomA, name: '' })).not.toHaveProperty('roomName')
+    expect(buildRoomOffer(record, { ...roomA, name: ' \t' })).not.toHaveProperty('roomName')
+  })
+
+  it.each(NOT_DRAWABLE_ROOM_NAMES)(
+    'CONTROL, buildRoomOffer: a room name with %s is not a name by the mention report, so no roomName key',
+    (_what, name) => {
+      expect(isDrawableName(name)).toBe(false)
+      const offer = buildRoomOffer(agentRecord({ handle: '@helper', memoryContexts: [] }), { ...roomA, name })
+      expect(offer).not.toHaveProperty('roomName')
+      expect(offer).toMatchObject(roomA)
+    }
+  )
+
+  it('buildRoomOffer: a room name of 200 code points is a name by the mention report, given unchanged', () => {
+    expect(isDrawableName(LONGEST_ROOM_NAME)).toBe(true)
+    const record = agentRecord({ handle: '@helper', memoryContexts: [] })
+    expect(buildRoomOffer(record, { ...roomA, name: LONGEST_ROOM_NAME }).roomName).toBe(LONGEST_ROOM_NAME)
   })
 
   it('offer A lost, offer B applied: the repair resends A with its first id, newer than B, and the agent applies it', async () => {
@@ -1027,6 +1116,71 @@ describe("Keyring's credential-removed line (7.23 K23-d, ruling 5's interim)", (
     const { record } = await connectedWithGrant(t)
     return { ...t, ...store, record }
   }
+
+  it('on the default path (no lines fake) the line reaches an open chat: the store hears it, with no re-read', async () => {
+    // The agent as credo wires it for this: the chat module's real ChatEventRepository over a storage service, and an
+    // EventEmitter whose emit feeds agent.events.observable, which chatEventsStore follows. Any other token falls back
+    // to the suite's signer.
+    const t = setup()
+    const { record } = await connectedWithGrant(t)
+    const agent = t.deps.agent as unknown as Record<string, unknown>
+    const signer = (agent.dependencyManager as { resolve: (token: unknown) => unknown }).resolve
+    const saved: ChatEventRecord[] = []
+    const events = new Subject<BaseEvent>()
+    const registrations = new Map<unknown, { useFactory: (c: unknown) => unknown }>()
+    const singletons = new Map<unknown, unknown>([
+      [EventEmitter, { emit: (_ctx: unknown, event: BaseEvent) => events.next(event) }],
+      [
+        InjectionSymbols.StorageService,
+        {
+          save: async (_ctx: unknown, r: ChatEventRecord) => void saved.push(r),
+          getAll: async () => [...saved],
+          findByQuery: async (_ctx: unknown, _cls: unknown, query: Record<string, string>) =>
+            saved.filter((r) =>
+              Object.entries(query).every(([k, v]) => (r.getTags() as unknown as Record<string, unknown>)[k] === v)
+            ),
+        },
+      ],
+    ])
+    const container = {
+      isRegistered: (token: unknown) => registrations.has(token) || singletons.has(token),
+      register: (token: unknown, provider: { useFactory: (c: unknown) => unknown }) =>
+        void registrations.set(token, provider),
+      resolve: (token: unknown): unknown => {
+        if (singletons.has(token)) return singletons.get(token)
+        const registration = registrations.get(token)
+        if (!registration) return signer(token)
+        const instance = registration.useFactory(container)
+        singletons.set(token, instance)
+        return instance
+      },
+    }
+    Object.assign(agent, {
+      context: {},
+      dependencyManager: { container, resolve: container.resolve },
+      events: { observable: (type: string) => events.pipe(filter((e) => e.type === type)) },
+    })
+    chatEventsStore.attach(t.deps.agent)
+    try {
+      const connectionId = record.chatConnectionId as string
+      // The store's first read of every event is async: wait for it, so what follows is the event path alone.
+      for (let i = 0; i < 100 && chatEventsStore.chat(connectionId) === undefined; i++)
+        await new Promise((r) => setTimeout(r, 5))
+      expect(chatEventsStore.chat(connectionId)).toEqual([])
+
+      // CONTROL: a record written straight to storage, with no RecordSaved, is not heard; only the event moves the store.
+      saved.push(new ChatEventRecord({ connectionId, role: 'sent', eventId: 'unheard', eventType: 'message' } as never))
+      expect(chatEventsStore.chat(connectionId)).toEqual([])
+
+      expect(await t.control.sendCredentialRemoved(record.id, TEXT, ITEM)).toMatchObject({ result: 'sent' })
+      const heard = chatEventsStore.chat(connectionId) ?? []
+      expect(heard).toHaveLength(1)
+      expect(heard[0].getTag('agentKeyringLine')).toBe('credentialRemoved')
+      expect(heard[0].content?.text).toBe(TEXT)
+    } finally {
+      chatEventsStore.forget()
+    }
+  })
 
   it('sends one keyring/chat/1.0 message carrying the text, which the agent reads as a chat message', async () => {
     const t = await lineSetup()

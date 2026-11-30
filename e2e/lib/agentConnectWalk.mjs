@@ -59,7 +59,6 @@ export const NEEDS = {
   failure: "a failure induced at the VTA or the mediator, which the lab can stage and a plain walk does not",
   transient: "a state the app passes through on its own in about a second; caught only by luck",
   twoAgents: "several agents in different states at once (expired, unreachable, revoked)",
-  noRoute: "a screen registered in the navigator that nothing in the app opens yet",
   personas: "a lab VTA with two personas, so the form asks which one",
 };
 
@@ -109,19 +108,9 @@ export const REACH = {
   "revoke-no-rooms": { needs: "agent" },
   "revoke-unreachable": { needs: "failure" },
   "revoke-not-confirmed": { needs: "failure" },
-  // agent-connect-screens.delete.json (step 7.16)
-  "memories-list": { needs: "noRoute", note: "AgentMemories is registered (R1); nothing navigates to it yet" },
-  "memories-list-count-failed": { needs: "noRoute" },
-  "memories-list-no-date": { needs: "noRoute" },
-  "memories-list-counting": { needs: "noRoute" },
-  "delete-memory": { needs: "noRoute" },
-  "delete-memory-no-agents": { needs: "noRoute" },
-  "delete-memory-unnamed-agent": { needs: "noRoute" },
-  "delete-memory-over-limit": { needs: "noRoute" },
-  "delete-memory-preview-unreachable": { needs: "noRoute" },
-  "delete-memory-held": { needs: "noRoute" },
-  "delete-memory-records-left": { needs: "noRoute" },
-  "delete-memory-unreachable": { needs: "noRoute" },
+  // agent-connect-screens.delete.json (step 7.16, P1): reached since backlog 4 part 1, with the P1 switch on, from the
+  // agent details and from "My VTA"'s home ("Your memories"). Their routes are not written yet, so they are listed as
+  // "no route written".
   // agent-connect-screens.u5-acting-as.json (finding 18)
   "connect-acting-as": { needs: "personas" },
   "connect-acting-as-chosen": { needs: "personas" },
@@ -178,12 +167,84 @@ export function planWalk(manifests, reach = REACH, extras = EXTRAS, routes = ROU
   return plan;
 }
 
+/**
+ * The lab leg's walk (e2e/lab-agent-connect, part 3): after the pairing, on the lab VTA, without the local lab community
+ * until it is online. On top of the plan above:
+ * - with an agent paired, the states it makes reachable get routes (PAIRED_REACH);
+ * - a state that needs the community is planned as `waits`, never walked and never passed. That is a room (every P1
+ *   room manifest and the revoke sheet's rooms line), two personas, and, while the phone holds no persona, every state
+ *   behind "Connect an agent", since a phone gets a persona only by joining a community.
+ */
+export const LAB_COMMUNITY_WAITS = "waits on the local lab community";
+
+/** The manifests whose every state is about a community: its rooms, or the personas joining one gives. */
+export const COMMUNITY_MANIFESTS = {
+  "agent-connect-screens.rooms.json": "a room in the community (step 7.13)",
+  "agent-connect-screens.members.json": "a room's members in the community (step 7.14)",
+  "agent-connect-screens.mention.json": "a mention in a room of the community (step 7.14)",
+  "agent-connect-screens.answers.json": "\"Answers other people\", which is about the community's rooms (step 7.14)",
+  "agent-connect-screens.composer.json": "a room's composer in the community (steps 7.13 and 7.14)",
+  "agent-connect-screens.u5-acting-as.json": "two personas, each from joining a community",
+};
+
+/** Single states of other manifests that need the community. */
+export const COMMUNITY_STATES = {
+  revoke: "an agent in a room of the community (the revoke sheet's rooms line)",
+};
+
+/** Why a state behind "Connect an agent" waits while the phone holds no persona. */
+export const NO_PERSONA = "a persona on the phone, which comes only from joining a community (companion 2026-11-28-al-2, finding 8)";
+
+/** Routes to what one paired agent makes reachable, from the app's home. */
+export const PAIRED_ROUTES = {
+  agentList: [{ route: "aiAgents" }, { wait: "AgentRow" }],
+  agentDetails: [{ route: "agentList" }, { tap: "AgentRowOpen" }, { wait: "AgentDetails" }],
+  revokeSheet: [{ route: "agentDetails" }, { tap: "AgentDetailsRevoke" }, { wait: "RevokeAgentSheet" }],
+  agentChat: [{ route: "agentDetails" }, { tap: "AgentDetailsMessage" }, { wait: "AgentChat" }],
+  contacts: [{ tap: "Contacts" }, { wait: "AgentContactCard" }],
+};
+
+/** The states one paired agent makes reachable, with no room and no failure staged. */
+export const PAIRED_REACH = {
+  list: { route: "agentList" },
+  details: { route: "agentDetails" },
+  "revoke-no-rooms": { route: "revokeSheet" },
+  "contacts-row": { route: "contacts" },
+  "agent-chat": { route: "agentChat" },
+};
+
+/** Whether route `name` passes through route `target`. */
+export function routeUses(name, target, routes) {
+  if (name === target) return true;
+  return (routes[name] ?? []).some((s) => "route" in s && routeUses(s.route, target, routes));
+}
+
+/**
+ * The lab leg's walk plan: `planWalk` with the paired routes when `paired`, and every state that needs the community
+ * marked `waits` when `community` is false. `persona` false: the phone holds no persona, so the connect states wait too.
+ */
+export function planLabWalk(manifests, { paired = false, persona = true, community = false } = {}) {
+  const routes = { ...ROUTES, ...PAIRED_ROUTES };
+  const reach = paired ? { ...REACH, ...PAIRED_REACH } : REACH;
+  return planWalk(manifests, reach, EXTRAS, routes).map((p) => {
+    const r = reach[p.id];
+    const needsPersona = (r?.route && routeUses(r.route, "connectForm", routes)) || r?.needs === "agent" || r?.needs === "personas" || p.id in PAIRED_REACH;
+    const why = COMMUNITY_MANIFESTS[p.manifest] ?? COMMUNITY_STATES[p.id] ?? (persona === false && needsPersona ? NO_PERSONA : null);
+    if (why && !community) {
+      const { steps: _steps, ...rest } = p;
+      return { ...rest, status: "waits", reason: `${LAB_COMMUNITY_WAITS}: ${why}` };
+    }
+    return p;
+  });
+}
+
 /** The pairs file the dated companion is written from: one row per state, walked or not, never fewer. */
 export function pairsFile(plan, results, { platform, appCommit, planCommit, date }) {
   const byId = new Map(results.map((r) => [r.id, r]));
   const rows = plan.map((p) => {
     const r = byId.get(p.id);
-    const outcome = p.status === "notReached" ? `not reached: ${p.reason}` : r ? r.outcome : "walk stopped before it";
+    const outcome =
+      p.status === "notReached" ? `not reached: ${p.reason}` : p.status === "waits" ? p.reason : r ? r.outcome : "walk stopped before it";
     const shot = r?.screenshot ?? "";
     const frame = p.frame ?? "(no frame)";
     const extra = p.extra ? ` (not in the catalogue: ${p.extra})` : "";
