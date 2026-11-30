@@ -16,6 +16,7 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 
 import { deleteKeyed, getKeyed, listKeyed, putKeyed } from '../../trust-tasks/module/keyedRecords'
+import type { EnvelopeFormat, MarkReason } from './envelope'
 
 export const GIVEN_RECORD_TYPE = 'keyring/credential-given'
 const GIVEN_KIND = 'given'
@@ -39,6 +40,19 @@ export type GivenCredential = {
   validUntil?: string
   /** {@link valueDigest} of the value Keyring last wrote under `key`. */
   digest: string
+  /**
+   * The envelope's own facts, none a claim value (K23-d): the reconcile builds ruling 4's marker from them when the
+   * item no longer reads as Keyring's envelope (ruling 6).
+   */
+  format: EnvelopeFormat
+  issuer: string
+  givenFor: string
+  /** The agent DID it was presented to. */
+  audience: string
+  /** Set by the reconcile (K23-d) once ruling 4's marker is written: the item no longer holds the credential. */
+  removed?: { at: string; reason: MarkReason }
+  /** Set by the reconcile (K23-d) when the item no longer holds what Keyring wrote (ruling 6); cleared when it does. */
+  changedAt?: string
 }
 
 /** The SHA-256 of a memory value's UTF-8 bytes, lowercase hex: what the record keeps of the item. */

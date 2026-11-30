@@ -20,6 +20,7 @@ import type { ChatEventRecord } from '../../chat/records/ChatEventRecord'
 import { isAgentConnectEnabled } from '../agentConnectFlag'
 import { agentContacts } from '../status'
 import type { AgentConnection } from '../types'
+import { KEYRING_LINE_TAG } from './control'
 import { chatConnectionOf, useAgentChatService } from './useAgentChat'
 
 /** The row kind the agent chats take in `messagesListItems` (§3.14). */
@@ -31,6 +32,16 @@ export interface AgentMessageRow {
   lastText?: string
   /** ISO instant of the last message. */
   lastAt?: string
+  /** The last message is a line Keyring sent itself (7.23 ruling 5's interim, frame 47), not one the owner wrote. */
+  lastByKeyring?: true
+}
+
+/**
+ * Whether a chat event is a line Keyring sent itself (`AgentControl.sendCredentialRemoved`, tagged
+ * `KEYRING_LINE_TAG`): drawn with the Keyring mark, never as the owner's bubble (7.23 U23-c).
+ */
+export function isKeyringLine(event: Pick<ChatEventRecord, 'role' | 'getTag'>): boolean {
+  return event.role === 'sent' && typeof event.getTag(KEYRING_LINE_TAG) === 'string'
 }
 
 const NO_ROWS: AgentMessageRow[] = []
@@ -53,6 +64,7 @@ export function agentMessageRows(
       name,
       ...(last.content?.text !== undefined ? { lastText: last.content.text } : {}),
       lastAt: last.sentTime.toISOString(),
+      ...(isKeyringLine(last) ? { lastByKeyring: true as const } : {}),
     }
   })
 }

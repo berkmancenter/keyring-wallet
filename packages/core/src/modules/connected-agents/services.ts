@@ -27,6 +27,13 @@ import {
   pendingGives,
 } from './credentials/give'
 import { type GiveIntent, KeyedGivenStore, KeyedGiveIntentStore } from './credentials/givenStore'
+import {
+  descriptorsOf,
+  KeyedRemovalIntentStore,
+  reconcileGivenCredentials,
+  type ReconcileGivenPorts,
+  VAULT_CREDENTIALS_QUERY_01,
+} from './credentials/reconcile'
 import type { AdministratorSigner } from './deviceEnrolDraft'
 import type { AgentActionsPort, ConnectedAgentsServices } from './ConnectedAgentsProvider'
 import type { HcpPorts } from './hcp/hooks'
@@ -69,7 +76,10 @@ export interface VtaSession {
 export type BoundControl = Pick<
   AgentControl,
   'sendRoomOffer' | 'sendVdcGrant' | 'sendSettings' | 'resendPending' | 'intentFor'
->
+> &
+  // Step 7.23's line (K23-d). Optional, so a control bound before it (or a test's) still binds: then no line is sent
+  // and the credential reconcile's intents wait.
+  Partial<Pick<AgentControl, 'sendCredentialRemoved'>>
 
 /**
  * Step 7.23's give port (the brief's K23-c), over the same VTA session. K23-e's hooks (`useGiveCredential`) take it;
@@ -142,7 +152,7 @@ export function vtaPorts(agent: Agent, vtaDid: string, session: VtaSession) {
   const listAcl = () => on((c) => c.listAcl())
   const listAclChecked = () => on((c) => c.listAclChecked())
   // Step 7.23's calls (K23-a): the present, the agent's memory item, and the vault credential's facts.
-  const give: Pick<GivePorts, 'presenter' | 'memory' | 'credentialFacts'> = {
+  const give: Pick<GivePorts, 'presenter' | 'memory' | 'credentialFacts'> & Pick<ReconcileGivenPorts, 'descriptors'> = {
     presenter: { present: (request) => on((c) => c.presentCredential(request)) },
     memory: {
       get: (item) => on((c) => c.memoryGet(item)),
@@ -151,6 +161,9 @@ export function vtaPorts(agent: Agent, vtaDid: string, session: VtaSession) {
     credentialFacts: async (id) =>
       // version-pinned: vault/credentials/get/0.2, as vta 0.87.2 serves it
       credentialFactsOf(await ownTask(VAULT_CREDENTIALS_GET_02, { id }), id),
+    // K23-d: every descriptor, read by id (the query's per-id filter was not read at source).
+    // version-pinned: vault/credentials/query/0.1, as vta 0.87.2 serves it
+    descriptors: async () => descriptorsOf(await ownTask(VAULT_CREDENTIALS_QUERY_01, {})),
   }
   return { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked, give }
 }
@@ -294,6 +307,7 @@ export function connectedAgentsServices(
   // Step 7.23's give (K23-c). Its intents and local records are keyed records; the act drift it reports is logged
   // only, and left to the details' drift (`entryContexts`, from the next reconcile's reads).
   const giveIntents = new KeyedGiveIntentStore(agent)
+  const givenStore = new KeyedGivenStore(agent)
   const givePorts: GivePorts = {
     clock,
     randomBytes,
@@ -301,7 +315,7 @@ export function connectedAgentsServices(
     access,
     ...give,
     intents: giveIntents,
-    given: new KeyedGivenStore(agent),
+    given: givenStore,
     onActDrift: (agentId) =>
       agent.config?.logger?.warn(`[connected-agents] the entry's act read after a give differs for ${agentId}`),
   }
@@ -311,6 +325,25 @@ export function connectedAgentsServices(
         ? giveCredential(givePorts, input)
         : Promise.resolve({ result: 'refused', code: 'notActive' }),
     pendingGives: async () => (isAgentRoomsEnabled() ? pendingGives(giveIntents) : []),
+  }
+  // Step 7.23's reconcile (K23-d): the given credentials' vault status, ruling 4's marker, ruling 6's changed item,
+  // and ruling 5's chat line through the bound control (none bound: the lines wait for the next reconcile).
+  const removalIntents = new KeyedRemovalIntentStore(agent)
+  const credentialReconcilePorts = (bound: BoundControl | undefined): ReconcileGivenPorts => {
+    const send = bound?.sendCredentialRemoved?.bind(bound)
+    return {
+      clock,
+      connections,
+      given: givenStore,
+      descriptors: give.descriptors,
+      memory: give.memory,
+      memoryName: async (memoryId) => {
+        const name = (await memory.listContexts()).find((c) => c.id === memoryId)?.name
+        return typeof name === 'string' ? name : undefined
+      },
+      intents: removalIntents,
+      ...(send ? { tell: send } : {}),
+    }
   }
   // The entries as the last reconcile read them, by record id: the details' drift reads these, never a fresh listing.
   let lastReads: ReadonlyMap<string, EntryRead> = new Map()
@@ -368,6 +401,9 @@ export function connectedAgentsServices(
       records = await connections.list()
       lastReads = await readAgentEntries(access, records)
     })
+    // Step 7.23's reconcile of the given credentials (K23-d), after the entries are read, P1's switch on only. Its
+    // lines go through the control bound now; one it hands over is resent by the next run's `resendPending`.
+    if (isAgentRoomsEnabled()) await step(() => reconcileGivenCredentials(credentialReconcilePorts(control)))
     await step(async () => {
       const { reissued } = await reissueDueGrants({ clock, vdcSign, connections }, records, lastReads)
       // A re-issued grant is sent to its agent (control.ts: "after each re-issue"), so fb-P1c's `vdc` repair ends with
@@ -404,8 +440,9 @@ export function connectedAgentsServices(
     // HCP approvals in flight are completed or their grants revoked, and retiring grants revoked (§7.27 track C, part
     // 3); those Not finished for 10 minutes are removed (§3.10); a "Keep it connected" left unfinished is settled from a
     // fresh read of its entry (§7.28, fb-4), before the reads below so a record it makes persistent is read and
-    // re-issued as one; each active or expired agent's entry is read once, kept for drift; and grants with 48 hours or
-    // less left are re-issued from those reads (§3.4).
+    // re-issued as one; each active or expired agent's entry is read once, kept for drift; with the P1 switch on, each
+    // given credential's vault status is reconciled with its memory item and the agent told (§3.15, 7.23 K23-d); and
+    // grants with 48 hours or less left are re-issued from those reads (§3.4).
     reconcile: () => {
       if (!reconciling) reconciling = reconcileOnce().finally(() => (reconciling = undefined))
       return reconciling

@@ -339,9 +339,18 @@ export async function giveCredential(ports: GivePorts, input: GiveInput): Promis
     givenAt,
     ...(facts.validUntil ? { validUntil: facts.validUntil } : {}),
     digest,
+    format,
+    issuer: facts.issuer,
+    givenFor: input.purpose,
+    audience: record.agentDid,
   })
+  // The item holds the live envelope again, so the other record is neither removed nor changed (K23-d's marks).
   for (const other of local)
-    if (other.agentId !== record.id && other.digest !== digest) await ports.given.put({ ...other, digest })
+    if (other.agentId !== record.id && other.digest !== digest) {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { removed: _removed, changedAt: _changedAt, ...kept } = other
+      await ports.given.put({ ...kept, digest })
+    }
   await ports.intents.remove(record.id, input.memoryId, input.credentialId)
   return { result: 'given', key, storedAs: built.storedAs }
 }

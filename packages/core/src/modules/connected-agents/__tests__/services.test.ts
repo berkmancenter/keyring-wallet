@@ -969,4 +969,78 @@ describe("step 7.23's give port (K23-c): the services' credentials.give over the
     expect(await services.credentials.give(input)).toEqual({ result: 'unreachable' })
     expect(await services.credentials.pendingGives()).toMatchObject([{ agentId: record.id, credentialId: CREDENTIAL }])
   })
+
+  describe("the reconcile's step for given credentials (K23-d)", () => {
+    const QUERY_01 = 'https://trusttasks.org/spec/vault/credentials/query/0.1'
+    const revokedAnswers = (): Record<string, Answer> => {
+      const base = answers()
+      return {
+        ...base,
+        task: (type, payload) =>
+          type === QUERY_01
+            ? { credentials: [{ id: CREDENTIAL, status: 'revoked', lifecycle: 'active' }] }
+            : base.task(type, payload),
+      }
+    }
+
+    async function givenThenRevoked() {
+      const { session, calls } = fakeSession('did:peer:2.admin', revokedAnswers())
+      const a = agent()
+      await new AgentConnectionStore(a).put(record)
+      const services = connectedAgentsServices(
+        a,
+        VTA,
+        session,
+        async () => [],
+        () => FIXTURE_NOW
+      )
+      expect((await services.credentials.give(input)).result).toBe('given')
+      calls.length = 0
+      const sendCredentialRemoved = jest.fn(async () => ({ result: 'sent' as const }))
+      services.bindControl!({
+        sendSettings: jest.fn(),
+        resendPending: jest.fn(async () => ({ sent: [], pending: [], dropped: [] })),
+        intentFor: jest.fn(async () => undefined),
+        sendVdcGrant: jest.fn(),
+        sendCredentialRemoved,
+      } as never)
+      return { services, calls, sendCredentialRemoved }
+    }
+
+    it("reads the vault's status never waiting for consent, writes the marker, and tells the agent once", async () => {
+      const { services, calls, sendCredentialRemoved } = await givenThenRevoked()
+      await services.reconcile()
+      const query = calls.find((c) => c.method === 'task' && c.args[0] === QUERY_01)
+      expect(query?.args).toEqual([QUERY_01, {}, 30000, {}, undefined, { waitForConsent: false }])
+      const put = calls.find((c) => c.method === 'memoryPut')
+      expect(put?.args[0]).toMatchObject({
+        contextId: record.memoryContexts[0],
+        key: 'credential/urn%3Auuid%3Amembership-did-key',
+      })
+      expect(JSON.parse((put?.args[0] as { value: string }).value)).toMatchObject({
+        revoked: { reason: 'revoked' },
+        claims: {},
+      })
+      expect(sendCredentialRemoved).toHaveBeenCalledTimes(1)
+      expect(sendCredentialRemoved).toHaveBeenCalledWith(
+        record.id,
+        'Keyring: "MembershipCredential" was revoked, so it has been removed from the memory "Education". Stop using what it said.',
+        { memoryId: record.memoryContexts[0], itemKey: 'credential/urn%3Auuid%3Amembership-did-key' }
+      )
+      await services.reconcile()
+      expect(sendCredentialRemoved).toHaveBeenCalledTimes(1)
+    })
+
+    it('with the P1 switch off it reads no status, writes nothing and tells nobody; control: on, it does', async () => {
+      const { services, calls, sendCredentialRemoved } = await givenThenRevoked()
+      setAgentRoomsEnabled(false)
+      await services.reconcile()
+      expect(calls.some((c) => c.method === 'task' && c.args[0] === QUERY_01)).toBe(false)
+      expect(calls.some((c) => c.method === 'memoryPut')).toBe(false)
+      expect(sendCredentialRemoved).not.toHaveBeenCalled()
+      setAgentRoomsEnabled(true)
+      await services.reconcile()
+      expect(sendCredentialRemoved).toHaveBeenCalledTimes(1)
+    })
+  })
 })
