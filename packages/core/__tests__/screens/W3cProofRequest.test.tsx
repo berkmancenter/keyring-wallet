@@ -11,12 +11,13 @@ import {
 import mockRNCNetInfo from '@react-native-community/netinfo/jest/netinfo-mock'
 import { useNavigation } from '@react-navigation/native'
 import '@testing-library/jest-native'
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react-native'
+import { cleanup, fireEvent, render } from '@testing-library/react-native'
 import React from 'react'
 
 import ProofRequest from '../../src/screens/ProofRequest'
 import { testIdWithKey } from '../../src/utils/testable'
-import timeTravel from '../helpers/timetravel'
+// Imported for its side effects alone: the requestAnimationFrame polyfill this file's renders run under.
+import '../helpers/timetravel'
 
 import {
   anonCredsCredentialsForProofRequest,
@@ -372,14 +373,16 @@ describe('displays a proof request screen', () => {
         </BasicAppContext>
       )
 
-      await waitFor(() => {
-        timeTravel(1000)
-      })
+      // Wait for the loaded request, not a fixed time: the loading placeholder has a Cancel button of its own, so
+      // reading Cancel before the load finished passed while checking nothing.
+      await tree.findByTestId(testIdWithKey('HeaderText'))
+      expect(tree.queryByTestId(testIdWithKey('ProofRequestLoading'))).toBeNull()
 
       const cancelButton = tree.getByTestId(testIdWithKey('Cancel'))
 
       expect(cancelButton).not.toBeNull()
       expect(cancelButton).not.toBeDisabled()
+      expect(tree.queryByTestId(testIdWithKey('Share'))).toBeNull()
     })
 
     test('displays a proof request with one or more predicates not satisfied', async () => {
