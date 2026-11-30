@@ -89,7 +89,7 @@ const screenProps = (nav: ReturnType<typeof navigation>, params?: object) =>
 /** The Entry a tokenless create answers, as VTI's `entries::entry_json` builds it, with the VTA's subject. */
 function createdEntry(write: Record<string, unknown>, at: number) {
   const provenance = (write.record as { provenance: Record<string, unknown> }).provenance
-  const client = { id: MANAGER, name: 'Management Client', operator: { id: MANAGER, name: 'Authorizing Principal' } }
+  const client = { id: MANAGER, name: 'Management Client', operator: { id: SUBJECT, name: 'Authorizing Principal' } }
   return {
     schema: write.schema,
     id: 'urn:uuid:5e0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d',
@@ -119,22 +119,28 @@ function demoVta(clock: () => number) {
   let approvals: VtiApproval[] = [hcpApproval()]
   const listeners = new Set<() => void>()
   const audit: Record<string, unknown>[] = []
-  const event = (eventType: string, at: number, role: string, change: Record<string, unknown> = {}) =>
-    audit.push({
+  // Rows as VTI's A9 golden (1cb1ab7f0a) logs them: the client's own acts and the provider's notice outcome are
+  // initiated by the context-client; the Management Client's by its DID. A row under a grant names the client as
+  // clientOperator; the person's own create (no grant) names the person as authorizingPrincipal (contract item 10).
+  const event = (eventType: string, at: number, role: 'context-client' | 'management-client', change = {}) => {
+    const row: Record<string, unknown> = {
       eventId: `urn:uuid:00000000-0000-4000-8000-${String(audit.length + 1).padStart(12, '0')}`,
       eventType,
       timestamp: iso(at),
-      participants: {
-        initiator: { role, id: role === 'context-client' ? CLIENT_VID : SUBJECT },
-        provider: { id: PROVIDER },
-      },
       entryId: null,
       relatedEntryId: null,
       purpose: null,
       purposeDescription: null,
       grantId: GRANT,
       ...change,
-    })
+    }
+    row.participants = {
+      initiator: { role, id: role === 'context-client' ? CLIENT_VID : MANAGER },
+      ...(row.grantId === null ? { authorizingPrincipal: { id: SUBJECT } } : { clientOperator: { id: CLIENT_VID } }),
+      provider: { id: PROVIDER },
+    }
+    audit.push(row)
+  }
   const source: HcpApprovalSource = {
     list: () => approvals,
     subscribe: (l) => {
@@ -149,9 +155,7 @@ function demoVta(clock: () => number) {
       )
       // The VTA issues the grant on approval (HCP 8.1, "Any new grant").
       if (decision === 'approve')
-        event(HCP_GRANT_ISSUED_EVENT, clock(), 'hcp-provider', {
-          data: { threadId: THREAD, expiresAt: '2026-11-27T14:00:00Z' },
-        })
+        event(HCP_GRANT_ISSUED_EVENT, clock(), 'context-client', { data: { acr: null, modality: 'task-consent' } })
       listeners.forEach((l) => l())
     }),
   }
@@ -159,8 +163,15 @@ function demoVta(clock: () => number) {
     expectValid(S[type].request, payload)
     let answer: Record<string, unknown>
     // The whole Entry (VTI demo contract item 9), its subject the VTA's own whatever the create sent.
-    if (type === HCP_ENTRIES_CREATE) answer = { entry: createdEntry(payload, clock()) }
-    else if (type === HCP_GRANTS_REVOKE) {
+    if (type === HCP_ENTRIES_CREATE) {
+      const entry = createdEntry(payload, clock())
+      event('context.created', clock(), 'management-client', {
+        grantId: null,
+        entryId: entry.id,
+        categories: (payload.classification as { categories: string[] }).categories,
+      })
+      answer = { entry }
+    } else if (type === HCP_GRANTS_REVOKE) {
       event('grant.revoked', clock(), 'management-client')
       answer = {}
     } else if (type === HCP_AUDIT_READ)
@@ -309,7 +320,9 @@ describe('the HCP V0 demo script, on Keyring', () => {
 
     // 9. The agent is told: the VTA logs the delivered notice; the list's poll reads it on its next tick.
     const toldAt = now + 3 * 1000
-    vta.event('revocation.notified', toldAt, 'hcp-provider', { data: { attempts: 1, outcome: 'delivered' } })
+    vta.event('revocation.notified', toldAt, 'context-client', {
+      data: { noticeId: 'urn:uuid:6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d', outcome: 'delivered' },
+    })
     now += 10 * 1000
     await act(async () => {
       jest.advanceTimersByTime(5 * 1000)
