@@ -20,7 +20,10 @@ The canvas is the design. It now lives at https://claude.ai/artifact/BPNC2tCwHcH
 | The kit mockups (`docs/plans/agent-connect-plan/mockups/mockups.ts`, the SVGs, `sheet.png`)                            | **The UI/UX lane's**                  | Follows your PR, so the mockups quote the §6 that has landed.                                                               |
 | The canvas boards                                                                                                      | **The UI/UX lane's**                  | Redrawn on the new canvas.                                                                                                  |
 
-French and Portuguese below go to Alberto's readers. Use them as given, and say in your PR that they are for the readers.
+**The French and Portuguese below are PROPOSED.** No native reader has read them, and nothing in this repository records a
+native read of the translations they are drawn from; only the English is Alberto's. They await native French and
+Portuguese readers, whom Alberto arranges, before they settle, the same convention as `2026-11-30-al-4.md` §7. Use them as
+given, and mark them proposed in your PR too.
 
 ## 1. Memory wording in rooms (D55)
 
