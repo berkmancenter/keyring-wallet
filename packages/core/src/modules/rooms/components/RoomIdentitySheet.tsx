@@ -9,7 +9,7 @@
  *
  * With agent connect's rooms tier on (`isAgentRoomsEnabled()`, step 7.14, §3.16), the sheet asks
  * `useAgentIdentity(roomId, did)` who the author is, and for an agent draws `AgentIdentityBody` in place of the
- * person's. The hook is called inside the sheet, so its callers don't change; it is mounted only with the switch on,
+ * person's; until the hook settles (`'loading'`) it draws neither body. The hook is called inside the sheet, so its callers don't change; it is mounted only with the switch on,
  * so with it off the sheet is today's for every DID. For the owner's own agent (not revoked), "Answers other people"
  * is `useAnswersOthers(agentId)`, as in the agent's details; its confirmation replaces the agent's body inside this
  * sheet rather than opening a second modal above it.
@@ -19,7 +19,7 @@
 import Clipboard from '@react-native-clipboard/clipboard'
 import React, { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native'
+import { ActivityIndicator, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
@@ -33,7 +33,7 @@ import { testIdWithKey } from '../../../utils/testable'
 import { isAgentRoomsEnabled } from '../../connected-agents/agentRoomsFlag'
 import type { AnswersOthersRowProps, AnswersOthersSetResult } from '../../connected-agents/components/AnswersOthersRow'
 import { useAnswersOthers } from '../../connected-agents/ConnectedAgentsProvider'
-import { useAgentIdentity } from '../../connected-agents/rooms/hooks'
+import { isAgentIdentitySettled, useAgentIdentity } from '../../connected-agents/rooms/hooks'
 import AgentIdentityBody, {
   type AgentIdentityShown,
   isAgentIdentity,
@@ -123,13 +123,58 @@ export const RoomIdentitySheet: React.FC<RoomIdentitySheetProps> = ({
 
 type BodyProps = Omit<RoomIdentitySheetProps, 'identity'> & { identity: Identity }
 
-/** Who the author is (step 7.14): the agent's body for anything but `'none'`, else today's person body. */
+/**
+ * Who the author is (step 7.14): the agent's body for anything but `'none'`, else today's person body. Until the hook
+ * settles (`'loading'`, backlog 5 IDN-L) it draws neither: only the sheet's frame, so a person is never drawn for a
+ * moment before the agent.
+ */
 const AgentOrPersonBody: React.FC<BodyProps> = ({ roomId, byAgent, calledName, ...person }) => {
   const found = useAgentIdentity(roomId ?? '', person.identity.did, { byAgent, calledName })
+  if (!isAgentIdentitySettled(found)) return <LoadingSheetBody onClose={person.onClose} />
   return isAgentIdentity(found) ? (
     <AgentSheetBody identity={found} onClose={person.onClose} />
   ) : (
     <SheetBody {...person} />
+  )
+}
+
+/**
+ * The sheet's frame while `useAgentIdentity` has not settled: neither the person's body nor the agent's, only a
+ * spinner and Close, so a read that is slow can still be closed.
+ */
+const LoadingSheetBody: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const { t } = useTranslation()
+  const { ColorPalette } = useTheme()
+  const styles = StyleSheet.create({
+    backdrop: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.4)' },
+    sheet: {
+      backgroundColor: ColorPalette.brand.primaryBackground,
+      borderTopLeftRadius: 20,
+      borderTopRightRadius: 20,
+      paddingHorizontal: 20,
+      paddingTop: 20,
+      gap: 14,
+    },
+  })
+  return (
+    <View style={{ flex: 1 }}>
+      <Pressable
+        style={styles.backdrop}
+        onPress={onClose}
+        accessibilityRole="button"
+        accessibilityLabel={t('Global.Close') as string}
+        testID={testIdWithKey('RoomIdentityBackdrop')}
+      />
+      <SafeAreaView edges={['bottom']} style={styles.sheet} testID={testIdWithKey('RoomIdentityLoading')}>
+        <ActivityIndicator color={ColorPalette.brand.primary} />
+        <Button
+          title={t('Global.Close')}
+          buttonType={ButtonType.Secondary}
+          onPress={onClose}
+          testID={testIdWithKey('RoomIdentityClose')}
+        />
+      </SafeAreaView>
+    </View>
   )
 }
 

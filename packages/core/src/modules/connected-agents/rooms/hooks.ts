@@ -33,6 +33,9 @@
  *   Without it, and without a verified delegation, Keyring cannot tell another party's agent (`unverified`) from a
  *   person (`none`).
  * - `useAgentIdentity` answers `{ kind: 'own', …, revoked: true }` for a revoked own agent (the brief's own line).
+ * - `useAgentIdentity` answers `{ kind: 'loading' }` (backlog 5, IDN-L) until its read for what was asked settles, so
+ *   a sheet never draws a person for a moment before it learns the author is an agent. It is never `'loading'` where
+ *   nothing is read (the switch off, or outside a provider): that is `'none'` at once.
  *
  * @module connected-agents/rooms/hooks
  */
@@ -314,6 +317,20 @@ const NO_MENTIONABLES: RoomMentionable[] = []
 const NO_MEMBER_AGENTS: { own: AgentRow[]; others: AgentRow[] } = { own: [], others: [] }
 const NONE: AgentIdentity = { kind: 'none' }
 
+/**
+ * `useAgentIdentity` before its read for what was asked has settled (IDN-L): neither a person nor an agent yet, so
+ * separate from `'none'`. The identity sheet draws neither body for it.
+ */
+export interface AgentIdentityLoading {
+  kind: 'loading'
+}
+/** What `useAgentIdentity` answers: an identity, or `'loading'` until it has one. */
+export type AgentIdentityAnswer = AgentIdentity | AgentIdentityLoading
+const LOADING: AgentIdentityLoading = { kind: 'loading' }
+/** Whether `useAgentIdentity`'s answer has settled: anything but `'loading'`. */
+export const isAgentIdentitySettled = (answer: AgentIdentityAnswer): answer is AgentIdentity =>
+  answer.kind !== 'loading'
+
 /** The services with the P1 switch on, or undefined (switch off, or outside a provider). */
 function useP1Records(): ConnectedAgentsServices | undefined {
   const services = useOptionalConnectedAgentsServices()
@@ -456,13 +473,14 @@ function useMemberName(): (did: string) => string | undefined {
  * Who the author `did` of a post in this room is, for the identity sheet (T4): `own` for one of the owner's agents
  * (with `revoked: true` once revoked: its posts are still marked, `markOwnAgents`), `verified` for an author whose
  * profile record carries a verified delegation ({@link delegatedIdentity}), `unverified` for a post by another party's
- * agent (`byAgent`) without one, and `none` for a person, or with the switch off.
+ * agent (`byAgent`) without one, and `none` for a person, or with the switch off. `loading` until the read for this
+ * room, DID and post settles: a change of any of them is `loading` again, never the answer for the one before.
  */
 export function useAgentIdentity(
   roomId: string,
   did: string,
   post: { byAgent?: boolean; calledName?: string } = {}
-): AgentIdentity {
+): AgentIdentityAnswer {
   const services = useP1Records()
   const memberName = useMemberName()
   const { byAgent, calledName } = post
@@ -500,6 +518,8 @@ export function useAgentIdentity(
     }
   }, [services, roomId, did, byAgent, calledName, memberName])
   const { value } = useLoaded(load, { key: '', identity: NONE })
-  // Keyed by everything asked: an answer for the author shown before is never read as this one's.
-  return services && value.key === asked ? value.identity : NONE
+  // Keyed by everything asked: an answer for the author shown before is never read as this one's. Nothing is read
+  // without services, so that is 'none' at once; with them, it is 'loading' until this read settles.
+  if (!services) return NONE
+  return value.key === asked ? value.identity : LOADING
 }

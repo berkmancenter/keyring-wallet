@@ -9,7 +9,7 @@
  * hook that ignores the switch (as the controls need) can be put in front of the sheet's own gate.
  */
 import Clipboard from '@react-native-clipboard/clipboard'
-import { fireEvent, render, waitFor, within } from '@testing-library/react-native'
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native'
 import React from 'react'
 import { Text } from 'react-native'
 
@@ -670,5 +670,92 @@ describe('RoomPart with the real hooks: the own row opens the own variant, and "
     await waitFor(() => expect(tree.queryByTestId(id('AnswersOthersNotSaved'))).toBeNull())
     expect(setAnswersOthers.mock.calls[1]).toEqual([record.id, false])
     expect(tree.queryByTestId(id('AnswersOnConfirm'))).toBeNull()
+  })
+})
+
+/**
+ * IDN-L (backlog 5 part 2): until `useAgentIdentity` settles the sheet draws neither the person's body nor the agent's,
+ * so a person is never drawn for a moment before the agent.
+ */
+describe('RoomIdentitySheet while useAgentIdentity loads', () => {
+  const record = agentRecord({ id: 'agent-notes', agentDid: OWN_ROW.did, name: 'Notes helper' })
+
+  /** The real hook over services whose `listConnections` answers only when `release` is called. */
+  const held = () => {
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((r) => (release = r))
+    const services = {
+      clock: () => FIXTURE_NOW,
+      listConnections: async () => {
+        await gate
+        return [record]
+      },
+      personas: async () => [{ did: record.ownerPersonaDid, name: 'Ada' }],
+      actions: { setAnswersOthers: jest.fn() },
+    } as unknown as ConnectedAgentsServices
+    return { services, release }
+  }
+  const sheet = (services: ConnectedAgentsServices, extra: object = {}) =>
+    show(
+      <ConnectedAgentsProvider services={services}>
+        <RoomIdentitySheet
+          identity={{ did: OWN_ROW.did }}
+          mine={false}
+          me={ME}
+          onClose={none}
+          onOpenProfile={none}
+          roomId={PLANNING}
+          {...extra}
+        />
+      </ConnectedAgentsProvider>
+    )
+  const neitherBody = (tree: ReturnType<typeof show>) => {
+    expect(tree.getByTestId(id('RoomIdentityLoading'))).toBeTruthy()
+    expect(tree.queryByTestId(id('RoomIdentityName'))).toBeNull()
+    expect(tree.queryByTestId(id('RoomIdentitySheet'))).toBeNull()
+    expect(tree.queryByTestId(id('AgentIdentity'))).toBeNull()
+  }
+
+  beforeEach(() => {
+    switches(true, true)
+    hooks.useAgentIdentity.mockImplementation(realHooks.useAgentIdentity)
+  })
+  afterEach(() => switches(false, false))
+
+  it("a 'loading' answer draws neither the person body nor the agent body", () => {
+    hooks.useAgentIdentity.mockImplementation(() => ({ kind: 'loading' }))
+    neitherBody(sheet(held().services, { byAgent: true }))
+  })
+
+  it("while the read is out, neither body is drawn; control: once it settles, the agent's body", async () => {
+    const { services, release } = held()
+    const tree = sheet(services, { byAgent: true, calledName: 'Notes helper' })
+    await act(async () => new Promise((r) => setTimeout(r, 10)))
+    neitherBody(tree)
+    await act(async () => release())
+    await waitFor(() => tree.getByTestId(id('AgentIdentity')))
+    expect(tree.getByTestId(id('AgentIdentityOwner'))).toHaveTextContent('ConnectedAgents.BelongsTo')
+    expect(tree.queryByTestId(id('RoomIdentityName'))).toBeNull()
+    expect(tree.queryByTestId(id('RoomIdentityLoading'))).toBeNull()
+  })
+
+  it("a post that isn't an agent's settles as 'none': the person body, once the read is done", async () => {
+    const { services, release } = held()
+    const tree = sheet(services, { identity: { did: RIVER.did, identityWords: RIVER.identityWords } })
+    await act(async () => new Promise((r) => setTimeout(r, 10)))
+    neitherBody(tree)
+    await act(async () => release())
+    await waitFor(() => tree.getByTestId(id('RoomIdentityName')))
+    expect(tree.queryByTestId(id('AgentIdentity'))).toBeNull()
+    expect(tree.queryByTestId(id('RoomIdentityLoading'))).toBeNull()
+  })
+
+  it('the sheet can be closed while it loads', () => {
+    const onClose = jest.fn()
+    const tree = sheet(held().services, { byAgent: true, onClose })
+    neitherBody(tree)
+    fireEvent.press(tree.getByTestId(id('RoomIdentityClose')))
+    fireEvent.press(tree.getByTestId(id('RoomIdentityBackdrop')))
+    expect(onClose).toHaveBeenCalledTimes(2)
   })
 })

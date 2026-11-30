@@ -1458,6 +1458,7 @@
     "RoomIdentityClose": ["src/modules/rooms/components/RoomIdentitySheet.tsx"],
     "RoomIdentityCopy": ["src/modules/rooms/components/RoomIdentitySheet.tsx"],
     "RoomIdentityDid": ["src/modules/rooms/components/RoomIdentitySheet.tsx"],
+    "RoomIdentityLoading": ["src/modules/rooms/components/RoomIdentitySheet.tsx"],
     "RoomIdentityName": ["src/modules/rooms/components/RoomIdentitySheet.tsx"],
     "RoomIdentityNameCancel": ["src/modules/rooms/components/RoomIdentitySheet.tsx"],
     "RoomIdentityNameInput": ["src/modules/rooms/components/RoomIdentitySheet.tsx"],
