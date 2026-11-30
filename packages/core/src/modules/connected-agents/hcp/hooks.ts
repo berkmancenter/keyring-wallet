@@ -9,6 +9,7 @@
  * - {@link useHcpActions}: Revoke (`./revoke.ts`) and a new memory (`./newMemory.ts`).
  * - {@link useHcpNoticePoll}: after a revoke, whether the client was told (`./revoke.ts`'s `useHcpNotice`).
  * - {@link useHcpWhatItSaw}: "What <name> saw", the audit and summary reads as `./whatItSaw/view.ts`'s view model.
+ * - {@link useHcpAnswers}: "Answers other people" on the agent's details (`./answersOn/view.ts`, C5).
  *
  * Every result is the existing function's own: a code or copy key the screens word. Nothing here logs a payload, a
  * response or the match number.
@@ -30,8 +31,17 @@ import { useConnectedAgentsServices, useLoaded } from '../ConnectedAgentsProvide
 import { PairingLockout } from '../lockout'
 import type { VtaSession } from '../services'
 import { KeyedLockoutStore } from '../store'
-import { vtaAgentApprovalSource, type HcpApprovalSource } from './approvals'
+import { HcpAnswersStore } from './answersOn/store'
+import {
+  changeHcpAnswers,
+  loadHcpAnswersView,
+  type HcpAnswersChange,
+  type HcpAnswersTarget,
+  type HcpAnswersView,
+} from './answersOn/view'
+import { hcpOperatorId, vtaAgentApprovalSource, type HcpApprovalSource } from './approvals'
 import { createHcpApproveFlow, type HcpApproveFlow, type HcpApproveState } from './approveFlow'
+import type { HcpCopyLanguage } from './copy'
 import { addHcpMemory, type HcpAddMemoryInput, type HcpAddMemoryResult } from './newMemory'
 import { revokeHcpGrant, useHcpNotice, type HcpRevokeResult } from './revoke'
 import { beginHcpApproval, HcpConnectionStore, recordHcpApproval } from './store'
@@ -56,6 +66,11 @@ export interface HcpPorts {
   session: Pick<VtaSession, 'getState'>
   /** The `subject.id` the VTA answered a create with (`./subject.ts`); {@link hcpPorts} always sets it. */
   subjects?: HcpSubjectCache
+  /**
+   * What Keyring knows of the "Answers on" directives it set (`./answersOn/store.ts`); {@link hcpPorts} always sets
+   * it. Without it, no "Answers on" row is drawn.
+   */
+  answers?: Pick<HcpAnswersStore, 'read' | 'putIntent' | 'removeIntent' | 'complete' | 'locked'>
   clock: () => Date
 }
 
@@ -77,6 +92,7 @@ export function hcpPorts(
     lockout: new PairingLockout(new KeyedLockoutStore(agent), clock),
     session,
     subjects: hcpSubjectStore(agent, vtaDid, () => new Date(clock())),
+    answers: new HcpAnswersStore(agent),
     clock: () => new Date(clock()),
   }
 }
@@ -241,4 +257,57 @@ export function useHcpWhatItSaw(id: string, name: string): { view?: HcpWhatItSaw
   }, [port, store, clock, id, name, round])
   const retry = useCallback(() => setRound((r) => r + 1), [])
   return { view, retry }
+}
+
+/**
+ * The "Answers on" target for an HCP connection: its id, its name and its grant's Client Operator id
+ * (`hcpOperatorId`). None for a connection whose operator gave only a name, or none at all (an older record): the
+ * directive applies to an operator, so without one there is no switch.
+ */
+export function hcpAnswersTarget(
+  connection: Pick<HcpConnection, 'id' | 'name' | 'operator'> | undefined
+): HcpAnswersTarget | undefined {
+  const operatorId = connection ? hcpOperatorId(connection.operator) : undefined
+  return connection && operatorId ? { connectionId: connection.id, name: connection.name, operatorId } : undefined
+}
+
+/**
+ * "Answers other people" for one HCP connection (step 7.29, C5), over this phone's ports: `view` is
+ * `loadHcpAnswersView`'s, read when mounted and again when the target changes, and `change` is `changeHcpAnswers`
+ * bound to the target and `language`. `view` stays undefined (no row) while it reads, with no target, without an
+ * answers store in the ports, or when the store cannot be read.
+ */
+export function useHcpAnswers(
+  target: HcpAnswersTarget | undefined,
+  language: HcpCopyLanguage
+): { view?: HcpAnswersView; change: (turn: 'on' | 'off') => Promise<HcpAnswersChange> } {
+  const { port, answers, clock } = useHcpPorts()
+  const [view, setView] = useState<HcpAnswersView | undefined>()
+  const connectionId = target?.connectionId
+  const name = target?.name
+  const operatorId = target?.operatorId
+  useEffect(() => {
+    let live = true
+    setView(undefined)
+    if (!answers || connectionId === undefined || name === undefined || operatorId === undefined) return
+    loadHcpAnswersView(answers, { connectionId, name, operatorId }).then(
+      (v) => live && setView(v),
+      () => undefined
+    )
+    return () => {
+      live = false
+    }
+  }, [answers, connectionId, name, operatorId])
+  const change = useCallback(
+    async (turn: 'on' | 'off'): Promise<HcpAnswersChange> => {
+      if (!answers || connectionId === undefined || name === undefined || operatorId === undefined)
+        return { ok: false, off: true }
+      return changeHcpAnswers(
+        { port, store: answers, clock },
+        { connectionId, name, operatorId, on: turn === 'on', language }
+      )
+    },
+    [port, answers, clock, connectionId, name, operatorId, language]
+  )
+  return { view, change }
 }

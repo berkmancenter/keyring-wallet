@@ -7,15 +7,19 @@ import { ThemedText } from '../../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../../utils/testable'
 import { AgentAvatar, AgentTag } from '../../components/AgentMark'
 import { AGENT_COLORS } from '../../components/agentStyle'
+import type { HcpAnswersChange, HcpAnswersView } from '../answersOn/view'
 import { hcpStatus } from '../status'
 import type { HcpConnection } from '../types'
+import { hcpWhatItSawText } from '../whatItSaw/view'
 
 import { HCP_CHIP_TONE } from './HcpAgentListView'
+import HcpAnswersRow from './HcpAnswersRow'
 import HcpNoticeLine from './HcpNoticeLine'
-import { useHcpCopy } from './useHcpCopy'
+import { hcpLanguageOf, useHcpCopy } from './useHcpCopy'
 
 // Drawn like the base details (screens/AgentDetailsView, canvas frame 11): the robot, the name with "AI agent" and the
-// status on a chip at the head; then the group "What <name> remembers" with its "New memory" row; Revoke at the foot.
+// status on a chip at the head; then the group "What <name> remembers" with its "New memory" row, the "Answers on"
+// setting card (frame 14's), the "What it saw" row (frame 52's label); Revoke at the foot.
 const styles = StyleSheet.create({
   body: { padding: 16, gap: 14, paddingBottom: 28 },
   head: { flexDirection: 'row', gap: 14, alignItems: 'flex-start' },
@@ -56,6 +60,14 @@ export interface HcpAgentDetailsViewProps {
   onNewMemory: () => void
   /** "Revoke": the wiring opens `HcpRevokeSheet`. Drawn only while the connection is connected. */
   onRevoke: () => void
+  /** "What it saw": the wiring opens `HcpWhatItSaw`. Drawn in every state; left out, not drawn. */
+  onWhatItSaw?: () => void
+  /**
+   * "Answers other people" (`hcpAnswersView` for this connection) and the change it makes (`changeHcpAnswers`, bound
+   * by the wiring). Drawn only while connected, and only when both are given: no answers view (no operator id, or
+   * still reading) draws no row.
+   */
+  answers?: { view: HcpAnswersView; onChange: (turn: 'on' | 'off') => Promise<HcpAnswersChange> }
 }
 
 /**
@@ -69,8 +81,12 @@ export interface HcpAgentDetailsViewProps {
  * - "Revoke" only while connected, as on the list row. "What <name> remembers" also only while connected: a memory
  *   added "for" an agent that was revoked or has expired would never reach it (decided here, backlog 5 part 5).
  *
- * "What it saw" (C4) and "Answers on" (C5) are P1 (step 7.29) and are not drawn. A view: it reads no store, revokes
- * nothing and saves nothing.
+ * - "Answers other people" (C5, `HcpAnswersRow` with its own sheet) while connected, when `answers` is given: a
+ *   directive set on an ended connection would reach no one.
+ * - "What it saw" (C4, frame 52's short label, read aloud as the screen's title) in every state, when `onWhatItSaw`
+ *   is given: what the agent read stays worth seeing after a revoke. The design's other way in is the list row.
+ *
+ * A view: it reads no store, revokes nothing and saves nothing.
  */
 const HcpAgentDetailsView: React.FC<HcpAgentDetailsViewProps> = ({
   connection,
@@ -78,8 +94,11 @@ const HcpAgentDetailsView: React.FC<HcpAgentDetailsViewProps> = ({
   formatTime,
   onNewMemory,
   onRevoke,
+  onWhatItSaw,
+  answers,
 }) => {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const lang = hcpLanguageOf(i18n?.language ?? 'en')
   const hcp = useHcpCopy()
   const status = hcpStatus(connection, now)
   const words =
@@ -89,6 +108,8 @@ const HcpAgentDetailsView: React.FC<HcpAgentDetailsViewProps> = ({
   const remembers = t('ConnectedAgents.WhatItRemembers', { name: connection.name })
   const newMemory = t('ConnectedAgents.NewMemory')
   const revokeWord = hcp('Revoke')
+  const sawLabel = hcpWhatItSawText({ key: 'WhatItSawAction' }, lang)
+  const sawTitle = hcpWhatItSawText({ key: 'WhatItSawTitle', params: { name: connection.name } }, lang)
 
   return (
     <ScrollView contentContainerStyle={styles.body} testID={testIdWithKey('HcpAgentDetails')}>
@@ -128,6 +149,24 @@ const HcpAgentDetailsView: React.FC<HcpAgentDetailsViewProps> = ({
           >
             <Icon name="plus" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
             <ThemedText style={styles.link}>{newMemory}</ThemedText>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+      {connected && answers ? <HcpAnswersRow view={answers.view} onChange={answers.onChange} /> : null}
+
+      {onWhatItSaw ? (
+        <View style={styles.group}>
+          <TouchableOpacity
+            style={styles.row}
+            onPress={onWhatItSaw}
+            accessibilityRole="button"
+            accessibilityLabel={sawTitle}
+            testID={testIdWithKey('HcpAgentDetailsWhatItSaw')}
+          >
+            <Icon name="eye-outline" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
+            <ThemedText style={styles.link}>{sawLabel}</ThemedText>
+            <Icon name="chevron-right" size={22} color="#8E8E93" accessibilityElementsHidden />
           </TouchableOpacity>
         </View>
       ) : null}

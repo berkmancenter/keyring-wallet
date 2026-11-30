@@ -1,12 +1,13 @@
 /**
  * The HCP V0 demo script, driven through Keyring's own screens (step 7.27; the lab-run doc's "The script", steps 3,
  * 4, 6 and 8): scan the agent's link on "AI agents", name it, type the number, approve the six §5.1 effects behind the
- * phone's face or fingerprint check, add the memory "I'm vegetarian", see the agent in the list, revoke it, see
- * "Telling…" become "was told at <time>", and open "What <name> saw": the read, for its purpose, and the told notice.
+ * phone's face or fingerprint check, see its details, turn "Answers on" on there, add the memory "I'm vegetarian"
+ * from its details, see the agent in the list, revoke it, see "Telling…" become "was told at <time>", open its details
+ * again from its card, and open "What <name> saw" from there: the read, for its purpose, and the told notice.
  *
  * Nothing about the HCP lane is mocked: the screens run the real hooks over the real `HcpConnectionStore` (in-memory
  * records), the real approve flow, revoke and notice poll. The VTA is a fake that checks every request against the
- * pinned HCP and audit schemas and keeps an audit log the way the VTA does (`grant.issued` on approval, `grant.revoked`
+ * pinned HCP, audit and directive schemas and keeps an audit log the way the VTA does (`grant.issued` on approval, `grant.revoked`
  * on revoke, the agent's `context.read` and its acknowledged notice). The consent request is
  * `fixtures/hcpApproval.ts`'s, the six §5.1 kinds as in the c6 replay. Navigation is followed by hand: each screen's
  * `navigate` call is checked, then the next screen is drawn with those params.
@@ -38,6 +39,12 @@ import {
 import { HcpConnectionStore } from '../../../modules/connected-agents/hcp/store'
 import { hcpSubjectStore } from '../../../modules/connected-agents/hcp/subject'
 import { HCP_AUDIT_READ } from '../../../modules/connected-agents/hcp/whatItSaw/audit'
+import {
+  directiveAnswer,
+  directiveSetSchemas,
+} from '../../../modules/connected-agents/hcp/answersOn/__tests__/fixtures/directiveSchema'
+import { HCP_DIRECTIVES_SET } from '../../../modules/connected-agents/hcp/answersOn/directive'
+import { HcpAnswersStore } from '../../../modules/connected-agents/hcp/answersOn/store'
 import { whatItSawSchemas } from '../../../modules/connected-agents/hcp/whatItSaw/__tests__/fixtures/whatItSawSchemas'
 import { hcpWhatItSawText } from '../../../modules/connected-agents/hcp/whatItSaw/view'
 import {
@@ -50,12 +57,17 @@ import {
   THREAD,
   UUID,
 } from '../../../modules/connected-agents/hcp/__tests__/fixtures/hcpApproval'
-import { expectValid, hcpSchemas } from '../../../modules/connected-agents/hcp/__tests__/fixtures/hcpSchemas'
+import {
+  expectValid,
+  hcpSchemas,
+  type HcpValidators,
+} from '../../../modules/connected-agents/hcp/__tests__/fixtures/hcpSchemas'
 import type { VtiApproval } from '../../../modules/trust-tasks/module/vtaAgent'
 import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
 import { formatAgentTime } from '../AgentDetailsScreen'
 import AiAgentsScreen from '../AiAgentsScreen'
+import HcpAgentDetailsScreen from '../HcpAgentDetailsScreen'
 import HcpConnectScreen from '../HcpConnectScreen'
 import HcpNewMemoryScreen from '../HcpNewMemoryScreen'
 import HcpWhatItSawScreen from '../HcpWhatItSawScreen'
@@ -72,7 +84,11 @@ jest.mock('react-native-permissions', () => ({
   request: jest.fn(async () => 'denied'),
 }))
 
-const S = { ...hcpSchemas(), ...whatItSawSchemas() }
+const S: HcpValidators = { ...hcpSchemas(), ...whatItSawSchemas(), [HCP_DIRECTIVES_SET]: directiveSetSchemas() }
+/** The directive the fake VTA answers a `directives/set` with. */
+const DIRECTIVE = 'urn:uuid:d5f7b9c1-3e2a-4d6f-8b0e-2c4a6e8f0b19'
+/** The grant's Client Operator, as the consent request's `hcpClient` effect names it (`fixtures/hcpApproval.ts`). */
+const OPERATOR = 'did:web:labs.example'
 const MANAGER = 'did:key:z6MkManagerOfThePhone'
 /** The person as the VTA names them to the Management Client: its pairwise subject.id, not the manager DID. */
 const SUBJECT = 'urn:vti:hcp:subject:9a8b7c6d5e4f30211203f4e5d6c7b8a99a8b7c6d5e4f30211203f4e5d6c7b8a9'
@@ -182,7 +198,8 @@ function demoVta(clock: () => number) {
     } else if (type === HCP_GRANTS_REVOKE) {
       event('grant.revoked', clock(), 'management-client')
       answer = {}
-    } else if (type === HCP_DISCLOSURES_SUMMARY) answer = summary()
+    } else if (type === HCP_DIRECTIVES_SET) answer = directiveAnswer(payload, DIRECTIVE)
+    else if (type === HCP_DISCLOSURES_SUMMARY) answer = summary()
     else if (type === HCP_AUDIT_READ)
       answer = {
         events: audit.filter(
@@ -242,7 +259,7 @@ describe('the HCP V0 demo script, on Keyring', () => {
     setAgentConnectEnabled(false)
   })
 
-  it('scan, number, approve the six effects, add "I\'m vegetarian", list, revoke, then "Telling…" and "was told at"', async () => {
+  it('scan, number, approve the six effects, details and "Answers on", add "I\'m vegetarian", list, revoke, then "Telling…" and "was told at"', async () => {
     const vta = demoVta(clock)
     const agent = { genericRecords: memoryGenericRecords() } as unknown as Agent
     const store = new HcpConnectionStore(agent)
@@ -253,6 +270,7 @@ describe('the HCP V0 demo script, on Keyring', () => {
       lockout: { state: async () => ({ locked: false }), recordWrongNumber: async () => ({ locked: false }) },
       session: { getState: () => ({ managerDid: MANAGER }) },
       subjects: hcpSubjectStore(agent, PROVIDER),
+      answers: new HcpAnswersStore(agent),
       clock: () => new Date(clock()),
     }
     const services = { reconcile: async () => undefined } as unknown as ConnectedAgentsServices
@@ -301,17 +319,46 @@ describe('the HCP V0 demo script, on Keyring', () => {
     await waitFor(() => expect(connect.getByTestId(id('ConnectConnected'))).toBeTruthy())
     const recorded = await store.list()
     expect(recorded.map((c) => [c.id, c.name, c.threadId])).toEqual([[CLIENT_VID, NAME, THREAD]])
+    // See details opens the new connection's details in place of the connect screen.
     fireEvent.press(connect.getByTestId(id('ConnectSeeDetails')))
-    expect(connectNav.navigate).toHaveBeenCalledWith(Screens.AiAgents)
+    expect(connectNav.replace).toHaveBeenCalledWith(Screens.HcpAgentDetails, { connectionId: CLIENT_VID, name: NAME })
     connect.unmount()
 
-    // The list shows it connected; a tap on its card opens its new memory.
-    const list2Nav = navigation()
-    const list2 = show(<AiAgentsScreen {...screenProps(list2Nav)} />)
-    await waitFor(() => expect(list2.getByText(NAME)).toBeTruthy())
-    fireEvent.press(list2.getByText(NAME))
-    expect(list2Nav.navigate).toHaveBeenCalledWith(Screens.HcpNewMemory, { id: CLIENT_VID, name: NAME })
-    list2.unmount()
+    // Its details: connected, "What <name> remembers" with New memory, "Answers on" (Off), "What it saw" and Revoke.
+    // The details read their status at the phone's time: the fixture's day, not today's.
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })
+    jest.setSystemTime(now)
+    const detailsNav = navigation()
+    const details = show(
+      <HcpAgentDetailsScreen {...screenProps(detailsNav, { connectionId: CLIENT_VID, name: NAME })} />
+    )
+    await waitFor(() => expect(details.getByTestId(id('HcpAgentDetails'))).toBeTruthy())
+    expect(details.getByTestId(id('HcpAgentDetailsMemories'))).toBeTruthy()
+    expect(details.getByTestId(id('HcpAgentDetailsRevoke'))).toBeTruthy()
+    expect(details.getByTestId(id('HcpAgentDetailsWhatItSaw'))).toBeTruthy()
+    await waitFor(() => expect(details.getByTestId(id('HcpAnswersRow'))).toBeTruthy())
+    expect(details.getByTestId(id('HcpAnswersSwitch')).props.accessibilityState).toMatchObject({ checked: false })
+
+    // "Answers on": asked first, then one directives/set, a permit for the grant's Client Operator, no accessToken.
+    fireEvent.press(details.getByTestId(id('HcpAnswersSwitch')))
+    expect(details.getByTestId(id('HcpAnswersSheet'))).toBeTruthy()
+    expect(vta.task.mock.calls.filter((c) => c[0] === HCP_DIRECTIVES_SET)).toHaveLength(0)
+    await act(async () => {
+      fireEvent.press(details.getByTestId(id('HcpAnswersConfirm')))
+    })
+    await waitFor(() => expect(vta.task.mock.calls.filter((c) => c[0] === HCP_DIRECTIVES_SET)).toHaveLength(1))
+    const directive = vta.task.mock.calls.find((c) => c[0] === HCP_DIRECTIVES_SET)![1]
+    expect(directive).toMatchObject({ effect: 'permit', operators: [OPERATOR] })
+    expect(directive).not.toHaveProperty('accessToken')
+    expect(await ports.answers?.read(CLIENT_VID, OPERATOR)).toEqual({ state: 'on' })
+    // Set: the sheet closes on its own, and the switch is on.
+    await waitFor(() => expect(details.queryByTestId(id('HcpAnswersSheet'))).toBeNull())
+    expect(details.getByTestId(id('HcpAnswersSwitch')).props.accessibilityState).toMatchObject({ checked: true })
+
+    // New memory, under "What <name> remembers", opens the new memory.
+    fireEvent.press(details.getByTestId(id('HcpAgentDetailsNewMemory')))
+    expect(detailsNav.navigate).toHaveBeenCalledWith(Screens.HcpNewMemory, { id: CLIENT_VID, name: NAME })
+    details.unmount()
 
     // 6. "I'm vegetarian": a person-declared general_preferences entry, tokenless. Its subject is not the manager DID:
     // the VTA sets the canonical one and answers it, and Keyring keeps it for the next create.
@@ -380,10 +427,28 @@ describe('the HCP V0 demo script, on Keyring', () => {
     await waitFor(() => expect(list3.getByText(told)).toBeTruthy())
     expect(list3.queryByText(en('RevokeTelling', { name: NAME }))).toBeNull()
 
-    // 10. "What "Notes helper" saw", from its card: the grant's rows newest first, the read by its purpose's label.
-    fireEvent.press(list3.getByTestId(id('HcpAgentRowWhatItSaw')))
-    expect(list3Nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: CLIENT_VID, name: NAME })
+    // The card's "What it saw" carries frame 52's short label; a tap on the card opens its details.
+    expect(list3.getByTestId(id('HcpAgentRowWhatItSaw')).props.accessibilityLabel).toBe(`What "${NAME}" saw`)
+    expect(list3.getByText('What it saw')).toBeTruthy()
+    fireEvent.press(list3.getByLabelText(`${NAME}, Rooms.AgentBadge`))
+    expect(list3Nav.navigate).toHaveBeenCalledWith(Screens.HcpAgentDetails, { connectionId: CLIENT_VID, name: NAME })
     list3.unmount()
+
+    // The details after the revoke: "Revoked", the told line, and no Revoke, New memory or "Answers on".
+    const details2Nav = navigation()
+    const details2 = show(
+      <HcpAgentDetailsScreen {...screenProps(details2Nav, { connectionId: CLIENT_VID, name: NAME })} />
+    )
+    await waitFor(() => expect(details2.getByText(told)).toBeTruthy())
+    expect(details2.getByText(en('StatusRevoked'))).toBeTruthy()
+    expect(details2.queryByTestId(id('HcpAgentDetailsRevoke'))).toBeNull()
+    expect(details2.queryByTestId(id('HcpAgentDetailsNewMemory'))).toBeNull()
+    expect(details2.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+
+    // 10. "What "Notes helper" saw", from its details: the grant's rows newest first, the read by its purpose's label.
+    fireEvent.press(details2.getByTestId(id('HcpAgentDetailsWhatItSaw')))
+    expect(details2Nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: CLIENT_VID, name: NAME })
+    details2.unmount()
     const saw = show(<HcpWhatItSawScreen {...screenProps(navigation(), { id: CLIENT_VID, name: NAME })} />)
     await waitFor(() => expect(saw.getAllByTestId(id('HcpWhatItSawRow'))).toHaveLength(4))
     const line = (key: Parameters<typeof hcpWhatItSawText>[0]['key'], ms: number, params = {}) =>

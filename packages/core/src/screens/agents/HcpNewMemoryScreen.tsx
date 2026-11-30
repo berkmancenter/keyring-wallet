@@ -6,9 +6,8 @@
  *   the session's manager DID), in the language the app is showing.
  * - Once saved, the screen goes back to where it was opened from.
  *
- * **Decided here (provisional):** the design opens New memory from the agent's details, under "What <name>
- * remembers". The HCP lane has no details screen yet, so a tap on an HCP agent's card opens this screen directly
- * (`AiAgentsScreen.tsx`). When an HCP details screen exists, it opens from there instead.
+ * As the design draws it, New memory opens from the agent's details, under "What <name> remembers"
+ * (`HcpAgentDetailsScreen.tsx`).
  *
  * Registered only when `isHcpEnabled()` (`MyAgentStack.tsx`), which is also when `ConnectedAgentsRoot` mounts the HCP
  * ports this screen's hook needs.

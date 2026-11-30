@@ -34,6 +34,7 @@ import AiAgentsScreen from '../AiAgentsScreen'
 import ConnectAgentScreen from '../ConnectAgentScreen'
 import ConnectedView from '../../../modules/connected-agents/screens/ConnectedView'
 import { formatAgentTime } from '../AgentDetailsScreen'
+import { hcpAnswersView } from '../../../modules/connected-agents/hcp/answersOn/view'
 import HcpAgentDetailsScreen from '../HcpAgentDetailsScreen'
 import HcpConnectScreen from '../HcpConnectScreen'
 import HcpNewMemoryScreen, { hcpMemoryLanguageOf } from '../HcpNewMemoryScreen'
@@ -65,8 +66,19 @@ jest.mock('../../../modules/connected-agents/ConnectedAgentsProvider', () => {
 })
 // The HCP hooks, as fakes too: the real ones need the HCP ports, which `ConnectedAgentsRoot` builds only with HCP on.
 jest.mock('../../../modules/connected-agents/hcp/hooks', () => {
-  const names = ['useHcpConnections', 'useHcpApproveFlow', 'useHcpActions', 'useHcpNoticePoll', 'useHcpWhatItSaw']
-  return Object.fromEntries(names.map((n) => [n, (...args: unknown[]) => mockHooks[n](...args)]))
+  const names = [
+    'useHcpConnections',
+    'useHcpApproveFlow',
+    'useHcpActions',
+    'useHcpNoticePoll',
+    'useHcpWhatItSaw',
+    'useHcpAnswers',
+  ]
+  const { hcpAnswersTarget } = jest.requireActual('../../../modules/connected-agents/hcp/hooks')
+  return {
+    hcpAnswersTarget,
+    ...Object.fromEntries(names.map((n) => [n, (...args: unknown[]) => mockHooks[n](...args)])),
+  }
 })
 jest.mock('../../../modules/connected-agents/revoke', () => ({
   ...jest.requireActual('../../../modules/connected-agents/revoke'),
@@ -445,15 +457,6 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
     })
 
-    it('with HCP on, a tap on an agent card opens its new memory, by its id and name', () => {
-      setAgentConnectEnabled(true)
-      setHcpEnabled(true)
-      const nav = navigation()
-      const view = show(<AiAgentsScreen {...screenProps(nav)} />)
-      fireEvent.press(view.getByText('Notes helper'))
-      expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpNewMemory, { id: HCP_CONNECTION.id, name: 'Notes helper' })
-    })
-
     it('with HCP on, "What it saw" on an agent card opens what it saw, by its id and name', () => {
       setAgentConnectEnabled(true)
       setHcpEnabled(true)
@@ -657,6 +660,16 @@ describe('the HCP routes (backlog 4 part 5)', () => {
   })
 
   describe('HcpAgentDetailsScreen (backlog 5 part 5)', () => {
+    let hcpAnswers: { change: jest.Mock }
+    beforeEach(() => {
+      hcpAnswers = {
+        change: jest.fn(async () => ({ ok: true, view: hcpAnswersView('on', 'Notes helper'), sent: true })),
+      }
+      mockHooks.useHcpAnswers = jest.fn(() => ({
+        view: hcpAnswersView('off', 'Notes helper'),
+        change: hcpAnswers.change,
+      }))
+    })
     const details = (nav = navigation(), connectionId = HCP_CONNECTION.id) =>
       show(<HcpAgentDetailsScreen {...screenProps(nav, { connectionId, name: 'Notes helper' })} />)
 
@@ -673,38 +686,60 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(mockHooks.useAgentConnections).not.toHaveBeenCalled()
     })
 
-    it('New memory opens HcpNewMemoryView, whose Save is useHcpActions().newMemory, and a save closes it', async () => {
-      hcpActions.newMemory.mockResolvedValue({ ok: true, entry: { id: 'e1' } })
-      const view = details()
-      expect(view.queryByTestId(id('HcpNewMemory'))).toBeNull()
+    it('New memory, under "What <name> remembers", opens HcpNewMemory by its id and name (frame 51)', () => {
+      const nav = navigation()
+      const view = details(nav)
       fireEvent.press(view.getByTestId(id('HcpAgentDetailsNewMemory')))
-      expect(view.getByTestId(id('HcpNewMemory'))).toBeTruthy()
+      expect(nav.navigate).toHaveBeenCalledTimes(1)
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpNewMemory, { id: HCP_CONNECTION.id, name: 'Notes helper' })
+      // nothing is saved or revoked from here
       expect(hcpActions.newMemory).not.toHaveBeenCalled()
-      fireEvent.changeText(view.getByTestId(id('HcpNewMemoryField')), 'I am vegetarian.')
-      await act(async () => {
-        fireEvent.press(view.getByTestId(id('HcpNewMemorySave')))
-      })
-      expect(hcpActions.newMemory).toHaveBeenCalledTimes(1)
-      expect(hcpActions.newMemory).toHaveBeenCalledWith({
-        text: 'I am vegetarian.',
-        language: 'en',
-        now: expect.any(Date),
-      })
-      await waitFor(() => expect(view.queryByTestId(id('HcpNewMemory'))).toBeNull())
-      // and nothing was revoked
       expect(hcpActions.revoke).not.toHaveBeenCalled()
     })
 
-    it('control: a save that fails keeps the new memory open, with its words', async () => {
-      hcpActions.newMemory.mockResolvedValue({ ok: false, unreachable: true, message: { key: 'MemoryNotSaved' } })
+    it('"What it saw" opens HcpWhatItSaw by its id and name, with the short label read aloud as the title', () => {
+      const nav = navigation()
+      const view = details(nav)
+      const saw = view.getByTestId(id('HcpAgentDetailsWhatItSaw'))
+      expect(view.getByText('What it saw')).toBeTruthy()
+      expect(saw.props.accessibilityLabel).toBe('What "Notes helper" saw')
+      fireEvent.press(saw)
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: HCP_CONNECTION.id, name: 'Notes helper' })
+    })
+
+    it('draws "Answers on" from useHcpAnswers for the grant\'s Client Operator, in the app\'s language', () => {
+      mockHooks.useHcpConnections = jest.fn(() => ({
+        connections: [{ ...HCP_CONNECTION, operator: { id: 'did:web:labs.example', name: 'Example Labs' } }],
+        loading: false,
+        refresh: jest.fn(async () => undefined),
+      }))
       const view = details()
-      fireEvent.press(view.getByTestId(id('HcpAgentDetailsNewMemory')))
-      fireEvent.changeText(view.getByTestId(id('HcpNewMemoryField')), 'I am vegetarian.')
+      expect(view.getByTestId(id('HcpAnswersRow'))).toBeTruthy()
+      expect(mockHooks.useHcpAnswers).toHaveBeenCalledWith(
+        { connectionId: HCP_CONNECTION.id, name: 'Notes helper', operatorId: 'did:web:labs.example' },
+        'en'
+      )
+    })
+
+    it('"Answers on" asks first, then turns on through useHcpAnswers().change', async () => {
+      const view = details()
+      fireEvent.press(view.getByTestId(id('HcpAnswersSwitch')))
+      expect(view.getByTestId(id('HcpAnswersSheet'))).toBeTruthy()
+      expect(hcpAnswers.change).not.toHaveBeenCalled()
       await act(async () => {
-        fireEvent.press(view.getByTestId(id('HcpNewMemorySave')))
+        fireEvent.press(view.getByTestId(id('HcpAnswersConfirm')))
       })
-      expect(view.getByTestId(id('HcpNewMemory'))).toBeTruthy()
-      expect(view.getByTestId(id('HcpNewMemoryOutcome'))).toBeTruthy()
+      expect(hcpAnswers.change).toHaveBeenCalledTimes(1)
+      expect(hcpAnswers.change).toHaveBeenCalledWith('on')
+    })
+
+    it('control: no answers view (no operator id, or still reading) draws no "Answers on" row', () => {
+      mockHooks.useHcpAnswers = jest.fn(() => ({ view: undefined, change: hcpAnswers.change }))
+      const view = details()
+      expect(view.getByTestId(id('HcpAgentDetails'))).toBeTruthy()
+      expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+      // a connection with no operator gives the hook no target
+      expect(mockHooks.useHcpAnswers).toHaveBeenCalledWith(undefined, 'en')
     })
 
     it('Revoke opens the HCP revoke sheet, whose Revoke is useHcpActions().revoke, and reads the listing again', async () => {
@@ -734,6 +769,9 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(view.getByTestId(id('HcpNoticeLine'))).toBeTruthy()
       expect(view.queryByTestId(id('HcpAgentDetailsRevoke'))).toBeNull()
       expect(view.queryByTestId(id('HcpAgentDetailsNewMemory'))).toBeNull()
+      // no directive for an ended connection, but what it saw stays reachable
+      expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+      expect(view.getByTestId(id('HcpAgentDetailsWhatItSaw'))).toBeTruthy()
     })
 
     it('control: a connection the listing does not have draws nothing, and nothing is revoked or saved', () => {

@@ -1,14 +1,15 @@
 /**
  * Agent connect, the HCP agent's details as a view (backlog 5 part 5, HCP-DET; plan §6 "HCP lane screens"): the status,
- * the revoke's status line, "What <name> remembers" with "New memory", and Revoke. A view only: nothing here reads the
- * store, revokes or saves.
+ * the revoke's status line, "What <name> remembers" with "New memory", "Answers on", "What it saw" (frame 52's label),
+ * and Revoke. A view only: nothing here reads the store, revokes or saves.
  */
-import { fireEvent, render, within } from '@testing-library/react-native'
+import { act, fireEvent, render, within } from '@testing-library/react-native'
 import React from 'react'
 
 import { BasicAppContext } from '../../../../../../__tests__/helpers/app'
 import { testIdWithKey } from '../../../../../utils/testable'
 import { HCP_CONNECTED, HCP_EXPIRED, HCP_LIST_NOW, HCP_REVOKED } from '../../../__tests__/fixtures/screenStatesHcpList'
+import { hcpAnswersView, type HcpAnswersChange } from '../../answersOn/view'
 import { hcpText } from '../../copy'
 import type { HcpConnection } from '../../types'
 import HcpAgentDetailsView from '../HcpAgentDetailsView'
@@ -20,9 +21,16 @@ const en = (key: Parameters<typeof hcpText>[0], params?: Record<string, string>)
 /** A time format the test can tell from the fixture's, so a line that skips `formatTime` shows. */
 const formatTime = (iso: string) => `at ${iso.slice(11, 16)}`
 
-const details = (connection: HcpConnection) => {
+const details = (
+  connection: HcpConnection,
+  extra: { whatItSaw?: boolean; answers?: 'off' | 'on' | 'offForGood' } = {}
+) => {
   const onNewMemory = jest.fn()
   const onRevoke = jest.fn()
+  const onWhatItSaw = jest.fn()
+  const onAnswersChange = jest.fn(
+    async (): Promise<HcpAnswersChange> => ({ ok: true, view: hcpAnswersView('on', connection.name), sent: true })
+  )
   const tree = render(
     <BasicAppContext>
       <HcpAgentDetailsView
@@ -31,10 +39,16 @@ const details = (connection: HcpConnection) => {
         formatTime={formatTime}
         onNewMemory={onNewMemory}
         onRevoke={onRevoke}
+        onWhatItSaw={extra.whatItSaw ? onWhatItSaw : undefined}
+        answers={
+          extra.answers
+            ? { view: hcpAnswersView(extra.answers, connection.name), onChange: onAnswersChange }
+            : undefined
+        }
       />
     </BasicAppContext>
   )
-  return { tree, onNewMemory, onRevoke }
+  return { tree, onNewMemory, onRevoke, onWhatItSaw, onAnswersChange }
 }
 
 describe('HcpAgentDetailsView', () => {
@@ -90,5 +104,40 @@ describe('HcpAgentDetailsView', () => {
     expect(tree.queryByTestId(id('HcpNoticeLine'))).toBeNull()
     expect(tree.queryByTestId(id('HcpAgentDetailsRevoke'))).toBeNull()
     expect(tree.queryByTestId(id('HcpAgentDetailsMemories'))).toBeNull()
+  })
+
+  it('"What it saw": frame 52\'s short label, read aloud as the screen\'s title, and a tap is onWhatItSaw', () => {
+    const { tree, onWhatItSaw, onNewMemory, onRevoke } = details(HCP_CONNECTED, { whatItSaw: true })
+    const saw = tree.getByTestId(id('HcpAgentDetailsWhatItSaw'))
+    expect(within(saw).getByText('What it saw')).toBeTruthy()
+    expect(saw.props.accessibilityLabel).toBe('What "Notes helper" saw')
+    fireEvent.press(saw)
+    expect(onWhatItSaw).toHaveBeenCalledTimes(1)
+    expect(onNewMemory).not.toHaveBeenCalled()
+    expect(onRevoke).not.toHaveBeenCalled()
+  })
+
+  it('"What it saw" stays on an ended connection; left out, it is not drawn', () => {
+    expect(details(HCP_REVOKED.told, { whatItSaw: true }).tree.getByTestId(id('HcpAgentDetailsWhatItSaw'))).toBeTruthy()
+    expect(details(HCP_EXPIRED, { whatItSaw: true }).tree.getByTestId(id('HcpAgentDetailsWhatItSaw'))).toBeTruthy()
+    expect(details(HCP_CONNECTED).tree.queryByTestId(id('HcpAgentDetailsWhatItSaw'))).toBeNull()
+  })
+
+  it('"Answers on": the row while connected, asking first, then the change through onChange', async () => {
+    const { tree, onAnswersChange } = details(HCP_CONNECTED, { answers: 'off' })
+    expect(tree.getByTestId(id('HcpAnswersRow'))).toBeTruthy()
+    fireEvent.press(tree.getByTestId(id('HcpAnswersSwitch')))
+    expect(tree.getByTestId(id('HcpAnswersSheet'))).toBeTruthy()
+    expect(onAnswersChange).not.toHaveBeenCalled()
+    await act(async () => {
+      fireEvent.press(tree.getByTestId(id('HcpAnswersConfirm')))
+    })
+    expect(onAnswersChange).toHaveBeenCalledWith('on')
+  })
+
+  it('"Answers on" is not drawn without an answers view, nor on an ended connection', () => {
+    expect(details(HCP_CONNECTED).tree.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+    expect(details(HCP_REVOKED.told, { answers: 'on' }).tree.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+    expect(details(HCP_EXPIRED, { answers: 'offForGood' }).tree.queryByTestId(id('HcpAnswersRow'))).toBeNull()
   })
 })

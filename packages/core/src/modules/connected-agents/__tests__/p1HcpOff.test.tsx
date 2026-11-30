@@ -231,6 +231,12 @@ jest.mock('@react-navigation/stack', () => {
  * `every HCP testID in testids.json is named here` goes red until it does.
  */
 const HCP_TEST_IDS: string[] = [
+  'HcpAgentDetails',
+  'HcpAgentDetailsMemories',
+  'HcpAgentDetailsNewMemory',
+  'HcpAgentDetailsRevoke',
+  'HcpAgentDetailsStatus',
+  'HcpAgentDetailsWhatItSaw',
   'HcpAgentList',
   'HcpAgentListConnect',
   'HcpAgentRow',

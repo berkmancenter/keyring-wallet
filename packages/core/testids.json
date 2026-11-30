@@ -893,6 +893,7 @@
     "HcpAgentDetailsNewMemory": ["src/modules/connected-agents/hcp/screens/HcpAgentDetailsView.tsx"],
     "HcpAgentDetailsRevoke": ["src/modules/connected-agents/hcp/screens/HcpAgentDetailsView.tsx"],
     "HcpAgentDetailsStatus": ["src/modules/connected-agents/hcp/screens/HcpAgentDetailsView.tsx"],
+    "HcpAgentDetailsWhatItSaw": ["src/modules/connected-agents/hcp/screens/HcpAgentDetailsView.tsx"],
     "HcpAgentList": ["src/modules/connected-agents/hcp/screens/HcpAgentListView.tsx"],
     "HcpAgentListConnect": ["src/modules/connected-agents/hcp/screens/HcpAgentListView.tsx"],
     "HcpAgentRow": ["src/modules/connected-agents/hcp/screens/HcpAgentListView.tsx"],
