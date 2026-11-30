@@ -1124,11 +1124,22 @@ function callsOf(file: SourceFile): { calls: Set<string>; methodCalls: Set<strin
   return { calls, methodCalls }
 }
 
-/** A relative module specifier, resolved to a file of the tree the way `importedFiles` does. */
+/**
+ * The file of the tree a module path lands on, tried the way `importedFiles` does, and first, for a path written with
+ * a `.js` or `.jsx` extension (`'../revoke.js'`), the TypeScript source it names, as `tsc` maps one: `.js` to `.ts`
+ * or `.tsx`, `.jsx` to `.tsx`.
+ */
+function fileAt(base: string, byPath: Map<string, SourceFile>): SourceFile | undefined {
+  const path = resolve(base)
+  const js = /\.jsx?$/.exec(path)
+  const mapped = js ? (js[0] === '.js' ? ['.ts', '.tsx'] : ['.tsx']).map((ext) => path.slice(0, js.index) + ext) : []
+  return [...mapped, ...EXTENSIONS.map((ext) => path + ext)].map((p) => byPath.get(p)).find((f) => f !== undefined)
+}
+
+/** A relative module specifier, resolved to a file of the tree ({@link fileAt}). */
 function resolveSpecifier(from: SourceFile, spec: string, byPath: Map<string, SourceFile>): SourceFile | undefined {
   if (!spec.startsWith('.')) return undefined
-  const base = resolve(dirname(from.path), spec)
-  return EXTENSIONS.map((ext) => byPath.get(base + ext)).find((f) => f !== undefined)
+  return fileAt(resolve(dirname(from.path), spec), byPath)
 }
 
 type Binding = { file: SourceFile; name: string; spec: string }
@@ -1246,71 +1257,6 @@ function exportedNames(file: SourceFile, byPath: Map<string, SourceFile>, seen: 
   return names
 }
 
-/**
- * How a file reaches a module other than by an `import` declaration (read by {@link relativeImports}): a named
- * re-export (`export { a as b } from './x'`, carrying `name`), a star or namespace re-export (`export * from './x'`,
- * `export * as ns from './x'`), or an import at run time (`import('./x')`, `require('./x')`, `import x = require('./x')`).
- * Those last carry no `name`: the whole module is reached. `spec` is undefined when the path is computed, and `file`
- * is when the path is not relative or not in the tree (a package's, read as an import of one is: not at all).
- */
-type Reach = {
-  how: 're-exports' | 'imports at run time'
-  spec?: string
-  file?: SourceFile
-  name?: string
-  local?: string
-}
-
-function otherReaches(file: SourceFile, byPath: Map<string, SourceFile>): Reach[] {
-  const found: Reach[] = []
-  const source = parse(file)
-  for (const statement of source.statements) {
-    if (!ts.isExportDeclaration(statement) || statement.isTypeOnly) continue
-    if (!statement.moduleSpecifier || !ts.isStringLiteral(statement.moduleSpecifier)) continue
-    const spec = statement.moduleSpecifier.text
-    const target = resolveSpecifier(file, spec, byPath)
-    const clause = statement.exportClause
-    if (clause && ts.isNamedExports(clause)) {
-      for (const element of clause.elements)
-        if (!element.isTypeOnly)
-          found.push({
-            how: 're-exports',
-            spec,
-            file: target,
-            name: (element.propertyName ?? element.name).text,
-            local: element.name.text,
-          })
-    } else found.push({ how: 're-exports', spec, file: target, local: clause ? clause.name.text : '*' })
-  }
-  const visit = (node: ts.Node): void => {
-    let arg: ts.Expression | undefined
-    let runTime = false
-    if (ts.isCallExpression(node)) {
-      const callee = node.expression
-      if (callee.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(callee) && callee.text === 'require')) {
-        runTime = true
-        arg = node.arguments[0]
-      }
-    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
-      if (!node.isTypeOnly) {
-        runTime = true
-        arg = node.moduleReference.expression
-      }
-    }
-    if (runTime) {
-      const spec = arg && (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg)) ? arg.text : undefined
-      found.push({
-        how: 'imports at run time',
-        spec,
-        file: spec === undefined ? undefined : resolveSpecifier(file, spec, byPath),
-      })
-    }
-    ts.forEachChild(node, visit)
-  }
-  visit(source)
-  return found
-}
-
 /** The VTA client and its ports: where a method name means one thing, the call that reaches the VTA. */
 const VTA_LAYER = (path: string) =>
   path.includes(`${join('trust-tasks', 'module')}${sep}`) || path.endsWith(join('connected-agents', 'services.ts'))
@@ -1410,9 +1356,6 @@ export type ModuleMap = {
 export const NO_MODULE_MAP: ModuleMap = { roots: [], packages: [], projects: [] }
 
 type Followed = { form: 'a package specifier' | 'a path alias'; file?: SourceFile; cannotFollow: boolean }
-
-const fileAt = (base: string, byPath: Map<string, SourceFile>) =>
-  EXTENSIONS.map((ext) => byPath.get(resolve(base) + ext)).find((f) => f !== undefined)
 
 /** `spec` against a `paths` pattern with at most one `*`: what the `*` stands for, or undefined when it does not match. */
 function aliasMatch(pattern: string, spec: string): string | undefined {
