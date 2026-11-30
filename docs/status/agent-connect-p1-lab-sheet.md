@@ -507,7 +507,7 @@ Common to all six:
 - **Merged for the HCP lane:** #1091 (C0), #1093 (C2, C3, C6), #1125 (the revoke notice by our grant), #1105 (C4,
   "What my agent saw"), #1106 (C5, "Answers on"), #1107 (Off is final on an HCP agent), #1108 (C10, the access-token
   seam only), #1170 (C7). #1130 (aligning track C with VTI's `hcp.md`) is open.
-- **Open questions that block parts:** §11 Q9 (C10), Q10 and Q11 (C12).
+- **Open questions that block parts:** §11 Q9 (C10) and Q11 (C12). §11 Q10 (C12) is decided by Brendan on 2026-11-30 (option A), as his side reports, with his confirmation with VTI pending; what C12 then builds is open (§11 Q13).
 
 | Row | Claim (§7.17, §7.29) | Evidence to record | Missing | Status |
 |---|---|---|---|---|
@@ -628,5 +628,6 @@ live action by us before that.
 9. **Upstream, by design not blocking:** layer 2 of the identity sheet for another party's agent waits on VTI-Q38
    (L10 runs on the fallback); mention enforcement is VTI's (§10 item 3).
 10. **The release gate:** the fr and pt-br readers (L18).
-11. **HCP rows:** C11, C12, C13, D5, the plugin's B5 and B7 to B9 (no pull requests), VTI's V1, and §11 Q9 to Q11. Under
+11. **HCP rows:** C11, C12, C13, D5, the plugin's B5 and B7 to B9 (no pull requests), VTI's V1, and §11 Q9, Q11 and Q13 (Q10 is decided as Brendan's side
+    reports, its confirmation with VTI pending). Under
     §7.29's fallback, P1's exit can stand on its own rows with the flags off.
