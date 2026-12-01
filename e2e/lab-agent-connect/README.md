@@ -365,7 +365,9 @@ runs the VTC that hosts the lab's rooms, so one stack serves HCP (the VTA with `
 - **The stack.** `stack.mjs up` starts a third quick tunnel and, after the VTA and the seed, creates the VTC's context
   `vtc` at the VTA, starts the VTC (compose profile `rooms`, its own network namespace, so `manage` restarting the VTA
   does not take it down), gives the VTC's setup `did:key` a one-hour hand-off grant on that context, and waits for the
-  VTC at its tunnel host. The lab admin is the community's administrator (single-admin mode). `hcp.env` gains
+  VTC at its tunnel host. `vtc setup` makes the VTC's own first administrator; the entrypoint then adds the lab admin
+  as an administrator offline, and vtc 0.37 holds that write until every administrator acknowledges it (VTI-VTC-023),
+  so the lab admin is not yet an administrator (the room setup acknowledges it). `hcp.env` gains
   `HCP_VTC_DID` and `HCP_VTC_URL`; the pin check and the running-image check cover the VTC; port `hcp.ports.vtc`.
 - **Not yet:** the room itself. The P1 run (`tsp-reference/ref-25-agent-pairing/p1-exit`) needs one `open` room, the
   owner's persona and a second member (its `p1-room.json`); making them on this stack is the room setup, the next step.

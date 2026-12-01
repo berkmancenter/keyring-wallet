@@ -2,7 +2,8 @@
 # The rooms part of the HCP phase's stack (LAB_HCP_ROOMS=1; hcp/compose.yml, profile `rooms`): the VTC, the host of
 # the lab's rooms. First boot: phase 1 (`vtc setup --setup-key-out` mints a setup did:key, which stack.mjs grants a
 # one-time hand-off at the VTA), then phase 2 (`vtc setup --from`, retried until that grant exists), CORS for the
-# phone, and the lab admin as the community's administrator. Later boots: serve. DEV ONLY: plaintext secrets.
+# phone, and the lab admin added as an administrator (an offline write vtc 0.37 holds until the VTC's first
+# administrator acknowledges it, VTI-VTC-023). Later boots: serve. DEV ONLY: plaintext secrets.
 #
 # Adapted from openvti-starter's vtc-entrypoint.sh (MODE=tunnel only). Two differences: the VTC is on the compose
 # network, not in the VTA's network namespace (stack.mjs manage restarts the VTA, which would take a shared namespace
@@ -56,7 +57,8 @@ TOML
   # `vtc setup` writes `[cors]` with `allowed_origins = []`; fill that line in (a second [cors] table would not parse).
   sed -i "s|^allowed_origins = \[\]\$|allowed_origins = [$CORS]|" "$CONFIG"
   grep -q '^allowed_origins = \["' "$CONFIG" || { echo "could not set [cors] allowed_origins in $CONFIG" >&2; exit 1; }
-  # Offline ACL write (the daemon is not running yet): the lab admin administers the community and its rooms.
+  # Offline ACL write (the daemon is not running yet): the lab admin, to administer the community and its rooms once
+  # the first administrator (setup's) acknowledges it (VTI-VTC-023; the daemon logs it as waiting).
   vtc --config "$CONFIG" acl add --did "$ADMIN_DID" --role admin --label lab-admin
   printf '%s' "$PUBLIC_URL" > "$MARKER"
 fi
