@@ -1139,7 +1139,7 @@ Wireframes are in [`agent-connect-plan/mockups/`](./agent-connect-plan/mockups/)
 **Builds and OTA updates that reached testers.** Agent connect is in each behind its Developer switches, off by default ([`2026-12-01-al-20.md`](./agent-connect-plan/2026-12-01-al-20.md)).
 
 - **2026-12-01, store build 283:** `release/257` at `4a38728d6`, one commit (the release notes) on `fc6cfd734`, the squash of #1337; tag `staging-v0.2.0-283`. Built by run 46723786070. iOS went to TestFlight (the internal group; the external group was submitted for Beta App Review). Android was promoted from internal testing to open testing (`beta`) by run 46734193442.
-- **OTA 283.1, on build 283:** the agent connect scanner fix. Pending publish.
+- **2026-12-01, OTA 283.1 on build 283:** the agent connect scanner fix, #1353 (squash `0eaa5b900`), cherry-picked onto `release/257` as branch `hotfix/283-ota-1` at `cc3e66d9d`. Dry run 46757618005. Published by run 46759594595, after its `ota-approval` gate was approved, to the production channel on both platforms and widened to `ring2` (iOS bundle `01a233c6-6891-7a94-947f-6ed26d2a7cf8`, Android bundle `01a233c0-7372-7e6e-a6d1-a36661d6e575`); see [`2026-12-01-al-22.md`](./agent-connect-plan/2026-12-01-al-22.md).
 
 **Lanes and owners.** By the work split Alberto and Brendan agreed, dated 2026-11-30 ([`2026-11-30-al-7.md`](./agent-connect-plan/2026-11-30-al-7.md)), with two changes both agreed on 2026-12-01 ([`2026-12-01-al-3.md`](./agent-connect-plan/2026-12-01-al-3.md)). This table governs who owns each step: a step's own "Owner" line below, and the owner the ledger (`docs/status/agent-connect-ledger.md`) records, name earlier arrangements.
 
