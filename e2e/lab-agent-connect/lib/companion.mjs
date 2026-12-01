@@ -67,7 +67,7 @@ const short = (sha) => (sha ? `\`${String(sha).slice(0, 9)}\`` : "(not given)");
 export function pairingLine(pair) {
   if (!pair) return "not run in this run";
   if (pair.outcome === "paired")
-    return `paired: the agent signs in as \`${pair.agentDid}\`; ${pair.numberAsked ? `the phone asked for the number and the terminal's \`${pair.numberTyped}\` was typed` : "the phone asked for no number (the P0 fallback: no VTA serves `auth/oob`)"}; Approve answered with ${pair.fingerprintTouches} fingerprint touch(es)`;
+    return `paired: the agent signs in as \`${pair.agentDid}\`; ${pair.numberAsked ? `the phone asked for the number and the terminal's \`${pair.numberTyped}\` was typed` : "the phone asked for no number (the P0 fallback: no VTA serves `auth/oob`)"}; Approve answered with ${pair.fingerprintTouches} fingerprint touch(es)${pair.granterDid ? `; the granter \`${pair.granterDid}\` declared by hand (\`pair --granter-did\`, a declared lab deviation, D51)` : ""}`;
   if (pair.outcome === "waits") return `${LAB_WAITS_PREFIX}${pair.why ? ` (${pair.why.replace(/^waits on the local lab community:?\s*/, "")})` : ""}`;
   return `failed: ${pair.error ?? "no result"}`;
 }

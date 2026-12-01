@@ -30,6 +30,7 @@ import { homedir, platform } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { chatSteps } from "./lib/chat.mjs";
 import { configProblems, resolveSettings } from "./lib/config.mjs";
 import { emulatorProblems, farmProblems, publicUrlProblems } from "./lib/guards.mjs";
 import { HCP_DRY_CONTEXT, apkPackageProblems, appIdProblems, hcpConfigProblems, hcpPinProblems, hcpPlan, resolveHcp } from "./lib/hcp.mjs";
@@ -75,8 +76,11 @@ const sdk =
   (platform() === "linux" ? join(homedir(), "Android", "Sdk") : join(homedir(), "Library", "Android", "sdk"));
 process.env.PATH = [join(sdk, "platform-tools"), process.env.PATH].filter(Boolean).join(delimiter);
 
-/** The leg's own steps: the pairing, the P1 hook (off until LAB_COMMUNITY is set), the walk and its run companion. */
-const leg = [...pairSteps(s, repo), ...p1Steps(s, repo), ...walkSteps(s, repo)];
+/**
+ * The leg's own steps: the pairing, the chat row (a known gap until LAB_CHAT=1 and Keyring's introduction sender), the
+ * P1 hook (off until LAB_COMMUNITY is set), the walk and its run companion.
+ */
+const leg = [...pairSteps(s, repo), ...chatSteps(s), ...p1Steps(s, repo), ...walkSteps(s, repo)];
 
 const plan = h ? hcpPlan(s, h, repo) : planRun(s, repo, leg);
 const labDryContext = h ? { ...dryContext(s), ...HCP_DRY_CONTEXT } : dryContext(s);

@@ -58,6 +58,17 @@ export function resultLine(tag, out) {
   return JSON.parse(lines[lines.length - 1].slice(tag.length + 1));
 }
 
+/**
+ * Where the pair driver finds the agent's granter, to declare at `pair --granter-did` (plan D51; chat.mjs): LAB_GRANTER_DID
+ * when set; else, on the local target, the lab VTA's administrator seed and loopback URL, to read the phone's
+ * administrator DID from `acl/list`. A farm target has no seed here, so it declares one only when LAB_GRANTER_DID is set.
+ */
+export function granterEnv(s, ctx) {
+  if (s.pairing?.granterDid) return { GRANTER_DID: s.pairing.granterDid };
+  if (s.target?.kind === "farm" || !ctx.adminSeedFile || !ctx.vtaBaseUrl) return {};
+  return { ADMIN_SEED_FILE: ctx.adminSeedFile, VTA_BASE_URL: ctx.vtaBaseUrl };
+}
+
 /** The pairing's steps. */
 export function pairSteps(s, repo) {
   const e2e = join(repo, "e2e");
@@ -123,6 +134,7 @@ export function pairSteps(s, repo) {
               PAIR_HOME: join(ctx.runDir, "plugin-home"),
               FINGER: String(s.emulator.fingerprint),
               AGENT_NAME: s.pairing.agentName,
+              ...granterEnv(s, ctx),
             },
             allowExit: [3],
             timeoutMin: 20,
