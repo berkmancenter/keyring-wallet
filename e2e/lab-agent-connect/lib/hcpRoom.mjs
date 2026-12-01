@@ -74,12 +74,16 @@ export function vtcRoomsEntry(vtcDid, context = "vtc") {
   };
 }
 
-/** The second member's client at the VTA: role application (its ceiling has room-present), acting in room-member only. */
+/**
+ * The second member's client at the VTA: role admin, acting in room-member only. From VTI 5175314c (#2950)
+ * rooms/keys/act refuses any narrower role as a delegate ("a delegate presents under its own identifier"): only an admin
+ * entry is the member's own client. The contexts scope keeps it out of every other context.
+ */
 export function memberClientEntry(subject, context = ROOM_CONTEXTS.member) {
   if (!DID_KEY.test(String(subject ?? ""))) throw new Error(`the second member's client is not an Ed25519 did:key: ${subject}`);
   return {
     subject,
-    role: "application",
+    role: "admin",
     act: { scope: "contexts", contexts: [context] },
     keys: { scope: "all" },
     capabilities: { scope: "ceiling" },
