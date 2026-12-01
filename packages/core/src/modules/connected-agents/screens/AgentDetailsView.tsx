@@ -57,8 +57,10 @@ export interface AgentDetailsViewProps {
   /** "Revoke": left out until step 7.10 wires the revoke sheet (#1060 P-f). */
   onRevoke?: () => void
   /**
-   * "Your memories" (step 7.16; canvas frame 57): a row at the end of the memories group that opens the memories list.
-   * P1 (plan §7.0): the caller gives it only when `isAgentRoomsEnabled()`. Left out, the group is as before.
+   * "Your memories" (step 7.16; canvas frame 57): a group of its own right after the memories group, one row with the
+   * helper "All the memories on your VTA, for every agent." under its label, that opens the memories list. Not inside
+   * the memories group, so it does not read as this agent's list (plan §6; Keyring's room-copy brief, item 2).
+   * P1 (plan §7.0): the caller gives it only when `isAgentRoomsEnabled()`. Left out, the details are as before.
    */
   onOpenMemories?: () => void
   // P1 (step 7.14; canvas frame 16). The caller gives each only when `isAgentRoomsEnabled()`; with all four left out,
@@ -107,6 +109,7 @@ const styles = StyleSheet.create({
   },
   warnText: { flex: 1, fontFamily: 'SourceSans3-Regular', fontSize: 15, lineHeight: 20, color: AGENT_COLORS.warnText },
   link: { fontFamily: 'SourceSans3-Bold', fontSize: 17, color: AGENT_COLORS.primary },
+  entryText: { flex: 1, gap: 2 },
   two: { flexDirection: 'row', gap: 10 },
   half: { flex: 1 },
 })
@@ -322,20 +325,27 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
             <ThemedText style={styles.factText}>{t('ConnectedAgents.CanUseEveryRoomAs', { persona })}</ThemedText>
           </View>
         ) : null}
-        {onOpenMemories ? (
+      </View>
+
+      {onOpenMemories ? (
+        <View style={styles.group}>
           <TouchableOpacity
-            style={[styles.fact, styles.rule]}
+            style={styles.fact}
             onPress={onOpenMemories}
             accessibilityRole="button"
             accessibilityLabel={t('ConnectedAgents.MemoriesTitle')}
+            accessibilityHint={t('ConnectedAgents.MemoriesEntryHelper')}
             testID={testIdWithKey('AgentDetailsYourMemories')}
           >
             <Icon name="layers-outline" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
-            <ThemedText style={[styles.factText, styles.link]}>{t('ConnectedAgents.MemoriesTitle')}</ThemedText>
+            <View style={styles.entryText}>
+              <ThemedText style={[styles.line, styles.link]}>{t('ConnectedAgents.MemoriesTitle')}</ThemedText>
+              <ThemedText style={styles.small}>{t('ConnectedAgents.MemoriesEntryHelper')}</ThemedText>
+            </View>
             <Icon name="chevron-right" size={22} color="#8E8E93" accessibilityElementsHidden />
           </TouchableOpacity>
-        ) : null}
-      </View>
+        </View>
+      ) : null}
 
       <View style={styles.two}>
         {actions.includes('extend') && !actionLines.extend ? (
