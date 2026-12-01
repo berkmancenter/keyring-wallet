@@ -61,6 +61,13 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   CheckAgain: "#1173's review: reads the personas again; a failed local read may well work the next time",
   WhatItSawNotTold:
     'WO-24 (7.29 C4, #1171): What it saw, a revoke notice not shown delivered (HCP 6.2.3, data.outcome abandoned)',
+  // Alberto's first live run (build 283, 12-01): approved wording; §6 quotes it in the plan and canvas change that follows.
+  MentionAs: 'run 1 F7 (approved 12-01): where and why to mention it; §6 still quotes "Mention it as @<handle>."',
+  KeepConnectedHelper: 'run 1 F8 (approved 12-01): what "Keep it connected" changes, under its button',
+  ChangeMemoriesHelper: 'run 1 F10 (approved 12-01): what "Change memories" does, under its label',
+  RevokedOutcome: 'run 1 F11 (approved 12-01): what revoking did, on the details once revoked',
+  MemoryCount_zero: 'run 1 F9 (approved 12-01): an empty memory reads "Empty", not "0 items"',
+  MemoryCountNoDate_zero: 'run 1 F9 (approved 12-01): as above, with no last change',
 }
 
 /**

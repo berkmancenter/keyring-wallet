@@ -3,7 +3,7 @@
  * agent details"; canvas frames 6, 6b, 11 in its no-room form and 11d). Views only: the routes and hooks are wired in a
  * later PR, and nothing here is reachable.
  */
-import { fireEvent, render } from '@testing-library/react-native'
+import { fireEvent, render, within } from '@testing-library/react-native'
 import React from 'react'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
@@ -168,7 +168,10 @@ describe('AgentDetailsView', () => {
     expect(tree.getByText('Rooms.AgentBadge')).toBeTruthy()
     expect(tree.getByText('ConnectedAgents.BelongsTo')).toBeTruthy()
     expect(tree.getByText('ConnectedAgents.ConnectedUntil')).toBeTruthy()
-    expect(tree.getByText('ConnectedAgents.Memories')).toBeTruthy()
+    // Each memory has its own row, so the group does not name them a second time (run 1, F9).
+    expect(tree.queryByText('ConnectedAgents.Memories')).toBeNull()
+    expect(tree.queryByText('ConnectedAgents.NoMemory')).toBeNull()
+    expect(tree.getByText('Education')).toBeTruthy()
     expect(tree.getByText('ConnectedAgents.CanUseMemory')).toBeTruthy()
     expect(tree.getByText('ConnectedAgents.VtaKeepsItToThese')).toBeTruthy()
     // P0 has no rooms and the P1 lines wait for step 7.14.
@@ -206,6 +209,35 @@ describe('AgentDetailsView', () => {
     expect(tree.getAllByText('ConnectedAgents.MemoryCountNoDate')).toHaveLength(1)
     // Control: the one with a date keeps the dated words.
     expect(tree.getAllByText('ConnectedAgents.MemoryCount')).toHaveLength(1)
+  })
+
+  it('says what "Change memories" does, under its label', () => {
+    const { tree } = details()
+    const rowEl = tree.getByTestId(id('AgentDetailsChangeMemories'))
+    expect(within(rowEl).getByText('ConnectedAgents.ChangeMemoriesHelper')).toBeTruthy()
+    expect(rowEl.props.accessibilityHint).toBe('ConnectedAgents.ChangeMemoriesHelper')
+  })
+
+  it('says when a temporary agent disconnects, under "Keep it connected", and only with that button', () => {
+    const { tree } = details({ onKeepConnected: jest.fn() })
+    expect(tree.getByTestId(id('AgentDetailsKeepConnected'))).toBeTruthy()
+    expect(tree.getByTestId(id('AgentDetailsKeepConnectedHelper'))).toHaveTextContent(
+      'ConnectedAgents.KeepConnectedHelper'
+    )
+    // Control: no button (not passed), no line; nor for an agent kept connected, which has no end time.
+    expect(details().tree.queryByTestId(id('AgentDetailsKeepConnectedHelper'))).toBeNull()
+    const kept = details({
+      onKeepConnected: jest.fn(),
+      agent: agent({ status: 'connected', temporary: false, until: undefined }),
+    }).tree
+    expect(kept.queryByTestId(id('AgentDetailsKeepConnectedHelper'))).toBeNull()
+  })
+
+  it('says what revoking did once the agent is revoked, and not before', () => {
+    const revoked = details({ agent: agent({ status: 'revoked', until: undefined }) }).tree
+    expect(revoked.getByTestId(id('AgentDetailsRevokedOutcome'))).toHaveTextContent('ConnectedAgents.RevokedOutcome')
+    // Control: a connected agent has no such line.
+    expect(details().tree.queryByTestId(id('AgentDetailsRevokedOutcome'))).toBeNull()
   })
 
   it('says "No memory." for an agent with none', () => {
