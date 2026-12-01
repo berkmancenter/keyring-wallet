@@ -10,12 +10,14 @@
 import { useNavigation } from '@react-navigation/native'
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import React from 'react'
+import { Alert, Platform } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { requestBiometricConfirmationUI } from '../../../contexts/biometric-confirmation'
 import { setAgentConnectEnabled } from '../../../modules/connected-agents/agentConnectFlag'
 import { setAgentRoomsEnabled } from '../../../modules/connected-agents/agentRoomsFlag'
 import { revokeAgentConnection } from '../../../modules/connected-agents/revoke'
+import { confirmOwner } from '../../../modules/trust-tasks/module/ownerConfirm'
 import ListContacts from '../../../modules/vrc/screens/ListContacts'
 import MyAgentStack from '../../../navigators/MyAgentStack'
 import { Screens, Stacks } from '../../../types/navigators'
@@ -58,6 +60,11 @@ let mockChatService: object | undefined
 jest.mock('../../../modules/connected-agents/chat/useAgentChat', () => ({
   ...jest.requireActual('../../../modules/connected-agents/chat/useAgentChat'),
   useAgentChatService: () => mockChatService,
+}))
+// The owner's confirmation (`confirmOwner`): what the four agent-connect confirms ask. The app's older sheet is mocked
+// too, as one that would confirm, so that a container going back to it is caught: it must never be asked here.
+jest.mock('../../../modules/trust-tasks/module/ownerConfirm', () => ({
+  confirmOwner: jest.fn(async () => ({ ok: true })),
 }))
 jest.mock('../../../contexts/biometric-confirmation', () => ({
   requestBiometricConfirmationUI: jest.fn(async () => ({ status: 'confirmed', timestamp: '' })),
@@ -193,7 +200,8 @@ beforeEach(() => {
   mockHooks.useKeepConnectedOffered = jest.fn(() => false)
   // With the rooms switch on, the details also mount "Answers other people" (7.14), which reads this hook.
   mockHooks.useAnswersOthers = jest.fn(() => ({ value: false, offered: false, pending: false, set: jest.fn() }))
-  // A queued answer one test leaves unconsumed must not reach the next: every test starts from a confirmed biometric.
+  // A queued answer one test leaves unconsumed must not reach the next: every test starts from a confirmed owner.
+  ;(confirmOwner as jest.Mock).mockReset().mockImplementation(async () => ({ ok: true }))
   ;(requestBiometricConfirmationUI as jest.Mock)
     .mockReset()
     .mockImplementation(async () => ({ status: 'confirmed', timestamp: '' }))
@@ -352,9 +360,9 @@ describe('AgentDetailsScreen', () => {
     })
   })
 
-  // Keep it connected (step 7.28, canvas 5c): the press opens KeepConnectedSheet; its "Keep connected" takes the one
-  // biometric (the containers' confirm), and only then is the act run.
-  const ask = () => requestBiometricConfirmationUI as jest.Mock
+  // Keep it connected (step 7.28, canvas 5c): the press opens KeepConnectedSheet; its "Keep connected" takes the
+  // owner's confirmation once (the containers' confirm), and only then is the act run.
+  const ask = () => confirmOwner as jest.Mock
   const keepFrom = async (view: ReturnType<typeof render>, opener: string) => {
     await act(async () => {
       fireEvent.press(view.getByTestId(id(opener)))
@@ -364,7 +372,7 @@ describe('AgentDetailsScreen', () => {
     })
   }
 
-  it('Keep it connected opens the sheet, and acting waits for its Keep connected and the one biometric', async () => {
+  it("Keep it connected opens the sheet, and acting waits for its Keep connected and the owner's one confirmation", async () => {
     mockHooks.useKeepConnectedOffered = jest.fn(() => true)
     agentActions.keepConnected = jest.fn(async () => ({ ok: true as const }))
     ask().mockClear()
@@ -380,11 +388,8 @@ describe('AgentDetailsScreen', () => {
       fireEvent.press(view.getByTestId(id('KeepConnectedSheetConfirm')))
     })
     expect(ask()).toHaveBeenCalledTimes(1)
-    expect(ask().mock.calls[0][4]).toEqual({
-      // The sheet's own words, by key (this suite's translator answers keys), as Extend repeats Approve's.
-      title: 'ConnectedAgents.KeepConnectedTitle',
-      description: 'ConnectedAgents.KeepConnectedBody',
-    })
+    // The phone's prompt carries the sheet's own title, by key (this suite's translator answers keys).
+    expect(ask().mock.calls[0]).toEqual(['ConnectedAgents.KeepConnectedTitle'])
     await waitFor(() => expect(agentActions.keepConnected).toHaveBeenCalledTimes(1))
     expect(agentActions.keepConnected).toHaveBeenCalledWith('did:key:agent-1')
     // Kept: the sheet closes, and no line is drawn.
@@ -392,7 +397,7 @@ describe('AgentDetailsScreen', () => {
     expect(view.queryByTestId(id('AgentDetailsKeepConnectedLine'))).toBeNull()
   })
 
-  it('CONTROL: Not now sends nothing and asks nothing, and a declined biometric leaves the sheet open, unsent', async () => {
+  it('CONTROL: Not now sends nothing and asks nothing, and a cancelled confirmation leaves the sheet open, unsent', async () => {
     mockHooks.useKeepConnectedOffered = jest.fn(() => true)
     agentActions.keepConnected = jest.fn(async () => ({ ok: true as const }))
     ask().mockClear()
@@ -405,7 +410,7 @@ describe('AgentDetailsScreen', () => {
     })
     expect(view.queryByTestId(id('KeepConnectedSheet'))).toBeNull()
     expect(ask()).not.toHaveBeenCalled()
-    ask().mockResolvedValueOnce({ status: 'cancelled', timestamp: '' })
+    ask().mockResolvedValueOnce({ ok: false, reason: 'cancelled' })
     await keepFrom(view, 'AgentDetailsKeepConnected')
     expect(ask()).toHaveBeenCalledTimes(1)
     expect(view.getByTestId(id('KeepConnectedSheet'))).toBeTruthy()
@@ -467,7 +472,7 @@ describe('AgentDetailsScreen', () => {
     expect(view.getByTestId(id('RevokeAgentSheet'))).toBeTruthy()
   })
 
-  it('Extend asks through Approve and the biometric before actions.extend', async () => {
+  it("Extend asks through Approve and the owner's confirmation before actions.extend", async () => {
     const view = details()
     fireEvent.press(view.getByTestId(id('AgentDetailsExtend')))
     expect(view.getByTestId(id('ConnectApprove'))).toBeTruthy()
@@ -609,12 +614,12 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     expect(nav.replace).toHaveBeenCalledWith(Screens.AgentDetails, { agentId: 'did:key:agent-1', name: 'Notes helper' })
   })
 
-  it("Connected's Keep it connected opens the sheet; Keep connected takes one biometric, then the act; CONTROL: Not now sends nothing", async () => {
+  it("Connected's Keep it connected opens the sheet; Keep connected takes one confirmation, then the act; CONTROL: Not now sends nothing", async () => {
     pairingIn({
       phase: 'confirmed',
       agent: { name: 'Notes helper', agentDid: 'did:key:agent-1', expiresAt: new Date(NOW + 3_600_000).toISOString() },
     })
-    const ask = requestBiometricConfirmationUI as jest.Mock
+    const ask = confirmOwner as jest.Mock
     mockHooks.useKeepConnectedOffered = jest.fn(() => true)
     agentActions.keepConnected = jest.fn(async () => ({ ok: true as const }))
     ask.mockClear()
@@ -634,10 +639,7 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
       fireEvent.press(view.getByTestId(id('KeepConnectedSheetConfirm')))
     })
     expect(ask).toHaveBeenCalledTimes(1)
-    expect(ask.mock.calls[0][4]).toEqual({
-      title: 'ConnectedAgents.KeepConnectedTitle',
-      description: 'ConnectedAgents.KeepConnectedBody',
-    })
+    expect(ask.mock.calls[0]).toEqual(['ConnectedAgents.KeepConnectedTitle'])
     await waitFor(() => expect(agentActions.keepConnected).toHaveBeenCalledTimes(1))
   })
 
@@ -690,7 +692,7 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     expect(pairing.scan).not.toHaveBeenCalled()
   })
 
-  it("Approve runs only after the biometric passed, and the form's choice carries the persona", async () => {
+  it("Approve runs only after the owner's confirmation passed, and the form's choice carries the persona", async () => {
     const pairing = pairingIn({ phase: 'awaitingApproval', ...pending })
     const view = connect()
     await act(async () => {
@@ -844,6 +846,169 @@ describe('ListContacts with the agents', () => {
     const view = show(<ListContacts />)
     expect(view.queryByTestId(id('AgentContactCard'))).toBeNull()
     expect(mockHooks.useAgentContacts).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * The four acts that give an agent something (Approve, Extend, Keep it connected, widening its memories) each wait
+ * for the owner's confirmation on the phone (`confirmOwner`, plan §3.2 step 6), and nothing else stands in for it.
+ * Each act, each answer: only `{ ok: true }` lets the act run.
+ */
+describe("the owner's confirmation gates each act that gives an agent something", () => {
+  const ask = () => confirmOwner as jest.Mock
+  const press = async (view: ReturnType<typeof render>, testId: string) => {
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id(testId)))
+    })
+  }
+  const awaitingApproval = {
+    phase: 'awaitingApproval',
+    choice: {
+      name: 'Notes helper',
+      ownerPersonaDid: 'did:web:brook',
+      memoryContexts: ['keyring-memory-a'],
+      purposes: ['personalisation'],
+    },
+    link: { kind: 'fallback', agentDid: 'did:key:t', requestId: 'req-1', exp: 0 },
+    vtaDid: 'did:web:vta',
+    requestId: 'req-1',
+    deadline: NOW + 60_000,
+  }
+  const detailsScreen = () =>
+    show(<AgentDetailsScreen {...screenProps(navigation(), { agentId: 'did:key:agent-1', name: 'Notes helper' })} />)
+
+  /** Each act: how its confirm is reached, the words its prompt carries, and the call that must wait for it. */
+  const ACTS: {
+    act: string
+    reason: string
+    run: () => Promise<{ sent: jest.Mock }>
+  }[] = [
+    {
+      act: 'Approve',
+      reason: 'ConnectedAgents.ApproveTitle',
+      run: async () => {
+        const approve = jest.fn(async () => awaitingApproval)
+        mockHooks.useAgentPairing = jest.fn(() => ({
+          state: awaitingApproval,
+          start: jest.fn(),
+          scan: jest.fn(),
+          enterNumber: jest.fn(),
+          approve,
+          cancel: jest.fn(async () => awaitingApproval),
+        }))
+        const view = show(<ConnectAgentScreen {...screenProps(navigation())} />)
+        await press(view, 'ConnectApproveButton')
+        return { sent: approve }
+      },
+    },
+    {
+      act: 'Extend',
+      reason: 'ConnectedAgents.ApproveTitle',
+      run: async () => {
+        const view = detailsScreen()
+        await press(view, 'AgentDetailsExtend')
+        await press(view, 'ConnectApproveButton')
+        return { sent: agentActions.extend }
+      },
+    },
+    {
+      act: 'Keep it connected',
+      reason: 'ConnectedAgents.KeepConnectedTitle',
+      run: async () => {
+        mockHooks.useKeepConnectedOffered = jest.fn(() => true)
+        const view = detailsScreen()
+        await press(view, 'AgentDetailsKeepConnected')
+        await press(view, 'KeepConnectedSheetConfirm')
+        return { sent: agentActions.keepConnected }
+      },
+    },
+    {
+      act: 'widening its memories',
+      reason: 'ConnectedAgents.ChangeMemories',
+      run: async () => {
+        // "Health" is not among the agent's memories, so choosing it is a widening.
+        mockHooks.useMemories = jest.fn(() => ({
+          memories: [
+            { id: 'keyring-memory-a', name: 'Work', containsOthers: false },
+            { id: 'keyring-memory-b', name: 'Health', containsOthers: false },
+          ],
+          loading: false,
+          create: jest.fn(async () => ({ ok: false, code: 'failed' })),
+        }))
+        const view = detailsScreen()
+        await press(view, 'AgentDetailsChangeMemories')
+        await act(async () => {
+          fireEvent.press(view.getAllByTestId(id('MemoryPickerRow'))[1])
+        })
+        await press(view, 'ChangeMemoriesYes')
+        return { sent: agentActions.widen }
+      },
+    },
+  ]
+
+  let alert: jest.SpyInstance
+  beforeEach(() => {
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined)
+    ask().mockClear()
+    ;(requestBiometricConfirmationUI as jest.Mock).mockClear()
+  })
+  afterEach(() => alert.mockRestore())
+
+  it.each(ACTS)('$act runs once the phone confirmed, asked once with its own words', async ({ run, reason }) => {
+    const { sent } = await run()
+    await waitFor(() => expect(sent).toHaveBeenCalledTimes(1))
+    expect(ask().mock.calls).toEqual([[reason]])
+    expect(alert).not.toHaveBeenCalled()
+    // The app's older sheet is not what confirms these acts: it is never asked.
+    expect(requestBiometricConfirmationUI).not.toHaveBeenCalled()
+  })
+
+  it.each(ACTS)('CONTROL: $act cancelled on the phone sends nothing and says nothing', async ({ run }) => {
+    ask().mockResolvedValue({ ok: false, reason: 'cancelled' })
+    const { sent } = await run()
+    expect(ask()).toHaveBeenCalledTimes(1)
+    expect(sent).not.toHaveBeenCalled()
+    expect(alert).not.toHaveBeenCalled()
+    expect(requestBiometricConfirmationUI).not.toHaveBeenCalled()
+  })
+
+  it.each(ACTS)('CONTROL: $act with a failed check sends nothing and says so', async ({ run }) => {
+    ask().mockResolvedValue({ ok: false, reason: 'failed' })
+    const { sent } = await run()
+    expect(sent).not.toHaveBeenCalled()
+    expect(alert.mock.calls).toEqual([['CreateAgent.NotConfirmed']])
+    expect(requestBiometricConfirmationUI).not.toHaveBeenCalled()
+  })
+
+  it.each(ACTS)(
+    'CONTROL: $act on a phone with no screen lock sends nothing and says how to set one',
+    async ({ run }) => {
+      ask().mockResolvedValue({ ok: false, reason: 'unavailable' })
+      const { sent } = await run()
+      expect(sent).not.toHaveBeenCalled()
+      expect(alert.mock.calls).toEqual([
+        [Platform.OS === 'ios' ? 'CreateAgent.NeedsScreenLockIos' : 'CreateAgent.NeedsScreenLockAndroid'],
+      ])
+      expect(requestBiometricConfirmationUI).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(ACTS)('CONTROL: $act when the check throws sends nothing and says it was not confirmed', async ({ run }) => {
+    ask().mockRejectedValue(new Error('keychain'))
+    const { sent } = await run()
+    expect(sent).not.toHaveBeenCalled()
+    expect(alert.mock.calls).toEqual([['CreateAgent.NotConfirmed']])
+  })
+
+  // Only a literal `ok: true` passes: an answer that is merely truthy, or has no `ok`, is not a confirmation.
+  it.each(ACTS)('CONTROL: $act with an answer that is not ok: true sends nothing', async ({ run }) => {
+    for (const answer of [{ ok: 'true' }, { status: 'confirmed' }, undefined, true]) {
+      ask().mockReset().mockResolvedValue(answer)
+      alert.mockClear()
+      const { sent } = await run()
+      expect(sent).not.toHaveBeenCalled()
+      expect(alert.mock.calls).toEqual([['CreateAgent.NotConfirmed']])
+    }
   })
 })
 
