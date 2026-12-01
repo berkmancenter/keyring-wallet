@@ -13,6 +13,7 @@ import OwnerCheckLine, {
 } from '../../../modules/connected-agents/components/OwnerCheckLine'
 import ApproveView from '../../../modules/connected-agents/screens/ApproveView'
 import ChangeMemoriesView from '../../../modules/connected-agents/screens/ChangeMemoriesView'
+import ExtendSheet from '../../../modules/connected-agents/screens/ExtendSheet'
 import KeepConnectedSheet from '../../../modules/connected-agents/screens/KeepConnectedSheet'
 import { confirmOwner } from '../../../modules/trust-tasks/module/ownerConfirm'
 import { testIdWithKey } from '../../../utils/testable'
@@ -149,7 +150,7 @@ describe('the line', () => {
 })
 
 // Each view, given a confirmation directly: what it draws for each answer, and for a confirmation that itself throws.
-describe('the three views draw the answer under their own button', () => {
+describe('the four views draw the answer under their own button', () => {
   const id = testIdWithKey
   const press = async (view: ReturnType<typeof render>, testId: string) => {
     await act(async () => {
@@ -181,6 +182,25 @@ describe('the three views draw the answer under their own button', () => {
           />
         )
         await press(view, 'ConnectApproveButton')
+        return { view, acted }
+      },
+    },
+    {
+      name: 'Extend',
+      line: 'ExtendSheetCheckLine',
+      button: 'ExtendSheetConfirm',
+      run: async (confirm) => {
+        const acted = jest.fn(async () => undefined)
+        const view = render(
+          <ExtendSheet
+            name="Notes helper"
+            until="6:30 pm"
+            confirm={confirm as never}
+            onConfirmed={acted}
+            onNotNow={jest.fn()}
+          />
+        )
+        await press(view, 'ExtendSheetConfirm')
         return { view, acted }
       },
     },
@@ -283,7 +303,7 @@ describe('the three views draw the answer under their own button', () => {
   )
 
   it('Change memories: "Not now" after a check that did not confirm ends the question, and the next one starts with no line', async () => {
-    const change = VIEWS[2]
+    const change = VIEWS.find((v) => v.line === 'ChangeMemoriesCheckLine') as (typeof VIEWS)[number]
     const { view, acted } = await change.run(async () => 'notConfirmed')
     expect(view.getByTestId(id(change.line))).toBeTruthy()
     await press(view, 'ChangeMemoriesNo')
@@ -295,6 +315,62 @@ describe('the three views draw the answer under their own button', () => {
     expect(view.getByTestId(id('ChangeMemoriesSheet'))).toBeTruthy()
     expect(view.queryByTestId(id(change.line))).toBeNull()
     expect(acted).not.toHaveBeenCalled()
+  })
+
+  it.each(VIEWS.filter((v) => v.line !== 'ChangeMemoriesCheckLine'))(
+    '$name: once confirmed, the button is spent: a second press asks nothing and acts no more',
+    async ({ run, button }) => {
+      const confirm = jest.fn(async () => true)
+      const { view, acted } = await run(confirm)
+      expect(acted).toHaveBeenCalledTimes(1)
+      // Two layers, each checked on its own, since either would hide the other's absence: the button is disabled...
+      expect(view.getByTestId(id(button)).props.accessibilityState.disabled).toBe(true)
+      await press(view, button)
+      // ...and its handler, called past the disabled button, does nothing either.
+      await act(async () => {
+        await view.UNSAFE_getByProps({ testID: id(button) }).props.onPress()
+      })
+      expect(confirm).toHaveBeenCalledTimes(1)
+      expect(acted).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it('Extend: its own words, with the agent and the time, and "Not now" acts on nothing', async () => {
+    const onNotNow = jest.fn()
+    const onConfirmed = jest.fn()
+    const confirm = jest.fn(async () => true)
+    const view = render(
+      <ExtendSheet
+        name="Notes helper"
+        until="6:30 pm"
+        confirm={confirm}
+        onConfirmed={onConfirmed}
+        onNotNow={onNotNow}
+      />
+    )
+    const sheet = view.getByTestId(id('ExtendSheet'))
+    expect(sheet).toHaveTextContent('ConnectedAgents.ExtendTitle', { exact: false })
+    expect(sheet).toHaveTextContent('ConnectedAgents.ExtendBody', { exact: false })
+    expect(view.getByTestId(id('ExtendSheetConfirm'))).toHaveTextContent('ConnectedAgents.Extend', { exact: false })
+    await press(view, 'ExtendSheetNotNow')
+    expect(onNotNow).toHaveBeenCalledTimes(1)
+    expect(confirm).not.toHaveBeenCalled()
+    expect(onConfirmed).not.toHaveBeenCalled()
+  })
+
+  it("the Extend sheet's words in the three languages name the agent and the time, and none is Approve's", () => {
+    for (const lang of ['en', 'fr', 'pt-br']) {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const words = require(`../../../localization/${lang}/${lang}.json`).ConnectedAgents as Record<string, string>
+      expect(words.ExtendTitle).toContain('{{name}}')
+      expect(words.ExtendBody).toContain('{{time}}')
+      expect(words.ExtendBody).toMatch(/4/)
+      expect(words.ExtendTitle).not.toBe(words.ApproveTitle)
+    }
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const en = require('../../../localization/en/en.json').ConnectedAgents as Record<string, string>
+    expect(en.ExtendTitle).toBe('Extend "{{name}}"?')
+    expect(en.ExtendBody).toBe('It stays connected for 4 more hours, until {{time}}. Nothing else changes.')
   })
 
   it.each(VIEWS)(

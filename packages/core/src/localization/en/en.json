@@ -4187,6 +4187,8 @@
     "OpenChat": "Open chat",
     "SeeDetails": "See details",
     "KeepConnected": "Keep it connected",
+    "ExtendTitle": "Extend \"{{name}}\"?",
+    "ExtendBody": "It stays connected for 4 more hours, until {{time}}. Nothing else changes.",
     "KeepConnectedTitle": "Keep \"{{name}}\" connected until you revoke it?",
     "KeepConnectedBody": "It stays connected after these 4 hours, until you revoke it. Nothing ends it on its own.",
     "NeedsScreenLockIos": "Keyring checks it's you with your phone's lock before an AI agent gets access. Turn on Face ID, Touch ID or a passcode in Settings first.",

@@ -4145,6 +4145,8 @@
     "OpenChat": "Ouvrir la discussion",
     "SeeDetails": "Voir les détails",
     "KeepConnected": "Le garder connecté",
+    "ExtendTitle": "Prolonger « {{name}} » ?",
+    "ExtendBody": "Il reste connecté 4 heures de plus, jusqu'à {{time}}. Rien d'autre ne change.",
     "KeepConnectedTitle": "Garder « {{name}} » connecté jusqu'à ce que vous le révoquiez ?",
     "KeepConnectedBody": "Il reste connecté après ces 4 heures, jusqu'à ce que vous le révoquiez. Rien n'y met fin tout seul.",
     "NeedsScreenLockIos": "Keyring vérifie que c'est vous grâce au verrouillage de votre téléphone avant qu'un agent IA obtienne un accès. Activez d'abord Face ID, Touch ID ou un code dans Réglages.",
