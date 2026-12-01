@@ -10,15 +10,22 @@
  *   by its time, in Keyring's words (`mentionReportLines`: "<member> mentioned you in <room>.", with a count when there
  *   were several, and "Sent the fixed reply to <member> in <room>." when it was). Never a bubble, never on either side,
  *   with no sender: the member did not write it and the agent's words are not in it.
+ * - **What a sent message shows** (the accepted-wording brief of 2026-12-01, part 2): one line under the newest
+ *   message the person sent, and under that one only, drawn from that send's delivery state ({@link DELIVERY_KEY}):
+ *   "Sending…", "Sent", "Waiting to send", or "Not sent". "Sent" is the carrier's `sent` and nothing else: the
+ *   message is at the mediator, not that the agent has it, so it is never "Delivered" or "Read". "Try again" is a
+ *   link beside "Not sent" for `notSent` only (the hook offers no retry for a refusal), and one press is one retry.
  * - **The states** (frame 28), each with its own words, never a generic failure:
- *   - `notConnected`: "Not connected right now" under the header; the composer stays (the message waits for the agent);
+ *   - `notConnected`: a strip under the header saying the agent has not answered: "yet" while the chat holds no
+ *     message received from it, "in a while" once it does. Never that the agent "isn't running": Keyring cannot tell
+ *     a closed session from a busy one. The composer stays (the message waits for the agent);
  *   - `stopped` (20 with no reply): "Waiting for your session" above the composer, and the composer disabled;
  *   - `versionMismatch`: its line in place of the composer;
  *   - `waiting`: no line; the messages show.
  *
  * @module connected-agents/screens/AgentChatView
  */
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FlatList, Pressable, StyleSheet, TextInput, View } from 'react-native'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
@@ -29,12 +36,29 @@ import { type MentionReport, mentionReportLines } from '../chat/mentionReport'
 import { AgentAvatar, AgentTag } from '../components/AgentMark'
 import { AGENT_COLORS } from '../components/agentStyle'
 
+/** Where a message the person sent stands, as the chat hook gives it (`AgentChatDelivery`). */
+export type AgentChatViewDelivery = 'sending' | 'sent' | 'paced' | 'refused' | 'notSent'
+
+/**
+ * The words for each delivery state. A record over the type, so a new state fails the type check here instead of
+ * showing nothing. A refusal and a message not sent read the same; only the second is offered again.
+ */
+export const DELIVERY_KEY: Readonly<Record<AgentChatViewDelivery, string>> = {
+  sending: 'ConnectedAgents.ChatSending',
+  sent: 'ConnectedAgents.ChatSent',
+  paced: 'ConnectedAgents.ChatPaced',
+  notSent: 'ConnectedAgents.ChatNotSent',
+  refused: 'ConnectedAgents.ChatNotSent',
+}
+
 /** One message as the view draws it: `at` is an ISO instant, formatted by `formatTime`. */
 export interface AgentChatViewMessage {
   id: string
   mine: boolean
   text: string
   at: string
+  /** Where a message the person sent stands. Absent on a received one, and on one with no delivery recorded. */
+  delivery?: AgentChatViewDelivery
 }
 
 /** One mention report as the view draws it (T5): the parsed report, its envelope id, and when it came (ISO). */
@@ -72,9 +96,17 @@ export interface AgentChatViewProps {
   /** The agent's mention reports, oldest first (T5). Absent or empty: none is drawn. */
   reports?: AgentChatViewReport[]
   state: AgentChatViewState
+  /**
+   * Whether the chat holds a message received from the agent: which of the two `notConnected` sentences is drawn.
+   * The container reads the chat's received messages for it, not the record's last reply, which also counts the
+   * pairing's acceptance.
+   */
+  heardFromAgent?: boolean
   /** Stopped at 20 messages with no reply. */
   stopped: boolean
   onSend: (text: string) => void
+  /** "Try again" on a message not sent. Left out, no link is drawn. One press calls it once, until it settles. */
+  onRetry?: (id: string) => Promise<unknown> | void
   formatTime: (iso: string) => string
   /** The header's back arrow (the navigator's header is hidden for this screen). */
   onBack: () => void
@@ -119,6 +151,10 @@ const styles = StyleSheet.create({
   mineText: { fontSize: 17, color: '#FFFFFF' },
   theirsText: { fontSize: 17, color: AGENT_COLORS.text },
   time: { fontSize: 12, color: AGENT_COLORS.muted },
+  delivery: { flexDirection: 'row', alignSelf: 'flex-end', alignItems: 'center', gap: 4 },
+  deliveryText: { fontSize: 13, color: AGENT_COLORS.muted },
+  deliveryFailed: { color: AGENT_COLORS.danger },
+  deliveryLink: { fontFamily: 'SourceSans3-Bold', fontSize: 13, color: AGENT_COLORS.danger },
   timeMine: { alignSelf: 'flex-end' },
   timeTheirs: { alignSelf: 'flex-start' },
   waiting: {
@@ -173,13 +209,32 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
   messages,
   reports,
   state,
+  heardFromAgent,
   stopped,
   onSend,
+  onRetry,
   formatTime,
   onBack,
 }) => {
   const { t } = useTranslation()
   const items = useMemo(() => chatItems(messages, reports ?? []), [messages, reports])
+  // The newest message the person sent: the one message that carries the delivery line.
+  const newestMine = useMemo(() => [...messages].reverse().find((m) => m.mine)?.id, [messages])
+  // A retry on its way: a second press on the link sends nothing more until it has settled.
+  const retrying = useRef(new Set<string>())
+  const retry = (id: string) => {
+    if (!onRetry || retrying.current.has(id)) return
+    retrying.current.add(id)
+    let asked: Promise<unknown> | void
+    try {
+      asked = onRetry(id)
+    } catch {
+      asked = undefined
+    }
+    void Promise.resolve(asked)
+      .catch(() => undefined)
+      .finally(() => retrying.current.delete(id))
+  }
   const [text, setText] = useState('')
   // Stopped at 20: nothing more is sent until the agent answers, so the composer takes nothing.
   const composerOff = stopped
@@ -222,7 +277,11 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
       {state === 'notConnected' ? (
         <View style={styles.unreachable} testID={testIdWithKey('AgentChatState')}>
           <Icon name="clock-outline" size={18} color={AGENT_COLORS.warnText} />
-          <ThemedText style={styles.unreachableText}>{t('ConnectedAgents.StatusUnreachable')}</ThemedText>
+          <ThemedText style={styles.unreachableText}>
+            {t(heardFromAgent ? 'ConnectedAgents.ChatNotAnsweredInAWhile' : 'ConnectedAgents.ChatNotAnsweredYet', {
+              name,
+            })}
+          </ThemedText>
         </View>
       ) : null}
 
@@ -256,6 +315,32 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
               <ThemedText style={[styles.time, item.mine ? styles.timeMine : styles.timeTheirs]}>
                 {formatTime(item.at)}
               </ThemedText>
+              {item.id === newestMine && item.delivery ? (
+                <View style={styles.delivery} testID={testIdWithKey('AgentChatDelivery')}>
+                  <ThemedText
+                    style={[
+                      styles.deliveryText,
+                      item.delivery === 'notSent' || item.delivery === 'refused' ? styles.deliveryFailed : null,
+                    ]}
+                  >
+                    {t(DELIVERY_KEY[item.delivery])}
+                  </ThemedText>
+                  {item.delivery === 'notSent' && onRetry ? (
+                    <>
+                      <ThemedText style={[styles.deliveryText, styles.deliveryFailed]}>·</ThemedText>
+                      <Pressable
+                        onPress={() => retry(item.id)}
+                        hitSlop={14}
+                        accessibilityRole="button"
+                        accessibilityLabel={t('ConnectedAgents.TryAgain')}
+                        testID={testIdWithKey('AgentChatRetry')}
+                      >
+                        <ThemedText style={styles.deliveryLink}>{t('ConnectedAgents.TryAgain')}</ThemedText>
+                      </Pressable>
+                    </>
+                  ) : null}
+                </View>
+              ) : null}
             </View>
           )
         }}

@@ -4,6 +4,7 @@
  * hidden (`headerShown: false`) and Back is the view's.
  *
  * A container only: it reads the hook and passes props.
+ * - Each message the person sent carries the hook's delivery state, and "Try again" is the hook's `retry`.
  * - A message the agent sent with no text (a photo or a file, not carried in P0) shows `Chat.UnsupportedAttachment`,
  *   as a person's chat does.
  * - The agent's mention reports (backlog 3 T5) pass through as the hook gives them; the view draws each as its own line.
@@ -40,10 +41,15 @@ const Chat: React.FC<AgentChatScreenProps> = ({ navigation, route }) => {
     () =>
       (chat.messages ?? []).flatMap((m) => {
         const text = m.text ?? (m.unsupportedAttachment ? t('Chat.UnsupportedAttachment') : undefined)
-        return text === undefined ? [] : [{ id: m.eventId, mine: m.role === 'sent', text, at: m.at }]
+        return text === undefined
+          ? []
+          : [{ id: m.eventId, mine: m.role === 'sent', text, at: m.at, delivery: m.delivery }]
       }),
     [chat.messages, t]
   )
+  // Whether the chat holds a message received from the agent: the strip says "yet" until it does. Read from the
+  // chat's own messages, not from the record's last reply, which also counts the pairing's acceptance.
+  const heardFromAgent = useMemo(() => (chat.messages ?? []).some((m) => m.role === 'received'), [chat.messages])
 
   return (
     <AgentChatView
@@ -51,8 +57,10 @@ const Chat: React.FC<AgentChatScreenProps> = ({ navigation, route }) => {
       messages={messages}
       reports={chat.reports}
       state={chat.state}
+      heardFromAgent={heardFromAgent}
       stopped={chat.stopped}
       onSend={(text) => void chat.send(text).catch(() => undefined)}
+      onRetry={(id) => chat.retry(id)}
       formatTime={formatChatTime}
       onBack={navigation.goBack}
     />
