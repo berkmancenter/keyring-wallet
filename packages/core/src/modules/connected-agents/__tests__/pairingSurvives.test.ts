@@ -59,6 +59,10 @@ class Records implements ConnectionRecords {
   public failNextUpsert = false
   /** Reads by key wait for this, when set: lets a test stand between a pairing's end and the write of its row. */
   public holdFindByKey?: Promise<void>
+  /** Awaited before each write of that record: lets a test act between two of a pairing's writes. */
+  public beforeUpsert?: (id: string) => Promise<void>
+  /** The same before a record is dropped. */
+  public beforeRemove?: (id: string) => Promise<void>
   private copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
   public async list() {
     return [...this.records.values()].map(this.copy)
@@ -78,6 +82,7 @@ class Records implements ConnectionRecords {
       this.failNextUpsert = false
       throw new Error('the record could not be written')
     }
+    await this.beforeUpsert?.(id)
     const stored = this.records.get(id)
     const current = stored ? this.copy(stored) : undefined
     const next = decide(current)
@@ -89,6 +94,7 @@ class Records implements ConnectionRecords {
     const hook = this.beforeNextRemove
     this.beforeNextRemove = undefined
     hook?.()
+    await this.beforeRemove?.(id)
     this.records.delete(id)
   }
   public async findByKey(did: string) {
@@ -108,6 +114,8 @@ class Vta {
   public asked: string[] = []
   /** Called at each find: lets a test move the clock while a reconcile is at work. */
   public onFind?: () => void
+  /** The next find waits for this, once: a check of the entry that is still on its way when something else happens. */
+  public holdNextFind?: Promise<void>
   public readonly access: AgentAccessPort = {
     grantApplication: async (grant) => {
       const entry: AccessEntry = {
@@ -129,6 +137,9 @@ class Vta {
     findAgentEntries: async (query) => {
       if (query.subject) this.asked.push(query.subject)
       this.onFind?.()
+      const held = this.holdNextFind
+      this.holdNextFind = undefined
+      await held
       if (!this.reachable) throw new Error('unreachable')
       return {
         complete: this.complete,
@@ -609,13 +620,16 @@ describe("a connected agent's record is never replaced, dropped or doubled by a 
     const d = await p.screenToWaiting()
     p.vta.swap()
     p.vta.register()
-    p.connections.beforeNextRemove = () => {
-      throw new Error('the app stopped here')
+    // The app stops right after the agent's record is written: its waiting row is neither claimed nor dropped.
+    p.connections.beforeUpsert = async (id) => {
+      if (id === K_T && p.connections.records.has(K_A)) throw new Error('the app stopped here')
     }
     await d.poll()
     await d.settled().catch(() => undefined)
+    p.connections.beforeUpsert = undefined
     p.live.clear()
     expect([...p.connections.records.keys()].sort()).toEqual([K_A, K_T].sort())
+    expect(readEnrolmentSnapshot(row(p, K_T)?.pairingInFlight)?.phase).toBe('awaitingEnrolment')
     // The agent changes its key again; the record keeps its first key as its id.
     p.vta.entries[0].entry = { ...p.vta.entries[0].entry, subject: OTHER }
     await p.connections.update(K_A, (r) => ({ ...r, state: 'active', agentDid: OTHER }))
@@ -705,6 +719,270 @@ describe('Remove on a pairing still waited on ends it', () => {
     p.vta.reachable = false
     expect(await actionsOf(p).remove(K_A)).toEqual({ ok: false, code: 'unreachable' })
     expect(row(p, K_A)).toEqual(before)
+  })
+})
+
+describe('Remove while the entry is being checked: whichever reaches the row first decides', () => {
+  const K_B = 'did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG'
+  const actionsOf = (p: ReturnType<typeof phone>, revoke = { gone: true }) =>
+    new AgentActions({
+      clock: p.ports.clock,
+      access: p.vta.access,
+      connections: p.connections,
+      vdcSign,
+      revokeEntry: async (record) => {
+        p.vta.revoked.push(record.agentDid)
+        if (revoke.gone) p.vta.entries = p.vta.entries.filter((e) => e.entry.subject !== record.agentDid)
+        return revoke
+      },
+    })
+  /** A gate a test opens: what waits on it goes on only then. */
+  const gate = () => {
+    let open: () => void = () => undefined
+    const closed = new Promise<void>((resolve) => (open = resolve))
+    return { closed, open }
+  }
+  const tick = () => new Promise((resolve) => setImmediate(resolve))
+  /** The screen was left and the agent finished under its new key; a minute has passed. */
+  const leftAndFinished = async () => {
+    const p = phone()
+    const d = await p.screenToWaiting()
+    d.release()
+    p.vta.swap()
+    p.vta.register()
+    p.clock.now += 60_000
+    return p
+  }
+  const onlyNotFinishedUnder = (p: ReturnType<typeof phone>, key: string) => {
+    expect([...p.connections.records.keys()]).toEqual([key])
+    expect(row(p, key)).toMatchObject({ state: 'notFinished', deviceId: 'dev-1' })
+    expect(row(p, key)?.createdAt).toBe(new Date(T0).toISOString())
+  }
+
+  describe.each([
+    ['Remove is pressed', true],
+    ['CONTROL: nothing is pressed', false],
+  ])("a reconcile's check of the entry is on its way, and %s", (_what, remove) => {
+    it(remove ? 'the agent is not connected; its row names the entry' : 'the agent is connected', async () => {
+      const p = await leftAndFinished()
+      const g = gate()
+      p.vta.holdNextFind = g.closed
+      const reconciling = p.reconcile()
+      await tick()
+      expect(p.vta.asked).toEqual([K_T])
+      if (remove) expect(await actionsOf(p).remove(K_T)).toEqual({ ok: false, code: 'goneUnproven' })
+      g.open()
+      await reconciling
+      if (!remove) return expect(row(p, K_A)).toMatchObject({ state: 'active' })
+      onlyNotFinishedUnder(p, K_A)
+      // And the next reconcile leaves it so; Remove then reaches the entry.
+      await p.reconcile()
+      onlyNotFinishedUnder(p, K_A)
+      expect(await actionsOf(p).remove(K_A)).toEqual({ ok: true })
+      expect(p.vta.entries).toEqual([])
+    })
+  })
+
+  describe.each([
+    ['Remove is pressed on the second', true],
+    ['CONTROL: nothing is pressed', false],
+  ])('two pairings are waited on, the first is being checked, and %s', (_what, remove) => {
+    it(remove ? 'the first is connected, the second is not' : 'both are connected', async () => {
+      const p = await leftAndFinished()
+      // A second pairing, granted a second later for another key, whose agent has finished under K_B.
+      const LATER = '2026-11-26T12:00:01Z'
+      const second = JSON.parse(
+        JSON.stringify(row(p, K_T)).split(K_T).join(OTHER).split(STAMPED_AT).join(LATER)
+      ) as AgentConnection
+      await p.connections.put(second)
+      const entry = JSON.parse(JSON.stringify(p.vta.entries[0])) as (typeof p.vta.entries)[0]
+      p.vta.entries.push({ ...entry, entry: { ...entry.entry, subject: K_B, createdAt: LATER }, deviceId: 'dev-2' })
+      const g = gate()
+      p.vta.holdNextFind = g.closed
+      const reconciling = p.reconcile()
+      await tick()
+      expect(p.vta.asked).toEqual([K_T])
+      if (remove) expect(await actionsOf(p).remove(OTHER)).toEqual({ ok: false, code: 'goneUnproven' })
+      g.open()
+      await reconciling
+      expect(row(p, K_A)).toMatchObject({ state: 'active' })
+      expect(row(p, K_B)).toMatchObject({ state: remove ? 'notFinished' : 'active', deviceId: 'dev-2' })
+      expect([...p.connections.records.keys()].sort()).toEqual([K_A, K_B].sort())
+    })
+  })
+
+  describe.each([
+    ['Remove is pressed', true],
+    ['CONTROL: nothing is pressed', false],
+  ])("a left screen's last check is on its way, and %s", (_what, remove) => {
+    it(remove ? 'the agent is not connected; its row names the entry' : 'the agent is connected', async () => {
+      const p = phone()
+      const d = await p.screenToWaiting()
+      p.vta.swap()
+      p.vta.register()
+      p.clock.now += 60_000
+      const g = gate()
+      p.vta.holdNextFind = g.closed
+      const polling = d.poll()
+      d.release()
+      await tick()
+      if (remove) expect(await actionsOf(p).remove(K_T)).toEqual({ ok: false, code: 'goneUnproven' })
+      g.open()
+      expect((await polling).phase).toBe('confirmed')
+      await d.settled()
+      if (!remove) return expect(row(p, K_A)).toMatchObject({ state: 'active' })
+      onlyNotFinishedUnder(p, K_A)
+      expect(p.live.size).toBe(0)
+    })
+  })
+
+  it('Remove lands after the agent was written and before its row is claimed: what was written is made "Not finished"', async () => {
+    const p = await leftAndFinished()
+    let pressed: unknown
+    p.connections.beforeUpsert = async (id) => {
+      // The first write of the waiting row after the agent's record is there: the claim.
+      if (id !== K_T || !p.connections.records.has(K_A) || pressed) return
+      pressed = 'pressing'
+      pressed = await actionsOf(p).remove(K_T)
+    }
+    await p.reconcile()
+    expect(pressed).toEqual({ ok: false, code: 'goneUnproven' })
+    onlyNotFinishedUnder(p, K_A)
+    expect(row(p, K_A)?.vdcGrant).toBeUndefined()
+  })
+
+  it('CONTROL: Remove lands after the row is claimed: it is not offered, as for any connected agent, and the agent is connected', async () => {
+    const p = await leftAndFinished()
+    let pressed: unknown
+    p.connections.beforeRemove = async (id) => {
+      if (id !== K_T || pressed) return
+      pressed = 'pressing'
+      pressed = await actionsOf(p).remove(K_T)
+    }
+    await p.reconcile()
+    expect(pressed).toEqual({ ok: false, code: 'notOffered' })
+    expect([...p.connections.records.keys()]).toEqual([K_A])
+    expect(row(p, K_A)).toMatchObject({ state: 'active' })
+  })
+
+  it('a row the owner ended is not made a waiting pairing again by a check that began before', async () => {
+    const p = phone()
+    const d = await p.screenToWaiting()
+    d.release()
+    // The agent registered under its first key: the check will learn its device and go on waiting.
+    p.vta.register(K_T)
+    const g = gate()
+    p.vta.holdNextFind = g.closed
+    const reconciling = p.reconcile()
+    await tick()
+    // Remove finds the entry and asks for it to go, and the VTA does not confirm it: the row stays, ended.
+    expect(await actionsOf(p, { gone: false }).remove(K_T)).toEqual({ ok: false, code: 'revokeNotConfirmed' })
+    g.open()
+    await reconciling
+    expect([...p.connections.records.keys()]).toEqual([K_T])
+    expect(readEnrolmentSnapshot(row(p, K_T)?.pairingInFlight)).toBeUndefined()
+    expect(row(p, K_T)?.pairingInFlight).toMatchObject({ phase: 'ended' })
+    // CONTROL: without the Remove, the same check keeps the row waiting, now with the device.
+    const q = phone()
+    const e = await q.screenToWaiting()
+    e.release()
+    q.vta.register(K_T)
+    await q.reconcile()
+    expect(readEnrolmentSnapshot(row(q, K_T)?.pairingInFlight)).toMatchObject({ deviceId: 'dev-1' })
+  })
+
+  it('a row left claimed by a stop is cleared by the next reconcile, and the agent stays as recorded', async () => {
+    const p = await leftAndFinished()
+    p.connections.beforeNextRemove = () => {
+      throw new Error('the app stopped here')
+    }
+    await p.reconcile()
+    expect(row(p, K_T)?.pairingInFlight).toMatchObject({ phase: 'confirmed' })
+    const recorded = row(p, K_A)
+    expect(recorded).toMatchObject({ state: 'active' })
+    await p.reconcile()
+    expect([...p.connections.records.keys()]).toEqual([K_A])
+    expect(row(p, K_A)).toEqual(recorded)
+  })
+})
+
+describe('a "Not finished" row already under the key the entry moved to', () => {
+  const leftoverUnder = (p: ReturnType<typeof phone>, id: string): AgentConnection => {
+    const record = { ...(row(p, K_T) as AgentConnection), id, agentDid: id, name: 'An earlier try' }
+    delete record.pairingInFlight
+    return record
+  }
+
+  it('a pairing that confirms under that key is recorded as connected over it', async () => {
+    const p = phone()
+    const d = await p.screenToWaiting()
+    await p.connections.put(leftoverUnder(p, K_A))
+    p.vta.swap()
+    p.vta.register()
+    expect((await d.poll()).phase).toBe('confirmed')
+    expect(await d.settled()).toEqual({ state: 'active' })
+    expect([...p.connections.records.keys()]).toEqual([K_A])
+    expect(row(p, K_A)).toMatchObject({ state: 'active', name: 'Notes helper' })
+  })
+
+  it('the naming step writes nothing over it and keeps the row it could not move', async () => {
+    const p = phone()
+    const d = await p.screenToWaiting()
+    d.release()
+    const earlier = leftoverUnder(p, K_A)
+    await p.connections.put(earlier)
+    p.vta.swap()
+    p.clock.now += NOT_FINISHED_AFTER_MS
+    await p.reconcile()
+    expect([...p.connections.records.keys()].sort()).toEqual([K_A, K_T].sort())
+    expect(row(p, K_A)).toEqual(earlier)
+  })
+})
+
+describe('a waiting row that could not be written is tried again', () => {
+  const grantWithAFailedRow = async (p: ReturnType<typeof phone>) => {
+    const d = await p.driver()
+    await d.start(choice())
+    await d.scan(link())
+    p.connections.failNextUpsert = true
+    await d.approve()
+    await expect(d.settled()).rejects.toThrow('the record could not be written')
+    expect(p.connections.records.size).toBe(0)
+    return d
+  }
+
+  it('at the next check of the entry, while the screen stays', async () => {
+    const p = phone()
+    const d = await grantWithAFailedRow(p)
+    expect((await d.poll()).phase).toBe('awaitingEnrolment')
+    expect(await d.settled()).toEqual({ state: 'waiting', subject: K_T })
+    expect(readEnrolmentSnapshot(row(p, K_T)?.pairingInFlight)?.subject).toBe(K_T)
+  })
+
+  it('and when the screen goes: the row is there for the reconcile, which finishes the pairing', async () => {
+    const p = phone()
+    const d = await grantWithAFailedRow(p)
+    d.release()
+    await d.settled()
+    expect([...p.connections.records.keys()]).toEqual([K_T])
+    expect(p.live.size).toBe(0)
+    p.vta.swap()
+    p.vta.register()
+    await p.reconcile()
+    expect(row(p, K_A)).toMatchObject({ state: 'active' })
+  })
+
+  it('CONTROL: a row that was written is not written again at each check', async () => {
+    const p = phone()
+    const d = await p.screenToWaiting()
+    const written = row(p, K_T)
+    let writes = 0
+    p.connections.beforeUpsert = async () => void writes++
+    await d.poll()
+    await d.poll()
+    await d.settled()
+    expect(writes).toBe(0)
+    expect(row(p, K_T)).toEqual(written)
   })
 })
 

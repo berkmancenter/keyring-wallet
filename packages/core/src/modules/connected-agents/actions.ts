@@ -19,7 +19,7 @@ import type { AgentAccessPort, AccessEntry } from './carriage'
 import { completeEnrolment } from './carriage'
 import type { ConnectionRecords } from './driver'
 import { entryLive } from './entryRead'
-import { personaSigningKeyId } from './driver'
+import { PAIRING_CONFIRMED, PAIRING_ENDED, personaSigningKeyId } from './driver'
 import { MEMORY_WRITE, NO_MEMORY_CAPABILITIES, NOT_FINISHED_AFTER_MS, TEMPORARY_GRANT_MS, expiryIso } from './pairing'
 import { expiresAtMs, memoryDrift, roomContextsOf, statusOf } from './status'
 import type { AgentConnection } from './types'
@@ -250,10 +250,16 @@ export class AgentActions {
     if (status !== 'expired' && status !== 'revoked' && status !== 'notFinished') return fail('notOffered')
     // The owner asked for it to go. A pairing still waited on is ended first: if the removal cannot be shown done
     // below (the entry has moved to a key this row does not name yet), no reconcile may finish the pairing afterwards.
-    if (record.pairingInFlight !== undefined && record.pairingInFlight.phase !== 'ended')
-      await connections.update(id, (r) =>
-        r.pairingInFlight === undefined ? r : { ...r, pairingInFlight: { ...r.pairingInFlight, phase: 'ended' } }
+    // Under the row's own lock, where a confirmation claims the row too: one of the two is first. If the confirmation
+    // was, the agent is connected and this row is about to go: Remove is not offered for it, as for any connected agent.
+    if (record.pairingInFlight !== undefined && record.pairingInFlight.phase !== PAIRING_ENDED) {
+      const marked = await connections.update(id, (r) =>
+        r.pairingInFlight === undefined || r.pairingInFlight.phase === PAIRING_CONFIRMED
+          ? r
+          : { ...r, pairingInFlight: { ...r.pairingInFlight, phase: PAIRING_ENDED } }
       )
+      if (marked?.pairingInFlight?.phase === PAIRING_CONFIRMED) return fail('notOffered')
+    }
     let listed: boolean
     try {
       const found = await access.findAgentEntries({

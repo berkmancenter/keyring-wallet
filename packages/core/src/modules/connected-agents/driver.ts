@@ -172,6 +172,15 @@ export function leftoverRecordFor(
   }
 }
 
+/**
+ * What a kept pairing's `phase` says once it is no longer waited on (`AgentConnection.pairingInFlight`). The row keeps
+ * what finds its entry either way.
+ * - `ended`: the pairing ended, or the owner pressed Remove on its row. It is never taken up or confirmed again.
+ * - `confirmed`: a confirmation has claimed the row and is recording the agent. The row is about to be dropped.
+ */
+export const PAIRING_ENDED = 'ended'
+export const PAIRING_CONFIRMED = 'confirmed'
+
 /** The machine, wired to the owner's VTA, and the store a confirmed pairing lands in. */
 export class AgentConnectDriver {
   private readonly machine: PairingMachine
@@ -184,6 +193,8 @@ export class AgentConnectDriver {
   private takenUp = false
   /** The screen that drove this pairing is gone: from then on it is never marked as driven by one. */
   private released = false
+  /** The waiting row as it should be, while its write has not succeeded: tried again at the next poll or release. */
+  private waitingUnwritten: EnrolmentSnapshot | undefined
 
   private constructor(
     private readonly ports: DriverPorts,
@@ -246,7 +257,10 @@ export class AgentConnectDriver {
 
   /** While a pairing waits for the agent's registration and rotation, re-list its entry (#1060 finding 11). */
   public async poll(): Promise<PairingState> {
-    if (this.machine.state.phase === 'awaitingEnrolment') return this.machine.checkEnrolment()
+    if (this.machine.state.phase === 'awaitingEnrolment') {
+      this.writeWaitingAgain()
+      return this.machine.checkEnrolment()
+    }
     return this.machine.tick()
   }
 
@@ -262,7 +276,23 @@ export class AgentConnectDriver {
    */
   public release(): void {
     this.released = true
+    // The last chance to leave a row for a pairing whose row could not be written while the screen was there.
+    this.writeWaitingAgain()
     this.noLongerDriven()
+  }
+
+  /** The waiting row's write, once more, if it has not succeeded yet and the pairing is still waited on. */
+  private writeWaitingAgain(): void {
+    const unwritten = this.waitingUnwritten
+    if (unwritten && this.machine.state.phase === 'awaitingEnrolment')
+      this.afterWrites(() => this.writeWaiting(unwritten))
+  }
+
+  private async writeWaiting(snapshot: EnrolmentSnapshot): Promise<PersistOutcome> {
+    this.waitingUnwritten = snapshot
+    const outcome = await this.recordWaiting(snapshot)
+    if (this.waitingUnwritten === snapshot) this.waitingUnwritten = undefined
+    return outcome
   }
 
   private noLongerDriven(): void {
@@ -285,7 +315,7 @@ export class AgentConnectDriver {
         const snapshot = state
         this.waitingSubject = state.subject
         if (!this.takenUp && !this.released) this.ports.live?.add(state.subject)
-        this.afterWrites(() => this.recordWaiting(snapshot))
+        this.afterWrites(() => this.writeWaiting(snapshot))
       }
     }
     if (state.phase === 'confirmed') {
@@ -339,10 +369,41 @@ export class AgentConnectDriver {
       ),
       pairingInFlight: snapshot as unknown as Record<string, unknown>,
     }
-    const written = await this.ports.connections.upsert(subject, (current) =>
-      current && current.state !== 'pairing' && current.state !== 'notFinished' ? current : row
-    )
+    const written = await this.ports.connections.upsert(subject, (current) => {
+      if (current && current.state !== 'pairing' && current.state !== 'notFinished') return current
+      // A row the owner ended (Remove) is not made a waiting pairing again by a check that began before that and only
+      // now learns something new of the entry.
+      return current?.pairingInFlight?.phase === PAIRING_ENDED ? current : row
+    })
     return written === row ? { state: 'waiting', subject } : { state: 'kept', subject }
+  }
+
+  /**
+   * Claim this pairing's waiting row for a confirmation, under the row's own lock: the owner's Remove marks the row
+   * under the same lock, so one of the two is first. False when Remove was first (the row says ended): the pairing is
+   * then not recorded as connected. True otherwise, with the row marked confirmed, which Remove reads as "connected".
+   */
+  private async claimWaitingRow(): Promise<boolean> {
+    const waiting = this.waitingSubject
+    if (!waiting) return true
+    let ended = false
+    await this.ports.connections.upsert(waiting, (row) => {
+      if (row?.state !== 'notFinished' || row.pairingInFlight === undefined) return row
+      if (row.pairingInFlight.phase === PAIRING_ENDED) {
+        ended = true
+        return row
+      }
+      return { ...row, pairingInFlight: { ...row.pairingInFlight, phase: PAIRING_CONFIRMED } }
+    })
+    return !ended
+  }
+
+  /** A pairing the owner ended before it could be recorded: "Not finished" under the key the entry has now. */
+  private endedInstead(agent: ConfirmedAgent): Promise<PersistOutcome> {
+    return this.recordLeftover(
+      { vtaDid: agent.vtaDid, subject: agent.agentDid, deviceId: agent.deviceId, expiresAt: agent.expiresAt },
+      this.choice
+    )
   }
 
   /** The waiting row of this pairing, dropped once the pairing is recorded under another key. Only a waiting row. */
@@ -371,6 +432,10 @@ export class AgentConnectDriver {
       current && current.state !== 'notFinished' ? current : fresh
     )
     // The confirmed record first, the waiting row second: stopped in between, the phone has both rows, never none.
+    // The row was read as waiting when this check of the entry began, and the owner may have pressed Remove on it
+    // since. So it is claimed before it is dropped: if Remove got to it first, the pairing is not connected, and what
+    // was just written is made a "Not finished" row under the key the entry has now.
+    if (!(await this.claimWaitingRow())) return this.endedInstead(agent)
     await this.dropWaitingRow(record.id)
     if (written !== fresh) return { state: 'kept', subject: record.id }
     this.handles = [...this.handles, record.handle]
@@ -422,7 +487,7 @@ export class AgentConnectDriver {
         leftover = {
           ...plain,
           createdAt: current.createdAt,
-          pairingInFlight: { ...current.pairingInFlight, phase: 'ended' },
+          pairingInFlight: { ...current.pairingInFlight, phase: PAIRING_ENDED },
         }
       return leftover
     })
