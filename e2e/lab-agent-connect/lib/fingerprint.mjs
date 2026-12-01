@@ -33,3 +33,20 @@ export function attendedOnly(serial) {
     ? null
     : `${serial || "no device"} is not an emulator: a physical phone's biometric is a person's, so it stays an attended run`;
 }
+
+/**
+ * The adb argument lists that answer the system's owner prompt with the device PIN instead: tap its "Use PIN" button
+ * at `at` ([x, y] on the lab AVD's 1080x2400 screen), type the PIN, press Enter. Why: on some cold boots of the lab
+ * emulator the fingerprint is accepted (BiometricService onAuthenticated, addAuthToken) yet keystore2 still says
+ * "matching auth token is expired" for the owner-confirm key (BIOMETRY_ANY_OR_DEVICE_PASSCODE, 5 s): the emulator's
+ * fingerprint token does not carry the IDs the key was bound to on that boot, so Keyring shows "couldn't confirm it's
+ * you" (lab runs r9 and three hand runs, 2026-12-01). The PIN's gatekeeper token always matches, and the owner-confirm
+ * key allows it. The prompt is a secure window, so neither screencap nor UiAutomator sees the button: `at` was read off
+ * the emulator's own screenshot (`adb emu screenrecord screenshot`). Only for prompts that allow the device
+ * credential (Keyring's owner confirm); on a biometric-only prompt the same spot is its Cancel.
+ */
+export const pinCommands = (serial, pin, at) => [
+  ["-s", serial, "shell", "input", "tap", String(at[0]), String(at[1])],
+  ["-s", serial, "shell", "input", "text", String(pin)],
+  ["-s", serial, "shell", "input", "keyevent", "66"],
+];

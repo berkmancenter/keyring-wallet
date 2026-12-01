@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { configProblems, resolveSettings } from "./config.mjs";
-import { attendedOnly, authWindowIn, isEmulatorSerial, touchCommands } from "./fingerprint.mjs";
+import { attendedOnly, authWindowIn, isEmulatorSerial, pinCommands, touchCommands } from "./fingerprint.mjs";
 import { adminEntry, grantProblems } from "./grant.mjs";
 import { driverEnv, pairSteps, phoneInputProblems, pluginPinProblems, resultLine } from "./leg.mjs";
 import { linkFrom, nextAfterLink, readPairOutput, refusalOf } from "./pairOutput.mjs";
@@ -114,6 +114,14 @@ test("a touch is the enrolled finger touched then lifted, on the lab's emulator 
   assert.equal(attendedOnly("emulator-5590"), null);
   assert.match(attendedOnly("R5CT31ABCDE"), /attended run/);
   assert.match(attendedOnly(""), /attended run/);
+});
+
+test("a PIN answer taps the prompt's Use PIN spot, types the device PIN and presses Enter", () => {
+  assert.deepEqual(pinCommands("emulator-5590", "1234", [146, 2242]), [
+    ["-s", "emulator-5590", "shell", "input", "tap", "146", "2242"],
+    ["-s", "emulator-5590", "shell", "input", "text", "1234"],
+    ["-s", "emulator-5590", "shell", "input", "keyevent", "66"],
+  ]);
 });
 
 // ---- the lab owner's grant for the phone ---------------------------------------------------------------------------
