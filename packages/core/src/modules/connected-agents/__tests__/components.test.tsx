@@ -357,6 +357,7 @@ describe('ConnectedAgents words', () => {
       'screens/agents/HcpNewMemoryScreen.tsx -> hcp/newMemory',
       'screens/agents/HcpNewMemoryScreen.tsx -> hcp/screens/HcpNewMemoryView',
       'screens/agents/HcpNewMemoryScreen.tsx -> hcp/screens/useHcpCopy',
+      'screens/agents/HcpNoticePoll.tsx -> hcp/hooks',
       'screens/agents/HcpWhatItSawScreen.tsx -> hcp/hooks',
       'screens/agents/HcpWhatItSawScreen.tsx -> hcp/screens/HcpWhatItSawView',
     ])
