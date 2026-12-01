@@ -42,8 +42,8 @@ type Role = 'grant' | 'acceptance'
 type Credential = Record<string, unknown>
 type Mutate = (vc: Credential) => void
 
-/** The defects of §7 step 4 this clause names, each with the roles it applies to and the reason it is refused for. */
 const delegation = (vc: Credential) => (vc.credentialSubject as { delegation: Record<string, unknown> }).delegation
+/** The defects of §7 step 4 this clause names, each with the roles it applies to and the reason it is refused for. */
 const DEFECTS: [name: string, roles: Role[], mutate: Mutate, reason: VdcProblem][] = [
   [
     'no DTGCredential in type',
