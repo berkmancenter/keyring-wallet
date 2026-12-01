@@ -5,19 +5,19 @@ on:
     # Every base branch, not only main: a stacked PR (based on the PR below it) gets the same checks as one into
     # main. The main ruleset still only requires them for PRs into main. "edited" covers the retarget to main
     # after the PR below merges. No "labeled": nothing here reads a label, and a label change re-ran every job.
-    # "edited" re-runs the checks only when the base changed (a retarget, which needs the checks on the new base).
-    # A title or body edit changes nothing they read: the jobs are skipped, under names that are not the required
-    # checks' (" · not re-run …"), so the head's last real result stands and a skipped run never stands in for it.
+    # "edited" still re-runs on every edit, not only a retarget: a job skipped by condition reports under its own
+    # name, and a skip counts as passing, so skipping on a title or body edit would replace a red required check with
+    # a green one (main has no merge queue behind it). A skipped job's name expression is not evaluated, so it cannot
+    # be renamed out of the way either (tried on #1302). A title or body edit's run is cut short by the next push.
     types: [opened, synchronize, reopened, edited]
   # The merge queue (feat/agent-connect, 2026-11-28): "Workflow files", "Lint+Format+Types" and "Testing" are required
   # there, so they report on the queue's commit too. No path filter on either trigger: every job runs.
   merge_group:
 
 # One run per pull request and workflow: a newer push cancels the run it supersedes. A merge queue entry has a ref of
-# its own (gh-readonly-queue/…), so entries never cancel each other, and a push to main is never cancelled. A title or
-# body edit runs in a group of its own (its jobs are skipped, under other names), so it never cancels a real run.
+# its own (gh-readonly-queue/…), so entries never cancel each other, and a push to main is never cancelled.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'edited' && !github.event.changes.base && '-edit' || '' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -31,7 +31,7 @@ jobs:
   docs:
     runs-on: ubuntu-22.04
     name: Docs-only guard
-    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && (github.event.action != 'edited' || github.event.changes.base)
+    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     outputs:
       docs_only: ${{ steps.guard.outputs.docs_only }}
     steps:
@@ -63,8 +63,7 @@ jobs:
   # Not behind the docs guard: cheap, and no docs-only PR can change what it checks.
   workflows:
     runs-on: ubuntu-22.04
-    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Workflow files · not re-run (title or body edit)' || 'Workflow files' }}
-    if: (github.event.action != 'edited' || github.event.changes.base)
+    name: Workflow files
     steps:
       - uses: actions/checkout@v4
 
@@ -117,9 +116,9 @@ jobs:
 
   lint:
     runs-on: ubuntu-22.04
-    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Lint+Format+Types · not re-run (title or body edit)' || 'Lint+Format+Types' }}
+    name: Lint+Format+Types
     needs: docs
-    if: ${{ !cancelled() && (github.event.action != 'edited' || github.event.changes.base) && needs.docs.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() && needs.docs.outputs.docs_only != 'true' }}
     steps:
       - name: Checkout KeyRing
         uses: actions/checkout@v4
@@ -230,9 +229,9 @@ jobs:
 
   test:
     runs-on: ubuntu-22.04
-    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Testing · not re-run (title or body edit)' || 'Testing' }}
+    name: Testing
     needs: docs
-    if: ${{ !cancelled() && (github.event.action != 'edited' || github.event.changes.base) && needs.docs.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() && needs.docs.outputs.docs_only != 'true' }}
     steps:
       - name: Checkout KeyRing
         uses: actions/checkout@v4

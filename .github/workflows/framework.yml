@@ -22,9 +22,10 @@ on:
     # requires them for PRs into main. "edited" covers the retarget to main after the PR below merges, so the two
     # required framework checks report on the new base. No "labeled": nothing here reads a label, and a label change
     # re-ran every job.
-    # "edited" re-runs the checks only when the base changed (a retarget, which needs the checks on the new base).
-    # A title or body edit changes nothing they read: the jobs are skipped, under names that are not the required
-    # checks' (" · not re-run …"), so the head's last real result stands and a skipped run never stands in for it.
+    # "edited" still re-runs on every edit, not only a retarget: a job skipped by condition reports under its own
+    # name, and a skip counts as passing, so skipping on a title or body edit would replace a red required check with
+    # a green one (main has no merge queue behind it). A skipped job's name expression is not evaluated, so it cannot
+    # be renamed out of the way either (tried on #1302). A title or body edit's run is cut short by the next push.
     types: [opened, synchronize, reopened, edited]
   # The merge queue (feat/agent-connect, 2026-11-28): "Framework tests" and "Type check (ratchet)" are required there,
   # so they report on the queue's commit too, with no path filter. The tests select against the queue's base.
@@ -43,10 +44,9 @@ permissions:
   contents: read
 
 # One run per pull request and workflow: a newer push cancels the run it supersedes. A merge queue entry has a ref of
-# its own (gh-readonly-queue/…), so entries never cancel each other, and a push to main is never cancelled. A title or
-# body edit runs in a group of its own (its jobs are skipped, under other names), so it never cancels a real run.
+# its own (gh-readonly-queue/…), so entries never cancel each other, and a push to main is never cancelled.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'edited' && !github.event.changes.base && '-edit' || '' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -60,7 +60,7 @@ jobs:
   docs:
     runs-on: ubuntu-22.04
     name: Docs-only guard
-    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && (github.event.action != 'edited' || github.event.changes.base)
+    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     outputs:
       docs_only: ${{ steps.guard.outputs.docs_only }}
     steps:
@@ -91,9 +91,9 @@ jobs:
 
   lint:
     runs-on: ubuntu-22.04
-    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Framework lint and format · not re-run (title or body edit)' || 'Framework lint and format' }}
+    name: Framework lint and format
     needs: docs
-    if: ${{ !cancelled() && (github.event.action != 'edited' || github.event.changes.base) && needs.docs.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() && needs.docs.outputs.docs_only != 'true' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -244,7 +244,7 @@ jobs:
     runs-on: ubuntu-22.04
     name: Framework tests part ${{ matrix.part }}/4
     needs: docs
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && (github.event.action != 'edited' || github.event.changes.base) && needs.docs.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.docs.outputs.docs_only != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -339,11 +339,11 @@ jobs:
 
   test:
     runs-on: ubuntu-22.04
-    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Framework tests · not re-run (title or body edit)' || 'Framework tests' }}
+    name: Framework tests
     needs: [docs, test-part]
     # Skipped, not failed, when the parts were skipped as docs-only: the guard said so. Any other skip of the parts
     # (a failed guard runs them; nothing else skips them) still fails here.
-    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && (github.event.action != 'edited' || github.event.changes.base) && needs.docs.outputs.docs_only != 'true'
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.docs.outputs.docs_only != 'true'
     outputs:
       scope: ${{ needs.test-part.outputs.scope }}
     steps:
@@ -358,7 +358,7 @@ jobs:
   scope:
     name: Framework tests scope · ${{ needs.test.outputs.scope || 'unknown' }}
     needs: [docs, test]
-    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && (github.event.action != 'edited' || github.event.changes.base) && needs.docs.outputs.docs_only != 'true'
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.docs.outputs.docs_only != 'true'
     runs-on: ubuntu-22.04
     steps:
       - name: Scope
@@ -371,9 +371,9 @@ jobs:
 
   typecheck:
     runs-on: ubuntu-22.04
-    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Type check (ratchet) · not re-run (title or body edit)' || 'Type check (ratchet)' }}
+    name: Type check (ratchet)
     needs: docs
-    if: ${{ !cancelled() && (github.event.action != 'edited' || github.event.changes.base) && needs.docs.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() && needs.docs.outputs.docs_only != 'true' }}
     steps:
       - uses: actions/checkout@v4
 

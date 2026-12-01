@@ -6,9 +6,6 @@ name: Plan structure
 on:
   pull_request:
     # Any base branch, as Code Quality: a plan edit in a stacked PR is checked where it is reviewed.
-    # "edited" re-runs the checks only when the base changed (a retarget, which needs the checks on the new base).
-    # A title or body edit changes nothing they read: the jobs are skipped, under names that are not the required
-    # checks' (" · not re-run …"), so the head's last real result stands and a skipped run never stands in for it.
     types: [opened, synchronize, reopened, edited]
     paths:
       - docs/plans/**
@@ -27,17 +24,15 @@ permissions:
   contents: read
 
 # One run per pull request and workflow: a newer push cancels the run it supersedes. A merge queue entry has a ref of
-# its own (gh-readonly-queue/…), so entries never cancel each other, and a push to main is never cancelled. A title or
-# body edit runs in a group of its own (its jobs are skipped, under other names), so it never cancels a real run.
+# its own (gh-readonly-queue/…), so entries never cancel each other, and a push to main is never cancelled.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'edited' && !github.event.changes.base && '-edit' || '' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
     runs-on: ubuntu-22.04
-    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Plan structure · not re-run (title or body edit)' || 'Plan structure' }}
-    if: (github.event.action != 'edited' || github.event.changes.base)
+    name: Plan structure
     steps:
       # The token test reads framework sources under packages/ (scripts/plans/mockup-kit/tokens.ts), which are part
       # of this repository since the one-codebase fold: no submodule step.
