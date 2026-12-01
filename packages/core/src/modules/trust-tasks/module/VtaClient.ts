@@ -729,7 +729,7 @@ export type AgentGrant = {
   subject: string
   /** The memories it is bound to, by exact context path (at least one). */
   contexts: string[]
-  /** `memory-read`, `memory-write`, …; none means `{scope: none}`. */
+  /** `memory-read`, `memory-write`, …; at least one (see {@link capabilityScopeOf}). */
   capabilities: string[]
   /** `personalisation`, `taskExecution`; never `modelTraining`. */
   purposes: string[]
@@ -738,11 +738,19 @@ export type AgentGrant = {
   expiresAt?: string
 }
 
-/** A capability scope in the 0.3 shape: `none`, or exactly the listed grants. */
+/**
+ * A capability scope in the 0.3 shape: exactly the listed grants, and at least one. The schema also allows
+ * `{ scope: 'none' }`, but a VTA cannot hold it: `acl/grant` and `acl/update` 0.3 answer `malformedRequest`, "this VTA
+ * cannot hold an entry with no capabilities at all; list the ones it should hold, or choose a narrower role"
+ * (vta-service `operations/acl_v0_3.rs` at 0.84.0, 0.87.0 and 0.87.2; measured on a lab VTA 0.87.2, 2026-11-30). So an
+ * empty list is refused here, before anything is sent, with the reason said.
+ */
 export function capabilityScopeOf(capabilities: readonly string[]) {
-  return capabilities.length === 0
-    ? { scope: 'none' as const }
-    : { scope: 'listed' as const, grants: [...new Set(capabilities)].map((capability) => ({ capability })) }
+  if (capabilities.length === 0)
+    throw new Error(
+      `${LOG_PREFIX} an agent's entry lists at least one capability: a VTA cannot hold an entry with none`
+    )
+  return { scope: 'listed' as const, grants: [...new Set(capabilities)].map((capability) => ({ capability })) }
 }
 
 /** The `acl/grant/0.3` payload for an agent's entry (§3.3): `application`, the named contexts, no keys. */
@@ -851,6 +859,21 @@ export function agentAccessWrites(change: AgentAccessChange): { type: string; pa
     // version-pinned: an agent's entry is written at acl 0.3 only, since 0.1 and 0.2 cannot state purposes (AgentAccessUnsupportedError)
     writes.push({ type: VTA_TASK.aclUpdate03, payload: { subject: change.subject, ...update } })
   return writes
+}
+
+/**
+ * The device of one subject, from its rows in `device/list`, as agent connect reads it.
+ *
+ * - **Several rows for one subject** (a second registration, or a row left behind): the one taken does not depend on
+ *   the order the VTA lists them in. A live AI agent's row first, else another live row, else the first listed.
+ * - **A disabled or wiped row** still gives its `deviceId`, so an entry is found by it and can be removed; it gives
+ *   no `kind`. A device the VTA refuses does not make its entry a registered agent.
+ */
+export function deviceOf(rows: readonly VtaDeviceRow[]): { deviceId?: string; kind?: VtaDeviceRow['kind'] } {
+  const live = rows.filter((d) => !d.disabled && !d.wiped)
+  const row = live.find((d) => d.kind === 'ai-agent') ?? live[0] ?? rows[0]
+  if (!row) return {}
+  return row.disabled || row.wiped ? { deviceId: row.deviceId } : { deviceId: row.deviceId, kind: row.kind }
 }
 
 /** One device binding, as agent connect reads it (`device/_shared/0.2` DeviceBinding). */
@@ -2972,11 +2995,13 @@ export class VtaClient {
     return { devices, complete }
   }
 
-  /** The consumer kind of the device a subject authenticates as, from every page of `device/list`. */
+  /**
+   * The consumer kind of the device a subject authenticates as, from every page of `device/list`. Of several rows
+   * for one subject, and for a disabled or wiped one, as {@link deviceOf} says.
+   */
   async entryKind(subject: string): Promise<{ kind?: VtaDeviceRow['kind']; deviceId?: string; complete: boolean }> {
     const { devices, complete } = await this.devicesByKind()
-    const row = devices.find((d) => d.consumerDid === subject)
-    return row ? { kind: row.kind, deviceId: row.deviceId, complete } : { complete }
+    return { ...deviceOf(devices.filter((d) => d.consumerDid === subject)), complete }
   }
 
   /**
@@ -2988,6 +3013,28 @@ export class VtaClient {
     complete: boolean
     matches: { entry: VtaAclEntry; deviceId?: string; kind?: VtaDeviceRow['kind'] }[]
   }> {
+    const listing = await this.agentListing()
+    const subjects = new Set<string>()
+    if (query.subject) subjects.add(query.subject)
+    if (query.deviceId) for (const d of listing.devices) if (d.deviceId === query.deviceId) subjects.add(d.consumerDid)
+    return { complete: listing.complete, matches: listing.matches.filter((m) => subjects.has(m.entry.subject)) }
+  }
+
+  /**
+   * Every access-list entry, each with the id and kind of the device its subject authenticates as. Both listings are
+   * read to their end; `complete` is false if either was not, so nothing is decided from a part of the list. For the
+   * pairing's re-list (plan §3.2 step 10): after the agent's key swap, the entry is under a key Keyring was never
+   * told, and is found among all of them by what the grant's own answer said of it.
+   */
+  async listAgentEntries(): Promise<{
+    complete: boolean
+    matches: { entry: VtaAclEntry; deviceId?: string; kind?: VtaDeviceRow['kind'] }[]
+  }> {
+    const { complete, matches } = await this.agentListing()
+    return { complete, matches }
+  }
+
+  private async agentListing() {
     const devices = await this.devicesByKind()
     const acl = await this.allPages(
       'aclList',
@@ -2998,17 +3045,10 @@ export class VtaClient {
         return Array.isArray(entries) ? entries : []
       }
     )
-    const subjects = new Set<string>()
-    if (query.subject) subjects.add(query.subject)
-    if (query.deviceId) for (const d of devices.devices) if (d.deviceId === query.deviceId) subjects.add(d.consumerDid)
-    const byDid = new Map(devices.devices.map((d) => [d.consumerDid, d]))
-    const matches = parseAclEntries(acl.items)
-      .filter((entry) => subjects.has(entry.subject))
-      .map((entry) => {
-        const d = byDid.get(entry.subject)
-        return { entry, ...(d ? { deviceId: d.deviceId, kind: d.kind } : {}) }
-      })
-    return { complete: devices.complete && acl.complete, matches }
+    const rowsOf = new Map<string, VtaDeviceRow[]>()
+    for (const d of devices.devices) rowsOf.set(d.consumerDid, [...(rowsOf.get(d.consumerDid) ?? []), d])
+    const matches = parseAclEntries(acl.items).map((entry) => ({ entry, ...deviceOf(rowsOf.get(entry.subject) ?? []) }))
+    return { complete: devices.complete && acl.complete, devices: devices.devices, matches }
   }
 
   /**

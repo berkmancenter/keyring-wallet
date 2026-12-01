@@ -124,7 +124,8 @@ describe('useRoomAgents', () => {
     expect(result.current.persona).toBe('Ada at work')
     expect(result.current.tier).toBe('open')
     expect(result.current.inRoom).toEqual([
-      { agentId: here.id, name: 'Here', memoryNames: ['Education', 'Healthcare'] },
+      // owner: the persona the agent belongs to, by its name, for the row's "Belongs to <owner>" (D55).
+      { agentId: here.id, name: 'Here', memoryNames: ['Education', 'Healthcare'], owner: 'Ada at work' },
     ])
     expect(result.current.addable.map((a) => [a.agentId, a.widens])).toEqual([
       [fresh.id, { context: 'Ada' }],
@@ -220,6 +221,8 @@ describe('useAddAgentToRoom', () => {
           host: 'did:web:host.example',
           communityDid: 'did:web:community.example',
           name: 'Book club',
+          // Which label `name` is: only a community label is offered to the agent as roomName (room-offer 1.1).
+          nameFrom: 'community',
         },
         actingAs: PERSONA,
       },

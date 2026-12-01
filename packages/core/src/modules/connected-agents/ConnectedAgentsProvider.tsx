@@ -36,6 +36,8 @@ export interface PairingDriver {
   cancel(): Promise<PairingState>
   poll(): Promise<PairingState>
   settled(): Promise<unknown>
+  /** The screen is going away: a pairing still waiting for its agent is left to the reconcile. */
+  release?(): void
 }
 
 /** Everything the hooks read and do, behind one interface. */
@@ -166,12 +168,16 @@ export function useConnectedAgentsServices(): ConnectedAgentsServices {
 /** How often a pairing waiting for the agent's registration and rotation re-lists its entry (#1060 finding 11). */
 export const ENROLMENT_POLL_MS = 15_000
 
+/** A `useLoaded` load's answer for "keep what is shown": the newest read changes nothing (a read that could not run). */
+export const KEEP_LOADED: unique symbol = Symbol('keepLoaded')
+
 /**
- * Run `load` on mount and on `refresh`; the last answer wins, and an unmounted hook sets nothing. Exported for the
- * HCP hooks (`hcp/hooks.ts`), not for screens.
+ * Run `load` on mount and on `refresh`; the last answer wins, and an unmounted hook sets nothing. A load that answers
+ * `KEEP_LOADED` leaves the value as it is, so a caller never keeps a second copy of what is shown to fall back on.
+ * Exported for the HCP hooks (`hcp/hooks.ts`), not for screens.
  */
 export function useLoaded<T>(
-  load: () => Promise<T>,
+  load: () => Promise<T | typeof KEEP_LOADED>,
   initial: T
 ): { value: T; loading: boolean; refresh: () => Promise<void> } {
   const [value, setValue] = useState<T>(initial)
@@ -183,7 +189,7 @@ export function useLoaded<T>(
     setLoading(true)
     try {
       const next = await load()
-      if (live.current && mine === seq.current) setValue(next)
+      if (live.current && mine === seq.current && next !== KEEP_LOADED) setValue(next)
     } finally {
       if (live.current && mine === seq.current) setLoading(false)
     }
@@ -198,11 +204,24 @@ export function useLoaded<T>(
   return { value, loading, refresh }
 }
 
+/** Nothing read yet: until a read succeeds, the list is unread, never an empty one. */
+const NOT_READ: { agents: AgentView[]; read: boolean } = { agents: [], read: false }
+
 /**
  * The owner's agents as views, for "AI agents" and the details. Opening it is one of the points where the VDC policy
  * is asked (§3.4), so it reconciles first.
+ *
+ * `read` is true once a read has succeeded. A read that throws answers `KEEP_LOADED`: as the newest read it leaves
+ * the value as it is, and `useLoaded`'s newest-read-wins rule decides the rest, so no second copy of the state can go
+ * stale. A first read that fails stays `read: false`, the list never says "No agents connected yet." of agents it could
+ * not read, and a failure never brings back a list from before a newer read (a Remove or a Revoke since).
  */
-export function useAgentConnections(): { agents: AgentView[]; loading: boolean; refresh: () => Promise<void> } {
+export function useAgentConnections(): {
+  agents: AgentView[]
+  loading: boolean
+  read: boolean
+  refresh: () => Promise<void>
+} {
   const services = useConnectedAgentsServices()
   const load = useCallback(async () => {
     await services.reconcile().catch(() => undefined)
@@ -219,8 +238,16 @@ export function useAgentConnections(): { agents: AgentView[]; loading: boolean; 
       )
       .filter((v): v is AgentView => v !== undefined)
   }, [services])
-  const { value, loading, refresh } = useLoaded(load, [] as AgentView[])
-  return { agents: value, loading, refresh }
+  const loadRead = useCallback(async () => {
+    try {
+      return { agents: await load(), read: true }
+    } catch {
+      // Not read: keep what is shown; the throw is not passed on as an unhandled rejection.
+      return KEEP_LOADED
+    }
+  }, [load])
+  const { value, loading, refresh } = useLoaded(loadRead, NOT_READ)
+  return { agents: value.agents, loading, read: value.read, refresh }
 }
 
 /** P1's lines on one agent (fb-P1e): none with `isAgentRoomsEnabled()` false. */
@@ -409,6 +436,15 @@ export function useAgentPairing(): {
     }, ENROLMENT_POLL_MS)
     return () => clearInterval(timer)
   }, [state.phase, get])
+
+  // Leaving the screen stops the polling above. A pairing still waiting for its agent is kept as a row (the driver
+  // wrote it when the grant landed), and from here the reconcile may take it up.
+  useEffect(
+    () => () => {
+      void driver.current?.then((d) => d.release?.()).catch(() => undefined)
+    },
+    []
+  )
 
   return {
     state,

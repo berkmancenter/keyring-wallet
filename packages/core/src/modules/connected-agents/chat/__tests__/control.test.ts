@@ -20,7 +20,7 @@ import { setAgentConnectEnabled } from '../../agentConnectFlag'
 import { setAgentRoomsEnabled } from '../../agentRoomsFlag'
 import type { RevokeDeps } from '../../revoke'
 import { AgentConnectionStore } from '../../store'
-import { agentRecord, FIXTURE_NOW } from '../../testing/fixtures'
+import { agentRecord, FIXTURE_NOW, LONGEST_ROOM_NAME, NOT_DRAWABLE_ROOM_NAMES } from '../../testing/fixtures'
 import type { AgentConnection } from '../../types'
 import { buildVdcAcceptance, buildVdcGrant, type SignedVdc, vdcScopeFor } from '../../vdc'
 import type { AgentChatHandler, AgentChatInbound, AgentChatPlaintext, CarrierResult } from '../carrier'
@@ -46,6 +46,7 @@ import {
   type SignedEnvelope,
   verifyEnvelope,
 } from '../envelope'
+import { isDrawableName } from '../mentionReport'
 import { MemorySeenIdStore } from '../seenIds'
 
 const logger = { info: () => undefined, debug: () => undefined, warn: () => undefined, error: () => undefined }
@@ -217,7 +218,69 @@ describe("Keyring's four types round-trip through the envelope", () => {
     expect(await t.control.sendRoomOffer(t.record.id, offer)).toMatchObject({ result: 'sent' })
     const [{ plaintext }] = t.sent
     expect((await t.agentReads(plaintext)).result).toBe('ok')
-    expect(body(plaintext)).toMatchObject({ type: ENVELOPE_TYPE.roomOffer, payload: { ...offer, version: '1.0' } })
+    expect(body(plaintext)).toMatchObject({
+      type: 'keyring/agent/room-offer/1.1',
+      payload: { ...offer, version: '1.1' },
+    })
+    expect(body(plaintext).payload).not.toHaveProperty('roomName')
+  })
+
+  it('room offer 1.1: an offer from a room with a name carries it as roomName, and the agent accepts it', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    const offer = {
+      roomId: 'did:webvh:QmRoom:rooms.example',
+      hostDid: 'did:webvh:QmHost:h.example',
+      tier: 'attributed',
+      roomName: 'Book club',
+    }
+    expect(await t.control.sendRoomOffer(t.record.id, offer)).toMatchObject({ result: 'sent' })
+    const [{ plaintext }] = t.sent
+    expect((await t.agentReads(plaintext)).result).toBe('ok')
+    expect(body(plaintext)).toMatchObject({
+      type: 'keyring/agent/room-offer/1.1',
+      payload: { ...offer, version: '1.1' },
+    })
+  })
+
+  it.each([
+    ['absent', undefined],
+    ['empty', ''],
+    ['only white space', '  '],
+  ])('CONTROL, room offer 1.1: a room name %s gives no roomName key, never an empty string', async (_what, name) => {
+    const t = setup()
+    await connectedWithGrant(t)
+    const offer = { roomId: 'did:webvh:QmRoom:rooms.example', hostDid: 'did:webvh:QmHost:h.example', tier: 'open' }
+    expect(await t.control.sendRoomOffer(t.record.id, { ...offer, roomName: name })).toMatchObject({ result: 'sent' })
+    const [{ plaintext }] = t.sent
+    expect((await t.agentReads(plaintext)).result).toBe('ok')
+    expect(body(plaintext).payload).toEqual({ ...offer, version: '1.1' })
+    expect(body(plaintext).payload).not.toHaveProperty('roomName')
+  })
+
+  it.each(NOT_DRAWABLE_ROOM_NAMES)(
+    'CONTROL, room offer 1.1: a room name with %s is not a name by the mention report, so no roomName key',
+    async (_what, name) => {
+      const t = setup()
+      await connectedWithGrant(t)
+      const offer = { roomId: 'did:webvh:QmRoom:rooms.example', hostDid: 'did:webvh:QmHost:h.example', tier: 'open' }
+      expect(await t.control.sendRoomOffer(t.record.id, { ...offer, roomName: name })).toMatchObject({ result: 'sent' })
+      const [{ plaintext }] = t.sent
+      expect((await t.agentReads(plaintext)).result).toBe('ok')
+      expect(body(plaintext).payload).toEqual({ ...offer, version: '1.1' })
+    }
+  )
+
+  it('room offer 1.1: a room name of 200 code points is a name by the mention report, sent unchanged', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    const offer = { roomId: 'did:webvh:QmRoom:rooms.example', hostDid: 'did:webvh:QmHost:h.example', tier: 'open' }
+    expect(await t.control.sendRoomOffer(t.record.id, { ...offer, roomName: LONGEST_ROOM_NAME })).toMatchObject({
+      result: 'sent',
+    })
+    const [{ plaintext }] = t.sent
+    expect((await t.agentReads(plaintext)).result).toBe('ok')
+    expect(body(plaintext).payload).toEqual({ ...offer, version: '1.1', roomName: LONGEST_ROOM_NAME })
   })
 
   it('revoked: revokedAt, and the agent accepts it', async () => {
@@ -538,6 +601,30 @@ describe('the room offer: one intent per room, resent newer than the last applie
     const offer = buildRoomOffer(bare, roomA)
     expect(offer).not.toHaveProperty('handleToMention')
     expect(offer.contexts).not.toBe(bare.memoryContexts)
+  })
+
+  it('buildRoomOffer: a room with a name gives its roomName (1.1); CONTROL: a room with no name gives no roomName key', () => {
+    const record = agentRecord({ handle: '@helper', memoryContexts: [] })
+    expect(buildRoomOffer(record, { ...roomA, name: 'Book club' })).toMatchObject({ roomName: 'Book club' })
+    expect(buildRoomOffer(record, roomA)).not.toHaveProperty('roomName')
+    expect(buildRoomOffer(record, { ...roomA, name: '' })).not.toHaveProperty('roomName')
+    expect(buildRoomOffer(record, { ...roomA, name: ' \t' })).not.toHaveProperty('roomName')
+  })
+
+  it.each(NOT_DRAWABLE_ROOM_NAMES)(
+    'CONTROL, buildRoomOffer: a room name with %s is not a name by the mention report, so no roomName key',
+    (_what, name) => {
+      expect(isDrawableName(name)).toBe(false)
+      const offer = buildRoomOffer(agentRecord({ handle: '@helper', memoryContexts: [] }), { ...roomA, name })
+      expect(offer).not.toHaveProperty('roomName')
+      expect(offer).toMatchObject(roomA)
+    }
+  )
+
+  it('buildRoomOffer: a room name of 200 code points is a name by the mention report, given unchanged', () => {
+    expect(isDrawableName(LONGEST_ROOM_NAME)).toBe(true)
+    const record = agentRecord({ handle: '@helper', memoryContexts: [] })
+    expect(buildRoomOffer(record, { ...roomA, name: LONGEST_ROOM_NAME }).roomName).toBe(LONGEST_ROOM_NAME)
   })
 
   it('offer A lost, offer B applied: the repair resends A with its first id, newer than B, and the agent applies it', async () => {
