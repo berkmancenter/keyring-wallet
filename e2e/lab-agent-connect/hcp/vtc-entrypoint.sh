@@ -3,7 +3,8 @@
 # the lab's rooms. First boot: phase 1 (`vtc setup --setup-key-out` mints a setup did:key, which stack.mjs grants a
 # one-time hand-off at the VTA), then phase 2 (`vtc setup --from`, retried until that grant exists), CORS for the
 # phone, and the lab admin added as an administrator (an offline write: it is in the store at once, and the daemon
-# only opens an `acknowledge` item for it, VTI-VTC-023). Later boots: serve. DEV ONLY: plaintext secrets.
+# only opens an `acknowledge` item for it, VTI-VTC-023), `[rooms.community]`, and a step-up approver invite for the lab
+# admin (approver-invite.txt, which `stack.mjs room` redeems). Later boots: serve. DEV ONLY: plaintext secrets.
 #
 # Adapted from openvti-starter's vtc-entrypoint.sh (MODE=tunnel only). Two differences: the VTC is on the compose
 # network, not in the VTA's network namespace (stack.mjs manage restarts the VTA, which would take a shared namespace
@@ -61,6 +62,17 @@ TOML
   # takes effect at once. VTI-VTC-023 does not hold it: the daemon audits it at start and opens an `acknowledge` action
   # item (with a Critical banner) that acknowledging only clears.
   vtc --config "$CONFIG" acl add --did "$ADMIN_DID" --role admin --label lab-admin
+  # Community rooms: `vtc setup` writes no [rooms.community]; without it community/create is refused noKeyHolder. The
+  # room keys live in the VTC's own VTA context.
+  grep -q '^\[rooms\.community\]' "$CONFIG" || printf '\n[rooms.community]\ncontext = "%s"\n' "$CTX" >> "$CONFIG"
+  # A step-up approver invite for the lab admin (community/create and members/add always take a step-up, even in
+  # single_admin_mode). Offline only, so here, before the first serve; it prints on stderr. The room step
+  # (stack.mjs room) reads it, redeems it with a fresh approver did:key, and answers the step-ups. DEV ONLY: the claim
+  # code sits beside the token in the volume.
+  # A failure does not stop the stack (the HCP phase needs no room): the room step reports what the file holds.
+  vtc --config "$CONFIG" admin enrol-approver --did "$ADMIN_DID" --ttl 86400 2> "$DIR/approver-invite.txt" ||
+    echo "vtc admin enrol-approver failed (see $DIR/approver-invite.txt); stack.mjs room will refuse" >&2
+  chmod 600 "$DIR/approver-invite.txt"
   printf '%s' "$PUBLIC_URL" > "$MARKER"
 fi
 

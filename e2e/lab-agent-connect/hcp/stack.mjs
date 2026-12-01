@@ -11,12 +11,15 @@
  *   node hcp/stack.mjs grant <did>     an unrestricted admin entry for the phone's temporary key (acl/grant 0.3)
  *   node hcp/stack.mjs manage phone    the phone (the one unrestricted admin besides the lab admin, from acl/list 0.4)
  *                                      becomes the [hcp] Management Client; the VTA restarts. `manage <did>` names it.
+ *   node hcp/stack.mjs room            (LAB_HCP_ROOMS=1, after up) the P1 run's room: one community-owned open room at
+ *                                      the VTC, an owner persona and a second member; writes p1-room.json and
+ *                                      vta/status.json (an external VTA) in LAB_HCP_STATE, the P1 run's lab dir
  *   node hcp/stack.mjs down            the project's containers and volumes, the tunnels, hcp.env
  *
  * With LAB_HCP_ROOMS=1 (D5, the rooms part), `up` also starts a third tunnel and the VTC that hosts the lab's rooms
  * (compose profile `rooms`): it creates the VTC's context at the VTA, gives the VTC's setup did:key a one-time hand-off
  * grant there, waits for the VTC at its tunnel host and adds HCP_VTC_DID and HCP_VTC_URL to hcp.env. It makes no room:
- * rooms come from the lab's room setup (README, "Rooms on the HCP stack").
+ * `room` does (README, "Rooms on the HCP stack").
  *
  * Environment: LAB_HCP_STATE (this stack's directory: the admin's seed, tunnel logs and pids, hcp.env),
  * COMPOSE_PROJECT_NAME, VTA_PORT, MEDIATOR_PORT, VTA_IMAGE, MEDIATOR_IMAGE (the `hcp` pins), DOCKER_HOST (optional);
@@ -47,6 +50,23 @@ import {
   vtaDidFromLog,
 } from "../lib/hcp.mjs";
 import { adminEntry } from "../lib/grant.mjs";
+import {
+  ROOM_ASSUMPTIONS,
+  ROOM_CONTEXTS,
+  admittedMembers,
+  approveResponsePayload,
+  attestPayload,
+  didKeyOfCreatedKey,
+  externalVtaStatus,
+  memberClientEntry,
+  membersAddPayload,
+  offlineWriteActions,
+  p1RoomFile,
+  parseApproverInvite,
+  roomIdOfCreated,
+  stepUpRequestOf,
+  vtcRoomsEntry,
+} from "../lib/hcpRoom.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "..", "..", "..");
@@ -347,6 +367,143 @@ async function manage(target) {
   console.log(`management_client=${did}`);
 }
 
+const refused = (what, a) => die(`${what} refused: ${a.status} ${a.code ?? ""} ${a.message ?? ""}`);
+
+/**
+ * The P1 run's room (LAB_HCP_ROOMS=1, after `up`): VTI's shapes at 3a1abb27, with what a live run has not confirmed in
+ * ROOM_ASSUMPTIONS. The lab admin is a VTA administrator and (offline, from the entrypoint) a VTC administrator.
+ *   VTA: the VTC's own DID may open rooms in its context; the two persona contexts and a key in each; the second
+ *        member's client (application, acting in room-member).
+ *   VTC: VTI-VTC-023's item acknowledged if it can be; the entrypoint's approver invite redeemed with a fresh did:key;
+ *        both personas admitted as members; community/create (open) and members/add for each, each answering the
+ *        step-up; each persona accepts its offer through rooms/keys/act; the member list shows both admitted.
+ * Then p1-room.json and vta/status.json. Secrets (the seeds, the invite) stay in LAB_HCP_STATE and are never printed.
+ */
+async function room() {
+  if (!rooms) die("room needs LAB_HCP_ROOMS=1 (the stack's VTC)");
+  if (!existsSync(files.env)) die(`no ${files.env}: stack.mjs up first`);
+  const env = parseDemoEnv(readFileSync(files.env, "utf8"));
+  const vtcDid = env.HCP_VTC_DID || die("hcp.env has no HCP_VTC_DID: was up run with LAB_HCP_ROOMS=1?");
+  const { signTask } = await import(pathToFileURL(join(r25, "mediator.mjs")).href);
+  const { signIn, readAnswer, task } = await import(pathToFileURL(join(r25, "vta.mjs")).href);
+  const { identityFromSeed } = await import(pathToFileURL(join(r25, "identity.mjs")).href);
+  const { actRequest } = await import(pathToFileURL(join(r25, "p1-exit", "rows.mjs")).href);
+  const { hostClient } = await import(pathToFileURL(join(r25, "p1-exit", "run.mjs")).href);
+  const { session, call, identity: admin } = await adminSession();
+  const vta = session;
+  const vtcUrl = `http://127.0.0.1:${ports.vtc}/v1`;
+  const vtc = { baseUrl: vtcUrl, vtaDid: vtcDid, identity: admin };
+  const host = hostClient({ hostUrl: vtcUrl, hostDid: vtcDid }, { call, readAnswer, task });
+  const freshSeed = (name) => {
+    const file = join(state, name);
+    writeFileSync(file, randomBytes(32).toString("hex"), { mode: 0o600 });
+    return { file, identity: identityFromSeed(Uint8Array.from(Buffer.from(readFileSync(file, "utf8"), "hex"))) };
+  };
+
+  // VTA.
+  const g = await call(vta, "acl/grant/0.3", { entry: vtcRoomsEntry(vtcDid, VTC_CONTEXT), reason: "lab rooms: the VTC opens community rooms" });
+  if (!g.ok && g.status !== 409) refused("acl/grant (the VTC's DID)", g);
+  const persona = {};
+  for (const [who, id] of Object.entries(ROOM_CONTEXTS)) {
+    const c = await call(vta, "vta/contexts/create/1.0", { id, name: `P1 room ${who}` });
+    if (!c.ok && c.status !== 409) refused(`vta/contexts/create ${id}`, c);
+    const k = await call(vta, "keys/create/0.1", { keyType: "ed25519", contextId: id, label: `P1 room ${who} persona` });
+    if (!k.ok) refused(`keys/create in ${id}`, k);
+    persona[who] = didKeyOfCreatedKey(k.payload);
+  }
+  const member = freshSeed("member.seed");
+  const m = await call(vta, "acl/grant/0.3", { entry: memberClientEntry(member.identity.did), reason: "lab rooms: the P1 run's second member" });
+  if (!m.ok) refused("acl/grant (the second member)", m);
+  say(`VTA: the VTC may open rooms in "${VTC_CONTEXT}"; owner persona ${persona.owner} (${ROOM_CONTEXTS.owner}); member persona ${persona.member} (${ROOM_CONTEXTS.member}) for client ${member.identity.did}`);
+
+  // VTC: VTI-VTC-023 (it holds nothing; acknowledging clears the item only, so a refusal is recorded, not fatal).
+  const listed = await call(vtc, "vtc/admin/actions/list/0.3", { view: "waitingForMe" });
+  const items = listed.ok ? offlineWriteActions(listed.payload.actions, admin.did) : [];
+  for (const item of items) {
+    const a = await call(vtc, "vtc/admin/actions/acknowledge/0.3", { actionId: item.actionId });
+    say(`VTI-VTC-023 item ${item.actionId}: ${a.ok ? "acknowledged" : `not acknowledged (${a.code ?? a.status}; harmless)`}`);
+  }
+  if (!items.length) say(`VTI-VTC-023: no offline-write item waiting for the lab admin (${listed.ok ? "none listed" : `list refused: ${listed.code ?? listed.status}`}; harmless)`);
+
+  // VTC: the step-up approver.
+  const inviteText = dc(["exec", "-T", "vtc", "cat", "/var/lib/vtc/approver-invite.txt"], { quiet: true }).stdout;
+  let invite;
+  try {
+    invite = parseApproverInvite(inviteText);
+  } catch (e) {
+    die(`${e.message}; the entrypoint's enrol-approver output is in the vtc volume at /var/lib/vtc/approver-invite.txt`);
+  }
+  const approver = freshSeed("approver.seed").identity;
+  const attest = (payload) => signTask(approver, task("auth/step-up/approver/attest/0.1"), vtcDid, attestPayload({ ...payload, subject: admin.did, audience: vtcDid }));
+  const start = await call(vtc, "auth/step-up/approver/redeem/start/0.1", { token: invite.token, claimCode: invite.claimCode });
+  if (!start.ok) refused("auth/step-up/approver/redeem/start", start);
+  const finish = await call(vtc, "auth/step-up/approver/redeem/finish/0.1", {
+    enrollmentId: start.payload.enrollmentId,
+    approverDid: approver.did,
+    label: "lab approver",
+    statement: attest({ purpose: "enrol", challenge: start.payload.challenge, boundTo: start.payload.enrollmentId }),
+  });
+  if (!finish.ok) refused("auth/step-up/approver/redeem/finish", finish);
+  say(`VTC: step-up approver ${approver.did} enrolled for the lab admin (invite ${invite.inviteId})`);
+  const stepped = async (what, path, payload) => {
+    let a = await call(vtc, path, payload);
+    const request = stepUpRequestOf(a);
+    if (request) {
+      const statement = attest({ purpose: "stepUp", challenge: request.challenge, boundTo: request.boundTo });
+      const r = await call(vtc, "auth/step-up/approve-response/0.7", approveResponsePayload(request, statement));
+      if (!r.ok) refused(`the step-up answer for ${what}`, r);
+      a = await call(vtc, path, payload);
+      say(`${what}: step-up answered (${r.payload.status ?? "recorded"})`);
+    }
+    if (!a.ok) refused(what, a);
+    return a.payload;
+  };
+
+  // VTC: members, the room, its offers.
+  for (const did of [persona.owner, persona.member]) {
+    const a = await call(vtc, "vtc/members/admit/0.1", { subject: did, role: "member", reason: "lab P1 room" });
+    if (!a.ok) refused(`vtc/members/admit ${did}`, a);
+  }
+  const created = await stepped("community/create", "vtc/rooms/community/create/0.6", { label: `P1 lab room ${new Date().toISOString().slice(0, 16)}`, visibility: "open", reason: "lab P1 run" });
+  const roomId = roomIdOfCreated(created);
+  say(`VTC: open room ${roomId} (profile ${created.roomProfile})`);
+  for (const did of [persona.owner, persona.member]) await stepped(`members/add ${did}`, "vtc/rooms/community/members/add/0.2", membersAddPayload(roomId, did, new Date()));
+  const memberSession = await signIn({ baseUrl: loopback, vtaDid: env.HCP_VTA_DID, identity: member.identity });
+  for (const [s, did] of [
+    [vta, persona.owner],
+    [memberSession, persona.member],
+  ]) {
+    const acted = await call(s, "rooms/keys/act/0.12", actRequest({ hostDid: vtcDid }, did, "vtc/rooms/offers/accept/0.1", { roomId }, Date.now()));
+    if (!acted.ok) refused(`rooms/keys/act (offers/accept as ${did})`, acted);
+    const accepted = await host.relay(acted.payload.document);
+    if (!accepted.ok) refused(`vtc/rooms/offers/accept as ${did}`, accepted);
+  }
+  const listedMembers = await call(vtc, "vtc/rooms/community/members/list/0.2", { roomId });
+  if (!listedMembers.ok) refused("vtc/rooms/community/members/list", listedMembers);
+  const admitted = admittedMembers(listedMembers.payload);
+  for (const did of [persona.owner, persona.member]) if (!admitted.includes(did)) die(`${did} is not admitted to ${roomId}: ${JSON.stringify(listedMembers.payload).slice(0, 400)}`);
+  say("VTC: both personas admitted");
+
+  // The P1 run's files.
+  const lab = JSON.parse(readFileSync(join(here, "..", "lab.config.json"), "utf8"));
+  mkdirSync(join(state, "vta"), { recursive: true, mode: 0o700 });
+  const status = externalVtaStatus({
+    baseUrl: loopback,
+    vtaDid: env.HCP_VTA_DID,
+    adminDid: admin.did,
+    adminSeedFile: files.seed,
+    commit: lab.hcp?.vta?.build?.commit,
+    version: process.env.VTA_IMAGE,
+    project,
+  });
+  writeFileSync(join(state, "vta", "status.json"), `${JSON.stringify(status, null, 2)}\n`);
+  const p1 = p1RoomFile({ roomId, hostDid: vtcDid, hostUrl: vtcUrl, ownerPersonaDid: persona.owner, memberPersonaDid: persona.member, memberSeedFile: member.file });
+  writeFileSync(join(state, "p1-room.json"), `${JSON.stringify(p1, null, 2)}\n`);
+  say(`wrote ${join(state, "p1-room.json")} and ${join(state, "vta", "status.json")} (P1_LAB_DIR=${state})`);
+  say(`assumptions (VTI 3a1abb27's source, not all confirmed live):\n  - ${ROOM_ASSUMPTIONS.join("\n  - ")}`);
+  process.stdout.write(`${JSON.stringify(p1, null, 2)}\n`);
+}
+
 /** Stop the tunnels `up` started (their pids in tunnels.json). */
 function stopTunnels() {
   if (existsSync(files.tunnels)) {
@@ -388,10 +545,13 @@ switch (sub) {
     if (!arg) die("manage needs phone or a DID");
     await manage(arg);
     break;
+  case "room":
+    await room();
+    break;
   case "down":
     down();
     break;
   default:
-    die(`usage: stack.mjs up | env | seed | grant <did> | manage <phone|did> | down`);
+    die(`usage: stack.mjs up | env | seed | grant <did> | manage <phone|did> | room | down`);
 }
 process.exit(0);
