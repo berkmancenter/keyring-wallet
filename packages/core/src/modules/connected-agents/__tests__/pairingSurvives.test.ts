@@ -684,6 +684,9 @@ describe("a connected agent's record is never replaced, dropped or doubled by a 
     const connected = connectedUnder(p, K_T)
     await p.connections.put(connected)
     p.vta.entries = []
+    // A later pairing: its grant lands at another time, so it is another pairing (its identity is the key and the
+    // grant's time), not the connected agent's own.
+    p.clock.now += 60_000
     const d = await p.driver()
     await d.start(choice())
     await d.scan({ ...link(), requestId: 'b7Qm2Xo9Rt1LwPb4HdAq3V' })
@@ -1321,6 +1324,65 @@ describe('the owner ended the pairing: no check of the entry, wherever it is, co
     })
   })
 
+  describe("the pairing's facts are decided in one place: the confirmed write reads every record of the pairing", () => {
+    it('a record of this pairing given up under another key, its fact not written: the check lands and connects nothing', async () => {
+      const { p, lands } = await aCheckOnItsWay()
+      // The driver gave the pairing up under another key, and the fact's own write did not land.
+      p.connections.records.set(OTHER, {
+        ...(row(p, K_T) as AgentConnection),
+        id: OTHER,
+        agentDid: OTHER,
+        pairingId: ID,
+        pairingInFlight: undefined,
+      })
+      expect(p.pairings.kept.get(ID)).toBeUndefined()
+      await lands()
+      expect(row(p, K_A)).toBeUndefined()
+      expect(row(p, OTHER)?.state).toBe('notFinished')
+      expect(p.signing.asked).toBe(0)
+      expect(p.pairings.kept.get(ID)?.fact).toBe('ended')
+    })
+
+    it('a record of this pairing alive under another key: the check lands and records the agent no second time', async () => {
+      const { p, lands } = await aCheckOnItsWay()
+      // A check that saw the agent under an earlier lasting key recorded it there first.
+      p.connections.records.set(OTHER, {
+        ...(row(p, K_T) as AgentConnection),
+        id: OTHER,
+        agentDid: OTHER,
+        pairingId: ID,
+        pairingInFlight: undefined,
+        state: 'active',
+      })
+      await lands()
+      expect(row(p, K_A)).toBeUndefined()
+      expect(row(p, OTHER)?.state).toBe('active')
+      expect(p.signing.asked).toBe(0)
+    })
+
+    it('CONTROL: with no other record of the pairing, the same check connects the agent', async () => {
+      const { p, lands } = await aCheckOnItsWay()
+      await lands()
+      expect(row(p, K_A)?.state).toBe('active')
+      expect(p.pairings.kept.get(ID)?.fact).toBe('connected')
+    })
+
+    it('the write of active asks the fact in its own step: a pairing ended while the grant was signed is not made active', async () => {
+      const { p, lands } = await aCheckOnItsWay()
+      const g = gate()
+      p.signing.hold = g.closed
+      const landing = lands()
+      for (let i = 0; i < 100 && p.signing.asked === 0; i++) await tick()
+      expect(p.signing.asked).toBe(1)
+      // Ended behind the decision "connected", as no writer on the phone does today: the gate itself is what holds.
+      p.pairings.kept.set(ID, { fact: 'ended', at: T0 })
+      g.open()
+      await landing
+      expect(row(p, K_A)?.state).toBe('notFinished')
+      expect(row(p, K_A)?.vdcGrant).toBeUndefined()
+    })
+  })
+
   describe('one store call fails, or the app stops there', () => {
     /** Run a reconcile in which the nth call of the record store, counted from when the pairing is decided, fails. */
     const failingAt = async (p: ReturnType<typeof phone>, nth: number) => {
@@ -1392,7 +1454,8 @@ describe('the owner ended the pairing: no check of the entry, wherever it is, co
 
     it('the claim was first, a call then fails, and Remove is pressed before the next reconcile: not offered, and connected', async () => {
       const p = await leftAndFinished()
-      await failingAt(p, 1)
+      // Call 1 is the step's own read of the pairing's records, before the claim; call 2 is the first after it.
+      await failingAt(p, 2)
       expect(states(p)).toEqual(['K_t: notFinished'])
       expect(p.pairings.kept.get(ID)?.fact).toBe('confirmed')
       expect(await actionsOf(p).remove(K_T)).toEqual({ ok: false, code: 'notOffered' })

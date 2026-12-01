@@ -19,14 +19,27 @@ const CHAT: AgentChatViewMessage[] = [
     text: "Here is a summary of Tuesday's lecture notes: three themes, and two open questions for Thursday.",
     at: '2026-11-27T10:38:30.000Z',
   },
-  { id: 'm3', mine: true, text: 'Thanks. Keep it for the study group.', at: '2026-11-27T10:40:00.000Z' },
+  // The newest message the person sent carries its delivery line: at the mediator, so "Sent".
+  {
+    id: 'm3',
+    mine: true,
+    text: 'Thanks. Keep it for the study group.',
+    at: '2026-11-27T10:40:00.000Z',
+    delivery: 'sent',
+  },
   { id: 'm4', mine: false, text: 'Saved to Education.', at: '2026-11-27T10:40:20.000Z' },
 ]
 // Frame 28: sent while the agent's session was not running, with no reply.
 const UNANSWERED: AgentChatViewMessage[] = [
   { id: 'w1', mine: true, text: 'Are you there?', at: '2026-11-27T18:02:00.000Z' },
   { id: 'w2', mine: true, text: "Summarise today's seminar when you are back.", at: '2026-11-27T18:02:30.000Z' },
-  { id: 'w3', mine: true, text: 'And add the reading list to Education.', at: '2026-11-27T18:03:00.000Z' },
+  {
+    id: 'w3',
+    mine: true,
+    text: 'And add the reading list to Education.',
+    at: '2026-11-27T18:03:00.000Z',
+    delivery: 'sent',
+  },
 ]
 
 const chat = (props: Partial<React.ComponentProps<typeof AgentChatView>>) => (
@@ -45,6 +58,8 @@ const chat = (props: Partial<React.ComponentProps<typeof AgentChatView>>) => (
 
 export const SCREEN_STATES: Record<string, () => React.ReactElement> = {
   'agent-chat': () => chat({}),
-  'agent-chat-waiting': () => chat({ messages: UNANSWERED, state: 'notConnected', stopped: true }),
+  // Nothing was received from the agent in this chat: the strip says "yet".
+  'agent-chat-waiting': () =>
+    chat({ messages: UNANSWERED, state: 'notConnected', heardFromAgent: false, stopped: true }),
   'agent-chat-version-mismatch': () => chat({ state: 'versionMismatch' }),
 }

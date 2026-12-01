@@ -1,0 +1,102 @@
+{
+  "description": "The agent's memberProfile record in a room (agent-connect plan step 7.15, §3.16, D30), as the vta-agent-memory plugin writes it (RM6): the name record, and its `delegation` member carrying vdc.json's grant and acceptance. Produced by the plugin from vdc.json; Keyring's verifyDelegationRecord reads `listed.body` as the record of `agentDid`.",
+  "version": 1,
+  "source": {
+    "vdc.json": "c1c36e1ef0a8b5541350ee875f2a000261e2e625"
+  },
+  "rules": {
+    "listed": "Where the room's profile lists `kind`, `memberProfile` and `delegation` in `recordMembers`, the body is the plain name record plus `delegation: { grant, acceptance }`.",
+    "notListed": "Where the profile lists `kind` and `memberProfile` but not `delegation`, the body is the plain name record and nothing else, byte-identical to it.",
+    "noName": "Where the profile does not list `kind` and `memberProfile`, nothing is written.",
+    "title": "The title is the slug of the handle Keyring sent in the room offer (`handleToMention` without its `-<suffix>`)."
+  },
+  "agentDid": "did:key:z6MkmuVtF44v2X8h53qdjng8hRgRVsnFH4m14z5uwE4NuPe6",
+  "ownerPersonaDid": "did:key:z6MkmPWFdqsD1P8hwxfqenM967xtrcCvBh59yAybUV4qJqHC",
+  "handleToMention": "notes-helper-6qsb",
+  "listed": {
+    "recordMembers": [
+      "kind",
+      "memberProfile",
+      "delegation"
+    ],
+    "body": {
+      "kind": "memberProfile",
+      "title": "notes-helper",
+      "body": "",
+      "delegation": {
+        "grant": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://registry.trustoverip.org/dtg/context/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "DTGCredential",
+            "DelegationCredential"
+          ],
+          "issuer": "did:key:z6MkmPWFdqsD1P8hwxfqenM967xtrcCvBh59yAybUV4qJqHC",
+          "issuerScope": "directed",
+          "validFrom": "2026-11-20T11:00:00Z",
+          "validUntil": "2026-11-27T11:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkmuVtF44v2X8h53qdjng8hRgRVsnFH4m14z5uwE4NuPe6",
+            "delegation": {
+              "scope": [
+                "keyring.agent.chat",
+                "keyring.agent.memory"
+              ]
+            }
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-11-20T11:00:00Z",
+            "verificationMethod": "did:key:z6MkmPWFdqsD1P8hwxfqenM967xtrcCvBh59yAybUV4qJqHC#z6MkmPWFdqsD1P8hwxfqenM967xtrcCvBh59yAybUV4qJqHC",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zkmD8bSCiNXqK2NojNE5RhabMKw4bxwtmFmnfA21Vuu6aKzueev8pHCJQr85o3aJM4Ci4dtJ1evxb6Pi7gkaEcwo"
+          }
+        },
+        "acceptance": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://registry.trustoverip.org/dtg/context/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "DTGCredential",
+            "DelegationCredential"
+          ],
+          "issuer": "did:key:z6MkmuVtF44v2X8h53qdjng8hRgRVsnFH4m14z5uwE4NuPe6",
+          "issuerScope": "directed",
+          "validFrom": "2026-11-20T11:01:00Z",
+          "validUntil": "2026-11-27T11:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkmPWFdqsD1P8hwxfqenM967xtrcCvBh59yAybUV4qJqHC",
+            "delegation": {
+              "accepts": "zQmajcBrCRNjZSBnEuFfZUzxXDAyt2A2kMdBvckbdxZrZiq"
+            }
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-11-20T11:01:00Z",
+            "verificationMethod": "did:key:z6MkmuVtF44v2X8h53qdjng8hRgRVsnFH4m14z5uwE4NuPe6#z6MkmuVtF44v2X8h53qdjng8hRgRVsnFH4m14z5uwE4NuPe6",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3kjWdNMoMHSJrLjzCa88kvGLq7QWogDyLW77atmwjaYC9hTw3kUmRr8xNCuTpRGfnZ6jhQ8zoZ6SHZF9xMg8KQCt"
+          }
+        }
+      }
+    }
+  },
+  "notListed": {
+    "recordMembers": [
+      "kind",
+      "memberProfile"
+    ],
+    "body": {
+      "kind": "memberProfile",
+      "title": "notes-helper",
+      "body": ""
+    }
+  }
+}

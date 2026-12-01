@@ -15,11 +15,10 @@
  * - **Decided here:** once mounted, it runs the services' reconcile once, so the repairs it holds (the pairing, the
  *   revoke, the HCP approvals in flight, the sweep, Keep it connected, the VDC re-issue) run when the agent surface
  *   opens and not only when a list is opened. "Approved but not recorded" relies on this (`hcp/reconcile.ts`).
- * - **The agent chat (fb-C5):** built once next to the services, only when `isAgentConnectEnabled()` and
- *   `agentConnectAvailableInBuild()` both hold, and mounted with `AgentChatProvider`, so `useAgentChat` works and Message
- *   and Open chat can be offered. Started in an effect (the control, then the chat, whose start resends a crash's
- *   `sending` messages) and stopped on unmount. With either gate off nothing is built and `useAgentChatService()` is
- *   undefined.
+ * - **The agent chat (fb-C5):** built once next to the services, only when `isAgentConnectEnabled()` holds, and
+ *   mounted with `AgentChatProvider`, so `useAgentChat` works and Message and Open chat can be offered. Started in an
+ *   effect (the control, then the chat, whose start resends a crash's `sending` messages) and stopped on unmount. With
+ *   the switch off nothing is built and `useAgentChatService()` is undefined.
  *
  * @module connected-agents/ConnectedAgentsRoot
  */
@@ -31,7 +30,6 @@ import { type Container, ContainerContext, TOKENS } from '../../container-api'
 import type { RoomsService } from '../rooms/types'
 import { vtaAgent, type VtaAgentState } from '../trust-tasks/module/vtaAgent'
 import { GenericRecordsIdentityStore } from '../trust-tasks/module/VtiIdentityStore'
-import { agentConnectAvailableInBuild } from './agentConnectBuild'
 import { isAgentConnectEnabled } from './agentConnectFlag'
 import { chatIdentityKms } from './chat/chatIdentity'
 import { createAgentChat } from './chat/mountChat'
@@ -80,11 +78,10 @@ const Mounted: React.FC<{ children: React.ReactNode; noVta?: React.ReactNode }> 
     return { services: connectedAgentsServices(agent, vtaDid, vtaAgent, personas, Date.now, hcp, roomRecords), hcp }
   }, [agent, vtaDid])
 
-  // The agent chat, once per services: behind both gates, or nothing is built and no session opens. Measured in #1159:
-  // under the root's own gate this check is redundant (`isAgentConnectEnabled()` already requires the build), so
-  // removing it alone leaves every test green; it is kept as defence in depth should the root's gate ever move.
+  // The agent chat, once per services: behind the switch, or nothing is built and no session opens. Under the root's
+  // own gate this check is redundant (#1159); it is kept as defence in depth should the root's gate ever move.
   const chat = useMemo(() => {
-    if (!agent || !built || !isAgentConnectEnabled() || !agentConnectAvailableInBuild()) return undefined
+    if (!agent || !built || !isAgentConnectEnabled()) return undefined
     return createAgentChat({
       agent,
       store: new AgentConnectionStore(agent),

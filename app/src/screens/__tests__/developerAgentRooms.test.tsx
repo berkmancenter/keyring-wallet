@@ -2,7 +2,7 @@
  * P1's developer switch row, "Agents in rooms (P1)" (backlog 3, Section B, Part B3-Z): a second row under R4's agent
  * connect row, in its pattern. It is off by default, disabled while agent connect is off, saved in the store, and
  * handed to bifold's setAgentRoomsEnabled by the app's start-up apply on the next launch. Like R4's rows it is drawn
- * only in a build that carries agent connect (agentConnectAvailableInBuild(), #1131).
+ * in every build, off by default (Alberto, 2026-11-30).
  */
 import {
   AuthProvider,
@@ -31,12 +31,8 @@ import Developer from '../Developer'
 const mockSetAgentConnectEnabled = jest.fn()
 const mockSetHcpEnabled = jest.fn()
 const mockSetAgentRoomsEnabled = jest.fn()
-// Whether the build carries agent connect (KEYRING_AGENT_CONNECT_BUILD=1, agentConnectBuild.ts): a test build here,
-// as test-builds.yml makes one; the store-build case below turns it off.
-let mockAvailableInBuild = true
 jest.mock('@bifold/core', () => ({
   ...jest.requireActual('@bifold/core'),
-  agentConnectAvailableInBuild: () => mockAvailableInBuild,
   setAgentConnectEnabled: (enabled: boolean) => mockSetAgentConnectEnabled(enabled),
   setHcpEnabled: (enabled: boolean) => mockSetHcpEnabled(enabled),
   setAgentRoomsEnabled: (enabled: boolean) => mockSetAgentRoomsEnabled(enabled),
@@ -144,7 +140,6 @@ beforeEach(() => {
   seen = undefined
 })
 afterEach(() => {
-  mockAvailableInBuild = true
   jest.restoreAllMocks()
 })
 
@@ -200,8 +195,7 @@ describe('the "Agents in rooms (P1)" developer row', () => {
     expect(switchIn(tree, ROOMS_ROW).props.disabled).toBe(true)
   })
 
-  it('a store build does not draw it (agentConnectAvailableInBuild(), #1131)', () => {
-    mockAvailableInBuild = false
-    expect(developer().queryByTestId(ROOMS_ROW)).toBeNull()
+  it('every build draws it: no build value hides it (Alberto, 2026-11-30)', () => {
+    expect(developer().getByTestId(ROOMS_ROW)).toBeTruthy()
   })
 })

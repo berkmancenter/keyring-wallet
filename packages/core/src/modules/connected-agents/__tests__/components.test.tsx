@@ -243,9 +243,6 @@ describe('ConnectedAgents words', () => {
     )
     expect(reaches.sort()).toEqual([
       'container-impl.ts -> components/AgentContactCard',
-      // The build setting (agentConnectBuild.ts), exported for the Developer screen to hide the switch rows: a switch,
-      // like agentConnectFlag, with no words.
-      'index.ts -> agentConnectBuild',
       'index.ts -> agentConnectFlag',
       // P1's rooms switch (agentRoomsFlag.ts), exported for the Developer screen's "Agents in rooms (P1)" row (B3-Z):
       // a switch, like agentConnectFlag, with no words.
@@ -323,8 +320,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AgentDetailsScreen.tsx -> revoke',
       'screens/agents/AgentDetailsScreen.tsx -> screens/AgentDetailsView',
       'screens/agents/AgentDetailsScreen.tsx -> screens/AnswersOthersConfirmSheet',
-      'screens/agents/AgentDetailsScreen.tsx -> screens/ApproveView',
       'screens/agents/AgentDetailsScreen.tsx -> screens/ChangeMemoriesView',
+      'screens/agents/AgentDetailsScreen.tsx -> screens/ExtendSheet',
       'screens/agents/AgentDetailsScreen.tsx -> screens/KeepConnectedSheet',
       'screens/agents/AgentDetailsScreen.tsx -> screens/RevokeAgentSheet',
       'screens/agents/AgentMemoriesScreen.tsx -> ConnectedAgentsProvider',

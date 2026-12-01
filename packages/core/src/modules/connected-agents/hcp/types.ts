@@ -164,8 +164,13 @@ export type HcpConnection = {
   expiresAt: string
   /** The Client Operator as the VTA reported it (`hcpClient`); absent on older records. See `hcpOperatorId`. */
   operator?: HcpOperator
-  /** `hcpGrantTerm.persistence` (`temporary`, the only one approved in V0); absent on older records. */
+  /**
+   * `hcpGrantTerm.persistence` (`temporary`, the only one approved); absent on older records. `persistent` only after
+   * "Keep it connected" (`./keepConnected.ts`) was answered by the VTA, never at Approve.
+   */
   persistence?: string
+  /** When the person elected persistence ("Keep it connected"); set with `persistence: 'persistent'`. */
+  persistentElectedAt?: string
   /** `hcpUseUntil.maxUseSeconds`, when the request gave it. */
   maxUseSeconds?: number
   revokedAt?: string
