@@ -17,6 +17,7 @@ import { setHcpEnabled } from '../hcpFlag'
 import {
   HcpPortsProvider,
   useHcpActions,
+  useHcpAnswers,
   useHcpApproveFlow,
   useHcpConnections,
   useHcpPorts,
@@ -262,5 +263,24 @@ describe('useHcpActions', () => {
     expect(sent.map((s) => s.type)).toEqual([HCP_ENTRIES_CREATE, HCP_ENTRIES_CREATE])
     expect(JSON.stringify(sent[0].payload)).not.toContain(MANAGER)
     expect(sent[1].payload.subject).toEqual({ id: VTA_SUBJECT })
+  })
+})
+
+describe('useHcpAnswers', () => {
+  const target = { connectionId: CLIENT_VID, name: 'Notes', operatorId: 'did:example:operator' }
+
+  it('a failed read draws no row, and reload reads again', async () => {
+    const { ports, wrapper } = setup()
+    const read = jest.fn().mockRejectedValueOnce(new Error('store locked')).mockResolvedValue({ state: 'off' })
+    const answers = { read, putIntent: jest.fn(), removeIntent: jest.fn(), complete: jest.fn(), locked: jest.fn() }
+    const withAnswers = ({ children }: { children: React.ReactNode }) =>
+      wrapper({ children: <HcpPortsProvider ports={{ ...ports, answers }}>{children}</HcpPortsProvider> })
+    const { result } = renderHook(() => useHcpAnswers(target, 'en'), { wrapper: withAnswers })
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1))
+    expect(result.current.view).toBeUndefined()
+
+    act(() => result.current.reload())
+    await waitFor(() => expect(result.current.view?.state).toBe('off'))
+    expect(read).toHaveBeenCalledTimes(2)
   })
 })

@@ -30,6 +30,7 @@ import {
   AgentChatProvider,
   AgentChatService,
   agentChatView,
+  DELIVERY_REASON_TAG,
   DELIVERY_TAG,
   ENVELOPE_ID_TAG,
   useAgentChat,
@@ -243,6 +244,35 @@ describe('sending', () => {
     t.sendEnvelope.mockRejectedValueOnce(new Error('the KMS is locked'))
     expect(await t.service.send(t.record.id, 'hello')).toMatchObject({ result: 'notSent' })
     expect((await t.stored())[0].getTag(DELIVERY_TAG)).toBe('notSent')
+    // Why, by name: it never reached the carrier. Not the error's words.
+    expect((await t.stored())[0].getTag(DELIVERY_REASON_TAG)).toBe('beforeCarrier')
+  })
+
+  // A message that did not go keeps why, by name, and a later try that goes replaces it.
+  it.each([
+    [{ result: 'unreachable', reason: 'noMediator', step: 'mediator' }, 'unreachable/noMediator@mediator'],
+    [{ result: 'unreachable', reason: 'transport', step: 'selfGrant' }, 'unreachable/transport@selfGrant'],
+    [
+      { result: 'closedMediator', refused: 'selfGrant', code: 'authorization.acl.not_self_manageable' },
+      'closedMediator/selfGrant/authorization.acl.not_self_manageable',
+    ],
+    [{ result: 'refused', code: 'http 401' }, 'refused/http 401'],
+    [{ result: 'sent', id: 'x', settled: 'fenced' }, 'sent/fenced'],
+  ])('the message keeps what its send came to: %j', async (answer, name) => {
+    const t = await started(setup())
+    t.answerWith(() => answer as never)
+    await t.service.send(t.record.id, 'hello')
+    expect((await t.stored())[0].getTag(DELIVERY_REASON_TAG)).toBe(name)
+  })
+
+  it('CONTROL: a message that did not go and then goes says so: the earlier reason is replaced', async () => {
+    const t = await started(setup())
+    t.answerWith(() => ({ result: 'unreachable', reason: 'noMediator', step: 'mediator' }) as never)
+    const first = await t.service.send(t.record.id, 'hello')
+    expect((await t.stored())[0].getTag(DELIVERY_REASON_TAG)).toBe('unreachable/noMediator@mediator')
+    t.answerWith(() => ({ result: 'sent', id: 'x', settled: 'fenced' }))
+    await t.service.retry(t.record.id, (first as { eventId: string }).eventId)
+    expect((await t.stored())[0].getTag(DELIVERY_REASON_TAG)).toBe('sent/fenced')
   })
 })
 

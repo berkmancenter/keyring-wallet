@@ -13,10 +13,11 @@
 import type { HcpCopyLanguage, HcpCopySource } from '../copy'
 
 /** Where an English string comes from; the row strings take the word from the companion and the time is PROPOSED. */
-export type WhatItSawCopySource = HcpCopySource | 'companion finding 6, the time PROPOSED'
+export type WhatItSawCopySource = HcpCopySource | 'companion finding 6, the time PROPOSED' | 'canvas frame 52'
 
 export type WhatItSawCopyKey =
   | 'WhatItSawTitle'
+  | 'WhatItSawAction'
   | 'WhatItSawSummary'
   | 'WhatItSawSummaryOne'
   | 'WhatItSawSummaryNoUntil'
@@ -44,6 +45,14 @@ export const WHAT_IT_SAW_COPY: Record<
     fr: 'Ce que « {{name}} » a vu',
     ptBr: 'O que "{{name}}" viu',
     source: 'companion finding 6',
+  },
+  // The action that opens the screen, on the agent's list row and its details: the design's shorter label (canvas
+  // frame 52, "What it saw"). Its screen reader label stays the title, which names the agent.
+  WhatItSawAction: {
+    en: 'What it saw',
+    fr: "Ce qu'il a vu",
+    ptBr: 'O que ele viu',
+    source: 'canvas frame 52',
   },
   WhatItSawSummary: {
     en: '{{n}} reads of {{categories}}, last at {{last}}. It can use what it read until {{until}}.',
