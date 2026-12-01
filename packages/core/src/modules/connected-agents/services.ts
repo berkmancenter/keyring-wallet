@@ -519,6 +519,8 @@ export function connectedAgentsServices(
       )
     }
     await step(() => agentActions.sweepNotFinished())
+    // A take-back of `memory-write` that landed only in part (D61): the agent has no memory left and still writes.
+    await step(() => agentActions.finishTakeBacks())
     // The leftover agent contexts (#1143's repair): after the leftover pairings, never on a partial listing, and only
     // past a grace longer than any pairing, so a pairing in flight is never swept.
     await step(() => sweepAgentContexts(contextSweepPorts))

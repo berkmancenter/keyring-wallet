@@ -10,7 +10,7 @@
  * for a call in a routed file outside the module, and a wrapper hook inside the module would not count.
  */
 import type { StackScreenProps } from '@react-navigation/stack'
-import React, { useCallback, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Modal, StyleSheet, View } from 'react-native'
 
@@ -34,20 +34,25 @@ import AgentDetailsView, {
   type AgentDetailsData,
   type MemoryCountData,
 } from '../../modules/connected-agents/screens/AgentDetailsView'
-import ApproveView from '../../modules/connected-agents/screens/ApproveView'
 import ChangeMemoriesView from '../../modules/connected-agents/screens/ChangeMemoriesView'
+import ExtendSheet from '../../modules/connected-agents/screens/ExtendSheet'
 import KeepConnectedSheet from '../../modules/connected-agents/screens/KeepConnectedSheet'
 import { agentActionLine, lineOfAction } from '../../modules/connected-agents/actionLine'
 import type { ActionResult } from '../../modules/connected-agents/actions'
 import type { AgentActionLine, AgentActionName } from '../../modules/connected-agents/components/AgentActionNotice'
+import {
+  type OwnerAnswer,
+  type OwnerCheckFailure,
+  ownerCheckFailureOf,
+} from '../../modules/connected-agents/components/OwnerCheckLine'
 import RevokeAgentSheet from '../../modules/connected-agents/screens/RevokeAgentSheet'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 import { formatTime } from '../../utils/helpers'
 
-import { askOwner } from './askOwner'
+import { askOwner, askOwnerQuietly } from './askOwner'
 
 // The owner's confirmation, in a file of its own so that a component outside these screens can ask it too.
-export { askOwner }
+export { askOwner, askOwnerQuietly }
 
 /** An agent as the hooks give it (`AgentView`). */
 export type ListedAgent = ReturnType<typeof useAgentConnections>['agents'][number]
@@ -107,12 +112,12 @@ export function retryPendingTitle(
 
 /**
  * "Keep it connected" (§7.28, D42): before the act, the owner is told what it means (the sheet's own words,
- * `KeepConnectedTitle` and `KeepConnectedBody`) and confirms on the phone ({@link askOwner}; the prompt carries the
+ * `KeepConnectedTitle` and `KeepConnectedBody`) and confirms on the phone ({@link askOwnerQuietly}; the prompt carries the
  * sheet's title). HCP 2.0-draft-3 6.1.4: "Before the act, the Authorizing Principal MUST be told what persistent
  * access means". True only when it was confirmed; closing it leaves the agent temporary, as "Not now" does.
  */
-export function askKeepConnected(t: ReturnType<typeof useTranslation>['t'], name: string): () => Promise<boolean> {
-  return askOwner(t, t('ConnectedAgents.KeepConnectedTitle', { name }))
+export function askKeepConnected(t: ReturnType<typeof useTranslation>['t'], name: string): () => Promise<OwnerAnswer> {
+  return askOwnerQuietly(t('ConnectedAgents.KeepConnectedTitle', { name }))
 }
 
 const keepStyles = StyleSheet.create({
@@ -188,8 +193,12 @@ export const AgentRevokeSheet: React.FC<{
 }
 
 /**
- * Extend (§7.7): the owner re-asks through Approve and the owner's confirmation ({@link askOwner}), and only then
- * `actions.extend` runs. The grant runs 4 hours from now, as Extend sets it.
+ * Extend (§7.7), as a sheet of its own (the accepted-wording brief of 2026-12-01): `ExtendSheet` says what Extend
+ * does, the owner confirms on the phone ({@link askOwnerQuietly}), and only then `actions.extend` runs. The grant runs
+ * 4 hours from now, as Extend sets it. Then the sheet closes; a result that did not fully happen is handed to
+ * `onLine` for the screen that opened the sheet. "Not now" sends nothing.
+ *
+ * The phone prompt's title is not the sheet's: it keeps Approve's until the prompts' titles are settled.
  */
 export const AgentExtendSheet: React.FC<{
   agent: ListedAgent
@@ -200,24 +209,23 @@ export const AgentExtendSheet: React.FC<{
   const { t } = useTranslation()
   const actions = useAgentActions()
   const until = formatAgentTime(Date.now() + TEMPORARY_GRANT_MS)
-  const confirm = useMemo(() => askOwner(t, t('ConnectedAgents.ApproveTitle', { name: agent.name })), [agent.name, t])
-  const onApproved = useCallback(() => {
-    void lineOfAction('extend', actions.extend(agent.id), agent.name)
-      .then((line) => {
-        if (line) onLine?.(line)
-      })
-      .finally(onClose)
+  const confirm = useMemo(
+    () => askOwnerQuietly(t('ConnectedAgents.ApproveTitle', { name: agent.name })),
+    [agent.name, t]
+  )
+  const onConfirmed = useCallback(async () => {
+    try {
+      const line = await lineOfAction('extend', actions.extend(agent.id), agent.name)
+      if (line) onLine?.(line)
+    } finally {
+      onClose()
+    }
   }, [actions, agent.id, agent.name, onClose, onLine])
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <ApproveView
-        name={agent.name}
-        memoryNames={agent.memories.map((m) => m.name)}
-        purposes={agent.purposes}
-        until={until}
-        confirm={confirm}
-        onApproved={onApproved}
-      />
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View style={keepStyles.scrim}>
+        <ExtendSheet name={agent.name} until={until} confirm={confirm} onConfirmed={onConfirmed} onNotNow={onClose} />
+      </View>
     </Modal>
   )
 }
@@ -231,7 +239,7 @@ const ChangeMemoriesSheet: React.FC<{ agent: ListedAgent; onChanged: () => void;
   const { t } = useTranslation()
   const actions = useAgentActions()
   const { memories, create } = useMemories()
-  const confirm = useMemo(() => askOwner(t, t('ConnectedAgents.ChangeMemories')), [t])
+  const confirm = useMemo(() => askOwnerQuietly(t('ConnectedAgents.ChangeMemories')), [t])
   // A throw is the view's to word (ActionNotConfirmed); a refusal carries its line (`agentActionLine`).
   const changed = useCallback(
     async (action: 'addMemory' | 'removeMemory', change: Promise<ActionResult>) => {
@@ -353,6 +361,15 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
   const contextIds = useMemo(() => agent?.memories.map((m) => m.id) ?? [], [agent])
   const counted = useMemoryCounts(agentId, contextIds)
   const [sheet, setSheet] = useState<Sheet>()
+  // The phone's check did not confirm a "Try again": its line, under that "Try again", until the next press there.
+  // It belongs to that one try: it goes when another act starts on this screen (a sheet opens, Restore, Remove) and
+  // when the screen comes back into focus from another one.
+  const [retryCheck, setRetryCheck] = useState<OwnerCheckFailure>()
+  const openSheet = useCallback((next: Sheet) => {
+    setRetryCheck(undefined)
+    setSheet(next)
+  }, [])
+  useEffect(() => navigation.addListener('focus', () => setRetryCheck(undefined)), [navigation])
   // "Your memories" is P1 (plan §7.0 and §7.16): offered only with the rooms tier's switch on, read once at mount.
   const [memoriesList] = useState(isAgentRoomsEnabled)
   // Each action's line, kept for this visit: a re-read never brings back the control a line spent.
@@ -384,6 +401,7 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
   }, [refresh])
   const act = useCallback(
     (action: AgentActionName, run: Parameters<typeof lineOfAction>[1]) => {
+      setRetryCheck(undefined)
       void lineOfAction(action, run, agent?.name)
         .then((line) => {
           if (line) note(action)(line)
@@ -394,7 +412,7 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
   )
 
   // "Try again" sends the memories still pending to the VTA's entry for this agent, so the owner confirms on the phone
-  // first ({@link askOwner}; the prompt's title is {@link retryPendingTitle}). Not confirmed, nothing is sent and the
+  // first ({@link askOwnerQuietly}; the prompt's title is {@link retryPendingTitle}). Not confirmed, nothing is sent and the
   // button stays. With nothing pending nothing is asked and nothing is sent. One prompt at a time: a second press
   // while it is up asks nothing more.
   const retrying = useRef(false)
@@ -403,9 +421,11 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
   const retryPending = useCallback(() => {
     if (retrying.current || !pending || pending.length === 0) return
     retrying.current = true
-    void askOwner(t, retryPendingTitle(t, agentName, pending))()
-      .then((confirmed) => {
-        if (confirmed) act('retryPending', actions.retryPending(agentId))
+    setRetryCheck(undefined)
+    void askOwnerQuietly(retryPendingTitle(t, agentName, pending))()
+      .then((answer) => {
+        setRetryCheck(ownerCheckFailureOf(answer))
+        if (answer === true) act('retryPending', actions.retryPending(agentId))
       })
       .finally(() => {
         retrying.current = false
@@ -420,11 +440,12 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
       agent={agentRow(agent)}
       counts={counts}
       warnAbove={MEMORY_COUNT_WARNING}
-      onChangeMemories={() => setSheet('memories')}
+      onChangeMemories={() => openSheet('memories')}
       actionLines={lines}
       onRestore={() => act('restore', actions.restore(agentId))}
       onRetryPending={retryPending}
-      onExtend={() => setSheet('extend')}
+      retryCheck={retryCheck}
+      onExtend={() => openSheet('extend')}
       onRemove={() =>
         act(
           'remove',
@@ -437,8 +458,8 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
       }
       onConnectAgain={() => navigation.navigate(Screens.ConnectAgent, { againFrom: agentId })}
       onMessage={chat ? () => navigation.navigate(Screens.AgentChat, { agentId, name: agent.name }) : undefined}
-      onKeepConnected={keepConnectedOffered ? () => setSheet('keepConnected') : undefined}
-      onRevoke={() => setSheet('revoke')}
+      onKeepConnected={keepConnectedOffered ? () => openSheet('keepConnected') : undefined}
+      onRevoke={() => openSheet('revoke')}
       // "Your memories" (§7.16, P1, the first of its two entrances): every memory, not only this agent's.
       onOpenMemories={memoriesList ? () => navigation.navigate(Screens.AgentMemories) : undefined}
     />

@@ -7,6 +7,11 @@ import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
 import { AGENT_COLORS } from '../components/agentStyle'
 import AgentActionNotice, { AgentActionLine } from '../components/AgentActionNotice'
+import OwnerCheckLine, {
+  type OwnerAnswer,
+  type OwnerCheckFailure,
+  ownerCheckFailureOf,
+} from '../components/OwnerCheckLine'
 
 export interface KeepConnectedSheetProps {
   /** The agent's name, as the title quotes it. */
@@ -15,7 +20,7 @@ export interface KeepConnectedSheetProps {
    * The phone's face or fingerprint check, passed in so the view cannot keep an agent connected on its own; the one
    * biometric of a Keep it connected (the act itself takes none). True only when it was confirmed.
    */
-  confirm: () => Promise<boolean>
+  confirm: () => Promise<OwnerAnswer>
   /**
    * Called once, and only after `confirm` resolved true: the container runs the act and hands back its `line`. The
    * container must catch the act's failure itself (as `lineOfAction` does, a throw becoming ActionNotConfirmed): if
@@ -54,15 +59,22 @@ const KeepConnectedSheet: React.FC<KeepConnectedSheetProps> = ({ name, confirm, 
   const { t } = useTranslation()
   const [working, setWorking] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
+  // The phone's check did not confirm: its line, under the button, until the next press. A cancel leaves none.
+  const [check, setCheck] = useState<OwnerCheckFailure>()
 
   const keep = async () => {
     if (working || confirmed || line) return
     setWorking(true)
+    setCheck(undefined)
     let passed = false
     try {
-      passed = (await confirm()) === true
+      const answer = await confirm()
+      passed = answer === true
+      setCheck(ownerCheckFailureOf(answer))
     } catch {
+      // A confirmation that throws is not a cancel: it is shown.
       passed = false
+      setCheck('checkError')
     }
     if (!passed) {
       setWorking(false)
@@ -94,6 +106,7 @@ const KeepConnectedSheet: React.FC<KeepConnectedSheetProps> = ({ name, confirm, 
           accessibilityLabel={t('ConnectedAgents.KeepConnectedConfirm')}
         />
       )}
+      <OwnerCheckLine failure={check} testID={testIdWithKey('KeepConnectedSheetCheckLine')} />
       <Button
         title={t('Global.NotNow')}
         buttonType={ButtonType.Secondary}

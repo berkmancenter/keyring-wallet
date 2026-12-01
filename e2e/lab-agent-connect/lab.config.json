@@ -33,8 +33,8 @@
       "repository": "albertoleon7794/vta-agent-memory",
       "url": "https://github.com/albertoleon7794/vta-agent-memory.git",
       "branch": "integration/agent-connect",
-      "version": "0.8.2",
-      "commit": "83599d08cf5833a8571b2e4361b566b7ac90b0ad",
+      "version": "0.8.3",
+      "commit": "0dea8ca0b1c725002beaf91bc027b3f0e00c905d",
       "profile": "debug",
       "build": "cargo build --locked --bin vta-agent-memory, in a checkout at the commit above (run.mjs does it, under the lock)",
       "source": "plugin-src",
@@ -42,7 +42,7 @@
     }
   },
   "hcp": {
-    "what": "The HCP phase (LAB_HCP=1 only, lib/hcp.mjs): 7.27's demo script on its own stack, hcp/compose.yml run by hcp/stack.mjs under its own compose project and ports, reached at cloudflared quick tunnels. The base pins above do not move for it. Image ids and the CLI's sha256 were measured on the build machine (docker image inspect, sha256sum) on 2026-11-30.",
+    "what": "The HCP phase (LAB_HCP=1 only, lib/hcp.mjs): 7.27's demo script on its own stack, hcp/compose.yml run by hcp/stack.mjs under its own compose project and ports, reached at cloudflared quick tunnels. The base pins above do not move for it. Image ids were measured on the build machine (docker image inspect) on 2026-11-30; the CLI's sha256 (sha256sum) on the builder that built it, on 2026-12-01.",
     "vta": {
       "what": "the VTA built with the hcp feature, from VTI main at 3a1abb27 (no VTI release carries HCP V0 yet)",
       "image": "vta:hcp-3a1abb27",
@@ -79,12 +79,12 @@
       }
     },
     "cli": {
-      "what": "the agent's Rust CLI, `vta-agent-memory hcp connect` (0.8.3, hcp feature), from Keyring's fork's hcp/plugin line at the commit below",
+      "what": "the agent's Rust CLI, `vta-agent-memory hcp connect` (0.8.3, hcp feature), from Keyring's fork at the commit below: the head of integration/agent-connect, the commit pins.plugin names",
       "repository": "albertoleon7794/vta-agent-memory",
-      "commit": "df8647a260f4b593704c7b2343d59f88d8816283",
-      "build": "a debug (dev profile) build of vta-agent-memory with its hcp feature, at the commit above; LAB_HCP_CLI_BIN points at it",
+      "commit": "0dea8ca0b1c725002beaf91bc027b3f0e00c905d",
+      "build": "cargo build --locked --release --features hcp --bin vta-agent-memory (rustc 1.95.0), in a checkout at the commit above; LAB_HCP_CLI_BIN points at it, or copy it to binary",
       "binary": "hcp-cli/vta-agent-memory",
-      "sha256": "ea4b2ce29755a7ca8fffecee0586107a8758c14f096b5f42515fec0795430ccf"
+      "sha256": "a89286acc7b61410b90c0ba06b114faa4d8a8dd02f6d8a01fb61f3b11331fb70"
     },
     "project": "lab-hcp",
     "state": "hcp-stack",

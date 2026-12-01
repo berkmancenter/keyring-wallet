@@ -49,3 +49,16 @@ export function hcpStatus(c: HcpConnection, now: Date): HcpStatus {
   if (now.getTime() >= Date.parse(c.expiresAt)) return { key: 'StatusExpired' }
   return { key: 'StatusConnectedUntil', params: { time: c.expiresAt } }
 }
+
+/** {@link HcpStatus}, or `StatusConnected` (no end time): a grant kept connected ("Keep it connected"). */
+export type HcpStatusKept = HcpStatus | { key: 'StatusConnected' }
+
+/**
+ * As {@link hcpStatus}, except that an unrevoked record whose grant is persistent reads `StatusConnected`, the base
+ * path's "Connected", with no end-time line (it has no expiry). For the screens once they offer "Keep it connected"
+ * (`./keepConnected.ts`); until VTI H1 ships the act no record is persistent, and this equals {@link hcpStatus}.
+ */
+export function hcpStatusKept(c: HcpConnection, now: Date): HcpStatusKept {
+  if (!c.revokedAt && c.persistence === 'persistent') return { key: 'StatusConnected' }
+  return hcpStatus(c, now)
+}

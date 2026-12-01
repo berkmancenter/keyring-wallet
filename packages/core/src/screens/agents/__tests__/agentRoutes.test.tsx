@@ -15,6 +15,7 @@
 import { useNavigation } from '@react-navigation/native'
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import React from 'react'
+import type * as reactI18next from 'react-i18next'
 import { ActivityIndicator, Alert, Platform } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
@@ -184,6 +185,16 @@ const actions = () => ({
 
 const DEPS = { store: { marker: 'store' }, vta: { marker: 'vta' } }
 
+/** A translation that prints a key's parameters after it, so a name or a time passed as a parameter can be seen. */
+const withKeyParams = () => {
+  const t = (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key)
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const i18nModule = require('react-i18next') as typeof reactI18next
+  return jest
+    .spyOn(i18nModule, 'useTranslation')
+    .mockReturnValue({ t, i18n: { language: 'en' } } as unknown as ReturnType<typeof reactI18next.useTranslation>)
+}
+
 const navigation = () => ({
   navigate: jest.fn(),
   replace: jest.fn(),
@@ -308,6 +319,77 @@ describe('AiAgentsScreen', () => {
     expect(nav.navigate).toHaveBeenCalledWith(Screens.ConnectAgent, { againFrom: 'did:key:agent-1' })
     fireEvent.press(view.getByTestId(id('AgentRowRemove')))
     expect(agentActions.remove).toHaveBeenCalledWith('did:key:agent-1')
+  })
+})
+
+// Extend from the LIST: the same sheet and the same phone check as from the details, and nothing is sent before both.
+// The list's other acts give an agent nothing more: Revoke and Remove take access away, and "Connect again" starts a
+// new connect with its own approval. Extend is the list's one act that gives.
+describe('AiAgentsScreen: Extend from a row', () => {
+  const list = () => show(<AiAgentsScreen {...screenProps(navigation())} />)
+  const pressExtend = (view: ReturnType<typeof render>) => fireEvent.press(view.getByTestId(id('AgentRowExtend')))
+  beforeEach(() => (confirmOwner as jest.Mock).mockClear())
+
+  it("the row's Extend opens the sheet and sends nothing: nothing is asked of the phone, nothing is extended", () => {
+    const view = list()
+    pressExtend(view)
+    expect(view.getByTestId(id('ExtendSheet'))).toBeTruthy()
+    expect(confirmOwner).not.toHaveBeenCalled()
+    expect(agentActions.extend).not.toHaveBeenCalled()
+  })
+
+  it("the sheet's Extend asks the phone, and only its yes extends, once", async () => {
+    let answer: (value: { ok: boolean }) => void = () => undefined
+    ;(confirmOwner as jest.Mock).mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    const view = list()
+    pressExtend(view)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+    })
+    // The phone is asking, and has not answered: still nothing is sent.
+    expect(confirmOwner).toHaveBeenCalledTimes(1)
+    expect(agentActions.extend).not.toHaveBeenCalled()
+    await act(async () => answer({ ok: true }))
+    await waitFor(() => expect(agentActions.extend).toHaveBeenCalledTimes(1))
+    expect(agentActions.extend).toHaveBeenCalledWith('did:key:agent-1')
+  })
+
+  it.each([
+    ['cancelled', { ok: false, reason: 'cancelled' }],
+    ['a failed check', { ok: false, reason: 'failed' }],
+    ['no screen lock', { ok: false, reason: 'unavailable' }],
+    ['an answer that is not ok: true', { ok: 'true' }],
+    ['no answer', undefined],
+  ])('from the list, %s on the phone extends nothing', async (_name, answer) => {
+    ;(confirmOwner as jest.Mock).mockResolvedValue(answer)
+    const view = list()
+    pressExtend(view)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+    })
+    expect(confirmOwner).toHaveBeenCalledTimes(1)
+    expect(agentActions.extend).not.toHaveBeenCalled()
+  })
+
+  it('from the list, a check that throws extends nothing', async () => {
+    ;(confirmOwner as jest.Mock).mockRejectedValue(new Error('keychain'))
+    const view = list()
+    pressExtend(view)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+    })
+    expect(agentActions.extend).not.toHaveBeenCalled()
+  })
+
+  it('"Not now" from the list closes the sheet with nothing asked and nothing sent', async () => {
+    const view = list()
+    pressExtend(view)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ExtendSheetNotNow')))
+    })
+    expect(view.queryByTestId(id('ExtendSheet'))).toBeNull()
+    expect(confirmOwner).not.toHaveBeenCalled()
+    expect(agentActions.extend).not.toHaveBeenCalled()
   })
 })
 
@@ -1093,15 +1175,78 @@ describe('AgentDetailsScreen', () => {
     expect(view.getByTestId(id('RevokeAgentSheet'))).toBeTruthy()
   })
 
-  it("Extend asks through Approve and the owner's confirmation before actions.extend", async () => {
-    const view = details()
-    fireEvent.press(view.getByTestId(id('AgentDetailsExtend')))
-    expect(view.getByTestId(id('ConnectApprove'))).toBeTruthy()
-    expect(agentActions.extend).not.toHaveBeenCalled()
-    await act(async () => {
-      fireEvent.press(view.getByTestId(id('ConnectApproveButton')))
+  // Extend has a sheet of its own (the accepted-wording brief of 2026-12-01, part 3 point 2): not the connect
+  // approval drawn again.
+  describe('Extend', () => {
+    const open = () => {
+      const view = details()
+      fireEvent.press(view.getByTestId(id('AgentDetailsExtend')))
+      return view
+    }
+
+    // A translation spy one test sets is put back whatever that test came to, so its failure fails nothing else.
+    let spy: jest.SpyInstance | undefined
+    afterEach(() => {
+      spy?.mockRestore()
+      spy = undefined
     })
-    await waitFor(() => expect(agentActions.extend).toHaveBeenCalledWith('did:key:agent-1'))
+
+    it("opens its own sheet, with its own words and the time the grant will run to, and none of Approve's", () => {
+      spy = withKeyParams()
+      const view = open()
+      const sheet = view.getByTestId(id('ExtendSheet'))
+      expect(sheet).toHaveTextContent('ConnectedAgents.ExtendTitle {"name":"Notes helper"}', { exact: false })
+      const until = formatAgentTime(Date.now() + 4 * 60 * 60 * 1000)
+      expect(sheet).toHaveTextContent(`ConnectedAgents.ExtendBody ${JSON.stringify({ time: until })}`, { exact: false })
+      // Not the connect approval: no Approve screen, and none of its lines.
+      expect(view.queryByTestId(id('ConnectApprove'))).toBeNull()
+      expect(view.queryByTestId(id('ConnectApproveOwnTerminal'))).toBeNull()
+      expect(view.queryByText(/ApproveOwnTerminal|ApproveRunBy|ApproveNotSignIn|ApproveChat/)).toBeNull()
+      expect(agentActions.extend).not.toHaveBeenCalled()
+    })
+
+    it('"Extend" asks the phone first, with the prompt\'s own title and not the sheet\'s, then extends once and closes', async () => {
+      ;(confirmOwner as jest.Mock).mockClear()
+      const view = open()
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+      })
+      await waitFor(() => expect(agentActions.extend).toHaveBeenCalledWith('did:key:agent-1'))
+      expect(agentActions.extend).toHaveBeenCalledTimes(1)
+      expect((confirmOwner as jest.Mock).mock.calls).toEqual([['ConnectedAgents.ApproveTitle']])
+      await waitFor(() => expect(view.queryByTestId(id('ExtendSheet'))).toBeNull())
+    })
+
+    it('"Not now" closes the sheet: nothing is asked of the phone and nothing is sent', async () => {
+      ;(confirmOwner as jest.Mock).mockClear()
+      const view = open()
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('ExtendSheetNotNow')))
+      })
+      expect(view.queryByTestId(id('ExtendSheet'))).toBeNull()
+      expect(confirmOwner).not.toHaveBeenCalled()
+      expect(agentActions.extend).not.toHaveBeenCalled()
+    })
+
+    it('an Extend that did not fully happen closes the sheet and leaves its line on the details', async () => {
+      agentActions.extend.mockResolvedValue({ ok: false, code: 'expired' } as never)
+      const view = open()
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+      })
+      await waitFor(() => expect(view.queryByTestId(id('ExtendSheet'))).toBeNull())
+      expect(view.getByTestId(id('AgentDetailsExtendLine'))).toBeTruthy()
+    })
+
+    it('an Extend that throws still closes the sheet, and is drawn as a line, never as nothing', async () => {
+      agentActions.extend.mockRejectedValue(new Error('the VTA did not answer'))
+      const view = open()
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+      })
+      await waitFor(() => expect(view.queryByTestId(id('ExtendSheet'))).toBeNull())
+      expect(view.getByTestId(id('AgentDetailsExtendLine'))).toBeTruthy()
+    })
   })
 
   it('Change memories opens the picker inline', () => {
@@ -1561,11 +1706,17 @@ describe("the owner's confirmation gates each act that gives an agent something"
   const ACTS: {
     act: string
     reason: string
-    run: () => Promise<{ sent: jest.Mock }>
+    /** The test id of the line the act's screen draws under its button when the phone's check did not confirm. */
+    line: string
+    /** The button that asks again. */
+    again: string
+    run: () => Promise<{ sent: jest.Mock; view: ReturnType<typeof render> }>
   }[] = [
     {
       act: 'Approve',
       reason: 'ConnectedAgents.ApproveTitle',
+      line: 'ConnectApproveCheckLine',
+      again: 'ConnectApproveButton',
       run: async () => {
         const approve = jest.fn(async () => awaitingApproval)
         mockHooks.useAgentPairing = jest.fn(() => ({
@@ -1578,33 +1729,39 @@ describe("the owner's confirmation gates each act that gives an agent something"
         }))
         const view = show(<ConnectAgentScreen {...screenProps(navigation())} />)
         await press(view, 'ConnectApproveButton')
-        return { sent: approve }
+        return { sent: approve, view }
       },
     },
     {
       act: 'Extend',
       reason: 'ConnectedAgents.ApproveTitle',
+      line: 'ExtendSheetCheckLine',
+      again: 'ExtendSheetConfirm',
       run: async () => {
         const view = detailsScreen()
         await press(view, 'AgentDetailsExtend')
-        await press(view, 'ConnectApproveButton')
-        return { sent: agentActions.extend }
+        await press(view, 'ExtendSheetConfirm')
+        return { sent: agentActions.extend, view }
       },
     },
     {
       act: 'Keep it connected',
       reason: 'ConnectedAgents.KeepConnectedTitle',
+      line: 'KeepConnectedSheetCheckLine',
+      again: 'KeepConnectedSheetConfirm',
       run: async () => {
         mockHooks.useKeepConnectedOffered = jest.fn(() => true)
         const view = detailsScreen()
         await press(view, 'AgentDetailsKeepConnected')
         await press(view, 'KeepConnectedSheetConfirm')
-        return { sent: agentActions.keepConnected }
+        return { sent: agentActions.keepConnected, view }
       },
     },
     {
       act: 'widening its memories',
       reason: 'ConnectedAgents.ChangeMemories',
+      line: 'ChangeMemoriesCheckLine',
+      again: 'ChangeMemoriesYes',
       run: async () => {
         // "Health" is not among the agent's memories, so choosing it is a widening.
         mockHooks.useMemories = jest.fn(() => ({
@@ -1621,13 +1778,15 @@ describe("the owner's confirmation gates each act that gives an agent something"
           fireEvent.press(view.getAllByTestId(id('MemoryPickerRow'))[1])
         })
         await press(view, 'ChangeMemoriesYes')
-        return { sent: agentActions.widen }
+        return { sent: agentActions.widen, view }
       },
     },
     {
       // A memory the first grant did not reach: "Try again" sends it to the VTA's entry, so it is confirmed first.
       act: 'Try again on a pending memory',
       reason: 'ConnectedAgents.WidenTitle',
+      line: 'AgentDetailsRetryPendingCheckLine',
+      again: 'AgentDetailsRetryPending',
       run: async () => {
         mockHooks.useAgentConnection = jest.fn(() => ({
           agent: agentView({ pending: [{ id: 'keyring-memory-b', name: 'Health' }] }),
@@ -1636,7 +1795,7 @@ describe("the owner's confirmation gates each act that gives an agent something"
         }))
         const view = detailsScreen()
         await press(view, 'AgentDetailsRetryPending')
-        return { sent: agentActions.retryPending }
+        return { sent: agentActions.retryPending, view }
       },
     },
   ]
@@ -1649,75 +1808,136 @@ describe("the owner's confirmation gates each act that gives an agent something"
   })
   afterEach(() => alert.mockRestore())
 
-  it.each(ACTS)('$act runs once the phone confirmed, asked once with its own words', async ({ run, reason }) => {
-    const { sent } = await run()
+  let warned: jest.SpyInstance
+  beforeEach(() => {
+    warned = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+  })
+  afterEach(() => warned.mockRestore())
+  const NO_LOCK =
+    Platform.OS === 'ios' ? 'ConnectedAgents.NeedsScreenLockIos' : 'ConnectedAgents.NeedsScreenLockAndroid'
+  const lineOf = (view: ReturnType<typeof render>, line: string) => view.queryByTestId(id(line))
+
+  it.each(ACTS)('$act runs once the phone confirmed, asked once with its own words', async ({ run, reason, line }) => {
+    const { sent, view } = await run()
     await waitFor(() => expect(sent).toHaveBeenCalledTimes(1))
     expect(ask().mock.calls).toEqual([[reason]])
     expect(alert).not.toHaveBeenCalled()
+    expect(lineOf(view, line)).toBeNull()
     // The app's older sheet is not what confirms these acts: it is never asked.
     expect(requestBiometricConfirmationUI).not.toHaveBeenCalled()
   })
 
-  it.each(ACTS)('CONTROL: $act cancelled on the phone sends nothing and says nothing', async ({ run }) => {
+  it.each(ACTS)('CONTROL: $act cancelled on the phone sends nothing and says nothing', async ({ run, line }) => {
     ask().mockResolvedValue({ ok: false, reason: 'cancelled' })
-    const { sent } = await run()
+    const { sent, view } = await run()
     expect(ask()).toHaveBeenCalledTimes(1)
     expect(sent).not.toHaveBeenCalled()
+    // Nothing at all: no line in the screen, no alert, nothing logged.
+    expect(lineOf(view, line)).toBeNull()
     expect(alert).not.toHaveBeenCalled()
-    expect(requestBiometricConfirmationUI).not.toHaveBeenCalled()
-  })
-
-  it.each(ACTS)('CONTROL: $act with a failed check sends nothing and says so', async ({ run }) => {
-    ask().mockResolvedValue({ ok: false, reason: 'failed' })
-    const { sent } = await run()
-    expect(sent).not.toHaveBeenCalled()
-    expect(alert.mock.calls).toEqual([['CreateAgent.NotConfirmed']])
+    expect(warned).not.toHaveBeenCalled()
     expect(requestBiometricConfirmationUI).not.toHaveBeenCalled()
   })
 
   it.each(ACTS)(
-    'CONTROL: $act on a phone with no screen lock sends nothing and says how to set one',
-    async ({ run }) => {
-      ask().mockResolvedValue({ ok: false, reason: 'unavailable' })
-      const { sent } = await run()
+    'CONTROL: $act with a failed check sends nothing and says so in a line under its button, not in an alert',
+    async ({ run, line }) => {
+      ask().mockResolvedValue({ ok: false, reason: 'failed' })
+      const { sent, view } = await run()
       expect(sent).not.toHaveBeenCalled()
-      expect(alert.mock.calls).toEqual([
-        [Platform.OS === 'ios' ? 'CreateAgent.NeedsScreenLockIos' : 'CreateAgent.NeedsScreenLockAndroid'],
-      ])
+      expect(lineOf(view, line)).toHaveTextContent('CreateAgent.NotConfirmed', { exact: false })
+      expect(alert).not.toHaveBeenCalled()
+      // A check that ran and did not confirm is not an error of the app's: nothing is logged.
+      expect(warned).not.toHaveBeenCalled()
       expect(requestBiometricConfirmationUI).not.toHaveBeenCalled()
     }
   )
 
-  it.each(ACTS)('CONTROL: $act when the check throws sends nothing and says it was not confirmed', async ({ run }) => {
-    ask().mockRejectedValue(new Error('keychain'))
-    const { sent } = await run()
-    expect(sent).not.toHaveBeenCalled()
-    expect(alert.mock.calls).toEqual([['CreateAgent.NotConfirmed']])
-  })
+  it.each(ACTS)(
+    'CONTROL: $act on a phone with no screen lock sends nothing and says how to set one, in the words for an AI agent',
+    async ({ run, line }) => {
+      ask().mockResolvedValue({ ok: false, reason: 'unavailable' })
+      const { sent, view } = await run()
+      expect(sent).not.toHaveBeenCalled()
+      expect(lineOf(view, line)).toHaveTextContent(NO_LOCK, { exact: false })
+      expect(alert).not.toHaveBeenCalled()
+      expect(requestBiometricConfirmationUI).not.toHaveBeenCalled()
+    }
+  )
+
+  // A check that throws is neither a cancel nor a check that ran and did not confirm: it is shown (never taken for a
+  // cancel, which says nothing), and it is logged by the error's name, never by its message.
+  it.each(ACTS)(
+    'CONTROL: $act when the check throws sends nothing, shows its line and logs the error by name',
+    async ({ run, line }) => {
+      const thrown = Object.assign(new Error('the keychain said: item 7 of account alice'), { name: 'KeychainError' })
+      ask().mockRejectedValue(thrown)
+      const { sent, view } = await run()
+      expect(sent).not.toHaveBeenCalled()
+      expect(lineOf(view, line)).toHaveTextContent('CreateAgent.NotConfirmed', { exact: false })
+      expect(alert).not.toHaveBeenCalled()
+      expect(warned.mock.calls).toEqual([['[ConnectedAgents:OwnerCheck] the check threw: KeychainError']])
+    }
+  )
 
   // Only a literal `ok: true` passes: an answer that is merely truthy, or has no `ok`, is not a confirmation.
-  it.each(ACTS)('CONTROL: $act with an answer that is not ok: true sends nothing', async ({ run }) => {
+  it.each(ACTS)('CONTROL: $act with an answer that is not ok: true sends nothing', async ({ run, line }) => {
     for (const answer of [{ ok: 'true' }, { status: 'confirmed' }, undefined, true]) {
       ask().mockReset().mockResolvedValue(answer)
-      alert.mockClear()
-      const { sent } = await run()
+      const { sent, view } = await run()
       expect(sent).not.toHaveBeenCalled()
-      expect(alert.mock.calls).toEqual([['CreateAgent.NotConfirmed']])
+      expect(lineOf(view, line)).toHaveTextContent('CreateAgent.NotConfirmed', { exact: false })
+      expect(alert).not.toHaveBeenCalled()
+      view.unmount()
     }
   })
+
+  it.each(ACTS)(
+    '$act: after a failed check the screen is still there, and a second try that confirms sends once and clears the line',
+    async ({ run, line, again }) => {
+      ask().mockResolvedValueOnce({ ok: false, reason: 'failed' })
+      const { sent, view } = await run()
+      expect(sent).not.toHaveBeenCalled()
+      expect(lineOf(view, line)).not.toBeNull()
+      // The same button, still there and enabled; the phone confirms this time.
+      const button = view.getAllByTestId(id(again))[0]
+      expect(button.props.accessibilityState?.disabled ?? false).toBe(false)
+      await act(async () => {
+        fireEvent.press(button)
+      })
+      await waitFor(() => expect(sent).toHaveBeenCalledTimes(1))
+      expect(ask()).toHaveBeenCalledTimes(2)
+      expect(lineOf(view, line)).toBeNull()
+    }
+  )
+
+  it.each(ACTS)(
+    '$act: a cancel after a failed check clears the line, and still sends nothing',
+    async ({ run, line, again }) => {
+      ask()
+        .mockResolvedValueOnce({ ok: false, reason: 'failed' })
+        .mockResolvedValueOnce({ ok: false, reason: 'cancelled' })
+      const { sent, view } = await run()
+      expect(lineOf(view, line)).not.toBeNull()
+      await act(async () => {
+        fireEvent.press(view.getAllByTestId(id(again))[0])
+      })
+      await waitFor(() => expect(ask()).toHaveBeenCalledTimes(2))
+      expect(lineOf(view, line)).toBeNull()
+      expect(sent).not.toHaveBeenCalled()
+    }
+  )
 })
 
 describe('"Try again" on memories a grant has not reached', () => {
   const ask = () => confirmOwner as jest.Mock
-  const withPending = (pending: { id: string; name: string }[]) => {
+  const withPending = (pending: { id: string; name: string }[], nav = navigation()) => {
     mockHooks.useAgentConnection = jest.fn(() => ({
       agent: agentView({ pending }),
       loading: false,
       refresh: jest.fn(async () => undefined),
     }))
-    return show(
-      <AgentDetailsScreen {...screenProps(navigation(), { agentId: 'did:key:agent-1', name: 'Notes helper' })} />
-    )
+    return show(<AgentDetailsScreen {...screenProps(nav, { agentId: 'did:key:agent-1', name: 'Notes helper' })} />)
   }
   /** A translation that prints a key's parameters, so the names in a title can be seen. */
   const t = ((key: string, params?: object) => (params ? `${key} ${JSON.stringify(params)}` : key)) as never
@@ -1750,6 +1970,122 @@ describe('"Try again" on memories a grant has not reached', () => {
     await waitFor(() => expect(agentActions.retryPending).toHaveBeenCalledTimes(1))
     expect(agentActions.retryPending).toHaveBeenCalledWith('did:key:agent-1')
     expect(ask().mock.calls).toEqual([['ConnectedAgents.ChangeMemories']])
+  })
+
+  it('the line goes at the next press, before the phone has answered', async () => {
+    let answer: (value: { ok: boolean }) => void = () => undefined
+    ask()
+      .mockReset()
+      .mockResolvedValueOnce({ ok: false, reason: 'failed' })
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    const view = withPending([{ id: 'keyring-memory-b', name: 'Health' }])
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('AgentDetailsRetryPending')))
+    })
+    expect(view.getByTestId(id('AgentDetailsRetryPendingCheckLine'))).toBeTruthy()
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('AgentDetailsRetryPending')))
+    })
+    // The phone is asking again and has not answered: the old line is already gone, and nothing is sent yet.
+    expect(ask()).toHaveBeenCalledTimes(2)
+    expect(view.queryByTestId(id('AgentDetailsRetryPendingCheckLine'))).toBeNull()
+    expect(agentActions.retryPending).not.toHaveBeenCalled()
+    await act(async () => answer({ ok: true }))
+    await waitFor(() => expect(agentActions.retryPending).toHaveBeenCalledTimes(1))
+  })
+
+  it('several pending and a check that does not confirm: one line, under the memory whose "Try again" was pressed', async () => {
+    ask().mockReset().mockResolvedValue({ ok: false, reason: 'failed' })
+    const view = withPending([
+      { id: 'keyring-memory-b', name: 'Health' },
+      { id: 'keyring-memory-c', name: 'Travel' },
+    ])
+    const rowOfLine = async (pressed: number) => {
+      await act(async () => {
+        fireEvent.press(view.getAllByTestId(id('AgentDetailsRetryPending'))[pressed])
+      })
+      const lines = view.getAllByTestId(id('AgentDetailsRetryPendingCheckLine'))
+      expect(lines).toHaveLength(1)
+      const rows = view.getAllByTestId(id('AgentDetailsPending'))
+      return rows.findIndex((row) => {
+        try {
+          expect(row).toContainElement(lines[0])
+          return true
+        } catch {
+          return false
+        }
+      })
+    }
+    expect(await rowOfLine(0)).toBe(0)
+    expect(await rowOfLine(1)).toBe(1)
+    expect(await rowOfLine(0)).toBe(0)
+    expect(agentActions.retryPending).not.toHaveBeenCalled()
+  })
+
+  // The line belongs to one try: another act on the same screen, or coming back to the screen, starts clean.
+  describe('the line does not outlive its try', () => {
+    const failedTry = async (nav = navigation()) => {
+      ask().mockReset().mockResolvedValue({ ok: false, reason: 'failed' })
+      mockHooks.useKeepConnectedOffered = jest.fn(() => true)
+      const view = withPending([{ id: 'keyring-memory-b', name: 'Health' }], nav)
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('AgentDetailsRetryPending')))
+      })
+      expect(view.getByTestId(id('AgentDetailsRetryPendingCheckLine'))).toBeTruthy()
+      return view
+    }
+
+    it.each(['AgentDetailsChangeMemories', 'AgentDetailsExtend', 'AgentDetailsKeepConnected', 'AgentDetailsRevoke'])(
+      'opening %s clears it',
+      async (button) => {
+        const view = await failedTry()
+        await act(async () => {
+          fireEvent.press(view.getByTestId(id(button)))
+        })
+        expect(view.queryByTestId(id('AgentDetailsRetryPendingCheckLine'))).toBeNull()
+      }
+    )
+
+    it('Restore, an act with no sheet, clears it', async () => {
+      ask().mockReset().mockResolvedValue({ ok: false, reason: 'failed' })
+      mockHooks.useAgentConnection = jest.fn(() => ({
+        agent: agentView({
+          pending: [{ id: 'keyring-memory-b', name: 'Health' }],
+          drift: { extra: [], missing: [{ id: 'keyring-memory-a', name: 'Work' }] },
+        }),
+        loading: false,
+        refresh: jest.fn(async () => undefined),
+      }))
+      const view = show(
+        <AgentDetailsScreen {...screenProps(navigation(), { agentId: 'did:key:agent-1', name: 'Notes helper' })} />
+      )
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('AgentDetailsRetryPending')))
+      })
+      expect(view.getByTestId(id('AgentDetailsRetryPendingCheckLine'))).toBeTruthy()
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('MemoryAccessRestore')))
+      })
+      expect(agentActions.restore).toHaveBeenCalledTimes(1)
+      expect(view.queryByTestId(id('AgentDetailsRetryPendingCheckLine'))).toBeNull()
+    })
+
+    it('the screen coming back into focus clears it', async () => {
+      const nav = navigation()
+      const view = await failedTry(nav)
+      const onFocus = (nav.addListener.mock.calls as unknown as Array<[string, () => void]>).filter(
+        ([event]) => event === 'focus'
+      )
+      expect(onFocus.length).toBeGreaterThan(0)
+      await act(async () => onFocus.forEach(([, listener]) => listener()))
+      expect(view.queryByTestId(id('AgentDetailsRetryPendingCheckLine'))).toBeNull()
+    })
+
+    it('CONTROL: with nothing else done, it stays', async () => {
+      const view = await failedTry()
+      await act(async () => undefined)
+      expect(view.getByTestId(id('AgentDetailsRetryPendingCheckLine'))).toBeTruthy()
+    })
   })
 
   it('nothing pending: no "Try again" is drawn, nothing is asked and nothing is sent', () => {

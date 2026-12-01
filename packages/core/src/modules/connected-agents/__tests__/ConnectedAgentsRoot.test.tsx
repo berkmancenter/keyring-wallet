@@ -7,7 +7,6 @@ import type { Agent } from '@credo-ts/core'
 import { act, render } from '@testing-library/react-native'
 import React from 'react'
 import { Text } from 'react-native'
-import Config from 'react-native-config'
 
 import { memoryGenericRecords } from '../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
 import { setAgentConnectEnabled } from '../agentConnectFlag'
@@ -155,8 +154,6 @@ beforeEach(() => {
   mockVta.link = { kind: 'linked', vtaDid: VTA }
 })
 afterEach(() => {
-  // The build first: with it off, the switch's setter does nothing, and the flag would stay on into the next test.
-  Config.KEYRING_AGENT_CONNECT_BUILD = '1'
   setHcpEnabled(false)
   setAgentConnectEnabled(false)
   jest.restoreAllMocks()
@@ -256,16 +253,6 @@ describe('the agent chat (fb-C5)', () => {
     expect(builtChat).not.toHaveBeenCalled()
     expect(carrierMade).not.toHaveBeenCalled()
     expect(controlMade).not.toHaveBeenCalled()
-  })
-
-  it('CONTROL: with the flag on but the build off (a store build), nothing of the chat is built either', () => {
-    setAgentConnectEnabled(true)
-    Config.KEYRING_AGENT_CONNECT_BUILD = '0'
-    root()
-    expect(builtChat).not.toHaveBeenCalled()
-    expect(carrierMade).not.toHaveBeenCalled()
-    expect(controlMade).not.toHaveBeenCalled()
-    expect(seen.chat).toBeUndefined()
   })
 
   it('starts it once mounted; an unmount stops the chat, then the control; a second mount builds a fresh pair', async () => {

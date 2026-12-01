@@ -243,9 +243,6 @@ describe('ConnectedAgents words', () => {
     )
     expect(reaches.sort()).toEqual([
       'container-impl.ts -> components/AgentContactCard',
-      // The build setting (agentConnectBuild.ts), exported for the Developer screen to hide the switch rows: a switch,
-      // like agentConnectFlag, with no words.
-      'index.ts -> agentConnectBuild',
       'index.ts -> agentConnectFlag',
       // P1's rooms switch (agentRoomsFlag.ts), exported for the Developer screen's "Agents in rooms (P1)" row (B3-Z):
       // a switch, like agentConnectFlag, with no words.
@@ -317,13 +314,14 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AgentDetailsScreen.tsx -> agentRoomsFlag',
       'screens/agents/AgentDetailsScreen.tsx -> chat/useAgentChat',
       'screens/agents/AgentDetailsScreen.tsx -> components/AgentActionNotice',
+      'screens/agents/AgentDetailsScreen.tsx -> components/OwnerCheckLine',
       'screens/agents/AgentDetailsScreen.tsx -> memories',
       'screens/agents/AgentDetailsScreen.tsx -> pairing',
       'screens/agents/AgentDetailsScreen.tsx -> revoke',
       'screens/agents/AgentDetailsScreen.tsx -> screens/AgentDetailsView',
       'screens/agents/AgentDetailsScreen.tsx -> screens/AnswersOthersConfirmSheet',
-      'screens/agents/AgentDetailsScreen.tsx -> screens/ApproveView',
       'screens/agents/AgentDetailsScreen.tsx -> screens/ChangeMemoriesView',
+      'screens/agents/AgentDetailsScreen.tsx -> screens/ExtendSheet',
       'screens/agents/AgentDetailsScreen.tsx -> screens/KeepConnectedSheet',
       'screens/agents/AgentDetailsScreen.tsx -> screens/RevokeAgentSheet',
       'screens/agents/AgentMemoriesScreen.tsx -> ConnectedAgentsProvider',
@@ -367,6 +365,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/HcpNoticePoll.tsx -> hcp/hooks',
       'screens/agents/HcpWhatItSawScreen.tsx -> hcp/hooks',
       'screens/agents/HcpWhatItSawScreen.tsx -> hcp/screens/HcpWhatItSawView',
+      // The owner's confirmation helper, in its own file since #1327: it answers with the line's type and words.
+      'screens/agents/askOwner.ts -> components/OwnerCheckLine',
     ])
     const namesToken = files
       .filter((file) => readFileSync(file, 'utf8').includes('COMPONENT_AGENT_CONTACT_CARD'))

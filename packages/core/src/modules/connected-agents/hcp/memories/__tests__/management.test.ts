@@ -2,6 +2,11 @@
  * The C10 seam: each of `entries/get`, `withdraw` and `revise` without a token sends nothing and answers
  * `needsToken`; with a token the payload carries it as `accessToken` and validates against the vendored schema; a
  * task that needs no token goes as before; and the port's outcomes pass through.
+ *
+ * This is C13's T15 (companion 2026-12-01-bam-1.md §5): without an access token, each of the three answers
+ * `needsToken` and sends nothing. T16 (the list, Delete memory with its intent record, and edit) is parked: VTI main
+ * (`280ad920c`, #2963) serves the three tasks to a Context Client only and issues no Management Client token (H0), so
+ * Keyring's path is always `needsToken`; T16 is built once the token question and plan §11 Q9 are answered.
  */
 import { HcpOffError, type HcpVtaPort } from '../../vtaPort'
 import {
@@ -54,7 +59,7 @@ describe('hcpManagementCall', () => {
     ])
   })
 
-  it.each(PAYLOADS)('%s without a token sends nothing and answers needsToken', async (type, payload) => {
+  it.each(PAYLOADS)('T15: %s without a token sends nothing and answers needsToken', async (type, payload) => {
     const { port, sent } = fakePort()
     await expect(hcpManagementCall(port, type, payload, { none: true })).resolves.toEqual({
       ok: false,

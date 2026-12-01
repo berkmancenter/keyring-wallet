@@ -73,6 +73,22 @@ describe('hcpVtaPort', () => {
     })
     expect(withAgentSession).not.toHaveBeenCalled()
   })
+
+  it('supportedTypes asks the session client, and with the flags off asks nothing', async () => {
+    const supportedTypes = jest.fn(async () => ['https://trusttasks.org/spec/hcp/entries/query/0.1'])
+    const withAgentSession = jest.fn((_agent: Agent, _vtaDid: string, use: (client: VtaClient) => Promise<unknown>) =>
+      use({ supportedTypes } as unknown as VtaClient)
+    )
+    const session = { withAgentSession } as unknown as Pick<VtaSession, 'withAgentSession'>
+    const port = hcpVtaPort(AGENT, VTA, session)
+    await expect(port.supportedTypes?.()).rejects.toBeInstanceOf(HcpOffError)
+    expect(withAgentSession).not.toHaveBeenCalled()
+    setAgentConnectEnabled(true)
+    setHcpEnabled(true)
+    await expect(port.supportedTypes?.()).resolves.toEqual(['https://trusttasks.org/spec/hcp/entries/query/0.1'])
+    expect(supportedTypes).toHaveBeenCalledTimes(1)
+    expect(withAgentSession.mock.calls[0][1]).toBe(VTA)
+  })
 })
 
 describe('callHcp', () => {

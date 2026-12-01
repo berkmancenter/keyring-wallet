@@ -30,6 +30,9 @@ const BY_CODE: Record<Exclude<AgentActionCode, 'vdc'>, AgentActionLineKey> = {
   // is true in every case.
   unreachable: 'ActionNotConfirmed',
   notApplied: 'ActionNotApplied',
+  // The memories changed and the capability change with them did not. Until the views have a line of their own for
+  // it, the shared "not applied" line: the VTA does not show the whole change.
+  capabilitiesNotApplied: 'ActionNotApplied',
   lastMemory: 'RestoreLastMemory',
   revokeUnavailable: 'RemoveNotAvailable',
   revokeNotConfirmed: 'RemoveNotConfirmed',

@@ -8,6 +8,11 @@ import { testIdWithKey } from '../../../utils/testable'
 import { AGENT_COLORS } from '../components/agentStyle'
 import AgentActionNotice, { AgentActionLine } from '../components/AgentActionNotice'
 import MemoryPicker, { CreateMemoryResult, PickerMemory } from '../components/MemoryPicker'
+import OwnerCheckLine, {
+  type OwnerAnswer,
+  type OwnerCheckFailure,
+  ownerCheckFailureOf,
+} from '../components/OwnerCheckLine'
 
 /**
  * A widen or narrow, as the logic answers it; the view re-reads the agent's memories after either. A failure always
@@ -24,7 +29,7 @@ export interface ChangeMemoriesViewProps {
   current: string[]
   onCreateMemory: (name: string) => Promise<CreateMemoryResult>
   /** The phone's face or fingerprint check; true only when it passed. Widening asks it first (D34). */
-  confirm: () => Promise<boolean>
+  confirm: () => Promise<OwnerAnswer>
   onWiden: (memoryId: string) => Promise<MemoryChangeResult>
   onNarrow: (memoryId: string) => Promise<MemoryChangeResult>
 }
@@ -70,6 +75,9 @@ const ChangeMemoriesView: React.FC<ChangeMemoriesViewProps> = ({
   // The line the last change left. It spends the change: the sheet then offers only its closing button, and choosing
   // the memory again opens a new sheet, a new action, not a retry inside this one.
   const [line, setLine] = useState<AgentActionLine | undefined>()
+  // The phone's check did not confirm a widening: its line, under the button, until the next press or the sheet's
+  // end. A cancel leaves none.
+  const [check, setCheck] = useState<OwnerCheckFailure>()
   // Memories made here, until the next listing carries them: the picker ticks a new one at once, before any re-read.
   const made = useRef<PickerMemory[]>([])
   const known = () => [...memories, ...made.current.filter((m) => !memories.some((n) => n.id === m.id))]
@@ -93,6 +101,7 @@ const ChangeMemoriesView: React.FC<ChangeMemoriesViewProps> = ({
     if (!ask || working) return
     if (!yes) {
       setLine(undefined)
+      setCheck(undefined)
       setAsk(undefined)
       return
     }
@@ -102,11 +111,16 @@ const ChangeMemoriesView: React.FC<ChangeMemoriesViewProps> = ({
       // Only widening takes the face or fingerprint check (D34): it gives the agent more. Narrowing only takes access
       // away, so one confirmation is enough, by design; do not make the two match.
       if (ask.kind === 'widen') {
+        setCheck(undefined)
         let passed = false
         try {
-          passed = (await confirm()) === true
+          const owner = await confirm()
+          passed = owner === true
+          setCheck(ownerCheckFailureOf(owner))
         } catch {
+          // A confirmation that throws is not a cancel: it is shown.
           passed = false
+          setCheck('checkError')
         }
         if (!passed) return
       }
@@ -150,6 +164,7 @@ const ChangeMemoriesView: React.FC<ChangeMemoriesViewProps> = ({
               accessibilityLabel={ask.kind === 'widen' ? t('ConnectedAgents.Allow') : t('ConnectedAgents.StopUsing')}
             />
           )}
+          <OwnerCheckLine failure={check} testID={testIdWithKey('ChangeMemoriesCheckLine')} />
           <Button
             title={ask.kind === 'widen' ? t('Global.NotNow') : t('ConnectedAgents.Keep')}
             buttonType={ButtonType.Secondary}

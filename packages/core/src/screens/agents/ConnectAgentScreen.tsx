@@ -7,7 +7,7 @@
  * | `idle` | `ConnectAgentForm`, guarded by `useConnectGuard()` |
  * | `awaitingScan` | `ConnectScanView`, with the app's camera |
  * | `awaitingNumber` | `ConnectNumberView` |
- * | `awaitingApproval` | `ApproveView`, confirmed on the phone (`askOwner`: face, fingerprint or passcode) |
+ * | `awaitingApproval` | `ApproveView`, confirmed on the phone (`askOwnerQuietly`: face, fingerprint or passcode) |
  * | `awaitingEnrolment` | `ConnectingView` |
  * | `confirmed` | `ConnectedView` |
  * | `failed`, `expired`, `locked` | `ConnectFailureView`, with the end the pairing reports |
@@ -42,7 +42,7 @@ import ConnectScanView from '../../modules/connected-agents/screens/ConnectScanV
 import { readTrigger } from '../../modules/trust-tasks/module/triggerLink'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 
-import { AgentKeepConnectedSheet, askOwner, formatAgentTime, pickerCreate } from './AgentDetailsScreen'
+import { AgentKeepConnectedSheet, askOwnerQuietly, formatAgentTime, pickerCreate } from './AgentDetailsScreen'
 import { useOpenMyVta } from './AgentNoVta'
 
 type ConnectAgentScreenProps = StackScreenProps<MyAgentStackParams, Screens.ConnectAgent>
@@ -168,7 +168,7 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) =
       until,
       requester: disclosure?.requester,
       sameNetwork: disclosure?.sameNetwork,
-      confirm: askOwner(t, t('ConnectedAgents.ApproveTitle', { name: choice.name })),
+      confirm: askOwnerQuietly(t('ConnectedAgents.ApproveTitle', { name: choice.name })),
     }
   }, [state, memories, t])
 
