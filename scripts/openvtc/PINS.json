@@ -5,10 +5,10 @@
     "vta-agent-memory-agent-connect": {
       "url": "https://github.com/albertoleon7794/vta-agent-memory.git",
       "branch": "integration/agent-connect",
-      "sha": "bbe7d69f7",
+      "sha": "83aaf8c43",
       "commitDate": "2026-11-30",
       "pinnedOn": "2026-11-30",
-      "why": "Keyring's own fork of vta-agent-memory, where the agent connect plugin work (plan D45, \u00a77.6, track B) lands on branch integration/agent-connect before any of it goes upstream: pairing with the link and QR code and the owner's grant at the pinned VTA, the agent's registration after pairing (`device/register` as an `aiAgent` with a device id, which Keyring's enrolment check needs), the chat, and the room parts, \"Answers other people\" on among them, and the HCP Context Client with its owner CLI, `context_query` and \"Answers on\" in the room hook, behind the off-by-default `hcp` feature (bbe7d69f7, the branch's head on 2026-11-30). Reviews of Keyring's agent connect work read the plugin side here. A separate clone: the upstream entry vta-agent-memory stays at OpenVTC main 80047d9, the base the fork extends. `branch` names the branch sync-external digests and advances on, since the fork's default branch is main.",
+      "why": "Keyring's own fork of vta-agent-memory, where the agent connect plugin work (plan D45, \u00a77.6, track B) lands on branch integration/agent-connect before any of it goes upstream: pairing with the link and QR code and the owner's grant at the pinned VTA, the agent's registration after pairing (`device/register` as an `aiAgent` with a device id, which Keyring's enrolment check needs), the chat, and the room parts, \"Answers other people\" on among them and the agent's name record carrying its `delegation` (RM6), and the HCP Context Client with its owner CLI, `context_query` and \"Answers on\" in the room hook, behind the off-by-default `hcp` feature (83aaf8c43, the branch's head on 2026-11-30). Reviews of Keyring's agent connect work read the plugin side here. A separate clone: the upstream entry vta-agent-memory stays at OpenVTC main 80047d9, the base the fork extends. `branch` names the branch sync-external digests and advances on, since the fork's default branch is main.",
       "watch": [
         "src/",
         "Cargo.toml",
