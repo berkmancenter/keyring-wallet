@@ -326,8 +326,11 @@ minutes between attempts that fail on a tunnel (`stack.mjs` says so when cloudfl
    pinned VTA serves (VTI A7, #2956, from `5175314c`). The row must read On. Then the step asks the CLI once more: the
    VTA delivers the directive with that `entries/query` answer, and the CLI keeps what it saw for its room hook in
    `$HOME/.config/vta-agent-memory/hcp-answers.json` (no token, no directive text). The step passes only when that file
-   holds a `permit` for this run's grant and no `deny`; the run directory keeps a copy. A refusal ("Your VTA didn't
-   accept this change."), Off, or no directive at the agent fails it.
+   holds a `permit` for this run's grant and no `deny`; the result's `evidence.agentSaw` records what it held then. The
+   run directory's `hcp-answers.json` is the file at the end of the run, after revoke, when it no longer holds the
+   permit. A refusal ("Your VTA didn't accept this change."), Off, or no directive at the agent fails it. This step
+   replaces the "Answers on" known gap ("NOT RUN: waiting for VTI A7") in the 7.27 runbook,
+   `docs/plans/agent-connect-plan/2026-12-01-bam-2.md` §5.2, which is not revised after it merged.
 5. `new-memory`: a new memory is saved ("Saved as something you said"): its view closes; an outcome line means it was not.
 6. `revoke`: Revoke and its sheet. The CLI prints `"stopped":"revoked"` for its grant, acknowledges the notice and
    exits 0. Keyring's notice line shows "Telling…", then "was told at <time>".
