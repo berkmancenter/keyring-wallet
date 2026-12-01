@@ -2131,6 +2131,7 @@
     "AgentCommunityStatus_": ["src/modules/trust-tasks/screens/CommunityCard.tsx"],
     "AgentCreateStep_": ["src/modules/trust-tasks/screens/VtaCreateAgent.tsx"],
     "AgentDeviceAccess_": ["src/modules/trust-tasks/screens/DeviceRow.tsx"],
+    "AgentDeviceAiAgent_": ["src/modules/trust-tasks/screens/DeviceRow.tsx"],
     "AgentDeviceDetails_": ["src/modules/trust-tasks/screens/DeviceRow.tsx"],
     "AgentDeviceDid_": ["src/modules/trust-tasks/screens/DeviceRow.tsx"],
     "AgentDeviceRemove_": ["src/modules/trust-tasks/screens/DeviceRow.tsx"],

@@ -113,13 +113,17 @@ describe('an AI agent among the devices', () => {
   })
 
   test('one this phone does not list carries the "AI agent" tag beside its name; the owner\'s own devices carry none', async () => {
-    jest.spyOn(vtaAgent, 'agentDevices').mockResolvedValue([thisPhone, oldPhone, aiAgent])
+    // A browser plugin's registered binding (consumerKind `browser`) as the listing gives it: no aiAgent reading.
+    const BROWSER = 'did:key:z6MkBrowserKind000000005'
+    const browser = device(BROWSER, { deviceId: 'dev-browser', displayName: 'Chrome plugin', platform: 'browser' })
+    // `plugin` is on the access list with no binding at all.
+    jest.spyOn(vtaAgent, 'agentDevices').mockResolvedValue([thisPhone, oldPhone, aiAgent, plugin, browser])
     const tree = await show()
     const nameLine = tree.getByTestId(id(`AgentDeviceAiAgent_${deviceKey(AGENT)}`))
     expect(nameLine).toHaveTextContent(/Notes helper/)
     expect(within(nameLine).getByTestId(id('AgentTag'))).toHaveTextContent('Rooms.AgentBadge')
     expect(tree.getAllByTestId(id('AgentTag'))).toHaveLength(1)
-    for (const did of [THIS, OLD]) {
+    for (const did of [THIS, OLD, PLUGIN, BROWSER]) {
       expect(within(tree.getByTestId(id(`AgentDevice_${deviceKey(did)}`))).queryByTestId(id('AgentTag'))).toBeNull()
     }
   })
