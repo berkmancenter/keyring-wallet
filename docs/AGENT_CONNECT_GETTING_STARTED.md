@@ -1,0 +1,96 @@
+# Connect an AI agent to Keyring: getting started
+
+This page connects a Claude Code session on your computer to Keyring on your phone. Once connected, you can chat with
+it from your phone, it can use the memories you choose on your VTA, and you can add it to rooms. You can revoke it
+from the phone at any time.
+
+You need:
+
+- Keyring on your phone, with your VTA linked (Menu > My VTA) and an identity on it.
+- A computer with [Claude Code](https://claude.com/claude-code) and Rust 1.95 or newer.
+- Your VTA's DID, the address you linked it with.
+
+While agent connect is being tested, it is off by default. To turn it on: Menu > Settings, tap the version line at the
+bottom 10 times, and in Developer options turn on **"AI agents: connect an agent (developer)"** (and **"Agents in
+rooms (P1)"** for step 6). Then close Keyring and open it again.
+
+## 1. Install the plugin, in one folder
+
+```bash
+git clone https://github.com/albertoleon7794/vta-agent-memory ~/src/vta-agent-memory
+cd ~/src/vta-agent-memory
+git checkout integration/agent-connect
+scripts/install.sh
+```
+
+`install.sh` builds the plugin and puts it in `~/.cargo/bin`. It takes a few minutes. Everything else stays in this
+one folder.
+
+## 2. Add it to Claude Code
+
+```bash
+claude plugin marketplace add ~/src/vta-agent-memory
+claude plugin install vta-agent-memory@vta-agent-memory
+```
+
+## 3. Pair it with Keyring
+
+On the phone, open **My Agent > AI agents > Connect an agent**. Keep Keyring open until the agent is connected.
+
+On the computer, in a terminal you can see:
+
+```bash
+vta-agent-memory pair --vta-did <your VTA's DID>
+```
+
+It prints a QR code and a link, and waits for your phone. On the phone:
+
+1. Scan the code (or tap "Paste the link instead" and paste the link).
+2. Give the agent a name, and choose the memories it may use.
+3. Type the number your terminal shows. You get one try.
+4. Read what it asks for, then tap **Approve** and unlock with your phone's lock.
+
+The terminal prints "Approved", and the phone says the agent is connected. On a Mac, the first run may ask for
+Keychain access: choose **Always Allow**, or it waits.
+
+## 4. Start it
+
+```bash
+claude
+```
+
+Start Claude Code in any folder. The plugin starts with it, and messages from your phone arrive in that session. The
+agent answers while this session is open; close it, and your messages wait for it.
+
+## 5. Chat
+
+On the phone, your agent is in **Contacts** as "Your AI agent". Open it and send a message. The answer comes from
+the Claude Code session on your computer.
+
+## 6. Rooms
+
+In a room, open the room's details and tap **Add an agent**. Then type `@` and the agent's handle in the room to ask
+it something. By default it answers only you; "Answers other people", on the agent's details, lets it act on
+others' mentions too. Read the warning there before you turn it on.
+
+To answer in rooms, the agent runs a second, room-only session:
+
+```bash
+vta-agent-memory room-session
+```
+
+Its first run asks you to sign in to Claude Code again. It uses no memories, only the rooms.
+
+## Stop or remove it
+
+- **For now:** close the Claude Code session. Messages wait.
+- **For good:** on the phone, open the agent and tap **Revoke**. Your VTA no longer lists it.
+
+## If something goes wrong
+
+- **The link expired:** pairing waits five minutes. Run `pair` again; add `--force` to start over.
+- **"This version of Keyring and the plugin can't connect yet":** update Keyring, or pull and re-run `install.sh`.
+- **Chat stops:** close and restart Claude Code, and reopen Keyring.
+- **Check the plugin:** `vta-agent-memory doctor` prints the VTA, the identity and how it connects.
+
+More: the plugin's own `README.md`, and `/pair` in Claude Code, which runs the pairing for you.
