@@ -98,7 +98,7 @@ A row whose proof is jest or plugin CI is listed too, marked as a CI row, so the
 
 **Developer switches.**
 
-- A test build with `KEYRING_AGENT_CONNECT_BUILD=1` (#1131; `test-builds.yml` sets it, store builds refuse it).
+- Any build of the app at or after #1337; agent connect and rooms are off by default (Developer switches). #1131's build key is gone.
 - Agent connect on: the Developer screen's `ToggleEnableAgentConnect` row (#1158).
 - The P1 switch `isAgentRoomsEnabled()` on (#1123). **There was no way to turn it on in a build at `751580918`:** its
   Developer row is backlog 3's part B3-Z, #1177, which has merged since `751580918`.
