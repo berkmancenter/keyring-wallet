@@ -20,6 +20,7 @@ import {
   nextHcpPoll,
   pollHcpNotice,
   revokeHcpGrant,
+  stopsBeingUsable,
   useHcpNotice,
   type HcpRevokeDeps,
 } from '../revoke'
@@ -976,6 +977,64 @@ describe('pollHcpNotice: the audit log by grant (the "Telling…" rule)', () => 
     expect(await pollHcpNotice(deps, CLIENT_VID)).toEqual({ connection: revoked() })
     expect(await store.get(CLIENT_VID)).toEqual(revoked())
     expect(sent(task, HCP_DISCLOSURES_SUMMARY)).toBe(0)
+  })
+
+  // HCP-G: a stored time that can't be read ends the audit read as a failure, never a RangeError; the summary stands
+  // in, as for a malformed answer.
+  describe('a stored time that cannot be read', () => {
+    const delivered = async () => summary([{ notification: 'delivered', usableUntil: iso(REVOKED_AT + 4 * SECOND) }])
+    const pollCorrupt = async (record: HcpConnection) => {
+      // The audit log answers as a real one would; only the record is corrupt.
+      const log = auditLog([DISCLOSED, REVOKE])
+      const fallback = fakeVta({ summaries: [delivered] })
+      const task = jest.fn(async (type: string, payload: Record<string, unknown>) =>
+        type === HCP_AUDIT_READ ? log.task(type, payload) : fallback.task(type, payload)
+      )
+      const { deps, store } = await setup(record, { port: { task } as HcpVtaPort, task }, at)
+      const result = await pollHcpNotice(deps, CLIENT_VID)
+      return { result, after: await store.get(CLIENT_VID), task }
+    }
+
+    it.each([
+      ['approvedAt', { approvedAt: 'not a time' }],
+      ['approvalStartedAt', { approvalStartedAt: 'not a time' }],
+      ['revokedAt', { revokedAt: 'not a time', maxUseSeconds: 600 }],
+      ['auditStep1.revokedEventAt', { auditStep1: { revokedEventAt: 'not a time', cut: false } }],
+    ])('a corrupt %s: a failure, never a throw: no audit read, and the summary is read instead', async (_, change) => {
+      const { result, task } = await pollCorrupt({ ...revoked(), ...change })
+      expect(result.connection).toBeDefined()
+      expect(sent(task, HCP_AUDIT_READ)).toBe(0)
+      expect(sent(task, HCP_DISCLOSURES_SUMMARY)).toBe(1)
+    })
+
+    it('a corrupt approvedAt: the summary’s answer settles the notice', async () => {
+      const { after } = await pollCorrupt({ ...revoked(), approvedAt: 'not a time' })
+      expect(after?.notice).toEqual({ state: 'told', at: iso(REVOKED_AT + 4 * SECOND) })
+    })
+
+    it('a corrupt revokedAt: stopsBeingUsable gives no bound and does not throw', () => {
+      const record = { ...revoked(), revokedAt: 'not a time', maxUseSeconds: 600 }
+      expect(() => stopsBeingUsable(record)).not.toThrow()
+      expect(stopsBeingUsable(record, iso(REVOKED_AT + 20 * MINUTE))).toBe(iso(REVOKED_AT + 20 * MINUTE))
+    })
+
+    // control: valid stored times read the audit log as before, and the summary is never read.
+    it('control: valid times read the audit log, with the bound, and read no summary', async () => {
+      const record = {
+        ...revoked(),
+        revokedAt: iso(REVOKED_AT),
+        approvalStartedAt: '2026-11-27T10:00:00.000Z',
+        maxUseSeconds: 600,
+      }
+      const { after, task } = await pollCorrupt(record)
+      expect(sent(task, HCP_AUDIT_READ)).toBeGreaterThan(0)
+      expect(sent(task, HCP_DISCLOSURES_SUMMARY)).toBe(0)
+      expect(after?.notice).toEqual(TELLING())
+      expect(task.mock.calls.find((c) => c[0] === HCP_AUDIT_READ)?.[1]).toMatchObject({
+        from: iso(Date.parse('2026-11-27T10:00:00.000Z') - MINUTE),
+      })
+      expect(stopsBeingUsable(record)).toBe(iso(REVOKED_AT + 10 * MINUTE))
+    })
   })
 
   // S6: with maxUseSeconds known, "stops being usable at" is never earlier than revokedAt + maxUseSeconds.

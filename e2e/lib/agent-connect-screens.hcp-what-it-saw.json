@@ -1,0 +1,173 @@
+{
+  "about": "\"What <name> saw\" on the HCP lane (step 7.29, C4; backlog 4 part 11), as a view: unreachable, behind the HCP flag. Read with agent-connect-screens.json by the screen catalogue, with the same fields. Its words are the HcpWhatItSaw.<key> ids of hcp/whatItSaw/copy.ts, read back through __tests__/fixtures/hcpWordSource.ts. Agent names, category and purpose labels, counts and times are data inside those words, so no entry lists them.",
+  "canvas": "docs/plans/agent-connect-plan/canvas/",
+  "kit": "docs/plans/agent-connect-plan/mockups/",
+  "states": [
+    {
+      "id": "hcp-what-it-saw",
+      "step": "7.29",
+      "marker": "HcpWhatItSaw",
+      "frame": "53-hcp-what-it-saw.png",
+      "kit": null,
+      "words": [
+        "HcpWhatItSaw.WhatItSawTitle",
+        "HcpWhatItSaw.WhatItSawSummary",
+        "HcpWhatItSaw.WhatItSawRead",
+        "HcpWhatItSaw.WhatItSawConnected"
+      ],
+      "frameOnly": [
+        {
+          "what": "the stand-ins \"<categories>\", \"<category>\" and \"<purpose>\", and \"Read <category> for <purpose>\"",
+          "why": "the frame had no labels yet; the phone shows hcp/whatItSaw/labels.ts's, as \"Read your <category> to <purpose>\" (plan §6, decided 2026-11-25)"
+        },
+        {
+          "what": "\"Connected\" with no time",
+          "why": "the copy gives every grant row its time (backlog 1 part 3, the time PROPOSED)"
+        },
+        { "what": "the canvas note box (\"Canvas note, not on the phone\")", "why": "a canvas note, not on the phone" },
+        {
+          "what": "the band \"HCP lane: behind the flag, off by default\", the \"<title>\" stand-in and the tab bar",
+          "why": "canvas labels, not on the phone; the header and the tabs are set by the navigator, which the wiring adds"
+        }
+      ]
+    },
+    {
+      "id": "hcp-what-it-saw-revoked",
+      "step": "7.29",
+      "marker": "HcpWhatItSawRow",
+      "frame": "53-hcp-what-it-saw.png",
+      "kit": null,
+      "words": [
+        "HcpWhatItSaw.WhatItSawTitle",
+        "HcpWhatItSaw.WhatItSawSummaryNoUntil",
+        "HcpWhatItSaw.WhatItSawTold",
+        "HcpWhatItSaw.WhatItSawRevoked",
+        "HcpWhatItSaw.WhatItSawRead",
+        "HcpWhatItSaw.WhatItSawConnected"
+      ],
+      "frameOnly": [
+        {
+          "what": "the stand-ins \"<categories>\", \"<category>\" and \"<purpose>\"",
+          "why": "the phone shows hcp/whatItSaw/labels.ts's labels"
+        },
+        { "what": "the canvas note box (\"Canvas note, not on the phone\")", "why": "a canvas note, not on the phone" },
+        {
+          "what": "the band \"HCP lane: behind the flag, off by default\", the \"<title>\" stand-in and the tab bar",
+          "why": "canvas labels, not on the phone; the header and the tabs are set by the navigator"
+        }
+      ],
+      "appOnly": [
+        {
+          "what": "the \"Revoked\" and \"Told it was revoked\" rows",
+          "why": "the frame's note names them and does not draw them; they take the read rows' layout, with their own icons"
+        },
+        {
+          "what": "the summary without \"It can use what it read until <time>.\"",
+          "why": "its usableUntil has passed, which that sentence would misstate (WhatItSawSummaryNoUntil, PROPOSED)"
+        }
+      ]
+    },
+    {
+      "id": "hcp-what-it-saw-empty",
+      "step": "7.29",
+      "marker": "HcpWhatItSawEmpty",
+      "frame": "53-hcp-what-it-saw.png",
+      "kit": null,
+      "words": [
+        "HcpWhatItSaw.WhatItSawTitle",
+        "HcpWhatItSaw.WhatItSawConnected",
+        "HcpWhatItSaw.WhatItSawEmpty"
+      ],
+      "frameOnly": [
+        { "what": "the summary card and the two read rows", "why": "nothing has been read, so there is no summary or read row" },
+        { "what": "the canvas note box (\"Canvas note, not on the phone\")", "why": "a canvas note, not on the phone" },
+        {
+          "what": "the band \"HCP lane: behind the flag, off by default\", the \"<title>\" stand-in and the tab bar",
+          "why": "canvas labels, not on the phone; the header and the tabs are set by the navigator"
+        }
+      ],
+      "appOnly": [
+        {
+          "what": "\"It hasn't read anything yet.\" in the rows' card, under \"Connected\"",
+          "why": "the frame's note gives the words and not the placement"
+        }
+      ]
+    },
+    {
+      "id": "hcp-what-it-saw-other-purpose",
+      "step": "7.29",
+      "marker": "HcpWhatItSawRow",
+      "frame": null,
+      "noFrame": "no frame draws a read for a purpose plan §6 does not name, or a single read; this state uses frame 53's layout",
+      "kit": null,
+      "words": [
+        "HcpWhatItSaw.WhatItSawTitle",
+        "HcpWhatItSaw.WhatItSawSummaryOne",
+        "HcpWhatItSaw.WhatItSawReadOther",
+        "HcpWhatItSaw.WhatItSawConnected"
+      ]
+    },
+    {
+      "id": "hcp-what-it-saw-more",
+      "step": "7.29",
+      "marker": "HcpWhatItSawMore",
+      "frame": null,
+      "noFrame": "no frame draws a list cut at 500 events; this state uses frame 53's layout, with the line under the rows",
+      "kit": null,
+      "words": [
+        "HcpWhatItSaw.WhatItSawTitle",
+        "HcpWhatItSaw.WhatItSawSummary",
+        "HcpWhatItSaw.WhatItSawRead",
+        "HcpWhatItSaw.WhatItSawConnected",
+        "HcpWhatItSaw.WhatItSawMore"
+      ]
+    },
+    {
+      "id": "hcp-what-it-saw-unreachable",
+      "step": "7.29",
+      "marker": "HcpWhatItSawError",
+      "frame": "53-hcp-what-it-saw.png",
+      "kit": null,
+      "words": [
+        "HcpWhatItSaw.WhatItSawTitle",
+        "HcpWhatItSaw.WhatItSawUnreachable",
+        "ConnectedAgents.TryAgain",
+        "HcpWhatItSaw.WhatItSawSummary",
+        "HcpWhatItSaw.WhatItSawConnected"
+      ],
+      "frameOnly": [
+        { "what": "the two read rows", "why": "the audit read stopped before them; the view shows what was read" },
+        { "what": "the canvas note box (\"Canvas note, not on the phone\")", "why": "a canvas note, not on the phone" },
+        {
+          "what": "the band \"HCP lane: behind the flag, off by default\", the \"<title>\" stand-in and the tab bar",
+          "why": "canvas labels, not on the phone; the header and the tabs are set by the navigator"
+        }
+      ],
+      "appOnly": [
+        {
+          "what": "the unreachable line in a warning box under the title, with \"Try again\"",
+          "why": "the frame's note gives the words and not the placement; \"Try again\" is the base path's, since reading again can help"
+        }
+      ]
+    },
+    {
+      "id": "hcp-what-it-saw-refused",
+      "step": "7.29",
+      "marker": "HcpWhatItSawError",
+      "frame": null,
+      "noFrame": "no frame draws a refused read (WhatItSawRefused is PROPOSED); this state uses frame 53's layout with the unreachable state's box and no retry",
+      "kit": null,
+      "words": ["HcpWhatItSaw.WhatItSawTitle", "HcpWhatItSaw.WhatItSawRefused"]
+    },
+    {
+      "id": "hcp-what-it-saw-loading",
+      "step": "7.29",
+      "marker": "HcpWhatItSaw",
+      "frame": null,
+      "noFrame": "no frame draws the reads running; a spinner, as the HCP list draws its own",
+      "kit": null,
+      "words": [],
+      "noWords": "a spinner while the two reads run"
+    }
+  ]
+}
