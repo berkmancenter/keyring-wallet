@@ -249,8 +249,9 @@ async function importUnderWay(
     await removeCopies()
     return { result: 'notStarted', error }
   }
-  // From here the wallet's store is being replaced: nothing else may read it. Pickup is stopped first, under the same
-  // limit, so a shutdown that does not finish in time still leaves no pickup reading or writing the store below.
+  // From here the wallet's store is being replaced: nothing else may read it. Pickup is stopped first, and waited for
+  // for up to WALLET_IMPORT_SHUTDOWN_WAIT_MS of its own, then the agent's shutdown for up to as long again: up to twice
+  // that in all. A shutdown that does not finish in time still leaves no pickup reading or writing the store below.
   let pickupWaited: ReturnType<typeof setTimeout> | undefined
   await Promise.race([
     Promise.resolve()
