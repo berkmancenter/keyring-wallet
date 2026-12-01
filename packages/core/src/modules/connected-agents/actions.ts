@@ -19,7 +19,8 @@ import type { AgentAccessPort, AccessEntry } from './carriage'
 import { completeEnrolment } from './carriage'
 import type { ConnectionRecords } from './driver'
 import { entryLive } from './entryRead'
-import { PAIRING_CONFIRMED, PAIRING_ENDED, personaSigningKeyId } from './driver'
+import { type PairingFacts, endPairing, pairingIdOfRecord } from './pairingFacts'
+import { personaSigningKeyId } from './driver'
 import { MEMORY_WRITE, NO_MEMORY_CAPABILITIES, NOT_FINISHED_AFTER_MS, TEMPORARY_GRANT_MS, expiryIso } from './pairing'
 import { expiresAtMs, memoryDrift, roomContextsOf, statusOf } from './status'
 import type { AgentConnection } from './types'
@@ -74,6 +75,8 @@ export type ActionPorts = {
   signingKeyIdOf?: (personaDid: string) => string
   /** Step 7.10's revoke (#1077). Absent until it is on the branch. */
   revokeEntry?: RevokeEntryPort
+  /** What is known of each pairing as a whole (`pairingFacts.ts`), shared with the driver. Absent: nothing is kept. */
+  pairings?: PairingFacts
   /**
    * The persona contexts of the agent's rooms, which its entry may hold (§3.15 item 5). Default: the record's
    * `rooms[].personaContext` (`roomContextsOf`, fb-P1c).
@@ -248,17 +251,16 @@ export class AgentActions {
     if (!record) return fail('noRecord')
     const status = statusOf(record, clock())
     if (status !== 'expired' && status !== 'revoked' && status !== 'notFinished') return fail('notOffered')
-    // The owner asked for it to go. A pairing still waited on is ended first: if the removal cannot be shown done
-    // below (the entry has moved to a key this row does not name yet), no reconcile may finish the pairing afterwards.
-    // Under the row's own lock, where a confirmation claims the row too: one of the two is first. If the confirmation
-    // was, the agent is connected and this row is about to go: Remove is not offered for it, as for any connected agent.
-    if (record.pairingInFlight !== undefined && record.pairingInFlight.phase !== PAIRING_ENDED) {
-      const marked = await connections.update(id, (r) =>
-        r.pairingInFlight === undefined || r.pairingInFlight.phase === PAIRING_CONFIRMED
-          ? r
-          : { ...r, pairingInFlight: { ...r.pairingInFlight, phase: PAIRING_ENDED } }
-      )
-      if (marked?.pairingInFlight?.phase === PAIRING_CONFIRMED) return fail('notOffered')
+    // The owner asked for it to go. An unfinished pairing is ended first, as a fact of the pairing and not of this
+    // row: if the removal cannot be shown done below (the entry has moved to a key this row does not name yet), no
+    // check of the entry, also one already on its way, may record the agent as connected afterwards, under whatever
+    // key. A confirmation asks the same fact in the same step, so one of the two is first: if the confirmation was,
+    // the agent is connected, and Remove is not offered for it, as for any connected agent. A claim older than the
+    // pairing's ten minutes never came to a connected record, and does not stand in the way.
+    const pairingId = status === 'notFinished' ? pairingIdOfRecord(record) : undefined
+    if (pairingId && this.ports.pairings) {
+      const claimStands = clock() - Date.parse(record.createdAt) < NOT_FINISHED_AFTER_MS
+      if ((await endPairing(this.ports.pairings, pairingId, claimStands)) === 'confirmed') return fail('notOffered')
     }
     let listed: boolean
     try {

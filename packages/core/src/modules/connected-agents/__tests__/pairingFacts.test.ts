@@ -1,0 +1,137 @@
+/**
+ * What is known of a pairing as a whole (`pairingFacts.ts`), on the store the wallet keeps it in: whichever of "the
+ * owner ended it" and "a confirmation claimed it" is decided first stands.
+ */
+import type { Agent } from '@credo-ts/core'
+
+import { memoryGenericRecords } from '../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
+import {
+  KeyedPairingFacts,
+  PAIRING_FACT_KEPT_MS,
+  endPairing,
+  mayRecordConnected,
+  pairingIdOf,
+  pairingIdOfRecord,
+} from '../pairingFacts'
+
+const K_T = 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK'
+const T0 = Date.parse('2026-11-26T12:00:00Z')
+const ID = pairingIdOf(K_T, T0)
+
+function facts() {
+  const clock = { now: T0 }
+  const agent = { genericRecords: memoryGenericRecords() } as unknown as Agent
+  return { clock, agent, kept: new KeyedPairingFacts(agent, () => clock.now) }
+}
+
+describe('whichever is decided first stands', () => {
+  it('a confirmation first: it may record, and the owner is then told the agent is connected', async () => {
+    const f = facts()
+    expect(await mayRecordConnected(f.kept, ID)).toBe(true)
+    expect(await endPairing(f.kept, ID, true)).toBe('confirmed')
+    expect(await f.kept.get(ID)).toBe('confirmed')
+    // Asked again, as a pairing taken up a second time asks: the same answer.
+    expect(await mayRecordConnected(f.kept, ID)).toBe(true)
+  })
+
+  it('the owner first: nothing may be recorded as connected, then or later', async () => {
+    const f = facts()
+    expect(await endPairing(f.kept, ID, true)).toBe('ended')
+    expect(await mayRecordConnected(f.kept, ID)).toBe(false)
+    expect(await mayRecordConnected(f.kept, ID)).toBe(false)
+    expect(await f.kept.get(ID)).toBe('ended')
+  })
+
+  it('both at once, in either order of asking: one answer, and they agree', async () => {
+    for (const ownerAsksFirst of [true, false]) {
+      const f = facts()
+      const asks = ownerAsksFirst
+        ? [endPairing(f.kept, ID, true), mayRecordConnected(f.kept, ID)]
+        : [mayRecordConnected(f.kept, ID), endPairing(f.kept, ID, true)]
+      const [first, second] = await Promise.all(asks)
+      const owner = ownerAsksFirst ? first : second
+      const confirmation = ownerAsksFirst ? second : first
+      // Never "ended" for the owner and "may record" for the confirmation.
+      expect([owner, confirmation]).toEqual(ownerAsksFirst ? ['ended', false] : ['confirmed', true])
+      expect(await f.kept.get(ID)).toBe(owner)
+    }
+  })
+
+  it("a claim past the pairing's ten minutes does not stand: the owner can end it; CONTROL: inside them it stands", async () => {
+    const f = facts()
+    await mayRecordConnected(f.kept, ID)
+    expect(await endPairing(f.kept, ID, true)).toBe('confirmed')
+    expect(await endPairing(f.kept, ID, false)).toBe('ended')
+    expect(await mayRecordConnected(f.kept, ID)).toBe(false)
+  })
+
+  it('one pairing says nothing of another', async () => {
+    const f = facts()
+    await endPairing(f.kept, ID, true)
+    expect(await mayRecordConnected(f.kept, pairingIdOf(K_T, T0 + 1))).toBe(true)
+    expect(await f.kept.get(ID)).toBe('ended')
+  })
+
+  it('a pairing with no identity, or a phone that keeps no facts, has nothing to ask: it may record', async () => {
+    const f = facts()
+    expect(await mayRecordConnected(undefined, ID)).toBe(true)
+    expect(await mayRecordConnected(f.kept, undefined)).toBe(true)
+    expect((f.agent.genericRecords as unknown as { records: unknown[] }).records).toEqual([])
+  })
+
+  it('a stored value that is not one of the two is read as none', async () => {
+    const f = facts()
+    const records = f.agent.genericRecords as unknown as {
+      save(r: { content: unknown; tags: unknown }): Promise<unknown>
+    }
+    await endPairing(f.kept, ID, true)
+    const stored = (f.agent.genericRecords as unknown as { records: { content: { fact: unknown } }[] }).records
+    expect(stored).toHaveLength(1)
+    stored[0].content.fact = 'somethingElse'
+    expect(await f.kept.get(ID)).toBeUndefined()
+    expect(records).toBeDefined()
+  })
+})
+
+describe('how long a fact is kept', () => {
+  it('a day from when it was first decided, and never dropped while its pairing has a row or record', async () => {
+    const f = facts()
+    await endPairing(f.kept, ID, true)
+    f.clock.now = T0 + PAIRING_FACT_KEPT_MS
+    await f.kept.prune(f.clock.now, new Set())
+    expect(await f.kept.get(ID)).toBe('ended')
+    f.clock.now += 1
+    await f.kept.prune(f.clock.now, new Set([ID]))
+    expect(await f.kept.get(ID)).toBe('ended')
+    await f.kept.prune(f.clock.now, new Set())
+    expect(await f.kept.get(ID)).toBeUndefined()
+  })
+
+  it('the day counts from the first decision, not from a later change of it', async () => {
+    const f = facts()
+    await mayRecordConnected(f.kept, ID)
+    f.clock.now = T0 + PAIRING_FACT_KEPT_MS - 1000
+    expect(await endPairing(f.kept, ID, false)).toBe('ended')
+    f.clock.now = T0 + PAIRING_FACT_KEPT_MS + 1
+    await f.kept.prune(f.clock.now, new Set())
+    expect(await f.kept.get(ID)).toBeUndefined()
+  })
+})
+
+describe("a row's pairing", () => {
+  it('the id it carries; else the one read from the pairing it keeps; else none', () => {
+    expect(pairingIdOfRecord({ pairingId: 'carried', pairingInFlight: { subject: K_T, grantedAt: T0 } })).toBe(
+      'carried'
+    )
+    expect(pairingIdOfRecord({ pairingInFlight: { subject: K_T, grantedAt: T0 } })).toBe(ID)
+    for (const kept of [
+      undefined,
+      {},
+      { subject: K_T },
+      { subject: 7, grantedAt: T0 },
+      { subject: K_T, grantedAt: NaN },
+    ])
+      expect(pairingIdOfRecord({ pairingInFlight: kept as never })).toBeUndefined()
+    expect(pairingIdOfRecord({ pairingId: '' })).toBeUndefined()
+  })
+})

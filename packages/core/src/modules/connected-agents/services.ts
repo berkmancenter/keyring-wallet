@@ -18,6 +18,7 @@ import { type AgentContextSweepPorts, removeRefusedAgentContext, sweepAgentConte
 import { AgentActions, type RevokeEntryPort } from './actions'
 import { isAgentRoomsEnabled } from './agentRoomsFlag'
 import { type AnswersOthersPorts, setAnswersOthers } from './answersOthers'
+import { KeyedPairingFacts } from './pairingFacts'
 import { type AgentControl, type SettingsLocale } from './chat/control'
 import { ENVELOPE_TYPE } from './chat/envelope'
 import type { AgentAccessPort } from './carriage'
@@ -259,12 +260,15 @@ export function connectedAgentsServices(
   // The pairings a Connect screen is driving in this session, by the key each entry was made for.
   const livePairings = new Set<string>()
   const randomBytes = (length: number) => agent.kms.randomBytes({ length })
+  // What is known of each pairing as a whole: one store, for the driver that confirms and the actions that remove.
+  const pairings = new KeyedPairingFacts(agent, clock)
   const agentActions = new AgentActions({
     clock,
     access,
     connections,
     vdcSign,
     revokeEntry: revokeEntryPort(revokeVta),
+    pairings,
     // The rooms' persona contexts are allowed on the entry: Restore never narrows them away (fb-P1c).
     roomContextsOf,
   })
@@ -608,6 +612,7 @@ export function connectedAgentsServices(
         removeLeftover: (id) => agentActions.remove(id),
         // The pairings a screen is driving: the reconcile takes up only the others.
         live: livePairings,
+        pairings,
       },
       onState
     )
