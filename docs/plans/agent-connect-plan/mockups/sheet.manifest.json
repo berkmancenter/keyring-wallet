@@ -7,7 +7,7 @@
   "height": 8664,
   "sheet": {
     "file": "sheet.png",
-    "sha256": "e6703a000dad6c4db220562d84cfd907e2ab6419dfaad4273260ac9e5d67e716"
+    "sha256": "ed52f4257343f050da488097a6b9e136f1e1031502bfbd9f4bc9dde2485c609d"
   },
   "svgs": {
     "01-connect-name.svg": "2f239ab0f7ca44bd5987436b1f497859fdaca3ae16ec1d573f737a177add8e1f",
@@ -23,7 +23,7 @@
     "11-agent-details.svg": "cd5f53f647aa5570a0de6cc2eb5a15431ef4599f2216a7e07921f2b1849d0b87",
     "12-composer-add-sheet.svg": "e78753bd0d276e9b671a739649d870391679ceffe383414ba2dc61bbca737ba0",
     "13-room-add-agent.svg": "6b9f8195421d9f6dcaf030aaa1bd05db7bbf8a5cb9c7913f5b01c1fec252a5a5",
-    "14-what-it-remembers.svg": "73f212f7c437f0d5e64c3f3e6bd7bb0342ca8ee68615ceac89984821cbf67c10",
+    "14-what-it-remembers.svg": "0cf678cd04c09b711e91dc98f158aa10c5e9aa48c86d86e79f3d113908e5ad50",
     "15-room-agents-section.svg": "d9f4e7fba6152e0e81f2e48999e2daadfb8c9f0d52bc698d25fa970a88be9e9e",
     "16-room-members-agents.svg": "1c7fb904a42b1dd9f34f74373f0e3e6befd721bd0525990bd459a9aec5e44798",
     "17-revoke.svg": "dbe0bd1f584f797afead71cba4d7be6285e28616828c07fb31f2e7eb41ef0a9b",
