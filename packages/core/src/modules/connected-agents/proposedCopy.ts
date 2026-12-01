@@ -19,6 +19,8 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   DeleteMemoryRecordsLeft_other: 'backlog (step 7.16): as above',
   UnnamedAgent: 'backlog (step 7.16): an agent with no name in the delete body',
   NumberDigitFilled: 'accessibility: §6 says each digit is announced as it is typed, not in which words',
+  // Run 1 F5 (Alberto, approved 12-01); §6 quotes it in the plan and canvas change that follows.
+  ChatWhereItAnswers: 'run 1 F5 (approved 12-01): the way forward under the chat strip, never "not running"',
   AddRoomRefused: 'backlog 3 ruling 2 (step 7.13): the VTA refused the room add; §6 and §3.10 give no words',
   AddRoomUnreachable: 'backlog 3 ruling 2 (step 7.13): the VTA was unreachable at the room add; §3.10 gives no words',
   AddRoomNotAddable: 'backlog 3 ruling 2 (step 7.13): the agent left the addable list between the list and the press',

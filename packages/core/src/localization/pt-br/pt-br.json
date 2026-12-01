@@ -4125,6 +4125,7 @@
     "ChatNotSent": "Não enviado",
     "ChatNotAnsweredYet": "\"{{name}}\" ainda não respondeu. As mensagens esperam por ele.",
     "ChatNotAnsweredInAWhile": "\"{{name}}\" não responde há algum tempo. As mensagens esperam por ele.",
+    "ChatWhereItAnswers": "Ele responde quando a sessão dele está aberta no seu terminal.",
     "ActingAs": "Agindo como",
     "MemoriesTitle": "Suas memórias",
     "MemoriesEntryHelper": "Todas as memórias no seu VTA, para todos os agentes.",

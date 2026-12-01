@@ -121,7 +121,10 @@ const textOf = (node: Node | string): string =>
 const stateLines = (tree: ReturnType<typeof render>) =>
   tree
     .queryAllByTestId(id('AgentChatState'))
-    .map((node) => (textOf(node as unknown as Node).match(/ConnectedAgents\.\w+/g) ?? []).join(' '))
+    // A key ends where the next one starts: two lines of one strip print with nothing between them.
+    .map((node) =>
+      (textOf(node as unknown as Node).match(/ConnectedAgents\.\w+?(?=ConnectedAgents\.|\W|$)/g) ?? []).join(' ')
+    )
 
 /** A translation that prints a key's parameters after it, so a name passed as a parameter can be seen. */
 const withParams = () => {
@@ -173,7 +176,7 @@ describe('AgentChatView', () => {
 
   test('notConnected, and nothing received from the agent yet: "hasn\'t answered yet" under the header; the composer stays', () => {
     const { tree } = view({ state: 'notConnected', heardFromAgent: false })
-    expect(stateLines(tree)).toEqual(['ConnectedAgents.ChatNotAnsweredYet'])
+    expect(stateLines(tree)).toEqual(['ConnectedAgents.ChatNotAnsweredYet ConnectedAgents.ChatWhereItAnswers'])
     expect(tree.getByTestId(id('AgentChatInput')).props.editable).toBe(true)
   })
 
@@ -187,7 +190,7 @@ describe('AgentChatView', () => {
 
   test('notConnected, with a message received from the agent: "hasn\'t answered in a while"', () => {
     const { tree } = view({ state: 'notConnected', heardFromAgent: true })
-    expect(stateLines(tree)).toEqual(['ConnectedAgents.ChatNotAnsweredInAWhile'])
+    expect(stateLines(tree)).toEqual(['ConnectedAgents.ChatNotAnsweredInAWhile ConnectedAgents.ChatWhereItAnswers'])
     expect(tree.getByTestId(id('AgentChatInput')).props.editable).toBe(true)
   })
 
@@ -219,7 +222,10 @@ describe('AgentChatView', () => {
 
   test('stopped and not connected: both lines, as frame 28 draws them', () => {
     const { tree } = view({ state: 'notConnected', heardFromAgent: false, stopped: true })
-    expect(stateLines(tree)).toEqual(['ConnectedAgents.ChatNotAnsweredYet', 'ConnectedAgents.ChatWaiting'])
+    expect(stateLines(tree)).toEqual([
+      'ConnectedAgents.ChatNotAnsweredYet ConnectedAgents.ChatWhereItAnswers',
+      'ConnectedAgents.ChatWaiting',
+    ])
   })
 
   // What a sent message shows (the accepted-wording brief of 2026-12-01, part 2): one line under the newest message
@@ -490,7 +496,7 @@ describe('AgentChatScreen', () => {
     // A photo the agent sent, not carried in P0: said as a person's chat says it.
     expect(tree.getByText('Chat.UnsupportedAttachment')).toBeTruthy()
     // Not connected, and the chat holds a message received from the agent: "in a while".
-    expect(stateLines(tree)).toEqual(['ConnectedAgents.ChatNotAnsweredInAWhile'])
+    expect(stateLines(tree)).toEqual(['ConnectedAgents.ChatNotAnsweredInAWhile ConnectedAgents.ChatWhereItAnswers'])
     fireEvent.changeText(tree.getByTestId(id('AgentChatInput')), 'Are you there?')
     await act(async () => fireEvent.press(tree.getByTestId(id('AgentChatSend'))))
     expect(mockChat.send).toHaveBeenCalledWith('Are you there?')
@@ -500,7 +506,7 @@ describe('AgentChatScreen', () => {
   // says `notConnected`.
   test('not connected and nothing received from the agent: "hasn\'t answered yet"', () => {
     mockChat = { ...mockChat, messages: (mockChat.messages ?? []).filter((m) => m.role === 'sent') }
-    expect(stateLines(screen().tree)).toEqual(['ConnectedAgents.ChatNotAnsweredYet'])
+    expect(stateLines(screen().tree)).toEqual(['ConnectedAgents.ChatNotAnsweredYet ConnectedAgents.ChatWhereItAnswers'])
   })
 
   test('an agent that has never written, with a fresh heartbeat, is not "not connected": no strip shows', () => {
@@ -510,7 +516,9 @@ describe('AgentChatScreen', () => {
 
   test('an agent that answered long ago, with nothing asked since: "hasn\'t answered in a while" once it is not connected', () => {
     mockChat = { ...mockChat, messages: (mockChat.messages ?? []).filter((m) => m.role === 'received') }
-    expect(stateLines(screen().tree)).toEqual(['ConnectedAgents.ChatNotAnsweredInAWhile'])
+    expect(stateLines(screen().tree)).toEqual([
+      'ConnectedAgents.ChatNotAnsweredInAWhile ConnectedAgents.ChatWhereItAnswers',
+    ])
     // CONTROL: the same chat while the hook says connected draws none.
     mockChat = { ...mockChat, state: 'connected' }
     expect(stateLines(screen().tree)).toEqual([])
@@ -522,7 +530,7 @@ describe('AgentChatScreen', () => {
     expect(stateLines(tree)).toEqual([])
     // CONTROL: read, and empty, it is "yet".
     mockChat = { ...mockChat, messages: [] }
-    expect(stateLines(screen().tree)).toEqual(['ConnectedAgents.ChatNotAnsweredYet'])
+    expect(stateLines(screen().tree)).toEqual(['ConnectedAgents.ChatNotAnsweredYet ConnectedAgents.ChatWhereItAnswers'])
   })
 
   test("a line Keyring sent itself reaches the view as Keyring's, so the person's unsent message before it keeps its link", async () => {
