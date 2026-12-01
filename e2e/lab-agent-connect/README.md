@@ -377,7 +377,7 @@ runs the VTC that hosts the lab's rooms, so one stack serves HCP (the VTA with `
   `HCP_VTC_DID` and `HCP_VTC_URL`; the pin check and the running-image check cover the VTC; port `hcp.ports.vtc`.
 - **The room** (`stack.mjs room`, after `up`): the P1 run (`tsp-reference/ref-25-agent-pairing/p1-exit`) needs one
   `open` room, the owner's persona and a second member. The step grants the VTC's own DID room rights at the VTA,
-  makes a persona key in `room-owner` and in `room-member` and the second member's client (role `application`),
+  makes a persona key in `room-owner` and in `room-member` and the second member's client (role `admin`, acting in `room-member` only: from VTI `5175314c` `rooms/keys/act` refuses any narrower role as a delegate),
   redeems the step-up approver invite the entrypoint minted offline (`vtc admin enrol-approver`, with a fresh approver
   `did:key`), admits both personas, creates a community-owned open room and offers it to both (each answering the
   step-up, which `single_admin_mode` does not waive), and has each persona accept through `rooms/keys/act`. Accepting
