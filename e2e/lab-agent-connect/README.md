@@ -352,7 +352,8 @@ LAB_HCP=1 LAB_APK=/path/keyring-dev.apk LAB_HCP_CLI_BIN=/path/vta-agent-memory \
 ```
 
 The run directory keeps `run.json` (with an `hcp` record: the pins, the DIDs, the script's steps), `lab.log`,
-`link.log`, `hcp-result.json`, `hcp-cli.stdout`, `hcp-cli.stderr`, `hcp-events.jsonl` and the screenshots.
+`link.log`, `hcp-result.json`, `hcp-cli.stdout`, `hcp-cli.stderr`, `hcp-events.jsonl`, `hcp-answers.json` and the
+screenshots.
 
 ### Rooms on the HCP stack (D5, `LAB_HCP_ROOMS=1`)
 

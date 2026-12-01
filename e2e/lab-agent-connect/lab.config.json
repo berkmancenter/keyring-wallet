@@ -44,15 +44,15 @@
   "hcp": {
     "what": "The HCP phase (LAB_HCP=1 only, lib/hcp.mjs): 7.27's demo script on its own stack, hcp/compose.yml run by hcp/stack.mjs under its own compose project and ports, reached at cloudflared quick tunnels. The base pins above do not move for it. Image ids and the CLI's sha256 were measured on the build machine (docker image inspect, sha256sum) on 2026-11-30.",
     "vta": {
-      "what": "the VTA built with the hcp feature, from VTI main at 3a1abb27 (no VTI release carries HCP V0 yet)",
-      "image": "vta:hcp-3a1abb27",
-      "imageId": "sha256:5665a81207fa05273d9567c1abf1641392920edae6d440da3b3542d90437e031",
+      "what": "the VTA built with the hcp feature, from VTI main at 5175314c, the first commit serving hcp/directives/set (A7, #2956); no VTI release carries HCP yet",
+      "image": "vta:hcp-5175314c",
+      "imageId": "sha256:73f67016668c1207a9780ef7d48fbbf4e4eb680a13409218aed3dfdf6ecde609",
       "build": {
         "repository": "OpenVTC/verifiable-trust-infrastructure",
-        "commit": "3a1abb27d4e9ef4f938a356501f67523b5b6f533",
+        "commit": "5175314c031bea9e2a9e5de2ac16e3ec6d9851b7",
         "features": ["setup", "rest", "didcomm", "tsp", "cli-synthesis", "aws-secrets", "webvh", "hcp"],
         "dockerfile": "Dockerfile at the repository root at the commit above, sha256 f42ec9d3dc118e2e63b86ca95890601ffd000991baba331f4989d58ab0256bc1",
-        "how": "git archive 3a1abb27d4e9ef4f938a356501f67523b5b6f533 of the repository into an empty directory, then there: docker build -f Dockerfile --build-arg VTI_REF=3a1abb27d4e9ef4f938a356501f67523b5b6f533 --build-arg FEATURES=setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh,hcp -t vta:hcp-3a1abb27 . A rebuild gets a new image id: measure it and move imageId in a commit that says why."
+        "how": "git archive 5175314c031bea9e2a9e5de2ac16e3ec6d9851b7 of the repository into an empty directory, then there: docker build -f Dockerfile --build-arg VTI_REF=5175314c031bea9e2a9e5de2ac16e3ec6d9851b7 --build-arg FEATURES=setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh,hcp -t vta:hcp-5175314c . A rebuild gets a new image id: measure it and move imageId in a commit that says why."
       }
     },
     "mediator": {
@@ -67,15 +67,15 @@
     },
     "vtc": {
       "what": "the VTC that hosts the lab's rooms (LAB_HCP_ROOMS=1 only, D5), from the VTA's own VTI commit so the room host and the VTA that mints room presentations speak the same rooms/* versions",
-      "image": "vtc:3a1abb27",
-      "imageId": "sha256:ba68511c86633a6de2e9f22029f8e830dd7868d744f266843454c35429b7dfe5",
+      "image": "vtc:5175314c",
+      "imageId": "sha256:91649f04ee3f385fa2c591b2da38e8fa82cda960ee2ddc04a24371fd4b6d9c65",
       "build": {
         "repository": "OpenVTC/verifiable-trust-infrastructure",
-        "commit": "3a1abb27d4e9ef4f938a356501f67523b5b6f533",
-        "version": "vtc-service 0.37.0",
+        "commit": "5175314c031bea9e2a9e5de2ac16e3ec6d9851b7",
+        "version": "vtc-service 0.38.0",
         "dockerfile": "hcp/vtc.Dockerfile (openvti-starter's docker/vtc.Dockerfile, byte for byte; its default FEATURES setup,website,tsp); the image's label org.buildathon.dockerfile-sha256 is the same sha256",
         "dockerfileSha256": "7ee48a35fe928fa87b11c4b4a0531bfba503a8129452b3202a3794c5896a28d0",
-        "how": "git archive 3a1abb27d4e9ef4f938a356501f67523b5b6f533 of the repository into an empty directory, then there: docker build -f <this lab>/hcp/vtc.Dockerfile --build-arg VTI_REF=3a1abb27d4e9ef4f938a356501f67523b5b6f533 -t vtc:3a1abb27 . A rebuild gets a new image id: measure it and move imageId in a commit that says why."
+        "how": "git archive 5175314c031bea9e2a9e5de2ac16e3ec6d9851b7 of the repository into an empty directory, then there: docker build -f <this lab>/hcp/vtc.Dockerfile --build-arg VTI_REF=5175314c031bea9e2a9e5de2ac16e3ec6d9851b7 -t vtc:5175314c . A rebuild gets a new image id: measure it and move imageId in a commit that says why."
       }
     },
     "cli": {
