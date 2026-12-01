@@ -12,7 +12,7 @@
 import type { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Alert, Modal, Platform, StyleSheet, View } from 'react-native'
+import { Modal, StyleSheet, View } from 'react-native'
 
 import {
   useAgentActions,
@@ -41,10 +41,13 @@ import { agentActionLine, lineOfAction } from '../../modules/connected-agents/ac
 import type { ActionResult } from '../../modules/connected-agents/actions'
 import type { AgentActionLine, AgentActionName } from '../../modules/connected-agents/components/AgentActionNotice'
 import RevokeAgentSheet from '../../modules/connected-agents/screens/RevokeAgentSheet'
-import { confirmOwner } from '../../modules/trust-tasks/module/ownerConfirm'
-import type { OwnerConfirmation } from '../../modules/trust-tasks/module/vtaOwner'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 import { formatTime } from '../../utils/helpers'
+
+import { askOwner } from './askOwner'
+
+// The owner's confirmation, in a file of its own so that a component outside these screens can ask it too.
+export { askOwner }
 
 /** An agent as the hooks give it (`AgentView`). */
 export type ListedAgent = ReturnType<typeof useAgentConnections>['agents'][number]
@@ -88,31 +91,18 @@ export function pickerCreate(
 }
 
 /**
- * The owner's confirmation, as the views' `confirm` takes it (agent-connect plan §3.2 step 6: Approve is "the same
- * step as sign-in's grant"). The phone itself asks, with face, fingerprint or its passcode (`confirmOwner`), and
- * `reason` is the line its prompt shows. True only when the phone confirmed; anything else is false, so a view never
- * acts unasked, and nothing is sent:
- * - **cancelled:** nothing is said and the button comes back, as for every owner act (`deviceErrorWords`);
- * - **no screen lock on this phone:** the person is told how to set one, in the words My devices uses;
- * - **the check failed, answered nothing usable, or threw:** "Keyring couldn't confirm it's you…", the same words.
+ * The phone prompt's title for "Try again" on memories a grant has not reached yet. One pending memory: the app's own
+ * question for letting an agent use one memory (`WidenTitle`), which names exactly what the retry sends. Several, or
+ * one with no name to show: the fixed words of Change memories, since naming one of several would be false.
  */
-export function askOwner(t: ReturnType<typeof useTranslation>['t'], reason: string): () => Promise<boolean> {
-  return async () => {
-    let answer: OwnerConfirmation
-    try {
-      answer = await confirmOwner(reason)
-    } catch {
-      answer = { ok: false, reason: 'failed' }
-    }
-    if (answer?.ok === true) return true
-    if (answer?.reason === 'cancelled') return false
-    Alert.alert(
-      answer?.reason === 'unavailable'
-        ? t(Platform.OS === 'ios' ? 'CreateAgent.NeedsScreenLockIos' : 'CreateAgent.NeedsScreenLockAndroid')
-        : t('CreateAgent.NotConfirmed')
-    )
-    return false
-  }
+export function retryPendingTitle(
+  t: ReturnType<typeof useTranslation>['t'],
+  name: string,
+  pending: ReadonlyArray<{ name: string }>
+): string {
+  return pending.length === 1 && pending[0].name
+    ? t('ConnectedAgents.WidenTitle', { name, memory: pending[0].name })
+    : t('ConnectedAgents.ChangeMemories')
 }
 
 /**
@@ -352,6 +342,7 @@ type AgentDetailsScreenProps = StackScreenProps<MyAgentStackParams, Screens.Agen
 
 const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, route }) => {
   const { agentId } = route.params
+  const { t } = useTranslation()
   const { agent, refresh, persona, actNames } = useAgentConnection(agentId)
   // P1's lines (backlog 3 T3) only with the rooms switch: with it off, no new prop is passed at all.
   const rooms = isAgentRoomsEnabled()
@@ -402,6 +393,25 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
     [refresh, note, agent?.name]
   )
 
+  // "Try again" sends the memories still pending to the VTA's entry for this agent, so the owner confirms on the phone
+  // first ({@link askOwner}; the prompt's title is {@link retryPendingTitle}). Not confirmed, nothing is sent and the
+  // button stays. With nothing pending nothing is asked and nothing is sent. One prompt at a time: a second press
+  // while it is up asks nothing more.
+  const retrying = useRef(false)
+  const pending = agent?.pending
+  const agentName = agent?.name ?? ''
+  const retryPending = useCallback(() => {
+    if (retrying.current || !pending || pending.length === 0) return
+    retrying.current = true
+    void askOwner(t, retryPendingTitle(t, agentName, pending))()
+      .then((confirmed) => {
+        if (confirmed) act('retryPending', actions.retryPending(agentId))
+      })
+      .finally(() => {
+        retrying.current = false
+      })
+  }, [t, pending, agentName, act, actions, agentId])
+
   // Not found, or still pairing: nothing to draw (the list does not offer it either).
   if (!agent) return null
   const details = (p1?: AgentDetailsP1) => (
@@ -413,7 +423,7 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
       onChangeMemories={() => setSheet('memories')}
       actionLines={lines}
       onRestore={() => act('restore', actions.restore(agentId))}
-      onRetryPending={() => act('retryPending', actions.retryPending(agentId))}
+      onRetryPending={retryPending}
       onExtend={() => setSheet('extend')}
       onRemove={() =>
         act(

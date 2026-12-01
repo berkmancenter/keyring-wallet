@@ -23,12 +23,16 @@ import { addRoomOutcomeOf, NO_ROOM_AGENTS, useAddAgentToRoom, useRoomAgents } fr
 
 const mockRoom: { current: Room | Error } = { current: new Error('unset') }
 // One service object, as the real hook memoizes it.
+const mockRoomReads: string[] = []
 const mockRoomsService = {
-  getRoom: async () => {
+  getRoom: async (roomId: string) => {
+    mockRoomReads.push(roomId)
     if (mockRoom.current instanceof Error) throw mockRoom.current
     return mockRoom.current
   },
 }
+/** The owner's confirmation, given. */
+const yes = async () => true
 jest.mock('../../../rooms/useRoomsService', () => ({ useRoomsService: () => mockRoomsService }))
 
 const PERSONA = 'did:webvh:persona.example:ada'
@@ -109,6 +113,7 @@ beforeEach(() => {
   setAgentConnectEnabled(true)
   setAgentRoomsEnabled(true)
   mockRoom.current = room()
+  mockRoomReads.length = 0
 })
 afterEach(() => {
   setAgentRoomsEnabled(false)
@@ -211,7 +216,7 @@ describe('useAddAgentToRoom', () => {
   it('adds with the room read at the press and the persona the owner acts as there', async () => {
     const { services, added } = fakeServices({ records: [fresh] })
     const { result } = renderHook(() => useAddAgentToRoom('room-book-club'), { wrapper: wrap(services) })
-    expect(await result.current.add(fresh.id)).toBe('added')
+    expect(await result.current.add(fresh.id, yes)).toBe('added')
     expect(added).toEqual([
       {
         agentId: fresh.id,
@@ -250,14 +255,14 @@ describe('useAddAgentToRoom', () => {
     await waitFor(() => expect(list.result.current.setting).toBe('yes'))
     setting = 'notAllowed'
     const { result } = renderHook(() => useAddAgentToRoom('room-book-club'), { wrapper: wrap(services) })
-    expect(await result.current.add(fresh.id)).toBe('settingNo')
+    expect(await result.current.add(fresh.id, yes)).toBe('settingNo')
   })
 
   it("is 'notAddable' with the switch off, and asks nothing", async () => {
     setAgentRoomsEnabled(false)
     const { services, added } = fakeServices({ records: [fresh] })
     const { result } = renderHook(() => useAddAgentToRoom('room-book-club'), { wrapper: wrap(services) })
-    expect(await result.current.add(fresh.id)).toBe('notAddable')
+    expect(await result.current.add(fresh.id, yes)).toBe('notAddable')
     expect(added).toHaveLength(0)
   })
 
@@ -269,14 +274,115 @@ describe('useAddAgentToRoom', () => {
       },
     })
     const { result } = renderHook(() => useAddAgentToRoom('room-book-club'), { wrapper: wrap(services) })
-    expect(await result.current.add(fresh.id)).toBe('unreachable')
+    expect(await result.current.add(fresh.id, yes)).toBe('unreachable')
+  })
+
+  // The owner confirms on the phone before anything else: the confirmation is the first thing asked, and without it
+  // nothing is read, written or sent.
+  describe("the owner's confirmation", () => {
+    /** The real add, over ports that record every call: the record's read, its write, the setting, the context. */
+    const recordingAdd = () => {
+      const calls: string[] = []
+      const ports = {
+        clock: () => FIXTURE_NOW,
+        connections: {
+          get: async (id: string) => {
+            calls.push('record read')
+            return id === fresh.id ? fresh : undefined
+          },
+          update: async () => {
+            calls.push('record written')
+            return undefined
+          },
+        },
+        communitySetting: async () => {
+          calls.push('setting read')
+          return 'notAllowed' as CommunityAgentsSetting
+        },
+        personaContextOf: async () => {
+          calls.push('context read')
+          return PERSONA_CONTEXT
+        },
+      } as unknown as RoomAddPorts
+      return { calls, add: (input: Parameters<RoomAgentsPort['add']>[0]) => addAgentToRoom(ports, input) }
+    }
+
+    it('is asked first: before the room is read again and before the add', async () => {
+      const order: string[] = []
+      const { services } = fakeServices({
+        records: [fresh],
+        add: async () => {
+          order.push(`add, after ${mockRoomReads.length} room read(s)`)
+          return { ok: true, offer: 'sent' }
+        },
+      })
+      const { result } = renderHook(() => useAddAgentToRoom('room-book-club'), { wrapper: wrap(services) })
+      const confirm = jest.fn(async () => {
+        order.push(`confirm, after ${mockRoomReads.length} room read(s)`)
+        return true
+      })
+      expect(await result.current.add(fresh.id, confirm)).toBe('added')
+      expect(order).toEqual(['confirm, after 0 room read(s)', 'add, after 1 room read(s)'])
+      expect(confirm).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['declined', async () => false],
+      ['an answer that is not true', async () => 'yes' as unknown as boolean],
+      ['an answer that is an object', async () => ({ ok: true }) as unknown as boolean],
+      ['no answer', async () => undefined as unknown as boolean],
+      [
+        'a confirmation that throws',
+        async () => {
+          throw new Error('keychain')
+        },
+      ],
+    ])("%s: 'notConfirmed', and nothing is read, written or sent", async (_name, confirm) => {
+      const real = recordingAdd()
+      const { services, added } = fakeServices({ records: [fresh], add: real.add })
+      const { result } = renderHook(() => useAddAgentToRoom('room-book-club'), { wrapper: wrap(services) })
+      expect(await result.current.add(fresh.id, confirm)).toBe('notConfirmed')
+      // The add was not reached, so no record of the intent to add was written, and the room was not read again.
+      expect(added).toHaveLength(0)
+      expect(real.calls).toEqual([])
+      expect(mockRoomReads).toEqual([])
+    })
+
+    it('CONTROL: confirmed, the same add goes on: the room is read and the add asks its ports', async () => {
+      const real = recordingAdd()
+      const { services, added } = fakeServices({ records: [fresh], add: real.add })
+      const { result } = renderHook(() => useAddAgentToRoom('room-book-club'), { wrapper: wrap(services) })
+      // The community's setting says no here, so the real add stops there: after its own reads, before any write.
+      expect(await result.current.add(fresh.id, yes)).toBe('settingNo')
+      expect(added).toHaveLength(1)
+      expect(real.calls.length).toBeGreaterThan(0)
+      expect(mockRoomReads).toEqual(['room-book-club'])
+    })
+
+    it('with the switch off nothing is asked: there is no add to confirm', async () => {
+      setAgentRoomsEnabled(false)
+      const { services } = fakeServices({ records: [fresh] })
+      const { result } = renderHook(() => useAddAgentToRoom('room-book-club'), { wrapper: wrap(services) })
+      const confirm = jest.fn(async () => true)
+      expect(await result.current.add(fresh.id, confirm)).toBe('notAddable')
+      expect(confirm).not.toHaveBeenCalled()
+    })
+
+    it('every add asks, also one for an agent already in another room of the persona', async () => {
+      const { services, added } = fakeServices({ records: [elsewhere] })
+      const { result } = renderHook(() => useAddAgentToRoom('room-book-club'), { wrapper: wrap(services) })
+      const declined = jest.fn(async () => false)
+      expect(await result.current.add(elsewhere.id, declined)).toBe('notConfirmed')
+      expect(declined).toHaveBeenCalledTimes(1)
+      expect(added).toHaveLength(0)
+    })
   })
 
   it("is 'unreachable' when the room cannot be read", async () => {
     mockRoom.current = new Error('offline')
     const { services } = fakeServices({ records: [fresh] })
     const { result } = renderHook(() => useAddAgentToRoom('room-book-club'), { wrapper: wrap(services) })
-    expect(await result.current.add(fresh.id)).toBe('unreachable')
+    expect(await result.current.add(fresh.id, yes)).toBe('unreachable')
   })
 })
 

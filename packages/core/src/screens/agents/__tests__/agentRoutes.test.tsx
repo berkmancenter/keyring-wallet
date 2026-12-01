@@ -33,8 +33,9 @@ import AgentDetailsScreen from '../AgentDetailsScreen'
 import AgentMemoriesScreen from '../AgentMemoriesScreen'
 import AiAgentsScreen from '../AiAgentsScreen'
 import ConnectAgentScreen from '../ConnectAgentScreen'
+import AgentDetailsView from '../../../modules/connected-agents/screens/AgentDetailsView'
 import ConnectedView from '../../../modules/connected-agents/screens/ConnectedView'
-import { formatAgentTime } from '../AgentDetailsScreen'
+import { formatAgentTime, retryPendingTitle } from '../AgentDetailsScreen'
 import { hcpAnswersView } from '../../../modules/connected-agents/hcp/answersOn/view'
 import HcpAgentDetailsScreen from '../HcpAgentDetailsScreen'
 import HcpConnectScreen from '../HcpConnectScreen'
@@ -1623,6 +1624,21 @@ describe("the owner's confirmation gates each act that gives an agent something"
         return { sent: agentActions.widen }
       },
     },
+    {
+      // A memory the first grant did not reach: "Try again" sends it to the VTA's entry, so it is confirmed first.
+      act: 'Try again on a pending memory',
+      reason: 'ConnectedAgents.WidenTitle',
+      run: async () => {
+        mockHooks.useAgentConnection = jest.fn(() => ({
+          agent: agentView({ pending: [{ id: 'keyring-memory-b', name: 'Health' }] }),
+          loading: false,
+          refresh: jest.fn(async () => undefined),
+        }))
+        const view = detailsScreen()
+        await press(view, 'AgentDetailsRetryPending')
+        return { sent: agentActions.retryPending }
+      },
+    },
   ]
 
   let alert: jest.SpyInstance
@@ -1688,6 +1704,107 @@ describe("the owner's confirmation gates each act that gives an agent something"
       expect(sent).not.toHaveBeenCalled()
       expect(alert.mock.calls).toEqual([['CreateAgent.NotConfirmed']])
     }
+  })
+})
+
+describe('"Try again" on memories a grant has not reached', () => {
+  const ask = () => confirmOwner as jest.Mock
+  const withPending = (pending: { id: string; name: string }[]) => {
+    mockHooks.useAgentConnection = jest.fn(() => ({
+      agent: agentView({ pending }),
+      loading: false,
+      refresh: jest.fn(async () => undefined),
+    }))
+    return show(
+      <AgentDetailsScreen {...screenProps(navigation(), { agentId: 'did:key:agent-1', name: 'Notes helper' })} />
+    )
+  }
+  /** A translation that prints a key's parameters, so the names in a title can be seen. */
+  const t = ((key: string, params?: object) => (params ? `${key} ${JSON.stringify(params)}` : key)) as never
+
+  it('one pending memory: the prompt names the agent and that memory', () => {
+    expect(retryPendingTitle(t, 'Notes helper', [{ name: 'Health' }])).toBe(
+      'ConnectedAgents.WidenTitle {"name":"Notes helper","memory":"Health"}'
+    )
+  })
+
+  it('several pending: the fixed words, since naming one of them would be false', () => {
+    expect(retryPendingTitle(t, 'Notes helper', [{ name: 'Health' }, { name: 'Work' }])).toBe(
+      'ConnectedAgents.ChangeMemories'
+    )
+  })
+
+  it('one pending memory with no name to show: the fixed words, never a title with an empty name in it', () => {
+    expect(retryPendingTitle(t, 'Notes helper', [{ name: '' }])).toBe('ConnectedAgents.ChangeMemories')
+  })
+
+  it('several pending on the screen: asked once with the fixed words, then sent once', async () => {
+    ask().mockClear()
+    const view = withPending([
+      { id: 'keyring-memory-b', name: 'Health' },
+      { id: 'keyring-memory-c', name: 'Travel' },
+    ])
+    await act(async () => {
+      fireEvent.press(view.getAllByTestId(id('AgentDetailsRetryPending'))[0])
+    })
+    await waitFor(() => expect(agentActions.retryPending).toHaveBeenCalledTimes(1))
+    expect(agentActions.retryPending).toHaveBeenCalledWith('did:key:agent-1')
+    expect(ask().mock.calls).toEqual([['ConnectedAgents.ChangeMemories']])
+  })
+
+  it('nothing pending: no "Try again" is drawn, nothing is asked and nothing is sent', () => {
+    ask().mockClear()
+    const view = withPending([])
+    expect(view.queryByTestId(id('AgentDetailsRetryPending'))).toBeNull()
+    expect(ask()).not.toHaveBeenCalled()
+    expect(agentActions.retryPending).not.toHaveBeenCalled()
+  })
+
+  it('nothing pending, and the retry is called all the same: nothing is asked and nothing is sent', async () => {
+    ask().mockClear()
+    const view = withPending([])
+    // The view draws no button for it; this is the screen's own function, as the view was given it.
+    await act(async () => view.UNSAFE_getByType(AgentDetailsView).props.onRetryPending())
+    expect(ask()).not.toHaveBeenCalled()
+    expect(agentActions.retryPending).not.toHaveBeenCalled()
+    // CONTROL: the same call with one pending asks, and sends.
+    const pending = withPending([{ id: 'keyring-memory-b', name: 'Health' }])
+    await act(async () => pending.UNSAFE_getByType(AgentDetailsView).props.onRetryPending())
+    await waitFor(() => expect(agentActions.retryPending).toHaveBeenCalledTimes(1))
+    expect(ask()).toHaveBeenCalledTimes(1)
+  })
+
+  it('a second press while the phone is asking asks nothing more, and one answer sends once', async () => {
+    ask().mockClear()
+    let answer: (value: { ok: boolean }) => void = () => undefined
+    ask().mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    const view = withPending([{ id: 'keyring-memory-b', name: 'Health' }])
+    const button = view.getByTestId(id('AgentDetailsRetryPending'))
+    await act(async () => {
+      fireEvent.press(button)
+      fireEvent.press(button)
+    })
+    expect(ask()).toHaveBeenCalledTimes(1)
+    // Nothing is sent while the phone has not answered.
+    expect(agentActions.retryPending).not.toHaveBeenCalled()
+    await act(async () => answer({ ok: true }))
+    await waitFor(() => expect(agentActions.retryPending).toHaveBeenCalledTimes(1))
+  })
+
+  it('declined, the button is still there, and a later press asks again', async () => {
+    ask().mockClear()
+    ask().mockResolvedValueOnce({ ok: false, reason: 'cancelled' })
+    const view = withPending([{ id: 'keyring-memory-b', name: 'Health' }])
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('AgentDetailsRetryPending')))
+    })
+    expect(agentActions.retryPending).not.toHaveBeenCalled()
+    expect(view.queryByTestId(id('AgentDetailsRetryPendingLine'))).toBeNull()
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('AgentDetailsRetryPending')))
+    })
+    await waitFor(() => expect(agentActions.retryPending).toHaveBeenCalledTimes(1))
+    expect(ask()).toHaveBeenCalledTimes(2)
   })
 })
 
