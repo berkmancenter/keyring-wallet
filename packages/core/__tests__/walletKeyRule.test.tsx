@@ -24,6 +24,8 @@ const mockPhone = {
   failNextReset: false,
   /** The wallet store: absent until the agent first starts. */
   wallet: undefined as { key: string; unreadable?: boolean } | undefined,
+  /** What fails the next time it is asked, for the PIN check's own steps. */
+  failing: new Set<'read the salt' | 'read the key' | 'hash' | 'migrate' | 'close'>(),
   state: {
     stateLoaded: true,
     onboarding: { didCompleteOnboarding: false },
@@ -48,6 +50,8 @@ jest.mock('react-native-keychain', () => {
     getGenericPassword: async (opts: { service: string }) => {
       const item = mockPhone.keychain.get(opts.service)
       mockPhone.ops.push({ op: 'get', service: opts.service, behindBiometrics: item?.behindBiometrics })
+      const what = opts.service.toLowerCase().includes('salt') ? 'read the salt' : 'read the key'
+      if (mockPhone.failing.has(what)) throw new Error('the keychain did not answer')
       return item ? { username: 'user', password: item.value, service: opts.service } : false
     },
     resetGenericPassword: async (opts: { service: string }) => {
@@ -67,7 +71,11 @@ jest.mock('react-native-keychain', () => {
 
 jest.mock('@openwallet-foundation/askar-react-native', () => ({ askar: {} }))
 jest.mock('@credo-ts/react-native', () => ({ agentDependencies: {} }))
-jest.mock('../src/utils/migration', () => ({ migrateToAskar: jest.fn() }))
+jest.mock('../src/utils/migration', () => ({
+  migrateToAskar: jest.fn(async () => {
+    if (mockPhone.failing.has('migrate')) throw new Error('the old wallet could not be moved')
+  }),
+}))
 jest.mock('../src/utils/walletImport', () => ({ removeWalletImportCopies: jest.fn(async () => undefined) }))
 jest.mock('@credo-ts/askar', () => {
   class AskarStoreError extends Error {}
@@ -101,7 +109,10 @@ jest.mock('@credo-ts/core', () => {
             this.open = true
           },
           isStoreOpen: () => this.open,
-          closeStore: async () => void (this.open = false),
+          closeStore: async () => {
+            if (mockPhone.failing.has('close')) throw new Error('the store could not be closed')
+            this.open = false
+          },
         }),
       }
     }
@@ -114,7 +125,13 @@ jest.mock('../src/contexts/store', () => ({ useStore: () => [mockPhone.state, mo
 const mockLogger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
 jest.mock('../src/container-api', () => ({
   TOKENS: { FN_PIN_HASH_ALGORITHM: 'hash', UTIL_LOGGER: 'logger' },
-  useServices: () => [async (pin: string, salt: string) => `key-of(${pin},${salt})`, mockLogger],
+  useServices: () => [
+    async (pin: string, salt: string) => {
+      if (mockPhone.failing.has('hash')) throw new Error('the hash could not be made')
+      return `key-of(${pin},${salt})`
+    },
+    mockLogger,
+  ],
 }))
 
 const PIN = '135790'
@@ -178,9 +195,9 @@ function launch() {
       return seen.outcome
     },
     enterPin: async (pin = PIN) => (await app.pin(pin)) === 'opened',
-    /** The onboarding stack says no step is left. */
-    noStepLeft: async () => {
-      DeviceEventEmitter.emit(EventTypes.DID_COMPLETE_ONBOARDING)
+    /** The onboarding stack says no step is left, and whether its agent has opened the wallet. */
+    noStepLeft: async (...said: [{ walletOpen?: boolean }?]) => {
+      DeviceEventEmitter.emit(EventTypes.DID_COMPLETE_ONBOARDING, ...(said.length ? said : [{ walletOpen: true }]))
       await flush()
     },
     close: () => view.unmount(),
@@ -217,8 +234,10 @@ beforeEach(() => {
   mockPhone.keychain.clear()
   mockPhone.ops.length = 0
   mockPhone.failNextReset = false
+  mockPhone.failing.clear()
   mockPhone.wallet = undefined
   mockPhone.state.stateLoaded = true
+  mockPhone.state.migration.didMigrateToAskar = true
   mockPhone.state.preferences.useBiometry = false
   mockLogger.error.mockClear()
   ;(removeWalletImportCopies as jest.Mock).mockClear()
@@ -412,6 +431,21 @@ describe('a phone whose wallet is made', () => {
     expect(keyItem()).toBeUndefined()
   })
 
+  it('nothing is removed by an event that does not say the wallet is open; CONTROL: by one that does, it is', async () => {
+    await phoneWith('withoutBiometrics', false)
+    const app = launch()
+    expect(await app.enterPin()).toBe(true)
+    // Authenticated, and the agent has not opened the wallet yet: the stack mounting in that state says this.
+    await app.noStepLeft({ walletOpen: false })
+    // An emitter that says nothing about the wallet.
+    await app.noStepLeft({})
+    await app.noStepLeft(undefined)
+    expect(keyItem()).toBeDefined()
+    expect(keyOps('reset')).toEqual([])
+    await app.noStepLeft({ walletOpen: true })
+    expect(keyItem()).toBeUndefined()
+  })
+
   it('a wrong PIN never asks the keychain for the key, with Biometric Unlock on or off', async () => {
     for (const on of [true, false]) {
       await phoneWith(on ? 'behindBiometrics' : 'withoutBiometrics', on)
@@ -432,6 +466,45 @@ describe('a phone whose wallet is made', () => {
     expect(keyOps('get')).toEqual([])
     expect(keyItem()).toBeDefined()
     expect(app.auth().walletSecret).toBeUndefined()
+  })
+
+  it.each(['read the salt', 'hash', 'migrate', 'close'] as const)(
+    'the check cannot be made (%s fails): a problem to show for a right PIN and a wrong one; CONTROL: then right and wrong',
+    async (what) => {
+      await phoneWith('withoutBiometrics', false)
+      if (what === 'migrate') mockPhone.state.migration.didMigrateToAskar = false
+      const app = launch()
+      mockPhone.failing.add(what)
+      expect(await app.pin()).toBe('unavailable')
+      // A wrong PIN is refused by the store before anything is closed, so that one is still a wrong PIN.
+      expect(await app.pin('246802')).toBe(what === 'close' ? 'wrong' : 'unavailable')
+      expect(app.auth().walletSecret).toBeUndefined()
+      mockPhone.failing.clear()
+      expect(await app.pin('246802')).toBe('wrong')
+      expect(await app.pin()).toBe('opened')
+    }
+  )
+
+  it('no salt on this phone: a problem to show, not a wrong PIN', async () => {
+    await phoneWith('withoutBiometrics', false)
+    mockPhone.keychain.delete(SALT)
+    const app = launch()
+    expect(await app.pin()).toBe('unavailable')
+    expect(await app.pin('246802')).toBe('unavailable')
+  })
+
+  it('before the wallet exists, the kept key cannot be read: a problem to show, not a wrong PIN', async () => {
+    const first = launch()
+    await first.setPin()
+    await first.considerBiometry(false)
+    first.close()
+    const app = launch()
+    mockPhone.failing.add('read the key')
+    expect(await app.pin()).toBe('unavailable')
+    mockPhone.failing.clear()
+    // CONTROL: read, it answers right and wrong.
+    expect(await app.pin('246802')).toBe('wrong')
+    expect(await app.pin()).toBe('opened')
   })
 
   it('no wallet store and nothing to check the PIN against: a problem to show, not a wrong PIN', async () => {

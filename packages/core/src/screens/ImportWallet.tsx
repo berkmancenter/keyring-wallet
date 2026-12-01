@@ -16,12 +16,11 @@ import Icon from 'react-native-vector-icons/MaterialIcons'
 import { pick, types } from 'react-native-document-picker'
 import RNFS from 'react-native-fs'
 
-import { TypedArrayEncoder } from '@credo-ts/core'
 import { useAgent } from '@bifold/react-hooks'
 import { TOKENS, useServices } from '../container-api'
 import { useTheme } from '../contexts/theme'
 import { testIdWithKey } from '../utils/testable'
-import { importWalletBackup } from '../utils/walletImport'
+import { importWalletBackup, retryWalletPutBack, walletWaitsToBePutBack } from '../utils/walletImport'
 import { createPickWatcher, IMPORT_PICKER_SLOW_MS } from './importPickerWatch'
 import { ThemedText } from '../components/texts/ThemedText'
 import Button from '../components/buttons/Button'
@@ -255,26 +254,67 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
     const restartMsg = String(
       t(Platform.OS === 'ios' ? 'Settings.WalletBackupRestartIos' : 'Settings.WalletBackupRestartAndroid')
     )
-    const exitButton = [{ text: String(t('Settings.WalletBackupOK')), onPress: () => exitApp() }]
+    // Once the wallet's store has been replaced or put back, the agent behind this screen is shut down and the app has
+    // to be started again. Android leaves at once. iOS cannot be left from code, so the same message stays in front
+    // of the app until the person closes it: nothing is used over an agent that is not running.
+    const untilRestart = (title: string, message: string) => {
+      const show = () =>
+        Alert.alert(
+          title,
+          message,
+          [
+            {
+              text: String(t('Settings.WalletBackupOK')),
+              onPress: () => (Platform.OS === 'android' ? exitApp() : show()),
+            },
+          ],
+          { cancelable: false }
+        )
+      show()
+    }
+    // The wallet is not in place: only its copy is, and its key lives in this run of the app. So no restart is asked
+    // here; the one thing offered is to try putting it back again, and the alert comes back for as long as that fails.
+    const untilPutBack = (error: unknown, putBackError: unknown) =>
+      Alert.alert(
+        String(t('Error.Problem')),
+        `${wordsFor(error)}\n\n${wordsFor(putBackError)}`,
+        [
+          {
+            text: String(t('Global.TryAgain')),
+            onPress: () => {
+              retryWalletPutBack().then(
+                (again) => {
+                  if (again.result === 'failedAndNotPutBack') untilPutBack(again.error, again.putBackError)
+                  else untilRestart(String(t('Error.Problem')), `${wordsFor(error)}\n\n${restartMsg}`)
+                },
+                (thrown) => untilPutBack(error, thrown)
+              )
+            },
+          },
+        ],
+        { cancelable: false }
+      )
 
     try {
       // The current store is set aside first and put back if the import fails (utils/walletImport.ts): a wrong backup
       // password or a file that is not a backup leaves the wallet as it was.
       const outcome = await importWalletBackup(
-        agent.modules.askar,
-        { path: selectedFile, password },
-        // The key the copy is encrypted under, for this import only: made here, kept nowhere.
-        () => TypedArrayEncoder.toBase64(agent.kms.randomBytes({ length: 32 }))
+        {
+          store: agent.modules.askar,
+          randomBytes: (length) => agent.kms.randomBytes({ length }),
+          shutdown: () => agent.shutdown(),
+        },
+        { path: selectedFile, password }
       )
       switch (outcome.result) {
-        case 'imported': {
-          const successMsg =
+        case 'imported':
+          untilRestart(
+            String(t('Global.Success')),
             Platform.OS === 'ios'
               ? String(t('Settings.ImportWalletImportedIos'))
               : String(t('Settings.ImportWalletImportedAndroid'))
-          Alert.alert(String(t('Global.Success')), successMsg, exitButton)
+          )
           break
-        }
         case 'notStarted':
           // Nothing was touched and the wallet is still open: no restart.
           agent.config.logger.warn(`ImportWallet: not started: ${(outcome.error as Error)?.name}`)
@@ -282,24 +322,21 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
           break
         case 'failedAndPutBack':
           agent.config.logger.warn(`ImportWallet: failed, the wallet is as it was: ${(outcome.error as Error)?.name}`)
-          Alert.alert(String(t('Error.Problem')), `${wordsFor(outcome.error)}\n\n${restartMsg}`, exitButton)
+          untilRestart(String(t('Error.Problem')), `${wordsFor(outcome.error)}\n\n${restartMsg}`)
           break
         case 'failedAndNotPutBack':
-          // Both are said: the import's own error, and that the wallet could not be put back.
           agent.config.logger.error(
             `ImportWallet: failed, and the wallet was not put back: ${(outcome.putBackError as Error)?.name}`
           )
-          Alert.alert(
-            String(t('Error.Problem')),
-            `${wordsFor(outcome.error)}\n\n${wordsFor(outcome.putBackError)}\n\n${restartMsg}`,
-            exitButton
-          )
+          untilPutBack(outcome.error, outcome.putBackError)
           break
       }
     } catch (error: any) {
       // eslint-disable-next-line no-console
-      console.error('Import wallet error:', error)
-      Alert.alert(String(t('Error.Problem')), `${wordsFor(error)}\n\n${restartMsg}`, exitButton)
+      console.error('Import wallet error:', (error as Error)?.name)
+      // What threw is not known to have left the wallet in place or not: say the error, and ask for nothing false.
+      if (walletWaitsToBePutBack()) untilPutBack(error, error)
+      else untilRestart(String(t('Error.Problem')), `${wordsFor(error)}\n\n${restartMsg}`)
     } finally {
       setIsImporting(false)
     }

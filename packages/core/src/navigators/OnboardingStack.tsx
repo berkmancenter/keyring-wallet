@@ -2,7 +2,7 @@
 import { Agent } from '@credo-ts/core'
 import { StackActions, useNavigation, useNavigationState } from '@react-navigation/native'
 import { StackNavigationProp, createStackNavigator } from '@react-navigation/stack'
-import React, { useCallback, useEffect, useMemo } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeviceEventEmitter } from 'react-native'
 
@@ -149,6 +149,12 @@ const OnboardingStack: React.FC<OnboardingStackProps> = ({ initializeAgent, agen
     [agent]
   )
 
+  // Said with the event below: whether the agent this stack was handed has opened the wallet. The event is also
+  // emitted when the stack mounts, before it has read its steps, so a listener that must not act before the wallet
+  // has opened (contexts/auth.tsx) reads this and not the event alone.
+  const walletOpen = useRef(false)
+  walletOpen.current = Boolean(agent?.isInitialized)
+
   useEffect(() => {
     if (activeScreen && activeScreen === currentRoute?.name) {
       return
@@ -159,7 +165,7 @@ const OnboardingStack: React.FC<OnboardingStackProps> = ({ initializeAgent, agen
       return
     }
 
-    DeviceEventEmitter.emit(EventTypes.DID_COMPLETE_ONBOARDING)
+    DeviceEventEmitter.emit(EventTypes.DID_COMPLETE_ONBOARDING, { walletOpen: walletOpen.current })
   }, [activeScreen, currentRoute, onboardingState, navigation])
 
   const screens = useMemo(() => {

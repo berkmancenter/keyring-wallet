@@ -51,8 +51,9 @@ export interface AuthContext {
 export const AuthContext = createContext<AuthContext>(null as unknown as AuthContext)
 
 /**
- * The wallet store could not be opened, and not because the PIN is wrong: it is missing, or it cannot be read.
- * `checkWalletPIN` throws it, so that the PIN screen shows a problem and does not count a wrong attempt.
+ * The PIN could not be checked, and not because it is wrong: the wallet store is missing or cannot be read, or
+ * something the check needs (the salt, the hash, the keychain) failed. `checkWalletPIN` throws it, so that the PIN
+ * screen shows a problem and does not count a wrong attempt.
  */
 export class WalletStoreUnavailableError extends Error {
   public constructor(cause: unknown) {
@@ -121,9 +122,8 @@ export const AuthProvider: React.FC<React.PropsWithChildren> = ({ children }) =>
     async (PIN: string): Promise<boolean> => {
       try {
         const secret = await loadWalletSalt()
-        if (!secret?.salt) {
-          return false
-        }
+        // With no salt no PIN can be checked, right or wrong.
+        if (!secret?.salt) throw new WalletStoreUnavailableError(new Error('No wallet salt on this phone'))
 
         const hash = await hashPIN(PIN, secret.salt)
 
@@ -194,9 +194,9 @@ export const AuthProvider: React.FC<React.PropsWithChildren> = ({ children }) =>
         // DIAGNOSTIC (2026-08-26): see above — a bare catch here turned every
         // failure mode into a silent "wrong PIN".
         logger?.error?.(`[PIN] checkWalletPIN failed — ${(e as Error)?.name}: ${(e as Error)?.message}`)
-        // A store that could not be opened is the PIN screen's to show as a problem; it is not a wrong attempt.
-        if (e instanceof WalletStoreUnavailableError) throw e
-        return false
+        // A wrong PIN is answered above, by the store refusing the key, and nowhere else. Whatever lands here is a
+        // check that could not be made: the PIN screen's to show as a problem, and not a wrong attempt.
+        throw e instanceof WalletStoreUnavailableError ? e : new WalletStoreUnavailableError(e)
       }
     },
     [dispatch, logger, store.migration.didMigrateToAskar, hashPIN, store.onboarding.didCompleteOnboarding]
@@ -317,11 +317,11 @@ export const AuthProvider: React.FC<React.PropsWithChildren> = ({ children }) =>
   // wallet is created. Once the wallet has opened, with Biometric Unlock off, the key is removed, and the PIN with the
   // salt opens the wallet.
   //
-  // "The wallet has opened" is read from two things together. The onboarding stack emits its event when it finds no
-  // step left to show, and its last two steps are "authenticated" and "the agent is initialised"
-  // (`generateOnboardingWorkflowSteps`). It also emits when it mounts, before it has read its steps, so the event
-  // alone says nothing: the person must also be authenticated in this session, which follows only from the PIN or
-  // biometrics having been accepted.
+  // "The wallet has opened" is read from three things together. The onboarding stack emits its event when it finds no
+  // step left to show. It also emits when it mounts, before it has read its steps, so the event alone says nothing.
+  // With the event the stack says whether the agent it was handed is initialised, which is the wallet having opened
+  // in this run of the app; and the person must be authenticated in this session, which follows only from the PIN
+  // or biometrics having been accepted. An event that does not say the wallet is open removes nothing.
   //
   // Removing the key is by the item's name alone, whatever protects it. So it is done only when the saved settings
   // have loaded and say Biometric Unlock is off, and not in a session that stored the key behind biometrics.
@@ -332,13 +332,17 @@ export const AuthProvider: React.FC<React.PropsWithChildren> = ({ children }) =>
     authenticated: store.authentication.didAuthenticate,
   }
   useEffect(() => {
-    const sub = DeviceEventEmitter.addListener(EventTypes.DID_COMPLETE_ONBOARDING, () => {
-      const { loaded, useBiometry, authenticated } = signals.current
-      if (!loaded || !authenticated || useBiometry || protectedKeyStored.current) return
-      wipeWalletKey(false).catch((err: unknown) => {
-        logger?.error?.(`[PIN] the wallet key could not be removed from the keychain: ${(err as Error)?.name}`)
-      })
-    })
+    const sub = DeviceEventEmitter.addListener(
+      EventTypes.DID_COMPLETE_ONBOARDING,
+      (said?: { walletOpen?: boolean }) => {
+        const { loaded, useBiometry, authenticated } = signals.current
+        if (!loaded || !authenticated || said?.walletOpen !== true) return
+        if (useBiometry || protectedKeyStored.current) return
+        wipeWalletKey(false).catch((err: unknown) => {
+          logger?.error?.(`[PIN] the wallet key could not be removed from the keychain: ${(err as Error)?.name}`)
+        })
+      }
+    )
     return () => sub.remove()
   }, [logger])
 

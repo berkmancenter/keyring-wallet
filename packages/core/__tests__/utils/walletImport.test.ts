@@ -1,22 +1,35 @@
 /**
- * A failed wallet import leaves the wallet as it was (utils/walletImport.ts).
+ * A failed wallet import leaves the wallet as it was (utils/walletImport.ts), also when the agent reads its store
+ * while the import is under way.
  *
- * The store here behaves as the framework's does: an import needs the store's place to be empty and empties it again
- * when it fails; a file opens only with the key it was written under.
+ * The store here follows the framework's store manager as read at the installed version (`@credo-ts/askar`,
+ * `AskarStoreManager`):
+ * - a read with no store open opens the store that is there, and makes a new, empty one when none is found and the
+ *   agent is initialised; a shut-down agent makes none;
+ * - an import is refused while a store is open and when the store's place is not empty; when it fails after that it
+ *   empties the place, and leaves open whatever a read opened meanwhile;
+ * - a removal closes what is open first.
+ *
+ * `walletImport.realStore.credo.test.ts` runs the main cases over the real store manager and real files.
  */
 import RNFS from 'react-native-fs'
 
 import {
   WALLET_IMPORT_COPY_FOLDER,
+  WALLET_IMPORT_SHUTDOWN_WAIT_MS,
+  forgetWalletWaitingToBePutBack,
   importWalletBackup,
   removeWalletImportCopies,
+  retryWalletPutBack,
+  walletWaitsToBePutBack,
+  type WalletImportHost,
   type WalletStorePort,
 } from '../../src/utils/walletImport'
 
 type File = { content: string; key: string }
 
 const mockDisk = {
-  /** Files by path: backups the person chose, and whatever the import writes. */
+  /** Files by path: the wallet's own store, backups the person chose, and whatever the import writes. */
   files: new Map<string, File>(),
   folders: new Set<string>(),
 }
@@ -35,74 +48,146 @@ jest.mock('react-native-fs', () => ({
 }))
 
 const COPY_FOLDER = `/app/tmp/${WALLET_IMPORT_COPY_FOLDER}`
+const WALLET = '/app/data/wallet.db'
 const BACKUP = '/shared/Download/backup.db'
+const AS_IT_WAS = 'the wallet as it was'
+const IN_THE_BACKUP = 'the wallet in the backup'
+const NEW_AND_EMPTY = 'a new, empty wallet'
 const copies = () => [...mockDisk.files.keys()].filter((p) => p.startsWith(COPY_FOLDER))
+const wallet = () => mockDisk.files.get(WALLET)?.content
 
-/** A phone with an open wallet, and the framework's store calls over it. */
-function phone() {
-  const wallet = { content: 'the wallet as it was' as string | undefined, open: true }
+/**
+ * Every point of an import at which the agent could read its store, in the order a failed import passes them. The
+ * first test below holds this list to what a run passes.
+ */
+const POINTS = [
+  'before the agent is shut down',
+  'after the agent is shut down',
+  'before removal 1',
+  'after removal 1',
+  'while import 1 runs',
+  'before removal 2',
+  'after removal 2',
+  'while import 2 runs',
+]
+
+type Shutdown = 'works' | 'fails' | 'never ends'
+
+/** A phone with an open wallet, the framework's store calls over it, and an agent that may read at any point. */
+function phone(shutdown: Shutdown = 'works') {
+  const agent = { open: true, initialized: true }
   const calls: string[] = []
-  const fail = { export: false, delete: false, importOf: new Set<string>() }
-  const logged: string[] = []
+  const points: string[] = []
+  /** The points at which the agent reads its store. */
+  const readAt = new Set<string>()
+  /** What each read came to. */
+  const reads: string[] = []
+  const fail = { export: false, delete: false, copyImports: 0, randomBytes: false }
+  const count = { removal: 0, import: 0 }
+  const keys: { length: number; base64: string }[] = []
+
+  const read = () => {
+    if (agent.open) return reads.push('already open')
+    if (mockDisk.files.has(WALLET)) {
+      agent.open = true
+      return reads.push('opened the store that is there')
+    }
+    if (!agent.initialized) return reads.push('found no store, and made none')
+    mockDisk.files.set(WALLET, { content: NEW_AND_EMPTY, key: 'the wallet key' })
+    agent.open = true
+    return reads.push('made a new, empty store')
+  }
+  const at = (point: string) => {
+    points.push(point)
+    if (readAt.has(point)) read()
+  }
+
   const store: WalletStorePort = {
     get isStoreOpen() {
-      return wallet.open
-    },
-    closeStore: async () => {
-      calls.push('close')
-      wallet.open = false
+      return agent.open
     },
     deleteStore: async () => {
+      const n = ++count.removal
+      at(`before removal ${n}`)
       calls.push('delete')
+      agent.open = false
       if (fail.delete) throw new Error('the store could not be removed')
-      wallet.content = undefined
+      mockDisk.files.delete(WALLET)
+      at(`after removal ${n}`)
     },
     exportStore: async ({ exportToStore }) => {
       calls.push('export')
       if (fail.export) throw new Error('no space left on device')
-      if (!wallet.open || wallet.content === undefined) throw new Error('No store available on agent context')
-      mockDisk.files.set(exportToStore.database.config.path, { content: wallet.content, key: exportToStore.key })
+      const current = mockDisk.files.get(WALLET)
+      if (!agent.open || !current) throw new Error('Unable to export store. No store available on agent context')
+      const path = exportToStore.database.config.path
+      if (mockDisk.files.has(path)) throw new Error(`Unable to create export, wallet export at path '${path}' exists`)
+      mockDisk.files.set(path, { content: current.content, key: exportToStore.key })
     },
     importStore: async ({ importFromStore }) => {
+      const n = ++count.import
       const path = importFromStore.database.config.path
-      calls.push(path.startsWith(COPY_FOLDER) ? 'import the copy' : 'import the backup')
-      // As the framework logs a failed import: the store's id and the error, never a key.
+      const what = path.startsWith(COPY_FOLDER) ? 'copy' : 'backup'
+      calls.push(`import the ${what}`)
+      if (agent.open) throw new Error('To import a store the current store needs to be closed first')
+      if (mockDisk.files.has(WALLET)) throw new Error(`Unable to import store. Path '${WALLET}' already exists`)
+      at(`while import ${n} runs`)
+      // From here a failure empties the store's place, whatever is in it by now.
       const refuse = (message: string) => {
-        logged.push(`Error importing store '${importFromStore.id}': ${message}`)
+        mockDisk.files.delete(WALLET)
         return new Error(`Error importing store '${importFromStore.id}': ${message}`)
       }
-      if (wallet.content !== undefined) throw refuse('wallet already exists')
-      if (fail.importOf.has(path.startsWith(COPY_FOLDER) ? 'copy' : 'backup')) throw refuse('disk I/O error')
+      if (what === 'copy' && fail.copyImports > 0) {
+        fail.copyImports--
+        throw refuse('disk I/O error')
+      }
       const file = mockDisk.files.get(path)
       if (!file) throw refuse('database path was not found')
       if (file.key !== importFromStore.key) throw refuse('invalid key')
-      wallet.content = file.content
+      if (mockDisk.files.has(WALLET)) throw refuse('database already exists')
+      mockDisk.files.set(WALLET, { content: file.content, key: 'the wallet key' })
     },
   }
-  const keys: string[] = []
-  const newKey = () => {
-    const key = `random-key-${keys.length + 1}-${Math.random().toString(36).slice(2)}`
-    keys.push(key)
-    return key
+
+  const host: WalletImportHost = {
+    store,
+    randomBytes: (length) => {
+      if (fail.randomBytes) throw new Error('no random source')
+      const bytes = new Uint8Array(length).map((_, i) => (keys.length * 53 + i * 7 + 1) % 256)
+      keys.push({ length, base64: Buffer.from(bytes).toString('base64') })
+      return bytes
+    },
+    shutdown: async () => {
+      at('before the agent is shut down')
+      calls.push('shutdown')
+      if (shutdown === 'fails') throw new Error('the agent did not shut down')
+      if (shutdown === 'never ends') return new Promise<void>(() => undefined)
+      agent.open = false
+      agent.initialized = false
+      at('after the agent is shut down')
+    },
   }
-  const run = (password = 'the backup password', path = BACKUP) => importWalletBackup(store, { path, password }, newKey)
-  return { wallet, calls, fail, logged, keys, store, run }
+  const run = (password = 'the backup password', path = BACKUP) => importWalletBackup(host, { path, password })
+  return { agent, calls, points, readAt, reads, fail, keys, store, host, run }
 }
 
 beforeEach(() => {
+  forgetWalletWaitingToBePutBack()
   mockDisk.files.clear()
   mockDisk.folders.clear()
-  mockDisk.files.set(BACKUP, { content: 'the wallet in the backup', key: 'the backup password' })
+  mockDisk.files.set(WALLET, { content: AS_IT_WAS, key: 'the wallet key' })
+  mockDisk.files.set(BACKUP, { content: IN_THE_BACKUP, key: 'the backup password' })
 })
 
 describe('an import that works', () => {
   it('the backup is the wallet now, and nothing set aside is left', async () => {
     const p = phone()
     expect(await p.run()).toEqual({ result: 'imported' })
-    expect(p.wallet.content).toBe('the wallet in the backup')
-    expect(p.calls).toEqual(['export', 'close', 'delete', 'import the backup'])
+    expect(wallet()).toBe(IN_THE_BACKUP)
+    expect(p.calls).toEqual(['export', 'shutdown', 'delete', 'import the backup'])
     expect(copies()).toEqual([])
     expect(mockDisk.folders.has(COPY_FOLDER)).toBe(false)
+    expect(walletWaitsToBePutBack()).toBe(false)
   })
 })
 
@@ -115,55 +200,219 @@ describe('an import that fails leaves the wallet as it was', () => {
     const outcome = await p.run(password, path)
     expect(outcome).toMatchObject({ result: 'failedAndPutBack' })
     expect(String((outcome as { error: Error }).error.message)).toContain(why)
-    expect(p.wallet.content).toBe('the wallet as it was')
-    expect(p.calls).toEqual(['export', 'close', 'delete', 'import the backup', 'import the copy'])
+    expect(wallet()).toBe(AS_IT_WAS)
+    expect(p.calls).toEqual(['export', 'shutdown', 'delete', 'import the backup', 'delete', 'import the copy'])
     expect(copies()).toEqual([])
+    expect(walletWaitsToBePutBack()).toBe(false)
+    // The list of points the cases below read at is every point such a run passes.
+    expect(p.points).toEqual(POINTS)
   })
 
-  it('the current store is set aside before anything is closed or removed', async () => {
-    const p = phone()
+  it('the current store is set aside before the agent is shut down, and before anything is removed', async () => {
+    const p = phone('fails')
     await p.run('not the password')
-    expect(p.calls.indexOf('export')).toBeLessThan(p.calls.indexOf('close'))
-    expect(p.calls.indexOf('export')).toBeLessThan(p.calls.indexOf('delete'))
+    expect(p.calls.slice(0, 3)).toEqual(['export', 'shutdown', 'delete'])
+    // CONTROL: the store was still open when it was removed, so the removal is what closed it.
+    expect(p.agent.open).toBe(false)
   })
 
-  it('it cannot be set aside: nothing is closed, removed or imported, and the wallet is still open', async () => {
+  it('it cannot be set aside: nothing is shut down, closed, removed or imported, and the wallet is still open', async () => {
     const p = phone()
     p.fail.export = true
     const outcome = await p.run()
     expect(outcome).toMatchObject({ result: 'notStarted' })
     expect(p.calls).toEqual(['export'])
-    expect(p.wallet).toEqual({ content: 'the wallet as it was', open: true })
+    expect(p.agent).toEqual({ open: true, initialized: true })
+    expect(wallet()).toBe(AS_IT_WAS)
     expect(copies()).toEqual([])
   })
 
   it('the wallet is not open: the same, with nothing asked of the store', async () => {
     const p = phone()
-    p.wallet.open = false
+    p.agent.open = false
     expect(await p.run()).toMatchObject({ result: 'notStarted' })
     expect(p.calls).toEqual([])
-    expect(p.wallet.content).toBe('the wallet as it was')
+    expect(wallet()).toBe(AS_IT_WAS)
   })
 
-  it('the current store cannot be removed: nothing is imported over it, and it is still there', async () => {
+  it("the copy's key cannot be made: the same, and it is an outcome, not a throw", async () => {
     const p = phone()
-    p.fail.delete = true
-    expect(await p.run()).toMatchObject({ result: 'failedAndPutBack' })
-    expect(p.calls).toEqual(['export', 'close', 'delete'])
-    expect(p.wallet.content).toBe('the wallet as it was')
-    expect(copies()).toEqual([])
+    p.fail.randomBytes = true
+    const outcome = await p.run()
+    expect(outcome).toMatchObject({ result: 'notStarted' })
+    expect((outcome as { error: Error }).error.message).toBe('no random source')
+    expect(p.calls).toEqual([])
+    expect(p.agent).toEqual({ open: true, initialized: true })
+  })
+})
+
+describe('the agent reads its store while the import is under way', () => {
+  // With the agent shut down, with a shutdown that fails, and at every point: the wallet is the backup or it is as
+  // it was. Never a new, empty one, and never none.
+  describe.each<[string, Shutdown]>([
+    ['the agent shut down', 'works'],
+    ['the agent failing to shut down', 'fails'],
+  ])('with %s', (_how, shutdown) => {
+    // A shutdown that fails does not reach the point after it.
+    const reached = POINTS.filter((point) => shutdown === 'works' || point !== 'after the agent is shut down')
+
+    it.each(reached)('a read %s, the backup password wrong: the wallet is as it was', async (point) => {
+      const p = phone(shutdown)
+      p.readAt.add(point)
+      const outcome = await p.run('not the password')
+      expect(outcome.result).toBe('failedAndPutBack')
+      expect(wallet()).toBe(AS_IT_WAS)
+      expect(copies()).toEqual([])
+      // CONTROL: the read happened.
+      expect(p.reads).toHaveLength(1)
+    })
+
+    it.each(reached)('a read %s, the backup password right: the backup, or the wallet as it was', async (point) => {
+      const p = phone(shutdown)
+      p.readAt.add(point)
+      const outcome = await p.run()
+      expect(['imported', 'failedAndPutBack']).toContain(outcome.result)
+      expect(wallet()).toBe(outcome.result === 'imported' ? IN_THE_BACKUP : AS_IT_WAS)
+      expect(copies()).toEqual([])
+    })
   })
 
-  it('putting it back fails too: that is its own outcome, with both errors, and nothing set aside is left', async () => {
+  it('with the agent shut down, reads at every point make no store, and a right password imports', async () => {
+    const wrong = phone()
+    for (const point of POINTS) wrong.readAt.add(point)
+    expect((await wrong.run('not the password')).result).toBe('failedAndPutBack')
+    expect(wallet()).toBe(AS_IT_WAS)
+    expect(wrong.reads).not.toContain('made a new, empty store')
+    expect(wrong.reads).toContain('found no store, and made none')
+
+    const right = phone()
+    for (const point of POINTS) right.readAt.add(point)
+    expect((await right.run()).result).toBe('imported')
+    expect(wallet()).toBe(IN_THE_BACKUP)
+    expect(right.reads).not.toContain('made a new, empty store')
+  })
+
+  it('CONTROL: the read this is about does make a new, empty store when the agent is not shut down', async () => {
+    const p = phone('fails')
+    p.readAt.add('after removal 1')
+    await p.run('not the password')
+    expect(p.reads).toEqual(['made a new, empty store'])
+    // And it is removed again before the wallet is put back.
+    expect(wallet()).toBe(AS_IT_WAS)
+  })
+
+  it('a read lands in the first try of putting the wallet back: the second try puts it back', async () => {
+    const p = phone('fails')
+    p.readAt.add('after removal 2')
+    expect((await p.run('not the password')).result).toBe('failedAndPutBack')
+    expect(p.calls.filter((c) => c === 'import the copy')).toHaveLength(2)
+    expect(wallet()).toBe(AS_IT_WAS)
+  })
+})
+
+describe('the wallet cannot be put back', () => {
+  const notPutBack = async () => {
     const p = phone()
-    p.fail.importOf.add('copy')
+    p.fail.copyImports = 2
     const outcome = await p.run('not the password')
+    return { p, outcome }
+  }
+
+  it('is its own outcome, with both errors, after two tries', async () => {
+    const { p, outcome } = await notPutBack()
     expect(outcome).toMatchObject({ result: 'failedAndNotPutBack' })
     const { error, putBackError } = outcome as { error: Error; putBackError: Error }
     expect(error.message).toContain('invalid key')
     expect(putBackError.message).toContain('disk I/O error')
-    expect(p.wallet.content).toBeUndefined()
+    expect(p.calls.filter((c) => c === 'import the copy')).toHaveLength(2)
+    expect(wallet()).toBeUndefined()
+    expect(walletWaitsToBePutBack()).toBe(true)
+  })
+
+  it('CONTROL: one failed try is not that outcome', async () => {
+    const p = phone()
+    p.fail.copyImports = 1
+    expect((await p.run('not the password')).result).toBe('failedAndPutBack')
+    expect(wallet()).toBe(AS_IT_WAS)
+  })
+
+  it('the copy is kept, and nothing that removes copies removes it', async () => {
+    await notPutBack()
+    expect(copies()).toHaveLength(1)
+    await removeWalletImportCopies()
+    expect(copies()).toHaveLength(1)
+    expect(mockDisk.files.get(copies()[0])?.content).toBe(AS_IT_WAS)
+  })
+
+  it('trying again puts it back from that copy, and only then is the copy removed', async () => {
+    const { p } = await notPutBack()
+    p.fail.copyImports = 2
+    expect(await retryWalletPutBack()).toMatchObject({ result: 'failedAndNotPutBack' })
+    expect(copies()).toHaveLength(1)
+    expect(walletWaitsToBePutBack()).toBe(true)
+
+    const again = await retryWalletPutBack()
+    expect(again.result).toBe('putBack')
+    // It still says why the import failed.
+    expect(((again as { error: Error }).error as Error).message).toContain('invalid key')
+    expect(wallet()).toBe(AS_IT_WAS)
     expect(copies()).toEqual([])
+    expect(walletWaitsToBePutBack()).toBe(false)
+  })
+
+  it('another import while it waits puts the wallet back first, and imports nothing', async () => {
+    const { p } = await notPutBack()
+    const before = p.calls.length
+    const outcome = await p.run()
+    expect(outcome.result).toBe('failedAndPutBack')
+    expect(p.calls.slice(before)).toEqual(['delete', 'import the copy'])
+    expect(wallet()).toBe(AS_IT_WAS)
+    expect(p.keys).toHaveLength(1)
+  })
+
+  it('another import while it waits, and it still cannot be put back: the same outcome, the copy kept', async () => {
+    const { p } = await notPutBack()
+    p.fail.copyImports = 2
+    expect((await p.run()).result).toBe('failedAndNotPutBack')
+    expect(copies()).toHaveLength(1)
+    expect(p.calls.filter((c) => c === 'import the backup')).toHaveLength(1)
+  })
+
+  it('a store that cannot be removed is not called put back: the copy is kept, and what is in place is untouched', async () => {
+    const p = phone()
+    p.fail.delete = true
+    const outcome = await p.run()
+    expect(outcome.result).toBe('failedAndNotPutBack')
+    expect(wallet()).toBe(AS_IT_WAS)
+    expect(copies()).toHaveLength(1)
+  })
+
+  it('with nothing waiting, trying again does nothing', async () => {
+    const p = phone()
+    expect(await retryWalletPutBack()).toEqual({ result: 'nothingWaits' })
+    expect(p.calls).toEqual([])
+  })
+})
+
+describe('an agent that does not shut down', () => {
+  beforeEach(() => jest.useFakeTimers())
+  afterEach(() => jest.useRealTimers())
+
+  it('is waited for, and then the import goes on without it', async () => {
+    const p = phone('never ends')
+    const running = p.run('not the password')
+    await jest.advanceTimersByTimeAsync(WALLET_IMPORT_SHUTDOWN_WAIT_MS - 1)
+    // CONTROL: one millisecond short of the wait, nothing has been closed or removed.
+    expect(p.calls).toEqual(['export', 'shutdown'])
+    await jest.advanceTimersByTimeAsync(1)
+    expect((await running).result).toBe('failedAndPutBack')
+    expect(wallet()).toBe(AS_IT_WAS)
+  })
+
+  it('an agent that shuts down leaves no timer behind', async () => {
+    const p = phone()
+    await p.run()
+    expect(jest.getTimerCount()).toBe(0)
   })
 })
 
@@ -183,30 +432,55 @@ describe('the copy set aside', () => {
       expect(seen[0].startsWith(elsewhere)).toBe(false)
   })
 
-  it('is written under a key made for this one import: not the backup password, not the same twice, never logged', async () => {
-    const p = phone()
-    let written: File | undefined
-    const exportStore = p.store.exportStore
-    p.store.exportStore = async (options) => {
-      await exportStore(options)
-      written = mockDisk.files.get(options.exportToStore.database.config.path)
+  it('is written under 32 random bytes made for this one import: not the backup password, not the same twice', async () => {
+    const written: string[] = []
+    for (let i = 0; i < 2; i++) {
+      mockDisk.files.set(WALLET, { content: AS_IT_WAS, key: 'the wallet key' })
+      const p = phone()
+      // The second phone's random source gives other bytes, as a real one does.
+      if (i === 1) p.host.randomBytes(1)
+      const exportStore = p.store.exportStore
+      p.store.exportStore = async (options) => {
+        written.push(options.exportToStore.key)
+        return exportStore(options)
+      }
+      await p.run('not the password')
+      const made = p.keys[p.keys.length - 1]
+      expect(made.length === 32).toBe(true)
+      expect(Buffer.from(written[i], 'base64')).toHaveLength(32)
+      expect(written[i]).toBe(made.base64)
     }
-    await p.run('not the password')
-    // The app is started again, which opens the wallet that was put back.
-    p.wallet.open = true
-    await p.run('not the password')
-    expect(p.keys).toHaveLength(2)
-    expect(p.keys[0]).not.toBe(p.keys[1])
-    expect(written?.key).toBe(p.keys[1])
-    expect(p.keys).not.toContain('not the password')
-    // What a failed import logs names the store and the error, and no key.
-    expect(p.logged.length).toBeGreaterThan(0)
-    for (const line of p.logged) for (const key of p.keys) expect(line).not.toContain(key)
+    expect(written[0]).not.toBe(written[1])
+    expect(written).not.toContain('not the password')
+  })
+
+  it('its key is in no outcome and in nothing printed, also when the wallet is not put back', async () => {
+    const printed: string[] = []
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) =>
+      jest.spyOn(console, level).mockImplementation((...args: unknown[]) => void printed.push(JSON.stringify(args)))
+    )
+    try {
+      const p = phone()
+      p.fail.copyImports = 6
+      const outcomes = [await p.run('not the password'), await retryWalletPutBack(), await p.run()]
+      const key = p.keys[0].base64
+      // CONTROL: the copy on disk is under that key, so the key is the one to look for.
+      expect(mockDisk.files.get(copies()[0])?.key).toBe(key)
+      const said = (value: unknown) => JSON.stringify(value, (_k, v) => (v instanceof Error ? `${v.message}` : v))
+      for (const outcome of outcomes) {
+        expect(outcome.result).toBe('failedAndNotPutBack')
+        expect(said(outcome)).not.toContain(key)
+        expect(said(outcome)).not.toContain('not the password')
+      }
+      expect(printed).toEqual([])
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
   })
 
   it('left by an app that was stopped mid-import: removed at the next start, and before the next import', async () => {
     mockDisk.folders.add(COPY_FOLDER)
-    mockDisk.files.set(`${COPY_FOLDER}/current-1.db`, { content: 'the wallet as it was', key: 'a key nobody has' })
+    mockDisk.files.set(`${COPY_FOLDER}/current-1.db`, { content: AS_IT_WAS, key: 'a key nobody has' })
     await removeWalletImportCopies()
     expect(copies()).toEqual([])
     expect(mockDisk.folders.has(COPY_FOLDER)).toBe(false)

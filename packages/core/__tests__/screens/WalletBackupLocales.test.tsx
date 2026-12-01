@@ -6,7 +6,7 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import i18next from 'i18next'
 import React from 'react'
-import { Alert, Platform, Share } from 'react-native'
+import { Alert, BackHandler, Platform, Share } from 'react-native'
 import { pick } from 'react-native-document-picker'
 import RNFS from 'react-native-fs'
 
@@ -14,6 +14,7 @@ import { translationResources } from '../../src/localization'
 import ExportWallet from '../../src/screens/ExportWallet'
 import ImportWallet from '../../src/screens/ImportWallet'
 import { testIdWithKey } from '../../src/utils/testable'
+import { forgetWalletWaitingToBePutBack, walletWaitsToBePutBack } from '../../src/utils/walletImport'
 import { BasicAppContext } from '../helpers/app'
 
 let mockT: (key: string, options?: Record<string, unknown>) => string
@@ -39,6 +40,7 @@ jest.mock('react-native-fs', () => ({
 }))
 
 let mockAgent: any
+let mockAgentLogger: { warn: jest.Mock; error: jest.Mock }
 jest.mock('@bifold/react-hooks', () => ({
   useAgent: () => ({ agent: mockAgent }),
 }))
@@ -121,8 +123,24 @@ const renderedText = (tree: ReturnType<typeof render>) => {
 
 const lastAlert = () => {
   const calls = (Alert.alert as jest.Mock).mock.calls
-  return calls[calls.length - 1] as [string, string, any[] | undefined]
+  return calls[calls.length - 1] as [string, string, any[] | undefined, { cancelable?: boolean } | undefined]
 }
+const alertCount = () => (Alert.alert as jest.Mock).mock.calls.length
+// Press the last alert's first button, and let what it starts finish.
+const pressFirstButton = async () => {
+  const [, , buttons] = lastAlert()
+  await act(async () => {
+    await buttons?.[0].onPress()
+    await new Promise((resolve) => setImmediate(resolve))
+  })
+}
+// Everything written to the app's log and to the console, as text.
+const logged = () =>
+  JSON.stringify([
+    ...mockAgentLogger.warn.mock.calls,
+    ...mockAgentLogger.error.mock.calls,
+    ...(console.error as jest.Mock).mock.calls, // eslint-disable-line no-console
+  ])
 const buttonTexts = (buttons?: any[]) => (buttons ?? []).map((b) => b.text)
 
 // Type a matching password on Export and tap Export: the alert it ends on is the last one.
@@ -164,15 +182,17 @@ beforeAll(async () => {
 beforeEach(() => {
   jest.spyOn(Alert, 'alert').mockImplementation(() => undefined)
   jest.spyOn(console, 'error').mockImplementation(() => null)
+  forgetWalletWaitingToBePutBack()
+  mockAgentLogger = { warn: jest.fn(), error: jest.fn() }
   mockAgent = {
     isInitialized: true,
-    config: { logger: { warn: jest.fn(), error: jest.fn() } },
-    // An import sets the open store aside first, under a key made for it.
-    kms: { randomBytes: ({ length }: { length: number }) => new Uint8Array(length) },
+    config: { logger: mockAgentLogger },
+    // An import sets the open store aside first, under a key made for it, and shuts the agent down.
+    kms: { randomBytes: jest.fn(({ length }: { length: number }) => new Uint8Array(length).fill(7)) },
+    shutdown: jest.fn(async () => undefined),
     modules: {
       askar: {
         isStoreOpen: true,
-        closeStore: jest.fn(async () => undefined),
         deleteStore: jest.fn(async () => undefined),
         importStore: jest.fn(async () => undefined),
         exportStore: jest.fn(async () => undefined),
@@ -221,9 +241,44 @@ describe.each(['en', 'fr', 'pt-BR'])('the backup screens in %s', (lng) => {
   test('a finished import says so, and how to reopen, in this language', async () => {
     await upToConfirm()
     await pressImportInConfirm()
-    const [title, message, buttons] = lastAlert()
+    const [title, message, buttons, options] = lastAlert()
     expect([title, message]).toEqual([tr('Global.Success'), s('ImportWalletImportedIos')])
     expect(buttonTexts(buttons)).toEqual([s('WalletBackupOK')])
+    expect(options).toEqual({ cancelable: false })
+    // The agent behind the screen is shut down by then, and the store was set aside before that.
+    expect(mockAgent.shutdown).toHaveBeenCalledTimes(1)
+    expect(mockAgent.modules.askar.exportStore.mock.invocationCallOrder[0]).toBeLessThan(
+      mockAgent.shutdown.mock.invocationCallOrder[0]
+    )
+  })
+
+  test('after an import the app has to be started again: on iOS the message stays until the app is closed', async () => {
+    await upToConfirm()
+    await pressImportInConfirm()
+    const shown = lastAlert().slice(0, 2)
+    for (let i = 0; i < 3; i++) {
+      const before = alertCount()
+      await pressFirstButton()
+      expect(alertCount()).toBe(before + 1)
+      expect(lastAlert().slice(0, 2)).toEqual(shown)
+    }
+  })
+
+  test('on Android the app closes at OK, after a finished import and after a failed one', async () => {
+    const os = jest.replaceProperty(Platform, 'OS', 'android')
+    const exit = jest.spyOn(BackHandler, 'exitApp').mockImplementation(() => undefined)
+    try {
+      await upToConfirm()
+      await pressImportInConfirm()
+      expect(lastAlert().slice(0, 2)).toEqual([tr('Global.Success'), s('ImportWalletImportedAndroid')])
+      const before = alertCount()
+      await pressFirstButton()
+      expect(exit).toHaveBeenCalledTimes(1)
+      expect(alertCount()).toBe(before)
+    } finally {
+      os.restore()
+      exit.mockRestore()
+    }
   })
 
   test('a wrong password is explained, then the restart, in this language', async () => {
@@ -231,9 +286,40 @@ describe.each(['en', 'fr', 'pt-BR'])('the backup screens in %s', (lng) => {
     mockAgent.modules.askar.importStore.mockRejectedValueOnce(new Error('WalletInvalidKeyError: invalid key'))
     await upToConfirm()
     await pressImportInConfirm()
-    const [title, message] = lastAlert()
+    const [title, message, buttons, options] = lastAlert()
     expect(title).toBe(tr('Error.Problem'))
     expect(message).toBe(`${s('ImportWalletErrorBadPassword')}\n\n${s('WalletBackupRestartIos')}`)
+    expect(buttonTexts(buttons)).toEqual([s('WalletBackupOK')])
+    expect(options).toEqual({ cancelable: false })
+    // It stays until the app is closed: the agent is shut down.
+    const before = alertCount()
+    await pressFirstButton()
+    expect(alertCount()).toBe(before + 1)
+    expect(lastAlert()[1]).toBe(message)
+  })
+
+  test("what is logged of a failed import is the error's name, not its text", async () => {
+    mockAgent.modules.askar.importStore.mockRejectedValueOnce(new Error('invalid key for /private/path/wallet.db'))
+    await upToConfirm()
+    await pressImportInConfirm()
+    expect(mockAgentLogger.warn).toHaveBeenCalledTimes(1)
+    expect(logged()).toContain('Error')
+    expect(logged()).not.toContain('/private/path')
+    expect(logged()).not.toContain('invalid key')
+  })
+
+  test("the copy's key is asked of the key service, 32 bytes, and is not the password nor in anything logged", async () => {
+    mockAgent.modules.askar.importStore.mockRejectedValue(new Error('disk I/O error'))
+    await upToConfirm()
+    await pressImportInConfirm()
+    expect(mockAgent.kms.randomBytes).toHaveBeenCalledTimes(1)
+    expect(mockAgent.kms.randomBytes).toHaveBeenCalledWith({ length: 32 })
+    const key = mockAgent.modules.askar.exportStore.mock.calls[0][0].exportToStore.key
+    expect(key).toBe(Buffer.from(new Uint8Array(32).fill(7)).toString('base64'))
+    expect(key).not.toBe('pass phrase')
+    expect(logged()).not.toContain(key)
+    expect(logged()).not.toContain('pass phrase')
+    expect(JSON.stringify((Alert.alert as jest.Mock).mock.calls)).not.toContain(key)
   })
 
   test('an error text with quotes and slashes reaches the alert as it was, not escaped', async () => {
@@ -243,15 +329,39 @@ describe.each(['en', 'fr', 'pt-BR'])('the backup screens in %s', (lng) => {
     expect(lastAlert()[1]).toBe(`can't open "/a/b" <x> & y\n\n${s('WalletBackupRestartIos')}`)
   })
 
-  test('the import fails and the wallet cannot be put back: both are said, then the restart', async () => {
+  test('the import fails and the wallet cannot be put back: both are said, no restart is asked, and trying again is offered', async () => {
+    // The backup's import fails, and so do both tries of putting the wallet back.
     mockAgent.modules.askar.importStore
       .mockRejectedValueOnce(new Error('WalletInvalidKeyError: invalid key'))
       .mockRejectedValueOnce(new Error('disk I/O error'))
+      .mockRejectedValueOnce(new Error('disk I/O error'))
     await upToConfirm()
     await pressImportInConfirm()
-    const [title, message] = lastAlert()
+    const [title, message, buttons, options] = lastAlert()
     expect(title).toBe(tr('Error.Problem'))
-    expect(message).toBe(`${s('ImportWalletErrorBadPassword')}\n\ndisk I/O error\n\n${s('WalletBackupRestartIos')}`)
+    expect(message).toBe(`${s('ImportWalletErrorBadPassword')}\n\ndisk I/O error`)
+    expect(message).not.toContain(s('WalletBackupRestartIos'))
+    expect(buttonTexts(buttons)).toEqual([tr('Global.TryAgain')])
+    expect(options).toEqual({ cancelable: false })
+    expect(walletWaitsToBePutBack()).toBe(true)
+    expect(mockAgentLogger.error).toHaveBeenCalledTimes(1)
+    expect(logged()).not.toContain('disk I/O error')
+    expect(logged()).not.toContain('invalid key')
+
+    // Trying again fails too: the same is said again, and the wallet still waits.
+    mockAgent.modules.askar.importStore
+      .mockRejectedValueOnce(new Error('disk I/O error'))
+      .mockRejectedValueOnce(new Error('disk is full'))
+    await pressFirstButton()
+    expect(lastAlert()[1]).toBe(`${s('ImportWalletErrorBadPassword')}\n\ndisk is full`)
+    expect(buttonTexts(lastAlert()[2])).toEqual([tr('Global.TryAgain')])
+    expect(walletWaitsToBePutBack()).toBe(true)
+
+    // Trying again works: the wallet is as it was, and now the restart is asked.
+    await pressFirstButton()
+    expect(lastAlert()[1]).toBe(`${s('ImportWalletErrorBadPassword')}\n\n${s('WalletBackupRestartIos')}`)
+    expect(buttonTexts(lastAlert()[2])).toEqual([s('WalletBackupOK')])
+    expect(walletWaitsToBePutBack()).toBe(false)
   })
 
   test('the open wallet cannot be set aside: the import does not start, and no restart is asked', async () => {
@@ -261,9 +371,38 @@ describe.each(['en', 'fr', 'pt-BR'])('the backup screens in %s', (lng) => {
     const [title, message, buttons] = lastAlert()
     expect([title, message]).toEqual([tr('Error.Problem'), 'no space left on device'])
     expect(buttons).toBeUndefined()
-    expect(mockAgent.modules.askar.closeStore).not.toHaveBeenCalled()
+    expect(mockAgent.shutdown).not.toHaveBeenCalled()
     expect(mockAgent.modules.askar.deleteStore).not.toHaveBeenCalled()
     expect(mockAgent.modules.askar.importStore).not.toHaveBeenCalled()
+    expect(logged()).not.toContain('no space left')
+  })
+
+  test("something unforeseen throws: the error's words are shown, and only its name is logged", async () => {
+    Object.defineProperty(mockAgent.modules, 'askar', {
+      get: () => {
+        throw new TypeError('not readable at /private/path/wallet.db')
+      },
+    })
+    await upToConfirm()
+    await pressImportInConfirm()
+    const [title, message] = lastAlert()
+    expect(title).toBe(tr('Error.Problem'))
+    expect(message).toBe(`not readable at /private/path/wallet.db\n\n${s('WalletBackupRestartIos')}`)
+    expect(logged()).toContain('TypeError')
+    expect(logged()).not.toContain('/private/path')
+  })
+
+  test("the copy's key cannot be made: the same, with nothing touched and no restart asked", async () => {
+    mockAgent.kms.randomBytes.mockImplementationOnce(() => {
+      throw new Error('no random source')
+    })
+    await upToConfirm()
+    await pressImportInConfirm()
+    const [title, message, buttons] = lastAlert()
+    expect([title, message]).toEqual([tr('Error.Problem'), 'no random source'])
+    expect(buttons).toBeUndefined()
+    expect(mockAgent.shutdown).not.toHaveBeenCalled()
+    expect(mockAgent.modules.askar.deleteStore).not.toHaveBeenCalled()
   })
 
   test('with no agent, Import says so in this language', async () => {

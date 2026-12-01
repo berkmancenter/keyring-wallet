@@ -118,26 +118,36 @@ jest.mock('../../container-api', () => {
 const KEY = KeychainServices.Key
 const flush = () => act(async () => void (await new Promise((resolve) => setImmediate(resolve))))
 
-/** The app at its lock screen: the stack mounted, with or without a running agent. */
-function mount() {
-  const said = { noStepLeft: 0 }
-  const sub = DeviceEventEmitter.addListener(EventTypes.DID_COMPLETE_ONBOARDING, () => (said.noStepLeft += 1))
-  const tree = (agent: unknown) => (
+/**
+ * The app, as it mounts: the AuthProvider first, and listening, and only then the stack. In one render the stack
+ * would speak before the provider listens, and its first event would be held by no rule at all.
+ */
+async function mount(agent: unknown = null) {
+  const said: { walletOpen: unknown[] } = { walletOpen: [] }
+  const sub = DeviceEventEmitter.addListener(EventTypes.DID_COMPLETE_ONBOARDING, (payload?: { walletOpen?: boolean }) =>
+    said.walletOpen.push(payload?.walletOpen)
+  )
+  const tree = (current: unknown, withStack: boolean) => (
     <NavigationContainer>
       <AuthProvider>
-        <OnboardingStack agent={agent as never} initializeAgent={jest.fn()} />
+        {withStack ? <OnboardingStack agent={current as never} initializeAgent={jest.fn()} /> : null}
       </AuthProvider>
     </NavigationContainer>
   )
-  const view = render(tree(null))
+  const view = render(tree(agent, false))
+  await flush()
+  // CONTROL: nothing has spoken before the stack is there.
+  expect(said.walletOpen).toEqual([])
+  view.rerender(tree(agent, true))
+  await flush()
   return {
     said,
     /** Something in the saved state or the agent changed: the stack reads its steps again. */
-    now: async (agent: unknown, change: () => void) => {
+    now: async (next: unknown, change: () => void) => {
       change()
       // A new object, as the store hands one out when it changes.
       mockState.authentication = { ...mockState.authentication }
-      view.rerender(tree(agent))
+      view.rerender(tree(next, true))
       await flush()
     },
     done: () => {
@@ -155,33 +165,60 @@ beforeEach(() => {
   mockState.preferences.useBiometry = false
 })
 
+const RUNNING = { isInitialized: true }
+
 describe('the real onboarding stack and the wallet key', () => {
   it('the stack says "no step left" as it mounts, with Enter PIN still to come: nothing is removed', async () => {
-    const app = mount()
-    await flush()
-    // Measured: the stack emits before it has read its steps, with nobody authenticated.
-    expect(app.said.noStepLeft).toBeGreaterThan(0)
+    const app = await mount()
+    // Measured: the stack emits before it has read its steps, with nobody authenticated; it says the wallet is not open.
+    expect(app.said.walletOpen.length).toBeGreaterThan(0)
+    expect(app.said.walletOpen).not.toContain(true)
+    expect(mockKeychain.removed).toEqual([])
+    expect(mockKeychain.items.has(KEY)).toBe(true)
+    app.done()
+  })
+
+  it("it mounts at the lock screen with the last session's agent still there, nobody authenticated: nothing is removed", async () => {
+    const app = await mount(RUNNING)
+    // The stack says the wallet is open, which it is; the person has not entered the PIN.
+    expect(app.said.walletOpen).toContain(true)
+    expect(mockKeychain.removed).toEqual([])
+    expect(mockKeychain.items.has(KEY)).toBe(true)
+    app.done()
+  })
+
+  it('it mounts with the person authenticated and no agent yet: it speaks, and nothing is removed', async () => {
+    mockState.authentication = { didAuthenticate: true }
+    const app = await mount()
+    expect(app.said.walletOpen.length).toBeGreaterThan(0)
+    expect(app.said.walletOpen).not.toContain(true)
     expect(mockKeychain.removed).toEqual([])
     expect(mockKeychain.items.has(KEY)).toBe(true)
     app.done()
   })
 
   it('authenticated, and the agent not yet running: the stack shows its last step, and nothing is removed', async () => {
-    const app = mount()
-    await flush()
-    const before = app.said.noStepLeft
+    const app = await mount()
+    const before = app.said.walletOpen.length
     await app.now(null, () => (mockState.authentication.didAuthenticate = true))
-    expect(app.said.noStepLeft).toBe(before)
+    expect(app.said.walletOpen).toHaveLength(before)
     expect(mockKeychain.removed).toEqual([])
     app.done()
   })
 
-  it('authenticated and the agent running: the stack says "no step left", and the key is removed', async () => {
-    const app = mount()
-    await flush()
-    const before = app.said.noStepLeft
-    await app.now({ isInitialized: true }, () => (mockState.authentication.didAuthenticate = true))
-    expect(app.said.noStepLeft).toBeGreaterThan(before)
+  it('an agent handed over before it is initialised is not a wallet that has opened: nothing is removed', async () => {
+    const app = await mount()
+    await app.now({ isInitialized: false }, () => (mockState.authentication.didAuthenticate = true))
+    expect(app.said.walletOpen).not.toContain(true)
+    expect(mockKeychain.removed).toEqual([])
+    app.done()
+  })
+
+  it('authenticated and the agent running: the stack says "no step left" and that the wallet is open, and the key is removed', async () => {
+    const app = await mount()
+    const before = app.said.walletOpen.length
+    await app.now(RUNNING, () => (mockState.authentication.didAuthenticate = true))
+    expect(app.said.walletOpen.slice(before)).toContain(true)
     expect(mockKeychain.removed).toEqual([KEY])
     expect(mockKeychain.items.has(KEY)).toBe(false)
     app.done()
@@ -189,9 +226,9 @@ describe('the real onboarding stack and the wallet key', () => {
 
   it('CONTROL: the same with Biometric Unlock on: the stack says it, and the key stays', async () => {
     mockState.preferences.useBiometry = true
-    const app = mount()
-    await flush()
-    await app.now({ isInitialized: true }, () => (mockState.authentication.didAuthenticate = true))
+    const app = await mount()
+    await app.now(RUNNING, () => (mockState.authentication.didAuthenticate = true))
+    expect(app.said.walletOpen).toContain(true)
     expect(mockKeychain.removed).toEqual([])
     expect(mockKeychain.items.has(KEY)).toBe(true)
     app.done()
