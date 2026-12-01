@@ -52,6 +52,7 @@ import type { DidCommV2PlaintextMessage } from '@credo-ts/didcomm'
 import { signDocumentProof, wireTimestamp } from '@bifold/trust-tasks'
 
 import { didPrefix } from '../../trust-tasks/module/didPrefix'
+import { releaseWarn } from '../../trust-tasks/module/releaseLog'
 import {
   advertisedMediatorDid,
   resolveVtiMediator,
@@ -73,6 +74,15 @@ import { type ChatIdentityKms, ensureChatIdentity } from './chatIdentity'
 export const LOG_PREFIX = '[ConnectedAgents:ChatCarrier]'
 
 const PLAIN = 'application/didcomm-plain+json'
+
+/**
+ * A message's kind for a printed line: the last two segments of its type (`chat/1.0`, `settings/1.0`,
+ * `message` for a plain DIDComm type), which are the app's own constants. Anything unexpected is `message`.
+ */
+const messageKind = (type: string): string => {
+  const kind = type.split('/').slice(-2).join('/')
+  return /^[a-z0-9._-]+(?:\/[a-z0-9._-]+)?$/i.test(kind) && kind.length <= 48 ? kind : 'message'
+}
 
 /**
  * How long a `paced` send waits when the 503 carries no `Retry-After`: the starter mediator's own value (§2.4, measured
@@ -137,7 +147,43 @@ export type CarrierResult =
       /** How long from now that is, in ms. */
       retryAfterMs: number
     }
-  | { result: 'unreachable'; reason: UnreachableReason; detail?: string }
+  | { result: 'unreachable'; reason: UnreachableReason; detail?: string; step?: SendStep }
+
+/** Where a send that did not go stopped: finding the mediator, signing in there, the self-grant, or the send itself. */
+export type SendStep = 'mediator' | 'signIn' | 'selfGrant' | 'send'
+
+// A mediator's code as it may be printed: a dotted or plain name, or an HTTP status. Anything else (a type URI, an
+// error's words) is not a name, and is printed as `other`.
+const PRINTABLE_CODE = /^(?:[a-z0-9_-]+(?:\.[a-z0-9_-]+)*|http \d{3})$/i
+const printableCode = (code: string | undefined): string | undefined =>
+  code === undefined ? undefined : PRINTABLE_CODE.test(code) && code.length <= 64 ? code : 'other'
+
+/**
+ * A send's outcome as a few fixed words: what it came to and, when it did not go, where it stopped and why, by name.
+ * A mediator's own problem code is a name too (`e.p.authorization.send`). Never an identifier, an address or an
+ * error's words: this is what is kept with the message and printed in a release build.
+ *
+ * `sent/fenced` · `sent/notRefusedWithin` · `paced` · `refused[/code]` · `closedMediator/selfGrant[/code]` ·
+ * `closedMediator/send[/code]` · `unreachable/<reason>[@<step>]`.
+ */
+export function sendOutcomeName(result: CarrierResult): string {
+  const withCode = (name: string, code: string | undefined) => {
+    const printable = printableCode(code)
+    return printable ? `${name}/${printable}` : name
+  }
+  switch (result.result) {
+    case 'sent':
+      return `sent/${result.settled}`
+    case 'paced':
+      return 'paced'
+    case 'refused':
+      return withCode('refused', result.code)
+    case 'closedMediator':
+      return withCode(`closedMediator/${result.refused}`, result.code)
+    case 'unreachable':
+      return result.step ? `unreachable/${result.reason}@${result.step}` : `unreachable/${result.reason}`
+  }
+}
 
 /**
  * Whether the send that ended in `result` may be offered again (backlog 2's common rule: a refusal spends the action,
@@ -362,6 +408,16 @@ export class AgentChatCarrier {
    * socket). A session that stopped before either is `unreachable`/`unsettled` and offered again (ac's mapping, #1118).
    */
   public async send(record: AgentConnection, plaintext: AgentChatPlaintext): Promise<CarrierResult> {
+    const result = await this.sendOnce(record, plaintext)
+    // Every send's outcome, by name, where a release build keeps it: a send that did not go used to leave nothing
+    // behind (the reason was dropped, or logged at a level a release build does not print).
+    releaseWarn(
+      `${LOG_PREFIX} send ${messageKind(plaintext.type)} to ${didPrefix(record.agentDid)}: ${sendOutcomeName(result)}`
+    )
+    return result
+  }
+
+  private async sendOnce(record: AgentConnection, plaintext: AgentChatPlaintext): Promise<CarrierResult> {
     const { chatDid } = await ensureChatIdentity(this.deps.store, record, this.deps.kms)
     const pacingKey = `${chatDid}|${record.agentDid}`
     const until = this.pacedUntil.get(pacingKey)
@@ -377,7 +433,7 @@ export class AgentChatCarrier {
     const grant = await this.selfGrant(line)
     if (!grant.granted) {
       if (grant.refused) return { result: 'closedMediator', refused: 'selfGrant', code: grant.code }
-      return { result: 'unreachable', reason: 'transport', detail: grant.detail }
+      return { result: 'unreachable', reason: 'transport', detail: grant.detail, step: 'selfGrant' }
     }
 
     const id = plaintext.id ?? `urn:uuid:${utils.uuid()}`
@@ -396,6 +452,7 @@ export class AgentChatCarrier {
           result: 'unreachable',
           reason: 'unsettled',
           detail: `the session stopped ${settled.afterMs} ms after the send`,
+          step: 'send',
         }
       return { result: 'sent', id, settled: settled.settled }
     } catch (error) {
@@ -413,7 +470,7 @@ export class AgentChatCarrier {
         return { result: 'closedMediator', refused: 'send', code: outcome.code }
       }
       if (outcome.result === 'refused') return { result: 'refused', code: outcome.code }
-      return { result: 'unreachable', reason: outcome.reason, detail: (error as Error)?.message }
+      return { result: 'unreachable', reason: outcome.reason, detail: (error as Error)?.message, step: 'send' }
     }
   }
 
@@ -424,7 +481,10 @@ export class AgentChatCarrier {
   public async open(record: AgentConnection): Promise<'open' | Extract<CarrierResult, { result: 'unreachable' }>> {
     const { chatDid } = await ensureChatIdentity(this.deps.store, record, this.deps.kms)
     const opened = await this.lineFor(record, chatDid)
-    return 'result' in opened ? opened : 'open'
+    if (!('result' in opened)) return 'open'
+    // Said where a release build keeps it: the agent's replies cannot arrive while this stays so.
+    releaseWarn(`${LOG_PREFIX} listen for ${didPrefix(record.agentDid)}: ${sendOutcomeName(opened)}`)
+    return opened
   }
 
   /** Deliver every inbound message for a `chatDid` to `handler`. Returns the unsubscribe. */
@@ -451,10 +511,10 @@ export class AgentChatCarrier {
     try {
       mediatorDid = await (this.deps.mediatorFor ?? ownerMediatorOf(this.deps.agent))(record)
     } catch (error) {
-      return { result: 'unreachable', reason: 'noMediator', detail: (error as Error)?.message }
+      return { result: 'unreachable', reason: 'noMediator', detail: (error as Error)?.message, step: 'mediator' }
     }
-    if (!mediatorDid) return { result: 'unreachable', reason: 'noMediator' }
-    if (this.closed) return { result: 'unreachable', reason: 'signIn', detail: 'the carrier is closed' }
+    if (!mediatorDid) return { result: 'unreachable', reason: 'noMediator', step: 'mediator' }
+    if (this.closed) return { result: 'unreachable', reason: 'signIn', detail: 'the carrier is closed', step: 'signIn' }
     const key = `${chatDid}|${mediatorDid}`
     const kept = this.lines.get(key)
     if (kept) return kept
@@ -469,7 +529,7 @@ export class AgentChatCarrier {
       this.deps.agent.config.logger.info(
         `${LOG_PREFIX} ${didPrefix(chatDid)} could not sign in at ${didPrefix(mediatorDid)}: ${(error as Error)?.message}`
       )
-      return { result: 'unreachable', reason: 'signIn', detail: (error as Error)?.message }
+      return { result: 'unreachable', reason: 'signIn', detail: (error as Error)?.message, step: 'signIn' }
     }
   }
 
