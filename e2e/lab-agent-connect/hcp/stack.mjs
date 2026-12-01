@@ -44,8 +44,16 @@ const repo = resolve(here, "..", "..", "..");
 const r25 = join(repo, "tsp-reference", "ref-25-agent-pairing");
 const composeFile = join(here, "compose.yml");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** What `up` undoes when it fails part-way (its tunnels and containers), so a failed up leaves nothing running. */
+let undoUp = null;
 const die = (m) => {
   console.error(`[hcp-stack] ${m}`);
+  if (undoUp) {
+    const undo = undoUp;
+    undoUp = null;
+    console.error("[hcp-stack] up failed: stopping what it started");
+    undo();
+  }
   process.exit(1);
 };
 const say = (m) => console.error(`[hcp-stack] ${m}`);
@@ -126,22 +134,33 @@ async function adminSession() {
   return { session, call, identity };
 }
 
-/** A cloudflared quick tunnel to a loopback port, detached; its host from its log, within 90 s. */
+/**
+ * A cloudflared quick tunnel to a loopback port, detached; its host from its log. Cloudflare refuses quick tunnels asked
+ * for too often ("failed to unmarshal quick Tunnel", "invalid UUID length: 0"), so a refusal is retried up to 4 times,
+ * 45 s apart, and the whole wait is bounded.
+ */
 async function quickTunnel(name, port) {
   const log = join(state, `cloudflared-${name}.log`);
-  const fd = openSync(log, "w");
-  const p = spawn("cloudflared", ["tunnel", "--no-autoupdate", "--url", `http://127.0.0.1:${port}`], { detached: true, stdio: ["ignore", fd, fd] });
-  p.unref();
-  let host = "";
-  let exited = null;
-  p.on("exit", (code) => (exited = code));
-  await waitFor(`cloudflared quick tunnel for ${name} (${log}; quick tunnels rate-limit: wait 15 min between attempts)`, 90_000, async () => {
-    host = tunnelHostFromLog(readFileSync(log, "utf8"));
-    if (!host && exited !== null) die(`cloudflared exited ${exited} without a tunnel (often the quick-tunnel rate limit: wait 15 min): ${readFileSync(log, "utf8").trim().split("\n").pop()}`);
-    return !!host;
-  });
-  say(`${name} tunnel: https://${host} (pid ${p.pid})`);
-  return { host, pid: p.pid };
+  for (let attempt = 1; ; attempt++) {
+    const fd = openSync(log, "w");
+    const p = spawn("cloudflared", ["tunnel", "--no-autoupdate", "--url", `http://127.0.0.1:${port}`], { detached: true, stdio: ["ignore", fd, fd] });
+    p.unref();
+    let exited = null;
+    p.on("exit", (code) => (exited = code));
+    let host = "";
+    await waitFor(`cloudflared quick tunnel for ${name} (${log})`, 90_000, async () => {
+      host = tunnelHostFromLog(readFileSync(log, "utf8"));
+      return !!host || exited !== null;
+    });
+    if (host) {
+      say(`${name} tunnel: https://${host} (pid ${p.pid})`);
+      return { host, pid: p.pid };
+    }
+    const why = readFileSync(log, "utf8").trim().split("\n").pop();
+    if (attempt >= 4) die(`cloudflared exited ${exited} without a tunnel ${attempt} times (the quick-tunnel rate limit: wait 15 min): ${why}`);
+    say(`cloudflared exited ${exited} without a tunnel (${why}); asking again in 45 s (${attempt}/4)`);
+    await sleep(45_000);
+  }
 }
 
 async function up() {
@@ -155,12 +174,17 @@ async function up() {
 
   const tunnels = {};
   writeFileSync(files.tunnels, JSON.stringify(tunnels));
+  undoUp = () => {
+    dc(["down", "-v", "--remove-orphans", "--timeout", "20"], { quiet: true, timeout: 180_000 });
+    stopTunnels();
+  };
   for (const [name, port] of [
     ["vta", ports.vta],
     ["mediator", ports.mediator],
   ]) {
     tunnels[name] = await quickTunnel(name, port);
     writeFileSync(files.tunnels, JSON.stringify(tunnels, null, 2));
+    await sleep(10_000);
   }
   const saved = {
     ADMIN_DID: admin.did,
@@ -196,6 +220,7 @@ async function up() {
   };
   writeFileSync(files.env, renderHcpEnv(env));
   await seed();
+  undoUp = null;
   process.stdout.write(readFileSync(files.env, "utf8"));
 }
 
