@@ -24,6 +24,7 @@ export const NOTES_HELPER: RoomAgentInRoom = {
   agentId: 'agent-notes-helper',
   name: 'Notes helper',
   memoryNames: ['Education', 'Healthcare'],
+  owner: PERSONA,
 }
 /** An agent of the same persona not yet in any of its rooms: its add also grants the persona's context. */
 export const INBOX_TRIAGE: RoomAgentAddable = {
@@ -94,6 +95,6 @@ export const SCREEN_STATES: Record<string, () => React.ReactElement> = {
   'add-to-room-refused': () => addSheet(STUDY_BUDDY, 'refused'),
   'what-it-remembers': () => remembers(NOTES_HELPER),
   'what-it-remembers-none': () =>
-    remembers({ agentId: INBOX_TRIAGE.agentId, name: INBOX_TRIAGE.name, memoryNames: [] }),
+    remembers({ agentId: INBOX_TRIAGE.agentId, name: INBOX_TRIAGE.name, memoryNames: [], owner: PERSONA }),
   'room-agents-setting-not-stated': () => section({ ...ROOM_AGENTS, setting: 'notStated' }),
 }

@@ -109,6 +109,24 @@ describe('useRoomMentionables', () => {
     ])
   })
 
+  it('leaves out an expired or revoking agent still in this room (§7.13: the "+" then picks a file at once)', async () => {
+    // Both are in the room's "Agents in this room" (IN_ROOM_STATES), but neither is active, so neither may make the
+    // composer's "+" open its sheet, and neither is mentionable.
+    const expired = agentRecord({
+      id: 'did:key:z6MkLapsed',
+      name: 'Lapsed',
+      handle: 'lapsed-5abc',
+      state: 'expired',
+      rooms: [row(ROOM)],
+    })
+    const { result } = renderHook(() => useRoomMentionables(ROOM), {
+      wrapper: wrapper([expired, revoking, here]),
+    })
+    // control: the active agent in the same room is listed, so the answer has loaded.
+    await waitFor(() => expect(result.current).toHaveLength(1))
+    expect(result.current.map((m) => m.agentId)).toEqual([here.id])
+  })
+
   it('is empty with the switch off', async () => {
     setAgentRoomsEnabled(false)
     const { result } = renderHook(() => useRoomMentionables(ROOM), { wrapper: wrapper([here]) })

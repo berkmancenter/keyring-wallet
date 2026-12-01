@@ -18,6 +18,8 @@
  *   kind) and `'offerRefused'`: the room is recorded, and the agent's chat refused its offer, which is spent and never
  *   sent again (fb-P1b). Its own line, never a retry.
  * - `inRoom` rows carry `offerRefused: true` for that room, so the section can say so after the sheet closes.
+ * - `inRoom` rows carry `owner`, the name of the persona the agent belongs to, for the row's "Belongs to <owner>"
+ *   (plan §6, D55: the row no longer names the agent's memories).
  * - `useRoomAgents` also answers `refresh`, for the view to call after an add.
  * - `RoomMentionable` also carries `agentDid`, which `useRoomSend` puts in `mentions`: the agent's current key, which
  *   is not its record id after a key swap.
@@ -38,6 +40,8 @@
  *   Without it, and without a verified delegation, Keyring cannot tell another party's agent (`unverified`) from a
  *   person (`none`).
  * - `useAgentIdentity` answers `{ kind: 'own', …, revoked: true }` for a revoked own agent (the brief's own line).
+ * - `useAgentIdentity`'s `own` names the owner from the stored grant's `issuer` ({@link ownAgentOwner}, backlog 7,
+ *   OWN-VDC), and from the record's `ownerPersonaDid` only where the grant names none of this phone's personas.
  * - `useAgentIdentity` answers `{ kind: 'loading' }` (backlog 5, IDN-L) until its read for what was asked settles, so
  *   a sheet never draws a person for a moment before it learns the author is an agent. It is never `'loading'` where
  *   nothing is read (the switch off, or outside a provider): that is `'none'` at once.
@@ -68,6 +72,8 @@ export interface RoomAgentInRoom {
   agentId: string
   name: string
   memoryNames: string[]
+  /** The name of the persona the agent belongs to (its `ownerPersonaDid`), or '' when the personas can't be read. */
+  owner: string
   /** fb's addition: this room's offer was refused by the agent's chat, and is not sent again. */
   offerRefused?: true
 }
@@ -172,6 +178,7 @@ export async function roomAgentsFor(
         agentId: r.id,
         name: r.name,
         memoryNames: memoryNamesOf(r),
+        owner: personas.find((p) => p.did === r.ownerPersonaDid)?.name ?? '',
         ...(roomRow(r, room.roomId)?.offerRefused ? { offerRefused: true as const } : {}),
       })
     )
@@ -370,6 +377,22 @@ const ownerNameOf = async (services: ConnectedAgentsServices) => {
 }
 
 /**
+ * The owner of one of the owner's own agents, as the identity sheet names it (backlog 7, OWN-VDC; Plan §6, "read from
+ * the VDC's issuer, resolved to the persona's name"): the stored grant's `issuer`, the persona that signed it, by its
+ * name. **Decided here:** where the record has no stored grant, its `issuer` is not a string, or the issuer is not one
+ * of this phone's personas (no name), today's answer, the record's `ownerPersonaDid`; an issuer that is another of the
+ * phone's personas than `ownerPersonaDid` names that persona, since the grant is what that persona signed. Exported
+ * for tests.
+ */
+export function ownAgentOwner(
+  record: Pick<AgentConnection, 'ownerPersonaDid' | 'vdcGrant'>,
+  ownerName: (did: string) => string
+): string {
+  const issuer = record.vdcGrant?.issuer
+  return (typeof issuer === 'string' && ownerName(issuer)) || ownerName(record.ownerPersonaDid)
+}
+
+/**
  * The Agents section of the room's members (T4): `own` is the owner's agents whose record lists this room, in the
  * states that may still have access (`active`, `expired`, `revoking`; **decided here**, not `revoked`), from the
  * records alone, so it does not depend on `listCommunityMembers` (which a member gets as `adminOnly`). `others` is
@@ -554,7 +577,7 @@ export function useAgentIdentity(
             agentId: own.id,
             name: own.name,
             handle: own.handle,
-            owner: ownerName(own.ownerPersonaDid),
+            owner: ownAgentOwner(own, ownerName),
             ...(own.state === 'revoked' ? { revoked: true as const } : {}),
           },
         }

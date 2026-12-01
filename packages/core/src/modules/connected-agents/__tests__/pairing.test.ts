@@ -11,6 +11,7 @@ import {
   EntryReader,
   GrantOutcome,
   ListedEntry,
+  NO_MEMORY_CAPABILITIES,
   MATCH_NUMBER_DIGITS,
   NOT_FINISHED_AFTER_MS,
   PAIRING_FAILURE_COPY,
@@ -107,6 +108,37 @@ class FakeTransport implements PairingTransport {
   }
 }
 
+/**
+ * A reader over a whole listing, as a VTA answers one. An entry is found only by its subject, or by a deviceId the
+ * asker already knows; `all` gives every entry and whether every page was read. Unlike {@link FakeEntries}, it never
+ * hands over an entry it was not asked for, so it shows whether Keyring can find an entry at all.
+ */
+class ListingEntries implements EntryReader {
+  public entries: ListedEntry[] = []
+  public complete = true
+  public reachable = true
+  public allAsked = 0
+  /** A subject the query by key does not find though the whole list shows it: the two reads disagree. */
+  public unseenByFind?: string
+  public async find(query: { subject: string; deviceId?: string }) {
+    if (!this.reachable) return { reachable: false as const }
+    if (query.subject === this.unseenByFind && !query.deviceId) return { reachable: true as const, entry: undefined }
+    const entry =
+      (query.deviceId ? this.entries.find((e) => e.deviceId === query.deviceId) : undefined) ??
+      this.entries.find((e) => e.subject === query.subject)
+    return { reachable: true as const, entry }
+  }
+  public async all() {
+    this.allAsked += 1
+    if (!this.reachable) return { reachable: false as const }
+    return { reachable: true as const, complete: this.complete, entries: [...this.entries] }
+  }
+}
+
+/**
+ * The entry Keyring can already find: handed over whatever is asked, as when its deviceId was learned while it was
+ * still under `K_t`. It does not model the lookup; {@link ListingEntries} does.
+ */
 class FakeEntries implements EntryReader {
   public entry?: ListedEntry
   public reachable = true
@@ -141,6 +173,9 @@ function setup(
     taken?: string[]
     ownVta?: string | undefined
     createAgentContext?: ConstructorParameters<typeof PairingMachine>[0]['createAgentContext']
+    /** A reader in place of {@link FakeEntries}; the test keeps its own reference to it. */
+    reader?: EntryReader
+    removeAgentContext?: ConstructorParameters<typeof PairingMachine>[0]['removeAgentContext']
     /** Absent: the driver's `personaSigningKeyId`, as `AgentConnectDriver` passes it. `null`: no dep at all. */
     personaKeyIdOf?: ((personaDid: string) => string) | null
   } = {}
@@ -161,11 +196,12 @@ function setup(
         ownVta: () => ('ownVta' in over ? over.ownVta : VTA),
       },
       transport,
-      entries,
+      entries: over.reader ?? entries,
       spent,
       lockout: new PairingLockout(lockoutStore, clock),
       takenHandles: () => over.taken ?? [],
       createAgentContext: over.createAgentContext,
+      removeAgentContext: over.removeAgentContext,
       ...(over.personaKeyIdOf === null ? {} : { personaKeyIdOf: over.personaKeyIdOf ?? personaSigningKeyId }),
       onTransition: (s) => history.push(s),
     })
@@ -265,7 +301,7 @@ describe('the auth/oob path, step by step', () => {
     expect(JSON.stringify([t.transport.claimAnswer, t.transport.proveAnswer])).toContain(NUMBER_SENTINEL)
   })
 
-  it('with no memory chosen: the agent context alone, and no capabilities', async () => {
+  it('with no memory chosen: the agent context alone, and the least a VTA can hold (memory-read)', async () => {
     const t = setup()
     await t.machine.start(choice({ memoryContexts: [], agentContext: 'keyring-memory-zzzzzzzzzz' }))
     await t.machine.scan(oobLink())
@@ -273,7 +309,7 @@ describe('the auth/oob path, step by step', () => {
     await t.machine.approve()
     expect(t.transport.grants[0]).toMatchObject({
       contexts: ['keyring-memory-zzzzzzzzzz'],
-      capabilities: { scope: 'none' },
+      capabilities: { scope: 'listed', listed: ['memory-read'] },
     })
   })
 })
@@ -703,9 +739,69 @@ describe('a connect with no memory chosen (§3.3: the agent gets a new empty con
     const state = await t.machine.start(choice({ ...noMemory, name: '  Laptop agent ' }))
     expect(createAgentContext).toHaveBeenCalledWith('Laptop agent')
     expect(state).toMatchObject({ phase: 'awaitingScan', choice: { agentContext: 'keyring-agent-aaaaaaaaaa' } })
-    // The entry it asks for is that context alone, with no memory capability.
+    // The entry it asks for is that context alone, with the least a VTA can hold: `memory-read`, and no write. Never
+    // `none`: a VTA refuses an entry with no capabilities at all (measured on a lab VTA 0.87.2, 2026-11-30).
     const granted = aclScopeFor((state as Extract<PairingState, { phase: 'awaitingScan' }>).choice, T0)
-    expect(granted).toMatchObject({ contexts: ['keyring-agent-aaaaaaaaaa'], capabilities: { scope: 'none' } })
+    expect(granted).toMatchObject({
+      contexts: ['keyring-agent-aaaaaaaaaa'],
+      capabilities: { scope: 'listed', listed: ['memory-read'] },
+    })
+    expect(NO_MEMORY_CAPABILITIES).toEqual(['memory-read'])
+    // CONTROL: with a memory chosen the entry lists read and write, on the memory, and no context is made.
+    expect(aclScopeFor(choice(), T0)).toMatchObject({
+      capabilities: { scope: 'listed', listed: ['memory-read', 'memory-write'] },
+    })
+  })
+
+  describe('a grant the VTA refuses: the context this pairing made is removed at once', () => {
+    const made = 'keyring-agent-aaaaaaaaaa'
+    const refusedWith = async (refused: Extract<GrantOutcome, { ok: false }>['refused'], pick = noMemory) => {
+      const removeAgentContext = jest.fn(async () => undefined)
+      const t = setup({ createAgentContext: async () => ({ ok: true as const, id: made }), removeAgentContext })
+      await t.machine.start(choice(pick))
+      await t.machine.scan(fallbackLink())
+      t.transport.grantAnswer = { ok: false, refused }
+      return { state: await t.machine.approve(), removeAgentContext }
+    }
+
+    it.each(['refused', 'notAdministrator', 'outsideScope'] as const)(
+      'refused as %s: removed, and the pairing ends grant-refused',
+      async (refused) => {
+        const { state, removeAgentContext } = await refusedWith(refused)
+        expect(state).toEqual({ phase: 'failed', reason: 'grant-refused' })
+        expect(removeAgentContext.mock.calls).toEqual([[made]])
+      }
+    )
+
+    it('CONTROL: a grant that got no answer may have been written, so its context is left', async () => {
+      const { state, removeAgentContext } = await refusedWith('unreachable')
+      expect(state).toEqual({ phase: 'failed', reason: 'vta-unreachable' })
+      expect(removeAgentContext).not.toHaveBeenCalled()
+    })
+
+    it('CONTROL: a code that ran out is not a refusal of the grant, and nothing is removed', async () => {
+      const { state, removeAgentContext } = await refusedWith('expired')
+      expect(state).toEqual({ phase: 'expired' })
+      expect(removeAgentContext).not.toHaveBeenCalled()
+    })
+
+    it('CONTROL: with a memory chosen the pairing made no context, and a refused grant removes none', async () => {
+      const { state, removeAgentContext } = await refusedWith('refused', {} as typeof noMemory)
+      expect(state).toEqual({ phase: 'failed', reason: 'grant-refused' })
+      expect(removeAgentContext).not.toHaveBeenCalled()
+    })
+
+    it("a removal that fails does not change how the pairing ends: the context is then the sweep's", async () => {
+      const removeAgentContext = jest.fn(async () => {
+        throw new Error('the VTA is gone')
+      })
+      const t = setup({ createAgentContext: async () => ({ ok: true as const, id: made }), removeAgentContext })
+      await t.machine.start(choice(noMemory))
+      await t.machine.scan(fallbackLink())
+      t.transport.grantAnswer = { ok: false, refused: 'refused' }
+      expect(await t.machine.approve()).toEqual({ phase: 'failed', reason: 'grant-refused' })
+      expect(removeAgentContext).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('a context held for approval ends with the memory-held line, not the generic one', async () => {
@@ -750,5 +846,192 @@ describe('a connect with no memory chosen (§3.3: the agent gets a new empty con
       reason: 'invalid-choice',
     })
     expect(createAgentContext).not.toHaveBeenCalled()
+  })
+})
+
+describe("the entry this phone granted, found after the agent's key swap (step 10's re-list; §11 Q7)", () => {
+  // The VTA's own stamp on the entry the grant made, as the grant's answer gives it.
+  const STAMP = { createdBy: 'did:peer:2.Vz6MkThePhone.SeyJ0IjoiZG0ifQ', createdAt: '2026-11-25T12:00:00Z' }
+  const OTHER_KEY = 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH'
+
+  /** A fallback pairing, granted: `K_t` holds the entry until the agent moves it. */
+  async function granted(grantAnswer: GrantOutcome = { ok: true, subject: K_T, granted: STAMP }) {
+    const listing = new ListingEntries()
+    const t = setup({ reader: listing })
+    await t.machine.start(choice())
+    await t.machine.scan(fallbackLink())
+    t.transport.grantAnswer = grantAnswer
+    await t.machine.approve()
+    const scope = t.transport.grants[0]
+    /** The entry as the VTA lists it once moved to `K_a`: every limit, the label and the stamp as granted. */
+    const moved = (over: Partial<ListedEntry> = {}): ListedEntry => ({
+      ...rotated(scope),
+      label: scope.label,
+      ...STAMP,
+      ...over,
+    })
+    const underKt = (): ListedEntry => ({ ...moved({ subject: K_T }), deviceId: undefined, consumerKind: undefined })
+    return { t, listing, scope, moved, underKt }
+  }
+
+  it("the agent swapped before any poll saw its device: the one entry with this grant's stamp is the agent's", async () => {
+    const { t, listing, moved } = await granted()
+    listing.entries = [moved()]
+    const state = await t.machine.checkEnrolment()
+    // Its new key is what is stored and used from then on, with the deviceId the entry is found by next time.
+    expect(state).toMatchObject({ phase: 'confirmed', agent: { agentDid: K_A, deviceId: 'dev-1' } })
+    expect(listing.allAsked).toBe(1)
+  })
+
+  it('CONTROL: without the re-list the same entry is never found, and the pairing waits out its ten minutes', async () => {
+    const { t, listing, moved } = await granted({ ok: true, subject: K_T })
+    listing.entries = [moved()]
+    expect((await t.machine.checkEnrolment()).phase).toBe('awaitingEnrolment')
+    t.advance(NOT_FINISHED_AFTER_MS)
+    expect((await t.machine.checkEnrolment()).phase).toBe('notFinished')
+  })
+
+  it('while the entry is still under K_t nothing is looked for, and the pairing waits', async () => {
+    const { t, listing, underKt, moved } = await granted()
+    // An entry with this grant's stamp under another key too: ignored while K_t is listed.
+    listing.entries = [underKt(), moved({ subject: OTHER_KEY })]
+    expect((await t.machine.checkEnrolment()).phase).toBe('awaitingEnrolment')
+    expect(listing.allAsked).toBe(0)
+  })
+
+  // "K_t no longer listed" is the list's own word, not the first read's: if the read by key found nothing and the
+  // whole list still shows an entry under K_t, the swap has not happened as far as the list says, and another entry
+  // carrying this grant's stamp is not taken for the agent's. The entry under K_t is given no stamp here, so it is
+  // not a second candidate: only "K_t is still listed" stands between the stamped entry and a confirmation.
+  it('K_t still in the whole list decides nothing, though the read by key found nothing and one stamped entry is there', async () => {
+    const { t, listing, underKt, moved } = await granted()
+    listing.entries = [{ ...underKt(), createdBy: undefined, createdAt: undefined }, moved({ subject: OTHER_KEY })]
+    listing.unseenByFind = K_T
+    expect((await t.machine.checkEnrolment()).phase).toBe('awaitingEnrolment')
+    expect(listing.allAsked).toBe(1)
+    t.advance(NOT_FINISHED_AFTER_MS)
+    expect((await t.machine.checkEnrolment()).phase).toBe('notFinished')
+  })
+
+  it('CONTROL: the same list without K_t confirms that stamped entry', async () => {
+    const { t, listing, moved } = await granted()
+    listing.entries = [moved({ subject: OTHER_KEY })]
+    listing.unseenByFind = K_T
+    expect(await t.machine.checkEnrolment()).toMatchObject({ phase: 'confirmed', agent: { agentDid: OTHER_KEY } })
+  })
+
+  // The stamp's time is one instant however it is written: the grant's answer and the list need not use one form.
+  it.each([
+    ['with an offset', '2026-11-25T12:00:00+00:00'],
+    ['with milliseconds', '2026-11-25T12:00:00.000Z'],
+  ])('the same createdAt written %s is the same stamp', async (_how, createdAt) => {
+    const { t, listing, moved } = await granted()
+    listing.entries = [moved({ createdAt })]
+    expect((await t.machine.checkEnrolment()).phase).toBe('confirmed')
+  })
+
+  it.each([
+    ['one second later', '2026-11-25T12:00:01Z'],
+    ['one millisecond later', '2026-11-25T12:00:00.001Z'],
+    ['not a time', 'yesterday'],
+    ['absent', undefined],
+  ])('CONTROL: a createdAt that is %s is not this grant, and nothing is decided', async (_how, createdAt) => {
+    const { t, listing, moved } = await granted()
+    listing.entries = [moved({ createdAt })]
+    expect((await t.machine.checkEnrolment()).phase).toBe('awaitingEnrolment')
+  })
+
+  it('CONTROL: a grant answer whose createdAt is not a time gives no stamp to look by', async () => {
+    const { t, listing, moved } = await granted({ ok: true, subject: K_T, granted: { ...STAMP, createdAt: 'soon' } })
+    listing.entries = [moved({ createdAt: 'soon' })]
+    expect((await t.machine.checkEnrolment()).phase).toBe('awaitingEnrolment')
+  })
+
+  it('a list that was not read to its end confirms nothing, however good the one entry it shows', async () => {
+    const { t, listing, moved } = await granted()
+    listing.entries = [moved()]
+    listing.complete = false
+    expect((await t.machine.checkEnrolment()).phase).toBe('awaitingEnrolment')
+    t.advance(NOT_FINISHED_AFTER_MS)
+    expect((await t.machine.checkEnrolment()).phase).toBe('notFinished')
+    // CONTROL: the same list, read to its end, is confirmed.
+    const again = await granted()
+    again.listing.entries = [again.moved()]
+    expect((await again.t.machine.checkEnrolment()).phase).toBe('confirmed')
+  })
+
+  it.each<[string, Partial<ListedEntry>]>([
+    ['granted by another administrator', { createdBy: 'did:peer:2.Vz6MkAnotherPhone.SeyJ0IjoiZG0ifQ' }],
+    ['granted by a DID one character longer', { createdBy: `${STAMP.createdBy}Q` }],
+    ['made at another time: an earlier pairing of the same name and limits', { createdAt: '2026-11-25T11:00:00Z' }],
+    ['under another label', { label: 'Another agent' }],
+    ['with no stamp in the listing', { createdBy: undefined, createdAt: undefined }],
+  ])("an entry %s is not this grant's: it is never confirmed, and never failed either", async (_what, over) => {
+    const { t, listing, moved } = await granted()
+    listing.entries = [moved(over)]
+    expect((await t.machine.checkEnrolment()).phase).toBe('awaitingEnrolment')
+    t.advance(NOT_FINISHED_AFTER_MS)
+    // Not finished, with the entry under K_t to remove: the other entry is not this pairing's to touch.
+    expect(await t.machine.checkEnrolment()).toMatchObject({ phase: 'notFinished', cleanup: { subject: K_T } })
+  })
+
+  it.each<[string, (scope: AgentAclScope) => Partial<ListedEntry>, string]>([
+    ['a later expiry', (s) => ({ expiresAt: new Date(Date.parse(s.expiresAt) + 1000).toISOString() }), 'expiry'],
+    ['no expiry', () => ({ expiresAt: undefined }), 'expiry'],
+    ['one more context', (s) => ({ contexts: [...s.contexts, 'keyring-memory-0therpers'] }), 'contexts'],
+    [
+      'one more capability',
+      () => ({ capabilities: { scope: 'listed', listed: ['memory-read', 'memory-write', 'room-open'] } }),
+      'capabilities',
+    ],
+    ['keys other than none', () => ({ keys: { scope: 'all' } }), 'keys'],
+    ['another role', () => ({ role: 'admin' }), 'role'],
+    ['a device that is not an AI agent', () => ({ consumerKind: 'browser' }), 'kind'],
+  ])(
+    "this grant's entry with %s is a failure the person is told, with the entry to remove",
+    async (_what, change, lost) => {
+      const { t, listing, scope, moved } = await granted()
+      listing.entries = [moved(change(scope))]
+      expect(await t.machine.checkEnrolment()).toMatchObject({
+        phase: 'failed',
+        reason: 'rotation-lost-limits',
+        lost,
+        cleanup: { vtaDid: VTA, subject: K_A },
+      })
+    }
+  )
+
+  it("two entries with this grant's stamp: neither is taken, whatever their limits", async () => {
+    const { t, listing, moved } = await granted()
+    listing.entries = [moved(), moved({ subject: OTHER_KEY, deviceId: 'dev-2' })]
+    expect((await t.machine.checkEnrolment()).phase).toBe('awaitingEnrolment')
+    t.advance(NOT_FINISHED_AFTER_MS)
+    expect((await t.machine.checkEnrolment()).phase).toBe('notFinished')
+    // CONTROL: other entries in the list, without the stamp, do not stand in the way of the one that has it.
+    const again = await granted()
+    again.listing.entries = [
+      again.moved(),
+      again.moved({ subject: OTHER_KEY, deviceId: 'dev-2', createdAt: '2026-11-24T09:00:00Z' }),
+    ]
+    expect(await again.t.machine.checkEnrolment()).toMatchObject({ phase: 'confirmed', agent: { agentDid: K_A } })
+  })
+
+  it('moved and not yet registered as an AI agent: it waits for the device, then confirms; if none comes, the entry to remove is the moved one', async () => {
+    const { t, listing, moved } = await granted()
+    listing.entries = [moved({ deviceId: undefined, consumerKind: undefined })]
+    expect((await t.machine.checkEnrolment()).phase).toBe('awaitingEnrolment')
+    listing.entries = [moved()]
+    expect((await t.machine.checkEnrolment()).phase).toBe('confirmed')
+    const never = await granted()
+    never.listing.entries = [never.moved({ deviceId: undefined, consumerKind: undefined })]
+    never.t.advance(NOT_FINISHED_AFTER_MS)
+    expect(await never.t.machine.checkEnrolment()).toMatchObject({ phase: 'notFinished', cleanup: { subject: K_A } })
+  })
+
+  it('a VTA that cannot be reached for the list decides nothing', async () => {
+    const { t, listing, moved } = await granted()
+    listing.entries = [moved()]
+    listing.all = async () => ({ reachable: false as const })
+    expect((await t.machine.checkEnrolment()).phase).toBe('awaitingEnrolment')
   })
 })

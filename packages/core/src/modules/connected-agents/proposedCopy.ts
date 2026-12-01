@@ -12,7 +12,6 @@
  * @module connected-agents/proposedCopy
  */
 export const PROPOSED_COPY: Readonly<Record<string, string>> = {
-  MemoriesTitle: 'backlog (memories list heading, step 7.16): no words in the plan',
   DeleteMemoryBodyNoAgents_one: 'backlog (step 7.16): the delete body when no agent is bound',
   DeleteMemoryBodyNoAgents_other: 'backlog (step 7.16): as above',
   DeleteMemoryHeld: 'backlog (step 7.16): a delete held by an approval rule, never "Try again"',
@@ -87,6 +86,5 @@ export const NO_ROOM_FORMS: Readonly<Record<string, string>> = {
  * is a decision someone made, with its source beside it.
  */
 export const SETTLED_ELSEWHERE: Readonly<Record<string, string>> = {
-  ActingAs: '§7.7',
   OthersReply: '§3.13',
 }

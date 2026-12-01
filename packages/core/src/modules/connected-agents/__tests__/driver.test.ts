@@ -15,6 +15,7 @@ import {
   type PairingLink,
   type SpentRequestStore,
 } from '../pairing'
+import { refusalError, vtaGrantRefusal } from '../testing/fixtures'
 import type { AgentConnection } from '../types'
 import { KEYS_SIGN_DOCUMENT_TASK, type VdcSignPort } from '../vdc'
 
@@ -77,6 +78,11 @@ class MemoryRecords implements ConnectionRecords {
       return next
     })
   }
+  public remove(id: string) {
+    return this.locked(async () => {
+      this.records.delete(id)
+    })
+  }
   public async findByKey(did: string) {
     const hook = this.beforeNextFind
     this.beforeNextFind = undefined
@@ -114,6 +120,9 @@ function fakeVta() {
   const signed: Record<string, unknown>[] = []
   const access: AgentAccessPort = {
     async grantApplication(grant) {
+      // As a VTA: an entry it cannot hold is refused, not taken.
+      const refusal = vtaGrantRefusal(grant)
+      if (refusal) throw refusalError(refusal)
       grants.push(grant)
       return { entry: {} }
     },
@@ -170,7 +179,7 @@ function fakeVta() {
   }
 }
 
-async function setup(existing: AgentConnection[] = []) {
+async function setup(existing: AgentConnection[] = [], removeLeftover?: (id: string) => Promise<{ ok: boolean }>) {
   let now = T0
   const vta = fakeVta()
   const connections = new MemoryRecords()
@@ -178,6 +187,7 @@ async function setup(existing: AgentConnection[] = []) {
   const phases: string[] = []
   const driver = await AgentConnectDriver.create(
     {
+      ...(removeLeftover ? { removeLeftover } : {}),
       clock: () => now,
       vtaDid: VTA,
       access: vta.access,
@@ -355,6 +365,85 @@ describe('what an ended pairing leaves at the VTA is recorded as Not finished (Â
     expect(await t.driver.poll()).toMatchObject({ phase: 'failed', reason: 'rotation-lost-limits' })
     expect(await t.driver.settled()).toEqual({ state: 'notFinished', subject: K_A })
     expect(t.connections.records.get(K_A)).toMatchObject({ state: 'notFinished', deviceId: 'dev-1' })
+  })
+
+  // An entry that differs from the grant may hold more than the owner approved, so it does not wait for the owner's
+  // Remove or the ten-minute sweep: it is recorded, then removed at once.
+  it('a rotated entry that differs from the grant is removed at once, after it is recorded', async () => {
+    const asked: { id: string; recordedFirst: boolean }[] = []
+    const holder: { t?: Awaited<ReturnType<typeof setup>> } = {}
+    const t = await setup([], async (id) => {
+      asked.push({ id, recordedFirst: holder.t?.connections.records.get(id)?.state === 'notFinished' })
+      holder.t?.connections.records.delete(id)
+      return { ok: true }
+    })
+    holder.t = t
+    await toEnrolment(t)
+    t.vta.rotate({ expiresAt: new Date(T0 + 99 * 60 * 60 * 1000).toISOString() })
+    expect(await t.driver.poll()).toMatchObject({ phase: 'failed', reason: 'rotation-lost-limits' })
+    expect(await t.driver.settled()).toEqual({ state: 'notFinished', subject: K_A, removed: true })
+    expect(asked).toEqual([{ id: K_A, recordedFirst: true }])
+  })
+
+  it.each([
+    ['answers that it could not', async () => ({ ok: false })],
+    [
+      'throws',
+      async () => {
+        throw new Error('unreachable')
+      },
+    ],
+  ])(
+    'CONTROL: a removal that %s leaves the Not finished row for Remove and the sweep',
+    async (_how, removeLeftover) => {
+      const t = await setup([], removeLeftover)
+      await toEnrolment(t)
+      t.vta.rotate({ expiresAt: new Date(T0 + 99 * 60 * 60 * 1000).toISOString() })
+      await t.driver.poll()
+      expect(await t.driver.settled()).toEqual({ state: 'notFinished', subject: K_A })
+      expect(t.connections.records.get(K_A)).toMatchObject({ state: 'notFinished', deviceId: 'dev-1' })
+    }
+  )
+
+  // The removal is the leftover's own: when the row is not a leftover's (a record already kept for that key, a
+  // connected agent's), nothing was recorded, and nothing is removed.
+  it('CONTROL: a changed entry whose key already has a connected record is not removed from here', async () => {
+    const removeLeftover = jest.fn(async () => ({ ok: true }))
+    const connected: AgentConnection = {
+      id: K_A,
+      name: 'Notes helper',
+      handle: 'notes-helper',
+      agentDid: K_A,
+      deviceId: 'dev-1',
+      ownerPersonaDid: PERSONA,
+      vtaDid: VTA,
+      contexts: [MEMORY],
+      memoryContexts: [MEMORY],
+      pendingContexts: [],
+      capabilities: ['memory-read', 'memory-write'],
+      purposes: ['personalisation', 'taskExecution'],
+      grantType: 'temporary',
+      answersOthers: false,
+      state: 'active',
+      keyChanged: false,
+      createdAt: new Date(T0).toISOString(),
+    }
+    const t = await setup([connected], removeLeftover)
+    await toEnrolment(t)
+    t.vta.rotate({ expiresAt: new Date(T0 + 99 * 60 * 60 * 1000).toISOString() })
+    expect(await t.driver.poll()).toMatchObject({ phase: 'failed', reason: 'rotation-lost-limits' })
+    expect(await t.driver.settled()).toEqual({ state: 'kept', subject: K_A })
+    expect(removeLeftover).not.toHaveBeenCalled()
+    expect(t.connections.records.get(K_A)).toMatchObject({ state: 'active' })
+  })
+
+  it('CONTROL: a pairing that only did not finish is not removed at once: it keeps its ten minutes', async () => {
+    const removeLeftover = jest.fn(async () => ({ ok: true }))
+    const t = await setup([], removeLeftover)
+    await toEnrolment(t)
+    expect((await t.driver.cancel()).phase).toBe('cancelled')
+    expect(await t.driver.settled()).toEqual({ state: 'notFinished', subject: K_T })
+    expect(removeLeftover).not.toHaveBeenCalled()
   })
 
   it("the driver gives the machine the persona's signing key: a rotated entry listing exactly it is confirmed", async () => {

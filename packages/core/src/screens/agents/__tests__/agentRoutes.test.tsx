@@ -6,16 +6,25 @@
  * - With the developer switch off, My Agent registers none of the agent screens and Contacts shows no agent row.
  * - With it on, each container draws its view; AgentDetails' Revoke calls `revokeAgentConnection(deps, id)` and shows
  *   each outcome; ConnectAgent draws each pairing phase's view.
+ * - The HCP routes (backlog 4 part 5, HCP-R): with HCP off, "AI agents" draws the base list and calls no HCP hook, and
+ *   HcpConnect is not registered (the control); with HCP on, it draws the HCP list, whose Connect scans a link into
+ *   HcpConnect, and HcpConnect draws the HCP approve flow over `useHcpApproveFlow()`.
+ * - The HCP details (backlog 5 part 5, HCP-DET): a tap on an HCP card and Done's "See details" open HcpAgentDetails,
+ *   whose Revoke and New memory go through `useHcpActions()`; with HCP off it is not registered (the control).
  */
 import { useNavigation } from '@react-navigation/native'
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import React from 'react'
+import { ActivityIndicator, Alert, Platform } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { requestBiometricConfirmationUI } from '../../../contexts/biometric-confirmation'
 import { setAgentConnectEnabled } from '../../../modules/connected-agents/agentConnectFlag'
 import { setAgentRoomsEnabled } from '../../../modules/connected-agents/agentRoomsFlag'
+import { hcpConnectLink } from '../../../modules/connected-agents/hcp/connectLink'
+import { setHcpEnabled } from '../../../modules/connected-agents/hcp/hcpFlag'
 import { revokeAgentConnection } from '../../../modules/connected-agents/revoke'
+import { confirmOwner } from '../../../modules/trust-tasks/module/ownerConfirm'
 import ListContacts from '../../../modules/vrc/screens/ListContacts'
 import MyAgentStack from '../../../navigators/MyAgentStack'
 import { Screens, Stacks } from '../../../types/navigators'
@@ -24,6 +33,13 @@ import AgentDetailsScreen from '../AgentDetailsScreen'
 import AgentMemoriesScreen from '../AgentMemoriesScreen'
 import AiAgentsScreen from '../AiAgentsScreen'
 import ConnectAgentScreen from '../ConnectAgentScreen'
+import ConnectedView from '../../../modules/connected-agents/screens/ConnectedView'
+import { formatAgentTime } from '../AgentDetailsScreen'
+import { hcpAnswersView } from '../../../modules/connected-agents/hcp/answersOn/view'
+import HcpAgentDetailsScreen from '../HcpAgentDetailsScreen'
+import HcpConnectScreen from '../HcpConnectScreen'
+import HcpNewMemoryScreen, { hcpMemoryLanguageOf } from '../HcpNewMemoryScreen'
+import HcpWhatItSawScreen from '../HcpWhatItSawScreen'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
@@ -49,6 +65,22 @@ jest.mock('../../../modules/connected-agents/ConnectedAgentsProvider', () => {
   ]
   return Object.fromEntries(names.map((n) => [n, (...args: unknown[]) => mockHooks[n](...args)]))
 })
+// The HCP hooks, as fakes too: the real ones need the HCP ports, which `ConnectedAgentsRoot` builds only with HCP on.
+jest.mock('../../../modules/connected-agents/hcp/hooks', () => {
+  const names = [
+    'useHcpConnections',
+    'useHcpApproveFlow',
+    'useHcpActions',
+    'useHcpNoticePoll',
+    'useHcpWhatItSaw',
+    'useHcpAnswers',
+  ]
+  const { hcpAnswersTarget } = jest.requireActual('../../../modules/connected-agents/hcp/hooks')
+  return {
+    hcpAnswersTarget,
+    ...Object.fromEntries(names.map((n) => [n, (...args: unknown[]) => mockHooks[n](...args)])),
+  }
+})
 jest.mock('../../../modules/connected-agents/revoke', () => ({
   ...jest.requireActual('../../../modules/connected-agents/revoke'),
   revokeAgentConnection: jest.fn(),
@@ -58,6 +90,11 @@ let mockChatService: object | undefined
 jest.mock('../../../modules/connected-agents/chat/useAgentChat', () => ({
   ...jest.requireActual('../../../modules/connected-agents/chat/useAgentChat'),
   useAgentChatService: () => mockChatService,
+}))
+// The owner's confirmation (`confirmOwner`): what the four agent-connect confirms ask. The app's older sheet is mocked
+// too, as one that would confirm, so that a container going back to it is caught: it must never be asked here.
+jest.mock('../../../modules/trust-tasks/module/ownerConfirm', () => ({
+  confirmOwner: jest.fn(async () => ({ ok: true })),
 }))
 jest.mock('../../../contexts/biometric-confirmation', () => ({
   requestBiometricConfirmationUI: jest.fn(async () => ({ status: 'confirmed', timestamp: '' })),
@@ -163,7 +200,12 @@ beforeEach(() => {
   mockChatService = undefined
   agentActions = actions()
   const agents = [agentView()]
-  mockHooks.useAgentConnections = jest.fn(() => ({ agents, loading: false, refresh: jest.fn(async () => undefined) }))
+  mockHooks.useAgentConnections = jest.fn(() => ({
+    agents,
+    loading: false,
+    read: true,
+    refresh: jest.fn(async () => undefined),
+  }))
   mockHooks.useAgentConnection = jest.fn((agentId: string) => ({
     agent: agents.find((a) => a.id === agentId),
     loading: false,
@@ -188,7 +230,8 @@ beforeEach(() => {
   mockHooks.useKeepConnectedOffered = jest.fn(() => false)
   // With the rooms switch on, the details also mount "Answers other people" (7.14), which reads this hook.
   mockHooks.useAnswersOthers = jest.fn(() => ({ value: false, offered: false, pending: false, set: jest.fn() }))
-  // A queued answer one test leaves unconsumed must not reach the next: every test starts from a confirmed biometric.
+  // A queued answer one test leaves unconsumed must not reach the next: every test starts from a confirmed owner.
+  ;(confirmOwner as jest.Mock).mockReset().mockImplementation(async () => ({ ok: true }))
   ;(requestBiometricConfirmationUI as jest.Mock)
     .mockReset()
     .mockImplementation(async () => ({ status: 'confirmed', timestamp: '' }))
@@ -218,6 +261,23 @@ describe('AiAgentsScreen', () => {
     })
     fireEvent.press(view.getByTestId(id('AgentListConnect')))
     expect(nav.navigate).toHaveBeenCalledWith(Screens.ConnectAgent)
+  })
+
+  // #1271's review: the agents could not be read (the first listing threw), so the screen draws no list and never
+  // "No agents connected yet.", as before the line existed.
+  it('a list that could not be read is never told as empty', () => {
+    mockHooks.useAgentConnections = jest.fn(() => ({ agents: [], loading: false, read: false, refresh: jest.fn() }))
+    const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+    expect(view.getByTestId(id('AgentList'))).toBeTruthy()
+    expect(view.queryByTestId(id('AgentListNone'))).toBeNull()
+    expect(view.getByTestId(id('AgentListConnect'))).toBeTruthy()
+  })
+
+  it('// control: a list read and empty says "No agents connected yet."', () => {
+    mockHooks.useAgentConnections = jest.fn(() => ({ agents: [], loading: false, read: true, refresh: jest.fn() }))
+    const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+    expect(view.getByTestId(id('AgentListNone'))).toBeTruthy()
+    expect(view.getByText('ConnectedAgents.NoAgentsYet')).toBeTruthy()
   })
 
   it('shows the loading state while the first listing is read', () => {
@@ -250,6 +310,531 @@ describe('AiAgentsScreen', () => {
   })
 })
 
+// The HCP lane's fakes (backlog 4 part 5). A connection that is still running, whatever today's date.
+const HCP_CONNECTION = {
+  id: 'did:key:z6MkNotes',
+  name: 'Notes helper',
+  grantId: 'urn:uuid:3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b',
+  threadId: 'urn:uuid:7c2a9e41-5b3d-4f6a-8e1c-0a9b8d7c6e51',
+  approvedAt: '2099-01-01T08:00:00.000Z',
+  expiresAt: '2099-01-01T12:00:00.000Z',
+}
+// A real HCP connect link (`hcp/connectLink.ts`): a 56-character Ed25519 did:key and a v4 UUID.
+const HCP_CLIENT = 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK'
+const HCP_UUID = '7c2a9e41-5b3d-4f6a-8e1c-0a9b8d7c6e51'
+const HCP_LINK = hcpConnectLink({ clientVid: HCP_CLIENT, uuid: HCP_UUID })
+const HCP_VIEW = {
+  title: { key: 'ApproveTitle', params: { name: 'Notes helper' } },
+  rows: ['Run by Example Labs.', 'For 4 hours.'],
+  warning: { key: 'ApproveOwnTerminal' },
+  notSignIn: { key: 'ApproveNotSignIn' },
+  approve: { key: 'Approve' },
+  clientVid: HCP_CLIENT,
+  grantId: HCP_CONNECTION.grantId,
+  threadId: `urn:uuid:${HCP_UUID}`,
+  expiresAt: HCP_CONNECTION.expiresAt,
+  operator: { name: 'Example Labs' },
+  persistence: 'temporary',
+}
+
+const hcpFlow = (state: Record<string, unknown> = { state: 'idle' }) => ({
+  state,
+  start: jest.fn(async () => state),
+  typeNumber: jest.fn(async () => state),
+  approve: jest.fn(async () => state),
+  cancel: jest.fn(async () => state),
+})
+
+describe('the HCP routes (backlog 4 part 5)', () => {
+  let hcpActions: { revoke: jest.Mock; newMemory: jest.Mock }
+  beforeEach(() => {
+    hcpActions = {
+      revoke: jest.fn(async () => ({
+        ok: true,
+        connection: { ...HCP_CONNECTION, revokedAt: HCP_CONNECTION.approvedAt },
+      })),
+      newMemory: jest.fn(),
+    }
+    mockHooks.useHcpConnections = jest.fn(() => ({
+      connections: [HCP_CONNECTION],
+      loading: false,
+      refresh: jest.fn(async () => undefined),
+    }))
+    mockHooks.useHcpActions = jest.fn(() => hcpActions)
+    mockHooks.useHcpApproveFlow = jest.fn(() => hcpFlow())
+    mockHooks.useHcpNoticePoll = jest.fn(() => undefined)
+  })
+  afterEach(() => {
+    setHcpEnabled(false)
+    setAgentConnectEnabled(false)
+  })
+
+  describe('AiAgentsScreen', () => {
+    it('control: with HCP off, the base list is drawn as before, and no HCP hook is called', () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(false)
+      const nav = navigation()
+      const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+      expect(view.getByTestId(id('AgentList'))).toBeTruthy()
+      expect(view.queryByTestId(id('HcpAgentList'))).toBeNull()
+      expect(mockHooks.useAgentConnections).toHaveBeenCalled()
+      expect(mockHooks.useHcpConnections).not.toHaveBeenCalled()
+      expect(mockHooks.useHcpActions).not.toHaveBeenCalled()
+      // the base Connect still opens the base connect screen
+      fireEvent.press(view.getByTestId(id('AgentListConnect')))
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.ConnectAgent)
+      // and a tap on a row still opens the base details, never the HCP details (backlog 5 part 5)
+      fireEvent.press(view.getByTestId(id('AgentRowOpen')))
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.AgentDetails, {
+        agentId: 'did:key:agent-1',
+        name: 'Notes helper',
+      })
+      expect(nav.navigate).not.toHaveBeenCalledWith(Screens.HcpAgentDetails, expect.anything())
+    })
+
+    it('control: the HCP flag on its own, without agent connect, is HCP off', () => {
+      setAgentConnectEnabled(false)
+      setHcpEnabled(true)
+      const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      expect(view.getByTestId(id('AgentList'))).toBeTruthy()
+      expect(mockHooks.useHcpConnections).not.toHaveBeenCalled()
+    })
+
+    it('with HCP on, it draws the HCP list instead, over useHcpConnections, and never the base list', () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      expect(view.getByTestId(id('HcpAgentList'))).toBeTruthy()
+      expect(view.getByText('Notes helper')).toBeTruthy()
+      expect(view.queryByTestId(id('AgentList'))).toBeNull()
+      expect(mockHooks.useAgentConnections).not.toHaveBeenCalled()
+      // one Connect button only: the HCP list's
+      expect(view.queryByTestId(id('AgentListConnect'))).toBeNull()
+      expect(view.getAllByTestId(id('HcpAgentListConnect'))).toHaveLength(1)
+    })
+
+    it('with HCP on, Connect opens the scanner, and the link it reads goes to HcpConnect', () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      const nav = navigation()
+      const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+      expect(view.queryByTestId(id('ConnectScan'))).toBeNull()
+      fireEvent.press(view.getByTestId(id('HcpAgentListConnect')))
+      expect(view.getByTestId(id('ConnectScan'))).toBeTruthy()
+      fireEvent.press(view.getByTestId(id('ConnectScanPaste')))
+      fireEvent.changeText(view.getByTestId(id('ConnectScanLink')), HCP_LINK)
+      fireEvent.press(view.getByTestId(id('ConnectScanLinkContinue')))
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpConnect, { link: HCP_LINK })
+      expect(nav.navigate).not.toHaveBeenCalledWith(Screens.ConnectAgent)
+      expect(view.queryByTestId(id('ConnectScan'))).toBeNull()
+    })
+
+    it("with HCP on, a tap on a card opens that connection's HCP details, never the base details", () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      const nav = navigation()
+      const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+      fireEvent.press(view.getByLabelText('Notes helper, Rooms.AgentBadge'))
+      expect(nav.navigate).toHaveBeenCalledTimes(1)
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpAgentDetails, {
+        connectionId: HCP_CONNECTION.id,
+        name: 'Notes helper',
+      })
+      expect(nav.navigate).not.toHaveBeenCalledWith(Screens.AgentDetails, expect.anything())
+    })
+
+    it('with HCP on, Revoke on a row opens the HCP revoke sheet, whose Revoke is useHcpActions().revoke', async () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      fireEvent.press(view.getByTestId(id('HcpAgentRowRevoke')))
+      expect(view.getByTestId(id('HcpRevokeSheet'))).toBeTruthy()
+      expect(hcpActions.revoke).not.toHaveBeenCalled()
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('HcpRevokeConfirm')))
+      })
+      await waitFor(() => expect(hcpActions.revoke).toHaveBeenCalledWith(HCP_CONNECTION.id))
+      expect(hcpActions.revoke).toHaveBeenCalledTimes(1)
+      await waitFor(() => expect(view.queryByTestId(id('HcpRevokeSheet'))).toBeNull())
+      // and the base revoke is never the one called
+      expect(revokeAgentConnection).not.toHaveBeenCalled()
+    })
+
+    it("with HCP on, each revoked connection's notice is polled, and a change reads the list again", async () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      const revoked = { ...HCP_CONNECTION, revokedAt: '2099-01-01T09:00:00.000Z', notice: { state: 'telling' } }
+      const refresh = jest.fn(async () => undefined)
+      mockHooks.useHcpConnections = jest.fn(() => ({
+        connections: [revoked, { ...HCP_CONNECTION, id: 'did:key:z6MkOther', name: 'Other' }],
+        loading: false,
+        refresh,
+      }))
+      let read: object = revoked
+      mockHooks.useHcpNoticePoll = jest.fn(() => read)
+      const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      // only the revoked one is polled
+      expect(mockHooks.useHcpNoticePoll.mock.calls.map((c) => c[0])).toEqual([HCP_CONNECTION.id])
+      // control: the first read is what the list shows, so it reads nothing again
+      expect(refresh).not.toHaveBeenCalled()
+      read = { ...revoked, notice: { state: 'told', at: '2099-01-01T09:00:05.000Z' } }
+      view.rerender(
+        <BasicAppContext>
+          <AiAgentsScreen {...screenProps(navigation())} />
+        </BasicAppContext>
+      )
+      await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+    })
+
+    it('with HCP on, "What it saw" on an agent card opens what it saw, by its id and name', () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      const nav = navigation()
+      const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+      fireEvent.press(view.getByTestId(id('HcpAgentRowWhatItSaw')))
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: HCP_CONNECTION.id, name: 'Notes helper' })
+      // frame 52's short label, read aloud as the screen's title, which names the agent
+      expect(view.getByText('What it saw')).toBeTruthy()
+      expect(view.getByLabelText('What "Notes helper" saw')).toBeTruthy()
+      expect(nav.navigate).not.toHaveBeenCalledWith(Screens.HcpNewMemory, expect.anything())
+    })
+  })
+
+  describe('HcpWhatItSawScreen', () => {
+    it("reads what the named connection's agent saw, and offers Try again over the hook's retry", () => {
+      const retry = jest.fn()
+      mockHooks.useHcpWhatItSaw = jest.fn(() => ({
+        view: {
+          title: { key: 'WhatItSawTitle', params: { name: 'Notes helper' } },
+          rows: [],
+          error: { key: 'WhatItSawUnreachable' },
+        },
+        retry,
+      }))
+      const view = show(
+        <HcpWhatItSawScreen {...screenProps(navigation(), { id: HCP_CONNECTION.id, name: 'Notes helper' })} />
+      )
+      expect(mockHooks.useHcpWhatItSaw).toHaveBeenCalledWith(HCP_CONNECTION.id, 'Notes helper')
+      expect(view.getByText('What "Notes helper" saw')).toBeTruthy()
+      fireEvent.press(view.getByTestId(id('HcpWhatItSawRetry')))
+      expect(retry).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('HcpConnectScreen', () => {
+    const connect = (nav = navigation(), link = HCP_LINK) => show(<HcpConnectScreen {...screenProps(nav, { link })} />)
+
+    it('a link that is not an HCP connect link ends as "not a pairing code", and nothing starts', () => {
+      const flow = hcpFlow()
+      mockHooks.useHcpApproveFlow = jest.fn(() => flow)
+      const nav = navigation()
+      const view = connect(nav, 'https://example.com/not-a-link')
+      expect(view.getByTestId(id('ConnectFailure'))).toBeTruthy()
+      expect(view.queryByTestId(id('HcpConnectName'))).toBeNull()
+      fireEvent.press(view.getByTestId(id('ConnectFailureClose')))
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.AiAgents)
+      expect(flow.start).not.toHaveBeenCalled()
+    })
+
+    it('control: an HCP connect link asks for the name first, and starts once with that name and the link', () => {
+      const flow = hcpFlow()
+      mockHooks.useHcpApproveFlow = jest.fn(() => flow)
+      const view = connect()
+      expect(view.queryByTestId(id('ConnectFailure'))).toBeNull()
+      expect(view.getByTestId(id('HcpConnectName'))).toBeTruthy()
+      expect(flow.start).not.toHaveBeenCalled()
+      fireEvent.changeText(view.getByTestId(id('HcpConnectNameField')), '  Notes helper ')
+      fireEvent.press(view.getByTestId(id('HcpConnectNameContinue')))
+      expect(flow.start).toHaveBeenCalledTimes(1)
+      expect(flow.start).toHaveBeenCalledWith({
+        name: 'Notes helper',
+        link: { clientVid: HCP_CLIENT, uuid: HCP_UUID, threadId: `urn:uuid:${HCP_UUID}` },
+      })
+      // the flow's own view from here on
+      expect(view.getByTestId(id('HcpConnectWaiting'))).toBeTruthy()
+    })
+
+    it('an empty name does not start the flow, and Cancel goes back to AI agents', () => {
+      const flow = hcpFlow()
+      mockHooks.useHcpApproveFlow = jest.fn(() => flow)
+      const nav = navigation()
+      const view = connect(nav)
+      fireEvent.changeText(view.getByTestId(id('HcpConnectNameField')), '   ')
+      fireEvent.press(view.getByTestId(id('HcpConnectNameContinue')))
+      expect(flow.start).not.toHaveBeenCalled()
+      fireEvent.press(view.getByTestId(id('HcpConnectNameCancel')))
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.AiAgents)
+    })
+
+    const named = (state: Record<string, unknown>, nav = navigation()) => {
+      const flow = hcpFlow(state)
+      mockHooks.useHcpApproveFlow = jest.fn(() => flow)
+      const view = connect(nav)
+      fireEvent.changeText(view.getByTestId(id('HcpConnectNameField')), 'Notes helper')
+      fireEvent.press(view.getByTestId(id('HcpConnectNameContinue')))
+      return { view, flow, nav }
+    }
+
+    it('draws the four-digit number step, and the digits go to typeNumber', () => {
+      const { view, flow } = named({ state: 'numberEntry' })
+      expect(view.getByTestId(id('ConnectNumber'))).toBeTruthy()
+      // HCP's number is four digits (`hcp/matchNumber.ts`): the base view's four-digit words.
+      expect(view.getByText('ConnectedAgents.NumberBodyFourDigits')).toBeTruthy()
+      expect(view.getAllByTestId(id('ConnectNumberCell'), { includeHiddenElements: true })).toHaveLength(4)
+      expect(flow.typeNumber).not.toHaveBeenCalled()
+      fireEvent.changeText(view.getByTestId(id('ConnectNumberField')), '4821')
+      fireEvent.press(view.getByTestId(id('ConnectNumberContinue')))
+      expect(flow.typeNumber).toHaveBeenCalledWith('4821')
+    })
+
+    it("Approve asks the owner's confirmation on the phone (confirmOwner), and only then approves", async () => {
+      ;(confirmOwner as jest.Mock).mockClear()
+      const { view, flow } = named({ state: 'approve', view: HCP_VIEW })
+      expect(view.getByTestId(id('HcpApprove'))).toBeTruthy()
+      expect(view.getByText('Run by Example Labs.')).toBeTruthy()
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('HcpApproveButton')))
+      })
+      await waitFor(() => expect(flow.approve).toHaveBeenCalledTimes(1))
+      expect(confirmOwner as jest.Mock).toHaveBeenCalledTimes(1)
+      // The prompt carries Approve's own title, as the base path's does.
+      expect((confirmOwner as jest.Mock).mock.calls[0][0]).toBe('ConnectedAgents.ApproveTitle')
+      expect(requestBiometricConfirmationUI).not.toHaveBeenCalled()
+    })
+
+    it('control: an owner confirmation that is not ok does not approve', async () => {
+      ;(confirmOwner as jest.Mock).mockResolvedValueOnce({ ok: false, reason: 'cancelled' })
+      const { view, flow } = named({ state: 'approve', view: HCP_VIEW })
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('HcpApproveButton')))
+      })
+      expect(flow.approve).not.toHaveBeenCalled()
+    })
+
+    it("Done's Connected until is the grant term's expiresAt (#1130), formatted for the phone", () => {
+      const { view } = named({ state: 'approved', view: HCP_VIEW })
+      // The words are keys in this test's i18n, so the time is read from the view's own prop.
+      expect(view.UNSAFE_getByType(ConnectedView).props.until).toBe(formatAgentTime(Date.parse(HCP_VIEW.expiresAt)))
+    })
+
+    it("Done is the base Connected view, and See details opens the new connection's details in its place", () => {
+      const { view, nav } = named({ state: 'approved', view: HCP_VIEW })
+      fireEvent.press(view.getByTestId(id('ConnectSeeDetails')))
+      expect(nav.replace).toHaveBeenCalledWith(Screens.HcpAgentDetails, {
+        connectionId: HCP_CLIENT,
+        name: 'Notes helper',
+      })
+      // not the list, and not the base details
+      expect(nav.navigate).not.toHaveBeenCalledWith(Screens.AiAgents)
+      expect(nav.replace).not.toHaveBeenCalledWith(Screens.AgentDetails, expect.anything())
+    })
+
+    it('an end (expired) draws its notice, and Close goes back to the list', () => {
+      const { view, nav } = named({ state: 'expired', message: { key: 'CodeExpired' } })
+      fireEvent.press(view.getByTestId(id('HcpConnectEndClose')))
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.AiAgents)
+    })
+
+    it('a cancelled flow goes back to the list', () => {
+      const { nav } = named({ state: 'cancelled', message: { key: 'ApproveCancelled' } })
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.AiAgents)
+    })
+  })
+
+  describe('HcpNewMemoryScreen', () => {
+    const memory = (nav = navigation()) => ({
+      nav,
+      view: show(<HcpNewMemoryScreen {...screenProps(nav, { id: HCP_CONNECTION.id, name: 'Notes helper' })} />),
+    })
+    const save = (view: ReturnType<typeof show>, text: string) => {
+      fireEvent.changeText(view.getByTestId(id('HcpNewMemoryField')), text)
+      fireEvent.press(view.getByTestId(id('HcpNewMemorySave')))
+    }
+
+    it("Save adds the text through useHcpActions().newMemory, in the app's language, and goes back once saved", async () => {
+      hcpActions.newMemory.mockResolvedValue({ ok: true, entry: {} })
+      const { view, nav } = memory()
+      expect(view.getByText('Add a memory for "Notes helper"')).toBeTruthy()
+      save(view, "I'm vegetarian")
+      await waitFor(() => expect(nav.goBack).toHaveBeenCalledTimes(1))
+      expect(hcpActions.newMemory).toHaveBeenCalledTimes(1)
+      expect(hcpActions.newMemory).toHaveBeenCalledWith({
+        text: "I'm vegetarian",
+        language: 'en',
+        now: expect.any(Date),
+      })
+    })
+
+    it('control: a save the VTA refused keeps the screen, with its line, and does not go back', async () => {
+      hcpActions.newMemory.mockResolvedValue({ ok: false, refused: 'hcp:x', message: { key: 'MemoryRefused' } })
+      const { view, nav } = memory()
+      save(view, "I'm vegetarian")
+      await waitFor(() => expect(view.getByTestId(id('HcpNewMemoryOutcome'))).toBeTruthy())
+      expect(nav.goBack).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['en', 'en'],
+      ['fr', 'fr'],
+      ['pt-BR', 'pt-BR'],
+      ['pt', 'pt-BR'],
+      ['de', 'en'],
+    ])("an entry's language for the app's %s is %s", (app, entry) => {
+      expect(hcpMemoryLanguageOf(app)).toBe(entry)
+    })
+  })
+
+  describe('HcpAgentDetailsScreen (backlog 5 part 5)', () => {
+    let hcpAnswers: { change: jest.Mock }
+    beforeEach(() => {
+      hcpAnswers = {
+        change: jest.fn(async () => ({ ok: true, view: hcpAnswersView('on', 'Notes helper'), sent: true })),
+      }
+      mockHooks.useHcpAnswers = jest.fn(() => ({
+        view: hcpAnswersView('off', 'Notes helper'),
+        change: hcpAnswers.change,
+        reload: jest.fn(),
+      }))
+    })
+    const details = (nav = navigation(), connectionId = HCP_CONNECTION.id) =>
+      show(<HcpAgentDetailsScreen {...screenProps(nav, { connectionId, name: 'Notes helper' })} />)
+
+    it('draws the connection from useHcpConnections: its status, "What <name> remembers" and Revoke', () => {
+      const view = details()
+      expect(view.getByTestId(id('HcpAgentDetails'))).toBeTruthy()
+      expect(view.getByText('Notes helper')).toBeTruthy()
+      expect(view.getByTestId(id('HcpAgentDetailsStatus'))).toBeTruthy()
+      expect(view.getByText('ConnectedAgents.WhatItRemembers')).toBeTruthy()
+      expect(view.getByTestId(id('HcpAgentDetailsNewMemory'))).toBeTruthy()
+      expect(view.getByTestId(id('HcpAgentDetailsRevoke'))).toBeTruthy()
+      // the base hooks are never the ones read
+      expect(mockHooks.useAgentConnection).not.toHaveBeenCalled()
+      expect(mockHooks.useAgentConnections).not.toHaveBeenCalled()
+    })
+
+    it('New memory, under "What <name> remembers", opens HcpNewMemory by its id and name (frame 51)', () => {
+      const nav = navigation()
+      const view = details(nav)
+      fireEvent.press(view.getByTestId(id('HcpAgentDetailsNewMemory')))
+      expect(nav.navigate).toHaveBeenCalledTimes(1)
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpNewMemory, { id: HCP_CONNECTION.id, name: 'Notes helper' })
+      // nothing is saved or revoked from here
+      expect(hcpActions.newMemory).not.toHaveBeenCalled()
+      expect(hcpActions.revoke).not.toHaveBeenCalled()
+    })
+
+    it('"What it saw" opens HcpWhatItSaw by its id and name, with the short label read aloud as the title', () => {
+      const nav = navigation()
+      const view = details(nav)
+      const saw = view.getByTestId(id('HcpAgentDetailsWhatItSaw'))
+      expect(view.getByText('What it saw')).toBeTruthy()
+      expect(saw.props.accessibilityLabel).toBe('What "Notes helper" saw')
+      fireEvent.press(saw)
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: HCP_CONNECTION.id, name: 'Notes helper' })
+    })
+
+    it('draws "Answers on" from useHcpAnswers for the grant\'s Client Operator, in the app\'s language', () => {
+      mockHooks.useHcpConnections = jest.fn(() => ({
+        connections: [{ ...HCP_CONNECTION, operator: { id: 'did:web:labs.example', name: 'Example Labs' } }],
+        loading: false,
+        refresh: jest.fn(async () => undefined),
+      }))
+      const view = details()
+      expect(view.getByTestId(id('HcpAnswersRow'))).toBeTruthy()
+      expect(mockHooks.useHcpAnswers).toHaveBeenCalledWith(
+        { connectionId: HCP_CONNECTION.id, name: 'Notes helper', operatorId: 'did:web:labs.example' },
+        'en'
+      )
+    })
+
+    it('on each return it reads the connection and its "Answers on" view again, not on the first focus', () => {
+      const refresh = jest.fn(async () => undefined)
+      const reload = jest.fn()
+      mockHooks.useHcpConnections = jest.fn(() => ({ connections: [HCP_CONNECTION], loading: false, refresh }))
+      mockHooks.useHcpAnswers = jest.fn(() => ({ view: undefined, change: hcpAnswers.change, reload }))
+      const nav = navigation()
+      details(nav)
+      const onFocus = (nav.addListener.mock.calls as unknown as [string, () => void][]).find(
+        ([event]) => event === 'focus'
+      )?.[1]
+      expect(onFocus).toBeDefined()
+      onFocus?.()
+      expect(refresh).not.toHaveBeenCalled()
+      expect(reload).not.toHaveBeenCalled()
+      onFocus?.()
+      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(reload).toHaveBeenCalledTimes(1)
+    })
+
+    it('"Answers on" asks first, then turns on through useHcpAnswers().change', async () => {
+      const view = details()
+      fireEvent.press(view.getByTestId(id('HcpAnswersSwitch')))
+      expect(view.getByTestId(id('HcpAnswersSheet'))).toBeTruthy()
+      expect(hcpAnswers.change).not.toHaveBeenCalled()
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('HcpAnswersConfirm')))
+      })
+      expect(hcpAnswers.change).toHaveBeenCalledTimes(1)
+      expect(hcpAnswers.change).toHaveBeenCalledWith('on')
+    })
+
+    it('control: no answers view (no operator id, or still reading) draws no "Answers on" row', () => {
+      mockHooks.useHcpAnswers = jest.fn(() => ({ view: undefined, change: hcpAnswers.change, reload: jest.fn() }))
+      const view = details()
+      expect(view.getByTestId(id('HcpAgentDetails'))).toBeTruthy()
+      expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+      // a connection with no operator gives the hook no target
+      expect(mockHooks.useHcpAnswers).toHaveBeenCalledWith(undefined, 'en')
+    })
+
+    it('Revoke opens the HCP revoke sheet, whose Revoke is useHcpActions().revoke, and reads the listing again', async () => {
+      const refresh = jest.fn(async () => undefined)
+      mockHooks.useHcpConnections = jest.fn(() => ({ connections: [HCP_CONNECTION], loading: false, refresh }))
+      const view = details()
+      fireEvent.press(view.getByTestId(id('HcpAgentDetailsRevoke')))
+      expect(view.getByTestId(id('HcpRevokeSheet'))).toBeTruthy()
+      expect(hcpActions.revoke).not.toHaveBeenCalled()
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('HcpRevokeConfirm')))
+      })
+      expect(hcpActions.revoke).toHaveBeenCalledTimes(1)
+      expect(hcpActions.revoke).toHaveBeenCalledWith(HCP_CONNECTION.id)
+      await waitFor(() => expect(view.queryByTestId(id('HcpRevokeSheet'))).toBeNull())
+      expect(refresh).toHaveBeenCalled()
+      expect(revokeAgentConnection).not.toHaveBeenCalled()
+    })
+
+    it('a revoked connection shows its status line, with no Revoke and no New memory', () => {
+      mockHooks.useHcpConnections = jest.fn(() => ({
+        connections: [{ ...HCP_CONNECTION, revokedAt: HCP_CONNECTION.approvedAt, notice: { state: 'telling' } }],
+        loading: false,
+        refresh: jest.fn(async () => undefined),
+      }))
+      const view = details()
+      expect(view.getByTestId(id('HcpNoticeLine'))).toBeTruthy()
+      expect(view.queryByTestId(id('HcpAgentDetailsRevoke'))).toBeNull()
+      expect(view.queryByTestId(id('HcpAgentDetailsNewMemory'))).toBeNull()
+      // no directive for an ended connection, but what it saw stays reachable
+      expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+      expect(view.getByTestId(id('HcpAgentDetailsWhatItSaw'))).toBeTruthy()
+    })
+
+    it('control: a connection the listing does not have draws nothing, and nothing is revoked or saved', () => {
+      const view = details(navigation(), 'did:key:z6MkSomeoneElse')
+      expect(view.queryByTestId(id('HcpAgentDetails'))).toBeNull()
+      expect(hcpActions.revoke).not.toHaveBeenCalled()
+      expect(hcpActions.newMemory).not.toHaveBeenCalled()
+    })
+
+    it('waits while the first listing is read', () => {
+      mockHooks.useHcpConnections = jest.fn(() => ({ connections: [], loading: true, refresh: jest.fn() }))
+      const view = details()
+      expect(view.queryByTestId(id('HcpAgentDetails'))).toBeNull()
+      expect(view.UNSAFE_getByType(ActivityIndicator)).toBeTruthy()
+    })
+  })
+})
+
 describe('AgentDetailsScreen', () => {
   const details = (nav = navigation()) =>
     show(<AgentDetailsScreen {...screenProps(nav, { agentId: 'did:key:agent-1', name: 'Notes helper' })} />)
@@ -276,9 +861,28 @@ describe('AgentDetailsScreen', () => {
     expect(nav.navigate).toHaveBeenCalledWith(Screens.AgentChat, { agentId: 'did:key:agent-1', name: 'Notes helper' })
   })
 
-  // 7.16's first entrance (backlog 4 part 1): the memories group's "Your memories" opens the memories list. 7.16 is P1
+  // 7.16's first entrance (backlog 4 part 1): "Your memories", in its own group after the memories group, opens the
+  // memories list. 7.16 is P1
   // (plan §7.0), so the row is offered only with the rooms switch on as well as agent connect's.
   describe('"Your memories" (P1)', () => {
+    type TreeNode = { props?: Record<string, unknown>; children?: (TreeNode | string)[] | null }
+    const holdsTestId = (node: TreeNode, testID: string): boolean =>
+      node.props?.testID === testID ||
+      (node.children ?? []).some((c) => typeof c !== 'string' && holdsTestId(c, testID))
+    /** The host element drawn right after the one with `testID`, among its siblings. */
+    const nextSiblingOf = (root: unknown, testID: string): TreeNode | undefined => {
+      const visit = (node: TreeNode): TreeNode | undefined => {
+        const kids = (node.children ?? []).filter((c): c is TreeNode => typeof c !== 'string')
+        const at = kids.findIndex((c) => c.props?.testID === testID)
+        if (at >= 0) return kids[at + 1]
+        for (const kid of kids) {
+          const found = visit(kid)
+          if (found) return found
+        }
+        return undefined
+      }
+      return [root].flat().reduce<TreeNode | undefined>((found, n) => found ?? visit(n as TreeNode), undefined)
+    }
     const tiers = (p0: boolean, p1: boolean) => {
       setAgentConnectEnabled(p0)
       setAgentRoomsEnabled(p1)
@@ -290,8 +894,17 @@ describe('AgentDetailsScreen', () => {
       const nav = navigation()
       const view = details(nav)
       const row = view.getByTestId(id('AgentDetailsYourMemories'))
-      // At the end of the memories group, not elsewhere on the page.
-      expect(view.getByTestId(id('AgentDetailsMemories'))).toContainElement(row)
+      // In a group of its own, not inside this agent's memories group, so it does not read as this agent's list
+      // (plan §6; Keyring's room-copy brief, item 2), with its helper under the label.
+      expect(view.getByTestId(id('AgentDetailsMemories'))).not.toContainElement(row)
+      expect(row).toHaveTextContent(/ConnectedAgents\.MemoriesTitle/)
+      expect(row).toHaveTextContent(/ConnectedAgents\.MemoriesEntryHelper/)
+      expect(row.props.accessibilityHint).toBe('ConnectedAgents.MemoriesEntryHelper')
+      // ...and that group comes right after the memories group.
+      const next = nextSiblingOf(view.toJSON(), id('AgentDetailsMemories'))
+      expect(next ? holdsTestId(next, id('AgentDetailsYourMemories')) : false).toBe(true)
+      // control: `next` is a sibling, not an ancestor holding both groups.
+      expect(holdsTestId(next as TreeNode, id('AgentDetailsMemories'))).toBe(false)
       expect(nav.navigate).not.toHaveBeenCalled()
       fireEvent.press(row)
       expect(nav.navigate).toHaveBeenCalledWith(Screens.AgentMemories)
@@ -330,9 +943,9 @@ describe('AgentDetailsScreen', () => {
     })
   })
 
-  // Keep it connected (step 7.28, canvas 5c): the press opens KeepConnectedSheet; its "Keep connected" takes the one
-  // biometric (the containers' confirm), and only then is the act run.
-  const ask = () => requestBiometricConfirmationUI as jest.Mock
+  // Keep it connected (step 7.28, canvas 5c): the press opens KeepConnectedSheet; its "Keep connected" takes the
+  // owner's confirmation once (the containers' confirm), and only then is the act run.
+  const ask = () => confirmOwner as jest.Mock
   const keepFrom = async (view: ReturnType<typeof render>, opener: string) => {
     await act(async () => {
       fireEvent.press(view.getByTestId(id(opener)))
@@ -342,7 +955,7 @@ describe('AgentDetailsScreen', () => {
     })
   }
 
-  it('Keep it connected opens the sheet, and acting waits for its Keep connected and the one biometric', async () => {
+  it("Keep it connected opens the sheet, and acting waits for its Keep connected and the owner's one confirmation", async () => {
     mockHooks.useKeepConnectedOffered = jest.fn(() => true)
     agentActions.keepConnected = jest.fn(async () => ({ ok: true as const }))
     ask().mockClear()
@@ -358,11 +971,8 @@ describe('AgentDetailsScreen', () => {
       fireEvent.press(view.getByTestId(id('KeepConnectedSheetConfirm')))
     })
     expect(ask()).toHaveBeenCalledTimes(1)
-    expect(ask().mock.calls[0][4]).toEqual({
-      // The sheet's own words, by key (this suite's translator answers keys), as Extend repeats Approve's.
-      title: 'ConnectedAgents.KeepConnectedTitle',
-      description: 'ConnectedAgents.KeepConnectedBody',
-    })
+    // The phone's prompt carries the sheet's own title, by key (this suite's translator answers keys).
+    expect(ask().mock.calls[0]).toEqual(['ConnectedAgents.KeepConnectedTitle'])
     await waitFor(() => expect(agentActions.keepConnected).toHaveBeenCalledTimes(1))
     expect(agentActions.keepConnected).toHaveBeenCalledWith('did:key:agent-1')
     // Kept: the sheet closes, and no line is drawn.
@@ -370,7 +980,7 @@ describe('AgentDetailsScreen', () => {
     expect(view.queryByTestId(id('AgentDetailsKeepConnectedLine'))).toBeNull()
   })
 
-  it('CONTROL: Not now sends nothing and asks nothing, and a declined biometric leaves the sheet open, unsent', async () => {
+  it('CONTROL: Not now sends nothing and asks nothing, and a cancelled confirmation leaves the sheet open, unsent', async () => {
     mockHooks.useKeepConnectedOffered = jest.fn(() => true)
     agentActions.keepConnected = jest.fn(async () => ({ ok: true as const }))
     ask().mockClear()
@@ -383,7 +993,7 @@ describe('AgentDetailsScreen', () => {
     })
     expect(view.queryByTestId(id('KeepConnectedSheet'))).toBeNull()
     expect(ask()).not.toHaveBeenCalled()
-    ask().mockResolvedValueOnce({ status: 'cancelled', timestamp: '' })
+    ask().mockResolvedValueOnce({ ok: false, reason: 'cancelled' })
     await keepFrom(view, 'AgentDetailsKeepConnected')
     expect(ask()).toHaveBeenCalledTimes(1)
     expect(view.getByTestId(id('KeepConnectedSheet'))).toBeTruthy()
@@ -445,7 +1055,7 @@ describe('AgentDetailsScreen', () => {
     expect(view.getByTestId(id('RevokeAgentSheet'))).toBeTruthy()
   })
 
-  it('Extend asks through Approve and the biometric before actions.extend', async () => {
+  it("Extend asks through Approve and the owner's confirmation before actions.extend", async () => {
     const view = details()
     fireEvent.press(view.getByTestId(id('AgentDetailsExtend')))
     expect(view.getByTestId(id('ConnectApprove'))).toBeTruthy()
@@ -587,12 +1197,12 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     expect(nav.replace).toHaveBeenCalledWith(Screens.AgentDetails, { agentId: 'did:key:agent-1', name: 'Notes helper' })
   })
 
-  it("Connected's Keep it connected opens the sheet; Keep connected takes one biometric, then the act; CONTROL: Not now sends nothing", async () => {
+  it("Connected's Keep it connected opens the sheet; Keep connected takes one confirmation, then the act; CONTROL: Not now sends nothing", async () => {
     pairingIn({
       phase: 'confirmed',
       agent: { name: 'Notes helper', agentDid: 'did:key:agent-1', expiresAt: new Date(NOW + 3_600_000).toISOString() },
     })
-    const ask = requestBiometricConfirmationUI as jest.Mock
+    const ask = confirmOwner as jest.Mock
     mockHooks.useKeepConnectedOffered = jest.fn(() => true)
     agentActions.keepConnected = jest.fn(async () => ({ ok: true as const }))
     ask.mockClear()
@@ -612,10 +1222,7 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
       fireEvent.press(view.getByTestId(id('KeepConnectedSheetConfirm')))
     })
     expect(ask).toHaveBeenCalledTimes(1)
-    expect(ask.mock.calls[0][4]).toEqual({
-      title: 'ConnectedAgents.KeepConnectedTitle',
-      description: 'ConnectedAgents.KeepConnectedBody',
-    })
+    expect(ask.mock.calls[0]).toEqual(['ConnectedAgents.KeepConnectedTitle'])
     await waitFor(() => expect(agentActions.keepConnected).toHaveBeenCalledTimes(1))
   })
 
@@ -668,7 +1275,7 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     expect(pairing.scan).not.toHaveBeenCalled()
   })
 
-  it("Approve runs only after the biometric passed, and the form's choice carries the persona", async () => {
+  it("Approve runs only after the owner's confirmation passed, and the form's choice carries the persona", async () => {
     const pairing = pairingIn({ phase: 'awaitingApproval', ...pending })
     const view = connect()
     await act(async () => {
@@ -722,18 +1329,77 @@ describe('control: the containers are what calls the hooks', () => {
 
 describe('MyAgentStack registers the agent screens only with the switch on', () => {
   const AGENT_SCREENS = [Screens.AiAgents, Screens.AgentDetails, Screens.ConnectAgent, Screens.AgentMemories]
+  const HCP_SCREENS = [Screens.HcpConnect, Screens.HcpNewMemory, Screens.HcpWhatItSaw, Screens.HcpAgentDetails]
   const stack = () => {
     mockStack.screens = []
     show(<MyAgentStack />)
     return mockStack.screens
   }
-  afterEach(() => setAgentConnectEnabled(false))
+  afterEach(() => {
+    setAgentConnectEnabled(false)
+    setHcpEnabled(false)
+  })
 
   it('control: with the switch off, none of them is registered, and the stack is as it was', () => {
     setAgentConnectEnabled(false)
     const names = stack().map((s) => s.name)
     expect(names).toContain(Screens.MyAgent)
-    for (const name of [...AGENT_SCREENS, Screens.HcpConnect]) expect(names).not.toContain(name)
+    for (const name of [...AGENT_SCREENS, ...HCP_SCREENS]) expect(names).not.toContain(name)
+  })
+
+  it('control: with HCP on but agent connect off, the stack is still as it was', () => {
+    setAgentConnectEnabled(false)
+    setHcpEnabled(true)
+    const names = stack().map((s) => s.name)
+    expect(names).toContain(Screens.MyAgent)
+    for (const name of [...AGENT_SCREENS, ...HCP_SCREENS]) expect(names).not.toContain(name)
+  })
+
+  it('with HCP on too, HcpConnect is registered after the four and the chat, inside the root, titled as Connect', () => {
+    setAgentConnectEnabled(true)
+    setHcpEnabled(true)
+    const screens = stack()
+    const names = screens.map((s) => s.name)
+    // The base gained the agent chat (step 7.9) after the four since #1206 was written; HCP's routes follow it.
+    expect(names.slice(0, 6)).toEqual([...AGENT_SCREENS, Screens.AgentChat, Screens.HcpConnect])
+    const hcp = screens.find((s) => s.name === Screens.HcpConnect)
+    expect((hcp?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(HcpConnectScreen)')
+    expect((hcp?.options as { title: string }).title).toBe('ConnectedAgents.ConnectAnAgent')
+  })
+
+  it('with HCP on too, HcpNewMemory is registered after HcpConnect, inside the root, titled New memory', () => {
+    setAgentConnectEnabled(true)
+    setHcpEnabled(true)
+    const screens = stack()
+    const names = screens.map((s) => s.name)
+    expect(names.indexOf(Screens.HcpNewMemory)).toBe(names.indexOf(Screens.HcpConnect) + 1)
+    const memory = screens.find((s) => s.name === Screens.HcpNewMemory)
+    expect((memory?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(HcpNewMemoryScreen)')
+    expect((memory?.options as { title: string }).title).toBe('ConnectedAgents.NewMemory')
+  })
+
+  it('with HCP on too, HcpWhatItSaw is registered after HcpNewMemory, inside the root, with no header title', () => {
+    setAgentConnectEnabled(true)
+    setHcpEnabled(true)
+    const screens = stack()
+    const names = screens.map((s) => s.name)
+    expect(names.indexOf(Screens.HcpWhatItSaw)).toBe(names.indexOf(Screens.HcpNewMemory) + 1)
+    const saw = screens.find((s) => s.name === Screens.HcpWhatItSaw)
+    expect((saw?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(HcpWhatItSawScreen)')
+    // The view draws its own heading, "What "<name>" saw".
+    expect((saw?.options as { title: string }).title).toBe('')
+  })
+
+  it("with HCP on too, HcpAgentDetails is registered after HcpWhatItSaw, inside the root, titled with the agent's name", () => {
+    setAgentConnectEnabled(true)
+    setHcpEnabled(true)
+    const screens = stack()
+    const names = screens.map((s) => s.name)
+    expect(names.indexOf(Screens.HcpAgentDetails)).toBe(names.indexOf(Screens.HcpWhatItSaw) + 1)
+    const details = screens.find((s) => s.name === Screens.HcpAgentDetails)
+    expect((details?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(HcpAgentDetailsScreen)')
+    const options = details?.options as (a: { route: { params: { name: string } } }) => { title: string }
+    expect(options({ route: { params: { name: 'Notes helper' } } }).title).toBe('Notes helper')
   })
 
   it('with it on, the four are registered first (R2: the tab opens on them), each inside the root', () => {
@@ -741,8 +1407,8 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     const screens = stack()
     const names = screens.map((s) => s.name)
     expect(names.slice(0, 4)).toEqual(AGENT_SCREENS)
-    // HcpConnect's view (#1109) is not on this base, so it is not registered: see the PR.
-    expect(names).not.toContain(Screens.HcpConnect)
+    // control: with HCP off, neither HCP route is registered.
+    for (const name of HCP_SCREENS) expect(names).not.toContain(name)
     const details = screens.find((s) => s.name === Screens.AgentDetails)
     const options = details?.options as (a: { route: { params: { name: string } } }) => { title: string }
     expect(options({ route: { params: { name: 'Notes helper' } } }).title).toBe('Notes helper')
@@ -822,6 +1488,169 @@ describe('ListContacts with the agents', () => {
     const view = show(<ListContacts />)
     expect(view.queryByTestId(id('AgentContactCard'))).toBeNull()
     expect(mockHooks.useAgentContacts).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * The four acts that give an agent something (Approve, Extend, Keep it connected, widening its memories) each wait
+ * for the owner's confirmation on the phone (`confirmOwner`, plan §3.2 step 6), and nothing else stands in for it.
+ * Each act, each answer: only `{ ok: true }` lets the act run.
+ */
+describe("the owner's confirmation gates each act that gives an agent something", () => {
+  const ask = () => confirmOwner as jest.Mock
+  const press = async (view: ReturnType<typeof render>, testId: string) => {
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id(testId)))
+    })
+  }
+  const awaitingApproval = {
+    phase: 'awaitingApproval',
+    choice: {
+      name: 'Notes helper',
+      ownerPersonaDid: 'did:web:brook',
+      memoryContexts: ['keyring-memory-a'],
+      purposes: ['personalisation'],
+    },
+    link: { kind: 'fallback', agentDid: 'did:key:t', requestId: 'req-1', exp: 0 },
+    vtaDid: 'did:web:vta',
+    requestId: 'req-1',
+    deadline: NOW + 60_000,
+  }
+  const detailsScreen = () =>
+    show(<AgentDetailsScreen {...screenProps(navigation(), { agentId: 'did:key:agent-1', name: 'Notes helper' })} />)
+
+  /** Each act: how its confirm is reached, the words its prompt carries, and the call that must wait for it. */
+  const ACTS: {
+    act: string
+    reason: string
+    run: () => Promise<{ sent: jest.Mock }>
+  }[] = [
+    {
+      act: 'Approve',
+      reason: 'ConnectedAgents.ApproveTitle',
+      run: async () => {
+        const approve = jest.fn(async () => awaitingApproval)
+        mockHooks.useAgentPairing = jest.fn(() => ({
+          state: awaitingApproval,
+          start: jest.fn(),
+          scan: jest.fn(),
+          enterNumber: jest.fn(),
+          approve,
+          cancel: jest.fn(async () => awaitingApproval),
+        }))
+        const view = show(<ConnectAgentScreen {...screenProps(navigation())} />)
+        await press(view, 'ConnectApproveButton')
+        return { sent: approve }
+      },
+    },
+    {
+      act: 'Extend',
+      reason: 'ConnectedAgents.ApproveTitle',
+      run: async () => {
+        const view = detailsScreen()
+        await press(view, 'AgentDetailsExtend')
+        await press(view, 'ConnectApproveButton')
+        return { sent: agentActions.extend }
+      },
+    },
+    {
+      act: 'Keep it connected',
+      reason: 'ConnectedAgents.KeepConnectedTitle',
+      run: async () => {
+        mockHooks.useKeepConnectedOffered = jest.fn(() => true)
+        const view = detailsScreen()
+        await press(view, 'AgentDetailsKeepConnected')
+        await press(view, 'KeepConnectedSheetConfirm')
+        return { sent: agentActions.keepConnected }
+      },
+    },
+    {
+      act: 'widening its memories',
+      reason: 'ConnectedAgents.ChangeMemories',
+      run: async () => {
+        // "Health" is not among the agent's memories, so choosing it is a widening.
+        mockHooks.useMemories = jest.fn(() => ({
+          memories: [
+            { id: 'keyring-memory-a', name: 'Work', containsOthers: false },
+            { id: 'keyring-memory-b', name: 'Health', containsOthers: false },
+          ],
+          loading: false,
+          create: jest.fn(async () => ({ ok: false, code: 'failed' })),
+        }))
+        const view = detailsScreen()
+        await press(view, 'AgentDetailsChangeMemories')
+        await act(async () => {
+          fireEvent.press(view.getAllByTestId(id('MemoryPickerRow'))[1])
+        })
+        await press(view, 'ChangeMemoriesYes')
+        return { sent: agentActions.widen }
+      },
+    },
+  ]
+
+  let alert: jest.SpyInstance
+  beforeEach(() => {
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined)
+    ask().mockClear()
+    ;(requestBiometricConfirmationUI as jest.Mock).mockClear()
+  })
+  afterEach(() => alert.mockRestore())
+
+  it.each(ACTS)('$act runs once the phone confirmed, asked once with its own words', async ({ run, reason }) => {
+    const { sent } = await run()
+    await waitFor(() => expect(sent).toHaveBeenCalledTimes(1))
+    expect(ask().mock.calls).toEqual([[reason]])
+    expect(alert).not.toHaveBeenCalled()
+    // The app's older sheet is not what confirms these acts: it is never asked.
+    expect(requestBiometricConfirmationUI).not.toHaveBeenCalled()
+  })
+
+  it.each(ACTS)('CONTROL: $act cancelled on the phone sends nothing and says nothing', async ({ run }) => {
+    ask().mockResolvedValue({ ok: false, reason: 'cancelled' })
+    const { sent } = await run()
+    expect(ask()).toHaveBeenCalledTimes(1)
+    expect(sent).not.toHaveBeenCalled()
+    expect(alert).not.toHaveBeenCalled()
+    expect(requestBiometricConfirmationUI).not.toHaveBeenCalled()
+  })
+
+  it.each(ACTS)('CONTROL: $act with a failed check sends nothing and says so', async ({ run }) => {
+    ask().mockResolvedValue({ ok: false, reason: 'failed' })
+    const { sent } = await run()
+    expect(sent).not.toHaveBeenCalled()
+    expect(alert.mock.calls).toEqual([['CreateAgent.NotConfirmed']])
+    expect(requestBiometricConfirmationUI).not.toHaveBeenCalled()
+  })
+
+  it.each(ACTS)(
+    'CONTROL: $act on a phone with no screen lock sends nothing and says how to set one',
+    async ({ run }) => {
+      ask().mockResolvedValue({ ok: false, reason: 'unavailable' })
+      const { sent } = await run()
+      expect(sent).not.toHaveBeenCalled()
+      expect(alert.mock.calls).toEqual([
+        [Platform.OS === 'ios' ? 'CreateAgent.NeedsScreenLockIos' : 'CreateAgent.NeedsScreenLockAndroid'],
+      ])
+      expect(requestBiometricConfirmationUI).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(ACTS)('CONTROL: $act when the check throws sends nothing and says it was not confirmed', async ({ run }) => {
+    ask().mockRejectedValue(new Error('keychain'))
+    const { sent } = await run()
+    expect(sent).not.toHaveBeenCalled()
+    expect(alert.mock.calls).toEqual([['CreateAgent.NotConfirmed']])
+  })
+
+  // Only a literal `ok: true` passes: an answer that is merely truthy, or has no `ok`, is not a confirmation.
+  it.each(ACTS)('CONTROL: $act with an answer that is not ok: true sends nothing', async ({ run }) => {
+    for (const answer of [{ ok: 'true' }, { status: 'confirmed' }, undefined, true]) {
+      ask().mockReset().mockResolvedValue(answer)
+      alert.mockClear()
+      const { sent } = await run()
+      expect(sent).not.toHaveBeenCalled()
+      expect(alert.mock.calls).toEqual([['CreateAgent.NotConfirmed']])
+    }
   })
 })
 
