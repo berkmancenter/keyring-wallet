@@ -2,6 +2,7 @@
 // steps and assertions with a fake driver and CLI. Run: node --test e2e/lab-agent-connect/lib/
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -10,10 +11,14 @@ import { fileURLToPath } from "node:url";
 import { IOS_TODO, createIosHcpDriver } from "../drivers/hcpIos.mjs";
 import { resolveSettings } from "./config.mjs";
 import {
+  HCP_P1_ROWS,
+  HCP_P1_SKIP,
   STORE_APP_ID,
+  VTC_CONTEXT,
   apkPackageProblems,
   appIdProblems,
   demoEnvProblems,
+  handoffEntry,
   hcpConfigProblems,
   hcpPinProblems,
   hcpPlan,
@@ -28,11 +33,13 @@ import {
   vtaDidFromLog,
   readDemoEnv,
   resolveHcp,
+  setupDidFromKey,
   stackImageProblems,
+  vtcConfigProblems,
 } from "./hcp.mjs";
 import { answerTexts, leakCheck, plain, readHcpEvents, readHcpStderr, readHcpStdout } from "./hcpCli.mjs";
 import { HCP_DRIVER_METHODS, HCP_STEPS, TELLING, TOLD, driverProblems, noticeSequence, runHcpScript } from "./hcpScript.mjs";
-import { commandsOf, stepCommands } from "./plan.mjs";
+import { commandsOf, describeStep, stepCommands } from "./plan.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const config = JSON.parse(readFileSync(join(here, "..", "lab.config.json"), "utf8"));
@@ -123,7 +130,7 @@ test("the HCP plan: its steps in order, every stack.mjs call on the lab's projec
   const plan = hcpPlan(s, h, repo);
   assert.deepEqual(
     [...plan.checks, ...plan.up, ...plan.leg, ...plan.down].map((st) => st.id),
-    ["config", "hcp-guards", "hcp-tools", "hcp-pins", "hcp-apk", "avd", "lock", "emulator-up", "emulator-ready", "hcp-client-packages", "hcp-stack-up", "hcp-stack-images", "e2e-packages", "hcp-link-phone", "hcp-manage-phone", "hcp-demo", "emulator-down", "hcp-stack-down"],
+    ["config", "hcp-guards", "hcp-tools", "hcp-pins", "hcp-apk", "avd", "lock", "emulator-up", "emulator-ready", "hcp-client-packages", "hcp-stack-up", "hcp-stack-images", "e2e-packages", "hcp-link-phone", "hcp-manage-phone", "hcp-demo", "hcp-p1-rows", "emulator-down", "hcp-stack-down"],
   );
   const cmds = commandsOf([...plan.up, ...plan.leg, ...plan.down], ctx);
   const text = JSON.stringify(cmds);
@@ -382,4 +389,105 @@ test("run.mjs: without LAB_HCP no HCP step prints; with it the HCP plan does", (
   assert.equal(withHcp.status, 0, withHcp.stderr);
   assert.match(withHcp.stdout, /hcp-demo: 7\.27's demo script/);
   assert.doesNotMatch(withHcp.stdout, /\bref25|vta-up|mediator-up/);
+});
+
+// D5: the rooms part of the HCP stack (LAB_HCP_ROOMS=1), the VTC that hosts the lab's rooms.
+const hr = resolveHcp(config, { LAB_HCP: "1", LAB_HCP_ROOMS: "1", LAB_APK: "/apk/keyring-dev.apk" }, HOME, s.labHome);
+const VTC_DID = "did:webvh:Qm3:vtc.example.trycloudflare.com";
+
+test("rooms: the VTC pin is the VTA's own VTI commit, by image id, its Dockerfile the one in hcp/ byte for byte", () => {
+  assert.deepEqual(vtcConfigProblems(config.hcp), []);
+  assert.equal(config.hcp.vtc.build.commit, config.hcp.vta.build.commit);
+  assert.match(config.hcp.vtc.image, new RegExp(`^vtc:${config.hcp.vta.build.commit.slice(0, 8)}$`));
+  const sha = createHash("sha256").update(readFileSync(join(here, "..", "hcp", "vtc.Dockerfile"))).digest("hex");
+  assert.equal(sha, config.hcp.vtc.build.dockerfileSha256);
+  const bad = structuredClone(config.hcp);
+  bad.vtc.build.commit = "1cb1ab7f0a000000000000000000000000000000";
+  bad.vtc.imageId = "ba68511c8663";
+  bad.ports.vtc = bad.ports.vta;
+  const p = vtcConfigProblems(bad).join("\n");
+  for (const want of [/one VTI commit/, /hcp\.vtc\.imageId/, /hcp\.ports\.vtc is the VTA's/]) assert.match(p, want);
+  delete bad.vtc;
+  assert.match(vtcConfigProblems(bad).join(), /hcp\.vtc\.image is missing/);
+});
+
+test("rooms: off unless LAB_HCP_ROOMS=1; on, the stack's env names the VTC's image and port, and its pin is checked", () => {
+  assert.equal(h.rooms, false);
+  assert.equal(hcpStackEnv(h).VTC_IMAGE, undefined);
+  assert.equal(hcpStackEnv(h).LAB_HCP_ROOMS, undefined);
+  assert.equal(hr.rooms, true);
+  const env = hcpStackEnv(hr);
+  assert.equal(env.LAB_HCP_ROOMS, "1");
+  assert.equal(env.VTC_IMAGE, "vtc:3a1abb27");
+  assert.equal(env.VTC_PORT, "8272");
+  const m = { vtaImageId: hr.vta.imageId, mediatorImageId: hr.mediator.imageId, cliSha256: hr.cli.sha256 };
+  assert.match(hcpPinProblems(hr, m).join(), /no image vtc:3a1abb27/);
+  assert.match(hcpPinProblems(hr, { ...m, vtcImageId: hr.mediator.imageId }).join(), /vtc:3a1abb27 is sha256:58f5.*not the pin's/);
+  assert.deepEqual(hcpPinProblems(hr, { ...m, vtcImageId: hr.vtc.imageId }), []);
+  assert.deepEqual(hcpPinProblems(h, m), []);
+});
+
+test("rooms: the VTC's setup key gets a one-hour hand-off on its own context only", () => {
+  const did = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+  assert.equal(setupDidFromKey(`{"did":"${did}","privateKeyMultibase":"z..."}`), did);
+  assert.equal(setupDidFromKey(""), "");
+  const e = handoffEntry(did, VTC_CONTEXT, new Date("2026-12-01T10:00:00.500Z"));
+  assert.deepEqual(e.act, { scope: "contexts", contexts: ["vtc"] });
+  assert.equal(e.role, "admin");
+  assert.equal(e.expiresAt, "2026-12-01T11:00:00Z");
+  assert.equal(e.ext["org.openvtc.handoff"], true);
+  assert.throws(() => handoffEntry("did:webvh:Qm:x", VTC_CONTEXT, new Date()), /not a did:key/);
+});
+
+test("rooms: hcp.env must name the VTC, and the running vtc container must be the pin", () => {
+  const env = { HCP_VTA_DID: "did:webvh:Qm1:vta.example.trycloudflare.com", HCP_MEDIATOR_DID: "did:webvh:Qm2:m.example", HCP_VTA_URL: "https://vta.example" };
+  assert.deepEqual(demoEnvProblems(env), []);
+  assert.match(demoEnvProblems(env, { rooms: true }).join(), /HCP_VTC_DID is not a did:webvh.*HCP_VTC_URL is not https/);
+  assert.deepEqual(demoEnvProblems({ ...env, HCP_VTC_DID: VTC_DID, HCP_VTC_URL: "https://vtc.example" }, { rooms: true }), []);
+  const c = {};
+  assert.throws(() => readDemoEnv(renderHcpEnv(env), c, { rooms: true }), /HCP_VTC_DID/);
+  readDemoEnv(renderHcpEnv({ ...env, HCP_VTC_DID: VTC_DID, HCP_VTC_URL: "https://vtc.example" }), c, { rooms: true });
+  assert.equal(c.hcp.HCP_VTC_DID, VTC_DID);
+  const rows = [`/lab-hcp-vta-1 ${hr.vta.imageId}`, `/lab-hcp-mediator-1 ${hr.mediator.imageId}`];
+  assert.deepEqual(stackImageProblems(rows.join("\n"), h), []);
+  assert.match(stackImageProblems(rows.join("\n"), hr).join(), /no vtc container/);
+  assert.match(stackImageProblems([...rows, `/lab-hcp-vtc-1 ${hr.vta.imageId}`].join("\n"), hr).join(), /the vtc container runs/);
+  assert.deepEqual(stackImageProblems([...rows, `/lab-hcp-vtc-1 ${hr.vtc.imageId}`].join("\n"), hr), []);
+});
+
+test("rooms: the plan names the VTC, and the P1 HCP rows are listed as waiting, never run", () => {
+  const plan = hcpPlan(s, hr, repo);
+  const all = [...plan.checks, ...plan.up, ...plan.leg, ...plan.down];
+  assert.match(all.find((st) => st.id === "hcp-pins").title, /and vtc:3a1abb27/);
+  assert.match(all.find((st) => st.id === "hcp-stack-up").title, /the VTC that hosts the rooms.*VTC 8272/);
+  const up = stepCommands(all.find((st) => st.id === "hcp-stack-up"), ctx);
+  assert.equal(up[0].env.LAB_HCP_ROOMS, "1");
+  const rows = all.find((st) => st.id === "hcp-p1-rows");
+  assert.equal(rows.skip(ctx), HCP_P1_SKIP);
+  assert.equal(stepCommands(rows, ctx).length, 0);
+  for (const r of HCP_P1_ROWS) assert.match(describeStep(rows, ctx, 1), new RegExp(r.row));
+  assert.match(HCP_P1_SKIP, /A7 \(hcp\/directives\/set\)/);
+  assert.doesNotMatch(all.find((st) => st.id === "hcp-pins").title.replace(/vtc:3a1abb27/, ""), /vtc/);
+  assert.doesNotMatch(hcpPlan(s, h, repo).up.find((st) => st.id === "hcp-stack-up").title, /VTC/);
+});
+
+test("run.mjs: LAB_HCP_ROOMS=1 prints the VTC in the HCP plan, and is refused without LAB_HCP=1", () => {
+  const run = join(here, "..", "run.mjs");
+  const on = spawnSync(process.execPath, [run], { env: { ...process.env, DRY: "1", LAB_HCP: "1", LAB_HCP_ROOMS: "1", LAB_APK: "/x.apk" }, encoding: "utf8" });
+  assert.equal(on.status, 0, on.stderr);
+  assert.match(on.stdout, /hcp-stack-up: .*the VTC that hosts the rooms/);
+  assert.match(on.stdout, /hcp-p1-rows: [^\n]*\n\s+skipped: the P1 HCP rows wait on VTI V1/);
+  const alone = spawnSync(process.execPath, [run], { env: { ...process.env, DRY: "1", LAB_HCP: "", LAB_HCP_ROOMS: "1" }, encoding: "utf8" });
+  assert.notEqual(alone.status, 0);
+  assert.match(alone.stdout + alone.stderr, /LAB_HCP_ROOMS=1 is the HCP phase's rooms part: set LAB_HCP=1 too/);
+});
+
+test("compose: the VTC is behind the rooms profile, on its own network namespace, its port on loopback", () => {
+  const yml = readFileSync(join(here, "..", "hcp", "compose.yml"), "utf8");
+  const vtc = yml.slice(yml.indexOf("\n  vtc:\n"), yml.indexOf("\nvolumes:"));
+  assert.match(vtc, /profiles: \["rooms"\]/);
+  assert.doesNotMatch(vtc, /network_mode/);
+  assert.match(vtc, /"127\.0\.0\.1:\$\{VTC_PORT:-8272\}:\$\{VTC_PORT:-8272\}"/);
+  assert.match(vtc, /vtc-entrypoint\.sh/);
+  assert.match(yml, /\n  vtc-data:/);
 });

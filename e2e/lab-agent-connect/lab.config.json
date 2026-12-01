@@ -65,6 +65,19 @@
         "dockerfile": "the image's label org.buildathon.dockerfile-sha256: e83ae85fcfbddc3e70311ac70d243031abefd051cee7f44ea6d42db287cf4035 (a build of the mediator and mediator-setup at the commit above)"
       }
     },
+    "vtc": {
+      "what": "the VTC that hosts the lab's rooms (LAB_HCP_ROOMS=1 only, D5), from the VTA's own VTI commit so the room host and the VTA that mints room presentations speak the same rooms/* versions",
+      "image": "vtc:3a1abb27",
+      "imageId": "sha256:ba68511c86633a6de2e9f22029f8e830dd7868d744f266843454c35429b7dfe5",
+      "build": {
+        "repository": "OpenVTC/verifiable-trust-infrastructure",
+        "commit": "3a1abb27d4e9ef4f938a356501f67523b5b6f533",
+        "version": "vtc-service 0.37.0",
+        "dockerfile": "hcp/vtc.Dockerfile (openvti-starter's docker/vtc.Dockerfile, byte for byte; its default FEATURES setup,website,tsp); the image's label org.buildathon.dockerfile-sha256 is the same sha256",
+        "dockerfileSha256": "7ee48a35fe928fa87b11c4b4a0531bfba503a8129452b3202a3794c5896a28d0",
+        "how": "git archive 3a1abb27d4e9ef4f938a356501f67523b5b6f533 of the repository into an empty directory, then there: docker build -f <this lab>/hcp/vtc.Dockerfile --build-arg VTI_REF=3a1abb27d4e9ef4f938a356501f67523b5b6f533 -t vtc:3a1abb27 . A rebuild gets a new image id: measure it and move imageId in a commit that says why."
+      }
+    },
     "cli": {
       "what": "the agent's Rust CLI, `vta-agent-memory hcp connect` (0.8.3, hcp feature), from Keyring's fork's hcp/plugin line at the commit below",
       "repository": "albertoleon7794/vta-agent-memory",
@@ -77,7 +90,8 @@
     "state": "hcp-stack",
     "ports": {
       "vta": 8172,
-      "mediator": 7072
+      "mediator": 7072,
+      "vtc": 8272
     },
     "appId": "asml.bkc.harvard.wallet.dev",
     "agentName": "Lab HCP agent",

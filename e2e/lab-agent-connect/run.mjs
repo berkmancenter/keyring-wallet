@@ -18,7 +18,8 @@
  *
  * LAB_HCP=1 runs the HCP phase instead (lib/hcp.mjs; README, "The HCP phase"): 7.27's demo script on the same emulator,
  * against its own stack (hcp/compose.yml, run by hcp/stack.mjs) and the agent's Rust CLI, with lab.config.json's `hcp`
- * pins. It also reads LAB_HCP_CLI_BIN and DOCKER_HOST. Without it, nothing of the HCP phase runs or prints. A stop
+ * pins. It also reads LAB_HCP_CLI_BIN and DOCKER_HOST, and LAB_HCP_ROOMS=1 adds the VTC that hosts the lab's rooms to
+ * that stack (D5; README, "Rooms on the HCP stack"). Without LAB_HCP, nothing of the HCP phase runs or prints. A stop
  * (INT, TERM, HUP) stops the running command, runs the down steps, then releases the lock
  * (lib/sequence.mjs). Exit 0 when every step that ran passed; 1 when one failed or a check refused; 2 on a usage
  * error; 128 + the signal's number after a stop.
@@ -60,7 +61,11 @@ if (!["run", "down"].includes(command) || args.length > 1) {
 
 const config = JSON.parse(readFileSync(join(here, "lab.config.json"), "utf8"));
 const hcpOn = process.env.LAB_HCP === "1";
-const problems = [...configProblems(config), ...(hcpOn ? hcpConfigProblems(config) : [])];
+const problems = [
+  ...configProblems(config),
+  ...(hcpOn ? hcpConfigProblems(config) : []),
+  ...(process.env.LAB_HCP_ROOMS === "1" && !hcpOn ? ["LAB_HCP_ROOMS=1 is the HCP phase's rooms part: set LAB_HCP=1 too"] : []),
+];
 if (problems.length) {
   for (const p of problems) console.error(`[lab] config: ${p}`);
   process.exit(1);
@@ -194,6 +199,7 @@ const checks = {
     return hcpPinProblems(h, {
       vtaImageId: out1("docker", ["image", "inspect", "--format", "{{.Id}}", h.vta.image], dockerEnv),
       mediatorImageId: out1("docker", ["image", "inspect", "--format", "{{.Id}}", h.mediator.image], dockerEnv),
+      ...(h.rooms ? { vtcImageId: out1("docker", ["image", "inspect", "--format", "{{.Id}}", h.vtc.image], dockerEnv) } : {}),
       cliSha256: existsSync(h.cli.bin) ? sha256File(h.cli.bin) : "",
     });
   },

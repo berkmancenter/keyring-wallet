@@ -352,6 +352,30 @@ LAB_HCP=1 LAB_APK=/path/keyring-dev.apk LAB_HCP_CLI_BIN=/path/vta-agent-memory \
 The run directory keeps `run.json` (with an `hcp` record: the pins, the DIDs, the script's steps), `lab.log`,
 `link.log`, `hcp-result.json`, `hcp-cli.stdout`, `hcp-cli.stderr`, `hcp-events.jsonl` and the screenshots.
 
+### Rooms on the HCP stack (D5, `LAB_HCP_ROOMS=1`)
+
+Step 7.29's work package D5, the image and lab for rooms: with `LAB_HCP_ROOMS=1` (and `LAB_HCP=1`), the HCP stack also
+runs the VTC that hosts the lab's rooms, so one stack serves HCP (the VTA with `hcp`) and rooms (the same VTA's
+`rooms/keys/*`, and the VTC as the room host and community).
+
+- **The image.** `hcp.vtc` in `lab.config.json`: `vtc:3a1abb27`, pinned by image id, built from the VTA's own VTI commit
+  (a check refuses a VTC from another commit, so the room host and the VTA that mints room presentations speak the same
+  `rooms/*` versions). Its Dockerfile is `hcp/vtc.Dockerfile`, openvti-starter's `docker/vtc.Dockerfile` byte for byte
+  (its sha256 is the pin's and the image's label; a test checks it). The lab does not run openvti-starter.
+- **The stack.** `stack.mjs up` starts a third quick tunnel and, after the VTA and the seed, creates the VTC's context
+  `vtc` at the VTA, starts the VTC (compose profile `rooms`, its own network namespace, so `manage` restarting the VTA
+  does not take it down), gives the VTC's setup `did:key` a one-hour hand-off grant on that context, and waits for the
+  VTC at its tunnel host. The lab admin is the community's administrator (single-admin mode). `hcp.env` gains
+  `HCP_VTC_DID` and `HCP_VTC_URL`; the pin check and the running-image check cover the VTC; port `hcp.ports.vtc`.
+- **Not yet:** the room itself. The P1 run (`tsp-reference/ref-25-agent-pairing/p1-exit`) needs one `open` room, the
+  owner's persona and a second member (its `p1-room.json`); making them on this stack is the room setup, the next step.
+- **The P1 HCP rows** (an agent added to a room, "What my agent saw", "Answers on", Delete memory, HTTP parity) are the
+  step `hcp-p1-rows`, always skipped with what each waits on (`HCP_P1_ROWS` in `lib/hcp.mjs`): VTI main serves no V1
+  task yet (A7 `directives/set`, H1 `entries/{get,revise,withdraw}` and `grants/{read-own,relinquish}`, H0/A10 HTTP
+  parity), and the room row waits on the room setup. Never faked.
+
+Three quick tunnels mean more of Cloudflare's rate limit: space `up`s at least 15 minutes apart.
+
 ### The HCP phase on iOS (for Alberto)
 
 The script runs on any platform with a driver: `PLATFORM=ios node e2e/run-agent-connect-hcp.mjs` uses
@@ -495,6 +519,7 @@ ref-25's default lab (`~/vti-stack/agent-connect-lab`, ports 8161, 7061, 6391).
 | `lib/p1.mjs` | The P1 hook: off until `LAB_COMMUNITY`; the stack, the rooms (pure) |
 | `lib/hcp.mjs` | The HCP phase: its settings, pins, guards (the `.dev` app only) steps, and the stack's parsing (pure) |
 | `hcp/compose.yml`, `hcp/vta-entrypoint.sh`, `hcp/mediator-entrypoint.sh` | The HCP phase's stack: the VTA with `[hcp]`, the mediator with its tunnel's CORS origin, redis |
+| `hcp/vtc-entrypoint.sh`, `hcp/vtc.Dockerfile` | The rooms part (`LAB_HCP_ROOMS=1`, D5): the VTC that hosts the rooms, and how its pinned image is built |
 | `hcp/stack.mjs` | The HCP stack's commands: `up` (tunnels, stack, seed), `env`, `grant`, `manage`, `down` |
 | `lib/hcpScript.mjs` | §7.27's demo script: the steps, their assertions and the driver interface (pure) |
 | `lib/hcpCli.mjs` | The agent's Rust CLI read (stderr, stdout, events) and the leak check (pure) |

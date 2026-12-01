@@ -13,8 +13,14 @@
  *                                      becomes the [hcp] Management Client; the VTA restarts. `manage <did>` names it.
  *   node hcp/stack.mjs down            the project's containers and volumes, the tunnels, hcp.env
  *
+ * With LAB_HCP_ROOMS=1 (D5, the rooms part), `up` also starts a third tunnel and the VTC that hosts the lab's rooms
+ * (compose profile `rooms`): it creates the VTC's context at the VTA, gives the VTC's setup did:key a one-time hand-off
+ * grant there, waits for the VTC at its tunnel host and adds HCP_VTC_DID and HCP_VTC_URL to hcp.env. It makes no room:
+ * rooms come from the lab's room setup (README, "Rooms on the HCP stack").
+ *
  * Environment: LAB_HCP_STATE (this stack's directory: the admin's seed, tunnel logs and pids, hcp.env),
- * COMPOSE_PROJECT_NAME, VTA_PORT, MEDIATOR_PORT, VTA_IMAGE, MEDIATOR_IMAGE (the `hcp` pins), DOCKER_HOST (optional).
+ * COMPOSE_PROJECT_NAME, VTA_PORT, MEDIATOR_PORT, VTA_IMAGE, MEDIATOR_IMAGE (the `hcp` pins), DOCKER_HOST (optional);
+ * with LAB_HCP_ROOMS=1 also VTC_PORT and VTC_IMAGE.
  * The admin signs in with ref-25's client (tsp-reference/ref-25-agent-pairing, its packages installed): REST for
  * acl/grant and acl/list, DIDComm through the mediator for the seed. DEV ONLY.
  *
@@ -28,6 +34,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   HCP_OPERATOR,
+  VTC_CONTEXT,
+  handoffEntry,
+  setupDidFromKey,
   hcpSeedEntry,
   manageScript,
   mediatorDidFromToml,
@@ -61,7 +70,8 @@ const say = (m) => console.error(`[hcp-stack] ${m}`);
 const need = (k) => process.env[k] || die(`${k} is not set`);
 const state = need("LAB_HCP_STATE");
 const project = need("COMPOSE_PROJECT_NAME");
-const ports = { vta: Number(need("VTA_PORT")), mediator: Number(need("MEDIATOR_PORT")) };
+const rooms = process.env.LAB_HCP_ROOMS === "1";
+const ports = { vta: Number(need("VTA_PORT")), mediator: Number(need("MEDIATOR_PORT")), ...(rooms ? { vtc: Number(need("VTC_PORT")) } : {}) };
 const files = {
   seed: join(state, "admin.seed"),
   tunnels: join(state, "tunnels.json"),
@@ -79,6 +89,7 @@ function composeEnv(extra = {}) {
     MEDIATOR_IMAGE: need("MEDIATOR_IMAGE"),
     VTA_PORT: String(ports.vta),
     MEDIATOR_PORT: String(ports.mediator),
+    ...(rooms ? { VTC_IMAGE: need("VTC_IMAGE"), VTC_PORT: String(ports.vtc) } : {}),
     ADMIN_DID: ph,
     VTA_PUBLIC_HOST: ph,
     MEDIATOR_DID: ph,
@@ -92,8 +103,10 @@ function composeEnv(extra = {}) {
   };
 }
 
+/** docker compose on the lab's project; the `rooms` profile with LAB_HCP_ROOMS=1, and always for `down`. */
 function dc(args, { extra = {}, quiet = false, timeout = 300_000 } = {}) {
-  const r = spawnSync("docker", ["compose", "-f", composeFile, "-p", project, ...args], {
+  const profile = rooms || args[0] === "down" ? ["--profile", "rooms"] : [];
+  const r = spawnSync("docker", ["compose", "-f", composeFile, "-p", project, ...profile, ...args], {
     env: { ...process.env, ...composeEnv(extra) },
     encoding: "utf8",
     stdio: quiet ? "pipe" : ["ignore", "inherit", "inherit"],
@@ -181,6 +194,7 @@ async function up() {
   for (const [name, port] of [
     ["vta", ports.vta],
     ["mediator", ports.mediator],
+    ...(rooms ? [["vtc", ports.vtc]] : []),
   ]) {
     tunnels[name] = await quickTunnel(name, port);
     writeFileSync(files.tunnels, JSON.stringify(tunnels, null, 2));
@@ -192,6 +206,7 @@ async function up() {
     MEDIATOR_PUBLIC_HOST: tunnels.mediator.host,
     MEDIATOR_CORS_ALLOW_ORIGIN: `https://${tunnels.mediator.host}`,
     HCP_MANAGEMENT_CLIENT: admin.did,
+    ...(rooms ? { VTC_PUBLIC_HOST: tunnels.vtc.host } : {}),
   };
   writeFileSync(files.compose, JSON.stringify(saved, null, 2));
 
@@ -220,6 +235,10 @@ async function up() {
   };
   writeFileSync(files.env, renderHcpEnv(env));
   await seed();
+  if (rooms) {
+    const vtc = await vtcUp(tunnels.vtc.host);
+    writeFileSync(files.env, renderHcpEnv({ ...env, ...vtc }));
+  }
   undoUp = null;
   process.stdout.write(readFileSync(files.env, "utf8"));
 }
@@ -254,6 +273,33 @@ async function seed() {
     client.close();
   }
   say(`seeded "${text}" (person-declared)`);
+}
+
+/**
+ * The rooms part (LAB_HCP_ROOMS=1): the VTC's context at the VTA, the VTC's container (its entrypoint mints the setup
+ * did:key, then retries setup until it is granted), the one-time hand-off grant of that key, and the VTC served at its
+ * tunnel host. What it adds to hcp.env.
+ */
+async function vtcUp(host) {
+  const { session, call } = await adminSession();
+  const c = await call(session, "vta/contexts/create/1.0", { id: VTC_CONTEXT, name: "VTC (lab rooms)" });
+  if (!c.ok) die(`vta/contexts/create refused: ${c.status} ${c.code ?? ""} ${c.message ?? ""}`);
+  say("VTC up (it waits for the hand-off grant of its setup did:key)");
+  if (dc(["up", "-d", "vtc"]).status !== 0) die("the VTC did not start (docker compose logs vtc)");
+  let did = "";
+  await waitFor("the VTC's setup did:key (docker compose logs vtc)", 120_000, async () => {
+    did = setupDidFromKey(dc(["exec", "-T", "vtc", "cat", "/var/lib/vtc/setup-key.json"], { quiet: true }).stdout);
+    return !!did;
+  });
+  const g = await call(session, "acl/grant/0.3", { entry: handoffEntry(did, VTC_CONTEXT, new Date()), reason: "lab rooms: VTC setup hand-off" });
+  if (!g.ok) die(`acl/grant (the VTC's hand-off) refused: ${g.status} ${g.code ?? ""} ${g.message ?? ""}`);
+  say(`granted the one-time hand-off on "${VTC_CONTEXT}" to the VTC's setup key ${did}`);
+  const local = `http://127.0.0.1:${ports.vtc}`;
+  await waitFor("the VTC's setup and health (docker compose logs vtc)", 300_000, async () => (await ok200(`${local}/health`)) && (await ok200(`${local}/.well-known/did.jsonl`)));
+  const vtcDid = vtaDidFromLog(await (await fetch(`${local}/.well-known/did.jsonl`)).text());
+  if (!vtcDid.endsWith(`:${host}`)) die(`the VTC's DID ${vtcDid} is not at its tunnel host ${host}`);
+  await waitFor(`the VTC at https://${host}`, 180_000, () => ok200(`https://${host}/.well-known/did.jsonl`));
+  return { HCP_VTC_DID: vtcDid, HCP_VTC_URL: `https://${host}` };
 }
 
 /**
