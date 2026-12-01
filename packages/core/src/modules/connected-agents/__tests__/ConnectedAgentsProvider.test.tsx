@@ -645,6 +645,44 @@ describe('stored first, and one names listing at a time (run 1 on 283, M2)', () 
     await waitFor(() => expect(result.current).toMatchObject({ agents: [], read: true }))
   })
 
+  it('the stored rows do not wait for the names: drawn while that listing is held, unnamed until it lands', async () => {
+    const held = heldReconcile()
+    let releaseNames: (names: Record<string, string>) => void = () => undefined
+    const memoryNames = jest.fn(() => new Promise<Record<string, string>>((resolve) => (releaseNames = resolve)))
+    const { services } = fakeServices({ reconcile: held.reconcile, memoryNames })
+    const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.agents.length).toBeGreaterThan(0))
+    expect(result.current.loading).toBe(false)
+    const named = () => result.current.agents.flatMap((a) => a.memories.map((m) => m.name)).filter((n) => n !== '')
+    expect(named()).toEqual([])
+    // The names land while the reconcile still runs: the stored rows are drawn again with them.
+    await act(async () => releaseNames(FIXTURE_MEMORIES))
+    await waitFor(() => expect(named().length).toBeGreaterThan(0))
+    await act(async () => held.release())
+  })
+
+  it('an empty list being read again is loading, as before, never "none" during the read', async () => {
+    let reconcile: () => Promise<void> = jest.fn(async () => undefined)
+    const { services } = fakeServices({
+      listConnections: async () => [],
+      reconcile: (() => reconcile()) as ConnectedAgentsServices['reconcile'],
+    })
+    const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current).toMatchObject({ agents: [], read: true, loading: false }))
+    const held = heldReconcile()
+    reconcile = held.reconcile
+    let refreshing: Promise<void> = Promise.resolve()
+    act(() => {
+      refreshing = result.current.refresh()
+    })
+    expect(result.current.loading).toBe(true)
+    await act(async () => {
+      held.release()
+      await refreshing
+    })
+    expect(result.current.loading).toBe(false)
+  })
+
   it('two asks for the names while one listing runs share it', async () => {
     let release: (names: Record<string, string>) => void = () => undefined
     const memoryNames = jest.fn(() => new Promise<Record<string, string>>((resolve) => (release = resolve)))

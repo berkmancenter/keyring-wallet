@@ -12,16 +12,19 @@
  *   built.
  * - **Decided here:** with no administered VTA (no agent, or no link in the `linked` state) it renders nothing too,
  *   never an error screen.
- * - **Decided here:** once mounted, it runs the services' reconcile once, so the repairs it holds (the pairing, the
- *   revoke, the HCP approvals in flight, the sweep, Keep it connected, the VDC re-issue) run when the agent surface
- *   opens and not only when a list is opened. "Approved but not recorded" relies on this (`hcp/reconcile.ts`).
+ * - **Decided here:** each root, as it mounts, asks the services to reconcile, so the repairs it holds (the pairing,
+ *   the revoke, the HCP approvals in flight, the sweep, Keep it connected, the VDC re-issue) run whenever an agent
+ *   screen opens (the chat, HCP connect, the details) and not only when a list is opened. "Approved but not recorded"
+ *   relies on this (`hcp/reconcile.ts`). With the build shared, a reconcile asked while one runs joins it (the
+ *   services' own one-at-a-time rule), so several screens opening at once cost one.
  * - **One build per wallet and VTA, shared by every root mounted (run 1 on 283, M2).** Each agent screen carries its own
  *   root (`inConnectedAgentsRoot`, since a stack's children can only be screens), and so do the Contacts rows, so
  *   several roots are mounted at once (a pushed screen keeps the one under it). They share one build, ref-counted:
  *   one services object, so one reconcile at a time (the services' own join) and one VDC/settings state; one agent
- *   chat, so one control and one resend of a crash's `sending` messages; and one opening reconcile. The build is
- *   made at the first mount and torn down a microtask after the last unmount, so a root that mounts in the same
- *   commit (a replace, a remount) keeps it. What the services do is unchanged; only how many copies exist.
+ *   chat, so one control and one resend of a crash's `sending` messages, started at the first mount and started again
+ *   at a later mount if that start failed. The build is made at the first mount and torn down a microtask after the
+ *   last unmount, so a root that mounts in the same commit (a replace, a remount) keeps it. What the services do is
+ *   unchanged; only how many copies exist.
  * - **The agent chat (fb-C5):** built once next to the services, only when `isAgentConnectEnabled()` holds, and
  *   mounted with `AgentChatProvider`, so `useAgentChat` works and Message and Open chat can be offered. Started in an
  *   effect (the control, then the chat, whose start resends a crash's `sending` messages) and stopped on unmount. With
@@ -80,8 +83,10 @@ interface SharedBuild {
   localeOnce: ConnectedAgentsServices
   /** The roots mounted on it now. */
   holders: number
-  /** Started (opening reconcile, chat start, control bound) at the first mount; never twice. */
-  started: boolean
+  /** The chat started (or starting); set back when its start fails, so the next root's mount starts it again. */
+  chatStarted: boolean
+  /** P1's control bound, at the first mount; unbound at the teardown. */
+  bound: boolean
   unbind?: () => void
 }
 
@@ -127,26 +132,31 @@ function buildFor(agent: Agent, vtaDid: string, containerRef: { current: Contain
       }
     }
   }
-  const build: SharedBuild = { services, hcp, chat, localeOnce, holders: 0, started: false }
+  const build: SharedBuild = { services, hcp, chat, localeOnce, holders: 0, chatStarted: false, bound: false }
   byVta.set(vtaDid, build)
   return build
 }
 
 /**
- * One more root holds `build`; the returned release lets go. The first hold starts it: the opening reconcile, the
- * chat (the control, then the chat, whose start resends a crash's `sending` messages), and P1's room add bound to the
- * chat's control (fb-P1c). A release that leaves no holder tears it down a microtask later, unless a root took it
- * again meanwhile: the chat stops, then the control is unbound.
+ * One more root holds `build`; the returned release lets go. Every hold asks the services to reconcile (an agent screen
+ * opened; one asked while one runs joins it). The chat is started (the control, then the chat, whose start resends a
+ * crash's `sending` messages) unless it is started already, so a start that failed is tried again at the next hold.
+ * The first hold binds P1's room add to the chat's control (fb-P1c). A release that leaves no holder tears it down a
+ * microtask later, unless a root took it again meanwhile: the chat stops, then the control is unbound.
  */
 function holdBuild(agent: Agent, vtaDid: string, build: SharedBuild): () => void {
   build.holders += 1
-  if (!build.started) {
-    build.started = true
-    void build.services.reconcile().catch(() => undefined)
-    if (build.chat) {
-      void build.chat.start().catch(() => undefined)
-      build.unbind = build.services.bindControl?.(build.chat.control)
-    }
+  void build.services.reconcile().catch(() => undefined)
+  const chat = build.chat
+  if (chat && !build.chatStarted) {
+    build.chatStarted = true
+    void chat.start().catch(() => {
+      build.chatStarted = false
+    })
+  }
+  if (chat && !build.bound) {
+    build.bound = true
+    build.unbind = build.services.bindControl?.(chat.control)
   }
   return () => {
     build.holders -= 1
