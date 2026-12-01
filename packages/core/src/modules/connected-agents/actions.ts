@@ -194,7 +194,7 @@ export class AgentActions {
   /**
    * Extend a temporary agent that has not expired (§7.7): `expiresAt` 4 hours ahead with `acl/update` 0.3, then a new
    * VDC issued and stored at once through `issueVdc` (its delivery to the agent is the chat's, §7.9, #1060 finding 8).
-   * The screen has re-asked through Approve and the biometric. An expired agent is offered "Connect again" instead,
+   * The screen has re-asked in the Extend sheet and through the phone's lock. An expired agent is offered "Connect again" instead,
    * never Extend: at VTA 0.87.2 the VTA does not delete an expired entry, it keeps it listed and refuses its sign-in,
    * so `acl/update` would succeed and revive it (d3's measurement, `entryLive`). The record's status and the listed
    * entry's own `expiresAt` must both say it has not ended; an entry already expired is `expired`, and nothing is sent.

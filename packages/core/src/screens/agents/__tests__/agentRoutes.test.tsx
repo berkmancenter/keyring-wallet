@@ -322,6 +322,77 @@ describe('AiAgentsScreen', () => {
   })
 })
 
+// Extend from the LIST: the same sheet and the same phone check as from the details, and nothing is sent before both.
+// The list's other acts give an agent nothing more: Revoke and Remove take access away, and "Connect again" starts a
+// new connect with its own approval. Extend is the list's one act that gives.
+describe('AiAgentsScreen: Extend from a row', () => {
+  const list = () => show(<AiAgentsScreen {...screenProps(navigation())} />)
+  const pressExtend = (view: ReturnType<typeof render>) => fireEvent.press(view.getByTestId(id('AgentRowExtend')))
+  beforeEach(() => (confirmOwner as jest.Mock).mockClear())
+
+  it("the row's Extend opens the sheet and sends nothing: nothing is asked of the phone, nothing is extended", () => {
+    const view = list()
+    pressExtend(view)
+    expect(view.getByTestId(id('ExtendSheet'))).toBeTruthy()
+    expect(confirmOwner).not.toHaveBeenCalled()
+    expect(agentActions.extend).not.toHaveBeenCalled()
+  })
+
+  it("the sheet's Extend asks the phone, and only its yes extends, once", async () => {
+    let answer: (value: { ok: boolean }) => void = () => undefined
+    ;(confirmOwner as jest.Mock).mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    const view = list()
+    pressExtend(view)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+    })
+    // The phone is asking, and has not answered: still nothing is sent.
+    expect(confirmOwner).toHaveBeenCalledTimes(1)
+    expect(agentActions.extend).not.toHaveBeenCalled()
+    await act(async () => answer({ ok: true }))
+    await waitFor(() => expect(agentActions.extend).toHaveBeenCalledTimes(1))
+    expect(agentActions.extend).toHaveBeenCalledWith('did:key:agent-1')
+  })
+
+  it.each([
+    ['cancelled', { ok: false, reason: 'cancelled' }],
+    ['a failed check', { ok: false, reason: 'failed' }],
+    ['no screen lock', { ok: false, reason: 'unavailable' }],
+    ['an answer that is not ok: true', { ok: 'true' }],
+    ['no answer', undefined],
+  ])('from the list, %s on the phone extends nothing', async (_name, answer) => {
+    ;(confirmOwner as jest.Mock).mockResolvedValue(answer)
+    const view = list()
+    pressExtend(view)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+    })
+    expect(confirmOwner).toHaveBeenCalledTimes(1)
+    expect(agentActions.extend).not.toHaveBeenCalled()
+  })
+
+  it('from the list, a check that throws extends nothing', async () => {
+    ;(confirmOwner as jest.Mock).mockRejectedValue(new Error('keychain'))
+    const view = list()
+    pressExtend(view)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+    })
+    expect(agentActions.extend).not.toHaveBeenCalled()
+  })
+
+  it('"Not now" from the list closes the sheet with nothing asked and nothing sent', async () => {
+    const view = list()
+    pressExtend(view)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ExtendSheetNotNow')))
+    })
+    expect(view.queryByTestId(id('ExtendSheet'))).toBeNull()
+    expect(confirmOwner).not.toHaveBeenCalled()
+    expect(agentActions.extend).not.toHaveBeenCalled()
+  })
+})
+
 // The HCP lane's fakes (backlog 4 part 5). A connection that is still running, whatever today's date.
 const HCP_CONNECTION = {
   id: 'did:key:z6MkNotes',
@@ -1113,8 +1184,15 @@ describe('AgentDetailsScreen', () => {
       return view
     }
 
+    // A translation spy one test sets is put back whatever that test came to, so its failure fails nothing else.
+    let spy: jest.SpyInstance | undefined
+    afterEach(() => {
+      spy?.mockRestore()
+      spy = undefined
+    })
+
     it("opens its own sheet, with its own words and the time the grant will run to, and none of Approve's", () => {
-      const spy = withKeyParams()
+      spy = withKeyParams()
       const view = open()
       const sheet = view.getByTestId(id('ExtendSheet'))
       expect(sheet).toHaveTextContent('ConnectedAgents.ExtendTitle {"name":"Notes helper"}', { exact: false })
@@ -1125,7 +1203,6 @@ describe('AgentDetailsScreen', () => {
       expect(view.queryByTestId(id('ConnectApproveOwnTerminal'))).toBeNull()
       expect(view.queryByText(/ApproveOwnTerminal|ApproveRunBy|ApproveNotSignIn|ApproveChat/)).toBeNull()
       expect(agentActions.extend).not.toHaveBeenCalled()
-      spy.mockRestore()
     })
 
     it('"Extend" asks the phone first, with the prompt\'s own title and not the sheet\'s, then extends once and closes', async () => {

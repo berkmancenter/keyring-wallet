@@ -335,6 +335,27 @@ describe('the four views draw the answer under their own button', () => {
     }
   )
 
+  it.each(VIEWS.filter((v) => v.line !== 'ChangeMemoriesCheckLine'))(
+    '$name: while the phone is asking, a second press asks nothing more, by the disabled button and by its handler alone',
+    async ({ run, button }) => {
+      let answer: (value: unknown) => void = () => undefined
+      const confirm = jest.fn(() => new Promise((resolve) => (answer = resolve)))
+      const { view, acted } = await run(confirm)
+      expect(confirm).toHaveBeenCalledTimes(1)
+      // Two layers, each checked on its own: the button is disabled while the prompt is up...
+      expect(view.getByTestId(id(button)).props.accessibilityState.disabled).toBe(true)
+      await press(view, button)
+      // ...and its handler, called past the disabled button, asks nothing more either.
+      await act(async () => {
+        await view.UNSAFE_getByProps({ testID: id(button) }).props.onPress()
+      })
+      expect(confirm).toHaveBeenCalledTimes(1)
+      expect(acted).not.toHaveBeenCalled()
+      await act(async () => answer(true))
+      expect(acted).toHaveBeenCalledTimes(1)
+    }
+  )
+
   it('Extend: its own words, with the agent and the time, and "Not now" acts on nothing', async () => {
     const onNotNow = jest.fn()
     const onConfirmed = jest.fn()
