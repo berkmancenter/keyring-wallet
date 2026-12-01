@@ -6,15 +6,16 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fakeLab } from "./fake-lab.mjs";
-import { addressableDid, callableUrl, deniedHost, homes, hostOfDid, inside, labDir, labEnv, noForeignMediator, outDir, Refusal, tunnelHosts } from "./guard.mjs";
-import { code, enrolmentRefused, FAIL, isRefusal, MAILBOX_REFUSALS, MEASURED, NOT_COUNTED, NOT_COVERED, NOT_RUN, PASS, READ_PURPOSE, refusedWith, ROWS, runRows, same, signInRefused, signInWord, summarize } from "./rows.mjs";
-import { cleanedAll, cleanUp, PLAYED_BY, rowsMarkdown } from "./run.mjs";
+import { ERROR_TYPE, fakeLab } from "./fake-lab.mjs";
+import { ERROR_TYPE_PREFIX as VTA_ERROR_TYPE_PREFIX, readAnswer } from "../vta.mjs";
+import { addressableDid, callableUrl, CHILD_ENV, deniedHost, homes, hostOfDid, inside, labDir, labEnv, noForeignMediator, outDir, Refusal, tunnelHosts } from "./guard.mjs";
+import { code, enrolmentRefused, ERROR_TYPE_PREFIX, FAIL, isRefusal, NOT_ABOUT_ACCESS_STATUSES, refusedAccess, MAILBOX_REFUSALS, MEASURED, NOT_COUNTED, NOT_COVERED, NOT_RUN, PASS, READ_PURPOSE, refusedWith, ROWS, runRows, same, signInRefused, signInWord, summarize } from "./rows.mjs";
+import { cleanedAll, cleanUp, configuredMediatorDid, main, mediatorCasesOf, PLAYED_BY, readLab, rowsMarkdown } from "./run.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RUN = join(here, "run.mjs");
@@ -48,8 +49,10 @@ function folders() {
 
 test("the lab directory: required, absolute, a directory, and never the live stack's", () => {
   const { root, home } = folders();
-  const dir = (LAB_STACK_DIR, more = {}) => labDir({ LAB_STACK_DIR, ...more }, { homes: [home] });
-  assert.throws(() => labDir({}, { homes: [home] }), (e) => e instanceof Refusal && /LAB_STACK_DIR is not set/.test(e.message));
+  const dir = (P0_LAB_DIR, more = {}) => labDir({ P0_LAB_DIR, ...more }, { homes: [home] });
+  assert.throws(() => labDir({}, { homes: [home] }), (e) => e instanceof Refusal && /P0_LAB_DIR is not set/.test(e.message));
+  // The phone walk's LAB_STACK_DIR names another directory: it is never taken for this one, and the refusal says so.
+  assert.throws(() => labDir({ LAB_STACK_DIR: join(root, "lab") }, { homes: [home] }), (e) => e instanceof Refusal && /P0_LAB_DIR is not set.*LAB_STACK_DIR is set, and is not read here/.test(e.message));
   assert.throws(() => dir(""), Refusal);
   assert.throws(() => dir("lab"), /absolute/);
   assert.throws(() => dir(join(root, "nowhere")), /names no directory/);
@@ -86,7 +89,7 @@ test("the live directory spelled in another letter case is the live directory", 
     if (!(fold(path) in files)) throw new Error("ENOENT");
     return { dev: 1, ino: files[fold(path)], isDirectory: () => true };
   };
-  const dir = (LAB_STACK_DIR) => labDir({ LAB_STACK_DIR }, { homes: ["/h"], realpath, stat });
+  const dir = (P0_LAB_DIR) => labDir({ P0_LAB_DIR }, { homes: ["/h"], realpath, stat });
   assert.throws(() => dir("/h/vti-stack"), /live shared stack's directory/);
   assert.throws(() => dir("/h/VTI-STACK"), /live shared stack's directory/);
   assert.throws(() => dir("/H/Vti-Stack"), /live shared stack's directory/);
@@ -96,7 +99,7 @@ test("the live directory spelled in another letter case is the live directory", 
   // And for real, where the test's own volume ignores letter case (the default on a Mac).
   const { root, home } = folders();
   if (!existsSync(join(root, "HOME"))) return t.diagnostic("this volume tells letter cases apart: the real half is not run here");
-  const real = (LAB_STACK_DIR) => labDir({ LAB_STACK_DIR }, { homes: [home] });
+  const real = (P0_LAB_DIR) => labDir({ P0_LAB_DIR }, { homes: [home] });
   assert.throws(() => real(join(home, "VTI-STACK")), /live shared stack's directory/);
   assert.throws(() => real(join(root, "HOME")), /contains the live shared stack's directory/);
   assert.throws(() => real(join(home, "vti-stack", "OTHER")), /inside the live shared stack's directory/);
@@ -107,7 +110,7 @@ test("the live directory is looked for under HOME and under the account's own ho
   const elsewhere = join(root, "another-home");
   mkdirSync(join(elsewhere, "vti-stack"), { recursive: true });
   // With two home folders, the live directory under either is refused.
-  for (const live of [home, elsewhere]) assert.throws(() => labDir({ LAB_STACK_DIR: join(live, "vti-stack") }, { homes: [home, elsewhere] }), /live shared stack's directory/);
+  for (const live of [home, elsewhere]) assert.throws(() => labDir({ P0_LAB_DIR: join(live, "vti-stack") }, { homes: [home, elsewhere] }), /live shared stack's directory/);
   // The default is both: changing HOME adds a folder to look under, and never hides the account's own.
   const before = process.env.HOME;
   process.env.HOME = elsewhere;
@@ -126,14 +129,12 @@ test("a mediator of the caller's naming is refused, and never passed on to a lab
   assert.throws(() => noForeignMediator({ MEDIATOR_DID: "did:peer:2.x" }), /MEDIATOR_DID is set/);
   assert.throws(() => noForeignMediator({ MEDIATOR_MODE: "mailbox" }), /MEDIATOR_MODE is set/);
   assert.throws(() => noForeignMediator({ MEDIATOR_DID: "did:peer:2.x", MEDIATOR_MODE: "mailbox" }), /MEDIATOR_DID and MEDIATOR_MODE are set/);
-  const child = labEnv({ PATH: "/bin", MEDIATOR_DID: "did:peer:2.x", MEDIATOR_MODE: "mailbox", MEDIATOR_SRC: "/src", LAB_DIR: "/another" }, "/lab");
-  assert.deepEqual(child, { PATH: "/bin", MEDIATOR_SRC: "/src", LAB_DIR: "/lab" });
-  // Every process the run starts gets that environment: none is started with the caller's own.
-  const source = readFileSync(RUN, "utf8");
-  const started = [...source.matchAll(/\b(execFileSync|spawnSync)\(([^\n]+)/g)].map((m) => m[2]);
-  assert.equal(started.length, 3);
-  for (const line of started) assert.match(line, /env: (lab\.)?childEnv\b/, line);
-  assert.doesNotMatch(source, /env: (process\.env|env)\b/);
+  // The child environment is built from a list, never copied: a proxy, NODE_OPTIONS or a foreign mediator never reaches it.
+  const caller = { PATH: "/bin", HOME: "/h", TMPDIR: "/t", LAB_VTA_PORT: "8171", LAB_MEDIATOR_PORT: "7071", LAB_REDIS_PORT: "6393", MEDIATOR_SRC: "/src", LAB_DIR: "/another" };
+  const extra = { MEDIATOR_DID: "did:peer:2.x", MEDIATOR_MODE: "mailbox", http_proxy: "http://proxy:3128", HTTPS_PROXY: "http://proxy:3128", ALL_PROXY: "socks5://proxy", NO_PROXY: "", NODE_OPTIONS: "--require /x.js", LAB_MEDIATOR_PUBLIC_URL: "https://x" };
+  assert.deepEqual(labEnv({ ...caller, ...extra }, "/lab"), { ...caller, LAB_DIR: "/lab" });
+  assert.deepEqual(Object.keys(labEnv({ ...caller, ...extra }, "/lab")).sort(), [...CHILD_ENV, "LAB_DIR"].sort());
+  assert.deepEqual(labEnv({ PATH: "/bin" }, "/lab"), { PATH: "/bin", LAB_DIR: "/lab" });
 });
 
 test("a URL the run would call: loopback, or a listed tunnel name; never the live stack, the Farm or a bare address", () => {
@@ -220,49 +221,73 @@ test("inside: a path under a directory, and not the directory itself or a siblin
 
 // ───────────────────────────────────────────────────────────────── what a refusal is
 
-test("a refusal is a Trust Task error with a code on a 4xx status; a failure, or no answer, is an error", () => {
-  const refusal = { ok: false, status: 422, code: "vta/memory/get:contextForbidden" };
+test("a refusal is a Trust Task error document with a code on a 4xx status; a failure, or no answer, is an error", () => {
+  const T = { type: ERROR_TYPE };
+  const refusal = { ok: false, status: 422, ...T, code: "vta/memory/get:contextForbidden" };
   assert.equal(isRefusal(refusal), true);
-  assert.equal(isRefusal({ ok: false, status: 403, code: "permissionDenied" }), true);
+  assert.equal(isRefusal({ ok: false, status: 403, ...T, code: "permissionDenied" }), true);
+  // The fake lab's type is the one the rung's client reads, and so is this module's prefix.
+  assert.ok(ERROR_TYPE.startsWith(ERROR_TYPE_PREFIX));
+  assert.equal(ERROR_TYPE_PREFIX, VTA_ERROR_TYPE_PREFIX);
   for (const not of [
     { ok: true, status: 200 },
-    { ok: false, status: 500, code: "vta/memory/get:contextForbidden" },
-    { ok: false, status: 500 },
-    { ok: false, status: 422 },
-    { ok: false, status: 422, code: "" },
-    { ok: false, status: 422, code: "taskFailed" },
-    { ok: false, status: 400, code: "malformedRequest" },
-    { ok: false, status: 400, code: "unsupportedType" },
-    { ok: false, code: "permissionDenied" },
+    { ok: false, status: 500, ...T, code: "vta/memory/get:contextForbidden" },
+    { ok: false, status: 500, ...T },
+    { ok: false, status: 422, ...T },
+    { ok: false, status: 422, ...T, code: "" },
+    { ok: false, status: 422, ...T, code: "taskFailed" },
+    { ok: false, status: 400, ...T, code: "malformedRequest" },
+    { ok: false, status: 400, ...T, code: "unsupportedType" },
+    { ok: false, ...T, code: "permissionDenied" },
+    // Any JSON with a code is not a Trust Task error: a gateway's 404, or a document of another type.
+    { ok: false, status: 404, code: "NOT_FOUND" },
+    { ok: false, status: 403, code: "permissionDenied" },
+    { ok: false, status: 403, type: "https://trusttasks.org/spec/auth/whoami/0.1#response", code: "permissionDenied" },
     { ok: false, error: "fetch failed" },
     undefined,
   ]) {
     assert.equal(isRefusal(not), false, JSON.stringify(not));
   }
+  // What the rung's client reads from a gateway's JSON is not a refusal; from an error document it is.
+  assert.equal(isRefusal(readAnswer({ status: 404, body: { code: "NOT_FOUND" } })), false);
+  assert.equal(isRefusal(readAnswer({ status: 403, body: { type: ERROR_TYPE, payload: { code: "permissionDenied" } } })), true);
   assert.equal(refusedWith(refusal, "contextForbidden"), true);
   assert.equal(refusedWith(refusal, "purposeNotGranted", "contextForbidden"), true);
   assert.equal(refusedWith(refusal, "purposeNotGranted"), false);
-  assert.equal(refusedWith({ ok: false, status: 422, code: "vta/memory/get:notContextForbidden" }, "ContextForbidden"), false);
-  assert.equal(refusedWith({ ok: false, status: 500, code: "vta/memory/get:contextForbidden" }, "contextForbidden"), false);
+  assert.equal(refusedWith({ ok: false, status: 422, ...T, code: "vta/memory/get:notContextForbidden" }, "ContextForbidden"), false);
+  assert.equal(refusedWith({ ok: false, status: 500, ...T, code: "vta/memory/get:contextForbidden" }, "contextForbidden"), false);
+  assert.equal(refusedWith({ ok: false, status: 422, code: "vta/memory/get:contextForbidden" }, "contextForbidden"), false);
+  // A refusal of access: never a 401, 404, 408 or 429, a rate limit, a timeout, "not found" or an ended session.
+  assert.equal(refusedAccess({ ok: false, status: 403, ...T, code: "permissionDenied" }), true);
+  assert.equal(refusedAccess({ ok: false, status: 422, ...T, code: "vta/memory/get:purposeNotGranted" }), true);
+  for (const [status, c] of [[429, "rateLimited"], [401, "sessionExpired"], [404, "notFound"], [408, "timeout"], [403, "rateLimited"], [422, "vta/memory/get:notFound"], [403, "sessionExpired"], [401, "permissionDenied"]]) {
+    assert.equal(refusedAccess({ ok: false, status, ...T, code: c }), false, `${status} ${c}`);
+  }
+  assert.deepEqual(NOT_ABOUT_ACCESS_STATUSES, [401, 404, 408, 429]);
   // A new enrolment: refused outright, or the task failing because the key has none pending. No other failed task.
-  assert.equal(enrolmentRefused({ ok: false, status: 403, code: "permissionDenied" }), true);
-  assert.equal(enrolmentRefused({ ok: false, status: 422, code: "taskFailed", message: "task failed: not found: device/register:noPendingEnrolment — DID did:key:z" }), true);
-  assert.equal(enrolmentRefused({ ok: false, status: 422, code: "taskFailed", message: "task failed: storage unavailable" }), false);
-  assert.equal(enrolmentRefused({ ok: false, status: 500, code: "taskFailed", message: "device/register:noPendingEnrolment" }), false);
+  assert.equal(enrolmentRefused({ ok: false, status: 403, ...T, code: "permissionDenied" }), true);
+  assert.equal(enrolmentRefused({ ok: false, status: 422, ...T, code: "taskFailed", message: "task failed: not found: device/register:noPendingEnrolment — DID did:key:z" }), true);
+  assert.equal(enrolmentRefused({ ok: false, status: 422, code: "taskFailed", message: "task failed: not found: device/register:noPendingEnrolment — DID did:key:z" }), false);
+  assert.equal(enrolmentRefused({ ok: false, status: 422, ...T, code: "taskFailed", message: "task failed: storage unavailable" }), false);
+  assert.equal(enrolmentRefused({ ok: false, status: 500, ...T, code: "taskFailed", message: "device/register:noPendingEnrolment" }), false);
   assert.equal(enrolmentRefused({ ok: true, status: 200 }), false);
   // The words the evidence carries tell the three apart.
   assert.equal(code({ ok: true }), "ok");
   assert.equal(code(refusal), "vta/memory/get:contextForbidden");
   assert.equal(code({ ok: false, status: 500 }), "error: http 500");
-  assert.equal(code({ ok: false, status: 422, code: "taskFailed", message: "x" }), "error: http 422 taskFailed");
-  assert.equal(code({ ok: false, status: 422, code: "taskFailed", message: "device/register:noPendingEnrolment" }), "taskFailed (device/register:noPendingEnrolment)");
+  assert.equal(code({ ok: false, status: 404, code: "NOT_FOUND" }), "error: http 404 NOT_FOUND");
+  assert.equal(code({ ok: false, status: 422, ...T, code: "taskFailed", message: "x" }), "error: http 422 taskFailed");
+  assert.equal(code({ ok: false, status: 422, ...T, code: "taskFailed", message: "device/register:noPendingEnrolment" }), "taskFailed (device/register:noPendingEnrolment)");
   assert.equal(code({ ok: false, error: "fetch failed" }), "no answer: fetch failed");
   assert.equal(code(undefined), "no answer");
-  // A sign-in that got no answer is not a refused sign-in, and its word says so.
-  assert.equal(signInRefused({ ok: false, status: 403, code: "permissionDenied", error: "auth/authenticate refused" }), true);
-  assert.equal(signInRefused({ ok: false, error: "fetch failed" }), false);
-  assert.equal(signInRefused({ ok: true }), false);
-  assert.equal(signInWord({ ok: false, status: 403, code: "permissionDenied" }), "refused: permissionDenied");
+  // A sign-in refused: the code the rung recorded for one, or a refusal of access. Not silence, a rate limit or a timeout.
+  assert.equal(signInRefused({ ok: false, status: 403, ...T, code: "permissionDenied", error: "auth/authenticate refused" }), true);
+  assert.equal(signInRefused({ ok: false, status: 401, ...T, code: "permissionDenied" }), true);
+  assert.equal(signInRefused({ ok: false, status: 403, ...T, code: "unauthorized" }), true);
+  for (const not of [{ ok: false, status: 429, ...T, code: "rateLimited" }, { ok: false, status: 429, ...T, code: "permissionDenied" }, { ok: false, status: 408, ...T, code: "permissionDenied" }, { ok: false, status: 401, ...T, code: "unauthorized" }, { ok: false, status: 403, code: "permissionDenied" }, { ok: false, error: "fetch failed" }, { ok: true }]) {
+    assert.equal(signInRefused(not), false, JSON.stringify(not));
+  }
+  assert.equal(signInWord({ ok: false, status: 403, ...T, code: "permissionDenied" }), "refused: permissionDenied");
   assert.equal(signInWord({ ok: false, error: "fetch failed" }), "no answer: fetch failed");
   assert.equal(signInWord({ ok: true }), "ok");
 });
@@ -416,6 +441,22 @@ const FAULTS = [
   [{ openSessionReadServedAfterExpiry: true }, ["expiry"]],
   [{ openSessionWriteServedAfterExpiry: true }, ["expiry"]],
   [{ errorsAfterExpiry: true }, ["expiry"]],
+  // A 4xx with a code that is not about access, or not a Trust Task error at all, where the plan asks for a refusal.
+  [{ readsAfterRevokeAnswer: { status: 429, code: "rateLimited" } }, ["revoke"]],
+  [{ readsAfterRevokeAnswer: { status: 404, code: "notFound" } }, ["revoke"]],
+  [{ readsAfterRevokeAnswer: { status: 404, code: "NOT_FOUND", typed: false } }, ["revoke"]],
+  [{ readsAfterRevokeAnswer: { status: 422, code: "vta/memory/get:purposeNotGranted", typed: false } }, ["revoke"]],
+  [{ signInsAfterRevokeAnswer: { status: 429, code: "rateLimited" } }, ["revoke"]],
+  [{ staleRevokeAnswers: { status: 429, code: "rateLimited" } }, ["revoke"]],
+  [{ signInsAfterRevokeAnswer: { status: 403, code: "permissionDenied", typed: false } }, ["revoke"]],
+  [{ memoryAfterExpiryAnswers: { status: 429, code: "rateLimited" } }, ["expiry"]],
+  [{ memoryAfterExpiryAnswers: { status: 401, code: "sessionExpired" } }, ["expiry"]],
+  [{ memoryAfterExpiryAnswers: { status: 404, code: "notFound" } }, ["expiry"]],
+  // Refused before the revoke, or before the expiry, too: the refusal after is then not the revoke's or the expiry's.
+  [{ readsRefusedAfterTheSecondSwap: true }, ["revoke"]],
+  [{ shortLivedRefusedFromTheStart: true }, ["expiry"]],
+  // `acl/show` has no expiry after the clear, and the list still shows one.
+  [{ listKeepsTheClearedExpiry: true }, ["keep-connected"]],
 ];
 for (const [faults, failing] of FAULTS) {
   test(`a lab where ${JSON.stringify(faults)} fails ${failing.filter((id) => !id.includes(":")).join(" and ")}, and only that`, async () => {
@@ -449,6 +490,47 @@ test("an error where a refusal is asked for is told apart in the evidence, and w
   assert.equal(afterExpiry.status.expiry, FAIL);
   assert.deepEqual(afterExpiry.row("expiry").evidence.memoryAfterExpiry, { get: "error: http 500", put: "error: http 500" });
   assert.match(afterExpiry.row("expiry").why, /^§7\.28: a temporary agent past its expiry is refused at its next memory call$/);
+});
+
+test("revoke and expiry accept only the refusals they name, each with its control", async () => {
+  // The controls: the codes the rung recorded for the reads after a revoke, and for a refused sign-in, pass.
+  for (const answer of [{ status: 422, code: "vta/memory/get:purposeNotGranted" }, { status: 403, code: "permissionDenied" }]) {
+    assert.equal((await run({ readsAfterRevokeAnswer: answer })).status.revoke, PASS, JSON.stringify(answer));
+  }
+  // A refusal with another code, even a 403, is not one the rung recorded for those reads.
+  assert.equal((await run({ readsAfterRevokeAnswer: { status: 403, code: "vta/memory/get:contextForbidden" } })).status.revoke, FAIL);
+  for (const answer of [{ status: 401, code: "permissionDenied" }, { status: 403, code: "unauthorized" }]) {
+    assert.equal((await run({ signInsAfterRevokeAnswer: answer })).status.revoke, PASS, JSON.stringify(answer));
+  }
+  const limited = await run({ signInsAfterRevokeAnswer: { status: 429, code: "rateLimited" } });
+  assert.equal(limited.status.revoke, FAIL);
+  assert.equal(summarize(limited.rows).exit, FAIL);
+  assert.equal(limited.row("revoke").evidence.signInAgain, "refused: rateLimited");
+  // The evidence names what each condition accepts.
+  const { row } = await run();
+  assert.deepEqual(Object.keys(row("revoke").evidence.refusalsAccepted), ["revokingTheStaleKey", "theAgentsNextReads", "aNewEnrolment", "signIns"]);
+  assert.equal(row("revoke").evidence.refusalsAccepted.theAgentsNextReads, "purposeNotGranted or permissionDenied");
+  assert.match(row("expiry").evidence.refusalsAccepted, /not 401, 404, 408, 429, a rate limit/);
+  // Expiry: a refusal of access passes (control), and the session ending before the check does not count.
+  assert.equal((await run({ memoryAfterExpiryAnswers: { status: 422, code: "vta/memory/get:purposeNotGranted" } })).status.expiry, PASS);
+  const ended = await run({ sessionSeconds: 20 });
+  assert.equal(ended.status.expiry, NOT_COUNTED);
+  assert.match(ended.row("expiry").why, /session the agent opened ended .* before the check/);
+  assert.ok(Date.parse(ended.row("expiry").evidence.thatSessionEndsAt) <= Date.parse(ended.row("expiry").evidence.checkedAt));
+  assert.equal(summarize(ended.rows).exit, "INCOMPLETE");
+  // A session that outlives the wait is judged (the control), and one that ended but was still served fails.
+  assert.equal((await run({ sessionSeconds: 60 })).status.expiry, PASS);
+  assert.equal((await run({ sessionSeconds: 20, openSessionServedAfterExpiry: true })).status.expiry, FAIL);
+});
+
+test("the run's word counts a row as judged by its own flag, never by its status", () => {
+  const rows = ROWS.map((meta) => ({ id: meta.id, status: meta.measured ? MEASURED : PASS }));
+  assert.equal(summarize(rows).exit, PASS);
+  // A judged row that says MEASURED has not passed.
+  assert.equal(summarize(rows.map((r) => (r.id === "revoke" ? { ...r, status: MEASURED } : r))).exit, "INCOMPLETE");
+  // A recorded row that could not run leaves the run INCOMPLETE.
+  assert.equal(summarize(rows.map((r) => (r.id === "expiry-sign-in" ? { ...r, status: NOT_RUN } : r))).exit, "INCOMPLETE");
+  assert.equal(summarize(rows.map((r) => (r.id === "revoke" ? { ...r, status: FAIL } : r))).exit, FAIL);
 });
 
 test("a refused or ignored clear names the plan's fallback", async () => {
@@ -589,7 +671,7 @@ test("rows.md states who played whom, carries every row with its evidence, and l
 });
 
 test("the sources read only the lab's own variables, and nothing of the app", () => {
-  const allowed = new Set(["LAB_STACK_DIR", "LAB_ALLOW_LIVE_DOMAINS", "LAB_TUNNEL_HOSTS"]);
+  const allowed = new Set(["P0_LAB_DIR", "LAB_STACK_DIR", "LAB_ALLOW_LIVE_DOMAINS", "LAB_TUNNEL_HOSTS"]);
   for (const name of ["run.mjs", "rows.mjs", "guard.mjs"]) {
     const source = readFileSync(join(here, name), "utf8");
     for (const [, variable] of source.matchAll(/\benv\.([A-Za-z_0-9]+)/g)) assert.ok(allowed.has(variable), `${name} reads ${variable}`);
@@ -613,28 +695,28 @@ test("the command line refuses with exit 2 and contacts nothing: no directory, t
     assert.match(result.stderr, pattern);
     assert.doesNotMatch(result.stdout, /DRY RUN|^run /m);
   };
-  refused(cli([], { HOME: home }), /refusing: LAB_STACK_DIR is not set/);
-  refused(cli(["--dry-run"], { HOME: home }), /refusing: LAB_STACK_DIR is not set/);
-  refused(cli(["--dry-run"], { HOME: home, LAB_STACK_DIR: join(home, "vti-stack") }), /live shared stack's directory/);
-  refused(cli(["--dry-run"], { HOME: home, LAB_STACK_DIR: join(root, "link-to-live") }), /live shared stack's directory/);
-  refused(cli(["--dry-run"], { HOME: home, LAB_STACK_DIR: join(home, "vti-stack", "other") }), /inside the live shared stack's directory/);
-  refused(cli(["--dry-run"], { HOME: home, LAB_STACK_DIR: lab, LAB_ALLOW_LIVE_DOMAINS: "true" }), /LAB_ALLOW_LIVE_DOMAINS/);
+  refused(cli([], { HOME: home }), /refusing: P0_LAB_DIR is not set/);
+  refused(cli(["--dry-run"], { HOME: home }), /refusing: P0_LAB_DIR is not set/);
+  refused(cli(["--dry-run"], { HOME: home, P0_LAB_DIR: join(home, "vti-stack") }), /live shared stack's directory/);
+  refused(cli(["--dry-run"], { HOME: home, P0_LAB_DIR: join(root, "link-to-live") }), /live shared stack's directory/);
+  refused(cli(["--dry-run"], { HOME: home, P0_LAB_DIR: join(home, "vti-stack", "other") }), /inside the live shared stack's directory/);
+  refused(cli(["--dry-run"], { HOME: home, P0_LAB_DIR: lab, LAB_ALLOW_LIVE_DOMAINS: "true" }), /LAB_ALLOW_LIVE_DOMAINS/);
   // A mediator of the caller's naming: the rung's own cases would go there.
-  refused(cli(["--dry-run"], { HOME: home, LAB_STACK_DIR: lab, MEDIATOR_DID: "did:peer:2.Vz6MkElsewhere" }), /MEDIATOR_DID is set/);
-  refused(cli([], { HOME: home, LAB_STACK_DIR: lab, MEDIATOR_MODE: "mailbox" }), /MEDIATOR_MODE is set/);
-  refused(cli(["--dry-run", "--fast"], { HOME: home, LAB_STACK_DIR: lab }), /unknown argument: --fast/);
-  refused(cli(["--dry-run", "--only", "connect,nothing"], { HOME: home, LAB_STACK_DIR: lab }), /--only names no such row: nothing/);
-  refused(cli(["--dry-run", "--expiry-seconds", "1"], { HOME: home, LAB_STACK_DIR: lab }), /--expiry-seconds/);
+  refused(cli(["--dry-run"], { HOME: home, P0_LAB_DIR: lab, MEDIATOR_DID: "did:peer:2.Vz6MkElsewhere" }), /MEDIATOR_DID is set/);
+  refused(cli([], { HOME: home, P0_LAB_DIR: lab, MEDIATOR_MODE: "mailbox" }), /MEDIATOR_MODE is set/);
+  refused(cli(["--dry-run", "--fast"], { HOME: home, P0_LAB_DIR: lab }), /unknown argument: --fast/);
+  refused(cli(["--dry-run", "--only", "connect,nothing"], { HOME: home, P0_LAB_DIR: lab }), /--only names no such row: nothing/);
+  refused(cli(["--dry-run", "--expiry-seconds", "1"], { HOME: home, P0_LAB_DIR: lab }), /--expiry-seconds/);
   // A flag that takes a value, given none, is a misuse: never read as absent.
   for (const args of [["--cleanup"], ["--only"], ["--out"], ["--expiry-seconds"], ["--only", "--dry-run"], ["--dry-run", "--cleanup"], ["--cleanup", "--keep"]]) {
-    refused(cli(args, { HOME: home, LAB_STACK_DIR: lab }), /needs a value/);
+    refused(cli(args, { HOME: home, P0_LAB_DIR: lab }), /needs a value/);
   }
   // A cleanup file this tool did not write is refused before the lab is asked anything.
   const foreign = join(root, "foreign.json");
   writeFileSync(foreign, JSON.stringify({ subjects: ["did:key:z"], contexts: ["keyring-memory-x"], vta: { vtaDid: "did:webvh:Qm:localhost%3A8161" } }));
-  refused(cli(["--cleanup", foreign], { HOME: home, LAB_STACK_DIR: lab }), /is not a cleanup file this tool wrote\. Nothing was removed/);
+  refused(cli(["--cleanup", foreign], { HOME: home, P0_LAB_DIR: lab }), /is not a cleanup file this tool wrote\. Nothing was removed/);
   writeFileSync(foreign, "not json");
-  refused(cli(["--cleanup", foreign], { HOME: home, LAB_STACK_DIR: lab }), /cannot be read as JSON/);
+  refused(cli(["--cleanup", foreign], { HOME: home, P0_LAB_DIR: lab }), /cannot be read as JSON/);
 });
 
 test("a dry run prints every row's plan, contacts nothing and writes nothing", () => {
@@ -658,7 +740,7 @@ test("a dry run prints every row's plan, contacts nothing and writes nothing", (
     ].join("\n"),
   );
   const before = JSON.stringify(readdirSync(lab, { recursive: true }).sort());
-  const result = cli(["--dry-run"], { HOME: home, LAB_STACK_DIR: lab }, { preload });
+  const result = cli(["--dry-run"], { HOME: home, P0_LAB_DIR: lab }, { preload });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /DRY RUN/);
   assert.match(result.stdout, /Would call the lab VTA at http:\/\/127\.0\.0\.1:8161/);
@@ -667,7 +749,7 @@ test("a dry run prints every row's plan, contacts nothing and writes nothing", (
   assert.ok(result.stdout.includes(PLAYED_BY));
   assert.equal(JSON.stringify(readdirSync(lab, { recursive: true }).sort()), before);
   // The same preload makes a real run fail, so the preload does stop a contact (the control for the line above).
-  const real = cli([], { HOME: home, LAB_STACK_DIR: lab }, { preload });
+  const real = cli([], { HOME: home, P0_LAB_DIR: lab }, { preload });
   assert.notEqual(real.status, 0);
   assert.match(real.stderr, /no lab VTA is running|must not start a process/);
 });
@@ -678,7 +760,7 @@ test("a dry run refuses a lab whose VTA is at a denied host, off loopback, or ha
   mkdirSync(join(lab, "vta"));
   const withStatus = (status, env = {}) => {
     writeFileSync(join(lab, "vta", "status.json"), JSON.stringify(status));
-    return cli(["--dry-run"], { HOME: home, LAB_STACK_DIR: lab, ...env });
+    return cli(["--dry-run"], { HOME: home, P0_LAB_DIR: lab, ...env });
   };
   const farm = withStatus({ baseUrl: "http://127.0.0.1:8161", vtaDid: "did:webvh:QmScid:vtc-keyring-lab-community.ic3.dev" });
   assert.equal(farm.status, 2);
@@ -696,8 +778,406 @@ test("a dry run refuses a lab whose VTA is at a denied host, off loopback, or ha
 
 test("a real run in a directory with no lab refuses before it calls anything", () => {
   const { root, home } = folders();
-  const result = cli([], { HOME: home, LAB_STACK_DIR: join(root, "lab") });
+  const result = cli([], { HOME: home, P0_LAB_DIR: join(root, "lab") });
   assert.equal(result.status, 2, result.stderr);
   assert.match(result.stderr, /no lab VTA is running in/);
   assert.deepEqual(readdirSync(join(root, "lab")), []);
+});
+
+// ───────────────────────────────────────────────────────────────── the run itself, with its process starts, clock and exit injected
+
+const MEDIATOR = "did:peer:2.Vz6MkTheLabsOwn";
+const VTA_DID = "did:webvh:QmScid:localhost%3A8161";
+
+/** A lab directory with the VTA's seed, and a mediator configuration and record naming `MEDIATOR` (null: none). */
+function labFolder({ record = MEDIATOR, configured = MEDIATOR } = {}) {
+  const { root, home } = folders();
+  const dir = join(root, "lab");
+  mkdirSync(join(dir, "vta"), { recursive: true });
+  mkdirSync(join(dir, "mediator", "conf"), { recursive: true });
+  writeFileSync(join(dir, "vta", "admin-seed.hex"), "00".repeat(32));
+  if (configured !== null) writeFileSync(join(dir, "mediator", "conf", "mediator.toml"), `log_level = "info"\nmediator_did = "\${MEDIATOR_DID:did://${configured}}"\n[server]\n`);
+  if (record !== null) writeFileSync(join(dir, "mediator", "did"), `${record}\n`);
+  return { root, home, dir };
+}
+
+/** `execFileSync` for the two status scripts: each call is kept, and the answers are the ones given. */
+function statusScripts({ vta, mediator }) {
+  const calls = [];
+  const exec = (file, args, options) => {
+    calls.push({ file, args, options });
+    const answer = file.endsWith("vta.sh") ? vta : mediator;
+    if (answer == null) throw Object.assign(new Error("exit 1"), { stdout: '{"running": false}', stderr: "nothing on 127.0.0.1:7061 answers as a mediator" });
+    return JSON.stringify(answer);
+  };
+  return { exec, calls };
+}
+const vtaStatus = (dir, more = {}) => ({ running: true, baseUrl: "http://127.0.0.1:8161", vtaDid: VTA_DID, adminSeedFile: join(dir, "vta", "admin-seed.hex"), source: { version: "0.87.2", commit: "abcdef0123" }, ...more });
+const mediatorStatus = (more = {}) => ({ running: true, mode: "mailbox", mediatorDid: MEDIATOR, restEndpoint: "http://127.0.0.1:7061/mediator/v1", ...more });
+
+test("the mediator's DID in the lab's own configuration: did:// and a ${VAR:default} taken off", () => {
+  assert.equal(configuredMediatorDid(`mediator_did = "did://${MEDIATOR}"`), MEDIATOR);
+  assert.equal(configuredMediatorDid(`x = 1\n  mediator_did = "\${MEDIATOR_DID:did://${MEDIATOR}}"\n`), MEDIATOR);
+  assert.equal(configuredMediatorDid(`mediator_did = "${MEDIATOR}"`), MEDIATOR);
+  assert.equal(configuredMediatorDid('mediator_did = ""'), undefined);
+  assert.equal(configuredMediatorDid("# mediator_did = \"did://x\""), undefined);
+  assert.equal(configuredMediatorDid(undefined), undefined);
+});
+
+test("readLab: each status script gets the built environment, never the caller's", () => {
+  const { dir } = labFolder();
+  const { exec, calls } = statusScripts({ vta: vtaStatus(dir), mediator: mediatorStatus() });
+  const env = { P0_LAB_DIR: dir, PATH: "/bin", HOME: "/h", MEDIATOR_SRC: "/src", MEDIATOR_DID: "did:peer:2.Elsewhere", http_proxy: "http://proxy:3128", NODE_OPTIONS: "--require /x.js" };
+  const lab = readLab(dir, env, { exec });
+  assert.equal(calls.length, 2);
+  for (const call of calls) assert.deepEqual(call.options.env, { PATH: "/bin", HOME: "/h", MEDIATOR_SRC: "/src", LAB_DIR: dir }, call.file);
+  assert.deepEqual(lab.childEnv, { PATH: "/bin", HOME: "/h", MEDIATOR_SRC: "/src", LAB_DIR: dir });
+  assert.equal(lab.mediator.mediatorDid, MEDIATOR);
+  assert.equal(lab.mediatorNote, undefined);
+});
+
+test("readLab: the VTA's address, its DID and the administrator's seed are checked before anything is called", () => {
+  const { dir, root } = labFolder();
+  const read = (vta, env = {}) => readLab(dir, { P0_LAB_DIR: dir, ...env }, statusScripts({ vta, mediator: mediatorStatus() }));
+  // The control: a lab on loopback with its seed inside it is read.
+  assert.equal(read(vtaStatus(dir)).vta.vtaDid, VTA_DID);
+  assert.throws(() => read(vtaStatus(dir, { baseUrl: "https://keyring-vti-vta.ngrok.app" }), { LAB_TUNNEL_HOSTS: "keyring-vti-vta.ngrok.app" }), /live shared stack's domain space/);
+  assert.throws(() => read(vtaStatus(dir, { baseUrl: "https://vta.example.org" })), /not loopback/);
+  assert.throws(() => read(vtaStatus(dir, { vtaDid: "did:webvh:QmScid:vtc-keyring-lab-community.ic3.dev" })), /VTA Farm/);
+  assert.throws(() => read(vtaStatus(dir, { vtaDid: undefined })), /the lab VTA's DID is not a DID/);
+  // The seed: missing, outside the lab, or a link inside the lab to a file outside it.
+  assert.throws(() => read(vtaStatus(dir, { adminSeedFile: join(dir, "vta", "none.hex") })), /seed that is not there/);
+  writeFileSync(join(root, "outside.hex"), "00".repeat(32));
+  assert.throws(() => read(vtaStatus(dir, { adminSeedFile: join(root, "outside.hex") })), /seed outside the lab directory/);
+  symlinkSync(join(root, "outside.hex"), join(dir, "vta", "link.hex"));
+  assert.throws(() => read(vtaStatus(dir, { adminSeedFile: join(dir, "vta", "link.hex") })), /seed outside the lab directory/);
+  assert.throws(() => readLab(dir, { P0_LAB_DIR: dir }, statusScripts({})), /no lab VTA is running in/);
+});
+
+test("readLab: the mediator must be the one in this lab's own configuration, and a missing record stops its rows", () => {
+  const read = (folder, mediator = mediatorStatus()) => readLab(folder.dir, { P0_LAB_DIR: folder.dir }, statusScripts({ vta: vtaStatus(folder.dir), mediator }));
+  // The control: the record, the configuration and what answers all agree.
+  assert.equal(read(labFolder()).mediator.mediatorDid, MEDIATOR);
+  // What answers has another DID: refused.
+  assert.throws(() => read(labFolder(), mediatorStatus({ mediatorDid: "did:peer:2.Vz6MkAnotherStack" })), /not the one this lab started: its DID differs from the one in .*conf\/mediator\.toml/);
+  // A record that is not the configuration's identity (written from another stack's mediator, say): refused.
+  assert.throws(() => read(labFolder({ record: "did:peer:2.Vz6MkAnotherStack" })), /record of the lab mediator's DID .* is not the identity in the lab's own configuration/);
+  assert.throws(() => read(labFolder({ record: "did:peer:2.Vz6MkAnotherStack", configured: "did:peer:2.Vz6MkAnotherStack" })), /DID differs from the one in/);
+  // No record: the mediator is not used, and the note says why.
+  const unrecorded = read(labFolder({ record: null }));
+  assert.equal(unrecorded.mediator, undefined);
+  assert.match(unrecorded.mediatorNote, /holds no record of its mediator's DID/);
+  // No identity in the configuration: the same.
+  const unconfigured = read(labFolder({ configured: null }));
+  assert.equal(unconfigured.mediator, undefined);
+  assert.match(unconfigured.mediatorNote, /names no mediator_did/);
+  // No mediator at all: what the script said is in the note.
+  const none = read(labFolder(), null);
+  assert.equal(none.mediator, undefined);
+  assert.match(none.mediatorNote, /no lab mediator answered .*: nothing on 127\.0\.0\.1:7061 answers as a mediator/);
+});
+
+test("the note on the mediator is the two mediator rows' reason, not just a line on the terminal", async () => {
+  const { row } = await run({ noMediator: true }, { mediatorNote: "the lab directory holds no record of its mediator's DID (x)" });
+  assert.equal(row("chat").why, "the lab directory holds no record of its mediator's DID (x)");
+  assert.equal(row("mediator-refusals").why, "the lab directory holds no record of its mediator's DID (x)");
+  // The control: with no note the reason is the plain one.
+  assert.equal((await run({ noMediator: true })).row("chat").why, "no lab mediator is running");
+});
+
+test("the mediator cases: run with the lab's environment, and only a report of this run is read", () => {
+  const rung = realpathSync(mkdtempSync(join(tmpdir(), "p0-exit-rung-")));
+  mkdirSync(join(rung, "out"));
+  mkdirSync(join(rung, "fixtures"));
+  writeFileSync(join(rung, "fixtures", "recorded-mailbox.json"), JSON.stringify({ cases: { "live/none": { a: 1 } } }));
+  const clock = Date.parse("2026-11-30T12:00:00Z");
+  const env = { PATH: "/bin", LAB_DIR: "/lab" };
+  const spawned = [];
+  const spawn = (writes) => (cmd, args, options) => {
+    spawned.push(options.env);
+    if (writes) writeFileSync(join(rung, "out", "report-mailbox.json"), JSON.stringify({ ranAt: writes, cases: { "live/none": { a: 1 } }, source: { version: "0.53.0" } }));
+    return { status: 0, stdout: "", stderr: "" };
+  };
+  const cases = (writes, at = clock) => mediatorCasesOf({ mode: "mailbox", env, rung, spawn: spawn(writes), now: () => at });
+  assert.match(cases(undefined).error, /wrote no report/);
+  // This run's report is read (the control); a report an earlier run left is not.
+  const fresh = cases(new Date(clock + 1000).toISOString());
+  assert.deepEqual(fresh.cases, { "live/none": { a: 1 } });
+  assert.deepEqual(fresh.recorded, { "live/none": { a: 1 } });
+  assert.match(cases(undefined, clock + 60e3).error, /left no new report/);
+  assert.match(cases(new Date(clock - 1000).toISOString()).error, /left no new report/);
+  for (const given of spawned) assert.deepEqual(given, env);
+});
+
+test("outDir compares folders as files: the live directory in another letter case is the live directory", () => {
+  const files = { "/h": 1, "/h/vti-stack": 2, "/h/vti-stack/p0": 3, "/elsewhere": 4 };
+  const fold = (path) => path.toLowerCase().replace(/\/$/, "") || "/";
+  const realpath = (path) => {
+    if (!(fold(path) in files) && fold(path) !== "/") throw new Error("ENOENT");
+    return path;
+  };
+  const stat = (path) => {
+    if (fold(path) === "/") return { dev: 1, ino: 0, isDirectory: () => true };
+    if (!(fold(path) in files)) throw new Error("ENOENT");
+    return { dev: 1, ino: files[fold(path)], isDirectory: () => true };
+  };
+  const to = (given) => outDir(given, "/lab", { homes: ["/h"], realpath, stat });
+  assert.throws(() => to("/h/vti-stack/p0/new"), /live shared stack's directory/);
+  assert.throws(() => to("/H/VTI-STACK/p0/new"), /live shared stack's directory/);
+  assert.throws(() => to("/h/Vti-Stack"), /live shared stack's directory/);
+  assert.equal(to("/Elsewhere/new"), "/Elsewhere/new");
+});
+
+/** The run against the in-memory lab: its client, the status scripts, the clock and the exit are the test's. */
+function realRun(faults = {}, { mediator, record, configured, vta, io = {} } = {}) {
+  const folder = labFolder({ record, configured });
+  const lab = fakeLab(faults);
+  const ctx = lab.ctx();
+  const scripts = statusScripts({ vta: vta ?? vtaStatus(folder.dir), mediator });
+  const exits = [];
+  const logs = [];
+  const go = (args = [], env = {}) =>
+    main(args, { P0_LAB_DIR: folder.dir, ...env }, {
+      exec: scripts.exec,
+      homeDirs: [folder.home],
+      client: async () => ({
+        identityFromSeed: () => lab.admin,
+        mintIdentity: ctx.mint,
+        call: lab.vta.call,
+        signIn: ({ identity }) => lab.vta.signIn(identity),
+        trySignIn: ({ identity }) => lab.vta.trySignIn(identity),
+        ed25519: { sign: () => new Uint8Array(64) },
+      }),
+      now: ctx.now,
+      sleep: lab.advance,
+      exit: (status) => exits.push(status),
+      log: (line) => logs.push(line),
+      // Never the real one: a test that reaches the mediator says so with its own.
+      mediatorClient: async () => {
+        throw new Error("this test has no mediator client");
+      },
+      spawn: () => {
+        throw new Error("this test starts no process");
+      },
+      ...io,
+    });
+  const runDir = () => {
+    const runs = join(folder.dir, "p0-exit");
+    const [only] = readdirSync(runs);
+    return join(runs, only);
+  };
+  return { ...folder, lab, scripts, exits, logs, go, runDir };
+}
+
+test("main: a run with no mediator writes its files, carries the note into the rows, and exits 3", async () => {
+  const r = realRun({}, { mediator: mediatorStatus(), record: null });
+  assert.equal(await r.go(), 3);
+  assert.deepEqual(r.exits, [3]);
+  const result = JSON.parse(readFileSync(join(r.runDir(), "result.json"), "utf8"));
+  assert.equal(result.exit, "INCOMPLETE");
+  assert.equal(result.exitStatus, 3);
+  assert.equal(result.cleanupLeftSomething, false);
+  assert.match(result.lab.mediatorNote, /holds no record of its mediator's DID/);
+  for (const id of ["chat", "mediator-refusals"]) assert.match(result.rows.find((row) => row.id === id).why, /holds no record of its mediator's DID/, id);
+  const md = readFileSync(join(r.runDir(), "rows.md"), "utf8");
+  assert.match(md, /mediator not used: the lab directory holds no record/);
+  assert.doesNotMatch(md.split("\n")[0], /cleanup left something/);
+  assert.deepEqual(JSON.parse(readFileSync(join(r.runDir(), "cleanup.json"), "utf8")).cleaned.left, []);
+  // Every judged VTA row passed against the in-memory lab.
+  for (const id of VTA_ROWS) assert.equal(result.rows.find((row) => row.id === id).status, PASS, id);
+});
+
+test("main: leftovers after the rows exit 4, and the headline says so", async () => {
+  const left = realRun({ contextDeleteRefused: true });
+  assert.equal(await left.go(), 4);
+  assert.deepEqual(left.exits, [4]);
+  const result = JSON.parse(readFileSync(join(left.runDir(), "result.json"), "utf8"));
+  assert.equal(result.exit, "INCOMPLETE");
+  assert.equal(result.exitStatus, 4);
+  assert.equal(result.cleanupLeftSomething, true);
+  assert.match(readFileSync(join(left.runDir(), "rows.md"), "utf8").split("\n")[0], /INCOMPLETE, and the cleanup left something on the lab/);
+  assert.ok(left.logs.some((line) => /^\nINCOMPLETE \(and the cleanup left something on the lab\)/.test(line)));
+  // A PASS with leftovers says it in its headline too.
+  const { rows } = await run();
+  assert.match(rowsMarkdown({ runId: "r", ranAt: "t", exit: PASS, cleanupLeftSomething: true, summary: summarize(rows).summary, rows, lab: { vta: {} } }).split("\n")[0], /: PASS, and the cleanup left something on the lab or could not run \(exit status 4/);
+  // --keep: nothing removed, and the exit is the rows' word.
+  const kept = realRun({ contextDeleteRefused: true });
+  assert.equal(await kept.go(["--keep"]), 3);
+  // A FAIL stays 1, whatever the cleanup left.
+  assert.equal(await realRun({ contextDeleteRefused: true, extendIgnored: true }).go(), 1);
+});
+
+test("main: the result files are written before the cleanup, and a cleanup that throws is caught", async () => {
+  let resultBeforeCleanup;
+  const throwing = realRun({}, {
+    io: {
+      clean: async () => {
+        resultBeforeCleanup = existsSync(join(throwing.runDir(), "result.json")) && existsSync(join(throwing.runDir(), "rows.md"));
+        throw new Error("the lab went away");
+      },
+    },
+  });
+  assert.equal(await throwing.go(), 4);
+  assert.equal(resultBeforeCleanup, true);
+  assert.deepEqual(JSON.parse(readFileSync(join(throwing.runDir(), "cleanup.json"), "utf8")).cleaned, { error: "the lab went away" });
+  assert.deepEqual(JSON.parse(readFileSync(join(throwing.runDir(), "result.json"), "utf8")).cleanup, { error: "the lab went away" });
+  // The control: a cleanup that removes everything.
+  const fine = realRun({}, { io: { clean: async () => ({ left: [] }) } });
+  assert.equal(await fine.go(), 3);
+});
+
+test("main: --out is checked before the lab is asked anything, and used when it is allowed", async () => {
+  const r = realRun();
+  await assert.rejects(r.go(["--out", join(r.home, "vti-stack", "p0")]), (e) => e instanceof Refusal && /--out .* live shared stack's directory/.test(e.message));
+  assert.equal(r.scripts.calls.length, 0);
+  assert.equal(existsSync(join(r.home, "vti-stack", "p0")), false);
+  // The control.
+  const out = join(r.root, "results");
+  assert.equal(await r.go(["--out", out]), 3);
+  assert.ok(existsSync(join(out, "result.json")));
+});
+
+test("main: --cleanup acts only on a file this tool wrote for this lab's VTA, and never on the administrator", async () => {
+  const r = realRun();
+  const file = join(r.root, "cleanup.json");
+  const write = (more) => writeFileSync(file, JSON.stringify({ tool: "p0-exit", vta: { vtaDid: VTA_DID }, labDir: r.dir, subjects: ["did:key:zOne"], contexts: [], devices: [], ...more }));
+  const before = r.lab.calls.length;
+  write({ vta: { vtaDid: "did:webvh:QmOther:localhost%3A9999" } });
+  await assert.rejects(r.go(["--cleanup", file]), /is for the VTA did:webvh:QmOther/);
+  write({ labDir: join(r.root, "another-lab") });
+  await assert.rejects(r.go(["--cleanup", file]), /was written for the lab in .*another-lab/);
+  assert.equal(r.scripts.calls.length, 2, "only the first refusal reached the status scripts");
+  write({ labDir: undefined });
+  await assert.rejects(r.go(["--cleanup", file]), /was written for the lab in undefined/);
+  write({ subjects: ["did:key:zOne", r.lab.admin.did] });
+  await assert.rejects(r.go(["--cleanup", file]), /names the lab VTA's administrator/);
+  // Nothing was removed by any of those.
+  assert.equal(r.lab.calls.slice(before).filter((c) => c.path === "acl/revoke/0.3").length, 0);
+  // The control: this lab's own file is acted on.
+  write();
+  assert.equal(await r.go(["--cleanup", file]), 0);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).cleaned.left, []);
+});
+
+test("main: the mediator's endpoints are checked before the chat row", async () => {
+  const at = (restEndpoint) =>
+    realRun({}, {
+      mediator: mediatorStatus(),
+      io: { mediatorClient: async () => ({ mediatorOf: async () => ({ restEndpoint, wsEndpoint: "ws://127.0.0.1:7061/ws" }) }), spawn: () => ({ status: 2, stderr: "stub" }), rung: mkdtempSync(join(tmpdir(), "p0-exit-rung-")) },
+    });
+  await assert.rejects(at("https://mediator.ic3.dev/mediator/v1").go(), /the lab mediator's restEndpoint is at mediator\.ic3\.dev: ic3\.dev is the VTA Farm/);
+  await assert.rejects(at("https://mediator.example.org/mediator/v1").go(), /restEndpoint is at mediator\.example\.org, which is not loopback/);
+  // The control: on loopback the run goes on (here the stub mediator cannot chat, so the run fails, and is not refused).
+  assert.equal(await at("http://127.0.0.1:7061/mediator/v1").go(), 1);
+});
+
+test("main: a stray word is a misuse, and a dry run checks --out and --cleanup and prints where it would write", async () => {
+  const r = realRun();
+  await assert.rejects(r.go(["cleanup.json"]), /unexpected argument: cleanup\.json/);
+  await assert.rejects(r.go(["--dry-run", "connect"]), /unexpected argument: connect/);
+  // A valued flag's value is not stray.
+  assert.equal(await r.go(["--dry-run", "--only", "connect"]), 0);
+  await assert.rejects(r.go(["--dry-run", "--out", join(r.home, "vti-stack", "x")]), /--out .* live shared stack's directory/);
+  r.logs.length = 0;
+  assert.equal(await r.go(["--dry-run", "--out", join(r.root, "elsewhere")]), 0);
+  assert.ok(r.logs.some((line) => line.includes(`under ${join(r.root, "elsewhere")},`)), r.logs.join("\n"));
+  const file = join(r.root, "cleanup.json");
+  writeFileSync(file, JSON.stringify({ tool: "p0-exit", vta: { vtaDid: VTA_DID }, labDir: join(r.root, "another-lab"), subjects: [], contexts: [] }));
+  await assert.rejects(r.go(["--dry-run", "--cleanup", file]), /was written for the lab in/);
+  writeFileSync(file, "not json");
+  await assert.rejects(r.go(["--dry-run", "--cleanup", file]), /cannot be read as JSON/);
+  writeFileSync(file, JSON.stringify({ tool: "p0-exit", vta: { vtaDid: VTA_DID }, labDir: r.dir, subjects: ["did:key:zOne"], contexts: [] }));
+  r.logs.length = 0;
+  assert.equal(await r.go(["--dry-run", "--cleanup", file]), 0);
+  assert.ok(r.logs.some((line) => /Would remove what .* lists: 1 entries and 0 memories/.test(line)));
+  // The status file names another VTA than the cleanup file: refused in the dry run too.
+  writeFileSync(join(r.dir, "vta", "status.json"), JSON.stringify(vtaStatus(r.dir, { vtaDid: "did:webvh:QmOther:localhost%3A9999" })));
+  await assert.rejects(r.go(["--dry-run", "--cleanup", file]), /is for the VTA/);
+  // A dry run starts nothing.
+  assert.equal(r.scripts.calls.length, 0);
+  assert.deepEqual(r.exits, []);
+});
+
+// ───────────────────────────────────────────────────────────────── lab/mediator.sh, with stubs on PATH
+
+/** A mediator that is `sleep`, a curl that answers `STUB_DID`, and a Redis that says PONG: nothing listens on any port. */
+function mediatorScript() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "p0-exit-sh-")));
+  const bin = join(root, "bin");
+  const src = join(root, "src");
+  const lab = join(root, "lab");
+  mkdirSync(bin);
+  mkdirSync(join(src, "target", "debug"), { recursive: true });
+  mkdirSync(join(lab, "mediator", "conf"), { recursive: true });
+  const script = (path, text) => writeFileSync(path, `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+  script(join(bin, "curl"), 'echo "$*" >> "$STUB_LOG"\ncase "$*" in *healthchecker*) exit 0 ;; *.well-known/did*) [ -n "$STUB_DID" ] || exit 22; printf \'{"data": "%s"}\' "$STUB_DID" ;; *) exit 7 ;; esac');
+  script(join(bin, "redis-cli"), 'case "$*" in *ping*) echo PONG ;; esac');
+  script(join(bin, "redis-server"), "exit 0");
+  script(join(src, "target", "debug", "mediator"), "exec sleep 30");
+  script(join(src, "target", "debug", "mediator-setup"), "echo 'setup must not run' >&2; exit 1");
+  const port = 17061;
+  writeFileSync(join(lab, "mediator", "recipe.toml"), `public_url = "http://127.0.0.1:${port}"\n`);
+  writeFileSync(join(lab, "mediator", "conf", "mediator.toml"), `mediator_did = "did://${MEDIATOR}"\n[security]\nglobal_acl_default = "ALLOW_ALL"\n`);
+  const log = join(root, "curl.log");
+  const sh = (args, did) =>
+    spawnSync(join(here, "..", "lab", "mediator.sh"), args, {
+      encoding: "utf8",
+      env: { PATH: `${bin}:${process.env.PATH}`, HOME: root, LAB_DIR: lab, MEDIATOR_SRC: src, LAB_MEDIATOR_PORT: String(port), LAB_REDIS_PORT: "16391", STUB_DID: did ?? "", STUB_LOG: log, http_proxy: "http://127.0.0.1:9", ALL_PROXY: "http://127.0.0.1:9" },
+    });
+  return { root, lab, log, sh };
+}
+
+const python311 = spawnSync("python3", ["-c", "import tomllib"]).status === 0;
+
+test("lab/mediator.sh status holds what answers on the port to the lab's configuration and its record", (t) => {
+  const m = mediatorScript();
+  // A running mediator, as `up` leaves one: its pid, its mode and its configuration report. Here it is `sleep`.
+  const dir = join(m.lab, "mediator");
+  const sleeper = spawn("sleep", ["30"], { stdio: "ignore" });
+  t.after(() => sleeper.kill());
+  writeFileSync(join(dir, "mediator.pid"), `${sleeper.pid}\n`);
+  writeFileSync(join(dir, "mode"), "open");
+  writeFileSync(join(dir, "config-open.json"), "{}");
+  // The control: the configuration's DID answers, with no record and with a record that agrees.
+  const status = (did) => m.sh(["status"], did);
+  assert.equal(status(MEDIATOR).status, 0, status(MEDIATOR).stderr);
+  assert.equal(JSON.parse(status(MEDIATOR).stdout).mediatorDid, MEDIATOR);
+  writeFileSync(join(dir, "did"), `${MEDIATOR}\n`);
+  assert.equal(status(MEDIATOR).status, 0);
+  // Another DID, or none: exit 1, not running.
+  for (const did of ["did:peer:2.Vz6MkAnotherStack", ""]) {
+    const other = status(did);
+    assert.equal(other.status, 1, did);
+    assert.deepEqual(JSON.parse(other.stdout), { running: false });
+  }
+  assert.match(status("did:peer:2.Vz6MkAnotherStack").stderr, /not this lab's mediator: its DID is not the one in .*conf\/mediator\.toml/);
+  // A record that differs from what answers.
+  writeFileSync(join(dir, "did"), "did:peer:2.Vz6MkAnotherStack\n");
+  assert.equal(status(MEDIATOR).status, 1);
+  assert.match(status(MEDIATOR).stderr, /not the one recorded/);
+  // A configuration that names another identity.
+  writeFileSync(join(dir, "did"), `${MEDIATOR}\n`);
+  writeFileSync(join(dir, "conf", "mediator.toml"), 'mediator_did = "did://did:peer:2.Vz6MkSomethingElse"\n');
+  assert.equal(status(MEDIATOR).status, 1);
+  // Every curl to loopback ignores the proxy variables.
+  const curls = readFileSync(m.log, "utf8").trim().split("\n");
+  assert.ok(curls.length >= 8);
+  for (const line of curls) assert.match(line, /^--noproxy \* /, line);
+});
+
+test("lab/mediator.sh up records the configuration's DID only when what answers has it", { skip: !python311 && "python3 3.11 or later (tomllib) is not here" }, (t) => {
+  const m = mediatorScript();
+  t.after(() => m.sh(["down"]));
+  const record = join(m.lab, "mediator", "did");
+  // Something else answers on the port: up stops its own and writes no record.
+  const other = m.sh(["up", "open"], "did:peer:2.Vz6MkAnotherStack");
+  assert.equal(other.status, 1, other.stderr);
+  assert.match(other.stderr, /not the mediator this lab started/);
+  assert.equal(existsSync(record), false);
+  // The control: this lab's mediator answers, the record is the configuration's identity, and status reports it.
+  const up = m.sh(["up", "open"], MEDIATOR);
+  assert.equal(up.status, 0, up.stderr);
+  assert.equal(readFileSync(record, "utf8").trim(), MEDIATOR);
+  assert.equal(JSON.parse(up.stdout).mediatorDid, MEDIATOR);
+  for (const line of readFileSync(m.log, "utf8").trim().split("\n")) assert.match(line, /^--noproxy \* /, line);
 });

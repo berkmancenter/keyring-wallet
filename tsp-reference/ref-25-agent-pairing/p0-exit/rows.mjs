@@ -22,12 +22,40 @@ export const wireTime = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 
 /** Codes that say the task failed or the request was wrong. They are errors, never a refusal of the caller. */
 const NOT_A_REFUSAL = new Set(["taskFailed", "malformedRequest", "unsupportedType", "internalError"]);
 
+/** The type every Trust Task error document carries, whatever its version (the rung's vta.mjs, ERROR_TYPE_PREFIX). */
+export const ERROR_TYPE_PREFIX = "https://trusttasks.org/spec/trust-task-error/";
+/** Whether an answer was a Trust Task error document, and not just any JSON with a `code` (a gateway's, a proxy's). */
+const isErrorDocument = (answer) => typeof answer?.type === "string" && answer.type.startsWith(ERROR_TYPE_PREFIX);
+
 /**
- * Whether an answer is a refusal: a Trust Task error with a code, on a 4xx status. A 5xx, an error with no code, a
- * failed task and no answer at all are errors. A row that needs a refusal does not pass on an error.
+ * Whether an answer is a refusal: a Trust Task error document with a code, on a 4xx status. A 5xx, an error with no
+ * code, a document of another type, a failed task and no answer at all are errors. A row that needs a refusal does
+ * not pass on an error.
  */
 export const isRefusal = (answer) =>
-  Boolean(answer) && answer.ok === false && typeof answer.code === "string" && answer.code !== "" && !NOT_A_REFUSAL.has(answer.code) && Number.isInteger(answer.status) && answer.status >= 400 && answer.status < 500;
+  Boolean(answer) && answer.ok === false && isErrorDocument(answer) && typeof answer.code === "string" && answer.code !== "" && !NOT_A_REFUSAL.has(answer.code) && Number.isInteger(answer.status) && answer.status >= 400 && answer.status < 500;
+
+/**
+ * Statuses and codes that say something other than "this agent has no access": the session is over, the thing is not
+ * there, the request timed out, or the caller is rate limited (a VTA limits sign-ins per address). A row that asks
+ * for the refusal of an agent whose access is gone never passes on one of these.
+ */
+export const NOT_ABOUT_ACCESS_STATUSES = [401, 404, 408, 429];
+const NOT_ABOUT_ACCESS_CODE = /(^|:)(rateLimited|tooManyRequests|notFound|sessionExpired|tokenExpired|timeout|requestTimeout)$/;
+
+/** A refusal of the agent's access: a refusal, and none of the statuses or codes above. For a row with no recorded code. */
+export const refusedAccess = (answer) => isRefusal(answer) && !NOT_ABOUT_ACCESS_STATUSES.includes(answer.status) && !NOT_ABOUT_ACCESS_CODE.test(answer.code);
+
+/**
+ * The codes the rung recorded for the reads of a session whose entry a revoke removed (fixtures/vta-cases-*.json,
+ * `l-revoke-after-1-swap` and `-2-swaps`): `purposeNotGranted` on the reads, `permissionDenied` on that session's whoami.
+ */
+export const REVOKED_READ_CODES = ["purposeNotGranted", "permissionDenied"];
+/** The code the rung recorded for a sign-in a VTA refused (`l-disable`). Its revoke cases kept no code for the sign-in. */
+export const SIGN_IN_REFUSED_CODE = "permissionDenied";
+
+/** What each condition with no recorded code accepts, as the evidence says it. */
+export const ACCESS_REFUSAL_WORDS = `a refusal that is not ${NOT_ABOUT_ACCESS_STATUSES.join(", ")}, a rate limit, a timeout, "not found" or an ended session`;
 
 /** A refusal with one of these codes. A code is matched whole, or after its task (`vta/memory/get:contextForbidden`). */
 export const refusedWith = (answer, ...codes) => isRefusal(answer) && codes.some((wanted) => answer.code === wanted || answer.code.endsWith(`:${wanted}`));
@@ -37,7 +65,7 @@ export const refusedWith = (answer, ...codes) => isRefusal(answer) && codes.some
  * answers `taskFailed` and names `device/register:noPendingEnrolment` in its message).
  */
 export const enrolmentRefused = (answer) =>
-  refusedWith(answer, "permissionDenied") || (answer?.ok === false && answer.code === "taskFailed" && answer.status >= 400 && answer.status < 500 && /device\/register:noPendingEnrolment/.test(answer.message ?? ""));
+  refusedWith(answer, "permissionDenied") || (answer?.ok === false && isErrorDocument(answer) && answer.code === "taskFailed" && answer.status >= 400 && answer.status < 500 && /device\/register:noPendingEnrolment/.test(answer.message ?? ""));
 
 /** An answer as a word for the evidence: `ok`, the refusal's code, or what went wrong, said as an error. */
 export const code = (answer) => {
@@ -48,8 +76,11 @@ export const code = (answer) => {
   return `no answer${answer?.error || answer?.message ? `: ${String(answer.error ?? answer.message).slice(0, 80)}` : ""}`;
 };
 
-/** A sign-in refused: the VTA answered a refusal. A sign-in that got no answer is not one. */
-export const signInRefused = (result) => isRefusal(result);
+/**
+ * A sign-in refused: the VTA answered the refusal it recorded for a refused sign-in, or a refusal of access. A sign-in
+ * that got no answer, or was rate limited or timed out, is not one.
+ */
+export const signInRefused = (result) => refusedAccess(result) || (refusedWith(result, SIGN_IN_REFUSED_CODE) && result.status !== 408 && result.status !== 429);
 /** A sign-in as a word for the evidence. */
 export const signInWord = (result) => (result?.ok ? "ok" : isRefusal(result) ? `refused: ${result.code}` : code(result));
 
@@ -161,6 +192,7 @@ export const NOT_COVERED = [
  *              text, thid?) -> { status, code, id }, receive(id, fromDid, ms) -> { got, thid, text }, close()
  *   mediatorCases() -> { mode, cases, recorded, source } or { error }
  *   created(kind, value) records something BEFORE it is made, for the cleanup file
+ *   mediatorNote why there is no mediator (no record of its DID, say), carried into the two mediator rows' reason
  *   now(), sleep(ms), uniq(), runId, expirySeconds, only (ids), say(line)
  */
 export async function runRows(ctx) {
@@ -327,7 +359,7 @@ export async function runRows(ctx) {
 
   // ── chat ────────────────────────────────────────────────────────────────────────────────────────────────────
   await attempt("chat", async () => {
-    if (!ctx.chat) return blocked("chat", "no lab mediator is running");
+    if (!ctx.chat) return blocked("chat", ctx.mediatorNote ?? "no lab mediator is running");
     const ownerKey = ctx.mint();
     const agentKey = agent?.identity ?? ctx.mint();
     ctx.created("mediatorAccount", ownerKey.did);
@@ -360,7 +392,7 @@ export async function runRows(ctx) {
 
   // ── mediator-refusals ───────────────────────────────────────────────────────────────────────────────────────
   await attempt("mediator-refusals", async () => {
-    if (!ctx.mediatorCases) return blocked("mediator-refusals", "no lab mediator is running");
+    if (!ctx.mediatorCases) return blocked("mediator-refusals", ctx.mediatorNote ?? "no lab mediator is running");
     const ran = await ctx.mediatorCases();
     if (ran.error) return put("mediator-refusals", FAIL, { error: ran.error }, "the rung's mediator cases did not run");
     const ids = [...new Set([...Object.keys(ran.recorded ?? {}), ...Object.keys(ran.cases ?? {})])];
@@ -462,6 +494,12 @@ export async function runRows(ctx) {
       aNewEnrolment: code(after.register),
       signInAgain: signInWord(signInAgain),
       signInWithTheStaleKey: signInWord(signInWithTheStaleKey),
+      refusalsAccepted: {
+        revokingTheStaleKey: "subjectNotPresent",
+        theAgentsNextReads: REVOKED_READ_CODES.join(" or "),
+        aNewEnrolment: "permissionDenied, or taskFailed naming device/register:noPendingEnrolment",
+        signIns: `${SIGN_IN_REFUSED_CODE}, or ${ACCESS_REFUSAL_WORDS}`,
+      },
     };
     if (revoke.ok) openSession = { session, endsAt: session.session?.expiresAt ?? null };
     const ok =
@@ -479,8 +517,9 @@ export async function runRows(ctx) {
       !deviceStillListed &&
       !entryStillListed &&
       // The plan's words: the agent's memory reads at its next request, a new sign-in, and a new enrolment.
-      isRefusal(after.get) &&
-      isRefusal(after.list) &&
+      // The codes the rung recorded for these reads after a revoke: a rate limit, a 404 or an ended session is not one.
+      refusedWith(after.get, ...REVOKED_READ_CODES) &&
+      refusedWith(after.list, ...REVOKED_READ_CODES) &&
       enrolmentRefused(after.register) &&
       signInRefused(signInAgain) &&
       signInRefused(signInWithTheStaleKey);
@@ -539,10 +578,17 @@ export async function runRows(ctx) {
       checkedAt,
       memoryAfterExpiry: { get: code(after.get), put: code(after.put) },
       thatSessionEndsAt: session.session?.expiresAt ?? null,
+      // The rung recorded no code for an expired entry's memory call, so the condition is a refusal of access.
+      refusalsAccepted: ACCESS_REFUSAL_WORDS,
       // An expired entry is still listed (measured 2026-11-29 on vta 0.87.2), so "listed" never means "live".
       entryStillListedWithItsPastExpiry: Boolean(shown) && shown.expiresAt === expiresAt,
     };
-    const ok = before.put.ok && before.get.ok && isRefusal(after.get) && isRefusal(after.put);
+    const ok = before.put.ok && before.get.ok && refusedAccess(after.get) && refusedAccess(after.put);
+    // A session that had itself ended before the check: a refusal then may be the session's, not the expiry's.
+    const endsAt = Date.parse(evidence.thatSessionEndsAt ?? "");
+    if (ok && Number.isFinite(endsAt) && endsAt <= Date.parse(checkedAt)) {
+      return put("expiry", NOT_COUNTED, evidence, `the session the agent opened ended (${evidence.thatSessionEndsAt}) before the check (${checkedAt}), so its refusal may be the session's and not the expiry's: run again with a shorter --expiry-seconds`);
+    }
     return put("expiry", ok ? PASS : FAIL, evidence, ok ? undefined : "§7.28: a temporary agent past its expiry is refused at its next memory call");
   });
 
@@ -564,7 +610,10 @@ export function summarize(rows) {
   const count = (status) => rows.filter((row) => row.status === status).length;
   const summary = { rows: rows.length, pass: count(PASS), fail: count(FAIL), notRun: count(NOT_RUN), notCounted: count(NOT_COUNTED), measured: count(MEASURED) };
   const complete = rows.length === ROWS.length && ROWS.every((row) => rows.some((r) => r.id === row.id));
-  const judged = rows.length - summary.measured;
-  const exit = summary.fail > 0 ? FAIL : summary.pass === judged && complete ? PASS : "INCOMPLETE";
+  // Which rows are judged is the row's own `measured` flag, never its status: a judged row that says MEASURED has not passed.
+  const recorded = (row) => Boolean(ROWS.find((meta) => meta.id === row.id)?.measured);
+  const judgedPassed = rows.filter((row) => !recorded(row)).every((row) => row.status === PASS);
+  const recordedRan = rows.filter(recorded).every((row) => row.status === MEASURED);
+  const exit = summary.fail > 0 ? FAIL : complete && judgedPassed && recordedRan ? PASS : "INCOMPLETE";
   return { summary, exit };
 }

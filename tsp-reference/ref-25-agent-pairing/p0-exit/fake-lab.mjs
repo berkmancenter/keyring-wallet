@@ -7,8 +7,12 @@ import { readFileSync } from "node:fs";
 const clone = (value) => JSON.parse(JSON.stringify(value));
 /** An entry as a VTA returns one: its members in the VTA's own order (here, by name), not the order it was sent in. */
 const stored = (value) => (Array.isArray(value) ? value.map(stored) : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, stored(value[key])])) : value);
-/** A refusal as a Trust Task error: a code on a 4xx status. */
-const refuse = (code, status = 422, message = code) => ({ ok: false, status, code, message });
+/** The type a Trust Task error document carries (the version is only an example). */
+export const ERROR_TYPE = "https://trusttasks.org/spec/trust-task-error/0.6";
+/** A refusal as a Trust Task error: an error document with a code, on a 4xx status. */
+const refuse = (code, status = 422, message = code) => ({ ok: false, status, type: ERROR_TYPE, code, message });
+/** An answer a fault names: `{ status, code }`, a Trust Task error document unless `typed` is false (a gateway's JSON). */
+const answerOf = ({ status, code, typed = true }) => ({ ok: false, status, ...(typed ? { type: ERROR_TYPE } : {}), code, message: code });
 const denied = () => refuse("permissionDenied", 403);
 /** An error that is not a refusal: the server failed. */
 const broken = () => ({ ok: false, status: 500, message: "internal error" });
@@ -30,13 +34,15 @@ export function fakeLab(faults = {}) {
   const expired = (entry) => Boolean(entry?.expiresAt) && Date.parse(entry.expiresAt) <= clock;
   const mayReach = (entry, contextId) => entry.act?.scope === "all" || (entry.act?.contexts ?? []).includes(contextId);
   const anyRevoked = () => revoked.size > 0;
+  let swaps = 0;
+  const secondSwapped = new Set(); // subjects the second key swap (or a later one) moved to
 
   const mint = () => {
     counter += 1;
     return { did: `did:key:zParty${counter}`, authVm: `did:key:zParty${counter}#k`, kid: `did:key:zParty${counter}#x` };
   };
   const admin = { did: adminDid };
-  const session = (identity) => ({ identity, token: `token-${identity.did}-${(counter += 1)}`, session: { issuedAt: wire(clock), expiresAt: wire(clock + 900e3) } });
+  const session = (identity) => ({ identity, token: `token-${identity.did}-${(counter += 1)}`, session: { issuedAt: wire(clock), expiresAt: wire(clock + (faults.sessionSeconds ?? 900) * 1000) } });
 
   const signIn = (identity) => {
     const refused = () => Object.assign(new Error("auth/authenticate refused: 403 permissionDenied"), { answer: denied() });
@@ -47,6 +53,7 @@ export function fakeLab(faults = {}) {
     const wasSwappedOut = swappedOut.has(identity.did);
     if ((faults.signInAfterRevokeAccepted && wasRevoked) || (faults.signInWithASwappedOutKeyAccepted && wasSwappedOut)) return session(identity);
     // A VTA that does not answer the sign-in at all: an error, and not a refusal.
+    if (faults.signInsAfterRevokeAnswer && (wasRevoked || wasSwappedOut)) throw Object.assign(new Error("auth/authenticate refused"), { answer: answerOf(faults.signInsAfterRevokeAnswer) });
     if ((faults.signInAfterRevokeGetsNoAnswer && (wasRevoked || wasSwappedOut)) || (faults.signInAfterExpiryGetsNoAnswer && expired(entry))) throw new Error("fetch failed");
     if (!entry || disabled.has(identity.did)) throw refused();
     if (expired(entry) && !faults.expiryNotEnforcedAtSignIn) throw refused();
@@ -56,7 +63,7 @@ export function fakeLab(faults = {}) {
     try {
       return { ok: true, session: signIn(identity) };
     } catch (error) {
-      return { ok: false, status: error.answer?.status, code: error.answer?.code, error: String(error.message) };
+      return { ok: false, status: error.answer?.status, type: error.answer?.type, code: error.answer?.code, error: String(error.message) };
     }
   };
 
@@ -72,6 +79,7 @@ export function fakeLab(faults = {}) {
       // The entry is gone and the session is still open.
       if (faults.errorsAfterRevoke) return broken();
       if (reads) {
+        if (faults.readsAfterRevokeAnswer) return answerOf(faults.readsAfterRevokeAnswer);
         if (faults.openSessionReadsServedAfterRevoke || (faults.openSessionGetServedAfterRevoke && verb === "get") || (faults.openSessionListServedAfterRevoke && verb === "list")) return undefined;
         return refuse(`${route}:purposeNotGranted`);
       }
@@ -79,9 +87,13 @@ export function fakeLab(faults = {}) {
     }
     if (expired(entry)) {
       if (faults.errorsAfterExpiry) return broken();
+      if (faults.memoryAfterExpiryAnswers) return answerOf(faults.memoryAfterExpiryAnswers);
       const served = faults.openSessionServedAfterExpiry || (faults.openSessionReadServedAfterExpiry && reads) || (faults.openSessionWriteServedAfterExpiry && !reads);
       if (!served) return denied();
     }
+    // Refused from the start, so nothing after can be the expiry's or the revoke's doing.
+    if (faults.shortLivedRefusedFromTheStart && / short$/.test(entry.label ?? "")) return denied();
+    if (faults.readsRefusedAfterTheSecondSwap && secondSwapped.has(who)) return refuse(`${route}:purposeNotGranted`);
     if (!mayReach(entry, payload.contextId)) {
       if ((faults.outsideAllowed ?? []).includes(verb)) return undefined;
       // Refused, and for a reason that is not the memory being outside the set.
@@ -143,14 +155,20 @@ export function fakeLab(faults = {}) {
         const no = adminOnly();
         if (no) return no;
         if (faults.listsFail || (faults.listsFailAfterRevoke && anyRevoked())) return broken();
-        return ok({ entries: [...entries.values()].map(stored) });
+        // `listedExpiresAt`: an expiry the list still shows after `acl/show` stopped showing it (a fault).
+        const listed = (entry) => {
+          const { listedExpiresAt, ...rest } = entry;
+          return stored(listedExpiresAt ? { ...rest, expiresAt: listedExpiresAt } : rest);
+        };
+        return ok({ entries: [...entries.values()].map(listed) });
       }
       case "acl/show/0.3": {
         const no = adminOnly();
         if (no) return no;
         const entry = entries.get(payload.subject);
         if (!entry) return refuse("acl/show:subjectNotPresent");
-        const shown = stored(entry);
+        const { listedExpiresAt, ...plain } = entry;
+        const shown = stored(plain);
         if (faults.showDiffersFromList) shown.label = `${shown.label} (shown)`;
         return ok({ entry: shown });
       }
@@ -162,6 +180,7 @@ export function fakeLab(faults = {}) {
         if ("expiresAt" in payload) {
           if (payload.expiresAt === null) {
             if (faults.clearRefused) return refuse("acl/update:malformedRequest", 400);
+            if (faults.listKeepsTheClearedExpiry) entry.listedExpiresAt = entry.expiresAt;
             if (!faults.nullDoesNotClear) delete entry.expiresAt;
             if (faults.clearRenamesTheEntry) entry.label = "renamed by the clear";
           } else {
@@ -177,6 +196,7 @@ export function fakeLab(faults = {}) {
         if (no) return no;
         if (!entries.has(payload.subject)) {
           if (faults.revokeOfAStaleKeyAnswersOk) return ok({});
+          if (faults.staleRevokeAnswers) return answerOf(faults.staleRevokeAnswers);
           // Not a refusal: the server failed.
           return faults.revokeOfAStaleKeyFails ? broken() : refuse("acl/revoke:subjectNotPresent");
         }
@@ -193,6 +213,8 @@ export function fakeLab(faults = {}) {
         if (!payload.linkProof) return refuse("taskFailed", 422, "acl:link_proof_required");
         entries.delete(who);
         swappedOut.add(who);
+        swaps += 1;
+        if (swaps >= 2) secondSwapped.add(payload.newSubject);
         const moved = { ...entry, subject: payload.newSubject };
         if (faults.swapDropsTheExpiry) delete moved.expiresAt;
         entries.set(payload.newSubject, moved);

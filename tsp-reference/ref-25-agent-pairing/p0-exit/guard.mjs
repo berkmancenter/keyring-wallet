@@ -76,17 +76,19 @@ export function labDir(env, { homes: homeDirs = homes(), realpath = realpathSync
   if (env.LAB_ALLOW_LIVE_DOMAINS) {
     throw new Refusal("LAB_ALLOW_LIVE_DOMAINS is the live shared stack's override, and this run never goes there. Unset it.");
   }
-  const given = env.LAB_STACK_DIR;
+  const given = env.P0_LAB_DIR;
   if (!given) {
-    throw new Refusal("LAB_STACK_DIR is not set. Set it to the ref-25 lab's directory (what lab/vta.sh calls LAB_DIR). There is no default: ~/vti-stack is the live shared stack's.");
+    // The phone walk's LAB_STACK_DIR is another directory (the lab community's stack), so it is never taken for this one.
+    const walk = env.LAB_STACK_DIR ? " LAB_STACK_DIR is set, and is not read here: in the phone walk it names the lab community's stack, not the ref-25 lab." : "";
+    throw new Refusal(`P0_LAB_DIR is not set. Set it to the ref-25 lab's directory (what lab/vta.sh calls LAB_DIR). There is no default: ~/vti-stack is the live shared stack's.${walk}`);
   }
-  if (!isAbsolute(given)) throw new Refusal(`LAB_STACK_DIR must be an absolute path, not '${given}'.`);
+  if (!isAbsolute(given)) throw new Refusal(`P0_LAB_DIR must be an absolute path, not '${given}'.`);
   let dir;
   try {
     dir = realpath(given);
     if (!stat(dir).isDirectory()) throw new Error("not a directory");
   } catch {
-    throw new Refusal(`LAB_STACK_DIR names no directory: ${given}`);
+    throw new Refusal(`P0_LAB_DIR names no directory: ${given}`);
   }
   for (const home of homeDirs) {
     let live = join(home, "vti-stack");
@@ -97,15 +99,15 @@ export function labDir(env, { homes: homeDirs = homes(), realpath = realpathSync
     }
     const is = (a, b) => a === b || sameFile(a, b, stat);
     if (is(dir, live)) {
-      throw new Refusal(`LAB_STACK_DIR resolves to ${live}, the live shared stack's directory. Name the lab's own directory.`);
+      throw new Refusal(`P0_LAB_DIR resolves to ${live}, the live shared stack's directory. Name the lab's own directory.`);
     }
     // A folder that holds the live directory (the home folder, the root) holds the live stack.
     if (withAncestors(dirname(live)).some((above) => is(dir, above))) {
-      throw new Refusal(`LAB_STACK_DIR (${dir}) contains the live shared stack's directory (${live}). Name the lab's own directory.`);
+      throw new Refusal(`P0_LAB_DIR (${dir}) contains the live shared stack's directory (${live}). Name the lab's own directory.`);
     }
     // Inside the live directory, one folder is a lab; anything else there is the live stack's own.
     if (withAncestors(dirname(dir)).some((above) => is(above, live)) && !is(dir, join(live, LAB_INSIDE_LIVE))) {
-      throw new Refusal(`LAB_STACK_DIR (${dir}) is inside the live shared stack's directory (${live}). The one lab there is ${join(live, LAB_INSIDE_LIVE)}.`);
+      throw new Refusal(`P0_LAB_DIR (${dir}) is inside the live shared stack's directory (${live}). The one lab there is ${join(live, LAB_INSIDE_LIVE)}.`);
     }
   }
   return dir;
@@ -124,10 +126,18 @@ export function noForeignMediator(env) {
   }
 }
 
-/** The environment a lab script or the rung's `run.mjs` is started with: the caller's, for this lab directory, and never with a mediator of the caller's naming. */
+/**
+ * What a lab script (`lab/vta.sh status`, `lab/mediator.sh status`) or the rung's `run.mjs` reads from its environment,
+ * and so all it is given, besides LAB_DIR. Built from this list, never copied from the caller's: no proxy variable, no
+ * NODE_OPTIONS, no MEDIATOR_DID or MEDIATOR_MODE reaches it.
+ */
+export const CHILD_ENV = ["PATH", "HOME", "TMPDIR", "LAB_VTA_PORT", "LAB_MEDIATOR_PORT", "LAB_REDIS_PORT", "MEDIATOR_SRC"];
+
+/** The environment a lab script or the rung's `run.mjs` is started with: the names above, and this lab directory. */
 export function labEnv(env, dir) {
-  const out = { ...env, LAB_DIR: dir };
-  for (const name of FOREIGN_MEDIATOR) delete out[name];
+  const out = {};
+  for (const name of CHILD_ENV) if (typeof env[name] === "string") out[name] = env[name];
+  out.LAB_DIR = dir;
   return out;
 }
 

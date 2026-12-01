@@ -16,8 +16,10 @@
 # Environment: MEDIATOR_SRC (the clone), LAB_DIR (state and keys, default ~/vti-stack/agent-connect-lab),
 # LAB_MEDIATOR_PORT (7061), LAB_REDIS_PORT (6391).
 #
-# `up` writes the DID of the mediator it started to LAB_DIR/mediator/did, and `status` refuses when what answers on the
-# port has another: a port does not tell this lab's mediator from another stack's on the same machine.
+# A port does not tell this lab's mediator from another stack's on the same machine, so each is held to the identity
+# in this lab's own generated configuration (`mediator_did` in LAB_DIR/mediator/conf/mediator.toml): `up` checks that
+# what answers on the port has it before it writes it to LAB_DIR/mediator/did, and `status` refuses when what answers
+# has another. Every curl here is to loopback and ignores any proxy variable (--noproxy '*').
 #
 # A DECLARED FIXTURE DEVIATION, for a lab VTA only (`LAB_VTA_MEDIATOR_DID` in lab/vta.sh): upstream's mediator
 # resolves DIDs with HostPolicy::PublicOnly, so it refuses to authenticate a VTA whose did:webvh is on localhost (403).
@@ -50,6 +52,14 @@ base=http://127.0.0.1:$port/mediator/v1
 
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 running() { [ -f "$dir/mediator.pid" ] && kill -0 "$(cat "$dir/mediator.pid")" 2>/dev/null; }
+# The identity in the configuration this lab generated, without mediator-setup's did:// prefix (or ${VAR:...} wrapper).
+configured_did() {
+  [ -f "$dir/conf/mediator.toml" ] || return 0
+  sed -n 's/^[[:space:]]*mediator_did[[:space:]]*=[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "$dir/conf/mediator.toml" | head -n 1 |
+    sed -e 's/^\${[A-Za-z_][A-Za-z_0-9]*:\(.*\)}$/\1/' -e 's|^did://||'
+}
+# The DID of whatever answers as a mediator on the port, or nothing.
+answering_did() { curl --noproxy '*' -fs -m 3 "$base/.well-known/did" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"])' 2>/dev/null; }
 
 stop_mediator() {
   if running; then
@@ -143,16 +153,23 @@ PY
     RUST_LOG=${RUST_LOG:-info} nohup "$bin" -c "conf/mediator-$mode.toml" > mediator.log 2>&1 < /dev/null &
     echo $! > "$dir/mediator.pid"
   )
-  i=0; until curl -fs -m 2 "$base/healthchecker" >/dev/null 2>&1; do
+  i=0; until curl --noproxy '*' -fs -m 2 "$base/healthchecker" >/dev/null 2>&1; do
     i=$((i + 1)); running || { echo "the mediator exited; see $dir/mediator.log" >&2; exit 1; }
     [ $i -lt 100 ] || { echo "the mediator did not answer on $base" >&2; exit 1; }; sleep 0.2
   done
   printf '%s' "$mode" > "$dir/mode"
-  # What this lab's mediator is, written down by the script that started it. `status` and the P0 run (p0-exit/) hold
-  # whatever answers on the port to it, so another stack's mediator on the same machine is never taken for this one.
+  # What this lab's mediator is: the identity in its own configuration, written down once what answers on the port has
+  # it. `status` and the P0 run (p0-exit/) hold whatever answers to it, so another stack's mediator is never this one.
+  configured=$(configured_did)
+  [ -n "$configured" ] || { stop_mediator; echo "the lab's configuration ($dir/conf/mediator.toml) names no mediator_did" >&2; exit 1; }
   sleep 0.5; running || { echo "the mediator exited; see $dir/mediator.log" >&2; exit 1; }
-  curl -fs -m 3 "$base/.well-known/did" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"])' > "$dir/did"
-  [ -s "$dir/did" ] || { echo "the mediator gave no DID on $base" >&2; exit 1; }
+  answered=$(answering_did) || answered=
+  if [ "$answered" != "$configured" ]; then
+    stop_mediator
+    echo "what answers on $base is not the mediator this lab started: its DID is not the one in $dir/conf/mediator.toml. Is another stack's mediator on port $port?" >&2
+    exit 1
+  fi
+  printf '%s\n' "$configured" > "$dir/did"
   chmod 600 "$dir/did"
   exec "$0" status
   ;;
@@ -165,9 +182,13 @@ down)
 status)
   running || { echo '{"running": false}'; exit 1; }
   mode=$(cat "$dir/mode")
-  did=$(curl -fs -m 3 "$base/.well-known/did" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"])' 2>/dev/null) || did=
+  did=$(answering_did) || did=
   if [ -z "$did" ]; then
     echo "nothing on $base answers as a mediator. Is LAB_MEDIATOR_PORT the port this lab's was started on?" >&2
+    echo '{"running": false}'; exit 1
+  fi
+  if [ "$did" != "$(configured_did)" ]; then
+    echo "what answers on $base is not this lab's mediator: its DID is not the one in $dir/conf/mediator.toml. Is LAB_MEDIATOR_PORT the port it was started on?" >&2
     echo '{"running": false}'; exit 1
   fi
   if [ -f "$dir/did" ] && [ "$did" != "$(cat "$dir/did")" ]; then

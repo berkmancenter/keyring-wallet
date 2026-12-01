@@ -27,29 +27,47 @@ attended run on a physical phone (plan §8.4).
 5. `MEDIATOR_DID` and `MEDIATOR_MODE` are not set. The rung's own `run.mjs` takes them in place of the lab's status,
    so this run refuses them.
 
-The mediator must have been started by this version of `lab/mediator.sh`: `up` writes the mediator's DID to
-`<lab dir>/mediator/did`, and the run holds whatever answers on the port to it. A mediator started earlier has no such
-record, and the two mediator rows are then NOT RUN.
+The lab scripts and the rung's `run.mjs` are started with an environment built from a list, not with yours: `PATH`,
+`HOME`, `TMPDIR`, the three `LAB_*_PORT`, `MEDIATOR_SRC`, and `LAB_DIR` set to the lab directory. No proxy variable,
+`NODE_OPTIONS`, `MEDIATOR_DID` or `MEDIATOR_MODE` reaches them, and every `curl` in `lab/` is to loopback with
+`--noproxy '*'`.
+
+The mediator must have been started by this version of `lab/mediator.sh`. Its identity is the `mediator_did` in the
+configuration the lab generated (`<lab dir>/mediator/conf/mediator.toml`). `up` checks that what answers on the port
+has that DID before it writes it to `<lab dir>/mediator/did`, and stops its mediator if not; `status` and the run hold
+whatever answers to it. A mediator started earlier has no record, and the two mediator rows are then NOT RUN, with the
+reason in their row (`result.json` and `rows.md`), not only on the terminal.
+
+**The lab directory is `P0_LAB_DIR`**, and it must be ref-25's `~/vti-stack/agent-connect-lab` itself, or a folder
+outside `~/vti-stack`. A folder inside `agent-connect-lab` is refused. It is not the phone walk's `LAB_STACK_DIR`,
+which names the lab community's stack directory and is not read here. For a lab the phone walk started, the ref-25 lab
+is `<LAB_HOME>/state/ref25` on its own ports:
+
+```sh
+P0_LAB_DIR=<LAB_HOME>/state/ref25 LAB_VTA_PORT=8171 LAB_MEDIATOR_PORT=7071 LAB_REDIS_PORT=6393 \
+  MEDIATOR_SRC=<LAB_HOME>/mediator-src node p0-exit/run.mjs --dry-run
+```
 
 ## Run
 
 From `tsp-reference/ref-25-agent-pairing`:
 
 ```sh
-LAB_STACK_DIR=<lab dir> node p0-exit/run.mjs --dry-run     # the checks and each row's plan; contacts nothing, writes nothing
-LAB_STACK_DIR=<lab dir> node p0-exit/run.mjs               # every row, then it removes what it made
+P0_LAB_DIR=<lab dir> node p0-exit/run.mjs --dry-run     # the checks and each row's plan; contacts nothing, writes nothing
+P0_LAB_DIR=<lab dir> node p0-exit/run.mjs               # every row, then it removes what it made
 ```
 
 | Option | What it does |
 |---|---|
-| `--dry-run` | Runs the lab checks and prints each row's plan. Contacts nothing and writes nothing |
+| `--dry-run` | Runs the lab checks, checks `--out` and the `--cleanup` file, and prints each row's plan and where the files would go. Contacts nothing and writes nothing |
 | `--only connect,revoke` | Runs the rows named. The result is then INCOMPLETE, even when they all pass |
 | `--keep` | Leaves what the run made on the lab; `cleanup.json` lists it |
-| `--cleanup <cleanup.json>` | Removes what that run made. Refuses a file this tool did not write, and one written for another VTA |
+| `--cleanup <cleanup.json>` | Removes what that run made. Refuses a file this tool did not write, one written for another lab directory or another VTA, and one that names the administrator as a subject |
 | `--expiry-seconds <n>` | How long the short-lived agent of the `expiry` row lives (default 30, from 5 to 600) |
-| `--out <dir>` | Where the three files go (default `<lab dir>/p0-exit/<run id>/`). Refused inside the live stack's directory |
+| `--out <dir>` | Where the three files go (default `<lab dir>/p0-exit/<run id>/`). Refused inside the live stack's directory, before the lab is asked anything |
 
-A flag that takes a value and is given none is a misuse (exit 2), never read as absent.
+A flag that takes a value and is given none is a misuse (exit 2), never read as absent. So is a word that is neither a
+flag nor a flag's value: `run.mjs cleanup.json` is refused, not a full run.
 
 A full run takes about a minute: the `expiry` row waits its agent out, and the mediator row runs the rung's 21
 mediator cases.
@@ -68,15 +86,20 @@ mediator cases.
 | `keep-connected` | `acl/update` with `expiresAt: null` removes the expiry, and the agent still reaches its memory. If it is not removed, the row fails and names the plan's fallback | §7.28 |
 | `revoke` | After a second key swap: revoking the stale key is refused, revoking the key the device names removes the entry and the device, and the agent's next memory reads, a new sign-in and a new enrolment are refused | §7.12; §3.9; the Overview's P0 row |
 | `revoke-open-session` | **Recorded, not judged.** The answers to whoami, a write, a delete and a listing on the session the agent opened before the revoke. The plan lists that session's writes as under measurement, so this row never counts toward the exit | the Overview's P0 row |
-| `expiry` | A short-lived agent, past its expiry, is refused at its next memory call: a read and a write, on the session it opened before | §7.28 |
+| `expiry` | A short-lived agent, past its expiry, is refused at its next memory call: a read and a write, on the session it opened before. If that session had itself ended before the check, the row is NOT COUNTED: the refusal may be the session's | §7.28 |
 | `expiry-sign-in` | **Recorded, not judged.** A new sign-in by that agent after its expiry. Step 7.28's words are about the memory call, so this row never counts toward the exit | §7.28 |
 
-**What counts as refused.** A refusal is a Trust Task error with a code, on a 4xx status. A 5xx, an error with no
-code, a failed task and no answer at all are errors, and a row that needs a refusal does not pass on one. The evidence
-tells them apart: a refusal is written as its code, an error as `error: http 500`, and silence as `no answer`. Where
-the rung recorded the code, the row names it (`contextForbidden`, `purposeNotGranted`, `subjectNotPresent`). Each
-refusal is of a request that was accepted a moment earlier in the same row. A list that does not answer fails the row;
-it is never read as an empty list.
+**What counts as refused.** A refusal is a Trust Task error document (its type is `trust-task-error/<version>`) with a
+code, on a 4xx status. A 5xx, an error with no code, any other JSON that carries a `code` (a gateway's 404, say), a
+failed task and no answer at all are errors, and a row that needs a refusal does not pass on one. The evidence tells
+them apart: a refusal is written as its code, an error as `error: http 500`, and silence as `no answer`. Where the rung
+recorded the code, the row names it: `contextForbidden`, `purposeNotGranted`, `subjectNotPresent`, and for the agent's
+reads after a revoke `purposeNotGranted` or `permissionDenied` (`l-revoke-after-1-swap` and `-2-swaps`). Where it
+recorded none (a sign-in after a revoke, a memory call after an expiry), the row takes a refusal that is not 401, 404,
+408 or 429, a rate limit, a timeout, "not found" or an ended session; a sign-in may also be refused `permissionDenied`,
+the code the rung recorded for a refused sign-in (`l-disable`). Each row's evidence says what it accepted
+(`refusalsAccepted`). Each refusal is of a request that was accepted a moment earlier in the same row. A list that
+does not answer fails the row; it is never read as an empty list.
 
 ## Reading the result
 
@@ -99,7 +122,7 @@ The run's one word is **PASS** only when every judged row passed and every row r
 | 1 | FAIL |
 | 3 | INCOMPLETE |
 | 2 | Refused, or misused: nothing was contacted |
-| 4 | No row failed, and the cleanup left something on the lab or could not run |
+| 4 | No row failed, and the cleanup left something on the lab or could not run. The word is still the rows' (even PASS), and the headline of `rows.md`, `result.json` (`cleanupLeftSomething`, `exitStatus`) and the terminal say the cleanup left something |
 
 Three files are written under `<lab dir>/p0-exit/<run id>/`:
 
@@ -116,8 +139,8 @@ its result.
 
 `guard.mjs` holds the checks, and nothing is contacted before they pass.
 
-- `LAB_STACK_DIR` is required and has no default. It is the ref-25 lab's directory, the one `lab/vta.sh` calls
-  `LAB_DIR`.
+- `P0_LAB_DIR` is required and has no default. It is the ref-25 lab's directory, the one `lab/vta.sh` calls
+  `LAB_DIR`. The phone walk's `LAB_STACK_DIR` is never read for it.
 - It is refused when it is the live shared stack's directory (`~/vti-stack`), a link to it, or a folder that holds it.
   Inside the live directory one folder is a lab, ref-25's own `agent-connect-lab`; any other folder there is refused,
   a folder inside the lab included.
@@ -125,15 +148,16 @@ its result.
   ignores letter case is still the live directory. It is looked for under `HOME` and under the account's own home
   folder, so a changed `HOME` hides nothing.
 - `LAB_ALLOW_LIVE_DOMAINS` is refused, whatever it is set to.
-- `MEDIATOR_DID` and `MEDIATOR_MODE` are refused, and no lab script or child process is started with them.
+- `MEDIATOR_DID` and `MEDIATOR_MODE` are refused, and no lab script or child process is started with them: each gets
+  an environment built from a list (see "Before you run").
 - Every address a call would reach (the VTA's, and the mediator's three endpoints) must be on loopback. A lab on its
   own tunnel lists each exact host name in `LAB_TUNNEL_HOSTS`, comma-separated. A bare address that is not loopback
   is refused even when listed.
 - `keyring-vti-*`, `keyring-signin-*`, `ic3.dev` and `firstperson.dev` are refused whatever is listed: as a call
   address and as the host of the VTA's DID, with or without a trailing dot, and with the prefix on any label.
 - The VTA's status must name a DID, and the administrator's seed must be inside the lab directory.
-- The mediator that answers on the port must be the one this lab started: its DID is compared with the one
-  `lab/mediator.sh up` wrote in the lab directory.
+- The mediator that answers on the port must be the one this lab started: its DID is compared with the identity in
+  the lab's own generated configuration, and with the record `lab/mediator.sh up` wrote from it.
 
 ## What it makes, and what it leaves
 
@@ -156,8 +180,9 @@ writes the rung's usual `out/report-<configuration>.json`.
 
 The phone walk (`e2e/lab-agent-connect`) starts the lab from pinned binaries, boots its own emulator, pairs through
 the real app and walks the screens. This run reads the same lab's status files and proves the protocol rows with no
-phone. The two share a lab directory and no code, and either can run without the other. A P0 exit needs both: this
-run's PASS, and the walk's rows.
+phone. The two share the ref-25 lab and no code, and either can run without the other. A P0 exit needs both: this
+run's PASS, and the walk's rows. For a lab the walk started, point `P0_LAB_DIR` at its ref-25 lab and set its ports
+(see "Before you run"): the walk's own `LAB_STACK_DIR` is another directory.
 
 ## Tests
 
@@ -169,5 +194,10 @@ run's PASS, and the walk's rows.
   each way a lab could misbehave fails the row meant to catch it and no other. The in-memory lab is a model for the
   tests and says nothing about any real VTA;
 - the cleanup: what it removes, what it reports as left, and a list that does not answer;
+- the run itself (`main`, `readLab`), against the in-memory lab, with its process starts, clock and exit injected: the
+  environment each status script gets, the lab's address, DID and seed, the mediator's identity and record, `--out`,
+  `--cleanup`, the order of the result files and the cleanup, and the exit status for leftovers;
+- `lab/mediator.sh up` and `status`, with a stub `curl`, `redis-cli` and mediator on `PATH`: the DID is recorded from
+  the lab's configuration only when what answers has it, and every `curl` ignores the proxy variables;
 - the command line with no lab: its refusals, and a dry run under a preload that throws on any request, socket or
   child process.

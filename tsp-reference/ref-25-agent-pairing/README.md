@@ -41,7 +41,7 @@ node scripts/openvtc/setup-external.mjs                  # once, at the reposito
 
 cd tsp-reference/ref-25-agent-pairing
 npm install
-npm test                                # 234 offline tests: packing, forward, refusal reading, the links, a VTA's answers, document proofs, recording under names, the recordings, the notification checks, track C's HCP interfaces, and the P0 lab run's guard and rows
+npm test                                # 266 offline tests: packing, forward, refusal reading, the links, a VTA's answers, document proofs, recording under names, the recordings, the notification checks, track C's HCP interfaces, and the P0 lab run's guard, rows and command line
 lab/mediator.sh up mailbox              # or: open, deny
 npm start                               # every case for that mode, against the recorded result
 lab/mediator.sh down
@@ -237,8 +237,8 @@ connected", revoke after a key swap, and expiry. It runs against a lab that is a
 row with its evidence, and writes a result file the run companion cites.
 
 ```sh
-LAB_STACK_DIR=<the lab's directory> node p0-exit/run.mjs --dry-run
-LAB_STACK_DIR=<the lab's directory> node p0-exit/run.mjs
+P0_LAB_DIR=<the lab's directory> node p0-exit/run.mjs --dry-run
+P0_LAB_DIR=<the lab's directory> node p0-exit/run.mjs
 ```
 
 It plays the owner with the lab VTA's administrator key, so a PASS proves what the VTA and the mediator do and not the
