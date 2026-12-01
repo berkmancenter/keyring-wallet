@@ -86,6 +86,5 @@ export const NO_ROOM_FORMS: Readonly<Record<string, string>> = {
  * is a decision someone made, with its source beside it.
  */
 export const SETTLED_ELSEWHERE: Readonly<Record<string, string>> = {
-  ActingAs: '§7.7',
   OthersReply: '§3.13',
 }
