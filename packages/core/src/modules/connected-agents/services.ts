@@ -131,7 +131,24 @@ export type ConnectedAgentsServicesWithCredentials = ConnectedAgentsServices & {
 const VAULT_CREDENTIALS_GET_02 = 'https://trusttasks.org/spec/vault/credentials/get/0.2'
 
 /** The personas this phone holds (`VtiIdentityStore.listPersonas`); `contextId` is the VTA context its keys are in. */
-export type PersonaSource = () => Promise<{ did: string; vtaDid?: string; label?: string; contextId?: string }[]>
+export type PersonaSource = () => Promise<
+  { did: string; vtaDid?: string; label?: string; contextId?: string; vtaKeyIds?: { signing?: string } }[]
+>
+
+/**
+ * The persona's signing key as its VTA names it: the record's `vtaKeyIds.signing`, the keyId the mint answer (or the DID
+ * list) gave and the phone borrows the key by. That is the id a room add lists on the agent's entry and the VDC is signed
+ * with: VTI 3a1abb27 matches a listed key scope against the VTA's keyId exactly, so a `<did>#key-0` assumed here would
+ * leave the agent unable to present (`rooms/keys/present`: "signing key … not in the caller's allowed keys"). A persona
+ * with no record, or a record with no signing keyId, throws: nothing is listed or signed under a guessed key.
+ */
+export function personaKeyIdFrom(personas: PersonaSource): (personaDid: string) => Promise<string> {
+  return async (personaDid) => {
+    const keyId = (await personas()).find((p) => p.did === personaDid)?.vtaKeyIds?.signing
+    if (!keyId) throw new Error(`no VTA signing keyId recorded for persona ${personaDid}`)
+    return keyId
+  }
+}
 
 /**
  * The phone's administrator signer for `deviceEnrol` (`identify` for `authentication`, the grant for `assertionMethod`,
@@ -260,6 +277,8 @@ export function connectedAgentsServices(
     session
   )
   const agentNameOf = verifiedAgentNameOf(agent)
+  // Every grant, re-issue and room add names the persona's key by its VTA keyId, read from the persona record.
+  const signingKeyIdOf = personaKeyIdFrom(personas)
   const connections = new AgentConnectionStore(agent)
   // The pairings a Connect screen is driving in this session, by the key each entry was made for.
   const livePairings = new Set<string>()
@@ -271,6 +290,7 @@ export function connectedAgentsServices(
     access,
     connections,
     vdcSign,
+    signingKeyIdOf,
     revokeEntry: revokeEntryPort(revokeVta),
     pairings,
     // The rooms' persona contexts are allowed on the entry: Restore never narrows them away (fb-P1c).
@@ -303,6 +323,7 @@ export function connectedAgentsServices(
     access,
     connections,
     vdcSign,
+    signingKeyIdOf,
     intents: roomIntents,
     control: bound,
     communitySetting,
@@ -357,7 +378,15 @@ export function connectedAgentsServices(
   // Step 7.28's "Keep it connected" (fb-4): offered now that `KEEP_CONNECTED_MEASURED` is true (measured at 0.87.2). Its intent
   // is written under `keyring/keep-connected` before the update is sent, and the reconcile settles any it left.
   const keepIntents = new KeepConnectedIntentStore(agent)
-  const keepPorts: KeepConnectedPorts = { clock, access, task: ownTask, vdcSign, connections, intents: keepIntents }
+  const keepPorts: KeepConnectedPorts = {
+    clock,
+    access,
+    task: ownTask,
+    vdcSign,
+    signingKeyIdOf,
+    connections,
+    intents: keepIntents,
+  }
   const actions: AgentActionsPort = {
     widen: (agentId, memoryId) => agentActions.widen(agentId, memoryId),
     narrow: (agentId, memoryId) => agentActions.narrow(agentId, memoryId),
@@ -498,7 +527,7 @@ export function connectedAgentsServices(
     // lines go through the control bound now; one it hands over is resent by the next run's `resendPending`.
     if (isAgentRoomsEnabled()) await step(() => reconcileGivenCredentials(credentialReconcilePorts(control)))
     await step(async () => {
-      const { reissued } = await reissueDueGrants({ clock, vdcSign, connections }, records, lastReads)
+      const { reissued } = await reissueDueGrants({ clock, vdcSign, signingKeyIdOf, connections }, records, lastReads)
       // A re-issued grant is sent to its agent (control.ts: "after each re-issue"), so fb-P1c's `vdc` repair ends with
       // the agent holding the grant that names room-present. Without the chat's control it waits in the record, and
       // the next connect's send carries it.
@@ -603,6 +632,7 @@ export function connectedAgentsServices(
         vtaDid,
         access,
         vdcSign,
+        signingKeyIdOf,
         verify: (answer, did) => verifyDocumentProof(agent, answer, did, { proofPurpose: 'assertionMethod' }),
         administrator: administratorSigner(agent, session),
         connections,

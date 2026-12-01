@@ -77,7 +77,20 @@ export interface ConnectionRecords {
   findByKey(did: string): Promise<AgentConnection | undefined>
 }
 
-/** A persona's signing key, as minting and the DID list give it (`vdc.ts`, step 0.1(f)). */
+/**
+ * The persona's signing key as its VTA names it (the `keyId` that `keys/sign-document` signs with and that an ACL
+ * entry's listed key scope must name exactly, VTI 3a1abb27 `KeyScope::allows`). It is the persona record's
+ * `vtaKeyIds.signing`, which the mint answer (`signingKeyId`) or the DID list gave (`services.ts` reads it). It may be
+ * a promise: the record is read from the persona store.
+ */
+export type SigningKeyIdOf = (personaDid: string) => string | Promise<string>
+
+/**
+ * The fallback for a port given no {@link SigningKeyIdOf}: the first method a VTA-minted did:webvh persona's document
+ * names. It is NOT the VTA's keyId in general (a did:key persona's is a derivation path such as `m/26'/2'/2'/1'`, a
+ * rotated or adopted persona's another method), so the app never relies on it: `connectedAgentsServices` always passes
+ * the persona record's keyId.
+ */
 export const personaSigningKeyId = (personaDid: string): string => `${personaDid}#key-0`
 
 export type DriverPorts = {
@@ -93,7 +106,8 @@ export type DriverPorts = {
   connections: ConnectionRecords
   lockoutStore: LockoutStore
   spent: SpentRequestStore
-  signingKeyIdOf?: (personaDid: string) => string
+  /** The persona's VTA keyId ({@link SigningKeyIdOf}); {@link personaSigningKeyId} when absent. */
+  signingKeyIdOf?: SigningKeyIdOf
   /** Create the agent's own context for a connect with no memory (`memories.ts`'s `createAgentContext`). */
   createAgentContext?: PairingDeps['createAgentContext']
   /** Remove that context when the VTA refuses the pairing's grant (`vta/contexts/delete` without `force`). */
@@ -596,7 +610,6 @@ export class AgentConnectDriver {
   /** Issue and store the VDC grant (step 7.3, §3.4); `active` only once it is stored (#1060 finding 19). */
   private async issueGrant(record: AgentConnection): Promise<PersistOutcome> {
     const { clock, vdcSign, connections } = this.ports
-    const keyId = (this.ports.signingKeyIdOf ?? personaSigningKeyId)(record.ownerPersonaDid)
     // The point of no return, decided before anything is signed: from here the owner's Remove changes nothing for this
     // pairing. If the owner ended it first (a claim that outlived its ten minutes, then Remove), nothing is signed and
     // the record becomes "Not finished". A decision that could not be made (the fact not written) signs nothing
@@ -616,6 +629,7 @@ export class AgentConnectDriver {
       return { state: 'notFinished', subject: record.id }
     }
     try {
+      const keyId = await (this.ports.signingKeyIdOf ?? personaSigningKeyId)(record.ownerPersonaDid)
       const unsigned = buildVdcGrant({
         personaDid: record.ownerPersonaDid,
         agentDid: record.agentDid,

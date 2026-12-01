@@ -16,11 +16,13 @@ import { MEMORY_LIST_TASK } from '../memories'
 import { NOT_FINISHED_AFTER_MS } from '../pairing'
 import { pairingIdOf } from '../pairingFacts'
 import { revokeAgentConnection, type RevokeVta } from '../revoke'
+import { addAgentToRoom } from '../rooms/addToRoom'
 import { KeyedRoomAddIntentStore, ROOM_ADD_RECORD_TYPE } from '../rooms/roomIntent'
 import {
   PAIRING_LOG_PREFIX,
   administratorSigner,
   connectedAgentsServices,
+  personaKeyIdFrom,
   revokeEntryPort,
   vtaPorts,
   type VtaSession,
@@ -68,7 +70,12 @@ jest.mock('../vdcReissue', () => {
 })
 jest.mock('../rooms/addToRoom', () => {
   const actual = jest.requireActual('../rooms/addToRoom')
-  return { ...actual, settleRoomAdds: mockStep('settleRoomAdds', actual.settleRoomAdds) }
+  return {
+    ...actual,
+    settleRoomAdds: mockStep('settleRoomAdds', actual.settleRoomAdds),
+    // Recorded, not counted as a reconcile step: the ports the room add is given are read back below.
+    addAgentToRoom: jest.fn(actual.addAgentToRoom),
+  }
 })
 jest.mock('../../trust-tasks/documentProof', () => ({
   signDocumentProof: jest.fn(async (_agent: unknown, doc: Record<string, unknown>, did: string, opts: unknown) => ({
@@ -468,6 +475,51 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
     // control: bound, the add runs (and refuses an unknown agent itself).
     services.bindControl!({ sendRoomOffer: jest.fn(), sendVdcGrant: jest.fn() } as never)
     expect(await services.rooms!.add(input)).toEqual({ ok: false, code: 'noRecord' })
+  })
+
+  // The lab run (#1328): VTI 3a1abb27 matches a listed key scope against the VTA's keyId exactly, so a room add that
+  // listed `<persona>#key-0` left the agent unable to present. The key is the persona record's VTA keyId.
+  describe("the persona's signing key, named by the VTA's keyId from the persona record", () => {
+    const PERSONA = 'did:key:z6MkPersona'
+    const KEY_ID = "m/26'/2'/2'/1'"
+    const personas = async () => [{ did: PERSONA, contextId: 'ctx-p', vtaKeyIds: { signing: KEY_ID } }]
+
+    it("personaKeyIdFrom answers the record's keyId, and throws for a persona with none rather than guess", async () => {
+      const keyIdOf = personaKeyIdFrom(async () => [
+        ...(await personas()),
+        { did: 'did:webvh:nokey', contextId: 'ctx-n' },
+      ])
+      expect(await keyIdOf(PERSONA)).toBe(KEY_ID)
+      await expect(keyIdOf('did:webvh:nokey')).rejects.toThrow(/no VTA signing keyId/)
+      await expect(keyIdOf('did:webvh:unknown')).rejects.toThrow(/no VTA signing keyId/)
+    })
+
+    it("the pairing's driver is given it (the key a rotated entry may list, and the grant's signer)", async () => {
+      // control: building the driver without `signingKeyIdOf` (the `#key-0` fallback) makes this fail.
+      const { session } = fakeSession('did:peer:2.admin')
+      const create = jest.spyOn(AgentConnectDriver, 'create')
+      try {
+        await connectedAgentsServices(agent(), VTA, session, personas).driver(() => undefined)
+        expect(await create.mock.calls[0][0].signingKeyIdOf?.(PERSONA)).toBe(KEY_ID)
+      } finally {
+        create.mockRestore()
+      }
+    })
+
+    it('the room add is given it: the key it lists on the entry', async () => {
+      // control: building the room ports without `signingKeyIdOf` (the `#key-0` fallback) makes this fail.
+      const { session } = fakeSession('did:peer:2.admin')
+      const services = connectedAgentsServices(agent(), VTA, session, personas)
+      services.bindControl!({ sendRoomOffer: jest.fn(), sendVdcGrant: jest.fn() } as never)
+      const add = addAgentToRoom as jest.MockedFunction<typeof addAgentToRoom>
+      add.mockClear()
+      await services.rooms!.add({
+        agentId: 'did:key:z6MkNobody',
+        room: { roomId: 'r', tier: 'open' as const, host: 'did:web:h', communityDid: 'did:web:c' },
+        actingAs: PERSONA,
+      })
+      expect(await add.mock.calls[0][0].signingKeyIdOf?.(PERSONA)).toBe(KEY_ID)
+    })
   })
 
   it("reads the persona's context from the persona store, and every room's setting as not stated (ruling 7)", async () => {
