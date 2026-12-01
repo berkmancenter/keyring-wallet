@@ -199,7 +199,8 @@ def signed(sender, recipient, type_, payload, doc_id, issued=ISSUED, keys=None, 
         "issuer": dids[sender],
         "recipient": dids[recipient],
         "issuedAt": issued,
-        "payload": {"version": "1.0", **payload},
+        # The payload's version is the type's own: "1.1" for room-offer/1.1, "1.0" for the rest.
+        "payload": {"version": type_.rsplit("/", 1)[1], **payload},
     }
     vm = dids[sender] + "#" + dids[sender][len("did:key:"):]
     config = {
@@ -240,6 +241,16 @@ VALID = [
     ("acceptance credential", TO_KEYRING, "keyring/agent/vdc-acceptance/1.0",
      {"vdc": {"note": "the acceptance VC signed by the agent's key goes here; its own rules are vdc.ts's"}}),
     ("heartbeat", TO_KEYRING, "keyring/agent/heartbeat/1.0", {"at": "2026-11-20T11:59:00Z"}),
+    # room-offer 1.1 (WO-67, A1): an optional roomName, the room's name as the room shows it to its members. Appended
+    # after the 1.0 cases, so their ids, and so every document above, stay as they were. The 1.0 offer above is kept: a
+    # receiver still reads it.
+    ("room offer 1.1, with the room's name", TO_AGENT, "keyring/agent/room-offer/1.1",
+     {"roomId": "did:webvh:QmRoom:rooms.example", "hostDid": "did:webvh:QmHost:community.example",
+      "tier": "attributed", "handleToMention": "notes-helper-qvi7", "contexts": ["keyring-memory-abcde12345"],
+      "roomName": "Book club"}),
+    ("room offer 1.1, the room's name unknown: no roomName key", TO_AGENT, "keyring/agent/room-offer/1.1",
+     {"roomId": "did:webvh:QmRoom:rooms.example", "hostDid": "did:webvh:QmHost:community.example",
+      "tier": "attributed", "handleToMention": "notes-helper-qvi7", "contexts": ["keyring-memory-abcde12345"]}),
 ]
 
 
@@ -302,6 +313,11 @@ def main():
             "recipient": "refuse a recipient other than the receiver's own chat identity",
             "state": "for keyring/agent/settings and keyring/agent/room-offer, refuse one not newer than the last "
                      "of its type applied",
+            "roomName": "keyring/agent/room-offer/1.1 adds an optional roomName, the room's name as the room shows "
+                        "it to its members: omitted when the sender does not know it, never an empty string. A "
+                        "roomName is a name by mention-report.json's names rule, sent exactly as the room shows it; "
+                        "a name that is not is omitted, never altered. A 1.0 offer is the same without it, and the "
+                        "state rule above covers both minors as one type",
         },
         "dids": DIDS,
         "valid": valid,
