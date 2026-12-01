@@ -586,8 +586,16 @@ export class AgentConnectDriver {
     const keyId = (this.ports.signingKeyIdOf ?? personaSigningKeyId)(record.ownerPersonaDid)
     // The point of no return, decided before anything is signed: from here the owner's Remove changes nothing for this
     // pairing. If the owner ended it first (a claim that outlived its ten minutes, then Remove), nothing is signed and
-    // the record becomes "Not finished".
-    if (!(await mayBecomeActive(this.ports.pairings, record.pairingId))) {
+    // the record becomes "Not finished". A decision that could not be made (the fact not written) signs nothing
+    // either: the record stays `pairing`, and the next reconcile asks again.
+    let may: boolean
+    try {
+      may = await mayBecomeActive(this.ports.pairings, record.pairingId)
+    } catch {
+      return { state: 'pairing', reason: 'vdc' }
+    }
+    if (!may) {
+      // Only a record still `pairing`: whatever another writer made of it meanwhile is kept.
       await connections.update(record.id, (r) =>
         r.state === 'pairing' ? { ...r, state: 'notFinished', lastReconciledAt: iso(clock()) } : r
       )
@@ -623,15 +631,26 @@ export class AgentConnectDriver {
   /**
    * Records still `pairing` (their grant was not issued): issue it now, or, ten minutes after the pairing, mark them
    * "Not finished" (§3.10). Asked where the VDC policy is asked: app start, opening the list or the details (§3.4).
+   *
+   * **A pairing that ended that way is ended at every reconcile until that is written.** The rule makes two writes:
+   * the record "Not finished", then the pairing's fact `ended`, which is what offers Remove for the row. The second
+   * can fail, or the app can stop between the two. So every reconcile also visits the records the first write
+   * leaves ({@link neverBecameActive}) and decides their pairing ended again. The answer says how many could not be
+   * decided this time.
    */
-  public async reconcilePairing(): Promise<void> {
+  public async reconcilePairing(): Promise<{ endsNotWritten: number }> {
     await this.takeUpWaiting()
     const now = this.ports.clock()
     const records = await this.ports.connections.list()
     // Facts a day old go, never one whose pairing still has a row or a record.
     const inUse = new Set(records.map(pairingIdOfRecord).filter((id): id is string => id !== undefined))
     await this.ports.pairings?.prune(now, inUse).catch(() => undefined)
+    let endsNotWritten = 0
     for (const record of records) {
+      if (neverBecameActive(record, now)) {
+        if (!(await this.endNeverActive(record))) endsNotWritten += 1
+        continue
+      }
       if (record.state !== 'pairing' || record.vdcGrant) continue
       const outcome = await this.issueGrant(record)
       if (outcome.state === 'active') continue
@@ -640,10 +659,42 @@ export class AgentConnectDriver {
           r.state === 'pairing' && !r.vdcGrant ? { ...r, state: 'notFinished', lastReconciledAt: iso(now) } : r
         )
         // The record is "Not finished" now and no step makes it active: its pairing is ended, so that Remove is
-        // offered for the row. Only after the write, and only if it is what the record says.
-        if (written?.state === 'notFinished')
-          await recordNeverBecameActive(this.ports.pairings, pairingIdOfRecord(written)).catch(() => undefined)
+        // offered for the row. Only after the write, and only for the record this pass decided for: one that reads
+        // "Not finished" for the same pairing. A record another pairing put under that key meanwhile is not this
+        // rule's to end.
+        if (written && neverBecameActive(written, now) && pairingIdOfRecord(written) === pairingIdOfRecord(record)) {
+          if (!(await this.endNeverActive(written))) endsNotWritten += 1
+        }
       }
     }
+    return { endsNotWritten }
   }
+
+  /** Decide a pairing ended whose record {@link neverBecameActive}. False when the fact could not be written. */
+  private async endNeverActive(record: AgentConnection): Promise<boolean> {
+    const pairings = this.ports.pairings
+    const pairingId = pairingIdOfRecord(record)
+    if (!pairings || !pairingId) return true
+    try {
+      // Already ended (the usual case for a row the owner has not removed yet): nothing is written.
+      if ((await pairings.get(pairingId)) !== 'ended') await recordNeverBecameActive(pairings, pairingId)
+      return true
+    } catch {
+      return false
+    }
+  }
+}
+
+/**
+ * A record the ten-minute rule left: "Not finished", with no grant, past its ten minutes, and not a waiting row (it
+ * keeps no pairing to take up). No step makes such a record active, so its pairing can be decided ended whatever
+ * its fact says, and is, at every reconcile, until the fact says so.
+ */
+function neverBecameActive(record: AgentConnection, now: number): boolean {
+  return (
+    record.state === 'notFinished' &&
+    !record.vdcGrant &&
+    record.pairingInFlight === undefined &&
+    now - Date.parse(record.createdAt) >= NOT_FINISHED_AFTER_MS
+  )
 }

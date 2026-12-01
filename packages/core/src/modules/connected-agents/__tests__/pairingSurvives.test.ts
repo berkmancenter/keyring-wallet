@@ -118,6 +118,8 @@ class Facts implements PairingFacts {
   public beforeDecide?: (pairingId: string) => Promise<void>
   /** The next decision fails, once. */
   public failNextDecide = false
+  /** A decision fails when this answers true for what is kept and what would be kept: a write that does not land. */
+  public failWhen?: (current: PairingFact | undefined, next: PairingFact) => boolean
   private last: Promise<unknown> = Promise.resolve()
   public constructor(private readonly clock: () => number) {}
   public async get(pairingId: string) {
@@ -133,6 +135,7 @@ class Facts implements PairingFacts {
       }
       const current = this.kept.get(pairingId)
       const fact = next(current?.fact)
+      if (this.failWhen?.(current?.fact, fact)) throw new Error('the fact could not be written')
       if (fact !== current?.fact) this.kept.set(pairingId, { fact, at: current?.at ?? this.clock() })
       return fact
     })
@@ -636,7 +639,7 @@ describe('one write that fails does not stop the ones after it', () => {
     p.vta.swap()
     p.vta.register()
     p.connections.failNextUpsert = true
-    await expect(p.reconcile()).resolves.toBeUndefined()
+    await expect(p.reconcile()).resolves.toEqual({ endsNotWritten: 0 })
     expect([...p.connections.records.keys()]).toEqual([K_T])
     await p.reconcile()
     expect([...p.connections.records.keys()]).toEqual([K_A])
@@ -1256,8 +1259,9 @@ describe('the owner ended the pairing: no check of the entry, wherever it is, co
      * The agent's record is written and its grant is not signed yet; the row under the first key was not dropped (the
      * app stopped there). `minutes` after the grant, the next reconcile is about to sign.
      */
-    const aboutToSign = async (minutes: number) => {
+    const aboutToSign = async (minutes: number, prepare?: (p: ReturnType<typeof phone>) => void) => {
       const p = phone()
+      prepare?.(p)
       const d = await p.screenToWaiting()
       p.vta.swap()
       p.vta.register()
@@ -1378,6 +1382,187 @@ describe('the owner ended the pairing: no check of the entry, wherever it is, co
       expect([...p.connections.records.values()].filter((r) => r.state === 'active')).toEqual([])
     })
 
+    describe('the ten-minute rule makes two writes, and the second does not land', () => {
+      /** The record is "Not finished" and its pairing still reads `connected`: the fact's write failed `times` over. */
+      const secondWriteLost = async (times: number) => {
+        const p = await aboutToSign(1)
+        p.signing.fails = true
+        await p.reconcile()
+        expect(p.pairings.kept.get(ID)?.fact).toBe('connected')
+        p.clock.now += NOT_FINISHED_AFTER_MS
+        let left = times
+        p.pairings.failWhen = (current, next) => current !== 'ended' && next === 'ended' && left-- > 0
+        return p
+      }
+
+      it('the row reads "Not finished" with Remove not offered; the next reconcile ends the pairing, and the pass removes entry and row', async () => {
+        const p = await secondWriteLost(1)
+        expect(await p.reconcile()).toEqual({ endsNotWritten: 1 })
+        expect(row(p, K_A)?.state).toBe('notFinished')
+        expect(p.pairings.kept.get(ID)?.fact).toBe('connected')
+        expect(await actionsOf(p).remove(K_A)).toEqual({ ok: false, code: 'notOffered' })
+        expect(p.vta.entries.map((e) => e.entry.subject)).toContain(K_A)
+
+        expect(await p.reconcile()).toEqual({ endsNotWritten: 0 })
+        expect(p.pairings.kept.get(ID)?.fact).toBe('ended')
+        expect(await actionsOf(p).sweepNotFinished()).toContain(K_A)
+        expect(row(p, K_A)).toBeUndefined()
+        expect(p.vta.entries.map((e) => e.entry.subject)).not.toContain(K_A)
+      })
+
+      it('it is asked again at every reconcile for as long as it fails: five hours and a day on, then it lands', async () => {
+        const p = await secondWriteLost(3)
+        expect(await p.reconcile()).toEqual({ endsNotWritten: 1 })
+        p.clock.now += 5 * 60 * 60_000
+        expect(await p.reconcile()).toEqual({ endsNotWritten: 1 })
+        p.clock.now += 20 * 60 * 60_000
+        expect(await p.reconcile()).toEqual({ endsNotWritten: 1 })
+        // The fact is not dropped meanwhile: its record is still there.
+        expect(p.pairings.kept.get(ID)?.fact).toBe('connected')
+        expect(await p.reconcile()).toEqual({ endsNotWritten: 0 })
+        expect(p.pairings.kept.get(ID)?.fact).toBe('ended')
+        expect(await actionsOf(p).remove(K_A)).toEqual({ ok: true })
+      })
+
+      it('the app stops between the two writes: the reconcile at the next start ends the pairing', async () => {
+        const p = await secondWriteLost(1)
+        // The stop: the fact is not written, and nothing after it runs.
+        const lost = p.pairings.failWhen
+        let stopped = false
+        p.pairings.failWhen = (current, next) => (stopped = lost?.(current, next) === true)
+        p.connections.onCall = async () => {
+          if (stopped) throw new Error('the app stopped here')
+        }
+        await p.reconcile().catch(() => undefined)
+        p.connections.onCall = undefined
+        expect(stopped).toBe(true)
+        expect([row(p, K_A)?.state, p.pairings.kept.get(ID)?.fact]).toEqual(['notFinished', 'connected'])
+        p.live.clear()
+        expect(await p.reconcile()).toEqual({ endsNotWritten: 0 })
+        expect(p.pairings.kept.get(ID)?.fact).toBe('ended')
+        expect(await actionsOf(p).remove(K_A)).toEqual({ ok: true })
+      })
+
+      it('a fact that cannot be written does not stop the reconcile: the records after it are still visited', async () => {
+        const p = await secondWriteLost(1)
+        // A second agent, recorded after the first, as old, and without its grant either.
+        const other = 'did:key:z6MkOtherAgentWaitingForItsGrant'
+        p.connections.records.set(other, {
+          ...(row(p, K_A) as AgentConnection),
+          id: other,
+          agentDid: other,
+          pairingId: undefined,
+        })
+        expect(await p.reconcile()).toEqual({ endsNotWritten: 1 })
+        expect([row(p, K_A)?.state, row(p, other)?.state]).toEqual(['notFinished', 'notFinished'])
+      })
+
+      it('CONTROL: a row still waiting for its agent, and a record younger than ten minutes, are not ended by it', async () => {
+        const p = await aboutToSign(1)
+        p.signing.fails = true
+        await p.reconcile()
+        // Nine minutes on: the record is "Not finished" by another writer's hand, with no grant, and young.
+        p.connections.records.set(K_A, { ...(row(p, K_A) as AgentConnection), state: 'notFinished' })
+        p.clock.now += 9 * 60_000
+        expect(await p.reconcile()).toEqual({ endsNotWritten: 0 })
+        expect(p.pairings.kept.get(ID)?.fact).toBe('connected')
+        // Past its ten minutes, but keeping a pairing to take up: a waiting row is Remove's and the take-up's.
+        p.clock.now += 2 * 60_000
+        p.connections.records.set(K_A, {
+          ...(row(p, K_A) as AgentConnection),
+          pairingInFlight: { phase: 'ended' },
+        })
+        await p.reconcile()
+        expect(p.pairings.kept.get(ID)?.fact).toBe('connected')
+        // And one that has its grant.
+        p.connections.records.set(K_A, {
+          ...(row(p, K_A) as AgentConnection),
+          pairingInFlight: undefined,
+          vdcGrant: { signed: 'once' },
+        })
+        await p.reconcile()
+        expect(p.pairings.kept.get(ID)?.fact).toBe('connected')
+        // CONTROL of the control: with none of the three, it is.
+        p.connections.records.set(K_A, { ...(row(p, K_A) as AgentConnection), vdcGrant: undefined })
+        await p.reconcile()
+        expect(p.pairings.kept.get(ID)?.fact).toBe('ended')
+      })
+    })
+
+    it('the step to active can never write its decision: nothing is signed, and at ten minutes the pairing is ended from "confirmed"', async () => {
+      const p = await aboutToSign(1, (q) => {
+        q.pairings.failWhen = (current, next) => current !== 'connected' && next === 'connected'
+      })
+      expect(p.pairings.kept.get(ID)?.fact).toBe('confirmed')
+      await p.reconcile()
+      expect([row(p, K_A)?.state, p.signing.asked]).toEqual(['pairing', 0])
+      p.clock.now += NOT_FINISHED_AFTER_MS
+      expect(await p.reconcile()).toEqual({ endsNotWritten: 0 })
+      expect([row(p, K_A)?.state, p.pairings.kept.get(ID)?.fact, p.signing.asked]).toEqual(['notFinished', 'ended', 0])
+      expect(await actionsOf(p).remove(K_A)).toEqual({ ok: true })
+    })
+
+    it("the rule ends the pairing it decided for: another pairing's record put under that key meanwhile is left alone", async () => {
+      const OTHER = pairingIdOf(K_A, T0 + 5 * 60_000)
+      for (const age of ['young', 'old'] as const) {
+        const p = await aboutToSign(1)
+        p.signing.fails = true
+        await p.reconcile()
+        p.clock.now += NOT_FINISHED_AFTER_MS
+        await p.pairings.decide(OTHER, () => 'confirmed')
+        // The rule is about to write "Not finished"; another pairing's leftover lands under the same key first.
+        p.connections.beforeUpsert = async (id) => {
+          const current = p.connections.records.get(K_A)
+          if (id !== K_A || current?.state !== 'pairing' || p.signing.asked === 0) return
+          p.connections.records.set(K_A, {
+            ...current,
+            state: 'notFinished',
+            pairingId: OTHER,
+            createdAt: new Date(age === 'young' ? p.clock.now : T0).toISOString(),
+          })
+        }
+        await p.reconcile()
+        p.connections.beforeUpsert = undefined
+        expect([age, p.pairings.kept.get(OTHER)?.fact]).toEqual([age, 'confirmed'])
+        // The pairing the rule decided for is not ended either: its record was not the one written.
+        expect([age, p.pairings.kept.get(ID)?.fact]).toEqual([age, 'connected'])
+      }
+    })
+
+    it('ended by the owner, and the record is no longer `pairing` when the step to active writes: it is kept as it is', async () => {
+      const p = await aboutToSign(10.5)
+      expect(await actionsOf(p).remove(K_T)).toEqual({ ok: false, code: 'goneUnproven' })
+      // Only the agent's record: nothing to take up first.
+      p.connections.records.delete(K_T)
+      // While the step to active asks, another writer revokes the record.
+      p.pairings.beforeDecide = async () => {
+        const current = p.connections.records.get(K_A)
+        if (current?.state === 'pairing') p.connections.records.set(K_A, { ...current, state: 'revoked' })
+      }
+      await p.reconcile()
+      p.pairings.beforeDecide = undefined
+      expect(p.signing.asked).toBe(0)
+      expect(row(p, K_A)?.state).toBe('revoked')
+    })
+
+    it('the step to active cannot write its decision: nothing is signed, the records after it are visited, and the next reconcile finishes it', async () => {
+      const p = await aboutToSign(1)
+      p.connections.records.delete(K_T)
+      const other = 'did:key:z6MkOtherAgentWaitingForItsGrant'
+      p.connections.records.set(other, {
+        ...(row(p, K_A) as AgentConnection),
+        id: other,
+        agentDid: other,
+        pairingId: undefined,
+      })
+      p.pairings.failNextDecide = true
+      expect(await p.reconcile()).toEqual({ endsNotWritten: 0 })
+      expect([row(p, K_A)?.state, row(p, other)?.state]).toEqual(['pairing', 'active'])
+      expect(p.signing.asked).toBe(1)
+      await p.reconcile()
+      expect(row(p, K_A)?.state).toBe('active')
+    })
+
     it('CONTROL: a record that became active meanwhile is not ended by the ten-minute rule', async () => {
       const p = await aboutToSign(1)
       p.signing.fails = true
@@ -1446,8 +1631,23 @@ describe('the owner ended the pairing: no check of the entry, wherever it is, co
           await p.reconcile()
           const active = [...p.connections.records.values()].some((r) => r.state === 'active')
           const answer = removed.ok ? 'ok' : removed.code
-          if (answer === 'notOffered') seen.notOffered += 1
-          else if (answer === 'noRecord') seen.noRecord += 1
+          if (answer === 'notOffered') {
+            seen.notOffered += 1
+            // Not offered is an answer the owner can act on: the agent is connected (the state Revoke takes, with
+            // its entry at the VTA), or whatever row is left can be removed.
+            const left = [...p.connections.records.values()]
+            const connected = left.filter((r) => r.state === 'active')
+            if (connected.length > 0) {
+              for (const r of connected) {
+                expect([run, r.vdcGrant !== undefined]).toEqual([run, true])
+                expect([run, p.vta.entries.some((e) => e.entry.subject === r.agentDid)]).toEqual([run, true])
+              }
+            } else {
+              expect([run, left.length > 0]).toEqual([run, true])
+              for (const r of left)
+                expect([run, r.id, await actionsOf(p).remove(r.id)]).toEqual([run, r.id, { ok: true }])
+            }
+          } else if (answer === 'noRecord') seen.noRecord += 1
           else {
             seen.ended += 1
             // The owner was told it could not be shown gone (or that it went): the agent is not connected.
@@ -1734,7 +1934,7 @@ describe('what a row keeps is read back strictly', () => {
     for (const bad of [{}, { phase: 'awaitingEnrolment' }, 'text', 7, null, { phase: 'confirmed', subject: K_T }]) {
       await p.connections.update(K_T, (r) => ({ ...r, pairingInFlight: bad as never }))
       p.vta.entries.forEach((e) => (e.entry.subject = K_T))
-      await expect(p.reconcile()).resolves.toBeUndefined()
+      await expect(p.reconcile()).resolves.toEqual({ endsNotWritten: 0 })
       expect([...p.connections.records.keys()]).toEqual([K_T])
     }
   })

@@ -14,7 +14,7 @@
  *   signed. From here the owner's side changes nothing: the agent is, or is about to be, a connected agent, and
  *   Revoke is the act for it.
  *
- * Every change is one decision under the pairing's lock, so of two sides deciding at once one is first:
+ * Every change but pruning is one decision under the pairing's lock, so of two sides deciding at once one is first:
  *
  * | Who decides | From | To | When |
  * |---|---|---|---|
@@ -24,11 +24,14 @@
  * | The step to active | none, `confirmed`, `connected` | `connected` | before the grant is signed |
  * | The step to active | `ended` | `ended` | the owner was first: the record becomes "Not finished", nothing signed |
  * | Remove, the 10-minute pass | none, `ended` | `ended` | always |
- * | Remove, the 10-minute pass | `confirmed` | `confirmed` | inside the pairing's ten minutes: answered "not offered" |
+ * | Remove, the 10-minute pass | `confirmed` | `confirmed` | inside the row's ten minutes: answered "not offered" |
  * | Remove, the 10-minute pass | `confirmed` | `ended` | past them: the claim has not reached the step to active |
  * | Remove, the 10-minute pass | `connected` | `connected` | always: answered "not offered" |
- * | The ten-minute rule for a record with no grant | `confirmed`, `connected` | `ended` | only after that record was itself written "Not finished", under its own lock, so it can no longer become active |
- * | Pruning | any | none | a day old, and no row or record of the pairing is left |
+ * | The ten-minute rule for a record with no grant | any | `ended` | the record reads "Not finished" for this pairing, with no grant and no pairing kept on it, past its ten minutes: no step makes such a record active. Decided when the rule writes the record, and again at every reconcile that finds such a record, until the fact says `ended` |
+ * | Pruning | any | none | a day old, and no row or record of the pairing is left; not under the pairing's lock |
+ *
+ * "The row's ten minutes" are counted from the row's own `createdAt`: the grant's time for a waiting row and for a
+ * leftover written over one, and the leftover's own write when there was no waiting row to take it from.
  *
  * @module connected-agents/pairingFacts
  */
@@ -111,9 +114,9 @@ export function endPairing(facts: PairingFacts, pairingId: string, claimStands: 
 }
 
 /**
- * The driver's own end of a pairing whose record was written "Not finished" because its grant never came: called only
- * after that write, which is under the record's lock and leaves a state no step makes active. So the fact can say
- * `ended` whatever it said, and Remove is offered for the row.
+ * The driver's own end of a pairing whose record reads "Not finished" because its grant never came: called only for
+ * a record in the state that write leaves, which no step makes active. So the fact can say `ended` whatever it said,
+ * and Remove is offered for the row. The driver asks at every reconcile until it is written (`reconcilePairing`).
  */
 export async function recordNeverBecameActive(
   facts: PairingFacts | undefined,
