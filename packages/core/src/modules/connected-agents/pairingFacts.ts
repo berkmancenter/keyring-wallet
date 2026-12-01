@@ -14,11 +14,12 @@
  *   signed. From here the owner's side changes nothing: the agent is, or is about to be, a connected agent, and
  *   Revoke is the act for it.
  *
- * Every change but pruning is one decision under the pairing's lock, so of two sides deciding at once one is first:
+ * Every change but pruning is one decision under the pairing's lock, so of two sides deciding at once one is first.
+ * Two of them also write a record inside that same step (`locked`): the confirmed write, and the driver giving up.
  *
  * | Who decides | From | To | When |
  * |---|---|---|---|
- * | The confirmed write | none | `confirmed` | a check of the entry confirmed it |
+ * | The confirmed write | none | `confirmed` | a check of the entry confirmed it; the record with the state `pairing` is written in the same step |
  * | The confirmed write | `confirmed`, `connected` | the same | the pairing is taken up again after a stop |
  * | The confirmed write | `ended` | `ended` | the owner was first: recorded "Not finished", nothing connected |
  * | The step to active | none, `confirmed`, `connected` | `connected` | before the grant is signed |
@@ -27,8 +28,14 @@
  * | Remove, the 10-minute pass | `confirmed` | `confirmed` | inside the row's ten minutes: answered "not offered" |
  * | Remove, the 10-minute pass | `confirmed` | `ended` | past them: the claim has not reached the step to active |
  * | Remove, the 10-minute pass | `connected` | `connected` | always: answered "not offered" |
- * | The ten-minute rule for a record with no grant | any | `ended` | the record reads "Not finished" for this pairing, with no grant and no pairing kept on it, past its ten minutes: no step makes such a record active. Decided when the rule writes the record, and again at every reconcile that finds such a record, until the fact says `ended` |
+ * | The driver gives the pairing up | any | `ended` | no record of the pairing reads `pairing` or `active` at that moment, read afresh inside the step. Asked after the ten-minute rule marks a record with no grant "Not finished" (that write is part of the step), at every reconcile that finds a record that rule left, and when a confirmation finds its own record given up |
+ * | The driver gives the pairing up | any | the same | a record of the pairing reads `pairing` or `active`: nothing is decided |
  * | Pruning | any | none | a day old, and no row or record of the pairing is left; not under the pairing's lock |
+ *
+ * Giving up is final because of where a record can become a connected agent's: a record gets the state `pairing`
+ * only in the confirmed write, which asks this fact in the same locked step, and becomes `active` only from
+ * `pairing`. And a "Not finished" record of a pairing that is not its waiting row is never rewritten by that
+ * pairing's confirmation (`driver.ts` `givenUpUnder`), so giving up holds from the record's write on.
  *
  * "The row's ten minutes" are counted from the row's own `createdAt`: the grant's time for a waiting row and for a
  * leftover written over one, and the leftover's own write when there was no waiting row to take it from.
@@ -50,10 +57,22 @@ export interface PairingFacts {
    */
   decide(pairingId: string, next: (current: PairingFact | undefined) => PairingFact): Promise<PairingFact>
   /**
+   * One step under the pairing's lock that also writes records: `run` is given the fact kept now and may change it,
+   * and no other decision or step of this pairing runs until it has returned. So what `run` writes is written while
+   * the fact it read still stands.
+   */
+  locked<T>(pairingId: string, run: (held: HeldPairing) => Promise<T>): Promise<T>
+  /**
    * Drop the facts first kept more than {@link PAIRING_FACT_KEPT_MS} before `now`, except those of the pairings in
    * `inUse`: a fact is never dropped while a row or record of its pairing is still there.
    */
   prune(now: number, inUse: ReadonlySet<string>): Promise<void>
+}
+
+/** A pairing held under its lock: the fact kept now, and the way to change it before the lock is let go. */
+export interface HeldPairing {
+  readonly fact: PairingFact | undefined
+  set(fact: PairingFact): Promise<void>
 }
 
 /** A fact is kept a day from when it was first decided: an entry made by a pairing lives four hours. */
@@ -75,16 +94,22 @@ export function pairingIdOfRecord(record: Pick<AgentConnection, 'pairingId' | 'p
 }
 
 /**
- * The gate every record of a connected agent passes before it is written: a confirmation claims the pairing unless
- * the owner ended it. False when the owner did: nothing with the state `pairing` or `active` is then written for it.
+ * The gate every record of a connected agent passes, and its write, in one step under the pairing's lock: a
+ * confirmation claims the pairing unless it is ended, and `write` (the record with the state `pairing`) runs while
+ * that still stands. `ended` when the owner ended the pairing or the driver gave it up: nothing was written.
  * A pairing with no identity, or a phone that keeps no facts, has nothing to ask.
  */
-export async function mayRecordConnected(
+export async function writeIfNotEnded<T>(
   facts: PairingFacts | undefined,
-  pairingId: string | undefined
-): Promise<boolean> {
-  if (!facts || !pairingId) return true
-  return (await facts.decide(pairingId, (current) => current ?? 'confirmed')) !== 'ended'
+  pairingId: string | undefined,
+  write: () => Promise<T>
+): Promise<{ ended: true } | { ended: false; written: T }> {
+  if (!facts || !pairingId) return { ended: false, written: await write() }
+  return facts.locked(pairingId, async (held) => {
+    if (held.fact === 'ended') return { ended: true as const }
+    if (held.fact === undefined) await held.set('confirmed')
+    return { ended: false as const, written: await write() }
+  })
 }
 
 /**
@@ -114,15 +139,26 @@ export function endPairing(facts: PairingFacts, pairingId: string, claimStands: 
 }
 
 /**
- * The driver's own end of a pairing whose record reads "Not finished" because its grant never came: called only for
- * a record in the state that write leaves, which no step makes active. So the fact can say `ended` whatever it said,
- * and Remove is offered for the row. The driver asks at every reconcile until it is written (`reconcilePairing`).
+ * The driver gives a pairing up: its grant never came, or a confirmation found the pairing already given up. Under
+ * the pairing's lock, `stillAlive` first does what the caller has to write (the record "Not finished") and then
+ * answers whether any record of this pairing reads `pairing` or `active` now. If none does, the fact becomes
+ * `ended`, whatever it said, `connected` included. That is safe because of where it is decided: a record of this
+ * pairing gets the state `pairing` only in {@link writeIfNotEnded}, under this same lock and after asking the fact,
+ * and a record becomes `active` only from `pairing`. So if none reads `pairing` or `active` now, none ever will
+ * once the fact says `ended`. `alive` when a record of the pairing can still become, or is, a connected agent's:
+ * nothing is decided.
  */
-export async function recordNeverBecameActive(
+export async function giveUp(
   facts: PairingFacts | undefined,
-  pairingId: string | undefined
-): Promise<void> {
-  if (facts && pairingId) await facts.decide(pairingId, () => 'ended')
+  pairingId: string | undefined,
+  stillAlive: () => Promise<boolean>
+): Promise<'ended' | 'alive'> {
+  if (!facts || !pairingId) return (await stillAlive()) ? 'alive' : 'ended'
+  return facts.locked(pairingId, async (held) => {
+    if (await stillAlive()) return 'alive'
+    await held.set('ended')
+    return 'ended'
+  })
 }
 
 const RECORD_TYPE = 'keyring/agent-pairing'
@@ -143,15 +179,29 @@ export class KeyedPairingFacts implements PairingFacts {
   }
 
   public decide(pairingId: string, next: (current: PairingFact | undefined) => PairingFact): Promise<PairingFact> {
+    return this.locked(pairingId, async (held) => {
+      const fact = next(held.fact)
+      await held.set(fact)
+      return fact
+    })
+  }
+
+  public locked<T>(pairingId: string, run: (held: HeldPairing) => Promise<T>): Promise<T> {
     return withKeyLock(`connected-agents|pairing|${pairingId}`, async () => {
       const stored = await getKeyed<Stored>(this.agent, RECORD_TYPE, FACT, pairingId)
-      const current = read(stored)
-      const fact = next(current)
-      if (fact !== current) {
-        const at = typeof stored?.at === 'number' ? stored.at : this.clock()
-        await putKeyed(this.agent, RECORD_TYPE, FACT, pairingId, { fact, at })
-      }
-      return fact
+      // The time a fact was first decided stays: it is what pruning counts from.
+      const at = typeof stored?.at === 'number' ? stored.at : this.clock()
+      let current = read(stored)
+      return run({
+        get fact() {
+          return current
+        },
+        set: async (fact) => {
+          if (fact === current) return
+          await putKeyed(this.agent, RECORD_TYPE, FACT, pairingId, { fact, at })
+          current = fact
+        },
+      })
     })
   }
 

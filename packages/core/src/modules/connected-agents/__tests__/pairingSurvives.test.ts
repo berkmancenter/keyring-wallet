@@ -11,7 +11,13 @@ import { AgentActions } from '../actions'
 import type { AccessEntry, AgentAccessPort } from '../carriage'
 import { AgentConnectDriver, type ConnectionRecords, type DriverPorts } from '../driver'
 import type { LockoutStore } from '../lockout'
-import { type PairingFact, type PairingFacts, PAIRING_FACT_KEPT_MS, pairingIdOf } from '../pairingFacts'
+import {
+  type HeldPairing,
+  type PairingFact,
+  type PairingFacts,
+  PAIRING_FACT_KEPT_MS,
+  pairingIdOf,
+} from '../pairingFacts'
 import {
   NOT_FINISHED_AFTER_MS,
   PairingMachine,
@@ -125,19 +131,33 @@ class Facts implements PairingFacts {
   public async get(pairingId: string) {
     return this.kept.get(pairingId)?.fact
   }
-  public async decide(pairingId: string, next: (current: PairingFact | undefined) => PairingFact) {
+  public decide(pairingId: string, next: (current: PairingFact | undefined) => PairingFact) {
+    return this.locked(pairingId, async (held) => {
+      const fact = next(held.fact)
+      await held.set(fact)
+      return fact
+    })
+  }
+  public async locked<T>(pairingId: string, run: (held: HeldPairing) => Promise<T>): Promise<T> {
     await this.beforeDecide?.(pairingId)
-    // One at a time, as under the pairing's lock.
+    // One at a time, as under the pairing's lock, for as long as `run` takes.
     const step = this.last.then(async () => {
       if (this.failNextDecide) {
         this.failNextDecide = false
         throw new Error('the fact could not be written')
       }
-      const current = this.kept.get(pairingId)
-      const fact = next(current?.fact)
-      if (this.failWhen?.(current?.fact, fact)) throw new Error('the fact could not be written')
-      if (fact !== current?.fact) this.kept.set(pairingId, { fact, at: current?.at ?? this.clock() })
-      return fact
+      const stored = this.kept.get(pairingId)
+      let current = stored?.fact
+      return run({
+        get fact() {
+          return current
+        },
+        set: async (fact) => {
+          if (this.failWhen?.(current, fact)) throw new Error('the fact could not be written')
+          if (fact !== current) this.kept.set(pairingId, { fact, at: stored?.at ?? this.clock() })
+          current = fact
+        },
+      })
     })
     this.last = step.catch(() => undefined)
     return step
@@ -1110,6 +1130,197 @@ describe('the owner ended the pairing: no check of the entry, wherever it is, co
     expect(p.connections.records.size).toBe(0)
   })
 
+  describe('a pairing that was given up is never made a connected agent again', () => {
+    /** A left screen's check is on its way, and the pairing is eleven minutes old by the time anything else runs. */
+    const aCheckOnItsWayAtEleven = async () => {
+      const c = await aCheckOnItsWay()
+      c.p.clock.now = T0 + 11 * 60_000
+      return c
+    }
+    /** A reconcile that is held between its listing and its first decision of a pairing, while `meanwhile` runs. */
+    const reconcileWith = async (p: ReturnType<typeof phone>, meanwhile: () => Promise<void>) => {
+      let ran: Promise<void> | undefined
+      p.pairings.beforeDecide = async () => {
+        if (ran) return
+        ran = meanwhile()
+        await ran
+      }
+      const answer = await p.reconcile()
+      p.pairings.beforeDecide = undefined
+      // CONTROL: the reconcile did reach a decision, so `meanwhile` ran inside it.
+      expect(ran).toBeDefined()
+      return answer
+    }
+
+    it("the reconcile renames the row and lists; the left screen's check then lands: nothing is signed, and Remove works", async () => {
+      const { p, lands } = await aCheckOnItsWayAtEleven()
+      await reconcileWith(p, lands)
+      expect(states(p)).toEqual(['K_a: notFinished'])
+      expect(p.signing.asked).toBe(0)
+      expect(p.pairings.kept.get(ID)?.fact).toBe('ended')
+      // It stays so, and the owner's act works.
+      await p.reconcile()
+      p.clock.now += 25 * 60 * 60_000
+      await p.reconcile()
+      expect(states(p)).toEqual(['K_a: notFinished'])
+      expect(await actionsOf(p).remove(K_A)).toEqual({ ok: true })
+      expect(p.vta.entries).toEqual([])
+    })
+
+    it('CONTROL: the check lands before the reconcile renames anything, eleven minutes on: connected, and the fact says so', async () => {
+      const { p, lands } = await aCheckOnItsWayAtEleven()
+      await lands()
+      await p.reconcile()
+      expect(states(p)).toEqual(['K_a: active'])
+      expect(p.pairings.kept.get(ID)?.fact).toBe('connected')
+    })
+
+    it('Remove has read the waiting row and is slow; the reconcile renames and lists; the check lands; Remove decides: the agent is not connected', async () => {
+      const { p, lands } = await aCheckOnItsWayAtEleven()
+      // Remove's one read of its row answers, and Remove then takes its time.
+      const g = gate()
+      const get = p.connections.get.bind(p.connections)
+      let slow = true
+      p.connections.get = async (id: string) => {
+        const read = await get(id)
+        if (slow && id === K_T) {
+          slow = false
+          await g.closed
+        }
+        return read
+      }
+      const removing = actionsOf(p).remove(K_T)
+      await tick()
+      await reconcileWith(p, lands)
+      g.open()
+      const answer = await removing
+      // Whatever Remove could show of the entry, it did not answer "not offered", and nothing is connected.
+      expect(answer.ok || answer.code !== 'notOffered').toBe(true)
+      const connected = () =>
+        [...p.connections.records.values()].filter((r) => r.state === 'pairing' || r.state === 'active')
+      expect(connected()).toEqual([])
+      expect(p.signing.asked).toBe(0)
+      expect(p.pairings.kept.get(ID)?.fact).toBe('ended')
+      await p.reconcile()
+      p.clock.now += 25 * 60 * 60_000
+      await p.reconcile()
+      expect(connected()).toEqual([])
+    })
+
+    /** The agent's record as each way of giving up leaves it, under the key a confirmation would write. */
+    const givenUpAs = (
+      kind: 'renamed' | 'leftover over its row' | 'marked by the rule',
+      p: ReturnType<typeof phone>
+    ) => {
+      const waiting = row(p, K_T) as AgentConnection
+      p.connections.records.delete(K_T)
+      p.connections.records.set(K_A, {
+        ...waiting,
+        id: K_A,
+        agentDid: K_A,
+        pairingId: ID,
+        pairingInFlight: kind === 'leftover over its row' ? { ...waiting.pairingInFlight, phase: 'ended' } : undefined,
+        ...(kind === 'marked by the rule' ? { handle: 'notes-1a2b' } : {}),
+      })
+    }
+
+    it.each(['renamed', 'leftover over its row', 'marked by the rule'] as const)(
+      "a confirmation finds this pairing's own record given up (%s): it is kept, nothing is signed, and the pairing is ended",
+      async (kind) => {
+        const { p, lands } = await aCheckOnItsWay()
+        givenUpAs(kind, p)
+        const before = JSON.stringify(row(p, K_A))
+        await lands()
+        expect(JSON.stringify(row(p, K_A))).toBe(before)
+        expect(p.signing.asked).toBe(0)
+        expect(p.pairings.kept.get(ID)?.fact).toBe('ended')
+        await p.reconcile()
+        expect(states(p)).toEqual(['K_a: notFinished'])
+      }
+    )
+
+    it.each([
+      ["another pairing's leftover", pairingIdOf(K_A, T0 - 60 * 60_000)],
+      ['a leftover that carries no identity', undefined],
+    ])('CONTROL: %s under that key is an old row a new pairing replaces: connected', async (_what, identity) => {
+      const { p, lands } = await aCheckOnItsWay()
+      givenUpAs('renamed', p)
+      p.connections.records.set(K_A, { ...(row(p, K_A) as AgentConnection), pairingId: identity })
+      await lands()
+      await p.reconcile()
+      expect(states(p)).toEqual(['K_a: active'])
+      expect(p.pairings.kept.get(ID)?.fact).toBe('connected')
+    })
+
+    it("CONTROL: this pairing's own waiting row, still waited on, is written over by its confirmation", async () => {
+      const { p, lands } = await aCheckOnItsWay()
+      // The entry is confirmed under the key the waiting row is under: the row keeps its pairing, not ended.
+      const waiting = row(p, K_T) as AgentConnection
+      p.connections.records.delete(K_T)
+      p.connections.records.set(K_A, { ...waiting, id: K_A, agentDid: K_A, pairingId: ID })
+      expect((row(p, K_A) as AgentConnection).pairingInFlight).toBeDefined()
+      await lands()
+      await p.reconcile()
+      expect(states(p)).toEqual(['K_a: active'])
+    })
+
+    it('a pairing with a record that is, or can still become, a connected agent is not given up for another row of it', async () => {
+      for (const alive of ['pairing', 'active'] as const) {
+        const p = phone()
+        const d = await p.screenToWaiting()
+        d.release()
+        const waiting = row(p, K_T) as AgentConnection
+        p.connections.records.delete(K_T)
+        const other = 'did:key:z6MkTheKeyTheAgentUsesNow'
+        // A row of the pairing in the shape giving up leaves, and the agent's record under another key.
+        p.connections.records.set(K_A, {
+          ...waiting,
+          id: K_A,
+          agentDid: K_A,
+          pairingId: ID,
+          pairingInFlight: undefined,
+        })
+        p.connections.records.set(other, {
+          ...waiting,
+          id: other,
+          agentDid: other,
+          pairingId: ID,
+          pairingInFlight: undefined,
+          state: alive,
+          vdcGrant: { signed: 'once' },
+        })
+        await p.pairings.decide(ID, () => 'connected')
+        p.clock.now = T0 + 11 * 60_000
+        expect(await p.reconcile()).toEqual({ endsNotWritten: 0 })
+        expect([alive, p.pairings.kept.get(ID)?.fact]).toEqual([alive, 'connected'])
+        // CONTROL: the same record as another pairing's does not hold this one: the reconcile gives it up.
+        p.connections.records.set(other, {
+          ...(row(p, other) as AgentConnection),
+          pairingId: pairingIdOf(other, T0),
+        })
+        await p.reconcile()
+        expect([alive, p.pairings.kept.get(ID)?.fact]).toEqual([alive, 'ended'])
+        expect([alive, row(p, other)?.state]).toEqual([alive, alive])
+      }
+    })
+
+    it('a row is given up from ten minutes on, not one millisecond before; also a pairing nothing was decided for yet', async () => {
+      const p = phone()
+      const d = await p.screenToWaiting()
+      d.release()
+      const waiting = row(p, K_T) as AgentConnection
+      p.connections.records.delete(K_T)
+      p.connections.records.set(K_A, { ...waiting, id: K_A, agentDid: K_A, pairingId: ID, pairingInFlight: undefined })
+      expect(p.pairings.kept.get(ID)).toBeUndefined()
+      p.clock.now = Date.parse(waiting.createdAt) + NOT_FINISHED_AFTER_MS - 1
+      await p.reconcile()
+      expect(p.pairings.kept.get(ID)).toBeUndefined()
+      p.clock.now += 1
+      await p.reconcile()
+      expect(p.pairings.kept.get(ID)?.fact).toBe('ended')
+    })
+  })
+
   describe('one store call fails, or the app stops there', () => {
     /** Run a reconcile in which the nth call of the record store, counted from when the pairing is decided, fails. */
     const failingAt = async (p: ReturnType<typeof phone>, nth: number) => {
@@ -1502,6 +1713,43 @@ describe('the owner ended the pairing: no check of the entry, wherever it is, co
       expect(await actionsOf(p).remove(K_A)).toEqual({ ok: true })
     })
 
+    it("a grant signed for this pairing is not written onto another pairing's record put under that key meanwhile", async () => {
+      const OTHER = pairingIdOf(K_A, T0 + 5 * 60_000)
+      const p = await aboutToSign(1)
+      p.connections.records.delete(K_T)
+      // While the grant is being signed, a new pairing of the same key records its own agent there.
+      p.signing.latency = async () => {
+        const current = p.connections.records.get(K_A) as AgentConnection
+        p.connections.records.set(K_A, { ...current, pairingId: OTHER })
+      }
+      await p.reconcile()
+      p.signing.latency = undefined
+      expect(row(p, K_A)).toMatchObject({ state: 'pairing', pairingId: OTHER })
+      expect(row(p, K_A)?.vdcGrant).toBeUndefined()
+    })
+
+    it("this pairing's ten-minute rule does not mark another pairing's `pairing` record put under that key meanwhile", async () => {
+      const OTHER = pairingIdOf(K_A, T0 + 5 * 60_000)
+      const p = await aboutToSign(1)
+      p.connections.records.delete(K_T)
+      p.signing.fails = true
+      await p.reconcile()
+      p.clock.now += NOT_FINISHED_AFTER_MS
+      await p.pairings.decide(OTHER, () => 'connected')
+      // The rule is about to write "Not finished"; a new pairing of the same key records its agent there first.
+      p.connections.beforeUpsert = async (id) => {
+        const current = p.connections.records.get(K_A)
+        if (id !== K_A || current?.state !== 'pairing' || current.pairingId !== ID || p.signing.asked < 2) return
+        p.connections.records.set(K_A, { ...current, pairingId: OTHER, createdAt: new Date(p.clock.now).toISOString() })
+      }
+      await p.reconcile()
+      p.connections.beforeUpsert = undefined
+      expect(row(p, K_A)).toMatchObject({ state: 'pairing', pairingId: OTHER })
+      expect(p.pairings.kept.get(OTHER)?.fact).toBe('connected')
+      // The first pairing has no record left: it is given up.
+      expect(p.pairings.kept.get(ID)?.fact).toBe('ended')
+    })
+
     it("the rule ends the pairing it decided for: another pairing's record put under that key meanwhile is left alone", async () => {
       const OTHER = pairingIdOf(K_A, T0 + 5 * 60_000)
       for (const age of ['young', 'old'] as const) {
@@ -1524,8 +1772,8 @@ describe('the owner ended the pairing: no check of the entry, wherever it is, co
         await p.reconcile()
         p.connections.beforeUpsert = undefined
         expect([age, p.pairings.kept.get(OTHER)?.fact]).toEqual([age, 'confirmed'])
-        // The pairing the rule decided for is not ended either: its record was not the one written.
-        expect([age, p.pairings.kept.get(ID)?.fact]).toEqual([age, 'connected'])
+        // The pairing the rule decided for has no record left that could be a connected agent's: it is given up.
+        expect([age, p.pairings.kept.get(ID)?.fact]).toEqual([age, 'ended'])
       }
     })
 
@@ -1581,7 +1829,10 @@ describe('the owner ended the pairing: no check of the entry, wherever it is, co
 
     /**
      * The net under the exact orders above: Remove and two reconciles race with a random latency on every call of the
-     * record store, the facts, the VTA and the signing. The seed is fixed, so a failure names its run.
+     * record store, the facts, the VTA and the signing. Calls to the VTA and the signing are slower than calls to the
+     * store, as they are on a phone (0 to 59 turns against 0 to 4): with equal latencies the orders that need a
+     * confirmation to land between a reconcile's listing and its decisions never come up. One run in three has a left
+     * screen's check on its way as well. The seed is fixed, so a failure names its run.
      */
     it.each([
       ['one minute after the grant', 1],
@@ -1600,17 +1851,38 @@ describe('the owner ended the pairing: no check of the entry, wherever it is, co
         const wait = async () => {
           for (let turns = Math.floor(random() * 4); turns > 0; turns--) await tick()
         }
-        const seen = { ended: 0, notOffered: 0, noRecord: 0 }
-        for (let run = 0; run < 60; run++) {
-          // Either the agent's record is there and about to get its grant, or only the waiting row is.
-          const p = run % 2 ? await aboutToSign(minutes) : await leftAndFinished(minutes)
+        const waitFar = async () => {
+          for (let turns = Math.floor(random() * 60); turns > 0; turns--) await tick()
+        }
+        const seen = { ended: 0, notOffered: 0, noRecord: 0, activeWithEnded: 0 }
+        for (let run = 0; run < 90; run++) {
+          // The agent's record is there and about to get its grant; or only the waiting row is; or the waiting row
+          // is there and a left screen's check of the entry is still on its way.
+          let p: ReturnType<typeof phone>
+          let lands: (() => Promise<void>) | undefined
+          if (run % 3 === 2) {
+            const held = await aCheckOnItsWay()
+            held.p.clock.now = T0 + minutes * 60_000
+            p = held.p
+            lands = held.lands
+          } else p = run % 3 ? await aboutToSign(minutes) : await leftAndFinished(minutes)
+          const check = lands
           p.connections.onCall = wait
           p.pairings.beforeDecide = wait
-          p.vta.latency = wait
-          p.signing.latency = wait
+          p.vta.latency = waitFar
+          p.signing.latency = waitFar
           const acts = [
+            ...(check
+              ? [
+                  async () => {
+                    await waitFar()
+                    await check()
+                  },
+                ]
+              : []),
             async () => {
-              await wait()
+              // Pressed early or late: both sides of the race come up in one run.
+              await (random() < 0.5 ? wait() : waitFar())
               return actionsOf(p).remove(K_T)
             },
             async () => void (await p.reconcile().catch(() => undefined)),
@@ -1621,9 +1893,9 @@ describe('the owner ended the pairing: no check of the entry, wherever it is, co
             },
           ]
           // Started in a random order.
-          const order = [0, 1, 2].sort(() => random() - 0.5)
+          const order = acts.map((_, i) => i).sort(() => random() - 0.5)
           const results = await Promise.all(order.map((i) => acts[i]()))
-          const removed = results[order.indexOf(0)] as { ok: boolean; code?: string }
+          const removed = results[order.indexOf(check ? 1 : 0)] as { ok: boolean; code?: string }
           p.connections.onCall = undefined
           p.pairings.beforeDecide = undefined
           p.vta.latency = undefined
@@ -1654,14 +1926,93 @@ describe('the owner ended the pairing: no check of the entry, wherever it is, co
             expect([run, answer, active]).toEqual([run, answer, false])
             expect(p.pairings.kept.get(ID)?.fact).toBe('ended')
           }
-          // And whenever the pairing reads as ended, nothing is active, whatever Remove answered.
+          // And whenever the pairing reads as ended, nothing is active, whatever Remove answered: at once, and after
+          // another reconcile ten minutes on.
           if (p.pairings.kept.get(ID)?.fact === 'ended') expect([run, 'ended', active]).toEqual([run, 'ended', false])
+          p.clock.now += NOT_FINISHED_AFTER_MS
+          await p.reconcile()
+          const later = [...p.connections.records.values()].some((r) => r.state === 'active')
+          if (later && p.pairings.kept.get(ID)?.fact === 'ended') seen.activeWithEnded += 1
+          expect([run, 'active with the fact ended', seen.activeWithEnded]).toEqual([
+            run,
+            'active with the fact ended',
+            0,
+          ])
         }
         // The run is not one-sided: Remove both won and lost in it.
         expect(seen.ended).toBeGreaterThan(0)
         expect(seen.notOffered + seen.noRecord).toBeGreaterThan(0)
       }
     )
+
+    /**
+     * The order round 5 missed comes up only when a left screen's check lands between a reconcile's listing and its
+     * decisions, which needs VTA calls slower than store calls and happens in about one run in fifty. So this cell
+     * is that case alone, eleven minutes after the grant, often enough to meet it: a held check, a reconcile beside
+     * it, and in every other run the owner's Remove.
+     */
+    it("with random latencies, a left screen's check and a reconcile beside it: never active with the pairing ended", async () => {
+      let seed = 0x5eed1100
+      const random = () => {
+        seed = (seed + 0x6d2b79f5) | 0
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+      }
+      const turns = (most: number) => async () => {
+        for (let n = Math.floor(random() * most); n > 0; n--) await tick()
+      }
+      const wait = turns(4)
+      const waitFar = turns(60)
+      const seen = { connected: 0, notConnected: 0 }
+      for (let run = 0; run < 600; run++) {
+        const { p, lands } = await aCheckOnItsWay()
+        p.clock.now = T0 + 11 * 60_000
+        p.connections.onCall = wait
+        p.pairings.beforeDecide = wait
+        p.vta.latency = waitFar
+        p.signing.latency = waitFar
+        const acts: (() => Promise<unknown>)[] = [
+          async () => {
+            await waitFar()
+            await lands()
+          },
+          async () => void (await p.reconcile().catch(() => undefined)),
+        ]
+        if (run % 2)
+          acts.push(async () => {
+            await (random() < 0.5 ? wait() : waitFar())
+            return actionsOf(p).remove(K_T)
+          })
+        const order = acts.map((_, i) => i).sort(() => random() - 0.5)
+        const results = await Promise.all(order.map((i) => acts[i]()))
+        const removed = run % 2 ? (results[order.indexOf(2)] as { ok: boolean; code?: string }) : undefined
+        p.connections.onCall = undefined
+        p.pairings.beforeDecide = undefined
+        p.vta.latency = undefined
+        p.signing.latency = undefined
+        await p.reconcile()
+        for (const when of ['at once', 'ten minutes on']) {
+          const active = [...p.connections.records.values()].some((r) => r.state === 'active')
+          const fact = p.pairings.kept.get(ID)?.fact
+          // Connected means the fact says so; ended means nothing is connected.
+          if (active) expect([run, when, fact]).toEqual([run, when, 'connected'])
+          if (fact === 'ended') expect([run, when, active]).toEqual([run, when, false])
+          // Remove that answered anything but "not offered" or "no record" left nothing connected.
+          if (removed && (removed.ok || (removed.code !== 'notOffered' && removed.code !== 'noRecord')))
+            expect([run, when, removed.code ?? 'ok', active]).toEqual([run, when, removed.code ?? 'ok', false])
+          if (when === 'at once') {
+            if (active) seen.connected += 1
+            else seen.notConnected += 1
+            p.clock.now += NOT_FINISHED_AFTER_MS
+            await p.reconcile()
+          }
+        }
+      }
+      // The run is not one-sided: the check both won and lost in it.
+      expect(seen.connected).toBeGreaterThan(0)
+      expect(seen.notConnected).toBeGreaterThan(0)
+    })
 
     it('ended by the owner while its record is younger than ten minutes: the step to active itself writes "Not finished"', async () => {
       // The agent confirmed nine and a half minutes after the grant; its record is one minute old at ten and a half.

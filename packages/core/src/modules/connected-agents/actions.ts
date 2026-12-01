@@ -301,7 +301,9 @@ export class AgentActions {
     for (const record of await this.ports.connections.list()) {
       if (statusOf(record, now) !== 'notFinished') continue
       if (now - Date.parse(record.createdAt) < NOT_FINISHED_AFTER_MS) continue
-      if ((await this.remove(record.id)).ok) removed.push(record.id)
+      // One row that cannot be removed now (the VTA not answering, a write that fails) does not stop the pass.
+      const done = await this.remove(record.id).catch(() => undefined)
+      if (done?.ok) removed.push(record.id)
     }
     return removed
   }

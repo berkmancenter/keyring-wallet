@@ -19,6 +19,7 @@ import { AgentActions, type RevokeEntryPort } from './actions'
 import { isAgentRoomsEnabled } from './agentRoomsFlag'
 import { type AnswersOthersPorts, setAnswersOthers } from './answersOthers'
 import { KeyedPairingFacts } from './pairingFacts'
+import { releaseWarn } from '../trust-tasks/module/releaseLog'
 import { type AgentControl, type SettingsLocale } from './chat/control'
 import { ENVELOPE_TYPE } from './chat/envelope'
 import type { AgentAccessPort } from './carriage'
@@ -229,6 +230,9 @@ export function revokeEntryPort(vta: RevokeVta): RevokeEntryPort {
     return { gone: found.complete && found.matches.length === 0 }
   }
 }
+
+/** The prefix of the one line the pairing reconcile prints in a release build. */
+export const PAIRING_LOG_PREFIX = '[ConnectedAgents:Pairing]'
 
 /**
  * The services for the VTA this phone administers. The administrator DID is read from the session when it signs
@@ -454,7 +458,12 @@ export function connectedAgentsServices(
     clock,
   }
   const reconcileOnce = async () => {
-    await step(async () => (await driverFor(() => undefined)).reconcilePairing())
+    await step(async () => {
+      const { endsNotWritten } = await (await driverFor(() => undefined)).reconcilePairing()
+      // Said where a release build keeps it: a pairing was given up and that could not be written this time. The
+      // next reconcile asks again; until then its row shows "Not finished" with Remove not offered.
+      if (endsNotWritten > 0) releaseWarn(`${PAIRING_LOG_PREFIX} ${endsNotWritten} pairing end(s) not written`)
+    })
     await step(() => reconcileAgents(revokeDeps))
     // The room adds a crash cut short (fb-P1c's repair, `settleRoomAdds`), right after `reconcileAgents`. Only with the
     // chat's control bound: it sends the offer, so without it the intents wait for the next reconcile.

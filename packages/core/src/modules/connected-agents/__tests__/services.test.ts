@@ -17,7 +17,14 @@ import { NOT_FINISHED_AFTER_MS } from '../pairing'
 import { pairingIdOf } from '../pairingFacts'
 import { revokeAgentConnection, type RevokeVta } from '../revoke'
 import { KeyedRoomAddIntentStore, ROOM_ADD_RECORD_TYPE } from '../rooms/roomIntent'
-import { administratorSigner, connectedAgentsServices, revokeEntryPort, vtaPorts, type VtaSession } from '../services'
+import {
+  PAIRING_LOG_PREFIX,
+  administratorSigner,
+  connectedAgentsServices,
+  revokeEntryPort,
+  vtaPorts,
+  type VtaSession,
+} from '../services'
 import { AgentConnectionStore } from '../store'
 import { agentRecord, FIXTURE_NOW } from '../testing/fixtures'
 import { reissueDueGrants } from '../vdcReissue'
@@ -1302,5 +1309,26 @@ describe('what is known of a pairing is kept in one place, for the driver and fo
     const ports = create.mock.calls[create.mock.calls.length - 1][0]
     expect(await ports.pairings?.get(pairingIdOf(K_T, grantedAt))).toBe('ended')
     create.mockRestore()
+  })
+
+  it('a pairing end that could not be written is said in one line a release build keeps, with the count', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const reconcilePairing = jest.spyOn(AgentConnectDriver.prototype, 'reconcilePairing')
+    try {
+      const said = () =>
+        warn.mock.calls.map((call) => String(call[0])).filter((line) => line.startsWith(PAIRING_LOG_PREFIX))
+      const { session } = fakeSession('did:peer:2.admin')
+      reconcilePairing.mockResolvedValueOnce({ endsNotWritten: 2 })
+      await connectedAgentsServices(agent(), VTA, session, async () => []).reconcile()
+      expect(said()).toEqual([`${PAIRING_LOG_PREFIX} 2 pairing end(s) not written`])
+      // CONTROL: with none, nothing is said.
+      warn.mockClear()
+      reconcilePairing.mockResolvedValueOnce({ endsNotWritten: 0 })
+      await connectedAgentsServices(agent(), VTA, session, async () => []).reconcile()
+      expect(said()).toEqual([])
+    } finally {
+      warn.mockRestore()
+      reconcilePairing.mockRestore()
+    }
   })
 })

@@ -8,13 +8,21 @@ import { memoryGenericRecords } from '../../../../__tests__/modules/vrc/fixtures
 import {
   KeyedPairingFacts,
   PAIRING_FACT_KEPT_MS,
+  type PairingFacts,
   endPairing,
+  giveUp,
   mayBecomeActive,
-  mayRecordConnected,
   pairingIdOf,
   pairingIdOfRecord,
-  recordNeverBecameActive,
+  writeIfNotEnded,
 } from '../pairingFacts'
+
+/** The confirmed write's gate alone: claimed (true) or ended (false), with nothing to write. */
+const mayRecordConnected = async (kept: PairingFacts | undefined, id: string | undefined) =>
+  !(await writeIfNotEnded(kept, id, async () => undefined)).ended
+/** The driver giving a pairing up with no record of it alive. */
+const recordNeverBecameActive = async (kept: PairingFacts | undefined, id: string | undefined) =>
+  void (await giveUp(kept, id, async () => false))
 
 const K_T = 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK'
 const T0 = Date.parse('2026-11-26T12:00:00Z')
@@ -154,6 +162,120 @@ describe('the step to active is the point of no return', () => {
     // CONTROL: a change is one write.
     await mayBecomeActive(f.kept, ID)
     expect(writes()).toBe(before + 1)
+  })
+})
+
+describe("a step under the pairing's lock writes while the fact it read still stands", () => {
+  const tick = () => new Promise((resolve) => setImmediate(resolve))
+  const gate = () => {
+    let open: () => void = () => undefined
+    const closed = new Promise<void>((resolve) => (open = resolve))
+    return { closed, open }
+  }
+
+  it('the confirmed write runs inside the step: Remove pressed while it is being written decides after it', async () => {
+    const f = facts()
+    const g = gate()
+    const order: string[] = []
+    const writing = writeIfNotEnded(f.kept, ID, async () => {
+      order.push('the write began')
+      await g.closed
+      order.push('the write ended')
+      return 'written'
+    })
+    await tick()
+    const removing = endPairing(f.kept, ID, true).then((fact) => {
+      order.push(`Remove decided: ${fact}`)
+      return fact
+    })
+    await tick()
+    // CONTROL: Remove has not decided while the write is under way.
+    expect(order).toEqual(['the write began'])
+    g.open()
+    expect(await writing).toEqual({ ended: false, written: 'written' })
+    expect(await removing).toBe('confirmed')
+    expect(order).toEqual(['the write began', 'the write ended', 'Remove decided: confirmed'])
+  })
+
+  it('an ended pairing: the confirmed write is not run at all', async () => {
+    const f = facts()
+    await endPairing(f.kept, ID, false)
+    const write = jest.fn(async () => 'written')
+    expect(await writeIfNotEnded(f.kept, ID, write)).toEqual({ ended: true })
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it.each(['none', 'confirmed', 'connected', 'ended'] as const)(
+    'giving up from %s: ended when no record of the pairing is alive, untouched when one is',
+    async (fact) => {
+      for (const alive of [true, false]) {
+        const f = facts()
+        if (fact !== 'none') await f.kept.decide(ID, () => fact)
+        expect(await giveUp(f.kept, ID, async () => alive)).toBe(alive ? 'alive' : 'ended')
+        expect(await f.kept.get(ID)).toBe(alive ? (fact === 'none' ? undefined : fact) : 'ended')
+      }
+    }
+  )
+
+  it('giving up asks about the records under the lock: a confirmed write beside it waits, and is then refused', async () => {
+    const f = facts()
+    await mayBecomeActive(f.kept, ID)
+    const g = gate()
+    const givingUp = giveUp(f.kept, ID, async () => {
+      await g.closed
+      return false
+    })
+    await tick()
+    const write = jest.fn(async () => 'pairing')
+    const confirming = writeIfNotEnded(f.kept, ID, write)
+    await tick()
+    // CONTROL: the write has not run while the records are being asked about.
+    expect(write).not.toHaveBeenCalled()
+    g.open()
+    expect(await givingUp).toBe('ended')
+    expect(await confirming).toEqual({ ended: true })
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('CONTROL: the other order: the confirmed write is under way, giving up waits and then finds the record alive', async () => {
+    const f = facts()
+    const g = gate()
+    const record = { state: 'notFinished' }
+    const confirming = writeIfNotEnded(f.kept, ID, async () => {
+      await g.closed
+      record.state = 'pairing'
+      return 'pairing'
+    })
+    await tick()
+    const givingUp = giveUp(f.kept, ID, async () => record.state === 'pairing' || record.state === 'active')
+    await tick()
+    g.open()
+    expect(await confirming).toEqual({ ended: false, written: 'pairing' })
+    expect(await givingUp).toBe('alive')
+    expect(await f.kept.get(ID)).toBe('confirmed')
+  })
+
+  it("one pairing's step does not hold another's", async () => {
+    const f = facts()
+    const other = pairingIdOf(K_T, T0 + 1)
+    const g = gate()
+    const held = writeIfNotEnded(f.kept, ID, async () => g.closed)
+    await tick()
+    expect(await endPairing(f.kept, other, false)).toBe('ended')
+    g.open()
+    await held
+  })
+
+  it('a step that throws lets the lock go, and what it had set stays', async () => {
+    const f = facts()
+    await expect(
+      writeIfNotEnded(f.kept, ID, async () => {
+        throw new Error('the record could not be written')
+      })
+    ).rejects.toThrow('the record could not be written')
+    // The claim was made before the write, and stands: the next try finds it.
+    expect(await f.kept.get(ID)).toBe('confirmed')
+    expect(await mayRecordConnected(f.kept, ID)).toBe(true)
   })
 })
 
