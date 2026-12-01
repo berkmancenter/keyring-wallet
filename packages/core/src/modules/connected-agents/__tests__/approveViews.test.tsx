@@ -3,7 +3,7 @@
  * Approve with HCP's checklist on the base path and its face-or-fingerprint check, the wait while the agent enrols,
  * and Done. Views only: the routes and hooks are wired in a later PR.
  */
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native'
 import React from 'react'
 import { StyleSheet } from 'react-native'
 
@@ -156,6 +156,16 @@ describe('ConnectingView', () => {
 })
 
 describe('ConnectedView', () => {
+  it('scrolls the robot and its lines above the buttons, so a short phone or a long name does not push them under', () => {
+    const tree = show(<ConnectedView name="Notes helper" until="14:30" onSeeDetails={jest.fn()} />)
+    const scroll = tree.getByTestId(id('ConnectConnectedScroll'))
+    expect(scroll.type).toBe('RCTScrollView')
+    expect(scroll).toHaveTextContent(/ConnectedAgents\.ConnectedUntilSentence/)
+    // The button stays outside the scroll, pinned at the bottom.
+    expect(within(scroll).queryByTestId(id('ConnectSeeDetails'))).toBeNull()
+    expect(tree.getByTestId(id('ConnectSeeDetails'))).toBeTruthy()
+  })
+
   it("draws the robot at the connecting step's size, so it does not jump when the agent connects", () => {
     const tree = show(<ConnectedView name="Notes helper" until="14:30" onSeeDetails={jest.fn()} />)
     expect(

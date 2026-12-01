@@ -1,6 +1,6 @@
 import React from 'react'
 import { useTranslation } from 'react-i18next'
-import { ActivityIndicator, StyleSheet, View } from 'react-native'
+import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import Button, { ButtonType } from '../../../components/buttons/Button'
@@ -18,7 +18,10 @@ export const CONNECT_AVATAR_SIZE = 128
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 },
+  // The connected step's column scrolls above its pinned buttons: on a short phone, or with a long name, the robot
+  // and the lines need more than the space left (about 474 pt against 449 on a 320×568 screen with both buttons).
+  scroll: { flex: 1 },
+  centerScroll: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 },
   // The connecting step: the robot, then what is happening, then the spinner under the words, with more air than
   // the connected step's lines need.
   connecting: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 24, padding: 24 },
@@ -105,7 +108,11 @@ const ConnectedView: React.FC<ConnectedViewProps> = ({
   const { t } = useTranslation()
   return (
     <View style={styles.screen} testID={testIdWithKey('ConnectConnected')}>
-      <View style={styles.center}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.centerScroll}
+        testID={testIdWithKey('ConnectConnectedScroll')}
+      >
         <View style={styles.avatar}>
           <AgentAvatar size={CONNECT_AVATAR_SIZE} />
           <View style={styles.tick} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -117,7 +124,7 @@ const ConnectedView: React.FC<ConnectedViewProps> = ({
         </ThemedText>
         <AgentTag />
         <ThemedText style={styles.line}>{t('ConnectedAgents.ConnectedUntilSentence', { time: until })}</ThemedText>
-      </View>
+      </ScrollView>
       <View style={styles.bar}>
         {onOpenChat ? (
           <Button
