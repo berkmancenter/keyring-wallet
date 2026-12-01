@@ -4147,6 +4147,8 @@
     "KeepConnected": "Le garder connecté",
     "KeepConnectedTitle": "Garder « {{name}} » connecté jusqu'à ce que vous le révoquiez ?",
     "KeepConnectedBody": "Il reste connecté après ces 4 heures, jusqu'à ce que vous le révoquiez. Rien n'y met fin tout seul.",
+    "NeedsScreenLockIos": "Keyring vérifie que c'est vous grâce au verrouillage de votre téléphone avant qu'un agent IA obtienne un accès. Activez d'abord Face ID, Touch ID ou un code dans Réglages.",
+    "NeedsScreenLockAndroid": "Keyring vérifie que c'est vous grâce au verrouillage de votre téléphone avant qu'un agent IA obtienne un accès. Activez d'abord une empreinte, le déverrouillage par le visage ou un verrouillage d'écran dans les Paramètres.",
     "KeepConnectedConfirm": "Garder connecté",
     "FailExpired": "Ce code a expiré. Relancez la commande.",
     "FailWrongNumber": "Ce n'est pas le nombre affiché dans votre terminal. Rien n'a été connecté.",

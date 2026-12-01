@@ -7,6 +7,7 @@ import Button, { ButtonType } from '../../../components/buttons/Button'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
 import AgentActionNotice, { AgentActionLine, AgentActionName } from '../components/AgentActionNotice'
+import OwnerCheckLine, { type OwnerCheckFailure } from '../components/OwnerCheckLine'
 import { AgentAvatar, AgentTag } from '../components/AgentMark'
 import AnswersOthersRow, { AnswersOthersRowProps } from '../components/AnswersOthersRow'
 import { AgentStatusChip } from '../components/AgentStatusChip'
@@ -47,6 +48,8 @@ export interface AgentDetailsViewProps {
   onChangeMemories: () => void
   onRestore: () => void
   onRetryPending: () => void
+  /** The phone's check did not confirm a "Try again": its line, under the last pending memory. */
+  retryCheck?: OwnerCheckFailure
   onExtend: () => void
   onRemove: () => void
   onConnectAgain: () => void
@@ -133,6 +136,7 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
   onChangeMemories,
   onRestore,
   onRetryPending,
+  retryCheck,
   onExtend,
   onRemove,
   onConnectAgain,
@@ -284,6 +288,9 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
                 line={actionLines.retryPending}
                 testID={testIdWithKey('AgentDetailsRetryPendingLine')}
               />
+            ) : null}
+            {i === agent.pending.length - 1 ? (
+              <OwnerCheckLine failure={retryCheck} testID={testIdWithKey('AgentDetailsRetryPendingCheckLine')} />
             ) : null}
           </View>
         ))}

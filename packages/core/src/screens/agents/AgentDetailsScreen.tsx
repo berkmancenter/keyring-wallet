@@ -40,14 +40,19 @@ import KeepConnectedSheet from '../../modules/connected-agents/screens/KeepConne
 import { agentActionLine, lineOfAction } from '../../modules/connected-agents/actionLine'
 import type { ActionResult } from '../../modules/connected-agents/actions'
 import type { AgentActionLine, AgentActionName } from '../../modules/connected-agents/components/AgentActionNotice'
+import {
+  type OwnerAnswer,
+  type OwnerCheckFailure,
+  ownerCheckFailureOf,
+} from '../../modules/connected-agents/components/OwnerCheckLine'
 import RevokeAgentSheet from '../../modules/connected-agents/screens/RevokeAgentSheet'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 import { formatTime } from '../../utils/helpers'
 
-import { askOwner } from './askOwner'
+import { askOwner, askOwnerQuietly } from './askOwner'
 
 // The owner's confirmation, in a file of its own so that a component outside these screens can ask it too.
-export { askOwner }
+export { askOwner, askOwnerQuietly }
 
 /** An agent as the hooks give it (`AgentView`). */
 export type ListedAgent = ReturnType<typeof useAgentConnections>['agents'][number]
@@ -107,12 +112,12 @@ export function retryPendingTitle(
 
 /**
  * "Keep it connected" (§7.28, D42): before the act, the owner is told what it means (the sheet's own words,
- * `KeepConnectedTitle` and `KeepConnectedBody`) and confirms on the phone ({@link askOwner}; the prompt carries the
+ * `KeepConnectedTitle` and `KeepConnectedBody`) and confirms on the phone ({@link askOwnerQuietly}; the prompt carries the
  * sheet's title). HCP 2.0-draft-3 6.1.4: "Before the act, the Authorizing Principal MUST be told what persistent
  * access means". True only when it was confirmed; closing it leaves the agent temporary, as "Not now" does.
  */
-export function askKeepConnected(t: ReturnType<typeof useTranslation>['t'], name: string): () => Promise<boolean> {
-  return askOwner(t, t('ConnectedAgents.KeepConnectedTitle', { name }))
+export function askKeepConnected(t: ReturnType<typeof useTranslation>['t'], name: string): () => Promise<OwnerAnswer> {
+  return askOwnerQuietly(t('ConnectedAgents.KeepConnectedTitle', { name }))
 }
 
 const keepStyles = StyleSheet.create({
@@ -188,7 +193,7 @@ export const AgentRevokeSheet: React.FC<{
 }
 
 /**
- * Extend (§7.7): the owner re-asks through Approve and the owner's confirmation ({@link askOwner}), and only then
+ * Extend (§7.7): the owner re-asks through Approve and the owner's confirmation ({@link askOwnerQuietly}), and only then
  * `actions.extend` runs. The grant runs 4 hours from now, as Extend sets it.
  */
 export const AgentExtendSheet: React.FC<{
@@ -200,7 +205,10 @@ export const AgentExtendSheet: React.FC<{
   const { t } = useTranslation()
   const actions = useAgentActions()
   const until = formatAgentTime(Date.now() + TEMPORARY_GRANT_MS)
-  const confirm = useMemo(() => askOwner(t, t('ConnectedAgents.ApproveTitle', { name: agent.name })), [agent.name, t])
+  const confirm = useMemo(
+    () => askOwnerQuietly(t('ConnectedAgents.ApproveTitle', { name: agent.name })),
+    [agent.name, t]
+  )
   const onApproved = useCallback(() => {
     void lineOfAction('extend', actions.extend(agent.id), agent.name)
       .then((line) => {
@@ -231,7 +239,7 @@ const ChangeMemoriesSheet: React.FC<{ agent: ListedAgent; onChanged: () => void;
   const { t } = useTranslation()
   const actions = useAgentActions()
   const { memories, create } = useMemories()
-  const confirm = useMemo(() => askOwner(t, t('ConnectedAgents.ChangeMemories')), [t])
+  const confirm = useMemo(() => askOwnerQuietly(t('ConnectedAgents.ChangeMemories')), [t])
   // A throw is the view's to word (ActionNotConfirmed); a refusal carries its line (`agentActionLine`).
   const changed = useCallback(
     async (action: 'addMemory' | 'removeMemory', change: Promise<ActionResult>) => {
@@ -394,18 +402,22 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
   )
 
   // "Try again" sends the memories still pending to the VTA's entry for this agent, so the owner confirms on the phone
-  // first ({@link askOwner}; the prompt's title is {@link retryPendingTitle}). Not confirmed, nothing is sent and the
+  // first ({@link askOwnerQuietly}; the prompt's title is {@link retryPendingTitle}). Not confirmed, nothing is sent and the
   // button stays. With nothing pending nothing is asked and nothing is sent. One prompt at a time: a second press
   // while it is up asks nothing more.
   const retrying = useRef(false)
+  // The phone's check did not confirm the retry: its line, under "Try again", until the next press.
+  const [retryCheck, setRetryCheck] = useState<OwnerCheckFailure>()
   const pending = agent?.pending
   const agentName = agent?.name ?? ''
   const retryPending = useCallback(() => {
     if (retrying.current || !pending || pending.length === 0) return
     retrying.current = true
-    void askOwner(t, retryPendingTitle(t, agentName, pending))()
-      .then((confirmed) => {
-        if (confirmed) act('retryPending', actions.retryPending(agentId))
+    setRetryCheck(undefined)
+    void askOwnerQuietly(retryPendingTitle(t, agentName, pending))()
+      .then((answer) => {
+        setRetryCheck(ownerCheckFailureOf(answer))
+        if (answer === true) act('retryPending', actions.retryPending(agentId))
       })
       .finally(() => {
         retrying.current = false
@@ -424,6 +436,7 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
       actionLines={lines}
       onRestore={() => act('restore', actions.restore(agentId))}
       onRetryPending={retryPending}
+      retryCheck={retryCheck}
       onExtend={() => setSheet('extend')}
       onRemove={() =>
         act(
