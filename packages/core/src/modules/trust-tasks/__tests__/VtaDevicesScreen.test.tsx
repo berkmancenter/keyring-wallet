@@ -6,7 +6,7 @@
  * leaves the list.
  */
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
-import { act, fireEvent, render } from '@testing-library/react-native'
+import { act, fireEvent, render, within } from '@testing-library/react-native'
 import React from 'react'
 import { StyleSheet } from 'react-native'
 
@@ -110,6 +110,31 @@ describe('an AI agent among the devices', () => {
     const tree = await show()
     expect(tree.queryByTestId(id(`AgentDevice_${deviceKey(AGENT)}`))).toBeNull()
     expect(tree.getByTestId(id('AgentDeviceOnlyThis'))).toHaveTextContent('Devices.OnlyThisPhone')
+  })
+
+  test('one this phone does not list carries the "AI agent" tag beside its name; the owner\'s own devices carry none', async () => {
+    // A browser plugin's registered binding (consumerKind `browser`) as the listing gives it: no aiAgent reading.
+    const BROWSER = 'did:key:z6MkBrowserKind000000005'
+    const browser = device(BROWSER, { deviceId: 'dev-browser', displayName: 'Chrome plugin', platform: 'browser' })
+    // `plugin` is on the access list with no binding at all.
+    jest.spyOn(vtaAgent, 'agentDevices').mockResolvedValue([thisPhone, oldPhone, aiAgent, plugin, browser])
+    const tree = await show()
+    const nameLine = tree.getByTestId(id(`AgentDeviceAiAgent_${deviceKey(AGENT)}`))
+    expect(nameLine).toHaveTextContent(/Notes helper/)
+    expect(within(nameLine).getByTestId(id('AgentTag'))).toHaveTextContent('Rooms.AgentBadge')
+    expect(tree.getAllByTestId(id('AgentTag'))).toHaveLength(1)
+    for (const did of [THIS, OLD, PLUGIN, BROWSER]) {
+      expect(within(tree.getByTestId(id(`AgentDevice_${deviceKey(did)}`))).queryByTestId(id('AgentTag'))).toBeNull()
+    }
+  })
+
+  test('CONTROL: the same row with no AI agent reading carries no tag', async () => {
+    const noKind = device(AGENT, { deviceId: 'dev-agent', displayName: 'Notes helper', limitedAccess: true })
+    jest.spyOn(vtaAgent, 'agentDevices').mockResolvedValue([thisPhone, noKind])
+    const tree = await show()
+    expect(tree.getByTestId(id(`AgentDevice_${deviceKey(AGENT)}`))).toHaveTextContent(/Notes helper/)
+    expect(tree.queryByTestId(id('AgentTag'))).toBeNull()
+    expect(tree.queryByTestId(id(`AgentDeviceAiAgent_${deviceKey(AGENT)}`))).toBeNull()
   })
 
   test('CONTROL: the same row with no AI agent reading stays, though a listed agent has its device', async () => {
