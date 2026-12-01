@@ -78,8 +78,8 @@ export const LEAK_SHAPES = Object.freeze({
 
 /**
  * The leak check: every file the agent side produced, searched for the token shapes and for the person side's ids it
- * must not hold. `files` is `{ name: text }`; `personIds` the ids only the person's side knows (entry ids, notice ids,
- * directive ids); `allowed` ids the agent holds by design (its own grant id). Resolves to `{ clean, hits }`, `hits`
+ * must not hold. `files` is `{ name: text }`; `personIds` the ids only the person's side knows (entry ids, directive
+ * ids); `allowed` ids the agent holds by design (its own grant id, and the id of the revoke notice it was sent). Resolves to `{ clean, hits }`, `hits`
  * naming per file what was found.
  */
 export function leakCheck(files, { personIds = [], allowed = [] } = {}) {

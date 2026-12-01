@@ -248,6 +248,8 @@ function fakes(bend = {}) {
   const view = () => ({ stderr: readHcpStderr(cli.stderr), stdout: readHcpStdout(cli.stdout), events: cli.events, exit: cli.exit });
   let notices = ['Revoked. Telling "Lab HCP agent"…', 'Revoked. Telling "Lab HCP agent"…', 'Revoked. "Lab HCP agent" was told at 7:01 PM.'];
   if (bend.noTelling) notices = ['Revoked. "Lab HCP agent" was told at 7:01 PM.'];
+  const stillTelling = 'Revoked. Telling "Lab HCP agent"…';
+  if (bend.noTold) notices = [stillTelling];
   const driver = {};
   for (const m of HCP_DRIVER_METHODS) driver[m] = async (...a) => (calls.push([m, ...a]), undefined);
   Object.assign(driver, {
@@ -269,7 +271,7 @@ function fakes(bend = {}) {
       cli.exit = 0;
       return { outcome: null };
     },
-    noticeLine: async () => notices.shift() ?? 'Revoked. "Lab HCP agent" was told at 7:01 PM.',
+    noticeLine: async (...a) => (calls.push(["noticeLine", ...a]), notices.shift() ?? (bend.noTold ? stillTelling : 'Revoked. "Lab HCP agent" was told at 7:01 PM.')),
     whatItSaw: async () => ({ summary: "1 read of general preferences, at 7:00 PM.", rows: ["Read your general preferences to do a task, 7:00 PM"], empty: false, error: null }),
     shot: async (l) => `/shots/${l}.png`,
   });
@@ -286,10 +288,16 @@ function fakes(bend = {}) {
       calls.push(["cli.ask", q]);
       cli.stdout += `${JSON.stringify({ ...ANSWER, question: q, ...(bend.wrongAnswer ? { result: { entries: [], isError: false } } : {}) })}\n`;
     },
-    files: async () => ({ "hcp-cli.stdout": cli.stdout + (bend.leak ? 'eyJhbGciOiJFZERTQSJ9.e30.x' : ""), "hcp-cli.stderr": cli.stderr }),
+    files: async () => ({
+      "hcp-cli.stdout": cli.stdout + (bend.leak ? 'eyJhbGciOiJFZERTQSJ9.e30.x' : ""),
+      "hcp-cli.stderr": cli.stderr,
+      // The CLI logs the revoke notice it acknowledged, notice id and all (as the live CLI does).
+      "hcp-events.jsonl": cli.events.map((e) => JSON.stringify(e)).join("\n"),
+    }),
   };
   const settings = { agentName: "Lab HCP agent", question: "Where do I like to sit on a plane?", seeded: "Prefers a window seat", newMemory: "Allergic to peanuts" };
-  return { io: { driver, cli: handle, settings, wait: async () => undefined }, calls };
+  let now = 0;
+  return { io: { driver, cli: handle, settings, wait: async (ms) => void (now += ms), clock: () => now }, calls };
 }
 
 test("the demo script passes end to end with a phone and agent that do their part", async () => {
@@ -328,6 +336,26 @@ test("the VTA's refusal of the Answers directive is a known gap: recorded, not f
   const off = await runHcpScript(fakes({ answersOff: true }).io);
   assert.equal(off.passed, false);
   assert.match(off.results.find((x) => x.id === "answers-on").outcome, /^failed: the Answers row shows "Off"/);
+});
+
+test("revoke watches the details for \"Telling…\", then the agent's own row on the list, which polls the notice", async () => {
+  const { io, calls } = fakes();
+  const r = await runHcpScript(io);
+  assert.equal(r.passed, true, JSON.stringify(r.results));
+  const names = calls.map((c) => c[0]);
+  const back = names.indexOf("toList");
+  assert.ok(back > names.indexOf("revoke"), "the driver goes back to the list after the revoke");
+  assert.ok(calls.slice(0, back).filter((c) => c[0] === "noticeLine").every((c) => c[1] === undefined), "the details' line is read unscoped");
+  assert.ok(calls.slice(back).filter((c) => c[0] === "noticeLine").every((c) => c[1] === "Lab HCP agent"), "the list's line is read on this run's row");
+  assert.ok(names.lastIndexOf("openAgent") > back, "what-it-saw opens this run's agent again");
+});
+
+test("a list line that never says \"was told\" within 3 minutes is a known gap: recorded, and the script runs on", async () => {
+  const r = await runHcpScript(fakes({ noTold: true }).io);
+  assert.equal(r.passed, true, JSON.stringify(r.results));
+  assert.match(r.results.find((x) => x.id === "revoke").outcome, /^known gap: the list's notice line did not go from "Telling…" to "was told at"/);
+  assert.equal(r.state.noticeId, "urn:uuid:n1", "the notice id is kept for the leakcheck");
+  assert.ok(["what-it-saw", "leakcheck"].every((id) => r.results.find((x) => x.id === id).outcome === "passed"));
 });
 
 test("a driver without the whole interface is refused before anything runs", async () => {

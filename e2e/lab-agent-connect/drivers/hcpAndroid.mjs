@@ -223,8 +223,22 @@ export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinA
       return { outcome: await textOf("HcpRevokeOutcome", 2000) };
     },
 
-    async noticeLine() {
-      return (await textOf("HcpNoticeLine", 200)) ?? (await textOf("HcpRevokeOutcome", 200));
+    async toList() {
+      for (let i = 0; i < 3 && !(await existsTestId(d, "HcpAgentList", 1000)); i++) await d.back();
+      await waitForTestId(d, "HcpAgentList", 30000);
+    },
+
+    async noticeLine(name) {
+      if (!name) return (await textOf("HcpNoticeLine", 200)) ?? (await textOf("HcpRevokeOutcome", 200));
+      // On the list: the notice line naming this run's agent. HcpNoticeLine is one accessible view whose label is the
+      // line ('Revoked. Telling "<name>"…', 'Revoked. "<name>" was told at …'), so it is found and read by that label.
+      // (UiAutomator2's selector parser does not match an escaped quote, so the quoted name is checked here.)
+      const sel = `new UiSelector().resourceId("${PREFIX}HcpNoticeLine").descriptionContains(${JSON.stringify(name)})`;
+      for (const el of await d.$$(`android=${sel}`)) {
+        const label = ((await el.getAttribute("content-desc").catch(() => "")) ?? "").trim();
+        if (label.includes(`"${name}"`)) return label;
+      }
+      return null;
     },
 
     async whatItSaw() {
@@ -233,11 +247,17 @@ export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinA
       const at = await firstOf(["HcpWhatItSawRows", "HcpWhatItSawSummary", "HcpWhatItSawEmpty", "HcpWhatItSawError"], 60000);
       const rows = [];
       for (const el of await d.$$(`android=new UiSelector().resourceId("${PREFIX}HcpWhatItSawRow")`)) {
-        const own = ((await el.getText().catch(() => "")) ?? "").trim();
+        // Each row is one accessible view labelled with its line ("Told it was revoked, 11:38 pm").
+        const own = ((await el.getText().catch(() => "")) ?? "").trim() || ((await el.getAttribute("content-desc").catch(() => "")) ?? "").trim();
         rows.push(own || "(row)");
       }
+      // The summary's testID is on its card's background view; the text is the sibling drawn over it.
+      const over = async () => {
+        const els = await d.$$(`//*[@resource-id="${PREFIX}HcpWhatItSawSummary"]/following-sibling::android.widget.TextView[1]`);
+        return els.length ? ((await els[0].getText().catch(() => "")) ?? "").trim() || null : null;
+      };
       const r = {
-        summary: await textOf("HcpWhatItSawSummary"),
+        summary: (await textOf("HcpWhatItSawSummary")) ?? (await over()),
         rows,
         empty: at === "HcpWhatItSawEmpty",
         error: at === "HcpWhatItSawError" ? await textOf("HcpWhatItSawError") : null,
