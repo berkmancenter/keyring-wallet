@@ -15,12 +15,16 @@ import { byTestId, createSession, ensureAppium, existsTestId, screenshot, sleep,
 import { ensureDeveloperToggle, restartApp, unlockIfLocked } from "../../lib/flows.js";
 import { runPath } from "../../lib/runDir.js";
 import { typeExact } from "../../lib/typeExact.js";
-import { authWindowIn, touchCommands } from "../lib/fingerprint.mjs";
+import { authWindowIn, pinCommands, touchCommands } from "../lib/fingerprint.mjs";
 
 const PREFIX = "com.ariesbifold:id/";
 
-/** `{ serial, finger }`: the emulator and its enrolled finger. The app id is E2E_APP_ID (lib/config.js), a `.dev` id. */
-export function createAndroidHcpDriver({ serial, finger = "1" }) {
+/**
+ * `{ serial, finger, pin, usePinAt }`: the emulator and its enrolled finger; with `pin` and `usePinAt`, the system's
+ * prompt is answered with the device PIN first (lib/fingerprint.mjs, pinCommands), the finger only if it stays up.
+ * The app id is E2E_APP_ID (lib/config.js), a `.dev` id.
+ */
+export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinAt = null }) {
   let d;
   const adb = (...args) => execFileSync("adb", ["-s", serial, ...args], { encoding: "utf8", timeout: 30000 });
 
@@ -60,6 +64,17 @@ export function createAndroidHcpDriver({ serial, finger = "1" }) {
       }
       if (authWindowIn(adb("shell", "dumpsys", "window", "windows"))) {
         await sleep(2000);
+        if (pin && usePinAt) {
+          for (const c of pinCommands(serial, pin, usePinAt)) {
+            execFileSync("adb", c, { timeout: 30000 });
+            await sleep(1500);
+          }
+          await sleep(2000);
+          if (!authWindowIn(adb("shell", "dumpsys", "window", "windows"))) {
+            touched++;
+            continue;
+          }
+        }
         const [touch, lift] = touchCommands(serial, finger);
         execFileSync("adb", touch, { timeout: 30000 });
         await sleep(800);

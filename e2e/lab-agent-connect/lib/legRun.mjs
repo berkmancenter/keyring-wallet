@@ -12,7 +12,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
 import { companionName, initialsOf, nextReviewRow, reviewIndexRow, runCompanion, shotsFolder, walkRows } from "./companion.mjs";
-import { authWindowIn, touchCommands } from "./fingerprint.mjs";
+import { authWindowIn, pinCommands, touchCommands } from "./fingerprint.mjs";
 import { grantAdmin } from "./grant.mjs";
 import { companionDir, phoneInputProblems, pluginPinProblems } from "./leg.mjs";
 import { p1Problems, parseStackEnv, roomsProblems, stackProblems } from "./p1.mjs";
@@ -108,7 +108,8 @@ export const effects = {
    * The HCP phase's link (lib/hcp.mjs): as `linkPhone`, against the HCP stack's VTA, the phone's temporary key granted
    * by `hcp/stack.mjs grant` (st.cmds[1], its last argument replaced by the key). At most 20 minutes. When
    * Keyring moves to its own key it asks for the owner (the system's "Authenticate to retrieve secret"), which
-   * prep-link-lab-vta.mjs does not answer: this touches the emulator's fingerprint at that prompt, as a person would.
+   * prep-link-lab-vta.mjs does not answer: this answers it as a person would, with the device PIN or the emulator's
+   * fingerprint (settings.emulator.promptAnswer).
    */
   async hcpLinkPhone(st, ctx, { log, runCmd, track = (p) => p, settings: s }) {
     if (!st.env(ctx).VTA_DID) throw new Error("no HCP VTA DID: hcp-stack-up did not read hcp.env");
@@ -119,6 +120,20 @@ export const effects = {
     const tick = async () => {
       if (!authWindowIn(await adb("-s", s.emulator.serial, "shell", "dumpsys", "window", "windows"))) return;
       await sleep(1500);
+      const pa = s.emulator.promptAnswer;
+      if (pa?.mode === "pin") {
+        // The device PIN first (lib/fingerprint.mjs, pinCommands: the fingerprint can fail on a cold boot).
+        for (const c of pinCommands(s.emulator.serial, s.emulator.pin, pa.usePinAt)) {
+          await adb(...c);
+          await sleep(1500);
+        }
+        await sleep(2000);
+        if (!authWindowIn(await adb("-s", s.emulator.serial, "shell", "dumpsys", "window", "windows"))) {
+          log(`answered the system's owner prompt with the device PIN (${++touches})`);
+          return;
+        }
+        log("the system's prompt is still up after the device PIN: touching the fingerprint");
+      }
       const [touch, lift] = touchCommands(s.emulator.serial, s.emulator.fingerprint);
       await adb(...touch);
       await sleep(800);

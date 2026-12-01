@@ -103,6 +103,11 @@
     "memoryMb": 2048,
     "pin": "1234",
     "fingerprint": 1,
+    "promptAnswer": {
+      "what": "How the lab answers Keyring's owner prompt (the system's \"Authenticate to retrieve secret\"): \"pin\" taps its Use PIN button at usePinAt and types pin, then touches the fingerprint only if the prompt is still up; \"fingerprint\" touches the finger only. pin is the default because on some cold boots the emulator's fingerprint token does not match the owner-confirm key (lib/fingerprint.mjs, pinCommands)",
+      "mode": "pin",
+      "usePinAt": [146, 2242]
+    },
     "gateAvds": ["Pixel_6_API_33", "Pixel_8_API_33", "Signin_API_33", "Lostreq_API_33"],
     "gatePorts": [5554, 5570, 5572, 5574],
     "gateAvdEnv": ["AVD", "SIGNIN_AVD", "LOSTREQ_AVD"]

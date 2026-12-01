@@ -286,8 +286,8 @@ minutes between attempts that fail on a tunnel (`stack.mjs` says so when cloudfl
 
 1. `connect`: the CLI (`vta-agent-memory hcp connect --vta-did … --no-qr`) prints a link and a match number. Keyring takes
    the link ("Paste the link instead") and asks for the number, which is typed from the terminal.
-2. `approve`: the Approve screen, Approve, and the system's biometric prompt answered by the emulator's fingerprint.
-   Keyring shows Connected, and the CLI prints `Approved. Grant <id>` and logs `granted`.
+2. `approve`: the Approve screen, Approve, and the system's owner prompt answered with the device PIN ("Use PIN"), the
+   emulator's fingerprint only if the prompt stays up (`emulator.promptAnswer`, below). Keyring shows Connected, and the CLI prints `Approved. Grant <id>` and logs `granted`.
 3. `query`: a question on the CLI's stdin is answered with the seeded entry.
 4. `answers-on`: the agent's "Answers other people" row is switched On through its sheet. **Known gap:** Keyring
    sends the Trust Task `https://trusttasks.org/spec/hcp/directives/set/0.1`, and no VTA serves it yet: the pinned VTI
@@ -383,6 +383,14 @@ Make the AVD once, as the gate's `Signin_API_33` was made: API 33, Google APIs, 
 device PIN `1234` and fingerprint 1 enrolled (Settings → Security → Fingerprint, touching with
 `adb emu finger touch 1`). Keyring's user-verification key is biometric only, so the fingerprint is what Approve needs.
 `LAB_AVD` names another AVD of the lab's own.
+
+The HCP phase answers Keyring's owner prompt ("Authenticate to retrieve secret", the owner-confirm key: biometric or
+device PIN, valid 5 s) with the device PIN by default (`emulator.promptAnswer.mode` `pin`): it taps the prompt's Use PIN
+at `usePinAt`, types the PIN and presses Enter, and touches the fingerprint only if the prompt is still up. On some cold
+boots the emulator accepts the touch but keystore2 refuses its token for that key ("matching auth token is expired"), so
+Keyring says it couldn't confirm it's you; the PIN's token always matches. The prompt is a secure window (screencap is
+empty, UiAutomator cannot see it): `usePinAt` was read off `adb emu screenrecord screenshot` on this AVD (1080x2400), so
+a different AVD needs its own. Mode `fingerprint` restores the finger-only answer.
 
 ## One heavy run at a time
 

@@ -7,7 +7,8 @@
  * Environment: HCP_VTA_DID (the VTA), HCP_CLI_BIN (the CLI), HCP_CLI_HOME (a home of its own for the CLI: its key,
  * sessions and events file), PLATFORM (android, the default, or ios), AGENT_NAME, HCP_QUESTION, HCP_SEEDED (an entry the
  * answer must hold), HCP_NEW_MEMORY, E2E_APP_ID (a `.dev` id: never the store app), E2E_KEEP_STATE=1 (the install is
- * the linked one). Android: ANDROID_UDID (an emulator) and FINGER (default 1). iOS: drivers/hcpIos.mjs.
+ * the linked one). Android: ANDROID_UDID (an emulator), FINGER (default 1), and DEVICE_PIN with
+ * USE_PIN_AT ("x,y") to answer the system's prompt with the device PIN first. iOS: drivers/hcpIos.mjs.
  *
  * Output: `LAB-HCP <json>` on its last line, hcp-result.json and the CLI's hcp-cli.stdout, hcp-cli.stderr and
  * hcp-events.jsonl in the run directory (E2E_RUN_DIR). Exit 0 when every step passed; 1 otherwise.
@@ -109,7 +110,12 @@ try {
   if (PLATFORM === "android") {
     const attended = attendedOnly(env.ANDROID_UDID);
     if (attended) throw new Error(attended);
-    driver = createAndroidHcpDriver({ serial: env.ANDROID_UDID, finger: env.FINGER || "1" });
+    driver = createAndroidHcpDriver({
+      serial: env.ANDROID_UDID,
+      finger: env.FINGER || "1",
+      pin: env.DEVICE_PIN || "",
+      usePinAt: env.USE_PIN_AT ? env.USE_PIN_AT.split(",").map(Number) : null,
+    });
   } else if (PLATFORM === "ios") driver = createIosHcpDriver({ udid: env.IOS_UDID });
   else throw new Error(`PLATFORM=${PLATFORM}: android or ios`);
   mkdirSync(runDir, { recursive: true });

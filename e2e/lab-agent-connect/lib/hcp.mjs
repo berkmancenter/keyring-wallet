@@ -369,6 +369,9 @@ export function hcpPlan(s, h, repo) {
               HCP_CLI_BIN: h.cli.bin,
               HCP_CLI_HOME: join(ctx.runDir, "hcp-cli-home"),
               FINGER: String(s.emulator.fingerprint),
+              ...(s.emulator.promptAnswer?.mode === "pin"
+                ? { DEVICE_PIN: s.emulator.pin, USE_PIN_AT: s.emulator.promptAnswer.usePinAt.join(",") }
+                : {}),
               AGENT_NAME: h.agentName,
               HCP_QUESTION: h.question,
               HCP_SEEDED: h.seeded,
