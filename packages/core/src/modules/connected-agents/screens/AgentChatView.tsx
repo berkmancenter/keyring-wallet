@@ -21,10 +21,12 @@
 import React, { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FlatList, Pressable, StyleSheet, TextInput, View } from 'react-native'
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
+import { useMeasuredKeyboardOffset } from '../../trust-tasks/screens/keyboardOffset'
 import { type MentionReport, mentionReportLines } from '../chat/mentionReport'
 import { AgentAvatar, AgentTag } from '../components/AgentMark'
 import { AGENT_COLORS } from '../components/agentStyle'
@@ -180,6 +182,10 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
 }) => {
   const { t } = useTranslation()
   const items = useMemo(() => chatItems(messages, reports ?? []), [messages, reports])
+  // The composer rides above the keyboard (run 1 on 283, F4: the keyboard covered it). As in a room's chat
+  // (`Room.tsx`): keyboard-controller's view, which lifts on Android too, by where its parent starts on screen,
+  // measured. This screen hides the navigator's header and draws its own, so there is no header height to start from.
+  const keyboard = useMeasuredKeyboardOffset(0)
   const [text, setText] = useState('')
   // Stopped at 20: nothing more is sent until the agent answers, so the composer takes nothing.
   const composerOff = stopped
@@ -219,87 +225,95 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
         </View>
       </View>
 
-      {state === 'notConnected' ? (
-        <View style={styles.unreachable} testID={testIdWithKey('AgentChatState')}>
-          <Icon name="clock-outline" size={18} color={AGENT_COLORS.warnText} />
-          <ThemedText style={styles.unreachableText}>{t('ConnectedAgents.StatusUnreachable')}</ThemedText>
-        </View>
-      ) : null}
+      <KeyboardAvoidingView
+        ref={keyboard.ref}
+        onLayout={keyboard.onLayout}
+        style={{ flex: 1 }}
+        behavior="padding"
+        keyboardVerticalOffset={keyboard.offset}
+      >
+        {state === 'notConnected' ? (
+          <View style={styles.unreachable} testID={testIdWithKey('AgentChatState')}>
+            <Icon name="clock-outline" size={18} color={AGENT_COLORS.warnText} />
+            <ThemedText style={styles.unreachableText}>{t('ConnectedAgents.StatusUnreachable')}</ThemedText>
+          </View>
+        ) : null}
 
-      <FlatList
-        data={items}
-        keyExtractor={(item) => (item.kind === 'message' ? `m ${item.message.id}` : `r ${item.report.id}`)}
-        contentContainerStyle={styles.list}
-        keyboardShouldPersistTaps="handled"
-        renderItem={({ item: listItem }) => {
-          if (listItem.kind === 'report') {
-            // Keyring's own line: no side, no bubble, no sender (T5).
+        <FlatList
+          data={items}
+          keyExtractor={(item) => (item.kind === 'message' ? `m ${item.message.id}` : `r ${item.report.id}`)}
+          contentContainerStyle={styles.list}
+          keyboardShouldPersistTaps="handled"
+          renderItem={({ item: listItem }) => {
+            if (listItem.kind === 'report') {
+              // Keyring's own line: no side, no bubble, no sender (T5).
+              return (
+                <View style={styles.report} accessible testID={testIdWithKey('AgentChatMentionReport')}>
+                  {mentionReportLines(listItem.report, t).map((line) => (
+                    <ThemedText key={line} style={styles.reportText}>
+                      {line}
+                    </ThemedText>
+                  ))}
+                </View>
+              )
+            }
+            const item = listItem.message
             return (
-              <View style={styles.report} accessible testID={testIdWithKey('AgentChatMentionReport')}>
-                {mentionReportLines(listItem.report, t).map((line) => (
-                  <ThemedText key={line} style={styles.reportText}>
-                    {line}
-                  </ThemedText>
-                ))}
+              <View style={styles.bubbleRow}>
+                <View
+                  style={[styles.bubble, item.mine ? styles.mine : styles.theirs]}
+                  testID={testIdWithKey('AgentChatBubble')}
+                >
+                  <ThemedText style={item.mine ? styles.mineText : styles.theirsText}>{item.text}</ThemedText>
+                </View>
+                <ThemedText style={[styles.time, item.mine ? styles.timeMine : styles.timeTheirs]}>
+                  {formatTime(item.at)}
+                </ThemedText>
               </View>
             )
-          }
-          const item = listItem.message
-          return (
-            <View style={styles.bubbleRow}>
-              <View
-                style={[styles.bubble, item.mine ? styles.mine : styles.theirs]}
-                testID={testIdWithKey('AgentChatBubble')}
-              >
-                <ThemedText style={item.mine ? styles.mineText : styles.theirsText}>{item.text}</ThemedText>
+          }}
+          ListFooterComponent={
+            stopped && state !== 'versionMismatch' ? (
+              <View style={styles.waiting} testID={testIdWithKey('AgentChatState')}>
+                <ThemedText style={styles.waitingText}>{t('ConnectedAgents.ChatWaiting')}</ThemedText>
               </View>
-              <ThemedText style={[styles.time, item.mine ? styles.timeMine : styles.timeTheirs]}>
-                {formatTime(item.at)}
-              </ThemedText>
-            </View>
-          )
-        }}
-        ListFooterComponent={
-          stopped && state !== 'versionMismatch' ? (
-            <View style={styles.waiting} testID={testIdWithKey('AgentChatState')}>
-              <ThemedText style={styles.waitingText}>{t('ConnectedAgents.ChatWaiting')}</ThemedText>
-            </View>
-          ) : null
-        }
-      />
+            ) : null
+          }
+        />
 
-      {state === 'versionMismatch' ? (
-        <View style={styles.versionMismatch} testID={testIdWithKey('AgentChatState')}>
-          <ThemedText style={styles.versionMismatchText}>{t('ConnectedAgents.VersionMismatch')}</ThemedText>
-        </View>
-      ) : (
-        <View style={styles.composer}>
-          <TextInput
-            style={[styles.input, composerOff && styles.inputOff]}
-            value={text}
-            onChangeText={setText}
-            placeholder={t('Chat.MessagePlaceholder')}
-            placeholderTextColor={AGENT_COLORS.disabled}
-            editable={!composerOff}
-            accessibilityLabel={t('Chat.MessagePlaceholder')}
-            accessibilityState={{ disabled: composerOff }}
-            testID={testIdWithKey('AgentChatInput')}
-            onSubmitEditing={send}
-            returnKeyType="send"
-          />
-          <Pressable
-            onPress={send}
-            disabled={!canSend}
-            accessibilityRole="button"
-            accessibilityLabel={t('Global.Send')}
-            accessibilityState={{ disabled: !canSend }}
-            testID={testIdWithKey('AgentChatSend')}
-            style={[styles.send, { backgroundColor: canSend ? AGENT_COLORS.primary : AGENT_COLORS.quietBg }]}
-          >
-            <Icon name="arrow-up" size={22} color={canSend ? '#FFFFFF' : AGENT_COLORS.disabled} />
-          </Pressable>
-        </View>
-      )}
+        {state === 'versionMismatch' ? (
+          <View style={styles.versionMismatch} testID={testIdWithKey('AgentChatState')}>
+            <ThemedText style={styles.versionMismatchText}>{t('ConnectedAgents.VersionMismatch')}</ThemedText>
+          </View>
+        ) : (
+          <View style={styles.composer}>
+            <TextInput
+              style={[styles.input, composerOff && styles.inputOff]}
+              value={text}
+              onChangeText={setText}
+              placeholder={t('Chat.MessagePlaceholder')}
+              placeholderTextColor={AGENT_COLORS.disabled}
+              editable={!composerOff}
+              accessibilityLabel={t('Chat.MessagePlaceholder')}
+              accessibilityState={{ disabled: composerOff }}
+              testID={testIdWithKey('AgentChatInput')}
+              onSubmitEditing={send}
+              returnKeyType="send"
+            />
+            <Pressable
+              onPress={send}
+              disabled={!canSend}
+              accessibilityRole="button"
+              accessibilityLabel={t('Global.Send')}
+              accessibilityState={{ disabled: !canSend }}
+              testID={testIdWithKey('AgentChatSend')}
+              style={[styles.send, { backgroundColor: canSend ? AGENT_COLORS.primary : AGENT_COLORS.quietBg }]}
+            >
+              <Icon name="arrow-up" size={22} color={canSend ? '#FFFFFF' : AGENT_COLORS.disabled} />
+            </Pressable>
+          </View>
+        )}
+      </KeyboardAvoidingView>
     </View>
   )
 }
