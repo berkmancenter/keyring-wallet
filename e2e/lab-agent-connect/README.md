@@ -369,8 +369,15 @@ runs the VTC that hosts the lab's rooms, so one stack serves HCP (the VTA with `
   as an administrator offline. That write takes effect at once: VTI-VTC-023 does not hold it, it only opens an
   `acknowledge` action item, and acknowledging clears the item and nothing else (the room setup acknowledges it). `hcp.env` gains
   `HCP_VTC_DID` and `HCP_VTC_URL`; the pin check and the running-image check cover the VTC; port `hcp.ports.vtc`.
-- **Not yet:** the room itself. The P1 run (`tsp-reference/ref-25-agent-pairing/p1-exit`) needs one `open` room, the
-  owner's persona and a second member (its `p1-room.json`); making them on this stack is the room setup, the next step.
+- **The room** (`stack.mjs room`, after `up`): the P1 run (`tsp-reference/ref-25-agent-pairing/p1-exit`) needs one
+  `open` room, the owner's persona and a second member. The step grants the VTC's own DID room rights at the VTA,
+  makes a persona key in `room-owner` and in `room-member` and the second member's client (role `application`),
+  redeems the step-up approver invite the entrypoint minted offline (`vtc admin enrol-approver`, with a fresh approver
+  `did:key`), admits both personas, creates a community-owned open room and offers it to both (each answering the
+  step-up, which `single_admin_mode` does not waive), and has each persona accept through `rooms/keys/act`. It writes
+  `p1-room.json` and `vta/status.json` (the VTA marked `external`, so `lab/vta.sh status` asks it over HTTP) into
+  `LAB_HCP_STATE`, which is then the P1 run's `P1_LAB_DIR`. The shapes no live run has confirmed are
+  `ROOM_ASSUMPTIONS` in `lib/hcpRoom.mjs`.
 - **The P1 HCP rows** (an agent added to a room, "What my agent saw", "Answers on", Delete memory, HTTP parity) are the
   step `hcp-p1-rows`, always skipped with what each waits on (`HCP_P1_ROWS` in `lib/hcp.mjs`): VTI main serves no V1
   task yet (A7 `directives/set`, H1 `entries/{get,revise,withdraw}` and `grants/{read-own,relinquish}`, H0/A10 HTTP
