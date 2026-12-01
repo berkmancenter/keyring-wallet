@@ -1411,6 +1411,8 @@ flowchart LR
 
 **Exit: the `agent-connect-p0` demo on the lab and a physical phone (§7.0).**
 
+**Phone-half evidence so far.** 2026-12-01: Alberto's first manual run on an iPhone, on store build 283, against a VTA at 0.89. It covered pairing, connect, chat (no reply), Revoke and Delete memory. The run, its five measurements and sixteen findings, each with its owner, its canvas frame and the pull request that fixes it, are in [`2026-12-01-al-22.md`](./agent-connect-plan/2026-12-01-al-22.md). It is evidence toward the exit, not the exit: the chat did not answer.
+
 ### 7.13 Step 7: add an agent to a room (P1)
 
 **Owner:** Keyring core and the UI/UX lane
@@ -1758,5 +1760,6 @@ Decided and so not listed (where each now lives): the number typed, not compared
 | 57 | [`agent-connect-plan/2026-12-01-al-17.md`](./agent-connect-plan/2026-12-01-al-17.md): this plan's §3.16 layer 2 states the agent profile record's `title`: the slug of the agent's handle, as the plugin writes it and the shared vector states it (Alberto, 2026-12-01: "yes to both, slug as room name") |
 | 59 | [`agent-connect-plan/2026-12-01-al-19.md`](./agent-connect-plan/2026-12-01-al-19.md): mockups 05, 20, 25 and 28 say "the phone's lock" in their notes where they said "face or fingerprint", after `2026-12-01-al-10.md`; the full form only at Approve, as this plan's §6 has it; narrowing's "no biometric" becomes "no phone check"; the old SVGs linked by permalink; no plan text, string or screen changes |
 | 60 | [`agent-connect-plan/2026-12-01-al-20.md`](./agent-connect-plan/2026-12-01-al-20.md): this plan's §7.0 lists the builds and OTA updates carrying agent connect that reached testers: store build 283 (2026-12-01) and OTA 283.1, the scanner fix; facts read from git and the workflow runs |
+| 62 | [`agent-connect-plan/2026-12-01-al-22.md`](./agent-connect-plan/2026-12-01-al-22.md): Alberto's first manual agent connect run on store build 283 (iPhone, VTA 0.89), recorded as the first phone-half evidence for step 7.12; five measurements and sixteen findings, each with its owner, canvas frame and fixing pull request |
 
 The ledger of asks for upstream is [`agent-connect-plan/vti-asks.md`](./agent-connect-plan/vti-asks.md) (this plan's §10).
