@@ -95,8 +95,26 @@ jobs:
       - name: Setup NodeJS
         uses: ./.github/workflows/actions/setup-node
 
+      # The framework's dependency cache, restored here and never saved. The entry every pull request and the merge
+      # queue can read is the one framework-full.yml saves on main; this step names the same paths and the same key, or
+      # it matches nothing. On a hit yarn runs no install script, so the install below downloads nothing and a refused
+      # binary download cannot fail it. For the same reason the key hashes app/patches: the app's postinstall
+      # (patch-package) does not run on a hit, so an entry made with other patches must not match.
+      # scripts/ci/yarn-install.test.mjs holds every copy of the paths and the key together.
+      - name: Restore dependencies (saved on main by the framework's full suite)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            node_modules
+            app/node_modules
+            packages/*/node_modules
+            .yarn/cache
+            .yarn/install-state.gz
+          key: framework-deps-v2-${{ runner.os }}-${{ hashFiles('yarn.lock', '.yarnrc.yml', '.yarn/patches/**', 'app/patches/**', 'package.json', 'app/package.json', 'packages/*/package.json', '.github/workflows/actions/setup-node/action.yml') }}
+
+      # Tried again when it fails: scripts/ci/yarn-install.sh says why.
       - name: Install dependencies
-        run: yarn install --immutable
+        run: bash scripts/ci/yarn-install.sh
 
       - name: Build the Node-consumed packages
         run: yarn build:packages
@@ -219,17 +237,20 @@ jobs:
         uses: actions/cache@v4
         with:
           # The one install of the repository (app and packages/* are its workspaces, one yarn.lock at the root).
+          # The key hashes everything an install script reads: app/patches too, since the app's postinstall
+          # (patch-package) does not run again when this entry is restored.
           path: |
             node_modules
             app/node_modules
             packages/*/node_modules
             .yarn/cache
             .yarn/install-state.gz
-          key: framework-deps-v2-${{ runner.os }}-${{ hashFiles('yarn.lock', '.yarnrc.yml', '.yarn/patches/**', 'package.json', 'app/package.json', 'packages/*/package.json', '.github/workflows/actions/setup-node/action.yml') }}
+          key: framework-deps-v2-${{ runner.os }}-${{ hashFiles('yarn.lock', '.yarnrc.yml', '.yarn/patches/**', 'app/patches/**', 'package.json', 'app/package.json', 'packages/*/package.json', '.github/workflows/actions/setup-node/action.yml') }}
 
+      # Tried again when it fails: scripts/ci/yarn-install.sh says why.
       - name: Install dependencies
         if: steps.plan.outputs.work == 'true'
-        run: yarn install --immutable
+        run: bash scripts/ci/yarn-install.sh
 
       - name: Build what the tests load
         if: steps.plan.outputs.work == 'true' && steps.plan.outputs.build != ''
@@ -304,8 +325,26 @@ jobs:
       - name: Setup NodeJS
         uses: ./.github/workflows/actions/setup-node
 
+      # The framework's dependency cache, restored here and never saved. The entry every pull request and the merge
+      # queue can read is the one framework-full.yml saves on main; this step names the same paths and the same key, or
+      # it matches nothing. On a hit yarn runs no install script, so the install below downloads nothing and a refused
+      # binary download cannot fail it. For the same reason the key hashes app/patches: the app's postinstall
+      # (patch-package) does not run on a hit, so an entry made with other patches must not match.
+      # scripts/ci/yarn-install.test.mjs holds every copy of the paths and the key together.
+      - name: Restore dependencies (saved on main by the framework's full suite)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            node_modules
+            app/node_modules
+            packages/*/node_modules
+            .yarn/cache
+            .yarn/install-state.gz
+          key: framework-deps-v2-${{ runner.os }}-${{ hashFiles('yarn.lock', '.yarnrc.yml', '.yarn/patches/**', 'app/patches/**', 'package.json', 'app/package.json', 'packages/*/package.json', '.github/workflows/actions/setup-node/action.yml') }}
+
+      # Tried again when it fails: scripts/ci/yarn-install.sh says why.
       - name: Install dependencies
-        run: yarn install --immutable
+        run: bash scripts/ci/yarn-install.sh
 
       - name: Build the Node-consumed packages
         run: yarn build:packages

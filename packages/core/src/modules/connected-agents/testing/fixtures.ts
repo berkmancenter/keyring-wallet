@@ -8,6 +8,42 @@
 import { viewOf, type MemoryNames } from '../status'
 import type { AgentConnection, AgentStatus, AgentView } from '../types'
 
+/**
+ * What a VTA answers to an agent's `acl/grant` 0.3 that it cannot hold, or undefined for one it accepts. For the fake
+ * access ports of the tests, so a fake does not accept what a VTA refuses. Measured on a lab VTA 0.87.2 (`bf35b6787`),
+ * 2026-11-30; the first text is in vta-service `operations/acl_v0_3.rs` at 0.84.0 and 0.87.0 too:
+ * - no capability (`capabilities: { scope: 'none' }`, which is what an empty list was sent as): 400 `malformedRequest`,
+ *   "this VTA cannot hold an entry with no capabilities at all; list the ones it should hold, or choose a narrower role";
+ * - no context (`act: { scope: 'contexts', contexts: [] }`): 400 `malformedRequest`, the payload fails the schema.
+ */
+export function vtaGrantRefusal(grant: {
+  contexts: readonly string[]
+  capabilities: readonly string[]
+}): { code: string; message: string } | undefined {
+  if (grant.contexts.length === 0)
+    return { code: 'malformedRequest', message: 'malformed request: payload does not conform to acl/grant/0.3' }
+  if (grant.capabilities.length === 0)
+    return {
+      code: 'malformedRequest',
+      message:
+        'malformed request: validation error: this VTA cannot hold an entry with no capabilities at all; list the ones it should hold, or choose a narrower role',
+    }
+  return undefined
+}
+
+/**
+ * An expiry as a VTA lists it back: whole seconds, the milliseconds dropped, written `…:44Z` (the HTTPS binding; a
+ * phone has also read `…:44+00:00`). For the fakes: one that returns an expiry as it was sent hides that a time with
+ * milliseconds never reads back equal (measured on a lab VTA 0.87.2, 2026-11-30).
+ */
+export const vtaListedExpiry = (sent: string): string =>
+  new Date(Math.floor(Date.parse(sent) / 1000) * 1000).toISOString().replace('.000Z', 'Z')
+
+/** A `VtiRefusal` as a fake throws one: read by its name and its code, never by class. */
+export function refusalError(refusal: { code: string; message: string }): Error {
+  return Object.assign(new Error(refusal.message), { name: 'VtiRefusal', code: refusal.code })
+}
+
 /** A fixed clock for the fixtures: 2026-11-26 12:00:00Z. */
 export const FIXTURE_NOW = Date.UTC(2026, 10, 26, 12, 0, 0)
 
@@ -105,3 +141,22 @@ export const SPECIAL_VIEWS = {
   keyChanged: () =>
     viewOf(agentRecord({ keyChanged: true }), { now: FIXTURE_NOW, names: fixtureNames, ownerName: 'Ada' }) as AgentView,
 }
+
+/**
+ * Community labels that are not a name by the mention report's `names` rule (`isDrawableName`), so Keyring sends no
+ * `roomName` for them (room-offer 1.1, WO-67): the plugin names the room in its report by that value, and the report
+ * would be refused as `room`. Written with escapes, so no invisible character sits in this file.
+ */
+export const NOT_DRAWABLE_ROOM_NAMES: readonly (readonly [string, string])[] = [
+  ['a leading space', ' Book club'],
+  ['a trailing space', 'Book club '],
+  ['a tab', 'Book\tclub'],
+  ['a newline', 'Book\nclub'],
+  ['U+200E (left-to-right mark)', 'Book\u200eclub'],
+  ['U+2028 (line separator)', 'Book\u2028club'],
+  ['a leading U+FEFF', '\ufeffBook club'],
+  ['201 code points', '\u{1f33b}'.repeat(201)],
+]
+
+/** The longest community label that is a name by the mention report's `names` rule: 200 code points. */
+export const LONGEST_ROOM_NAME = '\u{1f33b}'.repeat(200)

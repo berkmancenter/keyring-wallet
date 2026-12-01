@@ -18,7 +18,6 @@ import React from 'react'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { memoryGenericRecords } from '../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
-import { requestBiometricConfirmationUI } from '../../../contexts/biometric-confirmation'
 import { setAgentConnectEnabled } from '../../../modules/connected-agents/agentConnectFlag'
 import {
   ConnectedAgentsProvider,
@@ -62,6 +61,7 @@ import {
   hcpSchemas,
   type HcpValidators,
 } from '../../../modules/connected-agents/hcp/__tests__/fixtures/hcpSchemas'
+import { confirmOwner } from '../../../modules/trust-tasks/module/ownerConfirm'
 import type { VtiApproval } from '../../../modules/trust-tasks/module/vtaAgent'
 import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
@@ -74,8 +74,8 @@ import HcpWhatItSawScreen from '../HcpWhatItSawScreen'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
-jest.mock('../../../contexts/biometric-confirmation', () => ({
-  requestBiometricConfirmationUI: jest.fn(async () => ({ status: 'confirmed', timestamp: '' })),
+jest.mock('../../../modules/trust-tasks/module/ownerConfirm', () => ({
+  confirmOwner: jest.fn(async () => ({ ok: true })),
 }))
 jest.mock('../../../components/misc/ScanCamera', () => ({ __esModule: true, default: () => null }))
 jest.mock('react-native-permissions', () => ({
@@ -313,8 +313,8 @@ describe('the HCP V0 demo script, on Keyring', () => {
     await act(async () => {
       fireEvent.press(connect.getByTestId(id('HcpApproveButton')))
     })
-    // Only behind the phone's face or fingerprint check.
-    expect(requestBiometricConfirmationUI).toHaveBeenCalled()
+    // Only behind the owner's confirmation on the phone (face, fingerprint or passcode).
+    expect(confirmOwner).toHaveBeenCalled()
     await waitFor(() => expect(vta.source.decide).toHaveBeenCalledWith(hcpApproval().id, 'approve'))
     await waitFor(() => expect(connect.getByTestId(id('ConnectConnected'))).toBeTruthy())
     const recorded = await store.list()

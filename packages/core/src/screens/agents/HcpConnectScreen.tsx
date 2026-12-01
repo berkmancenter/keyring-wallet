@@ -30,7 +30,7 @@ import ConnectFailureView from '../../modules/connected-agents/screens/ConnectFa
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 import { testIdWithKey } from '../../utils/testable'
 
-import { askBiometric, formatAgentTime } from './AgentDetailsScreen'
+import { askOwner, formatAgentTime } from './AgentDetailsScreen'
 
 type HcpConnectScreenProps = StackScreenProps<MyAgentStackParams, Screens.HcpConnect>
 
@@ -124,16 +124,8 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
   // the same instant the record keeps.
   const until = state.state === 'approved' ? formatAgentTime(Date.parse(state.view.expiresAt)) : ''
 
-  // The base path's biometric ask; its description is the "own terminal" line, which names no time the HCP grant
-  // term might not match.
-  const confirm = useMemo(
-    () =>
-      askBiometric(name ?? '', link?.threadId ?? '', {
-        title: t('ConnectedAgents.ApproveTitle', { name: name ?? '' }),
-        description: t('ConnectedAgents.ApproveOwnTerminal'),
-      }),
-    [name, link, t]
-  )
+  // The base path's owner confirmation (`askOwner`: face, fingerprint or passcode); the prompt carries Approve's title.
+  const confirm = useMemo(() => askOwner(t, t('ConnectedAgents.ApproveTitle', { name: name ?? '' })), [name, t])
 
   if (!link) return <ConnectFailureView end="not-a-pairing-code" onClose={back} />
   if (name === undefined) return <HcpNameStep onContinue={onName} onCancel={back} />

@@ -20,7 +20,7 @@ import { completeEnrolment } from './carriage'
 import type { ConnectionRecords } from './driver'
 import { entryLive } from './entryRead'
 import { personaSigningKeyId } from './driver'
-import { NOT_FINISHED_AFTER_MS, TEMPORARY_GRANT_MS } from './pairing'
+import { MEMORY_WRITE, NO_MEMORY_CAPABILITIES, NOT_FINISHED_AFTER_MS, TEMPORARY_GRANT_MS, expiryIso } from './pairing'
 import { expiresAtMs, memoryDrift, roomContextsOf, statusOf } from './status'
 import type { AgentConnection } from './types'
 import { buildVdcGrant, issueVdc, vdcScopeOf, vtaVdcSigner, type VdcSignPort } from './vdc'
@@ -203,7 +203,9 @@ export class AgentActions {
     const now = clock()
     if (record.grantType !== 'temporary' || statusOf(record, now) === 'expired' || record.state !== 'active')
       return fail('notOffered')
-    const expiresAt = iso(now + TEMPORARY_GRANT_MS)
+    // On a whole second, as a VTA holds it: the read back below is exact, and would never match a time with
+    // milliseconds (`expiryIso`).
+    const expiresAt = expiryIso(now + TEMPORARY_GRANT_MS)
     try {
       const entry = await entryOf(access, record)
       if (!entry) return fail('notListed')
@@ -298,6 +300,8 @@ export class AgentActions {
     const record = await this.ports.connections.get(id)
     if (!record) return fail('noRecord')
     if (record.state !== 'active' || statusOf(record, this.ports.clock()) === 'expired') return fail('notOffered')
+    /** The capability list written with this change, when it changed one. */
+    let capabilities: string[] | undefined
     try {
       const entry = await entryOf(this.ports.access, record)
       if (!entry) return fail('notListed')
@@ -307,12 +311,47 @@ export class AgentActions {
       const to = target(held)
       if (to.length === 0) return fail('lastMemory')
       const same = to.length === held.length && to.every((c) => held.includes(c))
-      if (!same) await this.ports.access.narrowOrWidenCapabilities({ subject: entry.subject, act: { from: held, to } })
+      // An agent with no memory lists `memory-read` and not `memory-write` (`NO_MEMORY_CAPABILITIES`, D61).
+      // - The owner's approved change that gives such an agent its first memory also gives it exactly `memory-write`,
+      //   in the same write, so it can read and change that memory as the sheet says. "Such an agent" is one this
+      //   phone records with no memory: an entry that lists `memory-read` alone for another reason is not widened.
+      // - The change that takes an agent's last memory away takes `memory-write` back, so it is again an agent with
+      //   no memory. That only narrows, and it holds for any agent left with none (one whose entry keeps a room's
+      //   context included).
+      // Nothing else is ever added, and an entry that lists no `memory-read`, or does not state its capabilities, is
+      // left as it is. Both are decided from the entry as the VTA lists it NOW, not from whether the contexts still
+      // need a write: a take-back whose own write failed is due again on the retry, when the contexts already match.
+      const listed = entry.capabilityScope?.stated === 'listed' ? entry.capabilityScope.capabilities : undefined
+      const readsMemory = listed !== undefined && NO_MEMORY_CAPABILITIES.every((c) => listed.includes(c))
+      const gainsAMemory = change.add.length > 0
+      const hadNoMemory = record.memoryContexts.length === 0
+      const memoriesLeft = record.memoryContexts.filter((c) => !change.remove.includes(c)).length + change.add.length
+      if (readsMemory && listed && gainsAMemory && hadNoMemory && !listed.includes(MEMORY_WRITE))
+        capabilities = [...listed, MEMORY_WRITE]
+      else if (readsMemory && listed && !gainsAMemory && memoriesLeft === 0 && listed.includes(MEMORY_WRITE))
+        capabilities = listed.filter((c) => c !== MEMORY_WRITE)
+      if (!same || capabilities)
+        await this.ports.access.narrowOrWidenCapabilities({
+          subject: entry.subject,
+          ...(same ? {} : { act: { from: held, to } }),
+          ...(capabilities ? { capabilities } : {}),
+        })
       const after = await entryOf(this.ports.access, record)
       if (!after) return fail('notListed')
       const now = heldContexts(after)
       if (change.add.some((c) => !now.includes(c)) || change.remove.some((c) => now.includes(c)))
         return fail('notApplied')
+      // The capability change is read back as the contexts are: the record takes it only once the VTA lists exactly
+      // that set, so the record never says less than the entry holds.
+      const holds = after.capabilityScope?.stated === 'listed' ? after.capabilityScope.capabilities : undefined
+      if (capabilities) {
+        const wanted = capabilities
+        if (!holds || holds.length !== wanted.length || !wanted.every((c) => holds.includes(c)))
+          return fail('notApplied')
+      }
+      // What the record keeps is what the VTA lists after the change, whether or not this call wrote it: a change
+      // that landed on an earlier try, whose record was never written, is recorded now.
+      capabilities = holds ? [...holds] : undefined
     } catch {
       return fail('unreachable')
     }
@@ -326,7 +365,14 @@ export class AgentActions {
         ...change.add.filter((c) => !r.contexts.includes(c)),
       ]
       const pendingContexts = r.pendingContexts.filter((c) => !change.remove.includes(c) && !change.add.includes(c))
-      return { ...r, memoryContexts, contexts, pendingContexts, lastReconciledAt: iso(this.ports.clock()) }
+      return {
+        ...r,
+        memoryContexts,
+        contexts,
+        pendingContexts,
+        ...(capabilities ? { capabilities } : {}),
+        lastReconciledAt: iso(this.ports.clock()),
+      }
     })
     return ok
   }

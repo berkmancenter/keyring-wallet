@@ -3,7 +3,7 @@
  * `useAgentActions()`. A container only: it reads hooks and passes props.
  *
  * - Open goes to the details; Connect, and Connect again (with the expired agent's id), to "Connect an agent".
- * - Extend re-asks through Approve and the biometric (`AgentExtendSheet`), Remove is `actions.remove`, and Revoke opens
+ * - Extend re-asks through Approve and the owner's confirmation (`AgentExtendSheet`), Remove is `actions.remove`, and Revoke opens
  *   the same Revoke sheet as the details (`AgentRevokeSheet`), so one routed `revokeAgentConnection` call serves both.
  * - The listing is read again on each return to this screen, and after each act.
  *
@@ -78,7 +78,7 @@ const AnswersOthersLines: React.FC<{
 
 /** The base list (HCP off), as it was before the HCP lane had a route. */
 const BaseAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
-  const { agents, loading, refresh } = useAgentConnections()
+  const { agents, loading, read, refresh } = useAgentConnections()
   const actions = useAgentActions()
   const [sheet, setSheet] = useState<Sheet>()
   // Each agent's Extend and Remove lines, kept for this visit: a re-read never brings back a control a line spent.
@@ -119,6 +119,7 @@ const BaseAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
               )
             : agents.map(agentRow)
       }
+      read={read}
       actionLines={lines}
       onOpen={(id) => {
         const agent = agents.find((a) => a.id === id)

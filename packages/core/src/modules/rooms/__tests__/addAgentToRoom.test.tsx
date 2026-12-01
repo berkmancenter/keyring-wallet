@@ -318,7 +318,7 @@ describe('room info, wired to the room hooks (both switches on)', () => {
 
   test('the flow offers only what the hook gives as addable (fb leaves an expired agent out of it)', async () => {
     // An expired agent in the room is never offered: only `addable` reaches the flow.
-    const expired = { ...STUDY_BUDDY, agentId: 'agent-expired', name: 'Expired' }
+    const expired = { ...STUDY_BUDDY, agentId: 'agent-expired', name: 'Expired', owner: PERSONA }
     const tree = await openRoomInfo({ addable: [STUDY_BUDDY], inRoom: [NOTES_HELPER, expired] })
     pressAdd(tree)
     expect(tree.queryByTestId(id('AgentPickerSheet'))).toBeNull()
@@ -453,20 +453,40 @@ describe('agentRoomSection: when the section shows', () => {
 })
 
 describe('"Agents in this room"', () => {
-  test('draws each agent with "AI agent" and its memories, and a row opens that agent', () => {
+  test('draws each agent with "AI agent" and "Belongs to <owner>", never its memories, and a row opens that agent', () => {
     const spy = withParams()
     const { props, tree } = drawSection({
-      agents: [NOTES_HELPER, { agentId: 'agent-bare', name: 'Bare', memoryNames: [] }],
+      agents: [NOTES_HELPER, { agentId: 'agent-bare', name: 'Bare', memoryNames: [], owner: 'Noor & Ada' }],
     })
     const rows = tree.getAllByTestId(id('AgentRoomRow'))
     expect(rows).toHaveLength(2)
     expect(tree.getAllByText('Rooms.AgentBadge')).toHaveLength(2)
-    expect(tree.getByText('ConnectedAgents.AgentMemory {"names":"Education, Healthcare"}')).toBeTruthy()
-    expect(tree.getByText('ConnectedAgents.AgentNoMemory')).toBeTruthy()
+    // The owner, drawn as text (not escaped), in place of the memory line: D55, plan §6 (the room-copy brief, item 3).
+    const belongsTo = (owner: string) =>
+      new RegExp(
+        `ConnectedAgents.BelongsTo {"owner":"${owner}","interpolation":{"escapeValue":false}}`.replace(
+          /[.*+?^${}()|[\]\\]/g,
+          '\\$&'
+        )
+      )
+    expect(rows[0]).toHaveTextContent(belongsTo(PERSONA))
+    expect(rows[1]).toHaveTextContent(belongsTo('Noor & Ada'))
+    // No memory line, for an agent with memories or without.
+    expect(JSON.stringify(tree.toJSON())).not.toMatch(/AgentMemory|AgentNoMemory|Education/)
     expect(tree.getByText(`ConnectedAgents.AgentsUseEveryRoom {"persona":"${PERSONA}"}`)).toBeTruthy()
     fireEvent.press(rows[1])
     expect(props.onOpenAgent).toHaveBeenCalledWith('agent-bare')
     spy.mockRestore()
+  })
+
+  test('an agent whose owner has no name draws no owner line, and still no memory line', () => {
+    const { tree } = drawSection({ agents: [{ ...NOTES_HELPER, owner: '' }] })
+    const row = tree.getByTestId(id('AgentRoomRow'))
+    expect(keysInOrder(tree.toJSON())).not.toContain('ConnectedAgents.BelongsTo')
+    expect(row).not.toHaveTextContent(/Memory|Education/)
+    // control: with an owner, the line is there.
+    const named = drawSection().tree
+    expect(keysInOrder(named.toJSON())).toContain('ConnectedAgents.BelongsTo')
   })
 
   test.each([

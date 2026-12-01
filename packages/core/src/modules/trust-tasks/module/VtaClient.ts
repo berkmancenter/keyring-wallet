@@ -729,7 +729,7 @@ export type AgentGrant = {
   subject: string
   /** The memories it is bound to, by exact context path (at least one). */
   contexts: string[]
-  /** `memory-read`, `memory-write`, …; none means `{scope: none}`. */
+  /** `memory-read`, `memory-write`, …; at least one (see {@link capabilityScopeOf}). */
   capabilities: string[]
   /** `personalisation`, `taskExecution`; never `modelTraining`. */
   purposes: string[]
@@ -738,11 +738,19 @@ export type AgentGrant = {
   expiresAt?: string
 }
 
-/** A capability scope in the 0.3 shape: `none`, or exactly the listed grants. */
+/**
+ * A capability scope in the 0.3 shape: exactly the listed grants, and at least one. The schema also allows
+ * `{ scope: 'none' }`, but a VTA cannot hold it: `acl/grant` and `acl/update` 0.3 answer `malformedRequest`, "this VTA
+ * cannot hold an entry with no capabilities at all; list the ones it should hold, or choose a narrower role"
+ * (vta-service `operations/acl_v0_3.rs` at 0.84.0, 0.87.0 and 0.87.2; measured on a lab VTA 0.87.2, 2026-11-30). So an
+ * empty list is refused here, before anything is sent, with the reason said.
+ */
 export function capabilityScopeOf(capabilities: readonly string[]) {
-  return capabilities.length === 0
-    ? { scope: 'none' as const }
-    : { scope: 'listed' as const, grants: [...new Set(capabilities)].map((capability) => ({ capability })) }
+  if (capabilities.length === 0)
+    throw new Error(
+      `${LOG_PREFIX} an agent's entry lists at least one capability: a VTA cannot hold an entry with none`
+    )
+  return { scope: 'listed' as const, grants: [...new Set(capabilities)].map((capability) => ({ capability })) }
 }
 
 /** The `acl/grant/0.3` payload for an agent's entry (§3.3): `application`, the named contexts, no keys. */
@@ -2988,6 +2996,28 @@ export class VtaClient {
     complete: boolean
     matches: { entry: VtaAclEntry; deviceId?: string; kind?: VtaDeviceRow['kind'] }[]
   }> {
+    const listing = await this.agentListing()
+    const subjects = new Set<string>()
+    if (query.subject) subjects.add(query.subject)
+    if (query.deviceId) for (const d of listing.devices) if (d.deviceId === query.deviceId) subjects.add(d.consumerDid)
+    return { complete: listing.complete, matches: listing.matches.filter((m) => subjects.has(m.entry.subject)) }
+  }
+
+  /**
+   * Every access-list entry, each with the id and kind of the device its subject authenticates as. Both listings are
+   * read to their end; `complete` is false if either was not, so nothing is decided from a part of the list. For the
+   * pairing's re-list (plan §3.2 step 10): after the agent's key swap, the entry is under a key Keyring was never
+   * told, and is found among all of them by what the grant's own answer said of it.
+   */
+  async listAgentEntries(): Promise<{
+    complete: boolean
+    matches: { entry: VtaAclEntry; deviceId?: string; kind?: VtaDeviceRow['kind'] }[]
+  }> {
+    const { complete, matches } = await this.agentListing()
+    return { complete, matches }
+  }
+
+  private async agentListing() {
     const devices = await this.devicesByKind()
     const acl = await this.allPages(
       'aclList',
@@ -2998,17 +3028,12 @@ export class VtaClient {
         return Array.isArray(entries) ? entries : []
       }
     )
-    const subjects = new Set<string>()
-    if (query.subject) subjects.add(query.subject)
-    if (query.deviceId) for (const d of devices.devices) if (d.deviceId === query.deviceId) subjects.add(d.consumerDid)
     const byDid = new Map(devices.devices.map((d) => [d.consumerDid, d]))
-    const matches = parseAclEntries(acl.items)
-      .filter((entry) => subjects.has(entry.subject))
-      .map((entry) => {
-        const d = byDid.get(entry.subject)
-        return { entry, ...(d ? { deviceId: d.deviceId, kind: d.kind } : {}) }
-      })
-    return { complete: devices.complete && acl.complete, matches }
+    const matches = parseAclEntries(acl.items).map((entry) => {
+      const d = byDid.get(entry.subject)
+      return { entry, ...(d ? { deviceId: d.deviceId, kind: d.kind } : {}) }
+    })
+    return { complete: devices.complete && acl.complete, devices: devices.devices, matches }
   }
 
   /**

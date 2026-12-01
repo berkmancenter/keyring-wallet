@@ -171,6 +171,7 @@
     "AgentList": ["src/modules/connected-agents/screens/AgentListView.tsx"],
     "AgentListConnect": ["src/modules/connected-agents/screens/AgentListView.tsx"],
     "AgentListLoading": ["src/modules/connected-agents/screens/AgentListView.tsx"],
+    "AgentListNone": ["src/modules/connected-agents/screens/AgentListView.tsx"],
     "AgentMembershipRow": ["src/modules/trust-tasks/screens/CommunityCard.tsx"],
     "AgentNameCard": ["src/modules/trust-tasks/screens/VtaAgentSettings.ids.ts"],
     "AgentNameInput": ["src/modules/trust-tasks/screens/VtaAgentSettings.ids.ts"],

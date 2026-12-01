@@ -27,7 +27,9 @@
  * 6. **The first room's grant:** a new VDC grant with `vdcScopeOf(record)` (now with `keyring.agent.room-present`),
  *    stored, then `sendVdcGrant`. A failure is `vdc`, with the room kept: `reissueDueGrants` re-issues a grant whose
  *    scope is not the record's, from the services' reconcile.
- * 7. **The offer:** `sendRoomOffer(buildRoomOffer(...))`: `sent`, or `pending` (the control's intent resends it). A
+ * 7. **The offer:** `sendRoomOffer(buildRoomOffer(...))`, with the room's community label as its `roomName` when the
+ *    add had one that is a name by the mention report's `names` rule (`isDrawableName`), unchanged (kept on the
+ *    intent; room-offer 1.1, WO-67): `sent`, or `pending` (the control's intent resends it). A
  *    refused offer is spent (fb-P1b): it is recorded on the row as `offerRefused` and answered `offer: 'refused'`,
  *    its own outcome, never a retry.
  *
@@ -66,6 +68,7 @@ import type { ActionRecords } from '../actions'
 import { allowedBesideMemories, heldContexts } from '../actions'
 import type { AccessEntry, AgentAccessPort } from '../carriage'
 import { type AgentControl, buildRoomOffer } from '../chat/control'
+import { isDrawableName } from '../chat/mentionReport'
 import { personaSigningKeyId } from '../driver'
 import { entryLive } from '../entryRead'
 import { AI_AGENT_KIND } from '../pairing'
@@ -121,8 +124,15 @@ export type RoomAddPorts = {
   personaContextOf(personaDid: string): Promise<string | undefined>
 }
 
-/** The room as the add needs it: `name` is its label now, for the record's row (inert text). */
-export type RoomToAdd = Pick<RoomSummary, 'roomId' | 'tier' | 'host' | 'communityDid'> & { name?: string }
+/**
+ * The room as the add needs it: `name` is its label now, for the record's row (inert text), and `nameFrom` which label
+ * it is. Only a `community` label is the room's name as the room shows it to its members, so only that one is offered
+ * to the agent as `roomName` (room-offer 1.1, WO-67).
+ */
+export type RoomToAdd = Pick<RoomSummary, 'roomId' | 'tier' | 'host' | 'communityDid'> & {
+  name?: string
+  nameFrom?: RoomSummary['nameFrom']
+}
 
 /**
  * What `useAgentIdentity`'s `verified` reads (fb-P1f, plan §3.16 layer 2; backlog 6, DLG-P): an optional part of the
@@ -303,6 +313,7 @@ export async function addAgentToRoom(
     personaContext,
     at: iso(ports.clock()),
     room: row,
+    ...(room.nameFrom === 'community' && isDrawableName(room.name) ? { roomName: room.name } : {}),
   }
   await ports.intents.put(intent)
   const change: Parameters<AgentAccessPort['narrowOrWidenCapabilities']>[0] = {
@@ -404,7 +415,12 @@ async function recordRoom(ports: RoomAddPorts, intent: RoomAddIntent): Promise<A
   try {
     const sent = await ports.control.sendRoomOffer(
       intent.agentId,
-      buildRoomOffer(updated, { roomId: intent.roomId, hostDid: intent.room.hostDid, tier: intent.room.tier })
+      buildRoomOffer(updated, {
+        roomId: intent.roomId,
+        hostDid: intent.room.hostDid,
+        tier: intent.room.tier,
+        name: intent.roomName,
+      })
     )
     // Skipped (the record gone or not active since): nothing was or will be sent.
     if (sent.result === 'noRecord' || sent.result === 'notActive' || sent.result === 'noGrant')

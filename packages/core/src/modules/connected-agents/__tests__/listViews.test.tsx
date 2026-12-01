@@ -74,6 +74,24 @@ describe('AgentListView', () => {
     expect(props.onConnect).toHaveBeenCalledTimes(1)
   })
 
+  it('with no agent yet, read, says so above "Connect an agent", so the list never reads as broken', () => {
+    const { tree } = list([], { read: true })
+    expect(tree.getByTestId(id('AgentListNone'))).toBeTruthy()
+    expect(tree.getByText('ConnectedAgents.NoAgentsYet')).toBeTruthy()
+    expect(tree.queryAllByTestId(id('AgentRow'))).toHaveLength(0)
+    expect(tree.getByTestId(id('AgentListConnect'))).toBeTruthy()
+  })
+
+  it('// control: the line is never drawn while the agents are read, nor beside a row', () => {
+    expect(list(undefined, { read: true }).tree.queryByTestId(id('AgentListNone'))).toBeNull()
+    expect(list([row()], { read: true }).tree.queryByTestId(id('AgentListNone'))).toBeNull()
+  })
+
+  it('// control: a list that was not read (a read that failed) is never told as empty', () => {
+    expect(list([], { read: false }).tree.queryByTestId(id('AgentListNone'))).toBeNull()
+    expect(list([]).tree.queryByTestId(id('AgentListNone'))).toBeNull()
+  })
+
   it('draws a card per agent with its name and status in words, and opens the details on a tap', () => {
     const { props, tree } = list([row(), row({ id: 'b', name: 'Travel agent', status: 'expired', until: undefined })])
     expect(tree.getAllByTestId(id('AgentRow'))).toHaveLength(2)

@@ -25,7 +25,9 @@ import {
   PairingMachine,
   PAIRING_FAILURE_COPY,
   SpentRequestStore,
+  aclScopeFor,
 } from '../pairing'
+import { refusalError, vtaGrantRefusal } from '../testing/fixtures'
 import {
   AccessEntry,
   AgentAccessPort,
@@ -198,6 +200,9 @@ function fakeAccess(entry?: () => { entry: AccessEntry; deviceId?: string; kind?
   const port: AgentAccessPort = {
     async grantApplication(grant) {
       calls.push({ method: 'grantApplication', arg: grant })
+      // As a VTA: an entry it cannot hold is refused, not taken.
+      const refusal = vtaGrantRefusal(grant)
+      if (refusal) throw refusalError(refusal)
       return { entry: {} }
     },
     async findAgentEntries(query) {
@@ -436,6 +441,59 @@ describe('the P0 fallback: acl/grant 0.3 for the agent did:key', () => {
     consumerKind: 'ai-agent' as const,
   }
 
+  it('an agent with no memory: its own context and memory-read alone, which a VTA accepts', async () => {
+    const t = setup()
+    const carriage = new PairingCarriage({
+      oob: t.vta.port,
+      verify: async () => true,
+      administrator: t.admin,
+      access: t.access.port,
+    })
+    const noMemory = aclScopeFor(
+      {
+        name: 'Notes helper',
+        memoryContexts: [],
+        agentContext: 'keyring-agent-aaaaaaaaaa',
+        purposes: ['personalisation'],
+        ownerPersonaDid: 'did:webvh:persona.example:ada',
+      } as Parameters<typeof aclScopeFor>[0],
+      T0
+    )
+    expect(await carriage.grantFallback(VTA, K_T, noMemory)).toEqual({ ok: true, subject: K_T })
+    expect(t.access.calls.at(-1)).toMatchObject({
+      method: 'grantApplication',
+      arg: { contexts: ['keyring-agent-aaaaaaaaaa'], capabilities: ['memory-read'] },
+    })
+    // CONTROL: the entry the plan first named for it, with no capability at all, is one a VTA refuses, and the refusal
+    // is told as the VTA's, not as this phone lacking administrator access.
+    const none = { ...noMemory, capabilities: { scope: 'none' as const } }
+    expect(await carriage.grantFallback(VTA, K_T, none)).toEqual({ ok: false, refused: 'refused' })
+  })
+
+  it("returns the VTA's stamp on the entry it made, from the grant's own answer, and none when the answer gives none", async () => {
+    const t = setup()
+    const carriage = new PairingCarriage({
+      oob: t.vta.port,
+      verify: async () => true,
+      administrator: t.admin,
+      access: t.access.port,
+    })
+    const stamp = { createdBy: 'did:peer:2.Vz6MkThePhone.SeyJ0IjoiZG0ifQ', createdAt: '2026-11-25T12:00:00Z' }
+    t.access.port.grantApplication = async (grant) => ({ subject: grant.subject, role: 'application', ...stamp })
+    expect(await carriage.grantFallback(VTA, K_T, scope)).toEqual({ ok: true, subject: K_T, granted: stamp })
+    // CONTROL: a half stamp, or none, is no stamp: nothing is looked for by a guess.
+    for (const answer of [
+      undefined,
+      {},
+      { createdBy: stamp.createdBy },
+      { createdAt: stamp.createdAt },
+      { createdBy: '', createdAt: stamp.createdAt },
+    ]) {
+      t.access.port.grantApplication = async () => answer
+      expect(await carriage.grantFallback(VTA, K_T, scope)).toEqual({ ok: true, subject: K_T })
+    }
+  })
+
   it('grants every chosen memory at once, for K_t', async () => {
     const t = setup()
     const carriage = new PairingCarriage({
@@ -461,12 +519,17 @@ describe('the P0 fallback: acl/grant 0.3 for the agent did:key', () => {
   })
 
   it.each([
-    ['AgentAccessUnsupportedError', 'unreachable'],
-    ['VtiRefusal', 'notAdministrator'],
-  ])('%s is told as refused %s', async (name, refused) => {
+    ['AgentAccessUnsupportedError', undefined, 'unreachable'],
+    // Only the VTA's `permissionDenied` says this phone may not grant.
+    ['VtiRefusal', 'permissionDenied', 'notAdministrator'],
+    // Any other refusal is the VTA refusing the grant itself: an entry it cannot hold reads `malformedRequest`.
+    ['VtiRefusal', 'malformedRequest', 'refused'],
+    ['VtiRefusal', 'taskFailed', 'refused'],
+    ['VtiRefusal', undefined, 'refused'],
+  ])('%s with code %s is told as refused %s', async (name, code, refused) => {
     const access = fakeAccess()
     access.port.grantApplication = async () => {
-      const e = new Error('no')
+      const e = Object.assign(new Error('no'), code ? { code } : {})
       e.name = name
       throw e
     }
@@ -533,6 +596,32 @@ describe('reading the entry back (step 10)', () => {
     })
     expect(await accessEntryReader(empty(false)).find({ subject: K_T })).toEqual({ reachable: false })
     expect(await accessEntryReader(empty(true)).find({ subject: K_T })).toEqual({ reachable: true })
+  })
+})
+
+describe("the reader's whole list (step 10's re-list)", () => {
+  const listing = (complete: boolean): AgentAccessPort => ({
+    ...fakeAccess().port,
+    listAgentEntries: async () => ({ complete, matches: [{ entry: { subject: K_A, role: 'application' } }] }),
+  })
+
+  it("says the list is complete only when the VTA's listing was read to its end", async () => {
+    expect(await accessEntryReader(listing(true)).all?.()).toMatchObject({ reachable: true, complete: true })
+    // CONTROL: the same entries from a listing cut short are handed on as not complete, so nothing is decided on them.
+    const cut = await accessEntryReader(listing(false)).all?.()
+    expect(cut).toMatchObject({ reachable: true, complete: false })
+    expect(cut && cut.reachable ? cut.entries.map((e) => e.subject) : []).toEqual([K_A])
+  })
+
+  it('CONTROL: a port with no whole-list read, or one that throws, is not reachable', async () => {
+    expect(await accessEntryReader(fakeAccess().port).all?.()).toEqual({ reachable: false })
+    const throwing: AgentAccessPort = {
+      ...fakeAccess().port,
+      listAgentEntries: async () => {
+        throw new Error('unreachable')
+      },
+    }
+    expect(await accessEntryReader(throwing).all?.()).toEqual({ reachable: false })
   })
 })
 

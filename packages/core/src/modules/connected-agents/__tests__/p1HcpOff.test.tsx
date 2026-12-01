@@ -59,8 +59,9 @@ jest.mock('react-native-permissions', () => ({
   RESULTS: { GRANTED: 'granted' },
   request: jest.fn(async () => 'denied'),
 }))
-jest.mock('../../../contexts/biometric-confirmation', () => ({
-  requestBiometricConfirmationUI: jest.fn(async () => ({ status: 'confirmed', timestamp: '' })),
+// The agent screens confirm an act with the owner's confirmation on the phone (`confirmOwner`).
+jest.mock('../../trust-tasks/module/ownerConfirm', () => ({
+  confirmOwner: jest.fn(async () => ({ ok: true })),
 }))
 
 const VTA = 'did:webvh:QmVta:vta.example.org'
