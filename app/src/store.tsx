@@ -454,3 +454,4 @@ const bcReducer = (state: BCState, action: ReducerAction<BCDispatchAction>): BCS
 
 // @ts-expect-error - states for the bifoldReducer and bcReducer are different, still works though
 export const reducer = mergeReducers(bifoldReducer, bcReducer)
+// scratch: docs fast lane code-path test
