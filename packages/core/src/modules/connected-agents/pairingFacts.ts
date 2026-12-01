@@ -10,9 +10,25 @@
  * - **`ended`:** the owner asked for it to go ("Remove", or the 10-minute pass). Nothing is recorded as connected for
  *   it afterwards, under whatever key its entry has by then.
  * - **`confirmed`:** a confirmation claimed it first. "Remove" is then answered as for any connected agent.
+ * - **`connected`:** the step that makes the agent's record active has begun: decided before the agent's grant is
+ *   signed. From here the owner's side changes nothing: the agent is, or is about to be, a connected agent, and
+ *   Revoke is the act for it.
  *
- * Whichever is decided first stands. The one exception: a claim older than the pairing's ten minutes that never came
- * to a connected record can be ended, so that no row is left that nothing can remove.
+ * Every change is one decision under the pairing's lock, so of two sides deciding at once one is first:
+ *
+ * | Who decides | From | To | When |
+ * |---|---|---|---|
+ * | The confirmed write | none | `confirmed` | a check of the entry confirmed it |
+ * | The confirmed write | `confirmed`, `connected` | the same | the pairing is taken up again after a stop |
+ * | The confirmed write | `ended` | `ended` | the owner was first: recorded "Not finished", nothing connected |
+ * | The step to active | none, `confirmed`, `connected` | `connected` | before the grant is signed |
+ * | The step to active | `ended` | `ended` | the owner was first: the record becomes "Not finished", nothing signed |
+ * | Remove, the 10-minute pass | none, `ended` | `ended` | always |
+ * | Remove, the 10-minute pass | `confirmed` | `confirmed` | inside the pairing's ten minutes: answered "not offered" |
+ * | Remove, the 10-minute pass | `confirmed` | `ended` | past them: the claim has not reached the step to active |
+ * | Remove, the 10-minute pass | `connected` | `connected` | always: answered "not offered" |
+ * | The ten-minute rule for a record with no grant | `confirmed`, `connected` | `ended` | only after that record was itself written "Not finished", under its own lock, so it can no longer become active |
+ * | Pruning | any | none | a day old, and no row or record of the pairing is left |
  *
  * @module connected-agents/pairingFacts
  */
@@ -21,7 +37,7 @@ import type { Agent } from '@credo-ts/core'
 import { deleteKeyed, getKeyed, putKeyed, withKeyLock } from '../trust-tasks/module/keyedRecords'
 import type { AgentConnection } from './types'
 
-export type PairingFact = 'ended' | 'confirmed'
+export type PairingFact = 'ended' | 'confirmed' | 'connected'
 
 export interface PairingFacts {
   get(pairingId: string): Promise<PairingFact | undefined>
@@ -69,18 +85,48 @@ export async function mayRecordConnected(
 }
 
 /**
- * The owner's side: end the pairing unless a confirmation claimed it first. `claimStands` is false once the pairing's
- * ten minutes are over: a claim that old never came to a connected record. The fact kept afterwards is returned.
+ * The second gate, before a record becomes `active`: the point of no return. Decided, not read, and before the
+ * agent's grant is signed: from `connected` on the owner's side changes nothing, so a Remove that comes while the
+ * grant is being signed is answered "not offered" and cannot end what is then made active. False when the owner ended
+ * the pairing first: nothing is signed, and the record is not made active.
+ */
+export async function mayBecomeActive(
+  facts: PairingFacts | undefined,
+  pairingId: string | undefined
+): Promise<boolean> {
+  if (!facts || !pairingId) return true
+  return (await facts.decide(pairingId, (current) => (current === 'ended' ? 'ended' : 'connected'))) !== 'ended'
+}
+
+/**
+ * The owner's side (Remove, the 10-minute pass): end the pairing unless it is past the point of no return
+ * (`connected`), or a confirmation claimed it and the claim still stands. `claimStands` is false once the pairing's
+ * ten minutes are over: a claim that old has not reached the step to active, which would have made it `connected`.
+ * The fact kept afterwards is returned: anything but `ended` means the pairing was not ended.
  */
 export function endPairing(facts: PairingFacts, pairingId: string, claimStands: boolean): Promise<PairingFact> {
-  return facts.decide(pairingId, (current) => (current === 'confirmed' && claimStands ? current : 'ended'))
+  return facts.decide(pairingId, (current) =>
+    current === 'connected' || (current === 'confirmed' && claimStands) ? current : 'ended'
+  )
+}
+
+/**
+ * The driver's own end of a pairing whose record was written "Not finished" because its grant never came: called only
+ * after that write, which is under the record's lock and leaves a state no step makes active. So the fact can say
+ * `ended` whatever it said, and Remove is offered for the row.
+ */
+export async function recordNeverBecameActive(
+  facts: PairingFacts | undefined,
+  pairingId: string | undefined
+): Promise<void> {
+  if (facts && pairingId) await facts.decide(pairingId, () => 'ended')
 }
 
 const RECORD_TYPE = 'keyring/agent-pairing'
 const FACT = 'fact'
 type Stored = { fact?: unknown; at?: unknown }
 const read = (stored: Stored | undefined): PairingFact | undefined =>
-  stored?.fact === 'ended' || stored?.fact === 'confirmed' ? stored.fact : undefined
+  stored?.fact === 'ended' || stored?.fact === 'confirmed' || stored?.fact === 'connected' ? stored.fact : undefined
 
 /** The facts, in the wallet, one keyed record for each pairing. */
 export class KeyedPairingFacts implements PairingFacts {

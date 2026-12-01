@@ -25,7 +25,14 @@ import { PairingCarriage, accessEntryReader, completeEnrolment } from './carriag
 import type { AgentAccessPort, AnswerVerifier, OobServicePort } from './carriage'
 import type { AdministratorSigner } from './deviceEnrolDraft'
 import { PairingLockout, type LockoutStore } from './lockout'
-import { type PairingFacts, mayRecordConnected, pairingIdOf, pairingIdOfRecord } from './pairingFacts'
+import {
+  type PairingFacts,
+  mayBecomeActive,
+  mayRecordConnected,
+  pairingIdOf,
+  pairingIdOfRecord,
+  recordNeverBecameActive,
+} from './pairingFacts'
 import {
   NOT_FINISHED_AFTER_MS,
   PairingMachine,
@@ -553,8 +560,11 @@ export class AgentConnectDriver {
       return
     }
     const { pairingInFlight: _dropped, ...rest } = record
+    const pairingId = pairingIdOfRecord(record)
     const moved: AgentConnection = {
       ...rest,
+      // The row keeps its pairing's identity under its new key, also one kept before rows carried it.
+      ...(pairingId ? { pairingId } : {}),
       id: entry.subject,
       agentDid: entry.subject,
       deviceId: entry.deviceId ?? '',
@@ -574,9 +584,10 @@ export class AgentConnectDriver {
   private async issueGrant(record: AgentConnection): Promise<PersistOutcome> {
     const { clock, vdcSign, connections } = this.ports
     const keyId = (this.ports.signingKeyIdOf ?? personaSigningKeyId)(record.ownerPersonaDid)
-    // The same gate before a record becomes `active`: a pairing the owner has since ended (a claim that outlived its
-    // ten minutes, then Remove) is not made active; its record becomes "Not finished".
-    if (record.pairingId && (await this.ports.pairings?.get(record.pairingId)) === 'ended') {
+    // The point of no return, decided before anything is signed: from here the owner's Remove changes nothing for this
+    // pairing. If the owner ended it first (a claim that outlived its ten minutes, then Remove), nothing is signed and
+    // the record becomes "Not finished".
+    if (!(await mayBecomeActive(this.ports.pairings, record.pairingId))) {
       await connections.update(record.id, (r) =>
         r.state === 'pairing' ? { ...r, state: 'notFinished', lastReconciledAt: iso(clock()) } : r
       )
@@ -625,9 +636,13 @@ export class AgentConnectDriver {
       const outcome = await this.issueGrant(record)
       if (outcome.state === 'active') continue
       if (now - Date.parse(record.createdAt) >= NOT_FINISHED_AFTER_MS) {
-        await this.ports.connections.update(record.id, (r) =>
+        const written = await this.ports.connections.update(record.id, (r) =>
           r.state === 'pairing' && !r.vdcGrant ? { ...r, state: 'notFinished', lastReconciledAt: iso(now) } : r
         )
+        // The record is "Not finished" now and no step makes it active: its pairing is ended, so that Remove is
+        // offered for the row. Only after the write, and only if it is what the record says.
+        if (written?.state === 'notFinished')
+          await recordNeverBecameActive(this.ports.pairings, pairingIdOfRecord(written)).catch(() => undefined)
       }
     }
   }

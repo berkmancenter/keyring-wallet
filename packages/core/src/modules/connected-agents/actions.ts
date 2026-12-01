@@ -256,11 +256,12 @@ export class AgentActions {
     // check of the entry, also one already on its way, may record the agent as connected afterwards, under whatever
     // key. A confirmation asks the same fact in the same step, so one of the two is first: if the confirmation was,
     // the agent is connected, and Remove is not offered for it, as for any connected agent. A claim older than the
-    // pairing's ten minutes never came to a connected record, and does not stand in the way.
+    // pairing's ten minutes that has not reached the step to active does not stand in the way; one that has reached
+    // it (`connected`) always does.
     const pairingId = status === 'notFinished' ? pairingIdOfRecord(record) : undefined
     if (pairingId && this.ports.pairings) {
       const claimStands = clock() - Date.parse(record.createdAt) < NOT_FINISHED_AFTER_MS
-      if ((await endPairing(this.ports.pairings, pairingId, claimStands)) === 'confirmed') return fail('notOffered')
+      if ((await endPairing(this.ports.pairings, pairingId, claimStands)) !== 'ended') return fail('notOffered')
     }
     let listed: boolean
     try {

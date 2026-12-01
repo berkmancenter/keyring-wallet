@@ -157,6 +157,8 @@ class Vta {
   public onFind?: () => void
   /** The next find waits for this, once: a check of the entry that is still on its way when something else happens. */
   public holdNextFind?: Promise<void>
+  /** Awaited at every read of the access list: lets a test give the VTA a latency. */
+  public latency?: () => Promise<void>
   public readonly access: AgentAccessPort = {
     grantApplication: async (grant) => {
       const entry: AccessEntry = {
@@ -181,6 +183,7 @@ class Vta {
       const held = this.holdNextFind
       this.holdNextFind = undefined
       await held
+      await this.latency?.()
       if (!this.reachable) throw new Error('unreachable')
       return {
         complete: this.complete,
@@ -192,6 +195,7 @@ class Vta {
       }
     },
     listAgentEntries: async () => {
+      await this.latency?.()
       if (!this.reachable) throw new Error('unreachable')
       return { complete: this.complete, matches: this.copy(this.entries) }
     },
@@ -230,7 +234,12 @@ function phone() {
   const live = new Set<string>()
   const pairings = new Facts(() => clock.now)
   /** Whether the VTA signs the agent's grant: without it a confirmed agent's record stays `pairing`. */
-  const signing = { fails: false }
+  const signing = {
+    fails: false,
+    asked: 0,
+    hold: undefined as Promise<void> | undefined,
+    latency: undefined as (() => Promise<void>) | undefined,
+  }
   const removed: string[] = []
   const lockout: LockoutStore = { load: async () => [], save: async () => undefined }
   const spentIds = new Set<string>()
@@ -241,6 +250,9 @@ function phone() {
     access: vta.access,
     vdcSign: {
       task: async (type, payload) => {
+        signing.asked += 1
+        await signing.hold
+        await signing.latency?.()
         if (signing.fails) throw new Error('the VTA did not sign')
         return vdcSign.task(type, payload)
       },
@@ -1228,14 +1240,253 @@ describe('the owner ended the pairing: no check of the entry, wherever it is, co
     p.vta.register()
     await d.poll()
     await d.settled()
-    expect(p.pairings.kept.get(ID)?.fact).toBe('confirmed')
+    expect(p.pairings.kept.get(ID)?.fact).toBe('connected')
     // Revoked a minute later, well inside the pairing's ten minutes; its entry is gone at the VTA.
     p.clock.now += 60_000
     await p.connections.update(K_A, (r) => ({ ...r, state: 'revoked' }))
     p.vta.entries = []
     expect(await actionsOf(p).remove(K_A)).toEqual({ ok: true })
     expect(p.connections.records.size).toBe(0)
-    expect(p.pairings.kept.get(ID)?.fact).toBe('confirmed')
+    // It became active, which is the point of no return: the owner's side changes nothing of that.
+    expect(p.pairings.kept.get(ID)?.fact).toBe('connected')
+  })
+
+  describe('the step to active is the point of no return: decided before the grant is signed', () => {
+    /**
+     * The agent's record is written and its grant is not signed yet; the row under the first key was not dropped (the
+     * app stopped there). `minutes` after the grant, the next reconcile is about to sign.
+     */
+    const aboutToSign = async (minutes: number) => {
+      const p = phone()
+      const d = await p.screenToWaiting()
+      p.vta.swap()
+      p.vta.register()
+      p.clock.now += Math.max(minutes * 60_000 - 30_000, 0)
+      p.signing.fails = true
+      p.connections.beforeNextRemove = () => {
+        throw new Error('the app stopped here')
+      }
+      await d.poll()
+      await d.settled().catch(() => undefined)
+      p.live.clear()
+      p.signing.fails = false
+      p.signing.asked = 0
+      p.clock.now = T0 + minutes * 60_000
+      expect(states(p)).toEqual(['K_a: pairing', 'K_t: notFinished'])
+      return p
+    }
+
+    /** The screen was left and the agent finished under its new key; only the waiting row is there. */
+    const leftAndFinished = async (minutes: number) => {
+      const p = phone()
+      const d = await p.screenToWaiting()
+      d.release()
+      p.vta.swap()
+      p.vta.register()
+      p.clock.now = T0 + minutes * 60_000
+      return p
+    }
+
+    it.each([
+      ['eleven minutes after the grant', 11],
+      ['CONTROL: one minute after the grant', 1],
+    ])(
+      '%s: Remove reads its row, the step to active decides, the grant is being signed, Remove decides: not offered, and connected',
+      async (_when, minutes) => {
+        const p = await aboutToSign(minutes)
+        // Remove is pressed first: it reads its row, and is held just before its decision.
+        const removeHeld = gate()
+        let decisions = 0
+        p.pairings.beforeDecide = async () => {
+          decisions += 1
+          if (decisions === 1) await removeHeld.closed
+        }
+        const removing = actionsOf(p).remove(K_T)
+        await tick()
+        expect(decisions).toBe(1)
+        // The reconcile reaches the step to active, decides, and its signing is on its way.
+        const signHeld = gate()
+        p.signing.hold = signHeld.closed
+        const reconciling = p.reconcile()
+        for (let i = 0; i < 20 && p.signing.asked === 0; i++) await tick()
+        expect(p.signing.asked).toBe(1)
+        expect(p.pairings.kept.get(ID)?.fact).toBe('connected')
+        // Remove decides now, with the grant still being signed.
+        removeHeld.open()
+        expect(await removing).toEqual({ ok: false, code: 'notOffered' })
+        expect(p.pairings.kept.get(ID)?.fact).toBe('connected')
+        p.signing.hold = undefined
+        signHeld.open()
+        await reconciling
+        p.pairings.beforeDecide = undefined
+        // The owner's answer and the outcome agree: "not offered", and a connected agent.
+        expect(row(p, K_A)).toMatchObject({ state: 'active' })
+        expect(row(p, K_A)?.vdcGrant).toBeDefined()
+        await p.reconcile()
+        expect(states(p)).toEqual(['K_a: active'])
+      }
+    )
+
+    it('eleven minutes after the grant, Remove is pressed BEFORE the step to active: nothing is signed, and nothing is connected', async () => {
+      const p = await aboutToSign(11)
+      expect(await actionsOf(p).remove(K_T)).toEqual({ ok: false, code: 'goneUnproven' })
+      expect(p.pairings.kept.get(ID)?.fact).toBe('ended')
+      await p.reconcile()
+      expect(p.signing.asked).toBe(0)
+      expect(row(p, K_A)?.state).toBe('notFinished')
+      expect(row(p, K_A)?.vdcGrant).toBeUndefined()
+      await p.reconcile()
+      expect([...p.connections.records.values()].filter((r) => r.state === 'active' || r.state === 'pairing')).toEqual(
+        []
+      )
+    })
+
+    it('CONTROL: one minute after the grant, Remove before the step to active is not offered: the claim stands, and the agent connects', async () => {
+      const p = await aboutToSign(1)
+      expect(await actionsOf(p).remove(K_T)).toEqual({ ok: false, code: 'notOffered' })
+      expect(p.pairings.kept.get(ID)?.fact).toBe('confirmed')
+      await p.reconcile()
+      expect(states(p)).toEqual(['K_a: active'])
+    })
+
+    it('the app stops after the decision and before the record is active: the next reconcile finishes it; Remove meanwhile is not offered', async () => {
+      const p = await aboutToSign(1)
+      p.signing.fails = true
+      await p.reconcile()
+      expect(p.pairings.kept.get(ID)?.fact).toBe('connected')
+      expect(row(p, K_A)?.state).toBe('pairing')
+      p.signing.fails = false
+      await p.reconcile()
+      expect(states(p)).toEqual(['K_a: active'])
+    })
+
+    it('the grant never comes: at ten minutes the record is "Not finished", its pairing is ended, and Remove is offered and works', async () => {
+      const p = await aboutToSign(1)
+      p.signing.fails = true
+      await p.reconcile()
+      expect(p.pairings.kept.get(ID)?.fact).toBe('connected')
+      // Ten minutes after the record was made, still no grant.
+      p.clock.now += NOT_FINISHED_AFTER_MS
+      await p.reconcile()
+      expect(row(p, K_A)?.state).toBe('notFinished')
+      expect(p.pairings.kept.get(ID)?.fact).toBe('ended')
+      expect(await actionsOf(p).remove(K_A)).toEqual({ ok: true })
+      expect(p.vta.entries).toEqual([])
+      // And a grant that is signed late changes nothing: there is no record to make active.
+      p.signing.fails = false
+      await p.reconcile()
+      expect([...p.connections.records.values()].filter((r) => r.state === 'active')).toEqual([])
+    })
+
+    it('CONTROL: a record that became active meanwhile is not ended by the ten-minute rule', async () => {
+      const p = await aboutToSign(1)
+      p.signing.fails = true
+      p.clock.now += NOT_FINISHED_AFTER_MS
+      // The ten-minute rule is about to write "Not finished"; the record is made active just before it does.
+      p.connections.beforeUpsert = async (id) => {
+        const current = p.connections.records.get(K_A)
+        if (id !== K_A || current?.state !== 'pairing' || p.signing.asked === 0) return
+        p.connections.records.set(K_A, { ...current, state: 'active', vdcGrant: { signed: 'meanwhile' } })
+      }
+      await p.reconcile()
+      p.connections.beforeUpsert = undefined
+      expect(row(p, K_A)?.state).toBe('active')
+      expect(p.pairings.kept.get(ID)?.fact).toBe('connected')
+    })
+
+    /**
+     * The net under the exact orders above: Remove and two reconciles race with a random latency on every call of the
+     * record store, the facts, the VTA and the signing. The seed is fixed, so a failure names its run.
+     */
+    it.each([
+      ['one minute after the grant', 1],
+      ['eleven minutes after the grant', 11],
+    ])(
+      'with random latencies, %s: the agent is never active after Remove answered anything but "not offered"',
+      async (_when, minutes) => {
+        // mulberry32: small, and the same on every machine.
+        let seed = 0x5eed0000 + minutes
+        const random = () => {
+          seed = (seed + 0x6d2b79f5) | 0
+          let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+        }
+        const wait = async () => {
+          for (let turns = Math.floor(random() * 4); turns > 0; turns--) await tick()
+        }
+        const seen = { ended: 0, notOffered: 0, noRecord: 0 }
+        for (let run = 0; run < 60; run++) {
+          // Either the agent's record is there and about to get its grant, or only the waiting row is.
+          const p = run % 2 ? await aboutToSign(minutes) : await leftAndFinished(minutes)
+          p.connections.onCall = wait
+          p.pairings.beforeDecide = wait
+          p.vta.latency = wait
+          p.signing.latency = wait
+          const acts = [
+            async () => {
+              await wait()
+              return actionsOf(p).remove(K_T)
+            },
+            async () => void (await p.reconcile().catch(() => undefined)),
+            async () => {
+              await wait()
+              await wait()
+              await p.reconcile().catch(() => undefined)
+            },
+          ]
+          // Started in a random order.
+          const order = [0, 1, 2].sort(() => random() - 0.5)
+          const results = await Promise.all(order.map((i) => acts[i]()))
+          const removed = results[order.indexOf(0)] as { ok: boolean; code?: string }
+          p.connections.onCall = undefined
+          p.pairings.beforeDecide = undefined
+          p.vta.latency = undefined
+          p.signing.latency = undefined
+          await p.reconcile()
+          const active = [...p.connections.records.values()].some((r) => r.state === 'active')
+          const answer = removed.ok ? 'ok' : removed.code
+          if (answer === 'notOffered') seen.notOffered += 1
+          else if (answer === 'noRecord') seen.noRecord += 1
+          else {
+            seen.ended += 1
+            // The owner was told it could not be shown gone (or that it went): the agent is not connected.
+            expect([run, answer, active]).toEqual([run, answer, false])
+            expect(p.pairings.kept.get(ID)?.fact).toBe('ended')
+          }
+          // And whenever the pairing reads as ended, nothing is active, whatever Remove answered.
+          if (p.pairings.kept.get(ID)?.fact === 'ended') expect([run, 'ended', active]).toEqual([run, 'ended', false])
+        }
+        // The run is not one-sided: Remove both won and lost in it.
+        expect(seen.ended).toBeGreaterThan(0)
+        expect(seen.notOffered + seen.noRecord).toBeGreaterThan(0)
+      }
+    )
+
+    it('ended by the owner while its record is younger than ten minutes: the step to active itself writes "Not finished"', async () => {
+      // The agent confirmed nine and a half minutes after the grant; its record is one minute old at ten and a half.
+      const p = await aboutToSign(10.5)
+      expect(Date.parse(row(p, K_A)?.createdAt as string)).toBeGreaterThan(T0 + 9 * 60_000)
+      expect(await actionsOf(p).remove(K_T)).toEqual({ ok: false, code: 'goneUnproven' })
+      await p.reconcile()
+      expect(p.signing.asked).toBe(0)
+      expect(row(p, K_A)?.state).toBe('notFinished')
+    })
+  })
+
+  it('a row kept before rows carried their pairing keeps its identity when it is renamed', async () => {
+    const p = phone()
+    const d = await p.screenToWaiting()
+    d.release()
+    // As an earlier build wrote it: the pairing it keeps, and no identity of its own.
+    await p.connections.update(K_T, (r) => {
+      const { pairingId: _none, ...older } = r
+      return older
+    })
+    p.vta.swap()
+    p.clock.now += NOT_FINISHED_AFTER_MS
+    await p.reconcile()
+    expect(row(p, K_A)).toMatchObject({ state: 'notFinished', pairingId: ID })
   })
 
   it('what was decided is kept a day, and longer while any row or record of the pairing is there', async () => {

@@ -9,9 +9,11 @@ import {
   KeyedPairingFacts,
   PAIRING_FACT_KEPT_MS,
   endPairing,
+  mayBecomeActive,
   mayRecordConnected,
   pairingIdOf,
   pairingIdOfRecord,
+  recordNeverBecameActive,
 } from '../pairingFacts'
 
 const K_T = 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK'
@@ -90,6 +92,68 @@ describe('whichever is decided first stands', () => {
     stored[0].content.fact = 'somethingElse'
     expect(await f.kept.get(ID)).toBeUndefined()
     expect(records).toBeDefined()
+  })
+})
+
+describe('the step to active is the point of no return', () => {
+  it('decided from nothing, from a claim, or again: connected, and the owner cannot end it, however old the pairing', async () => {
+    for (const before of ['none', 'confirmed', 'connected'] as const) {
+      const f = facts()
+      if (before !== 'none') await mayRecordConnected(f.kept, ID)
+      if (before === 'connected') await mayBecomeActive(f.kept, ID)
+      expect(await mayBecomeActive(f.kept, ID)).toBe(true)
+      expect(await f.kept.get(ID)).toBe('connected')
+      expect(await endPairing(f.kept, ID, true)).toBe('connected')
+      expect(await endPairing(f.kept, ID, false)).toBe('connected')
+      expect(await mayRecordConnected(f.kept, ID)).toBe(true)
+      expect(await f.kept.get(ID)).toBe('connected')
+    }
+  })
+
+  it('the owner was first: it may not become active, and stays ended', async () => {
+    const f = facts()
+    await mayRecordConnected(f.kept, ID)
+    expect(await endPairing(f.kept, ID, false)).toBe('ended')
+    expect(await mayBecomeActive(f.kept, ID)).toBe(false)
+    expect(await f.kept.get(ID)).toBe('ended')
+  })
+
+  it('a stale claim and the step to active at once, in either order of asking: never "ended" for the owner and active for the record', async () => {
+    for (const ownerAsksFirst of [true, false]) {
+      const f = facts()
+      await mayRecordConnected(f.kept, ID)
+      const asks = ownerAsksFirst
+        ? [endPairing(f.kept, ID, false), mayBecomeActive(f.kept, ID)]
+        : [mayBecomeActive(f.kept, ID), endPairing(f.kept, ID, false)]
+      const [first, second] = await Promise.all(asks)
+      const owner = ownerAsksFirst ? first : second
+      const active = ownerAsksFirst ? second : first
+      expect([owner, active]).toEqual(ownerAsksFirst ? ['ended', false] : ['connected', true])
+    }
+  })
+
+  it('the record itself was written "Not finished": the driver ends the pairing, whatever it said', async () => {
+    const f = facts()
+    await mayBecomeActive(f.kept, ID)
+    await recordNeverBecameActive(f.kept, ID)
+    expect(await f.kept.get(ID)).toBe('ended')
+    expect(await endPairing(f.kept, ID, true)).toBe('ended')
+    await recordNeverBecameActive(undefined, ID)
+    await recordNeverBecameActive(f.kept, undefined)
+  })
+
+  it('deciding what is already kept writes nothing', async () => {
+    const f = facts()
+    await mayRecordConnected(f.kept, ID)
+    const records = f.agent.genericRecords as unknown as { save: jest.Mock; update: jest.Mock }
+    const writes = () => records.save.mock.calls.length + records.update.mock.calls.length
+    const before = writes()
+    await mayRecordConnected(f.kept, ID)
+    await endPairing(f.kept, ID, true)
+    expect(writes()).toBe(before)
+    // CONTROL: a change is one write.
+    await mayBecomeActive(f.kept, ID)
+    expect(writes()).toBe(before + 1)
   })
 })
 
