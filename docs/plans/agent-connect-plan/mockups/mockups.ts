@@ -236,7 +236,7 @@ export const MOCKUPS: Mockup[] = [
         return sheet.secondaryButton('Not now', yy)
       })
     },
-    notes: ['From "Agents in this room" (15) or the "+" sheet (12). Both notices are read before "Add to room" is focusable; it confirms both, then the read-only sheet 14 follows (there is no memory to pick). "Personal" is a sample context.', 'A community room that says no, or nothing, never reaches this sheet (§3.8).', ROOMS_FROM_MESSAGES],
+    notes: ['From "Agents in this room" (15) or the "+" sheet (12). Both notices are read before "Add to room" is focusable; it confirms both, then the read-only sheet 14 follows (there is no memory to pick). "Ada" and "Personal" are samples.', 'A community room that says no, or nothing, never reaches this sheet (§3.8).', ROOMS_FROM_MESSAGES],
   },
   {
     file: '14-what-it-remembers.svg',
