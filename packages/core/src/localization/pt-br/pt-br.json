@@ -4202,6 +4202,7 @@
     "ActionExpired": "O acesso deste agente já terminou, então nada foi enviado. Conecte-o novamente para usá-lo.",
     "ActionNotConfirmed": "Seu VTA não confirmou esta mudança.",
     "ActionNotApplied": "Seu VTA respondeu, mas não mostra esta mudança.",
+    "MemoriesNotChanged": "Não foi possível alterar as memórias dele. Tente de novo.",
     "RestoreLastMemory": "Um agente não pode ficar sem memória, então nada foi alterado.",
     "ExtendNoCredential": "Ele foi estendido, mas a nova credencial não pôde ser emitida, então ele mantém a antiga.",
     "RemoveNotAvailable": "Seu VTA ainda lista \"{{name}}\", e esta versão do Keyring não consegue removê-lo.",

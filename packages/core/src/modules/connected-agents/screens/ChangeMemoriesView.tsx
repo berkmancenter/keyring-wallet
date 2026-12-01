@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ScrollView, StyleSheet, View } from 'react-native'
 
@@ -71,6 +71,19 @@ const ChangeMemoriesView: React.FC<ChangeMemoriesViewProps> = ({
 }) => {
   const { t } = useTranslation()
   const [ask, setAsk] = useState<Ask | undefined>()
+  // What the VTA has confirmed on this screen since `current` was read: a change's own answer (the act reads the
+  // entry back before it answers), so the tick follows at once and does not wait for the screen's re-read. A newer
+  // `current` is a newer read of the same thing and replaces these notes.
+  const [confirmed, setConfirmed] = useState<{ on: string[]; off: string[] }>({ on: [], off: [] })
+  const currentKey = current.join('\n')
+  useEffect(() => setConfirmed({ on: [], off: [] }), [currentKey])
+  const ticked = useMemo(
+    () => [
+      ...current.filter((id) => !confirmed.off.includes(id)),
+      ...confirmed.on.filter((id) => !current.includes(id)),
+    ],
+    [current, confirmed]
+  )
   const [working, setWorking] = useState(false)
   // The line the last change left. It spends the change: the sheet then offers only its closing button, and choosing
   // the memory again opens a new sheet, a new action, not a retry inside this one.
@@ -87,7 +100,7 @@ const ChangeMemoriesView: React.FC<ChangeMemoriesViewProps> = ({
     const memory = known().find((m) => m.id === id)
     if (!memory) return
     setLine(undefined)
-    setAsk({ kind: current.includes(id) ? 'narrow' : 'widen', memory })
+    setAsk({ kind: ticked.includes(id) ? 'narrow' : 'widen', memory })
   }
 
   // A memory made here is not the agent's yet: it is ticked, so widening it asks as any other would.
@@ -125,8 +138,18 @@ const ChangeMemoriesView: React.FC<ChangeMemoriesViewProps> = ({
         if (!passed) return
       }
       const result = await (ask.kind === 'widen' ? onWiden(ask.memory.id) : onNarrow(ask.memory.id))
-      if (result.ok) setAsk(undefined)
-      else setLine(result.line)
+      if (result.ok) {
+        // Confirmed by the VTA: the tick changes now. On any other answer it stays as it was.
+        const changed = ask.memory.id
+        const widened = ask.kind === 'widen'
+        setConfirmed((noted) => ({
+          on: widened ? [...noted.on.filter((id) => id !== changed), changed] : noted.on.filter((id) => id !== changed),
+          off: widened
+            ? noted.off.filter((id) => id !== changed)
+            : [...noted.off.filter((id) => id !== changed), changed],
+        }))
+        setAsk(undefined)
+      } else setLine(result.line)
     } catch {
       // A throw is no answer: true whatever happened, the VTA did not confirm the change.
       setLine({ key: 'ActionNotConfirmed' })
@@ -141,7 +164,7 @@ const ChangeMemoriesView: React.FC<ChangeMemoriesViewProps> = ({
     <View style={styles.screen} testID={testIdWithKey('ChangeMemories')}>
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <ThemedText style={styles.section}>{t('ConnectedAgents.MemoryItCanUse')}</ThemedText>
-        <MemoryPicker memories={known()} selected={current} onToggle={toggle} onCreate={create} />
+        <MemoryPicker memories={known()} selected={ticked} onToggle={toggle} onCreate={create} />
       </ScrollView>
       {ask ? (
         <View style={styles.sheet} testID={testIdWithKey('ChangeMemoriesSheet')} accessibilityViewIsModal>

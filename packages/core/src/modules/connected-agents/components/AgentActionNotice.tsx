@@ -30,6 +30,7 @@ export type AgentActionLineKey =
   | 'ActionExpired'
   | 'ActionNotConfirmed'
   | 'ActionNotApplied'
+  | 'MemoriesNotChanged'
   | 'RestoreLastMemory'
   | 'ExtendNoCredential'
   | 'RemoveNotAvailable'
