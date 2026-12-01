@@ -18,9 +18,14 @@ import {
   hcpPinProblems,
   hcpPlan,
   hcpStackEnv,
-  mediatorOriginCmd,
-  swappedPhoneDid,
+  hcpSeedEntry,
+  manageScript,
+  mediatorDidFromToml,
   parseDemoEnv,
+  pickPhoneAdmin,
+  renderHcpEnv,
+  tunnelHostFromLog,
+  vtaDidFromLog,
   readDemoEnv,
   resolveHcp,
   stackImageProblems,
@@ -45,13 +50,14 @@ test("the committed hcp block is complete, and the base pins are not touched by 
 
 test("a broken hcp block is refused, naming each problem", () => {
   const bad = structuredClone(config);
-  bad.hcp.starter.commit = "d627347";
+  bad.hcp.vta.build.commit = "3a1abb27";
+  bad.hcp.vta.build.features = ["setup", "rest"];
   bad.hcp.vta.imageId = "5665a81207fa";
   bad.hcp.cli.sha256 = "";
   bad.hcp.project = "dev-hcp-repin2";
   bad.hcp.appId = STORE_APP_ID;
   const p = hcpConfigProblems(bad).join("\n");
-  for (const want of ["hcp.starter.commit", "hcp.vta.imageId", "hcp.cli.sha256", "hcp.project", "Play Store app"]) assert.match(p, new RegExp(want.replace(".", "\\.")));
+  for (const want of ["hcp.vta.build.commit", "hcp.vta.build.features", "hcp.vta.imageId", "hcp.cli.sha256", "hcp.project", "Play Store app"]) assert.match(p, new RegExp(want.replace(".", "\\.")));
   assert.deepEqual(hcpConfigProblems({}), ["hcp is missing"]);
 });
 
@@ -69,61 +75,67 @@ test("only a .dev app id is installed: the store app is refused by id and by APK
 test("resolveHcp: off unless LAB_HCP=1; paths under the lab home unless overridden", () => {
   assert.equal(resolveHcp(config, {}, HOME, s.labHome).enabled, false);
   assert.equal(h.enabled, true);
-  assert.equal(h.starter.src, join(s.labHome, "hcp-starter"));
+  assert.equal(h.state, join(s.labHome, "hcp-stack"));
   assert.equal(h.cli.bin, join(s.labHome, "hcp-cli", "vta-agent-memory"));
-  const o = resolveHcp(config, { LAB_HCP: "1", LAB_HCP_STARTER: "/s", LAB_HCP_CLI_BIN: "/b", LAB_APP_ID: "x.dev" }, HOME, s.labHome);
-  assert.deepEqual([o.starter.src, o.cli.bin, o.appId], ["/s", "/b", "x.dev"]);
+  const o = resolveHcp(config, { LAB_HCP: "1", LAB_HCP_CLI_BIN: "/b", LAB_APP_ID: "x.dev" }, HOME, s.labHome);
+  assert.deepEqual([o.cli.bin, o.appId], ["/b", "x.dev"]);
 });
 
 test("the stack runs as its own compose project on the lab's ports and pinned images", () => {
   assert.deepEqual(hcpStackEnv(h), {
     COMPOSE_PROJECT_NAME: "lab-hcp",
     VTA_PORT: "8172",
-    VTC_PORT: "8272",
     MEDIATOR_PORT: "7072",
     VTA_IMAGE: "vta:hcp-3a1abb27",
     MEDIATOR_IMAGE: "mediator:0.58.0-2142e562",
+    LAB_HCP_STATE: join(s.labHome, "hcp-stack"),
     DOCKER_HOST: "unix:///run/user/1/docker.sock",
   });
 });
 
-test("the mediator is recreated with its own tunnel origin, on the lab's project, and a bad URL gives a placeholder", () => {
-  const c = mediatorOriginCmd(h, "https://med-x.trycloudflare.com");
-  assert.deepEqual(c.args, ["compose", "--profile", "messaging", "up", "-d", "--wait", "--wait-timeout", "120", "mediator"]);
-  assert.equal(c.cwd, h.starter.src);
-  assert.equal(c.env.COMPOSE_PROJECT_NAME, "lab-hcp");
-  assert.equal(c.env.MEDIATOR_PUBLIC_HOST, "med-x.trycloudflare.com");
-  assert.equal(c.env.MEDIATOR_CORS_ALLOW_ORIGIN, "https://med-x.trycloudflare.com");
-  for (const bad of [undefined, "", "not a url", "https://a\"b.example"]) assert.match(mediatorOriginCmd(h, bad).env.MEDIATOR_PUBLIC_HOST, /^<the mediator's tunnel host/);
+test("the stack's setup: tunnel hosts, the mediator's and VTA's DIDs, the seed, hcp.env", () => {
+  assert.equal(tunnelHostFromLog("INF Requesting new quick Tunnel on api.trycloudflare.com...\n|  https://ab-cd-ef.trycloudflare.com  |"), "ab-cd-ef.trycloudflare.com");
+  assert.equal(tunnelHostFromLog("api.trycloudflare.com only"), "");
+  assert.equal(mediatorDidFromToml('[server]\nmediator_did = "did://did:webvh:QmA:med.trycloudflare.com"\n'), "did:webvh:QmA:med.trycloudflare.com");
+  assert.equal(mediatorDidFromToml("nothing"), "");
+  assert.equal(vtaDidFromLog('{"state":{"id":"did:webvh:Qm1:a"}}\n{"state":{"id":"did:webvh:Qm2:a"}}\n'), "did:webvh:Qm2:a");
+  assert.throws(() => vtaDidFromLog("not json"), /names no DID/);
+  const e = hcpSeedEntry("Prefers a window seat");
+  assert.equal(e.content.value, "Prefers a window seat");
+  assert.equal(e.assertion.declarationType, "person-declared");
+  assert.deepEqual(e.classification.categories, ["general_preferences"]);
+  const env = renderHcpEnv({ HCP_VTA_DID: "did:webvh:Qm:v.trycloudflare.com", HCP_VTA_URL: "https://v.trycloudflare.com" });
+  assert.equal(parseDemoEnv(env).HCP_VTA_DID, "did:webvh:Qm:v.trycloudflare.com");
+  assert.throws(() => renderHcpEnv({ X: 'a"b' }), /quote/);
 });
 
-test("the phone's own DID is the last acl.swap from its temporary key, colour codes or not", () => {
-  const tmp = "did:key:z6MkTemp";
-  const log = [
-    'INFO audit: action="acl.create" actor=did:key:z6MkKit resource=did:key:z6MkTemp outcome="success"',
-    '\x1b[2maudit\x1b[0m: \x1b[3maction\x1b[0m=\x1b[0m"acl.swap" \x1b[3mactor\x1b[0m=did:key:z6MkOther resource=did:peer:2.Vother outcome="success"',
-    'INFO audit: \x1b[3maction\x1b[0m\x1b[2m=\x1b[0m"acl.swap" \x1b[3mactor\x1b[0m\x1b[2m=\x1b[0mdid:key:z6MkTemp \x1b[3mresource\x1b[0m\x1b[2m=\x1b[0mdid:peer:2.Vphone.SeyJ outcome="success"',
-  ].join("\n");
-  assert.equal(swappedPhoneDid(log, tmp), "did:peer:2.Vphone.SeyJ");
-  assert.equal(swappedPhoneDid(log, "did:key:z6MkNone"), "");
-  assert.equal(swappedPhoneDid(log, undefined), "");
-  assert.equal(swappedPhoneDid("", tmp), "");
+test("manage: the phone is the one unrestricted admin besides the lab's, and only a plain DID is written", () => {
+  const lab = "did:key:z6MkLab";
+  const admin = (subject, scope = "all") => ({ subject, role: "admin", act: { scope } });
+  assert.deepEqual(pickPhoneAdmin([admin(lab), admin("did:peer:2.Vphone"), { subject: "did:key:z6MkApp", role: "application", act: { scope: "all" } }, admin("did:key:z6MkCtx", "contexts")], lab), { did: "did:peer:2.Vphone" });
+  assert.match(pickPhoneAdmin([admin(lab)], lab).error, /has not linked/);
+  assert.match(pickPhoneAdmin([admin(lab), admin("did:a:1"), admin("did:a:2")], lab).error, /2 unrestricted admins/);
+  assert.match(manageScript("did:peer:2.Vz6Mk.SeyJ="), /management_client = "did:peer:2\.Vz6Mk\.SeyJ="/);
+  for (const bad of ["phone", "did:key:a|b", 'did:key:"x', "did:key:a b"]) assert.throws(() => manageScript(bad), /not a DID/);
 });
 
-test("the HCP plan: its steps in order, every hcp:demo call on the lab's project, the app always the .dev id", () => {
+test("the HCP plan: its steps in order, every stack.mjs call on the lab's project, the app always the .dev id", () => {
   const plan = hcpPlan(s, h, repo);
   assert.deepEqual(
     [...plan.checks, ...plan.up, ...plan.leg, ...plan.down].map((st) => st.id),
-    ["config", "hcp-guards", "hcp-tools", "hcp-pins", "hcp-apk", "avd", "lock", "hcp-starter-packages", "hcp-stack-up", "hcp-mediator-origin", "hcp-stack-images", "emulator-up", "emulator-ready", "e2e-packages", "hcp-link-phone", "hcp-phone-did", "hcp-manage-phone", "hcp-demo", "emulator-down", "hcp-stack-down"],
+    ["config", "hcp-guards", "hcp-tools", "hcp-pins", "hcp-apk", "avd", "lock", "hcp-client-packages", "hcp-stack-up", "hcp-stack-images", "emulator-up", "emulator-ready", "e2e-packages", "hcp-link-phone", "hcp-manage-phone", "hcp-demo", "emulator-down", "hcp-stack-down"],
   );
   const cmds = commandsOf([...plan.up, ...plan.leg, ...plan.down], ctx);
   const text = JSON.stringify(cmds);
   assert.doesNotMatch(text, /dev-hcp-repin2|8162|8262|7058/);
   assert.doesNotMatch(text, /"reverse"/);
-  for (const c of cmds.filter((c) => c.args.includes("hcp:demo"))) {
+  const stackCmds = cmds.filter((c) => String(c.args[0]).endsWith(join("hcp", "stack.mjs")));
+  assert.deepEqual(stackCmds.map((c) => c.args[1]), ["up", "env", "grant", "manage", "down"]);
+  for (const c of stackCmds) {
     assert.equal(c.env.COMPOSE_PROJECT_NAME, "lab-hcp");
-    assert.equal(c.cwd, h.starter.src);
+    assert.equal(c.env.LAB_HCP_STATE, h.state);
   }
+  assert.doesNotMatch(text, /starter|hcp:demo/);
   for (const c of cmds.filter((c) => c.env?.E2E_APP_ID !== undefined)) assert.equal(c.env.E2E_APP_ID, "asml.bkc.harvard.wallet.dev");
   const demo = stepCommands(plan.leg.find((st) => st.id === "hcp-demo"), ctx)[0];
   assert.equal(demo.env.HCP_VTA_DID, ctx.hcp.HCP_VTA_DID);
@@ -143,10 +155,10 @@ test("the demo step fails on a result line that did not pass, and reads one that
   assert.equal(c.hcpResult.passed, true);
 });
 
-test(".hcp-demo.env is read into the context, and refused without the VTA's DID", () => {
-  const text = `# comment\nHCP_VTA_DID=did:webvh:Qm:vta.trycloudflare.com\nHCP_MEDIATOR_DID=did:webvh:Qm:med.trycloudflare.com\nHCP_VTA_URL=https://vta.trycloudflare.com\nHCP_CLIENT_OPERATOR_NAME='OpenVTI starter demo agent operator'\n`;
+test("hcp.env is read into the context, and refused without the VTA's DID", () => {
+  const text = `# comment\nHCP_VTA_DID=did:webvh:Qm:vta.trycloudflare.com\nHCP_MEDIATOR_DID=did:webvh:Qm:med.trycloudflare.com\nHCP_VTA_URL=https://vta.trycloudflare.com\nHCP_CLIENT_OPERATOR_NAME='Keyring lab agent operator'\n`;
   const e = parseDemoEnv(text);
-  assert.equal(e.HCP_CLIENT_OPERATOR_NAME, "OpenVTI starter demo agent operator");
+  assert.equal(e.HCP_CLIENT_OPERATOR_NAME, "Keyring lab agent operator");
   assert.deepEqual(demoEnvProblems(e), []);
   const c = {};
   readDemoEnv(text, c);
@@ -164,10 +176,9 @@ test("the running containers must be the pinned images", () => {
 });
 
 test("the pins are checked against what was measured, and nothing is moved", () => {
-  const good = { starterCommit: h.starter.commit, vtaImageId: h.vta.imageId, mediatorImageId: h.mediator.imageId, cliSha256: h.cli.sha256 };
+  const good = { vtaImageId: h.vta.imageId, mediatorImageId: h.mediator.imageId, cliSha256: h.cli.sha256 };
   assert.deepEqual(hcpPinProblems(h, good), []);
-  const p = hcpPinProblems(h, { starterCommit: "f".repeat(40), vtaImageId: "", mediatorImageId: "sha256:00", cliSha256: "" }).join("\n");
-  assert.match(p, /never moved here/);
+  const p = hcpPinProblems(h, { vtaImageId: "", mediatorImageId: "sha256:00", cliSha256: "" }).join("\n");
   assert.match(p, /no image vta:hcp-3a1abb27/);
   assert.match(p, /mediator:0\.58\.0-2142e562 is sha256:00/);
   assert.match(p, /no CLI binary/);
@@ -337,7 +348,7 @@ test("run.mjs: without LAB_HCP no HCP step prints; with it the HCP plan does", (
   const run = join(here, "..", "run.mjs");
   const base = spawnSync(process.execPath, [run], { env: { ...process.env, DRY: "1", LAB_HCP: "" }, encoding: "utf8" });
   assert.equal(base.status, 0, base.stderr);
-  assert.doesNotMatch(base.stdout, /\] hcp-|hcp:demo|LAB_HCP|run-agent-connect-hcp/);
+  assert.doesNotMatch(base.stdout, /\] hcp-|stack\.mjs|LAB_HCP|run-agent-connect-hcp/);
   assert.match(base.stdout, /\] vta-up: /);
   const withHcp = spawnSync(process.execPath, [run], { env: { ...process.env, DRY: "1", LAB_HCP: "1", LAB_APK: "/x.apk" }, encoding: "utf8" });
   assert.equal(withHcp.status, 0, withHcp.stderr);

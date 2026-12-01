@@ -15,8 +15,8 @@
  * (lib/config.mjs).
  *
  * LAB_HCP=1 runs the HCP phase instead (lib/hcp.mjs; README, "The HCP phase"): 7.27's demo script on the same emulator,
- * against its own stack (openvti-starter's hcp:demo) and the agent's Rust CLI, with lab.config.json's `hcp` pins. It
- * also reads LAB_HCP_STARTER, LAB_HCP_CLI_BIN and DOCKER_HOST. Without it, nothing of the HCP phase runs or prints. A stop (INT, TERM, HUP) stops the running command, runs the down steps, then releases the lock
+ * against its own stack (hcp/compose.yml, run by hcp/stack.mjs) and the agent's Rust CLI, with lab.config.json's `hcp`
+ * pins. It also reads LAB_HCP_CLI_BIN and DOCKER_HOST. Without it, nothing of the HCP phase runs or prints. A stop (INT, TERM, HUP) stops the running command, runs the down steps, then releases the lock
  * (lib/sequence.mjs). Exit 0 when every step that ran passed; 1 when one failed or a check refused; 2 on a usage
  * error; 128 + the signal's number after a stop.
  */
@@ -156,7 +156,6 @@ const checks = {
   hcpPins: () => {
     const dockerEnv = h.dockerHost ? { DOCKER_HOST: h.dockerHost } : {};
     return hcpPinProblems(h, {
-      starterCommit: existsSync(h.starter.src) ? out1("git", ["-C", h.starter.src, "rev-parse", "HEAD"]) : "",
       vtaImageId: out1("docker", ["image", "inspect", "--format", "{{.Id}}", h.vta.image], dockerEnv),
       mediatorImageId: out1("docker", ["image", "inspect", "--format", "{{.Id}}", h.mediator.image], dockerEnv),
       cliSha256: existsSync(h.cli.bin) ? sha256File(h.cli.bin) : "",

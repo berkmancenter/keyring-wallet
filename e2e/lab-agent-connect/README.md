@@ -162,32 +162,40 @@ with hcp and the agent's Rust CLI. Without `LAB_HCP` nothing of it runs or print
 With it, the run is the HCP phase only: its own stack instead of ref-25's lab, and its own steps (`lib/hcp.mjs`).
 `DRY=1` prints them.
 
-**The stack.** openvti-starter's `hcp:demo` (its `docs/HCP-DEMO.md`) brings it up, in a starter checkout of the lab's
-own at the pinned commit (`LAB_HCP_STARTER`; default `hcp-starter` under the lab home), as compose project `lab-hcp` on
-VTA 8172, VTC 8272 and mediator 7072. Another stack on the same machine is not touched. hcp:demo writes `.hcp-demo.env`
-and its tunnel state into the checkout it runs in, which is why the lab has its own. The pins are in `lab.config.json`'s
-`hcp` block: the starter's commit, the VTA and mediator images by tag and image id (`docker image inspect`), and the
+**The stack.** The lab's own: `hcp/compose.yml` (the VTA, the messaging mediator and its redis) run by `hcp/stack.mjs`,
+as compose project `lab-hcp` on VTA 8172 and mediator 7072, with its state (the stack admin's seed, the tunnel logs and
+pids, `hcp.env`) in `hcp-stack` under the lab home. Another stack on the same machine is not touched. `stack.mjs up`
+starts two cloudflared quick tunnels, then the mediator (its `did:webvh` at its tunnel host, and
+`MEDIATOR_CORS_ALLOW_ORIGIN=https://<that host>`: React Native's socket sends that Origin and the mediator refuses an
+unlisted one), then the VTA with an `[hcp]` section (Management Client: the stack's admin, a fresh `did:key`; a Client
+Operator for the consent checklist), and seeds "Prefers a window seat" as a person-declared entry
+(`hcp/entries/create/0.1`). `grant <did>` (`acl/grant/0.3`) and `manage phone` (`acl/list/0.4`, then the VTA's config
+and a restart) are the stack's other commands; its admin signs in with ref-25's client. Each command reads its settings
+from the environment run.mjs gives it (`stack.mjs`'s header lists them), so it can also be run by hand.
+
+The pins are in `lab.config.json`'s `hcp` block: the VTA and mediator images by tag and image id
+(`docker image inspect`), how each image was built (the VTA: VTI `3a1abb27` with the features
+`setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh,hcp`, and the exact `docker build`, in `hcp.vta.build`), and the
 CLI's sha256. The base pins do not move for it. A mismatch refuses the run; nothing is pulled, built or moved by it.
 
-**Why quick tunnels, not `adb reverse`.** hcp:demo has one mode, `MODE=tunnel`, and the phone needs it. Keyring resolves
-the VTA by its `did:webvh`, whose host is in the DID, over https, and reaches the mediator the DID document names. A
-Test build refuses cleartext even to localhost ("Public hosts" below). A reversed localhost port cannot serve either,
-so no ports are reversed. The phone links in the app (`prep-link-lab-vta.mjs`), so no enrolment page or third tunnel is
-needed. Quick tunnels are rate limited: leave about 15 minutes between attempts that fail on a tunnel.
+**Why quick tunnels, not `adb reverse`.** Keyring resolves the VTA by its `did:webvh`, whose host is in the DID, over
+https, and reaches the mediator the DID document names. A Test build refuses cleartext even to localhost ("Public hosts"
+below). A reversed localhost port cannot serve either, so no ports are reversed. The phone links in the app
+(`prep-link-lab-vta.mjs`), so no enrolment page or third tunnel is needed. Quick tunnels are rate limited: leave about 15
+minutes between attempts that fail on a tunnel (`stack.mjs` says so when cloudflared exits without one).
 
 **The steps** (after the checks `config`, `hcp-guards`, `hcp-tools`, `hcp-pins`, `hcp-apk`, `avd`, `lock`):
 
 | Phase | Step | What it does |
 |---|---|---|
-| up | `hcp-stack-up` | `hcp:demo up` (the VTA's `[hcp]` section, the seed "Prefers a window seat"), then `.hcp-demo.env` read |
-| up | `hcp-mediator-origin` | only the mediator recreated, same host and DID, with `MEDIATOR_CORS_ALLOW_ORIGIN=https://<its tunnel host>`: React Native's socket sends that Origin and the mediator refuses an unlisted one |
+| up | `hcp-client-packages` | ref-25's packages, whose client the stack's admin signs in with (`npm ci` there, once) |
+| up | `hcp-stack-up` | `stack.mjs up` (tunnels, mediator, VTA with `[hcp]`, the seed), then `hcp.env` read |
 | up | `hcp-stack-images` | the running containers' image ids are the pins' |
 | up | `emulator-up`, `emulator-ready` | the lab's AVD, as for the leg (no ports reversed) |
-| leg | `hcp-link-phone` | Keyring Dev installed, onboarded and linked to the HCP VTA; its temporary key granted by `hcp:demo grant` |
-| leg | `hcp-phone-did` | the phone's own DID, from the VTA's `acl.swap` audit line whose actor is the granted temporary key |
-| leg | `hcp-manage-phone` | `hcp:demo manage <that DID>`: the phone becomes the VTA's Management Client (the VTA restarts). Not `manage phone`: at the starter pin its ACL listing asks for `acl/list/0.3`, which this VTA refuses (it serves 0.4) |
+| leg | `hcp-link-phone` | Keyring Dev installed, onboarded and linked to the HCP VTA; its temporary key granted by `stack.mjs grant`, with no expiry: Keyring swaps the entry to its own DID and the swapped entry keeps any expiry, so a 1 h grant unlinks the phone an hour later |
+| leg | `hcp-manage-phone` | `stack.mjs manage phone`: the one unrestricted admin besides the stack's (`acl/list/0.4`) becomes the VTA's Management Client (the VTA restarts) |
 | leg | `hcp-demo` | `../run-agent-connect-hcp.mjs`: the demo script below |
-| down | `emulator-down`, `hcp-stack-down` | the emulator, then `hcp:demo down` (project `lab-hcp`'s containers, volumes and tunnels) |
+| down | `emulator-down`, `hcp-stack-down` | the emulator, then `stack.mjs down` (project `lab-hcp`'s containers, volumes and tunnels) |
 
 **The demo script** (`lib/hcpScript.mjs`, the same on both platforms; each step asserts what it proves):
 
@@ -216,12 +224,12 @@ build (`KEYRING_AGENT_CONNECT_BUILD=1`) of a branch with the HCP screens, with a
 "Keyring Dev" label.
 
 **Inputs:** `LAB_APK` (the Keyring Dev APK), `LAB_HCP_CLI_BIN` (the CLI; its sha256 must be the pin's),
-`LAB_HCP_STARTER`, and `DOCKER_HOST` when the images are on a rootless daemon. Where each user runs their own adb
+and `DOCKER_HOST` when the images are on a rootless daemon. cloudflared must be on `PATH`. Where each user runs their own adb
 server, set `ANDROID_ADB_SERVER_PORT` too; the harness passes it to Appium. Where idle swap is above `emu.sh`'s
 ceiling, set `EMU_MAX_SWAP_GB`. For example:
 
 ```sh
-LAB_HCP=1 LAB_APK=/path/keyring-dev.apk LAB_HCP_CLI_BIN=/path/vta-agent-memory LAB_HCP_STARTER=/path/openvti-starter \
+LAB_HCP=1 LAB_APK=/path/keyring-dev.apk LAB_HCP_CLI_BIN=/path/vta-agent-memory \
   DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock node e2e/lab-agent-connect/run.mjs
 ```
 
@@ -248,15 +256,15 @@ at `connect`. To make it real:
 2. **The app:** a side-by-side build only, never the store app. The iOS bundle id must differ from the store
    app's. Set `E2E_APP_ID` to it, and change the `.dev` check in `lib/hcp.mjs` (`appIdProblems`) if its id does not end
    in `.dev`. `prepare()` turns the two developer switches on, as Android does.
-3. **The stack:** the same as Android. Bring it up with the starter's `hcp:demo up` (or the lab's `hcp-stack-up` and
-   `hcp-mediator-origin` steps with `LAB_KEEP=1`; without the second the mediator refuses the app's socket), link the phone to `HCP_VTA_DID` (`VTA_DID=… GRANT_DIR=… PLATFORM=ios node e2e/prep-link-lab-vta.mjs`,
-   then `npm run hcp:demo -- grant <the DID it writes>` and `touch $GRANT_DIR/granted`), and run
-   `npm run hcp:demo -- manage <the phone's DID>` (the `resource=` of the VTA log's `acl.swap` line from that DID;
-   `manage phone` fails at the starter pin, see `hcp-manage-phone` above). A device or simulator reaches the tunnels directly; nothing is reversed.
+3. **The stack:** the same as Android. Bring it up with `node e2e/lab-agent-connect/hcp/stack.mjs up` (its
+   environment: `LAB_HCP_STATE`, `COMPOSE_PROJECT_NAME`, `VTA_PORT`, `MEDIATOR_PORT`, `VTA_IMAGE`, `MEDIATOR_IMAGE` as in
+   `lab.config.json`'s `hcp` block), link the phone to `HCP_VTA_DID` (`VTA_DID=… GRANT_DIR=… PLATFORM=ios node
+   e2e/prep-link-lab-vta.mjs`, then `stack.mjs grant <the DID it writes>` and `touch $GRANT_DIR/granted`), and run
+   `stack.mjs manage phone`. A device or simulator reaches the tunnels directly; nothing is reversed.
 4. **Run it:**
    ```sh
    PLATFORM=ios IOS_UDID=<udid> E2E_APP_ID=<the side-by-side bundle id> E2E_KEEP_STATE=1 E2E_RUN_DIR=/tmp/hcp-ios \
-     HCP_VTA_DID=<from .hcp-demo.env> HCP_CLI_BIN=<the CLI> HCP_CLI_HOME=/tmp/hcp-ios/cli-home \
+     HCP_VTA_DID=<from stack.mjs env> HCP_CLI_BIN=<the CLI> HCP_CLI_HOME=/tmp/hcp-ios/cli-home \
      AGENT_NAME="Lab HCP agent" HCP_QUESTION="Where do I like to sit on a plane?" HCP_SEEDED="Prefers a window seat" \
      HCP_NEW_MEMORY="Allergic to peanuts" node e2e/run-agent-connect-hcp.mjs
    ```
@@ -357,7 +365,9 @@ ref-25's default lab (`~/vti-stack/agent-connect-lab`, ports 8161, 7061, 6391).
 | `lib/grant.mjs` | The lab owner's grant for the phone's link key (the entry pure; the call through ref-25's client) |
 | `lib/companion.mjs` | The dated run companion from the walk's rows, and its review-index row (pure) |
 | `lib/p1.mjs` | The P1 hook: off until `LAB_COMMUNITY`; the stack, the rooms (pure) |
-| `lib/hcp.mjs` | The HCP phase: its settings, pins, guards (the `.dev` app only) and steps (pure) |
+| `lib/hcp.mjs` | The HCP phase: its settings, pins, guards (the `.dev` app only) steps, and the stack's parsing (pure) |
+| `hcp/compose.yml`, `hcp/vta-entrypoint.sh`, `hcp/mediator-entrypoint.sh` | The HCP phase's stack: the VTA with `[hcp]`, the mediator with its tunnel's CORS origin, redis |
+| `hcp/stack.mjs` | The HCP stack's commands: `up` (tunnels, stack, seed), `env`, `grant`, `manage`, `down` |
 | `lib/hcpScript.mjs` | §7.27's demo script: the steps, their assertions and the driver interface (pure) |
 | `lib/hcpCli.mjs` | The agent's Rust CLI read (stderr, stdout, events) and the leak check (pure) |
 | `drivers/hcpAndroid.mjs`, `drivers/hcpIos.mjs` | The demo script's drivers: Android (Appium UiAutomator2, adb, the fingerprint); iOS (a stub) |

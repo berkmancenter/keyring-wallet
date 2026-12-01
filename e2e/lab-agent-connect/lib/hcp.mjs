@@ -1,14 +1,13 @@
 /**
  * The HCP phase (LAB_HCP=1): 7.27's demo script (lib/hcpScript.mjs) on the lab's emulator, against a VTA built with
- * hcp and the agent's Rust CLI. It replaces the base leg's lab for that run: its own stack, brought up by
- * openvti-starter's hcp:demo (docs/HCP-DEMO.md) under its own compose project and ports, with the pins of
- * lab.config.json's `hcp` block. Without LAB_HCP nothing here is used and the base leg is unchanged.
+ * hcp and the agent's Rust CLI. It replaces the base leg's lab for that run: its own stack (hcp/compose.yml, run by
+ * hcp/stack.mjs) under its own compose project and ports, with the pins of lab.config.json's `hcp` block. Without
+ * LAB_HCP nothing here is used and the base leg is unchanged.
  *
- * Why quick tunnels and not `adb reverse`: hcp:demo has one mode, MODE=tunnel, and the phone needs it. Keyring resolves
- * the VTA by its did:webvh, whose host is in the DID, over https, and reaches the mediator the DID document names; a
- * Test build is a release build and refuses cleartext even to localhost (README, "Public hosts"). A reversed
- * localhost port cannot serve either. The phone is linked in the app (prep-link-lab-vta.mjs), so no enrol page and no
- * third tunnel are needed.
+ * Why quick tunnels and not `adb reverse`: Keyring resolves the VTA by its did:webvh, whose host is in the DID, over
+ * https, and reaches the mediator the DID document names; a Test build is a release build and refuses cleartext even
+ * to localhost (README, "Public hosts"). A reversed localhost port cannot serve either. The phone is linked in the app
+ * (prep-link-lab-vta.mjs), so no enrol page and no third tunnel are needed.
  *
  * Pure: settings, checks and steps as data, as plan.mjs; run.mjs runs them.
  *
@@ -32,8 +31,9 @@ export function hcpConfigProblems(config) {
   const h = config?.hcp;
   if (!h) return ["hcp is missing"];
   const out = [];
-  if (!COMMIT.test(h.starter?.commit ?? "")) out.push("hcp.starter.commit is not a full 40-character commit");
-  if (!h.starter?.source) out.push("hcp.starter.source is missing");
+  if (!COMMIT.test(h.vta?.build?.commit ?? "")) out.push("hcp.vta.build.commit is not a full 40-character commit (how the VTA image was built)");
+  if (!(h.vta?.build?.features ?? []).includes("hcp")) out.push("hcp.vta.build.features does not include hcp");
+  if (!h.state) out.push("hcp.state is missing");
   for (const k of ["vta", "mediator"]) {
     if (!h[k]?.image) out.push(`hcp.${k}.image is missing`);
     if (!IMAGE_ID.test(h[k]?.imageId ?? "")) out.push(`hcp.${k}.imageId is not an image id (sha256:<64 hex>)`);
@@ -42,7 +42,7 @@ export function hcpConfigProblems(config) {
   if (!COMMIT.test(h.cli?.commit ?? "")) out.push("hcp.cli.commit is not a full 40-character commit");
   if (!h.cli?.binary) out.push("hcp.cli.binary is missing");
   if (!/^lab-[a-z0-9-]+$/.test(h.project ?? "")) out.push("hcp.project is not a lab compose project (lab-…)");
-  for (const k of ["vta", "vtc", "mediator"]) if (!Number.isInteger(h.ports?.[k])) out.push(`hcp.ports.${k} is not a port`);
+  for (const k of ["vta", "mediator"]) if (!Number.isInteger(h.ports?.[k])) out.push(`hcp.ports.${k} is not a port`);
   out.push(...appIdProblems(h.appId));
   for (const k of ["agentName", "question", "seeded", "newMemory"]) if (typeof h[k] !== "string" || !h[k]) out.push(`hcp.${k} is missing`);
   return out;
@@ -65,8 +65,7 @@ export function apkPackageProblems(badging, appId) {
 }
 
 /**
- * The HCP phase's settings. From the environment: LAB_HCP (1: run it), LAB_HCP_STARTER (the starter checkout; default
- * the config's, under the lab home), LAB_HCP_CLI_BIN (the CLI binary; default the config's, under the lab home),
+ * The HCP phase's settings. From the environment: LAB_HCP (1: run it), LAB_HCP_CLI_BIN (the CLI binary; default the config's, under the lab home),
  * LAB_APK (the Keyring Dev build), LAB_APP_ID (checked as `.dev` like the config's), DOCKER_HOST (the daemon the
  * stack runs on).
  */
@@ -74,7 +73,7 @@ export function resolveHcp(config, env, home, labHome) {
   const h = config.hcp;
   return {
     enabled: env.LAB_HCP === "1",
-    starter: { ...h.starter, src: expandPath(env.LAB_HCP_STARTER || h.starter.source, home, labHome) },
+    state: expandPath(h.state, home, labHome),
     vta: { ...h.vta },
     mediator: { ...h.mediator },
     cli: { ...h.cli, bin: expandPath(env.LAB_HCP_CLI_BIN || h.cli.binary, home, labHome) },
@@ -91,13 +90,11 @@ export function resolveHcp(config, env, home, labHome) {
 }
 
 /**
- * The pins against what was measured: `{ starterCommit, vtaImageId, mediatorImageId, cliSha256 }` (empty when absent).
+ * The pins against what was measured: `{ vtaImageId, mediatorImageId, cliSha256 }` (empty when absent).
  * Nothing is moved, pulled or built here: a mismatch refuses the run.
  */
 export function hcpPinProblems(h, m) {
   const out = [];
-  if (!m.starterCommit) out.push(`no starter checkout at ${h.starter.src} (LAB_HCP_STARTER): clone ${h.starter.repository} at ${h.starter.commit}`);
-  else if (m.starterCommit !== h.starter.commit) out.push(`the starter ${h.starter.src} is at ${m.starterCommit}, not the pin ${h.starter.commit}: it is never moved here`);
   for (const [k, id] of [
     ["vta", m.vtaImageId],
     ["mediator", m.mediatorImageId],
@@ -110,62 +107,20 @@ export function hcpPinProblems(h, m) {
   return out;
 }
 
-/** The environment of every hcp:demo command: the lab's own compose project, ports and pinned images. */
+/** The environment of every hcp/stack.mjs command: the lab's own compose project, ports, pinned images and state. */
 export function hcpStackEnv(h) {
   return {
     COMPOSE_PROJECT_NAME: h.project,
     VTA_PORT: String(h.ports.vta),
-    VTC_PORT: String(h.ports.vtc),
     MEDIATOR_PORT: String(h.ports.mediator),
     VTA_IMAGE: h.vta.image,
     MEDIATOR_IMAGE: h.mediator.image,
+    LAB_HCP_STATE: h.state,
     ...(h.dockerHost ? { DOCKER_HOST: h.dockerHost } : {}),
   };
 }
 
-/**
- * Recreate only the mediator so it admits the phone's socket. React Native's WebSocket sends an Origin (the target's
- * own https origin), and the mediator refuses any Origin not in `[security] cors_allow_origin` (403, "Origin not
- * permitted by CORS policy"); Keyring then logs "the grant check did not finish ... socket failed to open" and the
- * link never completes (lab run 2026-11-30). The host is the tunnel's, known only after `up`, so this follows it, as
- * openvti-starter's docs/HCP-DEMO.md ("If the phone is refused") says; the same host keeps the mediator's DID. One
- * exact origin: the starter's entrypoint check does not accept a `*.suffix` wildcard at d627347.
- */
-export function mediatorOriginCmd(h, mediatorUrl) {
-  let host = "";
-  try {
-    host = new URL(String(mediatorUrl ?? "")).host;
-  } catch {
-    // not a URL: the placeholder below
-  }
-  if (!/^[a-z0-9.-]+$/i.test(host)) host = "<the mediator's tunnel host, from .hcp-demo.env HCP_MEDIATOR_URL>";
-  return {
-    cmd: "docker",
-    args: ["compose", "--profile", "messaging", "up", "-d", "--wait", "--wait-timeout", "120", "mediator"],
-    cwd: h.starter.src,
-    env: { ...hcpStackEnv(h), MEDIATOR_PUBLIC_HOST: host, MEDIATOR_CORS_ALLOW_ORIGIN: `https://${host}` },
-  };
-}
-
-/**
- * The phone's own DID from the VTA's log: Keyring links with a temporary did:key, then swaps that ACL entry to its
- * long-term DID (acl/swap-key), audited as `action="acl.swap" actor=<temporary> resource=<new>`. The last such line
- * from `tempDid`; "" when there is none. ANSI colour codes are ignored.
- */
-export function swappedPhoneDid(logText, tempDid) {
-  if (!tempDid) return "";
-  let did = "";
-  for (const raw of String(logText ?? "").split("\n")) {
-    const line = raw.replace(/\x1b\[[0-9;]*m/g, "");
-    if (!line.includes('action="acl.swap"')) continue;
-    const actor = line.match(/\bactor=(\S+)/)?.[1];
-    const resource = line.match(/\bresource=(did:[a-z0-9]+:\S+)/)?.[1];
-    if (actor === tempDid && resource) did = resource;
-  }
-  return did;
-}
-
-/** `.hcp-demo.env`, KEY=value per line (a value may be quoted). */
+/** hcp.env (stack.mjs env), KEY=value per line (a value may be quoted). */
 export function parseDemoEnv(text) {
   const out = {};
   for (const line of String(text ?? "").split("\n")) {
@@ -178,7 +133,7 @@ export function parseDemoEnv(text) {
   return out;
 }
 
-/** What the run needs from `.hcp-demo.env`, or why it cannot go on. */
+/** What the run needs from `hcp.env`, or why it cannot go on. */
 export function demoEnvProblems(e) {
   const out = [];
   if (!/^did:webvh:/.test(e.HCP_VTA_DID ?? "")) out.push("HCP_VTA_DID is not a did:webvh");
@@ -205,14 +160,89 @@ export function stackImageProblems(text, h) {
   return out;
 }
 
+/** Shown on the consent checklist as the agent's operator ([hcp.client_operator]). */
+export const HCP_OPERATOR = Object.freeze({ id: "urn:keyring:lab-agent-connect:hcp:agent-operator", name: "Keyring lab agent operator" });
+
+/** A quick tunnel's host in cloudflared's log (`https://<name>.trycloudflare.com`; never its `api.` host); "" when none yet. */
+export function tunnelHostFromLog(text) {
+  for (const m of String(text ?? "").matchAll(/\b([a-z0-9][a-z0-9-]*)\.trycloudflare\.com\b/g)) if (m[1] !== "api") return m[0];
+  return "";
+}
+
+/** The mediator's DID in its mediator.toml (`mediator_did = "did://did:webvh:..."`); "" when none. */
+export function mediatorDidFromToml(text) {
+  return /^\s*mediator_did\s*=\s*"(?:did:\/\/)?(did:(?:webvh|peer):[A-Za-z0-9._%=:-]+)"/m.exec(String(text ?? ""))?.[1] ?? "";
+}
+
+/** A did:webvh log's (`/.well-known/did.jsonl`) current DID: its last entry's `state.id`. */
+export function vtaDidFromLog(text) {
+  const lines = String(text ?? "").trim().split("\n");
+  let did;
+  try {
+    did = JSON.parse(lines[lines.length - 1])?.state?.id;
+  } catch {
+    // below
+  }
+  if (typeof did !== "string" || !did.startsWith("did:")) throw new Error("the did.jsonl log names no DID (state.id)");
+  return did;
+}
+
+/** `hcp/entries/create/0.1`'s payload for one person-declared memory, as the Management Client writes it (no grant). */
+export function hcpSeedEntry(text, categories = ["general_preferences"]) {
+  return {
+    schema: "https://hcp.example/spec/entry/2.0",
+    // The VTA answers the person's own pairwise subject.id and ignores this placeholder.
+    subject: { id: `urn:uuid:${crypto.randomUUID()}` },
+    content: { profile: "https://hcp.example/spec/profiles/general-context/2.0", value: text, language: "en" },
+    classification: { categories },
+    assertion: { declarationType: "person-declared" },
+    record: { provenance: { source: "management-client" } },
+  };
+}
+
+const PLAIN_DID = /^did:[a-z0-9]+:[A-Za-z0-9._:%=-]+$/;
+
+/** The shell script that makes `did` the VTA config's [hcp] management_client (run in the VTA's container). */
+export function manageScript(did, config = "/var/lib/vta/config.toml") {
+  if (!PLAIN_DID.test(did ?? "")) throw new Error(`not a DID this can write: ${did}`);
+  return [
+    "set -eu",
+    `C=${config}`,
+    `grep -q '^\\[hcp\\]$' "$C" || { echo "no [hcp] section in $C" >&2; exit 3; }`,
+    `if grep -q '^management_client = ' "$C"; then sed -i 's|^management_client = .*$|management_client = "${did}"|' "$C";`,
+    `else awk '{ print } /^\\[hcp\\]$/ { print "management_client = \\"${did}\\"" }' "$C" > "$C.new" && cat "$C.new" > "$C" && rm -f "$C.new"; fi`,
+    `grep '^management_client = ' "$C"`,
+  ].join("\n");
+}
+
+/**
+ * The phone's DID from `acl/list/0.4` entries: the one unrestricted admin (role admin, act all) besides the lab admin.
+ * Keyring linked with a temporary key and swapped that entry to its own DID, so exactly one is expected.
+ */
+export function pickPhoneAdmin(entries, labAdmin) {
+  const others = (entries ?? []).filter((e) => e?.role === "admin" && e?.act?.scope === "all" && e.subject !== labAdmin);
+  if (others.length === 1) return { did: others[0].subject };
+  if (!others.length) return { error: "no unrestricted admin besides the lab admin: the phone has not linked" };
+  return { error: `${others.length} unrestricted admins besides the lab admin (${others.map((e) => e.subject).join(", ")}): name the phone's DID` };
+}
+
+/** hcp.env, KEY=value per line, as parseDemoEnv reads it. */
+export function renderHcpEnv(e) {
+  for (const [k, v] of Object.entries(e)) if (/[\n"']/.test(String(v))) throw new Error(`${k} holds a quote or a newline`);
+  return `# The lab's HCP stack (hcp/stack.mjs up). A quick-tunnel stack has new hosts and DIDs every run.\n${Object.entries(e)
+    .map(([k, v]) => `${k}=${v}`)
+    .join("\n")}\n`;
+}
+
 /** Placeholders a DRY run prints where a real run uses what the stack's `up` wrote. */
 export const HCP_DRY_CONTEXT = Object.freeze({
-  hcp: Object.freeze({ HCP_VTA_DID: "<the VTA's did:webvh, from .hcp-demo.env>", HCP_MEDIATOR_DID: "<the mediator's DID, from .hcp-demo.env>" }),
+  hcp: Object.freeze({ HCP_VTA_DID: "<the VTA's did:webvh, from hcp.env>", HCP_MEDIATOR_DID: "<the mediator's DID, from hcp.env>" }),
 });
 
 /** The HCP phase's whole run: checks, its stack and the emulator, the leg, and the teardown. */
 export function hcpPlan(s, h, repo) {
-  const npmDemo = (...args) => ({ cmd: "npm", args: ["run", "--silent", "hcp:demo", "--", ...args], cwd: h.starter.src, env: hcpStackEnv(h) });
+  const stack = (...args) => ({ cmd: "node", args: [join(repo, "e2e", "lab-agent-connect", "hcp", "stack.mjs"), ...args], env: hcpStackEnv(h) });
+  const r25 = join(repo, "tsp-reference", "ref-25-agent-pairing");
   const adb = (...args) => ({ cmd: "adb", args: ["-s", s.emulator.serial, ...args] });
   const e2e = join(repo, "e2e");
   const emuEnv = { EMU_STATE_DIR: s.emulator.stateDir };
@@ -221,30 +251,24 @@ export function hcpPlan(s, h, repo) {
     base.config,
     { id: "hcp-guards", title: `the emulator is the lab's own (${s.emulator.avd} on ${s.emulator.serial}), the app is ${h.appId} (never ${STORE_APP_ID}), and no step calls the Farm`, phase: "check", check: "hcpGuards" },
     { id: "hcp-tools", title: "node, npm, git, docker, cloudflared, adb and the Android emulator are on this machine", phase: "check", check: "hcpTools" },
-    { id: "hcp-pins", title: `the starter at ${h.starter.commit.slice(0, 9)}, the images ${h.vta.image} and ${h.mediator.image} at their pinned ids, the CLI's sha256 the pin's`, phase: "check", check: "hcpPins" },
+    { id: "hcp-pins", title: `the images ${h.vta.image} and ${h.mediator.image} at their pinned ids, the CLI's sha256 the pin's`, phase: "check", check: "hcpPins" },
     { id: "hcp-apk", title: `the Keyring Dev build (LAB_APK) is ${h.appId}`, phase: "check", check: "hcpApk" },
     base.avd,
     base.lock,
   ];
   const up = [
     {
-      id: "hcp-starter-packages",
-      title: "the starter's packages (npm ci there, once)",
+      id: "hcp-client-packages",
+      title: "ref-25's packages, whose client the stack's admin signs in with (npm ci there, once)",
       phase: "up",
-      build: () => ({ cmds: [{ cmd: "npm", args: ["ci", "--no-audit", "--no-fund"], cwd: h.starter.src }] }),
-      skipWhenExists: join(h.starter.src, "node_modules"),
+      build: () => ({ cmds: [{ cmd: "npm", args: ["ci", "--no-audit", "--no-fund"], cwd: r25 }] }),
+      skipWhenExists: join(r25, "node_modules"),
     },
     {
       id: "hcp-stack-up",
-      title: `the HCP stack: hcp:demo up (MODE=tunnel, the context seeded) as compose project ${h.project} on VTA ${h.ports.vta}, mediator ${h.ports.mediator}`,
+      title: `the HCP stack (hcp/stack.mjs up): quick tunnels, the mediator admitting its tunnel's origin, the VTA with [hcp] (Management Client: the lab admin), the context seeded; compose project ${h.project}, VTA ${h.ports.vta}, mediator ${h.ports.mediator}`,
       phase: "up",
-      build: () => ({ cmds: [{ ...npmDemo("up"), timeoutMin: 25 }, npmDemo("env")], capture: (out, ctx) => readDemoEnv(out, ctx) }),
-    },
-    {
-      id: "hcp-mediator-origin",
-      title: "open the mediator's socket to the phone: recreate only the mediator, same host and DID, with MEDIATOR_CORS_ALLOW_ORIGIN=https://<its tunnel host>",
-      phase: "up",
-      build: (ctx) => ({ cmds: [mediatorOriginCmd(h, ctx.hcp?.HCP_MEDIATOR_URL)] }),
+      build: () => ({ cmds: [{ ...stack("up"), timeoutMin: 15 }, stack("env")], capture: (out, ctx) => readDemoEnv(out, ctx) }),
     },
     {
       id: "hcp-stack-images",
@@ -305,32 +329,17 @@ export function hcpPlan(s, h, repo) {
     },
     {
       id: "hcp-link-phone",
-      title: `install ${h.appId}, onboard and link it to the HCP VTA by its address (prep-link-lab-vta.mjs); its key granted by hcp:demo grant`,
+      title: `install ${h.appId}, onboard and link it to the HCP VTA by its address (prep-link-lab-vta.mjs); its key granted by stack.mjs grant (acl/grant)`,
       phase: "leg",
       effect: "hcpLinkPhone",
-      cmds: [{ cmd: "node", args: [join(e2e, "prep-link-lab-vta.mjs")], cwd: e2e }, npmDemo("grant", "<the phone's temporary DID>")],
+      cmds: [{ cmd: "node", args: [join(e2e, "prep-link-lab-vta.mjs")], cwd: e2e }, stack("grant", "<the phone's temporary DID>")],
       env: (ctx) => ({ ...env(ctx), VTA_DID: ctx.hcp?.HCP_VTA_DID, GRANT_DIR: join(ctx.runDir, "grant"), E2E_KEEP_APP: "1" }),
     },
     {
-      id: "hcp-phone-did",
-      title: "the phone's own DID: the VTA's acl.swap audit line whose actor is the phone's granted temporary key",
-      phase: "leg",
-      build: () => ({
-        cmds: [{ cmd: "sh", args: ["-c", "docker compose logs --no-color --no-log-prefix vta 2>&1 | grep -F 'acl.swap' || true"], cwd: h.starter.src, env: hcpStackEnv(h) }],
-        capture: (out, ctx) => {
-          const did = swappedPhoneDid(out, ctx.hcpPhoneTempDid);
-          if (!did) throw new Error(`no acl.swap from the phone's temporary key ${ctx.hcpPhoneTempDid ?? "(none recorded)"} in the VTA's log: did the link finish?`);
-          ctx.hcpPhoneDid = did;
-        },
-      }),
-    },
-    {
-      // Not `manage phone`: at the starter pin its ACL listing asks for acl/list/0.3 and this VTA serves only 0.4 (422
-      // unsupportedVersion), so the lab names the DID itself.
       id: "hcp-manage-phone",
-      title: "make the phone the VTA's Management Client (hcp:demo manage <the phone's DID>; the VTA restarts)",
+      title: "make the phone the VTA's Management Client (stack.mjs manage phone: the one admin besides the lab's, from acl/list 0.4; the VTA restarts)",
       phase: "leg",
-      build: (ctx) => ({ cmds: [npmDemo("manage", ctx.hcpPhoneDid ?? "<the phone's DID, from hcp-phone-did>")] }),
+      build: () => ({ cmds: [{ ...stack("manage", "phone"), timeoutMin: 5 }] }),
     },
     {
       id: "hcp-demo",
@@ -373,18 +382,18 @@ export function hcpPlan(s, h, repo) {
     },
     {
       id: "hcp-stack-down",
-      title: `stop the HCP stack (hcp:demo down: project ${h.project}'s containers, volumes and tunnels only)`,
+      title: `stop the HCP stack (stack.mjs down: project ${h.project}'s containers, volumes and tunnels only)`,
       phase: "down",
-      build: () => ({ cmds: [npmDemo("down")] }),
+      build: () => ({ cmds: [stack("down")] }),
     },
   ];
   return { checks, up, leg, down };
 }
 
-/** The stack's `.hcp-demo.env`, as `hcp:demo env` printed it, into the run's context. */
+/** The stack's `hcp.env`, as `stack.mjs env` printed it, into the run's context. */
 export function readDemoEnv(out, ctx) {
   const e = parseDemoEnv(out);
   const p = demoEnvProblems(e);
-  if (p.length) throw new Error(`.hcp-demo.env: ${p.join("; ")}`);
+  if (p.length) throw new Error(`hcp.env: ${p.join("; ")}`);
   ctx.hcp = e;
 }

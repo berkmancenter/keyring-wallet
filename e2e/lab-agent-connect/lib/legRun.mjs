@@ -95,7 +95,7 @@ export const effects = {
 
   /**
    * The HCP phase's link (lib/hcp.mjs): as `linkPhone`, against the HCP stack's VTA, the phone's temporary key granted
-   * by the starter's `hcp:demo grant` (st.cmds[1], its last argument replaced by the key). At most 20 minutes. When
+   * by `hcp/stack.mjs grant` (st.cmds[1], its last argument replaced by the key). At most 20 minutes. When
    * Keyring moves to its own key it asks for the owner (the system's "Authenticate to retrieve secret"), which
    * prep-link-lab-vta.mjs does not answer: this touches the emulator's fingerprint at that prompt, as a person would.
    */
@@ -120,7 +120,7 @@ export const effects = {
       { log, track },
       async (subject) => {
         if (!/^did:[a-z0-9]+:\S+$/.test(subject)) throw new Error(`the phone's temporary key is not a DID: ${subject}`);
-        log(`granting the phone's key ${subject} with hcp:demo grant (an unrestricted admin entry for 1 h)`);
+        log(`granting the phone's key ${subject} with stack.mjs grant (an unrestricted admin entry)`);
         ctx.hcpPhoneTempDid = subject;
         await runCmd({ ...g, args: [...g.args.slice(0, -1), subject], timeoutMin: 5 });
       },
