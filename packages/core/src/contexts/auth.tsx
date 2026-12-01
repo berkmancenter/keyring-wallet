@@ -169,7 +169,13 @@ export const AuthProvider: React.FC<React.PropsWithChildren> = ({ children }) =>
             // If the user force-closed the app during onboarding before Splash ran,
             // the store doesn't exist yet and openStore() will fail for any PIN.
             // Verify the PIN against the stored key in the keychain instead.
-            if (openError instanceof AskarStoreNotFoundError) {
+            //
+            // Only while no wallet is known to have been made on this phone. Once one was (the saved setting the
+            // setup hooks write after a start that got through, `hooks/useWalletMadeHere.ts`), a store that is not
+            // there is a wallet store missing after setup: the PIN is not checked against anything, and the start
+            // would refuse it too (`utils/walletStoreAtStart.ts`). Before the saved settings are read, the same.
+            const noWalletMadeYet = store.stateLoaded && !store.onboarding.didCompleteOnboarding
+            if (openError instanceof AskarStoreNotFoundError && noWalletMadeYet) {
               const storedKey = await loadWalletKey()
               if (storedKey) {
                 if (storedKey.key !== hash) return false
@@ -199,7 +205,14 @@ export const AuthProvider: React.FC<React.PropsWithChildren> = ({ children }) =>
         throw e instanceof WalletStoreUnavailableError ? e : new WalletStoreUnavailableError(e)
       }
     },
-    [dispatch, logger, store.migration.didMigrateToAskar, hashPIN, store.onboarding.didCompleteOnboarding]
+    [
+      dispatch,
+      logger,
+      store.migration.didMigrateToAskar,
+      hashPIN,
+      store.onboarding.didCompleteOnboarding,
+      store.stateLoaded,
+    ]
   )
 
   const removeSavedWalletSecret = useCallback(() => {

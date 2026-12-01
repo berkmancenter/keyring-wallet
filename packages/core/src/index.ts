@@ -92,6 +92,13 @@ export { animatedComponents } from './animated-components'
 export { EventTypes, LocalStorageKeys } from './constants'
 export { AnimatedComponentsProvider, useAnimatedComponents } from './contexts/animated-components'
 export { useAuth } from './contexts/auth'
+export { thenWalletMadeHere, useWalletMadeHere } from './hooks/useWalletMadeHere'
+export {
+  isWalletStoreMissing,
+  startAgentOverItsStore,
+  WalletStartTooEarlyError,
+  WalletStoreMissingError,
+} from './utils/walletStoreAtStart'
 export { useNetwork } from './contexts/network'
 export { DispatchAction, reducer, default as Store } from './contexts/reducers/store'
 export { defaultState, mergeReducers, StoreContext, StoreProvider, useStore } from './contexts/store'

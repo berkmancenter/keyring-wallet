@@ -2,7 +2,7 @@ import enWords from '../localization/en'
 import frWords from '../localization/fr'
 import ptBrWords from '../localization/pt-br'
 
-import { initFailureShown, initFailureWords, messageServiceUnreachable } from './initFailure'
+import { initFailureShown, initFailureWords, messageServiceUnreachable, walletStoreMissing } from './initFailure'
 
 /** The chain a tester's phone showed on first run while the hosted mediator was down (IN-75). */
 const didcommTimedOut = () => {
@@ -74,6 +74,28 @@ describe('what the start-up error card says', () => {
       description: 'Init.MessageServiceBody',
       showRawText: false,
     })
+  })
+
+  // What bifold's start throws when a wallet was made on this phone and its store is not there.
+  const storeMissing = () => {
+    const missing = new Error('no such store')
+    missing.name = 'WalletStoreMissingError'
+    return missing
+  }
+
+  it('the wallet store missing after setup: the words the PIN screen shows for it, and no raw text', () => {
+    const words = { title: 'Error.Title1041', description: 'Error.Message1041', showRawText: false }
+    expect(initFailureWords(storeMissing())).toEqual(words)
+    // As the start screen holds it: the cause of the error it made.
+    expect(initFailureWords(new Error('the start failed', { cause: storeMissing() }))).toEqual(words)
+    expect(walletStoreMissing(new Error('the start failed', { cause: storeMissing() }))).toBe(true)
+  })
+
+  it('CONTROL: an error that only mentions that name, or another failure, is not it', () => {
+    expect(walletStoreMissing(new Error('WalletStoreMissingError'))).toBe(false)
+    expect(walletStoreMissing(didcommTimedOut())).toBe(false)
+    expect(walletStoreMissing(undefined)).toBe(false)
+    expect(initFailureWords(new Error('WalletStoreMissingError')).title).toBe('Error.Title2026')
   })
 
   it('anything else: the general words, with the text one tap away, as before', () => {

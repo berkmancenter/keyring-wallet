@@ -13,6 +13,7 @@ import { WalletSecret } from '../types/security'
 import { useAuth } from '../contexts/auth'
 import { useStore } from '../contexts/store'
 import { useAttestation } from '../hooks/attestation'
+import { isWalletStoreMissing } from '../utils/walletStoreAtStart'
 
 export type SplashProps = {
   initializeAgent: (walletSecret: WalletSecret) => Promise<void>
@@ -62,11 +63,14 @@ const Splash: React.FC<SplashProps> = ({ initializeAgent }) => {
 
         await initializeAgent(walletSecret)
       } catch (err: unknown) {
+        // A wallet store missing after setup: the words and the number the PIN screen shows for the same thing, so
+        // that unlocking by PIN and by biometrics end the same.
+        const missing = isWalletStoreMissing(err)
         const error = new BifoldError(
-          t('Error.Title1045'),
-          t('Error.Message1045'),
+          t(missing ? 'Error.Title1041' : 'Error.Title1045'),
+          t(missing ? 'Error.Message1041' : 'Error.Message1045'),
           (err as Error)?.message ?? err,
-          1045
+          missing ? 1041 : 1045
         )
 
         DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
