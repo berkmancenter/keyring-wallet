@@ -19,7 +19,7 @@ export const IOS_TODO = Object.freeze({
   waitConnected: "wait for ConnectConnected (or HcpConnectEnd / ConnectFailure); go back; return { connected }",
   openAgent: "MyAgent; tap the HcpAgentRow holding the name; wait for HcpAgentDetails",
   answersOn: "HcpAnswersSwitch, HcpAnswersSheet, HcpAnswersConfirm (and Face ID if asked); return { value: 'On'|'Off', outcome }",
-  addMemory: "HcpAgentDetailsNewMemory, type into HcpNewMemoryField, HcpNewMemorySave; return { outcome: HcpNewMemoryOutcome's text }",
+  addMemory: "HcpAgentDetailsNewMemory, type into HcpNewMemoryField, HcpNewMemorySave; return { saved: the view closed, outcome: HcpNewMemoryOutcome's text when it did not }",
   revoke: "HcpAgentDetailsRevoke, HcpRevokeSheet, HcpRevokeConfirm (and Face ID if asked); return { outcome }",
   noticeLine: "return HcpNoticeLine's text now, or null (called every 250 ms)",
   whatItSaw: "HcpAgentDetailsWhatItSaw (or HcpAgentRowWhatItSaw); read HcpWhatItSawSummary and each HcpWhatItSawRow; go back; return { summary, rows, empty, error }",

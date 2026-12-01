@@ -295,7 +295,7 @@ minutes between attempts that fail on a tunnel (`stack.mjs` says so when cloudfl
    didn't accept this change." and the row stays Off. That refusal, exactly, is recorded as
    `known gap: the VTA does not serve hcp/directives/set …` in the `LAB-HCP` line and does not fail the run; any other
    result that is not On fails. Raise the missing task with VTI; once a VTA serves it, the step passes as written.
-5. `new-memory`: a new memory is saved: "Saved as something you said."
+5. `new-memory`: a new memory is saved ("Saved as something you said"): its view closes; an outcome line means it was not.
 6. `revoke`: Revoke and its sheet. The CLI prints `"stopped":"revoked"` for its grant, acknowledges the notice and
    exits 0. Keyring's notice line shows "Telling…", then "was told at <time>".
 7. `what-it-saw`: "What it saw" lists the agent's read.

@@ -262,7 +262,7 @@ function fakes(bend = {}) {
     waitConnected: async () => ({ connected: true }),
     answersOn: async () =>
       bend.answersRefused ? { value: "Off", outcome: "\u26a0 Your VTA didn't accept this change." } : bend.answersOff ? { value: "Off", outcome: null } : { value: "On", outcome: null },
-    addMemory: async () => ({ outcome: "Saved as something you said." }),
+    addMemory: async () => ({ saved: true, outcome: null }),
     revoke: async () => {
       cli.stdout += '{"grantId":"urn:uuid:g1","stopped":"revoked"}\n';
       cli.events.push({ kind: "revoked", detail: { grantId: "urn:uuid:g1", noticeId: "urn:uuid:n1" } });

@@ -203,13 +203,16 @@ export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinA
       await tapTestId(d, "HcpAgentDetailsNewMemory", 30000);
       await typeInto("HcpNewMemoryField", text);
       await tapTestId(d, "HcpNewMemorySave", 30000);
-      await answerBiometric(async () => existsTestId(d, "HcpNewMemoryOutcome", 300), 60000, false);
-      await waitForTestId(d, "HcpNewMemoryOutcome", 60000);
+      // A saved memory closes the view (HcpNewMemoryView's onDone) with no outcome line; HcpNewMemoryOutcome shows only
+      // when it was not saved, and the view stays up with it.
+      const gone = async () => !(await existsTestId(d, "HcpNewMemoryField", 300));
+      await answerBiometric(async () => (await existsTestId(d, "HcpNewMemoryOutcome", 300)) || gone(), 90000, false);
+      if (await gone()) return { saved: true, outcome: null };
       let outcome = await textOf("HcpNewMemoryOutcome");
-      for (const until = Date.now() + 30000; !/Saved|couldn't|refused|isn't/.test(outcome ?? "") && Date.now() < until; await sleep(1000))
+      for (const until = Date.now() + 30000; !/couldn't|refused|isn't|not/.test(outcome ?? "") && Date.now() < until; await sleep(1000))
         outcome = await textOf("HcpNewMemoryOutcome");
       if (!(await existsTestId(d, "HcpAgentDetails", 1000))) await d.back();
-      return { outcome };
+      return { saved: false, outcome };
     },
 
     async revoke() {

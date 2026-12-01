@@ -10,7 +10,7 @@
  *                "Approved. Grant <id>"
  *   query        `hcp query`: a question on the CLI's stdin is answered from the seeded context
  *   answers-on   the agent's "Answers other people" row turned On, through its sheet
- *   new-memory   a new memory added for the agent: "Saved as something you said."
+ *   new-memory   a new memory added for the agent, saved as something the person said: its view closes
  *   revoke       revoked on the phone; the CLI prints `"stopped":"revoked"`, acknowledges and exits 0; Keyring's notice
  *                line goes from "Telling…" to "was told at <time>"
  *   what-it-saw  "What it saw" lists the agent's read
@@ -32,7 +32,7 @@ import { answerTexts, leakCheck } from "./hcpCli.mjs";
  *   waitConnected()         → { connected }: the "Connected" screen, then back to the agent list
  *   openAgent(name)         the agent's details
  *   answersOn()             → { value, outcome }: the "Answers other people" row switched on through its sheet
- *   addMemory(text)         → { outcome }: a new memory saved; back on the details
+ *   addMemory(text)         → { saved, outcome }: a new memory saved (its view closes); back on the details
  *   revoke()                → { outcome }: Revoke, its sheet confirmed
  *   noticeLine()            → string | null: the notice line's text now ("Telling…", "was told at …")
  *   whatItSaw()             → { summary, rows, empty, error }: "What it saw", then back
@@ -159,7 +159,7 @@ export const HCP_STEPS = Object.freeze([
     title: "add a new memory for the agent: saved as something the person said",
     async run({ driver, settings }) {
       const r = await driver.addMemory(settings.newMemory);
-      expect(r.outcome === "Saved as something you said.", `the new memory's outcome is "${r.outcome}"`);
+      expect(r.saved === true, `the new memory was not saved: "${r.outcome}"`);
       return { ...r, text: settings.newMemory, shot: await driver.shot("hcp-5-new-memory") };
     },
   },
