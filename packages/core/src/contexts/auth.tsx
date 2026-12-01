@@ -1,5 +1,5 @@
 import 'reflect-metadata'
-import { AskarModule, AskarModuleConfig, AskarStoreManager } from '@credo-ts/askar'
+import { AskarModule, AskarModuleConfig, AskarStoreManager, AskarStoreNotFoundError } from '@credo-ts/askar'
 import { DeviceEventEmitter } from 'react-native'
 import { Agent, ConsoleLogger, LogLevel } from '@credo-ts/core'
 import { agentDependencies } from '@credo-ts/react-native'
@@ -15,6 +15,7 @@ import {
   loadWalletSalt,
   loadWalletSecret,
   secretForPIN,
+  storeWalletSalt,
   storeWalletSecret,
   wipeWalletKey,
 } from '../services/keychain'
@@ -51,6 +52,8 @@ export const AuthProvider: React.FC<React.PropsWithChildren> = ({ children }) =>
   const [store, dispatch] = useStore()
   const { t } = useTranslation()
   const [hashPIN, logger] = useServices([TOKENS.FN_PIN_HASH_ALGORITHM, TOKENS.UTIL_LOGGER])
+  /** This session stored the key behind biometrics: it is never removed by the effect below in the same session. */
+  const protectedKeyStored = useRef(false)
 
   const setPIN = useCallback(
     async (PIN: string): Promise<void> => {
@@ -85,17 +88,15 @@ export const AuthProvider: React.FC<React.PropsWithChildren> = ({ children }) =>
       })
       if (useBiometry) {
         await storeWalletSecret(secret, useBiometry)
-      } else if (store.onboarding.didCompleteOnboarding) {
-        // Only wipe the key after onboarding is complete (wallet exists).
-        // During initial onboarding the Askar wallet hasn't been created yet,
-        // so we keep the key in the keychain to allow PIN verification if the
-        // app is force-closed before the wallet is created.
-        await wipeWalletKey(useBiometry)
+        protectedKeyStored.current = true
       }
+      // Without Biometric Unlock nothing is removed here: this runs in onboarding, before the wallet exists, and the
+      // key in the keychain is then the only thing a PIN can be checked against if the app is closed (see
+      // `checkWalletPIN`). It is removed once the wallet has opened (the effect below).
 
       return true
     },
-    [dispatch, getWalletSecret, store.onboarding.didCompleteOnboarding]
+    [dispatch, getWalletSecret]
   )
 
   const checkWalletPIN = useCallback(
@@ -147,17 +148,16 @@ export const AuthProvider: React.FC<React.PropsWithChildren> = ({ children }) =>
             // The Askar store is only created during agent initialization (Splash).
             // If the user force-closed the app during onboarding before Splash ran,
             // the store doesn't exist yet and openStore() will fail for any PIN.
-            // Verify the PIN against the stored key in the keychain instead.
-            if (!store.onboarding.didCompleteOnboarding) {
+            // Verify the PIN against the stored key in the keychain instead. Only then: a store that exists and
+            // does not open is a wrong PIN, or a store that cannot be read, and the keychain is not asked.
+            if (openError instanceof AskarStoreNotFoundError) {
               const storedKey = await loadWalletKey()
               if (!storedKey || storedKey.key !== hash) {
                 return false
               }
               setWalletSecret({ id: secret.id, key: hash, salt: secret.salt })
-              // Now that we've verified, wipe the key (biometrics-disabled behavior)
-              if (!store.preferences.useBiometry) {
-                await wipeWalletKey(false)
-              }
+              // The key stays in the keychain: the wallet still does not exist, so a second close before it does
+              // must find the key there again. It is removed once the wallet has opened (the effect below).
               return true
             }
             throw openError
@@ -177,14 +177,7 @@ export const AuthProvider: React.FC<React.PropsWithChildren> = ({ children }) =>
         return false
       }
     },
-    [
-      dispatch,
-      logger,
-      store.migration.didMigrateToAskar,
-      hashPIN,
-      store.onboarding.didCompleteOnboarding,
-      store.preferences.useBiometry,
-    ]
+    [dispatch, logger, store.migration.didMigrateToAskar, hashPIN, store.onboarding.didCompleteOnboarding]
   )
 
   const removeSavedWalletSecret = useCallback(() => {
@@ -248,7 +241,14 @@ export const AuthProvider: React.FC<React.PropsWithChildren> = ({ children }) =>
         await storeManager.rotateStoreKey(agent.context, { newKey: newSecret.key })
         askarModuleConfig.store.key = newSecret.key
 
-        await storeWalletSecret(newSecret, useBiometry)
+        if (useBiometry) {
+          await storeWalletSecret(newSecret, true)
+        } else {
+          // Without Biometric Unlock the new PIN and the new salt open the wallet; the key is not kept. The salt
+          // first, since it is what the next unlock needs.
+          await storeWalletSalt({ id: newSecret.id, salt: newSecret.salt })
+          await wipeWalletKey(false)
+        }
         setWalletSecret(newSecret)
       } catch (err) {
         logger.error('Error rekeying wallet', err as Error)
@@ -286,17 +286,28 @@ export const AuthProvider: React.FC<React.PropsWithChildren> = ({ children }) =>
     [getWalletSecret, t, hashPIN]
   )
 
-  // During initial onboarding we keep the wallet key in the keychain so that
-  // PIN verification still works if the app is force-closed before the wallet
-  // is created.  Once onboarding completes (wallet exists) and biometrics is
-  // disabled, wipe the key so that only the salt remains (normal behavior).
-  const prevOnboardingComplete = useRef(store.onboarding.didCompleteOnboarding)
+  // The wallet key is kept in the keychain only while Biometric Unlock is on, or until the wallet first opens.
+  //
+  // During initial onboarding it is kept so that PIN verification still works if the app is force-closed before the
+  // wallet is created. The onboarding stack says when no step is left: its last two are "authenticated" and "the
+  // agent is initialised" (`generateOnboardingWorkflowSteps`), so by then the wallet exists and has opened with the
+  // key in memory. That happens at the end of onboarding and after every unlock. If Biometric Unlock is off then,
+  // the key is removed and the PIN with the salt opens the wallet from there on.
+  //
+  // Removing it is by the item's name alone, whatever protects it, so it is done only when the saved settings have
+  // loaded and say Biometric Unlock is off, and never in a session that stored the key behind biometrics.
+  const settings = useRef({ loaded: store.stateLoaded, useBiometry: store.preferences.useBiometry })
+  settings.current = { loaded: store.stateLoaded, useBiometry: store.preferences.useBiometry }
   useEffect(() => {
-    if (!prevOnboardingComplete.current && store.onboarding.didCompleteOnboarding && !store.preferences.useBiometry) {
-      wipeWalletKey(false)
-    }
-    prevOnboardingComplete.current = store.onboarding.didCompleteOnboarding
-  }, [store.onboarding.didCompleteOnboarding, store.preferences.useBiometry])
+    const sub = DeviceEventEmitter.addListener(EventTypes.DID_COMPLETE_ONBOARDING, () => {
+      const { loaded, useBiometry } = settings.current
+      if (!loaded || useBiometry || protectedKeyStored.current) return
+      wipeWalletKey(false).catch((err: unknown) => {
+        logger?.error?.(`[PIN] the wallet key could not be removed from the keychain: ${(err as Error)?.name}`)
+      })
+    })
+    return () => sub.remove()
+  }, [logger])
 
   return (
     <AuthContext.Provider
