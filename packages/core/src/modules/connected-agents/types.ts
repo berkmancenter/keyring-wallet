@@ -101,6 +101,12 @@ export type AgentConnection = {
    */
   pairingInFlight?: Record<string, unknown>
   /**
+   * On a connected agent only: its introduction (`chat/introduce.ts`'s `KeptIntroduction`): the signed document as
+   * sent, when it was first sent, what the last try came to, and when the agent was first heard from since. Read back
+   * through `readKeptIntroduction`, which trusts nothing about its shape. It holds no secret.
+   */
+  introduction?: Record<string, unknown>
+  /**
    * The pairing this row or record came from (`pairingFacts.ts`'s `pairingIdOf`): the key the entry was made for and
    * when this phone's grant landed. The same on every row and record of one pairing, whatever key it is under, so
    * that what is known of the pairing as a whole (the owner ended it, a confirmation claimed it) is found from any

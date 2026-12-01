@@ -191,8 +191,6 @@ export const ROOM_OPEN_EXCEPTION = {
   declaration: /export\s+type\s+AgentRoomCapability\s*=[^;\n]*/,
 }
 const NATIVE_LOCALES = ['fr', 'pt-br'] as const
-const STORE_REFUSAL_NAME = /^\s*-?\s*name:\s*Refuse agent connect in a store build\s*$/m
-const STORE_REFUSAL_CHECK = /grep -qE '\^KEYRING_AGENT_CONNECT_BUILD' app\/\.env[^\n]*exit 1/
 
 /**
  * Whether the file calls `name` (a call expression, read with TypeScript's parser): a declaration, a method or type
@@ -242,31 +240,13 @@ export function proposedLocales(othersReply: string | undefined): string[] {
 }
 
 /**
- * Whether a store build can carry agent connect: `staging.yaml` no longer carries both refusals (#1131). A refusal
- * counts only as a live step: its name and its check in the same step, not commented out, and with no `if:` or
- * `continue-on-error:` that could skip or soften it. Anything else errs strict (the build can carry it).
- */
-export function storeBuildCanCarry(staging: string | undefined): boolean {
-  if (staging === undefined) return true
-  const lines = staging.split('\n').filter((l) => !/^\s*#/.test(l))
-  // Steps start at a `- ` list item; each block runs to the next one.
-  const blocks: string[] = []
-  for (const line of lines) {
-    if (/^\s*-\s/.test(line) || blocks.length === 0) blocks.push(line)
-    else blocks[blocks.length - 1] += `\n${line}`
-  }
-  const refusals = blocks.filter(
-    (b) => STORE_REFUSAL_NAME.test(b) && STORE_REFUSAL_CHECK.test(b) && !/^\s*(?:if|continue-on-error)\s*:/m.test(b)
-  )
-  return refusals.length < 2
-}
-
-/**
  * The release gate's room conditions (fb-P1h). Conditions 1 and 2 apply while the P1 switch is reachable
  * (`setAgentRoomsEnabled` mentioned outside the tests and its file, or its initial value not the literal `false`, read
  * as `SETTER` and `defaultOn` are); `assumeReachable` asks them of a tree where it is not yet, to show they hold.
- * Condition 3 applies always. Condition 4, the native read, applies whenever a store build can carry agent connect:
- * a false match errs strict.
+ * Condition 3 applies always. Condition 4, the native read (D16), applies while the rooms switch could be on by
+ * default: its initial value not the literal `false`, or its file not found. Alberto, 2026-12-01: B, re-scope condition 4
+ * to D16. Every build carries both switches, off by default (Alberto, 2026-11-30), so a store build is no longer what
+ * it reads; D16's own gate, the plugin's release checklist, is not this test's.
  *
  * The tree's files it reads (`roomSources`) are the P0 conditions' (`packages/core/src` and `app/src`) and also
  * `app/container-imp.ts` (GATE-CI), where the app's start-up apply sits, outside `app/src`: a setter named there makes
@@ -274,7 +254,7 @@ export function storeBuildCanCarry(staging: string | undefined): boolean {
  */
 export function roomGate(
   files: SourceFile[],
-  native: { othersReply?: string; staging?: string },
+  native: { othersReply?: string },
   options: { assumeReachable?: boolean } = {}
 ): { roomsReachable: boolean; missing: string[] } {
   const raw = files.filter((f) => !isTest(f.path))
@@ -310,9 +290,10 @@ export function roomGate(
       : f.text
     if (ROOM_OPEN_NAMED.test(text)) missing.push(`room condition 3: ${f.path} names room-open (never an agent's)`)
   }
-  // 4. The native read (ruling 2's release gate).
+  // 4. The native read (D16), while the rooms switch could be on by default. Strict: a flag file not found counts as on.
+  const roomsOnByDefault = !flagFile || !/let agentRoomsEnabled = false\b/.test(flagFile.text)
   const proposed = proposedLocales(native.othersReply)
-  if (proposed.length > 0 && storeBuildCanCarry(native.staging))
+  if (proposed.length > 0 && roomsOnByDefault)
     missing.push(`room condition 4: others-reply.json still PROPOSED for ${proposed.join(', ')}`)
   return { roomsReachable, missing }
 }
@@ -591,141 +572,121 @@ describe('control: the gate bites', () => {
 })
 
 /**
- * Agent connect is absent from a store build (decided 2026-11-28 by Alberto): with `KEYRING_AGENT_CONNECT_BUILD` off,
- * neither agent connect's switch nor the P1 rooms switch can be on, and no Developer row for either renders. The facts
- * the gate holds, read the same strict way as above (comments and strings blanked where a match would count as wired):
+ * Agent connect and its rooms tier are in every build, store builds included, behind their Developer switches and off
+ * by default (Alberto, 2026-11-30: "lets start the build process no flag needed", then "we dont need to gate the room
+ * too"). The facts the gate holds, read as strictly as above:
  *
- * - `agentConnectBuild.ts` reads the build value from `react-native-config` and compares it to `'1'`, and exports no way
- *   to change it (no exported `let` or `var`, no assignment to the key);
- * - each switch's setter opens with `if (!agentConnectAvailableInBuild()) return`, and its getter returns
- *   `agentConnectAvailableInBuild() && …`;
- * - every non-test file outside the two switch files that names either setter (a Developer row, a start-up apply) also
- *   calls `agentConnectAvailableInBuild()`, which is how a row is hidden in a build without agent connect.
+ * - no build value decides them: no `agentConnectBuild.ts`, and no file outside the tests names the old build key in
+ *   live code (comments set aside, strings not: `Config['…']` is a read too);
+ * - each switch starts as the literal `false`;
+ * - each switch's setter is the bare assignment, with nothing in front of it that a build could answer.
  */
-const BUILD_FILE = join('connected-agents', 'agentConnectBuild.ts')
+const OLD_BUILD_FILE = join('connected-agents', 'agentConnectBuild.ts')
 const ROOMS_FLAG_FILE = join('connected-agents', 'agentRoomsFlag.ts')
-const ANY_SETTER = /\bset(?:AgentConnect|AgentRooms)Enabled\b/
-const AVAILABLE_CALL = /\bagentConnectAvailableInBuild\s*\(/
-const SETTER_GATED = (name: string) =>
-  new RegExp(`export function ${name}\\([^)]*\\)[^{]*\\{\\s*if \\(!agentConnectAvailableInBuild\\(\\)\\) return\\b`)
-const GETTER_GATED = (name: string) =>
-  new RegExp(`export function ${name}\\(\\)[^{]*\\{\\s*return agentConnectAvailableInBuild\\(\\) &&`)
+/** The build key #1131 read, written so that this file's own text does not count as a read of it. */
+const OLD_BUILD_KEY = ['KEYRING', 'AGENT', 'CONNECT', 'BUILD'].join('_')
+const SWITCHES = [
+  { file: FLAG_FILE, state: 'agentConnectEnabled', setter: 'setAgentConnectEnabled' },
+  { file: ROOMS_FLAG_FILE, state: 'agentRoomsEnabled', setter: 'setAgentRoomsEnabled' },
+] as const
+const BARE_SETTER = (setter: string, state: string) =>
+  new RegExp(`export function ${setter}\\(enabled: boolean\\): void \\{\\s*${state} = enabled\\s*\\}`)
 
-/** What keeps agent connect out of a store build, as problems found in a set of source files (none: it holds). */
-export function buildGate(files: SourceFile[]): string[] {
+/** What keeps both switches in every build and off by default, as problems found in a set of source files. */
+export function everyBuildGate(files: SourceFile[]): string[] {
   const raw = files.filter((f) => !isTest(f.path))
   const live = new Map(raw.map((f) => [f.path, blanked(f.path, f.text, false)]))
-  const bare = new Map(raw.map((f) => [f.path, blanked(f.path, f.text, true)]))
-  const find = (end: string) => raw.find((f) => f.path.endsWith(end))
   const problems: string[] = []
-
-  const build = find(BUILD_FILE)
-  if (!build) problems.push(`${BUILD_FILE} is missing`)
-  else {
-    const code = live.get(build.path) ?? ''
-    if (!/Config\.KEYRING_AGENT_CONNECT_BUILD\?\.trim\(\) === '1'/.test(code))
-      problems.push(`${BUILD_FILE} does not read Config.KEYRING_AGENT_CONNECT_BUILD as exactly '1'`)
-    if (/export\s+(?:let|var)\b/.test(code) || /KEYRING_AGENT_CONNECT_BUILD\s*=[^=]/.test(code))
-      problems.push(`${BUILD_FILE} lets the build value be changed`)
-  }
-  for (const [file, setter, getter] of [
-    [FLAG_FILE, 'setAgentConnectEnabled', 'isAgentConnectEnabled'],
-    [ROOMS_FLAG_FILE, 'setAgentRoomsEnabled', 'isAgentRoomsEnabled'],
-  ] as const) {
-    const f = find(file)
-    const code = f ? (bare.get(f.path) ?? '') : ''
-    if (!SETTER_GATED(setter).test(code)) problems.push(`${setter} does not refuse when the build lacks agent connect`)
-    if (!GETTER_GATED(getter).test(code))
-      problems.push(`${getter} does not read false when the build lacks agent connect`)
-  }
   for (const f of raw) {
-    if (f.path.endsWith(FLAG_FILE) || f.path.endsWith(ROOMS_FLAG_FILE)) continue
-    if (ANY_SETTER.test(f.text) && !AVAILABLE_CALL.test(bare.get(f.path) ?? ''))
-      problems.push(`${f.path} sets a switch but does not hide it with agentConnectAvailableInBuild()`)
+    if (f.path.endsWith(OLD_BUILD_FILE)) problems.push(`${OLD_BUILD_FILE} is back: a build value decides agent connect`)
+    if ((live.get(f.path) ?? '').includes(OLD_BUILD_KEY)) problems.push(`${f.path} reads ${OLD_BUILD_KEY}`)
+  }
+  for (const { file, state, setter } of SWITCHES) {
+    const f = raw.find((x) => x.path.endsWith(file))
+    const code = f ? (live.get(f.path) ?? '') : ''
+    if (!new RegExp(`let ${state} = false\\b`).test(code)) problems.push(`${state} does not start as false`)
+    if (!BARE_SETTER(setter, state).test(code)) problems.push(`${setter} is not the bare assignment`)
   }
   return problems
 }
 
-describe('agent connect is absent from a store build (decided 2026-11-28)', () => {
-  it('the tree holds it: the build value, both switches, and every row that sets one', () => {
+describe('agent connect and its rooms tier are in every build, off by default (Alberto, 2026-11-30)', () => {
+  it('the tree holds it: no build value, both switches start false, both setters bare', () => {
     const files = [...sources(CORE_SRC), ...sources(APP_SRC)]
-    expect(files.some((f) => f.path.endsWith(BUILD_FILE))).toBe(true)
+    expect(files.some((f) => f.path.endsWith(FLAG_FILE))).toBe(true)
     expect(files.some((f) => f.path.endsWith(ROOMS_FLAG_FILE))).toBe(true)
-    expect(buildGate(files)).toEqual([])
+    expect(everyBuildGate(files)).toEqual([])
   })
 })
 
-describe('control: the build gate bites', () => {
+describe('control: the every-build gate bites', () => {
   const root = join('/r', 'packages', 'core', 'src', 'modules')
-  const build: SourceFile = {
-    path: join(root, BUILD_FILE),
-    text: "export function agentConnectAvailableInBuild(): boolean {\n  return Config.KEYRING_AGENT_CONNECT_BUILD?.trim() === '1'\n}",
-  }
-  const gatedFlag = (setter: string, getter: string, file: string): SourceFile => ({
+  const flag = (file: string, state: string, setter: string, start = 'false'): SourceFile => ({
     path: join(root, file),
-    text:
-      `export function ${setter}(enabled: boolean): void {\n  if (!agentConnectAvailableInBuild()) return\n  x = enabled\n}\n` +
-      `export function ${getter}(): boolean {\n  return agentConnectAvailableInBuild() && x\n}`,
+    text: `let ${state} = ${start}\nexport function ${setter}(enabled: boolean): void {\n  ${state} = enabled\n}`,
   })
-  const connect = gatedFlag('setAgentConnectEnabled', 'isAgentConnectEnabled', FLAG_FILE)
-  const rooms = gatedFlag('setAgentRoomsEnabled', 'isAgentRoomsEnabled', ROOMS_FLAG_FILE)
-  const hiddenRow: SourceFile = {
-    path: join('/r', 'app', 'src', 'screens', 'Developer.tsx'),
-    text: '{agentConnectAvailableInBuild() && <Row onToggle={(v) => setAgentRoomsEnabled(v)} />}',
-  }
+  const connect = flag(FLAG_FILE, 'agentConnectEnabled', 'setAgentConnectEnabled')
+  const rooms = flag(ROOMS_FLAG_FILE, 'agentRoomsEnabled', 'setAgentRoomsEnabled')
 
-  it('the gated files and a hidden row hold', () => {
-    expect(buildGate([build, connect, rooms, hiddenRow])).toEqual([])
+  it('the two plain switches hold', () => {
+    expect(everyBuildGate([connect, rooms])).toEqual([])
   })
 
-  it('a setter without the build check fails, naming it', () => {
-    const open = { ...connect, text: connect.text.replace('if (!agentConnectAvailableInBuild()) return\n  ', '') }
-    expect(buildGate([build, open, rooms])).toEqual([
-      'setAgentConnectEnabled does not refuse when the build lacks agent connect',
+  it('a switch that starts true, or from anything but the literal false, fails, naming it', () => {
+    const on = flag(ROOMS_FLAG_FILE, 'agentRoomsEnabled', 'setAgentRoomsEnabled', 'true')
+    expect(everyBuildGate([connect, on])).toEqual(['agentRoomsEnabled does not start as false'])
+    const computed = flag(FLAG_FILE, 'agentConnectEnabled', 'setAgentConnectEnabled', 'Config.X === "1"')
+    expect(everyBuildGate([computed, rooms])).toEqual(['agentConnectEnabled does not start as false'])
+  })
+
+  it('a false that is only in a comment does not count', () => {
+    const commented = {
+      ...rooms,
+      text: rooms.text.replace(
+        'let agentRoomsEnabled = false',
+        '// let agentRoomsEnabled = false\nlet agentRoomsEnabled = on'
+      ),
+    }
+    expect(everyBuildGate([connect, commented])).toEqual(['agentRoomsEnabled does not start as false'])
+  })
+
+  it('a setter with a gate in front fails, naming it', () => {
+    const gated = {
+      ...connect,
+      text: connect.text.replace('{\n  agentConnectEnabled', '{\n  if (!inBuild()) return\n  agentConnectEnabled'),
+    }
+    expect(everyBuildGate([gated, rooms])).toEqual(['setAgentConnectEnabled is not the bare assignment'])
+  })
+
+  it('the old build key read again fails, in code or as a string; in a comment or a test it does not count', () => {
+    const read = { ...connect, text: `${connect.text}\nconst b = Config.${OLD_BUILD_KEY}` }
+    expect(everyBuildGate([read, rooms])).toEqual([`${read.path} reads ${OLD_BUILD_KEY}`])
+    const quoted = { ...connect, text: `${connect.text}\nconst b = Config['${OLD_BUILD_KEY}']` }
+    expect(everyBuildGate([quoted, rooms])).toEqual([`${quoted.path} reads ${OLD_BUILD_KEY}`])
+    const commented = { ...connect, text: `// ${OLD_BUILD_KEY} is gone\n${connect.text}` }
+    expect(everyBuildGate([commented, rooms])).toEqual([])
+    const inTest = { path: join(root, '__tests__', 'x.test.ts'), text: `Config.${OLD_BUILD_KEY}` }
+    expect(everyBuildGate([connect, rooms, inTest])).toEqual([])
+  })
+
+  it('the old build file back fails; a switch file not found fails both of its facts', () => {
+    const back = { path: join(root, OLD_BUILD_FILE), text: 'export const x = 1' }
+    expect(everyBuildGate([connect, rooms, back])).toEqual([
+      `${OLD_BUILD_FILE} is back: a build value decides agent connect`,
     ])
-  })
-
-  it('a getter without the build check fails, naming it', () => {
-    const open = { ...rooms, text: rooms.text.replace('return agentConnectAvailableInBuild() && x', 'return x') }
-    expect(buildGate([build, connect, open])).toEqual([
-      'isAgentRoomsEnabled does not read false when the build lacks agent connect',
+    expect(everyBuildGate([connect])).toEqual([
+      'agentRoomsEnabled does not start as false',
+      'setAgentRoomsEnabled is not the bare assignment',
     ])
-  })
-
-  it('a Developer row that sets a switch without hiding it fails; one hidden only in a comment or a string fails too', () => {
-    const shown = { ...hiddenRow, text: '<Row onToggle={(v) => setAgentConnectEnabled(v)} />' }
-    expect(buildGate([build, connect, rooms, shown])).toEqual([
-      `${shown.path} sets a switch but does not hide it with agentConnectAvailableInBuild()`,
-    ])
-    const commented = { ...shown, text: `// agentConnectAvailableInBuild()\n${shown.text}` }
-    const quoted = { ...shown, text: `const s = 'agentConnectAvailableInBuild()'\n${shown.text}` }
-    expect(buildGate([build, connect, rooms, commented])).toHaveLength(1)
-    expect(buildGate([build, connect, rooms, quoted])).toHaveLength(1)
-  })
-
-  it('a build value that can be changed, or read as anything but 1, fails', () => {
-    const settable = { ...build, text: `${build.text}\nexport let override = false` }
-    expect(buildGate([settable, connect, rooms])).toEqual([`${BUILD_FILE} lets the build value be changed`])
-    const loose = { ...build, text: build.text.replace("=== '1'", '!== undefined') }
-    expect(buildGate([loose, connect, rooms])).toEqual([
-      `${BUILD_FILE} does not read Config.KEYRING_AGENT_CONNECT_BUILD as exactly '1'`,
-    ])
-  })
-
-  it('a missing build file fails, and a setter named only in a test does not count as a row', () => {
-    expect(buildGate([connect, rooms])).toEqual([`${BUILD_FILE} is missing`])
-    const inTest = { path: join(root, '__tests__', 'x.test.ts'), text: 'setAgentConnectEnabled(true)' }
-    expect(buildGate([build, connect, rooms, inTest])).toEqual([])
   })
 })
 
-/** The tree's own files for the room conditions: `others-reply.json` (fb-P1g's, absent until it lands) and staging. */
+/** The tree's own file for the room conditions: `others-reply.json` (fb-P1g's). */
 const REPO_ROOT = join(CORE_SRC, '..', '..', '..')
 const nativeOfTree = () => {
   const read = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : undefined)
   return {
     othersReply: read(join(CORE_SRC, 'modules', 'connected-agents', 'vectors', 'others-reply.json')),
-    staging: read(join(REPO_ROOT, '.github', 'workflows', 'staging.yaml')),
   }
 }
 
@@ -791,7 +752,7 @@ describe("the release gate's room conditions (backlog 3, fb-P1h)", () => {
   const reviewed = JSON.stringify({
     source: { en: 'plan §3.13', fr: { reviewed: '2026-12-01' }, 'pt-br': { reviewed: '2026-12-01' } },
   })
-  const native = { othersReply: reviewed, staging: nativeOfTree().staging }
+  const native = { othersReply: reviewed }
   const swap = (from: SourceFile, to: Partial<SourceFile>) => wired().map((f) => (f === from ? { ...f, ...to } : f))
 
   it('control: the wired fixture passes, and vdc.ts’s keyring.agent.room-present does not trip condition 1', () => {
@@ -972,15 +933,13 @@ describe("the release gate's room conditions (backlog 3, fb-P1h)", () => {
       // B3-Z's three callers: the Developer row, index.ts's gated wrapper, and the start-up apply through the wrapper.
       const developerRow: SourceFile = {
         path: join('/r', 'app', 'src', 'screens', 'Developer.tsx'),
-        text: '{agentConnectAvailableInBuild() && <Row onToggle={(v) => setAgentRoomsEnabled(v)} />}',
+        text: '<Row onToggle={(v) => setAgentRoomsEnabled(v)} />',
       }
       const wrapper: SourceFile = {
         path: join('/r', 'packages', 'core', 'src', 'index.ts'),
         text: [
           "import { setAgentRoomsEnabled as setAgentRoomsFlag } from './modules/connected-agents/agentRoomsFlag'",
-          'export const setAgentRoomsEnabled = (enabled: boolean): void => {',
-          '  if (agentConnectAvailableInBuild()) setAgentRoomsFlag(enabled)',
-          '}',
+          'export const setAgentRoomsEnabled = (enabled: boolean): void => setAgentRoomsFlag(enabled)',
         ].join('\n'),
       }
       const startUp = container(
@@ -996,66 +955,53 @@ describe("the release gate's room conditions (backlog 3, fb-P1h)", () => {
     })
   })
 
-  describe('condition 4: the native read', () => {
-    const staging = nativeOfTree().staging ?? ''
-    const unrefused = staging
-      .split('\n')
-      .filter((l) => !/KEYRING_AGENT_CONNECT_BUILD/.test(l))
-      .join('\n')
+  describe('condition 4: the native read (D16), while the rooms switch could be on by default', () => {
     const withSource = (source: unknown) => JSON.stringify(source === undefined ? {} : { source })
+    const flagOn: SourceFile = { ...flagOff, text: flagOff.text.replace('= false', '= true') }
+    const proposed = withSource({ fr: 'PROPOSED', 'pt-br': 'PROPOSED' })
+    // On by default the switch is reachable, so conditions 1 and 2 apply too: the wired add file holds them.
 
-    it('the wired tree passes: PROPOSED (or no file yet) while both refusals are present', () => {
-      expect(storeBuildCanCarry(staging)).toBe(false)
+    it('the tree passes with both locales PROPOSED, because the rooms switch starts false', () => {
       expect(proposedLocales(nativeOfTree().othersReply)).toEqual(['fr', 'pt-br'])
-      expect(
-        roomGate([flagOff, types], { othersReply: withSource({ fr: 'PROPOSED', 'pt-br': 'PROPOSED' }), staging })
-          .missing
-      ).toEqual([])
+      expect(roomGate(treeFiles(), nativeOfTree()).missing).toEqual([])
+      expect(roomGate([flagOff, types], { othersReply: proposed }).missing).toEqual([])
     })
 
-    it('with the refusals removed, PROPOSED fails and names each locale still PROPOSED', () => {
-      expect(storeBuildCanCarry(unrefused)).toBe(true)
+    it('with the rooms switch on by default, PROPOSED fails and names each locale still PROPOSED', () => {
+      expect(roomGate([flagOn, types, add, vdc], { othersReply: proposed }).missing).toEqual([
+        'room condition 4: others-reply.json still PROPOSED for fr, pt-br',
+      ])
       const fr = withSource({ fr: 'PROPOSED', 'pt-br': { reviewed: '2026-12-01' } })
-      expect(roomGate([flagOff, types], { othersReply: fr, staging: unrefused }).missing).toEqual([
+      expect(roomGate([flagOn, types, add, vdc], { othersReply: fr }).missing).toEqual([
         'room condition 4: others-reply.json still PROPOSED for fr',
-      ])
-      const both = withSource({ fr: 'PROPOSED', 'pt-br': 'PROPOSED' })
-      expect(roomGate([flagOff, types], { othersReply: both, staging: unrefused }).missing).toEqual([
-        'room condition 4: others-reply.json still PROPOSED for fr, pt-br',
       ])
     })
 
-    it('controls: both reviewed with a date passes; "soon" fails; a missing source fails rather than passing', () => {
+    it('controls: both reviewed with a date passes on by default; "soon" fails; a missing source fails', () => {
       const ok = withSource({ fr: { reviewed: '2026-12-01' }, 'pt-br': { reviewed: '2026-12-01' } })
-      expect(roomGate([flagOff, types], { othersReply: ok, staging: unrefused }).missing).toEqual([])
+      expect(roomGate([flagOn, types, add, vdc], { othersReply: ok }).missing).toEqual([])
       const soon = withSource({ fr: { reviewed: 'soon' }, 'pt-br': { reviewed: '2026-12-01' } })
-      expect(roomGate([flagOff, types], { othersReply: soon, staging: unrefused }).missing).toEqual([
+      expect(roomGate([flagOn, types, add, vdc], { othersReply: soon }).missing).toEqual([
         'room condition 4: others-reply.json still PROPOSED for fr',
       ])
-      expect(roomGate([flagOff, types], { othersReply: withSource(undefined), staging: unrefused }).missing).toEqual([
+      expect(roomGate([flagOn, types, add, vdc], { othersReply: withSource(undefined) }).missing).toEqual([
         'room condition 4: others-reply.json still PROPOSED for fr, pt-br',
       ])
     })
 
-    it('refusals commented out, or made skippable, do not count; control: the real file counts both', () => {
-      expect(storeBuildCanCarry(staging)).toBe(false)
-      const commented = staging.replace(/^(\s*)(- name: Refuse agent connect in a store build)$/gm, '$1# $2')
-      expect(storeBuildCanCarry(commented)).toBe(true)
-      const commentedChecks = staging
-        .split('\n')
-        .map((l) => (/KEYRING_AGENT_CONNECT_BUILD' app/.test(l) ? `# ${l}` : l))
-        .join('\n')
-      expect(storeBuildCanCarry(commentedChecks)).toBe(true)
-      const skippable = staging.replace(
-        /^(\s*)- name: Refuse agent connect in a store build$/gm,
-        '$1- name: Refuse agent connect in a store build\n$1  continue-on-error: true'
-      )
-      expect(storeBuildCanCarry(skippable)).toBe(true)
-      const guarded = staging.replace(
-        /^(\s*)- name: Refuse agent connect in a store build$/gm,
-        '$1- name: Refuse agent connect in a store build\n$1  if: ${{ false }}'
-      )
-      expect(storeBuildCanCarry(guarded)).toBe(true)
+    it('a default that is not the literal false counts as on: a computed one, a false only in a comment, no flag file', () => {
+      const computed = { ...flagOff, text: flagOff.text.replace('= false', '= Boolean(x)') }
+      const commented = {
+        ...flagOff,
+        text: `// let agentRoomsEnabled = false\n${flagOff.text.replace('= false', '= x')}`,
+      }
+      for (const flag of [computed, commented])
+        expect(roomGate([flag, types, add, vdc], { othersReply: proposed }).missing).toEqual([
+          'room condition 4: others-reply.json still PROPOSED for fr, pt-br',
+        ])
+      expect(roomGate([types], { othersReply: proposed }).missing).toEqual([
+        'room condition 4: others-reply.json still PROPOSED for fr, pt-br',
+      ])
     })
 
     it('an impossible date, or a key beside reviewed, is still PROPOSED', () => {
@@ -1069,15 +1015,6 @@ describe("the release gate's room conditions (backlog 3, fb-P1h)", () => {
       expect(
         proposedLocales(withSource({ fr: { reviewed: '2026-12-01' }, 'pt-br': { reviewed: '2026-02-28' } }))
       ).toEqual([])
-    })
-
-    it('one refusal removed is enough to count as a store build that can carry agent connect', () => {
-      const lines = staging.split('\n')
-      const first = lines.findIndex((l) => /KEYRING_AGENT_CONNECT_BUILD/.test(l))
-      const oneLeft = lines.filter((_l, i) => i !== first).join('\n')
-      expect(storeBuildCanCarry(oneLeft)).toBe(true)
-      // control: no staging file read at all errs strict too.
-      expect(storeBuildCanCarry(undefined)).toBe(true)
     })
   })
 })

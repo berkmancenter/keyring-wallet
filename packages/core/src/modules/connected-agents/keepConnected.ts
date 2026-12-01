@@ -32,7 +32,7 @@ import type { Agent } from '@credo-ts/core'
 
 import { deleteKeyed, listKeyed, putKeyed } from '../trust-tasks/module/keyedRecords'
 import type { AgentAccessPort } from './carriage'
-import { personaSigningKeyId } from './driver'
+import { personaSigningKeyId, type SigningKeyIdOf } from './driver'
 import { entryLive, readAgentEntry } from './entryRead'
 import { statusOf } from './status'
 import type { AgentConnection } from './types'
@@ -110,7 +110,7 @@ export type KeepConnectedPorts = {
   /** `keys/sign-document/0.1` on the owner's VTA. */
   vdcSign: VdcSignPort
   /** The persona's signing key id; `personaSigningKeyId` when absent. */
-  signingKeyIdOf?: (persona: string) => string
+  signingKeyIdOf?: SigningKeyIdOf
   connections: {
     get(id: string): Promise<AgentConnection | undefined>
     update(id: string, change: (r: AgentConnection) => AgentConnection): Promise<AgentConnection | undefined>
@@ -230,7 +230,7 @@ export async function keepConnected(ports: KeepConnectedPorts, id: string): Prom
   if (persistent.grantType !== 'persistent' || persistent.persistentElectedAt !== electedAt) return fail('notOffered')
 
   try {
-    const keyId = (ports.signingKeyIdOf ?? personaSigningKeyId)(persistent.ownerPersonaDid)
+    const keyId = await (ports.signingKeyIdOf ?? personaSigningKeyId)(persistent.ownerPersonaDid)
     const unsigned = buildVdcGrant({
       personaDid: persistent.ownerPersonaDid,
       agentDid: persistent.agentDid,

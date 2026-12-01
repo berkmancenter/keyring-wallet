@@ -4,7 +4,7 @@
  * (#1060 finding 19).
  */
 import type { AccessEntry, AgentAccessPort } from '../carriage'
-import { AgentConnectDriver, ConnectionRecords, personaSigningKeyId, unservedOob } from '../driver'
+import { AgentConnectDriver, ConnectionRecords, type DriverPorts, personaSigningKeyId, unservedOob } from '../driver'
 import { isContactStatus, statusOf } from '../status'
 import { deriveHandle } from '../handle'
 import type { LockoutStore } from '../lockout'
@@ -23,6 +23,8 @@ jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, 
 
 const VTA = 'did:webvh:QmVta:vta.example.org'
 const PERSONA = 'did:webvh:QmPersona:persona.example.org'
+/** The persona's signing key as its VTA names it (VTI 3a1abb27 matches a listed key scope against this exactly). */
+const PERSONA_KEY_ID = "m/26'/2'/2'/1'"
 const K_T = 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK'
 const K_A = 'did:key:z6MkiTBz1ymuepAQ4HEHYSF1H8quG5GLVVQR3djdX3mDooWp'
 const ID = 'q3Vn7Zk2Xo9Rt1LwPb4HdA'
@@ -179,7 +181,15 @@ function fakeVta() {
   }
 }
 
-async function setup(existing: AgentConnection[] = [], removeLeftover?: (id: string) => Promise<{ ok: boolean }>) {
+async function setup(
+  existing: AgentConnection[] = [],
+  removeLeftover?: (id: string) => Promise<{ ok: boolean }>,
+  // As `connectedAgentsServices` passes it: the persona record's VTA keyId. `null`: the port is not given.
+  signingKeyIdOf: DriverPorts['signingKeyIdOf'] | null = async (did) => {
+    if (did !== PERSONA) throw new Error(`no VTA signing keyId recorded for persona ${did}`)
+    return PERSONA_KEY_ID
+  }
+) {
   let now = T0
   const vta = fakeVta()
   const connections = new MemoryRecords()
@@ -188,6 +198,7 @@ async function setup(existing: AgentConnection[] = [], removeLeftover?: (id: str
   const driver = await AgentConnectDriver.create(
     {
       ...(removeLeftover ? { removeLeftover } : {}),
+      ...(signingKeyIdOf ? { signingKeyIdOf } : {}),
       clock: () => now,
       vtaDid: VTA,
       access: vta.access,
@@ -255,7 +266,7 @@ describe('the P0 fallback through the driver', () => {
     expect(grant.issuer).toBe(PERSONA)
     expect(grant.credentialSubject?.id).toBe(K_A)
     expect(grant.proof).toBeDefined()
-    expect(t.vta.signed[0].keyId).toBe(personaSigningKeyId(PERSONA))
+    expect(t.vta.signed[0].keyId).toBe(PERSONA_KEY_ID)
   })
 
   it("the handle check knows the owner's other agents", async () => {
@@ -449,6 +460,32 @@ describe('what an ended pairing leaves at the VTA is recorded as Not finished (Â
   it("the driver gives the machine the persona's signing key: a rotated entry listing exactly it is confirmed", async () => {
     const t = await setup()
     await toEnrolment(t)
+    t.vta.rotate({ keys: { scope: 'listed', keys: [PERSONA_KEY_ID] } })
+    expect((await t.driver.poll()).phase).toBe('confirmed')
+  })
+
+  it("control: the persona's key is the VTA's keyId, not a `#key-0` fragment of its DID (lab run, #1328)", async () => {
+    // control: giving the machine `personaSigningKeyId` whatever `signingKeyIdOf` says makes this fail (confirmed).
+    const t = await setup()
+    await toEnrolment(t)
+    t.vta.rotate({ keys: { scope: 'listed', keys: [personaSigningKeyId(PERSONA)] } })
+    expect(await t.driver.poll()).toMatchObject({ phase: 'failed', reason: 'rotation-lost-limits' })
+  })
+
+  it('a keyId that cannot be read decides nothing: the pairing waits, and nothing is removed', async () => {
+    const removeLeftover = jest.fn(async () => ({ ok: true }))
+    const t = await setup([], removeLeftover, async () => {
+      throw new Error('persona store unreadable')
+    })
+    await toEnrolment(t)
+    t.vta.rotate({ keys: { scope: 'listed', keys: [PERSONA_KEY_ID] } })
+    expect((await t.driver.poll()).phase).toBe('awaitingEnrolment')
+    expect(removeLeftover).not.toHaveBeenCalled()
+  })
+
+  it('with no signingKeyIdOf the fallback is still `<persona>#key-0` (ports built without the persona store)', async () => {
+    const t = await setup([], undefined, null)
+    await toEnrolment(t)
     t.vta.rotate({ keys: { scope: 'listed', keys: [personaSigningKeyId(PERSONA)] } })
     expect((await t.driver.poll()).phase).toBe('confirmed')
   })
@@ -456,7 +493,7 @@ describe('what an ended pairing leaves at the VTA is recorded as Not finished (Â
   it('control: a rotated entry listing a different key id is rotation-lost-limits', async () => {
     const t = await setup()
     await toEnrolment(t)
-    t.vta.rotate({ keys: { scope: 'listed', keys: [`${PERSONA}#key-1`] } })
+    t.vta.rotate({ keys: { scope: 'listed', keys: ["m/26'/2'/2'/2'"] } })
     expect(await t.driver.poll()).toMatchObject({ phase: 'failed', reason: 'rotation-lost-limits' })
   })
 

@@ -20,7 +20,7 @@ import { completeEnrolment } from './carriage'
 import type { ConnectionRecords } from './driver'
 import { entryLive } from './entryRead'
 import { type PairingFacts, endPairing, pairingIdOfRecord } from './pairingFacts'
-import { personaSigningKeyId } from './driver'
+import { personaSigningKeyId, type SigningKeyIdOf } from './driver'
 import { MEMORY_WRITE, NO_MEMORY_CAPABILITIES, NOT_FINISHED_AFTER_MS, TEMPORARY_GRANT_MS, expiryIso } from './pairing'
 import { expiresAtMs, memoryDrift, roomContextsOf, statusOf } from './status'
 import type { AgentConnection } from './types'
@@ -43,6 +43,14 @@ export type ActionFailure =
   | 'unreachable'
   /** The write was sent, and the entry read back does not show it. */
   | 'notApplied'
+  /**
+   * A change of memories whose memories the entry read back shows as asked, and whose capability change (D61's
+   * `memory-write`, given with a first memory or taken back with the last) it does not: the write landed in part, or
+   * was sent in two and the second failed. The record takes what the VTA lists, memories and capabilities, so it never
+   * says less than the entry holds and the memory shown is the one the VTA applies. A take-back left so is finished by
+   * the next change of that agent's memories and by the reconcile (`finishTakeBacks`).
+   */
+  | 'capabilitiesNotApplied'
   /** The change would leave the entry with no context, which an agent's entry cannot have. */
   | 'lastMemory'
   /** The entry was extended, and the new VDC could not be issued: the record keeps its old one. */
@@ -72,7 +80,7 @@ export type ActionPorts = {
   connections: ActionRecords
   /** `keys/sign-document/0.1` on the owner's VTA, for Extend's new VDC (step 7.3). */
   vdcSign: VdcSignPort
-  signingKeyIdOf?: (personaDid: string) => string
+  signingKeyIdOf?: SigningKeyIdOf
   /** Step 7.10's revoke (#1077). Absent until it is on the branch. */
   revokeEntry?: RevokeEntryPort
   /** What is known of each pairing as a whole (`pairingFacts.ts`), shared with the driver. Absent: nothing is kept. */
@@ -224,7 +232,7 @@ export class AgentActions {
     // The entry now ends at the new time: the record says so whatever happens to the VDC.
     await connections.update(id, (r) => ({ ...r, expiresAt, lastReconciledAt: iso(clock()) }))
     try {
-      const keyId = (this.ports.signingKeyIdOf ?? personaSigningKeyId)(record.ownerPersonaDid)
+      const keyId = await (this.ports.signingKeyIdOf ?? personaSigningKeyId)(record.ownerPersonaDid)
       const unsigned = buildVdcGrant({
         personaDid: record.ownerPersonaDid,
         agentDid: record.agentDid,
@@ -308,7 +316,39 @@ export class AgentActions {
     return removed
   }
 
-  /** Widen or narrow: compute the entry's new set from what it holds now, write it, read it back, record it. */
+  /**
+   * Finish every take-back of `memory-write` that landed only in part (D61, `capabilitiesNotApplied`): an agent this
+   * phone records with no memory, connected and not expired, whose record still lists `memory-read` and
+   * `memory-write`. Each is the same change of memories with nothing added or removed, so the rule is the one above,
+   * computed from the entry as the VTA lists it now, and it only narrows. Best effort, one agent at a time; answers the
+   * ids whose take-back is now done.
+   */
+  public async finishTakeBacks(): Promise<string[]> {
+    const now = this.ports.clock()
+    const finished: string[] = []
+    for (const record of await this.ports.connections.list()) {
+      const recorded = record.capabilities ?? []
+      if (record.state !== 'active' || statusOf(record, now) === 'expired') continue
+      if (record.memoryContexts.length > 0 || !recorded.includes(MEMORY_WRITE)) continue
+      if (!NO_MEMORY_CAPABILITIES.every((c) => recorded.includes(c))) continue
+      const done = await this.changeMemories(record.id, (held) => held, { add: [], remove: [] }).catch(() => undefined)
+      if (done?.ok) finished.push(record.id)
+    }
+    return finished
+  }
+
+  /**
+   * Widen or narrow: compute the entry's new set from what it holds now, write it, read it back, record it.
+   *
+   * The answer tells the outcomes apart, each from the entry read back after the write, whether or not the write
+   * answered (a real VTA client sends a narrowing and a capability change as two writes, the narrowing first, and a
+   * write that gets no answer may still have landed):
+   * - `ok`: the memories and the capabilities are as asked; the record follows.
+   * - `capabilitiesNotApplied`: the memories are as asked and the capabilities are not; the record takes both as the
+   *   VTA lists them.
+   * - `notApplied` (the write answered) or `unreachable` (it did not, or the read back failed): the memories are not
+   *   as asked, and the record is unchanged.
+   */
   private async changeMemories(
     id: string,
     target: (held: string[]) => string[],
@@ -319,6 +359,8 @@ export class AgentActions {
     if (record.state !== 'active' || statusOf(record, this.ports.clock()) === 'expired') return fail('notOffered')
     /** The capability list written with this change, when it changed one. */
     let capabilities: string[] | undefined
+    /** Whether the capabilities the change asked for are listed after it (true when it asked for none). */
+    let capabilitiesApplied = true
     try {
       const entry = await entryOf(this.ports.access, record)
       if (!entry) return fail('notListed')
@@ -347,24 +389,29 @@ export class AgentActions {
         capabilities = [...listed, MEMORY_WRITE]
       else if (readsMemory && listed && !gainsAMemory && memoriesLeft === 0 && listed.includes(MEMORY_WRITE))
         capabilities = listed.filter((c) => c !== MEMORY_WRITE)
+      /** The write got no answer: what it did is read back below, as for one that answered. */
+      let unanswered = false
       if (!same || capabilities)
-        await this.ports.access.narrowOrWidenCapabilities({
-          subject: entry.subject,
-          ...(same ? {} : { act: { from: held, to } }),
-          ...(capabilities ? { capabilities } : {}),
-        })
+        await this.ports.access
+          .narrowOrWidenCapabilities({
+            subject: entry.subject,
+            ...(same ? {} : { act: { from: held, to } }),
+            ...(capabilities ? { capabilities } : {}),
+          })
+          .catch(() => {
+            unanswered = true
+          })
       const after = await entryOf(this.ports.access, record)
-      if (!after) return fail('notListed')
+      if (!after) return fail(unanswered ? 'unreachable' : 'notListed')
       const now = heldContexts(after)
       if (change.add.some((c) => !now.includes(c)) || change.remove.some((c) => now.includes(c)))
-        return fail('notApplied')
-      // The capability change is read back as the contexts are: the record takes it only once the VTA lists exactly
-      // that set, so the record never says less than the entry holds.
+        return fail(unanswered ? 'unreachable' : 'notApplied')
+      // The capability change is read back as the contexts are: it is applied only when the VTA lists exactly that
+      // set. Either way the record takes what the VTA lists, so it never says less than the entry holds.
       const holds = after.capabilityScope?.stated === 'listed' ? after.capabilityScope.capabilities : undefined
       if (capabilities) {
         const wanted = capabilities
-        if (!holds || holds.length !== wanted.length || !wanted.every((c) => holds.includes(c)))
-          return fail('notApplied')
+        capabilitiesApplied = !!holds && holds.length === wanted.length && wanted.every((c) => holds.includes(c))
       }
       // What the record keeps is what the VTA lists after the change, whether or not this call wrote it: a change
       // that landed on an earlier try, whose record was never written, is recorded now.
@@ -391,7 +438,7 @@ export class AgentActions {
         lastReconciledAt: iso(this.ports.clock()),
       }
     })
-    return ok
+    return capabilitiesApplied ? ok : fail('capabilitiesNotApplied')
   }
 
   private async touch(id: string): Promise<void> {
