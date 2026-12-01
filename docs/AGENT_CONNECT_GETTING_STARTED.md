@@ -58,12 +58,12 @@ vta-agent-memory pair --vta-did <your VTA's DID> --granter-did <this phone's DID
 `--granter-did` is needed for now: without it, the agent refuses Keyring's chat introduction, and your messages get no
 answer (interim, until the VTA names the granter itself; a plugin change will also pass it from `/pair`).
 
-It prints a QR code and a link, and waits for your phone. On the phone:
+It prints a QR code and a link, and waits for your phone. On the phone, follow the screens; their order depends on
+the build. They ask you to:
 
-1. Scan the code (or tap "Paste the link instead" and paste the link).
-2. Give the agent a name, and choose the memories it may use.
-3. Type the number your terminal shows. You get one try.
-4. Read what it asks for, then tap **Approve** and unlock with your phone's lock.
+- scan the code (or tap "Paste the link instead" and paste the link);
+- give the agent a name, and choose the memories it may use;
+- read what it asks for, then tap **Approve** and unlock with your phone's lock.
 
 The terminal prints "Approved", and the phone says the agent is connected. On a Mac, the first run may ask for
 Keychain access: choose **Always Allow**, or it waits.
@@ -101,4 +101,5 @@ Its first run asks you to sign in to Claude Code again. It uses no memories, onl
 - **Chat stops:** close and restart Claude Code, and reopen Keyring.
 - **Check the plugin:** `vta-agent-memory doctor` prints the VTA, the identity and how it connects.
 
-More: the plugin's own `README.md`, and `/pair` in Claude Code, which runs the pairing for you.
+More: the plugin's own `README.md`. Claude Code's `/pair` runs the pairing for you, but it does not pass
+`--granter-did` yet, so use the command in step 4 for now.
