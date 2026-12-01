@@ -1,4 +1,4 @@
-# Agent connect: the first phone run's items in Brendan's half (2026-12-01)
+# Agent connect: the first phone runs' items in Brendan's half (2026-12-01)
 
 > **Before you start.**
 > - **This brief holds only the items of the first phone run that sit in Brendan's half** of the work split (plan
@@ -12,6 +12,10 @@
 Alberto ran agent connect on his iPhone on 2026-12-01, 21:33 to 21:38 UTC, on store build 283, against a test VTA at
 0.89. Pairing, connect, Revoke and Delete memory worked; the chat got no reply (*reported*, the lab lane's list of the
 run).
+
+A second run followed at about 21:50 to 22:00 UTC: Alberto's own VTA, the plugin at `integration/agent-connect` installed
+locally in one folder, and paired with `--granter-did`. Keyring's grant, the introduction, the VDC grant and a chat
+message all reached the agent's inbox. No reply came back (*reported*).
 
 Alberto's word on who handles what, as relayed, whole: "tell coorindator to update the plan and take care of these on
 our end but only our split half everything else getc ommunicated to Brendan for his handling of the rest that
@@ -44,6 +48,19 @@ requests.
    and the dead VTA answers 404 at every start (*reported*: "at every app start"). The current VTA's "not found"
    is saved with its link (lines 3770-3825). Alberto's side adds a way to unlink a VTA. Making "gone" persist for the
    others is in `vtaAgent.ts`, Keyring's protocol code, which is your side's since the boundary of plan §7.0.
+
+5. **M6: the host rejects the plugin's channel push.** In the second run the host refused the push because `meta.seq`
+   was a number where it wants a string, and then dropped the plugin's stdio (*reported*). The plugin puts the inbox
+   view's `seq`, a number, into `meta` (*read*: `src/channel.rs:84`, at `0dea8ca0b` and at the fork's head). Channels
+   also need the host's development-channels flag, which the README does not mention (*reported*; *read*: the README
+   at `0dea8ca0b` has no mention of channels). This blocks every reply in a Claude Code session.
+6. **The order: `pair` before `serve`** (*reported*, from the second run). Setup worked when pairing was finished
+   before `serve` started. Say so wherever setup is described (the README, `/pair`), or make `serve` handle the
+   other order.
+
+**Not yours yet:** in the second run the mediator also refused the agent's sends to Keyring, so the VDC acceptance never
+arrived and Keyring sent the grant again three times (M7). The cause is unknown and is being checked on Alberto's side;
+its owner is to be determined.
 
 ## A heads-up from the rooms tier, not a task
 
