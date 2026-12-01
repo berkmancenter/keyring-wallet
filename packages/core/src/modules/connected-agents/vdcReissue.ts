@@ -8,7 +8,7 @@
  * @module connected-agents/vdcReissue
  */
 
-import { personaSigningKeyId } from './driver'
+import { personaSigningKeyId, type SigningKeyIdOf } from './driver'
 import { entryLive, type EntryRead } from './entryRead'
 import { statusOf } from './status'
 import type { AgentConnection } from './types'
@@ -34,7 +34,7 @@ export type VdcReissuePorts = {
   /** `keys/sign-document/0.1` on the owner's VTA. */
   vdcSign: VdcSignPort
   /** The persona's signing key id; `personaSigningKeyId` when absent. */
-  signingKeyIdOf?: (persona: string) => string
+  signingKeyIdOf?: SigningKeyIdOf
   connections: {
     update(id: string, change: (r: AgentConnection) => AgentConnection): Promise<AgentConnection | undefined>
   }
@@ -83,7 +83,7 @@ export async function reissueDueGrants(
       scopeDiffers(grantScopeOf(record.vdcGrant), vdcScopeOf(record))
     if (!due && !scopeMoved) continue
     try {
-      const keyId = (ports.signingKeyIdOf ?? personaSigningKeyId)(record.ownerPersonaDid)
+      const keyId = await (ports.signingKeyIdOf ?? personaSigningKeyId)(record.ownerPersonaDid)
       const unsigned = buildVdcGrant({
         personaDid: record.ownerPersonaDid,
         agentDid: record.agentDid,

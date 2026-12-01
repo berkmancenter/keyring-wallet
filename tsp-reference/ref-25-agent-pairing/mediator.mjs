@@ -148,15 +148,18 @@ export async function postInbound(mediator, jwe, { token } = {}) {
   return { ...readRestAnswer(raw), raw };
 }
 
-/** A Trust Task document signed by the party's own key: eddsa-jcs-2022, purpose `authentication`. */
-export function signTask(identity, type, recipient, payload) {
+/**
+ * A Trust Task document signed by the party's own key: eddsa-jcs-2022, purpose `authentication` unless another is
+ * given (a VTC's auth/step-up/approve-response/0.7 takes `assertionMethod`).
+ */
+export function signTask(identity, type, recipient, payload, { proofPurpose = "authentication" } = {}) {
   const document = { id: `urn:uuid:${randomUUID()}`, type, issuer: identity.did, recipient, issuedAt: wireTime(), payload };
   const proof = {
     type: "DataIntegrityProof",
     cryptosuite: "eddsa-jcs-2022",
     created: wireTime(),
     verificationMethod: identity.authVm,
-    proofPurpose: "authentication",
+    proofPurpose,
   };
   const signature = ed25519.sign(proofInput(document, proof), identity.edSecret);
   return { ...document, proof: { ...proof, proofValue: `z${multibase.base58btcEncode(signature)}` } };

@@ -18,9 +18,11 @@ import { type AgentContextSweepPorts, removeRefusedAgentContext, sweepAgentConte
 import { AgentActions, type RevokeEntryPort } from './actions'
 import { isAgentRoomsEnabled } from './agentRoomsFlag'
 import { type AnswersOthersPorts, setAnswersOthers } from './answersOthers'
+import { ownerMediatorOf } from './chat/carrier'
 import { KeyedPairingFacts } from './pairingFacts'
 import { releaseWarn } from '../trust-tasks/module/releaseLog'
 import { type AgentControl, type SettingsLocale } from './chat/control'
+import { granterOf } from './chat/introduction'
 import { ENVELOPE_TYPE } from './chat/envelope'
 import type { AgentAccessPort } from './carriage'
 import {
@@ -86,7 +88,9 @@ export type BoundControl = Pick<
 > &
   // Step 7.23's line (K23-d). Optional, so a control bound before it (or a test's) still binds: then no line is sent
   // and the credential reconcile's intents wait.
-  Partial<Pick<AgentControl, 'sendCredentialRemoved'>>
+  Partial<Pick<AgentControl, 'sendCredentialRemoved'>> &
+  // The introduction (plan §3.2 step 13, D51). Optional for the same reason: without it no agent is introduced.
+  Partial<Pick<AgentControl, 'sendIntroduction'>>
 
 /**
  * The rooms service's reads the rooms port's delegation read uses (§3.16), asked for at each read: the service the app
@@ -131,7 +135,24 @@ export type ConnectedAgentsServicesWithCredentials = ConnectedAgentsServices & {
 const VAULT_CREDENTIALS_GET_02 = 'https://trusttasks.org/spec/vault/credentials/get/0.2'
 
 /** The personas this phone holds (`VtiIdentityStore.listPersonas`); `contextId` is the VTA context its keys are in. */
-export type PersonaSource = () => Promise<{ did: string; vtaDid?: string; label?: string; contextId?: string }[]>
+export type PersonaSource = () => Promise<
+  { did: string; vtaDid?: string; label?: string; contextId?: string; vtaKeyIds?: { signing?: string } }[]
+>
+
+/**
+ * The persona's signing key as its VTA names it: the record's `vtaKeyIds.signing`, the keyId the mint answer (or the DID
+ * list) gave and the phone borrows the key by. That is the id a room add lists on the agent's entry and the VDC is signed
+ * with: VTI 3a1abb27 matches a listed key scope against the VTA's keyId exactly, so a `<did>#key-0` assumed here would
+ * leave the agent unable to present (`rooms/keys/present`: "signing key … not in the caller's allowed keys"). A persona
+ * with no record, or a record with no signing keyId, throws: nothing is listed or signed under a guessed key.
+ */
+export function personaKeyIdFrom(personas: PersonaSource): (personaDid: string) => Promise<string> {
+  return async (personaDid) => {
+    const keyId = (await personas()).find((p) => p.did === personaDid)?.vtaKeyIds?.signing
+    if (!keyId) throw new Error(`no VTA signing keyId recorded for persona ${personaDid}`)
+    return keyId
+  }
+}
 
 /**
  * The phone's administrator signer for `deviceEnrol` (`identify` for `authentication`, the grant for `assertionMethod`,
@@ -260,6 +281,8 @@ export function connectedAgentsServices(
     session
   )
   const agentNameOf = verifiedAgentNameOf(agent)
+  // Every grant, re-issue and room add names the persona's key by its VTA keyId, read from the persona record.
+  const signingKeyIdOf = personaKeyIdFrom(personas)
   const connections = new AgentConnectionStore(agent)
   // The pairings a Connect screen is driving in this session, by the key each entry was made for.
   const livePairings = new Set<string>()
@@ -271,6 +294,7 @@ export function connectedAgentsServices(
     access,
     connections,
     vdcSign,
+    signingKeyIdOf,
     revokeEntry: revokeEntryPort(revokeVta),
     pairings,
     // The rooms' persona contexts are allowed on the entry: Restore never narrows them away (fb-P1c).
@@ -303,6 +327,7 @@ export function connectedAgentsServices(
     access,
     connections,
     vdcSign,
+    signingKeyIdOf,
     intents: roomIntents,
     control: bound,
     communitySetting,
@@ -357,7 +382,15 @@ export function connectedAgentsServices(
   // Step 7.28's "Keep it connected" (fb-4): offered now that `KEEP_CONNECTED_MEASURED` is true (measured at 0.87.2). Its intent
   // is written under `keyring/keep-connected` before the update is sent, and the reconcile settles any it left.
   const keepIntents = new KeepConnectedIntentStore(agent)
-  const keepPorts: KeepConnectedPorts = { clock, access, task: ownTask, vdcSign, connections, intents: keepIntents }
+  const keepPorts: KeepConnectedPorts = {
+    clock,
+    access,
+    task: ownTask,
+    vdcSign,
+    signingKeyIdOf,
+    connections,
+    intents: keepIntents,
+  }
   const actions: AgentActionsPort = {
     widen: (agentId, memoryId) => agentActions.widen(agentId, memoryId),
     narrow: (agentId, memoryId) => agentActions.narrow(agentId, memoryId),
@@ -473,6 +506,9 @@ export function connectedAgentsServices(
     // Each active agent's settings against what its intent carried (fb-P1e): a change lost before its intent. Before
     // the resend, so a locale change is one send, not the old locale's resend and then the new one.
     if (bound) await step(() => syncSettings(bound))
+    // The introduction, to every connected agent not heard from since it was first sent. Before the resend below: the
+    // agent takes nothing else until it has one.
+    if (bound) await step(() => introduceAgents(bound))
     // The control's repair (fb-C3's `resendPending`, its caller named in fb-P1e): every intent the carrier has not
     // taken, settings, room offers, grants and revokes, is sent again. Not P1's alone, so not behind its switch.
     if (bound) await step(() => bound.resendPending())
@@ -498,7 +534,7 @@ export function connectedAgentsServices(
     // lines go through the control bound now; one it hands over is resent by the next run's `resendPending`.
     if (isAgentRoomsEnabled()) await step(() => reconcileGivenCredentials(credentialReconcilePorts(control)))
     await step(async () => {
-      const { reissued } = await reissueDueGrants({ clock, vdcSign, connections }, records, lastReads)
+      const { reissued } = await reissueDueGrants({ clock, vdcSign, signingKeyIdOf, connections }, records, lastReads)
       // A re-issued grant is sent to its agent (control.ts: "after each re-issue"), so fb-P1c's `vdc` repair ends with
       // the agent holding the grant that names room-present. Without the chat's control it waits in the record, and
       // the next connect's send carries it.
@@ -550,10 +586,25 @@ export function connectedAgentsServices(
     actions,
     revokeDeps,
     credentials,
-    driver: (onState) => driverFor(onState),
+    driver: async (onState) => {
+      // Once a pairing is confirmed and recorded, its agent is introduced at once, so the chat can start without
+      // waiting for the next reconcile. With no control bound yet, the bind or the next reconcile does it.
+      const driver = await driverFor((state) => {
+        onState?.(state)
+        if (state.phase !== 'confirmed') return
+        const agentId = state.agent.agentDid
+        void driver
+          .settled()
+          .then(() => (control ? introduceAgents(control, agentId) : undefined))
+          .catch(() => undefined)
+      })
+      return driver
+    },
     rooms,
     bindControl: (next) => {
       control = next
+      // An agent connected before any control was bound has not been introduced yet: it is now.
+      void introduceAgents(next).catch(() => undefined)
       // What was stored or changed before any control was bound goes now (fb-P1e).
       void syncSettings(next).catch(() => undefined)
       return () => {
@@ -596,6 +647,37 @@ export function connectedAgentsServices(
     }
   }
 
+  /**
+   * The introduction to each connected agent (or to `only`), if it is due (`chat/introduce.ts`). What it needs of the
+   * VTA is asked only when one is due: the entry's granter, read from the entry as the VTA lists it now (on the
+   * fallback path, the administrator that created it), and the mediator the chat runs through. No document and no
+   * type is passed: the sender builds the one document it signs, from the record.
+   */
+  async function introduceAgents(bound: BoundControl, only?: string): Promise<void> {
+    if (!bound.sendIntroduction) return
+    for (const record of await connections.list()) {
+      if (only !== undefined && record.id !== only) continue
+      // Every record, not only the connected ones: for one no longer connected the sender signs and sends nothing,
+      // asks nothing below, and drops the document it kept.
+      await bound
+        .sendIntroduction(record.id, {
+          // The DID this phone administers the VTA with, and signs its grants as: the only signer of an introduction.
+          administratorDid: session.getState().managerDid,
+          granterDid: async () => {
+            const found = await access.findAgentEntries({
+              ...(record.deviceId ? { deviceId: record.deviceId } : {}),
+              subject: record.agentDid,
+            })
+            // Only from a listing read to its end, and only when it shows one entry: never a guess between two.
+            if (!found.complete || found.matches.length !== 1) return undefined
+            return granterOf(found.matches[0].entry)
+          },
+          mediatorDid: () => ownerMediatorOf(agent)(record),
+        })
+        .catch(() => undefined)
+    }
+  }
+
   function driverFor(onState: Parameters<typeof AgentConnectDriver.create>[1]) {
     return AgentConnectDriver.create(
       {
@@ -603,6 +685,7 @@ export function connectedAgentsServices(
         vtaDid,
         access,
         vdcSign,
+        signingKeyIdOf,
         verify: (answer, did) => verifyDocumentProof(agent, answer, did, { proofPurpose: 'assertionMethod' }),
         administrator: administratorSigner(agent, session),
         connections,
