@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ERROR_TYPE_PREFIX, readAnswer, task } from "./vta.mjs";
+import { ERROR_TYPE_PREFIX, readAnswer, task, trySignIn } from "./vta.mjs";
 
 const unsupported = {
   status: 422,
@@ -51,4 +51,20 @@ test("a body that is not a document is a refusal with no invented code", () => {
   assert.equal(answer.code, undefined);
   assert.equal(answer.message, "Bad Gateway");
   assert.equal(readAnswer({ status: 429, retryAfter: "3", body: {} }).retryAfter, "3");
+});
+
+test("a refusal keeps its document's type, so a reader can tell a Trust Task error from any JSON with a code", async (t) => {
+  assert.equal(readAnswer({ status: 403, body: { type: `${ERROR_TYPE_PREFIX}0.6`, payload: { code: "permissionDenied" } } }).type, `${ERROR_TYPE_PREFIX}0.6`);
+  const gateway = readAnswer({ status: 404, body: { code: "NOT_FOUND" } });
+  assert.equal(gateway.code, "NOT_FOUND");
+  assert.equal(gateway.type, undefined);
+  // A refused sign-in carries it too. No request leaves: fetch answers here.
+  const fetched = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    fetched.push(url);
+    return new Response(JSON.stringify({ type: `${ERROR_TYPE_PREFIX}0.6`, payload: { code: "permissionDenied" } }), { status: 403 });
+  });
+  const refused = await trySignIn({ baseUrl: "http://127.0.0.1:1", vtaDid: "did:key:zVta", identity: { did: "did:key:zAgent" } });
+  assert.deepEqual([refused.ok, refused.status, refused.code, refused.type], [false, 403, "permissionDenied", `${ERROR_TYPE_PREFIX}0.6`]);
+  assert.deepEqual(fetched, ["http://127.0.0.1:1/trust-tasks"]);
 });

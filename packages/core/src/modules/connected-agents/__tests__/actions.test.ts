@@ -603,6 +603,25 @@ describe('the sweep of unfinished pairings (§3.10)', () => {
     expect(await t.actions.sweepNotFinished()).toEqual(['did:key:z6MkOld'])
     expect((await t.connections.list()).map((r) => r.id).sort()).toEqual(['did:key:z6MkActive', 'did:key:z6MkYoung'])
   })
+
+  it('one row whose Remove throws does not stop the pass: the rows after it are still removed', async () => {
+    const old = (id: string) =>
+      agentRecord({
+        id,
+        agentDid: id,
+        state: 'notFinished',
+        createdAt: new Date(FIXTURE_NOW - NOT_FINISHED_AFTER_MS).toISOString(),
+      })
+    const t = setup()
+    for (const id of ['did:key:z6MkFirst', 'did:key:z6MkSecond']) await t.connections.put(old(id))
+    const remove = t.actions.remove.bind(t.actions)
+    jest.spyOn(t.actions, 'remove').mockImplementation(async (id: string) => {
+      if (id === 'did:key:z6MkFirst') throw new Error('the fact could not be written')
+      return remove(id)
+    })
+    expect(await t.actions.sweepNotFinished()).toEqual(['did:key:z6MkSecond'])
+    expect((await t.connections.list()).map((r) => r.id)).toEqual(['did:key:z6MkFirst'])
+  })
 })
 
 describe('helpers', () => {

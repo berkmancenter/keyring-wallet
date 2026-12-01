@@ -15,6 +15,7 @@ import { companionName, initialsOf, nextReviewRow, reviewIndexRow, runCompanion,
 import { grantAdmin } from "./grant.mjs";
 import { companionDir, phoneInputProblems, pluginPinProblems } from "./leg.mjs";
 import { p1Problems, parseStackEnv, roomsProblems, stackProblems } from "./p1.mjs";
+import { isFarm } from "./target.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -41,9 +42,10 @@ export const effects = {
   /**
    * Link the phone: prep-link-lab-vta.mjs onboards and links by the VTA's address, writes the phone's temporary key to
    * GRANT_DIR/temp-did.txt and waits for GRANT_DIR/granted. Meanwhile this grants that key as ref-25's administrator
-   * at the lab VTA's loopback URL (grant.mjs), then writes `granted`.
+   * at the lab VTA's loopback URL (grant.mjs), then writes `granted`. On a farm target nothing here grants: the log
+   * names the key for the runner's operator, who grants it and creates `granted` (target.mjs).
    */
-  async linkPhone(st, ctx, { log, repo, track = (p) => p }) {
+  async linkPhone(st, ctx, { log, repo, settings, track = (p) => p }) {
     const env = st.env(ctx);
     mkdirSync(env.GRANT_DIR, { recursive: true });
     const out = createWriteStream(join(ctx.runDir, "link.log"));
@@ -60,6 +62,16 @@ export const effects = {
       code = await Promise.race([exited, sleep(2000).then(() => null)]);
       if (code === null && !granted && existsSync(tempFile)) {
         const subject = readFileSync(tempFile, "utf8").trim();
+        if (isFarm(settings)) {
+          // A Farm runner has no administrator seed here: its operator grants the key, under the plan owner's approval
+          // of the writes, and then creates the `granted` file the link waits for (20 minutes).
+          log(
+            `the runner ${settings.target.runner}'s operator grants the phone's key ${subject} on its VTA ${settings.target.vtaDid}` +
+              ` (writes approved: ${settings.target.writesApproved}); then: touch ${join(env.GRANT_DIR, "granted")}`,
+          );
+          granted = true;
+          continue;
+        }
         log(`granting the phone's key ${subject} as ref-25's administrator (declared lab deviation)`);
         await grantAdmin({ repo, baseUrl: ctx.vtaBaseUrl, vtaDid: ctx.vtaDid, adminSeedFile: ctx.adminSeedFile, subject });
         writeFileSync(join(env.GRANT_DIR, "granted"), `${new Date().toISOString()}\n`);
@@ -106,6 +118,8 @@ export const effects = {
     const run = {
       date,
       runId: basename(ctx.runDir),
+      target: s.target,
+      farmVersions: ctx.farmVersions ?? null,
       pins: { vta: s.vta, mediator: s.mediator, plugin: s.plugin },
       lab: { vtaDid: ctx.vtaDid, mediatorDid: ctx.mediatorDid },
       emulator: s.emulator,
