@@ -1,6 +1,6 @@
 # Agent connect: the French and Portuguese strings, for native readers (2026-12-01)
 
-For native French and Brazilian Portuguese readers, through Alberto. It gathers every French and Portuguese string the
+For native French and Brazilian Portuguese readers. It gathers every French and Portuguese string the
 agent connect screens show, in one place, so they can be read in one sitting. It is AL-8 in the work split of
 2026-11-30.
 
@@ -10,8 +10,8 @@ stores of notes held by their own server, the VTA) it may use, chat with it, and
 strings below are every line those screens show: the list of agents, connecting one, approving it, its details, its
 memories, revoking it, and the room screens where an agent can be added to a group conversation.
 
-**Status.** The English is Alberto's and is decided, except the rows marked † (their English is waiting on his answer,
-canvas boards R3 and R4; read them, but expect them to change). Every French and Portuguese string is **PROPOSED**: no
+**Status.** The English is decided, except the rows marked † (a wording decision on their English is still open;
+read them, but expect them to change). Every French and Portuguese string is **PROPOSED**: no
 native reader has read any of them yet. This is that read.
 
 ## How to read it
@@ -26,6 +26,28 @@ native reader has read any of them yet. This is that read.
   purpose in every row.
 - The rows go in the order the app's English file lists them, which roughly follows the screens. The number in the
   first column is only there so you can point at a row.
+
+## Look at these first
+
+Three Portuguese rows may say something other than the English. The app speaks to the reader as "você", so "sua"
+reads as "your", where the English means the agent's own ("its"):
+
+- **Row 12** (`KeyChanged`): "mudou sua chave" can read as "changed **your** key", in the very sentence that asks
+  whether to revoke the agent. The English is "changed its key".
+- **Row 175** (`VerifiedFromDelegation`): "pela sua credencial de delegação" can read as "your delegation credential";
+  the English is "its delegation credential".
+- **Row 177** (`ItsIdentity`): "Sua identidade: {{did}}" can read as "Your identity"; the English is "Its identity".
+
+Row 103 (`MemoryAccessChanged`) already says "O acesso **dele**", which is one way to keep "its" clear. Row 208
+(`PersonasUnreadBody`) also has "suas", but there it is the reader's own identities, so it reads as meant.
+
+Also worth a look, as questions of consistency rather than meaning:
+
+- Portuguese: "telefone" (rows 73, 83 to 85) and "celular" (rows 169, 187, 198, 199, 204, 208) both appear for
+  "phone"; which one should the app use throughout?
+- Portuguese: row 194 says "estendido" while the button is "Prolongar"; and rows 201 and 202 use "conecte" for
+  linking the VTA, where the VTA screens elsewhere say "Vincular".
+- French: row 141 "permet toujours" can read as "always allows" where the English means "still allows".
 
 ## Words used throughout
 
@@ -268,7 +290,7 @@ not the framework's "Profile".
 ## The confirmation messages the agent screens now borrow
 
 These three come from the screens for linking your own VTA agent, and #1290 also shows them for agent connect's
-confirmations. All three are †: their English for agent connect is waiting on Alberto (canvas board R3).
+confirmations. All three are †: a wording decision on their English for agent connect is still open.
 
 | #   | Key                        | English                                                                                       | Français                                                                                                                                  | Português (Brasil)                                                                                                             |
 | --- | -------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -300,5 +322,5 @@ read them only for fit on these screens.
 
 This list is generated from the locale files on `feat/agent-connect` at `9e6c2878e` by a short script (the UI/UX lane
 keeps it). When strings change, regenerate it rather than editing rows by hand, so this list and the app cannot drift.
-The answers go back to Alberto, and the agreed versions land in
+The answers go back to the Keyring team, and the agreed versions land in
 `packages/core/src/localization/{fr,pt-br}/*.json` in one PR.
