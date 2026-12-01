@@ -331,6 +331,8 @@ describe('useAddAgentToRoom', () => {
       ['an answer that is not true', async () => 'yes' as unknown as boolean],
       ['an answer that is an object', async () => ({ ok: true }) as unknown as boolean],
       ['no answer', async () => undefined as unknown as boolean],
+      // No confirmation given at all (a caller that left it out): there is no default that confirms.
+      ['no confirmation given', undefined as unknown as () => Promise<boolean>],
       [
         'a confirmation that throws',
         async () => {
