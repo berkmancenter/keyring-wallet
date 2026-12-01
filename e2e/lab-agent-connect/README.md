@@ -374,7 +374,10 @@ runs the VTC that hosts the lab's rooms, so one stack serves HCP (the VTA with `
   makes a persona key in `room-owner` and in `room-member` and the second member's client (role `application`),
   redeems the step-up approver invite the entrypoint minted offline (`vtc admin enrol-approver`, with a fresh approver
   `did:key`), admits both personas, creates a community-owned open room and offers it to both (each answering the
-  step-up, which `single_admin_mode` does not waive), and has each persona accept through `rooms/keys/act`. It writes
+  step-up, which `single_admin_mode` does not waive), and has each persona accept through `rooms/keys/act`. Accepting
+  stores nothing at the VTA, so the step lists each persona's offer again and stores the room's membership and authority
+  credentials into the persona's context (`vault/credentials/receive`, as the lab admin): without them the VTA finds no
+  member to act or present as (`issuerNotPrincipal`, or `taskFailed` not found). It writes
   `p1-room.json` and `vta/status.json` (the VTA marked `external`, so `lab/vta.sh status` asks it over HTTP) into
   `LAB_HCP_STATE`, which is then the P1 run's `P1_LAB_DIR`. The shapes no live run has confirmed are
   `ROOM_ASSUMPTIONS` in `lib/hcpRoom.mjs`.

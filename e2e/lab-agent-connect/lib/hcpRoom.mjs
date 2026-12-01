@@ -24,7 +24,7 @@ export const ROOM_ASSUMPTIONS = Object.freeze([
   "community/create and members/add are refused `permissionDenied` with `details.stepUpRequest`; approve-response/0.7 signed by the admin with an approverSigned statement records a mark keyed by the task type and payload, so a new document with the same payload passes.",
   "The room's DID is at `payload.room.room.roomId` of the community/create answer.",
   "A persona is a VTA-held Ed25519 key; its did:key is `did:key:` + the key's `publicKey` (z6Mk multibase). The lab admin (act scope all) may act as one in room-owner; the second member's client, role application on room-member, may act as one there.",
-  "offers/accept {roomId} through rooms/keys/act moves the member to `admitted`; the credentials it offers are not stored in the persona's vault (the P1 rows do not read them).",
+  "offers/accept {roomId} through rooms/keys/act moves the member to `admitted` and stores nothing at the VTA: the step then lists the offer again as the persona (offers/list/0.4 keeps an accepted one listed for seven days) and stores its membership and authority credentials (JSON strings) with the lab admin's vault/credentials/receive into the persona's context. rooms/keys/act and rooms/keys/present find a member only by those (vta-service room_oracle::principals: issuerNotPrincipal, or 422 taskFailed notFound, without them); the member's own client, role application, has no vault-write.",
   "VTI-VTC-023's item may not be acknowledgeable by the lab admin (the acknowledgers are the admins at the time of the write); a refusal there is recorded and harmless.",
 ]);
 
@@ -111,6 +111,36 @@ export function roomIdOfCreated(payload) {
 /** members/add/0.2 for a persona: read and write, valid for `days`. */
 export function membersAddPayload(roomId, member, now, days = 30) {
   return { roomId, member, actions: ["read", "write"], validUntil: new Date(now.getTime() + days * 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z"), reason: "lab P1 room" };
+}
+
+/**
+ * The membership and authority credentials of the persona's offer for `roomId`, from offers/list/0.4's answer
+ * (`items[].credentials`, each a credential serialised as a JSON string), parsed for vault/credentials/receive; or
+ * throws naming what is missing.
+ */
+export function offeredCredentials(payload, roomId) {
+  const item = (payload?.items ?? []).find((i) => i?.roomId === roomId);
+  if (!item) throw new Error(`offers/list lists no offer for ${roomId}: ${JSON.stringify((payload?.items ?? []).map((i) => ({ roomId: i?.roomId, state: i?.state })))}`);
+  const out = {};
+  for (const kind of ["membership", "authority"]) {
+    const raw = item.credentials?.[kind];
+    let parsed;
+    try {
+      parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+    } catch {
+      parsed = undefined;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(`the offer for ${roomId} carries no ${kind} credential the vault can take`);
+    out[kind] = parsed;
+  }
+  return out;
+}
+
+/** vault/credentials/receive/0.1's payload: a Data-Integrity credential, kept in the persona's context. */
+export function receivePayload(credential, contextId) {
+  if (!credential || typeof credential !== "object") throw new Error("vault/credentials/receive needs a credential object");
+  if (typeof contextId !== "string" || !contextId) throw new Error("vault/credentials/receive needs the persona's context");
+  return { credential, contextId };
 }
 
 /** The VTI-VTC-023 items to acknowledge: offline `acl add` writes naming `did`, from admin/actions/list/0.3. */

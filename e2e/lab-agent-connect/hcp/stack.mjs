@@ -60,9 +60,11 @@ import {
   externalVtaStatus,
   memberClientEntry,
   membersAddPayload,
+  offeredCredentials,
   offlineWriteActions,
   p1RoomFile,
   parseApproverInvite,
+  receivePayload,
   roomIdOfCreated,
   stepUpRequestOf,
   vtcRoomsEntry,
@@ -489,6 +491,24 @@ async function room() {
     if (!acted.ok) refused(`rooms/keys/act (offers/accept as ${did})`, acted);
     const accepted = await host.relay(acted.payload.document);
     if (!accepted.ok) refused(`vtc/rooms/offers/accept as ${did}`, accepted);
+  }
+  // VTA: accepting stores nothing at the VTA, and rooms/keys/act and rooms/keys/present find a member only by the
+  // room's membership and authority credentials in its vault (room_oracle::principals). So list the offer again as the
+  // persona and store both into the persona's context, with the lab admin (the member's client has no vault-write).
+  for (const [s, did, contextId] of [
+    [vta, persona.owner, ROOM_CONTEXTS.owner],
+    [memberSession, persona.member, ROOM_CONTEXTS.member],
+  ]) {
+    const acted = await call(s, "rooms/keys/act/0.12", actRequest({ hostDid: vtcDid }, did, "vtc/rooms/offers/list/0.4", {}, Date.now()));
+    if (!acted.ok) refused(`rooms/keys/act (offers/list as ${did})`, acted);
+    const offers = await host.relay(acted.payload.document);
+    if (!offers.ok) refused(`vtc/rooms/offers/list as ${did}`, offers);
+    const held = offeredCredentials(offers.payload, roomId);
+    for (const [kind, credential] of Object.entries(held)) {
+      const r = await call(vta, "vault/credentials/receive/0.1", receivePayload(credential, contextId));
+      if (!r.ok && !already(r)) refused(`vault/credentials/receive (${kind} for ${did})`, r);
+    }
+    say(`VTA: the room's membership and authority for ${did} stored in "${contextId}"`);
   }
   const listedMembers = await call(vtc, "vtc/rooms/community/members/list/0.2", { roomId });
   if (!listedMembers.ok) refused("vtc/rooms/community/members/list", listedMembers);

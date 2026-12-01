@@ -16,9 +16,11 @@ import {
   externalVtaStatus,
   memberClientEntry,
   membersAddPayload,
+  offeredCredentials,
   offlineWriteActions,
   p1RoomFile,
   parseApproverInvite,
+  receivePayload,
   roomIdOfCreated,
   stepUpRequestOf,
   vtcRoomsEntry,
@@ -116,6 +118,25 @@ test("offlineWriteActions: the acknowledge items for an offline acl add naming t
 test("admittedMembers: state admitted only", () => {
   assert.deepEqual(admittedMembers({ items: [{ member: OWNER, state: "admitted" }, { member: MEMBER, state: "offered" }] }), [OWNER]);
   assert.deepEqual(admittedMembers({}), []);
+});
+
+test("offeredCredentials: the room's membership and authority from offers/list/0.4, parsed from their JSON strings", () => {
+  const room = "did:webvh:Qm1:vtc.example:rooms:r1";
+  const vc = (kind) => JSON.stringify({ type: ["VerifiableCredential", kind], issuer: room, proof: { type: "DataIntegrityProof" } });
+  const item = { roomId: room, state: "accepted", credentials: { invitation: vc("InvitationCredential"), membership: vc("MembershipCredential"), authority: vc("AuthorityCredential") } };
+  const got = offeredCredentials({ items: [{ roomId: "did:webvh:other", credentials: {} }, item] }, room);
+  assert.deepEqual(got.membership.type, ["VerifiableCredential", "MembershipCredential"]);
+  assert.deepEqual(got.authority.type, ["VerifiableCredential", "AuthorityCredential"]);
+  assert.equal("invitation" in got, false);
+  assert.throws(() => offeredCredentials({ items: [] }, room), /lists no offer/);
+  assert.throws(() => offeredCredentials({ items: [{ ...item, credentials: { ...item.credentials, authority: "not json" } }] }, room), /no authority credential/);
+  assert.throws(() => offeredCredentials({ items: [{ ...item, credentials: { membership: vc("MembershipCredential") } }] }, room), /no authority credential/);
+});
+
+test("receivePayload: the credential and the persona's context, nothing else", () => {
+  assert.deepEqual(receivePayload({ id: "x" }, "room-owner"), { credential: { id: "x" }, contextId: "room-owner" });
+  assert.throws(() => receivePayload("{}", "room-owner"), /credential object/);
+  assert.throws(() => receivePayload({}, ""), /context/);
 });
 
 test("externalVtaStatus: lab/vta.sh's shape plus external", () => {
