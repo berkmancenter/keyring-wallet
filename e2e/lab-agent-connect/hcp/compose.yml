@@ -1,0 +1,72 @@
+# The HCP phase's stack (LAB_HCP=1; README, "The HCP phase"): a VTA built with `hcp`, the messaging mediator and its
+# redis, under the lab's own compose project and ports. DEV ONLY: plaintext secrets, an OPEN mediator ACL.
+# hcp/stack.mjs runs it (`up` starts the quick tunnels first and passes their hosts in); nothing else does. The images
+# are lab.config.json's `hcp` pins, by tag; run.mjs checks their image ids before anything starts and the running
+# containers' after.
+services:
+  vta:
+    image: ${VTA_IMAGE:?VTA_IMAGE is the hcp.vta pin}
+    entrypoint: ["/bin/sh", "/vta-entrypoint.sh"]
+    command: []
+    environment:
+      ADMIN_DID: "${ADMIN_DID:?ADMIN_DID is the lab admin's did:key}"
+      VTA_PORT: "${VTA_PORT:?}"
+      # The DID is a did:webvh at the VTA's tunnel host: the VTA resolves public hosts only.
+      VTA_ALLOW_PRIVATE_ENDPOINTS: "0"
+      PUBLIC_HOST: "${VTA_PUBLIC_HOST:?}"
+      MEDIATOR_DID: "${MEDIATOR_DID:?}"
+      HCP_MANAGEMENT_CLIENT: "${HCP_MANAGEMENT_CLIENT:?}"
+      HCP_CLIENT_OPERATOR_ID: "${HCP_CLIENT_OPERATOR_ID:?}"
+      HCP_CLIENT_OPERATOR_NAME: "${HCP_CLIENT_OPERATOR_NAME:?}"
+    ports:
+      - "127.0.0.1:${VTA_PORT}:${VTA_PORT}"
+    volumes:
+      - vta-data:/var/lib/vta
+      - ./vta-entrypoint.sh:/vta-entrypoint.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:$${VTA_PORT}/health >/dev/null && wget -qO- http://localhost:$${VTA_PORT}/.well-known/did.jsonl >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+
+  # The mediator's queues, in memory only.
+  redis:
+    image: ${REDIS_IMAGE:-redis:7.4.6-alpine}
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # The messaging mediator, OPEN ACL (any DID may register and relay). Its DID is a did:webvh at its tunnel host, which
+  # it serves itself. MEDIATOR_CORS_ALLOW_ORIGIN admits the phone's socket: React Native sends that host's own origin.
+  mediator:
+    image: ${MEDIATOR_IMAGE:?MEDIATOR_IMAGE is the hcp.mediator pin}
+    entrypoint: ["/bin/sh", "/mediator-entrypoint.sh"]
+    command: []
+    # Starts as root to write the volume; the entrypoint then drops to uid 10002.
+    user: "0:0"
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      MEDIATOR_HOST: "${MEDIATOR_PUBLIC_HOST:?}"
+      REDIS_URL: "redis://redis:6379/"
+      MEDIATOR_CORS_ALLOW_ORIGIN: "${MEDIATOR_CORS_ALLOW_ORIGIN:?}"
+    ports:
+      - "127.0.0.1:${MEDIATOR_PORT:?}:7037"
+    volumes:
+      - mediator-data:/conf
+      - ./mediator-entrypoint.sh:/mediator-entrypoint.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:7037/mediator/v1/livez >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 5s
+
+volumes:
+  vta-data:
+  mediator-data:

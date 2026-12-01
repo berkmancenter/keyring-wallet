@@ -41,6 +41,50 @@
       "binary": "target/debug/vta-agent-memory"
     }
   },
+  "hcp": {
+    "what": "The HCP phase (LAB_HCP=1 only, lib/hcp.mjs): 7.27's demo script on its own stack, hcp/compose.yml run by hcp/stack.mjs under its own compose project and ports, reached at cloudflared quick tunnels. The base pins above do not move for it. Image ids and the CLI's sha256 were measured on the build machine (docker image inspect, sha256sum) on 2026-11-30.",
+    "vta": {
+      "what": "the VTA built with the hcp feature, from VTI main at 3a1abb27 (no VTI release carries HCP V0 yet)",
+      "image": "vta:hcp-3a1abb27",
+      "imageId": "sha256:5665a81207fa05273d9567c1abf1641392920edae6d440da3b3542d90437e031",
+      "build": {
+        "repository": "OpenVTC/verifiable-trust-infrastructure",
+        "commit": "3a1abb27d4e9ef4f938a356501f67523b5b6f533",
+        "features": ["setup", "rest", "didcomm", "tsp", "cli-synthesis", "aws-secrets", "webvh", "hcp"],
+        "dockerfile": "Dockerfile at the repository root at the commit above, sha256 f42ec9d3dc118e2e63b86ca95890601ffd000991baba331f4989d58ab0256bc1",
+        "how": "git archive 3a1abb27d4e9ef4f938a356501f67523b5b6f533 of the repository into an empty directory, then there: docker build -f Dockerfile --build-arg VTI_REF=3a1abb27d4e9ef4f938a356501f67523b5b6f533 --build-arg FEATURES=setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh,hcp -t vta:hcp-3a1abb27 . A rebuild gets a new image id: measure it and move imageId in a commit that says why."
+      }
+    },
+    "mediator": {
+      "what": "the messaging mediator, affinidi-messaging-mediator 0.58.0",
+      "image": "mediator:0.58.0-2142e562",
+      "imageId": "sha256:58f51f4cbae9925f154ab9c4e7424530bf3dffd832064403eabc3de69d8490e9",
+      "build": {
+        "repository": "affinidi/affinidi-messaging-mediator",
+        "commit": "2142e5623c816dcd551351365b69a2af23e7e553",
+        "dockerfile": "the image's label org.buildathon.dockerfile-sha256: e83ae85fcfbddc3e70311ac70d243031abefd051cee7f44ea6d42db287cf4035 (a build of the mediator and mediator-setup at the commit above)"
+      }
+    },
+    "cli": {
+      "what": "the agent's Rust CLI, `vta-agent-memory hcp connect` (0.8.3, hcp feature), from Keyring's fork's hcp/plugin line at the commit below",
+      "repository": "albertoleon7794/vta-agent-memory",
+      "commit": "df8647a260f4b593704c7b2343d59f88d8816283",
+      "build": "a debug (dev profile) build of vta-agent-memory with its hcp feature, at the commit above; LAB_HCP_CLI_BIN points at it",
+      "binary": "hcp-cli/vta-agent-memory",
+      "sha256": "ea4b2ce29755a7ca8fffecee0586107a8758c14f096b5f42515fec0795430ccf"
+    },
+    "project": "lab-hcp",
+    "state": "hcp-stack",
+    "ports": {
+      "vta": 8172,
+      "mediator": 7072
+    },
+    "appId": "asml.bkc.harvard.wallet.dev",
+    "agentName": "Lab HCP agent",
+    "question": "Where do I like to sit on a plane?",
+    "seeded": "Prefers a window seat",
+    "newMemory": "Allergic to peanuts"
+  },
   "appium": {
     "port": 4790,
     "systemPort": 8290
@@ -59,6 +103,11 @@
     "memoryMb": 2048,
     "pin": "1234",
     "fingerprint": 1,
+    "promptAnswer": {
+      "what": "How the lab answers Keyring's owner prompt (the system's \"Authenticate to retrieve secret\"): \"pin\" taps its Use PIN button at usePinAt and types pin, then touches the fingerprint only if the prompt is still up; \"fingerprint\" touches the finger only. pin is the default because on some cold boots the emulator's fingerprint token does not match the owner-confirm key (lib/fingerprint.mjs, pinCommands)",
+      "mode": "pin",
+      "usePinAt": [146, 2242]
+    },
     "gateAvds": ["Pixel_6_API_33", "Pixel_8_API_33", "Signin_API_33", "Lostreq_API_33"],
     "gatePorts": [5554, 5570, 5572, 5574],
     "gateAvdEnv": ["AVD", "SIGNIN_AVD", "LOSTREQ_AVD"]
