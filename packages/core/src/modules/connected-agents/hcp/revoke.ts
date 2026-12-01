@@ -500,7 +500,17 @@ async function pollHcpSummary(
 
 const defaultClock = () => new Date()
 
-type HcpNoticeDeps = { port: HcpVtaPort; store: HcpConnectionReader; clock?: () => Date }
+type HcpNoticeDeps = {
+  port: HcpVtaPort
+  store: HcpConnectionReader
+  clock?: () => Date
+  /**
+   * Who the connection belongs to: the VTA DID of the phone's ports. Screens over the same `scope` and id share one
+   * poll even when each builds its own ports (a stack screen's `ConnectedAgentsRoot` does). Without it, the poll is
+   * shared per store.
+   */
+  scope?: string
+}
 
 /**
  * One poll of record `id`'s notice, however many mounted screens show it. A stack keeps the screen beneath mounted,
@@ -508,9 +518,11 @@ type HcpNoticeDeps = { port: HcpVtaPort; store: HcpConnectionReader; clock?: () 
  * schedule, and each is given every record it reads.
  */
 interface SharedHcpNotice {
-  /** The deps of the most recent screen to join: the same ports, so the same store, as every other one's. */
-  deps: { current: HcpNoticeDeps }
-  listeners: Set<(c: HcpConnection | undefined) => void>
+  /**
+   * The mounted screens, each with its own deps (insertion order). The poll reads from the first still mounted, so a
+   * store whose root has unmounted is never used while another screen's remains.
+   */
+  listeners: Map<(c: HcpConnection | undefined) => void, { current: HcpNoticeDeps }>
   /** The record as last read, given to a screen that joins after the read. */
   last?: HcpConnection
   read: boolean
@@ -519,8 +531,23 @@ interface SharedHcpNotice {
   stop?: () => void
 }
 
-/** Keyed by the store, so a test's own store (or a new set of ports) never shares a poll with another. */
-const sharedHcpNotices = new WeakMap<object, Map<string, SharedHcpNotice>>()
+/** Keyed by the connection (VTA DID and id), not by store: each root builds its own store over the same agent. */
+const sharedHcpNotices = new Map<string, SharedHcpNotice>()
+
+/** The scope of deps with none: one per store, so a test's own store never shares a poll with another. */
+const storeScopes = new WeakMap<object, string>()
+let storeScopeCount = 0
+function noticeKey(deps: HcpNoticeDeps, id: string): string {
+  let scope = deps.scope
+  if (scope === undefined) {
+    scope = storeScopes.get(deps.store)
+    if (scope === undefined) {
+      scope = `store#${storeScopeCount++}`
+      storeScopes.set(deps.store, scope)
+    }
+  }
+  return `${scope}\u0000${id}`
+}
 
 /**
  * Start polling `shared`'s record: read it, then poll on the {@link nextHcpPoll} schedule while its notice is
@@ -529,15 +556,16 @@ const sharedHcpNotices = new WeakMap<object, Map<string, SharedHcpNotice>>()
 function runHcpNotice(shared: SharedHcpNotice, id: string): void {
   let stopped = false
   let timer: ReturnType<typeof setTimeout> | undefined
-  const current = (): HcpRevokeDeps => ({
-    port: shared.deps.current.port,
-    store: shared.deps.current.store,
-    clock: shared.deps.current.clock ?? defaultClock,
-  })
+  const current = (): HcpRevokeDeps => {
+    const d = shared.listeners.values().next().value
+    // No listener means the poll is stopped; every use of this follows a `stopped` check.
+    if (!d) throw new Error('no mounted screen')
+    return { port: d.current.port, store: d.current.store, clock: d.current.clock ?? defaultClock }
+  }
   const give = (c: HcpConnection | undefined) => {
     shared.last = c
     shared.read = true
-    for (const listener of [...shared.listeners]) listener(c)
+    for (const listener of [...shared.listeners.keys()]) listener(c)
   }
 
   const schedule = (c: HcpConnection | undefined, afterError = false) => {
@@ -592,7 +620,7 @@ function runHcpNotice(shared: SharedHcpNotice, id: string): void {
 /**
  * Poll the notice of record `id` on the {@link nextHcpPoll} schedule while mounted, for a revoked record whose notice
  * is `telling`. Returns the record as last read (undefined until it is read, and when there is none). Does nothing
- * unless both HCP flags are on. Every screen mounted for the same id over the same store shares one poll: the VTA
+ * unless both HCP flags are on. Every screen mounted for the same connection (`scope` and id) shares one poll, whichever store it was given: the VTA
  * sees one schedule, and the poll stops when the last of them unmounts. A screen that mounts once the notice has
  * settled reads the record again.
  */
@@ -603,21 +631,14 @@ export function useHcpNotice(deps: HcpNoticeDeps, id: string): HcpConnection | u
 
   useEffect(() => {
     if (!isHcpEnabled()) return undefined
-    const store = depsRef.current.store
-    let byId = sharedHcpNotices.get(store)
-    if (!byId) {
-      byId = new Map()
-      sharedHcpNotices.set(store, byId)
-    }
-    const polls = byId
-    let shared = polls.get(id)
+    const key = noticeKey(depsRef.current, id)
+    let shared = sharedHcpNotices.get(key)
     if (!shared) {
-      shared = { deps: depsRef, listeners: new Set(), read: false, running: false }
-      polls.set(id, shared)
+      shared = { listeners: new Map(), read: false, running: false }
+      sharedHcpNotices.set(key, shared)
     }
     const mine = shared
-    mine.deps = depsRef
-    mine.listeners.add(setConnection)
+    mine.listeners.set(setConnection, depsRef)
     if (mine.running) {
       if (mine.read) setConnection(mine.last)
     } else {
@@ -628,7 +649,7 @@ export function useHcpNotice(deps: HcpNoticeDeps, id: string): HcpConnection | u
       mine.listeners.delete(setConnection)
       if (mine.listeners.size > 0) return
       mine.stop?.()
-      if (polls.get(id) === mine) polls.delete(id)
+      if (sharedHcpNotices.get(key) === mine) sharedHcpNotices.delete(key)
     }
   }, [id])
 
