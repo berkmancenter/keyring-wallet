@@ -9,6 +9,7 @@
       "marker": "AgentChatMentionReport",
       "frame": "27-agent-chat.png",
       "kit": null,
+      "noKit": "the kit draws the agent chat's row in Messages (kit 10), not the chat; frame 27 is the chat's only drawing",
       "words": ["Rooms.AgentBadge", "ConnectedAgents.BelongsTo", "ConnectedAgents.MentionedYouIn"],
       "frameOnly": [
         {
