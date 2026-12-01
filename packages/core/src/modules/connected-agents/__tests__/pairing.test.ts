@@ -31,6 +31,13 @@ import { personaSigningKeyId } from '../driver'
 const VTA = 'did:webvh:QmVtaScid:vta.example.org'
 const OTHER_VTA = 'did:webvh:QmOtherScid:vta.other.example'
 const PERSONA = 'did:webvh:QmPersona:persona.example.org'
+/** The persona's signing key as its VTA names it (the persona record's `vtaKeyIds.signing`), as a room add lists it. */
+const PERSONA_KEY_ID = "m/26'/2'/2'/1'"
+/** The persona's VTA keyId, as `AgentConnectDriver` passes it from `connectedAgentsServices` (the persona record). */
+const personaKeyIdOfRecord = async (did: string): Promise<string> => {
+  if (did !== PERSONA) throw new Error(`no VTA signing keyId recorded for persona ${did}`)
+  return PERSONA_KEY_ID
+}
 const K_T = 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK'
 const K_A = 'did:key:z6MkiTBz1ymuepAQ4HEHYSF1H8quG5GLVVQR3djdX3mDooWp'
 const ID = 'q3Vn7Zk2Xo9Rt1LwPb4HdA'
@@ -176,8 +183,8 @@ function setup(
     /** A reader in place of {@link FakeEntries}; the test keeps its own reference to it. */
     reader?: EntryReader
     removeAgentContext?: ConstructorParameters<typeof PairingMachine>[0]['removeAgentContext']
-    /** Absent: the driver's `personaSigningKeyId`, as `AgentConnectDriver` passes it. `null`: no dep at all. */
-    personaKeyIdOf?: ((personaDid: string) => string) | null
+    /** Absent: the persona record's VTA keyId, as the app's driver passes it. `null`: no dep at all. */
+    personaKeyIdOf?: ((personaDid: string) => string | Promise<string>) | null
   } = {}
 ) {
   let now = T0
@@ -202,7 +209,7 @@ function setup(
       takenHandles: () => over.taken ?? [],
       createAgentContext: over.createAgentContext,
       removeAgentContext: over.removeAgentContext,
-      ...(over.personaKeyIdOf === null ? {} : { personaKeyIdOf: over.personaKeyIdOf ?? personaSigningKeyId }),
+      ...(over.personaKeyIdOf === null ? {} : { personaKeyIdOf: over.personaKeyIdOf ?? personaKeyIdOfRecord }),
       onTransition: (s) => history.push(s),
     })
   return {
@@ -623,13 +630,34 @@ describe('step 10: the entry as the VTA lists it', () => {
   })
 
   describe("the room-added key set rule (fb-P1c): keys none, or listed as exactly the persona's signing key", () => {
-    const PERSONA_KEY = personaSigningKeyId(PERSONA)
+    const PERSONA_KEY = PERSONA_KEY_ID
     const listedAs = (keys?: string[]) => ({ keys: { scope: 'listed', ...(keys ? { keys } : {}) } })
 
     it("a rotated entry whose keys are listed as exactly the persona's signing key is confirmed", async () => {
       const t = await granted()
       t.entries.entry = rotated(t.transport.grants[0], listedAs([PERSONA_KEY]))
       expect((await t.machine.checkEnrolment()).phase).toBe('confirmed')
+    })
+
+    it("control: `<persona>#key-0`, a fragment of its DID and not the VTA's keyId, is refused (lab run, #1328)", async () => {
+      // control: taking `personaSigningKeyId(PERSONA)` as the persona's key makes this fail (confirmed).
+      const t = await granted()
+      t.entries.entry = rotated(t.transport.grants[0], listedAs([personaSigningKeyId(PERSONA)]))
+      expect(await t.machine.checkEnrolment()).toMatchObject({ phase: 'failed', reason: 'rotation-lost-limits' })
+    })
+
+    it('a keyId that cannot be read decides nothing: the pairing keeps waiting, then is Not finished', async () => {
+      const t = setup({
+        personaKeyIdOf: async () => {
+          throw new Error('persona store unreadable')
+        },
+      })
+      await toApproval(t)
+      await t.machine.approve()
+      t.entries.entry = rotated(t.transport.grants[0], listedAs([PERSONA_KEY]))
+      expect((await t.machine.checkEnrolment()).phase).toBe('awaitingEnrolment')
+      t.advance(NOT_FINISHED_AFTER_MS)
+      expect((await t.machine.checkEnrolment()).phase).toBe('notFinished')
     })
 
     it('control: a different key id is refused as rotation-lost-limits', async () => {

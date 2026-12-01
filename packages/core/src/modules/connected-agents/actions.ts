@@ -20,7 +20,7 @@ import { completeEnrolment } from './carriage'
 import type { ConnectionRecords } from './driver'
 import { entryLive } from './entryRead'
 import { type PairingFacts, endPairing, pairingIdOfRecord } from './pairingFacts'
-import { personaSigningKeyId } from './driver'
+import { personaSigningKeyId, type SigningKeyIdOf } from './driver'
 import { MEMORY_WRITE, NO_MEMORY_CAPABILITIES, NOT_FINISHED_AFTER_MS, TEMPORARY_GRANT_MS, expiryIso } from './pairing'
 import { expiresAtMs, memoryDrift, roomContextsOf, statusOf } from './status'
 import type { AgentConnection } from './types'
@@ -72,7 +72,7 @@ export type ActionPorts = {
   connections: ActionRecords
   /** `keys/sign-document/0.1` on the owner's VTA, for Extend's new VDC (step 7.3). */
   vdcSign: VdcSignPort
-  signingKeyIdOf?: (personaDid: string) => string
+  signingKeyIdOf?: SigningKeyIdOf
   /** Step 7.10's revoke (#1077). Absent until it is on the branch. */
   revokeEntry?: RevokeEntryPort
   /** What is known of each pairing as a whole (`pairingFacts.ts`), shared with the driver. Absent: nothing is kept. */
@@ -224,7 +224,7 @@ export class AgentActions {
     // The entry now ends at the new time: the record says so whatever happens to the VDC.
     await connections.update(id, (r) => ({ ...r, expiresAt, lastReconciledAt: iso(clock()) }))
     try {
-      const keyId = (this.ports.signingKeyIdOf ?? personaSigningKeyId)(record.ownerPersonaDid)
+      const keyId = await (this.ports.signingKeyIdOf ?? personaSigningKeyId)(record.ownerPersonaDid)
       const unsigned = buildVdcGrant({
         personaDid: record.ownerPersonaDid,
         agentDid: record.agentDid,

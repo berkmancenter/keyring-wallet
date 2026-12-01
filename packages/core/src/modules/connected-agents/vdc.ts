@@ -291,7 +291,8 @@ export interface VdcSignPort {
 
 /**
  * The grant's signer: the owner's VTA signs it as the persona with `keys/sign-document/0.1` (step 0.1(f)). `keyId` is the
- * persona's `signingKeyId` (`<persona DID>#key-0`, as minting and the DID list give it). The answer must name that key,
+ * persona's `signingKeyId`, the VTA's keyId for it, as minting and the DID list give it (the persona record's
+ * `vtaKeyIds.signing`; `<persona DID>#key-0` only for a freshly minted did:webvh). The answer must name that key,
  * be signed as the credential's own `issuer`, and carry a proof; {@link issueVdc} then refuses an answer whose claims
  * differ from what was sent. A refusal (`keys/sign-document:issuerMismatch`, `:proofPresent`, `keys:notFound`, …)
  * is passed on as the VTA gave it.

@@ -27,6 +27,11 @@
 # 127.0.0.1:$LAB_VTA_PORT), the VTA's public_url and its did:webvh are made at that host instead of localhost, so a phone
 # can resolve it: did:webvh resolves over https only, and a phone's localhost is not the Mac. A fresh, throwaway DID
 # each time. Unset, the VTA is exactly as before.
+#
+# AN EXTERNAL VTA: a VTA this script did not start, such as the lab's HCP stack's (a container; e2e/lab-agent-connect
+# hcp/stack.mjs room writes LAB_DIR/vta/status.json for it, with an "external" member naming what runs it). Then
+# `status` asks the VTA itself (its baseUrl's /.well-known/did.jsonl) instead of a pid, and `up` and `down` refuse:
+# they would start a second VTA beside it or stop nothing.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -44,6 +49,16 @@ stop() {
   fi
   rm -f "$dir/vta.pid"
 }
+
+external() { [ -f "$dir/status.json" ] && grep -q '"external"' "$dir/status.json"; }
+external_base() { sed -n 's/.*"baseUrl": *"\([^"]*\)".*/\1/p' "$dir/status.json" | head -n 1; }
+case "${1:-}" in
+up | down)
+  if external; then
+    echo "the VTA in $dir is external ($(sed -n 's/.*"external": *"\([^"]*\)".*/\1/p' "$dir/status.json" | head -n 1)): $0 neither starts nor stops it" >&2
+    exit 2
+  fi ;;
+esac
 
 case "${1:-}" in
 up)
@@ -107,6 +122,11 @@ RECIPE
 down)
   stop; rm -f "$dir/status.json"; echo "stopped" ;;
 status)
+  if external; then
+    base_url=$(external_base)
+    [ -n "$base_url" ] && curl --noproxy '*' -fs -m 5 "$base_url/.well-known/did.jsonl" >/dev/null 2>&1 || { echo '{"running": false}'; exit 1; }
+    cat "$dir/status.json"; exit 0
+  fi
   running && [ -f "$dir/status.json" ] || { echo '{"running": false}'; exit 1; }
   cat "$dir/status.json" ;;
 *)
