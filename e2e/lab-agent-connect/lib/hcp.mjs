@@ -258,6 +258,35 @@ export function hcpPlan(s, h, repo) {
   ];
   const up = [
     {
+      id: "emulator-up",
+      title: `the lab's own emulator: ${s.emulator.avd} as ${s.emulator.serial} (scripts/emu.sh, which refuses when any emulator is already running)`,
+      phase: "up",
+      build: () => ({
+        cmds: [
+          {
+            cmd: "bash",
+            args: [join(repo, "scripts", "emu.sh"), "start", s.emulator.avd, "--port", String(s.emulator.port), "--memory", String(s.emulator.memoryMb)],
+            env: emuEnv,
+          },
+        ],
+      }),
+    },
+    {
+      id: "emulator-ready",
+      title: "the emulator unlocked with its PIN and kept awake (no ports reversed: the phone reaches the stack at its https hosts)",
+      phase: "up",
+      build: () => ({
+        cmds: [
+          adb("shell", "svc", "power", "stayon", "true"),
+          adb("shell", "settings", "put", "system", "screen_off_timeout", "1800000"),
+          adb("shell", "input", "keyevent", "224"),
+          adb("shell", "wm", "dismiss-keyguard"),
+          adb("shell", "input", "text", s.emulator.pin),
+          adb("shell", "input", "keyevent", "66"),
+        ],
+      }),
+    },
+    {
       id: "hcp-client-packages",
       title: "ref-25's packages, whose client the stack's admin signs in with (npm ci there, once)",
       phase: "up",
@@ -286,35 +315,6 @@ export function hcpPlan(s, h, repo) {
           const p = stackImageProblems(out, h);
           if (p.length) throw new Error(p.join("; "));
         },
-      }),
-    },
-    {
-      id: "emulator-up",
-      title: `the lab's own emulator: ${s.emulator.avd} as ${s.emulator.serial} (scripts/emu.sh, which refuses when any emulator is already running)`,
-      phase: "up",
-      build: () => ({
-        cmds: [
-          {
-            cmd: "bash",
-            args: [join(repo, "scripts", "emu.sh"), "start", s.emulator.avd, "--port", String(s.emulator.port), "--memory", String(s.emulator.memoryMb)],
-            env: emuEnv,
-          },
-        ],
-      }),
-    },
-    {
-      id: "emulator-ready",
-      title: "the emulator unlocked with its PIN and kept awake (no ports reversed: the phone reaches the stack at its https hosts)",
-      phase: "up",
-      build: () => ({
-        cmds: [
-          adb("shell", "svc", "power", "stayon", "true"),
-          adb("shell", "settings", "put", "system", "screen_off_timeout", "1800000"),
-          adb("shell", "input", "keyevent", "224"),
-          adb("shell", "wm", "dismiss-keyguard"),
-          adb("shell", "input", "text", s.emulator.pin),
-          adb("shell", "input", "keyevent", "66"),
-        ],
       }),
     },
   ];

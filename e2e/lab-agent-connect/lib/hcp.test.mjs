@@ -123,7 +123,7 @@ test("the HCP plan: its steps in order, every stack.mjs call on the lab's projec
   const plan = hcpPlan(s, h, repo);
   assert.deepEqual(
     [...plan.checks, ...plan.up, ...plan.leg, ...plan.down].map((st) => st.id),
-    ["config", "hcp-guards", "hcp-tools", "hcp-pins", "hcp-apk", "avd", "lock", "hcp-client-packages", "hcp-stack-up", "hcp-stack-images", "emulator-up", "emulator-ready", "e2e-packages", "hcp-link-phone", "hcp-manage-phone", "hcp-demo", "emulator-down", "hcp-stack-down"],
+    ["config", "hcp-guards", "hcp-tools", "hcp-pins", "hcp-apk", "avd", "lock", "emulator-up", "emulator-ready", "hcp-client-packages", "hcp-stack-up", "hcp-stack-images", "e2e-packages", "hcp-link-phone", "hcp-manage-phone", "hcp-demo", "emulator-down", "hcp-stack-down"],
   );
   const cmds = commandsOf([...plan.up, ...plan.leg, ...plan.down], ctx);
   const text = JSON.stringify(cmds);

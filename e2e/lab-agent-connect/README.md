@@ -273,10 +273,10 @@ minutes between attempts that fail on a tunnel (`stack.mjs` says so when cloudfl
 
 | Phase | Step | What it does |
 |---|---|---|
+| up | `emulator-up`, `emulator-ready` | the lab's AVD, as for the leg (no ports reversed); first, so a machine without the memory for it refuses before any tunnel is asked for |
 | up | `hcp-client-packages` | ref-25's packages, whose client the stack's admin signs in with (`npm ci` there, once) |
 | up | `hcp-stack-up` | `stack.mjs up` (tunnels, mediator, VTA with `[hcp]`, the seed), then `hcp.env` read |
 | up | `hcp-stack-images` | the running containers' image ids are the pins' |
-| up | `emulator-up`, `emulator-ready` | the lab's AVD, as for the leg (no ports reversed) |
 | leg | `hcp-link-phone` | Keyring Dev installed, onboarded and linked to the HCP VTA; its temporary key granted by `stack.mjs grant`, with no expiry: Keyring swaps the entry to its own DID and the swapped entry keeps any expiry, so a 1 h grant unlinks the phone an hour later |
 | leg | `hcp-manage-phone` | `stack.mjs manage phone`: the one unrestricted admin besides the stack's (`acl/list/0.4`) becomes the VTA's Management Client (the VTA restarts) |
 | leg | `hcp-demo` | `../run-agent-connect-hcp.mjs`: the demo script below |

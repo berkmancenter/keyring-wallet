@@ -136,7 +136,7 @@ async function adminSession() {
 
 /**
  * A cloudflared quick tunnel to a loopback port, detached; its host from its log. Cloudflare refuses quick tunnels asked
- * for too often ("failed to unmarshal quick Tunnel", "invalid UUID length: 0"), so a refusal is retried up to 4 times,
+ * for too often ("failed to unmarshal quick Tunnel", "invalid UUID length: 0"), so a refusal is retried up to 8 times,
  * 45 s apart, and the whole wait is bounded.
  */
 async function quickTunnel(name, port) {
@@ -157,8 +157,8 @@ async function quickTunnel(name, port) {
       return { host, pid: p.pid };
     }
     const why = readFileSync(log, "utf8").trim().split("\n").pop();
-    if (attempt >= 4) die(`cloudflared exited ${exited} without a tunnel ${attempt} times (the quick-tunnel rate limit: wait 15 min): ${why}`);
-    say(`cloudflared exited ${exited} without a tunnel (${why}); asking again in 45 s (${attempt}/4)`);
+    if (attempt >= 8) die(`cloudflared exited ${exited} without a tunnel ${attempt} times (the quick-tunnel rate limit: wait 15 min): ${why}`);
+    say(`cloudflared exited ${exited} without a tunnel (${why}); asking again in 45 s (${attempt}/8)`);
     await sleep(45_000);
   }
 }
