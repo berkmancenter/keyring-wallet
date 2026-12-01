@@ -78,17 +78,28 @@ Framework VTI conformance run on PRs against **any** base branch, so a PR in
 the middle of a stack gets the same checks as one into `main`. Only the
 `main` ruleset makes them blocking, so on a mid-stack PR a red check is a
 signal to fix before review, not a merge block. They run again on the retarget
-to `main` (the `edited` event). The path-filtered, non-required workflows (Gate
+to `main` (the `edited` event; a label change no longer re-runs them, and a newer push cancels the run it
+supersedes). The path-filtered, non-required workflows (Gate
 OTA, Gate smoke's PR trigger, Short invitation links, Push gateway image, pnm,
 Dependency cache) still run only on PRs into `main`: they test deploy and
 device paths a stack's last PR also reaches, and they do not listen for
 `edited`, so after a retarget they run on the next push.
 
+**Docs fast lane.** A docs-only change skips the heavy jobs: Lint+Format+Types, Testing, Framework lint and format,
+Framework tests and Type check (ratchet). They are skipped by condition, so the required checks still report (a skipped
+check passes) on the PR and in the merge queue. The first job in Code Quality and Framework quality, Docs-only guard,
+decides with `scripts/ci/docs-only.mjs`, as the base branch has it. It looks at the files changed between the merge
+base and the head, from git alone, and checks them against an allow-list: `docs/**` documents and images, and `*.md`
+outside `app/`, `packages/`, `scripts/` and `eslint-rules/`. Anything else makes the change code, and everything runs.
+That covers workflows, scripts, package files, lockfiles, agent instruction files (`CLAUDE.md`, skills) and documents a
+test reads (`docs/plans/agent-connect-plan.md`). Workflow files, DCO sign-off, Plan structure and the TSP reference
+tests still run on a docs-only change.
+
 ## CI: keyring-wallet (`.github/workflows/`)
 
 | Workflow (file) · jobs | Trigger | What it checks or does | Secrets / environment |
 |---|---|---|---|
-| Code Quality (`quality.yml`) · Workflow files, Lint+Format+Types, Testing | PR against any base branch, so mid-stack PRs too (opened, synchronize, reopened, labeled, edited) | Workflow files: actionlint, no private files (`*.local-al*`, `*.private.*`), only test builds set `E2E_CLOCKS`. Lint+Format+Types: `yarn prettier`, `yarn lint`, `yarn typecheck` in `app/`, e2e parse-check, testID check, every `*.test.mjs`/`*.test.sh` under `e2e/` and `scripts/`. Testing: `yarn test`, `node --test scripts/ota/` | none |
+| Code Quality (`quality.yml`) · Docs-only guard, Workflow files, Lint+Format+Types, Testing | PR against any base branch, so mid-stack PRs too (opened, synchronize, reopened, edited); merge queue | Workflow files: actionlint, no private files (`*.local-al*`, `*.private.*`), only test builds set `E2E_CLOCKS`. Lint+Format+Types: `yarn prettier`, `yarn lint`, `yarn typecheck` in `app/`, e2e parse-check, testID check, every `*.test.mjs`/`*.test.sh` under `e2e/` and `scripts/`. Testing: `yarn test`, `node --test scripts/ota/` | none |
 | Commit Requirements (`commit-checks.yml`) · DCO sign-off and commit signature | PR against any base branch (incl. edited) | Every commit in the PR is signed off and cryptographically signed | none |
 | Plan structure (`plans.yml`) · Plan structure | PR against any base touching `docs/plans/**`, `scripts/plans/**`, `app/src/keyring-theme/**`, the framework theme, strings and components the mockup kit reads, or the workflow | The plan checker's and mockup kit's tests (the kit's token test reads the app theme and framework sources under `bifold/`), then the checker over `docs/plans/` (two-part-format files only), which also fails a contact sheet that is stale against its SVGs or the theme tokens | none |
 | Test builds (`test-builds.yml`) · heads, ios-simulator, android-apk | PR (any base) touching native, dependency, patch, framework native-module or build-config paths; push to `main` except docs/md/e2e/`tsp-reference`/`scripts/openvtc`/`scripts/roadmap`; manual (`clocks`, `platform`) | Store-configuration simulator app and test APK, uploaded as artifacts for the gate. Builds skipped for PRs from forks | `MEDIATOR_URL`; env `test-builds` |
