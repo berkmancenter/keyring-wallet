@@ -123,6 +123,48 @@ export function hcpStackEnv(h) {
   };
 }
 
+/**
+ * Recreate only the mediator so it admits the phone's socket. React Native's WebSocket sends an Origin (the target's
+ * own https origin), and the mediator refuses any Origin not in `[security] cors_allow_origin` (403, "Origin not
+ * permitted by CORS policy"); Keyring then logs "the grant check did not finish ... socket failed to open" and the
+ * link never completes (lab run 2026-11-30). The host is the tunnel's, known only after `up`, so this follows it, as
+ * openvti-starter's docs/HCP-DEMO.md ("If the phone is refused") says; the same host keeps the mediator's DID. One
+ * exact origin: the starter's entrypoint check does not accept a `*.suffix` wildcard at d627347.
+ */
+export function mediatorOriginCmd(h, mediatorUrl) {
+  let host = "";
+  try {
+    host = new URL(String(mediatorUrl ?? "")).host;
+  } catch {
+    // not a URL: the placeholder below
+  }
+  if (!/^[a-z0-9.-]+$/i.test(host)) host = "<the mediator's tunnel host, from .hcp-demo.env HCP_MEDIATOR_URL>";
+  return {
+    cmd: "docker",
+    args: ["compose", "--profile", "messaging", "up", "-d", "--wait", "--wait-timeout", "120", "mediator"],
+    cwd: h.starter.src,
+    env: { ...hcpStackEnv(h), MEDIATOR_PUBLIC_HOST: host, MEDIATOR_CORS_ALLOW_ORIGIN: `https://${host}` },
+  };
+}
+
+/**
+ * The phone's own DID from the VTA's log: Keyring links with a temporary did:key, then swaps that ACL entry to its
+ * long-term DID (acl/swap-key), audited as `action="acl.swap" actor=<temporary> resource=<new>`. The last such line
+ * from `tempDid`; "" when there is none. ANSI colour codes are ignored.
+ */
+export function swappedPhoneDid(logText, tempDid) {
+  if (!tempDid) return "";
+  let did = "";
+  for (const raw of String(logText ?? "").split("\n")) {
+    const line = raw.replace(/\x1b\[[0-9;]*m/g, "");
+    if (!line.includes('action="acl.swap"')) continue;
+    const actor = line.match(/\bactor=(\S+)/)?.[1];
+    const resource = line.match(/\bresource=(did:[a-z0-9]+:\S+)/)?.[1];
+    if (actor === tempDid && resource) did = resource;
+  }
+  return did;
+}
+
 /** `.hcp-demo.env`, KEY=value per line (a value may be quoted). */
 export function parseDemoEnv(text) {
   const out = {};
@@ -199,6 +241,12 @@ export function hcpPlan(s, h, repo) {
       build: () => ({ cmds: [{ ...npmDemo("up"), timeoutMin: 25 }, npmDemo("env")], capture: (out, ctx) => readDemoEnv(out, ctx) }),
     },
     {
+      id: "hcp-mediator-origin",
+      title: "open the mediator's socket to the phone: recreate only the mediator, same host and DID, with MEDIATOR_CORS_ALLOW_ORIGIN=https://<its tunnel host>",
+      phase: "up",
+      build: (ctx) => ({ cmds: [mediatorOriginCmd(h, ctx.hcp?.HCP_MEDIATOR_URL)] }),
+    },
+    {
       id: "hcp-stack-images",
       title: `the stack's containers run the pinned images (${h.vta.imageId.slice(7, 19)}, ${h.mediator.imageId.slice(7, 19)})`,
       phase: "up",
@@ -264,10 +312,25 @@ export function hcpPlan(s, h, repo) {
       env: (ctx) => ({ ...env(ctx), VTA_DID: ctx.hcp?.HCP_VTA_DID, GRANT_DIR: join(ctx.runDir, "grant"), E2E_KEEP_APP: "1" }),
     },
     {
-      id: "hcp-manage-phone",
-      title: "make the phone the VTA's Management Client (hcp:demo manage phone; the VTA restarts)",
+      id: "hcp-phone-did",
+      title: "the phone's own DID: the VTA's acl.swap audit line whose actor is the phone's granted temporary key",
       phase: "leg",
-      build: () => ({ cmds: [npmDemo("manage", "phone")] }),
+      build: () => ({
+        cmds: [{ cmd: "sh", args: ["-c", "docker compose logs --no-color --no-log-prefix vta 2>&1 | grep -F 'acl.swap' || true"], cwd: h.starter.src, env: hcpStackEnv(h) }],
+        capture: (out, ctx) => {
+          const did = swappedPhoneDid(out, ctx.hcpPhoneTempDid);
+          if (!did) throw new Error(`no acl.swap from the phone's temporary key ${ctx.hcpPhoneTempDid ?? "(none recorded)"} in the VTA's log: did the link finish?`);
+          ctx.hcpPhoneDid = did;
+        },
+      }),
+    },
+    {
+      // Not `manage phone`: at the starter pin its ACL listing asks for acl/list/0.3 and this VTA serves only 0.4 (422
+      // unsupportedVersion), so the lab names the DID itself.
+      id: "hcp-manage-phone",
+      title: "make the phone the VTA's Management Client (hcp:demo manage <the phone's DID>; the VTA restarts)",
+      phase: "leg",
+      build: (ctx) => ({ cmds: [npmDemo("manage", ctx.hcpPhoneDid ?? "<the phone's DID, from hcp-phone-did>")] }),
     },
     {
       id: "hcp-demo",

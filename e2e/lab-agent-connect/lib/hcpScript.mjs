@@ -145,6 +145,11 @@ export const HCP_STEPS = Object.freeze([
     async run({ driver, settings }) {
       await driver.openAgent(settings.agentName);
       const r = await driver.answersOn();
+      // No VTA serves hcp/directives/set yet (VTI 3a1abb27, the pin, serves six hcp/* tasks without it; no VTI branch
+      // had it on 2026-11-30), so Keyring shows its refusal and the row stays Off. That refusal, exactly, is recorded as
+      // a known gap rather than a failure, so the rest of the script still runs; any other outcome fails.
+      if (r.value !== "On" && String(r.outcome ?? "").includes(ANSWERS_REFUSED))
+        throw knownGap(`the VTA does not serve hcp/directives/set: Keyring shows "${ANSWERS_REFUSED}" and the row stays Off`);
       expect(r.value === "On", `the Answers row shows "${r.value}", not On`);
       return { ...r, shot: await driver.shot("hcp-4-answers-on") };
     },
@@ -210,9 +215,16 @@ export const HCP_STEPS = Object.freeze([
   },
 ]);
 
+/** Keyring's words when the VTA refuses the Answers directive (answersOn/copy.ts, AnswersRefused). */
+export const ANSWERS_REFUSED = "Your VTA didn't accept this change.";
+
+/** A step that met a gap outside the phone and the driver, named: recorded as "known gap: <why>", not a failure. */
+export const knownGap = (why) => Object.assign(new Error(why), { knownGap: true });
+
 /**
  * Run the steps in order; the first that fails ends the run (the rest are "not run"). Resolves to the steps' records,
- * `{ id, title, outcome: "passed" | "failed: <why>" | "not run", seconds, evidence }`, and whether all passed.
+ * `{ id, title, outcome: "passed" | "known gap: <why>" | "failed: <why>" | "not run", seconds, evidence }`, and
+ * whether none failed (a known gap does not fail the run; it is in the results for the report).
  */
 export async function runHcpScript(io, steps = HCP_STEPS) {
   const missing = driverProblems(io.driver);
@@ -232,8 +244,13 @@ export async function runHcpScript(io, steps = HCP_STEPS) {
       results.push({ id: st.id, title: st.title, outcome: "passed", seconds: Math.round((Date.now() - t0) / 1000), evidence });
       io.log?.(`step ${st.id}: passed`);
     } catch (err) {
-      failed = true;
       const why = String(err?.message ?? err).split("\n")[0];
+      if (err?.knownGap) {
+        results.push({ id: st.id, title: st.title, outcome: `known gap: ${why}`, seconds: Math.round((Date.now() - t0) / 1000), shot: await Promise.resolve().then(() => io.driver.shot(`hcp-gap-${st.id}`)).catch(() => null) });
+        io.log?.(`step ${st.id}: known gap: ${why}`);
+        continue;
+      }
+      failed = true;
       let shot = null;
       try {
         shot = await io.driver.shot(`hcp-failed-${st.id}`);

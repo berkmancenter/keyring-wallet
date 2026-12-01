@@ -47,9 +47,17 @@ export function createAndroidHcpDriver({ serial, finger = "1" }) {
   }
 
   /** Touch the fingerprint at each system biometric prompt until `done()` or 90 s; resolve to how many touches. */
-  async function answerBiometric(done) {
+  // `needTouch`: the act must ask for the owner (Approve); otherwise `done()` ends the wait even with no prompt.
+  async function answerBiometric(done, ms = 90000, needTouch = true) {
     let touched = 0;
-    for (const until = Date.now() + 90000; Date.now() < until; await sleep(1000)) {
+    for (const until = Date.now() + ms; Date.now() < until; await sleep(1000)) {
+      // The owner check first shows the app's own sheet (BiometricConfirmationModal, "Confirm with Biometrics"); its
+      // Confirm raises the system's prompt, which the finger answers.
+      if (await existsTestId(d, "ConfirmBiometric", 300)) {
+        await tapTestId(d, "ConfirmBiometric", 5000);
+        await sleep(1000);
+        continue;
+      }
       if (authWindowIn(adb("shell", "dumpsys", "window", "windows"))) {
         await sleep(2000);
         const [touch, lift] = touchCommands(serial, finger);
@@ -60,15 +68,24 @@ export function createAndroidHcpDriver({ serial, finger = "1" }) {
         await sleep(2000);
         continue;
       }
-      if (touched && (await done())) break;
+      if ((touched || !needTouch) && (await done())) break;
     }
     return touched;
   }
 
+  let agentName = "";
+
   return {
     async prepare() {
       await ensureAppium();
-      d = await createSession("android", { ...androidCaps(), "appium:fullReset": false, "appium:noReset": true, "appium:enforceAppInstall": false });
+      d = await createSession("android", { ...androidCaps(), "appium:fullReset": false, "appium:noReset": true, "appium:enforceAppInstall": false,
+        // The HCP fields autofocus and none of their screens moves up for the keyboard, so it covers the field and its
+        // button and UiAutomator cannot find them (the paste-link field, 2026-11-30). Hiding the keyboard by hand
+        // presses Back and leaves the screen; Appium's own hidden keyboard for the session avoids both.
+        "appium:hideKeyboard": true,
+      });
+      // noReset brings the running app forward on whatever screen it was left on (a rerun found the scanner): start fresh.
+      await restartApp(d);
       await waitForTestId(d, "EnterPIN", 60000).catch(() => undefined);
       await unlockIfLocked(d);
       await waitForTestId(d, "Contacts", 300000);
@@ -80,11 +97,12 @@ export function createAndroidHcpDriver({ serial, finger = "1" }) {
       await waitForTestId(d, "Contacts", 120000);
     },
 
+    // The app asks for the name after the link (HcpConnectScreen takes the link as its route param, then HcpNameStep),
+    // so the name is kept here and typed once the link is in.
     async startConnect(name) {
+      agentName = name;
       await tapTestId(d, "MyAgent", 30000);
       await tapTestId(d, "HcpAgentListConnect", 60000);
-      await typeInto("HcpConnectNameField", name);
-      await tapTestId(d, "HcpConnectNameContinue", 30000);
       await waitForTestId(d, "ConnectScan", 60000);
     },
 
@@ -92,12 +110,20 @@ export function createAndroidHcpDriver({ serial, finger = "1" }) {
       await tapTestId(d, "ConnectScanPaste", 30000);
       await typeInto("ConnectScanLink", link);
       await tapTestId(d, "ConnectScanLinkContinue", 30000);
+      await typeInto("HcpConnectNameField", agentName);
+      await tapTestId(d, "HcpConnectNameContinue", 30000);
     },
 
     async typeNumber(number) {
-      const at = await firstOf(["ConnectNumberField", "HcpApprove", "HcpConnectEnd", "ConnectFailure"], 90000);
-      if (at !== "ConnectNumberField") return { asked: false, at };
-      await typeInto("ConnectNumberField", number);
+      // The field itself (ConnectNumberField) is a 1x1, opacity-0 input that is not in the accessibility tree: the
+      // screen is told by ConnectNumber, a tap on the first cell focuses the field, and the digits go in as key events.
+      const at = await firstOf(["ConnectNumber", "HcpApprove", "HcpConnectEnd", "ConnectFailure"], 90000);
+      if (at !== "ConnectNumber") return { asked: false, at };
+      if (!/^\d{4}$/.test(String(number))) throw new Error(`the match number is not four digits: ${number}`);
+      await tapTestId(d, "ConnectNumberCell", 30000);
+      await sleep(500);
+      adb("shell", "input", "text", String(number));
+      await sleep(800);
       await tapTestId(d, "ConnectNumberContinue", 30000);
       return { asked: true };
     },
@@ -125,15 +151,15 @@ export function createAndroidHcpDriver({ serial, finger = "1" }) {
     async openAgent(name) {
       if (!(await existsTestId(d, "HcpAgentList", 3000))) await tapTestId(d, "MyAgent", 30000);
       await waitForTestId(d, "HcpAgentRow", 60000);
-      const rows = await d.$$(`android=new UiSelector().resourceId("${PREFIX}HcpAgentRow")`);
-      for (const r of rows) {
-        const t = await d.$$(`//*[@resource-id="${PREFIX}HcpAgentRow"]//android.widget.TextView[contains(@text, ${JSON.stringify(name)})]`);
-        if (t.length) {
-          await t[0].click();
-          break;
-        }
-        if (rows.length === 1) await r.click();
-      }
+      // The row is one accessible pressable labelled "<name>, AI agent" (HcpAgentListView), so its texts are not nodes
+      // of their own: it is found by that label. The name is this run's, so an earlier run's row never matches.
+      const label = JSON.stringify(`${name},`);
+      // Earlier runs' rows show at once; this run's can come a moment later, so look for up to 30 s.
+      let open = [];
+      for (const until = Date.now() + 30000; !open.length && Date.now() < until; await sleep(1000))
+        open = await d.$$(`android=new UiSelector().descriptionStartsWith(${label})`);
+      if (!open.length) throw new Error(`no agent row labelled "${name}, …"`);
+      await open[0].click();
       await waitForTestId(d, "HcpAgentDetails", 30000);
     },
 
@@ -143,7 +169,7 @@ export function createAndroidHcpDriver({ serial, finger = "1" }) {
       await waitForTestId(d, "HcpAnswersSheet", 30000);
       await tapTestId(d, "HcpAnswersConfirm", 30000);
       // The change may ask for the owner (askOwner): answer a biometric prompt if one comes.
-      await answerBiometric(async () => existsTestId(d, "HcpAnswersRow", 300));
+      await answerBiometric(async () => existsTestId(d, "HcpAnswersOutcome", 300), 30000, false);
       let outcome = null;
       let value = null;
       for (const until = Date.now() + 60000; Date.now() < until; await sleep(1000)) {
@@ -151,8 +177,10 @@ export function createAndroidHcpDriver({ serial, finger = "1" }) {
         const row = (await textOf("HcpAnswersRow", 500)) ?? "";
         const checked = await byTestId(d, "HcpAnswersSwitch").getAttribute("checked").catch(() => null);
         value = checked === "true" || /\bOn\b/.test(row) ? "On" : "Off";
-        if (value === "On") break;
+        if (value === "On" || outcome) break;
       }
+      // A refusal leaves the sheet up with its outcome: "Keep it off" closes it, back to the details.
+      if (await existsTestId(d, "HcpAnswersKeep", 1000)) await tapTestId(d, "HcpAnswersKeep", 10000);
       return { value, outcome };
     },
 
@@ -160,7 +188,7 @@ export function createAndroidHcpDriver({ serial, finger = "1" }) {
       await tapTestId(d, "HcpAgentDetailsNewMemory", 30000);
       await typeInto("HcpNewMemoryField", text);
       await tapTestId(d, "HcpNewMemorySave", 30000);
-      await answerBiometric(async () => existsTestId(d, "HcpNewMemoryOutcome", 300));
+      await answerBiometric(async () => existsTestId(d, "HcpNewMemoryOutcome", 300), 60000, false);
       await waitForTestId(d, "HcpNewMemoryOutcome", 60000);
       let outcome = await textOf("HcpNewMemoryOutcome");
       for (const until = Date.now() + 30000; !/Saved|couldn't|refused|isn't/.test(outcome ?? "") && Date.now() < until; await sleep(1000))
@@ -173,7 +201,7 @@ export function createAndroidHcpDriver({ serial, finger = "1" }) {
       await tapTestId(d, "HcpAgentDetailsRevoke", 30000);
       await waitForTestId(d, "HcpRevokeSheet", 30000);
       await tapTestId(d, "HcpRevokeConfirm", 30000);
-      await answerBiometric(async () => !(await existsTestId(d, "HcpRevokeConfirm", 300)));
+      await answerBiometric(async () => !(await existsTestId(d, "HcpRevokeConfirm", 300)), 90000, false);
       return { outcome: await textOf("HcpRevokeOutcome", 2000) };
     },
 

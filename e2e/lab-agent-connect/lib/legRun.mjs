@@ -121,6 +121,7 @@ export const effects = {
       async (subject) => {
         if (!/^did:[a-z0-9]+:\S+$/.test(subject)) throw new Error(`the phone's temporary key is not a DID: ${subject}`);
         log(`granting the phone's key ${subject} with hcp:demo grant (an unrestricted admin entry for 1 h)`);
+        ctx.hcpPhoneTempDid = subject;
         await runCmd({ ...g, args: [...g.args.slice(0, -1), subject], timeoutMin: 5 });
       },
       { limitMs: 20 * 60000, tick },

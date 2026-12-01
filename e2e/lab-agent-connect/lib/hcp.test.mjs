@@ -18,6 +18,8 @@ import {
   hcpPinProblems,
   hcpPlan,
   hcpStackEnv,
+  mediatorOriginCmd,
+  swappedPhoneDid,
   parseDemoEnv,
   readDemoEnv,
   resolveHcp,
@@ -85,11 +87,34 @@ test("the stack runs as its own compose project on the lab's ports and pinned im
   });
 });
 
+test("the mediator is recreated with its own tunnel origin, on the lab's project, and a bad URL gives a placeholder", () => {
+  const c = mediatorOriginCmd(h, "https://med-x.trycloudflare.com");
+  assert.deepEqual(c.args, ["compose", "--profile", "messaging", "up", "-d", "--wait", "--wait-timeout", "120", "mediator"]);
+  assert.equal(c.cwd, h.starter.src);
+  assert.equal(c.env.COMPOSE_PROJECT_NAME, "lab-hcp");
+  assert.equal(c.env.MEDIATOR_PUBLIC_HOST, "med-x.trycloudflare.com");
+  assert.equal(c.env.MEDIATOR_CORS_ALLOW_ORIGIN, "https://med-x.trycloudflare.com");
+  for (const bad of [undefined, "", "not a url", "https://a\"b.example"]) assert.match(mediatorOriginCmd(h, bad).env.MEDIATOR_PUBLIC_HOST, /^<the mediator's tunnel host/);
+});
+
+test("the phone's own DID is the last acl.swap from its temporary key, colour codes or not", () => {
+  const tmp = "did:key:z6MkTemp";
+  const log = [
+    'INFO audit: action="acl.create" actor=did:key:z6MkKit resource=did:key:z6MkTemp outcome="success"',
+    '\x1b[2maudit\x1b[0m: \x1b[3maction\x1b[0m=\x1b[0m"acl.swap" \x1b[3mactor\x1b[0m=did:key:z6MkOther resource=did:peer:2.Vother outcome="success"',
+    'INFO audit: \x1b[3maction\x1b[0m\x1b[2m=\x1b[0m"acl.swap" \x1b[3mactor\x1b[0m\x1b[2m=\x1b[0mdid:key:z6MkTemp \x1b[3mresource\x1b[0m\x1b[2m=\x1b[0mdid:peer:2.Vphone.SeyJ outcome="success"',
+  ].join("\n");
+  assert.equal(swappedPhoneDid(log, tmp), "did:peer:2.Vphone.SeyJ");
+  assert.equal(swappedPhoneDid(log, "did:key:z6MkNone"), "");
+  assert.equal(swappedPhoneDid(log, undefined), "");
+  assert.equal(swappedPhoneDid("", tmp), "");
+});
+
 test("the HCP plan: its steps in order, every hcp:demo call on the lab's project, the app always the .dev id", () => {
   const plan = hcpPlan(s, h, repo);
   assert.deepEqual(
     [...plan.checks, ...plan.up, ...plan.leg, ...plan.down].map((st) => st.id),
-    ["config", "hcp-guards", "hcp-tools", "hcp-pins", "hcp-apk", "avd", "lock", "hcp-starter-packages", "hcp-stack-up", "hcp-stack-images", "emulator-up", "emulator-ready", "e2e-packages", "hcp-link-phone", "hcp-manage-phone", "hcp-demo", "emulator-down", "hcp-stack-down"],
+    ["config", "hcp-guards", "hcp-tools", "hcp-pins", "hcp-apk", "avd", "lock", "hcp-starter-packages", "hcp-stack-up", "hcp-mediator-origin", "hcp-stack-images", "emulator-up", "emulator-ready", "e2e-packages", "hcp-link-phone", "hcp-phone-did", "hcp-manage-phone", "hcp-demo", "emulator-down", "hcp-stack-down"],
   );
   const cmds = commandsOf([...plan.up, ...plan.leg, ...plan.down], ctx);
   const text = JSON.stringify(cmds);
@@ -224,7 +249,8 @@ function fakes(bend = {}) {
       return { touches: bend.noTouch ? 0 : 1 };
     },
     waitConnected: async () => ({ connected: true }),
-    answersOn: async () => ({ value: "On", outcome: null }),
+    answersOn: async () =>
+      bend.answersRefused ? { value: "Off", outcome: "\u26a0 Your VTA didn't accept this change." } : bend.answersOff ? { value: "Off", outcome: null } : { value: "On", outcome: null },
     addMemory: async () => ({ outcome: "Saved as something you said." }),
     revoke: async () => {
       cli.stdout += '{"grantId":"urn:uuid:g1","stopped":"revoked"}\n';
@@ -282,6 +308,16 @@ for (const [bend, step, why] of [
     assert.ok(r.results.slice(i + 1).every((x) => x.outcome === "not run"));
   });
 }
+
+test("the VTA's refusal of the Answers directive is a known gap: recorded, not failed, and the script runs on", async () => {
+  const r = await runHcpScript(fakes({ answersRefused: true }).io);
+  assert.equal(r.passed, true, JSON.stringify(r.results));
+  assert.match(r.results.find((x) => x.id === "answers-on").outcome, /^known gap: the VTA does not serve hcp\/directives\/set/);
+  assert.ok(r.results.filter((x) => x.id !== "answers-on").every((x) => x.outcome === "passed"));
+  const off = await runHcpScript(fakes({ answersOff: true }).io);
+  assert.equal(off.passed, false);
+  assert.match(off.results.find((x) => x.id === "answers-on").outcome, /^failed: the Answers row shows "Off"/);
+});
 
 test("a driver without the whole interface is refused before anything runs", async () => {
   assert.deepEqual(driverProblems({ prepare() {} }).length, HCP_DRIVER_METHODS.length - 1);

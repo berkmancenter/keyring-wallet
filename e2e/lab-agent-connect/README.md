@@ -180,10 +180,12 @@ needed. Quick tunnels are rate limited: leave about 15 minutes between attempts 
 | Phase | Step | What it does |
 |---|---|---|
 | up | `hcp-stack-up` | `hcp:demo up` (the VTA's `[hcp]` section, the seed "Prefers a window seat"), then `.hcp-demo.env` read |
+| up | `hcp-mediator-origin` | only the mediator recreated, same host and DID, with `MEDIATOR_CORS_ALLOW_ORIGIN=https://<its tunnel host>`: React Native's socket sends that Origin and the mediator refuses an unlisted one |
 | up | `hcp-stack-images` | the running containers' image ids are the pins' |
 | up | `emulator-up`, `emulator-ready` | the lab's AVD, as for the leg (no ports reversed) |
 | leg | `hcp-link-phone` | Keyring Dev installed, onboarded and linked to the HCP VTA; its temporary key granted by `hcp:demo grant` |
-| leg | `hcp-manage-phone` | `hcp:demo manage phone`: the phone becomes the VTA's Management Client (the VTA restarts) |
+| leg | `hcp-phone-did` | the phone's own DID, from the VTA's `acl.swap` audit line whose actor is the granted temporary key |
+| leg | `hcp-manage-phone` | `hcp:demo manage <that DID>`: the phone becomes the VTA's Management Client (the VTA restarts). Not `manage phone`: at the starter pin its ACL listing asks for `acl/list/0.3`, which this VTA refuses (it serves 0.4) |
 | leg | `hcp-demo` | `../run-agent-connect-hcp.mjs`: the demo script below |
 | down | `emulator-down`, `hcp-stack-down` | the emulator, then `hcp:demo down` (project `lab-hcp`'s containers, volumes and tunnels) |
 
@@ -194,7 +196,12 @@ needed. Quick tunnels are rate limited: leave about 15 minutes between attempts 
 2. `approve`: the Approve screen, Approve, and the system's biometric prompt answered by the emulator's fingerprint.
    Keyring shows Connected, and the CLI prints `Approved. Grant <id>` and logs `granted`.
 3. `query`: a question on the CLI's stdin is answered with the seeded entry.
-4. `answers-on`: the agent's "Answers other people" row is switched On through its sheet.
+4. `answers-on`: the agent's "Answers other people" row is switched On through its sheet. **Known gap:** Keyring
+   sends the Trust Task `https://trusttasks.org/spec/hcp/directives/set/0.1`, and no VTA serves it yet: the pinned VTI
+   `3a1abb27` serves six `hcp/*` tasks without it, and no VTI branch had it on 2026-11-30. Keyring then shows "Your VTA
+   didn't accept this change." and the row stays Off. That refusal, exactly, is recorded as
+   `known gap: the VTA does not serve hcp/directives/set …` in the `LAB-HCP` line and does not fail the run; any other
+   result that is not On fails. Raise the missing task with VTI; once a VTA serves it, the step passes as written.
 5. `new-memory`: a new memory is saved: "Saved as something you said."
 6. `revoke`: Revoke and its sheet. The CLI prints `"stopped":"revoked"` for its grant, acknowledges the notice and
    exits 0. Keyring's notice line shows "Telling…", then "was told at <time>".
@@ -241,10 +248,11 @@ at `connect`. To make it real:
 2. **The app:** a side-by-side build only, never the store app. The iOS bundle id must differ from the store
    app's. Set `E2E_APP_ID` to it, and change the `.dev` check in `lib/hcp.mjs` (`appIdProblems`) if its id does not end
    in `.dev`. `prepare()` turns the two developer switches on, as Android does.
-3. **The stack:** the same as Android. Bring it up with the starter's `hcp:demo up` (or the lab's `hcp-stack-up` step
-   with `LAB_KEEP=1`), link the phone to `HCP_VTA_DID` (`VTA_DID=… GRANT_DIR=… PLATFORM=ios node e2e/prep-link-lab-vta.mjs`,
+3. **The stack:** the same as Android. Bring it up with the starter's `hcp:demo up` (or the lab's `hcp-stack-up` and
+   `hcp-mediator-origin` steps with `LAB_KEEP=1`; without the second the mediator refuses the app's socket), link the phone to `HCP_VTA_DID` (`VTA_DID=… GRANT_DIR=… PLATFORM=ios node e2e/prep-link-lab-vta.mjs`,
    then `npm run hcp:demo -- grant <the DID it writes>` and `touch $GRANT_DIR/granted`), and run
-   `npm run hcp:demo -- manage phone`. A device or simulator reaches the tunnels directly; nothing is reversed.
+   `npm run hcp:demo -- manage <the phone's DID>` (the `resource=` of the VTA log's `acl.swap` line from that DID;
+   `manage phone` fails at the starter pin, see `hcp-manage-phone` above). A device or simulator reaches the tunnels directly; nothing is reversed.
 4. **Run it:**
    ```sh
    PLATFORM=ios IOS_UDID=<udid> E2E_APP_ID=<the side-by-side bundle id> E2E_KEEP_STATE=1 E2E_RUN_DIR=/tmp/hcp-ios \
