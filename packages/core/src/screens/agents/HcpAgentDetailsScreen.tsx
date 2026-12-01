@@ -46,15 +46,19 @@ const HcpAgentDetailsScreen: React.FC<HcpAgentDetailsScreenProps> = ({ navigatio
   // The hook reads the target by its fields, so a new record object from each listing read does not read it again.
   const answers = useHcpAnswers(hcpAnswersTarget(connection), hcpLanguageOf(i18n?.language ?? 'en'))
 
-  // Read again on each return; the first focus is the mount's own read.
+  // Read again on each return (the connection and its "Answers on" view); the first focus is the mount's own read.
+  const reloadAnswers = answers.reload
   const focused = useRef(false)
   useEffect(
     () =>
       navigation.addListener('focus', () => {
-        if (focused.current) void refresh()
+        if (focused.current) {
+          void refresh()
+          reloadAnswers()
+        }
         focused.current = true
       }),
-    [navigation, refresh]
+    [navigation, refresh, reloadAnswers]
   )
 
   const close = useCallback(() => {

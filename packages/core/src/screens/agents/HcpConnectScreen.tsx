@@ -7,8 +7,8 @@
  *   before anything is sent or started.
  * - Then the name: the person names the agent (the name is Keyring's, never the request's; companion finding 6, step
  *   2). The flow starts once with that name and the link.
- * - From then on the flow's state picks the view (`HcpConnectFlowView`). Approve asks for the phone's face or
- *   fingerprint check (the same biometric `confirm` as the base path's Approve).
+ * - From then on the flow's state picks the view (`HcpConnectFlowView`). Approve asks the owner to confirm with face,
+ *   fingerprint or passcode (`askOwner`, which runs `confirmOwner`: the same check as the base path's Approve).
  * - Cancel, Close, and the flow's `cancelled` all go back to "AI agents". "See details" on Done opens the new
  *   connection's details (`HcpAgentDetails`) in place of this screen, as the base path's "See details" does, so Back
  *   from the details is the list (backlog 5 part 5).

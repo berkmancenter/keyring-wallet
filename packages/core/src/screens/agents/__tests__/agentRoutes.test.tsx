@@ -693,6 +693,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       mockHooks.useHcpAnswers = jest.fn(() => ({
         view: hcpAnswersView('off', 'Notes helper'),
         change: hcpAnswers.change,
+        reload: jest.fn(),
       }))
     })
     const details = (nav = navigation(), connectionId = HCP_CONNECTION.id) =>
@@ -746,6 +747,25 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       )
     })
 
+    it('on each return it reads the connection and its "Answers on" view again, not on the first focus', () => {
+      const refresh = jest.fn(async () => undefined)
+      const reload = jest.fn()
+      mockHooks.useHcpConnections = jest.fn(() => ({ connections: [HCP_CONNECTION], loading: false, refresh }))
+      mockHooks.useHcpAnswers = jest.fn(() => ({ view: undefined, change: hcpAnswers.change, reload }))
+      const nav = navigation()
+      details(nav)
+      const onFocus = (nav.addListener.mock.calls as unknown as [string, () => void][]).find(
+        ([event]) => event === 'focus'
+      )?.[1]
+      expect(onFocus).toBeDefined()
+      onFocus?.()
+      expect(refresh).not.toHaveBeenCalled()
+      expect(reload).not.toHaveBeenCalled()
+      onFocus?.()
+      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(reload).toHaveBeenCalledTimes(1)
+    })
+
     it('"Answers on" asks first, then turns on through useHcpAnswers().change', async () => {
       const view = details()
       fireEvent.press(view.getByTestId(id('HcpAnswersSwitch')))
@@ -759,7 +779,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
     })
 
     it('control: no answers view (no operator id, or still reading) draws no "Answers on" row', () => {
-      mockHooks.useHcpAnswers = jest.fn(() => ({ view: undefined, change: hcpAnswers.change }))
+      mockHooks.useHcpAnswers = jest.fn(() => ({ view: undefined, change: hcpAnswers.change, reload: jest.fn() }))
       const view = details()
       expect(view.getByTestId(id('HcpAgentDetails'))).toBeTruthy()
       expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()

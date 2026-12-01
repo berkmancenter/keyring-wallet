@@ -275,20 +275,23 @@ export function hcpAnswersTarget(
  * "Answers other people" for one HCP connection (step 7.29, C5), over this phone's ports: `view` is
  * `loadHcpAnswersView`'s, read when mounted and again when the target changes, and `change` is `changeHcpAnswers`
  * bound to the target and `language`. `view` stays undefined (no row) while it reads, with no target, without an
- * answers store in the ports, or when the store cannot be read.
+ * answers store in the ports, or when the store cannot be read. `reload` reads again (the details screen calls it on
+ * each return), so a failed read does not hide the row for good; it keeps the view it has while it reads.
  */
 export function useHcpAnswers(
   target: HcpAnswersTarget | undefined,
   language: HcpCopyLanguage
-): { view?: HcpAnswersView; change: (turn: 'on' | 'off') => Promise<HcpAnswersChange> } {
+): { view?: HcpAnswersView; change: (turn: 'on' | 'off') => Promise<HcpAnswersChange>; reload: () => void } {
   const { port, answers, clock } = useHcpPorts()
   const [view, setView] = useState<HcpAnswersView | undefined>()
+  const [round, setRound] = useState(0)
   const connectionId = target?.connectionId
   const name = target?.name
   const operatorId = target?.operatorId
+  // A new target drops the old target's view; a reload of the same target does not.
+  useEffect(() => setView(undefined), [answers, connectionId, name, operatorId])
   useEffect(() => {
     let live = true
-    setView(undefined)
     if (!answers || connectionId === undefined || name === undefined || operatorId === undefined) return
     loadHcpAnswersView(answers, { connectionId, name, operatorId }).then(
       (v) => live && setView(v),
@@ -297,7 +300,8 @@ export function useHcpAnswers(
     return () => {
       live = false
     }
-  }, [answers, connectionId, name, operatorId])
+  }, [answers, connectionId, name, operatorId, round])
+  const reload = useCallback(() => setRound((r) => r + 1), [])
   const change = useCallback(
     async (turn: 'on' | 'off'): Promise<HcpAnswersChange> => {
       if (!answers || connectionId === undefined || name === undefined || operatorId === undefined)
@@ -309,5 +313,5 @@ export function useHcpAnswers(
     },
     [port, answers, clock, connectionId, name, operatorId, language]
   )
-  return { view, change }
+  return { view, change, reload }
 }
