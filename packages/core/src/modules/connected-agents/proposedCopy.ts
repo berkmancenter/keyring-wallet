@@ -62,7 +62,8 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   WhatItSawNotTold:
     'WO-24 (7.29 C4, #1171): What it saw, a revoke notice not shown delivered (HCP 6.2.3, data.outcome abandoned)',
   // Alberto's first live run (build 283, 12-01): approved wording; §6 quotes it in the plan and canvas change that follows.
-  MentionAs: 'run 1 F7 (approved 12-01): where and why to mention it; §6 still quotes "Mention it as @<handle>."',
+  MentionInRooms:
+    "run 1 F7 (approved 12-01): the agent details' mention line, where and why; the room sheet keeps MentionAs",
   KeepConnectedHelper: 'run 1 F8 (approved 12-01): what "Keep it connected" changes, under its button',
   ChangeMemoriesHelper: 'run 1 F10 (approved 12-01): what "Change memories" does, under its label',
   RevokedOutcome: 'run 1 F11 (approved 12-01): what revoking did, on the details once revoked',

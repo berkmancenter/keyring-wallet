@@ -83,6 +83,9 @@ export interface AgentDetailsViewProps {
 
 export type { AgentActionLine, AgentActionLineKey, AgentActionName } from '../components/AgentActionNotice'
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as AgentIdentityBody does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 const styles = StyleSheet.create({
   body: { padding: 16, gap: 14, paddingBottom: 28 },
   head: { flexDirection: 'row', gap: 14, alignItems: 'flex-start' },
@@ -178,15 +181,19 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
             </ThemedText>
             <AgentTag />
           </View>
-          <ThemedText style={styles.line}>{t('ConnectedAgents.BelongsTo', { owner: agent.ownerName })}</ThemedText>
-          {handle ? <ThemedText style={styles.mention}>{t('ConnectedAgents.MentionAs', { handle })}</ThemedText> : null}
+          <ThemedText style={styles.line}>
+            {t('ConnectedAgents.BelongsTo', { owner: agent.ownerName, ...RAW })}
+          </ThemedText>
+          {handle ? (
+            <ThemedText style={styles.mention}>{t('ConnectedAgents.MentionInRooms', { handle, ...RAW })}</ThemedText>
+          ) : null}
           <View style={{ paddingTop: 4 }}>{chip}</View>
         </View>
       </View>
       {/* What revoking did, in the one fact Keyring checks: the VTA no longer lists the agent (F11, 12-01). */}
       {agent.status === 'revoked' ? (
         <ThemedText style={styles.line} accessibilityRole="alert" testID={testIdWithKey('AgentDetailsRevokedOutcome')}>
-          {t('ConnectedAgents.RevokedOutcome', { name: agent.name })}
+          {t('ConnectedAgents.RevokedOutcome', { name: agent.name, ...RAW })}
         </ThemedText>
       ) : null}
 
@@ -221,7 +228,9 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
       {agent.keyChanged ? (
         <View style={styles.warn} accessible accessibilityRole="alert" testID={testIdWithKey('AgentDetailsKeyChanged')}>
           <Icon name="alert-outline" size={20} color={AGENT_COLORS.warnText} accessibilityElementsHidden />
-          <ThemedText style={styles.warnText}>{t('ConnectedAgents.KeyChanged', { name: agent.name })}</ThemedText>
+          <ThemedText style={styles.warnText}>
+            {t('ConnectedAgents.KeyChanged', { name: agent.name, ...RAW })}
+          </ThemedText>
         </View>
       ) : null}
       {agent.drift ? (

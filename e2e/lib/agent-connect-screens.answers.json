@@ -59,7 +59,7 @@
       "words": [
         "Rooms.AgentBadge",
         "ConnectedAgents.BelongsTo",
-        "ConnectedAgents.MentionAs",
+        "ConnectedAgents.MentionInRooms",
         "ConnectedAgents.ConnectedUntil",
         "ConnectedAgents.AnswersOthers",
         "ConnectedAgents.AnswersOff",

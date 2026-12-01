@@ -5,6 +5,7 @@
  */
 import { fireEvent, render, within } from '@testing-library/react-native'
 import React from 'react'
+import type * as reactI18next from 'react-i18next'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { testIdWithKey } from '../../../utils/testable'
@@ -233,11 +234,59 @@ describe('AgentDetailsView', () => {
     expect(kept.queryByTestId(id('AgentDetailsKeepConnectedHelper'))).toBeNull()
   })
 
+  it('gives the "Keep it connected" line only where the button is: not on an expired agent, nor once its own line is shown', () => {
+    // Expired: rowActions offers no Extend, so neither the button nor its line is drawn.
+    const expired = details({ onKeepConnected: jest.fn(), agent: agent({ status: 'expired', until: undefined }) }).tree
+    expect(expired.queryByTestId(id('AgentDetailsKeepConnected'))).toBeNull()
+    expect(expired.queryByTestId(id('AgentDetailsKeepConnectedHelper'))).toBeNull()
+    // After a press, the act's own line replaces the button, and the helper goes with it.
+    const pressed = details({
+      onKeepConnected: jest.fn(),
+      actionLines: { keepConnected: { key: 'KeepNotSaved' } },
+    }).tree
+    expect(pressed.getByTestId(id('AgentDetailsKeepConnectedLine'))).toBeTruthy()
+    expect(pressed.queryByTestId(id('AgentDetailsKeepConnectedHelper'))).toBeNull()
+  })
+
+  it('leaves the revoked line out while a revoke is not confirmed: the VTA may still list the agent', () => {
+    const tree = details({ agent: agent({ status: 'revokeNotConfirmed', until: undefined }) }).tree
+    expect(tree.queryByTestId(id('AgentDetailsRevokedOutcome'))).toBeNull()
+  })
+
   it('says what revoking did once the agent is revoked, and not before', () => {
     const revoked = details({ agent: agent({ status: 'revoked', until: undefined }) }).tree
     expect(revoked.getByTestId(id('AgentDetailsRevokedOutcome'))).toHaveTextContent('ConnectedAgents.RevokedOutcome')
     // Control: a connected agent has no such line.
     expect(details().tree.queryByTestId(id('AgentDetailsRevokedOutcome'))).toBeNull()
+  })
+
+  it('passes the time to the "Keep it connected" line, and names unescaped, so an apostrophe is not &#39;', () => {
+    const t = (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key)
+    // The module object, as agentChat.test.tsx spies on it: a namespace import cannot be spied on.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const i18nModule = require('react-i18next') as typeof reactI18next
+    const spy = jest
+      .spyOn(i18nModule, 'useTranslation')
+      .mockReturnValue({ t, i18n: { language: 'en' } } as unknown as ReturnType<typeof reactI18next.useTranslation>)
+    try {
+      const raw = { interpolation: { escapeValue: false } }
+      const { tree } = details({ onKeepConnected: jest.fn(), agent: agent({ name: "Ada's helper" }) })
+      expect(tree.getByTestId(id('AgentDetailsKeepConnectedHelper'))).toHaveTextContent(
+        `ConnectedAgents.KeepConnectedHelper ${JSON.stringify({ time: '14:30' })}`
+      )
+      expect(tree.getByText(`ConnectedAgents.BelongsTo ${JSON.stringify({ owner: 'Ada', ...raw })}`)).toBeTruthy()
+      const revoked = details({ agent: agent({ name: "Ada's helper", status: 'revoked', until: undefined }) }).tree
+      expect(revoked.getByTestId(id('AgentDetailsRevokedOutcome'))).toHaveTextContent(
+        `ConnectedAgents.RevokedOutcome ${JSON.stringify({ name: "Ada's helper", ...raw })}`
+      )
+      // The warning's own text, not its row: the row also holds the alert icon's glyph.
+      const changed = details({ agent: agent({ name: "Ada's helper", keyChanged: true }) }).tree
+      expect(
+        changed.getByText(`ConnectedAgents.KeyChanged ${JSON.stringify({ name: "Ada's helper", ...raw })}`)
+      ).toBeTruthy()
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('says "No memory." for an agent with none', () => {
