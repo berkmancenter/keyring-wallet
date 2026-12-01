@@ -20,13 +20,13 @@
     <text font-size="18" font-weight="700" fill="#4A4A4A"><tspan x="36" y="256">Education</tspan></text>
     <text font-size="18" font-weight="700" fill="#4A4A4A"><tspan x="36" y="300">Healthcare</tspan></text>
     <text font-size="18" font-weight="700" fill="#4A4A4A"><tspan x="36" y="344">New memory</tspan></text>
-    <text font-size="14" fill="#666666"><tspan x="36" y="378">Your VTA keeps this agent to these memories. To use</tspan><tspan x="36" dy="18">different ones in a room, connect another agent for</tspan><tspan x="36" dy="18">it.</tspan></text>
-    <text font-size="18" fill="#4A4A4A"><tspan x="36" y="442">What it can use them for</tspan></text>
-    <text font-size="18" font-weight="700" fill="#4A4A4A"><tspan x="36" y="476">Personalise its answers for you</tspan></text>
-    <text font-size="18" font-weight="700" fill="#4A4A4A"><tspan x="36" y="520">Do the tasks you ask of it</tspan></text>
-    <text font-size="18" font-weight="700" fill="#4A4A4A"><tspan x="36" y="564">For 4 hours</tspan></text>
-    <text font-size="18" fill="#666666"><tspan x="36" y="590">After 4 hours it has to ask again.</tspan></text>
-    <text font-size="14" fill="#666666"><tspan x="36" y="624">You'll run a command in a terminal on the computer</tspan><tspan x="36" dy="18">where Claude Code runs. It shows a code to scan.</tspan></text>
+    <text font-size="14" fill="#666666"><tspan x="36" y="378">Your VTA keeps this agent to these memories.</tspan></text>
+    <text font-size="18" fill="#4A4A4A"><tspan x="36" y="406">What it can use them for</tspan></text>
+    <text font-size="18" font-weight="700" fill="#4A4A4A"><tspan x="36" y="440">Personalise its answers for you</tspan></text>
+    <text font-size="18" font-weight="700" fill="#4A4A4A"><tspan x="36" y="484">Do the tasks you ask of it</tspan></text>
+    <text font-size="18" font-weight="700" fill="#4A4A4A"><tspan x="36" y="528">For 4 hours</tspan></text>
+    <text font-size="18" fill="#666666"><tspan x="36" y="554">After 4 hours it has to ask again.</tspan></text>
+    <text font-size="14" fill="#666666"><tspan x="36" y="588">You'll run a command in a terminal on the computer</tspan><tspan x="36" dy="18">where Claude Code runs. It shows a code to scan.</tspan></text>
     <rect x="36" y="651" width="328" height="48" rx="10" fill="#000000" fill-opacity="0.15" filter="url(#kr-button-shadow)"/>
     <rect x="36" y="647" width="328" height="48" rx="10" fill="#622C62"/>
     <text x="200" y="677.3" font-size="18" font-weight="700" fill="#FFFFFF" text-anchor="middle">Continue</text>
