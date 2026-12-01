@@ -24,8 +24,9 @@ import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
 import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
+import { listedAiAgents } from '../../connected-agents/listedAgents'
 import { vtaAgent } from '../module/vtaAgent'
-import type { AgentDevice } from '../module/vtaDevices'
+import { devicesOfTheOwner, type AgentDevice } from '../module/vtaDevices'
 import { deviceRefusalOf } from '../module/vtaOwner'
 
 import { DeviceNamePrompt } from './DeviceNamePrompt'
@@ -101,7 +102,9 @@ const VtaDevices: React.FC = () => {
     setError(undefined)
     setListFailed(false)
     try {
-      setDevices(thisPhoneFirst(await vtaAgent.agentDevices(agent)))
+      // An AI agent this phone lists under AI agents is managed there, and is not repeated here.
+      const [all, listed] = await Promise.all([vtaAgent.agentDevices(agent), listedAiAgents(agent)])
+      setDevices(thisPhoneFirst(devicesOfTheOwner(all, listed)))
     } catch (e) {
       setListFailed(true)
       // An agent that didn't answer in time is said plainly, with Try again
