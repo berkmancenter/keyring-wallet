@@ -619,6 +619,8 @@ export function connectedAgentsServices(
       // asks nothing below, and drops the document it kept.
       await bound
         .sendIntroduction(record.id, {
+          // The DID this phone administers the VTA with, and signs its grants as: the only signer of an introduction.
+          administratorDid: session.getState().managerDid,
           granterDid: async () => {
             const found = await access.findAgentEntries({
               ...(record.deviceId ? { deviceId: record.deviceId } : {}),

@@ -14,29 +14,38 @@
  * names the agent's lasting key, known only when the pairing confirms (up to ten minutes later, possibly with no
  * screen). So it is held to the least that completes the act the owner approved:
  *
- * - **Only for a connected agent.** A record that draws a "Connected" row now: active and unexpired. Never for a
- *   pairing still waited on, an unfinished, expired, revoking or revoked one. Checked again at the moment of signing.
- * - **Only this document.** Nothing is passed in but the agent's id and two lookups (the granter, the mediator): the
- *   document is built here, from the record, and its recipient is the record's key.
+ * - **Only for a connected agent, under the key its pairing confirmed.** A record that draws a "Connected" row now
+ *   (active and unexpired) and whose key is still its first. Never for a pairing still waited on, an unfinished,
+ *   expired, revoking or revoked one. An agent whose entry moved to a key Keyring did not witness (`keyChanged`) is
+ *   neither signed for nor sent the kept document: who holds that key is not known, and the record waits for the owner.
+ * - **Only as this phone's administrator DID** for that VTA. An entry granted by any other DID, also another one
+ *   this phone holds, is not introduced from here (`granterNotHeld`), with nothing signed.
+ * - **Only this document.** Nothing is passed in but the agent's id, the administrator DID and two lookups (the
+ *   granter, the mediator): the document is built here, from the record, and its recipient is the record's key.
  * - **Once.** The signed document is kept on the agent's record and the same bytes are sent again. A new one is
- *   signed only when what it names has changed (the chat identity, the granter, the mediator, the VTA, the persona,
- *   the agent's key) or the kept one nears the age at which an agent refuses it as stale.
+ *   signed only when what it names has changed (the chat identity, the granter, the VTA, the persona), or the kept
+ *   one nears the age at which an agent refuses it as stale, or is dated ahead of the clock. The mediator is the one
+ *   read when a document is signed; it is not read again while that document stands.
+ * - **Not often.** No two signatures for one agent within an hour, whatever changed
+ *   ({@link INTRODUCTION_SIGNED_AGAIN_FLOOR_MS}).
  * - **Said.** Each signature prints one line, with the agent's key prefix and nothing else.
  *
- * It is signed only as a DID this phone created (`signIntroduction`); an entry another administrator granted cannot be
- * introduced from here, and that is said by name (`granterNotHeld`), with nothing signed.
- *
  * **The agent answers nothing to an introduction,** accepted or refused. So "the agent has it" is read from the first
- * document the agent sends afterwards (a heartbeat, a reply, the acceptance): before an introduction it sends none.
- * Until then the kept document is sent again whenever {@link introduce} is called (after Connected, when the chat's
- * control is bound, at each reconcile), whatever the last try came to: a try costs one send, and nothing else can be
- * read by the agent without it. A copy that arrives after the agent applied one is `repeated` there, and changes
- * nothing.
+ * document the agent sends afterwards (a reply, the acceptance, a heartbeat): before an introduction it sends none.
+ * Until then the kept document is sent again when {@link introduce} is called (after Connected, when the chat's
+ * control is bound, at each reconcile), but not within five minutes of a send the carrier took
+ * ({@link INTRODUCTION_SENT_AGAIN_FLOOR_MS}). A copy that arrives after the agent applied one is `repeated` there,
+ * and changes nothing.
+ *
+ * **Checked again at the last moment.** The record is read again before a signature, before a new document is kept
+ * and before every send: an agent revoked, removed, expired or moved to another key while a try was at work is not
+ * signed for and not sent to.
  *
  * **What is kept, and where:** on the agent's own record (`AgentConnection.introduction`): the signed document as
- * sent, when it was first sent, what the last try came to by name, and when the agent was first heard from since. It
- * holds no secret, and goes nowhere but to the agent's key through the carrier. It is dropped with the record
- * (Remove), and dropped from a record found no longer connected (expired, revoked), which is never sent to.
+ * sent, when it was first sent, when this phone last signed and last sent, what the last try came to by name, and
+ * when the agent was first heard from since. It holds no secret, and goes nowhere but to the agent's key through the
+ * carrier. It is dropped with the record (Remove), and dropped from a record found no longer connected (expired,
+ * revoked), which is never sent to.
  *
  * @module connected-agents/chat/introduce
  */
@@ -67,12 +76,28 @@ export const INTRODUCTION_LOG_PREFIX = '[ConnectedAgents:Introduction]'
  */
 export const INTRODUCTION_SIGNED_AGAIN_AFTER_MS = 6 * 24 * 60 * 60 * 1000
 
+/**
+ * No two signatures for one agent closer than this, whatever has changed: a lookup whose answer varies between tries
+ * cannot make the phone sign at every try. One hour.
+ */
+export const INTRODUCTION_SIGNED_AGAIN_FLOOR_MS = 60 * 60 * 1000
+
+/** The kept document is not sent again sooner than this after a send the carrier took. Five minutes. */
+export const INTRODUCTION_SENT_AGAIN_FLOOR_MS = 5 * 60 * 1000
+
+/** A kept document dated further ahead of this phone's clock than this is not sent: an agent refuses it as future. */
+const AHEAD_ALLOWED_MS = 5 * 60 * 1000
+
 /** What is kept on an agent's record about its introduction. ISO instants. */
 export interface KeptIntroduction extends Record<string, unknown> {
   /** The signed document, as sent. Absent while none could be made (no granter, no mediator, a granter not held). */
   document?: Record<string, unknown>
   /** When the kept document was first sent: the agent is taken to have it once it is heard from after this. */
   firstAt?: string
+  /** When this phone last signed a document for this agent, by its own clock. Kept across documents. */
+  signedAt?: string
+  /** When the carrier last took the kept document. */
+  lastSentAt?: string
   /** What the last try came to, by name. */
   lastOutcome?: string
   /** When the agent was first found to have answered since `firstAt`. */
@@ -85,14 +110,28 @@ export type IntroductionNotSent =
   | 'noRecord'
   /** The agent is not connected now (a pairing not finished, expired, being revoked, revoked): never introduced. */
   | 'notConnected'
+  /**
+   * The agent's entry is under a key the pairing did not confirm (`keyChanged`, or a current key that is not the
+   * record's first). Nothing is signed for it and nothing is sent to it: the record waits for the owner.
+   */
+  | 'keyChanged'
   /** The agent has sent something since the introduction was first sent: it has it. */
   | 'answered'
+  /** The kept document was sent less than {@link INTRODUCTION_SENT_AGAIN_FLOOR_MS} ago: not sent again yet. */
+  | 'sentRecently'
   /** The entry names no granter, or it could not be read. */
   | 'noGranter'
-  /** The granter is not a DID this phone created (another administrator granted the entry): nothing was signed. */
+  /** The entry's granter is not this phone's administrator DID for that VTA: nothing is signed. */
   | 'granterNotHeld'
   /** No mediator is known for the chat. */
   | 'noMediator'
+  /**
+   * A new document is due and one was signed less than {@link INTRODUCTION_SIGNED_AGAIN_FLOOR_MS} ago: nothing is
+   * signed, and nothing is sent, since the kept one no longer stands.
+   */
+  | 'signedRecently'
+  /** The document could not be built or signed. */
+  | 'signingFailed'
 
 export type IntroduceResult = (CarrierResult & { envelopeId: string }) | { result: IntroductionNotSent }
 
@@ -106,9 +145,17 @@ export interface IntroduceDeps {
 
 /** What the caller looks up for the agent. Each is asked only if an introduction is due. Never a document or a type. */
 export interface IntroduceInput {
+  /**
+   * This phone's administrator DID for the agent's VTA: the only DID an introduction is signed as. An entry whose
+   * granter is any other DID, also one this phone holds (a persona's), is not introduced from here.
+   */
+  administratorDid: string | undefined
   /** The entry's granter as the VTA lists it now, or undefined when the entry names none or could not be read. */
   granterDid: () => Promise<string | undefined>
-  /** The mediator the chat runs through: where `chatDid` is reached. */
+  /**
+   * The mediator the chat runs through: where `chatDid` is reached. Asked only when a document is signed; a kept
+   * document goes on naming the mediator it was signed with.
+   */
   mediatorDid: () => Promise<string | undefined>
 }
 
@@ -131,16 +178,6 @@ function connectedNow(record: AgentConnection, now: number): boolean {
   return status === 'connected' || status === 'connectedUntil'
 }
 
-/** What a document names: all that decides whether a kept one still stands for this agent. */
-type Named = {
-  issuer: string
-  recipient: string
-  chatDid: string
-  ownerPersonaDid: string
-  mediatorDid: string
-  vtaDid: string
-}
-
 /**
  * The kept document, if it is one: a signed introduction with every member it needs. Stored data is not trusted by its
  * shape; anything else is treated as no document, and a new one is made.
@@ -161,14 +198,6 @@ export function readKeptIntroduction(value: unknown): SignedIntroduction | undef
   return value as SignedIntroduction
 }
 
-const names = (doc: SignedIntroduction, wanted: Named): boolean =>
-  doc.issuer === wanted.issuer &&
-  doc.recipient === wanted.recipient &&
-  doc.payload.chatDid === wanted.chatDid &&
-  doc.payload.ownerPersonaDid === wanted.ownerPersonaDid &&
-  doc.payload.mediatorDid === wanted.mediatorDid &&
-  doc.payload.vtaDid === wanted.vtaDid
-
 /** A try's outcome as a name: the carrier's result and, when it did not go, why. Never a code, an id or words. */
 const nameOf = (result: IntroduceResult): string =>
   result.result === 'unreachable'
@@ -178,20 +207,24 @@ const nameOf = (result: IntroduceResult): string =>
       : result.result
 
 /**
- * Send the introduction to one agent if it is due: the agent is connected and has not been heard from since the
- * introduction was first sent. One try at a time per agent.
+ * Send the introduction to one agent if it is due: the agent is connected, under the key its pairing confirmed, and
+ * has not been heard from since the introduction was first sent. One try at a time per agent.
  */
 export function introduce(deps: IntroduceDeps, agentId: string, input: IntroduceInput): Promise<IntroduceResult> {
   return withKeyLock(`connected-agents|introduction|${agentId}`, () => introduceOnce(deps, agentId, input))
 }
 
+/** Whether the record is under a key its pairing did not confirm: its first key is its id (§3.9). */
+const underAnotherKey = (record: AgentConnection): boolean =>
+  record.keyChanged === true || record.agentDid !== record.id
+
 async function introduceOnce(deps: IntroduceDeps, agentId: string, input: IntroduceInput): Promise<IntroduceResult> {
   const clock = deps.now ?? Date.now
   const now = clock()
-  const keep = (change: (kept: KeptIntroduction | undefined) => KeptIntroduction | undefined) =>
+  const keep = (change: (kept: KeptIntroduction | undefined, record: Introduced) => KeptIntroduction | undefined) =>
     deps.store.update(agentId, (r) => {
       const { introduction: kept, ...rest } = r as Introduced
-      const next = change(kept)
+      const next = change(kept, r as Introduced)
       return (next === undefined ? rest : { ...rest, introduction: next }) as AgentConnection
     })
   /** An agent that is not connected is never sent to, and keeps no document. */
@@ -211,13 +244,28 @@ async function introduceOnce(deps: IntroduceDeps, agentId: string, input: Introd
   const sameChat = keptDocument !== undefined && keptDocument.payload.chatDid === chatDid
 
   /** Keep what a try came to, and say it once: one line when the outcome changes; the same again says nothing. */
-  const settle = async (result: IntroduceResult): Promise<IntroduceResult> => {
+  const settle = async (result: IntroduceResult, sentAt?: number): Promise<IntroduceResult> => {
     const outcome = nameOf(result)
-    if (kept?.lastOutcome !== outcome)
-      releaseWarn(`${INTRODUCTION_LOG_PREFIX} to ${didPrefix(record.agentDid)}: ${outcome}`)
-    await keep((k) => ({ ...k, lastOutcome: outcome }))
+    if (kept?.lastOutcome !== outcome) releaseWarn(`${INTRODUCTION_LOG_PREFIX} to ${didPrefix(record.id)}: ${outcome}`)
+    await keep((k) => ({ ...k, lastOutcome: outcome, ...(sentAt === undefined ? {} : { lastSentAt: iso(sentAt) }) }))
     return result
   }
+  /**
+   * Whether this record is still the one this try is for, as it is stored at this moment: connected, under the key
+   * its pairing confirmed, with the same chat identity. Asked again before a document is kept and before it is sent:
+   * the lookups and the signature take their time, and what was true when the try began is not relied on.
+   */
+  const stillDue = (current: Introduced | undefined, at: number): current is Introduced =>
+    current !== undefined && connectedNow(current, at) && !underAnotherKey(current) && current.chatDid === chatDid
+  const noLongerDue = async (current: Introduced | undefined): Promise<IntroduceResult> => {
+    if (!current) return { result: 'noRecord' }
+    if (!connectedNow(current, clock())) return notConnected(current)
+    return { result: underAnotherKey(current) ? 'keyChanged' : 'notConnected' }
+  }
+
+  // A key the pairing did not confirm: who holds it is not known, so nothing is signed for it and the kept document is
+  // not sent to it. The record waits for the owner, who is shown that the key changed.
+  if (underAnotherKey(record)) return settle({ result: 'keyChanged' })
 
   if (sameChat && kept) {
     if (kept.answeredAt) return { result: 'answered' }
@@ -226,62 +274,77 @@ async function introduceOnce(deps: IntroduceDeps, agentId: string, input: Introd
       await keep((k) => ({ ...k, answeredAt: iso(now) }))
       return settle({ result: 'answered' })
     }
+    const sinceSent = now - instant(kept.lastSentAt)
+    if (sinceSent >= 0 && sinceSent < INTRODUCTION_SENT_AGAIN_FLOOR_MS) return { result: 'sentRecently' }
   }
 
   const granterDid = await input.granterDid().catch(() => undefined)
   if (!granterDid) return settle({ result: 'noGranter' })
-  const mediatorDid = await input.mediatorDid().catch(() => undefined)
-  if (!mediatorDid) return settle({ result: 'noMediator' })
+  if (granterDid !== input.administratorDid) return settle({ result: 'granterNotHeld' })
 
-  const wanted: Named = {
-    issuer: granterDid,
-    recipient: record.agentDid,
-    chatDid,
-    ownerPersonaDid: record.ownerPersonaDid,
-    mediatorDid,
-    vtaDid: record.vtaDid,
-  }
+  const age = keptDocument ? now - instant(keptDocument.issuedAt) : NaN
   let document =
     keptDocument &&
-    names(keptDocument, wanted) &&
-    now - instant(keptDocument.issuedAt) < INTRODUCTION_SIGNED_AGAIN_AFTER_MS
+    sameChat &&
+    keptDocument.issuer === granterDid &&
+    keptDocument.recipient === record.id &&
+    keptDocument.payload.ownerPersonaDid === record.ownerPersonaDid &&
+    keptDocument.payload.vtaDid === record.vtaDid &&
+    age > -AHEAD_ALLOWED_MS &&
+    age < INTRODUCTION_SIGNED_AGAIN_AFTER_MS
       ? keptDocument
       : undefined
   if (!document) {
-    // A signature is made only for an agent still connected at this moment: the lookups above took their time, and
-    // what was true when this try began is not relied on.
-    const current = (await deps.store.get(agentId)) as Introduced | undefined
-    if (!current) return { result: 'noRecord' }
+    // No two signatures for one agent within the floor, whatever changed; a last signature dated less than the floor
+    // ahead of the clock counts as inside it too. So two documents for one agent are always dated well apart, and an
+    // agent that applied the earlier one takes the later as newer.
+    const sinceSigned = now - instant(kept?.signedAt)
+    if (Math.abs(sinceSigned) < INTRODUCTION_SIGNED_AGAIN_FLOOR_MS) return settle({ result: 'signedRecently' })
+    const mediatorDid = await input.mediatorDid().catch(() => undefined)
+    if (!mediatorDid) return settle({ result: 'noMediator' })
     const signingAt = clock()
-    if (!connectedNow(current, signingAt)) return notConnected(current)
-    if (current.agentDid !== wanted.recipient || current.chatDid !== chatDid) return { result: 'notConnected' }
+    const current = (await deps.store.get(agentId)) as Introduced | undefined
+    if (!stillDue(current, signingAt)) return noLongerDue(current)
+    let signed: SignedIntroduction
     try {
-      document = await signIntroduction(
+      signed = await signIntroduction(
         deps.agent,
         buildIntroduction({
           granterDid,
-          agentDid: wanted.recipient,
+          agentDid: current.id,
           chatDid,
-          ownerPersonaDid: wanted.ownerPersonaDid,
+          ownerPersonaDid: current.ownerPersonaDid,
           mediatorDid,
-          vtaDid: wanted.vtaDid,
+          vtaDid: current.vtaDid,
           now: new Date(signingAt),
         }),
         granterDid
       )
     } catch (error) {
-      if (error instanceof IntroductionGranterNotHeld) return settle({ result: 'granterNotHeld' })
-      throw error
+      return settle({ result: error instanceof IntroductionGranterNotHeld ? 'granterNotHeld' : 'signingFailed' })
     }
-    releaseWarn(`${INTRODUCTION_LOG_PREFIX} signed for ${didPrefix(record.agentDid)}`)
-    const signed = document
+    releaseWarn(`${INTRODUCTION_LOG_PREFIX} signed for ${didPrefix(record.id)}`)
     // Kept before it is sent: a try that stops half way sends this same document next time, and signs nothing more.
-    await keep((k) => ({
-      document: { ...signed },
-      firstAt: iso(signingAt),
-      ...(k?.lastOutcome ? { lastOutcome: k.lastOutcome } : {}),
-    }))
+    // Only on a record that is still the one it was signed for.
+    let keptIt = false
+    const after = (await keep((k, r) => {
+      keptIt = stillDue(r, clock())
+      return keptIt
+        ? {
+            document: { ...signed },
+            firstAt: iso(signingAt),
+            signedAt: iso(signingAt),
+            ...(k?.lastOutcome ? { lastOutcome: k.lastOutcome } : {}),
+          }
+        : k
+    })) as Introduced | undefined
+    if (!keptIt) return noLongerDue(after)
+    document = signed
   }
-  const sent = await deps.carrier.send(record, { id: document.id, type: document.type, body: { ...document } })
-  return settle({ ...sent, envelopeId: document.id })
+  // Read again, at the last moment: an agent revoked, removed, expired or moved to another key while this try was at
+  // work is not sent to.
+  const atSend = (await deps.store.get(agentId)) as Introduced | undefined
+  if (!stillDue(atSend, clock())) return noLongerDue(atSend)
+  const sent = await deps.carrier.send(atSend, { id: document.id, type: document.type, body: { ...document } })
+  return settle({ ...sent, envelopeId: document.id }, sent.result === 'sent' ? clock() : undefined)
 }

@@ -19,7 +19,9 @@ import type { AgentChatPlaintext, CarrierResult } from '../carrier'
 import type { ChatIdentityKms } from '../chatIdentity'
 import {
   INTRODUCTION_LOG_PREFIX,
+  INTRODUCTION_SENT_AGAIN_FLOOR_MS,
   INTRODUCTION_SIGNED_AGAIN_AFTER_MS,
+  INTRODUCTION_SIGNED_AGAIN_FLOOR_MS,
   introduce,
   readKeptIntroduction,
   type IntroduceDeps,
@@ -46,6 +48,8 @@ function setup(over: { record?: Partial<AgentConnection>; send?: () => Promise<C
   let signing: Uint8Array = granter.secret
   /** Every signature made, by the key that made it. */
   const signatures: string[] = []
+  /** What happens while a signature is being made, once: the store changing under it, or the signer failing. */
+  const whileSigning: { run?: () => Promise<void> } = {}
   const agent = {
     genericRecords: memoryGenericRecords(),
     config: { logger: { info: () => undefined, warn: () => undefined } },
@@ -60,6 +64,9 @@ function setup(over: { record?: Partial<AgentConnection>; send?: () => Promise<C
     dependencyManager: {
       resolve: () => ({
         sign: async ({ data }: { data: Uint8Array }) => {
+          const run = whileSigning.run
+          whileSigning.run = undefined
+          await run?.()
           signatures.push([...held].find(([, secret]) => secret === signing)?.[0] ?? 'unknown')
           return { signature: ed25519.sign(data, signing) }
         },
@@ -84,8 +91,14 @@ function setup(over: { record?: Partial<AgentConnection>; send?: () => Promise<C
     now: () => clock.now,
   }
   const asked = { granter: 0, mediator: 0 }
-  /** `null` is "none"; a member left out is the phone's own granter, or the owner's mediator. */
-  const input = (over: { granter?: string | null; mediator?: string | null } = {}) => ({
+  /**
+   * `null` is "none"; a member left out is this phone's administrator DID, as the entry's granter and as the DID the
+   * phone administers the VTA with, or the owner's mediator.
+   */
+  const input = (
+    over: { granter?: string | null; mediator?: string | null; administrator?: string | null } = {}
+  ): IntroduceInput => ({
+    administratorDid: over.administrator === null ? undefined : (over.administrator ?? granter.did),
     granterDid: async () => {
       asked.granter += 1
       return over.granter === null ? undefined : (over.granter ?? granter.did)
@@ -105,8 +118,9 @@ function setup(over: { record?: Partial<AgentConnection>; send?: () => Promise<C
     input,
     asked,
     signatures,
+    whileSigning,
     granter: granter.did,
-    /** Another DID this phone holds the key of: another administrator DID of its own. */
+    /** Another DID this phone holds the key of: a persona's, or another administrator DID of its own. */
     holdAnother: () => {
       const other = heldDid()
       held.set(other.did, other.secret)
@@ -114,6 +128,8 @@ function setup(over: { record?: Partial<AgentConnection>; send?: () => Promise<C
     },
     ready: () => store.put(record),
     go: (i: IntroduceInput = input()) => introduce(deps, record.id, i),
+    /** Time passes: past the floor between sends, or by as much as given. */
+    later: (ms = INTRODUCTION_SENT_AGAIN_FLOOR_MS) => void (clock.now += ms),
     /** What is kept on the agent's record. */
     state: async () => (await store.get(record.id))?.introduction as KeptIntroduction | undefined,
     docs: () => sent.map((x) => x.plaintext.body as unknown as SignedIntroduction),
@@ -192,13 +208,19 @@ describe("how the introduction is carried (the plugin's reading at 9cf334713)", 
   })
 })
 
+const HOUR = 60 * 60_000
+const DAY = 24 * HOUR
+const persistent = { grantType: 'persistent' as const, expiresAt: undefined }
+const NEWER_KEY = 'did:key:z6MkTheAgentsNewerKey'
+
 describe('signed once, for a connected agent only', () => {
-  it('sent again and again until the agent answers: the same bytes, and one signature in all', async () => {
+  it('sent again until the agent answers: the same bytes, and one signature in all', async () => {
     const t = setup()
     await t.ready()
     await t.go()
+    t.later()
     await t.go()
-    t.clock.now += 60 * 60_000
+    t.later(HOUR)
     await t.go()
     expect(t.sent).toHaveLength(3)
     expect(JSON.stringify(t.sent[1].plaintext)).toBe(JSON.stringify(t.sent[0].plaintext))
@@ -208,9 +230,48 @@ describe('signed once, for a connected agent only', () => {
     expect((await t.state())?.document).toEqual(t.sent[0].plaintext.body)
     const receiver = { did: t.record.agentDid, granter: t.granter, vtaDid: VTA, now: new Date(t.clock.now) }
     expect(await checkIntroduction(t.agent, t.sent[2].plaintext.body, receiver)).toMatchObject({ result: 'accept' })
+    // It is sent to the record as stored at that moment, which carries the chat identity.
+    expect(t.sent.map((x) => x.record.chatDid)).toEqual([CHAT_DID, CHAT_DID, CHAT_DID])
   })
 
-  const persistent = { grantType: 'persistent' as const, expiresAt: undefined }
+  it('not sent again within five minutes of a send the carrier took, and nothing is asked; CONTROL: at five, it is', async () => {
+    const t = setup()
+    await t.ready()
+    await t.go()
+    const asked = { ...t.asked }
+    t.later(INTRODUCTION_SENT_AGAIN_FLOOR_MS - 1)
+    expect(await t.go()).toEqual({ result: 'sentRecently' })
+    expect(t.sent).toHaveLength(1)
+    expect(t.asked).toEqual(asked)
+    expect(INTRODUCTION_SENT_AGAIN_FLOOR_MS).toBe(5 * 60_000)
+    t.later(1)
+    expect(await t.go()).toMatchObject({ result: 'sent' })
+    expect(t.sent).toHaveLength(2)
+  })
+
+  it('CONTROL: a send the carrier did not take is tried again at once', async () => {
+    let take = false
+    const t = setup({
+      send: async () =>
+        take ? { result: 'sent', id: 'x', settled: 'fenced' } : { result: 'unreachable', reason: 'noMediator' },
+    })
+    await t.ready()
+    expect(await t.go()).toMatchObject({ result: 'unreachable' })
+    take = true
+    expect(await t.go()).toMatchObject({ result: 'sent' })
+    expect(t.sent).toHaveLength(2)
+    expect(t.signatures).toHaveLength(1)
+  })
+
+  it('three tries at once: one signature and one send', async () => {
+    const t = setup()
+    await t.ready()
+    const results = await Promise.all([t.go(), t.go(), t.go()])
+    expect(results.map((r) => r.result).sort()).toEqual(['sent', 'sentRecently', 'sentRecently'])
+    expect(t.signatures).toHaveLength(1)
+    expect(t.sent).toHaveLength(1)
+  })
+
   it.each([
     ['pairing', { state: 'pairing' as const }],
     ['a pairing still waited on', { state: 'notFinished' as const, pairingInFlight: { phase: 'awaitingEnrolment' } }],
@@ -242,57 +303,6 @@ describe('signed once, for a connected agent only', () => {
     expect(t.signatures).toEqual([t.granter])
   })
 
-  it('checked again at the moment of signing: an agent revoked while the VTA was asked is not signed for', async () => {
-    const t = setup()
-    await t.ready()
-    const input = t.input()
-    const whileAsked = {
-      ...input,
-      granterDid: async () => {
-        await t.store.update(t.record.id, (r) => ({ ...r, state: 'revoking' }))
-        return input.granterDid()
-      },
-    }
-    expect(await t.go(whileAsked)).toEqual({ result: 'notConnected' })
-    expect(t.signatures).toEqual([])
-    expect(t.sent).toHaveLength(0)
-  })
-
-  it('the same for an agent whose time ran out while the VTA was asked', async () => {
-    const t = setup()
-    await t.ready()
-    const input = t.input()
-    const whileAsked = {
-      ...input,
-      mediatorDid: async () => {
-        t.clock.now = Date.parse(t.record.expiresAt as string)
-        return input.mediatorDid()
-      },
-    }
-    expect(await t.go(whileAsked)).toEqual({ result: 'notConnected' })
-    expect(t.signatures).toEqual([])
-    expect(t.sent).toHaveLength(0)
-  })
-
-  it('nor for a key the agent no longer uses: its key changed while the VTA was asked, so this try signs nothing', async () => {
-    const t = setup()
-    await t.ready()
-    const input = t.input()
-    const whileAsked = {
-      ...input,
-      granterDid: async () => {
-        await t.store.update(t.record.id, (r) => ({ ...r, agentDid: 'did:key:z6MkTheAgentsNewerKey' }))
-        return input.granterDid()
-      },
-    }
-    expect(await t.go(whileAsked)).toEqual({ result: 'notConnected' })
-    expect(t.signatures).toEqual([])
-    expect(t.sent).toHaveLength(0)
-    // The next try reads the record afresh and introduces the key it has now.
-    expect(await t.go()).toMatchObject({ result: 'sent' })
-    expect(t.docs()[0].recipient).toBe('did:key:z6MkTheAgentsNewerKey')
-  })
-
   it('only this document: a caller can pass no document and no type, and the signer refuses any other type', async () => {
     const t = setup()
     await t.ready()
@@ -315,8 +325,221 @@ describe('signed once, for a connected agent only', () => {
   })
 })
 
-describe('a new signature only when what the document names has changed, or it nears the age an agent refuses', () => {
-  const persistent = { grantType: 'persistent' as const, expiresAt: undefined }
+describe('only under the key the pairing confirmed: an agent whose key changed waits for the owner', () => {
+  it.each([
+    ['the reconcile recorded a key it did not witness', { agentDid: NEWER_KEY, keyChanged: true }],
+    ['its current key is not its first, with no mark', { agentDid: NEWER_KEY }],
+    ['it is marked, though the keys read the same', { keyChanged: true }],
+  ])(
+    '%s, after it was introduced: nothing more is signed, and the kept document is not sent',
+    async (_what, change) => {
+      const t = setup({ record: persistent })
+      await t.ready()
+      await t.go()
+      const kept = (await t.state())?.document
+      await t.store.update(t.record.id, (r) => ({ ...r, ...change }))
+      for (const wait of [HOUR, DAY, 7 * DAY]) {
+        t.later(wait)
+        expect(await t.go()).toEqual({ result: 'keyChanged' })
+      }
+      expect(t.signatures).toHaveLength(1)
+      expect(t.sent).toHaveLength(1)
+      // What was kept is as it was: nothing is addressed to the newer key.
+      expect((await t.state())?.document).toEqual(kept)
+      expect(JSON.stringify(await t.state())).not.toContain(NEWER_KEY)
+      expect(lines().filter((l) => l.endsWith(': keyChanged'))).toHaveLength(1)
+    }
+  )
+
+  it('never introduced before, and its key has changed: no first signature either', async () => {
+    const t = setup({ record: { ...persistent, agentDid: NEWER_KEY, keyChanged: true } })
+    await t.ready()
+    expect(await t.go()).toEqual({ result: 'keyChanged' })
+    expect(t.signatures).toEqual([])
+    expect(t.sent).toHaveLength(0)
+    expect(t.asked).toEqual({ granter: 0, mediator: 0 })
+  })
+
+  it('its key changes while the VTA is asked: this try signs nothing and sends nothing', async () => {
+    const t = setup()
+    await t.ready()
+    const input = t.input()
+    const whileAsked = {
+      ...input,
+      granterDid: async () => {
+        await t.store.update(t.record.id, (r) => ({ ...r, agentDid: NEWER_KEY, keyChanged: true }))
+        return input.granterDid()
+      },
+    }
+    expect(await t.go(whileAsked)).toEqual({ result: 'keyChanged' })
+    expect(t.signatures).toEqual([])
+    expect(t.sent).toHaveLength(0)
+    expect(await t.go()).toEqual({ result: 'keyChanged' })
+  })
+
+  it('CONTROL: the same agent under its first key is introduced', async () => {
+    const t = setup({ record: { ...persistent, keyChanged: false } })
+    await t.ready()
+    expect(await t.go()).toMatchObject({ result: 'sent' })
+    expect(t.docs()[0].recipient).toBe(t.record.id)
+  })
+})
+
+describe('read again at the last moment: what changed while a try was at work', () => {
+  /** With a document already kept: the change lands while the granter is being looked up. */
+  const duringTheLookup = async (change: (t: ReturnType<typeof setup>) => Promise<unknown>) => {
+    const t = setup()
+    await t.ready()
+    await t.go()
+    t.later()
+    const input = t.input()
+    const result = await t.go({
+      ...input,
+      granterDid: async () => {
+        await change(t)
+        return input.granterDid()
+      },
+    })
+    return { t, result }
+  }
+
+  it.each([
+    [
+      'revoked',
+      (t: ReturnType<typeof setup>) => t.store.update(t.record.id, (r) => ({ ...r, state: 'revoking' })),
+      'notConnected',
+    ],
+    ['removed', (t: ReturnType<typeof setup>) => t.store.remove(t.record.id), 'noRecord'],
+    [
+      'out of time',
+      async (t: ReturnType<typeof setup>) => void (t.clock.now = Date.parse(t.record.expiresAt as string)),
+      'notConnected',
+    ],
+  ])('the agent is %s while the VTA is asked: the kept document is not sent', async (_what, change, outcome) => {
+    const { t, result } = await duringTheLookup(change)
+    expect(result).toEqual({ result: outcome })
+    expect(t.sent).toHaveLength(1)
+    expect(t.signatures).toHaveLength(1)
+    // And a record that is still there keeps no document.
+    expect(await t.state()).toBeUndefined()
+  })
+
+  it('its chat identity changes while the VTA is asked: the document kept for the old one is not sent', async () => {
+    const { t, result } = await duringTheLookup((t) =>
+      t.store.update(t.record.id, (r) => ({ ...r, chatDid: 'did:key:z6MkAnotherChatIdentity0000000000000000000002' }))
+    )
+    expect(result).toEqual({ result: 'notConnected' })
+    expect(t.sent).toHaveLength(1)
+    expect(t.signatures).toHaveLength(1)
+  })
+
+  it('CONTROL: nothing changes while the VTA is asked: the kept document is sent', async () => {
+    const { t, result } = await duringTheLookup(async () => undefined)
+    expect(result).toMatchObject({ result: 'sent' })
+    expect(t.sent).toHaveLength(2)
+  })
+
+  it.each([
+    [
+      'revoked',
+      (t: ReturnType<typeof setup>) => t.store.update(t.record.id, (r) => ({ ...r, state: 'revoking' })),
+      'notConnected',
+    ],
+    ['removed', (t: ReturnType<typeof setup>) => t.store.remove(t.record.id), 'noRecord'],
+    [
+      'moved to another key',
+      (t: ReturnType<typeof setup>) =>
+        t.store.update(t.record.id, (r) => ({ ...r, agentDid: NEWER_KEY, keyChanged: true })),
+      'keyChanged',
+    ],
+  ])(
+    'the agent is %s while the signature is made: what was signed is not kept and not sent',
+    async (_what, change, outcome) => {
+      const t = setup()
+      await t.ready()
+      t.whileSigning.run = async () => void (await change(t))
+      expect(await t.go()).toEqual({ result: outcome })
+      expect(t.signatures).toHaveLength(1)
+      expect(t.sent).toHaveLength(0)
+      expect((await t.state())?.document).toBeUndefined()
+    }
+  )
+
+  it('the agent is revoked while the VTA is asked, with nothing kept yet: not signed for', async () => {
+    const t = setup()
+    await t.ready()
+    const input = t.input()
+    const whileAsked = {
+      ...input,
+      mediatorDid: async () => {
+        await t.store.update(t.record.id, (r) => ({ ...r, state: 'revoking' }))
+        return input.mediatorDid()
+      },
+    }
+    expect(await t.go(whileAsked)).toEqual({ result: 'notConnected' })
+    expect(t.signatures).toEqual([])
+    expect(t.sent).toHaveLength(0)
+  })
+
+  it('the same for an agent whose time ran out while the VTA was asked', async () => {
+    const t = setup()
+    await t.ready()
+    const input = t.input()
+    const whileAsked = {
+      ...input,
+      mediatorDid: async () => {
+        t.clock.now = Date.parse(t.record.expiresAt as string)
+        return input.mediatorDid()
+      },
+    }
+    expect(await t.go(whileAsked)).toEqual({ result: 'notConnected' })
+    expect(t.signatures).toEqual([])
+    expect(t.sent).toHaveLength(0)
+  })
+})
+
+describe("signed only as this phone's administrator DID", () => {
+  it('the entry was granted by another DID this phone holds (a persona): nothing is signed', async () => {
+    const t = setup()
+    await t.ready()
+    const persona = t.holdAnother()
+    expect(await t.go(t.input({ granter: persona }))).toEqual({ result: 'granterNotHeld' })
+    expect(t.signatures).toEqual([])
+    expect(t.sent).toHaveLength(0)
+    // CONTROL: that DID could sign: the phone holds its key. It is the rule that stops it, not a missing key.
+    expect(await t.go(t.input({ granter: persona, administrator: persona }))).toMatchObject({ result: 'sent' })
+    expect(t.signatures).toEqual([persona])
+  })
+
+  it.each([
+    ['this phone has no administrator DID for that VTA', { administrator: null }],
+    [
+      'the administrator DID is one this phone holds no key for',
+      { granter: 'did:key:z6MkNotHeldHere', administrator: 'did:key:z6MkNotHeldHere' },
+    ],
+  ])('%s: nothing is signed', async (_what, over) => {
+    const t = setup()
+    await t.ready()
+    expect(await t.go(t.input(over))).toEqual({ result: 'granterNotHeld' })
+    expect(t.signatures).toEqual([])
+    expect(t.sent).toHaveLength(0)
+  })
+
+  it('a signature that fails is kept by name and said once; the next try signs', async () => {
+    const t = setup()
+    await t.ready()
+    t.whileSigning.run = async () => {
+      throw new Error('the key service did not answer')
+    }
+    expect(await t.go()).toEqual({ result: 'signingFailed' })
+    expect(await t.state()).toMatchObject({ lastOutcome: 'signingFailed' })
+    expect(lines().map((l) => l.split(': ').pop())).toEqual(['signingFailed'])
+    expect(t.sent).toHaveLength(0)
+    expect(await t.go()).toMatchObject({ result: 'sent' })
+  })
+})
+
+describe('a new signature only when what the document names has changed or it has grown old, and never twice within an hour', () => {
   const NEW_CHAT = 'did:key:z6MkAnotherChatIdentity0000000000000000000002'
 
   it.each([
@@ -338,63 +561,112 @@ describe('a new signature only when what the document names has changed, or it n
         void (await t.store.update(t.record.id, (r) => ({ ...r, vtaDid: 'did:webvh:QmOther:vta.example.org' }))),
       (d: SignedIntroduction) => d.payload.vtaDid,
     ],
-    [
-      "the agent's key",
-      async (t: ReturnType<typeof setup>) =>
-        void (await t.store.update(t.record.id, (r) => ({ ...r, agentDid: 'did:key:z6MkTheAgentsNewerKey' }))),
-      (d: SignedIntroduction) => d.recipient,
-    ],
-  ])('%s changed: a new document with a new id, signed once more', async (_what, change, member) => {
-    const t = setup({ record: persistent })
-    await t.ready()
-    await t.go()
-    await change(t)
-    t.clock.now += 60_000
-    expect(await t.go()).toMatchObject({ result: 'sent' })
-    const [first, second] = t.docs()
-    expect(second.id).not.toBe(first.id)
-    expect(member(second)).not.toBe(member(first))
-    expect(t.signatures).toHaveLength(2)
-    // And then that one is the one kept and sent again.
-    await t.go()
-    expect(t.signatures).toHaveLength(2)
-    expect(t.docs()[2]).toEqual(second)
-  })
+  ])(
+    '%s changed: within the hour nothing is signed or sent; after it, a new document with a new id',
+    async (_what, change, member) => {
+      const t = setup({ record: persistent })
+      await t.ready()
+      await t.go()
+      await change(t)
+      t.later(INTRODUCTION_SIGNED_AGAIN_FLOOR_MS - 1)
+      expect(await t.go()).toEqual({ result: 'signedRecently' })
+      expect(t.signatures).toHaveLength(1)
+      expect(t.sent).toHaveLength(1)
+      expect(INTRODUCTION_SIGNED_AGAIN_FLOOR_MS).toBe(60 * 60_000)
+      t.later(1)
+      expect(await t.go()).toMatchObject({ result: 'sent' })
+      const [first, second] = t.docs()
+      expect(second.id).not.toBe(first.id)
+      expect(member(second)).not.toBe(member(first))
+      expect(Date.parse(second.issuedAt)).toBeGreaterThanOrEqual(Date.parse(first.issuedAt) + HOUR)
+      expect(t.signatures).toHaveLength(2)
+      // And then that one is the one kept and sent again.
+      t.later()
+      await t.go()
+      expect(t.signatures).toHaveLength(2)
+      expect(t.docs()[2]).toEqual(second)
+    }
+  )
 
-  it('the granter or the mediator changed: the same', async () => {
+  it("the administrator DID changed, and the entry's granter with it: the same", async () => {
     const t = setup({ record: persistent })
     await t.ready()
     await t.go()
     const another = t.holdAnother()
-    t.clock.now += 60_000
-    await t.go(t.input({ granter: another }))
-    t.clock.now += 60_000
-    await t.go(t.input({ granter: another, mediator: 'did:peer:2.another-mediator' }))
-    const docs = t.docs()
-    expect(docs.map((d) => d.issuer)).toEqual([t.granter, another, another])
-    expect(docs.map((d) => d.payload.mediatorDid)).toEqual([MEDIATOR, MEDIATOR, 'did:peer:2.another-mediator'])
-    expect(new Set(docs.map((d) => d.id)).size).toBe(3)
-    expect(t.signatures).toEqual([t.granter, another, another])
+    t.later(HOUR)
+    expect(await t.go(t.input({ granter: another, administrator: another }))).toMatchObject({ result: 'sent' })
+    expect(t.docs().map((d) => d.issuer)).toEqual([t.granter, another])
+    expect(t.signatures).toEqual([t.granter, another])
+  })
+
+  it('the mediator is read when a document is signed and not again: an answer that varies signs nothing more', async () => {
+    const t = setup({ record: persistent })
+    await t.ready()
+    for (let i = 0; i < 20; i++) {
+      await t.go(t.input({ mediator: i % 2 ? 'did:peer:2.another-mediator' : MEDIATOR }))
+      t.later(HOUR)
+    }
+    expect(t.sent).toHaveLength(20)
+    expect(t.signatures).toHaveLength(1)
+    expect(t.asked.mediator).toBe(1)
+    expect(new Set(t.docs().map((d) => d.payload.mediatorDid))).toEqual(new Set([MEDIATOR]))
+  })
+
+  it('a granter that reads differently from one try to the next never brings a second signer', async () => {
+    const t = setup({ record: persistent })
+    await t.ready()
+    const persona = t.holdAnother()
+    for (let i = 0; i < 20; i++) {
+      await t.go(t.input({ granter: i % 2 ? persona : t.granter }))
+      t.later(HOUR)
+    }
+    expect(t.signatures).toEqual([t.granter])
+    expect(t.sent).toHaveLength(10)
   })
 
   it('kept six days: signed afresh, so it is not refused as stale; CONTROL: a millisecond less, the same bytes', async () => {
     const t = setup({ record: persistent })
     await t.ready()
     await t.go()
-    t.clock.now = FIXTURE_NOW + INTRODUCTION_SIGNED_AGAIN_AFTER_MS - 1
-    await t.go()
-    expect(t.signatures).toHaveLength(1)
-    expect(t.docs()[1]).toEqual(t.docs()[0])
-    t.clock.now = FIXTURE_NOW + INTRODUCTION_SIGNED_AGAIN_AFTER_MS
+    // The limit itself, as a number: an agent refuses a document more than seven days old.
+    expect(INTRODUCTION_SIGNED_AGAIN_AFTER_MS).toBe(6 * DAY)
+    t.clock.now = FIXTURE_NOW + 6 * DAY
     await t.go()
     expect(t.signatures).toHaveLength(2)
-    const fresh = t.docs()[2]
+    // CONTROL: a millisecond short of six days, the kept document is sent as it is.
+    const c = setup({ record: persistent })
+    await c.ready()
+    await c.go()
+    c.clock.now = FIXTURE_NOW + 6 * DAY - 1
+    await c.go()
+    expect(c.signatures).toHaveLength(1)
+    expect(c.docs()[1]).toEqual(c.docs()[0])
+    const fresh = t.docs()[1]
     expect(fresh.id).not.toBe(t.docs()[0].id)
     const receiver = { did: t.record.agentDid, granter: t.granter, vtaDid: VTA, now: new Date(t.clock.now) }
     expect(await checkIntroduction(t.agent, fresh, receiver)).toMatchObject({ result: 'accept' })
-    // The old one would be refused a day later; the limit is the agent's seven days.
-    const aDayOn = { ...receiver, now: new Date(FIXTURE_NOW + 7 * 24 * 60 * 60_000 + 1000) }
-    expect(await checkIntroduction(t.agent, t.docs()[0], aDayOn)).toMatchObject({ reason: 'stale' })
+    // The old one is still accepted on its last day, and refused once seven days have passed.
+    expect(await checkIntroduction(t.agent, t.docs()[0], receiver)).toMatchObject({ result: 'accept' })
+    const pastSeven = { ...receiver, now: new Date(FIXTURE_NOW + 7 * DAY + 1000) }
+    expect(await checkIntroduction(t.agent, t.docs()[0], pastSeven)).toMatchObject({ reason: 'stale' })
+  })
+
+  it('a kept document dated ahead of the clock is not sent; a new one is signed once the hour allows', async () => {
+    const t = setup({ record: persistent })
+    await t.ready()
+    await t.go()
+    // The clock was ahead when it was signed, and has been put right: the document is dated a day ahead.
+    t.clock.now = FIXTURE_NOW - DAY
+    expect(await t.go()).toMatchObject({ result: 'sent' })
+    expect(t.signatures).toHaveLength(2)
+    expect(Date.parse(t.docs()[1].issuedAt)).toBe(FIXTURE_NOW - DAY)
+    // CONTROL: one dated five minutes ahead or less is sent as it is.
+    const c = setup({ record: persistent })
+    await c.ready()
+    await c.go()
+    c.clock.now = FIXTURE_NOW - 5 * 60_000 + 1000
+    expect(await c.go()).toMatchObject({ result: 'sent' })
+    expect(c.signatures).toHaveLength(1)
   })
 
   it.each([
@@ -402,6 +674,7 @@ describe('a new signature only when what the document names has changed, or it n
     ['another type', { type: 'keyring/agent/vdc-grant/1.0' }],
     ['no proof', 'noProof'],
     ['a member emptied', 'emptied'],
+    ['addressed to another key', 'readdressed'],
   ])('a kept document that is %s is not sent: a new one is made', async (_what, spoil) => {
     const t = setup({ record: persistent })
     await t.ready()
@@ -414,22 +687,20 @@ describe('a new signature only when what the document names has changed, or it n
         ? noProof
         : spoil === 'emptied'
           ? { ...good, payload: { ...good.payload, vtaDid: '' } }
-          : spoil
-    expect(readKeptIntroduction(spoiled)).toBeUndefined()
+          : spoil === 'readdressed'
+            ? { ...good, recipient: NEWER_KEY }
+            : spoil
+    // One addressed elsewhere reads as a document; it is the record it is kept on that it does not stand for.
+    expect(readKeptIntroduction(spoiled) === undefined).toBe(spoil !== 'readdressed')
     await t.store.update(t.record.id, (r) => ({
       ...r,
       introduction: { ...r.introduction, document: spoiled as never },
     }))
+    t.later(HOUR)
     await t.go()
     expect(t.signatures).toHaveLength(2)
-    expect(
-      await checkIntroduction(t.agent, t.docs()[1], {
-        did: t.record.agentDid,
-        granter: t.granter,
-        vtaDid: VTA,
-        now: new Date(FIXTURE_NOW),
-      })
-    ).toMatchObject({ result: 'accept' })
+    const receiver = { did: t.record.agentDid, granter: t.granter, vtaDid: VTA, now: new Date(t.clock.now) }
+    expect(await checkIntroduction(t.agent, t.docs()[1], receiver)).toMatchObject({ result: 'accept' })
   })
 })
 
@@ -454,6 +725,7 @@ describe('what is kept is on the record, and goes when the connection does', () 
       await t.go()
       expect((await t.state())?.document).toBeDefined()
       await t.store.update(t.record.id, (r) => ({ ...r, state }))
+      t.later()
       expect(await t.go()).toEqual({ result: 'notConnected' })
       expect(await t.state()).toBeUndefined()
       expect(t.sent).toHaveLength(1)
@@ -501,7 +773,7 @@ describe('when the agent has it', () => {
     expect(t.signatures).toHaveLength(1)
     // Once known, it is not worked out or written again: a later try leaves the record as it is.
     const asKnown = await t.store.get(t.record.id)
-    t.clock.now += 60 * 60_000
+    t.later(HOUR)
     expect(await t.go()).toEqual({ result: 'answered' })
     expect(await t.store.get(t.record.id)).toEqual(asKnown)
   })
@@ -511,24 +783,32 @@ describe('when the agent has it', () => {
     await t.ready()
     await t.heardAt(FIXTURE_NOW - 60_000)
     expect(await t.go()).toMatchObject({ result: 'sent' })
+    t.later()
     expect(await t.go()).toMatchObject({ result: 'sent' })
     expect(t.sent).toHaveLength(2)
   })
 
-  it('another chat identity is another introduction: the old answer does not count for it', async () => {
-    const t = setup()
+  it('another chat identity is another introduction: an answer to the old one does not count for it, then or later', async () => {
+    const t = setup({ record: persistent })
     await t.ready()
     await t.go()
     await t.heardAt(FIXTURE_NOW + 1_000)
+    t.later()
     expect(await t.go()).toEqual({ result: 'answered' })
     await t.store.update(t.record.id, (r) => ({
       ...r,
       chatDid: 'did:key:z6MkAnotherChatIdentity0000000000000000000002',
     }))
-    t.clock.now += 60_000
+    t.later(HOUR)
     expect(await t.go()).toMatchObject({ result: 'sent' })
     expect(t.docs()[1].payload.chatDid).toBe('did:key:z6MkAnotherChatIdentity0000000000000000000002')
     expect((await t.state())?.answeredAt).toBeUndefined()
+    // The new document's own first send is what an answer is measured from.
+    t.later()
+    expect(await t.go()).toMatchObject({ result: 'sent' })
+    await t.heardAt(t.clock.now)
+    t.later()
+    expect(await t.go()).toEqual({ result: 'answered' })
   })
 
   it('a try the carrier did not take is kept by name, and tried again as the same document', async () => {
@@ -549,7 +829,7 @@ describe('when nothing is sent, it is for a reason kept by name', () => {
     ['the entry names no granter', async (t: ReturnType<typeof setup>) => t.ready(), null, undefined, 'noGranter'],
     ['no mediator is known', async (t: ReturnType<typeof setup>) => t.ready(), undefined, null, 'noMediator'],
     [
-      'the granter is a DID this phone holds no key for',
+      "the granter is not this phone's administrator DID",
       async (t: ReturnType<typeof setup>) => t.ready(),
       heldDid().did,
       undefined,
@@ -596,8 +876,11 @@ describe('what is said: one line per signature, one per change of outcome, by na
     const t = setup({ record: { grantType: 'persistent', expiresAt: undefined } })
     await t.ready()
     await t.go()
+    t.later()
     await t.go()
+    t.later()
     await t.go()
+    expect(t.sent).toHaveLength(3)
     expect(signedLines()).toEqual([`${INTRODUCTION_LOG_PREFIX} signed for ${t.record.agentDid.slice(0, 24)}…`])
     t.clock.now += INTRODUCTION_SIGNED_AGAIN_AFTER_MS
     await t.go()

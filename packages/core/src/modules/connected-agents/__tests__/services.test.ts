@@ -1304,7 +1304,7 @@ describe('the introduction is asked for wherever an agent can have become connec
   }
   const asked = (t: ReturnType<typeof setup>) => t.sendIntroduction.mock.calls.map(([id]) => id).sort()
 
-  it('when the control is bound: every record is handed to the sender, with two lookups and nothing else', async () => {
+  it('when the control is bound: every record is handed to the sender, with the administrator DID, two lookups and nothing else', async () => {
     const t = setup()
     await t.store.put(agentRecord({ id: A }))
     // One no longer connected too: the sender signs and sends nothing for it, and drops the document it kept.
@@ -1312,8 +1312,10 @@ describe('the introduction is asked for wherever an agent can have become connec
     await t.bind()
     expect(asked(t)).toEqual([A, B])
     for (const [, input] of t.sendIntroduction.mock.calls) {
-      // No document and no type can be passed: the sender builds the one document it signs.
-      expect(Object.keys(input).sort()).toEqual(['granterDid', 'mediatorDid'])
+      // No document and no type can be passed: the sender builds the one document it signs. The administrator DID
+      // is the one this phone signs its grants as, from the VTA session.
+      expect(Object.keys(input).sort()).toEqual(['administratorDid', 'granterDid', 'mediatorDid'])
+      expect(input.administratorDid).toBe(ADMIN)
       expect(typeof input.granterDid).toBe('function')
       expect(typeof input.mediatorDid).toBe('function')
     }
