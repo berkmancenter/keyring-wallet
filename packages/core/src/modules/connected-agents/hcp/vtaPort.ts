@@ -17,6 +17,11 @@ export const HCP_TASK_TIMEOUT_MS = 30000
 
 export interface HcpVtaPort {
   task(type: string, payload: Record<string, unknown>): Promise<unknown>
+  /**
+   * The Trust Task types the VTA lists in its discovery answer (`VtaClient.supportedTypes`, which asks discovery down
+   * its own version ladder); undefined when it could not be asked or listed nothing. Absent on a port that cannot ask.
+   */
+  supportedTypes?(): Promise<string[] | undefined>
 }
 
 /**
@@ -41,6 +46,10 @@ export function hcpVtaPort(agent: Agent, vtaDid: string, session: Pick<VtaSessio
       return session.withAgentSession(agent, vtaDid, (client) =>
         client.task(type, payload, HCP_TASK_TIMEOUT_MS, {}, undefined, { waitForConsent: false })
       )
+    },
+    supportedTypes: async () => {
+      if (!isHcpEnabled()) throw new HcpOffError()
+      return session.withAgentSession(agent, vtaDid, (client) => client.supportedTypes())
     },
   }
 }

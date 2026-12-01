@@ -3,6 +3,7 @@ import type { Agent } from '@credo-ts/core'
 import { memoryGenericRecords } from '../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
 import { AgentActions, allowedBesideMemories, heldContexts } from '../actions'
 import type { AccessEntry, AgentAccessPort } from '../carriage'
+import { MEMORY_DELETE_TASK, MEMORY_LIST_TASK } from '../memories'
 import { NOT_FINISHED_AFTER_MS, TEMPORARY_GRANT_MS } from '../pairing'
 import { AgentConnectionStore } from '../store'
 import { agentRecord, FIXTURE_NOW, vtaListedExpiry } from '../testing/fixtures'
@@ -313,6 +314,166 @@ describe('Change memories (§3.15 item 4)', () => {
       expect(await t.actions.widen(withOne.id, OTHER)).toEqual({ ok: true })
       expect(t.vta.writes).toEqual([{ subject: withOne.agentDid, act: { from: [OWN, EDU], to: [OWN, EDU, OTHER] } }])
       expect(await t.connections.get(withOne.id)).toMatchObject({ capabilities: ['memory-read'] })
+    })
+
+    describe("its own context, once its last memory is gone (Alberto's third follow-up)", () => {
+      /** The owner's VTA's memories: items by context and key, two to a page, and every call in order. */
+      const memoryStore = () => {
+        const items = new Map<string, Map<string, { deleted?: true }>>()
+        const calls: { type: string; payload: Record<string, unknown> }[] = []
+        const fails = { list: false, delete: false }
+        const task = async (type: string, payload: Record<string, unknown>): Promise<unknown> => {
+          calls.push({ type, payload })
+          const contextId = payload.contextId as string
+          const held = items.get(contextId) ?? new Map<string, { deleted?: true }>()
+          if (type === MEMORY_LIST_TASK) {
+            if (fails.list) throw new Error('unreachable')
+            expect(payload.includeValues).toBe(false)
+            const all = [...held.entries()].map(([key, v]) => ({ contextId, key, ...v }))
+            const start = payload.cursor ? Number(payload.cursor) : 0
+            const next = start + 2 < all.length ? String(start + 2) : undefined
+            return { items: all.slice(start, start + 2), ...(next ? { nextCursor: next } : {}) }
+          }
+          if (type === MEMORY_DELETE_TASK) {
+            if (fails.delete) throw new Error('refused')
+            const key = payload.key as string
+            const existed = !!held.get(key) && !held.get(key)?.deleted
+            held.set(key, { deleted: true })
+            items.set(contextId, held)
+            return { existed }
+          }
+          throw new Error(`unexpected task ${type}`)
+        }
+        const fill = (contextId: string, keys: string[]) =>
+          items.set(contextId, new Map(keys.map((k) => [k, {}] as [string, { deleted?: true }])))
+        const live = (contextId: string) =>
+          [...(items.get(contextId) ?? new Map<string, { deleted?: true }>()).entries()]
+            .filter(([, v]) => !v.deleted)
+            .map(([k]) => k)
+        const deletes = () => calls.filter((c) => c.type === MEMORY_DELETE_TASK)
+        return { task, fill, live, calls, deletes, fails }
+      }
+
+      /** An agent connected with no memory that was given one and wrote into its own context while it had it. */
+      const given = async (capabilities: string[] | null = ['memory-read'], withPort = true) => {
+        const t = await withEntry(capabilities ?? undefined)
+        const memory = memoryStore()
+        const actions = new AgentActions({ ...t.ports, ...(withPort ? { memoryTask: memory.task } : {}) })
+        await actions.widen(noMemory.id, OTHER)
+        memory.fill(OWN, ['a', 'b', 'c'])
+        memory.fill(OTHER, ['kept'])
+        memory.calls.length = 0
+        return { ...t, actions, memory }
+      }
+
+      it('taking its last memory away clears its own context, listed in full before any delete', async () => {
+        const t = await given()
+        expect(await t.actions.narrow(noMemory.id, OTHER)).toEqual({ ok: true })
+        expect(t.memory.live(OWN)).toEqual([])
+        // Two pages listed first, then one delete per item: no delete moves the listing's cursor.
+        expect(t.memory.calls.map((c) => c.type)).toEqual([
+          MEMORY_LIST_TASK,
+          MEMORY_LIST_TASK,
+          MEMORY_DELETE_TASK,
+          MEMORY_DELETE_TASK,
+          MEMORY_DELETE_TASK,
+        ])
+        // Only the agent's own context: the memory it no longer holds keeps what is in it.
+        expect(t.memory.deletes().every((c) => c.payload.contextId === OWN)).toBe(true)
+        expect(t.memory.live(OTHER)).toEqual(['kept'])
+        expect((await t.connections.get(noMemory.id))?.clearOwnContext).toBeUndefined()
+      })
+
+      it('an item already deleted (a tombstone) is not deleted again', async () => {
+        const t = await given()
+        await t.actions.clearOwnContext(noMemory.id)
+        t.memory.fill(OWN, ['a'])
+        await t.memory.task(MEMORY_DELETE_TASK, { contextId: OWN, key: 'a' })
+        t.memory.calls.length = 0
+        await t.actions.narrow(noMemory.id, OTHER)
+        expect(t.memory.deletes()).toEqual([])
+      })
+
+      it('CONTROL: with two memories, taking one away clears nothing and leaves no flag', async () => {
+        const t = await given()
+        await t.actions.widen(noMemory.id, EDU)
+        expect(await t.actions.narrow(noMemory.id, OTHER)).toEqual({ ok: true })
+        expect(t.memory.deletes()).toEqual([])
+        expect(t.memory.live(OWN)).toEqual(['a', 'b', 'c'])
+        expect((await t.connections.get(noMemory.id))?.clearOwnContext).toBeUndefined()
+      })
+
+      it('never while the VTA lists memory-write: a take-back left in part keeps it due, and the reconcile ends both', async () => {
+        const t = await given()
+        t.vta.mode = 'half'
+        expect(await t.actions.narrow(noMemory.id, OTHER)).toEqual({ ok: false, code: 'capabilitiesNotApplied' })
+        expect(t.memory.calls).toEqual([])
+        expect(await t.connections.get(noMemory.id)).toMatchObject({ clearOwnContext: true })
+        t.vta.mode = 'ok'
+        expect(await t.actions.finishTakeBacks()).toEqual([noMemory.id])
+        expect(t.vta.entries.get(noMemory.agentDid)?.entry.capabilityScope).toEqual({
+          stated: 'listed',
+          capabilities: ['memory-read'],
+        })
+        expect(t.memory.live(OWN)).toEqual([])
+        expect((await t.connections.get(noMemory.id))?.clearOwnContext).toBeUndefined()
+        t.memory.calls.length = 0
+        expect(await t.actions.finishTakeBacks()).toEqual([])
+        expect(t.memory.calls).toEqual([])
+      })
+
+      it.each([
+        ['a listing that fails', 'list' as const],
+        ['a delete that fails', 'delete' as const],
+      ])(
+        "%s keeps the flag, the owner's answer is unchanged, and the reconcile finishes it",
+        async (_what, failing) => {
+          const t = await given()
+          t.memory.fails[failing] = true
+          expect(await t.actions.narrow(noMemory.id, OTHER)).toEqual({ ok: true })
+          expect(t.memory.live(OWN)).toEqual(['a', 'b', 'c'])
+          expect(await t.connections.get(noMemory.id)).toMatchObject({ memoryContexts: [], clearOwnContext: true })
+          t.memory.fails[failing] = false
+          expect(await t.actions.finishTakeBacks()).toEqual([noMemory.id])
+          expect(t.memory.live(OWN)).toEqual([])
+          expect((await t.connections.get(noMemory.id))?.clearOwnContext).toBeUndefined()
+        }
+      )
+
+      it('CONTROL: an entry that does not state its capabilities is not cleared', async () => {
+        const t = await given(null)
+        expect(await t.actions.narrow(noMemory.id, OTHER)).toEqual({ ok: true })
+        expect(t.memory.calls).toEqual([])
+        expect(await t.actions.clearOwnContext(noMemory.id)).toBe('notYet')
+        expect(t.memory.live(OWN)).toEqual(['a', 'b', 'c'])
+      })
+
+      it('an entry past its own expiry is cleared even while it lists memory-write', async () => {
+        const t = await given()
+        t.vta.mode = 'half'
+        await t.actions.narrow(noMemory.id, OTHER)
+        t.vta.mode = 'ok'
+        t.clock.now = Date.parse(noMemory.expiresAt as string) + 1000
+        expect(await t.actions.clearOwnContext(noMemory.id)).toBe('cleared')
+        expect(t.memory.live(OWN)).toEqual([])
+      })
+
+      it('a memory given back before the clear drops the flag and clears nothing', async () => {
+        const t = await given()
+        t.memory.fails.list = true
+        await t.actions.narrow(noMemory.id, OTHER)
+        t.memory.fails.list = false
+        await t.actions.widen(noMemory.id, EDU)
+        expect(t.memory.deletes()).toEqual([])
+        expect((await t.connections.get(noMemory.id))?.clearOwnContext).toBeUndefined()
+        expect(t.memory.live(OWN)).toEqual(['a', 'b', 'c'])
+      })
+
+      it('CONTROL: without the memory port the change is still ok, and the clear stays due', async () => {
+        const t = await given(['memory-read'], false)
+        expect(await t.actions.narrow(noMemory.id, OTHER)).toEqual({ ok: true })
+        expect(await t.connections.get(noMemory.id)).toMatchObject({ clearOwnContext: true })
+      })
     })
 
     // Any agent left with no memory loses memory-write, one connected with a memory included, when its entry keeps
