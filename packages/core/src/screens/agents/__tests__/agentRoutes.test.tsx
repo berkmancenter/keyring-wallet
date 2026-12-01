@@ -163,7 +163,12 @@ beforeEach(() => {
   mockChatService = undefined
   agentActions = actions()
   const agents = [agentView()]
-  mockHooks.useAgentConnections = jest.fn(() => ({ agents, loading: false, refresh: jest.fn(async () => undefined) }))
+  mockHooks.useAgentConnections = jest.fn(() => ({
+    agents,
+    loading: false,
+    read: true,
+    refresh: jest.fn(async () => undefined),
+  }))
   mockHooks.useAgentConnection = jest.fn((agentId: string) => ({
     agent: agents.find((a) => a.id === agentId),
     loading: false,
@@ -218,6 +223,23 @@ describe('AiAgentsScreen', () => {
     })
     fireEvent.press(view.getByTestId(id('AgentListConnect')))
     expect(nav.navigate).toHaveBeenCalledWith(Screens.ConnectAgent)
+  })
+
+  // #1271's review: the agents could not be read (the first listing threw), so the screen draws no list and never
+  // "No agents connected yet.", as before the line existed.
+  it('a list that could not be read is never told as empty', () => {
+    mockHooks.useAgentConnections = jest.fn(() => ({ agents: [], loading: false, read: false, refresh: jest.fn() }))
+    const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+    expect(view.getByTestId(id('AgentList'))).toBeTruthy()
+    expect(view.queryByTestId(id('AgentListNone'))).toBeNull()
+    expect(view.getByTestId(id('AgentListConnect'))).toBeTruthy()
+  })
+
+  it('// control: a list read and empty says "No agents connected yet."', () => {
+    mockHooks.useAgentConnections = jest.fn(() => ({ agents: [], loading: false, read: true, refresh: jest.fn() }))
+    const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+    expect(view.getByTestId(id('AgentListNone'))).toBeTruthy()
+    expect(view.getByText('ConnectedAgents.NoAgentsYet')).toBeTruthy()
   })
 
   it('shows the loading state while the first listing is read', () => {
