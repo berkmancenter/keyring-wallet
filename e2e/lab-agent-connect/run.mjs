@@ -12,19 +12,24 @@
  * The settings are in lab.config.json; the environment overrides only LAB_HOME, LAB_VTA_BIN, LAB_MEDIATOR_SRC,
  * LAB_VTA_PUBLIC_URL, LAB_MEDIATOR_PUBLIC_URL, LAB_AVD, LAB_PLUGIN_SRC, LAB_APK, LAB_APP_ID, LAB_APP_COMMIT,
  * LAB_COMPANION_DIR, LAB_RUN_INITIALS, LAB_COMMUNITY, LAB_STACK_DIR, GATE_HOME, LAB_BUSY_FILE, LAB_KEEP and DRY
- * (lib/config.mjs). A stop (INT, TERM, HUP) stops the running command, runs the down steps, then releases the lock
+ * (lib/config.mjs).
+ *
+ * LAB_HCP=1 runs the HCP phase instead (lib/hcp.mjs; README, "The HCP phase"): 7.27's demo script on the same emulator,
+ * against its own stack (openvti-starter's hcp:demo) and the agent's Rust CLI, with lab.config.json's `hcp` pins. It
+ * also reads LAB_HCP_STARTER, LAB_HCP_CLI_BIN and DOCKER_HOST. Without it, nothing of the HCP phase runs or prints. A stop (INT, TERM, HUP) stops the running command, runs the down steps, then releases the lock
  * (lib/sequence.mjs). Exit 0 when every step that ran passed; 1 when one failed or a check refused; 2 on a usage
  * error; 128 + the signal's number after a stop.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, appendFileSync, writeFileSync } from "node:fs";
+import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, readSync, appendFileSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { configProblems, resolveSettings } from "./lib/config.mjs";
 import { emulatorProblems, farmProblems, publicUrlProblems } from "./lib/guards.mjs";
+import { HCP_DRY_CONTEXT, apkPackageProblems, appIdProblems, hcpConfigProblems, hcpPinProblems, hcpPlan, resolveHcp } from "./lib/hcp.mjs";
 import { pairSteps, walkSteps } from "./lib/leg.mjs";
 import { effects } from "./lib/legRun.mjs";
 import { lockProblems, releaseRunLock, takeRunLock } from "./lib/lock.mjs";
@@ -49,12 +54,14 @@ if (!["run", "down"].includes(command) || args.length > 1) {
 }
 
 const config = JSON.parse(readFileSync(join(here, "lab.config.json"), "utf8"));
-const problems = configProblems(config);
+const hcpOn = process.env.LAB_HCP === "1";
+const problems = [...configProblems(config), ...(hcpOn ? hcpConfigProblems(config) : [])];
 if (problems.length) {
   for (const p of problems) console.error(`[lab] config: ${p}`);
   process.exit(1);
 }
 const s = resolveSettings(config, process.env, homedir());
+const h = hcpOn ? resolveHcp(config, process.env, homedir(), s.labHome) : null;
 
 // The Android SDK's own tools, first on PATH for every check and step: `adb` from its platform-tools, as the emulator
 // comes from its emulator/ (a Homebrew adb of another architecture may be on PATH and cannot run).
@@ -67,7 +74,19 @@ process.env.PATH = [join(sdk, "platform-tools"), process.env.PATH].filter(Boolea
 /** The leg's own steps: the pairing, the P1 hook (off until LAB_COMMUNITY is set), the walk and its run companion. */
 const leg = [...pairSteps(s, repo), ...p1Steps(s, repo), ...walkSteps(s, repo)];
 
-const plan = planRun(s, repo, leg);
+const plan = h ? hcpPlan(s, h, repo) : planRun(s, repo, leg);
+const dryContext = h ? { ...DRY_CONTEXT, ...HCP_DRY_CONTEXT } : DRY_CONTEXT;
+/** What a run refuses before anything starts, for `steps` built against `ctx` (the guards check and DRY's print). */
+const refusalsFor = (steps, ctx) =>
+  h
+    ? [...emulatorProblems(s.emulator, process.env), ...appIdProblems(h.appId), ...lockProblems(s.lock), ...farmProblems(commandsOf(steps, ctx), s.farm)]
+    : [
+        ...emulatorProblems(s.emulator, process.env),
+        ...publicUrlProblems(s),
+        ...lockProblems(s.lock),
+        ...p1Problems(s.p1, homedir()),
+        ...farmProblems(commandsOf(steps, ctx), s.farm),
+      ];
 const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
 const runDir = join(s.labHome, "runs", stamp);
 
@@ -75,17 +94,11 @@ const runDir = join(s.labHome, "runs", stamp);
 // DRY: print every step, run none. The pure refusals are evaluated (they run nothing) and printed as what a run would
 // refuse.
 if (s.dry) {
-  const ctx = { ...DRY_CONTEXT, runDir, settings: s };
+  const ctx = { ...dryContext, runDir, settings: s };
   const steps = command === "down" ? plan.down : [...plan.checks, ...plan.up, ...plan.leg, ...plan.down];
   console.log(`[lab] DRY: ${steps.length} steps; nothing is run. Lab home ${s.labHome}; run directory ${runDir}.`);
   steps.forEach((st, i) => console.log(describeStep(st, ctx, i + 1)));
-  const refusals = [
-    ...emulatorProblems(s.emulator, process.env),
-    ...publicUrlProblems(s),
-    ...lockProblems(s.lock),
-    ...p1Problems(s.p1, homedir()),
-    ...farmProblems(commandsOf(steps, ctx), s.farm),
-  ];
+  const refusals = refusalsFor(steps, ctx);
   for (const r of refusals) console.log(`[lab] DRY: a run would refuse: ${r}`);
   if (command === "run") {
     console.log("[lab] DRY: the down steps run even when an earlier step fails, and after a stop (INT, TERM, HUP); LAB_KEEP=1 skips them on a run that was not stopped.");
@@ -105,6 +118,22 @@ const log = (line) => {
 
 const onPath = (t) => spawnSync("sh", ["-c", `command -v ${t}`], { stdio: "ignore" }).status === 0;
 const sha256 = (p) => createHash("sha256").update(readFileSync(p)).digest("hex");
+/** A large file's sha256, read in chunks (the HCP CLI is a ~700 MB debug build). */
+const sha256File = (p) => {
+  const hash = createHash("sha256");
+  const buf = Buffer.alloc(8 << 20);
+  const fd = openSync(p, "r");
+  try {
+    for (let n; (n = readSync(fd, buf, 0, buf.length, null)) > 0; ) hash.update(buf.subarray(0, n));
+  } finally {
+    closeSync(fd);
+  }
+  return hash.digest("hex");
+};
+const out1 = (cmd, args, env = {}) => {
+  const r = spawnSync(cmd, args, { encoding: "utf8", env: { ...process.env, ...env } });
+  return r.status === 0 ? r.stdout.trim() : "";
+};
 const emulatorBin = () => join(sdk, "emulator", "emulator");
 const executable = (p) => {
   try {
@@ -118,13 +147,29 @@ const executable = (p) => {
 /** The in-process checks the `check` steps name. Each returns its problems. */
 const checks = {
   config: () => [],
-  guards: () => [
-    ...emulatorProblems(s.emulator, process.env),
-    ...publicUrlProblems(s),
-    ...lockProblems(s.lock),
-    ...p1Problems(s.p1, homedir()),
-    ...farmProblems(commandsOf([...plan.up, ...plan.leg, ...plan.down], { ...DRY_CONTEXT, runDir, settings: s }), s.farm),
+  guards: () => refusalsFor([...plan.up, ...plan.leg, ...plan.down], { ...dryContext, runDir, settings: s }),
+  hcpGuards: () => refusalsFor([...plan.up, ...plan.leg, ...plan.down], { ...dryContext, runDir, settings: s }),
+  hcpTools: () => [
+    ...missingTools(["node", "npm", "git", "docker", "cloudflared", "adb"], onPath).map((t) => `${t} is not on PATH`),
+    ...(executable(emulatorBin()) ? [] : [`no Android emulator at ${emulatorBin()} (ANDROID_HOME)`]),
   ],
+  hcpPins: () => {
+    const dockerEnv = h.dockerHost ? { DOCKER_HOST: h.dockerHost } : {};
+    return hcpPinProblems(h, {
+      starterCommit: existsSync(h.starter.src) ? out1("git", ["-C", h.starter.src, "rev-parse", "HEAD"]) : "",
+      vtaImageId: out1("docker", ["image", "inspect", "--format", "{{.Id}}", h.vta.image], dockerEnv),
+      mediatorImageId: out1("docker", ["image", "inspect", "--format", "{{.Id}}", h.mediator.image], dockerEnv),
+      cliSha256: existsSync(h.cli.bin) ? sha256File(h.cli.bin) : "",
+    });
+  },
+  hcpApk: () => {
+    if (!h.apk) return ["LAB_APK is not set: the Keyring Dev build (.dev app id) to install on the emulator"];
+    if (!existsSync(h.apk)) return [`no APK at LAB_APK=${h.apk}`];
+    const tools = join(sdk, "build-tools");
+    const versions = existsSync(tools) ? spawnSync("ls", [tools], { encoding: "utf8" }).stdout.split("\n").filter(Boolean).sort() : [];
+    const aapt2 = versions.length ? join(tools, versions[versions.length - 1], "aapt2") : "aapt2";
+    return apkPackageProblems(out1(aapt2, ["dump", "badging", h.apk]), h.appId);
+  },
   tools: () => [
     ...missingTools(["node", "python3", "redis-server", "redis-cli", "curl", "git", "adb", "npm"], onPath).map((t) => `${t} is not on PATH`),
     ...(executable(emulatorBin()) ? [] : [`no Android emulator at ${emulatorBin()} (ANDROID_HOME)`]),
@@ -314,6 +359,19 @@ try {
     ...(seq.state.stopping ? { stoppedBy: seq.state.stopping } : {}),
     pins: config.pins,
     lab: { mediatorDid: ctx.mediatorDid ?? null, vtaDid: ctx.vtaDid ?? null, vtaBaseUrl: ctx.vtaBaseUrl ?? null },
+    ...(h
+      ? {
+          hcp: {
+            pins: config.hcp,
+            appId: h.appId,
+            apk: h.apk,
+            vtaDid: ctx.hcp?.HCP_VTA_DID ?? null,
+            mediatorDid: ctx.hcp?.HCP_MEDIATOR_DID ?? null,
+            vtaUrl: ctx.hcp?.HCP_VTA_URL ?? null,
+            demo: ctx.hcpResult ?? null,
+          },
+        }
+      : {}),
     emulator: { avd: s.emulator.avd, serial: s.emulator.serial },
     steps: results,
   };

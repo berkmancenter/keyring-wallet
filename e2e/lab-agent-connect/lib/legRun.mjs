@@ -6,17 +6,60 @@
  *
  * @module e2e/lab-agent-connect/lib/legRun
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
 import { companionName, initialsOf, nextReviewRow, reviewIndexRow, runCompanion, shotsFolder, walkRows } from "./companion.mjs";
+import { authWindowIn, touchCommands } from "./fingerprint.mjs";
 import { grantAdmin } from "./grant.mjs";
 import { companionDir, phoneInputProblems, pluginPinProblems } from "./leg.mjs";
 import { p1Problems, parseStackEnv, roomsProblems, stackProblems } from "./p1.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Run the link step's prep-link-lab-vta.mjs (st.cmds[0]) into link.log; when it writes GRANT_DIR/temp-did.txt, call
+ * `grant(subject)`, then write GRANT_DIR/granted for it to go on. `limitMs` ends it (TERM to its group) when set;
+ * `tick()` runs every 2 s while it runs.
+ */
+async function linkAndGrant(st, ctx, { log, track }, grant, { limitMs = 0, tick } = {}) {
+  const env = st.env(ctx);
+  mkdirSync(env.GRANT_DIR, { recursive: true });
+  const out = createWriteStream(join(ctx.runDir, "link.log"));
+  const [c] = st.cmds;
+  log(`$ ${c.cmd} ${c.args.join(" ")} (output in link.log)`);
+  const p = track(spawn(c.cmd, c.args, { cwd: c.cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"], detached: true }), { group: true });
+  p.stdout.pipe(out);
+  p.stderr.pipe(out);
+  const exited = new Promise((r) => p.on("exit", (code) => r(code)));
+  let code = null;
+  let granted = false;
+  const tempFile = join(env.GRANT_DIR, "temp-did.txt");
+  const deadline = limitMs ? Date.now() + limitMs : Infinity;
+  while (code === null) {
+    code = await Promise.race([exited, sleep(2000).then(() => null)]);
+    if (code === null && tick) await tick();
+    if (code === null && Date.now() > deadline) {
+      try {
+        process.kill(-p.pid, "SIGTERM");
+      } catch {
+        /* gone already */
+      }
+      out.end();
+      throw new Error(`prep-link-lab-vta.mjs did not finish in ${Math.round(limitMs / 60000)} min (see link.log)`);
+    }
+    if (code === null && !granted && existsSync(tempFile)) {
+      await grant(readFileSync(tempFile, "utf8").trim());
+      writeFileSync(join(env.GRANT_DIR, "granted"), `${new Date().toISOString()}\n`);
+      granted = true;
+    }
+  }
+  out.end();
+  if (code !== 0) throw new Error(`prep-link-lab-vta.mjs exited ${code} (see link.log)`);
+  if (!granted) log("the phone linked without asking for a grant (a link already granted)");
+}
 
 export const effects = {
   /** Refuse the phone's steps without a Test build or the lab's https hosts. */
@@ -44,31 +87,44 @@ export const effects = {
    * at the lab VTA's loopback URL (grant.mjs), then writes `granted`.
    */
   async linkPhone(st, ctx, { log, repo, track = (p) => p }) {
-    const env = st.env(ctx);
-    mkdirSync(env.GRANT_DIR, { recursive: true });
-    const out = createWriteStream(join(ctx.runDir, "link.log"));
-    const [c] = st.cmds;
-    log(`$ ${c.cmd} ${c.args.join(" ")} (output in link.log)`);
-    const p = track(spawn(c.cmd, c.args, { cwd: c.cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"], detached: true }), { group: true });
-    p.stdout.pipe(out);
-    p.stderr.pipe(out);
-    const exited = new Promise((r) => p.on("exit", (code) => r(code)));
-    let code = null;
-    let granted = false;
-    const tempFile = join(env.GRANT_DIR, "temp-did.txt");
-    while (code === null) {
-      code = await Promise.race([exited, sleep(2000).then(() => null)]);
-      if (code === null && !granted && existsSync(tempFile)) {
-        const subject = readFileSync(tempFile, "utf8").trim();
-        log(`granting the phone's key ${subject} as ref-25's administrator (declared lab deviation)`);
-        await grantAdmin({ repo, baseUrl: ctx.vtaBaseUrl, vtaDid: ctx.vtaDid, adminSeedFile: ctx.adminSeedFile, subject });
-        writeFileSync(join(env.GRANT_DIR, "granted"), `${new Date().toISOString()}\n`);
-        granted = true;
-      }
-    }
-    out.end();
-    if (code !== 0) throw new Error(`prep-link-lab-vta.mjs exited ${code} (see link.log)`);
-    if (!granted) log("the phone linked without asking for a grant (a link already granted)");
+    await linkAndGrant(st, ctx, { log, track }, async (subject) => {
+      log(`granting the phone's key ${subject} as ref-25's administrator (declared lab deviation)`);
+      await grantAdmin({ repo, baseUrl: ctx.vtaBaseUrl, vtaDid: ctx.vtaDid, adminSeedFile: ctx.adminSeedFile, subject });
+    });
+  },
+
+  /**
+   * The HCP phase's link (lib/hcp.mjs): as `linkPhone`, against the HCP stack's VTA, the phone's temporary key granted
+   * by the starter's `hcp:demo grant` (st.cmds[1], its last argument replaced by the key). At most 20 minutes. When
+   * Keyring moves to its own key it asks for the owner (the system's "Authenticate to retrieve secret"), which
+   * prep-link-lab-vta.mjs does not answer: this touches the emulator's fingerprint at that prompt, as a person would.
+   */
+  async hcpLinkPhone(st, ctx, { log, runCmd, track = (p) => p, settings: s }) {
+    if (!st.env(ctx).VTA_DID) throw new Error("no HCP VTA DID: hcp-stack-up did not read .hcp-demo.env");
+    const g = st.cmds[1];
+    // Straight to adb, not runCmd: a dumpsys every 2 s would fill lab.log.
+    const adb = async (...a) => spawnSync("adb", a, { encoding: "utf8", timeout: 30000 }).stdout ?? "";
+    let touches = 0;
+    const tick = async () => {
+      if (!authWindowIn(await adb("-s", s.emulator.serial, "shell", "dumpsys", "window", "windows"))) return;
+      await sleep(1500);
+      const [touch, lift] = touchCommands(s.emulator.serial, s.emulator.fingerprint);
+      await adb(...touch);
+      await sleep(800);
+      await adb(...lift);
+      log(`touched fingerprint ${s.emulator.fingerprint} at the system's biometric prompt (${++touches})`);
+    };
+    await linkAndGrant(
+      st,
+      ctx,
+      { log, track },
+      async (subject) => {
+        if (!/^did:[a-z0-9]+:\S+$/.test(subject)) throw new Error(`the phone's temporary key is not a DID: ${subject}`);
+        log(`granting the phone's key ${subject} with hcp:demo grant (an unrestricted admin entry for 1 h)`);
+        await runCmd({ ...g, args: [...g.args.slice(0, -1), subject], timeoutMin: 5 });
+      },
+      { limitMs: 20 * 60000, tick },
+    );
   },
 
   /**

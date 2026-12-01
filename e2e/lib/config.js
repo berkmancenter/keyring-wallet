@@ -133,6 +133,11 @@ const systemPortCaps = () => ({
   "appium:systemPort": Number(process.env.ANDROID_SYSTEM_PORT || 8200),
 });
 
+// A machine where each user runs their own adb server sets ANDROID_ADB_SERVER_PORT (adb's own variable). Appium
+// ignores it and asks port 5037, which may be another user's server, with other devices: name the port.
+const adbPortCaps = () =>
+  process.env.ANDROID_ADB_SERVER_PORT ? { "appium:adbPort": Number(process.env.ANDROID_ADB_SERVER_PORT) } : {};
+
 export function androidCaps(avd = ANDROID_AVD) {
   return {
     platformName: "Android",
@@ -152,6 +157,7 @@ export function androidCaps(avd = ANDROID_AVD) {
     "appium:autoGrantPermissions": process.env.E2E_NO_AUTOGRANT !== "1",
     "appium:adbExecTimeout": 120000,
     "appium:uiautomator2ServerLaunchTimeout": 120000,
+    ...adbPortCaps(),
     ...systemPortCaps(),
     ...ANDROID_SETTINGS,
     ...keepStateCaps(),
@@ -173,6 +179,7 @@ export function androidDeviceCaps(udid) {
     "appium:autoGrantPermissions": true,
     "appium:adbExecTimeout": 120000,
     "appium:uiautomator2ServerLaunchTimeout": 120000,
+    ...adbPortCaps(),
     ...systemPortCaps(),
     ...ANDROID_SETTINGS,
   };

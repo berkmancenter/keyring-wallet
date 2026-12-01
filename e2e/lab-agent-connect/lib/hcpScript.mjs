@@ -1,0 +1,248 @@
+/**
+ * 7.27's HCP demo script (agent-connect-plan §7.27; the companion 2026-11-25-bam, finding 6) as steps with their
+ * assertions, shared by every platform. A step talks to the phone only through a driver (the interface below:
+ * drivers/hcpAndroid.mjs, drivers/hcpIos.mjs) and to the agent only through the CLI handle the runner gives it
+ * (e2e/run-agent-connect-hcp.mjs). Pure apart from what those two do: the tests run it with fakes.
+ *
+ * The steps, in order:
+ *   connect      the CLI prints a link and a match number; Keyring takes the link and asks for the number, which is typed
+ *   approve      Approve with the system's biometric (the emulator's fingerprint); Keyring shows Connected; the CLI says
+ *                "Approved. Grant <id>"
+ *   query        `hcp query`: a question on the CLI's stdin is answered from the seeded context
+ *   answers-on   the agent's "Answers other people" row turned On, through its sheet
+ *   new-memory   a new memory added for the agent: "Saved as something you said."
+ *   revoke       revoked on the phone; the CLI prints `"stopped":"revoked"`, acknowledges and exits 0; Keyring's notice
+ *                line goes from "Telling…" to "was told at <time>"
+ *   what-it-saw  "What it saw" lists the agent's read
+ *   leakcheck    nothing the agent side wrote holds a token shape or a person-side id
+ *
+ * @module e2e/lab-agent-connect/lib/hcpScript
+ */
+import { answerTexts, leakCheck } from "./hcpCli.mjs";
+
+/**
+ * The driver interface: what a step asks of the phone. Each is async; the values are what the step asserts on.
+ *
+ *   prepare()               the app in the foreground, unlocked, both developer switches on (agent connect, HCP)
+ *   startConnect(name)      AI agents → Connect → the agent's name → Continue, to the scanner
+ *   pasteLink(link)         "Paste the link instead", the link, Continue
+ *   typeNumber(number)      → { asked }: when the phone asks for the number, type it and continue
+ *   readApprove()           → { shown, text }: the Approve screen, and its text
+ *   approve()               → { touches }: Approve, answering each system biometric prompt
+ *   waitConnected()         → { connected }: the "Connected" screen, then back to the agent list
+ *   openAgent(name)         the agent's details
+ *   answersOn()             → { value, outcome }: the "Answers other people" row switched on through its sheet
+ *   addMemory(text)         → { outcome }: a new memory saved; back on the details
+ *   revoke()                → { outcome }: Revoke, its sheet confirmed
+ *   noticeLine()            → string | null: the notice line's text now ("Telling…", "was told at …")
+ *   whatItSaw()             → { summary, rows, empty, error }: "What it saw", then back
+ *   shot(label)             → a screenshot's path, or null
+ *   close()                 end the session (the app stays installed)
+ */
+export const HCP_DRIVER_METHODS = Object.freeze([
+  "prepare",
+  "startConnect",
+  "pasteLink",
+  "typeNumber",
+  "readApprove",
+  "approve",
+  "waitConnected",
+  "openAgent",
+  "answersOn",
+  "addMemory",
+  "revoke",
+  "noticeLine",
+  "whatItSaw",
+  "shot",
+  "close",
+]);
+
+/** The interface methods `driver` lacks. */
+export const driverProblems = (driver) => HCP_DRIVER_METHODS.filter((m) => typeof driver?.[m] !== "function").map((m) => `the driver has no ${m}()`);
+
+/** A failed assertion: the step fails with `why`. */
+export function expect(ok, why) {
+  if (!ok) throw new Error(why);
+}
+
+/** The notice line's two states (copy.ts RevokeTelling, RevokeTold, in English). */
+export const TELLING = /^Revoked\. Telling ".+"…$/;
+export const TOLD = /^Revoked\. ".+" was told at .+\.$/;
+
+/** What the notice line showed, in order, without repeats: whether "Telling…" came before "was told at". */
+export function noticeSequence(texts) {
+  const seen = [];
+  for (const t of texts) if (t && seen[seen.length - 1] !== t) seen.push(t);
+  const telling = seen.findIndex((t) => TELLING.test(t));
+  const told = seen.findIndex((t) => TOLD.test(t));
+  return { seen, telling: telling >= 0, told: told >= 0, inOrder: telling >= 0 && told > telling };
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * The steps. Each `run(io, state)` resolves to its evidence or throws; `state` carries what earlier steps found.
+ * `io`: `{ driver, cli, settings: { agentName, question, seeded, newMemory }, log, wait? }`. The CLI handle:
+ *   start()                    start `hcp connect` (stdin open)
+ *   until(test, ms, what)      → its current view `{ stderr, stdout, events, exit }` once `test(view)`, or throws
+ *   ask(question)              one line on its stdin
+ *   files()                    → `{ name: text }`: everything it wrote (stdout, stderr, the events file)
+ */
+export const HCP_STEPS = Object.freeze([
+  {
+    id: "connect",
+    title: "connect: the CLI prints a link and a match number; Keyring takes the link and asks for the number",
+    async run({ driver, cli, settings }, state) {
+      await driver.prepare();
+      await cli.start();
+      const v = await cli.until((o) => o.stderr.link && o.stderr.matchNumber, 120000, "a link and a match number");
+      state.link = v.stderr.link;
+      state.matchNumber = v.stderr.matchNumber;
+      state.agentDid = v.stderr.agentDid;
+      expect(/_type=\/vti\/flow\/hcp-connect\//.test(state.link), `the link is not an hcp-connect link: ${state.link}`);
+      await driver.startConnect(settings.agentName);
+      await driver.pasteLink(state.link);
+      const n = await driver.typeNumber(state.matchNumber);
+      expect(n.asked, "the phone did not ask for the match number");
+      return { link: state.link, matchNumber: state.matchNumber, agentDid: state.agentDid, shot: await driver.shot("hcp-1-number") };
+    },
+  },
+  {
+    id: "approve",
+    title: "approve on the emulator: the Approve screen, the system's biometric (fingerprint), Connected; the CLI says Approved",
+    async run({ driver, cli }, state) {
+      const view = await driver.readApprove();
+      expect(view.shown, "the Approve screen did not show after the number");
+      const shot = await driver.shot("hcp-2-approve");
+      const { touches } = await driver.approve();
+      expect(touches > 0, "Approve raised no biometric prompt to answer");
+      const c = await driver.waitConnected();
+      expect(c.connected, "the phone did not show Connected after Approve");
+      const v = await cli.until((o) => o.stderr.approved, 300000, '"Approved. Grant …"');
+      state.grantId = v.stderr.approved.grantId;
+      expect(v.events.some((e) => e.kind === "granted" && e.detail?.grantId === state.grantId), "the CLI's events have no `granted` for its grant");
+      return { touches, grantId: state.grantId, until: v.stderr.approved.until, approveText: view.text, shot };
+    },
+  },
+  {
+    id: "query",
+    title: "hcp query: a question on the CLI's stdin is answered from the person's context",
+    async run({ cli, settings }, state) {
+      await cli.ask(settings.question);
+      const v = await cli.until((o) => o.stdout.answers.length >= 1, 120000, "an answer");
+      const a = v.stdout.answers[0];
+      expect(a.question === settings.question, `the answer is to "${a.question}", not the question asked`);
+      expect(a.result?.isError === false, `the answer is an error: ${JSON.stringify(a.result).slice(0, 300)}`);
+      const texts = answerTexts(a);
+      expect(texts.includes(settings.seeded), `the answer does not hold the seeded "${settings.seeded}" (it holds ${JSON.stringify(texts)})`);
+      state.answers = 1;
+      return { entries: texts, purpose: a.result?.purpose ?? null };
+    },
+  },
+  {
+    id: "answers-on",
+    title: 'turn "Answers other people" on for the agent, through its sheet',
+    async run({ driver, settings }) {
+      await driver.openAgent(settings.agentName);
+      const r = await driver.answersOn();
+      expect(r.value === "On", `the Answers row shows "${r.value}", not On`);
+      return { ...r, shot: await driver.shot("hcp-4-answers-on") };
+    },
+  },
+  {
+    id: "new-memory",
+    title: "add a new memory for the agent: saved as something the person said",
+    async run({ driver, settings }) {
+      const r = await driver.addMemory(settings.newMemory);
+      expect(r.outcome === "Saved as something you said.", `the new memory's outcome is "${r.outcome}"`);
+      return { ...r, text: settings.newMemory, shot: await driver.shot("hcp-5-new-memory") };
+    },
+  },
+  {
+    id: "revoke",
+    title: 'revoke on the emulator: the CLI sees "revoked", acknowledges and exits 0; Keyring shows "Telling…", then "was told at …"',
+    async run({ driver, cli, wait = sleep }, state) {
+      await driver.revoke();
+      const texts = [];
+      let shotTelling = null;
+      let cliDone = null;
+      for (const until = Date.now() + 180000; Date.now() < until; await wait(250)) {
+        const t = await driver.noticeLine();
+        if (t) texts.push(t);
+        if (t && TELLING.test(t) && !shotTelling) shotTelling = await driver.shot("hcp-6-telling");
+        if (!cliDone) cliDone = await cli.until((o) => o.stdout.stopped && o.exit !== null, 0, "").catch(() => null);
+        if (cliDone && t && TOLD.test(t)) break;
+      }
+      const shotTold = await driver.shot("hcp-6-told");
+      expect(cliDone, "the CLI did not print `stopped` and exit within 3 minutes of the revoke");
+      expect(cliDone.stdout.stopped.stopped === "revoked", `the CLI stopped as "${cliDone.stdout.stopped.stopped}", not revoked`);
+      expect(cliDone.stdout.stopped.grantId === state.grantId, "the CLI's revoked grant is not the one it was approved");
+      expect(cliDone.exit === 0, `the CLI exited ${cliDone.exit}, not 0, after the revoke (it exits 0 once it has acknowledged)`);
+      expect(cliDone.events.some((e) => e.kind === "revoked"), "the CLI's events have no `revoked`");
+      const seq = noticeSequence(texts);
+      expect(seq.telling, `the notice line never showed "Telling…" (it showed ${JSON.stringify(seq.seen)})`);
+      expect(seq.inOrder, `the notice line did not go from "Telling…" to "was told at" (it showed ${JSON.stringify(seq.seen)})`);
+      const revoked = cliDone.events.find((e) => e.kind === "revoked");
+      state.noticeId = revoked?.detail?.noticeId ?? null;
+      return { notice: seq.seen, cliExit: cliDone.exit, noticeId: state.noticeId, shots: [shotTelling, shotTold].filter(Boolean) };
+    },
+  },
+  {
+    id: "what-it-saw",
+    title: '"What it saw" lists the agent\'s read',
+    async run({ driver }, state) {
+      const r = await driver.whatItSaw();
+      expect(!r.error, `"What it saw" shows an error: ${r.error}`);
+      expect(!r.empty && r.rows.length >= (state.answers ?? 1), `"What it saw" lists ${r.rows.length} reads, not the agent's ${state.answers ?? 1}`);
+      expect(/\bread/.test(r.summary ?? ""), `"What it saw" has no summary of the reads ("${r.summary}")`);
+      return { ...r, shot: r.shot ?? null };
+    },
+  },
+  {
+    id: "leakcheck",
+    title: "leakcheck: nothing the CLI wrote holds a token shape or a person-side id",
+    async run({ cli }, state) {
+      const files = await cli.files();
+      const r = leakCheck(files, { personIds: [state.noticeId].filter(Boolean), allowed: [state.grantId] });
+      expect(r.clean, `the agent side wrote what it must not: ${JSON.stringify(r.hits)}`);
+      return r;
+    },
+  },
+]);
+
+/**
+ * Run the steps in order; the first that fails ends the run (the rest are "not run"). Resolves to the steps' records,
+ * `{ id, title, outcome: "passed" | "failed: <why>" | "not run", seconds, evidence }`, and whether all passed.
+ */
+export async function runHcpScript(io, steps = HCP_STEPS) {
+  const missing = driverProblems(io.driver);
+  if (missing.length) throw new Error(missing.join("; "));
+  const state = {};
+  const results = [];
+  let failed = false;
+  for (const st of steps) {
+    if (failed) {
+      results.push({ id: st.id, title: st.title, outcome: "not run" });
+      continue;
+    }
+    const t0 = Date.now();
+    io.log?.(`step ${st.id}: ${st.title}`);
+    try {
+      const evidence = await st.run(io, state);
+      results.push({ id: st.id, title: st.title, outcome: "passed", seconds: Math.round((Date.now() - t0) / 1000), evidence });
+      io.log?.(`step ${st.id}: passed`);
+    } catch (err) {
+      failed = true;
+      const why = String(err?.message ?? err).split("\n")[0];
+      let shot = null;
+      try {
+        shot = await io.driver.shot(`hcp-failed-${st.id}`);
+      } catch {
+        /* no screenshot */
+      }
+      results.push({ id: st.id, title: st.title, outcome: `failed: ${why}`, seconds: Math.round((Date.now() - t0) / 1000), shot });
+      io.log?.(`step ${st.id}: failed: ${why}`);
+    }
+  }
+  return { passed: !failed, results, state };
+}

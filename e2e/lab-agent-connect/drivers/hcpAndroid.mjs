@@ -1,0 +1,220 @@
+/**
+ * The HCP demo script's Android driver (lib/hcpScript.mjs's interface): the lab emulator's installed Keyring Dev build,
+ * through Appium's UiAutomator2 and adb, the way e2e/run-agent-connect-pair.mjs drives the pairing: the e2e harness's
+ * session and testIDs (e2e/lib/driver.js), the developer switches (e2e/lib/flows.js), and the emulator's fingerprint
+ * at the system's prompt (lib/fingerprint.mjs). Nothing in the product is skipped: the number is typed, Approve asks for
+ * the biometric, and the fingerprint answers it.
+ *
+ * @module e2e/lab-agent-connect/drivers/hcpAndroid
+ */
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+
+import { androidCaps } from "../../lib/config.js";
+import { byTestId, createSession, ensureAppium, existsTestId, screenshot, sleep, tapTestId, waitForTestId } from "../../lib/driver.js";
+import { ensureDeveloperToggle, restartApp, unlockIfLocked } from "../../lib/flows.js";
+import { runPath } from "../../lib/runDir.js";
+import { typeExact } from "../../lib/typeExact.js";
+import { authWindowIn, touchCommands } from "../lib/fingerprint.mjs";
+
+const PREFIX = "com.ariesbifold:id/";
+
+/** `{ serial, finger }`: the emulator and its enrolled finger. The app id is E2E_APP_ID (lib/config.js), a `.dev` id. */
+export function createAndroidHcpDriver({ serial, finger = "1" }) {
+  let d;
+  const adb = (...args) => execFileSync("adb", ["-s", serial, ...args], { encoding: "utf8", timeout: 30000 });
+
+  /** The visible text under the element with testID `key` (its own, else its descendants' joined), or null. */
+  async function textOf(key, timeout = 500) {
+    if (!(await existsTestId(d, key, timeout))) return null;
+    const own = (await byTestId(d, key).getText().catch(() => "")) ?? "";
+    if (own.trim()) return own.trim();
+    const kids = await d.$$(`//*[@resource-id="${PREFIX}${key}"]//android.widget.TextView`);
+    const texts = [];
+    for (const k of kids) texts.push(((await k.getText().catch(() => "")) ?? "").trim());
+    return texts.filter(Boolean).join(" ") || null;
+  }
+
+  async function typeInto(key, text) {
+    await waitForTestId(d, key, 30000);
+    return typeExact(byTestId(d, key), text);
+  }
+
+  /** Wait for the first of `keys` to show; resolve to it, or null after `ms`. */
+  async function firstOf(keys, ms) {
+    for (const until = Date.now() + ms; Date.now() < until; await sleep(500)) for (const k of keys) if (await existsTestId(d, k, 300)) return k;
+    return null;
+  }
+
+  /** Touch the fingerprint at each system biometric prompt until `done()` or 90 s; resolve to how many touches. */
+  async function answerBiometric(done) {
+    let touched = 0;
+    for (const until = Date.now() + 90000; Date.now() < until; await sleep(1000)) {
+      if (authWindowIn(adb("shell", "dumpsys", "window", "windows"))) {
+        await sleep(2000);
+        const [touch, lift] = touchCommands(serial, finger);
+        execFileSync("adb", touch, { timeout: 30000 });
+        await sleep(800);
+        execFileSync("adb", lift, { timeout: 30000 });
+        touched++;
+        await sleep(2000);
+        continue;
+      }
+      if (touched && (await done())) break;
+    }
+    return touched;
+  }
+
+  return {
+    async prepare() {
+      await ensureAppium();
+      d = await createSession("android", { ...androidCaps(), "appium:fullReset": false, "appium:noReset": true, "appium:enforceAppInstall": false });
+      await waitForTestId(d, "EnterPIN", 60000).catch(() => undefined);
+      await unlockIfLocked(d);
+      await waitForTestId(d, "Contacts", 300000);
+      await ensureDeveloperToggle(d, "ToggleEnableAgentConnect", "AI agents: connect an agent", { wantOn: true });
+      await ensureDeveloperToggle(d, "ToggleEnableHcp", "HCP lane for AI agents (developer; needs the switch above)", { wantOn: true });
+      await restartApp(d);
+      await waitForTestId(d, "EnterPIN", 30000).catch(() => undefined);
+      await unlockIfLocked(d);
+      await waitForTestId(d, "Contacts", 120000);
+    },
+
+    async startConnect(name) {
+      await tapTestId(d, "MyAgent", 30000);
+      await tapTestId(d, "HcpAgentListConnect", 60000);
+      await typeInto("HcpConnectNameField", name);
+      await tapTestId(d, "HcpConnectNameContinue", 30000);
+      await waitForTestId(d, "ConnectScan", 60000);
+    },
+
+    async pasteLink(link) {
+      await tapTestId(d, "ConnectScanPaste", 30000);
+      await typeInto("ConnectScanLink", link);
+      await tapTestId(d, "ConnectScanLinkContinue", 30000);
+    },
+
+    async typeNumber(number) {
+      const at = await firstOf(["ConnectNumberField", "HcpApprove", "HcpConnectEnd", "ConnectFailure"], 90000);
+      if (at !== "ConnectNumberField") return { asked: false, at };
+      await typeInto("ConnectNumberField", number);
+      await tapTestId(d, "ConnectNumberContinue", 30000);
+      return { asked: true };
+    },
+
+    async readApprove() {
+      const at = await firstOf(["HcpApprove", "HcpConnectEnd", "ConnectFailure"], 90000);
+      if (at !== "HcpApprove") return { shown: false, text: at ? await textOf(at) : null };
+      return { shown: true, text: await textOf("HcpApprove") };
+    },
+
+    async approve() {
+      await tapTestId(d, "HcpApproveButton", 30000);
+      const touches = await answerBiometric(async () => !(await existsTestId(d, "HcpApproveButton", 300)));
+      return { touches };
+    },
+
+    async waitConnected() {
+      const at = await firstOf(["ConnectConnected", "HcpConnectEnd", "ConnectFailure"], 240000);
+      if (at !== "ConnectConnected") return { connected: false, at, text: at ? await textOf(at) : null };
+      const text = await textOf("ConnectConnected");
+      await d.back();
+      return { connected: true, text };
+    },
+
+    async openAgent(name) {
+      if (!(await existsTestId(d, "HcpAgentList", 3000))) await tapTestId(d, "MyAgent", 30000);
+      await waitForTestId(d, "HcpAgentRow", 60000);
+      const rows = await d.$$(`android=new UiSelector().resourceId("${PREFIX}HcpAgentRow")`);
+      for (const r of rows) {
+        const t = await d.$$(`//*[@resource-id="${PREFIX}HcpAgentRow"]//android.widget.TextView[contains(@text, ${JSON.stringify(name)})]`);
+        if (t.length) {
+          await t[0].click();
+          break;
+        }
+        if (rows.length === 1) await r.click();
+      }
+      await waitForTestId(d, "HcpAgentDetails", 30000);
+    },
+
+    async answersOn() {
+      await waitForTestId(d, "HcpAnswersRow", 30000);
+      await tapTestId(d, "HcpAnswersSwitch", 30000);
+      await waitForTestId(d, "HcpAnswersSheet", 30000);
+      await tapTestId(d, "HcpAnswersConfirm", 30000);
+      // The change may ask for the owner (askOwner): answer a biometric prompt if one comes.
+      await answerBiometric(async () => existsTestId(d, "HcpAnswersRow", 300));
+      let outcome = null;
+      let value = null;
+      for (const until = Date.now() + 60000; Date.now() < until; await sleep(1000)) {
+        outcome = (await textOf("HcpAnswersOutcome", 200)) ?? (await textOf("HcpAnswersRowOutcome", 200)) ?? outcome;
+        const row = (await textOf("HcpAnswersRow", 500)) ?? "";
+        const checked = await byTestId(d, "HcpAnswersSwitch").getAttribute("checked").catch(() => null);
+        value = checked === "true" || /\bOn\b/.test(row) ? "On" : "Off";
+        if (value === "On") break;
+      }
+      return { value, outcome };
+    },
+
+    async addMemory(text) {
+      await tapTestId(d, "HcpAgentDetailsNewMemory", 30000);
+      await typeInto("HcpNewMemoryField", text);
+      await tapTestId(d, "HcpNewMemorySave", 30000);
+      await answerBiometric(async () => existsTestId(d, "HcpNewMemoryOutcome", 300));
+      await waitForTestId(d, "HcpNewMemoryOutcome", 60000);
+      let outcome = await textOf("HcpNewMemoryOutcome");
+      for (const until = Date.now() + 30000; !/Saved|couldn't|refused|isn't/.test(outcome ?? "") && Date.now() < until; await sleep(1000))
+        outcome = await textOf("HcpNewMemoryOutcome");
+      if (!(await existsTestId(d, "HcpAgentDetails", 1000))) await d.back();
+      return { outcome };
+    },
+
+    async revoke() {
+      await tapTestId(d, "HcpAgentDetailsRevoke", 30000);
+      await waitForTestId(d, "HcpRevokeSheet", 30000);
+      await tapTestId(d, "HcpRevokeConfirm", 30000);
+      await answerBiometric(async () => !(await existsTestId(d, "HcpRevokeConfirm", 300)));
+      return { outcome: await textOf("HcpRevokeOutcome", 2000) };
+    },
+
+    async noticeLine() {
+      return (await textOf("HcpNoticeLine", 200)) ?? (await textOf("HcpRevokeOutcome", 200));
+    },
+
+    async whatItSaw() {
+      if (await existsTestId(d, "HcpAgentDetailsWhatItSaw", 2000)) await tapTestId(d, "HcpAgentDetailsWhatItSaw", 10000);
+      else await tapTestId(d, "HcpAgentRowWhatItSaw", 30000);
+      const at = await firstOf(["HcpWhatItSawRows", "HcpWhatItSawSummary", "HcpWhatItSawEmpty", "HcpWhatItSawError"], 60000);
+      const rows = [];
+      for (const el of await d.$$(`android=new UiSelector().resourceId("${PREFIX}HcpWhatItSawRow")`)) {
+        const own = ((await el.getText().catch(() => "")) ?? "").trim();
+        rows.push(own || "(row)");
+      }
+      const r = {
+        summary: await textOf("HcpWhatItSawSummary"),
+        rows,
+        empty: at === "HcpWhatItSawEmpty",
+        error: at === "HcpWhatItSawError" ? await textOf("HcpWhatItSawError") : null,
+        shot: await this.shot("hcp-7-what-it-saw"),
+      };
+      await d.back();
+      return r;
+    },
+
+    /** A screenshot; when the screen refuses one (a secure window, such as the system's biometric prompt), its page source. */
+    async shot(label) {
+      if (!d) return null;
+      try {
+        return await screenshot(d, label);
+      } catch {
+        const file = runPath(`${label}-android-${Date.now()}.xml`);
+        writeFileSync(file, await d.getPageSource().catch(() => ""));
+        return file;
+      }
+    },
+
+    async close() {
+      await d?.deleteSession().catch(() => undefined);
+    },
+  };
+}
