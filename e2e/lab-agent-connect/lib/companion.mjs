@@ -74,8 +74,9 @@ export function pairingLine(pair) {
 const LAB_WAITS_PREFIX = "waits on the local lab community";
 
 /**
- * The companion's text. `run`: `{ date, runId, pins, lab: { vtaDid, mediatorDid }, emulator: { avd, serial }, app:
- * { commit }, pair, rows, walkFatal, shots: (row) => relative link or "" }`.
+ * The companion's text. `run`: `{ date, runId, target, farmVersions, pins, lab: { vtaDid, mediatorDid }, emulator:
+ * { avd, serial }, app: { commit }, pair, rows, walkFatal, shots: (row) => relative link or "" }`. `target` is the
+ * settings' (target.mjs; absent means local); on a farm target `farmVersions` is `{ vta, vtc }` as read at the start.
  */
 export function runCompanion(run) {
   const t = tally(run.rows);
@@ -84,6 +85,24 @@ export function runCompanion(run) {
     return link ? `[${link.split("/").pop()}](${link})` : "";
   };
   const p = run.pins;
+  const farm = run.target?.kind === "farm";
+  const tg = run.target;
+  const v = run.farmVersions ?? {};
+  const against = farm
+    ? `against the Farm runner \`${tg.runner}\` (its VTA at vta ${v.vta ?? "(not read)"}, community C at vtc ${v.vtc ?? "(not read)"})`
+    : `against the lab VTA (vta ${p.vta.version})`;
+  const setup = farm
+    ? [
+        `- **Target:** farm, the Farm runner \`${tg.runner}\`; its writes approved: ${cell(tg.writesApproved)}.`,
+        `- **Runner VTA:** \`${tg.vtaDid}\` at ${tg.vtaUrl}; vta ${v.vta ?? "(not read)"}, as read from its \`/health\` at the start (the floor is ${tg.vtaFloor}).`,
+        `- **Community C:** \`${tg.communityDid}\` at ${tg.communityUrl}; vtc ${v.vtc ?? "(not read)"}, as read from its \`/health\` at the start.`,
+        "- **Lab VTA and mediator:** not started (a farm target).",
+      ]
+    : [
+        "- **Target:** local, Keyring's local lab.",
+        `- **Lab VTA:** vta ${p.vta.version} at ${short(p.vta.commit)}, ${p.vta.profile}, sha256 \`${p.vta.sha256.slice(0, 12)}…\`; DID \`${run.lab?.vtaDid ?? "(not started)"}\`.`,
+        `- **Lab mediator:** v${p.mediator.version} at ${short(p.mediator.commit)}, ${p.mediator.profile}, ${p.mediator.mode} mode, sha256 \`${p.mediator.sha256.slice(0, 12)}…\`.`,
+      ];
   const lines = [
     `# ${run.date} — The agent connect lab leg, run ${run.runId}: the walk after pairing`,
     "",
@@ -96,7 +115,7 @@ export function runCompanion(run) {
     "> **Human part: for people deciding and reviewing.** What was recorded and what it asks for. The findings below are",
     "> authoritative; if the two disagree, the findings win.",
     "",
-    `One run of the lab leg on ${run.date}, on its own emulator against the lab VTA (vta ${p.vta.version}). The pairing:`,
+    `One run of the lab leg on ${run.date}, on its own emulator ${against}. The pairing:`,
     `${pairingLine(run.pair)}.`,
     "",
     `Of the walk's ${run.rows.length} rows: **${t.reached} reached**, ${t.failed} failed on their route, ${t.waits} wait on the`,
@@ -114,8 +133,7 @@ export function runCompanion(run) {
     "",
     "### 1. SETUP, what ran",
     "",
-    `- **Lab VTA:** vta ${p.vta.version} at ${short(p.vta.commit)}, ${p.vta.profile}, sha256 \`${p.vta.sha256.slice(0, 12)}…\`; DID \`${run.lab?.vtaDid ?? "(not started)"}\`.`,
-    `- **Lab mediator:** v${p.mediator.version} at ${short(p.mediator.commit)}, ${p.mediator.profile}, ${p.mediator.mode} mode, sha256 \`${p.mediator.sha256.slice(0, 12)}…\`.`,
+    ...setup,
     `- **Plugin:** \`${p.plugin.repository}\` at ${short(p.plugin.commit)} (\`${p.plugin.branch}\`).`,
     `- **Device:** emulator \`${run.emulator.avd}\` as \`${run.emulator.serial}\`, the lab leg's own.`,
     `- **App:** a Test build at ${short(run.app?.commit)}.`,

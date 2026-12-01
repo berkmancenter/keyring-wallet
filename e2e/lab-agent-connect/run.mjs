@@ -2,8 +2,9 @@
 /**
  * The agent connect lab leg, on demand (agent-connect-plan §7.12, §7.17, §8.2): ref-25's lab VTA and mediator from the
  * pinned prebuilt binaries, the lab's own Android emulator, and the leg's steps on them, under one lock: the machine's
- * busy file where one is configured, else the gate's run lock. No Farm calls. README.md beside this file says how to
- * prepare a machine and what each step proves.
+ * busy file where one is configured, else the gate's run lock. No Farm calls, unless lab.config.json's `target` names a
+ * Farm runner: then no local VTA or mediator is started, and the walk runs against that runner's VTA and community C
+ * (lib/target.mjs). README.md beside this file says how to prepare a machine, pick the target, and what each step proves.
  *
  *   node e2e/lab-agent-connect/run.mjs [run]     the whole leg: checks, the lab up, the leg, the lab down
  *   node e2e/lab-agent-connect/run.mjs down      stop what an earlier run left up (LAB_KEEP=1)
@@ -11,8 +12,9 @@
  *
  * The settings are in lab.config.json; the environment overrides only LAB_HOME, LAB_VTA_BIN, LAB_MEDIATOR_SRC,
  * LAB_VTA_PUBLIC_URL, LAB_MEDIATOR_PUBLIC_URL, LAB_AVD, LAB_PLUGIN_SRC, LAB_APK, LAB_APP_ID, LAB_APP_COMMIT,
- * LAB_COMPANION_DIR, LAB_RUN_INITIALS, LAB_COMMUNITY, LAB_STACK_DIR, GATE_HOME, LAB_BUSY_FILE, LAB_KEEP and DRY
- * (lib/config.mjs). A stop (INT, TERM, HUP) stops the running command, runs the down steps, then releases the lock
+ * LAB_COMPANION_DIR, LAB_RUN_INITIALS, LAB_COMMUNITY, LAB_STACK_DIR, GATE_HOME, LAB_BUSY_FILE, LAB_FARM_RUN, LAB_KEEP
+ * and DRY (lib/config.mjs). LAB_FARM_RUN never picks the target: a run on a farm target needs it set to that runner's
+ * name, for that run, once the plan owner has said yes to it, and the `config` check refuses without it. A stop (INT, TERM, HUP) stops the running command, runs the down steps, then releases the lock
  * (lib/sequence.mjs). Exit 0 when every step that ran passed; 1 when one failed or a check refused; 2 on a usage
  * error; 128 + the signal's number after a stop.
  */
@@ -30,8 +32,9 @@ import { effects } from "./lib/legRun.mjs";
 import { lockProblems, releaseRunLock, takeRunLock } from "./lib/lock.mjs";
 import { p1Problems, p1Steps } from "./lib/p1.mjs";
 import { mediatorPinProblems, missingTools, vtaPinProblems } from "./lib/pins.mjs";
-import { DRY_CONTEXT, commandsOf, describeStep, planRun } from "./lib/plan.mjs";
+import { commandsOf, dryContext, dryReport, planRun, toolsFor } from "./lib/plan.mjs";
 import { createSequence } from "./lib/sequence.mjs";
+import { farmRunProblems, targetLine } from "./lib/target.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "..", "..");
@@ -73,24 +76,10 @@ const runDir = join(s.labHome, "runs", stamp);
 
 // ------------------------------------------------------------------------------------------------------------------
 // DRY: print every step, run none. The pure refusals are evaluated (they run nothing) and printed as what a run would
-// refuse.
+// refuse. The print is written whole before the exit: an exit right after console.log can cut a piped print short.
 if (s.dry) {
-  const ctx = { ...DRY_CONTEXT, runDir, settings: s };
-  const steps = command === "down" ? plan.down : [...plan.checks, ...plan.up, ...plan.leg, ...plan.down];
-  console.log(`[lab] DRY: ${steps.length} steps; nothing is run. Lab home ${s.labHome}; run directory ${runDir}.`);
-  steps.forEach((st, i) => console.log(describeStep(st, ctx, i + 1)));
-  const refusals = [
-    ...emulatorProblems(s.emulator, process.env),
-    ...publicUrlProblems(s),
-    ...lockProblems(s.lock),
-    ...p1Problems(s.p1, homedir()),
-    ...farmProblems(commandsOf(steps, ctx), s.farm),
-  ];
-  for (const r of refusals) console.log(`[lab] DRY: a run would refuse: ${r}`);
-  if (command === "run") {
-    console.log("[lab] DRY: the down steps run even when an earlier step fails, and after a stop (INT, TERM, HUP); LAB_KEEP=1 skips them on a run that was not stopped.");
-    if (s.keep) console.log("[lab] DRY: LAB_KEEP=1: a kept lab's emulator holds up the nightly gate until `run.mjs down`.");
-  }
+  const text = `${dryReport(s, { command, plan, runDir, env: process.env, home: homedir() }).join("\n")}\n`;
+  await new Promise((resolve) => process.stdout.write(text, resolve));
   process.exit(0);
 }
 
@@ -102,6 +91,25 @@ const log = (line) => {
   console.log(l);
   appendFileSync(logFile, `${l}\n`);
 };
+
+/**
+ * What a farm run leaves on the runner, for its operator to remove (README, "The target"): the phone's link key, as
+ * the link wrote it, and the agent the pairing made. Null where the run did not get that far.
+ */
+function runnerWrites() {
+  const read = (p) => (existsSync(p) ? readFileSync(p, "utf8") : "");
+  let agentDid = null;
+  try {
+    agentDid = JSON.parse(read(join(runDir, "pair-result.json")) || "{}").agentDid ?? null;
+  } catch {
+    agentDid = null;
+  }
+  return {
+    removedBy: `the runner ${s.target.runner}'s operator, after the run: the run removes neither`,
+    phoneLinkKey: read(join(runDir, "grant", "temp-did.txt")).trim() || null,
+    agentDid,
+  };
+}
 
 const onPath = (t) => spawnSync("sh", ["-c", `command -v ${t}`], { stdio: "ignore" }).status === 0;
 const sha256 = (p) => createHash("sha256").update(readFileSync(p)).digest("hex");
@@ -117,16 +125,16 @@ const executable = (p) => {
 
 /** The in-process checks the `check` steps name. Each returns its problems. */
 const checks = {
-  config: () => [],
+  config: () => farmRunProblems(s),
   guards: () => [
     ...emulatorProblems(s.emulator, process.env),
     ...publicUrlProblems(s),
     ...lockProblems(s.lock),
     ...p1Problems(s.p1, homedir()),
-    ...farmProblems(commandsOf([...plan.up, ...plan.leg, ...plan.down], { ...DRY_CONTEXT, runDir, settings: s }), s.farm),
+    ...farmProblems(commandsOf([...plan.up, ...plan.leg, ...plan.down], { ...dryContext(s), runDir, settings: s }), s.farm),
   ],
   tools: () => [
-    ...missingTools(["node", "python3", "redis-server", "redis-cli", "curl", "git", "adb", "npm"], onPath).map((t) => `${t} is not on PATH`),
+    ...missingTools(toolsFor(s), onPath).map((t) => `${t} is not on PATH`),
     ...(executable(emulatorBin()) ? [] : [`no Android emulator at ${emulatorBin()} (ANDROID_HOME)`]),
   ],
   "pin-vta": () =>
@@ -303,7 +311,7 @@ const seq = createSequence({
 });
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => seq.stop(sig));
 
-log(`${command}: lab home ${s.labHome}; run directory ${runDir}`);
+log(`${command}: target ${targetLine(s.target)}; lab home ${s.labHome}; run directory ${runDir}`);
 let exit = 1;
 try {
   exit = await seq.run();
@@ -312,6 +320,7 @@ try {
     command,
     startedAt: stamp,
     ...(seq.state.stopping ? { stoppedBy: seq.state.stopping } : {}),
+    target: s.target.kind === "farm" ? { ...s.target, versions: ctx.farmVersions ?? null, runnerWrites: runnerWrites() } : s.target,
     pins: config.pins,
     lab: { mediatorDid: ctx.mediatorDid ?? null, vtaDid: ctx.vtaDid ?? null, vtaBaseUrl: ctx.vtaBaseUrl ?? null },
     emulator: { avd: s.emulator.avd, serial: s.emulator.serial },
