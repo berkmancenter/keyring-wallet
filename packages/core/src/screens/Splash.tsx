@@ -29,7 +29,11 @@ const Splash: React.FC<SplashProps> = ({ initializeAgent }) => {
   const { ColorPalette } = useTheme()
   const { LoadingIndicator } = useAnimatedComponents()
   const initializing = useRef(false)
-  const [logger, ocaBundleResolver, { enableAttestation }] = useServices([TOKENS.UTIL_LOGGER, TOKENS.UTIL_OCA_RESOLVER, TOKENS.CONFIG])
+  const [logger, ocaBundleResolver, { enableAttestation }] = useServices([
+    TOKENS.UTIL_LOGGER,
+    TOKENS.UTIL_OCA_RESOLVER,
+    TOKENS.CONFIG,
+  ])
   const { setupAttestation } = useAttestation()
 
   const styles = StyleSheet.create({
@@ -77,13 +81,18 @@ const Splash: React.FC<SplashProps> = ({ initializeAgent }) => {
     }
 
     initAgentAsyncEffect()
-
-  }, [initializeAgent, ocaBundleResolver, logger, walletSecret, t, store.authentication.didAuthenticate, setupAttestation])
+  }, [
+    initializeAgent,
+    ocaBundleResolver,
+    logger,
+    walletSecret,
+    t,
+    store.authentication.didAuthenticate,
+    setupAttestation,
+  ])
 
   useEffect(() => {
-
-    if (!store.authentication.didAuthenticate)
-      return
+    if (!store.authentication.didAuthenticate) return
 
     const initAttestation = async (): Promise<void> => {
       try {
@@ -101,7 +110,6 @@ const Splash: React.FC<SplashProps> = ({ initializeAgent }) => {
     }
 
     initAttestation()
-
   }, [setupAttestation, enableAttestation, logger, store.authentication.didAuthenticate, t])
 
   return (
