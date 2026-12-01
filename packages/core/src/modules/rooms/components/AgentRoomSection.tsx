@@ -1,6 +1,7 @@
 /**
- * Room info's "Agents in this room" (step 7.13; canvas frame 37): the owner's agents in this room, each with the
- * memories it can use, then "Add an agent", then what an agent added here can reach.
+ * Room info's "Agents in this room" (step 7.13; canvas frame 37): the owner's agents in this room, each with
+ * "Belongs to <owner>" (never its memories, which it does not use in a room: plan §6, D55), then "Add an agent", then
+ * what an agent added here can reach.
  *
  * A view: it draws what it is given and calls back, and it is not reachable yet. The container that feeds it from
  * fb's `useRoomAgents(roomId)` and mounts it in RoomInfo, behind `isAgentRoomsEnabled()`, is a follow-up once that
@@ -26,6 +27,8 @@ export interface RoomAgentInRoom {
   agentId: string
   name: string
   memoryNames: string[]
+  /** The name of the persona the agent belongs to: the row's "Belongs to <owner>"; '' draws no owner line. */
+  owner: string
 }
 export interface RoomAgentAddable {
   agentId: string
@@ -77,6 +80,9 @@ export const agentRoomSection = (room: RoomAgents): AgentRoomSectionData | null 
     tier: room.tier,
   }
 }
+
+// Names are drawn as text, not HTML: the app's i18next escapes values by default (as AgentsSection's owners are).
+const RAW = { interpolation: { escapeValue: false } }
 
 /** Why "Add an agent" is off, if it is: the tier first (ruling 7), then the community's setting (§3.8, PLAN:644). */
 const addOffReason = (tier: RoomAgentsTier, setting: RoomAgentsSetting) => {
@@ -168,11 +174,12 @@ const AgentRoomSection: React.FC<AgentRoomSectionProps> = ({
                 <ThemedText style={styles.name}>{agent.name}</ThemedText>
                 <AgentTag />
               </View>
-              <ThemedText style={styles.sub}>
-                {agent.memoryNames.length > 0
-                  ? t('ConnectedAgents.AgentMemory', { names: agent.memoryNames.join(', ') })
-                  : t('ConnectedAgents.AgentNoMemory')}
-              </ThemedText>
+              {/* The owner, not the memories: the agent never uses its memories in a room (plan §6, D55). */}
+              {agent.owner ? (
+                <ThemedText style={styles.sub}>
+                  {t('ConnectedAgents.BelongsTo', { owner: agent.owner, ...RAW })}
+                </ThemedText>
+              ) : null}
             </View>
             <Icon name="chevron-right" size={24} color={ColorPalette.grayscale.mediumGrey} />
           </Pressable>

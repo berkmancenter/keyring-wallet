@@ -20,6 +20,7 @@ import {
   ACL_KEY_ID_MAX,
   agentAccessWrites,
   agentGrantPayload,
+  capabilityScopeOf,
   keyScopeAllows,
   keyScopeListsExactly,
   pageContinuation,
@@ -159,11 +160,26 @@ describe('grantApplication: acl/grant 0.3 only', () => {
     })
   })
 
-  it('with no capability chosen, the entry holds none', () => {
-    expect(agentGrantPayload({ ...GRANT, capabilities: [] })).toMatchObject({
-      entry: { capabilities: { scope: 'none' } },
+  it('with no capability, no entry is built: a VTA cannot hold one with none', () => {
+    // The schema allows `{ scope: 'none' }`, and a VTA refuses it all the same: acl/grant 0.3 answers
+    // `malformedRequest`, "this VTA cannot hold an entry with no capabilities at all" (measured on a lab VTA 0.87.2,
+    // 2026-11-30; the same text in vta-service at 0.84.0 and 0.87.0). So it is refused here, before anything is sent.
+    expect(() => agentGrantPayload({ ...GRANT, capabilities: [] })).toThrow('at least one capability')
+    expect(() => capabilityScopeOf([])).toThrow('a VTA cannot hold an entry with none')
+    expectValid(S.request(VTA_TASK.aclGrant03), {
+      entry: { ...(agentGrantPayload(GRANT).entry as object), capabilities: { scope: 'none' } },
     })
-    expectValid(S.request(VTA_TASK.aclGrant03), agentGrantPayload({ ...GRANT, capabilities: [] }))
+    // CONTROL: one capability is an entry, and the least an agent with no memory holds.
+    expect(agentGrantPayload({ ...GRANT, capabilities: ['memory-read'] })).toMatchObject({
+      entry: { capabilities: { scope: 'listed', grants: [{ capability: 'memory-read' }] } },
+    })
+    expectValid(S.request(VTA_TASK.aclGrant03), agentGrantPayload({ ...GRANT, capabilities: ['memory-read'] }))
+  })
+
+  it('a grant with no capability sends nothing to the VTA', async () => {
+    const { vta, sent } = withVta(() => ({}))
+    await expect(vta.grantApplication({ ...GRANT, capabilities: [] })).rejects.toThrow('at least one capability')
+    expect(sent).toEqual([])
   })
 
   it('a VTA that serves no 0.3 is refused, and no older version is asked', async () => {
@@ -242,12 +258,17 @@ describe('narrowOrWidenCapabilities: narrow through acl/revoke 0.3, widen throug
 
   it('capabilities, either way, through acl/update (a reduction is accepted there)', async () => {
     const { vta, sent } = withVta(answerFor(['a']))
+    await vta.narrowOrWidenCapabilities({ subject: K_A, capabilities: ['memory-read', 'memory-write'] })
     await vta.narrowOrWidenCapabilities({ subject: K_A, capabilities: ['memory-read'] })
-    await vta.narrowOrWidenCapabilities({ subject: K_A, capabilities: [] })
     expect(sent.map((s) => s.payload.capabilities)).toEqual([
+      { scope: 'listed', grants: [{ capability: 'memory-read' }, { capability: 'memory-write' }] },
       { scope: 'listed', grants: [{ capability: 'memory-read' }] },
-      { scope: 'none' },
     ])
+    // A reduction to nothing is not one a VTA can hold: refused before it is sent.
+    await expect(vta.narrowOrWidenCapabilities({ subject: K_A, capabilities: [] })).rejects.toThrow(
+      'at least one capability'
+    )
+    expect(sent).toHaveLength(2)
   })
 
   it('a half-applied change: the narrowing stays, and only a retry computed from the entry as it now is goes through', async () => {
@@ -280,7 +301,9 @@ describe('narrowOrWidenCapabilities: narrow through acl/revoke 0.3, widen throug
     ])
     expect(() => agentAccessWrites({ subject: K_A, expiresAt: 'tomorrow' })).toThrow('not a time')
     // control: no expiry asked, none sent
-    expect(agentAccessWrites({ subject: K_A, capabilities: [] })[0].payload).not.toHaveProperty('expiresAt')
+    expect(agentAccessWrites({ subject: K_A, capabilities: ['memory-read'] })[0].payload).not.toHaveProperty(
+      'expiresAt'
+    )
   })
 
   it('nothing to change sends nothing', async () => {
@@ -565,6 +588,99 @@ describe('entryKind and findAgentEntries: found by deviceId after the subject ch
     expect(found.matches.map((m) => [m.entry.subject, m.deviceId, m.kind])).toEqual([[K_B, 'dev-1', 'ai-agent']])
     // control: without the deviceId, the stored subject K_A matches nothing (the swap moved the entry away from it)
     expect((await vta.findAgentEntries({ subject: K_A })).matches).toEqual([])
+  })
+
+  it('listAgentEntries gives every entry with its device, and is incomplete when either listing is', async () => {
+    const whole = vtaAfterSwap()
+    const listed = await whole.vta.listAgentEntries()
+    expect(listed.complete).toBe(true)
+    expect(listed.matches.map((m) => m.entry.subject)).toEqual([K_B, OTHER])
+    expect(listed.matches[0]).toMatchObject({ deviceId: 'dev-1', kind: 'ai-agent' })
+    // CONTROL: the same entries by a query still give only the agent's.
+    expect((await whole.vta.findAgentEntries({ deviceId: 'dev-1' })).matches.map((m) => m.entry.subject)).toEqual([K_B])
+    // Every page is read before anything is said to be complete: two pages give both entries.
+    const paged = vtaAfterSwap([
+      { entries: [wireEntry(OTHER, ['z'])], nextCursor: 'n1' },
+      { entries: [wireEntry(K_B, ['a'])] },
+    ])
+    expect(await paged.vta.listAgentEntries()).toMatchObject({
+      complete: true,
+      matches: [{ entry: { subject: OTHER } }, { entry: { subject: K_B } }],
+    })
+    // A listing that cannot be continued is said to be incomplete, so nothing is decided from it.
+    const cut = vtaAfterSwap([{ entries: [wireEntry(K_B, ['a'])], nextCursor: 'again' }])
+    expect((await cut.vta.listAgentEntries()).complete).toBe(false)
+  })
+
+  // A subject with more than one device row, and a device the VTA refuses.
+  describe('the device of a subject with several rows, or a disabled or wiped one', () => {
+    const listingWith = (devices: Record<string, unknown>[]) =>
+      withVta((type) => {
+        if (type.includes('/device/list/')) return { devices }
+        if (type.includes('/acl/list/')) return { entries: [wireEntry(K_B, ['a'])] }
+        throw new Error(`unexpected ${type}`)
+      })
+    const gone = (row: Record<string, unknown>, how: 'disabledAt' | 'wipedAt') => ({
+      ...row,
+      [how]: '2026-11-25T13:00:00Z',
+    })
+
+    it("a live AI agent's row is taken whatever order the VTA lists the rows in", async () => {
+      const rows = [binding('dev-m', K_B, 'mediator'), binding('dev-a', K_B)]
+      for (const devices of [rows, [...rows].reverse()]) {
+        const { vta } = listingWith(devices)
+        expect((await vta.listAgentEntries()).matches[0]).toMatchObject({ deviceId: 'dev-a', kind: 'ai-agent' })
+        expect(await vta.entryKind(K_B)).toMatchObject({ deviceId: 'dev-a', kind: 'ai-agent' })
+        expect((await vta.findAgentEntries({ subject: K_B })).matches[0]).toMatchObject({ deviceId: 'dev-a' })
+      }
+    })
+
+    it.each(['disabledAt', 'wipedAt'] as const)('a row that is %s gives way to a live one', async (how) => {
+      const rows = [gone(binding('dev-old', K_B), how), binding('dev-new', K_B)]
+      for (const devices of [rows, [...rows].reverse()]) {
+        const { vta } = listingWith(devices)
+        expect((await vta.listAgentEntries()).matches[0]).toMatchObject({ deviceId: 'dev-new', kind: 'ai-agent' })
+      }
+    })
+
+    it.each(['disabledAt', 'wipedAt'] as const)(
+      'a device that is %s and alone still finds its entry, and does not make it a registered agent',
+      async (how) => {
+        const { vta } = listingWith([gone(binding('dev-1', K_B), how)])
+        const [match] = (await vta.listAgentEntries()).matches
+        expect(match.deviceId).toBe('dev-1')
+        expect(match.kind).toBeUndefined()
+        expect(await vta.entryKind(K_B)).toEqual({ deviceId: 'dev-1', complete: true })
+        // The entry is still found by that device, so it can be removed.
+        expect((await vta.findAgentEntries({ deviceId: 'dev-1' })).matches.map((m) => m.entry.subject)).toEqual([K_B])
+      }
+    )
+
+    it('CONTROL: one live row is taken as it is, and a subject with none has no device', async () => {
+      const { vta } = listingWith([binding('dev-1', K_B)])
+      expect((await vta.listAgentEntries()).matches[0]).toMatchObject({ deviceId: 'dev-1', kind: 'ai-agent' })
+      const none = listingWith([])
+      expect((await none.vta.listAgentEntries()).matches[0]).toEqual({
+        entry: expect.objectContaining({ subject: K_B }),
+      })
+      expect(await none.vta.entryKind(K_B)).toEqual({ complete: true })
+    })
+  })
+
+  // The other half of "either listing": the access list read to its end, and the DEVICE list cut short. An entry's
+  // device and kind come from the device list, so a missing device would read as "not registered yet".
+  it('listAgentEntries is incomplete when the device list is cut short, though the access list is whole', async () => {
+    const devicesCut = withVta((type) => {
+      // A cursor the VTA gives twice cannot be followed to an end (as the paging test above has it).
+      if (type.includes('/device/list/')) return { devices: [binding('dev-9', OTHER)], nextCursor: 'same' }
+      if (type.includes('/acl/list/')) return { entries: [wireEntry(K_B, ['a']), wireEntry(OTHER, ['z'])] }
+      throw new Error(`unexpected ${type}`)
+    })
+    const listed = await devicesCut.vta.listAgentEntries()
+    expect(listed.matches.map((m) => m.entry.subject)).toEqual([K_B, OTHER])
+    expect(listed.complete).toBe(false)
+    // CONTROL: the same two listings with the device list whole are complete.
+    expect((await vtaAfterSwap().vta.listAgentEntries()).complete).toBe(true)
   })
 
   it('reads every page of the access list, and says incomplete when it cannot', async () => {

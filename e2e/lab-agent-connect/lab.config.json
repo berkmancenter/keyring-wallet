@@ -33,7 +33,7 @@
       "url": "https://github.com/albertoleon7794/vta-agent-memory.git",
       "branch": "integration/agent-connect",
       "version": "0.8.2",
-      "commit": "9cf334713d6d7bc72bcd3e94380521073960877d",
+      "commit": "83599d08cf5833a8571b2e4361b566b7ac90b0ad",
       "profile": "debug",
       "build": "cargo build --locked --bin vta-agent-memory, in a checkout at the commit above (run.mjs does it, under the lock)",
       "source": "plugin-src",
