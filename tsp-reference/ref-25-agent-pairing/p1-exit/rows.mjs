@@ -66,7 +66,8 @@ export function handleOf(name, did) {
 /** The time a leaf's presentation says it stops, as milliseconds, or undefined when it says none. */
 export function leafExpiry(answer) {
   const payload = answer?.payload ?? {};
-  const stated = payload.validUntil ?? payload.presentation?.validUntil ?? payload.presentation?.expirationDate;
+  // rooms/keys/present/0.2 answers `{ presentation, expiresAt }` (VTI vti-specs-rooms; room_oracle MintedPresentation).
+  const stated = payload.expiresAt ?? payload.validUntil ?? payload.presentation?.validUntil ?? payload.presentation?.expirationDate;
   const at = typeof stated === "string" ? Date.parse(stated) : NaN;
   return Number.isFinite(at) ? at : undefined;
 }
@@ -89,6 +90,9 @@ export function actRequest(room, persona, path, payload, nowMs) {
   };
 }
 
+/** The record in a rooms/records/get/0.3 answer, which is the record itself (`{ key, version, cleartext, createdBy, … }`). */
+export const recordOf = (answer) => (answer?.ok && typeof answer.payload?.key === "string" ? answer.payload : undefined);
+
 /** What the rows cover, in order. `hcp` rows wait on VTI V1 and never change the P1 run's own word (§7.17 fallback). */
 export const ROWS = [
   {
@@ -99,7 +103,7 @@ export const ROWS = [
   },
   {
     id: "add",
-    title: "Add to the room: one acl/update adds room-present and the persona's context, never room-open, and changes nothing else; the agent is refused rooms/keys/act",
+    title: "Add to the room: one acl/update adds room-present, the persona's context and its signing key, never room-open, and changes nothing else; the agent is refused rooms/keys/act",
     plan: "§7.17 add; §3.6 step 2; the Overview's P1 row on rooms/keys/act",
     sends: ["acl/list", "acl/update (capabilities, act)", "acl/show", "rooms/keys/act (as the agent)"],
   },
@@ -225,7 +229,7 @@ export async function runRows(ctx) {
   const recordAs = async (session, key) => {
     const answer = await asPersona(session, "rooms/records/get/0.3", { key });
     if (!answer.ok) throw new Error(`the record ${key} could not be read back: ${code(answer)}`);
-    return answer.payload?.record;
+    return recordOf(answer);
   };
 
   // What the later rows share: the agent as it stands, its device, its memory and its leaves.
@@ -280,19 +284,28 @@ export async function runRows(ctx) {
     const before = await entryOf(agent.identity.did);
     const capabilities = { scope: "listed", grants: [...(before?.capabilities?.grants ?? []), { capability: ROOM_PRESENT }] };
     const act = { scope: "contexts", contexts: [...(before?.act?.contexts ?? []), room.personaContext] };
-    // One update, as Keyring sends it: the capability and the persona's context together.
-    const update = await owner("acl/update/0.3", { subject: agent.identity.did, capabilities, act });
+    // The persona's signing key, listed: rooms/keys/present signs the leaf with it under the agent's own key scope
+    // (VTI's signing gate matches the VTA's keyId exactly), and an agent paired with keys `none` has no key.
+    const keys = { scope: "listed", keys: [room.ownerPersonaKeyId] };
+    // One update, as Keyring sends it: the capability, the persona's context and its key together.
+    const update = await owner("acl/update/0.3", { subject: agent.identity.did, capabilities, act, keys });
     const shown = await owner("acl/show/0.3", { subject: agent.identity.did });
     const after = shown.ok ? (shown.payload?.entry ?? shown.payload) : undefined;
     const grants = (after?.capabilities?.grants ?? []).map((grant) => grant.capability);
-    const unchanged = (entry) => Object.fromEntries(["role", "keys", "purposes", "label", "expiresAt"].map((name) => [name, entry?.[name]]));
+    const unchanged = (entry) => Object.fromEntries(["role", "purposes", "label", "expiresAt"].map((name) => [name, entry?.[name]]));
+    // A VTA session carries the contexts its entry had at sign-in (the token's `contexts`), so the persona's context
+    // reaches the agent with its next session, as it does the plugin's: sign in again before using it.
+    const again = update.ok ? await vta.trySignIn(agent.identity) : { ok: false };
+    if (again.ok) agent.session = again.session;
     const actByTheAgent = await vta.call(agent.session, "rooms/keys/act/0.12", actRequest(room, agent.identity.did, "rooms/records/list/0.6", { roomId: room.roomId }, ctx.now()));
     const evidence = {
       roomTier: room.tier,
       update: code(update),
       capabilitiesAfter: grants,
       actAfter: after?.act ?? null,
+      keysAfter: after?.keys ?? null,
       nothingElseChanged: Boolean(before && after) && same(unchanged(after), unchanged(before)),
+      theAgentSignsInAgain: Boolean(again.ok),
       roomsKeysActByTheAgent: code(actByTheAgent),
       refusalsAccepted: { roomsKeysActByTheAgent: "permissionDenied (a delegate presents under its own identifier)" },
     };
@@ -303,7 +316,9 @@ export async function runRows(ctx) {
       grants.includes(ROOM_PRESENT) &&
       !grants.includes(ROOM_OPEN) &&
       same(after?.act, act) &&
+      same(after?.keys, keys) &&
       evidence.nothingElseChanged &&
+      again.ok &&
       refusedWith(actByTheAgent, "permissionDenied");
     added = update.ok && grants.includes(ROOM_PRESENT);
     return put("add", ok ? PASS : FAIL, evidence);
@@ -321,7 +336,7 @@ export async function runRows(ctx) {
     const until = leafExpiry(leaves.read);
     const seen = leaves.read.ok ? await agentLists() : [];
     const got = leaves.read.ok ? await hostAs("rooms/records/get/0.3", leaves.read, { key }) : { ok: false };
-    const record = got.payload?.record;
+    const record = recordOf(got);
     const evidence = {
       theOwnerWrites: code(wrote),
       present: code(leaves.read),
@@ -369,9 +384,10 @@ export async function runRows(ctx) {
     const wrote = await asPersona(by, "rooms/records/put/0.5", { key, cleartext: { body: text } });
     const found = (await agentLists()).some((r) => r.key === key);
     const got = found ? await hostAs("rooms/records/get/0.3", leaves.read, { key }) : { ok: false };
-    const mention = got.payload?.record;
+    const mention = recordOf(got);
     const replyKey = `${key}/reply`;
-    const cleartext = { body: reply.body(mention), inReplyTo: key };
+    // A RecordReference (rooms/records/put/0.5): the key, and the version answered.
+    const cleartext = { body: reply.body(mention), inReplyTo: { key, ...(Number.isInteger(mention?.version) ? { version: mention.version } : {}) } };
     const answered = mention ? await hostAs("rooms/records/put/0.5", leaves.write, { key: replyKey, cleartext }) : { ok: false };
     const back = answered.ok ? await recordAs(by, replyKey) : undefined;
     return {
@@ -384,7 +400,7 @@ export async function runRows(ctx) {
         reply: code(answered),
         replyReadBackByTheMentioner: Boolean(back),
         replyAuthorIsTheAgent: back?.createdBy === agent.identity.did,
-        replyIsInReplyToTheMention: back?.cleartext?.inReplyTo === key,
+        replyIsInReplyToTheMention: back?.cleartext?.inReplyTo?.key === key,
         replyBodyAsWritten: back?.cleartext?.body === cleartext.body,
       },
       mention,

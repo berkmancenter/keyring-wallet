@@ -37,6 +37,7 @@ iOS and Android, and the plugin's own tests.
      "tier": "open",
      "personaContext": "<the owner persona's context id on the lab VTA>",
      "ownerPersonaDid": "did:…",
+     "ownerPersonaKeyId": "<the VTA's keyId for that persona's key (keys/create's key.keyId, e.g. m/26'/2'/2'/0')>",
      "memberPersonaDid": "did:…",
      "memberSeedFile": "<lab dir>/<the second member's seed, hex>"
    }
@@ -74,7 +75,7 @@ Misuse is refused with exit 2, as in the P0 run: a valued flag with no value, a 
 | Row | What it shows | Plan |
 |---|---|---|
 | `connect` | The owner grants the agent a 4-hour entry for one memory; the agent signs in, registers as an AI agent and writes its memory | §7.17, as §7.12 |
-| `add` | One `acl/update` adds `room-present` and the persona's context to the entry, never `room-open`, and changes nothing else; the agent is refused `rooms/keys/act` (`permissionDenied`) | §3.6 step 2; the Overview's P1 row |
+| `add` | One `acl/update` adds `room-present`, the persona's context and its signing key (keys listed as exactly the room file's `ownerPersonaKeyId`, as Keyring's add lists the persona's key) to the entry, never `room-open`, and changes nothing else; the agent then signs in again, since a VTA session keeps the contexts it was issued with; the agent is refused `rooms/keys/act` (`permissionDenied`) | §3.6 step 2; the Overview's P1 row |
 | `read` | The agent mints a `read` leaf (`rooms/keys/present`) of at most 4 hours, lists the room at its host and gets the owner's record; the host names the owner's persona as its author | §3.6 (D53) |
 | `write` | The agent writes with a `write` leaf; the owner reads it back with the agent as its author; a put with the read leaf is refused | §3.6 (D52) |
 | `mention-owner` | The owner writes `@<handle>`; the agent finds it, its author is the owner's persona (the owner gate's input, D54), and its reply is recorded `inReplyTo` the mention, by the agent | §3.6 Mentions |

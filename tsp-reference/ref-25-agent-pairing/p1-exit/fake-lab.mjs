@@ -27,6 +27,7 @@ export function fakeLab(faults = {}) {
     tier: faults.tier ?? "open",
     personaContext: "persona-owner",
     ownerPersonaDid: "did:key:zOwnerPersona",
+    ownerPersonaKeyId: "m/26'/2'/1'/0'",
     memberPersonaDid: "did:key:zMemberPersona",
   };
   // The second member: a key on the lab VTA that acts as its own persona, and is no delegate.
@@ -54,6 +55,7 @@ export function fakeLab(faults = {}) {
           entry.capabilities = clone(payload.capabilities);
           if (faults.updateAddsRoomOpen) entry.capabilities.grants.push({ capability: "room-open" });
         }
+        if (answer.ok && entry && payload.keys && !faults.updateIgnoresKeys) entry.keys = clone(payload.keys);
         if (answer.ok && entry && faults.updateRenamesTheEntry) entry.label = "renamed by the add";
         return answer;
       }
@@ -72,7 +74,10 @@ export function fakeLab(faults = {}) {
         }
         if (entry.expiresAt && Date.parse(entry.expiresAt) <= now()) return denied();
         const grants = (entry.capabilities?.grants ?? []).map((grant) => grant.capability);
-        if (!grants.includes("room-present") || !(entry.act?.contexts ?? []).includes(room.personaContext)) return denied();
+        const contexts = contextsAtSignIn.get(by) ?? [];
+        if (!grants.includes("room-present") || !contexts.includes(room.personaContext)) return denied();
+        // VTI signs the leaf with the persona's key under the caller's key scope, and fails (500) outside it.
+        if (entry.keys?.scope !== "all" && !(entry.keys?.keys ?? []).includes(room.ownerPersonaKeyId)) return broken();
         if (payload.roomId !== room.roomId) return refuse("rooms/keys/present:notFound", 404);
         if (payload.action !== "read" && payload.action !== "write") return refuse("malformedRequest", 400);
         return mint(who, payload);
@@ -103,7 +108,7 @@ export function fakeLab(faults = {}) {
     const validUntil = faults.leafStatesNoExpiry ? undefined : wire(now() + lifetime);
     const presentation = { id: `leaf-${counter}`, action: payload.action, grantedTo: who, roomId: payload.roomId, ...(validUntil ? { validUntil } : {}) };
     leaves.set(presentation.id, { ...presentation, expiresAtMs: now() + lifetime });
-    return ok({ presentation, ...(validUntil ? { validUntil } : {}) });
+    return ok({ presentation, ...(validUntil ? { expiresAt: validUntil } : {}) });
   };
 
   /** What the host does with a request it has accepted, as `author`. */
@@ -111,6 +116,8 @@ export function fakeLab(faults = {}) {
     switch (path) {
       case "rooms/records/put/0.5": {
         const cleartext = clone(payload.cleartext) ?? {};
+        // As VTI's schema: inReplyTo is a RecordReference, `{ key, version? }`.
+        if ("inReplyTo" in cleartext && typeof cleartext.inReplyTo?.key !== "string") return refuse("malformedRequest", 400);
         if (faults.hostLosesInReplyTo) delete cleartext.inReplyTo;
         if (faults.hostGarblesBodies && typeof cleartext.body === "string") cleartext.body = "…";
         let createdBy = author;
@@ -125,7 +132,7 @@ export function fakeLab(faults = {}) {
         return ok({ records: [...records.values()].map(({ key, version, createdBy }) => ({ key, version, createdBy })) });
       case "rooms/records/get/0.3": {
         const record = records.get(payload.key);
-        return record ? ok({ record: clone(record) }) : refuse("rooms/records/get:notFound", 404);
+        return record ? ok(clone(record)) : refuse("rooms/records/get:notFound", 404);
       }
       case "vtc/rooms/community/members/list/0.2": {
         if (faults.memberListFails) return broken();
@@ -167,7 +174,22 @@ export function fakeLab(faults = {}) {
     },
   };
 
-  const vta = { ...lab.vta, call };
+  // As a VTA's token does, a session keeps the contexts its entry had at sign-in: a later acl/update reaches the next one.
+  const contextsAtSignIn = new WeakMap();
+  const signedIn = (session) => {
+    if (session?.identity) contextsAtSignIn.set(session, [...(lab.entries.get(session.identity.did)?.act?.contexts ?? [])]);
+    return session;
+  };
+  const vta = {
+    ...lab.vta,
+    call,
+    signIn: (identity) => signedIn(lab.vta.signIn(identity)),
+    trySignIn: (identity) => {
+      const tried = lab.vta.trySignIn(identity);
+      if (tried.ok) signedIn(tried.session);
+      return tried;
+    },
+  };
   return {
     ...lab,
     vta,

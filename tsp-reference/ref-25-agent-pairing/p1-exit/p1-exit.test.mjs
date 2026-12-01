@@ -55,6 +55,9 @@ test("a lab that does all the plan asks passes every P1 row, and the HCP rows ar
   }
   assert.equal(r.exit, PASS);
   assert.equal(r.hcpExit, "NOT RUN");
+  // The persona's context reaches the agent with a new session (the in-memory VTA, like VTI's, keeps a session's
+  // contexts from its sign-in), so the add row signs it in again.
+  assert.equal(r.row("add").evidence.theAgentSignsInAgain, true);
   // The agent is never a member, and it wrote as itself.
   assert.equal(r.row("member-list").evidence.theAgentIsAMember, false);
   assert.equal(r.row("mention-member").evidence.replyIsTheFixedReply, true);
@@ -74,6 +77,7 @@ const FAULTS = [
   [{ tier: "attributed" }, ["add"]],
   [{ updateIgnoresCapabilities: true }, ["add", "member-list"]],
   [{ updateIgnoresAct: true }, ["add", "read", "write", "member-list", "revoke"]],
+  [{ updateIgnoresKeys: true }, ["add", "read", "write", "member-list", "revoke"]],
   [{ leafLifetimeMs: 5 * 3600e3 }, ["read", "tail"]],
   [{ leafStatesNoExpiry: true }, ["read", "tail"]],
   [{ readLeafWrites: true }, ["write"]],
