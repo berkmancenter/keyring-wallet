@@ -16,12 +16,13 @@ import { authWindowIn, touchCommands } from "./fingerprint.mjs";
 import { grantAdmin } from "./grant.mjs";
 import { companionDir, phoneInputProblems, pluginPinProblems } from "./leg.mjs";
 import { p1Problems, parseStackEnv, roomsProblems, stackProblems } from "./p1.mjs";
+import { isFarm } from "./target.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * Run the link step's prep-link-lab-vta.mjs (st.cmds[0]) into link.log; when it writes GRANT_DIR/temp-did.txt, call
- * `grant(subject)`, then write GRANT_DIR/granted for it to go on. `limitMs` ends it (TERM to its group) when set;
+ * `grant(subject)`, then write GRANT_DIR/granted for it to go on (unless `grant` returns false). `limitMs` ends it (TERM to its group) when set;
  * `tick()` runs every 2 s while it runs.
  */
 async function linkAndGrant(st, ctx, { log, track }, grant, { limitMs = 0, tick } = {}) {
@@ -51,8 +52,8 @@ async function linkAndGrant(st, ctx, { log, track }, grant, { limitMs = 0, tick 
       throw new Error(`prep-link-lab-vta.mjs did not finish in ${Math.round(limitMs / 60000)} min (see link.log)`);
     }
     if (code === null && !granted && existsSync(tempFile)) {
-      await grant(readFileSync(tempFile, "utf8").trim());
-      writeFileSync(join(env.GRANT_DIR, "granted"), `${new Date().toISOString()}\n`);
+      // `grant` returns false when someone else grants and writes `granted` (a Farm runner's operator).
+      if ((await grant(readFileSync(tempFile, "utf8").trim())) !== false) writeFileSync(join(env.GRANT_DIR, "granted"), `${new Date().toISOString()}\n`);
       granted = true;
     }
   }
@@ -84,10 +85,20 @@ export const effects = {
   /**
    * Link the phone: prep-link-lab-vta.mjs onboards and links by the VTA's address, writes the phone's temporary key to
    * GRANT_DIR/temp-did.txt and waits for GRANT_DIR/granted. Meanwhile this grants that key as ref-25's administrator
-   * at the lab VTA's loopback URL (grant.mjs), then writes `granted`.
+   * at the lab VTA's loopback URL (grant.mjs), then writes `granted`. On a farm target nothing here grants: the log
+   * names the key for the runner's operator, who grants it and creates `granted` (target.mjs).
    */
-  async linkPhone(st, ctx, { log, repo, track = (p) => p }) {
+  async linkPhone(st, ctx, { log, repo, settings, track = (p) => p }) {
     await linkAndGrant(st, ctx, { log, track }, async (subject) => {
+      if (isFarm(settings)) {
+        // A Farm runner has no administrator seed here: its operator grants the key, under the plan owner's approval
+        // of the writes, and then creates the `granted` file the link waits for (20 minutes).
+        log(
+          `the runner ${settings.target.runner}'s operator grants the phone's key ${subject} on its VTA ${settings.target.vtaDid}` +
+            ` (writes approved: ${settings.target.writesApproved}); then: touch ${join(st.env(ctx).GRANT_DIR, "granted")}`,
+        );
+        return false;
+      }
       log(`granting the phone's key ${subject} as ref-25's administrator (declared lab deviation)`);
       await grantAdmin({ repo, baseUrl: ctx.vtaBaseUrl, vtaDid: ctx.vtaDid, adminSeedFile: ctx.adminSeedFile, subject });
     });
@@ -100,7 +111,7 @@ export const effects = {
    * prep-link-lab-vta.mjs does not answer: this touches the emulator's fingerprint at that prompt, as a person would.
    */
   async hcpLinkPhone(st, ctx, { log, runCmd, track = (p) => p, settings: s }) {
-    if (!st.env(ctx).VTA_DID) throw new Error("no HCP VTA DID: hcp-stack-up did not read .hcp-demo.env");
+    if (!st.env(ctx).VTA_DID) throw new Error("no HCP VTA DID: hcp-stack-up did not read hcp.env");
     const g = st.cmds[1];
     // Straight to adb, not runCmd: a dumpsys every 2 s would fill lab.log.
     const adb = async (...a) => spawnSync("adb", a, { encoding: "utf8", timeout: 30000 }).stdout ?? "";
@@ -163,6 +174,8 @@ export const effects = {
     const run = {
       date,
       runId: basename(ctx.runDir),
+      target: s.target,
+      farmVersions: ctx.farmVersions ?? null,
       pins: { vta: s.vta, mediator: s.mediator, plugin: s.plugin },
       lab: { vtaDid: ctx.vtaDid, mediatorDid: ctx.mediatorDid },
       emulator: s.emulator,
