@@ -15,6 +15,7 @@ import { useAgent } from '@bifold/react-hooks'
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
+import { listedAiAgents } from '../../connected-agents/listedAgents'
 import { TAB_BAR_CLEARANCE } from '../screens/aboveTabBar'
 import { vtaAgent } from '../module/vtaAgent'
 import type { AgentDevice } from '../module/vtaDevices'
@@ -22,6 +23,10 @@ import { DeviceActionRefused } from '../module/vtaOwner'
 import VtaDevices, { deviceKey, deviceNameKey } from '../screens/VtaDevices'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
+// The AI agents this phone lists on its own screen: none, unless a test says otherwise.
+jest.mock('../../connected-agents/listedAgents', () => ({
+  listedAiAgents: jest.fn(async () => ({ deviceIds: new Set(), dids: new Set() })),
+}))
 
 const THIS = 'did:peer:2.Vz6MkThisPhone00000001'
 const OLD = 'did:peer:2.Vz6MkOldPhone000000002'
@@ -66,6 +71,44 @@ beforeEach(() => {
   ;(useFocusEffect as jest.Mock).mockImplementation((effect: () => void) => require('react').useEffect(effect, []))
   ;(useAgent as jest.Mock).mockReturnValue({ agent: {} })
   jest.spyOn(vtaAgent, 'canRotatePersonaKeys').mockResolvedValue('unknown')
+})
+
+describe('an AI agent among the devices', () => {
+  const AGENT = 'did:key:z6MkAiAgent00000000004'
+  const aiAgent = device(AGENT, {
+    deviceId: 'dev-agent',
+    displayName: 'Notes helper',
+    limitedAccess: true,
+    aiAgent: true,
+  })
+  const listing = (deviceIds: string[], dids: string[]) =>
+    (listedAiAgents as jest.Mock).mockResolvedValue({ deviceIds: new Set(deviceIds), dids: new Set(dids) })
+  beforeEach(() => listing([], []))
+
+  test('one this phone lists under AI agents is not repeated on My devices', async () => {
+    jest.spyOn(vtaAgent, 'agentDevices').mockResolvedValue([thisPhone, oldPhone, aiAgent])
+    listing(['dev-agent'], [])
+    const tree = await show()
+    expect(tree.queryByTestId(id(`AgentDevice_${deviceKey(AGENT)}`))).toBeNull()
+    // The owner's own devices are all still there.
+    expect(tree.getByTestId(id(`AgentDevice_${deviceKey(THIS)}`))).toBeTruthy()
+    expect(tree.getByTestId(id(`AgentDevice_${deviceKey(OLD)}`))).toBeTruthy()
+  })
+
+  test('CONTROL: one this phone does not list stays, with its Remove, so it is never shown nowhere', async () => {
+    jest.spyOn(vtaAgent, 'agentDevices').mockResolvedValue([thisPhone, aiAgent])
+    const tree = await show()
+    expect(tree.getByTestId(id(`AgentDevice_${deviceKey(AGENT)}`))).toHaveTextContent(/Notes helper/)
+    expect(tree.getByTestId(id(`AgentDeviceRemove_${deviceKey(AGENT)}`))).toBeTruthy()
+  })
+
+  test('CONTROL: the same row with no AI agent reading stays, though a listed agent has its device', async () => {
+    const noKind = device(AGENT, { deviceId: 'dev-agent', displayName: 'Notes helper' })
+    jest.spyOn(vtaAgent, 'agentDevices').mockResolvedValue([thisPhone, noKind])
+    listing(['dev-agent'], [AGENT])
+    const tree = await show()
+    expect(tree.getByTestId(id(`AgentDevice_${deviceKey(AGENT)}`))).toBeTruthy()
+  })
 })
 
 describe('your devices', () => {

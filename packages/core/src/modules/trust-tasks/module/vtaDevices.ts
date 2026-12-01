@@ -108,6 +108,12 @@ export interface AgentDevice {
   kind?: 'keyring'
   /** Its access-list role is not `admin`: it can use the agent for some tasks but not manage it (IN-200b). */
   limitedAccess?: boolean
+  /**
+   * The binding says it is an AI agent (`consumerKind` `{ kind: service, serviceKind: aiAgent }`): something the owner
+   * connected, not the owner on another device. Set only on that reading. A binding with no kind, another kind, or a
+   * kind this cannot read leaves it undefined, and the row is then treated as any other device.
+   */
+  aiAgent?: true
 }
 
 type Json = Record<string, unknown>
@@ -145,7 +151,33 @@ function bindingFields(b: Json): Partial<AgentDevice> & Pick<AgentDevice, 'acces
     accessRevoked: Boolean(disabledAt || wipedAt),
     wipePending: Boolean(wipedAt),
     ...(platform === 'ios' || platform === 'android' ? { kind: 'keyring' as const } : {}),
+    ...(isAiAgentKind(b.consumerKind) ? { aiAgent: true as const } : {}),
   }
+}
+
+/** Whether a binding's `consumerKind` reads as an AI agent: exactly the service kind `aiAgent`, nothing looser. */
+function isAiAgentKind(consumerKind: unknown): boolean {
+  if (typeof consumerKind !== 'object' || consumerKind === null) return false
+  const k = consumerKind as { kind?: unknown; serviceKind?: unknown }
+  return k.kind === 'service' && k.serviceKind === 'aiAgent'
+}
+
+/** The AI agents this phone already lists on its own screen: by the device they registered, and by their key. */
+export type ListedAiAgents = { deviceIds: ReadonlySet<string>; dids: ReadonlySet<string> }
+
+/**
+ * The devices My devices lists: every one, except an AI agent this phone already shows under AI agents, where it is
+ * managed (Revoke, Remove). An AI agent this phone does NOT list there stays here, so nothing that holds access to the
+ * agent is shown nowhere: one connected from another phone, or by a tool, is still seen, and can still be removed.
+ */
+export function devicesOfTheOwner(devices: AgentDevice[], listed: ListedAiAgents): AgentDevice[] {
+  return devices.filter(
+    (d) =>
+      !(
+        d.aiAgent === true &&
+        ((d.deviceId !== undefined && listed.deviceIds.has(d.deviceId)) || listed.dids.has(d.did))
+      )
+  )
 }
 
 /**
@@ -385,8 +417,9 @@ export function liveSiblings(
   windowMs = LIVENESS_WINDOW_MS
 ): AgentDevice[] {
   return devices.filter((d) => {
-    // A key with limited access does not act as this agent.
-    if (d.isThisPhone || d.accessRevoked || d.limitedAccess || !d.lastSeenAt) return false
+    // A key with limited access does not act as this agent. Nor does an AI agent: it is not the owner on another
+    // device, so "also open as you" is not said of it (the registered-devices listing carries no role to tell by).
+    if (d.isThisPhone || d.accessRevoked || d.limitedAccess || d.aiAgent || !d.lastSeenAt) return false
     const seen = Date.parse(d.lastSeenAt)
     return Number.isFinite(seen) && now.getTime() - seen <= windowMs
   })
