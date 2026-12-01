@@ -166,16 +166,17 @@ export function mediatorCasesOf({ mode, env, rung = RUNG, spawn = spawnSync, now
 
 /**
  * A cleanup file, checked before the lab is asked anything: only a list this tool wrote, for this lab, is ever acted
- * on, since the cleanup removes what the file names (memories with `force`).
+ * on, since the cleanup removes what the file names (memories with `force`). `tool` is the tool that wrote it
+ * (p1-exit passes its own name, so neither run takes the other's file).
  */
-export function readCleanupFile(file, dir, { readFile = readFileSync, realpath = realpathSync } = {}) {
+export function readCleanupFile(file, dir, { readFile = readFileSync, realpath = realpathSync, tool = "p0-exit" } = {}) {
   let manifest;
   try {
     manifest = JSON.parse(readFile(file, "utf8"));
   } catch {
     throw new Refusal(`${file} is not a cleanup file this tool wrote: it cannot be read as JSON. Nothing was removed.`);
   }
-  if (manifest?.tool !== "p0-exit" || !Array.isArray(manifest.subjects) || !Array.isArray(manifest.contexts)) throw new Refusal(`${file} is not a cleanup file this tool wrote. Nothing was removed.`);
+  if (manifest?.tool !== tool || !Array.isArray(manifest.subjects) || !Array.isArray(manifest.contexts)) throw new Refusal(`${file} is not a cleanup file this tool wrote. Nothing was removed.`);
   let theirs = manifest.labDir;
   try {
     theirs = realpath(manifest.labDir);
@@ -186,19 +187,22 @@ export function readCleanupFile(file, dir, { readFile = readFileSync, realpath =
   return manifest;
 }
 
-/** The command line read: the flags, each valued flag's value, and a refusal for anything else. */
-export function readArgs(args) {
-  const unknown = args.filter((a) => a.startsWith("-") && !known.has(a));
+/**
+ * The command line read: the flags, each valued flag's value, and a refusal for anything else. `valued` and `flags`
+ * are this run's by default; p1-exit passes its own.
+ */
+export function readArgs(args, { valued = VALUED, flags = known } = {}) {
+  const unknown = args.filter((a) => a.startsWith("-") && !flags.has(a));
   if (unknown.length) throw new Refusal(`unknown argument: ${unknown.join(", ")} (see --help)`);
   const given = {};
-  for (const name of VALUED) {
+  for (const name of valued) {
     if (!args.includes(name)) continue;
     const value = args[args.indexOf(name) + 1];
     if (value === undefined || value.startsWith("-")) throw new Refusal(`${name} needs a value (see --help)`);
     given[name] = value;
   }
   // A word that is neither a flag nor a flag's value: `run.mjs cleanup.json` is a misuse, never a full run.
-  const stray = args.filter((a, i) => !a.startsWith("-") && !(i > 0 && VALUED.includes(args[i - 1])));
+  const stray = args.filter((a, i) => !a.startsWith("-") && !(i > 0 && valued.includes(args[i - 1])));
   if (stray.length) throw new Refusal(`unexpected argument: ${stray.join(", ")} (did you mean --cleanup <file>? see --help)`);
   return { flag: (name) => args.includes(name), given };
 }
