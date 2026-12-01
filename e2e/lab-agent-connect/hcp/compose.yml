@@ -1,5 +1,6 @@
 # The HCP phase's stack (LAB_HCP=1; README, "The HCP phase"): a VTA built with `hcp`, the messaging mediator and its
-# redis, under the lab's own compose project and ports. DEV ONLY: plaintext secrets, an OPEN mediator ACL.
+# redis, under the lab's own compose project and ports; with LAB_HCP_ROOMS=1 also the VTC that hosts the lab's rooms
+# (profile `rooms`). DEV ONLY: plaintext secrets, an OPEN mediator ACL.
 # hcp/stack.mjs runs it (`up` starts the quick tunnels first and passes their hosts in); nothing else does. The images
 # are lab.config.json's `hcp` pins, by tag; run.mjs checks their image ids before anything starts and the running
 # containers' after.
@@ -67,6 +68,40 @@ services:
       retries: 24
       start_period: 5s
 
+  # The rooms part (LAB_HCP_ROOMS=1, `--profile rooms`): the VTC, the community whose rooms the lab uses, from the same
+  # VTI commit as the VTA. Its DID is a did:webvh at its tunnel host; it reaches the VTA at the VTA's DID (its tunnel
+  # host), so it has a network namespace of its own and survives stack.mjs manage restarting the VTA.
+  vtc:
+    profiles: ["rooms"]
+    image: ${VTC_IMAGE:-none}
+    entrypoint: ["/bin/sh", "/vtc-entrypoint.sh"]
+    command: []
+    depends_on:
+      vta:
+        condition: service_healthy
+    environment:
+      ADMIN_DID: "${ADMIN_DID:?}"
+      PUBLIC_HOST: "${VTC_PUBLIC_HOST:-}"
+      MEDIATOR_DID: "${MEDIATOR_DID:?}"
+      MEDIATOR_HOST: "${MEDIATOR_PUBLIC_HOST:?}"
+      VTA_PORT: "${VTA_PORT:?}"
+      VTC_PORT: "${VTC_PORT:-8272}"
+      VTC_SERVER_HOST: "0.0.0.0"
+      VTC_SERVER_PORT: "${VTC_PORT:-8272}"
+      VTC_CONTEXT: "vtc"
+    ports:
+      - "127.0.0.1:${VTC_PORT:-8272}:${VTC_PORT:-8272}"
+    volumes:
+      - vtc-data:/var/lib/vtc
+      - ./vtc-entrypoint.sh:/vtc-entrypoint.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:$${VTC_SERVER_PORT}/health >/dev/null && wget -qO- http://localhost:$${VTC_SERVER_PORT}/.well-known/did.jsonl >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 36
+      start_period: 10s
+
 volumes:
   vta-data:
   mediator-data:
+  vtc-data:

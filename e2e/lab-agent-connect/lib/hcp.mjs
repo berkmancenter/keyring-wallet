@@ -43,8 +43,25 @@ export function hcpConfigProblems(config) {
   if (!h.cli?.binary) out.push("hcp.cli.binary is missing");
   if (!/^lab-[a-z0-9-]+$/.test(h.project ?? "")) out.push("hcp.project is not a lab compose project (lab-…)");
   for (const k of ["vta", "mediator"]) if (!Number.isInteger(h.ports?.[k])) out.push(`hcp.ports.${k} is not a port`);
+  out.push(...vtcConfigProblems(h));
   out.push(...appIdProblems(h.appId));
   for (const k of ["agentName", "question", "seeded", "newMemory"]) if (typeof h[k] !== "string" || !h[k]) out.push(`hcp.${k} is missing`);
+  return out;
+}
+
+/**
+ * What is wrong with the `hcp.vtc` pin and port (D5, the rooms part): the VTC built from the VTA's own VTI commit, so
+ * the room host and the VTA that mints the room presentations speak the same `rooms/*` versions.
+ */
+export function vtcConfigProblems(h) {
+  const out = [];
+  if (!h.vtc?.image) out.push("hcp.vtc.image is missing");
+  if (!IMAGE_ID.test(h.vtc?.imageId ?? "")) out.push("hcp.vtc.imageId is not an image id (sha256:<64 hex>)");
+  if (!COMMIT.test(h.vtc?.build?.commit ?? "")) out.push("hcp.vtc.build.commit is not a full 40-character commit");
+  else if (h.vtc.build.commit !== h.vta?.build?.commit) out.push("hcp.vtc.build.commit is not hcp.vta.build.commit: the room host and the VTA come from one VTI commit");
+  if (!SHA256.test(h.vtc?.build?.dockerfileSha256 ?? "")) out.push("hcp.vtc.build.dockerfileSha256 is not a sha256");
+  if (!Number.isInteger(h.ports?.vtc)) out.push("hcp.ports.vtc is not a port");
+  else if ([h.ports.vta, h.ports.mediator].includes(h.ports.vtc)) out.push("hcp.ports.vtc is the VTA's or the mediator's port");
   return out;
 }
 
@@ -67,15 +84,17 @@ export function apkPackageProblems(badging, appId) {
 /**
  * The HCP phase's settings. From the environment: LAB_HCP (1: run it), LAB_HCP_CLI_BIN (the CLI binary; default the config's, under the lab home),
  * LAB_APK (the Keyring Dev build), LAB_APP_ID (checked as `.dev` like the config's), DOCKER_HOST (the daemon the
- * stack runs on).
+ * stack runs on), LAB_HCP_ROOMS (1: the stack also runs the VTC that hosts the lab's rooms, D5).
  */
 export function resolveHcp(config, env, home, labHome) {
   const h = config.hcp;
   return {
     enabled: env.LAB_HCP === "1",
+    rooms: env.LAB_HCP_ROOMS === "1",
     state: expandPath(h.state, home, labHome),
     vta: { ...h.vta },
     mediator: { ...h.mediator },
+    vtc: { ...h.vtc },
     cli: { ...h.cli, bin: expandPath(env.LAB_HCP_CLI_BIN || h.cli.binary, home, labHome) },
     project: h.project,
     ports: { ...h.ports },
@@ -90,14 +109,15 @@ export function resolveHcp(config, env, home, labHome) {
 }
 
 /**
- * The pins against what was measured: `{ vtaImageId, mediatorImageId, cliSha256 }` (empty when absent).
- * Nothing is moved, pulled or built here: a mismatch refuses the run.
+ * The pins against what was measured: `{ vtaImageId, mediatorImageId, vtcImageId, cliSha256 }` (empty when absent;
+ * the VTC's only with rooms on). Nothing is moved, pulled or built here: a mismatch refuses the run.
  */
 export function hcpPinProblems(h, m) {
   const out = [];
   for (const [k, id] of [
     ["vta", m.vtaImageId],
     ["mediator", m.mediatorImageId],
+    ...(h.rooms ? [["vtc", m.vtcImageId]] : []),
   ]) {
     if (!id) out.push(`no image ${h[k].image} on this Docker daemon${h.dockerHost ? ` (${h.dockerHost})` : ""}`);
     else if (id !== h[k].imageId) out.push(`${h[k].image} is ${id}, not the pin's ${h[k].imageId}`);
@@ -115,6 +135,7 @@ export function hcpStackEnv(h) {
     MEDIATOR_PORT: String(h.ports.mediator),
     VTA_IMAGE: h.vta.image,
     MEDIATOR_IMAGE: h.mediator.image,
+    ...(h.rooms ? { LAB_HCP_ROOMS: "1", VTC_PORT: String(h.ports.vtc), VTC_IMAGE: h.vtc.image } : {}),
     LAB_HCP_STATE: h.state,
     ...(h.dockerHost ? { DOCKER_HOST: h.dockerHost } : {}),
   };
@@ -133,12 +154,14 @@ export function parseDemoEnv(text) {
   return out;
 }
 
-/** What the run needs from `hcp.env`, or why it cannot go on. */
-export function demoEnvProblems(e) {
+/** What the run needs from `hcp.env`, or why it cannot go on; with rooms on, the VTC too. */
+export function demoEnvProblems(e, { rooms = false } = {}) {
   const out = [];
   if (!/^did:webvh:/.test(e.HCP_VTA_DID ?? "")) out.push("HCP_VTA_DID is not a did:webvh");
   if (!/^did:/.test(e.HCP_MEDIATOR_DID ?? "")) out.push("HCP_MEDIATOR_DID is missing");
   if (!/^https:\/\//.test(e.HCP_VTA_URL ?? "")) out.push("HCP_VTA_URL is not https");
+  if (rooms && !/^did:webvh:/.test(e.HCP_VTC_DID ?? "")) out.push("HCP_VTC_DID is not a did:webvh (LAB_HCP_ROOMS=1: the stack's VTC)");
+  if (rooms && !/^https:\/\//.test(e.HCP_VTC_URL ?? "")) out.push("HCP_VTC_URL is not https");
   return out;
 }
 
@@ -152,6 +175,7 @@ export function stackImageProblems(text, h) {
   for (const [svc, pin] of [
     ["vta", h.vta],
     ["mediator", h.mediator],
+    ...(h.rooms ? [["vtc", h.vtc]] : []),
   ]) {
     const row = rows.find(([name]) => new RegExp(`^/?${h.project}[-_]${svc}[-_]\\d+$`).test(name));
     if (!row) out.push(`no ${svc} container in compose project ${h.project}`);
@@ -159,6 +183,46 @@ export function stackImageProblems(text, h) {
   }
   return out;
 }
+
+/** The VTA context the VTC is set up in (its keys and its hand-off grant), as openvti-starter's `vtc` default. */
+export const VTC_CONTEXT = "vtc";
+
+/**
+ * The one-time hand-off the VTC's setup did:key needs at the VTA (`vtc setup --from` phase 2): admin on the VTC's
+ * context only, for one hour, marked as a hand-off (openvti-starter's grantHandoff, acl/grant/0.3).
+ */
+export function handoffEntry(subject, context, now, ttlMs = 3_600_000) {
+  if (!/^did:key:z[1-9A-HJ-NP-Za-km-z]+$/.test(String(subject ?? ""))) throw new Error(`the VTC's setup key is not a did:key: ${String(subject).slice(0, 80)}`);
+  return {
+    subject,
+    role: "admin",
+    act: { scope: "contexts", contexts: [context] },
+    keys: { scope: "all" },
+    capabilities: { scope: "ceiling" },
+    purposes: { scope: "any" },
+    label: `${context} setup (lab rooms)`,
+    expiresAt: new Date(now.getTime() + ttlMs).toISOString().replace(/\.\d{3}Z$/, "Z"),
+    ext: { "org.openvtc.handoff": true },
+  };
+}
+
+/** The setup did:key in the file `vtc setup --setup-key-out` wrote, or "" before it exists. */
+export const setupDidFromKey = (text) => String(text ?? "").match(/did:key:z[1-9A-HJ-NP-Za-km-z]+/)?.[0] ?? "";
+
+/**
+ * The HCP rows of the P1 exit (7.17, 7.29) and what each waits on. None runs on this stack yet: each needs a VTI V1
+ * task VTI main does not serve, or the lab's room setup (README, "Rooms on the HCP stack"). Recorded, never faked.
+ */
+export const HCP_P1_ROWS = Object.freeze([
+  { row: "hcp-room-add", what: "an agent added to an open room on the HCP path (no onward sharing, D59)", waits: "the lab's open room and second member on this stack (the room setup), and C11" },
+  { row: "hcp-what-it-saw", what: "\"What my agent saw\" shown", waits: "VTI V1 H1 (hcp/grants/read-own); disclosures/summary alone is P0's" },
+  { row: "hcp-answers-on", what: "the \"Answers on\" directive applied by the plugin in code", waits: "VTI V1 A7 (hcp/directives/set)" },
+  { row: "hcp-delete-memory", what: "Delete memory withdrawing entries", waits: "VTI V1 H1 (hcp/entries/get, withdraw, revise)" },
+  { row: "hcp-http-parity", what: "the same operation over HTTP parity returning the same result", waits: "VTI V1 H0/A10 (the HTTP binding)" },
+]);
+
+/** Why the P1 HCP rows are not run, as one line. */
+export const HCP_P1_SKIP = `the P1 HCP rows wait on VTI V1 and the room setup: ${HCP_P1_ROWS.map((r) => `${r.row} (${r.waits})`).join("; ")}`;
 
 /** Shown on the consent checklist as the agent's operator ([hcp.client_operator]). */
 export const HCP_OPERATOR = Object.freeze({ id: "urn:keyring:lab-agent-connect:hcp:agent-operator", name: "Keyring lab agent operator" });
@@ -251,7 +315,7 @@ export function hcpPlan(s, h, repo) {
     base.config,
     { id: "hcp-guards", title: `the emulator is the lab's own (${s.emulator.avd} on ${s.emulator.serial}), the app is ${h.appId} (never ${STORE_APP_ID}), and no step calls the Farm`, phase: "check", check: "hcpGuards" },
     { id: "hcp-tools", title: "node, npm, git, docker, cloudflared, adb and the Android emulator are on this machine", phase: "check", check: "hcpTools" },
-    { id: "hcp-pins", title: `the images ${h.vta.image} and ${h.mediator.image} at their pinned ids, the CLI's sha256 the pin's`, phase: "check", check: "hcpPins" },
+    { id: "hcp-pins", title: `the images ${h.vta.image}, ${h.mediator.image}${h.rooms ? ` and ${h.vtc.image}` : ""} at their pinned ids, the CLI's sha256 the pin's`, phase: "check", check: "hcpPins" },
     { id: "hcp-apk", title: `the Keyring Dev build (LAB_APK) is ${h.appId}`, phase: "check", check: "hcpApk" },
     base.avd,
     base.lock,
@@ -305,13 +369,13 @@ export function hcpPlan(s, h, repo) {
     },
     {
       id: "hcp-stack-up",
-      title: `the HCP stack (hcp/stack.mjs up): quick tunnels, the mediator admitting its tunnel's origin, the VTA with [hcp] (Management Client: the lab admin), the context seeded; compose project ${h.project}, VTA ${h.ports.vta}, mediator ${h.ports.mediator}`,
+      title: `the HCP stack (hcp/stack.mjs up): quick tunnels, the mediator admitting its tunnel's origin, the VTA with [hcp] (Management Client: the lab admin), the context seeded${h.rooms ? ", the VTC that hosts the rooms (its context and setup hand-off at the VTA)" : ""}; compose project ${h.project}, VTA ${h.ports.vta}, mediator ${h.ports.mediator}${h.rooms ? `, VTC ${h.ports.vtc}` : ""}`,
       phase: "up",
-      build: () => ({ cmds: [{ ...stack("up"), timeoutMin: 15 }, stack("env")], capture: (out, ctx) => readDemoEnv(out, ctx) }),
+      build: () => ({ cmds: [{ ...stack("up"), timeoutMin: h.rooms ? 25 : 15 }, stack("env")], capture: (out, ctx) => readDemoEnv(out, ctx, { rooms: h.rooms }) }),
     },
     {
       id: "hcp-stack-images",
-      title: `the stack's containers run the pinned images (${h.vta.imageId.slice(7, 19)}, ${h.mediator.imageId.slice(7, 19)})`,
+      title: `the stack's containers run the pinned images (${[h.vta, h.mediator, ...(h.rooms ? [h.vtc] : [])].map((p) => p.imageId.slice(7, 19)).join(", ")})`,
       phase: "up",
       build: () => ({
         cmds: [
@@ -385,6 +449,12 @@ export function hcpPlan(s, h, repo) {
         },
       }),
     },
+    {
+      id: "hcp-p1-rows",
+      title: "the P1 HCP rows (7.17, 7.29): an agent added to a room, What my agent saw, Answers on, Delete memory, HTTP parity",
+      phase: "leg",
+      skip: () => HCP_P1_SKIP,
+    },
   ];
   const down = [
     {
@@ -404,9 +474,9 @@ export function hcpPlan(s, h, repo) {
 }
 
 /** The stack's `hcp.env`, as `stack.mjs env` printed it, into the run's context. */
-export function readDemoEnv(out, ctx) {
+export function readDemoEnv(out, ctx, { rooms = false } = {}) {
   const e = parseDemoEnv(out);
-  const p = demoEnvProblems(e);
+  const p = demoEnvProblems(e, { rooms });
   if (p.length) throw new Error(`hcp.env: ${p.join("; ")}`);
   ctx.hcp = e;
 }
