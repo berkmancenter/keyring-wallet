@@ -100,18 +100,16 @@ jobs:
             echo "::error::staging.yaml must refuse E2E_CLOCKS in both the Android and the iOS build (found $guards guards)"; exit 1
           fi
 
-      # Agent connect is absent from store builds until Alberto releases it (decided 2026-11-28): only test builds
-      # and the development sample carry it, and staging refuses a .env that does, in both its app jobs.
-      - name: Only test and development builds carry agent connect
+      # Agent connect and its rooms tier are in every build, store builds included, behind their Developer switches
+      # and off by default (Alberto, 2026-11-30). No build value decides them: the build key #1131 read is gone, and
+      # nothing a build reads may name it again. The release gate's test holds the switches' side (everyBuildGate).
+      - name: No build value decides agent connect
         run: |
-          found=$(grep -l 'KEYRING_AGENT_CONNECT_BUILD[=]' .github/workflows/*.yml .github/workflows/*.yaml \
-            | grep -vx '.github/workflows/test-builds.yml' || true)
+          key="KEYRING_AGENT_CONNECT""_BUILD"
+          found=$(grep -rlF "$key" .github/workflows app/.env.sample app/container-imp.ts app/src packages/core/src packages/core/jestSetup.js 2>/dev/null \
+            | grep -v '/__tests__/' | grep -vx '.github/workflows/quality.yml' || true)
           if [ -n "$found" ]; then
-            echo "::error::Only test-builds.yml may set KEYRING_AGENT_CONNECT_BUILD:"; echo "$found"; exit 1
-          fi
-          guards=$(grep -c 'KEYRING_AGENT_CONNECT_BUILD would be baked into a store build' .github/workflows/staging.yaml || true)
-          if [ "$guards" -lt 2 ]; then
-            echo "::error::staging.yaml must refuse KEYRING_AGENT_CONNECT_BUILD in both the Android and the iOS build (found $guards guards)"; exit 1
+            echo "::error::$key decides nothing now (agent connect is in every build); remove it from:"; echo "$found"; exit 1
           fi
 
   lint:

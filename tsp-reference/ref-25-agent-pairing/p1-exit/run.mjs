@@ -81,7 +81,7 @@ export function rowsMarkdown(result) {
 }
 
 /** The members a room file must give, each a string. */
-const ROOM_FIELDS = ["roomId", "hostDid", "hostUrl", "tier", "personaContext", "ownerPersonaDid", "memberPersonaDid", "memberSeedFile"];
+const ROOM_FIELDS = ["roomId", "hostDid", "hostUrl", "tier", "personaContext", "ownerPersonaDid", "ownerPersonaKeyId", "memberPersonaDid", "memberSeedFile"];
 
 /**
  * The room file: the one open room the run uses, its host, the owner's persona and its context on the lab VTA, and

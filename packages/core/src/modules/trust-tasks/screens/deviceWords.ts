@@ -103,6 +103,8 @@ export interface AgentDeviceLike {
   limitedAccess?: boolean
   /** RFC 3339, when its access lapses; absent when it never does. */
   expiresAt?: string
+  /** Its binding reads as an AI agent (vtaDevices.ts `AgentDevice.aiAgent`). */
+  aiAgent?: true
 }
 
 type Translate = (key: string, options?: Record<string, unknown>) => string
@@ -132,6 +134,7 @@ export const deviceViewOf = (device: AgentDeviceLike, t: Translate): DeviceView 
     namesItself: Boolean(readable(device.displayName)),
     ...(device.limitedAccess ? { limited: true } : {}),
     ...(device.expiresAt ? { expiresAt: device.expiresAt } : {}),
+    ...(device.aiAgent ? { aiAgent: true as const } : {}),
   }
 }
 

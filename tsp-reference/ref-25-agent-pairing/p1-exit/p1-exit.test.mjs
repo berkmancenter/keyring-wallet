@@ -10,8 +10,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { labDir, Refusal } from "../p0-exit/guard.mjs";
+import { ERROR_TYPE } from "../p0-exit/fake-lab.mjs";
 import { fakeLab } from "./fake-lab.mjs";
-import { CLOCK_SLACK_MS, FAIL, HCP_PENDING, handleOf, NOT_RUN, OTHERS_REPLY, PASS, ROWS, runRows, summarize } from "./rows.mjs";
+import { actRequest, CLOCK_SLACK_MS, code, FAIL, HCP_PENDING, handleOf, NOT_RUN, OTHERS_REPLY, PASS, ROWS, runRows, summarize } from "./rows.mjs";
 import { main, readRoomFile } from "./run.mjs";
 
 const P1_ROWS = ROWS.filter((row) => !row.hcp).map((row) => row.id);
@@ -35,6 +36,16 @@ const failing = (rows) => rows.filter((row) => row.status === FAIL).map((row) =>
 
 // ───────────────────────────────────────────────────────────────── the rows
 
+test("code: a refusal's message goes beside its code, so a taskFailed says why", () => {
+  const T = { type: ERROR_TYPE };
+  assert.equal(code({ ok: true, message: "ignored" }), "ok");
+  assert.equal(code({ ok: false, status: 422, ...T, code: "taskFailed", message: "this VTA holds no AuthorityCredential issued by room `did:webvh:r` to a persona you may act as" }), "error: http 422 taskFailed (this VTA holds no AuthorityCredential issued by room `did:webvh:r` to a persona you may act as)");
+  assert.equal(code({ ok: false, status: 403, ...T, code: "rooms/keys/act:issuerNotPrincipal", message: "  `did:key:z` is not a member\n of room `r`  " }), "rooms/keys/act:issuerNotPrincipal (`did:key:z` is not a member of room `r`)");
+  assert.equal(code({ ok: false, status: 500 }), "error: http 500");
+  assert.equal(code({ ok: false, error: "fetch failed", message: "fetch failed" }), "no answer: fetch failed");
+  assert.equal(code({ ok: false, status: 422, ...T, code: "taskFailed", message: "m".repeat(400) }).length, "error: http 422 taskFailed (".length + 240 + 1);
+});
+
 test("a lab that does all the plan asks passes every P1 row, and the HCP rows are NOT RUN, pending V1", async () => {
   const r = await rowsOf();
   for (const id of P1_ROWS) assert.equal(r.row(id).status, PASS, `${id}: ${JSON.stringify(r.row(id).evidence)}`);
@@ -44,6 +55,9 @@ test("a lab that does all the plan asks passes every P1 row, and the HCP rows ar
   }
   assert.equal(r.exit, PASS);
   assert.equal(r.hcpExit, "NOT RUN");
+  // The persona's context reaches the agent with a new session (the in-memory VTA, like VTI's, keeps a session's
+  // contexts from its sign-in), so the add row signs it in again.
+  assert.equal(r.row("add").evidence.theAgentSignsInAgain, true);
   // The agent is never a member, and it wrote as itself.
   assert.equal(r.row("member-list").evidence.theAgentIsAMember, false);
   assert.equal(r.row("mention-member").evidence.replyIsTheFixedReply, true);
@@ -63,6 +77,7 @@ const FAULTS = [
   [{ tier: "attributed" }, ["add"]],
   [{ updateIgnoresCapabilities: true }, ["add", "member-list"]],
   [{ updateIgnoresAct: true }, ["add", "read", "write", "member-list", "revoke"]],
+  [{ updateIgnoresKeys: true }, ["add", "read", "write", "member-list", "revoke"]],
   [{ leafLifetimeMs: 5 * 3600e3 }, ["read", "tail"]],
   [{ leafStatesNoExpiry: true }, ["read", "tail"]],
   [{ readLeafWrites: true }, ["write"]],
@@ -76,6 +91,7 @@ const FAULTS = [
   [{ memberListOmitsTheOwner: true }, ["member-list"]],
   // A list that does not answer is an error, never an empty list.
   [{ memberListFails: true }, ["member-list"]],
+  [{ memberListOffersTheOwnerOnly: true }, ["member-list"]],
   [{ hostListFails: true }, ["read", "mention-owner", "mention-member", "member-list"]],
   [{ actGivesNoDocument: true }, ["read", "write", "member-list"]],
   [{ presentAfterRevoke: true }, ["revoke"]],
@@ -373,4 +389,19 @@ test("the command line with no lab: refused with exit 2, and a dry run under a p
   const dry = spawnSync(process.execPath, ["--import", preload, "p1-exit/run.mjs", "--dry-run"], { cwd: RUNG, env: { PATH: process.env.PATH, HOME: home, P1_LAB_DIR: dir }, encoding: "utf8" });
   assert.equal(dry.status, 0, dry.stderr);
   assert.match(dry.stdout, /Nothing was contacted and nothing was written/);
+});
+
+test("rooms/keys/act/0.12 is asked with an unsigned document to the host, issued as the persona (VTI's shape, not { request })", () => {
+  const room = { roomId: "did:webvh:Qm:room.example", hostDid: "did:webvh:Qh:host.example" };
+  const sent = actRequest(room, "did:key:z6MkOwner", "rooms/records/put/0.5", { roomId: room.roomId, key: "k", cleartext: { body: "b" } }, Date.UTC(2026, 11, 1, 10, 0, 0, 123));
+  assert.deepEqual(Object.keys(sent), ["document"]);
+  const { document } = sent;
+  assert.match(document.id, /^[0-9a-f-]{36}$/);
+  assert.equal(document.type, "https://trusttasks.org/spec/rooms/records/put/0.5");
+  assert.equal(document.recipient, room.hostDid);
+  assert.equal(document.issuer, "did:key:z6MkOwner");
+  assert.equal(document.issuedAt, "2026-12-01T10:00:00Z");
+  assert.deepEqual(document.payload, { roomId: room.roomId, key: "k", cleartext: { body: "b" } });
+  assert.equal("proof" in document, false);
+  assert.equal("presentation" in document.payload, false);
 });

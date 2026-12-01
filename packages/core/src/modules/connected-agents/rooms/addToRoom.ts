@@ -36,7 +36,8 @@
  * **Differs from the brief's `AddToRoomResult`:** `offer` can also be `'refused'`, so a refused offer has its own
  * line (the work order: "map it to its own line, never a retry").
  *
- * **The keys (WO-30, as #1174 describes):** the write carries `keys: [personaSigningKeyId(personaDid)]`, #1174's
+ * **The keys (WO-30, as #1174 describes):** the write carries `keys: [keyId]`, the persona's signing key as its VTA
+ * names it (`signingKeyIdOf`: the persona record's `vtaKeyIds.signing`, e.g. `m/26'/2'/2'/1'`), #1174's
  * `AgentAccessChange.keys`, the WHOLE set of key ids wanted (never a delta), which `vtaPorts` passes to
  * `VtaClient.narrowOrWidenCapabilities`: one `acl/update` 0.3 with `keys: { scope: 'listed', keys: [...] }`, beside
  * the `act` widening and the capabilities. It is sent whenever the entry's keys are not already exactly that set, so
@@ -69,7 +70,7 @@ import { allowedBesideMemories, heldContexts } from '../actions'
 import type { AccessEntry, AgentAccessPort } from '../carriage'
 import { type AgentControl, buildRoomOffer } from '../chat/control'
 import { isDrawableName } from '../chat/mentionReport'
-import { personaSigningKeyId } from '../driver'
+import { personaSigningKeyId, type SigningKeyIdOf } from '../driver'
 import { entryLive } from '../entryRead'
 import { AI_AGENT_KIND } from '../pairing'
 import { roomContextsOf, statusOf } from '../status'
@@ -117,7 +118,8 @@ export type RoomAddPorts = {
   access: AgentAccessPort
   connections: Pick<ActionRecords, 'get' | 'update'>
   vdcSign: VdcSignPort
-  signingKeyIdOf?: (personaDid: string) => string
+  /** The persona's VTA keyId (`driver.ts`' {@link SigningKeyIdOf}); `personaSigningKeyId` when absent. */
+  signingKeyIdOf?: SigningKeyIdOf
   intents: RoomAddIntentStore
   control: Pick<AgentControl, 'sendRoomOffer' | 'sendVdcGrant'>
   communitySetting(communityDid: string, roomId: string): Promise<CommunityAgentsSetting>
@@ -263,7 +265,14 @@ export async function addAgentToRoom(
   }
   // A persona whose context the phone does not know cannot key the access to it.
   if (!personaContext) return fail('noPersonaContext')
-  const keyId = (ports.signingKeyIdOf ?? personaSigningKeyId)(actingAs)
+  // The persona's signing key as the VTA names it (its keyId, never a DID fragment assumed here): `rooms/keys/present`
+  // signs only with a key the agent's entry lists exactly (VTI 3a1abb27, keys/gates.rs `require_key_in_caller_scope`).
+  let keyId: string
+  try {
+    keyId = await (ports.signingKeyIdOf ?? personaSigningKeyId)(actingAs)
+  } catch {
+    return fail('unreachable')
+  }
 
   // 2. The kind, read back from the entry's device on every add (Rule B).
   let read: Awaited<ReturnType<typeof readEntry>>
@@ -388,7 +397,7 @@ async function recordRoom(ports: RoomAddPorts, intent: RoomAddIntent): Promise<A
   let vdcFailed = false
   if (first) {
     try {
-      const keyId = (ports.signingKeyIdOf ?? personaSigningKeyId)(updated.ownerPersonaDid)
+      const keyId = await (ports.signingKeyIdOf ?? personaSigningKeyId)(updated.ownerPersonaDid)
       const unsigned = buildVdcGrant({
         personaDid: updated.ownerPersonaDid,
         agentDid: updated.agentDid,
@@ -484,7 +493,7 @@ async function settleOne(
   // A throw (the VTA not answering) keeps the intent: `settleRoomAdds` catches it.
   const read = await readEntry(ports.access, record)
   if (read.kind === 'partial') return
-  const keyId = (ports.signingKeyIdOf ?? personaSigningKeyId)(intent.room.personaDid)
+  const keyId = await (ports.signingKeyIdOf ?? personaSigningKeyId)(intent.room.personaDid)
   const entry = read.kind === 'listed' ? read.match.entry : undefined
   const widened =
     entry !== undefined &&

@@ -9,8 +9,24 @@ const RETURNS: Record<AgentActionName, AgentActionCode[]> = {
   retryPending: ['noRecord', 'notOffered', 'unreachable'],
   remove: ['noRecord', 'notOffered', 'unreachable', 'revokeUnavailable', 'revokeNotConfirmed', 'goneUnproven'],
   keepConnected: ['noRecord', 'notOffered', 'notListed', 'notSaved', 'unreachable', 'notApplied', 'notRecorded', 'vdc'],
-  addMemory: ['noRecord', 'notOffered', 'notListed', 'unreachable', 'notApplied', 'lastMemory'],
-  removeMemory: ['noRecord', 'notOffered', 'notListed', 'unreachable', 'notApplied', 'lastMemory'],
+  addMemory: [
+    'noRecord',
+    'notOffered',
+    'notListed',
+    'unreachable',
+    'notApplied',
+    'lastMemory',
+    'capabilitiesNotApplied',
+  ],
+  removeMemory: [
+    'noRecord',
+    'notOffered',
+    'notListed',
+    'unreachable',
+    'notApplied',
+    'lastMemory',
+    'capabilitiesNotApplied',
+  ],
 }
 
 const SHARED: Partial<Record<AgentActionCode, AgentActionLineKey>> = {
@@ -19,6 +35,7 @@ const SHARED: Partial<Record<AgentActionCode, AgentActionLineKey>> = {
   notListed: 'ActionNotListed',
   unreachable: 'ActionNotConfirmed',
   notApplied: 'ActionNotApplied',
+  capabilitiesNotApplied: 'ActionNotApplied',
 }
 const OWN: Partial<Record<AgentActionName, Partial<Record<AgentActionCode, AgentActionLineKey | null>>>> = {
   extend: { vdc: 'ExtendNoCredential' },
@@ -41,6 +58,7 @@ const ALL_CODES: AgentActionCode[] = [
   'notListed',
   'unreachable',
   'notApplied',
+  'capabilitiesNotApplied',
   'lastMemory',
   'vdc',
   'revokeUnavailable',
