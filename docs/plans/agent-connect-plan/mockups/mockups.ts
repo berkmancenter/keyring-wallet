@@ -145,7 +145,7 @@ export const MOCKUPS: Mockup[] = [
       s.tabBar('messages')
       s.bottomSheet((sheet, y) => {
         let yy = sheet.heading('Let "Notes helper" answer other people?', y) + 10
-        yy = sheet.body('Anyone in a room can then ask it to do things by mentioning it. It could be tricked into using your memory or posting for you, and your phone cannot prevent that.', yy) + 14
+        yy = sheet.body('Anyone in a room can then ask it to do things by mentioning it. It could be tricked into posting for you, and your phone cannot prevent that. It could also repeat what you asked it in another room.', yy) + 14
         yy = sheet.primaryButton('Turn on', yy) + 12
         return sheet.secondaryButton('Keep it off', yy)
       })
@@ -194,14 +194,16 @@ export const MOCKUPS: Mockup[] = [
       y = s.primaryButton('Message', y) + 12
       y = s.layerRow('Answers other people', y, { muted: 'Off' }) + 4
       y = s.body('Memories: Education, Healthcare.', y)
-      y = s.label('Can use memory Education, Healthcare in every room it is in.', y + 2)
+      y = s.label('Can use memory Education, Healthcare when you chat with it, never when it answers in a room.', y + 2)
       y = s.label('Your VTA keeps it to these memories.', y)
       y = s.layerRow('Change memories', y + 4) + 6
+      y = s.layerRow('Your memories', y + 4)
+      y = s.label('All the memories on your VTA, for every agent.', y + 2) + 6
       const e = s.tertiaryButton('Extend', y)
       s.tertiaryButton('Revoke', e)
       s.tabBar('myAgent')
     },
-    notes: ['P1 line: "Answers other people", "Mention it as" and "in every room it is in" are the P1 form; P0 omits them (no rooms).', 'From 09 and 06. "Message" opens the chat (§3.14); "Change memories" opens 20. One memory line for every room: the VTA binds the set to the agent (§3.15). Samples.', '"Extend" and "Revoke" are a mockup choice; Revoke opens 17.'],
+    notes: ['P1: "Answers other people", "Mention it as", the D55 clause and "Your memories" (step 7.16, a group of its own); P0 omits them.', 'From 09 and 06. "Message" opens the chat (§3.14); "Change memories" opens 20. One memory line for every room: the VTA binds the set to the agent (§3.15). Samples.', '"Extend" and "Revoke" are a mockup choice; Revoke opens 17.'],
   },
   {
     file: '12-composer-add-sheet.svg',
@@ -227,14 +229,14 @@ export const MOCKUPS: Mockup[] = [
       s.tabBar('messages')
       s.bottomSheet((sheet, y) => {
         let yy = sheet.heading('Add "Notes helper" to this room?', y) + 10
-        yy = sheet.body('Adding an agent gives it read access to this room. It is asked to act only when you mention it, but nothing in the room enforces that.', yy) + 10
-        yy = sheet.body('It can also read and change your memory "Personal", as can any other agent you add to a room.', yy) + 10
+        yy = sheet.body('Adding an agent lets it use every open room you\'re in as Ada, not only this one. It is asked to act only when you mention it, but nothing in a room enforces that.', yy) + 10
+        yy = sheet.body('It won\'t use your memory "Personal" to answer here: it uses it only when you chat with it. Your VTA still lets it read and change that memory, as it does any other agent you add to a room.', yy) + 10
         yy = sheet.body('Members of this room will see that this agent belongs to you.', yy) + 14
         yy = sheet.primaryButton('Add to room', yy) + 12
         return sheet.secondaryButton('Not now', yy)
       })
     },
-    notes: ['From "Agents in this room" (15) or the "+" sheet (12). Both notices are read before "Add to room" is focusable; it confirms both, then the read-only sheet 14 follows (there is no memory to pick). "Personal" is a sample context.', 'A community room that says no, or nothing, never reaches this sheet (§3.8).', ROOMS_FROM_MESSAGES],
+    notes: ['From "Agents in this room" (15) or the "+" sheet (12). Both notices are read before "Add to room" is focusable; it confirms both, then the read-only sheet 14 follows (there is no memory to pick). "Ada" and "Personal" are samples.', 'A community room that says no, or nothing, never reaches this sheet (§3.8).', ROOMS_FROM_MESSAGES],
   },
   {
     file: '14-what-it-remembers.svg',
@@ -244,7 +246,8 @@ export const MOCKUPS: Mockup[] = [
       s.tabBar('messages')
       s.bottomSheet((sheet, y) => {
         let yy = sheet.heading('What Notes helper remembers', y) + 8
-        yy = sheet.body('Notes helper can use only these memories, in every room it is in: Education, Healthcare. Your VTA keeps it to them.', yy) + 8
+        yy = sheet.body('Notes helper can use only these memories: Education, Healthcare. It uses them when you chat with it, never when it answers in a room. Your VTA keeps it to them.', yy) + 8
+        yy = sheet.body('It can use every open room you\'re in as Ada.', yy) + 8
         yy = sheet.body('Memory is stored as text on your VTA. It is not a place for secrets.', yy) + 10
         yy = sheet.primaryButton('Done', yy) + 12
         return sheet.secondaryButton('Connect another agent', yy)
@@ -259,14 +262,14 @@ export const MOCKUPS: Mockup[] = [
       s.header(undefined, { placeholder: ROOM_TITLE, assumed: NO_ROOM_TITLE })
       s.tabBar('messages')
       let y = s.heading('Agents in this room', TOP)
-      y = s.layerRow('Notes helper', y + 4, { muted: 'AI agent. Memory: Education' })
-      y = s.layerRow('Study buddy', y, { muted: 'AI agent. No memory' })
+      y = s.layerRow('Notes helper', y + 4, { muted: 'AI agent. Belongs to Ada' })
+      y = s.layerRow('Study buddy', y, { muted: 'AI agent. Belongs to Ada' })
       y = s.layerRow('Add an agent', y)
-      y = s.label('Agents added here can read everything in this room, not only messages that mention them.', y + 4) + 20
+      y = s.label('Agents added here can use every open room you\'re in as Ada, and read everything in them, not only messages that mention them.', y + 4) + 20
       s.placeholder(y, [CONTENT_W * 0.5, CONTENT_W * 0.7])
     },
     omits: { primary: 'the section’s rows are the actions: an agent’s row opens "What it remembers here" (14, read-only) and "Add an agent" starts the add (13).' },
-    notes: ['A section of the room’s info screen. "Memory: Education" is the agent’s bound set, the same in every room; an agent with none reads "No memory". Grey bars: the rest of the screen.', ROOMS_FROM_MESSAGES],
+    notes: ['A section of the room’s info screen. Each row shows "AI agent" and "Belongs to <owner>" and no memory line: the agent never uses its memories in a room (D55); its details still list them. "Ada" is a sample persona. Grey bars: the rest of the screen.', ROOMS_FROM_MESSAGES],
   },
   {
     file: '16-room-members-agents.svg',

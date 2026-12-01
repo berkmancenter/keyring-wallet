@@ -31,9 +31,10 @@
     <g fill="none" stroke="#666666" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="350" cy="730" r="10"/><circle cx="350" cy="727" r="3.2"/><path d="M344 737 a6 5 0 0 1 12 0"/></g>
     <text x="350" y="757" font-size="14.0" fill="#666666" text-anchor="middle">Menu</text>
     <rect x="20" y="20" width="360" height="780" fill="rgba(1,11,19,0.42)"/>
-    <path d="M20 412 a20 20 0 0 1 20 -20 h320 a20 20 0 0 1 20 20 V800 H20 Z" fill="#FFFFFF"/>
-    <text font-size="26" font-weight="700" fill="#4A4A4A"><tspan x="36" y="438">What Notes helper</tspan><tspan x="36" dy="32">remembers</tspan></text>
-    <text font-size="18" fill="#4A4A4A"><tspan x="36" y="502">Notes helper can use only these</tspan><tspan x="36" dy="24">memories, in every room it is in:</tspan><tspan x="36" dy="24">Education, Healthcare. Your VTA keeps it</tspan><tspan x="36" dy="24">to them.</tspan></text>
+    <path d="M20 332 a20 20 0 0 1 20 -20 h320 a20 20 0 0 1 20 20 V800 H20 Z" fill="#FFFFFF"/>
+    <text font-size="26" font-weight="700" fill="#4A4A4A"><tspan x="36" y="358">What Notes helper</tspan><tspan x="36" dy="32">remembers</tspan></text>
+    <text font-size="18" fill="#4A4A4A"><tspan x="36" y="422">Notes helper can use only these</tspan><tspan x="36" dy="24">memories: Education, Healthcare. It uses</tspan><tspan x="36" dy="24">them when you chat with it, never when</tspan><tspan x="36" dy="24">it answers in a room. Your VTA keeps it</tspan><tspan x="36" dy="24">to them.</tspan></text>
+    <text font-size="18" fill="#4A4A4A"><tspan x="36" y="550">It can use every open room you're in as</tspan><tspan x="36" dy="24">Ada.</tspan></text>
     <text font-size="18" fill="#4A4A4A"><tspan x="36" y="606">Memory is stored as text on your VTA.</tspan><tspan x="36" dy="24">It is not a place for secrets.</tspan></text>
     <rect x="36" y="650" width="328" height="48" rx="10" fill="#000000" fill-opacity="0.15" filter="url(#kr-button-shadow)"/>
     <rect x="36" y="646" width="328" height="48" rx="10" fill="#622C62"/>

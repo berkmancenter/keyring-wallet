@@ -75,10 +75,13 @@ export function roomsProblems(rooms, community) {
   return out;
 }
 
-/** The hook's steps, before the walk. Each is skipped, with P1_OFF, while the hook is off. */
+/** Why the hook is skipped on a farm target: its community is the local lab's, and a farm run's is the runner's C. */
+export const P1_FARM = "the P1 hook is the local lab community's: a farm target walks against the runner's community C";
+
+/** The hook's steps, before the walk. Each is skipped, with P1_OFF, while the hook is off, and on a farm target. */
 export function p1Steps(s, repo) {
   const stack = join(repo, "scripts", "openvtc", "local-vti-stack");
-  const skip = () => (p1On(s.p1) ? undefined : P1_OFF);
+  const skip = () => (s.target?.kind === "farm" ? P1_FARM : p1On(s.p1) ? undefined : P1_OFF);
   const env = { STACK_DIR: s.p1.stackDir || "<LAB_STACK_DIR>" };
   return [
     {

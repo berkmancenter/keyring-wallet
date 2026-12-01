@@ -41,7 +41,7 @@ node scripts/openvtc/setup-external.mjs                  # once, at the reposito
 
 cd tsp-reference/ref-25-agent-pairing
 npm install
-npm test                                # 149 offline tests: packing, forward, refusal reading, the links, a VTA's answers, document proofs, recording under names, the recordings, the notification checks, and track C's HCP interfaces
+npm test                                # 267 offline tests: packing, forward, refusal reading, the links, a VTA's answers, document proofs, recording under names, the recordings, the notification checks, track C's HCP interfaces, and the P0 lab run's guard, rows and command line
 lab/mediator.sh up mailbox              # or: open, deny
 npm start                               # every case for that mode, against the recorded result
 lab/mediator.sh down
@@ -228,6 +228,34 @@ LAB_VTA_MEDIATOR_DID="$(lab/mediator.sh status | node -pe 'JSON.parse(require("f
 
 With these, the VTA's log reads "VTA messaging connected to mediator", and the mediator's log reads "Authentication
 successful" for the VTA's `did:webvh`.
+
+### The P0 lab run (agent connect 7.12)
+
+[`p0-exit/`](p0-exit/README.md) is the two-party lab run of step 7.12 at protocol level, with the lab rows of step
+7.28: connect, memory inside and outside the bound set, a chat round trip, the mediator's refusals, "Extend", "Keep it
+connected", revoke after a key swap, and expiry. It runs against a lab that is already up, prints PASS or FAIL for each
+row with its evidence, and writes a result file the run companion cites.
+
+```sh
+P0_LAB_DIR=<the lab's directory> node p0-exit/run.mjs --dry-run
+P0_LAB_DIR=<the lab's directory> node p0-exit/run.mjs
+```
+
+It plays the owner with the lab VTA's administrator key, so a PASS proves what the VTA and the mediator do and not the
+phone's code path. Its README is the runbook.
+
+### The P1 lab run (agent connect 7.17)
+
+[`p1-exit/`](p1-exit/README.md) is the protocol half of step 7.17, built like the P0 run and reusing its guard, its
+refusal rules and its in-memory lab: a room with the owner, the agent and a second member; add, read, write, a mention by
+the owner and one by the member (the fixed reply), the member list, Revoke, and the 4-hour tail of a leaf minted before
+it. The HCP rows are NOT RUN until VTI V1 is served. It needs one open room, named in a room file; its README is the
+runbook. It has not been run against a lab yet.
+
+```sh
+P1_LAB_DIR=<the lab's directory> node p1-exit/run.mjs --dry-run
+P1_LAB_DIR=<the lab's directory> node p1-exit/run.mjs --tail     # 4 hours or more
+```
 
 ### From a phone (a release build)
 
