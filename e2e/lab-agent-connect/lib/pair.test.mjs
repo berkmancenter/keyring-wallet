@@ -22,7 +22,7 @@ const ctx = { ...DRY_CONTEXT, runDir: "/lab/runs/1", vtaDid: "did:webvh:QmV:vta.
 
 const TEMP = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
 const LINK = `https://link.trustoverip.org/t#_from=${encodeURIComponent(TEMP)}&_id=Q1x2&_exp=1796000000&_type=/vti/flow/agent-connect/0.1`;
-/** What the pinned `pair` prints (src/main.rs at 0b7374a), the QR drawn as block characters. */
+/** What the pinned `pair` prints (src/main.rs at d5b43d0), the QR drawn as block characters. */
 const PRINTED = [
   "Scan this with Keyring on your phone, or open the link there:",
   "",
