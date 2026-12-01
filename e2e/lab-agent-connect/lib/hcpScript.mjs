@@ -9,7 +9,8 @@
  *   approve      Approve with the system's biometric (the emulator's fingerprint); Keyring shows Connected; the CLI says
  *                "Approved. Grant <id>"
  *   query        `hcp query`: a question on the CLI's stdin is answered from the seeded context
- *   answers-on   the agent's "Answers other people" row turned On, through its sheet
+ *   answers-on   the agent's "Answers other people" row turned On, through its sheet (Keyring sends hcp/directives/set);
+ *                the next query delivers the `permit` to the agent, which keeps it for this grant (hcp-answers.json)
  *   new-memory   a new memory added for the agent, saved as something the person said: its view closes
  *   revoke       revoked on the phone; the CLI prints `"stopped":"revoked"`, acknowledges and exits 0; the details show
  *                "Telling…"; back on the list (which polls the notice; the details do not), the agent's line goes to
@@ -88,7 +89,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * The steps. Each `run(io, state)` resolves to its evidence or throws; `state` carries what earlier steps found.
  * `io`: `{ driver, cli, settings: { agentName, question, seeded, newMemory }, log, wait?, clock? }` (`wait` and `clock` are for tests: a fake sleep and its clock). The CLI handle:
  *   start()                    start `hcp connect` (stdin open)
- *   until(test, ms, what)      → its current view `{ stderr, stdout, events, exit }` once `test(view)`, or throws
+ *   until(test, ms, what)      → its current view `{ stderr, stdout, events, answersOn, exit }` once `test(view)`, or throws
+ *                              (`answersOn`: its hcp-answers.json, parsed, or null)
  *   ask(question)              one line on its stdin
  *   files()                    → `{ name: text }`: everything it wrote (stdout, stderr, the events file)
  */
@@ -145,17 +147,23 @@ export const HCP_STEPS = Object.freeze([
   },
   {
     id: "answers-on",
-    title: 'turn "Answers other people" on for the agent, through its sheet',
-    async run({ driver, settings }) {
+    title: 'turn "Answers other people" on for the agent, through its sheet; the agent gets the permit with its next query',
+    async run({ driver, cli, settings }, state) {
       await driver.openAgent(settings.agentName);
       const r = await driver.answersOn();
-      // No VTA serves hcp/directives/set yet (VTI 3a1abb27, the pin, serves six hcp/* tasks without it; no VTI branch
-      // had it on 2026-11-30), so Keyring shows its refusal and the row stays Off. That refusal, exactly, is recorded as
-      // a known gap rather than a failure, so the rest of the script still runs; any other outcome fails.
-      if (r.value !== "On" && String(r.outcome ?? "").includes(ANSWERS_REFUSED))
-        throw knownGap(`the VTA does not serve hcp/directives/set: Keyring shows "${ANSWERS_REFUSED}" and the row stays Off`);
-      expect(r.value === "On", `the Answers row shows "${r.value}", not On`);
-      return { ...r, shot: await driver.shot("hcp-4-answers-on") };
+      // The pinned VTA serves hcp/directives/set (VTI A7, #2956): Keyring's `permit` must be set, and the row On.
+      expect(r.value === "On", `the Answers row shows "${r.value}", not On${r.outcome ? ` ("${r.outcome}")` : ""}`);
+      const shot = await driver.shot("hcp-4-answers-on");
+      // End to end: the VTA delivers the directive with the agent's next entries/query answer (A7), and the CLI keeps
+      // what it saw for its room hook in hcp-answers.json (B8): a `permit` held for this grant, and no `deny`.
+      const asked = (await cli.until(() => true, 0, "")).stdout.answers.length;
+      await cli.ask(settings.question);
+      const v = await cli.until((o) => o.stdout.answers.length > asked, 120000, "an answer after Answers on");
+      const seen = v.answersOn;
+      expect(seen, "the CLI kept no hcp-answers.json after a query with the directive set: the VTA delivered none");
+      expect(seen.seen === true && seen.denied !== true, `the CLI's hcp-answers.json reads ${JSON.stringify(seen)}, not a permit`);
+      expect(seen.permit?.grantId === state.grantId, `the CLI's permit is for ${seen.permit?.grantId}, not this run's grant`);
+      return { ...r, shot, agentSaw: { seen: true, denied: false, permitGrantId: seen.permit.grantId } };
     },
   },
   {

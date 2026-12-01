@@ -378,7 +378,7 @@ const refused = (what, a) => die(`${what} refused: ${a.status} ${a.code ?? ""} $
  * The P1 run's room (LAB_HCP_ROOMS=1, after `up`): VTI's shapes at 3a1abb27, with what a live run has not confirmed in
  * ROOM_ASSUMPTIONS. The lab admin is a VTA administrator and (offline, from the entrypoint) a VTC administrator.
  *   VTA: the VTC's own DID may open rooms in its context; the two persona contexts and a key in each; the second
- *        member's client (application, acting in room-member).
+ *        member's client (admin, acting in room-member only; rooms/keys/act refuses a delegate from 5175314c).
  *   VTC: VTI-VTC-023's item acknowledged if it can be; the entrypoint's approver invite redeemed with a fresh did:key;
  *        both personas admitted as members; community/create (open) and members/add for each, each answering the
  *        step-up; each persona accepts its offer through rooms/keys/act; the member list shows both admitted.

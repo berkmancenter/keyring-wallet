@@ -145,6 +145,8 @@ const styles = StyleSheet.create({
     borderBottomColor: '#E8B64A',
   },
   unreachableText: { fontFamily: 'SourceSans3-Bold', fontSize: 16, color: AGENT_COLORS.warnText },
+  unreachableWords: { flexShrink: 1, gap: 2 },
+  unreachableNext: { fontFamily: 'SourceSans3-Regular', fontSize: 15, color: AGENT_COLORS.warnText },
   list: { flexGrow: 1, justifyContent: 'flex-end', padding: 12, gap: 10 },
   bubbleRow: { gap: 2 },
   bubble: { maxWidth: '78%', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18 },
@@ -280,11 +282,15 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
       {state === 'notConnected' && heardFromAgent !== undefined ? (
         <View style={styles.unreachable} testID={testIdWithKey('AgentChatState')}>
           <Icon name="clock-outline" size={18} color={AGENT_COLORS.warnText} />
-          <ThemedText style={styles.unreachableText}>
-            {t(heardFromAgent ? 'ConnectedAgents.ChatNotAnsweredInAWhile' : 'ConnectedAgents.ChatNotAnsweredYet', {
-              name,
-            })}
-          </ThemedText>
+          <View style={styles.unreachableWords}>
+            <ThemedText style={styles.unreachableText}>
+              {t(heardFromAgent ? 'ConnectedAgents.ChatNotAnsweredInAWhile' : 'ConnectedAgents.ChatNotAnsweredYet', {
+                name,
+              })}
+            </ThemedText>
+            {/* The way forward, without saying the session is closed, which Keyring cannot tell (run 1, F5). */}
+            <ThemedText style={styles.unreachableNext}>{t('ConnectedAgents.ChatWhereItAnswers')}</ThemedText>
+          </View>
         </View>
       ) : null}
 

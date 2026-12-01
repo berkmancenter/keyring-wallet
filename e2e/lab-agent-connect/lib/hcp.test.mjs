@@ -93,7 +93,7 @@ test("the stack runs as its own compose project on the lab's ports and pinned im
     COMPOSE_PROJECT_NAME: "lab-hcp",
     VTA_PORT: "8172",
     MEDIATOR_PORT: "7072",
-    VTA_IMAGE: "vta:hcp-3a1abb27",
+    VTA_IMAGE: "vta:hcp-5175314c",
     MEDIATOR_IMAGE: "mediator:0.58.0-2142e562",
     LAB_HCP_STATE: join(s.labHome, "hcp-stack"),
     DOCKER_HOST: "unix:///run/user/1/docker.sock",
@@ -178,7 +178,7 @@ test("the running containers must be the pinned images", () => {
   assert.deepEqual(stackImageProblems(ok, h), []);
   const wrong = `/lab-hcp-vta-1 sha256:${"b".repeat(64)}\n/dev-hcp-repin2-mediator-1 ${h.mediator.imageId}\n`;
   const p = stackImageProblems(wrong, h).join("\n");
-  assert.match(p, /the vta container runs sha256:b+, not the pin's vta:hcp-3a1abb27/);
+  assert.match(p, /the vta container runs sha256:b+, not the pin's vta:hcp-5175314c/);
   assert.match(p, /no mediator container in compose project lab-hcp/);
 });
 
@@ -186,7 +186,7 @@ test("the pins are checked against what was measured, and nothing is moved", () 
   const good = { vtaImageId: h.vta.imageId, mediatorImageId: h.mediator.imageId, cliSha256: h.cli.sha256 };
   assert.deepEqual(hcpPinProblems(h, good), []);
   const p = hcpPinProblems(h, { vtaImageId: "", mediatorImageId: "sha256:00", cliSha256: "" }).join("\n");
-  assert.match(p, /no image vta:hcp-3a1abb27/);
+  assert.match(p, /no image vta:hcp-5175314c/);
   assert.match(p, /mediator:0\.58\.0-2142e562 is sha256:00/);
   assert.match(p, /no CLI binary/);
 });
@@ -251,8 +251,10 @@ test("the notice line must show Telling…, then was told at", () => {
 /** A fake phone and agent that play the demo through; `bend` changes one behaviour. */
 function fakes(bend = {}) {
   const calls = [];
-  const cli = { stderr: "", stdout: "", events: [], exit: null };
-  const view = () => ({ stderr: readHcpStderr(cli.stderr), stdout: readHcpStdout(cli.stdout), events: cli.events, exit: cli.exit });
+  const cli = { stderr: "", stdout: "", events: [], answersOn: null, exit: null };
+  const view = () => ({ stderr: readHcpStderr(cli.stderr), stdout: readHcpStdout(cli.stdout), events: cli.events, answersOn: cli.answersOn, exit: cli.exit });
+  // The VTA holds the directive once Keyring has set it; the agent sees it with its next query (A7).
+  let directiveSet = false;
   let notices = ['Revoked. Telling "Lab HCP agent"…', 'Revoked. Telling "Lab HCP agent"…', 'Revoked. "Lab HCP agent" was told at 7:01 PM.'];
   if (bend.noTelling) notices = ['Revoked. "Lab HCP agent" was told at 7:01 PM.'];
   const stillTelling = 'Revoked. Telling "Lab HCP agent"…';
@@ -269,8 +271,12 @@ function fakes(bend = {}) {
       return { touches: bend.noTouch ? 0 : 1 };
     },
     waitConnected: async () => ({ connected: true }),
-    answersOn: async () =>
-      bend.answersRefused ? { value: "Off", outcome: "\u26a0 Your VTA didn't accept this change." } : bend.answersOff ? { value: "Off", outcome: null } : { value: "On", outcome: null },
+    answersOn: async () => {
+      if (bend.answersRefused) return { value: "Off", outcome: "\u26a0 Your VTA didn't accept this change." };
+      if (bend.answersOff) return { value: "Off", outcome: null };
+      directiveSet = !bend.noDirective;
+      return { value: "On", outcome: null };
+    },
     addMemory: async () => ({ saved: true, outcome: null }),
     revoke: async () => {
       cli.stdout += '{"grantId":"urn:uuid:g1","stopped":"revoked"}\n';
@@ -293,6 +299,10 @@ function fakes(bend = {}) {
     },
     ask: async (q) => {
       calls.push(["cli.ask", q]);
+      if (directiveSet)
+        cli.answersOn = bend.otherGrant
+          ? { denied: false, seen: true, permit: { grantId: "urn:uuid:other", until: "2026-12-01T04:54:41Z" } }
+          : { denied: false, seen: true, permit: { grantId: "urn:uuid:g1", until: "2026-12-01T04:54:41Z" } };
       cli.stdout += `${JSON.stringify({ ...ANSWER, question: q, ...(bend.wrongAnswer ? { result: { entries: [], isError: false } } : {}) })}\n`;
     },
     files: async () => ({
@@ -300,6 +310,7 @@ function fakes(bend = {}) {
       "hcp-cli.stderr": cli.stderr,
       // The CLI logs the revoke notice it acknowledged, notice id and all (as the live CLI does).
       "hcp-events.jsonl": cli.events.map((e) => JSON.stringify(e)).join("\n"),
+      "hcp-answers.json": cli.answersOn ? JSON.stringify(cli.answersOn) : "",
     }),
   };
   const settings = { agentName: "Lab HCP agent", question: "Where do I like to sit on a plane?", seeded: "Prefers a window seat", newMemory: "Allergic to peanuts" };
@@ -335,14 +346,23 @@ for (const [bend, step, why] of [
   });
 }
 
-test("the VTA's refusal of the Answers directive is a known gap: recorded, not failed, and the script runs on", async () => {
-  const r = await runHcpScript(fakes({ answersRefused: true }).io);
-  assert.equal(r.passed, true, JSON.stringify(r.results));
-  assert.match(r.results.find((x) => x.id === "answers-on").outcome, /^known gap: the VTA does not serve hcp\/directives\/set/);
-  assert.ok(r.results.filter((x) => x.id !== "answers-on").every((x) => x.outcome === "passed"));
-  const off = await runHcpScript(fakes({ answersOff: true }).io);
-  assert.equal(off.passed, false);
-  assert.match(off.results.find((x) => x.id === "answers-on").outcome, /^failed: the Answers row shows "Off"/);
+test("Answers on must be On and reach the agent with its next query: a refusal, Off or no directive fails", async () => {
+  const { io, calls } = fakes();
+  const r = await runHcpScript(io);
+  const on = r.results.find((x) => x.id === "answers-on");
+  assert.equal(on.outcome, "passed");
+  assert.deepEqual(on.evidence.agentSaw, { seen: true, denied: false, permitGrantId: "urn:uuid:g1" });
+  assert.equal(calls.filter((c) => c[0] === "cli.ask").length, 2, "the step asks once more for the directive to arrive");
+  for (const [bend, why] of [
+    [{ answersRefused: true }, /^failed: the Answers row shows "Off", not On \("\u26a0 Your VTA didn't accept this change\."\)/],
+    [{ answersOff: true }, /^failed: the Answers row shows "Off", not On$/],
+    [{ noDirective: true }, /^failed: the CLI kept no hcp-answers\.json/],
+    [{ otherGrant: true }, /^failed: the CLI's permit is for urn:uuid:other, not this run's grant/],
+  ]) {
+    const x = await runHcpScript(fakes(bend).io);
+    assert.equal(x.passed, false, Object.keys(bend)[0]);
+    assert.match(x.results.find((y) => y.id === "answers-on").outcome, why);
+  }
 });
 
 test("revoke watches the details for \"Telling…\", then the agent's own row on the list, which polls the notice", async () => {
@@ -418,11 +438,11 @@ test("rooms: off unless LAB_HCP_ROOMS=1; on, the stack's env names the VTC's ima
   assert.equal(hr.rooms, true);
   const env = hcpStackEnv(hr);
   assert.equal(env.LAB_HCP_ROOMS, "1");
-  assert.equal(env.VTC_IMAGE, "vtc:3a1abb27");
+  assert.equal(env.VTC_IMAGE, "vtc:5175314c");
   assert.equal(env.VTC_PORT, "8272");
   const m = { vtaImageId: hr.vta.imageId, mediatorImageId: hr.mediator.imageId, cliSha256: hr.cli.sha256 };
-  assert.match(hcpPinProblems(hr, m).join(), /no image vtc:3a1abb27/);
-  assert.match(hcpPinProblems(hr, { ...m, vtcImageId: hr.mediator.imageId }).join(), /vtc:3a1abb27 is sha256:58f5.*not the pin's/);
+  assert.match(hcpPinProblems(hr, m).join(), /no image vtc:5175314c/);
+  assert.match(hcpPinProblems(hr, { ...m, vtcImageId: hr.mediator.imageId }).join(), /vtc:5175314c is sha256:58f5.*not the pin's/);
   assert.deepEqual(hcpPinProblems(hr, { ...m, vtcImageId: hr.vtc.imageId }), []);
   assert.deepEqual(hcpPinProblems(h, m), []);
 });
@@ -458,7 +478,7 @@ test("rooms: hcp.env must name the VTC, and the running vtc container must be th
 test("rooms: the plan names the VTC, and the P1 HCP rows are listed as waiting, never run", () => {
   const plan = hcpPlan(s, hr, repo);
   const all = [...plan.checks, ...plan.up, ...plan.leg, ...plan.down];
-  assert.match(all.find((st) => st.id === "hcp-pins").title, /and vtc:3a1abb27/);
+  assert.match(all.find((st) => st.id === "hcp-pins").title, /and vtc:5175314c/);
   assert.match(all.find((st) => st.id === "hcp-stack-up").title, /the VTC that hosts the rooms.*VTC 8272/);
   const up = stepCommands(all.find((st) => st.id === "hcp-stack-up"), ctx);
   assert.equal(up[0].env.LAB_HCP_ROOMS, "1");
@@ -466,8 +486,8 @@ test("rooms: the plan names the VTC, and the P1 HCP rows are listed as waiting, 
   assert.equal(rows.skip(ctx), HCP_P1_SKIP);
   assert.equal(stepCommands(rows, ctx).length, 0);
   for (const r of HCP_P1_ROWS) assert.match(describeStep(rows, ctx, 1), new RegExp(r.row));
-  assert.match(HCP_P1_SKIP, /A7 \(hcp\/directives\/set\)/);
-  assert.doesNotMatch(all.find((st) => st.id === "hcp-pins").title.replace(/vtc:3a1abb27/, ""), /vtc/);
+  assert.match(HCP_P1_SKIP, /hcp-answers-on \(a room on this stack for the plugin.s room hook \(B8\); A7.s delivery to the agent is the HCP phase.s answers-on step\)/);
+  assert.doesNotMatch(all.find((st) => st.id === "hcp-pins").title.replace(/vtc:5175314c/, ""), /vtc/);
   assert.doesNotMatch(hcpPlan(s, h, repo).up.find((st) => st.id === "hcp-stack-up").title, /VTC/);
 });
 
