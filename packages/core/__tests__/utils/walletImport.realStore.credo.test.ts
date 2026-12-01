@@ -52,8 +52,15 @@ const copyFolder = join(appTmp, WALLET_IMPORT_COPY_FOLDER)
 const copiesOnDisk = () =>
   existsSync(copyFolder) ? readdirSync(copyFolder).filter((name) => name.endsWith('.db')) : []
 
+// Real stores derive a key at every open of a copy or a backup. On the CI runner this suite's tests take about two
+// and a half times what they take on a developer's machine (measured: the suite at 134 s against 56 s), which put its
+// one four-import test past the default limit. No test here makes more than one import now, and the limit is raised.
+jest.setTimeout(30_000)
+
 const storeDir = mkdtempSync(join(tmpdir(), 'wallet-import-stores-'))
-const WALLET_KEY = 'the wallet key'
+// The wallet's own store is opened under a raw key, as nothing here is about how its key is derived; the copy and
+// the backup are written and opened under passphrases, as in the app.
+const WALLET_KEY = askar.storeGenerateRawKey({})
 const BACKUP_PASSWORD = 'the backup password'
 const AS_IT_WAS = 'the wallet as it was'
 const IN_THE_BACKUP = 'the wallet in the backup'
@@ -79,13 +86,19 @@ class Capture extends BaseLogger {
 
 const running = new Set<Agent>()
 let made = 0
+/** Every copy key made in this suite, and every line the framework logged, whatever the test. */
+const everyKey: string[] = []
+const everyLine: string[] = []
 
 const agentOver = (path: string, id: string, logger?: Capture) =>
   new Agent({
     config: logger ? { logger } : {},
     dependencies: agentDependencies,
     modules: {
-      askar: new AskarModule({ askar, store: { id, key: WALLET_KEY, database: { type: 'sqlite', config: { path } } } }),
+      askar: new AskarModule({
+        askar,
+        store: { id, key: WALLET_KEY, keyDerivationMethod: 'raw', database: { type: 'sqlite', config: { path } } },
+      }),
     },
   })
 
@@ -178,6 +191,7 @@ async function phone(shutdown: Shutdown = 'works') {
     randomBytes: (length) => {
       const bytes = agent.kms.randomBytes({ length })
       keys.push(Buffer.from(bytes).toString('base64'))
+      everyKey.push(keys[keys.length - 1])
       return bytes
     },
     shutdown: async () => {
@@ -189,6 +203,7 @@ async function phone(shutdown: Shutdown = 'works') {
   /** The app's next start: this agent is gone, and a fresh one opens the store under the same key. */
   const atTheNextStart = async () => {
     await stop(agent)
+    everyLine.push(...logger.lines)
     if (!existsSync(path)) return 'no store'
     const fresh = await start(agentOver(path, `wallet-${n}`))
     try {
@@ -334,29 +349,20 @@ describe('the agent reads its store while the import is under way', () => {
 })
 
 describe("the copy's key", () => {
-  it('is 32 bytes from the key service, new each time, and in nothing the framework logs on any path', async () => {
-    const seen: string[] = []
-    const lines: string[] = []
-    const runs: [Shutdown, string | undefined, string][] = [
-      ['works', undefined, BACKUP_PASSWORD],
-      ['works', undefined, 'not the password'],
-      ['fails', 'after removal 1', 'not the password'],
-      ['fails', 'after removal 2', 'not the password'],
-    ]
-    for (const [shutdown, point, password] of runs) {
-      const p = await phone(shutdown)
-      if (point) p.readAt.add(point)
-      await p.run(password)
-      expect(p.keys).toHaveLength(1)
-      expect(Buffer.from(p.keys[0], 'base64')).toHaveLength(32)
-      seen.push(p.keys[0])
-      lines.push(...p.logger.lines)
-    }
-    expect(new Set(seen).size).toBe(runs.length)
-    // CONTROL: the framework did log on these paths, the failed imports among them.
+  it('is 32 bytes from the key service, new each time, and in nothing the framework logs', async () => {
+    const p = await phone()
+    await p.run('not the password')
+    expect(p.keys).toHaveLength(1)
+    expect(Buffer.from(p.keys[0], 'base64')).toHaveLength(32)
+    // This import's lines, and those of every import the tests above made: each of their paths is looked at too.
+    const lines = [...everyLine, ...p.logger.lines]
+    const keys = [...new Set([...everyKey, ...p.keys])]
+    expect(keys).toHaveLength(new Set(everyKey).size)
+    expect(keys).toHaveLength(everyKey.length)
+    // CONTROL: the framework did log on these paths, the failed import among them.
     expect(lines.some((line) => line.includes('Error importing store'))).toBe(true)
     for (const line of lines) {
-      for (const key of seen) expect(line).not.toContain(key)
+      for (const key of keys) expect(line).not.toContain(key)
       expect(line).not.toContain('not the password')
       expect(line).not.toContain(BACKUP_PASSWORD)
       expect(line).not.toContain(WALLET_KEY)
