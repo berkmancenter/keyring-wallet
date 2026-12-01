@@ -1134,6 +1134,11 @@ Wireframes are in [`agent-connect-plan/mockups/`](./agent-connect-plan/mockups/)
 
 **Builds and switches.** Agent connect and its rooms tier are in every build, store builds included, each behind its Developer switch and off by default (decided by Alberto on 2026-11-30, [`2026-12-01-al-14.md`](./agent-connect-plan/2026-12-01-al-14.md)). No value set when the app is built decides them. Keyring's release gate holds that both switches start off, and holds D16's native read while the rooms switch could be on by default (Alberto, 2026-12-01: B, re-scope condition 4 to D16). Giving a credential to an agent (7.23) is not in a store build until the lab shows that a revoked credential is noticed (Alberto's K23-R ruling).
 
+**Builds and OTA updates that reached testers.** Agent connect is in each behind its Developer switches, off by default ([`2026-12-01-al-20.md`](./agent-connect-plan/2026-12-01-al-20.md)).
+
+- **2026-12-01, store build 283:** `release/257` at `4a38728d6`, one commit (the release notes) on `fc6cfd734`, the squash of #1337; tag `staging-v0.2.0-283`. Built by run 46723786070. iOS went to TestFlight (the internal group; the external group was submitted for Beta App Review). Android was promoted from internal testing to open testing (`beta`) by run 46734193442.
+- **OTA 283.1, on build 283:** the agent connect scanner fix. Pending publish.
+
 **Lanes and owners.** By the work split Alberto and Brendan agreed, dated 2026-11-30 ([`2026-11-30-al-7.md`](./agent-connect-plan/2026-11-30-al-7.md)), with two changes both agreed on 2026-12-01 ([`2026-12-01-al-3.md`](./agent-connect-plan/2026-12-01-al-3.md)). This table governs who owns each step: a step's own "Owner" line below, and the owner the ledger (`docs/status/agent-connect-ledger.md`) records, name earlier arrangements.
 
 | Lane | Owner | Steps |
@@ -1751,5 +1756,6 @@ Decided and so not listed (where each now lives): the number typed, not compared
 | 52 | [`agent-connect-plan/2026-12-01-al-12.md`](./agent-connect-plan/2026-12-01-al-12.md): Extend asks in a sheet of its own, in this plan's §6 (title, body, "Extend" and "Not now", none of Approve's lines), and not through the Approve screen drawn again; the six places that said so, quoted (the canvas paragraph, this plan's §3.3, §6, §7 steps 5 and 24, and D42's clause in this plan's §5); D42's substance and its credit unchanged, only the surface it asks through; two new keys, French and Portuguese proposed; the phone prompt's title is left as it was |
 | 54 | [`agent-connect-plan/2026-12-01-al-14.md`](./agent-connect-plan/2026-12-01-al-14.md): this plan's §7.0 gains "Builds and switches": agent connect and its rooms tier in every build, off by default (Alberto's decision of 2026-11-30, now built), the build-time gate and its CI checks removed, and the release gate's native-read condition held to this plan's D16 (Alberto, 2026-12-01: B, re-scope condition 4 to D16); what the code did before and does now; what stays: the defaults, the reach, the K23-R ruling |
 | 57 | [`agent-connect-plan/2026-12-01-al-17.md`](./agent-connect-plan/2026-12-01-al-17.md): this plan's §3.16 layer 2 states the agent profile record's `title`: the slug of the agent's handle, as the plugin writes it and the shared vector states it (Alberto, 2026-12-01: "yes to both, slug as room name") |
+| 60 | [`agent-connect-plan/2026-12-01-al-20.md`](./agent-connect-plan/2026-12-01-al-20.md): this plan's §7.0 lists the builds and OTA updates carrying agent connect that reached testers: store build 283 (2026-12-01) and OTA 283.1, the scanner fix; facts read from git and the workflow runs |
 
 The ledger of asks for upstream is [`agent-connect-plan/vti-asks.md`](./agent-connect-plan/vti-asks.md) (this plan's §10).
