@@ -150,7 +150,7 @@ function runnerWrites() {
 
 const onPath = (t) => spawnSync("sh", ["-c", `command -v ${t}`], { stdio: "ignore" }).status === 0;
 const sha256 = (p) => createHash("sha256").update(readFileSync(p)).digest("hex");
-/** A large file's sha256, read in chunks (the HCP CLI is a ~700 MB debug build). */
+/** A large file's sha256, read in chunks (the HCP CLI is a ~70 MB release build, or ~700 MB as a debug build). */
 const sha256File = (p) => {
   const hash = createHash("sha256");
   const buf = Buffer.alloc(8 << 20);
