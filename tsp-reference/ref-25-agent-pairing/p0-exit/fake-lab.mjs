@@ -279,9 +279,12 @@ export function fakeLab(faults = {}) {
   // The chat row's mediator: two accounts, each with a queue.
   const inboxes = new Map();
   const forwarding = new Set();
+  const openSockets = new Set();
   const chat = {
     open(identity) {
       if (faults.chatCannotAttach) throw new Error("the socket was refused");
+      if (faults.chatSecondCannotAttach && openSockets.size > 0) throw new Error("the second socket was refused");
+      openSockets.add(identity.did);
       inboxes.set(identity.did, []);
       return {
         selfGrant() {
@@ -303,7 +306,9 @@ export function fakeLab(faults = {}) {
           const found = (inboxes.get(identity.did) ?? []).find((message) => message.id === id);
           return found ? { got: found.from === fromDid, thid: found.thid, text: found.text } : { got: false };
         },
-        close() {},
+        close() {
+          openSockets.delete(identity.did);
+        },
       };
     },
   };
@@ -320,6 +325,7 @@ export function fakeLab(faults = {}) {
   };
 
   return {
+    openSockets,
     ctx: (extra = {}) => ({
       vta: { signIn, trySignIn, call },
       admin,

@@ -365,8 +365,11 @@ export async function runRows(ctx) {
     ctx.created("mediatorAccount", ownerKey.did);
     ctx.created("mediatorAccount", agentKey.did);
     // Both authenticate before either sends: a forward to a key the mediator has never heard from is refused.
-    const [o, a] = [await ctx.chat.open(ownerKey), await ctx.chat.open(agentKey)];
+    // Opened one at a time, each closed in a finally, so a failure opening the second never leaves the first open.
+    const o = await ctx.chat.open(ownerKey);
+    let a;
     try {
+      a = await ctx.chat.open(agentKey);
       const text = `p0-exit ${ctx.runId} ping`;
       const evidence = {
         ownerSelfGrant: (await o.selfGrant()).granted === true,
@@ -386,7 +389,7 @@ export async function runRows(ctx) {
       return put("chat", ok ? PASS : FAIL, evidence);
     } finally {
       o.close();
-      a.close();
+      a?.close();
     }
   });
 

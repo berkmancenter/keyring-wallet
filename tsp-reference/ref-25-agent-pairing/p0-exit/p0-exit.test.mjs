@@ -570,6 +570,16 @@ for (const faults of [{ chatDropsDelivery: true }, { chatWrongSender: true }, { 
   });
 }
 
+test("the chat row closes every socket it opened, also when the second one cannot attach", async () => {
+  const failed = await run({ chatSecondCannotAttach: true });
+  assert.equal(failed.status.chat, FAIL);
+  assert.equal(failed.lab.openSockets.size, 0);
+  // The control: a chat that works closes both.
+  const control = await run();
+  assert.equal(control.status.chat, PASS);
+  assert.equal(control.lab.openSockets.size, 0);
+});
+
 test("the mediator's refusals: counted on 'mailbox' only, and the configuration found is in the evidence", async () => {
   for (const mode of ["open", "deny"]) {
     const { rows, row } = await run({ mediatorMode: mode });
