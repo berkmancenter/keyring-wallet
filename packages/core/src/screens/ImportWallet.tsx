@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Alert,
@@ -18,7 +18,7 @@ import { pick, types } from 'react-native-document-picker'
 import RNFS from 'react-native-fs'
 
 import { useAgent } from '@bifold/react-hooks'
-import { TOKENS, useServices } from '../container-api'
+import { ContainerContext, TOKENS, useServices } from '../container-api'
 import { useAnimatedComponents } from '../contexts/animated-components'
 import { useTheme } from '../contexts/theme'
 import { testIdWithKey } from '../utils/testable'
@@ -59,10 +59,28 @@ export function whenAppInFront(show: () => void): void {
   })
 }
 
+/**
+ * The host's restart of the app's JavaScript (`TOKENS.UTIL_RESTART_APP`), or undefined when it registered none.
+ *
+ * On Android, `BackHandler.exitApp()` only moves the app to the back: the process and its JavaScript stay alive, and
+ * reopening it resumes this screen with no PIN, over an agent that was shut down for the import. Restarting the
+ * JavaScript starts the app from its beginning instead: the PIN, then the wallet that is now in place. Without a
+ * restart registered, Android leaves as before.
+ */
+function registeredRestart(container: React.ContextType<typeof ContainerContext>): (() => Promise<void>) | undefined {
+  try {
+    return container?.resolve(TOKENS.UTIL_RESTART_APP)
+  } catch {
+    return undefined
+  }
+}
+
 const ImportWallet: React.FC<ImportWalletProps> = () => {
   const { t } = useTranslation()
   const { agent } = useAgent()
   const [logger, pickupLifecycle] = useServices([TOKENS.UTIL_LOGGER, TOKENS.UTIL_MESSAGE_PICKUP])
+  const container = useContext(ContainerContext)
+  const restartApp = useMemo(() => registeredRestart(container), [container])
   const { ColorPalette, TextTheme, Inputs, Assets, Spacing } = useTheme()
   const [password, setPassword] = useState('')
   const [selectedFile, setSelectedFile] = useState<string>('')
@@ -325,8 +343,13 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
       t(Platform.OS === 'ios' ? 'Settings.WalletBackupRestartIos' : 'Settings.WalletBackupRestartAndroid')
     )
     // Once the wallet's store has been replaced or put back, the agent behind this screen is shut down and the app has
-    // to be started again. Android leaves at once. iOS cannot be left from code, so the same message stays in front
-    // of the app until the person closes it: nothing is used over an agent that is not running.
+    // to be started again. Android restarts its JavaScript where the host can (the PIN screen comes next), and leaves
+    // otherwise, or if the restart fails. iOS keeps its words ("swipe this app closed … and reopen it"): the same
+    // message stays in front of the app until the person closes it. Nothing is used over an agent that is not running.
+    const leave = () => {
+      if (!restartApp) return exitApp()
+      restartApp().catch(() => exitApp())
+    }
     const untilRestart = (title: string, message: string) => {
       const show = () =>
         Alert.alert(
@@ -335,7 +358,7 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
           [
             {
               text: String(t('Settings.WalletBackupOK')),
-              onPress: () => (Platform.OS === 'android' ? exitApp() : show()),
+              onPress: () => (Platform.OS === 'android' ? leave() : show()),
             },
           ],
           { cancelable: false }

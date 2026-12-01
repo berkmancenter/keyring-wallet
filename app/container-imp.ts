@@ -44,6 +44,7 @@ import { getProofRequestTemplates } from '@bifold/verifier'
 import { NavigationProp } from '@react-navigation/native'
 import { TFunction } from 'react-i18next'
 // import { Linking } from 'react-native'
+import { HotUpdater } from '@hot-updater/react-native'
 import { Config } from 'react-native-config'
 import { DependencyContainer } from 'tsyringe'
 
@@ -563,6 +564,11 @@ export class AppContainer implements Container {
       TOKENS.UTIL_MESSAGE_PICKUP,
       appMessagePickupLifecycle(logger, (agent) => restartPickupOnReturn(agent, logger))
     )
+
+    // After a wallet import, Android restarts the app's JavaScript (bifold's ImportWallet), so the next thing is the
+    // PIN and the wallet now in place, not this run resumed over the agent the import shut down. HotUpdater's reload
+    // is native code every build already has (the OTA's own apply uses it), so this reaches a build by OTA.
+    this._container.registerInstance(TOKENS.UTIL_RESTART_APP, () => HotUpdater.reload())
 
     // Initialize VRC module (credential display handlers, localization, container registration)
     initializeVrcModule(this._container)

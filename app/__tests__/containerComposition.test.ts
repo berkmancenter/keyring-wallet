@@ -12,6 +12,7 @@
  */
 import { defaultMessagePickupLifecycle, MainContainer, TOKENS } from '@bifold/core'
 import { DidCommMediatorPickupStrategy } from '@credo-ts/didcomm'
+import { HotUpdater } from '@hot-updater/react-native'
 import path from 'path'
 import { container } from 'tsyringe'
 
@@ -94,4 +95,27 @@ describe('container composition', () => {
     expect(recipient.stopMessagePickup).toHaveBeenCalled()
     expect(recipient.initiateMessagePickup).toHaveBeenCalled()
   }, 60_000)
+})
+
+// After a wallet import, Android restarts the app's JavaScript through TOKENS.UTIL_RESTART_APP (bifold's ImportWallet).
+// The app gives it HotUpdater's reload, native code every build has; bifold registers none, so another host leaves as
+// before.
+describe('the restart a wallet import asks for', () => {
+  it("the composed container gives one, and it is HotUpdater's reload", async () => {
+    const reload = jest.spyOn(HotUpdater, 'reload').mockResolvedValue(undefined)
+    try {
+      const { app } = composeContainers(((key: string) => key) as any, jest.fn(), jest.fn())
+      const restart = app.resolve(TOKENS.UTIL_RESTART_APP)
+      expect(typeof restart).toBe('function')
+      await restart?.()
+      expect(reload).toHaveBeenCalledTimes(1)
+    } finally {
+      reload.mockRestore()
+    }
+  }, 60_000)
+
+  it('CONTROL: a bare bifold container has none', () => {
+    const bare = new MainContainer(container.createChildContainer()).init()
+    expect(() => bare.resolve(TOKENS.UTIL_RESTART_APP)).toThrow()
+  })
 })

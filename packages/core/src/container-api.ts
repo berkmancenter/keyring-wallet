@@ -172,6 +172,8 @@ export const UTILITY_TOKENS = {
   UTIL_TRUST_TASK_DISPLAY_REGISTRY: 'utility.trust-task-display-registry',
   UTIL_ROOMS_SERVICE: 'utility.rooms-service',
   UTIL_MESSAGE_PICKUP: 'utility.message-pickup',
+  // Restarts the app's JavaScript from its start (the PIN screen), where the host can; optional.
+  UTIL_RESTART_APP: 'utility.restart-app',
 } as const
 
 export const CONFIG_TOKENS = {
@@ -292,6 +294,7 @@ export type TokenMapping = {
   [TOKENS.UTIL_TRUST_TASK_DISPLAY_REGISTRY]: ITrustTaskDisplayRegistry | undefined
   [TOKENS.UTIL_ROOMS_SERVICE]: RoomsService | undefined
   [TOKENS.UTIL_MESSAGE_PICKUP]: MessagePickupLifecycle
+  [TOKENS.UTIL_RESTART_APP]: (() => Promise<void>) | undefined
 }
 
 export interface Container {
