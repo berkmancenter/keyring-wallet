@@ -367,6 +367,8 @@ async function manage(target) {
   console.log(`management_client=${did}`);
 }
 
+/** A create refused because the thing is already there (a second `room` on the same stack): 422 taskFailed "already exists". */
+const already = (a) => a.status === 409 || /already exists/i.test(a.message ?? "");
 const refused = (what, a) => die(`${what} refused: ${a.status} ${a.code ?? ""} ${a.message ?? ""}`);
 
 /**
@@ -402,11 +404,11 @@ async function room() {
 
   // VTA.
   const g = await call(vta, "acl/grant/0.3", { entry: vtcRoomsEntry(vtcDid, VTC_CONTEXT), reason: "lab rooms: the VTC opens community rooms" });
-  if (!g.ok && g.status !== 409) refused("acl/grant (the VTC's DID)", g);
+  if (!g.ok && !already(g)) refused("acl/grant (the VTC's DID)", g);
   const persona = {};
   for (const [who, id] of Object.entries(ROOM_CONTEXTS)) {
     const c = await call(vta, "vta/contexts/create/1.0", { id, name: `P1 room ${who}` });
-    if (!c.ok && c.status !== 409) refused(`vta/contexts/create ${id}`, c);
+    if (!c.ok && !already(c)) refused(`vta/contexts/create ${id}`, c);
     const k = await call(vta, "keys/create/0.1", { keyType: "ed25519", contextId: id, label: `P1 room ${who} persona` });
     if (!k.ok) refused(`keys/create in ${id}`, k);
     persona[who] = didKeyOfCreatedKey(k.payload);
@@ -425,32 +427,42 @@ async function room() {
   }
   if (!items.length) say(`VTI-VTC-023: no offline-write item waiting for the lab admin (${listed.ok ? "none listed" : `list refused: ${listed.code ?? listed.status}`}; harmless)`);
 
-  // VTC: the step-up approver.
-  const inviteText = dc(["exec", "-T", "vtc", "cat", "/var/lib/vtc/approver-invite.txt"], { quiet: true }).stdout;
-  let invite;
-  try {
-    invite = parseApproverInvite(inviteText);
-  } catch (e) {
-    die(`${e.message}; the entrypoint's enrol-approver output is in the vtc volume at /var/lib/vtc/approver-invite.txt`);
-  }
-  const approver = freshSeed("approver.seed").identity;
+  // VTC: the step-up approver. The invite is one-shot, so a second `room` on the same stack reuses the approver.
+  const enrolled = join(state, "approver.enrolled");
+  let approver;
   const attest = (payload) => signTask(approver, task("auth/step-up/approver/attest/0.1"), vtcDid, attestPayload({ ...payload, subject: admin.did, audience: vtcDid }));
-  const start = await call(vtc, "auth/step-up/approver/redeem/start/0.1", { token: invite.token, claimCode: invite.claimCode });
-  if (!start.ok) refused("auth/step-up/approver/redeem/start", start);
-  const finish = await call(vtc, "auth/step-up/approver/redeem/finish/0.1", {
-    enrollmentId: start.payload.enrollmentId,
-    approverDid: approver.did,
-    label: "lab approver",
-    statement: attest({ purpose: "enrol", challenge: start.payload.challenge, boundTo: start.payload.enrollmentId }),
-  });
-  if (!finish.ok) refused("auth/step-up/approver/redeem/finish", finish);
-  say(`VTC: step-up approver ${approver.did} enrolled for the lab admin (invite ${invite.inviteId})`);
+  if (existsSync(enrolled)) {
+    approver = identityFromSeed(Uint8Array.from(Buffer.from(readFileSync(join(state, "approver.seed"), "utf8"), "hex")));
+    say(`VTC: reusing the step-up approver ${approver.did} (${enrolled})`);
+  } else {
+    const inviteText = dc(["exec", "-T", "vtc", "cat", "/var/lib/vtc/approver-invite.txt"], { quiet: true }).stdout;
+    let invite;
+    try {
+      invite = parseApproverInvite(inviteText);
+    } catch (e) {
+      die(`${e.message}; the entrypoint's enrol-approver output is in the vtc volume at /var/lib/vtc/approver-invite.txt`);
+    }
+    approver = freshSeed("approver.seed").identity;
+    const start = await call(vtc, "auth/step-up/approver/redeem/start/0.1", { token: invite.token, claimCode: invite.claimCode });
+    if (!start.ok) refused("auth/step-up/approver/redeem/start", start);
+    const finish = await call(vtc, "auth/step-up/approver/redeem/finish/0.1", {
+      enrollmentId: start.payload.enrollmentId,
+      approverDid: approver.did,
+      label: "lab approver",
+      statement: attest({ purpose: "enrol", challenge: start.payload.challenge, boundTo: start.payload.enrollmentId }),
+    });
+    if (!finish.ok) refused("auth/step-up/approver/redeem/finish", finish);
+    writeFileSync(enrolled, `${approver.did}\n`);
+    say(`VTC: step-up approver ${approver.did} enrolled for the lab admin (invite ${invite.inviteId})`);
+  }
   const stepped = async (what, path, payload) => {
     let a = await call(vtc, path, payload);
     const request = stepUpRequestOf(a);
     if (request) {
       const statement = attest({ purpose: "stepUp", challenge: request.challenge, boundTo: request.boundTo });
-      const r = await call(vtc, "auth/step-up/approve-response/0.7", approveResponsePayload(request, statement));
+      // The answer's own proof is made for assertionMethod (the VTC's spine refuses an authentication proof here).
+      const answer = signTask(admin, task("auth/step-up/approve-response/0.7"), vtcDid, approveResponsePayload(request, statement), { proofPurpose: "assertionMethod" });
+      const r = await host.relay(answer);
       if (!r.ok) refused(`the step-up answer for ${what}`, r);
       a = await call(vtc, path, payload);
       say(`${what}: step-up answered (${r.payload.status ?? "recorded"})`);

@@ -99,6 +99,9 @@ test("a Trust Task document the rung signs verifies as an authentication proof",
   assert.equal("@context" in document.proof, false);
   assert.equal(verify(document, agent.edPublic), true);
   assert.equal(verify({ ...document, payload: { more: 1 } }, agent.edPublic), false);
+  const asserted = signTask(agent, "https://trusttasks.org/spec/auth/step-up/approve-response/0.7", other.did, {}, { proofPurpose: "assertionMethod" });
+  assert.equal(asserted.proof.proofPurpose, "assertionMethod");
+  assert.equal(verify(asserted, agent.edPublic), true);
 });
 
 test("a key is read from a DID document by its method, and only under the relationships that list it", () => {
