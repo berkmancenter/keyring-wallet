@@ -244,6 +244,19 @@ P0_LAB_DIR=<the lab's directory> node p0-exit/run.mjs
 It plays the owner with the lab VTA's administrator key, so a PASS proves what the VTA and the mediator do and not the
 phone's code path. Its README is the runbook.
 
+### The P1 lab run (agent connect 7.17)
+
+[`p1-exit/`](p1-exit/README.md) is the protocol half of step 7.17, built like the P0 run and reusing its guard, its
+refusal rules and its in-memory lab: a room with the owner, the agent and a second member; add, read, write, a mention by
+the owner and one by the member (the fixed reply), the member list, Revoke, and the 4-hour tail of a leaf minted before
+it. The HCP rows are NOT RUN until VTI V1 is served. It needs one open room, named in a room file; its README is the
+runbook. It has not been run against a lab yet.
+
+```sh
+P1_LAB_DIR=<the lab's directory> node p1-exit/run.mjs --dry-run
+P1_LAB_DIR=<the lab's directory> node p1-exit/run.mjs --tail     # 4 hours or more
+```
+
 ### From a phone (a release build)
 
 A release build refuses cleartext, so neither `http://localhost` nor a did:peer naming `http://127.0.0.1` can be

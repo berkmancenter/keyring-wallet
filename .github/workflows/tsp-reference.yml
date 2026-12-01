@@ -22,6 +22,8 @@ on:
       - "packages/core/src/modules/connected-agents/hcp/**"
       # ref-25 links.test.mjs: AGENT_PURPOSES.
       - "packages/core/src/modules/connected-agents/pairing.ts"
+      # ref-25 p1-exit: the fixed reply's shared vector.
+      - "packages/core/src/modules/connected-agents/vectors/others-reply.json"
       - ".github/workflows/tsp-reference.yml"
   push:
     branches: [main]
@@ -31,6 +33,7 @@ on:
       - "docs/plans/**"
       - "packages/core/src/modules/connected-agents/hcp/**"
       - "packages/core/src/modules/connected-agents/pairing.ts"
+      - "packages/core/src/modules/connected-agents/vectors/others-reply.json"
       - ".github/workflows/tsp-reference.yml"
   workflow_dispatch:
 
