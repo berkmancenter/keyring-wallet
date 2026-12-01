@@ -143,6 +143,32 @@ describe('ChangeMemoriesView', () => {
       expect(checked(tree, 'Housing')).toBe(true)
     })
 
+    // Allow asks the phone first. Whatever the phone answers that is not a yes, nothing is sent and the tick stays.
+    const NOT_A_YES: Array<[string, ChangeMemoriesViewProps['confirm']]> = [
+      ['cancelled', async () => false],
+      ['a check that did not confirm', async () => 'notConfirmed'],
+      ['no screen lock', async () => 'noScreenLock'],
+      ['a check that could not run', async () => 'checkError'],
+      ['a confirmation that throws', async () => Promise.reject(new Error('keychain'))],
+    ]
+    it.each(NOT_A_YES)(
+      'Allow, and the phone check is %s: nothing is sent and the tick stays as it was',
+      async (_name, confirm) => {
+        const { props, tree } = view({ confirm: jest.fn(confirm) })
+        await answer(tree, 'Housing')
+        expect(props.confirm).toHaveBeenCalledTimes(1)
+        expect(props.onWiden).not.toHaveBeenCalled()
+        expect(checked(tree, 'Housing')).toBe(false)
+        // And after the question is put away, the list is as it was given.
+        fireEvent.press(tree.getByTestId(id('ChangeMemoriesNo')))
+        expect([checked(tree, 'Education'), checked(tree, 'Healthcare'), checked(tree, 'Housing')]).toEqual([
+          true,
+          true,
+          false,
+        ])
+      }
+    )
+
     const NOT_CONFIRMED: Array<[string, () => Promise<MemoryChangeResult>]> = [
       [
         'an answer that is not ok',
