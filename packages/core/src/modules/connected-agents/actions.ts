@@ -248,6 +248,12 @@ export class AgentActions {
     if (!record) return fail('noRecord')
     const status = statusOf(record, clock())
     if (status !== 'expired' && status !== 'revoked' && status !== 'notFinished') return fail('notOffered')
+    // The owner asked for it to go. A pairing still waited on is ended first: if the removal cannot be shown done
+    // below (the entry has moved to a key this row does not name yet), no reconcile may finish the pairing afterwards.
+    if (record.pairingInFlight !== undefined && record.pairingInFlight.phase !== 'ended')
+      await connections.update(id, (r) =>
+        r.pairingInFlight === undefined ? r : { ...r, pairingInFlight: { ...r.pairingInFlight, phase: 'ended' } }
+      )
     let listed: boolean
     try {
       const found = await access.findAgentEntries({
