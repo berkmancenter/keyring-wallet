@@ -100,6 +100,16 @@ describe('an AI agent among the devices', () => {
     const tree = await show()
     expect(tree.getByTestId(id(`AgentDevice_${deviceKey(AGENT)}`))).toHaveTextContent(/Notes helper/)
     expect(tree.getByTestId(id(`AgentDeviceRemove_${deviceKey(AGENT)}`))).toBeTruthy()
+    // Two rows are drawn, so the "only this phone" line is not.
+    expect(tree.queryByTestId(id('AgentDeviceOnlyThis'))).toBeNull()
+  })
+
+  test('a listed AI agent is not another device of yours: with only it beside this phone, "only this phone" shows', async () => {
+    jest.spyOn(vtaAgent, 'agentDevices').mockResolvedValue([thisPhone, aiAgent])
+    listing(['dev-agent'], [])
+    const tree = await show()
+    expect(tree.queryByTestId(id(`AgentDevice_${deviceKey(AGENT)}`))).toBeNull()
+    expect(tree.getByTestId(id('AgentDeviceOnlyThis'))).toHaveTextContent('Devices.OnlyThisPhone')
   })
 
   test('CONTROL: the same row with no AI agent reading stays, though a listed agent has its device', async () => {

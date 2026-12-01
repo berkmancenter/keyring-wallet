@@ -287,6 +287,9 @@ describe('ConnectedAgents words', () => {
       'modules/trust-tasks/module/vtiLinks.ts -> agentConnectFlag',
       // 7.16's second entrance (backlog 4 part 1): the VTA home's "Your memories" row, drawn only with the P1 switch on.
       'modules/trust-tasks/screens/VtaAgentHome.tsx -> agentRoomsFlag',
+      // My devices leaves a row to "AI agents" when this phone lists it there (listedAgents.ts): a read of the stored
+      // records behind the agent-connect switch, with no words and no view.
+      'modules/trust-tasks/screens/VtaDevices.tsx -> listedAgents',
       'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsProvider',
       'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsRoot',
       'modules/vrc/screens/ListContacts.tsx -> agentConnectFlag',
