@@ -97,7 +97,8 @@ export async function removeRefusedAgentContext(
 ): Promise<'removed' | 'kept'> {
   if (!isAgentContext(contextId)) return 'kept'
   const items = await ports.countItems(contextId).catch((): MemoryCount => ({ ok: false }))
-  if (!items.ok || !items.complete || items.count > 0) return 'kept'
+  // Only a count that is exactly none deletes: anything else, a count that is not a number included, keeps.
+  if (!items.ok || items.complete !== true || items.count !== 0) return 'kept'
   await ports.deleteContext(contextId)
   return 'removed'
 }
@@ -173,7 +174,8 @@ export async function sweepAgentContexts(ports: AgentContextSweepPorts): Promise
       continue
     }
     const items = await ports.countItems(id).catch((): MemoryCount => ({ ok: false }))
-    if (!items.ok || !items.complete || items.count > 0) {
+    // Only a count that is exactly none deletes: anything else, a count that is not a number included, keeps.
+    if (!items.ok || items.complete !== true || items.count !== 0) {
       outcome.kept.push(id)
       continue
     }

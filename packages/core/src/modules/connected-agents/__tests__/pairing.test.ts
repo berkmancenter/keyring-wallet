@@ -118,8 +118,11 @@ class ListingEntries implements EntryReader {
   public complete = true
   public reachable = true
   public allAsked = 0
+  /** A subject the query by key does not find though the whole list shows it: the two reads disagree. */
+  public unseenByFind?: string
   public async find(query: { subject: string; deviceId?: string }) {
     if (!this.reachable) return { reachable: false as const }
+    if (query.subject === this.unseenByFind && !query.deviceId) return { reachable: true as const, entry: undefined }
     const entry =
       (query.deviceId ? this.entries.find((e) => e.deviceId === query.deviceId) : undefined) ??
       this.entries.find((e) => e.subject === query.subject)
@@ -894,6 +897,54 @@ describe("the entry this phone granted, found after the agent's key swap (step 1
     listing.entries = [underKt(), moved({ subject: OTHER_KEY })]
     expect((await t.machine.checkEnrolment()).phase).toBe('awaitingEnrolment')
     expect(listing.allAsked).toBe(0)
+  })
+
+  // "K_t no longer listed" is the list's own word, not the first read's: if the read by key found nothing and the
+  // whole list still shows an entry under K_t, the swap has not happened as far as the list says, and another entry
+  // carrying this grant's stamp is not taken for the agent's. The entry under K_t is given no stamp here, so it is
+  // not a second candidate: only "K_t is still listed" stands between the stamped entry and a confirmation.
+  it('K_t still in the whole list decides nothing, though the read by key found nothing and one stamped entry is there', async () => {
+    const { t, listing, underKt, moved } = await granted()
+    listing.entries = [{ ...underKt(), createdBy: undefined, createdAt: undefined }, moved({ subject: OTHER_KEY })]
+    listing.unseenByFind = K_T
+    expect((await t.machine.checkEnrolment()).phase).toBe('awaitingEnrolment')
+    expect(listing.allAsked).toBe(1)
+    t.advance(NOT_FINISHED_AFTER_MS)
+    expect((await t.machine.checkEnrolment()).phase).toBe('notFinished')
+  })
+
+  it('CONTROL: the same list without K_t confirms that stamped entry', async () => {
+    const { t, listing, moved } = await granted()
+    listing.entries = [moved({ subject: OTHER_KEY })]
+    listing.unseenByFind = K_T
+    expect(await t.machine.checkEnrolment()).toMatchObject({ phase: 'confirmed', agent: { agentDid: OTHER_KEY } })
+  })
+
+  // The stamp's time is one instant however it is written: the grant's answer and the list need not use one form.
+  it.each([
+    ['with an offset', '2026-11-25T12:00:00+00:00'],
+    ['with milliseconds', '2026-11-25T12:00:00.000Z'],
+  ])('the same createdAt written %s is the same stamp', async (_how, createdAt) => {
+    const { t, listing, moved } = await granted()
+    listing.entries = [moved({ createdAt })]
+    expect((await t.machine.checkEnrolment()).phase).toBe('confirmed')
+  })
+
+  it.each([
+    ['one second later', '2026-11-25T12:00:01Z'],
+    ['one millisecond later', '2026-11-25T12:00:00.001Z'],
+    ['not a time', 'yesterday'],
+    ['absent', undefined],
+  ])('CONTROL: a createdAt that is %s is not this grant, and nothing is decided', async (_how, createdAt) => {
+    const { t, listing, moved } = await granted()
+    listing.entries = [moved({ createdAt })]
+    expect((await t.machine.checkEnrolment()).phase).toBe('awaitingEnrolment')
+  })
+
+  it('CONTROL: a grant answer whose createdAt is not a time gives no stamp to look by', async () => {
+    const { t, listing, moved } = await granted({ ok: true, subject: K_T, granted: { ...STAMP, createdAt: 'soon' } })
+    listing.entries = [moved({ createdAt: 'soon' })]
+    expect((await t.machine.checkEnrolment()).phase).toBe('awaitingEnrolment')
   })
 
   it('a list that was not read to its end confirms nothing, however good the one entry it shows', async () => {

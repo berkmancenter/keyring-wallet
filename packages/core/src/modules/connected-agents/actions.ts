@@ -311,23 +311,29 @@ export class AgentActions {
       const to = target(held)
       if (to.length === 0) return fail('lastMemory')
       const same = to.length === held.length && to.every((c) => held.includes(c))
-      // An agent connected with no memory lists `memory-read` and not `memory-write` (`NO_MEMORY_CAPABILITIES`). The
-      // owner's approved change that gives it a memory also gives it exactly `memory-write`, in the same write, so it
-      // can read and change that memory as the sheet says. The change that takes its last memory away takes
-      // `memory-write` back, so it is again an agent with no memory. Nothing else is ever added, and an entry that
-      // already lists `memory-write`, lists no `memory-read`, or does not state its capabilities is left as it is.
+      // An agent with no memory lists `memory-read` and not `memory-write` (`NO_MEMORY_CAPABILITIES`, D61).
+      // - The owner's approved change that gives such an agent its first memory also gives it exactly `memory-write`,
+      //   in the same write, so it can read and change that memory as the sheet says. "Such an agent" is one this
+      //   phone records with no memory: an entry that lists `memory-read` alone for another reason is not widened.
+      // - The change that takes an agent's last memory away takes `memory-write` back, so it is again an agent with
+      //   no memory. That only narrows, and it holds for any agent left with none (one whose entry keeps a room's
+      //   context included).
+      // Nothing else is ever added, and an entry that lists no `memory-read`, or does not state its capabilities, is
+      // left as it is. Both are decided from the entry as the VTA lists it NOW, not from whether the contexts still
+      // need a write: a take-back whose own write failed is due again on the retry, when the contexts already match.
       const listed = entry.capabilityScope?.stated === 'listed' ? entry.capabilityScope.capabilities : undefined
-      const readsOnly = listed !== undefined && NO_MEMORY_CAPABILITIES.every((c) => listed.includes(c))
-      const gainsAMemory = to.some((c) => !held.includes(c))
+      const readsMemory = listed !== undefined && NO_MEMORY_CAPABILITIES.every((c) => listed.includes(c))
+      const gainsAMemory = change.add.length > 0
+      const hadNoMemory = record.memoryContexts.length === 0
       const memoriesLeft = record.memoryContexts.filter((c) => !change.remove.includes(c)).length + change.add.length
-      if (readsOnly && listed && gainsAMemory && !listed.includes(MEMORY_WRITE))
+      if (readsMemory && listed && gainsAMemory && hadNoMemory && !listed.includes(MEMORY_WRITE))
         capabilities = [...listed, MEMORY_WRITE]
-      else if (readsOnly && listed && !gainsAMemory && memoriesLeft === 0 && listed.includes(MEMORY_WRITE))
+      else if (readsMemory && listed && !gainsAMemory && memoriesLeft === 0 && listed.includes(MEMORY_WRITE))
         capabilities = listed.filter((c) => c !== MEMORY_WRITE)
-      if (!same)
+      if (!same || capabilities)
         await this.ports.access.narrowOrWidenCapabilities({
           subject: entry.subject,
-          act: { from: held, to },
+          ...(same ? {} : { act: { from: held, to } }),
           ...(capabilities ? { capabilities } : {}),
         })
       const after = await entryOf(this.ports.access, record)
@@ -335,6 +341,17 @@ export class AgentActions {
       const now = heldContexts(after)
       if (change.add.some((c) => !now.includes(c)) || change.remove.some((c) => now.includes(c)))
         return fail('notApplied')
+      // The capability change is read back as the contexts are: the record takes it only once the VTA lists exactly
+      // that set, so the record never says less than the entry holds.
+      const holds = after.capabilityScope?.stated === 'listed' ? after.capabilityScope.capabilities : undefined
+      if (capabilities) {
+        const wanted = capabilities
+        if (!holds || holds.length !== wanted.length || !wanted.every((c) => holds.includes(c)))
+          return fail('notApplied')
+      }
+      // What the record keeps is what the VTA lists after the change, whether or not this call wrote it: a change
+      // that landed on an earlier try, whose record was never written, is recorded now.
+      capabilities = holds ? [...holds] : undefined
     } catch {
       return fail('unreachable')
     }

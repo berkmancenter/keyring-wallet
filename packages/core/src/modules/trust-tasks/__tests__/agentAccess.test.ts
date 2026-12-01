@@ -612,6 +612,22 @@ describe('entryKind and findAgentEntries: found by deviceId after the subject ch
     expect((await cut.vta.listAgentEntries()).complete).toBe(false)
   })
 
+  // The other half of "either listing": the access list read to its end, and the DEVICE list cut short. An entry's
+  // device and kind come from the device list, so a missing device would read as "not registered yet".
+  it('listAgentEntries is incomplete when the device list is cut short, though the access list is whole', async () => {
+    const devicesCut = withVta((type) => {
+      // A cursor the VTA gives twice cannot be followed to an end (as the paging test above has it).
+      if (type.includes('/device/list/')) return { devices: [binding('dev-9', OTHER)], nextCursor: 'same' }
+      if (type.includes('/acl/list/')) return { entries: [wireEntry(K_B, ['a']), wireEntry(OTHER, ['z'])] }
+      throw new Error(`unexpected ${type}`)
+    })
+    const listed = await devicesCut.vta.listAgentEntries()
+    expect(listed.matches.map((m) => m.entry.subject)).toEqual([K_B, OTHER])
+    expect(listed.complete).toBe(false)
+    // CONTROL: the same two listings with the device list whole are complete.
+    expect((await vtaAfterSwap().vta.listAgentEntries()).complete).toBe(true)
+  })
+
   it('reads every page of the access list, and says incomplete when it cannot', async () => {
     const paged = vtaAfterSwap([
       { entries: [wireEntry(OTHER, ['z'])], nextCursor: 'n1' },

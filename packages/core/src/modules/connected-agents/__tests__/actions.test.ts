@@ -17,7 +17,12 @@ const OTHER = 'keyring-memory-0therpers'
 class FakeVta implements AgentAccessPort {
   public entries = new Map<string, { entry: AccessEntry; deviceId?: string }>()
   public writes: Parameters<AgentAccessPort['narrowOrWidenCapabilities']>[0][] = []
-  public mode: 'ok' | 'ignore' | 'refuse' | 'partial' = 'ok'
+  /**
+   * `half`: as a real VTA client sends a change that both narrows and changes capabilities, in two writes, the
+   * narrowing first (`agentAccessWrites`): the narrowing lands and the capability write is refused.
+   * `ignoreCapabilities`: the contexts are written and the capability change is not.
+   */
+  public mode: 'ok' | 'ignore' | 'refuse' | 'partial' | 'half' | 'ignoreCapabilities' = 'ok'
   public grantApplication = async () => undefined
   public put(subject: string, contexts: string[], extra: Partial<AccessEntry> = {}, deviceId?: string) {
     // As a VTA lists it: an expiry in whole seconds.
@@ -41,7 +46,9 @@ class FakeVta implements AgentAccessPort {
     const held = this.entries.get(change.subject)
     if (!held) throw new Error('notFound')
     if (change.act) held.entry.act = { stated: 'contexts', contexts: [...change.act.to] }
-    if (change.capabilities) held.entry.capabilityScope = { stated: 'listed', capabilities: [...change.capabilities] }
+    if (change.capabilities && this.mode === 'half') throw new Error('refused')
+    if (change.capabilities && this.mode !== 'ignoreCapabilities')
+      held.entry.capabilityScope = { stated: 'listed', capabilities: [...change.capabilities] }
     if (change.expiresAt) held.entry.expiresAt = vtaListedExpiry(change.expiresAt)
     return undefined
   }
@@ -167,6 +174,119 @@ describe('Change memories (§3.15 item 4)', () => {
       expect(await t.actions.narrow(noMemory.id, OTHER)).toEqual({ ok: true })
       expect(t.vta.writes[2]).toEqual({ subject: noMemory.agentDid, act: { from: [OWN, OTHER, EDU], to: [OWN, EDU] } })
       expect(await t.connections.get(noMemory.id)).toMatchObject({ capabilities: ['memory-read', 'memory-write'] })
+    })
+
+    // The take-back is two writes on a real VTA, the narrowing first. If the first lands and the second does not, the
+    // retry finds the contexts already as wanted: it must still finish the take-back, and the record must never say
+    // less than the entry holds.
+    it('a take-back whose capability write failed is finished by the retry, and the record waits for it', async () => {
+      const t = await withEntry(['memory-read'])
+      await t.actions.widen(noMemory.id, OTHER)
+      t.vta.mode = 'half'
+      expect(await t.actions.narrow(noMemory.id, OTHER)).toEqual({ ok: false, code: 'unreachable' })
+      // The narrowing landed, the capability did not, and the record was not touched.
+      expect(t.vta.entries.get(noMemory.agentDid)?.entry).toMatchObject({
+        act: { stated: 'contexts', contexts: [OWN] },
+        capabilityScope: { stated: 'listed', capabilities: ['memory-read', 'memory-write'] },
+      })
+      expect(await t.connections.get(noMemory.id)).toMatchObject({
+        memoryContexts: [OTHER],
+        capabilities: ['memory-read', 'memory-write'],
+      })
+      t.vta.mode = 'ok'
+      t.vta.writes = []
+      expect(await t.actions.narrow(noMemory.id, OTHER)).toEqual({ ok: true })
+      // The contexts need no write; the capability does, and it alone is sent.
+      expect(t.vta.writes).toEqual([{ subject: noMemory.agentDid, capabilities: ['memory-read'] }])
+      expect(t.vta.entries.get(noMemory.agentDid)?.entry.capabilityScope).toEqual({
+        stated: 'listed',
+        capabilities: ['memory-read'],
+      })
+      expect(await t.connections.get(noMemory.id)).toMatchObject({ memoryContexts: [], capabilities: ['memory-read'] })
+    })
+
+    it('CONTROL: a retry with nothing left to do sends nothing and still answers ok', async () => {
+      const t = await withEntry(['memory-read'])
+      await t.actions.widen(noMemory.id, OTHER)
+      await t.actions.narrow(noMemory.id, OTHER)
+      t.vta.writes = []
+      // The record is put back as if its write had been lost, so the same change is asked again.
+      await t.connections.update(noMemory.id, (r) => ({ ...r, memoryContexts: [OTHER] }))
+      expect(await t.actions.narrow(noMemory.id, OTHER)).toEqual({ ok: true })
+      expect(t.vta.writes).toEqual([])
+      expect(await t.connections.get(noMemory.id)).toMatchObject({ memoryContexts: [], capabilities: ['memory-read'] })
+    })
+
+    it.each([
+      ['giving the first memory', 'widen' as const, ['memory-read']],
+      ['taking the last memory away', 'narrow' as const, ['memory-read', 'memory-write']],
+    ])(
+      'a capability change the entry read back does not show is notApplied, and the record is unchanged: %s',
+      async (_what, change, before) => {
+        const t = await withEntry(['memory-read'])
+        if (change === 'narrow') await t.actions.widen(noMemory.id, OTHER)
+        const recordBefore = await t.connections.get(noMemory.id)
+        t.vta.mode = 'ignoreCapabilities'
+        expect(await t.actions[change](noMemory.id, OTHER)).toEqual({ ok: false, code: 'notApplied' })
+        expect(t.vta.entries.get(noMemory.agentDid)?.entry.capabilityScope).toEqual({
+          stated: 'listed',
+          capabilities: before,
+        })
+        expect(await t.connections.get(noMemory.id)).toEqual(recordBefore)
+      }
+    )
+
+    it('a change that landed on an earlier try is recorded as the VTA lists it now', async () => {
+      const t = await withEntry(['memory-read'])
+      await t.actions.widen(noMemory.id, OTHER)
+      // The first memory's write landed and its record was lost: the phone still records no memory, read-only.
+      await t.connections.update(noMemory.id, (r) => ({
+        ...r,
+        memoryContexts: [],
+        contexts: [OWN],
+        capabilities: ['memory-read'],
+      }))
+      t.vta.writes = []
+      expect(await t.actions.widen(noMemory.id, OTHER)).toEqual({ ok: true })
+      expect(t.vta.writes).toEqual([])
+      expect(await t.connections.get(noMemory.id)).toMatchObject({
+        memoryContexts: [OTHER],
+        capabilities: ['memory-read', 'memory-write'],
+      })
+    })
+
+    // The give is for an agent this phone records with no memory, and for no other entry that happens to list
+    // memory-read alone (another administrator narrowed it: that is drift, shown elsewhere, not widened here).
+    it('CONTROL: an agent that already has a memory, on an entry narrowed to memory-read, is not given memory-write', async () => {
+      const withOne = agentRecord({ contexts: [OWN, EDU], memoryContexts: [EDU], capabilities: ['memory-read'] })
+      const t = await withEntry(['memory-read'], withOne)
+      expect(await t.actions.widen(withOne.id, OTHER)).toEqual({ ok: true })
+      expect(t.vta.writes).toEqual([{ subject: withOne.agentDid, act: { from: [OWN, EDU], to: [OWN, EDU, OTHER] } }])
+      expect(await t.connections.get(withOne.id)).toMatchObject({ capabilities: ['memory-read'] })
+    })
+
+    // Any agent left with no memory loses memory-write, one connected with a memory included, when its entry keeps
+    // another context (a room's persona context here). It only narrows.
+    it('an agent connected with a memory that keeps a room context loses memory-write with its last memory', async () => {
+      const PERSONA = 'keyring-persona-ctx'
+      const inRoom = agentRecord({
+        contexts: [EDU, PERSONA],
+        memoryContexts: [EDU],
+        capabilities: ['memory-read', 'memory-write', 'room-present'],
+      })
+      const t = await withEntry(['memory-read', 'memory-write', 'room-present'], inRoom)
+      expect(await t.actions.narrow(inRoom.id, EDU)).toEqual({ ok: true })
+      expect(t.vta.writes).toEqual([
+        {
+          subject: inRoom.agentDid,
+          act: { from: [EDU, PERSONA], to: [PERSONA] },
+          capabilities: ['memory-read', 'room-present'],
+        },
+      ])
+      expect(await t.connections.get(inRoom.id)).toMatchObject({
+        memoryContexts: [],
+        capabilities: ['memory-read', 'room-present'],
+      })
     })
 
     it.each([
@@ -303,6 +423,19 @@ describe('Extend (§7.7)', () => {
     // the credential writes its times without milliseconds: the same instant
     expect(Date.parse((record?.vdcGrant as { validUntil: string }).validUntil)).toBe(Date.parse(at))
     expect(t.signed).toHaveLength(1)
+  })
+
+  // A VTA holds an expiry in whole seconds (the fake lists it so), and the read back is exact: an Extend asked at
+  // any millisecond sends a whole second, never later than 4 hours from now, or the read back would never match.
+  it.each([1, 499, 537, 999])('asked %i ms past a second, it sends a whole second and is applied', async (ms) => {
+    const t = setup(agentRecord(), FIXTURE_NOW + ms)
+    await t.ready()
+    expect(await t.actions.extend(agentRecord().id)).toEqual({ ok: true })
+    const sent = t.vta.writes[0].expiresAt as string
+    expect(sent).toBe(new Date(FIXTURE_NOW + TEMPORARY_GRANT_MS).toISOString())
+    expect(Date.parse(sent) % 1000).toBe(0)
+    expect(Date.parse(sent)).toBeLessThanOrEqual(FIXTURE_NOW + ms + TEMPORARY_GRANT_MS)
+    expect((await t.connections.get(agentRecord().id))?.expiresAt).toBe(sent)
   })
 
   it('a persistent agent and an expired one are not offered Extend', async () => {

@@ -84,13 +84,20 @@ export type DriverPorts = {
   createAgentContext?: PairingDeps['createAgentContext']
   /** Remove that context when the VTA refuses the pairing's grant (`vta/contexts/delete` without `force`). */
   removeAgentContext?: PairingDeps['removeAgentContext']
+  /**
+   * Remove a leftover now (the actions' Remove: revoke the entry, and drop the row once it is known gone). Asked for
+   * the one leftover that must not wait for the owner or the ten-minute sweep: an entry that came back differing from
+   * the grant, which may hold more than the owner approved.
+   */
+  removeLeftover?: (id: string) => Promise<{ ok: boolean }>
 }
 
 /** What persisting a pairing's end came to. */
 export type PersistOutcome =
   | { state: 'active' }
   | { state: 'pairing'; reason: 'vdc' }
-  | { state: 'notFinished'; subject: string }
+  /** `removed`: the leftover's entry was revoked at once and its row dropped (an entry differing from the grant). */
+  | { state: 'notFinished'; subject: string; removed?: true }
   | { state: 'kept'; subject: string }
 
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -236,7 +243,19 @@ export class AgentConnectDriver {
     } else if ('cleanup' in state && state.cleanup) {
       const cleanup = state.cleanup
       const choice = this.choice
-      this.persisting = this.persisting.then(() => this.recordLeftover(cleanup, choice))
+      // An entry that differs from the grant (a later expiry, another context or capability, a key scope) may hold
+      // more than the owner approved: it is removed now. Recorded first, so that a removal that cannot be done, or is
+      // not confirmed, leaves the "Not finished" row with its Remove, and the sweep tries again.
+      const changed = state.phase === 'failed' && state.reason === 'rotation-lost-limits'
+      this.persisting = this.persisting.then(async () => {
+        const recorded = await this.recordLeftover(cleanup, choice)
+        if (!changed || recorded.state !== 'notFinished' || !this.ports.removeLeftover) return recorded
+        const gone = await this.ports.removeLeftover(cleanup.subject).then(
+          (r) => r.ok === true,
+          () => false
+        )
+        return gone ? { ...recorded, removed: true as const } : recorded
+      })
     }
     this.onState?.(state)
   }

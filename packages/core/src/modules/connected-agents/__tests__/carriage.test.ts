@@ -599,6 +599,32 @@ describe('reading the entry back (step 10)', () => {
   })
 })
 
+describe("the reader's whole list (step 10's re-list)", () => {
+  const listing = (complete: boolean): AgentAccessPort => ({
+    ...fakeAccess().port,
+    listAgentEntries: async () => ({ complete, matches: [{ entry: { subject: K_A, role: 'application' } }] }),
+  })
+
+  it("says the list is complete only when the VTA's listing was read to its end", async () => {
+    expect(await accessEntryReader(listing(true)).all?.()).toMatchObject({ reachable: true, complete: true })
+    // CONTROL: the same entries from a listing cut short are handed on as not complete, so nothing is decided on them.
+    const cut = await accessEntryReader(listing(false)).all?.()
+    expect(cut).toMatchObject({ reachable: true, complete: false })
+    expect(cut && cut.reachable ? cut.entries.map((e) => e.subject) : []).toEqual([K_A])
+  })
+
+  it('CONTROL: a port with no whole-list read, or one that throws, is not reachable', async () => {
+    expect(await accessEntryReader(fakeAccess().port).all?.()).toEqual({ reachable: false })
+    const throwing: AgentAccessPort = {
+      ...fakeAccess().port,
+      listAgentEntries: async () => {
+        throw new Error('unreachable')
+      },
+    }
+    expect(await accessEntryReader(throwing).all?.()).toEqual({ reachable: false })
+  })
+})
+
 describe('completeEnrolment: the memories the draft grant could not carry', () => {
   const agent = { deviceId: 'dev-1', agentDid: K_A, contextsToAdd: ['b'] }
   const held = (contexts: string[]) => () => rotated(contexts, iso(T0))

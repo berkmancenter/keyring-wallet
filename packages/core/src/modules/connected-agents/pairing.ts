@@ -527,8 +527,16 @@ export class PairingMachine {
     const listing = await this.deps.entries.all()
     if (!listing.reachable || !listing.complete) return { is: 'none' }
     if (listing.entries.some((e) => e.subject === s.subject)) return { is: 'none' }
+    // The stamp's time is compared as an instant, exactly: the same moment written `Z`, `+00:00` or with `.000` is
+    // the same stamp. One that is not a time parses to NaN, which equals nothing, so it matches no entry.
+    // `createdBy` and the label stay whole strings.
+    const stampedAt = Date.parse(stamp.createdAt)
     const mine = listing.entries.filter(
-      (e) => e.createdBy === stamp.createdBy && e.createdAt === stamp.createdAt && e.label === s.scope.label
+      (e) =>
+        e.createdBy === stamp.createdBy &&
+        e.createdAt !== undefined &&
+        Date.parse(e.createdAt) === stampedAt &&
+        e.label === s.scope.label
     )
     if (mine.length !== 1) return { is: 'none' }
     const [entry] = mine

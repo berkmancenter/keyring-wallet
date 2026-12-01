@@ -602,6 +602,8 @@ export function connectedAgentsServices(
         removeAgentContext: async (id) => {
           await removeRefusedAgentContext(contextSweepPorts, id)
         },
+        // An entry that came back differing from the grant is removed at once, by the actions' own Remove.
+        removeLeftover: (id) => agentActions.remove(id),
       },
       onState
     )
