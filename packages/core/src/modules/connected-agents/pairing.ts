@@ -350,10 +350,11 @@ export type PairingDeps = {
     agentName: string
   ) => Promise<{ ok: true; id: string } | { ok: false; code: 'heldForApproval' | 'failed' }>
   /**
-   * The persona's signing key id, as a room add lists it (`driver.ts`' `personaSigningKeyId`, or the driver's
-   * `signingKeyIdOf`). Without it a rotated entry keeps its keys only as `none` ({@link entryKeptLimits}).
+   * The persona's signing key id, as a room add lists it: the VTA's keyId (the driver's `signingKeyIdOf`, else
+   * `driver.ts`' `personaSigningKeyId`). Without it a rotated entry keeps its keys only as `none`
+   * ({@link entryKeptLimits}). One that cannot be read decides nothing, as an entry that cannot be read.
    */
-  personaKeyIdOf?: (personaDid: string) => string
+  personaKeyIdOf?: (personaDid: string) => string | Promise<string>
   onTransition?: (state: PairingState) => void
 }
 
@@ -836,7 +837,12 @@ export class PairingMachine {
     }
     const read = await this.deps.entries.find({ subject: s.subject, deviceId: s.deviceId })
     if (!read.reachable) return overdue ? this.set({ phase: 'notFinished', cleanup: cleanup() }) : s
-    const personaKeyId = this.deps.personaKeyIdOf?.(s.choice.ownerPersonaDid)
+    let personaKeyId: string | undefined
+    try {
+      personaKeyId = await this.deps.personaKeyIdOf?.(s.choice.ownerPersonaDid)
+    } catch {
+      return overdue ? this.set({ phase: 'notFinished', cleanup: cleanup() }) : s
+    }
     const limits = { ...s.scope, contexts: s.grantedContexts }
     let entry = read.entry
     if (!entry) {
