@@ -93,7 +93,7 @@ test("the stack runs as its own compose project on the lab's ports and pinned im
     COMPOSE_PROJECT_NAME: "lab-hcp",
     VTA_PORT: "8172",
     MEDIATOR_PORT: "7072",
-    VTA_IMAGE: "vta:hcp-3a1abb27",
+    VTA_IMAGE: "vta:hcp-5175314c",
     MEDIATOR_IMAGE: "mediator:0.58.0-2142e562",
     LAB_HCP_STATE: join(s.labHome, "hcp-stack"),
     DOCKER_HOST: "unix:///run/user/1/docker.sock",
@@ -178,7 +178,7 @@ test("the running containers must be the pinned images", () => {
   assert.deepEqual(stackImageProblems(ok, h), []);
   const wrong = `/lab-hcp-vta-1 sha256:${"b".repeat(64)}\n/dev-hcp-repin2-mediator-1 ${h.mediator.imageId}\n`;
   const p = stackImageProblems(wrong, h).join("\n");
-  assert.match(p, /the vta container runs sha256:b+, not the pin's vta:hcp-3a1abb27/);
+  assert.match(p, /the vta container runs sha256:b+, not the pin's vta:hcp-5175314c/);
   assert.match(p, /no mediator container in compose project lab-hcp/);
 });
 
@@ -186,7 +186,7 @@ test("the pins are checked against what was measured, and nothing is moved", () 
   const good = { vtaImageId: h.vta.imageId, mediatorImageId: h.mediator.imageId, cliSha256: h.cli.sha256 };
   assert.deepEqual(hcpPinProblems(h, good), []);
   const p = hcpPinProblems(h, { vtaImageId: "", mediatorImageId: "sha256:00", cliSha256: "" }).join("\n");
-  assert.match(p, /no image vta:hcp-3a1abb27/);
+  assert.match(p, /no image vta:hcp-5175314c/);
   assert.match(p, /mediator:0\.58\.0-2142e562 is sha256:00/);
   assert.match(p, /no CLI binary/);
 });
@@ -438,11 +438,11 @@ test("rooms: off unless LAB_HCP_ROOMS=1; on, the stack's env names the VTC's ima
   assert.equal(hr.rooms, true);
   const env = hcpStackEnv(hr);
   assert.equal(env.LAB_HCP_ROOMS, "1");
-  assert.equal(env.VTC_IMAGE, "vtc:3a1abb27");
+  assert.equal(env.VTC_IMAGE, "vtc:5175314c");
   assert.equal(env.VTC_PORT, "8272");
   const m = { vtaImageId: hr.vta.imageId, mediatorImageId: hr.mediator.imageId, cliSha256: hr.cli.sha256 };
-  assert.match(hcpPinProblems(hr, m).join(), /no image vtc:3a1abb27/);
-  assert.match(hcpPinProblems(hr, { ...m, vtcImageId: hr.mediator.imageId }).join(), /vtc:3a1abb27 is sha256:58f5.*not the pin's/);
+  assert.match(hcpPinProblems(hr, m).join(), /no image vtc:5175314c/);
+  assert.match(hcpPinProblems(hr, { ...m, vtcImageId: hr.mediator.imageId }).join(), /vtc:5175314c is sha256:58f5.*not the pin's/);
   assert.deepEqual(hcpPinProblems(hr, { ...m, vtcImageId: hr.vtc.imageId }), []);
   assert.deepEqual(hcpPinProblems(h, m), []);
 });
@@ -478,7 +478,7 @@ test("rooms: hcp.env must name the VTC, and the running vtc container must be th
 test("rooms: the plan names the VTC, and the P1 HCP rows are listed as waiting, never run", () => {
   const plan = hcpPlan(s, hr, repo);
   const all = [...plan.checks, ...plan.up, ...plan.leg, ...plan.down];
-  assert.match(all.find((st) => st.id === "hcp-pins").title, /and vtc:3a1abb27/);
+  assert.match(all.find((st) => st.id === "hcp-pins").title, /and vtc:5175314c/);
   assert.match(all.find((st) => st.id === "hcp-stack-up").title, /the VTC that hosts the rooms.*VTC 8272/);
   const up = stepCommands(all.find((st) => st.id === "hcp-stack-up"), ctx);
   assert.equal(up[0].env.LAB_HCP_ROOMS, "1");
@@ -486,8 +486,8 @@ test("rooms: the plan names the VTC, and the P1 HCP rows are listed as waiting, 
   assert.equal(rows.skip(ctx), HCP_P1_SKIP);
   assert.equal(stepCommands(rows, ctx).length, 0);
   for (const r of HCP_P1_ROWS) assert.match(describeStep(rows, ctx, 1), new RegExp(r.row));
-  assert.match(HCP_P1_SKIP, /A7 \(hcp\/directives\/set\)/);
-  assert.doesNotMatch(all.find((st) => st.id === "hcp-pins").title.replace(/vtc:3a1abb27/, ""), /vtc/);
+  assert.match(HCP_P1_SKIP, /hcp-answers-on \(a room on this stack for the plugin.s room hook \(B8\); A7.s delivery to the agent is the HCP phase.s answers-on step\)/);
+  assert.doesNotMatch(all.find((st) => st.id === "hcp-pins").title.replace(/vtc:5175314c/, ""), /vtc/);
   assert.doesNotMatch(hcpPlan(s, h, repo).up.find((st) => st.id === "hcp-stack-up").title, /VTC/);
 });
 
