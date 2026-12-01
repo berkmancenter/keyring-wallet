@@ -7,8 +7,11 @@
  * there. A record still in `pairing` has no row. A "Revoked" row and a "Revoke not confirmed" row have no button. In
  * each of those the device stays on My devices, with its Remove: a revoked record never hides a device.
  *
- * Nothing is listed, so My devices hides nothing, when agent connect is switched off (there is then no AI agents
- * screen to find them on) or when the records cannot be read: a row is hidden only on a successful read that names it.
+ * Nothing is listed, so My devices hides nothing:
+ * - when agent connect is switched off: there is then no AI agents screen to find them on;
+ * - when the HCP switch is on: the AI agents screen then draws that list in place of these records
+ *   (`AiAgentsScreen`), so no record here has a row on it, and every agent's device shows under My devices;
+ * - when the records cannot be read: a row is hidden only on a successful read that names it.
  *
  * @module connected-agents/listedAgents
  */
@@ -16,6 +19,7 @@ import type { Agent } from '@credo-ts/core'
 
 import type { ListedAiAgents } from '../trust-tasks/module/vtaDevices'
 import { isAgentConnectEnabled } from './agentConnectFlag'
+import { isHcpEnabled } from './hcp/hcpFlag'
 import { rowActions } from './screens/AgentListView'
 import { statusOf } from './status'
 import { AgentConnectionStore } from './store'
@@ -43,6 +47,8 @@ export function rowOffersItsEnd(record: AgentConnection, now: number): boolean {
 
 export async function listedAiAgents(agent: Agent, now: number = Date.now()): Promise<ListedAiAgents> {
   if (!isAgentConnectEnabled()) return NONE
+  // The screen that would draw these rows draws the other list instead: nothing here has a row to be managed on.
+  if (isHcpEnabled()) return NONE
   try {
     const records = await new AgentConnectionStore(agent).list()
     const deviceIds = new Set<string>()

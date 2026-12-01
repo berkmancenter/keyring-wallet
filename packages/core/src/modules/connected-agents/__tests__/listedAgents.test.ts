@@ -3,6 +3,7 @@ import type { Agent } from '@credo-ts/core'
 import { memoryGenericRecords } from '../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
 import { type AgentDevice, devicesOfTheOwner } from '../../trust-tasks/module/vtaDevices'
 import { setAgentConnectEnabled } from '../agentConnectFlag'
+import { setHcpEnabled } from '../hcp/hcpFlag'
 import { listedAiAgents, rowOffersItsEnd } from '../listedAgents'
 import { rowActions } from '../screens/AgentListView'
 import { statusOf } from '../status'
@@ -12,7 +13,10 @@ import type { AgentConnection, AgentStatus } from '../types'
 
 const agent = () => ({ genericRecords: memoryGenericRecords() }) as unknown as Agent
 
-afterEach(() => setAgentConnectEnabled(false))
+afterEach(() => {
+  setAgentConnectEnabled(false)
+  setHcpEnabled(false)
+})
 
 describe('the AI agents this phone lists, as My devices needs them', () => {
   it('with agent connect on: each record by its device and by both of its keys', async () => {
@@ -190,6 +194,53 @@ describe('the AI agents this phone lists, as My devices needs them', () => {
       offered.mockClear()
       expect(await hidden(record({ state: 'pairing' }))).toBe(false)
       expect(offered).not.toHaveBeenCalled()
+    })
+  })
+
+  // With the HCP switch on, the AI agents screen draws the HCP list in place of these records (AiAgentsScreen.tsx):
+  // a record's row is on no screen, so no record may hide a device.
+  describe('with the HCP switch on as well', () => {
+    const STORED: Array<[string, Partial<AgentConnection>]> = [
+      ['Connected', { state: 'active', grantType: 'persistent' }],
+      ['Connected until', { state: 'active' }],
+      ['Not finished', { state: 'notFinished' }],
+      ['Expired', { state: 'expired', expiresAt: past }],
+      ['Expired by the clock', { state: 'active', expiresAt: past }],
+    ]
+    it.each(STORED)('a "%s" record hides no device; CONTROL: with that switch off, it does', async (_name, stored) => {
+      setAgentConnectEnabled(true)
+      const a = agent()
+      await new AgentConnectionStore(a).put(record(stored))
+      setHcpEnabled(true)
+      const listed = await listedAiAgents(a, NOW)
+      expect([listed.deviceIds.size, listed.dids.size]).toEqual([0, 0])
+      expect(devicesOfTheOwner([row], listed)).toEqual([row])
+      // CONTROL: the same store, the same clock, that switch off.
+      setHcpEnabled(false)
+      expect(devicesOfTheOwner([row], await listedAiAgents(a, NOW))).toEqual([])
+    })
+
+    it('the records are not even read', async () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      const reads = jest.fn(() => {
+        throw new Error('read')
+      })
+      const unread = { genericRecords: new Proxy({}, { get: () => reads }) } as unknown as Agent
+      expect((await listedAiAgents(unread, NOW)).dids.size).toBe(0)
+      expect(reads).not.toHaveBeenCalled()
+      // CONTROL: with that switch off they are.
+      setHcpEnabled(false)
+      await listedAiAgents(unread, NOW)
+      expect(reads).toHaveBeenCalled()
+    })
+
+    it('CONTROL: that switch on with agent connect off is agent connect off: nothing is listed either way', async () => {
+      const a = agent()
+      await new AgentConnectionStore(a).put(record({ state: 'active' }))
+      setHcpEnabled(true)
+      setAgentConnectEnabled(false)
+      expect(devicesOfTheOwner([row], await listedAiAgents(a, NOW))).toEqual([row])
     })
   })
 
