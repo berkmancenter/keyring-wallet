@@ -11,7 +11,8 @@
       "kit": null,
       "words": [
         "Rooms.AgentBadge",
-        "ConnectedAgents.BelongsTo"
+        "ConnectedAgents.BelongsTo",
+        "ConnectedAgents.ChatSent"
       ],
       "frameOnly": [
         {
@@ -27,6 +28,10 @@
         {
           "what": "a time under each bubble",
           "why": "the brief asks for bubbles with times, as a person's chat has"
+        },
+        {
+          "what": "\"Sent\" under the newest message the person sent",
+          "why": "the accepted wording of 2026-12-01: one line under the newest sent message says where it stands"
         }
       ]
     },
@@ -39,19 +44,29 @@
       "words": [
         "Rooms.AgentBadge",
         "ConnectedAgents.BelongsTo",
-        "ConnectedAgents.StatusUnreachable",
-        "ConnectedAgents.ChatWaiting"
+        "ConnectedAgents.ChatNotAnsweredYet",
+        "ConnectedAgents.ChatWhereItAnswers",
+        "ConnectedAgents.ChatWaiting",
+        "ConnectedAgents.ChatSent"
       ],
       "frameOnly": [
         {
           "what": "the day line \"Today 18:02\" above the messages",
           "why": "each bubble shows its own time under it instead (appOnly)"
+        },
+        {
+          "what": "\"Not connected right now\" under the header",
+          "why": "the accepted wording of 2026-12-01: in the chat the strip says the agent \"hasn't answered yet\" (or \"in a while\"); the agent's row in the list keeps \"Not connected right now\""
         }
       ],
       "appOnly": [
         {
           "what": "a time under each bubble, and the composer drawn disabled",
           "why": "stopped at 20 with no reply, nothing more is sent until the agent answers (fb-C4)"
+        },
+        {
+          "what": "\"Sent\" under the newest message the person sent",
+          "why": "the accepted wording of 2026-12-01: one line under the newest sent message says where it stands"
         }
       ]
     },
@@ -65,7 +80,14 @@
       "words": [
         "Rooms.AgentBadge",
         "ConnectedAgents.BelongsTo",
-        "ConnectedAgents.VersionMismatch"
+        "ConnectedAgents.VersionMismatch",
+        "ConnectedAgents.ChatSent"
+      ],
+      "appOnly": [
+        {
+          "what": "\"Sent\" under the newest message the person sent",
+          "why": "the accepted wording of 2026-12-01: one line under the newest sent message says where it stands"
+        }
       ]
     }
   ]

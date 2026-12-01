@@ -788,7 +788,16 @@ export class PairingMachine {
     if (!granted.ok) {
       if (granted.refused === 'expired') return this.set({ phase: 'expired' })
       // Not on `unreachable`: a grant that got no answer may have been written, and its entry would name the context.
-      if (granted.refused === 'unreachable') return this.fail('vta-unreachable')
+      // For the same reason the entry it may have made is named for removal (al-8, finding 4): the driver keeps a "Not
+      // finished" row under `K_t`, which the sweep or Remove revokes if the VTA lists it. Without `K_t` there is
+      // nothing to name.
+      if (granted.refused === 'unreachable') {
+        const subject = s.subject
+        return this.fail(
+          'vta-unreachable',
+          subject ? { cleanup: { vtaDid: s.vtaDid, subject, expiresAt: scope.expiresAt } } : {}
+        )
+      }
       await this.removeMadeContext()
       return this.fail('grant-refused')
     }

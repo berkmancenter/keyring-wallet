@@ -290,7 +290,8 @@ and a restart) are the stack's other commands; its admin signs in with ref-25's 
 from the environment run.mjs gives it (`stack.mjs`'s header lists them), so it can also be run by hand.
 
 The pins are in `lab.config.json`'s `hcp` block: the VTA and mediator images by tag and image id
-(`docker image inspect`), how each image was built (the VTA: VTI `3a1abb27` with the features
+(`docker image inspect`), how each image was built (the VTA: VTI `5175314c`, the first commit that serves A7's
+`hcp/directives/set`, with the features
 `setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh,hcp`, and the exact `docker build`, in `hcp.vta.build`), and the
 CLI's sha256. The base pins do not move for it. A mismatch refuses the run; nothing is pulled, built or moved by it.
 
@@ -320,12 +321,16 @@ minutes between attempts that fail on a tunnel (`stack.mjs` says so when cloudfl
 2. `approve`: the Approve screen, Approve, and the system's owner prompt answered with the device PIN ("Use PIN"), the
    emulator's fingerprint only if the prompt stays up (`emulator.promptAnswer`, below). Keyring shows Connected, and the CLI prints `Approved. Grant <id>` and logs `granted`.
 3. `query`: a question on the CLI's stdin is answered with the seeded entry.
-4. `answers-on`: the agent's "Answers other people" row is switched On through its sheet. **Known gap:** Keyring
-   sends the Trust Task `https://trusttasks.org/spec/hcp/directives/set/0.1`, and no VTA serves it yet: the pinned VTI
-   `3a1abb27` serves six `hcp/*` tasks without it, and no VTI branch had it on 2026-11-30. Keyring then shows "Your VTA
-   didn't accept this change." and the row stays Off. That refusal, exactly, is recorded as
-   `known gap: the VTA does not serve hcp/directives/set …` in the `LAB-HCP` line and does not fail the run; any other
-   result that is not On fails. Raise the missing task with VTI; once a VTA serves it, the step passes as written.
+4. `answers-on`: the agent's "Answers other people" row is switched On through its sheet: Keyring sends
+   `https://trusttasks.org/spec/hcp/directives/set/0.1` (a `permit` naming the grant's Client Operator), which the
+   pinned VTA serves (VTI A7, #2956, from `5175314c`). The row must read On. Then the step asks the CLI once more: the
+   VTA delivers the directive with that `entries/query` answer, and the CLI keeps what it saw for its room hook in
+   `$HOME/.config/vta-agent-memory/hcp-answers.json` (no token, no directive text). The step passes only when that file
+   holds a `permit` for this run's grant and no `deny`; the result's `evidence.agentSaw` records what it held then. The
+   run directory's `hcp-answers.json` is the file at the end of the run, after revoke, when it no longer holds the
+   permit. A refusal ("Your VTA didn't accept this change."), Off, or no directive at the agent fails it. This step
+   replaces the "Answers on" known gap ("NOT RUN: waiting for VTI A7") in the 7.27 runbook,
+   `docs/plans/agent-connect-plan/2026-12-01-bam-2.md` §5.2, which is not revised after it merged.
 5. `new-memory`: a new memory is saved ("Saved as something you said"): its view closes; an outcome line means it was not.
 6. `revoke`: Revoke and its sheet. The CLI prints `"stopped":"revoked"` for its grant, acknowledges the notice and
    exits 0. Keyring's notice line shows "Telling…", then "was told at <time>".
@@ -336,8 +341,8 @@ minutes between attempts that fail on a tunnel (`stack.mjs` says so when cloudfl
 **The app.** Only a side-by-side Keyring Dev build is installed: app id `asml.bkc.harvard.wallet.dev`, label "Keyring
 Dev". The run refuses the Play Store app's id (`asml.bkc.harvard.wallet`) in the config, in `LAB_APP_ID` and in the
 APK's own package (`aapt2 dump badging`), so it never installs, clears or uninstalls that app. Build the APK as a Test
-build (`KEYRING_AGENT_CONNECT_BUILD=1`) of a branch with the HCP screens, with a `.dev` application id suffix and the
-"Keyring Dev" label.
+build (`test-builds.yml`) of a branch with the HCP screens, with a `.dev` application id suffix and the
+"Keyring Dev" label. Agent connect is in every build, off by default; the run turns on Developer › Agent connect (and HCP).
 
 **Inputs:** `LAB_APK` (the Keyring Dev APK), `LAB_HCP_CLI_BIN` (the CLI; its sha256 must be the pin's),
 and `DOCKER_HOST` when the images are on a rootless daemon. cloudflared must be on `PATH`. Where each user runs their own adb
@@ -350,7 +355,8 @@ LAB_HCP=1 LAB_APK=/path/keyring-dev.apk LAB_HCP_CLI_BIN=/path/vta-agent-memory \
 ```
 
 The run directory keeps `run.json` (with an `hcp` record: the pins, the DIDs, the script's steps), `lab.log`,
-`link.log`, `hcp-result.json`, `hcp-cli.stdout`, `hcp-cli.stderr`, `hcp-events.jsonl` and the screenshots.
+`link.log`, `hcp-result.json`, `hcp-cli.stdout`, `hcp-cli.stderr`, `hcp-events.jsonl`, `hcp-answers.json` and the
+screenshots.
 
 ### Rooms on the HCP stack (D5, `LAB_HCP_ROOMS=1`)
 
@@ -358,7 +364,7 @@ Step 7.29's work package D5, the image and lab for rooms: with `LAB_HCP_ROOMS=1`
 runs the VTC that hosts the lab's rooms, so one stack serves HCP (the VTA with `hcp`) and rooms (the same VTA's
 `rooms/keys/*`, and the VTC as the room host and community).
 
-- **The image.** `hcp.vtc` in `lab.config.json`: `vtc:3a1abb27`, pinned by image id, built from the VTA's own VTI commit
+- **The image.** `hcp.vtc` in `lab.config.json`: `vtc:5175314c`, pinned by image id, built from the VTA's own VTI commit
   (a check refuses a VTC from another commit, so the room host and the VTA that mints room presentations speak the same
   `rooms/*` versions). Its Dockerfile is `hcp/vtc.Dockerfile`, openvti-starter's `docker/vtc.Dockerfile` byte for byte
   (its sha256 is the pin's and the image's label; a test checks it). The lab does not run openvti-starter.
@@ -371,7 +377,7 @@ runs the VTC that hosts the lab's rooms, so one stack serves HCP (the VTA with `
   `HCP_VTC_DID` and `HCP_VTC_URL`; the pin check and the running-image check cover the VTC; port `hcp.ports.vtc`.
 - **The room** (`stack.mjs room`, after `up`): the P1 run (`tsp-reference/ref-25-agent-pairing/p1-exit`) needs one
   `open` room, the owner's persona and a second member. The step grants the VTC's own DID room rights at the VTA,
-  makes a persona key in `room-owner` and in `room-member` and the second member's client (role `application`),
+  makes a persona key in `room-owner` and in `room-member` and the second member's client (role `admin`, acting in `room-member` only: from VTI `5175314c` `rooms/keys/act` refuses any narrower role as a delegate),
   redeems the step-up approver invite the entrypoint minted offline (`vtc admin enrol-approver`, with a fresh approver
   `did:key`), admits both personas, creates a community-owned open room and offers it to both (each answering the
   step-up, which `single_admin_mode` does not waive), and has each persona accept through `rooms/keys/act`. Accepting
@@ -382,9 +388,10 @@ runs the VTC that hosts the lab's rooms, so one stack serves HCP (the VTA with `
   `LAB_HCP_STATE`, which is then the P1 run's `P1_LAB_DIR`. The shapes no live run has confirmed are
   `ROOM_ASSUMPTIONS` in `lib/hcpRoom.mjs`.
 - **The P1 HCP rows** (an agent added to a room, "What my agent saw", "Answers on", Delete memory, HTTP parity) are the
-  step `hcp-p1-rows`, always skipped with what each waits on (`HCP_P1_ROWS` in `lib/hcp.mjs`): VTI main serves no V1
-  task yet (A7 `directives/set`, H1 `entries/{get,revise,withdraw}` and `grants/{read-own,relinquish}`, H0/A10 HTTP
-  parity), and the room row waits on the room setup. Never faked.
+  step `hcp-p1-rows`, always skipped with what each waits on (`HCP_P1_ROWS` in `lib/hcp.mjs`): VTI main serves only
+  A7 of V1 (`directives/set`, whose delivery to the agent the HCP phase's `answers-on` step checks), not H1
+  (`entries/{get,revise,withdraw}`, `grants/{read-own,relinquish}`) or H0/A10 HTTP parity, and the room rows wait on the
+  room setup. Never faked.
 
 Three quick tunnels mean more of Cloudflare's rate limit: space `up`s at least 15 minutes apart.
 
