@@ -5,6 +5,7 @@ import { VTA_TASK } from '../../trust-tasks/module/VtaClient'
 import { AgentActions } from '../actions'
 import { setAgentConnectEnabled } from '../agentConnectFlag'
 import { accessEntryReader } from '../carriage'
+import type { IntroduceInput } from '../chat/introduce'
 import { isAgentRoomsEnabled, setAgentRoomsEnabled } from '../agentRoomsFlag'
 import { GIVEN_STATUS_FILTERS, isFilteredQuery } from '../credentials/reconcile'
 import { AgentConnectDriver } from '../driver'
@@ -1337,6 +1338,180 @@ describe("step 7.23's give port (K23-c): the services' credentials.give over the
       setAgentRoomsEnabled(true)
       await services.reconcile()
       expect(sendCredentialRemoved).toHaveBeenCalledTimes(1)
+    })
+  })
+})
+
+describe('the introduction is asked for wherever an agent can have become connected (plan §3.2 step 13)', () => {
+  const ADMIN = 'did:peer:2.admin'
+  const A = 'did:key:z6MkIntroducedA'
+  const B = 'did:key:z6MkIntroducedB'
+  const flush = () => new Promise((resolve) => setImmediate(resolve))
+  const nothingPending = { sent: [], pending: [], dropped: [] }
+
+  function setup(answers: Record<string, Answer> = {}) {
+    const a = agent()
+    const { session, calls } = fakeSession(ADMIN, answers)
+    const services = connectedAgentsServices(a, VTA, session, async () => [])
+    const sendIntroduction = jest.fn(async (_id: string, _input: IntroduceInput) => ({ result: 'answered' as const }))
+    const resendPending = jest.fn(async () => nothingPending)
+    const bind = async () => {
+      const unbind = services.bindControl!({ sendIntroduction, resendPending } as never)
+      await flush()
+      return unbind
+    }
+    return { a, store: new AgentConnectionStore(a), services, calls, sendIntroduction, resendPending, bind }
+  }
+  const asked = (t: ReturnType<typeof setup>) => t.sendIntroduction.mock.calls.map(([id]) => id).sort()
+
+  it('when the control is bound: every record is handed to the sender, with the administrator DID, two lookups and nothing else', async () => {
+    const t = setup()
+    await t.store.put(agentRecord({ id: A }))
+    // One no longer connected too: the sender signs and sends nothing for it, and drops the document it kept.
+    await t.store.put(agentRecord({ id: B, state: 'revoked' }))
+    await t.bind()
+    expect(asked(t)).toEqual([A, B])
+    for (const [, input] of t.sendIntroduction.mock.calls) {
+      // No document and no type can be passed: the sender builds the one document it signs. The administrator DID
+      // is the one this phone signs its grants as, from the VTA session.
+      expect(Object.keys(input).sort()).toEqual(['administratorDid', 'granterDid', 'mediatorDid'])
+      expect(input.administratorDid).toBe(ADMIN)
+      expect(typeof input.granterDid).toBe('function')
+      expect(typeof input.mediatorDid).toBe('function')
+    }
+  })
+
+  it("at each reconcile, before the control's resend; CONTROL: with no control bound, nothing is asked", async () => {
+    const t = setup()
+    await t.store.put(agentRecord({ id: A }))
+    await t.services.reconcile()
+    expect(t.sendIntroduction).not.toHaveBeenCalled()
+    const unbind = await t.bind()
+    t.sendIntroduction.mockClear()
+    await t.services.reconcile()
+    expect(asked(t)).toEqual([A])
+    expect(t.sendIntroduction.mock.invocationCallOrder[0]).toBeLessThan(t.resendPending.mock.invocationCallOrder[0])
+    unbind()
+    t.sendIntroduction.mockClear()
+    await t.services.reconcile()
+    expect(t.sendIntroduction).not.toHaveBeenCalled()
+  })
+
+  it('a control with no sender binds and reconciles as before', async () => {
+    const t = setup()
+    await t.store.put(agentRecord({ id: A }))
+    t.services.bindControl!({ resendPending: t.resendPending } as never)
+    await flush()
+    await expect(t.services.reconcile()).resolves.toBeUndefined()
+    expect(t.resendPending).toHaveBeenCalledTimes(1)
+  })
+
+  it('one agent whose introduction throws does not stop the next, the resend or the reconcile', async () => {
+    const t = setup()
+    await t.store.put(agentRecord({ id: A }))
+    await t.store.put(agentRecord({ id: B }))
+    await t.bind()
+    t.sendIntroduction.mockClear()
+    t.sendIntroduction.mockRejectedValueOnce(new Error('the store is closed'))
+    await expect(t.services.reconcile()).resolves.toBeUndefined()
+    expect(asked(t)).toEqual([A, B])
+    expect(t.resendPending).toHaveBeenCalledTimes(1)
+  })
+
+  describe("the granter is read from the agent's entry as the VTA lists it now", () => {
+    const granterFor = async (listing: unknown) => {
+      const t = setup({ findAgentEntries: () => listing })
+      const record = agentRecord({ id: A, agentDid: 'did:key:z6MkTheKeyItUsesNow' })
+      await t.store.put(record)
+      await t.bind()
+      const [, input] = t.sendIntroduction.mock.calls[0]
+      t.calls.length = 0
+      const granter = await input.granterDid()
+      return { granter, calls: t.calls, record }
+    }
+    const one = (entry: Record<string, unknown>) => ({ complete: true, matches: [{ entry }] })
+
+    it('the administrator that created the entry, asked for by the device and the key the agent uses now', async () => {
+      const { granter, calls, record } = await granterFor(one({ subject: 'x', createdBy: ADMIN }))
+      expect(granter).toBe(ADMIN)
+      expect(calls.map((c) => [c.method, c.args[0]])).toEqual([
+        ['findAgentEntries', { deviceId: record.deviceId, subject: 'did:key:z6MkTheKeyItUsesNow' }],
+      ])
+    })
+
+    it('a delegation names the granter before the creator does', async () => {
+      const listing = one({ subject: 'x', createdBy: ADMIN, delegatedBy: 'did:peer:2.delegator' })
+      expect((await granterFor(listing)).granter).toBe('did:peer:2.delegator')
+    })
+
+    it.each([
+      ['a listing not read to its end', { complete: false, matches: [{ entry: { subject: 'x', createdBy: ADMIN } }] }],
+      ['no entry', { complete: true, matches: [] }],
+      [
+        'two entries',
+        {
+          complete: true,
+          matches: [{ entry: { subject: 'x', createdBy: ADMIN } }, { entry: { subject: 'y', createdBy: ADMIN } }],
+        },
+      ],
+      ['an entry that names no one', one({ subject: 'x' })],
+    ])('CONTROL: %s gives no granter, never a guess', async (_what, listing) => {
+      expect((await granterFor(listing)).granter).toBeUndefined()
+    })
+  })
+
+  it("the mediator is the record's own when it has one", async () => {
+    const t = setup()
+    await t.store.put({ ...agentRecord({ id: A }), mediatorDid: 'did:peer:2.the-owners-mediator' } as never)
+    await t.bind()
+    const [, input] = t.sendIntroduction.mock.calls[0]
+    expect(await input.mediatorDid()).toBe('did:peer:2.the-owners-mediator')
+  })
+
+  describe('after a pairing confirms on the screen', () => {
+    let create: jest.SpyInstance
+    let stateOf: ((state: never) => void) | undefined
+    const settled = jest.fn(async () => undefined)
+    beforeEach(() => {
+      stateOf = undefined
+      settled.mockClear()
+      create = jest.spyOn(AgentConnectDriver, 'create').mockImplementation(async (_ports, onState) => {
+        stateOf = onState as never
+        return { settled } as never
+      })
+    })
+    afterEach(() => create.mockRestore())
+
+    it('that agent, and only that one, is introduced once its record is written', async () => {
+      const t = setup()
+      await t.store.put(agentRecord({ id: A }))
+      await t.store.put(agentRecord({ id: B }))
+      await t.bind()
+      t.sendIntroduction.mockClear()
+      const seen: string[] = []
+      await t.services.driver((state) => void seen.push(state.phase))
+      stateOf?.({ phase: 'confirmed', agent: { agentDid: B } } as never)
+      await flush()
+      // The screen still hears the state, and the record was waited for.
+      expect(seen).toEqual(['confirmed'])
+      expect(settled).toHaveBeenCalledTimes(1)
+      expect(asked(t)).toEqual([B])
+    })
+
+    it('CONTROL: any other state introduces no one; and with no control bound a confirmed one waits for the bind', async () => {
+      const t = setup()
+      await t.store.put(agentRecord({ id: A }))
+      await t.services.driver(() => undefined)
+      stateOf?.({ phase: 'confirmed', agent: { agentDid: A } } as never)
+      await flush()
+      expect(t.sendIntroduction).not.toHaveBeenCalled()
+      await t.bind()
+      expect(asked(t)).toEqual([A])
+      t.sendIntroduction.mockClear()
+      for (const phase of ['awaitingEnrolment', 'notFinished', 'failed', 'cancelled'])
+        stateOf?.({ phase, agent: { agentDid: A } } as never)
+      await flush()
+      expect(t.sendIntroduction).not.toHaveBeenCalled()
     })
   })
 })

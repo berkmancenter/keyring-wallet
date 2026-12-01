@@ -14,6 +14,8 @@
  * **Differs from eb's proposal** (fb's lines, which win):
  * - `setting` is never `'yes'` for a room no community hosts: no field marks a room as the person's own.
  * - `addable` leaves out an agent whose `ownerPersonaDid` is not the persona the owner acts as in the room (ruling 4).
+ * - `AddRoomOutcome` gains `'notConfirmed'`: the owner did not confirm on the phone, and nothing was read, written or
+ *   sent (`useAddAgentToRoom`). The flow leaves the sheet as it was.
  * - `AddRoomOutcome` gains `'notAddable'` (an agent that left `addable` between the list and the press, and Rule B's
  *   kind) and `'offerRefused'`: the room is recorded, and the agent's chat refused its offer, which is spent and never
  *   sent again (fb-P1b). Its own line, never a retry.
@@ -104,6 +106,7 @@ export type AddRoomOutcome =
   | 'settingNotStated'
   | 'notAddable'
   | 'offerRefused'
+  | 'notConfirmed'
 
 export const NO_ROOM_AGENTS: RoomAgents = {
   offered: false,
@@ -262,13 +265,28 @@ export function useRoomAgents(roomId: string): RoomAgents & { refresh: () => Pro
 /**
  * The add (T1, step 7.13). The room and the community's setting are read again at the press, so a setting changed
  * since the list is `'settingNo'` or `'settingNotStated'`, and an agent that left `addable` is `'notAddable'`.
+ *
+ * **The owner confirms on the phone first.** `confirm` is required, and it is asked before anything else: before the
+ * room is read again, and before `rooms.add`, which is what records the room and sends to the VTA and to the agent.
+ * Anything but a confirmation that answers true (false, something that is not `true`, a throw) is `'notConfirmed'`:
+ * nothing was read, written or sent, and the sheet is as it was. Every add asks, also one that would write nothing
+ * to the VTA (a second room of a persona the agent already acts for): there is no branch here that skips it.
  */
-export function useAddAgentToRoom(roomId: string): { add(agentId: string): Promise<AddRoomOutcome> } {
+export function useAddAgentToRoom(roomId: string): {
+  add(agentId: string, confirm: () => Promise<boolean>): Promise<AddRoomOutcome>
+} {
   const services = useP1Services()
   const roomsService = useRoomsService()
   const add = useCallback(
-    async (agentId: string): Promise<AddRoomOutcome> => {
+    async (agentId: string, confirm: () => Promise<boolean>): Promise<AddRoomOutcome> => {
       if (!services || !roomsService) return 'notAddable'
+      let confirmed: unknown
+      try {
+        confirmed = await confirm()
+      } catch {
+        confirmed = false
+      }
+      if (confirmed !== true) return 'notConfirmed'
       let room: Room
       try {
         room = await roomsService.getRoom(roomId)
