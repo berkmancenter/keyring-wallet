@@ -10,7 +10,7 @@
  * for a call in a routed file outside the module, and a wrapper hook inside the module would not count.
  */
 import type { StackScreenProps } from '@react-navigation/stack'
-import React, { useCallback, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Modal, StyleSheet, View } from 'react-native'
 
@@ -361,6 +361,15 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
   const contextIds = useMemo(() => agent?.memories.map((m) => m.id) ?? [], [agent])
   const counted = useMemoryCounts(agentId, contextIds)
   const [sheet, setSheet] = useState<Sheet>()
+  // The phone's check did not confirm a "Try again": its line, under that "Try again", until the next press there.
+  // It belongs to that one try: it goes when another act starts on this screen (a sheet opens, Restore, Remove) and
+  // when the screen comes back into focus from another one.
+  const [retryCheck, setRetryCheck] = useState<OwnerCheckFailure>()
+  const openSheet = useCallback((next: Sheet) => {
+    setRetryCheck(undefined)
+    setSheet(next)
+  }, [])
+  useEffect(() => navigation.addListener('focus', () => setRetryCheck(undefined)), [navigation])
   // "Your memories" is P1 (plan §7.0 and §7.16): offered only with the rooms tier's switch on, read once at mount.
   const [memoriesList] = useState(isAgentRoomsEnabled)
   // Each action's line, kept for this visit: a re-read never brings back the control a line spent.
@@ -392,6 +401,7 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
   }, [refresh])
   const act = useCallback(
     (action: AgentActionName, run: Parameters<typeof lineOfAction>[1]) => {
+      setRetryCheck(undefined)
       void lineOfAction(action, run, agent?.name)
         .then((line) => {
           if (line) note(action)(line)
@@ -406,8 +416,6 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
   // button stays. With nothing pending nothing is asked and nothing is sent. One prompt at a time: a second press
   // while it is up asks nothing more.
   const retrying = useRef(false)
-  // The phone's check did not confirm the retry: its line, under "Try again", until the next press.
-  const [retryCheck, setRetryCheck] = useState<OwnerCheckFailure>()
   const pending = agent?.pending
   const agentName = agent?.name ?? ''
   const retryPending = useCallback(() => {
@@ -432,12 +440,12 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
       agent={agentRow(agent)}
       counts={counts}
       warnAbove={MEMORY_COUNT_WARNING}
-      onChangeMemories={() => setSheet('memories')}
+      onChangeMemories={() => openSheet('memories')}
       actionLines={lines}
       onRestore={() => act('restore', actions.restore(agentId))}
       onRetryPending={retryPending}
       retryCheck={retryCheck}
-      onExtend={() => setSheet('extend')}
+      onExtend={() => openSheet('extend')}
       onRemove={() =>
         act(
           'remove',
@@ -450,8 +458,8 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
       }
       onConnectAgain={() => navigation.navigate(Screens.ConnectAgent, { againFrom: agentId })}
       onMessage={chat ? () => navigation.navigate(Screens.AgentChat, { agentId, name: agent.name }) : undefined}
-      onKeepConnected={keepConnectedOffered ? () => setSheet('keepConnected') : undefined}
-      onRevoke={() => setSheet('revoke')}
+      onKeepConnected={keepConnectedOffered ? () => openSheet('keepConnected') : undefined}
+      onRevoke={() => openSheet('revoke')}
       // "Your memories" (§7.16, P1, the first of its two entrances): every memory, not only this agent's.
       onOpenMemories={memoriesList ? () => navigation.navigate(Screens.AgentMemories) : undefined}
     />
