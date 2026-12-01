@@ -10,6 +10,7 @@ import { Text } from 'react-native'
 
 import { memoryGenericRecords } from '../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
 import { setAgentConnectEnabled } from '../agentConnectFlag'
+import { setAgentRoomsEnabled } from '../agentRoomsFlag'
 import { AgentChatCarrier } from '../chat/carrier'
 import { AgentControl } from '../chat/control'
 import { createAgentChat } from '../chat/mountChat'
@@ -60,6 +61,7 @@ jest.mock('../../trust-tasks/module/VtiIdentityStore', () => ({
 }))
 
 const mockReconciled: number[] = []
+const mockLocales: string[] = []
 jest.mock('../services', () => {
   const actual = jest.requireActual('../services')
   return {
@@ -70,6 +72,9 @@ jest.mock('../services', () => {
         ...services,
         reconcile: async () => {
           mockReconciled.push(1)
+        },
+        setSettingsLocale: async (locale: string) => {
+          mockLocales.push(locale)
         },
       }
     }),
@@ -145,6 +150,7 @@ const root = (probeHcp = false) =>
 beforeEach(() => {
   seen = {}
   mockReconciled.length = 0
+  mockLocales.length = 0
   built.mockClear()
   builtHcp.mockClear()
   builtChat.mockClear()
@@ -156,6 +162,7 @@ beforeEach(() => {
 afterEach(() => {
   setHcpEnabled(false)
   setAgentConnectEnabled(false)
+  setAgentRoomsEnabled(false)
   jest.restoreAllMocks()
 })
 
@@ -268,7 +275,8 @@ describe('the agent chat (fb-C5)', () => {
     const first = root()
     await act(async () => undefined)
     expect(start).toHaveBeenCalledTimes(1)
-    first.unmount()
+    // The teardown waits a microtask (a root mounting in the same commit keeps the build), then stops in this order.
+    await act(async () => first.unmount())
     expect(order).toEqual(['chat.stop', 'control.stop'])
 
     root()
@@ -339,5 +347,110 @@ describe("ConnectedAgentsRoot's noVta (the 7.11 walk, companion 2026-11-28-al-2,
   it('with agent connect off, draws neither', () => {
     mockVta.link = { kind: 'notLinked' }
     expect(rooted(<Text>link your VTA first</Text>).toJSON()).toBeNull()
+  })
+})
+
+describe('one build shared by every root mounted (run 1 on 283, M2)', () => {
+  // Each agent screen carries its own root, and a pushed screen keeps the one under it mounted: two roots at once.
+  let seenA: { services?: ConnectedAgentsServices; chat?: AgentChatService } = {}
+  let seenB: { services?: ConnectedAgentsServices; chat?: AgentChatService } = {}
+  const ChildA: React.FC = () => {
+    seenA = { services: useConnectedAgentsServices(), chat: useAgentChatService() }
+    return <Text>screen A</Text>
+  }
+  const ChildB: React.FC = () => {
+    seenB = { services: useConnectedAgentsServices(), chat: useAgentChatService() }
+    return <Text>screen B</Text>
+  }
+  const Two: React.FC<{ showB?: boolean; showA?: boolean }> = ({ showA = true, showB = true }) => (
+    <>
+      {showA ? (
+        <ConnectedAgentsRoot>
+          <ChildA />
+        </ConnectedAgentsRoot>
+      ) : null}
+      {showB ? (
+        <ConnectedAgentsRoot>
+          <ChildB />
+        </ConnectedAgentsRoot>
+      ) : null}
+    </>
+  )
+  const chatProto = () => jest.requireActual('../chat/useAgentChat').AgentChatService.prototype
+
+  it('two roots mounted at once: one services, one chat, one control, one start, one opening reconcile', async () => {
+    setAgentConnectEnabled(true)
+    const start = jest.spyOn(chatProto(), 'start')
+    render(<Two />)
+    await act(async () => undefined)
+    expect(built).toHaveBeenCalledTimes(1)
+    expect(builtChat).toHaveBeenCalledTimes(1)
+    expect(carrierMade).toHaveBeenCalledTimes(1)
+    expect(controlMade).toHaveBeenCalledTimes(1)
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(mockReconciled).toEqual([1])
+    expect(seenA.services).toBe(built.mock.results[0].value)
+    expect(seenB.services).toBe(seenA.services)
+    expect(seenB.chat).toBe(seenA.chat)
+  })
+
+  it('the settings go once per language for the build, not once per root', async () => {
+    setAgentConnectEnabled(true)
+    setAgentRoomsEnabled(true)
+    render(<Two />)
+    await act(async () => undefined)
+    expect(mockLocales).toHaveLength(1)
+  })
+
+  it('CONTROL: one root alone builds and starts exactly as before: one of each', async () => {
+    setAgentConnectEnabled(true)
+    setAgentRoomsEnabled(true)
+    const start = jest.spyOn(chatProto(), 'start')
+    render(<Two showB={false} />)
+    await act(async () => undefined)
+    expect(built).toHaveBeenCalledTimes(1)
+    expect(builtChat).toHaveBeenCalledTimes(1)
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(mockReconciled).toEqual([1])
+    expect(mockLocales).toHaveLength(1)
+  })
+
+  it('a root leaving while another holds the build stops nothing; the last one leaving stops the chat once', async () => {
+    setAgentConnectEnabled(true)
+    const stop = jest.spyOn(chatProto(), 'stop')
+    const view = render(<Two />)
+    await act(async () => undefined)
+    view.rerender(<Two showB={false} />)
+    await act(async () => undefined)
+    expect(stop).not.toHaveBeenCalled()
+    expect(seenA.chat).toBe(builtChat.mock.results[0].value.chat)
+    view.rerender(<Two showA={false} showB={false} />)
+    await act(async () => undefined)
+    expect(stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('a root mounting in the same commit as the last one leaves keeps the build: nothing stopped, nothing rebuilt', async () => {
+    setAgentConnectEnabled(true)
+    const stop = jest.spyOn(chatProto(), 'stop')
+    const view = render(<Two showB={false} />)
+    await act(async () => undefined)
+    view.rerender(<Two showA={false} />)
+    await act(async () => undefined)
+    expect(stop).not.toHaveBeenCalled()
+    expect(built).toHaveBeenCalledTimes(1)
+    expect(builtChat).toHaveBeenCalledTimes(1)
+    expect(seenB.chat).toBe(builtChat.mock.results[0].value.chat)
+  })
+
+  it('after every root has left, the next one builds a fresh one (as before), started once', async () => {
+    setAgentConnectEnabled(true)
+    const view = render(<Two />)
+    await act(async () => undefined)
+    await act(async () => view.unmount())
+    render(<Two />)
+    await act(async () => undefined)
+    expect(built).toHaveBeenCalledTimes(2)
+    expect(builtChat).toHaveBeenCalledTimes(2)
+    expect(mockReconciled).toEqual([1, 1])
   })
 })
