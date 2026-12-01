@@ -24,6 +24,7 @@ import {
   retryWalletPutBack,
   walletImportUnderWay,
   walletWaitsToBePutBack,
+  whenWalletImportSettles,
   type WalletImportHost,
   type WalletStorePort,
 } from '../../src/utils/walletImport'
@@ -472,6 +473,44 @@ describe('while an import is under way, its copy is in use', () => {
       },
     })
     await expect(broken.run()).rejects.toThrow('no store to ask')
+    expect(walletImportUnderWay()).toBe(false)
+  })
+
+  it('an import begins while what removes copies is still looking for the folder: the copy is left', async () => {
+    const p = phone()
+    // Held once its copy is made, until the remover has finished.
+    let letGo: () => void = () => undefined
+    const held = new Promise<void>((resolve) => (letGo = resolve))
+    p.doAt.set('before the agent is shut down', () => held)
+    let importing: Promise<unknown> = Promise.resolve()
+    ;(RNFS.exists as jest.Mock).mockImplementationOnce(async (path: string) => {
+      // The remover has read the mark (nothing under way) and is looking for the folder: the import starts now.
+      importing = p.run('not the password')
+      while (copies().length === 0) await new Promise((resolve) => setImmediate(resolve))
+      return mockDisk.folders.has(path)
+    })
+    await removeWalletImportCopies()
+    // CONTROL: the import is under way and its copy was there to be removed.
+    expect(walletImportUnderWay()).toBe(true)
+    expect(copies()).toHaveLength(1)
+    letGo()
+    expect(await importing).toMatchObject({ result: 'failedAndPutBack' })
+    expect(wallet()).toBe(AS_IT_WAS)
+  })
+
+  it('a caller can wait for what is under way to return: at once when nothing is', async () => {
+    await expect(whenWalletImportSettles()).resolves.toBeUndefined()
+    const p = phone()
+    const order: string[] = []
+    p.doAt.set('before removal 1', async () => {
+      // Asked while the import runs, as a screen opened meanwhile asks.
+      void whenWalletImportSettles().then(() => order.push('told it has returned'))
+      await new Promise((resolve) => setImmediate(resolve))
+      order.push('the import is still running')
+    })
+    await p.run('not the password').then(() => order.push('the import returned'))
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(order).toEqual(['the import is still running', 'told it has returned', 'the import returned'])
     expect(walletImportUnderWay()).toBe(false)
   })
 

@@ -260,6 +260,13 @@ describe('with no read in the way', () => {
 })
 
 describe("the wallet's own store opened as the app opens it (a passphrase, the store's default derivation)", () => {
+  it('an import that works: the backup is the wallet at the next start, opened under that derivation', async () => {
+    const p = await phone('works', 'the app opens it')
+    expect(await p.run()).toEqual({ result: 'imported' })
+    expect(await p.atTheNextStart()).toBe(IN_THE_BACKUP)
+    expect(copiesOnDisk()).toEqual([])
+  })
+
   it('a wrong backup password: the wallet is put back under that derivation, and opens at the next start', async () => {
     const p = await phone('works', 'the app opens it')
     expect((await p.run('not the password')).result).toBe('failedAndPutBack')

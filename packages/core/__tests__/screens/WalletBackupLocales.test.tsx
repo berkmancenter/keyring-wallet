@@ -440,6 +440,87 @@ describe.each(['en', 'fr', 'pt-BR'])('the backup screens in %s', (lng) => {
     expect(lastAlert().slice(0, 2)).toEqual([tr('Global.Success'), s('ImportWalletImportedIos')])
   })
 
+  test('the screen is opened again while an import runs: it shows as importing, nothing can be pressed, and it clears when that import ends', async () => {
+    let letGo: () => void = () => undefined
+    mockAgent.modules.askar.exportStore.mockImplementationOnce(() => new Promise<void>((resolve) => (letGo = resolve)))
+    await upToConfirm()
+    let first: Promise<unknown> = Promise.resolve()
+    await act(async () => {
+      first = lastAlert()[2]?.[1].onPress()
+      await new Promise((resolve) => setImmediate(resolve))
+    })
+    expect(walletImport.walletImportUnderWay()).toBe(true)
+
+    // The person left the screen and came back: a new one, which did not start that import.
+    pickMock.mockClear()
+    const again = renderImport()
+    await act(async () => undefined)
+    const button = again.getByTestId(testIdWithKey('ImportButton'))
+    // The label, after the spinner's own glyph.
+    expect(button).toHaveTextContent(s('ImportWalletImporting'), { exact: false })
+    expect(button.props.accessibilityState?.disabled).toBe(true)
+    const row = again.getByTestId(testIdWithKey('ImportSelectFile'))
+    expect(row.props.accessibilityState?.disabled).toBe(true)
+    const asked = alertCount()
+    fireEvent.press(row)
+    fireEvent.press(button)
+    await act(async () => undefined)
+    expect(pickMock).not.toHaveBeenCalled()
+    expect(alertCount()).toBe(asked)
+    // Each of the two holds stands on its own. The controls are disabled as controls, not only described so:
+    const pressable = (key: string) =>
+      again.UNSAFE_getAllByProps({ testID: testIdWithKey(key) }).filter((e) => typeof e.props.onPress === 'function')
+    for (const key of ['ImportSelectFile', 'ImportButton'])
+      expect([key, pressable(key).some((e) => e.props.disabled === true)]).toEqual([key, true])
+    // and their handlers refuse by themselves, called past the disabled control.
+    await act(async () => {
+      for (const key of ['ImportSelectFile', 'ImportButton']) for (const e of pressable(key)) await e.props.onPress()
+    })
+    expect(pickMock).not.toHaveBeenCalled()
+    expect(alertCount()).toBe(asked)
+
+    await act(async () => {
+      letGo()
+      await first
+      await new Promise((resolve) => setImmediate(resolve))
+    })
+    // That import has returned: this screen is as a screen just opened.
+    expect(again.getByTestId(testIdWithKey('ImportButton'))).toHaveTextContent(s('ImportWalletConfirm'))
+    expect(again.getByTestId(testIdWithKey('ImportSelectFile')).props.accessibilityState?.disabled).toBe(false)
+  })
+
+  test('CONTROL: opened with no import running, the file row can be pressed and the button says Import', async () => {
+    pickMock.mockResolvedValue(ALL_THREE)
+    const tree = renderImport()
+    await act(async () => undefined)
+    expect(tree.getByTestId(testIdWithKey('ImportButton'))).toHaveTextContent(s('ImportWalletConfirm'))
+    await act(async () => {
+      fireEvent.press(tree.getByTestId(testIdWithKey('ImportSelectFile')))
+    })
+    expect(pickMock).toHaveBeenCalledTimes(1)
+  })
+
+  test("while this screen's own import runs, the file row does nothing", async () => {
+    let letGo: () => void = () => undefined
+    mockAgent.modules.askar.exportStore.mockImplementationOnce(() => new Promise<void>((resolve) => (letGo = resolve)))
+    const tree = await upToConfirm()
+    let first: Promise<unknown> = Promise.resolve()
+    await act(async () => {
+      first = lastAlert()[2]?.[1].onPress()
+      await new Promise((resolve) => setImmediate(resolve))
+    })
+    pickMock.mockClear()
+    const row = tree.getByTestId(testIdWithKey('ImportSelectFile'))
+    expect(row.props.accessibilityState?.disabled).toBe(true)
+    fireEvent.press(row)
+    await act(async () => undefined)
+    expect(pickMock).not.toHaveBeenCalled()
+    await act(async () => {
+      letGo()
+      await first
+    })
+  })
+
   test('a confirmation that was cancelled, or dismissed, lets Import ask again', async () => {
     const tree = await upToConfirm()
     for (const answer of ['cancel', 'dismiss'] as const) {

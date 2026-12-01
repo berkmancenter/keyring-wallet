@@ -102,7 +102,7 @@ exports[`ImportWallet Screen screen renders correctly 1`] = `
             Object {
               "busy": undefined,
               "checked": undefined,
-              "disabled": undefined,
+              "disabled": false,
               "expanded": undefined,
               "selected": undefined,
             }
@@ -140,6 +140,7 @@ exports[`ImportWallet Screen screen renders correctly 1`] = `
               "padding": 10,
             }
           }
+          testID="com.ariesbifold:id/ImportSelectFile"
         >
           <Text
             maxFontSizeMultiplier={2}

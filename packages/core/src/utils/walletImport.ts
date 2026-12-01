@@ -96,10 +96,35 @@ let underWay = false
 /** Whether an import or a try of putting the wallet back is under way. */
 export const walletImportUnderWay = (): boolean => underWay
 
-/** Remove the folder the copies are kept in. A failure to look or to remove is not an error. */
-async function removeCopies(): Promise<void> {
+/** Called once each, when what is under way has returned. */
+let settled: (() => void)[] = []
+
+/**
+ * Resolves when the import or the try under way has returned; at once when none is. For a screen opened while one
+ * runs, which did not start it and gets no outcome of its own.
+ */
+export function whenWalletImportSettles(): Promise<void> {
+  if (!underWay) return Promise.resolve()
+  return new Promise((resolve) => settled.push(resolve))
+}
+
+/** No longer under way: tell whoever waits. */
+function nowSettled(): void {
+  underWay = false
+  const waiting = settled
+  settled = []
+  for (const tell of waiting) tell()
+}
+
+/**
+ * Remove the folder the copies are kept in. A failure to look or to remove is not an error. `still` is asked again
+ * once the folder has been looked for, since that takes a moment: nothing is removed when it then answers no.
+ */
+async function removeCopies(still: () => boolean = () => true): Promise<void> {
   const folder = copyFolder()
-  if (await RNFS.exists(folder).catch(() => false)) await RNFS.unlink(folder).catch(() => undefined)
+  if (!(await RNFS.exists(folder).catch(() => false))) return
+  if (!still()) return
+  await RNFS.unlink(folder).catch(() => undefined)
 }
 
 /**
@@ -108,8 +133,8 @@ async function removeCopies(): Promise<void> {
  * the wallet.
  */
 export async function removeWalletImportCopies(): Promise<void> {
-  if (underWay || notPutBack) return
-  await removeCopies()
+  // Asked once the folder has been looked for, just before the removal: an import may have begun meanwhile.
+  await removeCopies(() => !underWay && !notPutBack)
 }
 
 /**
@@ -165,7 +190,7 @@ async function putBackWaiting(): Promise<WalletPutBackOutcome> {
     await removeCopies()
     return { result: 'putBack', error: waiting.error }
   } finally {
-    underWay = wasUnderWay
+    if (!wasUnderWay) nowSettled()
   }
 }
 
@@ -185,7 +210,7 @@ export async function importWalletBackup(
   try {
     return await importUnderWay(host, backup, now)
   } finally {
-    underWay = false
+    nowSettled()
   }
 }
 
@@ -259,6 +284,6 @@ async function importUnderWay(
 /** For tests: forget a wallet waiting to be put back, as a new run of the app does. */
 export const forgetWalletWaitingToBePutBack = (): void => {
   notPutBack = undefined
-  underWay = false
   retrying = undefined
+  nowSettled()
 }

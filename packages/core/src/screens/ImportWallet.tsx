@@ -21,7 +21,13 @@ import { TOKENS, useServices } from '../container-api'
 import { useAnimatedComponents } from '../contexts/animated-components'
 import { useTheme } from '../contexts/theme'
 import { testIdWithKey } from '../utils/testable'
-import { importWalletBackup, retryWalletPutBack, walletWaitsToBePutBack } from '../utils/walletImport'
+import {
+  importWalletBackup,
+  retryWalletPutBack,
+  walletImportUnderWay,
+  walletWaitsToBePutBack,
+  whenWalletImportSettles,
+} from '../utils/walletImport'
 import { createPickWatcher, IMPORT_PICKER_SLOW_MS } from './importPickerWatch'
 import { ThemedText } from '../components/texts/ThemedText'
 import Button from '../components/buttons/Button'
@@ -50,11 +56,24 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
   // One confirmation and one import at a time: a second press of Import while the first is being asked about, or is
   // running, does nothing. (State would be read a render late; a ref is read at the press.)
   const busy = useRef({ asking: false, importing: false })
+  // Opened while an import this screen did not start is still running (the screen was left and come back to): it
+  // shows as importing, with nothing to press, until that import has returned. Its alert is the first screen's.
+  useEffect(() => {
+    if (!walletImportUnderWay()) return
+    let shown = true
+    setIsImporting(true)
+    whenWalletImportSettles().then(() => {
+      if (shown && !busy.current.importing) setIsImporting(false)
+    })
+    return () => {
+      shown = false
+    }
+  }, [])
   // While an import runs, Android's back button does not leave the screen.
   useEffect(() => {
     if (!isImporting) return
     const sub = BackHandler.addEventListener('hardwareBackPress', () => true)
-    return () => sub.remove()
+    return () => sub?.remove()
   }, [isImporting])
   // IN-537: if the picker hasn't settled in IMPORT_PICKER_SLOW_MS, say what to do
   // instead of staying silent (see importPickerWatch.ts).
@@ -141,6 +160,8 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
   })
 
   const handleSelectFile = async () => {
+    // Picking files replaces the folder a running import reads its backup from: not while one runs.
+    if (busy.current.importing || walletImportUnderWay()) return
     const { isCurrent, settle } = pickWatcher.start()
 
     try {
@@ -212,7 +233,7 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
   }
 
   const confirmImport = async () => {
-    if (busy.current.asking || busy.current.importing) return
+    if (busy.current.asking || busy.current.importing || walletImportUnderWay()) return
     busy.current.asking = true
     const answered = () => {
       busy.current.asking = false
@@ -394,7 +415,13 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
           </View>
 
           <ThemedText style={styles.fieldLabel}>{String(t('Settings.ImportWalletSelectFile'))}</ThemedText>
-          <TouchableOpacity style={styles.fileSelector} onPress={handleSelectFile}>
+          <TouchableOpacity
+            style={styles.fileSelector}
+            onPress={handleSelectFile}
+            disabled={isImporting}
+            accessibilityState={{ disabled: isImporting }}
+            testID={testIdWithKey('ImportSelectFile')}
+          >
             <ThemedText style={[styles.fileSelectorText, !selectedFile && styles.fileSelectorPlaceholder]}>
               {selectedFile ? selectedFile.split('/').pop() : String(t('Settings.ImportWalletNoFileSelected'))}
             </ThemedText>
