@@ -18,6 +18,8 @@ import { type AgentContextSweepPorts, removeRefusedAgentContext, sweepAgentConte
 import { AgentActions, type RevokeEntryPort } from './actions'
 import { isAgentRoomsEnabled } from './agentRoomsFlag'
 import { type AnswersOthersPorts, setAnswersOthers } from './answersOthers'
+import { KeyedPairingFacts } from './pairingFacts'
+import { releaseWarn } from '../trust-tasks/module/releaseLog'
 import { type AgentControl, type SettingsLocale } from './chat/control'
 import { ENVELOPE_TYPE } from './chat/envelope'
 import type { AgentAccessPort } from './carriage'
@@ -229,6 +231,9 @@ export function revokeEntryPort(vta: RevokeVta): RevokeEntryPort {
   }
 }
 
+/** The prefix of the one line the pairing reconcile prints in a release build. */
+export const PAIRING_LOG_PREFIX = '[ConnectedAgents:Pairing]'
+
 /**
  * The services for the VTA this phone administers. The administrator DID is read from the session when it signs
  * (it changes when the phone's key is rotated); with none, signing fails and the pairing fails as unreachable.
@@ -256,13 +261,18 @@ export function connectedAgentsServices(
   )
   const agentNameOf = verifiedAgentNameOf(agent)
   const connections = new AgentConnectionStore(agent)
+  // The pairings a Connect screen is driving in this session, by the key each entry was made for.
+  const livePairings = new Set<string>()
   const randomBytes = (length: number) => agent.kms.randomBytes({ length })
+  // What is known of each pairing as a whole: one store, for the driver that confirms and the actions that remove.
+  const pairings = new KeyedPairingFacts(agent, clock)
   const agentActions = new AgentActions({
     clock,
     access,
     connections,
     vdcSign,
     revokeEntry: revokeEntryPort(revokeVta),
+    pairings,
     // The rooms' persona contexts are allowed on the entry: Restore never narrows them away (fb-P1c).
     roomContextsOf,
   })
@@ -448,7 +458,12 @@ export function connectedAgentsServices(
     clock,
   }
   const reconcileOnce = async () => {
-    await step(async () => (await driverFor(() => undefined)).reconcilePairing())
+    await step(async () => {
+      const { endsNotWritten } = await (await driverFor(() => undefined)).reconcilePairing()
+      // Said where a release build keeps it: a pairing was given up and that could not be written this time. The
+      // next reconcile asks again; until then its row shows "Not finished" with Remove not offered.
+      if (endsNotWritten > 0) releaseWarn(`${PAIRING_LOG_PREFIX} ${endsNotWritten} pairing end(s) not written`)
+    })
     await step(() => reconcileAgents(revokeDeps))
     // The room adds a crash cut short (fb-P1c's repair, `settleRoomAdds`), right after `reconcileAgents`. Only with the
     // chat's control bound: it sends the offer, so without it the intents wait for the next reconcile.
@@ -604,6 +619,9 @@ export function connectedAgentsServices(
         },
         // An entry that came back differing from the grant is removed at once, by the actions' own Remove.
         removeLeftover: (id) => agentActions.remove(id),
+        // The pairings a screen is driving: the reconcile takes up only the others.
+        live: livePairings,
+        pairings,
       },
       onState
     )

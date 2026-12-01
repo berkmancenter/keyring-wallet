@@ -7,6 +7,9 @@
  * - {@link useHcpApproveFlow}: scan, match and approve (`./approveFlow.ts`) over `vtaAgent`'s approvals, writing the
  *   approval in flight before the approval and the connection after it (`./store.ts`).
  * - {@link useHcpActions}: Revoke (`./revoke.ts`) and a new memory (`./newMemory.ts`).
+ * - {@link useHcpNoticePoll}: after a revoke, whether the client was told (`./revoke.ts`'s `useHcpNotice`).
+ * - {@link useHcpWhatItSaw}: "What <name> saw", the audit and summary reads as `./whatItSaw/view.ts`'s view model.
+ * - {@link useHcpAnswers}: "Answers other people" on the agent's details (`./answersOn/view.ts`, C5).
  *
  * Every result is the existing function's own: a code or copy key the screens word. Nothing here logs a payload, a
  * response or the match number.
@@ -28,14 +31,26 @@ import { useConnectedAgentsServices, useLoaded } from '../ConnectedAgentsProvide
 import { PairingLockout } from '../lockout'
 import type { VtaSession } from '../services'
 import { KeyedLockoutStore } from '../store'
-import { vtaAgentApprovalSource, type HcpApprovalSource } from './approvals'
+import { HcpAnswersStore } from './answersOn/store'
+import {
+  changeHcpAnswers,
+  loadHcpAnswersView,
+  type HcpAnswersChange,
+  type HcpAnswersTarget,
+  type HcpAnswersView,
+} from './answersOn/view'
+import { hcpOperatorId, vtaAgentApprovalSource, type HcpApprovalSource } from './approvals'
 import { createHcpApproveFlow, type HcpApproveFlow, type HcpApproveState } from './approveFlow'
+import type { HcpCopyLanguage } from './copy'
 import { addHcpMemory, type HcpAddMemoryInput, type HcpAddMemoryResult } from './newMemory'
-import { revokeHcpGrant, type HcpRevokeResult } from './revoke'
+import { revokeHcpGrant, useHcpNotice, type HcpRevokeResult } from './revoke'
 import { beginHcpApproval, HcpConnectionStore, recordHcpApproval } from './store'
 import { type HcpSubjectCache, hcpSubjectStore } from './subject'
 import type { HcpConnection, HcpConnectLink } from './types'
 import { hcpVtaPort, type HcpVtaPort } from './vtaPort'
+import { readHcpAudit } from './whatItSaw/audit'
+import { readHcpSummary } from './whatItSaw/summary'
+import { hcpWhatItSawView, type HcpWhatItSawResult } from './whatItSaw/view'
 
 /** Everything the HCP hooks and the HCP reconcile use, behind one object. */
 export interface HcpPorts {
@@ -51,6 +66,11 @@ export interface HcpPorts {
   session: Pick<VtaSession, 'getState'>
   /** The `subject.id` the VTA answered a create with (`./subject.ts`); {@link hcpPorts} always sets it. */
   subjects?: HcpSubjectCache
+  /**
+   * What Keyring knows of the "Answers on" directives it set (`./answersOn/store.ts`); {@link hcpPorts} always sets
+   * it. Without it, no "Answers on" row is drawn.
+   */
+  answers?: Pick<HcpAnswersStore, 'read' | 'putIntent' | 'removeIntent' | 'complete' | 'locked'>
   clock: () => Date
 }
 
@@ -72,6 +92,7 @@ export function hcpPorts(
     lockout: new PairingLockout(new KeyedLockoutStore(agent), clock),
     session,
     subjects: hcpSubjectStore(agent, vtaDid, () => new Date(clock())),
+    answers: new HcpAnswersStore(agent),
     clock: () => new Date(clock()),
   }
 }
@@ -174,4 +195,123 @@ export function useHcpActions(): {
     }),
     [port, store, session, subjects, clock]
   )
+}
+
+/**
+ * The notice of HCP connection `id` after a revoke, polled on `./revoke.ts`'s schedule while mounted (`useHcpNotice`
+ * over this phone's ports): "Telling…" until the VTA's audit log says the client was told, or the notice otherwise
+ * settles. Returns the record as last read; it polls nothing for a record that is not revoked or already settled.
+ */
+export function useHcpNoticePoll(id: string): HcpConnection | undefined {
+  const { port, store, clock } = useHcpPorts()
+  return useHcpNotice({ port, store, clock }, id)
+}
+
+/**
+ * "What <name> saw" for HCP connection `id` (the client's VID): the audit read and the summary read for the client,
+ * side by side, as `hcpWhatItSawView`. Only events under the connection's own grant give rows (trust-tasks #1408 reads
+ * the notice per grant), so with no grant learnt yet there are none. A record that cannot be read counts as no grant.
+ */
+export async function loadHcpWhatItSaw(
+  deps: Pick<HcpPorts, 'port' | 'store' | 'clock'>,
+  id: string,
+  name: string
+): Promise<HcpWhatItSawResult> {
+  const [connection, audit, summary] = await Promise.all([
+    deps.store.get(id).catch(() => undefined),
+    readHcpAudit(deps.port, { client: id }),
+    readHcpSummary(deps.port, id),
+  ])
+  const grantIds = connection?.grantId ? [connection.grantId] : []
+  return hcpWhatItSawView({ name, grantIds }, audit, summary, deps.clock())
+}
+
+/**
+ * {@link loadHcpWhatItSaw} over this phone's ports, read once when mounted: `view` is undefined while it reads, and
+ * `retry` reads again (the view offers it only when the VTA could not be reached).
+ */
+export function useHcpWhatItSaw(id: string, name: string): { view?: HcpWhatItSawResult; retry: () => void } {
+  const { port, store, clock } = useHcpPorts()
+  const [view, setView] = useState<HcpWhatItSawResult | undefined>()
+  const [round, setRound] = useState(0)
+  useEffect(() => {
+    let live = true
+    setView(undefined)
+    loadHcpWhatItSaw({ port, store, clock }, id, name).then(
+      (v) => live && setView(v),
+      // The reads answer failures as values; a throw is an unreachable VTA, so "Try again" is offered.
+      () =>
+        live &&
+        setView(
+          hcpWhatItSawView(
+            { name, grantIds: [] },
+            { events: [], cut: false, failure: { ok: false, unreachable: true } },
+            { ok: true, value: undefined },
+            clock()
+          )
+        )
+    )
+    return () => {
+      live = false
+    }
+  }, [port, store, clock, id, name, round])
+  const retry = useCallback(() => setRound((r) => r + 1), [])
+  return { view, retry }
+}
+
+/**
+ * The "Answers on" target for an HCP connection: its id, its name and its grant's Client Operator id
+ * (`hcpOperatorId`). None for a connection whose operator gave only a name, or none at all (an older record): the
+ * directive applies to an operator, so without one there is no switch.
+ */
+export function hcpAnswersTarget(
+  connection: Pick<HcpConnection, 'id' | 'name' | 'operator'> | undefined
+): HcpAnswersTarget | undefined {
+  const operatorId = connection ? hcpOperatorId(connection.operator) : undefined
+  return connection && operatorId ? { connectionId: connection.id, name: connection.name, operatorId } : undefined
+}
+
+/**
+ * "Answers other people" for one HCP connection (step 7.29, C5), over this phone's ports: `view` is
+ * `loadHcpAnswersView`'s, read when mounted and again when the target changes, and `change` is `changeHcpAnswers`
+ * bound to the target and `language`. `view` stays undefined (no row) while it reads, with no target, without an
+ * answers store in the ports, or when the store cannot be read. `reload` reads again (the details screen calls it on
+ * each return), so a failed read does not hide the row for good; it keeps the view it has while it reads.
+ */
+export function useHcpAnswers(
+  target: HcpAnswersTarget | undefined,
+  language: HcpCopyLanguage
+): { view?: HcpAnswersView; change: (turn: 'on' | 'off') => Promise<HcpAnswersChange>; reload: () => void } {
+  const { port, answers, clock } = useHcpPorts()
+  const [view, setView] = useState<HcpAnswersView | undefined>()
+  const [round, setRound] = useState(0)
+  const connectionId = target?.connectionId
+  const name = target?.name
+  const operatorId = target?.operatorId
+  // A new target drops the old target's view; a reload of the same target does not.
+  useEffect(() => setView(undefined), [answers, connectionId, name, operatorId])
+  useEffect(() => {
+    let live = true
+    if (!answers || connectionId === undefined || name === undefined || operatorId === undefined) return
+    loadHcpAnswersView(answers, { connectionId, name, operatorId }).then(
+      (v) => live && setView(v),
+      () => undefined
+    )
+    return () => {
+      live = false
+    }
+  }, [answers, connectionId, name, operatorId, round])
+  const reload = useCallback(() => setRound((r) => r + 1), [])
+  const change = useCallback(
+    async (turn: 'on' | 'off'): Promise<HcpAnswersChange> => {
+      if (!answers || connectionId === undefined || name === undefined || operatorId === undefined)
+        return { ok: false, off: true }
+      return changeHcpAnswers(
+        { port, store: answers, clock },
+        { connectionId, name, operatorId, on: turn === 'on', language }
+      )
+    },
+    [port, answers, clock, connectionId, name, operatorId, language]
+  )
+  return { view, change, reload }
 }

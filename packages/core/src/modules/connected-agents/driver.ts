@@ -26,9 +26,21 @@ import type { AgentAccessPort, AnswerVerifier, OobServicePort } from './carriage
 import type { AdministratorSigner } from './deviceEnrolDraft'
 import { PairingLockout, type LockoutStore } from './lockout'
 import {
+  giveUp,
+  mayBecomeActive,
+  pairingIdOf,
+  pairingIdOfRecord,
+  writeIfNotEnded,
+  type PairingFacts,
+} from './pairingFacts'
+import {
   NOT_FINISHED_AFTER_MS,
   PairingMachine,
+  readEnrolmentSnapshot,
+  readPairingStamp,
+  stampedEntries,
   type AgentConnectChoice,
+  type EnrolmentSnapshot,
   type ConfirmedAgent,
   type NumberEntry,
   type PairingCleanup,
@@ -54,6 +66,8 @@ export interface ConnectionRecords {
   put(record: AgentConnection): Promise<void>
   /** One read-modify-write per record (`AgentConnectionStore.update`): step 7.10 writes the same records. */
   update(id: string, change: (record: AgentConnection) => AgentConnection): Promise<AgentConnection | undefined>
+  /** Drop a record: a waiting pairing's row once the pairing is recorded under the key the entry moved to. */
+  remove(id: string): Promise<void>
   /** As `update`, and also for an absent record: the keep-or-write decision is taken under the record's lock. */
   upsert(
     id: string,
@@ -90,6 +104,16 @@ export type DriverPorts = {
    * the grant, which may hold more than the owner approved.
    */
   removeLeftover?: (id: string) => Promise<{ ok: boolean }>
+  /**
+   * The pairings a screen is driving right now, by the key each entry was made for. A reconcile leaves those alone
+   * and takes up only the ones nothing is driving: after the screen was left, the app locked, or it was restarted.
+   */
+  live?: { add(subject: string): unknown; delete(subject: string): unknown; has(subject: string): boolean }
+  /**
+   * What is known of each pairing as a whole (`pairingFacts.ts`): the owner ended it, or a confirmation claimed it.
+   * Shared with the actions, whose Remove writes it. Absent: nothing is kept, and every confirmation is recorded.
+   */
+  pairings?: PairingFacts
 }
 
 /** What persisting a pairing's end came to. */
@@ -98,6 +122,8 @@ export type PersistOutcome =
   | { state: 'pairing'; reason: 'vdc' }
   /** `removed`: the leftover's entry was revoked at once and its row dropped (an entry differing from the grant). */
   | { state: 'notFinished'; subject: string; removed?: true }
+  /** The grant landed and the agent is awaited: a row is kept, so the pairing is not lost with the screen. */
+  | { state: 'waiting'; subject: string }
   | { state: 'kept'; subject: string }
 
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -159,12 +185,29 @@ export function leftoverRecordFor(
   }
 }
 
+/**
+ * What a kept pairing's `phase` says once the pairing itself has ended (cancelled, failed, out of time): the row
+ * keeps what finds its entry, and is never taken up again. The owner's "Remove" is not kept here: it is a fact of the
+ * pairing, whatever row stands for it (`pairingFacts.ts`).
+ */
+const PAIRING_ENDED = 'ended'
+
 /** The machine, wired to the owner's VTA, and the store a confirmed pairing lands in. */
 export class AgentConnectDriver {
   private readonly machine: PairingMachine
   private handles: string[] = []
   private choice: AgentConnectChoice | undefined
   private persisting: Promise<PersistOutcome | undefined> = Promise.resolve(undefined)
+  /** The key this pairing's entry was made for (`K_t`), once its grant landed: its waiting row is kept under it. */
+  private waitingSubject: string | undefined
+  /** This pairing's identity, once its grant landed: what its facts are kept by, and what its rows carry. */
+  private pairingId: string | undefined
+  /** This driver took a waiting pairing up from its row (a reconcile's), so no screen is driving it. */
+  private takenUp = false
+  /** The screen that drove this pairing is gone: from then on it is never marked as driven by one. */
+  private released = false
+  /** The waiting row as it should be, while its write has not succeeded: tried again at the next poll or release. */
+  private waitingUnwritten: EnrolmentSnapshot | undefined
 
   private constructor(
     private readonly ports: DriverPorts,
@@ -227,7 +270,10 @@ export class AgentConnectDriver {
 
   /** While a pairing waits for the agent's registration and rotation, re-list its entry (#1060 finding 11). */
   public async poll(): Promise<PairingState> {
-    if (this.machine.state.phase === 'awaitingEnrolment') return this.machine.checkEnrolment()
+    if (this.machine.state.phase === 'awaitingEnrolment') {
+      this.writeWaitingAgain()
+      return this.machine.checkEnrolment()
+    }
     return this.machine.tick()
   }
 
@@ -236,10 +282,59 @@ export class AgentConnectDriver {
     return this.persisting
   }
 
+  /**
+   * The screen is gone (left, or the app is locking): a reconcile may take the waiting pairing up from its row.
+   * Remembered, because the screen can go while the grant is still being sent, before this pairing has a key to be
+   * marked by: the grant then lands with no screen, and the pairing must not be marked as driven by one.
+   */
+  public release(): void {
+    this.released = true
+    // The last chance to leave a row for a pairing whose row could not be written while the screen was there.
+    this.writeWaitingAgain()
+    this.noLongerDriven()
+  }
+
+  /** The waiting row's write, once more, if it has not succeeded yet and the pairing is still waited on. */
+  private writeWaitingAgain(): void {
+    const unwritten = this.waitingUnwritten
+    if (unwritten && this.machine.state.phase === 'awaitingEnrolment')
+      this.afterWrites(() => this.writeWaiting(unwritten))
+  }
+
+  private async writeWaiting(snapshot: EnrolmentSnapshot): Promise<PersistOutcome> {
+    this.waitingUnwritten = snapshot
+    const outcome = await this.recordWaiting(snapshot)
+    if (this.waitingUnwritten === snapshot) this.waitingUnwritten = undefined
+    return outcome
+  }
+
+  private noLongerDriven(): void {
+    if (this.waitingSubject) this.ports.live?.delete(this.waitingSubject)
+  }
+
+  /**
+   * One more write of this pairing, after the ones before it. A write that failed does not stop the ones after it: a
+   * waiting row that could not be written must not keep a confirmed agent from being recorded.
+   */
+  private afterWrites(write: () => Promise<PersistOutcome | undefined>): void {
+    this.persisting = this.persisting.then(write, write)
+  }
+
   private transition(state: PairingState): void {
+    if (state.phase === 'awaitingEnrolment') {
+      // The VTA holds an entry from here on. It is recorded at once, as "Not finished" with the pairing as it stands,
+      // so that leaving the screen, a lock or a restart cannot leave the phone without a row for it.
+      if (state.subject) {
+        const snapshot = state
+        this.waitingSubject = state.subject
+        this.pairingId = pairingIdOf(state.subject, state.grantedAt)
+        if (!this.takenUp && !this.released) this.ports.live?.add(state.subject)
+        this.afterWrites(() => this.writeWaiting(snapshot))
+      }
+    }
     if (state.phase === 'confirmed') {
       const agent = state.agent
-      this.persisting = this.persisting.then(() => this.persist(agent))
+      this.afterWrites(() => this.persist(agent))
     } else if ('cleanup' in state && state.cleanup) {
       const cleanup = state.cleanup
       const choice = this.choice
@@ -247,7 +342,7 @@ export class AgentConnectDriver {
       // more than the owner approved: it is removed now. Recorded first, so that a removal that cannot be done, or is
       // not confirmed, leaves the "Not finished" row with its Remove, and the sweep tries again.
       const changed = state.phase === 'failed' && state.reason === 'rotation-lost-limits'
-      this.persisting = this.persisting.then(async () => {
+      this.afterWrites(async () => {
         const recorded = await this.recordLeftover(cleanup, choice)
         if (!changed || recorded.state !== 'notFinished' || !this.ports.removeLeftover) return recorded
         const gone = await this.ports.removeLeftover(cleanup.subject).then(
@@ -257,13 +352,101 @@ export class AgentConnectDriver {
         return gone ? { ...recorded, removed: true as const } : recorded
       })
     }
+    if (state.phase !== 'awaitingEnrolment') {
+      // No screen is driving it any more, but only once what it came to is written: a reconcile that took the waiting
+      // row up before its ended row was there could still confirm a pairing the owner cancelled.
+      const done = () => this.noLongerDriven()
+      void this.persisting.then(done, done)
+    }
     this.onState?.(state)
+  }
+
+  /**
+   * Keep a row for a pairing whose grant landed and whose agent is awaited: "Not finished" from the grant's own time
+   * (its ten minutes count from then), under the key the entry was made for, with the pairing as it stands. A row
+   * already there for that key that is neither pairing nor unfinished is kept, as for a leftover.
+   */
+  private async recordWaiting(snapshot: EnrolmentSnapshot): Promise<PersistOutcome> {
+    const subject = snapshot.subject as string
+    const rotated = await this.ports.connections.findByKey(subject)
+    if (rotated && rotated.id !== subject) return { state: 'kept', subject }
+    const row: AgentConnection = {
+      ...leftoverRecordFor(
+        {
+          vtaDid: snapshot.vtaDid,
+          subject,
+          ...(snapshot.deviceId ? { deviceId: snapshot.deviceId } : {}),
+          expiresAt: snapshot.scope.expiresAt,
+        },
+        snapshot.choice,
+        snapshot.grantedAt
+      ),
+      pairingInFlight: snapshot as unknown as Record<string, unknown>,
+      pairingId: pairingIdOf(subject, snapshot.grantedAt),
+    }
+    const written = await this.ports.connections.upsert(subject, (current) =>
+      current && current.state !== 'pairing' && current.state !== 'notFinished' ? current : row
+    )
+    return written === row ? { state: 'waiting', subject } : { state: 'kept', subject }
+  }
+
+  /** A pairing the owner ended before it could be recorded: "Not finished" under the key the entry has now. */
+  private endedInstead(agent: ConfirmedAgent): Promise<PersistOutcome> {
+    return this.recordLeftover(
+      { vtaDid: agent.vtaDid, subject: agent.agentDid, deviceId: agent.deviceId, expiresAt: agent.expiresAt },
+      this.choice
+    )
+  }
+
+  /** The waiting row of this pairing, dropped once the pairing is recorded under another key. Only a waiting row. */
+  private async dropWaitingRow(recordedUnder: string): Promise<void> {
+    const waiting = this.waitingSubject
+    if (!waiting || waiting === recordedUnder) return
+    const row = await this.ports.connections.get(waiting)
+    if (row?.state === 'notFinished' && row.pairingInFlight !== undefined) await this.ports.connections.remove(waiting)
   }
 
   private async persist(agent: ConfirmedAgent): Promise<PersistOutcome> {
     const { connections, access, clock } = this.ports
-    let record = recordFor(agent, clock())
-    await connections.put(record)
+    let record: AgentConnection = {
+      ...recordFor(agent, clock()),
+      ...(this.pairingId ? { pairingId: this.pairingId } : {}),
+    }
+    const fresh = record
+    // By either key, as for a leftover: a connected agent's record keeps its first key as `id` and holds the one it
+    // uses now as `agentDid`. One that holds this key was this pairing's, recorded before the agent changed its key
+    // again: it is kept, and only the stale waiting row goes.
+    const held = await connections.findByKey(record.id)
+    if (held && held.id !== record.id) {
+      await this.dropWaitingRow(held.id)
+      return { state: 'kept', subject: held.id }
+    }
+    // The gate and the write, in one step under the pairing's lock: the pairing is claimed for this confirmation unless
+    // it is ended (the owner's Remove, the 10-minute pass, or the driver gave it up), and the record is written while
+    // that stands. It is asked by the pairing's identity, so it holds whatever became of the pairing's row since this
+    // check of the entry began: marked, renamed, or gone. Ended: the agent is not connected, and is recorded "Not
+    // finished" under the key its entry has now, so Remove and the pass reach it.
+    const pairingId = this.pairingId
+    const claimed = await writeIfNotEnded(this.ports.pairings, pairingId, () =>
+      connections.upsert(record.id, (current) => {
+        // A record already there for this agent that is not a leftover is kept: the pairing was recorded before, and
+        // a waiting row taken up a second time (the app stopped between the two writes below) must not start it over.
+        if (current && current.state !== 'notFinished') return current
+        // A record under which this same pairing was given up is never made a connected agent's again.
+        if (current && givenUpUnder(current, pairingId)) return current
+        return fresh
+      })
+    )
+    if (claimed.ended) return this.endedInstead(agent)
+    const written = claimed.written
+    // The confirmed record first, the waiting row second: stopped in between, the phone has both rows, never none.
+    await this.dropWaitingRow(record.id)
+    if (written !== fresh) {
+      if (written?.state !== 'notFinished') return { state: 'kept', subject: record.id }
+      // Given up before this confirmation came: it is an ended pairing's, and the fact says so from here on.
+      await this.giveUpPairing(written)
+      return { state: 'notFinished', subject: record.id }
+    }
     this.handles = [...this.handles, record.handle]
     if (record.pendingContexts.length > 0) {
       // `undefined`: the pairing's own entry was just written, so no expiry check applies here (completeEnrolment).
@@ -297,19 +480,141 @@ export class AgentConnectDriver {
     // A `pairing` record may be written over: it is written only after `confirmed`, and every cleanup-carrying phase
     // comes before confirmation, so a cleanup for a subject already at `pairing` would come from a new pairing of that
     // key. Anything further along (a connected, expired, revoking or revoked agent) is kept as it is.
-    const leftover = leftoverRecordFor(cleanup, choice, this.ports.clock())
-    const written = await this.ports.connections.upsert(cleanup.subject, (current) =>
-      current && current.state !== 'pairing' && current.state !== 'notFinished' ? current : leftover
-    )
-    return written === leftover
-      ? { state: 'notFinished', subject: cleanup.subject }
-      : { state: 'kept', subject: cleanup.subject }
+    const plain: AgentConnection = {
+      ...leftoverRecordFor(cleanup, choice, this.ports.clock()),
+      ...(this.pairingId ? { pairingId: this.pairingId } : {}),
+    }
+    // The waiting row, when the leftover is to be kept under another key (the entry moved): its ten minutes go on
+    // counting from the grant, not from now.
+    const waiting =
+      this.waitingSubject && this.waitingSubject !== cleanup.subject
+        ? await this.ports.connections.get(this.waitingSubject)
+        : undefined
+    let leftover = waiting?.pairingInFlight !== undefined ? { ...plain, createdAt: waiting.createdAt } : plain
+    const written = await this.ports.connections.upsert(cleanup.subject, (current) => {
+      if (current && current.state !== 'pairing' && current.state !== 'notFinished') return current
+      // Over this pairing's own waiting row: the grant's time stays, and so does what finds the entry after a key
+      // swap (marked ended, so it is never taken up again), for an entry Keyring cannot name yet.
+      if (current?.pairingInFlight !== undefined)
+        leftover = {
+          ...plain,
+          createdAt: current.createdAt,
+          pairingInFlight: { ...current.pairingInFlight, phase: PAIRING_ENDED },
+        }
+      return leftover
+    })
+    if (written !== leftover) return { state: 'kept', subject: cleanup.subject }
+    await this.dropWaitingRow(cleanup.subject)
+    return { state: 'notFinished', subject: cleanup.subject }
+  }
+
+  /**
+   * Take up the pairings no screen is driving, from their rows (after the screen was left, a lock or a restart).
+   *
+   * - **Still inside its ten minutes:** the pairing goes on where it was. One check of the entry: confirmed, it is
+   *   recorded as connected; changed, it is removed; still waited on, the row stays.
+   * - **Past them, or ended:** nothing is confirmed any more. If the entry moved to a key the row does not name and
+   *   the VTA's stamp finds exactly one, the row is made to name it, so that Remove and the sweep reach it.
+   */
+  private async takeUpWaiting(): Promise<void> {
+    for (const record of await this.ports.connections.list()) {
+      if (record.state !== 'notFinished' || record.pairingInFlight === undefined) continue
+      const snapshot = readEnrolmentSnapshot(record.pairingInFlight)
+      if (snapshot?.subject && this.ports.live?.has(snapshot.subject)) continue
+      if (snapshot?.subject && snapshot.subject === record.id) {
+        // Read for each row: the ones before it took their time. The ten minutes are this phone's clock's; a clock
+        // now behind the grant's own time says nothing about them, so such a row is left as it is this time.
+        const waited = this.ports.clock() - snapshot.grantedAt
+        if (waited < 0) continue
+        // A pairing the owner ended is not taken up, however young: its row is made to name the entry instead.
+        const ended = (await this.ports.pairings?.get(pairingIdOf(snapshot.subject, snapshot.grantedAt))) === 'ended'
+        if (waited < NOT_FINISHED_AFTER_MS && !ended) {
+          const driver = await AgentConnectDriver.create(this.ports)
+          await driver.takeUp(snapshot)
+          continue
+        }
+      }
+      await this.nameMovedEntry(record)
+    }
+  }
+
+  /** One check of a waiting pairing taken up from its row; what it comes to is recorded as for a live one. */
+  private async takeUp(snapshot: EnrolmentSnapshot): Promise<void> {
+    this.takenUp = true
+    this.choice = snapshot.choice
+    this.waitingSubject = snapshot.subject
+    this.pairingId = snapshot.subject ? pairingIdOf(snapshot.subject, snapshot.grantedAt) : undefined
+    this.machine.resume(snapshot)
+    await this.machine.checkEnrolment().catch(() => undefined)
+    // A write that failed leaves the row as it was, for the next reconcile; it does not stop the other rows' turn.
+    await this.persisting.catch(() => undefined)
+  }
+
+  /**
+   * A row that names `K_t` while the entry has moved: find the entry by the VTA's stamp in the whole list, read to
+   * its end, and make the row name it. Exactly one or nothing is done; `K_t` still listed, nothing is done either.
+   * Never over a record already kept for that key: if one is there and is not a leftover, the pairing was recorded
+   * as connected, and only the stale row goes.
+   */
+  private async nameMovedEntry(record: AgentConnection): Promise<void> {
+    const known = readPairingStamp(record.pairingInFlight)
+    if (!known || known.subject !== record.id) return
+    const listing = await accessEntryReader(this.ports.access).all?.()
+    if (!listing || !listing.reachable || !listing.complete) return
+    const stamped = stampedEntries(listing.entries, known)
+    if (stamped.stillUnderKt || stamped.candidates.length !== 1) return
+    const [entry] = stamped.candidates
+    // By either key, as for a leftover: a connected agent's record keeps its first key as `id` and holds the one it
+    // uses now as `agentDid`. A row named after that key would offer "Remove" on the connected agent's own entry.
+    // Such a record means the pairing was recorded as connected, so only the stale row goes.
+    const held = await this.ports.connections.findByKey(entry.subject)
+    if (held && held.id !== entry.subject) {
+      await this.ports.connections.remove(record.id)
+      return
+    }
+    const { pairingInFlight: _dropped, ...rest } = record
+    const pairingId = pairingIdOfRecord(record)
+    const moved: AgentConnection = {
+      ...rest,
+      // The row keeps its pairing's identity under its new key, also one kept before rows carried it.
+      ...(pairingId ? { pairingId } : {}),
+      id: entry.subject,
+      agentDid: entry.subject,
+      deviceId: entry.deviceId ?? '',
+      ...(entry.expiresAt ? { expiresAt: entry.expiresAt } : {}),
+      lastReconciledAt: iso(this.ports.clock()),
+    }
+    const written = await this.ports.connections.upsert(entry.subject, (current) => current ?? moved)
+    // The row has done its work when the entry's key has a row of this same pairing (written just now, or left by a
+    // stop before this one was dropped), or a record that is not a leftover. A leftover of another pairing under that
+    // key is not written over, and this row stays.
+    const samePairing = written !== undefined && pairingIdOfRecord(written) === pairingIdOfRecord(record)
+    if (written === moved || samePairing || (written && written.state !== 'notFinished'))
+      await this.ports.connections.remove(record.id)
   }
 
   /** Issue and store the VDC grant (step 7.3, §3.4); `active` only once it is stored (#1060 finding 19). */
   private async issueGrant(record: AgentConnection): Promise<PersistOutcome> {
     const { clock, vdcSign, connections } = this.ports
     const keyId = (this.ports.signingKeyIdOf ?? personaSigningKeyId)(record.ownerPersonaDid)
+    // The point of no return, decided before anything is signed: from here the owner's Remove changes nothing for this
+    // pairing. If the owner ended it first (a claim that outlived its ten minutes, then Remove), nothing is signed and
+    // the record becomes "Not finished". A decision that could not be made (the fact not written) signs nothing
+    // either: the record stays `pairing`, and the next reconcile asks again.
+    let may: boolean
+    try {
+      may = await mayBecomeActive(this.ports.pairings, record.pairingId)
+    } catch {
+      return { state: 'pairing', reason: 'vdc' }
+    }
+    if (!may) {
+      // Only this pairing's record, and only while it still reads `pairing`: whatever another writer made of it
+      // meanwhile is kept.
+      await connections.update(record.id, (r) =>
+        stillPairing(r, record) ? { ...r, state: 'notFinished', lastReconciledAt: iso(clock()) } : r
+      )
+      return { state: 'notFinished', subject: record.id }
+    }
     try {
       const unsigned = buildVdcGrant({
         personaDid: record.ownerPersonaDid,
@@ -320,9 +625,10 @@ export class AgentConnectDriver {
       })
       const grant = await issueVdc(unsigned, vtaVdcSigner(vdcSign, keyId))
       // Written onto the record as it is NOW, not as it was read before signing: step 7.10's reconcile may have recorded
-      // a changed key meanwhile. Only a record still pairing becomes active.
+      // a changed key meanwhile. Only this pairing's record, still `pairing`, becomes active: one the driver gave up
+      // meanwhile reads "Not finished", and one another pairing put in its place carries another identity.
       const written = await connections.update(record.id, (r) =>
-        r.state === 'pairing'
+        stillPairing(r, record)
           ? {
               ...r,
               state: 'active',
@@ -339,19 +645,90 @@ export class AgentConnectDriver {
 
   /**
    * Records still `pairing` (their grant was not issued): issue it now, or, ten minutes after the pairing, mark them
-   * "Not finished" (§3.10). Asked where the VDC policy is asked: app start, opening the list or the details (§3.4).
+   * "Not finished" (§3.10) and give their pairing up. Asked where the VDC policy is asked: app start, opening the list
+   * or the details (§3.4).
+   *
+   * **Giving up is asked at every reconcile until it is written.** The record's "Not finished" and the pairing's fact
+   * `ended` (which is what offers Remove for the row) are two writes; the second can fail, or the app can stop
+   * between them. So every reconcile also visits the records that first write leaves ({@link neverBecameActive}) and
+   * gives their pairing up again ({@link giveUpPairing}). The answer says how many could not be decided this time.
    */
-  public async reconcilePairing(): Promise<void> {
+  public async reconcilePairing(): Promise<{ endsNotWritten: number }> {
+    await this.takeUpWaiting()
     const now = this.ports.clock()
-    for (const record of await this.ports.connections.list()) {
+    const records = await this.ports.connections.list()
+    // Facts a day old go, never one whose pairing still has a row or a record.
+    const inUse = new Set(records.map(pairingIdOfRecord).filter((id): id is string => id !== undefined))
+    await this.ports.pairings?.prune(now, inUse).catch(() => undefined)
+    let endsNotWritten = 0
+    for (const record of records) {
+      if (neverBecameActive(record, now)) {
+        if (!(await this.giveUpPairing(record))) endsNotWritten += 1
+        continue
+      }
       if (record.state !== 'pairing' || record.vdcGrant) continue
       const outcome = await this.issueGrant(record)
       if (outcome.state === 'active') continue
       if (now - Date.parse(record.createdAt) >= NOT_FINISHED_AFTER_MS) {
-        await this.ports.connections.update(record.id, (r) =>
-          r.state === 'pairing' && !r.vdcGrant ? { ...r, state: 'notFinished', lastReconciledAt: iso(now) } : r
-        )
+        // The record's own write is part of the step: under the pairing's lock, and only for this pairing's record
+        // while it still reads `pairing` with no grant.
+        const mark = () =>
+          this.ports.connections.update(record.id, (r) =>
+            stillPairing(r, record) && !r.vdcGrant ? { ...r, state: 'notFinished', lastReconciledAt: iso(now) } : r
+          )
+        if (!(await this.giveUpPairing(record, mark))) endsNotWritten += 1
       }
     }
+    return { endsNotWritten }
   }
+
+  /**
+   * Give up the pairing `record` belongs to (`pairingFacts.ts` `giveUp`): after `mark`, when one is given, and only
+   * if no record of that pairing reads `pairing` or `active` at that moment, read afresh under the pairing's lock.
+   * So it does not matter when `record` was listed: a record of the pairing that a confirmation has since made a
+   * connected agent's stops it. False when a write failed; the next reconcile asks again.
+   */
+  private async giveUpPairing(record: AgentConnection, mark?: () => Promise<unknown>): Promise<boolean> {
+    const pairingId = pairingIdOfRecord(record)
+    try {
+      await giveUp(this.ports.pairings, pairingId, async () => {
+        await mark?.()
+        if (!pairingId) return false
+        const now = await this.ports.connections.list()
+        return now.some((r) => pairingIdOfRecord(r) === pairingId && (r.state === 'pairing' || r.state === 'active'))
+      })
+      return true
+    } catch {
+      return false
+    }
+  }
+}
+
+/** This pairing's record, still waiting for its grant: the one a step read, not one another pairing put in its place. */
+function stillPairing(now: AgentConnection, read: AgentConnection): boolean {
+  return now.state === 'pairing' && pairingIdOfRecord(now) === pairingIdOfRecord(read)
+}
+
+/**
+ * A "Not finished" record under which this pairing was given up: one of this pairing's that is not its waiting row
+ * (it keeps no pairing, or keeps one that has ended). A confirmation of the same pairing never writes over it. A
+ * record of another pairing, or one that carries no identity, is an old leftover a new pairing may replace.
+ */
+function givenUpUnder(record: AgentConnection, pairingId: string | undefined): boolean {
+  if (record.state !== 'notFinished' || !pairingId || pairingIdOfRecord(record) !== pairingId) return false
+  const kept = record.pairingInFlight as { phase?: unknown } | undefined
+  return kept === undefined || kept.phase === PAIRING_ENDED
+}
+
+/**
+ * A record the ten-minute rule left, or one like it: "Not finished", with no grant, past its ten minutes, and not a
+ * waiting row (it keeps no pairing to take up). Its pairing is given up at every reconcile until the fact says so.
+ */
+function neverBecameActive(record: AgentConnection, now: number): boolean {
+  return (
+    record.state === 'notFinished' &&
+    !record.vdcGrant &&
+    record.pairingInFlight === undefined &&
+    now - Date.parse(record.createdAt) >= NOT_FINISHED_AFTER_MS
+  )
 }

@@ -78,6 +78,11 @@ class MemoryRecords implements ConnectionRecords {
       return next
     })
   }
+  public remove(id: string) {
+    return this.locked(async () => {
+      this.records.delete(id)
+    })
+  }
   public async findByKey(did: string) {
     const hook = this.beforeNextFind
     this.beforeNextFind = undefined
@@ -399,6 +404,38 @@ describe('what an ended pairing leaves at the VTA is recorded as Not finished (Â
       expect(t.connections.records.get(K_A)).toMatchObject({ state: 'notFinished', deviceId: 'dev-1' })
     }
   )
+
+  // The removal is the leftover's own: when the row is not a leftover's (a record already kept for that key, a
+  // connected agent's), nothing was recorded, and nothing is removed.
+  it('CONTROL: a changed entry whose key already has a connected record is not removed from here', async () => {
+    const removeLeftover = jest.fn(async () => ({ ok: true }))
+    const connected: AgentConnection = {
+      id: K_A,
+      name: 'Notes helper',
+      handle: 'notes-helper',
+      agentDid: K_A,
+      deviceId: 'dev-1',
+      ownerPersonaDid: PERSONA,
+      vtaDid: VTA,
+      contexts: [MEMORY],
+      memoryContexts: [MEMORY],
+      pendingContexts: [],
+      capabilities: ['memory-read', 'memory-write'],
+      purposes: ['personalisation', 'taskExecution'],
+      grantType: 'temporary',
+      answersOthers: false,
+      state: 'active',
+      keyChanged: false,
+      createdAt: new Date(T0).toISOString(),
+    }
+    const t = await setup([connected], removeLeftover)
+    await toEnrolment(t)
+    t.vta.rotate({ expiresAt: new Date(T0 + 99 * 60 * 60 * 1000).toISOString() })
+    expect(await t.driver.poll()).toMatchObject({ phase: 'failed', reason: 'rotation-lost-limits' })
+    expect(await t.driver.settled()).toEqual({ state: 'kept', subject: K_A })
+    expect(removeLeftover).not.toHaveBeenCalled()
+    expect(t.connections.records.get(K_A)).toMatchObject({ state: 'active' })
+  })
 
   it('CONTROL: a pairing that only did not finish is not removed at once: it keeps its ten minutes', async () => {
     const removeLeftover = jest.fn(async () => ({ ok: true }))

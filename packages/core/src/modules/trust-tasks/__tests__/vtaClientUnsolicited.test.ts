@@ -126,6 +126,31 @@ describe('a reply is matched to its request by thread', () => {
     expect(resolve).toHaveBeenCalledWith(answer)
   })
 
+  // VTI #2906 (the V0 demo contract): a reply's threadId is the request's threadId when it has one, else its id.
+  // Keyring always sends a threadId, and takes either.
+  it("matched by the reply document threadId naming the request's threadId, as the VTA threads an HCP reply", () => {
+    const { resolve, deliver } = waitingClient()
+    const answer = reply(
+      { type: 'https://trusttasks.org/spec/hcp/grants/revoke/0.1#response' },
+      { threadId: SENT.threadId }
+    )
+    deliver(answer)
+    expect(resolve).toHaveBeenCalledWith(answer)
+  })
+
+  it("a task-consent/granted notice for another hold is never a waiting task's answer, and is handed on", () => {
+    const { onInbound, resolve, deliver, internals } = waitingClient()
+    const granted = message({
+      type: VTA_TASK.consentGranted,
+      payload: { payloadDigest: 'zQmNotAHoldOfThisPhone' },
+      threadId: SENT.threadId,
+    })
+    deliver(granted)
+    expect(resolve).not.toHaveBeenCalled()
+    expect(onInbound).toHaveBeenCalledWith(granted)
+    expect(internals.pendings.size).toBe(1)
+  })
+
   it("a stale reply to an earlier task is not this task's answer", () => {
     const { onInbound, resolve, deliver, internals } = waitingClient()
     const stale = reply(

@@ -14,9 +14,17 @@ import { hcpPorts } from '../hcp/hooks'
 import { reconcileHcpApprovals } from '../hcp/reconcile'
 import { MEMORY_LIST_TASK } from '../memories'
 import { NOT_FINISHED_AFTER_MS } from '../pairing'
+import { pairingIdOf } from '../pairingFacts'
 import { revokeAgentConnection, type RevokeVta } from '../revoke'
 import { KeyedRoomAddIntentStore, ROOM_ADD_RECORD_TYPE } from '../rooms/roomIntent'
-import { administratorSigner, connectedAgentsServices, revokeEntryPort, vtaPorts, type VtaSession } from '../services'
+import {
+  PAIRING_LOG_PREFIX,
+  administratorSigner,
+  connectedAgentsServices,
+  revokeEntryPort,
+  vtaPorts,
+  type VtaSession,
+} from '../services'
 import { AgentConnectionStore } from '../store'
 import { agentRecord, FIXTURE_NOW } from '../testing/fixtures'
 import { reissueDueGrants } from '../vdcReissue'
@@ -1278,5 +1286,49 @@ describe("step 7.23's give port (K23-c): the services' credentials.give over the
       await services.reconcile()
       expect(sendCredentialRemoved).toHaveBeenCalledTimes(1)
     })
+  })
+})
+
+describe('what is known of a pairing is kept in one place, for the driver and for Remove (pairingFacts.ts)', () => {
+  it("Remove on an unfinished pairing's row writes the pairing's fact where the driver's confirmation reads it", async () => {
+    const a = agent()
+    const { session } = fakeSession('did:peer:2.admin')
+    const create = jest.spyOn(AgentConnectDriver, 'create')
+    const services = connectedAgentsServices(a, VTA, session, async () => [])
+    const K_T = 'did:key:z6MkWaitingRow'
+    const grantedAt = Date.now() - 60_000
+    await new AgentConnectionStore(a).put({
+      ...agentRecord({ id: K_T, state: 'notFinished', deviceId: '' }),
+      createdAt: new Date(grantedAt).toISOString(),
+      expiresAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+      pairingInFlight: { subject: K_T, grantedAt },
+    })
+    // The VTA lists no entry under that key (it moved): Remove cannot show it gone, and ends the pairing.
+    expect(await services.actions.remove(K_T)).toEqual({ ok: false, code: 'goneUnproven' })
+    await services.driver(() => undefined)
+    const ports = create.mock.calls[create.mock.calls.length - 1][0]
+    expect(await ports.pairings?.get(pairingIdOf(K_T, grantedAt))).toBe('ended')
+    create.mockRestore()
+  })
+
+  it('a pairing end that could not be written is said in one line a release build keeps, with the count', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const reconcilePairing = jest.spyOn(AgentConnectDriver.prototype, 'reconcilePairing')
+    try {
+      const said = () =>
+        warn.mock.calls.map((call) => String(call[0])).filter((line) => line.startsWith(PAIRING_LOG_PREFIX))
+      const { session } = fakeSession('did:peer:2.admin')
+      reconcilePairing.mockResolvedValueOnce({ endsNotWritten: 2 })
+      await connectedAgentsServices(agent(), VTA, session, async () => []).reconcile()
+      expect(said()).toEqual([`${PAIRING_LOG_PREFIX} 2 pairing end(s) not written`])
+      // CONTROL: with none, nothing is said.
+      warn.mockClear()
+      reconcilePairing.mockResolvedValueOnce({ endsNotWritten: 0 })
+      await connectedAgentsServices(agent(), VTA, session, async () => []).reconcile()
+      expect(said()).toEqual([])
+    } finally {
+      warn.mockRestore()
+      reconcilePairing.mockRestore()
+    }
   })
 })

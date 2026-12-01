@@ -93,6 +93,20 @@ export type AgentConnection = {
   vdcAcceptance?: Record<string, unknown>
   /** The rooms the agent was added to (P1, step 7.13). Absent means none, so records stored before P1 still read. */
   rooms?: AgentRoom[]
+  /**
+   * On a "Not finished" row only: the pairing as it stood when its grant landed (`pairing.ts`'s `EnrolmentSnapshot`),
+   * kept so that leaving the screen, a lock or a restart does not lose it. Read back through
+   * `readEnrolmentSnapshot`, which trusts nothing about its shape. It holds what the owner chose and the VTA's stamp
+   * on the entry; no key of anyone's.
+   */
+  pairingInFlight?: Record<string, unknown>
+  /**
+   * The pairing this row or record came from (`pairingFacts.ts`'s `pairingIdOf`): the key the entry was made for and
+   * when this phone's grant landed. The same on every row and record of one pairing, whatever key it is under, so
+   * that what is known of the pairing as a whole (the owner ended it, a confirmation claimed it) is found from any
+   * of them.
+   */
+  pairingId?: string
 }
 
 /**
