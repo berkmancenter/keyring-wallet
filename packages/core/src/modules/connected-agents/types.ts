@@ -100,6 +100,12 @@ export type AgentConnection = {
    * on the entry; no key of anyone's.
    */
   pairingInFlight?: Record<string, unknown>
+  /**
+   * On a connected agent only: its introduction (`chat/introduce.ts`'s `KeptIntroduction`): the signed document as
+   * sent, when it was first sent, what the last try came to, and when the agent was first heard from since. Read back
+   * through `readKeptIntroduction`, which trusts nothing about its shape. It holds no secret.
+   */
+  introduction?: Record<string, unknown>
 }
 
 /**
