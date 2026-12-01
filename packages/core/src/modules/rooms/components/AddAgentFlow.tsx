@@ -17,8 +17,10 @@
  */
 import { useNavigation } from '@react-navigation/native'
 import React, { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Modal, Pressable, StyleSheet, View } from 'react-native'
 
+import { askOwner } from '../../../screens/agents/askOwner'
 import { Screens, Stacks, TabStacks } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
 import {
@@ -42,7 +44,8 @@ type Navigates = { navigate: (name: string, params?: object) => void }
  * drawn as `'added'`: the room is recorded once the VTA update succeeds (PLAN:597), and the section lists the agent
  * from then on, so any "wasn't added" line would contradict it. Said in the PR.
  */
-export const sheetOutcomeOf = (outcome: HookOutcome): AddRoomOutcome => (outcome === 'offerRefused' ? 'added' : outcome)
+export const sheetOutcomeOf = (outcome: Exclude<HookOutcome, 'notConfirmed'>): AddRoomOutcome =>
+  outcome === 'offerRefused' ? 'added' : outcome
 
 /** Opens a screen of the My Agent stack, where the agents' screens are, above what it already shows (as ListContacts). */
 const openAgentScreen = (navigation: unknown, screen: Screens, params?: object) =>
@@ -77,7 +80,7 @@ const Sheet: React.FC<{ onClose: () => void; children: React.ReactNode }> = ({ o
 type Step =
   | { kind: 'idle' }
   | { kind: 'picker'; agents: RoomAgentAddable[] }
-  | { kind: 'sheet'; agent: RoomAgentAddable; outcome?: AddRoomOutcome }
+  | { kind: 'sheet'; agent: RoomAgentAddable; outcome?: AddRoomOutcome; asked?: number }
   | { kind: 'remembers'; agent: RoomAgentAddable }
 
 export interface AddAgentFlowProps {
@@ -104,6 +107,7 @@ export const AddAgentFlowFor: React.FC<AddAgentFlowProps & { room: ReturnType<ty
   room,
 }) => {
   const navigation = useNavigation()
+  const { t } = useTranslation()
   const { add } = useAddAgentToRoom(roomId)
   const [step, setStep] = useState<Step>({ kind: 'idle' })
   // The flow outlives no screen: an answer arriving after the flow ended, or after unmount, changes nothing.
@@ -139,11 +143,19 @@ export const AddAgentFlowFor: React.FC<AddAgentFlowProps & { room: ReturnType<ty
     []
   )
 
-  const runAdd = async (agent: RoomAgentAddable) => {
+  const runAdd = async (agent: RoomAgentAddable, asked = 0) => {
     const mine = live.current
     let outcome: AddRoomOutcome
     try {
-      outcome = sheetOutcomeOf(await add(agent.agentId))
+      // The owner confirms on the phone before the add (the hook asks first); the prompt carries the sheet's title.
+      const confirm = askOwner(t, t('ConnectedAgents.AddToRoomTitle', { name: agent.name }))
+      const came = await add(agent.agentId, confirm)
+      if (came === 'notConfirmed') {
+        // Nothing was sent: the same sheet again with its button, as a new sheet (its own press is spent).
+        if (mine === live.current) setStep({ kind: 'sheet', agent, asked: asked + 1 })
+        return
+      }
+      outcome = sheetOutcomeOf(came)
     } catch {
       // The hook answers rather than throws; a throw is drawn as the VTA not reached, never as nothing.
       outcome = 'unreachable'
@@ -175,11 +187,12 @@ export const AddAgentFlowFor: React.FC<AddAgentFlowProps & { room: ReturnType<ty
     return (
       <Sheet onClose={end}>
         <AgentRoomSheet
+          key={step.asked ?? 0}
           name={step.agent.name}
           persona={room.persona}
           widensContext={step.agent.widens?.context}
           outcome={step.outcome}
-          onAdd={() => void runAdd(step.agent)}
+          onAdd={() => void runAdd(step.agent, step.asked)}
           onClose={end}
           onSeeDetails={() => {
             // A repair: `'accessChanged'` (the read-back of `act` was not exactly the bound memories plus the persona's

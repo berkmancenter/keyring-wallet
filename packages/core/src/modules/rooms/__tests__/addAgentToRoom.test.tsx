@@ -22,6 +22,7 @@ import { Screens, Stacks, TabStacks } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
 import { setAgentConnectEnabled } from '../../connected-agents/agentConnectFlag'
 import { setAgentRoomsEnabled } from '../../connected-agents/agentRoomsFlag'
+import { confirmOwner } from '../../trust-tasks/module/ownerConfirm'
 import {
   INBOX_TRIAGE,
   NOTES_HELPER,
@@ -53,6 +54,8 @@ jest.mock('../../connected-agents/rooms/hooks', () => ({
   useAddAgentToRoom: () => ({ add: mockAdd }),
 }))
 jest.mock('../useRoomsService', () => ({ useRoomsService: () => mockService }))
+// The phone's own check, which the add flow hands to the hook as the owner's confirmation.
+jest.mock('../../trust-tasks/module/ownerConfirm', () => ({ confirmOwner: jest.fn(async () => ({ ok: true })) }))
 jest.mock('@react-navigation/elements', () => ({ useHeaderHeight: () => 100 }))
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('../../../../__mocks__/@react-navigation/native'),
@@ -323,7 +326,7 @@ describe('room info, wired to the room hooks (both switches on)', () => {
     pressAdd(tree)
     expect(tree.queryByTestId(id('AgentPickerSheet'))).toBeNull()
     fireEvent.press(tree.getByTestId(id('AgentRoomSheetAdd')))
-    await waitFor(() => expect(mockAdd).toHaveBeenCalledWith(STUDY_BUDDY.agentId))
+    await waitFor(() => expect(mockAdd).toHaveBeenCalledWith(STUDY_BUDDY.agentId, expect.any(Function)))
   })
 
   test("'added' shows What it remembers on that agent, with its names and the persona", async () => {
@@ -413,6 +416,68 @@ describe('room info, wired to the room hooks (both switches on)', () => {
     expect(mockAdd).toHaveBeenCalledTimes(1)
     await act(async () => answer('added'))
     expect(mockAdd).toHaveBeenCalledTimes(1)
+  })
+
+  // The owner's confirmation on the phone (the hook asks it first; `useAddAgentToRoom`). The flow gives it the
+  // phone's own check with the sheet's title, and a confirmation not given leaves the sheet as it was.
+  describe("the owner's confirmation", () => {
+    beforeEach(() => (confirmOwner as jest.Mock).mockReset().mockResolvedValue({ ok: true }))
+
+    test("the add is given a confirmation that asks the phone, with the sheet's own title and the agent's name", async () => {
+      const spy = withParams()
+      mockAdd.mockResolvedValue('added')
+      const tree = await openRoomInfo({ addable: [STUDY_BUDDY] })
+      pressAdd(tree)
+      fireEvent.press(tree.getByTestId(id('AgentRoomSheetAdd')))
+      await waitFor(() => expect(mockAdd).toHaveBeenCalledTimes(1))
+      // The press alone asked nothing of the phone: the hook is what runs the confirmation.
+      expect(confirmOwner).not.toHaveBeenCalled()
+      const confirm = mockAdd.mock.calls[0][1] as () => Promise<boolean>
+      expect(await confirm()).toBe(true)
+      expect((confirmOwner as jest.Mock).mock.calls).toEqual([
+        [`ConnectedAgents.AddToRoomTitle ${JSON.stringify({ name: STUDY_BUDDY.name })}`],
+      ])
+      ;(confirmOwner as jest.Mock).mockResolvedValue({ ok: false, reason: 'cancelled' })
+      expect(await confirm()).toBe(false)
+      spy.mockRestore()
+    })
+
+    test("'notConfirmed': the sheet is as it was, with its button; nothing is listed again and no line is drawn", async () => {
+      mockAdd.mockResolvedValueOnce('notConfirmed').mockResolvedValueOnce('notConfirmed').mockResolvedValue('added')
+      const refresh = jest.fn(async () => undefined)
+      const tree = await openRoomInfo({ addable: [STUDY_BUDDY] })
+      mockRoomAgents.refresh = refresh
+      pressAdd(tree)
+      fireEvent.press(tree.getByTestId(id('AgentRoomSheetAdd')))
+      await waitFor(() => expect(mockAdd).toHaveBeenCalledTimes(1))
+      await waitFor(() =>
+        expect(tree.getByTestId(id('AgentRoomSheetAdd')).props.accessibilityState.disabled).toBe(false)
+      )
+      expect(tree.queryByTestId(id('AgentRoomSheetOutcome'))).toBeNull()
+      expect(tree.queryByTestId(id('WhatItRemembersDone'))).toBeNull()
+      expect(tree.getByTestId(id('AgentRoomSheetNotNow'))).toBeTruthy()
+      // The button works again, as often as the phone is not confirmed, and then the add goes through.
+      fireEvent.press(tree.getByTestId(id('AgentRoomSheetAdd')))
+      await waitFor(() => expect(mockAdd).toHaveBeenCalledTimes(2))
+      await waitFor(() =>
+        expect(tree.getByTestId(id('AgentRoomSheetAdd')).props.accessibilityState.disabled).toBe(false)
+      )
+      fireEvent.press(tree.getByTestId(id('AgentRoomSheetAdd')))
+      await waitFor(() => tree.getByTestId(id('WhatItRemembersDone')))
+      expect(mockAdd).toHaveBeenCalledTimes(3)
+    })
+
+    test("'notConfirmed' after the flow was closed changes nothing", async () => {
+      let answer: (o: string) => void = () => undefined
+      mockAdd.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+      const tree = await openRoomInfo({ addable: [STUDY_BUDDY] })
+      pressAdd(tree)
+      fireEvent.press(tree.getByTestId(id('AgentRoomSheetAdd')))
+      fireEvent.press(tree.getByTestId(id('AgentRoomSheetNotNow')))
+      expect(tree.queryByTestId(id('AgentRoomSheet'))).toBeNull()
+      await act(async () => answer('notConfirmed'))
+      expect(tree.queryByTestId(id('AgentRoomSheet'))).toBeNull()
+    })
   })
 
   test('"Not now" closes the sheet with nothing sent', async () => {
