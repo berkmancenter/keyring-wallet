@@ -13,7 +13,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
   ACCESS_REFUSAL_WORDS,
-  code,
+  code as codeOnly,
   entryFor,
   FAIL,
   isRefusal,
@@ -30,6 +30,16 @@ import {
 } from "../p0-exit/rows.mjs";
 
 export { FAIL, NOT_RUN, PASS } from "../p0-exit/rows.mjs";
+
+/**
+ * An answer as a word for the evidence, as the P0 run's `code`, with a refusal's `message` beside its code: a VTA's
+ * `taskFailed` says why only there (`notFound` and the rest ride under it, VTI's reject mapping).
+ */
+export const code = (answer) => {
+  const word = codeOnly(answer);
+  const message = !answer?.ok && typeof answer?.message === "string" ? answer.message.trim().replace(/\s+/g, " ") : "";
+  return message && !word.includes(message) ? `${word} (${message.length > 240 ? `${message.slice(0, 239)}…` : message})` : word;
+};
 
 const FOUR_HOURS_MS = 4 * 3600e3;
 /** Slack for the clocks and the calls, as the P0 run allows for its 4-hour expiry. */

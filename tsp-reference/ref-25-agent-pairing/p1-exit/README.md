@@ -95,7 +95,7 @@ that does not answer fails the row; it is never read as an empty list.
 | Status | Meaning |
 |---|---|
 | PASS | Every check of the row held |
-| FAIL | One did not. The evidence shows which |
+| FAIL | One did not. The evidence shows which; a refusal is its code with its message beside it |
 | NOT RUN | The row needs something that is not there: an earlier row's agent or leaves, `--tail`, or VTI V1 for an HCP row |
 
 The run's word is **PASS** only when every P1 row passed and every one ran; with a failed row it is **FAIL**;

@@ -10,8 +10,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { labDir, Refusal } from "../p0-exit/guard.mjs";
+import { ERROR_TYPE } from "../p0-exit/fake-lab.mjs";
 import { fakeLab } from "./fake-lab.mjs";
-import { actRequest, CLOCK_SLACK_MS, FAIL, HCP_PENDING, handleOf, NOT_RUN, OTHERS_REPLY, PASS, ROWS, runRows, summarize } from "./rows.mjs";
+import { actRequest, CLOCK_SLACK_MS, code, FAIL, HCP_PENDING, handleOf, NOT_RUN, OTHERS_REPLY, PASS, ROWS, runRows, summarize } from "./rows.mjs";
 import { main, readRoomFile } from "./run.mjs";
 
 const P1_ROWS = ROWS.filter((row) => !row.hcp).map((row) => row.id);
@@ -34,6 +35,16 @@ async function rowsOf(faults = {}, extra = {}) {
 const failing = (rows) => rows.filter((row) => row.status === FAIL).map((row) => row.id);
 
 // ───────────────────────────────────────────────────────────────── the rows
+
+test("code: a refusal's message goes beside its code, so a taskFailed says why", () => {
+  const T = { type: ERROR_TYPE };
+  assert.equal(code({ ok: true, message: "ignored" }), "ok");
+  assert.equal(code({ ok: false, status: 422, ...T, code: "taskFailed", message: "this VTA holds no AuthorityCredential issued by room `did:webvh:r` to a persona you may act as" }), "error: http 422 taskFailed (this VTA holds no AuthorityCredential issued by room `did:webvh:r` to a persona you may act as)");
+  assert.equal(code({ ok: false, status: 403, ...T, code: "rooms/keys/act:issuerNotPrincipal", message: "  `did:key:z` is not a member\n of room `r`  " }), "rooms/keys/act:issuerNotPrincipal (`did:key:z` is not a member of room `r`)");
+  assert.equal(code({ ok: false, status: 500 }), "error: http 500");
+  assert.equal(code({ ok: false, error: "fetch failed", message: "fetch failed" }), "no answer: fetch failed");
+  assert.equal(code({ ok: false, status: 422, ...T, code: "taskFailed", message: "m".repeat(400) }).length, "error: http 422 taskFailed (".length + 240 + 1);
+});
 
 test("a lab that does all the plan asks passes every P1 row, and the HCP rows are NOT RUN, pending V1", async () => {
   const r = await rowsOf();
