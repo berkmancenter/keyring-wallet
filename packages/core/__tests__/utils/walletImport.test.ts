@@ -359,6 +359,29 @@ describe('the wallet cannot be put back', () => {
     expect(mockDisk.files.get(copies()[0])?.content).toBe(AS_IT_WAS)
   })
 
+  it('a "Try again" on its own is under way while it runs, and a waiter is told only when it has returned', async () => {
+    const { p } = await notPutBack()
+    expect(walletImportUnderWay()).toBe(false)
+    // From inside the retry's own put-back (the fourth import: the backup, then two tries of putting back, then this).
+    let toldWhileRunning = false
+    const seen: unknown[] = []
+    p.doAt.set('while import 4 runs', async () => {
+      seen.push(walletImportUnderWay())
+      void whenWalletImportSettles().then(() => (toldWhileRunning = true))
+      await new Promise((resolve) => setImmediate(resolve))
+      seen.push(toldWhileRunning)
+      return 'looked'
+    })
+    const again = await retryWalletPutBack()
+    expect(again.result).toBe('putBack')
+    expect(p.done).toContain('looked')
+    expect(seen).toEqual([true, false])
+    // CONTROL: once it has returned, the waiter is told, and nothing is under way.
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(toldWhileRunning).toBe(true)
+    expect(walletImportUnderWay()).toBe(false)
+  })
+
   it('trying again puts it back from that copy, and only then is the copy removed', async () => {
     const { p } = await notPutBack()
     p.fail.copyImports = 2
