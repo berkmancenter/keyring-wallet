@@ -11,10 +11,17 @@ import { useTheme } from '../../../contexts/theme'
 import { testIdWithKey } from '../../../utils/testable'
 import { AGENT_COLORS } from '../components/agentStyle'
 
+/**
+ * The scan screen's own dark ground, behind the camera and behind the pasting step's white heading. Fixed here, not
+ * read from the theme: a theme's `brand.secondaryBackground` is light in Keyring's theme (#F5F5F5), and white words
+ * on it cannot be read.
+ */
+export const SCAN_BACKGROUND = '#0C1118'
+
 const styles = StyleSheet.create({
   // The standard scanner's frame (components/misc/QRScanner.tsx): the camera fills the screen behind the viewfinder
   // mask, with one line at the top and the way out at the bottom.
-  screen: { flex: 1 },
+  screen: { flex: 1, backgroundColor: SCAN_BACKGROUND },
   frame: { flex: 1, justifyContent: 'space-between' },
   message: { marginHorizontal: 40, flexDirection: 'row', alignItems: 'center', alignSelf: 'center', paddingTop: 30 },
   icon: { color: '#FFFFFF', padding: 4 },
@@ -66,10 +73,7 @@ const ConnectScanView: React.FC<ConnectScanViewProps> = ({ camera, onLink }) => 
 
   if (pasting)
     return (
-      <View
-        style={[styles.screen, { backgroundColor: ColorPalette.brand.secondaryBackground }]}
-        testID={testIdWithKey('ConnectScan')}
-      >
+      <View style={styles.screen} testID={testIdWithKey('ConnectScan')}>
         <View style={styles.pasteTitle}>
           <ThemedText style={styles.pasteTitleText} accessibilityRole="header">
             {t('ConnectedAgents.ScanTitle')}
@@ -100,15 +104,13 @@ const ConnectScanView: React.FC<ConnectScanViewProps> = ({ camera, onLink }) => 
     )
 
   return (
-    <View
-      style={[styles.screen, { backgroundColor: ColorPalette.brand.secondaryBackground }]}
-      testID={testIdWithKey('ConnectScan')}
-    >
+    <View style={styles.screen} testID={testIdWithKey('ConnectScan')}>
       {camera}
       <View style={StyleSheet.absoluteFill} pointerEvents="none" testID={testIdWithKey('ConnectScanOverlay')}>
         <SVGOverlay maskType={MaskType.QR_CODE} strokeColor={ColorPalette.grayscale.white} />
       </View>
-      <View style={styles.frame}>
+      {/* box-none: the frame spans the screen, so only its title and link take taps; the rest reach the camera. */}
+      <View style={styles.frame} pointerEvents="box-none">
         <View style={styles.message}>
           <Icon name="qrcode-scan" size={40} style={styles.icon} />
           <ThemedText variant="title" style={styles.title} accessibilityRole="header">
