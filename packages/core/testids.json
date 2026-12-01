@@ -49,6 +49,7 @@
     "AgentChatHeader": ["src/modules/connected-agents/screens/AgentChatView.tsx"],
     "AgentChatInput": ["src/modules/connected-agents/screens/AgentChatView.tsx"],
     "AgentChatMentionReport": ["src/modules/connected-agents/screens/AgentChatView.tsx"],
+    "AgentChatMessage": ["src/modules/connected-agents/screens/AgentChatView.tsx"],
     "AgentChatRetry": ["src/modules/connected-agents/screens/AgentChatView.tsx"],
     "AgentChatSend": ["src/modules/connected-agents/screens/AgentChatView.tsx"],
     "AgentChatState": ["src/modules/connected-agents/screens/AgentChatView.tsx"],

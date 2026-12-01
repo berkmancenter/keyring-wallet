@@ -58,6 +58,8 @@ const chat = (props: Partial<React.ComponentProps<typeof AgentChatView>>) => (
 
 export const SCREEN_STATES: Record<string, () => React.ReactElement> = {
   'agent-chat': () => chat({}),
-  'agent-chat-waiting': () => chat({ messages: UNANSWERED, state: 'notConnected', stopped: true }),
+  // Nothing was received from the agent in this chat: the strip says "yet".
+  'agent-chat-waiting': () =>
+    chat({ messages: UNANSWERED, state: 'notConnected', heardFromAgent: false, stopped: true }),
   'agent-chat-version-mismatch': () => chat({ state: 'versionMismatch' }),
 }
