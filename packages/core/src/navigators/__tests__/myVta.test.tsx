@@ -156,6 +156,11 @@ const breaksTheRule = (title: string) => /\b(your|my) agent\b/i.test(title) && !
 
 afterEach(() => setAgentConnectEnabled(false))
 
+// These tests render whole screens (Settings with every row; the stacks' registrations), and on a slow CI runner one
+// of them has come within reach of the repo's 12 s limit: this file took 5 to 16 s on runs that passed, and one test
+// ran past 12 s on a run that failed. The limit is longer for this file only; nothing it asserts changes.
+jest.setTimeout(30_000)
+
 describe('the My Agent tab', () => {
   it('control: with the switch off, it is the stack of today: the same screens, order, titles and first screen', () => {
     setAgentConnectEnabled(false)
