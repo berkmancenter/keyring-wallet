@@ -1786,15 +1786,13 @@ describe("the owner's confirmation gates each act that gives an agent something"
 
 describe('"Try again" on memories a grant has not reached', () => {
   const ask = () => confirmOwner as jest.Mock
-  const withPending = (pending: { id: string; name: string }[]) => {
+  const withPending = (pending: { id: string; name: string }[], nav = navigation()) => {
     mockHooks.useAgentConnection = jest.fn(() => ({
       agent: agentView({ pending }),
       loading: false,
       refresh: jest.fn(async () => undefined),
     }))
-    return show(
-      <AgentDetailsScreen {...screenProps(navigation(), { agentId: 'did:key:agent-1', name: 'Notes helper' })} />
-    )
+    return show(<AgentDetailsScreen {...screenProps(nav, { agentId: 'did:key:agent-1', name: 'Notes helper' })} />)
   }
   /** A translation that prints a key's parameters, so the names in a title can be seen. */
   const t = ((key: string, params?: object) => (params ? `${key} ${JSON.stringify(params)}` : key)) as never
@@ -1851,21 +1849,98 @@ describe('"Try again" on memories a grant has not reached', () => {
     await waitFor(() => expect(agentActions.retryPending).toHaveBeenCalledTimes(1))
   })
 
-  it('several pending and a check that does not confirm: one line, under the last of them', async () => {
+  it('several pending and a check that does not confirm: one line, under the memory whose "Try again" was pressed', async () => {
     ask().mockReset().mockResolvedValue({ ok: false, reason: 'failed' })
     const view = withPending([
       { id: 'keyring-memory-b', name: 'Health' },
       { id: 'keyring-memory-c', name: 'Travel' },
     ])
-    await act(async () => {
-      fireEvent.press(view.getAllByTestId(id('AgentDetailsRetryPending'))[0])
-    })
-    const lines = view.getAllByTestId(id('AgentDetailsRetryPendingCheckLine'))
-    expect(lines).toHaveLength(1)
-    const rows = view.getAllByTestId(id('AgentDetailsPending'))
-    expect(rows[1]).toContainElement(lines[0])
-    expect(rows[0]).not.toContainElement(lines[0])
+    const rowOfLine = async (pressed: number) => {
+      await act(async () => {
+        fireEvent.press(view.getAllByTestId(id('AgentDetailsRetryPending'))[pressed])
+      })
+      const lines = view.getAllByTestId(id('AgentDetailsRetryPendingCheckLine'))
+      expect(lines).toHaveLength(1)
+      const rows = view.getAllByTestId(id('AgentDetailsPending'))
+      return rows.findIndex((row) => {
+        try {
+          expect(row).toContainElement(lines[0])
+          return true
+        } catch {
+          return false
+        }
+      })
+    }
+    expect(await rowOfLine(0)).toBe(0)
+    expect(await rowOfLine(1)).toBe(1)
+    expect(await rowOfLine(0)).toBe(0)
     expect(agentActions.retryPending).not.toHaveBeenCalled()
+  })
+
+  // The line belongs to one try: another act on the same screen, or coming back to the screen, starts clean.
+  describe('the line does not outlive its try', () => {
+    const failedTry = async (nav = navigation()) => {
+      ask().mockReset().mockResolvedValue({ ok: false, reason: 'failed' })
+      mockHooks.useKeepConnectedOffered = jest.fn(() => true)
+      const view = withPending([{ id: 'keyring-memory-b', name: 'Health' }], nav)
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('AgentDetailsRetryPending')))
+      })
+      expect(view.getByTestId(id('AgentDetailsRetryPendingCheckLine'))).toBeTruthy()
+      return view
+    }
+
+    it.each(['AgentDetailsChangeMemories', 'AgentDetailsExtend', 'AgentDetailsKeepConnected', 'AgentDetailsRevoke'])(
+      'opening %s clears it',
+      async (button) => {
+        const view = await failedTry()
+        await act(async () => {
+          fireEvent.press(view.getByTestId(id(button)))
+        })
+        expect(view.queryByTestId(id('AgentDetailsRetryPendingCheckLine'))).toBeNull()
+      }
+    )
+
+    it('Restore, an act with no sheet, clears it', async () => {
+      ask().mockReset().mockResolvedValue({ ok: false, reason: 'failed' })
+      mockHooks.useAgentConnection = jest.fn(() => ({
+        agent: agentView({
+          pending: [{ id: 'keyring-memory-b', name: 'Health' }],
+          drift: { extra: [], missing: [{ id: 'keyring-memory-a', name: 'Work' }] },
+        }),
+        loading: false,
+        refresh: jest.fn(async () => undefined),
+      }))
+      const view = show(
+        <AgentDetailsScreen {...screenProps(navigation(), { agentId: 'did:key:agent-1', name: 'Notes helper' })} />
+      )
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('AgentDetailsRetryPending')))
+      })
+      expect(view.getByTestId(id('AgentDetailsRetryPendingCheckLine'))).toBeTruthy()
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('MemoryAccessRestore')))
+      })
+      expect(agentActions.restore).toHaveBeenCalledTimes(1)
+      expect(view.queryByTestId(id('AgentDetailsRetryPendingCheckLine'))).toBeNull()
+    })
+
+    it('the screen coming back into focus clears it', async () => {
+      const nav = navigation()
+      const view = await failedTry(nav)
+      const onFocus = (nav.addListener.mock.calls as unknown as Array<[string, () => void]>).filter(
+        ([event]) => event === 'focus'
+      )
+      expect(onFocus.length).toBeGreaterThan(0)
+      await act(async () => onFocus.forEach(([, listener]) => listener()))
+      expect(view.queryByTestId(id('AgentDetailsRetryPendingCheckLine'))).toBeNull()
+    })
+
+    it('CONTROL: with nothing else done, it stays', async () => {
+      const view = await failedTry()
+      await act(async () => undefined)
+      expect(view.getByTestId(id('AgentDetailsRetryPendingCheckLine'))).toBeTruthy()
+    })
   })
 
   it('nothing pending: no "Try again" is drawn, nothing is asked and nothing is sent', () => {
