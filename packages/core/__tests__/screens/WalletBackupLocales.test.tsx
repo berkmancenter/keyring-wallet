@@ -7,13 +7,14 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import i18next from 'i18next'
 import React from 'react'
 import { TypedArrayEncoder } from '@credo-ts/core'
-import { Alert, BackHandler, Platform, Share } from 'react-native'
+import { Alert, AppState, BackHandler, Platform, Share } from 'react-native'
 import { pick } from 'react-native-document-picker'
 import RNFS from 'react-native-fs'
 
 import { translationResources } from '../../src/localization'
 import ExportWallet from '../../src/screens/ExportWallet'
 import ImportWallet from '../../src/screens/ImportWallet'
+import { TOKENS } from '../../src/container-api'
 import { testIdWithKey } from '../../src/utils/testable'
 import * as walletImport from '../../src/utils/walletImport'
 import { forgetWalletWaitingToBePutBack, walletWaitsToBePutBack } from '../../src/utils/walletImport'
@@ -157,9 +158,9 @@ const exportWithPassword = async () => {
 }
 
 // Choose the three files and a password, then tap Import: the confirmation alert is the last one.
-const upToConfirm = async () => {
+const upToConfirm = async (renderScreen: () => ReturnType<typeof render> = renderImport) => {
   pickMock.mockResolvedValue(ALL_THREE)
-  const tree = renderImport()
+  const tree = renderScreen()
   await act(async () => {
     fireEvent.press(tree.getByText(s('ImportWalletNoFileSelected')))
   })
@@ -647,5 +648,80 @@ describe.each(['en', 'fr', 'pt-BR'])('the backup screens in %s', (lng) => {
       os.restore()
       ;(RNFS.exists as jest.Mock).mockImplementation(async () => false)
     }
+  })
+})
+
+// An import that ends while the app is in the background: on Android an alert raised then is dropped, so the outcome
+// waits for the app to come back, and is shown then.
+describe('the outcome of an import that ends while the app is away', () => {
+  test('waits for the app to come back, then is shown', async () => {
+    // The test setup's AppState gives currentState as a mock function; for this test it reads as a value, as on a phone.
+    const before = Object.getOwnPropertyDescriptor(AppState, 'currentState')
+    Object.defineProperty(AppState, 'currentState', { value: 'background', configurable: true, writable: true })
+    const listeners: ((next: string) => void)[] = []
+    const add = jest.spyOn(AppState, 'addEventListener').mockImplementation(((type: string, listener: any) => {
+      if (type === 'change') listeners.push(listener)
+      return { remove: jest.fn() }
+    }) as any)
+    try {
+      await upToConfirm()
+      const asked = alertCount()
+      await pressImportInConfirm()
+      expect(alertCount()).toBe(asked)
+      // Still away: nothing yet.
+      act(() => listeners.forEach((l) => l('inactive')))
+      expect(alertCount()).toBe(asked)
+      act(() => listeners.forEach((l) => l('active')))
+      expect(alertCount()).toBe(asked + 1)
+      expect(lastAlert()[0]).toBe(tr('Global.Success'))
+    } finally {
+      if (before) Object.defineProperty(AppState, 'currentState', before)
+      add.mockRestore()
+    }
+  })
+
+  test('CONTROL: with the app in front, it is shown at once', async () => {
+    await upToConfirm()
+    const asked = alertCount()
+    await pressImportInConfirm()
+    expect(alertCount()).toBe(asked + 1)
+    expect(lastAlert()[0]).toBe(tr('Global.Success'))
+  })
+})
+
+// The import stops the app's message pickup (TOKENS.UTIL_MESSAGE_PICKUP) before the agent is shut down: the app's own
+// pickup timers are not the agent's, and its shutdown does not stop them.
+describe("the import stops the app's pickup before the agent is shut down", () => {
+  const withLifecycle = (lifecycle: object) => () =>
+    render(
+      <BasicAppContext configure={(c) => c.container.registerInstance(TOKENS.UTIL_MESSAGE_PICKUP, lifecycle as any)}>
+        <ImportWallet navigation={{}} />
+      </BasicAppContext>
+    )
+
+  test("through the lifecycle's wallet-import step, and before the shutdown", async () => {
+    const order: string[] = []
+    const lifecycle = {
+      onBackground: jest.fn(async () => void order.push('background')),
+      onForeground: jest.fn(async () => undefined),
+      onWalletReplace: jest.fn(async () => void order.push('stop pickup')),
+    }
+    mockAgent.shutdown = jest.fn(async () => void order.push('shutdown'))
+    await upToConfirm(withLifecycle(lifecycle))
+    await pressImportInConfirm()
+    expect(order).toEqual(['stop pickup', 'shutdown'])
+    expect(lifecycle.onWalletReplace).toHaveBeenCalledWith(mockAgent)
+  })
+
+  test('CONTROL: a lifecycle with no wallet-import step is stopped as for the background', async () => {
+    const order: string[] = []
+    const lifecycle = {
+      onBackground: jest.fn(async () => void order.push('background')),
+      onForeground: jest.fn(async () => undefined),
+    }
+    mockAgent.shutdown = jest.fn(async () => void order.push('shutdown'))
+    await upToConfirm(withLifecycle(lifecycle))
+    await pressImportInConfirm()
+    expect(order).toEqual(['background', 'shutdown'])
   })
 })

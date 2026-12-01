@@ -563,6 +563,93 @@ describe('an agent that does not shut down', () => {
   })
 })
 
+// The app's own pickup timers are not the agent's: its shutdown does not stop them, and a shutdown that runs out of
+// time stops nothing. So the import stops pickup first (host.stopPickup), before the agent is shut down.
+describe('message pickup is stopped before the store is replaced', () => {
+  /** A pickup that reads the store on every tick while it runs; the test ticks it at the points that matter. */
+  const withPickup = (p: ReturnType<typeof phone>, stop?: () => Promise<void>) => {
+    const pickup = { running: true }
+    const host: WalletImportHost = {
+      ...p.host,
+      stopPickup:
+        stop ??
+        (async () => {
+          p.calls.push('stop pickup')
+          pickup.running = false
+        }),
+    }
+    const tick = async () => (pickup.running ? 'pickup read the store' : 'no pickup')
+    for (const point of ['before removal 1', 'while import 1 runs']) p.doAt.set(point, tick)
+    return { pickup, run: (password = 'the backup password') => importWalletBackup(host, { path: BACKUP, password }) }
+  }
+
+  it('it is stopped after the copy is made and before the agent is shut down; nothing reads the store while it is replaced', async () => {
+    const p = phone()
+    const { run } = withPickup(p)
+    expect(await run()).toEqual({ result: 'imported' })
+    expect(p.calls.slice(0, 3)).toEqual(['export', 'stop pickup', 'shutdown'])
+    expect(p.done).toEqual(['no pickup', 'no pickup'])
+  })
+
+  it('CONTROL: with no stop given, the same pickup reads the store while it is being replaced', async () => {
+    const p = phone()
+    for (const point of ['before removal 1', 'while import 1 runs'])
+      p.doAt.set(point, async () => 'pickup read the store')
+    expect(await p.run()).toEqual({ result: 'imported' })
+    expect(p.done).toEqual(['pickup read the store', 'pickup read the store'])
+  })
+
+  it('a failed import is the same: pickup is stopped first, and nothing reads the store while it is put back', async () => {
+    const p = phone()
+    const { run } = withPickup(p)
+    expect((await run('not the password')).result).toBe('failedAndPutBack')
+    expect(p.calls.slice(0, 3)).toEqual(['export', 'stop pickup', 'shutdown'])
+    expect(p.done).toEqual(['no pickup', 'no pickup'])
+    expect(wallet()).toBe(AS_IT_WAS)
+  })
+
+  it('a stop that fails does not stop the import, and the shutdown is still asked', async () => {
+    const p = phone()
+    const { run } = withPickup(p, async () => {
+      p.calls.push('stop pickup')
+      throw new Error('could not stop')
+    })
+    expect(await run()).toEqual({ result: 'imported' })
+    expect(p.calls.slice(0, 3)).toEqual(['export', 'stop pickup', 'shutdown'])
+  })
+
+  describe('with time running out', () => {
+    beforeEach(() => jest.useFakeTimers())
+    afterEach(() => jest.useRealTimers())
+
+    it('a shutdown that never ends: pickup was stopped before it, so nothing reads the store when the import goes on', async () => {
+      const p = phone('never ends')
+      const { run } = withPickup(p)
+      const running = run('not the password')
+      await jest.advanceTimersByTimeAsync(9_999)
+      expect(p.calls).toEqual(['export', 'stop pickup', 'shutdown'])
+      await jest.advanceTimersByTimeAsync(1)
+      expect((await running).result).toBe('failedAndPutBack')
+      expect(p.done).toEqual(['no pickup', 'no pickup'])
+    })
+
+    it('a stop that never ends is waited for as long as a shutdown, then the import goes on', async () => {
+      const p = phone()
+      const { run } = withPickup(p, () => {
+        p.calls.push('stop pickup')
+        return new Promise<void>(() => undefined)
+      })
+      const running = run()
+      await jest.advanceTimersByTimeAsync(9_999)
+      // CONTROL: one millisecond short of the wait, the agent has not been asked to shut down.
+      expect(p.calls).toEqual(['export', 'stop pickup'])
+      await jest.advanceTimersByTimeAsync(1)
+      expect(await running).toEqual({ result: 'imported' })
+      expect(p.calls.slice(0, 3)).toEqual(['export', 'stop pickup', 'shutdown'])
+    })
+  })
+})
+
 describe('the copy set aside', () => {
   it("is under the app's temporary files, in a folder of its own, and nowhere shared", async () => {
     const p = phone()

@@ -64,6 +64,11 @@ export interface WalletImportHost {
   randomBytes(length: number): Uint8Array
   /** Shut the agent down, so that nothing reads the wallet while its store is being replaced. */
   shutdown(): Promise<void>
+  /**
+   * Stop every message pickup the app runs, before the shutdown is asked. The app's own pickup timers are not the
+   * agent's, so its shutdown does not stop them, and a shutdown that runs out of time stops nothing at all.
+   */
+  stopPickup?(): Promise<void>
 }
 
 export type WalletImportOutcome =
@@ -244,8 +249,19 @@ async function importUnderWay(
     await removeCopies()
     return { result: 'notStarted', error }
   }
-  // From here the wallet's store is being replaced: nothing else may read it. The import goes on if the agent does
-  // not shut down in time, or fails to; every step below clears the place first.
+  // From here the wallet's store is being replaced: nothing else may read it. Pickup is stopped first, under the same
+  // limit, so a shutdown that does not finish in time still leaves no pickup reading or writing the store below.
+  let pickupWaited: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([
+    Promise.resolve()
+      .then(() => host.stopPickup?.())
+      .catch(() => undefined),
+    new Promise<void>((resolve) => {
+      pickupWaited = setTimeout(resolve, WALLET_IMPORT_SHUTDOWN_WAIT_MS)
+    }),
+  ])
+  clearTimeout(pickupWaited)
+  // The import goes on if the agent does not shut down in time, or fails to; every step below clears the place first.
   let waited: ReturnType<typeof setTimeout> | undefined
   await Promise.race([
     Promise.resolve()

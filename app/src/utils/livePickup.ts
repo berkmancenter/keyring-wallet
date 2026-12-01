@@ -33,6 +33,8 @@ import { Agent } from '@credo-ts/core'
 import { DidCommMediatorPickupStrategy } from '@credo-ts/didcomm'
 import { AppStateStatus } from 'react-native'
 
+import { stopEveryPickupBoost } from './pickupWindows'
+
 export const LIVE_CHECK_INTERVAL_MS = 60_000
 export const LIVE_CHECK_TIMEOUT_MS = 5_000
 
@@ -207,6 +209,12 @@ export const disarmLivePickup = (): void => current?.pickup.disarm()
 // Set when ActivityProvider handles a trip to the background; taken by the
 // app's own handler on the return (appRestartsPickupOnReturn).
 let activitySawBackground = false
+/** Set once a wallet import has stopped pickup in this run of the app (onWalletReplace). */
+let walletReplaced = false
+/** For tests: a run of the app in which no wallet import has begun. */
+export const forgetWalletReplacedForPickup = (): void => {
+  walletReplaced = false
+}
 
 /**
  * Whether the app's own foreground handler (useBCAgentSetup) restarts pickup
@@ -224,6 +232,8 @@ let activitySawBackground = false
  *   inactive→active flip (a Face ID sheet, Control Center) suspends nothing.
  */
 export const appRestartsPickupOnReturn = (from: AppStateStatus, to: AppStateStatus): boolean => {
+  // A wallet import has begun in this run of the app: nothing restarts pickup until the app is started again.
+  if (walletReplaced) return false
   if (from !== 'background' || (to !== 'active' && to !== 'inactive')) return false
   const owned = activitySawBackground
   activitySawBackground = false
@@ -247,5 +257,16 @@ export const appMessagePickupLifecycle = (
     if (isLivePickupEnabled()) await livePickupFor(agent, logger).pause()
     else await defaultMessagePickupLifecycle.onBackground(agent)
   },
-  onForeground: (agent) => restartOnReturn(agent),
+  onForeground: async (agent) => {
+    if (walletReplaced) return
+    await restartOnReturn(agent)
+  },
+  // A wallet import, before the agent is shut down: the 1 s windows first (the app's own timers, which the agent's
+  // shutdown does not stop), then live or polling pickup, and no return to the foreground restarts any of it.
+  onWalletReplace: async (agent) => {
+    walletReplaced = true
+    stopEveryPickupBoost()
+    if (isLivePickupEnabled()) await livePickupFor(agent, logger).pause()
+    else await defaultMessagePickupLifecycle.onWalletReplace?.(agent)
+  },
 })

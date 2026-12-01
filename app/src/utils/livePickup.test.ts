@@ -1,5 +1,7 @@
 import { DidCommMediatorPickupStrategy } from '@credo-ts/didcomm'
 
+import { createPickupBoost, PICKUP_ACTIVE_INTERVAL_MS } from './pickupBoost'
+import { forgetPickupBoostsStopped } from './pickupWindows'
 import {
   LIVE_CHECK_INTERVAL_MS,
   LIVE_CHECK_TIMEOUT_MS,
@@ -7,6 +9,7 @@ import {
   appRestartsPickupOnReturn,
   closeAgentSockets,
   createLivePickup,
+  forgetWalletReplacedForPickup,
   livePickupFor,
   setLivePickupEnabled,
   trackingWebSocketClass,
@@ -295,5 +298,64 @@ describe('livePickupFor', () => {
     await jest.advanceTimersByTimeAsync(LIVE_CHECK_INTERVAL_MS)
     expect(first.messagePickup.pickupMessages).not.toHaveBeenCalled()
     jest.useRealTimers()
+  })
+})
+
+// A wallet import stops pickup before the agent is shut down: the 1 s windows (the app's own timers), then live or
+// polling pickup; and for the rest of this run of the app no return to the foreground restarts any of it.
+describe('appMessagePickupLifecycle: a wallet import', () => {
+  const restartOnReturn = jest.fn(async () => undefined)
+  beforeEach(() => {
+    restartOnReturn.mockClear()
+    forgetWalletReplacedForPickup()
+    forgetPickupBoostsStopped()
+    jest.useFakeTimers()
+  })
+  afterEach(() => {
+    forgetWalletReplacedForPickup()
+    forgetPickupBoostsStopped()
+    setLivePickupEnabled(false)
+    jest.useRealTimers()
+  })
+
+  it.each([
+    ['polling', false],
+    ['live', true],
+  ])('%s: the running 1 s window stops at once, then pickup stops', async (_mode, live) => {
+    setLivePickupEnabled(live)
+    const { agent, calls } = makeAgent()
+    const pickupOnce = jest.fn(async () => undefined)
+    const window = createPickupBoost({ pickupOnce })
+    window.boost()
+    await jest.advanceTimersByTimeAsync(PICKUP_ACTIVE_INTERVAL_MS)
+    expect(pickupOnce).toHaveBeenCalledTimes(1)
+    await appMessagePickupLifecycle(logger, restartOnReturn).onWalletReplace?.(agent)
+    expect(calls).toEqual(['stop'])
+    await jest.advanceTimersByTimeAsync(PICKUP_ACTIVE_INTERVAL_MS * 5)
+    expect(pickupOnce).toHaveBeenCalledTimes(1)
+    // A new window asked for afterwards opens nothing.
+    window.boost()
+    await jest.advanceTimersByTimeAsync(PICKUP_ACTIVE_INTERVAL_MS * 5)
+    expect(pickupOnce).toHaveBeenCalledTimes(1)
+  })
+
+  it('no return to the foreground restarts pickup afterwards, by either handler', async () => {
+    const { agent } = makeAgent()
+    const lifecycle = appMessagePickupLifecycle(logger, restartOnReturn)
+    await lifecycle.onWalletReplace?.(agent)
+    await lifecycle.onForeground(agent)
+    expect(restartOnReturn).not.toHaveBeenCalled()
+    expect(appRestartsPickupOnReturn('background', 'active')).toBe(false)
+  })
+
+  it('CONTROL: without an import, a return restarts pickup and a window ticks', async () => {
+    const { agent } = makeAgent()
+    await appMessagePickupLifecycle(logger, restartOnReturn).onForeground(agent)
+    expect(restartOnReturn).toHaveBeenCalledTimes(1)
+    expect(appRestartsPickupOnReturn('background', 'active')).toBe(true)
+    const pickupOnce = jest.fn(async () => undefined)
+    createPickupBoost({ pickupOnce }).boost()
+    await jest.advanceTimersByTimeAsync(PICKUP_ACTIVE_INTERVAL_MS)
+    expect(pickupOnce).toHaveBeenCalledTimes(1)
   })
 })

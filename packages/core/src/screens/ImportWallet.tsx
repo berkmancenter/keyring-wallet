@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Alert,
+  AppState,
   BackHandler,
   Keyboard,
   Platform,
@@ -44,10 +45,24 @@ const exitApp = () => {
   }
 }
 
+/**
+ * Shows an alert now if the app is in front, or as soon as it comes back if it is in the background: on Android an
+ * alert raised while the app is in the background is dropped, so an import that ends while the person is away would
+ * tell them nothing. Only 'background' waits: iOS is 'inactive' while its own prompts are up, and an alert shows then.
+ */
+export function whenAppInFront(show: () => void): void {
+  if (AppState.currentState !== 'background') return show()
+  const sub = AppState.addEventListener('change', (state) => {
+    if (state !== 'active') return
+    sub.remove()
+    show()
+  })
+}
+
 const ImportWallet: React.FC<ImportWalletProps> = () => {
   const { t } = useTranslation()
   const { agent } = useAgent()
-  const [logger] = useServices([TOKENS.UTIL_LOGGER])
+  const [logger, pickupLifecycle] = useServices([TOKENS.UTIL_LOGGER, TOKENS.UTIL_MESSAGE_PICKUP])
   const { ColorPalette, TextTheme, Inputs, Assets, Spacing } = useTheme()
   const [password, setPassword] = useState('')
   const [selectedFile, setSelectedFile] = useState<string>('')
@@ -325,11 +340,13 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
           ],
           { cancelable: false }
         )
-      show()
+      whenAppInFront(show)
     }
     // The wallet is not in place: only its copy is, and its key lives in this run of the app. So no restart is asked
     // here; the one thing offered is to try putting it back again, and the alert comes back for as long as that fails.
     const untilPutBack = (error: unknown, putBackError: unknown) =>
+      whenAppInFront(() => untilPutBackNow(error, putBackError))
+    const untilPutBackNow = (error: unknown, putBackError: unknown) =>
       Alert.alert(
         String(t('Error.Problem')),
         `${wordsFor(error)}\n\n${wordsFor(putBackError)}`,
@@ -358,6 +375,10 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
           store: agent.modules.askar,
           randomBytes: (length) => agent.kms.randomBytes({ length }),
           shutdown: () => agent.shutdown(),
+          stopPickup: () =>
+            pickupLifecycle.onWalletReplace
+              ? pickupLifecycle.onWalletReplace(agent)
+              : pickupLifecycle.onBackground(agent),
         },
         { path: selectedFile, password }
       )
@@ -376,7 +397,7 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
         case 'notStarted':
           // Nothing was touched and the wallet is still open: no restart.
           agent.config.logger.warn(`ImportWallet: not started: ${(outcome.error as Error)?.name}`)
-          Alert.alert(String(t('Error.Problem')), wordsFor(outcome.error))
+          whenAppInFront(() => Alert.alert(String(t('Error.Problem')), wordsFor(outcome.error)))
           break
         case 'failedAndPutBack':
           agent.config.logger.warn(`ImportWallet: failed, the wallet is as it was: ${(outcome.error as Error)?.name}`)
