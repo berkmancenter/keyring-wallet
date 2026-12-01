@@ -56,6 +56,8 @@ export function readAnswer({ status, retryAfter, body }) {
   return {
     ok: false,
     status,
+    // Kept, so a reader can tell a Trust Task error document from any other answer that carries a `code`.
+    type: typeof document.type === "string" ? document.type : undefined,
     code: typeof payload.code === "string" ? payload.code : typeof document.code === "string" ? document.code : undefined,
     message: typeof payload.message === "string" ? payload.message : typeof body === "string" ? body.slice(0, 300) : undefined,
     retryAfter,
@@ -93,7 +95,7 @@ export async function trySignIn(args) {
   try {
     return { ok: true, session: await signIn(args) };
   } catch (error) {
-    return { ok: false, status: error.answer?.status, code: error.answer?.code, error: String(error.message) };
+    return { ok: false, status: error.answer?.status, type: error.answer?.type, code: error.answer?.code, error: String(error.message) };
   }
 }
 
