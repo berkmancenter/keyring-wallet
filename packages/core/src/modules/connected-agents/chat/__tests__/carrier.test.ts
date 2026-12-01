@@ -48,11 +48,14 @@ const mediatorEndpoints: VtiMediatorEndpoints = {
   kid: `${MEDIATOR}#key-2`,
 }
 
-const grantedAnswer = (): DidCommV2PlaintextMessage => ({
+/** The self-grant's answer, with the rights it shows on: both, unless a test says otherwise. */
+const grantedAnswer = (
+  acl: Record<string, boolean> = { sendForwarded: true, receiveForwarded: true }
+): DidCommV2PlaintextMessage => ({
   id: 'answer-1',
   type: 'https://trusttasks.org/binding/didcomm/0.1/envelope',
   from: MEDIATOR,
-  body: { type: `${MEDIATOR_ACCOUNT_UPDATE}#response`, payload: { account: { acl: { sendForwarded: true } } } },
+  body: { type: `${MEDIATOR_ACCOUNT_UPDATE}#response`, payload: { account: { acl } } },
 })
 
 /** A mediator session the test drives: every call is logged in order. */
@@ -173,7 +176,7 @@ describe('sending (§3.5)', () => {
       type: MEDIATOR_ACCOUNT_UPDATE,
       issuer: chatDid,
       recipient: MEDIATOR,
-      payload: { did: mailboxAccountKey(chatDid), acl: { sendForwarded: true } },
+      payload: { did: mailboxAccountKey(chatDid), acl: { sendForwarded: true, receiveForwarded: true } },
       proof: { type: 'DataIntegrityProof' },
     })
   })
@@ -215,6 +218,67 @@ describe('sending (§3.5)', () => {
     expect(await carrier.send(record, text('x'))).toMatchObject({ result: 'unreachable', reason: 'signIn' })
     expect(fake.session.stop).toHaveBeenCalled()
     expect(await carrier.send(record, text('y'))).toMatchObject({ result: 'sent' })
+  })
+})
+
+describe('the self-grant asks to send AND to receive forwarded messages (run 2 on 283)', () => {
+  // The agent's replies reach chatDid only if its account takes forwards (RECEIVE_FORWARDED); a mediator whose
+  // default lacks it refuses them 403 e.p.delivery.refused while Keyring's own sends go through.
+  const acl = (document: Record<string, unknown>) => (document.payload as { acl: Record<string, unknown> }).acl
+
+  it('asks for both rights; an answer showing both on is granted, and the send goes', async () => {
+    const { carrier, store, fake } = setup()
+    const record = await connected(store)
+    expect(await carrier.send(record, text('x'))).toMatchObject({ result: 'sent' })
+    expect(acl(fake.asked[0])).toEqual({ sendForwarded: true, receiveForwarded: true })
+    expect(fake.sent).toHaveLength(1)
+  })
+
+  it("CONTROL: the request is not today's single-bit one", async () => {
+    const { carrier, store, fake } = setup()
+    const record = await connected(store)
+    await carrier.send(record, text('x'))
+    expect(acl(fake.asked[0])).not.toEqual({ sendForwarded: true })
+    expect(acl(fake.asked[0]).receiveForwarded).toBe(true)
+  })
+
+  it('an answer showing only the send right on is not granted: closedMediator, nothing sent, asked again next send', async () => {
+    const { carrier, store, fake } = setup()
+    const record = await connected(store)
+    fake.session.ask.mockResolvedValueOnce(grantedAnswer({ sendForwarded: true }))
+    const result = await carrier.send(record, text('x'))
+    expect(result).toMatchObject({ result: 'closedMediator', refused: 'selfGrant' })
+    // The line kept with the message: the closed-mediator one, as for any self-grant not confirmed.
+    expect(sendOutcomeName(result)).toMatch(/^closedMediator\/selfGrant/)
+    expect(sendOfferedAgain(result)).toBe(false)
+    expect(fake.sent).toHaveLength(0)
+    // Not latched: the next send asks again, and a full answer lets it go.
+    expect(await carrier.send(record, text('y'))).toMatchObject({ result: 'sent' })
+    expect(fake.session.ask).toHaveBeenCalledTimes(2)
+  })
+
+  it('an answer showing only the receive right on is not granted either', async () => {
+    const { carrier, store, fake } = setup()
+    const record = await connected(store)
+    fake.session.ask.mockResolvedValueOnce(grantedAnswer({ receiveForwarded: true }))
+    expect(await carrier.send(record, text('x'))).toMatchObject({ result: 'closedMediator', refused: 'selfGrant' })
+    expect(fake.sent).toHaveLength(0)
+  })
+
+  it('a mediator that does not let the account manage either right (not_self_manageable) keeps the closed-mediator line', async () => {
+    const { carrier, store, fake } = setup()
+    const record = await connected(store)
+    fake.session.ask.mockRejectedValueOnce(
+      new Error('[TrustTasks:VtiMediator] mediator refused: authorization.acl.not_self_manageable (thread x)')
+    )
+    const result = await carrier.send(record, text('x'))
+    expect(result).toEqual({
+      result: 'closedMediator',
+      refused: 'selfGrant',
+      code: 'authorization.acl.not_self_manageable',
+    })
+    expect(sendOutcomeName(result)).toBe('closedMediator/selfGrant/authorization.acl.not_self_manageable')
+    expect(fake.sent).toHaveLength(0)
   })
 })
 
