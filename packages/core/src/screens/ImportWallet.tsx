@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Alert,
@@ -18,6 +18,7 @@ import RNFS from 'react-native-fs'
 
 import { useAgent } from '@bifold/react-hooks'
 import { TOKENS, useServices } from '../container-api'
+import { useAnimatedComponents } from '../contexts/animated-components'
 import { useTheme } from '../contexts/theme'
 import { testIdWithKey } from '../utils/testable'
 import { importWalletBackup, retryWalletPutBack, walletWaitsToBePutBack } from '../utils/walletImport'
@@ -45,6 +46,16 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
   const [password, setPassword] = useState('')
   const [selectedFile, setSelectedFile] = useState<string>('')
   const [isImporting, setIsImporting] = useState(false)
+  const { ButtonLoading } = useAnimatedComponents()
+  // One confirmation and one import at a time: a second press of Import while the first is being asked about, or is
+  // running, does nothing. (State would be read a render late; a ref is read at the press.)
+  const busy = useRef({ asking: false, importing: false })
+  // While an import runs, Android's back button does not leave the screen.
+  useEffect(() => {
+    if (!isImporting) return
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => true)
+    return () => sub.remove()
+  }, [isImporting])
   // IN-537: if the picker hasn't settled in IMPORT_PICKER_SLOW_MS, say what to do
   // instead of staying silent (see importPickerWatch.ts).
   const [pickerSlow, setPickerSlow] = useState(false)
@@ -201,17 +212,40 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
   }
 
   const confirmImport = async () => {
-    Alert.alert(String(t('Settings.ImportWalletConfirmTitle')), String(t('Settings.ImportWalletConfirmMessage')), [
-      { text: String(t('Global.Cancel')), style: 'cancel' },
-      {
-        text: String(t('Settings.ImportWalletConfirm')),
-        style: 'destructive',
-        onPress: () => performImport(),
-      },
-    ])
+    if (busy.current.asking || busy.current.importing) return
+    busy.current.asking = true
+    const answered = () => {
+      busy.current.asking = false
+    }
+    Alert.alert(
+      String(t('Settings.ImportWalletConfirmTitle')),
+      String(t('Settings.ImportWalletConfirmMessage')),
+      [
+        { text: String(t('Global.Cancel')), style: 'cancel', onPress: answered },
+        {
+          text: String(t('Settings.ImportWalletConfirm')),
+          style: 'destructive',
+          onPress: () => {
+            answered()
+            return performImport()
+          },
+        },
+      ],
+      { onDismiss: answered }
+    )
   }
 
   const performImport = async () => {
+    if (busy.current.importing) return
+    busy.current.importing = true
+    try {
+      await runImport()
+    } finally {
+      busy.current.importing = false
+    }
+  }
+
+  const runImport = async () => {
     if (!password || password.length === 0) {
       Alert.alert(String(t('Error.Problem')), String(t('Settings.ImportWalletPasswordPlaceholder')))
       return
@@ -315,6 +349,9 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
               : String(t('Settings.ImportWalletImportedAndroid'))
           )
           break
+        case 'alreadyUnderWay':
+          // Another import is running in this run of the app; its own alert says what it came to.
+          break
         case 'notStarted':
           // Nothing was touched and the wallet is still open: no restart.
           agent.config.logger.warn(`ImportWallet: not started: ${(outcome.error as Error)?.name}`)
@@ -409,7 +446,9 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
               testID={testIdWithKey('ImportButton')}
               onPress={confirmImport}
               disabled={isButtonDisabled}
-            />
+            >
+              {isImporting && <ButtonLoading />}
+            </Button>
           </View>
 
           <View style={[styles.infoCard, { marginBottom: Spacing.xl }]}>

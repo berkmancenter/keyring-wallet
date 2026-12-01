@@ -14,7 +14,7 @@
 import '../helpers/realAskar'
 
 import { AskarModule } from '@credo-ts/askar'
-import { Agent, BaseLogger, LogLevel } from '@credo-ts/core'
+import { Agent, BaseLogger, LogLevel, TypedArrayEncoder } from '@credo-ts/core'
 import { agentDependencies } from '@credo-ts/node'
 import { askarNodeJS as askar } from '@openwallet-foundation/askar-nodejs'
 import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'fs'
@@ -26,6 +26,7 @@ import {
   WALLET_IMPORT_COPY_FOLDER,
   forgetWalletWaitingToBePutBack,
   importWalletBackup,
+  removeWalletImportCopies,
   retryWalletPutBack,
   walletWaitsToBePutBack,
   type WalletImportHost,
@@ -58,9 +59,12 @@ const copiesOnDisk = () =>
 jest.setTimeout(30_000)
 
 const storeDir = mkdtempSync(join(tmpdir(), 'wallet-import-stores-'))
-// The wallet's own store is opened under a raw key, as nothing here is about how its key is derived; the copy and
-// the backup are written and opened under passphrases, as in the app.
+// The wallet's own store is opened under a raw key in every test but one, since deriving a key from a passphrase at
+// each open is most of this suite's time and, with several native threads, enough to slow the suites that run
+// beside it. One test opens it the way the app does (a passphrase, the store's default derivation). The backup is
+// under a passphrase, as the app's export writes it; the copy is under a raw key, as the import writes it.
 const WALLET_KEY = askar.storeGenerateRawKey({})
+const WALLET_PASSPHRASE = 'a key as the app derives one from the PIN'
 const BACKUP_PASSWORD = 'the backup password'
 const AS_IT_WAS = 'the wallet as it was'
 const IN_THE_BACKUP = 'the wallet in the backup'
@@ -90,14 +94,20 @@ let made = 0
 const everyKey: string[] = []
 const everyLine: string[] = []
 
-const agentOver = (path: string, id: string, logger?: Capture) =>
+type OpenedAs = 'a raw key' | 'the app opens it'
+
+const agentOver = (path: string, id: string, logger?: Capture, openedAs: OpenedAs = 'a raw key') =>
   new Agent({
     config: logger ? { logger } : {},
     dependencies: agentDependencies,
     modules: {
       askar: new AskarModule({
         askar,
-        store: { id, key: WALLET_KEY, keyDerivationMethod: 'raw', database: { type: 'sqlite', config: { path } } },
+        store:
+          openedAs === 'a raw key'
+            ? { id, key: WALLET_KEY, keyDerivationMethod: 'raw', database: { type: 'sqlite', config: { path } } }
+            : // As `utils/agent.ts` configures it: an id and a key, the derivation left to the store's default.
+              { id, key: WALLET_PASSPHRASE, database: { type: 'sqlite', config: { path } } },
       }),
     },
   })
@@ -143,11 +153,11 @@ afterAll(() => {
 type Shutdown = 'works' | 'fails'
 
 /** A phone with an open wallet, and an agent that reads its store at the points named. */
-async function phone(shutdown: Shutdown = 'works') {
+async function phone(shutdown: Shutdown = 'works', openedAs: OpenedAs = 'a raw key') {
   const n = ++made
   const path = join(storeDir, `wallet-${n}`, 'wallet.db')
   const logger = new Capture()
-  const agent = await start(agentOver(path, `wallet-${n}`, logger))
+  const agent = await start(agentOver(path, `wallet-${n}`, logger, openedAs))
   await agent.genericRecords.save({ content: { wallet: AS_IT_WAS }, tags: { type: MARK } })
 
   const readAt = new Set<string>()
@@ -190,8 +200,9 @@ async function phone(shutdown: Shutdown = 'works') {
     store,
     randomBytes: (length) => {
       const bytes = agent.kms.randomBytes({ length })
-      keys.push(Buffer.from(bytes).toString('base64'))
-      everyKey.push(keys[keys.length - 1])
+      // As the import uses it, and in the other usual spelling of the same bytes.
+      keys.push(TypedArrayEncoder.toBase58(bytes))
+      everyKey.push(keys[keys.length - 1], Buffer.from(bytes).toString('base64'))
       return bytes
     },
     shutdown: async () => {
@@ -205,7 +216,7 @@ async function phone(shutdown: Shutdown = 'works') {
     await stop(agent)
     everyLine.push(...logger.lines)
     if (!existsSync(path)) return 'no store'
-    const fresh = await start(agentOver(path, `wallet-${n}`))
+    const fresh = await start(agentOver(path, `wallet-${n}`, undefined, openedAs))
     try {
       return await whichWallet(fresh)
     } finally {
@@ -245,6 +256,56 @@ describe('with no read in the way', () => {
     await p.run('not the password')
     expect(p.agent.isInitialized).toBe(false)
     expect(p.agent.modules.askar.isStoreOpen).toBe(false)
+  })
+})
+
+describe("the wallet's own store opened as the app opens it (a passphrase, the store's default derivation)", () => {
+  it('a wrong backup password: the wallet is put back under that derivation, and opens at the next start', async () => {
+    const p = await phone('works', 'the app opens it')
+    expect((await p.run('not the password')).result).toBe('failedAndPutBack')
+    expect(await p.atTheNextStart()).toBe(AS_IT_WAS)
+    expect(copiesOnDisk()).toEqual([])
+  })
+})
+
+describe('while an import is under way, its copy is in use', () => {
+  const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+  it.each([0, 5, 60])(
+    'a second import starts %i ms after the first: it does nothing, and the wallet is as it was',
+    async (ms) => {
+      const p = await phone()
+      const first = p.run('not the password')
+      await later(ms)
+      const second = await p.run('not the password')
+      const outcome = await first
+      // The second did nothing if the first was still under way; a first that had already ended let it run in full.
+      expect(['alreadyUnderWay', 'notStarted', 'failedAndPutBack']).toContain(second.result)
+      if (ms === 0) expect(second.result).toBe('alreadyUnderWay')
+      expect(outcome.result).toBe('failedAndPutBack')
+      expect(await p.atTheNextStart()).toBe(AS_IT_WAS)
+      expect(copiesOnDisk()).toEqual([])
+    }
+  )
+
+  it('what removes copies at the start of the app is called again and again while an import runs: the wallet is as it was', async () => {
+    const p = await phone()
+    let running = true
+    const calls = { made: 0 }
+    const removing = (async () => {
+      while (running) {
+        await removeWalletImportCopies()
+        calls.made += 1
+        await later(3)
+      }
+    })()
+    const outcome = await p.run('not the password')
+    running = false
+    await removing
+    // CONTROL: it was called while the import ran.
+    expect(calls.made).toBeGreaterThan(2)
+    expect(outcome.result).toBe('failedAndPutBack')
+    expect(await p.atTheNextStart()).toBe(AS_IT_WAS)
   })
 })
 
@@ -353,11 +414,11 @@ describe("the copy's key", () => {
     const p = await phone()
     await p.run('not the password')
     expect(p.keys).toHaveLength(1)
-    expect(Buffer.from(p.keys[0], 'base64')).toHaveLength(32)
+    expect(TypedArrayEncoder.fromBase58(p.keys[0])).toHaveLength(32)
     // This import's lines, and those of every import the tests above made: each of their paths is looked at too.
     const lines = [...everyLine, ...p.logger.lines]
-    const keys = [...new Set([...everyKey, ...p.keys])]
-    expect(keys).toHaveLength(new Set(everyKey).size)
+    const keys = [...new Set(everyKey)]
+    // No key was made twice.
     expect(keys).toHaveLength(everyKey.length)
     // CONTROL: the framework did log on these paths, the failed import among them.
     expect(lines.some((line) => line.includes('Error importing store'))).toBe(true)
@@ -366,6 +427,7 @@ describe("the copy's key", () => {
       expect(line).not.toContain('not the password')
       expect(line).not.toContain(BACKUP_PASSWORD)
       expect(line).not.toContain(WALLET_KEY)
+      expect(line).not.toContain(WALLET_PASSPHRASE)
     }
   })
 })

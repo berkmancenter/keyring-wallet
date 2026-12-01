@@ -16,13 +16,18 @@ import RNFS from 'react-native-fs'
  *
  * **The copy.** One file in a folder of its own under the app's temporary files (`RNFS.TemporaryDirectoryPath`:
  * `NSTemporaryDirectory()` on iOS, the app's cache directory on Android). Both are private to the app; nothing is
- * written to Documents, Downloads or any shared place. It is encrypted under a key made here for this one import
- * (32 random bytes), which is held in memory only: it is not stored and not logged, so a copy that outlives the app
- * is unreadable. The copy is removed when the import ends with the wallet in place (imported, or put back), and at
- * the next start of the app if the app did not live to do that ({@link removeWalletImportCopies}).
+ * written to Documents, Downloads or any shared place. It is encrypted under a key made here for this one import:
+ * 32 random bytes, used as the store's key as they are (a passphrase would be put through a key derivation, which
+ * adds nothing to a random key and costs time on each write and read of the copy). The key is held in memory only:
+ * it is not stored and not logged, so a copy that outlives the app is unreadable. The copy is removed when the
+ * import ends with the wallet in place (imported, or put back), and at the next start of the app if the app did not
+ * live to do that ({@link removeWalletImportCopies}).
  *
- * **It is never removed while the wallet is not put back.** Then it is the only copy of the wallet. It and its key
- * are kept for as long as the app runs, and {@link retryWalletPutBack} tries again.
+ * **It is never removed while an import is under way, nor while the wallet is not put back.** From before the copy
+ * is made until the import has returned, and after that for as long as a wallet waits to be put back, it may be the
+ * only copy of the wallet: nothing that removes copies touches it, and a second import does not start. While a
+ * wallet waits, the copy and its key are kept for as long as the app runs, and {@link retryWalletPutBack} tries
+ * again.
  *
  * **Not covered:** the app being stopped between removing the current store and the end of the import or of putting
  * it back. There is then no store, and the copy cannot be read.
@@ -36,7 +41,13 @@ export const WALLET_IMPORT_SHUTDOWN_WAIT_MS = 10_000
 
 const copyFolder = () => `${RNFS.TemporaryDirectoryPath}/${WALLET_IMPORT_COPY_FOLDER}`
 
-type StoreFile = { id: string; key: string; database: { type: 'sqlite'; config: { path: string } } }
+type StoreFile = {
+  id: string
+  key: string
+  /** `raw`: the key is used as it is. Absent: it is a passphrase, put through the store's key derivation. */
+  keyDerivationMethod?: 'raw'
+  database: { type: 'sqlite'; config: { path: string } }
+}
 
 /** The framework's store calls an import uses (`agent.modules.askar`). */
 export interface WalletStorePort {
@@ -58,6 +69,8 @@ export interface WalletImportHost {
 export type WalletImportOutcome =
   /** The backup is the wallet now. */
   | { result: 'imported' }
+  /** Another import is under way in this run of the app: this one did nothing at all. */
+  | { result: 'alreadyUnderWay' }
   /** The current store could not be set aside, so nothing was touched: the wallet is open, as it was. */
   | { result: 'notStarted'; error: unknown }
   /** The import failed and the wallet is as it was. Its store is closed: the app has to be started again. */
@@ -75,13 +88,28 @@ let notPutBack: { store: WalletStorePort; copy: StoreFile; error: unknown } | un
 export const walletWaitsToBePutBack = (): boolean => notPutBack !== undefined
 
 /**
- * Remove any copy an import set aside. Not while a wallet waits to be put back from it. A failure to look or to
- * remove is not an error.
+ * An import, or a try of putting the wallet back, is under way in this run of the app: set before the copy is made
+ * and until the step has returned. While it is set the copy is in use.
  */
-export async function removeWalletImportCopies(): Promise<void> {
-  if (notPutBack) return
+let underWay = false
+
+/** Whether an import or a try of putting the wallet back is under way. */
+export const walletImportUnderWay = (): boolean => underWay
+
+/** Remove the folder the copies are kept in. A failure to look or to remove is not an error. */
+async function removeCopies(): Promise<void> {
   const folder = copyFolder()
   if (await RNFS.exists(folder).catch(() => false)) await RNFS.unlink(folder).catch(() => undefined)
+}
+
+/**
+ * Remove any copy an import set aside, for a caller outside an import (the start of the app). Not while an import
+ * is under way, and not while a wallet waits to be put back: the copy is then in use, and may be the only copy of
+ * the wallet.
+ */
+export async function removeWalletImportCopies(): Promise<void> {
+  if (underWay || notPutBack) return
+  await removeCopies()
 }
 
 /**
@@ -111,28 +139,60 @@ async function putBack(store: WalletStorePort, copy: StoreFile): Promise<{ ok: t
  * Try again to put back a wallet an import in this run of the app could not put back. `putBack` when it is in place
  * again (its store closed: the app has to be started again); nothing to do when none is waiting.
  */
-export async function retryWalletPutBack(): Promise<
+export async function retryWalletPutBack(): Promise<WalletPutBackOutcome> {
+  if (!notPutBack) return { result: 'nothingWaits' }
+  // One try at a time: a second ask while one runs is answered by the one that runs.
+  if (!retrying) retrying = putBackWaiting().finally(() => (retrying = undefined))
+  return retrying
+}
+
+export type WalletPutBackOutcome =
   | { result: 'putBack'; error: unknown }
   | { result: 'failedAndNotPutBack'; error: unknown; putBackError: unknown }
   | { result: 'nothingWaits' }
-> {
+
+let retrying: Promise<WalletPutBackOutcome> | undefined
+
+async function putBackWaiting(): Promise<WalletPutBackOutcome> {
   const waiting = notPutBack
   if (!waiting) return { result: 'nothingWaits' }
-  const back = await putBack(waiting.store, waiting.copy)
-  if (!back.ok) return { result: 'failedAndNotPutBack', error: waiting.error, putBackError: back.error }
-  notPutBack = undefined
-  await removeWalletImportCopies()
-  return { result: 'putBack', error: waiting.error }
+  const wasUnderWay = underWay
+  underWay = true
+  try {
+    const back = await putBack(waiting.store, waiting.copy)
+    if (!back.ok) return { result: 'failedAndNotPutBack', error: waiting.error, putBackError: back.error }
+    notPutBack = undefined
+    await removeCopies()
+    return { result: 'putBack', error: waiting.error }
+  } finally {
+    underWay = wasUnderWay
+  }
 }
 
 /**
  * Import `backup` in place of the open wallet store, putting the current store back if the import fails. With a
- * wallet still waiting to be put back from an earlier try, that is done first, and nothing is imported.
+ * wallet still waiting to be put back from an earlier try, that is done first, and nothing is imported. With another
+ * import under way, nothing is done at all.
  */
 export async function importWalletBackup(
   host: WalletImportHost,
   backup: { path: string; password: string },
   now: () => number = Date.now
+): Promise<WalletImportOutcome> {
+  if (underWay) return { result: 'alreadyUnderWay' }
+  // Set before anything is read or written, and until this has returned: the copy is not removed meanwhile.
+  underWay = true
+  try {
+    return await importUnderWay(host, backup, now)
+  } finally {
+    underWay = false
+  }
+}
+
+async function importUnderWay(
+  host: WalletImportHost,
+  backup: { path: string; password: string },
+  now: () => number
 ): Promise<WalletImportOutcome> {
   if (notPutBack) {
     const again = await retryWalletPutBack()
@@ -144,18 +204,19 @@ export async function importWalletBackup(
   let copy: StoreFile
   // Nothing is closed or removed before the copy exists.
   try {
-    await removeWalletImportCopies()
+    await removeCopies()
     if (!store.isStoreOpen) throw new Error('The wallet is not open')
     copy = {
       id: `current-${stamp}`,
-      // For this import only: made here, kept in memory, written nowhere.
-      key: TypedArrayEncoder.toBase64(host.randomBytes(32)),
+      // For this import only: made here, kept in memory, written nowhere. 32 random bytes, used as the key itself.
+      key: TypedArrayEncoder.toBase58(host.randomBytes(32)),
+      keyDerivationMethod: 'raw',
       database: { type: 'sqlite', config: { path: `${copyFolder()}/current-${stamp}.db` } },
     }
     await RNFS.mkdir(copyFolder())
     await store.exportStore({ exportToStore: copy })
   } catch (error) {
-    await removeWalletImportCopies()
+    await removeCopies()
     return { result: 'notStarted', error }
   }
   // From here the wallet's store is being replaced: nothing else may read it. The import goes on if the agent does
@@ -180,14 +241,14 @@ export async function importWalletBackup(
         database: { type: 'sqlite', config: { path: backup.path } },
       },
     })
-    await removeWalletImportCopies()
+    await removeCopies()
     return { result: 'imported' }
   } catch (error) {
     failure = error
   }
   const back = await putBack(store, copy)
   if (back.ok) {
-    await removeWalletImportCopies()
+    await removeCopies()
     return { result: 'failedAndPutBack', error: failure }
   }
   // The copy is the only copy of the wallet now: it is kept, with its key, for as long as the app runs.
@@ -198,4 +259,6 @@ export async function importWalletBackup(
 /** For tests: forget a wallet waiting to be put back, as a new run of the app does. */
 export const forgetWalletWaitingToBePutBack = (): void => {
   notPutBack = undefined
+  underWay = false
+  retrying = undefined
 }

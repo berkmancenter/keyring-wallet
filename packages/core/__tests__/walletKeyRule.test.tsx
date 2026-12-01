@@ -215,8 +215,12 @@ async function onboarded(acceptBiometrics: boolean) {
   return app
 }
 
-/** A phone whose wallet is made, with the key item as given and nothing in memory. */
-async function phoneWith(keyItemIs: 'withoutBiometrics' | 'behindBiometrics' | 'absent', biometricUnlock: boolean) {
+/**
+ * A phone whose wallet is made, as a start of the app finds it: nothing in memory, and the key item as given.
+ * `notYetRemoved` is the item between the wallet being made and the rule being applied: the app was closed before
+ * the stack reported no step left, or the removal failed.
+ */
+async function phoneWith(keyItemIs: 'notYetRemoved' | 'behindBiometrics' | 'absent', biometricUnlock: boolean) {
   const app = await onboarded(false)
   const secret = app.auth().walletSecret as { key: string }
   app.close()
@@ -360,8 +364,8 @@ describe('the app is closed during onboarding, at each step', () => {
 })
 
 describe('a phone whose wallet is made', () => {
-  it('Biometric Unlock off: once the wallet has opened the keychain holds no key, and the PIN opens the wallet', async () => {
-    await phoneWith('withoutBiometrics', false)
+  it('Biometric Unlock off, the app closed before the rule was applied: at the next start it is, and the PIN opens the wallet', async () => {
+    await phoneWith('notYetRemoved', false)
     const app = launch()
     expect(await app.enterPin()).toBe(true)
     expect(keyOps('get')).toEqual([])
@@ -419,7 +423,7 @@ describe('a phone whose wallet is made', () => {
   })
 
   it('nothing is removed before the person is authenticated: the stack also speaks when it mounts; CONTROL: after, it is', async () => {
-    await phoneWith('withoutBiometrics', false)
+    await phoneWith('notYetRemoved', false)
     const app = launch()
     // The stack has mounted and read no steps yet: it says "no step left", and the PIN has not been entered.
     await app.noStepLeft()
@@ -432,7 +436,7 @@ describe('a phone whose wallet is made', () => {
   })
 
   it('nothing is removed by an event that does not say the wallet is open; CONTROL: by one that does, it is', async () => {
-    await phoneWith('withoutBiometrics', false)
+    await phoneWith('notYetRemoved', false)
     const app = launch()
     expect(await app.enterPin()).toBe(true)
     // Authenticated, and the agent has not opened the wallet yet: the stack mounting in that state says this.
@@ -448,7 +452,7 @@ describe('a phone whose wallet is made', () => {
 
   it('a wrong PIN never asks the keychain for the key, with Biometric Unlock on or off', async () => {
     for (const on of [true, false]) {
-      await phoneWith(on ? 'behindBiometrics' : 'withoutBiometrics', on)
+      await phoneWith(on ? 'behindBiometrics' : 'notYetRemoved', on)
       const app = launch()
       expect(await app.enterPin('246802')).toBe(false)
       expect(keyOps('get')).toEqual([])
@@ -459,7 +463,7 @@ describe('a phone whose wallet is made', () => {
   })
 
   it('a wallet store that cannot be read is a problem to show, not a wrong PIN, and the keychain is not asked', async () => {
-    await phoneWith('withoutBiometrics', false)
+    await phoneWith('notYetRemoved', false)
     ;(mockPhone.wallet as { unreadable?: boolean }).unreadable = true
     const app = launch()
     expect(await app.pin()).toBe('unavailable')
@@ -471,7 +475,7 @@ describe('a phone whose wallet is made', () => {
   it.each(['read the salt', 'hash', 'migrate', 'close'] as const)(
     'the check cannot be made (%s fails): a problem to show for a right PIN and a wrong one; CONTROL: then right and wrong',
     async (what) => {
-      await phoneWith('withoutBiometrics', false)
+      await phoneWith('notYetRemoved', false)
       if (what === 'migrate') mockPhone.state.migration.didMigrateToAskar = false
       const app = launch()
       mockPhone.failing.add(what)
@@ -486,7 +490,7 @@ describe('a phone whose wallet is made', () => {
   )
 
   it('no salt on this phone: a problem to show, not a wrong PIN', async () => {
-    await phoneWith('withoutBiometrics', false)
+    await phoneWith('notYetRemoved', false)
     mockPhone.keychain.delete(SALT)
     const app = launch()
     expect(await app.pin()).toBe('unavailable')
@@ -593,7 +597,7 @@ describe('changing the PIN', () => {
   })
 
   it('the removal fails after the salt is saved: the PIN has still changed, in memory and at the next start', async () => {
-    await phoneWith('withoutBiometrics', false)
+    await phoneWith('notYetRemoved', false)
     const app = launch()
     expect(await app.enterPin()).toBe(true)
     mockPhone.failNextReset = true
@@ -619,8 +623,8 @@ describe('changing the PIN', () => {
     expect(keyItem()).toMatchObject({ behindBiometrics: true })
   })
 
-  it('Biometric Unlock off, with a key item there: the change leaves none', async () => {
-    await phoneWith('withoutBiometrics', false)
+  it('Biometric Unlock off, and the rule not applied yet: a PIN change leaves no key in the keychain', async () => {
+    await phoneWith('notYetRemoved', false)
     const app = launch()
     expect(await app.enterPin()).toBe(true)
     expect(await change(app, false)).toBe(true)

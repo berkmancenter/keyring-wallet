@@ -323,8 +323,8 @@ export const AuthProvider: React.FC<React.PropsWithChildren> = ({ children }) =>
   // in this run of the app; and the person must be authenticated in this session, which follows only from the PIN
   // or biometrics having been accepted. An event that does not say the wallet is open removes nothing.
   //
-  // Removing the key is by the item's name alone, whatever protects it. So it is done only when the saved settings
-  // have loaded and say Biometric Unlock is off, and not in a session that stored the key behind biometrics.
+  // The keychain removes an item by its name. So the removal is asked only when the saved settings have loaded and
+  // say Biometric Unlock is off, and not in a session that stored the key behind biometrics.
   const signals = useRef({ loaded: false, useBiometry: false, authenticated: false })
   signals.current = {
     loaded: store.stateLoaded,
