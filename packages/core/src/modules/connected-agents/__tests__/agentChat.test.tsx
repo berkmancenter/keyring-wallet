@@ -172,12 +172,17 @@ describe('AgentChatView', () => {
   })
 
   test('notConnected, and nothing received from the agent yet: "hasn\'t answered yet" under the header; the composer stays', () => {
-    for (const heardFromAgent of [false, undefined]) {
-      const { tree } = view({ state: 'notConnected', heardFromAgent })
-      expect(stateLines(tree)).toEqual(['ConnectedAgents.ChatNotAnsweredYet'])
-      expect(tree.getByTestId(id('AgentChatInput')).props.editable).toBe(true)
-      tree.unmount()
-    }
+    const { tree } = view({ state: 'notConnected', heardFromAgent: false })
+    expect(stateLines(tree)).toEqual(['ConnectedAgents.ChatNotAnsweredYet'])
+    expect(tree.getByTestId(id('AgentChatInput')).props.editable).toBe(true)
+  })
+
+  test('notConnected while the chat has not been read: not known is not "none", so no strip is drawn', () => {
+    const { tree } = view({ state: 'notConnected', heardFromAgent: undefined })
+    expect(stateLines(tree)).toEqual([])
+    expect(tree.queryByText(/ChatNotAnswered/)).toBeNull()
+    // The composer is there all the same.
+    expect(tree.getByTestId(id('AgentChatInput')).props.editable).toBe(true)
   })
 
   test('notConnected, with a message received from the agent: "hasn\'t answered in a while"', () => {
@@ -213,7 +218,7 @@ describe('AgentChatView', () => {
   })
 
   test('stopped and not connected: both lines, as frame 28 draws them', () => {
-    const { tree } = view({ state: 'notConnected', stopped: true })
+    const { tree } = view({ state: 'notConnected', heardFromAgent: false, stopped: true })
     expect(stateLines(tree)).toEqual(['ConnectedAgents.ChatNotAnsweredYet', 'ConnectedAgents.ChatWaiting'])
   })
 
@@ -298,6 +303,64 @@ describe('AgentChatView', () => {
         })
         expect(onRetry).toHaveBeenCalledTimes(press)
       }
+    })
+
+    test('a retry that answers without sending (stopped at 20, another version, no record) leaves the line and the link, usable again', async () => {
+      for (const result of ['stopped', 'versionMismatch', 'noRecord']) {
+        const onRetry = jest.fn(async () => ({ result }))
+        const { tree } = view({ messages: [mine({ delivery: 'notSent' })], onRetry })
+        await act(async () => {
+          fireEvent.press(tree.getByTestId(id('AgentChatRetry')))
+        })
+        // Nothing was sent, so the message is still not sent: the same line, and the link is not dead.
+        expect(lineOf(tree)).toEqual(['ConnectedAgents.ChatNotSent·ConnectedAgents.TryAgain'])
+        await act(async () => {
+          fireEvent.press(tree.getByTestId(id('AgentChatRetry')))
+        })
+        expect(onRetry).toHaveBeenCalledTimes(2)
+        tree.unmount()
+      }
+    })
+
+    test("a line Keyring sent itself is not the person's: it carries no line, and does not take it from the message before", () => {
+      const keyring = mine({
+        id: 'k1',
+        text: 'A credential was removed.',
+        at: '2026-11-27T10:41:00.000Z',
+        byKeyring: true,
+      })
+      const onRetry = jest.fn()
+      const { tree } = view({ messages: [mine({ delivery: 'notSent' }), keyring], onRetry })
+      expect(lineOf(tree)).toEqual(['ConnectedAgents.ChatNotSent·ConnectedAgents.TryAgain'])
+      fireEvent.press(tree.getByTestId(id('AgentChatRetry')))
+      expect(onRetry.mock.calls).toEqual([['m9']])
+      // CONTROL: the same last message as the person's own, with its state, takes the line.
+      const { tree: own } = view({
+        messages: [mine({ delivery: 'notSent' }), { ...keyring, byKeyring: false, delivery: 'sent' }],
+        onRetry,
+      })
+      expect(lineOf(own)).toEqual(['ConnectedAgents.ChatSent'])
+      // And a Keyring line alone, even given a state, draws none.
+      expect(lineOf(view({ messages: [{ ...keyring, delivery: 'sent' }] }).tree)).toEqual([])
+    })
+
+    test('for a screen reader the bubble, its time and its line are one, in that order, and "Try again" is its own control', () => {
+      const { tree } = view({ messages: [theirs, mine({ delivery: 'notSent' })], onRetry: jest.fn() })
+      const [received, sent] = tree.getAllByTestId(id('AgentChatMessage'))
+      expect(received.props.accessible).toBe(true)
+      expect(received.props.accessibilityLabel).toBe('Here is a summary., 10:39')
+      expect(sent.props.accessibilityLabel).toBe('One more thing., 10:40, ConnectedAgents.ChatNotSent')
+      // The line's own words are not read a second time; the link is outside the group, with its own name.
+      const line = tree.getByTestId(id('AgentChatDelivery'))
+      const parts = (line as unknown as { children: unknown[] }).children.filter(
+        (child) => typeof child !== 'string'
+      ) as Array<{ props: { accessibilityElementsHidden?: boolean; importantForAccessibility?: string } }>
+      const hidden = parts.filter(
+        (part) => part.props.accessibilityElementsHidden === true && part.props.importantForAccessibility === 'no'
+      )
+      expect(hidden).toHaveLength(2)
+      expect(sent).not.toContainElement(tree.getByTestId(id('AgentChatRetry')))
+      expect(tree.getByTestId(id('AgentChatRetry')).props.accessibilityLabel).toBe('ConnectedAgents.TryAgain')
     })
 
     test('with no retry given, "Not sent" is drawn with no link', () => {
@@ -451,6 +514,32 @@ describe('AgentChatScreen', () => {
     // CONTROL: the same chat while the hook says connected draws none.
     mockChat = { ...mockChat, state: 'connected' }
     expect(stateLines(screen().tree)).toEqual([])
+  })
+
+  test('while the chat has not been read (the hook gives no messages yet), no strip is drawn, though the hook says not connected', () => {
+    mockChat = { ...mockChat, messages: undefined }
+    const { tree } = screen()
+    expect(stateLines(tree)).toEqual([])
+    // CONTROL: read, and empty, it is "yet".
+    mockChat = { ...mockChat, messages: [] }
+    expect(stateLines(screen().tree)).toEqual(['ConnectedAgents.ChatNotAnsweredYet'])
+  })
+
+  test("a line Keyring sent itself reaches the view as Keyring's, so the person's unsent message before it keeps its link", async () => {
+    const sent = (mockChat.messages ?? [])[0]
+    mockChat = {
+      ...mockChat,
+      messages: [
+        { ...sent, delivery: 'notSent' },
+        { ...sent, eventId: 'k1', text: 'A credential was removed.', at: '2026-11-27T10:41:00.000Z', byKeyring: true },
+      ],
+      retry: jest.fn(async () => ({ result: 'sent' as const, eventId: 'e1' })),
+    }
+    const { tree } = screen()
+    await act(async () => {
+      fireEvent.press(tree.getByTestId(id('AgentChatRetry')))
+    })
+    expect((mockChat.retry as jest.Mock).mock.calls).toEqual([['e1']])
   })
 
   test('each sent message carries the hook\'s delivery, and "Try again" is the hook\'s retry, once, for that message', async () => {

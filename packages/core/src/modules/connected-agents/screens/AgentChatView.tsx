@@ -59,6 +59,8 @@ export interface AgentChatViewMessage {
   at: string
   /** Where a message the person sent stands. Absent on a received one, and on one with no delivery recorded. */
   delivery?: AgentChatViewDelivery
+  /** A line Keyring sent itself, not one the person wrote: it never carries the delivery line, nor takes its place. */
+  byKeyring?: boolean
 }
 
 /** One mention report as the view draws it (T5): the parsed report, its envelope id, and when it came (ISO). */
@@ -99,7 +101,7 @@ export interface AgentChatViewProps {
   /**
    * Whether the chat holds a message received from the agent: which of the two `notConnected` sentences is drawn.
    * The container reads the chat's received messages for it, not the record's last reply, which also counts the
-   * pairing's acceptance.
+   * pairing's acceptance. Undefined while the chat has not been read: not known is not "none", so no strip is drawn.
    */
   heardFromAgent?: boolean
   /** Stopped at 20 messages with no reply. */
@@ -218,8 +220,9 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
 }) => {
   const { t } = useTranslation()
   const items = useMemo(() => chatItems(messages, reports ?? []), [messages, reports])
-  // The newest message the person sent: the one message that carries the delivery line.
-  const newestMine = useMemo(() => [...messages].reverse().find((m) => m.mine)?.id, [messages])
+  // The newest message the person sent: the one message that carries the delivery line. A line Keyring sent itself
+  // is not the person's, so it does not take that place from the message before it.
+  const newestMine = useMemo(() => [...messages].reverse().find((m) => m.mine && !m.byKeyring)?.id, [messages])
   // A retry on its way: a second press on the link sends nothing more until it has settled.
   const retrying = useRef(new Set<string>())
   const retry = (id: string) => {
@@ -274,7 +277,7 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
         </View>
       </View>
 
-      {state === 'notConnected' ? (
+      {state === 'notConnected' && heardFromAgent !== undefined ? (
         <View style={styles.unreachable} testID={testIdWithKey('AgentChatState')}>
           <Icon name="clock-outline" size={18} color={AGENT_COLORS.warnText} />
           <ThemedText style={styles.unreachableText}>
@@ -304,30 +307,49 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
             )
           }
           const item = listItem.message
+          const lineKey = item.id === newestMine && item.delivery ? DELIVERY_KEY[item.delivery] : undefined
+          const failed = item.delivery === 'notSent' || item.delivery === 'refused'
           return (
             <View style={styles.bubbleRow}>
+              {/* The bubble, its time and its delivery line are one thing to a screen reader, read in that order.
+                  "Try again" stays a control of its own below, so it can still be reached and pressed. */}
               <View
-                style={[styles.bubble, item.mine ? styles.mine : styles.theirs]}
-                testID={testIdWithKey('AgentChatBubble')}
+                accessible
+                accessibilityLabel={[item.text, formatTime(item.at), lineKey ? t(lineKey) : undefined]
+                  .filter(Boolean)
+                  .join(', ')}
+                style={styles.bubbleRow}
+                testID={testIdWithKey('AgentChatMessage')}
               >
-                <ThemedText style={item.mine ? styles.mineText : styles.theirsText}>{item.text}</ThemedText>
+                <View
+                  style={[styles.bubble, item.mine ? styles.mine : styles.theirs]}
+                  testID={testIdWithKey('AgentChatBubble')}
+                >
+                  <ThemedText style={item.mine ? styles.mineText : styles.theirsText}>{item.text}</ThemedText>
+                </View>
+                <ThemedText style={[styles.time, item.mine ? styles.timeMine : styles.timeTheirs]}>
+                  {formatTime(item.at)}
+                </ThemedText>
               </View>
-              <ThemedText style={[styles.time, item.mine ? styles.timeMine : styles.timeTheirs]}>
-                {formatTime(item.at)}
-              </ThemedText>
-              {item.id === newestMine && item.delivery ? (
+              {lineKey ? (
                 <View style={styles.delivery} testID={testIdWithKey('AgentChatDelivery')}>
+                  {/* Already read with the message above: hidden here, so it is not read twice. */}
                   <ThemedText
-                    style={[
-                      styles.deliveryText,
-                      item.delivery === 'notSent' || item.delivery === 'refused' ? styles.deliveryFailed : null,
-                    ]}
+                    style={[styles.deliveryText, failed ? styles.deliveryFailed : null]}
+                    accessibilityElementsHidden
+                    importantForAccessibility="no"
                   >
-                    {t(DELIVERY_KEY[item.delivery])}
+                    {t(lineKey)}
                   </ThemedText>
                   {item.delivery === 'notSent' && onRetry ? (
                     <>
-                      <ThemedText style={[styles.deliveryText, styles.deliveryFailed]}>·</ThemedText>
+                      <ThemedText
+                        style={[styles.deliveryText, styles.deliveryFailed]}
+                        accessibilityElementsHidden
+                        importantForAccessibility="no"
+                      >
+                        ·
+                      </ThemedText>
                       <Pressable
                         onPress={() => retry(item.id)}
                         hitSlop={14}

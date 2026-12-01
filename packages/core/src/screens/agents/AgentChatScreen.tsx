@@ -43,13 +43,26 @@ const Chat: React.FC<AgentChatScreenProps> = ({ navigation, route }) => {
         const text = m.text ?? (m.unsupportedAttachment ? t('Chat.UnsupportedAttachment') : undefined)
         return text === undefined
           ? []
-          : [{ id: m.eventId, mine: m.role === 'sent', text, at: m.at, delivery: m.delivery }]
+          : [
+              {
+                id: m.eventId,
+                mine: m.role === 'sent',
+                text,
+                at: m.at,
+                delivery: m.delivery,
+                ...(m.byKeyring ? { byKeyring: true } : {}),
+              },
+            ]
       }),
     [chat.messages, t]
   )
   // Whether the chat holds a message received from the agent: the strip says "yet" until it does. Read from the
-  // chat's own messages, not from the record's last reply, which also counts the pairing's acceptance.
-  const heardFromAgent = useMemo(() => (chat.messages ?? []).some((m) => m.role === 'received'), [chat.messages])
+  // chat's own messages, not from the record's last reply, which also counts the pairing's acceptance. The hook gives
+  // no messages until the chat has been read, and not known is not "none": no strip is drawn until then.
+  const heardFromAgent = useMemo(
+    () => (chat.messages === undefined ? undefined : chat.messages.some((m) => m.role === 'received')),
+    [chat.messages]
+  )
 
   return (
     <AgentChatView
