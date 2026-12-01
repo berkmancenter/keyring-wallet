@@ -9,11 +9,11 @@
 // did:key. The run also plays the plugin's decisions (the owner gate and the fixed reply): it writes what the plugin
 // would write. So a PASS proves what the VTA and the room's host do and carry, not the phone's or the plugin's code.
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
   ACCESS_REFUSAL_WORDS,
-  code,
+  code as codeOnly,
   entryFor,
   FAIL,
   isRefusal,
@@ -30,6 +30,16 @@ import {
 } from "../p0-exit/rows.mjs";
 
 export { FAIL, NOT_RUN, PASS } from "../p0-exit/rows.mjs";
+
+/**
+ * An answer as a word for the evidence, as the P0 run's `code`, with a refusal's `message` beside its code: a VTA's
+ * `taskFailed` says why only there (`notFound` and the rest ride under it, VTI's reject mapping).
+ */
+export const code = (answer) => {
+  const word = codeOnly(answer);
+  const message = !answer?.ok && typeof answer?.message === "string" ? answer.message.trim().replace(/\s+/g, " ") : "";
+  return message && !word.includes(message) ? `${word} (${message.length > 240 ? `${message.slice(0, 239)}…` : message})` : word;
+};
 
 const FOUR_HOURS_MS = 4 * 3600e3;
 /** Slack for the clocks and the calls, as the P0 run allows for its 4-hour expiry. */
@@ -56,10 +66,32 @@ export function handleOf(name, did) {
 /** The time a leaf's presentation says it stops, as milliseconds, or undefined when it says none. */
 export function leafExpiry(answer) {
   const payload = answer?.payload ?? {};
-  const stated = payload.validUntil ?? payload.presentation?.validUntil ?? payload.presentation?.expirationDate;
+  // rooms/keys/present/0.2 answers `{ presentation, expiresAt }` (VTI vti-specs-rooms; room_oracle MintedPresentation).
+  const stated = payload.expiresAt ?? payload.validUntil ?? payload.presentation?.validUntil ?? payload.presentation?.expirationDate;
   const at = typeof stated === "string" ? Date.parse(stated) : NaN;
   return Number.isFinite(at) ? at : undefined;
 }
+
+/**
+ * The payload of `rooms/keys/act/0.12` (VTI vti-specs-rooms rooms/keys/act/0.12; vta-service room_act.rs): the inner
+ * Trust Task as an unsigned `document` addressed to the room's host, issued as the persona, with no `proof` and no
+ * `presentation` (the VTA adds both). `issuedAt` must be within the VTA's 5-minute window.
+ */
+export function actRequest(room, persona, path, payload, nowMs) {
+  return {
+    document: {
+      id: randomUUID(),
+      type: `https://trusttasks.org/spec/${path}`,
+      recipient: room.hostDid,
+      issuer: persona,
+      issuedAt: wireTime(nowMs),
+      payload,
+    },
+  };
+}
+
+/** The record in a rooms/records/get/0.3 answer, which is the record itself (`{ key, version, cleartext, createdBy, … }`). */
+export const recordOf = (answer) => (answer?.ok && typeof answer.payload?.key === "string" ? answer.payload : undefined);
 
 /** What the rows cover, in order. `hcp` rows wait on VTI V1 and never change the P1 run's own word (§7.17 fallback). */
 export const ROWS = [
@@ -71,7 +103,7 @@ export const ROWS = [
   },
   {
     id: "add",
-    title: "Add to the room: one acl/update adds room-present and the persona's context, never room-open, and changes nothing else; the agent is refused rooms/keys/act",
+    title: "Add to the room: one acl/update adds room-present, the persona's context and its signing key, never room-open, and changes nothing else; the agent is refused rooms/keys/act",
     plan: "§7.17 add; §3.6 step 2; the Overview's P1 row on rooms/keys/act",
     sends: ["acl/list", "acl/update (capabilities, act)", "acl/show", "rooms/keys/act (as the agent)"],
   },
@@ -103,7 +135,7 @@ export const ROWS = [
     id: "member-list",
     title: "The member list: the agent is never a member, and the room's records name it as an author, which is what Keyring's Agents section reads",
     plan: "§7.17 the member list; §3.6 The member list",
-    sends: ["rooms/keys/act + vtc/rooms/memberships/list (the owner)", "rooms/keys/act + rooms/records/list (the owner)"],
+    sends: ["vtc/rooms/community/members/list (the VTC administrator)", "rooms/keys/act + rooms/records/list (the owner)"],
   },
   {
     id: "revoke",
@@ -183,9 +215,12 @@ export async function runRows(ctx) {
   };
   const entryOf = async (subject) => (await listed("acl/list/0.4", "entries")).find((entry) => entry.subject === subject);
   const deviceOf = async (deviceId) => (await listed("device/list/0.3", "devices")).find((device) => device.deviceId === deviceId);
-  /** A room request completed by the VTA as the caller's persona (`rooms/keys/act`), then sent to the host unchanged. */
+  const personaOf = (session) => (session === A ? room.ownerPersonaDid : room.memberPersonaDid);
+  /**
+   * A room request completed by the VTA as the caller's persona (`rooms/keys/act`), then sent to the host unchanged.
+   */
   const asPersona = async (session, path, payload) => {
-    const acted = await vta.call(session, "rooms/keys/act/0.12", { request: { type: path, payload: { roomId: room.roomId, ...payload } } });
+    const acted = await vta.call(session, "rooms/keys/act/0.12", actRequest(room, personaOf(session), path, { roomId: room.roomId, ...payload }, ctx.now()));
     if (!acted.ok) return acted;
     if (!acted.payload?.document) throw new Error(`rooms/keys/act answered with no document for ${path}`);
     return host.relay(acted.payload.document);
@@ -194,7 +229,7 @@ export async function runRows(ctx) {
   const recordAs = async (session, key) => {
     const answer = await asPersona(session, "rooms/records/get/0.3", { key });
     if (!answer.ok) throw new Error(`the record ${key} could not be read back: ${code(answer)}`);
-    return answer.payload?.record;
+    return recordOf(answer);
   };
 
   // What the later rows share: the agent as it stands, its device, its memory and its leaves.
@@ -249,19 +284,28 @@ export async function runRows(ctx) {
     const before = await entryOf(agent.identity.did);
     const capabilities = { scope: "listed", grants: [...(before?.capabilities?.grants ?? []), { capability: ROOM_PRESENT }] };
     const act = { scope: "contexts", contexts: [...(before?.act?.contexts ?? []), room.personaContext] };
-    // One update, as Keyring sends it: the capability and the persona's context together.
-    const update = await owner("acl/update/0.3", { subject: agent.identity.did, capabilities, act });
+    // The persona's signing key, listed: rooms/keys/present signs the leaf with it under the agent's own key scope
+    // (VTI's signing gate matches the VTA's keyId exactly), and an agent paired with keys `none` has no key.
+    const keys = { scope: "listed", keys: [room.ownerPersonaKeyId] };
+    // One update, as Keyring sends it: the capability, the persona's context and its key together.
+    const update = await owner("acl/update/0.3", { subject: agent.identity.did, capabilities, act, keys });
     const shown = await owner("acl/show/0.3", { subject: agent.identity.did });
     const after = shown.ok ? (shown.payload?.entry ?? shown.payload) : undefined;
     const grants = (after?.capabilities?.grants ?? []).map((grant) => grant.capability);
-    const unchanged = (entry) => Object.fromEntries(["role", "keys", "purposes", "label", "expiresAt"].map((name) => [name, entry?.[name]]));
-    const actByTheAgent = await vta.call(agent.session, "rooms/keys/act/0.12", { request: { type: "rooms/records/list/0.6", payload: { roomId: room.roomId } } });
+    const unchanged = (entry) => Object.fromEntries(["role", "purposes", "label", "expiresAt"].map((name) => [name, entry?.[name]]));
+    // A VTA session carries the contexts its entry had at sign-in (the token's `contexts`), so the persona's context
+    // reaches the agent with its next session, as it does the plugin's: sign in again before using it.
+    const again = update.ok ? await vta.trySignIn(agent.identity) : { ok: false };
+    if (again.ok) agent.session = again.session;
+    const actByTheAgent = await vta.call(agent.session, "rooms/keys/act/0.12", actRequest(room, agent.identity.did, "rooms/records/list/0.6", { roomId: room.roomId }, ctx.now()));
     const evidence = {
       roomTier: room.tier,
       update: code(update),
       capabilitiesAfter: grants,
       actAfter: after?.act ?? null,
+      keysAfter: after?.keys ?? null,
       nothingElseChanged: Boolean(before && after) && same(unchanged(after), unchanged(before)),
+      theAgentSignsInAgain: Boolean(again.ok),
       roomsKeysActByTheAgent: code(actByTheAgent),
       refusalsAccepted: { roomsKeysActByTheAgent: "permissionDenied (a delegate presents under its own identifier)" },
     };
@@ -272,7 +316,9 @@ export async function runRows(ctx) {
       grants.includes(ROOM_PRESENT) &&
       !grants.includes(ROOM_OPEN) &&
       same(after?.act, act) &&
+      same(after?.keys, keys) &&
       evidence.nothingElseChanged &&
+      again.ok &&
       refusedWith(actByTheAgent, "permissionDenied");
     added = update.ok && grants.includes(ROOM_PRESENT);
     return put("add", ok ? PASS : FAIL, evidence);
@@ -290,7 +336,7 @@ export async function runRows(ctx) {
     const until = leafExpiry(leaves.read);
     const seen = leaves.read.ok ? await agentLists() : [];
     const got = leaves.read.ok ? await hostAs("rooms/records/get/0.3", leaves.read, { key }) : { ok: false };
-    const record = got.payload?.record;
+    const record = recordOf(got);
     const evidence = {
       theOwnerWrites: code(wrote),
       present: code(leaves.read),
@@ -338,9 +384,10 @@ export async function runRows(ctx) {
     const wrote = await asPersona(by, "rooms/records/put/0.5", { key, cleartext: { body: text } });
     const found = (await agentLists()).some((r) => r.key === key);
     const got = found ? await hostAs("rooms/records/get/0.3", leaves.read, { key }) : { ok: false };
-    const mention = got.payload?.record;
+    const mention = recordOf(got);
     const replyKey = `${key}/reply`;
-    const cleartext = { body: reply.body(mention), inReplyTo: key };
+    // A RecordReference (rooms/records/put/0.5): the key, and the version answered.
+    const cleartext = { body: reply.body(mention), inReplyTo: { key, ...(Number.isInteger(mention?.version) ? { version: mention.version } : {}) } };
     const answered = mention ? await hostAs("rooms/records/put/0.5", leaves.write, { key: replyKey, cleartext }) : { ok: false };
     const back = answered.ok ? await recordAs(by, replyKey) : undefined;
     return {
@@ -353,7 +400,7 @@ export async function runRows(ctx) {
         reply: code(answered),
         replyReadBackByTheMentioner: Boolean(back),
         replyAuthorIsTheAgent: back?.createdBy === agent.identity.did,
-        replyIsInReplyToTheMention: back?.cleartext?.inReplyTo === key,
+        replyIsInReplyToTheMention: back?.cleartext?.inReplyTo?.key === key,
         replyBodyAsWritten: back?.cleartext?.body === cleartext.body,
       },
       mention,
@@ -391,9 +438,12 @@ export async function runRows(ctx) {
   // ── member-list ─────────────────────────────────────────────────────────────────────────────────────────────
   await attempt("member-list", async () => {
     if (!agent) return blocked("member-list", needsConnect);
-    const answer = await asPersona(A, "vtc/rooms/memberships/list/0.2", {});
-    if (!answer.ok || !Array.isArray(answer.payload?.members)) return put("member-list", FAIL, { memberships: code(answer) }, "the member list did not answer; it is never read as an empty list");
-    const members = answer.payload.members.map((m) => (typeof m === "string" ? m : m?.did));
+    // The room's own member list is the community's (vtc/rooms/community/members/list/0.2), asked by a VTC
+    // administrator signing as itself, never through rooms/keys/act (whose types are rooms/*, offers and the
+    // caller's own memberships). The lab VTA's administrator is the lab's VTC administrator too.
+    const answer = await host.call(ctx.admin, "vtc/rooms/community/members/list/0.2", { roomId: room.roomId });
+    if (!answer.ok || !Array.isArray(answer.payload?.items)) return put("member-list", FAIL, { members: code(answer) }, "the member list did not answer; it is never read as an empty list");
+    const members = answer.payload.items.filter((m) => m?.state === "admitted").map((m) => m.member);
     const records = await asPersona(A, "rooms/records/list/0.6", {});
     if (!records.ok || !Array.isArray(records.payload?.records)) return put("member-list", FAIL, { memberships: "ok", records: code(records) }, "the room's records did not list");
     const authors = [...new Set(records.payload.records.map((r) => r.createdBy).filter(Boolean))];

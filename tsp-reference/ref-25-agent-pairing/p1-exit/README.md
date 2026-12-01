@@ -37,6 +37,7 @@ iOS and Android, and the plugin's own tests.
      "tier": "open",
      "personaContext": "<the owner persona's context id on the lab VTA>",
      "ownerPersonaDid": "did:…",
+     "ownerPersonaKeyId": "<the VTA's keyId for that persona's key (keys/create's key.keyId, e.g. m/26'/2'/2'/0')>",
      "memberPersonaDid": "did:…",
      "memberSeedFile": "<lab dir>/<the second member's seed, hex>"
    }
@@ -74,12 +75,12 @@ Misuse is refused with exit 2, as in the P0 run: a valued flag with no value, a 
 | Row | What it shows | Plan |
 |---|---|---|
 | `connect` | The owner grants the agent a 4-hour entry for one memory; the agent signs in, registers as an AI agent and writes its memory | §7.17, as §7.12 |
-| `add` | One `acl/update` adds `room-present` and the persona's context to the entry, never `room-open`, and changes nothing else; the agent is refused `rooms/keys/act` (`permissionDenied`) | §3.6 step 2; the Overview's P1 row |
+| `add` | One `acl/update` adds `room-present`, the persona's context and its signing key (keys listed as exactly the room file's `ownerPersonaKeyId`, as Keyring's add lists the persona's key) to the entry, never `room-open`, and changes nothing else; the agent then signs in again, since a VTA session keeps the contexts it was issued with; the agent is refused `rooms/keys/act` (`permissionDenied`) | §3.6 step 2; the Overview's P1 row |
 | `read` | The agent mints a `read` leaf (`rooms/keys/present`) of at most 4 hours, lists the room at its host and gets the owner's record; the host names the owner's persona as its author | §3.6 (D53) |
 | `write` | The agent writes with a `write` leaf; the owner reads it back with the agent as its author; a put with the read leaf is refused | §3.6 (D52) |
 | `mention-owner` | The owner writes `@<handle>`; the agent finds it, its author is the owner's persona (the owner gate's input, D54), and its reply is recorded `inReplyTo` the mention, by the agent | §3.6 Mentions |
 | `mention-member` | The member writes `@<handle>`; its author is the member, not the owner, and the fixed reply (the English of `vectors/others-reply.json`) is recorded `inReplyTo` it, by the agent, with no handle and no `mentions` | §3.13 |
-| `member-list` | The community's membership list holds the owner's and the member's personas and never the agent, and the room's records name the agent as an author (what Keyring's Agents section reads) | §3.6 The member list |
+| `member-list` | The room's member list (`vtc/rooms/community/members/list`) holds the owner's and the member's personas and never the agent, and the room's records name the agent as an author (what Keyring's Agents section reads) | §3.6 The member list |
 | `revoke` | Two fresh leaves are minted, then Revoke by `deviceId`: the entry and the device go, and the agent's next `present`, memory read and sign-in are refused | §3.9 step 1 |
 | `tail` | Only with `--tail`. The leaves minted before Revoke are probed at the host (a list with the read leaf, a put with the write leaf) every interval until past their expiry and two minutes' grace. Judged: a leaf that states no expiry, or one of more than 4 hours, fails; past the expiry the host refuses both. A leaf the host stops serving earlier passes, and the evidence says so (`refusedBeforeItsExpiry`). Every probe is in `result.json` | §3.9; the Overview's P1 row on a minted leaf |
 | `hcp-*` (5 rows) | The HCP rows of §7.17: **NOT RUN, pending VTI V1** (A7, H0 with A10, H1), never faked | §7.17 HCP rows; §7.29 |
@@ -95,7 +96,7 @@ that does not answer fails the row; it is never read as an empty list.
 | Status | Meaning |
 |---|---|
 | PASS | Every check of the row held |
-| FAIL | One did not. The evidence shows which |
+| FAIL | One did not. The evidence shows which; a refusal is its code with its message beside it |
 | NOT RUN | The row needs something that is not there: an earlier row's agent or leaves, `--tail`, or VTI V1 for an HCP row |
 
 The run's word is **PASS** only when every P1 row passed and every one ran; with a failed row it is **FAIL**;
@@ -121,8 +122,12 @@ From VTI's `docs/02-vta/data-rooms.md` §7 and §9, and first checked against a 
 - the agent: `rooms/keys/present/0.2` `{ roomId, action }` at the lab VTA, then `rooms/records/list/0.6`, `get/0.3`
   and `put/0.5` (`{ roomId, presentation, key, cleartext: { body, inReplyTo? } }`) to the host, signed as the agent
   with the host as recipient;
-- the owner and the member: `rooms/keys/act/0.12` `{ request: { type, payload } }` at the lab VTA, whose answer's
-  `document` is sent to the host unchanged; the member list is `vtc/rooms/memberships/list/0.2` the same way.
+- the owner and the member: `rooms/keys/act/0.12` `{ document: { id, type, recipient: <host DID>, issuer: <persona>,
+  issuedAt, payload } }` at the lab VTA (unsigned, no `presentation`: the VTA adds both), whose answer's `document` is
+  sent to the host unchanged;
+- the member list: `vtc/rooms/community/members/list/0.2` `{ roomId }`, signed by the lab VTA's administrator as
+  itself (it is the lab's VTC administrator too), never through `act`; a member counts when its `state` is `admitted`.
+  So the room is community-owned, and the owner's persona and the member's are both added to it and admitted.
 
 ## What it does not cover
 
