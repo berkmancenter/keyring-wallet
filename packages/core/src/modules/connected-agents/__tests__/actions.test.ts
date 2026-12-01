@@ -425,17 +425,20 @@ describe('Change memories (§3.15 item 4)', () => {
       it.each([
         ['a listing that fails', 'list' as const],
         ['a delete that fails', 'delete' as const],
-      ])('%s keeps the flag, the owner\'s answer is unchanged, and the reconcile finishes it', async (_what, failing) => {
-        const t = await given()
-        t.memory.fails[failing] = true
-        expect(await t.actions.narrow(noMemory.id, OTHER)).toEqual({ ok: true })
-        expect(t.memory.live(OWN)).toEqual(['a', 'b', 'c'])
-        expect(await t.connections.get(noMemory.id)).toMatchObject({ memoryContexts: [], clearOwnContext: true })
-        t.memory.fails[failing] = false
-        expect(await t.actions.finishTakeBacks()).toEqual([noMemory.id])
-        expect(t.memory.live(OWN)).toEqual([])
-        expect((await t.connections.get(noMemory.id))?.clearOwnContext).toBeUndefined()
-      })
+      ])(
+        "%s keeps the flag, the owner's answer is unchanged, and the reconcile finishes it",
+        async (_what, failing) => {
+          const t = await given()
+          t.memory.fails[failing] = true
+          expect(await t.actions.narrow(noMemory.id, OTHER)).toEqual({ ok: true })
+          expect(t.memory.live(OWN)).toEqual(['a', 'b', 'c'])
+          expect(await t.connections.get(noMemory.id)).toMatchObject({ memoryContexts: [], clearOwnContext: true })
+          t.memory.fails[failing] = false
+          expect(await t.actions.finishTakeBacks()).toEqual([noMemory.id])
+          expect(t.memory.live(OWN)).toEqual([])
+          expect((await t.connections.get(noMemory.id))?.clearOwnContext).toBeUndefined()
+        }
+      )
 
       it('CONTROL: an entry that does not state its capabilities is not cleared', async () => {
         const t = await given(null)
