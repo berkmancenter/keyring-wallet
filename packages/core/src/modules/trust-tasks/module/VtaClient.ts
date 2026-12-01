@@ -861,6 +861,21 @@ export function agentAccessWrites(change: AgentAccessChange): { type: string; pa
   return writes
 }
 
+/**
+ * The device of one subject, from its rows in `device/list`, as agent connect reads it.
+ *
+ * - **Several rows for one subject** (a second registration, or a row left behind): the one taken does not depend on
+ *   the order the VTA lists them in. A live AI agent's row first, else another live row, else the first listed.
+ * - **A disabled or wiped row** still gives its `deviceId`, so an entry is found by it and can be removed; it gives
+ *   no `kind`. A device the VTA refuses does not make its entry a registered agent.
+ */
+export function deviceOf(rows: readonly VtaDeviceRow[]): { deviceId?: string; kind?: VtaDeviceRow['kind'] } {
+  const live = rows.filter((d) => !d.disabled && !d.wiped)
+  const row = live.find((d) => d.kind === 'ai-agent') ?? live[0] ?? rows[0]
+  if (!row) return {}
+  return row.disabled || row.wiped ? { deviceId: row.deviceId } : { deviceId: row.deviceId, kind: row.kind }
+}
+
 /** One device binding, as agent connect reads it (`device/_shared/0.2` DeviceBinding). */
 export type VtaDeviceRow = {
   deviceId: string
@@ -2980,11 +2995,13 @@ export class VtaClient {
     return { devices, complete }
   }
 
-  /** The consumer kind of the device a subject authenticates as, from every page of `device/list`. */
+  /**
+   * The consumer kind of the device a subject authenticates as, from every page of `device/list`. Of several rows
+   * for one subject, and for a disabled or wiped one, as {@link deviceOf} says.
+   */
   async entryKind(subject: string): Promise<{ kind?: VtaDeviceRow['kind']; deviceId?: string; complete: boolean }> {
     const { devices, complete } = await this.devicesByKind()
-    const row = devices.find((d) => d.consumerDid === subject)
-    return row ? { kind: row.kind, deviceId: row.deviceId, complete } : { complete }
+    return { ...deviceOf(devices.filter((d) => d.consumerDid === subject)), complete }
   }
 
   /**
@@ -3028,11 +3045,9 @@ export class VtaClient {
         return Array.isArray(entries) ? entries : []
       }
     )
-    const byDid = new Map(devices.devices.map((d) => [d.consumerDid, d]))
-    const matches = parseAclEntries(acl.items).map((entry) => {
-      const d = byDid.get(entry.subject)
-      return { entry, ...(d ? { deviceId: d.deviceId, kind: d.kind } : {}) }
-    })
+    const rowsOf = new Map<string, VtaDeviceRow[]>()
+    for (const d of devices.devices) rowsOf.set(d.consumerDid, [...(rowsOf.get(d.consumerDid) ?? []), d])
+    const matches = parseAclEntries(acl.items).map((entry) => ({ entry, ...deviceOf(rowsOf.get(entry.subject) ?? []) }))
     return { complete: devices.complete && acl.complete, devices: devices.devices, matches }
   }
 

@@ -472,6 +472,91 @@ export function entryLimitLost(
   return undefined
 }
 
+/**
+ * The entries of a whole listing that carry a grant's stamp (step 10's re-list; D62): the `createdBy` of the grant's
+ * own answer as a whole string, its `createdAt` as the same instant, exactly, and the granted label, never under
+ * `K_t`. Answers `stillUnderKt` when the list still shows an entry under `K_t`: the swap has not happened as far as
+ * the list says, and nothing else is taken for the agent's.
+ *
+ * The time is compared as an instant: the same moment written `Z`, `+00:00` or with `.000` is the same stamp. One
+ * that is not a time parses to NaN, which equals nothing, so it matches no entry.
+ */
+export function stampedEntries(
+  entries: readonly ListedEntry[],
+  granted: { subject: string; stamp: GrantStamp; label: string }
+): { stillUnderKt: true } | { stillUnderKt: false; candidates: ListedEntry[] } {
+  if (entries.some((e) => e.subject === granted.subject)) return { stillUnderKt: true }
+  const stampedAt = Date.parse(granted.stamp.createdAt)
+  return {
+    stillUnderKt: false,
+    candidates: entries.filter(
+      (e) =>
+        e.createdBy === granted.stamp.createdBy &&
+        e.createdAt !== undefined &&
+        Date.parse(e.createdAt) === stampedAt &&
+        e.label === granted.label
+    ),
+  }
+}
+
+/** A pairing that waits for the agent, as it is kept so that it outlives the screen, a lock and a restart. */
+export type EnrolmentSnapshot = Extract<PairingState, { phase: 'awaitingEnrolment' }>
+
+const isString = (v: unknown): v is string => typeof v === 'string'
+const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every(isString)
+
+/**
+ * A kept snapshot read back from a record. Anything that is not exactly a waiting pairing answers undefined, so a
+ * record that carries something else is treated as one that carries none: stored data is never trusted by its shape.
+ */
+export function readEnrolmentSnapshot(value: unknown): EnrolmentSnapshot | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const v = value as Record<string, unknown>
+  if (v.phase !== 'awaitingEnrolment' || !isString(v.vtaDid) || !isStrings(v.grantedContexts)) return undefined
+  if (typeof v.grantedAt !== 'number' || !Number.isFinite(v.grantedAt)) return undefined
+  if (v.subject !== undefined && !isString(v.subject)) return undefined
+  if (v.deviceId !== undefined && !isString(v.deviceId)) return undefined
+  const choice = v.choice as Record<string, unknown> | null | undefined
+  if (typeof choice !== 'object' || choice === null) return undefined
+  if (!isString(choice.name) || !isString(choice.ownerPersonaDid)) return undefined
+  if (!isStrings(choice.memoryContexts) || !isStrings(choice.purposes)) return undefined
+  if (choice.agentContext !== undefined && !isString(choice.agentContext)) return undefined
+  const scope = v.scope as Record<string, unknown> | null | undefined
+  if (typeof scope !== 'object' || scope === null) return undefined
+  if (scope.role !== 'application' || !isStrings(scope.contexts) || !isStrings(scope.purposes)) return undefined
+  if (!isString(scope.expiresAt) || !isString(scope.label) || scope.consumerKind !== AI_AGENT_KIND) return undefined
+  const capabilities = scope.capabilities as Record<string, unknown> | null | undefined
+  if (typeof capabilities !== 'object' || capabilities === null) return undefined
+  if (capabilities.scope !== 'none' && !(capabilities.scope === 'listed' && isStrings(capabilities.listed)))
+    return undefined
+  const keys = scope.keys as Record<string, unknown> | null | undefined
+  if (typeof keys !== 'object' || keys === null || keys.scope !== 'none') return undefined
+  const granted = v.granted as Record<string, unknown> | null | undefined
+  if (granted !== undefined && (typeof granted !== 'object' || granted === null)) return undefined
+  if (granted && (!isString(granted.createdBy) || !isString(granted.createdAt))) return undefined
+  return value as EnrolmentSnapshot
+}
+
+/**
+ * What finds a pairing's entry after its key swap, read from a kept snapshot whether the pairing is still waiting or
+ * has ended (a row keeps it, marked ended, so that an entry Keyring could not name yet can be named later): the key
+ * the entry was made for, the VTA's stamp and the granted label. Undefined when any of them is not there.
+ */
+export function readPairingStamp(value: unknown): { subject: string; stamp: GrantStamp; label: string } | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const v = value as { subject?: unknown; granted?: unknown; scope?: unknown }
+  const granted = v.granted as { createdBy?: unknown; createdAt?: unknown } | null | undefined
+  const scope = v.scope as { label?: unknown } | null | undefined
+  if (!isString(v.subject) || typeof granted !== 'object' || granted === null) return undefined
+  if (!isString(granted.createdBy) || !isString(granted.createdAt)) return undefined
+  if (typeof scope !== 'object' || scope === null || !isString(scope.label)) return undefined
+  return {
+    subject: v.subject,
+    stamp: { createdBy: granted.createdBy, createdAt: granted.createdAt },
+    label: scope.label,
+  }
+}
+
 export class PairingMachine {
   private current: PairingState = { phase: 'idle' }
 
@@ -479,6 +564,17 @@ export class PairingMachine {
 
   public get state(): PairingState {
     return this.current
+  }
+
+  /**
+   * Take up a pairing that was waiting for the agent, from its kept snapshot: the machine is then where the one that
+   * made the grant was, and `checkEnrolment` goes on from there. Only a machine that has done nothing takes one up.
+   * Nothing is announced: no transition happened.
+   */
+  public resume(snapshot: EnrolmentSnapshot): PairingState {
+    if (this.current.phase !== 'idle') throw new Error(`resume in phase ${this.current.phase}`)
+    this.current = snapshot
+    return snapshot
   }
 
   private set(next: PairingState): PairingState {
@@ -526,20 +622,9 @@ export class PairingMachine {
     if (!stamp || !s.subject || !this.deps.entries.all) return { is: 'none' }
     const listing = await this.deps.entries.all()
     if (!listing.reachable || !listing.complete) return { is: 'none' }
-    if (listing.entries.some((e) => e.subject === s.subject)) return { is: 'none' }
-    // The stamp's time is compared as an instant, exactly: the same moment written `Z`, `+00:00` or with `.000` is
-    // the same stamp. One that is not a time parses to NaN, which equals nothing, so it matches no entry.
-    // `createdBy` and the label stay whole strings.
-    const stampedAt = Date.parse(stamp.createdAt)
-    const mine = listing.entries.filter(
-      (e) =>
-        e.createdBy === stamp.createdBy &&
-        e.createdAt !== undefined &&
-        Date.parse(e.createdAt) === stampedAt &&
-        e.label === s.scope.label
-    )
-    if (mine.length !== 1) return { is: 'none' }
-    const [entry] = mine
+    const stamped = stampedEntries(listing.entries, { subject: s.subject, stamp, label: s.scope.label })
+    if (stamped.stillUnderKt || stamped.candidates.length !== 1) return { is: 'none' }
+    const [entry] = stamped.candidates
     const lost = entryLimitLost(entry, limits, personaKeyId)
     if (lost === undefined) return { is: 'found', entry }
     // No device, or one not yet of the AI agent kind: with every other limit kept, the registration is still to come.
