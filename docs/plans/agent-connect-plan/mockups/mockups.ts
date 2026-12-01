@@ -247,6 +247,7 @@ export const MOCKUPS: Mockup[] = [
       s.bottomSheet((sheet, y) => {
         let yy = sheet.heading('What Notes helper remembers', y) + 8
         yy = sheet.body('Notes helper can use only these memories: Education, Healthcare. It uses them when you chat with it, never when it answers in a room. Your VTA keeps it to them.', yy) + 8
+        yy = sheet.body('It can use every open room you\'re in as Ada.', yy) + 8
         yy = sheet.body('Memory is stored as text on your VTA. It is not a place for secrets.', yy) + 10
         yy = sheet.primaryButton('Done', yy) + 12
         return sheet.secondaryButton('Connect another agent', yy)
