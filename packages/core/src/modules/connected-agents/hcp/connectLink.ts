@@ -8,7 +8,8 @@
  * brief: with one it can pass the 251-byte limit, VTI-LNK-081), and it carries no expiry: the consent request's own
  * `expiresAt` bounds a late scan.
  *
- * This file only reads and writes the link. It registers no trigger flow, and the scanner does not call it.
+ * This file only reads and writes the link. It registers no trigger flow, and the app's Scan tab does not call it: the
+ * link is scanned on "AI agents"' own scanner (HCP on), and `screens/agents/HcpConnectScreen.tsx` reads it here.
  *
  * @module connected-agents/hcp/connectLink
  */

@@ -55,6 +55,7 @@ import { withKeyLock } from '../../trust-tasks/module/keyedRecords'
 import { isAgentRoomsEnabled } from '../agentRoomsFlag'
 import type { AgentConnectionStore } from '../store'
 import type { AgentConnection } from '../types'
+import { sendOutcomeName } from './carrier'
 import { agentChatConnectionId } from './chatIdentity'
 import {
   type AgentChatEnvelope,
@@ -75,6 +76,14 @@ export const AGENT_CHAT_STOP_AFTER = 20
 /** The tags an agent chat's sent event carries: its delivery and the envelope id it travels in. */
 export const DELIVERY_TAG = 'agentDelivery'
 export const ENVELOPE_ID_TAG = 'agentEnvelopeId'
+/**
+ * What the last try at sending a message came to, by name (`sendOutcomeName`: `unreachable/noMediator@mediator`,
+ * `closedMediator/selfGrant`, `sent/fenced`…), kept with the message so that a message that did not go says why.
+ * `beforeCarrier` when the try failed before it reached the carrier. Names only: no identifier, address or error text.
+ */
+export const DELIVERY_REASON_TAG = 'agentDeliveryReason'
+/** {@link DELIVERY_REASON_TAG}'s value when a send threw before the carrier answered. */
+export const BEFORE_CARRIER = 'beforeCarrier'
 
 export type AgentChatState = 'connected' | 'waiting' | 'notConnected' | 'versionMismatch'
 
@@ -393,10 +402,12 @@ export class AgentChatService {
     const envelopeId = event.getTag(ENVELOPE_ID_TAG) as string
     let delivery: Exclude<AgentChatDelivery, 'sending'>
     let retryAfterMs: number | undefined
+    let reason: string = BEFORE_CARRIER
     try {
       const result = await this.deps.control.sendEnvelope(record, ENVELOPE_TYPE.chat, eventOf(event), {
         id: envelopeId,
       })
+      reason = sendOutcomeName(result)
       if (result.result === 'paced') retryAfterMs = result.retryAfterMs
       delivery =
         result.result === 'sent'
@@ -411,6 +422,7 @@ export class AgentChatService {
       delivery = 'notSent'
     }
     event.setTag(DELIVERY_TAG, delivery)
+    event.setTag(DELIVERY_REASON_TAG, reason)
     await this.deps.events.update(event)
     this.changed()
     if (retryAfterMs !== undefined) this.schedule(record.id, retryAfterMs)

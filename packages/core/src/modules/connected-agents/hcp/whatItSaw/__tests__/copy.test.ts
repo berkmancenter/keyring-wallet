@@ -32,7 +32,9 @@ const ADDED: WhatItSawCopyKey[] = [
   'WhatItSawMore',
   'WhatItSawNotTold',
 ]
-const KEYS = [...BRIEF.map(([k]) => k), ...ADDED]
+/** The design's own words, beyond the brief: frame 52's shorter label for the action that opens the screen. */
+const DESIGN: [WhatItSawCopyKey, string][] = [['WhatItSawAction', 'What it saw']]
+const KEYS = [...BRIEF.map(([k]) => k), ...ADDED, ...DESIGN.map(([k]) => k)]
 const RETRY = /try again|again|retry|réessa|relance|de nouveau|à nouveau|tente de novo|novamente|de novo/i
 const FORBIDDEN = /instant|encrypted|private|no trace/i
 
@@ -61,6 +63,10 @@ describe('WHAT_IT_SAW_COPY', () => {
     expect(WHAT_IT_SAW_COPY.WhatItSawTitle.source).toBe('companion finding 6')
     expect(WHAT_IT_SAW_COPY.WhatItSawConnected.source).toBe('companion finding 6, the time PROPOSED')
     for (const key of ADDED) expect(WHAT_IT_SAW_COPY[key].source).toBe('PROPOSED')
+    for (const [key, english] of DESIGN) {
+      expect(WHAT_IT_SAW_COPY[key].source).toBe('canvas frame 52')
+      expect(WHAT_IT_SAW_COPY[key].en).toBe(english)
+    }
   })
 
   it('the refusal is a key of its own, distinct from unreachable, and offers no retry in any language', () => {

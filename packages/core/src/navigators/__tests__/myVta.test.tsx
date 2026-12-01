@@ -156,6 +156,12 @@ const breaksTheRule = (title: string) => /\b(your|my) agent\b/i.test(title) && !
 
 afterEach(() => setAgentConnectEnabled(false))
 
+// One test here ("the Settings row › with it on, every other row is where it was…") takes about 32 ms locally, and on
+// CI has sometimes taken more than the repo's 12 s: this file took 5 to 16 s on runs that passed, and that test ran
+// past 12 s on runs that failed. The cause is not known. The limit is longer for this file only, so that a wait that
+// ends by itself passes; if it is a hang, 30 s will show it as one. Nothing the file asserts changes.
+jest.setTimeout(30_000)
+
 describe('the My Agent tab', () => {
   it('control: with the switch off, it is the stack of today: the same screens, order, titles and first screen', () => {
     setAgentConnectEnabled(false)

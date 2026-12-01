@@ -227,11 +227,62 @@ jest.mock('@react-navigation/stack', () => {
 })
 
 /**
- * The HCP testIDs this file looks for by name, beside the catch-all (any testID with "hcp" in it, any case). None is
- * on the feat tip; #1237 adds the HCP screens' own. Whichever of #1237 and this lands second adds its HCP testIDs
- * here: `every HCP testID in testids.json is named here` goes red until it does.
+ * The HCP testIDs this file looks for by name, beside the catch-all (any testID with "hcp" in it, any case): every
+ * key of `testids.json` matching it, the HCP screens' own from #1237. A PR that adds an HCP testID adds it here:
+ * `every HCP testID in testids.json is named here` goes red until it does.
  */
-const HCP_TEST_IDS: string[] = []
+const HCP_TEST_IDS: string[] = [
+  'HcpAgentDetails',
+  'HcpAgentDetailsMemories',
+  'HcpAgentDetailsNewMemory',
+  'HcpAgentDetailsRevoke',
+  'HcpAgentDetailsStatus',
+  'HcpAgentDetailsWhatItSaw',
+  'HcpAgentList',
+  'HcpAgentListConnect',
+  'HcpAgentRow',
+  'HcpAgentRowRevoke',
+  'HcpAgentRowWhatItSaw',
+  'HcpAnswersConfirm',
+  'HcpAnswersHelp',
+  'HcpAnswersKeep',
+  'HcpAnswersOutcome',
+  'HcpAnswersRetry',
+  'HcpAnswersRow',
+  'HcpAnswersRowOutcome',
+  'HcpAnswersSheet',
+  'HcpAnswersSwitch',
+  'HcpAnswersUnconfirmed',
+  'HcpApprove',
+  'HcpApproveButton',
+  'HcpApproveNotSignIn',
+  'HcpApprovePurposes',
+  'HcpApproveRow',
+  'HcpConnectEnd',
+  'HcpConnectEndClose',
+  'HcpConnectName',
+  'HcpConnectNameCancel',
+  'HcpConnectNameContinue',
+  'HcpConnectNameField',
+  'HcpConnectWaiting',
+  'HcpNewMemory',
+  'HcpNewMemoryField',
+  'HcpNewMemoryOutcome',
+  'HcpNewMemorySave',
+  'HcpNoticeLine',
+  'HcpRevokeConfirm',
+  'HcpRevokeKeep',
+  'HcpRevokeOutcome',
+  'HcpRevokeSheet',
+  'HcpWhatItSaw',
+  'HcpWhatItSawEmpty',
+  'HcpWhatItSawError',
+  'HcpWhatItSawMore',
+  'HcpWhatItSawRetry',
+  'HcpWhatItSawRow',
+  'HcpWhatItSawRows',
+  'HcpWhatItSawSummary',
+]
 const HCP_PATTERN = /hcp/i
 
 /** The HCP routes in `Screens`, by their keys (`HcpConnect` on the tip). */
