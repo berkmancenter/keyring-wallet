@@ -420,15 +420,15 @@ describe('read again at the last moment: what changed while a try was at work', 
     expect(result).toEqual({ result: outcome })
     expect(t.sent).toHaveLength(1)
     expect(t.signatures).toHaveLength(1)
-    // And a record that is still there keeps no document.
-    expect(await t.state()).toBeUndefined()
+    // And a record that is still there keeps no document: only when this phone last signed for it.
+    expect(Object.keys((await t.state()) ?? {})).toEqual(outcome === 'noRecord' ? [] : ['signedAt'])
   })
 
   it('its chat identity changes while the VTA is asked: the document kept for the old one is not sent', async () => {
     const { t, result } = await duringTheLookup((t) =>
       t.store.update(t.record.id, (r) => ({ ...r, chatDid: 'did:key:z6MkAnotherChatIdentity0000000000000000000002' }))
     )
-    expect(result).toEqual({ result: 'notConnected' })
+    expect(result).toEqual({ result: 'chatIdentityChanged' })
     expect(t.sent).toHaveLength(1)
     expect(t.signatures).toHaveLength(1)
   })
@@ -535,7 +535,128 @@ describe("signed only as this phone's administrator DID", () => {
     expect(await t.state()).toMatchObject({ lastOutcome: 'signingFailed' })
     expect(lines().map((l) => l.split(': ').pop())).toEqual(['signingFailed'])
     expect(t.sent).toHaveLength(0)
+    // The key service may have signed before it failed to answer: it counts as a signature for the hour.
+    t.later(HOUR - 1)
+    expect(await t.go()).toEqual({ result: 'signedRecently' })
+    t.later(1)
     expect(await t.go()).toMatchObject({ result: 'sent' })
+  })
+
+  it('a granter refused before any key was used is not a signature: the time of the last one stays as it was', async () => {
+    const t = setup({ record: persistent })
+    await t.ready()
+    await t.go()
+    const signedAt = (await t.state())?.signedAt
+    t.later(2 * HOUR)
+    // The entry now reads as granted by a DID this phone holds no key for.
+    const notHeld = { granter: 'did:key:z6MkNotHeldHere', administrator: 'did:key:z6MkNotHeldHere' }
+    expect(await t.go(t.input(notHeld))).toEqual({ result: 'granterNotHeld' })
+    expect((await t.state())?.signedAt).toBe(signedAt)
+    expect(t.signatures).toHaveLength(1)
+  })
+})
+
+describe('the hour between signatures holds whatever follows a signature', () => {
+  it('the signed document cannot be kept: five tries a minute apart make one signature', async () => {
+    const t = setup({ record: persistent })
+    await t.ready()
+    t.whileSigning.run = async () => {
+      // The write that follows the signature fails.
+      jest.spyOn(t.store, 'update').mockRejectedValueOnce(new Error('the record could not be written'))
+    }
+    await expect(t.go()).rejects.toThrow('the record could not be written')
+    for (let i = 0; i < 4; i++) {
+      t.later(60_000)
+      expect(await t.go()).toEqual({ result: 'signedRecently' })
+    }
+    expect(t.signatures).toHaveLength(1)
+    expect(t.sent).toHaveLength(0)
+    // CONTROL: after the hour it is signed, kept and sent.
+    t.later(HOUR)
+    expect(await t.go()).toMatchObject({ result: 'sent' })
+    expect(t.signatures).toHaveLength(2)
+  })
+
+  it('the chat identity changes while the signature is made: nothing is kept or sent, and no second signature within the hour', async () => {
+    const t = setup({ record: persistent })
+    await t.ready()
+    t.whileSigning.run = async () =>
+      void (await t.store.update(t.record.id, (r) => ({
+        ...r,
+        chatDid: 'did:key:z6MkAnotherChatIdentity0000000000000000000002',
+      })))
+    expect(await t.go()).toEqual({ result: 'chatIdentityChanged' })
+    t.later(HOUR - 1)
+    expect(await t.go()).toEqual({ result: 'signedRecently' })
+    expect(t.signatures).toHaveLength(1)
+    expect(t.sent).toHaveLength(0)
+    t.later(1)
+    expect(await t.go()).toMatchObject({ result: 'sent' })
+    expect(t.docs()[0].payload.chatDid).toBe('did:key:z6MkAnotherChatIdentity0000000000000000000002')
+  })
+
+  it('a temporary agent runs out and is extended within the hour: not signed for again until the hour is over', async () => {
+    const t = setup({ record: { expiresAt: new Date(FIXTURE_NOW + 10 * 60_000).toISOString() } })
+    await t.ready()
+    await t.go()
+    t.later(10 * 60_000)
+    expect(await t.go()).toEqual({ result: 'notConnected' })
+    // Extend: four more hours.
+    await t.store.update(t.record.id, (r) => ({ ...r, expiresAt: new Date(t.clock.now + 4 * HOUR).toISOString() }))
+    t.later(60_000)
+    expect(await t.go()).toEqual({ result: 'signedRecently' })
+    expect(t.signatures).toHaveLength(1)
+    t.clock.now = FIXTURE_NOW + HOUR
+    expect(await t.go()).toMatchObject({ result: 'sent' })
+    expect(t.signatures).toHaveLength(2)
+  })
+
+  it('that a signature is about to be made is written before the key is used', async () => {
+    const t = setup({ record: persistent })
+    await t.ready()
+    let before: unknown
+    t.whileSigning.run = async () => void (before = (await t.state())?.signedAt)
+    await t.go()
+    expect(before).toBe(new Date(FIXTURE_NOW).toISOString())
+  })
+})
+
+describe('what is signed in is checked first', () => {
+  it.each([
+    'https://mediator.example.org',
+    'mediator.example.org',
+    'did:',
+    'did:web:',
+    'did:peer:2.a b',
+    ' did:peer:2.x',
+  ])('a mediator read as %j is not a DID: nothing is signed', async (mediator) => {
+    const t = setup()
+    await t.ready()
+    expect(await t.go(t.input({ mediator }))).toEqual({ result: 'noMediator' })
+    expect(t.signatures).toEqual([])
+    expect(t.sent).toHaveLength(0)
+  })
+
+  it.each(['did:web:mediator.example.org', 'did:peer:2.Ez6LS.Vz6Mk', 'did:webvh:QmScid:mediator.example.org'])(
+    'CONTROL: %s is signed in as it was read',
+    async (mediator) => {
+      const t = setup()
+      await t.ready()
+      expect(await t.go(t.input({ mediator }))).toMatchObject({ result: 'sent' })
+      expect(t.docs()[0].payload.mediatorDid).toBe(mediator)
+    }
+  )
+
+  it('the record is removed while its chat identity is being made: no record, and nothing throws', async () => {
+    const t = setup()
+    await t.ready()
+    ;(t.deps.kms.createDidKey as jest.Mock).mockImplementationOnce(async () => {
+      await t.store.remove(t.record.id)
+      return CHAT_DID
+    })
+    expect(await t.go()).toEqual({ result: 'noRecord' })
+    expect(t.signatures).toEqual([])
+    expect(t.sent).toHaveLength(0)
   })
 })
 
@@ -727,7 +848,8 @@ describe('what is kept is on the record, and goes when the connection does', () 
       await t.store.update(t.record.id, (r) => ({ ...r, state }))
       t.later()
       expect(await t.go()).toEqual({ result: 'notConnected' })
-      expect(await t.state()).toBeUndefined()
+      // The document is gone; when this phone last signed for the agent stays, and nothing else.
+      expect(Object.keys((await t.state()) ?? {})).toEqual(['signedAt'])
       expect(t.sent).toHaveLength(1)
       // CONTROL: everything else on the record is as it was.
       const { introduction: _gone, ...rest } = (await t.store.get(t.record.id)) as AgentConnection
@@ -741,7 +863,7 @@ describe('what is kept is on the record, and goes when the connection does', () 
     await t.go()
     t.clock.now = Date.parse(t.record.expiresAt as string)
     expect(await t.go()).toEqual({ result: 'notConnected' })
-    expect(await t.state()).toBeUndefined()
+    expect(Object.keys((await t.state()) ?? {})).toEqual(['signedAt'])
   })
 
   it('removed with the record: nothing of it is kept anywhere else', async () => {

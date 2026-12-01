@@ -58,7 +58,7 @@ import { statusOf } from '../status'
 import type { AgentConnectionStore } from '../store'
 import type { AgentConnection } from '../types'
 import type { AgentChatCarrier, CarrierResult } from './carrier'
-import { type ChatIdentityKms, ensureChatIdentity } from './chatIdentity'
+import { AgentChatRecordMissing, type ChatIdentityKms, ensureChatIdentity } from './chatIdentity'
 import {
   INTRODUCTION_TYPE,
   INTRODUCTION_VERSION,
@@ -87,6 +87,9 @@ export const INTRODUCTION_SENT_AGAIN_FLOOR_MS = 5 * 60 * 1000
 
 /** A kept document dated further ahead of this phone's clock than this is not sent: an agent refuses it as future. */
 const AHEAD_ALLOWED_MS = 5 * 60 * 1000
+
+/** A DID: a method name and something after it, with no space in it. */
+const DID_SHAPE = /^did:[a-z0-9]+:\S+$/
 
 /** What is kept on an agent's record about its introduction. ISO instants. */
 export interface KeptIntroduction extends Record<string, unknown> {
@@ -123,8 +126,10 @@ export type IntroductionNotSent =
   | 'noGranter'
   /** The entry's granter is not this phone's administrator DID for that VTA: nothing is signed. */
   | 'granterNotHeld'
-  /** No mediator is known for the chat. */
+  /** No mediator is known for the chat, or what was read for it is not a DID. */
   | 'noMediator'
+  /** The agent's chat identity changed while this try was at work: nothing is sent for the old one. */
+  | 'chatIdentityChanged'
   /**
    * A new document is due and one was signed less than {@link INTRODUCTION_SIGNED_AGAIN_FLOOR_MS} ago: nothing is
    * signed, and nothing is sent, since the kept one no longer stands.
@@ -227,16 +232,26 @@ async function introduceOnce(deps: IntroduceDeps, agentId: string, input: Introd
       const next = change(kept, r as Introduced)
       return (next === undefined ? rest : { ...rest, introduction: next }) as AgentConnection
     })
-  /** An agent that is not connected is never sent to, and keeps no document. */
+  /**
+   * An agent that is not connected is never sent to, and keeps no document. When this phone last signed for it stays:
+   * an agent that expires and is extended is not signed for again within the hour.
+   */
   const notConnected = async (record: Introduced): Promise<IntroduceResult> => {
-    if (record.introduction !== undefined) await keep(() => undefined)
+    if (record.introduction !== undefined) await keep((k) => (k?.signedAt ? { signedAt: k.signedAt } : undefined))
     return { result: 'notConnected' }
   }
 
   const stored = (await deps.store.get(agentId)) as Introduced | undefined
   if (!stored) return { result: 'noRecord' }
   if (!connectedNow(stored, now)) return notConnected(stored)
-  const { chatDid } = await ensureChatIdentity(deps.store, stored, deps.kms)
+  let chatDid: string
+  try {
+    chatDid = (await ensureChatIdentity(deps.store, stored, deps.kms)).chatDid
+  } catch (error) {
+    // The record was removed while its chat identity was being made.
+    if (error instanceof AgentChatRecordMissing) return { result: 'noRecord' }
+    throw error
+  }
   const record = ((await deps.store.get(agentId)) ?? stored) as Introduced
   const kept = record.introduction
   const keptDocument = readKeptIntroduction(kept?.document)
@@ -260,7 +275,7 @@ async function introduceOnce(deps: IntroduceDeps, agentId: string, input: Introd
   const noLongerDue = async (current: Introduced | undefined): Promise<IntroduceResult> => {
     if (!current) return { result: 'noRecord' }
     if (!connectedNow(current, clock())) return notConnected(current)
-    return { result: underAnotherKey(current) ? 'keyChanged' : 'notConnected' }
+    return { result: underAnotherKey(current) ? 'keyChanged' : 'chatIdentityChanged' }
   }
 
   // A key the pairing did not confirm: who holds it is not known, so nothing is signed for it and the kept document is
@@ -295,16 +310,23 @@ async function introduceOnce(deps: IntroduceDeps, agentId: string, input: Introd
       ? keptDocument
       : undefined
   if (!document) {
-    // No two signatures for one agent within the floor, whatever changed; a last signature dated less than the floor
-    // ahead of the clock counts as inside it too. So two documents for one agent are always dated well apart, and an
-    // agent that applied the earlier one takes the later as newer.
+    // No two signatures for one agent within the floor, by this phone's clock, whatever changed; a last signature
+    // dated less than the floor ahead of the clock counts as inside it too. (A clock set back by more than the floor
+    // is not held by this: the next document is then dated by the clock as it reads, which can be earlier than the
+    // one before. An agent refuses a document dated more than five minutes ahead of its own clock, so it will not
+    // have applied that earlier one.)
     const sinceSigned = now - instant(kept?.signedAt)
     if (Math.abs(sinceSigned) < INTRODUCTION_SIGNED_AGAIN_FLOOR_MS) return settle({ result: 'signedRecently' })
     const mediatorDid = await input.mediatorDid().catch(() => undefined)
-    if (!mediatorDid) return settle({ result: 'noMediator' })
+    // What is signed in is a DID, or nothing is signed.
+    if (!mediatorDid || !DID_SHAPE.test(mediatorDid)) return settle({ result: 'noMediator' })
     const signingAt = clock()
     const current = (await deps.store.get(agentId)) as Introduced | undefined
     if (!stillDue(current, signingAt)) return noLongerDue(current)
+    // That a signature is about to be made is written first, so the floor holds whatever follows: a document that
+    // cannot be kept, a chat identity that changes meanwhile, a key service that signs and then fails to answer.
+    const signedBefore = kept?.signedAt
+    await keep((k) => ({ ...k, signedAt: iso(signingAt) }))
     let signed: SignedIntroduction
     try {
       signed = await signIntroduction(
@@ -321,7 +343,15 @@ async function introduceOnce(deps: IntroduceDeps, agentId: string, input: Introd
         granterDid
       )
     } catch (error) {
-      return settle({ result: error instanceof IntroductionGranterNotHeld ? 'granterNotHeld' : 'signingFailed' })
+      if (error instanceof IntroductionGranterNotHeld) {
+        // Refused before any key was used: no signature was made, so the time of the last one is as it was.
+        await keep((k) => {
+          const { signedAt: _none, ...rest } = k ?? {}
+          return signedBefore ? { ...rest, signedAt: signedBefore } : rest
+        })
+        return settle({ result: 'granterNotHeld' })
+      }
+      return settle({ result: 'signingFailed' })
     }
     releaseWarn(`${INTRODUCTION_LOG_PREFIX} signed for ${didPrefix(record.id)}`)
     // Kept before it is sent: a try that stops half way sends this same document next time, and signs nothing more.
