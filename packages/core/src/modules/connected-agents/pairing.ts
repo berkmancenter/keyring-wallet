@@ -48,6 +48,27 @@ export type AgentPurpose = (typeof AGENT_PURPOSES)[number]
 /** The memory capabilities granted at connect (§3.3). Room capabilities are added only at the first room add. */
 export const MEMORY_CAPABILITIES = ['memory-read', 'memory-write'] as const
 
+/**
+ * What the entry of an agent with no memory lists. Never nothing: a VTA cannot hold an entry with no capabilities at
+ * all. `acl/grant` 0.3 with `capabilities: { scope: 'none' }` is refused `malformedRequest`, "this VTA cannot hold an
+ * entry with no capabilities at all; list the ones it should hold, or choose a narrower role" (vta-service
+ * `operations/acl_v0_3.rs`, the same text at 0.84.0 `97fda9813`, 0.87.0 `4e5861d95` and 0.87.2 `bf35b6787`; measured
+ * on a lab VTA 0.87.2, 2026-11-30). So a chat-only agent holds the least the VTA accepts: `memory-read`, on its own
+ * new context, which holds nothing and which it cannot write.
+ */
+export const NO_MEMORY_CAPABILITIES = ['memory-read'] as const
+
+/**
+ * An expiry as it is sent to a VTA: on a whole second, never later than `ms`. A VTA holds an entry's expiry in whole
+ * seconds: `…:44.537Z` sent is listed back as `…:44Z` (measured on a lab VTA 0.87.2, 2026-11-30). Sent whole, the
+ * time read back is the very time asked, so the checks that hold an entry to it (`entryKeptLimits`, Extend's read
+ * back) stay exact, and an entry that ends later than asked is never taken for the one granted.
+ */
+export const expiryIso = (ms: number): string => new Date(Math.floor(ms / 1000) * 1000).toISOString()
+
+/** What such an agent lacks to change a memory: added with its first memory, and taken back with its last. */
+export const MEMORY_WRITE = 'memory-write'
+
 /** The internal spelling of the consumer kind that makes an entry a delegate (§3.3; `aiAgent` on the wire). */
 export const AI_AGENT_KIND = 'ai-agent'
 
@@ -104,6 +125,9 @@ export type ProveOutcome =
   | { ok: true; disclosure: PairingDisclosure }
   | { ok: false; refused: 'numberMismatch' | 'expired' | 'unreachable' }
 
+/** Who granted an entry and when, as the VTA itself stamped it: the full strings, compared whole. */
+export type GrantStamp = { createdBy: string; createdAt: string }
+
 export type GrantOutcome =
   | {
       ok: true
@@ -113,8 +137,17 @@ export type GrantOutcome =
        * the confirmed agent's `contextsToAdd`. Absent: all of them.
        */
       grantedContexts?: string[]
+      /**
+       * The VTA's own stamp on the entry this grant made (the fallback's `acl/grant` answer): who granted it and when.
+       * `acl/swap-key` keeps both, so they are how the entry is found again under the key the agent moves to.
+       */
+      granted?: GrantStamp
     }
-  | { ok: false; refused: 'outsideScope' | 'notAdministrator' | 'expired' | 'unreachable' }
+  /**
+   * `notAdministrator` is the VTA's `permissionDenied` alone. Any other refusal (a grant the VTA cannot hold, a
+   * malformed one) is `refused`: the reason is the VTA's, and not this phone's standing.
+   */
+  | { ok: false; refused: 'outsideScope' | 'notAdministrator' | 'refused' | 'expired' | 'unreachable' }
 
 /**
  * The `auth/oob` tasks Keyring sends as the approver, and the fallback's `acl/grant`. Built in step 7.5 (against
@@ -153,6 +186,10 @@ export type ListedEntry = {
   keys: { scope: string; keys?: string[] }
   purposes: string[]
   expiresAt?: string
+  label?: string
+  /** The VTA's stamp: when the entry was made and for whom. Unchanged by `acl/swap-key`. */
+  createdAt?: string
+  createdBy?: string
 }
 
 /** Reads the entry made for this pairing from the VTA (step 10). Never from the agent. */
@@ -161,6 +198,11 @@ export interface EntryReader {
     subject: string
     deviceId?: string
   }): Promise<{ reachable: false } | { reachable: true; entry?: ListedEntry }>
+  /**
+   * Every entry the VTA lists, each with its device's id and kind. `complete` is false when any page of either
+   * listing was not read: nothing is decided from a part of the list.
+   */
+  all?(): Promise<{ reachable: false } | { reachable: true; complete: boolean; entries: ListedEntry[] }>
 }
 
 /**
@@ -267,12 +309,21 @@ export type PairingState =
       subject?: string
       deviceId?: string
       grantedAt: number
+      /** The VTA's stamp on the entry the grant made, when its answer gave one: how the entry is found after the swap. */
+      granted?: GrantStamp
     }
   | { phase: 'confirmed'; agent: ConfirmedAgent }
   | { phase: 'notFinished'; cleanup?: PairingCleanup }
   | { phase: 'cancelled'; cleanup?: PairingCleanup }
   | { phase: 'expired' }
-  | { phase: 'failed'; reason: PairingFailure; lockout?: LockoutState; cleanup?: PairingCleanup }
+  | {
+      phase: 'failed'
+      reason: PairingFailure
+      lockout?: LockoutState
+      cleanup?: PairingCleanup
+      /** With `rotation-lost-limits`: which limit the rotated entry did not keep, by name alone (`entryLimitLost`). */
+      lost?: EntryLimit
+    }
 
 export type PairingDeps = {
   clock: () => number
@@ -287,6 +338,14 @@ export type PairingDeps = {
    * Create the agent's own context, for a choice with no memory (§3.3's `act` row; `memories.ts`'s
    * `createAgentContext`). Without it such a choice cannot be granted and ends `invalid-choice`.
    */
+  /**
+   * Remove the context `createAgentContext` made, once the VTA has refused this pairing's grant: no entry names it
+   * then, and without this it waits a day for the leftover sweep (`agentContextSweep.ts`). The caller removes it
+   * only while it holds nothing, and without `force`, so the VTA itself refuses one an entry names (a VTA does not
+   * refuse one that only holds items: measured on a lab VTA 0.87.2, 2026-11-30). Best effort: a context it could not
+   * remove is still the sweep's.
+   */
+  removeAgentContext?: (contextId: string) => Promise<void>
   createAgentContext?: (
     agentName: string
   ) => Promise<{ ok: true; id: string } | { ok: false; code: 'heldForApproval' | 'failed' }>
@@ -339,10 +398,10 @@ export function aclScopeFor(choice: AgentConnectChoice, approvedAt: number): Age
   return {
     role: 'application',
     contexts: memory ? [...choice.memoryContexts] : [choice.agentContext as string],
-    capabilities: memory ? { scope: 'listed', listed: [...MEMORY_CAPABILITIES] } : { scope: 'none' },
+    capabilities: { scope: 'listed', listed: memory ? [...MEMORY_CAPABILITIES] : [...NO_MEMORY_CAPABILITIES] },
     keys: { scope: 'none' },
     purposes: [...choice.purposes],
-    expiresAt: new Date(approvedAt + TEMPORARY_GRANT_MS).toISOString(),
+    expiresAt: expiryIso(approvedAt + TEMPORARY_GRANT_MS),
     label: sanitizeLabel(choice.name) as string,
     consumerKind: AI_AGENT_KIND,
   }
@@ -382,18 +441,35 @@ function keysKept(keys: ListedEntry['keys'], personaKeyId: string | undefined): 
  * least these"), that narrowing would let an entry with extra contexts through.
  */
 export function entryKeptLimits(entry: ListedEntry, scope: AgentAclScope, personaKeyId?: string): boolean {
-  if (entry.consumerKind !== AI_AGENT_KIND) return false
-  if (!entry.deviceId) return false
-  if (entry.role !== scope.role) return false
-  if (!keysKept(entry.keys, personaKeyId)) return false
-  if (!sameSet(entry.contexts, scope.contexts)) return false
-  if (!sameSet(entry.purposes, scope.purposes)) return false
-  if (entry.capabilities.scope !== scope.capabilities.scope) return false
+  return entryLimitLost(entry, scope, personaKeyId) === undefined
+}
+
+/**
+ * Which limit a rotated entry did not keep, by name alone, or undefined when it kept them all. The first that fails,
+ * in the order they are checked. A name and never a value: it is recorded with the failure (`lost`), so a pairing
+ * that a real VTA's listing fails says which member it was, without a key, a context or a time in it.
+ */
+export type EntryLimit = 'kind' | 'deviceId' | 'role' | 'keys' | 'contexts' | 'purposes' | 'capabilities' | 'expiry'
+
+export function entryLimitLost(
+  entry: ListedEntry,
+  scope: AgentAclScope,
+  personaKeyId?: string
+): EntryLimit | undefined {
+  if (entry.consumerKind !== AI_AGENT_KIND) return 'kind'
+  if (!entry.deviceId) return 'deviceId'
+  if (entry.role !== scope.role) return 'role'
+  if (!keysKept(entry.keys, personaKeyId)) return 'keys'
+  if (!sameSet(entry.contexts, scope.contexts)) return 'contexts'
+  if (!sameSet(entry.purposes, scope.purposes)) return 'purposes'
+  if (entry.capabilities.scope !== scope.capabilities.scope) return 'capabilities'
   if (entry.capabilities.scope === 'listed' && scope.capabilities.scope === 'listed') {
-    if (!sameSet(entry.capabilities.listed, scope.capabilities.listed)) return false
+    if (!sameSet(entry.capabilities.listed, scope.capabilities.listed)) return 'capabilities'
   }
-  if (entry.expiresAt === undefined) return false
-  return Date.parse(entry.expiresAt) === Date.parse(scope.expiresAt)
+  // Exact, to the millisecond: the grant sends a whole second (`expiryIso`), which is what a VTA holds and lists back,
+  // so the same time reads back equal, and an entry that ends later than asked is never taken for the one granted.
+  if (entry.expiresAt === undefined || Date.parse(entry.expiresAt) !== Date.parse(scope.expiresAt)) return 'expiry'
+  return undefined
 }
 
 export class PairingMachine {
@@ -423,6 +499,69 @@ export class PairingMachine {
     return this.set({ phase: 'failed', reason, ...extra })
   }
 
+  /**
+   * The entry this phone granted, after the agent moved it to a key Keyring was never told (step 10's re-list).
+   *
+   * It is the entry the VTA stamped as this grant's: the same `createdBy` and `createdAt` as the grant's own answer
+   * (both whole strings, both kept by `acl/swap-key`), under the label the grant set, and not under `K_t`, which
+   * must itself be gone from the list. An earlier pairing's entry has another stamp, so it is never this one.
+   *
+   * - `found`: exactly one such entry, with every limit as granted and registered as an AI agent. It is the agent's.
+   * - `unregistered`: exactly one, every limit as granted, and no AI agent device yet: the swap came first.
+   * - `changed`: exactly one, and a limit differs (a later expiry, another context or capability, a key scope):
+   *   that is told as a failure, never waited on.
+   * - `none`: no stamp to look by, a list that was not read to its end, none, or more than one. Nothing is decided:
+   *   the pairing waits, and ends "Not finished". It never guesses between two.
+   */
+  private async movedEntry(
+    s: Extract<PairingState, { phase: 'awaitingEnrolment' }>,
+    limits: AgentAclScope,
+    personaKeyId: string | undefined
+  ): Promise<
+    | { is: 'none' }
+    | { is: 'found' | 'unregistered'; entry: ListedEntry }
+    | { is: 'changed'; entry: ListedEntry; lost: EntryLimit }
+  > {
+    const stamp = s.granted
+    if (!stamp || !s.subject || !this.deps.entries.all) return { is: 'none' }
+    const listing = await this.deps.entries.all()
+    if (!listing.reachable || !listing.complete) return { is: 'none' }
+    if (listing.entries.some((e) => e.subject === s.subject)) return { is: 'none' }
+    // The stamp's time is compared as an instant, exactly: the same moment written `Z`, `+00:00` or with `.000` is
+    // the same stamp. One that is not a time parses to NaN, which equals nothing, so it matches no entry.
+    // `createdBy` and the label stay whole strings.
+    const stampedAt = Date.parse(stamp.createdAt)
+    const mine = listing.entries.filter(
+      (e) =>
+        e.createdBy === stamp.createdBy &&
+        e.createdAt !== undefined &&
+        Date.parse(e.createdAt) === stampedAt &&
+        e.label === s.scope.label
+    )
+    if (mine.length !== 1) return { is: 'none' }
+    const [entry] = mine
+    const lost = entryLimitLost(entry, limits, personaKeyId)
+    if (lost === undefined) return { is: 'found', entry }
+    // No device, or one not yet of the AI agent kind: with every other limit kept, the registration is still to come.
+    if (lost === 'deviceId' || (lost === 'kind' && entry.consumerKind === undefined)) {
+      const registered = { ...entry, consumerKind: AI_AGENT_KIND, deviceId: entry.deviceId ?? 'pending' }
+      const other = entryLimitLost(registered, limits, personaKeyId)
+      return other === undefined ? { is: 'unregistered', entry } : { is: 'changed', entry, lost: other }
+    }
+    return { is: 'changed', entry, lost }
+  }
+
+  /** The context this pairing made for an agent with no memory (`start`), until it is removed. */
+  private madeContext?: string
+
+  /** A refused grant wrote no entry, so the context this pairing made is named by nothing: remove it now. */
+  private async removeMadeContext(): Promise<void> {
+    const id = this.madeContext
+    if (!id || !this.deps.removeAgentContext) return
+    this.madeContext = undefined
+    await this.deps.removeAgentContext(id).catch(() => undefined)
+  }
+
   /** A deadline passed: the request is spent and the pairing has expired. */
   private async expireIfDue(): Promise<boolean> {
     const s = this.current
@@ -446,6 +585,7 @@ export class PairingMachine {
     if (needsOwnContext && this.deps.createAgentContext) {
       const made = await this.deps.createAgentContext(sanitizeLabel(choice.name) as string)
       if (!made.ok) return this.fail(made.code === 'heldForApproval' ? 'memory-held-for-approval' : 'vta-unreachable')
+      this.madeContext = made.id
       return this.set({ phase: 'awaitingScan', choice: { ...choice, agentContext: made.id } })
     }
     return this.set({ phase: 'awaitingScan', choice })
@@ -561,7 +701,9 @@ export class PairingMachine {
         : await this.deps.transport.grantFallback(s.vtaDid, s.link.agentDid, scope)
     if (!granted.ok) {
       if (granted.refused === 'expired') return this.set({ phase: 'expired' })
+      // Not on `unreachable`: a grant that got no answer may have been written, and its entry would name the context.
       if (granted.refused === 'unreachable') return this.fail('vta-unreachable')
+      await this.removeMadeContext()
       return this.fail('grant-refused')
     }
     // What the grant wrote must be some of what the owner chose, and not nothing: nothing the VTA answers widens the
@@ -584,6 +726,7 @@ export class PairingMachine {
       grantedContexts: granted.grantedContexts ? [...granted.grantedContexts] : [...scope.contexts],
       subject: granted.subject ?? s.subject,
       grantedAt: now,
+      ...(granted.granted ? { granted: granted.granted } : {}),
     })
   }
 
@@ -608,7 +751,31 @@ export class PairingMachine {
     }
     const read = await this.deps.entries.find({ subject: s.subject, deviceId: s.deviceId })
     if (!read.reachable) return overdue ? this.set({ phase: 'notFinished', cleanup: cleanup() }) : s
-    const entry = read.entry
+    const personaKeyId = this.deps.personaKeyIdOf?.(s.choice.ownerPersonaDid)
+    const limits = { ...s.scope, contexts: s.grantedContexts }
+    let entry = read.entry
+    if (!entry) {
+      // Nothing under `K_t`, and no device Keyring knows the id of: the agent swapped its key before a poll saw its
+      // device, as step 9 has it (it rotates at once, then registers). The entry is under a key Keyring was never
+      // told, so it is looked for among all of them (step 10's re-list; §11 Q7, decided 2026-11-30).
+      const moved = await this.movedEntry(s, limits, personaKeyId)
+      if (moved.is === 'changed') {
+        const moveCleanup: PairingCleanup = {
+          vtaDid: s.vtaDid,
+          subject: moved.entry.subject,
+          ...(moved.entry.deviceId ? { deviceId: moved.entry.deviceId } : {}),
+          ...(moved.entry.expiresAt ? { expiresAt: moved.entry.expiresAt } : {}),
+        }
+        return this.fail('rotation-lost-limits', { cleanup: moveCleanup, lost: moved.lost })
+      }
+      if (moved.is === 'unregistered') {
+        // Found, and not yet registered as an AI agent: wait for that, and if it never comes, the entry to remove is
+        // the one under its new key.
+        const waiting: PairingCleanup = { vtaDid: s.vtaDid, subject: moved.entry.subject, expiresAt: s.scope.expiresAt }
+        return overdue ? this.set({ phase: 'notFinished', cleanup: waiting }) : s
+      }
+      if (moved.is === 'found') entry = moved.entry
+    }
     if (!entry || entry.subject === s.subject) {
       const deviceId = entry?.deviceId ?? s.deviceId
       if (overdue) return this.set({ phase: 'notFinished', cleanup: cleanup(deviceId) })
@@ -623,9 +790,8 @@ export class PairingMachine {
       // and an entry that lost it has none to prove it gone by.
       ...(entry.expiresAt ? { expiresAt: entry.expiresAt } : {}),
     }
-    const personaKeyId = this.deps.personaKeyIdOf?.(s.choice.ownerPersonaDid)
-    if (!entryKeptLimits(entry, { ...s.scope, contexts: s.grantedContexts }, personaKeyId))
-      return this.fail('rotation-lost-limits', { cleanup: rotatedCleanup })
+    const lost = entryLimitLost(entry, limits, personaKeyId)
+    if (lost) return this.fail('rotation-lost-limits', { cleanup: rotatedCleanup, lost })
     const handle = deriveHandle(s.choice.name, entry.subject, this.deps.takenHandles())
     if (!handle.ok) return this.fail('handle-collision', { cleanup: rotatedCleanup })
     return this.set({

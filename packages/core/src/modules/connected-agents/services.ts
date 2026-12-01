@@ -14,7 +14,7 @@ import { type AgentNameDocument, verifiedAgentName } from '../trust-tasks/module
 import { getKeyed, putKeyed } from '../trust-tasks/module/keyedRecords'
 import { consentPendingOf, VTA_TASK, type VtaClient } from '../trust-tasks/module/VtaClient'
 import { GenericRecordsCommunityStore } from '../trust-tasks/module/VtiCommunityStore'
-import { type AgentContextSweepPorts, sweepAgentContexts } from './agentContextSweep'
+import { type AgentContextSweepPorts, removeRefusedAgentContext, sweepAgentContexts } from './agentContextSweep'
 import { AgentActions, type RevokeEntryPort } from './actions'
 import { isAgentRoomsEnabled } from './agentRoomsFlag'
 import { type AnswersOthersPorts, setAnswersOthers } from './answersOthers'
@@ -160,6 +160,9 @@ export function vtaPorts(agent: Agent, vtaDid: string, session: VtaSession) {
     grantApplication: (grant) => on((c) => c.grantApplication(grant)),
     findAgentEntries: (query) =>
       on((c) => c.findAgentEntries(query)) as ReturnType<AgentAccessPort['findAgentEntries']>,
+    // The pairing's re-list (plan §3.2 step 10): every entry, to find the one this phone granted after its key swap.
+    listAgentEntries: () =>
+      on((c) => c.listAgentEntries()) as ReturnType<NonNullable<AgentAccessPort['listAgentEntries']>>,
     // `VtaClient`'s `AgentAccessChange.keys` (#1174) carries the listed keys a room add writes.
     narrowOrWidenCapabilities: (change) => on((c) => c.narrowOrWidenCapabilities(change)),
   }
@@ -593,6 +596,14 @@ export function connectedAgentsServices(
         // A connect with no memory gets its own empty context (§3.3), made as a memory is (step 5).
         createAgentContext: (name) =>
           createAgentContext(memory, name, randomBytes, (error) => consentPendingOf(error) !== undefined),
+        // A refused grant leaves that context named by nothing: removed at once, by the sweep's own delete and under
+        // the sweep's own rule, that a context holding anything is a memory and is kept. Without `force`, so the VTA
+        // refuses one an entry names. What is not removed here is the sweep's (#1143).
+        removeAgentContext: async (id) => {
+          await removeRefusedAgentContext(contextSweepPorts, id)
+        },
+        // An entry that came back differing from the grant is removed at once, by the actions' own Remove.
+        removeLeftover: (id) => agentActions.remove(id),
       },
       onState
     )
