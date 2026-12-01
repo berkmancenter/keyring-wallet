@@ -34,8 +34,8 @@ import AgentDetailsView, {
   type AgentDetailsData,
   type MemoryCountData,
 } from '../../modules/connected-agents/screens/AgentDetailsView'
-import ApproveView from '../../modules/connected-agents/screens/ApproveView'
 import ChangeMemoriesView from '../../modules/connected-agents/screens/ChangeMemoriesView'
+import ExtendSheet from '../../modules/connected-agents/screens/ExtendSheet'
 import KeepConnectedSheet from '../../modules/connected-agents/screens/KeepConnectedSheet'
 import { agentActionLine, lineOfAction } from '../../modules/connected-agents/actionLine'
 import type { ActionResult } from '../../modules/connected-agents/actions'
@@ -193,8 +193,12 @@ export const AgentRevokeSheet: React.FC<{
 }
 
 /**
- * Extend (§7.7): the owner re-asks through Approve and the owner's confirmation ({@link askOwnerQuietly}), and only then
- * `actions.extend` runs. The grant runs 4 hours from now, as Extend sets it.
+ * Extend (§7.7), as a sheet of its own (the accepted-wording brief of 2026-12-01): `ExtendSheet` says what Extend
+ * does, the owner confirms on the phone ({@link askOwnerQuietly}), and only then `actions.extend` runs. The grant runs
+ * 4 hours from now, as Extend sets it. Then the sheet closes; a result that did not fully happen is handed to
+ * `onLine` for the screen that opened the sheet. "Not now" sends nothing.
+ *
+ * The phone prompt's title is not the sheet's: it keeps Approve's until the prompts' titles are settled.
  */
 export const AgentExtendSheet: React.FC<{
   agent: ListedAgent
@@ -209,23 +213,19 @@ export const AgentExtendSheet: React.FC<{
     () => askOwnerQuietly(t('ConnectedAgents.ApproveTitle', { name: agent.name })),
     [agent.name, t]
   )
-  const onApproved = useCallback(() => {
-    void lineOfAction('extend', actions.extend(agent.id), agent.name)
-      .then((line) => {
-        if (line) onLine?.(line)
-      })
-      .finally(onClose)
+  const onConfirmed = useCallback(async () => {
+    try {
+      const line = await lineOfAction('extend', actions.extend(agent.id), agent.name)
+      if (line) onLine?.(line)
+    } finally {
+      onClose()
+    }
   }, [actions, agent.id, agent.name, onClose, onLine])
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <ApproveView
-        name={agent.name}
-        memoryNames={agent.memories.map((m) => m.name)}
-        purposes={agent.purposes}
-        until={until}
-        confirm={confirm}
-        onApproved={onApproved}
-      />
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View style={keepStyles.scrim}>
+        <ExtendSheet name={agent.name} until={until} confirm={confirm} onConfirmed={onConfirmed} onNotNow={onClose} />
+      </View>
     </Modal>
   )
 }

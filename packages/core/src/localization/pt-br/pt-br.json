@@ -4061,6 +4061,8 @@
     "OpenChat": "Abrir conversa",
     "SeeDetails": "Ver detalhes",
     "KeepConnected": "Mantê-lo conectado",
+    "ExtendTitle": "Prolongar \"{{name}}\"?",
+    "ExtendBody": "Ele continua conectado por mais 4 horas, até {{time}}. Nada mais muda.",
     "KeepConnectedTitle": "Manter \"{{name}}\" conectado até você revogá-lo?",
     "KeepConnectedBody": "Ele continua conectado depois dessas 4 horas, até você revogá-lo. Nada o encerra sozinho.",
     "NeedsScreenLockIos": "O Keyring confirma que é você com o bloqueio do seu telefone antes que um agente de IA tenha acesso. Ative primeiro o Face ID, o Touch ID ou um código nos Ajustes.",

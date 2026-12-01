@@ -15,6 +15,7 @@
 import { useNavigation } from '@react-navigation/native'
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import React from 'react'
+import type * as reactI18next from 'react-i18next'
 import { ActivityIndicator, Alert, Platform } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
@@ -184,6 +185,16 @@ const actions = () => ({
 
 const DEPS = { store: { marker: 'store' }, vta: { marker: 'vta' } }
 
+/** A translation that prints a key's parameters after it, so a name or a time passed as a parameter can be seen. */
+const withKeyParams = () => {
+  const t = (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key)
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const i18nModule = require('react-i18next') as typeof reactI18next
+  return jest
+    .spyOn(i18nModule, 'useTranslation')
+    .mockReturnValue({ t, i18n: { language: 'en' } } as unknown as ReturnType<typeof reactI18next.useTranslation>)
+}
+
 const navigation = () => ({
   navigate: jest.fn(),
   replace: jest.fn(),
@@ -308,6 +319,77 @@ describe('AiAgentsScreen', () => {
     expect(nav.navigate).toHaveBeenCalledWith(Screens.ConnectAgent, { againFrom: 'did:key:agent-1' })
     fireEvent.press(view.getByTestId(id('AgentRowRemove')))
     expect(agentActions.remove).toHaveBeenCalledWith('did:key:agent-1')
+  })
+})
+
+// Extend from the LIST: the same sheet and the same phone check as from the details, and nothing is sent before both.
+// The list's other acts give an agent nothing more: Revoke and Remove take access away, and "Connect again" starts a
+// new connect with its own approval. Extend is the list's one act that gives.
+describe('AiAgentsScreen: Extend from a row', () => {
+  const list = () => show(<AiAgentsScreen {...screenProps(navigation())} />)
+  const pressExtend = (view: ReturnType<typeof render>) => fireEvent.press(view.getByTestId(id('AgentRowExtend')))
+  beforeEach(() => (confirmOwner as jest.Mock).mockClear())
+
+  it("the row's Extend opens the sheet and sends nothing: nothing is asked of the phone, nothing is extended", () => {
+    const view = list()
+    pressExtend(view)
+    expect(view.getByTestId(id('ExtendSheet'))).toBeTruthy()
+    expect(confirmOwner).not.toHaveBeenCalled()
+    expect(agentActions.extend).not.toHaveBeenCalled()
+  })
+
+  it("the sheet's Extend asks the phone, and only its yes extends, once", async () => {
+    let answer: (value: { ok: boolean }) => void = () => undefined
+    ;(confirmOwner as jest.Mock).mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    const view = list()
+    pressExtend(view)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+    })
+    // The phone is asking, and has not answered: still nothing is sent.
+    expect(confirmOwner).toHaveBeenCalledTimes(1)
+    expect(agentActions.extend).not.toHaveBeenCalled()
+    await act(async () => answer({ ok: true }))
+    await waitFor(() => expect(agentActions.extend).toHaveBeenCalledTimes(1))
+    expect(agentActions.extend).toHaveBeenCalledWith('did:key:agent-1')
+  })
+
+  it.each([
+    ['cancelled', { ok: false, reason: 'cancelled' }],
+    ['a failed check', { ok: false, reason: 'failed' }],
+    ['no screen lock', { ok: false, reason: 'unavailable' }],
+    ['an answer that is not ok: true', { ok: 'true' }],
+    ['no answer', undefined],
+  ])('from the list, %s on the phone extends nothing', async (_name, answer) => {
+    ;(confirmOwner as jest.Mock).mockResolvedValue(answer)
+    const view = list()
+    pressExtend(view)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+    })
+    expect(confirmOwner).toHaveBeenCalledTimes(1)
+    expect(agentActions.extend).not.toHaveBeenCalled()
+  })
+
+  it('from the list, a check that throws extends nothing', async () => {
+    ;(confirmOwner as jest.Mock).mockRejectedValue(new Error('keychain'))
+    const view = list()
+    pressExtend(view)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+    })
+    expect(agentActions.extend).not.toHaveBeenCalled()
+  })
+
+  it('"Not now" from the list closes the sheet with nothing asked and nothing sent', async () => {
+    const view = list()
+    pressExtend(view)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ExtendSheetNotNow')))
+    })
+    expect(view.queryByTestId(id('ExtendSheet'))).toBeNull()
+    expect(confirmOwner).not.toHaveBeenCalled()
+    expect(agentActions.extend).not.toHaveBeenCalled()
   })
 })
 
@@ -1093,15 +1175,78 @@ describe('AgentDetailsScreen', () => {
     expect(view.getByTestId(id('RevokeAgentSheet'))).toBeTruthy()
   })
 
-  it("Extend asks through Approve and the owner's confirmation before actions.extend", async () => {
-    const view = details()
-    fireEvent.press(view.getByTestId(id('AgentDetailsExtend')))
-    expect(view.getByTestId(id('ConnectApprove'))).toBeTruthy()
-    expect(agentActions.extend).not.toHaveBeenCalled()
-    await act(async () => {
-      fireEvent.press(view.getByTestId(id('ConnectApproveButton')))
+  // Extend has a sheet of its own (the accepted-wording brief of 2026-12-01, part 3 point 2): not the connect
+  // approval drawn again.
+  describe('Extend', () => {
+    const open = () => {
+      const view = details()
+      fireEvent.press(view.getByTestId(id('AgentDetailsExtend')))
+      return view
+    }
+
+    // A translation spy one test sets is put back whatever that test came to, so its failure fails nothing else.
+    let spy: jest.SpyInstance | undefined
+    afterEach(() => {
+      spy?.mockRestore()
+      spy = undefined
     })
-    await waitFor(() => expect(agentActions.extend).toHaveBeenCalledWith('did:key:agent-1'))
+
+    it("opens its own sheet, with its own words and the time the grant will run to, and none of Approve's", () => {
+      spy = withKeyParams()
+      const view = open()
+      const sheet = view.getByTestId(id('ExtendSheet'))
+      expect(sheet).toHaveTextContent('ConnectedAgents.ExtendTitle {"name":"Notes helper"}', { exact: false })
+      const until = formatAgentTime(Date.now() + 4 * 60 * 60 * 1000)
+      expect(sheet).toHaveTextContent(`ConnectedAgents.ExtendBody ${JSON.stringify({ time: until })}`, { exact: false })
+      // Not the connect approval: no Approve screen, and none of its lines.
+      expect(view.queryByTestId(id('ConnectApprove'))).toBeNull()
+      expect(view.queryByTestId(id('ConnectApproveOwnTerminal'))).toBeNull()
+      expect(view.queryByText(/ApproveOwnTerminal|ApproveRunBy|ApproveNotSignIn|ApproveChat/)).toBeNull()
+      expect(agentActions.extend).not.toHaveBeenCalled()
+    })
+
+    it('"Extend" asks the phone first, with the prompt\'s own title and not the sheet\'s, then extends once and closes', async () => {
+      ;(confirmOwner as jest.Mock).mockClear()
+      const view = open()
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+      })
+      await waitFor(() => expect(agentActions.extend).toHaveBeenCalledWith('did:key:agent-1'))
+      expect(agentActions.extend).toHaveBeenCalledTimes(1)
+      expect((confirmOwner as jest.Mock).mock.calls).toEqual([['ConnectedAgents.ApproveTitle']])
+      await waitFor(() => expect(view.queryByTestId(id('ExtendSheet'))).toBeNull())
+    })
+
+    it('"Not now" closes the sheet: nothing is asked of the phone and nothing is sent', async () => {
+      ;(confirmOwner as jest.Mock).mockClear()
+      const view = open()
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('ExtendSheetNotNow')))
+      })
+      expect(view.queryByTestId(id('ExtendSheet'))).toBeNull()
+      expect(confirmOwner).not.toHaveBeenCalled()
+      expect(agentActions.extend).not.toHaveBeenCalled()
+    })
+
+    it('an Extend that did not fully happen closes the sheet and leaves its line on the details', async () => {
+      agentActions.extend.mockResolvedValue({ ok: false, code: 'expired' } as never)
+      const view = open()
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+      })
+      await waitFor(() => expect(view.queryByTestId(id('ExtendSheet'))).toBeNull())
+      expect(view.getByTestId(id('AgentDetailsExtendLine'))).toBeTruthy()
+    })
+
+    it('an Extend that throws still closes the sheet, and is drawn as a line, never as nothing', async () => {
+      agentActions.extend.mockRejectedValue(new Error('the VTA did not answer'))
+      const view = open()
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+      })
+      await waitFor(() => expect(view.queryByTestId(id('ExtendSheet'))).toBeNull())
+      expect(view.getByTestId(id('AgentDetailsExtendLine'))).toBeTruthy()
+    })
   })
 
   it('Change memories opens the picker inline', () => {
@@ -1590,12 +1735,12 @@ describe("the owner's confirmation gates each act that gives an agent something"
     {
       act: 'Extend',
       reason: 'ConnectedAgents.ApproveTitle',
-      line: 'ConnectApproveCheckLine',
-      again: 'ConnectApproveButton',
+      line: 'ExtendSheetCheckLine',
+      again: 'ExtendSheetConfirm',
       run: async () => {
         const view = detailsScreen()
         await press(view, 'AgentDetailsExtend')
-        await press(view, 'ConnectApproveButton')
+        await press(view, 'ExtendSheetConfirm')
         return { sent: agentActions.extend, view }
       },
     },
