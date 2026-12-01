@@ -165,7 +165,7 @@ const checks = {
     if (!h.apk) return ["LAB_APK is not set: the Keyring Dev build (.dev app id) to install on the emulator"];
     if (!existsSync(h.apk)) return [`no APK at LAB_APK=${h.apk}`];
     const tools = join(sdk, "build-tools");
-    const versions = existsSync(tools) ? spawnSync("ls", [tools], { encoding: "utf8" }).stdout.split("\n").filter(Boolean).sort() : [];
+    const versions = existsSync(tools) ? spawnSync("ls", [tools], { encoding: "utf8" }).stdout.split("\n").filter(Boolean).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : [];
     const aapt2 = versions.length ? join(tools, versions[versions.length - 1], "aapt2") : "aapt2";
     return apkPackageProblems(out1(aapt2, ["dump", "badging", h.apk]), h.appId);
   },
