@@ -12,6 +12,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
 import { companionName, initialsOf, nextReviewRow, reviewIndexRow, runCompanion, shotsFolder, walkRows } from "./companion.mjs";
+import { chatOutcome, introductionPath, mcpHello, pluginEnv, readServe } from "./chat.mjs";
 import { authWindowIn, pinCommands, touchCommands } from "./fingerprint.mjs";
 import { grantAdmin } from "./grant.mjs";
 import { companionDir, phoneInputProblems, pluginPinProblems } from "./leg.mjs";
@@ -63,6 +64,60 @@ async function linkAndGrant(st, ctx, { log, track }, grant, { limitMs = 0, tick 
 }
 
 export const effects = {
+  /**
+   * The chat row (chat.mjs): the plugin's own `serve` in the pairing's home, spoken to as an MCP client does; it passes
+   * once the plugin has taken Keyring's introduction from the declared granter, within settings.chat.waitMin. None in
+   * that time is a known gap while Keyring's sender (#1298) is unmerged. `serve` is stopped at the end, whatever happened.
+   */
+  async chatServe(_st, ctx, { log, track, settings: s }) {
+    const home = join(ctx.runDir, "plugin-home");
+    const waitMin = s.chat.waitMin;
+    const serveLog = createWriteStream(join(ctx.runDir, "serve.log"));
+    log(`$ ${s.plugin.bin} serve (in ${home}; its log in serve.log)`);
+    const p = track(spawn(s.plugin.bin, ["serve"], { env: pluginEnv(home), stdio: ["pipe", "pipe", "pipe"], detached: true }), { group: true });
+    let out = "";
+    let exited = null;
+    p.on("error", (err) => {
+      exited = `error: ${err.message}`;
+    });
+    p.on("exit", (code, sig) => {
+      exited = code ?? sig;
+      serveLog.end();
+    });
+    p.stdin.on("error", () => undefined);
+    p.stdout.on("data", (c) => {
+      out += c.toString();
+    });
+    p.stderr.pipe(serveLog);
+    try {
+      p.stdin.write(mcpHello());
+      for (const until = Date.now() + 30000; !readServe(out).initialized && exited === null && Date.now() < until; ) await sleep(500);
+      const { initialized } = readServe(out);
+      let introduced = false;
+      if (initialized)
+        for (const until = Date.now() + waitMin * 60000; exited === null && Date.now() < until; await sleep(2000))
+          if (existsSync(introductionPath(home))) {
+            introduced = true;
+            break;
+          }
+      if (initialized && !introduced && exited !== null) throw new Error(`the plugin's serve stopped (${exited}) before it took an introduction (see serve.log)`);
+      const r = chatOutcome({ initialized, introduced, granter: ctx.pair?.granterDid, waitMin });
+      ctx.chat = { ...r, channelEvents: readServe(out).channel.length };
+      if (r.failed) throw new Error(`${r.failed} (see serve.log)`);
+      if (r.skipped) return { skipped: r.skipped };
+      log(r.ok);
+      return undefined;
+    } finally {
+      p.stdin.end();
+      if (exited === null)
+        try {
+          process.kill(-p.pid, "SIGTERM");
+        } catch {
+          /* gone already */
+        }
+    }
+  },
+
   /** Refuse the phone's steps without a Test build or the lab's https hosts. */
   async phoneInputs(_st, _ctx, { settings }) {
     const p = phoneInputProblems(settings, existsSync);

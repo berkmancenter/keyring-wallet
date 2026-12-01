@@ -75,6 +75,10 @@ export function configProblems(config) {
  *   lock.busyFile, which is null: no machine path is in the config);
  * - LAB_FARM_RUN: on a farm target, the runner's name, set for one run once the plan owner has said yes to it; it can
  *   only refuse (target.mjs, farmRunProblems), never pick the target;
+ * - LAB_GRANTER_DID: the agent's granter to declare at pair (`--granter-did`, plan D51), when the lab cannot read the
+ *   phone's administrator DID itself (a farm target); a declared lab deviation (chat.mjs);
+ * - LAB_CHAT=1, LAB_CHAT_WAIT_MIN: the chat step starts the plugin's serve and waits that long (default 5 min) for
+ *   Keyring's introduction (chat.mjs); off, it is skipped as a known gap;
  * - LAB_KEEP=1: leave the lab running at the end;
  * - DRY=1: print every step, run none.
  */
@@ -111,7 +115,8 @@ export function resolveSettings(config, env, home) {
     plugin: { ...pl, src: pluginSrc, bin: join(pluginSrc, pl.binary) },
     app: { apk: env.LAB_APK || "", appId: env.LAB_APP_ID || "", commit: env.LAB_APP_COMMIT || "" },
     appium: { ...config.appium },
-    pairing: { ...config.pairing },
+    pairing: { ...config.pairing, granterDid: env.LAB_GRANTER_DID || "" },
+    chat: { on: env.LAB_CHAT === "1", waitMin: Math.min(Math.max(Number(env.LAB_CHAT_WAIT_MIN) || 5, 1), 30) },
     emulator: {
       ...config.emulator,
       avd: env.LAB_AVD || config.emulator.avd,

@@ -35,7 +35,8 @@ Test build on the emulator.
 | leg | `e2e-packages` | `npm ci` in `e2e/`, once |
 | leg | `plugin-checkout`, `plugin-build` | the plugin from Keyring's fork at the pinned commit, cloned when absent and built with `cargo build --locked`; a checkout at another commit or with local changes is refused, never moved or cleaned |
 | leg | `link-phone` | install, onboard and link the phone to the lab VTA by its address; the lab owner's grant for its key |
-| leg | `pair` | "Connect an agent" in the app and the plugin's `pair` in a terminal (below) |
+| leg | `pair` | "Connect an agent" in the app and the plugin's `pair` in a terminal, with the phone's administrator DID declared as the agent's granter (below) |
+| leg | `chat` | the chat row: the plugin's `serve` takes Keyring's introduction. **Skipped as a known gap** until `LAB_CHAT=1` and Keyring's introduction sender (#1298) (below) |
 | leg | `p1-stack`, `p1-rooms-plan`, `p1-rooms` | the P1 hook: **skipped** until `LAB_COMMUNITY` names the local lab community (below) |
 | leg | `walk` | `run-agent-connect-walk.js` with `WALK_LAB=1`: every walk state that needs no community (below) |
 | leg | `companion` | the dated run companion in the run directory (`LAB_COMPANION_DIR` to write it beside the plan), written from the walk's rows (below) |
@@ -161,7 +162,8 @@ A pin moves only in a commit that says why, with the new build's sha256 measured
 2. **In a terminal:** the plugin's own `vta-agent-memory pair --vta-did <the lab VTA>`, built from Keyring's fork at the
    commit `lab.config.json` pins (the one `scripts/openvtc/PINS.json` pins as `vta-agent-memory-agent-connect`), in a
    home of its own under the run directory. On a machine with no plugin config, its normal command asks for the VTA's
-   DID again, and the driver types it, as a person would. No other flag is passed.
+   DID again, and the driver types it, as a person would. The one other flag passed is `--granter-did` (below); none
+   touches the number or the biometric.
 3. **The link:** read from the terminal and pasted into "Paste the link instead". The emulator has no camera on the
    terminal.
 4. **The number:** when the phone asks for it, the driver reads the number the terminal printed and types it into the
@@ -182,12 +184,41 @@ the lab VTA by its address and shows a temporary key. ref-25's administrator the
 loopback URL (`lib/grant.mjs`, the entry ref-25's K23-0 case gives Keyring). The agent's own entry is made by the
 phone, at Approve.
 
+**The agent's granter** is a second declared lab deviation (plan D51). The plugin accepts Keyring's introduction, which
+names the chat it may take messages from, only from its ACL entry's granter. On the P0 fallback the phone writes that
+entry, so the granter is the phone's administrator DID, and the plugin at the pin cannot read it from the VTA yet
+(vta-sdk 0.94.0's rotation does not hand back the `acl/swap-key` answer). So the driver declares it by hand:
+`pair --vta-did <the lab VTA> --granter-did <the phone's administrator DID>`. Once the phone is at the scanner, it reads
+that DID as ref-25's administrator from the lab VTA's `acl/list/0.4`: the one unrestricted administrator besides
+itself, as `hcp/stack.mjs manage phone` does (`lib/chat.mjs`). `LAB_GRANTER_DID` names it instead, the only way on a
+farm target, where the lab holds no administrator seed. The driver checks that `pair` printed the same
+`granter <did> (declared by hand)`, and records it in `pair-result.json` (`granterDid`, `granterSource`), the run log
+and the run companion. It is never announced to testers. When no DID can be found, `pair` runs without the flag, the
+result says why (`granterWhy`) and the chat step records a known gap; the pairing itself does not fail.
+
 **A pairing can wait on the community.** Connecting needs a persona, and a phone gets one only by joining a community
 (companion 2026-11-28-al-2, finding 8). Until Keyring's local lab community is online, "Connect an agent" shows "no
 persona", and the `pair` step is recorded as **skipped: waits on the local lab community**, not as passed or failed.
 
 The driver writes `pair-result.json` (the outcome, whether a number was asked and typed, the fingerprint touches, the
 agent's DID) and `pair-terminal.txt` (everything the terminal printed) to the run directory.
+
+## The chat row
+
+The `chat` step (`lib/chat.mjs`, effect `chatServe`) comes after the pairing. With `LAB_CHAT=1` it starts the plugin's
+own `serve` in the pairing's home, as Claude Code would start it (MCP over stdio: `initialize`, then
+`notifications/initialized`), with its log in `serve.log`. It then waits up to `LAB_CHAT_WAIT_MIN` minutes (default 5,
+at most 30) for the plugin to accept Keyring's introduction from the declared granter (`connect-introduction.json`
+beside the plugin's config), and stops `serve` either way.
+
+- an introduction accepted: **ok**;
+- `serve` not answering `initialize`, or stopping before an introduction: **failed**;
+- no introduction in the wait: **skipped: known gap**, naming Keyring's introduction sender (keyring #1298, not merged).
+
+Without `LAB_CHAT=1`, or when the pairing did not pair or declared no granter, the step is skipped with its reason and
+starts nothing. So the leg does not fail on the chat row today. Once #1298 is in the build, `LAB_CHAT=1` proves the
+introduction; the message round trip itself (a chat line from the phone reaching `serve` as a
+`notifications/claude/channel` event, and the reply) is for the milestone run.
 
 ## The walk and its run companion
 
@@ -455,10 +486,11 @@ ref-25's default lab (`~/vti-stack/agent-connect-lab`, ports 8161, 7061, 6391).
 | `lib/pins.mjs` | What is on disk against the pins (pure) |
 | `lib/plan.mjs` | The steps as data, for either target, and how a DRY run prints them (pure) |
 | `lib/leg.mjs` | The leg's steps: the pairing's inputs, the drivers' environment, the result lines (pure) |
-| `lib/legRun.mjs` | The effects the leg's steps name: the plugin checkout, the link with its grant, the companion, the P1 hook |
+| `lib/legRun.mjs` | The effects the leg's steps name: the plugin checkout, the link with its grant, the chat row's `serve`, the companion, the P1 hook |
 | `lib/pairOutput.mjs` | The plugin's terminal read as a person reads it, and the number rule (pure) |
 | `lib/fingerprint.mjs` | The emulator's fingerprint, the gate's way (pure) |
 | `lib/grant.mjs` | The lab owner's grant for the phone's link key (the entry pure; the call through ref-25's client) |
+| `lib/chat.mjs` | The agent's granter declared at `pair` (D51), and the chat step that runs the plugin's `serve` (pure, but for the `acl/list` read) |
 | `lib/companion.mjs` | The dated run companion from the walk's rows, and its review-index row (pure) |
 | `lib/p1.mjs` | The P1 hook: off until `LAB_COMMUNITY`; the stack, the rooms (pure) |
 | `lib/hcp.mjs` | The HCP phase: its settings, pins, guards (the `.dev` app only) steps, and the stack's parsing (pure) |

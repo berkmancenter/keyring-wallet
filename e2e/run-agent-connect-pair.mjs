@@ -12,9 +12,16 @@
  * Needs: the lab up (e2e/lab-agent-connect/run.mjs), a Test build (KEYRING_AGENT_CONNECT_BUILD=1) installed and linked
  * to the lab VTA (prep-link-lab-vta.mjs, E2E_KEEP_APP=1), so this session keeps the install (E2E_KEEP_STATE=1).
  *
+ * The agent's granter (plan D51), a declared lab deviation: the plugin accepts Keyring's introduction only from the
+ * granter of its entry, which on the P0 fallback it learns only from `pair --granter-did`. The driver declares the linked
+ * phone's administrator DID there: GRANTER_DID when given, else read from the lab VTA's `acl/list` as its administrator
+ * (ADMIN_SEED_FILE, VTA_BASE_URL; lab-agent-connect/lib/chat.mjs) once the phone is at the scanner. With neither, or when
+ * the read fails, `pair` runs without it and the result says why; the chat step then records a known gap.
+ *
  * Environment: VTA_DID (the lab VTA), PAIR_BIN (the plugin's built binary), PAIR_HOME (a home of its own for the
  * plugin: its config and session store), ANDROID_UDID (the lab's emulator), FINGER (the enrolled finger, default 1),
- * AGENT_NAME (default "Lab agent"), and the harness's usual ones (APPIUM_PORT, E2E_RUN_DIR, E2E_APP_ID).
+ * AGENT_NAME (default "Lab agent"), GRANTER_DID or ADMIN_SEED_FILE and VTA_BASE_URL (the granter, above), and the
+ * harness's usual ones (APPIUM_PORT, E2E_RUN_DIR, E2E_APP_ID).
  *
  * Output: `LAB-PAIR <json>` on its last line and pair-result.json in the run directory, with the terminal's text in
  * pair-terminal.txt. Exit 0 paired; 3 when the pairing waits on the local lab community (the phone holds no persona,
@@ -25,8 +32,10 @@
 import "./lib/cli-guard.js";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
+import { GRANTER_DEVIATION, granterArgs, granterFromTerminal, granterSource, pluginEnv, readPhoneAdmin } from "./lab-agent-connect/lib/chat.mjs";
 import { attendedOnly, authWindowIn, touchCommands } from "./lab-agent-connect/lib/fingerprint.mjs";
 import { linkFrom, nextAfterLink, readPairOutput } from "./lab-agent-connect/lib/pairOutput.mjs";
 import { printFailure, printSuccess } from "./lib/banner.js";
@@ -42,8 +51,9 @@ const PAIR_HOME = process.env.PAIR_HOME;
 const SERIAL = process.env.ANDROID_UDID || "";
 const FINGER = process.env.FINGER || "1";
 const AGENT_NAME = process.env.AGENT_NAME || "Lab agent";
+const GRANTER = { given: process.env.GRANTER_DID || "", adminSeedFile: process.env.ADMIN_SEED_FILE || "", baseUrl: process.env.VTA_BASE_URL || "" };
 
-const result = { outcome: "failed", numberAsked: null, numberTyped: null, flow: null, notes: [] };
+const result = { outcome: "failed", numberAsked: null, numberTyped: null, flow: null, granterDid: null, granterSource: null, notes: [] };
 let terminal = "";
 let pairProc;
 
@@ -76,16 +86,39 @@ async function afterLinkScreen(d) {
   return "other";
 }
 
-/** Start the plugin's `pair`, as typed at a terminal; it asks for the VTA's DID again, and is answered as a person would. */
-function startPair() {
+/**
+ * The granter to declare (D51): given, or the phone's administrator DID read from the lab VTA's `acl/list`. Never
+ * throws: without one, `pair` runs without `--granter-did` and the result says why (`granterWhy`).
+ */
+async function findGranter() {
+  result.granterSource = granterSource(GRANTER);
+  try {
+    if (result.granterSource === "given") {
+      granterArgs(GRANTER.given); // refuses a value that is not a DID
+      return GRANTER.given;
+    }
+    if (result.granterSource === "acl-list") {
+      const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+      const r = await readPhoneAdmin({ repo, baseUrl: GRANTER.baseUrl, vtaDid: VTA_DID, adminSeedFile: GRANTER.adminSeedFile });
+      if (r.did) return r.did;
+      result.granterWhy = r.error;
+      return null;
+    }
+    result.granterWhy = "no GRANTER_DID, and no lab VTA administrator to read the phone's DID with (a farm target)";
+  } catch (err) {
+    result.granterWhy = `no granter (${result.granterSource}): ${String(err?.message ?? err).split("\n")[0]}`;
+  }
+  return null;
+}
+
+/**
+ * Start the plugin's `pair`, as typed at a terminal; it asks for the VTA's DID again, and is answered as a person would.
+ * The one flag beyond `--vta-did` is the declared granter (D51), when there is one.
+ */
+function startPair(granterDid) {
   mkdirSync(PAIR_HOME, { recursive: true });
-  const env = {
-    ...process.env,
-    HOME: PAIR_HOME,
-    XDG_CONFIG_HOME: join(PAIR_HOME, ".config"),
-    VTA_AGENT_MEMORY_CONFIG: join(PAIR_HOME, "config.json"),
-  };
-  const p = spawn(PAIR_BIN, ["pair", "--vta-did", VTA_DID], { env, stdio: ["pipe", "pipe", "pipe"] });
+  const env = pluginEnv(PAIR_HOME);
+  const p = spawn(PAIR_BIN, ["pair", "--vta-did", VTA_DID].concat(granterArgs(granterDid)), { env, stdio: ["pipe", "pipe", "pipe"] });
   let answered = false;
   const take = (chunk) => {
     terminal += chunk.toString();
@@ -96,7 +129,8 @@ function startPair() {
   };
   p.stdout.on("data", take);
   p.stderr.on("data", take);
-  p.exited = new Promise((r) => p.on("exit", (code) => r(code)));
+  // "close", not "exit": the last lines (the granter `pair` recorded) are read only once its output has ended.
+  p.exited = new Promise((r) => p.on("close", (code) => r(code)));
   return p;
 }
 
@@ -165,7 +199,15 @@ try {
   await waitForTestId(d, "ConnectScan", 60000);
 
   // 2. The owner runs the command in their terminal; it prints the link (and, on the deviceEnrol path, the number).
-  pairProc = startPair();
+  const granterDid = await findGranter();
+  if (granterDid) {
+    result.granterDid = granterDid;
+    result.notes.push(`${GRANTER_DEVIATION}: ${granterDid} (${result.granterSource})`);
+    console.log(`[pair] declaring the granter ${granterDid} (${result.granterSource}): ${GRANTER_DEVIATION}`);
+  } else {
+    result.notes.push(`no granter declared (${result.granterWhy}): the plugin will refuse Keyring's introduction (D51)`);
+  }
+  pairProc = startPair(granterDid);
   const printed = await untilTerminal((o) => o.link && o.vtaDid, 60000, "link");
   if (printed.vtaDid !== VTA_DID) throw new Error(`the terminal pairs with ${printed.vtaDid}, not the lab VTA ${VTA_DID}`);
   result.flow = printed.flow;
@@ -210,6 +252,10 @@ try {
   result.agentDid = done.agentDid;
   result.pluginExit = await pairProc.exited;
   if (result.pluginExit !== 0) throw new Error(`the plugin exited ${result.pluginExit} after Approved`);
+  if (granterDid) {
+    const recorded = granterFromTerminal(terminal);
+    if (recorded !== granterDid) throw new Error(`the plugin recorded the granter ${recorded ?? "(none)"}, not the declared ${granterDid}`);
+  }
   result.outcome = "paired";
   printSuccess("agent-connect-pair");
 } catch (err) {
