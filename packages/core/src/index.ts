@@ -57,7 +57,6 @@ import { TourProvider } from './contexts/tour/tour-provider'
 import { useDeveloperMode } from './hooks/developer-mode'
 import usePreventScreenCapture from './hooks/screen-capture'
 import useBifoldAgentSetup from './hooks/useBifoldAgentSetup'
-import { agentConnectAvailableInBuild } from './modules/connected-agents/agentConnectBuild'
 import { setAgentConnectEnabled as setAgentConnectFlag } from './modules/connected-agents/agentConnectFlag'
 import { setAgentRoomsEnabled as setAgentRoomsFlag } from './modules/connected-agents/agentRoomsFlag'
 import { OpenIDCredentialRecordProvider } from './modules/openid/context/OpenIDCredentialRecordProvider'
@@ -284,18 +283,13 @@ export type {
   ChatMessageIds,
 } from './modules/chat'
 export { EnforcementCheckCard, EnforcementCheckIds } from './modules/trust-tasks'
-// The agent-connect developer switches, for the app's Developer settings and its start-up apply (backlog 2, R4).
-// Agent connect's is exported behind the build (agentConnectBuild.ts): in a build without agent connect the export does
-// nothing, as the flag's own setter refuses too, so a store build cannot turn it on through this package (2026-11-28).
-export const setAgentConnectEnabled = (enabled: boolean): void => {
-  if (agentConnectAvailableInBuild()) setAgentConnectFlag(enabled)
-}
+// The agent-connect developer switches, for the app's Developer settings and its start-up apply (backlog 2, R4). In
+// every build, store builds included, and off by default (Alberto, 2026-11-30).
+export const setAgentConnectEnabled = (enabled: boolean): void => setAgentConnectFlag(enabled)
 export { setHcpEnabled } from './modules/connected-agents/hcp/hcpFlag'
 // P1's rooms switch, for the Developer screen's "Agents in rooms (P1)" row and the start-up apply (backlog 3, B3-Z).
-// Behind the build the same way; its own setter refuses too, and it reads on only while agent connect is on.
-export const setAgentRoomsEnabled = (enabled: boolean): void => {
-  if (agentConnectAvailableInBuild()) setAgentRoomsFlag(enabled)
-}
+// In every build too, off by default; it reads on only while agent connect is on.
+export const setAgentRoomsEnabled = (enabled: boolean): void => setAgentRoomsFlag(enabled)
 export {
   setupTrustTasksInbound,
   setTspCarriageEnabled,
@@ -701,6 +695,3 @@ export {
   REQUIRED_DEFAULT_KMS_BACKEND,
   REQUIRED_KMS_BACKENDS,
 } from './modules/trust-tasks/module/vtaKeys'
-// Whether this build carries agent connect at all: false in every store build (decided 2026-11-28). The Developer
-// screen hides agent connect's and the rooms tier's switch rows with it.
-export { agentConnectAvailableInBuild }

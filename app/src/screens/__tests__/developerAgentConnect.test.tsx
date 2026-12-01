@@ -16,12 +16,8 @@ import Developer from '../Developer'
 
 const mockSetAgentConnectEnabled = jest.fn()
 const mockSetHcpEnabled = jest.fn()
-// Whether the build carries agent connect (KEYRING_AGENT_CONNECT_BUILD=1, agentConnectBuild.ts): a test build here,
-// as test-builds.yml makes one; the store-build case below turns it off.
-let mockAvailableInBuild = true
 jest.mock('@bifold/core', () => ({
   ...jest.requireActual('@bifold/core'),
-  agentConnectAvailableInBuild: () => mockAvailableInBuild,
   setAgentConnectEnabled: (enabled: boolean) => mockSetAgentConnectEnabled(enabled),
   setHcpEnabled: (enabled: boolean) => mockSetHcpEnabled(enabled),
   // The loader also reads the login attempts from the keychain, whose native module isn't in jest.
@@ -92,18 +88,7 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks())
 
 describe('the agent-connect developer switches', () => {
-  afterEach(() => {
-    mockAvailableInBuild = true
-  })
-
-  it('a store build shows neither row: nothing on the screen can turn agent connect on there', () => {
-    mockAvailableInBuild = false
-    const tree = developer()
-    expect(tree.queryByTestId(AGENT_ROW)).toBeNull()
-    expect(tree.queryByTestId(HCP_ROW)).toBeNull()
-  })
-
-  it('// control: a build carrying agent connect shows both rows', () => {
+  it('every build shows both rows: no build value hides them (Alberto, 2026-11-30)', () => {
     const tree = developer()
     expect(tree.getByTestId(AGENT_ROW)).toBeTruthy()
     expect(tree.getByTestId(HCP_ROW)).toBeTruthy()
