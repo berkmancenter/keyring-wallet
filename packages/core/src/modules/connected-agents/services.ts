@@ -256,6 +256,8 @@ export function connectedAgentsServices(
   )
   const agentNameOf = verifiedAgentNameOf(agent)
   const connections = new AgentConnectionStore(agent)
+  // The pairings a Connect screen is driving in this session, by the key each entry was made for.
+  const livePairings = new Set<string>()
   const randomBytes = (length: number) => agent.kms.randomBytes({ length })
   const agentActions = new AgentActions({
     clock,
@@ -604,6 +606,8 @@ export function connectedAgentsServices(
         },
         // An entry that came back differing from the grant is removed at once, by the actions' own Remove.
         removeLeftover: (id) => agentActions.remove(id),
+        // The pairings a screen is driving: the reconcile takes up only the others.
+        live: livePairings,
       },
       onState
     )

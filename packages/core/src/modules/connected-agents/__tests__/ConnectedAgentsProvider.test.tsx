@@ -367,6 +367,38 @@ describe('useAgentPairing', () => {
     expect(polls).toHaveLength(2)
     jest.useRealTimers()
   })
+
+  // Leaving the screen stops its polling. The driver is told, so that a pairing still waiting for its agent is
+  // taken up by the reconcile (its row was written when the grant landed).
+  it('leaving the screen releases the pairing it was driving; CONTROL: a screen that never used the driver releases nothing', async () => {
+    const release = jest.fn()
+    const made = jest.fn()
+    const driver = {
+      state: { phase: 'idle' },
+      approve: jest.fn(async () => ({ phase: 'awaitingEnrolment' }) as unknown as PairingState),
+      release,
+    } as unknown as PairingDriver
+    const { services } = fakeServices({
+      driver: async () => {
+        made()
+        return driver
+      },
+    })
+    const used = renderHook(() => useAgentPairing(), { wrapper: wrap(services) })
+    await act(async () => {
+      await used.result.current.approve()
+    })
+    expect(release).not.toHaveBeenCalled()
+    used.unmount()
+    await act(async () => undefined)
+    expect(release).toHaveBeenCalledTimes(1)
+
+    const unused = renderHook(() => useAgentPairing(), { wrapper: wrap(services) })
+    unused.unmount()
+    await act(async () => undefined)
+    expect(made).toHaveBeenCalledTimes(1)
+    expect(release).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('memories', () => {
