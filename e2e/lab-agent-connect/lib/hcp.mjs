@@ -273,16 +273,26 @@ export function hcpPlan(s, h, repo) {
     },
     {
       id: "emulator-ready",
-      title: "the emulator unlocked with its PIN and kept awake (no ports reversed: the phone reaches the stack at its https hosts)",
+      title: "the emulator unlocked with its PIN (checked) and kept awake (no ports reversed: the phone reaches the stack at its https hosts)",
       phase: "up",
       build: () => ({
         cmds: [
           adb("shell", "svc", "power", "stayon", "true"),
           adb("shell", "settings", "put", "system", "screen_off_timeout", "1800000"),
-          adb("shell", "input", "keyevent", "224"),
-          adb("shell", "wm", "dismiss-keyguard"),
-          adb("shell", "input", "text", s.emulator.pin),
-          adb("shell", "input", "keyevent", "66"),
+          {
+            // Paced and checked: sent back to back right after boot, the PIN reached the lock screen before its bouncer
+            // and the keyguard stayed up, and Appium's settings app then never started (lab run r5, r6).
+            cmd: "sh",
+            args: [
+              "-c",
+              'for i in 1 2 3 4 5; do adb -s "$1" shell input keyevent 224; sleep 1; adb -s "$1" shell wm dismiss-keyguard; sleep 2; ' +
+                'adb -s "$1" shell input text "$2"; sleep 1; adb -s "$1" shell input keyevent 66; sleep 3; ' +
+                'adb -s "$1" shell dumpsys window | grep -q "isKeyguardShowing=true" || exit 0; done; echo "the keyguard is still up" >&2; exit 1',
+              "unlock",
+              s.emulator.serial,
+              s.emulator.pin,
+            ],
+          },
         ],
       }),
     },
