@@ -15,6 +15,7 @@ import Button, { ButtonType } from '../../../components/buttons/Button'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
 import { testIdWithKey } from '../../../utils/testable'
+import { AgentTag } from '../../connected-agents/components/AgentMark'
 
 import { type DeviceStatus, lastSeenOf, platformKeyOf } from './deviceWords'
 import { localDateTime } from './localTime'
@@ -37,6 +38,11 @@ export interface DeviceView {
   limited?: boolean
   /** RFC 3339, when its access to the agent lapses (VTI-ACL-053 bounds what this phone adds by its own). */
   expiresAt?: string
+  /**
+   * Its binding reads as an AI agent: something the owner connected, not the owner on another device. Such a row is
+   * here only when the AI agents screen does not offer it (vtaDevices.ts `devicesOfTheOwner`), and carries the mark.
+   */
+  aiAgent?: true
 }
 
 export const DeviceRow: React.FC<{
@@ -56,6 +62,7 @@ export const DeviceRow: React.FC<{
     card: { backgroundColor: ColorPalette.brand.secondaryBackground, borderRadius: 8, padding: 16, gap: 8 },
     muted: { color: ColorPalette.grayscale.mediumGrey },
     did: { fontFamily: 'Menlo', fontSize: 12, color: ColorPalette.grayscale.mediumGrey },
+    nameRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   })
 
   const seen = lastSeenOf(device.lastSeenAt, now)
@@ -79,7 +86,15 @@ export const DeviceRow: React.FC<{
   return (
     <View style={styles.card} testID={testIdWithKey(`AgentDevice_${key}`)}>
       <View style={{ gap: 2 }}>
-        <ThemedText variant="bold">{device.name}</ThemedText>
+        {device.aiAgent ? (
+          // The mark the AI agents screens put beside an agent's name, so this row does not read as another device of yours.
+          <View style={styles.nameRow} testID={testIdWithKey(`AgentDeviceAiAgent_${key}`)}>
+            <ThemedText variant="bold">{device.name}</ThemedText>
+            <AgentTag />
+          </View>
+        ) : (
+          <ThemedText variant="bold">{device.name}</ThemedText>
+        )}
         {about ? <ThemedText style={styles.muted}>{about}</ThemedText> : null}
         {device.limited ? (
           <ThemedText style={styles.muted} testID={testIdWithKey(`AgentDeviceAccess_${key}`)}>
