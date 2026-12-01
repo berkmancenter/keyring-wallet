@@ -336,8 +336,8 @@ minutes between attempts that fail on a tunnel (`stack.mjs` says so when cloudfl
 **The app.** Only a side-by-side Keyring Dev build is installed: app id `asml.bkc.harvard.wallet.dev`, label "Keyring
 Dev". The run refuses the Play Store app's id (`asml.bkc.harvard.wallet`) in the config, in `LAB_APP_ID` and in the
 APK's own package (`aapt2 dump badging`), so it never installs, clears or uninstalls that app. Build the APK as a Test
-build (`KEYRING_AGENT_CONNECT_BUILD=1`) of a branch with the HCP screens, with a `.dev` application id suffix and the
-"Keyring Dev" label.
+build (`test-builds.yml`) of a branch with the HCP screens, with a `.dev` application id suffix and the
+"Keyring Dev" label. Agent connect is in every build, off by default; the run turns on Developer › Agent connect (and HCP).
 
 **Inputs:** `LAB_APK` (the Keyring Dev APK), `LAB_HCP_CLI_BIN` (the CLI; its sha256 must be the pin's),
 and `DOCKER_HOST` when the images are on a rootless daemon. cloudflared must be on `PATH`. Where each user runs their own adb
