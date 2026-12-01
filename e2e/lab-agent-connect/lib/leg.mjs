@@ -64,7 +64,10 @@ export function pairSteps(s, repo) {
   return [
     {
       id: "phone-inputs",
-      title: "the phone's inputs: a Test build to install (LAB_APK), and the lab at two https hosts",
+      title:
+        s.target?.kind === "farm"
+          ? `the phone's inputs: a Test build to install (LAB_APK); the phone reaches the runner ${s.target.runner} at its own https hosts`
+          : "the phone's inputs: a Test build to install (LAB_APK), and the lab at two https hosts",
       phase: "leg",
       effect: "phoneInputs",
     },
@@ -93,7 +96,10 @@ export function pairSteps(s, repo) {
     },
     {
       id: "link-phone",
-      title: "install, onboard and link the phone to the lab VTA by its address (prep-link-lab-vta.mjs); the lab owner's grant for its key by ref-25's administrator",
+      title:
+        s.target?.kind === "farm"
+          ? `install, onboard and link the phone to the runner ${s.target.runner}'s VTA by its address (prep-link-lab-vta.mjs); the grant for its key by the runner's operator, by hand, under the plan owner's approval`
+          : "install, onboard and link the phone to the lab VTA by its address (prep-link-lab-vta.mjs); the lab owner's grant for its key by ref-25's administrator",
       phase: "leg",
       effect: "linkPhone",
       cmds: [{ cmd: "node", args: [join(e2e, "prep-link-lab-vta.mjs")], cwd: e2e }],

@@ -10,7 +10,9 @@ name: Framework quality
 #
 # Job names: "Framework lint and format", "Framework tests" (the one the ruleset
 # requires; it passes only when every part passes), "Framework tests scope · …",
-# "Type check (ratchet)". The wallet's own "Lint+Format+Types" and "Testing" in
+# "Type check (ratchet)", and "Docs-only guard" (the docs fast lane: on a docs-only
+# change the others are skipped by condition, scripts/ci/docs-only.mjs). The wallet's
+# own "Lint+Format+Types" and "Testing" in
 # quality.yml are unchanged and separate.
 
 on:
@@ -18,8 +20,13 @@ on:
     # Every base branch, not only main, like Code Quality and Commit Requirements: a stacked PR (into a feature
     # branch, or into the PR below it) gets the same framework checks as one into main. The main ruleset still only
     # requires them for PRs into main. "edited" covers the retarget to main after the PR below merges, so the two
-    # required framework checks report on the new base.
-    types: [opened, synchronize, reopened, labeled, edited]
+    # required framework checks report on the new base. No "labeled": nothing here reads a label, and a label change
+    # re-ran every job.
+    # "edited" still re-runs on every edit, not only a retarget: a job skipped by condition reports under its own
+    # name, and a skip counts as passing, so skipping on a title or body edit would replace a red required check with
+    # a green one (main has no merge queue behind it). A skipped job's name expression is not evaluated, so it cannot
+    # be renamed out of the way either (tried on #1302). A title or body edit's run is cut short by the next push.
+    types: [opened, synchronize, reopened, edited]
   # The merge queue (feat/agent-connect, 2026-11-28): "Framework tests" and "Type check (ratchet)" are required there,
   # so they report on the queue's commit too, with no path filter. The tests select against the queue's base.
   merge_group:
@@ -36,10 +43,57 @@ on:
 permissions:
   contents: read
 
+# One run per pull request and workflow: a newer push cancels the run it supersedes. A merge queue entry has a ref of
+# its own (gh-readonly-queue/…), so entries never cancel each other, and a push to main is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # The docs fast lane's guard, first in the workflow: is this change documentation only (scripts/ci/docs-only.mjs
+  # says what counts, and why)? The heavy jobs below are skipped when it says yes; they are skipped by condition, so
+  # the required checks still report (skipped counts as passing) and nothing waits for them. Fail safe: the heavy jobs
+  # run unless this job finished and said docs_only=true, so a failed or missing guard runs everything. It diffs the
+  # pull request's merge base and head, or in the merge queue the queue's base and the queued commit (which also
+  # holds the entries ahead of it), so a pull request cannot be docs-only at review and something else at merge. The
+  # guard is run as it is on that base, never the pull request's own copy; a base without it means code.
+  docs:
+    runs-on: ubuntu-22.04
+    name: Docs-only guard
+    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    outputs:
+      docs_only: ${{ steps.guard.outputs.docs_only }}
+    steps:
+      # History without file contents: the diff needs commits and trees only.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: scripts/ci
+
+      - name: Is this change docs-only?
+        id: guard
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          QUEUE_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = merge_group ]; then base=$QUEUE_BASE head=$QUEUE_HEAD; else base=$PR_BASE head=$PR_HEAD; fi
+          if ! git show "$base:scripts/ci/docs-only.mjs" > "$RUNNER_TEMP/docs-only.mjs" 2>/dev/null; then
+            echo "The base ($base) has no scripts/ci/docs-only.mjs: treated as a code change, everything runs."
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          node "$RUNNER_TEMP/docs-only.mjs" --base "$base" --head "$head"
+
   lint:
     runs-on: ubuntu-22.04
     name: Framework lint and format
+    needs: docs
+    if: ${{ !cancelled() && needs.docs.outputs.docs_only != 'true' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -95,8 +149,26 @@ jobs:
       - name: Setup NodeJS
         uses: ./.github/workflows/actions/setup-node
 
+      # The framework's dependency cache, restored here and never saved. The entry every pull request and the merge
+      # queue can read is the one framework-full.yml saves on main; this step names the same paths and the same key, or
+      # it matches nothing. On a hit yarn runs no install script, so the install below downloads nothing and a refused
+      # binary download cannot fail it. For the same reason the key hashes app/patches: the app's postinstall
+      # (patch-package) does not run on a hit, so an entry made with other patches must not match.
+      # scripts/ci/yarn-install.test.mjs holds every copy of the paths and the key together.
+      - name: Restore dependencies (saved on main by the framework's full suite)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            node_modules
+            app/node_modules
+            packages/*/node_modules
+            .yarn/cache
+            .yarn/install-state.gz
+          key: framework-deps-v2-${{ runner.os }}-${{ hashFiles('yarn.lock', '.yarnrc.yml', '.yarn/patches/**', 'app/patches/**', 'package.json', 'app/package.json', 'packages/*/package.json', '.github/workflows/actions/setup-node/action.yml') }}
+
+      # Tried again when it fails: scripts/ci/yarn-install.sh says why.
       - name: Install dependencies
-        run: yarn install --immutable
+        run: bash scripts/ci/yarn-install.sh
 
       - name: Build the Node-consumed packages
         run: yarn build:packages
@@ -171,7 +243,8 @@ jobs:
   test-part:
     runs-on: ubuntu-22.04
     name: Framework tests part ${{ matrix.part }}/4
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    needs: docs
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.docs.outputs.docs_only != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -219,17 +292,20 @@ jobs:
         uses: actions/cache@v4
         with:
           # The one install of the repository (app and packages/* are its workspaces, one yarn.lock at the root).
+          # The key hashes everything an install script reads: app/patches too, since the app's postinstall
+          # (patch-package) does not run again when this entry is restored.
           path: |
             node_modules
             app/node_modules
             packages/*/node_modules
             .yarn/cache
             .yarn/install-state.gz
-          key: framework-deps-v2-${{ runner.os }}-${{ hashFiles('yarn.lock', '.yarnrc.yml', '.yarn/patches/**', 'package.json', 'app/package.json', 'packages/*/package.json', '.github/workflows/actions/setup-node/action.yml') }}
+          key: framework-deps-v2-${{ runner.os }}-${{ hashFiles('yarn.lock', '.yarnrc.yml', '.yarn/patches/**', 'app/patches/**', 'package.json', 'app/package.json', 'packages/*/package.json', '.github/workflows/actions/setup-node/action.yml') }}
 
+      # Tried again when it fails: scripts/ci/yarn-install.sh says why.
       - name: Install dependencies
         if: steps.plan.outputs.work == 'true'
-        run: yarn install --immutable
+        run: bash scripts/ci/yarn-install.sh
 
       - name: Build what the tests load
         if: steps.plan.outputs.work == 'true' && steps.plan.outputs.build != ''
@@ -264,8 +340,10 @@ jobs:
   test:
     runs-on: ubuntu-22.04
     name: Framework tests
-    needs: test-part
-    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    needs: [docs, test-part]
+    # Skipped, not failed, when the parts were skipped as docs-only: the guard said so. Any other skip of the parts
+    # (a failed guard runs them; nothing else skips them) still fails here.
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.docs.outputs.docs_only != 'true'
     outputs:
       scope: ${{ needs.test-part.outputs.scope }}
     steps:
@@ -279,8 +357,8 @@ jobs:
 
   scope:
     name: Framework tests scope · ${{ needs.test.outputs.scope || 'unknown' }}
-    needs: test
-    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    needs: [docs, test]
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.docs.outputs.docs_only != 'true'
     runs-on: ubuntu-22.04
     steps:
       - name: Scope
@@ -294,6 +372,8 @@ jobs:
   typecheck:
     runs-on: ubuntu-22.04
     name: Type check (ratchet)
+    needs: docs
+    if: ${{ !cancelled() && needs.docs.outputs.docs_only != 'true' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -304,8 +384,26 @@ jobs:
       - name: Setup NodeJS
         uses: ./.github/workflows/actions/setup-node
 
+      # The framework's dependency cache, restored here and never saved. The entry every pull request and the merge
+      # queue can read is the one framework-full.yml saves on main; this step names the same paths and the same key, or
+      # it matches nothing. On a hit yarn runs no install script, so the install below downloads nothing and a refused
+      # binary download cannot fail it. For the same reason the key hashes app/patches: the app's postinstall
+      # (patch-package) does not run on a hit, so an entry made with other patches must not match.
+      # scripts/ci/yarn-install.test.mjs holds every copy of the paths and the key together.
+      - name: Restore dependencies (saved on main by the framework's full suite)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            node_modules
+            app/node_modules
+            packages/*/node_modules
+            .yarn/cache
+            .yarn/install-state.gz
+          key: framework-deps-v2-${{ runner.os }}-${{ hashFiles('yarn.lock', '.yarnrc.yml', '.yarn/patches/**', 'app/patches/**', 'package.json', 'app/package.json', 'packages/*/package.json', '.github/workflows/actions/setup-node/action.yml') }}
+
+      # Tried again when it fails: scripts/ci/yarn-install.sh says why.
       - name: Install dependencies
-        run: yarn install --immutable
+        run: bash scripts/ci/yarn-install.sh
 
       - name: Build the Node-consumed packages
         run: yarn build:packages

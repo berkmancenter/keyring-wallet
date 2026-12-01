@@ -1,0 +1,176 @@
+{
+  "about": "\"Answers other people\" on an HCP agent (step 7.29, C5; backlog 4 part 11): the setting row and its confirmation sheet, as views: unreachable, behind the HCP flag. Read with agent-connect-screens.json by the screen catalogue, with the same fields. Its words are the HcpAnswers.<key> ids of hcp/answersOn/copy.ts, read back through __tests__/fixtures/hcpWordSource.ts. Agent names are data inside those words, so no entry lists them. No HCP frame draws this row: frames 14 and 15 draw the base path's, whose row, values, helpers and turn-on sheet plan §6 gives the HCP row too.",
+  "canvas": "docs/plans/agent-connect-plan/canvas/",
+  "kit": "docs/plans/agent-connect-plan/mockups/",
+  "states": [
+    {
+      "id": "hcp-answers-off",
+      "step": "7.29",
+      "marker": "HcpAnswersRow",
+      "frame": "14-agent-sheet.png",
+      "kit": null,
+      "words": ["HcpAnswers.AnswersRow", "HcpAnswers.AnswersValueOff", "HcpAnswers.AnswersHelpOff"],
+      "frameOnly": [
+        {
+          "what": "the room's member list behind the sheet, the agent's name, mark, owner and handle, and \"What others see\"",
+          "why": "the row only: the HCP agent's details, which the wiring adds, place it"
+        }
+      ]
+    },
+    {
+      "id": "hcp-answers-turn-on",
+      "step": "7.29",
+      "marker": "HcpAnswersSheet",
+      "steps": [{ "press": "HcpAnswersSwitch" }],
+      "frame": "15-answers-on.png",
+      "kit": null,
+      "words": [
+        "HcpAnswers.AnswersRow",
+        "HcpAnswers.AnswersValueOff",
+        "HcpAnswers.AnswersHelpOff",
+        "HcpAnswers.AnswersOnTitle",
+        "HcpAnswers.AnswersOnBody",
+        "HcpAnswers.AnswersOnDirectiveText",
+        "HcpAnswers.AnswersOnKeep",
+        "HcpAnswers.AnswersOnConfirm"
+      ],
+      "frameOnly": [
+        {
+          "what": "the room's member list dimmed behind the sheet",
+          "why": "the row is drawn behind the sheet instead: the HCP agent's details, which the wiring adds, place it"
+        }
+      ],
+      "appOnly": [
+        {
+          "what": "the directive's own text, \"You may answer other people in rooms you've been added to.\", in a dashed box",
+          "why": "HCP requires the directive's text in the person's own words, shown to them when it is set (plan §6, HCP lane screens)"
+        }
+      ]
+    },
+    {
+      "id": "hcp-answers-turned-on",
+      "step": "7.29",
+      "marker": "HcpAnswersRow",
+      "steps": [{ "press": "HcpAnswersSwitch" }, { "press": "HcpAnswersConfirm" }],
+      "frame": null,
+      "noFrame": "no frame draws the row with On; frame 14's layout with the switch on",
+      "kit": null,
+      "words": ["HcpAnswers.AnswersRow", "HcpAnswers.AnswersValueOn", "HcpAnswers.AnswersHelpOn"]
+    },
+    {
+      "id": "hcp-answers-on",
+      "step": "7.29",
+      "marker": "HcpAnswersRow",
+      "frame": null,
+      "noFrame": "no frame draws the row with On; frame 14's layout with the switch on",
+      "kit": null,
+      "words": ["HcpAnswers.AnswersRow", "HcpAnswers.AnswersValueOn", "HcpAnswers.AnswersHelpOn"]
+    },
+    {
+      "id": "hcp-answers-turn-off",
+      "step": "7.29",
+      "marker": "HcpAnswersSheet",
+      "steps": [{ "press": "HcpAnswersSwitch" }],
+      "frame": null,
+      "noFrame": "no frame draws the HCP turn-off sheet (its words are PROPOSED, plan §6); frame 15's layout, with no warning box",
+      "kit": null,
+      "words": [
+        "HcpAnswers.AnswersRow",
+        "HcpAnswers.AnswersValueOn",
+        "HcpAnswers.AnswersHelpOn",
+        "HcpAnswers.AnswersOffConfirm",
+        "HcpAnswers.AnswersOffDirectiveText",
+        "HcpAnswers.AnswersOffKeep",
+        "HcpAnswers.AnswersOffTurnOff"
+      ]
+    },
+    {
+      "id": "hcp-answers-turned-off",
+      "step": "7.29",
+      "marker": "HcpAnswersRow",
+      "steps": [{ "press": "HcpAnswersSwitch" }, { "press": "HcpAnswersConfirm" }],
+      "frame": null,
+      "noFrame": "no frame draws the locked row (its line is PROPOSED, plan §6); frame 14's layout with the switch off and disabled",
+      "kit": null,
+      "words": ["HcpAnswers.AnswersRow", "HcpAnswers.AnswersValueOff", "HcpAnswers.AnswersLocked"]
+    },
+    {
+      "id": "hcp-answers-locked",
+      "step": "7.29",
+      "marker": "HcpAnswersRow",
+      "frame": null,
+      "noFrame": "no frame draws the locked row (its line is PROPOSED, plan §6); frame 14's layout with the switch off and disabled",
+      "kit": null,
+      "words": ["HcpAnswers.AnswersRow", "HcpAnswers.AnswersValueOff", "HcpAnswers.AnswersLocked"]
+    },
+    {
+      "id": "hcp-answers-refused",
+      "step": "7.29",
+      "marker": "HcpAnswersOutcome",
+      "steps": [{ "press": "HcpAnswersSwitch" }, { "press": "HcpAnswersConfirm" }],
+      "frame": "15-answers-on.png",
+      "kit": null,
+      "words": [
+        "HcpAnswers.AnswersRow",
+        "HcpAnswers.AnswersValueOff",
+        "HcpAnswers.AnswersHelpOff",
+        "HcpAnswers.AnswersOnTitle",
+        "HcpAnswers.AnswersOnBody",
+        "HcpAnswers.AnswersOnDirectiveText",
+        "HcpAnswers.AnswersRefused",
+        "HcpAnswers.AnswersOnKeep",
+        "HcpAnswers.AnswersOnConfirm"
+      ],
+      "frameOnly": [
+        {
+          "what": "the room's member list dimmed behind the sheet",
+          "why": "the row is drawn behind the sheet instead: the HCP agent's details, which the wiring adds, place it"
+        }
+      ],
+      "appOnly": [
+        {
+          "what": "the directive's own text in a dashed box",
+          "why": "HCP requires the directive's text shown to the person when it is set (plan §6, HCP lane screens)"
+        },
+        {
+          "what": "\"Your VTA didn't accept this change.\" in an error box above the buttons, with \"Turn on\" disabled",
+          "why": "a refusal (PROPOSED copy) that the same change would meet again, as the HCP Revoke sheet shows its own"
+        }
+      ]
+    },
+    {
+      "id": "hcp-answers-not-saved",
+      "step": "7.29",
+      "marker": "HcpAnswersOutcome",
+      "steps": [{ "press": "HcpAnswersSwitch" }, { "press": "HcpAnswersConfirm" }],
+      "frame": null,
+      "noFrame": "no frame draws the HCP turn-off sheet or its failures; frame 15's layout with the line above the buttons",
+      "kit": null,
+      "words": [
+        "HcpAnswers.AnswersRow",
+        "HcpAnswers.AnswersValueOn",
+        "HcpAnswers.AnswersHelpOn",
+        "HcpAnswers.AnswersOffConfirm",
+        "HcpAnswers.AnswersOffDirectiveText",
+        "HcpAnswers.AnswersNotSaved",
+        "HcpAnswers.AnswersOffKeep",
+        "HcpAnswers.AnswersOffTurnOff"
+      ]
+    },
+    {
+      "id": "hcp-answers-unconfirmed-off",
+      "step": "7.29",
+      "marker": "HcpAnswersUnconfirmed",
+      "frame": null,
+      "noFrame": "no frame draws a directive sent with no answer known; frame 14's layout, locked, with the line in a warning box and \"Try again\"",
+      "kit": null,
+      "words": [
+        "HcpAnswers.AnswersRow",
+        "HcpAnswers.AnswersValueOff",
+        "HcpAnswers.AnswersLocked",
+        "HcpAnswers.AnswersUnreachable",
+        "ConnectedAgents.TryAgain"
+      ]
+    }
+  ]
+}

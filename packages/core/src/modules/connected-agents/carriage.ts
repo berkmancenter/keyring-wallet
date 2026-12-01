@@ -65,6 +65,10 @@ export type AccessEntry = {
   /** `keys` is the listed key ids when the scope is `listed` and the listing carried them. */
   keys?: { scope: string; keys?: string[] }
   expiresAt?: string
+  label?: string
+  /** When the VTA made the entry and for whom: unchanged by `acl/swap-key`, so they find it under its new key. */
+  createdAt?: string
+  createdBy?: string
 }
 
 /** The access-list calls of step 7.4, as `VtaClient` makes them. */
@@ -78,6 +82,11 @@ export interface AgentAccessPort {
     expiresAt?: string
   }): Promise<unknown>
   findAgentEntries(query: { deviceId?: string; subject?: string }): Promise<{
+    complete: boolean
+    matches: { entry: AccessEntry; deviceId?: string; kind?: string }[]
+  }>
+  /** Every entry, each with its device's id and kind; `complete` false when any page of either listing was not read. */
+  listAgentEntries?(): Promise<{
     complete: boolean
     matches: { entry: AccessEntry; deviceId?: string; kind?: string }[]
   }>
@@ -210,18 +219,34 @@ export class PairingCarriage implements PairingTransport {
   /** The P0 fallback: `acl/grant` 0.3 for the agent's `K_t`, every chosen memory at once (step 7.4). */
   public async grantFallback(_vtaDid: string, subject: string, scope: AgentAclScope): Promise<GrantOutcome> {
     try {
-      await this.deps.access.grantApplication({
+      const made = (await this.deps.access.grantApplication({
         subject,
         contexts: [...scope.contexts],
         capabilities: scope.capabilities.scope === 'listed' ? [...scope.capabilities.listed] : [],
         purposes: [...scope.purposes],
         label: scope.label,
         expiresAt: scope.expiresAt,
-      })
-      return { ok: true, subject }
+      })) as { createdBy?: unknown; createdAt?: unknown } | undefined
+      // The VTA's own stamp on the entry it just made: who granted it and when. `acl/swap-key` keeps both, so they
+      // are how the entry is found again under the key the agent moves to (measured on a lab VTA 0.87.2, 2026-11-30).
+      const granted =
+        typeof made?.createdBy === 'string' &&
+        made.createdBy !== '' &&
+        typeof made.createdAt === 'string' &&
+        made.createdAt !== ''
+          ? { createdBy: made.createdBy, createdAt: made.createdAt }
+          : undefined
+      return { ok: true, subject, ...(granted ? { granted } : {}) }
     } catch (error) {
+      // The VTA answered a refusal. Only `permissionDenied` says this phone may not grant; any other code (a grant the
+      // VTA cannot hold reads `malformedRequest`) is the VTA refusing the grant itself.
+      if (error instanceof Error && error.name === 'VtiRefusal') {
+        return {
+          ok: false,
+          refused: (error as { code?: unknown }).code === 'permissionDenied' ? 'notAdministrator' : 'refused',
+        }
+      }
       // No acl 0.3 at that VTA (AgentAccessUnsupportedError), or a network failure: "We couldn't reach your VTA".
-      if (error instanceof Error && error.name === 'VtiRefusal') return { ok: false, refused: 'notAdministrator' }
       return { ok: false, refused: 'unreachable' }
     }
   }
@@ -253,6 +278,9 @@ export function listedEntryFrom(match: { entry: AccessEntry; deviceId?: string; 
     },
     purposes: entry.purposes?.scope === 'listed' ? [...entry.purposes.purposes] : entry.purposes ? ['any'] : [],
     ...(entry.expiresAt ? { expiresAt: entry.expiresAt } : {}),
+    ...(entry.label !== undefined ? { label: entry.label } : {}),
+    ...(entry.createdAt !== undefined ? { createdAt: entry.createdAt } : {}),
+    ...(entry.createdBy !== undefined ? { createdBy: entry.createdBy } : {}),
   }
 }
 
@@ -275,6 +303,15 @@ export function accessEntryReader(access: AgentAccessPort): EntryReader {
           found.matches.find((m) => m.entry.subject !== query.subject) ||
           found.matches[0]
         return { reachable: true, entry: listedEntryFrom(match) }
+      } catch {
+        return { reachable: false }
+      }
+    },
+    async all() {
+      if (!access.listAgentEntries) return { reachable: false }
+      try {
+        const listing = await access.listAgentEntries()
+        return { reachable: true, complete: listing.complete, entries: listing.matches.map(listedEntryFrom) }
       } catch {
         return { reachable: false }
       }

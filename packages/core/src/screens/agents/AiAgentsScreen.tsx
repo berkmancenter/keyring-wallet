@@ -3,15 +3,18 @@
  * `useAgentActions()`. A container only: it reads hooks and passes props.
  *
  * - Open goes to the details; Connect, and Connect again (with the expired agent's id), to "Connect an agent".
- * - Extend re-asks through Approve and the biometric (`AgentExtendSheet`), Remove is `actions.remove`, and Revoke opens
+ * - Extend re-asks through Approve and the owner's confirmation (`AgentExtendSheet`), Remove is `actions.remove`, and Revoke opens
  *   the same Revoke sheet as the details (`AgentRevokeSheet`), so one routed `revokeAgentConnection` call serves both.
  * - The listing is read again on each return to this screen, and after each act.
  *
- * Not here yet: the HCP list (`HcpAgentListView`, #1110) for `isHcpEnabled()`. Its view is not on this branch's base,
- * so with HCP on this screen still draws the base list; see the R1 pull request.
+ * With HCP on (`isHcpEnabled()`, read once when the screen mounts), this screen draws the HCP list instead
+ * (`HcpAgentListView` over `useHcpConnections()`; backlog 2 R1, "Decided here"; backlog 4 part 5): its Connect opens the
+ * scanner, and the link read goes to `HcpConnect`; a tap on a card opens `HcpAgentDetails`. One screen never shows
+ * both lists or two Connect buttons. With HCP off the base list is drawn exactly as before, and no HCP hook is called.
  */
 import type { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { Modal } from 'react-native'
 
 import {
   useAgentActions,
@@ -20,12 +23,18 @@ import {
 } from '../../modules/connected-agents/ConnectedAgentsProvider'
 import { isAgentRoomsEnabled } from '../../modules/connected-agents/agentRoomsFlag'
 import { answersOthersOffered } from '../../modules/connected-agents/answersOthers'
+import { isHcpEnabled } from '../../modules/connected-agents/hcp/hcpFlag'
+import { useHcpActions, useHcpConnections, useHcpNoticePoll } from '../../modules/connected-agents/hcp/hooks'
+import HcpAgentListView from '../../modules/connected-agents/hcp/screens/HcpAgentListView'
+import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
 import AgentListView from '../../modules/connected-agents/screens/AgentListView'
 import { lineOfAction } from '../../modules/connected-agents/actionLine'
 import type { AgentActionLine } from '../../modules/connected-agents/components/AgentActionNotice'
+import ConnectScanView from '../../modules/connected-agents/screens/ConnectScanView'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 
-import { AgentExtendSheet, AgentRevokeSheet, agentRow } from './AgentDetailsScreen'
+import { AgentExtendSheet, AgentRevokeSheet, agentRow, formatAgentTime } from './AgentDetailsScreen'
+import { AgentScanCamera } from './ConnectAgentScreen'
 
 type AiAgentsScreenProps = StackScreenProps<MyAgentStackParams, Screens.AiAgents>
 
@@ -67,7 +76,8 @@ const AnswersOthersLines: React.FC<{
   return <>{children(lines)}</>
 }
 
-const AiAgentsScreen: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
+/** The base list (HCP off), as it was before the HCP lane had a route. */
+const BaseAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
   const { agents, loading, read, refresh } = useAgentConnections()
   const actions = useAgentActions()
   const [sheet, setSheet] = useState<Sheet>()
@@ -141,6 +151,111 @@ const AiAgentsScreen: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
       ) : null}
     </>
   )
+}
+
+/**
+ * Polls one revoked HCP connection's notice while the list is open (`useHcpNoticePoll`), and calls `onChange` when the
+ * notice it reads changes ("Telling…" to "was told at <time>"), so the list reads its records again. Draws nothing.
+ */
+const HcpNoticePoll: React.FC<{ id: string; onChange: () => void }> = ({ id, onChange }) => {
+  const state = useHcpNoticePoll(id)?.notice?.state
+  const seen = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (state === undefined) return
+    // The first read is what the list already shows; only a change after it is news.
+    if (seen.current !== undefined && seen.current !== state) onChange()
+    seen.current = state
+  }, [state, onChange])
+  return null
+}
+
+/**
+ * The HCP list (HCP on): `HcpAgentListView` over `useHcpConnections()`.
+ *
+ * - Connect opens the scanner (`ConnectScanView`, with the camera and "Paste the link instead") in a sheet; the link it
+ *   reads goes to `HcpConnect`, which checks that it is an HCP connect link.
+ * - Revoke opens `HcpRevokeSheet` over `useHcpActions().revoke`, so the demo's revoke can be driven from the list.
+ * - "What it saw" on each card (frame 52) opens `HcpWhatItSaw`: what the agent read, and whether it was told of a
+ *   revoke.
+ * - A tap on a card opens its details (`HcpAgentDetails`; #1235's HCP-DET), where New memory and "Answers on" are.
+ * - The listing is read again on each return to this screen, and after each revoke. While the list is open, each
+ *   revoked connection's notice is polled (`HcpNoticePoll`), so its line moves from "Telling…" to "was told at <time>".
+ */
+const HcpAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
+  const { connections, loading, refresh } = useHcpConnections()
+  const actions = useHcpActions()
+  const [scanning, setScanning] = useState(false)
+  const [revoking, setRevoking] = useState<string | undefined>()
+
+  // Read again on each return (a connect may have added one); the first focus is the mount's own read.
+  const focused = useRef(false)
+  useEffect(
+    () =>
+      navigation.addListener('focus', () => {
+        if (focused.current) void refresh()
+        focused.current = true
+      }),
+    [navigation, refresh]
+  )
+
+  const onLink = useCallback(
+    (link: string) => {
+      setScanning(false)
+      navigation.navigate(Screens.HcpConnect, { link })
+    },
+    [navigation]
+  )
+  const closeRevoke = useCallback(() => {
+    setRevoking(undefined)
+    void refresh()
+  }, [refresh])
+  const open = revoking ? connections.find((c) => c.id === revoking) : undefined
+
+  return (
+    <>
+      <HcpAgentListView
+        connections={loading && connections.length === 0 ? undefined : connections}
+        now={new Date()}
+        formatTime={(iso) => formatAgentTime(Date.parse(iso))}
+        onOpen={(id) => {
+          const connection = connections.find((c) => c.id === id)
+          if (connection) navigation.navigate(Screens.HcpAgentDetails, { connectionId: id, name: connection.name })
+        }}
+        onRevoke={(id) => setRevoking(id)}
+        onWhatItSaw={(id) => {
+          const connection = connections.find((c) => c.id === id)
+          if (connection) navigation.navigate(Screens.HcpWhatItSaw, { id, name: connection.name })
+        }}
+        onConnect={() => setScanning(true)}
+      />
+      {connections
+        .filter((c) => c.revokedAt)
+        .map((c) => (
+          <HcpNoticePoll key={c.id} id={c.id} onChange={refresh} />
+        ))}
+      {scanning ? (
+        <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setScanning(false)}>
+          <ConnectScanView camera={<AgentScanCamera onLink={onLink} />} onLink={onLink} />
+        </Modal>
+      ) : null}
+      {open ? (
+        <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={closeRevoke}>
+          <HcpRevokeSheet
+            name={open.name}
+            onRevoke={() => actions.revoke(open.id)}
+            onKeep={closeRevoke}
+            onDone={closeRevoke}
+          />
+        </Modal>
+      ) : null}
+    </>
+  )
+}
+
+const AiAgentsScreen: React.FC<AiAgentsScreenProps> = (props) => {
+  // Read once when the screen mounts, as the stack reads its switches: a change applies on the next launch.
+  const [hcp] = useState(isHcpEnabled)
+  return hcp ? <HcpAgentList {...props} /> : <BaseAgentList {...props} />
 }
 
 export default AiAgentsScreen

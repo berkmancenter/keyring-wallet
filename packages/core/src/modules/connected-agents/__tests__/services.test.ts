@@ -4,6 +4,7 @@ import { memoryGenericRecords } from '../../../../__tests__/modules/vrc/fixtures
 import { VTA_TASK } from '../../trust-tasks/module/VtaClient'
 import { AgentActions } from '../actions'
 import { setAgentConnectEnabled } from '../agentConnectFlag'
+import { accessEntryReader } from '../carriage'
 import { isAgentRoomsEnabled, setAgentRoomsEnabled } from '../agentRoomsFlag'
 import { GIVEN_STATUS_FILTERS, isFilteredQuery } from '../credentials/reconcile'
 import { AgentConnectDriver } from '../driver'
@@ -142,6 +143,19 @@ describe('vtaPorts: every call on a signed-in session to the administered VTA', 
     ])
   })
 
+  // The pairing finds a moved entry only through this (plan §3.2 step 10): the port must offer the whole-list read,
+  // on the same session, and hand back what the client listed, its completeness included.
+  it("offers the pairing's whole-list read, routed to the client's listAgentEntries", async () => {
+    const listing = { complete: false, matches: [{ entry: { subject: 'did:key:z', role: 'application' } }] }
+    const { session, calls } = fakeSession('did:peer:2.admin', { listAgentEntries: () => listing })
+    const ports = vtaPorts(agent(), VTA, session)
+    expect(typeof ports.access.listAgentEntries).toBe('function')
+    expect(await ports.access.listAgentEntries?.()).toEqual(listing)
+    expect(calls.map((c) => `${c.method}@${c.vtaDid}`)).toEqual([`listAgentEntries@${VTA}`])
+    // And through the reader the pairing machine is given: reachable, with that listing's own word on completeness.
+    expect(await accessEntryReader(ports.access).all?.()).toMatchObject({ reachable: true, complete: false })
+  })
+
   it("writes the listed keys (#1174): hands the change's keys to VtaClient as given", async () => {
     const { session, calls } = fakeSession('did:peer:2.admin')
     const ports = vtaPorts(agent(), VTA, session)
@@ -156,6 +170,25 @@ describe('connectedAgentsServices', () => {
     const { session } = fakeSession('did:peer:2.admin')
     const services = connectedAgentsServices(agent(), VTA, session, async () => [])
     expect(await services.memoryNames()).toEqual({ 'keyring-memory-educat1on': 'Education' })
+  })
+
+  // The pairing's driver is given the actions' own Remove for an entry that came back differing from the grant: the
+  // port is there, and it is that Remove (found by the id it is asked for), not a stand-in.
+  it("gives the pairing's driver the actions' Remove, for a changed entry to be removed at once", async () => {
+    const { session } = fakeSession('did:peer:2.admin')
+    const create = jest.spyOn(AgentConnectDriver, 'create')
+    const remove = jest.spyOn(AgentActions.prototype, 'remove').mockResolvedValue({ ok: true })
+    try {
+      const services = connectedAgentsServices(agent(), VTA, session, async () => [])
+      await services.driver(() => undefined)
+      const ports = create.mock.calls[0][0]
+      expect(typeof ports.removeLeftover).toBe('function')
+      expect(await ports.removeLeftover?.('did:key:zChanged')).toEqual({ ok: true })
+      expect(remove.mock.calls).toEqual([['did:key:zChanged']])
+    } finally {
+      create.mockRestore()
+      remove.mockRestore()
+    }
   })
 
   it('keeps the count of the last opening per agent and memory', async () => {

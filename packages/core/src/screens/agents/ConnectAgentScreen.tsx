@@ -7,7 +7,7 @@
  * | `idle` | `ConnectAgentForm`, guarded by `useConnectGuard()` |
  * | `awaitingScan` | `ConnectScanView`, with the app's camera |
  * | `awaitingNumber` | `ConnectNumberView` |
- * | `awaitingApproval` | `ApproveView`, confirmed by the phone's face or fingerprint check |
+ * | `awaitingApproval` | `ApproveView`, confirmed on the phone (`askOwner`: face, fingerprint or passcode) |
  * | `awaitingEnrolment` | `ConnectingView` |
  * | `confirmed` | `ConnectedView` |
  * | `failed`, `expired`, `locked` | `ConnectFailureView`, with the end the pairing reports |
@@ -42,7 +42,7 @@ import ConnectScanView from '../../modules/connected-agents/screens/ConnectScanV
 import { readTrigger } from '../../modules/trust-tasks/module/triggerLink'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 
-import { AgentKeepConnectedSheet, askBiometric, formatAgentTime, pickerCreate } from './AgentDetailsScreen'
+import { AgentKeepConnectedSheet, askOwner, formatAgentTime, pickerCreate } from './AgentDetailsScreen'
 import { useOpenMyVta } from './AgentNoVta'
 
 type ConnectAgentScreenProps = StackScreenProps<MyAgentStackParams, Screens.ConnectAgent>
@@ -50,8 +50,11 @@ type ConnectAgentScreenProps = StackScreenProps<MyAgentStackParams, Screens.Conn
 /** Why a connect ended (`failureCopy.ts`'s `ConnectEnd`), as the failure view takes it. */
 type ConnectEnd = React.ComponentProps<typeof ConnectFailureView>['end']
 
-/** The camera, once the phone allows it; without it the slot is empty and "Paste the link instead" still works. */
-const AgentScanCamera: React.FC<{ onLink: (link: string) => void }> = ({ onLink }) => {
+/**
+ * The camera, once the phone allows it; without it the slot is empty and "Paste the link instead" still works. Exported
+ * for "AI agents"' HCP scanner, so both lanes scan with the same camera.
+ */
+export const AgentScanCamera: React.FC<{ onLink: (link: string) => void }> = ({ onLink }) => {
   const [allowed, setAllowed] = useState(false)
   useEffect(() => {
     let live = true
@@ -88,7 +91,7 @@ const Connected: React.FC<{
   const [asking, setAsking] = useState(false)
   // Keep it connected's line, kept for this visit: it spends the control, and a re-read does not bring it back.
   const [keepConnectedLine, setKeepConnectedLine] = useState<AgentActionLine>()
-  // The sheet says what it means and takes the one biometric (AgentKeepConnectedSheet); "Not now" leaves it temporary.
+  // The sheet says what it means and takes the owner's confirmation (AgentKeepConnectedSheet); "Not now" leaves it temporary.
   const keepConnected = useCallback(() => setAsking(true), [])
   const closeAsk = useCallback(() => setAsking(false), [])
   // "Open chat" only while the chat service is mounted: until then See details stays the main action.
@@ -154,7 +157,7 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) =
 
   const approve = useMemo(() => {
     if (state.phase !== 'awaitingApproval') return undefined
-    const { choice, disclosure, requestId } = state
+    const { choice, disclosure } = state
     const names = new Map(memories.map((m) => [m.id, m.name]))
     // The time the grant will run to, from the logic's own scope for this choice.
     const until = formatAgentTime(Date.parse(aclScopeFor(choice, Date.now()).expiresAt))
@@ -165,10 +168,7 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) =
       until,
       requester: disclosure?.requester,
       sameNetwork: disclosure?.sameNetwork,
-      confirm: askBiometric(choice.name, requestId, {
-        title: t('ConnectedAgents.ApproveTitle', { name: choice.name }),
-        description: t('ConnectedAgents.ApproveUntil', { time: until }),
-      }),
+      confirm: askOwner(t, t('ConnectedAgents.ApproveTitle', { name: choice.name })),
     }
   }, [state, memories, t])
 

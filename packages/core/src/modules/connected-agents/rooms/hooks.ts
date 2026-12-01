@@ -18,6 +18,8 @@
  *   kind) and `'offerRefused'`: the room is recorded, and the agent's chat refused its offer, which is spent and never
  *   sent again (fb-P1b). Its own line, never a retry.
  * - `inRoom` rows carry `offerRefused: true` for that room, so the section can say so after the sheet closes.
+ * - `inRoom` rows carry `owner`, the name of the persona the agent belongs to, for the row's "Belongs to <owner>"
+ *   (plan §6, D55: the row no longer names the agent's memories).
  * - `useRoomAgents` also answers `refresh`, for the view to call after an add.
  * - `RoomMentionable` also carries `agentDid`, which `useRoomSend` puts in `mentions`: the agent's current key, which
  *   is not its record id after a key swap.
@@ -70,6 +72,8 @@ export interface RoomAgentInRoom {
   agentId: string
   name: string
   memoryNames: string[]
+  /** The name of the persona the agent belongs to (its `ownerPersonaDid`), or '' when the personas can't be read. */
+  owner: string
   /** fb's addition: this room's offer was refused by the agent's chat, and is not sent again. */
   offerRefused?: true
 }
@@ -174,6 +178,7 @@ export async function roomAgentsFor(
         agentId: r.id,
         name: r.name,
         memoryNames: memoryNamesOf(r),
+        owner: personas.find((p) => p.did === r.ownerPersonaDid)?.name ?? '',
         ...(roomRow(r, room.roomId)?.offerRefused ? { offerRefused: true as const } : {}),
       })
     )

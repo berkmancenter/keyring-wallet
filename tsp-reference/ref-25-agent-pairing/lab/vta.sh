@@ -95,7 +95,7 @@ RECIPE
     nohup "$bin" --config config.toml > vta.log 2>&1 < /dev/null &
     echo $! > "$dir/vta.pid"
   )
-  i=0; until curl -fs -m 2 "$base/.well-known/did.jsonl" >/dev/null 2>&1; do
+  i=0; until curl --noproxy '*' -fs -m 2 "$base/.well-known/did.jsonl" >/dev/null 2>&1; do
     i=$((i + 1)); running || { echo "the VTA exited; see $dir/vta.log" >&2; exit 1; }
     [ $i -lt 150 ] || { echo "the VTA did not answer on $base" >&2; exit 1; }; sleep 0.2
   done

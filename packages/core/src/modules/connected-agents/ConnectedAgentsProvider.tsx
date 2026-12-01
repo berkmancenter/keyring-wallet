@@ -36,6 +36,8 @@ export interface PairingDriver {
   cancel(): Promise<PairingState>
   poll(): Promise<PairingState>
   settled(): Promise<unknown>
+  /** The screen is going away: a pairing still waiting for its agent is left to the reconcile. */
+  release?(): void
 }
 
 /** Everything the hooks read and do, behind one interface. */
@@ -434,6 +436,15 @@ export function useAgentPairing(): {
     }, ENROLMENT_POLL_MS)
     return () => clearInterval(timer)
   }, [state.phase, get])
+
+  // Leaving the screen stops the polling above. A pairing still waiting for its agent is kept as a row (the driver
+  // wrote it when the grant landed), and from here the reconcile may take it up.
+  useEffect(
+    () => () => {
+      void driver.current?.then((d) => d.release?.()).catch(() => undefined)
+    },
+    []
+  )
 
   return {
     state,

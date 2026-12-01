@@ -14,6 +14,14 @@ permissions:
   contents: read
   pull-requests: read
 
+# One run per pull request and workflow: a newer push cancels the run it supersedes. A merge queue entry has a ref of
+# its own (gh-readonly-queue/…), so entries never cancel each other, and a push to main is never cancelled.
+# Every edit still runs this one: it reads the pull request's title and description (the queue's squash is made
+# from them), so each edit must re-check them; the newest edit's run supersedes the last.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   dco-and-signature:
     runs-on: ubuntu-22.04

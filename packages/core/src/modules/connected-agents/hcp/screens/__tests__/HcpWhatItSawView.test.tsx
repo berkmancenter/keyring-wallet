@@ -1,0 +1,274 @@
+/**
+ * Agent connect, "What <name> saw" on the HCP lane as a view (step 7.29, C4; backlog 4 part 11; canvas frame 53).
+ * A view only: nothing here reads the VTA.
+ */
+import { fireEvent, render } from '@testing-library/react-native'
+import { readFileSync } from 'fs'
+import path from 'path'
+import React from 'react'
+import { ActivityIndicator } from 'react-native'
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
+
+import { BasicAppContext } from '../../../../../../__tests__/helpers/app'
+import { testIdWithKey } from '../../../../../utils/testable'
+import {
+  buildHcpWordSource,
+  HCP_ANSWERS_WORD_SOURCE,
+  HCP_COPY_TABLES,
+  HCP_WHAT_IT_SAW_WORD_SOURCE,
+  HCP_WORD_SOURCE,
+} from '../../../__tests__/fixtures/hcpWordSource'
+import {
+  WHAT_IT_SAW_AGENT,
+  WHAT_IT_SAW_EVENTS,
+  WHAT_IT_SAW_NOW,
+  WHAT_IT_SAW_SUMMARY,
+  WHAT_IT_SAW_VIEWS,
+} from '../../../__tests__/fixtures/screenStatesHcpWhatItSaw'
+import { WHAT_IT_SAW_COPY } from '../../whatItSaw/copy'
+import { hcpWhatItSawText, hcpWhatItSawView, type HcpWhatItSawView as ViewModel } from '../../whatItSaw/view'
+import HcpWhatItSawView, { WHAT_IT_SAW_ICONS, whatItSawWords } from '../HcpWhatItSawView'
+
+jest.mock('@bifold/credo-tsp-adapter', () => ({}))
+
+const id = (key: string) => testIdWithKey(key)
+const show = (node: React.ReactElement) => render(<BasicAppContext>{node}</BasicAppContext>)
+/** A time format the test can tell from the fixture's, so a line that skips `formatTime` shows. */
+const formatTime = (iso: string) => `at ${iso.slice(11, 16)}`
+const en = (line: Parameters<typeof hcpWhatItSawText>[0]) => hcpWhatItSawText(line, 'en')
+
+const model = (key: string): ViewModel => {
+  const v = WHAT_IT_SAW_VIEWS[key]
+  if (!v || 'off' in v) throw new Error(`${key} is not a view`)
+  return v
+}
+
+describe('HcpWhatItSawView', () => {
+  it('draws the title, the summary and the rows newest first, each with its time formatted', () => {
+    const tree = show(<HcpWhatItSawView view={model('hcp-what-it-saw')} formatTime={formatTime} />)
+    expect(tree.getByText('What "Notes helper" saw')).toBeTruthy()
+    expect(
+      tree.getByText(
+        '2 reads of general preferences and scheduling preferences, last at at 11:42. It can use what it read until at 11:57.'
+      )
+    ).toBeTruthy()
+    const rows = tree.getAllByTestId(id('HcpWhatItSawRow')).map((r) => r.props.accessibilityLabel)
+    expect(rows).toEqual([
+      'Read your scheduling preferences to do the tasks you ask of it, at 11:42',
+      'Read your general preferences to personalize its answers for you, at 11:20',
+      'Connected, at 11:05',
+    ])
+    expect(tree.queryByTestId(id('HcpWhatItSawEmpty'))).toBeNull()
+    expect(tree.queryByTestId(id('HcpWhatItSawMore'))).toBeNull()
+    expect(tree.queryByTestId(id('HcpWhatItSawError'))).toBeNull()
+  })
+
+  // control: the raw instant never reaches the screen, in the summary or a row.
+  it('control: never shows an ISO instant', () => {
+    const tree = show(<HcpWhatItSawView view={model('hcp-what-it-saw-revoked')} formatTime={formatTime} />)
+    expect(tree.queryByText(/2026-11-27T/)).toBeNull()
+    expect(tree.getAllByTestId(id('HcpWhatItSawRow')).map((r) => r.props.accessibilityLabel)).toEqual([
+      'Told it was revoked, at 11:49',
+      'Revoked, at 11:48',
+      'Read your scheduling preferences to do the tasks you ask of it, at 11:42',
+      'Read your general preferences to personalize its answers for you, at 11:20',
+      'Connected, at 11:05',
+    ])
+  })
+
+  // VTI #2935: the VTA logs `revocation.notified` on abandonment too, with `attempts` and `lastUseUntil`. Read by this
+  // grant (trust-tasks #1408), an abandoned notice never reads "Told", and another grant's delivered one is not ours.
+  it('a notice the VTA gave up on reads "Stopped trying to tell it", with the struck bell; another grant\'s is not shown', () => {
+    const [issued] = WHAT_IT_SAW_EVENTS
+    const notified = (n: number, grantId: string, outcome: string) => ({
+      ...issued,
+      eventId: `urn:uuid:00000000-0000-4000-8000-00000000009${n}`,
+      eventType: 'revocation.notified',
+      timestamp: `2026-11-28T09:0${n}:00.000Z`,
+      grantId,
+      outcome,
+      data: { outcome, attempts: 5, lastUseUntil: '2026-11-28T09:30:00.000Z' },
+    })
+    const v = hcpWhatItSawView(
+      WHAT_IT_SAW_AGENT,
+      {
+        events: [issued, notified(1, 'urn:uuid:another-grant', 'delivered'), notified(2, issued.grantId!, 'abandoned')],
+        cut: false,
+      },
+      { ok: true, value: undefined },
+      WHAT_IT_SAW_NOW
+    )
+    if ('off' in v) throw new Error('off')
+    const tree = show(<HcpWhatItSawView view={v} formatTime={formatTime} />)
+    expect(tree.getAllByTestId(id('HcpWhatItSawRow')).map((r) => r.props.accessibilityLabel)).toEqual([
+      'Stopped trying to tell it it was revoked, at 09:02',
+      'Connected, at 11:05',
+    ])
+    expect(tree.UNSAFE_getAllByType(Icon).map((i) => i.props.name)).toEqual(['bell-off-outline', 'check'])
+  })
+
+  it("draws each row's icon: an eye for a read and a tick for Connected, as frame 53", () => {
+    const tree = show(<HcpWhatItSawView view={model('hcp-what-it-saw')} formatTime={formatTime} />)
+    expect(tree.UNSAFE_getAllByType(Icon).map((i) => i.props.name)).toEqual(['eye-outline', 'eye-outline', 'check'])
+    expect(WHAT_IT_SAW_ICONS.WhatItSawRead).toBe('eye-outline')
+    expect(WHAT_IT_SAW_ICONS.WhatItSawConnected).toBe('check')
+  })
+
+  it('a read for a purpose plan §6 does not name reads "for another purpose", never the IRI', () => {
+    const tree = show(<HcpWhatItSawView view={model('hcp-what-it-saw-other-purpose')} formatTime={formatTime} />)
+    expect(tree.getByText('Read your other information for another purpose, at 11:30')).toBeTruthy()
+    expect(
+      tree.getByText('1 read of other information, at at 11:42. It can use what it read until at 11:57.')
+    ).toBeTruthy()
+    expect(tree.queryByText(/example\.com|not_a_registered_category/)).toBeNull()
+  })
+
+  it('nothing read yet: "It hasn\'t read anything yet." under the grant rows, and no summary', () => {
+    const tree = show(<HcpWhatItSawView view={model('hcp-what-it-saw-empty')} formatTime={formatTime} />)
+    expect(tree.getByTestId(id('HcpWhatItSawEmpty'))).toBeTruthy()
+    expect(tree.getByText("It hasn't read anything yet.")).toBeTruthy()
+    expect(tree.queryByTestId(id('HcpWhatItSawSummary'))).toBeNull()
+    expect(tree.getAllByTestId(id('HcpWhatItSawRow'))).toHaveLength(1)
+  })
+
+  it('a list cut at the maximum says so under the rows', () => {
+    const tree = show(<HcpWhatItSawView view={model('hcp-what-it-saw-more')} formatTime={formatTime} />)
+    expect(tree.getByTestId(id('HcpWhatItSawMore'))).toBeTruthy()
+    expect(tree.getByText(en({ key: 'WhatItSawMore' }))).toBeTruthy()
+  })
+
+  it('unreachable: its line, what was read, and "Try again", which reads again', () => {
+    const onRetry = jest.fn()
+    const tree = show(
+      <HcpWhatItSawView view={model('hcp-what-it-saw-unreachable')} formatTime={formatTime} onRetry={onRetry} />
+    )
+    expect(tree.getByTestId(id('HcpWhatItSawError')).props.accessibilityLabel).toBe(
+      "We couldn't reach your VTA, so this list may be out of date."
+    )
+    expect(tree.getAllByTestId(id('HcpWhatItSawRow'))).toHaveLength(1)
+    expect(tree.getByTestId(id('HcpWhatItSawSummary'))).toBeTruthy()
+    fireEvent.press(tree.getByTestId(id('HcpWhatItSawRetry')))
+    expect(onRetry).toHaveBeenCalledTimes(1)
+  })
+
+  it('unreachable with no handler: the line, and no "Try again"', () => {
+    const tree = show(<HcpWhatItSawView view={model('hcp-what-it-saw-unreachable')} formatTime={formatTime} />)
+    expect(tree.getByTestId(id('HcpWhatItSawError'))).toBeTruthy()
+    expect(tree.queryByTestId(id('HcpWhatItSawRetry'))).toBeNull()
+  })
+
+  // control: a refusal never offers a retry, even with a handler: the same read would be refused again.
+  it('control: refused shows its own line and no "Try again", even with onRetry', () => {
+    const tree = show(
+      <HcpWhatItSawView view={model('hcp-what-it-saw-refused')} formatTime={formatTime} onRetry={jest.fn()} />
+    )
+    expect(tree.getByTestId(id('HcpWhatItSawError')).props.accessibilityLabel).toBe("Your VTA didn't share this list.")
+    expect(tree.queryByTestId(id('HcpWhatItSawRetry'))).toBeNull()
+    expect(tree.queryByTestId(id('HcpWhatItSawRows'))).toBeNull()
+  })
+
+  it('while the reads run: a spinner and no words; with the flags found off: nothing', () => {
+    const loading = show(<HcpWhatItSawView view={undefined} formatTime={formatTime} />)
+    expect(loading.UNSAFE_getAllByType(ActivityIndicator)).toHaveLength(1)
+    expect(loading.getByTestId(id('HcpWhatItSaw'))).toBeTruthy()
+    const off = show(<HcpWhatItSawView view={{ off: true }} formatTime={formatTime} />)
+    expect(off.queryByTestId(id('HcpWhatItSaw'))).toBeNull()
+  })
+
+  it('a row of another grant never shows: the view model filters, and the view draws what it gives', () => {
+    const other = { ...WHAT_IT_SAW_EVENTS[2], eventId: 'urn:uuid:x', grantId: 'urn:uuid:another-grant' }
+    const v = hcpWhatItSawView(
+      WHAT_IT_SAW_AGENT,
+      { events: [...WHAT_IT_SAW_EVENTS, { ...other, timestamp: '2026-11-27T11:45:00.000Z' }], cut: false },
+      { ok: true, value: WHAT_IT_SAW_SUMMARY },
+      WHAT_IT_SAW_NOW
+    )
+    const tree = show(<HcpWhatItSawView view={v} formatTime={formatTime} />)
+    expect(tree.getAllByTestId(id('HcpWhatItSawRow'))).toHaveLength(3)
+    expect(tree.queryByText(/at 11:45/)).toBeNull()
+  })
+})
+
+describe('whatItSawWords', () => {
+  it('formats time, last and until, and leaves counts and labels as the copy has them', () => {
+    const line = model('hcp-what-it-saw').summaryLine
+    if (!line) throw new Error('no summary')
+    expect(whatItSawWords(line, 'en', formatTime)).toBe(
+      '2 reads of general preferences and scheduling preferences, last at at 11:42. It can use what it read until at 11:57.'
+    )
+    expect(whatItSawWords(line, 'fr', formatTime)).toBe(
+      "2 lectures (préférences générales et préférences d'agenda), la dernière à at 11:42. Il peut utiliser ce qu'il a lu jusqu'à at 11:57."
+    )
+  })
+
+  // control: with an identity format, the ISO instant is what comes out, so the test above is about formatTime.
+  it('control: an identity format leaves the instant in', () => {
+    const row = model('hcp-what-it-saw').rows[2]
+    expect(whatItSawWords(row, 'en', (iso) => iso)).toBe('Connected, 2026-11-27T11:05:00.000Z')
+  })
+})
+
+describe('the HCP word sources of these views', () => {
+  it("read each summary back to its own key: the short one is not the long one's first sentence", () => {
+    const long = whatItSawWords(model('hcp-what-it-saw').summaryLine!, 'en', formatTime)
+    const short = whatItSawWords(model('hcp-what-it-saw-revoked').summaryLine!, 'en', formatTime)
+    expect(HCP_WHAT_IT_SAW_WORD_SOURCE.wordOf(long)).toBe('HcpWhatItSaw.WhatItSawSummary')
+    expect(HCP_WHAT_IT_SAW_WORD_SOURCE.wordOf(short)).toBe('HcpWhatItSaw.WhatItSawSummaryNoUntil')
+  })
+
+  // control: with values free to cross a full stop, the table does not build: the guard that forced the narrower
+  // wildcard is real.
+  it('control: the what-it-saw table with ".+" placeholders fails to build, naming both summaries', () => {
+    expect(() => buildHcpWordSource(WHAT_IT_SAW_COPY, 'HcpWhatItSaw.')).toThrow(
+      /HcpWhatItSaw\.WhatItSawSummary and HcpWhatItSaw\.WhatItSawSummaryNoUntil/
+    )
+  })
+
+  it("no table's English text is read as a word of another table's source", () => {
+    const sources = {
+      'Hcp.': HCP_WORD_SOURCE,
+      'HcpWhatItSaw.': HCP_WHAT_IT_SAW_WORD_SOURCE,
+      'HcpAnswers.': HCP_ANSWERS_WORD_SOURCE,
+    }
+    const crossed: string[] = []
+    for (const [prefix, table] of Object.entries(HCP_COPY_TABLES)) {
+      for (const [key, { en: text }] of Object.entries(table)) {
+        // The template itself, and the template with each placeholder filled as a view would.
+        const filled = text.replace(/\{\{\w+\}\}/g, 'x')
+        for (const [other, source] of Object.entries(sources)) {
+          if (other === prefix) continue
+          for (const t of [text, filled]) {
+            const word = source.wordOf(t)
+            if (word) crossed.push(`${prefix}${key} read as ${word}`)
+          }
+        }
+      }
+    }
+    expect(crossed).toEqual([])
+    // control: a source does read its own table's filled text.
+    expect(HCP_ANSWERS_WORD_SOURCE.wordOf('Off')).toBe('HcpAnswers.AnswersValueOff')
+    expect(HCP_WHAT_IT_SAW_WORD_SOURCE.wordOf('Connected, x')).toBe('HcpWhatItSaw.WhatItSawConnected')
+  })
+})
+
+describe('the part 11 views', () => {
+  it('import no logic action: view models are passed in, changes go through props', () => {
+    for (const file of ['HcpWhatItSawView.tsx', 'HcpAnswersRow.tsx', 'HcpAnswersSheet.tsx', 'useAnswersCopy.ts']) {
+      const source = readFileSync(path.join(__dirname, '..', file), 'utf8')
+      const imports = [...source.matchAll(/^import ([^\n]*) from '([^']+)'/gm)].map((m) => ({ what: m[1], from: m[2] }))
+      // A value import from track C's hcp/ logic, other than the copy and the text helper (both turn keys into words),
+      // or from the module's own logic (a file directly under connected-agents/).
+      const logic = imports
+        .filter((i) => !i.what.startsWith('type '))
+        .filter((i) => /^\.\.\/(?!\.\.\/)/.test(i.from) || /^\.\.\/\.\.\/(?!\.\.\/|components\/)/.test(i.from))
+        .filter((i) => !['../answersOn/copy', '../whatItSaw/view'].includes(i.from))
+        .map((i) => i.from)
+      expect({ file, logic }).toEqual({ file, logic: [] })
+      // And from those two, the helper only: never the view model builder or an action.
+      const named = imports.filter((i) =>
+        /changeHcpAnswers|setHcpAnswers|loadHcpAnswersView|readHcpAudit|readHcpSummary|hcpWhatItSawView\b/.test(i.what)
+      )
+      expect({ file, named }).toEqual({ file, named: [] })
+    }
+  })
+})

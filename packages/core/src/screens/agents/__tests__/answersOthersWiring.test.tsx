@@ -43,8 +43,9 @@ jest.mock('../../../modules/connected-agents/chat/useAgentChat', () => ({
   ...jest.requireActual('../../../modules/connected-agents/chat/useAgentChat'),
   useAgentChatService: () => undefined,
 }))
-jest.mock('../../../contexts/biometric-confirmation', () => ({
-  requestBiometricConfirmationUI: jest.fn(async () => ({ status: 'confirmed', timestamp: '' })),
+// The agent screens confirm an act with the owner's confirmation on the phone (`confirmOwner`).
+jest.mock('../../../modules/trust-tasks/module/ownerConfirm', () => ({
+  confirmOwner: jest.fn(async () => ({ ok: true })),
 }))
 
 const id = (key: string) => testIdWithKey(key)
