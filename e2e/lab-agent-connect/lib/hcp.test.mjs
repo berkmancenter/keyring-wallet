@@ -251,8 +251,10 @@ test("the notice line must show Telling…, then was told at", () => {
 /** A fake phone and agent that play the demo through; `bend` changes one behaviour. */
 function fakes(bend = {}) {
   const calls = [];
-  const cli = { stderr: "", stdout: "", events: [], exit: null };
-  const view = () => ({ stderr: readHcpStderr(cli.stderr), stdout: readHcpStdout(cli.stdout), events: cli.events, exit: cli.exit });
+  const cli = { stderr: "", stdout: "", events: [], answersOn: null, exit: null };
+  const view = () => ({ stderr: readHcpStderr(cli.stderr), stdout: readHcpStdout(cli.stdout), events: cli.events, answersOn: cli.answersOn, exit: cli.exit });
+  // The VTA holds the directive once Keyring has set it; the agent sees it with its next query (A7).
+  let directiveSet = false;
   let notices = ['Revoked. Telling "Lab HCP agent"…', 'Revoked. Telling "Lab HCP agent"…', 'Revoked. "Lab HCP agent" was told at 7:01 PM.'];
   if (bend.noTelling) notices = ['Revoked. "Lab HCP agent" was told at 7:01 PM.'];
   const stillTelling = 'Revoked. Telling "Lab HCP agent"…';
@@ -269,8 +271,12 @@ function fakes(bend = {}) {
       return { touches: bend.noTouch ? 0 : 1 };
     },
     waitConnected: async () => ({ connected: true }),
-    answersOn: async () =>
-      bend.answersRefused ? { value: "Off", outcome: "\u26a0 Your VTA didn't accept this change." } : bend.answersOff ? { value: "Off", outcome: null } : { value: "On", outcome: null },
+    answersOn: async () => {
+      if (bend.answersRefused) return { value: "Off", outcome: "\u26a0 Your VTA didn't accept this change." };
+      if (bend.answersOff) return { value: "Off", outcome: null };
+      directiveSet = !bend.noDirective;
+      return { value: "On", outcome: null };
+    },
     addMemory: async () => ({ saved: true, outcome: null }),
     revoke: async () => {
       cli.stdout += '{"grantId":"urn:uuid:g1","stopped":"revoked"}\n';
@@ -293,6 +299,10 @@ function fakes(bend = {}) {
     },
     ask: async (q) => {
       calls.push(["cli.ask", q]);
+      if (directiveSet)
+        cli.answersOn = bend.otherGrant
+          ? { denied: false, seen: true, permit: { grantId: "urn:uuid:other", until: "2026-12-01T04:54:41Z" } }
+          : { denied: false, seen: true, permit: { grantId: "urn:uuid:g1", until: "2026-12-01T04:54:41Z" } };
       cli.stdout += `${JSON.stringify({ ...ANSWER, question: q, ...(bend.wrongAnswer ? { result: { entries: [], isError: false } } : {}) })}\n`;
     },
     files: async () => ({
@@ -300,6 +310,7 @@ function fakes(bend = {}) {
       "hcp-cli.stderr": cli.stderr,
       // The CLI logs the revoke notice it acknowledged, notice id and all (as the live CLI does).
       "hcp-events.jsonl": cli.events.map((e) => JSON.stringify(e)).join("\n"),
+      "hcp-answers.json": cli.answersOn ? JSON.stringify(cli.answersOn) : "",
     }),
   };
   const settings = { agentName: "Lab HCP agent", question: "Where do I like to sit on a plane?", seeded: "Prefers a window seat", newMemory: "Allergic to peanuts" };
@@ -335,14 +346,23 @@ for (const [bend, step, why] of [
   });
 }
 
-test("the VTA's refusal of the Answers directive is a known gap: recorded, not failed, and the script runs on", async () => {
-  const r = await runHcpScript(fakes({ answersRefused: true }).io);
-  assert.equal(r.passed, true, JSON.stringify(r.results));
-  assert.match(r.results.find((x) => x.id === "answers-on").outcome, /^known gap: the VTA does not serve hcp\/directives\/set/);
-  assert.ok(r.results.filter((x) => x.id !== "answers-on").every((x) => x.outcome === "passed"));
-  const off = await runHcpScript(fakes({ answersOff: true }).io);
-  assert.equal(off.passed, false);
-  assert.match(off.results.find((x) => x.id === "answers-on").outcome, /^failed: the Answers row shows "Off"/);
+test("Answers on must be On and reach the agent with its next query: a refusal, Off or no directive fails", async () => {
+  const { io, calls } = fakes();
+  const r = await runHcpScript(io);
+  const on = r.results.find((x) => x.id === "answers-on");
+  assert.equal(on.outcome, "passed");
+  assert.deepEqual(on.evidence.agentSaw, { seen: true, denied: false, permitGrantId: "urn:uuid:g1" });
+  assert.equal(calls.filter((c) => c[0] === "cli.ask").length, 2, "the step asks once more for the directive to arrive");
+  for (const [bend, why] of [
+    [{ answersRefused: true }, /^failed: the Answers row shows "Off", not On \("\u26a0 Your VTA didn't accept this change\."\)/],
+    [{ answersOff: true }, /^failed: the Answers row shows "Off", not On$/],
+    [{ noDirective: true }, /^failed: the CLI kept no hcp-answers\.json/],
+    [{ otherGrant: true }, /^failed: the CLI's permit is for urn:uuid:other, not this run's grant/],
+  ]) {
+    const x = await runHcpScript(fakes(bend).io);
+    assert.equal(x.passed, false, Object.keys(bend)[0]);
+    assert.match(x.results.find((y) => y.id === "answers-on").outcome, why);
+  }
 });
 
 test("revoke watches the details for \"Telling…\", then the agent's own row on the list, which polls the notice", async () => {
