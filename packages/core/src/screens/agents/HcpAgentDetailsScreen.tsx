@@ -5,7 +5,8 @@
  *
  * - Opens from a tap on an HCP card in "AI agents", and from Done's "See details" at the end of `HcpConnect`.
  * - Revoke opens `HcpRevokeSheet` over `useHcpActions().revoke`, as the list's Revoke does; after it the listing is
- *   read again, so the details show the revoke's status line.
+ *   read again, so the details show the revoke's status line. While the details are open, a revoked connection's
+ *   notice is polled (`HcpNoticePoll`, as on the list), so its line moves from "Telling…" to "was told at <time>".
  * - "New memory", under "What <name> remembers", opens `HcpNewMemory` (frame 51: the design opens it from here), which
  *   goes back here once saved.
  * - "What it saw" opens `HcpWhatItSaw` (frame 53), as the same action on the list row does (frame 52).
@@ -33,6 +34,7 @@ import { hcpLanguageOf } from '../../modules/connected-agents/hcp/screens/useHcp
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 
 import { formatAgentTime } from './AgentDetailsScreen'
+import HcpNoticePoll from './HcpNoticePoll'
 
 type HcpAgentDetailsScreenProps = StackScreenProps<MyAgentStackParams, Screens.HcpAgentDetails>
 
@@ -79,6 +81,7 @@ const HcpAgentDetailsScreen: React.FC<HcpAgentDetailsScreenProps> = ({ navigatio
         onWhatItSaw={() => navigation.navigate(Screens.HcpWhatItSaw, { id: connection.id, name: connection.name })}
         answers={answers.view ? { view: answers.view, onChange: answers.change } : undefined}
       />
+      {connection.revokedAt ? <HcpNoticePoll key={connection.id} id={connection.id} onChange={refresh} /> : null}
       {revoking ? (
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
           <HcpRevokeSheet

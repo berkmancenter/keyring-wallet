@@ -22,6 +22,8 @@ on:
       - "packages/core/src/modules/connected-agents/hcp/**"
       # ref-25 links.test.mjs: AGENT_PURPOSES.
       - "packages/core/src/modules/connected-agents/pairing.ts"
+      # ref-25 p1-exit: the fixed reply's shared vector.
+      - "packages/core/src/modules/connected-agents/vectors/others-reply.json"
       - ".github/workflows/tsp-reference.yml"
   push:
     branches: [main]
@@ -31,11 +33,18 @@ on:
       - "docs/plans/**"
       - "packages/core/src/modules/connected-agents/hcp/**"
       - "packages/core/src/modules/connected-agents/pairing.ts"
+      - "packages/core/src/modules/connected-agents/vectors/others-reply.json"
       - ".github/workflows/tsp-reference.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# One run per pull request and workflow: a newer push cancels the run it supersedes. A merge queue entry has a ref of
+# its own (gh-readonly-queue/…), so entries never cancel each other, and a push to main is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   offline:

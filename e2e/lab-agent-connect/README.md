@@ -2,7 +2,7 @@
 
 An on-demand run of agent connect on the lab (plan [§7.12, §7.17 and §8.2](../../docs/plans/agent-connect-plan.md)):
 ref-25's lab VTA and mediator, started from pinned prebuilt binaries, and the lab's own Android emulator, with the
-leg's steps run on them. One command, one lock, no Farm.
+leg's steps run on them. One command, one lock, no Farm, unless its target names a Farm runner (below, "The target").
 
 ```sh
 DRY=1 node e2e/lab-agent-connect/run.mjs     # print every step, with its commands and environment; run none
@@ -41,8 +41,93 @@ Test build on the emulator.
 | leg | `companion` | the dated run companion in the run directory (`LAB_COMPANION_DIR` to write it beside the plan), written from the walk's rows (below) |
 | down | `emulator-down`, `vta-down`, `mediator-down` | always, in reverse, even after a failure or a stop (only `LAB_KEEP=1` on a run that was not stopped skips them) |
 
-A run writes `run.json` (every step's outcome: `ok`, `skipped: <why>` or `failed: <why>`) and `lab.log` (every
-command and its output) to `<LAB_HOME>/runs/<UTC time>/`. It exits 0 only when no step failed.
+A run writes `run.json` (the target, on a farm target what the run left on the runner, every step's outcome: `ok`, `skipped: <why>` or `failed: <why>`) and `lab.log`
+(every command and its output) to `<LAB_HOME>/runs/<UTC time>/`. It exits 0 only when no step failed.
+
+This is the local target's order. A farm target changes it as "The target" says.
+
+## The target
+
+Where the walk runs is **one setting in [`lab.config.json`](./lab.config.json), `target`**:
+
+- `"target": "local"`, the default (an absent `target` is the same): Keyring's local lab, everything above, unchanged.
+- `"target": { "farm": "<runner>" }`: a named Farm runner, described in the same file under `farm.runners` (a runner
+  name is lowercase letters, digits and hyphens, such as a runner's slug).
+
+```json
+"target": { "farm": "<runner>" },
+"farm": {
+  "vtaFloor": "0.84.0",
+  "runners": {
+    "<runner>": {
+      "vtaUrl": "https://<the runner's VTA host>",
+      "vtaDid": "did:webvh:<the runner's VTA DID>",
+      "communityDid": "did:webvh:<community C's VTC DID>",
+      "communityUrl": "https://<community C's VTC host>",
+      "writesApproved": "<who approved the writes on the runner, and when: YYYY-MM-DD>"
+    }
+  }
+}
+```
+
+**There is no default runner.** A farm target that names no runner, or names one `farm.runners` does not describe,
+refuses to start (the `config` check, before anything runs, DRY=1 included). The committed file has no runner in it:
+Farm runner identities stay out of the repo (`e2e/gate/README.md`, "What stays out of the repo"), so the entry is
+added in the checkout that runs it and not committed.
+
+**A runner entry is held to the Farm's runners**, at the same check. It is refused when:
+
+- the runner is a person's own agent (`alice`, `alberto3`, `alberto-push-vta-2`, `farm`: the same refused set as
+  `e2e/lib/aclCleanup.js` and the gate's `CI_REFUSED_SLUGS`), by its name, or by a host label (any dot-separated part,
+  in any case) in its `vtaUrl`, `vtaDid`, `communityUrl` or `communityDid`;
+- `vtaDid` does not name `vtaUrl`'s host, or `communityDid` does not name `communityUrl`'s host (a `did:web` or
+  `did:webvh` on that host; any other DID names no host);
+- any host in those four fields is not a Farm host (`farm.hosts`), or is the live shared stack's
+  (`keyring-vti-*.ngrok.app`).
+
+**A farm run needs the approval of Keyring's plan owner first, for each run.** It writes on the runner: the grant for
+the phone's link key (made by the runner's operator) and the agent's entry the phone makes at Approve. Two things say
+so, and a run refuses without either:
+
+- the record, in the file: the runner's `writesApproved` names who approved those writes and the date (YYYY-MM-DD);
+- the yes for this run: `LAB_FARM_RUN=<runner>`, set on the command line of the one run the plan owner said yes to,
+  and equal to the target's runner. It never picks the target (that is the file's alone); it can only let a run that
+  the file already targets go ahead. Without it, or naming another runner, the `config` check refuses before anything
+  runs. `DRY=1` needs no yes: it prints that a run would refuse without it. `run.mjs down` needs none either.
+
+```sh
+LAB_FARM_RUN=<runner> node e2e/lab-agent-connect/run.mjs
+```
+
+**What a farm run leaves on the runner.** The run removes nothing there: the runner's administration is its
+operator's, and the run never runs a Farm tool. After the run the runner still holds the grant for the phone's link
+key, the phone's link, and the agent's entry made at Approve. **The runner's operator removes them**, under the same
+approval, once the run's results are recorded. `run.json` names them under `target.runnerWrites`: `phoneLinkKey` (the
+phone's temporary key, from `grant/temp-did.txt`) and `agentDid` (the paired agent, from `pair-result.json`), each null
+when the run stopped before making it. Get the first real farm run's removal agreed with the operator before it.
+
+On a farm target the run:
+
+1. **starts no local VTA or mediator**: no `pin-vta`, `pin-mediator`, `ref25-packages`, `mediator-up`, `vta-up` or their
+   down steps, and no ports reversed to the emulator; `python3` and Redis are not needed;
+2. **reads the runner's versions first** (`farm-vtc-version`, `farm-vta-version`: `curl` of community C's VTC
+   `/health` and the runner's VTA `/health`), records them in `run.json` and the run companion, and **stops before
+   pairing when the VTA is below `farm.vtaFloor` (0.84.0)**, or when its version cannot be read. A VTC or VTA that does
+   not answer at all stops the run there too; a VTC that answers without a version is recorded as unreadable;
+3. **points the walk at that runner's VTA and community C**: the link and the pairing use the runner's VTA DID; the
+   phone reaches it at its own https hosts, so `LAB_VTA_PUBLIC_URL` and `LAB_MEDIATOR_PUBLIC_URL` are not needed. The
+   link's grant is the runner operator's, by hand: the log names the phone's temporary key, the operator grants it,
+   then creates the `granted` file the log names (the link waits 20 minutes for it). The phone's persona comes from
+   community C, joined beforehand as on any phone. The P1 hook is the local lab community's, so it is skipped;
+4. **still uses its own emulator and AVD** (`AgentConnect_Lab_API_33` on `emulator-5590`), never the e2e gate's phone
+   or AVD, and **still takes its one-heavy-run lock**, the same as the local target;
+5. **still keeps the hard line**: nothing skips or pre-fills the pairing number or skips the biometric.
+
+`DRY=1` prints the chosen target and every step, and contacts nothing, the runner included. Without `LAB_FARM_RUN` it
+also prints that a run would refuse.
+
+`run.mjs down` stops what the current target starts: on a farm target, only the emulator. After a `LAB_KEEP=1` run on
+the local target, run `down` before switching the target to a farm runner.
 
 ## The pinned binaries
 
@@ -155,6 +240,123 @@ On, before the walk, it:
 It does not start the stack, join the phone to the community, or offer members a place in the rooms: those stay the
 lab's own steps (the stack's README, "Rooms for the P1 lab", and the P1 lab sheet).
 
+## The HCP phase
+
+`LAB_HCP=1 node e2e/lab-agent-connect/run.mjs` runs §7.27's HCP demo script on the lab's emulator, against a VTA built
+with hcp and the agent's Rust CLI. Without `LAB_HCP` nothing of it runs or prints, and the leg above is unchanged.
+With it, the run is the HCP phase only: its own stack instead of ref-25's lab, and its own steps (`lib/hcp.mjs`).
+`DRY=1` prints them.
+
+**The stack.** The lab's own: `hcp/compose.yml` (the VTA, the messaging mediator and its redis) run by `hcp/stack.mjs`,
+as compose project `lab-hcp` on VTA 8172 and mediator 7072, with its state (the stack admin's seed, the tunnel logs and
+pids, `hcp.env`) in `hcp-stack` under the lab home. Another stack on the same machine is not touched. `stack.mjs up`
+starts two cloudflared quick tunnels, then the mediator (its `did:webvh` at its tunnel host, and
+`MEDIATOR_CORS_ALLOW_ORIGIN=https://<that host>`: React Native's socket sends that Origin and the mediator refuses an
+unlisted one), then the VTA with an `[hcp]` section (Management Client: the stack's admin, a fresh `did:key`; a Client
+Operator for the consent checklist), and seeds "Prefers a window seat" as a person-declared entry
+(`hcp/entries/create/0.1`). `grant <did>` (`acl/grant/0.3`) and `manage phone` (`acl/list/0.4`, then the VTA's config
+and a restart) are the stack's other commands; its admin signs in with ref-25's client. Each command reads its settings
+from the environment run.mjs gives it (`stack.mjs`'s header lists them), so it can also be run by hand.
+
+The pins are in `lab.config.json`'s `hcp` block: the VTA and mediator images by tag and image id
+(`docker image inspect`), how each image was built (the VTA: VTI `3a1abb27` with the features
+`setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh,hcp`, and the exact `docker build`, in `hcp.vta.build`), and the
+CLI's sha256. The base pins do not move for it. A mismatch refuses the run; nothing is pulled, built or moved by it.
+
+**Why quick tunnels, not `adb reverse`.** Keyring resolves the VTA by its `did:webvh`, whose host is in the DID, over
+https, and reaches the mediator the DID document names. A Test build refuses cleartext even to localhost ("Public hosts"
+below). A reversed localhost port cannot serve either, so no ports are reversed. The phone links in the app
+(`prep-link-lab-vta.mjs`), so no enrolment page or third tunnel is needed. Quick tunnels are rate limited: leave about 15
+minutes between attempts that fail on a tunnel (`stack.mjs` says so when cloudflared exits without one).
+
+**The steps** (after the checks `config`, `hcp-guards`, `hcp-tools`, `hcp-pins`, `hcp-apk`, `avd`, `lock`):
+
+| Phase | Step | What it does |
+|---|---|---|
+| up | `emulator-up`, `emulator-ready` | the lab's AVD, as for the leg (no ports reversed); first, so a machine without the memory for it refuses before any tunnel is asked for |
+| up | `hcp-client-packages` | ref-25's packages, whose client the stack's admin signs in with (`npm ci` there, once) |
+| up | `hcp-stack-up` | `stack.mjs up` (tunnels, mediator, VTA with `[hcp]`, the seed), then `hcp.env` read |
+| up | `hcp-stack-images` | the running containers' image ids are the pins' |
+| leg | `hcp-link-phone` | Keyring Dev installed, onboarded and linked to the HCP VTA; its temporary key granted by `stack.mjs grant`, with no expiry: Keyring swaps the entry to its own DID and the swapped entry keeps any expiry, so a 1 h grant unlinks the phone an hour later |
+| leg | `hcp-manage-phone` | `stack.mjs manage phone`: the one unrestricted admin besides the stack's (`acl/list/0.4`) becomes the VTA's Management Client (the VTA restarts) |
+| leg | `hcp-demo` | `../run-agent-connect-hcp.mjs`: the demo script below |
+| down | `emulator-down`, `hcp-stack-down` | the emulator, then `stack.mjs down` (project `lab-hcp`'s containers, volumes and tunnels) |
+
+**The demo script** (`lib/hcpScript.mjs`, the same on both platforms; each step asserts what it proves):
+
+1. `connect`: the CLI (`vta-agent-memory hcp connect --vta-did … --no-qr`) prints a link and a match number. Keyring takes
+   the link ("Paste the link instead") and asks for the number, which is typed from the terminal.
+2. `approve`: the Approve screen, Approve, and the system's owner prompt answered with the device PIN ("Use PIN"), the
+   emulator's fingerprint only if the prompt stays up (`emulator.promptAnswer`, below). Keyring shows Connected, and the CLI prints `Approved. Grant <id>` and logs `granted`.
+3. `query`: a question on the CLI's stdin is answered with the seeded entry.
+4. `answers-on`: the agent's "Answers other people" row is switched On through its sheet. **Known gap:** Keyring
+   sends the Trust Task `https://trusttasks.org/spec/hcp/directives/set/0.1`, and no VTA serves it yet: the pinned VTI
+   `3a1abb27` serves six `hcp/*` tasks without it, and no VTI branch had it on 2026-11-30. Keyring then shows "Your VTA
+   didn't accept this change." and the row stays Off. That refusal, exactly, is recorded as
+   `known gap: the VTA does not serve hcp/directives/set …` in the `LAB-HCP` line and does not fail the run; any other
+   result that is not On fails. Raise the missing task with VTI; once a VTA serves it, the step passes as written.
+5. `new-memory`: a new memory is saved ("Saved as something you said"): its view closes; an outcome line means it was not.
+6. `revoke`: Revoke and its sheet. The CLI prints `"stopped":"revoked"` for its grant, acknowledges the notice and
+   exits 0. Keyring's notice line shows "Telling…", then "was told at <time>".
+7. `what-it-saw`: "What it saw" lists the agent's read.
+8. `leakcheck`: nothing the CLI wrote (stdout, stderr, its events file) holds a token shape (`accessToken"`, a JWT,
+   `hcp-ref-`, `directiveId`) or the revocation notice's id. The agent's own grant id is allowed.
+
+**The app.** Only a side-by-side Keyring Dev build is installed: app id `asml.bkc.harvard.wallet.dev`, label "Keyring
+Dev". The run refuses the Play Store app's id (`asml.bkc.harvard.wallet`) in the config, in `LAB_APP_ID` and in the
+APK's own package (`aapt2 dump badging`), so it never installs, clears or uninstalls that app. Build the APK as a Test
+build (`KEYRING_AGENT_CONNECT_BUILD=1`) of a branch with the HCP screens, with a `.dev` application id suffix and the
+"Keyring Dev" label.
+
+**Inputs:** `LAB_APK` (the Keyring Dev APK), `LAB_HCP_CLI_BIN` (the CLI; its sha256 must be the pin's),
+and `DOCKER_HOST` when the images are on a rootless daemon. cloudflared must be on `PATH`. Where each user runs their own adb
+server, set `ANDROID_ADB_SERVER_PORT` too; the harness passes it to Appium. Where idle swap is above `emu.sh`'s
+ceiling, set `EMU_MAX_SWAP_GB`. For example:
+
+```sh
+LAB_HCP=1 LAB_APK=/path/keyring-dev.apk LAB_HCP_CLI_BIN=/path/vta-agent-memory \
+  DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock node e2e/lab-agent-connect/run.mjs
+```
+
+The run directory keeps `run.json` (with an `hcp` record: the pins, the DIDs, the script's steps), `lab.log`,
+`link.log`, `hcp-result.json`, `hcp-cli.stdout`, `hcp-cli.stderr`, `hcp-events.jsonl` and the screenshots.
+
+### The HCP phase on iOS (for Alberto)
+
+The script runs on any platform with a driver: `PLATFORM=ios node e2e/run-agent-connect-hcp.mjs` uses
+`drivers/hcpIos.mjs`. That file is a stub today: each method throws with what it has to do (`IOS_TODO`), so the run stops
+at `connect`. To make it real:
+
+1. **Write the 15 methods** in `drivers/hcpIos.mjs`, keeping the interface in `lib/hcpScript.mjs` (the doc comment
+   gives each method's return value). `drivers/hcpAndroid.mjs` is the model. The testIDs are the same, and `byTestId`,
+   `tapTestId`, `waitForTestId` and `screenshot` from `e2e/lib/driver.js` already read them as accessibility ids on iOS.
+   Start the session with `createSession("ios", { ...iosCaps(), "appium:noReset": true, "appium:fullReset": false })`.
+   Only these differ in kind:
+   - `approve()`: after `HcpApproveButton`, answer Face ID. On a simulator, enrol it once (Features → Face ID →
+     Enrolled), then answer each prompt with Appium's `mobile: sendBiometricMatch` (`{ type: "faceId", match: true }`)
+     and count the matches as `touches`. On a physical device the biometric is a person's: the run is attended, and
+     `touches` is 1 once the person has approved.
+   - `answersOn()`, `addMemory()`, `revoke()`: answer Face ID the same way if Keyring asks for the owner. Read the
+     "Answers other people" value from the `HcpAnswersSwitch` element's `value` (`1` is On).
+2. **The app:** a side-by-side build only, never the store app. The iOS bundle id must differ from the store
+   app's. Set `E2E_APP_ID` to it, and change the `.dev` check in `lib/hcp.mjs` (`appIdProblems`) if its id does not end
+   in `.dev`. `prepare()` turns the two developer switches on, as Android does.
+3. **The stack:** the same as Android. Bring it up with `node e2e/lab-agent-connect/hcp/stack.mjs up` (its
+   environment: `LAB_HCP_STATE`, `COMPOSE_PROJECT_NAME`, `VTA_PORT`, `MEDIATOR_PORT`, `VTA_IMAGE`, `MEDIATOR_IMAGE` as in
+   `lab.config.json`'s `hcp` block), link the phone to `HCP_VTA_DID` (`VTA_DID=… GRANT_DIR=… PLATFORM=ios node
+   e2e/prep-link-lab-vta.mjs`, then `stack.mjs grant <the DID it writes>` and `touch $GRANT_DIR/granted`), and run
+   `stack.mjs manage phone`. A device or simulator reaches the tunnels directly; nothing is reversed.
+4. **Run it:**
+   ```sh
+   PLATFORM=ios IOS_UDID=<udid> E2E_APP_ID=<the side-by-side bundle id> E2E_KEEP_STATE=1 E2E_RUN_DIR=/tmp/hcp-ios \
+     HCP_VTA_DID=<from stack.mjs env> HCP_CLI_BIN=<the CLI> HCP_CLI_HOME=/tmp/hcp-ios/cli-home \
+     AGENT_NAME="Lab HCP agent" HCP_QUESTION="Where do I like to sit on a plane?" HCP_SEEDED="Prefers a window seat" \
+     HCP_NEW_MEMORY="Allergic to peanuts" node e2e/run-agent-connect-hcp.mjs
+   ```
+   It passes when its last line is `LAB-HCP {"passed":true,…}`; `hcp-result.json` has each step's evidence.
+5. **Test it:** `node --test e2e/lab-agent-connect/lib/*.test.mjs` must stay green. The stub's test checks that the
+   stub has the whole interface; keep that check for the real driver (`driverProblems(createIosHcpDriver())` is `[]`).
+
 ## Public hosts
 
 A Test build is a release build: it refuses cleartext, so a phone cannot resolve a `did:webvh` on `localhost` or reach a
@@ -181,6 +383,14 @@ Make the AVD once, as the gate's `Signin_API_33` was made: API 33, Google APIs, 
 device PIN `1234` and fingerprint 1 enrolled (Settings → Security → Fingerprint, touching with
 `adb emu finger touch 1`). Keyring's user-verification key is biometric only, so the fingerprint is what Approve needs.
 `LAB_AVD` names another AVD of the lab's own.
+
+The HCP phase answers Keyring's owner prompt ("Authenticate to retrieve secret", the owner-confirm key: biometric or
+device PIN, valid 5 s) with the device PIN by default (`emulator.promptAnswer.mode` `pin`): it taps the prompt's Use PIN
+at `usePinAt`, types the PIN and presses Enter, and touches the fingerprint only if the prompt is still up. On some cold
+boots the emulator accepts the touch but keystore2 refuses its token for that key ("matching auth token is expired"), so
+Keyring says it couldn't confirm it's you; the PIN's token always matches. The prompt is a secure window (screencap is
+empty, UiAutomator cannot see it): `usePinAt` was read off `adb emu screenrecord screenshot` on this AVD (1080x2400), so
+a different AVD needs its own. Mode `fingerprint` restores the finger-only answer.
 
 ## One heavy run at a time
 
@@ -225,7 +435,9 @@ while any emulator runs. The run says so as its last line. A stop on a `LAB_KEEP
 The run reads no gate env file and runs no `pnm`, `pnm-locked`, `cnm` or Farm health script. Before anything starts, and
 again before each step, every command's arguments and environment are checked for a Farm host (`ic3.dev`,
 `firstperson.dev`) and for the
-gate's Farm variables (`GATE_ENV`, `RUNNER_MAIN_*`, `C_DID`, `HV_C_*`); a match refuses the step. The lab's VTA, mediator
+gate's Farm variables (`GATE_ENV`, `RUNNER_MAIN_*`, `C_DID`, `HV_C_*`); a match refuses the step. On a farm target
+the named runner's own hosts (those in its `vtaUrl`, `vtaDid`, `communityUrl` and `communityDid`) are the one
+exception; every other Farm host, the Farm tools and the gate's variables stay refused. The lab's VTA, mediator
 and Redis listen on loopback, on ports of their own (8171, 7071, 6393), with their state under the lab home, apart from
 ref-25's default lab (`~/vti-stack/agent-connect-lab`, ports 8161, 7061, 6391).
 
@@ -237,10 +449,11 @@ ref-25's default lab (`~/vti-stack/agent-connect-lab`, ports 8161, 7061, 6391).
 | `lib/sequence.mjs` | The order a run takes its steps in, and what a stop does: the teardown, then the release |
 | `lab.config.json` | The pins and the fixed settings: the one config file |
 | `lib/config.mjs` | The config read and checked, and the run's settings (pure) |
+| `lib/target.mjs` | The target: local or a named Farm runner, the runner's entry, the VTA version floor (pure) |
 | `lib/guards.mjs` | The lab's own emulator, no Farm, public URLs (pure) |
 | `lib/lock.mjs` | The busy file or the gate's run lock, and the gate's `mac_busy` rule: the rules (pure) and taking them (effects injected) |
 | `lib/pins.mjs` | What is on disk against the pins (pure) |
-| `lib/plan.mjs` | The steps as data, and how a DRY run prints them (pure) |
+| `lib/plan.mjs` | The steps as data, for either target, and how a DRY run prints them (pure) |
 | `lib/leg.mjs` | The leg's steps: the pairing's inputs, the drivers' environment, the result lines (pure) |
 | `lib/legRun.mjs` | The effects the leg's steps name: the plugin checkout, the link with its grant, the companion, the P1 hook |
 | `lib/pairOutput.mjs` | The plugin's terminal read as a person reads it, and the number rule (pure) |
@@ -248,6 +461,13 @@ ref-25's default lab (`~/vti-stack/agent-connect-lab`, ports 8161, 7061, 6391).
 | `lib/grant.mjs` | The lab owner's grant for the phone's link key (the entry pure; the call through ref-25's client) |
 | `lib/companion.mjs` | The dated run companion from the walk's rows, and its review-index row (pure) |
 | `lib/p1.mjs` | The P1 hook: off until `LAB_COMMUNITY`; the stack, the rooms (pure) |
+| `lib/hcp.mjs` | The HCP phase: its settings, pins, guards (the `.dev` app only) steps, and the stack's parsing (pure) |
+| `hcp/compose.yml`, `hcp/vta-entrypoint.sh`, `hcp/mediator-entrypoint.sh` | The HCP phase's stack: the VTA with `[hcp]`, the mediator with its tunnel's CORS origin, redis |
+| `hcp/stack.mjs` | The HCP stack's commands: `up` (tunnels, stack, seed), `env`, `grant`, `manage`, `down` |
+| `lib/hcpScript.mjs` | §7.27's demo script: the steps, their assertions and the driver interface (pure) |
+| `lib/hcpCli.mjs` | The agent's Rust CLI read (stderr, stdout, events) and the leak check (pure) |
+| `drivers/hcpAndroid.mjs`, `drivers/hcpIos.mjs` | The demo script's drivers: Android (Appium UiAutomator2, adb, the fingerprint); iOS (a stub) |
+| `../run-agent-connect-hcp.mjs` | The HCP demo runner: the CLI as a terminal runs it, and the platform's driver |
 | `../run-agent-connect-pair.mjs` | The pairing driver: the app and the terminal |
 | `../run-agent-connect-walk.js`, `../lib/agentConnectWalk.mjs` | The walk, and its plan with the lab mode (`planLabWalk`) |
 | `lib/*.test.mjs` | `node --test`, built-ins only: CI's e2e step runs them with no install |
