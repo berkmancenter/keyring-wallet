@@ -33,15 +33,30 @@ claude plugin marketplace add ~/src/vta-agent-memory
 claude plugin install vta-agent-memory@vta-agent-memory
 ```
 
-## 3. Pair it with Keyring
+## 3. Start Claude Code first
+
+```bash
+claude
+```
+
+Start Claude Code in any folder, before you pair. The plugin starts with it. For now, start it **without** the
+development-channels flag: messages it would push into the session are dropped until a plugin fix lands (interim).
+
+## 4. Pair it with Keyring
+
+You need this phone's own DID: in Keyring, open **Menu > My VTA > My devices**. On the row marked "This phone", tap
+**Details**, and copy the DID shown.
 
 On the phone, open **My Agent > AI agents > Connect an agent**. Keep Keyring open until the agent is connected.
 
 On the computer, in a terminal you can see:
 
 ```bash
-vta-agent-memory pair --vta-did <your VTA's DID>
+vta-agent-memory pair --vta-did <your VTA's DID> --granter-did <this phone's DID>
 ```
+
+`--granter-did` is needed for now: without it, the agent refuses Keyring's chat introduction, and your messages get no
+answer (interim, until the VTA names the granter itself; a plugin change will also pass it from `/pair`).
 
 It prints a QR code and a link, and waits for your phone. On the phone:
 
@@ -53,19 +68,12 @@ It prints a QR code and a link, and waits for your phone. On the phone:
 The terminal prints "Approved", and the phone says the agent is connected. On a Mac, the first run may ask for
 Keychain access: choose **Always Allow**, or it waits.
 
-## 4. Start it
-
-```bash
-claude
-```
-
-Start Claude Code in any folder. The plugin starts with it, and messages from your phone arrive in that session. The
-agent answers while this session is open; close it, and your messages wait for it.
-
 ## 5. Chat
 
-On the phone, your agent is in **Contacts** as "Your AI agent". Open it and send a message. The answer comes from
-the Claude Code session on your computer.
+On the phone, your agent is in **Contacts** as "Your AI agent". Open it and send a message. Then, in the Claude Code
+session, ask it to **"check my Keyring inbox"**: it reads your message and answers, and the answer appears on your
+phone (interim: once the plugin fix lands, messages arrive in the session on their own). The agent answers while its
+session is open; close it, and your messages wait for it.
 
 ## 6. Rooms
 
