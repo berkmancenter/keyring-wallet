@@ -144,6 +144,64 @@ describe('createLivePickup', () => {
   })
 })
 
+// A status check already running when pickup is paused (a wallet import stops it, or the app goes to the background)
+// can still fail afterwards. Its restart must not start live pickup again.
+describe('createLivePickup: a check in flight when pickup is paused', () => {
+  const failingLater = () => {
+    let fail: (error: Error) => void = () => undefined
+    const made = makeAgent({ pickup: () => new Promise<void>((_resolve, reject) => (fail = reject)) })
+    return { ...made, fail: (message: string) => fail(new Error(message)) }
+  }
+
+  it('fails after the pause: nothing starts again', async () => {
+    const { agent, calls, fail } = failingLater()
+    const pickup = createLivePickup({ agent, logger, closeSockets: () => 0 })
+    await pickup.start()
+    expect(calls).toEqual(['stop', LIVE])
+    const running = pickup.check()
+    await Promise.resolve()
+    await pickup.pause()
+    fail('Timeout has occurred')
+    await expect(running).resolves.toBe(false)
+    // The start's stop and live start, the check's ask, the pause's stop: and no live start after it.
+    expect(calls).toEqual(['stop', LIVE, 'status', 'stop'])
+  })
+
+  it('a pause while the restart is between its stop and its live start: it stays stopped', async () => {
+    const { agent, calls, mediationRecipient } = makeAgent({
+      pickup: async () => {
+        throw new Error('Timeout has occurred')
+      },
+    })
+    const pickup = createLivePickup({ agent, logger, closeSockets: () => 0 })
+    await pickup.start()
+    // The restart's stop lets the pause in before the live start.
+    let pausing: Promise<void> | undefined
+    mediationRecipient.stopMessagePickup.mockImplementationOnce(async () => {
+      calls.push('stop')
+      pausing = pickup.pause()
+      await pausing
+    })
+    await pickup.check()
+    await pausing
+    expect(calls.filter((c) => c === LIVE)).toHaveLength(1)
+  })
+
+  it('CONTROL: with no pause, the same failed check starts live pickup again; and a new start clears the pause', async () => {
+    const { agent, calls, fail } = failingLater()
+    const pickup = createLivePickup({ agent, logger, closeSockets: () => 0 })
+    await pickup.start()
+    const running = pickup.check()
+    await Promise.resolve()
+    fail('Timeout has occurred')
+    await running
+    expect(calls).toEqual(['stop', LIVE, 'status', 'stop', LIVE])
+    await pickup.pause()
+    await pickup.start()
+    expect(calls.slice(-3)).toEqual(['stop', 'stop', LIVE])
+  })
+})
+
 describe('the agent WebSocket class', () => {
   class FakeSocket {
     listeners: Array<() => void> = []

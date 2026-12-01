@@ -654,31 +654,81 @@ describe.each(['en', 'fr', 'pt-BR'])('the backup screens in %s', (lng) => {
 // An import that ends while the app is in the background: on Android an alert raised then is dropped, so the outcome
 // waits for the app to come back, and is shown then.
 describe('the outcome of an import that ends while the app is away', () => {
-  test('waits for the app to come back, then is shown', async () => {
-    // The test setup's AppState gives currentState as a mock function; for this test it reads as a value, as on a phone.
+  /**
+   * The app in the background, as on a phone: currentState reads 'background' (the test setup gives a mock function
+   * there), and a listener that is removed hears nothing more. `comeBack` sends a state to the listeners still there.
+   */
+  const away = () => {
     const before = Object.getOwnPropertyDescriptor(AppState, 'currentState')
     Object.defineProperty(AppState, 'currentState', { value: 'background', configurable: true, writable: true })
-    const listeners: ((next: string) => void)[] = []
+    const listeners = new Set<(next: string) => void>()
     const add = jest.spyOn(AppState, 'addEventListener').mockImplementation(((type: string, listener: any) => {
-      if (type === 'change') listeners.push(listener)
-      return { remove: jest.fn() }
+      if (type === 'change') listeners.add(listener)
+      return { remove: () => listeners.delete(listener) }
     }) as any)
+    return {
+      comeBack: (state: string) => act(() => [...listeners].forEach((l) => l(state))),
+      listening: () => listeners.size,
+      restore: () => {
+        if (before) Object.defineProperty(AppState, 'currentState', before)
+        add.mockRestore()
+      },
+    }
+  }
+  const whileAway = async (run: (app: ReturnType<typeof away>) => Promise<void>) => {
+    const app = away()
     try {
+      await run(app)
+    } finally {
+      app.restore()
+    }
+  }
+
+  test('a finished import: the alert waits for the app to come back, is shown once, and stops listening', () =>
+    whileAway(async (app) => {
       await upToConfirm()
       const asked = alertCount()
       await pressImportInConfirm()
       expect(alertCount()).toBe(asked)
       // Still away: nothing yet.
-      act(() => listeners.forEach((l) => l('inactive')))
+      app.comeBack('inactive')
       expect(alertCount()).toBe(asked)
-      act(() => listeners.forEach((l) => l('active')))
+      app.comeBack('active')
       expect(alertCount()).toBe(asked + 1)
       expect(lastAlert()[0]).toBe(tr('Global.Success'))
-    } finally {
-      if (before) Object.defineProperty(AppState, 'currentState', before)
-      add.mockRestore()
-    }
-  })
+      // Back again later: the alert is not shown a second time, and nothing is left listening.
+      app.comeBack('active')
+      expect(alertCount()).toBe(asked + 1)
+      expect(app.listening()).toBe(0)
+    }))
+
+  test('an import that could not start: the same, with its own words', () =>
+    whileAway(async (app) => {
+      mockAgent.modules.askar.exportStore.mockRejectedValueOnce(new Error('no space left on device'))
+      await upToConfirm()
+      const asked = alertCount()
+      await pressImportInConfirm()
+      expect(alertCount()).toBe(asked)
+      app.comeBack('active')
+      expect(alertCount()).toBe(asked + 1)
+      expect(lastAlert()[0]).toBe(tr('Error.Problem'))
+    }))
+
+  test('the wallet could not be put back: that alert waits too, with "Try again"', () =>
+    whileAway(async (app) => {
+      mockAgent.modules.askar.importStore
+        .mockRejectedValueOnce(new Error('WalletInvalidKeyError: invalid key'))
+        .mockRejectedValueOnce(new Error('disk I/O error'))
+        .mockRejectedValueOnce(new Error('disk I/O error'))
+      await upToConfirm()
+      const asked = alertCount()
+      await pressImportInConfirm()
+      expect(walletWaitsToBePutBack()).toBe(true)
+      expect(alertCount()).toBe(asked)
+      app.comeBack('active')
+      expect(alertCount()).toBe(asked + 1)
+      expect(buttonTexts(lastAlert()[2])).toEqual([tr('Global.TryAgain')])
+    }))
 
   test('CONTROL: with the app in front, it is shown at once', async () => {
     await upToConfirm()
