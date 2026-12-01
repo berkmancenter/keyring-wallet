@@ -11,6 +11,7 @@ import { DeviceEventEmitter } from 'react-native'
 
 import { EventTypes, KeychainServices } from '../src/constants'
 import { AuthContext, AuthProvider } from '../src/contexts/auth'
+import { setUnfinishedStoreAside } from '../src/utils/unfinishedStore'
 import { removeWalletImportCopies } from '../src/utils/walletImport'
 
 type Item = { value: string; behindBiometrics: boolean }
@@ -23,7 +24,7 @@ const mockPhone = {
   /** The next removal fails, once: the app stopped, or the keychain refused. */
   failNextReset: false,
   /** The wallet store: absent until the agent first starts. */
-  wallet: undefined as { key: string; unreadable?: boolean } | undefined,
+  wallet: undefined as { key: string; unreadable?: boolean; unfinished?: boolean } | undefined,
   /** What fails the next time it is asked, for the PIN check's own steps. */
   failing: new Set<'read the salt' | 'read the key' | 'hash' | 'migrate' | 'close'>(),
   state: {
@@ -77,6 +78,11 @@ jest.mock('../src/utils/migration', () => ({
   }),
 }))
 jest.mock('../src/utils/walletImport', () => ({ removeWalletImportCopies: jest.fn(async () => undefined) }))
+// The store is moved aside by its folder on disk; here it is only recorded. Recognising one is the real code.
+jest.mock('../src/utils/unfinishedStore', () => ({
+  ...jest.requireActual('../src/utils/unfinishedStore'),
+  setUnfinishedStoreAside: jest.fn(async () => '/data/wallet/walletId.unfinished-1'),
+}))
 jest.mock('@credo-ts/askar', () => {
   class AskarStoreError extends Error {}
   class AskarStoreNotFoundError extends AskarStoreError {}
@@ -89,7 +95,14 @@ jest.mock('@credo-ts/askar', () => {
   }
   class AskarModuleConfig {}
   class AskarStoreManager {}
-  return { AskarModule, AskarModuleConfig, AskarStoreManager, AskarStoreNotFoundError, AskarStoreInvalidKeyError }
+  return {
+    AskarModule,
+    AskarModuleConfig,
+    AskarStoreManager,
+    AskarStoreError,
+    AskarStoreNotFoundError,
+    AskarStoreInvalidKeyError,
+  }
 })
 jest.mock('@credo-ts/core', () => {
   // The one-off agent the PIN check opens the store with: the store opens only for the key it was made with.
@@ -98,13 +111,20 @@ jest.mock('@credo-ts/core', () => {
     private open = false
     public dependencyManager: { resolve: () => unknown }
     public constructor(options: { modules: { askar: { config: { store: { key: string } } } } }) {
-      const { AskarStoreNotFoundError, AskarStoreInvalidKeyError } = jest.requireMock('@credo-ts/askar')
+      const { AskarStoreError, AskarStoreNotFoundError, AskarStoreInvalidKeyError } =
+        jest.requireMock('@credo-ts/askar')
       const key = options.modules.askar.config.store.key
       this.dependencyManager = {
         resolve: () => ({
           openStore: async () => {
             if (!mockPhone.wallet) throw new AskarStoreNotFoundError('no such store')
             if (mockPhone.wallet.unreadable) throw new Error('the store could not be read')
+            // A store whose first making was cut short: the file has no tables, whatever the key.
+            if (mockPhone.wallet.unfinished)
+              throw Object.assign(
+                new AskarStoreError('Error opening store walletId: Error fetching store configuration'),
+                { cause: new Error('error returned from database: (code: 1) no such table: config') }
+              )
             if (mockPhone.wallet.key !== key) throw new AskarStoreInvalidKeyError('wrong key')
             this.open = true
           },
@@ -243,6 +263,8 @@ beforeEach(() => {
   mockPhone.state.stateLoaded = true
   mockPhone.state.migration.didMigrateToAskar = true
   mockPhone.state.preferences.useBiometry = false
+  mockPhone.state.onboarding.didCompleteOnboarding = false
+  ;(setUnfinishedStoreAside as jest.Mock).mockClear()
   mockLogger.error.mockClear()
   ;(removeWalletImportCopies as jest.Mock).mockClear()
 })
@@ -637,5 +659,60 @@ describe('at the start of the app', () => {
     launch()
     await flush()
     expect(removeWalletImportCopies).toHaveBeenCalledTimes(1)
+  })
+})
+
+// The app stopped while the agent first made the store: the store's file is there with no tables, and every open of it
+// fails with "no such table: config". During setup, the PIN the kept key matches sets it aside, and the next start
+// makes it again; anything else is a problem to show, as before.
+describe('a wallet store whose first making was cut short', () => {
+  const unfinished = async () => {
+    await phoneWith('notYetRemoved', false)
+    ;(mockPhone.wallet as { unfinished?: boolean }).unfinished = true
+  }
+
+  it('during setup, the right PIN sets it aside and opens as for a store not made yet; the key stays until it opens', async () => {
+    await unfinished()
+    const app = launch()
+    expect(await app.pin()).toBe('opened')
+    expect(setUnfinishedStoreAside).toHaveBeenCalledTimes(1)
+    // The store of this wallet: the id its saved salt record names.
+    const saltRecord = JSON.parse(mockPhone.keychain.get(SALT)?.value ?? '{}') as { id?: string }
+    expect(saltRecord.id).toBeTruthy()
+    expect((setUnfinishedStoreAside as jest.Mock).mock.calls[0][1]).toBe(saltRecord.id)
+    expect(keyItem()).toBeDefined()
+    expect(app.auth().walletSecret).toBeDefined()
+  })
+
+  it('a wrong PIN is refused, and nothing is moved', async () => {
+    await unfinished()
+    const app = launch()
+    expect(await app.pin('246802')).toBe('wrong')
+    expect(setUnfinishedStoreAside).not.toHaveBeenCalled()
+    expect(app.auth().walletSecret).toBeUndefined()
+  })
+
+  it('CONTROL: after the setup has finished, it is a problem to show, and nothing is moved', async () => {
+    await unfinished()
+    mockPhone.state.onboarding.didCompleteOnboarding = true
+    const app = launch()
+    expect(await app.pin()).toBe('unavailable')
+    expect(setUnfinishedStoreAside).not.toHaveBeenCalled()
+  })
+
+  it('with no key kept to check the PIN against, it is a problem to show, and nothing is moved', async () => {
+    await unfinished()
+    mockPhone.keychain.delete(KEY)
+    const app = launch()
+    expect(await app.pin()).toBe('unavailable')
+    expect(setUnfinishedStoreAside).not.toHaveBeenCalled()
+  })
+
+  it('CONTROL: a store that cannot be read for any other reason is not set aside', async () => {
+    await phoneWith('notYetRemoved', false)
+    ;(mockPhone.wallet as { unreadable?: boolean }).unreadable = true
+    const app = launch()
+    expect(await app.pin()).toBe('unavailable')
+    expect(setUnfinishedStoreAside).not.toHaveBeenCalled()
   })
 })

@@ -28,6 +28,7 @@ import {
 import { WalletSecret } from '../types/security'
 import { migrateToAskar } from '../utils/migration'
 import { dropReturnState, keepReturnState } from '../utils/navReturn'
+import { isUnfinishedStore, setUnfinishedStoreAside } from '../utils/unfinishedStore'
 import { removeWalletImportCopies } from '../utils/walletImport'
 import { WALLET_LOCKED_EVENT } from '../utils/walletLocked'
 import { BifoldError } from '../types/error'
@@ -176,6 +177,20 @@ export const AuthProvider: React.FC<React.PropsWithChildren> = ({ children }) =>
                 setWalletSecret({ id: secret.id, key: hash, salt: secret.salt })
                 // The key stays in the keychain: the wallet still does not exist, so if the app is closed again before
                 // it does, the PIN is checked against the key again. The effect below removes it once it has opened.
+                return true
+              }
+            }
+            // A store whose first making was cut short (the app stopped while the agent first started): its file is
+            // there with no tables, and it can never be opened. Only while the setup has not finished, so nothing has
+            // been written to it, and only for the PIN the kept key matches: it is moved aside, and the next start
+            // makes the store again, as for one not made yet.
+            if (!store.onboarding.didCompleteOnboarding && isUnfinishedStore(openError)) {
+              const storedKey = await loadWalletKey()
+              if (storedKey) {
+                if (storedKey.key !== hash) return false
+                const aside = await setUnfinishedStoreAside(validationAgent, secret.id)
+                logger?.warn?.(`[PIN] an unfinished wallet store was moved aside, to be made again: ${aside}`)
+                setWalletSecret({ id: secret.id, key: hash, salt: secret.salt })
                 return true
               }
             }
