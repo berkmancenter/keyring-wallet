@@ -229,7 +229,7 @@ export const MOCKUPS: Mockup[] = [
       s.tabBar('messages')
       s.bottomSheet((sheet, y) => {
         let yy = sheet.heading('Add "Notes helper" to this room?', y) + 10
-        yy = sheet.body('Adding an agent gives it read access to this room. It is asked to act only when you mention it, but nothing in the room enforces that.', yy) + 10
+        yy = sheet.body('Adding an agent lets it use every open room you\'re in as Ada, not only this one. It is asked to act only when you mention it, but nothing in a room enforces that.', yy) + 10
         yy = sheet.body('It won\'t use your memory "Personal" to answer here: it uses it only when you chat with it. Your VTA still lets it read and change that memory, as it does any other agent you add to a room.', yy) + 10
         yy = sheet.body('Members of this room will see that this agent belongs to you.', yy) + 14
         yy = sheet.primaryButton('Add to room', yy) + 12
@@ -264,11 +264,11 @@ export const MOCKUPS: Mockup[] = [
       y = s.layerRow('Notes helper', y + 4, { muted: 'AI agent. Belongs to Ada' })
       y = s.layerRow('Study buddy', y, { muted: 'AI agent. Belongs to Ada' })
       y = s.layerRow('Add an agent', y)
-      y = s.label('Agents added here can read everything in this room, not only messages that mention them.', y + 4) + 20
+      y = s.label('Agents added here can use every open room you\'re in as Ada, and read everything in them, not only messages that mention them.', y + 4) + 20
       s.placeholder(y, [CONTENT_W * 0.5, CONTENT_W * 0.7])
     },
     omits: { primary: 'the section’s rows are the actions: an agent’s row opens "What it remembers here" (14, read-only) and "Add an agent" starts the add (13).' },
-    notes: ['A section of the room’s info screen. Each row shows "AI agent" and "Belongs to <owner>" and no memory line: the agent never uses its memories in a room (D55); its details still list them. Grey bars: the rest of the screen.', ROOMS_FROM_MESSAGES],
+    notes: ['A section of the room’s info screen. Each row shows "AI agent" and "Belongs to <owner>" and no memory line: the agent never uses its memories in a room (D55); its details still list them. "Ada" is a sample persona. Grey bars: the rest of the screen.', ROOMS_FROM_MESSAGES],
   },
   {
     file: '16-room-members-agents.svg',
