@@ -3,7 +3,7 @@
  * with "Change memories" as an inline sheet, Extend as Approve again, and Revoke through `RevokeAgentSheet`.
  *
  * A container only: it reads hooks and passes props. Its pieces that the agent list shares (the row data, the
- * biometric ask, the Revoke and Extend sheets) are exported for `AiAgentsScreen`, so one call path serves both.
+ * owner's confirmation, the Revoke and Extend sheets) are exported for `AiAgentsScreen`, so one call path serves both.
  *
  * **The revoke** is this file's own `revokeAgentConnection(deps, agentId)`, with `deps` from `useRevokeDeps()`, imported
  * by a relative path: the release gate (`connected-agents/__tests__/releaseGate.test.ts`) counts Revoke as wired only
@@ -12,9 +12,8 @@
 import type { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Modal, StyleSheet, View } from 'react-native'
+import { Alert, Modal, Platform, StyleSheet, View } from 'react-native'
 
-import { requestBiometricConfirmationUI, type BiometricConfirmationCopy } from '../../contexts/biometric-confirmation'
 import {
   useAgentActions,
   useAgentConnection,
@@ -42,6 +41,8 @@ import { agentActionLine, lineOfAction } from '../../modules/connected-agents/ac
 import type { ActionResult } from '../../modules/connected-agents/actions'
 import type { AgentActionLine, AgentActionName } from '../../modules/connected-agents/components/AgentActionNotice'
 import RevokeAgentSheet from '../../modules/connected-agents/screens/RevokeAgentSheet'
+import { confirmOwner } from '../../modules/trust-tasks/module/ownerConfirm'
+import type { OwnerConfirmation } from '../../modules/trust-tasks/module/vtaOwner'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 import { formatTime } from '../../utils/helpers'
 
@@ -87,34 +88,41 @@ export function pickerCreate(
 }
 
 /**
- * The phone's face or fingerprint check, as the views' `confirm` takes it: true only when it was confirmed. Anything
- * else (cancelled, failed, nothing able to ask) is false, so a view never acts unasked.
+ * The owner's confirmation, as the views' `confirm` takes it (agent-connect plan §3.2 step 6: Approve is "the same
+ * step as sign-in's grant"). The phone itself asks, with face, fingerprint or its passcode (`confirmOwner`), and
+ * `reason` is the line its prompt shows. True only when the phone confirmed; anything else is false, so a view never
+ * acts unasked, and nothing is sent:
+ * - **cancelled:** nothing is said and the button comes back, as for every owner act (`deviceErrorWords`);
+ * - **no screen lock on this phone:** the person is told how to set one, in the words My devices uses;
+ * - **the check failed, answered nothing usable, or threw:** "Keyring couldn't confirm it's you…", the same words.
  */
-export function askBiometric(name: string, id: string, copy: BiometricConfirmationCopy): () => Promise<boolean> {
+export function askOwner(t: ReturnType<typeof useTranslation>['t'], reason: string): () => Promise<boolean> {
   return async () => {
+    let answer: OwnerConfirmation
     try {
-      return (await requestBiometricConfirmationUI(name, id, false, 'biometric', copy)).status === 'confirmed'
+      answer = await confirmOwner(reason)
     } catch {
-      return false
+      answer = { ok: false, reason: 'failed' }
     }
+    if (answer?.ok === true) return true
+    if (answer?.reason === 'cancelled') return false
+    Alert.alert(
+      answer?.reason === 'unavailable'
+        ? t(Platform.OS === 'ios' ? 'CreateAgent.NeedsScreenLockIos' : 'CreateAgent.NeedsScreenLockAndroid')
+        : t('CreateAgent.NotConfirmed')
+    )
+    return false
   }
 }
 
 /**
  * "Keep it connected" (§7.28, D42): before the act, the owner is told what it means (the sheet's own words,
- * `KeepConnectedTitle` and `KeepConnectedBody`) and confirms with the phone's face or fingerprint check. HCP 2.0-draft-3
- * 6.1.4: "Before the act, the Authorizing Principal MUST be told what persistent access means". True only when it was
- * confirmed; closing it leaves the agent temporary, as "Not now" does.
+ * `KeepConnectedTitle` and `KeepConnectedBody`) and confirms on the phone ({@link askOwner}; the prompt carries the
+ * sheet's title). HCP 2.0-draft-3 6.1.4: "Before the act, the Authorizing Principal MUST be told what persistent
+ * access means". True only when it was confirmed; closing it leaves the agent temporary, as "Not now" does.
  */
-export function askKeepConnected(
-  t: ReturnType<typeof useTranslation>['t'],
-  name: string,
-  id: string
-): () => Promise<boolean> {
-  return askBiometric(name, id, {
-    title: t('ConnectedAgents.KeepConnectedTitle', { name }),
-    description: t('ConnectedAgents.KeepConnectedBody'),
-  })
+export function askKeepConnected(t: ReturnType<typeof useTranslation>['t'], name: string): () => Promise<boolean> {
+  return askOwner(t, t('ConnectedAgents.KeepConnectedTitle', { name }))
 }
 
 const keepStyles = StyleSheet.create({
@@ -124,7 +132,7 @@ const keepStyles = StyleSheet.create({
 
 /**
  * "Keep it connected" (§7.28, D42; canvas 5c) as a sheet, for the details and the Connected screen alike: the UI lane's
- * `KeepConnectedSheet`, given the one biometric as its `confirm` ({@link askKeepConnected}; the act takes none). Only on
+ * `KeepConnectedSheet`, given the owner's confirmation as its `confirm` ({@link askKeepConnected}; the act takes none). Only on
  * a confirmed check does `actions.keepConnected` run. On success the sheet closes. A result that did not fully happen
  * is drawn on the sheet as its line, in place of "Keep connected", and handed to `onLine`. A throw, or a rejection
  * anywhere in that, is drawn as not confirmed, never as nothing. "Not now" sends nothing.
@@ -140,7 +148,7 @@ export const AgentKeepConnectedSheet: React.FC<{
   const { t } = useTranslation()
   const actions = useAgentActions()
   const [line, setLine] = useState<AgentActionLine>()
-  const confirm = useMemo(() => askKeepConnected(t, name, agentId), [t, name, agentId])
+  const confirm = useMemo(() => askKeepConnected(t, name), [t, name])
   const onConfirmed = useCallback(async () => {
     let drawn: AgentActionLine | undefined
     try {
@@ -190,8 +198,8 @@ export const AgentRevokeSheet: React.FC<{
 }
 
 /**
- * Extend (§7.7): the owner re-asks through Approve and the biometric, and only then `actions.extend` runs. The grant
- * runs 4 hours from now, as Extend sets it.
+ * Extend (§7.7): the owner re-asks through Approve and the owner's confirmation ({@link askOwner}), and only then
+ * `actions.extend` runs. The grant runs 4 hours from now, as Extend sets it.
  */
 export const AgentExtendSheet: React.FC<{
   agent: ListedAgent
@@ -202,14 +210,7 @@ export const AgentExtendSheet: React.FC<{
   const { t } = useTranslation()
   const actions = useAgentActions()
   const until = formatAgentTime(Date.now() + TEMPORARY_GRANT_MS)
-  const confirm = useMemo(
-    () =>
-      askBiometric(agent.name, agent.id, {
-        title: t('ConnectedAgents.ApproveTitle', { name: agent.name }),
-        description: t('ConnectedAgents.ApproveUntil', { time: until }),
-      }),
-    [agent.name, agent.id, t, until]
-  )
+  const confirm = useMemo(() => askOwner(t, t('ConnectedAgents.ApproveTitle', { name: agent.name })), [agent.name, t])
   const onApproved = useCallback(() => {
     void lineOfAction('extend', actions.extend(agent.id), agent.name)
       .then((line) => {
@@ -231,7 +232,7 @@ export const AgentExtendSheet: React.FC<{
   )
 }
 
-/** "Change memories" (§3.15 item 5), inline: widening asks the biometric first (D34), and each change re-reads. */
+/** "Change memories" (§3.15 item 5), inline: widening asks the owner's confirmation first (D34), and each change re-reads. */
 const ChangeMemoriesSheet: React.FC<{ agent: ListedAgent; onChanged: () => void; onClose: () => void }> = ({
   agent,
   onChanged,
@@ -240,14 +241,7 @@ const ChangeMemoriesSheet: React.FC<{ agent: ListedAgent; onChanged: () => void;
   const { t } = useTranslation()
   const actions = useAgentActions()
   const { memories, create } = useMemories()
-  const confirm = useMemo(
-    () =>
-      askBiometric(agent.name, agent.id, {
-        title: t('ConnectedAgents.ChangeMemories'),
-        description: t('ConnectedAgents.WidenBody'),
-      }),
-    [agent.name, agent.id, t]
-  )
+  const confirm = useMemo(() => askOwner(t, t('ConnectedAgents.ChangeMemories')), [t])
   // A throw is the view's to word (ActionNotConfirmed); a refusal carries its line (`agentActionLine`).
   const changed = useCallback(
     async (action: 'addMemory' | 'removeMemory', change: Promise<ActionResult>) => {

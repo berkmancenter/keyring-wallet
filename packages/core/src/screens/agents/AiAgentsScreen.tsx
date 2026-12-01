@@ -3,7 +3,7 @@
  * `useAgentActions()`. A container only: it reads hooks and passes props.
  *
  * - Open goes to the details; Connect, and Connect again (with the expired agent's id), to "Connect an agent".
- * - Extend re-asks through Approve and the biometric (`AgentExtendSheet`), Remove is `actions.remove`, and Revoke opens
+ * - Extend re-asks through Approve and the owner's confirmation (`AgentExtendSheet`), Remove is `actions.remove`, and Revoke opens
  *   the same Revoke sheet as the details (`AgentRevokeSheet`), so one routed `revokeAgentConnection` call serves both.
  * - The listing is read again on each return to this screen, and after each act.
  *
