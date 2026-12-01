@@ -3,7 +3,7 @@ import { DidCommHttpOutboundTransport, DidCommWsOutboundTransport } from '@credo
 import { IndyVdrPoolService } from '@credo-ts/indy-vdr'
 import { agentDependencies } from '@credo-ts/react-native'
 import { GetCredentialDefinitionRequest, GetSchemaRequest } from '@hyperledger/indy-vdr-shared'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { CachesDirectoryPath } from 'react-native-fs'
 
 import { TOKENS, useServices } from '../container-api'
@@ -13,6 +13,9 @@ import { dropInMemoryKeys } from '../modules/trust-tasks/module/EphemeralKeyMana
 import { WalletSecret } from '../types/security'
 import { createLinkSecretIfRequired, getAgentModules } from '../utils/agent'
 import { migrateToAskar } from '../utils/migration'
+import { isWalletStoreMissing, startAgentOverItsStore } from '../utils/walletStoreAtStart'
+
+import { thenWalletMadeHere, useWalletMadeHere } from './useWalletMadeHere'
 
 export type AgentSetupReturnType = {
   agent: Agent | null
@@ -24,6 +27,7 @@ const useBifoldAgentSetup = (): AgentSetupReturnType => {
   const [agent, setAgent] = useState<Agent | null>(null)
   const agentInstanceRef = useRef<Agent | null>(null)
   const [store, dispatch] = useStore()
+  const walletMadeHere = useWalletMadeHere()
   const [cacheSchemas, cacheCredDefs, logger, indyLedgers, bridge] = useServices([
     TOKENS.CACHE_SCHEMAS,
     TOKENS.CACHE_CRED_DEFS,
@@ -36,8 +40,11 @@ const useBifoldAgentSetup = (): AgentSetupReturnType => {
   const restartExistingAgent = useCallback(
     async (agent: Agent): Promise<Agent | undefined> => {
       try {
-        await agent.initialize()
+        // A wallet store missing after setup is reported, not recreated (utils/walletStoreAtStart.ts).
+        await startAgentOverItsStore(agent, await walletMadeHere.whenKnown())
       } catch (error) {
+        // No other agent would find the store either: this is the start's answer.
+        if (isWalletStoreMissing(error)) throw error
         logger.warn(`Agent restart failed with error ${error}`)
         // if the existing agents wallet cannot be opened or initialize() fails it was
         // again not a clean shutdown and the agent should be replaced, not restarted
@@ -46,7 +53,7 @@ const useBifoldAgentSetup = (): AgentSetupReturnType => {
 
       return agent
     },
-    [logger]
+    [logger, walletMadeHere]
   )
 
   const createNewAgent = useCallback(
@@ -111,7 +118,7 @@ const useBifoldAgentSetup = (): AgentSetupReturnType => {
     [cacheCredDefs, cacheSchemas]
   )
 
-  const initializeAgent = useCallback(
+  const initializeAgentOnce = useCallback(
     async (walletSecret: WalletSecret): Promise<void> => {
       const mediatorUrl = store.preferences.selectedMediator
       logger.info('Checking for existing agent...')
@@ -134,7 +141,7 @@ const useBifoldAgentSetup = (): AgentSetupReturnType => {
 
       try {
         logger.info('Initializing agent...')
-        await newAgent.initialize()
+        await startAgentOverItsStore(newAgent, await walletMadeHere.whenKnown())
       } catch (e: any) {
         logger.error('Stack: ' + (e as CredoError).stack)
         logger.error('Message: ' + (e as CredoError).message)
@@ -162,7 +169,15 @@ const useBifoldAgentSetup = (): AgentSetupReturnType => {
       warmUpCache,
       store.preferences.selectedMediator,
       bridge,
+      walletMadeHere,
     ]
+  )
+
+  // The whole start, and only when it has resolved: this phone's wallet is made, and from now on its store must be
+  // there. Written nowhere else, so no failed or half-finished start writes it.
+  const initializeAgent = useMemo(
+    () => thenWalletMadeHere(walletMadeHere, initializeAgentOnce),
+    [walletMadeHere, initializeAgentOnce]
   )
 
   const shutdownAndClearAgentIfExists = useCallback(async () => {

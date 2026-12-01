@@ -51,7 +51,19 @@ export interface InitFailureWords {
   showRawText: boolean
 }
 
+/**
+ * Whether a failed start is the wallet store missing after setup (bifold's `WalletStoreMissingError`): the start
+ * reports it and makes no new wallet.
+ */
+export function walletStoreMissing(error: unknown): boolean {
+  return chainOf(error).some((e) => e.name === 'WalletStoreMissingError')
+}
+
 export function initFailureWords(error: unknown): InitFailureWords {
+  if (walletStoreMissing(error)) {
+    // The words the PIN screen shows for the same thing, so that unlocking by PIN and by biometrics say the same.
+    return { title: 'Error.Title1041', description: 'Error.Message1041', showRawText: false }
+  }
   if (messageServiceUnreachable(error)) {
     return { title: 'Init.MessageServiceTitle', description: 'Init.MessageServiceBody', showRawText: false }
   }

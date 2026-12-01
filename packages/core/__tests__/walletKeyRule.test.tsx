@@ -241,6 +241,7 @@ beforeEach(() => {
   mockPhone.failing.clear()
   mockPhone.wallet = undefined
   mockPhone.state.stateLoaded = true
+  mockPhone.state.onboarding.didCompleteOnboarding = false
   mockPhone.state.migration.didMigrateToAskar = true
   mockPhone.state.preferences.useBiometry = false
   mockLogger.error.mockClear()
@@ -523,6 +524,65 @@ describe('a phone whose wallet is made', () => {
     const control = launch()
     expect(await control.pin('246802')).toBe('wrong')
     expect(await control.pin()).toBe('opened')
+  })
+})
+
+// "A wallet was made on this phone" is the saved setting the setup hooks write after a start that got all the way
+// through (hooks/useWalletMadeHere.ts). With it, a store that is not there is a wallet store missing after setup.
+describe('a wallet was made on this phone, and its store is not there', () => {
+  const made = () => (mockPhone.state.onboarding.didCompleteOnboarding = true)
+
+  it('Biometric Unlock on, the key kept: no PIN is checked against the kept key; a problem to show, right PIN or wrong', async () => {
+    await phoneWith('behindBiometrics', true)
+    mockPhone.wallet = undefined
+    made()
+    const app = launch()
+    expect(await app.pin()).toBe('unavailable')
+    expect(await app.pin('246802')).toBe('unavailable')
+    expect(app.auth().walletSecret).toBeUndefined()
+    expect(keyOps('get')).toEqual([])
+    expect(mockPhone.wallet).toBeUndefined()
+  })
+
+  it('CONTROL: the same phone with no wallet known to have been made: the PIN is checked against the kept key, as in onboarding', async () => {
+    await phoneWith('behindBiometrics', true)
+    mockPhone.wallet = undefined
+    const app = launch()
+    expect(await app.pin('246802')).toBe('wrong')
+    expect(await app.pin()).toBe('opened')
+    expect(keyOps('get').length).toBeGreaterThan(0)
+  })
+
+  it('the key not yet removed, Biometric Unlock off: the same problem, and the key is left where it is', async () => {
+    await phoneWith('notYetRemoved', false)
+    mockPhone.wallet = undefined
+    made()
+    const app = launch()
+    expect(await app.pin()).toBe('unavailable')
+    expect(app.auth().walletSecret).toBeUndefined()
+    expect(keyItem()).toBeDefined()
+    expect(keyOps('get')).toEqual([])
+    expect(keyOps('reset')).toEqual([])
+  })
+
+  it('before the saved settings are read, a missing store is never checked against the kept key; CONTROL: read, and none made, it is', async () => {
+    await phoneWith('behindBiometrics', true)
+    mockPhone.wallet = undefined
+    mockPhone.state.stateLoaded = false
+    const app = launch()
+    expect(await app.pin()).toBe('unavailable')
+    expect(keyOps('get')).toEqual([])
+    app.settings(() => (mockPhone.state.stateLoaded = true))
+    expect(await app.pin()).toBe('opened')
+  })
+
+  it('CONTROL: with the store there, the setting changes nothing: the PIN is right or wrong', async () => {
+    await phoneWith('absent', false)
+    made()
+    const app = launch()
+    expect(await app.pin('246802')).toBe('wrong')
+    expect(await app.pin()).toBe('opened')
+    expect(app.auth().walletSecret?.key).toBe(mockPhone.wallet?.key)
   })
 })
 

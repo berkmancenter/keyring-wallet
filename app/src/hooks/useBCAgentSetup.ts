@@ -20,6 +20,10 @@ import {
   setDidCommV2Enabled,
   openWalletMailbox,
   vtaAgent,
+  isWalletStoreMissing,
+  startAgentOverItsStore,
+  thenWalletMadeHere,
+  useWalletMadeHere,
 } from '@bifold/core'
 import { Agent } from '@credo-ts/core'
 import {
@@ -219,6 +223,7 @@ const useBCAgentSetup = () => {
   const [agent, setAgent] = useState<Agent | null>(null)
   const agentInstanceRef = useRef<Agent | null>(null)
   const [store, dispatch] = useStore<BCState>()
+  const walletMadeHere = useWalletMadeHere()
   const container = useContainer()
   const [logger, indyLedgers, credDefs, schemas] = useServices([
     TOKENS.UTIL_LOGGER,
@@ -231,9 +236,12 @@ const useBCAgentSetup = () => {
     async (agent: Agent): Promise<Agent | undefined> => {
       try {
         // credo 0.6: the askar store config (id/key) lives on the AskarModule,
-        // so re-initializing reopens the wallet
-        await agent.initialize()
+        // so re-initializing reopens the wallet. A wallet store missing after setup is reported, not recreated
+        // (bifold's utils/walletStoreAtStart.ts).
+        await startAgentOverItsStore(agent, await walletMadeHere.whenKnown())
       } catch (error) {
+        // No other agent would find the store either: this is the start's answer.
+        if (isWalletStoreMissing(error)) throw error
         logger.warn(`Agent restart failed with error ${error}`)
         // if the existing agents wallet cannot be opened or initialize() fails it was
         // again not a clean shutdown and the agent should be replaced, not restarted
@@ -242,7 +250,7 @@ const useBCAgentSetup = () => {
 
       return agent
     },
-    [logger]
+    [logger, walletMadeHere]
   )
 
   const createNewAgent = useCallback(
@@ -402,7 +410,7 @@ const useBCAgentSetup = () => {
 
       logger.info('Initializing agent...')
       try {
-        await newAgent.initialize()
+        await startAgentOverItsStore(newAgent, await walletMadeHere.whenKnown())
       } catch (error) {
         // Credo wraps module-init failures ("Error during call to
         // 'onInitializeContext' method in module 'didcomm'") and puts the
@@ -470,6 +478,7 @@ const useBCAgentSetup = () => {
       warmUpCache,
       restartExistingAgent,
       container,
+      walletMadeHere,
     ]
   )
 
@@ -483,7 +492,13 @@ const useBCAgentSetup = () => {
   // The guard is kept in a ref here, outside the rebuilt callback: a call made
   // while a start is in flight waits for that start instead of beginning one.
   const initializeInFlight = useRef<Promise<void> | null>(null)
-  const initializeAgent = useMemo(() => singleFlight(initializeInFlight, initializeAgentOnce), [initializeAgentOnce])
+  //
+  // The whole start, and only when it has resolved: this phone's wallet is made, and from now on its store must be
+  // there (bifold's hooks/useWalletMadeHere.ts). Written nowhere else, so no failed or half-finished start writes it.
+  const initializeAgent = useMemo(
+    () => singleFlight(initializeInFlight, thenWalletMadeHere(walletMadeHere, initializeAgentOnce)),
+    [initializeAgentOnce, walletMadeHere]
+  )
 
   const shutdownAndClearAgentIfExists = useCallback(async () => {
     if (agent) {
