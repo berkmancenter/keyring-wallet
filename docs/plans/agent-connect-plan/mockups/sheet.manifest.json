@@ -7,7 +7,7 @@
   "height": 8664,
   "sheet": {
     "file": "sheet.png",
-    "sha256": "681f603671f63326f50538a2e07cfd9f29aa8809c003c2fc8b310cd4355a88a2"
+    "sha256": "4e958a7b39f79e3e0a23b5b06b5f45065d3139de5fe898f91fc6ae8a2d76539a"
   },
   "svgs": {
     "01-connect-name.svg": "2f239ab0f7ca44bd5987436b1f497859fdaca3ae16ec1d573f737a177add8e1f",
@@ -17,14 +17,14 @@
     "05-approve.svg": "ccf7e82f3d6d43d76c85aac189834d2897048b6df877dbba17227bf9fe2a1522",
     "06-agent-list.svg": "0bc6ab71ed7a0e11148c4266bfc5ae5132b0a2e730ad9f67720b8e236df6f8d4",
     "07-agent-sheet.svg": "1aae930663395b1a14426cc4407503c269a74c47289b4067a8f02bff2723c40b",
-    "08-answers-others-confirm.svg": "8adb6acaaf8a4c2137ff96bc1bf9dbb8a9632037cdfe7aa1aa0b22eb2c56dd47",
+    "08-answers-others-confirm.svg": "5b7f9f80310b3db3bf104d93272cacd345cc5f011a33ea0d7aaa8f5b48492983",
     "09-contacts-agent-row.svg": "827df1d798366fa4ba06177c13332082d0adcbaf1d65ed53a7bfda647587ec1d",
     "10-messages-agent-row.svg": "10ad7ce75423be65d6a0315c95e5ae1d9d9a1c31470c9cae5b99fbb2fd5d607c",
-    "11-agent-details.svg": "e36b2cabc23ccf2b2e77b5142db3b2d9a95fdc8e77d8e66832463f03b6ba82f1",
+    "11-agent-details.svg": "cd5f53f647aa5570a0de6cc2eb5a15431ef4599f2216a7e07921f2b1849d0b87",
     "12-composer-add-sheet.svg": "e78753bd0d276e9b671a739649d870391679ceffe383414ba2dc61bbca737ba0",
-    "13-room-add-agent.svg": "3c87f386db1357d61f02d26c2ea93c2525ac22187a0121b66e81ff32181f2fdf",
-    "14-what-it-remembers.svg": "0949df7f7fd205a8e3dd3c94d0d1bab22a81a7ef8750fa37250fcdcc7db24f59",
-    "15-room-agents-section.svg": "98726d66047d555b65b82389a08e00d977ce6148069b61208cc9257a2d27949d",
+    "13-room-add-agent.svg": "4e3dd684b1416ed0a18b75920e8ed0064f0e2d8078c494ceb0302f70c02bd8d9",
+    "14-what-it-remembers.svg": "73f212f7c437f0d5e64c3f3e6bd7bb0342ca8ee68615ceac89984821cbf67c10",
+    "15-room-agents-section.svg": "969709d5c1f485ddad62763d65e0028209d32527000d1656b96b9d60b589ec6d",
     "16-room-members-agents.svg": "1c7fb904a42b1dd9f34f74373f0e3e6befd721bd0525990bd459a9aec5e44798",
     "17-revoke.svg": "dbe0bd1f584f797afead71cba4d7be6285e28616828c07fb31f2e7eb41ef0a9b",
     "18-pairing-expired.svg": "ccbafd195586fed80c59ea7571c7b4e6621be87f398b1b85c69bb65e3f91876b",

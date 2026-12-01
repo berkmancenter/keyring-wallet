@@ -31,10 +31,10 @@
     <g fill="none" stroke="#666666" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="350" cy="730" r="10"/><circle cx="350" cy="727" r="3.2"/><path d="M344 737 a6 5 0 0 1 12 0"/></g>
     <text x="350" y="757" font-size="14.0" fill="#666666" text-anchor="middle">Menu</text>
     <rect x="20" y="20" width="360" height="780" fill="rgba(1,11,19,0.42)"/>
-    <path d="M20 322 a20 20 0 0 1 20 -20 h320 a20 20 0 0 1 20 20 V800 H20 Z" fill="#FFFFFF"/>
-    <text font-size="26" font-weight="700" fill="#4A4A4A"><tspan x="36" y="348">Add &quot;Notes helper&quot; to this</tspan><tspan x="36" dy="32">room?</tspan></text>
-    <text font-size="18" fill="#4A4A4A"><tspan x="36" y="414">Adding an agent gives it read access to</tspan><tspan x="36" dy="24">this room. It is asked to act only when</tspan><tspan x="36" dy="24">you mention it, but nothing in the room</tspan><tspan x="36" dy="24">enforces that.</tspan></text>
-    <text font-size="18" fill="#4A4A4A"><tspan x="36" y="520">It can also read and change your memory</tspan><tspan x="36" dy="24">&quot;Personal&quot;, as can any other agent you</tspan><tspan x="36" dy="24">add to a room.</tspan></text>
+    <path d="M20 274 a20 20 0 0 1 20 -20 h320 a20 20 0 0 1 20 20 V800 H20 Z" fill="#FFFFFF"/>
+    <text font-size="26" font-weight="700" fill="#4A4A4A"><tspan x="36" y="300">Add &quot;Notes helper&quot; to this</tspan><tspan x="36" dy="32">room?</tspan></text>
+    <text font-size="18" fill="#4A4A4A"><tspan x="36" y="366">Adding an agent gives it read access to</tspan><tspan x="36" dy="24">this room. It is asked to act only when</tspan><tspan x="36" dy="24">you mention it, but nothing in the room</tspan><tspan x="36" dy="24">enforces that.</tspan></text>
+    <text font-size="18" fill="#4A4A4A"><tspan x="36" y="472">It won't use your memory &quot;Personal&quot; to</tspan><tspan x="36" dy="24">answer here: it uses it only when you</tspan><tspan x="36" dy="24">chat with it. Your VTA still lets it read</tspan><tspan x="36" dy="24">and change that memory, as it does any</tspan><tspan x="36" dy="24">other agent you add to a room.</tspan></text>
     <text font-size="18" fill="#4A4A4A"><tspan x="36" y="602">Members of this room will see that this</tspan><tspan x="36" dy="24">agent belongs to you.</tspan></text>
     <rect x="36" y="650" width="328" height="48" rx="10" fill="#000000" fill-opacity="0.15" filter="url(#kr-button-shadow)"/>
     <rect x="36" y="646" width="328" height="48" rx="10" fill="#622C62"/>
