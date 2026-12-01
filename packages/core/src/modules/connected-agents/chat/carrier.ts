@@ -75,9 +75,13 @@ export const LOG_PREFIX = '[ConnectedAgents:ChatCarrier]'
 
 const PLAIN = 'application/didcomm-plain+json'
 
+/** How many messages' last printed outcomes are remembered ({@link AgentChatCarrier}'s `say`). */
+export const SAID_MESSAGES_KEPT = 200
+
 /**
- * A message's kind for a printed line: the last two segments of its type (`chat/1.0`, `settings/1.0`,
- * `message` for a plain DIDComm type), which are the app's own constants. Anything unexpected is `message`.
+ * A message's kind for a printed line: the last two segments of its type (`chat/1.0`, `settings/1.0`; `2.0/message`
+ * for a plain DIDComm type). A type is the app's own constant, never a server's word. One that does not read as two
+ * plain segments (a space, a line break, an empty segment, too long) is printed as `message`.
  */
 const messageKind = (type: string): string => {
   const kind = type.split('/').slice(-2).join('/')
@@ -152,16 +156,24 @@ export type CarrierResult =
 /** Where a send that did not go stopped: finding the mediator, signing in there, the self-grant, or the send itself. */
 export type SendStep = 'mediator' | 'signIn' | 'selfGrant' | 'send'
 
-// A mediator's code as it may be printed: a dotted or plain name, or an HTTP status. Anything else (a type URI, an
-// error's words) is not a name, and is printed as `other`.
-const PRINTABLE_CODE = /^(?:[a-z0-9_-]+(?:\.[a-z0-9_-]+)*|http \d{3})$/i
+// The codes a line may print: a closed list. A code comes from a server (a mediator's refusal, an answer's `code`), so
+// its shape proves nothing: a host name, an address or a key's body can be made of the same characters a code is.
+// Only a code this file already knows by name, or an HTTP status, is printed; everything else is `other`.
+const PRINTABLE_CODES: ReadonlySet<string> = new Set([
+  ...Object.values(MEDIATOR_CODES),
+  // Measured on the lab mediator (plan §2.4): an anonymous outer envelope.
+  'w.m.message.anonymous',
+  // A trust-task-error's own code for a missing right.
+  'authorization.permission',
+])
+const HTTP_STATUS = /^http [1-5][0-9][0-9]$/
 const printableCode = (code: string | undefined): string | undefined =>
-  code === undefined ? undefined : PRINTABLE_CODE.test(code) && code.length <= 64 ? code : 'other'
+  code === undefined ? undefined : PRINTABLE_CODES.has(code) || HTTP_STATUS.test(code) ? code : 'other'
 
 /**
  * A send's outcome as a few fixed words: what it came to and, when it did not go, where it stopped and why, by name.
- * A mediator's own problem code is a name too (`e.p.authorization.send`). Never an identifier, an address or an
- * error's words: this is what is kept with the message and printed in a release build.
+ * A code is printed only from a closed list (the mediator codes this file knows, and an HTTP status); any other is
+ * `other`. Never an identifier, an address or an error's words: this is what is kept with the message and printed.
  *
  * `sent/fenced` · `sent/notRefusedWithin` · `paced` · `refused[/code]` · `closedMediator/selfGrant[/code]` ·
  * `closedMediator/send[/code]` · `unreachable/<reason>[@<step>]`.
@@ -389,6 +401,8 @@ export class AgentChatCarrier {
   private readonly handlers = new Set<AgentChatHandler>()
   /** Per `chatDid` and agent key: epoch ms before which a send is answered `paced`. */
   private readonly pacedUntil = new Map<string, number>()
+  /** Per message id: the outcome last printed for it, so a try that ends the same way prints nothing ({@link say}). */
+  private readonly lastSaid = new Map<string, string>()
   private closed = false
 
   public constructor(private readonly deps: AgentChatCarrierDeps) {}
@@ -408,13 +422,36 @@ export class AgentChatCarrier {
    * socket). A session that stopped before either is `unreachable`/`unsettled` and offered again (ac's mapping, #1118).
    */
   public async send(record: AgentConnection, plaintext: AgentChatPlaintext): Promise<CarrierResult> {
-    const result = await this.sendOnce(record, plaintext)
-    // Every send's outcome, by name, where a release build keeps it: a send that did not go used to leave nothing
-    // behind (the reason was dropped, or logged at a level a release build does not print).
-    releaseWarn(
-      `${LOG_PREFIX} send ${messageKind(plaintext.type)} to ${didPrefix(record.agentDid)}: ${sendOutcomeName(result)}`
-    )
+    let result: CarrierResult
+    try {
+      result = await this.sendOnce(record, plaintext)
+    } catch (error) {
+      // The record is gone, or the chat identity could not be made: said too, then passed on as it was.
+      this.say(record, plaintext, 'threw')
+      throw error
+    }
+    this.say(record, plaintext, sendOutcomeName(result))
     return result
+  }
+
+  /**
+   * One line for what a send came to, by name: two stops used to print nothing at all (no mediator found; a
+   * self-grant that came back as an error), a send that went printed nothing, and what was printed for the others
+   * carried an error's words.
+   *
+   * A message tried again prints only when its outcome changes. A paced message is resent on the mediator's own
+   * clock, and a message that cannot go is resent at every reconcile: each try would otherwise print the same line
+   * again, at a rate this phone does not choose. A message with no id of its own prints every time.
+   */
+  private say(record: AgentConnection, plaintext: AgentChatPlaintext, outcome: string): void {
+    if (plaintext.id !== undefined) {
+      if (this.lastSaid.get(plaintext.id) === outcome) return
+      // The newest messages only: an id said again moves to the end, and the oldest goes when the map is full.
+      this.lastSaid.delete(plaintext.id)
+      this.lastSaid.set(plaintext.id, outcome)
+      if (this.lastSaid.size > SAID_MESSAGES_KEPT) this.lastSaid.delete(this.lastSaid.keys().next().value as string)
+    }
+    releaseWarn(`${LOG_PREFIX} send ${messageKind(plaintext.type)} to ${didPrefix(record.agentDid)}: ${outcome}`)
   }
 
   private async sendOnce(record: AgentConnection, plaintext: AgentChatPlaintext): Promise<CarrierResult> {

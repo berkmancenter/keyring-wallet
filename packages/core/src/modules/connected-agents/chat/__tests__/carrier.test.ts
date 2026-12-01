@@ -20,6 +20,7 @@ import {
   DEFAULT_RETRY_AFTER_SECONDS,
   MediatorRefusalError,
   mediatorRefusalOf,
+  SAID_MESSAGES_KEPT,
   sendOfferedAgain,
   sendOutcomeName,
 } from '../carrier'
@@ -818,18 +819,123 @@ describe('every send says what it came to, by name, where a release build keeps 
     expect(new Set(names).size).toBe(names.length - 1)
   })
 
-  it('a code that is not a name is printed as "other", never as it came', () => {
-    expect(sendOutcomeName({ result: 'refused', code: 'https://trusttasks.org/spec/trust-task-error/0.1' })).toBe(
-      'refused/other'
-    )
-    expect(sendOutcomeName({ result: 'closedMediator', refused: 'selfGrant', code: 'no route to did:key:z6Mk…' })).toBe(
+  // A code comes from a server, so its shape proves nothing: only a code from the closed list is printed.
+  it.each([
+    ['a host name', 'mediator.lab.example.org'],
+    ['a host name inside an error', 'w.m.example.org'],
+    ['an address', '10.0.0.5'],
+    ['the body of a key', 'z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK'],
+    ['a type URI', 'https://trusttasks.org/spec/trust-task-error/0.1'],
+    ['a sentence', 'no route to did:key:z6Mk…'],
+    ['a code this file does not know', 'e.p.authorization.something_new'],
+    ['a known code with more after a space', 'e.p.authorization.send mediator.example'],
+    ['a known code with more on a second line', 'e.p.authorization.send\nmediator.example'],
+    ['a known code with a line break before it', 'x\ne.p.authorization.send'],
+    ['a status with more after it', 'http 401 at mediator.example'],
+    ['a status on a second line', 'x\nhttp 401'],
+    ['something that is not a status', 'http 999'],
+    ['an empty string', ''],
+  ])('a code that is %s is printed as "other", never as it came', (_what, code) => {
+    expect(sendOutcomeName({ result: 'refused', code })).toBe('refused/other')
+    expect(sendOutcomeName({ result: 'closedMediator', refused: 'selfGrant', code })).toBe(
       'closedMediator/selfGrant/other'
     )
-    expect(sendOutcomeName({ result: 'refused', code: 'x'.repeat(65) })).toBe('refused/other')
-    // CONTROL: a mediator's own code, and a status, are names.
-    expect(sendOutcomeName({ result: 'refused', code: 'w.m.message.anonymous' })).toBe('refused/w.m.message.anonymous')
-    expect(sendOutcomeName({ result: 'refused', code: 'http 401' })).toBe('refused/http 401')
+    expect(sendOutcomeName({ result: 'closedMediator', refused: 'send', code })).toBe('closedMediator/send/other')
+  })
+
+  it('CONTROL: each code of the closed list, and an HTTP status, is printed as it is; no code prints none', () => {
+    for (const code of [
+      'e.p.authorization.send',
+      'e.p.authorization.send_forwarded',
+      'e.p.limits.queue.peer',
+      'e.p.delivery.refused',
+      'authorization.acl.not_self_manageable',
+      'w.m.message.anonymous',
+      'authorization.permission',
+      'http 401',
+      'http 503',
+    ])
+      expect(sendOutcomeName({ result: 'refused', code })).toBe(`refused/${code}`)
     expect(sendOutcomeName({ result: 'refused' })).toBe('refused')
+  })
+
+  it('a message\'s kind is two plain segments of its type, or "message"', async () => {
+    const t = setup()
+    const record = await connected(t.store)
+    const kindOf = async (type: string) => {
+      warn.mockClear()
+      await t.carrier.send(record, { type, body: {} })
+      return lines()[0].replace(/^.*send (.*) to .*$/, '$1')
+    }
+    expect(await kindOf('keyring/agent/chat/1.0')).toBe('chat/1.0')
+    expect(await kindOf(CHAT)).toBe('2.0/message')
+    for (const odd of [
+      'chat/1.0 mediator.example',
+      'chat/1.0\nmediator.example',
+      'x\nchat/1.0',
+      'chat//',
+      'https://evil.example',
+      `a/${'b'.repeat(60)}`,
+      '',
+    ])
+      expect(await kindOf(odd)).toBe('message')
+  })
+
+  // A paced message is resent on the mediator's own clock, and a message that cannot go is resent at every
+  // reconcile: a try that ends as the last one did prints nothing.
+  it('a message tried again prints only when its outcome changes', async () => {
+    const t = setup()
+    const record = await connected(t.store)
+    const paced = () =>
+      t.fake.session.sendToSettled.mockRejectedValueOnce(
+        new MediatorRefusalError('queue full', 503, 'e.p.limits.queue.peer', 0)
+      )
+    for (let i = 0; i < 5; i++) {
+      paced()
+      expect(await t.carrier.send(record, text('x', 'urn:uuid:one'))).toMatchObject({ result: 'paced' })
+    }
+    expect(lines().map((l) => l.split(': ').pop())).toEqual(['paced'])
+    // It goes at last: that is a change, and is said.
+    expect(await t.carrier.send(record, text('x', 'urn:uuid:one'))).toMatchObject({ result: 'sent' })
+    expect(lines().map((l) => l.split(': ').pop())).toEqual(['paced', 'sent/fenced'])
+    // Paced again after having gone: a change again.
+    paced()
+    await t.carrier.send(record, text('x', 'urn:uuid:one'))
+    expect(lines().map((l) => l.split(': ').pop())).toEqual(['paced', 'sent/fenced', 'paced'])
+  })
+
+  it('CONTROL: another message says its own outcome, and a message with no id of its own says it every time', async () => {
+    const t = setup({ mediatorFor: async () => undefined })
+    const record = await connected(t.store)
+    await t.carrier.send(record, text('x', 'urn:uuid:one'))
+    await t.carrier.send(record, text('x', 'urn:uuid:one'))
+    await t.carrier.send(record, text('y', 'urn:uuid:two'))
+    expect(lines()).toHaveLength(2)
+    await t.carrier.send(record, text('z'))
+    await t.carrier.send(record, text('z'))
+    expect(lines()).toHaveLength(4)
+  })
+
+  it('only the newest messages are remembered: an old one tried again says its outcome again', async () => {
+    const t = setup({ mediatorFor: async () => undefined })
+    const record = await connected(t.store)
+    for (let i = 0; i <= SAID_MESSAGES_KEPT; i++) await t.carrier.send(record, text('x', `urn:uuid:${i}`))
+    expect(lines()).toHaveLength(SAID_MESSAGES_KEPT + 1)
+    warn.mockClear()
+    // The newest is remembered and stays quiet; the oldest was let go and speaks again.
+    await t.carrier.send(record, text('x', `urn:uuid:${SAID_MESSAGES_KEPT}`))
+    expect(lines()).toHaveLength(0)
+    await t.carrier.send(record, text('x', 'urn:uuid:0'))
+    expect(lines()).toHaveLength(1)
+  })
+
+  it('a send that throws says so, by that one word, and still throws', async () => {
+    const t = setup()
+    const gone = agentRecord({ id: 'did:key:z6MkGoneRecord', agentDid: 'did:key:z6MkGoneRecord' })
+    await expect(t.carrier.send(gone, text('a private word'))).rejects.toThrow()
+    expect(lines()).toHaveLength(1)
+    expect(lines()[0].endsWith(': threw')).toBe(true)
+    expect(lines()[0]).not.toContain('a private word')
   })
 
   it('a chat identity that cannot listen says so too, and one that can says nothing', async () => {
