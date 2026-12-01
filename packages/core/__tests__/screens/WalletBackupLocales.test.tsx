@@ -775,3 +775,84 @@ describe("the import stops the app's pickup before the agent is shut down", () =
     expect(order).toEqual(['background', 'shutdown'])
   })
 })
+
+// After an import, Android's exitApp only moves the app to the back: its JavaScript stays alive and resumes this screen
+// with no PIN, over the agent the import shut down. Where the app can restart its JavaScript (TOKENS.UTIL_RESTART_APP,
+// HotUpdater's reload in the app), OK restarts it instead, so the PIN and the wallet now in place come next.
+describe('on Android, OK after an import restarts the app where it can', () => {
+  const renderWithRestart = (restart: () => Promise<void>) => () =>
+    render(
+      <BasicAppContext configure={(c) => c.container.registerInstance(TOKENS.UTIL_RESTART_APP, restart)}>
+        <ImportWallet navigation={{}} />
+      </BasicAppContext>
+    )
+  const onAndroid = async (run: (exit: jest.SpyInstance) => Promise<void>) => {
+    const os = jest.replaceProperty(Platform, 'OS', 'android')
+    const exit = jest.spyOn(BackHandler, 'exitApp').mockImplementation(() => undefined)
+    try {
+      await run(exit)
+    } finally {
+      os.restore()
+      exit.mockRestore()
+    }
+  }
+
+  test('after a finished import: OK restarts, once, and does not only move the app to the back', () =>
+    onAndroid(async (exit) => {
+      const restart = jest.fn(async () => undefined)
+      await upToConfirm(renderWithRestart(restart))
+      await pressImportInConfirm()
+      expect(lastAlert().slice(0, 2)).toEqual([tr('Global.Success'), s('ImportWalletImportedAndroid')])
+      // Nothing restarts before the person has read the alert.
+      expect(restart).not.toHaveBeenCalled()
+      const before = alertCount()
+      await pressFirstButton()
+      expect(restart).toHaveBeenCalledTimes(1)
+      expect(exit).not.toHaveBeenCalled()
+      expect(alertCount()).toBe(before)
+    }))
+
+  test('after a failed import that was put back: OK restarts too, and the wallet as it was comes back with the PIN', () =>
+    onAndroid(async (exit) => {
+      mockAgent.modules.askar.importStore.mockRejectedValueOnce(new Error('WalletInvalidKeyError: invalid key'))
+      const restart = jest.fn(async () => undefined)
+      await upToConfirm(renderWithRestart(restart))
+      await pressImportInConfirm()
+      expect(lastAlert()[1]).toBe(`${s('ImportWalletErrorBadPassword')}\n\n${s('WalletBackupRestartAndroid')}`)
+      await pressFirstButton()
+      expect(restart).toHaveBeenCalledTimes(1)
+      expect(exit).not.toHaveBeenCalled()
+    }))
+
+  test('a restart that fails leaves as before', () =>
+    onAndroid(async (exit) => {
+      const restart = jest.fn(async () => {
+        throw new Error('no process restart')
+      })
+      await upToConfirm(renderWithRestart(restart))
+      await pressImportInConfirm()
+      await pressFirstButton()
+      expect(restart).toHaveBeenCalledTimes(1)
+      expect(exit).toHaveBeenCalledTimes(1)
+    }))
+
+  test('CONTROL: with no restart registered, OK leaves as before (the test app registers none)', () =>
+    onAndroid(async (exit) => {
+      await upToConfirm()
+      await pressImportInConfirm()
+      await pressFirstButton()
+      expect(exit).toHaveBeenCalledTimes(1)
+    }))
+
+  test('CONTROL: on iOS a registered restart is not used; the message stays until the app is closed, as its words say', async () => {
+    const restart = jest.fn(async () => undefined)
+    await upToConfirm(renderWithRestart(restart))
+    await pressImportInConfirm()
+    const shown = lastAlert().slice(0, 2)
+    const before = alertCount()
+    await pressFirstButton()
+    expect(restart).not.toHaveBeenCalled()
+    expect(alertCount()).toBe(before + 1)
+    expect(lastAlert().slice(0, 2)).toEqual(shown)
+  })
+})
