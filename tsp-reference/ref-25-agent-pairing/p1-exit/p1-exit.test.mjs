@@ -11,7 +11,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { labDir, Refusal } from "../p0-exit/guard.mjs";
 import { fakeLab } from "./fake-lab.mjs";
-import { CLOCK_SLACK_MS, FAIL, HCP_PENDING, handleOf, NOT_RUN, OTHERS_REPLY, PASS, ROWS, runRows, summarize } from "./rows.mjs";
+import { actRequest, CLOCK_SLACK_MS, FAIL, HCP_PENDING, handleOf, NOT_RUN, OTHERS_REPLY, PASS, ROWS, runRows, summarize } from "./rows.mjs";
 import { main, readRoomFile } from "./run.mjs";
 
 const P1_ROWS = ROWS.filter((row) => !row.hcp).map((row) => row.id);
@@ -76,6 +76,7 @@ const FAULTS = [
   [{ memberListOmitsTheOwner: true }, ["member-list"]],
   // A list that does not answer is an error, never an empty list.
   [{ memberListFails: true }, ["member-list"]],
+  [{ memberListOffersTheOwnerOnly: true }, ["member-list"]],
   [{ hostListFails: true }, ["read", "mention-owner", "mention-member", "member-list"]],
   [{ actGivesNoDocument: true }, ["read", "write", "member-list"]],
   [{ presentAfterRevoke: true }, ["revoke"]],
@@ -373,4 +374,19 @@ test("the command line with no lab: refused with exit 2, and a dry run under a p
   const dry = spawnSync(process.execPath, ["--import", preload, "p1-exit/run.mjs", "--dry-run"], { cwd: RUNG, env: { PATH: process.env.PATH, HOME: home, P1_LAB_DIR: dir }, encoding: "utf8" });
   assert.equal(dry.status, 0, dry.stderr);
   assert.match(dry.stdout, /Nothing was contacted and nothing was written/);
+});
+
+test("rooms/keys/act/0.12 is asked with an unsigned document to the host, issued as the persona (VTI's shape, not { request })", () => {
+  const room = { roomId: "did:webvh:Qm:room.example", hostDid: "did:webvh:Qh:host.example" };
+  const sent = actRequest(room, "did:key:z6MkOwner", "rooms/records/put/0.5", { roomId: room.roomId, key: "k", cleartext: { body: "b" } }, Date.UTC(2026, 11, 1, 10, 0, 0, 123));
+  assert.deepEqual(Object.keys(sent), ["document"]);
+  const { document } = sent;
+  assert.match(document.id, /^[0-9a-f-]{36}$/);
+  assert.equal(document.type, "https://trusttasks.org/spec/rooms/records/put/0.5");
+  assert.equal(document.recipient, room.hostDid);
+  assert.equal(document.issuer, "did:key:z6MkOwner");
+  assert.equal(document.issuedAt, "2026-12-01T10:00:00Z");
+  assert.deepEqual(document.payload, { roomId: room.roomId, key: "k", cleartext: { body: "b" } });
+  assert.equal("proof" in document, false);
+  assert.equal("presentation" in document.payload, false);
 });

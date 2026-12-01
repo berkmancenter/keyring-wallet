@@ -13,7 +13,8 @@ const broken = () => ({ ok: false, status: 500, message: "internal error" });
 const ok = (payload = {}) => ({ ok: true, status: 200, payload });
 
 const FOUR_HOURS_MS = 4 * 3600e3;
-const ACTIONS = { "rooms/records/list/0.6": "read", "rooms/records/get/0.3": "read", "rooms/records/put/0.5": "write", "vtc/rooms/memberships/list/0.2": "read" };
+const SPEC = "https://trusttasks.org/spec/";
+const ACTIONS = { "rooms/records/list/0.6": "read", "rooms/records/get/0.3": "read", "rooms/records/put/0.5": "write", "vtc/rooms/community/members/list/0.2": "admin" };
 
 export function fakeLab(faults = {}) {
   const lab = p0Lab(faults);
@@ -82,7 +83,11 @@ export function fakeLab(faults = {}) {
         const persona = personaOf(who) ?? (faults.actServedToDelegate ? room.ownerPersonaDid : undefined);
         if (!persona) return denied();
         if (faults.actGivesNoDocument) return ok({});
-        return ok({ document: { type: payload.request?.type, payload: clone(payload.request?.payload), issuer: persona } });
+        // The request VTI's act/0.12 takes: an unsigned document to the host, issued as the caller's own persona.
+        const doc = payload.document;
+        if (!doc || payload.request || doc.proof || doc.recipient !== room.hostDid || !String(doc.type).startsWith(SPEC) || !doc.id || !doc.issuedAt) return refuse("malformedRequest", 400);
+        if (doc.issuer !== persona && !(faults.actServedToDelegate && isDelegate(who))) return denied();
+        return ok({ document: { ...clone(doc), proof: { proofPurpose: "authentication" } } });
       }
       case "vta/memory/get/0.2":
         // Refused from the start, so a refusal after the revoke cannot be the revoke's doing.
@@ -122,11 +127,14 @@ export function fakeLab(faults = {}) {
         const record = records.get(payload.key);
         return record ? ok({ record: clone(record) }) : refuse("rooms/records/get:notFound", 404);
       }
-      case "vtc/rooms/memberships/list/0.2": {
+      case "vtc/rooms/community/members/list/0.2": {
         if (faults.memberListFails) return broken();
         const members = faults.memberListOmitsTheOwner ? [room.memberPersonaDid] : [room.ownerPersonaDid, room.memberPersonaDid];
         if (faults.agentListedAsMember) for (const device of lab.devices.values()) members.push(device.consumerDid);
-        return ok({ members });
+        const items = members.map((member) => ({ member, actions: ["read", "write"], validUntil: "2027-01-01T00:00:00Z", state: "admitted", offeredAt: "2026-12-01T00:00:00Z" }));
+        // A member offered and never admitted is not in the room.
+        if (faults.memberListOffersTheOwnerOnly) items.find((item) => item.member === room.ownerPersonaDid).state = "offered";
+        return ok({ items });
       }
       default:
         return refuse("unsupportedType", 400);
@@ -138,6 +146,8 @@ export function fakeLab(faults = {}) {
     /** A request signed as `identity`, carrying a leaf. */
     call(identity, path, payload = {}) {
       host.calls.push({ by: identity.did, path, payload: clone(payload) });
+      // The community's member list: a VTC administrator (the lab admin) signing as itself, no leaf.
+      if (path === "vtc/rooms/community/members/list/0.2") return identity.did === lab.admin.did && payload.roomId === room.roomId ? serve(identity.did, path, payload) : denied();
       const leaf = leaves.get(payload.presentation?.id);
       if (!leaf || leaf.grantedTo !== identity.did || leaf.roomId !== room.roomId || payload.roomId !== room.roomId) return denied();
       const expired = leaf.expiresAtMs <= now() && !faults.leafNeverExpires;
@@ -149,7 +159,8 @@ export function fakeLab(faults = {}) {
       return serve(identity.did, path, payload);
     },
     /** A request the VTA completed as a persona (`rooms/keys/act`), sent unchanged. */
-    relay(document) {
+    relay(sent) {
+      const document = { ...sent, type: String(sent.type).replace(SPEC, "") };
       host.calls.push({ by: document.issuer, path: document.type, payload: clone(document.payload) });
       if (document.payload?.roomId !== room.roomId) return denied();
       return serve(document.issuer, document.type, document.payload);
