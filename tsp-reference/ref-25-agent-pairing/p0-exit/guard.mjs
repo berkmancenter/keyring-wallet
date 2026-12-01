@@ -71,24 +71,25 @@ function withAncestors(path) {
  * it, and any folder inside it but ref-25's own `agent-connect-lab`. Folders are compared as files (device and
  * inode), so another spelling of the same folder on a volume that ignores letter case is the same folder. The live
  * directory is looked for under `HOME` and under the account's own home folder, so a changed `HOME` hides nothing.
+ * `variable` is the variable the directory is read from: P0_LAB_DIR, or P1_LAB_DIR for the P1 run (p1-exit).
  */
-export function labDir(env, { homes: homeDirs = homes(), realpath = realpathSync, stat = statSync } = {}) {
+export function labDir(env, { homes: homeDirs = homes(), realpath = realpathSync, stat = statSync, variable = "P0_LAB_DIR" } = {}) {
   if (env.LAB_ALLOW_LIVE_DOMAINS) {
     throw new Refusal("LAB_ALLOW_LIVE_DOMAINS is the live shared stack's override, and this run never goes there. Unset it.");
   }
-  const given = env.P0_LAB_DIR;
+  const given = env[variable];
   if (!given) {
     // The phone walk's LAB_STACK_DIR is another directory (the lab community's stack), so it is never taken for this one.
     const walk = env.LAB_STACK_DIR ? " LAB_STACK_DIR is set, and is not read here: in the phone walk it names the lab community's stack, not the ref-25 lab." : "";
-    throw new Refusal(`P0_LAB_DIR is not set. Set it to the ref-25 lab's directory (what lab/vta.sh calls LAB_DIR). There is no default: ~/vti-stack is the live shared stack's.${walk}`);
+    throw new Refusal(`${variable} is not set. Set it to the ref-25 lab's directory (what lab/vta.sh calls LAB_DIR). There is no default: ~/vti-stack is the live shared stack's.${walk}`);
   }
-  if (!isAbsolute(given)) throw new Refusal(`P0_LAB_DIR must be an absolute path, not '${given}'.`);
+  if (!isAbsolute(given)) throw new Refusal(`${variable} must be an absolute path, not '${given}'.`);
   let dir;
   try {
     dir = realpath(given);
     if (!stat(dir).isDirectory()) throw new Error("not a directory");
   } catch {
-    throw new Refusal(`P0_LAB_DIR names no directory: ${given}`);
+    throw new Refusal(`${variable} names no directory: ${given}`);
   }
   for (const home of homeDirs) {
     let live = join(home, "vti-stack");
@@ -99,15 +100,15 @@ export function labDir(env, { homes: homeDirs = homes(), realpath = realpathSync
     }
     const is = (a, b) => a === b || sameFile(a, b, stat);
     if (is(dir, live)) {
-      throw new Refusal(`P0_LAB_DIR resolves to ${live}, the live shared stack's directory. Name the lab's own directory.`);
+      throw new Refusal(`${variable} resolves to ${live}, the live shared stack's directory. Name the lab's own directory.`);
     }
     // A folder that holds the live directory (the home folder, the root) holds the live stack.
     if (withAncestors(dirname(live)).some((above) => is(dir, above))) {
-      throw new Refusal(`P0_LAB_DIR (${dir}) contains the live shared stack's directory (${live}). Name the lab's own directory.`);
+      throw new Refusal(`${variable} (${dir}) contains the live shared stack's directory (${live}). Name the lab's own directory.`);
     }
     // Inside the live directory, one folder is a lab; anything else there is the live stack's own.
     if (withAncestors(dirname(dir)).some((above) => is(above, live)) && !is(dir, join(live, LAB_INSIDE_LIVE))) {
-      throw new Refusal(`P0_LAB_DIR (${dir}) is inside the live shared stack's directory (${live}). The one lab there is ${join(live, LAB_INSIDE_LIVE)}.`);
+      throw new Refusal(`${variable} (${dir}) is inside the live shared stack's directory (${live}). The one lab there is ${join(live, LAB_INSIDE_LIVE)}.`);
     }
   }
   return dir;

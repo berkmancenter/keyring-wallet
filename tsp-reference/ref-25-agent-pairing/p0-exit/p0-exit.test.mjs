@@ -4,10 +4,10 @@
 // rows are tested the way a row is trusted: that lab passes every judged row, and each way a lab could misbehave fails
 // the row meant to catch it, and no other VTA row by accident.
 
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,11 +31,23 @@ const JUDGED = ALL.filter((id) => !RECORDED.includes(id));
 /** The judged rows that need only the VTA. */
 const VTA_ROWS = JUDGED.filter((id) => id !== "chat" && id !== "mediator-refusals");
 
+/** The folders the tests make in the OS temp directory: each is removed, and found gone, once the file's tests end. */
+const made = [];
+function tempDir(prefix) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  made.push(dir);
+  return dir;
+}
+after(() => {
+  for (const dir of made) rmSync(dir, { recursive: true, force: true });
+  assert.deepEqual(made.filter((dir) => existsSync(dir)), [], "a temp folder was left behind");
+});
+
 // ───────────────────────────────────────────────────────────────── the guard
 
 /** A home folder with a live stack directory in it, the lab inside that, a lab elsewhere and links to each. */
 function folders() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "p0-exit-")));
+  const root = tempDir("p0-exit-");
   const home = join(root, "home");
   mkdirSync(join(home, "vti-stack", "agent-connect-lab", "stack"), { recursive: true });
   mkdirSync(join(home, "vti-stack", "other"), { recursive: true });
@@ -896,7 +908,7 @@ test("the note on the mediator is the two mediator rows' reason, not just a line
 });
 
 test("the mediator cases: run with the lab's environment, and only a report of this run is read", () => {
-  const rung = realpathSync(mkdtempSync(join(tmpdir(), "p0-exit-rung-")));
+  const rung = tempDir("p0-exit-rung-");
   mkdirSync(join(rung, "out"));
   mkdirSync(join(rung, "fixtures"));
   writeFileSync(join(rung, "fixtures", "recorded-mailbox.json"), JSON.stringify({ cases: { "live/none": { a: 1 } } }));
@@ -1073,7 +1085,7 @@ test("main: the mediator's endpoints are checked before the chat row", async () 
   const at = (restEndpoint) =>
     realRun({}, {
       mediator: mediatorStatus(),
-      io: { mediatorClient: async () => ({ mediatorOf: async () => ({ restEndpoint, wsEndpoint: "ws://127.0.0.1:7061/ws" }) }), spawn: () => ({ status: 2, stderr: "stub" }), rung: mkdtempSync(join(tmpdir(), "p0-exit-rung-")) },
+      io: { mediatorClient: async () => ({ mediatorOf: async () => ({ restEndpoint, wsEndpoint: "ws://127.0.0.1:7061/ws" }) }), spawn: () => ({ status: 2, stderr: "stub" }), rung: tempDir("p0-exit-rung-") },
     });
   await assert.rejects(at("https://mediator.ic3.dev/mediator/v1").go(), /the lab mediator's restEndpoint is at mediator\.ic3\.dev: ic3\.dev is the VTA Farm/);
   await assert.rejects(at("https://mediator.example.org/mediator/v1").go(), /restEndpoint is at mediator\.example\.org, which is not loopback/);
@@ -1112,7 +1124,7 @@ test("main: a stray word is a misuse, and a dry run checks --out and --cleanup a
 
 /** A mediator that is `sleep`, a curl that answers `STUB_DID`, and a Redis that says PONG: nothing listens on any port. */
 function mediatorScript() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "p0-exit-sh-")));
+  const root = tempDir("p0-exit-sh-");
   const bin = join(root, "bin");
   const src = join(root, "src");
   const lab = join(root, "lab");

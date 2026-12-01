@@ -24,7 +24,7 @@ import {
 import { isAgentRoomsEnabled } from '../../modules/connected-agents/agentRoomsFlag'
 import { answersOthersOffered } from '../../modules/connected-agents/answersOthers'
 import { isHcpEnabled } from '../../modules/connected-agents/hcp/hcpFlag'
-import { useHcpActions, useHcpConnections, useHcpNoticePoll } from '../../modules/connected-agents/hcp/hooks'
+import { useHcpActions, useHcpConnections } from '../../modules/connected-agents/hcp/hooks'
 import HcpAgentListView from '../../modules/connected-agents/hcp/screens/HcpAgentListView'
 import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
 import AgentListView from '../../modules/connected-agents/screens/AgentListView'
@@ -35,6 +35,7 @@ import { MyAgentStackParams, Screens } from '../../types/navigators'
 
 import { AgentExtendSheet, AgentRevokeSheet, agentRow, formatAgentTime } from './AgentDetailsScreen'
 import { AgentScanCamera } from './ConnectAgentScreen'
+import HcpNoticePoll from './HcpNoticePoll'
 
 type AiAgentsScreenProps = StackScreenProps<MyAgentStackParams, Screens.AiAgents>
 
@@ -151,22 +152,6 @@ const BaseAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
       ) : null}
     </>
   )
-}
-
-/**
- * Polls one revoked HCP connection's notice while the list is open (`useHcpNoticePoll`), and calls `onChange` when the
- * notice it reads changes ("Telling…" to "was told at <time>"), so the list reads its records again. Draws nothing.
- */
-const HcpNoticePoll: React.FC<{ id: string; onChange: () => void }> = ({ id, onChange }) => {
-  const state = useHcpNoticePoll(id)?.notice?.state
-  const seen = useRef<string | undefined>(undefined)
-  useEffect(() => {
-    if (state === undefined) return
-    // The first read is what the list already shows; only a change after it is news.
-    if (seen.current !== undefined && seen.current !== state) onChange()
-    seen.current = state
-  }, [state, onChange])
-  return null
 }
 
 /**

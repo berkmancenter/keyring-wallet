@@ -43,7 +43,7 @@
  *   after it, then stop. A poll at or after the stop that leaves the notice `telling` settles it as `notTold`.
  * - `told`, `notTold`, `nothingDisclosed`, `ended` and `disconnected` never go back to `telling`.
  * - {@link useHcpNotice} polls on that schedule while mounted. Exported from the hcp folder only: `./hooks.ts`'s
- *   `useHcpNoticePoll` uses it over the phone's ports, for "AI agents"' HCP list.
+ *   `useHcpNoticePoll` uses it over the phone's ports, for "AI agents"' HCP list and an HCP agent's details.
  *
  * Nothing here logs a payload or a response.
  *

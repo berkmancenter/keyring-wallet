@@ -819,6 +819,43 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(view.getByTestId(id('HcpAgentDetailsWhatItSaw'))).toBeTruthy()
     })
 
+    it("a revoked connection's notice is polled while the details are open, and its told line follows", async () => {
+      const revoked = { ...HCP_CONNECTION, revokedAt: '2099-01-01T09:00:00.000Z', notice: { state: 'telling' } }
+      const told = { ...revoked, notice: { state: 'told', at: '2099-01-01T09:00:05.000Z' } }
+      // The listing as the real hook keeps it: `refresh` reads the record again, now told.
+      const refresh = jest.fn()
+      mockHooks.useHcpConnections = jest.fn(() => {
+        const [record, setRecord] = React.useState<object>(revoked)
+        const read = React.useCallback(async () => {
+          refresh()
+          setRecord(told)
+        }, [])
+        return { connections: [record], loading: false, refresh: read }
+      })
+      // The poll's own read, moved by hand.
+      let pollReads: (record: object) => void = () => undefined
+      mockHooks.useHcpNoticePoll = jest.fn(() => {
+        const [record, setRecord] = React.useState<object>(revoked)
+        pollReads = setRecord
+        return record
+      })
+      const view = details()
+      expect(mockHooks.useHcpNoticePoll).toHaveBeenCalledWith(HCP_CONNECTION.id)
+      expect(view.getByText('Revoked. Telling "Notes helper"…')).toBeTruthy()
+      // control: the first read is what the details show, so nothing is read again
+      expect(refresh).not.toHaveBeenCalled()
+      act(() => pollReads(told))
+      await waitFor(() => expect(view.getByText(/^Revoked\. "Notes helper" was told at /)).toBeTruthy())
+      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(view.queryByText('Revoked. Telling "Notes helper"…')).toBeNull()
+    })
+
+    it('control: a connection that is not revoked mounts no notice poll', () => {
+      const view = details()
+      expect(view.getByTestId(id('HcpAgentDetailsRevoke'))).toBeTruthy()
+      expect(mockHooks.useHcpNoticePoll).not.toHaveBeenCalled()
+    })
+
     it('control: a connection the listing does not have draws nothing, and nothing is revoked or saved', () => {
       const view = details(navigation(), 'did:key:z6MkSomeoneElse')
       expect(view.queryByTestId(id('HcpAgentDetails'))).toBeNull()
