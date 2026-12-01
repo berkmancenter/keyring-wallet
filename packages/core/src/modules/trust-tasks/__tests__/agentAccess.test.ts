@@ -612,6 +612,61 @@ describe('entryKind and findAgentEntries: found by deviceId after the subject ch
     expect((await cut.vta.listAgentEntries()).complete).toBe(false)
   })
 
+  // A subject with more than one device row, and a device the VTA refuses.
+  describe('the device of a subject with several rows, or a disabled or wiped one', () => {
+    const listingWith = (devices: Record<string, unknown>[]) =>
+      withVta((type) => {
+        if (type.includes('/device/list/')) return { devices }
+        if (type.includes('/acl/list/')) return { entries: [wireEntry(K_B, ['a'])] }
+        throw new Error(`unexpected ${type}`)
+      })
+    const gone = (row: Record<string, unknown>, how: 'disabledAt' | 'wipedAt') => ({
+      ...row,
+      [how]: '2026-11-25T13:00:00Z',
+    })
+
+    it("a live AI agent's row is taken whatever order the VTA lists the rows in", async () => {
+      const rows = [binding('dev-m', K_B, 'mediator'), binding('dev-a', K_B)]
+      for (const devices of [rows, [...rows].reverse()]) {
+        const { vta } = listingWith(devices)
+        expect((await vta.listAgentEntries()).matches[0]).toMatchObject({ deviceId: 'dev-a', kind: 'ai-agent' })
+        expect(await vta.entryKind(K_B)).toMatchObject({ deviceId: 'dev-a', kind: 'ai-agent' })
+        expect((await vta.findAgentEntries({ subject: K_B })).matches[0]).toMatchObject({ deviceId: 'dev-a' })
+      }
+    })
+
+    it.each(['disabledAt', 'wipedAt'] as const)('a row that is %s gives way to a live one', async (how) => {
+      const rows = [gone(binding('dev-old', K_B), how), binding('dev-new', K_B)]
+      for (const devices of [rows, [...rows].reverse()]) {
+        const { vta } = listingWith(devices)
+        expect((await vta.listAgentEntries()).matches[0]).toMatchObject({ deviceId: 'dev-new', kind: 'ai-agent' })
+      }
+    })
+
+    it.each(['disabledAt', 'wipedAt'] as const)(
+      'a device that is %s and alone still finds its entry, and does not make it a registered agent',
+      async (how) => {
+        const { vta } = listingWith([gone(binding('dev-1', K_B), how)])
+        const [match] = (await vta.listAgentEntries()).matches
+        expect(match.deviceId).toBe('dev-1')
+        expect(match.kind).toBeUndefined()
+        expect(await vta.entryKind(K_B)).toEqual({ deviceId: 'dev-1', complete: true })
+        // The entry is still found by that device, so it can be removed.
+        expect((await vta.findAgentEntries({ deviceId: 'dev-1' })).matches.map((m) => m.entry.subject)).toEqual([K_B])
+      }
+    )
+
+    it('CONTROL: one live row is taken as it is, and a subject with none has no device', async () => {
+      const { vta } = listingWith([binding('dev-1', K_B)])
+      expect((await vta.listAgentEntries()).matches[0]).toMatchObject({ deviceId: 'dev-1', kind: 'ai-agent' })
+      const none = listingWith([])
+      expect((await none.vta.listAgentEntries()).matches[0]).toEqual({
+        entry: expect.objectContaining({ subject: K_B }),
+      })
+      expect(await none.vta.entryKind(K_B)).toEqual({ complete: true })
+    })
+  })
+
   // The other half of "either listing": the access list read to its end, and the DEVICE list cut short. An entry's
   // device and kind come from the device list, so a missing device would read as "not registered yet".
   it('listAgentEntries is incomplete when the device list is cut short, though the access list is whole', async () => {

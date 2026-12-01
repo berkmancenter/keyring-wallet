@@ -125,7 +125,7 @@ export class AgentActions {
     })
   }
 
-  /** Remove one memory (§3.15 item 4): `acl/revoke` 0.3 `{kind: "act"}`, effective on the agent's next request. */
+  /** Remove one memory (§3.15 item 4): `acl/revoke` 0.3 `{kind: "act"}`, sent to the VTA at once. */
   public narrow(id: string, memoryId: string): Promise<ActionResult> {
     return this.changeMemories(id, (held) => held.filter((c) => c !== memoryId), { add: [], remove: [memoryId] })
   }
