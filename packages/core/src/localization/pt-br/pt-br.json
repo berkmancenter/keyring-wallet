@@ -4063,6 +4063,8 @@
     "KeepConnected": "Mantê-lo conectado",
     "KeepConnectedTitle": "Manter \"{{name}}\" conectado até você revogá-lo?",
     "KeepConnectedBody": "Ele continua conectado depois dessas 4 horas, até você revogá-lo. Nada o encerra sozinho.",
+    "NeedsScreenLockIos": "O Keyring confirma que é você com o bloqueio do seu telefone antes que um agente de IA tenha acesso. Ative primeiro o Face ID, o Touch ID ou um código nos Ajustes.",
+    "NeedsScreenLockAndroid": "O Keyring confirma que é você com o bloqueio do seu telefone antes que um agente de IA tenha acesso. Ative primeiro uma impressão digital, o desbloqueio facial ou um bloqueio de tela nas Configurações.",
     "KeepConnectedConfirm": "Manter conectado",
     "FailExpired": "Este código expirou. Execute o comando de novo.",
     "FailWrongNumber": "Esse não é o número do seu terminal. Nada foi conectado.",

@@ -9,6 +9,11 @@ import { testIdWithKey } from '../../../utils/testable'
 import { AgentAvatar } from '../components/AgentMark'
 import { AGENT_COLORS } from '../components/agentStyle'
 import ConnectNotice from '../components/ConnectNotice'
+import OwnerCheckLine, {
+  type OwnerAnswer,
+  type OwnerCheckFailure,
+  ownerCheckFailureOf,
+} from '../components/OwnerCheckLine'
 import { AgentPurpose } from '../pairing'
 
 const PURPOSE_KEY: Record<AgentPurpose, string> = {
@@ -57,7 +62,7 @@ export interface ApproveViewProps {
    * Asks the phone's face or fingerprint check; true only when it passed. Whatever this phone uses to ask (the app's
    * confirmation sheet) is passed in, so this view cannot approve on its own.
    */
-  confirm: () => Promise<boolean>
+  confirm: () => Promise<OwnerAnswer>
   /** Called only after `confirm` resolved true. */
   onApproved: () => void
 }
@@ -85,15 +90,22 @@ const ApproveView: React.FC<ApproveViewProps> = ({
   // disables (its own test fails without it, measured), and approve() returns early, a backstop no press reaches while
   // the button is disabled but the one that holds if it ever is not (both removed, the test fails, measured).
   const [done, setDone] = useState(false)
+  // The phone's check did not confirm: its line, under the button, until the next press. A cancel leaves none.
+  const [check, setCheck] = useState<OwnerCheckFailure>()
 
   const approve = async () => {
     if (asking || done) return
     setAsking(true)
+    setCheck(undefined)
     let passed = false
     try {
-      passed = (await confirm()) === true
+      const answer = await confirm()
+      passed = answer === true
+      setCheck(ownerCheckFailureOf(answer))
     } catch {
+      // A confirmation that throws is not a cancel: it is shown.
       passed = false
+      setCheck('checkError')
     } finally {
       setAsking(false)
     }
@@ -174,6 +186,7 @@ const ApproveView: React.FC<ApproveViewProps> = ({
           testID={testIdWithKey('ConnectApproveButton')}
           accessibilityLabel={t('ConnectedAgents.Approve')}
         />
+        <OwnerCheckLine failure={check} testID={testIdWithKey('ConnectApproveCheckLine')} />
       </View>
     </View>
   )

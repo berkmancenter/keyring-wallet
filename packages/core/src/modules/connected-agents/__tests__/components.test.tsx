@@ -314,6 +314,7 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AgentDetailsScreen.tsx -> agentRoomsFlag',
       'screens/agents/AgentDetailsScreen.tsx -> chat/useAgentChat',
       'screens/agents/AgentDetailsScreen.tsx -> components/AgentActionNotice',
+      'screens/agents/AgentDetailsScreen.tsx -> components/OwnerCheckLine',
       'screens/agents/AgentDetailsScreen.tsx -> memories',
       'screens/agents/AgentDetailsScreen.tsx -> pairing',
       'screens/agents/AgentDetailsScreen.tsx -> revoke',
@@ -364,6 +365,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/HcpNoticePoll.tsx -> hcp/hooks',
       'screens/agents/HcpWhatItSawScreen.tsx -> hcp/hooks',
       'screens/agents/HcpWhatItSawScreen.tsx -> hcp/screens/HcpWhatItSawView',
+      // The owner's confirmation helper, in its own file since #1327: it answers with the line's type and words.
+      'screens/agents/askOwner.ts -> components/OwnerCheckLine',
     ])
     const namesToken = files
       .filter((file) => readFileSync(file, 'utf8').includes('COMPONENT_AGENT_CONTACT_CARD'))

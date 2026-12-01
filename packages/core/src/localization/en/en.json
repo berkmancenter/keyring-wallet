@@ -4189,6 +4189,8 @@
     "KeepConnected": "Keep it connected",
     "KeepConnectedTitle": "Keep \"{{name}}\" connected until you revoke it?",
     "KeepConnectedBody": "It stays connected after these 4 hours, until you revoke it. Nothing ends it on its own.",
+    "NeedsScreenLockIos": "Keyring checks it's you with your phone's lock before an AI agent gets access. Turn on Face ID, Touch ID or a passcode in Settings first.",
+    "NeedsScreenLockAndroid": "Keyring checks it's you with your phone's lock before an AI agent gets access. Turn on a fingerprint, face unlock or a screen lock in Settings first.",
     "KeepConnectedConfirm": "Keep connected",
     "FailExpired": "This code has expired. Run the command again.",
     "FailWrongNumber": "That isn't the number in your terminal. Nothing was connected.",
