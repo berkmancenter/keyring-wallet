@@ -4,16 +4,67 @@ on:
   pull_request:
     # Every base branch, not only main: a stacked PR (based on the PR below it) gets the same checks as one into
     # main. The main ruleset still only requires them for PRs into main. "edited" covers the retarget to main
-    # after the PR below merges.
-    types: [opened, synchronize, reopened, labeled, edited]
+    # after the PR below merges. No "labeled": nothing here reads a label, and a label change re-ran every job.
+    # "edited" re-runs the checks only when the base changed (a retarget, which needs the checks on the new base).
+    # A title or body edit changes nothing they read: the jobs are skipped, under names that are not the required
+    # checks' (" · not re-run …"), so the head's last real result stands and a skipped run never stands in for it.
+    types: [opened, synchronize, reopened, edited]
   # The merge queue (feat/agent-connect, 2026-11-28): "Workflow files", "Lint+Format+Types" and "Testing" are required
   # there, so they report on the queue's commit too. No path filter on either trigger: every job runs.
   merge_group:
 
+# One run per pull request and workflow: a newer push cancels the run it supersedes. A merge queue entry has a ref of
+# its own (gh-readonly-queue/…), so entries never cancel each other, and a push to main is never cancelled. A title or
+# body edit runs in a group of its own (its jobs are skipped, under other names), so it never cancels a real run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'edited' && !github.event.changes.base && '-edit' || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # The docs fast lane's guard, first in the workflow: is this change documentation only (scripts/ci/docs-only.mjs
+  # says what counts, and why)? The heavy jobs below are skipped when it says yes; they are skipped by condition, so
+  # the required checks still report (skipped counts as passing) and nothing waits for them. Fail safe: the heavy jobs
+  # run unless this job finished and said docs_only=true, so a failed or missing guard runs everything. It diffs the
+  # pull request's merge base and head, or in the merge queue the queue's base and the queued commit (which also
+  # holds the entries ahead of it), so a pull request cannot be docs-only at review and something else at merge. The
+  # guard is run as it is on that base, never the pull request's own copy; a base without it means code.
+  docs:
+    runs-on: ubuntu-22.04
+    name: Docs-only guard
+    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && (github.event.action != 'edited' || github.event.changes.base)
+    outputs:
+      docs_only: ${{ steps.guard.outputs.docs_only }}
+    steps:
+      # History without file contents: the diff needs commits and trees only.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: scripts/ci
+
+      - name: Is this change docs-only?
+        id: guard
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          QUEUE_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = merge_group ]; then base=$QUEUE_BASE head=$QUEUE_HEAD; else base=$PR_BASE head=$PR_HEAD; fi
+          if ! git show "$base:scripts/ci/docs-only.mjs" > "$RUNNER_TEMP/docs-only.mjs" 2>/dev/null; then
+            echo "The base ($base) has no scripts/ci/docs-only.mjs: treated as a code change, everything runs."
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          node "$RUNNER_TEMP/docs-only.mjs" --base "$base" --head "$head"
+
+  # Not behind the docs guard: cheap, and no docs-only PR can change what it checks.
   workflows:
     runs-on: ubuntu-22.04
-    name: Workflow files
+    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Workflow files · not re-run (title or body edit)' || 'Workflow files' }}
+    if: (github.event.action != 'edited' || github.event.changes.base)
     steps:
       - uses: actions/checkout@v4
 
@@ -66,7 +117,9 @@ jobs:
 
   lint:
     runs-on: ubuntu-22.04
-    name: Lint+Format+Types
+    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Lint+Format+Types · not re-run (title or body edit)' || 'Lint+Format+Types' }}
+    needs: docs
+    if: ${{ !cancelled() && (github.event.action != 'edited' || github.event.changes.base) && needs.docs.outputs.docs_only != 'true' }}
     steps:
       - name: Checkout KeyRing
         uses: actions/checkout@v4
@@ -177,7 +230,9 @@ jobs:
 
   test:
     runs-on: ubuntu-22.04
-    name: Testing
+    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Testing · not re-run (title or body edit)' || 'Testing' }}
+    needs: docs
+    if: ${{ !cancelled() && (github.event.action != 'edited' || github.event.changes.base) && needs.docs.outputs.docs_only != 'true' }}
     steps:
       - name: Checkout KeyRing
         uses: actions/checkout@v4
