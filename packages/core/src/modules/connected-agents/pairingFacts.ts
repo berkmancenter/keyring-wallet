@@ -15,13 +15,18 @@
  *   Revoke is the act for it.
  *
  * Every change but pruning is one decision under the pairing's lock, so of two sides deciding at once one is first.
- * Two of them also write a record inside that same step (`locked`): the confirmed write, and the driver giving up.
+ * Three of them also write a record inside that same step (`locked`): the confirmed write ({@link recordConfirmed}),
+ * the write of `active` ({@link writeActive}), and the driver giving up ({@link giveUp}). Every question those steps
+ * ask of the pairing's records is asked here, from one fresh list of them read inside the step ({@link alive},
+ * {@link givenUpUnder}, {@link stillPairing}), so the fact and the records it rests on are decided in one place.
  *
  * | Who decides | From | To | When |
  * |---|---|---|---|
  * | The confirmed write | none | `confirmed` | a check of the entry confirmed it; the record with the state `pairing` is written in the same step |
  * | The confirmed write | `confirmed`, `connected` | the same | the pairing is taken up again after a stop |
  * | The confirmed write | `ended` | `ended` | the owner was first: recorded "Not finished", nothing connected |
+ * | The confirmed write | any | `ended` | a record of the pairing, under any key, is one it was given up under: nothing is written |
+ * | The confirmed write | any | the same | a record of the pairing under another key reads `pairing` or `active`: it is kept, nothing is written |
  * | The step to active | none, `confirmed`, `connected` | `connected` | before the grant is signed |
  * | The step to active | `ended` | `ended` | the owner was first: the record becomes "Not finished", nothing signed |
  * | Remove, the 10-minute pass | none, `ended` | `ended` | always |
@@ -33,9 +38,10 @@
  * | Pruning | any | none | a day old, and no row or record of the pairing is left; not under the pairing's lock |
  *
  * Giving up is final because of where a record can become a connected agent's: a record gets the state `pairing`
- * only in the confirmed write, which asks this fact in the same locked step, and becomes `active` only from
- * `pairing`. And a "Not finished" record of a pairing that is not its waiting row is never rewritten by that
- * pairing's confirmation (`driver.ts` `givenUpUnder`), so giving up holds from the record's write on.
+ * only in the confirmed write, and `active` only from `pairing` in the write of `active`, and both ask this fact in
+ * the same locked step as their write. And the confirmed write reads every record of the pairing in that step: one the
+ * pairing was given up under, under any key, ends it and nothing is written, so giving up holds from the record's
+ * write on even when the fact's own write did not land.
  *
  * "The row's ten minutes" are counted from the row's own `createdAt`: the grant's time for a waiting row and for a
  * leftover written over one, and the leftover's own write when there was no waiting row to take it from.
@@ -46,6 +52,12 @@ import type { Agent } from '@credo-ts/core'
 
 import { deleteKeyed, getKeyed, putKeyed, withKeyLock } from '../trust-tasks/module/keyedRecords'
 import type { AgentConnection } from './types'
+
+/**
+ * What a kept pairing's `phase` says once the pairing itself has ended (cancelled, failed, out of time): the row
+ * keeps what finds its entry, and is never taken up again.
+ */
+export const PAIRING_ENDED = 'ended'
 
 export type PairingFact = 'ended' | 'confirmed' | 'connected'
 
@@ -93,23 +105,90 @@ export function pairingIdOfRecord(record: Pick<AgentConnection, 'pairingId' | 'p
     : undefined
 }
 
+/** This pairing's record, still waiting for its grant: the one a step read, not one another pairing put in its place. */
+export function stillPairing(now: AgentConnection, read: AgentConnection): boolean {
+  return now.state === 'pairing' && pairingIdOfRecord(now) === pairingIdOfRecord(read)
+}
+
 /**
- * The gate every record of a connected agent passes, and its write, in one step under the pairing's lock: a
- * confirmation claims the pairing unless it is ended, and `write` (the record with the state `pairing`) runs while
- * that still stands. `ended` when the owner ended the pairing or the driver gave it up: nothing was written.
- * A pairing with no identity, or a phone that keeps no facts, has nothing to ask.
+ * A "Not finished" record under which this pairing was given up: one of this pairing's that is not its waiting row
+ * (it keeps no pairing, or keeps one that has ended). A confirmation of the same pairing never writes over it, under
+ * any key. A record of another pairing, or one that carries no identity, is an old leftover a new pairing may replace.
  */
-export async function writeIfNotEnded<T>(
+export function givenUpUnder(record: AgentConnection, pairingId: string | undefined): boolean {
+  if (record.state !== 'notFinished' || !pairingId || pairingIdOfRecord(record) !== pairingId) return false
+  const kept = record.pairingInFlight as { phase?: unknown } | undefined
+  return kept === undefined || kept.phase === PAIRING_ENDED
+}
+
+/** A record of this pairing that is, or can still become, a connected agent's: it reads `pairing` or `active`. */
+export function alive(record: AgentConnection, pairingId: string | undefined): boolean {
+  return (
+    !!pairingId && pairingIdOfRecord(record) === pairingId && (record.state === 'pairing' || record.state === 'active')
+  )
+}
+
+/** What the confirmed write decided: nothing written (`ended`, `givenUp`, `kept`), or the record it wrote. */
+export type ConfirmedWrite<T> =
+  /** The owner ended the pairing, or the driver gave it up, and the fact says so: nothing was written. */
+  | { outcome: 'ended' }
+  /** A record of this pairing under `id` is one it was given up under: nothing was written, and the fact is `ended`. */
+  | { outcome: 'givenUp'; id: string }
+  /** A record under `id` already stands for this agent (this pairing's, alive, or one holding this key): kept. */
+  | { outcome: 'kept'; id: string }
+  | { outcome: 'written'; written: T }
+
+/**
+ * The gate every record of a connected agent passes, and its write, in one step under the pairing's lock. The
+ * records are read afresh inside the step (`list`), and the step decides, in this order:
+ * - the fact says `ended` (the owner's Remove, the 10-minute pass, or the driver gave it up): nothing is written;
+ * - a record of this pairing, under any key, is one it was given up under ({@link givenUpUnder}): nothing is written,
+ *   and the fact becomes `ended`, also when the giving up's own fact write did not land;
+ * - a record of this pairing under another key is alive ({@link alive}), or a record under another id holds the key
+ *   `recordId` as the one it uses now: it is kept and nothing is written. Read inside the step, so two confirmations
+ *   that saw the agent under two keys never both write;
+ * - otherwise the pairing is claimed (`confirmed`, unless already decided) and `write` (the record with the state
+ *   `pairing`) runs while that still stands.
+ * A pairing with no identity, or a phone that keeps no facts, asks the records alone, with no lock and no fact.
+ */
+export async function recordConfirmed<T>(
+  facts: PairingFacts | undefined,
+  pairingId: string | undefined,
+  records: { list(): Promise<AgentConnection[]> },
+  recordId: string,
+  write: () => Promise<T>
+): Promise<ConfirmedWrite<T>> {
+  const decide = async (held: HeldPairing | undefined): Promise<ConfirmedWrite<T>> => {
+    if (held?.fact === 'ended') return { outcome: 'ended' }
+    const now = await records.list()
+    const givenUp = now.find((r) => givenUpUnder(r, pairingId))
+    if (givenUp) {
+      await held?.set('ended')
+      return { outcome: 'givenUp', id: givenUp.id }
+    }
+    const kept = now.find((r) => r.id !== recordId && (alive(r, pairingId) || r.agentDid === recordId))
+    if (kept) return { outcome: 'kept', id: kept.id }
+    if (held && held.fact === undefined) await held.set('confirmed')
+    return { outcome: 'written', written: await write() }
+  }
+  if (!facts || !pairingId) return decide(undefined)
+  return facts.locked(pairingId, decide)
+}
+
+/**
+ * The write of `active`, in one step under the pairing's lock: `write` runs only while the fact is not `ended`. It is
+ * asked after the grant is signed (the signing stays outside the lock), and {@link mayBecomeActive} has decided
+ * `connected` before it, which nothing but giving up, with no record of the pairing alive, can turn into `ended`. So
+ * both writes that make a record a connected agent's, `pairing` and `active`, pass the one fact in the step that
+ * writes them. `undefined`: ended, nothing written.
+ */
+export async function writeActive<T>(
   facts: PairingFacts | undefined,
   pairingId: string | undefined,
   write: () => Promise<T>
-): Promise<{ ended: true } | { ended: false; written: T }> {
-  if (!facts || !pairingId) return { ended: false, written: await write() }
-  return facts.locked(pairingId, async (held) => {
-    if (held.fact === 'ended') return { ended: true as const }
-    if (held.fact === undefined) await held.set('confirmed')
-    return { ended: false as const, written: await write() }
-  })
+): Promise<T | undefined> {
+  if (!facts || !pairingId) return write()
+  return facts.locked(pairingId, async (held) => (held.fact === 'ended' ? undefined : write()))
 }
 
 /**

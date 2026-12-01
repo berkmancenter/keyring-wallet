@@ -1321,6 +1321,65 @@ describe('the owner ended the pairing: no check of the entry, wherever it is, co
     })
   })
 
+  describe("the pairing's facts are decided in one place: the confirmed write reads every record of the pairing", () => {
+    it('a record of this pairing given up under another key, its fact not written: the check lands and connects nothing', async () => {
+      const { p, lands } = await aCheckOnItsWay()
+      // The driver gave the pairing up under another key, and the fact's own write did not land.
+      p.connections.records.set(OTHER, {
+        ...(row(p, K_T) as AgentConnection),
+        id: OTHER,
+        agentDid: OTHER,
+        pairingId: ID,
+        pairingInFlight: undefined,
+      })
+      expect(p.pairings.kept.get(ID)).toBeUndefined()
+      await lands()
+      expect(row(p, K_A)).toBeUndefined()
+      expect(row(p, OTHER)?.state).toBe('notFinished')
+      expect(p.signing.asked).toBe(0)
+      expect(p.pairings.kept.get(ID)?.fact).toBe('ended')
+    })
+
+    it('a record of this pairing alive under another key: the check lands and records the agent no second time', async () => {
+      const { p, lands } = await aCheckOnItsWay()
+      // A check that saw the agent under an earlier lasting key recorded it there first.
+      p.connections.records.set(OTHER, {
+        ...(row(p, K_T) as AgentConnection),
+        id: OTHER,
+        agentDid: OTHER,
+        pairingId: ID,
+        pairingInFlight: undefined,
+        state: 'active',
+      })
+      await lands()
+      expect(row(p, K_A)).toBeUndefined()
+      expect(row(p, OTHER)?.state).toBe('active')
+      expect(p.signing.asked).toBe(0)
+    })
+
+    it('CONTROL: with no other record of the pairing, the same check connects the agent', async () => {
+      const { p, lands } = await aCheckOnItsWay()
+      await lands()
+      expect(row(p, K_A)?.state).toBe('active')
+      expect(p.pairings.kept.get(ID)?.fact).toBe('connected')
+    })
+
+    it('the write of active asks the fact in its own step: a pairing ended while the grant was signed is not made active', async () => {
+      const { p, lands } = await aCheckOnItsWay()
+      const g = gate()
+      p.signing.hold = g.closed
+      const landing = lands()
+      for (let i = 0; i < 100 && p.signing.asked === 0; i++) await tick()
+      expect(p.signing.asked).toBe(1)
+      // Ended behind the decision "connected", as no writer on the phone does today: the gate itself is what holds.
+      p.pairings.kept.set(ID, { fact: 'ended', at: T0 })
+      g.open()
+      await landing
+      expect(row(p, K_A)?.state).toBe('notFinished')
+      expect(row(p, K_A)?.vdcGrant).toBeUndefined()
+    })
+  })
+
   describe('one store call fails, or the app stops there', () => {
     /** Run a reconcile in which the nth call of the record store, counted from when the pairing is decided, fails. */
     const failingAt = async (p: ReturnType<typeof phone>, nth: number) => {
