@@ -5,23 +5,20 @@
  *
  * A module-level switch, like `setSharedConnectEnabled`: the app sets it from its developer settings at start-up.
  *
- * Absent from store builds (agentConnectBuild.ts): with `agentConnectAvailableInBuild()` false the switch reads off and
- * setting it does nothing.
+ * In every build, store builds included, and off by default (Alberto, 2026-11-30: "lets start the build process no
+ * flag needed"). No build value decides it: the Developer screen's row is the only way to turn it on.
  *
  * @module connected-agents/agentConnectFlag
  */
 
-import { agentConnectAvailableInBuild } from './agentConnectBuild'
-
 let agentConnectEnabled = false
 
-/** Turn agent connect on or off (developer setting). Does nothing in a build without agent connect. */
+/** Turn agent connect on or off (developer setting). */
 export function setAgentConnectEnabled(enabled: boolean): void {
-  if (!agentConnectAvailableInBuild()) return
   agentConnectEnabled = enabled
 }
 
-/** Whether agent connect is on: never in a build without it. */
+/** Whether agent connect is on. */
 export function isAgentConnectEnabled(): boolean {
-  return agentConnectAvailableInBuild() && agentConnectEnabled
+  return agentConnectEnabled
 }

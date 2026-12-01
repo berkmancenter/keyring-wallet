@@ -243,9 +243,6 @@ describe('ConnectedAgents words', () => {
     )
     expect(reaches.sort()).toEqual([
       'container-impl.ts -> components/AgentContactCard',
-      // The build setting (agentConnectBuild.ts), exported for the Developer screen to hide the switch rows: a switch,
-      // like agentConnectFlag, with no words.
-      'index.ts -> agentConnectBuild',
       'index.ts -> agentConnectFlag',
       // P1's rooms switch (agentRoomsFlag.ts), exported for the Developer screen's "Agents in rooms (P1)" row (B3-Z):
       // a switch, like agentConnectFlag, with no words.
@@ -285,6 +282,9 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/useRoomSend.ts -> rooms/mentions',
       'modules/trust-tasks/module/triggerLink.ts -> agentConnectFlag',
       'modules/trust-tasks/module/vtiLinks.ts -> agentConnectFlag',
+      // My devices marks a row that reads as an AI agent with the same "AI agent" tag (the existing Rooms.AgentBadge
+      // string); such a row is there only when the AI agents screen does not offer it. No new words.
+      'modules/trust-tasks/screens/DeviceRow.tsx -> components/AgentMark',
       // 7.16's second entrance (backlog 4 part 1): the VTA home's "Your memories" row, drawn only with the P1 switch on.
       'modules/trust-tasks/screens/VtaAgentHome.tsx -> agentRoomsFlag',
       // My devices leaves a row to "AI agents" when this phone lists it there (listedAgents.ts): a read of the stored

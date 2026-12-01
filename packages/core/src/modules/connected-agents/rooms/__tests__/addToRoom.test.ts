@@ -32,7 +32,10 @@ import type { CommunityAgentsSetting } from '../communitySetting'
 import type { RoomAddIntent, RoomAddIntentStore } from '../roomIntent'
 
 const PERSONA = 'did:webvh:persona.example:ada'
-const PERSONA_KEY = `${PERSONA}#key-0`
+/** The persona's signing key as its VTA names it (the persona record's `vtaKeyIds.signing`), as VTI 3a1abb27 matches it. */
+const PERSONA_KEY = "m/26'/2'/2'/1'"
+/** What the add listed before: a DID fragment the VTA does not name the key by, so the agent could not present. */
+const GUESSED_KEY = `${PERSONA}#key-0`
 const PERSONA_CONTEXT = 'persona-ctx-ada'
 const EDU = 'keyring-memory-educat1on'
 const HEALTH = 'keyring-memory-hea1thcar'
@@ -183,6 +186,7 @@ function setup(
     offer?: () => ControlSendResult | ControlSendSkipped
     signFails?: boolean
     intents?: RoomAddIntent[]
+    signingKeyIdOf?: RoomAddPorts['signingKeyIdOf']
   } = {}
 ) {
   const record = agentRecord(options.record)
@@ -197,6 +201,13 @@ function setup(
     access: vta.access,
     connections,
     vdcSign,
+    // The persona record's keyId, as `connectedAgentsServices` reads it (`personaKeyIdFrom`).
+    signingKeyIdOf:
+      options.signingKeyIdOf ??
+      (async (did) => {
+        if (did !== PERSONA) throw new Error(`no VTA signing keyId recorded for persona ${did}`)
+        return PERSONA_KEY
+      }),
     intents,
     control: chat.port,
     communitySetting: async (communityDid) => {
@@ -268,6 +279,39 @@ describe('addAgentToRoom: the write and its read-back (fb-P1c steps 3 to 5)', ()
     expect(s.vta.writes[0].capabilities).toEqual(['memory-read', 'memory-write', ROOM_PRESENT])
     // #1174's `AgentAccessChange.keys`: the whole set of key ids wanted, as a plain list.
     expect(s.vta.writes[0].keys).toEqual([PERSONA_KEY])
+  })
+
+  it("keys listed as the VTA's keyId for the persona's key, never a `#key-0` fragment of its DID (lab run, #1328)", async () => {
+    // control: listing `personaSigningKeyId(actingAs)` instead of `signingKeyIdOf`'s answer makes this fail.
+    const s = setup()
+    expect(await s.add()).toEqual({ ok: true, offer: 'sent' })
+    expect(s.vta.writes[0].keys).toEqual(["m/26'/2'/2'/1'"])
+    expect(s.vta.writes[0].keys).not.toContain(GUESSED_KEY)
+    expect(keyScopeAllows(s.vta.current().keys, GUESSED_KEY)).toBe(false)
+  })
+
+  it("the first room's grant is signed with that same keyId", async () => {
+    const keyIds: string[] = []
+    const s = setup()
+    const sign = s.ports.vdcSign.task
+    s.ports.vdcSign.task = async (type, payload) => {
+      keyIds.push(payload.keyId as string)
+      return sign(type, payload)
+    }
+    expect(await s.add()).toEqual({ ok: true, offer: 'sent' })
+    expect(keyIds).toEqual([PERSONA_KEY])
+  })
+
+  it('a persona whose keyId cannot be read is unreachable: nothing written, no intent, nothing guessed', async () => {
+    const s = setup({
+      signingKeyIdOf: async () => {
+        throw new Error('persona store unreadable')
+      },
+    })
+    expect(await s.add()).toEqual({ ok: false, code: 'unreachable' })
+    expect(s.vta.writes).toHaveLength(0)
+    expect(s.intents.size).toBe(0)
+    expect(s.chat.offers).toHaveLength(0)
   })
 
   it('control: an entry read back with one more capability is notApplied', async () => {

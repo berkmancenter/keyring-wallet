@@ -4,8 +4,8 @@
  * canvas frame, and every other state listed as not reached with its reason. lib/agentConnectWalk.mjs is the plan.
  *
  * Needs:
- * - a test build with KEYRING_AGENT_CONNECT_BUILD=1 (test-builds.yml sets it; store builds refuse it), carrying the
- *   developer switch rows of #1126 (ToggleEnableAgentConnect);
+ * - a build of the app (every build carries the developer switch rows of #1126, ToggleEnableAgentConnect, off by
+ *   default);
  * - the lab stack up, with the phone linked to a lab VTA it administers (scripts/openvtc/local-vti-stack/up.sh):
  *   without it, the connect form ends at "not an administrator" and the walk says so at the first connect state.
  *

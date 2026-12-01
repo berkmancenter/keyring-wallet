@@ -14,8 +14,18 @@ import {
   mayBecomeActive,
   pairingIdOf,
   pairingIdOfRecord,
-  writeIfNotEnded,
+  recordConfirmed,
+  writeActive,
 } from '../pairingFacts'
+import { agentRecord } from '../testing/fixtures'
+import type { AgentConnection } from '../types'
+
+/** The confirmed write's gate with no record of the pairing anywhere: `ended`, or the record written. */
+const NO_RECORDS = { list: async (): Promise<AgentConnection[]> => [] }
+const writeIfNotEnded = async <T>(kept: PairingFacts | undefined, id: string | undefined, write: () => Promise<T>) => {
+  const decided = await recordConfirmed(kept, id, NO_RECORDS, 'did:key:z6MkTheNewKey', write)
+  return decided.outcome === 'written' ? { ended: false as const, written: decided.written } : { ended: true as const }
+}
 
 /** The confirmed write's gate alone: claimed (true) or ended (false), with nothing to write. */
 const mayRecordConnected = async (kept: PairingFacts | undefined, id: string | undefined) =>
@@ -276,6 +286,93 @@ describe("a step under the pairing's lock writes while the fact it read still st
     // The claim was made before the write, and stands: the next try finds it.
     expect(await f.kept.get(ID)).toBe('confirmed')
     expect(await mayRecordConnected(f.kept, ID)).toBe(true)
+  })
+})
+
+describe("the confirmed write reads the pairing's records inside its step", () => {
+  const K_NEW = 'did:key:z6MkTheNewKey'
+  const K_OLD = 'did:key:z6MkTheOldKey'
+  const ofPairing = (over: Partial<AgentConnection>) =>
+    agentRecord({ id: K_OLD, agentDid: K_OLD, pairingId: ID, pairingInFlight: undefined, ...over })
+  const with_ = (records: AgentConnection[]) => ({ list: async () => records })
+
+  it('a record the pairing was given up under, under another key, ends it even with no fact kept: nothing is written', async () => {
+    const f = facts()
+    const write = jest.fn(async () => 'written')
+    const decided = await recordConfirmed(f.kept, ID, with_([ofPairing({ state: 'notFinished' })]), K_NEW, write)
+    expect(decided).toEqual({ outcome: 'givenUp', id: K_OLD })
+    expect(write).not.toHaveBeenCalled()
+    expect(await f.kept.get(ID)).toBe('ended')
+  })
+
+  it.each(['pairing', 'active'] as const)(
+    'a record of the pairing that reads %s under another key is kept: nothing is written, nothing decided',
+    async (state) => {
+      const f = facts()
+      const write = jest.fn(async () => 'written')
+      const decided = await recordConfirmed(f.kept, ID, with_([ofPairing({ state })]), K_NEW, write)
+      expect(decided).toEqual({ outcome: 'kept', id: K_OLD })
+      expect(write).not.toHaveBeenCalled()
+      expect(await f.kept.get(ID)).toBeUndefined()
+    }
+  )
+
+  it('a record under another id that uses this key now is kept', async () => {
+    const f = facts()
+    const write = jest.fn(async () => 'written')
+    const other = agentRecord({ id: K_OLD, agentDid: K_NEW, pairingId: undefined, state: 'active' })
+    expect(await recordConfirmed(f.kept, ID, with_([other]), K_NEW, write)).toEqual({ outcome: 'kept', id: K_OLD })
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [
+      "the pairing's own waiting row",
+      () => ofPairing({ state: 'notFinished', pairingInFlight: { phase: 'awaitingEnrolment' } }),
+    ],
+    ["another pairing's leftover", () => ofPairing({ state: 'notFinished', pairingId: pairingIdOf(K_T, T0 + 1) })],
+    ['a leftover with no identity', () => ofPairing({ state: 'notFinished', pairingId: undefined })],
+    ["another pairing's connected agent", () => ofPairing({ state: 'active', pairingId: pairingIdOf(K_T, T0 + 1) })],
+  ])('CONTROL: %s does not stop the write, and the pairing is claimed', async (_what, make) => {
+    const f = facts()
+    const decided = await recordConfirmed(f.kept, ID, with_([make()]), K_NEW, async () => 'written')
+    expect(decided).toEqual({ outcome: 'written', written: 'written' })
+    expect(await f.kept.get(ID)).toBe('confirmed')
+  })
+})
+
+describe('the write of active asks the fact in its own step', () => {
+  it('ended: the write is not run', async () => {
+    const f = facts()
+    await endPairing(f.kept, ID, false)
+    const write = jest.fn(async () => 'active')
+    expect(await writeActive(f.kept, ID, write)).toBeUndefined()
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it.each(['connected', 'confirmed'] as const)('CONTROL: %s: the write runs', async (fact) => {
+    const f = facts()
+    await f.kept.decide(ID, () => fact)
+    expect(await writeActive(f.kept, ID, async () => 'active')).toBe('active')
+  })
+
+  it('giving up waits for a write of active under way, and then finds the record alive', async () => {
+    const f = facts()
+    await mayBecomeActive(f.kept, ID)
+    let open: () => void = () => undefined
+    const closed = new Promise<void>((resolve) => (open = resolve))
+    const record = { state: 'pairing' }
+    const writing = writeActive(f.kept, ID, async () => {
+      await closed
+      record.state = 'active'
+      return record.state
+    })
+    await new Promise((resolve) => setImmediate(resolve))
+    const givingUp = giveUp(f.kept, ID, async () => record.state === 'pairing' || record.state === 'active')
+    open()
+    expect(await writing).toBe('active')
+    expect(await givingUp).toBe('alive')
+    expect(await f.kept.get(ID)).toBe('connected')
   })
 })
 
