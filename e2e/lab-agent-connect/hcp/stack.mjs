@@ -7,6 +7,7 @@
  *   node hcp/stack.mjs up              tunnels, mediator (its CORS origin = its tunnel host), VTA with [hcp] whose
  *                                      Management Client is the lab admin, the seed; prints the stack's env (hcp.env)
  *   node hcp/stack.mjs env             print hcp.env
+ *   node hcp/stack.mjs seed            one more person-declared entry (HCP_SEED_TEXT; default the demo's seed)
  *   node hcp/stack.mjs grant <did>     an unrestricted admin entry for the phone's temporary key (acl/grant 0.3)
  *   node hcp/stack.mjs manage phone    the phone (the one unrestricted admin besides the lab admin, from acl/list 0.4)
  *                                      becomes the [hcp] Management Client; the VTA restarts. `manage <did>` names it.
@@ -14,7 +15,8 @@
  *
  * Environment: LAB_HCP_STATE (this stack's directory: the admin's seed, tunnel logs and pids, hcp.env),
  * COMPOSE_PROJECT_NAME, VTA_PORT, MEDIATOR_PORT, VTA_IMAGE, MEDIATOR_IMAGE (the `hcp` pins), DOCKER_HOST (optional).
- * The admin signs in with ref-25's client (tsp-reference/ref-25-agent-pairing, its packages installed). DEV ONLY.
+ * The admin signs in with ref-25's client (tsp-reference/ref-25-agent-pairing, its packages installed): REST for
+ * acl/grant and acl/list, DIDComm through the mediator for the seed. DEV ONLY.
  *
  * @module e2e/lab-agent-connect/hcp/stack
  */
@@ -29,6 +31,7 @@ import {
   hcpSeedEntry,
   manageScript,
   mediatorDidFromToml,
+  parseDemoEnv,
   pickPhoneAdmin,
   renderHcpEnv,
   tunnelHostFromLog,
@@ -104,6 +107,14 @@ async function waitFor(what, ms, probe) {
   }
 }
 const ok200 = async (url) => (await fetch(url, { signal: AbortSignal.timeout(10_000) })).ok;
+
+/** A package from ref-25's node_modules, by its `exports["."].import` entry (both are ES modules). */
+async function r25Import(name) {
+  const dir = join(r25, "node_modules", ...name.split("/"));
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const entry = pkg.exports?.["."]?.import ?? pkg.main ?? "index.js";
+  return import(pathToFileURL(join(dir, entry)).href);
+}
 
 async function adminSession() {
   const { identityFromSeed } = await import(pathToFileURL(join(r25, "identity.mjs")).href);
@@ -188,12 +199,35 @@ async function up() {
   process.stdout.write(readFileSync(files.env, "utf8"));
 }
 
-/** The demo's context, created as the Management Client (the lab admin until manage): person-declared, no grant. */
+/**
+ * The demo's context, created as the Management Client (the lab admin until manage): person-declared, no grant, no
+ * token. Over DIDComm through the stack's mediator, as Keyring sends it (the binding envelope whose body is the signed
+ * Trust Task): the VTA refuses this create over REST (403 with a session, 401 without).
+ */
 async function seed() {
-  const { session, call } = await adminSession();
+  const { identityFromSeed } = await import(pathToFileURL(join(r25, "identity.mjs")).href);
+  const { signTask } = await import(pathToFileURL(join(r25, "mediator.mjs")).href);
+  const { connectVtaViaMediator, TRUST_TASK_ENVELOPE_TYPE } = await r25Import("@openvtc/vti-didcomm-js");
+  const { default: WebSocket } = await r25Import("ws");
+  const identity = identityFromSeed(Uint8Array.from(Buffer.from(readFileSync(files.seed, "utf8").trim(), "hex")));
+  const env = parseDemoEnv(readFileSync(files.env, "utf8"));
   const text = process.env.HCP_SEED_TEXT || "Prefers a window seat";
-  const a = await call(session, "hcp/entries/create/0.1", hcpSeedEntry(text));
-  if (!a.ok) die(`seed: the VTA refused "${text}": ${a.status} ${a.code ?? ""} ${a.message ?? ""}`);
+  const client = await connectVtaViaMediator({
+    vtaDid: env.HCP_VTA_DID,
+    mediatorDid: env.HCP_MEDIATOR_DID,
+    clientDid: identity.did,
+    clientX25519Private: identity.xSecret,
+    clientX25519Public: identity.xPublic,
+    clientKid: identity.kid,
+    WebSocketImpl: WebSocket,
+  });
+  try {
+    const doc = signTask(identity, "https://trusttasks.org/spec/hcp/entries/create/0.1", env.HCP_VTA_DID, hcpSeedEntry(text));
+    const reply = await client.sendAndWait(TRUST_TASK_ENVELOPE_TYPE, doc, 30_000);
+    if (reply?.body?.payload?.entry?.content?.value !== text) die(`seed: the VTA did not create "${text}": ${JSON.stringify(reply?.body ?? reply).slice(0, 400)}`);
+  } finally {
+    client.close();
+  }
   say(`seeded "${text}" (person-declared)`);
 }
 
@@ -273,6 +307,9 @@ switch (sub) {
     if (!existsSync(files.env)) die(`no ${files.env}: stack.mjs up first`);
     process.stdout.write(readFileSync(files.env, "utf8"));
     break;
+  case "seed":
+    await seed();
+    break;
   case "grant":
     await grant(arg);
     break;
@@ -284,6 +321,6 @@ switch (sub) {
     down();
     break;
   default:
-    die(`usage: stack.mjs up | env | grant <did> | manage <phone|did> | down`);
+    die(`usage: stack.mjs up | env | seed | grant <did> | manage <phone|did> | down`);
 }
 process.exit(0);
