@@ -16,10 +16,12 @@ import Icon from 'react-native-vector-icons/MaterialIcons'
 import { pick, types } from 'react-native-document-picker'
 import RNFS from 'react-native-fs'
 
+import { TypedArrayEncoder } from '@credo-ts/core'
 import { useAgent } from '@bifold/react-hooks'
 import { TOKENS, useServices } from '../container-api'
 import { useTheme } from '../contexts/theme'
 import { testIdWithKey } from '../utils/testable'
+import { importWalletBackup } from '../utils/walletImport'
 import { createPickWatcher, IMPORT_PICKER_SLOW_MS } from './importPickerWatch'
 import { ThemedText } from '../components/texts/ThemedText'
 import Button from '../components/buttons/Button'
@@ -234,68 +236,70 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
     Keyboard.dismiss()
     setIsImporting(true)
 
+    // What an import's error is in the person's words; anything else is shown as it came.
+    const wordsFor = (error: unknown): string => {
+      const message = (error as Error)?.message || String(t('Settings.ImportWalletError'))
+      if (message.includes('wallet already exists') || message.includes('WalletDuplicateError'))
+        return String(t('Settings.ImportWalletErrorExists'))
+      if (message.includes('database path was not found') || message.includes('WalletNotFoundError'))
+        return String(t('Settings.ImportWalletErrorNotFound'))
+      if (message.includes('invalid key') || message.includes('WalletInvalidKeyError'))
+        return String(t('Settings.ImportWalletErrorBadPassword'))
+      if (message.includes('Permission denied') || message.includes('EACCES'))
+        return String(t('Settings.ImportWalletErrorNoAccess'))
+      if (message.includes('no such table')) return String(t('Settings.ImportWalletErrorIncomplete'))
+      return message
+    }
+    // Joined here rather than interpolated: the error text can be anything, and
+    // i18next escapes interpolated values by default.
+    const restartMsg = String(
+      t(Platform.OS === 'ios' ? 'Settings.WalletBackupRestartIos' : 'Settings.WalletBackupRestartAndroid')
+    )
+    const exitButton = [{ text: String(t('Settings.WalletBackupOK')), onPress: () => exitApp() }]
+
     try {
-      // Close the current store, delete it, then import from the backup file (credo 0.6 askar API)
-      if (agent.modules.askar.isStoreOpen) {
-        await agent.modules.askar.closeStore()
+      // The current store is set aside first and put back if the import fails (utils/walletImport.ts): a wrong backup
+      // password or a file that is not a backup leaves the wallet as it was.
+      const outcome = await importWalletBackup(
+        agent.modules.askar,
+        { path: selectedFile, password },
+        // The key the copy is encrypted under, for this import only: made here, kept nowhere.
+        () => TypedArrayEncoder.toBase64(agent.kms.randomBytes({ length: 32 }))
+      )
+      switch (outcome.result) {
+        case 'imported': {
+          const successMsg =
+            Platform.OS === 'ios'
+              ? String(t('Settings.ImportWalletImportedIos'))
+              : String(t('Settings.ImportWalletImportedAndroid'))
+          Alert.alert(String(t('Global.Success')), successMsg, exitButton)
+          break
+        }
+        case 'notStarted':
+          // Nothing was touched and the wallet is still open: no restart.
+          agent.config.logger.warn(`ImportWallet: not started: ${(outcome.error as Error)?.name}`)
+          Alert.alert(String(t('Error.Problem')), wordsFor(outcome.error))
+          break
+        case 'failedAndPutBack':
+          agent.config.logger.warn(`ImportWallet: failed, the wallet is as it was: ${(outcome.error as Error)?.name}`)
+          Alert.alert(String(t('Error.Problem')), `${wordsFor(outcome.error)}\n\n${restartMsg}`, exitButton)
+          break
+        case 'failedAndNotPutBack':
+          // Both are said: the import's own error, and that the wallet could not be put back.
+          agent.config.logger.error(
+            `ImportWallet: failed, and the wallet was not put back: ${(outcome.putBackError as Error)?.name}`
+          )
+          Alert.alert(
+            String(t('Error.Problem')),
+            `${wordsFor(outcome.error)}\n\n${wordsFor(outcome.putBackError)}\n\n${restartMsg}`,
+            exitButton
+          )
+          break
       }
-
-      try {
-        await agent.modules.askar.deleteStore()
-      } catch (deleteError) {
-        // Store may not exist yet; import can proceed
-        agent.config.logger.warn(`ImportWallet: deleteStore failed: ${(deleteError as Error).message}`)
-      }
-
-      await agent.modules.askar.importStore({
-        importFromStore: {
-          id: `import-${Date.now()}`,
-          key: password,
-          database: { type: 'sqlite', config: { path: selectedFile } },
-        },
-      })
-
-      const successMsg =
-        Platform.OS === 'ios'
-          ? String(t('Settings.ImportWalletImportedIos'))
-          : String(t('Settings.ImportWalletImportedAndroid'))
-
-      Alert.alert(String(t('Global.Success')), successMsg, [
-        {
-          text: String(t('Settings.WalletBackupOK')),
-          onPress: () => exitApp(),
-        },
-      ])
     } catch (error: any) {
       // eslint-disable-next-line no-console
       console.error('Import wallet error:', error)
-
-      let errorMessage = error?.message || String(t('Settings.ImportWalletError'))
-
-      if (errorMessage.includes('wallet already exists') || errorMessage.includes('WalletDuplicateError')) {
-        errorMessage = String(t('Settings.ImportWalletErrorExists'))
-      } else if (errorMessage.includes('database path was not found') || errorMessage.includes('WalletNotFoundError')) {
-        errorMessage = String(t('Settings.ImportWalletErrorNotFound'))
-      } else if (errorMessage.includes('invalid key') || errorMessage.includes('WalletInvalidKeyError')) {
-        errorMessage = String(t('Settings.ImportWalletErrorBadPassword'))
-      } else if (errorMessage.includes('Permission denied') || errorMessage.includes('EACCES')) {
-        errorMessage = String(t('Settings.ImportWalletErrorNoAccess'))
-      } else if (errorMessage.includes('no such table')) {
-        errorMessage = String(t('Settings.ImportWalletErrorIncomplete'))
-      }
-
-      // Joined here rather than interpolated: the error text can be anything, and
-      // i18next escapes interpolated values by default.
-      const restartMsg = `${errorMessage}\n\n${String(
-        t(Platform.OS === 'ios' ? 'Settings.WalletBackupRestartIos' : 'Settings.WalletBackupRestartAndroid')
-      )}`
-
-      Alert.alert(String(t('Error.Problem')), restartMsg, [
-        {
-          text: String(t('Settings.WalletBackupOK')),
-          onPress: () => exitApp(),
-        },
-      ])
+      Alert.alert(String(t('Error.Problem')), `${wordsFor(error)}\n\n${restartMsg}`, exitButton)
     } finally {
       setIsImporting(false)
     }

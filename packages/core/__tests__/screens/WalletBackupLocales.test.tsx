@@ -166,10 +166,12 @@ beforeEach(() => {
   jest.spyOn(console, 'error').mockImplementation(() => null)
   mockAgent = {
     isInitialized: true,
-    config: { logger: { warn: jest.fn() } },
+    config: { logger: { warn: jest.fn(), error: jest.fn() } },
+    // An import sets the open store aside first, under a key made for it.
+    kms: { randomBytes: ({ length }: { length: number }) => new Uint8Array(length) },
     modules: {
       askar: {
-        isStoreOpen: false,
+        isStoreOpen: true,
         closeStore: jest.fn(async () => undefined),
         deleteStore: jest.fn(async () => undefined),
         importStore: jest.fn(async () => undefined),
@@ -225,7 +227,8 @@ describe.each(['en', 'fr', 'pt-BR'])('the backup screens in %s', (lng) => {
   })
 
   test('a wrong password is explained, then the restart, in this language', async () => {
-    mockAgent.modules.askar.importStore.mockRejectedValue(new Error('WalletInvalidKeyError: invalid key'))
+    // The backup's import fails; putting the wallet back, the same call, then works.
+    mockAgent.modules.askar.importStore.mockRejectedValueOnce(new Error('WalletInvalidKeyError: invalid key'))
     await upToConfirm()
     await pressImportInConfirm()
     const [title, message] = lastAlert()
@@ -234,10 +237,33 @@ describe.each(['en', 'fr', 'pt-BR'])('the backup screens in %s', (lng) => {
   })
 
   test('an error text with quotes and slashes reaches the alert as it was, not escaped', async () => {
-    mockAgent.modules.askar.importStore.mockRejectedValue(new Error(`can't open "/a/b" <x> & y`))
+    mockAgent.modules.askar.importStore.mockRejectedValueOnce(new Error(`can't open "/a/b" <x> & y`))
     await upToConfirm()
     await pressImportInConfirm()
     expect(lastAlert()[1]).toBe(`can't open "/a/b" <x> & y\n\n${s('WalletBackupRestartIos')}`)
+  })
+
+  test('the import fails and the wallet cannot be put back: both are said, then the restart', async () => {
+    mockAgent.modules.askar.importStore
+      .mockRejectedValueOnce(new Error('WalletInvalidKeyError: invalid key'))
+      .mockRejectedValueOnce(new Error('disk I/O error'))
+    await upToConfirm()
+    await pressImportInConfirm()
+    const [title, message] = lastAlert()
+    expect(title).toBe(tr('Error.Problem'))
+    expect(message).toBe(`${s('ImportWalletErrorBadPassword')}\n\ndisk I/O error\n\n${s('WalletBackupRestartIos')}`)
+  })
+
+  test('the open wallet cannot be set aside: the import does not start, and no restart is asked', async () => {
+    mockAgent.modules.askar.exportStore.mockRejectedValueOnce(new Error('no space left on device'))
+    await upToConfirm()
+    await pressImportInConfirm()
+    const [title, message, buttons] = lastAlert()
+    expect([title, message]).toEqual([tr('Error.Problem'), 'no space left on device'])
+    expect(buttons).toBeUndefined()
+    expect(mockAgent.modules.askar.closeStore).not.toHaveBeenCalled()
+    expect(mockAgent.modules.askar.deleteStore).not.toHaveBeenCalled()
+    expect(mockAgent.modules.askar.importStore).not.toHaveBeenCalled()
   })
 
   test('with no agent, Import says so in this language', async () => {
