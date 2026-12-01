@@ -7,6 +7,7 @@ import {
   AGENT_DEVICE_TASK,
   clearThisDeviceWake,
   defaultDeviceName,
+  devicesOfTheOwner,
   listAgentDevices,
   listRegisteredDevices,
   liveSiblings,
@@ -302,6 +303,77 @@ describe('another phone acting as the same agent', () => {
       }),
     })
     expect(liveSiblings(await listAgentDevices(port), NOW)).toEqual([])
+  })
+})
+
+// An AI agent the owner connected registers a device too (`consumerKind` `{ kind: service, serviceKind: aiAgent }`,
+// as a VTA 0.87.2 lists it). It is not the owner on another device.
+describe('an AI agent among the devices', () => {
+  const AGENT = 'did:key:z6MkgUyyimaxxgBhLCEhYoGfdV1fUccpVeTWv6PuXQbgfMU8'
+  const recent = new Date(NOW.getTime() - 60_000).toISOString()
+  /** A binding as a VTA 0.87.2 returns one for an AI agent (the recorded shape), seen a minute ago. */
+  const agentBinding = (consumerKind: unknown) => ({
+    deviceId: 'dev-33788368',
+    consumerDid: AGENT,
+    displayName: 'Notes helper',
+    lastSeenAt: recent,
+    registeredAt: recent,
+    ...(consumerKind === undefined ? {} : { consumerKind }),
+  })
+  const registered = async (consumerKind: unknown) => {
+    const { port } = fakeAgent({ [AGENT_DEVICE_TASK.list]: () => ({ devices: [agentBinding(consumerKind)] }) })
+    return listRegisteredDevices(port)
+  }
+
+  it('is read as one from its binding, and only from the exact service kind', async () => {
+    expect((await registered({ kind: 'service', serviceKind: 'aiAgent' }))[0].aiAgent).toBe(true)
+    for (const other of [
+      undefined,
+      null,
+      'aiAgent',
+      { kind: 'service' },
+      { kind: 'service', serviceKind: 'mediator' },
+      { kind: 'service', serviceKind: 'AIAgent' },
+      { kind: 'companion', formFactor: 'mobile' },
+      { kind: 'aiAgent' },
+      { serviceKind: 'aiAgent' },
+    ]) {
+      expect((await registered(other))[0].aiAgent).toBeUndefined()
+    }
+  })
+
+  it('seen just now, it is not "also open as you"; CONTROL: the same device with no kind, or a phone, is', async () => {
+    expect(liveSiblings(await registered({ kind: 'service', serviceKind: 'aiAgent' }), NOW)).toEqual([])
+    expect(liveSiblings(await registered(undefined), NOW).map((d) => d.did)).toEqual([AGENT])
+    expect(liveSiblings(await registered({ kind: 'companion', formFactor: 'mobile' }), NOW).map((d) => d.did)).toEqual([
+      AGENT,
+    ])
+  })
+
+  describe('My devices leaves out only an AI agent this phone already lists under AI agents', () => {
+    const none = { deviceIds: new Set<string>(), dids: new Set<string>() }
+    const row = async (consumerKind: unknown) => (await registered(consumerKind))[0]
+
+    it('listed by its device, or by its key: left out', async () => {
+      const agent = await row({ kind: 'service', serviceKind: 'aiAgent' })
+      expect(devicesOfTheOwner([agent], { ...none, deviceIds: new Set(['dev-33788368']) })).toEqual([])
+      expect(devicesOfTheOwner([agent], { ...none, dids: new Set([AGENT]) })).toEqual([])
+    })
+
+    it('CONTROL: an AI agent this phone does not list stays, so it is seen somewhere and can be removed', async () => {
+      const agent = await row({ kind: 'service', serviceKind: 'aiAgent' })
+      expect(devicesOfTheOwner([agent], none)).toEqual([agent])
+      expect(
+        devicesOfTheOwner([agent], { deviceIds: new Set(['dev-other']), dids: new Set(['did:key:zOther']) })
+      ).toEqual([agent])
+    })
+
+    it('CONTROL: a device that is not read as an AI agent stays, even when a listed agent shares its key or device', async () => {
+      const listed = { deviceIds: new Set(['dev-33788368']), dids: new Set([AGENT]) }
+      const noKind = await row(undefined)
+      const phone = await row({ kind: 'companion', formFactor: 'mobile' })
+      expect(devicesOfTheOwner([noKind, phone], listed)).toEqual([noKind, phone])
+    })
   })
 })
 
