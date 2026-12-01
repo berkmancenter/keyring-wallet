@@ -12,8 +12,6 @@ import type { Agent } from '@credo-ts/core'
 
 import { memoryGenericRecords } from '../../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
 import {
-  discoveryLists,
-  HCP_DISCOVERY_04,
   HCP_PERSIST_TASK,
   hcpKeepConnectedEligible,
   HcpKeepConnectedIntentStore,
@@ -42,10 +40,13 @@ const record = (change: Partial<HcpConnection> = {}): HcpConnection => ({
   ...change,
 })
 
-const LISTED = { supportedTypes: ['https://trusttasks.org/spec/hcp/entries/query/0.1', { type: HCP_PERSIST_TASK }] }
-const NOT_LISTED = { supportedTypes: ['https://trusttasks.org/spec/hcp/entries/query/0.1'] }
+const QUERY = 'https://trusttasks.org/spec/hcp/entries/query/0.1'
+const LISTED = [QUERY, HCP_PERSIST_TASK]
+const NOT_LISTED = [QUERY]
 
-async function setup(opts: { discovery?: () => unknown; persist?: HcpPersistWire; records?: HcpConnection[] } = {}) {
+async function setup(
+  opts: { discovery?: () => string[] | undefined; persist?: HcpPersistWire; records?: HcpConnection[] } = {}
+) {
   const agent = { genericRecords: memoryGenericRecords() } as unknown as Agent
   const store = new HcpConnectionStore(agent)
   const intents = new HcpKeepConnectedIntentStore(agent)
@@ -54,9 +55,9 @@ async function setup(opts: { discovery?: () => unknown; persist?: HcpPersistWire
   const port = {
     task: jest.fn(async (type: string) => {
       sent.push(type)
-      if (type === HCP_DISCOVERY_04) return (opts.discovery ?? (() => LISTED))()
       throw new Error(`unexpected task ${type}`)
     }),
+    supportedTypes: jest.fn(async () => (opts.discovery ?? (() => LISTED))()),
   }
   const wire: string[] = []
   const persist: HcpPersistWire =
@@ -73,20 +74,39 @@ async function setup(opts: { discovery?: () => unknown; persist?: HcpPersistWire
 const yes = async () => true
 
 describe('discovery', () => {
-  it('reads both entry forms and nothing else', () => {
-    expect(discoveryLists(LISTED, HCP_PERSIST_TASK)).toBe(true)
-    expect(discoveryLists({ supportedTypes: [HCP_PERSIST_TASK] }, HCP_PERSIST_TASK)).toBe(true)
-    expect(discoveryLists(NOT_LISTED, HCP_PERSIST_TASK)).toBe(false)
-    expect(discoveryLists({}, HCP_PERSIST_TASK)).toBe(false)
-    expect(discoveryLists(undefined, HCP_PERSIST_TASK)).toBe(false)
-  })
-
-  it('is asked once per port with discovery 0.4 and an empty query, and a conclusive answer is cached', async () => {
+  it('is asked once per port through the VTA client, and a listing is cached', async () => {
     const t = await setup()
     await expect(Promise.all([t.kc.supported(), t.kc.supported()])).resolves.toEqual([true, true])
     await t.kc.supported()
-    expect(t.port.task).toHaveBeenCalledTimes(1)
-    expect(t.port.task).toHaveBeenCalledWith(HCP_DISCOVERY_04, {})
+    expect(t.port.supportedTypes).toHaveBeenCalledTimes(1)
+    expect(t.port.task).not.toHaveBeenCalled()
+  })
+
+  it('a listing that does not name the act is cached as false', async () => {
+    const t = await setup({ discovery: () => NOT_LISTED })
+    await expect(t.kc.supported()).resolves.toBe(false)
+    await expect(t.kc.supported()).resolves.toBe(false)
+    expect(t.port.supportedTypes).toHaveBeenCalledTimes(1)
+  })
+
+  it('nothing listed is inconclusive: false, and asked again', async () => {
+    const answer: { types?: string[] } = {}
+    const t = await setup({ discovery: () => answer.types })
+    await expect(t.kc.supported()).resolves.toBe(false)
+    answer.types = LISTED
+    await expect(t.kc.supported()).resolves.toBe(true)
+    expect(t.port.supportedTypes).toHaveBeenCalledTimes(2)
+  })
+
+  it('a port that cannot ask: never supported', async () => {
+    const agent = { genericRecords: memoryGenericRecords() } as unknown as Agent
+    const kc = hcpKeepConnectedPort({
+      port: { task: jest.fn() },
+      store: new HcpConnectionStore(agent),
+      intents: new HcpKeepConnectedIntentStore(agent),
+      clock: () => new Date(NOW),
+    })
+    await expect(kc.supported()).resolves.toBe(false)
   })
 
   it('a failed ask is false and not cached', async () => {
@@ -100,7 +120,7 @@ describe('discovery', () => {
     await expect(t.kc.supported()).resolves.toBe(false)
     fail = false
     await expect(t.kc.supported()).resolves.toBe(true)
-    expect(t.port.task).toHaveBeenCalledTimes(2)
+    expect(t.port.supportedTypes).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -122,7 +142,7 @@ describe('T9: H1 absent', () => {
     const t = await setup({ persist: hcpPersistWireStub })
     await expect(hcpPersistWireStub(t.port, GRANT)).resolves.toEqual({ ok: false, refused: 'pendingVtiH1' })
     await expect(t.kc.keepConnected(ID, yes)).resolves.toEqual({ ok: false, code: 'notApplied' })
-    expect(t.sent).toEqual([HCP_DISCOVERY_04])
+    expect(t.sent).toEqual([])
     expect((await t.store.get(ID))?.persistence).toBe('temporary')
     expect(await t.intents.list()).toEqual([])
   })

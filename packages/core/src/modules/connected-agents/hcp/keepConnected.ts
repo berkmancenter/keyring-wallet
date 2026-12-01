@@ -4,10 +4,12 @@
  * person's Management Client, offered only once the VTA shows it serves H1's persistence act.
  *
  * The screens get one port, {@link HcpKeepConnectedPort}, with two functions:
- * - `supported()`: does this VTA serve the act. Read from the VTA's `trust-task-discovery/0.4` listing (VTI hcp.md
- *   decision 26: the `hcp/*` tasks are advertised there), asked once and cached for the port's life, which is one
- *   session (`hcpPorts` builds one port per `ConnectedAgentsRoot`). A conclusive answer is cached; a failed ask is not,
- *   so the next call asks again. Absent, pending or failed: no button.
+ * - `supported()`: does this VTA serve the act. Read from the VTA's discovery listing (VTI hcp.md decision 26: the
+ *   `hcp/*` tasks are advertised through `trust-task-discovery`), asked once and cached for the port's life, which is
+ *   one session (`hcpPorts` builds one port per `ConnectedAgentsRoot`). The ask is `VtaClient.supportedTypes`, which
+ *   steps down its own discovery ladder (0.3, then 0.1): 0.4's listing is the same `supportedTypes` plus an expiry
+ *   horizon not read here, and moving that ladder to 0.4 is `VtaClient`'s change, not this module's. A listing is
+ *   cached; a failed or empty ask is not, so the next call asks again. Absent, pending or failed: no button.
  * - `keepConnected(id, confirm)`: the act. The owner check (`confirm`) is asked first; anything but `true` sends
  *   nothing. Failures reuse the base path's codes (`../keepConnected.ts`, `KeepConnectedResult`).
  *
@@ -35,10 +37,7 @@ import { deleteKeyed, listKeyed, putKeyed } from '../../trust-tasks/module/keyed
 import type { KeepConnectedResult } from '../keepConnected'
 import type { HcpConnectionStore } from './store'
 import type { HcpConnection } from './types'
-import { callHcp, onHcpFailure, type HcpCallOutcome, type HcpVtaPort } from './vtaPort'
-
-// version-pinned: discovery 0.4 is the listing VTI advertises the hcp/* tasks through (hcp.md decision 26)
-export const HCP_DISCOVERY_04 = 'https://trusttasks.org/spec/trust-task-discovery/0.4'
+import { onHcpFailure, type HcpCallOutcome, type HcpVtaPort } from './vtaPort'
 
 /**
  * TODO(VTI H1): H1's persistence act. Not in the hcp suite at 4e2dd42fa and not served by VTI main (`280ad920c`), so
@@ -167,18 +166,9 @@ function madePersistent(c: HcpConnection, electedAt: string): HcpConnection {
   return { ...c, persistence: HCP_PERSISTENT, persistentElectedAt: electedAt }
 }
 
-/** Whether a discovery 0.4 answer lists `type`. Entries are a bare URI or `{type}` (discovery 0.1 onward). */
-export function discoveryLists(answer: unknown, type: string): boolean {
-  const types = (answer as { supportedTypes?: unknown } | undefined)?.supportedTypes
-  if (!Array.isArray(types)) return false
-  return types.some((t) =>
-    typeof t === 'string' ? t === type : typeof t === 'object' && t !== null && (t as { type?: unknown }).type === type
-  )
-}
-
 /**
- * One port over `deps`. The discovery answer is cached for the port's life once conclusive: listed, or a listing that
- * does not name the act. An ask that fails (refused, unreachable, HCP off) is not cached.
+ * One port over `deps`. The discovery answer is cached for the port's life once conclusive: a listing, naming the act
+ * or not. An ask that fails or lists nothing (refused, unreachable, HCP off, a port that cannot ask) is not cached.
  */
 export function hcpKeepConnectedPort(deps: HcpKeepConnectedDeps): HcpKeepConnectedService {
   let known: boolean | undefined
@@ -187,12 +177,14 @@ export function hcpKeepConnectedPort(deps: HcpKeepConnectedDeps): HcpKeepConnect
   const supported = (): Promise<boolean> => {
     if (known !== undefined) return Promise.resolve(known)
     if (!asking) {
-      asking = callHcp<unknown>(deps.port, HCP_DISCOVERY_04, {})
-        .then((outcome) => {
-          if (!outcome.ok) return false
-          known = discoveryLists(outcome.value, HCP_PERSIST_TASK)
+      const ask = deps.port.supportedTypes ? deps.port.supportedTypes() : Promise.resolve(undefined)
+      asking = ask
+        .then((types) => {
+          if (!types || types.length === 0) return false
+          known = types.includes(HCP_PERSIST_TASK)
           return known
         })
+        .catch(() => false)
         .finally(() => {
           asking = undefined
         })
