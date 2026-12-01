@@ -4212,7 +4212,7 @@
     "ActingAs": "Agir en tant que",
     "MemoriesTitle": "Vos mémoires",
     "MemoriesEntryHelper": "Toutes les mémoires de votre VTA, pour tous les agents.",
-    "Delete": "Supprimer",
+    "Delete": "Supprimer la mémoire",
     "DeleteMemoryTitle": "Supprimer « {{memory}} » ?",
     "DeleteMemoryBody_one": "Cela détruit {{count}} élément qu'elle contient et retire la mémoire de {{agents}}. C'est irréversible.",
     "DeleteMemoryBody_other": "Cela détruit les {{count}} éléments qu'elle contient et retire la mémoire de {{agents}}. C'est irréversible.",

@@ -17,6 +17,10 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   DeleteMemoryHeld: 'backlog (step 7.16): a delete held by an approval rule, never "Try again"',
   DeleteMemoryRecordsLeft_one: 'backlog (step 7.16): records not updated after a delete',
   DeleteMemoryRecordsLeft_other: 'backlog (step 7.16): as above',
+  // Run 1 F12 (Alberto, approved 12-01); §6 quotes them in the plan and canvas change that follows.
+  Delete: 'run 1 F12 (approved 12-01): "Delete memory", so a memory\'s delete is not read as the agent\'s Revoke',
+  DeleteMemoryBody_one: 'run 1 F12 (approved 12-01): en "the items in it", since "it remembers" read as the agent',
+  DeleteMemoryBody_other: 'run 1 F12 (approved 12-01): as above',
   UnnamedAgent: 'backlog (step 7.16): an agent with no name in the delete body',
   NumberDigitFilled: 'accessibility: §6 says each digit is announced as it is typed, not in which words',
   AddRoomRefused: 'backlog 3 ruling 2 (step 7.13): the VTA refused the room add; §6 and §3.10 give no words',
