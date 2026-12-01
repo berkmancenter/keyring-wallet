@@ -2,18 +2,28 @@ import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { StyleSheet, TextInput, TouchableOpacity, View } from 'react-native'
 
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
+
 import Button, { ButtonType } from '../../../components/buttons/Button'
+import SVGOverlay, { MaskType } from '../../../components/misc/SVGOverlay'
 import { ThemedText } from '../../../components/texts/ThemedText'
+import { useTheme } from '../../../contexts/theme'
 import { testIdWithKey } from '../../../utils/testable'
 import { AGENT_COLORS } from '../components/agentStyle'
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#0C1118' },
-  camera: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 22, paddingHorizontal: 16 },
-  title: { fontFamily: 'SourceSans3-Bold', fontSize: 21, color: '#FFFFFF', textAlign: 'center' },
-  frame: { width: 232, height: 232 },
-  link: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
+  // The standard scanner's frame (components/misc/QRScanner.tsx): the camera fills the screen behind the viewfinder
+  // mask, with one line at the top and the way out at the bottom.
+  screen: { flex: 1 },
+  frame: { flex: 1, justifyContent: 'space-between' },
+  message: { marginHorizontal: 40, flexDirection: 'row', alignItems: 'center', alignSelf: 'center', paddingTop: 30 },
+  icon: { color: '#FFFFFF', padding: 4 },
+  title: { color: '#FFFFFF', marginHorizontal: 10, textAlign: 'center' },
+  link: { minHeight: 44, justifyContent: 'center', alignSelf: 'center', paddingHorizontal: 8, marginBottom: 60 },
   linkText: { fontFamily: 'SourceSans3-Bold', fontSize: 17, color: '#FFFFFF', textDecorationLine: 'underline' },
+  // Pasting: the title stays at the top, as before; the field below it.
+  pasteTitle: { flex: 1, justifyContent: 'center', paddingHorizontal: 16 },
+  pasteTitleText: { fontFamily: 'SourceSans3-Bold', fontSize: 21, color: '#FFFFFF', textAlign: 'center' },
   paste: { padding: 16, gap: 12, backgroundColor: '#F4F4F5' },
   label: { fontFamily: 'SourceSans3-Bold', fontSize: 17, color: AGENT_COLORS.text },
   input: {
@@ -42,33 +52,29 @@ export interface ConnectScanViewProps {
 /**
  * "Scan the code in your terminal" (§6 "Scan step"; canvas frame 2), with "Paste the link instead", the path that
  * needs no camera (§6, Accessibility). A pasted link goes where a scanned one goes.
+ *
+ * Drawn in Keyring's standard scanner frame (components/misc/QRScanner.tsx): the camera fills the screen, behind the
+ * same viewfinder mask, with the title as its one line at the top (with the scan icon) and "Paste the link instead"
+ * at the bottom. Only the words are this flow's own.
  */
 const ConnectScanView: React.FC<ConnectScanViewProps> = ({ camera, onLink }) => {
   const { t } = useTranslation()
+  const { ColorPalette } = useTheme()
   const [pasting, setPasting] = useState(false)
   const [link, setLink] = useState('')
   const pasted = link.trim()
 
-  return (
-    <View style={styles.screen} testID={testIdWithKey('ConnectScan')}>
-      <View style={styles.camera}>
-        <ThemedText style={styles.title} accessibilityRole="header">
-          {t('ConnectedAgents.ScanTitle')}
-        </ThemedText>
-        {pasting ? null : <View style={styles.frame}>{camera}</View>}
-        {pasting ? null : (
-          <TouchableOpacity
-            style={styles.link}
-            onPress={() => setPasting(true)}
-            testID={testIdWithKey('ConnectScanPaste')}
-            accessibilityRole="button"
-            accessibilityLabel={t('ConnectedAgents.PasteLinkInstead')}
-          >
-            <ThemedText style={styles.linkText}>{t('ConnectedAgents.PasteLinkInstead')}</ThemedText>
-          </TouchableOpacity>
-        )}
-      </View>
-      {pasting ? (
+  if (pasting)
+    return (
+      <View
+        style={[styles.screen, { backgroundColor: ColorPalette.brand.secondaryBackground }]}
+        testID={testIdWithKey('ConnectScan')}
+      >
+        <View style={styles.pasteTitle}>
+          <ThemedText style={styles.pasteTitleText} accessibilityRole="header">
+            {t('ConnectedAgents.ScanTitle')}
+          </ThemedText>
+        </View>
         <View style={styles.paste}>
           <ThemedText style={styles.label}>{t('ConnectedAgents.PasteLinkInstead')}</ThemedText>
           <TextInput
@@ -90,7 +96,35 @@ const ConnectScanView: React.FC<ConnectScanViewProps> = ({ camera, onLink }) => 
             accessibilityLabel={t('Global.Continue')}
           />
         </View>
-      ) : null}
+      </View>
+    )
+
+  return (
+    <View
+      style={[styles.screen, { backgroundColor: ColorPalette.brand.secondaryBackground }]}
+      testID={testIdWithKey('ConnectScan')}
+    >
+      {camera}
+      <View style={StyleSheet.absoluteFill} pointerEvents="none" testID={testIdWithKey('ConnectScanOverlay')}>
+        <SVGOverlay maskType={MaskType.QR_CODE} strokeColor={ColorPalette.grayscale.white} />
+      </View>
+      <View style={styles.frame}>
+        <View style={styles.message}>
+          <Icon name="qrcode-scan" size={40} style={styles.icon} />
+          <ThemedText variant="title" style={styles.title} accessibilityRole="header">
+            {t('ConnectedAgents.ScanTitle')}
+          </ThemedText>
+        </View>
+        <TouchableOpacity
+          style={styles.link}
+          onPress={() => setPasting(true)}
+          testID={testIdWithKey('ConnectScanPaste')}
+          accessibilityRole="button"
+          accessibilityLabel={t('ConnectedAgents.PasteLinkInstead')}
+        >
+          <ThemedText style={styles.linkText}>{t('ConnectedAgents.PasteLinkInstead')}</ThemedText>
+        </TouchableOpacity>
+      </View>
     </View>
   )
 }

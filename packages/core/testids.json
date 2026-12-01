@@ -646,6 +646,7 @@
     "ConnectScan": ["src/modules/connected-agents/screens/ConnectScanView.tsx"],
     "ConnectScanLink": ["src/modules/connected-agents/screens/ConnectScanView.tsx"],
     "ConnectScanLinkContinue": ["src/modules/connected-agents/screens/ConnectScanView.tsx"],
+    "ConnectScanOverlay": ["src/modules/connected-agents/screens/ConnectScanView.tsx"],
     "ConnectScanPaste": ["src/modules/connected-agents/screens/ConnectScanView.tsx"],
     "ConnectSeeDetails": ["src/modules/connected-agents/screens/ConnectedView.tsx"],
     "ConnectionInviterCapabilitySwitchElement": ["src/screens/Developer.tsx"],

@@ -16,6 +16,7 @@ import { MATCH_NUMBER_DIGITS } from '../pairing'
 import ConnectAgentForm, { ConnectGuard } from '../screens/ConnectAgentForm'
 import ConnectFailureView from '../screens/ConnectFailureView'
 import ConnectNumberView from '../screens/ConnectNumberView'
+import SVGOverlay, { MaskType } from '../../../components/misc/SVGOverlay'
 import ConnectScanView from '../screens/ConnectScanView'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
@@ -127,6 +128,31 @@ describe('ConnectScanView', () => {
     const tree = show(<ConnectScanView camera={<Text>camera here</Text>} onLink={jest.fn()} />)
     expect(tree.getByText('ConnectedAgents.ScanTitle')).toBeTruthy()
     expect(tree.getByText('camera here')).toBeTruthy()
+  })
+
+  it("is drawn in Keyring's standard scanner frame: the camera fills the screen behind the viewfinder mask", () => {
+    const tree = show(<ConnectScanView camera={<Text testID="the-camera">camera here</Text>} onLink={jest.fn()} />)
+    // The camera is the screen's own first child, as in components/misc/QRScanner.tsx: not inside a smaller box.
+    type Node = { props?: { testID?: string }; children?: (Node | string)[] | null }
+    const find = (node: Node | string | null, testID: string): Node | undefined => {
+      if (!node || typeof node === 'string') return undefined
+      if (node.props?.testID === testID) return node
+      for (const child of node.children ?? []) {
+        const found = find(child, testID)
+        if (found) return found
+      }
+      return undefined
+    }
+    const screen = find(tree.toJSON() as Node, id('ConnectScan'))
+    expect((screen?.children?.[0] as Node)?.props?.testID).toBe('the-camera')
+    // The same viewfinder mask, the standard scanner's: a QR code mask in white, laid over the whole screen.
+    const overlay = tree.getByTestId(id('ConnectScanOverlay'))
+    expect(overlay.props.pointerEvents).toBe('none')
+    expect(tree.UNSAFE_getByType(SVGOverlay).props).toMatchObject({ maskType: MaskType.QR_CODE })
+    // CONTROL: pasting draws no camera and no mask.
+    fireEvent.press(tree.getByTestId(id('ConnectScanPaste')))
+    expect(tree.queryByTestId('the-camera')).toBeNull()
+    expect(tree.queryByTestId(id('ConnectScanOverlay'))).toBeNull()
   })
 
   it('takes a pasted link instead, sent where a scanned one goes', () => {
