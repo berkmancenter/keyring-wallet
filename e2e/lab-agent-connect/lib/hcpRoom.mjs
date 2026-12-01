@@ -53,6 +53,13 @@ export function didKeyOfCreatedKey(payload) {
   return did;
 }
 
+/** The VTA's keyId of a key from keys/create/0.1's answer (`{ key: { keyId } }`), or throws. */
+export function keyIdOfCreatedKey(payload) {
+  const id = payload?.key?.keyId;
+  if (typeof id !== "string" || !id.trim()) throw new Error(`keys/create gave no keyId: ${JSON.stringify(payload?.key ?? payload).slice(0, 200)}`);
+  return id;
+}
+
 /** The VTA entry the VTC's own DID needs to open community rooms (VtaLink signs as the VTC's did:webvh). */
 export function vtcRoomsEntry(vtcDid, context = "vtc") {
   if (!/^did:webvh:\S+$/.test(String(vtcDid ?? ""))) throw new Error(`the VTC's DID is not a did:webvh: ${vtcDid}`);
@@ -172,8 +179,8 @@ export function externalVtaStatus({ baseUrl, vtaDid, adminDid, adminSeedFile, co
 }
 
 /** `<lab dir>/p1-room.json` in the shape p1-exit's readRoomFile reads (every member a non-empty string). */
-export function p1RoomFile({ roomId, hostDid, hostUrl, ownerPersonaDid, memberPersonaDid, memberSeedFile, personaContext = ROOM_CONTEXTS.owner }) {
-  const room = { roomId, hostDid, hostUrl, tier: "open", personaContext, ownerPersonaDid, memberPersonaDid, memberSeedFile };
+export function p1RoomFile({ roomId, hostDid, hostUrl, ownerPersonaDid, ownerPersonaKeyId, memberPersonaDid, memberSeedFile, personaContext = ROOM_CONTEXTS.owner }) {
+  const room = { roomId, hostDid, hostUrl, tier: "open", personaContext, ownerPersonaDid, ownerPersonaKeyId, memberPersonaDid, memberSeedFile };
   const missing = Object.entries(room).filter(([, v]) => typeof v !== "string" || !v).map(([k]) => k);
   if (missing.length) throw new Error(`p1-room.json would give no ${missing.join(", ")}`);
   if (ownerPersonaDid === memberPersonaDid) throw new Error("the owner's and the second member's personas are one DID");

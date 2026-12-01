@@ -14,6 +14,7 @@ import {
   attestPayload,
   didKeyOfCreatedKey,
   externalVtaStatus,
+  keyIdOfCreatedKey,
   memberClientEntry,
   membersAddPayload,
   offeredCredentials,
@@ -57,6 +58,12 @@ test("didKeyOfCreatedKey: did:key from a z6Mk publicKey only", () => {
   assert.equal(didKeyOfCreatedKey({ key: { publicKey: OWNER.slice(8) } }), OWNER);
   assert.throws(() => didKeyOfCreatedKey({ key: { publicKey: "zQ3sh..." } }), /no Ed25519/);
   assert.throws(() => didKeyOfCreatedKey({}), /no Ed25519/);
+});
+
+test("keyIdOfCreatedKey: the VTA's keyId, which an entry's listed keys must name", () => {
+  assert.equal(keyIdOfCreatedKey({ key: { keyId: "m/26'/2'/2'/0'", publicKey: "z6Mk" } }), "m/26'/2'/2'/0'");
+  assert.throws(() => keyIdOfCreatedKey({ key: { publicKey: "z6Mk" } }), /no keyId/);
+  assert.throws(() => keyIdOfCreatedKey({ key: { keyId: " " } }), /no keyId/);
 });
 
 test("vtcRoomsEntry: the VTC's did:webvh, initiator on its context, the listed room capabilities", () => {
@@ -153,7 +160,7 @@ test("p1RoomFile: what p1-exit's readRoomFile accepts, the member seed inside th
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const seed = join(dir, "member.seed");
   writeFileSync(seed, "00".repeat(32));
-  const room = p1RoomFile({ roomId: ROOM, hostDid: VTC, hostUrl: "http://127.0.0.1:8272/v1", ownerPersonaDid: OWNER, memberPersonaDid: MEMBER, memberSeedFile: seed });
+  const room = p1RoomFile({ roomId: ROOM, hostDid: VTC, hostUrl: "http://127.0.0.1:8272/v1", ownerPersonaDid: OWNER, ownerPersonaKeyId: "m/26'/2'/2'/0'", memberPersonaDid: MEMBER, memberSeedFile: seed });
   assert.equal(room.tier, "open");
   assert.equal(room.personaContext, ROOM_CONTEXTS.owner);
   const file = join(dir, "p1-room.json");

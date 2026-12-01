@@ -58,6 +58,7 @@ import {
   attestPayload,
   didKeyOfCreatedKey,
   externalVtaStatus,
+  keyIdOfCreatedKey,
   memberClientEntry,
   membersAddPayload,
   offeredCredentials,
@@ -408,12 +409,14 @@ async function room() {
   const g = await call(vta, "acl/grant/0.3", { entry: vtcRoomsEntry(vtcDid, VTC_CONTEXT), reason: "lab rooms: the VTC opens community rooms" });
   if (!g.ok && !already(g)) refused("acl/grant (the VTC's DID)", g);
   const persona = {};
+  const personaKeyId = {};
   for (const [who, id] of Object.entries(ROOM_CONTEXTS)) {
     const c = await call(vta, "vta/contexts/create/1.0", { id, name: `P1 room ${who}` });
     if (!c.ok && !already(c)) refused(`vta/contexts/create ${id}`, c);
     const k = await call(vta, "keys/create/0.1", { keyType: "ed25519", contextId: id, label: `P1 room ${who} persona` });
     if (!k.ok) refused(`keys/create in ${id}`, k);
     persona[who] = didKeyOfCreatedKey(k.payload);
+    personaKeyId[who] = keyIdOfCreatedKey(k.payload);
   }
   const member = freshSeed("member.seed");
   const m = await call(vta, "acl/grant/0.3", { entry: memberClientEntry(member.identity.did), reason: "lab rooms: the P1 run's second member" });
@@ -529,7 +532,7 @@ async function room() {
     project,
   });
   writeFileSync(join(state, "vta", "status.json"), `${JSON.stringify(status, null, 2)}\n`);
-  const p1 = p1RoomFile({ roomId, hostDid: vtcDid, hostUrl: vtcUrl, ownerPersonaDid: persona.owner, memberPersonaDid: persona.member, memberSeedFile: member.file });
+  const p1 = p1RoomFile({ roomId, hostDid: vtcDid, hostUrl: vtcUrl, ownerPersonaDid: persona.owner, ownerPersonaKeyId: personaKeyId.owner, memberPersonaDid: persona.member, memberSeedFile: member.file });
   writeFileSync(join(state, "p1-room.json"), `${JSON.stringify(p1, null, 2)}\n`);
   say(`wrote ${join(state, "p1-room.json")} and ${join(state, "vta", "status.json")} (P1_LAB_DIR=${state})`);
   say(`assumptions (VTI 3a1abb27's source, not all confirmed live):\n  - ${ROOM_ASSUMPTIONS.join("\n  - ")}`);
