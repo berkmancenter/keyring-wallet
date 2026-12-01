@@ -684,6 +684,9 @@ describe("a connected agent's record is never replaced, dropped or doubled by a 
     const connected = connectedUnder(p, K_T)
     await p.connections.put(connected)
     p.vta.entries = []
+    // A later pairing: its grant lands at another time, so it is another pairing (its identity is the key and the
+    // grant's time), not the connected agent's own.
+    p.clock.now += 60_000
     const d = await p.driver()
     await d.start(choice())
     await d.scan({ ...link(), requestId: 'b7Qm2Xo9Rt1LwPb4HdAq3V' })
@@ -1451,7 +1454,8 @@ describe('the owner ended the pairing: no check of the entry, wherever it is, co
 
     it('the claim was first, a call then fails, and Remove is pressed before the next reconcile: not offered, and connected', async () => {
       const p = await leftAndFinished()
-      await failingAt(p, 1)
+      // Call 1 is the step's own read of the pairing's records, before the claim; call 2 is the first after it.
+      await failingAt(p, 2)
       expect(states(p)).toEqual(['K_t: notFinished'])
       expect(p.pairings.kept.get(ID)?.fact).toBe('confirmed')
       expect(await actionsOf(p).remove(K_T)).toEqual({ ok: false, code: 'notOffered' })
