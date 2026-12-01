@@ -55,8 +55,8 @@ export function agentActionLine(
 export function agentActionLine(action: AgentActionName, code: AgentActionCode, name?: string): AgentActionLine | null
 export function agentActionLine(action: AgentActionName, code: AgentActionCode, name?: string): AgentActionLine | null {
   if (action === 'retryPending' && code === 'unreachable') return null
-  // A memory change the VTA answered, whose read-back does not show the whole change: trying again is the right
-  // advice, and it is the one case with words of its own. A change the VTA did not confirm (`unreachable`) keeps the shared
+  // A memory change the VTA answered, where the memories the entry reads back are not as asked: trying again is the
+  // right advice, and it is the one case with words of its own. A change the VTA did not confirm (`unreachable`) keeps the shared
   // line, which is true whether or not the change landed.
   if ((action === 'addMemory' || action === 'removeMemory') && code === 'notApplied') {
     return name === undefined ? { key: 'MemoriesNotChanged' } : { key: 'MemoriesNotChanged', name }

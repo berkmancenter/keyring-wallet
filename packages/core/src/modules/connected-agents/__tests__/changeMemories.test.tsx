@@ -190,6 +190,23 @@ describe('ChangeMemoriesView', () => {
       }
     )
 
+    it('the memories landed and the permission written with them did not: the tick follows the VTA, and the line is drawn', async () => {
+      const landed = async (): Promise<MemoryChangeResult> => ({
+        ok: false,
+        code: 'capabilitiesNotApplied',
+        line: { key: 'ActionNotApplied' },
+      })
+      const { tree } = view({ onWiden: jest.fn(landed), onNarrow: jest.fn(landed) })
+      await answer(tree, 'Housing')
+      expect(checked(tree, 'Housing')).toBe(true)
+      // The sheet stays, with the shared line: not "Couldn't change its memories", since the memories did change.
+      expect(tree.getByTestId(id('ChangeMemoriesSheet'))).toBeTruthy()
+      expect(tree.getByTestId(id('ChangeMemoriesLine'))).toBeTruthy()
+      fireEvent.press(tree.getByTestId(id('ChangeMemoriesNo')))
+      await answer(tree, 'Education')
+      expect(checked(tree, 'Education')).toBe(false)
+    })
+
     it('a ticked memory is asked as "Stop using" next, and an unticked one as "Allow": the question follows the tick', async () => {
       const { props, tree } = view()
       await answer(tree, 'Housing')

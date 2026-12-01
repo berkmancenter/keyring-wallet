@@ -138,8 +138,11 @@ const ChangeMemoriesView: React.FC<ChangeMemoriesViewProps> = ({
         if (!passed) return
       }
       const result = await (ask.kind === 'widen' ? onWiden(ask.memory.id) : onNarrow(ask.memory.id))
-      if (result.ok) {
-        // Confirmed by the VTA: the tick changes now. On any other answer it stays as it was.
+      // The memories the VTA reads back are as asked: the tick changes now, also when the permission written with the
+      // change is not as asked (`capabilitiesNotApplied`: the record then takes what the VTA lists, so the tick follows
+      // the VTA). On any other answer it stays as it was.
+      const memoriesAsAsked = result.ok || result.code === 'capabilitiesNotApplied'
+      if (memoriesAsAsked) {
         const changed = ask.memory.id
         const widened = ask.kind === 'widen'
         setConfirmed((noted) => ({
@@ -148,8 +151,9 @@ const ChangeMemoriesView: React.FC<ChangeMemoriesViewProps> = ({
             ? noted.off.filter((id) => id !== changed)
             : [...noted.off.filter((id) => id !== changed), changed],
         }))
-        setAsk(undefined)
-      } else setLine(result.line)
+      }
+      if (result.ok) setAsk(undefined)
+      else setLine(result.line)
     } catch {
       // A throw is no answer: true whatever happened, the VTA did not confirm the change.
       setLine({ key: 'ActionNotConfirmed' })

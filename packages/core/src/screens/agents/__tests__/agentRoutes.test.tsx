@@ -2181,40 +2181,48 @@ describe('Change memories on the details: what each outcome of a change shows', 
   const lineOf = (view: ReturnType<typeof render>) => view.queryByTestId(id('ChangeMemoriesLine'))
 
   /** Every code a memory change can answer, with the line it draws. Only the first is a confirmation. */
-  const OUTCOMES: Array<[string, { ok: true } | { ok: false; code: string } | Error, string | undefined]> = [
-    ['confirmed', { ok: true }, undefined],
-    ['the VTA answered and does not show the change', { ok: false, code: 'notApplied' }, 'MemoriesNotChanged'],
-    ['the VTA did not confirm it', { ok: false, code: 'unreachable' }, 'ActionNotConfirmed'],
-    ['the change threw', new Error('the VTA did not answer'), 'ActionNotConfirmed'],
-    ["the agent's access has ended", { ok: false, code: 'expired' }, 'ActionExpired'],
-    ['not offered any more', { ok: false, code: 'notOffered' }, 'ActionNotOffered'],
-    ['the VTA no longer lists the agent', { ok: false, code: 'notListed' }, 'ActionNotListed'],
-    ['the agent is gone from this phone', { ok: false, code: 'noRecord' }, 'ActionGone'],
-    ['its last memory', { ok: false, code: 'lastMemory' }, 'RestoreLastMemory'],
+  /** Each outcome: its answer, the line it draws (none: the sheet closes), and whether the tick moves. */
+  const OUTCOMES: Array<[string, { ok: true } | { ok: false; code: string } | Error, string | undefined, boolean]> = [
+    ['confirmed', { ok: true }, undefined, true],
+    // The memories are as asked and the permission written with them is not: the tick follows the VTA.
+    [
+      'the memories landed and the permission did not',
+      { ok: false, code: 'capabilitiesNotApplied' },
+      'ActionNotApplied',
+      true,
+    ],
+    ['the VTA answered and does not show the change', { ok: false, code: 'notApplied' }, 'MemoriesNotChanged', false],
+    ['the VTA did not confirm it', { ok: false, code: 'unreachable' }, 'ActionNotConfirmed', false],
+    ['the change threw', new Error('the VTA did not answer'), 'ActionNotConfirmed', false],
+    ["the agent's access has ended", { ok: false, code: 'expired' }, 'ActionExpired', false],
+    ['not offered any more', { ok: false, code: 'notOffered' }, 'ActionNotOffered', false],
+    ['the VTA no longer lists the agent', { ok: false, code: 'notListed' }, 'ActionNotListed', false],
+    ['the agent is gone from this phone', { ok: false, code: 'noRecord' }, 'ActionGone', false],
+    ['its last memory', { ok: false, code: 'lastMemory' }, 'RestoreLastMemory', false],
   ]
   const answering = (outcome: (typeof OUTCOMES)[number][1]) =>
     outcome instanceof Error ? jest.fn(async () => Promise.reject(outcome)) : jest.fn(async () => outcome)
 
-  it.each(OUTCOMES)('Allow, %s: its line, and the tick moved only if confirmed', async (_name, outcome, line) => {
+  it.each(OUTCOMES)('Allow, %s: its line, and whether the tick moved', async (_name, outcome, line, moves) => {
     agentActions.widen = answering(outcome) as never
     const view = open()
     expect(ticked(view, HEALTH)).toBe(false)
     await change(view, HEALTH)
     expect(agentActions.widen).toHaveBeenCalledWith('did:key:agent-1', 'keyring-memory-b')
-    expect(ticked(view, HEALTH)).toBe(line === undefined)
+    expect(ticked(view, HEALTH)).toBe(moves)
     if (line === undefined) expect(lineOf(view)).toBeNull()
     else expect(lineOf(view)).toHaveTextContent(`ConnectedAgents.${line}`, { exact: false })
     // The other memory is as it was.
     expect(ticked(view, WORK)).toBe(true)
   })
 
-  it.each(OUTCOMES)('Stop using, %s: its line, and the tick moved only if confirmed', async (_name, outcome, line) => {
+  it.each(OUTCOMES)('Stop using, %s: its line, and whether the tick moved', async (_name, outcome, line, moves) => {
     agentActions.narrow = answering(outcome) as never
     const view = open()
     expect(ticked(view, WORK)).toBe(true)
     await change(view, WORK)
     expect(agentActions.narrow).toHaveBeenCalledWith('did:key:agent-1', 'keyring-memory-a')
-    expect(ticked(view, WORK)).toBe(line !== undefined)
+    expect(ticked(view, WORK)).toBe(!moves)
     if (line === undefined) expect(lineOf(view)).toBeNull()
     else expect(lineOf(view)).toHaveTextContent(`ConnectedAgents.${line}`, { exact: false })
     expect(ticked(view, HEALTH)).toBe(false)
@@ -2225,6 +2233,11 @@ describe('Change memories on the details: what each outcome of a change shows', 
       'the VTA answered and does not show the change',
     ])
     expect(OUTCOMES.find(([name]) => name === "the agent's access has ended")?.[2]).toBe('ActionExpired')
+    // The tick moves only where the memories the VTA reads back are as asked.
+    expect(OUTCOMES.filter(([, , , moves]) => moves).map(([name]) => name)).toEqual([
+      'confirmed',
+      'the memories landed and the permission did not',
+    ])
   })
 
   it('a confirmed Allow is ticked before the screen has read the agent again, and nothing was read again for it', async () => {
