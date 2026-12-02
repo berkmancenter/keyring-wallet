@@ -150,7 +150,8 @@ export const HCP_LIST_RECONCILE_WAIT_MS = 20_000
  * at once, then reconciles (so an approval left in flight is completed or revoked, as `useAgentConnections` does) and
  * reads again for what the reconcile changed. A reconcile that fails or never answers leaves the stored list shown;
  * `refresh` stops waiting for it after {@link HCP_LIST_RECONCILE_WAIT_MS}, and a late answer still redraws.
- * `loading` is true only until the first draw. A read that is no longer the newest, or that ends after the screen is
+ * `loading` stays true until the first read after the reconcile, or until the wait ends, so an empty store is not
+ * drawn as "no connections" while the reconcile may still add one; stored rows are drawn without waiting for it. A read that is no longer the newest, or that ends after the screen is
  * gone, sets nothing.
  */
 export function useHcpConnections(): { connections: HcpConnection[]; loading: boolean; refresh: () => Promise<void> } {
@@ -162,6 +163,7 @@ export function useHcpConnections(): { connections: HcpConnection[]; loading: bo
   const seq = useRef(0)
   const refresh = useCallback(async () => {
     const mine = ++seq.current
+    setLoading(true)
     const current = () => live.current && mine === seq.current
     // The stored list first: a read that fails is no list yet, and the reconcile's read below is tried.
     await store
@@ -170,7 +172,6 @@ export function useHcpConnections(): { connections: HcpConnection[]; loading: bo
         if (current()) setConnections(stored)
       })
       .catch(() => undefined)
-    if (current()) setLoading(false)
     const reconciled = (async () => {
       await services.reconcile().catch(() => undefined)
       // A "Keep it connected" the VTA answered but whose record write failed is finished before the list is read.
@@ -180,13 +181,18 @@ export function useHcpConnections(): { connections: HcpConnection[]; loading: bo
     const waited = new Promise<'late'>((resolve) => {
       timer = setTimeout(() => resolve('late'), HCP_LIST_RECONCILE_WAIT_MS)
     })
+    // A read that fails keeps the list as last drawn.
     const redraw = async () => {
-      const next = await store.list()
-      if (current()) setConnections(next)
+      try {
+        const next = await store.list()
+        if (current()) setConnections(next)
+      } catch {
+        // The last drawn list stays.
+      }
     }
     try {
       if ((await Promise.race([reconciled.then(() => 'done' as const), waited])) === 'done') await redraw()
-      else void reconciled.then(redraw).catch(() => undefined)
+      else void reconciled.then(redraw)
     } finally {
       if (timer) clearTimeout(timer)
       if (current()) setLoading(false)

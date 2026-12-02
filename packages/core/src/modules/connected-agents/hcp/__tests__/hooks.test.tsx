@@ -139,13 +139,14 @@ describe('useHcpConnections', () => {
     // A reconcile the test settles by hand; `services` is the one `setup` built, so its reconcile is replaced here.
     function held() {
       const s = setup()
-      let release: () => void = () => undefined
+      // Every reconcile call keeps its own resolver, so a test can settle an older one after a newer one.
+      const resolvers: (() => void)[] = []
       let fail: (e: Error) => void = () => undefined
       const services = {
         reconcile: jest.fn(
           () =>
             new Promise<void>((resolve, reject) => {
-              release = resolve
+              resolvers.push(resolve)
               fail = reject
             })
         ),
@@ -155,7 +156,14 @@ describe('useHcpConnections', () => {
           <HcpPortsProvider ports={s.ports}>{children}</HcpPortsProvider>
         </ConnectedAgentsProvider>
       )
-      return { ...s, services, wrapper, release: () => release(), fail: (e: Error) => fail(e) }
+      return {
+        ...s,
+        services,
+        wrapper,
+        release: () => resolvers.forEach((r) => r()),
+        releaseAt: (i: number) => resolvers[i](),
+        fail: (e: Error) => fail(e),
+      }
     }
     beforeEach(() => jest.useFakeTimers())
     afterEach(() => jest.useRealTimers())
@@ -164,9 +172,52 @@ describe('useHcpConnections', () => {
       const { store, wrapper, services } = held()
       await store.put(connection())
       const { result } = renderHook(() => useHcpConnections(), { wrapper })
-      await waitFor(() => expect(result.current.loading).toBe(false))
+      await waitFor(() => expect(result.current.connections).toHaveLength(1))
       expect(services.reconcile).toHaveBeenCalledTimes(1)
       expect(result.current.connections.map((c) => c.grantId)).toEqual([GRANT])
+    })
+
+    it('an empty store stays loading until the reconcile adds a connection, then shows the row', async () => {
+      const { store, wrapper, release } = held()
+      const { result } = renderHook(() => useHcpConnections(), { wrapper })
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1000)
+      })
+      expect(result.current.loading).toBe(true)
+      expect(result.current.connections).toEqual([])
+      await store.put(connection())
+      await act(async () => {
+        release()
+      })
+      await waitFor(() => expect(result.current.connections).toHaveLength(1))
+      expect(result.current.loading).toBe(false)
+    })
+
+    it('an empty store and a reconcile that never settles: loading ends after the wait with an empty list', async () => {
+      const { wrapper } = held()
+      const { result } = renderHook(() => useHcpConnections(), { wrapper })
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(HCP_LIST_RECONCILE_WAIT_MS - 1)
+      })
+      expect(result.current.loading).toBe(true)
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(2)
+      })
+      expect(result.current.loading).toBe(false)
+      expect(result.current.connections).toEqual([])
+    })
+
+    it('a failing read after the reconcile keeps the list and rejects nothing', async () => {
+      const { store, wrapper, release } = held()
+      await store.put(connection())
+      const { result } = renderHook(() => useHcpConnections(), { wrapper })
+      await waitFor(() => expect(result.current.connections).toHaveLength(1))
+      jest.spyOn(store, 'list').mockRejectedValue(new Error('read failed'))
+      await act(async () => {
+        release()
+      })
+      await waitFor(() => expect(result.current.loading).toBe(false))
+      expect(result.current.connections).toHaveLength(1)
     })
 
     it('shows the stored rows when the reconcile never settles, and refresh stops waiting for it', async () => {
@@ -180,6 +231,7 @@ describe('useHcpConnections', () => {
         await jest.advanceTimersByTimeAsync(HCP_LIST_RECONCILE_WAIT_MS - 1)
       })
       expect(settled).toBe(false)
+      expect(result.current.loading).toBe(true)
       await act(async () => {
         await jest.advanceTimersByTimeAsync(2)
       })
@@ -233,20 +285,29 @@ describe('useHcpConnections', () => {
     })
 
     it('a late read of an older refresh does not overwrite a newer one', async () => {
-      const { store, wrapper, release } = held()
+      const { store, wrapper, release, releaseAt } = held()
       await store.put(connection())
       const { result } = renderHook(() => useHcpConnections(), { wrapper })
       await waitFor(() => expect(result.current.connections).toHaveLength(1))
-      // The first refresh is still waiting on the reconcile when a second one starts and draws a newer store.
+      // The first refresh still waits on its reconcile when a second one starts and draws a newer store.
       await store.put(connection({ id: 'did:example:other', threadId: 'thread-2' }))
       await act(async () => {
         void result.current.refresh()
       })
       await waitFor(() => expect(result.current.connections).toHaveLength(2))
+      // The store changes again, then the second refresh finishes: it draws three rows.
+      await store.put(connection({ id: 'did:example:third', threadId: 'thread-3' }))
       await act(async () => {
-        release()
+        releaseAt(1)
       })
-      expect(result.current.connections).toHaveLength(2)
+      await waitFor(() => expect(result.current.connections).toHaveLength(3))
+      // Any read now answers one row; the older refresh's late redraw must not show it.
+      jest.spyOn(store, 'list').mockResolvedValue([connection()])
+      await act(async () => {
+        releaseAt(0)
+      })
+      expect(result.current.connections).toHaveLength(3)
+      release()
     })
   })
 
