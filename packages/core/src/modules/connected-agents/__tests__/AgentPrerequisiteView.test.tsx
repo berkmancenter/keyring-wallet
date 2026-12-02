@@ -8,6 +8,8 @@ import React from 'react'
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { testIdWithKey } from '../../../utils/testable'
 import AgentPrerequisiteView from '../screens/AgentPrerequisiteView'
+import AgentNoVta from '../../../screens/agents/AgentNoVta'
+import { vtaAgent } from '../../trust-tasks/module/vtaAgent'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 
@@ -76,9 +78,79 @@ describe('AgentPrerequisiteView', () => {
     expect(onCheckAgain).toHaveBeenCalledTimes(1)
   })
 
+  // WJR2-5FZ8: another VTA being added; never "Link your VTA first".
+  it('addingVta: "Adding another VTA…", the named body when the VTA left is known, and Open My VTA', () => {
+    const onOpenMyVta = jest.fn()
+    const view = show(<AgentPrerequisiteView kind="addingVta" vtaName="alice" onOpenMyVta={onOpenMyVta} />)
+    expect(view.getByTestId(id('AgentAddingVta'))).toBeTruthy()
+    expect(view.getByText('VtaLink.AddingAgent')).toBeTruthy()
+    expect(view.getByText('VtaLink.AddingElsewhereBody')).toBeTruthy()
+    expect(view.queryByText('ConnectedAgents.NoVtaTitle')).toBeNull()
+    fireEvent.press(view.getByTestId(id('AgentOpenMyVta')))
+    expect(onOpenMyVta).toHaveBeenCalledTimes(1)
+  })
+
+  it('addingVta with no name known: the no-name body, never a name guessed', () => {
+    const view = show(<AgentPrerequisiteView kind="addingVta" onOpenMyVta={jest.fn()} />)
+    expect(view.getByText('VtaLink.AddingElsewhereBodyNoName')).toBeTruthy()
+    expect(view.queryByText('VtaLink.AddingElsewhereBody')).toBeNull()
+  })
+
   it('// control: personasUnread with no way to check again given draws no button', () => {
     const view = show(<AgentPrerequisiteView kind="personasUnread" />)
     expect(view.getByText('ConnectedAgents.PersonasUnreadTitle')).toBeTruthy()
     expect(view.queryByTestId(id('AgentCheckAgain'))).toBeNull()
+  })
+})
+
+describe('AgentNoVta, the agent screens with no VTA administered', () => {
+  const controller = vtaAgent as unknown as { set(next: Record<string, unknown>): void }
+  afterEach(() => controller.set({ addingAgent: false, agents: undefined, link: { kind: 'notLinked' } }))
+
+  it('while another VTA is being added: "Adding another VTA…", with the VTA left by name', () => {
+    controller.set({
+      link: { kind: 'notLinked' },
+      addingAgent: true,
+      agents: [{ vtaDid: 'did:webvh:x:a', label: 'alice' }],
+    })
+    const view = show(<AgentNoVta />)
+    expect(view.getByTestId(id('AgentAddingVta'))).toBeTruthy()
+    expect(view.getByText('VtaLink.AddingElsewhereBody')).toBeTruthy()
+    expect(view.queryByTestId(id('AgentNoVta'))).toBeNull()
+  })
+
+  // #1446's review: through every step of the new link, not only before the offer is scanned.
+  it.each([
+    ['confirming', { kind: 'confirming', offerUrl: 'https://link.example/o', exp: 9_999_999_999 }],
+    ['awaitingGrant', { kind: 'awaitingGrant', offerUrl: 'https://link.example/o', exp: 9_999_999_999 }],
+    ['showingKey', { kind: 'showingKey', via: 'scan' }],
+    ['linking', { kind: 'linking', step: 'connecting' }],
+  ])('while the new link is %s: still "Adding another VTA…"', (_kind, link) => {
+    controller.set({ link: { ...link, vtaDid: 'did:webvh:x:new', label: 'new' }, addingAgent: true, agents: [] })
+    const view = show(<AgentNoVta />)
+    expect(view.getByTestId(id('AgentAddingVta'))).toBeTruthy()
+    expect(view.queryByTestId(id('AgentNoVta'))).toBeNull()
+  })
+
+  it('CONTROL: a first link part-way (no add under way): "Link your VTA first"', () => {
+    controller.set({
+      link: {
+        kind: 'confirming',
+        offerUrl: 'https://link.example/o',
+        exp: 9_999_999_999,
+        vtaDid: 'did:webvh:x:new',
+        label: 'new',
+      },
+      addingAgent: false,
+    })
+    const view = show(<AgentNoVta />)
+    expect(view.getByTestId(id('AgentNoVta'))).toBeTruthy()
+  })
+
+  it('CONTROL: no add under way: "Link your VTA first", as before', () => {
+    controller.set({ link: { kind: 'notLinked' }, addingAgent: false })
+    const view = show(<AgentNoVta />)
+    expect(view.getByTestId(id('AgentNoVta'))).toBeTruthy()
+    expect(view.queryByTestId(id('AgentAddingVta'))).toBeNull()
   })
 })

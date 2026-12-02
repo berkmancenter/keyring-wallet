@@ -923,3 +923,73 @@ describe('picking a link back up', () => {
     expect(pending).not.toHaveBeenCalled()
   })
 })
+
+// WJR2-5FZ8: while another VTA is added the link screen said only "link your VTA": no word of the VTA left, no way back.
+describe('Link your VTA, while another VTA is being added', () => {
+  const controller = vtaAgent as unknown as Setter
+  const ALICE = { vtaDid: 'did:webvh:example:alice', label: 'alice' }
+  const BOB = { vtaDid: 'did:webvh:example:bob', label: 'bob' }
+  let navigation: { goBack: jest.Mock }
+  beforeEach(() => {
+    navigation = useNavigation() as unknown as { goBack: jest.Mock }
+    navigation.goBack.mockClear()
+    ;(useAgent as jest.Mock).mockReturnValue({ agent: {} })
+  })
+  afterEach(() => {
+    controller.set({ addingAgent: false, agents: undefined, link: { kind: 'notLinked' } })
+    jest.restoreAllMocks()
+  })
+  const draw = (state: Record<string, unknown>) => {
+    controller.set({ link: { kind: 'notLinked' }, ...state })
+    return render(
+      <BasicAppContext>
+        <VtaLink />
+      </BasicAppContext>
+    )
+  }
+
+  test('says an add is under way, and "Back to <name>" goes back to the VTA before (the cancel)', () => {
+    const cancel = jest.spyOn(vtaAgent, 'cancelLink').mockImplementation(() => undefined)
+    const tree = draw({ addingAgent: true, agents: [ALICE] })
+    expect(tree.getByTestId(testIdWithKey('VtaLinkAdding'))).toBeTruthy()
+    expect(tree.getByText('VtaLink.AddingBody')).toBeTruthy()
+    const back = tree.getByTestId(testIdWithKey('VtaLinkBackToVta'))
+    expect(back.props.accessibilityLabel).toBe('VtaLink.BackToVta')
+    fireEvent.press(back)
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(navigation.goBack).toHaveBeenCalledTimes(1)
+  })
+
+  test('with more than one VTA on the phone, none is guessed: "Back to My VTA"', () => {
+    const tree = draw({ addingAgent: true, agents: [ALICE, BOB] })
+    expect(tree.getByTestId(testIdWithKey('VtaLinkBackToVta')).props.accessibilityLabel).toBe('VtaLink.BackToMyVta')
+  })
+
+  // #1446's review: once an offer is scanned the link moves on through its steps; the note stays through each (eb).
+  const NEW = { vtaDid: 'did:webvh:example:new', label: 'new' }
+  const FAR = 9_999_999_999
+  test.each([
+    ['confirming', { kind: 'confirming', offerUrl: 'https://link.example/o', exp: FAR, ...NEW }],
+    [
+      'awaiting the grant',
+      { kind: 'awaitingGrant', offerUrl: 'https://link.example/o', exp: FAR, code: '482913', ...NEW },
+    ],
+  ])('%s: the note, and Back still runs the cancel', (_step, link) => {
+    const cancel = jest.spyOn(vtaAgent, 'cancelLink').mockImplementation(() => undefined)
+    const tree = draw({ addingAgent: true, agents: [ALICE], link })
+    expect(tree.getByTestId(testIdWithKey('VtaLinkAdding'))).toBeTruthy()
+    fireEvent.press(tree.getByTestId(testIdWithKey('VtaLinkBackToVta')))
+    expect(cancel).toHaveBeenCalledTimes(1)
+  })
+
+  test('linking: the note, but no Back (that step writes the link, and has no Cancel of its own)', () => {
+    const tree = draw({ addingAgent: true, agents: [ALICE], link: { kind: 'linking', step: 'connecting', ...NEW } })
+    expect(tree.getByTestId(testIdWithKey('VtaLinkAdding'))).toBeTruthy()
+    expect(tree.queryByTestId(testIdWithKey('VtaLinkBackToVta'))).toBeNull()
+  })
+
+  test('CONTROL: a first link (no add under way): no such line', () => {
+    const tree = draw({ addingAgent: false, agents: undefined })
+    expect(tree.queryByTestId(testIdWithKey('VtaLinkAdding'))).toBeNull()
+  })
+})

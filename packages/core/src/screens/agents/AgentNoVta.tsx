@@ -1,7 +1,9 @@
 import { NavigationProp, useNavigation } from '@react-navigation/native'
-import React, { useCallback } from 'react'
+import React, { useCallback, useSyncExternalStore } from 'react'
 
 import AgentPrerequisiteView from '../../modules/connected-agents/screens/AgentPrerequisiteView'
+import { vtaAgent } from '../../modules/trust-tasks/module/vtaAgent'
+import { addingAnotherVta, vtaBeingLeft } from '../../modules/trust-tasks/screens/addingVta'
 import { RootStackParams, Screens, Stacks } from '../../types/navigators'
 
 /**
@@ -38,6 +40,10 @@ export const useOpenJoinCommunity = (): (() => void) => {
  */
 const AgentNoVta: React.FC = () => {
   const openMyVta = useOpenMyVta()
+  // Another VTA being added: the one before is left until it ends, so "Link your VTA first" would be untrue (WJR2-5FZ8).
+  const state = useSyncExternalStore(vtaAgent.subscribe, vtaAgent.getState)
+  if (addingAnotherVta(state))
+    return <AgentPrerequisiteView kind="addingVta" vtaName={vtaBeingLeft(state)} onOpenMyVta={openMyVta} />
   return <AgentPrerequisiteView kind="noVta" onOpenMyVta={openMyVta} />
 }
 
