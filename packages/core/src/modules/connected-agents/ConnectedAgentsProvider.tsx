@@ -204,6 +204,29 @@ export function useLoaded<T>(
   return { value, loading, refresh }
 }
 
+/**
+ * The memories' names, one listing at a time per services: an ask while one runs joins it (run 1 on 283, M2: the
+ * list and the details each asked their own, behind the same reconcile). Exported for the tests.
+ */
+export function sharedMemoryNames(services: ConnectedAgentsServices): Promise<Record<string, string>> {
+  const running = namesInFlight.get(services)
+  if (running) return running
+  const next = services
+    .memoryNames()
+    .then((names) => {
+      lastNames.set(services, names)
+      return names
+    })
+    .finally(() => {
+      if (namesInFlight.get(services) === next) namesInFlight.delete(services)
+    })
+  namesInFlight.set(services, next)
+  return next
+}
+const namesInFlight = new WeakMap<ConnectedAgentsServices, Promise<Record<string, string>>>()
+/** The names the last listing that succeeded gave, per services: what the stored draw names memories with. */
+const lastNames = new WeakMap<ConnectedAgentsServices, Record<string, string>>()
+
 /** Nothing read yet: until a read succeeds, the list is unread, never an empty one. */
 const NOT_READ: { agents: AgentView[]; read: boolean } = { agents: [], read: false }
 
@@ -215,6 +238,16 @@ const NOT_READ: { agents: AgentView[]; read: boolean } = { agents: [], read: fal
  * the value as it is, and `useLoaded`'s newest-read-wins rule decides the rest, so no second copy of the state can go
  * stale. A first read that fails stays `read: false`, the list never says "No agents connected yet." of agents it could
  * not read, and a failure never brings back a list from before a newer read (a Remove or a Revoke since).
+ *
+ * **Stored first (run 1 on 283, M2).** At mount the agents stored on the phone are drawn at once, before any VTA read:
+ * the reconcile's, and the memories' names (a contexts listing in the same one-at-a-time queue), which took seconds
+ * there and kept screens blank. The stored rows carry the names the last listing gave, if any, and are drawn again
+ * when a listing lands. The reconciled read replaces them as soon as it lands, and from then on only reconciled reads
+ * are shown. A stored read that finds no agent draws nothing: an empty list waits for the reconciled read, so "No
+ * agents connected yet." is only ever said of one.
+ *
+ * `loading` keeps its meaning (a read is running), except while the stored rows are what is shown: they are drawn, so
+ * the list is not loading. An empty list that is being read again is loading, as before, never "No agents".
  */
 export function useAgentConnections(): {
   agents: AgentView[]
@@ -223,31 +256,67 @@ export function useAgentConnections(): {
   refresh: () => Promise<void>
 } {
   const services = useConnectedAgentsServices()
-  const load = useCallback(async () => {
-    await services.reconcile().catch(() => undefined)
-    const [records, names] = await Promise.all([services.listConnections(), services.memoryNames().catch(() => ({}))])
-    const now = services.clock()
-    return records
-      .map((r) =>
-        viewOf(r, {
-          now,
-          reach: services.reachability?.(r.id),
-          names: (id) => (names as Record<string, string>)[id],
-          entryContexts: services.entryContexts?.(r.id),
-        })
-      )
-      .filter((v): v is AgentView => v !== undefined)
-  }, [services])
+  const viewsNamed = useCallback(
+    (records: AgentConnection[], names: Record<string, string>) => {
+      const now = services.clock()
+      return records
+        .map((r) =>
+          viewOf(r, {
+            now,
+            reach: services.reachability?.(r.id),
+            names: (id) => names[id],
+            entryContexts: services.entryContexts?.(r.id),
+          })
+        )
+        .filter((v): v is AgentView => v !== undefined)
+    },
+    [services]
+  )
+  const views = useCallback(async () => {
+    const [records, names] = await Promise.all([
+      services.listConnections(),
+      sharedMemoryNames(services).catch(() => ({}) as Record<string, string>),
+    ])
+    return viewsNamed(records, names)
+  }, [services, viewsNamed])
   const loadRead = useCallback(async () => {
     try {
-      return { agents: await load(), read: true }
+      await services.reconcile().catch(() => undefined)
+      return { agents: await views(), read: true }
     } catch {
       // Not read: keep what is shown; the throw is not passed on as an unhandled rejection.
       return KEEP_LOADED
     }
-  }, [load])
-  const { value, loading, refresh } = useLoaded(loadRead, NOT_READ)
-  return { agents: value.agents, loading, read: value.read, refresh }
+  }, [services, views])
+  // The phone's own records alone, with the names the last listing gave: no VTA read is waited for.
+  const storedRead = useCallback(async () => {
+    try {
+      const agents = viewsNamed(await services.listConnections(), lastNames.get(services) ?? {})
+      return agents.length > 0 ? { agents, read: true } : KEEP_LOADED
+    } catch {
+      return KEEP_LOADED
+    }
+  }, [services, viewsNamed])
+  const reconciled = useLoaded(loadRead, NOT_READ)
+  const stored = useLoaded(storedRead, NOT_READ)
+  // The reconciled read once there is one; until then the stored agents, if any.
+  const showingStored = !reconciled.value.read && stored.value.read
+  // When a names listing lands while the stored rows are what is shown, they are drawn again with the names.
+  const showingStoredNow = useRef(showingStored)
+  showingStoredNow.current = showingStored
+  const refreshStored = stored.refresh
+  useEffect(() => {
+    let live = true
+    sharedMemoryNames(services)
+      .then(() => (live && showingStoredNow.current ? refreshStored() : undefined))
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [services, refreshStored])
+  const value = showingStored ? stored.value : reconciled.value
+  const loading = reconciled.loading && !showingStored
+  return { agents: value.agents, loading, read: value.read, refresh: reconciled.refresh }
 }
 
 /** P1's lines on one agent (fb-P1e): none with `isAgentRoomsEnabled()` false. */
@@ -271,7 +340,7 @@ export async function agentP1Lines(services: ConnectedAgentsServices, agentId: s
   const record = (await services.listConnections()).find((r) => r.id === agentId)
   if (!record) return { ...NO_P1_LINES, agentId }
   const [names, personas] = await Promise.all([
-    services.memoryNames().catch(() => ({}) as Record<string, string>),
+    sharedMemoryNames(services).catch(() => ({}) as Record<string, string>),
     services.personas().catch(() => [] as { did: string; name: string }[]),
   ])
   const personaName = (did: string) => personas.find((p) => p.did === did)?.name || undefined

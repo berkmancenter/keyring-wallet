@@ -316,6 +316,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AgentDetailsScreen.tsx -> components/AgentActionNotice',
       'screens/agents/AgentDetailsScreen.tsx -> components/OwnerCheckLine',
       'screens/agents/AgentDetailsScreen.tsx -> memories',
+      // F6 (run 1 on 283): "Belongs to"'s name, from the phone's records.
+      'screens/agents/AgentDetailsScreen.tsx -> ownerName',
       'screens/agents/AgentDetailsScreen.tsx -> pairing',
       'screens/agents/AgentDetailsScreen.tsx -> revoke',
       'screens/agents/AgentDetailsScreen.tsx -> screens/AgentDetailsView',

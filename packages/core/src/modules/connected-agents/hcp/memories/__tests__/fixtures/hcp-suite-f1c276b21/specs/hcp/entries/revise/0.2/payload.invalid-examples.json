@@ -1,0 +1,166 @@
+[
+  {
+    "note": "Missing `expectedVersion` — a revision names the version it replaces (HCP 5.2.4).",
+    "payload": {
+      "ref": "hcp-ref-c73e19",
+      "content": {
+        "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+        "value": "Prefers a window table."
+      },
+      "reason": "Correction.",
+      "accessToken": "hcp_at_x"
+    }
+  },
+  {
+    "note": "`expectedVersion: 0` — entry versions start at 1.",
+    "payload": {
+      "ref": "hcp-ref-c73e19",
+      "expectedVersion": 0,
+      "content": {
+        "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+        "value": "Prefers a window table."
+      },
+      "reason": "Correction.",
+      "accessToken": "hcp_at_x"
+    }
+  },
+  {
+    "note": "Missing `reason` — every revision states why (HCP 5.2.4).",
+    "payload": {
+      "ref": "hcp-ref-c73e19",
+      "expectedVersion": 1,
+      "content": {
+        "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+        "value": "Prefers a window table."
+      },
+      "accessToken": "hcp_at_x"
+    }
+  },
+  {
+    "note": "Empty `reason` — the reason is recorded for the person to read (HCP 5.2.4).",
+    "payload": {
+      "ref": "hcp-ref-c73e19",
+      "expectedVersion": 1,
+      "content": {
+        "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+        "value": "Prefers a window table."
+      },
+      "reason": "",
+      "accessToken": "hcp_at_x"
+    }
+  },
+  {
+    "note": "Missing `content` — a revision replaces the content whole (HCP 5.2.4).",
+    "payload": {
+      "ref": "hcp-ref-c73e19",
+      "expectedVersion": 1,
+      "reason": "Correction.",
+      "accessToken": "hcp_at_x"
+    }
+  },
+  {
+    "note": "A `classification` member — a revision never changes an entry's classification (HCP 4.2.1, 5.2.4).",
+    "payload": {
+      "ref": "hcp-ref-c73e19",
+      "expectedVersion": 1,
+      "content": {
+        "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+        "value": "Prefers a window table."
+      },
+      "reason": "Correction.",
+      "accessToken": "hcp_at_x",
+      "classification": {
+        "categories": ["general_preferences"]
+      }
+    }
+  },
+  {
+    "note": "A `subject` member — a revision never changes an entry's subject (HCP 4.2.1, 5.2.4).",
+    "payload": {
+      "ref": "hcp-ref-c73e19",
+      "expectedVersion": 1,
+      "content": {
+        "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+        "value": "Prefers a window table."
+      },
+      "reason": "Correction.",
+      "accessToken": "hcp_at_x",
+      "subject": {
+        "id": "urn:uuid:3f8a1c2e-5b7d-4e9f-a0c6-8d2b4e1f7a35"
+      }
+    }
+  },
+  {
+    "note": "Unknown revised `declarationType` — HCP defines person-declared, model-inferred and issuer-attested (HCP 4.4).",
+    "payload": {
+      "ref": "hcp-ref-c73e19",
+      "expectedVersion": 1,
+      "content": {
+        "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+        "value": "Prefers a window table."
+      },
+      "reason": "Correction.",
+      "accessToken": "hcp_at_x",
+      "assertion": {
+        "declarationType": "guessed"
+      }
+    }
+  },
+  {
+    "variant": "response",
+    "note": "Missing `entry` — the result is the revised entry (HCP 5.2.4).",
+    "payload": {}
+  },
+  {
+    "variant": "response",
+    "note": "A version number in place of the entry — the result is the revised entry, not only its new version.",
+    "payload": {
+      "entry": {
+        "version": 2
+      }
+    }
+  },
+  {
+    "note": "Non-urn `entryId` — HCP entry identifiers are urn:uuid.",
+    "payload": {
+      "expectedVersion": 1,
+      "content": {
+        "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+        "value": "Prefers a window table."
+      },
+      "reason": "Correction.",
+      "accessToken": "hcp_at_x",
+      "entryId": "entry-42"
+    }
+  },
+  {
+    "note": "Empty `ref` — the `ref` names the entry to revise, and an empty one names none (HCP 5.2.4, 7.4).",
+    "payload": {
+      "ref": "",
+      "expectedVersion": 1,
+      "content": {
+        "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+        "value": "Prefers a window table."
+      },
+      "reason": "Correction.",
+      "accessToken": "hcp_at_x"
+    }
+  },
+  {
+    "note": "A revised `confidence` HCP does not define — HCP defines high, medium and low (HCP 4.2, 5.2.4).",
+    "payload": {
+      "ref": "hcp-ref-c73e19",
+      "expectedVersion": 1,
+      "content": {
+        "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+        "value": "Prefers a window table."
+      },
+      "reason": "Correction.",
+      "accessToken": "hcp_at_x",
+      "assertion": {
+        "declarationType": "model-inferred",
+        "confidence": "certain"
+      }
+    }
+  }
+]

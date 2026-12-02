@@ -45,6 +45,7 @@
         "Rooms.AgentBadge",
         "ConnectedAgents.BelongsTo",
         "ConnectedAgents.ChatNotAnsweredYet",
+        "ConnectedAgents.ChatWhereItAnswers",
         "ConnectedAgents.ChatWaiting",
         "ConnectedAgents.ChatSent"
       ],

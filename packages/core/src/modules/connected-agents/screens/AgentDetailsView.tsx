@@ -178,7 +178,10 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
             </ThemedText>
             <AgentTag />
           </View>
-          <ThemedText style={styles.line}>{t('ConnectedAgents.BelongsTo', { owner: agent.ownerName })}</ThemedText>
+          {/* With no owner's name, the line is left out rather than drawn ending in nothing (F6), as the chat does. */}
+          {agent.ownerName ? (
+            <ThemedText style={styles.line}>{t('ConnectedAgents.BelongsTo', { owner: agent.ownerName })}</ThemedText>
+          ) : null}
           {handle ? <ThemedText style={styles.mention}>{t('ConnectedAgents.MentionAs', { handle })}</ThemedText> : null}
           <View style={{ paddingTop: 4 }}>{chip}</View>
         </View>
