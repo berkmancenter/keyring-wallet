@@ -83,6 +83,9 @@ export interface AgentDetailsViewProps {
 
 export type { AgentActionLine, AgentActionLineKey, AgentActionName } from '../components/AgentActionNotice'
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as AgentIdentityBody does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 const styles = StyleSheet.create({
   body: { padding: 16, gap: 14, paddingBottom: 28 },
   head: { flexDirection: 'row', gap: 14, alignItems: 'flex-start' },
@@ -180,12 +183,22 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
           </View>
           {/* With no owner's name, the line is left out rather than drawn ending in nothing (F6), as the chat does. */}
           {agent.ownerName ? (
-            <ThemedText style={styles.line}>{t('ConnectedAgents.BelongsTo', { owner: agent.ownerName })}</ThemedText>
+            <ThemedText style={styles.line}>
+              {t('ConnectedAgents.BelongsTo', { owner: agent.ownerName, ...RAW })}
+            </ThemedText>
           ) : null}
-          {handle ? <ThemedText style={styles.mention}>{t('ConnectedAgents.MentionAs', { handle })}</ThemedText> : null}
+          {handle ? (
+            <ThemedText style={styles.mention}>{t('ConnectedAgents.MentionInRooms', { handle, ...RAW })}</ThemedText>
+          ) : null}
           <View style={{ paddingTop: 4 }}>{chip}</View>
         </View>
       </View>
+      {/* What revoking did, in the one fact Keyring checks: the VTA no longer lists the agent (F11, 12-01). */}
+      {agent.status === 'revoked' ? (
+        <ThemedText style={styles.line} accessibilityRole="alert" testID={testIdWithKey('AgentDetailsRevokedOutcome')}>
+          {t('ConnectedAgents.RevokedOutcome', { name: agent.name, ...RAW })}
+        </ThemedText>
+      ) : null}
 
       {onMessage ? (
         <Button
@@ -208,11 +221,19 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
           accessibilityLabel={t('ConnectedAgents.KeepConnected')}
         />
       ) : null}
+      {/* What "Keep it connected" changes: without it, the agent's 4 hours end at the chip's time (F8, 12-01). */}
+      {!actionLines.keepConnected && onKeepConnected && agent.temporary && actions.includes('extend') && agent.until ? (
+        <ThemedText style={styles.small} testID={testIdWithKey('AgentDetailsKeepConnectedHelper')}>
+          {t('ConnectedAgents.KeepConnectedHelper', { time: agent.until })}
+        </ThemedText>
+      ) : null}
 
       {agent.keyChanged ? (
         <View style={styles.warn} accessible accessibilityRole="alert" testID={testIdWithKey('AgentDetailsKeyChanged')}>
           <Icon name="alert-outline" size={20} color={AGENT_COLORS.warnText} accessibilityElementsHidden />
-          <ThemedText style={styles.warnText}>{t('ConnectedAgents.KeyChanged', { name: agent.name })}</ThemedText>
+          <ThemedText style={styles.warnText}>
+            {t('ConnectedAgents.KeyChanged', { name: agent.name, ...RAW })}
+          </ThemedText>
         </View>
       ) : null}
       {agent.drift ? (
@@ -230,12 +251,13 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
       {answersOthers ? <AnswersOthersRow {...answersOthers} /> : null}
 
       <View style={styles.group} testID={testIdWithKey('AgentDetailsMemories')}>
-        <View style={styles.fact} accessible>
-          <Icon name="layers-outline" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
-          <ThemedText style={[styles.factText, styles.bold]}>
-            {agent.memories.length > 0 ? t('ConnectedAgents.Memories', { names }) : t('ConnectedAgents.NoMemory')}
-          </ThemedText>
-        </View>
+        {/* With memories, each has its own row below, so the group does not name them a second time (F9, 12-01). */}
+        {agent.memories.length > 0 ? null : (
+          <View style={styles.fact} accessible>
+            <Icon name="layers-outline" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
+            <ThemedText style={[styles.factText, styles.bold]}>{t('ConnectedAgents.NoMemory')}</ThemedText>
+          </View>
+        )}
         {agent.memories.map((memory) => {
           const c = counts?.[memory.id]
           return (
@@ -330,10 +352,15 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
             onPress={onChangeMemories}
             accessibilityRole="button"
             accessibilityLabel={t('ConnectedAgents.ChangeMemories')}
+            accessibilityHint={t('ConnectedAgents.ChangeMemoriesHelper')}
             testID={testIdWithKey('AgentDetailsChangeMemories')}
           >
             <Icon name="pencil-outline" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
-            <ThemedText style={[styles.factText, styles.link]}>{t('ConnectedAgents.ChangeMemories')}</ThemedText>
+            {/* The helper says what the row does, as "Your memories" does below (F10, 12-01). */}
+            <View style={styles.entryText}>
+              <ThemedText style={[styles.factText, styles.link]}>{t('ConnectedAgents.ChangeMemories')}</ThemedText>
+              <ThemedText style={styles.small}>{t('ConnectedAgents.ChangeMemoriesHelper')}</ThemedText>
+            </View>
             <Icon name="chevron-right" size={22} color="#8E8E93" accessibilityElementsHidden />
           </TouchableOpacity>
         )}
