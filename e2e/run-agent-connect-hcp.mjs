@@ -11,7 +11,7 @@
  * USE_PIN_AT ("x,y") to answer the system's prompt with the device PIN first. iOS: drivers/hcpIos.mjs.
  *
  * Output: `LAB-HCP <json>` on its last line, hcp-result.json and the CLI's hcp-cli.stdout, hcp-cli.stderr and
- * hcp-events.jsonl in the run directory (E2E_RUN_DIR). Exit 0 when every step passed; 1 otherwise.
+ * hcp-events.jsonl and hcp-answers.json in the run directory (E2E_RUN_DIR). Exit 0 when every step passed; 1 otherwise.
  */
 import "./lib/cli-guard.js";
 import { spawn } from "node:child_process";
@@ -31,6 +31,16 @@ const PLATFORM = env.PLATFORM || "android";
 const runDir = env.E2E_RUN_DIR || process.cwd();
 const home = env.HCP_CLI_HOME;
 const eventsFile = home ? join(home, ".config", "vta-agent-memory", "hcp-events.jsonl") : "";
+// What the CLI saw of "Answers on" (the directive Keyring sets, delivered with a query): no token, no directive text.
+const answersFile = home ? join(home, ".config", "vta-agent-memory", "hcp-answers.json") : "";
+/** hcp-answers.json, parsed; null when absent or unreadable. */
+function readAnswersOn() {
+  try {
+    return answersFile && existsSync(answersFile) ? JSON.parse(readFileSync(answersFile, "utf8")) : null;
+  } catch {
+    return null;
+  }
+}
 const outFile = join(runDir, "hcp-cli.stdout");
 const errFile = join(runDir, "hcp-cli.stderr");
 const log = (l) => console.log(`[hcp] ${new Date().toISOString().slice(11, 19)}Z ${l}`);
@@ -46,6 +56,7 @@ function cliHandle() {
     stderr: readHcpStderr(err),
     stdout: readHcpStdout(out),
     events: existsSync(eventsFile) ? readHcpEvents(readFileSync(eventsFile, "utf8")) : [],
+    answersOn: readAnswersOn(),
     exit,
   });
   return {
@@ -87,7 +98,12 @@ function cliHandle() {
       p.stdin.write(`${question}\n`);
     },
     async files() {
-      return { "hcp-cli.stdout": out, "hcp-cli.stderr": err, "hcp-events.jsonl": existsSync(eventsFile) ? readFileSync(eventsFile, "utf8") : "" };
+      return {
+        "hcp-cli.stdout": out,
+        "hcp-cli.stderr": err,
+        "hcp-events.jsonl": existsSync(eventsFile) ? readFileSync(eventsFile, "utf8") : "",
+        "hcp-answers.json": existsSync(answersFile) ? readFileSync(answersFile, "utf8") : "",
+      };
     },
     async stop() {
       if (!p || exit !== null) return;
@@ -130,6 +146,7 @@ try {
   await driver?.close().catch(() => undefined);
   stopAppium();
   if (eventsFile && existsSync(eventsFile)) copyFileSync(eventsFile, join(runDir, "hcp-events.jsonl"));
+  if (answersFile && existsSync(answersFile)) copyFileSync(answersFile, join(runDir, "hcp-answers.json"));
   writeFileSync(join(runDir, "hcp-result.json"), `${JSON.stringify(record, null, 2)}\n`);
   for (const r of record.results) log(`${r.id}: ${r.outcome}`);
   const line = { passed: record.passed, why: record.why, grantId: record.grantId ?? null, results: record.results.map(({ id, outcome }) => ({ id, outcome })) };

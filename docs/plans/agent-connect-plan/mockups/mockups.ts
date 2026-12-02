@@ -99,7 +99,7 @@ export const MOCKUPS: Mockup[] = [
       s.primaryButton('Approve', BOTTOM)
       s.tabBar('myAgent')
     },
-    notes: ['Shown after the right number was typed. "Approve" asks for the phone’s face or fingerprint check (§3.2 step 6).', 'HCP\'s checklist as it applies here (D42). With no memory picked the memories line reads "It will have no memory." and the purposes are omitted. The time and the memories are samples. Nothing here elects persistence.', 'The line "It can read a room only after you add it to one." is the P1 form; P0, with no rooms, omits it.'],
+    notes: ['Shown after the right number was typed. "Approve" asks for the phone’s lock: face, fingerprint or passcode (§3.2 step 6).', 'HCP\'s checklist as it applies here (D42). With no memory picked the memories line reads "It will have no memory." and the purposes are omitted. The time and the memories are samples. Nothing here elects persistence.', 'The line "It can read a room only after you add it to one." is the P1 form; P0, with no rooms, omits it.'],
   },
   {
     file: '06-agent-list.svg',
@@ -338,7 +338,7 @@ export const MOCKUPS: Mockup[] = [
         return sheet.secondaryButton('Not now', yy)
       })
     },
-    notes: ['From "Change memories" on the details (11), after the owner ticks a memory the agent lacks. It names every room, because widening applies at once in all of them (§3.15). "Allow" asks for face or fingerprint.', 'Narrowing is this sheet with its own copy ("Stop "Notes helper" using "Healthcare"?", "Stop using", "Keep"): one confirmation, no biometric.', 'Widening is decided (D34). The rooms sentence is the P1 form; P0 omits it.'],
+    notes: ['From "Change memories" on the details (11), after the owner ticks a memory the agent lacks. It names every room, because widening applies at once in all of them (§3.15). "Allow" asks for the phone’s lock.', 'Narrowing is this sheet with its own copy ("Stop "Notes helper" using "Healthcare"?", "Stop using", "Keep"): one confirmation, no phone check.', 'Widening is decided (D34). The rooms sentence is the P1 form; P0 omits it.'],
   },
   {
     file: '21-delete-memory.svg',
@@ -410,7 +410,7 @@ export const MOCKUPS: Mockup[] = [
         return sheet.secondaryButton('Not now', yy)
       })
     },
-    notes: ['P1. "Share" asks for the phone’s face or fingerprint check, which names the agent, the memory, the fields and the purpose (§3.15).', 'The date is a sample. The copy never says the copy is encrypted: memory is text on the VTA.'],
+    notes: ['P1. "Share" asks for the phone’s lock; the approval names the agent, the memory, the fields and the purpose (§3.15).', 'The date is a sample. The copy never says the copy is encrypted: memory is text on the VTA.'],
   },
   {
     file: '26-credential-in-memory.svg',
@@ -452,7 +452,7 @@ export const MOCKUPS: Mockup[] = [
         return sheet.secondaryButton('Not now', yy)
       })
     },
-    notes: ['P2 placeholder. "Join" asks for the phone’s face or fingerprint check. An agent never scans a join code (D31).', ROOMS_FROM_MESSAGES],
+    notes: ['P2 placeholder. "Join" asks for the phone’s lock. An agent never scans a join code (D31).', ROOMS_FROM_MESSAGES],
   },
 ]
 

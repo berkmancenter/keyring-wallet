@@ -389,6 +389,9 @@ type Line = {
   grant?: Promise<SelfGrantOutcome>
 }
 
+/** The two rights the self-grant asks for, as an `account/update` answer shows them. */
+type SelfGrantBits = { sendForwarded?: unknown; receiveForwarded?: unknown }
+
 type SelfGrantOutcome = { granted: true } | { granted: false; refused: boolean; code?: string; detail?: string }
 
 /**
@@ -611,10 +614,19 @@ export class AgentChatCarrier {
   }
 
   /**
-   * `messaging/account/update` with `acl.sendForwarded: true`, signed by `chatDid` for `authentication`, naming the
-   * account by the sha256 of `chatDid`. Granted only when the answer shows the right on (the mailbox's own reading,
-   * `walletMailbox.ts`); any other answer, and the mediator's refusal (a rejection carrying a status or a code,
-   * {@link mediatorRefusalOf}), is refused; a rejection carrying neither (no answer, a closed socket) is transport.
+   * `messaging/account/update` with `acl.sendForwarded: true` and `acl.receiveForwarded: true`, signed by `chatDid`
+   * for `authentication`, naming the account by the sha256 of `chatDid`. Granted only when the answer shows BOTH rights
+   * on (the mailbox's own reading, `walletMailbox.ts`); any other answer, and the mediator's refusal (a rejection
+   * carrying a status or a code, {@link mediatorRefusalOf}), is refused; a rejection carrying neither (no answer, a
+   * closed socket) is transport.
+   *
+   * **Why both (run 2 on 283).** `sendForwarded` lets Keyring send to the agent; `receiveForwarded` lets the agent's
+   * replies reach `chatDid`. A mediator whose default ACL lacks RECEIVE_FORWARDED (upstream's shipped default,
+   * `DENY_ALL,LOCAL,SEND_MESSAGES,RECEIVE_MESSAGES`) refuses a forward to an account without it, 403
+   * `e.p.delivery.refused` ("recipient is not accepting forwarded messages", affinidi-messaging-mediator `routing.rs`
+   * at f6ed815). The agent's own key gets both from the VTI SDK's acl-setup on every connect; Keyring's chat key asked
+   * only for the first, so the agent's replies, the VDC acceptance among them, were refused while Keyring's sends went
+   * through. A mediator that grants only one is not counted as granted: the chat would send and never hear back.
    */
   private async askSelfGrant(line: Line): Promise<SelfGrantOutcome> {
     const document = {
@@ -624,7 +636,7 @@ export class AgentChatCarrier {
       recipient: line.mediatorDid,
       issuedAt: wireTimestamp(),
       ...MEDIATOR_ASK_ERROR_FORMAT,
-      payload: { did: mailboxAccountKey(line.chatDid), acl: { sendForwarded: true } },
+      payload: { did: mailboxAccountKey(line.chatDid), acl: { sendForwarded: true, receiveForwarded: true } },
     }
     let answer: DidCommV2PlaintextMessage
     try {
@@ -641,13 +653,15 @@ export class AgentChatCarrier {
     }
     const body = (answer.body ?? {}) as { type?: unknown; payload?: unknown }
     const payload = body.payload as
-      | { account?: { acl?: { sendForwarded?: unknown } }; acl?: { sendForwarded?: unknown }; code?: unknown }
+      | { account?: { acl?: SelfGrantBits }; acl?: SelfGrantBits; code?: unknown }
       | undefined
     const acl = payload?.account?.acl ?? payload?.acl
-    if (acl?.sendForwarded === true) return { granted: true }
+    if (acl?.sendForwarded === true && acl?.receiveForwarded === true) return { granted: true }
     const said = [payload?.code, body.type].find((v): v is string => typeof v === 'string')
+    // Which of the two the answer showed on, so a one-bit grant is told apart from a refusal in the log.
+    const bits = `send ${acl?.sendForwarded === true ? 'on' : 'off'}, receive ${acl?.receiveForwarded === true ? 'on' : 'off'}`
     this.deps.agent.config.logger.info(
-      `${LOG_PREFIX} the self-grant for ${didPrefix(line.chatDid)} at ${didPrefix(line.mediatorDid)} was not confirmed: ${said ?? 'untyped answer'}`
+      `${LOG_PREFIX} the self-grant for ${didPrefix(line.chatDid)} at ${didPrefix(line.mediatorDid)} was not confirmed (${bits}): ${said ?? 'untyped answer'}`
     )
     return { granted: false, refused: true, code: said ? (codeIn(said) ?? said) : undefined }
   }

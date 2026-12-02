@@ -23,6 +23,9 @@ import AiAgentsScreen from '../AiAgentsScreen'
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
 
+// "Belongs to"'s name (F6), as a fake each test may set; undefined (not read) unless one does.
+const mockOwnerName: { current?: string } = {}
+jest.mock('../../../modules/connected-agents/ownerName', () => ({ useAgentOwnerName: () => mockOwnerName.current }))
 // The hooks, as fakes each test sets (`mock` names, so the factory below may read them).
 const mockHooks: Record<string, jest.Mock> = {}
 jest.mock('../../../modules/connected-agents/ConnectedAgentsProvider', () => {

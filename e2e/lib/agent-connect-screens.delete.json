@@ -9,6 +9,7 @@
       "marker": "MemoriesList",
       "frame": "57-memories-list.png",
       "kit": null,
+      "noKit": "the kit draws no memories list: frame 57 (canvas v43) is its only drawing; kit 21 draws the delete sheet the list opens",
       "words": [
         "ConnectedAgents.MemoriesTitle",
         "ConnectedAgents.MemoryCount",
@@ -23,6 +24,7 @@
       "marker": "MemoriesList",
       "frame": "57-memories-list.png",
       "kit": null,
+      "noKit": "the kit draws no memories list: frame 57 (canvas v43) is its only drawing; kit 21 draws the delete sheet the list opens",
       "words": [
         "ConnectedAgents.MemoriesTitle",
         "ConnectedAgents.MemoryCountFailed",
@@ -41,6 +43,7 @@
       "marker": "MemoriesList",
       "frame": "57-memories-list.png",
       "kit": null,
+      "noKit": "the kit draws no memories list: frame 57 (canvas v43) is its only drawing; kit 21 draws the delete sheet the list opens",
       "words": [
         "ConnectedAgents.MemoriesTitle",
         "ConnectedAgents.MemoryCountNoDate",
@@ -59,6 +62,7 @@
       "marker": "MemoriesList",
       "frame": "57-memories-list.png",
       "kit": null,
+      "noKit": "the kit draws no memories list: frame 57 (canvas v43) is its only drawing; kit 21 draws the delete sheet the list opens",
       "words": [
         "ConnectedAgents.MemoriesTitle",
         "ConnectedAgents.Delete"

@@ -5,7 +5,7 @@
  */
 import { fireEvent, render, waitFor } from '@testing-library/react-native'
 import React from 'react'
-import { AccessibilityInfo, Text } from 'react-native'
+import { AccessibilityInfo, StyleSheet, Text } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import en from '../../../localization/en/en.json'
@@ -16,7 +16,10 @@ import { MATCH_NUMBER_DIGITS } from '../pairing'
 import ConnectAgentForm, { ConnectGuard } from '../screens/ConnectAgentForm'
 import ConnectFailureView from '../screens/ConnectFailureView'
 import ConnectNumberView from '../screens/ConnectNumberView'
-import ConnectScanView from '../screens/ConnectScanView'
+import SVGOverlay, { MaskType } from '../../../components/misc/SVGOverlay'
+import ConnectScanView, { SCAN_BACKGROUND } from '../screens/ConnectScanView'
+import { ThemeProvider } from '../../../contexts/theme'
+import { bifoldTheme } from '../../../theme'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 
@@ -129,6 +132,96 @@ describe('ConnectScanView', () => {
     expect(tree.getByText('camera here')).toBeTruthy()
   })
 
+  it("is drawn in Keyring's standard scanner frame: the camera fills the screen behind the viewfinder mask", () => {
+    const tree = show(<ConnectScanView camera={<Text testID="the-camera">camera here</Text>} onLink={jest.fn()} />)
+    // The camera is the screen's own first child, as in components/misc/QRScanner.tsx: not inside a smaller box.
+    type Node = { props?: { testID?: string }; children?: (Node | string)[] | null }
+    const find = (node: Node | string | null, testID: string): Node | undefined => {
+      if (!node || typeof node === 'string') return undefined
+      if (node.props?.testID === testID) return node
+      for (const child of node.children ?? []) {
+        const found = find(child, testID)
+        if (found) return found
+      }
+      return undefined
+    }
+    const screen = find(tree.toJSON() as Node, id('ConnectScan'))
+    expect((screen?.children?.[0] as Node)?.props?.testID).toBe('the-camera')
+    // The same viewfinder mask, the standard scanner's: a QR code mask in white, laid over the whole screen.
+    const overlay = tree.getByTestId(id('ConnectScanOverlay'))
+    expect(overlay.props.pointerEvents).toBe('none')
+    expect(tree.UNSAFE_getByType(SVGOverlay).props).toMatchObject({ maskType: MaskType.QR_CODE })
+    // CONTROL: pasting draws no camera and no mask.
+    fireEvent.press(tree.getByTestId(id('ConnectScanPaste')))
+    expect(tree.queryByTestId('the-camera')).toBeNull()
+    expect(tree.queryByTestId(id('ConnectScanOverlay'))).toBeNull()
+  })
+
+  it('lets taps through to the camera: the full-screen frame takes only its own title and link', () => {
+    const tree = show(<ConnectScanView camera={<Text testID="the-camera">camera here</Text>} onLink={jest.fn()} />)
+    // The frame is the view that holds the title (it spans the screen, over the camera's focus area).
+    const title = tree.getByText('ConnectedAgents.ScanTitle')
+    let frame = title.parent
+    while (frame && frame.props.pointerEvents === undefined) frame = frame.parent
+    expect(frame?.props.pointerEvents).toBe('box-none')
+    // CONTROL: the overlay above it is the mask, which takes no taps at all.
+    expect(tree.getByTestId(id('ConnectScanOverlay')).props.pointerEvents).toBe('none')
+  })
+
+  it('keeps the paste link named for screen readers', () => {
+    const tree = show(<ConnectScanView camera={<Text>camera here</Text>} onLink={jest.fn()} />)
+    expect(tree.getByTestId(id('ConnectScanPaste')).props.accessibilityLabel).toBe('ConnectedAgents.PasteLinkInstead')
+  })
+
+  describe("in Keyring's own theme (brand.secondaryBackground #F5F5F5, core's is #313132)", () => {
+    // WCAG relative luminance and contrast ratio.
+    const luminance = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      const lin = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+      return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+    }
+    const contrast = (a: string, b: string) => {
+      const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+      return (hi + 0.05) / (lo + 0.05)
+    }
+    const KEYRING_LIGHT = '#F5F5F5'
+    const keyringLike = {
+      ...bifoldTheme,
+      themeName: 'keyring-like',
+      ColorPalette: {
+        ...bifoldTheme.ColorPalette,
+        brand: { ...bifoldTheme.ColorPalette.brand, secondaryBackground: KEYRING_LIGHT },
+      },
+    }
+    const showKeyring = (node: React.ReactElement) =>
+      show(
+        <ThemeProvider themes={[keyringLike]} defaultThemeName="keyring-like">
+          {node}
+        </ThemeProvider>
+      )
+    const ground = (tree: ReturnType<typeof show>) =>
+      StyleSheet.flatten(tree.getByTestId(id('ConnectScan')).props.style).backgroundColor as string
+    const ink = (tree: ReturnType<typeof show>) =>
+      StyleSheet.flatten(tree.getByText('ConnectedAgents.ScanTitle').props.style).color as string
+
+    it('the CONTROL: white words on that light grey fail the 4.5:1 contrast check', () => {
+      expect(contrast('#FFFFFF', KEYRING_LIGHT)).toBeLessThan(4.5)
+    })
+
+    it("the pasting step's heading can be read: dark ground, white words, at least 4.5:1", () => {
+      const tree = showKeyring(<ConnectScanView camera={<Text>camera here</Text>} onLink={jest.fn()} />)
+      fireEvent.press(tree.getByTestId(id('ConnectScanPaste')))
+      expect(ground(tree)).toBe(SCAN_BACKGROUND)
+      expect(ground(tree)).not.toBe(KEYRING_LIGHT)
+      expect(contrast(ink(tree), ground(tree))).toBeGreaterThanOrEqual(4.5)
+    })
+
+    it("so can the scanning step's, before the camera draws", () => {
+      const tree = showKeyring(<ConnectScanView camera={<Text>camera here</Text>} onLink={jest.fn()} />)
+      expect(contrast(ink(tree), ground(tree))).toBeGreaterThanOrEqual(4.5)
+    })
+  })
+
   it('takes a pasted link instead, sent where a scanned one goes', () => {
     const onLink = jest.fn()
     const tree = show(<ConnectScanView camera={<Text>camera here</Text>} onLink={onLink} />)
@@ -138,6 +231,7 @@ describe('ConnectScanView', () => {
     expect(go().props.accessibilityState.disabled).toBe(true)
     fireEvent.changeText(tree.getByTestId(id('ConnectScanLink')), '  https://example.org/agent-connect?_oob=abc  ')
     fireEvent.press(go())
+    expect(onLink).toHaveBeenCalledTimes(1)
     expect(onLink).toHaveBeenCalledWith('https://example.org/agent-connect?_oob=abc')
   })
 })
