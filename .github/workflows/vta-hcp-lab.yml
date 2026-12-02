@@ -1,7 +1,7 @@
 name: VTA with HCP for the lab
 
 # Builds vta-service, upstream's VTA, with its `hcp` feature (the Human Context Protocol provider) on top of the
-# default features, as a macOS arm64 binary for our own agent-connect lab stack. Upstream publishes no build with
+# default features, as a macOS arm64 debug binary for our own agent-connect lab stack. Upstream publishes no build with
 # hcp (the feature is off by default and its Dockerfile leaves it out), and the Farm's images carry none, so this is
 # how we test the HCP client against a real provider before the Farm offers one. Lab use only: the binary never runs
 # on the Farm or for a person's data.
@@ -36,7 +36,7 @@ env:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - name: Which commit
         id: name
@@ -76,8 +76,10 @@ jobs:
       - name: Build vta-service with hcp
         working-directory: vti
         run: |
-          cargo build --locked --release -p vta-service --features "$FEATURES"
-          mkdir -p ../out && cp target/release/vta ../out/vta
+          # A debug build, as the lab's own recipe uses (ref-25 lab/vta.sh: target/debug/vta). The release profile spent
+          # over 50 minutes on the vta-service crate alone and hit the job's timeout (run 46830592792).
+          cargo build --locked -p vta-service --features "$FEATURES"
+          mkdir -p ../out && cp target/debug/vta ../out/vta
 
       - name: The binary runs
         shell: bash
