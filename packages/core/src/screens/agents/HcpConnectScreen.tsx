@@ -17,16 +17,19 @@
  * Registered only when `isHcpEnabled()` (`MyAgentStack.tsx`), which is also when `ConnectedAgentsRoot` mounts the
  * HCP ports this screen's hook needs.
  */
+import { HeaderHeightContext } from '@react-navigation/elements'
 import type { StackScreenProps } from '@react-navigation/stack'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native'
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 
 import Button, { ButtonType } from '../../components/buttons/Button'
 import { ThemedText } from '../../components/texts/ThemedText'
 import { readHcpConnectLink } from '../../modules/connected-agents/hcp/connectLink'
 import { useHcpApproveFlow } from '../../modules/connected-agents/hcp/hooks'
 import HcpConnectFlowView from '../../modules/connected-agents/hcp/screens/HcpConnectFlowView'
+import { useMeasuredKeyboardOffset } from '../../modules/trust-tasks/screens/keyboardOffset'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 import { testIdWithKey } from '../../utils/testable'
 
@@ -53,15 +56,26 @@ const styles = StyleSheet.create({
  * The name step: "Name this agent", the field and "Continue" (the base name step's words, `ConnectAgentForm`; the HCP
  * lane has no frame of its own for it, and no memory picker: an HCP agent's memories are the VTA's `vta-hcp` ones).
  */
-const HcpNameStep: React.FC<{ onContinue: (name: string) => void; onCancel: () => void }> = ({
+export const HcpNameStep: React.FC<{ onContinue: (name: string) => void; onCancel: () => void }> = ({
   onContinue,
   onCancel,
 }) => {
   const { t } = useTranslation()
   const [name, setName] = useState('')
   const given = name.trim()
+  // The field is focused at once, and the keyboard covered Continue (Alberto, 15:22 screenshot). The base connect's
+  // steps (#1391, #1408): keyboard-controller's view lifts the bar by the keyboard's overlap, from where the view sits
+  // on screen, measured (the header height a screen is told can leave out the status bar).
+  const keyboard = useMeasuredKeyboardOffset(useContext(HeaderHeightContext) ?? 0)
   return (
-    <View style={styles.screen} testID={testIdWithKey('HcpConnectName')}>
+    <KeyboardAvoidingView
+      ref={keyboard.ref}
+      onLayout={keyboard.onLayout}
+      style={styles.screen}
+      behavior="padding"
+      keyboardVerticalOffset={keyboard.offset}
+      testID={testIdWithKey('HcpConnectName')}
+    >
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <ThemedText style={styles.label} accessibilityRole="header">
           {t('ConnectedAgents.NameThisAgent')}
@@ -92,7 +106,7 @@ const HcpNameStep: React.FC<{ onContinue: (name: string) => void; onCancel: () =
           accessibilityLabel={t('Global.Cancel')}
         />
       </View>
-    </View>
+    </KeyboardAvoidingView>
   )
 }
 
