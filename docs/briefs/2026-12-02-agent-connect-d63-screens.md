@@ -50,7 +50,7 @@ When D63 becomes the default, `pairCommand.ts`, `PairCommandRow` and `PairComman
 | D11   | Already connected elsewhere    | `FailPinMismatch`. Names nothing (R12); the terminal says which.                                                                                                                                                                                                                                                                                         |
 | D12   | Expired, locked, or unreadable | `FailExpired`; `FailLocked_one`/`_other`; `FailGeneric`.                                                                                                                                                                                                                                                                                                 |
 
-D7 to D12 are the existing failure screen (`ConnectFailureView`) with its line and "Done". None offers "Try again": a new
+D7 to D12 are the existing failure screen (`ConnectFailureView`) with its line and "Close" (`Global.Close`). None offers "Try again": a new
 `pair` in the terminal is the only way on.
 
 ## 4. Which answer shows which screen
