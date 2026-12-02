@@ -64,7 +64,7 @@ export interface FoldOptions {
   /**
    * The order "later" means, for each person's latest reaction and for timeline ties: by default the event id (a ULID,
    * in the order its sender made them). The agent chat passes its arrival order while the agent's ids are opaque
-   * (`agentArrivalOrder`; TODO: back to the default once the agent-connect plugin sends ULIDs).
+   * (`agentArrivalOrder`, kept after the plugin sends ULIDs, for the opaque events already stored).
    */
   order?: (a: ChatEventRecord, b: ChatEventRecord) => number
 }

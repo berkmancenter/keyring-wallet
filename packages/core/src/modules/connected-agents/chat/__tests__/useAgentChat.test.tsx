@@ -634,6 +634,26 @@ describe("an agent's opaque event ids (until the plugin sends ULIDs)", () => {
     expect(second.sentTime.getTime()).toBeGreaterThan(first.sentTime.getTime())
   })
 
+  // Review of #1409: the mediator's transport hands frames over concurrently. Unlocked, two receives read the chat
+  // before either saved, took the same time, and their order fell to the store's listing.
+  it('two frames handed over at once are stored one after the other, each at its own time, in the order they came', async () => {
+    const t = await started(setup())
+    await Promise.all([
+      t.fromAgent(reply('one', { eventId: 'aaaaaaaaaaaaaaaaaaaaa1' })),
+      t.fromAgent(reply('two', { eventId: 'AAAAAAAAAAAAAAAAAAAAA2' })),
+    ])
+    const stored = await t.stored()
+    expect(new Set(stored.map((e) => e.sentTime.getTime())).size).toBe(2)
+    expect((await view(t)).messages?.map((m) => m.text)).toEqual(['one', 'two'])
+  })
+
+  it('the same frame handed over twice at once is kept once', async () => {
+    const t = await started(setup())
+    const event = reply('once', { eventId: OPAQUE })
+    await Promise.all([t.fromAgent(event), t.fromAgent(event)])
+    expect(await t.stored()).toHaveLength(1)
+  })
+
   it('the agent removes its own reaction, by its opaque id', async () => {
     const t = await started(setup())
     await t.service.send(t.record.id, 'question')

@@ -28,7 +28,8 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<ChatEventType>(['message', 'rea
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/
 
 /**
- * TODO(strict again once the agent-connect plugin sends ULIDs; then remove this, `opaqueIds` and `agentArrivalOrder`):
+ * TODO(strict again once the agent-connect plugin sends ULIDs; then remove this and `opaqueIds`, but keep the agent
+ * chat's `agentArrivalOrder`, which places the opaque events already stored):
  * an event id as the plugin sends it today, 16 random bytes in base64url (22 characters), not the ULID keyring.chat/1
  * requires. Accepted only where a caller asks (`opaqueIds`: the agent chat's receive path), never for a contact chat
  * or a room. It carries no time, so the agent chat orders such events by when they arrived, never by the id.

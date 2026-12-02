@@ -190,10 +190,14 @@ export function unansweredOf(events: readonly ChatEventRecord[]): number {
 }
 
 /**
- * TODO(back to the fold's default once the agent-connect plugin sends ULIDs): "later" in the agent chat is when an event
- * was stored here, since the agent's ids are opaque and carry no time; an opaque id is never compared as text with a
- * ULID. A received event with an opaque id is stored after everything already in the chat (`receive`), so two of them
- * never tie. At a tie, two ULIDs keep their id order, and what this phone sent comes before what it received.
+ * "Later" in the agent chat is when an event was stored here, since the agent's ids are opaque today and carry no time;
+ * an opaque id is never compared as text with a ULID. `receive` stores each received event, one at a time per agent,
+ * after everything already in the chat, so no two received events tie. A tie is then between what this phone sent:
+ * two ULIDs keep their id order; or between a sent and a received event: what this phone sent comes first.
+ *
+ * TODO(when the agent-connect plugin sends ULIDs and the parser is strict again): keep this order for the agent chat.
+ * Events already stored keep their opaque ids, and only this order places them; the fold's default would compare them
+ * as text.
  */
 export function agentArrivalOrder(a: ChatEventRecord, b: ChatEventRecord): number {
   const byTime = a.sentTime.getTime() - b.sentTime.getTime()
@@ -525,36 +529,48 @@ export class AgentChatService {
       return
     }
     const connectionId = chatConnectionOf(record)
-    const stored = await this.deps.events.list(connectionId)
-    if (stored.some((e) => e.eventId === event.eventId)) return
-    const wasStopped = unansweredOf(stored) >= AGENT_CHAT_STOP_AFTER
-    // TODO(with opaqueIds): an opaque id carries no time, so its place is when it arrived: after everything already
-    // stored in this chat, even within the same millisecond (agentArrivalOrder).
-    const latest = stored.reduce((t, e) => Math.max(t, e.sentTime.getTime()), 0)
-    const sentTime = new Date(isUlid(event.eventId) ? this.now : Math.max(this.now, latest + 1))
-    await this.deps.events.save(
-      new ChatEventRecord({
-        connectionId,
-        role: 'received',
-        eventId: event.eventId,
-        eventType: event.type,
-        clientTs: event.clientTs,
-        sentTime,
-        ...(event.type === 'message'
-          ? {
-              content: event.content,
-              inReplyTo: event.inReplyTo,
-              // No photos or files in P0: the message is kept, and its bubble says the attachment is unsupported.
-              ...(event.attachments ? { attachments: [{ unsupported: 'not-saved' as const }] } : {}),
-            }
-          : {}),
-        ...(event.type === 'reaction' ? { target: event.target, emoji: event.emoji } : {}),
-        ...(event.type === 'redaction' ? { target: event.target } : {}),
-      })
-    )
+    // One receive at a time per agent (its own key, apart from the send lock): the mediator's transport hands frames
+    // over concurrently, and two read before either saved would take the same place below, or both pass the duplicate
+    // check (review of #1409).
+    const wasStopped = await this.receiveLocked(agentId, async () => {
+      const stored = await this.deps.events.list(connectionId)
+      if (stored.some((e) => e.eventId === event.eventId)) return undefined
+      // An agent's event is placed by when it arrived (agentArrivalOrder): after everything already stored in this
+      // chat, even within the same millisecond, so no two received events share a time.
+      const latest = stored.reduce((t, e) => Math.max(t, e.sentTime.getTime()), 0)
+      const sentTime = new Date(Math.max(this.now, latest + 1))
+      const stopped = unansweredOf(stored) >= AGENT_CHAT_STOP_AFTER
+      await this.deps.events.save(
+        new ChatEventRecord({
+          connectionId,
+          role: 'received',
+          eventId: event.eventId,
+          eventType: event.type,
+          clientTs: event.clientTs,
+          sentTime,
+          ...(event.type === 'message'
+            ? {
+                content: event.content,
+                inReplyTo: event.inReplyTo,
+                // No photos or files in P0: the message is kept, and its bubble says the attachment is unsupported.
+                ...(event.attachments ? { attachments: [{ unsupported: 'not-saved' as const }] } : {}),
+              }
+            : {}),
+          ...(event.type === 'reaction' ? { target: event.target, emoji: event.emoji } : {}),
+          ...(event.type === 'redaction' ? { target: event.target } : {}),
+        })
+      )
+      return stopped
+    })
+    if (wasStopped === undefined) return
     this.mismatched.delete(agentId)
     this.changed()
     if (wasStopped || this.pacedTimers.has(agentId)) void this.resume(agentId, ['paced']).catch(() => undefined)
+  }
+
+  /** One receive at a time per agent, so each received event's place and the duplicate check hold. */
+  private receiveLocked<T>(agentId: string, work: () => Promise<T>): Promise<T> {
+    return withKeyLock(`connected-agents|agent-chat-receive|${agentId}`, work)
   }
 
   /**
