@@ -1108,6 +1108,52 @@ describe('AgentDetailsScreen', () => {
     await waitFor(() => expect(view.queryByTestId(id('RevokeAgentSheet'))).toBeNull())
   })
 
+  // F11 (run 1 on 283): after a confirmed Revoke the details said "Connected", with Revoke offered, until the re-read
+  // landed. The listing here never changes, so what is shown after the press is the screen's own.
+  describe('a confirmed revoke shows at once (F11)', () => {
+    const shownStatus = (view: ReturnType<typeof details>) => view.UNSAFE_getByType(AgentDetailsView).props.agent.status
+    const revokeAndWait = async (view: ReturnType<typeof details>) => {
+      fireEvent.press(view.getByTestId(id('AgentDetailsRevoke')))
+      fireEvent.press(view.getByTestId(id('RevokeAgentConfirm')))
+      await waitFor(() => expect(view.queryByTestId(id('RevokeAgentSheet'))).toBeNull())
+    }
+
+    it('revoked: the status is revoked before any re-read, Revoke is no longer offered, and Message goes', async () => {
+      ;(revokeAgentConnection as jest.Mock).mockResolvedValue({ kind: 'revoked' })
+      mockChatService = {}
+      const view = details()
+      expect(shownStatus(view)).toBe('connectedUntil')
+      expect(view.getByTestId(id('AgentDetailsMessage'))).toBeTruthy()
+      await revokeAndWait(view)
+      expect(shownStatus(view)).toBe('revoked')
+      expect(view.queryByTestId(id('AgentDetailsRevoke'))).toBeNull()
+      expect(view.queryByTestId(id('AgentDetailsMessage'))).toBeNull()
+    })
+
+    it('CONTROL: a revoke not confirmed changes nothing shown: the status as listed, Revoke still offered', async () => {
+      ;(revokeAgentConnection as jest.Mock).mockResolvedValue({ kind: 'unreachable' })
+      const view = details()
+      fireEvent.press(view.getByTestId(id('AgentDetailsRevoke')))
+      fireEvent.press(view.getByTestId(id('RevokeAgentConfirm')))
+      await waitFor(() => expect(view.getByTestId(id('RevokeOutcomeNotice'))).toBeTruthy())
+      fireEvent.press(view.getByTestId(id('RevokeAgentKeep')))
+      expect(shownStatus(view)).toBe('connectedUntil')
+      expect(view.getByTestId(id('AgentDetailsRevoke'))).toBeTruthy()
+    })
+
+    it('an agent the listing already gives as revoked is not offered Message either', () => {
+      mockChatService = {}
+      mockHooks.useAgentConnection = jest.fn(() => ({
+        agent: agentView({ status: 'revoked' }),
+        loading: false,
+        refresh: jest.fn(),
+        actNames: [],
+        rooms: [],
+      }))
+      expect(details().queryByTestId(id('AgentDetailsMessage'))).toBeNull()
+    })
+  })
+
   it.each([
     [{ kind: 'notConfirmed', reason: 'entryRemains' }, 'ConnectedAgents.RevokeNotConfirmedBody'],
     [{ kind: 'unreachable' }, 'ConnectedAgents.RevokeUnreachable'],
