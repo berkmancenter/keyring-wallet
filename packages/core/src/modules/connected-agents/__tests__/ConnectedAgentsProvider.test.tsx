@@ -649,6 +649,24 @@ describe('stored first, and one names listing at a time (run 1 on 283, M2)', () 
       await waitFor(() => expect(result.current).toMatchObject({ agents: [], read: true, loading: false }))
     })
 
+    // 283.7: a reconcile that never answered, with no agent stored at the mount, left the list spinning; "Try again"
+    // joined the same reconcile and drew nothing. The phone's own records are read again on a refresh too.
+    it('no reconciled read yet and none stored at the mount: a refresh reads the stored records again', async () => {
+      const held = heldReconcile()
+      let stored: (typeof ONE)[] = []
+      const { services } = fakeServices({ reconcile: held.reconcile, listConnections: async () => stored })
+      const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+      await act(async () => undefined)
+      expect(result.current).toMatchObject({ agents: [], read: false, loading: true })
+      stored = [ONE]
+      await act(async () => {
+        void result.current.refresh()
+      })
+      await waitFor(() => expect(result.current.agents.map((a) => a.name)).toEqual(['One']))
+      expect(result.current).toMatchObject({ read: true, loading: false })
+      await act(async () => held.release())
+    })
+
     it('CONTROL: once a reconciled read is shown, a refresh reads through the reconcile alone', async () => {
       let stored = [ONE, TWO]
       const listConnections = jest.fn(async () => stored)
