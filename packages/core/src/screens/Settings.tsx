@@ -61,7 +61,16 @@ const Settings: React.FC<SettingsProps> = ({ navigation }) => {
       customAutoLockTimes,
     },
     historyEnabled,
-  ] = useServices([TOKENS.CONFIG, TOKENS.HISTORY_ENABLED])
+    appUpdate,
+  ] = useServices([TOKENS.CONFIG, TOKENS.HISTORY_ENABLED, TOKENS.UTIL_APP_UPDATE])
+  // The update installed over the store build, if any (testers' IN-1205, IN-1207): read once when the screen mounts.
+  const [updateRelease] = useState(() => {
+    try {
+      return appUpdate?.()
+    } catch {
+      return undefined
+    }
+  })
   // Agent connect's developer switch, read once when the screen mounts (the stacks read it the same way).
   const [agentConnect] = useState(isAgentConnectEnabled)
   const [expandedDropdown, setExpandedDropdown] = useState<'language' | 'autolock' | 'keepmessages' | null>(null)
@@ -848,7 +857,9 @@ const Settings: React.FC<SettingsProps> = ({ navigation }) => {
             >
               <View>
                 <ThemedText testID={testIdWithKey('Version')}>
-                  {`${t('Settings.Version')} ${getVersion()} ${t('Settings.Build')} (${getBuildNumber()})`}
+                  {`${t('Settings.Version')} ${getVersion()} ${t('Settings.Build')} (${getBuildNumber()})${
+                    updateRelease ? ` · ${t('Settings.Update')} ${updateRelease}` : ''
+                  }`}
                 </ThemedText>
                 <Assets.svg.logo style={{ alignSelf: 'center' }} width={150} height={75} />
               </View>

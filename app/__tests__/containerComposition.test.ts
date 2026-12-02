@@ -16,6 +16,7 @@ import path from 'path'
 import { container } from 'tsyringe'
 
 import { composeContainers } from '../container-compose'
+import { currentUpdateRelease } from '../src/ota/otaStatus'
 import { disarmLivePickup, setLivePickupEnabled } from '../src/utils/livePickup'
 import BCLogger from '../src/utils/logger'
 
@@ -82,6 +83,14 @@ describe('container composition', () => {
       setLivePickupEnabled(false)
       disarmLivePickup()
     }
+  }, 60_000)
+
+  // The Menu's version line (IN-1205, IN-1207): core reads the installed update through UTIL_APP_UPDATE.
+  it("the composed container gives the app's update reader; a bare bifold one answers no update", () => {
+    const { app } = composeContainers(((key: string) => key) as any, jest.fn(), jest.fn())
+    expect(app.resolve(TOKENS.UTIL_APP_UPDATE)).toBe(currentUpdateRelease)
+    const bare = new MainContainer(container.createChildContainer()).init()
+    expect(bare.resolve(TOKENS.UTIL_APP_UPDATE)()).toBeUndefined()
   }, 60_000)
 
   it("a bare bifold container gives bifold's default (the control)", async () => {

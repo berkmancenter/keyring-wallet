@@ -164,6 +164,8 @@ export class MainContainer implements Container {
     this._container.registerInstance(TOKENS.UTIL_PROOF_TEMPLATE, getProofRequestTemplates)
     this._container.registerInstance(TOKENS.UTIL_ATTESTATION_MONITOR, { useValue: undefined })
     this._container.registerInstance(TOKENS.UTIL_APP_VERSION_MONITOR, { useValue: undefined })
+    // No update known to core: the app registers its own reading (app/src/ota).
+    this._container.registerInstance(TOKENS.UTIL_APP_UPDATE, () => undefined)
     this._container.registerInstance(TOKENS.UTIL_CREDENTIAL_PROVISIONING_MONITOR, { useValue: undefined })
     this._container.registerInstance(TOKENS.UTIL_MESSAGE_PICKUP, defaultMessagePickupLifecycle)
     this._container.registerInstance(TOKENS.NOTIFICATIONS, {
