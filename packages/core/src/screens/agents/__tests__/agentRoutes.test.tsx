@@ -1226,6 +1226,14 @@ describe('AgentDetailsScreen', () => {
     })
 
     it('Remove goes back once, even when the refresh after it finds the agent gone', async () => {
+      // Remove is offered only for an agent that has ended (expired or revoked).
+      mockHooks.useAgentConnection = jest.fn(() => ({
+        agent: agentView({ status: 'expired', expiresAt: NOW - 1 }),
+        loading: false,
+        refresh: jest.fn(async () => undefined),
+        actNames: [],
+        rooms: [],
+      }))
       const nav = navigation()
       const view = details(nav)
       fireEvent.press(view.getByTestId(id('AgentDetailsRemove')))
