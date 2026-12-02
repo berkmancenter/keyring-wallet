@@ -4236,6 +4236,8 @@
     "MemoryCountRose": "Up {{count}} since you last looked.",
     "MemoryCountWarning": "\"{{memory}}\" holds more than {{limit}} items. If you didn't expect that, revoke the agent.",
     "MemoryCountFailed": "Couldn't count its items.",
+    "MemoryNamesFailed": "Couldn't check which memories it can use.",
+    "MemoryNameUnknown": "Name not available",
     "PendingMemory": "Doesn't have \"{{memory}}\" yet.",
     "TryAgain": "Try again",
     "MemoryAccessChanged": "Its memory access changed.",

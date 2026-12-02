@@ -15,6 +15,7 @@ import {
   useKeepConnectedOffered,
   useMemories,
   useMemoryCounts,
+  useMemoryNamesFailed,
   usePersonaList,
   usePersonas,
   useRevokeDeps,
@@ -777,5 +778,42 @@ describe('stored first, and one names listing at a time (run 1 on 283, M2)', () 
     expect(await sharedMemoryNames(services)).toEqual({ 'keyring-memory-educat1on': 'Education' })
     await sharedMemoryNames(services)
     expect(memoryNames).toHaveBeenCalledTimes(3)
+  })
+
+  // 283.7: a failed listing was dropped, so the details drew "Can use memory ." and blank names for good.
+  describe('useMemoryNamesFailed', () => {
+    it('a listing that fails is said; retry lists again, and an answer clears it', async () => {
+      let fail = true
+      const memoryNames = jest.fn(async () => {
+        if (fail) throw new Error('cannot read now')
+        return { 'keyring-memory-educat1on': 'Education' }
+      })
+      const { services } = fakeServices({ memoryNames })
+      const { result } = renderHook(() => useMemoryNamesFailed(), { wrapper: wrap(services) })
+      expect(result.current.failed).toBe(false)
+      await act(async () => {
+        await sharedMemoryNames(services).catch(() => undefined)
+      })
+      expect(result.current.failed).toBe(true)
+      fail = false
+      await act(() => result.current.retry())
+      expect(memoryNames).toHaveBeenCalledTimes(2)
+      expect(result.current.failed).toBe(false)
+    })
+
+    it('CONTROL: a listing that answers is never said to have failed, and a retry that fails again keeps it', async () => {
+      const answering = fakeServices({ memoryNames: async () => ({ a: 'A' }) }).services
+      const ok = renderHook(() => useMemoryNamesFailed(), { wrapper: wrap(answering) })
+      await act(async () => {
+        await sharedMemoryNames(answering)
+      })
+      expect(ok.result.current.failed).toBe(false)
+      const failing = fakeServices({ memoryNames: async () => Promise.reject(new Error('no')) }).services
+      const bad = renderHook(() => useMemoryNamesFailed(), { wrapper: wrap(failing) })
+      await act(() => bad.result.current.retry())
+      expect(bad.result.current.failed).toBe(true)
+      await act(() => bad.result.current.retry())
+      expect(bad.result.current.failed).toBe(true)
+    })
   })
 })

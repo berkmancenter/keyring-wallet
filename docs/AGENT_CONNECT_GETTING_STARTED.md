@@ -6,13 +6,13 @@ from the phone at any time.
 
 You need:
 
-- Keyring on your phone, with your VTA linked (Menu > My VTA) and an identity on it.
+- Keyring on your phone, with your VTA linked (Menu > My VTA).
+- Membership in a community. To connect an agent, you need to be a member of a community. Join one in Keyring first.
 - A computer with [Claude Code](https://claude.com/claude-code) and Rust 1.95 or newer.
 - Your VTA's DID, the address you linked it with.
 
-While agent connect is being tested, it is off by default. To turn it on: Menu > Settings, tap the version line at the
-bottom 10 times, and in Developer options turn on **"AI agents: connect an agent (developer)"** (and **"Agents in
-rooms (P1)"** for step 6). Then close Keyring and open it again.
+Agent connect and agents in rooms are on in Keyring; there is nothing to turn on. If you don't see them, close Keyring
+and open it again, so it picks up the latest update.
 
 ## 1. Install the plugin, in one folder
 
