@@ -4,13 +4,14 @@
  * height (`screens/Chat.tsx`), and never with a second avoider around it, which Chat.tsx records breaking the composer.
  */
 import { HeaderHeightContext } from '@react-navigation/elements'
-import { render } from '@testing-library/react-native'
+import { fireEvent, render } from '@testing-library/react-native'
 import React from 'react'
 import { GiftedChat } from 'react-native-gifted-chat'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import AgentChatScreen from '../../../screens/agents/AgentChatScreen'
+import { testIdWithKey } from '../../../utils/testable'
 import AgentChatView, { type AgentChatViewProps } from '../screens/AgentChatView'
 
 const HEADER = 91
@@ -52,6 +53,23 @@ describe('the agent chat and the keyboard (F4, F3)', () => {
       .filter((v) => v.props.behavior !== undefined)
     expect(avoiders).toHaveLength(1)
     expect(avoiders[0].props.keyboardVerticalOffset).toBe(HEADER)
+  })
+
+  // Review of #1384: the strip sits above the avoider, so the avoider starts lower by the strip's height.
+  it('with the strip shown (not connected), the offset is the header and the strip, as measured', () => {
+    const tree = show({ state: 'notConnected', heardFromAgent: false })
+    fireEvent(tree.getByTestId(testIdWithKey('AgentChatState')), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 40 } },
+    })
+    expect(tree.UNSAFE_getByType(GiftedChat).props.keyboardAvoidingViewProps).toEqual({
+      keyboardVerticalOffset: HEADER + 40,
+    })
+  })
+
+  it('CONTROL: with no strip (connected), the header alone', () => {
+    expect(show({ state: 'connected' }).UNSAFE_getByType(GiftedChat).props.keyboardAvoidingViewProps).toEqual({
+      keyboardVerticalOffset: HEADER,
+    })
   })
 
   it("the screen passes the stack header's height, as the contact chat does", () => {

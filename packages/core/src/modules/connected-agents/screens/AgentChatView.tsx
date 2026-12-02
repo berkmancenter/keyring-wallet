@@ -26,7 +26,7 @@
  *
  * @module connected-agents/screens/AgentChatView
  */
-import React, { useCallback, useMemo, useRef } from 'react'
+import React, { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { GiftedChat, type MessageProps } from 'react-native-gifted-chat'
@@ -197,6 +197,10 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
   )
   // Stopped at 20: nothing more is sent until the agent answers, so the composer takes nothing.
   const composerOff = stopped
+  // The strip sits above the list, outside GiftedChat's avoider, so the avoider starts lower by its height (review of
+  // #1384): keyboard-controller lifts by where the avoider's top is on screen, the header and the strip above it.
+  const [stripHeight, setStripHeight] = useState(0)
+  const strip = state === 'notConnected' && heardFromAgent !== undefined
 
   // GiftedChat lists newest first. Each message is the contact chat's, drawn by its bubble; a report is a system line.
   const gifted = useMemo<AgentGiftedMessage[]>(
@@ -208,7 +212,16 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
               text: item.message.text,
               createdAt: new Date(item.message.at),
               user: { _id: item.message.mine ? Role.me : Role.them },
-              renderEvent: () => <ThemedText testID={testIdWithKey('AgentChatBubble')}>{item.message.text}</ThemedText>,
+              // The contact chat's text styles (chat-messages.tsx): ChatMessage draws the text through renderEvent, so
+              // the bubble's own textStyle never reaches it, and an unstyled text is dark on the purple bubble.
+              renderEvent: () => (
+                <ThemedText
+                  style={item.message.mine ? theme.rightText : theme.leftText}
+                  testID={testIdWithKey('AgentChatBubble')}
+                >
+                  {item.message.text}
+                </ThemedText>
+              ),
               agentItem: item,
             }
           : {
@@ -221,7 +234,7 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
               agentItem: item,
             }
       ),
-    [items, t]
+    [items, t, theme]
   )
 
   const renderMessage = useCallback(
@@ -297,8 +310,12 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
 
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.screen} testID={testIdWithKey('AgentChat')}>
-      {state === 'notConnected' && heardFromAgent !== undefined ? (
-        <View style={styles.unreachable} testID={testIdWithKey('AgentChatState')}>
+      {strip ? (
+        <View
+          style={styles.unreachable}
+          testID={testIdWithKey('AgentChatState')}
+          onLayout={(e) => setStripHeight(e.nativeEvent.layout.height)}
+        >
           <Icon name="clock-outline" size={18} color={AGENT_COLORS.warnText} />
           <View style={styles.unreachableWords}>
             <ThemedText style={styles.unreachableText}>
@@ -313,7 +330,7 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
       ) : null}
       <GiftedChat<AgentGiftedMessage>
         // The contact chat's avoider, by the header's height (Chat.tsx): never a second one around it.
-        keyboardAvoidingViewProps={{ keyboardVerticalOffset: keyboardOffset }}
+        keyboardAvoidingViewProps={{ keyboardVerticalOffset: keyboardOffset + (strip ? stripHeight : 0) }}
         messages={gifted}
         user={{ _id: Role.me }}
         renderAvatar={() => null}
@@ -330,7 +347,8 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
         }
         // No emoji button, no camera, no "+": an agent chat carries text only in P0.
         renderComposer={(props) => renderComposer(props, theme, t('Chat.MessagePlaceholder'), composerOff)}
-        renderSend={(props) => renderSend(props, theme)}
+        // Stopped: Send is drawn greyed and sends nothing, so it never clears what was typed before the stop.
+        renderSend={(props) => renderSend(composerOff ? { ...props, text: '' } : props, theme)}
         // The field keeps the agent chat's own id, which the tests and the screen catalogue read.
         textInputProps={{ testID: testIdWithKey('AgentChatInput') }}
         onSend={(sent) => {

@@ -14,7 +14,7 @@ import { act, fireEvent, render } from '@testing-library/react-native'
 import React from 'react'
 import { StyleSheet } from 'react-native'
 import MaterialCommunityIcon from 'react-native-vector-icons/MaterialCommunityIcons'
-import { GiftedChat } from 'react-native-gifted-chat'
+import { GiftedChat, Send } from 'react-native-gifted-chat'
 import type * as reactI18next from 'react-i18next'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
@@ -32,6 +32,7 @@ import { ChatMessage } from '../../../components/chat/ChatMessage'
 import { AgentChatHeaderTitle } from '../components/AgentChatHeaderTitle'
 import { AgentTag } from '../components/AgentMark'
 import IconButton, { ButtonLocation } from '../../../components/buttons/IconButton'
+import { ThemeProvider } from '../../../contexts/theme'
 import { bifoldTheme } from '../../../theme'
 import AgentChatView, { type AgentChatViewProps, DELIVERY_KEY } from '../screens/AgentChatView'
 
@@ -445,6 +446,65 @@ describe('AgentChatView', () => {
     fireEvent.press(tree.getByTestId('GC_SEND_TOUCHABLE'))
     expect(onSend).toHaveBeenCalledWith('Thanks.')
     expect(tree.getByTestId(id('AgentChatInput')).props.value).toBe('')
+  })
+
+  // Review of #1384: the bubble's text is styled as the contact chat's (ChatTheme.rightText / leftText). Core's test
+  // theme is white on both sides, so Keyring's values are given here: white on the purple bubble, dark on the light.
+  test("the bubbles' words take the contact chat's text colours: mine light, the agent's dark", () => {
+    const keyringLike = {
+      ...bifoldTheme,
+      themeName: 'keyring-like-chat',
+      ChatTheme: {
+        ...bifoldTheme.ChatTheme,
+        rightText: { ...bifoldTheme.ChatTheme.rightText, color: '#FFFFFF' },
+        leftText: { ...bifoldTheme.ChatTheme.leftText, color: '#4A4A4A' },
+      },
+    }
+    const tree = render(
+      <BasicAppContext>
+        <ThemeProvider themes={[keyringLike]} defaultThemeName="keyring-like-chat">
+          <AgentChatView
+            name="Notes helper"
+            messages={[
+              { id: 'm1', mine: true, text: 'Summarise my notes.', at: '2026-11-27T10:38:00.000Z' },
+              { id: 'm2', mine: false, text: 'Here is a summary.', at: '2026-11-27T10:39:00.000Z' },
+            ]}
+            state="connected"
+            stopped={false}
+            onSend={jest.fn()}
+            formatTime={formatTime}
+          />
+        </ThemeProvider>
+      </BasicAppContext>
+    )
+    laidOut(tree)
+    const colourOf = (words: string) =>
+      StyleSheet.flatten(
+        tree.getAllByTestId(id('AgentChatBubble')).find((b) => textOf(b as unknown as Node) === words)!.props.style
+      ).color
+    expect(colourOf('Summarise my notes.')).toBe('#FFFFFF')
+    expect(colourOf('Here is a summary.')).toBe('#4A4A4A')
+  })
+
+  test('text typed before the session stopped: Send draws nothing to send, so a press never clears it', () => {
+    const element = (stopped: boolean) => (
+      <BasicAppContext>
+        <AgentChatView
+          name="Notes helper"
+          messages={[]}
+          state="connected"
+          stopped={stopped}
+          onSend={jest.fn()}
+          formatTime={formatTime}
+        />
+      </BasicAppContext>
+    )
+    const tree = laidOut(render(element(false)))
+    fireEvent.changeText(tree.getByTestId(id('AgentChatInput')), 'Hello?')
+    // CONTROL: open, Send holds the text.
+    expect(tree.UNSAFE_getByType(Send).props.text).toBe('Hello?')
+    tree.rerender(element(true))
+    expect(tree.UNSAFE_getByType(Send).props.text).toBe('')
   })
 
   // Stopped at 20, nothing reaches onSend, even if a send got past the disabled field (gifted-chat's own onSend).

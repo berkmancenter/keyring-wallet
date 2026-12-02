@@ -85,7 +85,7 @@ const MessageStack: React.FC<MessageStackProps> = ({ route, navigation }) => {
         component={RoomOffer}
         options={{ title: t('Rooms.Offer'), ...ScreenOptionsDictionary[Screens.RoomOffer] }}
       />
-      {/* An agent's chat opens here from its row in Messages (§7.9); it draws its own header, with its own Back. */}
+      {/* An agent's chat opens here from its row in Messages (§7.9), under the stack's header (F3, AgentChatScreen). */}
       {agentConnect ? (
         <Stack.Screen
           name={Screens.AgentChat}
