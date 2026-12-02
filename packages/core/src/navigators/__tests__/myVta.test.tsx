@@ -214,10 +214,13 @@ describe('"My VTA" under Settings', () => {
     expect(titles[VTA.indexOf(Screens.MyAgent)]).toBe('My VTA')
   })
 
-  it('control: the same rule over the tab of today finds the titles the move changes', () => {
+  it('control: the same rule over the tab of today finds the title the move changes', () => {
     setAgentConnectEnabled(false)
     const titles = titleKeys(stackOf(<MyAgentStack />).screens).map(english)
-    expect(titles.filter(breaksTheRule)).toEqual(['My Agent', 'Link your agent', 'Your agent', 'Set up your agent'])
+    // The tab's own "My Agent". The VTA screens' own titles name the VTA since #1418 ("My VTA", "Link your VTA",
+    // "Set up your VTA"), so the rule passes them in either stack.
+    expect(titles.filter(breaksTheRule)).toEqual(['My Agent'])
+    expect(titles).toEqual(expect.arrayContaining(['My VTA', 'Link your VTA', 'Set up your VTA']))
   })
 
   it('SettingStack registers "My VTA" with the moved stack only with the switch on', () => {
