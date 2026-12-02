@@ -150,7 +150,7 @@ describe('the containers with the rooms switch off', () => {
   }
 
   // control: passing the P1 props unconditionally (`const rooms = true` in AgentDetailsScreen and AiAgentsScreen)
-  // fails this test: MentionAs, the row, the every-room lines and the list line appear, and the trees differ.
+  // fails this test: MentionInRooms, the row, the every-room lines and the list line appear, and the trees differ.
   it.each([
     ['both switches off', () => undefined],
     ['agent connect on, rooms off', () => setAgentConnectEnabled(true)],
@@ -159,7 +159,7 @@ describe('the containers with the rooms switch off', () => {
     set()
     const expected = tip()
     const shown = details()
-    expect(shown.queryByText('ConnectedAgents.MentionAs')).toBeNull()
+    expect(shown.queryByText('ConnectedAgents.MentionInRooms')).toBeNull()
     expect(shown.queryByTestId(id('AnswersOthers'))).toBeNull()
     expect(shown.queryByText('ConnectedAgents.CanUseInEveryRoom')).toBeNull()
     expect(shown.queryByText('ConnectedAgents.CanUseEveryRoomAs')).toBeNull()
@@ -178,9 +178,9 @@ describe('the containers with the rooms switch off', () => {
 describe('AgentDetailsScreen with the rooms switch on', () => {
   beforeEach(roomsOn)
 
-  it('passes the handle, the persona, the act names and the row: MentionAs, the row and the every-room lines', () => {
+  it('passes the handle, the persona, the act names and the row: MentionInRooms, the row and the every-room lines', () => {
     const view = details()
-    expect(view.getByText('ConnectedAgents.MentionAs')).toBeTruthy()
+    expect(view.getByText('ConnectedAgents.MentionInRooms')).toBeTruthy()
     expect(view.getByTestId(id('AnswersOthers'))).toBeTruthy()
     expect(view.getByText('ConnectedAgents.CanUseInEveryRoom')).toBeTruthy()
     expect(view.getAllByText('ConnectedAgents.CanUseEveryRoomAs')).toHaveLength(1)

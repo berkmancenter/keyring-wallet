@@ -1,6 +1,13 @@
 /**
  * The VDC re-issue policy (docs/plans/agent-connect-plan.md §3.4): a grant with 48 hours or less left is replaced, for
- * an `active` connection whose entry one read (`entryRead.ts`) proved listed.
+ * an `active` connection whose entry one read (`entryRead.ts`) proved listed, when the new grant would end later than
+ * the one held, or the held one has lapsed, or its scope moved.
+ *
+ * **Only when it would last longer (run 2 on 283).** A temporary agent's grant ends at its entry's expiry, at most 4
+ * hours away, so it is always within 48 hours, and a new grant would end at the same instant. It was re-issued at every
+ * reconcile all the same: each time a new grant (a new `validFrom`, so a new digest), a VTA signature, and a send. The
+ * agent's acceptance of the grant it had then named one already replaced and was refused (`accepts-other-grant`), and
+ * the pair never settled. A temporary grant is now re-issued only once Extend or Keep it connected moves its end.
  *
  * When to ask (app start, opening the agent list or the details, Extend) is the services' (backlog fb-5). This module
  * decides which records are due, builds, signs and stores their new grant, and reports what it did as ids.
@@ -83,7 +90,6 @@ export async function reissueDueGrants(
       scopeDiffers(grantScopeOf(record.vdcGrant), vdcScopeOf(record))
     if (!due && !scopeMoved) continue
     try {
-      const keyId = await (ports.signingKeyIdOf ?? personaSigningKeyId)(record.ownerPersonaDid)
       const unsigned = buildVdcGrant({
         personaDid: record.ownerPersonaDid,
         agentDid: record.agentDid,
@@ -92,6 +98,14 @@ export async function reissueDueGrants(
         // A persistent agent's entry has no expiry, so its grant runs the full 7 days.
         ...(record.grantType === 'temporary' && record.expiresAt ? { entryExpiresAt: record.expiresAt } : {}),
       })
+      // Due by time alone, a grant is replaced only by one that ends later, or when it has lapsed (or names no end
+      // that can be read). Otherwise the new grant would say what the held one says, and only replace what the agent
+      // has accepted.
+      const heldUntil = Date.parse(validUntil)
+      const lapsed = Number.isNaN(heldUntil) || heldUntil <= now
+      const longer = Date.parse(unsigned.validUntil) > heldUntil
+      if (!scopeMoved && !lapsed && !longer) continue
+      const keyId = await (ports.signingKeyIdOf ?? personaSigningKeyId)(record.ownerPersonaDid)
       const grant = (await issueVdc(unsigned, vtaVdcSigner(ports.vdcSign, keyId))) as unknown as Record<string, unknown>
       const written = await ports.connections.update(record.id, (r) =>
         r.state === 'active' ? { ...r, vdcGrant: grant } : r

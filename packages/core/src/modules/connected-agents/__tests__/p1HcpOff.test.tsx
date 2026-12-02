@@ -451,8 +451,8 @@ describe('P1 with the HCP switch off (P0 and P1 on)', () => {
     const drawn = testIds(tree.toJSON())
     const p1 = ['AgentList', 'AgentDetails', 'AnswersOthers', 'AgentRoomSection', 'AgentRoomRow']
     expect(p1.filter((key) => !drawn.includes(id(key)))).toEqual([])
-    // The details' other P1 lines (the test translation answers the key): "Mention it as" and the room form.
-    expect(tree.getByText('ConnectedAgents.MentionAs')).toBeTruthy()
+    // The details' other P1 lines (the test translation answers the key): "In a room, type @…" and the room form.
+    expect(tree.getByText('ConnectedAgents.MentionInRooms')).toBeTruthy()
     expect(tree.getByText('ConnectedAgents.CanUseInEveryRoom')).toBeTruthy()
     expect(tree.getAllByText(NOTES_HELPER.name).length).toBeGreaterThan(0)
     // No HCP testID among those drawn.
