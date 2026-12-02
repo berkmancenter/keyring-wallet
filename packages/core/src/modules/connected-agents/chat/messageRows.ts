@@ -22,7 +22,7 @@ import { isAgentRoomsEnabled } from '../agentRoomsFlag'
 import { agentContacts } from '../status'
 import type { AgentConnection } from '../types'
 import { isKeyringLine } from './control'
-import { chatConnectionOf, useAgentChatService } from './useAgentChat'
+import { agentArrivalOrder, chatConnectionOf, useAgentChatService } from './useAgentChat'
 
 /** The row kind the agent chats take in `messagesListItems` (§3.14). */
 export const AGENT_MESSAGE_ROW_KIND = 'agent' as const
@@ -55,7 +55,9 @@ export function agentMessageRows(
     const chat = events?.get(chatConnectionOf(record))
     // Keyring's own lines are P1's (7.23): with its switch off, none is a row's preview, even one written while it was
     // on; the row shows the last message before it, as the chat itself does (agentChatView).
-    const messages = chat ? foldChatEvents([...chat]).messages.filter((m) => p1 || !isKeyringLine(m)) : []
+    const messages = chat
+      ? foldChatEvents([...chat], { order: agentArrivalOrder }).messages.filter((m) => p1 || !isKeyringLine(m))
+      : []
     const last = messages[messages.length - 1]
     if (!last) return { agentId, name }
     return {

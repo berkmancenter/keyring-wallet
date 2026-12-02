@@ -137,6 +137,19 @@ describe('receiveChatEventMessage', () => {
     expect(fake.stored).toHaveLength(0)
   })
 
+  // The agent chat accepts an agent's opaque id for now (useAgentChat); a contact's chat stays strict.
+  it("refuses a contact's event whose id is not a ULID, even one an agent's would pass as", async () => {
+    const fake = makeFakeAgent()
+    const event = {
+      profile: CHAT_PROFILE,
+      type: 'message',
+      eventId: 'q3Xh-9_aZb2LmN0pQrStUv',
+      content: { format: 'text/plain', text: 'hi' },
+    }
+    expect(await receiveChatEventMessage(fake.agent, inbound(event))).toBe('bad-event-id')
+    expect(fake.stored).toHaveLength(0)
+  })
+
   it('refuses an invalid event', async () => {
     const fake = makeFakeAgent()
     expect(await receiveChatEventMessage(fake.agent, inbound({ profile: 'other', type: 'message' }))).toBe(
