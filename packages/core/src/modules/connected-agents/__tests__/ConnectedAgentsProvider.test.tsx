@@ -5,6 +5,7 @@ import {
   ConnectedAgentsProvider,
   ENROLMENT_POLL_MS,
   useAgentConnection,
+  sharedMemoryNames,
   useAgentConnections,
   useAgentContacts,
   useAgentPairing,
@@ -132,6 +133,7 @@ describe('useAgentConnections', () => {
     const one = [agentRecord({ id: 'did:key:z6MkOneAgent', name: 'One' })]
     let releaseA: (records: typeof one) => void = () => undefined
     const answers: Array<() => Promise<typeof one>> = [
+      async () => [], // the stored read at mount (M2): none stored, so it draws nothing and the rest is as before
       async () => one, // the first read: one agent, shown
       () => new Promise((resolve) => (releaseA = resolve)), // refresh A: held
       async () => [], // refresh B: none, shown
@@ -160,8 +162,15 @@ describe('useAgentConnections', () => {
 
   // #1271's third review: a read that throws in the same act as a successful one, before React draws the success,
   // must not bring back what was shown before it. A failed read answers KEEP_LOADED, so there is no fallback copy.
+  // The first listing at mount is the stored read (run 1 on 283, M2), which runs while the reconciled read waits for
+  // its reconcile. It answers none here, so it draws nothing and each script below is the reconciled reads' alone.
   const scripted = (answers: Array<() => Promise<ReturnType<typeof agentRecord>[]>>) =>
-    fakeServices({ listConnections: () => answers.shift()!() })
+    fakeServices({
+      listConnections: (
+        (queue) => () =>
+          queue.shift()!()
+      )([async () => [], ...answers]),
+    })
   const throwing = async (): Promise<ReturnType<typeof agentRecord>[]> => {
     throw new Error('cannot read now')
   }
@@ -592,5 +601,111 @@ describe('useRevokeDeps (step 7.10, fb-W1)', () => {
     const { result } = renderHook(() => useRevokeDeps(), { wrapper: wrap(services) })
     expect(result.current).toBe(services.revokeDeps)
     expect(result.current.tellAgent).toBeUndefined()
+  })
+})
+
+describe('stored first, and one names listing at a time (run 1 on 283, M2)', () => {
+  // The reconcile held open: the VTA reads behind the agent client's queue that took seconds on the phone.
+  const heldReconcile = () => {
+    let release: () => void = () => undefined
+    const reconcile = jest.fn(() => new Promise<void>((resolve) => (release = resolve)))
+    return { reconcile, release: () => release() }
+  }
+
+  it('the stored agents are drawn while the reconcile is still running, read and not loading', async () => {
+    const held = heldReconcile()
+    const { services } = fakeServices({ reconcile: held.reconcile })
+    const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.agents.length).toBeGreaterThan(0))
+    expect(held.reconcile).toHaveBeenCalledTimes(1)
+    expect(result.current.read).toBe(true)
+    expect(result.current.loading).toBe(false)
+    await act(async () => held.release())
+  })
+
+  it('CONTROL: with no agent stored, nothing is drawn and it stays loading until the reconciled read', async () => {
+    const held = heldReconcile()
+    const { services } = fakeServices({ reconcile: held.reconcile, listConnections: async () => [] })
+    const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+    await act(async () => undefined)
+    // Never "No agents connected yet." from the stored read alone.
+    expect(result.current).toMatchObject({ agents: [], read: false, loading: true })
+    await act(async () => held.release())
+    await waitFor(() => expect(result.current).toMatchObject({ agents: [], read: true, loading: false }))
+  })
+
+  it('the reconciled read replaces the stored one when it lands: an agent the reconcile removed goes', async () => {
+    const held = heldReconcile()
+    let stored = [agentRecord({ id: 'did:key:z6MkOneAgent', name: 'One' })]
+    const { services } = fakeServices({ reconcile: held.reconcile, listConnections: async () => stored })
+    const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.agents.map((a) => a.name)).toEqual(['One']))
+    stored = []
+    await act(async () => held.release())
+    await waitFor(() => expect(result.current).toMatchObject({ agents: [], read: true }))
+  })
+
+  it('the stored rows do not wait for the names: drawn while that listing is held, unnamed until it lands', async () => {
+    const held = heldReconcile()
+    let releaseNames: (names: Record<string, string>) => void = () => undefined
+    const memoryNames = jest.fn(() => new Promise<Record<string, string>>((resolve) => (releaseNames = resolve)))
+    const { services } = fakeServices({ reconcile: held.reconcile, memoryNames })
+    const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.agents.length).toBeGreaterThan(0))
+    expect(result.current.loading).toBe(false)
+    const named = () => result.current.agents.flatMap((a) => a.memories.map((m) => m.name)).filter((n) => n !== '')
+    expect(named()).toEqual([])
+    // The names land while the reconcile still runs: the stored rows are drawn again with them.
+    await act(async () => releaseNames(FIXTURE_MEMORIES))
+    await waitFor(() => expect(named().length).toBeGreaterThan(0))
+    await act(async () => held.release())
+  })
+
+  it('an empty list being read again is loading, as before, never "none" during the read', async () => {
+    let reconcile: () => Promise<void> = jest.fn(async () => undefined)
+    const { services } = fakeServices({
+      listConnections: async () => [],
+      reconcile: (() => reconcile()) as ConnectedAgentsServices['reconcile'],
+    })
+    const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current).toMatchObject({ agents: [], read: true, loading: false }))
+    const held = heldReconcile()
+    reconcile = held.reconcile
+    let refreshing: Promise<void> = Promise.resolve()
+    act(() => {
+      refreshing = result.current.refresh()
+    })
+    expect(result.current.loading).toBe(true)
+    await act(async () => {
+      held.release()
+      await refreshing
+    })
+    expect(result.current.loading).toBe(false)
+  })
+
+  it('two asks for the names while one listing runs share it', async () => {
+    let release: (names: Record<string, string>) => void = () => undefined
+    const memoryNames = jest.fn(() => new Promise<Record<string, string>>((resolve) => (release = resolve)))
+    const { services } = fakeServices({ memoryNames })
+    const first = sharedMemoryNames(services)
+    const second = sharedMemoryNames(services)
+    expect(memoryNames).toHaveBeenCalledTimes(1)
+    release({ 'keyring-memory-educat1on': 'Education' })
+    expect(await first).toEqual({ 'keyring-memory-educat1on': 'Education' })
+    expect(await second).toBe(await first)
+  })
+
+  it('CONTROL: an ask after the listing ended lists again; a failed listing is not kept', async () => {
+    let fail = true
+    const memoryNames = jest.fn(async () => {
+      if (fail) throw new Error('cannot read now')
+      return { 'keyring-memory-educat1on': 'Education' }
+    })
+    const { services } = fakeServices({ memoryNames })
+    await expect(sharedMemoryNames(services)).rejects.toThrow('cannot read now')
+    fail = false
+    expect(await sharedMemoryNames(services)).toEqual({ 'keyring-memory-educat1on': 'Education' })
+    await sharedMemoryNames(services)
+    expect(memoryNames).toHaveBeenCalledTimes(3)
   })
 })

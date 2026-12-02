@@ -1,5 +1,5 @@
 {
-  "about": "Agent connect steps 7.13 and 7.14 (docs/plans/agent-connect-plan.md §3.6, §3.8, §3.15, D28): the composer's \"+\" sheet, \"Add a file\" and \"Add my agent\" (frames 32 and 33), and the mention insert (frame 31). Added to the base manifest agent-connect-screens.json; the same rules apply. Drawn in packages/core/src/modules/connected-agents/__tests__/fixtures/screenStatesComposer.tsx from the seam's types (backlog 3, Section B, Part T2). The views are not reachable yet: Room passes the composer its moreSheet and mentionables once fb's useRoomAgents and useRoomMentionables merge. Frames 32 and 33 predate backlog 3's ruling 7 (11-28): they draw the sheet over an attributed and a private room, which each state's frameOnly says.",
+  "about": "Agent connect steps 7.13 and 7.14 (docs/plans/agent-connect-plan.md §3.6, §3.8, §3.15, D28): the composer's \"+\" sheet, \"Add a file\" and \"Add my agent\" (frames 32 and 33), and the mention insert (frame 31). Added to the base manifest agent-connect-screens.json; the same rules apply. Drawn in packages/core/src/modules/connected-agents/__tests__/fixtures/screenStatesComposer.tsx from the seam's types (backlog 3, Section B, Part T2). Room passes the composer its moreSheet and mentionables with the \"Agents in rooms (P1)\" switch on (#1204, T2); the P1 walk (e2e/lib/agentConnectWalk.mjs, WALK_P1=1) routes the states the P1 lab can reach. Frame 33's sheet is kit 12's, whose note draws the disabled row in words. Frames 32 and 33 predate backlog 3's ruling 7 (11-28): they draw the sheet over an attributed and a private room, which each state's frameOnly says.",
   "canvas": "docs/plans/agent-connect-plan/canvas/",
   "kit": "docs/plans/agent-connect-plan/mockups/",
   "states": [
@@ -26,7 +26,7 @@
       "step": "7.13",
       "marker": "ComposerMoreSetting",
       "frame": "33-composer-plus-refused.png",
-      "kit": null,
+      "kit": "12-composer-add-sheet.svg",
       "words": ["ConnectedAgents.AddAFile", "ConnectedAgents.AddMyAgent", "ConnectedAgents.CommunityNotStated"],
       "frameOnly": [
         {
@@ -45,6 +45,7 @@
       "marker": "RoomComposerInput",
       "frame": "31-room-mention.png",
       "kit": null,
+      "noKit": "the kit draws no room with a mention: kits 07 and 11 draw the handle only, as \"Mention it as\"; frame 31 is the mention's only drawing",
       "words": [],
       "noWords": "frame 31 is the room with the inserted handle and the agent's post: its words are the handle, which is the agent's own and not a string, and the existing \"AI agent\" mark on the agent's post, drawn by RoomPostBubble; this state draws the composer holding the whole handle as the insert leaves it",
       "frameOnly": [

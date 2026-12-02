@@ -118,10 +118,13 @@ function fakeVta() {
   const grants: Parameters<AgentAccessPort['grantApplication']>[0][] = []
   let listed: { entry: AccessEntry; deviceId?: string; kind?: string } | undefined
   let signing: 'ok' | 'fail' = 'ok'
+  let grantAnswers = true
   let duringSign: () => Promise<void> = async () => undefined
   const signed: Record<string, unknown>[] = []
   const access: AgentAccessPort = {
     async grantApplication(grant) {
+      // A VTA that does not answer: the grant may or may not have been written.
+      if (!grantAnswers) throw new Error('no answer')
       // As a VTA: an entry it cannot hold is refused, not taken.
       const refusal = vtaGrantRefusal(grant)
       if (refusal) throw refusalError(refusal)
@@ -168,6 +171,10 @@ function fakeVta() {
         deviceId: 'dev-1',
         kind: 'ai-agent',
       }
+    },
+    /** The next grants get no answer. */
+    silenceGrants: () => {
+      grantAnswers = false
     },
     failSigning: () => {
       signing = 'fail'
@@ -366,6 +373,22 @@ describe('what an ended pairing leaves at the VTA is recorded as Not finished (Â
     // the entry's expiry as the grant set it, so Remove can drop the row once it has passed (#1060 finding 24, 3A)
     expect(Date.parse(record?.expiresAt ?? '')).toBe(T0 + TEMPORARY_GRANT_MS)
     expect(statusOf(record as AgentConnection, T0)).toBe('notFinished')
+    expect(isContactStatus(statusOf(record as AgentConnection, T0))).toBe(false)
+  })
+
+  // al-8, finding 4: a grant with no answer may have been written, and its entry would then sit at the VTA with no row
+  // here. The row is Not finished under K_t, with the expiry the grant asked for, so Remove and the sweep reach it.
+  it('a grant that gets no answer leaves a Not finished row under K_t', async () => {
+    const t = await setup()
+    t.vta.silenceGrants()
+    await t.driver.start(choice())
+    await t.driver.scan(fallbackLink())
+    await t.driver.approve()
+    expect(t.driver.state).toMatchObject({ phase: 'failed', reason: 'vta-unreachable' })
+    expect(await t.driver.settled()).toEqual({ state: 'notFinished', subject: K_T })
+    const record = t.connections.records.get(K_T)
+    expect(record).toMatchObject({ id: K_T, name: 'Notes helper', vtaDid: VTA, state: 'notFinished', handle: '' })
+    expect(Date.parse(record?.expiresAt ?? '')).toBe(T0 + TEMPORARY_GRANT_MS)
     expect(isContactStatus(statusOf(record as AgentConnection, T0))).toBe(false)
   })
 

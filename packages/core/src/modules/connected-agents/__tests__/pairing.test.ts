@@ -500,10 +500,29 @@ describe('refusals from the VTA (§3.10)', () => {
     expect(await t.machine.scan(oobLink())).toEqual(expected)
   })
 
+  // A grant that got no answer may have been written: the entry it may have made is named for removal (al-8,
+  // finding 4), unlike a refusal, which wrote none.
+  it('grant unreachable: the entry it may have made is named for removal', async () => {
+    const t = setup()
+    await toApproval(t)
+    t.transport.grantAnswer = { ok: false, refused: 'unreachable' }
+    expect(await t.machine.approve()).toEqual({
+      phase: 'failed',
+      reason: 'vta-unreachable',
+      cleanup: { vtaDid: VTA, subject: K_T, expiresAt: GRANTED_UNTIL },
+    })
+  })
+
+  it('grant unreachable on the fallback: named the same, by the key the agent showed', async () => {
+    const t = setup()
+    await toApproval(t, fallbackLink())
+    t.transport.grantAnswer = { ok: false, refused: 'unreachable' }
+    expect(await t.machine.approve()).toMatchObject({ cleanup: { subject: K_T } })
+  })
+
   it.each([
     ['outsideScope', 'grant-refused'],
     ['notAdministrator', 'grant-refused'],
-    ['unreachable', 'vta-unreachable'],
   ] as const)('grant refused %s: no entry, "nothing changed"', async (refused, reason) => {
     const t = setup()
     await toApproval(t)
@@ -803,7 +822,11 @@ describe('a connect with no memory chosen (§3.3: the agent gets a new empty con
 
     it('CONTROL: a grant that got no answer may have been written, so its context is left', async () => {
       const { state, removeAgentContext } = await refusedWith('unreachable')
-      expect(state).toEqual({ phase: 'failed', reason: 'vta-unreachable' })
+      expect(state).toEqual({
+        phase: 'failed',
+        reason: 'vta-unreachable',
+        cleanup: { vtaDid: VTA, subject: K_T, expiresAt: GRANTED_UNTIL },
+      })
       expect(removeAgentContext).not.toHaveBeenCalled()
     })
 
