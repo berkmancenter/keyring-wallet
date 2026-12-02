@@ -110,7 +110,9 @@ export const mergeReducers = (a: Reducer, b: Reducer): Reducer => {
 export const defaultReducer = _defaultReducer
 
 export const StoreProvider: React.FC<StoreProviderProps> = ({ children, initialState, reducer }) => {
-  const _reducer = reducer ?? defaultReducer
+  // The import itself, read when the provider renders: `defaultReducer` above is a copy taken when this module first
+  // loads, which is empty if that happens while ./reducers/store is still loading (an import cycle through it).
+  const _reducer = reducer ?? _defaultReducer
   const _state = initialState ?? defaultState
   const [state, dispatch] = useReducer(_reducer, _state)
 

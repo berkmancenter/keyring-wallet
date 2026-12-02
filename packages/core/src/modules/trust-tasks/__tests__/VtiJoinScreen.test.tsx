@@ -23,7 +23,7 @@ import VtiJoin, { asksFrom } from '../screens/VtiJoin'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 jest.mock('../../vrc/vrc-biometric', () => ({
-  requestBiometricConfirmationWithUI: jest.fn(async () => ({ success: true, reason: 'confirmed' })),
+  requestOwnerConfirmationWithUI: jest.fn(async () => ({ success: true, reason: 'confirmed' })),
 }))
 const mockEnsurePersona = jest.fn(async () => ({ did: 'did:webvh:QmPersona:p' }))
 const mockReadJoinState = jest.fn(async (): Promise<unknown> => ({ kind: 'none' }))

@@ -300,6 +300,9 @@ describe('ConnectedAgents words', () => {
       'navigators/SettingStack.tsx -> agentConnectFlag',
       // The agent screens' root wrapper, moved out of MyAgentStack so VtaStack registers "Your memories" in it too.
       'navigators/inConnectedAgentsRoot.tsx -> ConnectedAgentsRoot',
+      // Messages lists the agent chats, inside the root when the switch is on and a VTA is administered (283.5).
+      'navigators/withAgentChats.tsx -> ConnectedAgentsRoot',
+      'navigators/withAgentChats.tsx -> agentConnectFlag',
       // Sorted by code unit, so an upper-case name comes before `agents/`.
       'screens/Messages.tsx -> agentConnectFlag',
       'screens/Messages.tsx -> chat/messageRows',

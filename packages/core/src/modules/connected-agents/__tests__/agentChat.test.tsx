@@ -48,6 +48,9 @@ jest.mock('../chat/useAgentChat', () => ({
   useAgentChatService: () => mockService,
   useAgentChat: (agentId: string) => mockUseAgentChat(agentId),
 }))
+// Whether the person is looking at the chat (focused, app in the foreground): true unless a test says otherwise.
+let mockAttended = true
+jest.mock('../../../components/chat/useChatAttended', () => ({ useChatAttended: () => mockAttended }))
 let mockAgentRows: AgentMessageRow[] = []
 // The stack's navigator, as a plain list of its screens: what is under test is which routes it registers.
 jest.mock('@react-navigation/stack', () => {
@@ -539,7 +542,7 @@ describe('AgentChatScreen', () => {
     return { tree, navigation }
   }
   beforeEach(() => {
-    mockService = {}
+    mockService = { markSeen: jest.fn(async () => undefined) }
     mockChat = {
       messages: [
         {
@@ -560,6 +563,40 @@ describe('AgentChatScreen', () => {
       removeReaction: jest.fn(),
       retry: jest.fn(),
     }
+  })
+
+  // 283.5: the agent's replies counted in the Messages badge for ever, since nothing marked them seen.
+  describe('marks the chat seen while it is looked at (the Messages badge)', () => {
+    const markSeen = () => (mockService as { markSeen: jest.Mock }).markSeen
+
+    afterEach(() => {
+      mockAttended = true
+    })
+
+    test('looked at: the chat is marked seen, and again when a message arrives', async () => {
+      const { tree, navigation } = screen()
+      await act(async () => undefined)
+      expect(markSeen()).toHaveBeenCalledWith('did:key:z6MkNotes')
+      const before = markSeen().mock.calls.length
+      mockChat = { ...mockChat, messages: [...(mockChat.messages ?? [])] }
+      tree.rerender(
+        <BasicAppContext>
+          <AgentChatScreen
+            navigation={navigation}
+            route={{ params: { agentId: 'did:key:z6MkNotes', name: 'Notes' } }}
+          />
+        </BasicAppContext>
+      )
+      await act(async () => undefined)
+      expect(markSeen().mock.calls.length).toBeGreaterThan(before)
+    })
+
+    test('CONTROL: mounted but not looked at (under another screen, or the app in the background), nothing is marked', async () => {
+      mockAttended = false
+      screen()
+      await act(async () => undefined)
+      expect(markSeen()).not.toHaveBeenCalled()
+    })
   })
 
   test('draws the view over useAgentChat: its messages, its state, its send', async () => {
@@ -687,6 +724,29 @@ describe('MessageStack registers the agent chat with the switch on only', () => 
   test('on, the AgentChat route is there', () => {
     setAgentConnectEnabled(true)
     expect(registered()).toContain(Screens.AgentChat)
+  })
+
+  // 283.5: Messages had no root above it, so no agent was listed, and its AgentChat route had none either.
+  test('Messages is registered inside withAgentChats, and the AgentChat route inside its own root', () => {
+    setAgentConnectEnabled(true)
+    const tree = render(
+      <BasicAppContext>
+        <MessageStack />
+      </BasicAppContext>
+    )
+    const components = new Map<string, string | undefined>()
+    const walk = (node: unknown) => {
+      if (!node || typeof node !== 'object') return
+      const props = (node as { props?: Record<string, unknown> }).props
+      if (props && typeof props.name === 'string') {
+        components.set(props.name, (props.component as { displayName?: string } | undefined)?.displayName)
+      }
+      for (const child of (node as { children?: unknown[] }).children ?? []) walk(child)
+    }
+    walk(tree.UNSAFE_root)
+    tree.unmount()
+    expect(components.get(Screens.Messages)).toMatch(/^WithAgentChats\(/)
+    expect(components.get(Screens.AgentChat)).toMatch(/^InConnectedAgentsRoot\(/)
   })
 })
 
@@ -822,7 +882,7 @@ describe('the agent chat header (F3)', () => {
 
   test('the screen puts it in the stack header, with Details on the right, both opening the details', () => {
     setAgentConnectEnabled(true)
-    mockService = {}
+    mockService = { markSeen: jest.fn(async () => undefined) }
     mockChat = {
       messages: [],
       reports: [],

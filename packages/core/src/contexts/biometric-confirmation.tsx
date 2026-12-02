@@ -10,8 +10,10 @@
  */
 
 import React, { createContext, useCallback, useContext, useState, useRef } from 'react'
+import { DeviceEventEmitter } from 'react-native'
 
 import BiometricConfirmationModal from '../components/modals/BiometricConfirmationModal'
+import { WALLET_LOCKED_EVENT } from '../utils/walletLocked'
 
 export type BiometricConfirmationStatus = 'confirmed' | 'cancelled' | 'error' | 'not_available'
 
@@ -23,9 +25,10 @@ export type HardwareAuthMode = 'biometric' | 'passcode'
  * off in Keyring, their Keyring PIN (`keyringPin`): the app removes its
  * biometric copy of the wallet key then, so there is nothing for Face ID or a
  * fingerprint to open (IN-452). On a phone with no biometrics set up at all, the Keyring PIN too
- * (`keyringPinNoBiometrics`): the step always confirms, never goes ahead unasked.
+ * (`keyringPinNoBiometrics`): the step always confirms, never goes ahead unasked. And the Keyring PIN when the phone
+ * cannot ask for its own lock for an approval (`keyringPinFallback`, vrc-biometric's requestOwnerConfirmationWithUI).
  */
-export type AuthMode = HardwareAuthMode | 'keyringPin' | 'keyringPinNoBiometrics'
+export type AuthMode = HardwareAuthMode | 'keyringPin' | 'keyringPinNoBiometrics' | 'keyringPinFallback'
 
 export interface BiometricConfirmationRequest {
   counterpartyName: string
@@ -198,6 +201,13 @@ export const BiometricConfirmationProvider: React.FC<React.PropsWithChildren> = 
     setIsModalVisible(false)
     setPendingRequest(null)
   }, [])
+
+  // The app locked (a timeout, a log out, or a PIN lockout): an open confirmation ends as cancelled, so nothing goes
+  // ahead and the sheet does not stay over the unlock screen.
+  React.useEffect(() => {
+    const locked = DeviceEventEmitter.addListener(WALLET_LOCKED_EVENT, () => onCancel())
+    return () => locked.remove()
+  }, [onCancel])
 
   const onError = useCallback((error: string) => {
     if (resolveRef.current) {

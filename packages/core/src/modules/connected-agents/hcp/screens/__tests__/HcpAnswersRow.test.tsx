@@ -14,6 +14,12 @@ import HcpAnswersRow from '../HcpAnswersRow'
 import HcpAnswersSheet, { ANSWERS_SHEET_OUTCOMES, answersFailureCase } from '../HcpAnswersSheet'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
+// "Turn on" asks for the phone's lock first (`confirmOwner`): it confirms here unless a test says otherwise.
+const mockConfirmOwner = jest.fn(async (_reason: string): Promise<{ ok: boolean; reason?: string }> => ({ ok: true }))
+jest.mock('../../../../trust-tasks/module/ownerConfirm', () => ({
+  ...jest.requireActual('../../../../trust-tasks/module/ownerConfirm'),
+  confirmOwner: (reason: string) => mockConfirmOwner(reason),
+}))
 
 const id = (key: string) => testIdWithKey(key)
 const show = (node: React.ReactElement) => render(<BasicAppContext>{node}</BasicAppContext>)
@@ -282,5 +288,71 @@ describe('HcpAnswersSheet', () => {
         .filter(([, o]) => o.spent)
         .map(([k]) => k)
     ).toEqual(['locked', 'refused'])
+  })
+})
+
+describe("HcpAnswersRow: turning on always asks for the phone's lock before approving", () => {
+  beforeEach(() => mockConfirmOwner.mockClear())
+
+  const openOn = () => {
+    const onChange = jest.fn(async () => answersDone('on'))
+    const tree = show(<HcpAnswersRow view={answersView('off')} onChange={onChange} />)
+    fireEvent.press(switchOf(tree))
+    const press = () =>
+      act(async () => {
+        fireEvent.press(tree.getByTestId(id('HcpAnswersConfirm')))
+      })
+    return { tree, onChange, press }
+  }
+
+  it('"Turn on" asks for the lock, with the sheet\'s own title, and sends on when it confirms', async () => {
+    mockConfirmOwner.mockResolvedValueOnce({ ok: true })
+    const { tree, onChange, press } = openOn()
+    await press()
+    expect(mockConfirmOwner).toHaveBeenCalledWith(en('AnswersOnTitle', name))
+    expect(onChange).toHaveBeenCalledWith('on')
+    expect(mockConfirmOwner.mock.invocationCallOrder[0]).toBeLessThan(onChange.mock.invocationCallOrder[0])
+    await waitFor(() => expect(sheetOpen(tree)).toBe(false))
+  })
+
+  it('a cancel at the lock sends nothing, says nothing, and the sheet stays with its buttons', async () => {
+    mockConfirmOwner.mockResolvedValueOnce({ ok: false, reason: 'cancelled' })
+    const { tree, onChange, press } = openOn()
+    await press()
+    expect(onChange).not.toHaveBeenCalled()
+    expect(sheetOpen(tree)).toBe(true)
+    expect(tree.queryByTestId(id('OwnerCheckLine'))).toBeNull()
+    expect(disabled(tree, 'HcpAnswersConfirm')).toBe(false)
+  })
+
+  it('a failed check sends nothing and says so; the next try that confirms sends on', async () => {
+    mockConfirmOwner.mockResolvedValueOnce({ ok: false, reason: 'failed' })
+    const { tree, onChange, press } = openOn()
+    await press()
+    expect(onChange).not.toHaveBeenCalled()
+    expect(tree.getByTestId(id('OwnerCheckLine'))).toBeTruthy()
+    // control: the same sheet, the lock confirming this time.
+    mockConfirmOwner.mockResolvedValueOnce({ ok: true })
+    await press()
+    expect(onChange).toHaveBeenCalledWith('on')
+  })
+
+  it('a phone with no screen lock sends nothing', async () => {
+    mockConfirmOwner.mockResolvedValueOnce({ ok: false, reason: 'unavailable' })
+    const { tree, onChange, press } = openOn()
+    await press()
+    expect(onChange).not.toHaveBeenCalled()
+    expect(tree.getByTestId(id('OwnerCheckLine'))).toBeTruthy()
+  })
+
+  it('"Turn off" narrows what the agent may do and asks for nothing more', async () => {
+    const onChange = jest.fn(async () => answersDone('offForGood'))
+    const tree = show(<HcpAnswersRow view={answersView('on')} onChange={onChange} />)
+    fireEvent.press(switchOf(tree))
+    await act(async () => {
+      fireEvent.press(tree.getByTestId(id('HcpAnswersConfirm')))
+    })
+    expect(onChange).toHaveBeenCalledWith('off')
+    expect(mockConfirmOwner).not.toHaveBeenCalled()
   })
 })

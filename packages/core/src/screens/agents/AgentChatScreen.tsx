@@ -22,6 +22,7 @@ import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo } f
 import { useTranslation } from 'react-i18next'
 
 import IconButton, { ButtonLocation } from '../../components/buttons/IconButton'
+import { useChatAttended } from '../../components/chat/useChatAttended'
 import { useAgentChat, useAgentChatService } from '../../modules/connected-agents/chat/useAgentChat'
 import { AgentChatHeaderTitle } from '../../modules/connected-agents/components/AgentChatHeaderTitle'
 import { useAgentOwnerName } from '../../modules/connected-agents/ownerName'
@@ -71,6 +72,7 @@ const Chat: React.FC<AgentChatScreenProps> = ({ navigation, route }) => {
   const { agentId, name } = route.params
   const { t } = useTranslation()
   const chat = useAgentChat(agentId)
+  const service = useAgentChatService()
   const ownerName = useAgentOwnerName(agentId)
   // The header's height for the keyboard avoider; none outside a navigator's header (useHeaderHeight would throw).
   const headerHeight = useContext(HeaderHeightContext) ?? 0
@@ -102,6 +104,13 @@ const Chat: React.FC<AgentChatScreenProps> = ({ navigation, route }) => {
       ),
     })
   }, [navigation, name, ownerName, openDetails, t])
+
+  // While the person is looking at the chat, its replies are seen: the Messages badge stops counting them (283.5).
+  // Again whenever the messages change, since one may have just arrived; as the contact chat does (Chat.tsx).
+  const attended = useChatAttended()
+  useEffect(() => {
+    if (attended && service) void service.markSeen(agentId).catch(() => undefined)
+  }, [attended, service, agentId, chat.messages])
 
   const messages = useMemo<AgentChatViewMessage[]>(
     () =>
