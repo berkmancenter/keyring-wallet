@@ -191,6 +191,7 @@
     "AgentNextStep": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
     "AgentNextStepText": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
     "AgentNoPersona": ["src/modules/connected-agents/screens/AgentPrerequisiteView.tsx"],
+    "AgentNoPersonaJoin": ["src/modules/connected-agents/screens/AgentPrerequisiteView.tsx"],
     "AgentNoVta": ["src/modules/connected-agents/screens/AgentPrerequisiteView.tsx"],
     "AgentOpenDesk": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
     "AgentOpenMyVta": ["src/modules/connected-agents/screens/AgentPrerequisiteView.tsx"],
