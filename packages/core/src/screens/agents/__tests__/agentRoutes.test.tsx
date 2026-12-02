@@ -32,7 +32,7 @@ import { Screens, Stacks } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
 import AgentDetailsScreen from '../AgentDetailsScreen'
 import AgentMemoriesScreen from '../AgentMemoriesScreen'
-import AiAgentsScreen from '../AiAgentsScreen'
+import AiAgentsScreen, { LIST_LOAD_WAIT_MS } from '../AiAgentsScreen'
 import ConnectAgentScreen from '../ConnectAgentScreen'
 import AgentDetailsView from '../../../modules/connected-agents/screens/AgentDetailsView'
 import ConnectedView from '../../../modules/connected-agents/screens/ConnectedView'
@@ -69,6 +69,7 @@ jest.mock('../../../modules/connected-agents/ConnectedAgentsProvider', () => {
     'useConnectGuard',
     'useMemories',
     'useMemoryCounts',
+    'useMemoryNamesFailed',
     'usePersonas',
     'usePersonaList',
     'useKeepConnectedOffered',
@@ -243,6 +244,7 @@ beforeEach(() => {
     create: jest.fn(async () => ({ ok: false, code: 'failed' })),
   }))
   mockHooks.useMemoryCounts = jest.fn(() => [])
+  mockHooks.useMemoryNamesFailed = jest.fn(() => ({ failed: false, retry: jest.fn(async () => undefined) }))
   mockHooks.usePersonas = jest.fn(() => [{ did: 'did:web:brook', name: 'Brook' }])
   mockHooks.usePersonaList = jest.fn(() => ({
     personas: [{ did: 'did:web:brook', name: 'Brook' }],
@@ -296,17 +298,85 @@ describe('AiAgentsScreen', () => {
     expect(view.getByTestId(id('AgentListConnect'))).toBeTruthy()
   })
 
+  // 283.7: a read that ended with nothing read drew a blank list, with no word and no way to read it again.
+  it('a list that could not be read says so, with Try again, which reads it again', () => {
+    const refresh = jest.fn(async () => undefined)
+    mockHooks.useAgentConnections = jest.fn(() => ({ agents: [], loading: false, read: false, refresh }))
+    const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+    expect(view.getByTestId(id('AgentListFailed'))).toBeTruthy()
+    expect(view.getByText('ConnectedAgents.ListLoadFailed')).toBeTruthy()
+    expect(view.queryByTestId(id('AgentListLoading'))).toBeNull()
+    fireEvent.press(view.getByTestId(id('AgentListTryAgain')))
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
   it('// control: a list read and empty says "No agents connected yet."', () => {
     mockHooks.useAgentConnections = jest.fn(() => ({ agents: [], loading: false, read: true, refresh: jest.fn() }))
     const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
     expect(view.getByTestId(id('AgentListNone'))).toBeTruthy()
     expect(view.getByText('ConnectedAgents.NoAgentsYet')).toBeTruthy()
+    expect(view.queryByTestId(id('AgentListFailed'))).toBeNull()
   })
 
   it('shows the loading state while the first listing is read', () => {
     mockHooks.useAgentConnections = jest.fn(() => ({ agents: [], loading: true, refresh: jest.fn() }))
     const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
     expect(view.getByTestId(id('AgentListLoading'))).toBeTruthy()
+  })
+
+  // 283.7: the list spun until the app restarted, behind a read that never answered.
+  describe('a read still running after the wait', () => {
+    const spinning = (refresh = jest.fn(async () => undefined)) => {
+      mockHooks.useAgentConnections = jest.fn(() => ({ agents: [], loading: true, read: false, refresh }))
+      return refresh
+    }
+    beforeEach(() => jest.useFakeTimers())
+    afterEach(() => jest.useRealTimers())
+
+    it("says it couldn't load, with Try again; Try again reads again and waits again", () => {
+      const refresh = spinning()
+      const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      act(() => jest.advanceTimersByTime(LIST_LOAD_WAIT_MS))
+      expect(view.getByTestId(id('AgentListFailed'))).toBeTruthy()
+      expect(view.queryByTestId(id('AgentListLoading'))).toBeNull()
+      expect(view.getByTestId(id('AgentListConnect'))).toBeTruthy()
+      fireEvent.press(view.getByTestId(id('AgentListTryAgain')))
+      expect(refresh).toHaveBeenCalledTimes(1)
+      // Read again: the spinner, for a whole wait, then the line again.
+      expect(view.getByTestId(id('AgentListLoading'))).toBeTruthy()
+      act(() => jest.advanceTimersByTime(LIST_LOAD_WAIT_MS - 1))
+      expect(view.queryByTestId(id('AgentListFailed'))).toBeNull()
+      act(() => jest.advanceTimersByTime(1))
+      expect(view.getByTestId(id('AgentListFailed'))).toBeTruthy()
+    })
+
+    it('CONTROL: just inside the wait, still the spinner', () => {
+      spinning()
+      const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      act(() => jest.advanceTimersByTime(LIST_LOAD_WAIT_MS - 1))
+      expect(view.getByTestId(id('AgentListLoading'))).toBeTruthy()
+      expect(view.queryByTestId(id('AgentListFailed'))).toBeNull()
+    })
+
+    it('a read that lands after the line: the list replaces it', () => {
+      spinning()
+      const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      act(() => jest.advanceTimersByTime(LIST_LOAD_WAIT_MS))
+      expect(view.getByTestId(id('AgentListFailed'))).toBeTruthy()
+      mockHooks.useAgentConnections = jest.fn(() => ({
+        agents: [agentView()],
+        loading: false,
+        read: true,
+        refresh: jest.fn(),
+      }))
+      view.rerender(
+        <BasicAppContext>
+          <AiAgentsScreen {...screenProps(navigation())} />
+        </BasicAppContext>
+      )
+      expect(view.queryByTestId(id('AgentListFailed'))).toBeNull()
+      expect(view.getByText('Notes helper')).toBeTruthy()
+    })
   })
 
   it("Revoke on a row opens the details' Revoke sheet, whose Revoke is the routed call", async () => {
@@ -1033,6 +1103,30 @@ describe('AgentDetailsScreen', () => {
       }))
       expect(ownerShown(details())).toBe('')
     })
+  })
+
+  // 283.7: a names listing that failed left "Can use memory ." for good; now one line says so, and Try again lists the
+  // names, then reads the agent again.
+  it('the names listing failed: the line, and Try again lists the names then reads the agent again', async () => {
+    const order: string[] = []
+    const refresh = jest.fn(async () => void order.push('refresh'))
+    const retry = jest.fn(async () => void order.push('names'))
+    mockHooks.useMemoryNamesFailed = jest.fn(() => ({ failed: true, retry }))
+    mockHooks.useAgentConnection = jest.fn(() => ({
+      agent: agentView({ memories: [{ id: 'keyring-memory-a', name: '' }] }),
+      loading: false,
+      refresh,
+      actNames: [],
+      rooms: [],
+    }))
+    const view = details()
+    expect(view.getByTestId(id('AgentDetailsNamesFailed'))).toBeTruthy()
+    fireEvent.press(view.getByTestId(id('AgentDetailsNamesTryAgain')))
+    await waitFor(() => expect(order).toEqual(['names', 'refresh']))
+  })
+
+  it('CONTROL: names listed: no failure line', () => {
+    expect(details().queryByTestId(id('AgentDetailsNamesFailed'))).toBeNull()
   })
 
   it('draws the details from the hooks, with the counts and the owner', () => {

@@ -101,6 +101,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 24,
   },
+  tryAgain: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   bottomPad: { height: 12 },
   bar: { padding: 16, borderTopWidth: 1, borderTopColor: '#E7E7E9' },
 })
@@ -113,6 +114,13 @@ export interface AgentListViewProps {
    * that failed is never told as an empty list. Left out, the line is never drawn.
    */
   read?: boolean
+  /**
+   * The list could not be read, or not within its wait (283.7: it spun until the app restarted). Drawn as one line
+   * with "Try again" in place of the spinner and of an unread, empty list; never beside a row.
+   */
+  failed?: boolean
+  /** "Try again" under the failure line: reads the list again. */
+  onTryAgain?: () => void
   onOpen: (id: string) => void
   onConnect: () => void
   /**
@@ -144,6 +152,8 @@ const AgentListView: React.FC<AgentListViewProps> = ({
   onConnectAgain,
   onRevoke,
   read,
+  failed,
+  onTryAgain,
 }) => {
   const { t } = useTranslation()
   const label: Record<'extend' | 'revoke' | 'remove' | 'connectAgain', string> = {
@@ -156,7 +166,24 @@ const AgentListView: React.FC<AgentListViewProps> = ({
 
   return (
     <View style={styles.screen} testID={testIdWithKey('AgentList')}>
-      {agents === undefined ? (
+      {failed && !agents?.length ? (
+        <View style={styles.body}>
+          <ThemedText style={styles.empty} accessibilityRole="alert" testID={testIdWithKey('AgentListFailed')}>
+            {t('ConnectedAgents.ListLoadFailed')}
+          </ThemedText>
+          {onTryAgain ? (
+            <TouchableOpacity
+              style={styles.tryAgain}
+              onPress={onTryAgain}
+              accessibilityRole="button"
+              accessibilityLabel={t('ConnectedAgents.TryAgain')}
+              testID={testIdWithKey('AgentListTryAgain')}
+            >
+              <ThemedText style={styles.actionText}>{t('ConnectedAgents.TryAgain')}</ThemedText>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : agents === undefined ? (
         <ActivityIndicator style={{ marginTop: 32 }} testID={testIdWithKey('AgentListLoading')} />
       ) : (
         <ScrollView contentContainerStyle={styles.body}>
