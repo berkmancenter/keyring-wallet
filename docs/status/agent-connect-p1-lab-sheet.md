@@ -44,7 +44,9 @@ A row whose proof is jest or plugin CI is listed too, marked as a CI row, so the
   `cargo build --locked -p vta-service`, `tsp-reference/ref-25-agent-pairing/lab/vta.sh`). **No `hcp` feature.**
 - HCP rows (L20 to L25) only: a second build with the VTI cargo feature `hcp` (D43), at a VTI commit that carries
   the VTI plan's V1 (A7, H0 with A10 HTTP parity, H1; §7.29). This repository does not name that commit. The lab
-  lane names it and records it.
+  lane names it and records it. A7 alone (`hcp/directives/set`) is served from VTI `5175314c` (#2956), which the
+  lab's HCP phase pins (`vta:hcp-5175314c`); its `answers-on` step passed on the emulator on 2026-12-01, so
+  "Answers on" no longer waits for A7 there. H0, A10 and H1 are still not served.
 - Record for each VTA, as step 0.1(a) asks: the commit, the version and the binary's SHA-256.
 
 **Mediator (§2.4, §2.5, step 0.1(q)).**
@@ -98,7 +100,7 @@ A row whose proof is jest or plugin CI is listed too, marked as a CI row, so the
 
 **Developer switches.**
 
-- A test build with `KEYRING_AGENT_CONNECT_BUILD=1` (#1131; `test-builds.yml` sets it, store builds refuse it).
+- Any build of the app at or after #1337; agent connect and rooms are off by default (Developer switches). #1131's build key is gone.
 - Agent connect on: the Developer screen's `ToggleEnableAgentConnect` row (#1158).
 - The P1 switch `isAgentRoomsEnabled()` on (#1123). **There was no way to turn it on in a build at `751580918`:** its
   Developer row is backlog 3's part B3-Z, #1177, which has merged since `751580918`.
@@ -513,7 +515,7 @@ Common to all six:
 |---|---|---|---|---|
 | L20 | An agent added to a room with onward sharing elected, as a separate act, never pre-selected and not tied to persistence | the add flow's screenshots; the grant read back with its sharing term | C11 (no pull request); VTI V1 | Not run |
 | L21 | A share reported and shown in "What my agent saw" | the `shares/report` call; the audit read; screenshot beside `53-hcp-what-it-saw.png` | plugin B8 (no pull request); VTI V1 | Not run |
-| L22 | The "Answers on" directive applied by the plugin, in code | the `directives/set` call; the plugin's hook applying it on a non-owner mention | plugin B8 (no pull request) | Not run |
+| L22 | The "Answers on" directive applied by the plugin, in code | the `directives/set` call; the plugin's hook applying it on a non-owner mention | plugin B8 (no pull request). Not VTI: A7 is served from `5175314c`, and the HCP phase's `answers-on` step checks that the agent gets the permit | Not run |
 | L23 | Delete memory withdrawing entries | `entries/withdraw` calls; a later `entries/get` | C10 beyond the seam (#1108 sends nothing without a token); §11 Q9 | Not run |
 | L24 | The same operation over HTTP parity returns the same result | the two answers side by side | VTI A10; plugin B5 and B7 (no pull request) | Not run |
 | L25 | With the flags off, the P1 run is unchanged | L1 to L19 re-run with `ToggleEnableHcp` off and the base VTA | everything L1 to L19 miss | Not run |

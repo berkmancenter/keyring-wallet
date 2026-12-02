@@ -17,8 +17,14 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   DeleteMemoryHeld: 'backlog (step 7.16): a delete held by an approval rule, never "Try again"',
   DeleteMemoryRecordsLeft_one: 'backlog (step 7.16): records not updated after a delete',
   DeleteMemoryRecordsLeft_other: 'backlog (step 7.16): as above',
+  // Run 1 F12 (Alberto, approved 12-01); §6 quotes them in the plan and canvas change that follows.
+  Delete: 'run 1 F12 (approved 12-01): "Delete memory", so a memory\'s delete is not read as the agent\'s Revoke',
+  DeleteMemoryBody_one: 'run 1 F12 (approved 12-01): en "the items in it", since "it remembers" read as the agent',
+  DeleteMemoryBody_other: 'run 1 F12 (approved 12-01): as above',
   UnnamedAgent: 'backlog (step 7.16): an agent with no name in the delete body',
   NumberDigitFilled: 'accessibility: §6 says each digit is announced as it is typed, not in which words',
+  // Run 1 F5 (Alberto, approved 12-01); §6 quotes it in the plan and canvas change that follows.
+  ChatWhereItAnswers: 'run 1 F5 (approved 12-01): the way forward under the chat strip, never "not running"',
   AddRoomRefused: 'backlog 3 ruling 2 (step 7.13): the VTA refused the room add; §6 and §3.10 give no words',
   AddRoomUnreachable: 'backlog 3 ruling 2 (step 7.13): the VTA was unreachable at the room add; §3.10 gives no words',
   AddRoomNotAddable: 'backlog 3 ruling 2 (step 7.13): the agent left the addable list between the list and the press',
@@ -61,6 +67,14 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   CheckAgain: "#1173's review: reads the personas again; a failed local read may well work the next time",
   WhatItSawNotTold:
     'WO-24 (7.29 C4, #1171): What it saw, a revoke notice not shown delivered (HCP 6.2.3, data.outcome abandoned)',
+  // Alberto's first live run (build 283, 12-01): approved wording; §6 quotes it in the plan and canvas change that follows.
+  MentionInRooms:
+    "run 1 F7 (approved 12-01): the agent details' mention line, where and why; the room sheet keeps MentionAs",
+  KeepConnectedHelper: 'run 1 F8 (approved 12-01): what "Keep it connected" changes, under its button',
+  ChangeMemoriesHelper: 'run 1 F10 (approved 12-01): what "Change memories" does, under its label',
+  RevokedOutcome: 'run 1 F11 (approved 12-01): what revoking did, on the details once revoked',
+  MemoryCount_zero: 'run 1 F9 (approved 12-01): an empty memory reads "Empty", not "0 items"',
+  MemoryCountNoDate_zero: 'run 1 F9 (approved 12-01): as above, with no last change',
 }
 
 /**

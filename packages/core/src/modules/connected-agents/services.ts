@@ -299,6 +299,8 @@ export function connectedAgentsServices(
     pairings,
     // The rooms' persona contexts are allowed on the entry: Restore never narrows them away (fb-P1c).
     roomContextsOf,
+    // Clearing an agent's own context once its last memory is gone (`clearOwnContext`): never waits on a consent.
+    memoryTask: ownTask,
   })
   // P1's room add (backlog 3, fb-P1c). Its offer and grant go through the chat's control, which the root builds after
   // these services and binds here (an effect, so the root's opening reconcile may run before it: its settle step then
@@ -519,7 +521,8 @@ export function connectedAgentsServices(
       )
     }
     await step(() => agentActions.sweepNotFinished())
-    // A take-back of `memory-write` that landed only in part (D61): the agent has no memory left and still writes.
+    // A take-back of `memory-write` that landed only in part (D61): the agent has no memory left and still writes. And
+    // the agent's own context, once its last memory is gone and the take-back shows (`clearOwnContext`).
     await step(() => agentActions.finishTakeBacks())
     // The leftover agent contexts (#1143's repair): after the leftover pairings, never on a partial listing, and only
     // past a grace longer than any pairing, so a pairing in flight is never swept.

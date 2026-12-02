@@ -211,12 +211,12 @@ export const setupDidFromKey = (text) => String(text ?? "").match(/did:key:z[1-9
 
 /**
  * The HCP rows of the P1 exit (7.17, 7.29) and what each waits on. None runs on this stack yet: each needs a VTI V1
- * task VTI main does not serve, or the lab's room setup (README, "Rooms on the HCP stack"). Recorded, never faked.
+ * task VTI main does not serve (A7 it does: see hcp-answers-on), or the lab's room setup (README, "Rooms on the HCP stack"). Recorded, never faked.
  */
 export const HCP_P1_ROWS = Object.freeze([
   { row: "hcp-room-add", what: "an agent added to an open room on the HCP path (no onward sharing, D59)", waits: "the lab's open room and second member on this stack (the room setup), and C11" },
   { row: "hcp-what-it-saw", what: "\"What my agent saw\" shown", waits: "VTI V1 H1 (hcp/grants/read-own); disclosures/summary alone is P0's" },
-  { row: "hcp-answers-on", what: "the \"Answers on\" directive applied by the plugin in code", waits: "VTI V1 A7 (hcp/directives/set)" },
+  { row: "hcp-answers-on", what: "the \"Answers on\" directive applied by the plugin in code", waits: "a room on this stack for the plugin's room hook (B8); A7's delivery to the agent is the HCP phase's answers-on step" },
   { row: "hcp-delete-memory", what: "Delete memory withdrawing entries", waits: "VTI V1 H1 (hcp/entries/get, withdraw, revise)" },
   { row: "hcp-http-parity", what: "the same operation over HTTP parity returning the same result", waits: "VTI V1 H0/A10 (the HTTP binding)" },
 ]);

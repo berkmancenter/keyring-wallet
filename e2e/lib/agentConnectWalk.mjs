@@ -14,6 +14,10 @@
  * from #1126 (the developer switches). No device has walked them yet; the first run is its own step, one heavy run at a
  * time on the shared Mac.
  *
+ * The P1 routes (step 7.17, L19; backlog 4 part 12) are WRITTEN, NOT YET RUN (2026-11-30), from the source at
+ * feat/agent-connect bdf797191 (#1204, the P1 views wired; #1177, the "Agents in rooms (P1)" switch). Running them is
+ * the lab's row L19.
+ *
  * @module e2e/lib/agentConnectWalk
  */
 import { readdirSync, readFileSync } from "node:fs";
@@ -21,6 +25,23 @@ import { join } from "node:path";
 
 export const BASE_MANIFEST = "agent-connect-screens.json";
 const MANIFEST = /^agent-connect-screens(\..+)?\.json$/;
+
+/**
+ * The P1 walk (plan §7.17, "the screens of §6 marked P1 walked and screenshotted as step 10a does"; the P1 lab sheet's
+ * row L19; backlog 4, part 12). Its routes run only with WALK_P1=1, on the P1 lab below; without it each P1 state is
+ * listed as not reached, with what it needs, and the P0 walk is as it was.
+ *
+ * The lab lane sets the lab up (the sheet's "Lab setup"); the walk checks none of it and a state whose given is missing
+ * ends at its route's first wait, recorded with the reason. The rooms are rooms-setup.sh's, found by their label.
+ */
+export const P1_AGENT = "Notes helper";
+/** The label scripts/openvtc/local-vti-stack/rooms-setup.mjs gives a slot's room (createPayload). */
+export const p1RoomLabel = (slot) => `P1 lab: ${slot}`;
+export const P1_GIVEN = {
+  agent: `the owner's agent "${P1_AGENT}" connected (L1), acting as the persona the owner uses in the lab community, with a memory`,
+  inRoom: `"${P1_AGENT}" in the room "${p1RoomLabel("open-allowed")}", and the owner a member of that room, listed in Messages`,
+  notStatedRoom: `the owner a member of "${p1RoomLabel("open-not-stated")}", listed in Messages, "${P1_AGENT}" not in it`,
+};
 
 /** Every manifest in `dir`, the base first by its name, the others in name order (as the jest catalogue reads them). */
 export function readManifests(dir, read = (f) => readFileSync(join(dir, f), "utf8"), list = () => readdirSync(dir)) {
@@ -49,6 +70,51 @@ export const ROUTES = {
   ],
   // Settings: the tab bar's Settings, as openDeveloperScreen reaches it.
   settings: [{ tap: "Settings" }, { wait: "MyVtaRow" }],
+
+  // P1 (step 7.17, L19; backlog 4 part 12). Each needs the P1 lab of P1_GIVEN and the walk run with WALK_P1=1.
+  // The agent's details: its row on "AI agents", picked by its name (AgentRowOpen's label is "<name>, AI agent").
+  agentDetails: [
+    { route: "aiAgents" },
+    { pressLabel: `${P1_AGENT}, AI agent`, within: "AgentRowOpen" },
+    { wait: "AgentDetails" },
+  ],
+  // A lab room from Messages, by the label rooms-setup.sh gives it: the row's label starts "Room <label>" (Rooms.RowLabel
+  // and RowLabelIn), then the room's community, last post and time, so it is matched by its start.
+  roomOpenAllowed: [
+    { tap: "Message" },
+    { pressLabelStarts: `Room ${p1RoomLabel("open-allowed")}`, within: "RoomMessageRow" },
+    { wait: "RoomDetailsOpen" },
+  ],
+  roomOpenNotStated: [
+    { tap: "Message" },
+    { pressLabelStarts: `Room ${p1RoomLabel("open-not-stated")}`, within: "RoomMessageRow" },
+    { wait: "RoomDetailsOpen" },
+  ],
+  // Room info: the room's header opens it.
+  roomInfoOpenAllowed: [{ route: "roomOpenAllowed" }, { tap: "RoomDetailsOpen" }, { wait: "RoomInfo" }],
+  roomInfoOpenNotStated: [{ route: "roomOpenNotStated" }, { tap: "RoomDetailsOpen" }, { wait: "RoomInfo" }],
+  // The members tab: room info's "Members" part.
+  roomMembersOpenAllowed: [{ route: "roomInfoOpenAllowed" }, { tap: "RoomInfoMembers" }, { wait: "RoomMembers" }],
+  // The owner's agent's sheet: its row in the members tab's Agents section ("<name>, AI agent, Belongs to <owner>").
+  ownAgentSheet: [
+    { route: "roomMembersOpenAllowed" },
+    { pressLabelStarts: `${P1_AGENT}, AI agent`, within: "AgentsSectionRow" },
+    { wait: "AgentIdentity" },
+  ],
+  // The composer's "+": with the switch on and an active agent of the room's persona, it opens the sheet.
+  composerPlusNotStated: [{ route: "roomOpenNotStated" }, { tap: "RoomComposerAttach" }, { wait: "ComposerMoreSheet" }],
+  // "@no" typed in the open room's composer: the agents in the room whose name or handle holds "no". Typed, never sent.
+  mentionTyped: [
+    { route: "roomOpenAllowed" },
+    { type: "RoomComposerInput", text: "@no" },
+    { wait: "MentionSuggestions" },
+  ],
+  // "Answers other people" turned on in the details: the confirmation opens; nothing is sent until "Turn on".
+  answersConfirm: [{ route: "agentDetails" }, { tap: "AnswersOthersSwitch" }, { wait: "AnswersOnConfirm" }],
+  // Room info's agent row opens "What it remembers" (the first row: the lab has one agent in the room).
+  whatItRemembers: [{ route: "roomInfoOpenAllowed" }, { tap: "AgentRoomRow" }, { wait: "WhatItRemembers" }],
+  // The suggestion picked (the first: the lab has one agent in the room): its whole handle in the field, not sent.
+  mentionPicked: [{ route: "mentionTyped" }, { tap: "MentionSuggestionRow" }, { wait: "RoomComposerInput" }],
 };
 
 /**
@@ -60,6 +126,12 @@ export const NEEDS = {
   transient: "a state the app passes through on its own in about a second; caught only by luck",
   twoAgents: "several agents in different states at once (expired, unreachable, revoked)",
   personas: "a lab VTA with two personas, so the form asks which one",
+  p1Lab: "the P1 lab (P1_GIVEN) and WALK_P1=1: a P1 route, not run in the P0 walk",
+  settingAllowed:
+    "a room whose agents setting Keyring reads as allowed: its communitySetting port answers \"not stated\" for every room today (rooms-setup.sh, fixture deviation 2), so \"Add an agent\" and \"Add my agent\" are off in every room",
+  otherMember: "a second member's agent posting in the room (the lab's second Keyring and agent host B)",
+  pluginReport: "the plugin's mention report (RM4, keyring/agent/mention-report/1.0), which no plugin sends yet",
+  secondAgent: "a second agent of the owner in the room, connected with no memory (AgentRoomRow has no label, so the walk cannot pick it from the first)",
 };
 
 /**
@@ -114,6 +186,47 @@ export const REACH = {
   // agent-connect-screens.u5-acting-as.json (finding 18)
   "connect-acting-as": { needs: "personas" },
   "connect-acting-as-chosen": { needs: "personas" },
+
+  // P1 (step 7.17, L19). A route marked `p1` runs only with WALK_P1=1, its `given` (keys of P1_GIVEN) set up by the lab.
+  // agent-connect-screens.answers.json (step 7.14, frames 12 to 16)
+  "answers-off": { route: "ownAgentSheet", p1: true, given: ["agent", "inRoom"] },
+  "answers-on-confirm": { route: "answersConfirm", p1: true, given: ["agent"] },
+  "agent-details-rooms": { route: "agentDetails", p1: true, given: ["agent", "inRoom"] },
+  "agent-list-answers": { route: "aiAgents", p1: true, given: ["agent"] },
+  "answers-not-offered": { needs: "failure", note: "the plugin's hook check failed (D23); fb answers offered today" },
+  "answers-pending": { needs: "failure", note: "the agent unreachable when the setting changes, so the change waits unsent" },
+  // agent-connect-screens.members.json (step 7.14, frames 14 and 38 to 40)
+  "room-members-agents": { route: "roomMembersOpenAllowed", p1: true, given: ["agent", "inRoom"] },
+  "agent-sheet-own": { route: "ownAgentSheet", p1: true, given: ["agent", "inRoom"] },
+  "other-agent-verified": {
+    needs: "otherMember",
+    note: "with a verified delegation record: no service gives useAgentIdentity the reads yet (#1204, T4), so it never answers verified",
+  },
+  "other-agent-unknown": { needs: "otherMember" },
+  "room-members-agents-own-only": { route: "roomMembersOpenAllowed", p1: true, given: ["agent", "inRoom"] },
+  // agent-connect-screens.composer.json (steps 7.13 and 7.14, frames 31 to 33)
+  "composer-plus": { needs: "settingAllowed" },
+  "composer-plus-refused": { route: "composerPlusNotStated", p1: true, given: ["agent", "notStatedRoom"] },
+  "composer-mention": { route: "mentionPicked", p1: true, given: ["agent", "inRoom"] },
+  "composer-mention-suggestions": { route: "mentionTyped", p1: true, given: ["agent", "inRoom"] },
+  // agent-connect-screens.mention.json (step 7.14)
+  "agent-chat-mention": { needs: "pluginReport" },
+  "agent-chat-mention-replied": { needs: "pluginReport" },
+  // agent-connect-screens.rooms.json (step 7.13, frames 34 to 37)
+  "room-agents": {
+    route: "roomInfoOpenAllowed",
+    p1: true,
+    given: ["agent", "inRoom"],
+    note: "today \"Add an agent\" is off with the not-stated line, where frame 37 draws it on (NEEDS.settingAllowed)",
+  },
+  "agent-picker": { needs: "settingAllowed", note: "and two agents of the persona addable to the room" },
+  "add-to-room": { needs: "settingAllowed" },
+  "add-to-room-no-widen": { needs: "settingAllowed", note: "and the agent already in another room of the persona" },
+  "add-to-room-not-addable": { needs: "settingAllowed", note: "and the agent leaving the addable list before the press" },
+  "add-to-room-refused": { needs: "settingAllowed", note: "and the VTA refusing the update" },
+  "what-it-remembers": { route: "whatItRemembers", p1: true, given: ["agent", "inRoom"] },
+  "what-it-remembers-none": { needs: "secondAgent" },
+  "room-agents-setting-not-stated": { route: "roomInfoOpenNotStated", p1: true, given: ["agent", "notStatedRoom"] },
 };
 
 /**
@@ -135,22 +248,37 @@ export function expandRoute(name, routes = ROUTES, seen = []) {
 
 /**
  * The walk's plan, in the manifests' order then the extras: per state, `walk` with its steps, or `notReached` with the
- * reason. Throws when the table names a state no manifest has.
+ * reason. Throws when the table names a state no manifest has. A P1 route (`p1`) is walked only with `{ p1: true }`
+ * (WALK_P1=1); without it the state is not reached, and says what it needs.
  */
-export function planWalk(manifests, reach = REACH, extras = EXTRAS, routes = ROUTES) {
+export function planWalk(manifests, reach = REACH, extras = EXTRAS, routes = ROUTES, { p1 = false } = {}) {
   const states = manifests.flatMap((m) => m.states.map((s) => ({ ...s, manifest: m.file })));
   const known = new Set(states.map((s) => s.id));
   const stale = Object.keys(reach).filter((id) => !known.has(id));
   if (stale.length) throw new Error(`the walk names states no manifest has: ${stale.join(", ")}`);
   const plan = states.map((s) => {
     const r = reach[s.id];
-    const base = { id: s.id, manifest: s.manifest, marker: s.marker, frame: s.frame ?? null, kit: s.kit ?? null };
+    const base = {
+      id: s.id,
+      manifest: s.manifest,
+      marker: s.marker,
+      frame: s.frame ?? null,
+      kit: s.kit ?? null,
+      noKit: s.noKit ?? null,
+    };
     if (!r) return { ...base, status: "notReached", reason: "no route written for this state yet" };
     if (r.needs) {
       if (!NEEDS[r.needs]) throw new Error(`unknown need ${r.needs} for ${s.id}`);
       return { ...base, status: "notReached", reason: NEEDS[r.needs] + (r.note ? ` (${r.note})` : "") };
     }
-    return { ...base, status: "walk", steps: [...expandRoute(r.route, routes), ...(s.steps ?? [])] };
+    const given = (r.given ?? []).map((g) => {
+      if (!P1_GIVEN[g]) throw new Error(`unknown given ${g} for ${s.id}`);
+      return P1_GIVEN[g];
+    });
+    // Expanded either way, so a P1 route naming a missing route fails the plan in the P0 walk too.
+    const steps = [...expandRoute(r.route, routes), ...(s.steps ?? [])];
+    if (r.p1 && !p1) return { ...base, status: "notReached", reason: [NEEDS.p1Lab, ...given].join("; "), p1: true };
+    return { ...base, status: "walk", steps, ...(r.p1 ? { p1: true, given, note: r.note ?? null } : {}) };
   });
   for (const e of extras) {
     plan.push({
@@ -239,25 +367,29 @@ export function planLabWalk(manifests, { paired = false, persona = true, communi
 }
 
 /** The pairs file the dated companion is written from: one row per state, walked or not, never fewer. */
-export function pairsFile(plan, results, { platform, appCommit, planCommit, date }) {
+export function pairsFile(plan, results, { platform, appCommit, planCommit, date, p1 = false }) {
   const byId = new Map(results.map((r) => [r.id, r]));
   const rows = plan.map((p) => {
     const r = byId.get(p.id);
-    const outcome =
+    let outcome =
       p.status === "notReached" ? `not reached: ${p.reason}` : p.status === "waits" ? p.reason : r ? r.outcome : "walk stopped before it";
+    // A walked P1 state says what the lab gave it, so a failure reads against its setup.
+    if (p.status === "walk" && p.given?.length) outcome += `; given: ${p.given.join("; ")}`;
+    if (p.status === "walk" && p.note) outcome += ` (${p.note})`;
     const shot = r?.screenshot ?? "";
     const frame = p.frame ?? "(no frame)";
+    const kit = p.kit ?? "(no kit mockup)";
     const extra = p.extra ? ` (not in the catalogue: ${p.extra})` : "";
-    return `| ${p.id}${extra} | ${frame} | ${shot} | ${outcome} |`;
+    return `| ${p.id}${extra} | ${frame} | ${kit} | ${shot} | ${outcome} |`;
   });
   return [
-    `# Agent connect, step 7.11 walk: ${platform}, ${date}`,
+    `# Agent connect, step 7.11${p1 ? " and P1 (7.17, L19)" : ""} walk: ${platform}, ${date}`,
     "",
-    `App ${appCommit}; plan ${planCommit}. Every difference between a screenshot and its frame needs a disposition`,
-    "(fixed, mockup updated, or accepted) in the dated companion; this file only pairs them.",
+    `App ${appCommit}; plan ${planCommit}. Every difference between a screenshot and its frame and kit mockup needs a`,
+    "disposition (fixed, mockup updated, or accepted) in the dated companion; this file only pairs them.",
     "",
-    "| State | Frame | Screenshot | Outcome |",
-    "|---|---|---|---|",
+    "| State | Frame | Kit mockup | Screenshot | Outcome |",
+    "|---|---|---|---|---|",
     ...rows,
     "",
   ].join("\n");

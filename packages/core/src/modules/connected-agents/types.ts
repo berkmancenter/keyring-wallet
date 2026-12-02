@@ -113,6 +113,12 @@ export type AgentConnection = {
    * of them.
    */
   pairingId?: string
+  /**
+   * Set by the change that takes the agent's last memory away, and cleared once the agent's own context
+   * (`keyring-agent-…`, a bound context that is not a memory) holds nothing it wrote while it had `memory-write`
+   * (`AgentActions.clearOwnContext`). Absent on every other record.
+   */
+  clearOwnContext?: true
 }
 
 /**

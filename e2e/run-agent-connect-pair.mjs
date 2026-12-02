@@ -9,7 +9,7 @@
  * or the biometric. Only the developer switch that shows agent connect at all is turned on, as the walk does. A
  * physical phone is refused: its biometric is a person's, so it stays an attended run.
  *
- * Needs: the lab up (e2e/lab-agent-connect/run.mjs), a Test build (KEYRING_AGENT_CONNECT_BUILD=1) installed and linked
+ * Needs: the lab up (e2e/lab-agent-connect/run.mjs), a Keyring Dev build (.dev app id; agent connect is in every build, off by default; the run turns its Developer switch on) installed and linked
  * to the lab VTA (prep-link-lab-vta.mjs, E2E_KEEP_APP=1), so this session keeps the install (E2E_KEEP_STATE=1).
  *
  * The agent's granter (plan D51), a declared lab deviation: the plugin accepts Keyring's introduction only from the

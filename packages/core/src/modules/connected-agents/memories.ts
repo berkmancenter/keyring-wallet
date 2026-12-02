@@ -36,6 +36,10 @@ export const MEMORY_COUNT_WARNING = 1000
 // version-pinned: includeValues, which keeps a count from reading any value, exists only from 0.3
 export const MEMORY_LIST_TASK = 'https://trusttasks.org/spec/vta/memory/list/0.3'
 
+/** `vta/memory/delete` at 0.3, as §3.15 names it: forget one item by its key (the VTA keeps a tombstone). */
+// version-pinned: §3.15 names vta/memory/delete/0.3; an older one is never asked
+export const MEMORY_DELETE_TASK = 'https://trusttasks.org/spec/vta/memory/delete/0.3'
+
 /** The most pages read for one count (500 items a page): past it the count is reported as incomplete. */
 export const MEMORY_COUNT_MAX_PAGES = 40
 

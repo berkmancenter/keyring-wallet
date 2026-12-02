@@ -342,8 +342,10 @@ jobs:
     name: Framework tests
     needs: [docs, test-part]
     # Skipped, not failed, when the parts were skipped as docs-only: the guard said so. Any other skip of the parts
-    # (a failed guard runs them; nothing else skips them) still fails here.
-    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.docs.outputs.docs_only != 'true'
+    # (a failed guard runs them; nothing else skips them) still fails here. !cancelled(), not always(): a failed guard
+    # or a failed part still runs this job (and so it fails), but a cancelled run leaves it cancelled rather than red.
+    # A cancelled check is not a pass, so the fail-safe direction holds.
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.docs.outputs.docs_only != 'true' }}
     outputs:
       scope: ${{ needs.test-part.outputs.scope }}
     steps:
@@ -358,7 +360,8 @@ jobs:
   scope:
     name: Framework tests scope · ${{ needs.test.outputs.scope || 'unknown' }}
     needs: [docs, test]
-    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.docs.outputs.docs_only != 'true'
+    # !cancelled() for the same reason as "Framework tests": runs after a failure, not after a cancel.
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.docs.outputs.docs_only != 'true' }}
     runs-on: ubuntu-22.04
     steps:
       - name: Scope

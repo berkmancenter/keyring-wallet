@@ -1,5 +1,5 @@
 {
-  "about": "The members tab's Agents section and an agent's identity sheet (docs/plans/agent-connect-plan.md §3.6, §3.16 and §6, step 7.14, canvas frames 14 and 38 to 40; backlog 3 Section B, part T4), added to the base manifest agent-connect-screens.json; the same rules apply. Drawn in packages/core/src/modules/connected-agents/__tests__/fixtures/screenStatesMembers.tsx from props shaped as useMemberListAgents and useAgentIdentity. Views only: until the P1 containers land (RoomMembersTab, RoomPart and RoomIdentitySheet), the walk of step 7.11 cannot reach these states.",
+  "about": "The members tab's Agents section and an agent's identity sheet (docs/plans/agent-connect-plan.md §3.6, §3.16 and §6, step 7.14, canvas frames 14 and 38 to 40; backlog 3 Section B, part T4), added to the base manifest agent-connect-screens.json; the same rules apply. Drawn in packages/core/src/modules/connected-agents/__tests__/fixtures/screenStatesMembers.tsx from props shaped as useMemberListAgents and useAgentIdentity. The containers (RoomMembersTab, RoomPart and RoomIdentitySheet) are wired behind the \"Agents in rooms (P1)\" switch (#1204, T4); the P1 walk (e2e/lib/agentConnectWalk.mjs, WALK_P1=1) routes the owner's own agent's states, and lists another member's agent as needing the lab's second member.",
   "canvas": "docs/plans/agent-connect-plan/canvas/",
   "kit": "docs/plans/agent-connect-plan/mockups/",
   "states": [
@@ -59,6 +59,7 @@
       "marker": "AgentIdentityVerified",
       "frame": "39-other-agent-sheet.png",
       "kit": null,
+      "noKit": "the kit draws only the owner's own agent's sheet (kit 07, frame 14); another member's agent (§3.16) is drawn in frame 39 alone",
       "words": [
         "Rooms.AgentBadge",
         "ConnectedAgents.BelongsTo",
@@ -81,6 +82,7 @@
       "marker": "AgentIdentityUnknown",
       "frame": "40-other-agent-unknown.png",
       "kit": null,
+      "noKit": "the kit draws only the owner's own agent's sheet (kit 07, frame 14); an agent Keyring can't place (§3.16) is drawn in frame 40 alone",
       "words": [
         "ConnectedAgents.CallsItself",
         "ConnectedAgents.OwnerUnknown",

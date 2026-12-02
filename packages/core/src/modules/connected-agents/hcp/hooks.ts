@@ -10,6 +10,7 @@
  * - {@link useHcpNoticePoll}: after a revoke, whether the client was told (`./revoke.ts`'s `useHcpNotice`).
  * - {@link useHcpWhatItSaw}: "What <name> saw", the audit and summary reads as `./whatItSaw/view.ts`'s view model.
  * - {@link useHcpAnswers}: "Answers other people" on the agent's details (`./answersOn/view.ts`, C5).
+ * - {@link useHcpKeepConnected}: "Keep it connected" (`./keepConnected.ts`): whether the VTA serves the act, and the act.
  *
  * Every result is the existing function's own: a code or copy key the screens word. Nothing here logs a payload, a
  * response or the match number.
@@ -42,6 +43,13 @@ import {
 import { hcpOperatorId, vtaAgentApprovalSource, type HcpApprovalSource } from './approvals'
 import { createHcpApproveFlow, type HcpApproveFlow, type HcpApproveState } from './approveFlow'
 import type { HcpCopyLanguage } from './copy'
+import {
+  hcpKeepConnectedEligible,
+  HcpKeepConnectedIntentStore,
+  hcpKeepConnectedPort,
+  type HcpKeepConnectedResult,
+  type HcpKeepConnectedService,
+} from './keepConnected'
 import { addHcpMemory, type HcpAddMemoryInput, type HcpAddMemoryResult } from './newMemory'
 import { revokeHcpGrant, useHcpNotice, type HcpRevokeResult } from './revoke'
 import { beginHcpApproval, HcpConnectionStore, recordHcpApproval } from './store'
@@ -49,6 +57,7 @@ import { type HcpSubjectCache, hcpSubjectStore } from './subject'
 import type { HcpConnection, HcpConnectLink } from './types'
 import { hcpVtaPort, type HcpVtaPort } from './vtaPort'
 import { readHcpAudit } from './whatItSaw/audit'
+import { type HcpManagementPort, hcpManagementPort } from './memories/managementPort'
 import { readHcpSummary } from './whatItSaw/summary'
 import { hcpWhatItSawView, type HcpWhatItSawResult } from './whatItSaw/view'
 
@@ -71,7 +80,19 @@ export interface HcpPorts {
    * it. Without it, no "Answers on" row is drawn.
    */
   answers?: Pick<HcpAnswersStore, 'read' | 'putIntent' | 'removeIntent' | 'complete' | 'locked'>
+  /**
+   * "Keep it connected" (`./keepConnected.ts`), one per session, so the VTA's discovery answer is asked once;
+   * {@link hcpPorts} always sets it. Without it, the act is never offered.
+   */
+  keepConnected?: HcpKeepConnectedService
+  /**
+   * The memories list, edit and delete (`./memories/managementPort.ts`), one per session, so the VTA's discovery answer
+   * is asked once; {@link hcpPorts} always sets it.
+   */
+  management?: HcpManagementPort
   clock: () => Date
+  /** The VTA's DID ({@link hcpPorts} always sets it): keys the revoke-notice poll, which every root's ports share. */
+  vtaDid?: string
 }
 
 /**
@@ -85,15 +106,21 @@ export function hcpPorts(
   clock: () => number = Date.now,
   source: HcpApprovalSource = vtaAgentApprovalSource()
 ): HcpPorts {
+  const port = hcpVtaPort(agent, vtaDid, session)
+  const store = new HcpConnectionStore(agent)
+  const now = () => new Date(clock())
   return {
-    port: hcpVtaPort(agent, vtaDid, session),
-    store: new HcpConnectionStore(agent),
+    port,
+    store,
     source,
     lockout: new PairingLockout(new KeyedLockoutStore(agent), clock),
     session,
-    subjects: hcpSubjectStore(agent, vtaDid, () => new Date(clock())),
+    subjects: hcpSubjectStore(agent, vtaDid, now),
     answers: new HcpAnswersStore(agent),
-    clock: () => new Date(clock()),
+    keepConnected: hcpKeepConnectedPort({ port, store, intents: new HcpKeepConnectedIntentStore(agent), clock: now }),
+    management: hcpManagementPort({ port }),
+    clock: now,
+    vtaDid,
   }
 }
 
@@ -115,11 +142,13 @@ export function useHcpPorts(): HcpPorts {
  */
 export function useHcpConnections(): { connections: HcpConnection[]; loading: boolean; refresh: () => Promise<void> } {
   const services = useConnectedAgentsServices()
-  const { store } = useHcpPorts()
+  const { store, keepConnected } = useHcpPorts()
   const load = useCallback(async () => {
     await services.reconcile().catch(() => undefined)
+    // A "Keep it connected" the VTA answered but whose record write failed is finished before the list is read.
+    await keepConnected?.settle().catch(() => undefined)
     return store.list()
-  }, [services, store])
+  }, [services, store, keepConnected])
   const { value, loading, refresh } = useLoaded(load, [] as HcpConnection[])
   return { connections: value, loading, refresh }
 }
@@ -198,13 +227,53 @@ export function useHcpActions(): {
 }
 
 /**
+ * "Keep it connected" on the HCP screens: one port with two functions (`./keepConnected.ts`).
+ * - `supported`: whether this VTA serves H1's persistence act, from its discovery listing, asked once per session.
+ *   False while the answer is pending, when the ask failed, and when the act is absent: then draw no button at all.
+ * - `offered(c)`: `supported` and the record's own conditions (temporary, not revoked, not expired, grant id known):
+ *   draw the secondary button on Done and the row on the details only while this is true.
+ * - `keep(id, confirm)`: the act, from the sheet after its text was shown; `confirm` is the owner check, asked first.
+ *   `{ ok: true }`: the row reads "Connected" (`hcpStatusKept` in `./status.ts`). `notConfirmed`: nothing was sent,
+ *   draw nothing. Any other failure carries a base-path code, worded as step 7.28's `KeepConnected*` lines.
+ */
+export function useHcpKeepConnected(): {
+  supported: boolean
+  offered: (c: HcpConnection) => boolean
+  keep: (id: string, confirm: () => Promise<boolean>) => Promise<HcpKeepConnectedResult>
+} {
+  const { keepConnected, clock } = useHcpPorts()
+  const [supported, setSupported] = useState(false)
+  useEffect(() => {
+    let live = true
+    keepConnected?.supported().then(
+      (yes) => {
+        if (live) setSupported(yes)
+      },
+      () => undefined
+    )
+    return () => {
+      live = false
+    }
+  }, [keepConnected])
+  return useMemo(
+    () => ({
+      supported,
+      offered: (c: HcpConnection) => supported && hcpKeepConnectedEligible(c, clock()),
+      keep: (id: string, confirm: () => Promise<boolean>): Promise<HcpKeepConnectedResult> =>
+        keepConnected ? keepConnected.keepConnected(id, confirm) : Promise.resolve({ ok: false, code: 'notOffered' }),
+    }),
+    [supported, keepConnected, clock]
+  )
+}
+
+/**
  * The notice of HCP connection `id` after a revoke, polled on `./revoke.ts`'s schedule while mounted (`useHcpNotice`
  * over this phone's ports): "Telling…" until the VTA's audit log says the client was told, or the notice otherwise
  * settles. Returns the record as last read; it polls nothing for a record that is not revoked or already settled.
  */
 export function useHcpNoticePoll(id: string): HcpConnection | undefined {
-  const { port, store, clock } = useHcpPorts()
-  return useHcpNotice({ port, store, clock }, id)
+  const { port, store, clock, vtaDid } = useHcpPorts()
+  return useHcpNotice({ port, store, clock, scope: vtaDid }, id)
 }
 
 /**

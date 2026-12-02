@@ -77,9 +77,9 @@ test("vtcRoomsEntry: the VTC's did:webvh, initiator on its context, the listed r
   assert.throws(() => vtcRoomsEntry(OWNER), /not a did:webvh/);
 });
 
-test("memberClientEntry: role application, acting in room-member only; not an AI agent kind", () => {
+test("memberClientEntry: role admin (rooms/keys/act refuses a delegate), acting in room-member only; not an AI agent kind", () => {
   const e = memberClientEntry(MEMBER);
-  assert.equal(e.role, "application");
+  assert.equal(e.role, "admin");
   assert.deepEqual(e.act, { scope: "contexts", contexts: [ROOM_CONTEXTS.member] });
   assert.equal(e.consumerKind, undefined);
   assert.throws(() => memberClientEntry("did:webvh:x:y"), /not an Ed25519 did:key/);

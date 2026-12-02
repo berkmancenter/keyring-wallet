@@ -1,5 +1,5 @@
 {
-  "about": "\"Answers other people\" and the P1 lines in the details and the list (docs/plans/agent-connect-plan.md §3.13 and §6, step 7.14, canvas frames 12 to 16; backlog 3 Section B, part T3), added to the base manifest agent-connect-screens.json; the same rules apply. Drawn in packages/core/src/modules/connected-agents/__tests__/fixtures/screenStatesAnswers.tsx from props shaped as useAnswersOthers and the record's handle, persona and actNames. Views only: until the P1 containers land, the walk of step 7.11 cannot reach these states.",
+  "about": "\"Answers other people\" and the P1 lines in the details and the list (docs/plans/agent-connect-plan.md §3.13 and §6, step 7.14, canvas frames 12 to 16; backlog 3 Section B, part T3), added to the base manifest agent-connect-screens.json; the same rules apply. Drawn in packages/core/src/modules/connected-agents/__tests__/fixtures/screenStatesAnswers.tsx from props shaped as useAnswersOthers and the record's handle, persona and actNames. The containers (AgentDetailsScreen, AiAgentsScreen, RoomIdentitySheet) are wired behind the \"Agents in rooms (P1)\" switch (#1204, T3 and T4); the P1 walk (e2e/lib/agentConnectWalk.mjs, WALK_P1=1) routes the states the P1 lab can reach.",
   "canvas": "docs/plans/agent-connect-plan/canvas/",
   "kit": "docs/plans/agent-connect-plan/mockups/",
   "states": [
@@ -59,20 +59,20 @@
       "words": [
         "Rooms.AgentBadge",
         "ConnectedAgents.BelongsTo",
-        "ConnectedAgents.MentionAs",
+        "ConnectedAgents.MentionInRooms",
         "ConnectedAgents.ConnectedUntil",
         "ConnectedAgents.AnswersOthers",
         "ConnectedAgents.AnswersOff",
         "ConnectedAgents.AnswersOffHelp",
         "ConnectedAgents.WhatOthersSee",
         "ConnectedAgents.OthersReply",
-        "ConnectedAgents.Memories",
         "ConnectedAgents.MemoryCount",
         "ConnectedAgents.MemoryCountRose",
         "ConnectedAgents.MemoryCountWarning",
         "ConnectedAgents.CanUseInEveryRoom",
         "ConnectedAgents.VtaKeepsItToThese",
         "ConnectedAgents.ChangeMemories",
+        "ConnectedAgents.ChangeMemoriesHelper",
         "ConnectedAgents.CanUseEveryRoomAs",
         "ConnectedAgents.Extend"
       ],

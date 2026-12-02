@@ -83,7 +83,10 @@ function setup() {
         id: 'answer-1',
         type: 'https://trusttasks.org/binding/didcomm/0.1/envelope',
         from: MEDIATOR,
-        body: { type: `${MEDIATOR_ACCOUNT_UPDATE}#response`, payload: { account: { acl: { sendForwarded: true } } } },
+        body: {
+          type: `${MEDIATOR_ACCOUNT_UPDATE}#response`,
+          payload: { account: { acl: { sendForwarded: true, receiveForwarded: true } } },
+        },
       })
     ),
     sendToSettled: jest.fn(async (_peer: string, plaintext: DidCommV2PlaintextMessage): Promise<SettledSend> => {

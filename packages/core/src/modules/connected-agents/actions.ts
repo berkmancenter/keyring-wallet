@@ -19,6 +19,7 @@ import type { AgentAccessPort, AccessEntry } from './carriage'
 import { completeEnrolment } from './carriage'
 import type { ConnectionRecords } from './driver'
 import { entryLive } from './entryRead'
+import { AGENT_CONTEXT_PREFIX, MEMORY_COUNT_MAX_PAGES, MEMORY_DELETE_TASK, MEMORY_LIST_TASK } from './memories'
 import { type PairingFacts, endPairing, pairingIdOfRecord } from './pairingFacts'
 import { personaSigningKeyId, type SigningKeyIdOf } from './driver'
 import { MEMORY_WRITE, NO_MEMORY_CAPABILITIES, NOT_FINISHED_AFTER_MS, TEMPORARY_GRANT_MS, expiryIso } from './pairing'
@@ -90,7 +91,25 @@ export type ActionPorts = {
    * `rooms[].personaContext` (`roomContextsOf`, fb-P1c).
    */
   roomContextsOf?: (record: AgentConnection) => readonly string[]
+  /**
+   * A task on the owner's VTA about its own memories (`vta/memory/list/0.3`, `vta/memory/delete/0.3`), for clearing an
+   * agent's own context once its last memory is gone (`clearOwnContext`). Absent: nothing is cleared, and the record
+   * keeps its flag.
+   */
+  memoryTask?: (type: string, payload: Record<string, unknown>) => Promise<unknown>
 }
+
+/** What `clearOwnContext` came to. */
+export type ClearOwnContextOutcome =
+  /** Every own context was listed in full and each live item in it deleted: the flag is cleared. */
+  | 'cleared'
+  /** Nothing to clear: no flag, or the agent has a memory again (the flag is cleared then too). */
+  | 'none'
+  /**
+   * Not done yet, and the flag stays for the reconcile: the VTA still lists `memory-write` for the agent (or does not
+   * state its capabilities, or does not list its entry), or a listing or a delete failed.
+   */
+  | 'notYet'
 
 const ok: ActionResult = { ok: true }
 const fail = (code: ActionFailure): ActionResult => ({ ok: false, code })
@@ -99,6 +118,11 @@ const iso = (ms: number) => new Date(ms).toISOString()
 /** The contexts an entry holds (none when its `act` is anything but a context list). */
 export function heldContexts(entry: AccessEntry): string[] {
   return entry.act?.stated === 'contexts' ? [...(entry.act.contexts ?? [])] : []
+}
+
+/** The agent's own contexts (§3.3: `keyring-agent-…`, made for an agent connected with no memory): never a memory. */
+export function ownContextsOf(record: AgentConnection): string[] {
+  return record.contexts.filter((c) => c.startsWith(AGENT_CONTEXT_PREFIX) && !record.memoryContexts.includes(c))
 }
 
 /**
@@ -202,7 +226,7 @@ export class AgentActions {
   /**
    * Extend a temporary agent that has not expired (§7.7): `expiresAt` 4 hours ahead with `acl/update` 0.3, then a new
    * VDC issued and stored at once through `issueVdc` (its delivery to the agent is the chat's, §7.9, #1060 finding 8).
-   * The screen has re-asked through Approve and the biometric. An expired agent is offered "Connect again" instead,
+   * The screen has re-asked in the Extend sheet and through the phone's lock. An expired agent is offered "Connect again" instead,
    * never Extend: at VTA 0.87.2 the VTA does not delete an expired entry, it keeps it listed and refuses its sign-in,
    * so `acl/update` would succeed and revive it (d3's measurement, `entryLive`). The record's status and the listed
    * entry's own `expiresAt` must both say it has not ended; an entry already expired is `expired`, and nothing is sent.
@@ -320,21 +344,87 @@ export class AgentActions {
    * Finish every take-back of `memory-write` that landed only in part (D61, `capabilitiesNotApplied`): an agent this
    * phone records with no memory, connected and not expired, whose record still lists `memory-read` and
    * `memory-write`. Each is the same change of memories with nothing added or removed, so the rule is the one above,
-   * computed from the entry as the VTA lists it now, and it only narrows. Best effort, one agent at a time; answers the
-   * ids whose take-back is now done.
+   * computed from the entry as the VTA lists it now, and it only narrows. Then, for a record whose last memory was
+   * taken away (`clearOwnContext`), the agent's own context is cleared once the take-back shows. Best effort, one agent
+   * at a time; answers the ids whose take-back, and clear when one was due, are now done.
    */
   public async finishTakeBacks(): Promise<string[]> {
     const now = this.ports.clock()
     const finished: string[] = []
     for (const record of await this.ports.connections.list()) {
       const recorded = record.capabilities ?? []
-      if (record.state !== 'active' || statusOf(record, now) === 'expired') continue
-      if (record.memoryContexts.length > 0 || !recorded.includes(MEMORY_WRITE)) continue
-      if (!NO_MEMORY_CAPABILITIES.every((c) => recorded.includes(c))) continue
-      const done = await this.changeMemories(record.id, (held) => held, { add: [], remove: [] }).catch(() => undefined)
-      if (done?.ok) finished.push(record.id)
+      let takenBack: boolean | undefined
+      if (
+        record.state === 'active' &&
+        statusOf(record, now) !== 'expired' &&
+        record.memoryContexts.length === 0 &&
+        recorded.includes(MEMORY_WRITE) &&
+        NO_MEMORY_CAPABILITIES.every((c) => recorded.includes(c))
+      ) {
+        const done = await this.changeMemories(record.id, (held) => held, { add: [], remove: [] }).catch(
+          () => undefined
+        )
+        takenBack = done?.ok === true
+      }
+      if (record.clearOwnContext && this.ports.memoryTask) {
+        const cleared = await this.clearOwnContext(record.id).catch((): ClearOwnContextOutcome => 'notYet')
+        // The take-back's own change may have cleared it already ('none' then): done all the same.
+        if (cleared === 'notYet' || takenBack === false) continue
+        if (cleared === 'cleared' || takenBack) finished.push(record.id)
+      } else if (takenBack) finished.push(record.id)
     }
     return finished
+  }
+
+  /**
+   * Clear the agent's own context once its last memory is gone (Alberto's third follow-up, 2026-12-01). While it had a
+   * memory it held `memory-write` (D61), and so could write into its own context, which it keeps; what it wrote there
+   * is not a memory the owner chose, and is not kept. Done only once the VTA lists the agent's entry with its
+   * capabilities and no `memory-write` among them, or the entry's own expiry has passed (`entryLive`): never while the
+   * agent could write again. Each own context is listed in full first (`vta/memory/list/0.3`, `includeValues: false`,
+   * every page) and every live item then deleted (`vta/memory/delete/0.3`). The flag is cleared only when every
+   * listing was complete and every delete answered; otherwise it stays, and the reconcile tries again
+   * (`finishTakeBacks`). The answer to the owner's change does not depend on this.
+   */
+  public async clearOwnContext(id: string): Promise<ClearOwnContextOutcome> {
+    const { connections, memoryTask } = this.ports
+    const record = await connections.get(id)
+    if (!record?.clearOwnContext) return 'none'
+    const dropFlag = async () => {
+      await connections.update(id, (r) => {
+        if (!r.clearOwnContext) return r
+        const { clearOwnContext: _done, ...rest } = r
+        return rest
+      })
+    }
+    // A memory given back since: the agent writes again, and its own context is its own once more.
+    if (record.memoryContexts.length > 0) {
+      await dropFlag()
+      return 'none'
+    }
+    if (!memoryTask) return 'notYet'
+    try {
+      const entry = await entryOf(this.ports.access, record)
+      if (!entry) return 'notYet'
+      if (entryLive(entry, this.ports.clock())) {
+        const listed = entry.capabilityScope?.stated === 'listed' ? entry.capabilityScope.capabilities : undefined
+        if (!listed || listed.includes(MEMORY_WRITE)) return 'notYet'
+      }
+      let complete = true
+      for (const contextId of ownContextsOf(record)) {
+        const keys = await liveKeysOf(memoryTask, contextId)
+        if (!keys.complete) complete = false
+        for (const key of keys.keys) {
+          const answer = (await memoryTask(MEMORY_DELETE_TASK, { contextId, key })) as { existed?: unknown } | undefined
+          if (typeof answer?.existed !== 'boolean') complete = false
+        }
+      }
+      if (!complete) return 'notYet'
+    } catch {
+      return 'notYet'
+    }
+    await dropFlag()
+    return 'cleared'
   }
 
   /**
@@ -429,19 +519,53 @@ export class AgentActions {
         ...change.add.filter((c) => !r.contexts.includes(c)),
       ]
       const pendingContexts = r.pendingContexts.filter((c) => !change.remove.includes(c) && !change.add.includes(c))
+      // The change that takes the last memory away leaves the agent's own context to be cleared (`clearOwnContext`),
+      // in the same write, so a crash before the clear still leaves it due.
+      const lastMemoryGone =
+        r.memoryContexts.length > 0 && memoryContexts.length === 0 && ownContextsOf({ ...r, memoryContexts }).length > 0
       return {
         ...r,
         memoryContexts,
         contexts,
         pendingContexts,
         ...(capabilities ? { capabilities } : {}),
+        ...(lastMemoryGone ? { clearOwnContext: true as const } : {}),
         lastReconciledAt: iso(this.ports.clock()),
       }
     })
+    // Best effort: a clear that cannot be done yet (the take-back not shown, the VTA not answering) is the reconcile's.
+    await this.clearOwnContext(id).catch(() => undefined)
     return capabilitiesApplied ? ok : fail('capabilitiesNotApplied')
   }
 
   private async touch(id: string): Promise<void> {
     await this.ports.connections.update(id, (r) => ({ ...r, lastReconciledAt: iso(this.ports.clock()) }))
   }
+}
+
+/**
+ * Every live item's key in one context (`vta/memory/list/0.3`, `includeValues: false`, every page up to
+ * `MEMORY_COUNT_MAX_PAGES`), collected before anything is deleted, so no delete moves a cursor. `complete` is false when
+ * the page limit cut the listing short. Throws when the VTA answers without items.
+ */
+async function liveKeysOf(
+  task: NonNullable<ActionPorts['memoryTask']>,
+  contextId: string
+): Promise<{ keys: string[]; complete: boolean }> {
+  const keys: string[] = []
+  let cursor: string | undefined
+  for (let page = 0; page < MEMORY_COUNT_MAX_PAGES; page++) {
+    const answer = (await task(MEMORY_LIST_TASK, {
+      contextId,
+      includeValues: false,
+      limit: 500,
+      ...(cursor ? { cursor } : {}),
+    })) as { items?: unknown; nextCursor?: unknown } | undefined
+    if (!answer || !Array.isArray(answer.items)) throw new Error('vta/memory/list answered without items')
+    for (const item of answer.items as { key?: unknown; deleted?: unknown }[])
+      if (item?.deleted !== true && typeof item?.key === 'string' && !keys.includes(item.key)) keys.push(item.key)
+    if (typeof answer.nextCursor !== 'string' || answer.nextCursor === '') return { keys, complete: true }
+    cursor = answer.nextCursor
+  }
+  return { keys, complete: false }
 }

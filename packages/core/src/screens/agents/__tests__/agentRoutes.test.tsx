@@ -15,6 +15,7 @@
 import { useNavigation } from '@react-navigation/native'
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import React from 'react'
+import type * as reactI18next from 'react-i18next'
 import { ActivityIndicator, Alert, Platform } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
@@ -45,6 +46,9 @@ import HcpWhatItSawScreen from '../HcpWhatItSawScreen'
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
 
+// "Belongs to"'s name (F6), as a fake each test may set; undefined (not read) unless one does.
+const mockOwnerName: { current?: string } = {}
+jest.mock('../../../modules/connected-agents/ownerName', () => ({ useAgentOwnerName: () => mockOwnerName.current }))
 // The hooks, as fakes each test sets (`mock` names, so the factory below may read them).
 const mockHooks: Record<string, jest.Mock> = {}
 jest.mock('../../../modules/connected-agents/ConnectedAgentsProvider', () => {
@@ -184,6 +188,16 @@ const actions = () => ({
 
 const DEPS = { store: { marker: 'store' }, vta: { marker: 'vta' } }
 
+/** A translation that prints a key's parameters after it, so a name or a time passed as a parameter can be seen. */
+const withKeyParams = () => {
+  const t = (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key)
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const i18nModule = require('react-i18next') as typeof reactI18next
+  return jest
+    .spyOn(i18nModule, 'useTranslation')
+    .mockReturnValue({ t, i18n: { language: 'en' } } as unknown as ReturnType<typeof reactI18next.useTranslation>)
+}
+
 const navigation = () => ({
   navigate: jest.fn(),
   replace: jest.fn(),
@@ -308,6 +322,77 @@ describe('AiAgentsScreen', () => {
     expect(nav.navigate).toHaveBeenCalledWith(Screens.ConnectAgent, { againFrom: 'did:key:agent-1' })
     fireEvent.press(view.getByTestId(id('AgentRowRemove')))
     expect(agentActions.remove).toHaveBeenCalledWith('did:key:agent-1')
+  })
+})
+
+// Extend from the LIST: the same sheet and the same phone check as from the details, and nothing is sent before both.
+// The list's other acts give an agent nothing more: Revoke and Remove take access away, and "Connect again" starts a
+// new connect with its own approval. Extend is the list's one act that gives.
+describe('AiAgentsScreen: Extend from a row', () => {
+  const list = () => show(<AiAgentsScreen {...screenProps(navigation())} />)
+  const pressExtend = (view: ReturnType<typeof render>) => fireEvent.press(view.getByTestId(id('AgentRowExtend')))
+  beforeEach(() => (confirmOwner as jest.Mock).mockClear())
+
+  it("the row's Extend opens the sheet and sends nothing: nothing is asked of the phone, nothing is extended", () => {
+    const view = list()
+    pressExtend(view)
+    expect(view.getByTestId(id('ExtendSheet'))).toBeTruthy()
+    expect(confirmOwner).not.toHaveBeenCalled()
+    expect(agentActions.extend).not.toHaveBeenCalled()
+  })
+
+  it("the sheet's Extend asks the phone, and only its yes extends, once", async () => {
+    let answer: (value: { ok: boolean }) => void = () => undefined
+    ;(confirmOwner as jest.Mock).mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    const view = list()
+    pressExtend(view)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+    })
+    // The phone is asking, and has not answered: still nothing is sent.
+    expect(confirmOwner).toHaveBeenCalledTimes(1)
+    expect(agentActions.extend).not.toHaveBeenCalled()
+    await act(async () => answer({ ok: true }))
+    await waitFor(() => expect(agentActions.extend).toHaveBeenCalledTimes(1))
+    expect(agentActions.extend).toHaveBeenCalledWith('did:key:agent-1')
+  })
+
+  it.each([
+    ['cancelled', { ok: false, reason: 'cancelled' }],
+    ['a failed check', { ok: false, reason: 'failed' }],
+    ['no screen lock', { ok: false, reason: 'unavailable' }],
+    ['an answer that is not ok: true', { ok: 'true' }],
+    ['no answer', undefined],
+  ])('from the list, %s on the phone extends nothing', async (_name, answer) => {
+    ;(confirmOwner as jest.Mock).mockResolvedValue(answer)
+    const view = list()
+    pressExtend(view)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+    })
+    expect(confirmOwner).toHaveBeenCalledTimes(1)
+    expect(agentActions.extend).not.toHaveBeenCalled()
+  })
+
+  it('from the list, a check that throws extends nothing', async () => {
+    ;(confirmOwner as jest.Mock).mockRejectedValue(new Error('keychain'))
+    const view = list()
+    pressExtend(view)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+    })
+    expect(agentActions.extend).not.toHaveBeenCalled()
+  })
+
+  it('"Not now" from the list closes the sheet with nothing asked and nothing sent', async () => {
+    const view = list()
+    pressExtend(view)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ExtendSheetNotNow')))
+    })
+    expect(view.queryByTestId(id('ExtendSheet'))).toBeNull()
+    expect(confirmOwner).not.toHaveBeenCalled()
+    expect(agentActions.extend).not.toHaveBeenCalled()
   })
 })
 
@@ -877,6 +962,32 @@ describe('AgentDetailsScreen', () => {
   const details = (nav = navigation()) =>
     show(<AgentDetailsScreen {...screenProps(nav, { agentId: 'did:key:agent-1', name: 'Notes helper' })} />)
 
+  // F6 (run 1 on 283): "Belongs to" was blank, since nothing set the view's owner.
+  describe('"Belongs to" (F6)', () => {
+    afterEach(() => {
+      mockOwnerName.current = undefined
+    })
+    const ownerShown = (view: ReturnType<typeof details>) =>
+      view.UNSAFE_getByType(AgentDetailsView).props.agent.ownerName as string
+
+    it("names the persona the agent belongs to, from the phone's records", () => {
+      mockOwnerName.current = 'Ada'
+      expect(ownerShown(details())).toBe('Ada')
+    })
+
+    it('CONTROL: until the name is read, the view keeps the owner the listing gave (none in production)', () => {
+      expect(ownerShown(details())).toBe('Brook')
+      mockHooks.useAgentConnection = jest.fn(() => ({
+        agent: agentView({ ownerName: undefined }),
+        loading: false,
+        refresh: jest.fn(),
+        actNames: [],
+        rooms: [],
+      }))
+      expect(ownerShown(details())).toBe('')
+    })
+  })
+
   it('draws the details from the hooks, with the counts and the owner', () => {
     mockHooks.useMemoryCounts = jest.fn(() => [
       { contextId: 'keyring-memory-a', failed: false, count: 12, complete: true, overWarning: false },
@@ -1079,6 +1190,118 @@ describe('AgentDetailsScreen', () => {
     await waitFor(() => expect(view.queryByTestId(id('RevokeAgentSheet'))).toBeNull())
   })
 
+  // F11 (run 1 on 283): after a confirmed Revoke the details said "Connected", with Revoke offered, until the re-read
+  // landed. The listing here never changes, so what is shown after the press is the screen's own.
+  describe('a confirmed revoke shows at once (F11)', () => {
+    const shownStatus = (view: ReturnType<typeof details>) => view.UNSAFE_getByType(AgentDetailsView).props.agent.status
+    const revokeAndWait = async (view: ReturnType<typeof details>) => {
+      fireEvent.press(view.getByTestId(id('AgentDetailsRevoke')))
+      fireEvent.press(view.getByTestId(id('RevokeAgentConfirm')))
+      await waitFor(() => expect(view.queryByTestId(id('RevokeAgentSheet'))).toBeNull())
+    }
+
+    it('revoked: the status is revoked before any re-read, Revoke is no longer offered, and Message goes', async () => {
+      ;(revokeAgentConnection as jest.Mock).mockResolvedValue({ kind: 'revoked' })
+      mockChatService = {}
+      const view = details()
+      expect(shownStatus(view)).toBe('connectedUntil')
+      expect(view.getByTestId(id('AgentDetailsMessage'))).toBeTruthy()
+      await revokeAndWait(view)
+      expect(shownStatus(view)).toBe('revoked')
+      expect(view.queryByTestId(id('AgentDetailsRevoke'))).toBeNull()
+      expect(view.queryByTestId(id('AgentDetailsMessage'))).toBeNull()
+    })
+
+    it('CONTROL: a revoke not confirmed changes nothing shown: the status as listed, Revoke still offered', async () => {
+      ;(revokeAgentConnection as jest.Mock).mockResolvedValue({ kind: 'unreachable' })
+      const view = details()
+      fireEvent.press(view.getByTestId(id('AgentDetailsRevoke')))
+      fireEvent.press(view.getByTestId(id('RevokeAgentConfirm')))
+      await waitFor(() => expect(view.getByTestId(id('RevokeOutcomeNotice'))).toBeTruthy())
+      fireEvent.press(view.getByTestId(id('RevokeAgentKeep')))
+      expect(shownStatus(view)).toBe('connectedUntil')
+      expect(view.getByTestId(id('AgentDetailsRevoke'))).toBeTruthy()
+    })
+
+    // Review of #1371: only a confirmed revoke flips the details; nothing else does, and nothing undoes it.
+    it.each([
+      ['not confirmed', () => Promise.resolve({ kind: 'notConfirmed', reason: 'entryRemains' })],
+      ['a revoke that throws', () => Promise.reject(new Error('no record'))],
+    ])('%s: the status stays as listed and Revoke is still offered', async (_name, outcome) => {
+      ;(revokeAgentConnection as jest.Mock).mockImplementation(outcome)
+      const view = details()
+      fireEvent.press(view.getByTestId(id('AgentDetailsRevoke')))
+      fireEvent.press(view.getByTestId(id('RevokeAgentConfirm')))
+      await waitFor(() => expect(revokeAgentConnection).toHaveBeenCalled())
+      await act(async () => undefined)
+      fireEvent.press(view.getByTestId(id('RevokeAgentKeep')))
+      expect(shownStatus(view)).toBe('connectedUntil')
+      expect(view.getByTestId(id('AgentDetailsRevoke'))).toBeTruthy()
+    })
+
+    it('a re-read that still lists it as connected does not undo a confirmed revoke', async () => {
+      ;(revokeAgentConnection as jest.Mock).mockResolvedValue({ kind: 'revoked' })
+      const nav = navigation()
+      const view = details(nav)
+      await revokeAndWait(view)
+      // The listing read again, still from before the revoke landed: a new object, the same old status.
+      mockHooks.useAgentConnection = jest.fn(() => ({
+        agent: agentView({ status: 'connectedUntil' }),
+        loading: false,
+        refresh: jest.fn(),
+        actNames: [],
+        rooms: [],
+      }))
+      view.rerender(
+        <BasicAppContext>
+          <AgentDetailsScreen {...screenProps(nav, { agentId: 'did:key:agent-1', name: 'Notes helper' })} />
+        </BasicAppContext>
+      )
+      expect(shownStatus(view)).toBe('revoked')
+    })
+
+    it('the revoke belongs to its agent: the screen shown for another agent is not revoked', async () => {
+      ;(revokeAgentConnection as jest.Mock).mockResolvedValue({ kind: 'revoked' })
+      const nav = navigation()
+      const view = details(nav)
+      await revokeAndWait(view)
+      expect(shownStatus(view)).toBe('revoked')
+      const other = agentView({ id: 'did:key:agent-2', name: 'Other helper' })
+      mockHooks.useAgentConnection = jest.fn((agentId: string) => ({
+        agent: agentId === other.id ? other : agentView(),
+        loading: false,
+        refresh: jest.fn(),
+        actNames: [],
+        rooms: [],
+      }))
+      view.rerender(
+        <BasicAppContext>
+          <AgentDetailsScreen {...screenProps(nav, { agentId: other.id, name: 'Other helper' })} />
+        </BasicAppContext>
+      )
+      expect(shownStatus(view)).toBe('connectedUntil')
+      // CONTROL: back on the first agent, it is still revoked.
+      view.rerender(
+        <BasicAppContext>
+          <AgentDetailsScreen {...screenProps(nav, { agentId: 'did:key:agent-1', name: 'Notes helper' })} />
+        </BasicAppContext>
+      )
+      expect(shownStatus(view)).toBe('revoked')
+    })
+
+    it('an agent the listing already gives as revoked is not offered Message either', () => {
+      mockChatService = {}
+      mockHooks.useAgentConnection = jest.fn(() => ({
+        agent: agentView({ status: 'revoked' }),
+        loading: false,
+        refresh: jest.fn(),
+        actNames: [],
+        rooms: [],
+      }))
+      expect(details().queryByTestId(id('AgentDetailsMessage'))).toBeNull()
+    })
+  })
+
   it.each([
     [{ kind: 'notConfirmed', reason: 'entryRemains' }, 'ConnectedAgents.RevokeNotConfirmedBody'],
     [{ kind: 'unreachable' }, 'ConnectedAgents.RevokeUnreachable'],
@@ -1093,15 +1316,78 @@ describe('AgentDetailsScreen', () => {
     expect(view.getByTestId(id('RevokeAgentSheet'))).toBeTruthy()
   })
 
-  it("Extend asks through Approve and the owner's confirmation before actions.extend", async () => {
-    const view = details()
-    fireEvent.press(view.getByTestId(id('AgentDetailsExtend')))
-    expect(view.getByTestId(id('ConnectApprove'))).toBeTruthy()
-    expect(agentActions.extend).not.toHaveBeenCalled()
-    await act(async () => {
-      fireEvent.press(view.getByTestId(id('ConnectApproveButton')))
+  // Extend has a sheet of its own (the accepted-wording brief of 2026-12-01, part 3 point 2): not the connect
+  // approval drawn again.
+  describe('Extend', () => {
+    const open = () => {
+      const view = details()
+      fireEvent.press(view.getByTestId(id('AgentDetailsExtend')))
+      return view
+    }
+
+    // A translation spy one test sets is put back whatever that test came to, so its failure fails nothing else.
+    let spy: jest.SpyInstance | undefined
+    afterEach(() => {
+      spy?.mockRestore()
+      spy = undefined
     })
-    await waitFor(() => expect(agentActions.extend).toHaveBeenCalledWith('did:key:agent-1'))
+
+    it("opens its own sheet, with its own words and the time the grant will run to, and none of Approve's", () => {
+      spy = withKeyParams()
+      const view = open()
+      const sheet = view.getByTestId(id('ExtendSheet'))
+      expect(sheet).toHaveTextContent('ConnectedAgents.ExtendTitle {"name":"Notes helper"}', { exact: false })
+      const until = formatAgentTime(Date.now() + 4 * 60 * 60 * 1000)
+      expect(sheet).toHaveTextContent(`ConnectedAgents.ExtendBody ${JSON.stringify({ time: until })}`, { exact: false })
+      // Not the connect approval: no Approve screen, and none of its lines.
+      expect(view.queryByTestId(id('ConnectApprove'))).toBeNull()
+      expect(view.queryByTestId(id('ConnectApproveOwnTerminal'))).toBeNull()
+      expect(view.queryByText(/ApproveOwnTerminal|ApproveRunBy|ApproveNotSignIn|ApproveChat/)).toBeNull()
+      expect(agentActions.extend).not.toHaveBeenCalled()
+    })
+
+    it('"Extend" asks the phone first, with the prompt\'s own title and not the sheet\'s, then extends once and closes', async () => {
+      ;(confirmOwner as jest.Mock).mockClear()
+      const view = open()
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+      })
+      await waitFor(() => expect(agentActions.extend).toHaveBeenCalledWith('did:key:agent-1'))
+      expect(agentActions.extend).toHaveBeenCalledTimes(1)
+      expect((confirmOwner as jest.Mock).mock.calls).toEqual([['ConnectedAgents.ApproveTitle']])
+      await waitFor(() => expect(view.queryByTestId(id('ExtendSheet'))).toBeNull())
+    })
+
+    it('"Not now" closes the sheet: nothing is asked of the phone and nothing is sent', async () => {
+      ;(confirmOwner as jest.Mock).mockClear()
+      const view = open()
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('ExtendSheetNotNow')))
+      })
+      expect(view.queryByTestId(id('ExtendSheet'))).toBeNull()
+      expect(confirmOwner).not.toHaveBeenCalled()
+      expect(agentActions.extend).not.toHaveBeenCalled()
+    })
+
+    it('an Extend that did not fully happen closes the sheet and leaves its line on the details', async () => {
+      agentActions.extend.mockResolvedValue({ ok: false, code: 'expired' } as never)
+      const view = open()
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+      })
+      await waitFor(() => expect(view.queryByTestId(id('ExtendSheet'))).toBeNull())
+      expect(view.getByTestId(id('AgentDetailsExtendLine'))).toBeTruthy()
+    })
+
+    it('an Extend that throws still closes the sheet, and is drawn as a line, never as nothing', async () => {
+      agentActions.extend.mockRejectedValue(new Error('the VTA did not answer'))
+      const view = open()
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+      })
+      await waitFor(() => expect(view.queryByTestId(id('ExtendSheet'))).toBeNull())
+      expect(view.getByTestId(id('AgentDetailsExtendLine'))).toBeTruthy()
+    })
   })
 
   it('Change memories opens the picker inline', () => {
@@ -1590,12 +1876,12 @@ describe("the owner's confirmation gates each act that gives an agent something"
     {
       act: 'Extend',
       reason: 'ConnectedAgents.ApproveTitle',
-      line: 'ConnectApproveCheckLine',
-      again: 'ConnectApproveButton',
+      line: 'ExtendSheetCheckLine',
+      again: 'ExtendSheetConfirm',
       run: async () => {
         const view = detailsScreen()
         await press(view, 'AgentDetailsExtend')
-        await press(view, 'ConnectApproveButton')
+        await press(view, 'ExtendSheetConfirm')
         return { sent: agentActions.extend, view }
       },
     },
@@ -1996,6 +2282,113 @@ describe('"Try again" on memories a grant has not reached', () => {
     })
     await waitFor(() => expect(agentActions.retryPending).toHaveBeenCalledTimes(1))
     expect(ask()).toHaveBeenCalledTimes(2)
+  })
+})
+
+// The accepted wording of 2026-12-01, part 3 point 3, narrowed to where it is right: the memory's tick follows the
+// VTA's confirmation (the act's own answer), and each outcome that is not a confirmation shows its own line with the
+// tick as it was. "Couldn't change its memories. Try again." is for the one outcome where the VTA answered and does
+// not show the change.
+describe('Change memories on the details: what each outcome of a change shows', () => {
+  const WORK = 0
+  const HEALTH = 1
+  const open = () => {
+    mockHooks.useMemories = jest.fn(() => ({
+      memories: [
+        { id: 'keyring-memory-a', name: 'Work', containsOthers: false },
+        { id: 'keyring-memory-b', name: 'Health', containsOthers: false },
+      ],
+      loading: false,
+      create: jest.fn(async () => ({ ok: false, code: 'failed' })),
+    }))
+    const view = show(
+      <AgentDetailsScreen {...screenProps(navigation(), { agentId: 'did:key:agent-1', name: 'Notes helper' })} />
+    )
+    fireEvent.press(view.getByTestId(id('AgentDetailsChangeMemories')))
+    return view
+  }
+  const rows = (view: ReturnType<typeof render>) =>
+    view.getAllByTestId(id('MemoryPickerRow'), { includeHiddenElements: true })
+  const ticked = (view: ReturnType<typeof render>, row: number) =>
+    rows(view)[row].props.accessibilityState.checked as boolean
+  const change = async (view: ReturnType<typeof render>, row: number) => {
+    await act(async () => {
+      fireEvent.press(rows(view)[row])
+    })
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ChangeMemoriesYes')))
+    })
+  }
+  const lineOf = (view: ReturnType<typeof render>) => view.queryByTestId(id('ChangeMemoriesLine'))
+
+  /** Every code a memory change can answer, with the line it draws. Only the first is a confirmation. */
+  /** Each outcome: its answer, the line it draws (none: the sheet closes), and whether the tick moves. */
+  const OUTCOMES: Array<[string, { ok: true } | { ok: false; code: string } | Error, string | undefined, boolean]> = [
+    ['confirmed', { ok: true }, undefined, true],
+    // The memories are as asked and the permission written with them is not: the tick follows the VTA.
+    [
+      'the memories landed and the permission did not',
+      { ok: false, code: 'capabilitiesNotApplied' },
+      'ActionNotApplied',
+      true,
+    ],
+    ['the VTA answered and does not show the change', { ok: false, code: 'notApplied' }, 'MemoriesNotChanged', false],
+    ['the VTA did not confirm it', { ok: false, code: 'unreachable' }, 'ActionNotConfirmed', false],
+    ['the change threw', new Error('the VTA did not answer'), 'ActionNotConfirmed', false],
+    ["the agent's access has ended", { ok: false, code: 'expired' }, 'ActionExpired', false],
+    ['not offered any more', { ok: false, code: 'notOffered' }, 'ActionNotOffered', false],
+    ['the VTA no longer lists the agent', { ok: false, code: 'notListed' }, 'ActionNotListed', false],
+    ['the agent is gone from this phone', { ok: false, code: 'noRecord' }, 'ActionGone', false],
+    ['its last memory', { ok: false, code: 'lastMemory' }, 'RestoreLastMemory', false],
+  ]
+  const answering = (outcome: (typeof OUTCOMES)[number][1]) =>
+    outcome instanceof Error ? jest.fn(async () => Promise.reject(outcome)) : jest.fn(async () => outcome)
+
+  it.each(OUTCOMES)('Allow, %s: its line, and whether the tick moved', async (_name, outcome, line, moves) => {
+    agentActions.widen = answering(outcome) as never
+    const view = open()
+    expect(ticked(view, HEALTH)).toBe(false)
+    await change(view, HEALTH)
+    expect(agentActions.widen).toHaveBeenCalledWith('did:key:agent-1', 'keyring-memory-b')
+    expect(ticked(view, HEALTH)).toBe(moves)
+    if (line === undefined) expect(lineOf(view)).toBeNull()
+    else expect(lineOf(view)).toHaveTextContent(`ConnectedAgents.${line}`, { exact: false })
+    // The other memory is as it was.
+    expect(ticked(view, WORK)).toBe(true)
+  })
+
+  it.each(OUTCOMES)('Stop using, %s: its line, and whether the tick moved', async (_name, outcome, line, moves) => {
+    agentActions.narrow = answering(outcome) as never
+    const view = open()
+    expect(ticked(view, WORK)).toBe(true)
+    await change(view, WORK)
+    expect(agentActions.narrow).toHaveBeenCalledWith('did:key:agent-1', 'keyring-memory-a')
+    expect(ticked(view, WORK)).toBe(!moves)
+    if (line === undefined) expect(lineOf(view)).toBeNull()
+    else expect(lineOf(view)).toHaveTextContent(`ConnectedAgents.${line}`, { exact: false })
+    expect(ticked(view, HEALTH)).toBe(false)
+  })
+
+  it('"Try again" is said for one outcome only, and never for an agent whose access has ended', () => {
+    expect(OUTCOMES.filter(([, , line]) => line === 'MemoriesNotChanged').map(([name]) => name)).toEqual([
+      'the VTA answered and does not show the change',
+    ])
+    expect(OUTCOMES.find(([name]) => name === "the agent's access has ended")?.[2]).toBe('ActionExpired')
+    // The tick moves only where the memories the VTA reads back are as asked.
+    expect(OUTCOMES.filter(([, , , moves]) => moves).map(([name]) => name)).toEqual([
+      'confirmed',
+      'the memories landed and the permission did not',
+    ])
+  })
+
+  it('a confirmed Allow is ticked before the screen has read the agent again, and nothing was read again for it', async () => {
+    const refresh = jest.fn(() => new Promise<void>(() => undefined))
+    mockHooks.useAgentConnection = jest.fn(() => ({ agent: agentView(), loading: false, refresh }))
+    const view = open()
+    await change(view, HEALTH)
+    // The re-read was asked for and has not come back: the tick is there all the same.
+    expect(refresh).toHaveBeenCalled()
+    expect(ticked(view, HEALTH)).toBe(true)
   })
 })
 

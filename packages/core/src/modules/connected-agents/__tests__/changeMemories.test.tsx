@@ -9,7 +9,7 @@ import React from 'react'
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { testIdWithKey } from '../../../utils/testable'
 import { PickerMemory } from '../components/MemoryPicker'
-import ChangeMemoriesView, { ChangeMemoriesViewProps } from '../screens/ChangeMemoriesView'
+import ChangeMemoriesView, { ChangeMemoriesViewProps, MemoryChangeResult } from '../screens/ChangeMemoriesView'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 
@@ -100,6 +100,180 @@ describe('ChangeMemoriesView', () => {
     fireEvent.press(tree.getByTestId(id('ChangeMemoriesYes')))
     await waitFor(() => expect(tree.getByTestId(id('ChangeMemoriesLine'))).toBeTruthy())
     expect(tree.getByTestId(id('ChangeMemoriesSheet'))).toBeTruthy()
+  })
+
+  // The accepted wording of 2026-12-01: after Allow or Stop using, the tick changes as soon as the VTA confirms, and
+  // stays as it was on any other answer. The act's own answer is that confirmation (it reads the entry back first).
+  describe("the tick follows the VTA's confirmation", () => {
+    const checked = (tree: ReturnType<typeof show>, name: string) =>
+      rowFor(tree, name).props.accessibilityState.checked as boolean
+    const answer = async (tree: ReturnType<typeof show>, name: string) => {
+      fireEvent.press(rowFor(tree, name))
+      await act(async () => {
+        fireEvent.press(tree.getByTestId(id('ChangeMemoriesYes')))
+      })
+    }
+
+    it('Allow confirmed: the memory is ticked at once, with the list the screen was given unchanged', async () => {
+      const { tree } = view()
+      expect(checked(tree, 'Housing')).toBe(false)
+      await answer(tree, 'Housing')
+      expect(tree.queryByTestId(id('ChangeMemoriesSheet'))).toBeNull()
+      expect(checked(tree, 'Housing')).toBe(true)
+      // The others are as they were.
+      expect([checked(tree, 'Education'), checked(tree, 'Healthcare')]).toEqual([true, true])
+    })
+
+    it('Stop using confirmed: the tick goes at once', async () => {
+      const { tree } = view()
+      expect(checked(tree, 'Education')).toBe(true)
+      await answer(tree, 'Education')
+      expect(checked(tree, 'Education')).toBe(false)
+      expect(checked(tree, 'Healthcare')).toBe(true)
+    })
+
+    it('the tick does not move while the VTA has not answered', async () => {
+      let done: (result: { ok: true }) => void = () => undefined
+      const onWiden = jest.fn(() => new Promise<{ ok: true }>((resolve) => (done = resolve)))
+      const { tree } = view({ onWiden })
+      await answer(tree, 'Housing')
+      expect(onWiden).toHaveBeenCalledTimes(1)
+      expect(checked(tree, 'Housing')).toBe(false)
+      await act(async () => done({ ok: true }))
+      expect(checked(tree, 'Housing')).toBe(true)
+    })
+
+    // Allow asks the phone first. Whatever the phone answers that is not a yes, nothing is sent and the tick stays.
+    const NOT_A_YES: Array<[string, ChangeMemoriesViewProps['confirm']]> = [
+      ['cancelled', async () => false],
+      ['a check that did not confirm', async () => 'notConfirmed'],
+      ['no screen lock', async () => 'noScreenLock'],
+      ['a check that could not run', async () => 'checkError'],
+      ['a confirmation that throws', async () => Promise.reject(new Error('keychain'))],
+    ]
+    it.each(NOT_A_YES)(
+      'Allow, and the phone check is %s: nothing is sent and the tick stays as it was',
+      async (_name, confirm) => {
+        const { props, tree } = view({ confirm: jest.fn(confirm) })
+        await answer(tree, 'Housing')
+        expect(props.confirm).toHaveBeenCalledTimes(1)
+        expect(props.onWiden).not.toHaveBeenCalled()
+        expect(checked(tree, 'Housing')).toBe(false)
+        // And after the question is put away, the list is as it was given.
+        fireEvent.press(tree.getByTestId(id('ChangeMemoriesNo')))
+        expect([checked(tree, 'Education'), checked(tree, 'Healthcare'), checked(tree, 'Housing')]).toEqual([
+          true,
+          true,
+          false,
+        ])
+      }
+    )
+
+    const NOT_CONFIRMED: Array<[string, () => Promise<MemoryChangeResult>]> = [
+      [
+        'an answer that is not ok',
+        async () => ({ ok: false, code: 'unreachable', line: { key: 'ActionNotConfirmed' } }),
+      ],
+      ['a change that throws', async () => Promise.reject(new Error('the VTA did not answer'))],
+    ]
+    it.each(NOT_CONFIRMED)(
+      '%s: the tick stays as it was, for Allow and for Stop using, and the line is drawn',
+      async (_name, change) => {
+        const { tree } = view({ onWiden: jest.fn(change), onNarrow: jest.fn(change) })
+        await answer(tree, 'Housing')
+        expect(checked(tree, 'Housing')).toBe(false)
+        expect(tree.getByTestId(id('ChangeMemoriesLine'))).toBeTruthy()
+        fireEvent.press(tree.getByTestId(id('ChangeMemoriesNo')))
+        await answer(tree, 'Education')
+        expect(checked(tree, 'Education')).toBe(true)
+        expect(tree.getByTestId(id('ChangeMemoriesLine'))).toBeTruthy()
+      }
+    )
+
+    it('the memories landed and the permission written with them did not: the tick follows the VTA, and the line is drawn', async () => {
+      const landed = async (): Promise<MemoryChangeResult> => ({
+        ok: false,
+        code: 'capabilitiesNotApplied',
+        line: { key: 'ActionNotApplied' },
+      })
+      const { tree } = view({ onWiden: jest.fn(landed), onNarrow: jest.fn(landed) })
+      await answer(tree, 'Housing')
+      expect(checked(tree, 'Housing')).toBe(true)
+      // The sheet stays, with the shared line: not "Couldn't change its memories", since the memories did change.
+      expect(tree.getByTestId(id('ChangeMemoriesSheet'))).toBeTruthy()
+      expect(tree.getByTestId(id('ChangeMemoriesLine'))).toBeTruthy()
+      fireEvent.press(tree.getByTestId(id('ChangeMemoriesNo')))
+      await answer(tree, 'Education')
+      expect(checked(tree, 'Education')).toBe(false)
+    })
+
+    it('a ticked memory is asked as "Stop using" next, and an unticked one as "Allow": the question follows the tick', async () => {
+      const { props, tree } = view()
+      await answer(tree, 'Housing')
+      // Housing is ticked now, by the VTA's word alone: pressing it asks to stop.
+      fireEvent.press(rowFor(tree, 'Housing'))
+      expect(tree.getByText('ConnectedAgents.NarrowTitle')).toBeTruthy()
+      await act(async () => {
+        fireEvent.press(tree.getByTestId(id('ChangeMemoriesYes')))
+      })
+      expect(props.onNarrow).toHaveBeenCalledWith('keyring-memory-cccc')
+      expect(checked(tree, 'Housing')).toBe(false)
+      // And back again asks to allow.
+      fireEvent.press(rowFor(tree, 'Housing'))
+      expect(tree.getByText('ConnectedAgents.WidenTitle')).toBeTruthy()
+    })
+
+    it('stopped and then allowed again, a memory the agent had is ticked again: the last confirmation is what shows', async () => {
+      const { props, tree } = view()
+      await answer(tree, 'Education')
+      expect(checked(tree, 'Education')).toBe(false)
+      await answer(tree, 'Education')
+      expect(props.onWiden).toHaveBeenCalledWith('keyring-memory-aaaa')
+      expect(checked(tree, 'Education')).toBe(true)
+      // And once more: stopped again.
+      await answer(tree, 'Education')
+      expect(checked(tree, 'Education')).toBe(false)
+    })
+
+    it('a newer list from the screen replaces what was noted here: the re-read is then what is shown', async () => {
+      const first = view()
+      await answer(first.tree, 'Housing')
+      expect(checked(first.tree, 'Housing')).toBe(true)
+      // The screen's re-read arrives and agrees: still ticked, now by the list itself.
+      first.tree.rerender(
+        <BasicAppContext>
+          <ChangeMemoriesView
+            {...first.props}
+            current={['keyring-memory-aaaa', 'keyring-memory-bbbb', 'keyring-memory-cccc']}
+          />
+        </BasicAppContext>
+      )
+      expect(checked(first.tree, 'Housing')).toBe(true)
+      // A later read that no longer holds it (it changed elsewhere) is shown as it is: nothing noted here keeps it.
+      first.tree.rerender(
+        <BasicAppContext>
+          <ChangeMemoriesView {...first.props} current={['keyring-memory-aaaa']} />
+        </BasicAppContext>
+      )
+      await act(async () => undefined)
+      expect([
+        checked(first.tree, 'Education'),
+        checked(first.tree, 'Healthcare'),
+        checked(first.tree, 'Housing'),
+      ]).toEqual([true, false, false])
+    })
+
+    it('CONTROL: a re-render with the same list keeps what the VTA confirmed here', async () => {
+      const first = view()
+      await answer(first.tree, 'Housing')
+      first.tree.rerender(
+        <BasicAppContext>
+          <ChangeMemoriesView {...first.props} current={['keyring-memory-aaaa', 'keyring-memory-bbbb']} />
+        </BasicAppContext>
+      )
+      await act(async () => undefined)
+      expect(checked(first.tree, 'Housing')).toBe(true)
+    })
   })
 
   it('asks one change at a time: another tick while a question is open does nothing', () => {
