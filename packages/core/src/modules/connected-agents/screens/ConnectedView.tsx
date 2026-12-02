@@ -1,6 +1,6 @@
 import React from 'react'
 import { useTranslation } from 'react-i18next'
-import { ActivityIndicator, StyleSheet, View } from 'react-native'
+import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import Button, { ButtonType } from '../../../components/buttons/Button'
@@ -10,17 +10,29 @@ import AgentActionNotice, { AgentActionLine } from '../components/AgentActionNot
 import { AgentAvatar, AgentTag } from '../components/AgentMark'
 import { AGENT_COLORS } from '../components/agentStyle'
 
+/**
+ * The robot's size on the connecting and connected steps: the step's one picture, so it leads the screen (run 2 on a
+ * phone, 12-01: it read small above the spinner). The same on both steps, so it does not jump when the agent connects.
+ */
+export const CONNECT_AVATAR_SIZE = 128
+
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 },
+  // The connected step's column scrolls above its pinned buttons: on a short phone, or with a long name, the robot
+  // and the lines need more than the space left (about 474 pt against 449 on a 320×568 screen with both buttons).
+  scroll: { flex: 1 },
+  centerScroll: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 },
+  // The connecting step: the robot, then what is happening, then the spinner under the words, with more air than
+  // the connected step's lines need.
+  connecting: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 24, padding: 24 },
   avatar: { position: 'relative' },
   tick: {
     position: 'absolute',
-    right: -6,
-    bottom: -6,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    right: -2,
+    bottom: -2,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: AGENT_COLORS.okText,
     borderWidth: 3,
     borderColor: '#F4F4F5',
@@ -47,16 +59,16 @@ export const ConnectingView: React.FC<{ name: string }> = ({ name }) => {
   const words = t('ConnectedAgents.Connecting', { name })
   return (
     <View
-      style={styles.center}
+      style={styles.connecting}
       testID={testIdWithKey('ConnectConnecting')}
       accessible
       accessibilityLabel={words}
       accessibilityState={{ busy: true }}
       accessibilityLiveRegion="polite"
     >
-      <AgentAvatar size={88} />
-      <ActivityIndicator size="large" />
+      <AgentAvatar size={CONNECT_AVATAR_SIZE} />
       <ThemedText style={styles.line}>{words}</ThemedText>
+      <ActivityIndicator size="large" />
     </View>
   )
 }
@@ -96,11 +108,15 @@ const ConnectedView: React.FC<ConnectedViewProps> = ({
   const { t } = useTranslation()
   return (
     <View style={styles.screen} testID={testIdWithKey('ConnectConnected')}>
-      <View style={styles.center}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.centerScroll}
+        testID={testIdWithKey('ConnectConnectedScroll')}
+      >
         <View style={styles.avatar}>
-          <AgentAvatar size={88} />
+          <AgentAvatar size={CONNECT_AVATAR_SIZE} />
           <View style={styles.tick} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <Icon name="check" size={18} color="#FFFFFF" />
+            <Icon name="check" size={22} color="#FFFFFF" />
           </View>
         </View>
         <ThemedText style={styles.title} accessibilityRole="header">
@@ -108,7 +124,7 @@ const ConnectedView: React.FC<ConnectedViewProps> = ({
         </ThemedText>
         <AgentTag />
         <ThemedText style={styles.line}>{t('ConnectedAgents.ConnectedUntilSentence', { time: until })}</ThemedText>
-      </View>
+      </ScrollView>
       <View style={styles.bar}>
         {onOpenChat ? (
           <Button
