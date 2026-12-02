@@ -10,7 +10,7 @@ import SVGOverlay, { MaskType } from '../../../components/misc/SVGOverlay'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
 import { testIdWithKey } from '../../../utils/testable'
-import PairCommandLine from '../components/PairCommandLine'
+import PairCommandRow from '../components/PairCommandRow'
 import { AGENT_COLORS } from '../components/agentStyle'
 
 /**
@@ -59,7 +59,7 @@ export interface ConnectScanViewProps {
   camera: React.ReactNode
   /** A link read by the camera or pasted: the same path from here on (`scan` in the pairing machine). */
   onLink: (link: string) => void
-  /** The filled-in pairing command, on the paste step (`usePairCommand`); left out while it is unknown. */
+  /** The filled-in pairing command, for the paste step's Share (`usePairCommand`); without it the row has no Share. */
   pairCommand?: string
 }
 
@@ -101,8 +101,8 @@ const ConnectScanView: React.FC<ConnectScanViewProps> = ({ camera, onLink, pairC
           keyboardShouldPersistTaps="handled"
           testID={testIdWithKey('ConnectScanPastePanel')}
         >
-          {/* The command that prints the link, filled in: a stopgap until D63. TODO(D63): remove. */}
-          {pairCommand ? <PairCommandLine command={pairCommand} /> : null}
+          {/* Share for the command that prints the link: a stopgap until D63. TODO(D63): remove. */}
+          <PairCommandRow command={pairCommand} />
           <ThemedText style={styles.label}>{t('ConnectedAgents.PasteLinkInstead')}</ThemedText>
           <TextInput
             style={styles.input}

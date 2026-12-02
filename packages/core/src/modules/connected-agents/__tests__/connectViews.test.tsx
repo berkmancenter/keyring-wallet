@@ -77,7 +77,9 @@ describe('ConnectAgentForm', () => {
       'PurposeTaskExecution',
       'ForFourHours',
       'ForFourHoursHelper',
-      'TerminalHelper',
+      // The terminal helper's place holds the pairing command's row while D63 is to come.
+      'PairCommandShareLine',
+      'PairCommandHowTo',
     ]) {
       expect([key, tree.queryAllByText(`ConnectedAgents.${key}`).length]).toEqual([key, 1])
     }
@@ -140,7 +142,7 @@ describe('ConnectScanView', () => {
     expect(panel.type).toBe('RCTScrollView')
     expect(within(panel).getByTestId(id('ConnectScanLink'))).toBeTruthy()
     expect(within(panel).getByTestId(id('ConnectScanLinkContinue'))).toBeTruthy()
-    expect(within(panel).getByTestId(id('PairCommandText'))).toBeTruthy()
+    expect(within(panel).getByTestId(id('PairCommandShare'))).toBeTruthy()
   })
 
   it('shows the camera and "Scan the code in your terminal"', () => {
