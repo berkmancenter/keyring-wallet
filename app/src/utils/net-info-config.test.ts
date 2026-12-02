@@ -16,7 +16,7 @@ jest.mock('./logger', () => ({ __esModule: true, default: { info: jest.fn() } })
 import NetInfo, { NetInfoStateType, type NetInfoState } from '@react-native-community/netinfo'
 
 import BCLogger from './logger'
-import { configureNetInfo, isReachableAnswer, netInfoConfig } from './net-info-config'
+import { configureNetInfo, isReachableAnswer, netInfoConfig, reachabilityUrlOf } from './net-info-config'
 /* eslint-enable import/first */
 
 const configure = NetInfo.configure as jest.Mock
@@ -102,12 +102,18 @@ describe('configureNetInfo', () => {
   })
 
   it('CONTROL: with no mediator URL, netinfo keeps its defaults (a blank URL would read as offline for ever)', () => {
-    jest.isolateModules(() => {
-      jest.doMock('react-native-config', () => ({ MEDIATOR_URL: '' }))
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const isolated = require('./net-info-config') as typeof import('./net-info-config')
-      expect(isolated.configureNetInfo()).toBe(false)
-    })
+    expect(configureNetInfo('')).toBe(false)
     expect(configure).not.toHaveBeenCalled()
+    expect(addEventListener).not.toHaveBeenCalled()
+  })
+
+  it('a build with no MEDIATOR_URL at all (undefined) has no URL to check', () => {
+    expect(reachabilityUrlOf(undefined)).toBe('')
+    expect(reachabilityUrlOf('')).toBe('')
+  })
+
+  it("checks the mediator's URL without its query, whatever URL it is given", () => {
+    expect(configureNetInfo('https://mediator.example.org/invitation?oob=xyz')).toBe(true)
+    expect(configure.mock.calls[0][0].reachabilityUrl).toBe('https://mediator.example.org/invitation')
   })
 })
