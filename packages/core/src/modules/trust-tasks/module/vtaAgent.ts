@@ -400,6 +400,8 @@ export interface VtaAgentDeps {
   agentHost?: Pick<AgentHostDeps, 'sleep' | 'now'>
   /** How long to wait between sign-in tries once a host says the agent is ready; tests shorten it. */
   hostSignInRetryMs?: number
+  /** How long a call waits on a sign-in before abandoning it (AGENT_SIGN_IN_DEADLINE_MS); tests shorten it. */
+  signInDeadlineMs?: number
 }
 
 /**
@@ -487,6 +489,13 @@ export const GRANT_CONNECT_DEADLINE_MS = 30000
 export const RESUME_RETRY_DELAYS_MS = [5_000, 15_000, 45_000] as const
 /** How long a background sign-in may take before it counts as a drop and is retried (IN-53). */
 export const SESSION_CONNECT_DEADLINE_MS = 30000
+/**
+ * How long a call that needs the agent's session (`signedIn`) waits on a sign-in before it is abandoned. Signing in
+ * is resolving the mediator, opening the socket, a short drain (2 s) and the hello (whoami, which the app itself
+ * gives 30 s): well past any normal one. A sign-in that never answered was joined by every later call, for good. Past
+ * this the attempt is let go and its client closed, the call fails as unreachable, and the next call signs in afresh.
+ */
+export const AGENT_SIGN_IN_DEADLINE_MS = 45000
 /** How long Unlink waits on the agent to hear it (wake cleared, sessions ended), from when it is told, before it unlinks anyway. */
 export const UNLINK_TELL_DEADLINE_MS = 5000
 /** The most Unlink waits in all, from the tap, whether or not the telling left the phone. */
@@ -730,6 +739,9 @@ export function agentTransition(
   return undefined
 }
 
+/** A sign-in in flight: shared by every caller; `abandon` ends it for all of them with `error`. */
+type SignIn = { client: VtaClient; done: Promise<void>; abandon(error: Error): void }
+
 export class VtaAgentController {
   private state: VtaAgentState = {
     status: 'disconnected',
@@ -767,9 +779,11 @@ export class VtaAgentController {
   /** The next check of a resumed link that went unanswered: a timer, or a wait for the foreground. */
   private resumeRetry?: { timer?: ReturnType<typeof setTimeout>; subscription?: { remove(): void } }
   private reconnecting = false
-  private opening?: { client: VtaClient; done: Promise<void> }
+  private opening?: SignIn
+  /** Clients whose sign-in was abandoned (`abandonSignIn`): nothing they report moves this phone's state. */
+  private readonly abandonedClients = new WeakSet<VtaClient>()
   /** The sign-in shared by every caller, and `sessionOpening` with it. */
-  private setOpening(opening: { client: VtaClient; done: Promise<void> } | undefined) {
+  private setOpening(opening: SignIn | undefined) {
     this.opening = opening
     if (Boolean(this.state.sessionOpening) !== Boolean(opening)) this.set({ sessionOpening: Boolean(opening) })
   }
@@ -933,7 +947,7 @@ export class VtaAgentController {
         this.set({ error: error.message })
         // A socket that went away while linked is a drop, not a failure to
         // show: go offline quietly and let the backoff bring it back.
-        if (this.state.link.kind === 'linked' && !client.isConnected) {
+        if (this.state.link.kind === 'linked' && !client.isConnected && !this.abandonedClients.has(client)) {
           this.dropped(error.message)
           this.scheduleReconnect(agent)
         }
@@ -984,9 +998,13 @@ export class VtaAgentController {
     // A session reopened behind a connected screen (after an unlock, or a
     // drop) does not take the screen over with "Signing in".
     if (this.state.status !== 'connected') this.set({ status: 'connecting', error: undefined })
-    const done = (async () => {
+    let abandoned = false
+    let giveUp: (error: Error) => void = () => undefined
+    const attempt = (async () => {
       try {
         await client.connect()
+        // Abandoned while it was opening (`abandonSignIn`): what opened late is closed, not kept as a session.
+        if (abandoned) return void (await client.disconnect().catch(() => undefined))
         // Say hello to the VTA so it caches a reply route for this DID. Without a
         // round-trip the VTA has never seen this approver and drops a consent
         // request to it as "no mediator route" (VTI-24). whoami is the cheapest
@@ -1004,6 +1022,7 @@ export class VtaAgentController {
             if (clock) this.notePhoneClock(clock)
           }
         )
+        if (abandoned) return void (await client.disconnect().catch(() => undefined))
         this.set({ status: 'connected', managerDid: client.managerDid, sessionOpenedAt: this.now() })
         // With a name already shown for the agent, asking it again waits behind the session's first work, with the
         // ask of what it serves (agentLastKnownSwitch.ts). With none, or with the switch off: at once, as before.
@@ -1012,6 +1031,7 @@ export class VtaAgentController {
           this.askBehind(agent, client, vtaDid)
         } else this.learnAgentName(client, vtaDid)
       } catch (error) {
+        if (abandoned) throw error
         this.set({ status: 'failed', error: error instanceof Error ? error.message : String(error) })
         // Removed here, for every caller: My Agent's own connect drops the throw, and would otherwise wait for the
         // next presence tick (IN-350). Only while linked (`refused`): a key being enrolled is not on the ACL yet.
@@ -1019,7 +1039,14 @@ export class VtaAgentController {
         throw error
       }
     })()
-    this.setOpening({ client, done })
+    const done = new Promise<void>((resolve, reject) => {
+      giveUp = (error) => {
+        abandoned = true
+        reject(error)
+      }
+      attempt.then(resolve, reject)
+    })
+    this.setOpening({ client, done, abandon: (error) => giveUp(error) })
     try {
       await done
     } finally {
@@ -3528,10 +3555,42 @@ export class VtaAgentController {
     return vtaDid
   }
 
+  /**
+   * Open the session, abandoning a sign-in that has not answered by the deadline (AGENT_SIGN_IN_DEADLINE_MS): every
+   * caller of it fails at once, its client is closed and dropped, and the next call opens a session with a new one.
+   */
+  private async connectWithin(agent: Agent, vtaDid: string): Promise<void> {
+    const pending = this.connect(agent, vtaDid)
+    const opening = this.opening
+    if (!opening || opening.client !== this.current?.client) return pending
+    const ms = this.deps.signInDeadlineMs ?? AGENT_SIGN_IN_DEADLINE_MS
+    const timer = setTimeout(
+      () => this.abandonSignIn(opening, new Error(`the VTA did not answer: signing in took over ${ms / 1000} s`)),
+      ms
+    )
+    try {
+      await pending
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  private abandonSignIn(opening: SignIn, error: Error) {
+    if (this.opening !== opening) return
+    this.abandonedClients.add(opening.client)
+    opening.abandon(error)
+    this.setOpening(undefined)
+    this.set({ status: 'failed', error: error.message })
+    // The next call builds a client of its own: this one may be stuck inside its own connect, which a second call
+    // on it would only join.
+    if (this.current?.client === opening.client) this.current = undefined
+    void opening.client.disconnect().catch(() => undefined)
+  }
+
   /** The session with the linked agent, opened if it must be. */
   private async signedIn(agent: Agent, vtaDid: string): Promise<VtaClient> {
     try {
-      await this.connect(agent, vtaDid)
+      await this.connectWithin(agent, vtaDid)
     } catch (error) {
       if (connectFailureRevokes(error)) throw this.refused(error)
       throw new DeviceActionRefused('unreachable', error instanceof Error ? error.message : String(error))
