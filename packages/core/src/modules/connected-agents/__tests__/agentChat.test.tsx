@@ -87,11 +87,17 @@ jest.mock('../../../hooks/useUnreadMessages', () => ({
   useUnreadMessages: () => ({ unreadByConnection: {}, totalUnread: 0 }),
 }))
 let mockRoomRows: Record<string, unknown>[] = []
+let mockRoomsFailed = false
 jest.mock('../../rooms/useRoomRows', () => ({
-  useRoomRows: () => ({ rows: mockRoomRows, reload: jest.fn(), failed: false }),
+  useRoomRows: () => ({ rows: mockRoomRows, reload: jest.fn(), failed: mockRoomsFailed }),
   useHiddenRoomCount: () => 0,
 }))
-jest.mock('../../../components/messages/WaitingForYou', () => ({ __esModule: true, default: () => null }))
+// The offers and polls card, drawn as a marker so a test can say under which chip it shows.
+jest.mock('../../../components/messages/WaitingForYou', () => {
+  const { createElement } = jest.requireActual('react')
+  const { View } = jest.requireActual('react-native')
+  return { __esModule: true, default: () => createElement(View, { testID: 'WaitingForYou' }) }
+})
 jest.mock('../../rooms/components/RoomMessageRow', () => {
   const { createElement } = jest.requireActual('react')
   const { View } = jest.requireActual('react-native')
@@ -827,6 +833,7 @@ describe('Messages: the agent rows (frames 26 and 29)', () => {
 
   beforeEach(() => {
     mockRoomRows = []
+    mockRoomsFailed = false
     mockAgentRows = AGENTS
     ;(useConnections as jest.Mock).mockReturnValue({ records, loading: false })
     ;(useBasicMessages as jest.Mock).mockImplementation(() => ({ records: said }))
@@ -909,6 +916,44 @@ describe('Messages: the agent rows (frames 26 and 29)', () => {
       mockRoomRows = [{ key: 'r1', roomId: 'r1', roomName: 'Campus notes', communityDid: 'did:web:campus' }]
       const withRoom = list()
       expect(chipIds(withRoom)).toEqual(['All', 'People', 'Community'])
+    })
+
+    // Review of #1449 (coordinator): Agents lists no room, so neither the offers and polls card nor the rooms line.
+    test('under Agents, no offers and polls card and no rooms-failed line', () => {
+      mockRoomRows = [{ key: 'r1', roomId: 'r1', roomName: 'Campus notes', communityDid: 'did:web:campus' }]
+      mockRoomsFailed = true
+      setAgentConnectEnabled(true)
+      const tree = list()
+      // CONTROL: under All both are drawn.
+      expect(tree.getByTestId('WaitingForYou')).toBeTruthy()
+      expect(tree.getByTestId(id('MessagesRoomsFailed'))).toBeTruthy()
+      fireEvent.press(tree.getByTestId(id('MessagesChipAgents')))
+      expect(tree.queryByTestId('WaitingForYou')).toBeNull()
+      expect(tree.queryByTestId(id('MessagesRoomsFailed'))).toBeNull()
+      // CONTROL: a community's chip draws both again.
+      fireEvent.press(tree.getByTestId(id('MessagesChipCommunity')))
+      expect(tree.getByTestId('WaitingForYou')).toBeTruthy()
+      expect(tree.getByTestId(id('MessagesRoomsFailed'))).toBeTruthy()
+    })
+
+    test('the last agent going while Agents is picked falls back to All', () => {
+      mockRoomRows = [{ key: 'r1', roomId: 'r1', roomName: 'Campus notes', communityDid: 'did:web:campus' }]
+      setAgentConnectEnabled(true)
+      const tree = list()
+      fireEvent.press(tree.getByTestId(id('MessagesChipAgents')))
+      expect(rowKinds(tree)).toEqual(['agent', 'agent', 'agent'])
+      mockAgentRows = []
+      tree.rerender(
+        <StoreContext.Provider value={[testDefaultState, () => undefined]}>
+          <BasicAppContext>
+            <Messages navigation={navigation as never} />
+          </BasicAppContext>
+        </StoreContext.Provider>
+      )
+      expect(chipIds(tree)).toEqual(['All', 'People', 'Community'])
+      expect(tree.getByTestId(id('MessagesChipAll')).props.accessibilityState).toMatchObject({ selected: true })
+      expect(rowKinds(tree)).toEqual(['person', 'person'])
+      expect(tree.getByTestId('room:r1')).toBeTruthy()
     })
 
     test('CONTROL: agent connect off: no Agents chip, whatever the rows', () => {

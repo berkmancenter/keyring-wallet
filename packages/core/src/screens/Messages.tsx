@@ -487,8 +487,9 @@ const Messages: React.FC<MessagesProps> = ({ navigation }) => {
                 })}
               </ScrollView>
             ) : null}
-            {/* Rooms that couldn't be read are said once, above the list; the people, and any rooms read before, stay. */}
-            {roomsFailed && chip.kind !== 'people' ? (
+            {/* Rooms that couldn't be read are said once, above the list; the people, and any rooms read before, stay. Not
+                under People or Agents, which list no room. */}
+            {roomsFailed && chip.kind !== 'people' && chip.kind !== 'agents' ? (
               <View style={style.roomsFailed} testID={testIdWithKey('MessagesRoomsFailed')}>
                 <ThemedText style={style.roomsFailedText}>{t('MessagesList.RoomsFailed')}</ThemedText>
                 <Pressable
@@ -502,8 +503,8 @@ const Messages: React.FC<MessagesProps> = ({ navigation }) => {
               </View>
             ) : null}
             {/* Room offers and polls wait at the top: every one under All (a first room arrives as one, so with no chips
-                too), a community's under its chip, none under People. */}
-            {chip.kind === 'people' ? null : (
+                too), a community's under its chip, none under People or Agents. */}
+            {chip.kind === 'people' || chip.kind === 'agents' ? null : (
               <WaitingForYou
                 communityDid={chip.kind === 'community' ? chip.communityDid : undefined}
                 onOpenOffer={(offerId) => navigation.navigate(Screens.RoomOffer, { offerRef: offerId })}
