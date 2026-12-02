@@ -31,6 +31,7 @@ import AgentListView from '../../modules/connected-agents/screens/AgentListView'
 import { lineOfAction } from '../../modules/connected-agents/actionLine'
 import type { AgentActionLine } from '../../modules/connected-agents/components/AgentActionNotice'
 import ConnectScanView from '../../modules/connected-agents/screens/ConnectScanView'
+import { usePairCommand } from '../../modules/connected-agents/pairCommand'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 
 import { AgentExtendSheet, AgentRevokeSheet, agentRow, formatAgentTime } from './AgentDetailsScreen'
@@ -169,6 +170,8 @@ const BaseAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
 const HcpAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
   const { connections, loading, refresh } = useHcpConnections()
   const actions = useHcpActions()
+  // The pairing command on the scanner's paste step, a stopgap until D63. TODO(D63): remove.
+  const pairCommand = usePairCommand()
   const [scanning, setScanning] = useState(false)
   const [revoking, setRevoking] = useState<string | undefined>()
 
@@ -220,7 +223,7 @@ const HcpAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
         ))}
       {scanning ? (
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setScanning(false)}>
-          <ConnectScanView camera={<AgentScanCamera onLink={onLink} />} onLink={onLink} />
+          <ConnectScanView camera={<AgentScanCamera onLink={onLink} />} onLink={onLink} pairCommand={pairCommand} />
         </Modal>
       ) : null}
       {open ? (

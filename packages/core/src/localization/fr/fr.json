@@ -4116,6 +4116,7 @@
     "ForFourHours": "Pendant 4 heures",
     "ForFourHoursHelper": "Après 4 heures, il doit redemander.",
     "TerminalHelper": "Vous lancerez une commande dans un terminal sur l'ordinateur où tourne Claude Code. Elle affiche un code à scanner.",
+    "PairCommandLabel": "Lancez ceci dans un terminal sur votre ordinateur :",
     "NewMemory": "Nouvelle mémoire",
     "NameThisMemory": "Nommez cette mémoire",
     "CreateMemory": "Créer",
