@@ -3,8 +3,9 @@
  * HCP-R): `HcpConnectFlowView` over `useHcpApproveFlow()`, started with `route.params.link` (the link "AI agents"'
  * scanner read) and the name the person gives. A container only: it reads hooks and passes props.
  *
- * - A link that is not an HCP connect link (`readHcpConnectLink`) ends here as the base path's "not a pairing code",
- *   before anything is sent or started.
+ * - A link that is not an HCP connect link (`readHcpConnectLink`) is handed to the base connect (`ConnectAgent`, 283.9),
+ *   before anything is sent or started here: a base pairing code goes on there, and anything else is the base path's
+ *   "not a pairing code".
  * - Then the name: the person names the agent (the name is Keyring's, never the request's; companion finding 6, step
  *   2). The flow starts once with that name and the link.
  * - From then on the flow's state picks the view (`HcpConnectFlowView`). Approve asks the owner to confirm with face,
@@ -26,7 +27,6 @@ import { ThemedText } from '../../components/texts/ThemedText'
 import { readHcpConnectLink } from '../../modules/connected-agents/hcp/connectLink'
 import { useHcpApproveFlow } from '../../modules/connected-agents/hcp/hooks'
 import HcpConnectFlowView from '../../modules/connected-agents/hcp/screens/HcpConnectFlowView'
-import ConnectFailureView from '../../modules/connected-agents/screens/ConnectFailureView'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 import { testIdWithKey } from '../../utils/testable'
 
@@ -96,6 +96,21 @@ const HcpNameStep: React.FC<{ onContinue: (name: string) => void; onCancel: () =
   )
 }
 
+/**
+ * A code that is not an HCP connect link (283.9, C12's one entry): handed to the base connect, in this screen's place,
+ * where its own checks say what it is (a pairing code goes on; anything else is "not a pairing code" there). Before,
+ * this screen refused every base pairing code as "not a code for connecting an agent".
+ */
+const HandOffToBase: React.FC<{ navigation: HcpConnectScreenProps['navigation']; code: string }> = ({
+  navigation,
+  code,
+}) => {
+  useEffect(() => {
+    navigation.replace(Screens.ConnectAgent, { link: code })
+  }, [navigation, code])
+  return null
+}
+
 const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }) => {
   const { t } = useTranslation()
   const flow = useHcpApproveFlow()
@@ -127,7 +142,7 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
   // The base path's owner confirmation (`askOwner`: face, fingerprint or passcode); the prompt carries Approve's title.
   const confirm = useMemo(() => askOwner(t, t('ConnectedAgents.ApproveTitle', { name: name ?? '' })), [name, t])
 
-  if (!link) return <ConnectFailureView end="not-a-pairing-code" onClose={back} />
+  if (!link) return <HandOffToBase navigation={navigation} code={route.params.link} />
   if (name === undefined) return <HcpNameStep onContinue={onName} onCancel={back} />
 
   return (

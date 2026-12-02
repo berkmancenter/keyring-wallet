@@ -19,8 +19,6 @@ import type { Agent } from '@credo-ts/core'
 
 import type { ListedAiAgents } from '../trust-tasks/module/vtaDevices'
 import { isAgentConnectEnabled } from './agentConnectFlag'
-import { isHcpEnabled } from './hcp/hcpFlag'
-import { isHcpServedNow } from './hcp/hcpServed'
 import { rowActions } from './screens/AgentListView'
 import { statusOf } from './status'
 import { AgentConnectionStore } from './store'
@@ -48,9 +46,8 @@ export function rowOffersItsEnd(record: AgentConnection, now: number): boolean {
 
 export async function listedAiAgents(agent: Agent, now: number = Date.now()): Promise<ListedAiAgents> {
   if (!isAgentConnectEnabled()) return NONE
-  // The screen that would draw these rows draws the other list instead (the VTA serves the HCP lane): nothing here
-  // has a row to be managed on. On a VTA without the lane the base list is drawn, and these are its rows.
-  if (isHcpEnabled() && isHcpServedNow()) return NONE
+  // On a VTA serving HCP the AI agents tab draws these rows too, on its "Connected" side (283.9), so they hide their
+  // devices there as everywhere else.
   try {
     const records = await new AgentConnectionStore(agent).list()
     const deviceIds = new Set<string>()
