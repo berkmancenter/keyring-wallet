@@ -29,7 +29,7 @@ import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
 import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
-import { requestBiometricConfirmationWithUI } from '../../vrc/vrc-biometric'
+import { requestOwnerConfirmationWithUI } from '../../vrc/vrc-biometric'
 import { GenericRecordsCommunityStore, type VtiInvitation } from '../module/VtiCommunityStore'
 import { GenericRecordsIdentityStore, type VtiPersona } from '../module/VtiIdentityStore'
 import { useCommunityChanged } from '../module/communityChanged'
@@ -221,18 +221,13 @@ const VtiInvited: React.FC<VtiInvitedProps> = ({ config }) => {
   const onContinue = useCallback(async () => {
     if (!agent || !vtaDid || !communityDid) return
     setError(undefined)
-    const confirmed = await requestBiometricConfirmationWithUI(
-      agent,
-      communityLabelStartOf(communityDid, t),
-      'invited',
-      {
-        title: t('Invited.ConfirmTitle'),
-        description: t('Invited.ConfirmBody', {
-          community: communityLabelOf(communityDid, t),
-          interpolation: { escapeValue: false },
-        }),
-      }
-    )
+    const confirmed = await requestOwnerConfirmationWithUI(agent, communityLabelStartOf(communityDid, t), 'invited', {
+      title: t('Invited.ConfirmTitle'),
+      description: t('Invited.ConfirmBody', {
+        community: communityLabelOf(communityDid, t),
+        interpolation: { escapeValue: false },
+      }),
+    })
     if (!confirmed.success) return
     setBusy(true)
     try {

@@ -29,6 +29,12 @@ import ChangeMemoriesView from '../screens/ChangeMemoriesView'
 import { answersRow, detailsAgent, listRow } from './fixtures/screenStatesAnswers'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
+// "Turn on" asks for the phone's lock first (`confirmOwner`): it confirms here unless a test says otherwise.
+const mockConfirmOwner = jest.fn(async (_reason: string): Promise<{ ok: boolean; reason?: string }> => ({ ok: true }))
+jest.mock('../../trust-tasks/module/ownerConfirm', () => ({
+  ...jest.requireActual('../../trust-tasks/module/ownerConfirm'),
+  confirmOwner: (reason: string) => mockConfirmOwner(reason),
+}))
 
 const id = (key: string) => testIdWithKey(key)
 const show = (node: React.ReactElement) => render(<BasicAppContext>{node}</BasicAppContext>)
@@ -132,11 +138,14 @@ describe('AnswersOthersRow and its confirmation', () => {
 
     // "Calls it once": two presses inside one act, so nothing re-renders between them. The second press meets a button
     // that is still enabled, and only the sheet's `running` ref stops it. Two separate fireEvent.press calls would each
-    // flush, so the second would meet the re-rendered, disabled button, and the ref would carry nothing.
-    act(() => {
+    // flush, so the second would meet the re-rendered, disabled button, and the ref would carry nothing. The act is
+    // awaited: the phone's lock answers first, and only then is set(true) called.
+    mockConfirmOwner.mockClear()
+    await act(async () => {
       fireEvent.press(turnOn())
       fireEvent.press(turnOn())
     })
+    expect(mockConfirmOwner).toHaveBeenCalledTimes(1)
     expect(onTurnOn).toHaveBeenCalledTimes(1)
 
     // "Keeps Turn on disabled": after the re-render, both buttons read disabled while set(true) runs. The sheet's
@@ -393,5 +402,75 @@ describe('with the switches off, the details and the list are as on the tip', ()
     expect(details.getByTestId(id('AnswersOthers'))).toBeTruthy()
     expect(list.getAllByTestId(id('AgentRowAnswersOthers'))).toHaveLength(2)
     expect({ details: text(details), list: text(list) }).not.toEqual(tip())
+  })
+})
+
+describe("turning on always asks for the phone's lock before approving", () => {
+  beforeEach(() => mockConfirmOwner.mockClear())
+
+  const sheet = () => {
+    const onTurnOn = jest.fn(async () => 'saved' as const)
+    const onKeepOff = jest.fn()
+    const tree = show(<AnswersOthersConfirmSheet name="Notes helper" onTurnOn={onTurnOn} onKeepOff={onKeepOff} />)
+    const press = () =>
+      act(async () => {
+        fireEvent.press(tree.getByTestId(id('AnswersOnTurnOn')))
+      })
+    return { tree, onTurnOn, onKeepOff, press }
+  }
+
+  it('"Turn on" asks for the lock, with the sheet\'s own title, and turns on when it confirms', async () => {
+    mockConfirmOwner.mockResolvedValueOnce({ ok: true })
+    const { onTurnOn, press } = sheet()
+    await press()
+    expect(mockConfirmOwner).toHaveBeenCalledWith('ConnectedAgents.AnswersOnTitle')
+    expect(onTurnOn).toHaveBeenCalledTimes(1)
+    expect(mockConfirmOwner.mock.invocationCallOrder[0]).toBeLessThan(onTurnOn.mock.invocationCallOrder[0])
+  })
+
+  it('a cancel at the lock turns nothing on, says nothing, and the buttons come back', async () => {
+    mockConfirmOwner.mockResolvedValueOnce({ ok: false, reason: 'cancelled' })
+    const { tree, onTurnOn, press } = sheet()
+    await press()
+    expect(onTurnOn).not.toHaveBeenCalled()
+    expect(tree.queryByTestId(id('OwnerCheckLine'))).toBeNull()
+    expect(tree.getByTestId(id('AnswersOnTurnOn'))).toBeEnabled()
+    expect(tree.getByTestId(id('AnswersOnKeepOff'))).toBeEnabled()
+  })
+
+  it('a failed check turns nothing on and says so; the next try that confirms turns it on', async () => {
+    mockConfirmOwner.mockResolvedValueOnce({ ok: false, reason: 'failed' })
+    const { tree, onTurnOn, press } = sheet()
+    await press()
+    expect(onTurnOn).not.toHaveBeenCalled()
+    expect(tree.getByTestId(id('OwnerCheckLine'))).toHaveTextContent(/CreateAgent\.NotConfirmed/)
+    // control: the same sheet, the lock confirming this time.
+    mockConfirmOwner.mockResolvedValueOnce({ ok: true })
+    await press()
+    expect(onTurnOn).toHaveBeenCalledTimes(1)
+    expect(tree.queryByTestId(id('OwnerCheckLine'))).toBeNull()
+  })
+
+  it('a phone with no screen lock turns nothing on, and says how to set one', async () => {
+    mockConfirmOwner.mockResolvedValueOnce({ ok: false, reason: 'unavailable' })
+    const { tree, onTurnOn, press } = sheet()
+    await press()
+    expect(onTurnOn).not.toHaveBeenCalled()
+    expect(tree.getByTestId(id('OwnerCheckLine'))).toHaveTextContent(/ConnectedAgents\.NeedsScreenLock/)
+  })
+
+  it('a check that throws turns nothing on, and is never taken for a cancel', async () => {
+    mockConfirmOwner.mockRejectedValueOnce(new Error('keystore'))
+    const { tree, onTurnOn, press } = sheet()
+    await press()
+    expect(onTurnOn).not.toHaveBeenCalled()
+    expect(tree.getByTestId(id('OwnerCheckLine'))).toHaveTextContent(/CreateAgent\.NotConfirmed/)
+  })
+
+  it('"Keep it off" asks for nothing', async () => {
+    const { tree, onKeepOff } = sheet()
+    fireEvent.press(tree.getByTestId(id('AnswersOnKeepOff')))
+    expect(onKeepOff).toHaveBeenCalledTimes(1)
+    expect(mockConfirmOwner).not.toHaveBeenCalled()
   })
 })

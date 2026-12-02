@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from 'react-native'
 
 import { ThemedText } from '../../../../components/texts/ThemedText'
+import { askOwnerQuietly } from '../../../../screens/agents/askOwner'
 import { testIdWithKey } from '../../../../utils/testable'
 import { AGENT_COLORS } from '../../components/agentStyle'
 import ConnectNotice from '../../components/ConnectNotice'
+import OwnerCheckLine, { type OwnerCheckFailure, ownerCheckFailureOf } from '../../components/OwnerCheckLine'
 import type { AnswersCopyKey } from '../answersOn/copy'
 import type { HcpAnswersChange, HcpAnswersConfirm } from '../answersOn/view'
 
@@ -91,12 +93,17 @@ export interface HcpAnswersSheetProps {
  *   change button still there where pressing again can help (unreachable: the same directive is sent again).
  *
  * One change at a time: while one is open, both buttons are disabled and a second press sends nothing.
+ *
+ * "Turn on" always asks for the phone's lock first (`askOwnerQuietly`: face, fingerprint or passcode), as every approval
+ * of an agent does; only a confirmation calls `onChange`. A cancel says nothing and the buttons come back; any other
+ * answer shows the owner-check line, for another try. "Turn off" narrows what the agent may do and asks nothing more.
  */
 const HcpAnswersSheet: React.FC<HcpAnswersSheetProps> = ({ confirm, onChange, onSettled, onKeep, onDone }) => {
   const words = useAnswersCopy()
   const [busy, setBusy] = useState(false)
   const [spent, setSpent] = useState<'closing' | 'final' | undefined>()
   const [outcome, setOutcome] = useState<AnswersCopyKey | undefined>()
+  const [ownerFailure, setOwnerFailure] = useState<OwnerCheckFailure | undefined>()
   // The state above disables the buttons; the ref stops a second press that lands before the re-render.
   const open = useRef(false)
   const mounted = useRef(true)
@@ -111,6 +118,17 @@ const HcpAnswersSheet: React.FC<HcpAnswersSheetProps> = ({ confirm, onChange, on
     if (open.current || spent) return
     open.current = true
     setBusy(true)
+    setOwnerFailure(undefined)
+    if (confirm.turn === 'on') {
+      const answer = await askOwnerQuietly(words(confirm.title))()
+      if (answer !== true) {
+        open.current = false
+        if (!mounted.current) return
+        setBusy(false)
+        setOwnerFailure(ownerCheckFailureOf(answer))
+        return
+      }
+    }
     let result: HcpAnswersChange | undefined
     try {
       result = await onChange()
@@ -130,7 +148,7 @@ const HcpAnswersSheet: React.FC<HcpAnswersSheetProps> = ({ confirm, onChange, on
     const failure = ANSWERS_SHEET_OUTCOMES[answersFailureCase(result)]
     if (failure.spent) setSpent('final')
     setOutcome(failure.key)
-  }, [spent, onChange, onSettled, onDone])
+  }, [spent, confirm, words, onChange, onSettled, onDone])
 
   const changeWord = words(confirm.confirm)
   const keepWord = words(confirm.keep)
@@ -146,6 +164,7 @@ const HcpAnswersSheet: React.FC<HcpAnswersSheetProps> = ({ confirm, onChange, on
         <ThemedText style={styles.directiveText}>{words(confirm.directiveText)}</ThemedText>
       </View>
       {outcome ? <ConnectNotice text={words({ key: outcome })} testID={testIdWithKey('HcpAnswersOutcome')} /> : null}
+      <OwnerCheckLine failure={ownerFailure} />
       <View style={styles.buttons}>
         <TouchableOpacity
           style={[styles.button, styles.keep, keepOff && styles.off]}

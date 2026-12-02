@@ -30,9 +30,10 @@ import { loadWalletKey } from '../../src/services/keychain'
 const secret = { id: 'wallet', key: 'k', salt: 's' }
 
 function sheet(opts: {
-  authMode: 'biometric' | 'keyringPin' | 'keyringPinNoBiometrics'
+  authMode: 'biometric' | 'keyringPin' | 'keyringPinNoBiometrics' | 'keyringPinFallback'
   walletSecret?: typeof secret
   pinRight?: boolean
+  skipNativeBiometric?: boolean
 }) {
   const ctx = { isModalVisible: true, onConfirm: jest.fn(), onCancel: jest.fn(), onError: jest.fn() }
   mockUseBiometricConfirmation.mockReturnValue({
@@ -41,7 +42,7 @@ function sheet(opts: {
       counterpartyName: 'Keyring Lab Community',
       connectionId: 'join',
       timestamp: '2026-11-04T12:00:00.000Z',
-      skipNativeBiometric: false,
+      skipNativeBiometric: opts.skipNativeBiometric ?? false,
       authMode: opts.authMode,
       copy: { title: 'Join.ConfirmTitle', description: 'Join.ConfirmBody' },
     },
@@ -206,5 +207,47 @@ describe('the confirm sheet when the biometric key is not there', () => {
     const { tree, onError } = sheet({ authMode: 'biometric' })
     await confirmPress(tree)
     expect(onError).toHaveBeenCalledWith('User canceled the operation.')
+  })
+})
+
+// requestOwnerConfirmationWithUI (vrc-biometric): an approval asks for the phone's lock after this sheet, or, on a phone
+// that cannot ask for it, the Keyring PIN here. The sheet never reads the wallet key for either.
+describe("the confirm sheet before the phone's lock", () => {
+  beforeEach(() => jest.clearAllMocks())
+
+  it("its confirm only closes it, for the phone's lock to be asked next: the wallet key is not read", async () => {
+    ;(loadWalletKey as jest.Mock).mockResolvedValue({ username: 'wallet', password: 'k' })
+    const { tree, onConfirm } = sheet({ authMode: 'biometric', skipNativeBiometric: true })
+    await confirmPress(tree)
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(loadWalletKey).not.toHaveBeenCalled()
+  })
+
+  it('a phone that cannot ask for its lock: the Keyring PIN, in words that name no switch', async () => {
+    const { tree, auth, onConfirm } = sheet({ authMode: 'keyringPinFallback' })
+    expect(tree.getByText('Biometry.ConfirmPinAfterMissingKey')).toBeTruthy()
+    expect(tree.queryByText('Biometry.ConfirmPinNote')).toBeNull()
+    await confirmPress(tree)
+    expect(loadWalletKey).not.toHaveBeenCalled()
+    await enterPin(tree)
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1))
+    expect(auth.verifyPIN).toHaveBeenCalledWith('123456')
+  })
+
+  it('a phone that cannot ask for its lock, and a wrong PIN: not confirmed', async () => {
+    const { tree, onConfirm } = sheet({ authMode: 'keyringPinFallback', pinRight: false })
+    await confirmPress(tree)
+    await enterPin(tree)
+    await waitFor(() => expect(tree.getByTestId(testIdWithKey('ConfirmActionEnterPIN')).props.value).toBe(''))
+    expect(onConfirm).not.toHaveBeenCalled()
+    expect(loadWalletKey).not.toHaveBeenCalled()
+  })
+
+  it('a phone that cannot ask for its lock, and a PIN that cannot be checked: says nothing was done', async () => {
+    const { tree, onConfirm } = sheet({ authMode: 'keyringPinFallback', walletSecret: undefined })
+    await confirmPress(tree)
+    expect(tree.getByText('Biometry.ConfirmNobodyAsked')).toBeTruthy()
+    expect(onConfirm).not.toHaveBeenCalled()
+    expect(loadWalletKey).not.toHaveBeenCalled()
   })
 })

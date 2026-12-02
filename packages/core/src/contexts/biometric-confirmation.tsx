@@ -23,9 +23,10 @@ export type HardwareAuthMode = 'biometric' | 'passcode'
  * off in Keyring, their Keyring PIN (`keyringPin`): the app removes its
  * biometric copy of the wallet key then, so there is nothing for Face ID or a
  * fingerprint to open (IN-452). On a phone with no biometrics set up at all, the Keyring PIN too
- * (`keyringPinNoBiometrics`): the step always confirms, never goes ahead unasked.
+ * (`keyringPinNoBiometrics`): the step always confirms, never goes ahead unasked. And the Keyring PIN when the phone
+ * cannot ask for its own lock for an approval (`keyringPinFallback`, vrc-biometric's requestOwnerConfirmationWithUI).
  */
-export type AuthMode = HardwareAuthMode | 'keyringPin' | 'keyringPinNoBiometrics'
+export type AuthMode = HardwareAuthMode | 'keyringPin' | 'keyringPinNoBiometrics' | 'keyringPinFallback'
 
 export interface BiometricConfirmationRequest {
   counterpartyName: string

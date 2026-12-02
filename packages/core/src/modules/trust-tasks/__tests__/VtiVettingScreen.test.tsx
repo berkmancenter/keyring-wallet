@@ -38,7 +38,7 @@ import { registerHiddenVetter, type HiddenVetterSeam } from '../screens/hiddenVe
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 // The desk's attest asks for a face or fingerprint first; here it is given.
 jest.mock('../../vrc/vrc-biometric', () => ({
-  requestBiometricConfirmationWithUI: jest.fn(async () => ({ success: true })),
+  requestOwnerConfirmationWithUI: jest.fn(async () => ({ success: true })),
 }))
 
 type Setter = { set(next: Record<string, unknown>): void }
