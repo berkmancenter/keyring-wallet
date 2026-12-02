@@ -19,6 +19,8 @@ import { useTheme } from '../../../contexts/theme'
 import { testIdWithKey } from '../../../utils/testable'
 import { AgentAvatar, AgentTag } from '../../connected-agents/components/AgentMark'
 
+import AgentsElsewhereLine, { agentsElsewhereOf, type AgentsElsewhere } from './AgentsElsewhereLine'
+
 // The result of fb's `useRoomAgents(roomId)`, exactly as the seam gives it (backlog 3, Section B, "The result types,
 // exactly"). Declared here, once; later tracks import it from this file.
 export type RoomAgentsSetting = 'yes' | 'no' | 'notStated'
@@ -43,6 +45,9 @@ export interface RoomAgents {
   tier: RoomAgentsTier // meaningful only when offered
   inRoom: RoomAgentInRoom[]
   addable: RoomAgentAddable[]
+  personaDid?: string
+  elsewhere?: { personaNames: string[]; agents: number }
+  canPost?: boolean
 }
 
 /** What the section draws: Part T1's props, without the two callbacks. */
@@ -55,6 +60,8 @@ export interface AgentRoomSectionData {
   canAdd: boolean
   setting: RoomAgentsSetting
   tier: RoomAgentsTier
+  /** No agent of this persona here, but agents of others (283.7): drawn as one line with the way on. */
+  elsewhere?: AgentsElsewhere
 }
 
 export interface AgentRoomSectionProps extends AgentRoomSectionData {
@@ -62,15 +69,21 @@ export interface AgentRoomSectionProps extends AgentRoomSectionData {
   onOpenAgent: (agentId: string) => void
   /** "Add an agent" was pressed (only ever while it is enabled): the caller starts the add flow. */
   onAdd: () => void
+  /** "Connect an agent for <persona>", under the `elsewhere` line. */
+  onConnectAgent?: () => void
 }
 
 /**
  * Whether the section shows, and what it draws, from `useRoomAgents`' result. Absent (`null`) when the room is not
  * offered, which is also the hook's answer with either switch off or in a private room, and when there is no agent in
- * the room and none to add: a person with no agent sees today's room info (Part T1, "Decided here").
+ * the room and none to add: a person with no agent sees today's room info (Part T1, "Decided here"). A person whose
+ * agents all belong to other personas gets the section with the line that says so (283.7).
  */
 export const agentRoomSection = (room: RoomAgents): AgentRoomSectionData | null => {
   if (!room.offered) return null
+  const elsewhere = agentsElsewhereOf(room)
+  if (elsewhere)
+    return { agents: [], persona: room.persona, canAdd: false, setting: room.setting, tier: room.tier, elsewhere }
   if (room.inRoom.length === 0 && room.addable.length === 0) return null
   return {
     agents: room.inRoom,
@@ -100,6 +113,8 @@ const AgentRoomSection: React.FC<AgentRoomSectionProps> = ({
   tier,
   onOpenAgent,
   onAdd,
+  elsewhere,
+  onConnectAgent,
 }) => {
   const { t } = useTranslation()
   const { ColorPalette } = useTheme()
@@ -211,6 +226,11 @@ const AgentRoomSection: React.FC<AgentRoomSectionProps> = ({
           </Pressable>
         </>
       ) : null}
+      {elsewhere ? (
+        <View style={{ paddingHorizontal: 16 }}>
+          <AgentsElsewhereLine elsewhere={elsewhere} onConnect={onConnectAgent} />
+        </View>
+      ) : null}
       {why ? (
         <ThemedText style={styles.why} testID={testIdWithKey('AgentRoomSetting')}>
           {t(why)}
@@ -218,7 +238,7 @@ const AgentRoomSection: React.FC<AgentRoomSectionProps> = ({
       ) : null}
       {/* In an attributed room no agent can read or answer, so the every-room note would not apply there: the line
           under "Add an agent" says what does (ruling 7). */}
-      {tier === 'attributed' ? null : (
+      {tier === 'attributed' || elsewhere ? null : (
         <View style={styles.note} testID={testIdWithKey('AgentRoomNote')}>
           <Icon
             name="eye-outline"
