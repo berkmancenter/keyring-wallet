@@ -158,8 +158,40 @@ describe('Requests', () => {
         otherRequests: { [WORK]: { approvals: [], reachable: false, at: 0 } },
       })
       const tree = await show()
-      expect(tree.getByTestId(id(`RequestsOther_${WORK}`))).toHaveTextContent('Requests.OtherUnreachable')
+      // The row also offers Unlink now (M5), so the line is matched, not the whole row.
+      expect(tree.getByTestId(id(`RequestsOther_${WORK}`))).toHaveTextContent(/Requests\.OtherUnreachable/)
       expect(tree.queryByTestId(id(`RequestsSwitch_${WORK}`))).toBeNull()
+    })
+
+    // M5 (run 1 on 283): an agent whose address is not found at every start offers removal, through Agent settings'
+    // own confirmation.
+    it('an agent a look could not reach offers Unlink, which opens Agent settings', async () => {
+      jest.spyOn(vtaAgent, 'lookAtOtherAgents').mockResolvedValue(undefined)
+      controller.set({
+        agents: [
+          { vtaDid: 'did:webvh:example:vta', label: 'Home' },
+          { vtaDid: WORK, label: 'Work' },
+        ],
+        otherRequests: { [WORK]: { approvals: [], reachable: false, gone: true, at: 0 } },
+      })
+      const tree = await show()
+      expect(tree.getByTestId(id(`RequestsOther_${WORK}`))).toHaveTextContent(/Requests\.OtherGone/)
+      fireEvent.press(tree.getByTestId(id(`RequestsUnlink_${WORK}`)))
+      expect(navigation.navigate).toHaveBeenCalledWith(Screens.VtaAgentSettings)
+    })
+
+    it('CONTROL: an agent that was reached offers no Unlink', async () => {
+      jest.spyOn(vtaAgent, 'lookAtOtherAgents').mockResolvedValue(undefined)
+      controller.set({
+        agents: [
+          { vtaDid: 'did:webvh:example:vta', label: 'Home' },
+          { vtaDid: WORK, label: 'Work' },
+        ],
+        otherRequests: { [WORK]: { approvals: [pendingAt('w1')], reachable: true, at: 0 } },
+      })
+      const tree = await show()
+      expect(tree.getByTestId(id(`RequestsSwitch_${WORK}`))).toBeTruthy()
+      expect(tree.queryByTestId(id(`RequestsUnlink_${WORK}`))).toBeNull()
     })
   })
 
