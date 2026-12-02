@@ -442,6 +442,76 @@ describe('start: the repair after a crash', () => {
   })
 })
 
+describe('start: a failed start is tried again (review of #1366)', () => {
+  // The root starts the chat again at the next agent screen when its start failed; the only part that can fail is the
+  // read of the records, which used to come after the listeners were set, and a set listener ended every later start.
+  const leftSending = async (t: ReturnType<typeof setup>) => {
+    const left = new ChatEventRecord({
+      connectionId: CONNECTION,
+      role: 'sent',
+      eventId: newEventId(),
+      eventType: 'message',
+      content: { format: 'text/plain', text: 'lost?' },
+      tags: { [DELIVERY_TAG]: 'sending', [ENVELOPE_ID_TAG]: 'urn:uuid:00000000-0000-4000-8000-0000000000bb' },
+    })
+    await t.events.save(left)
+    return left
+  }
+
+  it('a start whose read of the records fails rejects; the next start reads again and resends what was left', async () => {
+    const t = setup()
+    await t.store.put(t.record)
+    const left = await leftSending(t)
+    const list = jest.spyOn(t.store, 'list').mockRejectedValueOnce(new Error('the store cannot be read now'))
+    await expect(t.service.start()).rejects.toThrow('the store cannot be read now')
+    expect(t.sendEnvelope).not.toHaveBeenCalled()
+    await t.service.start()
+    expect(list).toHaveBeenCalledTimes(2)
+    await waitFor(async () => expect((await t.stored())[0].getTag(DELIVERY_TAG)).toBe('sent'))
+    expect(t.sendEnvelope.mock.calls[0][3]).toEqual({ id: left.getTag(ENVELOPE_ID_TAG) })
+  })
+
+  it('CONTROL: once a start has succeeded, another start reads nothing again and sends nothing again', async () => {
+    const t = setup()
+    await t.store.put(t.record)
+    await leftSending(t)
+    const list = jest.spyOn(t.store, 'list')
+    await t.service.start()
+    await waitFor(async () => expect((await t.stored())[0].getTag(DELIVERY_TAG)).toBe('sent'))
+    await t.service.start()
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(t.sendEnvelope).toHaveBeenCalledTimes(1)
+  })
+
+  it('two starts at once read once', async () => {
+    const t = setup()
+    await t.store.put(t.record)
+    const list = jest.spyOn(t.store, 'list')
+    await Promise.all([t.service.start(), t.service.start()])
+    expect(list).toHaveBeenCalledTimes(1)
+  })
+
+  it('the listeners are set once, whatever the starts: a reply is stored once', async () => {
+    const t = setup()
+    await t.store.put(t.record)
+    jest.spyOn(t.store, 'list').mockRejectedValueOnce(new Error('the store cannot be read now'))
+    await t.service.start().catch(() => undefined)
+    await t.service.start()
+    await t.fromAgent(reply('once'))
+    expect((await t.stored()).filter((e) => e.role === 'received')).toHaveLength(1)
+  })
+
+  it('after a stop, a start resends again, as a first start does', async () => {
+    const t = setup()
+    await t.store.put(t.record)
+    const list = jest.spyOn(t.store, 'list')
+    await t.service.start()
+    t.service.stop()
+    await t.service.start()
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('receiving', () => {
   it('stores a reply as received under the chat’s connection id, with its inReplyTo, and a reaction folds onto its message', async () => {
     const t = await started(setup())
