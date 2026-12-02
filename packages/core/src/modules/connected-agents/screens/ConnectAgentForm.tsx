@@ -92,6 +92,11 @@ export interface ConnectAgentFormProps {
   onOpenMyVta?: () => void
   /** With `guard` `'personasUnread'`: reads the phone's personas again. Left out, the words stand with no button. */
   onCheckAgain?: () => void
+  /**
+   * Opened for a persona (a room's "Connect an agent for <persona>", 283.7): it starts chosen in "Acting as", once it is
+   * in the list. The person can still choose another. Left out, nothing is pre-selected (§7.7).
+   */
+  initialPersonaDid?: string
   /** The filled-in pairing command, for the row's Share (`usePairCommand`); without it the row has no Share. */
   pairCommand?: string
 }
@@ -117,6 +122,7 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
   onOpenMyVta,
   onCheckAgain,
   pairCommand,
+  initialPersonaDid,
 }) => {
   const { t } = useTranslation()
   const [name, setName] = useState('')
@@ -128,6 +134,17 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
   const [asksPersona, setAsksPersona] = useState(personas.length > 1)
   if (!asksPersona && personas.length > 1) setAsksPersona(true)
   if (personaDid !== undefined && !personas.some((p) => p.did === personaDid)) setPersonaDid(undefined)
+  // The persona it was opened for, chosen once, when the list holds it (the list may still be read at the mount).
+  const [initialApplied, setInitialApplied] = useState(false)
+  if (
+    !initialApplied &&
+    initialPersonaDid !== undefined &&
+    personaDid === undefined &&
+    personas.some((p) => p.did === initialPersonaDid)
+  ) {
+    setInitialApplied(true)
+    setPersonaDid(initialPersonaDid)
+  }
 
   if (guard === 'checking') {
     return (

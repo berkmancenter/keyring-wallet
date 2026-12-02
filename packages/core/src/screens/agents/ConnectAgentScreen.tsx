@@ -133,13 +133,15 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
     if (state.phase === 'cancelled' || state.phase === 'notFinished') back()
   }, [state.phase, back])
 
-  // Opened for a persona (a room's "Connect an agent for <persona>", 283.7): that one, when it is one of the phone's.
+  // Opened for a persona (a room's "Connect an agent for <persona>", 283.7): the form starts with it chosen.
   const actingAs = route?.params?.actingAs
   const onContinue = useCallback(
     (choice: ConnectFormChoice) => {
-      // The persona the owner acts as: the one asked for, else the first one on this VTA (the "Acting as" row is
-      // #1101's).
-      const owner = personas.find((p) => p.did === actingAs)?.did ?? personas[0]?.did ?? ''
+      // The persona the owner acts as (283.7: the form's "Acting as" pick was dropped, and only the first persona
+      // could be given an agent): the form's pick, else the one this screen was opened for, else the only (or first)
+      // one. Only ever one of the phone's own personas.
+      const own = (did: string | undefined) => personas.find((p) => p.did === did)?.did
+      const owner = own(choice.ownerPersonaDid) ?? own(actingAs) ?? personas[0]?.did ?? ''
       void pairing.start({ ...choice, ownerPersonaDid: owner }).catch(() => undefined)
     },
     [pairing, personas, actingAs]
@@ -216,6 +218,9 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
           onContinue={onContinue}
           onClose={back}
           onOpenMyVta={openMyVta}
+          // The phone's personas: with more than one, "Acting as" asks which (#1101's row, finding 18).
+          personas={personas}
+          initialPersonaDid={actingAs}
           onCheckAgain={() => void readPersonasAgain()}
         />
       )
