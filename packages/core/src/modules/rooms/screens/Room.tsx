@@ -36,13 +36,14 @@
  */
 import { useAgent } from '@bifold/react-hooks'
 import Clipboard from '@react-native-clipboard/clipboard'
+import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs'
 import { useHeaderHeight } from '@react-navigation/elements'
 import { useNavigation, useRoute } from '@react-navigation/native'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActivityIndicator, Animated, FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { type Edge, SafeAreaView } from 'react-native-safe-area-context'
 import Toast from 'react-native-toast-message'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
@@ -233,6 +234,13 @@ const AgentRoomComposer: React.FC<RoomComposerProps & { roomId: string }> = ({ r
 const Composer: React.FC<RoomComposerProps & { roomId: string }> = ({ roomId, ...props }) =>
   isAgentRoomsEnabled() ? <AgentRoomComposer roomId={roomId} {...props} /> : <RoomComposer {...props} />
 
+/**
+ * The room's safe-area edges. Inside a tab navigator (Messages, My Agent, Settings' My VTA) the tab bar is under the
+ * screen and already stands over the home indicator, so a bottom edge drew an empty band between the composer and the
+ * tab bar (283.7). Outside one, the bottom edge keeps the composer above the home indicator, as before.
+ */
+export const roomEdges = (inTab: boolean): Edge[] => (inTab ? ['left', 'right'] : ['left', 'right', 'bottom'])
+
 const Room: React.FC = () => {
   const { t } = useTranslation()
   const { ColorPalette } = useTheme()
@@ -244,6 +252,8 @@ const Room: React.FC = () => {
   // the header height a screen is told is the status bar alone, and the composer stayed under the keyboard.
   const headerHeight = useHeaderHeight()
   const keyboard = useMeasuredKeyboardOffset(headerHeight)
+  // A tab bar under the screen: the bottom-tabs navigator gives its height to its screens, and nothing outside one.
+  const edges = roomEdges(useContext(BottomTabBarHeightContext) !== undefined)
   // The chat lists no files or notes of its own: its posts are the feed's, and the other parts have their screens.
   const state = useRoom(service, roomId, NO_LISTINGS)
   const { room, roomCapabilities } = state
@@ -530,7 +540,7 @@ const Room: React.FC = () => {
 
   if (!service)
     return (
-      <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
+      <SafeAreaView style={styles.container} edges={edges}>
         <ThemedText style={styles.centered} testID={testIdWithKey('RoomsOff')}>
           {t('Rooms.Off')}
         </ThemedText>
@@ -545,7 +555,7 @@ const Room: React.FC = () => {
   const drawnEarly = !known && !state.unreachable && (!!lastKnown || (unconfirmed && !!feed.posts?.length))
   if (!known && !drawnEarly)
     return (
-      <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']} testID={testIdWithKey('RoomScreen')}>
+      <SafeAreaView style={styles.container} edges={edges} testID={testIdWithKey('RoomScreen')}>
         <SampleDataBanner service={service} />
         {state.unreachable ? (
           <View style={styles.centered}>
@@ -654,7 +664,7 @@ const Room: React.FC = () => {
 
   return (
     <PetnamesProvider names={petnames} directoryNames={directoryNames}>
-      <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']} testID={testIdWithKey('RoomScreen')}>
+      <SafeAreaView style={styles.container} edges={edges} testID={testIdWithKey('RoomScreen')}>
         <SampleDataBanner service={service} />
         {headerRoom ? (
           <RoomHeader room={headerRoom} onPress={() => navigation.navigate(Screens.RoomInfo, { roomId })} />

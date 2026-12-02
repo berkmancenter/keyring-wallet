@@ -90,6 +90,8 @@ export interface ConnectAgentFormProps {
    * Left out, a phone without a persona still gets the words, with no button.
    */
   onOpenMyVta?: () => void
+  /** With `guard` `'noPersona'`: opens joining a community, the first way on (IN-1213). */
+  onJoinCommunity?: () => void
   /** With `guard` `'personasUnread'`: reads the phone's personas again. Left out, the words stand with no button. */
   onCheckAgain?: () => void
   /**
@@ -120,6 +122,7 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
   onContinue,
   onClose,
   onOpenMyVta,
+  onJoinCommunity,
   onCheckAgain,
   pairCommand,
   initialPersonaDid,
@@ -156,7 +159,7 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
   // No persona, read to the end: the agent acts for one (§3.4), so the connect cannot start. Says so and where to get one,
   // in place of a "checking" spinner that never ended (the 7.11 walk, companion 2026-11-28-al-2, finding 8).
   if (guard === 'noPersona') {
-    return <AgentPrerequisiteView kind="noPersona" onOpenMyVta={onOpenMyVta} />
+    return <AgentPrerequisiteView kind="noPersona" onOpenMyVta={onOpenMyVta} onJoinCommunity={onJoinCommunity} />
   }
   // The personas could not be read: whether there is one is unknown, so the words say it could not check, never that
   // one is missing, and offer to read again (a local read that failed may well work the next time).

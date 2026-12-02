@@ -8,10 +8,12 @@
  *
  * The test translation answers the key (`__mocks__/react-i18next.ts`), so the views are checked by key and testID.
  */
+import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs'
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import { useNavigation as navigationOf } from '@react-navigation/native'
 import React from 'react'
 import { Modal, Platform } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { Screens, Stacks, TabStacks } from '../../../types/navigators'
@@ -309,6 +311,37 @@ describe('ComposerMoreSheet: agents of another persona', () => {
     const { tree } = draw({ showAddAgent: true })
     expect(tree.getByTestId(id('ComposerMoreAddAgent'))).toBeTruthy()
     expect(tree.queryByTestId(id('AgentsElsewhere'))).toBeNull()
+  })
+})
+
+// 283.7: an empty band between the composer and the tab bar. Inside a tab navigator the tab bar already stands over the
+// home indicator, so the room takes no bottom safe-area edge there; outside one it keeps it.
+describe("the room's bottom edge", () => {
+  const roomEdgesDrawn = async (tabBarHeight?: number) => {
+    mockService = createSampleRoomsService()
+    mockParams = { roomId: 'did:webvh:sample:planning' }
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const Room = require('../screens/Room').default as React.FC
+    const room = <Room />
+    const tree = render(
+      <BasicAppContext>
+        {tabBarHeight === undefined ? (
+          room
+        ) : (
+          <BottomTabBarHeightContext.Provider value={tabBarHeight}>{room}</BottomTabBarHeightContext.Provider>
+        )}
+      </BasicAppContext>
+    )
+    await waitFor(() => tree.getByTestId(id('RoomComposerAttach')))
+    return tree.UNSAFE_getAllByType(SafeAreaView).find((v) => v.props.testID === id('RoomScreen'))?.props.edges
+  }
+
+  test('inside a tab navigator: left and right only, no band over the tab bar', async () => {
+    expect(await roomEdgesDrawn(83)).toEqual(['left', 'right'])
+  })
+
+  test('CONTROL: outside one (no tab bar under it): the bottom edge, as before', async () => {
+    expect(await roomEdgesDrawn()).toEqual(['left', 'right', 'bottom'])
   })
 })
 
