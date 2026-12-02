@@ -116,7 +116,7 @@ const MyAgentStack: React.FC<MyAgentStackProps> = ({ route, navigation }) => {
       <Stack.Screen
         name={Screens.AgentChat}
         component={AgentChat}
-        options={{ headerShown: false, ...ScreenOptionsDictionary[Screens.AgentChat] }}
+        options={{ ...ScreenOptionsDictionary[Screens.AgentChat] }}
       />
       {hcp ? (
         <Stack.Screen

@@ -305,6 +305,9 @@ describe('ConnectedAgents words', () => {
       'screens/Messages.tsx -> chat/messageRows',
       'screens/Settings.tsx -> agentConnectFlag',
       'screens/agents/AgentChatScreen.tsx -> chat/useAgentChat',
+      // F3 (run 1 on 283): the stack header's title, and its owner's name.
+      'screens/agents/AgentChatScreen.tsx -> components/AgentChatHeaderTitle',
+      'screens/agents/AgentChatScreen.tsx -> ownerName',
       'screens/agents/AgentChatScreen.tsx -> screens/AgentChatView',
       'screens/agents/AgentDetailsScreen.tsx -> ConnectedAgentsProvider',
       'screens/agents/AgentDetailsScreen.tsx -> actionLine',

@@ -90,7 +90,7 @@ const MessageStack: React.FC<MessageStackProps> = ({ route, navigation }) => {
         <Stack.Screen
           name={Screens.AgentChat}
           component={AgentChatScreen}
-          options={{ headerShown: false, ...ScreenOptionsDictionary[Screens.AgentChat] }}
+          options={{ ...ScreenOptionsDictionary[Screens.AgentChat] }}
         />
       ) : null}
     </Stack.Navigator>

@@ -5,6 +5,7 @@
  */
 import React from 'react'
 
+import { AgentChatHeaderTitle } from '../../components/AgentChatHeaderTitle'
 import AgentChatView, { type AgentChatViewMessage, type AgentChatViewReport } from '../../screens/AgentChatView'
 
 const none = () => undefined
@@ -32,17 +33,19 @@ const MENTION: AgentChatViewReport = {
 }
 
 const chat = (reports: AgentChatViewReport[]) => (
-  <AgentChatView
-    name="Notes helper"
-    ownerName="Ada"
-    messages={CHAT}
-    reports={reports}
-    state="connected"
-    stopped={false}
-    onSend={none}
-    formatTime={formatTime}
-    onBack={none}
-  />
+  <>
+    {/* The stack's header, as the screen sets it (F3). */}
+    <AgentChatHeaderTitle name="Notes helper" ownerName="Ada" onOpenDetails={none} />
+    <AgentChatView
+      name="Notes helper"
+      messages={CHAT}
+      reports={reports}
+      state="connected"
+      stopped={false}
+      onSend={none}
+      formatTime={formatTime}
+    />
+  </>
 )
 
 export const SCREEN_STATES: Record<string, () => React.ReactElement> = {

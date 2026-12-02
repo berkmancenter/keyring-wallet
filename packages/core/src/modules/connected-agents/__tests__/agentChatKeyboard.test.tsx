@@ -1,23 +1,27 @@
 /**
- * The agent chat's composer stays above the keyboard (run 1 on 283, F4: the keyboard covered it). As in a room's chat
- * (`RoomKeyboard.test.tsx`): keyboard-controller's view, which lifts on both platforms, by the measured offset. The
- * measurement itself is tested with its hook (trust-tasks keyboardOffset.test.ts).
+ * The agent chat's composer stays above the keyboard (run 1 on 283, F4; F3 since). The chat is the contact chat's view
+ * (GiftedChat), so it is lifted as the contact chat's is: by GiftedChat's own avoider, offset by the stack header's
+ * height (`screens/Chat.tsx`), and never with a second avoider around it, which Chat.tsx records breaking the composer.
  */
-import { render, within } from '@testing-library/react-native'
+import { HeaderHeightContext } from '@react-navigation/elements'
+import { render } from '@testing-library/react-native'
 import React from 'react'
+import { GiftedChat } from 'react-native-gifted-chat'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
-import { testIdWithKey } from '../../../utils/testable'
+import AgentChatScreen from '../../../screens/agents/AgentChatScreen'
 import AgentChatView, { type AgentChatViewProps } from '../screens/AgentChatView'
 
-const MEASURED = 59
+const HEADER = 91
 
-jest.mock('../../trust-tasks/screens/keyboardOffset', () => ({
-  useMeasuredKeyboardOffset: () => ({ ref: { current: null }, onLayout: jest.fn(), offset: MEASURED }),
+let mockService: object | undefined
+jest.mock('../chat/useAgentChat', () => ({
+  ...jest.requireActual('../chat/useAgentChat'),
+  useAgentChatService: () => mockService,
+  useAgentChat: () => ({ messages: [], reports: [], state: 'connected', stopped: false, send: jest.fn() }),
 }))
 
-const id = testIdWithKey
 const show = (over: Partial<AgentChatViewProps> = {}) =>
   render(
     <BasicAppContext>
@@ -28,35 +32,40 @@ const show = (over: Partial<AgentChatViewProps> = {}) =>
         stopped={false}
         onSend={jest.fn()}
         formatTime={() => '21:50'}
-        onBack={jest.fn()}
+        keyboardOffset={HEADER}
         {...over}
       />
     </BasicAppContext>
   )
 
-// The jest mock draws keyboard-controller's view as a plain View, so every View matches its type: it is found by the
-// props only it is given, then by what it holds.
-const avoidingAround = (tree: ReturnType<typeof show>, testID: string) =>
-  tree
-    .UNSAFE_getAllByType(KeyboardAvoidingView)
-    .filter((v) => v.props.behavior !== undefined)
-    .find((v) => within(v).queryByTestId(id(testID)))
-
-describe('the agent chat and the keyboard (F4)', () => {
-  it('the message box is inside a view that lifts it on both platforms, by the measured offset', () => {
-    const tree = show()
-    const avoiding = avoidingAround(tree, 'AgentChatInput')
-    expect(avoiding).toBeTruthy()
-    expect(avoiding!.props.behavior).toBe('padding')
-    expect(avoiding!.props.keyboardVerticalOffset).toBe(MEASURED)
-    // The messages move with it, so the newest stays above the box.
-    expect(within(avoiding!).getByTestId(id('AgentChatBubble'))).toBeTruthy()
-    expect(within(avoiding!).getByTestId(id('AgentChatSend'))).toBeTruthy()
+describe('the agent chat and the keyboard (F4, F3)', () => {
+  it("GiftedChat's own avoider lifts the composer, by the offset the screen gives (the header's height)", () => {
+    const gifted = show().UNSAFE_getByType(GiftedChat)
+    expect(gifted.props.keyboardAvoidingViewProps).toEqual({ keyboardVerticalOffset: HEADER })
   })
 
-  it('CONTROL: the header is not in it, so it stays where it is', () => {
-    const tree = show()
-    expect(tree.getByTestId(id('AgentChatHeader'))).toBeTruthy()
-    expect(avoidingAround(tree, 'AgentChatHeader')).toBeUndefined()
+  it("CONTROL: exactly one avoider, GiftedChat's own, and no second one around it (as #1372's was)", () => {
+    // GiftedChat's avoider is keyboard-controller's too. The jest mock draws it as a plain View: an avoider is a view
+    // given a `behavior`.
+    const avoiders = show()
+      .UNSAFE_queryAllByType(KeyboardAvoidingView)
+      .filter((v) => v.props.behavior !== undefined)
+    expect(avoiders).toHaveLength(1)
+    expect(avoiders[0].props.keyboardVerticalOffset).toBe(HEADER)
+  })
+
+  it("the screen passes the stack header's height, as the contact chat does", () => {
+    mockService = {}
+    const tree = render(
+      <BasicAppContext>
+        <HeaderHeightContext.Provider value={HEADER}>
+          <AgentChatScreen
+            navigation={{ goBack: jest.fn(), navigate: jest.fn(), setOptions: jest.fn() }}
+            route={{ params: { agentId: 'did:key:z6MkNotes', name: 'Notes' } }}
+          />
+        </HeaderHeightContext.Provider>
+      </BasicAppContext>
+    )
+    expect(tree.UNSAFE_getByType(AgentChatView).props.keyboardOffset).toBe(HEADER)
   })
 })

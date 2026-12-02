@@ -3,7 +3,7 @@
  * line, never as a bubble from the member, in the owner's language with part 1's keys (`MentionedYouIn`, plural on
  * the count, and `SentFixedReply` when the fixed reply was sent); and the route passing the hook's reports to the view.
  */
-import { render } from '@testing-library/react-native'
+import { fireEvent, render } from '@testing-library/react-native'
 import i18n, { type TFunction } from 'i18next'
 import React from 'react'
 
@@ -58,21 +58,28 @@ const REPORT: AgentChatViewReport = {
   at: '2026-11-27T10:40:00.000Z',
 }
 
+/** gifted-chat draws its list only after its first layout with a height (as Chat.test.tsx does). */
+const laidOut = (tree: ReturnType<typeof render>) => {
+  const gifted = tree.queryByTestId('GC_WRAPPER')
+  if (gifted) fireEvent(gifted, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 800 } } })
+  return tree
+}
+
 const view = (props: Partial<AgentChatViewProps> = {}) =>
-  render(
-    <BasicAppContext>
-      <AgentChatView
-        name="Notes helper"
-        ownerName="Ada"
-        messages={MESSAGES}
-        state="connected"
-        stopped={false}
-        onSend={none}
-        formatTime={formatTime}
-        onBack={none}
-        {...props}
-      />
-    </BasicAppContext>
+  laidOut(
+    render(
+      <BasicAppContext>
+        <AgentChatView
+          name="Notes helper"
+          messages={MESSAGES}
+          state="connected"
+          stopped={false}
+          onSend={none}
+          formatTime={formatTime}
+          {...props}
+        />
+      </BasicAppContext>
+    )
   )
 
 /** Every text on screen, in the order drawn. */
@@ -99,7 +106,8 @@ describe('the mention report in AgentChatView (T5)', () => {
     const tree = view({ reports: [REPORT] })
     expect(tree.getAllByTestId(id('AgentChatBubble'))).toHaveLength(MESSAGES.length)
     expect(tree.getAllByTestId(id('AgentChatMentionReport'))).toHaveLength(1)
-    const order = texts(tree.toJSON() as Node).filter((s) => s !== '10:38' && !/^\d\d:\d\d$/.test(s))
+    // gifted-chat's list is inverted: the tree holds the newest first, so the screen's top-to-bottom order is its reverse.
+    const order = [...texts(tree.toJSON() as Node)].reverse().filter((s) => s !== '10:38' && !/^\d\d:\d\d$/.test(s))
     const at = (s: string) => order.indexOf(s)
     expect(at('ConnectedAgents.MentionedYouIn')).toBeGreaterThan(at('Here is a summary.'))
     expect(at('ConnectedAgents.MentionedYouIn')).toBeLessThan(at('Thanks.'))
@@ -150,7 +158,8 @@ describe('the mention report in AgentChatView (T5)', () => {
         { ...REPORT, id: 'b', at: '2026-11-27T11:00:00.000Z', replied: true },
       ],
     })
-    const order = texts(tree.toJSON() as Node).filter((s) => !/^\d\d:\d\d$/.test(s))
+    // gifted-chat's list is inverted: the tree holds the newest first, so the screen's top-to-bottom order is its reverse.
+    const order = [...texts(tree.toJSON() as Node)].reverse().filter((s) => !/^\d\d:\d\d$/.test(s))
     expect(order.indexOf('Summarise my notes.')).toBeLessThan(order.indexOf('ConnectedAgents.MentionedYouIn'))
     expect(order.lastIndexOf('ConnectedAgents.SentFixedReply')).toBeGreaterThan(order.indexOf('Thanks.'))
   })
@@ -168,13 +177,15 @@ describe('the mention report in AgentChatView (T5)', () => {
 
 describe('AgentChatScreen passes the reports through (T5)', () => {
   const screen = () =>
-    render(
-      <BasicAppContext>
-        <AgentChatScreen
-          navigation={{ goBack: none }}
-          route={{ params: { agentId: 'agent-1', name: 'Notes helper' } }}
-        />
-      </BasicAppContext>
+    laidOut(
+      render(
+        <BasicAppContext>
+          <AgentChatScreen
+            navigation={{ goBack: none, navigate: none, setOptions: none }}
+            route={{ params: { agentId: 'agent-1', name: 'Notes helper' } }}
+          />
+        </BasicAppContext>
+      )
     )
   const base: UseAgentChat = {
     messages: [

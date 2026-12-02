@@ -1,32 +1,68 @@
 /**
  * The agent chat's route (plan §7.9; backlog 2 R3): `AgentChatView` over fb-C4's `useAgentChat(agentId)`, registered
- * in MessageStack and MyAgentStack with the developer switch on. The view draws its own header, so the navigator's is
- * hidden (`headerShown: false`) and Back is the view's.
+ * in MessageStack and MyAgentStack with the developer switch on. The header is the stack's, as a contact chat's is (run
+ * 1 on 283, F3): `AgentChatHeaderTitle` (the robot, the name, "AI agent", "Belongs to {owner}") as its title and a
+ * Details button on its right, each opening the agent's details. From My Agent that is the screen beside this one; from
+ * Messages it opens My Agent's, over its own screens, as the Contacts rows do; and when the details are the screen this
+ * chat was opened from (their Message button), it goes back to them rather than stack a second copy.
  *
  * A container only: it reads the hook and passes props.
  * - Each message the person sent carries the hook's delivery state, and "Try again" is the hook's `retry`.
  * - A message the agent sent with no text (a photo or a file, not carried in P0) shows `Chat.UnsupportedAttachment`,
  *   as a person's chat does.
  * - The agent's mention reports (backlog 3 T5) pass through as the hook gives them; the view draws each as its own line.
- * - "Belongs to {owner}": the hook gives no owner's name, and no record holds one yet (the agent's record keeps the
- *   persona's DID; only `AgentView.ownerName` names it, and nothing sets that outside the fixtures). So none is passed,
- *   and the view leaves the line out rather than draw "Belongs to" with no name.
+ * - "Belongs to {owner}": `useAgentOwnerName` (F6), from the phone's records and personas; left out with none.
  * - **Decided here:** with no `AgentChatProvider` mounted (`useAgentChatService()` undefined) there is no chat to show
  *   and no true words for that, so the screen goes back and draws nothing. Nothing mounts the provider yet: fb-C4 says
  *   it goes in `ConnectedAgentsRoot` or above it, at the app's root (it must be above Messages too, for
  *   `useAgentMessageRows`).
  */
-import React, { useEffect, useMemo } from 'react'
+import { HeaderHeightContext } from '@react-navigation/elements'
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Pressable } from 'react-native'
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import { useAgentChat, useAgentChatService } from '../../modules/connected-agents/chat/useAgentChat'
+import { AgentChatHeaderTitle } from '../../modules/connected-agents/components/AgentChatHeaderTitle'
+import { useAgentOwnerName } from '../../modules/connected-agents/ownerName'
 import AgentChatView, { type AgentChatViewMessage } from '../../modules/connected-agents/screens/AgentChatView'
+import { Screens, Stacks, TabStacks } from '../../types/navigators'
 import { formatTime } from '../../utils/helpers'
+import { testIdWithKey } from '../../utils/testable'
 
-/** The route's params, the same in MessageStack and MyAgentStack. */
+type HeaderParts = { tintColor?: string; style?: React.ComponentProps<typeof AgentChatHeaderTitle>['style'] }
+
+/** The route's params and the navigation it uses, the same in MessageStack and MyAgentStack. */
 export interface AgentChatScreenProps {
-  navigation: { goBack: () => void }
+  navigation: {
+    goBack: () => void
+    navigate: (name: string, params?: object) => void
+    setOptions: (options: object) => void
+    getState?: () => { routeNames?: string[]; routes?: { name: string; params?: object }[]; index?: number } | undefined
+  }
   route: { params: { agentId: string; name: string } }
+}
+
+/**
+ * Open the agent's details: back to them when they are the screen below (their Message button opened this chat), the
+ * stack's own when this stack has them (My Agent), else My Agent's over its own screens (from Messages).
+ */
+export function openAgentDetails(navigation: AgentChatScreenProps['navigation'], agentId: string, name: string): void {
+  const state = navigation.getState?.()
+  const below = state?.routes && state.index !== undefined ? state.routes[state.index - 1] : undefined
+  if (below?.name === Screens.AgentDetails && (below.params as { agentId?: string } | undefined)?.agentId === agentId) {
+    navigation.goBack()
+    return
+  }
+  if (state?.routeNames?.includes(Screens.AgentDetails)) {
+    navigation.navigate(Screens.AgentDetails, { agentId, name })
+    return
+  }
+  navigation.navigate(Stacks.TabStack, {
+    screen: TabStacks.MyAgentStack,
+    params: { screen: Screens.AgentDetails, params: { agentId, name }, initial: false },
+  })
 }
 
 /** A message's time, in the app's own time format. */
@@ -36,6 +72,39 @@ const Chat: React.FC<AgentChatScreenProps> = ({ navigation, route }) => {
   const { agentId, name } = route.params
   const { t } = useTranslation()
   const chat = useAgentChat(agentId)
+  const ownerName = useAgentOwnerName(agentId)
+  // The header's height for the keyboard avoider; none outside a navigator's header (useHeaderHeight would throw).
+  const headerHeight = useContext(HeaderHeightContext) ?? 0
+  const openDetails = useCallback(() => openAgentDetails(navigation, agentId, name), [navigation, agentId, name])
+
+  // The stack's header, as a contact chat's (Chat.tsx): the title opens the details, and so does Details on its right.
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerShown: true,
+      title: name,
+      headerTitle: ({ tintColor, style }: HeaderParts) => (
+        <AgentChatHeaderTitle
+          name={name}
+          ownerName={ownerName}
+          onOpenDetails={openDetails}
+          tintColor={tintColor}
+          style={style}
+        />
+      ),
+      headerRight: () => (
+        <Pressable
+          onPress={openDetails}
+          accessibilityRole="button"
+          accessibilityLabel={t('Chat.Details')}
+          hitSlop={8}
+          style={{ paddingHorizontal: 12 }}
+          testID={testIdWithKey('AgentChatDetails')}
+        >
+          <Icon name="information-outline" size={26} />
+        </Pressable>
+      ),
+    })
+  }, [navigation, name, ownerName, openDetails, t])
 
   const messages = useMemo<AgentChatViewMessage[]>(
     () =>
@@ -75,7 +144,7 @@ const Chat: React.FC<AgentChatScreenProps> = ({ navigation, route }) => {
       onSend={(text) => void chat.send(text).catch(() => undefined)}
       onRetry={(id) => chat.retry(id)}
       formatTime={formatChatTime}
-      onBack={navigation.goBack}
+      keyboardOffset={headerHeight}
     />
   )
 }
