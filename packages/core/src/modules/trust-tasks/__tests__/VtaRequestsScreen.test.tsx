@@ -161,6 +161,9 @@ describe('Requests', () => {
       // The row also offers Unlink now (M5), so the line is matched, not the whole row.
       expect(tree.getByTestId(id(`RequestsOther_${WORK}`))).toHaveTextContent(/Requests\.OtherUnreachable/)
       expect(tree.queryByTestId(id(`RequestsSwitch_${WORK}`))).toBeNull()
+      // The tester's case: not reachable, and not (yet) gone, since the not-found time lives in memory only. It offers
+      // Unlink too (review of #1377: an Unlink offered only for `gone` passed every test).
+      expect(tree.getByTestId(id(`RequestsUnlink_${WORK}`))).toBeTruthy()
     })
 
     // M5 (run 1 on 283): an agent whose address is not found at every start offers removal, through Agent settings'
