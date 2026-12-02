@@ -1,0 +1,105 @@
+name: VTA with HCP for the lab
+
+# Builds vta-service, upstream's VTA, with its `hcp` feature (the Human Context Protocol provider) on top of the
+# default features, as a macOS arm64 debug binary for our own agent-connect lab stack. Upstream publishes no build with
+# hcp (the feature is off by default and its Dockerfile leaves it out), and the Farm's images carry none, so this is
+# how we test the HCP client against a real provider before the Farm offers one. Lab use only: the binary never runs
+# on the Farm or for a person's data.
+#
+# A pull request that changes this file builds the pinned release, so the binary exists before the file is on main.
+#
+#   gh workflow run vta-hcp-lab.yml -R berkmancenter/keyring-wallet -f vti-ref=<full commit sha>
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/vta-hcp-lab.yml
+  workflow_dispatch:
+    inputs:
+      vti-ref:
+        description: "verifiable-trust-infrastructure commit, a full sha (default: vta-service v0.92.0)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  # vta-service v0.92.0, with vta-hcp 0.4 (hcp entries get 0.3 needs it).
+  VTI_REF: 38a216a5b2afebb7065addbeb8fe67656f8b2ece
+  # The release VTI_REF is: the commit must be this tag's (checked below).
+  VTI_VERSION: "0.92.0"
+  # On top of the default features. Upstream's rust-toolchain.toml picks the compiler.
+  FEATURES: hcp
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - name: Which commit
+        id: name
+        shell: bash
+        # The input travels as an env value, never interpolated into the script; only a full commit sha is accepted,
+        # so a mutable branch name can never be built as if it were fixed.
+        env:
+          REF: ${{ inputs.vti-ref }}
+        run: |
+          ref="${REF:-$VTI_REF}"
+          [[ $ref =~ ^[0-9a-f]{40}$ ]] || { echo "::error::vti-ref must be a full 40-character commit sha, not \"$ref\""; exit 1; }
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "artifact=vta-hcp-macos-arm64-${ref:0:12}" >> "$GITHUB_OUTPUT"
+
+      # The pin is a release, never a stray commit: vta-service-v<VTI_VERSION> must point at VTI_REF.
+      - name: The pin is the release tag's commit
+        if: steps.name.outputs.ref == env.VTI_REF
+        shell: bash
+        run: |
+          tag="vta-service-v$VTI_VERSION"
+          # An annotated tag lists its tag object and, as "^{}", the commit it points at: the commit is what is pinned.
+          refs=$(git ls-remote https://github.com/OpenVTC/verifiable-trust-infrastructure "refs/tags/$tag^{}" "refs/tags/$tag")
+          sha=$(echo "$refs" | awk '$2 ~ /\^\{\}$/ {print $1}' | head -1)
+          [ -n "$sha" ] || sha=$(echo "$refs" | awk '{print $1}' | head -1)
+          [ -n "$sha" ] || { echo "::error::no tag $tag upstream"; exit 1; }
+          [ "$sha" = "$VTI_REF" ] || { echo "::error::$tag is $sha, but VTI_REF is $VTI_REF: move both together"; exit 1; }
+          echo "$tag = $VTI_REF"
+
+      - name: Check out VTI at that commit
+        uses: actions/checkout@v4
+        with:
+          repository: OpenVTC/verifiable-trust-infrastructure
+          ref: ${{ steps.name.outputs.ref }}
+          path: vti
+          persist-credentials: false
+
+      - name: Build vta-service with hcp
+        working-directory: vti
+        run: |
+          # A debug build, as the lab's own recipe uses (ref-25 lab/vta.sh: target/debug/vta). The release profile spent
+          # over 50 minutes on the vta-service crate alone and hit the job's timeout (run 46830592792).
+          # OpenSSL linked statically from Homebrew's openssl@3: a dynamic link names the runner's Homebrew path
+          # (run 46845661882 linked /opt/homebrew/opt/openssl@4/lib/libssl.4.dylib), which a lab Mac may not have.
+          export OPENSSL_DIR="$(brew --prefix openssl@3)" OPENSSL_STATIC=1
+          cargo build --locked -p vta-service --features "$FEATURES"
+          mkdir -p ../out && cp target/debug/vta ../out/vta
+
+      - name: The binary runs
+        shell: bash
+        run: |
+          file out/vta
+          # Only system libraries: anything under /opt/homebrew or /usr/local would not load on another Mac.
+          otool -L out/vta
+          if otool -L out/vta | tail -n +2 | grep -E '/opt/homebrew|/usr/local'; then echo "::error::the binary links a Homebrew library"; exit 1; fi
+          ./out/vta --version | tee out/version.txt
+          ./out/vta --help > out/help.txt
+          head -20 out/help.txt
+          echo "sha256 $(shasum -a 256 out/vta | cut -c1-64)  ref ${{ steps.name.outputs.ref }}  features default+$FEATURES" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.name.outputs.artifact }}
+          path: |
+            out/vta
+            out/version.txt
+          retention-days: 30
