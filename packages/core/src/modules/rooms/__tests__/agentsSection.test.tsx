@@ -39,6 +39,12 @@ import type { CommunityRoomMember, OperationStatus, RoomsService, RoomVerb } fro
 import type { MyName } from '../useMyName'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
+// "Turn on" asks for the phone's lock first (`confirmOwner`): it confirms here unless a test says otherwise.
+const mockConfirmOwner = jest.fn(async (_reason: string): Promise<{ ok: boolean; reason?: string }> => ({ ok: true }))
+jest.mock('../../trust-tasks/module/ownerConfirm', () => ({
+  ...jest.requireActual('../../trust-tasks/module/ownerConfirm'),
+  confirmOwner: (reason: string) => mockConfirmOwner(reason),
+}))
 
 let mockService: RoomsService | undefined
 let mockParams: Record<string, string> | undefined

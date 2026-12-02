@@ -75,20 +75,26 @@ const BiometricConfirmationModal: React.FC = () => {
     !isHardwareSigningFlow &&
     (pendingRequest?.authMode === 'keyringPin' ||
       pendingRequest?.authMode === 'keyringPinNoBiometrics' ||
+      pendingRequest?.authMode === 'keyringPinFallback' ||
       pinAfterMissingKey)
 
   const noBiometrics = pendingRequest?.authMode === 'keyringPinNoBiometrics'
+  // The phone could not ask for its own lock: the words name no switch and no missing biometric, either of which may be
+  // wrong here.
+  const pinFallback = pendingRequest?.authMode === 'keyringPinFallback'
 
   const modalCopy = useMemo(() => {
     if (isKeyringPinMode) {
       return {
         // On a phone with no biometrics, "Biometric Unlock is off" would point at a switch that
         // cannot be turned on: the words say what the phone lacks instead.
-        securityNote: pinUnavailable
-          ? t(noBiometrics ? 'Biometry.ConfirmPinUnavailableNoBiometrics' : 'Biometry.ConfirmPinUnavailable')
-          : pinAfterMissingKey
-            ? t('Biometry.ConfirmPinAfterMissingKey')
-            : t(noBiometrics ? 'Biometry.ConfirmPinNoBiometricsNote' : 'Biometry.ConfirmPinNote'),
+        securityNote: pinFallback
+          ? t(pinUnavailable ? 'Biometry.ConfirmNobodyAsked' : 'Biometry.ConfirmPinAfterMissingKey')
+          : pinUnavailable
+            ? t(noBiometrics ? 'Biometry.ConfirmPinUnavailableNoBiometrics' : 'Biometry.ConfirmPinUnavailable')
+            : pinAfterMissingKey
+              ? t('Biometry.ConfirmPinAfterMissingKey')
+              : t(noBiometrics ? 'Biometry.ConfirmPinNoBiometricsNote' : 'Biometry.ConfirmPinNote'),
         confirmLabel: t('Biometry.ConfirmWithKeyringPIN'),
       }
     }
@@ -111,7 +117,16 @@ const BiometricConfirmationModal: React.FC = () => {
       ),
       confirmLabel: String(t('Biometry.ConfirmWithBiometrics') || 'Confirm with Biometrics'),
     }
-  }, [isHardwareSigningFlow, isKeyringPinMode, isPasscodeMode, noBiometrics, pinAfterMissingKey, pinUnavailable, t])
+  }, [
+    isHardwareSigningFlow,
+    isKeyringPinMode,
+    isPasscodeMode,
+    noBiometrics,
+    pinFallback,
+    pinAfterMissingKey,
+    pinUnavailable,
+    t,
+  ])
 
   const styles = StyleSheet.create({
     overlay: {

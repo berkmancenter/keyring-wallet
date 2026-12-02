@@ -29,7 +29,7 @@ import { statement } from './fixtures/directoryStatement'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 jest.mock('../../vrc/vrc-biometric', () => ({
-  requestBiometricConfirmationWithUI: jest.fn(async () => ({ success: true, reason: 'confirmed' })),
+  requestOwnerConfirmationWithUI: jest.fn(async () => ({ success: true, reason: 'confirmed' })),
 }))
 const mockEnsurePersona = jest.fn()
 const mockJoin = jest.fn()

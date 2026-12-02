@@ -24,6 +24,11 @@ import { testIdWithKey } from '../../../utils/testable'
 import type { WordSource } from './fixtures/wordSource'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
+// "Turn on" asks for the phone's lock first (`confirmOwner`): it confirms here, so a state reached by turning on is drawn.
+jest.mock('../../trust-tasks/module/ownerConfirm', () => ({
+  ...jest.requireActual('../../trust-tasks/module/ownerConfirm'),
+  confirmOwner: jest.fn(async () => ({ ok: true })),
+}))
 
 type Step = { press?: string; pressLabel?: string; within?: string }
 type ScreenState = {

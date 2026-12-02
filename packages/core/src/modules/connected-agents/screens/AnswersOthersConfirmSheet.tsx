@@ -4,16 +4,19 @@ import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from 'react-nat
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import { ThemedText } from '../../../components/texts/ThemedText'
+import { askOwnerQuietly } from '../../../screens/agents/askOwner'
 import { testIdWithKey } from '../../../utils/testable'
 import type { AnswersOthersSetResult } from '../components/AnswersOthersRow'
 import { AGENT_COLORS } from '../components/agentStyle'
+import OwnerCheckLine, { type OwnerCheckFailure, ownerCheckFailureOf } from '../components/OwnerCheckLine'
 
 export interface AnswersOthersConfirmSheetProps {
   /** The agent's name, for the title. */
   name: string
   /**
-   * "Turn on": the caller's `set(true)` from `useAnswersOthers(agentId)`, made only after the person pressed it. The
-   * caller closes the sheet when it answers, and sets the row's `notSaved` on `'notSaved'`.
+   * "Turn on": the caller's `set(true)` from `useAnswersOthers(agentId)`, made only after the person pressed it and
+   * the phone's lock confirmed it. The caller closes the sheet when it answers, and sets the row's `notSaved` on
+   * `'notSaved'`.
    */
   onTurnOn: () => Promise<AnswersOthersSetResult>
   /** "Keep it off": closes the sheet; nothing is changed. */
@@ -49,10 +52,15 @@ const styles = StyleSheet.create({
  * Asked before "Answers other people" is turned on (§3.13, §6; step 7.14; canvas frame 15): "Let "<name>" answer other
  * people?", why it matters, then "Keep it off" / "Turn on". The contents only: the caller presents it in a bottom sheet.
  * "Turn on" calls `onTurnOn` once while it runs, and both buttons are disabled until it answers.
+ *
+ * Turning it on lets the agent do more, so "Turn on" always asks for the phone's lock first (`askOwnerQuietly`: face,
+ * fingerprint or passcode), as every approval of an agent does. Only a confirmation calls `onTurnOn`. A cancel says
+ * nothing and the buttons come back; any other answer shows the owner-check line under the buttons, for another try.
  */
 const AnswersOthersConfirmSheet: React.FC<AnswersOthersConfirmSheetProps> = ({ name, onTurnOn, onKeepOff }) => {
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
+  const [ownerFailure, setOwnerFailure] = useState<OwnerCheckFailure | undefined>()
   // Once while it runs: the ref holds before the re-render that disables the button, so a second press in the same
   // frame sends nothing. After that re-render, `disabled={busy}` is the one source of both buttons' disabled state:
   // TouchableOpacity reads it for the press and adds it to the accessibilityState it draws. Don't also put `disabled`
@@ -70,7 +78,13 @@ const AnswersOthersConfirmSheet: React.FC<AnswersOthersConfirmSheetProps> = ({ n
     if (running.current) return
     running.current = true
     setBusy(true)
+    setOwnerFailure(undefined)
     try {
+      const answer = await askOwnerQuietly(t('ConnectedAgents.AnswersOnTitle', { name }))()
+      if (answer !== true) {
+        if (mounted.current) setOwnerFailure(ownerCheckFailureOf(answer))
+        return
+      }
       await onTurnOn()
     } catch {
       // The hook answers rather than throws; what a throw means is the caller's to show, as for 'notSaved'.
@@ -78,7 +92,7 @@ const AnswersOthersConfirmSheet: React.FC<AnswersOthersConfirmSheetProps> = ({ n
       running.current = false
       if (mounted.current) setBusy(false)
     }
-  }, [onTurnOn])
+  }, [onTurnOn, name, t])
 
   return (
     <View style={styles.sheet} testID={testIdWithKey('AnswersOnConfirm')}>
@@ -116,6 +130,7 @@ const AnswersOthersConfirmSheet: React.FC<AnswersOthersConfirmSheetProps> = ({ n
           )}
         </TouchableOpacity>
       </View>
+      <OwnerCheckLine failure={ownerFailure} />
     </View>
   )
 }

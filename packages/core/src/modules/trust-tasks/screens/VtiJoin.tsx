@@ -27,7 +27,7 @@ import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
 import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
-import { requestBiometricConfirmationWithUI } from '../../vrc/vrc-biometric'
+import { requestOwnerConfirmationWithUI } from '../../vrc/vrc-biometric'
 import { joinAsks, type JoinAsks, type JoinHolds } from '../module/joinManifest'
 import { GenericRecordsCommunityStore } from '../module/VtiCommunityStore'
 import { GenericRecordsIdentityStore } from '../module/VtiIdentityStore'
@@ -363,7 +363,7 @@ const VtiJoin: React.FC<VtiJoinProps> = ({ config }) => {
     if (!agent || !vtaDid || !communityDid) return
     setError(undefined)
     setErrorOpen(false)
-    const confirmed = await requestBiometricConfirmationWithUI(agent, name, 'join', {
+    const confirmed = await requestOwnerConfirmationWithUI(agent, name, 'join', {
       title: t('Join.ConfirmTitle'),
       description: t('Join.ConfirmBody', { community: name, interpolation: { escapeValue: false } }),
     })

@@ -25,7 +25,7 @@ import { useTheme } from '../../../contexts/theme'
 import { MyAgentStackParams, Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
 import { localDate } from '../../trust-tasks/screens/localTime'
-import { requestBiometricConfirmationWithUI } from '../../vrc/vrc-biometric'
+import { requestOwnerConfirmationWithUI } from '../../vrc/vrc-biometric'
 import { roomsStatusText } from '../components/roomsStatusText'
 import { accessText, identityText, tierHint } from '../components/roomWords'
 import { SampleDataBanner } from '../components/SampleDataBanner'
@@ -101,7 +101,7 @@ const RoomOffer: React.FC = () => {
     // Standing alone in the prompt the person confirms with biometrics: an unnamed community says so.
     const community = offerCommunityAlone(preview.offer, t)
     if (agent) {
-      const confirmed = await requestBiometricConfirmationWithUI(agent, community, 'room-offer', {
+      const confirmed = await requestOwnerConfirmationWithUI(agent, community, 'room-offer', {
         title: t('Rooms.OfferConfirmTitle'),
         description: t('Rooms.OfferConfirmBody', {
           room: offerRoom(preview.offer, t),
