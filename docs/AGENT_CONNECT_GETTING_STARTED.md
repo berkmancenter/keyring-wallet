@@ -46,15 +46,16 @@ development-channels flag: messages it would push into the session are dropped u
 
 On the phone, open **My Agent > AI agents > Connect an agent**. Keep Keyring open until the agent is connected.
 
-Keyring shows the command to run, already filled in, under **"Run this in a terminal on your computer:"**: on the
-connect form, and after **"Paste the link instead"**. Tap **Copy**, and paste it into a terminal you can see on the
-computer. It looks like this:
+Keyring has the command to run, already filled in: on the connect form, and after **"Paste the link instead"**, the
+line "Send the pairing command to your computer and run it. It shows a code to scan." has a **Share** button. Tap it
+and send the command to your computer (AirDrop, or a message to yourself), then paste it into a terminal you can see
+there. It looks like this:
 
 ```bash
 vta-agent-memory pair --vta-did <your VTA's DID> --granter-did <this phone's DID>
 ```
 
-If your Keyring doesn't show it yet, type it yourself. Your VTA's DID is the address you linked it with. For this
+If your Keyring has no Share there, type it yourself. Your VTA's DID is the address you linked it with. For this
 phone's DID, open **Menu > My VTA > My devices**, tap **Details** on the row marked "This phone", and copy the DID
 shown.
 

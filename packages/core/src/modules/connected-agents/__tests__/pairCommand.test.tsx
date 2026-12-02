@@ -3,15 +3,15 @@
  * with Copy, where it is drawn (the connect form and the scan view's paste step), and the hook that fills it from
  * the VTA this phone administers and this phone's own key.
  */
-import Clipboard from '@react-native-clipboard/clipboard'
 import { act, fireEvent, render, renderHook } from '@testing-library/react-native'
 import React from 'react'
+import { Linking, Share } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { testIdWithKey } from '../../../utils/testable'
 import { vtaAgent, type VtaAgentState } from '../../trust-tasks/module/vtaAgent'
-import PairCommandLine from '../components/PairCommandLine'
-import { pairCommand, usePairCommand } from '../pairCommand'
+import PairCommandRow from '../components/PairCommandRow'
+import { GETTING_STARTED_URL, pairCommand, usePairCommand } from '../pairCommand'
 import ConnectAgentForm, { ConnectGuard } from '../screens/ConnectAgentForm'
 import ConnectScanView from '../screens/ConnectScanView'
 
@@ -52,17 +52,42 @@ describe('pairCommand', () => {
   })
 })
 
-describe('PairCommandLine', () => {
-  it('shows the label and the command, selectable, and Copy puts the command on the clipboard and says Copied', () => {
-    const tree = show(<PairCommandLine command={COMMAND} />)
-    expect(tree.getByText('ConnectedAgents.PairCommandLabel')).toBeTruthy()
-    const text = tree.getByTestId(id('PairCommandText'))
-    expect(text).toHaveTextContent(COMMAND)
-    expect(text.props.selectable).toBe(true)
-    expect(tree.getByTestId(id('PairCommandCopy'))).toHaveTextContent(/Chat\.Copy$/)
-    fireEvent.press(tree.getByTestId(id('PairCommandCopy')))
-    expect(Clipboard.setString).toHaveBeenCalledWith(COMMAND)
-    expect(tree.getByTestId(id('PairCommandCopy'))).toHaveTextContent(/Chat\.Copied$/)
+describe('PairCommandRow', () => {
+  /** Every text on screen, joined: the command, or any DID in it, must not be among them. */
+  const drawn = (tree: ReturnType<typeof show>) => JSON.stringify(tree.toJSON())
+
+  it('shows one line and Share, and Share hands the exact command to the share sheet; the command is not drawn', () => {
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction })
+    const tree = show(<PairCommandRow command={COMMAND} />)
+    expect(tree.getByText('ConnectedAgents.PairCommandShareLine')).toBeTruthy()
+    expect(tree.getByTestId(id('PairCommandShare'))).toHaveTextContent(/Global\.Share$/)
+    expect(drawn(tree)).not.toContain('did:')
+    expect(drawn(tree)).not.toContain('vta-agent-memory')
+    fireEvent.press(tree.getByTestId(id('PairCommandShare')))
+    expect(share).toHaveBeenCalledTimes(1)
+    expect(share).toHaveBeenCalledWith({ message: COMMAND })
+    expect(share.mock.calls[0][0]).toEqual({ message: pairCommand(VTA, PHONE) })
+  })
+
+  it('"How to set it up" opens the getting-started page, with a command or without one', () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true)
+    for (const command of [COMMAND, undefined]) {
+      const tree = show(<PairCommandRow command={command} />)
+      fireEvent.press(tree.getByTestId(id('PairCommandHowTo')))
+      tree.unmount()
+    }
+    expect(open.mock.calls).toEqual([[GETTING_STARTED_URL], [GETTING_STARTED_URL]])
+    expect(GETTING_STARTED_URL).toMatch(
+      /^https:\/\/github\.com\/berkmancenter\/keyring-wallet\/blob\/.+\/docs\/AGENT_CONNECT_GETTING_STARTED\.md$/
+    )
+  })
+
+  it('CONTROL: without a command, the line stands with no Share, and nothing can be shared', () => {
+    const share = jest.spyOn(Share, 'share')
+    const tree = show(<PairCommandRow />)
+    expect(tree.getByText('ConnectedAgents.PairCommandShareLine')).toBeTruthy()
+    expect(tree.queryByTestId(id('PairCommandShare'))).toBeNull()
+    expect(share).not.toHaveBeenCalled()
   })
 })
 
@@ -79,16 +104,22 @@ describe('where it is drawn', () => {
       />
     )
 
-  it('the connect form draws it with the command, and CONTROL: not without one', () => {
-    expect(form(COMMAND).getByTestId(id('PairCommandText'))).toHaveTextContent(COMMAND)
-    expect(form(undefined).queryByTestId(id('PairCommand'))).toBeNull()
+  it('the connect form draws the row in place of the terminal helper: Share with a command, the line alone without', () => {
+    const withCommand = form(COMMAND)
+    expect(withCommand.getByTestId(id('PairCommandShare'))).toBeTruthy()
+    expect(withCommand.queryByText('ConnectedAgents.TerminalHelper')).toBeNull()
+    expect(JSON.stringify(withCommand.toJSON())).not.toContain('did:')
+    const without = form(undefined)
+    expect(without.getByTestId(id('PairCommandRow'))).toBeTruthy()
+    expect(without.queryByTestId(id('PairCommandShare'))).toBeNull()
   })
 
-  it('the scan view draws it on the paste step, not over the camera', () => {
+  it('the scan view draws the row on the paste step, not over the camera, and draws no DID', () => {
     const tree = show(<ConnectScanView camera={null} onLink={jest.fn()} pairCommand={COMMAND} />)
-    expect(tree.queryByTestId(id('PairCommand'))).toBeNull()
+    expect(tree.queryByTestId(id('PairCommandRow'))).toBeNull()
     fireEvent.press(tree.getByTestId(id('ConnectScanPaste')))
-    expect(tree.getByTestId(id('PairCommandText'))).toHaveTextContent(COMMAND)
+    expect(tree.getByTestId(id('PairCommandShare'))).toBeTruthy()
+    expect(JSON.stringify(tree.toJSON())).not.toContain('did:')
   })
 })
 
