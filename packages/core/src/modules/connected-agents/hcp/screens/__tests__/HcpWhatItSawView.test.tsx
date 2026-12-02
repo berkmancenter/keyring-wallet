@@ -123,6 +123,20 @@ describe('HcpWhatItSawView', () => {
     expect(tree.queryByText(/example\.com|not_a_registered_category/)).toBeNull()
   })
 
+  it('a view whose grant is not known draws only "can\'t tell yet": no summary, no rows, no "hasn\'t read anything"', () => {
+    const view: ViewModel = {
+      title: { key: 'WhatItSawTitle', params: { name: 'Notes helper' } },
+      rows: [],
+      unknown: { key: 'WhatItSawUnknown' },
+    }
+    const tree = show(<HcpWhatItSawView view={view} formatTime={formatTime} />)
+    expect(tree.getByTestId(id('HcpWhatItSawUnknown'))).toBeTruthy()
+    expect(tree.getByText("We can't tell yet what it has read.")).toBeTruthy()
+    expect(tree.queryByTestId(id('HcpWhatItSawEmpty'))).toBeNull()
+    expect(tree.queryByTestId(id('HcpWhatItSawSummary'))).toBeNull()
+    expect(tree.queryByTestId(id('HcpWhatItSawRows'))).toBeNull()
+  })
+
   it('nothing read yet: "It hasn\'t read anything yet." under the grant rows, and no summary', () => {
     const tree = show(<HcpWhatItSawView view={model('hcp-what-it-saw-empty')} formatTime={formatTime} />)
     expect(tree.getByTestId(id('HcpWhatItSawEmpty'))).toBeTruthy()

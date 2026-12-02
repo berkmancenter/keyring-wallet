@@ -43,6 +43,7 @@ import {
 import { hcpOperatorId, vtaAgentApprovalSource, type HcpApprovalSource } from './approvals'
 import { createHcpApproveFlow, type HcpApproveFlow, type HcpApproveState } from './approveFlow'
 import type { HcpCopyLanguage } from './copy'
+import type { HcpGrantIdOutcome } from './grantId'
 import {
   hcpKeepConnectedEligible,
   HcpKeepConnectedIntentStore,
@@ -50,6 +51,7 @@ import {
   type HcpKeepConnectedResult,
   type HcpKeepConnectedService,
 } from './keepConnected'
+import { learnHcpConnectionGrant, learnHcpGrantAfterApproval } from './learnConnectionGrant'
 import { addHcpMemory, type HcpAddMemoryInput, type HcpAddMemoryResult } from './newMemory'
 import { revokeHcpGrant, useHcpNotice, type HcpRevokeResult } from './revoke'
 import { beginHcpApproval, HcpConnectionStore, recordHcpApproval } from './store'
@@ -184,7 +186,11 @@ export function useHcpApproveFlow(): {
       lockout: ports.lockout,
       clock: ports.clock,
       beforeApprove: beginHcpApproval(ports.store),
-      onApproved: recordHcpApproval(ports.store),
+      onApproved: async (view, approvedAt) => {
+        await recordHcpApproval(ports.store)(view, approvedAt)
+        // The grant is usually not issued yet; whatever comes of this never fails the approval (it never rejects).
+        void learnHcpGrantAfterApproval({ port: ports.port, store: ports.store }, view.clientVid)
+      },
       threadInUse: (threadId) => ports.store.hasThread(threadId),
     })
   )
@@ -279,20 +285,26 @@ export function useHcpNoticePoll(id: string): HcpConnection | undefined {
 /**
  * "What <name> saw" for HCP connection `id` (the client's VID): the audit read and the summary read for the client,
  * side by side, as `hcpWhatItSawView`. Only events under the connection's own grant give rows (trust-tasks #1408 reads
- * the notice per grant), so with no grant learnt yet there are none. A record that cannot be read counts as no grant.
+ * the notice per grant). A clean approval records no grant (VTI hcp.md §5.1), so a record with none learns it first
+ * (`./learnConnectionGrant.ts`, a read-only audit read) and keeps it before it is used. While the grant is unknown
+ * (not issued yet, ambiguous, a failed read, or a record that cannot be read) the view shows neither rows nor the
+ * summary line, only that it cannot tell yet: the summary read is not by grant, so it would contradict an empty list.
  */
 export async function loadHcpWhatItSaw(
   deps: Pick<HcpPorts, 'port' | 'store' | 'clock'>,
   id: string,
   name: string
 ): Promise<HcpWhatItSawResult> {
-  const [connection, audit, summary] = await Promise.all([
-    deps.store.get(id).catch(() => undefined),
+  const connection = await deps.store.get(id).catch(() => undefined)
+  const [learnt, audit, summary] = await Promise.all([
+    connection && !connection.grantId
+      ? learnHcpConnectionGrant(deps, connection).catch((): HcpGrantIdOutcome => ({ ok: true, notIssued: true }))
+      : undefined,
     readHcpAudit(deps.port, { client: id }),
     readHcpSummary(deps.port, id),
   ])
-  const grantIds = connection?.grantId ? [connection.grantId] : []
-  return hcpWhatItSawView({ name, grantIds }, audit, summary, deps.clock())
+  const grantId = connection?.grantId ?? (learnt && learnt.ok && 'grantId' in learnt ? learnt.grantId : undefined)
+  return hcpWhatItSawView({ name, grantIds: grantId ? [grantId] : [] }, audit, summary, deps.clock())
 }
 
 /**

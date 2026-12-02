@@ -43,6 +43,12 @@ export interface HcpWhatItSawView {
   rows: WhatItSawRow[]
   /** "It hasn't read anything yet.": the audit read answered in full and holds no read. */
   empty?: { key: 'WhatItSawEmpty' }
+  /**
+   * "We can't tell yet what it has read.": the agent's grant is not known (none learnt yet, or none could be told
+   * apart). Then there are no rows, no summary line and no `empty`: the summary read is not by grant, so showing it
+   * beside an empty list, or "hasn't read anything" for a list that was never filtered right, would be untrue.
+   */
+  unknown?: { key: 'WhatItSawUnknown' }
   /** "Showing the earliest 500.": the audit read stopped at the maximum with more left. */
   more?: { key: 'WhatItSawMore' }
   /**
@@ -58,7 +64,10 @@ export interface HcpWhatItSawView {
  */
 export type HcpWhatItSawResult = HcpWhatItSawView | { off: true }
 
-/** The agent the view is about: the name the person gave, and the grants that are this agent's. */
+/**
+ * The agent the view is about: the name the person gave, and the grants that are this agent's. No grant (`[]`) means
+ * the agent's grant is not known, not that it has none: the view then says it cannot tell yet.
+ */
 export interface HcpWhatItSawAgent {
   name: string
   grantIds: readonly string[]
@@ -134,6 +143,17 @@ export function hcpWhatItSawView(
     .filter((f): f is HcpCallFailure => f !== undefined)
     .map(failureOf)
   if (failures.includes('off')) return { off: true }
+
+  if (agent.grantIds.length === 0) {
+    const unknown: HcpWhatItSawView = {
+      title: { key: 'WhatItSawTitle', params: { name: agent.name } },
+      rows: [],
+      unknown: { key: 'WhatItSawUnknown' },
+    }
+    if (failures.includes('refused')) unknown.error = { key: 'WhatItSawRefused' }
+    else if (failures.includes('unreachable')) unknown.error = { key: 'WhatItSawUnreachable' }
+    return unknown
+  }
 
   const grants = new Set(agent.grantIds)
   const events = audit.events
