@@ -8,6 +8,7 @@ import type { Agent } from '@credo-ts/core'
 import React from 'react'
 
 import { memoryGenericRecords } from '../../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
+import { isUnreadKeyringChatEvent } from '../../../../hooks/useUnreadMessages'
 import { newEventId } from '../../../chat/eventId'
 import { ChatEventRecord } from '../../../chat/records/ChatEventRecord'
 import { setAgentConnectEnabled } from '../../agentConnectFlag'
@@ -662,6 +663,45 @@ describe("an agent's opaque event ids (until the plugin sends ULIDs)", () => {
     expect((await view(t)).messages?.[0].reactions).toHaveLength(1)
     await t.fromAgent({ eventId: 'r3dact-9_aZb2LmN0pQrSt', type: 'redaction', target: OPAQUE })
     expect((await view(t)).messages?.[0].reactions).toEqual([])
+  })
+})
+
+// 283.5: the Messages tab's badge counts every chat's unread received messages (useUnreadMessages, by
+// isUnreadKeyringChatEvent), the agent chat's too, and nothing marked the agent's replies seen: a badge of 3 with
+// nothing to view. The screen calls markSeen while the chat is attended, from My Agent or from Messages alike
+// (AgentChatScreen, the same in both stacks).
+describe('seen (the Messages badge)', () => {
+  const unread = async (t: ReturnType<typeof setup>) => (await t.stored()).filter(isUnreadKeyringChatEvent).length
+
+  it("a reply counts in the badge until the chat is read, then it doesn't", async () => {
+    const t = await started(setup())
+    await t.service.send(t.record.id, 'question')
+    await t.fromAgent(reply('one'))
+    await t.fromAgent(reply('two'))
+    // Only the agent's messages count: not what this phone sent, and not a reaction.
+    await t.fromAgent({ eventId: newEventId(), type: 'reaction', target: (await t.stored())[0].eventId, emoji: '👍' })
+    expect(await unread(t)).toBe(2)
+    await t.service.markSeen(t.record.id)
+    expect(await unread(t)).toBe(0)
+  })
+
+  it('a reply that arrives after the chat was read counts again, until it is read too', async () => {
+    const t = await started(setup())
+    await t.fromAgent(reply('one'))
+    await t.service.markSeen(t.record.id)
+    await t.fromAgent(reply('two'))
+    expect(await unread(t)).toBe(1)
+    await t.service.markSeen(t.record.id)
+    expect(await unread(t)).toBe(0)
+  })
+
+  it('with nothing unread it writes nothing', async () => {
+    const t = await started(setup())
+    await t.fromAgent(reply('one'))
+    await t.service.markSeen(t.record.id)
+    const update = jest.spyOn(t.events, 'update')
+    await t.service.markSeen(t.record.id)
+    expect(update).not.toHaveBeenCalled()
   })
 })
 

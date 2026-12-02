@@ -51,6 +51,7 @@ import { newEventId } from '../../chat/eventId'
 import { foldChatEvents, type ChatReaction } from '../../chat/fold'
 import { getChatEventRepository } from '../../chat/ChatModule'
 import { ChatEventRecord, type ChatEventRole } from '../../chat/records/ChatEventRecord'
+import { isUnreadChatEvent, setChatEventSeen } from '../../chat/seen'
 import { withKeyLock } from '../../trust-tasks/module/keyedRecords'
 import { isAgentRoomsEnabled } from '../agentRoomsFlag'
 import type { AgentConnectionStore } from '../store'
@@ -571,6 +572,26 @@ export class AgentChatService {
   /** One receive at a time per agent, so each received event's place and the duplicate check hold. */
   private receiveLocked<T>(agentId: string, work: () => Promise<T>): Promise<T> {
     return withKeyLock(`connected-agents|agent-chat-receive|${agentId}`, work)
+  }
+
+  /**
+   * Mark agent `agentId`'s unread received messages seen, as the contact chat does while it is open (`Chat.tsx`,
+   * `markChatEventsSeen`). The Messages tab's badge counts every chat's unread received messages, this one's too
+   * (`useUnreadMessages`), so until this ran the agent's replies counted for ever (283.5: a badge of 3 with nothing to
+   * view). Only the unseen are written, so a call with none writes nothing.
+   */
+  public async markSeen(agentId: string): Promise<void> {
+    const record = await this.deps.store.get(agentId)
+    if (!record) return
+    const unseen = (await this.deps.events.list(chatConnectionOf(record))).filter(isUnreadChatEvent)
+    if (unseen.length === 0) return
+    const at = new Date(this.now).toISOString()
+    await Promise.all(
+      unseen.map((event) => {
+        setChatEventSeen(event, at)
+        return this.deps.events.update(event)
+      })
+    )
   }
 
   /**
