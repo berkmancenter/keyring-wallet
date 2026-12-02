@@ -391,6 +391,17 @@ describe('withAgentChats (Messages)', () => {
     expect(builtChat).not.toHaveBeenCalled()
   })
 
+  // The root draws nothing while the wallet's agent is still starting; Messages must not go blank meanwhile.
+  it('switch on, no VTA, and the wallet agent not started yet: the plain screen, drawn', async () => {
+    setAgentConnectEnabled(true)
+    mockVta.link = { kind: 'notLinked' }
+    mockAgent.current = undefined
+    const tree = render(<Wrapped />)
+    await act(async () => undefined)
+    expect(tree.getByText('messages')).toBeTruthy()
+    expect(shown.chat).toBeUndefined()
+  })
+
   it('CONTROL: switch on and no VTA: the plain screen, drawn (never blank, never the agent screens\' "no VTA")', async () => {
     setAgentConnectEnabled(true)
     mockVta.link = { kind: 'notLinked' }
