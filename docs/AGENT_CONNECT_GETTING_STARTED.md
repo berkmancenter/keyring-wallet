@@ -44,16 +44,19 @@ development-channels flag: messages it would push into the session are dropped u
 
 ## 4. Pair it with Keyring
 
-You need this phone's own DID: in Keyring, open **Menu > My VTA > My devices**. On the row marked "This phone", tap
-**Details**, and copy the DID shown.
-
 On the phone, open **My Agent > AI agents > Connect an agent**. Keep Keyring open until the agent is connected.
 
-On the computer, in a terminal you can see:
+Keyring shows the command to run, already filled in, under **"Run this in a terminal on your computer:"**: on the
+connect form, and after **"Paste the link instead"**. Tap **Copy**, and paste it into a terminal you can see on the
+computer. It looks like this:
 
 ```bash
 vta-agent-memory pair --vta-did <your VTA's DID> --granter-did <this phone's DID>
 ```
+
+If your Keyring doesn't show it yet, type it yourself. Your VTA's DID is the address you linked it with. For this
+phone's DID, open **Menu > My VTA > My devices**, tap **Details** on the row marked "This phone", and copy the DID
+shown.
 
 `--granter-did` is needed for now: without it, the agent refuses Keyring's chat introduction, and your messages get no
 answer (interim, until the VTA names the granter itself; a plugin change will also pass it from `/pair`).
