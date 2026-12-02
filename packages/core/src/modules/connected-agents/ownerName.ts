@@ -6,7 +6,7 @@
  */
 import { useEffect, useState } from 'react'
 
-import { useConnectedAgentsServices } from './ConnectedAgentsProvider'
+import { useOptionalConnectedAgentsServices } from './ConnectedAgentsProvider'
 import { ownAgentOwner } from './rooms/hooks'
 
 /**
@@ -16,9 +16,11 @@ import { ownAgentOwner } from './rooms/hooks'
  * and when no persona of this phone names it. Reads the phone's own store only, never the VTA.
  */
 export function useAgentOwnerName(agentId: string): string | undefined {
-  const services = useConnectedAgentsServices()
+  // Optional: the agent chat in Messages sits outside the agent screens' root; there no owner is named.
+  const services = useOptionalConnectedAgentsServices()
   const [read, setRead] = useState<{ agentId: string; name?: string }>()
   useEffect(() => {
+    if (!services) return undefined
     let live = true
     Promise.all([services.listConnections(), services.personas()])
       .then(([records, personas]) => {
