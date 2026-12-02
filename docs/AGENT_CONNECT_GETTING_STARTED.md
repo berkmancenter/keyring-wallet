@@ -42,23 +42,14 @@ claude plugin install vta-agent-memory@vta-agent-memory --scope project
 If you installed it for every folder before (user scope), remove that first:
 `claude plugin uninstall vta-agent-memory@vta-agent-memory --scope user`.
 
-## 3. Start Claude Code first
-
-```bash
-claude --dangerously-load-development-channels plugin:vta-agent-memory@vta-agent-memory
-```
-
-Start Claude Code in that folder, before you pair. The plugin starts with it. The flag lets your messages from Keyring
-arrive in the session on their own. Without it, the session sees them only when you ask it to check its Keyring inbox.
-
-## 4. Pair it with Keyring
+## 3. Pair it with Keyring
 
 On the phone, open **My Agent > AI agents > Connect an agent**. Keep Keyring open until the agent is connected.
 
 Keyring has the command to run, already filled in: on the connect form, and after **"Paste the link instead"**, the
 line "Send the pairing command to your computer and run it. It shows a code to scan." has a **Share** button. Tap it
 and send the command to your computer (AirDrop, or a message to yourself), then paste it into a terminal you can see
-there. It looks like this:
+there. Run it before you start Claude Code. It looks like this:
 
 ```bash
 vta-agent-memory pair --vta-did <your VTA's DID> --granter-did <this phone's DID>
@@ -81,9 +72,21 @@ the build. They ask you to:
 The terminal prints "Approved", and the phone says the agent is connected. On a Mac, the first run may ask for
 Keychain access: choose **Always Allow**, or it waits.
 
+## 4. Then start Claude Code
+
+```bash
+claude --dangerously-load-development-channels plugin:vta-agent-memory@vta-agent-memory
+```
+
+Start Claude Code in that folder once `pair` has finished: its last lines say "This agent is registered with your VTA
+as an AI agent." and give its config, and the prompt comes back. The plugin starts with Claude Code, and it reads the
+pairing only when it starts, so if Claude Code was already running, quit it (`/exit`) and start it again. The flag lets
+your messages from Keyring arrive in the session on their own. Without it, the session sees them only when you ask it
+to check its Keyring inbox.
+
 ## 5. Chat
 
-On the phone, your agent is in **Contacts** as "Your AI agent". Open it and send a message. With the flag from step 3, the message
+On the phone, your agent is in **Contacts** as "Your AI agent". Open it and send a message. With the flag from step 4, the message
 arrives in the Claude Code session on its own; without it, ask the session to **"check my Keyring inbox"**. It reads
 your message and answers, and the answer appears on your phone. The agent answers while its
 session is open; close it, and your messages wait for it.
@@ -111,6 +114,9 @@ Its first run asks you to sign in to Claude Code again. It uses no memories, onl
 
 - **The link expired:** pairing waits five minutes. Run `pair` again; add `--force` to start over.
 - **"This version of Keyring and the plugin can't connect yet":** update Keyring, or pull and re-run `install.sh`.
+- **No reply after pairing:** quit Claude Code (`/exit`) and start it again in the same folder.
+- **The session says "Your mediator turned down something this agent sent":** send a report from Keyring
+  (**Report a problem**) and tell us; we're looking into it.
 - **Chat stops:** close and restart Claude Code, and reopen Keyring.
 - **Two Claude Code sessions:** only the first one started holds the agent's chat; `vta-agent-memory status` shows
   which (`chatHeldBy`).
