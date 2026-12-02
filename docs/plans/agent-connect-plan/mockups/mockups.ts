@@ -538,6 +538,21 @@ export const MOCKUPS: Mockup[] = [
     },
     notes: ['D11. The number matched, and the agent is pinned to another VTA or granter. The phone names nothing; the terminal says which.', 'D63 (sign-in style pairing, behind its switch): the words are the accepted D63 brief\'s of 2 December 2026 (docs/briefs); §6 gains them with their keys.'],
   },
+  {
+    file: '35-d63-waiting-for-agent.svg',
+    title: `AI agents, D63: a grant the agent has not taken up yet (${PLAN} D63, §3.10)`,
+    draw: (s) => {
+      s.header('AI agents')
+      let y = s.layerRow('Notes helper', TOP, { muted: 'Waiting for the agent' })
+      y = s.tertiaryButton('Remove', y - 2) + 14
+      y = s.layerRow('Travel agent', y, { muted: 'Not finished' })
+      y = s.label("It didn't finish connecting.", y - 6)
+      s.tertiaryButton('Remove', y + 2)
+      s.primaryButton('Connect an agent', BOTTOM)
+      s.tabBar('myAgent')
+    },
+    notes: ['D13. Notes helper: approved, its entry is on the VTA, and the agent has not taken it up; inside the ten minutes after the grant. Travel agent: the ten minutes are up; today\'s row (06), unchanged. Remove ends the pairing and its entry, both halves (Q11). Samples.', 'D63 (sign-in style pairing, behind its switch): the words are the accepted D63 brief\'s of 2 December 2026 (docs/briefs); §6 gains them with their keys.'],
+  },
 ]
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
