@@ -17,7 +17,7 @@ import { AGENT_COLORS } from '../components/agentStyle'
  * - `personasUnread`: the phone's personas could not be read, so whether it holds one is unknown. It says it could not
  *   check, never that one is missing, and offers to check again.
  */
-export type AgentPrerequisite = 'noVta' | 'noPersona' | 'personasUnread'
+export type AgentPrerequisite = 'noVta' | 'noPersona' | 'personasUnread' | 'addingVta'
 
 export interface AgentPrerequisiteViewProps {
   kind: AgentPrerequisite
@@ -29,6 +29,11 @@ export interface AgentPrerequisiteViewProps {
    * case keeps "Open My VTA" alone.
    */
   onJoinCommunity?: () => void
+  /**
+   * With `addingVta`: the VTA being left, by its name, when known (the phone's only one). Without it the body says
+   * only that an add is under way.
+   */
+  vtaName?: string
   /** With `personasUnread`: reads the personas again. Left out, no button. */
   onCheckAgain?: () => void
 }
@@ -45,9 +50,12 @@ const WORDS: Record<AgentPrerequisite, { title: string; body: string; icon: stri
     body: 'ConnectedAgents.PersonasUnreadBody',
     icon: 'help-circle-outline',
   },
+  // WJR2-5FZ8: another VTA is being added, so the one before is current no more; not a phone with no VTA.
+  addingVta: { title: 'VtaLink.AddingAgent', body: 'VtaLink.AddingElsewhereBodyNoName', icon: 'link-variant' },
 }
 
 const TEST_IDS: Record<AgentPrerequisite, string> = {
+  addingVta: 'AgentAddingVta',
   noVta: 'AgentNoVta',
   noPersona: 'AgentNoPersona',
   personasUnread: 'AgentPersonasUnread',
@@ -82,16 +90,21 @@ const AgentPrerequisiteView: React.FC<AgentPrerequisiteViewProps> = ({
   onOpenMyVta,
   onJoinCommunity,
   onCheckAgain,
+  vtaName,
 }) => {
   const { t } = useTranslation()
   const words = WORDS[kind]
+  // Adding another VTA, with the one before known by name: its named body (eb: body and button on one branch).
+  const body = kind === 'addingVta' && vtaName ? 'VtaLink.AddingElsewhereBody' : words.body
   return (
     <View style={styles.screen} testID={testIdWithKey(TEST_IDS[kind])}>
       <Icon name={words.icon} size={48} color={AGENT_COLORS.primary} style={styles.icon} accessibilityElementsHidden />
       <ThemedText style={styles.title} accessibilityRole="header">
         {t(words.title)}
       </ThemedText>
-      <ThemedText style={styles.body}>{t(words.body, { menu: t('Screens.Settings') })}</ThemedText>
+      <ThemedText style={styles.body}>
+        {t(body, { menu: t('Screens.Settings'), name: vtaName, interpolation: { escapeValue: false } })}
+      </ThemedText>
       {kind === 'personasUnread' ? (
         onCheckAgain ? (
           <Button
