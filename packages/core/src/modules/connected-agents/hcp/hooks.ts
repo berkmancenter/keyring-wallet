@@ -24,11 +24,12 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from 'react'
 
-import { useConnectedAgentsServices, useLoaded } from '../ConnectedAgentsProvider'
+import { useConnectedAgentsServices } from '../ConnectedAgentsProvider'
 import { PairingLockout } from '../lockout'
 import type { VtaSession } from '../services'
 import { KeyedLockoutStore } from '../store'
@@ -139,20 +140,66 @@ export function useHcpPorts(): HcpPorts {
 }
 
 /**
- * The HCP connections, revoked ones included (`./status.ts` words each). Opening the list reconciles first, as
- * `useAgentConnections` does, so an approval left in flight is completed or revoked before the list is read.
+ * How long a refresh of the HCP list waits for the reconcile before it stops waiting (20 s): the stored list is
+ * already drawn, so `refresh` settles then. A reconcile that finishes later still redraws the list.
+ */
+export const HCP_LIST_RECONCILE_WAIT_MS = 20_000
+
+/**
+ * The HCP connections, revoked ones included (`./status.ts` words each). Opening the list reads the store and draws it
+ * at once, then reconciles (so an approval left in flight is completed or revoked, as `useAgentConnections` does) and
+ * reads again for what the reconcile changed. A reconcile that fails or never answers leaves the stored list shown;
+ * `refresh` stops waiting for it after {@link HCP_LIST_RECONCILE_WAIT_MS}, and a late answer still redraws.
+ * `loading` is true only until the first draw. A read that is no longer the newest, or that ends after the screen is
+ * gone, sets nothing.
  */
 export function useHcpConnections(): { connections: HcpConnection[]; loading: boolean; refresh: () => Promise<void> } {
   const services = useConnectedAgentsServices()
   const { store, keepConnected } = useHcpPorts()
-  const load = useCallback(async () => {
-    await services.reconcile().catch(() => undefined)
-    // A "Keep it connected" the VTA answered but whose record write failed is finished before the list is read.
-    await keepConnected?.settle().catch(() => undefined)
-    return store.list()
+  const [connections, setConnections] = useState<HcpConnection[]>([])
+  const [loading, setLoading] = useState(true)
+  const live = useRef(true)
+  const seq = useRef(0)
+  const refresh = useCallback(async () => {
+    const mine = ++seq.current
+    const current = () => live.current && mine === seq.current
+    // The stored list first: a read that fails is no list yet, and the reconcile's read below is tried.
+    await store
+      .list()
+      .then((stored) => {
+        if (current()) setConnections(stored)
+      })
+      .catch(() => undefined)
+    if (current()) setLoading(false)
+    const reconciled = (async () => {
+      await services.reconcile().catch(() => undefined)
+      // A "Keep it connected" the VTA answered but whose record write failed is finished before the list is read.
+      await keepConnected?.settle().catch(() => undefined)
+    })()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const waited = new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => resolve('late'), HCP_LIST_RECONCILE_WAIT_MS)
+    })
+    const redraw = async () => {
+      const next = await store.list()
+      if (current()) setConnections(next)
+    }
+    try {
+      if ((await Promise.race([reconciled.then(() => 'done' as const), waited])) === 'done') await redraw()
+      else void reconciled.then(redraw).catch(() => undefined)
+    } finally {
+      if (timer) clearTimeout(timer)
+      if (current()) setLoading(false)
+    }
   }, [services, store, keepConnected])
-  const { value, loading, refresh } = useLoaded(load, [] as HcpConnection[])
-  return { connections: value, loading, refresh }
+  useEffect(() => {
+    live.current = true
+    void refresh().catch(() => undefined)
+    return () => {
+      live.current = false
+    }
+  }, [refresh])
+  return { connections, loading, refresh }
 }
 
 /**

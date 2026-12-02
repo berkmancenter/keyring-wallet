@@ -21,6 +21,7 @@ import {
   useHcpAnswers,
   useHcpApproveFlow,
   useHcpConnections,
+  HCP_LIST_RECONCILE_WAIT_MS,
   useHcpPorts,
   type HcpPorts,
 } from '../hooks'
@@ -120,7 +121,7 @@ describe('useHcpPorts', () => {
 })
 
 describe('useHcpConnections', () => {
-  it('reconciles first, then lists the HCP connections', async () => {
+  it('reads the store, reconciles, then reads it again', async () => {
     const { store, order, wrapper } = setup()
     const list = store.list.bind(store)
     jest.spyOn(store, 'list').mockImplementation(async () => {
@@ -130,8 +131,123 @@ describe('useHcpConnections', () => {
     await store.put(connection())
     const { result } = renderHook(() => useHcpConnections(), { wrapper })
     await waitFor(() => expect(result.current.loading).toBe(false))
-    expect(order).toEqual(['reconcile', 'list'])
+    expect(order).toEqual(['list', 'reconcile', 'list'])
     expect(result.current.connections.map((c) => c.grantId)).toEqual([GRANT])
+  })
+
+  describe('stored first', () => {
+    // A reconcile the test settles by hand; `services` is the one `setup` built, so its reconcile is replaced here.
+    function held() {
+      const s = setup()
+      let release: () => void = () => undefined
+      let fail: (e: Error) => void = () => undefined
+      const services = {
+        reconcile: jest.fn(
+          () =>
+            new Promise<void>((resolve, reject) => {
+              release = resolve
+              fail = reject
+            })
+        ),
+      } as unknown as ConnectedAgentsServices
+      const wrapper = ({ children }: { children: React.ReactNode }) => (
+        <ConnectedAgentsProvider services={services}>
+          <HcpPortsProvider ports={s.ports}>{children}</HcpPortsProvider>
+        </ConnectedAgentsProvider>
+      )
+      return { ...s, services, wrapper, release: () => release(), fail: (e: Error) => fail(e) }
+    }
+    beforeEach(() => jest.useFakeTimers())
+    afterEach(() => jest.useRealTimers())
+
+    it('draws the stored rows before the reconcile settles', async () => {
+      const { store, wrapper, services } = held()
+      await store.put(connection())
+      const { result } = renderHook(() => useHcpConnections(), { wrapper })
+      await waitFor(() => expect(result.current.loading).toBe(false))
+      expect(services.reconcile).toHaveBeenCalledTimes(1)
+      expect(result.current.connections.map((c) => c.grantId)).toEqual([GRANT])
+    })
+
+    it('shows the stored rows when the reconcile never settles, and refresh stops waiting for it', async () => {
+      const { store, wrapper } = held()
+      await store.put(connection())
+      const { result } = renderHook(() => useHcpConnections(), { wrapper })
+      await waitFor(() => expect(result.current.connections).toHaveLength(1))
+      let settled = false
+      await act(async () => {
+        void result.current.refresh().then(() => (settled = true))
+        await jest.advanceTimersByTimeAsync(HCP_LIST_RECONCILE_WAIT_MS - 1)
+      })
+      expect(settled).toBe(false)
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(2)
+      })
+      expect(settled).toBe(true)
+      expect(result.current.connections).toHaveLength(1)
+      expect(result.current.loading).toBe(false)
+    })
+
+    it('keeps the stored rows when the reconcile throws', async () => {
+      const { store, wrapper, fail } = held()
+      await store.put(connection())
+      const { result } = renderHook(() => useHcpConnections(), { wrapper })
+      await waitFor(() => expect(result.current.connections).toHaveLength(1))
+      await act(async () => {
+        fail(new Error('boom'))
+      })
+      expect(result.current.connections).toHaveLength(1)
+    })
+
+    it('redraws from the store after the reconcile settles, even past the wait', async () => {
+      const { store, wrapper, release } = held()
+      await store.put(connection())
+      const { result } = renderHook(() => useHcpConnections(), { wrapper })
+      await waitFor(() => expect(result.current.connections).toHaveLength(1))
+      // The reconcile adds a connection; it is shown once the reconcile ends.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(HCP_LIST_RECONCILE_WAIT_MS + 1)
+      })
+      await store.put(connection({ id: 'did:example:other', threadId: 'thread-2' }))
+      await act(async () => {
+        release()
+      })
+      await waitFor(() => expect(result.current.connections).toHaveLength(2))
+    })
+
+    it('sets nothing after unmount', async () => {
+      const { store, wrapper, release } = held()
+      await store.put(connection())
+      const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+      const { result, unmount } = renderHook(() => useHcpConnections(), { wrapper })
+      await waitFor(() => expect(result.current.connections).toHaveLength(1))
+      unmount()
+      await store.put(connection({ id: 'did:example:other', threadId: 'thread-2' }))
+      await act(async () => {
+        release()
+        await jest.advanceTimersByTimeAsync(HCP_LIST_RECONCILE_WAIT_MS + 1)
+      })
+      expect(result.current.connections).toHaveLength(1)
+      expect(errors).not.toHaveBeenCalled()
+      errors.mockRestore()
+    })
+
+    it('a late read of an older refresh does not overwrite a newer one', async () => {
+      const { store, wrapper, release } = held()
+      await store.put(connection())
+      const { result } = renderHook(() => useHcpConnections(), { wrapper })
+      await waitFor(() => expect(result.current.connections).toHaveLength(1))
+      // The first refresh is still waiting on the reconcile when a second one starts and draws a newer store.
+      await store.put(connection({ id: 'did:example:other', threadId: 'thread-2' }))
+      await act(async () => {
+        void result.current.refresh()
+      })
+      await waitFor(() => expect(result.current.connections).toHaveLength(2))
+      await act(async () => {
+        release()
+      })
+      expect(result.current.connections).toHaveLength(2)
+    })
   })
 
   // C7, C2: the list shows the statuses "Expired" and "Revoked", so it lists those connections, each with its status.
