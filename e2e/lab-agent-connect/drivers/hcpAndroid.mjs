@@ -12,7 +12,7 @@ import { writeFileSync } from "node:fs";
 
 import { androidCaps } from "../../lib/config.js";
 import { byTestId, createSession, ensureAppium, existsTestId, screenshot, sleep, tapTestId, waitForTestId } from "../../lib/driver.js";
-import { ensureDeveloperToggle, restartApp, unlockIfLocked } from "../../lib/flows.js";
+import { restartApp, unlockIfLocked } from "../../lib/flows.js";
 import { runPath } from "../../lib/runDir.js";
 import { typeExact } from "../../lib/typeExact.js";
 import { authWindowIn, pinCommands, touchCommands } from "../lib/fingerprint.mjs";
@@ -103,13 +103,8 @@ export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinA
       await restartApp(d);
       await waitForTestId(d, "EnterPIN", 60000).catch(() => undefined);
       await unlockIfLocked(d);
+      // Agent connect and the HCP lane are on in every build (2026-12-02): no Developer switch to turn on.
       await waitForTestId(d, "Contacts", 300000);
-      await ensureDeveloperToggle(d, "ToggleEnableAgentConnect", "AI agents: connect an agent", { wantOn: true });
-      await ensureDeveloperToggle(d, "ToggleEnableHcp", "HCP lane for AI agents (developer; needs the switch above)", { wantOn: true });
-      await restartApp(d);
-      await waitForTestId(d, "EnterPIN", 30000).catch(() => undefined);
-      await unlockIfLocked(d);
-      await waitForTestId(d, "Contacts", 120000);
     },
 
     // The app asks for the name after the link (HcpConnectScreen takes the link as its route param, then HcpNameStep),

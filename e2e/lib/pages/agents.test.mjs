@@ -15,7 +15,7 @@ mock.timers.enable({ apis: ["setTimeout"] });
 
 /** A linked phone on Your agent: Alpha current, Bravo the other, as chips. */
 const home = (name = "Alpha", extra = {}) => ({
-  MyAgent: {},
+  MyAgent: {}, Settings: {},
   Contacts: {},
   AgentHome: {},
   AgentHomeName: { text: name },
@@ -27,6 +27,9 @@ const home = (name = "Alpha", extra = {}) => ({
 const session = (screen) => {
   const clock = fakeClock();
   const d = fakeDriver({ screen, clock, tick: (ms) => mock.timers.tick(ms) });
+  // My VTA (lib/flows.js openMyVta): the Settings tab shows its "My VTA" row, and the row opens the VTA's first screen.
+  d.onTap.Settings = (dd) => dd.show("MyVtaRow");
+  d.onTap.MyVtaRow = (dd) => dd.hide("MyVtaRow");
   const said = [];
   const owners = [];
   const opts = { clock, say: (s) => said.push(s) };
@@ -36,14 +39,14 @@ const session = (screen) => {
   return { d, clock, said, owners, opts, owner, done: () => (console.log = quiet) };
 };
 
-test("open: the tab, an introduction skipped where it shows, the home's name", async () => {
-  const s = session({ MyAgent: {}, AgentIntro: {}, AgentIntroSkip: {} });
+test("open: Settings → My VTA, an introduction skipped where it shows, the home's name", async () => {
+  const s = session({ MyAgent: {}, Settings: {}, AgentIntro: {}, AgentIntroSkip: {} });
   s.d.onTap.AgentIntroSkip = (d) => d.set(home());
   try {
     const record = await agents.open(s.d, {}, s.opts);
     assert.deepEqual(record.value, { name: "Alpha" });
     assert.equal(record.observed.screen, "AgentHome");
-    assert.deepEqual(s.d.taps, ["MyAgent", "AgentIntroSkip"]);
+    assert.deepEqual(s.d.taps, ["Settings", "MyVtaRow", "AgentIntroSkip"]);
     assert.deepEqual(s.said, ["an agent's introduction is up: Skip"]);
   } finally {
     s.done();
@@ -72,7 +75,7 @@ test("switchTo: already there taps nothing and says so", async () => {
   try {
     const record = await agents.switchTo(s.d, { name: "Alpha", owner: s.owner }, s.opts);
     assert.deepEqual(record.value, { home: "Alpha", retried: false });
-    assert.deepEqual(s.d.taps, ["MyAgent"]);
+    assert.deepEqual(s.d.taps, ["Settings", "MyVtaRow"]);
     assert.deepEqual(s.said, ["already on Alpha"]);
     assert.deepEqual(s.owners, []);
   } finally {
@@ -183,8 +186,8 @@ test("enterAddress: an agent this phone already has is refused with Switch to it
 test("switchToExisting: Switch to it on the refusal, the owner check, the home renamed (#350)", async () => {
   const s = session({ AgentCreateError: { text: "This phone already has that agent." }, AgentCreateSwitchToExisting: {} });
   s.d.onTap.AgentCreateSwitchToExisting = (d) => {
-    d.set({ MyAgent: {}, AgentSwitching: {}, AgentHome: {}, AgentHomeName: { text: "Alpha" } });
-    d.clock.schedule(5000, () => d.set({ MyAgent: {}, AgentHome: {}, AgentHomeName: { text: "Bravo" } }));
+    d.set({ MyAgent: {}, Settings: {}, AgentSwitching: {}, AgentHome: {}, AgentHomeName: { text: "Alpha" } });
+    d.clock.schedule(5000, () => d.set({ MyAgent: {}, Settings: {}, AgentHome: {}, AgentHomeName: { text: "Bravo" } }));
   };
   try {
     const record = await agents.switchToExisting(s.d, { name: "Bravo", owner: s.owner }, s.opts);
@@ -271,7 +274,7 @@ test("keepFirst: no card is said, not failed", async () => {
 
 test("unlinkOther: on 236's Agent settings screen, the other agent's unlink and its confirm below the fold", async () => {
   const s = session(home("Alpha", { AgentSettings: {} }));
-  s.d.onTap.AgentSettings = (d) => d.set({ MyAgent: {}, AgentSettingsScreen: {}, AgentOthers: {}, AgentSwitcherUnlink_b: {}, AgentOtherRow_b: {} });
+  s.d.onTap.AgentSettings = (d) => d.set({ MyAgent: {}, Settings: {}, AgentSettingsScreen: {}, AgentOthers: {}, AgentSwitcherUnlink_b: {}, AgentOtherRow_b: {} });
   s.d.onTap.AgentSwitcherUnlink_b = (d) => d.show("AgentUnlinkOtherCard") || d.show("AgentUnlinkOtherConfirm");
   s.d.onTap.AgentUnlinkOtherConfirm = (d) => d.hide("AgentOtherRow_b", "AgentUnlinkOtherCard", "AgentUnlinkOtherConfirm", "AgentSwitcherUnlink_b");
   s.d.onBack = (d) => d.set(home("Alpha", { AgentSwitcherRow_1: undefined }));  // Bravo unlinked: one chip left
@@ -297,12 +300,12 @@ test("unlinkLast: Unlink under the gear, its confirm, the owner check, and the p
   const s = session(home("Alpha", { AgentSettings: {} }));
   s.d.onTap.AgentSettings = (d) => d.show("AgentUnlink");
   s.d.onTap.AgentUnlink = (d) => d.show("AgentUnlinkConfirm");
-  s.d.onTap.AgentUnlinkConfirm = (d) => d.set({ MyAgent: {}, AgentHomeLink: {} });
+  s.d.onTap.AgentUnlinkConfirm = (d) => d.set({ MyAgent: {}, Settings: {}, AgentHomeLink: {} });
   try {
     const record = await agents.unlinkLast(s.d, { owner: s.owner }, s.opts);
     assert.deepEqual(record.value, { linkOffered: true });
     assert.deepEqual(s.owners, ["unlink A"]);
-    assert.deepEqual(s.d.taps.filter((t) => t !== "MyAgent"), ["AgentSettings", "AgentUnlink", "AgentUnlinkConfirm"]);
+    assert.deepEqual(s.d.taps.filter((t) => t !== "Settings" && t !== "MyVtaRow"), ["AgentSettings", "AgentUnlink", "AgentUnlinkConfirm"]);
   } finally {
     s.done();
   }

@@ -4,8 +4,7 @@
  * canvas frame, and every other state listed as not reached with its reason. lib/agentConnectWalk.mjs is the plan.
  *
  * Needs:
- * - a build of the app (every build carries the developer switch rows of #1126, ToggleEnableAgentConnect, off by
- *   default);
+ * - a build of the app (agent connect and its rooms are on in every build since 2026-12-02; no Developer switch);
  * - the lab stack up, with the phone linked to a lab VTA it administers (scripts/openvtc/local-vti-stack/up.sh):
  *   without it, the connect form ends at "not an administrator" and the walk says so at the first connect state.
  *
@@ -49,7 +48,6 @@ import {
 } from "./lib/driver.js";
 import {
   completeOnboarding,
-  ensureDeveloperToggle,
   restartApp,
   unlockIfLocked,
 } from "./lib/flows.js";
@@ -168,23 +166,8 @@ try {
     await completeOnboarding(driver, { firstName: "Walk", lastName: "Agent" });
   }
 
-  // The switch exists only in a build carrying agent connect; its row missing is the first thing the walk reports.
   if (!(await existsTestId(driver, "Settings", 15000)))
     throw new Error("no Settings in the tab bar");
-  await ensureDeveloperToggle(
-    driver,
-    "ToggleEnableAgentConnect",
-    "AI agents: connect an agent",
-    { wantOn: true },
-  );
-  // P1's own switch, under agent connect's (#1177): off and disabled while agent connect is off, so it comes second.
-  if (walkP1)
-    await ensureDeveloperToggle(
-      driver,
-      "ToggleEnableAgentRooms",
-      "Agents in rooms (P1)",
-      { wantOn: true },
-    );
 
   for (const p of plan.filter((x) => x.status === "walk")) {
     try {

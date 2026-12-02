@@ -4,6 +4,7 @@ import { memoryGenericRecords } from '../../../../__tests__/modules/vrc/fixtures
 import { type AgentDevice, devicesOfTheOwner } from '../../trust-tasks/module/vtaDevices'
 import { setAgentConnectEnabled } from '../agentConnectFlag'
 import { setHcpEnabled } from '../hcp/hcpFlag'
+import { checkHcpServed, HCP_LANE_TASKS, resetHcpServedForTests } from '../hcp/hcpServed'
 import { listedAiAgents, rowOffersItsEnd } from '../listedAgents'
 import { rowActions } from '../screens/AgentListView'
 import { statusOf } from '../status'
@@ -197,9 +198,24 @@ describe('the AI agents this phone lists, as My devices needs them', () => {
     })
   })
 
-  // With the HCP switch on, the AI agents screen draws the HCP list in place of these records (AiAgentsScreen.tsx):
-  // a record's row is on no screen, so no record may hide a device.
-  describe('with the HCP switch on as well', () => {
+  // With the HCP switch on and a VTA that serves the lane, the AI agents screen draws the HCP list in place of these
+  // records (AiAgentsScreen.tsx): a record's row is on no screen, so no record may hide a device.
+  describe('with the HCP switch on as well, and a VTA that serves the lane', () => {
+    beforeEach(async () => {
+      await checkHcpServed('did:webvh:abc:vta.example', async () => HCP_LANE_TASKS)
+    })
+    afterEach(() => resetHcpServedForTests())
+
+    it('CONTROL: on a VTA without the lane the base list is drawn, and its records hide their devices', async () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      const a = agent()
+      await new AgentConnectionStore(a).put(agentRecord({ deviceId: 'dev-1' }))
+      resetHcpServedForTests()
+      await checkHcpServed('did:webvh:abc:vta.example', async () => [])
+      expect((await listedAiAgents(a, NOW)).deviceIds.has('dev-1')).toBe(true)
+    })
+
     const STORED: Array<[string, Partial<AgentConnection>]> = [
       ['Connected', { state: 'active', grantType: 'persistent' }],
       ['Connected until', { state: 'active' }],

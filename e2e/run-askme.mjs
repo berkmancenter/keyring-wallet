@@ -15,7 +15,7 @@ import "./lib/cli-guard.js";
 import { execFileSync } from "node:child_process";
 import { dumpSource, ensureAppium, existsTestId, screenshot as rawScreenshot, scrollToTestId, sleep, stopAppium, tapTestId } from "./lib/driver.js";
 import { makeDriver, textOf, unlockToHome } from "./lib/keyringRoles.js";
-import { handleBiometricConfirmIfPresent, unlockIfLocked } from "./lib/flows.js";
+import { handleBiometricConfirmIfPresent, unlockIfLocked, openMyVta } from "./lib/flows.js";
 import { APP_ID } from "./lib/config.js";
 import { createRows } from "./lib/rows.js";
 
@@ -109,7 +109,7 @@ try {
   await d.activateApp(APP_ID);
   await unlockToHome(d);
   log(`runner rules before: ${JSON.stringify(rules())}`);
-  await tapTestId(d, "MyAgent", 15000);
+  await openMyVta(d, 15000);
   await sleep(1500);
   await openManage(d);
   await scrollToTestId(d, "AgentAskMeRow", 6).catch(() => undefined);
@@ -182,7 +182,7 @@ try {
   log(`4: keyring-wake notification ${posted ? "posted" : "NOT posted in 60 s"} (the app is in the foreground)`);
   await d.back().catch(() => undefined);
   await sleep(1500);
-  await tapTestId(d, "MyAgent", 10000).catch(() => undefined);
+  await openMyVta(d, 10000).catch(() => undefined);
   await scrollToTestId(d, "AgentRequestsRow", 6).catch(() => undefined);
   await tapTestId(d, "AgentRequestsRow", 10000).catch(() => log("no AgentRequestsRow"));
   let card = false;

@@ -10,7 +10,7 @@ import { HCP_DRIVER_METHODS } from "../lib/hcpScript.mjs";
 
 /** What each method does on iOS, for the refusal and the README. */
 export const IOS_TODO = Object.freeze({
-  prepare: "createSession('ios', iosCaps()) with noReset, unlock with the PIN, turn on ToggleEnableAgentConnect and ToggleEnableHcp (ensureDeveloperToggle), restart the app",
+  prepare: "createSession('ios', iosCaps()) with noReset, restart the app, unlock with the PIN (agent connect and HCP are on in every build)",
   startConnect: "tap MyAgent, HcpAgentListConnect; type the name into HcpConnectNameField; HcpConnectNameContinue; wait for ConnectScan",
   pasteLink: "ConnectScanPaste, type the link into ConnectScanLink, ConnectScanLinkContinue",
   typeNumber: "wait for ConnectNumberField; type the number; ConnectNumberContinue; return { asked }",

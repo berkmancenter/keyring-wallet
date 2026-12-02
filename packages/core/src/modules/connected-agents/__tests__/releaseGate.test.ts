@@ -193,6 +193,58 @@ export const ROOM_OPEN_EXCEPTION = {
 const NATIVE_LOCALES = ['fr', 'pt-br'] as const
 
 /**
+ * Alberto's exception to D16, 2026-12-02: "English-only exception: agents in rooms go on with the rest". Agents in
+ * rooms are on for everyone (they left Developer options) while `others-reply.json` is still PROPOSED for these two
+ * locales. Scoped to exactly these, and to the state they are in: a locale is set aside only while its source entry is
+ * the literal string "PROPOSED". A missing or unreadable source, any other value, and any other locale still fail.
+ */
+export const D16_EXCEPTION = {
+  locales: ['fr', 'pt-br'] as readonly string[],
+  by: 'Alberto',
+  date: '2026-12-02',
+  reason: 'English-only exception: agents in rooms go on with the rest',
+}
+
+/** The app's start-up switches: agent connect, the HCP lane and the rooms tier (Alberto, 2026-12-02). */
+const STARTUP_SETTERS = ['setAgentConnectEnabled', 'setHcpEnabled', 'setAgentRoomsEnabled'] as const
+
+/** Each call of `name` in the file's code, as the text of its first argument (TypeScript's parser: never a comment). */
+export function callArguments(path: string, text: string, name: string): string[] {
+  const kind = /\.[jt]sx$/.test(path) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, kind)
+  const found: string[] = []
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression
+      const called = ts.isIdentifier(callee)
+        ? callee.text
+        : ts.isPropertyAccessExpression(callee)
+          ? callee.name.text
+          : ''
+      if (called === name) found.push(node.arguments[0]?.getText(source) ?? '')
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  return found
+}
+
+/**
+ * What keeps agent connect, the HCP lane and the rooms tier on for everyone (Alberto, 2026-12-02): the app's start-up
+ * (`app/container-imp.ts`) calls each setter, and only ever with the literal `true`. A saved value, a condition or a
+ * missing call each names its setter.
+ */
+export function startUpApply(path: string, text: string): string[] {
+  const problems: string[] = []
+  for (const setter of STARTUP_SETTERS) {
+    const args = callArguments(path, text, setter)
+    if (args.length === 0) problems.push(`${setter} is not called at start-up`)
+    else if (args.some((a) => a !== 'true')) problems.push(`${setter} is called with something other than true`)
+  }
+  return problems
+}
+
+/**
  * Whether the file calls `name` (a call expression, read with TypeScript's parser): a declaration, a method or type
  * signature, a comment and a string never count, and a call split across lines does.
  */
@@ -216,6 +268,17 @@ export function callsNamed(path: string, text: string, name: string): boolean {
   }
   visit(source)
   return found
+}
+
+/** A locale's entry in `others-reply.json`'s `source`, or undefined: no file, not JSON, or no such entry. */
+export function sourceEntry(othersReply: string | undefined, locale: string): unknown {
+  try {
+    const parsed = othersReply === undefined ? undefined : (JSON.parse(othersReply) as { source?: unknown })
+    const source = parsed?.source
+    return source && typeof source === 'object' ? (source as Record<string, unknown>)[locale] : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** The locales of `others-reply.json` still not read by a native reader: anything but `{ "reviewed": "<ISO date>" }`. */
@@ -255,7 +318,7 @@ export function proposedLocales(othersReply: string | undefined): string[] {
 export function roomGate(
   files: SourceFile[],
   native: { othersReply?: string },
-  options: { assumeReachable?: boolean } = {}
+  options: { assumeReachable?: boolean; d16Exception?: readonly string[] } = {}
 ): { roomsReachable: boolean; missing: string[] } {
   const raw = files.filter((f) => !isTest(f.path))
   const live = raw.map((f) => ({ path: f.path, text: blanked(f.path, f.text, false) }))
@@ -291,8 +354,17 @@ export function roomGate(
     if (ROOM_OPEN_NAMED.test(text)) missing.push(`room condition 3: ${f.path} names room-open (never an agent's)`)
   }
   // 4. The native read (D16), while the rooms switch could be on by default. Strict: a flag file not found counts as on.
-  const roomsOnByDefault = !flagFile || !/let agentRoomsEnabled = false\b/.test(flagFile.text)
-  const proposed = proposedLocales(native.othersReply)
+  // On for everyone counts too: the app's start-up turning it on with the literal true (Alberto, 2026-12-02). Alberto's
+  // exception to D16 of that day (`D16_EXCEPTION`) sets aside exactly fr and pt-br.
+  const startUpOn = raw.some(
+    (f) => f.path.endsWith('container-imp.ts') && callArguments(f.path, f.text, 'setAgentRoomsEnabled').includes('true')
+  )
+  const roomsOnByDefault = !flagFile || !/let agentRoomsEnabled = false\b/.test(flagFile.text) || startUpOn
+  // Set aside only a locale the exception names whose entry is literally "PROPOSED".
+  const excepted = (options.d16Exception ?? D16_EXCEPTION.locales).filter(
+    (l) => sourceEntry(native.othersReply, l) === 'PROPOSED'
+  )
+  const proposed = proposedLocales(native.othersReply).filter((l) => !excepted.includes(l))
   if (proposed.length > 0 && roomsOnByDefault)
     missing.push(`room condition 4: others-reply.json still PROPOSED for ${proposed.join(', ')}`)
   return { roomsReachable, missing }
@@ -610,12 +682,41 @@ export function everyBuildGate(files: SourceFile[]): string[] {
   return problems
 }
 
-describe('agent connect and its rooms tier are in every build, off by default (Alberto, 2026-11-30)', () => {
+// Alberto, 2026-11-30: in every build, no build value. Alberto, 2026-12-02: no longer Developer switches, on for
+// everyone. The package's switches still start false (its own tests rely on it); the app's start-up turns them on.
+describe('agent connect and its rooms tier are in every build, with no build value (Alberto, 2026-11-30)', () => {
   it('the tree holds it: no build value, both switches start false, both setters bare', () => {
     const files = [...sources(CORE_SRC), ...sources(APP_SRC)]
     expect(files.some((f) => f.path.endsWith(FLAG_FILE))).toBe(true)
     expect(files.some((f) => f.path.endsWith(ROOMS_FLAG_FILE))).toBe(true)
     expect(everyBuildGate(files)).toEqual([])
+  })
+})
+
+describe("agent connect, the HCP lane and agents in rooms are on for everyone: the app's start-up (Alberto, 2026-12-02)", () => {
+  const container = (text: string) => startUpApply('container-imp.ts', text)
+  const ALL_ON = ['setAgentConnectEnabled(true)', 'setHcpEnabled(true)', 'setAgentRoomsEnabled(true)'].join('\n')
+
+  it('app/container-imp.ts calls each setter, with the literal true only', () => {
+    expect(existsSync(APP_CONTAINER)).toBe(true)
+    expect(startUpApply(APP_CONTAINER, readFileSync(APP_CONTAINER, 'utf8'))).toEqual([])
+  })
+
+  it('CONTROL: a saved value, a missing call, or a call only in a comment fails, naming its setter', () => {
+    expect(container(ALL_ON)).toEqual([])
+    expect(container(ALL_ON.replace('setHcpEnabled(true)', 'setHcpEnabled(state.developer.enableHcp)'))).toEqual([
+      'setHcpEnabled is called with something other than true',
+    ])
+    expect(container(ALL_ON.replace('setAgentRoomsEnabled(true)', ''))).toEqual([
+      'setAgentRoomsEnabled is not called at start-up',
+    ])
+    expect(container(ALL_ON.replace('setAgentConnectEnabled(true)', '// setAgentConnectEnabled(true)'))).toEqual([
+      'setAgentConnectEnabled is not called at start-up',
+    ])
+    // A second call with another value is caught too: the start-up may not turn one off again.
+    expect(container(`${ALL_ON}\nsetAgentRoomsEnabled(false)`)).toEqual([
+      'setAgentRoomsEnabled is called with something other than true',
+    ])
   })
 })
 
@@ -955,38 +1056,99 @@ describe("the release gate's room conditions (backlog 3, fb-P1h)", () => {
     })
   })
 
-  describe('condition 4: the native read (D16), while the rooms switch could be on by default', () => {
+  describe('condition 4: the native read (D16), while the rooms switch could be on by default or for everyone', () => {
     const withSource = (source: unknown) => JSON.stringify(source === undefined ? {} : { source })
     const flagOn: SourceFile = { ...flagOff, text: flagOff.text.replace('= false', '= true') }
     const proposed = withSource({ fr: 'PROPOSED', 'pt-br': 'PROPOSED' })
     // On by default the switch is reachable, so conditions 1 and 2 apply too: the wired add file holds them.
 
-    it('the tree passes with both locales PROPOSED, because the rooms switch starts false', () => {
+    // The mechanism, with no exception: today's two native locales are both under Alberto's exception (below).
+    const NO_EXCEPTION = { d16Exception: [] as string[] }
+
+    it("the tree: agents in rooms are on for everyone (the app's start-up), and passes by Alberto's exception to D16", () => {
       expect(proposedLocales(nativeOfTree().othersReply)).toEqual(['fr', 'pt-br'])
       expect(roomGate(treeFiles(), nativeOfTree()).missing).toEqual([])
-      expect(roomGate([flagOff, types], { othersReply: proposed }).missing).toEqual([])
+      // CONTROL: the same tree without the exception fails, naming both: it is the exception that lets it pass.
+      expect(roomGate(treeFiles(), nativeOfTree(), NO_EXCEPTION).missing).toEqual([
+        'room condition 4: others-reply.json still PROPOSED for fr, pt-br',
+      ])
+      // Off by default and not turned on at start-up, nothing is asked.
+      expect(roomGate([flagOff, types], { othersReply: proposed }, NO_EXCEPTION).missing).toEqual([])
+    })
+
+    it("Alberto's exception is exactly fr and pt-br, of 2026-12-02, and sets aside only the locales it names", () => {
+      expect(D16_EXCEPTION).toEqual({
+        locales: ['fr', 'pt-br'],
+        by: 'Alberto',
+        date: '2026-12-02',
+        reason: 'English-only exception: agents in rooms go on with the rest',
+      })
+      // Scoped: an exception naming fr alone still fails on pt-br.
+      expect(roomGate([flagOn, types, add, vdc], { othersReply: proposed }, { d16Exception: ['fr'] }).missing).toEqual([
+        'room condition 4: others-reply.json still PROPOSED for pt-br',
+      ])
+      expect(roomGate([flagOn, types, add, vdc], { othersReply: proposed }).missing).toEqual([])
+    })
+
+    it('the exception sets aside only an entry that is literally "PROPOSED": under the default options', () => {
+      const on = [flagOn, types, add, vdc]
+      // A missing source, an unreadable file, and no file at all: nothing is set aside, so both still fail.
+      for (const othersReply of [withSource(undefined), '{ not json', undefined])
+        expect(roomGate(on, { othersReply }).missing).toEqual([
+          'room condition 4: others-reply.json still PROPOSED for fr, pt-br',
+        ])
+      // Another value that is not a review ("soon", a lower-case "proposed", an object) is not the exception's state.
+      for (const fr of ['soon', 'proposed', { reviewed: 'soon' }])
+        expect(roomGate(on, { othersReply: withSource({ fr, 'pt-br': 'PROPOSED' }) }).missing).toEqual([
+          'room condition 4: others-reply.json still PROPOSED for fr',
+        ])
+      // CONTROL: both literally "PROPOSED", as in the tree today, are set aside; one reviewed and one PROPOSED pass too.
+      expect(roomGate(on, { othersReply: proposed }).missing).toEqual([])
+      const one = withSource({ fr: { reviewed: '2026-12-01' }, 'pt-br': 'PROPOSED' })
+      expect(roomGate(on, { othersReply: one }).missing).toEqual([])
+    })
+
+    it('a locale the exception does not name is not set aside, even when literally "PROPOSED"', () => {
+      // Read through the exception's own scope: naming only pt-br leaves a PROPOSED fr failing.
+      expect(
+        roomGate([flagOn, types, add, vdc], { othersReply: proposed }, { d16Exception: ['pt-br'] }).missing
+      ).toEqual(['room condition 4: others-reply.json still PROPOSED for fr'])
+    })
+
+    it("the app's start-up turning rooms on with the literal true counts as on; a saved value or none does not", () => {
+      const container = (text: string): SourceFile => ({ path: join('/r', 'app', 'container-imp.ts'), text })
+      const on = container('setAgentRoomsEnabled(true)')
+      expect(roomGate([flagOff, types, add, vdc, on], { othersReply: proposed }, NO_EXCEPTION).missing).toEqual([
+        'room condition 4: others-reply.json still PROPOSED for fr, pt-br',
+      ])
+      const saved = container('setAgentRoomsEnabled(state.developer.enableAgentRooms)')
+      expect(roomGate([flagOff, types, add, vdc, saved], { othersReply: proposed }, NO_EXCEPTION).missing).toEqual([])
+      const commented = container('// setAgentRoomsEnabled(true)')
+      expect(roomGate([flagOff, types, add, vdc, commented], { othersReply: proposed }, NO_EXCEPTION).missing).toEqual(
+        []
+      )
     })
 
     it('with the rooms switch on by default, PROPOSED fails and names each locale still PROPOSED', () => {
-      expect(roomGate([flagOn, types, add, vdc], { othersReply: proposed }).missing).toEqual([
+      expect(roomGate([flagOn, types, add, vdc], { othersReply: proposed }, NO_EXCEPTION).missing).toEqual([
         'room condition 4: others-reply.json still PROPOSED for fr, pt-br',
       ])
       const fr = withSource({ fr: 'PROPOSED', 'pt-br': { reviewed: '2026-12-01' } })
-      expect(roomGate([flagOn, types, add, vdc], { othersReply: fr }).missing).toEqual([
+      expect(roomGate([flagOn, types, add, vdc], { othersReply: fr }, NO_EXCEPTION).missing).toEqual([
         'room condition 4: others-reply.json still PROPOSED for fr',
       ])
     })
 
     it('controls: both reviewed with a date passes on by default; "soon" fails; a missing source fails', () => {
       const ok = withSource({ fr: { reviewed: '2026-12-01' }, 'pt-br': { reviewed: '2026-12-01' } })
-      expect(roomGate([flagOn, types, add, vdc], { othersReply: ok }).missing).toEqual([])
+      expect(roomGate([flagOn, types, add, vdc], { othersReply: ok }, NO_EXCEPTION).missing).toEqual([])
       const soon = withSource({ fr: { reviewed: 'soon' }, 'pt-br': { reviewed: '2026-12-01' } })
-      expect(roomGate([flagOn, types, add, vdc], { othersReply: soon }).missing).toEqual([
+      expect(roomGate([flagOn, types, add, vdc], { othersReply: soon }, NO_EXCEPTION).missing).toEqual([
         'room condition 4: others-reply.json still PROPOSED for fr',
       ])
-      expect(roomGate([flagOn, types, add, vdc], { othersReply: withSource(undefined) }).missing).toEqual([
-        'room condition 4: others-reply.json still PROPOSED for fr, pt-br',
-      ])
+      expect(roomGate([flagOn, types, add, vdc], { othersReply: withSource(undefined) }, NO_EXCEPTION).missing).toEqual(
+        ['room condition 4: others-reply.json still PROPOSED for fr, pt-br']
+      )
     })
 
     it('a default that is not the literal false counts as on: a computed one, a false only in a comment, no flag file', () => {
@@ -996,10 +1158,10 @@ describe("the release gate's room conditions (backlog 3, fb-P1h)", () => {
         text: `// let agentRoomsEnabled = false\n${flagOff.text.replace('= false', '= x')}`,
       }
       for (const flag of [computed, commented])
-        expect(roomGate([flag, types, add, vdc], { othersReply: proposed }).missing).toEqual([
+        expect(roomGate([flag, types, add, vdc], { othersReply: proposed }, NO_EXCEPTION).missing).toEqual([
           'room condition 4: others-reply.json still PROPOSED for fr, pt-br',
         ])
-      expect(roomGate([types], { othersReply: proposed }).missing).toEqual([
+      expect(roomGate([types], { othersReply: proposed }, NO_EXCEPTION).missing).toEqual([
         'room condition 4: others-reply.json still PROPOSED for fr, pt-br',
       ])
     })

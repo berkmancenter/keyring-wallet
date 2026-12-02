@@ -434,6 +434,8 @@ const Settings: React.FC<SettingsProps> = ({ navigation }) => {
       .find((item) => item.header.title === t('Settings.AppSettings'))
       ?.data.unshift({
         title: t('ConnectedAgents.MyVta'),
+        // The helper line (Alberto, 2026-12-02, with agent features leaving Developer options): what My VTA is for.
+        subtitle: t('Settings.MyVtaHelper'),
         accessibilityLabel: t('ConnectedAgents.MyVta'),
         testID: testIdWithKey('MyVtaRow'),
         onPress: () => navigation.navigate(Screens.MyVta),

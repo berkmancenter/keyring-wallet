@@ -39,7 +39,7 @@ import {
   waitForTestId,
 } from "./driver.js";
 import { androidCaps, iosCaps, TEST_ID_PREFIX } from "./config.js";
-import { CONFIRM_APPEARS_WITHIN_MS, handleBiometricConfirmIfPresent, keepUnlockedForRun, leaveCommunityInApp, openMyAgentPanel, pasteLinkFromHome, unlockIfLocked } from "./flows.js";
+import { CONFIRM_APPEARS_WITHIN_MS, handleBiometricConfirmIfPresent, keepUnlockedForRun, leaveCommunityInApp, openMyAgentPanel, openMyVta, pasteLinkFromHome, unlockIfLocked } from "./flows.js";
 import { cardPrimaryIds, VETTING_DOOR_WORDS } from "./testIdKeys.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -488,7 +488,7 @@ export async function tapCardVettingDoor(d) {
 
 /** From anywhere after unlock, into Vetting. */
 async function openVetting(d, community) {
-  await (await waitForTestId(d, "MyAgent", 30000)).click();
+  await openMyVta(d, 30000);
   const homeBy = Date.now() + 60000;
   while (Date.now() < homeBy) {
     // 236 (#316): the desk's door is AgentOpenDesk, or AgentOpenDesk_<community> for a vetter of several.
@@ -1116,7 +1116,7 @@ export const community = {
    */
   leave(d, { keep = "purge" } = {}, opts = {}) {
     return runStep(d, "member", "leave", opts, async () => {
-      await (await waitForTestId(d, "MyAgent", 30000)).click();
+      await openMyVta(d, 30000);
       // A linked phone's My Agent hands over to the agent home by itself (bifold #484, and on focus since 09-29);
       // "Open your agent" is gone (bifold #485).
       await waitForTestId(d, "AgentHome", 30000).catch(() => undefined);

@@ -29,7 +29,7 @@ import { expiresWith, phoneOwnEntry } from "./lib/aclCleanup.js";
 import { generateKeyPairSync } from "node:crypto";
 import { dumpSource, ensureAppium, existsTestId, screenshot as rawScreenshot, scrollToTestId, sleep, stopAppium, tapTestId, waitForTestId } from "./lib/driver.js";
 import { makeDriver, textOf, unlockToHome } from "./lib/keyringRoles.js";
-import { pasteLinkFromHome } from "./lib/flows.js";
+import { pasteLinkFromHome, openMyVta } from "./lib/flows.js";
 import { communityCardKey } from "./lib/testIdKeys.js";
 import { createRows } from "./lib/rows.js";
 
@@ -106,7 +106,7 @@ function freshDidKey() {
 }
 
 async function myAgent(d) {
-  await tapTestId(d, "MyAgent", 15000);
+  await openMyVta(d, 15000);
   await sleep(1500);
 }
 

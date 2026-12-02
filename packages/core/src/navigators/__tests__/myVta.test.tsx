@@ -212,6 +212,9 @@ describe('"My VTA" under Settings', () => {
     // Its home screens' header is "My VTA".
     expect(titles[VTA.indexOf(Screens.VtaAgent)]).toBe('My VTA')
     expect(titles[VTA.indexOf(Screens.MyAgent)]).toBe('My VTA')
+    // The link and claim screens keep their own titles (#1418): the moved stack puts "My VTA" over neither.
+    expect(titles[VTA.indexOf(Screens.VtaLink)]).toBe('Link your VTA')
+    expect(titles[VTA.indexOf(Screens.VtaClaim)]).toBe('Set up your VTA')
   })
 
   it('control: the same rule over the tab of today finds the title the move changes', () => {
@@ -268,7 +271,12 @@ describe('the Settings row', () => {
     const tree = await settings()
     const rows = appSettings(tree)
     expect(rows[0]).toEqual(
-      expect.objectContaining({ testID: testIdWithKey('MyVtaRow'), title: 'ConnectedAgents.MyVta' })
+      expect.objectContaining({
+        testID: testIdWithKey('MyVtaRow'),
+        title: 'ConnectedAgents.MyVta',
+        // What My VTA is for, under its title (Alberto, 2026-12-02; #1418's string).
+        subtitle: 'Settings.MyVtaHelper',
+      })
     )
     const navigate = mockedNavigation().navigate as jest.Mock
     navigate.mockClear()

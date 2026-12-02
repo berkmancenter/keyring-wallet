@@ -32,7 +32,7 @@ import { execFileSync } from "node:child_process";
 
 import { dumpSource, ensureAppium, existsTestId, screenshot, scrollToTestId, sleep, stopAppium, tapTestId, waitForTestId } from "./lib/driver.js";
 import { makeDriver, textOf, unlockToHome } from "./lib/keyringRoles.js";
-import { unlockIfLocked } from "./lib/flows.js";
+import { unlockIfLocked, openMyVta } from "./lib/flows.js";
 import { deviceKey } from "./lib/testIdKeys.js";
 import { printFailure, printSuccess } from "./lib/banner.js";
 
@@ -160,7 +160,7 @@ async function stayUnlocked(d) {
 async function openDevices(d) {
   await unlockToHome(d);
   if (!(await existsTestId(d, "AgentDeviceList", 1500))) {
-    await tapTestId(d, "MyAgent", 15000).catch(() => undefined);
+    await openMyVta(d, 15000).catch(() => undefined);
     if (!(await existsTestId(d, "AgentDevices", 5000))) await scrollToTestId(d, "AgentDevices", 4);
     await tapTestId(d, "AgentDevices", 15000);
   }
@@ -197,7 +197,7 @@ try {
     // A removed phone: its next call to the agent is refused, and My Agent
     // says it is no longer linked, with Erase and Link again of equal weight.
     await unlockToHome(driver);
-    await tapTestId(driver, "MyAgent", 15000).catch(() => undefined);
+    await openMyVta(driver, 15000).catch(() => undefined);
     let landedOnLink = false;
     for (const until = Date.now() + 120000; !(await existsTestId(driver, "VtaLinkErase", 2000)); ) {
       // 226: My Agent shows the plain "Link your agent" landing, and the
@@ -210,7 +210,7 @@ try {
       if (await existsTestId(driver, "AgentDevices", 500)) {
         await tapTestId(driver, "AgentDevices", 5000).catch(() => undefined);
         await sleep(3000);
-        await tapTestId(driver, "MyAgent", 5000).catch(() => undefined);
+        await openMyVta(driver, 5000).catch(() => undefined);
       }
       if (Date.now() > until) throw new Error("the removed phone never showed its no-longer-linked screen within 120 s");
     }

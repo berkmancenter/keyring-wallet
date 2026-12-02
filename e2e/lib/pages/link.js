@@ -52,7 +52,7 @@ import {
   tapTestId,
   waitForTestId,
 } from "../driver.js";
-import { dismissTourIfPresent, passNewPhoneOfferIfShown, pasteLinkOnScanScreen } from "../flows.js";
+import { dismissTourIfPresent, openMyVta, passNewPhoneOfferIfShown, pasteLinkOnScanScreen } from "../flows.js";
 
 export class StepError extends Error {
   constructor(message, record) {
@@ -74,6 +74,7 @@ export const defaultIo = {
   sleep,
   deviceTag,
   dismissTourIfPresent,
+  openMyVta,
   passNewPhoneOfferIfShown,
   pasteLinkOnScanScreen,
   autoUnlockIfLocked,
@@ -341,12 +342,12 @@ export function createLinkPage(d, { io = defaultIo, log } = {}) {
 
     // ------------------------------------------------------------ the way in
 
-    /** My Agent → the scanner: "Link again" (VtaLinkScanAgain) when the agent no longer accepts this phone, else "Scan your agent's code". */
+    /** My VTA (Settings → MyVtaRow) → the scanner: "Link again" (VtaLinkScanAgain) when the agent no longer accepts this phone, else "Scan your agent's code". */
     open: () =>
       step("open", async () => {
         // A first-run tour overlays the tabs and swallows the first tap.
         await io.dismissTourIfPresent(d);
-        await (await io.waitForTestId(d, "MyAgent", 30000)).click();
+        await io.openMyVta(d, 30000);
         await io.sleep(1500);
         const entry = (await io.existsTestId(d, "VtaLinkScanAgain", 2000)) ? "VtaLinkScanAgain" : "LinkYourAgentButton";
         await io.tapTestId(d, entry, 30000);
@@ -554,10 +555,10 @@ export function createLinkPage(d, { io = defaultIo, log } = {}) {
         if (onCentre) await onCentre(centre);
         for (let i = 0; i < 3; i++) {
           // After an unlock (a test build's 30 s auto-lock, driver.js autoUnlockIfLocked) a 261 app comes back on its
-          // home tabs, not on the introduction (1017-0154: Contacts after the unlock): go back to My Agent, where the
+          // home tabs, not on the introduction (1017-0154: Contacts after the unlock): go back to My VTA, where the
           // introduction shows again or, if the app counts it seen, the agent's home.
           if (!(await io.existsTestId(d, "AgentIntroNext", 3000))) {
-            if (await io.existsTestId(d, "MyAgent", 2000)) await io.tapTestId(d, "MyAgent", 10000);
+            if (await io.existsTestId(d, "MyAgent", 2000)) await io.openMyVta(d, 10000);
             if ((await awaitStep(["AgentIntro", "AgentHome"], 30000)) === "AgentHome") break;
           }
           await io.tapTestId(d, "AgentIntroNext", 15000);

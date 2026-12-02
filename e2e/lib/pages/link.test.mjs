@@ -90,6 +90,10 @@ function fakePhone({ platform = "android" } = {}) {
     sleep: async (ms) => tick(ms),
     deviceTag: () => `${platform}:fake`,
     dismissTourIfPresent: async () => calls.push("dismissTour"),
+    openMyVta: async (_d, timeout = 30000) => {
+      calls.push(`openMyVta ${timeout}`);
+      await onTap.openMyVta?.();
+    },
     passNewPhoneOfferIfShown: async () => {
       calls.push("passOffer");
       return false;
@@ -308,6 +312,19 @@ test("introduction: the offer, three pages, the home; the centre measure is hand
   assert.deepEqual(p.shots, ["link-06-intro"]);
 });
 
+test("introduction: back on the tabs after an unlock, My VTA (not the My Agent tab) shows the home again", async () => {
+  const p = fakePhone();
+  p.show("AgentIntro", "MyAgent", "Settings");
+  p.onTap.openMyVta = () => {
+    p.hide("AgentIntro");
+    p.show("AgentHome");
+  };
+  const r = await page(p).introduction({ offer: false });
+  assert.equal(r.observed.stepId, "AgentHome");
+  assert.ok(p.calls.includes("openMyVta 10000"));
+  assert.ok(!p.calls.includes("tap MyAgent") && !p.calls.includes("click MyAgent"));
+});
+
 test("introduction: pages that never reach the home are the failure, by the screen that stayed", async () => {
   const p = fakePhone();
   p.show("AgentIntro", "AgentIntroNext");
@@ -317,11 +334,12 @@ test("introduction: pages that never reach the home are the failure, by the scre
 
 test("open: Link again (the agent no longer accepts this phone) is taken before Scan your agent's code", async () => {
   const p = fakePhone();
-  p.show("MyAgent", "VtaLinkScanAgain", "LinkYourAgentButton");
+  p.show("MyAgent", "Settings", "VtaLinkScanAgain", "LinkYourAgentButton");
   p.onTap.VtaLinkScanAgain = () => p.show("PasteUrlButton");
   const r = await page(p).open();
   assert.deepEqual(r.value, { entry: "VtaLinkScanAgain" });
-  assert.deepEqual(p.calls.slice(0, 3), ["dismissTour", "click MyAgent", "exists VtaLinkScanAgain"]);
+  assert.deepEqual(p.calls.slice(0, 3), ["dismissTour", "openMyVta 30000", "exists VtaLinkScanAgain"]);
+  assert.ok(!p.calls.includes("click MyAgent"), "the My Agent tab opens AI agents now: My VTA is under Settings");
   assert.ok(!p.calls.includes("tap LinkYourAgentButton"));
 });
 
