@@ -845,6 +845,7 @@
   },
   "Settings": {
     "Version": "Versão",
+    "Update": "Atualização",
     "VersionString": "0.0.0-0",
     "AppSettings": "Configurações do Aplicativo",
     "AboutApp": "Sobre o App",
