@@ -1,6 +1,8 @@
-import React, { useState } from 'react'
+import { HeaderHeightContext } from '@react-navigation/elements'
+import React, { useContext, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { StyleSheet, TextInput, TouchableOpacity, View } from 'react-native'
+import { ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native'
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
@@ -9,6 +11,7 @@ import SVGOverlay, { MaskType } from '../../../components/misc/SVGOverlay'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
 import { testIdWithKey } from '../../../utils/testable'
+import { useMeasuredKeyboardOffset } from '../../trust-tasks/screens/keyboardOffset'
 import PairCommandRow from '../components/PairCommandRow'
 import { AGENT_COLORS } from '../components/agentStyle'
 
@@ -33,6 +36,9 @@ const styles = StyleSheet.create({
   pasteTitle: { flex: 1, justifyContent: 'center', paddingHorizontal: 16 },
   pasteTitleText: { fontFamily: 'SourceSans3-Bold', fontSize: 21, color: '#FFFFFF', textAlign: 'center' },
   paste: { padding: 16, gap: 12, backgroundColor: '#F4F4F5' },
+  // The paste panel scrolls when the keyboard leaves it less room than it needs (a long command, a small phone); it
+  // takes only its own height otherwise, so the title above keeps the rest.
+  pasteScroll: { flexGrow: 0, flexShrink: 1, backgroundColor: '#F4F4F5' },
   label: { fontFamily: 'SourceSans3-Bold', fontSize: 17, color: AGENT_COLORS.text },
   input: {
     borderWidth: 1.5,
@@ -71,18 +77,37 @@ const ConnectScanView: React.FC<ConnectScanViewProps> = ({ camera, onLink, pairC
   const { t } = useTranslation()
   const { ColorPalette } = useTheme()
   const [pasting, setPasting] = useState(false)
+  // The keyboard avoider's offset is where it starts on screen, measured (#1408): in the My Agent tab the stack's header
+  // height leaves out the status bar and the tab's safe area and banners above it, and in the HCP sheet the context
+  // holds the AI agents screen's header, not this sheet's top. The header's height is only the value until measured.
+  const keyboard = useMeasuredKeyboardOffset(useContext(HeaderHeightContext) ?? 0)
   const [link, setLink] = useState('')
   const pasted = link.trim()
 
   if (pasting)
     return (
-      <View style={styles.screen} testID={testIdWithKey('ConnectScan')}>
+      // The field takes focus at once, so the keyboard is up from the start: the panel moves above it, and the title
+      // above gives up its room first. keyboard-controller's avoider, with padding on both platforms: the app draws
+      // under the system bars (KeyboardProvider), so on Android the window no longer resizes for the keyboard.
+      <KeyboardAvoidingView
+        ref={keyboard.ref}
+        onLayout={keyboard.onLayout}
+        style={styles.screen}
+        behavior="padding"
+        keyboardVerticalOffset={keyboard.offset}
+        testID={testIdWithKey('ConnectScan')}
+      >
         <View style={styles.pasteTitle}>
           <ThemedText style={styles.pasteTitleText} accessibilityRole="header">
             {t('ConnectedAgents.ScanTitle')}
           </ThemedText>
         </View>
-        <View style={styles.paste}>
+        <ScrollView
+          style={styles.pasteScroll}
+          contentContainerStyle={styles.paste}
+          keyboardShouldPersistTaps="handled"
+          testID={testIdWithKey('ConnectScanPastePanel')}
+        >
           {/* Share for the command that prints the link: a stopgap until D63. TODO(D63): remove. */}
           <PairCommandRow command={pairCommand} />
           <ThemedText style={styles.label}>{t('ConnectedAgents.PasteLinkInstead')}</ThemedText>
@@ -104,8 +129,8 @@ const ConnectScanView: React.FC<ConnectScanViewProps> = ({ camera, onLink, pairC
             testID={testIdWithKey('ConnectScanLinkContinue')}
             accessibilityLabel={t('Global.Continue')}
           />
-        </View>
-      </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     )
 
   return (

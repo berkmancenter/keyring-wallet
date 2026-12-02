@@ -3,9 +3,10 @@
  * name step and the guard before it, the scan step with its paste path, the number entry, and how a connect ends.
  * Views only: the routes and the pairing hooks are wired in a later PR.
  */
-import { fireEvent, render, waitFor } from '@testing-library/react-native'
+import { HeaderHeightContext } from '@react-navigation/elements'
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native'
 import React from 'react'
-import { AccessibilityInfo, StyleSheet, Text } from 'react-native'
+import { AccessibilityInfo, type LayoutChangeEvent, Platform, StyleSheet, Text, View } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import en from '../../../localization/en/en.json'
@@ -127,7 +128,89 @@ describe('ConnectAgentForm', () => {
   })
 })
 
+// The paste step's keyboard avoider is keyboard-controller's, which the jest mock draws as a plain View: the View
+// that carries the step's testID.
+const HEADER = 91
+// Where the avoider starts on screen: below the status bar, the tab's safe area and banners, and the header.
+const ON_SCREEN = 153
+type Measured = {
+  measureInWindow?: (cb: (x: number, y: number) => void) => void
+  measure?: (cb: (x: number, y: number, w: number, h: number, pageX: number, pageY: number) => void) => void
+}
+const pasting = () => {
+  const tree = render(
+    <BasicAppContext>
+      <HeaderHeightContext.Provider value={HEADER}>
+        <ConnectScanView
+          camera={null}
+          onLink={jest.fn()}
+          pairCommand="vta-agent-memory pair --vta-did did:web:a --granter-did did:peer:2.b"
+        />
+      </HeaderHeightContext.Provider>
+    </BasicAppContext>
+  )
+  fireEvent.press(tree.getByTestId(id('ConnectScanPaste')))
+  return tree
+}
+const avoiderOf = (tree: ReturnType<typeof render>) => {
+  const views = tree.UNSAFE_queryAllByType(View).filter((v) => v.props.testID === id('ConnectScan'))
+  expect(views).toHaveLength(1)
+  return views[0]
+}
+// React Native's jest View never answers measureInWindow or measure: the avoider answers ON_SCREEN here, every other
+// View 0, so a measurement of the wrong view gives 0, and none at all leaves the header's height.
+const layOut = (tree: ReturnType<typeof render>) => {
+  const avoider = avoiderOf(tree)
+  for (const view of tree.UNSAFE_queryAllByType(View)) {
+    const instance = view.instance as Measured | null
+    if (!instance) continue
+    const y = view === avoider ? ON_SCREEN : 0
+    instance.measureInWindow = (cb) => cb(0, y)
+    instance.measure = (cb) => cb(0, 0, 400, 600, 0, y)
+  }
+  const { onLayout } = avoider.props as { onLayout?: (e: LayoutChangeEvent) => void }
+  expect(onLayout).toBeDefined()
+  act(() => onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 600 } } } as LayoutChangeEvent))
+}
+
 describe('ConnectScanView', () => {
+  it('keeps the paste panel above the keyboard: a keyboard avoider around it, and the panel scrolls', () => {
+    const tree = pasting()
+    expect(avoiderOf(tree).props.behavior).toBe('padding')
+    const panel = tree.getByTestId(id('ConnectScanPastePanel'))
+    expect(panel.type).toBe('RCTScrollView')
+    expect(within(panel).getByTestId(id('ConnectScanLink'))).toBeTruthy()
+    expect(within(panel).getByTestId(id('ConnectScanLinkContinue'))).toBeTruthy()
+    expect(within(panel).getByTestId(id('PairCommandShare'))).toBeTruthy()
+  })
+
+  it("once laid out, the avoider is offset by where it starts on screen, measured, not by the header's height", () => {
+    const tree = pasting()
+    layOut(tree)
+    expect(avoiderOf(tree).props.keyboardVerticalOffset).toBe(ON_SCREEN)
+  })
+
+  it("until it is laid out, by the header's height", () => {
+    expect(avoiderOf(pasting()).props.keyboardVerticalOffset).toBe(HEADER)
+  })
+
+  describe('on Android', () => {
+    const os = Platform.OS
+    beforeEach(() => {
+      Platform.OS = 'android'
+    })
+    afterEach(() => {
+      Platform.OS = os
+    })
+
+    it('pads too (the window does not resize under the app-wide KeyboardProvider), offset as measured', () => {
+      const tree = pasting()
+      expect(avoiderOf(tree).props.behavior).toBe('padding')
+      layOut(tree)
+      expect(avoiderOf(tree).props.keyboardVerticalOffset).toBe(ON_SCREEN)
+    })
+  })
+
   it('shows the camera and "Scan the code in your terminal"', () => {
     const tree = show(<ConnectScanView camera={<Text>camera here</Text>} onLink={jest.fn()} />)
     expect(tree.getByText('ConnectedAgents.ScanTitle')).toBeTruthy()
