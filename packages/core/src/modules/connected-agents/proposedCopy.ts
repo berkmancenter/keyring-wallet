@@ -23,6 +23,8 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   DeleteMemoryBody_other: 'run 1 F12 (approved 12-01): as above',
   UnnamedAgent: 'backlog (step 7.16): an agent with no name in the delete body',
   NumberDigitFilled: 'accessibility: §6 says each digit is announced as it is typed, not in which words',
+  // Approved by Alberto 12-02 as a stopgap; removed with pairCommand.ts when D63 lands, never quoted in §6.
+  PairCommandLabel: 'stopgap until D63 (Alberto 12-02): the label over the filled-in pairing command',
   // Run 1 F5 (Alberto, approved 12-01); §6 quotes it in the plan and canvas change that follows.
   ChatWhereItAnswers: 'run 1 F5 (approved 12-01): the way forward under the chat strip, never "not running"',
   AddRoomRefused: 'backlog 3 ruling 2 (step 7.13): the VTA refused the room add; §6 and §3.10 give no words',

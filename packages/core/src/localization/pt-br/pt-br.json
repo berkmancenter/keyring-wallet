@@ -4032,6 +4032,7 @@
     "ForFourHours": "Por 4 horas",
     "ForFourHoursHelper": "Depois de 4 horas, ele precisa pedir de novo.",
     "TerminalHelper": "Você vai executar um comando em um terminal no computador onde o Claude Code roda. Ele mostra um código para escanear.",
+    "PairCommandLabel": "Execute isto em um terminal no seu computador:",
     "NewMemory": "Nova memória",
     "NameThisMemory": "Dê um nome a esta memória",
     "CreateMemory": "Criar",
