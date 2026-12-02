@@ -6,7 +6,7 @@
  * @module connected-agents/ConnectedAgentsProvider
  */
 
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 import type { VtaMemoryItem } from '../trust-tasks/module/VtaClient'
 import type { ActionResult } from './actions'
@@ -213,10 +213,17 @@ export function sharedMemoryNames(services: ConnectedAgentsServices): Promise<Re
   if (running) return running
   const next = services
     .memoryNames()
-    .then((names) => {
-      lastNames.set(services, names)
-      return names
-    })
+    .then(
+      (names) => {
+        lastNames.set(services, names)
+        setNamesFailed(services, false)
+        return names
+      },
+      (error: unknown) => {
+        setNamesFailed(services, true)
+        throw error
+      }
+    )
     .finally(() => {
       if (namesInFlight.get(services) === next) namesInFlight.delete(services)
     })
@@ -226,6 +233,34 @@ export function sharedMemoryNames(services: ConnectedAgentsServices): Promise<Re
 const namesInFlight = new WeakMap<ConnectedAgentsServices, Promise<Record<string, string>>>()
 /** The names the last listing that succeeded gave, per services: what the stored draw names memories with. */
 const lastNames = new WeakMap<ConnectedAgentsServices, Record<string, string>>()
+/** Whether the newest names listing that ended, per services, failed: set by a failure, cleared by an answer. */
+const namesFailed = new WeakMap<ConnectedAgentsServices, boolean>()
+const namesFailedListeners = new Set<() => void>()
+function setNamesFailed(services: ConnectedAgentsServices, failed: boolean): void {
+  if ((namesFailed.get(services) ?? false) === failed) return
+  namesFailed.set(services, failed)
+  for (const listener of namesFailedListeners) listener()
+}
+const subscribeNamesFailed = (listener: () => void) => {
+  namesFailedListeners.add(listener)
+  return () => {
+    namesFailedListeners.delete(listener)
+  }
+}
+
+/**
+ * Whether the memories' names could not be listed (283.7: the details drew "Can use memory ." and blank memory rows
+ * for good when the listing failed, since the failure was dropped). `failed` is the newest listing that ended; while
+ * one runs it keeps the last answer. `retry` lists the names again; the caller reads its views again after it.
+ */
+export function useMemoryNamesFailed(): { failed: boolean; retry: () => Promise<void> } {
+  const services = useConnectedAgentsServices()
+  const failed = useSyncExternalStore(subscribeNamesFailed, () => namesFailed.get(services) ?? false)
+  const retry = useCallback(async () => {
+    await sharedMemoryNames(services).catch(() => undefined)
+  }, [services])
+  return { failed, retry }
+}
 
 /** Nothing read yet: until a read succeeds, the list is unread, never an empty one. */
 const NOT_READ: { agents: AgentView[]; read: boolean } = { agents: [], read: false }

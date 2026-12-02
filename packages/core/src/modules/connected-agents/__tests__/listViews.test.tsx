@@ -299,6 +299,78 @@ describe('AgentDetailsView', () => {
     }
   })
 
+  // 283.7: "Can use memory ." while the details loaded, since a memory's name is '' until the first listing lands.
+  describe("the memories' names, before and without a listing", () => {
+    const withParams = () => {
+      const t = (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key)
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const i18nModule = require('react-i18next') as typeof reactI18next
+      return jest
+        .spyOn(i18nModule, 'useTranslation')
+        .mockReturnValue({ t, i18n: { language: 'en' } } as unknown as ReturnType<typeof reactI18next.useTranslation>)
+    }
+    const unnamed = agent({
+      memories: [
+        { ...EDU, name: '' },
+        { ...HEALTH, name: '' },
+      ],
+    })
+    const access = (tree: ReturnType<typeof details>['tree']) => tree.queryAllByText(/ConnectedAgents\.CanUseMemory/)
+
+    it('no name known yet: no access line at all, and no failure line', () => {
+      const { tree } = details({ agent: unnamed })
+      expect(access(tree)).toHaveLength(0)
+      expect(tree.queryByTestId(id('AgentDetailsNamesFailed'))).toBeNull()
+      expect(tree.queryByTestId(id('AgentDetailsMemoryNameUnknown'))).toBeNull()
+    })
+
+    it('some names known: the line names only those', () => {
+      const spy = withParams()
+      try {
+        const { tree } = details({ agent: agent({ memories: [EDU, { ...HEALTH, name: '' }] }) })
+        expect(access(tree).map((n) => n.props.children)).toEqual([
+          `ConnectedAgents.CanUseMemory ${JSON.stringify({ names: 'Education' })}`,
+        ])
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
+    it('the room form, no name known: no "in every room" line naming none', () => {
+      const { tree } = details({ agent: unnamed, persona: 'Brook', actNames: ['', ''] })
+      expect(tree.queryByText(/ConnectedAgents\.CanUseInEveryRoom/)).toBeNull()
+    })
+
+    it('the listing failed with no name known: one line with Try again, and each memory "Name not available"', () => {
+      const onRetryNames = jest.fn()
+      const { tree } = details({ agent: unnamed, namesFailed: true, onRetryNames })
+      expect(access(tree)).toHaveLength(0)
+      expect(tree.getByText('ConnectedAgents.MemoryNamesFailed')).toBeTruthy()
+      expect(tree.getAllByText('ConnectedAgents.MemoryNameUnknown')).toHaveLength(2)
+      fireEvent.press(tree.getByTestId(id('AgentDetailsNamesTryAgain')))
+      expect(onRetryNames).toHaveBeenCalledTimes(1)
+    })
+
+    it('the room form, the listing failed with no name known: the same one line', () => {
+      const { tree } = details({ agent: unnamed, persona: 'Brook', actNames: ['', ''], namesFailed: true })
+      expect(tree.getByTestId(id('AgentDetailsNamesFailed'))).toBeTruthy()
+    })
+
+    it('CONTROL: the listing failed but the names are known (from an earlier listing): the line as before', () => {
+      const spy = withParams()
+      try {
+        const { tree } = details({ namesFailed: true, onRetryNames: jest.fn() })
+        expect(access(tree).map((n) => n.props.children)).toEqual([
+          `ConnectedAgents.CanUseMemory ${JSON.stringify({ names: 'Education, Healthcare' })}`,
+        ])
+        expect(tree.queryByTestId(id('AgentDetailsNamesFailed'))).toBeNull()
+        expect(tree.queryByTestId(id('AgentDetailsMemoryNameUnknown'))).toBeNull()
+      } finally {
+        spy.mockRestore()
+      }
+    })
+  })
+
   it('says "No memory." for an agent with none', () => {
     const { tree } = details({ agent: agent({ memories: [] }), counts: {} })
     expect(tree.getByText('ConnectedAgents.NoMemory')).toBeTruthy()
