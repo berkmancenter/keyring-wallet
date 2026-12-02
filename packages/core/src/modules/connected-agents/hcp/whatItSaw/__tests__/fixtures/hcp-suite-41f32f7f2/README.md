@@ -1,8 +1,8 @@
 # `hcp/audit/read` schemas from upstream `main`, not yet published to the registry
 
 **These are draft 0.1 specifications, merged but not yet published.** They come from the `main` branch of
-trustoverip/dtgwg-trust-tasks-tf, at the commit in `SUITE_COMMIT.sha` (`f1c276b218a07778dc711c5d78b548618bfcd844`, `main` on 2026-12-01, re-pinned from `d1b09942a` (and before it `4e2dd42fa`, the merge of #1380); every file held here at the old pin is JSON-equal at this commit, none changed upstream; fetched 2026-12-01), the same commit as the HCP suite track C
-vendored in `../../../../__tests__/fixtures/hcp-suite-f1c276b21/`. Nothing checked against these is proven against
+trustoverip/dtgwg-trust-tasks-tf, at the commit in `SUITE_COMMIT.sha` (`41f32f7f2554dc64e18b879e80fda29c231bf52f`, `main` on 2026-12-02, the merge of #1475; re-pinned from `f1c276b21` (the merge of #1473, and before it `d1b09942a` and `4e2dd42fa`, the merge of #1380); every file held here at the old pin is JSON-equal at this commit, none changed upstream; fetched 2026-12-01), the same commit as the HCP suite track C
+vendored in `../../../../__tests__/fixtures/hcp-suite-41f32f7f2/`. Nothing checked against these is proven against
 a real service yet.
 
 **Why here.** The backlog brief (section B part 1.2) had part 1 vendor these into track C's folder for parts 3 to 5;
@@ -19,7 +19,7 @@ or in track C's folder; `../whatItSawSchemas.ts` resolves them as track C's `hcp
 
 **Formatted.** The folder is left to prettier: the files are JSON-equal to the source, not byte-equal.
 
-| File here                                       | Source (`main` at `f1c276b21`)                  |
+| File here                                       | Source (`main` at `41f32f7f2`)                  |
 | ----------------------------------------------- | ----------------------------------------------- |
 | `specs/hcp/audit/read/0.1/payload.schema.json`  | `specs/hcp/audit/read/0.1/payload.schema.json`  |
 | `specs/hcp/_shared/0.1/audit-event.schema.json` | `specs/hcp/_shared/0.1/audit-event.schema.json` |
@@ -37,5 +37,5 @@ name and version number."_
 
 **Attribution:** Trust Tasks specifications, `hcp/audit/read` **0.1** and `hcp/_shared` **0.1** (carrying the Human
 Context Protocol 2.0-draft-3), from https://github.com/trustoverip/dtgwg-trust-tasks-tf at commit
-`f1c276b218a07778dc711c5d78b548618bfcd844`. Keep this with the files, and update the versions if a schema is
+`41f32f7f2554dc64e18b879e80fda29c231bf52f`. Keep this with the files, and update the versions if a schema is
 re-vendored from another version.

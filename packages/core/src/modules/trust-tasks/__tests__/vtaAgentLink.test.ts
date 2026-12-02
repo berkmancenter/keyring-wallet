@@ -1305,8 +1305,8 @@ describe('several agents', () => {
   const WORK = { vtaDid: 'did:webvh:work-vta', label: 'Work', linkedAt: '2026-10-02T00:00:00Z' }
 
   /** An in-memory store of several links, one current, as GenericRecordsVtaLinkStore keeps them. */
-  function twoAgents(extra: Record<string, unknown> = {}) {
-    let links = [HOME, WORK] as Array<typeof HOME & Record<string, unknown>>
+  function twoAgents(extra: Record<string, unknown> = {}, seed?: Array<Record<string, unknown>>) {
+    let links = (seed ?? [HOME, WORK]) as Array<typeof HOME & Record<string, unknown>>
     let current: string | undefined = HOME.vtaDid
     const vta = new VtaAgentController()
     vta.configure({
@@ -1335,7 +1335,12 @@ describe('several agents', () => {
         (extra.identityStore as never) ??
         ((() => ({ setManager: async () => undefined, forgetManager: async () => undefined })) as never),
     })
-    return { vta, current: () => current, links: () => links.map((l) => l.vtaDid) }
+    return {
+      vta,
+      current: () => current,
+      links: () => links.map((l) => l.vtaDid),
+      stored: () => links as Array<Record<string, unknown>>,
+    }
   }
 
   // The several-agents device check (R6): after a relaunch the other agent read
@@ -1778,6 +1783,84 @@ describe('several agents', () => {
       clock = 1_010 + AGENT_NOT_FOUND_CONFIRM_MS
       await vta.lookAtOtherAgents({} as never)
       expect(vta.getState().otherRequests?.[WORK.vtaDid]).toMatchObject({ gone: true, approvals: [] })
+    })
+
+    // Alberto's 12-02 offer: the first "not found" of an agent that is not current is kept with its link, so the
+    // hour's confirmation survives a restart (it was in memory only, and never passed).
+    describe('kept with the link, across restarts', () => {
+      const notFoundOf = (links: Array<Record<string, unknown>>, did: string) =>
+        links.find((l) => l.vtaDid === did)?.notFoundAt
+
+      it('the first "not found" is written to the link, the current agent\'s untouched', async () => {
+        const { deps } = lookDelivering([])
+        const { agentAddress } = answering({ [WORK.vtaDid]: 'notFound' })
+        const { vta, stored } = twoAgents({ ...deps, agentAddress })
+        await vta.restore({} as never)
+        await vta.lookAtOtherAgents({} as never)
+        expect(notFoundOf(stored(), WORK.vtaDid)).toBe(1_000)
+        expect(notFoundOf(stored(), HOME.vtaDid)).toBeUndefined()
+        expect(stored().find((l) => l.vtaDid === WORK.vtaDid)).toMatchObject({ label: WORK.label })
+      })
+
+      it('after a restart the hour is counted from the kept first miss: gone, not a new first', async () => {
+        const { deps } = lookDelivering([])
+        const { agentAddress } = answering({ [WORK.vtaDid]: 'notFound' })
+        const before = twoAgents({ ...deps, agentAddress })
+        await before.vta.restore({} as never)
+        await before.vta.lookAtOtherAgents({} as never)
+        // A new controller (nothing in memory) over what the store kept.
+        const after = twoAgents(
+          { ...deps, agentAddress, now: () => 1_000 + AGENT_NOT_FOUND_CONFIRM_MS },
+          before.stored()
+        )
+        await after.vta.restore({} as never)
+        await after.vta.lookAtOtherAgents({} as never)
+        expect(after.vta.getState().otherRequests?.[WORK.vtaDid]).toMatchObject({ gone: true, notFoundAt: 1_000 })
+        expect(notFoundOf(after.stored(), WORK.vtaDid)).toBe(1_000)
+      })
+
+      it('after a restart, a second miss inside the hour is still no verdict', async () => {
+        const { deps } = lookDelivering([])
+        const { agentAddress } = answering({ [WORK.vtaDid]: 'notFound' })
+        const before = twoAgents({ ...deps, agentAddress })
+        await before.vta.restore({} as never)
+        await before.vta.lookAtOtherAgents({} as never)
+        const after = twoAgents(
+          { ...deps, agentAddress, now: () => 1_000 + AGENT_NOT_FOUND_CONFIRM_MS - 1 },
+          before.stored()
+        )
+        await after.vta.restore({} as never)
+        await after.vta.lookAtOtherAgents({} as never)
+        expect(after.vta.getState().otherRequests?.[WORK.vtaDid]).not.toHaveProperty('gone')
+      })
+
+      it('an agent that answers again has the kept miss cleared; one that cannot be told keeps it', async () => {
+        const answers: Record<string, 'notFound' | 'found' | 'unknown'> = { [WORK.vtaDid]: 'notFound' }
+        const { deps } = lookDelivering([])
+        const agentAddress = jest.fn(async (_a: unknown, did: string) => answers[did])
+        let clock = 1_000
+        const { vta, stored } = twoAgents({ ...deps, agentAddress, now: () => clock })
+        await vta.restore({} as never)
+        await vta.lookAtOtherAgents({} as never)
+        answers[WORK.vtaDid] = 'unknown'
+        clock += 10
+        await vta.lookAtOtherAgents({} as never)
+        expect(notFoundOf(stored(), WORK.vtaDid)).toBe(1_000)
+        answers[WORK.vtaDid] = 'found'
+        clock += 10
+        await vta.lookAtOtherAgents({} as never)
+        expect(stored().find((l) => l.vtaDid === WORK.vtaDid)).not.toHaveProperty('notFoundAt')
+      })
+
+      it('the current agent keeps its own path: a look never checks or writes it', async () => {
+        const { deps } = lookDelivering([])
+        const { asked, agentAddress } = answering({ [HOME.vtaDid]: 'notFound' })
+        const { vta, stored } = twoAgents({ ...deps, agentAddress })
+        await vta.restore({} as never)
+        await vta.lookAtOtherAgents({} as never)
+        expect(asked).not.toContain(HOME.vtaDid)
+        expect(notFoundOf(stored(), HOME.vtaDid)).toBeUndefined()
+      })
     })
 
     // Control: an address that answers, or that cannot be told, is looked at as before.

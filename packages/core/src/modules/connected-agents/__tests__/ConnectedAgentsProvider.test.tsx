@@ -612,6 +612,58 @@ describe('stored first, and one names listing at a time (run 1 on 283, M2)', () 
     return { reconcile, release: () => release() }
   }
 
+  // Run on 283.4: Remove on an expired agent left its row while the reconcile was slow, since the list's refresh
+  // read only through the reconcile and the stored rows stayed as the mount read them.
+  describe('a refresh while the stored rows are shown (283.4)', () => {
+    const ONE = agentRecord({ id: 'did:key:z6MkOne', name: 'One' })
+    const TWO = agentRecord({ id: 'did:key:z6MkTwo', name: 'Two' })
+
+    it('Remove of one of two: its row goes at once, with no reconciled read', async () => {
+      const held = heldReconcile()
+      let stored = [ONE, TWO]
+      const { services } = fakeServices({ reconcile: held.reconcile, listConnections: async () => stored })
+      const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+      await waitFor(() => expect(result.current.agents.map((a) => a.name)).toEqual(['One', 'Two']))
+      stored = [TWO] // the Remove
+      await act(async () => {
+        void result.current.refresh()
+      })
+      await waitFor(() => expect(result.current.agents.map((a) => a.name)).toEqual(['Two']))
+      expect(result.current).toMatchObject({ read: true, loading: false })
+      await act(async () => held.release())
+    })
+
+    it('Remove of the last one: its row goes, and the list waits for the reconciled read, never "none"', async () => {
+      const held = heldReconcile()
+      let stored = [ONE]
+      const { services } = fakeServices({ reconcile: held.reconcile, listConnections: async () => stored })
+      const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+      await waitFor(() => expect(result.current.agents).toHaveLength(1))
+      stored = []
+      await act(async () => {
+        void result.current.refresh()
+      })
+      await waitFor(() => expect(result.current).toMatchObject({ agents: [], read: false, loading: true }))
+      await act(async () => held.release())
+      await waitFor(() => expect(result.current).toMatchObject({ agents: [], read: true, loading: false }))
+    })
+
+    it('CONTROL: once a reconciled read is shown, a refresh reads through the reconcile alone', async () => {
+      let stored = [ONE, TWO]
+      const listConnections = jest.fn(async () => stored)
+      const { services } = fakeServices({ listConnections })
+      const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+      await waitFor(() => expect(result.current).toMatchObject({ read: true, loading: false }))
+      await act(async () => undefined)
+      const before = listConnections.mock.calls.length
+      stored = [TWO]
+      await act(async () => result.current.refresh())
+      expect(result.current.agents.map((a) => a.name)).toEqual(['Two'])
+      // One listing: the reconciled read's own, no stored read beside it.
+      expect(listConnections.mock.calls.length - before).toBe(1)
+    })
+  })
+
   it('the stored agents are drawn while the reconcile is still running, read and not loading', async () => {
     const held = heldReconcile()
     const { services } = fakeServices({ reconcile: held.reconcile })

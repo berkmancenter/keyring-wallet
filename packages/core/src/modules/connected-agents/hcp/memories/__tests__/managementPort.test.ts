@@ -1,5 +1,5 @@
 /**
- * The memories management port (C10, T16): every request it sends validates against the vendored suite (f1c276b21)
+ * The memories management port (C10, T16): every request it sends validates against the vendored suite (41f32f7f2)
  * and carries no `accessToken`; the `get` version follows the VTA's discovery answer; and the answers recorded in the
  * live check (`/srv/dev/scratch/bam_bot/2026-12-02-bam-mgmt-client-live-check.md`, secrets replaced) map to their
  * typed results. These are unit tests against a fake port: they prove the mapping, not a VTA.
@@ -21,9 +21,9 @@ import {
   readHcpMemoryEntry,
 } from '../managementPort'
 
-const HERE = join(__dirname, 'fixtures', 'hcp-suite-f1c276b21')
-const ANSWERS_ON = join(__dirname, '../../answersOn/__tests__/fixtures/hcp-suite-f1c276b21')
-const WHAT_IT_SAW = join(__dirname, '../../whatItSaw/__tests__/fixtures/hcp-suite-f1c276b21')
+const HERE = join(__dirname, 'fixtures', 'hcp-suite-41f32f7f2')
+const ANSWERS_ON = join(__dirname, '../../answersOn/__tests__/fixtures/hcp-suite-41f32f7f2')
+const WHAT_IT_SAW = join(__dirname, '../../whatItSaw/__tests__/fixtures/hcp-suite-41f32f7f2')
 const read = (dir: string, file: string) => JSON.parse(readFileSync(join(dir, file), 'utf8')) as Record<string, unknown>
 
 const ajv = new Ajv({ strict: false, allErrors: true, validateFormats: false, logger: false })
@@ -177,6 +177,14 @@ describe('the memories management port', () => {
       }
       expect(HCP_MANAGEMENT_PURPOSE).toMatch(/^[a-zA-Z][a-zA-Z0-9+.-]*:\S+$/)
       expect(validators[HCP_ENTRIES_GET_02].response(getAnswer(entry('Vegan', 2)))).toBe(true)
+    })
+
+    it('maps permissionDenied to notAvailable on 0.3 and 0.2 alike: one code, never "no such entry"', async () => {
+      for (const listing of [[...ALL, HCP_ENTRIES_GET_03], ALL]) {
+        const { port, sent } = fake(listing, () => refusal('permissionDenied'))
+        expect(await hcpManagementPort({ port }).get(ID)).toEqual({ ok: false, kind: 'notAvailable' })
+        expect(sent).toHaveLength(1)
+      }
     })
 
     it('asks discovery once while it lists, and sends nothing when it lists no get or cannot be read', async () => {

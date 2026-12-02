@@ -21,12 +21,15 @@
  *   - `stopped` (20 with no reply): "Waiting for your session" under the messages, and the composer disabled;
  *   - `versionMismatch`: its line in place of the composer;
  *   - `waiting`: no line; the messages show.
- * - **The keyboard**: GiftedChat's own avoider, by the header's height, as the contact chat does (its note in
- *   `Chat.tsx` explains why there is never a second one around it).
+ * - **The keyboard**: GiftedChat's own avoider (`Chat.tsx`'s note explains why there is never a second one around it),
+ *   offset by where GiftedChat starts on screen, measured (`useMeasuredKeyboardOffset`, as a room does). The contact
+ *   chat opens on the root stack, where the header's height is that place; this chat opens inside a tab, under the
+ *   tabs' safe area and banners, where the header's height leaves them out, and the keyboard covered the message box
+ *   (283.4, iPhone).
  *
  * @module connected-agents/screens/AgentChatView
  */
-import React, { useCallback, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { GiftedChat, type MessageProps } from 'react-native-gifted-chat'
@@ -38,6 +41,7 @@ import { ChatMessage, type ExtendedChatMessage } from '../../../components/chat/
 import { renderDayPill } from '../../../components/chat/DayPill'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
+import { useMeasuredKeyboardOffset } from '../../trust-tasks/screens/keyboardOffset'
 import { Role } from '../../../types/chat'
 import { testIdWithKey } from '../../../utils/testable'
 import { type MentionReport, mentionReportLines } from '../chat/mentionReport'
@@ -117,7 +121,7 @@ export interface AgentChatViewProps {
   onRetry?: (id: string) => Promise<unknown> | void
   /** A message's time, for a screen reader's label of it. The bubble draws its own, as a contact chat's does. */
   formatTime: (iso: string) => string
-  /** Where the list starts on screen: the stack header's height, for GiftedChat's keyboard avoider (as `Chat.tsx`). */
+  /** The stack header's height: the keyboard avoider's offset until GiftedChat's place on screen is measured. */
   keyboardOffset?: number
 }
 
@@ -125,6 +129,7 @@ const BACKGROUND = '#F5F5F5'
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: BACKGROUND },
+  chat: { flex: 1 },
   unreachable: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -197,9 +202,11 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
   )
   // Stopped at 20: nothing more is sent until the agent answers, so the composer takes nothing.
   const composerOff = stopped
-  // The strip sits above the list, outside GiftedChat's avoider, so the avoider starts lower by its height (review of
-  // #1384): keyboard-controller lifts by where the avoider's top is on screen, the header and the strip above it.
-  const [stripHeight, setStripHeight] = useState(0)
+  // keyboard-controller lifts the avoider by where it starts on screen. GiftedChat draws its avoider at its own top, so
+  // that place is the view around GiftedChat's, measured each time the avoider is laid out: below the header, the
+  // strip, and in a tab the tabs' safe area and banners, none of which the header's height counts. The view is
+  // measured, not the avoider, which moves itself up while the keyboard is open.
+  const keyboard = useMeasuredKeyboardOffset(keyboardOffset)
   const strip = state === 'notConnected' && heardFromAgent !== undefined
 
   // GiftedChat lists newest first. Each message is the contact chat's, drawn by its bubble; a report is a system line.
@@ -311,11 +318,7 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.screen} testID={testIdWithKey('AgentChat')}>
       {strip ? (
-        <View
-          style={styles.unreachable}
-          testID={testIdWithKey('AgentChatState')}
-          onLayout={(e) => setStripHeight(e.nativeEvent.layout.height)}
-        >
+        <View style={styles.unreachable} testID={testIdWithKey('AgentChatState')}>
           <Icon name="clock-outline" size={18} color={AGENT_COLORS.warnText} />
           <View style={styles.unreachableWords}>
             <ThemedText style={styles.unreachableText}>
@@ -328,42 +331,44 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
           </View>
         </View>
       ) : null}
-      <GiftedChat<AgentGiftedMessage>
-        // The contact chat's avoider, by the header's height (Chat.tsx): never a second one around it.
-        keyboardAvoidingViewProps={{ keyboardVerticalOffset: keyboardOffset + (strip ? stripHeight : 0) }}
-        messages={gifted}
-        user={{ _id: Role.me }}
-        renderAvatar={() => null}
-        renderDay={renderDayPill}
-        renderMessage={renderMessage}
-        renderInputToolbar={(props) =>
-          state === 'versionMismatch' ? (
-            <View style={styles.versionMismatch} testID={testIdWithKey('AgentChatState')}>
-              <ThemedText style={styles.versionMismatchText}>{t('ConnectedAgents.VersionMismatch')}</ThemedText>
-            </View>
-          ) : (
-            renderInputToolbar(props, theme)
-          )
-        }
-        // No emoji button, no camera, no "+": an agent chat carries text only in P0.
-        renderComposer={(props) => renderComposer(props, theme, t('Chat.MessagePlaceholder'), composerOff)}
-        // Stopped: Send is drawn greyed and sends nothing, so it never clears what was typed before the stop.
-        renderSend={(props) => renderSend(composerOff ? { ...props, text: '' } : props, theme)}
-        // The field keeps the agent chat's own id, which the tests and the screen catalogue read.
-        textInputProps={{ testID: testIdWithKey('AgentChatInput') }}
-        onSend={(sent) => {
-          const text = sent[0]?.text?.trim()
-          if (text && !composerOff) onSend(text)
-        }}
-        renderChatFooter={() =>
-          stopped && state !== 'versionMismatch' ? (
-            <View style={styles.waiting} testID={testIdWithKey('AgentChatState')}>
-              <ThemedText style={styles.waitingText}>{t('ConnectedAgents.ChatWaiting')}</ThemedText>
-            </View>
-          ) : null
-        }
-        listProps={{ keyboardShouldPersistTaps: 'handled', style: { backgroundColor: BACKGROUND } }}
-      />
+      <View ref={keyboard.ref} style={styles.chat} collapsable={false}>
+        <GiftedChat<AgentGiftedMessage>
+          // The contact chat's avoider (Chat.tsx), never a second one around it, by the measured offset.
+          keyboardAvoidingViewProps={{ keyboardVerticalOffset: keyboard.offset, onLayout: keyboard.onLayout }}
+          messages={gifted}
+          user={{ _id: Role.me }}
+          renderAvatar={() => null}
+          renderDay={renderDayPill}
+          renderMessage={renderMessage}
+          renderInputToolbar={(props) =>
+            state === 'versionMismatch' ? (
+              <View style={styles.versionMismatch} testID={testIdWithKey('AgentChatState')}>
+                <ThemedText style={styles.versionMismatchText}>{t('ConnectedAgents.VersionMismatch')}</ThemedText>
+              </View>
+            ) : (
+              renderInputToolbar(props, theme)
+            )
+          }
+          // No emoji button, no camera, no "+": an agent chat carries text only in P0.
+          renderComposer={(props) => renderComposer(props, theme, t('Chat.MessagePlaceholder'), composerOff)}
+          // Stopped: Send is drawn greyed and sends nothing, so it never clears what was typed before the stop.
+          renderSend={(props) => renderSend(composerOff ? { ...props, text: '' } : props, theme)}
+          // The field keeps the agent chat's own id, which the tests and the screen catalogue read.
+          textInputProps={{ testID: testIdWithKey('AgentChatInput') }}
+          onSend={(sent) => {
+            const text = sent[0]?.text?.trim()
+            if (text && !composerOff) onSend(text)
+          }}
+          renderChatFooter={() =>
+            stopped && state !== 'versionMismatch' ? (
+              <View style={styles.waiting} testID={testIdWithKey('AgentChatState')}>
+                <ThemedText style={styles.waitingText}>{t('ConnectedAgents.ChatWaiting')}</ThemedText>
+              </View>
+            ) : null
+          }
+          listProps={{ keyboardShouldPersistTaps: 'handled', style: { backgroundColor: BACKGROUND } }}
+        />
+      </View>
     </SafeAreaView>
   )
 }

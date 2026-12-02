@@ -4,10 +4,10 @@
   "tokens": "0e768796902f",
   "columns": 3,
   "width": 1968,
-  "height": 8664,
+  "height": 10392,
   "sheet": {
     "file": "sheet.png",
-    "sha256": "14300157a6d4e662655b556b8d04ac14e473d54bee0f1bd610906fd51fef8d7b"
+    "sha256": "883d56fb895f0abd9d498524f273b6bbda148e90fb335dfc89f68ee7f0bbcc26"
   },
   "svgs": {
     "01-connect-name.svg": "2f239ab0f7ca44bd5987436b1f497859fdaca3ae16ec1d573f737a177add8e1f",
@@ -37,6 +37,12 @@
     "25-approve-credential.svg": "4cbbf95fb06aa1a99852e65a2d5ca79148ccbc7d016c904fc70a2d2fbb803e9b",
     "26-credential-in-memory.svg": "56a23908a59cea50cae6750f0fdc445092a8a8f069a027be3e2a0b58f0fc9294",
     "27-room-join-code.svg": "d6ccdccfbb4d37da906b14bb1cc10f49b276c74b8d963e381d0e90fd582c8874",
-    "28-room-join-approve.svg": "bc448b5d86d7c471f1778547c09f958070ca4dc16a7f59a8222ce3fd79c03ff3"
+    "28-room-join-approve.svg": "bc448b5d86d7c471f1778547c09f958070ca4dc16a7f59a8222ce3fd79c03ff3",
+    "29-d63-connect-form.svg": "ce5b0c5954e4468de1d85d6e6cd320c9f49406e6b0ef6ddf2e353d42bbab8755",
+    "30-d63-waiting.svg": "f7098df0bc58e8a751cb10eb5946a907a5264849c13bc7e1eac687367b51210d",
+    "31-d63-number.svg": "d5c19d9bee2418dc742d42bd66ed5ef9240f22d589bedc096b2b839ed4d52314",
+    "32-d63-approve.svg": "cc9e0f63c296e8cf1b243d86fe1c7fbde93bead06fe3e196381c47f7e0b92733",
+    "33-d63-no-terminal.svg": "77e024f8ad19a24e3255cea51a73a592d4ea5d69a18d80a4bd0b60921a2d2e87",
+    "34-d63-pin-mismatch.svg": "5814b7f730465a9b2021149377055c246ebebe993d8d8623ab3458c08822bbe3"
   }
 }

@@ -248,6 +248,9 @@ const NOT_READ: { agents: AgentView[]; read: boolean } = { agents: [], read: fal
  *
  * `loading` keeps its meaning (a read is running), except while the stored rows are what is shown: they are drawn, so
  * the list is not loading. An empty list that is being read again is loading, as before, never "No agents".
+ *
+ * `refresh` reads the stored records again as well while they are what is shown, so a Remove (or any change) shows at
+ * once even while the reconcile is slow or failing; a stored read that then finds none clears the rows.
  */
 export function useAgentConnections(): {
   agents: AgentView[]
@@ -292,7 +295,9 @@ export function useAgentConnections(): {
   const storedRead = useCallback(async () => {
     try {
       const agents = viewsNamed(await services.listConnections(), lastNames.get(services) ?? {})
-      return agents.length > 0 ? { agents, read: true } : KEEP_LOADED
+      // None stored: nothing is drawn and the list keeps loading until the reconciled read, never "No agents". After
+      // a Remove of the last one this clears the row the stored read had shown (run on 283.4: it stayed).
+      return agents.length > 0 ? { agents, read: true } : NOT_READ
     } catch {
       return KEEP_LOADED
     }
@@ -316,7 +321,14 @@ export function useAgentConnections(): {
   }, [services, refreshStored])
   const value = showingStored ? stored.value : reconciled.value
   const loading = reconciled.loading && !showingStored
-  return { agents: value.agents, loading, read: value.read, refresh: reconciled.refresh }
+  // A refresh (after Remove, Revoke or Extend, or on coming back to the list) reads the stored records again too
+  // while they are what is shown: until the first reconciled read lands, which can take minutes or keep failing on a
+  // slow VTA, only they show the change. A removed agent's row went only when a reconciled read did (run on 283.4).
+  const refreshReconciled = reconciled.refresh
+  const refresh = useCallback(async () => {
+    await Promise.all([refreshReconciled(), showingStoredNow.current ? refreshStored() : undefined])
+  }, [refreshReconciled, refreshStored])
+  return { agents: value.agents, loading, read: value.read, refresh }
 }
 
 /** P1's lines on one agent (fb-P1e): none with `isAgentRoomsEnabled()` false. */

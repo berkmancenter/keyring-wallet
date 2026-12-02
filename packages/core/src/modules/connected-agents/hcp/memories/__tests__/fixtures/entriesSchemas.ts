@@ -1,6 +1,6 @@
 /**
  * The vendored `hcp/entries/get`, `withdraw` and `revise` 0.1 schemas compiled for the C10 seam's tests: a request and
- * a response validator for each. The three payloads come from `hcp-suite-f1c276b21/` here (see its README); the
+ * a response validator for each. The three payloads come from `hcp-suite-41f32f7f2/` here (see its README); the
  * shared files from the `hcp/*` fixture folder at the same pin, and `_shared/directive` (which `entries/get`'s
  * response names) from the "Answers on" fixture folder at that pin. As in
  * `../../../__tests__/fixtures/hcpSchemas.ts`, each shared file is added under its own `$id` and each payload under
@@ -13,8 +13,8 @@ import { join } from 'path'
 import { HCP_SUITE_DIR } from '../../../__tests__/fixtures/hcpSchemas'
 import { HCP_ENTRIES_GET, HCP_ENTRIES_REVISE, HCP_ENTRIES_WITHDRAW } from '../../management'
 
-const HERE = join(__dirname, 'hcp-suite-f1c276b21')
-const ANSWERS_ON = join(__dirname, '../../../answersOn/__tests__/fixtures/hcp-suite-f1c276b21')
+const HERE = join(__dirname, 'hcp-suite-41f32f7f2')
+const ANSWERS_ON = join(__dirname, '../../../answersOn/__tests__/fixtures/hcp-suite-41f32f7f2')
 
 const SHARED = [
   'common.schema.json',
