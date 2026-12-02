@@ -725,6 +725,29 @@ describe('MessageStack registers the agent chat with the switch on only', () => 
     setAgentConnectEnabled(true)
     expect(registered()).toContain(Screens.AgentChat)
   })
+
+  // 283.5: Messages had no root above it, so no agent was listed, and its AgentChat route had none either.
+  test('Messages is registered inside withAgentChats, and the AgentChat route inside its own root', () => {
+    setAgentConnectEnabled(true)
+    const tree = render(
+      <BasicAppContext>
+        <MessageStack />
+      </BasicAppContext>
+    )
+    const components = new Map<string, string | undefined>()
+    const walk = (node: unknown) => {
+      if (!node || typeof node !== 'object') return
+      const props = (node as { props?: Record<string, unknown> }).props
+      if (props && typeof props.name === 'string') {
+        components.set(props.name, (props.component as { displayName?: string } | undefined)?.displayName)
+      }
+      for (const child of (node as { children?: unknown[] }).children ?? []) walk(child)
+    }
+    walk(tree.UNSAFE_root)
+    tree.unmount()
+    expect(components.get(Screens.Messages)).toMatch(/^WithAgentChats\(/)
+    expect(components.get(Screens.AgentChat)).toMatch(/^InConnectedAgentsRoot\(/)
+  })
 })
 
 describe('Messages: the agent rows (frames 26 and 29)', () => {
