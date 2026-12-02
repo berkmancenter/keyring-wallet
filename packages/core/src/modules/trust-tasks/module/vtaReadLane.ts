@@ -74,6 +74,33 @@ export function besideQueue(type: string): boolean {
 }
 
 /**
+ * The rooms key watch (`rooms/keys/watch`, arming a room's signal) goes beside the queue too, once this session's agent
+ * threads its replies, but one watch at a time among watches: the agent arms the rooms one after another, each a
+ * request to the room's host, so a watch may wait its whole 60 s (WATCH_TIMEOUT_MS) for an answer. Alone in the queue
+ * it held device/list, acl/list and whoami behind it for that time (283.7: the agents list spun until restart). A watch
+ * changes nothing a read depends on, and no task waits on its reply but the rooms' own watcher, which already awaits
+ * it; watches keep their order among themselves, so an arm and the cancel that follows it still go as asked.
+ *
+ * ROLLBACK: set {@link VTA_WATCH_BESIDE} to false (an OTA can ship that alone); the watch then runs alone in the
+ * queue, as before.
+ */
+export const VTA_WATCH_BESIDE = true
+
+/**
+ * Every watch version Keyring sends (roomWatches' `WATCH_TYPES`), newest first.
+ *
+ * @versionCoverage rooms/keys/watch
+ */
+export const VTA_WATCH_TYPES: ReadonlySet<string> = new Set([
+  'https://trusttasks.org/spec/rooms/keys/watch/0.2',
+  'https://trusttasks.org/spec/rooms/keys/watch/0.1',
+])
+
+export function isWatchTask(type: string): boolean {
+  return VTA_WATCH_TYPES.has(type)
+}
+
+/**
  * The tasks a member's own write makes, which go ahead of what is queued: its seal, and the agent completing its
  * `rooms/records/put`. A reply, reaction, edit or withdrawal waited behind the rooms' background reads, each queued
  * browse or read holding the seal back (278.12, iPhone 11: 0.1–0.8 s per send, in every one of three). They start
