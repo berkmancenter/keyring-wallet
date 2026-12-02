@@ -36,10 +36,28 @@ const wrappable = (value: object): boolean =>
 // Each guarded object's raw target, so code that keys on an object's identity (one revoke per store) can see through
 // the wrapper: a step's proxies are new for every step, and the raw object is what stays the same.
 const rawTargets = new WeakMap<object, object>()
+// Each guarded object's abandoned test, for `isAbandoned`.
+const abandonedTests = new WeakMap<object, () => boolean>()
 
-/** The object a guarded port wraps; any other value as it is. */
+/** The object a guarded port wraps, however many guards deep; any other value as it is. */
 export function rawOf<T>(port: T): T {
-  return (typeof port === 'object' && port !== null ? ((rawTargets.get(port) as T | undefined) ?? port) : port) as T
+  let current: unknown = port
+  while (typeof current === 'object' && current !== null) {
+    const inner = rawTargets.get(current)
+    if (!inner) break
+    current = inner
+  }
+  return current as T
+}
+
+/** Whether a guarded port (or a port wrapped in several guards) belongs to a step or run that was abandoned. */
+export function isAbandoned(port: unknown): boolean {
+  let current: unknown = port
+  while (typeof current === 'object' && current !== null) {
+    if (abandonedTests.get(current)?.()) return true
+    current = rawTargets.get(current)
+  }
+  return false
 }
 
 // A proxy may not answer a member that is neither configurable nor writable (or a getter-less accessor) with anything
@@ -83,6 +101,7 @@ export function guardFor(abandoned: () => boolean): Guard {
     })
     proxies.set(target, proxy)
     rawTargets.set(proxy, target)
+    abandonedTests.set(proxy, abandoned)
     return proxy as T
   }
   const guard = (<T>(port: T): T => wrap(port)) as Guard

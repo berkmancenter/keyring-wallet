@@ -1723,20 +1723,25 @@ describe('the reconcile is bounded in time', () => {
     expect(calls.filter((c) => c.method === 'revokeSubject')).toHaveLength(1)
   })
 
-  it('a revoke left in flight by an abandoned run is joined by the next one, not sent again', async () => {
+  it('a revoke left in flight by an abandoned run is joined by the next one, which then revokes once itself', async () => {
     const a = agent()
-    await seed(a, { id: 'did:key:zRevoking', deviceId: 'd2', state: 'revoking' })
+    const store = await seed(a, { id: 'did:key:zRevoking', deviceId: 'd2', state: 'revoking' })
     let release: (() => void) | undefined
     const gate = new Promise<void>((resolve) => (release = resolve))
     let firstListed = true
+    let log: () => { method: string }[] = () => []
     const { session, calls } = fakeSession('did:peer:2.admin', {
       findAgentEntries: async () => {
-        if (!firstListed) return { complete: true, matches: [] }
-        firstListed = false
-        await gate
+        if (firstListed) {
+          firstListed = false
+          await gate
+        }
+        // The entry is listed until a revoke of it has been sent.
+        if (log().some((c) => c.method === 'revokeSubject')) return { complete: true, matches: [] }
         return { complete: true, matches: [{ deviceId: 'd2', entry: { subject: 'did:key:zRevoking' } }] }
       },
     })
+    log = () => calls
     const services = connectedAgentsServices(a, VTA, session, async () => [], Date.now, undefined, undefined, {
       stepMs: 10 ** 9,
       runMs: 5000,
@@ -1747,11 +1752,12 @@ describe('the reconcile is bounded in time', () => {
     const second = services.reconcile()
     expect(second).not.toBe(first)
     await settle(10)
+    // The abandoned run's revoke wakes and ends abandoned; the next run's own revoke then goes through, once.
     release?.()
     await settle(5000)
-    await second
-    expect(calls.filter((c) => c.method === 'revokeSubject').length).toBeLessThanOrEqual(1)
-    expect(calls.filter((c) => c.method === 'findAgentEntries')).toHaveLength(1)
+    await expect(second).resolves.toBeUndefined()
+    expect(calls.filter((c) => c.method === 'revokeSubject')).toHaveLength(1)
+    expect((await store.list())[0].state).toBe('revoked')
   })
 
   it('an abandoned run that wakes later does not clobber the entry reads a newer run made', async () => {
@@ -1824,6 +1830,8 @@ describe('reconcileGuard', () => {
     expect(g.call).toBe(g.call)
     expect(g.call()).toBe('x')
     expect(rawOf(g)).toBe(port)
+    // Guarded twice (a step's guard over another's): still the one raw object.
+    expect(rawOf(guardFor(() => false)(g))).toBe(port)
     expect(rawOf(port)).toBe(port)
   })
 })

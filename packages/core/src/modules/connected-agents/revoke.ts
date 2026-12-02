@@ -42,7 +42,7 @@
  */
 
 import type { VtaClient } from '../trust-tasks/module/VtaClient'
-import { rawOf } from './reconcileGuard'
+import { isAbandoned, rawOf, ReconcileAbandoned } from './reconcileGuard'
 
 /** Rounds of revoke and re-list before the record is left `revoking` (§3.9 step 1, "at most three rounds"). */
 export const REVOKE_MAX_ROUNDS = 3
@@ -175,7 +175,7 @@ export async function removeAgentEntries(
 }
 
 /** One revoke per record at a time: a second caller (app start and the list opening together) joins the first. */
-const inFlight = new WeakMap<object, Map<string, Promise<RevokeOutcome>>>()
+const inFlight = new WeakMap<object, Map<string, { job: Promise<RevokeOutcome>; abandoned: () => boolean }>>()
 
 /**
  * Revoke the agent of record `id` (§3.9). Safe to call again on a `revoking` record ("Try again", app start, opening
@@ -192,9 +192,21 @@ export function revokeAgentConnection<C extends RevokableConnection>(
   let mine = inFlight.get(key)
   if (!mine) inFlight.set(key, (mine = new Map()))
   const running = mine.get(id)
-  if (running) return running
+  // A job a reconcile step started runs on that step's guarded ports. Once the step or run is abandoned, the job ends
+  // `unreachable` (the guard shuts its calls) or `ReconcileAbandoned`, and nothing it was doing is done. A caller that
+  // joined it did not abandon anything: its own revoke then runs, on its own deps (the finished job has left the map by
+  // now, so this starts a new one).
+  if (running) {
+    return running.job.then(
+      (outcome) => (running.abandoned() ? revokeAgentConnection(deps, id) : outcome),
+      (error: unknown) =>
+        error instanceof ReconcileAbandoned || running.abandoned()
+          ? revokeAgentConnection(deps, id)
+          : Promise.reject(error)
+    )
+  }
   const job = runRevoke(deps, id).finally(() => mine?.delete(id))
-  mine.set(id, job)
+  mine.set(id, { job, abandoned: () => isAbandoned(deps.store) })
   return job
 }
 
