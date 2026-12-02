@@ -79,6 +79,14 @@ export interface AgentDetailsViewProps {
   actNames?: string[]
   /** "Answers other people": `useAnswersOthers(id)`'s state with the caller's handlers (a base-path agent only). */
   answersOthers?: AnswersOthersRowProps
+  /**
+   * The memories' names could not be listed (283.7): the access line says so, with "Try again", when no name is known,
+   * and a memory with no name says "Name not available". Left out or false, an unnamed memory is one still being named,
+   * and nothing is drawn for it.
+   */
+  namesFailed?: boolean
+  /** "Try again" under the names' failure line: lists the names again. */
+  onRetryNames?: () => void
 }
 
 export type { AgentActionLine, AgentActionLineKey, AgentActionName } from '../components/AgentActionNotice'
@@ -154,15 +162,43 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
   persona,
   actNames,
   answersOthers,
+  namesFailed,
+  onRetryNames,
 }) => {
   const { t } = useTranslation()
   // Each pending memory has its own "Try again": the phone check's line is drawn under the one that was pressed.
   const [retryRow, setRetryRow] = useState<string>()
   const actions = rowActions(agent)
-  const names = agent.memories.map((m) => m.name).join(', ')
+  // Only the names known: a memory is '' until the first listing names it (283.7: "Can use memory ." while the details
+  // loaded), and a line naming none is not drawn.
+  const known = (list: string[]) => list.filter((name) => name !== '')
+  const names = known(agent.memories.map((m) => m.name)).join(', ')
   // The room form's access line names every context the entry can use, the persona's included (PLAN:1361). Without
   // `actNames` it falls back to the bound memories, which are part of `act`.
-  const roomNames = (actNames ?? agent.memories.map((m) => m.name)).join(', ')
+  const roomNames = known(actNames ?? agent.memories.map((m) => m.name)).join(', ')
+  // The listing failed and no name is known: one line says so, with "Try again", where the access line goes.
+  const namesLine =
+    namesFailed && agent.memories.length > 0 && names === '' ? (
+      <View style={[styles.fact, styles.rule]} testID={testIdWithKey('AgentDetailsNamesFailed')}>
+        <Icon name="alert-outline" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
+        <View style={styles.entryText}>
+          <ThemedText style={styles.factText} accessibilityRole="alert">
+            {t('ConnectedAgents.MemoryNamesFailed')}
+          </ThemedText>
+          {onRetryNames ? (
+            <TouchableOpacity
+              onPress={onRetryNames}
+              accessibilityRole="button"
+              accessibilityLabel={t('ConnectedAgents.TryAgain')}
+              testID={testIdWithKey('AgentDetailsNamesTryAgain')}
+              style={{ minHeight: 44, justifyContent: 'center' }}
+            >
+              <ThemedText style={styles.link}>{t('ConnectedAgents.TryAgain')}</ThemedText>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      </View>
+    ) : null
   const chip =
     agent.status === 'connectedUntil' ? (
       <AgentStatusChip status="connectedUntil" until={agent.until ?? ''} />
@@ -262,7 +298,13 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
           const c = counts?.[memory.id]
           return (
             <View key={memory.id} style={styles.memory} accessible testID={testIdWithKey('AgentDetailsMemoryCount')}>
-              <ThemedText style={[styles.factText, styles.bold]}>{memory.name}</ThemedText>
+              {memory.name === '' && namesFailed ? (
+                <ThemedText style={styles.small} testID={testIdWithKey('AgentDetailsMemoryNameUnknown')}>
+                  {t('ConnectedAgents.MemoryNameUnknown')}
+                </ThemedText>
+              ) : (
+                <ThemedText style={[styles.factText, styles.bold]}>{memory.name}</ThemedText>
+              )}
               {counts === undefined ? (
                 <ActivityIndicator size="small" style={{ alignSelf: 'flex-start' }} />
               ) : !c || c.failed || c.count === undefined ? (
@@ -335,13 +377,17 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
                 {t('ConnectedAgents.CanUseInEveryRoom', { names: roomNames })}
               </ThemedText>
             </View>
-          ) : null
-        ) : agent.memories.length > 0 ? (
+          ) : (
+            namesLine
+          )
+        ) : names !== '' ? (
           <View style={[styles.fact, styles.rule]} accessible>
             <Icon name="check" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
             <ThemedText style={styles.factText}>{t('ConnectedAgents.CanUseMemory', { names })}</ThemedText>
           </View>
-        ) : null}
+        ) : (
+          namesLine
+        )}
         <View style={[styles.fact, styles.rule]} accessible>
           <Icon name="shield-outline" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
           <ThemedText style={styles.factText}>{t('ConnectedAgents.VtaKeepsItToThese')}</ThemedText>
