@@ -1,7 +1,9 @@
 /**
  * Polls one revoked HCP connection's notice (`useHcpNoticePoll`) while a screen that shows its notice line is open: the
  * "AI agents" list (one per revoked connection) and the HCP agent's details. Calls `onChange` when the notice it reads
- * changes ("Telling…" to "was told at <time>"), so the screen reads its records again. Draws nothing.
+ * changes ("Telling…" to "was told at <time>"), so the screen reads its records again. Draws nothing. With an
+ * agent's details open over the list (a stack keeps the list mounted), both mount one for the same connection; they
+ * share one poll (`useHcpNotice`), so the VTA sees one schedule, and each screen still hears of the change.
  *
  * Mount it only for a connection that is already revoked, keyed by its id: `useHcpNotice` schedules its polls only
  * when the record is revoked as it mounts.

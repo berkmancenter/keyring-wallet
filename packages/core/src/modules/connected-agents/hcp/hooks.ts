@@ -57,6 +57,7 @@ import { type HcpSubjectCache, hcpSubjectStore } from './subject'
 import type { HcpConnection, HcpConnectLink } from './types'
 import { hcpVtaPort, type HcpVtaPort } from './vtaPort'
 import { readHcpAudit } from './whatItSaw/audit'
+import { type HcpManagementPort, hcpManagementPort } from './memories/managementPort'
 import { readHcpSummary } from './whatItSaw/summary'
 import { hcpWhatItSawView, type HcpWhatItSawResult } from './whatItSaw/view'
 
@@ -84,7 +85,14 @@ export interface HcpPorts {
    * {@link hcpPorts} always sets it. Without it, the act is never offered.
    */
   keepConnected?: HcpKeepConnectedService
+  /**
+   * The memories list, edit and delete (`./memories/managementPort.ts`), one per session, so the VTA's discovery answer
+   * is asked once; {@link hcpPorts} always sets it.
+   */
+  management?: HcpManagementPort
   clock: () => Date
+  /** The VTA's DID ({@link hcpPorts} always sets it): keys the revoke-notice poll, which every root's ports share. */
+  vtaDid?: string
 }
 
 /**
@@ -110,7 +118,9 @@ export function hcpPorts(
     subjects: hcpSubjectStore(agent, vtaDid, now),
     answers: new HcpAnswersStore(agent),
     keepConnected: hcpKeepConnectedPort({ port, store, intents: new HcpKeepConnectedIntentStore(agent), clock: now }),
+    management: hcpManagementPort({ port }),
     clock: now,
+    vtaDid,
   }
 }
 
@@ -262,8 +272,8 @@ export function useHcpKeepConnected(): {
  * settles. Returns the record as last read; it polls nothing for a record that is not revoked or already settled.
  */
 export function useHcpNoticePoll(id: string): HcpConnection | undefined {
-  const { port, store, clock } = useHcpPorts()
-  return useHcpNotice({ port, store, clock }, id)
+  const { port, store, clock, vtaDid } = useHcpPorts()
+  return useHcpNotice({ port, store, clock, scope: vtaDid }, id)
 }
 
 /**

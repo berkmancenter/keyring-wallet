@@ -3,8 +3,9 @@
  * agent details"; canvas frames 6, 6b, 11 in its no-room form and 11d). Views only: the routes and hooks are wired in a
  * later PR, and nothing here is reachable.
  */
-import { fireEvent, render } from '@testing-library/react-native'
+import { fireEvent, render, within } from '@testing-library/react-native'
 import React from 'react'
+import type * as reactI18next from 'react-i18next'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { testIdWithKey } from '../../../utils/testable'
@@ -176,12 +177,15 @@ describe('AgentDetailsView', () => {
     expect(tree.getByText('Rooms.AgentBadge')).toBeTruthy()
     expect(tree.getByText('ConnectedAgents.BelongsTo')).toBeTruthy()
     expect(tree.getByText('ConnectedAgents.ConnectedUntil')).toBeTruthy()
-    expect(tree.getByText('ConnectedAgents.Memories')).toBeTruthy()
+    // Each memory has its own row, so the group does not name them a second time (run 1, F9).
+    expect(tree.queryByText('ConnectedAgents.Memories')).toBeNull()
+    expect(tree.queryByText('ConnectedAgents.NoMemory')).toBeNull()
+    expect(tree.getByText('Education')).toBeTruthy()
     expect(tree.getByText('ConnectedAgents.CanUseMemory')).toBeTruthy()
     expect(tree.getByText('ConnectedAgents.VtaKeepsItToThese')).toBeTruthy()
     // P0 has no rooms and the P1 lines wait for step 7.14.
     expect(tree.queryByText('ConnectedAgents.CanUseInEveryRoom')).toBeNull()
-    expect(tree.queryByText(/MentionAs|AnswersOthers/)).toBeNull()
+    expect(tree.queryByText(/MentionInRooms|MentionAs|AnswersOthers/)).toBeNull()
   })
 
   it('counts each memory, says a rise, and calls out a memory over the limit, and only that one', () => {
@@ -214,6 +218,85 @@ describe('AgentDetailsView', () => {
     expect(tree.getAllByText('ConnectedAgents.MemoryCountNoDate')).toHaveLength(1)
     // Control: the one with a date keeps the dated words.
     expect(tree.getAllByText('ConnectedAgents.MemoryCount')).toHaveLength(1)
+  })
+
+  it('says what "Change memories" does, under its label', () => {
+    const { tree } = details()
+    const rowEl = tree.getByTestId(id('AgentDetailsChangeMemories'))
+    expect(within(rowEl).getByText('ConnectedAgents.ChangeMemoriesHelper')).toBeTruthy()
+    expect(rowEl.props.accessibilityHint).toBe('ConnectedAgents.ChangeMemoriesHelper')
+  })
+
+  it('says when a temporary agent disconnects, under "Keep it connected", and only with that button', () => {
+    const { tree } = details({ onKeepConnected: jest.fn() })
+    expect(tree.getByTestId(id('AgentDetailsKeepConnected'))).toBeTruthy()
+    expect(tree.getByTestId(id('AgentDetailsKeepConnectedHelper'))).toHaveTextContent(
+      'ConnectedAgents.KeepConnectedHelper'
+    )
+    // Control: no button (not passed), no line; nor for an agent kept connected. It is given an end time here so the
+    // line's own gate (a temporary agent) is what keeps it out, not the missing time.
+    expect(details().tree.queryByTestId(id('AgentDetailsKeepConnectedHelper'))).toBeNull()
+    const kept = details({
+      onKeepConnected: jest.fn(),
+      agent: agent({ status: 'connected', temporary: false, until: '14:30' }),
+    }).tree
+    expect(kept.queryByTestId(id('AgentDetailsKeepConnectedHelper'))).toBeNull()
+  })
+
+  it('gives the "Keep it connected" line only where the button is: not on an expired agent, nor once its own line is shown', () => {
+    // Expired: no "Keep it connected", so no line. It keeps its end time, as the app gives it (AgentDetailsScreen's
+    // agentRow), so the status gate is what keeps the line out.
+    const expired = details({ onKeepConnected: jest.fn(), agent: agent({ status: 'expired', until: '14:30' }) }).tree
+    expect(expired.queryByTestId(id('AgentDetailsKeepConnected'))).toBeNull()
+    expect(expired.queryByTestId(id('AgentDetailsKeepConnectedHelper'))).toBeNull()
+    // After a press, the act's own line replaces the button, and the helper goes with it.
+    const pressed = details({
+      onKeepConnected: jest.fn(),
+      actionLines: { keepConnected: { key: 'KeepNotSaved' } },
+    }).tree
+    expect(pressed.getByTestId(id('AgentDetailsKeepConnectedLine'))).toBeTruthy()
+    expect(pressed.queryByTestId(id('AgentDetailsKeepConnectedHelper'))).toBeNull()
+  })
+
+  it('leaves the revoked line out while a revoke is not confirmed: the VTA may still list the agent', () => {
+    const tree = details({ agent: agent({ status: 'revokeNotConfirmed', until: undefined }) }).tree
+    expect(tree.queryByTestId(id('AgentDetailsRevokedOutcome'))).toBeNull()
+  })
+
+  it('says what revoking did once the agent is revoked, and not before', () => {
+    const revoked = details({ agent: agent({ status: 'revoked', until: undefined }) }).tree
+    expect(revoked.getByTestId(id('AgentDetailsRevokedOutcome'))).toHaveTextContent('ConnectedAgents.RevokedOutcome')
+    // Control: a connected agent has no such line.
+    expect(details().tree.queryByTestId(id('AgentDetailsRevokedOutcome'))).toBeNull()
+  })
+
+  it('passes the time to the "Keep it connected" line, and names unescaped, so an apostrophe is not &#39;', () => {
+    const t = (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key)
+    // The module object, as agentChat.test.tsx spies on it: a namespace import cannot be spied on.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const i18nModule = require('react-i18next') as typeof reactI18next
+    const spy = jest
+      .spyOn(i18nModule, 'useTranslation')
+      .mockReturnValue({ t, i18n: { language: 'en' } } as unknown as ReturnType<typeof reactI18next.useTranslation>)
+    try {
+      const raw = { interpolation: { escapeValue: false } }
+      const { tree } = details({ onKeepConnected: jest.fn(), agent: agent({ name: "Ada's helper" }) })
+      expect(tree.getByTestId(id('AgentDetailsKeepConnectedHelper'))).toHaveTextContent(
+        `ConnectedAgents.KeepConnectedHelper ${JSON.stringify({ time: '14:30' })}`
+      )
+      expect(tree.getByText(`ConnectedAgents.BelongsTo ${JSON.stringify({ owner: 'Ada', ...raw })}`)).toBeTruthy()
+      const revoked = details({ agent: agent({ name: "Ada's helper", status: 'revoked', until: undefined }) }).tree
+      expect(revoked.getByTestId(id('AgentDetailsRevokedOutcome'))).toHaveTextContent(
+        `ConnectedAgents.RevokedOutcome ${JSON.stringify({ name: "Ada's helper", ...raw })}`
+      )
+      // The warning's own text, not its row: the row also holds the alert icon's glyph.
+      const changed = details({ agent: agent({ name: "Ada's helper", keyChanged: true }) }).tree
+      expect(
+        changed.getByText(`ConnectedAgents.KeyChanged ${JSON.stringify({ name: "Ada's helper", ...raw })}`)
+      ).toBeTruthy()
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('says "No memory." for an agent with none', () => {

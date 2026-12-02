@@ -33,6 +33,8 @@ jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 const id = (key: string) => testIdWithKey(key)
 const show = (node: React.ReactElement) => render(<BasicAppContext>{node}</BasicAppContext>)
 const none = () => undefined
+/** The details pass names unescaped, as the room sheet does; the test translation prints parameters. */
+const RAW = { interpolation: { escapeValue: false } }
 
 /** The row and its confirmation as the container composes them, over a `set` the test controls. */
 const Composed: React.FC<{ value: boolean; set: (on: boolean) => Promise<AnswersOthersSetResult> }> = ({
@@ -263,7 +265,7 @@ describe('AgentDetailsView, the P1 lines', () => {
     expect(tree.getAllByText('ConnectedAgents.CanUseInEveryRoom')).toHaveLength(1)
     expect(tree.getAllByText('ConnectedAgents.CanUseEveryRoomAs')).toHaveLength(1)
     expect(tree.queryByText('ConnectedAgents.CanUseMemory')).toBeNull()
-    expect(tree.getByText('ConnectedAgents.MentionAs')).toBeTruthy()
+    expect(tree.getByText('ConnectedAgents.MentionInRooms')).toBeTruthy()
     expect(tree.getByTestId(id('AnswersOthers'))).toBeTruthy()
   })
 
@@ -289,7 +291,7 @@ describe('AgentDetailsView, the P1 lines', () => {
       ).toBeTruthy()
       expect(tree.getByText(`ConnectedAgents.CanUseEveryRoomAs ${JSON.stringify({ persona: 'Ada' })}`)).toBeTruthy()
       expect(
-        tree.getByText(`ConnectedAgents.MentionAs ${JSON.stringify({ handle: 'notes-helper-7f3k' })}`)
+        tree.getByText(`ConnectedAgents.MentionInRooms ${JSON.stringify({ handle: 'notes-helper-7f3k', ...RAW })}`)
       ).toBeTruthy()
       // control: the bound memories alone are not what the room line names when act holds more.
       expect(
@@ -355,7 +357,7 @@ describe('with the switches off, the details and the list are as on the tip', ()
     list: text(show(<AgentListView {...listProps(LIST_ROWS)} />)),
   })
   const noP1 = ({ details, list }: ReturnType<typeof drawn>) => {
-    expect(details.queryByText('ConnectedAgents.MentionAs')).toBeNull()
+    expect(details.queryByText('ConnectedAgents.MentionInRooms')).toBeNull()
     expect(details.queryByTestId(id('AnswersOthers'))).toBeNull()
     expect(details.queryByText('ConnectedAgents.CanUseInEveryRoom')).toBeNull()
     expect(details.queryByText('ConnectedAgents.CanUseEveryRoomAs')).toBeNull()
@@ -387,7 +389,7 @@ describe('with the switches off, the details and the list are as on the tip', ()
     setAgentConnectEnabled(true)
     setAgentRoomsEnabled(true)
     const { details, list } = drawn()
-    expect(details.getByText('ConnectedAgents.MentionAs')).toBeTruthy()
+    expect(details.getByText('ConnectedAgents.MentionInRooms')).toBeTruthy()
     expect(details.getByTestId(id('AnswersOthers'))).toBeTruthy()
     expect(list.getAllByTestId(id('AgentRowAnswersOthers'))).toHaveLength(2)
     expect({ details: text(details), list: text(list) }).not.toEqual(tip())

@@ -497,13 +497,13 @@
         "Rooms.AgentBadge",
         "ConnectedAgents.BelongsTo",
         "ConnectedAgents.ConnectedUntil",
-        "ConnectedAgents.Memories",
         "ConnectedAgents.MemoryCount",
         "ConnectedAgents.MemoryCountRose",
         "ConnectedAgents.MemoryCountWarning",
         "ConnectedAgents.CanUseMemory",
         "ConnectedAgents.VtaKeepsItToThese",
         "ConnectedAgents.ChangeMemories",
+        "ConnectedAgents.ChangeMemoriesHelper",
         "ConnectedAgents.Extend"
       ],
       "frameOnly": [
@@ -560,13 +560,13 @@
         "ConnectedAgents.MemoryAccessChanged",
         "ConnectedAgents.MemoryAccessChangedLine",
         "ConnectedAgents.RestoreMemoryAccess",
-        "ConnectedAgents.Memories",
         "ConnectedAgents.MemoryCount",
         "ConnectedAgents.MemoryCountRose",
         "ConnectedAgents.MemoryCountWarning",
         "ConnectedAgents.CanUseMemory",
         "ConnectedAgents.VtaKeepsItToThese",
         "ConnectedAgents.ChangeMemories",
+        "ConnectedAgents.ChangeMemoriesHelper",
         "ConnectedAgents.Extend"
       ],
       "frameOnly": [
@@ -593,13 +593,13 @@
         "ConnectedAgents.BelongsTo",
         "ConnectedAgents.StatusConnected",
         "ConnectedAgents.KeyChanged",
-        "ConnectedAgents.Memories",
         "ConnectedAgents.MemoryCount",
         "ConnectedAgents.MemoryCountRose",
         "ConnectedAgents.MemoryCountWarning",
         "ConnectedAgents.CanUseMemory",
         "ConnectedAgents.VtaKeepsItToThese",
-        "ConnectedAgents.ChangeMemories"
+        "ConnectedAgents.ChangeMemories",
+        "ConnectedAgents.ChangeMemoriesHelper"
       ],
       "frameOnly": [
         {
@@ -643,7 +643,6 @@
         "Rooms.AgentBadge",
         "ConnectedAgents.BelongsTo",
         "ConnectedAgents.StatusExpired",
-        "ConnectedAgents.Memories",
         "ConnectedAgents.MemoryCount",
         "ConnectedAgents.MemoryCountRose",
         "ConnectedAgents.MemoryCountWarning",
