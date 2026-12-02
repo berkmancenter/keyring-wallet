@@ -29,6 +29,7 @@ export type WhatItSawCopyKey =
   | 'WhatItSawTold'
   | 'WhatItSawNotTold'
   | 'WhatItSawEmpty'
+  | 'WhatItSawUnknown'
   | 'WhatItSawUnreachable'
   | 'WhatItSawRefused'
   | 'WhatItSawMore'
@@ -126,6 +127,14 @@ export const WHAT_IT_SAW_COPY: Record<
     fr: "Il n'a encore rien lu.",
     ptBr: 'Ainda não leu nada.',
     source: 'companion finding 6',
+  },
+  // Beyond the brief's table: the agent's grant is not known yet, so neither a list nor "hasn't read anything" is true.
+  // The French and Portuguese are PROPOSED, like the other additions here, and need a native reader's approval.
+  WhatItSawUnknown: {
+    en: "We can't tell yet what it has read.",
+    fr: "Nous ne pouvons pas encore dire ce qu'il a lu.",
+    ptBr: 'Ainda não é possível saber o que ele leu.',
+    source: 'PROPOSED',
   },
   WhatItSawUnreachable: {
     en: "We couldn't reach your VTA, so this list may be out of date.",
