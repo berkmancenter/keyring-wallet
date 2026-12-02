@@ -60,7 +60,8 @@ import { testIdWithKey } from '../../../utils/testable'
 import EmojiPickerSheet from '../../chat/emoji/EmojiPickerSheet'
 import { isAgentRoomsEnabled } from '../../connected-agents/agentRoomsFlag'
 import { useRoomAgents, useRoomMentionables } from '../../connected-agents/rooms/hooks'
-import { AddAgentFlowFor } from '../components/AddAgentFlow'
+import { AddAgentFlowFor, openConnectAgentFor } from '../components/AddAgentFlow'
+import { agentsElsewhereOf } from '../components/AgentsElsewhereLine'
 import { type ComposerContext, RoomComposer, type RoomComposerProps } from '../components/RoomComposer'
 import { RoomFileSheet } from '../components/RoomFileSheet'
 import { isUnconfirmed, RoomFromLastTime } from '../components/RoomFromLastTime'
@@ -202,17 +203,22 @@ const AgentRoomComposer: React.FC<RoomComposerProps & { roomId: string }> = ({ r
   const mentionables = useRoomMentionables(roomId)
   const [adding, setAdding] = useState(false)
   const hasAgent = room.offered && (room.addable.length > 0 || mentionables.length > 0)
+  // Agents, but none of this room's persona (283.7): the sheet says why none can be added, and the way on.
+  const elsewhere = hasAgent ? undefined : agentsElsewhereOf(room)
+  const navigation = useNavigation()
   return (
     <>
       <RoomComposer
         {...props}
         moreSheet={
-          hasAgent
+          hasAgent || elsewhere
             ? {
                 showAddAgent: room.addable.length > 0,
                 setting: room.setting,
                 tier: room.tier,
                 onAddAgent: () => setAdding(true),
+                elsewhere,
+                onConnectAgent: () => openConnectAgentFor(navigation, room.personaDid),
               }
             : undefined
         }

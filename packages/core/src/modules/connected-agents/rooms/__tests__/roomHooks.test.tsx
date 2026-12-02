@@ -147,6 +147,33 @@ describe('useRoomAgents', () => {
     const { result } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
     await waitFor(() => expect(result.current.offered).toBe(true))
     expect(result.current.addable).toEqual([])
+    // 283.7: still never addable (ruling 4), but said: one active agent of one other persona, by that persona's name.
+    // The revoked one is not counted. Bob's persona is not among the phone's personas here, so it has no name.
+    expect(result.current.elsewhere).toEqual({ personaNames: [''], agents: 1 })
+    expect(result.current.personaDid).toBe(PERSONA)
+  })
+
+  it('names the other persona when the phone holds it, and counts each of its active agents', async () => {
+    const second = agentRecord({ id: 'did:key:z6MkBobs2', name: 'Bobs 2', ownerPersonaDid: OTHER_PERSONA })
+    const { services } = fakeServices({ records: [otherPersona, second] })
+    const named = {
+      ...services,
+      personas: async () => [
+        { did: PERSONA, name: 'Ada at work' },
+        { did: OTHER_PERSONA, name: 'Ada at home' },
+      ],
+    } as unknown as ConnectedAgentsServices
+    const { result } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(named) })
+    await waitFor(() => expect(result.current.offered).toBe(true))
+    expect(result.current.elsewhere).toEqual({ personaNames: ['Ada at home'], agents: 2 })
+  })
+
+  it('CONTROL: only agents of this persona (or none active elsewhere): no elsewhere at all', async () => {
+    const expired = agentRecord({ id: 'did:key:z6MkOld', ownerPersonaDid: OTHER_PERSONA, state: 'revoked' })
+    const { services } = fakeServices({ records: [fresh, here, expired] })
+    const { result } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.offered).toBe(true))
+    expect(result.current.elsewhere).toBeUndefined()
   })
 
   it('in an attributed room, computes addable as in an open room', async () => {

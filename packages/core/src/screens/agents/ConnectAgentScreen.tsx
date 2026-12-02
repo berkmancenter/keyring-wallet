@@ -114,7 +114,7 @@ const Connected: React.FC<{
   )
 }
 
-const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) => {
+const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, route }) => {
   // The pairing command on the form and the paste step, a stopgap until D63. TODO(D63): remove.
   const pairCommand = usePairCommand()
   const { t } = useTranslation()
@@ -133,12 +133,16 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) =
     if (state.phase === 'cancelled' || state.phase === 'notFinished') back()
   }, [state.phase, back])
 
+  // Opened for a persona (a room's "Connect an agent for <persona>", 283.7): that one, when it is one of the phone's.
+  const actingAs = route?.params?.actingAs
   const onContinue = useCallback(
     (choice: ConnectFormChoice) => {
-      // The persona the owner acts as: the first one on this VTA (the "Acting as" row is #1101's).
-      void pairing.start({ ...choice, ownerPersonaDid: personas[0]?.did ?? '' }).catch(() => undefined)
+      // The persona the owner acts as: the one asked for, else the first one on this VTA (the "Acting as" row is
+      // #1101's).
+      const owner = personas.find((p) => p.did === actingAs)?.did ?? personas[0]?.did ?? ''
+      void pairing.start({ ...choice, ownerPersonaDid: owner }).catch(() => undefined)
     },
-    [pairing, personas]
+    [pairing, personas, actingAs]
   )
 
   const onLink = useCallback(

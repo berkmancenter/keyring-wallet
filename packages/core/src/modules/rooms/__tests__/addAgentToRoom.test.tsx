@@ -240,6 +240,26 @@ describe('room info, wired to the room hooks (both switches on)', () => {
 
   beforeEach(() => navigate().mockClear())
 
+  // 283.7: his agents all belong to another persona, so the section was absent and nothing said why.
+  test('agents only of another persona: the section says why, with "Connect an agent for <persona>"', async () => {
+    const tree = await openRoomInfo({
+      inRoom: [],
+      addable: [],
+      personaDid: 'did:web:ada-at-work',
+      elsewhere: { personaNames: ['Ada at home'], agents: 2 },
+    })
+    expect(tree.getByTestId(id('AgentsElsewhere'))).toBeTruthy()
+    expect(tree.getByText('Rooms.AgentsBelongToElsewhere')).toBeTruthy()
+    expect(tree.queryByTestId(id('AgentRoomAdd'))).toBeNull()
+    // The every-room note is about agents here; there are none.
+    expect(tree.queryByTestId(id('AgentRoomNote'))).toBeNull()
+    fireEvent.press(tree.getByTestId(id('AgentsElsewhereConnect')))
+    expect(navigate()).toHaveBeenCalledWith(Stacks.TabStack, {
+      screen: TabStacks.MyAgentStack,
+      params: { screen: Screens.ConnectAgent, params: { actingAs: 'did:web:ada-at-work' }, initial: false },
+    })
+  })
+
   test('draws the section from useRoomAgents for this room, under the parts', async () => {
     const tree = await openRoomInfo()
     expect(mockUseRoomAgents).toHaveBeenCalledWith(ROOM)
@@ -514,6 +534,24 @@ describe('agentRoomSection: when the section shows', () => {
       tier: 'open',
     })
     expect(agentRoomSection({ ...ROOM_AGENTS, inRoom: [] })?.canAdd).toBe(true)
+  })
+
+  it('283.7: agents only of other personas: the section, with the line and nothing to add', () => {
+    const elsewhere = { personaNames: ['Ada at home'], agents: 1 }
+    expect(agentRoomSection({ ...ROOM_AGENTS, inRoom: [], addable: [], elsewhere })).toEqual({
+      agents: [],
+      persona: PERSONA,
+      canAdd: false,
+      setting: ROOM_AGENTS.setting,
+      tier: ROOM_AGENTS.tier,
+      elsewhere: { ...elsewhere, current: PERSONA },
+    })
+    // CONTROL: an agent of this persona to add, or one in the room: the section as before, with no such line.
+    expect(agentRoomSection({ ...ROOM_AGENTS, inRoom: [], elsewhere })?.elsewhere).toBeUndefined()
+    expect(agentRoomSection({ ...ROOM_AGENTS, addable: [], elsewhere })?.elsewhere).toBeUndefined()
+    // Not offered, or this room's persona has no name to say: absent, as before.
+    expect(agentRoomSection({ ...ROOM_AGENTS, offered: false, inRoom: [], addable: [], elsewhere })).toBeNull()
+    expect(agentRoomSection({ ...ROOM_AGENTS, persona: '', inRoom: [], addable: [], elsewhere })).toBeNull()
   })
 })
 

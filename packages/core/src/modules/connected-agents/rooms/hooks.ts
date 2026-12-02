@@ -96,6 +96,14 @@ export interface RoomAgents {
   tier: RoomAgentsTier
   inRoom: RoomAgentInRoom[]
   addable: RoomAgentAddable[]
+  /** The persona the owner acts as in this room, by its DID: what "Connect an agent for <persona>" connects for. */
+  personaDid?: string
+  /**
+   * The owner's active agents that belong to OTHER personas, which ruling 4 keeps out of this room (283.7: an agent of
+   * another persona, with nothing saying why). Present only when there are some: `personaNames` holds each persona's
+   * name once ('' for one with no name), `agents` how many agents.
+   */
+  elsewhere?: { personaNames: string[]; agents: number }
 }
 export type AddRoomOutcome =
   | 'added'
@@ -204,6 +212,15 @@ export async function roomAgentsFor(
         widens: (r.rooms ?? []).some((x) => x.personaDid === actingAs) ? null : { context: contextName },
       })
     )
+  // Ruling 4 is unchanged: an agent of another persona is never addable here. Only said, so the room explains itself.
+  const others = records.filter(
+    (r) =>
+      r.state === 'active' &&
+      statusOf(r, now) !== 'expired' &&
+      roomRow(r, room.roomId) === undefined &&
+      r.ownerPersonaDid !== actingAs
+  )
+  const otherPersonas = [...new Set(others.map((r) => r.ownerPersonaDid))]
   return {
     offered: true,
     setting: setting === 'allowed' ? 'yes' : setting === 'notAllowed' ? 'no' : 'notStated',
@@ -211,6 +228,15 @@ export async function roomAgentsFor(
     tier: room.tier === 'attributed' ? 'attributed' : 'open',
     inRoom,
     addable,
+    personaDid: actingAs,
+    ...(others.length > 0
+      ? {
+          elsewhere: {
+            personaNames: otherPersonas.map((did) => personas.find((p) => p.did === did)?.name ?? ''),
+            agents: others.length,
+          },
+        }
+      : {}),
   }
 }
 

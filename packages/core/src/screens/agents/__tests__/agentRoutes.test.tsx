@@ -1621,6 +1621,37 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     expect(view.queryByTestId(id('AgentNoPersona'))).toBeNull()
   })
 
+  // 283.7: a room's "Connect an agent for <persona>" opens this screen for that persona.
+  describe('opened for a persona (actingAs)', () => {
+    const BROOK = { did: 'did:web:brook', name: 'Brook' }
+    const COLLEGE = { did: 'did:web:college', name: 'Brook at College' }
+    const continueWith = (params?: object) => {
+      const pairing = pairingIn({ phase: 'idle' })
+      mockHooks.usePersonaList = jest.fn(() => ({
+        personas: [BROOK, COLLEGE],
+        loading: false,
+        failed: false,
+        refresh: jest.fn(),
+      }))
+      const view = show(<ConnectAgentScreen {...screenProps(navigation(), params)} />)
+      fireEvent.changeText(view.getByTestId(id('ConnectAgentName')), 'Notes helper')
+      fireEvent.press(view.getByTestId(id('ConnectAgentContinue')))
+      return (pairing.start as jest.Mock).mock.calls.map(([c]) => c.ownerPersonaDid)
+    }
+
+    it("the pairing acts for that persona, when it is one of the phone's", () => {
+      expect(continueWith({ actingAs: COLLEGE.did })).toEqual([COLLEGE.did])
+    })
+
+    it('CONTROL: opened with none, the first persona, as before', () => {
+      expect(continueWith()).toEqual([BROOK.did])
+    })
+
+    it("CONTROL: a persona that is not the phone's is never used: the first one", () => {
+      expect(continueWith({ actingAs: 'did:web:stranger' })).toEqual([BROOK.did])
+    })
+  })
+
   it('confirmed draws Connected, and See details opens the new agent', () => {
     pairingIn({
       phase: 'confirmed',

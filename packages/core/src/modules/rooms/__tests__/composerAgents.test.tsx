@@ -9,10 +9,12 @@
  * The test translation answers the key (`__mocks__/react-i18next.ts`), so the views are checked by key and testID.
  */
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
+import { useNavigation as navigationOf } from '@react-navigation/native'
 import React from 'react'
 import { Modal, Platform } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
+import { Screens, Stacks, TabStacks } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
 import {
   INBOX_TRIAGE_MENTION,
@@ -259,6 +261,50 @@ describe('ComposerMoreSheet', () => {
   })
 })
 
+// 283.7: agents, but none of this room's persona; ruling 4 keeps them out, and the sheet now says why, with the way on.
+describe('ComposerMoreSheet: agents of another persona', () => {
+  const ELSEWHERE = { personaNames: ['Ada at home'], agents: 1, current: 'Ada at work' }
+  const draw = (over: Record<string, unknown> = {}) => {
+    const props = {
+      showAddAgent: false,
+      setting: 'yes' as const,
+      tier: 'open' as const,
+      onAddFile: jest.fn(),
+      onAddAgent: jest.fn(),
+      onClose: jest.fn(),
+      elsewhere: ELSEWHERE,
+      onConnectAgent: jest.fn(),
+      ...over,
+    }
+    return { props, tree: render(<BasicAppContext>{<ComposerMoreSheet {...props} />}</BasicAppContext>) }
+  }
+
+  test('one other persona: the line naming it, and "Connect an agent for <this persona>" connects', () => {
+    const { props, tree } = draw()
+    expect(tree.getByText('Rooms.AgentsBelongToElsewhere')).toBeTruthy()
+    expect(tree.getByText('Rooms.ConnectAgentFor')).toBeTruthy()
+    fireEvent.press(tree.getByTestId(id('AgentsElsewhereConnect')))
+    expect(props.onConnectAgent).toHaveBeenCalledTimes(1)
+    // "Add a file" is still there.
+    expect(tree.getByTestId(id('ComposerMoreAddFile'))).toBeTruthy()
+  })
+
+  test('several other personas, or one with no name: "other names", never one picked to name', () => {
+    for (const personaNames of [['Ada at home', 'Ada at college'], ['']]) {
+      const { tree } = draw({ elsewhere: { ...ELSEWHERE, personaNames } })
+      expect(tree.getByText('Rooms.AgentsBelongToOthersElsewhere')).toBeTruthy()
+      expect(tree.queryByText('Rooms.AgentsBelongToElsewhere')).toBeNull()
+      tree.unmount()
+    }
+  })
+
+  test('CONTROL: with an agent to add here, "Add my agent" and no such line', () => {
+    const { tree } = draw({ showAddAgent: true })
+    expect(tree.getByTestId(id('ComposerMoreAddAgent'))).toBeTruthy()
+    expect(tree.queryByTestId(id('AgentsElsewhere'))).toBeNull()
+  })
+})
+
 describe('the mention insert (mentionables given)', () => {
   test('"@no" and a pick give "@notes-helper-7f3k " in the field, never the bare name', () => {
     const onTextChange = jest.fn()
@@ -386,6 +432,34 @@ describe("Room, wired to fb's room hooks", () => {
       expect(tree.queryByTestId(id('MentionSuggestions'))).toBeNull()
     }
   )
+
+  // 283.7: Alberto's case. His agent belongs to another persona, so none is addable or in the room, and "+" picked a
+  // file with nothing saying why.
+  test('agents only of another persona: "+" opens the sheet, which says why, and its action opens Connect an agent for this persona', async () => {
+    Platform.OS = 'android'
+    mockRoomAgents = {
+      ...mockRoomAgents,
+      inRoom: [],
+      addable: [],
+      personaDid: 'did:web:ada-at-work',
+      elsewhere: { personaNames: ['Ada at home'], agents: 1 },
+    }
+    mockMentionables = []
+    const tree = await openRoom()
+    const navigate = (navigationOf() as unknown as { navigate: jest.Mock }).navigate
+    navigate.mockClear()
+    const plus = tree.getByTestId(id('RoomComposerAttach'))
+    expect(plus.props.accessibilityLabel).toBe('ConnectedAgents.ComposerAdd')
+    await act(async () => fireEvent.press(plus))
+    expect(picker).not.toHaveBeenCalled()
+    expect(tree.getByTestId(id('AgentsElsewhere'))).toBeTruthy()
+    expect(tree.queryByTestId(id('ComposerMoreAddAgent'))).toBeNull()
+    await act(async () => fireEvent.press(tree.getByTestId(id('AgentsElsewhereConnect'))))
+    expect(navigate).toHaveBeenCalledWith(Stacks.TabStack, {
+      screen: TabStacks.MyAgentStack,
+      params: { screen: Screens.ConnectAgent, params: { actingAs: 'did:web:ada-at-work' }, initial: false },
+    })
+  })
 
   test('with no active agent here (none addable, none in the room), "+" still picks a file at once', async () => {
     mockRoomAgents = { ...mockRoomAgents, inRoom: [], addable: [] }

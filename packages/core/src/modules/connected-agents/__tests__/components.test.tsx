@@ -256,6 +256,8 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/components/AgentRoomSection.tsx -> components/AgentMark',
       'modules/rooms/components/AgentRoomSheet.tsx -> components/AgentMark',
       'modules/rooms/components/AgentRoomSheet.tsx -> components/agentStyle',
+      // 283.7: the line for agents of another persona, in the "+" sheet and room info, in the agents' colours.
+      'modules/rooms/components/AgentsElsewhereLine.tsx -> components/agentStyle',
       'modules/rooms/components/AgentsSection.tsx -> components/AgentMark',
       'modules/rooms/components/AgentsSection.tsx -> components/agentStyle',
       'modules/rooms/components/ComposerMoreSheet.tsx -> components/agentStyle',

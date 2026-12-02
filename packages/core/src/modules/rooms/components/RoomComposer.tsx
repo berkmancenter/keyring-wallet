@@ -195,6 +195,7 @@ export const RoomComposer: React.FC<RoomComposerProps> = ({
   // The sheet goes, and stays gone, when the "+" does (a reply or an edit starts, the room stops taking files, the
   // member can no longer post) or the sheet is no longer given: it never comes back unasked.
   const sheetHere = !!moreSheet && !!attachHere && !unavailable
+  const connectAgent = moreSheet?.onConnectAgent
   useEffect(() => {
     if (sheetHere) return
     afterMore.current = undefined
@@ -503,6 +504,8 @@ export const RoomComposer: React.FC<RoomComposerProps> = ({
                 onAddFile={() => closeMoreThen(() => void attachRef.current())}
                 onAddAgent={() => closeMoreThen(moreSheet.onAddAgent)}
                 onClose={dismissMore}
+                elsewhere={moreSheet.elsewhere}
+                onConnectAgent={connectAgent ? () => closeMoreThen(connectAgent) : undefined}
               />
             </SafeAreaView>
           </View>

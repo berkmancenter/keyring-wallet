@@ -253,6 +253,8 @@
     "AgentVetterCard": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
     "AgentVetterLapsed": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
     "AgentWhoApprovesRow": ["src/modules/trust-tasks/screens/RequestsSection.tsx"],
+    "AgentsElsewhere": ["src/modules/rooms/components/AgentsElsewhereLine.tsx"],
+    "AgentsElsewhereConnect": ["src/modules/rooms/components/AgentsElsewhereLine.tsx"],
     "AgentsSection": ["src/modules/rooms/components/AgentsSection.tsx"],
     "AgentsSectionCaption": ["src/modules/rooms/components/AgentsSection.tsx"],
     "AgentsSectionRow": ["src/modules/rooms/components/AgentsSection.tsx"],
