@@ -248,6 +248,9 @@ export class AgentChatService {
   private readonly mismatched = new Set<string>()
   private readonly pacedTimers = new Map<string, unknown>()
   private unsubscribe: (() => void)[] = []
+  /** The resend of what a crash or a pace left has run to its end since the last start (or stop). */
+  private resumed = false
+  private resuming: Promise<void> | undefined
   private version = 0
   private readonly reports: MentionReportStore
 
@@ -259,9 +262,36 @@ export class AgentChatService {
     return (this.deps.now ?? Date.now)()
   }
 
-  /** Listen to the control and resend what a crash or a pace left. Idempotent. */
+  /**
+   * Listen to the control and resend what a crash or a pace left. Idempotent once it has succeeded: listening starts
+   * once, and the resend runs until it has read the records to its end. A start whose read failed rejects and leaves
+   * the resend to the next start (the root starts the chat again at the next agent screen, #1366), and starts while
+   * one runs share it (run 1 on 283, review of #1366: the listeners were set before the read, so a failed read was
+   * never tried again).
+   */
   public async start(): Promise<void> {
-    if (this.unsubscribe.length > 0) return
+    if (this.unsubscribe.length === 0) this.listen()
+    if (this.resumed) return
+    if (!this.resuming) {
+      const running = this.resumeLeft()
+        .then(() => {
+          this.resumed = true
+        })
+        .finally(() => {
+          if (this.resuming === running) this.resuming = undefined
+        })
+      this.resuming = running
+    }
+    return this.resuming
+  }
+
+  private async resumeLeft(): Promise<void> {
+    for (const record of await this.deps.store.list()) {
+      if (record.chatConnectionId) await this.resume(record.id, ['sending', 'paced']).catch(() => undefined)
+    }
+  }
+
+  private listen(): void {
     this.unsubscribe = [
       this.deps.control.onChat((message) => this.receive(message)),
       this.deps.control.onReceipt((receipt) => {
@@ -281,14 +311,13 @@ export class AgentChatService {
         ? [this.deps.control.onMentionReport((message) => this.receiveReport(message))]
         : []),
     ]
-    for (const record of await this.deps.store.list()) {
-      if (record.chatConnectionId) await this.resume(record.id, ['sending', 'paced']).catch(() => undefined)
-    }
   }
 
   public stop(): void {
     this.unsubscribe.forEach((u) => u())
     this.unsubscribe = []
+    // A later start resends what is left again, as a first start does.
+    this.resumed = false
     for (const timer of this.pacedTimers.values()) (this.deps.clearTimer ?? clearTimeout)(timer as never)
     this.pacedTimers.clear()
   }

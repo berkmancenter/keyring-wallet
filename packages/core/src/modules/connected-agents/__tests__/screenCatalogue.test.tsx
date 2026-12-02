@@ -109,6 +109,9 @@ const shownKeys = (node: unknown, out: string[] = [], sources: WordSource[] = WO
 // names is the one on screen when its words are read.
 const draw = async (state: ScreenState) => {
   const tree = render(<BasicAppContext>{SCREEN_STATES[state.id]()}</BasicAppContext>)
+  // A chat drawn with gifted-chat shows its list and composer only after its first layout (as Chat.test.tsx does).
+  const gifted = tree.queryByTestId('GC_WRAPPER', { includeHiddenElements: true })
+  if (gifted) fireEvent(gifted, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 800 } } })
   for (const step of state.steps ?? []) {
     if (step.press) fireEvent.press(tree.getByTestId(id(step.press), { includeHiddenElements: true }))
     await act(async () => undefined)

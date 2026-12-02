@@ -12,19 +12,28 @@ import {
 } from '@credo-ts/didcomm'
 import { act, fireEvent, render } from '@testing-library/react-native'
 import React from 'react'
+import { StyleSheet } from 'react-native'
+import MaterialCommunityIcon from 'react-native-vector-icons/MaterialCommunityIcons'
+import { GiftedChat, Send } from 'react-native-gifted-chat'
 import type * as reactI18next from 'react-i18next'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { testDefaultState } from '../../../../__tests__/contexts/store'
 import { StoreContext } from '../../../contexts/store'
 import MessageStack from '../../../navigators/MessageStack'
-import AgentChatScreen from '../../../screens/agents/AgentChatScreen'
+import AgentChatScreen, { openAgentDetails } from '../../../screens/agents/AgentChatScreen'
 import Messages from '../../../screens/Messages'
-import { Screens } from '../../../types/navigators'
+import { Screens, Stacks, TabStacks } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
 import { setAgentConnectEnabled } from '../agentConnectFlag'
 import type { AgentMessageRow } from '../chat/messageRows'
 import type { UseAgentChat } from '../chat/useAgentChat'
+import { ChatMessage } from '../../../components/chat/ChatMessage'
+import { AgentChatHeaderTitle } from '../components/AgentChatHeaderTitle'
+import { AgentTag } from '../components/AgentMark'
+import IconButton, { ButtonLocation } from '../../../components/buttons/IconButton'
+import { ThemeProvider } from '../../../contexts/theme'
+import { bifoldTheme } from '../../../theme'
 import AgentChatView, { type AgentChatViewProps, DELIVERY_KEY } from '../screens/AgentChatView'
 
 // The hooks fb-C4 gives, stood in for: the chat service, one agent's chat, and the Messages rows.
@@ -88,9 +97,16 @@ jest.mock('../../rooms/components/RoomMessageRow', () => {
   }
 })
 
-const none = () => undefined
 const formatTime = (iso: string) => iso.slice(11, 16)
 const id = (key: string) => testIdWithKey(key)
+
+/** gifted-chat draws its list and composer only after its first layout with a height (as Chat.test.tsx does). */
+const laidOut = (tree: ReturnType<typeof render>) => {
+  fireEvent(tree.getByTestId('GC_WRAPPER'), 'layout', {
+    nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 800 } },
+  })
+  return tree
+}
 
 const view = (props: Partial<AgentChatViewProps> = {}) => {
   const onSend = jest.fn()
@@ -98,7 +114,6 @@ const view = (props: Partial<AgentChatViewProps> = {}) => {
     <BasicAppContext>
       <AgentChatView
         name="Notes helper"
-        ownerName="Ada"
         messages={[
           { id: 'm1', mine: true, text: 'Summarise my notes.', at: '2026-11-27T10:38:00.000Z' },
           { id: 'm2', mine: false, text: 'Here is a summary.', at: '2026-11-27T10:39:00.000Z' },
@@ -107,11 +122,11 @@ const view = (props: Partial<AgentChatViewProps> = {}) => {
         stopped={false}
         onSend={onSend}
         formatTime={formatTime}
-        onBack={none}
         {...props}
       />
     </BasicAppContext>
   )
+  laidOut(tree)
   return { tree, onSend }
 }
 /** The words of each state line on screen, in order. */
@@ -142,28 +157,21 @@ afterEach(() => {
 })
 
 describe('AgentChatView', () => {
-  test('the header: the name, "AI agent", and who it belongs to (frame 27)', () => {
-    const { tree } = view()
-    const header = tree.getByTestId(id('AgentChatHeader'))
-    expect(header).toHaveTextContent(/Notes helper/)
-    expect(header).toHaveTextContent(/Rooms\.AgentBadge/)
-    expect(header).toHaveTextContent(/ConnectedAgents\.BelongsTo/)
-  })
-
-  test('with no owner name, "Belongs to" is left out rather than drawn with no name', () => {
-    const { tree } = view({ ownerName: undefined })
-    expect(tree.queryByText('ConnectedAgents.BelongsTo')).toBeNull()
-    // control: the name and the tag are still there
-    expect(tree.getByTestId(id('AgentChatHeader'))).toHaveTextContent(/Notes helper/)
-  })
-
   test('the bubbles, mine and the agent’s, each with its time', () => {
     const { tree } = view()
     expect(tree.getAllByTestId(id('AgentChatBubble'))).toHaveLength(2)
     expect(tree.getByText('Summarise my notes.')).toBeTruthy()
     expect(tree.getByText('Here is a summary.')).toBeTruthy()
-    expect(tree.getByText('10:38')).toBeTruthy()
-    expect(tree.getByText('10:39')).toBeTruthy()
+    // The bubble draws its time as a contact chat's does; the time this view is given is read with the message.
+    const labels = tree.getAllByTestId(id('AgentChatMessage')).map((m) => String(m.props.accessibilityLabel))
+    expect(labels).toEqual(expect.arrayContaining(['Summarise my notes., 10:38', 'Here is a summary., 10:39']))
+    // Mine on the right, the agent's on the left: the contact chat's sides (gifted-chat's user, Role.me / Role.them).
+    expect(
+      tree
+        .UNSAFE_getAllByType(ChatMessage)
+        .map((m) => m.props.messageProps.currentMessage.user._id)
+        .sort()
+    ).toEqual(['me', 'them'])
   })
 
   test('connected and waiting: no state line, and the composer takes text', () => {
@@ -216,7 +224,7 @@ describe('AgentChatView', () => {
     expect(stateLines(tree)).toEqual(['ConnectedAgents.ChatWaiting'])
     expect(tree.getByTestId(id('AgentChatInput')).props.editable).toBe(false)
     fireEvent.changeText(tree.getByTestId(id('AgentChatInput')), 'Hello?')
-    fireEvent.press(tree.getByTestId(id('AgentChatSend')))
+    fireEvent.press(tree.getByTestId('GC_SEND_TOUCHABLE'))
     expect(onSend).not.toHaveBeenCalled()
   })
 
@@ -352,7 +360,10 @@ describe('AgentChatView', () => {
 
     test('for a screen reader the bubble, its time and its line are one, in that order, and "Try again" is its own control', () => {
       const { tree } = view({ messages: [theirs, mine({ delivery: 'notSent' })], onRetry: jest.fn() })
-      const [received, sent] = tree.getAllByTestId(id('AgentChatMessage'))
+      // gifted-chat lists newest first: each message is found by its words.
+      const labelled = tree.getAllByTestId(id('AgentChatMessage'))
+      const received = labelled.find((m) => String(m.props.accessibilityLabel).startsWith('Here is a summary.'))!
+      const sent = labelled.find((m) => String(m.props.accessibilityLabel).startsWith('One more thing.'))!
       expect(received.props.accessible).toBe(true)
       expect(received.props.accessibilityLabel).toBe('Here is a summary., 10:39')
       expect(sent.props.accessibilityLabel).toBe('One more thing., 10:40, ConnectedAgents.ChatNotSent')
@@ -426,43 +437,105 @@ describe('AgentChatView', () => {
     const { tree } = view({ state: 'versionMismatch' })
     expect(stateLines(tree)).toEqual(['ConnectedAgents.VersionMismatch'])
     expect(tree.queryByTestId(id('AgentChatInput'))).toBeNull()
-    expect(tree.queryByTestId(id('AgentChatSend'))).toBeNull()
+    expect(tree.queryByTestId('GC_SEND_TOUCHABLE')).toBeNull()
   })
 
   test('send calls onSend with the text, trimmed, and clears the field', () => {
     const { tree, onSend } = view()
     fireEvent.changeText(tree.getByTestId(id('AgentChatInput')), '  Thanks.  ')
-    fireEvent.press(tree.getByTestId(id('AgentChatSend')))
+    fireEvent.press(tree.getByTestId('GC_SEND_TOUCHABLE'))
     expect(onSend).toHaveBeenCalledWith('Thanks.')
     expect(tree.getByTestId(id('AgentChatInput')).props.value).toBe('')
   })
 
-  // control: a disabled send (nothing typed) sends nothing
-  test('control: with nothing typed, send is disabled and sends nothing', () => {
-    const { tree, onSend } = view()
-    expect(tree.getByTestId(id('AgentChatSend')).props.accessibilityState).toEqual({ disabled: true })
-    fireEvent.press(tree.getByTestId(id('AgentChatSend')))
-    fireEvent.changeText(tree.getByTestId(id('AgentChatInput')), '   ')
-    fireEvent.press(tree.getByTestId(id('AgentChatSend')))
-    expect(onSend).not.toHaveBeenCalled()
+  // Review of #1384: the bubble's text is styled as the contact chat's (ChatTheme.rightText / leftText). Core's test
+  // theme is white on both sides, so Keyring's values are given here: white on the purple bubble, dark on the light.
+  test("the bubbles' words take the contact chat's text colours: mine light, the agent's dark", () => {
+    const keyringLike = {
+      ...bifoldTheme,
+      themeName: 'keyring-like-chat',
+      ChatTheme: {
+        ...bifoldTheme.ChatTheme,
+        rightText: { ...bifoldTheme.ChatTheme.rightText, color: '#FFFFFF' },
+        leftText: { ...bifoldTheme.ChatTheme.leftText, color: '#4A4A4A' },
+      },
+    }
+    const tree = render(
+      <BasicAppContext>
+        <ThemeProvider themes={[keyringLike]} defaultThemeName="keyring-like-chat">
+          <AgentChatView
+            name="Notes helper"
+            messages={[
+              { id: 'm1', mine: true, text: 'Summarise my notes.', at: '2026-11-27T10:38:00.000Z' },
+              { id: 'm2', mine: false, text: 'Here is a summary.', at: '2026-11-27T10:39:00.000Z' },
+            ]}
+            state="connected"
+            stopped={false}
+            onSend={jest.fn()}
+            formatTime={formatTime}
+          />
+        </ThemeProvider>
+      </BasicAppContext>
+    )
+    laidOut(tree)
+    const colourOf = (words: string) =>
+      StyleSheet.flatten(
+        tree.getAllByTestId(id('AgentChatBubble')).find((b) => textOf(b as unknown as Node) === words)!.props.style
+      ).color
+    expect(colourOf('Summarise my notes.')).toBe('#FFFFFF')
+    expect(colourOf('Here is a summary.')).toBe('#4A4A4A')
   })
 
-  test('Back is the view’s own', () => {
-    const onBack = jest.fn()
-    const { tree } = view({ onBack })
-    fireEvent.press(tree.getByTestId(id('AgentChatBack')))
-    expect(onBack).toHaveBeenCalled()
+  test('text typed before the session stopped: Send draws nothing to send, so a press never clears it', () => {
+    const element = (stopped: boolean) => (
+      <BasicAppContext>
+        <AgentChatView
+          name="Notes helper"
+          messages={[]}
+          state="connected"
+          stopped={stopped}
+          onSend={jest.fn()}
+          formatTime={formatTime}
+        />
+      </BasicAppContext>
+    )
+    const tree = laidOut(render(element(false)))
+    fireEvent.changeText(tree.getByTestId(id('AgentChatInput')), 'Hello?')
+    // CONTROL: open, Send holds the text.
+    expect(tree.UNSAFE_getByType(Send).props.text).toBe('Hello?')
+    tree.rerender(element(true))
+    expect(tree.UNSAFE_getByType(Send).props.text).toBe('')
+  })
+
+  // Stopped at 20, nothing reaches onSend, even if a send got past the disabled field (gifted-chat's own onSend).
+  test('stopped: a send that reaches the chat sends nothing; CONTROL: not stopped, it is sent', () => {
+    const stopped = view({ stopped: true })
+    stopped.tree.UNSAFE_getByType(GiftedChat).props.onSend([{ text: 'Hello?' }])
+    expect(stopped.onSend).not.toHaveBeenCalled()
+    const open = view()
+    open.tree.UNSAFE_getByType(GiftedChat).props.onSend([{ text: '  Hello?  ' }])
+    expect(open.onSend).toHaveBeenCalledWith('Hello?')
+  })
+
+  // control: a disabled send (nothing typed) sends nothing
+  test('control: with nothing typed, send sends nothing', () => {
+    const { tree, onSend } = view()
+    fireEvent.press(tree.getByTestId('GC_SEND_TOUCHABLE'))
+    fireEvent.changeText(tree.getByTestId(id('AgentChatInput')), '   ')
+    fireEvent.press(tree.getByTestId('GC_SEND_TOUCHABLE'))
+    expect(onSend).not.toHaveBeenCalled()
   })
 })
 
 describe('AgentChatScreen', () => {
   const screen = () => {
-    const navigation = { goBack: jest.fn() }
+    const navigation = { goBack: jest.fn(), navigate: jest.fn(), setOptions: jest.fn() }
     const tree = render(
       <BasicAppContext>
         <AgentChatScreen navigation={navigation} route={{ params: { agentId: 'did:key:z6MkNotes', name: 'Notes' } }} />
       </BasicAppContext>
     )
+    if (tree.queryByTestId('GC_WRAPPER')) laidOut(tree)
     return { tree, navigation }
   }
   beforeEach(() => {
@@ -498,7 +571,7 @@ describe('AgentChatScreen', () => {
     // Not connected, and the chat holds a message received from the agent: "in a while".
     expect(stateLines(tree)).toEqual(['ConnectedAgents.ChatNotAnsweredInAWhile ConnectedAgents.ChatWhereItAnswers'])
     fireEvent.changeText(tree.getByTestId(id('AgentChatInput')), 'Are you there?')
-    await act(async () => fireEvent.press(tree.getByTestId(id('AgentChatSend'))))
+    await act(async () => fireEvent.press(tree.getByTestId('GC_SEND_TOUCHABLE')))
     expect(mockChat.send).toHaveBeenCalledWith('Are you there?')
   })
 
@@ -711,5 +784,132 @@ describe('Messages: the agent rows (frames 26 and 29)', () => {
     fireEvent.press(tree.getByTestId(id('MessagesChipCommunity')))
     expect(tree.queryAllByTestId(id('AgentContactCard'))).toEqual([])
     expect(tree.getByTestId('room:r1')).toBeTruthy()
+  })
+})
+
+// F3 (run 1 on 283; canvas frame 10b): the stack's header, as a contact chat's, with the agent's own title.
+describe('the agent chat header (F3)', () => {
+  const title = (props: Partial<React.ComponentProps<typeof AgentChatHeaderTitle>> = {}) =>
+    render(
+      <BasicAppContext>
+        <AgentChatHeaderTitle name="Notes helper" ownerName="Ada" onOpenDetails={jest.fn()} {...props} />
+      </BasicAppContext>
+    )
+
+  test('the name, "AI agent", and who it belongs to; a tap opens the details', () => {
+    const onOpenDetails = jest.fn()
+    const tree = title({ onOpenDetails })
+    const header = tree.getByTestId(id('AgentChatHeader'))
+    expect(header).toHaveTextContent(/Notes helper/)
+    expect(header).toHaveTextContent(/Rooms\.AgentBadge/)
+    expect(header).toHaveTextContent(/ConnectedAgents\.BelongsTo/)
+    fireEvent.press(header)
+    expect(onOpenDetails).toHaveBeenCalledTimes(1)
+  })
+
+  // Review of #1384 (eb): the tag's purple cannot be read on the purple header, so it sits in a white pill.
+  test('the "AI agent" tag sits in a white pill on the dark header', () => {
+    const tag = title().UNSAFE_getByType(AgentTag)
+    expect(StyleSheet.flatten(tag.parent?.props.style)).toMatchObject({ backgroundColor: '#FFFFFF' })
+  })
+
+  test('with no owner name, "Belongs to" is left out rather than drawn with no name', () => {
+    const tree = title({ ownerName: undefined })
+    expect(tree.queryByText('ConnectedAgents.BelongsTo')).toBeNull()
+    // CONTROL: the name and the tag are still there
+    expect(tree.getByTestId(id('AgentChatHeader'))).toHaveTextContent(/Notes helper/)
+  })
+
+  test('the screen puts it in the stack header, with Details on the right, both opening the details', () => {
+    setAgentConnectEnabled(true)
+    mockService = {}
+    mockChat = {
+      messages: [],
+      reports: [],
+      state: 'connected',
+      stopped: false,
+      send: jest.fn(),
+      retry: jest.fn(),
+    } as never
+    const navigation = {
+      goBack: jest.fn(),
+      navigate: jest.fn(),
+      setOptions: jest.fn(),
+      getState: () => ({
+        routeNames: [Screens.AgentChat, Screens.AgentDetails],
+        routes: [{ name: Screens.AgentChat }],
+        index: 0,
+      }),
+    }
+    render(
+      <BasicAppContext>
+        <AgentChatScreen navigation={navigation} route={{ params: { agentId: 'did:key:z6MkNotes', name: 'Notes' } }} />
+      </BasicAppContext>
+    )
+    const options = navigation.setOptions.mock.calls.at(-1)[0]
+    expect(options.headerShown).toBe(true)
+    const header = render(<BasicAppContext>{options.headerTitle({})}</BasicAppContext>)
+    fireEvent.press(header.getByTestId(id('AgentChatHeader')))
+    expect(navigation.navigate).toHaveBeenCalledWith(Screens.AgentDetails, {
+      agentId: 'did:key:z6MkNotes',
+      name: 'Notes',
+    })
+    const right = render(<BasicAppContext>{options.headerRight()}</BasicAppContext>)
+    fireEvent.press(right.getByTestId(id('AgentChatDetails')))
+    expect(navigation.navigate).toHaveBeenCalledTimes(2)
+    // The contact chat's header button, in the header's own icon colour (review of #1384, eb).
+    expect(right.UNSAFE_getByType(IconButton).props.buttonLocation).toBe(ButtonLocation.Right)
+    expect(right.UNSAFE_getByType(MaterialCommunityIcon).props.color).toBe(bifoldTheme.ColorPalette.brand.headerIcon)
+  })
+
+  describe('openAgentDetails', () => {
+    const AGENT = 'did:key:z6MkNotes'
+    const nav = (state: object | undefined) => ({
+      goBack: jest.fn(),
+      navigate: jest.fn(),
+      setOptions: jest.fn(),
+      getState: () => state as never,
+    })
+
+    test("in My Agent, the stack's own details", () => {
+      const n = nav({
+        routeNames: [Screens.AgentDetails, Screens.AgentChat],
+        routes: [{ name: Screens.AgentChat }],
+        index: 0,
+      })
+      openAgentDetails(n, AGENT, 'Notes')
+      expect(n.navigate).toHaveBeenCalledWith(Screens.AgentDetails, { agentId: AGENT, name: 'Notes' })
+    })
+
+    test("from Messages, My Agent's details over its own screens, as the Contacts rows open them", () => {
+      const n = nav({ routeNames: [Screens.Chat, Screens.AgentChat], routes: [{ name: Screens.AgentChat }], index: 0 })
+      openAgentDetails(n, AGENT, 'Notes')
+      expect(n.navigate).toHaveBeenCalledWith(Stacks.TabStack, {
+        screen: TabStacks.MyAgentStack,
+        params: { screen: Screens.AgentDetails, params: { agentId: AGENT, name: 'Notes' }, initial: false },
+      })
+    })
+
+    test("when the chat was opened from this agent's details, back to them, never a second copy", () => {
+      const n = nav({
+        routeNames: [Screens.AgentDetails, Screens.AgentChat],
+        routes: [{ name: Screens.AgentDetails, params: { agentId: AGENT } }, { name: Screens.AgentChat }],
+        index: 1,
+      })
+      openAgentDetails(n, AGENT, 'Notes')
+      expect(n.goBack).toHaveBeenCalled()
+      expect(n.navigate).not.toHaveBeenCalled()
+    })
+
+    test("CONTROL: another agent's details below are not this agent's: its own are opened", () => {
+      const n = nav({
+        routeNames: [Screens.AgentDetails, Screens.AgentChat],
+        routes: [{ name: Screens.AgentDetails, params: { agentId: 'did:key:z6MkOther' } }, { name: Screens.AgentChat }],
+        index: 1,
+      })
+      openAgentDetails(n, AGENT, 'Notes')
+      expect(n.goBack).not.toHaveBeenCalled()
+      expect(n.navigate).toHaveBeenCalledWith(Screens.AgentDetails, { agentId: AGENT, name: 'Notes' })
+    })
   })
 })
