@@ -1883,6 +1883,16 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
       )
     })
 
+    it('an expired code: "expired" at once, before the form, and nothing is scanned', () => {
+      const pairing = pairingIn({ phase: 'idle' })
+      const expired = BASE_CODE().replace(/_exp=\d+/, `_exp=${Math.floor(Date.now() / 1000) - 600}`)
+      const view = show(<ConnectAgentScreen {...screenProps(navigation(), { link: expired })} />)
+      expect(view.getByTestId(id('ConnectFailure'))).toBeTruthy()
+      expect(view.getByLabelText('ConnectedAgents.FailExpired')).toBeTruthy()
+      expect(view.queryByTestId(id('ConnectAgentForm'))).toBeNull()
+      expect(pairing.scan).not.toHaveBeenCalled()
+    })
+
     it('a code the pairing cannot take: said at once, before the form, and nothing is scanned', () => {
       const pairing = pairingIn({ phase: 'idle' })
       const view = show(

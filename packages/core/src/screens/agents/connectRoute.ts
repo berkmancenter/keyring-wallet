@@ -8,14 +8,17 @@
  * @module screens/agents/connectRoute
  */
 import { readHcpConnectLink } from '../../modules/connected-agents/hcp/connectLink'
-import { Screens } from '../../types/navigators'
+import type { StackNavigationProp } from '@react-navigation/stack'
+
+import { MyAgentStackParams, Screens } from '../../types/navigators'
 
 export type ConnectRoute = 'hcp' | 'base'
 
 /** The path a scanned or pasted code takes. */
 export const connectRouteOf = (text: string): ConnectRoute => (readHcpConnectLink(text) ? 'hcp' : 'base')
 
-type Navigates = { navigate: (name: string, params?: object) => void }
+/** A My Agent stack screen's navigation, where both connect screens are registered. */
+type Navigates = Pick<StackNavigationProp<MyAgentStackParams>, 'navigate'>
 
 /** Open the path for `text` from a screen of the My Agent stack, where both are registered. */
 export function openConnectFor(navigation: Navigates, text: string): void {
