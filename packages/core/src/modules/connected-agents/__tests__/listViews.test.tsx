@@ -177,7 +177,7 @@ describe('AgentDetailsView', () => {
     expect(tree.getByText('ConnectedAgents.VtaKeepsItToThese')).toBeTruthy()
     // P0 has no rooms and the P1 lines wait for step 7.14.
     expect(tree.queryByText('ConnectedAgents.CanUseInEveryRoom')).toBeNull()
-    expect(tree.queryByText(/MentionAs|AnswersOthers/)).toBeNull()
+    expect(tree.queryByText(/MentionInRooms|MentionAs|AnswersOthers/)).toBeNull()
   })
 
   it('counts each memory, says a rise, and calls out a memory over the limit, and only that one', () => {
@@ -225,18 +225,20 @@ describe('AgentDetailsView', () => {
     expect(tree.getByTestId(id('AgentDetailsKeepConnectedHelper'))).toHaveTextContent(
       'ConnectedAgents.KeepConnectedHelper'
     )
-    // Control: no button (not passed), no line; nor for an agent kept connected, which has no end time.
+    // Control: no button (not passed), no line; nor for an agent kept connected. It is given an end time here so the
+    // line's own gate (a temporary agent) is what keeps it out, not the missing time.
     expect(details().tree.queryByTestId(id('AgentDetailsKeepConnectedHelper'))).toBeNull()
     const kept = details({
       onKeepConnected: jest.fn(),
-      agent: agent({ status: 'connected', temporary: false, until: undefined }),
+      agent: agent({ status: 'connected', temporary: false, until: '14:30' }),
     }).tree
     expect(kept.queryByTestId(id('AgentDetailsKeepConnectedHelper'))).toBeNull()
   })
 
   it('gives the "Keep it connected" line only where the button is: not on an expired agent, nor once its own line is shown', () => {
-    // Expired: rowActions offers no Extend, so neither the button nor its line is drawn.
-    const expired = details({ onKeepConnected: jest.fn(), agent: agent({ status: 'expired', until: undefined }) }).tree
+    // Expired: no "Keep it connected", so no line. It keeps its end time, as the app gives it (AgentDetailsScreen's
+    // agentRow), so the status gate is what keeps the line out.
+    const expired = details({ onKeepConnected: jest.fn(), agent: agent({ status: 'expired', until: '14:30' }) }).tree
     expect(expired.queryByTestId(id('AgentDetailsKeepConnected'))).toBeNull()
     expect(expired.queryByTestId(id('AgentDetailsKeepConnectedHelper'))).toBeNull()
     // After a press, the act's own line replaces the button, and the helper goes with it.
