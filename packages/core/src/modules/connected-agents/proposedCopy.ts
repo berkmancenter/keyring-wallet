@@ -57,6 +57,8 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
     '#1122 obligation 1: a Remove the VTA still lists, with the step 7.10 revoke absent (revokeUnavailable)',
   RemoveNotConfirmed:
     '#1122 obligation 1: a Remove whose revoke a full listing does not show done (revokeNotConfirmed)',
+  ListLoadFailed:
+    '283.7 (eb, 12-02): the AI agents list could not be read, or not within its wait; with "Try again", never a cause',
   MemoryNamesFailed:
     '283.7 (eb, 12-02): the memories\' names could not be listed and none is known; in the access line\'s place, with "Try again"',
   MemoryNameUnknown: '283.7 (eb, 12-02): a memory row whose name could not be listed, in muted text, never as its name',

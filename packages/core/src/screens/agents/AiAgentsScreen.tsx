@@ -6,6 +6,9 @@
  * - Extend re-asks through Approve and the owner's confirmation (`AgentExtendSheet`), Remove is `actions.remove`, and Revoke opens
  *   the same Revoke sheet as the details (`AgentRevokeSheet`), so one routed `revokeAgentConnection` call serves both.
  * - The listing is read again on each return to this screen, and after each act.
+ * - **Never a spinner for ever, never a blank list (283.7).** A read that is still running after
+ *   {@link LIST_LOAD_WAIT_MS} with nothing to show, or that failed with nothing read, draws "Couldn't load your agents."
+ *   with "Try again", which reads the list again. A read that lands later replaces the line with the list.
  *
  * Where the administered VTA serves the HCP lane (`useHcpLane()`, Alberto 2026-12-02), this screen draws the HCP list
  * instead (`HcpAgentListView` over `useHcpConnections()`; backlog 2 R1, "Decided here"; backlog 4 part 5): its Connect
@@ -42,6 +45,25 @@ import { testIdWithKey } from '../../utils/testable'
 import { AgentExtendSheet, AgentRevokeSheet, agentRow, formatAgentTime } from './AgentDetailsScreen'
 import { AgentScanCamera } from './ConnectAgentScreen'
 import HcpNoticePoll from './HcpNoticePoll'
+
+/**
+ * How long the list spins with nothing to show before it says it couldn't load. Longer than one VTA ask through the
+ * mediator can take when it has to open its socket first (`SOCKET_OPEN_TIMEOUT_MS` 8 s plus `ASK_TIMEOUT_MS` 15 s), so
+ * a slow but working read is not called a failure; well short of the minutes a stuck read spun on 283.7.
+ */
+export const LIST_LOAD_WAIT_MS = 30 * 1000
+
+/** True once `waiting` has held for `LIST_LOAD_WAIT_MS`; false whenever it stops, and again from each new `attempt`. */
+function useWaitedTooLong(waiting: boolean, attempt: number): boolean {
+  const [tooLong, setTooLong] = useState(false)
+  useEffect(() => {
+    setTooLong(false)
+    if (!waiting) return
+    const timer = setTimeout(() => setTooLong(true), LIST_LOAD_WAIT_MS)
+    return () => clearTimeout(timer)
+  }, [waiting, attempt])
+  return tooLong
+}
 
 type AiAgentsScreenProps = StackScreenProps<MyAgentStackParams, Screens.AiAgents>
 
@@ -113,6 +135,16 @@ const BaseAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
   }, [refresh])
   const open = sheet ? agents.find((a) => a.id === sheet.id) : undefined
 
+  // Nothing to show: spinning past the wait, or a read that ended with nothing read.
+  const spinning = loading && agents.length === 0
+  const [attempt, setAttempt] = useState(0)
+  const waitedTooLong = useWaitedTooLong(spinning, attempt)
+  const failed = agents.length === 0 && (waitedTooLong || (!read && !loading))
+  const tryAgain = useCallback(() => {
+    setAttempt((n) => n + 1)
+    void refresh()
+  }, [refresh])
+
   // P1's list line (backlog 3 T3) only with the rooms switch: with it off, the rows are the tip's.
   const rooms = isAgentRoomsEnabled()
   const list = (answersOthers?: Readonly<Record<string, boolean>>) => (
@@ -127,6 +159,8 @@ const BaseAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
             : agents.map(agentRow)
       }
       read={read}
+      failed={failed}
+      onTryAgain={tryAgain}
       actionLines={lines}
       onOpen={(id) => {
         const agent = agents.find((a) => a.id === id)

@@ -284,8 +284,10 @@ const NOT_READ: { agents: AgentView[]; read: boolean } = { agents: [], read: fal
  * `loading` keeps its meaning (a read is running), except while the stored rows are what is shown: they are drawn, so
  * the list is not loading. An empty list that is being read again is loading, as before, never "No agents".
  *
- * `refresh` reads the stored records again as well while they are what is shown, so a Remove (or any change) shows at
- * once even while the reconcile is slow or failing; a stored read that then finds none clears the rows.
+ * `refresh` reads the stored records again as well while they are what is shown, or while no reconciled read has
+ * landed, so a Remove (or any change) shows at once even while the reconcile is slow, failing or never answers, and
+ * "Try again" on a list with nothing read can still draw the agents stored on the phone; a stored read that then finds
+ * none clears the rows.
  */
 export function useAgentConnections(): {
   agents: AgentView[]
@@ -359,9 +361,16 @@ export function useAgentConnections(): {
   // A refresh (after Remove, Revoke or Extend, or on coming back to the list) reads the stored records again too
   // while they are what is shown: until the first reconciled read lands, which can take minutes or keep failing on a
   // slow VTA, only they show the change. A removed agent's row went only when a reconciled read did (run on 283.4).
+  // Also while no reconciled read has landed at all (283.7: a reconcile that never answered left the list spinning, and
+  // "Try again" only joined it): the phone's own records are read again, so any stored there show.
+  const reconciledReadNow = useRef(reconciled.value.read)
+  reconciledReadNow.current = reconciled.value.read
   const refreshReconciled = reconciled.refresh
   const refresh = useCallback(async () => {
-    await Promise.all([refreshReconciled(), showingStoredNow.current ? refreshStored() : undefined])
+    await Promise.all([
+      refreshReconciled(),
+      showingStoredNow.current || !reconciledReadNow.current ? refreshStored() : undefined,
+    ])
   }, [refreshReconciled, refreshStored])
   return { agents: value.agents, loading, read: value.read, refresh }
 }

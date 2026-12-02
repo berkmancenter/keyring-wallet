@@ -93,6 +93,24 @@ describe('AgentListView', () => {
     expect(list([]).tree.queryByTestId(id('AgentListNone'))).toBeNull()
   })
 
+  it("failed: one line with Try again, in place of the spinner or an empty list, and never 'No agents'", () => {
+    const onTryAgain = jest.fn()
+    for (const agents of [undefined, []]) {
+      const { tree } = list(agents, { failed: true, onTryAgain })
+      expect(tree.getByText('ConnectedAgents.ListLoadFailed')).toBeTruthy()
+      expect(tree.queryByTestId(id('AgentListLoading'))).toBeNull()
+      expect(tree.queryByTestId(id('AgentListNone'))).toBeNull()
+      fireEvent.press(tree.getByTestId(id('AgentListTryAgain')))
+    }
+    expect(onTryAgain).toHaveBeenCalledTimes(2)
+  })
+
+  it('// control: failed is never drawn beside a row; the rows are what is shown', () => {
+    const { tree } = list([row()], { failed: true, onTryAgain: jest.fn() })
+    expect(tree.queryByTestId(id('AgentListFailed'))).toBeNull()
+    expect(tree.getAllByTestId(id('AgentRow'))).toHaveLength(1)
+  })
+
   it('draws a card per agent with its name and status in words, and opens the details on a tap', () => {
     const { props, tree } = list([row(), row({ id: 'b', name: 'Travel agent', status: 'expired', until: undefined })])
     expect(tree.getAllByTestId(id('AgentRow'))).toHaveLength(2)
