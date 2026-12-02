@@ -20,9 +20,10 @@ import KeyboardView from '../components/views/KeyboardView'
 import { EventTypes, minPINLength } from '../constants'
 import { TOKENS, useServices } from '../container-api'
 import { useAnimatedComponents } from '../contexts/animated-components'
-import { useAuth } from '../contexts/auth'
+import { LockoutReason, useAuth } from '../contexts/auth'
 import { useStore } from '../contexts/store'
 import { useTheme } from '../contexts/theme'
+import { usePINCheckAttempts } from '../hooks/lockout'
 import usePreventScreenCapture from '../hooks/screen-capture'
 import { usePINValidation } from '../hooks/usePINValidation'
 import { HistoryCardType, HistoryRecord } from '../modules/history/types'
@@ -33,7 +34,10 @@ import { testIdWithKey } from '../utils/testable'
 
 const PINChange: React.FC<StackScreenProps<SettingStackParams, Screens.ChangePIN>> = () => {
   const { agent } = useAppAgent()
-  const { checkWalletPIN, rekeyWallet } = useAuth()
+  const { checkWalletPIN, rekeyWallet, lockOutUser } = useAuth()
+  // The old PIN's check counts attempts, like the unlock screen: the same count and the same lockout (hooks/lockout.ts).
+  const lockApp = useCallback(() => lockOutUser?.(LockoutReason.Logout), [lockOutUser])
+  const attempts = usePINCheckAttempts(lockApp)
   const [PIN, setPIN] = useState('')
   const [PINTwo, setPINTwo] = useState('')
   const [PINOld, setPINOld] = useState('')
@@ -96,9 +100,12 @@ const PINChange: React.FC<StackScreenProps<SettingStackParams, Screens.ChangePIN
   const checkOldPIN = useCallback(
     async (PIN: string): Promise<boolean> => {
       const valid = await checkWalletPIN(PIN)
+      if (valid) attempts.right()
       if (!valid) {
         setPINOld('')
         setOldClearSignal((n) => n + 1)
+        // Locked: the app locks, and the unlock flow shows the lockout screen.
+        if (attempts.wrong().lockedOut) return false
         setModalState({
           visible: true,
           title: t('PINCreate.InvalidPIN'),
@@ -108,7 +115,7 @@ const PINChange: React.FC<StackScreenProps<SettingStackParams, Screens.ChangePIN
       }
       return valid
     },
-    [checkWalletPIN, t, setModalState, clearModal]
+    [checkWalletPIN, t, setModalState, clearModal, attempts]
   )
 
   const logHistoryRecord = useCallback(() => {
