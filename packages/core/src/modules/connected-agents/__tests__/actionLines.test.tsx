@@ -36,6 +36,7 @@ const EVERY_KEY: Record<AgentActionLineKey, true> = {
   ActionExpired: true,
   ActionNotConfirmed: true,
   ActionNotApplied: true,
+  MemoriesNotChanged: true,
   RestoreLastMemory: true,
   ExtendNoCredential: true,
   RemoveNotAvailable: true,
@@ -53,6 +54,10 @@ describe("the action lines' words", () => {
   const FR = (fr as unknown as { ConnectedAgents: Strings }).ConnectedAgents
   const PT = (ptBr as unknown as { ConnectedAgents: Strings }).ConnectedAgents
 
+  // The one line §6 quotes: its words are the accepted wording of 2026-12-01, so it is settled and not a proposal
+  // (components.test.tsx holds that a string §6 quotes is not also listed as proposed).
+  const SETTLED: ReadonlySet<AgentActionLineKey> = new Set(['MemoriesNotChanged'])
+
   it('has every line in en, fr and pt-br, each a proposal until §6 quotes it', () => {
     for (const key of KEYS) {
       expect([key, typeof EN[key], typeof FR[key], typeof PT[key], key in PROPOSED_COPY]).toEqual([
@@ -60,7 +65,7 @@ describe("the action lines' words", () => {
         'string',
         'string',
         'string',
-        true,
+        !SETTLED.has(key),
       ])
     }
   })
@@ -71,10 +76,17 @@ describe("the action lines' words", () => {
     )
   })
 
-  it('never promises a later fix, never offers "Try again", and never says "nothing changed" of an unconfirmed send', () => {
+  it('never promises a later fix, never says "nothing changed" of an unconfirmed send, and says "Try again" in one line only', () => {
+    // "Try again" is said where trying again is certainly right and nowhere else: a memory change the VTA answered
+    // and does not show (the accepted wording of 2026-12-01). Every other line is of an outcome a retry would repeat,
+    // or of one that may have landed.
     for (const key of KEYS) {
-      expect([key, /try again|will check|later|soon/i.test(EN[key])]).toEqual([key, false])
+      expect([key, /will check|later|soon/i.test(EN[key])]).toEqual([key, false])
+      expect([key, /try again/i.test(EN[key])]).toEqual([key, key === 'MemoriesNotChanged'])
     }
+    expect(EN.MemoriesNotChanged).toBe("Couldn't change its memories. Try again.")
+    // An agent whose access has ended is never told to try again.
+    expect(EN.ActionExpired).not.toMatch(/try again/i)
     // The line for "not reached, refused, or sent with no answer" must be true in all three.
     expect(EN.ActionNotConfirmed).not.toMatch(/nothing (was )?changed|couldn't reach/i)
     // control: the pattern bites on the words this rule replaced.

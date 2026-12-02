@@ -47,8 +47,9 @@ const OWN: Partial<Record<AgentActionName, Partial<Record<AgentActionCode, Agent
     goneUnproven: 'RemoveGoneUnproven',
   },
   keepConnected: { notSaved: 'KeepNotSaved', notRecorded: 'KeepNotRecorded', vdc: 'KeepNoCredential' },
-  addMemory: { lastMemory: 'RestoreLastMemory' },
-  removeMemory: { lastMemory: 'RestoreLastMemory' },
+  // A memory change the VTA answered and does not wholly show: trying again is right. Its own words, with "Try again".
+  addMemory: { lastMemory: 'RestoreLastMemory', notApplied: 'MemoriesNotChanged' },
+  removeMemory: { lastMemory: 'RestoreLastMemory', notApplied: 'MemoriesNotChanged' },
 }
 
 const ALL_CODES: AgentActionCode[] = [
@@ -78,6 +79,28 @@ describe('agentActionLine: every code an action returns has its agreed line', ()
         expect(line === null ? null : line.key).toBe(expected)
       })
     }
+
+  it('"Couldn\'t change its memories. Try again." is for a memory change the VTA answered and does not show, and for nothing else', () => {
+    const withIt = (Object.entries(RETURNS) as [AgentActionName, AgentActionCode[]][]).flatMap(([action, codes]) =>
+      [...new Set([...codes, ...ALL_CODES, 'expired' as AgentActionCode])]
+        .filter((code) => agentActionLine(action, code)?.key === 'MemoriesNotChanged')
+        .map((code) => `${action} + ${code}`)
+    )
+    expect(withIt.sort()).toEqual(['addMemory + notApplied', 'removeMemory + notApplied'])
+    // A change the VTA did not confirm may have landed: it keeps the line that is true either way, never "couldn't".
+    for (const action of ['addMemory', 'removeMemory'] as const) {
+      expect(agentActionLine(action, 'unreachable').key).toBe('ActionNotConfirmed')
+      // An agent whose access has ended is never told to try again.
+      expect(agentActionLine(action, 'expired').key).toBe('ActionExpired')
+    }
+    // CONTROL: the same code on another action keeps the shared line.
+    expect(agentActionLine('extend', 'notApplied').key).toBe('ActionNotApplied')
+    expect(agentActionLine('addMemory', 'notApplied', 'Laptop agent')).toEqual({
+      key: 'MemoriesNotChanged',
+      name: 'Laptop agent',
+    })
+    expect(agentActionLine('addMemory', 'notApplied')).toEqual({ key: 'MemoriesNotChanged' })
+  })
 
   it('no action answers silently: every code gives a line, but for retryPending’s unreachable, which the plan settles', () => {
     for (const action of Object.keys(RETURNS) as AgentActionName[])
