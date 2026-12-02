@@ -309,6 +309,102 @@ describe('rooms as Messages rows', () => {
       expect(list.result.current.unread).toBe(0)
     })
 
+    // Review of #1451: on a cold start every read failing left "No posts yet" for good (later reads ask only what came
+    // after), and a failing agent cost ten waits.
+    describe('a read that fails', () => {
+      const failingFor = (s: ReturnType<typeof serviceWith>, keys: Set<string>) => {
+        const read = s.readNote.getMockImplementation()!
+        s.readNote.mockImplementation(async (roomId: string, key: string) => {
+          if (keys.has(key)) throw new Error('VtaNoAnswer')
+          return read(roomId, key)
+        })
+      }
+
+      test('on a cold start: one read, not ten; the row is still reading, never "No posts yet"', async () => {
+        const notes = { planning: [message('n1', 1), message('n2', 2), message('n3', 3)] }
+        const s = serviceWith([room('planning')], notes, { n1: chat('One'), n2: chat('Two'), n3: chat('Three') })
+        failingFor(s, new Set(['n1', 'n2', 'n3']))
+        const { list } = mount(s)
+        await flush()
+        expect(s.readNote).toHaveBeenCalledTimes(1)
+        const row = list.result.current.rows.rows[0]
+        expect(row.reading).toBe(true)
+        expect(row.lastPost).toBeUndefined()
+      })
+
+      test('read again at the next read, though nothing new is listed; then quoted, and no longer reading', async () => {
+        const notes = { planning: [message('n1', 1), message('n2', 2), message('n3', 3)] }
+        const s = serviceWith([room('planning')], notes, { n1: chat('One'), n2: chat('Two'), n3: chat('Three') })
+        const down = new Set(['n1', 'n2', 'n3'])
+        failingFor(s, down)
+        const { list } = mount(s)
+        await flush()
+        down.clear()
+        await act(async () => refreshRoomRows())
+        // The listing asked only after version 3, so it listed nothing; the kept record was read anyway.
+        expect(s.listNotes).toHaveBeenLastCalledWith('planning', { sinceVersion: 3 })
+        const row = list.result.current.rows.rows[0]
+        expect(row.lastPost?.text).toBe('Three')
+        expect(row.reading).toBeUndefined()
+      })
+
+      test('the record read again shows nowhere: the older ones not tried before are read next', async () => {
+        const notes = { planning: [message('n1', 1), reaction('r2', 2)] }
+        const s = serviceWith([room('planning')], notes, { n1: chat('Hello'), r2: '👍' })
+        const down = new Set(['n1', 'r2'])
+        failingFor(s, down)
+        const { list } = mount(s)
+        await flush()
+        expect(s.readNote).toHaveBeenCalledTimes(1)
+        down.clear()
+        await act(async () => refreshRoomRows())
+        expect(list.result.current.rows.rows[0].lastPost?.text).toBe('Hello')
+      })
+
+      test('CONTROL: a record shown nowhere does not stop the reads; the failed one after it does', async () => {
+        const notes = { planning: [message('n1', 1), message('n2', 2), reaction('r3', 3)] }
+        const s = serviceWith([room('planning')], notes, { n1: chat('Hello'), n2: chat('Later'), r3: '👍' })
+        failingFor(s, new Set(['n2']))
+        const { list } = mount(s)
+        await flush()
+        // r3 read and passed over; n2 fails, so n1 waits for the next read.
+        expect(s.readNote.mock.calls.map(([, key]) => key)).toEqual(['r3', 'n2'])
+        expect(list.result.current.rows.rows[0].reading).toBe(true)
+      })
+
+      test('with a post quoted before, the row keeps it while the newer one is read again', async () => {
+        const notes: Record<string, NoteSummary[]> = { planning: [message('n1', 1)] }
+        const s = serviceWith([room('planning')], notes, { n1: chat('Hello'), n2: chat('Later') })
+        const { list } = mount(s)
+        await flush()
+        notes.planning.push(message('n2', 2))
+        const down = new Set(['n2'])
+        failingFor(s, down)
+        await act(async () => refreshRoomRows())
+        expect(list.result.current.rows.rows[0].lastPost?.text).toBe('Hello')
+        expect(list.result.current.rows.rows[0].reading).toBeUndefined()
+        down.clear()
+        await act(async () => refreshRoomRows())
+        expect(list.result.current.rows.rows[0].lastPost?.text).toBe('Later')
+      })
+    })
+
+    test('a post with a file and no words is quoted and counted', async () => {
+      const notes: Record<string, NoteSummary[]> = { planning: [message('n1', 1)] }
+      const bodies: Record<string, string> = { n1: chat('Hello') }
+      const s = serviceWith([room('planning')], notes, bodies)
+      const { list } = mount(s)
+      await flush()
+      const agenda = { fileId: 'file-agenda', name: toInertText('agenda.pdf'), mediaType: 'application/pdf' }
+      notes.planning.push(message('n2', 2, { files: [agenda] }))
+      bodies.n2 = ''
+      await act(async () => refreshRoomRows())
+      const row = list.result.current.rows.rows[0]
+      expect(row.unread).toBe(1)
+      expect(row.lastPost).toBeDefined()
+      expect(row.lastPost?.text).not.toBe('Hello')
+    })
+
     test('a record that reads with nothing to show (no words, no file): not quoted, and not counted', async () => {
       const notes: Record<string, NoteSummary[]> = { planning: [message('n1', 1)] }
       const bodies: Record<string, string> = { n1: chat('Hello') }

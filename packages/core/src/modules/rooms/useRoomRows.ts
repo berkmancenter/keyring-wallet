@@ -156,6 +156,11 @@ interface Track {
    * under it were never counted, so while `seen` is below it the count is a floor ({@link moreUnread}).
    */
   windowFloor?: number
+  /**
+   * Records the row could not read, and those after them not tried yet, newest first: a later listing asks only what
+   * came after `newest`, so it would never list them again. Read again at the next read of the room (review of #1451).
+   */
+  retry?: NoteSummary[]
 }
 
 /** Whether records the first read left below its window may be unread: the member has not seen down to its floor. */
@@ -342,7 +347,11 @@ async function readRoom(service: RoomsService, room: RoomSummary, track: Track |
   // post (a higher version, an earlier time) never takes the row back.
   // A record shown nowhere (a reaction, a withdrawn message) is not the row's: the last thing that is shows instead, or
   // what the row had. A listing's entry can't tell one on a sealed room, so it takes a read each, a few at most.
-  for (const candidate of newestFirst(standing).slice(0, ROW_READS_MAX)) {
+  // With them, those an earlier read could not read: listed again, the listing's entry is the one used.
+  const retried = (track?.retry ?? []).filter((r) => !listing.notes.some((n) => n.key === r.key))
+  const candidates = newestFirst([...standing, ...retried]).slice(0, ROW_READS_MAX)
+  next.retry = undefined
+  for (const [i, candidate] of candidates.entries()) {
     const at = candidate.updatedAt ? new Date(candidate.updatedAt) : undefined
     if (next.at && at && at.getTime() < next.at.getTime()) break
     let read: NoteSummary
@@ -350,9 +359,12 @@ async function readRoom(service: RoomsService, room: RoomSummary, track: Track |
       read = await service.readNote(room.roomId, candidate.key)
     } catch {
       // Not read: its listing entry alone would be quoted as an empty chat post, "Message" (283.7: "Member …: Message",
-      // and nothing new in the room). The row keeps what it quoted, or an older post read here. Still counted, by
-      // design: it is most likely a real post not opened yet, and the room's own screen clears it as it does any.
-      continue
+      // and nothing new in the room). Still counted, by design: it is most likely a real post not opened yet, and the
+      // room's own screen clears it as it does any. The reads stop here, so an agent that does not answer costs one
+      // wait, not ten; this and the older ones not tried are read again next time (review of #1451). Until then the row
+      // keeps what it quoted, and with nothing quoted yet it is still reading, never "No posts yet".
+      next.retry = candidates.slice(i)
+      break
     }
     const post = postOf(read, actingAs)
     const place = placeOf(post)
@@ -392,7 +404,16 @@ const rowOf = (
   ...(moreUnread(track) ? { unreadMore: true } : {}),
   lastPost: track?.last,
   // Never read: it is reading, unless its read was refused for good, which the row says instead.
-  ...(room.joined === false ? { notJoined: true } : track ? {} : cannotRead ? { cannotRead } : { reading: true }),
+  // Read, but its newest post not read yet (that read failed, and is asked again): still reading, not "No posts yet".
+  ...(room.joined === false
+    ? { notJoined: true }
+    : track
+      ? !track.last && track.retry?.length
+        ? { reading: true }
+        : {}
+      : cannotRead
+        ? { cannotRead }
+        : { reading: true }),
   tier: room.tier,
   ...(room.validUntil !== undefined ? { validUntil: room.validUntil } : {}),
 })
