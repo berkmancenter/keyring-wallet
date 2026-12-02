@@ -22,7 +22,7 @@
 import { ensureAppium, stopAppium, tapTestId, existsTestId, scrollToTestId, screenshot, sleep, waitForTestId } from "./lib/driver.js";
 import { buttonsOnScreen } from "./lib/filledButtons.js";
 import { makeDriver } from "./lib/keyringRoles.js";
-import { unlockIfLocked } from "./lib/flows.js";
+import { unlockIfLocked, openMyVta } from "./lib/flows.js";
 
 const platform = process.env.PLATFORM ?? "android";
 const person = process.env.PERSON ?? "person";
@@ -57,7 +57,7 @@ async function backFromRequests(driver) {
 }
 
 async function openAgentHome(driver) {
-  await (await waitForTestId(driver, "MyAgent", 30000)).click();
+  await openMyVta(driver, 30000);
   // A linked phone's My Agent hands over to the agent home before it paints
   // (bifold #484); there is no panel and no "Open your agent" to fall back on.
   await waitForTestId(driver, "AgentHome", 30000).catch((e) => {

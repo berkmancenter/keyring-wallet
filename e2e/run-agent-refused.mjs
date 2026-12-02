@@ -30,7 +30,7 @@ import { readFileSync } from "node:fs";
 import { deleteAcl, linkedPhoneEntries, listAcl } from "./lib/aclCleanup.js";
 import { ensureAppium, existsTestId, screenshot, scrollToTestId, sleep, stopAppium, tapTestId, waitForTestId } from "./lib/driver.js";
 import { makeDriver, textOf, unlockToHome } from "./lib/keyringRoles.js";
-import { restartApp } from "./lib/flows.js";
+import { restartApp, openMyVta } from "./lib/flows.js";
 import { join } from "./lib/pages/join.js";
 import { createRows } from "./lib/rows.js";
 import { createHvAdmin, soleRequestSince } from "./openvtc/hvAdmin.js";
@@ -129,7 +129,7 @@ try {
     if (!toast && (await existsTestId(d, "Toast", 500))) toast = (await textOf(d, "ToastTitle").catch(() => "")) || "(a toast)";
   };
   const linkStatus = async () => {
-    await tapTestId(d, "MyAgent", 15000);
+    await openMyVta(d, 15000);
     await lookForToast();
     const status = (await existsTestId(d, "RemovedPhone", 3000)) ? "removed" : await textOf(d, "VtaStatusText").catch(() => "(no status line)");
     await lookForToast();
@@ -180,10 +180,10 @@ try {
   // heartbeat path has nothing to judge (its rows say what the link was instead).
   const onlineBefore = statusBefore === "Online";
   if (HEARTBEAT && !onlineBefore) {
-    removedShown = await (async () => { await tapTestId(d, "MyAgent", 15000); return existsTestId(d, "RemovedPhone", 5000); })().catch(() => false);
+    removedShown = await (async () => { await openMyVta(d, 15000); return existsTestId(d, "RemovedPhone", 5000); })().catch(() => false);
     rows.skip(N("refused-link-removed"), `no verdict: the link was "${statusBefore}" before the removal, not Online, so presence had no tick to make · after: ${statuses.join(", ") || "(not sampled)"} · RemovedPhone ${removedShown}`);
   } else await rows.row(N("refused-link-removed"), async () => {
-    await tapTestId(d, "MyAgent", 15000);
+    await openMyVta(d, 15000);
     removedShown = await existsTestId(d, "RemovedPhone", 30000);
     const again = removedShown && Boolean(await scrollToTestId(d, "VtaLinkScanAgain", 4).catch(() => false));
     await screenshot(d, N("refused-my-agent")).catch(() => undefined);

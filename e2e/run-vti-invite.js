@@ -46,7 +46,7 @@ import { createSession, ensureAppium, stopAppium, screenshot, dumpSource, sleep,
 import { MAY_FLIP_CRITERIA, criteriaNote } from "./lib/criteria.js";
 import { androidCaps, iosCaps, iosDeviceCaps } from "./lib/config.js";
 import os from "node:os";
-import { completeOnboarding, dismissTourIfPresent, enableDidCommV2, CONFIRM_APPEARS_WITHIN_MS, handleBiometricConfirmIfPresent, leaveCommunityInApp, openMyAgentPanel, pasteLinkFromHome, pasteLinkOnScanScreen, unlockIfLocked } from "./lib/flows.js";
+import { completeOnboarding, dismissTourIfPresent, enableDidCommV2, CONFIRM_APPEARS_WITHIN_MS, handleBiometricConfirmIfPresent, leaveCommunityInApp, openMyAgentPanel, pasteLinkFromHome, pasteLinkOnScanScreen, unlockIfLocked, openMyVta } from "./lib/flows.js";
 import { printSuccess, printFailure } from "./lib/banner.js";
 import { holdCriteriaLock } from "./lib/criteriaLock.js";
 import { assertDirectoryConsentOff, assertNoDidShown } from "./lib/gateChecks.js";
@@ -205,7 +205,7 @@ async function openMyAgentConnected(d, timeout = 180000) {
 /** My Agent → the agent screen → I was invited. */
 async function openInvitedFlow(d) {
   await dismissTourIfPresent(d);
-  await (await waitForTestId(d, "MyAgent", 30000)).click();
+  await openMyVta(d, 30000);
   // A linked phone's My Agent hands over to the agent home before it paints
   // (bifold #484); there is no panel and no "Open your agent" to fall back on.
   await waitForTestId(d, "AgentHome", 30000).catch((e) => {

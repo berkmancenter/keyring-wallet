@@ -9,7 +9,7 @@
 import "./lib/cli-guard.js";
 import { createSession, ensureAppium, stopAppium, screenshot, sleep, waitForTestId, byTestId, existsTestId } from "./lib/driver.js";
 import { androidCaps } from "./lib/config.js";
-import { unlockIfLocked } from "./lib/flows.js";
+import { unlockIfLocked, openMyVta } from "./lib/flows.js";
 import { printSuccess, printFailure } from "./lib/banner.js";
 
 const APP_ID = "asml.bkc.harvard.wallet";
@@ -29,7 +29,7 @@ try {
   console.log("[e2e] the updated app opened, and the wallet unlocked");
 
   // The tab that was trapped.
-  await (await waitForTestId(d, "MyAgent", 30000)).click();
+  await openMyVta(d, 30000);
   await sleep(3000);
   if (await existsTestId(d, "HeaderText", 3000)) {
     await screenshot(d, "upgrade-b-still-broken");

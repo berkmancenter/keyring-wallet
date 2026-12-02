@@ -41,7 +41,7 @@ import { linkFrom, nextAfterLink, readPairOutput } from "./lab-agent-connect/lib
 import { printFailure, printSuccess } from "./lib/banner.js";
 import { androidCaps } from "./lib/config.js";
 import { byTestId, createSession, ensureAppium, existsTestId, screenshot, sleep, stopAppium, tapTestId, waitForTestId } from "./lib/driver.js";
-import { ensureDeveloperToggle, restartApp, unlockIfLocked } from "./lib/flows.js";
+import { unlockIfLocked } from "./lib/flows.js";
 import { runPath } from "./lib/runDir.js";
 import { typeExact } from "./lib/typeExact.js";
 
@@ -177,10 +177,8 @@ try {
   d = await createSession("android", { ...androidCaps(), "appium:fullReset": false, "appium:noReset": true, "appium:enforceAppInstall": false });
   await waitForTestId(d, "EnterPIN", 120000).catch(() => undefined);
   await unlockIfLocked(d);
+  // Agent connect is on in every build (2026-12-02): no Developer switch to turn on.
   await waitForTestId(d, "Contacts", 300000);
-  await ensureDeveloperToggle(d, "ToggleEnableAgentConnect", "AI agents: connect an agent", { wantOn: true });
-  await restartApp(d);
-  await waitForTestId(d, "Contacts", 120000);
 
   // 1. The owner starts in Keyring: "Connect an agent", a name, then Continue to the scanner (§3.2 step 1).
   await tapTestId(d, "MyAgent", 30000);

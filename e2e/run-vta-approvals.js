@@ -50,7 +50,7 @@ import path from "node:path";
 
 import { dumpSource, ensureAppium, existsTestId, screenshot, scrollToTestId, sleep, stopAppium, tapTestId, waitForTestId } from "./lib/driver.js";
 import { makeDriver, textOf, unlockToHome } from "./lib/keyringRoles.js";
-import { unlockIfLocked } from "./lib/flows.js";
+import { unlockIfLocked, openMyVta } from "./lib/flows.js";
 import { listAcl, ownedBy, removeRunKeys } from "./lib/aclCleanup.js";
 import { printFailure, printSuccess } from "./lib/banner.js";
 import { buildLacks } from "./lib/buildHas.js";
@@ -143,7 +143,7 @@ async function awaitCard(d, ms) {
     if (!homeChecked && !(await existsTestId(d, "AgentRequestsRow", 300)) && !(await existsTestId(d, "AgentSegment_manage", 300))) {
       homeChecked = true;
       if (!(await existsTestId(d, "AgentApprovalCard", 300))) {
-        await tapTestId(d, "MyAgent", 5000).catch(() => undefined);
+        await openMyVta(d, 5000).catch(() => undefined);
         await scrollToTestId(d, "AgentRequestsRow", 8).catch(() => undefined);
       }
     }
@@ -245,7 +245,7 @@ try {
     log("device PIN set (after the link)");
     await sleep(8000);
   }
-  await tapTestId(d, "MyAgent", 15000);
+  await openMyVta(d, 15000);
   // Where the approval card shows: on the Manage segment before bifold #297; after it, in the Requests section of the
   // agent's home (VtaAgentHome → RequestsSection, always rendered since 239), which can sit below the fold. Scroll to
   // it there, and only when there is none go to Agent settings: the 1012-2223 rerun on 240 checked AgentRequestsRow

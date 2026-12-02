@@ -7,14 +7,18 @@
  *   the same Revoke sheet as the details (`AgentRevokeSheet`), so one routed `revokeAgentConnection` call serves both.
  * - The listing is read again on each return to this screen, and after each act.
  *
- * With HCP on (`isHcpEnabled()`, read once when the screen mounts), this screen draws the HCP list instead
- * (`HcpAgentListView` over `useHcpConnections()`; backlog 2 R1, "Decided here"; backlog 4 part 5): its Connect opens the
- * scanner, and the link read goes to `HcpConnect`; a tap on a card opens `HcpAgentDetails`. One screen never shows
- * both lists or two Connect buttons. With HCP off the base list is drawn exactly as before, and no HCP hook is called.
+ * Where the administered VTA serves the HCP lane (`useHcpLane()`, Alberto 2026-12-02), this screen draws the HCP list
+ * instead (`HcpAgentListView` over `useHcpConnections()`; backlog 2 R1, "Decided here"; backlog 4 part 5): its Connect
+ * opens the scanner, and the link read goes to `HcpConnect`; a tap on a card opens `HcpAgentDetails`. One screen never
+ * shows both lists or two Connect buttons. Elsewhere (no VTA, a VTA without the lane, or no answer in time) the base
+ * list is drawn exactly as before, and no HCP hook is called. While the answer for this VTA is not in, a neutral
+ * loading state, so the tab never draws one list and then the other.
  */
+import { useIsFocused } from '@react-navigation/native'
 import type { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Modal } from 'react-native'
+import { useTranslation } from 'react-i18next'
+import { ActivityIndicator, Modal, View } from 'react-native'
 
 import {
   useAgentActions,
@@ -23,8 +27,8 @@ import {
 } from '../../modules/connected-agents/ConnectedAgentsProvider'
 import { isAgentRoomsEnabled } from '../../modules/connected-agents/agentRoomsFlag'
 import { answersOthersOffered } from '../../modules/connected-agents/answersOthers'
-import { isHcpEnabled } from '../../modules/connected-agents/hcp/hcpFlag'
 import { useHcpActions, useHcpConnections } from '../../modules/connected-agents/hcp/hooks'
+import { useHcpLane } from '../../modules/connected-agents/hcp/useHcpLane'
 import HcpAgentListView from '../../modules/connected-agents/hcp/screens/HcpAgentListView'
 import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
 import AgentListView from '../../modules/connected-agents/screens/AgentListView'
@@ -33,6 +37,7 @@ import type { AgentActionLine } from '../../modules/connected-agents/components/
 import ConnectScanView from '../../modules/connected-agents/screens/ConnectScanView'
 import { usePairCommand } from '../../modules/connected-agents/pairCommand'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
+import { testIdWithKey } from '../../utils/testable'
 
 import { AgentExtendSheet, AgentRevokeSheet, agentRow, formatAgentTime } from './AgentDetailsScreen'
 import { AgentScanCamera } from './ConnectAgentScreen'
@@ -240,10 +245,26 @@ const HcpAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
   )
 }
 
+/** While the lane is being asked about: nothing that a list would replace. */
+const LaneChecking: React.FC = () => {
+  const { t } = useTranslation()
+  return (
+    <View
+      style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
+      testID={testIdWithKey('AiAgentsChecking')}
+      accessible
+      accessibilityLabel={t('VtaLink.Checking')}
+    >
+      <ActivityIndicator />
+    </View>
+  )
+}
+
 const AiAgentsScreen: React.FC<AiAgentsScreenProps> = (props) => {
-  // Read once when the screen mounts, as the stack reads its switches: a change applies on the next launch.
-  const [hcp] = useState(isHcpEnabled)
-  return hcp ? <HcpAgentList {...props} /> : <BaseAgentList {...props} />
+  // Shown again: a VTA that gave no list is asked again (bounded, hcpServed.ts).
+  const lane = useHcpLane(useIsFocused())
+  if (lane === 'checking') return <LaneChecking />
+  return lane === 'hcp' ? <HcpAgentList {...props} /> : <BaseAgentList {...props} />
 }
 
 export default AiAgentsScreen

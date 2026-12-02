@@ -24,7 +24,7 @@ import {
 } from "./lib/driver.js";
 import {
   completeOnboarding,
-  ensureDeveloperToggle,
+  openMyVta,
   unlockIfLocked,
 } from "./lib/flows.js";
 import {
@@ -70,17 +70,10 @@ try {
     await completeOnboarding(driver, { firstName: "Walk", lastName: "Agent" });
   }
   await screenshot(driver, "prep-onboarded");
-  // The link panel is the My Agent tab's only with agent connect off: on, the tab opens AI agents (§7.8). A re-run
-  // after a walk finds it on, so it is turned off here, and the walk turns it on again.
-  await ensureDeveloperToggle(
-    driver,
-    "ToggleEnableAgentConnect",
-    "AI agents: connect an agent",
-    { wantOn: false },
-  );
-  // The switch is off, so the My Agent tab is still the VTA's home. With no VTA yet it shows the link panel's doors at
-  // once (scan, or "No code? Use your agent's address"); with one, Add is behind the switcher's chip.
-  await tapTestId(driver, "MyAgent", 30000);
+  // Agent connect is on in every build (2026-12-02), so the VTA's screens are under Settings, "My VTA" (§7.8), and the
+  // My Agent tab opens AI agents. With no VTA yet My VTA shows the link panel's doors at once (scan, or "No code? Use
+  // your agent's address"); with one, Add is behind the switcher's chip.
+  await openMyVta(driver, 30000);
   // An earlier attempt that reached the owner code leaves the address path there, with the same code kept. A restart
   // shows the link panel first, and "Use your agent's address" then reopens step 2: resume it.
   if (

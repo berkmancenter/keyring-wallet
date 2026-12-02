@@ -4,8 +4,7 @@
  * canvas frame, and every other state listed as not reached with its reason. lib/agentConnectWalk.mjs is the plan.
  *
  * Needs:
- * - a build of the app (every build carries the developer switch rows of #1126, ToggleEnableAgentConnect, off by
- *   default);
+ * - a build of the app (agent connect and its rooms are on in every build since 2026-12-02; no Developer switch);
  * - the lab stack up, with the phone linked to a lab VTA it administers (scripts/openvtc/local-vti-stack/up.sh):
  *   without it, the connect form ends at "not an administrator" and the walk says so at the first connect state.
  *
@@ -16,7 +15,16 @@
  *
  * WRITTEN, NOT YET RUN (2026-11-28): no device has walked these routes yet.
  *
- * Usage: PLATFORM=android node run-agent-connect-walk.js   (or PLATFORM=ios; E2E_KEEP_STATE=1 to reuse an install)
+ * P1 (step 7.17, the P1 lab sheet's row L19; backlog 4 part 12): with WALK_P1=1 the walk also turns on the developer
+ * switch "Agents in rooms (P1)" (#1177) and walks the P1 states' routes (lib/agentConnectWalk.mjs, REACH's `p1`
+ * entries). They need the P1 lab, which the lab lane sets up and this script does not check (P1_GIVEN there): the
+ * owner's agent "Notes helper" connected, the rooms of scripts/openvtc/local-vti-stack/rooms-setup.sh in Messages, the
+ * agent in "P1 lab: open-allowed", and the owner a member of it and of "P1 lab: open-not-stated". Without WALK_P1 every
+ * P1 state is listed as not reached, and the walk is the 7.11 walk as before. The P1 routes are WRITTEN, NOT YET RUN
+ * (2026-11-30); no route types into a room and sends, or turns a setting on: each ends on its screen.
+ *
+ * Usage: PLATFORM=android node run-agent-connect-walk.js   (or PLATFORM=ios; E2E_KEEP_STATE=1 to reuse an install;
+ *        WALK_P1=1 for the P1 states, on the P1 lab)
  */
 import "./lib/cli-guard.js";
 import { execFileSync } from "node:child_process";
@@ -40,7 +48,6 @@ import {
 } from "./lib/driver.js";
 import {
   completeOnboarding,
-  ensureDeveloperToggle,
   restartApp,
   unlockIfLocked,
 } from "./lib/flows.js";
@@ -48,6 +55,7 @@ import { runPath } from "./lib/runDir.js";
 
 const platform = process.env.PLATFORM || "android";
 const keepState = process.env.E2E_KEEP_STATE === "1";
+const walkP1 = process.env.WALK_P1 === "1";
 const here = dirname(fileURLToPath(import.meta.url));
 const git = (...args) => {
   try {
@@ -70,6 +78,19 @@ function byLabelWithin(driver, label, within) {
   );
 }
 
+/** As byLabelWithin, for a label that starts with `start` (a Messages row: its room, then its last post and time). */
+function byLabelStartWithin(driver, start, within) {
+  const full = `${TEST_ID_PREFIX}${within}`;
+  if (driver.e2ePlatform === "android") {
+    return driver.$(
+      `android=new UiSelector().resourceId("${full}").descriptionStartsWith("${start}")`,
+    );
+  }
+  return driver.$(
+    `-ios predicate string:name == "${full}" AND label BEGINSWITH "${start}"`,
+  );
+}
+
 /** One step of a route or of a manifest. Each waits for its element; a step that cannot is the state's failure. */
 async function step(driver, s) {
   if ("wait" in s) return waitForTestId(driver, s.wait, 60000);
@@ -84,6 +105,12 @@ async function step(driver, s) {
   if ("pressLabel" in s) {
     const el = byLabelWithin(driver, s.pressLabel, s.within);
     await el.waitForExist({ timeout: 30000 });
+    await el.click();
+    return;
+  }
+  if ("pressLabelStarts" in s) {
+    const el = byLabelStartWithin(driver, s.pressLabelStarts, s.within);
+    await el.waitForExist({ timeout: 60000 });
     await el.click();
     return;
   }
@@ -103,13 +130,20 @@ let fatal = null;
 // WALK_PERSONA=0 when the phone holds no persona; WALK_COMMUNITY=1 once the local lab community is online. A state
 // that needs the community is then planned as "waits on the local lab community" and is never walked.
 const lab = process.env.WALK_LAB === "1";
+// The P1 routes are the P1 lab's (row L19), not the lab leg's: there every P1 state waits on the local lab community.
+if (lab && walkP1)
+  throw new Error(
+    "WALK_P1=1 is not for the lab leg's walk (WALK_LAB=1): its P1 states wait on the local lab community",
+  );
 const plan = lab
   ? planLabWalk(readManifests(`${here}/lib`), {
       paired: process.env.WALK_PAIRED === "1",
       persona: process.env.WALK_PERSONA !== "0",
       community: process.env.WALK_COMMUNITY === "1",
     })
-  : planWalk(readManifests(`${here}/lib`));
+  : planWalk(readManifests(`${here}/lib`), undefined, undefined, undefined, {
+      p1: walkP1,
+    });
 try {
   await ensureAppium();
   const caps = platform === "android" ? androidCaps() : iosCaps();
@@ -132,15 +166,8 @@ try {
     await completeOnboarding(driver, { firstName: "Walk", lastName: "Agent" });
   }
 
-  // The switch exists only in a build carrying agent connect; its row missing is the first thing the walk reports.
   if (!(await existsTestId(driver, "Settings", 15000)))
     throw new Error("no Settings in the tab bar");
-  await ensureDeveloperToggle(
-    driver,
-    "ToggleEnableAgentConnect",
-    "AI agents: connect an agent",
-    { wantOn: true },
-  );
 
   for (const p of plan.filter((x) => x.status === "walk")) {
     try {
@@ -171,6 +198,7 @@ try {
     out,
     pairsFile(plan, results, {
       platform,
+      p1: walkP1,
       // The build under test, not this checkout: a Test build's commit is in its manifest.txt (`wallet=`).
       appCommit:
         process.env.APP_COMMIT ||

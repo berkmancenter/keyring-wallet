@@ -2486,7 +2486,7 @@ export async function leaveCommunityInApp(driver, { allowInProgress = false } = 
   // A LINKED phone lands on the agent home (keyring-bifold's one-agent
   // screen): it has no operator panel at all, so read the home directly.
   // AgentSeat is always there on it, and says what the phone is.
-  await (await waitForTestId(driver, "MyAgent", 30000)).click()
+  await openMyVta(driver, 30000)
   await sleep(2000)
   // AgentSeat is the one-agent screen's line; a build before it shows the
   // agent home without it, and cannot show AgentContinueVetting either.
@@ -2672,6 +2672,32 @@ export async function pasteLinkFromHome(driver, link) {
 }
 
 /**
+ * Open My VTA: the Settings tab, then its "My VTA" row (MyVtaRow). With agent
+ * connect on in every build (2026-12-02) the My Agent tab opens AI agents, and
+ * the VTA's screens live here (§7.8). This stands in for the old tap on the My
+ * Agent tab and does what that tap did: it lands on the VTA stack's FIRST
+ * screen (the link panel with no VTA, which hands over to Your agent once
+ * linked), even from inside that stack. From the Settings root that is the two
+ * taps. When Settings' stack is already deep in My VTA, the Settings tap
+ * either pops it to the Settings root (Settings was the focused tab: React
+ * Navigation pops a focused tab's stack to top on a re-tap), or shows the deep
+ * screen (another tab was focused); then MyVtaRow is not there, and a second
+ * tap of the now-focused tab pops to the root. Returns once the row's screen
+ * has opened (MyVtaRow gone); it waits for no VTA id, as callers wait for
+ * what they need.
+ */
+export async function openMyVta(driver, timeoutMs = 30000) {
+  await tapTestId(driver, "Settings", timeoutMs);
+  if (!(await existsTestId(driver, "MyVtaRow", 3000))) await tapTestId(driver, "Settings", timeoutMs);
+  await tapTestId(driver, "MyVtaRow", timeoutMs);
+  const until = Date.now() + timeoutMs;
+  while (await byTestId(driver, "MyVtaRow").isDisplayed().catch(() => false)) {
+    if (Date.now() > until) throw new Error(`[${deviceTag(driver)}] tapped MyVtaRow, and Settings still shows it after ${timeoutMs} ms: My VTA did not open`);
+    await sleep(250);
+  }
+}
+
+/**
  * Tap the My Agent tab and land on the OPERATOR PANEL — the screen that
  * carries the `MyAgent*` ids.
  *
@@ -2707,7 +2733,7 @@ export async function openMyAgentSurface(driver) {
 }
 
 export async function openMyAgentPanel(driver) {
-  await (await waitForTestId(driver, "MyAgent", 30000)).click()
+  await openMyVta(driver, 30000)
   await sleep(2500)
   // "No AgentOpenCommunities" is NOT proof of being on the panel — it is also
   // what a linked phone looks like once that button goes away (keyring-bifold

@@ -42,6 +42,7 @@ import { makeDriver, textOf, unlockToHome } from "./lib/keyringRoles.js";
 import { createRows, selectedRows } from "./lib/rows.js";
 import { communityCardKey } from "./lib/testIdKeys.js";
 import { join } from "./lib/pages/join.js";
+import { openMyVta } from "./lib/flows.js";
 
 export const ROW = "card-status-unreachable-notice";
 export const TRACKED = "tracked (a build without bifold #386's CardStatusNotice)";
@@ -335,7 +336,7 @@ async function main() {
     let where = "";
     const t0 = Date.now();
     for (const until = Date.now() + OBSERVE_MS; Date.now() < until && !notice; await sleep(10000)) {
-      await tapTestId(d, "MyAgent", 10000).catch(() => undefined);
+      await openMyVta(d, 10000).catch(() => undefined);
       await sleep(1500);
       status = (await statusNow()) || status;
       notice = noticeIn(await d.getPageSource().catch(() => ""));
@@ -381,7 +382,7 @@ async function main() {
     if (cut && d) {
       let after = "";
       for (const until = Date.now() + 60000; Date.now() < until && !/you(?:'|’)?re a member/i.test(after); await sleep(10000)) {
-        await tapTestId(d, "MyAgent", 10000).catch(() => undefined);
+        await openMyVta(d, 10000).catch(() => undefined);
         after = (await textOf(d, `AgentCommunityStatus_${key}`).catch(() => "")).replace(/\s+/g, " ").trim();
       }
       log(`a minute after ${host} came back: card status "${after || "(none)"}"`);

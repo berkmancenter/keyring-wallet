@@ -18,7 +18,7 @@
 import "./lib/cli-guard.js";
 import { ensureAppium, existsTestId, screenshot, sleep, stopAppium, tapTestId, waitForTestId } from "./lib/driver.js";
 import { makeDriver, textOf } from "./lib/keyringRoles.js";
-import { completeOnboarding, pasteLinkFromHome } from "./lib/flows.js";
+import { completeOnboarding, pasteLinkFromHome, openMyVta } from "./lib/flows.js";
 import { answerOwnerCheck, readHomeName } from "./lib/pages/agents.js";
 import { createRows } from "./lib/rows.js";
 import { buildLacks } from "./lib/buildHas.js";
@@ -79,7 +79,7 @@ if (lacks) {
       await tapTestId(d, "VtaClaimDone", 10000).catch(() => undefined);
       // Then My Agent: the claimed agent, linked and online.
       // VtaClaimDone goes back to where the paste started, not to My Agent.
-      await tapTestId(d, "MyAgent", 15000).catch(() => undefined);
+      await openMyVta(d, 15000).catch(() => undefined);
       // A first link shows the agent intro before the home (VtaAgentHome introSeen): part of the experience, then skipped.
       const intro = await existsTestId(d, "AgentIntro", 15000);
       if (intro) await tapTestId(d, "AgentIntroSkip", 10000).catch(() => undefined);

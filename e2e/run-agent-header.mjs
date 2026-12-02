@@ -24,6 +24,7 @@ import { makeDriver, textOf, unlockToHome } from "./lib/keyringRoles.js";
 import { buildLacks } from "./lib/buildHas.js";
 import { createRows } from "./lib/rows.js";
 import { ruledAbove } from "./lib/sectionRules.js";
+import { openMyVta } from "./lib/flows.js";
 
 const PLATFORM = process.env.PLATFORM ?? "android";
 const rows = createRows({ label: "agent-header" });
@@ -46,7 +47,7 @@ try {
   d = await makeDriver({ platform: PLATFORM, udid: process.env.UDID, keepState: true });
   rows.setDriver(d);
   await unlockToHome(d);
-  await tapTestId(d, "MyAgent", 15000);
+  await openMyVta(d, 15000);
   await existsTestId(d, "AgentHome", 15000);
   const { width: W } = await d.getWindowSize();
 

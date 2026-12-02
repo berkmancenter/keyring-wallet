@@ -21,7 +21,7 @@ import { createSession, deviceTag, ensureAppium, stopAppium, screenshot, dumpSou
 import { MAY_FLIP_CRITERIA, criteriaNote } from "./lib/criteria.js";
 import { androidCaps, iosCaps, iosDeviceCaps, TEST_ID_PREFIX } from "./lib/config.js";
 import os from "node:os";
-import { CONFIRM_APPEARS_WITHIN_MS, handleBiometricConfirmIfPresent, keepUnlockedForRun, leaveCommunityInApp, openMyAgentPanel, pasteLinkFromHome, unlockIfLocked } from "./lib/flows.js";
+import { CONFIRM_APPEARS_WITHIN_MS, handleBiometricConfirmIfPresent, keepUnlockedForRun, leaveCommunityInApp, openMyAgentPanel, pasteLinkFromHome, unlockIfLocked, openMyVta } from "./lib/flows.js";
 import { printSuccess, printFailure } from "./lib/banner.js";
 import { checkVettingStep } from "./lib/filledButtons.js";
 import * as roles from "./lib/keyringRoles.js";
@@ -224,7 +224,7 @@ async function memberEverywhere(d) {
   await d.activateApp(appId);
   await existsTestId(d, "EnterPIN", 120000);
   await unlockIfLocked(d);
-  await (await waitForTestId(d, "MyAgent", 30000)).click();
+  await openMyVta(d, 30000);
   if (!(await existsTestId(d, "AgentJourneyJoined", 15000))) misses.push("after a relaunch My Agent does not show Joined");
   for (const [door, id, test, what] of [
     ["AgentJoinCommunity", "JoinStandingText", (t) => /member/i.test(t), "Join"],
@@ -238,7 +238,7 @@ async function memberEverywhere(d) {
     await screenshot(d, `vetting-11-${what.replace(/\W/g, "")}-after-relaunch`);
     console.log(`[e2e] ${deviceTag(d)}: ${what} after a relaunch: ${shown ? `"${text.slice(0, 80)}"` : `no ${id}`}`);
     if (!shown || !test(text)) misses.push(`${what} does not show the member state after a relaunch`);
-    await (await waitForTestId(d, "MyAgent", 15000)).click();
+    await openMyVta(d, 15000);
     await sleep(1500);
   }
   if (misses.length) throw new Error(`${deviceTag(d)}: member state: ${misses.join("; ")}`);
@@ -269,7 +269,7 @@ async function tabSwitchKeepsStep(d, where) {
   const before = await roles.stepIdOf(d, "applicant");
   await (await waitForTestId(d, "Contacts", 15000)).click();
   await sleep(2000);
-  await (await waitForTestId(d, "MyAgent", 15000)).click();
+  await openMyVta(d, 15000);
   await sleep(2000);
   // Every tab unmounts when it loses focus (TabStack's unmountOnBlur), so My
   // Agent comes back at the agent home: the way on is its "Continue your
@@ -296,7 +296,7 @@ async function openVetting(d) {
   // community card's "Open the vetting desk". Builds before it keep the panel path
   // below. Measured on the Farm, 2026-09-23: without this the vetter stopped
   // at "the operator panel is not reachable from here".
-  await (await waitForTestId(d, "MyAgent", 30000)).click();
+  await openMyVta(d, 30000);
   const homeBy = Date.now() + 60000;
   while (Date.now() < homeBy) {
     for (const door of ["AgentVetOthers", "AgentContinueVetting"]) {
@@ -506,7 +506,7 @@ try {
     await screenshot(applicant, "vetting-08-member");
     let cardDid;
     if (process.env.KEYRING_COMMUNITY_DID) {
-      await byTestId(applicant, "MyAgent").click().catch(() => undefined);
+      await openMyVta(applicant).catch(() => undefined);
       await sleep(2000);
       cardDid = await capturePersonaDid(applicant, `AgentCommunityIdentity_${communityCardKey(process.env.KEYRING_COMMUNITY_DID)}`, "kk-applicant-community-card", { rows });
       if (process.env.PERSONA_SHOTS) {
@@ -522,7 +522,7 @@ try {
     if (process.env.PERSONA_SHOTS) {
       // #326: the vetter's desk lists a finished vetting by the applicant's identity word and its DID.
       if (!(await byTestId(vetter, "VettingYouVetFor").isExisting().catch(() => false))) {
-        await byTestId(vetter, "MyAgent").click().catch(() => undefined);
+        await openMyVta(vetter).catch(() => undefined);
         await sleep(2000);
         for (const door of ["AgentOpenDesk", "AgentVetOthers"]) if (await byTestId(vetter, door).isExisting().catch(() => false)) { await byTestId(vetter, door).click().catch(() => undefined); break; }
         await sleep(2000);

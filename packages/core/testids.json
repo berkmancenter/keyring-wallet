@@ -256,6 +256,7 @@
     "AgentsSection": ["src/modules/rooms/components/AgentsSection.tsx"],
     "AgentsSectionCaption": ["src/modules/rooms/components/AgentsSection.tsx"],
     "AgentsSectionRow": ["src/modules/rooms/components/AgentsSection.tsx"],
+    "AiAgentsChecking": ["src/screens/agents/AiAgentsScreen.tsx"],
     "AllowCameraUse": ["src/components/modals/CameraDisclosureModal.tsx"],
     "AnswersOnConfirm": ["src/modules/connected-agents/screens/AnswersOthersConfirmSheet.tsx"],
     "AnswersOnKeepOff": ["src/modules/connected-agents/screens/AnswersOthersConfirmSheet.tsx"],

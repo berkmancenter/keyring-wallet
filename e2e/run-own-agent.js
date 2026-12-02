@@ -62,7 +62,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { byTestId, dumpSource, ensureAppium, existsTestId, screenshot, scrollToTestId, sleep, stopAppium, tapTestId, waitForTestId } from "./lib/driver.js";
-import { completeOnboarding, dismissTourIfPresent, handleBiometricConfirmIfPresent, passNewPhoneOfferIfShown } from "./lib/flows.js";
+import { completeOnboarding, dismissTourIfPresent, handleBiometricConfirmIfPresent, passNewPhoneOfferIfShown, openMyVta } from "./lib/flows.js";
 import { makeDriver, startDeviceLog, textOf, unlockToHome } from "./lib/keyringRoles.js";
 import { printFailure, printSuccess } from "./lib/banner.js";
 import { deviceKeys } from "./lib/testIdKeys.js";
@@ -264,7 +264,7 @@ async function readyPhone(d, name) {
     await unlockToHome(d);
   }
   await dismissTourIfPresent(d);
-  await (await waitForTestId(d, "MyAgent", 30000)).click();
+  await openMyVta(d, 30000);
   // A linked phone's My Agent hands over to the agent home by itself (on focus since 09-29, before paint since
   // bifold #484), so the agent home alone tells a phone that has an agent; "Open your agent" is gone (bifold #485).
   // Looked for as long as the two old probes together, so a slow hand-over is not read as a fresh phone.

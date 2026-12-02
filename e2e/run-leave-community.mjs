@@ -22,7 +22,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { byTestId, createSession, ensureAppium, stopAppium, screenshot, sleep, existsTestId, waitForTestId, tapTestId, scrollToTestId } from "./lib/driver.js";
-import { unlockIfLocked } from "./lib/flows.js";
+import { unlockIfLocked, openMyVta } from "./lib/flows.js";
 import { androidCaps, iosCaps } from "./lib/config.js";
 import { printFailure, printSuccess } from "./lib/banner.js";
 import { assertNoDidShown } from "./lib/gateChecks.js";
@@ -57,7 +57,7 @@ try {
   await waitForTestId(driver, "Contacts", 300000);
 
   // The community, from the agent screen.
-  await (await waitForTestId(driver, "MyAgent", 30000)).click();
+  await openMyVta(driver, 30000);
   // A linked phone's My Agent hands over to the agent home by itself (bifold #484, and on focus since 09-29);
   // "Open your agent" is gone (bifold #485).
   await waitForTestId(driver, "AgentHome", 30000).catch(() => undefined);

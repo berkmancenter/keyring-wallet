@@ -20,6 +20,7 @@ import { communityCardKey } from "./lib/testIdKeys.js";
 import { buildLacks } from "./lib/buildHas.js";
 import { createRows } from "./lib/rows.js";
 import { walletCardSelector } from "./lib/walletCards.js";
+import { openMyVta } from "./lib/flows.js";
 
 const PLATFORM = process.env.PLATFORM ?? "ios";
 const want = Number(process.env.EXPECT_AGENTS || 1);
@@ -33,7 +34,7 @@ try {
   d = await makeDriver({ platform: PLATFORM, udid: process.env.UDID, keepState: true });
   rows.setDriver(d);
   await unlockToHome(d);
-  await tapTestId(d, "MyAgent", 15000);
+  await openMyVta(d, 15000);
   const home = await existsTestId(d, "AgentHome", 30000);
   const name = home ? (await textOf(d, "AgentHomeName").catch(() => "")).trim() : "";
   const page = await d.getPageSource();
