@@ -29,7 +29,7 @@ const SPEC = 'https://trusttasks.org/spec/hcp/'
 
 export const HCP_EXPORT = `${SPEC}export/0.1`
 export const HCP_ENTRIES_GET_02 = `${SPEC}entries/get/0.2`
-/** Defined by suite f1c276b21 and not served by VTI main at 3ae5defd: used only where discovery lists it. */
+/** Released with vta-service 0.92.0 (vta-sdk 0.100.0), suite 41f32f7f2; a VTA below that does not list it. */
 export const HCP_ENTRIES_GET_03 = `${SPEC}entries/get/0.3`
 export const HCP_ENTRIES_REVISE_02 = `${SPEC}entries/revise/0.2`
 export const HCP_ENTRIES_WITHDRAW_02 = `${SPEC}entries/withdraw/0.2`
@@ -39,8 +39,8 @@ export const HCP_ENTRIES_WITHDRAW_02 = `${SPEC}entries/withdraw/0.2`
  * a non-URI, is `malformedRequest`). It is the registry's task-execution purpose, the one the live check used. It is
  * a constant on purpose: a purpose is never made up per call.
  *
- * TODO: drop it, and the 0.2 branch, once the VTA serves `entries/get` 0.3, which Keyring's own reads send with no
- * purpose (Glenn's rule).
+ * Only for a VTA older than vta-service 0.92.0, which lists no `entries/get` 0.3: Keyring's own reads send 0.3 with no
+ * purpose wherever it is listed (Glenn's rule). Drop it, and the 0.2 branch, once no VTA Keyring talks to is older.
  */
 export const HCP_MANAGEMENT_PURPOSE = 'https://registry.trustoverip.org/dtg/purpose/task-execution/1'
 
