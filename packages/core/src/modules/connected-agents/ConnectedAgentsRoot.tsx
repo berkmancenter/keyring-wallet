@@ -106,6 +106,8 @@ function buildFor(agent: Agent, vtaDid: string, containerRef: { current: Contain
   const hcp = isHcpEnabled() ? hcpPorts(agent, vtaDid, vtaAgent) : undefined
   const roomRecords = () => registeredRoomsService(containerRef.current)
   const services = connectedAgentsServices(agent, vtaDid, vtaAgent, personas, Date.now, hcp, roomRecords)
+  // Where the agents list says why it drew nothing (283.7); the line carries no ids.
+  services.log = (line) => agent.config?.logger?.warn(line)
   // The agent chat, once per build: behind the switch, or nothing is built and no session opens. Under the root's
   // own gate this check is redundant (#1159); it is kept as defence in depth should the root's gate ever move.
   const chat = isAgentConnectEnabled()

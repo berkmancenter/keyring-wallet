@@ -24,7 +24,6 @@ import MessageStack from '../../../navigators/MessageStack'
 import AgentChatScreen, { openAgentDetails } from '../../../screens/agents/AgentChatScreen'
 import Messages from '../../../screens/Messages'
 import { Screens, Stacks, TabStacks } from '../../../types/navigators'
-import { getActiveChatConnectionId, setActiveChatConnectionId } from '../../../utils/activeChatTracker'
 import { testIdWithKey } from '../../../utils/testable'
 import { setAgentConnectEnabled } from '../agentConnectFlag'
 import type { AgentMessageRow } from '../chat/messageRows'
@@ -597,38 +596,6 @@ describe('AgentChatScreen', () => {
       screen()
       await act(async () => undefined)
       expect(markSeen()).not.toHaveBeenCalled()
-    })
-  })
-
-  // 283.7: the agent's replies raised a toast while its chat was open, since only the contact chat said which chat
-  // was being looked at. The notifier's check reads the chat's connection id, `agent-chat:<record id>`.
-  describe('says which chat is being looked at, so its replies raise no toast', () => {
-    afterEach(() => {
-      mockAttended = true
-      setActiveChatConnectionId(undefined)
-    })
-
-    test('looked at: this agent chat is the active one, and no longer once it is closed', async () => {
-      const { tree } = screen()
-      await act(async () => undefined)
-      expect(getActiveChatConnectionId()).toBe('agent-chat:did:key:z6MkNotes')
-      tree.unmount()
-      expect(getActiveChatConnectionId()).toBeUndefined()
-    })
-
-    test('closing clears only its own entry: a chat opened since keeps its own', async () => {
-      const { tree } = screen()
-      await act(async () => undefined)
-      setActiveChatConnectionId('conn-ada')
-      tree.unmount()
-      expect(getActiveChatConnectionId()).toBe('conn-ada')
-    })
-
-    test('CONTROL: mounted but not looked at, it is not the active chat', async () => {
-      mockAttended = false
-      screen()
-      await act(async () => undefined)
-      expect(getActiveChatConnectionId()).toBeUndefined()
     })
   })
 

@@ -663,3 +663,23 @@ describe('one build shared by every root mounted (run 1 on 283, M2)', () => {
     expect(stop).toHaveBeenCalledTimes(1)
   })
 })
+
+// 283.7: the agents list said nothing in the log when it drew nothing. Its lines reach the wallet agent's logger.
+describe("the agents list's log", () => {
+  beforeEach(() => setAgentConnectEnabled(true))
+  it("is the wallet agent's logger (warn), through the services the root mounts", async () => {
+    const warn = jest.fn()
+    mockAgent.current = { ...agent(), config: { logger: { warn } } } as unknown as Agent
+    root()
+    await act(async () => undefined)
+    seen.services?.log?.('[ConnectedAgents:List] a line')
+    expect(warn).toHaveBeenCalledWith('[ConnectedAgents:List] a line')
+  })
+
+  it('CONTROL: an agent with no logger: the line goes nowhere, and nothing throws', async () => {
+    root()
+    await act(async () => undefined)
+    expect(() => seen.services?.log?.('[ConnectedAgents:List] a line')).not.toThrow()
+    expect(seen.services?.log).toBeDefined()
+  })
+})

@@ -9,9 +9,6 @@ import Toast from 'react-native-toast-message'
 import { LocalStorageKeys } from '../constants'
 import { isConnectionExcludedFromNotifications } from '../hooks/notifications'
 import { getChatEventRepository } from '../modules/chat/ChatModule'
-import { isAgentConnectEnabled } from '../modules/connected-agents/agentConnectFlag'
-import { recordIdOfChatConnection } from '../modules/connected-agents/chat/chatIdentity'
-import { AgentConnectionStore } from '../modules/connected-agents/store'
 import { ChatEventRecord } from '../modules/chat/records/ChatEventRecord'
 import { timerOf, type ChatTimer } from '../modules/chat/timer'
 import { hidesText } from './chat/disappearing'
@@ -22,7 +19,7 @@ import { Preferences } from '../types/state'
 import { getActiveChatConnectionId } from '../utils/activeChatTracker'
 import { messageWakeHold } from '../utils/messageWake'
 import { isProtocolMessage } from '../utils/protocolMessage'
-import { Screens, Stacks, TabStacks } from '../types/navigators'
+import { Screens, Stacks } from '../types/navigators'
 
 /**
  * Resolves the best display name for a connection following the same priority
@@ -53,44 +50,6 @@ const resolveContactName = async (agent: any, connectionId: string): Promise<str
   } catch {
     return 'Contact'
   }
-}
-
-/**
- * Who sent a message on `connectionId`, and where a tap on its toast opens. An agent's chat (`agent-chat:<record id>`,
- * `chatIdentity.ts`) has no DIDComm connection: it is named by its agent record and opens the agent's chat in
- * Messages, as its row there does. **Decided here:** no record for it (the agent removed), or agent connect off, means
- * no toast, since there is no chat to open.
- */
-export type MessageSender =
-  | { kind: 'contact'; name: string; connectionId: string }
-  | { kind: 'agent'; name: string; agentId: string }
-
-const resolveSender = async (agent: any, connectionId: string): Promise<MessageSender | undefined> => {
-  const agentId = recordIdOfChatConnection(connectionId)
-  if (agentId === undefined)
-    return { kind: 'contact', name: await resolveContactName(agent, connectionId), connectionId }
-  if (!isAgentConnectEnabled()) return undefined
-  try {
-    const record = await new AgentConnectionStore(agent).get(agentId)
-    return record ? { kind: 'agent', name: record.name, agentId } : undefined
-  } catch {
-    return undefined
-  }
-}
-
-/** Open the chat a toast is about: the contact's chat, or the agent's chat in Messages, with Messages kept below. */
-export const openChatOf = (
-  navigation: { navigate: (name: string, params?: object) => void },
-  sender: MessageSender
-) => {
-  if (sender.kind === 'agent') {
-    navigation.navigate(Stacks.TabStack, {
-      screen: TabStacks.MessageStack,
-      params: { screen: Screens.AgentChat, initial: false, params: { agentId: sender.agentId, name: sender.name } },
-    })
-    return
-  }
-  navigation.navigate(Stacks.ContactStack, { screen: Screens.Chat, params: { connectionId: sender.connectionId } })
 }
 
 const cut = (text: string) => (text.length > 80 ? text.substring(0, 80) + '…' : text)
@@ -159,9 +118,7 @@ const InAppMessageNotifier: React.FC = () => {
     }
 
     const showToast = async (connectionId: string, preview: () => Promise<string>) => {
-      const sender = await resolveSender(agent, connectionId)
-      if (!sender) return
-      const senderName = sender.name
+      const senderName = await resolveContactName(agent, connectionId)
       const text2 = await preview()
 
       Toast.show({
@@ -175,7 +132,10 @@ const InAppMessageNotifier: React.FC = () => {
         },
         onPress: () => {
           Toast.hide()
-          openChatOf(navigation, sender)
+          navigation.navigate(Stacks.ContactStack, {
+            screen: Screens.Chat,
+            params: { connectionId },
+          })
         },
       })
     }

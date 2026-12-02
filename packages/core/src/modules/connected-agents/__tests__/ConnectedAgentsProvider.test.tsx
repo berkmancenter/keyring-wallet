@@ -6,6 +6,7 @@ import {
   ENROLMENT_POLL_MS,
   useAgentConnection,
   sharedMemoryNames,
+  LIST_LOG_PREFIX,
   useAgentConnections,
   useAgentContacts,
   useAgentPairing,
@@ -662,6 +663,60 @@ describe('stored first, and one names listing at a time (run 1 on 283, M2)', () 
       expect(result.current.agents.map((a) => a.name)).toEqual(['Two'])
       // One listing: the reconciled read's own, no stored read beside it.
       expect(listConnections.mock.calls.length - before).toBe(1)
+    })
+  })
+
+  // 283.7: Alberto's list spun with his agent stored and connected, and the log said nothing. One record the view
+  // cannot be built from (an old or half-written shape) blanked every row, silently.
+  describe('one record that cannot be drawn never blanks the list, and failures are said', () => {
+    const CLAUDE3 = agentRecord({ id: 'did:key:z6MkClaude3', name: 'Claude3' })
+    const MALFORMED = {
+      ...agentRecord({ id: 'did:key:z6MkHalf', name: 'Half' }),
+      contexts: undefined,
+    } as unknown as typeof CLAUDE3
+    const logged = (log: jest.Mock) => log.mock.calls.map(([line]) => line as string)
+
+    it('a malformed record beside Claude3: Claude3 is drawn from the stored read, and one count line is logged', async () => {
+      const held = heldReconcile()
+      const log = jest.fn()
+      const { services } = fakeServices({
+        reconcile: held.reconcile,
+        listConnections: async () => [MALFORMED, CLAUDE3],
+        log,
+      })
+      const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+      await waitFor(() => expect(result.current.agents.map((a) => a.name)).toEqual(['Claude3']))
+      expect(result.current).toMatchObject({ read: true, loading: false })
+      expect(logged(log)).toContain(`${LIST_LOG_PREFIX} 1 stored agent record(s) could not be drawn; left out`)
+      // Never an id or a DID in the line.
+      expect(logged(log).join('\n')).not.toMatch(/did:|z6Mk|Half|Claude3/)
+      await act(async () => held.release())
+    })
+
+    it('CONTROL: with only well-formed records, nothing is logged', async () => {
+      const log = jest.fn()
+      const { services } = fakeServices({ listConnections: async () => [CLAUDE3], log })
+      const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+      await waitFor(() => expect(result.current).toMatchObject({ read: true, loading: false }))
+      expect(result.current.agents.map((a) => a.name)).toEqual(['Claude3'])
+      expect(log).not.toHaveBeenCalled()
+    })
+
+    it('a read that throws is logged with its message alone, and still never says "none"', async () => {
+      const log = jest.fn()
+      const { services } = fakeServices({
+        listConnections: async () => Promise.reject(new Error('storage unavailable')),
+        log,
+      })
+      const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+      await waitFor(() => expect(result.current.loading).toBe(false))
+      expect(result.current).toMatchObject({ agents: [], read: false })
+      expect(logged(log)).toEqual(
+        expect.arrayContaining([
+          `${LIST_LOG_PREFIX} the agents stored on the phone could not be read: storage unavailable`,
+          `${LIST_LOG_PREFIX} the agents could not be read after the reconcile: storage unavailable`,
+        ])
+      )
     })
   })
 

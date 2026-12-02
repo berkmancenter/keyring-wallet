@@ -43,6 +43,11 @@ export interface PairingDriver {
 /** Everything the hooks read and do, behind one interface. */
 export interface ConnectedAgentsServices {
   clock: () => number
+  /**
+   * Says, where the app keeps its log, why the agents list drew nothing (283.7: a spinner, and not one line in the log).
+   * Set by `ConnectedAgentsRoot` from the wallet agent's logger. Never given ids or DIDs.
+   */
+  log?: (line: string) => void
   listConnections(): Promise<AgentConnection[]>
   /** The memory names by context id, for views (a context id is never shown as a name). */
   memoryNames(): Promise<Record<string, string>>
@@ -262,6 +267,11 @@ export function useMemoryNamesFailed(): { failed: boolean; retry: () => Promise<
   return { failed, retry }
 }
 
+/** The agents list's log lines (`services.log`): what went wrong, with no ids and no DIDs. */
+export const LIST_LOG_PREFIX = '[ConnectedAgents:List]'
+/** An error's message alone, for a log line. */
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
 /** Nothing read yet: until a read succeeds, the list is unread, never an empty one. */
 const NOT_READ: { agents: AgentView[]; read: boolean } = { agents: [], read: false }
 
@@ -297,16 +307,26 @@ export function useAgentConnections(): {
   const viewsNamed = useCallback(
     (records: AgentConnection[], names: Record<string, string>) => {
       const now = services.clock()
-      return records
-        .map((r) =>
-          viewOf(r, {
+      // Each record on its own (283.7): one that cannot be drawn (an old or half-written shape) is left out and
+      // counted, never taking the others with it.
+      const drawn: AgentView[] = []
+      let skipped = 0
+      for (const r of records) {
+        try {
+          const view = viewOf(r, {
             now,
             reach: services.reachability?.(r.id),
             names: (id) => names[id],
             entryContexts: services.entryContexts?.(r.id),
           })
-        )
-        .filter((v): v is AgentView => v !== undefined)
+          if (view) drawn.push(view)
+        } catch {
+          skipped += 1
+        }
+      }
+      if (skipped > 0)
+        services.log?.(`${LIST_LOG_PREFIX} ${skipped} stored agent record(s) could not be drawn; left out`)
+      return drawn
     },
     [services]
   )
@@ -321,8 +341,9 @@ export function useAgentConnections(): {
     try {
       await services.reconcile().catch(() => undefined)
       return { agents: await views(), read: true }
-    } catch {
-      // Not read: keep what is shown; the throw is not passed on as an unhandled rejection.
+    } catch (error) {
+      // Not read: keep what is shown; the throw is not passed on as an unhandled rejection, but it is said.
+      services.log?.(`${LIST_LOG_PREFIX} the agents could not be read after the reconcile: ${messageOf(error)}`)
       return KEEP_LOADED
     }
   }, [services, views])
@@ -333,7 +354,8 @@ export function useAgentConnections(): {
       // None stored: nothing is drawn and the list keeps loading until the reconciled read, never "No agents". After
       // a Remove of the last one this clears the row the stored read had shown (run on 283.4: it stayed).
       return agents.length > 0 ? { agents, read: true } : NOT_READ
-    } catch {
+    } catch (error) {
+      services.log?.(`${LIST_LOG_PREFIX} the agents stored on the phone could not be read: ${messageOf(error)}`)
       return KEEP_LOADED
     }
   }, [services, viewsNamed])

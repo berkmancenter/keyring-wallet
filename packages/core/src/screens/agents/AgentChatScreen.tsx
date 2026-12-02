@@ -23,13 +23,11 @@ import { useTranslation } from 'react-i18next'
 
 import IconButton, { ButtonLocation } from '../../components/buttons/IconButton'
 import { useChatAttended } from '../../components/chat/useChatAttended'
-import { agentChatConnectionId } from '../../modules/connected-agents/chat/chatIdentity'
 import { useAgentChat, useAgentChatService } from '../../modules/connected-agents/chat/useAgentChat'
 import { AgentChatHeaderTitle } from '../../modules/connected-agents/components/AgentChatHeaderTitle'
 import { useAgentOwnerName } from '../../modules/connected-agents/ownerName'
 import AgentChatView, { type AgentChatViewMessage } from '../../modules/connected-agents/screens/AgentChatView'
 import { Screens, Stacks, TabStacks } from '../../types/navigators'
-import { getActiveChatConnectionId, setActiveChatConnectionId } from '../../utils/activeChatTracker'
 import { formatTime } from '../../utils/helpers'
 import { testIdWithKey } from '../../utils/testable'
 
@@ -113,17 +111,6 @@ const Chat: React.FC<AgentChatScreenProps> = ({ navigation, route }) => {
   useEffect(() => {
     if (attended && service) void service.markSeen(agentId).catch(() => undefined)
   }, [attended, service, agentId, chat.messages])
-
-  // The chat someone is looking at, so the agent's replies raise no toast while it is open, as a contact chat
-  // (Chat.tsx): only while attended, and clearing only its own entry.
-  useEffect(() => {
-    if (!attended) return
-    const connectionId = agentChatConnectionId(agentId)
-    setActiveChatConnectionId(connectionId)
-    return () => {
-      if (getActiveChatConnectionId() === connectionId) setActiveChatConnectionId(undefined)
-    }
-  }, [attended, agentId])
 
   const messages = useMemo<AgentChatViewMessage[]>(
     () =>
