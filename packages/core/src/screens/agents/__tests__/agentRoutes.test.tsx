@@ -15,7 +15,7 @@
 import { useNavigation } from '@react-navigation/native'
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import React from 'react'
-import { ActivityIndicator, Alert, Platform } from 'react-native'
+import { ActivityIndicator, Alert, Platform, StyleSheet } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { requestBiometricConfirmationUI } from '../../../contexts/biometric-confirmation'
@@ -28,6 +28,7 @@ import { confirmOwner } from '../../../modules/trust-tasks/module/ownerConfirm'
 import ListContacts from '../../../modules/vrc/screens/ListContacts'
 import MyAgentStack from '../../../navigators/MyAgentStack'
 import { Screens, Stacks } from '../../../types/navigators'
+import { AGENT_CONNECT_FLOW } from '../../../modules/trust-tasks/module/triggerLink'
 import { testIdWithKey } from '../../../utils/testable'
 import AgentDetailsScreen from '../AgentDetailsScreen'
 import AgentMemoriesScreen from '../AgentMemoriesScreen'
@@ -82,6 +83,7 @@ jest.mock('../../../modules/connected-agents/ConnectedAgentsProvider', () => {
 jest.mock('../../../modules/connected-agents/hcp/hooks', () => {
   const names = [
     'useHcpConnections',
+    'useHcpPorts',
     'useHcpApproveFlow',
     'useHcpActions',
     'useHcpNoticePoll',
@@ -405,6 +407,11 @@ const HCP_CONNECTION = {
 const HCP_CLIENT = 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK'
 const HCP_UUID = '7c2a9e41-5b3d-4f6a-8e1c-0a9b8d7c6e51'
 const HCP_LINK = hcpConnectLink({ clientVid: HCP_CLIENT, uuid: HCP_UUID })
+// A base pairing code (the agent-connect trigger, agentConnectLink.test.ts), good for two minutes from the test's clock.
+const BASE_CODE = () =>
+  `https://link.trustoverip.org/t#_from=did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK&_id=q3Vn7Zk2Xo9Rt1LwPb4HdA&_exp=${
+    Math.floor(Date.now() / 1000) + 120
+  }&_type=${AGENT_CONNECT_FLOW}/0.1`
 const HCP_VIEW = {
   title: { key: 'ApproveTitle', params: { name: 'Notes helper' } },
   rows: ['Run by Example Labs.', 'For 4 hours.'],
@@ -442,6 +449,17 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       loading: false,
       refresh: jest.fn(async () => undefined),
     }))
+    // On a VTA serving HCP both lists are mounted (283.9). Here the base list is read with none, so the HCP side is
+    // the one shown; the switch's own tests give the base list an agent.
+    mockHooks.useAgentConnections = jest.fn(() => ({
+      agents: [],
+      loading: false,
+      read: true,
+      refresh: jest.fn(async () => undefined),
+    }))
+    // One ports object, as the root mounts one: a new store each render would read again on every render.
+    const hcpPortsFake = { store: { list: jest.fn(async () => []) } }
+    mockHooks.useHcpPorts = jest.fn(() => hcpPortsFake)
     mockHooks.useHcpActions = jest.fn(() => hcpActions)
     mockHooks.useHcpApproveFlow = jest.fn(() => hcpFlow())
     mockHooks.useHcpNoticePoll = jest.fn(() => undefined)
@@ -455,6 +473,12 @@ describe('the HCP routes (backlog 4 part 5)', () => {
     it('control: with HCP off, the base list is drawn as before, and no HCP hook is called', () => {
       setAgentConnectEnabled(true)
       setHcpEnabled(false)
+      mockHooks.useAgentConnections = jest.fn(() => ({
+        agents: [agentView()],
+        loading: false,
+        read: true,
+        refresh: jest.fn(async () => undefined),
+      }))
       const nav = navigation()
       const view = show(<AiAgentsScreen {...screenProps(nav)} />)
       expect(view.getByTestId(id('AgentList'))).toBeTruthy()
@@ -482,17 +506,133 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(mockHooks.useHcpConnections).not.toHaveBeenCalled()
     })
 
-    it('with HCP on, it draws the HCP list instead, over useHcpConnections, and never the base list', () => {
-      setAgentConnectEnabled(true)
-      setHcpEnabled(true)
-      const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-      expect(view.getByTestId(id('HcpAgentList'))).toBeTruthy()
-      expect(view.getByText('Notes helper')).toBeTruthy()
-      expect(view.queryByTestId(id('AgentList'))).toBeNull()
-      expect(mockHooks.useAgentConnections).not.toHaveBeenCalled()
-      // one Connect button only: the HCP list's
-      expect(view.queryByTestId(id('AgentListConnect'))).toBeNull()
-      expect(view.getAllByTestId(id('HcpAgentListConnect'))).toHaveLength(1)
+    // 283.9 (Alberto: "Show both, route by code"): on a VTA serving HCP the tab drew only the HCP list, and an agent
+    // connected with the pairing code vanished from it.
+    describe('a VTA serving HCP: both lists, under a two-way switch', () => {
+      const shown = (view: ReturnType<typeof show>, side: 'AiAgentsSideBase' | 'AiAgentsSideHcp') =>
+        StyleSheet.flatten(view.getByTestId(id(side), { includeHiddenElements: true }).props.style).display !== 'none'
+      const on = () => {
+        setAgentConnectEnabled(true)
+        setHcpEnabled(true)
+      }
+      const baseAgent = agentView({ id: 'did:key:base-1', name: 'Base helper' })
+      const baseList = (agents: object[]) => {
+        mockHooks.useAgentConnections = jest.fn(() => ({ agents, loading: false, read: true, refresh: jest.fn() }))
+      }
+
+      it('both lists are read, the switch has both sides, and a stored base agent is listed', () => {
+        on()
+        baseList([baseAgent])
+        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+        expect(view.getByTestId(id('AiAgentsSwitchBase'))).toBeTruthy()
+        expect(view.getByTestId(id('AiAgentsSwitchHcp'))).toBeTruthy()
+        expect(mockHooks.useAgentConnections).toHaveBeenCalled()
+        expect(mockHooks.useHcpConnections).toHaveBeenCalled()
+        expect(view.getByText('Base helper')).toBeTruthy()
+        // Both have rows: the base side first.
+        expect([shown(view, 'AiAgentsSideBase'), shown(view, 'AiAgentsSideHcp')]).toEqual([true, false])
+        fireEvent.press(view.getByTestId(id('AiAgentsSwitchHcp')))
+        expect([shown(view, 'AiAgentsSideBase'), shown(view, 'AiAgentsSideHcp')]).toEqual([false, true])
+        expect(view.getByText('Notes helper')).toBeTruthy()
+      })
+
+      it('the base list read with none and the HCP list with some: the HCP side first; both sides stay offered', () => {
+        on()
+        baseList([])
+        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+        expect([shown(view, 'AiAgentsSideBase'), shown(view, 'AiAgentsSideHcp')]).toEqual([false, true])
+        expect(view.getByTestId(id('AiAgentsSwitchBase'))).toBeTruthy()
+      })
+
+      it('the "With approval" side read with none says so, never a blank; CONTROL: with one, its card', () => {
+        on()
+        baseList([baseAgent])
+        mockHooks.useHcpConnections = jest.fn(() => ({ connections: [], loading: false, refresh: jest.fn() }))
+        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+        fireEvent.press(view.getByTestId(id('AiAgentsSwitchHcp')))
+        expect(view.getByText('ConnectedAgents.NoAgentsYet')).toBeTruthy()
+        expect(view.queryByTestId(id('HcpAgentRow'))).toBeNull()
+        view.unmount()
+        mockHooks.useHcpConnections = jest.fn(() => ({
+          connections: [HCP_CONNECTION],
+          loading: false,
+          refresh: jest.fn(),
+        }))
+        const withOne = show(<AiAgentsScreen {...screenProps(navigation())} />)
+        fireEvent.press(withOne.getByTestId(id('AiAgentsSwitchHcp')))
+        expect(withOne.getByTestId(id('HcpAgentRow'))).toBeTruthy()
+        expect(withOne.queryByText('ConnectedAgents.NoAgentsYet')).toBeNull()
+      })
+
+      // 283.7 (d3's log 4F7N-F3HS): after an HCP approve the list spun for good, its reconcile never answering.
+      describe('the "With approval" side while its reconciled read has not answered', () => {
+        const stuck = () => {
+          mockHooks.useHcpConnections = jest.fn(() => ({ connections: [], loading: true, refresh: jest.fn() }))
+        }
+        const storeWith = (rows: object[]) => {
+          const ports = { store: { list: jest.fn(async () => rows) } }
+          mockHooks.useHcpPorts = jest.fn(() => ports)
+          return ports
+        }
+
+        it("draws the phone's own HCP records at once", async () => {
+          on()
+          baseList([])
+          stuck()
+          storeWith([HCP_CONNECTION])
+          const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+          fireEvent.press(view.getByTestId(id('AiAgentsSwitchHcp')))
+          await waitFor(() => expect(view.getByTestId(id('HcpAgentRow'))).toBeTruthy())
+        })
+
+        it('with none stored: the spinner, then after the wait "Couldn\'t load" with Try again, which reads again', async () => {
+          jest.useFakeTimers()
+          try {
+            on()
+            baseList([])
+            const refresh = jest.fn(async () => undefined)
+            mockHooks.useHcpConnections = jest.fn(() => ({ connections: [], loading: true, refresh }))
+            const ports = storeWith([])
+            const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+            fireEvent.press(view.getByTestId(id('AiAgentsSwitchHcp')))
+            await act(async () => undefined)
+            expect(view.queryByTestId(id('AgentListFailed'))).toBeNull()
+            await act(async () => {
+              jest.advanceTimersByTime(LIST_LOAD_WAIT_MS)
+            })
+            expect(view.getByTestId(id('AgentListFailed'))).toBeTruthy()
+            const reads = ports.store.list.mock.calls.length
+            fireEvent.press(view.getByTestId(id('AgentListTryAgain')))
+            expect(refresh).toHaveBeenCalledTimes(1)
+            expect(ports.store.list.mock.calls.length).toBeGreaterThan(reads)
+          } finally {
+            jest.useRealTimers()
+          }
+        })
+      })
+
+      it('either Connect opens the one scanner, and the code decides the path', () => {
+        on()
+        baseList([baseAgent])
+        const nav = navigation()
+        const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+        const paste = (code: string) => {
+          fireEvent.press(view.getByTestId(id('ConnectScanPaste')))
+          fireEvent.changeText(view.getByTestId(id('ConnectScanLink')), code)
+          fireEvent.press(view.getByTestId(id('ConnectScanLinkContinue')))
+        }
+        // The base side's Connect, with a base pairing code: the base connect, carrying the code.
+        fireEvent.press(view.getByTestId(id('AgentListConnect')))
+        expect(view.getByTestId(id('ConnectScan'))).toBeTruthy()
+        paste(BASE_CODE())
+        expect(nav.navigate).toHaveBeenCalledWith(Screens.ConnectAgent, { link: BASE_CODE() })
+        expect(nav.navigate).not.toHaveBeenCalledWith(Screens.HcpConnect, expect.anything())
+        // The same Connect with an HCP link: the HCP connect.
+        nav.navigate.mockClear()
+        fireEvent.press(view.getByTestId(id('AgentListConnect')))
+        paste(HCP_LINK)
+        expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpConnect, { link: HCP_LINK })
+      })
     })
 
     // Alberto, 2026-12-02: HCP only where the VTA serves it (useHcpLane: hcpServed.test, useHcpLane.test).
@@ -510,6 +650,8 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(view.getAllByTestId(id('AgentListConnect'))).toHaveLength(1)
         expect(view.queryByTestId(id('HcpAgentList'))).toBeNull()
         expect(mockHooks.useHcpConnections).not.toHaveBeenCalled()
+        // No switch: one list.
+        expect(view.queryByTestId(id('AiAgentsSwitch'))).toBeNull()
       })
 
       it('the answer not in yet: a neutral check, neither list, no list hook', () => {
@@ -524,13 +666,15 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(mockHooks.useHcpConnections).not.toHaveBeenCalled()
       })
 
-      it('CONTROL: a VTA that serves it: the HCP list', () => {
+      it('CONTROL: a VTA that serves it: both lists, under the switch', () => {
         setAgentConnectEnabled(true)
         setHcpEnabled(true)
         mockLane.current = 'hcp'
         const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-        expect(view.getByTestId(id('HcpAgentList'))).toBeTruthy()
-        expect(view.queryByTestId(id('AgentList'))).toBeNull()
+        // Both mounted; the one not chosen is hidden.
+        expect(view.getByTestId(id('HcpAgentList'), { includeHiddenElements: true })).toBeTruthy()
+        expect(view.getByTestId(id('AgentList'), { includeHiddenElements: true })).toBeTruthy()
+        expect(view.getByTestId(id('AiAgentsSwitch'))).toBeTruthy()
       })
     })
 
@@ -594,8 +738,8 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       let read: object = revoked
       mockHooks.useHcpNoticePoll = jest.fn(() => read)
       const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-      // only the revoked one is polled
-      expect(mockHooks.useHcpNoticePoll.mock.calls.map((c) => c[0])).toEqual([HCP_CONNECTION.id])
+      // only the revoked one is polled (on each render: the switch's row count draws the list once more)
+      expect([...new Set(mockHooks.useHcpNoticePoll.mock.calls.map((c) => c[0]))]).toEqual([HCP_CONNECTION.id])
       // control: the first read is what the list shows, so it reads nothing again
       expect(refresh).not.toHaveBeenCalled()
       read = { ...revoked, notice: { state: 'told', at: '2099-01-01T09:00:05.000Z' } }
@@ -645,15 +789,18 @@ describe('the HCP routes (backlog 4 part 5)', () => {
   describe('HcpConnectScreen', () => {
     const connect = (nav = navigation(), link = HCP_LINK) => show(<HcpConnectScreen {...screenProps(nav, { link })} />)
 
-    it('a link that is not an HCP connect link ends as "not a pairing code", and nothing starts', () => {
+    // 283.9 (C12's one entry): a code that is not an HCP link was refused here as "not a code for connecting an
+    // agent", even a good base pairing code. It is handed to the base connect, whose checks say what it is.
+    it.each([
+      ['a base pairing code', () => BASE_CODE()],
+      ['something that is neither', () => 'https://example.com/not-a-link'],
+    ])("%s: handed to the base connect in this screen's place, and nothing starts here", (_what, code) => {
       const flow = hcpFlow()
       mockHooks.useHcpApproveFlow = jest.fn(() => flow)
       const nav = navigation()
-      const view = connect(nav, 'https://example.com/not-a-link')
-      expect(view.getByTestId(id('ConnectFailure'))).toBeTruthy()
+      const view = connect(nav, code())
+      expect(nav.replace).toHaveBeenCalledWith(Screens.ConnectAgent, { link: code() })
       expect(view.queryByTestId(id('HcpConnectName'))).toBeNull()
-      fireEvent.press(view.getByTestId(id('ConnectFailureClose')))
-      expect(nav.navigate).toHaveBeenCalledWith(Screens.AiAgents)
       expect(flow.start).not.toHaveBeenCalled()
     })
 
@@ -1569,6 +1716,62 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     expect(view.queryByTestId(id('ConnectAgentContinue'))).toBeNull()
     fireEvent.press(view.getByTestId(id('AgentCheckAgain')))
     expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  // 283.9: the AI agents tab's one scanner sends a base code here, already scanned.
+  describe('opened with a code already scanned', () => {
+    // The agent-connect code is read only with agent connect on, as it is in every build since 283.7.
+    beforeEach(() => setAgentConnectEnabled(true))
+    afterEach(() => setAgentConnectEnabled(false))
+    it('a good code: the form first, then at the scan step the code is used, once, with no scanner', () => {
+      const pairing = pairingIn({ phase: 'idle' })
+      const view = show(<ConnectAgentScreen {...screenProps(navigation(), { link: BASE_CODE() })} />)
+      expect(view.getByTestId(id('ConnectAgentForm'))).toBeTruthy()
+      expect(pairing.scan).not.toHaveBeenCalled()
+      // The form's Continue started the pairing; it reaches its scan step.
+      ;(pairing as { state: object }).state = { phase: 'awaitingScan' }
+      view.rerender(
+        <BasicAppContext>
+          <ConnectAgentScreen {...screenProps(navigation(), { link: BASE_CODE() })} />
+        </BasicAppContext>
+      )
+      view.rerender(
+        <BasicAppContext>
+          <ConnectAgentScreen {...screenProps(navigation(), { link: BASE_CODE() })} />
+        </BasicAppContext>
+      )
+      expect(pairing.scan).toHaveBeenCalledTimes(1)
+      expect(pairing.scan).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'fallback', agentDid: expect.stringMatching(/^did:key:/) })
+      )
+    })
+
+    it('an expired code: "expired" at once, before the form, and nothing is scanned', () => {
+      const pairing = pairingIn({ phase: 'idle' })
+      const expired = BASE_CODE().replace(/_exp=\d+/, `_exp=${Math.floor(Date.now() / 1000) - 600}`)
+      const view = show(<ConnectAgentScreen {...screenProps(navigation(), { link: expired })} />)
+      expect(view.getByTestId(id('ConnectFailure'))).toBeTruthy()
+      expect(view.getByLabelText('ConnectedAgents.FailExpired')).toBeTruthy()
+      expect(view.queryByTestId(id('ConnectAgentForm'))).toBeNull()
+      expect(pairing.scan).not.toHaveBeenCalled()
+    })
+
+    it('a code the pairing cannot take: said at once, before the form, and nothing is scanned', () => {
+      const pairing = pairingIn({ phase: 'idle' })
+      const view = show(
+        <ConnectAgentScreen {...screenProps(navigation(), { link: 'https://example.com/not-a-link' })} />
+      )
+      expect(view.getByTestId(id('ConnectFailure'))).toBeTruthy()
+      expect(view.queryByTestId(id('ConnectAgentForm'))).toBeNull()
+      expect(pairing.scan).not.toHaveBeenCalled()
+    })
+
+    it('CONTROL: opened with no code: at the scan step the scanner, and nothing scanned by itself', () => {
+      const pairing = pairingIn({ phase: 'awaitingScan' })
+      const view = show(<ConnectAgentScreen {...screenProps(navigation())} />)
+      expect(view.getByTestId(id('ConnectScan'))).toBeTruthy()
+      expect(pairing.scan).not.toHaveBeenCalled()
+    })
   })
 
   it('// control: with a persona, the form is drawn, with no prerequisite view', () => {

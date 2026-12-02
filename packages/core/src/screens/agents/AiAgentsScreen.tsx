@@ -21,7 +21,7 @@ import { useIsFocused } from '@react-navigation/native'
 import type { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ActivityIndicator, Modal, View } from 'react-native'
+import { ActivityIndicator, Modal, Pressable, StyleSheet, View } from 'react-native'
 
 import {
   useAgentActions,
@@ -30,21 +30,24 @@ import {
 } from '../../modules/connected-agents/ConnectedAgentsProvider'
 import { isAgentRoomsEnabled } from '../../modules/connected-agents/agentRoomsFlag'
 import { answersOthersOffered } from '../../modules/connected-agents/answersOthers'
-import { useHcpActions, useHcpConnections } from '../../modules/connected-agents/hcp/hooks'
+import { useHcpActions, useHcpConnections, useHcpPorts } from '../../modules/connected-agents/hcp/hooks'
 import { useHcpLane } from '../../modules/connected-agents/hcp/useHcpLane'
 import HcpAgentListView from '../../modules/connected-agents/hcp/screens/HcpAgentListView'
 import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
+import type { HcpConnection } from '../../modules/connected-agents/hcp/types'
 import AgentListView from '../../modules/connected-agents/screens/AgentListView'
 import { lineOfAction } from '../../modules/connected-agents/actionLine'
 import type { AgentActionLine } from '../../modules/connected-agents/components/AgentActionNotice'
 import ConnectScanView from '../../modules/connected-agents/screens/ConnectScanView'
 import { usePairCommand } from '../../modules/connected-agents/pairCommand'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
+import { ThemedText } from '../../components/texts/ThemedText'
 import { testIdWithKey } from '../../utils/testable'
 
 import { AgentExtendSheet, AgentRevokeSheet, agentRow, formatAgentTime } from './AgentDetailsScreen'
 import { AgentScanCamera } from './ConnectAgentScreen'
 import HcpNoticePoll from './HcpNoticePoll'
+import { openConnectFor } from './connectRoute'
 
 /**
  * How long the list spins with nothing to show before it says it couldn't load. Longer than one VTA ask through the
@@ -105,9 +108,18 @@ const AnswersOthersLines: React.FC<{
   return <>{children(lines)}</>
 }
 
-/** The base list (HCP off), as it was before the HCP lane had a route. */
-const BaseAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
+/**
+ * What a list gets when it is one side of the switch (on a VTA serving HCP): its Connect opens the one scanner that
+ * routes by the code, and it says how many rows it has once read, for the switch's default.
+ */
+type ListSideProps = { onConnect?: () => void; onRows?: (rows: number) => void }
+
+/** The base list (HCP off), as it was before the HCP lane had a route; on an HCP VTA, the switch's first side. */
+const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigation, onConnect, onRows }) => {
   const { agents, loading, read, refresh } = useAgentConnections()
+  useEffect(() => {
+    if (!loading) onRows?.(agents.length)
+  }, [loading, agents.length, onRows])
   const actions = useAgentActions()
   const [sheet, setSheet] = useState<Sheet>()
   // Each agent's Extend and Remove lines, kept for this visit: a re-read never brings back a control a line spent.
@@ -166,7 +178,7 @@ const BaseAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
         const agent = agents.find((a) => a.id === id)
         if (agent) navigation.navigate(Screens.AgentDetails, { agentId: id, name: agent.name })
       }}
-      onConnect={() => navigation.navigate(Screens.ConnectAgent)}
+      onConnect={onConnect ?? (() => navigation.navigate(Screens.ConnectAgent))}
       onExtend={(id) => setSheet({ kind: 'extend', id })}
       onRemove={(id) => {
         const name = agents.find((a) => a.id === id)?.name
@@ -205,9 +217,58 @@ const BaseAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
  * - A tap on a card opens its details (`HcpAgentDetails`; #1235's HCP-DET), where New memory and "Answers on" are.
  * - The listing is read again on each return to this screen, and after each revoke. While the list is open, each
  *   revoked connection's notice is polled (`HcpNoticePoll`), so its line moves from "Telling…" to "was told at <time>".
+ * - **Stored first (283.7).** `useHcpConnections` reconciles before its first read, and a reconcile held up behind the
+ *   VTA left the list spinning. Until that read lands, the phone's own HCP records (`store.list()`, no VTA) are
+ *   drawn; the reconciled list replaces them when it does. With none stored, it spins for at most
+ *   {@link LIST_LOAD_WAIT_MS}, then says it couldn't load, with Try again, as the base list does.
  */
-const HcpAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
-  const { connections, loading, refresh } = useHcpConnections()
+const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigation, onConnect, onRows }) => {
+  const { connections, loading, refresh: refreshReconciled } = useHcpConnections()
+  const { store } = useHcpPorts()
+  const live = useRef(true)
+  useEffect(() => {
+    live.current = true
+    return () => {
+      live.current = false
+    }
+  }, [])
+  const [stored, setStored] = useState<HcpConnection[]>()
+  const readStored = useCallback(async () => {
+    try {
+      const read = await store.list()
+      if (live.current) setStored(read)
+    } catch {
+      // Not read: the reconciled list, or the wait's line, still comes.
+    }
+  }, [store])
+  useEffect(() => {
+    void readStored()
+  }, [readStored])
+  // Whether the reconciled read has landed once: from then on only it is shown, as in the base list.
+  const landed = useRef(false)
+  if (!loading) landed.current = true
+  const shown: HcpConnection[] | undefined = landed.current
+    ? connections
+    : connections.length > 0
+      ? connections
+      : stored && stored.length > 0
+        ? stored
+        : undefined
+  const list = shown ?? []
+  // For the switch's default: its rows, once there is something to show (stored or reconciled).
+  useEffect(() => {
+    if (shown !== undefined) onRows?.(shown.length)
+  }, [shown, onRows])
+  // A refresh reads the stored records again too while the reconciled read has not landed (a revoke shows at once).
+  const refresh = useCallback(async () => {
+    await Promise.all([refreshReconciled(), landed.current ? undefined : readStored()])
+  }, [refreshReconciled, readStored])
+  const [attempt, setAttempt] = useState(0)
+  const failed = useWaitedTooLong(shown === undefined, attempt)
+  const tryAgain = useCallback(() => {
+    setAttempt((n) => n + 1)
+    void refresh()
+  }, [refresh])
   const actions = useHcpActions()
   // The pairing command on the scanner's paste step, a stopgap until D63. TODO(D63): remove.
   const pairCommand = usePairCommand()
@@ -225,10 +286,11 @@ const HcpAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
     [navigation, refresh]
   )
 
+  // The code decides the path (283.9): an HCP link to HCP connect, any other to the base connect.
   const onLink = useCallback(
     (link: string) => {
       setScanning(false)
-      navigation.navigate(Screens.HcpConnect, { link })
+      openConnectFor(navigation, link)
     },
     [navigation]
   )
@@ -236,26 +298,52 @@ const HcpAgentList: React.FC<AiAgentsScreenProps> = ({ navigation }) => {
     setRevoking(undefined)
     void refresh()
   }, [refresh])
-  const open = revoking ? connections.find((c) => c.id === revoking) : undefined
+  const open = revoking ? list.find((c) => c.id === revoking) : undefined
+  const noop = () => undefined
 
   return (
     <>
-      <HcpAgentListView
-        connections={loading && connections.length === 0 ? undefined : connections}
-        now={new Date()}
-        formatTime={(iso) => formatAgentTime(Date.parse(iso))}
-        onOpen={(id) => {
-          const connection = connections.find((c) => c.id === id)
-          if (connection) navigation.navigate(Screens.HcpAgentDetails, { connectionId: id, name: connection.name })
-        }}
-        onRevoke={(id) => setRevoking(id)}
-        onWhatItSaw={(id) => {
-          const connection = connections.find((c) => c.id === id)
-          if (connection) navigation.navigate(Screens.HcpWhatItSaw, { id, name: connection.name })
-        }}
-        onConnect={() => setScanning(true)}
-      />
-      {connections
+      {shown !== undefined && shown.length === 0 ? (
+        // Read, with none (283.9, d3's walk): the HCP view draws only its Connect bar, so a tester saw a blank. The
+        // base list's own empty view says it ("No agents connected yet."), with the same Connect.
+        <AgentListView
+          agents={[]}
+          read
+          onConnect={onConnect ?? (() => setScanning(true))}
+          onOpen={noop}
+          onExtend={noop}
+          onRemove={noop}
+          onConnectAgain={noop}
+        />
+      ) : failed && shown === undefined ? (
+        // The base list's failure view: its line, Try again, and Connect (which opens the scanner, as here).
+        <AgentListView
+          failed
+          onTryAgain={tryAgain}
+          onConnect={onConnect ?? (() => setScanning(true))}
+          onOpen={noop}
+          onExtend={noop}
+          onRemove={noop}
+          onConnectAgain={noop}
+        />
+      ) : (
+        <HcpAgentListView
+          connections={shown}
+          now={new Date()}
+          formatTime={(iso) => formatAgentTime(Date.parse(iso))}
+          onOpen={(id) => {
+            const connection = list.find((c) => c.id === id)
+            if (connection) navigation.navigate(Screens.HcpAgentDetails, { connectionId: id, name: connection.name })
+          }}
+          onRevoke={(id) => setRevoking(id)}
+          onWhatItSaw={(id) => {
+            const connection = list.find((c) => c.id === id)
+            if (connection) navigation.navigate(Screens.HcpWhatItSaw, { id, name: connection.name })
+          }}
+          onConnect={onConnect ?? (() => setScanning(true))}
+        />
+      )}
+      {list
         .filter((c) => c.revokedAt)
         .map((c) => (
           <HcpNoticePoll key={c.id} id={c.id} onChange={refresh} />
@@ -294,11 +382,99 @@ const LaneChecking: React.FC = () => {
   )
 }
 
+const switchStyles = StyleSheet.create({
+  bar: {
+    flexDirection: 'row',
+    margin: 14,
+    marginBottom: 0,
+    padding: 3,
+    borderRadius: 10,
+    backgroundColor: '#E9E9EE',
+  },
+  side: { flex: 1, minHeight: 36, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  picked: { backgroundColor: '#FFFFFF' },
+  word: { fontFamily: 'SourceSans3-Regular', fontSize: 15, color: '#3C3C43' },
+  pickedWord: { fontFamily: 'SourceSans3-Bold', color: '#000000' },
+  shown: { flex: 1 },
+  hidden: { display: 'none' },
+})
+
+type Side = 'base' | 'hcp'
+
+/**
+ * On a VTA serving HCP (283.9; Alberto: "Show both, route by code"): before this the tab drew only the HCP list, so
+ * agents connected with the pairing code vanished from it. Now a two-way switch over two whole lists, each as it is
+ * alone: "Connected" (the base list) and "With approval" (the HCP list, unchanged). Both stay mounted, so each keeps
+ * its reads and its state; the one not chosen is hidden. Both segments are always there, so the switch never jumps.
+ *
+ * - **The default:** the base list, unless it has been read with none and the HCP list has some. Once the person
+ *   picks a side it stays.
+ * - **Connect:** either list's "Connect an agent" opens one scanner, and the code decides the path (`openConnectFor`).
+ */
+const BothLists: React.FC<AiAgentsScreenProps> = (props) => {
+  const { navigation } = props
+  const { t } = useTranslation()
+  const pairCommand = usePairCommand()
+  const [picked, setPicked] = useState<Side>()
+  const [rows, setRows] = useState<{ base?: number; hcp?: number }>({})
+  const onBaseRows = useCallback((n: number) => setRows((r) => (r.base === n ? r : { ...r, base: n })), [])
+  const onHcpRows = useCallback((n: number) => setRows((r) => (r.hcp === n ? r : { ...r, hcp: n })), [])
+  const side: Side = picked ?? (rows.base === 0 && (rows.hcp ?? 0) > 0 ? 'hcp' : 'base')
+  const [scanning, setScanning] = useState(false)
+  const scan = useCallback(() => setScanning(true), [])
+  const onLink = useCallback(
+    (link: string) => {
+      setScanning(false)
+      openConnectFor(navigation, link)
+    },
+    [navigation]
+  )
+  const segment = (which: Side, word: string, a11y: string) => (
+    <Pressable
+      style={[switchStyles.side, side === which && switchStyles.picked]}
+      onPress={() => setPicked(which)}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: side === which }}
+      accessibilityLabel={t(a11y)}
+      testID={testIdWithKey(which === 'base' ? 'AiAgentsSwitchBase' : 'AiAgentsSwitchHcp')}
+    >
+      <ThemedText style={[switchStyles.word, side === which && switchStyles.pickedWord]}>{t(word)}</ThemedText>
+    </Pressable>
+  )
+  return (
+    <View style={{ flex: 1 }}>
+      <View
+        style={switchStyles.bar}
+        accessibilityRole="tablist"
+        accessibilityLabel={t('ConnectedAgents.ListSwitchLabel')}
+        testID={testIdWithKey('AiAgentsSwitch')}
+      >
+        {segment('base', 'ConnectedAgents.ListSwitchBase', 'ConnectedAgents.ListSwitchBaseA11y')}
+        {segment('hcp', 'ConnectedAgents.ListSwitchHcp', 'ConnectedAgents.ListSwitchHcpA11y')}
+      </View>
+      <View
+        style={side === 'base' ? switchStyles.shown : switchStyles.hidden}
+        testID={testIdWithKey('AiAgentsSideBase')}
+      >
+        <BaseAgentList {...props} onConnect={scan} onRows={onBaseRows} />
+      </View>
+      <View style={side === 'hcp' ? switchStyles.shown : switchStyles.hidden} testID={testIdWithKey('AiAgentsSideHcp')}>
+        <HcpAgentList {...props} onConnect={scan} onRows={onHcpRows} />
+      </View>
+      {scanning ? (
+        <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setScanning(false)}>
+          <ConnectScanView camera={<AgentScanCamera onLink={onLink} />} onLink={onLink} pairCommand={pairCommand} />
+        </Modal>
+      ) : null}
+    </View>
+  )
+}
+
 const AiAgentsScreen: React.FC<AiAgentsScreenProps> = (props) => {
   // Shown again: a VTA that gave no list is asked again (bounded, hcpServed.ts).
   const lane = useHcpLane(useIsFocused())
   if (lane === 'checking') return <LaneChecking />
-  return lane === 'hcp' ? <HcpAgentList {...props} /> : <BaseAgentList {...props} />
+  return lane === 'hcp' ? <BothLists {...props} /> : <BaseAgentList {...props} />
 }
 
 export default AiAgentsScreen

@@ -57,6 +57,10 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
     '#1122 obligation 1: a Remove the VTA still lists, with the step 7.10 revoke absent (revokeUnavailable)',
   RemoveNotConfirmed:
     '#1122 obligation 1: a Remove whose revoke a full listing does not show done (revokeNotConfirmed)',
+  ListSwitchLabel: "283.9 (eb, 12-02): the AI agents tab's switch on a VTA serving HCP, as a whole",
+  ListSwitchBaseA11y: '283.9 (eb, 12-02): the base side, read aloud with its noun',
+  ListSwitchHcp: '283.9 (eb, 12-02): the switch\'s HCP side, named by what is seen there (approvals), never "HCP"',
+  ListSwitchHcpA11y: '283.9 (eb, 12-02): the HCP side, read aloud with its noun',
   ListLoadFailed:
     '283.7 (eb, 12-02): the AI agents list could not be read, or not within its wait; with "Try again", never a cause',
   MemoryNamesFailed:
