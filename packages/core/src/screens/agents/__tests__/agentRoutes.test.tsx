@@ -1141,6 +1141,72 @@ describe('AgentDetailsScreen', () => {
       expect(view.getByTestId(id('AgentDetailsRevoke'))).toBeTruthy()
     })
 
+    // Review of #1371: only a confirmed revoke flips the details; nothing else does, and nothing undoes it.
+    it.each([
+      ['not confirmed', () => Promise.resolve({ kind: 'notConfirmed', reason: 'entryRemains' })],
+      ['a revoke that throws', () => Promise.reject(new Error('no record'))],
+    ])('%s: the status stays as listed and Revoke is still offered', async (_name, outcome) => {
+      ;(revokeAgentConnection as jest.Mock).mockImplementation(outcome)
+      const view = details()
+      fireEvent.press(view.getByTestId(id('AgentDetailsRevoke')))
+      fireEvent.press(view.getByTestId(id('RevokeAgentConfirm')))
+      await waitFor(() => expect(revokeAgentConnection).toHaveBeenCalled())
+      await act(async () => undefined)
+      fireEvent.press(view.getByTestId(id('RevokeAgentKeep')))
+      expect(shownStatus(view)).toBe('connectedUntil')
+      expect(view.getByTestId(id('AgentDetailsRevoke'))).toBeTruthy()
+    })
+
+    it('a re-read that still lists it as connected does not undo a confirmed revoke', async () => {
+      ;(revokeAgentConnection as jest.Mock).mockResolvedValue({ kind: 'revoked' })
+      const nav = navigation()
+      const view = details(nav)
+      await revokeAndWait(view)
+      // The listing read again, still from before the revoke landed: a new object, the same old status.
+      mockHooks.useAgentConnection = jest.fn(() => ({
+        agent: agentView({ status: 'connectedUntil' }),
+        loading: false,
+        refresh: jest.fn(),
+        actNames: [],
+        rooms: [],
+      }))
+      view.rerender(
+        <BasicAppContext>
+          <AgentDetailsScreen {...screenProps(nav, { agentId: 'did:key:agent-1', name: 'Notes helper' })} />
+        </BasicAppContext>
+      )
+      expect(shownStatus(view)).toBe('revoked')
+    })
+
+    it('the revoke belongs to its agent: the screen shown for another agent is not revoked', async () => {
+      ;(revokeAgentConnection as jest.Mock).mockResolvedValue({ kind: 'revoked' })
+      const nav = navigation()
+      const view = details(nav)
+      await revokeAndWait(view)
+      expect(shownStatus(view)).toBe('revoked')
+      const other = agentView({ id: 'did:key:agent-2', name: 'Other helper' })
+      mockHooks.useAgentConnection = jest.fn((agentId: string) => ({
+        agent: agentId === other.id ? other : agentView(),
+        loading: false,
+        refresh: jest.fn(),
+        actNames: [],
+        rooms: [],
+      }))
+      view.rerender(
+        <BasicAppContext>
+          <AgentDetailsScreen {...screenProps(nav, { agentId: other.id, name: 'Other helper' })} />
+        </BasicAppContext>
+      )
+      expect(shownStatus(view)).toBe('connectedUntil')
+      // CONTROL: back on the first agent, it is still revoked.
+      view.rerender(
+        <BasicAppContext>
+          <AgentDetailsScreen {...screenProps(nav, { agentId: 'did:key:agent-1', name: 'Notes helper' })} />
+        </BasicAppContext>
+      )
+      expect(shownStatus(view)).toBe('revoked')
+    })
+
     it('an agent the listing already gives as revoked is not offered Message either', () => {
       mockChatService = {}
       mockHooks.useAgentConnection = jest.fn(() => ({

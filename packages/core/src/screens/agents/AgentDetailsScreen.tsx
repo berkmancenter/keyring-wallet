@@ -370,8 +370,9 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
   const counted = useMemoryCounts(agentId, contextIds)
   const [sheet, setSheet] = useState<Sheet>()
   // A revoke confirmed on this visit (F11): shown at once, before the re-read lands.
-  const [revokedHere, setRevokedHere] = useState(false)
-  const markRevoked = useCallback(() => setRevokedHere(true), [])
+  // Keyed by the agent (review of #1371): the screen can be reused for another agent, which was not revoked here.
+  const [revokedHere, setRevokedHere] = useState<string>()
+  const markRevoked = useCallback(() => setRevokedHere(agentId), [agentId])
   // The phone's check did not confirm a "Try again": its line, under that "Try again", until the next press there.
   // It belongs to that one try: it goes when another act starts on this screen (a sheet opens, Restore, Remove) and
   // when the screen comes back into focus from another one.
@@ -447,7 +448,7 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
   if (!agent) return null
   // A revoke confirmed on this visit shows at once (run 1 on 283, F11): the re-read that follows waits on the VTA, and
   // until it lands the details said "Connected" with Revoke still offered. Revoked is final, so it is kept.
-  const revoked = revokedHere || agent.status === 'revoked'
+  const revoked = revokedHere === agentId || agent.status === 'revoked'
   const row = revoked ? { ...agentRow(agent), status: 'revoked' as const } : agentRow(agent)
   const details = (p1?: AgentDetailsP1) => (
     <AgentDetailsView
