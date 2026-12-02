@@ -112,11 +112,11 @@ const MyAgentStack: React.FC<MyAgentStackProps> = ({ route, navigation }) => {
         component={AgentMemories}
         options={{ title: t('ConnectedAgents.MemoriesTitle'), ...ScreenOptionsDictionary[Screens.AgentMemories] }}
       />
-      {/* The chat draws its own header (the robot, the name, "AI agent"), with its own Back (§7.9, frame 27). */}
+      {/* The chat is under the stack's header: AgentChatScreen sets its title (the robot, the name, "AI agent") (F3). */}
       <Stack.Screen
         name={Screens.AgentChat}
         component={AgentChat}
-        options={{ headerShown: false, ...ScreenOptionsDictionary[Screens.AgentChat] }}
+        options={{ ...ScreenOptionsDictionary[Screens.AgentChat] }}
       />
       {hcp ? (
         <Stack.Screen
