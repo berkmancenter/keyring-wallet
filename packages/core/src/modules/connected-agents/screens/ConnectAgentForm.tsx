@@ -7,6 +7,7 @@ import Button, { ButtonType } from '../../../components/buttons/Button'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
 import ActingAsRow, { ActingAsPersona } from '../components/ActingAsRow'
+import PairCommandLine from '../components/PairCommandLine'
 import { AGENT_COLORS } from '../components/agentStyle'
 import MemoryPicker, { CreateMemoryResult, PickerMemory } from '../components/MemoryPicker'
 import { AGENT_PURPOSES, AgentPurpose } from '../pairing'
@@ -91,6 +92,8 @@ export interface ConnectAgentFormProps {
   onOpenMyVta?: () => void
   /** With `guard` `'personasUnread'`: reads the phone's personas again. Left out, the words stand with no button. */
   onCheckAgain?: () => void
+  /** The filled-in pairing command, under the terminal helper (`usePairCommand`); left out while it is unknown. */
+  pairCommand?: string
 }
 
 /**
@@ -113,6 +116,7 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
   onClose,
   onOpenMyVta,
   onCheckAgain,
+  pairCommand,
 }) => {
   const { t } = useTranslation()
   const [name, setName] = useState('')
@@ -213,6 +217,8 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
           <Icon name="console" size={22} color={AGENT_COLORS.muted} accessibilityElementsHidden />
           <ThemedText style={[styles.helper, { flex: 1 }]}>{t('ConnectedAgents.TerminalHelper')}</ThemedText>
         </View>
+        {/* The command the helper promises, filled in: a stopgap until D63. TODO(D63): remove. */}
+        {pairCommand ? <PairCommandLine command={pairCommand} /> : null}
       </ScrollView>
       <View style={styles.bar}>
         <Button

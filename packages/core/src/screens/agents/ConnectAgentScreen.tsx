@@ -39,6 +39,7 @@ import ConnectedView, { ConnectingView } from '../../modules/connected-agents/sc
 import ConnectFailureView from '../../modules/connected-agents/screens/ConnectFailureView'
 import ConnectNumberView from '../../modules/connected-agents/screens/ConnectNumberView'
 import ConnectScanView from '../../modules/connected-agents/screens/ConnectScanView'
+import { usePairCommand } from '../../modules/connected-agents/pairCommand'
 import { readTrigger } from '../../modules/trust-tasks/module/triggerLink'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 
@@ -114,6 +115,8 @@ const Connected: React.FC<{
 }
 
 const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) => {
+  // The pairing command on the form and the paste step, a stopgap until D63. TODO(D63): remove.
+  const pairCommand = usePairCommand()
   const { t } = useTranslation()
   const pairing = useAgentPairing()
   const guard = useConnectGuard()
@@ -189,6 +192,7 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) =
     case 'idle':
       return (
         <ConnectAgentForm
+          pairCommand={pairCommand}
           // Held at "checking" while the personas are read; read to the end with none, the connect cannot start (an agent
           // acts for a persona), so the form says so and where to get one instead of "checking" for good (the 7.11 walk,
           // companion 2026-11-28-al-2, finding 8).
@@ -212,7 +216,7 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) =
         />
       )
     case 'awaitingScan':
-      return <ConnectScanView camera={<AgentScanCamera onLink={onLink} />} onLink={onLink} />
+      return <ConnectScanView camera={<AgentScanCamera onLink={onLink} />} onLink={onLink} pairCommand={pairCommand} />
     case 'awaitingNumber':
       return (
         <ConnectNumberView

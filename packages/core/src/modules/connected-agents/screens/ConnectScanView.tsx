@@ -9,6 +9,7 @@ import SVGOverlay, { MaskType } from '../../../components/misc/SVGOverlay'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
 import { testIdWithKey } from '../../../utils/testable'
+import PairCommandLine from '../components/PairCommandLine'
 import { AGENT_COLORS } from '../components/agentStyle'
 
 /**
@@ -54,6 +55,8 @@ export interface ConnectScanViewProps {
   camera: React.ReactNode
   /** A link read by the camera or pasted: the same path from here on (`scan` in the pairing machine). */
   onLink: (link: string) => void
+  /** The filled-in pairing command, on the paste step (`usePairCommand`); left out while it is unknown. */
+  pairCommand?: string
 }
 
 /**
@@ -64,7 +67,7 @@ export interface ConnectScanViewProps {
  * same viewfinder mask, with the title as its one line at the top (with the scan icon) and "Paste the link instead"
  * at the bottom. Only the words are this flow's own.
  */
-const ConnectScanView: React.FC<ConnectScanViewProps> = ({ camera, onLink }) => {
+const ConnectScanView: React.FC<ConnectScanViewProps> = ({ camera, onLink, pairCommand }) => {
   const { t } = useTranslation()
   const { ColorPalette } = useTheme()
   const [pasting, setPasting] = useState(false)
@@ -80,6 +83,8 @@ const ConnectScanView: React.FC<ConnectScanViewProps> = ({ camera, onLink }) => 
           </ThemedText>
         </View>
         <View style={styles.paste}>
+          {/* The command that prints the link, filled in: a stopgap until D63. TODO(D63): remove. */}
+          {pairCommand ? <PairCommandLine command={pairCommand} /> : null}
           <ThemedText style={styles.label}>{t('ConnectedAgents.PasteLinkInstead')}</ThemedText>
           <TextInput
             style={styles.input}
