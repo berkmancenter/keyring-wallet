@@ -165,7 +165,10 @@ const VtaLink: React.FC = () => {
   // way back to it. Above the link, what is under way and "Back to <name>": the same cancel as Cancel, which goes back
   // to the VTA before. Named only when it is the phone's only one; otherwise "Back to My VTA".
   const vtaState = useSyncExternalStore(vtaAgent.subscribe, vtaAgent.getState)
-  const adding = addingAnotherVta(vtaState) && current.kind !== 'linked'
+  const adding = addingAnotherVta(vtaState)
+  // Back through every step but linking (eb): the short step that writes the link has no Cancel of its own, and a tap
+  // there could leave half a link. Elsewhere it does exactly what the step's own Cancel does (`onCancel`).
+  const backOffered = adding && current.kind !== 'linking'
   const leftName = vtaBeingLeft(vtaState)
   const backWords = leftName
     ? (t('VtaLink.BackToVta', { name: leftName, interpolation: { escapeValue: false } }) as string)
@@ -749,13 +752,15 @@ const VtaLink: React.FC = () => {
           {adding ? (
             <View style={styles.adding} testID={testIdWithKey('VtaLinkAdding')}>
               <ThemedText>{t('VtaLink.AddingBody')}</ThemedText>
-              <Button
-                title={backWords}
-                buttonType={ButtonType.Tertiary}
-                onPress={onCancel}
-                testID={testIdWithKey('VtaLinkBackToVta')}
-                accessibilityLabel={backWords}
-              />
+              {backOffered ? (
+                <Button
+                  title={backWords}
+                  buttonType={ButtonType.Tertiary}
+                  onPress={onCancel}
+                  testID={testIdWithKey('VtaLinkBackToVta')}
+                  accessibilityLabel={backWords}
+                />
+              ) : null}
             </View>
           ) : null}
           {body}

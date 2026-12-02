@@ -119,6 +119,34 @@ describe('AgentNoVta, the agent screens with no VTA administered', () => {
     expect(view.queryByTestId(id('AgentNoVta'))).toBeNull()
   })
 
+  // #1446's review: through every step of the new link, not only before the offer is scanned.
+  it.each([
+    ['confirming', { kind: 'confirming', offerUrl: 'https://link.example/o', exp: 9_999_999_999 }],
+    ['awaitingGrant', { kind: 'awaitingGrant', offerUrl: 'https://link.example/o', exp: 9_999_999_999 }],
+    ['showingKey', { kind: 'showingKey', via: 'scan' }],
+    ['linking', { kind: 'linking', step: 'connecting' }],
+  ])('while the new link is %s: still "Adding another VTA…"', (_kind, link) => {
+    controller.set({ link: { ...link, vtaDid: 'did:webvh:x:new', label: 'new' }, addingAgent: true, agents: [] })
+    const view = show(<AgentNoVta />)
+    expect(view.getByTestId(id('AgentAddingVta'))).toBeTruthy()
+    expect(view.queryByTestId(id('AgentNoVta'))).toBeNull()
+  })
+
+  it('CONTROL: a first link part-way (no add under way): "Link your VTA first"', () => {
+    controller.set({
+      link: {
+        kind: 'confirming',
+        offerUrl: 'https://link.example/o',
+        exp: 9_999_999_999,
+        vtaDid: 'did:webvh:x:new',
+        label: 'new',
+      },
+      addingAgent: false,
+    })
+    const view = show(<AgentNoVta />)
+    expect(view.getByTestId(id('AgentNoVta'))).toBeTruthy()
+  })
+
   it('CONTROL: no add under way: "Link your VTA first", as before', () => {
     controller.set({ link: { kind: 'notLinked' }, addingAgent: false })
     const view = show(<AgentNoVta />)
