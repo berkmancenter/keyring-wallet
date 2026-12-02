@@ -42,6 +42,7 @@ import { PHONE_GRANT_POLL_WINDOW_MS } from '../clocks'
 import { vtaAgent } from '../module/vtaAgent'
 import { resumableFailure, type VtaLinkFailure } from '../module/vtaLinkMachine'
 
+import { addingAnotherVta, vtaBeingLeft } from './addingVta'
 import { agentDisplayName, agentDisplayNameStart, withAgentName } from './agentName'
 import { DeviceNameField } from './DeviceNamePrompt'
 import { HostSetupSteps } from './HostSetupSteps'
@@ -126,6 +127,7 @@ const VtaLink: React.FC = () => {
   const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: ColorPalette.brand.primaryBackground },
     content: { flexGrow: 1, padding: 20, gap: 16 },
+    adding: { gap: 4 },
     card: {
       backgroundColor: ColorPalette.brand.secondaryBackground,
       borderRadius: 8,
@@ -158,6 +160,16 @@ const VtaLink: React.FC = () => {
     vtaAgent.cancelLink()
     navigation.goBack()
   }, [navigation])
+
+  // Another VTA being added (WJR2-5FZ8): this screen said only "link your VTA", with no word of the VTA left and no
+  // way back to it. Above the link, what is under way and "Back to <name>": the same cancel as Cancel, which goes back
+  // to the VTA before. Named only when it is the phone's only one; otherwise "Back to My VTA".
+  const vtaState = useSyncExternalStore(vtaAgent.subscribe, vtaAgent.getState)
+  const adding = addingAnotherVta(vtaState) && current.kind !== 'linked'
+  const leftName = vtaBeingLeft(vtaState)
+  const backWords = leftName
+    ? (t('VtaLink.BackToVta', { name: leftName, interpolation: { escapeValue: false } }) as string)
+    : (t('VtaLink.BackToMyVta') as string)
 
   // Adding another agent, and leaving this screen by the header's back or a
   // swipe before it is linked: given up, as Cancel is. "Add" leaves the
@@ -734,6 +746,18 @@ const VtaLink: React.FC = () => {
         keyboardVerticalOffset={keyboard.offset}
       >
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          {adding ? (
+            <View style={styles.adding} testID={testIdWithKey('VtaLinkAdding')}>
+              <ThemedText>{t('VtaLink.AddingBody')}</ThemedText>
+              <Button
+                title={backWords}
+                buttonType={ButtonType.Tertiary}
+                onPress={onCancel}
+                testID={testIdWithKey('VtaLinkBackToVta')}
+                accessibilityLabel={backWords}
+              />
+            </View>
+          ) : null}
           {body}
         </ScrollView>
         {actions ? <View style={styles.actions}>{actions}</View> : null}
