@@ -7,7 +7,7 @@ import Button, { ButtonType } from '../../../components/buttons/Button'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
 import ActingAsRow, { ActingAsPersona } from '../components/ActingAsRow'
-import PairCommandLine from '../components/PairCommandLine'
+import PairCommandRow from '../components/PairCommandRow'
 import { AGENT_COLORS } from '../components/agentStyle'
 import MemoryPicker, { CreateMemoryResult, PickerMemory } from '../components/MemoryPicker'
 import { AGENT_PURPOSES, AgentPurpose } from '../pairing'
@@ -92,7 +92,7 @@ export interface ConnectAgentFormProps {
   onOpenMyVta?: () => void
   /** With `guard` `'personasUnread'`: reads the phone's personas again. Left out, the words stand with no button. */
   onCheckAgain?: () => void
-  /** The filled-in pairing command, under the terminal helper (`usePairCommand`); left out while it is unknown. */
+  /** The filled-in pairing command, for the row's Share (`usePairCommand`); without it the row has no Share. */
   pairCommand?: string
 }
 
@@ -213,12 +213,9 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
             <ThemedText style={styles.helper}>{t('ConnectedAgents.ForFourHoursHelper')}</ThemedText>
           </View>
         </View>
-        <View style={styles.iconLine}>
-          <Icon name="console" size={22} color={AGENT_COLORS.muted} accessibilityElementsHidden />
-          <ThemedText style={[styles.helper, { flex: 1 }]}>{t('ConnectedAgents.TerminalHelper')}</ThemedText>
-        </View>
-        {/* The command the helper promises, filled in: a stopgap until D63. TODO(D63): remove. */}
-        {pairCommand ? <PairCommandLine command={pairCommand} /> : null}
+        {/* What to run on the computer, with Share for the filled-in command: a stopgap until D63. TODO(D63): back to
+            the terminal helper alone. */}
+        <PairCommandRow command={pairCommand} />
       </ScrollView>
       <View style={styles.bar}>
         <Button
