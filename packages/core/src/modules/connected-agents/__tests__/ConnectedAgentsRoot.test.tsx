@@ -21,6 +21,7 @@ import { administeredVtaDid, ConnectedAgentsRoot } from '../ConnectedAgentsRoot'
 import { setHcpEnabled } from '../hcp/hcpFlag'
 import { hcpPorts, useHcpPorts } from '../hcp/hooks'
 import { connectedAgentsServices } from '../services'
+import { AgentConnectionStore } from '../store'
 
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
 
@@ -534,6 +535,32 @@ describe('one build shared by every root mounted (run 1 on 283, M2)', () => {
       await tasks(3)
       env.IS_REACT_ACT_ENVIRONMENT = wasAct
     }
+  })
+
+  it("through the real chat: a start whose read failed reads the records again at the next root's mount", async () => {
+    setAgentConnectEnabled(true)
+    // The chat's own read of the records (its resend) is the only part of its start that can fail (review of #1366:
+    // it was read once). Only that read is counted, and only its first one fails; others pass through.
+    const real = AgentConnectionStore.prototype.list
+    let chatReads = 0
+    jest.spyOn(AgentConnectionStore.prototype, 'list').mockImplementation(function (this: AgentConnectionStore) {
+      if (new Error().stack?.includes('resumeLeft')) {
+        chatReads += 1
+        if (chatReads === 1) return Promise.reject(new Error('the store cannot be read now'))
+      }
+      return real.call(this)
+    })
+    const view = render(<Two showB={false} />)
+    await act(async () => undefined)
+    expect(chatReads).toBe(1)
+    view.rerender(<Two />)
+    await act(async () => undefined)
+    expect(chatReads).toBe(2)
+    // CONTROL: started now, a further root's mount reads nothing more for the chat.
+    view.rerender(<Two showB={false} />)
+    view.rerender(<Two />)
+    await act(async () => undefined)
+    expect(chatReads).toBe(2)
   })
 
   it("the last root leaving unbinds P1's control, once", async () => {
