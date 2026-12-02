@@ -62,7 +62,7 @@ Item 3 (F14, restart or reconnect) and item 4 (M5's persistence) are not in that
    verdict needs "not found" again an hour or more later, so an app restarted in between starts again from nothing,
    and the dead VTA answers 404 at every start (*reported*: "at every app start"). The current VTA's "not found"
    is saved with its link (lines 3770-3825). Alberto's side adds a way to unlink a VTA. Making "gone" persist for the
-   others is in `vtaAgent.ts`, Keyring's protocol code, which is your side's since the boundary of plan §7.0.
+   others is in `vtaAgent.ts`, Keyring's protocol code, which is your side's since the boundary of plan §7.0. **Update (2026-12-02):** done in #1397, shipped in OTA 283.5; nothing more is asked here.
 
 5. **M6: the host rejects the plugin's channel push.** In the second run the host refused the push because `meta.seq`
    was a number where it wants a string, and then dropped the plugin's stdio (*reported*). The plugin puts the inbox
