@@ -58,9 +58,9 @@ requests.
    before `serve` started. Say so wherever setup is described (the README, `/pair`), or make `serve` handle the
    other order.
 
-**Not yours yet:** in the second run the mediator also refused the agent's sends to Keyring, so the VDC acceptance never
-arrived and Keyring sent the grant again three times (M7). The cause is unknown and is being checked on Alberto's side;
-its owner is to be determined.
+**Not yours:** in the second run the mediator also refused the agent's sends to Keyring, so the VDC acceptance never
+arrived and Keyring sent the grant again three times (M7). Alberto's side fixed it in #1362 (the chat key asks the
+mediator to take forwarded messages too), shipped in OTA 283.2, pending the live re-test.
 
 ## A heads-up from the rooms tier, not a task
 

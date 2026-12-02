@@ -633,6 +633,7 @@
     "ConnectApproveSameNetwork": ["src/modules/connected-agents/screens/ApproveView.tsx"],
     "ConnectCommunityButton": ["src/modules/trust-tasks/screens/MyAgent.ids.ts"],
     "ConnectConnected": ["src/modules/connected-agents/screens/ConnectedView.tsx"],
+    "ConnectConnectedScroll": ["src/modules/connected-agents/screens/ConnectedView.tsx"],
     "ConnectConnecting": ["src/modules/connected-agents/screens/ConnectedView.tsx"],
     "ConnectFailure": ["src/modules/connected-agents/screens/ConnectFailureView.tsx"],
     "ConnectFailureClose": ["src/modules/connected-agents/screens/ConnectFailureView.tsx"],

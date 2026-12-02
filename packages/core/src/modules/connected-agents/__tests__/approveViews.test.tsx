@@ -3,13 +3,14 @@
  * Approve with HCP's checklist on the base path and its face-or-fingerprint check, the wait while the agent enrols,
  * and Done. Views only: the routes and hooks are wired in a later PR.
  */
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native'
 import React from 'react'
+import { StyleSheet } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { testIdWithKey } from '../../../utils/testable'
 import ApproveView, { ApproveViewProps } from '../screens/ApproveView'
-import ConnectedView, { ConnectingView } from '../screens/ConnectedView'
+import ConnectedView, { CONNECT_AVATAR_SIZE, ConnectingView } from '../screens/ConnectedView'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 
@@ -132,9 +133,48 @@ describe('ConnectingView', () => {
     expect(view.props.accessibilityState).toEqual({ busy: true })
     expect(tree.queryAllByRole('button')).toHaveLength(0)
   })
+
+  // Run 2 on a phone (12-01): the robot read small. It leads the step, at the size the connected step uses too.
+  it('draws the robot large, then the words, then the spinner', () => {
+    const tree = show(<ConnectingView name="Notes helper" />)
+    const avatar = tree.getByTestId(id('AgentAvatar'), { includeHiddenElements: true })
+    expect(StyleSheet.flatten(avatar.props.style)).toMatchObject({
+      width: CONNECT_AVATAR_SIZE,
+      height: CONNECT_AVATAR_SIZE,
+    })
+    expect(CONNECT_AVATAR_SIZE).toBeGreaterThanOrEqual(120)
+    type Node = { type: string; props: { testID?: string }; children: Node[] | null }
+    const find = (n: Node): Node | undefined =>
+      n.props.testID === id('ConnectConnecting') ? n : (n.children ?? []).map(find).find(Boolean)
+    const step = find(tree.toJSON() as unknown as Node)
+    expect(step?.children?.map((c) => c.props.testID ?? c.type)).toEqual([
+      id('AgentAvatar'),
+      'Text',
+      'ActivityIndicator',
+    ])
+  })
 })
 
 describe('ConnectedView', () => {
+  it('scrolls the robot and its lines above the buttons, so a short phone or a long name does not push them under', () => {
+    const tree = show(<ConnectedView name="Notes helper" until="14:30" onSeeDetails={jest.fn()} />)
+    const scroll = tree.getByTestId(id('ConnectConnectedScroll'))
+    expect(scroll.type).toBe('RCTScrollView')
+    expect(scroll).toHaveTextContent(/ConnectedAgents\.ConnectedUntilSentence/)
+    // The button stays outside the scroll, pinned at the bottom.
+    expect(within(scroll).queryByTestId(id('ConnectSeeDetails'))).toBeNull()
+    expect(tree.getByTestId(id('ConnectSeeDetails'))).toBeTruthy()
+  })
+
+  it("draws the robot at the connecting step's size, so it does not jump when the agent connects", () => {
+    const tree = show(<ConnectedView name="Notes helper" until="14:30" onSeeDetails={jest.fn()} />)
+    expect(
+      StyleSheet.flatten(tree.getByTestId(id('AgentAvatar'), { includeHiddenElements: true }).props.style)
+    ).toMatchObject({
+      width: CONNECT_AVATAR_SIZE,
+    })
+  })
+
   it('says the agent is connected until when, with the mark, and offers "See details" until the chat exists', () => {
     const onSeeDetails = jest.fn()
     const tree = show(<ConnectedView name="Notes helper" until="14:30" onSeeDetails={onSeeDetails} />)
