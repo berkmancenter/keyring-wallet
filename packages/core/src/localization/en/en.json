@@ -4324,7 +4324,7 @@
     "AgentsUseEveryRoom": "Agents added here can use every open room you're in as {{persona}}, and read everything in them, not only messages that mention them.",
     "CanUseEveryRoomAs": "It can use every open room you're in as {{persona}}.",
     "AgentsNotInAttributed": "Agents can't read or answer in attributed rooms. They work only in open rooms.",
-    "ActionGone": "This agent is no longer on this phone.",
+    "ActionGone": "This agent is no longer on this phone, so nothing changed.",
     "ActionNotOffered": "This isn't available for \"{{name}}\" any more.",
     "ActionNotListed": "Your VTA doesn't list \"{{name}}\" any more.",
     "ActionExpired": "This agent's access has already ended, so nothing was sent. Connect it again to use it.",
