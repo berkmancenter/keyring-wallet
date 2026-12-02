@@ -457,7 +457,7 @@ This section describes vta 0.87.2 at `bf35b6787` (VTI-Fig). That is the build th
 | `vta/memory/get` | 0.1, 0.2 |
 | `vta/contexts/delete` | 1.2 |
 | `acl/swap-key` 0.1, `device/register` 0.2, `device/list` 0.3, `device/disable` 0.1, `vta/contexts/create` 1.0, `rooms/keys/present` 0.2, `rooms/keys/act` 0.8 to 0.12, `keys/sign-document` 0.1, `vta/webvh/dids/create` 1.2 | served, at the versions named |
-| `auth/oob/*` | not served (ledger AC-36, parked: D63 pairs without it) |
+| `auth/oob/*` | not served (ledger AC-36) |
 | The rung's 14 cases (step 0.1) | recorded, each repeats |
 
 - **Agent connect needs a VTA at 0.84.0 or later.** A VTA serves one version of each `acl` task, so an entry with `purposes`, which `acl/grant` 0.3 requires and 0.2 does not carry, cannot be made on 0.79.0, which serves `acl/grant` 0.2 and runs none of the rung's cases (`fixtures/vta-0.79.0.json`, `fixtures/vta-0.84.0.json`; [`2026-11-28-al.md`](./agent-connect-plan/2026-11-28-al.md) keeps the table of all three builds).
