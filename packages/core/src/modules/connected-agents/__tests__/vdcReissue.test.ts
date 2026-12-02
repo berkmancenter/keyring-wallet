@@ -8,8 +8,18 @@ import type { AccessEntry } from '../carriage'
 import type { EntryRead } from '../entryRead'
 import { agentRecord, FIXTURE_NOW } from '../testing/fixtures'
 import type { AgentConnection } from '../types'
-import { AGENT_VDC_SCOPE, KEYS_SIGN_DOCUMENT_TASK, VDC_MAX_VALIDITY_MS, type VdcSignPort } from '../vdc'
-import { reissueDueGrants, type VdcReissuePorts } from '../vdcReissue'
+import {
+  AGENT_VDC_SCOPE,
+  buildVdcAcceptance,
+  buildVdcGrant,
+  KEYS_SIGN_DOCUMENT_TASK,
+  type SignedVdc,
+  VDC_MAX_VALIDITY_MS,
+  type VdcSignPort,
+  vdcScopeOf,
+  verifyVdcPair,
+} from '../vdc'
+import { reissueDueGrants, type VdcReissuePorts, type VdcReissueResult } from '../vdcReissue'
 
 const HOUR = 60 * 60 * 1000
 const NOW = FIXTURE_NOW
@@ -233,5 +243,126 @@ describe('reissueDueGrants', () => {
     const { result, sign } = run([record])
     expect(await result).toEqual({ reissued: [], failed: [] })
     expect(sign.sent).toEqual([])
+  })
+})
+
+describe('reissueDueGrants: a grant is replaced only by one that lasts longer (run 2 on 283)', () => {
+  // A temporary agent's grant ends at its entry's expiry (at most 4 hours), so it is always within 48 hours. It was
+  // re-issued at every reconcile, each time a new grant whose digest the agent's acceptance no longer named.
+  const temporary = (id: string, expiresIn: number, grantEndsIn: number, overrides: Partial<AgentConnection> = {}) =>
+    agentRecord({
+      id,
+      agentDid: id,
+      grantType: 'temporary',
+      expiresAt: new Date(NOW + expiresIn).toISOString(),
+      vdcGrant: grantUntil(NOW + grantEndsIn),
+      ...overrides,
+    })
+
+  /** Reconcile `times` times over the stored records, as the services do, and count the grants signed. */
+  async function reconciles(records: AgentConnection[], times: number) {
+    const sign = signer()
+    const db = store(records)
+    const ports: VdcReissuePorts = { clock: () => NOW, vdcSign: sign.vdcSign, connections: db.connections }
+    const runs: VdcReissueResult[] = []
+    for (let i = 0; i < times; i++) {
+      const current = [...db.byId.values()]
+      runs.push(await reissueDueGrants(ports, current, new Map(current.map((r) => [r.id, listed(r.agentDid)]))))
+    }
+    return { runs, signed: sign.sent.length, db }
+  }
+
+  it('a temporary agent whose grant ends at its entry is not re-issued, however many reconciles', async () => {
+    const record = temporary('did:key:z6MkTemp', 4 * HOUR, 4 * HOUR)
+    const { runs, signed } = await reconciles([record], 5)
+    expect(signed).toBe(0)
+    expect(runs.every((r) => r.reissued.length === 0 && r.failed.length === 0)).toBe(true)
+  })
+
+  it('across several reconciles a temporary agent gets ONE grant: the first runs to its entry, then none', async () => {
+    const record = temporary('did:key:z6MkTemp', 4 * HOUR, HOUR)
+    const { runs, signed, db } = await reconciles([record], 5)
+    expect(signed).toBe(1)
+    expect(runs.map((r) => r.reissued.length)).toEqual([1, 0, 0, 0, 0])
+    expect(Date.parse(grantOf(db.byId.get(record.id))?.validUntil as string)).toBe(NOW + 4 * HOUR)
+  })
+
+  it("Extend moves the entry's end: a new grant, ending there", async () => {
+    const extended = temporary('did:key:z6MkTemp', 8 * HOUR, 4 * HOUR)
+    const { runs, db } = await reconciles([extended], 2)
+    expect(runs.map((r) => r.reissued.length)).toEqual([1, 0])
+    expect(Date.parse(grantOf(db.byId.get(extended.id))?.validUntil as string)).toBe(NOW + 8 * HOUR)
+  })
+
+  it('Keep it connected makes it persistent: a new grant, 7 days ahead', async () => {
+    const kept = temporary('did:key:z6MkKept', 4 * HOUR, 4 * HOUR, { grantType: 'persistent', expiresAt: undefined })
+    const { runs, db } = await reconciles([kept], 2)
+    expect(runs.map((r) => r.reissued.length)).toEqual([1, 0])
+    expect(Date.parse(grantOf(db.byId.get(kept.id))?.validUntil as string)).toBe(NOW + VDC_MAX_VALIDITY_MS)
+  })
+
+  it('a scope that moved gives a new grant even when it would not last longer', async () => {
+    const moved = temporary('did:key:z6MkRoom', 4 * HOUR, 4 * HOUR, {
+      vdcGrant: {
+        ...grantUntil(NOW + 4 * HOUR),
+        credentialSubject: { id: 'did:key:z6MkRoom', delegation: { scope: ['something-else'] } },
+      },
+    })
+    const { runs } = await reconciles([moved], 2)
+    expect(runs.map((r) => r.reissued.length)).toEqual([1, 0])
+  })
+
+  it('a grant whose end cannot be read is replaced', async () => {
+    const unreadable = persistent('did:key:z6MkOdd', HOUR, { vdcGrant: { validUntil: 'not a date', issuer: PERSONA } })
+    const { runs } = await reconciles([unreadable], 1)
+    expect(runs[0].reissued).toEqual([unreadable.id])
+  })
+
+  it("the agent's acceptance of the held grant keeps verifying across reconciles", async () => {
+    const record = temporary('did:key:z6MkTemp', 4 * HOUR, HOUR)
+    const first = await reconciles([record], 1)
+    const held = first.db.byId.get(record.id)!.vdcGrant as unknown as SignedVdc
+    const acceptance = buildVdcAcceptance(held, NOW + 60_000)
+    const check = (grant: unknown) =>
+      verifyVdcPair({
+        grant,
+        acceptance,
+        ownerPersonaDid: PERSONA,
+        agentDid: record.agentDid,
+        verify: async () => true,
+      })
+    expect(await check(held)).toEqual({ ok: true })
+    // More reconciles: the grant held is the same one, and the acceptance still names it.
+    const later = await reconciles([...first.db.byId.values()], 4)
+    expect(later.signed).toBe(0)
+    expect(await check(later.db.byId.get(record.id)!.vdcGrant)).toEqual({ ok: true })
+  })
+
+  it('CONTROL (what each reconcile did before): a new grant to the same end makes the acceptance name another grant', async () => {
+    const record = temporary('did:key:z6MkTemp', 4 * HOUR, HOUR)
+    const first = await reconciles([record], 1)
+    const held = first.db.byId.get(record.id)!.vdcGrant as unknown as SignedVdc
+    const acceptance = buildVdcAcceptance(held, NOW + 60_000)
+    // Built as every reconcile built one before: a minute later, ending at the same entry expiry, signed again.
+    const again = {
+      ...buildVdcGrant({
+        personaDid: PERSONA,
+        agentDid: record.agentDid,
+        scope: vdcScopeOf(record),
+        now: NOW + 60_000,
+        entryExpiresAt: record.expiresAt,
+      }),
+      proof: { sig: 'z' },
+    }
+    expect(again.validUntil).toBe(held.validUntil)
+    expect(
+      await verifyVdcPair({
+        grant: again,
+        acceptance,
+        ownerPersonaDid: PERSONA,
+        agentDid: record.agentDid,
+        verify: async () => true,
+      })
+    ).toEqual({ ok: false, reason: 'accepts-other-grant' })
   })
 })
