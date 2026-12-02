@@ -94,7 +94,8 @@ describe('PINVerify Screen', () => {
 
     // This assumes the PIN verify fails. If mocks are set up later this will need to also look for the success modal.
     await waitFor(() => {
-      expect(tree.queryByText('PINEnter.IncorrectPIN')).not.toBeNull()
+      // "Incorrect PIN", or with the count of tries left (the PIN check counts attempts, like the unlock screen).
+      expect(tree.queryAllByText(/PINEnter\.IncorrectPIN/).length).toBeGreaterThan(0)
     })
   })
 })

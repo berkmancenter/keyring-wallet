@@ -10,8 +10,10 @@
  */
 
 import React, { createContext, useCallback, useContext, useState, useRef } from 'react'
+import { DeviceEventEmitter } from 'react-native'
 
 import BiometricConfirmationModal from '../components/modals/BiometricConfirmationModal'
+import { WALLET_LOCKED_EVENT } from '../utils/walletLocked'
 
 export type BiometricConfirmationStatus = 'confirmed' | 'cancelled' | 'error' | 'not_available'
 
@@ -199,6 +201,13 @@ export const BiometricConfirmationProvider: React.FC<React.PropsWithChildren> = 
     setIsModalVisible(false)
     setPendingRequest(null)
   }, [])
+
+  // The app locked (a timeout, a log out, or a PIN lockout): an open confirmation ends as cancelled, so nothing goes
+  // ahead and the sheet does not stay over the unlock screen.
+  React.useEffect(() => {
+    const locked = DeviceEventEmitter.addListener(WALLET_LOCKED_EVENT, () => onCancel())
+    return () => locked.remove()
+  }, [onCancel])
 
   const onError = useCallback((error: string) => {
     if (resolveRef.current) {

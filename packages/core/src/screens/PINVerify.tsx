@@ -12,8 +12,9 @@ import ScreenWrapper from '../components/views/ScreenWrapper'
 import { minPINLength } from '../constants'
 import { TOKENS, useServices } from '../container-api'
 import { useAnimatedComponents } from '../contexts/animated-components'
-import { useAuth } from '../contexts/auth'
+import { LockoutReason, useAuth } from '../contexts/auth'
 import { useTheme } from '../contexts/theme'
+import { usePINCheckAttempts } from '../hooks/lockout'
 import usePreventScreenCapture from '../hooks/screen-capture'
 import { testIdWithKey } from '../utils/testable'
 import { InlineErrorType } from '../components/inputs/InlineErrorText'
@@ -35,13 +36,17 @@ export enum PINEntryUsage {
 
 const PINVerify: React.FC<PINVerifyProps> = ({ setAuthenticated, usage = PINEntryUsage.PINCheck, onCancelAuth }) => {
   const { t } = useTranslation()
-  const { verifyPIN } = useAuth()
+  const { verifyPIN, lockOutUser } = useAuth()
   const [PIN, setPIN] = useState<string>('')
   // Bumped after a wrong PIN: the field empties and takes focus again (IN-257).
   const [clearSignal, setClearSignal] = useState(0)
   const [continueDisabled, setContinueDisabled] = useState(false)
   const [loading, setLoading] = useState(false)
   const [alertModalVisible, setAlertModalVisible] = useState<boolean>(false)
+  // The PIN check counts attempts, like the unlock screen: the same count and the same lockout (hooks/lockout.ts).
+  const lockApp = useCallback(() => lockOutUser(LockoutReason.Logout), [lockOutUser])
+  const attempts = usePINCheckAttempts(lockApp)
+  const [wrongPINMessage, setWrongPINMessage] = useState<string>()
   const { ColorPalette, Spacing } = useTheme()
   const { ButtonLoading, LoadingSpinner } = useAnimatedComponents()
   const [inlineMessageField, setInlineMessageField] = useState<InlineMessageProps>()
@@ -59,13 +64,25 @@ const PINVerify: React.FC<PINVerifyProps> = ({ setAuthenticated, usage = PINEntr
       setContinueDisabled(true)
       const isPINVerified = await verifyPIN(userPinInput ? userPinInput : PIN)
       if (isPINVerified) {
+        attempts.right()
         setAuthenticated(usage === PINEntryUsage.ChangePIN ? userPinInput : true)
       } else {
         setPIN('')
         setClearSignal((n) => n + 1)
+        const outcome = attempts.wrong()
+        // Locked: the app locks, and the unlock flow shows the lockout screen. Nothing more to say here.
+        if (outcome.lockedOut) return
+        const message =
+          outcome.attemptsLeft > 1
+            ? t('PINEnter.IncorrectPINTries', { tries: outcome.attemptsLeft })
+            : outcome.attemptsLeft === 1
+              ? t('PINEnter.LastTryBeforeTimeout')
+              : t('PINEnter.IncorrectPIN')
+        // The alert's title already says "Incorrect PIN": its body carries only the count of tries left.
+        setWrongPINMessage(outcome.attemptsLeft >= 1 ? message : undefined)
         if (inlineMessages.enabled) {
           setInlineMessageField({
-            message: t('PINEnter.IncorrectPIN'),
+            message,
             inlineType: InlineErrorType.error,
             config: inlineMessages,
           })
@@ -74,7 +91,7 @@ const PINVerify: React.FC<PINVerifyProps> = ({ setAuthenticated, usage = PINEntr
       setLoading(false)
       setContinueDisabled(false)
     },
-    [verifyPIN, setLoading, setAuthenticated, setContinueDisabled, PIN, inlineMessages, t, usage]
+    [verifyPIN, setLoading, setAuthenticated, setContinueDisabled, PIN, inlineMessages, t, usage, attempts]
   )
 
   const inputLabelText = {
@@ -235,6 +252,7 @@ const PINVerify: React.FC<PINVerifyProps> = ({ setAuthenticated, usage = PINEntr
         <PopupModal
           notificationType={InfoBoxType.Info}
           title={t('PINEnter.IncorrectPIN')}
+          bodyContent={wrongPINMessage ? <ThemedText>{wrongPINMessage}</ThemedText> : undefined}
           onCallToActionLabel={t('Global.Okay')}
           onCallToActionPressed={clearAlertModal}
         />
