@@ -654,6 +654,7 @@
     "ConnectScanLinkContinue": ["src/modules/connected-agents/screens/ConnectScanView.tsx"],
     "ConnectScanOverlay": ["src/modules/connected-agents/screens/ConnectScanView.tsx"],
     "ConnectScanPaste": ["src/modules/connected-agents/screens/ConnectScanView.tsx"],
+    "ConnectScanPastePanel": ["src/modules/connected-agents/screens/ConnectScanView.tsx"],
     "ConnectSeeDetails": ["src/modules/connected-agents/screens/ConnectedView.tsx"],
     "ConnectionInviterCapabilitySwitchElement": ["src/screens/Developer.tsx"],
     "ConnectionLoading": ["src/screens/Connection.tsx"],

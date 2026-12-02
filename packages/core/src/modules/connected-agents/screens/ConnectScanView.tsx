@@ -1,6 +1,7 @@
-import React, { useState } from 'react'
+import { HeaderHeightContext } from '@react-navigation/elements'
+import React, { useContext, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { StyleSheet, TextInput, TouchableOpacity, View } from 'react-native'
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native'
 
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
@@ -33,6 +34,9 @@ const styles = StyleSheet.create({
   pasteTitle: { flex: 1, justifyContent: 'center', paddingHorizontal: 16 },
   pasteTitleText: { fontFamily: 'SourceSans3-Bold', fontSize: 21, color: '#FFFFFF', textAlign: 'center' },
   paste: { padding: 16, gap: 12, backgroundColor: '#F4F4F5' },
+  // The paste panel scrolls when the keyboard leaves it less room than it needs (a long command, a small phone); it
+  // takes only its own height otherwise, so the title above keeps the rest.
+  pasteScroll: { flexGrow: 0, flexShrink: 1, backgroundColor: '#F4F4F5' },
   label: { fontFamily: 'SourceSans3-Bold', fontSize: 17, color: AGENT_COLORS.text },
   input: {
     borderWidth: 1.5,
@@ -71,18 +75,32 @@ const ConnectScanView: React.FC<ConnectScanViewProps> = ({ camera, onLink, pairC
   const { t } = useTranslation()
   const { ColorPalette } = useTheme()
   const [pasting, setPasting] = useState(false)
+  // The stack header's height, for the keyboard avoider; none in a sheet, which has no header.
+  const headerHeight = useContext(HeaderHeightContext) ?? 0
   const [link, setLink] = useState('')
   const pasted = link.trim()
 
   if (pasting)
     return (
-      <View style={styles.screen} testID={testIdWithKey('ConnectScan')}>
+      // The field takes focus at once, so the keyboard is up from the start: the panel moves above it (iOS; Android
+      // resizes the window), and the title above gives up its room first.
+      <KeyboardAvoidingView
+        style={styles.screen}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={headerHeight}
+        testID={testIdWithKey('ConnectScan')}
+      >
         <View style={styles.pasteTitle}>
           <ThemedText style={styles.pasteTitleText} accessibilityRole="header">
             {t('ConnectedAgents.ScanTitle')}
           </ThemedText>
         </View>
-        <View style={styles.paste}>
+        <ScrollView
+          style={styles.pasteScroll}
+          contentContainerStyle={styles.paste}
+          keyboardShouldPersistTaps="handled"
+          testID={testIdWithKey('ConnectScanPastePanel')}
+        >
           {/* The command that prints the link, filled in: a stopgap until D63. TODO(D63): remove. */}
           {pairCommand ? <PairCommandLine command={pairCommand} /> : null}
           <ThemedText style={styles.label}>{t('ConnectedAgents.PasteLinkInstead')}</ThemedText>
@@ -104,8 +122,8 @@ const ConnectScanView: React.FC<ConnectScanViewProps> = ({ camera, onLink, pairC
             testID={testIdWithKey('ConnectScanLinkContinue')}
             accessibilityLabel={t('Global.Continue')}
           />
-        </View>
-      </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     )
 
   return (

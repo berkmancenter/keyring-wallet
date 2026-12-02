@@ -3,9 +3,9 @@
  * name step and the guard before it, the scan step with its paste path, the number entry, and how a connect ends.
  * Views only: the routes and the pairing hooks are wired in a later PR.
  */
-import { fireEvent, render, waitFor } from '@testing-library/react-native'
+import { fireEvent, render, waitFor, within } from '@testing-library/react-native'
 import React from 'react'
-import { AccessibilityInfo, StyleSheet, Text } from 'react-native'
+import { AccessibilityInfo, KeyboardAvoidingView, StyleSheet, Text } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import en from '../../../localization/en/en.json'
@@ -126,6 +126,23 @@ describe('ConnectAgentForm', () => {
 })
 
 describe('ConnectScanView', () => {
+  it('keeps the paste panel above the keyboard: a keyboard avoider around it, and the panel scrolls', () => {
+    const tree = show(
+      <ConnectScanView
+        camera={null}
+        onLink={jest.fn()}
+        pairCommand="vta-agent-memory pair --vta-did did:web:a --granter-did did:peer:2.b"
+      />
+    )
+    fireEvent.press(tree.getByTestId(id('ConnectScanPaste')))
+    expect(tree.UNSAFE_getByType(KeyboardAvoidingView).props.behavior).toBe('padding')
+    const panel = tree.getByTestId(id('ConnectScanPastePanel'))
+    expect(panel.type).toBe('RCTScrollView')
+    expect(within(panel).getByTestId(id('ConnectScanLink'))).toBeTruthy()
+    expect(within(panel).getByTestId(id('ConnectScanLinkContinue'))).toBeTruthy()
+    expect(within(panel).getByTestId(id('PairCommandText'))).toBeTruthy()
+  })
+
   it('shows the camera and "Scan the code in your terminal"', () => {
     const tree = show(<ConnectScanView camera={<Text>camera here</Text>} onLink={jest.fn()} />)
     expect(tree.getByText('ConnectedAgents.ScanTitle')).toBeTruthy()
