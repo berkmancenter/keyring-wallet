@@ -1,7 +1,8 @@
 import { HeaderHeightContext } from '@react-navigation/elements'
 import React, { useContext, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native'
+import { ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native'
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
@@ -10,6 +11,7 @@ import SVGOverlay, { MaskType } from '../../../components/misc/SVGOverlay'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
 import { testIdWithKey } from '../../../utils/testable'
+import { useMeasuredKeyboardOffset } from '../../trust-tasks/screens/keyboardOffset'
 import PairCommandRow from '../components/PairCommandRow'
 import { AGENT_COLORS } from '../components/agentStyle'
 
@@ -75,19 +77,24 @@ const ConnectScanView: React.FC<ConnectScanViewProps> = ({ camera, onLink, pairC
   const { t } = useTranslation()
   const { ColorPalette } = useTheme()
   const [pasting, setPasting] = useState(false)
-  // The stack header's height, for the keyboard avoider; none in a sheet, which has no header.
-  const headerHeight = useContext(HeaderHeightContext) ?? 0
+  // The keyboard avoider's offset is where it starts on screen, measured (#1408): in the My Agent tab the stack's header
+  // height leaves out the status bar and the tab's safe area and banners above it, and in the HCP sheet the context
+  // holds the AI agents screen's header, not this sheet's top. The header's height is only the value until measured.
+  const keyboard = useMeasuredKeyboardOffset(useContext(HeaderHeightContext) ?? 0)
   const [link, setLink] = useState('')
   const pasted = link.trim()
 
   if (pasting)
     return (
-      // The field takes focus at once, so the keyboard is up from the start: the panel moves above it (iOS; Android
-      // resizes the window), and the title above gives up its room first.
+      // The field takes focus at once, so the keyboard is up from the start: the panel moves above it, and the title
+      // above gives up its room first. keyboard-controller's avoider, with padding on both platforms: the app draws
+      // under the system bars (KeyboardProvider), so on Android the window no longer resizes for the keyboard.
       <KeyboardAvoidingView
+        ref={keyboard.ref}
+        onLayout={keyboard.onLayout}
         style={styles.screen}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={headerHeight}
+        behavior="padding"
+        keyboardVerticalOffset={keyboard.offset}
         testID={testIdWithKey('ConnectScan')}
       >
         <View style={styles.pasteTitle}>
