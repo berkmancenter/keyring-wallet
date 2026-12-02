@@ -19,28 +19,37 @@ rooms (P1)"** for step 6). Then close Keyring and open it again.
 ```bash
 git clone https://github.com/albertoleon7794/vta-agent-memory ~/src/vta-agent-memory
 cd ~/src/vta-agent-memory
-git checkout integration/agent-connect
+git checkout dfaa2025b9aa464beed021fca3d468f470645471
 scripts/install.sh
 ```
+
+This is the version of the plugin that pairs with the Keyring testers have now. A newer plugin needs a Keyring update
+first. If you already built a newer one, check out this commit and run `install.sh` again.
 
 `install.sh` builds the plugin and puts it in `~/.cargo/bin`. It takes a few minutes. Everything else stays in this
 one folder.
 
 ## 2. Add it to Claude Code
 
+Run these in the one folder you will start Claude Code from, so that only that session runs the agent:
+
 ```bash
+cd ~/path/to/your-folder
 claude plugin marketplace add ~/src/vta-agent-memory
-claude plugin install vta-agent-memory@vta-agent-memory
+claude plugin install vta-agent-memory@vta-agent-memory --scope project
 ```
+
+If you installed it for every folder before (user scope), remove that first:
+`claude plugin uninstall vta-agent-memory@vta-agent-memory --scope user`.
 
 ## 3. Start Claude Code first
 
 ```bash
-claude
+claude --dangerously-load-development-channels plugin:vta-agent-memory@vta-agent-memory
 ```
 
-Start Claude Code in any folder, before you pair. The plugin starts with it. For now, start it **without** the
-development-channels flag: messages it would push into the session are dropped until a plugin fix lands (interim).
+Start Claude Code in that folder, before you pair. The plugin starts with it. The flag lets your messages from Keyring
+arrive in the session on their own. Without it, the session sees them only when you ask it to check its Keyring inbox.
 
 ## 4. Pair it with Keyring
 
@@ -60,7 +69,7 @@ phone's DID, open **Menu > My VTA > My devices**, tap **Details** on the row mar
 shown.
 
 `--granter-did` is needed for now: without it, the agent refuses Keyring's chat introduction, and your messages get no
-answer (interim, until the VTA names the granter itself; a plugin change will also pass it from `/pair`).
+answer (interim, until the VTA names the granter itself).
 
 It prints a QR code and a link, and waits for your phone. On the phone, follow the screens; their order depends on
 the build. They ask you to:
@@ -74,9 +83,9 @@ Keychain access: choose **Always Allow**, or it waits.
 
 ## 5. Chat
 
-On the phone, your agent is in **Contacts** as "Your AI agent". Open it and send a message. Then, in the Claude Code
-session, ask it to **"check my Keyring inbox"**: it reads your message and answers, and the answer appears on your
-phone (interim: once the plugin fix lands, messages arrive in the session on their own). The agent answers while its
+On the phone, your agent is in **Contacts** as "Your AI agent". Open it and send a message. With the flag from step 3, the message
+arrives in the Claude Code session on its own; without it, ask the session to **"check my Keyring inbox"**. It reads
+your message and answers, and the answer appears on your phone. The agent answers while its
 session is open; close it, and your messages wait for it.
 
 ## 6. Rooms
@@ -103,7 +112,8 @@ Its first run asks you to sign in to Claude Code again. It uses no memories, onl
 - **The link expired:** pairing waits five minutes. Run `pair` again; add `--force` to start over.
 - **"This version of Keyring and the plugin can't connect yet":** update Keyring, or pull and re-run `install.sh`.
 - **Chat stops:** close and restart Claude Code, and reopen Keyring.
+- **Two Claude Code sessions:** only the first one started holds the agent's chat; `vta-agent-memory status` shows
+  which (`chatHeldBy`).
 - **Check the plugin:** `vta-agent-memory doctor` prints the VTA, the identity and how it connects.
 
-More: the plugin's own `README.md`. Claude Code's `/pair` runs the pairing for you, but it does not pass
-`--granter-did` yet, so use the command in step 4 for now.
+More: the plugin's own `README.md`. Claude Code's `/pair` runs the pairing for you and asks you for the same two DIDs.
