@@ -630,7 +630,9 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(view.getByTestId(id('AiAgentsSwitchHelper'))).toHaveTextContent('ConnectedAgents.ListSwitchHelper')
         // The sides keep their own words and read-aloud names.
         expect(view.getByTestId(id('AiAgentsSwitchBase'))).toHaveTextContent('ConnectedAgents.ListSwitchBase')
-        expect(view.getByTestId(id('AiAgentsSwitchHcp')).props.accessibilityLabel).toBe('ConnectedAgents.ListSwitchHcpA11y')
+        expect(view.getByTestId(id('AiAgentsSwitchHcp')).props.accessibilityLabel).toBe(
+          'ConnectedAgents.ListSwitchHcpA11y'
+        )
       })
 
       it('the base list read with none and the HCP list with some: the HCP side first; both sides stay offered', () => {
