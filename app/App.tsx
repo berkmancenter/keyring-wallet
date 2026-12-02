@@ -41,6 +41,7 @@ import PushStartup from '@/push/PushStartup'
 import { initialState, reducer } from '@/store'
 import { themes } from '@/theme'
 import BCLogger from '@/utils/logger'
+import { configureNetInfo } from '@/utils/net-info-config'
 import tours from '@keyring-theme/features/tours'
 import WebDisplay from '@screens/WebDisplay'
 import { useAppContainer } from './container-compose'
@@ -66,6 +67,11 @@ messaging().onMessage(async (message) => onPushWake('foreground', message, (m, d
 // form that does not depend on how the bundle is built; see
 // bifold trust-tasks/hiddenVettingModules.
 registerHiddenVettingModules()
+
+// Before NetworkProvider reads netinfo: our reachability check (the mediator's host), not netinfo's default one, which
+// left the "No internet connection" banner up on 283.5 (net-info-config.ts). Defined since the first commit and never
+// applied until this call.
+configureNetInfo()
 
 const App = () => {
   const { t } = useTranslation()
