@@ -247,6 +247,7 @@ describe('room info, wired to the room hooks (both switches on)', () => {
       addable: [],
       personaDid: 'did:web:ada-at-work',
       elsewhere: { personaNames: ['Ada at home'], agents: 2 },
+      canPost: true,
     })
     expect(tree.getByTestId(id('AgentsElsewhere'))).toBeTruthy()
     expect(tree.getByText('Rooms.AgentsBelongToElsewhere')).toBeTruthy()
@@ -538,14 +539,25 @@ describe('agentRoomSection: when the section shows', () => {
 
   it('283.7: agents only of other personas: the section, with the line and nothing to add', () => {
     const elsewhere = { personaNames: ['Ada at home'], agents: 1 }
-    expect(agentRoomSection({ ...ROOM_AGENTS, inRoom: [], addable: [], elsewhere })).toEqual({
+    expect(agentRoomSection({ ...ROOM_AGENTS, inRoom: [], addable: [], elsewhere, canPost: true })).toEqual({
       agents: [],
       persona: PERSONA,
       canAdd: false,
       setting: ROOM_AGENTS.setting,
       tier: ROOM_AGENTS.tier,
-      elsewhere: { ...elsewhere, current: PERSONA },
+      elsewhere: { ...elsewhere, current: PERSONA, canConnect: true },
     })
+    // #1437's review: "Connect an agent for" only where an agent of this persona could be added: an open room, a
+    // community that said yes, and a member who can post. Otherwise the line alone.
+    const none = { ...ROOM_AGENTS, inRoom: [], addable: [], elsewhere, canPost: true }
+    for (const room of [
+      { ...none, tier: 'attributed' as const },
+      { ...none, setting: 'no' as const },
+      { ...none, setting: 'notStated' as const },
+      { ...none, canPost: false },
+    ]) {
+      expect(agentRoomSection(room)?.elsewhere).toEqual({ ...elsewhere, current: PERSONA, canConnect: false })
+    }
     // CONTROL: an agent of this persona to add, or one in the room: the section as before, with no such line.
     expect(agentRoomSection({ ...ROOM_AGENTS, inRoom: [], elsewhere })?.elsewhere).toBeUndefined()
     expect(agentRoomSection({ ...ROOM_AGENTS, addable: [], elsewhere })?.elsewhere).toBeUndefined()

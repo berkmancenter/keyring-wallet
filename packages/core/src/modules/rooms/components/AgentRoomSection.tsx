@@ -47,6 +47,7 @@ export interface RoomAgents {
   addable: RoomAgentAddable[]
   personaDid?: string
   elsewhere?: { personaNames: string[]; agents: number }
+  canPost?: boolean
 }
 
 /** What the section draws: Part T1's props, without the two callbacks. */

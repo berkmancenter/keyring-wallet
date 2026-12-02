@@ -263,7 +263,7 @@ describe('ComposerMoreSheet', () => {
 
 // 283.7: agents, but none of this room's persona; ruling 4 keeps them out, and the sheet now says why, with the way on.
 describe('ComposerMoreSheet: agents of another persona', () => {
-  const ELSEWHERE = { personaNames: ['Ada at home'], agents: 1, current: 'Ada at work' }
+  const ELSEWHERE = { personaNames: ['Ada at home'], agents: 1, current: 'Ada at work', canConnect: true }
   const draw = (over: Record<string, unknown> = {}) => {
     const props = {
       showAddAgent: false,
@@ -296,6 +296,13 @@ describe('ComposerMoreSheet: agents of another persona', () => {
       expect(tree.queryByText('Rooms.AgentsBelongToElsewhere')).toBeNull()
       tree.unmount()
     }
+  })
+
+  // #1437's review: a way on that leads to an add that is off is no way on.
+  test('where an agent could not be added anyway: the line alone, with no "Connect an agent for"', () => {
+    const { tree } = draw({ elsewhere: { ...ELSEWHERE, canConnect: false } })
+    expect(tree.getByTestId(id('AgentsElsewhere'))).toBeTruthy()
+    expect(tree.queryByTestId(id('AgentsElsewhereConnect'))).toBeNull()
   })
 
   test('CONTROL: with an agent to add here, "Add my agent" and no such line', () => {
@@ -443,6 +450,7 @@ describe("Room, wired to fb's room hooks", () => {
       addable: [],
       personaDid: 'did:web:ada-at-work',
       elsewhere: { personaNames: ['Ada at home'], agents: 1 },
+      canPost: true,
     }
     mockMentionables = []
     const tree = await openRoom()

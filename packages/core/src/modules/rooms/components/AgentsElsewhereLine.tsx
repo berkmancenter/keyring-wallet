@@ -23,6 +23,12 @@ export interface AgentsElsewhere {
   agents: number
   /** The persona the owner writes as here. */
   current: string
+  /**
+   * Whether an agent connected for this persona could be added here at all: an open room, a community that said yes,
+   * and a member who can post. Otherwise the line is drawn alone, with no "Connect an agent for <persona>" (#1437's
+   * review: a way on that leads to an add that is off is no way on).
+   */
+  canConnect: boolean
 }
 
 // Names are drawn as text, not HTML.
@@ -53,7 +59,7 @@ const AgentsElsewhereLine: React.FC<{ elsewhere: AgentsElsewhere; onConnect?: ()
   return (
     <View style={styles.box} testID={testIdWithKey('AgentsElsewhere')}>
       <ThemedText style={styles.line}>{t(words.key, words.values) as string}</ThemedText>
-      {onConnect ? (
+      {onConnect && elsewhere.canConnect ? (
         <Pressable
           style={styles.action}
           onPress={onConnect}
@@ -78,10 +84,17 @@ export default AgentsElsewhereLine
 export const agentsElsewhereOf = (room: {
   offered: boolean
   persona: string
+  tier: 'open' | 'attributed'
+  setting: 'yes' | 'no' | 'notStated'
+  canPost?: boolean
   inRoom: unknown[]
   addable: unknown[]
   elsewhere?: { personaNames: string[]; agents: number }
 }): AgentsElsewhere | undefined =>
   room.offered && room.inRoom.length === 0 && room.addable.length === 0 && room.elsewhere && room.persona !== ''
-    ? { ...room.elsewhere, current: room.persona }
+    ? {
+        ...room.elsewhere,
+        current: room.persona,
+        canConnect: room.tier === 'open' && room.setting === 'yes' && room.canPost === true,
+      }
     : undefined

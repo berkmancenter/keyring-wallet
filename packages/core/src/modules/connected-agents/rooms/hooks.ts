@@ -104,6 +104,8 @@ export interface RoomAgents {
    * name once ('' for one with no name), `agents` how many agents.
    */
   elsewhere?: { personaNames: string[]; agents: number }
+  /** Whether the owner can post in this room: still a member, with `write`. */
+  canPost?: boolean
 }
 export type AddRoomOutcome =
   | 'added'
@@ -165,7 +167,7 @@ function useP1Services(): (ConnectedAgentsServices & { rooms: RoomAgentsPort }) 
 export async function roomAgentsFor(
   services: ConnectedAgentsServices,
   rooms: NonNullable<ConnectedAgentsServices['rooms']>,
-  room: Pick<Room, 'roomId' | 'tier' | 'communityDid' | 'actingAs'>
+  room: Pick<Room, 'roomId' | 'tier' | 'communityDid' | 'actingAs'> & Partial<Pick<Room, 'standing' | 'verbs'>>
 ): Promise<RoomAgents> {
   if (room.tier !== 'open' && room.tier !== 'attributed') return NO_ROOM_AGENTS
   const actingAs = room.actingAs.did
@@ -229,6 +231,7 @@ export async function roomAgentsFor(
     inRoom,
     addable,
     personaDid: actingAs,
+    canPost: room.standing === 'member' && (room.verbs ?? []).includes('write'),
     ...(others.length > 0
       ? {
           elsewhere: {

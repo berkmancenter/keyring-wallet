@@ -153,6 +153,23 @@ describe('useRoomAgents', () => {
     expect(result.current.personaDid).toBe(PERSONA)
   })
 
+  it('says whether the owner can post here: a member with write; a removed member, or one without write, cannot', async () => {
+    const { services } = fakeServices({ records: [otherPersona] })
+    const canPost = async (over: Partial<Room>) => {
+      mockRoom.current = room(over)
+      const { result, unmount } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+      await waitFor(() => expect(result.current.offered).toBe(true))
+      const answer = result.current.canPost
+      unmount()
+      return answer
+    }
+    expect(await canPost({ standing: 'member', verbs: ['read', 'write'] })).toBe(true)
+    expect(await canPost({ standing: 'removed', verbs: [] })).toBe(false)
+    expect(await canPost({ standing: 'member', verbs: ['read'] })).toBe(false)
+    // A lapsed membership may still list its old verbs: standing decides first.
+    expect(await canPost({ standing: 'lapsed', verbs: ['read', 'write'] })).toBe(false)
+  })
+
   it('names the other persona when the phone holds it, and counts each of its active agents', async () => {
     const second = agentRecord({ id: 'did:key:z6MkBobs2', name: 'Bobs 2', ownerPersonaDid: OTHER_PERSONA })
     const { services } = fakeServices({ records: [otherPersona, second] })
