@@ -68,6 +68,7 @@ jest.mock('../../../modules/connected-agents/ConnectedAgentsProvider', () => {
     'useConnectGuard',
     'useMemories',
     'useMemoryCounts',
+    'useMemoryNamesFailed',
     'usePersonas',
     'usePersonaList',
     'useKeepConnectedOffered',
@@ -232,6 +233,7 @@ beforeEach(() => {
     create: jest.fn(async () => ({ ok: false, code: 'failed' })),
   }))
   mockHooks.useMemoryCounts = jest.fn(() => [])
+  mockHooks.useMemoryNamesFailed = jest.fn(() => ({ failed: false, retry: jest.fn(async () => undefined) }))
   mockHooks.usePersonas = jest.fn(() => [{ did: 'did:web:brook', name: 'Brook' }])
   mockHooks.usePersonaList = jest.fn(() => ({
     personas: [{ did: 'did:web:brook', name: 'Brook' }],
@@ -951,6 +953,30 @@ describe('AgentDetailsScreen', () => {
       }))
       expect(ownerShown(details())).toBe('')
     })
+  })
+
+  // 283.7: a names listing that failed left "Can use memory ." for good; now one line says so, and Try again lists the
+  // names, then reads the agent again.
+  it('the names listing failed: the line, and Try again lists the names then reads the agent again', async () => {
+    const order: string[] = []
+    const refresh = jest.fn(async () => void order.push('refresh'))
+    const retry = jest.fn(async () => void order.push('names'))
+    mockHooks.useMemoryNamesFailed = jest.fn(() => ({ failed: true, retry }))
+    mockHooks.useAgentConnection = jest.fn(() => ({
+      agent: agentView({ memories: [{ id: 'keyring-memory-a', name: '' }] }),
+      loading: false,
+      refresh,
+      actNames: [],
+      rooms: [],
+    }))
+    const view = details()
+    expect(view.getByTestId(id('AgentDetailsNamesFailed'))).toBeTruthy()
+    fireEvent.press(view.getByTestId(id('AgentDetailsNamesTryAgain')))
+    await waitFor(() => expect(order).toEqual(['names', 'refresh']))
+  })
+
+  it('CONTROL: names listed: no failure line', () => {
+    expect(details().queryByTestId(id('AgentDetailsNamesFailed'))).toBeNull()
   })
 
   it('draws the details from the hooks, with the counts and the owner', () => {

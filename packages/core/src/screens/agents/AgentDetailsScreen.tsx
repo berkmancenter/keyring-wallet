@@ -22,6 +22,7 @@ import {
   useKeepConnectedOffered,
   useMemories,
   useMemoryCounts,
+  useMemoryNamesFailed,
   useRevokeDeps,
 } from '../../modules/connected-agents/ConnectedAgentsProvider'
 import { isAgentRoomsEnabled } from '../../modules/connected-agents/agentRoomsFlag'
@@ -368,6 +369,12 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
   const chat = useAgentChatService()
   const contextIds = useMemo(() => agent?.memories.map((m) => m.id) ?? [], [agent])
   const counted = useMemoryCounts(agentId, contextIds)
+  // The names' listing failed (283.7): the view says so, and "Try again" lists them, then reads the agent again.
+  const memoryNames = useMemoryNamesFailed()
+  const retryMemoryNames = memoryNames.retry
+  const retryNames = useCallback(() => {
+    void retryMemoryNames().then(() => refresh())
+  }, [retryMemoryNames, refresh])
   const [sheet, setSheet] = useState<Sheet>()
   // A revoke confirmed on this visit (F11): shown at once, before the re-read lands.
   // Keyed by the agent (review of #1371): the screen can be reused for another agent, which was not revoked here.
@@ -475,6 +482,8 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
       onRestore={() => act('restore', actions.restore(agentId))}
       onRetryPending={retryPending}
       retryCheck={retryCheck}
+      namesFailed={memoryNames.failed}
+      onRetryNames={retryNames}
       onExtend={() => openSheet('extend')}
       onRemove={() =>
         act(

@@ -4195,6 +4195,8 @@
     "MemoryCountRose": "{{count}} de plus depuis votre dernière visite.",
     "MemoryCountWarning": "« {{memory}} » contient plus de {{limit}} éléments. Si vous ne vous y attendiez pas, révoquez l'agent.",
     "MemoryCountFailed": "Impossible de compter ses éléments.",
+    "MemoryNamesFailed": "Impossible de vérifier les mémoires qu'il peut utiliser.",
+    "MemoryNameUnknown": "Nom non disponible",
     "PendingMemory": "N'a pas encore « {{memory}} ».",
     "TryAgain": "Réessayer",
     "MemoryAccessChanged": "Son accès à la mémoire a changé.",

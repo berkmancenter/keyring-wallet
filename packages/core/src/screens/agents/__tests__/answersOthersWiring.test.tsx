@@ -38,6 +38,7 @@ jest.mock('../../../modules/connected-agents/ConnectedAgentsProvider', () => {
     'useKeepConnectedOffered',
     'useMemories',
     'useMemoryCounts',
+    'useMemoryNamesFailed',
     'useRevokeDeps',
   ]
   return Object.fromEntries(names.map((n) => [n, (...args: unknown[]) => mockHooks[n](...args)]))
@@ -120,6 +121,7 @@ beforeEach(() => {
   mockHooks.useKeepConnectedOffered = jest.fn(() => false)
   mockHooks.useMemories = jest.fn(() => ({ memories: [], loading: false, create: jest.fn() }))
   mockHooks.useMemoryCounts = jest.fn(() => [])
+  mockHooks.useMemoryNamesFailed = jest.fn(() => ({ failed: false, retry: jest.fn(async () => undefined) }))
   mockHooks.useRevokeDeps = jest.fn(() => ({}))
 })
 
