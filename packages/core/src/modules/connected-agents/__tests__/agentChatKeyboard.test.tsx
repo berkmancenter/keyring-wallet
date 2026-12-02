@@ -102,7 +102,7 @@ describe('the agent chat and the keyboard (F4, F3)', () => {
   })
 
   it("the screen passes the stack header's height, as the contact chat does", () => {
-    mockService = {}
+    mockService = { markSeen: jest.fn(async () => undefined) }
     const tree = render(
       <BasicAppContext>
         <HeaderHeightContext.Provider value={HEADER}>

@@ -22,6 +22,11 @@ export function seenAt(record: ChatEventRecord): number | undefined {
   return Number.isFinite(at) ? at : undefined
 }
 
+/** Mark one record seen at `at` (an ISO time): the one place the seen key is written, for every chat that marks. */
+export function setChatEventSeen(record: ChatEventRecord, at: string): void {
+  record.metadata.set(SEEN_METADATA_KEY, { at })
+}
+
 /** Whether this is a received message that counts as unread: never a reaction, a redaction or a system event. */
 export function isUnreadChatEvent(record: ChatEventRecord): boolean {
   return record.role === 'received' && record.eventType === 'message' && !record.metadata.get(SEEN_METADATA_KEY)
@@ -44,7 +49,7 @@ export async function markChatEventsSeen(agent: Agent, connectionId: string): Pr
   const at = new Date().toISOString()
   await Promise.all(
     unseen.map((record) => {
-      record.metadata.set(SEEN_METADATA_KEY, { at })
+      setChatEventSeen(record, at)
       return repository.update(agent.context, record)
     })
   )
