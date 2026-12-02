@@ -284,11 +284,15 @@ interface RunScope {
   abandoned: boolean
 }
 
-/** A failure for the log: its class and message only, never anything it carried (a payload, a body, a key). */
+/**
+ * A failure for the log: its class name and, when it has one, a short code. Never its message: an error from the VTA
+ * or an HTTP client can carry a URL or a response body.
+ */
 function errorLine(error: unknown): string {
   const name = error instanceof Error ? error.name : typeof error
-  const message = error instanceof Error ? error.message : ''
-  return `${name}: ${message}`.slice(0, 200)
+  const code = (error as { code?: unknown } | null)?.code
+  const safe = typeof code === 'string' || typeof code === 'number' ? String(code) : ''
+  return (/^[\w.-]{1,40}$/.test(safe) ? `${name} ${safe}` : name).slice(0, 80)
 }
 
 /**
@@ -593,6 +597,8 @@ export function connectedAgentsServices(
     await step(scope, 'keepConnected', (g) => settleKeepConnected(g({ access, connections, intents: keepIntents })))
     // A store that cannot be read leaves no reads: no drift is shown from an older reconcile, and nothing is due.
     let records: AgentConnection[] = []
+    // An abandoned run goes no further: this and the hand-over below are shared, and a newer run may own them now.
+    if (scope.abandoned) return
     lastReads = new Map()
     await step(scope, 'entryReads', async (g) => {
       const listed = await g(connections).list()

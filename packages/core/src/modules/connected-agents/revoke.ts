@@ -42,6 +42,7 @@
  */
 
 import type { VtaClient } from '../trust-tasks/module/VtaClient'
+import { rawOf } from './reconcileGuard'
 
 /** Rounds of revoke and re-list before the record is left `revoking` (§3.9 step 1, "at most three rounds"). */
 export const REVOKE_MAX_ROUNDS = 3
@@ -185,8 +186,11 @@ export function revokeAgentConnection<C extends RevokableConnection>(
   deps: RevokeDeps<C>,
   id: string
 ): Promise<RevokeOutcome> {
-  let mine = inFlight.get(deps.store)
-  if (!mine) inFlight.set(deps.store, (mine = new Map()))
+  // Keyed on the raw store: a reconcile step is given a guarded view of it, new for every step, and a revoke it
+  // started must still be the one a user's Revoke or Try again joins (one `revokeSubject` per record).
+  const key = rawOf(deps.store)
+  let mine = inFlight.get(key)
+  if (!mine) inFlight.set(key, (mine = new Map()))
   const running = mine.get(id)
   if (running) return running
   const job = runRevoke(deps, id).finally(() => mine?.delete(id))

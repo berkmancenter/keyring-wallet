@@ -33,6 +33,23 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
 const wrappable = (value: object): boolean =>
   !Array.isArray(value) && !ArrayBuffer.isView(value) && !(value instanceof Date) && !isThenable(value)
 
+// Each guarded object's raw target, so code that keys on an object's identity (one revoke per store) can see through
+// the wrapper: a step's proxies are new for every step, and the raw object is what stays the same.
+const rawTargets = new WeakMap<object, object>()
+
+/** The object a guarded port wraps; any other value as it is. */
+export function rawOf<T>(port: T): T {
+  return (typeof port === 'object' && port !== null ? ((rawTargets.get(port) as T | undefined) ?? port) : port) as T
+}
+
+// A proxy may not answer a member that is neither configurable nor writable (or a getter-less accessor) with anything
+// but its real value, so such a member is handed back as it is, unguarded.
+function mustBeRaw(object: object, key: string | symbol): boolean {
+  const desc = Reflect.getOwnPropertyDescriptor(object, key)
+  if (!desc || desc.configurable) return false
+  return 'value' in desc ? !desc.writable : desc.get === undefined
+}
+
 /** A guard that is live until `abandoned()` answers true. */
 export function guardFor(abandoned: () => boolean): Guard {
   const proxies = new WeakMap<object, object>()
@@ -40,11 +57,16 @@ export function guardFor(abandoned: () => boolean): Guard {
     if (typeof target !== 'object' || target === null || !wrappable(target)) return target
     const known = proxies.get(target)
     if (known) return known as T
+    // One wrapper per member, so a member read twice is the same function twice.
+    const members = new Map<string | symbol, { fn: unknown; wrapper: (...args: unknown[]) => unknown }>()
     const proxy = new Proxy(target, {
       get(object, key) {
         const value = Reflect.get(object, key, object)
+        if (mustBeRaw(object, key)) return value
         if (typeof value === 'function') {
-          return (...args: unknown[]) => {
+          const cached = members.get(key)
+          if (cached && cached.fn === value) return cached.wrapper
+          const wrapper = (...args: unknown[]) => {
             if (abandoned()) throw new ReconcileAbandoned()
             const result = value.apply(object, args)
             if (!isThenable(result)) return result
@@ -53,11 +75,14 @@ export function guardFor(abandoned: () => boolean): Guard {
               return answer
             })
           }
+          members.set(key, { fn: value, wrapper })
+          return wrapper
         }
         return typeof value === 'object' && value !== null ? wrap(value) : value
       },
     })
     proxies.set(target, proxy)
+    rawTargets.set(proxy, target)
     return proxy as T
   }
   const guard = (<T>(port: T): T => wrap(port)) as Guard
