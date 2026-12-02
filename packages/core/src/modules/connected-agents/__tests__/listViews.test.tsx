@@ -162,6 +162,14 @@ describe('AgentDetailsView', () => {
     return { props, tree: show(<AgentDetailsView {...props} />) }
   }
 
+  // F6 (run 1 on 283): with no owner's name, "Belongs to" is left out rather than drawn ending in nothing.
+  it('leaves "Belongs to" out when it has no owner\'s name', () => {
+    const { tree } = details({ agent: agent({ ownerName: '' }) })
+    expect(tree.queryByText('ConnectedAgents.BelongsTo')).toBeNull()
+    // CONTROL: the rest of the head is drawn as before.
+    expect(tree.getByText('Notes helper')).toBeTruthy()
+  })
+
   it('shows the name with the mark, whose agent it is, the status, the memories and the no-room lines', () => {
     const { tree } = details()
     expect(tree.getByText('Notes helper')).toBeTruthy()

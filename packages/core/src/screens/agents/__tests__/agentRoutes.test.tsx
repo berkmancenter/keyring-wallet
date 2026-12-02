@@ -46,6 +46,9 @@ import HcpWhatItSawScreen from '../HcpWhatItSawScreen'
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
 
+// "Belongs to"'s name (F6), as a fake each test may set; undefined (not read) unless one does.
+const mockOwnerName: { current?: string } = {}
+jest.mock('../../../modules/connected-agents/ownerName', () => ({ useAgentOwnerName: () => mockOwnerName.current }))
 // The hooks, as fakes each test sets (`mock` names, so the factory below may read them).
 const mockHooks: Record<string, jest.Mock> = {}
 jest.mock('../../../modules/connected-agents/ConnectedAgentsProvider', () => {
@@ -958,6 +961,32 @@ describe('the HCP routes (backlog 4 part 5)', () => {
 describe('AgentDetailsScreen', () => {
   const details = (nav = navigation()) =>
     show(<AgentDetailsScreen {...screenProps(nav, { agentId: 'did:key:agent-1', name: 'Notes helper' })} />)
+
+  // F6 (run 1 on 283): "Belongs to" was blank, since nothing set the view's owner.
+  describe('"Belongs to" (F6)', () => {
+    afterEach(() => {
+      mockOwnerName.current = undefined
+    })
+    const ownerShown = (view: ReturnType<typeof details>) =>
+      view.UNSAFE_getByType(AgentDetailsView).props.agent.ownerName as string
+
+    it("names the persona the agent belongs to, from the phone's records", () => {
+      mockOwnerName.current = 'Ada'
+      expect(ownerShown(details())).toBe('Ada')
+    })
+
+    it('CONTROL: until the name is read, the view keeps the owner the listing gave (none in production)', () => {
+      expect(ownerShown(details())).toBe('Brook')
+      mockHooks.useAgentConnection = jest.fn(() => ({
+        agent: agentView({ ownerName: undefined }),
+        loading: false,
+        refresh: jest.fn(),
+        actNames: [],
+        rooms: [],
+      }))
+      expect(ownerShown(details())).toBe('')
+    })
+  })
 
   it('draws the details from the hooks, with the counts and the owner', () => {
     mockHooks.useMemoryCounts = jest.fn(() => [

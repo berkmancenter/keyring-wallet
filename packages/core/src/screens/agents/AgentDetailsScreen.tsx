@@ -28,6 +28,7 @@ import { isAgentRoomsEnabled } from '../../modules/connected-agents/agentRoomsFl
 import AnswersOthersConfirmSheet from '../../modules/connected-agents/screens/AnswersOthersConfirmSheet'
 import { useAgentChatService } from '../../modules/connected-agents/chat/useAgentChat'
 import { MEMORY_COUNT_WARNING } from '../../modules/connected-agents/memories'
+import { useAgentOwnerName } from '../../modules/connected-agents/ownerName'
 import { TEMPORARY_GRANT_MS } from '../../modules/connected-agents/pairing'
 import { revokeAgentConnection } from '../../modules/connected-agents/revoke'
 import AgentDetailsView, {
@@ -352,6 +353,7 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
   const { agentId } = route.params
   const { t } = useTranslation()
   const { agent, refresh, persona, actNames } = useAgentConnection(agentId)
+  const ownerName = useAgentOwnerName(agentId)
   // P1's lines (backlog 3 T3) only with the rooms switch: with it off, no new prop is passed at all.
   const rooms = isAgentRoomsEnabled()
   const actions = useAgentActions()
@@ -437,7 +439,7 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
   const details = (p1?: AgentDetailsP1) => (
     <AgentDetailsView
       {...p1}
-      agent={agentRow(agent)}
+      agent={{ ...agentRow(agent), ownerName: ownerName ?? agent.ownerName ?? '' }}
       counts={counts}
       warnAbove={MEMORY_COUNT_WARNING}
       onChangeMemories={() => openSheet('memories')}
