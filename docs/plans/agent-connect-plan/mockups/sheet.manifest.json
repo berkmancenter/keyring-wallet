@@ -7,7 +7,7 @@
   "height": 10392,
   "sheet": {
     "file": "sheet.png",
-    "sha256": "883d56fb895f0abd9d498524f273b6bbda148e90fb335dfc89f68ee7f0bbcc26"
+    "sha256": "94a339a8b155da13950df8792d0e905808111702ca7d6ad48a60521e541861d2"
   },
   "svgs": {
     "01-connect-name.svg": "2f239ab0f7ca44bd5987436b1f497859fdaca3ae16ec1d573f737a177add8e1f",
@@ -43,6 +43,7 @@
     "31-d63-number.svg": "d5c19d9bee2418dc742d42bd66ed5ef9240f22d589bedc096b2b839ed4d52314",
     "32-d63-approve.svg": "cc9e0f63c296e8cf1b243d86fe1c7fbde93bead06fe3e196381c47f7e0b92733",
     "33-d63-no-terminal.svg": "77e024f8ad19a24e3255cea51a73a592d4ea5d69a18d80a4bd0b60921a2d2e87",
-    "34-d63-pin-mismatch.svg": "5814b7f730465a9b2021149377055c246ebebe993d8d8623ab3458c08822bbe3"
+    "34-d63-pin-mismatch.svg": "5814b7f730465a9b2021149377055c246ebebe993d8d8623ab3458c08822bbe3",
+    "35-d63-waiting-for-agent.svg": "a5c9b25b1c425828a77d4244c19ff5a33343b891f5aaf4837577cd8e6ca76efc"
   }
 }
