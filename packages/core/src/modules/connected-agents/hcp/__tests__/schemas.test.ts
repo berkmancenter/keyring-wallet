@@ -1,5 +1,5 @@
 /**
- * The vendored `hcp/*` schemas (suite f1c276b21) resolve, and every payload part 3 builds validates against them:
+ * The vendored `hcp/*` schemas (suite 41f32f7f2) resolve, and every payload part 3 builds validates against them:
  * `entries/create` (the brief's exact object), `grants/revoke` `{ grantId }` and `disclosures/summary`
  * `{ client }`, with the answers a fake VTA gives. Each has a control in which one required member is removed.
  */
@@ -60,7 +60,7 @@ describe('the vendored hcp suite', () => {
 
   it('has its pin recorded', () => {
     expect(readFileSync(join(HCP_SUITE_DIR, 'SUITE_COMMIT.sha'), 'utf8')).toBe(
-      'f1c276b218a07778dc711c5d78b548618bfcd844\n'
+      '41f32f7f2554dc64e18b879e80fda29c231bf52f\n'
     )
   })
 })

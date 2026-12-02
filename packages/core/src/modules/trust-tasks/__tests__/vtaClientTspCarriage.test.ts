@@ -219,6 +219,25 @@ describe('falling back from TSP 1.0 mid-session (§6.2, change 2)', () => {
     await next
   })
 
+  it('a read asked again builds a new document: new id, new thread, a later issuedAt (a stale copy is refused)', async () => {
+    const { client, docs, answer, peerRevisionStore } = harness()
+    await peerRevisionStore.observe(AGENT, 'v1', 0)
+    const GET_03 = 'https://trusttasks.org/spec/hcp/entries/get/0.3'
+    expect(isReadOnlyVtaTask(GET_03)).toBe(true)
+    const asked = client.task(GET_03, { entryId: 'urn:uuid:b3cdc90d-971a-4595-a533-73118b511620' }, 30_000)
+    await flush()
+    jest.advanceTimersByTime(30_001)
+    await flush()
+    answer(GET_03)
+    await asked
+    const sentDocs = docs.filter((d) => d.doc.type === GET_03).map((d) => d.doc as Record<string, string>)
+    expect(sentDocs).toHaveLength(2)
+    expect(sentDocs[1].id).not.toBe(sentDocs[0].id)
+    expect(sentDocs[1].threadId).not.toBe(sentDocs[0].threadId)
+    expect(Date.parse(sentDocs[1].issuedAt)).toBeGreaterThan(Date.parse(sentDocs[0].issuedAt))
+    expect(sentDocs[1].payload).toEqual(sentDocs[0].payload)
+  })
+
   it('a write that TSP 1.0 did not answer is not sent again: it says it got no answer, as today', async () => {
     const { client, sent, sendTo, peerRevisionStore } = harness()
     await peerRevisionStore.observe(AGENT, 'v1', 0)

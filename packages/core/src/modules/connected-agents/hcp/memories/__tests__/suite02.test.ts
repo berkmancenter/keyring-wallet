@@ -1,5 +1,5 @@
 /**
- * The vendored `hcp/export/0.1`, `hcp/entries/{get,revise,withdraw}/0.2` and `hcp/entries/get/0.3` schemas (suite f1c276b21) resolve, carry
+ * The vendored `hcp/export/0.1`, `hcp/entries/{get,revise,withdraw}/0.2` and `hcp/entries/get/0.3` schemas (suite 41f32f7f2) resolve, carry
  * the type URIs a Management Client will send, and refuse each of the suite's own invalid examples. Nothing sends
  * these yet: this only proves the pin is intact for the memories list and its edit and delete (C10, T16).
  */
@@ -9,9 +9,9 @@ import { join } from 'path'
 
 import { HCP_SUITE_DIR } from '../../__tests__/fixtures/hcpSchemas'
 
-const HERE = join(__dirname, 'fixtures', 'hcp-suite-f1c276b21')
-const ANSWERS_ON = join(__dirname, '../../answersOn/__tests__/fixtures/hcp-suite-f1c276b21')
-const WHAT_IT_SAW = join(__dirname, '../../whatItSaw/__tests__/fixtures/hcp-suite-f1c276b21')
+const HERE = join(__dirname, 'fixtures', 'hcp-suite-41f32f7f2')
+const ANSWERS_ON = join(__dirname, '../../answersOn/__tests__/fixtures/hcp-suite-41f32f7f2')
+const WHAT_IT_SAW = join(__dirname, '../../whatItSaw/__tests__/fixtures/hcp-suite-41f32f7f2')
 
 const TASKS = {
   'https://trusttasks.org/spec/hcp/export/0.1': 'specs/hcp/export/0.1',
@@ -52,7 +52,7 @@ describe('the vendored hcp suite, export, the 0.2 entries tasks and get 0.3', ()
 
   it('has its pin recorded, the same in every fixture folder', () => {
     for (const dir of [HERE, HCP_SUITE_DIR, ANSWERS_ON])
-      expect(readFileSync(join(dir, 'SUITE_COMMIT.sha'), 'utf8')).toBe('f1c276b218a07778dc711c5d78b548618bfcd844\n')
+      expect(readFileSync(join(dir, 'SUITE_COMMIT.sha'), 'utf8')).toBe('41f32f7f2554dc64e18b879e80fda29c231bf52f\n')
   })
 
   it('holds the five tasks, each with its own invalid examples', () => {
