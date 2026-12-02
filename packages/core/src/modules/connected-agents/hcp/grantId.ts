@@ -105,7 +105,11 @@ export async function learnHcpGrantId(port: HcpVtaPort, query: HcpGrantIdQuery):
   const window = hcpIssueWindow(query.record)
   if (!window) return { ok: true, notIssued: true }
   const others = (query.held ?? []).filter((h) => h.threadId !== query.record.threadId)
-  const exclude = new Set(others.flatMap((h) => (h.grantId ? [h.grantId] : [])))
+  // Every grant Keyring holds for the client is another record's, even one on this record's own thread (a connection
+  // and a retiring grant or an approval in flight on a reused thread): only the record's own grant is not excluded.
+  const exclude = new Set(
+    (query.held ?? []).flatMap((h) => (h.grantId && h.grantId !== query.record.grantId ? [h.grantId] : []))
+  )
   const read = await readHcpAudit(port, {
     client: query.clientVid,
     eventType: HCP_GRANT_ISSUED_EVENT,

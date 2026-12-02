@@ -205,6 +205,15 @@ describe('learnHcpGrantId', () => {
       })
     })
 
+    it('never takes the grant a same-thread sibling record holds; learns its own, or gives notIssued', async () => {
+      const sibling: HcpHeldApproval[] = [{ threadId: THREAD, grantId: GRANT, since: iso(SINCE - 3600 * 1000) }]
+      const mine = issued(GRANT, SINCE + 1000, { requestThreadId: THREAD })
+      expect(await learn([mine], sibling).result).toEqual({ ok: true, notIssued: true })
+      expect(await learn([mine, issued(A, SINCE + 2000, { requestThreadId: THREAD })], sibling).result).toMatchObject({
+        grantId: A,
+      })
+    })
+
     it('two events for this request naming different grants are ambiguous; the same grant twice is one', async () => {
       expect(
         await learn([

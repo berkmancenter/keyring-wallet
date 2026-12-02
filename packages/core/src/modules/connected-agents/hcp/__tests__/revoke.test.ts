@@ -199,7 +199,7 @@ describe('revokeHcpGrant', () => {
       message: { key: 'RevokeGrantAmbiguous', params: { name: 'My notes agent' } },
     })
     // The log is read (an exact match by thread would settle it); nothing is revoked.
-    expect(task.mock.calls.map((c) => c[0])).not.toContain(HCP_GRANTS_REVOKE)
+    expect(task.mock.calls.map((c) => c[0])).toEqual([HCP_AUDIT_READ])
     expect(await store.get(CLIENT_VID)).toEqual(noId)
   })
 
