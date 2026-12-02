@@ -114,7 +114,7 @@ const Connected: React.FC<{
   )
 }
 
-const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) => {
+const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, route }) => {
   // The pairing command on the form and the paste step, a stopgap until D63. TODO(D63): remove.
   const pairCommand = usePairCommand()
   const { t } = useTranslation()
@@ -123,8 +123,25 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) =
   const openMyVta = useOpenMyVta()
   const { memories, loading: memoriesLoading, create } = useMemories()
   const { personas, loading: personasLoading, failed: personasFailed, refresh: readPersonasAgain } = usePersonaList()
+  // Opened with a code already scanned (283.9: the AI agents tab's one scanner routed it here). Checked at once, as a
+  // scan is, so a code the pairing cannot take ends the connect before the form; a good one is used at the scan step
+  // with no second scan.
+  const given = route?.params?.link
+  const givenCode = useMemo(():
+    | { link: ReturnType<typeof pairingLinkFromTrigger> }
+    | { refused: ConnectEnd }
+    | undefined => {
+    if (given === undefined) return undefined
+    const trigger = readTrigger(given)
+    if (trigger.outcome === 'reject')
+      return { refused: trigger.reason === 'expired' ? 'expired' : 'not-a-pairing-code' }
+    const link = pairingLinkFromTrigger(trigger)
+    return link ? { link } : { refused: 'not-a-pairing-code' }
+  }, [given])
   // A scanned code the pairing cannot take, and the digits typed (kept under a wrong number, §6).
-  const [refused, setRefused] = useState<ConnectEnd | undefined>()
+  const [refused, setRefused] = useState<ConnectEnd | undefined>(
+    givenCode && 'refused' in givenCode ? givenCode.refused : undefined
+  )
   const [typed, setTyped] = useState('')
   const { state } = pairing
 
@@ -157,6 +174,16 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) =
     },
     [pairing]
   )
+
+  // The code given is the scan: used once, when the pairing reaches its scan step.
+  const givenUsed = useRef(false)
+  useEffect(() => {
+    if (state.phase !== 'awaitingScan' || givenUsed.current || !givenCode || !('link' in givenCode)) return
+    const link = givenCode.link
+    if (!link) return
+    givenUsed.current = true
+    void pairing.scan(link).catch(() => undefined)
+  }, [state.phase, givenCode, pairing])
 
   const approve = useMemo(() => {
     if (state.phase !== 'awaitingApproval') return undefined

@@ -198,65 +198,32 @@ describe('the AI agents this phone lists, as My devices needs them', () => {
     })
   })
 
-  // With the HCP switch on and a VTA that serves the lane, the AI agents screen draws the HCP list in place of these
-  // records (AiAgentsScreen.tsx): a record's row is on no screen, so no record may hide a device.
+  // 283.9: on a VTA serving HCP the AI agents tab draws these records too (its "Connected" side), so they hide their
+  // devices there as on any VTA. Before, the tab drew only the HCP list and these were left unlisted.
   describe('with the HCP switch on as well, and a VTA that serves the lane', () => {
     beforeEach(async () => {
       await checkHcpServed('did:webvh:abc:vta.example', async () => HCP_LANE_TASKS)
     })
     afterEach(() => resetHcpServedForTests())
 
-    it('CONTROL: on a VTA without the lane the base list is drawn, and its records hide their devices', async () => {
-      setAgentConnectEnabled(true)
-      setHcpEnabled(true)
-      const a = agent()
-      await new AgentConnectionStore(a).put(agentRecord({ deviceId: 'dev-1' }))
-      resetHcpServedForTests()
-      await checkHcpServed('did:webvh:abc:vta.example', async () => [])
-      expect((await listedAiAgents(a, NOW)).deviceIds.has('dev-1')).toBe(true)
-    })
-
     const STORED: Array<[string, Partial<AgentConnection>]> = [
       ['Connected', { state: 'active', grantType: 'persistent' }],
       ['Connected until', { state: 'active' }],
-      ['Not finished', { state: 'notFinished' }],
-      ['Expired', { state: 'expired', expiresAt: past }],
-      ['Expired by the clock', { state: 'active', expiresAt: past }],
     ]
-    it.each(STORED)('a "%s" record hides no device; CONTROL: with that switch off, it does', async (_name, stored) => {
+    it.each(STORED)('a "%s" record hides its device, as on a VTA without the lane', async (_name, stored) => {
       setAgentConnectEnabled(true)
+      setHcpEnabled(true)
       const a = agent()
       await new AgentConnectionStore(a).put(record(stored))
-      setHcpEnabled(true)
-      const listed = await listedAiAgents(a, NOW)
-      expect([listed.deviceIds.size, listed.dids.size]).toEqual([0, 0])
-      expect(devicesOfTheOwner([row], listed)).toEqual([row])
-      // CONTROL: the same store, the same clock, that switch off.
-      setHcpEnabled(false)
       expect(devicesOfTheOwner([row], await listedAiAgents(a, NOW))).toEqual([])
     })
 
-    it('the records are not even read', async () => {
+    it('CONTROL: the same record with HCP off hides it too: the lane changes nothing here', async () => {
       setAgentConnectEnabled(true)
-      setHcpEnabled(true)
-      const reads = jest.fn(() => {
-        throw new Error('read')
-      })
-      const unread = { genericRecords: new Proxy({}, { get: () => reads }) } as unknown as Agent
-      expect((await listedAiAgents(unread, NOW)).dids.size).toBe(0)
-      expect(reads).not.toHaveBeenCalled()
-      // CONTROL: with that switch off they are.
       setHcpEnabled(false)
-      await listedAiAgents(unread, NOW)
-      expect(reads).toHaveBeenCalled()
-    })
-
-    it('CONTROL: that switch on with agent connect off is agent connect off: nothing is listed either way', async () => {
       const a = agent()
       await new AgentConnectionStore(a).put(record({ state: 'active' }))
-      setHcpEnabled(true)
-      setAgentConnectEnabled(false)
-      expect(devicesOfTheOwner([row], await listedAiAgents(a, NOW))).toEqual([row])
+      expect(devicesOfTheOwner([row], await listedAiAgents(a, NOW))).toEqual([])
     })
   })
 

@@ -238,6 +238,9 @@ jest.mock('@react-navigation/stack', () => {
  * `every HCP testID in testids.json is named here` goes red until it does.
  */
 const HCP_TEST_IDS: string[] = [
+  // 283.9: the AI agents tab's switch, drawn only on a VTA serving HCP (never with HCP off).
+  'AiAgentsSideHcp',
+  'AiAgentsSwitchHcp',
   'HcpAgentDetails',
   'HcpAgentDetailsMemories',
   'HcpAgentDetailsNewMemory',

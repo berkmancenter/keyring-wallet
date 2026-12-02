@@ -351,6 +351,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AiAgentsScreen.tsx -> hcp/hooks',
       'screens/agents/AiAgentsScreen.tsx -> hcp/screens/HcpAgentListView',
       'screens/agents/AiAgentsScreen.tsx -> hcp/screens/HcpRevokeSheet',
+      // 283.9: the HCP side draws the phone's own HCP records first (a type only; the store is the ports').
+      'screens/agents/AiAgentsScreen.tsx -> hcp/types',
       // HCP only where the VTA serves it (Alberto, 2026-12-02): the tab asks the lane, not the flag.
       'screens/agents/AiAgentsScreen.tsx -> hcp/useHcpLane',
       // The filled-in pairing command on the connect form and the scan view's paste step, a stopgap until D63
@@ -377,7 +379,6 @@ describe('ConnectedAgents words', () => {
       'screens/agents/HcpConnectScreen.tsx -> hcp/connectLink',
       'screens/agents/HcpConnectScreen.tsx -> hcp/hooks',
       'screens/agents/HcpConnectScreen.tsx -> hcp/screens/HcpConnectFlowView',
-      'screens/agents/HcpConnectScreen.tsx -> screens/ConnectFailureView',
       'screens/agents/HcpNewMemoryScreen.tsx -> hcp/hooks',
       'screens/agents/HcpNewMemoryScreen.tsx -> hcp/newMemory',
       'screens/agents/HcpNewMemoryScreen.tsx -> hcp/screens/HcpNewMemoryView',
@@ -387,6 +388,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/HcpWhatItSawScreen.tsx -> hcp/screens/HcpWhatItSawView',
       // The owner's confirmation helper, in its own file since #1327: it answers with the line's type and words.
       'screens/agents/askOwner.ts -> components/OwnerCheckLine',
+      // 283.9: one Connect for both kinds of agent; the code decides the path.
+      'screens/agents/connectRoute.ts -> hcp/connectLink',
     ])
     const namesToken = files
       .filter((file) => readFileSync(file, 'utf8').includes('COMPONENT_AGENT_CONTACT_CARD'))
