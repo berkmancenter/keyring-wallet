@@ -96,7 +96,8 @@ type Watch =
   | { state: 'arming'; member: string; host: string; since: number }
   | { state: 'armed'; member: string; host: string; since: number; expiresAt: number }
   | { state: 'live'; member: string; host: string; since: number; expiresAt: number }
-  | { state: 'fired'; member: string; host: string; since: number }
+  // `signalled`: the room's version the host's signal named (`latestVersion`), the floor of the next arming.
+  | { state: 'fired'; member: string; host: string; since: number; signalled?: number }
   | { state: 'polled'; member: string; host: string; since: number; why: string }
 
 const group = (member: string, host: string) => `${member}\n${host}`
@@ -161,6 +162,12 @@ export class RoomWatches {
     const held = this.watches.get(roomId)
     const same = held && held.member === member && held.host === host ? held : undefined
     if (same?.state === 'polled') return
+    // Armed again after its signal: from no earlier than the version the host said the room is at. The read that
+    // follows a signal asks only what came after the newest record it holds, and a change that lists nothing newer (a
+    // retraction, a prune, a record the listing leaves out) left that unmoved: armed from it, the host signalled again
+    // at once, for good (283.7: 29 signals and reads of one room in 4 minutes). What is READ is unchanged: the next read
+    // still asks from the newest record held, so nothing is skipped; only when the host next signals moves.
+    if (same?.state === 'fired' && same.signalled !== undefined) sinceVersion = Math.max(sinceVersion, same.signalled)
     if (this.liveHeld.has(roomId) && this.liveMay(roomId, served ?? [])) {
       this.wantLive(roomId, member, host, sinceVersion, same)
       return
@@ -215,7 +222,13 @@ export class RoomWatches {
     if (w.state === 'live') return changed.roomId
     if (w.state !== 'armed') return undefined
     // The agent has forgotten it: one arming, one signal. The read that follows arms it again.
-    this.watches.set(changed.roomId, { state: 'fired', member: w.member, host: w.host, since: w.since })
+    this.watches.set(changed.roomId, {
+      state: 'fired',
+      member: w.member,
+      host: w.host,
+      since: w.since,
+      signalled: changed.latestVersion,
+    })
     return changed.roomId
   }
 
