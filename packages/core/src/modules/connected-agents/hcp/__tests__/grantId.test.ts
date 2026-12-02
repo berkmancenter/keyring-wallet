@@ -86,11 +86,11 @@ describe('learnHcpGrantId', () => {
     ).toMatchObject({ grantId: GRANT })
   })
 
-  it('refuses to guess, reading nothing, while another unlearnt approval of the client overlaps the window', async () => {
+  it('refuses to guess while another unlearnt approval of the client overlaps the window', async () => {
     const other: HcpHeldApproval = { threadId: OTHER_THREAD, since: iso(SINCE + 5000), decidedBy: iso(SINCE + 9000) }
     const { v, result } = learn([issued(GRANT, SINCE + 2000)], [other])
     expect(await result).toEqual({ ok: true, ambiguous: true })
-    expect(v.calls).toHaveLength(0)
+    expect(v.calls).toHaveLength(1)
   })
 
   it('control: an unlearnt approval whose window ends before this one starts, or a learnt one, is no conflict', async () => {
@@ -140,5 +140,93 @@ describe('learnHcpGrantId', () => {
       throw new Error('timeout')
     })
     expect(await learnHcpGrantId(down.port, { clientVid: CLIENT_VID, record: RECORD })).toMatchObject({ ok: false })
+  })
+
+  describe('when the VTA names the request on grant.issued (data.requestThreadId)', () => {
+    const other: HcpHeldApproval = { threadId: OTHER_THREAD, since: iso(SINCE + 5000), decidedBy: iso(SINCE + 9000) }
+
+    it('picks the grant of this request among a second grant of the client in the window, with another approval overlapping', async () => {
+      const events = [
+        issued(B, SINCE + 1000, { requestThreadId: OTHER_THREAD }),
+        issued(A, SINCE + 3000),
+        issued(GRANT, SINCE + 4000, { requestThreadId: THREAD, expiresAt: '2026-11-27T11:00:30Z' }),
+      ]
+      expect(await learn(events, [other]).result).toEqual({
+        ok: true,
+        grantId: GRANT,
+        issuedAt: iso(SINCE + 4000),
+        expiresAt: '2026-11-27T11:00:30Z',
+      })
+    })
+
+    it('the older data.threadId name is still taken, and requestThreadId wins when both are present', async () => {
+      expect(await learn([issued(GRANT, SINCE + 2000, { threadId: THREAD })], [other]).result).toMatchObject({
+        grantId: GRANT,
+      })
+      expect(
+        await learn([
+          issued(A, SINCE + 1000, { requestThreadId: OTHER_THREAD, threadId: THREAD }),
+          issued(GRANT, SINCE + 2000, { requestThreadId: THREAD }),
+        ]).result
+      ).toMatchObject({ grantId: GRANT })
+    })
+
+    it('an event naming another thread is never taken by the time window', async () => {
+      expect(await learn([issued(B, SINCE + 2000, { requestThreadId: OTHER_THREAD })]).result).toEqual({
+        ok: true,
+        notIssued: true,
+      })
+      // Nor does it make the one event without a thread ambiguous.
+      expect(
+        await learn([issued(B, SINCE + 1000, { requestThreadId: OTHER_THREAD }), issued(GRANT, SINCE + 2000)]).result
+      ).toMatchObject({ grantId: GRANT })
+    })
+
+    it('a thread shared by two clients matches only the event of this client', async () => {
+      const OTHER_CLIENT = 'did:key:z6MkOtherClientOtherClientOtherClientOtherClient'
+      const theirs = issued(A, SINCE + 1000, { requestThreadId: THREAD })
+      Object.assign(theirs, {
+        participants: {
+          initiator: { role: 'context-client', id: OTHER_CLIENT },
+          provider: { id: 'did:web:vta.example' },
+        },
+      })
+      expect(await learn([theirs]).result).toEqual({ ok: true, notIssued: true })
+      expect(await learn([theirs, issued(GRANT, SINCE + 2000, { requestThreadId: THREAD })]).result).toMatchObject({
+        grantId: GRANT,
+      })
+    })
+
+    it('still never takes a grant Keyring holds for another record', async () => {
+      const held: HcpHeldApproval[] = [{ threadId: OTHER_THREAD, grantId: GRANT, since: iso(SINCE - 3600 * 1000) }]
+      expect(await learn([issued(GRANT, SINCE + 2000, { requestThreadId: THREAD })], held).result).toEqual({
+        ok: true,
+        notIssued: true,
+      })
+    })
+
+    it('never takes the grant a same-thread sibling record holds; learns its own, or gives notIssued', async () => {
+      const sibling: HcpHeldApproval[] = [{ threadId: THREAD, grantId: GRANT, since: iso(SINCE - 3600 * 1000) }]
+      const mine = issued(GRANT, SINCE + 1000, { requestThreadId: THREAD })
+      expect(await learn([mine], sibling).result).toEqual({ ok: true, notIssued: true })
+      expect(await learn([mine, issued(A, SINCE + 2000, { requestThreadId: THREAD })], sibling).result).toMatchObject({
+        grantId: A,
+      })
+    })
+
+    it('two events for this request naming different grants are ambiguous; the same grant twice is one', async () => {
+      expect(
+        await learn([
+          issued(A, SINCE + 1000, { requestThreadId: THREAD }),
+          issued(GRANT, SINCE + 2000, { requestThreadId: THREAD }),
+        ]).result
+      ).toEqual({ ok: true, ambiguous: true })
+      expect(
+        await learn([
+          issued(GRANT, SINCE + 1000, { requestThreadId: THREAD }),
+          issued(GRANT, SINCE + 2000, { requestThreadId: THREAD }),
+        ]).result
+      ).toMatchObject({ grantId: GRANT })
+    })
   })
 })
