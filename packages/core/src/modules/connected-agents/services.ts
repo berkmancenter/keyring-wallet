@@ -20,6 +20,7 @@ import { isAgentRoomsEnabled } from './agentRoomsFlag'
 import { type AnswersOthersPorts, setAnswersOthers } from './answersOthers'
 import { ownerMediatorOf } from './chat/carrier'
 import { KeyedPairingFacts } from './pairingFacts'
+import { guardFor, type Guard, unguarded } from './reconcileGuard'
 import { releaseWarn } from '../trust-tasks/module/releaseLog'
 import { type AgentControl, type SettingsLocale } from './chat/control'
 import { granterOf } from './chat/introduction'
@@ -255,6 +256,45 @@ export function revokeEntryPort(vta: RevokeVta): RevokeEntryPort {
 /** The prefix of the one line the pairing reconcile prints in a release build. */
 export const PAIRING_LOG_PREFIX = '[ConnectedAgents:Pairing]'
 
+/** The prefix of the lines the reconcile and the connection list print in a release build when something fails. */
+export const RECONCILE_LOG_PREFIX = '[ConnectedAgents:Reconcile]'
+
+/**
+ * How long one reconcile step may run before the reconcile stops waiting for it (45 s). A VTA call can wait up to 30 s
+ * for its answer, so this is past a single call that is working and short of one that never answers; a step of
+ * several calls that is working but slower than this is retried at the next reconcile. A step that runs out of time
+ * ends like one that threw: nothing is revoked, removed or marked, and it is run again at the next reconcile.
+ */
+export const RECONCILE_STEP_TIMEOUT_MS = 45_000
+
+/**
+ * How long the whole reconcile may run (90 s). Past it the run is abandoned whatever step it is in, so `reconciling`
+ * clears and the next refresh starts a fresh run instead of joining one that will not finish.
+ */
+export const RECONCILE_RUN_TIMEOUT_MS = 90_000
+
+/** The reconcile's time limits; the defaults above, given in tests. */
+export interface ReconcileLimits {
+  stepMs?: number
+  runMs?: number
+}
+
+/** One run's flag: set when the whole run is abandoned, which every step of it (and its late answers) then sees. */
+interface RunScope {
+  abandoned: boolean
+}
+
+/**
+ * A failure for the log: its class name and, when it has one, a short code. Never its message: an error from the VTA
+ * or an HTTP client can carry a URL or a response body.
+ */
+function errorLine(error: unknown): string {
+  const name = error instanceof Error ? error.name : typeof error
+  const code = (error as { code?: unknown } | null)?.code
+  const safe = typeof code === 'string' || typeof code === 'number' ? String(code) : ''
+  return (/^[\w.-]{1,40}$/.test(safe) ? `${name} ${safe}` : name).slice(0, 80)
+}
+
 /**
  * The services for the VTA this phone administers. The administrator DID is read from the session when it signs
  * (it changes when the phone's key is rotated); with none, signing fails and the pairing fails as unreachable.
@@ -273,8 +313,11 @@ export function connectedAgentsServices(
   personas: PersonaSource,
   clock: () => number = Date.now,
   hcp?: HcpPorts,
-  roomRecords?: RoomRecordSource
+  roomRecords?: RoomRecordSource,
+  limits: ReconcileLimits = {}
 ): ConnectedAgentsServicesWithCredentials {
+  const stepMs = limits.stepMs ?? RECONCILE_STEP_TIMEOUT_MS
+  const runMs = limits.runMs ?? RECONCILE_RUN_TIMEOUT_MS
   const { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked, give } = vtaPorts(
     agent,
     vtaDid,
@@ -289,7 +332,7 @@ export function connectedAgentsServices(
   const randomBytes = (length: number) => agent.kms.randomBytes({ length })
   // What is known of each pairing as a whole: one store, for the driver that confirms and the actions that remove.
   const pairings = new KeyedPairingFacts(agent, clock)
-  const agentActions = new AgentActions({
+  const actionPorts: ConstructorParameters<typeof AgentActions>[0] = {
     clock,
     access,
     connections,
@@ -301,7 +344,8 @@ export function connectedAgentsServices(
     roomContextsOf,
     // Clearing an agent's own context once its last memory is gone (`clearOwnContext`): never waits on a consent.
     memoryTask: ownTask,
-  })
+  }
+  const agentActions = new AgentActions(actionPorts)
   // P1's room add (backlog 3, fb-P1c). Its offer and grant go through the chat's control, which the root builds after
   // these services and binds here (an effect, so the root's opening reconcile may run before it: its settle step then
   // waits for the next reconcile); with none bound the add writes nothing and answers `unreachable`.
@@ -470,12 +514,33 @@ export function connectedAgentsServices(
   }
   // The entries as the last reconcile read them, by record id: the details' drift reads these, never a fresh listing.
   let lastReads: ReadonlyMap<string, EntryRead> = new Map()
-  const step = async (run: () => Promise<unknown>) => {
+  /**
+   * One reconcile step, bounded. It is given a guard for the ports it uses (`reconcileGuard`): when it runs out of time
+   * or the run is abandoned, the guard shuts those ports, so the call it was waiting for cannot write anything when it
+   * finally answers. A step that throws or runs out of time is only logged: each step stands alone, and the reconcile
+   * is asked again at the next opening.
+   */
+  const step = async (scope: RunScope, label: string, run: (guard: Guard) => Promise<unknown>): Promise<void> => {
+    if (scope.abandoned) return
+    let stepAbandoned = false
+    const guard = guardFor(() => stepAbandoned || scope.abandoned)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), stepMs)
+    })
     try {
-      await run()
+      const outcome = await Promise.race([run(guard).then(() => 'done' as const), timeout])
+      if (outcome === 'timeout') {
+        stepAbandoned = true
+        releaseWarn(
+          `${RECONCILE_LOG_PREFIX} step ${label} gave no answer in ${stepMs} ms and was left for the next run`
+        )
+      }
     } catch {
       // Each step stands alone: one failing (the VTA not answering, a record that cannot be written) does not stop
       // the next, and the reconcile is asked again at the next opening.
+    } finally {
+      if (timer) clearTimeout(timer)
     }
   }
   const contextSweepPorts: AgentContextSweepPorts = {
@@ -492,59 +557,94 @@ export function connectedAgentsServices(
     isHeld: (error) => consentPendingOf(error) !== undefined,
     clock,
   }
-  const reconcileOnce = async () => {
-    await step(async () => {
-      const { endsNotWritten } = await (await driverFor(() => undefined)).reconcilePairing()
+  const reconcileOnce = async (scope: RunScope) => {
+    await step(scope, 'pairing', async (g) => {
+      const { endsNotWritten } = await (await driverFor(() => undefined, g)).reconcilePairing()
       // Said where a release build keeps it: a pairing was given up and that could not be written this time. The
       // next reconcile asks again; until then its row shows "Not finished" with Remove not offered.
       if (endsNotWritten > 0) releaseWarn(`${PAIRING_LOG_PREFIX} ${endsNotWritten} pairing end(s) not written`)
     })
-    await step(() => reconcileAgents(revokeDeps))
+    await step(scope, 'revoke', (g) => reconcileAgents(g(revokeDeps)))
     // The room adds a crash cut short (fb-P1c's repair, `settleRoomAdds`), right after `reconcileAgents`. Only with the
     // chat's control bound: it sends the offer, so without it the intents wait for the next reconcile.
     // P1's steps run only with `isAgentRoomsEnabled()` (final review): nothing P1 is done with the switch off.
     const bound = control
-    if (bound && isAgentRoomsEnabled()) await step(() => settleRoomAdds(roomPorts(bound)))
+    if (bound && isAgentRoomsEnabled()) await step(scope, 'roomAdds', (g) => settleRoomAdds(g(roomPorts(bound))))
     // Each active agent's settings against what its intent carried (fb-P1e): a change lost before its intent. Before
     // the resend, so a locale change is one send, not the old locale's resend and then the new one.
-    if (bound) await step(() => syncSettings(bound))
+    if (bound) await step(scope, 'settings', (g) => syncSettings(g(bound), g))
     // The introduction, to every connected agent not heard from since it was first sent. Before the resend below: the
     // agent takes nothing else until it has one.
-    if (bound) await step(() => introduceAgents(bound))
+    if (bound) await step(scope, 'introductions', (g) => introduceAgents(g(bound), undefined, g))
     // The control's repair (fb-C3's `resendPending`, its caller named in fb-P1e): every intent the carrier has not
     // taken, settings, room offers, grants and revokes, is sent again. Not P1's alone, so not behind its switch.
-    if (bound) await step(() => bound.resendPending())
+    if (bound) await step(scope, 'resend', (g) => g(bound).resendPending())
     // Only with the HCP ports, which the root builds only with `isHcpEnabled()`: no HCP port, no HCP step.
     if (hcp) {
-      await step(() =>
-        reconcileHcpApprovals({ store: hcp.store, source: hcp.source, port: hcp.port, clock: hcp.clock })
+      await step(scope, 'hcp', (g) =>
+        reconcileHcpApprovals(g({ store: hcp.store, source: hcp.source, port: hcp.port, clock: hcp.clock }))
       )
     }
-    await step(() => agentActions.sweepNotFinished())
+    // The actions for these two steps are built on the step's guarded ports, so what they write after a late answer is
+    // refused like any other.
+    await step(scope, 'sweepNotFinished', (g) => new AgentActions(g(actionPorts)).sweepNotFinished())
     // A take-back of `memory-write` that landed only in part (D61): the agent has no memory left and still writes. And
     // the agent's own context, once its last memory is gone and the take-back shows (`clearOwnContext`).
-    await step(() => agentActions.finishTakeBacks())
+    await step(scope, 'takeBacks', (g) => new AgentActions(g(actionPorts)).finishTakeBacks())
     // The leftover agent contexts (#1143's repair): after the leftover pairings, never on a partial listing, and only
     // past a grace longer than any pairing, so a pairing in flight is never swept.
-    await step(() => sweepAgentContexts(contextSweepPorts))
-    await step(() => settleKeepConnected({ access, connections, intents: keepIntents }))
+    await step(scope, 'contextSweep', (g) => sweepAgentContexts(g(contextSweepPorts)))
+    await step(scope, 'keepConnected', (g) => settleKeepConnected(g({ access, connections, intents: keepIntents })))
     // A store that cannot be read leaves no reads: no drift is shown from an older reconcile, and nothing is due.
     let records: AgentConnection[] = []
+    // An abandoned run goes no further: this and the hand-over below are shared, and a newer run may own them now.
+    if (scope.abandoned) return
     lastReads = new Map()
-    await step(async () => {
-      records = await connections.list()
-      lastReads = await readAgentEntries(access, records)
+    await step(scope, 'entryReads', async (g) => {
+      const listed = await g(connections).list()
+      const reads = await readAgentEntries(g(access), listed)
+      // Only a step still waited for hands over what it read.
+      if (!g.live()) return
+      records = listed
+      lastReads = reads
     })
     // Step 7.23's reconcile of the given credentials (K23-d), after the entries are read, P1's switch on only. Its
     // lines go through the control bound now; one it hands over is resent by the next run's `resendPending`.
-    if (isAgentRoomsEnabled()) await step(() => reconcileGivenCredentials(credentialReconcilePorts(control)))
-    await step(async () => {
-      const { reissued } = await reissueDueGrants({ clock, vdcSign, signingKeyIdOf, connections }, records, lastReads)
+    if (isAgentRoomsEnabled()) {
+      await step(scope, 'givenCredentials', (g) => reconcileGivenCredentials(g(credentialReconcilePorts(control))))
+    }
+    await step(scope, 'reissue', async (g) => {
+      const { reissued } = await reissueDueGrants(
+        g({ clock, vdcSign, signingKeyIdOf, connections }),
+        records,
+        lastReads
+      )
       // A re-issued grant is sent to its agent (control.ts: "after each re-issue"), so fb-P1c's `vdc` repair ends with
       // the agent holding the grant that names room-present. Without the chat's control it waits in the record, and
       // the next connect's send carries it.
       const sender = control
-      if (sender) for (const id of reissued) await sender.sendVdcGrant(id).catch(() => undefined)
+      if (sender)
+        for (const id of reissued)
+          await g(sender)
+            .sendVdcGrant(id)
+            .catch(() => undefined)
+    })
+  }
+  // The run, bounded as a whole: past `runMs` it is abandoned and its promise settles, so `reconciling` clears.
+  const boundedReconcile = (): Promise<void> => {
+    const scope: RunScope = { abandoned: false }
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        scope.abandoned = true
+        releaseWarn(`${RECONCILE_LOG_PREFIX} run gave no end in ${runMs} ms and was left for the next run`)
+        resolve()
+      }, runMs)
+      reconcileOnce(scope)
+        .catch(() => undefined)
+        .finally(() => {
+          clearTimeout(timer)
+          resolve()
+        })
     })
   }
   // One reconcile at a time: one asked while another runs joins it, so the root's opening reconcile and a list's own
@@ -552,7 +652,16 @@ export function connectedAgentsServices(
   let reconciling: Promise<void> | undefined
   return {
     clock,
-    listConnections: () => connections.list(),
+    listConnections: async () => {
+      try {
+        return await connections.list()
+      } catch (error) {
+        // Said where a release build keeps it: a list that came up blank left no line in the device log. The class and
+        // code only; the record, the store's contents and anything it carried stay out.
+        releaseWarn(`${RECONCILE_LOG_PREFIX} listConnections failed: ${errorLine(error)}`)
+        throw error
+      }
+    },
     memoryNames: async () =>
       Object.fromEntries(
         (await memory.listContexts()).filter((c) => typeof c.name === 'string').map((c) => [c.id, c.name as string])
@@ -578,7 +687,13 @@ export function connectedAgentsServices(
     // given credential's vault status is reconciled with its memory item and the agent told (§3.15, 7.23 K23-d); and
     // grants with 48 hours or less left are re-issued from those reads (§3.4).
     reconcile: () => {
-      if (!reconciling) reconciling = reconcileOnce().finally(() => (reconciling = undefined))
+      if (!reconciling) {
+        // Cleared by this run's own end only: an abandoned run ending late must not clear a newer one.
+        const mine: Promise<void> = boundedReconcile().finally(() => {
+          if (reconciling === mine) reconciling = undefined
+        })
+        reconciling = mine
+      }
       return reconciling
     },
     entryContexts: (agentId) => entryContexts(lastReads.get(agentId)),
@@ -637,10 +752,10 @@ export function connectedAgentsServices(
    * told reads Off, the plugin's default). So a change the app stored and then lost before its intent (a crash, or
    * no control yet) still reaches the agent. **Its callers:** `bindControl`, `setSettingsLocale` and the reconcile.
    */
-  async function syncSettings(bound: BoundControl): Promise<void> {
+  async function syncSettings(bound: BoundControl, g: Guard = unguarded): Promise<void> {
     // P1's: nothing is sent with the switch off (final review).
     if (!isAgentRoomsEnabled()) return
-    for (const record of await connections.list()) {
+    for (const record of await g(connections).list()) {
       // An agent no longer active is never told, so it is not waiting either.
       untold.delete(record.id)
       if (record.state !== 'active') continue
@@ -658,9 +773,9 @@ export function connectedAgentsServices(
    * fallback path, the administrator that created it), and the mediator the chat runs through. No document and no
    * type is passed: the sender builds the one document it signs, from the record.
    */
-  async function introduceAgents(bound: BoundControl, only?: string): Promise<void> {
+  async function introduceAgents(bound: BoundControl, only?: string, g: Guard = unguarded): Promise<void> {
     if (!bound.sendIntroduction) return
-    for (const record of await connections.list()) {
+    for (const record of await g(connections).list()) {
       if (only !== undefined && record.id !== only) continue
       // Every record, not only the connected ones: for one no longer connected the sender signs and sends nothing,
       // asks nothing below, and drops the document it kept.
@@ -669,7 +784,7 @@ export function connectedAgentsServices(
           // The DID this phone administers the VTA with, and signs its grants as: the only signer of an introduction.
           administratorDid: session.getState().managerDid,
           granterDid: async () => {
-            const found = await access.findAgentEntries({
+            const found = await g(access).findAgentEntries({
               ...(record.deviceId ? { deviceId: record.deviceId } : {}),
               subject: record.agentDid,
             })
@@ -677,15 +792,15 @@ export function connectedAgentsServices(
             if (!found.complete || found.matches.length !== 1) return undefined
             return granterOf(found.matches[0].entry)
           },
-          mediatorDid: () => ownerMediatorOf(agent)(record),
+          mediatorDid: () => ownerMediatorOf(g(agent))(record),
         })
         .catch(() => undefined)
     }
   }
 
-  function driverFor(onState: Parameters<typeof AgentConnectDriver.create>[1]) {
+  function driverFor(onState: Parameters<typeof AgentConnectDriver.create>[1], g: Guard = unguarded) {
     return AgentConnectDriver.create(
-      {
+      g({
         clock,
         vtaDid,
         access,
@@ -710,7 +825,7 @@ export function connectedAgentsServices(
         // The pairings a screen is driving: the reconcile takes up only the others.
         live: livePairings,
         pairings,
-      },
+      }),
       onState
     )
   }

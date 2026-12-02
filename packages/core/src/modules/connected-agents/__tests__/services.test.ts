@@ -13,6 +13,7 @@ import { ACL_UPDATE_03, KeepConnectedIntentStore } from '../keepConnected'
 import type { HcpApprovalSource } from '../hcp/approvals'
 import { hcpPorts } from '../hcp/hooks'
 import { reconcileHcpApprovals } from '../hcp/reconcile'
+import { readAgentEntries } from '../entryRead'
 import { MEMORY_LIST_TASK } from '../memories'
 import { NOT_FINISHED_AFTER_MS } from '../pairing'
 import { pairingIdOf } from '../pairingFacts'
@@ -21,6 +22,7 @@ import { addAgentToRoom } from '../rooms/addToRoom'
 import { KeyedRoomAddIntentStore, ROOM_ADD_RECORD_TYPE } from '../rooms/roomIntent'
 import {
   PAIRING_LOG_PREFIX,
+  RECONCILE_LOG_PREFIX,
   administratorSigner,
   connectedAgentsServices,
   personaKeyIdFrom,
@@ -31,6 +33,7 @@ import {
 import { AgentConnectionStore } from '../store'
 import { agentRecord, FIXTURE_NOW } from '../testing/fixtures'
 import { reissueDueGrants } from '../vdcReissue'
+import type { VdcSignPort } from '../vdc'
 
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
 
@@ -99,6 +102,7 @@ afterEach(() => {
   setAgentConnectEnabled(false)
 })
 
+const mockReadAgentEntries = readAgentEntries as jest.MockedFunction<typeof readAgentEntries>
 const mockReconcileHcpApprovals = reconcileHcpApprovals as jest.MockedFunction<typeof reconcileHcpApprovals>
 
 const fakeApprovalSource = (): HcpApprovalSource => ({
@@ -539,12 +543,30 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
     const ports = hcpPorts(a, VTA, session, () => FIXTURE_NOW, fakeApprovalSource())
     await connectedAgentsServices(a, VTA, session, async () => [], Date.now, ports).reconcile()
     expect(mockSteps).toEqual(HCP_ORDER)
-    expect(mockReconcileHcpApprovals).toHaveBeenCalledWith({
-      store: ports.store,
-      source: ports.source,
-      port: ports.port,
-      clock: ports.clock,
-    })
+    // The step is given the ports through the reconcile's guard (`reconcileGuard`): the same four members, and calls
+    // through them reach the real ports.
+    expect(mockReconcileHcpApprovals).toHaveBeenCalledTimes(1)
+    const given = mockReconcileHcpApprovals.mock.calls[0][0]
+    expect(Object.keys(given).sort()).toEqual(['clock', 'port', 'source', 'store'])
+    // Typed as the members this test calls: the ports' declared types are narrower (`Pick`s) than what they hold.
+    type Called = {
+      store: { list(): Promise<unknown> }
+      source: { decide(id: string, decision: string): Promise<void> }
+      port: { supportedTypes(): Promise<unknown> }
+      clock(): unknown
+    }
+    const real = ports as unknown as Called
+    const through = given as unknown as Called
+    const list = jest.spyOn(real.store, 'list')
+    const decide = jest.spyOn(real.source, 'decide')
+    const supported = jest.spyOn(real.port, 'supportedTypes').mockResolvedValue([])
+    await through.store.list()
+    await through.source.decide('x', 'approve')
+    await through.port.supportedTypes()
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(decide).toHaveBeenCalledTimes(1)
+    expect(supported).toHaveBeenCalledTimes(1)
+    expect(given.clock()).toEqual(ports.clock())
   })
 
   it('with the HCP ports, one step failing (the HCP one included) still runs the rest', async () => {
@@ -1557,5 +1579,327 @@ describe('what is known of a pairing is kept in one place, for the driver and fo
       warn.mockRestore()
       reconcilePairing.mockRestore()
     }
+  })
+})
+
+describe('the reconcile is bounded in time', () => {
+  const never = () => new Promise<never>(() => undefined)
+  const settle = (ms: number) => jest.advanceTimersByTimeAsync(ms)
+  let warn: jest.SpyInstance
+  beforeEach(() => {
+    jest.useFakeTimers()
+    mockSteps.length = 0
+    mockFailing.clear()
+    warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+  })
+  afterEach(() => {
+    warn.mockRestore()
+    jest.useRealTimers()
+  })
+  const seed = async (a: Agent, ...records: Parameters<typeof agentRecord>[0][]) => {
+    const store = new AgentConnectionStore(a)
+    for (const r of records) await store.put(agentRecord(r))
+    return store
+  }
+
+  it('a step that never answers ends the run, and the steps after it still run', async () => {
+    // control: without the per-step bound this reconcile never settles (the test then times out).
+    const a = agent()
+    await seed(a, { id: 'did:key:zActive', state: 'active' })
+    const { session } = fakeSession('did:peer:2.admin', { findAgentEntries: never })
+    const services = connectedAgentsServices(a, VTA, session, async () => [], Date.now, undefined, undefined, {
+      stepMs: 1000,
+      runMs: 600_000,
+    })
+    let done = false
+    void services.reconcile().then(() => (done = true))
+    await settle(30_000)
+    expect(done).toBe(true)
+    expect(mockSteps).toEqual(expect.arrayContaining(['reconcileAgents', 'sweepAgentContexts', 'reissueDueGrants']))
+    expect(warn.mock.calls.map((c) => String(c[0])).some((l) => l.includes('step revoke gave no answer'))).toBe(true)
+  })
+
+  it('a run that does not end is abandoned as a whole, and the next reconcile starts fresh instead of joining it', async () => {
+    const a = agent()
+    await seed(a, { id: 'did:key:zActive', state: 'active' })
+    let hang = true
+    const { session, calls } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: () => (hang ? never() : { complete: true, matches: [] }),
+    })
+    const services = connectedAgentsServices(a, VTA, session, async () => [], Date.now, undefined, undefined, {
+      stepMs: 10 ** 9,
+      runMs: 5000,
+    })
+    const first = services.reconcile()
+    expect(services.reconcile()).toBe(first)
+    await settle(5000)
+    await expect(first).resolves.toBeUndefined()
+    const asked = calls.filter((c) => c.method === 'findAgentEntries').length
+    hang = false
+    const second = services.reconcile()
+    expect(second).not.toBe(first)
+    await settle(1)
+    await expect(second).resolves.toBeUndefined()
+    expect(calls.filter((c) => c.method === 'findAgentEntries').length).toBeGreaterThan(asked)
+  })
+
+  it('a step that times out revokes, removes and changes nothing', async () => {
+    const a = agent()
+    const store = await seed(
+      a,
+      { id: 'did:key:zActive', deviceId: 'd1', state: 'active' },
+      { id: 'did:key:zRevoking', deviceId: 'd2', state: 'revoking' },
+      { id: 'did:key:zExpired', deviceId: 'd3', state: 'expired' }
+    )
+    const before = JSON.stringify(await store.list())
+    const { session } = fakeSession('did:peer:2.admin', { findAgentEntries: never, revokeSubject: never })
+    const services = connectedAgentsServices(a, VTA, session, async () => [], Date.now, undefined, undefined, {
+      stepMs: 1000,
+      runMs: 600_000,
+    })
+    const run = services.reconcile()
+    await settle(60_000)
+    await run
+    expect(JSON.stringify(await store.list())).toBe(before)
+    expect((await store.list()).map((r) => r.state).sort()).toEqual(['active', 'expired', 'revoking'])
+  })
+
+  it('an answer that arrives after the step was abandoned writes nothing', async () => {
+    const a = agent()
+    const store = await seed(a, { id: 'did:key:zActive', state: 'active' })
+    const hold: { late?: (v: unknown) => void } = {}
+    let first = true
+    const { session } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: () => {
+        if (!first) return { complete: true, matches: [] }
+        first = false
+        return new Promise((resolve) => (hold.late = resolve))
+      },
+    })
+    const services = connectedAgentsServices(a, VTA, session, async () => [], Date.now, undefined, undefined, {
+      stepMs: 1000,
+      runMs: 600_000,
+    })
+    const run = services.reconcile()
+    await settle(30_000)
+    await run
+    expect(hold.late).toBeDefined()
+    // The listing "answers" now, and would stamp the record as reconciled (the control below).
+    hold.late?.({ complete: true, matches: [] })
+    await settle(1000)
+    expect((await store.list())[0].lastReconciledAt).toBeUndefined()
+
+    // control: the same answer in time is written.
+    const b = agent()
+    const storeB = await seed(b, { id: 'did:key:zActive', state: 'active' })
+    const { session: sessionB } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: () => ({ complete: true, matches: [] }),
+    })
+    const ran = connectedAgentsServices(b, VTA, sessionB, async () => []).reconcile()
+    await settle(1000)
+    await ran
+    expect((await storeB.list())[0].lastReconciledAt).toBeDefined()
+  })
+
+  it('a revoke a step started is joined by a user revoke of the same record, and sends revokeSubject once', async () => {
+    const a = agent()
+    await seed(a, { id: 'did:key:zRevoking', deviceId: 'd2', state: 'revoking' })
+    const hold: { release?: () => void } = {}
+    const gate = new Promise<void>((resolve) => (hold.release = resolve))
+    let log: () => { method: string }[] = () => []
+    const { session, calls } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: async () => {
+        await gate
+        // The entry is listed until a revoke of it has been sent.
+        if (log().some((c) => c.method === 'revokeSubject')) return { complete: true, matches: [] }
+        return { complete: true, matches: [{ deviceId: 'd2', entry: { subject: 'did:key:zRevoking' } }] }
+      },
+    })
+    log = () => calls
+    const services = connectedAgentsServices(a, VTA, session, async () => [], Date.now, undefined, undefined, {
+      stepMs: 10 ** 9,
+      runMs: 10 ** 9,
+    })
+    const run = services.reconcile()
+    await settle(10)
+    // The user's Revoke on the raw store, while the reconcile's (guarded) revoke is in flight.
+    const user = revokeAgentConnection(services.revokeDeps, 'did:key:zRevoking')
+    // Both would now be waiting on the VTA's listing, if they were two jobs.
+    await settle(10)
+    hold.release?.()
+    await settle(10)
+    await run
+    await user
+    expect(calls.filter((c) => c.method === 'revokeSubject')).toHaveLength(1)
+  })
+
+  it('a revoke left in flight by an abandoned run is joined by the next one, which then revokes once itself', async () => {
+    const a = agent()
+    const store = await seed(a, { id: 'did:key:zRevoking', deviceId: 'd2', state: 'revoking' })
+    const hold: { release?: () => void } = {}
+    const gate = new Promise<void>((resolve) => (hold.release = resolve))
+    let firstListed = true
+    let log: () => { method: string }[] = () => []
+    const { session, calls } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: async () => {
+        if (firstListed) {
+          firstListed = false
+          await gate
+        }
+        // The entry is listed until a revoke of it has been sent.
+        if (log().some((c) => c.method === 'revokeSubject')) return { complete: true, matches: [] }
+        return { complete: true, matches: [{ deviceId: 'd2', entry: { subject: 'did:key:zRevoking' } }] }
+      },
+    })
+    log = () => calls
+    const services = connectedAgentsServices(a, VTA, session, async () => [], Date.now, undefined, undefined, {
+      stepMs: 10 ** 9,
+      runMs: 5000,
+    })
+    const first = services.reconcile()
+    await settle(5000)
+    await first
+    const second = services.reconcile()
+    expect(second).not.toBe(first)
+    await settle(10)
+    // The abandoned run's revoke wakes and ends abandoned; the next run's own revoke then goes through, once.
+    hold.release?.()
+    await settle(5000)
+    await expect(second).resolves.toBeUndefined()
+    expect(calls.filter((c) => c.method === 'revokeSubject')).toHaveLength(1)
+    expect((await store.list())[0].state).toBe('revoked')
+  })
+
+  it('a Revoke asked while the only revoke in flight is an abandoned one that never answers starts its own, once', async () => {
+    const a = agent()
+    const store = await seed(a, { id: 'did:key:zRevoking', deviceId: 'd2', state: 'revoking' })
+    let hung = false
+    let log: () => { method: string }[] = () => []
+    const { session, calls } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: async () => {
+        // The first listing never answers; every later one does.
+        if (!hung) {
+          hung = true
+          return never()
+        }
+        if (log().some((c) => c.method === 'revokeSubject')) return { complete: true, matches: [] }
+        return { complete: true, matches: [{ deviceId: 'd2', entry: { subject: 'did:key:zRevoking' } }] }
+      },
+    })
+    log = () => calls
+    const services = connectedAgentsServices(a, VTA, session, async () => [], Date.now, undefined, undefined, {
+      stepMs: 1000,
+      runMs: 600_000,
+    })
+    const run = services.reconcile()
+    await settle(30_000)
+    await run
+    let outcome: unknown
+    void revokeAgentConnection(services.revokeDeps, 'did:key:zRevoking').then((o) => (outcome = o))
+    await settle(1000)
+    expect(outcome).toEqual({ kind: 'revoked' })
+    expect(calls.filter((c) => c.method === 'revokeSubject')).toHaveLength(1)
+    expect((await store.list())[0].state).toBe('revoked')
+  })
+
+  it('an answer to a call made before the step was abandoned is not handed to a step that makes no further call', async () => {
+    const a = agent()
+    await seed(a, { id: 'did:key:zActive', state: 'active' })
+    const hold: { answer?: (v: unknown) => void } = {}
+    const consumed = jest.fn()
+    ;(reissueDueGrants as jest.Mock).mockImplementationOnce(async (ports: { vdcSign: VdcSignPort }) => {
+      // The step's one port call; what it answers is consumed at once, with no port call after it.
+      consumed(await ports.vdcSign.task('probe/late', {}))
+      return { reissued: [] }
+    })
+    const { session } = fakeSession('did:peer:2.admin', {
+      task: (type: unknown) => (type === 'probe/late' ? new Promise((resolve) => (hold.answer = resolve)) : {}),
+    })
+    const services = connectedAgentsServices(a, VTA, session, async () => [], Date.now, undefined, undefined, {
+      stepMs: 1000,
+      runMs: 600_000,
+    })
+    const run = services.reconcile()
+    await settle(30_000)
+    await run
+    expect(hold.answer).toBeDefined()
+    hold.answer?.({ secret: 'late' })
+    await settle(1000)
+    expect(consumed).not.toHaveBeenCalled()
+  })
+
+  it('an abandoned run that wakes later does not clobber the entry reads a newer run made', async () => {
+    const a = agent()
+    await seed(a, { id: 'did:key:zActive', state: 'active' })
+    const listed = { kind: 'listed', entry: { act: { stated: 'contexts', contexts: ['ctx-new'] } } } as never
+    const reads = mockReadAgentEntries
+    reads.mockImplementationOnce(async (_access, records) => new Map(records.map((r) => [r.id, listed])))
+    const hold: { release?: () => void } = {}
+    let first = true
+    const { session } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: async () => {
+        if (first) {
+          first = false
+          await new Promise<void>((resolve) => (hold.release = resolve))
+        }
+        return { complete: true, matches: [] }
+      },
+    })
+    {
+      const services = connectedAgentsServices(a, VTA, session, async () => [], Date.now, undefined, undefined, {
+        stepMs: 10 ** 9,
+        runMs: 5000,
+      })
+      const one = services.reconcile()
+      await settle(5000)
+      await one
+      const two = services.reconcile()
+      await settle(10)
+      await two
+      expect(services.entryContexts?.('did:key:zActive')).toEqual(['ctx-new'])
+      // The first run wakes now and would reset the reads on its way out (the control: remove the abandoned check).
+      hold.release?.()
+      await settle(1000)
+      expect(services.entryContexts?.('did:key:zActive')).toEqual(['ctx-new'])
+    }
+  })
+})
+
+describe('listConnections', () => {
+  it('logs the class and code of a failure, never its message or what it carried, and still throws', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const a = agent()
+      const failure = Object.assign(
+        new TypeError('GET https://vta.example/acl?token=SECRET-TOKEN-1 failed: {"body":"SECRET-BODY-2"}'),
+        { payload: { token: 'SECRET-TOKEN-1' }, code: 'ETIMEDOUT' }
+      )
+      jest.spyOn(a.genericRecords, 'findAllByQuery').mockRejectedValue(failure)
+      const { session } = fakeSession('did:peer:2.admin')
+      const services = connectedAgentsServices(a, VTA, session, async () => [])
+      await expect(services.listConnections()).rejects.toBe(failure)
+      const lines = warn.mock.calls.map((c) => String(c[0]))
+      expect(lines).toEqual([`${RECONCILE_LOG_PREFIX} listConnections failed: TypeError ETIMEDOUT`])
+      expect(JSON.stringify(warn.mock.calls)).not.toMatch(/SECRET|vta\.example/)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})
+
+describe('reconcileGuard', () => {
+  it('hands back a frozen member as it is, and the same wrapper for a member read twice', () => {
+    const { guardFor, rawOf } = jest.requireActual('../reconcileGuard') as typeof import('../reconcileGuard')
+    const inner = { n: 1 }
+    const port = Object.freeze({ inner, call: () => 'x' })
+    const g = guardFor(() => false)(port)
+    // A frozen member is neither configurable nor writable: a proxy that wrapped it would throw on the read.
+    expect(g.inner).toBe(inner)
+    expect(g.call).toBe(g.call)
+    expect(g.call()).toBe('x')
+    expect(rawOf(g)).toBe(port)
+    // Guarded twice (a step's guard over another's): still the one raw object.
+    expect(rawOf(guardFor(() => false)(g))).toBe(port)
+    expect(rawOf(port)).toBe(port)
   })
 })

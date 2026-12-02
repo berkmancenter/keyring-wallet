@@ -42,6 +42,7 @@
  */
 
 import type { VtaClient } from '../trust-tasks/module/VtaClient'
+import { isAbandoned, rawOf, ReconcileAbandoned } from './reconcileGuard'
 
 /** Rounds of revoke and re-list before the record is left `revoking` (§3.9 step 1, "at most three rounds"). */
 export const REVOKE_MAX_ROUNDS = 3
@@ -174,7 +175,7 @@ export async function removeAgentEntries(
 }
 
 /** One revoke per record at a time: a second caller (app start and the list opening together) joins the first. */
-const inFlight = new WeakMap<object, Map<string, Promise<RevokeOutcome>>>()
+const inFlight = new WeakMap<object, Map<string, { job: Promise<RevokeOutcome>; abandoned: () => boolean }>>()
 
 /**
  * Revoke the agent of record `id` (§3.9). Safe to call again on a `revoking` record ("Try again", app start, opening
@@ -185,13 +186,34 @@ export function revokeAgentConnection<C extends RevokableConnection>(
   deps: RevokeDeps<C>,
   id: string
 ): Promise<RevokeOutcome> {
-  let mine = inFlight.get(deps.store)
-  if (!mine) inFlight.set(deps.store, (mine = new Map()))
+  // Keyed on the raw store: a reconcile step is given a guarded view of it, new for every step, and a revoke it
+  // started must still be the one a user's Revoke or Try again joins (one `revokeSubject` per record).
+  const key = rawOf(deps.store)
+  let mine = inFlight.get(key)
+  if (!mine) inFlight.set(key, (mine = new Map()))
   const running = mine.get(id)
-  if (running) return running
-  const job = runRevoke(deps, id).finally(() => mine?.delete(id))
-  mine.set(id, job)
-  return job
+  // A job a reconcile step started runs on that step's guarded ports. Once the step or run is abandoned, the job ends
+  // `unreachable` (the guard shuts its calls) or `ReconcileAbandoned`, and nothing it was doing is done. A caller that
+  // joined it did not abandon anything: its own revoke then runs, on its own deps (the finished job has left the map by
+  // now, so this starts a new one).
+  // An entry already abandoned is not joined at all: its call may never answer, so a caller starts its own job.
+  if (running && !running.abandoned()) {
+    return running.job.then(
+      (outcome) => (running.abandoned() ? revokeAgentConnection(deps, id) : outcome),
+      (error: unknown) =>
+        error instanceof ReconcileAbandoned || running.abandoned()
+          ? revokeAgentConnection(deps, id)
+          : Promise.reject(error)
+    )
+  }
+  const entry = { job: undefined as unknown as Promise<RevokeOutcome>, abandoned: () => isAbandoned(deps.store) }
+  const table = mine
+  // Each job removes only its own entry: an older job ending late must not remove a newer one's.
+  entry.job = runRevoke(deps, id).finally(() => {
+    if (table.get(id) === entry) table.delete(id)
+  })
+  table.set(id, entry)
+  return entry.job
 }
 
 async function runRevoke<C extends RevokableConnection>(deps: RevokeDeps<C>, id: string): Promise<RevokeOutcome> {
