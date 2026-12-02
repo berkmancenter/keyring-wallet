@@ -953,6 +953,7 @@
     "HcpWhatItSawRow": ["src/modules/connected-agents/hcp/screens/HcpWhatItSawView.tsx"],
     "HcpWhatItSawRows": ["src/modules/connected-agents/hcp/screens/HcpWhatItSawView.tsx"],
     "HcpWhatItSawSummary": ["src/modules/connected-agents/hcp/screens/HcpWhatItSawView.tsx"],
+    "HcpWhatItSawUnknown": ["src/modules/connected-agents/hcp/screens/HcpWhatItSawView.tsx"],
     "HeaderText": [
       "src/components/listItems/NotificationListItem.tsx",
       "src/components/misc/InfoBox.tsx",

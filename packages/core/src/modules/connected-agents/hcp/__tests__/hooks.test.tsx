@@ -13,6 +13,7 @@ import { setAgentConnectEnabled } from '../../agentConnectFlag'
 import { ConnectedAgentsProvider, type ConnectedAgentsServices } from '../../ConnectedAgentsProvider'
 import type { HcpApprovalSource } from '../approvals'
 import { HCP_CANCEL_REASON } from '../approveFlow'
+import { HCP_GRANT_ISSUED_EVENT } from '../grantId'
 import { setHcpEnabled } from '../hcpFlag'
 import {
   HcpPortsProvider,
@@ -26,6 +27,8 @@ import {
 import { hcpStatus } from '../status'
 import { HcpConnectionStore } from '../store'
 import { hcpSubjectStore } from '../subject'
+import { HCP_AUDIT_READ } from '../whatItSaw/audit'
+import { auditEvent } from '../whatItSaw/__tests__/fixtures/fakeVta'
 import { HCP_ENTRIES_CREATE, HCP_GRANTS_REVOKE, type HcpConnection } from '../types'
 import { CLIENT_VID, GRANT, HELD_AT, hcpApproval, LINK, NUMBER, THREAD } from './fixtures/hcpApproval'
 
@@ -191,6 +194,54 @@ describe('useHcpApproveFlow', () => {
     expect(await store.get(CLIENT_VID)).toMatchObject({ threadId: THREAD, name: 'Notes' })
     expect((await store.get(CLIENT_VID))?.grantId).toBeUndefined()
     expect(await store.listInFlight()).toEqual([])
+  })
+
+  it('after the approval it tries to learn the grant id: a grant already issued is saved on the record', async () => {
+    const { ports, store, wrapper } = setup()
+    const issuedAt = new Date(HELD_AT + 5 * 1000).toISOString()
+    ports.port.task = async (type, payload) => {
+      if (type === HCP_AUDIT_READ && payload.eventType === HCP_GRANT_ISSUED_EVENT)
+        return { events: [auditEvent(HCP_GRANT_ISSUED_EVENT, issuedAt, { grantId: GRANT })] }
+      return {}
+    }
+    const { result } = renderHook(() => useHcpApproveFlow(), { wrapper })
+    await act(async () => {
+      await result.current.start({ name: 'Notes', link: LINK })
+    })
+    await act(async () => {
+      await result.current.typeNumber(NUMBER)
+    })
+    await act(async () => {
+      await result.current.approve()
+    })
+    expect(result.current.state.state).toBe('approved')
+    await waitFor(async () => expect((await store.get(CLIENT_VID))?.grantId).toBe(GRANT))
+  })
+
+  it('a failed or empty learn right after the approval does not fail it', async () => {
+    for (const task of [
+      async () => {
+        throw new Error('timeout')
+      },
+      async () => ({ events: [] }),
+    ]) {
+      const { ports, store, wrapper } = setup()
+      ports.port.task = task
+      const { result, unmount } = renderHook(() => useHcpApproveFlow(), { wrapper })
+      await act(async () => {
+        await result.current.start({ name: 'Notes', link: LINK })
+      })
+      await act(async () => {
+        await result.current.typeNumber(NUMBER)
+      })
+      await act(async () => {
+        await result.current.approve()
+      })
+      expect(result.current.state.state).toBe('approved')
+      expect(await store.get(CLIENT_VID)).toMatchObject({ threadId: THREAD })
+      expect((await store.get(CLIENT_VID))?.grantId).toBeUndefined()
+      unmount()
+    }
   })
 
   it('leaving the screen after the request was found cancels: the request is denied and the flow stops listening', async () => {
