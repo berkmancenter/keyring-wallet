@@ -42,8 +42,9 @@
  * - {@link nextHcpPoll} is the schedule: every 5 s for 2 minutes after the revoke, then every minute until 25 hours
  *   after it, then stop. A poll at or after the stop that leaves the notice `telling` settles it as `notTold`.
  * - `told`, `notTold`, `nothingDisclosed`, `ended` and `disconnected` never go back to `telling`.
- * - {@link useHcpNotice} polls on that schedule while mounted. Exported from the hcp folder only: `./hooks.ts`'s
- *   `useHcpNoticePoll` uses it over the phone's ports, for "AI agents"' HCP list and an HCP agent's details.
+ * - {@link useHcpNotice} polls on that schedule while mounted, one poll per connection however many mounted screens
+ *   show it. Exported from the hcp folder only: `./hooks.ts`'s `useHcpNoticePoll` uses it over the phone's ports,
+ *   for "AI agents"' HCP list and an HCP agent's details.
  *
  * Nothing here logs a payload or a response.
  *
@@ -499,68 +500,156 @@ async function pollHcpSummary(
 
 const defaultClock = () => new Date()
 
+type HcpNoticeDeps = {
+  port: HcpVtaPort
+  store: HcpConnectionReader
+  clock?: () => Date
+  /**
+   * Who the connection belongs to: the VTA DID of the phone's ports. Screens over the same `scope` and id share one
+   * poll even when each builds its own ports (a stack screen's `ConnectedAgentsRoot` does). Without it, the poll is
+   * shared per store.
+   */
+  scope?: string
+}
+
+/**
+ * One poll of record `id`'s notice, however many mounted screens show it. A stack keeps the screen beneath mounted,
+ * so "AI agents" and an HCP agent's details over it both mount `useHcpNotice` for the same id: they share this one
+ * schedule, and each is given every record it reads.
+ */
+interface SharedHcpNotice {
+  /**
+   * The mounted screens, each with its own deps (insertion order). The poll reads from the first still mounted, so a
+   * store whose root has unmounted is never used while another screen's remains.
+   */
+  listeners: Map<(c: HcpConnection | undefined) => void, { current: HcpNoticeDeps }>
+  /** The record as last read, given to a screen that joins after the read. */
+  last?: HcpConnection
+  read: boolean
+  /** A read or a poll is in flight or scheduled; false once the notice settles (or the record is not revoked). */
+  running: boolean
+  stop?: () => void
+}
+
+/** Keyed by the connection (VTA DID and id), not by store: each root builds its own store over the same agent. */
+const sharedHcpNotices = new Map<string, SharedHcpNotice>()
+
+/** The scope of deps with none: one per store, so a test's own store never shares a poll with another. */
+const storeScopes = new WeakMap<object, string>()
+let storeScopeCount = 0
+function noticeKey(deps: HcpNoticeDeps, id: string): string {
+  let scope = deps.scope
+  if (scope === undefined) {
+    scope = storeScopes.get(deps.store)
+    if (scope === undefined) {
+      scope = `store#${storeScopeCount++}`
+      storeScopes.set(deps.store, scope)
+    }
+  }
+  return `${scope}\u0000${id}`
+}
+
+/**
+ * Start polling `shared`'s record: read it, then poll on the {@link nextHcpPoll} schedule while its notice is
+ * `telling`. Every record read goes to every listener. `stop` ends it, including a read or a poll in flight.
+ */
+function runHcpNotice(shared: SharedHcpNotice, id: string): void {
+  let stopped = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const current = (): HcpRevokeDeps => {
+    const d = shared.listeners.values().next().value
+    // No listener means the poll is stopped; every use of this follows a `stopped` check.
+    if (!d) throw new Error('no mounted screen')
+    return { port: d.current.port, store: d.current.store, clock: d.current.clock ?? defaultClock }
+  }
+  const give = (c: HcpConnection | undefined) => {
+    shared.last = c
+    shared.read = true
+    for (const listener of [...shared.listeners.keys()]) listener(c)
+  }
+
+  const schedule = (c: HcpConnection | undefined, afterError = false) => {
+    if (stopped) return
+    if (!hcpNoticePending(c)) {
+      shared.running = false
+      return
+    }
+    const delay = nextHcpPoll(new Date(c.revokedAt), current().clock())
+    // Past the stop: one last poll settles the notice (after an error, not at once again).
+    timer = setTimeout(tick, delay ?? (afterError ? HCP_POLL_SLOW_MS : 0))
+  }
+
+  async function tick(): Promise<void> {
+    timer = undefined
+    if (stopped) return
+    try {
+      const result = await pollHcpNotice(current(), id)
+      if (stopped) return
+      give(result.connection)
+      schedule(result.connection)
+    } catch {
+      // A store error: try again on the schedule, from the record as last read.
+      if (!stopped)
+        schedule(
+          await current()
+            .store.get(id)
+            .catch(() => undefined),
+          true
+        )
+    }
+  }
+
+  shared.running = true
+  shared.stop = () => {
+    stopped = true
+    shared.running = false
+    if (timer !== undefined) clearTimeout(timer)
+  }
+  void current()
+    .store.get(id)
+    .then((c) => {
+      if (stopped) return
+      give(c)
+      schedule(c)
+    })
+    .catch(() => {
+      if (!stopped) shared.running = false
+    })
+}
+
 /**
  * Poll the notice of record `id` on the {@link nextHcpPoll} schedule while mounted, for a revoked record whose notice
  * is `telling`. Returns the record as last read (undefined until it is read, and when there is none). Does nothing
- * unless both HCP flags are on.
+ * unless both HCP flags are on. Every screen mounted for the same connection (`scope` and id) shares one poll, whichever store it was given: the VTA
+ * sees one schedule, and the poll stops when the last of them unmounts. A screen that mounts once the notice has
+ * settled reads the record again.
  */
-export function useHcpNotice(
-  deps: { port: HcpVtaPort; store: HcpConnectionReader; clock?: () => Date },
-  id: string
-): HcpConnection | undefined {
+export function useHcpNotice(deps: HcpNoticeDeps, id: string): HcpConnection | undefined {
   const [connection, setConnection] = useState<HcpConnection | undefined>(undefined)
   const depsRef = useRef(deps)
   depsRef.current = deps
 
   useEffect(() => {
     if (!isHcpEnabled()) return undefined
-    let stopped = false
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const current = (): HcpRevokeDeps => ({
-      port: depsRef.current.port,
-      store: depsRef.current.store,
-      clock: depsRef.current.clock ?? defaultClock,
-    })
-
-    const schedule = (c: HcpConnection | undefined, afterError = false) => {
-      if (stopped || !hcpNoticePending(c)) return
-      const delay = nextHcpPoll(new Date(c.revokedAt), current().clock())
-      // Past the stop: one last poll settles the notice (after an error, not at once again).
-      timer = setTimeout(tick, delay ?? (afterError ? HCP_POLL_SLOW_MS : 0))
+    const key = noticeKey(depsRef.current, id)
+    let shared = sharedHcpNotices.get(key)
+    if (!shared) {
+      shared = { listeners: new Map(), read: false, running: false }
+      sharedHcpNotices.set(key, shared)
     }
-
-    async function tick(): Promise<void> {
-      timer = undefined
-      if (stopped) return
-      try {
-        const result = await pollHcpNotice(current(), id)
-        if (stopped) return
-        setConnection(result.connection)
-        schedule(result.connection)
-      } catch {
-        // A store error: try again on the schedule, from the record as last read.
-        if (!stopped)
-          schedule(
-            await current()
-              .store.get(id)
-              .catch(() => undefined),
-            true
-          )
-      }
+    const mine = shared
+    mine.listeners.set(setConnection, depsRef)
+    if (mine.running) {
+      if (mine.read) setConnection(mine.last)
+    } else {
+      runHcpNotice(mine, id)
     }
-
-    void current()
-      .store.get(id)
-      .then((c) => {
-        if (stopped) return
-        setConnection(c)
-        schedule(c)
-      })
-      .catch(() => undefined)
 
     return () => {
-      stopped = true
-      if (timer !== undefined) clearTimeout(timer)
+      mine.listeners.delete(setConnection)
+      if (mine.listeners.size > 0) return
+      mine.stop?.()
+      if (sharedHcpNotices.get(key) === mine) sharedHcpNotices.delete(key)
     }
   }, [id])
 

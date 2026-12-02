@@ -1367,6 +1367,142 @@ describe('useHcpNotice', () => {
     expect(task).not.toHaveBeenCalled()
   })
 
+  // The case `stopped` is there for: the screen unmounts while a poll waits for the VTA's answer. Removing the stop
+  // flag (and keeping clearTimeout) lets the poll go on after the answer, so this fails then.
+  it('stops a poll in flight when unmounted: no request follows its answer', async () => {
+    let release: (answer: unknown) => void = () => undefined
+    const held = new Promise<unknown>((resolve) => {
+      release = resolve
+    })
+    const telling = async () => summary([{ notification: 'none', usableUntil: null }])
+    const vta = fakeVta({ summaries: [() => held, telling] })
+    const { deps, task, clock } = await setup(revoked(), vta)
+    const advance = async (ms: number) => {
+      clock.now += ms
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(ms)
+      })
+    }
+    const { unmount } = renderHook(() => useHcpNotice(deps, CLIENT_VID))
+    await advance(0)
+    await advance(HCP_POLL_FAST_MS)
+    expect(sent(task, HCP_DISCLOSURES_SUMMARY)).toBe(1)
+    unmount()
+    release(await telling())
+    await advance(5 * MINUTE)
+    expect(sent(task, HCP_DISCLOSURES_SUMMARY)).toBe(1)
+  })
+
+  // A stack keeps "AI agents" mounted under an HCP agent's details, so both poll the same connection: one schedule.
+  it('two screens for one connection share one poll, and each sees what it reads', async () => {
+    const vta = fakeVta({
+      summaries: [
+        async () => summary([{ notification: 'none', usableUntil: null }]),
+        async () => summary([{ notification: 'delivered', usableUntil: iso(REVOKED_AT + 7 * SECOND) }]),
+      ],
+    })
+    const { deps, task, clock } = await setup(revoked(), vta)
+    const advance = async (ms: number) => {
+      clock.now += ms
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(ms)
+      })
+    }
+    const list = renderHook(() => useHcpNotice(deps, CLIENT_VID))
+    await advance(0)
+    // The details mount after the first read: they are given it, not a read of their own.
+    const details = renderHook(() => useHcpNotice(deps, CLIENT_VID))
+    expect(details.result.current).toEqual(revoked())
+    await advance(HCP_POLL_FAST_MS)
+    expect(sent(task, HCP_DISCLOSURES_SUMMARY)).toBe(1)
+    const telling = { state: 'telling', lastPolledAt: iso(REVOKED_AT + 5 * SECOND) }
+    expect(list.result.current?.notice).toEqual(telling)
+    expect(details.result.current?.notice).toEqual(telling)
+    // Closing the details leaves the list's poll running.
+    details.unmount()
+    await advance(HCP_POLL_FAST_MS)
+    expect(sent(task, HCP_DISCLOSURES_SUMMARY)).toBe(2)
+    expect(list.result.current?.notice).toEqual({ state: 'told', at: iso(REVOKED_AT + 7 * SECOND) })
+    list.unmount()
+  })
+
+  it('control: over two stores, the same id is polled twice', async () => {
+    const vta = fakeVta({ summaries: [async () => summary([{ notification: 'none', usableUntil: null }])] })
+    const one = await setup(revoked(), vta)
+    const two = await setup(revoked(), vta)
+    const a = renderHook(() => useHcpNotice(one.deps, CLIENT_VID))
+    const b = renderHook(() => useHcpNotice(two.deps, CLIENT_VID))
+    one.clock.now += HCP_POLL_FAST_MS
+    two.clock.now += HCP_POLL_FAST_MS
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0)
+    })
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(HCP_POLL_FAST_MS)
+    })
+    expect(sent(vta.task, HCP_DISCLOSURES_SUMMARY)).toBe(2)
+    a.unmount()
+    b.unmount()
+  })
+
+  it('two roots, each with its own store over one agent, share one poll for the same connection', async () => {
+    const vta = fakeVta({
+      summaries: [
+        async () => summary([{ notification: 'none', usableUntil: null }]),
+        async () => summary([{ notification: 'delivered', usableUntil: iso(REVOKED_AT + 7 * SECOND) }]),
+      ],
+    })
+    const one = await setup(revoked(), vta)
+    // The second root builds its own store (and ports) over the same agent's records.
+    const store2 = new HcpConnectionStore({ genericRecords: one.genericRecords } as unknown as Agent)
+    expect(store2).not.toBe(one.store)
+    const scope = 'did:webvh:vta.example'
+    const advance = async (ms: number) => {
+      one.clock.now += ms
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(ms)
+      })
+    }
+    const list = renderHook(() => useHcpNotice({ ...one.deps, scope }, CLIENT_VID))
+    await advance(0)
+    const details = renderHook(() => useHcpNotice({ ...one.deps, store: store2, scope }, CLIENT_VID))
+    await advance(HCP_POLL_FAST_MS)
+    expect(sent(vta.task, HCP_DISCLOSURES_SUMMARY)).toBe(1)
+    const telling = { state: 'telling', lastPolledAt: iso(REVOKED_AT + 5 * SECOND) }
+    expect(list.result.current?.notice).toEqual(telling)
+    expect(details.result.current?.notice).toEqual(telling)
+    // The first root closes: the poll goes on, over the second root's store.
+    list.unmount()
+    await advance(HCP_POLL_FAST_MS)
+    expect(sent(vta.task, HCP_DISCLOSURES_SUMMARY)).toBe(2)
+    expect(details.result.current?.notice).toEqual({ state: 'told', at: iso(REVOKED_AT + 7 * SECOND) })
+    details.unmount()
+  })
+
+  it('a screen mounted after the notice settled reads the record again', async () => {
+    const vta = fakeVta({
+      summaries: [async () => summary([{ notification: 'delivered', usableUntil: iso(REVOKED_AT + 7 * SECOND) }])],
+    })
+    const { deps, store, clock } = await setup(revoked(), vta)
+    const list = renderHook(() => useHcpNotice(deps, CLIENT_VID))
+    for (const ms of [0, HCP_POLL_FAST_MS]) {
+      clock.now += ms
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(ms)
+      })
+    }
+    expect(list.result.current?.notice).toEqual({ state: 'told', at: iso(REVOKED_AT + 7 * SECOND) })
+    const later = { ...revoked({ state: 'told', at: iso(REVOKED_AT + 7 * SECOND) }), name: 'renamed' }
+    await store.put(later)
+    const details = renderHook(() => useHcpNotice(deps, CLIENT_VID))
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0)
+    })
+    expect(details.result.current).toEqual(later)
+    list.unmount()
+    details.unmount()
+  })
+
   // control: the opposite of the first case: with the HCP flag off, nothing is read or sent.
   it('control: with the HCP flag off, it reads nothing and sends nothing', async () => {
     setHcpEnabled(false)

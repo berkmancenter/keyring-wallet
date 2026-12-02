@@ -214,3 +214,46 @@ test('the reader scan finds a read, both as a path and as join() segments', () =
   }
   assert.ok(READ_BY_CODE.has('docs/plans/agent-connect-plan.md'))
 })
+
+// Every job the guard gates fails safe and is not red after a cancel: its condition tests docs_only with != 'true' (a
+// failed or missing guard leaves it empty, so the job runs), runs after a failure with !cancelled(), and never uses
+// always(), which also runs it after a cancel and turns a cancelled run's required check red. The condition is
+// wrapped in ${{ }}: a bare "!" starts a YAML tag.
+const gatedConditions = (text) =>
+  text
+    .split('\n')
+    .map((line, i) => ({ line: i + 1, text: line.trim() }))
+    .filter(({ text }) => text.startsWith('if:') && text.includes('docs_only'))
+
+const unsafeGates = (text) =>
+  gatedConditions(text)
+    .filter(
+      ({ text }) =>
+        !text.includes("docs_only != 'true'") ||
+        !text.includes('!cancelled()') ||
+        text.includes('always()') ||
+        !/^if: \$\{\{.*\}\}$/.test(text)
+    )
+    .map(({ line }) => line)
+
+test('every job gated on the guard runs unless it said docs-only, and is not run after a cancel', () => {
+  for (const wf of ['framework.yml', 'quality.yml']) {
+    const text = fs.readFileSync(path.join(repoRoot, '.github/workflows', wf), 'utf8')
+    assert.ok(gatedConditions(text).length >= 2, `${wf}: gated jobs found`)
+    assert.deepEqual(unsafeGates(text), [], wf)
+  }
+  // The two required framework checks are among them, under the names the ruleset requires.
+  const fw = fs.readFileSync(path.join(repoRoot, '.github/workflows/framework.yml'), 'utf8')
+  for (const name of ['name: Framework tests\n', 'name: Type check (ratchet)\n']) assert.ok(fw.includes(name), name)
+})
+
+test('control: the gate check catches always(), a missing !cancelled(), an == test and a bare ! condition', () => {
+  assert.deepEqual(unsafeGates("    if: ${{ !cancelled() && needs.docs.outputs.docs_only != 'true' }}"), [])
+  for (const bad of [
+    "    if: always() && needs.docs.outputs.docs_only != 'true'",
+    "    if: ${{ needs.docs.outputs.docs_only != 'true' }}",
+    "    if: ${{ !cancelled() && needs.docs.outputs.docs_only == 'false' }}",
+    "    if: !cancelled() && needs.docs.outputs.docs_only != 'true'",
+  ])
+    assert.deepEqual(unsafeGates(bad), [1], bad)
+})

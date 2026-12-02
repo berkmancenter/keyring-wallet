@@ -85,6 +85,8 @@ export interface HcpPorts {
    */
   keepConnected?: HcpKeepConnectedService
   clock: () => Date
+  /** The VTA's DID ({@link hcpPorts} always sets it): keys the revoke-notice poll, which every root's ports share. */
+  vtaDid?: string
 }
 
 /**
@@ -111,6 +113,7 @@ export function hcpPorts(
     answers: new HcpAnswersStore(agent),
     keepConnected: hcpKeepConnectedPort({ port, store, intents: new HcpKeepConnectedIntentStore(agent), clock: now }),
     clock: now,
+    vtaDid,
   }
 }
 
@@ -262,8 +265,8 @@ export function useHcpKeepConnected(): {
  * settles. Returns the record as last read; it polls nothing for a record that is not revoked or already settled.
  */
 export function useHcpNoticePoll(id: string): HcpConnection | undefined {
-  const { port, store, clock } = useHcpPorts()
-  return useHcpNotice({ port, store, clock }, id)
+  const { port, store, clock, vtaDid } = useHcpPorts()
+  return useHcpNotice({ port, store, clock, scope: vtaDid }, id)
 }
 
 /**
