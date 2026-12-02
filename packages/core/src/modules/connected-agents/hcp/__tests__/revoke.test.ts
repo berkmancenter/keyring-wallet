@@ -180,7 +180,7 @@ describe('revokeHcpGrant', () => {
     expect(task.mock.calls[1][1]).toStrictEqual({ grantId: GRANT })
   })
 
-  it('B2: refuses to guess, sending nothing, while another unlearnt approval of the client overlaps', async () => {
+  it('B2: refuses to guess, revoking nothing, while another unlearnt approval of the client overlaps', async () => {
     const { grantId: _none, ...noId } = connection()
     const vta = fakeVta({ audit: async () => ({ events: [] }) })
     const { deps, store, task } = await setup(noId, vta)
@@ -198,7 +198,8 @@ describe('revokeHcpGrant', () => {
       refused: 'grantAmbiguous',
       message: { key: 'RevokeGrantAmbiguous', params: { name: 'My notes agent' } },
     })
-    expect(task).not.toHaveBeenCalled()
+    // The log is read (an exact match by thread would settle it); nothing is revoked.
+    expect(task.mock.calls.map((c) => c[0])).not.toContain(HCP_GRANTS_REVOKE)
     expect(await store.get(CLIENT_VID)).toEqual(noId)
   })
 
