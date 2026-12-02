@@ -547,12 +547,21 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
     expect(mockReconcileHcpApprovals).toHaveBeenCalledTimes(1)
     const given = mockReconcileHcpApprovals.mock.calls[0][0]
     expect(Object.keys(given).sort()).toEqual(['clock', 'port', 'source', 'store'])
-    const list = jest.spyOn(ports.store, 'list')
-    const decide = jest.spyOn(ports.source, 'decide')
-    const supported = jest.spyOn(ports.port, 'supportedTypes').mockResolvedValue([] as never)
-    await (given.store as unknown as { list: () => Promise<unknown> }).list()
-    await given.source.decide('x' as never, 'y' as never)
-    await given.port.supportedTypes()
+    // Typed as the members this test calls: the ports' declared types are narrower (`Pick`s) than what they hold.
+    type Called = {
+      store: { list(): Promise<unknown> }
+      source: { decide(id: string, decision: string): Promise<void> }
+      port: { supportedTypes(): Promise<unknown> }
+      clock(): unknown
+    }
+    const real = ports as unknown as Called
+    const through = given as unknown as Called
+    const list = jest.spyOn(real.store, 'list')
+    const decide = jest.spyOn(real.source, 'decide')
+    const supported = jest.spyOn(real.port, 'supportedTypes').mockResolvedValue([])
+    await through.store.list()
+    await through.source.decide('x', 'approve')
+    await through.port.supportedTypes()
     expect(list).toHaveBeenCalledTimes(1)
     expect(decide).toHaveBeenCalledTimes(1)
     expect(supported).toHaveBeenCalledTimes(1)
@@ -1657,13 +1666,13 @@ describe('the reconcile is bounded in time', () => {
   it('an answer that arrives after the step was abandoned writes nothing', async () => {
     const a = agent()
     const store = await seed(a, { id: 'did:key:zActive', state: 'active' })
-    let late: ((v: unknown) => void) | undefined
+    const hold: { late?: (v: unknown) => void } = {}
     let first = true
     const { session } = fakeSession('did:peer:2.admin', {
       findAgentEntries: () => {
         if (!first) return { complete: true, matches: [] }
         first = false
-        return new Promise((resolve) => (late = resolve))
+        return new Promise((resolve) => (hold.late = resolve))
       },
     })
     const services = connectedAgentsServices(a, VTA, session, async () => [], Date.now, undefined, undefined, {
@@ -1673,9 +1682,9 @@ describe('the reconcile is bounded in time', () => {
     const run = services.reconcile()
     await settle(30_000)
     await run
-    expect(late).toBeDefined()
+    expect(hold.late).toBeDefined()
     // The listing "answers" now, and would stamp the record as reconciled (the control below).
-    late?.({ complete: true, matches: [] })
+    hold.late?.({ complete: true, matches: [] })
     await settle(1000)
     expect((await store.list())[0].lastReconciledAt).toBeUndefined()
 
@@ -1694,8 +1703,8 @@ describe('the reconcile is bounded in time', () => {
   it('a revoke a step started is joined by a user revoke of the same record, and sends revokeSubject once', async () => {
     const a = agent()
     await seed(a, { id: 'did:key:zRevoking', deviceId: 'd2', state: 'revoking' })
-    let release: (() => void) | undefined
-    const gate = new Promise<void>((resolve) => (release = resolve))
+    const hold: { release?: () => void } = {}
+    const gate = new Promise<void>((resolve) => (hold.release = resolve))
     let log: () => { method: string }[] = () => []
     const { session, calls } = fakeSession('did:peer:2.admin', {
       findAgentEntries: async () => {
@@ -1716,7 +1725,7 @@ describe('the reconcile is bounded in time', () => {
     const user = revokeAgentConnection(services.revokeDeps, 'did:key:zRevoking')
     // Both would now be waiting on the VTA's listing, if they were two jobs.
     await settle(10)
-    release?.()
+    hold.release?.()
     await settle(10)
     await run
     await user
@@ -1726,8 +1735,8 @@ describe('the reconcile is bounded in time', () => {
   it('a revoke left in flight by an abandoned run is joined by the next one, which then revokes once itself', async () => {
     const a = agent()
     const store = await seed(a, { id: 'did:key:zRevoking', deviceId: 'd2', state: 'revoking' })
-    let release: (() => void) | undefined
-    const gate = new Promise<void>((resolve) => (release = resolve))
+    const hold: { release?: () => void } = {}
+    const gate = new Promise<void>((resolve) => (hold.release = resolve))
     let firstListed = true
     let log: () => { method: string }[] = () => []
     const { session, calls } = fakeSession('did:peer:2.admin', {
@@ -1753,7 +1762,7 @@ describe('the reconcile is bounded in time', () => {
     expect(second).not.toBe(first)
     await settle(10)
     // The abandoned run's revoke wakes and ends abandoned; the next run's own revoke then goes through, once.
-    release?.()
+    hold.release?.()
     await settle(5000)
     await expect(second).resolves.toBeUndefined()
     expect(calls.filter((c) => c.method === 'revokeSubject')).toHaveLength(1)
@@ -1766,13 +1775,13 @@ describe('the reconcile is bounded in time', () => {
     const listed = { kind: 'listed', entry: { act: { stated: 'contexts', contexts: ['ctx-new'] } } } as never
     const reads = mockReadAgentEntries
     reads.mockImplementationOnce(async (_access, records) => new Map(records.map((r) => [r.id, listed])))
-    let release: (() => void) | undefined
+    const hold: { release?: () => void } = {}
     let first = true
     const { session } = fakeSession('did:peer:2.admin', {
       findAgentEntries: async () => {
         if (first) {
           first = false
-          await new Promise<void>((resolve) => (release = resolve))
+          await new Promise<void>((resolve) => (hold.release = resolve))
         }
         return { complete: true, matches: [] }
       },
@@ -1788,11 +1797,11 @@ describe('the reconcile is bounded in time', () => {
       const two = services.reconcile()
       await settle(10)
       await two
-      expect(services.entryContexts('did:key:zActive')).toEqual(['ctx-new'])
+      expect(services.entryContexts?.('did:key:zActive')).toEqual(['ctx-new'])
       // The first run wakes now and would reset the reads on its way out (the control: remove the abandoned check).
-      release?.()
+      hold.release?.()
       await settle(1000)
-      expect(services.entryContexts('did:key:zActive')).toEqual(['ctx-new'])
+      expect(services.entryContexts?.('did:key:zActive')).toEqual(['ctx-new'])
     }
   })
 })
