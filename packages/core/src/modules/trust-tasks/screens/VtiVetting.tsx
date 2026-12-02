@@ -65,7 +65,7 @@ import { ensurePersonaFor, stopVetting } from '../module/vtiJoin'
 import { isMissingKeyCopy, PersonaAgentUnreachable } from '../module/vtiPersonaInbox'
 import StopVettingSheet, { STOP_REFUSED_WORDS } from './StopVettingSheet'
 import { pendingVettingTicket } from '../module/vtiLinks'
-import { requestBiometricConfirmationWithUI } from '../../vrc/vrc-biometric'
+import { requestOwnerConfirmationWithUI } from '../../vrc/vrc-biometric'
 
 import { InWords, sayFailure, type Said } from './plainError'
 import SaidFailure from './SaidFailure'
@@ -1030,7 +1030,7 @@ const VtiVetting: React.FC<VtiVettingProps> = ({ config }) => {
     if (!agent) return false
     // Say what is being signed: the shared modal otherwise speaks of a
     // relationship credential, which none of these is.
-    const result = await requestBiometricConfirmationWithUI(agent, counterparty, 'vetting', {
+    const result = await requestOwnerConfirmationWithUI(agent, counterparty, 'vetting', {
       title: t(`Vetting.Confirm${act}Title`),
       description: t(`Vetting.Confirm${act}Body`),
     })

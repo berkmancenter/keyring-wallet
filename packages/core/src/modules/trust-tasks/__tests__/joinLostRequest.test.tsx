@@ -33,7 +33,7 @@ import VtiJoin from '../screens/VtiJoin'
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 jest.mock('../module/vtiTsp', () => ({ GenericRecordsTspPeerRevisionStore: class {} }))
 jest.mock('../../vrc/vrc-biometric', () => ({
-  requestBiometricConfirmationWithUI: jest.fn(async () => ({ success: true, reason: 'confirmed' })),
+  requestOwnerConfirmationWithUI: jest.fn(async () => ({ success: true, reason: 'confirmed' })),
 }))
 // What the community offers, as the manifest reader makes it: one way, reviewed by an administrator.
 const mockJoinAsks = jest.fn()
