@@ -23,6 +23,12 @@ export interface AgentPrerequisiteViewProps {
   kind: AgentPrerequisite
   /** Opens Settings' "My VTA", where a VTA is linked and a community is joined or brought back. Left out, no button. */
   onOpenMyVta?: () => void
+  /**
+   * With `noPersona`: opens joining a community, the button's first way on (IN-1213: "Open My VTA" alone was a dead
+   * end there). "Open My VTA" stays under it, for bringing back the communities the VTA already holds. Left out, the
+   * case keeps "Open My VTA" alone.
+   */
+  onJoinCommunity?: () => void
   /** With `personasUnread`: reads the personas again. Left out, no button. */
   onCheckAgain?: () => void
 }
@@ -71,7 +77,12 @@ const styles = StyleSheet.create({
  * read that failed, "Check again". Never a spinner and never blank: either would read as "wait", and waiting changes
  * nothing here.
  */
-const AgentPrerequisiteView: React.FC<AgentPrerequisiteViewProps> = ({ kind, onOpenMyVta, onCheckAgain }) => {
+const AgentPrerequisiteView: React.FC<AgentPrerequisiteViewProps> = ({
+  kind,
+  onOpenMyVta,
+  onJoinCommunity,
+  onCheckAgain,
+}) => {
   const { t } = useTranslation()
   const words = WORDS[kind]
   return (
@@ -91,15 +102,28 @@ const AgentPrerequisiteView: React.FC<AgentPrerequisiteViewProps> = ({ kind, onO
             accessibilityLabel={t('ConnectedAgents.CheckAgain')}
           />
         ) : null
-      ) : onOpenMyVta ? (
-        <Button
-          title={t('ConnectedAgents.OpenMyVta')}
-          buttonType={ButtonType.Primary}
-          onPress={onOpenMyVta}
-          testID={testIdWithKey('AgentOpenMyVta')}
-          accessibilityLabel={t('ConnectedAgents.OpenMyVta')}
-        />
-      ) : null}
+      ) : (
+        <>
+          {kind === 'noPersona' && onJoinCommunity ? (
+            <Button
+              title={t('ConnectedAgents.JoinCommunity')}
+              buttonType={ButtonType.Primary}
+              onPress={onJoinCommunity}
+              testID={testIdWithKey('AgentNoPersonaJoin')}
+              accessibilityLabel={t('ConnectedAgents.JoinCommunity')}
+            />
+          ) : null}
+          {onOpenMyVta ? (
+            <Button
+              title={t('ConnectedAgents.OpenMyVta')}
+              buttonType={kind === 'noPersona' && onJoinCommunity ? ButtonType.Tertiary : ButtonType.Primary}
+              onPress={onOpenMyVta}
+              testID={testIdWithKey('AgentOpenMyVta')}
+              accessibilityLabel={t('ConnectedAgents.OpenMyVta')}
+            />
+          ) : null}
+        </>
+      )}
     </View>
   )
 }
