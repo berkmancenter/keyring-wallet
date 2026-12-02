@@ -124,6 +124,8 @@ function setup() {
     events,
     record,
     sendEnvelope,
+    /** How many listeners the service holds on the control: chat and receipts. */
+    listening: () => chatListeners.size + receiptListeners.size,
     calls,
     timers,
     fromAgent,
@@ -499,6 +501,22 @@ describe('start: a failed start is tried again (review of #1366)', () => {
     await t.service.start()
     await t.fromAgent(reply('once'))
     expect((await t.stored()).filter((e) => e.role === 'received')).toHaveLength(1)
+  })
+
+  // Review of #1378: a reply stored once did not pin the once-guard (receive drops a repeated eventId), so the
+  // listeners themselves are counted.
+  it('a failed start and the start after it leave one set of listeners; a stop leaves none, and nothing is stored', async () => {
+    const t = setup()
+    await t.store.put(t.record)
+    jest.spyOn(t.store, 'list').mockRejectedValueOnce(new Error('the store cannot be read now'))
+    await t.service.start().catch(() => undefined)
+    expect(t.listening()).toBe(2)
+    await t.service.start()
+    expect(t.listening()).toBe(2)
+    t.service.stop()
+    expect(t.listening()).toBe(0)
+    await t.fromAgent(reply('after the stop'))
+    expect((await t.stored()).filter((e) => e.role === 'received')).toHaveLength(0)
   })
 
   it('after a stop, a start resends again, as a first start does', async () => {

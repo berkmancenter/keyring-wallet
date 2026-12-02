@@ -150,8 +150,12 @@ function holdBuild(agent: Agent, vtaDid: string, build: SharedBuild): () => void
   const chat = build.chat
   if (chat && !build.chatStarted) {
     build.chatStarted = true
-    void chat.start().catch(() => {
+    void chat.start().catch((error: unknown) => {
       build.chatStarted = false
+      // Said where a release build keeps it: the next agent screen's mount starts the chat again.
+      agent.config?.logger?.warn(
+        `[ConnectedAgents:Root] the agent chat did not start; the next agent screen tries again: ${(error as Error)?.message ?? String(error)}`
+      )
     })
   }
   if (chat && !build.bound) {
