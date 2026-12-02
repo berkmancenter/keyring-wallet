@@ -77,7 +77,9 @@ describe('ConnectAgentForm', () => {
       'PurposeTaskExecution',
       'ForFourHours',
       'ForFourHoursHelper',
-      'TerminalHelper',
+      // The terminal helper's place holds the pairing command's row while D63 is to come.
+      'PairCommandShareLine',
+      'PairCommandHowTo',
     ]) {
       expect([key, tree.queryAllByText(`ConnectedAgents.${key}`).length]).toEqual([key, 1])
     }

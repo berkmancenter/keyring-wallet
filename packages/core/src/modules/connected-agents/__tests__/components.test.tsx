@@ -344,7 +344,7 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AiAgentsScreen.tsx -> hcp/screens/HcpAgentListView',
       'screens/agents/AiAgentsScreen.tsx -> hcp/screens/HcpRevokeSheet',
       // The filled-in pairing command on the connect form and the scan view's paste step, a stopgap until D63
-      // (Alberto 12-02): the screens read it with usePairCommand. No new words but its label. TODO(D63): remove.
+      // (Alberto 12-02): the screens read it with usePairCommand for the row's Share. TODO(D63): remove.
       'screens/agents/AiAgentsScreen.tsx -> pairCommand',
       'screens/agents/AiAgentsScreen.tsx -> screens/AgentListView',
       'screens/agents/AiAgentsScreen.tsx -> screens/ConnectScanView',

@@ -24,7 +24,8 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   UnnamedAgent: 'backlog (step 7.16): an agent with no name in the delete body',
   NumberDigitFilled: 'accessibility: §6 says each digit is announced as it is typed, not in which words',
   // Approved by Alberto 12-02 as a stopgap; removed with pairCommand.ts when D63 lands, never quoted in §6.
-  PairCommandLabel: 'stopgap until D63 (Alberto 12-02): the label over the filled-in pairing command',
+  PairCommandShareLine: 'stopgap until D63 (Alberto 12-02, after 283.4): the line beside Share for the pairing command',
+  PairCommandHowTo: 'stopgap until D63 (Alberto 12-02): opens the getting-started page under the Share line',
   // Run 1 F5 (Alberto, approved 12-01); §6 quotes it in the plan and canvas change that follows.
   ChatWhereItAnswers: 'run 1 F5 (approved 12-01): the way forward under the chat strip, never "not running"',
   AddRoomRefused: 'backlog 3 ruling 2 (step 7.13): the VTA refused the room add; §6 and §3.10 give no words',
