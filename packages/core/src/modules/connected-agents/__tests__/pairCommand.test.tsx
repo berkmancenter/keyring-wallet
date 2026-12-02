@@ -36,7 +36,18 @@ describe('pairCommand', () => {
   })
 
   it('gives nothing for a value a shell would read differently, or that is not a DID', () => {
-    for (const bad of ['did:web:a b', 'did:web:a;rm', 'did:web:$(x)', "did:web:a'b", 'https://vta.example.com'])
+    for (const bad of [
+      'did:web:a b',
+      'did:web:a;rm',
+      'did:web:$(x)',
+      "did:web:a'b",
+      'https://vta.example.com',
+      // Text before "did:" (pins the start of the check) and a line break (pins its end).
+      '$(x)did:web:a',
+      'x;did:web:a',
+      'x;rm -rf ~;did:web:a',
+      'did:web:a\nrm',
+    ])
       expect([bad, pairCommand(bad, PHONE), pairCommand(VTA, bad)]).toEqual([bad, undefined, undefined])
   })
 })
