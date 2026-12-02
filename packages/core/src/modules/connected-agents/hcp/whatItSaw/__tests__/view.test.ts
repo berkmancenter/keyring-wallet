@@ -416,4 +416,44 @@ describe('hcpWhatItSawView', () => {
       })
     })
   })
+
+  describe('an agent whose grant is not known (no grant id on the record)', () => {
+    const UNKNOWN = { name: 'My notes agent', grantIds: [] as string[] }
+
+    it('shows neither rows, the summary line nor "hasn\'t read anything": the summary read does not contradict the list', async () => {
+      // The summary (not by grant) counts 3 reads; the audit log holds a read too. With no grant id, say nothing of either.
+      const audit = await auditOf([readEvent('2026-11-27T10:05:00.000Z', ['general_preferences'])])
+      const view = asView(hcpWhatItSawView(UNKNOWN, audit, await summaryOf(), NOW))
+      expect(view.unknown).toEqual({ key: 'WhatItSawUnknown' })
+      expect(view.rows).toEqual([])
+      expect(view.summaryLine).toBeUndefined()
+      expect(view.empty).toBeUndefined()
+      expect(view.error).toBeUndefined()
+      expect(hcpWhatItSawText(view.unknown as { key: 'WhatItSawUnknown' }, 'en')).toBe(
+        "We can't tell yet what it has read."
+      )
+    })
+
+    it('control: the same reads under a known grant show the rows and the summary line, and no unknown line', async () => {
+      const audit = await auditOf([readEvent('2026-11-27T10:05:00.000Z', ['general_preferences'])])
+      const view = asView(hcpWhatItSawView(AGENT, audit, await summaryOf(), NOW))
+      expect(view.unknown).toBeUndefined()
+      expect(view.rows).toHaveLength(1)
+      expect(view.summaryLine).toBeDefined()
+    })
+
+    it('still reports a failed read, beside the unknown line', async () => {
+      const view = asView(hcpWhatItSawView(UNKNOWN, await failingAudit('unreachable'), await summaryOf(), NOW))
+      expect(view.unknown).toBeDefined()
+      expect(view.error).toEqual({ key: 'WhatItSawUnreachable' })
+      expect(view.empty).toBeUndefined()
+      expect(asView(hcpWhatItSawView(UNKNOWN, await auditOf([]), await failingSummary('refused'), NOW)).error).toEqual({
+        key: 'WhatItSawRefused',
+      })
+    })
+
+    it('flags off still win', async () => {
+      expect(hcpWhatItSawView(UNKNOWN, await failingAudit('off'), await summaryOf(), NOW)).toEqual({ off: true })
+    })
+  })
 })

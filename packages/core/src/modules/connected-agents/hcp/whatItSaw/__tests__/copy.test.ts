@@ -31,6 +31,7 @@ const ADDED: WhatItSawCopyKey[] = [
   'WhatItSawReadOther',
   'WhatItSawMore',
   'WhatItSawNotTold',
+  'WhatItSawUnknown',
 ]
 /** The design's own words, beyond the brief: frame 52's shorter label for the action that opens the screen. */
 const DESIGN: [WhatItSawCopyKey, string][] = [['WhatItSawAction', 'What it saw']]

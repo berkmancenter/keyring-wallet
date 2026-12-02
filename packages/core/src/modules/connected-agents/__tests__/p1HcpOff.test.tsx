@@ -291,6 +291,7 @@ const HCP_TEST_IDS: string[] = [
   'HcpWhatItSawRow',
   'HcpWhatItSawRows',
   'HcpWhatItSawSummary',
+  'HcpWhatItSawUnknown',
 ]
 const HCP_PATTERN = /hcp/i
 

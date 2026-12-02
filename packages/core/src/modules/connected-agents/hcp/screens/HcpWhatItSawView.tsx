@@ -91,6 +91,8 @@ export interface HcpWhatItSawViewProps {
  *   <category> to <purpose>, <time>" (or "…for another purpose"), "Connected", "Revoked" or "Told it was revoked", with
  *   its time.
  * - `empty`: "It hasn't read anything yet." in the rows' card, under any grant rows.
+ * - `unknown`: "We can't tell yet what it has read." alone: the grant is not known, so there are no rows, no summary and
+ *   no "hasn't read anything".
  * - `more`: "Showing the earliest 500." under the rows.
  * - `error`: the unreachable line, with "Try again" when `onRetry` is given, or the refusal, with no retry. Whatever
  *   was read is still drawn.
@@ -144,6 +146,11 @@ const HcpWhatItSawView: React.FC<HcpWhatItSawViewProps> = ({ view, formatTime, o
               </TouchableOpacity>
             ) : null}
           </View>
+        ) : null}
+        {view.unknown ? (
+          <ThemedText style={styles.quiet} testID={testIdWithKey('HcpWhatItSawUnknown')}>
+            {words(view.unknown)}
+          </ThemedText>
         ) : null}
         {view.summaryLine ? (
           <View style={styles.card} testID={testIdWithKey('HcpWhatItSawSummary')}>
