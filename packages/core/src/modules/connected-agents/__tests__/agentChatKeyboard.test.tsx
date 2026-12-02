@@ -13,8 +13,10 @@ import AgentChatView, { type AgentChatViewProps } from '../screens/AgentChatView
 
 const MEASURED = 59
 
+// The hook's answer, one object, so the test can tell its own `onLayout` from any other.
+const mockKeyboard = { ref: { current: null }, onLayout: jest.fn(), offset: MEASURED }
 jest.mock('../../trust-tasks/screens/keyboardOffset', () => ({
-  useMeasuredKeyboardOffset: () => ({ ref: { current: null }, onLayout: jest.fn(), offset: MEASURED }),
+  useMeasuredKeyboardOffset: () => mockKeyboard,
 }))
 
 const id = testIdWithKey
@@ -49,6 +51,8 @@ describe('the agent chat and the keyboard (F4)', () => {
     expect(avoiding).toBeTruthy()
     expect(avoiding!.props.behavior).toBe('padding')
     expect(avoiding!.props.keyboardVerticalOffset).toBe(MEASURED)
+    // It is measured where it is laid out: the hook's own onLayout, so the offset follows the view (review of #1372).
+    expect(avoiding!.props.onLayout).toBe(mockKeyboard.onLayout)
     // The messages move with it, so the newest stays above the box.
     expect(within(avoiding!).getByTestId(id('AgentChatBubble'))).toBeTruthy()
     expect(within(avoiding!).getByTestId(id('AgentChatSend'))).toBeTruthy()
