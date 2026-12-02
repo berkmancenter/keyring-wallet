@@ -269,8 +269,10 @@ export function useMemoryNamesFailed(): { failed: boolean; retry: () => Promise<
 
 /** The agents list's log lines (`services.log`): what went wrong, with no ids and no DIDs. */
 export const LIST_LOG_PREFIX = '[ConnectedAgents:List]'
-/** An error's message alone, for a log line. */
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+/**
+ * An error's name alone, for a log line: never its message, which can carry a URL or a body (as #1435's lines do).
+ */
+const nameOf = (error: unknown): string => (error instanceof Error ? error.name : typeof error)
 
 /** Nothing read yet: until a read succeeds, the list is unread, never an empty one. */
 const NOT_READ: { agents: AgentView[]; read: boolean } = { agents: [], read: false }
@@ -345,7 +347,7 @@ export function useAgentConnections(): {
       return { agents: await views(), read: true }
     } catch (error) {
       // Not read: keep what is shown; the throw is not passed on as an unhandled rejection, but it is said.
-      services.log?.(`${LIST_LOG_PREFIX} the agents could not be read after the reconcile: ${messageOf(error)}`)
+      services.log?.(`${LIST_LOG_PREFIX} the agents could not be read after the reconcile: ${nameOf(error)}`)
       return KEEP_LOADED
     }
   }, [services, views])
@@ -357,7 +359,7 @@ export function useAgentConnections(): {
       // a Remove of the last one this clears the row the stored read had shown (run on 283.4: it stayed).
       return agents.length > 0 ? { agents, read: true } : NOT_READ
     } catch (error) {
-      services.log?.(`${LIST_LOG_PREFIX} the agents stored on the phone could not be read: ${messageOf(error)}`)
+      services.log?.(`${LIST_LOG_PREFIX} the agents stored on the phone could not be read: ${nameOf(error)}`)
       return KEEP_LOADED
     }
   }, [services, viewsNamed])
