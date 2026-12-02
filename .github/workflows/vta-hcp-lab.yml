@@ -78,6 +78,9 @@ jobs:
         run: |
           # A debug build, as the lab's own recipe uses (ref-25 lab/vta.sh: target/debug/vta). The release profile spent
           # over 50 minutes on the vta-service crate alone and hit the job's timeout (run 46830592792).
+          # OpenSSL linked statically from Homebrew's openssl@3: a dynamic link names the runner's Homebrew path
+          # (run 46845661882 linked /opt/homebrew/opt/openssl@4/lib/libssl.4.dylib), which a lab Mac may not have.
+          export OPENSSL_DIR="$(brew --prefix openssl@3)" OPENSSL_STATIC=1
           cargo build --locked -p vta-service --features "$FEATURES"
           mkdir -p ../out && cp target/debug/vta ../out/vta
 
@@ -85,6 +88,9 @@ jobs:
         shell: bash
         run: |
           file out/vta
+          # Only system libraries: anything under /opt/homebrew or /usr/local would not load on another Mac.
+          otool -L out/vta
+          if otool -L out/vta | tail -n +2 | grep -E '/opt/homebrew|/usr/local'; then echo "::error::the binary links a Homebrew library"; exit 1; fi
           ./out/vta --version | tee out/version.txt
           ./out/vta --help > out/help.txt
           head -20 out/help.txt
