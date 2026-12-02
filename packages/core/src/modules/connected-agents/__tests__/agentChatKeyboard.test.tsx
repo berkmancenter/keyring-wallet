@@ -1,10 +1,12 @@
 /**
  * The agent chat's composer stays above the keyboard (run 1 on 283, F4; F3 since). The chat is the contact chat's view
- * (GiftedChat), so it is lifted as the contact chat's is: by GiftedChat's own avoider, offset by the stack header's
- * height (`screens/Chat.tsx`), and never with a second avoider around it, which Chat.tsx records breaking the composer.
+ * (GiftedChat), lifted by GiftedChat's own avoider and never with a second avoider around it, which Chat.tsx records
+ * breaking the composer. The avoider's offset is where GiftedChat starts on screen, measured (283.4 on an iPhone: the
+ * header's height left out the tabs' safe area above it, and the keyboard covered the message box). The measurement
+ * itself is tested with its hook (trust-tasks keyboardOffset.test.ts); here, that it measures the view GiftedChat is in.
  */
 import { HeaderHeightContext } from '@react-navigation/elements'
-import { fireEvent, render } from '@testing-library/react-native'
+import { fireEvent, render, type RenderOptions } from '@testing-library/react-native'
 import React from 'react'
 import { GiftedChat } from 'react-native-gifted-chat'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
@@ -15,6 +17,19 @@ import { testIdWithKey } from '../../../utils/testable'
 import AgentChatView, { type AgentChatViewProps } from '../screens/AgentChatView'
 
 const HEADER = 91
+// Where GiftedChat's view starts on screen: below the safe area, the header and anything else above it.
+const ON_SCREEN = 153
+
+// The native views: the one GiftedChat is drawn in says it is at ON_SCREEN, every other view at 0. A measurement of the
+// wrong view gives 0.
+const createNodeMock: RenderOptions['createNodeMock'] = (element) => {
+  const y = (element.props as { children?: { type?: unknown } }).children?.type === GiftedChat ? ON_SCREEN : 0
+  return {
+    measureInWindow: (cb: (x: number, y: number) => void) => cb(0, y),
+    measure: (cb: (x: number, y: number, w: number, h: number, pageX: number, pageY: number) => void) =>
+      cb(0, 0, 400, 600, 0, y),
+  }
+}
 
 let mockService: object | undefined
 jest.mock('../chat/useAgentChat', () => ({
@@ -36,40 +51,44 @@ const show = (over: Partial<AgentChatViewProps> = {}) =>
         keyboardOffset={HEADER}
         {...over}
       />
-    </BasicAppContext>
+    </BasicAppContext>,
+    { createNodeMock }
   )
 
+// GiftedChat's avoider (keyboard-controller's; the jest mock draws it as a plain View, given a `behavior`).
+const avoider = (tree: ReturnType<typeof show>) =>
+  tree.UNSAFE_queryAllByType(KeyboardAvoidingView).filter((v) => v.props.behavior !== undefined)
+const laidOut = (tree: ReturnType<typeof show>) =>
+  fireEvent(avoider(tree)[0], 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 600 } } })
+const offset = (tree: ReturnType<typeof show>) =>
+  tree.UNSAFE_getByType(GiftedChat).props.keyboardAvoidingViewProps.keyboardVerticalOffset
+
 describe('the agent chat and the keyboard (F4, F3)', () => {
-  it("GiftedChat's own avoider lifts the composer, by the offset the screen gives (the header's height)", () => {
-    const gifted = show().UNSAFE_getByType(GiftedChat)
-    expect(gifted.props.keyboardAvoidingViewProps).toEqual({ keyboardVerticalOffset: HEADER })
+  it("once laid out, GiftedChat's own avoider is offset by where GiftedChat starts on screen, measured", () => {
+    const tree = show()
+    laidOut(tree)
+    expect(offset(tree)).toBe(ON_SCREEN)
+  })
+
+  it("until it is laid out, by the header's height the screen gives", () => {
+    expect(offset(show())).toBe(HEADER)
   })
 
   it("CONTROL: exactly one avoider, GiftedChat's own, and no second one around it (as #1372's was)", () => {
-    // GiftedChat's avoider is keyboard-controller's too. The jest mock draws it as a plain View: an avoider is a view
-    // given a `behavior`.
-    const avoiders = show()
-      .UNSAFE_queryAllByType(KeyboardAvoidingView)
-      .filter((v) => v.props.behavior !== undefined)
-    expect(avoiders).toHaveLength(1)
-    expect(avoiders[0].props.keyboardVerticalOffset).toBe(HEADER)
+    const tree = show()
+    laidOut(tree)
+    expect(avoider(tree)).toHaveLength(1)
+    expect(avoider(tree)[0].props.keyboardVerticalOffset).toBe(ON_SCREEN)
   })
 
-  // Review of #1384: the strip sits above the avoider, so the avoider starts lower by the strip's height.
-  it('with the strip shown (not connected), the offset is the header and the strip, as measured', () => {
+  it('with the strip shown (not connected), the measured place already counts it: nothing is added', () => {
     const tree = show({ state: 'notConnected', heardFromAgent: false })
+    expect(tree.getByTestId(testIdWithKey('AgentChatState'))).toBeTruthy()
     fireEvent(tree.getByTestId(testIdWithKey('AgentChatState')), 'layout', {
       nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 40 } },
     })
-    expect(tree.UNSAFE_getByType(GiftedChat).props.keyboardAvoidingViewProps).toEqual({
-      keyboardVerticalOffset: HEADER + 40,
-    })
-  })
-
-  it('CONTROL: with no strip (connected), the header alone', () => {
-    expect(show({ state: 'connected' }).UNSAFE_getByType(GiftedChat).props.keyboardAvoidingViewProps).toEqual({
-      keyboardVerticalOffset: HEADER,
-    })
+    laidOut(tree)
+    expect(offset(tree)).toBe(ON_SCREEN)
   })
 
   it("the screen passes the stack header's height, as the contact chat does", () => {
