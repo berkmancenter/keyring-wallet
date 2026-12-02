@@ -7,9 +7,11 @@ import type { Agent } from '@credo-ts/core'
 import { act, render } from '@testing-library/react-native'
 import React from 'react'
 import { Text } from 'react-native'
+import TestRenderer from 'react-test-renderer'
 
 import { memoryGenericRecords } from '../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
 import { setAgentConnectEnabled } from '../agentConnectFlag'
+import { setAgentRoomsEnabled } from '../agentRoomsFlag'
 import { AgentChatCarrier } from '../chat/carrier'
 import { AgentControl } from '../chat/control'
 import { createAgentChat } from '../chat/mountChat'
@@ -60,6 +62,8 @@ jest.mock('../../trust-tasks/module/VtiIdentityStore', () => ({
 }))
 
 const mockReconciled: number[] = []
+const mockLocales: string[] = []
+const mockUnbound: number[] = []
 jest.mock('../services', () => {
   const actual = jest.requireActual('../services')
   return {
@@ -70,6 +74,16 @@ jest.mock('../services', () => {
         ...services,
         reconcile: async () => {
           mockReconciled.push(1)
+        },
+        setSettingsLocale: async (locale: string) => {
+          mockLocales.push(locale)
+        },
+        bindControl: (control: Parameters<NonNullable<typeof services.bindControl>>[0]) => {
+          const unbind = services.bindControl?.(control)
+          return () => {
+            mockUnbound.push(1)
+            unbind?.()
+          }
         },
       }
     }),
@@ -145,6 +159,8 @@ const root = (probeHcp = false) =>
 beforeEach(() => {
   seen = {}
   mockReconciled.length = 0
+  mockLocales.length = 0
+  mockUnbound.length = 0
   built.mockClear()
   builtHcp.mockClear()
   builtChat.mockClear()
@@ -156,6 +172,7 @@ beforeEach(() => {
 afterEach(() => {
   setHcpEnabled(false)
   setAgentConnectEnabled(false)
+  setAgentRoomsEnabled(false)
   jest.restoreAllMocks()
 })
 
@@ -268,7 +285,8 @@ describe('the agent chat (fb-C5)', () => {
     const first = root()
     await act(async () => undefined)
     expect(start).toHaveBeenCalledTimes(1)
-    first.unmount()
+    // The teardown waits a microtask (a root mounting in the same commit keeps the build), then stops in this order.
+    await act(async () => first.unmount())
     expect(order).toEqual(['chat.stop', 'control.stop'])
 
     root()
@@ -339,5 +357,210 @@ describe("ConnectedAgentsRoot's noVta (the 7.11 walk, companion 2026-11-28-al-2,
   it('with agent connect off, draws neither', () => {
     mockVta.link = { kind: 'notLinked' }
     expect(rooted(<Text>link your VTA first</Text>).toJSON()).toBeNull()
+  })
+})
+
+describe('one build shared by every root mounted (run 1 on 283, M2)', () => {
+  // Each agent screen carries its own root, and a pushed screen keeps the one under it mounted: two roots at once.
+  let seenA: { services?: ConnectedAgentsServices; chat?: AgentChatService } = {}
+  let seenB: { services?: ConnectedAgentsServices; chat?: AgentChatService } = {}
+  const ChildA: React.FC = () => {
+    seenA = { services: useConnectedAgentsServices(), chat: useAgentChatService() }
+    return <Text>screen A</Text>
+  }
+  const ChildB: React.FC = () => {
+    seenB = { services: useConnectedAgentsServices(), chat: useAgentChatService() }
+    return <Text>screen B</Text>
+  }
+  const Two: React.FC<{ showB?: boolean; showA?: boolean }> = ({ showA = true, showB = true }) => (
+    <>
+      {showA ? (
+        <ConnectedAgentsRoot>
+          <ChildA />
+        </ConnectedAgentsRoot>
+      ) : null}
+      {showB ? (
+        <ConnectedAgentsRoot>
+          <ChildB />
+        </ConnectedAgentsRoot>
+      ) : null}
+    </>
+  )
+  const chatProto = () => jest.requireActual('../chat/useAgentChat').AgentChatService.prototype
+
+  it('two roots mounted at once: one services, one chat, one control, one start; each mount asks for a reconcile', async () => {
+    setAgentConnectEnabled(true)
+    const start = jest.spyOn(chatProto(), 'start')
+    render(<Two />)
+    await act(async () => undefined)
+    expect(built).toHaveBeenCalledTimes(1)
+    expect(builtChat).toHaveBeenCalledTimes(1)
+    expect(carrierMade).toHaveBeenCalledTimes(1)
+    expect(controlMade).toHaveBeenCalledTimes(1)
+    expect(start).toHaveBeenCalledTimes(1)
+    // One ask per screen opened, as before; the services join one asked while another runs (their own rule).
+    expect(mockReconciled).toEqual([1, 1])
+    expect(seenA.services).toBe(built.mock.results[0].value)
+    expect(seenB.services).toBe(seenA.services)
+    expect(seenB.chat).toBe(seenA.chat)
+  })
+
+  it('the settings go once per language for the build, not once per root', async () => {
+    setAgentConnectEnabled(true)
+    setAgentRoomsEnabled(true)
+    render(<Two />)
+    await act(async () => undefined)
+    expect(mockLocales).toHaveLength(1)
+  })
+
+  it('CONTROL: one root alone builds and starts exactly as before: one of each', async () => {
+    setAgentConnectEnabled(true)
+    setAgentRoomsEnabled(true)
+    const start = jest.spyOn(chatProto(), 'start')
+    render(<Two showB={false} />)
+    await act(async () => undefined)
+    expect(built).toHaveBeenCalledTimes(1)
+    expect(builtChat).toHaveBeenCalledTimes(1)
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(mockReconciled).toEqual([1])
+    expect(mockLocales).toHaveLength(1)
+  })
+
+  it('a root leaving while another holds the build stops nothing; the last one leaving stops the chat once', async () => {
+    setAgentConnectEnabled(true)
+    const stop = jest.spyOn(chatProto(), 'stop')
+    const view = render(<Two />)
+    await act(async () => undefined)
+    view.rerender(<Two showB={false} />)
+    await act(async () => undefined)
+    expect(stop).not.toHaveBeenCalled()
+    expect(seenA.chat).toBe(builtChat.mock.results[0].value.chat)
+    view.rerender(<Two showA={false} showB={false} />)
+    await act(async () => undefined)
+    expect(stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('a root mounting in the same commit as the last one leaves keeps the build: nothing stopped, nothing rebuilt', async () => {
+    setAgentConnectEnabled(true)
+    const stop = jest.spyOn(chatProto(), 'stop')
+    const view = render(<Two showB={false} />)
+    await act(async () => undefined)
+    view.rerender(<Two showA={false} />)
+    await act(async () => undefined)
+    expect(stop).not.toHaveBeenCalled()
+    expect(built).toHaveBeenCalledTimes(1)
+    expect(builtChat).toHaveBeenCalledTimes(1)
+    expect(seenB.chat).toBe(builtChat.mock.results[0].value.chat)
+  })
+
+  it('after every root has left, the next one builds a fresh one (as before), started once', async () => {
+    setAgentConnectEnabled(true)
+    const view = render(<Two />)
+    await act(async () => undefined)
+    await act(async () => view.unmount())
+    render(<Two />)
+    await act(async () => undefined)
+    expect(built).toHaveBeenCalledTimes(2)
+    expect(builtChat).toHaveBeenCalledTimes(2)
+    expect(mockReconciled).toEqual([1, 1, 1, 1])
+  })
+
+  it('a chat start that failed is tried again when the next root mounts', async () => {
+    setAgentConnectEnabled(true)
+    const real = jest.requireActual('../chat/mountChat').createAgentChat as typeof createAgentChat
+    const starts: string[] = []
+    builtChat.mockImplementationOnce((deps) => {
+      const made = real(deps)
+      return {
+        ...made,
+        start: async () => {
+          starts.push(starts.length === 0 ? 'failed' : 'started')
+          if (starts.length === 1) throw new Error('the mediator did not answer')
+        },
+      }
+    })
+    const view = render(<Two showB={false} />)
+    await act(async () => undefined)
+    expect(starts).toEqual(['failed'])
+    view.rerender(<Two />)
+    await act(async () => undefined)
+    expect(starts).toEqual(['failed', 'started'])
+    // CONTROL: once started, a further root's mount does not start it again.
+    view.rerender(<Two showB={false} />)
+    view.rerender(<Two />)
+    await act(async () => undefined)
+    expect(starts).toEqual(['failed', 'started'])
+  })
+
+  it('a root rendered against a build torn down before it mounted renders again, on a fresh build', async () => {
+    setAgentConnectEnabled(true)
+    // Outside act, on purpose, on concurrent roots: React then commits a root in one task and runs its effects in a
+    // later one, so a root can render against a build and mount after it is gone, which inside act cannot happen.
+    // A's unmount commits in one task; B's render task first runs A's cleanup (the release, whose teardown waits a
+    // microtask), then renders B against the build still listed; the teardown runs before B's mount effect.
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    const wasAct = env.IS_REACT_ACT_ENVIRONMENT
+    env.IS_REACT_ACT_ENVIRONMENT = false
+    const tasks = async (n: number) => {
+      for (let i = 0; i < n; i++) await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    seenB = {}
+    let a: TestRenderer.ReactTestRenderer | undefined = TestRenderer.create(
+      <ConnectedAgentsRoot>
+        <ChildA />
+      </ConnectedAgentsRoot>
+    )
+    let b: TestRenderer.ReactTestRenderer | undefined
+    try {
+      await tasks(5)
+      expect(built).toHaveBeenCalledTimes(1)
+      expect(mockReconciled).toEqual([1])
+      a.unmount()
+      a = undefined
+      b = TestRenderer.create(
+        <ConnectedAgentsRoot>
+          <ChildB />
+        </ConnectedAgentsRoot>
+      )
+      await tasks(10)
+      // B rendered first against the old build, then found it gone and rendered again on a fresh one, which it holds.
+      expect(built).toHaveBeenCalledTimes(2)
+      expect(seenB.services).toBe(built.mock.results[1].value)
+      expect(seenB.chat).toBe(builtChat.mock.results[1].value.chat)
+      expect(mockReconciled).toEqual([1, 1])
+    } finally {
+      a?.unmount()
+      b?.unmount()
+      await tasks(3)
+      env.IS_REACT_ACT_ENVIRONMENT = wasAct
+    }
+  })
+
+  it("the last root leaving unbinds P1's control, once", async () => {
+    setAgentConnectEnabled(true)
+    const view = render(<Two />)
+    await act(async () => undefined)
+    view.rerender(<Two showB={false} />)
+    await act(async () => undefined)
+    expect(mockUnbound).toEqual([])
+    await act(async () => view.unmount())
+    expect(mockUnbound).toEqual([1])
+  })
+
+  it('another VTA is another build: the link moving to it builds anew and lets the old one go', async () => {
+    setAgentConnectEnabled(true)
+    const stop = jest.spyOn(chatProto(), 'stop')
+    render(<Two />)
+    await act(async () => undefined)
+    expect(built.mock.calls[0][1]).toBe(VTA)
+    const OTHER = 'did:webvh:QmOther:vta.example.org'
+    await act(async () => mockVta.setLink({ kind: 'linked', vtaDid: OTHER }))
+    await act(async () => undefined)
+    expect(built).toHaveBeenCalledTimes(2)
+    expect(built.mock.calls[1][1]).toBe(OTHER)
+    expect(seenA.services).toBe(built.mock.results[1].value)
+    expect(seenB.services).toBe(seenA.services)
+    // The first VTA's build had no root left: its chat stopped.
+    expect(stop).toHaveBeenCalledTimes(1)
   })
 })
