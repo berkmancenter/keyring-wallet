@@ -54,6 +54,10 @@ const openAgentScreen = (navigation: unknown, screen: Screens, params?: object) 
     params: { screen, params, initial: false },
   })
 
+/** "Connect an agent for <persona>" (283.7): Connect an agent, acting as this room's persona. */
+export const openConnectAgentFor = (navigation: unknown, personaDid: string | undefined) =>
+  openAgentScreen(navigation, Screens.ConnectAgent, personaDid ? { actingAs: personaDid } : undefined)
+
 const styles = StyleSheet.create({
   // The sheets sit at the bottom over a scrim, white as the canvas draws them (frames 34 to 36).
   scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 0, 0, 0.4)' },
@@ -242,6 +246,7 @@ export const RoomInfoAgents: React.FC<{ roomId: string }> = ({ roomId }) => {
           {...section}
           onOpenAgent={(agentId) => setOpen(room.inRoom.find((a) => a.agentId === agentId))}
           onAdd={() => setAdding(true)}
+          onConnectAgent={() => openConnectAgentFor(navigation, room.personaDid)}
         />
       ) : null}
       <AddAgentFlowFor roomId={roomId} room={room} start={adding} onEnd={() => setAdding(false)} />

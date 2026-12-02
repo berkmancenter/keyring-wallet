@@ -19,6 +19,7 @@ import { testIdWithKey } from '../../../utils/testable'
 import { AGENT_COLORS, AGENT_ICON } from '../../connected-agents/components/agentStyle'
 
 import type { RoomAgentsSetting, RoomAgentsTier } from './AgentRoomSection'
+import AgentsElsewhereLine, { type AgentsElsewhere } from './AgentsElsewhereLine'
 
 /** What the sheet draws: what RoomComposer's `moreSheet` carries, from `useRoomAgents`' result. */
 export interface ComposerMoreSheetData {
@@ -26,6 +27,10 @@ export interface ComposerMoreSheetData {
   showAddAgent: boolean
   setting: RoomAgentsSetting
   tier: RoomAgentsTier
+  /** No agent of this room's persona, but agents of others (283.7): why none can be added, and the way on. */
+  elsewhere?: AgentsElsewhere
+  /** "Connect an agent for <persona>", under the `elsewhere` line. */
+  onConnectAgent?: () => void
 }
 
 export interface ComposerMoreSheetProps extends ComposerMoreSheetData {
@@ -78,6 +83,8 @@ const ComposerMoreSheet: React.FC<ComposerMoreSheetProps> = ({
   onAddFile,
   onAddAgent,
   onClose,
+  elsewhere,
+  onConnectAgent,
 }) => {
   const { t } = useTranslation()
   const why = addAgentOffReason(tier, setting)
@@ -127,6 +134,11 @@ const ComposerMoreSheet: React.FC<ComposerMoreSheetProps> = ({
             ) : null}
           </View>
         </Pressable>
+      ) : null}
+      {elsewhere && !showAddAgent ? (
+        <View style={styles.rule}>
+          <AgentsElsewhereLine elsewhere={elsewhere} onConnect={onConnectAgent} />
+        </View>
       ) : null}
     </View>
   )

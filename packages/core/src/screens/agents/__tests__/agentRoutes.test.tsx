@@ -1578,6 +1578,68 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     expect(view.queryByTestId(id('AgentNoPersona'))).toBeNull()
   })
 
+  // 283.7: "Acting as" was never asked (the screen gave the form no personas) and the pairing always took the first
+  // persona, so a second persona could not be given an agent. A room's "Connect an agent for <persona>" opens this
+  // screen for that persona.
+  describe('which persona the agent acts for', () => {
+    const BROOK = { did: 'did:web:brook', name: 'Brook' }
+    const COLLEGE = { did: 'did:web:college', name: 'Brook at College' }
+    const open = (personas: { did: string; name: string }[], params?: object) => {
+      const pairing = pairingIn({ phase: 'idle' })
+      mockHooks.usePersonaList = jest.fn(() => ({ personas, loading: false, failed: false, refresh: jest.fn() }))
+      const view = show(<ConnectAgentScreen {...screenProps(navigation(), params)} />)
+      fireEvent.changeText(view.getByTestId(id('ConnectAgentName')), 'Notes helper')
+      const started = () => (pairing.start as jest.Mock).mock.calls.map(([c]) => c.ownerPersonaDid)
+      const press = () => fireEvent.press(view.getByTestId(id('ConnectAgentContinue')))
+      return { view, started, press }
+    }
+
+    it('two personas: "Acting as" is asked, and the one picked is the one the pairing acts for', () => {
+      const { view, started, press } = open([BROOK, COLLEGE])
+      expect(view.getByTestId(id('ActingAsRow'))).toBeTruthy()
+      press()
+      // Nothing chosen yet: Continue waits.
+      expect(started()).toEqual([])
+      fireEvent.press(view.getByLabelText('Brook at College'))
+      press()
+      expect(started()).toEqual([COLLEGE.did])
+    })
+
+    it('CONTROL: one persona: no row, and the pairing acts for it', () => {
+      const { view, started, press } = open([BROOK])
+      expect(view.queryByTestId(id('ActingAsRow'))).toBeNull()
+      press()
+      expect(started()).toEqual([BROOK.did])
+    })
+
+    it('opened for a persona: it starts chosen, and Continue acts for it at once', () => {
+      const { started, press } = open([BROOK, COLLEGE], { actingAs: COLLEGE.did })
+      press()
+      expect(started()).toEqual([COLLEGE.did])
+    })
+
+    it('opened for a persona, then another picked: the pick wins', () => {
+      const { view, started, press } = open([BROOK, COLLEGE], { actingAs: COLLEGE.did })
+      // Chosen, so the list is closed: the row opens it.
+      fireEvent.press(view.getByTestId(id('ActingAsRow')))
+      fireEvent.press(view.getByLabelText('Brook'))
+      press()
+      expect(started()).toEqual([BROOK.did])
+    })
+
+    it("CONTROL: opened for a persona that is not the phone's: never used; with one persona, that one", () => {
+      const { started, press } = open([BROOK], { actingAs: 'did:web:stranger' })
+      press()
+      expect(started()).toEqual([BROOK.did])
+    })
+
+    it("CONTROL: opened for a persona that is not the phone's, with two: nothing chosen, so Continue waits", () => {
+      const { started, press } = open([BROOK, COLLEGE], { actingAs: 'did:web:stranger' })
+      press()
+      expect(started()).toEqual([])
+    })
+  })
+
   it('confirmed draws Connected, and See details opens the new agent', () => {
     pairingIn({
       phase: 'confirmed',
