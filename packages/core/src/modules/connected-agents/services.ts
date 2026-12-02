@@ -260,18 +260,18 @@ export const PAIRING_LOG_PREFIX = '[ConnectedAgents:Pairing]'
 export const RECONCILE_LOG_PREFIX = '[ConnectedAgents:Reconcile]'
 
 /**
- * How long one reconcile step may run before the reconcile stops waiting for it (90 s). A VTA call can wait up to 30 s
- * for its answer and a step makes a few, so this is past any step that is working and short of a call that never
- * answers. A step that runs out of time ends like one that threw: nothing is revoked, removed or marked, and it is run
- * again at the next reconcile.
+ * How long one reconcile step may run before the reconcile stops waiting for it (45 s). A VTA call can wait up to 30 s
+ * for its answer, so this is past a single call that is working and short of one that never answers; a step of
+ * several calls that is working but slower than this is retried at the next reconcile. A step that runs out of time
+ * ends like one that threw: nothing is revoked, removed or marked, and it is run again at the next reconcile.
  */
-export const RECONCILE_STEP_TIMEOUT_MS = 90_000
+export const RECONCILE_STEP_TIMEOUT_MS = 45_000
 
 /**
- * How long the whole reconcile may run (3 min). Past it the run is abandoned whatever step it is in, so `reconciling`
+ * How long the whole reconcile may run (90 s). Past it the run is abandoned whatever step it is in, so `reconciling`
  * clears and the next refresh starts a fresh run instead of joining one that will not finish.
  */
-export const RECONCILE_RUN_TIMEOUT_MS = 180_000
+export const RECONCILE_RUN_TIMEOUT_MS = 90_000
 
 /** The reconcile's time limits; the defaults above, given in tests. */
 export interface ReconcileLimits {
@@ -657,7 +657,7 @@ export function connectedAgentsServices(
         return await connections.list()
       } catch (error) {
         // Said where a release build keeps it: a list that came up blank left no line in the device log. The class and
-        // message only; the record, the store's contents and anything it carried stay out.
+        // code only; the record, the store's contents and anything it carried stay out.
         releaseWarn(`${RECONCILE_LOG_PREFIX} listConnections failed: ${errorLine(error)}`)
         throw error
       }

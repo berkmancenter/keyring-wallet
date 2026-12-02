@@ -33,6 +33,7 @@ import {
 import { AgentConnectionStore } from '../store'
 import { agentRecord, FIXTURE_NOW } from '../testing/fixtures'
 import { reissueDueGrants } from '../vdcReissue'
+import type { VdcSignPort } from '../vdc'
 
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
 
@@ -1767,6 +1768,64 @@ describe('the reconcile is bounded in time', () => {
     await expect(second).resolves.toBeUndefined()
     expect(calls.filter((c) => c.method === 'revokeSubject')).toHaveLength(1)
     expect((await store.list())[0].state).toBe('revoked')
+  })
+
+  it('a Revoke asked while the only revoke in flight is an abandoned one that never answers starts its own, once', async () => {
+    const a = agent()
+    const store = await seed(a, { id: 'did:key:zRevoking', deviceId: 'd2', state: 'revoking' })
+    let hung = false
+    let log: () => { method: string }[] = () => []
+    const { session, calls } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: async () => {
+        // The first listing never answers; every later one does.
+        if (!hung) {
+          hung = true
+          return never()
+        }
+        if (log().some((c) => c.method === 'revokeSubject')) return { complete: true, matches: [] }
+        return { complete: true, matches: [{ deviceId: 'd2', entry: { subject: 'did:key:zRevoking' } }] }
+      },
+    })
+    log = () => calls
+    const services = connectedAgentsServices(a, VTA, session, async () => [], Date.now, undefined, undefined, {
+      stepMs: 1000,
+      runMs: 600_000,
+    })
+    const run = services.reconcile()
+    await settle(30_000)
+    await run
+    let outcome: unknown
+    void revokeAgentConnection(services.revokeDeps, 'did:key:zRevoking').then((o) => (outcome = o))
+    await settle(1000)
+    expect(outcome).toEqual({ kind: 'revoked' })
+    expect(calls.filter((c) => c.method === 'revokeSubject')).toHaveLength(1)
+    expect((await store.list())[0].state).toBe('revoked')
+  })
+
+  it('an answer to a call made before the step was abandoned is not handed to a step that makes no further call', async () => {
+    const a = agent()
+    await seed(a, { id: 'did:key:zActive', state: 'active' })
+    const hold: { answer?: (v: unknown) => void } = {}
+    const consumed = jest.fn()
+    ;(reissueDueGrants as jest.Mock).mockImplementationOnce(async (ports: { vdcSign: VdcSignPort }) => {
+      // The step's one port call; what it answers is consumed at once, with no port call after it.
+      consumed(await ports.vdcSign.task('probe/late', {}))
+      return { reissued: [] }
+    })
+    const { session } = fakeSession('did:peer:2.admin', {
+      task: (type: unknown) => (type === 'probe/late' ? new Promise((resolve) => (hold.answer = resolve)) : {}),
+    })
+    const services = connectedAgentsServices(a, VTA, session, async () => [], Date.now, undefined, undefined, {
+      stepMs: 1000,
+      runMs: 600_000,
+    })
+    const run = services.reconcile()
+    await settle(30_000)
+    await run
+    expect(hold.answer).toBeDefined()
+    hold.answer?.({ secret: 'late' })
+    await settle(1000)
+    expect(consumed).not.toHaveBeenCalled()
   })
 
   it('an abandoned run that wakes later does not clobber the entry reads a newer run made', async () => {

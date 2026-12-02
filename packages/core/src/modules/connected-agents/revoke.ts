@@ -196,7 +196,8 @@ export function revokeAgentConnection<C extends RevokableConnection>(
   // `unreachable` (the guard shuts its calls) or `ReconcileAbandoned`, and nothing it was doing is done. A caller that
   // joined it did not abandon anything: its own revoke then runs, on its own deps (the finished job has left the map by
   // now, so this starts a new one).
-  if (running) {
+  // An entry already abandoned is not joined at all: its call may never answer, so a caller starts its own job.
+  if (running && !running.abandoned()) {
     return running.job.then(
       (outcome) => (running.abandoned() ? revokeAgentConnection(deps, id) : outcome),
       (error: unknown) =>
@@ -205,9 +206,14 @@ export function revokeAgentConnection<C extends RevokableConnection>(
           : Promise.reject(error)
     )
   }
-  const job = runRevoke(deps, id).finally(() => mine?.delete(id))
-  mine.set(id, { job, abandoned: () => isAbandoned(deps.store) })
-  return job
+  const entry = { job: undefined as unknown as Promise<RevokeOutcome>, abandoned: () => isAbandoned(deps.store) }
+  const table = mine
+  // Each job removes only its own entry: an older job ending late must not remove a newer one's.
+  entry.job = runRevoke(deps, id).finally(() => {
+    if (table.get(id) === entry) table.delete(id)
+  })
+  table.set(id, entry)
+  return entry.job
 }
 
 async function runRevoke<C extends RevokableConnection>(deps: RevokeDeps<C>, id: string): Promise<RevokeOutcome> {
