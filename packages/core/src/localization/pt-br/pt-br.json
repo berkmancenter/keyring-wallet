@@ -3010,6 +3010,7 @@
     "ChipsLabel": "Mostrar",
     "ChipAll": "Tudo",
     "ChipPeople": "Pessoas",
+    "ChipAgents": "Agentes",
     "RoomsFailed": "Não foi possível ler suas salas. O Keyring tenta de novo em breve."
   },
   "LateStep": {
