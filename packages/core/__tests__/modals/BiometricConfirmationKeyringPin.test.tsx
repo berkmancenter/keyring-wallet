@@ -211,11 +211,11 @@ describe('the confirm sheet when the biometric key is not there', () => {
 })
 
 // requestOwnerConfirmationWithUI (vrc-biometric): an approval asks for the phone's lock after this sheet, or, on a phone
-// that cannot ask for it, the Keyring PIN here. The sheet never reads the wallet key for either.
+// that cannot ask for it, the Keyring PIN here. The sheet reads nothing from the keychain for either.
 describe("the confirm sheet before the phone's lock", () => {
   beforeEach(() => jest.clearAllMocks())
 
-  it("its confirm only closes it, for the phone's lock to be asked next: the wallet key is not read", async () => {
+  it("its confirm only closes it, for the phone's lock to be asked next", async () => {
     ;(loadWalletKey as jest.Mock).mockResolvedValue({ username: 'wallet', password: 'k' })
     const { tree, onConfirm } = sheet({ authMode: 'biometric', skipNativeBiometric: true })
     await confirmPress(tree)

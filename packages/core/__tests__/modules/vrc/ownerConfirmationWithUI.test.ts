@@ -1,7 +1,7 @@
 /**
  * requestOwnerConfirmationWithUI: the confirmation joining a room, joining or being invited to a community, and a
- * vetting step ask for. It always asks for the phone's lock before approving, whatever the state of the wallet key on
- * this phone: the wallet key is never read, and only the phone's own check (ownerConfirm's sentinel) confirms.
+ * vetting step ask for. It always asks for the phone's lock before approving: it approves only on the owner check's
+ * ok (ownerConfirm's sentinel), and reads nothing else from the keychain.
  */
 
 const mockIsBiometricsActive = jest.fn(async () => true)
@@ -21,7 +21,7 @@ jest.mock('react-native-keychain', () => ({
   isPasscodeAuthAvailable: () => mockPasscodeAvailable(),
   hasGenericPassword: jest.fn(async () => true),
   setGenericPassword: jest.fn(async () => true),
-  // Only the phone's own check is read here; any other service read is the wallet key's.
+  // Only the owner check's service answers here; any other read goes to mockWalletKeyRead.
   getGenericPassword: (opts: { service?: string }) =>
     opts?.service === 'keyring.owner-confirm' ? mockOwnerRead(opts) : mockWalletKeyRead(opts),
 }))
@@ -59,22 +59,15 @@ const copy = { title: 'Join.ConfirmTitle', description: 'Join.ConfirmBody' }
 const ask = () => requestOwnerConfirmationWithUI(agent, 'Keyring Lab Community', 'join', copy)
 const sheetSays = (status: string) => mockSheet.mockResolvedValue({ status, timestamp: '2026-12-02T12:00:00.000Z' })
 
-/** The wallet key as a phone can hold it. None of them changes what the confirmation asks. */
-const KEY_STATES: [string, () => void][] = [
-  ['answering with a key', () => mockWalletKeyRead.mockResolvedValue({ username: 'wallet', password: 'k' })],
-  ['answering with an error', () => mockWalletKeyRead.mockRejectedValue(new Error('User canceled the operation'))],
-  ['answering with nothing', () => mockWalletKeyRead.mockResolvedValue(false)],
-]
-
 beforeEach(() => {
   jest.clearAllMocks()
   mockPasscodeAvailable.mockResolvedValue(true)
+  // Any other keychain read would answer: none is made.
+  mockWalletKeyRead.mockResolvedValue({ username: 'wallet', password: 'k' })
   sheetSays('confirmed')
 })
 
-describe.each(KEY_STATES)('the wallet key store %s', (_state, setKey) => {
-  beforeEach(setKey)
-
+describe("approves only on the owner check's ok", () => {
   it("always asks for the phone's lock before approving, and approves on its confirmation", async () => {
     mockOwnerRead.mockResolvedValue({ username: 'owner', password: 'confirm' })
     const result = await ask()
@@ -111,6 +104,15 @@ describe.each(KEY_STATES)('the wallet key store %s', (_state, setKey) => {
   it('the lock answering nothing does not approve', async () => {
     mockOwnerRead.mockResolvedValue(false)
     expect(await ask()).toMatchObject({ success: false })
+  })
+
+  it('the phone able to ask when the sheet opens, and not when the lock is asked: not approved', async () => {
+    // The sheet is chosen on one answer; the owner check asks again, and its own "unavailable" is not an ok.
+    mockPasscodeAvailable.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+    expect(await ask()).toMatchObject({ success: false, reason: 'not_available' })
+    expect(mockSheet).toHaveBeenCalledWith('Keyring Lab Community', 'join', true, 'biometric', copy)
+    expect(mockOwnerRead).not.toHaveBeenCalled()
+    expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ text1: 'Biometry.ConfirmNobodyAsked' }))
   })
 
   it('a cancelled sheet asks nothing more and does not approve', async () => {

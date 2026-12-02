@@ -1,53 +1,100 @@
 /**
  * Every approval always asks for the phone's lock before approving. An agent's screens ask it with `confirmOwner`
  * (screens/agents/askOwner), and the community and room screens with vrc-biometric's requestOwnerConfirmationWithUI.
- * This reads the source: none of these screens may reach a confirmation that reads the wallet key instead.
+ * This reads the source.
+ *
+ * The older confirmation (requestBiometricConfirmationWithUI, and the sheet request under it) stays for the
+ * relationship-credential exchange. Only an allowlist of files may name it, read as code by TypeScript's parser: an
+ * import, an export, a re-export under another name and a call all count; a comment or a string does not.
  */
 import { readdirSync, readFileSync, statSync } from 'fs'
 import path from 'path'
+import ts from 'typescript'
 
-const SRC = path.resolve(__dirname, '../../../src')
+const CORE = path.resolve(__dirname, '../../../src')
+const APP = path.resolve(__dirname, '../../../../../app/src')
 
-/** Where an agent is approved, or a community or room joined: every file, tests left out. */
-const DIRS = ['screens/agents', 'modules/connected-agents', 'modules/rooms']
-const VTI_SCREENS = ['VtiJoin.tsx', 'VtiInvited.tsx', 'VtiVetting.tsx'].map((f) => `modules/trust-tasks/screens/${f}`)
+/** The older confirmation's names. */
+const OLD_CONFIRM = new Set(['requestBiometricConfirmationWithUI', 'requestBiometricConfirmationUI'])
 
-/** A confirmation that reads the wallet key, or the sheet that does, reached from a screen. */
-const WALLET_KEY_CONFIRM =
-  /\b(requestBiometricConfirmationWithUI|requestBiometricConfirmationUI|loadWalletKey|BiometricConfirmationModal|useBiometricConfirmation)\b/
+/** The only files that may name it: where it is defined, the helper that uses it, and the package's exports. */
+const ALLOWED = [
+  'packages/core/src/contexts/biometric-confirmation.tsx',
+  'packages/core/src/modules/vrc/vrc-biometric.ts',
+  'packages/core/src/index.ts',
+]
+
+/** Where an agent is approved: these may not even reach the sheet's plumbing or the key read under it. */
+const AGENT_DIRS = ['screens/agents', 'modules/connected-agents', 'modules/rooms']
+const SHEET_PLUMBING = /\b(loadWalletKey|BiometricConfirmationModal|useBiometricConfirmation)\b/
+
+const REPO = path.resolve(CORE, '../../..')
+const rel = (f: string) => path.relative(REPO, f).split(path.sep).join('/')
 
 const sourceFiles = (dir: string): string[] =>
   readdirSync(dir).flatMap((name) => {
     const full = path.join(dir, name)
-    if (statSync(full).isDirectory()) return name === '__tests__' ? [] : sourceFiles(full)
+    if (statSync(full).isDirectory()) return name === '__tests__' || name === 'node_modules' ? [] : sourceFiles(full)
     return /\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name) ? [full] : []
   })
 
-const files = [...DIRS.flatMap((d) => sourceFiles(path.join(SRC, d))), ...VTI_SCREENS.map((f) => path.join(SRC, f))]
-const offenders = (list: string[]) =>
-  list.filter((f) => WALLET_KEY_CONFIRM.test(readFileSync(f, 'utf8'))).map((f) => path.relative(SRC, f))
+/** Whether the code names the older confirmation: any identifier of that name, comments and strings aside. */
+export function namesOldConfirm(file: string, text: string): boolean {
+  const kind = /\.[jt]sx$/.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, kind)
+  let found = false
+  const visit = (node: ts.Node): void => {
+    if (found) return
+    if (ts.isIdentifier(node) && OLD_CONFIRM.has(node.text)) {
+      found = true
+      return
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  return found
+}
+
+const everyFile = [...sourceFiles(CORE), ...sourceFiles(APP)]
 
 describe("approvals always ask for the phone's lock before approving", () => {
-  it('reads a real set of files (the agent screens, the room screens, the three community screens)', () => {
-    expect(files.length).toBeGreaterThan(50)
-    expect(files.map((f) => path.relative(SRC, f))).toEqual(
-      expect.arrayContaining([
-        'screens/agents/AgentDetailsScreen.tsx',
-        'modules/rooms/screens/RoomOffer.tsx',
-        'modules/connected-agents/screens/AnswersOthersConfirmSheet.tsx',
-        'modules/connected-agents/hcp/screens/HcpAnswersSheet.tsx',
-        ...VTI_SCREENS,
-      ])
-    )
+  it('reads every source file of the package and the app', () => {
+    expect(everyFile.length).toBeGreaterThan(500)
+    const names = everyFile.map(rel)
+    expect(names).toEqual(expect.arrayContaining([...ALLOWED, 'packages/core/src/modules/rooms/screens/RoomOffer.tsx']))
   })
 
-  it('none of them reaches a confirmation that reads the wallet key', () => {
-    expect(offenders(files)).toEqual([])
+  it('only the allowlisted files name the older confirmation', () => {
+    const naming = everyFile.filter((f) => namesOldConfirm(f, readFileSync(f, 'utf8'))).map(rel)
+    expect(naming.sort()).toEqual([...ALLOWED].sort())
+  })
+
+  it('CONTROL: a re-export under another name is caught; a comment or a string naming it is not', () => {
+    const reexport = "export { requestBiometricConfirmationWithUI as confirmSoftly } from '../vrc/vrc-biometric'"
+    const aliased = "import { requestBiometricConfirmationUI as ask } from '../../contexts/biometric-confirmation'"
+    expect(namesOldConfirm('x.ts', reexport)).toBe(true)
+    expect(namesOldConfirm('x.tsx', aliased)).toBe(true)
+    expect(namesOldConfirm('x.ts', '// requestBiometricConfirmationWithUI is the older one')).toBe(false)
+    expect(namesOldConfirm('x.ts', "const s = 'requestBiometricConfirmationWithUI'")).toBe(false)
+  })
+
+  it('no agent or room screen reaches the sheet plumbing or the key read under it', () => {
+    const files = AGENT_DIRS.flatMap((d) => sourceFiles(path.join(CORE, d)))
+    expect(files.length).toBeGreaterThan(50)
+    expect(files.filter((f) => SHEET_PLUMBING.test(readFileSync(f, 'utf8'))).map(rel)).toEqual([])
   })
 
   it('the room offer and the three community screens confirm with requestOwnerConfirmationWithUI', () => {
-    for (const f of ['modules/rooms/screens/RoomOffer.tsx', ...VTI_SCREENS]) {
-      expect([f, /\brequestOwnerConfirmationWithUI\(/.test(readFileSync(path.join(SRC, f), 'utf8'))]).toEqual([f, true])
+    for (const f of [
+      'modules/rooms/screens/RoomOffer.tsx',
+      'modules/trust-tasks/screens/VtiJoin.tsx',
+      'modules/trust-tasks/screens/VtiInvited.tsx',
+      'modules/trust-tasks/screens/VtiVetting.tsx',
+    ]) {
+      expect([f, /\brequestOwnerConfirmationWithUI\(/.test(readFileSync(path.join(CORE, f), 'utf8'))]).toEqual([
+        f,
+        true,
+      ])
     }
   })
 
@@ -56,15 +103,7 @@ describe("approvals always ask for the phone's lock before approving", () => {
       'modules/connected-agents/screens/AnswersOthersConfirmSheet.tsx',
       'modules/connected-agents/hcp/screens/HcpAnswersSheet.tsx',
     ]) {
-      expect([f, /\baskOwnerQuietly\(/.test(readFileSync(path.join(SRC, f), 'utf8'))]).toEqual([f, true])
+      expect([f, /\baskOwnerQuietly\(/.test(readFileSync(path.join(CORE, f), 'utf8'))]).toEqual([f, true])
     }
-  })
-
-  it('CONTROL: the same check catches a screen that does reach one (the wallet-key sheet, today)', () => {
-    // vrc-biometric holds both helpers; the old one still opens the sheet that reads the wallet key.
-    expect(offenders([path.join(SRC, 'modules/vrc/vrc-biometric.ts')])).toEqual(['modules/vrc/vrc-biometric.ts'])
-    expect(
-      WALLET_KEY_CONFIRM.test("import { requestBiometricConfirmationWithUI } from '../../vrc/vrc-biometric'")
-    ).toBe(true)
   })
 })

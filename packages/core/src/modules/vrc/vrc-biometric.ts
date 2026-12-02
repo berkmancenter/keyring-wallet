@@ -224,8 +224,7 @@ export async function requestBiometricConfirmationWithUI(
 /**
  * The confirmation an approval asks for, every time: the same sheet as {@link requestBiometricConfirmationWithUI},
  * saying what is approved in the caller's words, then the phone's own lock (`confirmOwner`: face, fingerprint or the
- * phone's passcode), the check every agent approval uses. It never reads the wallet key, so how that key is stored on
- * this phone changes nothing here.
+ * phone's passcode), the check every agent approval uses.
  *
  * - The phone can ask for its lock: the sheet's confirm closes it, then the lock is asked. Only its confirmation is a
  *   success. A cancel says nothing; a failed check is told, and the action does not go ahead.
