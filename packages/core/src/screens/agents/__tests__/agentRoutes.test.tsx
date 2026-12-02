@@ -1110,6 +1110,71 @@ describe('AgentDetailsScreen', () => {
 
   // F11 (run 1 on 283): after a confirmed Revoke the details said "Connected", with Revoke offered, until the re-read
   // landed. The listing here never changes, so what is shown after the press is the screen's own.
+  // 283.5 (Alberto): an agent gone from the phone while its details are open goes back to the list, once.
+  describe('the agent gone while its details are open', () => {
+    const gone = () =>
+      (mockHooks.useAgentConnection = jest.fn(() => ({
+        agent: undefined,
+        loading: false,
+        refresh: jest.fn(),
+        actNames: [],
+        rooms: [],
+      })))
+
+    it('a refresh that finds it gone (an act answered noRecord) goes back to the list, once', async () => {
+      const nav = navigation()
+      const view = details(nav)
+      expect(view.getByTestId(id('AgentDetails'))).toBeTruthy()
+      gone()
+      view.rerender(
+        <BasicAppContext>
+          <AgentDetailsScreen {...screenProps(nav, { agentId: 'did:key:agent-1', name: 'Notes helper' })} />
+        </BasicAppContext>
+      )
+      await act(async () => undefined)
+      expect(nav.goBack).toHaveBeenCalledTimes(1)
+      // Read again while gone: still once.
+      view.rerender(
+        <BasicAppContext>
+          <AgentDetailsScreen {...screenProps(nav, { agentId: 'did:key:agent-1', name: 'Notes helper' })} />
+        </BasicAppContext>
+      )
+      await act(async () => undefined)
+      expect(nav.goBack).toHaveBeenCalledTimes(1)
+    })
+
+    it('Remove goes back once, even when the refresh after it finds the agent gone', async () => {
+      // Remove is offered only for an agent that has ended (expired or revoked).
+      mockHooks.useAgentConnection = jest.fn(() => ({
+        agent: agentView({ status: 'expired', expiresAt: NOW - 1 }),
+        loading: false,
+        refresh: jest.fn(async () => undefined),
+        actNames: [],
+        rooms: [],
+      }))
+      const nav = navigation()
+      const view = details(nav)
+      fireEvent.press(view.getByTestId(id('AgentDetailsRemove')))
+      await waitFor(() => expect(nav.goBack).toHaveBeenCalledTimes(1))
+      gone()
+      view.rerender(
+        <BasicAppContext>
+          <AgentDetailsScreen {...screenProps(nav, { agentId: 'did:key:agent-1', name: 'Notes helper' })} />
+        </BasicAppContext>
+      )
+      await act(async () => undefined)
+      expect(nav.goBack).toHaveBeenCalledTimes(1)
+    })
+
+    it('CONTROL: details opened for an agent not (yet) found do not go back', async () => {
+      gone()
+      const nav = navigation()
+      details(nav)
+      await act(async () => undefined)
+      expect(nav.goBack).not.toHaveBeenCalled()
+    })
+  })
+
   describe('a confirmed revoke shows at once (F11)', () => {
     const shownStatus = (view: ReturnType<typeof details>) => view.UNSAFE_getByType(AgentDetailsView).props.agent.status
     const revokeAndWait = async (view: ReturnType<typeof details>) => {

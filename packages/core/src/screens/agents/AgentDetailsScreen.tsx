@@ -407,6 +407,20 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
     return out
   }, [counted, contextIds])
 
+  // The agent went from this phone while its details were open (an act answered noRecord, "This agent is no longer on
+  // this phone.", or Remove): back to the list, once, rather than a blank screen under the line (283.5, Alberto).
+  const left = useRef(false)
+  const leave = useCallback(() => {
+    if (left.current) return
+    left.current = true
+    navigation.goBack()
+  }, [navigation])
+  const shown = useRef(false)
+  useEffect(() => {
+    if (agent) shown.current = true
+    else if (shown.current) leave()
+  }, [agent, leave])
+
   const close = useCallback(() => {
     setSheet(undefined)
     void refresh()
@@ -467,7 +481,7 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
           'remove',
           actions.remove(agentId).then((result) => {
             // Removed: the record is gone, and with it what this screen drew.
-            if (result.ok) navigation.goBack()
+            if (result.ok) leave()
             return result
           })
         )
