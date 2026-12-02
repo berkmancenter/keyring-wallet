@@ -60,7 +60,16 @@ export interface FoldedChat {
 const byEventId = (a: ChatEventRecord, b: ChatEventRecord) =>
   a.eventId < b.eventId ? -1 : a.eventId > b.eventId ? 1 : 0
 
-export function foldChatEvents(records: ChatEventRecord[]): FoldedChat {
+export interface FoldOptions {
+  /**
+   * The order "later" means, for each person's latest reaction and for timeline ties: by default the event id (a ULID,
+   * in the order its sender made them). The agent chat passes its arrival order while the agent's ids are opaque
+   * (`agentArrivalOrder`; TODO: back to the default once the agent-connect plugin sends ULIDs).
+   */
+  order?: (a: ChatEventRecord, b: ChatEventRecord) => number
+}
+
+export function foldChatEvents(records: ChatEventRecord[], { order = byEventId }: FoldOptions = {}): FoldedChat {
   const messages = records.filter((r) => r.eventType === 'message')
   const messageIds = new Set(messages.map((m) => m.eventId))
 
@@ -81,7 +90,7 @@ export function foldChatEvents(records: ChatEventRecord[]): FoldedChat {
 
   // Latest reaction per (message, author), dropped if removed.
   const latest = new Map<string, ChatEventRecord>()
-  for (const reaction of [...reactionRecords].sort(byEventId)) {
+  for (const reaction of [...reactionRecords].sort(order)) {
     if (!reaction.target || !messageIds.has(reaction.target)) {
       orphans.push(reaction)
       continue
@@ -102,8 +111,7 @@ export function foldChatEvents(records: ChatEventRecord[]): FoldedChat {
     reactions.set(reaction.target as string, list)
   }
 
-  const inOrder = (a: ChatEventRecord, b: ChatEventRecord) =>
-    a.sentTime.getTime() - b.sentTime.getTime() || byEventId(a, b)
+  const inOrder = (a: ChatEventRecord, b: ChatEventRecord) => a.sentTime.getTime() - b.sentTime.getTime() || order(a, b)
   messages.sort(inOrder)
   const systems = records.filter((r) => SYSTEM_EVENT_TYPES.has(r.eventType)).sort(inOrder)
   return { messages, reactions, orphans, systems }

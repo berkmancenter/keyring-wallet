@@ -4,6 +4,7 @@ import {
   MAX_EXPIRES_IN,
   MAX_IMAGE_EVENT_JSON_LENGTH,
   MAX_TEXT_LENGTH,
+  isOpaqueEventId,
   isUlid,
   parseChatEvent,
   MAX_TIMER_VERSION,
@@ -37,6 +38,58 @@ describe('isUlid', () => {
     expect(isUlid('01JB3XKX6F8Q2W4E5R6T7Y8Z9I')).toBe(false) // I is not Crockford
     expect(isUlid(ID.slice(1))).toBe(false)
     expect(isUlid(42)).toBe(false)
+  })
+})
+
+// TODO(strict again once the agent-connect plugin sends ULIDs): an agent's id is opaque base64url today.
+describe("an agent's opaque event id (opaqueIds, the agent chat only)", () => {
+  const OPAQUE = 'q3Xh-9_aZb2LmN0pQrStUv'
+
+  it('is base64url of 16 to 64 characters; a ULID is one too', () => {
+    expect(isOpaqueEventId(OPAQUE)).toBe(true)
+    expect(isOpaqueEventId(ID)).toBe(true)
+    expect(isOpaqueEventId('a'.repeat(16))).toBe(true)
+    expect(isOpaqueEventId('a'.repeat(64))).toBe(true)
+    for (const bad of [
+      '',
+      'a'.repeat(15),
+      'a'.repeat(65),
+      'q3Xh+9/aZb2LmN0pQrStUv',
+      'q3Xh 9_aZb2LmN0pQrStUv',
+      OPAQUE + '=',
+      42,
+    ]) {
+      expect(isOpaqueEventId(bad)).toBe(false)
+    }
+  })
+
+  it('without opaqueIds (a contact chat, a room) it is refused', () => {
+    expect(parseChatEvent(message({ eventId: OPAQUE }))).toEqual({ ok: false, reason: 'bad-event-id' })
+  })
+
+  it('with opaqueIds a message, a reaction and a redaction take it, as their id and as what they point at', () => {
+    const opts = { opaqueIds: true }
+    expect(parseChatEvent(message({ eventId: OPAQUE, inReplyTo: OPAQUE }), opts)).toMatchObject({
+      ok: true,
+      event: { eventId: OPAQUE, inReplyTo: OPAQUE },
+    })
+    const reaction = { profile: CHAT_PROFILE, type: 'reaction', eventId: OPAQUE, target: OPAQUE, emoji: '👍' }
+    expect(parseChatEvent(reaction, opts)).toMatchObject({ ok: true, event: { target: OPAQUE } })
+    const redaction = { profile: CHAT_PROFILE, type: 'redaction', eventId: OPAQUE, target: OPAQUE }
+    expect(parseChatEvent(redaction, opts)).toMatchObject({ ok: true, event: { target: OPAQUE } })
+  })
+
+  it('CONTROL: with opaqueIds, a malformed id is still refused, and a timer still needs a ULID', () => {
+    const opts = { opaqueIds: true }
+    expect(parseChatEvent(message({ eventId: 'q3Xh+9/aZb2LmN0pQrStUv' }), opts)).toEqual({
+      ok: false,
+      reason: 'bad-event-id',
+    })
+    expect(parseChatEvent(message({ eventId: 'a'.repeat(65) }), opts)).toEqual({ ok: false, reason: 'bad-event-id' })
+    expect(parseChatEvent(message({ inReplyTo: 'short' }), opts)).toEqual({ ok: false, reason: 'bad-in-reply-to' })
+    const timer = { profile: CHAT_PROFILE, type: 'timer', timer: { expiresIn: 3600, version: 1 } }
+    expect(parseChatEvent({ ...timer, eventId: OPAQUE }, opts)).toEqual({ ok: false, reason: 'bad-event-id' })
+    expect(parseChatEvent({ ...timer, eventId: ID }, opts)).toMatchObject({ ok: true })
   })
 })
 

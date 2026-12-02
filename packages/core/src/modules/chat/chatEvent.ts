@@ -27,6 +27,14 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<ChatEventType>(['message', 'rea
 /** A ULID: 26 Crockford base32 characters (no I, L, O, U). */
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/
 
+/**
+ * TODO(strict again once the agent-connect plugin sends ULIDs; then remove this, `opaqueIds` and `agentArrivalOrder`):
+ * an event id as the plugin sends it today, 16 random bytes in base64url (22 characters), not the ULID keyring.chat/1
+ * requires. Accepted only where a caller asks (`opaqueIds`: the agent chat's receive path), never for a contact chat
+ * or a room. It carries no time, so the agent chat orders such events by when they arrived, never by the id.
+ */
+const OPAQUE_EVENT_ID = /^[A-Za-z0-9_-]{16,64}$/
+
 /** Longest text a message may carry, in UTF-16 code units. */
 export const MAX_TEXT_LENGTH = 16384
 
@@ -158,6 +166,21 @@ export function isUlid(value: unknown): value is string {
   return typeof value === 'string' && ULID.test(value)
 }
 
+/** An agent's opaque event id (see `OPAQUE_EVENT_ID`): base64url, 16 to 64 characters. A ULID is one too. */
+export function isOpaqueEventId(value: unknown): value is string {
+  return typeof value === 'string' && OPAQUE_EVENT_ID.test(value)
+}
+
+export interface ParseChatEventOptions {
+  now?: number
+  /**
+   * TODO(strict again once the agent-connect plugin sends ULIDs): accept an opaque id (`isOpaqueEventId`) as the
+   * event id, and as the `inReplyTo` or `target` that points at one. For the agent chat's events only. A timer keeps a
+   * ULID, whose time bounds it.
+   */
+  opaqueIds?: boolean
+}
+
 function isExpiresIn(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_EXPIRES_IN
 }
@@ -189,7 +212,11 @@ function toAttachment(descriptor: unknown): ChatImageAttachment | ChatUnsupporte
  * Validate an inbound event and return only the members this reader knows.
  * Never throws; a rejection says why, for the log.
  */
-export function parseChatEvent(input: unknown, { now = Date.now() }: { now?: number } = {}): ChatEventParseResult {
+export function parseChatEvent(
+  input: unknown,
+  { now = Date.now(), opaqueIds = false }: ParseChatEventOptions = {}
+): ChatEventParseResult {
+  const isEventId = (value: unknown): value is string => isUlid(value) || (opaqueIds && isOpaqueEventId(value))
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return reject('not-an-object')
 
   let serialized: string
@@ -210,7 +237,7 @@ export function parseChatEvent(input: unknown, { now = Date.now() }: { now?: num
 
   if (raw.profile !== CHAT_PROFILE) return reject('wrong-profile')
   if (typeof raw.type !== 'string' || !EVENT_TYPES.has(raw.type)) return reject('unknown-type')
-  if (!isUlid(raw.eventId)) return reject('bad-event-id')
+  if (!isEventId(raw.eventId) || (raw.type === 'timer' && !isUlid(raw.eventId))) return reject('bad-event-id')
   if (raw.clientTs !== undefined && (typeof raw.clientTs !== 'string' || raw.clientTs.length > 40)) {
     return reject('bad-client-ts')
   }
@@ -241,7 +268,7 @@ export function parseChatEvent(input: unknown, { now = Date.now() }: { now?: num
           return reject('bad-content')
         }
       }
-      if (raw.inReplyTo !== undefined && !isUlid(raw.inReplyTo)) return reject('bad-in-reply-to')
+      if (raw.inReplyTo !== undefined && !isEventId(raw.inReplyTo)) return reject('bad-in-reply-to')
       if (raw.expiresIn !== undefined && !isExpiresIn(raw.expiresIn)) return reject('bad-expires-in')
       return {
         ok: true,
@@ -256,7 +283,7 @@ export function parseChatEvent(input: unknown, { now = Date.now() }: { now?: num
       }
     }
     case 'reaction': {
-      if (!isUlid(raw.target)) return reject('bad-target')
+      if (!isEventId(raw.target)) return reject('bad-target')
       if (typeof raw.emoji !== 'string' || raw.emoji.length === 0 || raw.emoji.length > MAX_EMOJI_LENGTH) {
         return reject('bad-emoji')
       }
@@ -267,7 +294,7 @@ export function parseChatEvent(input: unknown, { now = Date.now() }: { now?: num
       return { ok: true, event: { ...base, type: 'reaction', target: raw.target, emoji } }
     }
     case 'redaction': {
-      if (!isUlid(raw.target)) return reject('bad-target')
+      if (!isEventId(raw.target)) return reject('bad-target')
       return { ok: true, event: { ...base, type: 'redaction', target: raw.target } }
     }
     case 'timer': {

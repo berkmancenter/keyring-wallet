@@ -189,6 +189,20 @@ export function unansweredOf(events: readonly ChatEventRecord[]): number {
   ).length
 }
 
+/**
+ * TODO(back to the fold's default once the agent-connect plugin sends ULIDs): "later" in the agent chat is when an event
+ * was stored here, since the agent's ids are opaque and carry no time; an opaque id is never compared as text with a
+ * ULID. A received event with an opaque id is stored after everything already in the chat (`receive`), so two of them
+ * never tie. At a tie, two ULIDs keep their id order, and what this phone sent comes before what it received.
+ */
+export function agentArrivalOrder(a: ChatEventRecord, b: ChatEventRecord): number {
+  const byTime = a.sentTime.getTime() - b.sentTime.getTime()
+  if (byTime !== 0) return byTime
+  if (isUlid(a.eventId) && isUlid(b.eventId)) return a.eventId < b.eventId ? -1 : a.eventId > b.eventId ? 1 : 0
+  if (a.role !== b.role) return a.role === 'sent' ? -1 : 1
+  return 0
+}
+
 /** The chat as the view draws it, from the chat's events and the agent's record. */
 export function agentChatView(
   record: LiveAgentConnection | undefined,
@@ -199,7 +213,7 @@ export function agentChatView(
   const stopped = unanswered >= AGENT_CHAT_STOP_AFTER
   let messages: AgentChatMessage[] | undefined
   if (events) {
-    const folded = foldChatEvents([...events])
+    const folded = foldChatEvents([...events], { order: agentArrivalOrder })
     // Keyring's own lines are P1's (7.23): with the switch off they are left out, even one written while it was on.
     const p1 = isAgentRoomsEnabled()
     messages = folded.messages
@@ -499,7 +513,8 @@ export class AgentChatService {
    * leaves the message queued. A reply lifts the stop at 20, so paced messages go again.
    */
   public async receive({ agentId, record, envelope }: AgentChatEnvelope): Promise<void> {
-    const parsed = parseChatEvent(envelope.payload, { now: this.now })
+    // TODO(strict again once the agent-connect plugin sends ULIDs): its event ids are opaque today (QWF3-84FN).
+    const parsed = parseChatEvent(envelope.payload, { now: this.now, opaqueIds: true })
     if (!parsed.ok) {
       this.deps.logger?.info(`${LOG_PREFIX} a chat event from ${agentId} was dropped: ${parsed.reason}`)
       return
@@ -513,6 +528,10 @@ export class AgentChatService {
     const stored = await this.deps.events.list(connectionId)
     if (stored.some((e) => e.eventId === event.eventId)) return
     const wasStopped = unansweredOf(stored) >= AGENT_CHAT_STOP_AFTER
+    // TODO(with opaqueIds): an opaque id carries no time, so its place is when it arrived: after everything already
+    // stored in this chat, even within the same millisecond (agentArrivalOrder).
+    const latest = stored.reduce((t, e) => Math.max(t, e.sentTime.getTime()), 0)
+    const sentTime = new Date(isUlid(event.eventId) ? this.now : Math.max(this.now, latest + 1))
     await this.deps.events.save(
       new ChatEventRecord({
         connectionId,
@@ -520,7 +539,7 @@ export class AgentChatService {
         eventId: event.eventId,
         eventType: event.type,
         clientTs: event.clientTs,
-        sentTime: new Date(this.now),
+        sentTime,
         ...(event.type === 'message'
           ? {
               content: event.content,

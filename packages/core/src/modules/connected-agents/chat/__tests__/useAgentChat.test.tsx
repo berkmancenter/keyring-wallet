@@ -577,6 +577,74 @@ describe('receiving', () => {
   })
 })
 
+// TODO(strict again once the agent-connect plugin sends ULIDs; then these become rejections): the plugin's event ids are
+// 16 random bytes in base64url, 22 characters (QWF3-84FN: Claude's reply reached the phone and was dropped).
+describe("an agent's opaque event ids (until the plugin sends ULIDs)", () => {
+  const OPAQUE = 'q3Xh-9_aZb2LmN0pQrStUv'
+  const view = async (t: ReturnType<typeof setup>) =>
+    agentChatView(undefined, await t.stored(), { now: t.now(), versionMismatch: false })
+
+  it('a reply with a 22-character base64url id is kept and shown, after the message it answers', async () => {
+    const t = await started(setup())
+    await t.service.send(t.record.id, 'question')
+    const [mine] = await t.stored()
+    // The same millisecond as the send: arrival still puts the reply after it.
+    await t.fromAgent(reply('answer', { eventId: OPAQUE, inReplyTo: mine.eventId }))
+    expect((await view(t)).messages?.map((m) => [m.role, m.text, m.eventId])).toEqual([
+      ['sent', 'question', mine.eventId],
+      ['received', 'answer', OPAQUE],
+    ])
+  })
+
+  it('the same id twice is kept once', async () => {
+    const t = await started(setup())
+    await t.fromAgent(reply('answer', { eventId: OPAQUE }))
+    t.advance(1000)
+    await t.fromAgent(reply('answer again', { eventId: OPAQUE }))
+    expect((await t.stored()).map((e) => e.content?.text)).toEqual(['answer'])
+  })
+
+  it('CONTROL: a malformed id is still dropped (empty, too short, too long, or not base64url)', async () => {
+    const t = await started(setup())
+    for (const eventId of [
+      '',
+      'q3Xh-9_aZb2LmN0',
+      'a'.repeat(65),
+      'q3Xh+9/aZb2LmN0pQrStUv',
+      'q3Xh 9_aZb2LmN0pQrStUv=',
+    ]) {
+      await t.fromAgent(reply('x', { eventId }))
+    }
+    await t.fromAgent(reply('x', { eventId: 42 }))
+    expect(await t.stored()).toHaveLength(0)
+  })
+
+  it('two reactions of the agent on one message: the later to arrive wins, whatever the ids sort as', async () => {
+    const t = await started(setup())
+    await t.service.send(t.record.id, 'question')
+    const [mine] = await t.stored()
+    // The later one's id sorts first as text, and both arrive in the same millisecond.
+    await t.fromAgent({ eventId: 'zzzzzzzzzzzzzzzzzzzzzz', type: 'reaction', target: mine.eventId, emoji: '👍' })
+    await t.fromAgent({ eventId: 'AAAAAAAAAAAAAAAAAAAAAA', type: 'reaction', target: mine.eventId, emoji: '❤️' })
+    expect((await view(t)).messages?.[0].reactions).toEqual([
+      expect.objectContaining({ author: 'received', emoji: '❤️', eventId: 'AAAAAAAAAAAAAAAAAAAAAA' }),
+    ])
+    // Stored in the order they arrived, even within one millisecond.
+    const [first, second] = (await t.stored()).filter((e) => e.eventType === 'reaction')
+    expect(second.sentTime.getTime()).toBeGreaterThan(first.sentTime.getTime())
+  })
+
+  it('the agent removes its own reaction, by its opaque id', async () => {
+    const t = await started(setup())
+    await t.service.send(t.record.id, 'question')
+    const [mine] = await t.stored()
+    await t.fromAgent({ eventId: OPAQUE, type: 'reaction', target: mine.eventId, emoji: '👍' })
+    expect((await view(t)).messages?.[0].reactions).toHaveLength(1)
+    await t.fromAgent({ eventId: 'r3dact-9_aZb2LmN0pQrSt', type: 'redaction', target: OPAQUE })
+    expect((await view(t)).messages?.[0].reactions).toEqual([])
+  })
+})
+
 describe('state', () => {
   it('versionMismatch from fb-C2’s refusal: nothing is sent; anything accepted from the agent clears it', async () => {
     const t = await started(setup())
