@@ -35,6 +35,8 @@ export interface HcpAuditEvent {
   purpose: string | null
   /** `participants.initiator.role` (HCP 8.2), when given: `context-client` on a `grant.revoked` is a relinquishment. */
   initiatorRole?: string
+  /** `participants.initiator.id` (HCP 8.2), kept only for a `context-client` (a client's VID), when given. */
+  initiatorId?: string
   /**
    * On `context.read`: the entries disclosed (HCP 8.2), each with the use-until time it was given. Only items with a
    * valid `useUntil` are kept.
@@ -99,6 +101,7 @@ function readEvent(value: unknown): HcpAuditEvent | undefined {
     categories: Array.isArray(e.categories) ? e.categories.filter(isString) : [],
     purpose: isString(e.purpose) ? e.purpose : null,
     ...(isString(initiator.role) ? { initiatorRole: initiator.role } : {}),
+    ...(initiator.role === 'context-client' && isString(initiator.id) ? { initiatorId: initiator.id } : {}),
     ...(disclosed ? { disclosed } : {}),
     ...(isObject(e.data) ? { data: e.data } : {}),
     outcome: isObject(e.data) && isString(e.data.outcome) ? e.data.outcome : null,
