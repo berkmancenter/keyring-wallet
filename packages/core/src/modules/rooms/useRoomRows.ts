@@ -75,7 +75,7 @@ import { isRoomsNewestFirstOn, ROOM_HEAD_WINDOW } from './newestFirstSwitch'
 /** While Messages is in view: about the offers poll's idle pace, never faster. */
 export const ROWS_POLL_MS = 120_000
 /** How many of a room's newest records are read to find what its row shows, when the newest are shown nowhere. */
-const ROW_READS_MAX = 5
+const ROW_READS_MAX = 10
 /** Coming back to the app reads again, unless the last read is this recent. */
 export const ROWS_RETURN_FLOOR_MS = 60_000
 /** Messages coming into view reads again, unless the last read is this recent. */
@@ -345,15 +345,23 @@ async function readRoom(service: RoomsService, room: RoomSummary, track: Track |
   for (const candidate of newestFirst(standing).slice(0, ROW_READS_MAX)) {
     const at = candidate.updatedAt ? new Date(candidate.updatedAt) : undefined
     if (next.at && at && at.getTime() < next.at.getTime()) break
-    let read: NoteSummary = candidate
+    let read: NoteSummary
     try {
       read = await service.readNote(room.roomId, candidate.key)
     } catch {
-      // Its listing entry says who and when; the words wait for a newer post.
+      // Not read: its listing entry alone would be quoted as an empty chat post, "Message" (283.7: "Member …: Message",
+      // and nothing new in the room). The row keeps what it quoted, or an older post read here. Still counted, by
+      // design: it is most likely a real post not opened yet, and the room's own screen clears it as it does any.
+      continue
     }
     const post = postOf(read, actingAs)
+    const place = placeOf(post)
+    // Read, and nothing the room would draw: shown nowhere, or a chat post with no words and no file. Not counted, so
+    // the badge says only what the room shows.
+    const blank = place === 'chat' && !post.notShown && !String(post.text ?? '') && post.files.length === 0
+    if (place === 'nowhere' || blank) next.unread.delete(candidate.key)
     // Nor is one this client can't show: the row quotes words, and it has none.
-    if (placeOf(post) === 'nowhere' || post.notShown) {
+    if (place === 'nowhere' || blank || post.notShown) {
       if (candidate.key === next.lastKey) {
         next.last = undefined
         next.lastKey = undefined

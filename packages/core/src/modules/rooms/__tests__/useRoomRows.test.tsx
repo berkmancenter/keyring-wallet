@@ -276,12 +276,74 @@ describe('rooms as Messages rows', () => {
       expect(list.result.current.rows.rows[0].lastPost).toBeUndefined()
     })
 
-    test('reads a few records at most to find it', async () => {
-      const notes = { planning: Array.from({ length: 9 }, (_, i) => reaction(`r${i}`, i + 1)) }
+    test('reads a few records at most to find it (ten)', async () => {
+      const notes = { planning: Array.from({ length: 14 }, (_, i) => reaction(`r${i}`, i + 1)) }
       const s = serviceWith([room('planning')], notes, {})
       mount(s)
       await flush()
-      expect(s.readNote).toHaveBeenCalledTimes(5)
+      expect(s.readNote).toHaveBeenCalledTimes(10)
+    })
+
+    // 283.7 ("Member …ss-vtc: Message", a badge of 1, and nothing new in the room): the row quoted a record it had
+    // not read, or one with nothing to show, as an empty chat post.
+    test('a newest record whose read fails: never quoted as "Message"; the row keeps the last post read; still counted', async () => {
+      const notes: Record<string, NoteSummary[]> = { planning: [message('n1', 1)] }
+      const s = serviceWith([room('planning')], notes, { n1: chat('Hello') })
+      const { list } = mount(s)
+      await flush()
+      notes.planning.push(message('n2', 2))
+      const read = s.readNote.getMockImplementation()!
+      s.readNote.mockImplementation(async (roomId: string, key: string) => {
+        if (key === 'n2') throw new Error('VtaNoAnswer')
+        return read(roomId, key)
+      })
+      await act(async () => refreshRoomRows())
+      const row = list.result.current.rows.rows[0]
+      expect(row.lastPost?.text).toBe('Hello')
+      expect(row.lastPost?.text).not.toBe('')
+      // By design: likely a real post not opened yet.
+      expect(row.unread).toBe(1)
+      // Opening the room clears it, as it does any unread: seen moves past it.
+      act(() => markRoomSeen(s, 'planning', 2))
+      expect(list.result.current.rows.rows[0].unread).toBe(0)
+      expect(list.result.current.unread).toBe(0)
+    })
+
+    test('a record that reads with nothing to show (no words, no file): not quoted, and not counted', async () => {
+      const notes: Record<string, NoteSummary[]> = { planning: [message('n1', 1)] }
+      const bodies: Record<string, string> = { n1: chat('Hello') }
+      const s = serviceWith([room('planning')], notes, bodies)
+      const { list } = mount(s)
+      await flush()
+      // A record that opens to an empty body, with no kind and no title: placed in the chat, with nothing in it.
+      notes.planning.push(message('n2', 2))
+      bodies.n2 = ''
+      await act(async () => refreshRoomRows())
+      const row = list.result.current.rows.rows[0]
+      expect(row.lastPost?.text).toBe('Hello')
+      expect(row.unread).toBe(0)
+    })
+
+    test('a newest reaction is not counted either', async () => {
+      const notes: Record<string, NoteSummary[]> = { planning: [message('n1', 1)] }
+      const s = serviceWith([room('planning')], notes, { n1: chat('Hello'), r1: '👍' })
+      const { list } = mount(s)
+      await flush()
+      notes.planning.push(reaction('r1', 2))
+      await act(async () => refreshRoomRows())
+      expect(list.result.current.rows.rows[0].unread).toBe(0)
+    })
+
+    test('CONTROL: a new post with words is quoted and counted', async () => {
+      const notes: Record<string, NoteSummary[]> = { planning: [message('n1', 1)] }
+      const s = serviceWith([room('planning')], notes, { n1: chat('Hello'), n2: chat('See you at noon') })
+      const { list } = mount(s)
+      await flush()
+      notes.planning.push(message('n2', 2))
+      await act(async () => refreshRoomRows())
+      const row = list.result.current.rows.rows[0]
+      expect(row.lastPost?.text).toBe('See you at noon')
+      expect(row.unread).toBe(1)
     })
   })
 
