@@ -36,7 +36,7 @@ jest.mock('react-i18next', () => {
 let mockChat: UseAgentChat
 jest.mock('../chat/useAgentChat', () => ({
   ...jest.requireActual('../chat/useAgentChat'),
-  useAgentChatService: () => ({}),
+  useAgentChatService: () => ({ markSeen: jest.fn(async () => undefined) }),
   useAgentChat: () => mockChat,
 }))
 
