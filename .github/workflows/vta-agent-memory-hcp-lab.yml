@@ -1,0 +1,109 @@
+name: Agent plugin with HCP for the lab
+
+# Builds the agent-connect plugin's CLI (vta-agent-memory on Alberto's fork) with its `hcp` feature, as a macOS arm64
+# debug binary for our own HCP lab stack: `vta-agent-memory hcp connect` is the agent side of the HCP demo (7.27), the
+# client that asks the VTA for a grant over TSP and queries it. The feature is off by default and no released plugin
+# carries it. Lab use only: the binary talks to lab VTAs, never to the Farm or a person's data.
+#
+# A pull request that changes this file builds the pinned commit, so the binary exists before the file is on main.
+#
+#   gh workflow run vta-agent-memory-hcp-lab.yml -R berkmancenter/keyring-wallet -f plugin-ref=<full commit sha>
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/vta-agent-memory-hcp-lab.yml
+  workflow_dispatch:
+    inputs:
+      plugin-ref:
+        description: "vta-agent-memory commit on integration/agent-connect, a full sha (default: the lab's HCP CLI pin)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  PLUGIN_REPO: albertoleon7794/vta-agent-memory
+  # The commit e2e/lab-agent-connect/lab.config.json's `hcp.cli` names: the HCP CLI the lab's demo was measured with.
+  PLUGIN_REF: 0dea8ca0b1c725002beaf91bc027b3f0e00c905d
+  # The branch the commit must be on (no tag carries it).
+  PLUGIN_BRANCH: integration/agent-connect
+  FEATURES: hcp
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - name: Which commit
+        id: name
+        shell: bash
+        # The input travels as an env value, never interpolated into the script; only a full commit sha is accepted.
+        env:
+          REF: ${{ inputs.plugin-ref }}
+        run: |
+          ref="${REF:-$PLUGIN_REF}"
+          [[ $ref =~ ^[0-9a-f]{40}$ ]] || { echo "::error::plugin-ref must be a full 40-character commit sha, not \"$ref\""; exit 1; }
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "artifact=vta-agent-memory-hcp-macos-arm64-${ref:0:12}" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the plugin at that commit
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.PLUGIN_REPO }}
+          ref: ${{ steps.name.outputs.ref }}
+          path: plugin
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Never a stray commit: it must be on the fork's integration branch.
+      - name: The commit is on the integration branch
+        working-directory: plugin
+        shell: bash
+        run: |
+          git fetch -q origin "$PLUGIN_BRANCH"
+          git merge-base --is-ancestor "${{ steps.name.outputs.ref }}" FETCH_HEAD \
+            || { echo "::error::${{ steps.name.outputs.ref }} is not on $PLUGIN_REPO's $PLUGIN_BRANCH"; exit 1; }
+          git log -1 --format='%H %ad %s' --date=short
+
+      # The toolchain the plugin declares (`rust-version` in its Cargo.toml), as its own CI installs it.
+      - name: Install Rust
+        working-directory: plugin
+        shell: bash
+        run: |
+          v=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [ -n "$v" ] || { echo "::error::no rust-version in the plugin's Cargo.toml"; exit 1; }
+          rustup toolchain install "$v" --profile minimal
+          rustup default "$v"
+          rustc --version
+
+      - name: Build the CLI with hcp
+        working-directory: plugin
+        run: |
+          # A debug build, as the lab's VTA (vta-hcp-lab.yml). OpenSSL, if any dependency links it, is linked statically
+          # from Homebrew's openssl@3, so the binary loads no Homebrew library on a lab Mac.
+          export OPENSSL_DIR="$(brew --prefix openssl@3)" OPENSSL_STATIC=1
+          cargo build --locked --features "$FEATURES" --bin vta-agent-memory
+          mkdir -p ../out && cp target/debug/vta-agent-memory ../out/vta-agent-memory
+
+      - name: The binary runs
+        shell: bash
+        run: |
+          file out/vta-agent-memory
+          # Only system libraries: anything under /opt/homebrew or /usr/local would not load on another Mac.
+          otool -L out/vta-agent-memory
+          if otool -L out/vta-agent-memory | tail -n +2 | grep -E '/opt/homebrew|/usr/local'; then echo "::error::the binary links a Homebrew library"; exit 1; fi
+          ./out/vta-agent-memory --version | tee out/version.txt
+          # The hcp feature is in: its subcommand answers.
+          ./out/vta-agent-memory hcp connect --help | head -20
+          echo "sha256 $(shasum -a 256 out/vta-agent-memory | cut -c1-64)  ref ${{ steps.name.outputs.ref }}  features $FEATURES" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.name.outputs.artifact }}
+          path: |
+            out/vta-agent-memory
+            out/version.txt
+          retention-days: 30
