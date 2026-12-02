@@ -10,7 +10,7 @@
  */
 import { useStore } from '../../contexts/store'
 import { useJoinedProfileId } from '../trust-tasks/module/useJoinedProfileId'
-import { formInputFromTemplate } from '../vrc/types/rcard'
+import { formInputFromTemplate, type RCardTemplate } from '../vrc/types/rcard'
 
 export interface MyName {
   name?: string
@@ -20,14 +20,25 @@ export interface MyName {
   photo?: string
 }
 
-export const useMyName = (communityDid?: string): MyName => {
-  const [store] = useStore()
-  const joined = useJoinedProfileId(communityDid)
-  const profiles = store.rCard?.profiles ?? []
-  const profile =
-    profiles.find((p) => p.id === joined) ?? profiles.find((p) => p.id === store.rCard?.activeProfileId) ?? profiles[0]
+/**
+ * The member's name from the store's profiles, as {@link useMyName} gives it: the profile joined as (`joined`), else the
+ * active one, else the first. A plain function, so a list of identities (Connect's "Acting as") names each the same way
+ * the rooms screens name the member, and the two cannot disagree.
+ */
+export const myNameFrom = (
+  profiles: RCardTemplate[],
+  joined: string | undefined,
+  activeProfileId: string | undefined
+): MyName => {
+  const profile = profiles.find((p) => p.id === joined) ?? profiles.find((p) => p.id === activeProfileId) ?? profiles[0]
   if (!profile) return {}
   const form = formInputFromTemplate(profile)
   const name = [form.firstName, form.lastName].filter(Boolean).join(' ').trim()
   return { name: name || undefined, profileId: profile.id, photo: form.photo || undefined }
+}
+
+export const useMyName = (communityDid?: string): MyName => {
+  const [store] = useStore()
+  const joined = useJoinedProfileId(communityDid)
+  return myNameFrom(store.rCard?.profiles ?? [], joined, store.rCard?.activeProfileId)
 }

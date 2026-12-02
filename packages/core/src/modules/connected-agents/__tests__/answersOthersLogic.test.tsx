@@ -25,6 +25,19 @@ import {
 import { agentRecord, FIXTURE_MEMORIES, FIXTURE_NOW } from '../testing/fixtures'
 import type { AgentConnection } from '../types'
 
+// Each persona as the person sees it (283.9, `usePersonaNames`), as a fake: Ada's identity by the name joined as.
+jest.mock('../usePersonaNames', () => {
+  const display = (did: string) => (did === 'did:webvh:persona.example:ada' ? { did, name: 'Ada at work' } : undefined)
+  const names = {
+    ready: true,
+    failed: false,
+    displayOf: display,
+    displaysOf: (dids: string[]) => dids.map(display).filter(Boolean),
+    vtaOf: () => undefined,
+  }
+  return { usePersonaNames: () => names }
+})
+
 const sent = (): ControlSendResult => ({ result: 'sent', id: 'e', settled: 'fenced', envelopeId: 'e' })
 
 function ports(record: AgentConnection | undefined, result: () => ControlSendResult = sent) {
@@ -129,7 +142,7 @@ function fakeServices(options: {
       return options.records
     },
     memoryNames: async () => FIXTURE_MEMORIES,
-    personas: async () => [{ did: 'did:webvh:persona.example:ada', name: 'Ada at work' }],
+    personas: async () => [{ did: 'did:webvh:persona.example:ada', name: 'keyring-mw-ada' }],
     entryContexts: () => options.entry,
     settingsPending: async () =>
       typeof options.pending === 'function' ? options.pending() : (options.pending ?? false),

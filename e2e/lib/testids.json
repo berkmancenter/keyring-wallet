@@ -639,6 +639,7 @@
     "ConnectAgentForm": ["src/modules/connected-agents/screens/ConnectAgentForm.tsx"],
     "ConnectAgentMemoriesLoading": ["src/modules/connected-agents/screens/ConnectAgentForm.tsx"],
     "ConnectAgentName": ["src/modules/connected-agents/screens/ConnectAgentForm.tsx"],
+    "ConnectAgentOtherVta": ["src/modules/connected-agents/screens/ConnectAgentForm.tsx"],
     "ConnectAgentPurposes": ["src/modules/connected-agents/screens/ConnectAgentForm.tsx"],
     "ConnectApprove": ["src/modules/connected-agents/screens/ApproveView.tsx"],
     "ConnectApproveButton": ["src/modules/connected-agents/screens/ApproveView.tsx"],

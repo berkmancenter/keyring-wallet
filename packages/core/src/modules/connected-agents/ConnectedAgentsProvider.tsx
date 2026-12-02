@@ -22,9 +22,11 @@ import type { KeepConnectedResult } from './keepConnected'
 import type { ConnectGuard, MemoryCount } from './memories'
 import { countNotice } from './memories'
 import type { AgentConnectChoice, NumberEntry, PairingLink, PairingState } from './pairing'
+import { personaInText } from './personaNames'
 import type { RevokeDeps } from './revoke'
 import { agentContacts, viewOf, type Reachability } from './status'
 import type { AgentConnection, AgentView, CreateMemoryResult, PickerMemory } from './types'
+import { usePersonaNames } from './usePersonaNames'
 
 /** The driver as the hooks use it (`AgentConnectDriver`). */
 export interface PairingDriver {
@@ -416,14 +418,23 @@ const NO_P1_LINES: AgentP1Lines = { actNames: [], rooms: [] }
  *   context with no name is left out, never shown by its id.
  * - `rooms`: the rooms it was added to, by the label each had at the add.
  */
-export async function agentP1Lines(services: ConnectedAgentsServices, agentId: string): Promise<AgentP1Lines> {
+export async function agentP1Lines(
+  services: ConnectedAgentsServices,
+  agentId: string,
+  /** How a persona of this VTA is named to the person (`usePersonaNames`); left out, by its label, as before 283.9. */
+  nameOf?: (did: string) => string | undefined
+): Promise<AgentP1Lines> {
   const record = (await services.listConnections()).find((r) => r.id === agentId)
   if (!record) return { ...NO_P1_LINES, agentId }
   const [names, personas] = await Promise.all([
     sharedMemoryNames(services).catch(() => ({}) as Record<string, string>),
     services.personas().catch(() => [] as { did: string; name: string }[]),
   ])
-  const personaName = (did: string) => personas.find((p) => p.did === did)?.name || undefined
+  const personaName = (did: string) => {
+    const persona = personas.find((p) => p.did === did)
+    if (!persona) return undefined
+    return nameOf ? nameOf(did) || undefined : persona.name || undefined
+  }
   const rooms = record.rooms ?? []
   const contextName = (context: string) =>
     names[context] || personaName(rooms.find((r) => r.personaContext === context)?.personaDid ?? '')
@@ -449,9 +460,18 @@ export function useAgentConnection(agentId: string): {
   const services = useConnectedAgentsServices()
   const { agents, loading, refresh: refreshViews } = useAgentConnections()
   const on = isAgentRoomsEnabled()
+  // Each persona by the person's name there and its community, never its label (283.9, eb).
+  const names = usePersonaNames()
+  const nameOf = useCallback(
+    (did: string) => {
+      const display = names.displayOf(did)
+      return display ? personaInText(display) : undefined
+    },
+    [names]
+  )
   const load = useCallback(
-    async () => (on ? agentP1Lines(services, agentId).catch(() => NO_P1_LINES) : NO_P1_LINES),
-    [services, agentId, on]
+    async () => (on ? agentP1Lines(services, agentId, nameOf).catch(() => NO_P1_LINES) : NO_P1_LINES),
+    [services, agentId, on, nameOf]
   )
   const { value: lines, refresh: refreshLines } = useLoaded(load, NO_P1_LINES)
   const refresh = useCallback(async () => {

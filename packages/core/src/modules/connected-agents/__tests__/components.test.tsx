@@ -374,6 +374,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectNumberView',
       'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectScanView',
       'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectedView',
+      // 283.9 (eb): "Acting as" names each persona by the person's name there and its community, never its label.
+      'screens/agents/ConnectAgentScreen.tsx -> usePersonaNames',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/hooks',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/screens/HcpAgentDetailsView',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/screens/HcpRevokeSheet',
@@ -388,6 +390,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/HcpNoticePoll.tsx -> hcp/hooks',
       'screens/agents/HcpWhatItSawScreen.tsx -> hcp/hooks',
       'screens/agents/HcpWhatItSawScreen.tsx -> hcp/screens/HcpWhatItSawView',
+      // 283.9 (eb): a room's persona held by another VTA, named as the picker names one.
+      'screens/agents/actingAsOtherVta.ts -> personaNames',
       // The owner's confirmation helper, in its own file since #1327: it answers with the line's type and words.
       'screens/agents/askOwner.ts -> components/OwnerCheckLine',
       // 283.9: one Connect for both kinds of agent; the code decides the path.

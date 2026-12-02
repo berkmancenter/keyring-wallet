@@ -17,7 +17,7 @@
  * pairing code ends as `not-a-pairing-code` (an expired one as `expired`), before anything is sent.
  */
 import type { StackScreenProps } from '@react-navigation/stack'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Platform } from 'react-native'
 import { PERMISSIONS, RESULTS, request } from 'react-native-permissions'
@@ -40,10 +40,13 @@ import ConnectFailureView from '../../modules/connected-agents/screens/ConnectFa
 import ConnectNumberView from '../../modules/connected-agents/screens/ConnectNumberView'
 import ConnectScanView from '../../modules/connected-agents/screens/ConnectScanView'
 import { usePairCommand } from '../../modules/connected-agents/pairCommand'
+import { usePersonaNames } from '../../modules/connected-agents/usePersonaNames'
 import { readTrigger } from '../../modules/trust-tasks/module/triggerLink'
+import { vtaAgent } from '../../modules/trust-tasks/module/vtaAgent'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 
 import { AgentKeepConnectedSheet, askOwnerQuietly, formatAgentTime, pickerCreate } from './AgentDetailsScreen'
+import { otherVtaLine } from './actingAsOtherVta'
 import { useOpenJoinCommunity, useOpenMyVta } from './AgentNoVta'
 
 type ConnectAgentScreenProps = StackScreenProps<MyAgentStackParams, Screens.ConnectAgent>
@@ -124,6 +127,11 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
   const openJoinCommunity = useOpenJoinCommunity()
   const { memories, loading: memoriesLoading, create } = useMemories()
   const { personas, loading: personasLoading, failed: personasFailed, refresh: readPersonasAgain } = usePersonaList()
+  // Named for the person, never by their labels (283.9, eb): this VTA's personas, as `usePersonaList` gives them, each by
+  // the name joined as and its community.
+  const names = usePersonaNames()
+  const named = useMemo(() => names.displaysOf(personas.map((p) => p.did)), [names, personas])
+  const vtaState = useSyncExternalStore(vtaAgent.subscribe, vtaAgent.getState)
   // Opened with a code already scanned (283.9: the AI agents tab's one scanner routed it here). Checked at once, as a
   // scan is, so a code the pairing cannot take ends the connect before the form; a good one is used at the scan step
   // with no second scan.
@@ -153,6 +161,18 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
 
   // Opened for a persona (a room's "Connect an agent for <persona>", 283.7): the form starts with it chosen.
   const actingAs = route?.params?.actingAs
+  // The room's persona held by another VTA (283.9, eb): not in this VTA's list, so it is said rather than nothing chosen
+  // in silence; how to connect one for it only while that VTA is still linked here.
+  const otherVta = useMemo(() => {
+    const line = otherVtaLine({
+      actingAs,
+      personas: personasLoading || !names.ready ? undefined : personas,
+      displayOf: names.displayOf,
+      vtaOf: names.vtaOf,
+      linkedVtas: vtaState.agents ?? [],
+    })
+    return line ? { ...line, menu: t('Screens.Settings') } : undefined
+  }, [actingAs, personasLoading, names, personas, vtaState.agents, t])
   const onContinue = useCallback(
     (choice: ConnectFormChoice) => {
       // The persona the owner acts as (283.7: the form's "Acting as" pick was dropped, and only the first persona
@@ -232,11 +252,11 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
           // companion 2026-11-28-al-2, finding 8).
           guard={
             guard === 'ok'
-              ? personasLoading
+              ? personasLoading || !names.ready
                 ? 'checking'
-                : personasFailed
+                : personasFailed || names.failed
                   ? 'personasUnread'
-                  : personas.length === 0
+                  : named.length === 0
                     ? 'noPersona'
                     : 'ok'
               : guard
@@ -248,8 +268,9 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
           onOpenMyVta={openMyVta}
           onJoinCommunity={openJoinCommunity}
           // The phone's personas: with more than one, "Acting as" asks which (#1101's row, finding 18).
-          personas={personas}
+          personas={named}
           initialPersonaDid={actingAs}
+          otherVta={otherVta}
           onCheckAgain={() => void readPersonasAgain()}
         />
       )

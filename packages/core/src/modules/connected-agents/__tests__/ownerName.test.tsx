@@ -11,10 +11,28 @@ import { agentRecord } from '../testing/fixtures'
 
 const ADA = 'did:webvh:persona.example:ada'
 const BEA = 'did:webvh:persona.example:bea'
+// This VTA's personas as `services.personas()` gives them: by their labels, which are never shown (283.9).
 const PERSONAS = [
-  { did: ADA, name: 'Ada' },
-  { did: BEA, name: 'Bea' },
+  { did: ADA, name: 'keyring-mw-ada' },
+  { did: BEA, name: 'keyring-mw-bea' },
 ]
+
+// Each persona as the person sees it (`usePersonaNames`), as a fake: by DID.
+type MockDisplay = { did: string; name: string; community?: string }
+let mockDisplays: Record<string, MockDisplay>
+jest.mock('../usePersonaNames', () => {
+  const names = {
+    ready: true,
+    failed: false,
+    displayOf: (did: string) => mockDisplays[did],
+    displaysOf: (dids: string[]) => dids.map((did) => mockDisplays[did]).filter(Boolean),
+    vtaOf: () => undefined,
+  }
+  return { usePersonaNames: () => names }
+})
+beforeEach(() => {
+  mockDisplays = { [ADA]: { did: ADA, name: 'Ada' }, [BEA]: { did: BEA, name: 'Bea' } }
+})
 
 function services(over: Partial<ConnectedAgentsServices> = {}): ConnectedAgentsServices {
   return {
@@ -46,6 +64,12 @@ describe('useAgentOwnerName (F6)', () => {
     await waitFor(() => expect(result.current).toBe('Bea'))
   })
 
+  it('by the name joined as and its community, never the label (283.9)', async () => {
+    mockDisplays[ADA] = { did: ADA, name: 'Ada Lovelace', community: 'Campus' }
+    const { result } = owner('did:key:z6MkOne')
+    await waitFor(() => expect(result.current).toBe('Ada Lovelace · Campus'))
+  })
+
   it('reads the phone only: the records and the personas, never a reconcile', async () => {
     const given = services({ reconcile: jest.fn(async () => undefined) })
     const { result } = owner('did:key:z6MkOne', given)
@@ -66,6 +90,7 @@ describe('useAgentOwnerName (F6)', () => {
     expect(result.current).toBeUndefined()
   })
 
+  // The resolver can name a persona of another VTA; this VTA's list still decides which count, as before 283.9.
   it('an owner no persona of the phone names has no name, never an empty one', async () => {
     const given = services({ personas: jest.fn(async () => []) })
     const { result } = owner('did:key:z6MkOne', given)

@@ -98,6 +98,37 @@ describe('ActingAsRow', () => {
     const { tree } = row([ADA, COLLEGE], 'did:example:someone-else')
     expect(tree.getByTestId(id('ActingAsRow')).props.accessibilityLabel).toBe('ConnectedAgents.ActingAs')
   })
+
+  // 283.9 (eb): each identity is its name and, muted under it, its community; "Since" only where the resolver gave it.
+  describe('two lines per identity', () => {
+    const CAMPUS: ActingAsPersona = { did: 'did:example:a', name: 'Ada Lovelace', community: 'Campus' }
+    const FARM: ActingAsPersona = { did: 'did:example:b', name: 'Ada Lovelace', community: 'Farm' }
+    const LAB: ActingAsPersona = { did: 'did:example:c', name: 'Grace', community: 'Lab', since: 'Since 1 Nov' }
+
+    it('each row: the name, then the community; "Since" only on the row that has it; read aloud with commas', () => {
+      const { tree } = row([CAMPUS, LAB])
+      const options = tree.getAllByTestId(id('ActingAsOption'))
+      // Each line its own text, in order (the radio's glyph comes first).
+      expect(options[0]).toHaveTextContent(/Ada LovelaceCampus$/)
+      expect(options[1]).toHaveTextContent(/GraceLabSince 1 Nov$/)
+      expect(options.map((o) => o.props.accessibilityLabel)).toEqual([
+        'Ada Lovelace, Campus',
+        'Grace, Lab, Since 1 Nov',
+      ])
+    })
+
+    it('collapsed: the name alone; with another identity of the same name, "<name> · <community>"', () => {
+      const alone = row([CAMPUS, LAB], CAMPUS.did).tree
+      expect(alone.getByText('Ada Lovelace')).toBeTruthy()
+      expect(alone.queryByText(/·/)).toBeNull()
+      expect(alone.getByTestId(id('ActingAsRow')).props.accessibilityLabel).toBe(
+        'ConnectedAgents.ActingAs, Ada Lovelace, Campus'
+      )
+      alone.unmount()
+      const shared = row([CAMPUS, FARM], FARM.did).tree
+      expect(shared.getByText('Ada Lovelace · Farm')).toBeTruthy()
+    })
+  })
 })
 
 describe('ConnectAgentForm with "Acting as"', () => {
