@@ -281,7 +281,13 @@ describe('the HCP V0 demo script, on Keyring', () => {
       answers: new HcpAnswersStore(agent),
       clock: () => new Date(clock()),
     }
-    const services = { reconcile: async () => undefined } as unknown as ConnectedAgentsServices
+    // On a VTA serving HCP the tab mounts the base list too (283.9): it reads no agent here.
+    const services = {
+      reconcile: async () => undefined,
+      listConnections: async () => [],
+      memoryNames: async () => ({}),
+      clock: () => clock(),
+    } as unknown as ConnectedAgentsServices
     const show = (node: React.ReactElement) =>
       render(
         <BasicAppContext>
@@ -294,8 +300,12 @@ describe('the HCP V0 demo script, on Keyring', () => {
     // 3. "AI agents" (HCP on): Connect opens the scanner; the scanned link goes to HcpConnect.
     const listNav = navigation()
     const list = show(<AiAgentsScreen {...screenProps(listNav)} />)
-    await waitFor(() => expect(list.getByTestId(id('HcpAgentList'))).toBeTruthy())
-    fireEvent.press(list.getByTestId(id('HcpAgentListConnect')))
+    // No agent of either kind yet, so the switch shows "Connected" first: the HCP side is one tap away.
+    await waitFor(() => expect(list.getByTestId(id('AiAgentsSwitchHcp'))).toBeTruthy())
+    fireEvent.press(list.getByTestId(id('AiAgentsSwitchHcp')))
+    // No HCP agent yet: that side says so, with its Connect (the one scanner).
+    await waitFor(() => expect(list.getByTestId(id('AgentListNone'))).toBeTruthy())
+    fireEvent.press(list.getByTestId(id('AgentListConnect')))
     fireEvent.press(list.getByTestId(id('ConnectScanPaste')))
     fireEvent.changeText(list.getByTestId(id('ConnectScanLink')), LINK)
     fireEvent.press(list.getByTestId(id('ConnectScanLinkContinue')))
