@@ -1438,7 +1438,7 @@ export class VtaAgentController {
       const store = this.linkStore(agent)
       const links = (await Promise.resolve(store.list?.()).catch(() => undefined)) ?? []
       const current = () => (this.state.link.kind === 'linked' ? this.state.link.vtaDid : undefined)
-      for (const { vtaDid } of links) {
+      for (const { vtaDid, notFoundAt: storedNotFoundAt } of links) {
         // Asked again before each look: a look takes seconds, and the current agent can change under it.
         if (vtaDid === current()) continue
         const known = this.state.otherRequests?.[vtaDid]
@@ -1451,7 +1451,9 @@ export class VtaAgentController {
         const address = await (this.deps.agentAddress ?? agentAddressOf)(agent, vtaDid).catch(() => 'unknown' as const)
         if (address === 'notFound') {
           const at = this.now()
-          const firstAt = known?.notFoundAt ?? at
+          // The first miss is kept with the link, so the hour's confirmation counts across restarts.
+          const firstAt = known?.notFoundAt ?? storedNotFoundAt ?? at
+          if (firstAt !== storedNotFoundAt) await this.keepOtherNotFoundAt(agent, vtaDid, firstAt)
           const gone = at - firstAt >= AGENT_NOT_FOUND_CONFIRM_MS
           releaseWarn(
             gone
@@ -1475,7 +1477,9 @@ export class VtaAgentController {
           continue
         }
         // Found: an earlier "not found" is forgotten. Unknown (the host did not answer): kept, not confirmed.
-        const notFoundAt = address === 'unknown' ? known?.notFoundAt : undefined
+        const notFoundAt = address === 'unknown' ? (known?.notFoundAt ?? storedNotFoundAt) : undefined
+        if (address !== 'unknown' && storedNotFoundAt !== undefined)
+          await this.keepOtherNotFoundAt(agent, vtaDid, undefined)
         const seen = await this.lookAt(agent, vtaDid)
         const now = this.now()
         const before = this.state.otherRequests?.[vtaDid]?.approvals ?? []
@@ -1496,6 +1500,16 @@ export class VtaAgentController {
       this.looking = undefined
     })
     return this.looking
+  }
+
+  /** Keep (or, undefined, forget) the first "not found" seen for an agent that is not current, with its link. */
+  private async keepOtherNotFoundAt(agent: Agent, vtaDid: string, notFoundAt: number | undefined): Promise<void> {
+    await this.changeLink(agent, vtaDid, (link) => {
+      if (link.notFoundAt === notFoundAt) return undefined
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { notFoundAt: _previous, ...rest } = link
+      return notFoundAt !== undefined ? { ...rest, notFoundAt } : rest
+    }).catch(() => undefined)
   }
 
   /** One look: the requests seen, or undefined when the agent could not be reached. */
