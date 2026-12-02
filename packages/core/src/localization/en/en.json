@@ -3131,6 +3131,7 @@
     "ChipsLabel": "Show",
     "ChipAll": "All",
     "ChipPeople": "People",
+    "ChipAgents": "Agents",
     "RoomsFailed": "Couldn't read your rooms. Keyring tries again soon."
   },
   "LateStep": {

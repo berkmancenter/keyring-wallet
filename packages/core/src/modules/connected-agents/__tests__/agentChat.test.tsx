@@ -868,15 +868,54 @@ describe('Messages: the agent rows (frames 26 and 29)', () => {
     expect(on.getAllByTestId(id('Contact')).map((row) => JSON.stringify(row.props.accessibilityLabel))).toEqual(before)
   })
 
-  test('the agents show under People, and not under a community chip (frame 29)', () => {
-    mockRoomRows = [{ key: 'r1', roomId: 'r1', roomName: 'Campus notes', communityDid: 'did:web:campus' }]
-    setAgentConnectEnabled(true)
-    const tree = list()
-    fireEvent.press(tree.getByTestId(id('MessagesChipPeople')))
-    expect(tree.queryAllByTestId(id('AgentContactCard'))).toHaveLength(3)
-    fireEvent.press(tree.getByTestId(id('MessagesChipCommunity')))
-    expect(tree.queryAllByTestId(id('AgentContactCard'))).toEqual([])
-    expect(tree.getByTestId('room:r1')).toBeTruthy()
+  // 283.7 (Alberto: "people and all but not agents"): an Agents chip, and People is the people.
+  describe('the Agents chip', () => {
+    const chipIds = (tree: ReturnType<typeof render>) =>
+      tree
+        .queryAllByTestId(/MessagesChip(All|People|Agents|Community)$/)
+        .map((c) => String(c.props.testID).split('MessagesChip')[1])
+
+    test('All, People, Agents, then the communities; Agents lists only the agents, People only the people', () => {
+      mockRoomRows = [{ key: 'r1', roomId: 'r1', roomName: 'Campus notes', communityDid: 'did:web:campus' }]
+      setAgentConnectEnabled(true)
+      const tree = list()
+      expect(chipIds(tree)).toEqual(['All', 'People', 'Agents', 'Community'])
+      fireEvent.press(tree.getByTestId(id('MessagesChipAgents')))
+      expect(rowKinds(tree)).toEqual(['agent', 'agent', 'agent'])
+      expect(tree.queryByTestId('room:r1')).toBeNull()
+      fireEvent.press(tree.getByTestId(id('MessagesChipPeople')))
+      expect(rowKinds(tree)).toEqual(['person', 'person'])
+      fireEvent.press(tree.getByTestId(id('MessagesChipCommunity')))
+      expect(tree.queryAllByTestId(id('AgentContactCard'))).toEqual([])
+      expect(tree.getByTestId('room:r1')).toBeTruthy()
+      // All keeps both.
+      fireEvent.press(tree.getByTestId(id('MessagesChipAll')))
+      expect(rowKinds(tree)).toEqual(['agent', 'person', 'agent', 'person', 'agent'])
+    })
+
+    test('agents and no community: the chip bar shows anyway, with All, People and Agents', () => {
+      setAgentConnectEnabled(true)
+      const tree = list()
+      expect(tree.getByTestId(id('MessagesChips'))).toBeTruthy()
+      expect(chipIds(tree)).toEqual(['All', 'People', 'Agents'])
+    })
+
+    test('CONTROL: no agent row: no Agents chip, and with no community no chip bar at all, as before', () => {
+      mockAgentRows = []
+      setAgentConnectEnabled(true)
+      const none = list()
+      expect(none.queryByTestId(id('MessagesChips'))).toBeNull()
+      none.unmount()
+      mockRoomRows = [{ key: 'r1', roomId: 'r1', roomName: 'Campus notes', communityDid: 'did:web:campus' }]
+      const withRoom = list()
+      expect(chipIds(withRoom)).toEqual(['All', 'People', 'Community'])
+    })
+
+    test('CONTROL: agent connect off: no Agents chip, whatever the rows', () => {
+      mockRoomRows = [{ key: 'r1', roomId: 'r1', roomName: 'Campus notes', communityDid: 'did:web:campus' }]
+      const tree = list()
+      expect(chipIds(tree)).toEqual(['All', 'People', 'Community'])
+    })
   })
 })
 
