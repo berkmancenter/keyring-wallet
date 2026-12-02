@@ -57,6 +57,8 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
     '#1122 obligation 1: a Remove the VTA still lists, with the step 7.10 revoke absent (revokeUnavailable)',
   RemoveNotConfirmed:
     '#1122 obligation 1: a Remove whose revoke a full listing does not show done (revokeNotConfirmed)',
+  ListLoadFailed:
+    '283.7 (eb, 12-02): the AI agents list could not be read, or not within its wait; with "Try again", never a cause',
   RemoveGoneUnproven: '#1122 obligation 1: a Remove with no deviceId, the entry absence unproven (goneUnproven)',
   KeepNotSaved: '#1122 obligation 1: a Keep it connected whose intent was not saved, so nothing was sent (notSaved)',
   KeepNotRecorded: '#1122 obligation 1: a Keep it connected the VTA made and the phone did not record (notRecorded)',

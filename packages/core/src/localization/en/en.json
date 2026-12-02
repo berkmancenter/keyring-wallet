@@ -4347,6 +4347,7 @@
     "NoPersonaBody": "An agent you connect acts for one of your community identities, and this phone has none yet. In {{menu}}, under My VTA, join a community, or bring back the communities your VTA already holds.",
     "OpenMyVta": "Open My VTA",
     "NoAgentsYet": "No agents connected yet.",
+    "ListLoadFailed": "Couldn't load your agents.",
     "PersonasUnreadTitle": "Couldn't check your community identities",
     "PersonasUnreadBody": "This phone couldn't read its community identities just now, so it can't tell yet whether you have one. Nothing was changed.",
     "CheckAgain": "Check again",
