@@ -111,7 +111,9 @@ import {
   besideQueue,
   goesFirst,
   inReadLane,
+  isWatchTask,
   VTA_HEARTBEAT_BESIDE,
+  VTA_WATCH_BESIDE,
   isKeyForSignInFirstOn,
   isRoomInViewFirstOn,
   VTA_READ_LANE_SIZE,
@@ -1671,6 +1673,14 @@ export class VtaClient {
     )
   }
 
+  /** Whether a task of `type` is a rooms key watch that goes beside the queue now (vtaReadLane.ts, isWatchTask). */
+  private goesBesideAsWatch(type: string): boolean {
+    return (this.options.watchBeside ?? VTA_WATCH_BESIDE) && this.replyThreading === 'threaded' && isWatchTask(type)
+  }
+
+  /** The watch last asked: the next one starts when it has ended, so watches keep their order among themselves. */
+  private watchTail: Promise<unknown> = Promise.resolve()
+
   /** Grants this client is waiting for, by the payload digest the VTA names. */
   private grantWaiters = new Map<string, () => void>()
   /** Which version of each family this agent was found to serve (taskVersions.ts). */
@@ -1722,6 +1732,8 @@ export class VtaClient {
       readLaneSize?: number
       /** Whether the heartbeat goes beside the queue (vtaReadLane.ts); its default when absent. */
       heartbeatBeside?: boolean
+      /** Whether a rooms key watch goes beside the queue (vtaReadLane.ts); its default when absent. */
+      watchBeside?: boolean
     } = {}
   ) {
     this.breaker = options.breaker ?? new TspReplyBreaker()
@@ -2094,6 +2106,12 @@ export class VtaClient {
         void Promise.resolve().then(() => run().then(resolve, reject))
         return
       }
+      if (this.goesBesideAsWatch(type)) {
+        // Beside the queue, behind earlier watches only: run() ends in resolve/reject, so the tail never rejects.
+        const start = () => run().then(resolve, reject)
+        this.watchTail = this.watchTail.then(start)
+        return
+      }
       const queued: QueuedTask = { ticket, type, start: () => run().then(resolve, reject) }
       // A member's own write goes ahead of what is queued, behind any other part of a write, in the order asked; what
       // is on the wire runs on (vtaReadLane, goesFirst). So does a key a sign-in waits for, where that is on.
@@ -2114,7 +2132,7 @@ export class VtaClient {
       // queue that stalls shows what it stalled on (two-phone gate trial, 09-29).
       // A heartbeat beside the queue holds nothing: what is named is the other task on the wire, if there is one.
       const onWire = [...this.inFlight.values()]
-      const ahead = onWire.find((t) => !besideQueue(t.type)) ?? onWire[0]
+      const ahead = onWire.find((t) => !besideQueue(t.type) && !isWatchTask(t.type)) ?? onWire[0]
       if (ahead && !this.mayStart(type)) {
         this.agent.config.logger.info(
           `${LOG_PREFIX} ${type} waits behind ${ahead.type} (in flight ${Math.round((Date.now() - ahead.since) / 1000)} s, ${ahead.id})`

@@ -242,6 +242,10 @@ describe('ConnectedAgents words', () => {
       )
     )
     expect(reaches.sort()).toEqual([
+      // 283.7: an agent's reply is named by its record and opens its chat; nothing is shown with the switch off.
+      'components/InAppMessageNotifier.tsx -> agentConnectFlag',
+      'components/InAppMessageNotifier.tsx -> chat/chatIdentity',
+      'components/InAppMessageNotifier.tsx -> store',
       'container-impl.ts -> components/AgentContactCard',
       'index.ts -> agentConnectFlag',
       // P1's rooms switch (agentRoomsFlag.ts), exported for the Developer screen's "Agents in rooms (P1)" row (B3-Z):
@@ -307,6 +311,8 @@ describe('ConnectedAgents words', () => {
       'screens/Messages.tsx -> agentConnectFlag',
       'screens/Messages.tsx -> chat/messageRows',
       'screens/Settings.tsx -> agentConnectFlag',
+      // 283.7: the open agent chat is the active chat, by its connection id, so its replies raise no toast.
+      'screens/agents/AgentChatScreen.tsx -> chat/chatIdentity',
       'screens/agents/AgentChatScreen.tsx -> chat/useAgentChat',
       // F3 (run 1 on 283): the stack header's title, and its owner's name.
       'screens/agents/AgentChatScreen.tsx -> components/AgentChatHeaderTitle',
