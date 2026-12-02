@@ -107,6 +107,12 @@ describe('a record as a post', () => {
     expect(chatMessageText('null')).toBeUndefined()
     expect(chatMessageText(message('hi'))).toBe('hi')
   })
+
+  // The agent chat accepts an agent's opaque id for now (useAgentChat); a room stays strict.
+  test('chatMessageText is undefined for a message whose id is not a ULID, even one an agent chat would take', () => {
+    const body = JSON.parse(message('hi')) as Record<string, unknown>
+    expect(chatMessageText(JSON.stringify({ ...body, eventId: 'q3Xh-9_aZb2LmN0pQrStUv' }))).toBeUndefined()
+  })
 })
 
 describe('newest first', () => {
