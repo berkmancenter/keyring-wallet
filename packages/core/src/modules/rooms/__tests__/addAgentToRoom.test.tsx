@@ -54,6 +54,18 @@ jest.mock('../../connected-agents/rooms/hooks', () => ({
   useAddAgentToRoom: () => ({ add: mockAdd }),
 }))
 jest.mock('../useRoomsService', () => ({ useRoomsService: () => mockService }))
+// Each persona as the person sees it (283.9, `usePersonaNames`), as a fake: Ada's work identity by name and community.
+jest.mock('../../connected-agents/usePersonaNames', () => {
+  const display = (did: string) => (did === 'did:web:ada-at-work' ? { did, name: 'Ada', community: 'Work' } : undefined)
+  const names = {
+    ready: true,
+    failed: false,
+    displayOf: display,
+    displaysOf: (dids: string[]) => dids.map(display).filter(Boolean),
+    vtaOf: () => undefined,
+  }
+  return { usePersonaNames: () => names }
+})
 // The phone's own check, which the add flow hands to the hook as the owner's confirmation.
 jest.mock('../../trust-tasks/module/ownerConfirm', () => ({ confirmOwner: jest.fn(async () => ({ ok: true })) }))
 jest.mock('@react-navigation/elements', () => ({ useHeaderHeight: () => 100 }))
@@ -241,6 +253,21 @@ describe('room info, wired to the room hooks (both switches on)', () => {
   beforeEach(() => navigate().mockClear())
 
   // 283.7: his agents all belong to another persona, so the section was absent and nothing said why.
+  // 283.9 (eb): the room's persona is named for the person from its DID, never by its label; one the phone cannot name
+  // is left unnamed, so the line that needs its name waits.
+  test('a persona the phone cannot name is never shown by its label: the line that names it is not drawn', async () => {
+    const tree = await openRoomInfo({
+      inRoom: [],
+      addable: [],
+      persona: 'keyring-mw11qbbt',
+      personaDid: 'did:web:not-named',
+      elsewhere: { personaNames: ['Ada at home'], agents: 2 },
+      canPost: true,
+    })
+    expect(tree.queryByTestId(id('AgentsElsewhere'))).toBeNull()
+    expect(tree.queryByText(/keyring-mw/)).toBeNull()
+  })
+
   test('agents only of another persona: the section says why, with "Connect an agent for <persona>"', async () => {
     const tree = await openRoomInfo({
       inRoom: [],

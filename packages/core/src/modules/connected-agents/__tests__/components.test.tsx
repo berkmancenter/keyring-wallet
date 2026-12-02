@@ -275,6 +275,10 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/components/RoomIdentitySheet.tsx -> screens/AgentIdentityBody',
       'modules/rooms/components/RoomIdentitySheet.tsx -> screens/AnswersOthersConfirmSheet',
       'modules/rooms/components/RoomMembersTab.tsx -> agentRoomsFlag',
+      // 283.9 (eb): the room's persona named for the person where room info and the composer draw it, not by its label.
+      'modules/rooms/components/roomAgentsNamed.ts -> personaNames',
+      'modules/rooms/components/roomAgentsNamed.ts -> rooms/hooks',
+      'modules/rooms/components/roomAgentsNamed.ts -> usePersonaNames',
       // P1's mentions and the agent mark (backlog 3, fb-P1d): logic only, no words, each gated on isAgentRoomsEnabled().
       'modules/rooms/real/agentRoomsService.ts -> rooms/mentions',
       'modules/rooms/roomLinks.ts -> agentConnectFlag',

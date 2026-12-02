@@ -44,6 +44,18 @@ let mockRoomAgents: RoomAgents & { refresh: () => Promise<void> }
 let mockMentionables: RoomMentionable[]
 const mockHookCalls = jest.fn()
 jest.mock('../useRoomsService', () => ({ useRoomsService: () => mockService }))
+// Each persona as the person sees it (283.9, `usePersonaNames`), as a fake: Ada's work identity by name and community.
+jest.mock('../../connected-agents/usePersonaNames', () => {
+  const display = (did: string) => (did === 'did:web:ada-at-work' ? { did, name: 'Ada', community: 'Work' } : undefined)
+  const names = {
+    ready: true,
+    failed: false,
+    displayOf: display,
+    displaysOf: (dids: string[]) => dids.map(display).filter(Boolean),
+    vtaOf: () => undefined,
+  }
+  return { usePersonaNames: () => names }
+})
 jest.mock('@react-navigation/elements', () => ({ useHeaderHeight: () => 100 }))
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('../../../../__mocks__/@react-navigation/native'),
