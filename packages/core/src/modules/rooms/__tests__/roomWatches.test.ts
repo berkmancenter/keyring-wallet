@@ -328,6 +328,36 @@ describe('a signal', () => {
     expect(s.watches.watched('room:1')).toBe(true)
   })
 
+  // 283.7 (log 4F7N-F3HS): one room was signalled and read 29 times in 4 minutes. The read after a signal lists only
+  // what came after the newest record held; a change that lists nothing newer (a retraction, a prune) left that version
+  // where it was, the room was armed from it, and the host signalled again at once.
+  describe('armed again after its signal', () => {
+    const rearmedFrom = async (signalled: number, readUpTo: number) => {
+      const s = setUp()
+      s.watches.want('room:1', MEMBER, HOST, 4)
+      await s.watches.idle()
+      expect(s.watches.signal(signal('room:1', { latestVersion: signalled }))).toBe('room:1')
+      s.watches.want('room:1', MEMBER, HOST, readUpTo)
+      await s.watches.idle()
+      return s.sent().map((p) => p.rooms[0]?.sinceVersion)
+    }
+
+    test('a read that found nothing newer: armed from the version the host named, so it is not signalled again', async () => {
+      expect(await rearmedFrom(9, 4)).toEqual([4, 9])
+    })
+
+    test('CONTROL: a read that went further than the signal: armed from the read', async () => {
+      expect(await rearmedFrom(9, 12)).toEqual([4, 12])
+    })
+
+    test('CONTROL: a room never signalled is armed from the version asked', async () => {
+      const s = setUp()
+      s.watches.want('room:1', MEMBER, HOST, 4)
+      await s.watches.idle()
+      expect(s.sent().map((p) => p.rooms[0]?.sinceVersion)).toEqual([4])
+    })
+  })
+
   test.each([
     ['another member', { member: 'did:key:someone-else' }],
     ['another host', { host: HOST_B }],
