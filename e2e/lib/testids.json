@@ -271,6 +271,7 @@
     "AiAgentsSwitch": ["src/screens/agents/AiAgentsScreen.tsx"],
     "AiAgentsSwitchBase": ["src/screens/agents/AiAgentsScreen.tsx"],
     "AiAgentsSwitchHcp": ["src/screens/agents/AiAgentsScreen.tsx"],
+    "AiAgentsSwitchHelper": ["src/screens/agents/AiAgentsScreen.tsx"],
     "AllowCameraUse": ["src/components/modals/CameraDisclosureModal.tsx"],
     "AnswersOnConfirm": ["src/modules/connected-agents/screens/AnswersOthersConfirmSheet.tsx"],
     "AnswersOnKeepOff": ["src/modules/connected-agents/screens/AnswersOthersConfirmSheet.tsx"],

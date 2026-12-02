@@ -619,6 +619,20 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(view.getByText('Notes helper')).toBeTruthy()
       })
 
+      // Alberto picked A (12-02): one muted line under the switch says the difference, whichever side is chosen.
+      it('one line under the switch says the difference, on either side', () => {
+        on()
+        baseList([baseAgent])
+        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+        expect(view.getByTestId(id('AiAgentsSwitchHelper'))).toHaveTextContent('ConnectedAgents.ListSwitchHelper')
+        expect(view.getAllByText('ConnectedAgents.ListSwitchHelper')).toHaveLength(1)
+        fireEvent.press(view.getByTestId(id('AiAgentsSwitchHcp')))
+        expect(view.getByTestId(id('AiAgentsSwitchHelper'))).toHaveTextContent('ConnectedAgents.ListSwitchHelper')
+        // The sides keep their own words and read-aloud names.
+        expect(view.getByTestId(id('AiAgentsSwitchBase'))).toHaveTextContent('ConnectedAgents.ListSwitchBase')
+        expect(view.getByTestId(id('AiAgentsSwitchHcp')).props.accessibilityLabel).toBe('ConnectedAgents.ListSwitchHcpA11y')
+      })
+
       it('the base list read with none and the HCP list with some: the HCP side first; both sides stay offered', () => {
         on()
         baseList([])
@@ -627,7 +641,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(view.getByTestId(id('AiAgentsSwitchBase'))).toBeTruthy()
       })
 
-      it('the "With approval" side read with none says so, never a blank; CONTROL: with one, its card', () => {
+      it('the "Temporary access" side read with none says so, never a blank; CONTROL: with one, its card', () => {
         on()
         baseList([baseAgent])
         mockHooks.useHcpConnections = jest.fn(() => ({ connections: [], loading: false, refresh: jest.fn() }))
@@ -648,7 +662,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       })
 
       // 283.7 (d3's log 4F7N-F3HS): after an HCP approve the list spun for good, its reconcile never answering.
-      describe('the "With approval" side while its reconciled read has not answered', () => {
+      describe('the "Temporary access" side while its reconciled read has not answered', () => {
         const stuck = () => {
           mockHooks.useHcpConnections = jest.fn(() => ({ connections: [], loading: true, refresh: jest.fn() }))
         }
@@ -782,8 +796,10 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(view.getAllByTestId(id('AgentListConnect'))).toHaveLength(1)
         expect(view.queryByTestId(id('HcpAgentList'))).toBeNull()
         expect(mockHooks.useHcpConnections).not.toHaveBeenCalled()
-        // No switch: one list.
+        // No switch: one list, and no line about two kinds.
         expect(view.queryByTestId(id('AiAgentsSwitch'))).toBeNull()
+        expect(view.queryByTestId(id('AiAgentsSwitchHelper'))).toBeNull()
+        expect(view.queryByText('ConnectedAgents.ListSwitchHelper')).toBeNull()
       })
 
       it('the answer not in yet: a neutral check, neither list, no list hook', () => {
@@ -807,6 +823,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(view.getByTestId(id('HcpAgentList'), { includeHiddenElements: true })).toBeTruthy()
         expect(view.getByTestId(id('AgentList'), { includeHiddenElements: true })).toBeTruthy()
         expect(view.getByTestId(id('AiAgentsSwitch'))).toBeTruthy()
+        expect(view.getByTestId(id('AiAgentsSwitchHelper'))).toBeTruthy()
       })
     })
 
