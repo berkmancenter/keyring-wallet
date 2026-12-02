@@ -28,7 +28,7 @@ describe('the vendored audit/read schema', () => {
   it('is pinned at the commit track C vendored, under the type URI Keyring sends', () => {
     expect(readWhatItSawSchema('specs/hcp/audit/read/0.1/payload.schema.json').$id).toBe(HCP_AUDIT_READ)
     expect(readFileSync(join(WHAT_IT_SAW_SUITE_DIR, 'SUITE_COMMIT.sha'), 'utf8')).toBe(
-      '4e2dd42fae13452fe30f0e077f359110bb2ad414\n'
+      'd1b09942a68b2ee6bc42fb7491114c6eaf23dc23\n'
     )
   })
 

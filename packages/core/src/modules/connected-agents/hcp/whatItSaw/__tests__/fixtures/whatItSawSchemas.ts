@@ -1,7 +1,7 @@
 /**
  * The request and response validators for the two reads of "What my agent saw": `hcp/audit/read/0.1`, vendored here
- * (`hcp-suite-4e2dd42fa/`, see its README), and `hcp/disclosures/summary/0.1`, from the HCP suite folder track C
- * vendored (`../../../__tests__/fixtures/hcp-suite-4e2dd42fa/`), read and not changed. Built as
+ * (`hcp-suite-d1b09942a/`, see its README), and `hcp/disclosures/summary/0.1`, from the HCP suite folder track C
+ * vendored (`../../../__tests__/fixtures/hcp-suite-d1b09942a/`), read and not changed. Built as
  * `../../../__tests__/fixtures/hcpSchemas.ts` builds its own: each shared file under its own `$id`, each payload
  * schema under the URL of its file.
  */
@@ -13,9 +13,9 @@ import { HCP_DISCLOSURES_SUMMARY } from '../../../types'
 import { HCP_AUDIT_READ } from '../../audit'
 
 /** The audit schemas this part vendors. */
-export const WHAT_IT_SAW_SUITE_DIR = join(__dirname, 'hcp-suite-4e2dd42fa')
+export const WHAT_IT_SAW_SUITE_DIR = join(__dirname, 'hcp-suite-d1b09942a')
 /** The HCP suite track C vendored, at the same commit. */
-const TRACK_C_SUITE_DIR = join(__dirname, '..', '..', '..', '__tests__', 'fixtures', 'hcp-suite-4e2dd42fa')
+const TRACK_C_SUITE_DIR = join(__dirname, '..', '..', '..', '__tests__', 'fixtures', 'hcp-suite-d1b09942a')
 
 const read = (dir: string, file: string) => JSON.parse(readFileSync(join(dir, file), 'utf8')) as Record<string, unknown>
 

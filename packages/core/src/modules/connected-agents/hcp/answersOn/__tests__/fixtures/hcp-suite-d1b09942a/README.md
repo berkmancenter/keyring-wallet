@@ -1,9 +1,8 @@
 # DRAFT: the `hcp/directives/set` schemas, from upstream `main`, not yet published to the registry
 
 **Draft 0.1 specifications, merged but not yet published.** From the `main` branch of
-trustoverip/dtgwg-trust-tasks-tf at the commit in `SUITE_COMMIT.sha` (`4e2dd42fae13452fe30f0e077f359110bb2ad414`,
-the merge of [#1380](https://github.com/trustoverip/dtgwg-trust-tasks-tf/pull/1380), fetched 2026-11-27): the same
-pin as the `hcp/*` schemas in `../../../../__tests__/fixtures/hcp-suite-4e2dd42fa/`. Nothing checked against these
+trustoverip/dtgwg-trust-tasks-tf at the commit in `SUITE_COMMIT.sha` (`d1b09942a68b2ee6bc42fb7491114c6eaf23dc23`, `main` on 2026-12-01, re-pinned from `4e2dd42fa` (the merge of #1380); every file held here at that pin is JSON-equal at this commit; fetched 2026-12-01): the same
+pin as the `hcp/*` schemas in `../../../../__tests__/fixtures/hcp-suite-d1b09942a/`. Nothing checked against these
 is proven against a real service yet.
 
 They are here for the "Answers on" tests (`../../`): every `directives/set` payload Keyring builds, and every answer
@@ -16,7 +15,7 @@ payload schema under the URL of its file, so its relative `$ref`s resolve to the
 
 **Formatted.** Left to prettier: the files are JSON-equal to the source, not byte-equal.
 
-| File here                                          | Source (`main` at `4e2dd42fa`, merged as #1380)    |
+| File here                                          | Source (`main` at `d1b09942a`)                     |
 | -------------------------------------------------- | -------------------------------------------------- |
 | `specs/hcp/directives/set/0.1/payload.schema.json` | `specs/hcp/directives/set/0.1/payload.schema.json` |
 | `specs/hcp/_shared/0.1/directive.schema.json`      | `specs/hcp/_shared/0.1/directive.schema.json`      |
@@ -29,5 +28,5 @@ reproduce and distribute the Specification, and whose §2.2 makes attribution a 
 
 **Attribution:** Trust Tasks specifications, `hcp/directives/set` **0.1** and `hcp/_shared` **0.1** (carrying the
 Human Context Protocol 2.0-draft-3), from https://github.com/trustoverip/dtgwg-trust-tasks-tf at commit
-`4e2dd42fae13452fe30f0e077f359110bb2ad414`. Keep this with the files, and update the versions if a schema is
+`d1b09942a68b2ee6bc42fb7491114c6eaf23dc23`. Keep this with the files, and update the versions if a schema is
 re-vendored from another version.
