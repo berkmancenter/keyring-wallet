@@ -44,6 +44,14 @@ import HcpNewMemoryScreen, { hcpMemoryLanguageOf } from '../HcpNewMemoryScreen'
 import HcpWhatItSawScreen from '../HcpWhatItSawScreen'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
+// The tab's list: by default as the Developer switch drew it (HCP on means a VTA that serves the lane); a test may
+// set the lane itself (hcpServed.test and useHcpLane.test cover the discovery).
+const mockLane: { current?: 'checking' | 'hcp' | 'base' } = {}
+jest.mock('../../../modules/connected-agents/hcp/useHcpLane', () => ({
+  useHcpLane: () =>
+    mockLane.current ??
+    (jest.requireActual('../../../modules/connected-agents/hcp/hcpFlag').isHcpEnabled() ? 'hcp' : 'base'),
+}))
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
 
 // "Belongs to"'s name (F6), as a fake each test may set; undefined (not read) unless one does.
@@ -497,6 +505,45 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       // one Connect button only: the HCP list's
       expect(view.queryByTestId(id('AgentListConnect'))).toBeNull()
       expect(view.getAllByTestId(id('HcpAgentListConnect'))).toHaveLength(1)
+    })
+
+    // Alberto, 2026-12-02: HCP only where the VTA serves it (useHcpLane: hcpServed.test, useHcpLane.test).
+    describe('HCP on, by what the administered VTA serves', () => {
+      afterEach(() => {
+        mockLane.current = undefined
+      })
+
+      it('a VTA without the lane: the base list and its Connect, exactly as with HCP off, and no HCP hook', () => {
+        setAgentConnectEnabled(true)
+        setHcpEnabled(true)
+        mockLane.current = 'base'
+        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+        expect(view.getByTestId(id('AgentList'))).toBeTruthy()
+        expect(view.getAllByTestId(id('AgentListConnect'))).toHaveLength(1)
+        expect(view.queryByTestId(id('HcpAgentList'))).toBeNull()
+        expect(mockHooks.useHcpConnections).not.toHaveBeenCalled()
+      })
+
+      it('the answer not in yet: a neutral check, neither list, no list hook', () => {
+        setAgentConnectEnabled(true)
+        setHcpEnabled(true)
+        mockLane.current = 'checking'
+        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+        expect(view.getByTestId(id('AiAgentsChecking'))).toBeTruthy()
+        expect(view.queryByTestId(id('AgentList'))).toBeNull()
+        expect(view.queryByTestId(id('HcpAgentList'))).toBeNull()
+        expect(mockHooks.useAgentConnections).not.toHaveBeenCalled()
+        expect(mockHooks.useHcpConnections).not.toHaveBeenCalled()
+      })
+
+      it('CONTROL: a VTA that serves it: the HCP list', () => {
+        setAgentConnectEnabled(true)
+        setHcpEnabled(true)
+        mockLane.current = 'hcp'
+        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+        expect(view.getByTestId(id('HcpAgentList'))).toBeTruthy()
+        expect(view.queryByTestId(id('AgentList'))).toBeNull()
+      })
     })
 
     it('with HCP on, Connect opens the scanner, and the link it reads goes to HcpConnect', () => {

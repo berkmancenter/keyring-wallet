@@ -58,7 +58,7 @@ import os from "node:os";
 import { buildLacks } from "./lib/buildHas.js";
 import { createSession, ensureAppium, stopAppium, screenshot, dumpSource, sleep, waitForTestId, byTestId, tapTestId, existsTestId, scrollToTestId } from "./lib/driver.js";
 import { TEST_ID_PREFIX, androidCaps, iosCaps, iosDeviceCaps } from "./lib/config.js";
-import { completeOnboarding, dismissTourIfPresent, CONFIRM_APPEARS_WITHIN_MS, handleBiometricConfirmIfPresent, pasteLinkFromHome, pasteLinkOnScanScreen, readClocks, restartApp, unlockIfLocked } from "./lib/flows.js";
+import { completeOnboarding, dismissTourIfPresent, CONFIRM_APPEARS_WITHIN_MS, handleBiometricConfirmIfPresent, pasteLinkFromHome, pasteLinkOnScanScreen, readClocks, restartApp, unlockIfLocked, openMyVta } from "./lib/flows.js";
 import { REAL_CLOCKS, clocksSaid, linkWaitTiming } from "./lib/clocks.js";
 import { printSuccess, printFailure } from "./lib/banner.js";
 import { netAtFailure } from "./lib/netAtFailure.js";
@@ -204,7 +204,7 @@ async function assertNoLinkedScreen(driver, when) {
 
 /** From wherever My Agent is, to the agent screen. */
 async function openAgentHome(driver) {
-  await (await waitForTestId(driver, "MyAgent", 30000)).click();
+  await openMyVta(driver, 30000);
   // A linked phone's My Agent hands over to the agent home before it paints
   // (bifold #484); there is no panel and no "Open your agent" to fall back on.
   await waitForTestId(driver, "AgentHome", 30000).catch((e) => {
@@ -329,7 +329,7 @@ async function afterRefusal(driver, said, temporaryDid) {
     const tempBefore = lift ? aclDids().includes(temporaryDid) : false;
     if (lift) { execFileSync("bash", ["-c", lift], { stdio: "inherit" }); await sleep(3000); }
     for (let i = 0; i < 4 && !(await existsTestId(driver, "MyAgent", 2000)); i++) await driver.back().catch(() => undefined);
-    await (await waitForTestId(driver, "MyAgent", 15000)).click();
+    await openMyVta(driver, 15000);
     await sleep(1500);
     const entry = (await existsTestId(driver, "VtaLinkScanAgain", 3000)) ? "VtaLinkScanAgain" : "LinkYourAgentButton";
     await tapTestId(driver, entry, 15000).catch(() => undefined);
@@ -358,7 +358,7 @@ async function afterRefusal(driver, said, temporaryDid) {
         await tapTestId(driver, "VtaLinkDone", 5000).catch(() => undefined);
         await sleep(2000);
         for (let i = 0; i < 4 && !(await existsTestId(driver, "MyAgent", 2000)); i++) await driver.back().catch(() => undefined);
-        await (await waitForTestId(driver, "MyAgent", 15000)).click().catch(() => undefined);
+        await openMyVta(driver, 15000).catch(() => undefined);
         await sleep(2000);
         if (await existsTestId(driver, "AgentIntroSkip", 2000)) await tapTestId(driver, "AgentIntroSkip", 5000).catch(() => undefined);
         rows = (await driver.$$(`//*[starts-with(@resource-id,"com.ariesbifold:id/AgentSwitcherRow_")]`)).length;
@@ -505,7 +505,7 @@ async function linkCase(driver, which, timing) {
   // Ready, or Linked (VtaLinkDone) — a refusal or the deadline is "not linked", for the row; no Check again tapped
   // for the case, which taps it itself.
   const ready = async (ms = 240000) => (await link.awaitReady({ timeoutMs: ms, checkAgain: false, also: ["VtaLinkDone"], required: false })).value.state === "ready";
-  await (await waitForTestId(driver, "MyAgent", 30000)).click();
+  await openMyVta(driver, 30000);
   await sleep(1500);
 
   if (which === "link-host-sleep" || which === "link-host-lock-after-grant") {
@@ -560,7 +560,7 @@ async function linkCase(driver, which, timing) {
     // A cold start opens on "Enter PIN" a moment after launch (239 gate: the check ran before it showed).
     await waitForTestId(driver, "EnterPIN", 20000).catch(() => undefined);
     await unlockIfLocked(driver);
-    await (await waitForTestId(driver, "MyAgent", 30000)).click();
+    await openMyVta(driver, 30000);
     if (!later) {
       const intro = await existsTestId(driver, "AgentIntro", 60000);
       const after = aclSize();
@@ -736,7 +736,7 @@ async function linkCase(driver, which, timing) {
     await sleep(3000);
     await waitForTestId(driver, "EnterPIN", 10000).catch(() => undefined);
     await unlockIfLocked(driver);
-    await (await waitForTestId(driver, "MyAgent", 15000)).click();
+    await openMyVta(driver, 15000);
     const { continueLink: cont } = (await link.resume({ waitMs: 15000, required: false })).value;
     let same = false;
     let tryAgain = false;
@@ -838,7 +838,7 @@ async function linkCase(driver, which, timing) {
       await sleep(1500);
       await unlockIfLocked(driver).catch(() => undefined);
       if (await existsTestId(driver, "AgentIntroSkip", 1000)) await tapTestId(driver, "AgentIntroSkip", 5000).catch(() => undefined);
-      await waitForTestId(driver, "MyAgent", 15000).then((el) => el.click(), () => undefined).catch(() => undefined);
+      await openMyVta(driver, 15000).catch(() => undefined);
     };
     await nudge();
     const removed = (await link.awaitRemoved({ nudge, timeoutMs: 6.5 * 60_000 })).value;
@@ -951,7 +951,7 @@ async function linkManually(driver) {
   // From My Agent, unless the link screen is already open (after an unlink it is).
   if (!(await existsTestId(driver, "VtaLinkAgentAddress", 2000)) && !(await existsTestId(driver, "VtaLinkWithoutQr", 1000))) {
     await dismissTourIfPresent(driver);
-    await (await waitForTestId(driver, "MyAgent", 30000)).click();
+    await openMyVta(driver, 30000);
     // A phone its agent no longer accepts (its key removed): My Agent says so and offers "Link again", the
     // scanner, in place of "Scan your agent's code". Re-seating the gate's vetter goes this way. bifold #339 offers
     // the address there too (VtaLinkByAddress): that first.
@@ -1159,7 +1159,7 @@ async function testerJourney(driver) {
     // seat. A frame that short can slip between reads, so the return is also
     // recorded, for anyone to look at frame by frame.
     await driver.startRecordingScreen().catch(() => undefined);
-    await (await waitForTestId(driver, "MyAgent", 30000)).click();
+    await openMyVta(driver, 30000);
     const seatAtOnce = await existsTestId(driver, "AgentSeat", 600);
     const video = await driver.stopRecordingScreen().catch(() => "");
     if (video) {
@@ -1173,7 +1173,7 @@ async function testerJourney(driver) {
     }
     console.log("[e2e] journey: back on My Agent, the seat line is there at once");
   } else {
-    await (await waitForTestId(driver, "MyAgent", 30000)).click();
+    await openMyVta(driver, 30000);
   }
   await sleep(2000);
   await assertNoLinkedScreen(driver, "after a tab switch");
@@ -1480,7 +1480,7 @@ async function testerJourney(driver) {
   // A relaunch.
   await restartApp(driver);
   await waitForTestId(driver, "Contacts", 120000);
-  await (await waitForTestId(driver, "MyAgent", 30000)).click();
+  await openMyVta(driver, 30000);
   await sleep(2500);
   await assertNoLinkedScreen(driver, "after a relaunch");
   await openAgentHome(driver);

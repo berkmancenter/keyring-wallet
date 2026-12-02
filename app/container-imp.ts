@@ -401,9 +401,6 @@ export class AppContainer implements Container {
         enableLivePickup,
         enableSharedConnect,
         enableSharedConnectInvite,
-        enableAgentConnect,
-        enableHcp,
-        enableAgentRooms,
         enableTrustedApprovers,
         enableStateVerifiedApprovers,
         enableTrustTestState,
@@ -442,9 +439,9 @@ export class AppContainer implements Container {
         // A saved "on" outlives any default, so bifold's isSharedConnectInviteEnabled() (with its remote off) is this
         // flag's only kill path: keep the read going through it, never inline the saved value.
         loadSwitch(BCLocalStorageKeys.EnableSharedConnectInvite, (val) => (enableSharedConnectInvite = val)),
-        loadSwitch(BCLocalStorageKeys.EnableAgentConnect, (val) => (enableAgentConnect = val)),
-        loadSwitch(BCLocalStorageKeys.EnableHcp, (val) => (enableHcp = val)),
-        loadSwitch(BCLocalStorageKeys.EnableAgentRooms, (val) => (enableAgentRooms = val)),
+        // Agent connect, its rooms and HCP are no longer Developer switches (Alberto, 2026-12-02): they are on for
+        // everyone, below. The values a phone saved under EnableAgentConnect, EnableHcp and EnableAgentRooms are left
+        // where they are and not read.
         // As above: bifold's isTrustedApproversEnabled() (with its remote off) is this flag's only kill path, so every
         // reader goes through it, never the saved value.
         loadSwitch(BCLocalStorageKeys.EnableTrustedApprovers, (val) => (enableTrustedApprovers = val)),
@@ -497,9 +494,6 @@ export class AppContainer implements Container {
           enableLivePickup,
           enableSharedConnect,
           enableSharedConnectInvite,
-          enableAgentConnect,
-          enableHcp,
-          enableAgentRooms,
           enableTrustedApprovers,
           enableStateVerifiedApprovers,
           enableTrustTestState,
@@ -516,12 +510,12 @@ export class AppContainer implements Container {
       // Before the QR sheet first opens: it offers "Show a code" only while this is on.
       setSharedConnectInviteEnabled(state.developer.enableSharedConnectInvite)
       // Before the first stack mounts: the agent routes, the My Agent tab's first screen and the "My VTA" row read
-      // these once, when their stacks mount. bifold's isHcpEnabled() needs both on.
-      setAgentConnectEnabled(state.developer.enableAgentConnect)
-      setHcpEnabled(state.developer.enableHcp)
-      // P1's rooms switch (B3-Z): nothing reads it at mount yet; bifold's isAgentRoomsEnabled() needs agent connect on
-      // too.
-      setAgentRoomsEnabled(state.developer.enableAgentRooms)
+      // these once, when their stacks mount. Agent connect, its rooms (P1) and the HCP lane are on for everyone
+      // (Alberto, 2026-12-02: they left Developer options), whatever a phone saved while they were switches. bifold's
+      // flags still start false, for its own tests; this is what turns them on in the app.
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      setAgentRoomsEnabled(true)
       // Before the agent's first message is read: an offer or an approver's request that arrives is dropped while off.
       setTrustedApproversEnabled(state.developer.enableTrustedApprovers)
       // Before a Guardian card arrives or Who approves opens: both read these at each check.

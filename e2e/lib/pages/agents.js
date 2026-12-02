@@ -20,7 +20,7 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { byTestId, dumpSource, existsTestId, scrollToTestId, tapTestId, waitForTestId } from "../driver.js";
-import { pasteLinkOnScanScreen, passNewPhoneOfferIfShown, unlockIfLocked } from "../flows.js";
+import { openMyVta, pasteLinkOnScanScreen, passNewPhoneOfferIfShown, unlockIfLocked } from "../flows.js";
 import { TEST_ID_PREFIX } from "../config.js";
 import { awaitScreen, clockOf, elog, failWith, idsWithPrefix, rowText, runStep, said, shot, textOf } from "./step.js";
 
@@ -137,9 +137,9 @@ async function readAddedCard(d) {
 
 // ---------------------------------------------------------------- inner moves, shared by the steps
 
-/** Into Your agent: the tab, the introduction skipped wherever it shows, the lock answered. */
+/** Into Your agent: Settings → My VTA (openMyVta), the introduction skipped wherever it shows, the lock answered. */
 async function toHome(d, say, clock = clockOf()) {
-  await tapTestId(d, "MyAgent", 15000);
+  await openMyVta(d, 15000);
   await clock.wait(1500);
   for (let i = 0; i < 10 && !(await existsTestId(d, "AgentHome", 1000)); i++) {
     // An added agent's introduction comes when Your agent first shows it, which can be well after its link's Done
@@ -345,7 +345,7 @@ async function tapSwitchRow(d, wantName, { owner, say, clock }) {
 // ---------------------------------------------------------------- the steps
 
 export const agents = {
-  /** Into Your agent (the My Agent tab), past an introduction or the lock. Ends on AgentHome. Value: its name. */
+  /** Into Your agent (Settings → My VTA), past an introduction or the lock. Ends on AgentHome. Value: its name. */
   open(d, _args = {}, opts = {}) {
     return step(d, "open", opts, async () => {
       await toHome(d, sayOf(opts), clockOf(opts));
@@ -702,7 +702,7 @@ export const agents = {
     const markers = ["ApplyToCommunityButton", "CommunityName", "CommunityHeldElsewhere", "CommunityError", ...AGENT_MARKERS];
     return runStep(d, PAGE, "openCommunityCard", opts, markers, async () => {
       if (!key) throw new Error("openCommunityCard needs the card's key (lib/testIdKeys.js communityCardKey)");
-      await tapTestId(d, "MyAgent", 10000).catch(() => undefined);
+      await openMyVta(d, 10000).catch(() => undefined);
       const open = (await existsTestId(d, `AgentCommunityOpen_${key}`, 5000)) ? `AgentCommunityOpen_${key}` : (await existsTestId(d, "AgentMembershipRow", 1500)) ? "AgentMembershipRow" : "";
       if (!open) throw failWith(`no card for C on Your agent (AgentCommunityOpen_${key})`, { key });
       await tapTestId(d, open, 10000);

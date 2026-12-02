@@ -32,7 +32,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { dumpSource, ensureAppium, existsTestId, scrollToTestId, sleep, stopAppium, tapTestId, waitForTestId } from "./lib/driver.js";
 import { makeDriver, textOf, unlockToHome } from "./lib/keyringRoles.js";
-import { pasteLinkOnScanScreen } from "./lib/flows.js";
+import { pasteLinkOnScanScreen, openMyVta } from "./lib/flows.js";
 import { runGrouped, TIMED_OUT } from "./lib/groupRun.js";
 import { buildLacks } from "./lib/buildHas.js";
 import { APP_ID } from "./lib/config.js";
@@ -381,12 +381,12 @@ try {
         await shot(d, `agents-r9-refused-${way}`);
         // Out, the way under test.
         if (way === "back") await d.back();
-        else if (way === "tab") await tapTestId(d, "MyAgent", 10000);
+        else if (way === "tab") await openMyVta(d, 10000);
         else {
           if (await existsTestId(d, "VtaLinkScanAgain", 3000)) await tapTestId(d, "VtaLinkScanAgain", 10000);
           await sleep(1500);
           await d.back();
-          await tapTestId(d, "MyAgent", 10000);
+          await openMyVta(d, 10000);
         }
         await sleep(3000);
         const home = await existsTestId(d, "AgentHome", 15000);

@@ -33,7 +33,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { existsTestId, scrollToTestId, sleep, stopAppium, tapTestId, ensureAppium, screenshot } from "./lib/driver.js";
 import { makeDriver, textOf, unlockToHome } from "./lib/keyringRoles.js";
-import { pasteLinkFromHome } from "./lib/flows.js";
+import { pasteLinkFromHome, openMyVta } from "./lib/flows.js";
 import { capturePersonaDid, footClear } from "./lib/personaDid.js";
 import { communityCardKey } from "./lib/testIdKeys.js";
 import { createRows } from "./lib/rows.js";
@@ -119,7 +119,7 @@ async function chooseHowToJoin(d) {
     await screenshot(d, "choose-how-to-join").catch(() => undefined);
     return { ok: Boolean(landed) && !/apply to join/i.test(words), detail: `button "${words || "?"}" → ${landed}` };
   });
-  await tapTestId(d, "MyAgent", 10000).catch(() => undefined);
+  await openMyVta(d, 10000).catch(() => undefined);
 }
 
 /**
@@ -127,7 +127,7 @@ async function chooseHowToJoin(d) {
  * set apart (AgentCommunityHighlighted). Rows: join-done-member, join-done-highlight.
  */
 async function doneFlow(d) {
-  await tapTestId(d, "MyAgent", 10000).catch(() => undefined);
+  await openMyVta(d, 10000).catch(() => undefined);
   await join.openCommunity(d, { did: C_DID, name: C_NAME });
   await rows.row("join-done-member", async () => {
     const { check, done, open } = await readMemberState(d);
@@ -164,7 +164,7 @@ async function otherTicketFlow(d, me) {
     rows.row(name, async () => {
       const ticket = execFileSync("bash", ["-c", cmd], { encoding: "utf8", timeout: 120000 }).trim().split("\n").pop();
       if (!/^vetting-ticket:/.test(ticket)) return { ok: false, detail: `${when}: no vetting-ticket from COMMUNITY_B_TICKET_CMD ("${ticket.slice(0, 40)}")` };
-      await tapTestId(d, "MyAgent", 10000).catch(() => undefined);
+      await openMyVta(d, 10000).catch(() => undefined);
       await pasteLinkFromHome(d, ticket).catch((e) => log(`${name}: ${String(e.message).split("\n")[0]}`));
       const field = await scrollToTestId(d, "VettingTicketInput", 6).catch(() => undefined);
       const held = field ? String((await field.getAttribute("text").catch(() => "")) || "").trim() : "";
@@ -256,7 +256,7 @@ async function approvedFlow(d, me) {
     let status = "";
     let how = "";
     for (const until = Date.now() + 90000; Date.now() < until && !isMember(status); ) {
-      await tapTestId(d, "MyAgent", 10000).catch(() => undefined);
+      await openMyVta(d, 10000).catch(() => undefined);
       status = await statusOf(d, 3);
       if (isMember(status)) how = `on its own after ${Math.round((Date.now() - t0) / 1000)} s`;
     }
@@ -291,7 +291,7 @@ async function approvedFlow(d, me) {
   // A build without that line keeps the earlier check, tracked: the role card beside the membership on Your agent.
   if (!buildLacks("CommunityCardRole", { platform: "android" })) {
     await rows.row("join-approved-role-card", async () => {
-      await tapTestId(d, "MyAgent", 10000).catch(() => undefined);
+      await openMyVta(d, 10000).catch(() => undefined);
       let membership = false;
       for (const until = Date.now() + 60000; Date.now() < until && !membership; await sleep(2000)) {
         await scrollToTestId(d, `AgentCard_membership_${key}`, 6).catch(() => undefined);
@@ -326,7 +326,7 @@ async function approvedFlow(d, me) {
     });
   } else {
     await rows.row("join-approved-role-card", async () => {
-      await tapTestId(d, "MyAgent", 10000).catch(() => undefined);
+      await openMyVta(d, 10000).catch(() => undefined);
       let role = false;
       let membership = false;
       for (const until = Date.now() + 60000; Date.now() < until && !(role && membership); await sleep(2000)) {
@@ -426,7 +426,7 @@ try {
       return { ok: !ways, detail: ways ? "the waiting state still shows ways in" : "no JoinWays while waiting" };
     });
   }
-  await tapTestId(d, "MyAgent", 15000);
+  await openMyVta(d, 15000);
   // The status settles after the journey read; it is the row's own label after the first ", " (one accessible
   // element: AgentCommunityOpen_<key> or AgentMembershipRow), or the status child's text on Android.
   const status = await statusOf(d, 10);

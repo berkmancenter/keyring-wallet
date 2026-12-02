@@ -21,6 +21,7 @@ import { ensureAppium, existsTestId, screenshot, scrollToTestId, sleep, stopAppi
 import { makeDriver, unlockToHome } from "./lib/keyringRoles.js";
 import { communityCardKey } from "./lib/testIdKeys.js";
 import { createRows } from "./lib/rows.js";
+import { openMyVta } from "./lib/flows.js";
 
 const CARDS_BACK_TRACKED = "new install: identities not adopted from the agent (planned for 242, Alberto 10-14)";
 
@@ -55,7 +56,7 @@ try {
         if (!(await existsTestId(d, "MyAgent", 10000))) throw e;
       });
       // Your agent → its gear → Agent settings, where "Get your cards from your agent" sits.
-      await tapTestId(d, "MyAgent", 15000);
+      await openMyVta(d, 15000);
       await sleep(2000);
       await scrollToTestId(d, "AgentSettings", 8).catch(() => undefined);
       await tapTestId(d, "AgentSettings", 10000);
@@ -73,7 +74,7 @@ try {
       await screenshot(d, "cards-back-result").catch(() => undefined);
       // Both cards on Your agent's card for C.
       await d.back().catch(() => undefined);
-      await tapTestId(d, "MyAgent", 10000).catch(() => undefined);
+      await openMyVta(d, 10000).catch(() => undefined);
       let membership = false;
       let role = false;
       for (const until = Date.now() + 60000; Date.now() < until && !(membership && role); await sleep(2000)) {

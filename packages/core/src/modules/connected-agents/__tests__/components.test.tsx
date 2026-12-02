@@ -342,10 +342,11 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AiAgentsScreen.tsx -> agentRoomsFlag',
       'screens/agents/AiAgentsScreen.tsx -> answersOthers',
       'screens/agents/AiAgentsScreen.tsx -> components/AgentActionNotice',
-      'screens/agents/AiAgentsScreen.tsx -> hcp/hcpFlag',
       'screens/agents/AiAgentsScreen.tsx -> hcp/hooks',
       'screens/agents/AiAgentsScreen.tsx -> hcp/screens/HcpAgentListView',
       'screens/agents/AiAgentsScreen.tsx -> hcp/screens/HcpRevokeSheet',
+      // HCP only where the VTA serves it (Alberto, 2026-12-02): the tab asks the lane, not the flag.
+      'screens/agents/AiAgentsScreen.tsx -> hcp/useHcpLane',
       // The filled-in pairing command on the connect form and the scan view's paste step, a stopgap until D63
       // (Alberto 12-02): the screens read it with usePairCommand for the row's Share. TODO(D63): remove.
       'screens/agents/AiAgentsScreen.tsx -> pairCommand',

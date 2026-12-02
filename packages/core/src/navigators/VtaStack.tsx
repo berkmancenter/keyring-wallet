@@ -9,8 +9,9 @@
  * The list is `vtaScreens` then `roomScreens`, in today's order. The rooms are registered in both stacks with the
  * switch on, so a room opened from the tab still shows there (§6).
  *
- * One difference in the moved stack, by §7.8 and D20: a screen whose title calls the VTA "your agent" (or "My Agent",
- * now the AI agents' tab) is titled "My VTA" there (`VTA_TITLE_KEYS`). Everything else is the same names, options and
+ * One difference in the moved stack, by §7.8 and D20: the VTA's home, titled "My Agent" in the tab (now the AI agents'
+ * tab), is titled "My VTA" there (`VTA_TITLE_KEYS`). The other VTA screens carry their own titles ("My VTA", "Link your
+ * VTA", "Set up your VTA", 2026-12-02), which the moved stack keeps. Everything else is the same names, options and
  * order.
  */
 import type { ParamListBase, RouteProp } from '@react-navigation/native'
@@ -72,13 +73,12 @@ export type VtaScreensDeps = {
   config: Config
 }
 
-/** The title keys that call the VTA "your agent" or "My Agent": "My VTA" in the moved stack (§7.8, D20). */
-export const VTA_TITLE_KEYS: readonly string[] = [
-  'Screens.MyAgent',
-  'Screens.VtaLink',
-  'Screens.VtaAgent',
-  'Screens.VtaClaim',
-]
+/**
+ * The title keys that still call the VTA "My Agent": "My VTA" in the moved stack (§7.8, D20). Only the home's: since
+ * 2026-12-02 Screens.VtaAgent, Screens.VtaLink and Screens.VtaClaim read "My VTA", "Link your VTA" and "Set up your
+ * VTA" themselves, and mapping them here would put "My VTA" over the last two.
+ */
+export const VTA_TITLE_KEYS: readonly string[] = ['Screens.MyAgent']
 
 /** A title for the moved stack: "My VTA" in place of one that calls the VTA "your agent". */
 export const movedTitle =
