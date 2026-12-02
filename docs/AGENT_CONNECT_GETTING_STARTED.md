@@ -31,7 +31,8 @@ one folder.
 
 ## 2. Add it to Claude Code
 
-Run these in the one folder you will start Claude Code from, so that only that session runs the agent:
+Run these in the one folder you will start Claude Code from, so that only that session runs the agent. Use a folder
+outside the plugin's own (`~/src/vta-agent-memory`): started inside it, Claude Code cannot start the agent.
 
 ```bash
 cd ~/path/to/your-folder
@@ -115,6 +116,8 @@ Its first run asks you to sign in to Claude Code again. It uses no memories, onl
 - **The link expired:** pairing waits five minutes. Run `pair` again; add `--force` to start over.
 - **"This version of Keyring and the plugin can't connect yet":** update Keyring, or pull and re-run `install.sh`.
 - **No reply after pairing:** quit Claude Code (`/exit`) and start it again in the same folder.
+- **`vta-memory` fails to start, with `ENOENT`:** Claude Code was started inside `~/src/vta-agent-memory`. Start it
+  in the folder from step 2 instead.
 - **The session says "Your mediator turned down something this agent sent":** send a report from Keyring
   (**Report a problem**) and tell us; we're looking into it.
 - **Chat stops:** close and restart Claude Code, and reopen Keyring.
