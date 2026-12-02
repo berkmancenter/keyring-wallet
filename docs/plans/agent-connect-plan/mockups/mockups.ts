@@ -454,6 +454,90 @@ export const MOCKUPS: Mockup[] = [
     },
     notes: ['P2 placeholder. "Join" asks for the phone’s lock. An agent never scans a join code (D31).', ROOMS_FROM_MESSAGES],
   },
+  {
+    file: '29-d63-connect-form.svg',
+    title: `Connect an agent, D63: the form (${PLAN} D63)`,
+    draw: (s) => {
+      s.header('Connect an agent')
+      let y = s.body('Name this agent', TOP)
+      y = s.placeholder(y + 4, [CONTENT_W * 0.55]) + 14
+      y = s.body('Memory it can use', y)
+      y = s.layerRow('Education', y + 2)
+      y = s.layerRow('New memory', y)
+      y = s.label('Your VTA keeps this agent to these memories.', y + 2) + 6
+      y = s.layerRow('For 4 hours', y, { muted: 'After 4 hours it has to ask again.' }) + 6
+      y = s.label("You'll run a command in a terminal on the computer where Claude Code runs. It shows a code to scan.", y)
+      s.tertiaryButton('How to set it up', y + 2)
+      s.primaryButton('Continue', BOTTOM)
+      s.tabBar('myAgent')
+    },
+    notes: ['D1. With D63 on, the form has no Share and no command: the terminal line and "How to set it up" (the getting-started page) stay. With D63 off, today\'s Share row stays the default.', 'The purposes rows are left out here for room; they are as in 01.', 'D63 (sign-in style pairing, behind its switch): the words are the accepted D63 brief\'s of 2 December 2026 (docs/briefs); §6 gains them with their keys.'],
+  },
+  {
+    file: '30-d63-waiting.svg',
+    title: `Connect an agent, D63: waiting for the terminal (${PLAN} D63)`,
+    draw: (s) => {
+      s.header('Connect an agent')
+      s.heading('Waiting for your terminal.', TOP + 120)
+      s.tabBar('myAgent')
+    },
+    omits: { primary: 'nothing to press while the phone waits for the terminal\'s answer (at most 20 s, D63).' },
+    notes: ['D3. After the scan, until the terminal answers; and again after the number is sent, until the verdict. The robot and the spinner of the connecting step are not drawn (the kit has none). A resend at 10 s is not shown; no answer at 20 s is 33.', 'D63 (sign-in style pairing, behind its switch): the words are the accepted D63 brief\'s of 2 December 2026 (docs/briefs); §6 gains them with their keys.'],
+  },
+  {
+    file: '31-d63-number.svg',
+    title: `Connect an agent, D63: six digits (${PLAN} D63)`,
+    draw: (s) => {
+      s.header('Connect an agent')
+      let y = s.heading('Enter the number from your terminal', TOP) + 8
+      y = s.body('Type the six digits your terminal shows. You get one try.', y) + 24
+      s.display('_ _ _ _ _ _', y)
+      const b = s.primaryButton('Continue', BOTTOM - 56)
+      s.secondaryButton('Cancel', b + 12)
+      s.tabBar('myAgent')
+    },
+    notes: ['D4. Six cells. Spaces and hyphens typed or pasted are removed ("004 217" fills them); other characters are not taken; leading zeros are kept; Continue is enabled at exactly six. One send, no retype. The phone never shows the number.', 'D63 (sign-in style pairing, behind its switch): the words are the accepted D63 brief\'s of 2 December 2026 (docs/briefs); §6 gains them with their keys.'],
+  },
+  {
+    file: '32-d63-approve.svg',
+    title: `Connect an agent, D63: approve, with the names to check (${PLAN} D63)`,
+    draw: (s) => {
+      s.header('Connect an agent')
+      let y = s.heading('Connect "Notes helper"?', TOP) + 10
+      y = s.body('Run by you, from your own terminal.', y)
+      y = s.body('It will be able to chat with you.', y)
+      y = s.body('It will be able to read and change the memories Education, and no others.', y)
+      y = s.body('For 4 hours, until 15:30.', y + 4)
+      y = s.body('Approving gives access. It is not signing in.', y) + 6
+      y = s.body('Check that your terminal shows the same: VTA vta.example.org, approved by k3f9a-2pq7d.', y) + 6
+      s.body('Only continue if you ran the command in your own terminal just now.', y)
+      s.primaryButton('Approve', BOTTOM)
+      s.tabBar('myAgent')
+    },
+    notes: ['D5. Today\'s Approve with the names line: the VTA by its host name, the granter by fingerprint (two groups of five), as the terminal prints them. No countdown is shown; under 10 s left, 33\'s "too late" line shows instead. The purposes lines are left out here for room; they are as in 05.', '"vta.example.org" and "k3f9a-2pq7d" are samples.', 'D63 (sign-in style pairing, behind its switch): the words are the accepted D63 brief\'s of 2 December 2026 (docs/briefs); §6 gains them with their keys.'],
+  },
+  {
+    file: '33-d63-no-terminal.svg',
+    title: `Connect an agent, D63: no answer from the terminal (${PLAN} D63)`,
+    draw: (s) => {
+      s.header('Connect an agent')
+      s.errorNotice("Couldn't reach your terminal. Run the command again.", TOP)
+      s.primaryButton('Close', BOTTOM)
+      s.tabBar('myAgent')
+    },
+    notes: ['D9. No valid answer 20 s after a send. Too late to approve (D10) is this layout with "It took too long, so nothing was connected. Run the command again."; a wrong number, a used or expired code, a lockout and an unreadable answer are 04\'s and 18\'s layout with their existing lines. No Try again: only a new pair.', 'D63 (sign-in style pairing, behind its switch): the words are the accepted D63 brief\'s of 2 December 2026 (docs/briefs); §6 gains them with their keys.'],
+  },
+  {
+    file: '34-d63-pin-mismatch.svg',
+    title: `Connect an agent, D63: already connected elsewhere (${PLAN} D63)`,
+    draw: (s) => {
+      s.header('Connect an agent')
+      s.errorNotice('This agent is already connected to another VTA or administrator. Check your terminal.', TOP)
+      s.primaryButton('Close', BOTTOM)
+      s.tabBar('myAgent')
+    },
+    notes: ['D11. The number matched, and the agent is pinned to another VTA or granter. The phone names nothing; the terminal says which.', 'D63 (sign-in style pairing, behind its switch): the words are the accepted D63 brief\'s of 2 December 2026 (docs/briefs); §6 gains them with their keys.'],
+  },
 ]
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
