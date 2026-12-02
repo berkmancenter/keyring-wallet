@@ -12,6 +12,8 @@ import {
 } from '@credo-ts/didcomm'
 import { act, fireEvent, render } from '@testing-library/react-native'
 import React from 'react'
+import { StyleSheet } from 'react-native'
+import MaterialCommunityIcon from 'react-native-vector-icons/MaterialCommunityIcons'
 import { GiftedChat } from 'react-native-gifted-chat'
 import type * as reactI18next from 'react-i18next'
 
@@ -28,6 +30,9 @@ import type { AgentMessageRow } from '../chat/messageRows'
 import type { UseAgentChat } from '../chat/useAgentChat'
 import { ChatMessage } from '../../../components/chat/ChatMessage'
 import { AgentChatHeaderTitle } from '../components/AgentChatHeaderTitle'
+import { AgentTag } from '../components/AgentMark'
+import IconButton, { ButtonLocation } from '../../../components/buttons/IconButton'
+import { bifoldTheme } from '../../../theme'
 import AgentChatView, { type AgentChatViewProps, DELIVERY_KEY } from '../screens/AgentChatView'
 
 // The hooks fb-C4 gives, stood in for: the chat service, one agent's chat, and the Messages rows.
@@ -742,6 +747,12 @@ describe('the agent chat header (F3)', () => {
     expect(onOpenDetails).toHaveBeenCalledTimes(1)
   })
 
+  // Review of #1384 (eb): the tag's purple cannot be read on the purple header, so it sits in a white pill.
+  test('the "AI agent" tag sits in a white pill on the dark header', () => {
+    const tag = title().UNSAFE_getByType(AgentTag)
+    expect(StyleSheet.flatten(tag.parent?.props.style)).toMatchObject({ backgroundColor: '#FFFFFF' })
+  })
+
   test('with no owner name, "Belongs to" is left out rather than drawn with no name', () => {
     const tree = title({ ownerName: undefined })
     expect(tree.queryByText('ConnectedAgents.BelongsTo')).toBeNull()
@@ -786,6 +797,9 @@ describe('the agent chat header (F3)', () => {
     const right = render(<BasicAppContext>{options.headerRight()}</BasicAppContext>)
     fireEvent.press(right.getByTestId(id('AgentChatDetails')))
     expect(navigation.navigate).toHaveBeenCalledTimes(2)
+    // The contact chat's header button, in the header's own icon colour (review of #1384, eb).
+    expect(right.UNSAFE_getByType(IconButton).props.buttonLocation).toBe(ButtonLocation.Right)
+    expect(right.UNSAFE_getByType(MaterialCommunityIcon).props.color).toBe(bifoldTheme.ColorPalette.brand.headerIcon)
   })
 
   describe('openAgentDetails', () => {

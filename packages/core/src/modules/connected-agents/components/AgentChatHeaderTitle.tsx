@@ -23,6 +23,9 @@ const styles = StyleSheet.create({
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
   name: { flexShrink: 1, fontFamily: 'SourceSans3-Bold', fontSize: 18 },
   owner: { fontSize: 13, opacity: 0.75 },
+  // The tag on the header's dark ground: the white pill the agent chat's own header had (review of #1384, eb), since
+  // the tag's purple on the purple header cannot be read.
+  tagOnDark: { backgroundColor: '#FFFFFF', borderRadius: 7 },
   press: { flexShrink: 1, borderRadius: 8 },
   pressed: { opacity: 0.6 },
 })
@@ -58,7 +61,9 @@ export const AgentChatHeaderTitle: React.FC<AgentChatHeaderTitleProps> = ({
           >
             {name}
           </ThemedText>
-          <AgentTag />
+          <View style={styles.tagOnDark}>
+            <AgentTag />
+          </View>
         </View>
         {ownerName ? (
           <ThemedText style={[styles.owner, tintColor ? { color: tintColor } : null]} numberOfLines={1}>

@@ -20,9 +20,8 @@
 import { HeaderHeightContext } from '@react-navigation/elements'
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Pressable } from 'react-native'
-import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
+import IconButton, { ButtonLocation } from '../../components/buttons/IconButton'
 import { useAgentChat, useAgentChatService } from '../../modules/connected-agents/chat/useAgentChat'
 import { AgentChatHeaderTitle } from '../../modules/connected-agents/components/AgentChatHeaderTitle'
 import { useAgentOwnerName } from '../../modules/connected-agents/ownerName'
@@ -91,17 +90,15 @@ const Chat: React.FC<AgentChatScreenProps> = ({ navigation, route }) => {
           style={style}
         />
       ),
+      // The contact chat's header button (InfoIcon's), so its colour is the header's own (review of #1384, eb).
       headerRight: () => (
-        <Pressable
-          onPress={openDetails}
-          accessibilityRole="button"
+        <IconButton
+          buttonLocation={ButtonLocation.Right}
           accessibilityLabel={t('Chat.Details')}
-          hitSlop={8}
-          style={{ paddingHorizontal: 12 }}
           testID={testIdWithKey('AgentChatDetails')}
-        >
-          <Icon name="information-outline" size={26} />
-        </Pressable>
+          onPress={openDetails}
+          icon="information-outline"
+        />
       ),
     })
   }, [navigation, name, ownerName, openDetails, t])
