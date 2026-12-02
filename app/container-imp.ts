@@ -369,6 +369,14 @@ export class AppContainer implements Container {
 
     this._container.registerInstance(TOKENS.UTIL_PROOF_TEMPLATE, getProofRequestTemplates)
     this._container.registerInstance(TOKENS.LOAD_STATE, async (dispatch: React.Dispatch<ReducerAction<unknown>>) => {
+      // First, before any stored value is read, so no read that fails or hangs can keep them off: agent connect, its
+      // rooms (P1) and the HCP lane are on for everyone (Alberto, 2026-12-02: they left Developer options), whatever a
+      // phone saved while they were switches. bifold's flags still start false, for its own tests; this is what turns
+      // them on in the app, before the first stack mounts (the agent routes, the My Agent tab's first screen and the
+      // "My VTA" row read them once, when their stacks mount).
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      setAgentRoomsEnabled(true)
       const loadState = async <Type>(key: LocalStorageKeys | BCLocalStorageKeys, updateVal: (val: Type) => void) => {
         const data = (await this.storage.getValueForKey(key)) as Type
         if (data) {
@@ -509,13 +517,6 @@ export class AppContainer implements Container {
       setSharedConnectEnabled(state.developer.enableSharedConnect)
       // Before the QR sheet first opens: it offers "Show a code" only while this is on.
       setSharedConnectInviteEnabled(state.developer.enableSharedConnectInvite)
-      // Before the first stack mounts: the agent routes, the My Agent tab's first screen and the "My VTA" row read
-      // these once, when their stacks mount. Agent connect, its rooms (P1) and the HCP lane are on for everyone
-      // (Alberto, 2026-12-02: they left Developer options), whatever a phone saved while they were switches. bifold's
-      // flags still start false, for its own tests; this is what turns them on in the app.
-      setAgentConnectEnabled(true)
-      setHcpEnabled(true)
-      setAgentRoomsEnabled(true)
       // Before the agent's first message is read: an offer or an approver's request that arrives is dropped while off.
       setTrustedApproversEnabled(state.developer.enableTrustedApprovers)
       // Before a Guardian card arrives or Who approves opens: both read these at each check.

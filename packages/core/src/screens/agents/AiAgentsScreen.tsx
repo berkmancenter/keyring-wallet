@@ -14,6 +14,7 @@
  * list is drawn exactly as before, and no HCP hook is called. While the answer for this VTA is not in, a neutral
  * loading state, so the tab never draws one list and then the other.
  */
+import { useIsFocused } from '@react-navigation/native'
 import type { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -260,7 +261,8 @@ const LaneChecking: React.FC = () => {
 }
 
 const AiAgentsScreen: React.FC<AiAgentsScreenProps> = (props) => {
-  const lane = useHcpLane()
+  // Shown again: a VTA that gave no list is asked again (bounded, hcpServed.ts).
+  const lane = useHcpLane(useIsFocused())
   if (lane === 'checking') return <LaneChecking />
   return lane === 'hcp' ? <HcpAgentList {...props} /> : <BaseAgentList {...props} />
 }

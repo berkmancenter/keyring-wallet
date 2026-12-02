@@ -1,10 +1,11 @@
 /**
  * HCP only where the VTA serves it (Alberto, 2026-12-02): the answer `useHcpLane` reads. Served only when the agent
- * lists both of the lane's tasks; every other answer, a failure and a timeout are "not served", so the tab draws the
- * base list and is never stuck.
+ * lists both of the lane's tasks; a list without them is "not served", kept. No list, a failure and a timeout are
+ * "failed": the tab draws the base list (never stuck), and the VTA is asked again later, a bounded number of times.
  */
 import {
   checkHcpServed,
+  HCP_DISCOVERY_MAX_ASKS,
   HCP_DISCOVERY_TIMEOUT_MS,
   HCP_LANE_TASKS,
   hcpServedKnown,
@@ -41,21 +42,45 @@ describe('which VTAs serve the HCP lane', () => {
     expect(await checkHcpServed(VTA, async () => [...BASE, HCP_GRANTS_REQUEST])).toBe('notServed')
   })
 
-  it('no list, a failure, or no answer in time: not served (fail closed to the base list)', async () => {
-    expect(await checkHcpServed(VTA, async () => undefined)).toBe('notServed')
+  it('no list, an empty one, a failure, or no answer in time: failed (the base list, never stuck)', async () => {
+    expect(await checkHcpServed(VTA, async () => undefined)).toBe('failed')
     resetHcpServedForTests()
-    expect(await checkHcpServed(VTA, () => Promise.reject(new Error('no session')))).toBe('notServed')
+    expect(await checkHcpServed(VTA, async () => [])).toBe('failed')
+    resetHcpServedForTests()
+    expect(await checkHcpServed(VTA, () => Promise.reject(new Error('no session')))).toBe('failed')
     resetHcpServedForTests()
     jest.useFakeTimers()
     try {
       const answer = checkHcpServed(VTA, () => new Promise<string[]>(() => undefined))
-      expect(hcpServedKnown()).toEqual({ vtaDid: VTA, served: 'checking' })
+      expect(hcpServedKnown()).toMatchObject({ vtaDid: VTA, served: 'checking' })
       jest.advanceTimersByTime(HCP_DISCOVERY_TIMEOUT_MS)
-      expect(await answer).toBe('notServed')
-      expect(hcpServedKnown()).toEqual({ vtaDid: VTA, served: 'notServed' })
+      expect(await answer).toBe('failed')
+      expect(hcpServedKnown()).toMatchObject({ vtaDid: VTA, served: 'failed' })
+      expect(isHcpServedFor(VTA)).toBe(false)
     } finally {
       jest.useRealTimers()
     }
+  })
+
+  it('a failure is asked again, at most HCP_DISCOVERY_MAX_ASKS times for one VTA', async () => {
+    const list = jest.fn(() => Promise.reject(new Error('offline')))
+    for (let i = 0; i < HCP_DISCOVERY_MAX_ASKS + 2; i++) expect(await checkHcpServed(VTA, list)).toBe('failed')
+    expect(list).toHaveBeenCalledTimes(HCP_DISCOVERY_MAX_ASKS)
+  })
+
+  it('a failure, then a list on the next ask: the answer is the list', async () => {
+    const list = jest.fn<Promise<readonly string[] | undefined>, []>()
+    list.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(HCP_LANE_TASKS)
+    expect(await checkHcpServed(VTA, list)).toBe('failed')
+    expect(await checkHcpServed(VTA, list)).toBe('served')
+  })
+
+  it('CONTROL: a definite "not served" is kept, never asked again', async () => {
+    const list = jest.fn(async () => BASE)
+    await checkHcpServed(VTA, list)
+    await checkHcpServed(VTA, list)
+    await checkHcpServed(VTA, list)
+    expect(list).toHaveBeenCalledTimes(1)
   })
 
   it('CONTROL: an answer inside the wait is the answer, not the timeout', async () => {
@@ -90,7 +115,7 @@ describe('which VTAs serve the HCP lane', () => {
     await checkHcpServed(OTHER, async () => BASE)
     answerFirst([...HCP_LANE_TASKS])
     await first
-    expect(hcpServedKnown()).toEqual({ vtaDid: OTHER, served: 'notServed' })
+    expect(hcpServedKnown()).toMatchObject({ vtaDid: OTHER, served: 'notServed' })
     expect(isHcpServedFor(VTA)).toBe(false)
   })
 

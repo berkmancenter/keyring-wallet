@@ -5,9 +5,11 @@
  *
  * - **served:** it lists both of the lane's tasks (`HCP_LANE_TASKS`): the tab draws the HCP list, as it did with the
  *   Developer switch on.
- * - **notServed:** it lists them not, lists nothing, cannot be asked, fails, or does not answer in time
- *   (`HCP_DISCOVERY_TIMEOUT_MS`): the tab draws the base list and its Connect, exactly as with HCP off. It fails closed
- *   to the base list, never stuck.
+ * - **notServed:** it answered with a list that lacks them: the tab draws the base list and its Connect, exactly as with
+ *   HCP off. A definite answer, kept for that VTA.
+ * - **failed:** no list (nothing listed, cannot be asked, an error, or no answer within `HCP_DISCOVERY_TIMEOUT_MS`): the
+ *   tab draws the base list too, so it fails closed and is never stuck. Not kept as an answer: the next ask (the tab
+ *   shown again) asks again, up to `HCP_DISCOVERY_MAX_ASKS` asks per VTA per run.
  * - **checking:** asked, no answer yet: the tab shows a neutral loading state, so it never draws one list and then the
  *   other.
  *
@@ -24,11 +26,14 @@ export const HCP_LANE_TASKS: readonly string[] = [HCP_GRANTS_REQUEST, HCP_GRANTS
 /** How long the tab waits for the agent's task list before it draws the base list. */
 export const HCP_DISCOVERY_TIMEOUT_MS = 10 * 1000
 
-export type HcpServed = 'checking' | 'served' | 'notServed'
+/** How many times one VTA is asked in a run while it gives no list: then the base list stays, unasked. */
+export const HCP_DISCOVERY_MAX_ASKS = 3
 
-type Known = { vtaDid: string | undefined; served: HcpServed }
+export type HcpServed = 'checking' | 'served' | 'notServed' | 'failed'
 
-let known: Known = { vtaDid: undefined, served: 'notServed' }
+type Known = { vtaDid: string | undefined; served: HcpServed; asks: number }
+
+let known: Known = { vtaDid: undefined, served: 'notServed', asks: 0 }
 let asked = 0
 const listeners = new Set<() => void>()
 
@@ -53,8 +58,9 @@ export const isHcpServedFor = (vtaDid: string | undefined): boolean =>
 export const isHcpServedNow = (): boolean => known.served === 'served'
 
 /**
- * Ask whether `vtaDid` serves the lane, through `listTypes` (the agent's task list), unless the answer for it is kept.
- * No VTA: not served, nothing asked. Every failure and a timeout answer "notServed".
+ * Ask whether `vtaDid` serves the lane, through `listTypes` (the agent's task list), unless a definite answer for it is
+ * kept, or it has been asked `HCP_DISCOVERY_MAX_ASKS` times with no list. No VTA: not served, nothing asked. No list, an
+ * error or a timeout answers "failed".
  */
 export async function checkHcpServed(
   vtaDid: string | undefined,
@@ -62,29 +68,36 @@ export async function checkHcpServed(
   timeoutMs: number = HCP_DISCOVERY_TIMEOUT_MS
 ): Promise<HcpServed> {
   if (!vtaDid) {
-    if (known.vtaDid !== undefined || known.served !== 'notServed') set({ vtaDid: undefined, served: 'notServed' })
+    if (known.vtaDid !== undefined || known.served !== 'notServed')
+      set({ vtaDid: undefined, served: 'notServed', asks: 0 })
     return 'notServed'
   }
-  if (known.vtaDid === vtaDid && known.served !== 'checking') return known.served
+  const same = known.vtaDid === vtaDid
+  if (same && (known.served === 'served' || known.served === 'notServed' || known.served === 'checking')) {
+    return known.served
+  }
+  const asks = same ? known.asks : 0
+  if (same && known.served === 'failed' && asks >= HCP_DISCOVERY_MAX_ASKS) return 'failed'
   const mine = ++asked
-  set({ vtaDid, served: 'checking' })
+  set({ vtaDid, served: 'checking', asks: asks + 1 })
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<HcpServed>((resolve) => {
-    timer = setTimeout(() => resolve('notServed'), timeoutMs)
+    timer = setTimeout(() => resolve('failed'), timeoutMs)
   })
   const listed = listTypes().then(
-    (types): HcpServed => (types && HCP_LANE_TASKS.every((t) => types.includes(t)) ? 'served' : 'notServed'),
-    (): HcpServed => 'notServed'
+    (types): HcpServed =>
+      !types || types.length === 0 ? 'failed' : HCP_LANE_TASKS.every((t) => types.includes(t)) ? 'served' : 'notServed',
+    (): HcpServed => 'failed'
   )
   const served = await Promise.race([listed, late])
   if (timer) clearTimeout(timer)
   // Only the latest ask, for the VTA still asked about, may set the answer.
-  if (mine === asked && known.vtaDid === vtaDid) set({ vtaDid, served })
+  if (mine === asked && known.vtaDid === vtaDid) set({ vtaDid, served, asks: known.asks })
   return served
 }
 
 /** Tests only: forget the answer kept. */
 export function resetHcpServedForTests(): void {
   asked++
-  known = { vtaDid: undefined, served: 'notServed' }
+  known = { vtaDid: undefined, served: 'notServed', asks: 0 }
 }

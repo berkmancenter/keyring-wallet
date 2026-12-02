@@ -10,13 +10,14 @@ import { setHcpEnabled } from '../hcpFlag'
 import { HCP_DISCOVERY_TIMEOUT_MS, HCP_LANE_TASKS, resetHcpServedForTests } from '../hcpServed'
 import { useHcpLane } from '../useHcpLane'
 
-const mockState = { vta: undefined as string | undefined }
+const mockState = { vta: undefined as string | undefined, linkRestored: true }
 const mockListeners = new Set<() => void>()
 const mockServedTypes = jest.fn()
 const mockAgent = { current: {} as object | undefined }
 
 jest.mock('../../../trust-tasks/module/vtaAgent', () => ({
   vtaAgent: {
+    // A new object on each change, as the controller's own state is: useSyncExternalStore reads its fields.
     getState: () => mockState,
     subscribe: (l: () => void) => {
       mockListeners.add(l)
@@ -40,6 +41,7 @@ beforeEach(() => {
   resetHcpServedForTests()
   mockServedTypes.mockReset()
   mockState.vta = VTA
+  mockState.linkRestored = true
   mockAgent.current = {}
   setAgentConnectEnabled(true)
   setHcpEnabled(true)
@@ -117,6 +119,58 @@ describe('the AI agents tab follows what the VTA serves', () => {
     mockAgent.current = {}
     rerender({})
     await waitFor(() => expect(result.current).toBe('hcp'))
+  })
+
+  it('the VTA link not restored yet: checking, even with no VTA, so the base list never comes first', async () => {
+    mockState.vta = undefined
+    mockState.linkRestored = false
+    mockServedTypes.mockResolvedValue(HCP_LANE_TASKS)
+    const { result } = renderHook(() => useHcpLane())
+    expect(result.current).toBe('checking')
+    expect(mockServedTypes).not.toHaveBeenCalled()
+    // Restored, with the HCP VTA: the HCP list, and the base list was never drawn.
+    await act(async () => {
+      mockState.linkRestored = true
+      mockState.vta = VTA
+      for (const l of mockListeners) l()
+    })
+    await waitFor(() => expect(result.current).toBe('hcp'))
+  })
+
+  it('CONTROL: restored with no VTA: the base list', async () => {
+    mockState.vta = undefined
+    mockState.linkRestored = false
+    const { result } = renderHook(() => useHcpLane())
+    expect(result.current).toBe('checking')
+    await act(async () => {
+      mockState.linkRestored = true
+      for (const l of mockListeners) l()
+    })
+    expect(result.current).toBe('base')
+  })
+
+  it('no list the first time: the base list; shown again, asked again, and the answer followed', async () => {
+    mockServedTypes.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(HCP_LANE_TASKS)
+    const { result, rerender } = renderHook(({ focused }: { focused: boolean }) => useHcpLane(focused), {
+      initialProps: { focused: true },
+    })
+    await waitFor(() => expect(result.current).toBe('base'))
+    rerender({ focused: false })
+    rerender({ focused: true })
+    await waitFor(() => expect(result.current).toBe('hcp'))
+    expect(mockServedTypes).toHaveBeenCalledTimes(2)
+  })
+
+  it('CONTROL: a definite "not served" is not asked again when the tab is shown again', async () => {
+    mockServedTypes.mockResolvedValue(['https://trusttasks.org/spec/auth/whoami/0.1'])
+    const { result, rerender } = renderHook(({ focused }: { focused: boolean }) => useHcpLane(focused), {
+      initialProps: { focused: true },
+    })
+    await waitFor(() => expect(result.current).toBe('base'))
+    rerender({ focused: false })
+    rerender({ focused: true })
+    await act(async () => undefined)
+    expect(mockServedTypes).toHaveBeenCalledTimes(1)
   })
 
   it('CONTROL: HCP off (agent connect off): the base list, nothing asked', async () => {

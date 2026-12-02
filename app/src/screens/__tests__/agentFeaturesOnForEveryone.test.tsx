@@ -107,6 +107,25 @@ describe('the start-up turns all three on (container-imp.ts)', () => {
     expect(await load()).toEqual([true, true, true])
   })
 
+  it('a stored value that cannot be read does not keep them off: turned on before any read', async () => {
+    jest.spyOn(PersistentStorage.prototype, 'getValueForKey').mockImplementation(async () => {
+      throw new Error('storage unavailable')
+    })
+    const { app } = composeContainers(
+      ((key: string) => key) as never,
+      () => undefined,
+      () => undefined
+    )
+    await app
+      .resolve(TOKENS.LOAD_STATE)(jest.fn())
+      .catch(() => undefined)
+    expect([mockSetAgentConnectEnabled, mockSetHcpEnabled, mockSetAgentRoomsEnabled].map((m) => m.mock.calls)).toEqual([
+      [[true]],
+      [[true]],
+      [[true]],
+    ])
+  })
+
   it('CONTROL: what a phone saved while they were switches (off) is not read: still on, all three', async () => {
     saved.set(BCLocalStorageKeys.EnableAgentConnect, false)
     saved.set(BCLocalStorageKeys.EnableHcp, false)
