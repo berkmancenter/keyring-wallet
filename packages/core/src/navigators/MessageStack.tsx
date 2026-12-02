@@ -16,7 +16,14 @@ import RoomPart, { roomPartTitle } from '../modules/rooms/screens/RoomPart'
 import { MessageStackParams, Screens } from '../types/navigators'
 
 import { useDefaultStackOptions } from './defaultStackOptions'
+import { inConnectedAgentsRoot } from './inConnectedAgentsRoot'
+import { withAgentChats } from './withAgentChats'
 import { TOKENS, useServices } from '../container-api'
+
+// Messages lists the agent chats among its rows, so it is inside the agent-connect root when there is one (283.5: no
+// agent was listed). The chat it opens carries its own root, as My Agent's does: the build is shared.
+const MessagesWithAgentChats = withAgentChats(Messages)
+const AgentChat = inConnectedAgentsRoot(AgentChatScreen)
 
 interface MessageStackProps {
   route?: RouteProp<ParamListBase>
@@ -45,7 +52,7 @@ const MessageStack: React.FC<MessageStackProps> = ({ route, navigation }) => {
     <Stack.Navigator screenOptions={{ ...defaultStackOptions }}>
       <Stack.Screen
         name={Screens.Messages}
-        component={Messages}
+        component={MessagesWithAgentChats}
         options={{ title: t('Screens.Messages'), ...ScreenOptionsDictionary[Screens.Messages] }}
       />
       <Stack.Screen
@@ -89,7 +96,7 @@ const MessageStack: React.FC<MessageStackProps> = ({ route, navigation }) => {
       {agentConnect ? (
         <Stack.Screen
           name={Screens.AgentChat}
-          component={AgentChatScreen}
+          component={AgentChat}
           options={{ ...ScreenOptionsDictionary[Screens.AgentChat] }}
         />
       ) : null}

@@ -21,6 +21,8 @@ import { administeredVtaDid, ConnectedAgentsRoot } from '../ConnectedAgentsRoot'
 import { setHcpEnabled } from '../hcp/hcpFlag'
 import { hcpPorts, useHcpPorts } from '../hcp/hooks'
 import { connectedAgentsServices } from '../services'
+import { inConnectedAgentsRoot } from '../../../navigators/inConnectedAgentsRoot'
+import { withAgentChats } from '../../../navigators/withAgentChats'
 import { AgentConnectionStore } from '../store'
 
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
@@ -361,6 +363,44 @@ describe("ConnectedAgentsRoot's noVta (the 7.11 walk, companion 2026-11-28-al-2,
   })
 })
 
+// 283.5: Messages lists the agent chats only from inside the root; and it must always draw, root or not.
+describe('withAgentChats (Messages)', () => {
+  let shown: { drawn: boolean; chat?: AgentChatService } = { drawn: false }
+  const Screen: React.FC = () => {
+    shown = { drawn: true, chat: useAgentChatService() }
+    return <Text>messages</Text>
+  }
+  const Wrapped = withAgentChats(Screen)
+  beforeEach(() => {
+    shown = { drawn: false }
+  })
+
+  it('switch on and a VTA administered: the screen has the agent chat service', async () => {
+    setAgentConnectEnabled(true)
+    render(<Wrapped />)
+    await act(async () => undefined)
+    expect(shown.drawn).toBe(true)
+    expect(shown.chat).toBeDefined()
+  })
+
+  it('CONTROL: switch off: the plain screen, drawn, with no service and nothing built', async () => {
+    const tree = render(<Wrapped />)
+    await act(async () => undefined)
+    expect(tree.getByText('messages')).toBeTruthy()
+    expect(shown.chat).toBeUndefined()
+    expect(builtChat).not.toHaveBeenCalled()
+  })
+
+  it('CONTROL: switch on and no VTA: the plain screen, drawn (never blank, never the agent screens\' "no VTA")', async () => {
+    setAgentConnectEnabled(true)
+    mockVta.link = { kind: 'notLinked' }
+    const tree = render(<Wrapped />)
+    await act(async () => undefined)
+    expect(tree.getByText('messages')).toBeTruthy()
+    expect(shown.chat).toBeUndefined()
+  })
+})
+
 describe('one build shared by every root mounted (run 1 on 283, M2)', () => {
   // Each agent screen carries its own root, and a pushed screen keeps the one under it mounted: two roots at once.
   let seenA: { services?: ConnectedAgentsServices; chat?: AgentChatService } = {}
@@ -403,6 +443,27 @@ describe('one build shared by every root mounted (run 1 on 283, M2)', () => {
     expect(mockReconciled).toEqual([1, 1])
     expect(seenA.services).toBe(built.mock.results[0].value)
     expect(seenB.services).toBe(seenA.services)
+    expect(seenB.chat).toBe(seenA.chat)
+  })
+
+  // 283.5: Messages now carries a root too (withAgentChats), beside My Agent's screens (inConnectedAgentsRoot).
+  it("Messages' root and an agent screen's root at once: still one chat, one carrier, one control, one start", async () => {
+    setAgentConnectEnabled(true)
+    const start = jest.spyOn(chatProto(), 'start')
+    const MessagesLike = withAgentChats(ChildA)
+    const AgentScreen = inConnectedAgentsRoot(ChildB)
+    render(
+      <>
+        <MessagesLike />
+        <AgentScreen />
+      </>
+    )
+    await act(async () => undefined)
+    expect(builtChat).toHaveBeenCalledTimes(1)
+    expect(carrierMade).toHaveBeenCalledTimes(1)
+    expect(controlMade).toHaveBeenCalledTimes(1)
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(seenA.chat).toBeDefined()
     expect(seenB.chat).toBe(seenA.chat)
   })
 
