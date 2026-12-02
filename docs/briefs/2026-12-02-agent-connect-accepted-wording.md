@@ -64,6 +64,12 @@ Accepted on 2026-12-01 and built; each is in `proposedCopy.ts` until plan §6 qu
 | F12, a memory's delete        | `Delete`, `DeleteMemoryBody_one`/`_other` (en "the items in it") | Delete memory                                         | #1361 |
 | The pairing command (stopgap) | `PairCommandLabel`, removed when D63 lands                       | Run this in a terminal on your computer:              | #1388 |
 
+**Replaced the same day.** Seen on a phone with 283.4, the command filled the connect form. Alberto replaced the
+label and the command box with one line and Share, and a link under it (#1395): `PairCommandShareLine`, "Send the
+pairing command to your computer and run it. It shows a code to scan.", with `Global.Share`, and `PairCommandHowTo`,
+"How to set it up", which opens the getting-started page on `main`. `PairCommandLabel` is removed; the command is no
+longer drawn on the screen.
+
 ## Who does what
 
 | Part                                   | Whose                                                |
