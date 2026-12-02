@@ -26,6 +26,21 @@ corresponds to his split if any".
 M2 (the request storm), the Unlink row for M5, F1 to F13, F15 and F16: the screens, the copy and the app's own
 requests.
 
+## Agreed on 2026-12-01
+
+On a call on 2026-12-01 the two maintainers agreed that your side makes these fixes, on fork #52 and the pull requests
+after it (agreed on a call between the maintainers, relayed by the lab lane):
+
+1. `meta.seq` as a string in the host's channel notification (item 5 below).
+2. Inbox events marked shown only after a push succeeds, so a rejected push loses nothing (item 5).
+3. The host's channel flag documented, or the channel allowlisted (item 5).
+4. A one-folder install recommended, or a second `serve` for the same agent refused (item 2).
+5. A mediator 403 `e.p.delivery.refused` explained, in place of "doesn't know why" (M7's message on the plugin's
+   side; the refusal itself is fixed on Alberto's side, below).
+6. Pairing without a typed `--granter-did`, per D63 (item 1).
+
+Item 3 (F14, restart or reconnect) and item 4 (M5's persistence) are not in that list and stay open with your side.
+
 ## Your items
 
 1. **M1: no chat reply without `--granter-did`.** The agent was paired with no granter declared, so it has no
