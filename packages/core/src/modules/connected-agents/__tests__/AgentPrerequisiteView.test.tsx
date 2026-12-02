@@ -28,6 +28,32 @@ describe('AgentPrerequisiteView', () => {
     expect(onOpenMyVta).toHaveBeenCalledTimes(1)
   })
 
+  // IN-1213: with no persona, "Open My VTA" alone was a dead end; the first way on is joining a community, with My VTA
+  // kept under it for bringing back the communities a VTA already holds.
+  it('noPersona: "Join a community" first, then "Open My VTA" under it, each doing its own', () => {
+    const onJoinCommunity = jest.fn()
+    const onOpenMyVta = jest.fn()
+    const view = show(
+      <AgentPrerequisiteView kind="noPersona" onJoinCommunity={onJoinCommunity} onOpenMyVta={onOpenMyVta} />
+    )
+    expect(view.getByText('ConnectedAgents.JoinCommunity')).toBeTruthy()
+    // Join first, then My VTA under it, in the order drawn.
+    const drawn = JSON.stringify(view.toJSON())
+    expect(drawn.indexOf(id('AgentNoPersonaJoin'))).toBeGreaterThan(-1)
+    expect(drawn.indexOf(id('AgentNoPersonaJoin'))).toBeLessThan(drawn.indexOf(id('AgentOpenMyVta')))
+    fireEvent.press(view.getByTestId(id('AgentNoPersonaJoin')))
+    expect(onJoinCommunity).toHaveBeenCalledTimes(1)
+    expect(onOpenMyVta).not.toHaveBeenCalled()
+    fireEvent.press(view.getByTestId(id('AgentOpenMyVta')))
+    expect(onOpenMyVta).toHaveBeenCalledTimes(1)
+  })
+
+  it('// control: noVta never offers joining a community, even when given the way', () => {
+    const view = show(<AgentPrerequisiteView kind="noVta" onJoinCommunity={jest.fn()} onOpenMyVta={jest.fn()} />)
+    expect(view.queryByTestId(id('AgentNoPersonaJoin'))).toBeNull()
+    expect(view.getByTestId(id('AgentOpenMyVta'))).toBeTruthy()
+  })
+
   it('// control: with no way to open My VTA given, the words stand alone, with no button that does nothing', () => {
     const view = show(<AgentPrerequisiteView kind="noPersona" />)
     expect(view.getByText('ConnectedAgents.NoPersonaTitle')).toBeTruthy()

@@ -16,6 +16,23 @@ export const useOpenMyVta = (): (() => void) => {
 }
 
 /**
+ * Joining a community (IN-1213): My VTA's Join screen (`Screens.VtiJoin`), opened over My VTA's home, so Back reaches
+ * the home, where the communities a VTA already holds are brought back. The route "Join a community" takes after a VTA
+ * is set up (`VtaCreateAgent`).
+ */
+export const useOpenJoinCommunity = (): (() => void) => {
+  const navigation = useNavigation<NavigationProp<RootStackParams>>()
+  return useCallback(
+    () =>
+      navigation.navigate(Stacks.SettingStack, {
+        screen: Screens.MyVta,
+        params: { screen: Screens.VtiJoin, initial: false },
+      }),
+    [navigation]
+  )
+}
+
+/**
  * What an agent screen draws when this phone administers no VTA: `ConnectedAgentsRoot`'s `noVta`, given by the My
  * Agent stack (the Contacts rows give none). A container: the view and its words are the module's.
  */

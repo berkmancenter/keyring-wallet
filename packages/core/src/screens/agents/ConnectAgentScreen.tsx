@@ -44,7 +44,7 @@ import { readTrigger } from '../../modules/trust-tasks/module/triggerLink'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 
 import { AgentKeepConnectedSheet, askOwnerQuietly, formatAgentTime, pickerCreate } from './AgentDetailsScreen'
-import { useOpenMyVta } from './AgentNoVta'
+import { useOpenJoinCommunity, useOpenMyVta } from './AgentNoVta'
 
 type ConnectAgentScreenProps = StackScreenProps<MyAgentStackParams, Screens.ConnectAgent>
 
@@ -121,6 +121,7 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) =
   const pairing = useAgentPairing()
   const guard = useConnectGuard()
   const openMyVta = useOpenMyVta()
+  const openJoinCommunity = useOpenJoinCommunity()
   const { memories, loading: memoriesLoading, create } = useMemories()
   const { personas, loading: personasLoading, failed: personasFailed, refresh: readPersonasAgain } = usePersonaList()
   // A scanned code the pairing cannot take, and the digits typed (kept under a wrong number, §6).
@@ -212,6 +213,7 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation }) =
           onContinue={onContinue}
           onClose={back}
           onOpenMyVta={openMyVta}
+          onJoinCommunity={openJoinCommunity}
           onCheckAgain={() => void readPersonasAgain()}
         />
       )
