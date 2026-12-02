@@ -69,6 +69,24 @@ export const releaseText = (status: Pick<OtaStatus, 'embedded' | 'release'>, sto
   return status.release ?? 'not named in this update'
 }
 
+/**
+ * The release of the update installed over the store build ("283.4"), for the Menu's version line (testers' IN-1205,
+ * IN-1207): the same source as the Developer screen's Release line. Undefined with the store build's own bundle, with
+ * OTA off, for an update that names no release, and when the loader cannot be read.
+ */
+export const updateRelease = (status: Pick<OtaStatus, 'enabled' | 'embedded' | 'release'>): string | undefined =>
+  status.enabled && !status.embedded && status.release ? status.release : undefined
+
+/** {@link updateRelease} of the running app; registered on core's `TOKENS.UTIL_APP_UPDATE` (container-imp.ts). */
+export const currentUpdateRelease = (): string | undefined => {
+  if (!isOtaEnabled()) return undefined
+  try {
+    return updateRelease(readOtaStatus())
+  } catch {
+    return undefined
+  }
+}
+
 /** The label, or undefined when OTA is off or the loader cannot be read (tests, a build without it). */
 export const currentOtaLabel = (): string | undefined => {
   if (!isOtaEnabled()) return undefined

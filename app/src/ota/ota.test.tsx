@@ -5,7 +5,7 @@ import { Platform, Text } from 'react-native'
 import { exists, readFile } from 'react-native-fs'
 
 import { isOtaEnabled, otaUpdateUrl } from './otaConfig'
-import { otaLabel, OtaClient, readOtaStatus, releaseText } from './otaStatus'
+import { otaLabel, OtaClient, readOtaStatus, releaseText, updateRelease } from './otaStatus'
 import { DEFAULT_RING, ensureRing, isRing, setRing } from './rings'
 import { withOta } from './withOta'
 
@@ -364,5 +364,19 @@ describe('withOta', () => {
     expect(withOta(App, 'https://ota.example.org/hot-updater', log)).toBe(App)
     expect(wrap).not.toHaveBeenCalled()
     expect(log).toHaveBeenCalledWith('loader unavailable, running without updates', expect.anything())
+  })
+})
+
+// The Menu's version line (testers' IN-1205, IN-1207): the update's release, or nothing.
+describe('updateRelease', () => {
+  it('names the installed update by its release', () => {
+    expect(updateRelease({ enabled: true, embedded: false, release: '283.4' })).toBe('283.4')
+  })
+
+  it("CONTROL: nothing for the store build's own bundle, with OTA off, or for an update that names no release", () => {
+    // The store build's own bundle is never named as an update, whatever release value comes with it.
+    expect(updateRelease({ enabled: true, embedded: true, release: '283.4' })).toBeUndefined()
+    expect(updateRelease({ enabled: false, embedded: false, release: '283.4' })).toBeUndefined()
+    expect(updateRelease({ enabled: true, embedded: false, release: null })).toBeUndefined()
   })
 })

@@ -77,6 +77,7 @@ import PINExplainer from './src/screens/PINExplainer'
 import Preface from './src/screens/Preface'
 import Splash from './src/screens/Splash'
 import Terms, { TermsVersion } from './src/screens/Terms'
+import { currentUpdateRelease } from './src/ota/otaStatus'
 import { VersionCheckService } from './src/services/version'
 import {
   BCDispatchAction,
@@ -122,6 +123,8 @@ export class AppContainer implements Container {
     // (undefined) applies; restore from bcgov/bc-wallet-mobile if BC issuer
     // interop ever becomes a goal.
     this._container.registerInstance(TOKENS.UTIL_APP_VERSION_MONITOR, new VersionCheckService(logger))
+    // The Menu's version line names an installed update ("· Update 283.4"); core reads it through this token.
+    this._container.registerInstance(TOKENS.UTIL_APP_UPDATE, currentUpdateRelease)
     // Here you can register any component to override components in core package
     // Example: Replacing button in core with custom button
     this._container.registerInstance(TOKENS.SCREEN_PREFACE, Preface)
