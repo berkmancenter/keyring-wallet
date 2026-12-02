@@ -44,7 +44,7 @@ import { readTrigger } from '../../modules/trust-tasks/module/triggerLink'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 
 import { AgentKeepConnectedSheet, askOwnerQuietly, formatAgentTime, pickerCreate } from './AgentDetailsScreen'
-import { useOpenMyVta } from './AgentNoVta'
+import { useOpenJoinCommunity, useOpenMyVta } from './AgentNoVta'
 
 type ConnectAgentScreenProps = StackScreenProps<MyAgentStackParams, Screens.ConnectAgent>
 
@@ -121,6 +121,7 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
   const pairing = useAgentPairing()
   const guard = useConnectGuard()
   const openMyVta = useOpenMyVta()
+  const openJoinCommunity = useOpenJoinCommunity()
   const { memories, loading: memoriesLoading, create } = useMemories()
   const { personas, loading: personasLoading, failed: personasFailed, refresh: readPersonasAgain } = usePersonaList()
   // Opened with a code already scanned (283.9: the AI agents tab's one scanner routed it here). Checked at once, as a
@@ -239,6 +240,7 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
           onContinue={onContinue}
           onClose={back}
           onOpenMyVta={openMyVta}
+          onJoinCommunity={openJoinCommunity}
           onCheckAgain={() => void readPersonasAgain()}
         />
       )

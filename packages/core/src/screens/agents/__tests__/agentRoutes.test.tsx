@@ -1824,6 +1824,14 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     ;(root.navigate as jest.Mock).mockClear()
     fireEvent.press(view.getByTestId(id('AgentOpenMyVta')))
     expect(root.navigate).toHaveBeenCalledWith(Stacks.SettingStack, { screen: Screens.MyVta })
+    // IN-1213: "Join a community" opens My VTA's Join, over My VTA's home so Back reaches it.
+    ;(root.navigate as jest.Mock).mockClear()
+    fireEvent.press(view.getByTestId(id('AgentNoPersonaJoin')))
+    expect(root.navigate).toHaveBeenCalledTimes(1)
+    expect(root.navigate).toHaveBeenCalledWith(Stacks.SettingStack, {
+      screen: Screens.MyVta,
+      params: { screen: Screens.VtiJoin, initial: false },
+    })
   })
 
   // The persona list is read only once the guard says ok: a guard that is still checking or has refused keeps its own

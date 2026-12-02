@@ -72,8 +72,10 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   KeepNoCredential: '#1122 obligation 1: a Keep it connected made whose new credential was not issued (vdc)',
   NoVtaTitle: 'the 7.11 walk, finding 3: an agent screen with no VTA linked, which was blank',
   NoVtaBody: 'the 7.11 walk, finding 3: as above; menu is the Settings tab label',
-  NoPersonaTitle: 'the 7.11 walk, finding 8: connect with no persona, which spun on checking for good',
-  NoPersonaBody: 'the 7.11 walk, finding 8: as above; menu is the Settings tab label',
+  NoPersonaTitle: 'the 7.11 walk, finding 8: connect with no persona; IN-1213 (eb, 12-02): "Join a community first"',
+  NoPersonaBody:
+    'the 7.11 walk, finding 8; IN-1213 (eb, 12-02): join first, or bring them back under My VTA; menu is Settings',
+  JoinCommunity: "IN-1213 (eb, 12-02): no persona, the way on is joining a community, not My VTA's home (a dead end)",
   OpenMyVta: 'the 7.11 walk, findings 3 and 8: the one way on from either',
   PersonasUnreadTitle: "#1173's review: connect when the personas could not be read, never shown as having none",
   PersonasUnreadBody: "#1173's review: as above",
