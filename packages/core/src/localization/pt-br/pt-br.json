@@ -4203,7 +4203,7 @@
     "AgentsUseEveryRoom": "Os agentes adicionados aqui podem usar todas as salas abertas em que você está como {{persona}} e ler tudo nelas, não só as mensagens que os mencionam.",
     "CanUseEveryRoomAs": "Ele pode usar todas as salas abertas em que você está como {{persona}}.",
     "AgentsNotInAttributed": "Os agentes não podem ler nem responder em salas atribuídas. Eles funcionam só em salas abertas.",
-    "ActionGone": "Este agente não está mais neste celular.",
+    "ActionGone": "Este agente não está mais neste celular, então nada mudou.",
     "ActionNotOffered": "Isso não está mais disponível para \"{{name}}\".",
     "ActionNotListed": "Seu VTA não lista mais \"{{name}}\".",
     "ActionExpired": "O acesso deste agente já terminou, então nada foi enviado. Conecte-o novamente para usá-lo.",
