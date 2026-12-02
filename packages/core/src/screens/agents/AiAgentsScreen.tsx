@@ -21,7 +21,7 @@ import { useIsFocused } from '@react-navigation/native'
 import type { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ActivityIndicator, Modal, Pressable, StyleSheet, View } from 'react-native'
+import { ActivityIndicator, Modal, Platform, Pressable, StyleSheet, View } from 'react-native'
 
 import {
   useAgentActions,
@@ -37,6 +37,7 @@ import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevoke
 import type { HcpConnection } from '../../modules/connected-agents/hcp/types'
 import AgentListView from '../../modules/connected-agents/screens/AgentListView'
 import { lineOfAction } from '../../modules/connected-agents/actionLine'
+import SheetKeyboardLift from '../../modules/trust-tasks/components/SheetKeyboardLift'
 import type { AgentActionLine } from '../../modules/connected-agents/components/AgentActionNotice'
 import ConnectScanView from '../../modules/connected-agents/screens/ConnectScanView'
 import { usePairCommand } from '../../modules/connected-agents/pairCommand'
@@ -67,6 +68,22 @@ function useWaitedTooLong(waiting: boolean, attempt: number): boolean {
   }, [waiting, attempt])
   return tooLong
 }
+
+/**
+ * The scanner sheet above the keyboard on Android (d3's walk, API 33, Gboard: the paste step's panel never moved, and
+ * Continue stayed under the keyboard). The sheet is a Modal, its own dialog window, where keyboard-controller's view is
+ * never told the keyboard's frames (as `SheetKeyboardLift` records for the chat's sheets, 278.20). There the sheet is
+ * lifted by the app-wide keyboard events instead. On iOS the scanner's own avoider works inside the Modal, and a lift
+ * around it would lift it twice, so nothing is added.
+ */
+const ScanSheetLift: React.FC<{ children: React.ReactNode }> = ({ children }) =>
+  Platform.OS === 'android' ? (
+    <SheetKeyboardLift style={{ flex: 1 }} testID={testIdWithKey('AiAgentsScanLift')}>
+      {children}
+    </SheetKeyboardLift>
+  ) : (
+    <>{children}</>
+  )
 
 type AiAgentsScreenProps = StackScreenProps<MyAgentStackParams, Screens.AiAgents>
 
@@ -350,7 +367,9 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
         ))}
       {scanning ? (
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setScanning(false)}>
-          <ConnectScanView camera={<AgentScanCamera onLink={onLink} />} onLink={onLink} pairCommand={pairCommand} />
+          <ScanSheetLift>
+            <ConnectScanView camera={<AgentScanCamera onLink={onLink} />} onLink={onLink} pairCommand={pairCommand} />
+          </ScanSheetLift>
         </Modal>
       ) : null}
       {open ? (
@@ -463,7 +482,9 @@ const BothLists: React.FC<AiAgentsScreenProps> = (props) => {
       </View>
       {scanning ? (
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setScanning(false)}>
-          <ConnectScanView camera={<AgentScanCamera onLink={onLink} />} onLink={onLink} pairCommand={pairCommand} />
+          <ScanSheetLift>
+            <ConnectScanView camera={<AgentScanCamera onLink={onLink} />} onLink={onLink} pairCommand={pairCommand} />
+          </ScanSheetLift>
         </Modal>
       ) : null}
     </View>

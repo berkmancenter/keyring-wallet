@@ -265,6 +265,7 @@
     "AgentsSectionCaption": ["src/modules/rooms/components/AgentsSection.tsx"],
     "AgentsSectionRow": ["src/modules/rooms/components/AgentsSection.tsx"],
     "AiAgentsChecking": ["src/screens/agents/AiAgentsScreen.tsx"],
+    "AiAgentsScanLift": ["src/screens/agents/AiAgentsScreen.tsx"],
     "AiAgentsSideBase": ["src/screens/agents/AiAgentsScreen.tsx"],
     "AiAgentsSideHcp": ["src/screens/agents/AiAgentsScreen.tsx"],
     "AiAgentsSwitch": ["src/screens/agents/AiAgentsScreen.tsx"],

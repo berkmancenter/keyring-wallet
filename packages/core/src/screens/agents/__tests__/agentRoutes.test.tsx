@@ -13,8 +13,9 @@
  *   whose Revoke and New memory go through `useHcpActions()`; with HCP off it is not registered (the control).
  */
 import { useNavigation } from '@react-navigation/native'
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native'
 import React from 'react'
+import { KeyboardEvents } from 'react-native-keyboard-controller'
 import { ActivityIndicator, Alert, Platform, StyleSheet } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
@@ -608,6 +609,55 @@ describe('the HCP routes (backlog 4 part 5)', () => {
           } finally {
             jest.useRealTimers()
           }
+        })
+      })
+
+      // d3's walk (API 33, Gboard): inside the scanner sheet (a Modal) the paste panel never moved, and Continue stayed
+      // under the keyboard. On Android the sheet is lifted by the app-wide keyboard events (SheetKeyboardLift).
+      describe('the scanner sheet and the keyboard', () => {
+        type Handler = (e: { height: number }) => void
+        let handlers: Record<string, Handler>
+        const realAdd = KeyboardEvents.addListener
+        const realOS = Platform.OS
+        const setOS = (os: typeof Platform.OS) =>
+          Object.defineProperty(Platform, 'OS', { value: os, configurable: true })
+        beforeEach(() => {
+          handlers = {}
+          ;(KeyboardEvents as { addListener: unknown }).addListener = jest.fn((name: string, handler: Handler) => {
+            handlers[name] = handler
+            return { remove: () => undefined }
+          })
+        })
+        afterEach(() => {
+          ;(KeyboardEvents as { addListener: unknown }).addListener = realAdd
+          setOS(realOS)
+        })
+        const openPaste = () => {
+          on()
+          baseList([agentView({ id: 'did:key:base-1', name: 'Base helper' })])
+          const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+          fireEvent.press(view.getByTestId(id('AgentListConnect')))
+          fireEvent.press(view.getByTestId(id('ConnectScanPaste')))
+          return view
+        }
+
+        it('on Android: the sheet goes up by the keyboard as it shows, with Continue inside, and back down', async () => {
+          setOS('android')
+          const view = openPaste()
+          const lift = () => view.getByTestId(id('AiAgentsScanLift'))
+          expect(StyleSheet.flatten(lift().props.style).paddingBottom).toBe(0)
+          await act(async () => handlers.keyboardWillShow({ height: 336 }))
+          expect(StyleSheet.flatten(lift().props.style).paddingBottom).toBe(336)
+          expect(within(lift()).getByTestId(id('ConnectScanLinkContinue'))).toBeTruthy()
+          await act(async () => handlers.keyboardWillHide({ height: 0 }))
+          expect(StyleSheet.flatten(lift().props.style).paddingBottom).toBe(0)
+        })
+
+        it("CONTROL: on iOS nothing is added (the scanner's own avoider works there), and nothing listens", () => {
+          setOS('ios')
+          const view = openPaste()
+          expect(view.queryByTestId(id('AiAgentsScanLift'))).toBeNull()
+          expect(KeyboardEvents.addListener).not.toHaveBeenCalled()
         })
       })
 
