@@ -491,11 +491,12 @@ export const RESUME_RETRY_DELAYS_MS = [5_000, 15_000, 45_000] as const
 export const SESSION_CONNECT_DEADLINE_MS = 30000
 /**
  * How long a call that needs the agent's session (`signedIn`) waits on a sign-in before it is abandoned. Signing in
- * is resolving the mediator, opening the socket, a short drain (2 s) and the hello (whoami, which the app itself
- * gives 30 s): well past any normal one. A sign-in that never answered was joined by every later call, for good. Past
+ * is resolving the mediator, opening the socket, a short drain (2 s), possibly settling a pending key swap (two
+ * probes, each a session open and a hello of up to 20 s) and the hello itself (whoami, which the app gives 30 s):
+ * 30 s for the hello and about 60 s for the rest, well past any normal one. A sign-in that never answered was joined by every later call, for good. Past
  * this the attempt is let go and its client closed, the call fails as unreachable, and the next call signs in afresh.
  */
-export const AGENT_SIGN_IN_DEADLINE_MS = 45000
+export const AGENT_SIGN_IN_DEADLINE_MS = 90000
 /** How long Unlink waits on the agent to hear it (wake cleared, sessions ended), from when it is told, before it unlinks anyway. */
 export const UNLINK_TELL_DEADLINE_MS = 5000
 /** The most Unlink waits in all, from the tap, whether or not the telling left the phone. */
@@ -952,8 +953,12 @@ export class VtaAgentController {
           this.scheduleReconnect(agent)
         }
       },
-      onInbound: (plaintext) => this.inbound(plaintext),
+      // An abandoned sign-in's client (`abandonSignIn`) may still deliver or ask late: none of it reaches the phone.
+      onInbound: (plaintext) => {
+        if (!this.abandonedClients.has(client)) this.inbound(plaintext)
+      },
       onConsentPending: ({ taskType, payloadDigest }) =>
+        this.abandonedClients.has(client) ||
         this.set({
           awaitingConsentFor: taskType,
           awaitingConsentCode: consentMatchCode(payloadDigest),
@@ -961,12 +966,14 @@ export class VtaAgentController {
           consentNotGiven: undefined,
         }),
       onConsentNotGiven: ({ taskType }) =>
+        this.abandonedClients.has(client) ||
         this.set({
           awaitingConsentFor: undefined,
           awaitingConsentCode: undefined,
           consentNotGiven: { taskType, at: Date.now() },
         }),
-      onStepUp: (request, context) => this.askStepUp(request, context),
+      onStepUp: (request, context): Promise<'approve' | 'deny'> =>
+        this.abandonedClients.has(client) ? Promise.resolve('deny' as const) : this.askStepUp(request, context),
       onRepliesStalled: (stalled) => {
         if (this.current?.client === client) this.set({ repliesStalled: stalled })
       },
@@ -3576,11 +3583,12 @@ export class VtaAgentController {
   }
 
   private abandonSignIn(opening: SignIn, error: Error) {
-    if (this.opening !== opening) return
+    if (this.abandonedClients.has(opening.client)) return
     this.abandonedClients.add(opening.client)
     opening.abandon(error)
-    this.setOpening(undefined)
-    this.set({ status: 'failed', error: error.message })
+    if (this.opening === opening) this.setOpening(undefined)
+    // A session reopened behind a connected screen keeps 'connected' (as in `connect`).
+    if (this.state.status !== 'connected') this.set({ status: 'failed', error: error.message })
     // The next call builds a client of its own: this one may be stuck inside its own connect, which a second call
     // on it would only join.
     if (this.current?.client === opening.client) this.current = undefined
@@ -3906,12 +3914,10 @@ export class VtaAgentController {
       timer = setTimeout(() => {
         // The sign-in in flight is shared by every caller (`opening`): let it
         // go, or the next attempt would wait on the same one.
-        const stuck = this.opening
-        if (stuck) {
-          this.setOpening(undefined)
-          void stuck.client.disconnect().catch(() => undefined)
-        }
-        reject(new Error(`the VTA did not answer: signing in took over ${SESSION_CONNECT_DEADLINE_MS / 1000} s`))
+        const error = new Error(`the VTA did not answer: signing in took over ${SESSION_CONNECT_DEADLINE_MS / 1000} s`)
+        // Abandoned for everyone sharing it, not only this caller: the others fail now, and its client is closed and dropped.
+        if (this.opening) this.abandonSignIn(this.opening, error)
+        reject(error)
       }, SESSION_CONNECT_DEADLINE_MS)
     })
     try {

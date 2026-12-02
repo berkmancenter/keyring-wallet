@@ -25,6 +25,8 @@ function fakeClient(connect: () => Promise<void>) {
 }
 
 const clients: ReturnType<typeof fakeClient>[] = []
+/** The callbacks the controller gave each client it built, in order. */
+const built: Record<string, (...args: never[]) => unknown>[] = []
 
 jest.mock('../module/VtaClient', () => ({
   VTA_TASK: jest.requireActual('../module/VtaClient').VTA_TASK,
@@ -33,7 +35,8 @@ jest.mock('../module/VtaClient', () => ({
   consentPendingOf: jest.requireActual('../module/VtaClient').consentPendingOf,
   ManagerKeyUnresolved: jest.requireActual('../module/VtaClient').ManagerKeyUnresolved,
   SwapDoneSignInFailed: jest.requireActual('../module/VtaClient').SwapDoneSignInFailed,
-  VtaClient: jest.fn(() => {
+  VtaClient: jest.fn((_agent: unknown, _did: unknown, _store: unknown, options: (typeof built)[number]) => {
+    built.push(options)
     const next = clients.shift()
     if (!next) throw new Error('no client queued')
     return next
@@ -44,12 +47,20 @@ jest.mock('../module/VtaClient', () => ({
 const agent = {} as never
 const DEADLINE = 1000
 
-type Internals = { signedIn(agent: unknown, vtaDid: string): Promise<{ isConnected: boolean }> }
+type Internals = {
+  signedIn(agent: unknown, vtaDid: string): Promise<{ isConnected: boolean }>
+  signInWithin(agent: unknown, vtaDid: string): Promise<void>
+  abandonedClients: WeakSet<object>
+  state: Record<string, unknown>
+  inbound(plaintext: unknown): void
+  dropped(reason: string): void
+  scheduleReconnect(agent: unknown): void
+}
 
-function controller() {
+function controller(deadline = DEADLINE) {
   const vta = new VtaAgentController()
   vta.configure({
-    signInDeadlineMs: DEADLINE,
+    signInDeadlineMs: deadline,
     identityStore: () => ({ setManager: async () => undefined, forgetManager: async () => undefined }) as never,
   })
   return { vta, signedIn: () => (vta as unknown as Internals).signedIn(agent, AGENT) }
@@ -65,12 +76,13 @@ function held() {
 beforeEach(() => {
   jest.useFakeTimers()
   clients.length = 0
+  built.length = 0
 })
 afterEach(() => jest.useRealTimers())
 
 describe('signing in with a deadline', () => {
-  it('ships a deadline above the 30 s the app gives the hello', () => {
-    expect(AGENT_SIGN_IN_DEADLINE_MS).toBeGreaterThan(30000)
+  it('ships a deadline well above the 30 s the app gives the hello', () => {
+    expect(AGENT_SIGN_IN_DEADLINE_MS).toBeGreaterThanOrEqual(90000)
   })
 
   it('an ordinary sign-in is unchanged: one connect, one hello, connected', async () => {
@@ -165,5 +177,78 @@ describe('signing in with a deadline', () => {
     slow.open()
     await expect(Promise.all([a, b])).resolves.toEqual([one, one])
     expect(one.connect).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("the reconnect path's own 30 s bound", () => {
+  it('cuts an early joiner loose too: it fails as unreachable, the client is abandoned and its drop schedules nothing', async () => {
+    const stuck = fakeClient(() => new Promise<void>(() => undefined))
+    const fresh = fakeClient(async () => undefined)
+    clients.push(stuck, fresh)
+    const { vta, signedIn } = controller(AGENT_SIGN_IN_DEADLINE_MS)
+    const internals = vta as unknown as Internals
+    const early = signedIn().catch((e: Error) => e)
+    await jest.advanceTimersByTimeAsync(0)
+    const reconnect = internals.signInWithin(agent, AGENT).catch((e: Error) => e)
+    await jest.advanceTimersByTimeAsync(30000)
+    expect(await reconnect).toBeInstanceOf(Error)
+    expect(await early).toMatchObject({ reason: 'unreachable' })
+    expect(internals.abandonedClients.has(stuck)).toBe(true)
+    expect(stuck.disconnect).toHaveBeenCalled()
+    // Linked and offline, its socket error is not a drop of this phone's session.
+    internals.state = { ...internals.state, link: { kind: 'linked', vtaDid: AGENT } }
+    const dropped = jest.spyOn(internals, 'dropped').mockImplementation(() => undefined)
+    const schedule = jest.spyOn(internals, 'scheduleReconnect').mockImplementation(() => undefined)
+    built[0].onError(new Error('socket closed') as never)
+    expect(dropped).not.toHaveBeenCalled()
+    expect(schedule).not.toHaveBeenCalled()
+    await expect(signedIn()).resolves.toBe(fresh)
+    // Control: a live client's socket error still is a drop.
+    fresh.isConnected = false
+    built[1].onError(new Error('socket closed') as never)
+    expect(schedule).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('an abandoned client', () => {
+  async function abandoned() {
+    const stuck = fakeClient(() => new Promise<void>(() => undefined))
+    const fresh = fakeClient(async () => undefined)
+    clients.push(stuck, fresh)
+    const { vta, signedIn } = controller()
+    const failed = signedIn().catch((e: Error) => e)
+    await jest.advanceTimersByTimeAsync(DEADLINE)
+    await failed
+    await signedIn()
+    return { vta, internals: vta as unknown as Internals }
+  }
+
+  it('delivers nothing: inbound, consent and step-up callbacks are ignored, a live one still acts', async () => {
+    const { vta, internals } = await abandoned()
+    const inbound = jest.spyOn(internals, 'inbound').mockImplementation(() => undefined)
+    built[0].onInbound({} as never)
+    expect(inbound).not.toHaveBeenCalled()
+    built[0].onConsentPending({ taskType: 'x', payloadDigest: 'd' } as never)
+    expect(vta.getState().awaitingConsentFor).toBeUndefined()
+    built[0].onConsentNotGiven({ taskType: 'x' } as never)
+    expect(vta.getState().consentNotGiven).toBeUndefined()
+    await expect(built[0].onStepUp({} as never)).resolves.toBe('deny')
+    built[1].onInbound({} as never)
+    expect(inbound).toHaveBeenCalledTimes(1)
+    built[1].onConsentPending({ taskType: 'x', payloadDigest: 'd' } as never)
+    expect(vta.getState().awaitingConsentFor).toBe('x')
+  })
+
+  it('does not take a connected screen over: a reopen behind it that is abandoned leaves it connected', async () => {
+    const stuck = fakeClient(() => new Promise<void>(() => undefined))
+    clients.push(stuck)
+    const { vta, signedIn } = controller()
+    vta.client(agent, AGENT)
+    ;(vta as unknown as Internals).state = { ...vta.getState(), status: 'connected' }
+    const failed = signedIn().catch((e: Error) => e)
+    await jest.advanceTimersByTimeAsync(DEADLINE)
+    expect(await failed).toMatchObject({ reason: 'unreachable' })
+    expect(vta.getState().status).toBe('connected')
+    expect(stuck.disconnect).toHaveBeenCalled()
   })
 })
