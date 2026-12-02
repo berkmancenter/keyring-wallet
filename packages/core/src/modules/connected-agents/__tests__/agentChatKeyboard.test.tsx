@@ -6,8 +6,9 @@
  * itself is tested with its hook (trust-tasks keyboardOffset.test.ts); here, that it measures the view GiftedChat is in.
  */
 import { HeaderHeightContext } from '@react-navigation/elements'
-import { fireEvent, render, type RenderOptions } from '@testing-library/react-native'
+import { act, render } from '@testing-library/react-native'
 import React from 'react'
+import { type LayoutChangeEvent, View } from 'react-native'
 import { GiftedChat } from 'react-native-gifted-chat'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 
@@ -20,15 +21,9 @@ const HEADER = 91
 // Where GiftedChat's view starts on screen: below the safe area, the header and anything else above it.
 const ON_SCREEN = 153
 
-// The native views: the one GiftedChat is drawn in says it is at ON_SCREEN, every other view at 0. A measurement of the
-// wrong view gives 0.
-const createNodeMock: RenderOptions['createNodeMock'] = (element) => {
-  const y = (element.props as { children?: { type?: unknown } }).children?.type === GiftedChat ? ON_SCREEN : 0
-  return {
-    measureInWindow: (cb: (x: number, y: number) => void) => cb(0, y),
-    measure: (cb: (x: number, y: number, w: number, h: number, pageX: number, pageY: number) => void) =>
-      cb(0, 0, 400, 600, 0, y),
-  }
+type Measured = {
+  measureInWindow?: (cb: (x: number, y: number) => void) => void
+  measure?: (cb: (x: number, y: number, w: number, h: number, pageX: number, pageY: number) => void) => void
 }
 
 let mockService: object | undefined
@@ -51,15 +46,33 @@ const show = (over: Partial<AgentChatViewProps> = {}) =>
         keyboardOffset={HEADER}
         {...over}
       />
-    </BasicAppContext>,
-    { createNodeMock }
+    </BasicAppContext>
   )
+
+// Where each view is on screen. React Native's jest View is a class whose measureInWindow and measure are bare mocks
+// that never answer (jest/mocks/View.js, MockNativeMethods): a ref to a View is that instance. So each one answers
+// here: the View GiftedChat is drawn in says ON_SCREEN, every other View 0, so a measurement of the wrong view gives 0
+// and none at all leaves the header's height.
+const placeViews = (tree: ReturnType<typeof show>) => {
+  for (const view of tree.UNSAFE_queryAllByType(View)) {
+    const y = (view.props as { children?: { type?: unknown } }).children?.type === GiftedChat ? ON_SCREEN : 0
+    const instance = view.instance as Measured | null
+    if (!instance) continue
+    instance.measureInWindow = (cb) => cb(0, y)
+    instance.measure = (cb) => cb(0, 0, 400, 600, 0, y)
+  }
+}
 
 // GiftedChat's avoider (keyboard-controller's; the jest mock draws it as a plain View, given a `behavior`).
 const avoider = (tree: ReturnType<typeof show>) =>
   tree.UNSAFE_queryAllByType(KeyboardAvoidingView).filter((v) => v.props.behavior !== undefined)
-const laidOut = (tree: ReturnType<typeof show>) =>
-  fireEvent(avoider(tree)[0], 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 600 } } })
+const laidOut = (tree: ReturnType<typeof show>) => {
+  placeViews(tree)
+  // The avoider is laid out: GiftedChat hands it the onLayout the chat passed (keyboardAvoidingViewProps).
+  const { onLayout } = avoider(tree)[0].props as { onLayout?: (e: LayoutChangeEvent) => void }
+  expect(onLayout).toBeDefined()
+  act(() => onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 600 } } } as LayoutChangeEvent))
+}
 const offset = (tree: ReturnType<typeof show>) =>
   tree.UNSAFE_getByType(GiftedChat).props.keyboardAvoidingViewProps.keyboardVerticalOffset
 
@@ -84,9 +97,6 @@ describe('the agent chat and the keyboard (F4, F3)', () => {
   it('with the strip shown (not connected), the measured place already counts it: nothing is added', () => {
     const tree = show({ state: 'notConnected', heardFromAgent: false })
     expect(tree.getByTestId(testIdWithKey('AgentChatState'))).toBeTruthy()
-    fireEvent(tree.getByTestId(testIdWithKey('AgentChatState')), 'layout', {
-      nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 40 } },
-    })
     laidOut(tree)
     expect(offset(tree)).toBe(ON_SCREEN)
   })
