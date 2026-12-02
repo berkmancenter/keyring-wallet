@@ -1,5 +1,5 @@
 /**
- * The vendored `hcp/export/0.1` and `hcp/entries/{get,revise,withdraw}/0.2` schemas (suite d1b09942a) resolve, carry
+ * The vendored `hcp/export/0.1`, `hcp/entries/{get,revise,withdraw}/0.2` and `hcp/entries/get/0.3` schemas (suite f1c276b21) resolve, carry
  * the type URIs a Management Client will send, and refuse each of the suite's own invalid examples. Nothing sends
  * these yet: this only proves the pin is intact for the memories list and its edit and delete (C10, T16).
  */
@@ -9,15 +9,16 @@ import { join } from 'path'
 
 import { HCP_SUITE_DIR } from '../../__tests__/fixtures/hcpSchemas'
 
-const HERE = join(__dirname, 'fixtures', 'hcp-suite-d1b09942a')
-const ANSWERS_ON = join(__dirname, '../../answersOn/__tests__/fixtures/hcp-suite-d1b09942a')
-const WHAT_IT_SAW = join(__dirname, '../../whatItSaw/__tests__/fixtures/hcp-suite-d1b09942a')
+const HERE = join(__dirname, 'fixtures', 'hcp-suite-f1c276b21')
+const ANSWERS_ON = join(__dirname, '../../answersOn/__tests__/fixtures/hcp-suite-f1c276b21')
+const WHAT_IT_SAW = join(__dirname, '../../whatItSaw/__tests__/fixtures/hcp-suite-f1c276b21')
 
 const TASKS = {
   'https://trusttasks.org/spec/hcp/export/0.1': 'specs/hcp/export/0.1',
   'https://trusttasks.org/spec/hcp/entries/get/0.2': 'specs/hcp/entries/get/0.2',
   'https://trusttasks.org/spec/hcp/entries/revise/0.2': 'specs/hcp/entries/revise/0.2',
   'https://trusttasks.org/spec/hcp/entries/withdraw/0.2': 'specs/hcp/entries/withdraw/0.2',
+  'https://trusttasks.org/spec/hcp/entries/get/0.3': 'specs/hcp/entries/get/0.3',
 }
 
 const read = (dir: string, file: string) => JSON.parse(readFileSync(join(dir, file), 'utf8')) as Record<string, unknown>
@@ -46,16 +47,16 @@ function build() {
   return out
 }
 
-describe('the vendored hcp suite, export and the 0.2 entries tasks', () => {
+describe('the vendored hcp suite, export, the 0.2 entries tasks and get 0.3', () => {
   const S = build()
 
   it('has its pin recorded, the same in every fixture folder', () => {
     for (const dir of [HERE, HCP_SUITE_DIR, ANSWERS_ON])
-      expect(readFileSync(join(dir, 'SUITE_COMMIT.sha'), 'utf8')).toBe('d1b09942a68b2ee6bc42fb7491114c6eaf23dc23\n')
+      expect(readFileSync(join(dir, 'SUITE_COMMIT.sha'), 'utf8')).toBe('f1c276b218a07778dc711c5d78b548618bfcd844\n')
   })
 
-  it('holds the four tasks, each with its own invalid examples', () => {
-    expect(Object.keys(S)).toHaveLength(4)
+  it('holds the five tasks, each with its own invalid examples', () => {
+    expect(Object.keys(S)).toHaveLength(5)
     for (const { invalid } of Object.values(S)) expect(invalid.length).toBeGreaterThan(0)
   })
 
@@ -74,5 +75,23 @@ describe('the vendored hcp suite, export and the 0.2 entries tasks', () => {
     expect(get({ entryId, purpose: 'urn:example:purpose:manage' })).toBe(true)
     expect(get({ entryId, purpose: 'urn:example:purpose:manage', accessToken: 'x' })).toBe(true)
     expect(get({ entryId })).toBe(false)
+  })
+
+  it('takes a tokenless get with no purpose in 0.3, and still requires one in 0.2', () => {
+    const entryId = 'urn:uuid:11111111-1111-4111-8111-111111111111'
+    const get02 = S['https://trusttasks.org/spec/hcp/entries/get/0.2'].request
+    const get03 = S['https://trusttasks.org/spec/hcp/entries/get/0.3'].request
+    // The Management Client's tokenless read: no accessToken, no purpose.
+    expect(get03({ entryId })).toBe(true)
+    expect(get02({ entryId })).toBe(false)
+    // A tokenless get with a well-formed purpose validates against 0.2, and against 0.3.
+    expect(get02({ entryId, purpose: 'urn:example:purpose:manage' })).toBe(true)
+    expect(get03({ entryId, purpose: 'urn:example:purpose:manage' })).toBe(true)
+    // A malformed purpose is refused by both.
+    expect(get03({ entryId, purpose: 'manage' })).toBe(false)
+    // "Token and no purpose" is a prose rule of the specification (purpose is required where the request carries
+    // accessToken; question 60), not one the schema checks, so the schema accepts it and the suite carries no
+    // schema-invalid example for it. The provider refuses it with malformedRequest.
+    expect(get03({ entryId, accessToken: 'x' })).toBe(true)
   })
 })

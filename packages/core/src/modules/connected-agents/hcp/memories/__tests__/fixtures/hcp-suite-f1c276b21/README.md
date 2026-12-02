@@ -1,8 +1,8 @@
 # DRAFT: the `hcp/entries/get`, `withdraw` and `revise` schemas, from upstream `main`, not yet published to the registry
 
 **Draft 0.1 specifications, merged but not yet published.** From the `main` branch of
-trustoverip/dtgwg-trust-tasks-tf at the commit in `SUITE_COMMIT.sha` (`d1b09942a68b2ee6bc42fb7491114c6eaf23dc23`, `main` on 2026-12-01, re-pinned from `4e2dd42fa` (the merge of #1380); every file held here at that pin is JSON-equal at this commit; fetched 2026-12-01): the same
-pin as the `hcp/*` schemas in `../../../../__tests__/fixtures/hcp-suite-d1b09942a/`. Nothing checked against these
+trustoverip/dtgwg-trust-tasks-tf at the commit in `SUITE_COMMIT.sha` (`f1c276b218a07778dc711c5d78b548618bfcd844`, `main` on 2026-12-01, re-pinned from `d1b09942a` (and before it `4e2dd42fa`, the merge of #1380); every file held here at the old pin is JSON-equal at this commit, none changed upstream; fetched 2026-12-01): the same
+pin as the `hcp/*` schemas in `../../../../__tests__/fixtures/hcp-suite-f1c276b21/`. Nothing checked against these
 is proven against a real service yet.
 
 They are here for the C10 seam's tests (`../../`): every payload `hcpManagementCall` sends for these three tasks is
@@ -10,7 +10,7 @@ checked against them. The backlog brief had part 1 vendor them in that folder; p
 they are vendored here, as the "Answers on" part did for `directives/set`. Only the three payload files are copied:
 the shared files they name (`_shared/0.1/common`, `context-entry`, `disclosure`, `entry-write`) are read from that
 folder, and `_shared/0.1/directive` (named by `entries/get`'s response) from
-`../../../answersOn/__tests__/fixtures/hcp-suite-d1b09942a/`, both at this commit. When the suite changes, re-fetch
+`../../../answersOn/__tests__/fixtures/hcp-suite-f1c276b21/`, both at this commit. When the suite changes, re-fetch
 every folder at the new commit.
 
 **Layout kept**, as in that folder: the files sit at the suite's own paths under `specs/`, and the test adds each
@@ -18,7 +18,7 @@ payload schema under the URL of its file, so its relative `$ref`s resolve to the
 
 **Formatted.** Left to prettier: the files are JSON-equal to the source, not byte-equal.
 
-| File here                                            | Source (`main` at `d1b09942a`)                       |
+| File here                                            | Source (`main` at `f1c276b21`)                       |
 | ---------------------------------------------------- | ---------------------------------------------------- |
 | `specs/hcp/entries/get/0.1/payload.schema.json`      | `specs/hcp/entries/get/0.1/payload.schema.json`      |
 | `specs/hcp/entries/withdraw/0.1/payload.schema.json` | `specs/hcp/entries/withdraw/0.1/payload.schema.json` |
@@ -31,10 +31,10 @@ against them. Nothing sends these yet; `../suite02.test.ts` only compiles them a
 invalid examples. They are tokenless for a Management Client: `accessToken` is optional in each, and `0.1` is
 unchanged. `entries/{get,revise,withdraw}/0.2` address an entry by `entryId`; `export/0.1` returns every entry in any
 state with its `entryId`. The `_shared/0.1/export.schema.json` they name, and the `delegation` and `standing-rule`
-files it names, sit in `../../../../__tests__/fixtures/hcp-suite-d1b09942a/` with the other shared files
+files it names, sit in `../../../../__tests__/fixtures/hcp-suite-f1c276b21/` with the other shared files
 (`audit-event` and `directive` are read from the "What it saw" and "Answers on" folders).
 
-| File here                                                      | Source (`main` at `d1b09942a`)                                 |
+| File here                                                      | Source (`main` at `f1c276b21`)                                 |
 | -------------------------------------------------------------- | -------------------------------------------------------------- |
 | `specs/hcp/export/0.1/payload.schema.json`                     | `specs/hcp/export/0.1/payload.schema.json`                     |
 | `specs/hcp/export/0.1/payload.invalid-examples.json`           | `specs/hcp/export/0.1/payload.invalid-examples.json`           |
@@ -47,8 +47,22 @@ files it names, sit in `../../../../__tests__/fixtures/hcp-suite-d1b09942a/` wit
 
 The 0.2 specifications are trust-tasks-tf #1468, with the Request wording fixed by #1470 (both merged at or before
 this commit). The export specification is on `main` at this commit. Attribution as above: Trust Tasks
-specifications `hcp/export` **0.1** and `hcp/entries/{get,revise,withdraw}` **0.2**, from
-https://github.com/trustoverip/dtgwg-trust-tasks-tf at commit `d1b09942a68b2ee6bc42fb7491114c6eaf23dc23`.
+specifications `hcp/export` **0.1**, `hcp/entries/{get,revise,withdraw}` **0.2** and `hcp/entries/get` **0.3**, from
+https://github.com/trustoverip/dtgwg-trust-tasks-tf at commit `f1c276b218a07778dc711c5d78b548618bfcd844`.
+
+## Added at this pin: `hcp/entries/get/0.3`
+
+Vendored for the Management Client's tokenless read (trust-tasks-tf #1473, merged 2026-12-02 00:41Z, squash commit
+`f1c276b218a07778dc711c5d78b548618bfcd844`). In 0.3 `purpose` is no longer required by the schema: a Management Client
+that carries no `accessToken` names none. A request that does carry `accessToken` must still state `purpose`; that is a
+prose rule of the specification which the schema does not check, so there is no schema-invalid example for it. `get/0.2`
+stays: the VTA serves both until 0.3 is released. Upstream, #1473 changed only `entries/get/0.3` (new) and the suite's
+`QUESTIONS.md`; every other file held here is unchanged from `d1b09942a`.
+
+| File here                                                 | Source (`main` at `f1c276b21`)                            |
+| --------------------------------------------------------- | --------------------------------------------------------- |
+| `specs/hcp/entries/get/0.3/payload.schema.json`           | `specs/hcp/entries/get/0.3/payload.schema.json`           |
+| `specs/hcp/entries/get/0.3/payload.invalid-examples.json` | `specs/hcp/entries/get/0.3/payload.invalid-examples.json` |
 
 ## Licence
 
@@ -58,5 +72,5 @@ reproduce and distribute the Specification, and whose §2.2 makes attribution a 
 
 **Attribution:** Trust Tasks specifications, `hcp/entries/get` **0.1**, `hcp/entries/withdraw` **0.1** and
 `hcp/entries/revise` **0.1** (carrying the Human Context Protocol 2.0-draft-3), from
-https://github.com/trustoverip/dtgwg-trust-tasks-tf at commit `d1b09942a68b2ee6bc42fb7491114c6eaf23dc23`. Keep this
+https://github.com/trustoverip/dtgwg-trust-tasks-tf at commit `f1c276b218a07778dc711c5d78b548618bfcd844`. Keep this
 with the files, and update the versions if a schema is re-vendored from another version.

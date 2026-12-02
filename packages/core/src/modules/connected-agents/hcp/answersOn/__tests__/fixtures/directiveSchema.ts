@@ -1,6 +1,6 @@
 /**
  * The vendored `hcp/directives/set/0.1` schemas compiled for the "Answers on" tests: a request and a response
- * validator. The payload and `_shared/directive` come from `hcp-suite-d1b09942a/` here (see its README);
+ * validator. The payload and `_shared/directive` come from `hcp-suite-f1c276b21/` here (see its README);
  * `_shared/common` from the `hcp/*` fixture folder at the same pin. As in `../../../__tests__/fixtures/hcpSchemas.ts`,
  * each shared file is added under its own `$id` and the payload under the URL of its file.
  */
@@ -11,7 +11,7 @@ import { join } from 'path'
 import { HCP_SUITE_DIR } from '../../../__tests__/fixtures/hcpSchemas'
 import { HCP_DIRECTIVES_SET } from '../../directive'
 
-const HERE = join(__dirname, 'hcp-suite-d1b09942a')
+const HERE = join(__dirname, 'hcp-suite-f1c276b21')
 
 const read = (dir: string, file: string) => JSON.parse(readFileSync(join(dir, file), 'utf8')) as Record<string, unknown>
 
