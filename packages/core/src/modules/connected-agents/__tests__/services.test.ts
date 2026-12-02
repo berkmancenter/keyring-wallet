@@ -21,6 +21,7 @@ import { addAgentToRoom } from '../rooms/addToRoom'
 import { KeyedRoomAddIntentStore, ROOM_ADD_RECORD_TYPE } from '../rooms/roomIntent'
 import {
   PAIRING_LOG_PREFIX,
+  RECONCILE_LOG_PREFIX,
   administratorSigner,
   connectedAgentsServices,
   personaKeyIdFrom,
@@ -539,12 +540,12 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
     const ports = hcpPorts(a, VTA, session, () => FIXTURE_NOW, fakeApprovalSource())
     await connectedAgentsServices(a, VTA, session, async () => [], Date.now, ports).reconcile()
     expect(mockSteps).toEqual(HCP_ORDER)
-    expect(mockReconcileHcpApprovals).toHaveBeenCalledWith({
-      store: ports.store,
-      source: ports.source,
-      port: ports.port,
-      clock: ports.clock,
-    })
+    // The step is given the ports through the reconcile's guard (`reconcileGuard`), so the same four, not the same objects.
+    expect(mockReconcileHcpApprovals).toHaveBeenCalledTimes(1)
+    const given = mockReconcileHcpApprovals.mock.calls[0][0]
+    expect(Object.keys(given).sort()).toEqual(['clock', 'port', 'source', 'store'])
+    expect(given.source.decide).toBeDefined()
+    expect(given.clock()).toEqual(ports.clock())
   })
 
   it('with the HCP ports, one step failing (the HCP one included) still runs the rest', async () => {
@@ -1556,6 +1557,145 @@ describe('what is known of a pairing is kept in one place, for the driver and fo
     } finally {
       warn.mockRestore()
       reconcilePairing.mockRestore()
+    }
+  })
+})
+
+describe('the reconcile is bounded in time', () => {
+  const never = () => new Promise<never>(() => undefined)
+  const settle = (ms: number) => jest.advanceTimersByTimeAsync(ms)
+  let warn: jest.SpyInstance
+  beforeEach(() => {
+    jest.useFakeTimers()
+    mockSteps.length = 0
+    mockFailing.clear()
+    warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+  })
+  afterEach(() => {
+    warn.mockRestore()
+    jest.useRealTimers()
+  })
+  const seed = async (a: Agent, ...records: Parameters<typeof agentRecord>[0][]) => {
+    const store = new AgentConnectionStore(a)
+    for (const r of records) await store.put(agentRecord(r))
+    return store
+  }
+
+  it('a step that never answers ends the run, and the steps after it still run', async () => {
+    // control: without the per-step bound this reconcile never settles (the test then times out).
+    const a = agent()
+    await seed(a, { id: 'did:key:zActive', state: 'active' })
+    const { session } = fakeSession('did:peer:2.admin', { findAgentEntries: never })
+    const services = connectedAgentsServices(a, VTA, session, async () => [], Date.now, undefined, undefined, {
+      stepMs: 1000,
+      runMs: 600_000,
+    })
+    let done = false
+    void services.reconcile().then(() => (done = true))
+    await settle(30_000)
+    expect(done).toBe(true)
+    expect(mockSteps).toEqual(expect.arrayContaining(['reconcileAgents', 'sweepAgentContexts', 'reissueDueGrants']))
+    expect(warn.mock.calls.map((c) => String(c[0])).some((l) => l.includes('step revoke gave no answer'))).toBe(true)
+  })
+
+  it('a run that does not end is abandoned as a whole, and the next reconcile starts fresh instead of joining it', async () => {
+    const a = agent()
+    await seed(a, { id: 'did:key:zActive', state: 'active' })
+    let hang = true
+    const { session, calls } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: () => (hang ? never() : { complete: true, matches: [] }),
+    })
+    const services = connectedAgentsServices(a, VTA, session, async () => [], Date.now, undefined, undefined, {
+      stepMs: 10 ** 9,
+      runMs: 5000,
+    })
+    const first = services.reconcile()
+    expect(services.reconcile()).toBe(first)
+    await settle(5000)
+    await expect(first).resolves.toBeUndefined()
+    const asked = calls.filter((c) => c.method === 'findAgentEntries').length
+    hang = false
+    const second = services.reconcile()
+    expect(second).not.toBe(first)
+    await settle(1)
+    await expect(second).resolves.toBeUndefined()
+    expect(calls.filter((c) => c.method === 'findAgentEntries').length).toBeGreaterThan(asked)
+  })
+
+  it('a step that times out revokes, removes and changes nothing', async () => {
+    const a = agent()
+    const store = await seed(
+      a,
+      { id: 'did:key:zActive', deviceId: 'd1', state: 'active' },
+      { id: 'did:key:zRevoking', deviceId: 'd2', state: 'revoking' },
+      { id: 'did:key:zExpired', deviceId: 'd3', state: 'expired' }
+    )
+    const before = JSON.stringify(await store.list())
+    const { session } = fakeSession('did:peer:2.admin', { findAgentEntries: never, revokeSubject: never })
+    const services = connectedAgentsServices(a, VTA, session, async () => [], Date.now, undefined, undefined, {
+      stepMs: 1000,
+      runMs: 600_000,
+    })
+    const run = services.reconcile()
+    await settle(60_000)
+    await run
+    expect(JSON.stringify(await store.list())).toBe(before)
+    expect((await store.list()).map((r) => r.state).sort()).toEqual(['active', 'expired', 'revoking'])
+  })
+
+  it('an answer that arrives after the step was abandoned writes nothing', async () => {
+    const a = agent()
+    const store = await seed(a, { id: 'did:key:zActive', state: 'active' })
+    let late: ((v: unknown) => void) | undefined
+    let first = true
+    const { session } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: () => {
+        if (!first) return { complete: true, matches: [] }
+        first = false
+        return new Promise((resolve) => (late = resolve))
+      },
+    })
+    const services = connectedAgentsServices(a, VTA, session, async () => [], Date.now, undefined, undefined, {
+      stepMs: 1000,
+      runMs: 600_000,
+    })
+    const run = services.reconcile()
+    await settle(30_000)
+    await run
+    expect(late).toBeDefined()
+    // The listing "answers" now, and would stamp the record as reconciled (the control below).
+    late?.({ complete: true, matches: [] })
+    await settle(1000)
+    expect((await store.list())[0].lastReconciledAt).toBeUndefined()
+
+    // control: the same answer in time is written.
+    const b = agent()
+    const storeB = await seed(b, { id: 'did:key:zActive', state: 'active' })
+    const { session: sessionB } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: () => ({ complete: true, matches: [] }),
+    })
+    const ran = connectedAgentsServices(b, VTA, sessionB, async () => []).reconcile()
+    await settle(1000)
+    await ran
+    expect((await storeB.list())[0].lastReconciledAt).toBeDefined()
+  })
+})
+
+describe('listConnections', () => {
+  it('logs the class and message of a failure, never what the error carried, and still throws', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const a = agent()
+      const failure = Object.assign(new TypeError('store unreadable'), { payload: { token: 'SECRET-TOKEN-1' } })
+      jest.spyOn(a.genericRecords, 'findAllByQuery').mockRejectedValue(failure)
+      const { session } = fakeSession('did:peer:2.admin')
+      const services = connectedAgentsServices(a, VTA, session, async () => [])
+      await expect(services.listConnections()).rejects.toBe(failure)
+      const lines = warn.mock.calls.map((c) => String(c[0]))
+      expect(lines).toEqual([`${RECONCILE_LOG_PREFIX} listConnections failed: TypeError: store unreadable`])
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('SECRET-TOKEN-1')
+    } finally {
+      warn.mockRestore()
     }
   })
 })
