@@ -646,6 +646,53 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(withOne.queryByText('ConnectedAgents.NoAgentsYet')).toBeNull()
       })
 
+      // 283.7 (d3's log 4F7N-F3HS): after an HCP approve the list spun for good, its reconcile never answering.
+      describe('the "With approval" side while its reconciled read has not answered', () => {
+        const stuck = () => {
+          mockHooks.useHcpConnections = jest.fn(() => ({ connections: [], loading: true, refresh: jest.fn() }))
+        }
+        const storeWith = (rows: object[]) => {
+          const ports = { store: { list: jest.fn(async () => rows) } }
+          mockHooks.useHcpPorts = jest.fn(() => ports)
+          return ports
+        }
+
+        it("draws the phone's own HCP records at once", async () => {
+          on()
+          baseList([])
+          stuck()
+          storeWith([HCP_CONNECTION])
+          const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+          fireEvent.press(view.getByTestId(id('AiAgentsSwitchHcp')))
+          await waitFor(() => expect(view.getByTestId(id('HcpAgentRow'))).toBeTruthy())
+        })
+
+        it('with none stored: the spinner, then after the wait "Couldn\'t load" with Try again, which reads again', async () => {
+          jest.useFakeTimers()
+          try {
+            on()
+            baseList([])
+            const refresh = jest.fn(async () => undefined)
+            mockHooks.useHcpConnections = jest.fn(() => ({ connections: [], loading: true, refresh }))
+            const ports = storeWith([])
+            const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+            fireEvent.press(view.getByTestId(id('AiAgentsSwitchHcp')))
+            await act(async () => undefined)
+            expect(view.queryByTestId(id('AgentListFailed'))).toBeNull()
+            await act(async () => {
+              jest.advanceTimersByTime(LIST_LOAD_WAIT_MS)
+            })
+            expect(view.getByTestId(id('AgentListFailed'))).toBeTruthy()
+            const reads = ports.store.list.mock.calls.length
+            fireEvent.press(view.getByTestId(id('AgentListTryAgain')))
+            expect(refresh).toHaveBeenCalledTimes(1)
+            expect(ports.store.list.mock.calls.length).toBeGreaterThan(reads)
+          } finally {
+            jest.useRealTimers()
+          }
+        })
+      })
+
       it('either Connect opens the one scanner, and the code decides the path', () => {
         on()
         baseList([baseAgent])
