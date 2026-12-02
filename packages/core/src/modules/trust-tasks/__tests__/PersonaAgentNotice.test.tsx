@@ -94,7 +94,7 @@ describe('what a community says about its agent', () => {
 
   test('the words: a refusal says what recovers it, and only an unanswered agent "didn\'t answer"', () => {
     expect(en.VtaLink.PersonaAgentRefusedBody).toBe(
-      "Your agent no longer accepts this phone, so {{community}} can't connect. Its admin can add this phone back, or open My Agent and link this phone again."
+      "Your agent no longer accepts this phone, so {{community}} can't connect. Its admin can add this phone back, or open My VTA and link this phone again."
     )
     for (const copy of [en, fr, ptBr]) {
       for (const key of [
