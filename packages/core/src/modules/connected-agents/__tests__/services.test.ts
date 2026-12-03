@@ -30,7 +30,7 @@ import {
   type VtaSession,
 } from '../services'
 import { AgentConnectionStore } from '../store'
-import { agentRecord, FIXTURE_NOW } from '../testing/fixtures'
+import { agentRecord, answeredIntroduction, FIXTURE_NOW } from '../testing/fixtures'
 import { reissueDueGrants } from '../vdcReissue'
 
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
@@ -337,7 +337,16 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
 
   it("sends each re-issued grant through the chat's control, the vdc repair's last step (fb-P1c)", async () => {
     const { session } = fakeSession('did:peer:2.admin')
-    const services = connectedAgentsServices(agent(), VTA, session, async () => [])
+    const a = agent()
+    // The re-issued agent has taken its introduction: a grant send asks that first (IN-1230).
+    await new AgentConnectionStore(a).put(agentRecord({ id: 'did:key:z6MkA', ...answeredIntroduction() }))
+    const services = connectedAgentsServices(
+      a,
+      VTA,
+      session,
+      async () => [],
+      () => FIXTURE_NOW
+    )
     const sendVdcGrant = jest.fn(async () => ({ result: 'sent' }))
     services.bindControl!({ sendRoomOffer: jest.fn(), sendVdcGrant } as never)
     ;(reissueDueGrants as jest.Mock).mockImplementationOnce(async () => ({ reissued: ['did:key:z6MkA'], failed: [] }))
@@ -899,7 +908,7 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
 
   // GTZW-ARKP: the grant the act stores goes to the agent through the control bound now.
   it('Keep it connected, through the services: the stored grant is sent once by the bound control', async () => {
-    const record = agentRecord({ introduction: { answeredAt: '2026-11-25T10:00:00Z' } })
+    const record = agentRecord(answeredIntroduction())
     let updated = false
     const { session } = fakeSession('did:peer:2.admin', {
       findAgentEntries: () => ({
@@ -940,7 +949,7 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
   })
 
   it('Extend, through the services: the stored grant is sent once by the bound control', async () => {
-    const record = agentRecord({ introduction: { answeredAt: '2026-11-25T10:00:00Z' } })
+    const record = agentRecord(answeredIntroduction())
     let expiresAt: string | undefined = record.expiresAt
     const { session } = fakeSession('did:peer:2.admin', {
       findAgentEntries: () => ({
@@ -1016,7 +1025,6 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
     return { a, services, sendVdcGrant, intentFor, sentDigests, store: new AgentConnectionStore(a) }
   }
   const settle = () => new Promise((r) => setTimeout(r, 10))
-  const ANSWERED = { answeredAt: '2026-11-25T10:00:00Z' }
 
   it('CONTROL: Extend for an agent that has not taken its introduction sends nothing', async () => {
     const record = agentRecord()
@@ -1029,7 +1037,7 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
   })
 
   it('Extend during a first-sends run sends nothing itself; the reconcile then sends the new grant, once', async () => {
-    const record = agentRecord({ introduction: ANSWERED, vdcGrant: { old: true } })
+    const record = agentRecord({ ...answeredIntroduction(), vdcGrant: { old: true } })
     const t = extendable(record)
     await t.store.put(record)
     // The first-sends run's grant send is held: the run is going when Extend stores its grant.
@@ -1064,7 +1072,7 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
   })
 
   it('Keep it connected, a send not taken: still ok, the grant stored', async () => {
-    const record = agentRecord({ introduction: ANSWERED, vdcGrant: { old: true } })
+    const record = agentRecord({ ...answeredIntroduction(), vdcGrant: { old: true } })
     let updated = false
     const { session } = fakeSession('did:peer:2.admin', {
       findAgentEntries: () => ({
@@ -1103,7 +1111,7 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
   // IN-1230 item 1: the reconcile's re-issue step sends a stored grant whose digest is not its intent's.
   describe('the re-issue step sends a stored grant the carrier was never handed', () => {
     const repairOf = async (over: Record<string, unknown>, bound = true) => {
-      const record = agentRecord({ introduction: ANSWERED, vdcGrant: { current: true }, ...over } as never)
+      const record = agentRecord({ ...answeredIntroduction(), vdcGrant: { current: true }, ...over } as never)
       const t = extendable(record)
       await t.store.put(record)
       if (bound) t.services.bindControl!({ sendVdcGrant: t.sendVdcGrant, intentFor: t.intentFor } as never)
@@ -1120,7 +1128,7 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
     })
 
     it('an intent for an older grant (a stop between the store and the intent): the stored grant is sent', async () => {
-      const record = agentRecord({ introduction: ANSWERED, vdcGrant: { current: true } } as never)
+      const record = agentRecord({ ...answeredIntroduction(), vdcGrant: { current: true } } as never)
       const t = extendable(record)
       await t.store.put(record)
       const intentFor = jest.fn(async () => ({ grantDigest: taskDigestMultibase({ older: true }) }))
@@ -1130,7 +1138,7 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
     })
 
     it('CONTROL: an intent for the stored grant: nothing sent', async () => {
-      const record = agentRecord({ introduction: ANSWERED, vdcGrant: { current: true } } as never)
+      const record = agentRecord({ ...answeredIntroduction(), vdcGrant: { current: true } } as never)
       const t = extendable(record)
       await t.store.put(record)
       const intentFor = jest.fn(async () => ({ grantDigest: taskDigestMultibase({ current: true }) }))
@@ -1141,11 +1149,39 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
 
     it.each([
       ['not introduced', { introduction: undefined }],
+      // The same check as every grant send (introductionAnswered).
+      ['under a key changed since its pairing', { keyChanged: true }],
+      ['under another agent key', { agentDid: 'did:key:z6MkAnotherAgentKey' }],
+      ['an introduction kept for another chat identity', { chatDid: 'did:key:z6MkAnotherChat' }],
       ['revoked', { state: 'revoked' }],
       ['no grant stored', { vdcGrant: undefined }],
     ])('CONTROL: %s: nothing sent', async (_what, over) => {
       const t = await repairOf(over)
       expect(t.sendVdcGrant).not.toHaveBeenCalled()
+    })
+
+    // The re-issue's own send asks the same check: a grant re-issued for an agent whose introduction is not answered
+    // waits in the record.
+    it.each([
+      ['answered', {}, 1],
+      ['CONTROL: under a key changed since its pairing', { keyChanged: true }, 0],
+      ['CONTROL: not introduced', { introduction: undefined }, 0],
+    ])('a grant the re-issue renews (%s): sent only where the introduction is answered', async (_what, over, sends) => {
+      const record = agentRecord({
+        ...answeredIntroduction(),
+        grantType: 'persistent',
+        expiresAt: undefined,
+        vdcGrant: { validUntil: new Date(FIXTURE_NOW + 60 * 60 * 1000).toISOString() },
+        ...over,
+      } as never)
+      const t = extendable(record)
+      await t.store.put(record)
+      t.services.bindControl!({ sendVdcGrant: t.sendVdcGrant, intentFor: t.intentFor } as never)
+      await settle()
+      await t.services.reconcile()
+      // Renewed either way: only the send waits on the check.
+      expect((await t.store.get(record.id))?.vdcGrant).not.toEqual(record.vdcGrant)
+      expect(t.sendVdcGrant).toHaveBeenCalledTimes(sends)
     })
 
     it('no control bound: nothing; bound, the next reconcile sends it', async () => {
