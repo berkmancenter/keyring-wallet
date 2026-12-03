@@ -547,10 +547,12 @@ export class AgentControl {
     const current = (await this.deps.store.get(record.id)) ?? { ...record, chatDid }
     // Every send goes to the agent's confirmed key, and only there: the one check introduce uses for `answered`
     // (confirmedKey). Nothing is signed or sent otherwise; an intent stays and goes once the key is confirmed again.
-    // The revoke notice is the one send that goes to an agent no longer connected, and is left as it was.
-    if (envelopeBaseType(type) !== BASE.revoked && !confirmedKey(current, this.now, chatDid)) {
-      return { result: 'notConfirmed' }
-    }
+    // The revoke notice is the one send that goes to an agent no longer connected: it is asked only that the record is
+    // under the key its pairing confirmed (`keyConfirmed`), here at the send as in its plan (`sendRevoked`), so a key
+    // changed in between is not sent to. Its intent then stays, and the repair drops it (`notPairingKey`).
+    const sendable =
+      envelopeBaseType(type) === BASE.revoked ? keyConfirmed(current) : confirmedKey(current, this.now, chatDid)
+    if (!sendable) return { result: 'notConfirmed' }
     const unsigned: UnsignedEnvelope = buildEnvelope({
       type,
       recipient: current.agentDid,
