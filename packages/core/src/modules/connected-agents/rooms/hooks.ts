@@ -91,6 +91,11 @@ export interface RoomAgentAddable {
 export interface RoomAgents {
   /** False: the section, the "+" sheet's agent row and the mentions are all absent. */
   offered: boolean
+  /**
+   * The owner's own role in the room, from the room's verbs (`roleForAgents`): an admin or a curator may add their agent
+   * where the community has not said whether agents are allowed (Alberto, 283.11). Absent for any other member.
+   */
+  role?: RoomRoleForAgents
   setting: RoomAgentsSetting
   /** The persona the owner acts as in this room, by its name. */
   persona: string
@@ -167,6 +172,21 @@ function useP1Services(): (ConnectedAgentsServices & { rooms: RoomAgentsPort }) 
   return on && services?.rooms ? (services as ConnectedAgentsServices & { rooms: RoomAgentsPort }) : undefined
 }
 
+/** The owner's role in a room, as agents need it: an admin, a curator, or neither (Alberto, 283.11). */
+export type RoomRoleForAgents = 'admin' | 'curator'
+
+/**
+ * From the room's own verbs, as the members tab words them (`roleText`): `admin`, else `curate`. Only while still a
+ * member: a room left or ended gives none. No call is made; it is what `getRoom` already answered.
+ */
+export const roleForAgents = (room: Partial<Pick<Room, 'standing' | 'verbs'>>): RoomRoleForAgents | undefined => {
+  if (room.standing !== undefined && room.standing !== 'member') return undefined
+  const verbs = room.verbs ?? []
+  if (verbs.includes('admin')) return 'admin'
+  if (verbs.includes('curate')) return 'curator'
+  return undefined
+}
+
 /**
  * The room's agents as the room info draws them (fb-P1c). Exported for tests; the hook is {@link useRoomAgents}.
  * `room` is the rooms service's `getRoom`, whose `actingAs` is the persona the owner acts as there.
@@ -240,6 +260,7 @@ export async function roomAgentsFor(
     addable,
     personaDid: actingAs,
     canPost: room.standing === 'member' && (room.verbs ?? []).includes('write'),
+    ...(roleForAgents(room) ? { role: roleForAgents(room) } : {}),
     ...(others.length > 0
       ? {
           elsewhere: {
@@ -341,6 +362,9 @@ export function useAddAgentToRoom(roomId: string): {
             communityDid: room.communityDid,
             name: String(room.name),
             nameFrom: room.nameFrom,
+            // The room's own say, as the room screen shows it: an admin or a curator may add where the community has
+            // not said (Alberto, 283.11). Read from the room just read, with no other call.
+            ...(roleForAgents(room) ? { curates: true } : {}),
           },
           actingAs: room.actingAs.did,
         })

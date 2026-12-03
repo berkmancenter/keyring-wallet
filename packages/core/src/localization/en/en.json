@@ -3243,6 +3243,9 @@
     }
   },
   "Rooms": {
+    "CuratorMayAddAgent": "Your community hasn't said whether agents are allowed. You curate this room, so you can add your agent.",
+    "AdminMayAddAgent": "Your community hasn't said whether agents are allowed. You're an admin of this room, so you can add your agent.",
+    "OnlyCuratorsAddAgents": "Your community hasn't said whether agents are allowed. Until it does, only this room's curators and admins can add an agent.",
     "SampleData": "Sample data. Nothing here is real, and nothing is sent.",
     "ComingSoon": "Coming soon",
     "NotAvailableYet": "Not available yet",

@@ -218,6 +218,7 @@ const AgentRoomComposer: React.FC<RoomComposerProps & { roomId: string }> = ({ r
                 showAddAgent: room.addable.length > 0,
                 setting: room.setting,
                 tier: room.tier,
+                ...(room.role ? { role: room.role } : {}),
                 onAddAgent: () => setAdding(true),
                 elsewhere,
                 onConnectAgent: () => openConnectAgentFor(navigation, room.personaDid),

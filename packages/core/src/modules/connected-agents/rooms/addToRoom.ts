@@ -134,6 +134,12 @@ export type RoomAddPorts = {
 export type RoomToAdd = Pick<RoomSummary, 'roomId' | 'tier' | 'host' | 'communityDid'> & {
   name?: string
   nameFrom?: RoomSummary['nameFrom']
+  /**
+   * The owner is an admin or a curator of the room (its verbs): where the room's community has not said whether agents
+   * are allowed, such a member may add their agent (Alberto, 283.11). A community that says no still refuses, and a
+   * room with no community stays refused.
+   */
+  curates?: boolean
 }
 
 /**
@@ -258,7 +264,7 @@ export async function addAgentToRoom(
   try {
     setting = communityAgentsSetting(await ports.communitySetting(room.communityDid, room.roomId))
     if (setting === 'notAllowed') return fail('communityNo')
-    if (setting !== 'allowed') return fail('communityNotStated')
+    if (setting !== 'allowed' && !(setting === 'notStated' && room.curates === true)) return fail('communityNotStated')
     personaContext = await ports.personaContextOf(actingAs)
   } catch {
     return fail('unreachable')
