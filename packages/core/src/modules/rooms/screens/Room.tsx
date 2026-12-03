@@ -564,11 +564,13 @@ const Room: React.FC = () => {
   )
   // The room's name in the bar above, once it is known (the room, or Messages' row until it is read), in place of
   // "Room": on a small phone, with the keyboard up and the header card folded away, it is the only place the name shows
-  // (IN-1248, the tester's own suggestion). "Room" until then.
-  const titled = room ?? lastKnown
-  const barTitle = titled ? roomTitle(t, titled) : undefined
+  // (IN-1248, the tester's own suggestion). "Room" until then. Only this room's own: a room opened in place of another
+  // (the same route, another roomId, as an ending-access notice does) keeps the one before in `room` until its own
+  // read answers, or for good if that read fails, so the bar would have named the room left.
+  const titled = room?.roomId === roomId ? room : lastKnown
+  const barTitle = titled ? roomTitle(t, titled) : t('Rooms.Room')
   useEffect(() => {
-    if (barTitle) navigation.setOptions({ title: barTitle })
+    navigation.setOptions({ title: barTitle })
   }, [navigation, barTitle])
   const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: ColorPalette.brand.primaryBackground },
