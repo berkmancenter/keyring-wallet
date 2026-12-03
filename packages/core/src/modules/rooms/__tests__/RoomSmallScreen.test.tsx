@@ -23,10 +23,17 @@ jest.mock('../useRoomsService', () => ({ useRoomsService: () => mockService }))
 jest.mock('@react-navigation/elements', () => ({ useHeaderHeight: () => 100 }))
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('../../../../__mocks__/@react-navigation/native'),
-  useRoute: () => ({ params: { roomId: 'did:webvh:sample:planning' } }),
+  useRoute: () => ({ params: { roomId: mockRoomId } }),
 }))
+const PLANNING = 'did:webvh:sample:planning'
+const WELCOME = 'did:webvh:sample:welcome-desk'
+let mockRoomId = PLANNING
 // keyboard-controller as jestSetup draws it, with its app-wide events kept so a test can say the keyboard moved.
-const mockKeyboard: Record<string, Set<() => void>> = { keyboardWillShow: new Set(), keyboardWillHide: new Set() }
+const mockKeyboard: Record<string, Set<() => void>> = {
+  keyboardWillShow: new Set(),
+  keyboardWillHide: new Set(),
+  keyboardDidHide: new Set(),
+}
 jest.mock('react-native-keyboard-controller', () => {
   const { ScrollView, View } = jest.requireActual('react-native')
   return {
@@ -42,7 +49,7 @@ jest.mock('react-native-keyboard-controller', () => {
     OverKeyboardView: ({ visible, children }: { visible: boolean; children: unknown }) => (visible ? children : null),
   }
 })
-const keyboard = (event: 'keyboardWillShow' | 'keyboardWillHide') =>
+const keyboard = (event: 'keyboardWillShow' | 'keyboardWillHide' | 'keyboardDidHide') =>
   act(() => {
     for (const listener of mockKeyboard[event]) listener()
   })
@@ -63,6 +70,7 @@ const show = async () => {
 }
 
 beforeEach(() => {
+  mockRoomId = PLANNING
   mockService = createSampleRoomsService()
   navigation.setOptions.mockClear()
 })
@@ -85,11 +93,35 @@ describe('a room on a small phone, with the keyboard up (IN-1248)', () => {
     }
   })
 
-  it("the bar's title is the room's name once the room is known, never anything else", async () => {
+  it('the bar\'s title is the room\'s name once the room is known, and only "Room" before it', async () => {
     const tree = await show()
     const name = tree.getByTestId(id('RoomTitle')).props.children
-    await waitFor(() => expect(navigation.setOptions).toHaveBeenCalledWith({ title: name }))
-    for (const [options] of navigation.setOptions.mock.calls) expect(options).toEqual({ title: name })
+    await waitFor(() => expect(navigation.setOptions).toHaveBeenLastCalledWith({ title: name }))
+    for (const [options] of navigation.setOptions.mock.calls) expect([name, 'Rooms.Room']).toContain(options.title)
+  })
+
+  // The review (measured): a room opened in place of another (the same route, another roomId: an ending-access notice
+  // does it) kept the one before in `room` until its own read answered, and the bar named the room left.
+  it("a room opened in place of another never keeps the first one's name in the bar while its own is read", async () => {
+    const tree = await show()
+    const first = tree.getByTestId(id('RoomTitle')).props.children
+    await waitFor(() => expect(navigation.setOptions).toHaveBeenLastCalledWith({ title: first }))
+    // The second room's read never answers.
+    const service = mockService as RoomsService
+    const getRoom = service.getRoom.bind(service)
+    jest
+      .spyOn(service, 'getRoom')
+      .mockImplementation((roomId) => (roomId === WELCOME ? new Promise(() => undefined) : getRoom(roomId)))
+    mockRoomId = WELCOME
+    navigation.setOptions.mockClear()
+    tree.rerender(
+      <BasicAppContext>
+        <Room />
+      </BasicAppContext>
+    )
+    await waitFor(() => expect(navigation.setOptions).toHaveBeenCalled())
+    const titles = navigation.setOptions.mock.calls.map(([options]) => options.title)
+    expect(titles).not.toContain(first)
   })
 
   it('the header card folds away while the keyboard is up, and comes back once it goes down', async () => {
@@ -99,6 +131,14 @@ describe('a room on a small phone, with the keyboard up (IN-1248)', () => {
     // The composer stays, and so does "Writing as" (who the member writes as matters most while typing).
     expect(tree.getByTestId(id('RoomComposer'))).toBeTruthy()
     await keyboard('keyboardWillHide')
+    expect(tree.getByTestId(id('RoomHeader'))).toBeTruthy()
+  })
+
+  it('a keyboard that went without saying it would still brings the header back (keyboardDidHide)', async () => {
+    const tree = await show()
+    await keyboard('keyboardWillShow')
+    expect(tree.queryByTestId(id('RoomHeader'))).toBeNull()
+    await keyboard('keyboardDidHide')
     expect(tree.getByTestId(id('RoomHeader'))).toBeTruthy()
   })
 
