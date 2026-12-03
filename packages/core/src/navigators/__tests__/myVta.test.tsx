@@ -333,12 +333,16 @@ describe('every link that opened a VTA screen opens the same screen in the moved
     setAgentConnectEnabled(true)
     for (const destination of DESTINATIONS) {
       const route = myAgentLinkRoute(destination)
+      // Under the Settings tab, with Settings under My VTA (IN-1240), never the root's Settings stack.
       expect(route).toEqual({
-        name: Stacks.SettingStack,
-        params: { screen: Screens.MyVta, params: myAgentLinkParams(destination) },
+        name: Stacks.TabStack,
+        params: {
+          screen: TabStacks.SettingStack,
+          params: { screen: Screens.MyVta, initial: false, params: myAgentLinkParams(destination) },
+        },
       })
       // And the screen it lands on is registered in the moved stack.
-      const inner = (route.params as { params: { screen: Screens } }).params.screen
+      const inner = (route.params as { params: { params: { screen: Screens } } }).params.params.screen
       expect([...VTA, ...ROOMS]).toContain(inner)
     }
   })
@@ -353,9 +357,9 @@ describe('every link that opened a VTA screen opens the same screen in the moved
     setAgentConnectEnabled(true)
     const on = navigation()
     openInMyAgent(on, screen, params)
-    expect(on.navigate).toHaveBeenCalledWith(Stacks.SettingStack, {
-      screen: Screens.MyVta,
-      params: { screen, params, initial: false },
+    expect(on.navigate).toHaveBeenCalledWith(Stacks.TabStack, {
+      screen: TabStacks.SettingStack,
+      params: { screen: Screens.MyVta, initial: false, params: { screen, params, initial: false } },
     })
     setAgentConnectEnabled(false)
     const off = navigation()
@@ -370,9 +374,13 @@ describe('every link that opened a VTA screen opens the same screen in the moved
     setAgentConnectEnabled(true)
     const on = navigation()
     openCommunityFrom(on, 'did:web:c')
-    expect(on.navigate).toHaveBeenCalledWith(Stacks.SettingStack, {
-      screen: Screens.MyVta,
-      params: { screen: Screens.VtiCommunity, params: { communityDid: 'did:web:c' }, initial: false },
+    expect(on.navigate).toHaveBeenCalledWith(Stacks.TabStack, {
+      screen: TabStacks.SettingStack,
+      params: {
+        screen: Screens.MyVta,
+        initial: false,
+        params: { screen: Screens.VtiCommunity, params: { communityDid: 'did:web:c' }, initial: false },
+      },
     })
     setAgentConnectEnabled(false)
     const off = navigation()
@@ -386,8 +394,15 @@ describe('every link that opened a VTA screen opens the same screen in the moved
   it('the devices (the sibling notice) open there with the switch on', () => {
     setAgentConnectEnabled(true)
     expect(myVtaRoute(Screens.VtaDevices)).toEqual({
-      name: Stacks.SettingStack,
-      params: { screen: Screens.MyVta, params: { screen: Screens.VtaDevices, params: undefined, initial: false } },
+      name: Stacks.TabStack,
+      params: {
+        screen: TabStacks.SettingStack,
+        params: {
+          screen: Screens.MyVta,
+          initial: false,
+          params: { screen: Screens.VtaDevices, params: undefined, initial: false },
+        },
+      },
     })
   })
 })
