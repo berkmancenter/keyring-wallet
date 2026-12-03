@@ -134,7 +134,9 @@ export class HcpConnectionStore {
    * `nothingDisclosed`, `ended`, `disconnected`) is removed without that.
    *
    * Only this one connection record goes. The client's other connections, its approvals in flight and its retiring
-   * grants (which the reconcile still revokes) are not touched. Decided and done as one step under the client's lock,
+   * grants (which the reconcile still revokes) are not touched. Its "Answers on" records stay too: they are Keyring's
+   * only record of the directives set for the client's operator, which the operator's other connections read
+   * (`answersOn/store.ts`), so they are not a part of this connection. Decided and done as one step under the client's lock,
    * so an approval completing for the client cannot meet a half-removed record.
    */
   public async removeEnded(
