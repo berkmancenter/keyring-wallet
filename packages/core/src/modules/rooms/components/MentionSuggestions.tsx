@@ -30,8 +30,12 @@ export interface RoomMentionable {
   handle: string
 }
 
-/** What a row draws: the name and the handle (RoomComposer's `mentionables`). */
-export type MentionItem = Pick<RoomMentionable, 'name' | 'handle'>
+/**
+ * What a row draws (RoomComposer's `mentionables`): an agent, by its name and handle, inserted as `@handle`; or a
+ * person (283.14, Alberto: "Agents and people"), by the name this phone knows them by and no handle, inserted as
+ * `@<name>`. A person's mention is plain text: it notifies no one, and nothing about it goes in `mentions`.
+ */
+export type MentionItem = Pick<RoomMentionable, 'name'> & { handle?: string }
 
 export interface MentionSuggestionsProps {
   /** The owner's agents in this room. */
@@ -61,7 +65,9 @@ export const insertMention = (text: string, handle: string): string =>
 /** The rows the typed text keeps: those whose name or handle holds it, in any case. */
 export const matchingMentions = (items: MentionItem[], query: string): MentionItem[] => {
   const typed = query.toLowerCase()
-  return items.filter((item) => item.handle.toLowerCase().includes(typed) || item.name.toLowerCase().includes(typed))
+  return items.filter(
+    (item) => (item.handle?.toLowerCase().includes(typed) ?? false) || item.name.toLowerCase().includes(typed)
+  )
 }
 
 const styles = StyleSheet.create({
@@ -78,6 +84,7 @@ const styles = StyleSheet.create({
   rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#E7E7E9' },
   name: { flexShrink: 1, fontSize: 16, fontWeight: '700', color: AGENT_COLORS.text },
   handle: { flexShrink: 1, fontSize: 14, color: AGENT_COLORS.muted },
+  personName: { flexShrink: 1, fontSize: 16, fontWeight: '700', color: AGENT_COLORS.text },
 })
 
 /** Nothing when no row matches: the "@" is then plain text, as today. */
@@ -91,18 +98,22 @@ const MentionSuggestions: React.FC<MentionSuggestionsProps> = ({ items, query, o
     <View style={styles.list} testID={testIdWithKey('MentionSuggestions')}>
       {rows.map((item, i) => (
         <Pressable
-          key={item.handle}
+          key={item.handle ?? `person:${item.name}`}
           style={[styles.row, i > 0 ? styles.rule : null]}
-          onPress={() => onPick(item.handle)}
+          onPress={() => onPick(item.handle ?? item.name)}
           accessibilityRole="button"
-          accessibilityLabel={`${item.name}, ${badge}, @${item.handle}`}
+          accessibilityLabel={item.handle ? `${item.name}, ${badge}, @${item.handle}` : item.name}
           testID={testIdWithKey('MentionSuggestionRow')}
         >
-          <ThemedText style={styles.name} numberOfLines={1}>
+          <ThemedText style={item.handle ? styles.name : styles.personName} numberOfLines={1}>
             {item.name}
           </ThemedText>
-          <AgentTag />
-          <ThemedText style={styles.handle} numberOfLines={1}>{`@${item.handle}`}</ThemedText>
+          {item.handle ? (
+            <>
+              <AgentTag />
+              <ThemedText style={styles.handle} numberOfLines={1}>{`@${item.handle}`}</ThemedText>
+            </>
+          ) : null}
         </Pressable>
       ))}
     </View>

@@ -143,6 +143,14 @@ const LOG_PREFIX = '[TrustTasks:VtaClient]'
  */
 export const MINT_TIMEOUT_MS = 120_000
 
+/**
+ * How long an ask waits for its answer before the session is asked to prove its socket answers (`checkAlive`; report
+ * G6FD-X4NA). After a return from the background the receive socket read open and answered nothing, and every reply
+ * waited behind it for over a minute, until two backstop polls 15 s apart caught it. A socket that answers is left
+ * as it is; one that is silent is reopened 10 s later (`ALIVE_CHECK_MS`). The ask itself still waits its whole time.
+ */
+export const ASK_STALL_CHECK_MS = 5_000
+
 /** How many keyed requests `VtaClient` remembers the attempts of. */
 const MAX_KEYED_REQUESTS_REMEMBERED = 32
 const TASK_ERROR = 'https://trusttasks.org/spec/trust-task-error/'
@@ -1901,8 +1909,8 @@ export class VtaClient {
   }
 
   /** Ask the session to prove its socket answers (back in the foreground); one that does not is reopened. */
-  checkAlive(): void {
-    this.session?.checkAlive()
+  checkAlive(why?: string): void {
+    this.session?.checkAlive(why)
   }
 
   async disconnect(): Promise<void> {
@@ -2396,6 +2404,16 @@ export class VtaClient {
       }
       let timer: ReturnType<typeof setTimeout> | undefined
       let cancel: (() => void) | undefined
+      // No answer yet after a few seconds: the socket is asked to prove it answers (ASK_STALL_CHECK_MS).
+      const stall =
+        timeoutMs > ASK_STALL_CHECK_MS
+          ? setTimeout(() => {
+              this.agent.config.logger.info(
+                `${LOG_PREFIX} no answer to ${type} in ${ASK_STALL_CHECK_MS / 1000} s; asking the socket to prove it answers`
+              )
+              session.checkAlive(`an ask had no answer in ${ASK_STALL_CHECK_MS / 1000} s`)
+            }, ASK_STALL_CHECK_MS)
+          : undefined
       const answer = await Promise.race([
         reply,
         new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), timeoutMs))),
@@ -2405,6 +2423,7 @@ export class VtaClient {
         }),
       ])
       clearTimeout(timer)
+      clearTimeout(stall)
       if (cancel) this.cancelInFlight.delete(cancel)
       settle()
       if (answer === 'dropped') throw new VtaTaskDropped(type)

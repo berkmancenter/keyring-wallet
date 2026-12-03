@@ -309,6 +309,16 @@ describe('room info, wired to the room hooks (both switches on)', () => {
     expect(order.indexOf('ConnectedAgents.AgentsInThisRoom')).toBeLessThan(order.indexOf('Rooms.YouHere'))
   })
 
+  // 283.14 (Alberto looked for "remove my agent from this room"): an add is persona-wide, so there is no per-room
+  // remove; each agent's row says how it leaves (revoke) and why only that way.
+  // control: dropping the line from AgentRoomSection's row fails this.
+  test('each agent in the room says it leaves only by being revoked, and why', async () => {
+    const tree = await openRoomInfo()
+    const rows = tree.getAllByTestId(id('AgentRoomRow'))
+    expect(rows.length).toBeGreaterThan(0)
+    for (const row of rows) expect(row).toHaveTextContent(/Rooms\.AgentLeaveNotPerRoom/)
+  })
+
   test("the section is absent when the hook says not offered, or no agent is in or addable: today's room info", async () => {
     setAgentConnectEnabled(true)
     setAgentRoomsEnabled(true)

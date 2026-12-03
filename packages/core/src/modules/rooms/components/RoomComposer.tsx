@@ -27,7 +27,7 @@
  *
  * @module rooms/components/RoomComposer
  */
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeviceEventEmitter, Modal, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -100,8 +100,13 @@ export interface RoomComposerProps {
    * labelled "Add". Absent, the "+" picks a file at once, labelled "Attach a file", as before.
    */
   moreSheet?: ComposerMoreSheetProp
-  /** The owner's agents in this room, offered as "@" is typed (step 7.14). Absent, nothing is offered. */
+  /**
+   * The agents in this room, offered as "@" is typed (step 7.14): the owner's own, and since 283.14 other members'
+   * agents whose handle is known. Absent, no agent is offered.
+   */
   mentionables?: MentionItem[]
+  /** The people in this room this phone has a name for (283.14), offered beside the agents as plain "@<name>" text. */
+  mentionPeople?: MentionItem[]
 }
 
 export const RoomComposer: React.FC<RoomComposerProps> = ({
@@ -118,7 +123,8 @@ export const RoomComposer: React.FC<RoomComposerProps> = ({
   onTextChange,
   waiting = false,
   moreSheet,
-  mentionables,
+  mentionables: agentMentions,
+  mentionPeople,
 }) => {
   const { t, i18n } = useTranslation()
   const { ColorPalette } = useTheme()
@@ -201,6 +207,10 @@ export const RoomComposer: React.FC<RoomComposerProps> = ({
     afterMore.current = undefined
     setMoreOpen(false)
   }, [sheetHere])
+  const mentionables = useMemo(() => {
+    const all = [...(agentMentions ?? []), ...(mentionPeople ?? [])]
+    return all.length > 0 ? all : undefined
+  }, [agentMentions, mentionPeople])
   const mentioning = mentionables ? mentionQuery(text) : undefined
   const styles = StyleSheet.create({
     bar: {

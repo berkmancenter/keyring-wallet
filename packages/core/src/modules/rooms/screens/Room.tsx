@@ -61,7 +61,7 @@ import { testIdWithKey } from '../../../utils/testable'
 import EmojiPickerSheet from '../../chat/emoji/EmojiPickerSheet'
 import { isAgentRoomsEnabled } from '../../connected-agents/agentRoomsFlag'
 import { useRoomMentionables } from '../../connected-agents/rooms/hooks'
-import { useRoomAgentsNamed } from '../components/roomAgentsNamed'
+import { useMemberListAgentsNamed, useRoomAgentsNamed } from '../components/roomAgentsNamed'
 import { AddAgentFlowFor, openConnectAgentFor } from '../components/AddAgentFlow'
 import { agentsElsewhereOf } from '../components/AgentsElsewhereLine'
 import { type ComposerContext, RoomComposer, type RoomComposerProps } from '../components/RoomComposer'
@@ -203,6 +203,19 @@ const RoomMarkerChips: React.FC<{ tallies: readonly RoomReactionTally[]; onOpen:
 const AgentRoomComposer: React.FC<RoomComposerProps & { roomId: string }> = ({ roomId, ...props }) => {
   const room = useRoomAgentsNamed(roomId)
   const mentionables = useRoomMentionables(roomId)
+  // Other members' agents in this room whose handle is known (283.14, Alberto: "Agents and people"). Offered whatever
+  // the room's agent setting: that decides whether the owner may ADD an agent, not whether one already here may be named.
+  // One with no known handle has nothing whole to insert and is left out. Picked, it is "@handle" as text, which is how
+  // that agent finds a mention in an open room; `mentions` stays the owner's own agents (useRoomSend).
+  const others = useMemberListAgentsNamed(roomId).others
+  const agentMentions = useMemo(() => {
+    const own = room.offered ? mentionables.map((m) => ({ name: m.name, handle: m.handle })) : []
+    const taken = new Set(own.map((m) => m.handle.toLowerCase()))
+    const theirs = others
+      .filter((a) => a.handle && !taken.has(a.handle.toLowerCase()))
+      .map((a) => ({ name: a.name, handle: a.handle }))
+    return [...own, ...theirs]
+  }, [room.offered, mentionables, others])
   const [adding, setAdding] = useState(false)
   const hasAgent = room.offered && (room.addable.length > 0 || mentionables.length > 0)
   // Agents, but none of this room's persona (283.7): the sheet says why none can be added, and the way on.
@@ -225,7 +238,7 @@ const AgentRoomComposer: React.FC<RoomComposerProps & { roomId: string }> = ({ r
               }
             : undefined
         }
-        mentionables={room.offered && mentionables.length > 0 ? mentionables : undefined}
+        mentionables={agentMentions.length > 0 ? agentMentions : undefined}
       />
       <AddAgentFlowFor roomId={roomId} room={room} start={adding} onEnd={() => setAdding(false)} />
     </>
@@ -354,6 +367,21 @@ const Room: React.FC = () => {
     [feed.posts]
   )
   const directoryNames = useDirectoryNames(directory, communityDid, authors)
+  // The people "@" offers (283.14): the room's other authors this phone has a name for, the member's own name for them
+  // first, else the one on their directory card. Agents are not people here (they are offered by handle), and an author
+  // known only as "Member …xxxx" is left out: that is not a name anyone would write. Plain text when picked.
+  const mentionPeople = useMemo(() => {
+    const seen = new Set<string>()
+    const people: { name: string }[] = []
+    for (const p of feed.posts ?? []) {
+      const did = p.author?.did
+      if (p.mine || p.byAgent || !did || seen.has(did)) continue
+      seen.add(did)
+      const name = petnames.get(did) ?? directoryNames.get(did)
+      if (name) people.push({ name })
+    }
+    return people.length > 0 ? people : undefined
+  }, [feed.posts, petnames, directoryNames])
   const { reload } = state
   // A room that could not be read is read again while it is in view, at the posts' pace: nothing else reads it (the
   // posts poll waits for the room). useRoom reads it again the moment the agent's session opens; this is the fallback
@@ -837,6 +865,7 @@ const Room: React.FC = () => {
                 waiting={!known}
                 draft={draft.saved}
                 onTextChange={draft.onTextChange}
+                mentionPeople={mentionPeople}
               />
             )}
           </KeyboardAvoidingView>

@@ -4,17 +4,21 @@ import React, { useCallback, useSyncExternalStore } from 'react'
 import AgentPrerequisiteView from '../../modules/connected-agents/screens/AgentPrerequisiteView'
 import { vtaAgent } from '../../modules/trust-tasks/module/vtaAgent'
 import { addingAnotherVta, vtaBeingLeft } from '../../modules/trust-tasks/screens/addingVta'
-import { RootStackParams, Screens, Stacks } from '../../types/navigators'
+import { myVtaInSettingsTab } from '../../navigators/myVtaInSettingsTab'
+import { RootStackParams, Screens } from '../../types/navigators'
 
 /**
  * Settings' "My VTA" (§7.8, R2): where the VTA is linked, and where a community is joined or its identities brought
- * back. The agent screens send a person there when agent connect lacks either. Typed against the root stack, where
- * the Settings stack is mounted, so the compiler checks the route and its params; an agent screen's own navigation
- * hands the call up to it.
+ * back. The agent screens send a person there when agent connect lacks either: under the Settings tab, with Settings
+ * under it, so the tab bar shows and Back reaches Settings (IN-1240, `myVtaInSettingsTab`). Typed against the root
+ * stack, where the tabs are mounted; an agent screen's own navigation hands the call up to it.
  */
 export const useOpenMyVta = (): (() => void) => {
   const navigation = useNavigation<NavigationProp<RootStackParams>>()
-  return useCallback(() => navigation.navigate(Stacks.SettingStack, { screen: Screens.MyVta }), [navigation])
+  return useCallback(() => {
+    const { name, params } = myVtaInSettingsTab()
+    navigation.navigate(name, params)
+  }, [navigation])
 }
 
 /**
@@ -24,14 +28,10 @@ export const useOpenMyVta = (): (() => void) => {
  */
 export const useOpenJoinCommunity = (): (() => void) => {
   const navigation = useNavigation<NavigationProp<RootStackParams>>()
-  return useCallback(
-    () =>
-      navigation.navigate(Stacks.SettingStack, {
-        screen: Screens.MyVta,
-        params: { screen: Screens.VtiJoin, initial: false },
-      }),
-    [navigation]
-  )
+  return useCallback(() => {
+    const { name, params } = myVtaInSettingsTab({ screen: Screens.VtiJoin, initial: false })
+    navigation.navigate(name, params)
+  }, [navigation])
 }
 
 /**
