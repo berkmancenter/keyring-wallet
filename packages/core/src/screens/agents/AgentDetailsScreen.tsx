@@ -78,6 +78,7 @@ export function agentRow(agent: ListedAgent): AgentDetailsData {
     until: agent.expiresAt === undefined ? undefined : formatAgentTime(agent.expiresAt),
     temporary: agent.grantType === 'temporary',
     keyChanged: agent.keyChanged,
+    otherVta: agent.otherVta,
     drift: agent.drift,
     ownerName: agent.ownerName ?? '',
     memories: agent.memories,

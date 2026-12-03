@@ -337,6 +337,7 @@ export function connectedAgentsServices(
   const pairings = new KeyedPairingFacts(agent, clock)
   const actionPorts: ConstructorParameters<typeof AgentActions>[0] = {
     clock,
+    vtaDid,
     access,
     connections,
     vdcSign,
@@ -486,7 +487,7 @@ export function connectedAgentsServices(
   // Step 7.10's revoke, for the routed container's own `revokeAgentConnection(deps, id)` (`useRevokeDeps`): the same
   // store and VTA calls the reconcile uses, so a revoke left `revoking` is the one the reconcile runs again. `tellAgent`
   // stays absent until the chat's control messages (fb-C3) give one.
-  const revokeDeps: RevokeDeps<AgentConnection> = { store: connections, vta: revokeVta, now: clock }
+  const revokeDeps: RevokeDeps<AgentConnection> = { store: connections, vta: revokeVta, now: clock, vtaDid }
   // Step 7.23's give (K23-c). Its intents and local records are keyed records; the act drift it reports is logged
   // only, and left to the details' drift (`entryContexts`, from the next reconcile's reads).
   const giveIntents = new KeyedGiveIntentStore(agent)
@@ -703,6 +704,7 @@ export function connectedAgentsServices(
   let reconciling: Promise<void> | undefined
   return {
     clock,
+    vtaDid,
     listConnections: async () => {
       try {
         return await connections.list()

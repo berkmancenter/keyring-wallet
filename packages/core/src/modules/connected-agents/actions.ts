@@ -26,6 +26,7 @@ import { MEMORY_WRITE, NO_MEMORY_CAPABILITIES, NOT_FINISHED_AFTER_MS, TEMPORARY_
 import { expiresAtMs, memoryDrift, roomContextsOf, statusOf } from './status'
 import { keyConfirmed } from './chat/introduce'
 import { sendStoredGrant } from './grantSend'
+import { belongsToOtherVta } from './revoke'
 import type { AgentConnection } from './types'
 import { buildVdcGrant, issueVdc, vdcScopeOf, vtaVdcSigner, type VdcSignPort } from './vdc'
 
@@ -68,6 +69,8 @@ export type ActionFailure =
    * has passed (with none recorded, until it is revoked).
    */
   | 'goneUnproven'
+  /** The record belongs to a VTA other than the one linked now: nothing was asked and nothing changed. */
+  | 'otherVta'
 
 export type ActionResult = { ok: true } | { ok: false; code: ActionFailure }
 
@@ -79,6 +82,8 @@ export type RevokeEntryPort = (record: AgentConnection) => Promise<{ gone: boole
 
 export type ActionPorts = {
   clock: () => number
+  /** The VTA `access` asks (the one linked now). A record with a `vtaDid` that differs is not removed here. */
+  vtaDid?: string
   access: AgentAccessPort
   connections: ActionRecords
   /** `keys/sign-document/0.1` on the owner's VTA, for Extend's new VDC (step 7.3). */
@@ -296,6 +301,8 @@ export class AgentActions {
     if (!record) return fail('noRecord')
     const status = statusOf(record, clock())
     if (status !== 'expired' && status !== 'revoked' && status !== 'notFinished') return fail('notOffered')
+    // That VTA's list says nothing about this record: nothing is asked, ended or dropped.
+    if (belongsToOtherVta(record, this.ports.vtaDid)) return fail('otherVta')
     // The owner asked for it to go. An unfinished pairing is ended first, as a fact of the pairing and not of this
     // row: if the removal cannot be shown done below (the entry has moved to a key this row does not name yet), no
     // check of the entry, also one already on its way, may record the agent as connected afterwards, under whatever

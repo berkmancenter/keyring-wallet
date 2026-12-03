@@ -264,6 +264,11 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
         </ThemedText>
       ) : null}
 
+      {agent.otherVta ? (
+        <ThemedText style={styles.small} testID={testIdWithKey('AgentDetailsOtherVta')}>
+          {t('ConnectedAgents.OtherVtaLine')}
+        </ThemedText>
+      ) : null}
       {agent.keyChanged ? (
         <View style={styles.warn} accessible accessibilityRole="alert" testID={testIdWithKey('AgentDetailsKeyChanged')}>
           <Icon name="alert-outline" size={20} color={AGENT_COLORS.warnText} accessibilityElementsHidden />

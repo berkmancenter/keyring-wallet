@@ -894,6 +894,63 @@ describe('Remove (§3.10, §7.7)', () => {
   })
 })
 
+describe('a record of another VTA than the one linked now', () => {
+  const ENDED = FIXTURE_NOW + 3 * 60 * 60 * 1000
+  const OTHER = { vtaDid: 'did:webvh:vta.example:other' }
+  const withSession = (t: ReturnType<typeof setup>, vtaDid: string | undefined) =>
+    new AgentActions({ ...t.ports, vtaDid })
+
+  it('Remove asks nothing and keeps the record', async () => {
+    const t = setup(agentRecord(), ENDED)
+    await t.connections.put(agentRecord())
+    const asked = jest.spyOn(t.vta, 'findAgentEntries')
+    const actions = withSession(t, 'did:webvh:vta.example:owner-2')
+    expect(await actions.remove(agentRecord().id)).toEqual({ ok: false, code: 'otherVta' })
+    expect(asked).not.toHaveBeenCalled()
+    expect(t.revoked).toEqual([])
+    expect(await t.connections.get(agentRecord().id)).toBeDefined()
+  })
+
+  it('Remove keeps an unfinished row of that record, and does not end its pairing', async () => {
+    const record = agentRecord({
+      state: 'notFinished',
+      createdAt: new Date(FIXTURE_NOW - NOT_FINISHED_AFTER_MS).toISOString(),
+    })
+    const t = setup(record, ENDED)
+    await t.connections.put(record)
+    const ended = jest.fn()
+    const actions = new AgentActions({
+      ...t.ports,
+      vtaDid: 'did:webvh:vta.example:owner-2',
+      pairings: { decide: ended } as never,
+    })
+    expect(await actions.remove(record.id)).toEqual({ ok: false, code: 'otherVta' })
+    expect(ended).not.toHaveBeenCalled()
+    expect(await t.connections.get(record.id)).toBeDefined()
+  })
+
+  it('the cleanup of unfinished pairings leaves it', async () => {
+    const old = agentRecord({
+      state: 'notFinished',
+      createdAt: new Date(FIXTURE_NOW - NOT_FINISHED_AFTER_MS).toISOString(),
+      ...OTHER,
+    })
+    const t = setup(old)
+    await t.connections.put(old)
+    expect(await withSession(t, 'did:webvh:vta.example:owner').sweepNotFinished()).toEqual([])
+    expect(await t.connections.get(old.id)).toBeDefined()
+  })
+
+  it('a record of the linked VTA is removed as before, and so is one with no vtaDid', async () => {
+    const t = setup(agentRecord(), ENDED)
+    await t.connections.put(agentRecord())
+    expect(await withSession(t, agentRecord().vtaDid).remove(agentRecord().id)).toEqual({ ok: true })
+    const { vtaDid: _none, ...older } = agentRecord({ id: 'did:key:z6MkOlder', agentDid: 'did:key:z6MkOlder' })
+    await t.connections.put(older as AgentConnection)
+    expect(await withSession(t, 'did:webvh:vta.example:owner-2').remove('did:key:z6MkOlder')).toEqual({ ok: true })
+  })
+})
+
 describe('the sweep of unfinished pairings (§3.10)', () => {
   it('removes those at least 10 minutes old, keeps younger ones and every other status', async () => {
     const created = (msAgo: number) => new Date(FIXTURE_NOW - msAgo).toISOString()

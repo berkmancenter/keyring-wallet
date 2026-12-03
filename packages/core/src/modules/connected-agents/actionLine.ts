@@ -37,6 +37,7 @@ const BY_CODE: Record<Exclude<AgentActionCode, 'vdc'>, AgentActionLineKey> = {
   revokeUnavailable: 'RemoveNotAvailable',
   revokeNotConfirmed: 'RemoveNotConfirmed',
   goneUnproven: 'RemoveGoneUnproven',
+  otherVta: 'RemoveOtherVta',
   notSaved: 'KeepNotSaved',
   notRecorded: 'KeepNotRecorded',
 }

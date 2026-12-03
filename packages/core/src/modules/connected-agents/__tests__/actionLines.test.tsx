@@ -42,6 +42,7 @@ const EVERY_KEY: Record<AgentActionLineKey, true> = {
   RemoveNotAvailable: true,
   RemoveNotConfirmed: true,
   RemoveGoneUnproven: true,
+  RemoveOtherVta: true,
   KeepNotSaved: true,
   KeepNotRecorded: true,
   KeepNoCredential: true,

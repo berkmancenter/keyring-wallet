@@ -90,7 +90,7 @@ jest.mock('../../trust-tasks/documentProof', () => ({
   verifyDocumentProof: jest.fn(async () => true),
 }))
 
-const VTA = 'did:webvh:QmVta:vta.example.org'
+const VTA = 'did:webvh:vta.example:owner'
 
 // P1's service steps run only with its switch on (the final review of backlog 3's fb track): on here, off in the
 // case that says so.
@@ -851,6 +851,37 @@ describe("Remove's revoke (step 7.10, #1077)", () => {
     expect(await services.actions.remove(record.id)).toEqual({ ok: true })
     expect(await store.get(record.id)).toBeUndefined()
     expect(calls.filter((c) => c.method === 'revokeSubject').map((c) => c.args)).toEqual([[record.agentDid]])
+  })
+
+  it('a record of another VTA than the one these services ask is not asked about, removed or revoked', async () => {
+    const record = agentRecord({
+      vtaDid: 'did:webvh:vta.example:other',
+      expiresAt: new Date(FIXTURE_NOW - 60_000).toISOString(),
+    })
+    const { session, calls } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: () => ({ complete: true, matches: [] }),
+      revokeSubject: () => ({ subject: record.agentDid }),
+    })
+    const a = agent()
+    const store = new AgentConnectionStore(a)
+    await store.put(record)
+    const services = connectedAgentsServices(
+      a,
+      VTA,
+      session,
+      async () => [],
+      () => FIXTURE_NOW
+    )
+    expect(services.vtaDid).toBe(VTA)
+    expect(await services.actions.remove(record.id)).toEqual({ ok: false, code: 'otherVta' })
+    expect(await revokeAgentConnection(services.revokeDeps, record.id)).toEqual({
+      kind: 'notConfirmed',
+      reason: 'otherVta',
+    })
+    expect(calls).toEqual([])
+    await services.reconcile()
+    expect(await store.get(record.id)).toMatchObject({ state: 'active' })
+    expect(calls.filter((c) => c.method === 'revokeSubject')).toEqual([])
   })
 })
 
