@@ -87,6 +87,10 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   KeepNotSaved: '#1122 obligation 1: a Keep it connected whose intent was not saved, so nothing was sent (notSaved)',
   KeepNotRecorded: '#1122 obligation 1: a Keep it connected the VTA made and the phone did not record (notRecorded)',
   KeepNoCredential: '#1122 obligation 1: a Keep it connected made whose new credential was not issued (vdc)',
+  KeepConnectedStillAsking:
+    '283.x (eb, 12-03; Alberto: ~25 s sheet limit): the sheet closed early and the act runs on; says it is still asking, and that the page shows the result. True whether it later succeeds or fails; no time, no "try again"',
+  ExtendStillAsking:
+    '283.x (eb, 12-03; Alberto: ~25 s sheet limit): the sheet closed early and the act runs on; says it is still asking, and that the page shows the result. True whether it later succeeds or fails; no time, no "try again"',
   NoVtaTitle: 'the 7.11 walk, finding 3: an agent screen with no VTA linked, which was blank',
   NoVtaBody: 'the 7.11 walk, finding 3: as above; menu is the Settings tab label',
   NoPersonaTitle: 'the 7.11 walk, finding 8: connect with no persona; IN-1213 (eb, 12-02): "Join a community first"',
