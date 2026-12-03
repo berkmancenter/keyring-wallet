@@ -176,7 +176,6 @@ function setup(overrides: Partial<AgentControlDeps> = {}) {
   }
 }
 
-/** A connected record with a chat identity and a grant from its persona. */
 /** Keyring's own lines, kept in memory: what `AgentControl` keeps in the agent's chat (`deps.lines`). */
 function fakeLines() {
   const saved: ChatEventRecord[] = []
@@ -197,6 +196,7 @@ function fakeLines() {
   }
 }
 
+/** A connected record with a chat identity and a grant from its persona. */
 async function connectedWithGrant(t: ReturnType<typeof setup>, overrides: Partial<AgentConnection> = {}) {
   // The introduction answered for this chat identity: sends go only to a key that has (confirmedKey).
   const base = {
@@ -347,6 +347,22 @@ describe("Keyring's four types round-trip through the envelope", () => {
       expect(await t.control.sendRevoked(t.record.id)).toEqual({ result: 'notPairingKey' })
       expect(t.sent).toHaveLength(0)
       expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.revoked)).toBeUndefined()
+    })
+
+    it('is sent only under the pairing key: otherwise not sent, and the repair drops it', async () => {
+      const t = setup()
+      const { record } = await connectedWithGrant(t, { state: 'revoking' })
+      // At the send, this record is under another key.
+      const get = t.store.get.bind(t.store)
+      let reads = 0
+      jest.spyOn(t.store, 'get').mockImplementation(async (id: string) => {
+        const found = await get(id)
+        return ++reads === 1 || !found ? found : { ...found, keyChanged: true }
+      })
+      expect(await t.control.sendRevoked(record.id)).toEqual({ result: 'notConfirmed' })
+      expect(t.sent).toHaveLength(0)
+      expect((await t.control.resendPending()).dropped).toEqual([`${record.id} ${ENVELOPE_TYPE.revoked}`])
+      expect(t.sent).toHaveLength(0)
     })
 
     it('an intent written before the key changed is dropped by the repair, unsent', async () => {
