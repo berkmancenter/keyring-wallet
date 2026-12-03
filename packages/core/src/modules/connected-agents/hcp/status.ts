@@ -6,6 +6,9 @@
  */
 import type { HcpConnection } from './types'
 
+/** What a screen and the store address a connection by: its own key, else the client's VID. */
+export const hcpHandle = (c: Pick<HcpConnection, 'id' | 'key'>): string => c.key ?? c.id
+
 /** Whether the client has been told of the revoke. */
 export type HcpNoticeLine =
   | { key: 'RevokeTelling'; params: { name: string } }

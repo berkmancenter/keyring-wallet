@@ -146,4 +146,16 @@ describe('HcpAgentDetailsView', () => {
     expect(details(HCP_REVOKED.told, { answers: 'on' }).tree.queryByTestId(id('HcpAnswersRow'))).toBeNull()
     expect(details(HCP_EXPIRED, { answers: 'offForGood' }).tree.queryByTestId(id('HcpAnswersRow'))).toBeNull()
   })
+
+  it("a grant approved from Requests says no number was checked and that the name is the agent's own", () => {
+    const { tree } = details({ ...HCP_CONNECTED, unchecked: true })
+    expect(tree.getByTestId(id('HcpAgentDetailsUnchecked'))).toHaveTextContent(
+      en('ConnectionUnchecked', { name: HCP_CONNECTED.name })
+    )
+  })
+
+  it('a grant approved by the scan says nothing of the kind', () => {
+    const { tree } = details(HCP_CONNECTED)
+    expect(tree.queryByTestId(id('HcpAgentDetailsUnchecked'))).toBeNull()
+  })
 })

@@ -142,6 +142,16 @@ export interface TrustedApproversState {
   version: number
 }
 
+/**
+ * What a module may do around the approval of one task type (`registerDecideHook`). `before` runs after the owner's
+ * check and before anything is sent: a throw approves nothing and leaves the request waiting, and `{ refuse }` denies
+ * it with that reason. `after` runs once the VTA took the approval; its failure never undoes the approval.
+ */
+export interface DecideHook {
+  before(approval: VtiApproval): Promise<{ refuse: string } | void> | { refuse: string } | void
+  after(approval: VtiApproval): Promise<void> | void
+}
+
 export interface VtiApproval extends VtaConsentRequest {
   /** The request document's id. */
   id: string
@@ -594,8 +604,7 @@ export function keepManagerMessage(
   now: number
 ): { approval: VtiApproval } | { granted: true } | undefined {
   const body = plaintext.body as
-    | { id?: string; type?: string; parentThreadId?: unknown; payload?: VtaConsentRequest }
-    | undefined
+    { id?: string; type?: string; parentThreadId?: unknown; payload?: VtaConsentRequest } | undefined
   if (body?.type === VTA_TASK.consentRequest && body.payload?.challenge) {
     // A payload member named parentThreadId never stands in for the document's.
     const { parentThreadId: _fromPayload, ...payload } = body.payload
@@ -4202,6 +4211,19 @@ export class VtaAgentController {
    * and Approve and Deny stayed dimmed): past the deadline the answer counts
    * as not taken, and the request waits to be answered again.
    */
+  private readonly decideHooks = new Map<string, DecideHook>()
+
+  /**
+   * Register the hook for consent requests of `taskType` (one per type; a later one replaces an earlier one). Returns
+   * the way to take it away again, which removes it only if it is still the registered one.
+   */
+  registerDecideHook(taskType: string, hook: DecideHook): () => void {
+    this.decideHooks.set(taskType, hook)
+    return () => {
+      if (this.decideHooks.get(taskType) === hook) this.decideHooks.delete(taskType)
+    }
+  }
+
   async decide(id: string, decision: 'approve' | 'deny', reason?: string): Promise<void> {
     const client = this.current?.client
     const approval = this.state.approvals.find((a) => a.id === id)
@@ -4219,6 +4241,13 @@ export class VtaAgentController {
     // Declining grants nothing and stays one tap. Not confirmed: nothing is
     // sent, and the request still waits — it did not fail.
     if (decision === 'approve') await this.confirmOwner(APPROVE_REASON)
+    // A module that keeps its own record of what it approves (HCP) is asked before the approval and told after it.
+    const hook = decision === 'approve' ? this.decideHooks.get(approval.taskType) : undefined
+    if (hook) {
+      // Throws when the record cannot be written: nothing is sent, and the request still waits.
+      const verdict = await hook.before(approval)
+      if (verdict && 'refuse' in verdict) return this.decide(id, 'deny', verdict.refuse)
+    }
     try {
       const ms = this.deps.decisionDeadlineMs ?? DECISION_DEADLINE_MS
       const other = approval.forAgent
@@ -4242,6 +4271,16 @@ export class VtaAgentController {
       this.update(id, { status: decision === 'approve' ? 'approved' : 'denied' })
       // What this phone's own agent did; a decision for someone else's agent is not that.
       if (!other) this.note(decision === 'approve' ? 'approved' : 'denied')
+      if (hook) {
+        // The approval stands whatever comes of the record: the hook's own record in flight completes it later.
+        try {
+          await hook.after(approval)
+        } catch (error) {
+          releaseWarn(
+            `[VTI] approved, but the record was not completed (${error instanceof Error ? error.message : error})`
+          )
+        }
+      }
     } catch (error) {
       this.update(id, { status: 'failed', error: error instanceof Error ? error.message : String(error) })
       throw error

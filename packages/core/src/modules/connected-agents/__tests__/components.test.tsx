@@ -370,6 +370,7 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AiAgentsScreen.tsx -> hcp/screens/HcpAgentListView',
       'screens/agents/AiAgentsScreen.tsx -> hcp/screens/HcpRevokeSheet',
       // 283.9: the HCP side draws the phone's own HCP records first (a type only; the store is the ports').
+      'screens/agents/AiAgentsScreen.tsx -> hcp/status',
       'screens/agents/AiAgentsScreen.tsx -> hcp/types',
       // HCP only where the VTA serves it (Alberto, 2026-12-02): the tab asks the lane, not the flag.
       'screens/agents/AiAgentsScreen.tsx -> hcp/useHcpLane',
@@ -396,6 +397,7 @@ describe('ConnectedAgents words', () => {
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/screens/HcpAgentDetailsView',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/screens/HcpRevokeSheet',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/screens/useHcpCopy',
+      'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/status',
       'screens/agents/HcpConnectScreen.tsx -> hcp/connectLink',
       'screens/agents/HcpConnectScreen.tsx -> hcp/hooks',
       'screens/agents/HcpConnectScreen.tsx -> hcp/screens/HcpConnectFlowView',

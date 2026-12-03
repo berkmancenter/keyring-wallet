@@ -263,6 +263,7 @@ export function useHcpApproveFlow(): {
         void learnHcpGrantAfterApproval({ port: ports.port, store: ports.store }, view.clientVid)
       },
       threadInUse: (threadId) => ports.store.hasThread(threadId),
+      threadApproved: (threadId) => ports.store.threadApproved(threadId),
     })
   )
   useEffect(
@@ -367,12 +368,14 @@ export async function loadHcpWhatItSaw(
   name: string
 ): Promise<HcpWhatItSawResult> {
   const connection = await deps.store.get(id).catch(() => undefined)
+  // `id` is the connection's handle (its own key when it is a second grant of the client): the client is its `id`.
+  const client = connection?.id ?? id
   const [learnt, audit, summary] = await Promise.all([
     connection && !connection.grantId
       ? learnHcpConnectionGrant(deps, connection).catch((): HcpGrantIdOutcome => ({ ok: true, notIssued: true }))
       : undefined,
-    readHcpAudit(deps.port, { client: id }),
-    readHcpSummary(deps.port, id),
+    readHcpAudit(deps.port, { client }),
+    readHcpSummary(deps.port, client),
   ])
   const grantId = connection?.grantId ?? (learnt && learnt.ok && 'grantId' in learnt ? learnt.grantId : undefined)
   return hcpWhatItSawView({ name, grantIds: grantId ? [grantId] : [] }, audit, summary, deps.clock())

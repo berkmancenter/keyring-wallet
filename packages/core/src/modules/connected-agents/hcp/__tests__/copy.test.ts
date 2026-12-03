@@ -9,6 +9,8 @@ const KEYS: HcpCopyKey[] = [
   'ApproveOwnTerminal',
   'Approve',
   'CodeExpired',
+  'AlreadyApproved',
+  'ConnectionUnchecked',
   'WrongNumber',
   'Locked',
   'StatusConnectedUntil',

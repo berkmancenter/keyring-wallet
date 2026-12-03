@@ -19,6 +19,8 @@ export type HcpCopyKey =
   | 'ApproveNotSignIn'
   | 'Approve'
   | 'CodeExpired'
+  | 'AlreadyApproved'
+  | 'ConnectionUnchecked'
   | 'WrongNumber'
   | 'Locked'
   | 'StatusConnectedUntil'
@@ -95,6 +97,19 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     fr: 'Ce code a expiré. Relancez la commande.',
     ptBr: 'Este código expirou. Execute o comando novamente.',
     source: 'plan §6',
+  },
+  AlreadyApproved: {
+    en: 'This link was already approved.',
+    fr: 'Ce lien a déjà été approuvé.',
+    ptBr: 'Este link já foi aprovado.',
+    source: 'PROPOSED',
+  },
+  // On the card of a grant approved from Requests or a notification, where no scan and no number were involved.
+  ConnectionUnchecked: {
+    en: 'Approved from Requests, so no number was checked. "{{name}}" is the name the agent gave itself.',
+    fr: "Approuvé depuis les demandes, donc aucun numéro n'a été vérifié. « {{name}} » est le nom que l'agent s'est donné.",
+    ptBr: 'Aprovado pelos pedidos, então nenhum número foi conferido. "{{name}}" é o nome que o próprio agente se deu.',
+    source: 'PROPOSED',
   },
   WrongNumber: {
     en: "That isn't the number in your terminal. Nothing was connected.",
