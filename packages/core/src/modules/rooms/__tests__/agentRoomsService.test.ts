@@ -1317,6 +1317,8 @@ describe("a community slow to list this member's rooms", () => {
       asks,
       readable,
       release: () => release(),
+      /** The release of the ask out now, kept apart from any asked after it. */
+      releaseOfThisAsk: () => release,
       rearm: () => (gate = new Promise<void>((resolve) => (release = resolve))),
       advanceClock: (ms: number) => (now += ms),
       list: async (options: Parameters<AgentRoomsService['listMyRooms']>[0] = {}) => {
@@ -1463,6 +1465,92 @@ describe("a community slow to list this member's rooms", () => {
     const second = service.listMyRooms()
     await jest.advanceTimersByTimeAsync(HOST_LIST_CAP_MS)
     expect((await second).map((r) => r.roomId)).toContain(JOINED)
+    expect(otherAsks).toBe(2)
+  })
+
+  it('a late answer kept, then an accept: the listing after the accept does not take it (the review probe)', async () => {
+    const JOINED = 'did:webvh:room:joinedafter01'
+    let release: () => void = () => undefined
+    let otherAsks = 0
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const { b } = backend({
+      communities: async () => [COMMUNITY, OTHER],
+      communityTask: jest.fn(async (did: string, type: string, payload: Record<string, unknown>) => {
+        if (did !== OTHER.did) return backend().communityTask(did, type, payload)
+        const n = ++otherAsks
+        await gate
+        // Asked before the accept, the room is still an offer; any later ask sees it joined.
+        const state = n === 1 ? 'offered' : 'admitted'
+        return {
+          items: [{ roomId: JOINED, host: HOST, label: 'Joined', visibility: 'open', actions: ['read'], state }],
+        }
+      }),
+    })
+    const service = new AgentRoomsService(b)
+    const first = service.listMyRooms()
+    await jest.advanceTimersByTimeAsync(HOST_LIST_CAP_MS)
+    await first
+    // The late answer comes now, before the accept, and is kept: no room list in view lists again.
+    release()
+    await jest.advanceTimersByTimeAsync(0)
+    // Then the accept, as acceptOffer's done() records it.
+    const s = service as unknown as {
+      rooms: Map<string, Record<string, unknown>>
+      roomsChanged: number
+      roomsInFlight?: unknown
+    }
+    const template = s.rooms.get(ROOM)
+    const rooms = new Map(s.rooms)
+    rooms.set(JOINED, { ...template, roomId: JOINED, communityDid: OTHER.did, community: OTHER })
+    s.rooms = rooms
+    s.roomsChanged++
+    s.roomsInFlight = undefined
+    const second = service.listMyRooms()
+    await jest.advanceTimersByTimeAsync(HOST_LIST_CAP_MS)
+    expect((await second).map((r) => r.roomId)).toContain(JOINED)
+    expect(otherAsks).toBe(2)
+  })
+
+  it('an answer from before a lock does not end the wait of the ask sent after it: no third ask', async () => {
+    const w = slowWorld()
+    await w.list()
+    const releaseBeforeLock = w.releaseOfThisAsk()
+    w.service.dropOpenedRecords()
+    w.rearm()
+    await w.list()
+    expect(w.asks.other).toBe(2)
+    releaseBeforeLock()
+    await jest.advanceTimersByTimeAsync(0)
+    await w.list()
+    expect(w.asks.other).toBe(2)
+    w.release()
+  })
+
+  it('a failure from before a lock does not end the wait of the ask sent after it either', async () => {
+    let failBeforeLock: (e: Error) => void = () => undefined
+    let otherAsks = 0
+    const { b } = backend({
+      communities: async () => [COMMUNITY, OTHER],
+      communityTask: jest.fn(async (did: string, type: string, payload: Record<string, unknown>) => {
+        if (did !== OTHER.did) return backend().communityTask(did, type, payload)
+        otherAsks++
+        if (otherAsks === 1) return new Promise((_, reject) => (failBeforeLock = reject))
+        return new Promise(() => undefined)
+      }),
+    })
+    const service = new AgentRoomsService(b)
+    const list = async () => {
+      const listed = service.listMyRooms()
+      await jest.advanceTimersByTimeAsync(HOST_LIST_CAP_MS)
+      return listed
+    }
+    await list()
+    service.dropOpenedRecords()
+    await list()
+    expect(otherAsks).toBe(2)
+    failBeforeLock(new Error('the host did not answer'))
+    await jest.advanceTimersByTimeAsync(0)
+    await list()
     expect(otherAsks).toBe(2)
   })
 

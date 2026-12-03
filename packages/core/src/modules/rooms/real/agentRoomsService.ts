@@ -618,7 +618,7 @@ export class AgentRoomsService implements RoomsService {
   /** The communities skipped that way and waited on, one wait each; and when the last "readable again" was said. */
   private readonly keptWaits = new Set<string>()
   /** Communities whose list came after its listing ended (`HOST_LIST_CAP_MS`): their answer, for the next listing. */
-  private readonly lateLists = new Map<string, { records: RoomMembershipRecord[]; at: number }>()
+  private readonly lateLists = new Map<string, { records: RoomMembershipRecord[]; at: number; changes: number }>()
   /** Communities whose list is still being waited on past a listing's cap: one wait each. */
   private readonly lateWaits = new Set<string>()
   private readableAt = -Infinity
@@ -925,7 +925,8 @@ export class AgentRoomsService implements RoomsService {
     const late = this.lateLists.get(community.did)
     if (late) {
       this.lateLists.delete(community.did)
-      if (this.now() - late.at < LATE_LIST_KEPT_MS) return late.records
+      // Taken only while no room was joined or left since it was asked (`roomsChanged`), however late it came.
+      if (this.now() - late.at < LATE_LIST_KEPT_MS && late.changes === this.roomsChanged) return late.records
     }
     // Still waited on from a listing before: not asked again beside it.
     if (this.lateWaits.has(community.did)) {
@@ -950,15 +951,16 @@ export class AgentRoomsService implements RoomsService {
     const drops = this.drops
     void asked.then(
       (records) => {
-        this.lateWaits.delete(community.did)
+        // From before a lock: its wait was ended by the lock, and one asked since is not this one's to end.
         if (drops !== this.drops) return
+        this.lateWaits.delete(community.did)
         // Older than a join or a leave meanwhile: not kept, and the next listing asks it afresh.
-        if (changes === this.roomsChanged) this.lateLists.set(community.did, { records, at: this.now() })
+        if (changes === this.roomsChanged) this.lateLists.set(community.did, { records, at: this.now(), changes })
         for (const listener of [...this.readable]) listener()
       },
       () => {
         // Nothing kept: the next listing asks it afresh, and says why if it fails again.
-        this.lateWaits.delete(community.did)
+        if (drops === this.drops) this.lateWaits.delete(community.did)
       }
     )
     return undefined
