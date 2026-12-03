@@ -374,6 +374,51 @@ describe('the client of the agent before an unlock', () => {
     expect(replacedLines()).toEqual([])
   })
 
+  describe('what a replaced client still reports', () => {
+    type Options = {
+      onError(e: Error): void
+      onInbound(m: unknown): void
+      onConsentPending(p: { taskType: string; payloadDigest: string }): void
+      onConsentNotGiven(p: { taskType: string }): void
+      onStepUp(r: unknown, c: unknown): Promise<'approve' | 'deny'>
+    }
+    const optionsOf = (i: number) => (VtaClient as unknown as jest.Mock).mock.calls[i][3] as Options
+    const replaced = async () => {
+      const vta = await onlineOn({})
+      vta.client({} as never, VTA)
+      return { vta, old: optionsOf(0), inUse: optionsOf(1), before: vta.getState() }
+    }
+    const message = { type: 't', body: { type: 'https://example.org/unknown/0.1' } }
+
+    it('a late message is refused, so its session leaves it queued', async () => {
+      const { old } = await replaced()
+      expect(() => old.onInbound(message)).toThrow(/replaced/)
+    })
+
+    it('an error, a consent wait, its end and a step-up change nothing, and the step-up is not asked', async () => {
+      const { vta, old, before } = await replaced()
+      old.onError(new Error('late'))
+      old.onConsentPending({ taskType: 't', payloadDigest: 'z' })
+      old.onConsentNotGiven({ taskType: 't' })
+      await expect(old.onStepUp({}, {})).rejects.toThrow(/replaced/)
+      expect(vta.getState()).toBe(before)
+    })
+
+    it('CONTROL: the client in use is heard: its message, its error and its consent end', async () => {
+      const { vta, inUse } = await replaced()
+      expect(() => inUse.onInbound(message)).not.toThrow()
+      inUse.onConsentNotGiven({ taskType: 't' })
+      expect(vta.getState().consentNotGiven).toMatchObject({ taskType: 't' })
+      // Its drop asks for a reconnect: not started here, or its timer would outlive the test.
+      const reconnect = jest
+        .spyOn(vta as unknown as { scheduleReconnect: () => void }, 'scheduleReconnect')
+        .mockImplementation(() => undefined)
+      inUse.onError(new Error('now'))
+      expect(vta.getState().error).toBe('now')
+      expect(reconnect).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('control: the same agent asking again is given its own client, and nothing is closed', async () => {
     const agent = {}
     const vta = await onlineOn(agent)
