@@ -111,7 +111,14 @@ const Connected: React.FC<{
         keepConnectedLine={keepConnectedLine}
       />
       {asking ? (
-        <AgentKeepConnectedSheet agentId={agentId} name={name} onClose={closeAsk} onLine={setKeepConnectedLine} />
+        <AgentKeepConnectedSheet
+          agentId={agentId}
+          name={name}
+          onClose={closeAsk}
+          onLine={setKeepConnectedLine}
+          // An act that outlasted the sheet's wait has ended: its line, or none (the control comes back if still offered).
+          onSettled={setKeepConnectedLine}
+        />
       ) : null}
     </>
   )
