@@ -85,6 +85,13 @@ export const INTRODUCTION_SIGNED_AGAIN_FLOOR_MS = 60 * 60 * 1000
 /** The kept document is not sent again sooner than this after a send the carrier took. Five minutes. */
 export const INTRODUCTION_SENT_AGAIN_FLOOR_MS = 5 * 60 * 1000
 
+/**
+ * A try not done this long after it was asked says so once (`stillWorking`): a step that never answers, or a try
+ * waiting on one that does not, left no line at all (283.9: an agent paired again was never introduced, and the
+ * phone's reports said nothing about it). One minute.
+ */
+export const INTRODUCTION_SLOW_MS = 60 * 1000
+
 /** A kept document dated further ahead of this phone's clock than this is not sent: an agent refuses it as future. */
 const AHEAD_ALLOWED_MS = 5 * 60 * 1000
 
@@ -216,8 +223,25 @@ const nameOf = (result: IntroduceResult): string =>
  * has not been heard from since the introduction was first sent. One try at a time per agent.
  */
 export function introduce(deps: IntroduceDeps, agentId: string, input: IntroduceInput): Promise<IntroduceResult> {
-  return withKeyLock(`connected-agents|introduction|${agentId}`, () => introduceOnce(deps, agentId, input))
+  // Every try ends in a line or says why it has not (283.9): a try still out after a minute says so once, and one that
+  // throws says so by the error's name. What a try comes to is said in `introduceOnce`, once per change.
+  const slow = setTimeout(() => say(agentId, 'stillWorking'), INTRODUCTION_SLOW_MS)
+  return withKeyLock(`connected-agents|introduction|${agentId}`, () => introduceOnce(deps, agentId, input)).then(
+    (result) => {
+      clearTimeout(slow)
+      return result
+    },
+    (error: unknown) => {
+      clearTimeout(slow)
+      say(agentId, `threw/${error instanceof Error ? error.name : 'unknown'}`)
+      throw error
+    }
+  )
 }
+
+/** One line: the agent's key prefix and a name. Never a whole DID, an address, a document or an error's words. */
+const say = (agentId: string, outcome: string) =>
+  releaseWarn(`${INTRODUCTION_LOG_PREFIX} to ${didPrefix(agentId)}: ${outcome}`)
 
 /** Whether the record is under a key its pairing did not confirm: its first key is its id (§3.9). */
 const underAnotherKey = (record: AgentConnection): boolean =>
@@ -234,22 +258,32 @@ async function introduceOnce(deps: IntroduceDeps, agentId: string, input: Introd
     })
   /**
    * An agent that is not connected is never sent to, and keeps no document. When this phone last signed for it stays:
-   * an agent that expires and is extended is not signed for again within the hour.
+   * an agent that expires and is extended is not signed for again within the hour. Said once, as any outcome (283.9:
+   * this one was silent, so a record that never counted as connected left no line).
    */
   const notConnected = async (record: Introduced): Promise<IntroduceResult> => {
-    if (record.introduction !== undefined) await keep((k) => (k?.signedAt ? { signedAt: k.signedAt } : undefined))
+    const kept = record.introduction
+    if (kept?.lastOutcome !== 'notConnected') say(record.id, 'notConnected')
+    // Written only when something changes: a record that is not connected is met at every reconcile.
+    if (kept?.lastOutcome !== 'notConnected' || Object.keys(kept).some((k) => k !== 'signedAt' && k !== 'lastOutcome'))
+      await keep((k) => ({ ...(k?.signedAt ? { signedAt: k.signedAt } : {}), lastOutcome: 'notConnected' }))
     return { result: 'notConnected' }
+  }
+  // No record, so nothing to keep the outcome on: said each time. Only a record removed while a try was at work.
+  const noRecord = (): IntroduceResult => {
+    say(agentId, 'noRecord')
+    return { result: 'noRecord' }
   }
 
   const stored = (await deps.store.get(agentId)) as Introduced | undefined
-  if (!stored) return { result: 'noRecord' }
+  if (!stored) return noRecord()
   if (!connectedNow(stored, now)) return notConnected(stored)
   let chatDid: string
   try {
     chatDid = (await ensureChatIdentity(deps.store, stored, deps.kms)).chatDid
   } catch (error) {
     // The record was removed while its chat identity was being made.
-    if (error instanceof AgentChatRecordMissing) return { result: 'noRecord' }
+    if (error instanceof AgentChatRecordMissing) return noRecord()
     throw error
   }
   const record = ((await deps.store.get(agentId)) ?? stored) as Introduced
@@ -261,7 +295,9 @@ async function introduceOnce(deps: IntroduceDeps, agentId: string, input: Introd
   /** Keep what a try came to, and say it once: one line when the outcome changes; the same again says nothing. */
   const settle = async (result: IntroduceResult, sentAt?: number): Promise<IntroduceResult> => {
     const outcome = nameOf(result)
-    if (kept?.lastOutcome !== outcome) releaseWarn(`${INTRODUCTION_LOG_PREFIX} to ${didPrefix(record.id)}: ${outcome}`)
+    if (kept?.lastOutcome !== outcome) say(record.id, outcome)
+    // The same outcome again, with no send to record: nothing to write (an answered agent is met at every reconcile).
+    if (kept?.lastOutcome === outcome && sentAt === undefined) return result
     await keep((k) => ({ ...k, lastOutcome: outcome, ...(sentAt === undefined ? {} : { lastSentAt: iso(sentAt) }) }))
     return result
   }
@@ -273,9 +309,9 @@ async function introduceOnce(deps: IntroduceDeps, agentId: string, input: Introd
   const stillDue = (current: Introduced | undefined, at: number): current is Introduced =>
     current !== undefined && connectedNow(current, at) && !underAnotherKey(current) && current.chatDid === chatDid
   const noLongerDue = async (current: Introduced | undefined): Promise<IntroduceResult> => {
-    if (!current) return { result: 'noRecord' }
+    if (!current) return noRecord()
     if (!connectedNow(current, clock())) return notConnected(current)
-    return { result: underAnotherKey(current) ? 'keyChanged' : 'chatIdentityChanged' }
+    return settle({ result: underAnotherKey(current) ? 'keyChanged' : 'chatIdentityChanged' })
   }
 
   // A key the pairing did not confirm: who holds it is not known, so nothing is signed for it and the kept document is
@@ -283,14 +319,14 @@ async function introduceOnce(deps: IntroduceDeps, agentId: string, input: Introd
   if (underAnotherKey(record)) return settle({ result: 'keyChanged' })
 
   if (sameChat && kept) {
-    if (kept.answeredAt) return { result: 'answered' }
+    if (kept.answeredAt) return settle({ result: 'answered' })
     const heard = Math.max(instant(record.lastHeartbeatAt), instant(record.lastReplyAt))
     if (kept.firstAt && heard >= instant(kept.firstAt)) {
       await keep((k) => ({ ...k, answeredAt: iso(now) }))
       return settle({ result: 'answered' })
     }
     const sinceSent = now - instant(kept.lastSentAt)
-    if (sinceSent >= 0 && sinceSent < INTRODUCTION_SENT_AGAIN_FLOOR_MS) return { result: 'sentRecently' }
+    if (sinceSent >= 0 && sinceSent < INTRODUCTION_SENT_AGAIN_FLOOR_MS) return settle({ result: 'sentRecently' })
   }
 
   const granterDid = await input.granterDid().catch(() => undefined)
