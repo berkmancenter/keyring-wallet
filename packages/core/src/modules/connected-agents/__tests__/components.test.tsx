@@ -296,7 +296,6 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/screens/Room.tsx -> agentRoomsFlag',
       'modules/rooms/screens/Room.tsx -> rooms/hooks',
       'modules/rooms/screens/RoomInfo.tsx -> agentRoomsFlag',
-      'modules/rooms/screens/RoomPart.tsx -> rooms/hooks',
       'modules/rooms/useRoomPosts.ts -> rooms/mentions',
       'modules/rooms/useRoomSend.ts -> rooms/hooks',
       'modules/rooms/useRoomSend.ts -> rooms/mentions',

@@ -169,8 +169,23 @@ describe('useMemberListAgents', () => {
     expect(listCommunityMembers).not.toHaveBeenCalled()
     expect(calls).toEqual(['listConnections'])
     expect(result.current.own).toEqual([
-      { did: 'did:key:z6MkHereNow', name: 'Here', handle: 'here-1abc', owner: 'Ada at work', agentId: here.id },
-      { did: revoking.agentDid, name: 'Going', handle: 'going-4abc', owner: 'Ada at work', agentId: revoking.id },
+      // ownerPersonaDid: beside the owner's name, so a view names it for the person (283.9; additive, Brendan's OK).
+      {
+        did: 'did:key:z6MkHereNow',
+        name: 'Here',
+        handle: 'here-1abc',
+        owner: 'Ada at work',
+        ownerPersonaDid: PERSONA,
+        agentId: here.id,
+      },
+      {
+        did: revoking.agentDid,
+        name: 'Going',
+        handle: 'going-4abc',
+        owner: 'Ada at work',
+        ownerPersonaDid: PERSONA,
+        agentId: revoking.id,
+      },
     ])
     // others is empty: these services have no rooms port to read the authors' profile records through (DLG-L's
     // tests, memberListOthers.test.tsx, give one).
