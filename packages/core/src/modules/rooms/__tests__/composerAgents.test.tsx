@@ -31,7 +31,7 @@ import { createSampleRoomsService } from '../sample/sampleRooms'
 import type { RoomsService } from '../types'
 import { setAgentConnectEnabled } from '../../connected-agents/agentConnectFlag'
 import { setAgentRoomsEnabled } from '../../connected-agents/agentRoomsFlag'
-import type { RoomAgents, RoomMentionable } from '../../connected-agents/rooms/hooks'
+import type { AgentRow, RoomAgents, RoomMentionable } from '../../connected-agents/rooms/hooks'
 import { ROOM_AGENTS } from '../../connected-agents/__tests__/fixtures/screenStatesRooms'
 
 jest.mock('../pickRoomFile', () => ({ pickRoomFile: jest.fn(async () => undefined) }))
@@ -42,6 +42,14 @@ let mockService: RoomsService | undefined
 let mockParams: Record<string, string> | undefined
 let mockRoomAgents: RoomAgents & { refresh: () => Promise<void> }
 let mockMentionables: RoomMentionable[]
+// Other members' agents in the room (283.14), as the members tab's Agents section gives them.
+let mockMemberAgents: { own: AgentRow[]; others: AgentRow[] } = { own: [], others: [] }
+// The member's own names for the room's authors (283.14's people in "@").
+let mockPetnames = new Map<string, string>()
+jest.mock('../usePetname', () => ({
+  ...jest.requireActual('../usePetname'),
+  usePetnames: () => mockPetnames,
+}))
 const mockHookCalls = jest.fn()
 jest.mock('../useRoomsService', () => ({ useRoomsService: () => mockService }))
 // Each persona as the person sees it (283.9, `usePersonaNames`), as a fake: Ada's work identity by name and community.
@@ -72,6 +80,7 @@ jest.mock('../../connected-agents/rooms/hooks', () => ({
     return mockMentionables
   },
   useAddAgentToRoom: () => ({ add: jest.fn(async () => 'added') }),
+  useMemberListAgents: () => mockMemberAgents,
 }))
 
 const id = (key: string) => testIdWithKey(key)
@@ -433,6 +442,35 @@ describe('the mention insert (mentionables given)', () => {
   })
 })
 
+// 283.14 (Alberto: "Agents and people"): people this phone has a name for are offered too, as plain "@<name>" text.
+describe('people in the mention insert (mentionPeople given)', () => {
+  const PEOPLE = [{ name: 'Ada Lovelace' }, { name: 'Grace' }]
+  test('"@" offers the people with no "AI agent" mark or handle, read aloud by name; a pick puts "@<name> "', () => {
+    const { tree } = drawComposer({ mentionPeople: PEOPLE })
+    type(tree, 'hi @ad')
+    const rows = tree.getAllByTestId(id('MentionSuggestionRow'))
+    expect(rows).toHaveLength(1)
+    expect(rows[0].props.accessibilityLabel).toBe('Ada Lovelace')
+    expect(rows[0]).not.toHaveTextContent(/Rooms\.AgentBadge|@/)
+    fireEvent.press(rows[0])
+    // control: picking `item.handle` alone (undefined for a person) leaves "@ad" or inserts "@undefined", and fails this.
+    expect(field(tree).props.value).toBe('hi @Ada Lovelace ')
+  })
+
+  test('with agents too: both kinds, agents first, and the typed text filters them all', () => {
+    const { tree } = drawComposer({ mentionables: MENTIONABLES, mentionPeople: PEOPLE })
+    type(tree, 'hi @')
+    expect(tree.getAllByTestId(id('MentionSuggestionRow')).map((r) => r.props.accessibilityLabel)).toEqual([
+      expect.stringMatching(/^Notes helper, Rooms\.AgentBadge, @notes-helper-7f3k$/),
+      expect.stringMatching(/, Rooms\.AgentBadge, @inbox-triage-2qa9$/),
+      'Ada Lovelace',
+      'Grace',
+    ])
+    type(tree, 'hi @gr')
+    expect(tree.getAllByTestId(id('MentionSuggestionRow')).map((r) => r.props.accessibilityLabel)).toEqual(['Grace'])
+  })
+})
+
 describe("Room, wired to fb's room hooks", () => {
   const ROOM = 'did:webvh:sample:planning'
   const AGENT_MENTIONS: RoomMentionable[] = [{ ...NOTES_HELPER_MENTION, agentDid: 'did:key:z6MkNotesHelper7f3k' }]
@@ -440,6 +478,8 @@ describe("Room, wired to fb's room hooks", () => {
   beforeEach(() => {
     mockRoomAgents = { ...ROOM_AGENTS, refresh: jest.fn(async () => undefined) }
     mockMentionables = AGENT_MENTIONS
+    mockMemberAgents = { own: [], others: [] }
+    mockPetnames = new Map()
     mockHookCalls.mockClear()
     mockService = createSampleRoomsService()
     mockParams = { roomId: ROOM }
@@ -602,6 +642,40 @@ describe("Room, wired to fb's room hooks", () => {
     await act(async () => fireEvent.press(tree.getByTestId(id('RoomComposerAttach'))))
     expect(tree.getByTestId(id('ComposerMoreAddAgent')).props.accessibilityState).not.toMatchObject({ disabled: true })
     expect(tree.getByTestId(id('ComposerMoreSetting')).props.children).toBe(line)
+  })
+
+  // 283.14: Alberto's second phone. The agent in the room was another member's, so "@" offered nothing at all.
+  // control: listing only useRoomMentionables (the own agents) as before fails both.
+  test("another member's agent with a known handle is offered, even where the room isn't offered for adding", async () => {
+    mockRoomAgents = { ...mockRoomAgents, offered: false }
+    mockMemberAgents = {
+      own: [],
+      others: [
+        { did: 'did:key:z6MkTheirs', name: 'Their helper', handle: 'their-helper-9x2b', owner: 'River' },
+        { did: 'did:key:z6MkNoHandle', name: 'Unnamed', handle: '', owner: 'River' },
+      ],
+    }
+    const tree = await openRoom()
+    type(tree, 'hi @')
+    // Their agent only: the room's own agents need the room offered, and one with no handle has nothing to insert.
+    expect(tree.getAllByTestId(id('MentionSuggestionRow')).map((r) => r.props.accessibilityLabel)).toEqual([
+      'Their helper, Rooms.AgentBadge, @their-helper-9x2b',
+    ])
+    await act(async () => fireEvent.press(tree.getAllByTestId(id('MentionSuggestionRow'))[0]))
+    expect(field(tree).props.value).toBe('hi @their-helper-9x2b ')
+  })
+
+  test('an author this phone has a name for is offered as a person; one known only as "Member …" is not', async () => {
+    mockPetnames = new Map([['did:peer:2.sample-river', 'River Q']])
+    const tree = await openRoom()
+    await waitFor(() => {
+      type(tree, 'hi @riv')
+      expect(tree.getAllByTestId(id('MentionSuggestionRow')).map((r) => r.props.accessibilityLabel)).toEqual([
+        'River Q',
+      ])
+    })
+    type(tree, 'hi @glass')
+    expect(tree.queryByTestId(id('MentionSuggestions'))).toBeNull()
   })
 
   test('"@no" offers the agents useRoomMentionables gives, and a pick puts the whole handle in the field', async () => {
