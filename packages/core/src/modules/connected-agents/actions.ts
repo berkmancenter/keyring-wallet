@@ -23,6 +23,7 @@ import { type PairingFacts, endPairing, pairingIdOfRecord } from './pairingFacts
 import { personaSigningKeyId, type SigningKeyIdOf } from './driver'
 import { MEMORY_WRITE, NO_MEMORY_CAPABILITIES, NOT_FINISHED_AFTER_MS, TEMPORARY_GRANT_MS, expiryIso } from './pairing'
 import { expiresAtMs, memoryDrift, roomContextsOf, statusOf } from './status'
+import { sendStoredGrant } from './grantSend'
 import type { AgentConnection } from './types'
 import { buildVdcGrant, issueVdc, vdcScopeOf, vtaVdcSigner, type VdcSignPort } from './vdc'
 
@@ -99,15 +100,6 @@ export type ActionPorts = {
 
 const ok: ActionResult = { ok: true }
 
-/** The stored grant, sent through the port if there is one; whatever the send does, nothing is thrown. */
-export async function sendStoredGrant(send: ((id: string) => Promise<unknown>) | undefined, id: string): Promise<void> {
-  if (!send) return
-  try {
-    await send(id)
-  } catch {
-    // The grant stays stored; the control's own intent resends one it did not hand over.
-  }
-}
 const fail = (code: ActionFailure): ActionResult => ({ ok: false, code })
 const iso = (ms: number) => new Date(ms).toISOString()
 
@@ -261,8 +253,8 @@ export class AgentActions {
       return fail('vdc')
     }
     // The new grant goes to the agent now (GTZW-ARKP: it was only stored, and nothing sent it, so the agent kept the
-    // grant that ends at the old time). A send that fails leaves the grant stored, and Extend still succeeded.
-    await sendStoredGrant(this.ports.sendVdcGrant, id)
+    // grant that ends at the old time). Started, not waited for: Extend's answer does not wait on the carrier.
+    sendStoredGrant(this.ports.sendVdcGrant, id)
     return ok
   }
 

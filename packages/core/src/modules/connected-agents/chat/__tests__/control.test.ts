@@ -7,6 +7,7 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 
+import { taskDigestMultibase } from '@bifold/trust-tasks'
 import { type Agent, type BaseEvent, DidKey, EventEmitter, InjectionSymbols, TypedArrayEncoder } from '@credo-ts/core'
 import type { DidCommV2PlaintextMessage } from '@credo-ts/didcomm'
 import { ed25519 } from '@noble/curves/ed25519.js'
@@ -48,6 +49,7 @@ import {
 } from '../envelope'
 import { isDrawableName } from '../mentionReport'
 import { MemorySeenIdStore } from '../seenIds'
+import { sendStoredGrant } from '../../grantSend'
 
 const logger = { info: () => undefined, debug: () => undefined, warn: () => undefined, error: () => undefined }
 const MINUTE = 60 * 1000
@@ -444,6 +446,26 @@ describe('the intent before an irreversible send', () => {
     expect(afterReissue.id).not.toBe(first.id)
     expect(afterReissue.payload.vdc).toEqual(reissued)
     expect(resendAfter.id).toBe(afterReissue.id)
+  })
+
+  // IN-1230 item 3: Extend's (and Keep it connected's) send, through the real control. A send not taken leaves the
+  // intent, with the new grant's digest, and the repair sends the new grant.
+  it("an act's send not taken leaves an intent for the new grant, and resendPending sends that grant", async () => {
+    const t = setup()
+    const { record } = await connectedWithGrant(t)
+    await t.control.sendVdcGrant(record.id)
+    // The act stores its new grant (a later end), then starts the send, which the carrier does not take.
+    const extended = signedBy({ ...(record.vdcGrant as object), validUntil: '2026-11-26T03:00:00Z' }, 'x')
+    await t.store.update(record.id, (r) => ({ ...r, vdcGrant: extended as unknown as Record<string, unknown> }))
+    t.answerWith(async () => ({ result: 'unreachable', reason: 'transport' }))
+    sendStoredGrant((id) => t.control.sendVdcGrant(id), record.id)
+    await new Promise((r) => setTimeout(r, 0))
+    const intent = await t.control.intentFor(record.id, ENVELOPE_TYPE.vdcGrant)
+    expect(intent?.grantDigest).toBe(taskDigestMultibase(extended))
+    expect(intent).not.toHaveProperty('sentAt')
+    t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
+    expect((await t.control.resendPending()).sent).toEqual([`${record.id} ${ENVELOPE_TYPE.vdcGrant}`])
+    expect(body(t.sent[t.sent.length - 1].plaintext).payload.vdc).toEqual(extended)
   })
 
   it('a pending grant intent whose grant was re-issued since sends the current grant, under a new id', async () => {
