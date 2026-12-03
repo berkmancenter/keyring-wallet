@@ -687,7 +687,7 @@ export function connectedAgentsServices(
         })
         .catch(() => undefined)
       // The agent took its introduction: now it takes the rest, its first grant and its first settings, once each.
-      if (result?.result === 'answered') await firstSends(bound, record.id, g).catch(() => undefined)
+      if (result?.result === 'answered') await firstSends(bound, record.id).catch(() => undefined)
     }
   }
 
@@ -711,22 +711,22 @@ export function connectedAgentsServices(
    *   the record's lock, keeping the fields it does not change, and the driver's whole-record writes replace only a
    *   `pairing` or `notFinished` row, which is a new pairing that is sent its first grant and settings again.
    */
-  async function firstSends(bound: BoundControl, id: string, g: Guard = unguarded): Promise<void> {
+  async function firstSends(bound: BoundControl, id: string): Promise<void> {
     if (firstSending.has(id)) return
     firstSending.add(id)
     try {
-      await firstSendsOnce(bound, id, g)
+      await firstSendsOnce(bound, id)
     } finally {
       firstSending.delete(id)
     }
   }
 
-  async function firstSendsOnce(bound: BoundControl, id: string, g: Guard): Promise<void> {
-    const record = await g(connections).get(id)
+  async function firstSendsOnce(bound: BoundControl, id: string): Promise<void> {
+    const record = await connections.get(id)
     if (!record || record.state !== 'active') return
     const done = record.firstSent ?? {}
     const mark = (key: 'grantAt' | 'settingsAt') =>
-      g(connections).update(id, (r) => ({
+      connections.update(id, (r) => ({
         ...r,
         firstSent: { ...(r.firstSent ?? {}), [key]: new Date(clock()).toISOString() },
       }))
