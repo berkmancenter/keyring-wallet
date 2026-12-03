@@ -16,6 +16,7 @@ import { initialsOf } from '../components/RoomIdentitySheet'
 import { toInertText } from '../inertText'
 import type { Note, Room as RoomRecord, RoomsService } from '../types'
 import type { MyName } from '../useMyName'
+import { drawBar } from './fixtures/roomBar'
 
 let mockService: RoomsService | undefined
 let mockMe: MyName = {}
@@ -135,14 +136,14 @@ beforeEach(() => {
 })
 
 describe("a room's header", () => {
-  test("the room's letters, its name, where it is and until when, its tier; who the member is, not said here", async () => {
+  test('its name in the bar, its community and its kind under it, and no card below; who the member is, not said here', async () => {
     const tree = await show()
-    const header = within(tree.getByTestId(id('RoomHeader')))
-    // Hidden from a screen reader: the title says the name.
-    expect(header.getByTestId(id('RoomMonogram'), { includeHiddenElements: true })).toHaveTextContent('KL')
-    expect(header.getByTestId(id('RoomTitle'))).toHaveTextContent('Keyring lab open')
-    expect(header.getByTestId(id('RoomWhere'))).toHaveTextContent('Rooms.RoomInUntil')
-    expect(header.getByTestId(id('RoomTier'))).toBeTruthy()
+    const bar = drawBar()
+    expect(bar.getByTestId(id('RoomBarName'))).toHaveTextContent('Keyring lab open')
+    expect(bar.getByTestId(id('RoomBarWhere'))).toHaveTextContent('Keyring Lab · Rooms.TierOpen')
+    // Until when is in the details, not here.
+    expect(bar.queryByText(/RoomInUntil|Rooms\.Until/)).toBeNull()
+    expect(tree.queryByTestId(id('RoomHeader'))).toBeNull()
     expect(tree.queryByTestId(id('RoomActingAs'))).toBeNull()
     expect(initialsOf('Keyring lab open')).toBe('KL')
     expect(initialsOf('  ')).toBe('?')
