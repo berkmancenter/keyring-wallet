@@ -145,7 +145,10 @@ beforeEach(() => {
   warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
 })
 afterEach(() => warn.mockRestore())
-const lines = () => warn.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith(INTRODUCTION_LOG_PREFIX))
+/** Every line, whole: what the secrets are checked against. */
+const fullLines = () => warn.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith(INTRODUCTION_LOG_PREFIX))
+/** The lines without what the record kept before the try (283.9), for the tests about outcomes. */
+const lines = () => fullLines().map((l) => l.replace(/ \(kept: [^)]*\)$/, ''))
 
 describe("how the introduction is carried (the plugin's reading at 9cf334713)", () => {
   it("the signed document is the message body, whole; the message has the document's type and its urn:uuid id", async () => {
@@ -1054,6 +1057,30 @@ describe('every outcome is said, once per change, the silent ones too (283.9)', 
     }
   })
 
+  it('each line says what the record kept before the try: a document, an answer, the last outcome', async () => {
+    const t = setup()
+    await t.ready()
+    await t.go()
+    await t.go()
+    const said = fullLines()
+      .filter((l) => !l.includes(' signed for '))
+      .map((l) => l.replace(/^.*…: /, ''))
+    expect(said).toEqual([
+      'sent (kept: document no, answered no, last none)',
+      'sentRecently (kept: document yes, answered no, last sent)',
+    ])
+    // Answered, then revoked: the line says it had been answered.
+    await t.heardAt(FIXTURE_NOW + 5_000)
+    t.clock.now += 10_000
+    await t.go()
+    await t.store.update(t.record.id, (r) => ({ ...r, state: 'revoked' }) as never)
+    await t.go()
+    expect(fullLines().at(-1)).toMatch(/: notConnected \(kept: document yes, answered yes, last answered\)$/)
+    await t.store.remove(t.record.id)
+    await t.go()
+    expect(fullLines().at(-1)).toMatch(/: noRecord \(kept: no record\)$/)
+  })
+
   it('CONTROL: a try that ends at once leaves nothing to say a minute later', async () => {
     const t = setup()
     await t.ready()
@@ -1116,7 +1143,7 @@ describe('what is said: one line per signature, one per change of outcome, by na
       `to ${t.record.agentDid.slice(0, 24)}…: sent`,
       `to ${t.record.agentDid.slice(0, 24)}…: answered`,
     ])
-    for (const line of lines())
+    for (const line of fullLines())
       for (const secret of [t.record.agentDid, t.granter, CHAT_DID, MEDIATOR, VTA, 'urn:uuid', 'proof'])
         expect(line).not.toContain(secret)
   })

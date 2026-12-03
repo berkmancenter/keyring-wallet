@@ -239,9 +239,18 @@ export function introduce(deps: IntroduceDeps, agentId: string, input: Introduce
   )
 }
 
-/** One line: the agent's key prefix and a name. Never a whole DID, an address, a document or an error's words. */
-const say = (agentId: string, outcome: string) =>
-  releaseWarn(`${INTRODUCTION_LOG_PREFIX} to ${didPrefix(agentId)}: ${outcome}`)
+/**
+ * One line: the agent's key prefix, a name, and what the record kept before this try, when there is a record (283.9:
+ * so one retry says why an agent was not introduced). Never a whole DID, an address, a document or an error's words.
+ */
+const say = (agentId: string, outcome: string, kept?: string) =>
+  releaseWarn(`${INTRODUCTION_LOG_PREFIX} to ${didPrefix(agentId)}: ${outcome}${kept ? ` (${kept})` : ''}`)
+
+/** What a record kept about its introduction, as names: whether it holds a document, whether it was answered, the last outcome. */
+export const keptState = (kept: KeptIntroduction | undefined): string =>
+  `kept: document ${readKeptIntroduction(kept?.document) ? 'yes' : 'no'}, answered ${kept?.answeredAt ? 'yes' : 'no'}, last ${
+    typeof kept?.lastOutcome === 'string' ? kept.lastOutcome : 'none'
+  }`
 
 /** Whether the record is under a key its pairing did not confirm: its first key is its id (§3.9). */
 const underAnotherKey = (record: AgentConnection): boolean =>
@@ -263,7 +272,7 @@ async function introduceOnce(deps: IntroduceDeps, agentId: string, input: Introd
    */
   const notConnected = async (record: Introduced): Promise<IntroduceResult> => {
     const kept = record.introduction
-    if (kept?.lastOutcome !== 'notConnected') say(record.id, 'notConnected')
+    if (kept?.lastOutcome !== 'notConnected') say(record.id, 'notConnected', keptState(kept))
     // Written only when something changes: a record that is not connected is met at every reconcile.
     if (kept?.lastOutcome !== 'notConnected' || Object.keys(kept).some((k) => k !== 'signedAt' && k !== 'lastOutcome'))
       await keep((k) => ({ ...(k?.signedAt ? { signedAt: k.signedAt } : {}), lastOutcome: 'notConnected' }))
@@ -271,7 +280,7 @@ async function introduceOnce(deps: IntroduceDeps, agentId: string, input: Introd
   }
   // No record, so nothing to keep the outcome on: said each time. Only a record removed while a try was at work.
   const noRecord = (): IntroduceResult => {
-    say(agentId, 'noRecord')
+    say(agentId, 'noRecord', 'kept: no record')
     return { result: 'noRecord' }
   }
 
@@ -295,7 +304,7 @@ async function introduceOnce(deps: IntroduceDeps, agentId: string, input: Introd
   /** Keep what a try came to, and say it once: one line when the outcome changes; the same again says nothing. */
   const settle = async (result: IntroduceResult, sentAt?: number): Promise<IntroduceResult> => {
     const outcome = nameOf(result)
-    if (kept?.lastOutcome !== outcome) say(record.id, outcome)
+    if (kept?.lastOutcome !== outcome) say(record.id, outcome, keptState(kept))
     // The same outcome again, with no send to record: nothing to write (an answered agent is met at every reconcile).
     if (kept?.lastOutcome === outcome && sentAt === undefined) return result
     await keep((k) => ({ ...k, lastOutcome: outcome, ...(sentAt === undefined ? {} : { lastSentAt: iso(sentAt) }) }))
