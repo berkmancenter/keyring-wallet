@@ -74,7 +74,12 @@ function fakeSource(initial: VtiApproval[] = []) {
 }
 
 function setup(
-  options: { approvals?: VtiApproval[]; wrongTimes?: number[]; threadInUse?: (t: string) => Promise<boolean> } = {}
+  options: {
+    approvals?: VtiApproval[]
+    wrongTimes?: number[]
+    threadInUse?: (t: string) => Promise<boolean>
+    threadApproved?: (t: string) => Promise<boolean>
+  } = {}
 ) {
   let now = SCAN_AT
   const timers: { at: number; run: () => void; live: boolean }[] = []
@@ -119,6 +124,7 @@ function setup(
     onApproved,
     setTimer,
     ...(options.threadInUse ? { threadInUse: options.threadInUse } : {}),
+    ...(options.threadApproved ? { threadApproved: options.threadApproved } : {}),
   })
   const states: HcpApproveState[] = []
   flow.subscribe(() => states.push(flow.state()))
@@ -390,6 +396,24 @@ describe('createHcpApproveFlow', () => {
     })
     expect(threadInUse).toHaveBeenCalledWith(LINK.threadId)
     expect(t.fake.decide).not.toHaveBeenCalled()
+  })
+
+  it('a link whose grant was already approved says so, not that the code expired', async () => {
+    const threadApproved = jest.fn(async (t: string) => t === LINK.threadId)
+    const threadInUse = jest.fn(async () => true)
+    const t = setup({ approvals: [hcpApproval()], threadApproved, threadInUse })
+    expect(await t.flow.start({ name: 'My helper', link: LINK })).toEqual({
+      state: 'alreadyApproved',
+      message: { key: 'AlreadyApproved' },
+    })
+    expect(t.fake.decide).not.toHaveBeenCalled()
+  })
+
+  it('a held thread that was not approved still reads as expired', async () => {
+    const threadApproved = jest.fn(async () => false)
+    const threadInUse = jest.fn(async () => true)
+    const t = setup({ approvals: [hcpApproval()], threadApproved, threadInUse })
+    expect((await t.flow.start({ name: 'My helper', link: LINK })).state).toBe('expired')
   })
 
   it('does not approve when the approval in flight cannot be written', async () => {

@@ -9,7 +9,7 @@
  * @module connected-agents/hcp/learnConnectionGrant
  */
 import { type HcpGrantIdOutcome, learnHcpGrantId, learntGrantFields } from './grantId'
-import { heldOfConnection, type HcpConnectionStore } from './store'
+import { hcpHandle, heldOfConnection, type HcpConnectionStore } from './store'
 import type { HcpConnection } from './types'
 import type { HcpVtaPort } from './vtaPort'
 
@@ -32,7 +32,9 @@ export async function learnHcpConnectionGrant(
   const learnt = await learnHcpGrantId(deps.port, { clientVid: c.id, record: heldOfConnection(c), held })
   if (!learnt.ok || !('grantId' in learnt)) return learnt
   const fields = learntGrantFields(learnt)
-  const saved = await deps.store.update(c.id, (r) => (r.grantId || r.threadId !== c.threadId ? r : { ...r, ...fields }))
+  const saved = await deps.store.update(hcpHandle(c), (r) =>
+    r.grantId || r.threadId !== c.threadId ? r : { ...r, ...fields }
+  )
   if (!saved || saved.threadId !== c.threadId || !saved.grantId) return { ok: true, notIssued: true }
   return saved.grantId === learnt.grantId
     ? learnt

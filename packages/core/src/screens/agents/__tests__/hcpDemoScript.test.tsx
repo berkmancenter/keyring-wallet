@@ -447,7 +447,7 @@ describe('the HCP V0 demo script, on Keyring', () => {
 
     // The card's "What it saw" carries frame 52's short label; a tap on the card opens its details.
     expect(list3.getByTestId(id('HcpAgentRowWhatItSaw')).props.accessibilityLabel).toBe(`What "${NAME}" saw`)
-    expect(list3.getByText('What it saw')).toBeTruthy()
+    expect(list3.getByText('What it read')).toBeTruthy()
     fireEvent.press(list3.getByLabelText(`${NAME}, Rooms.AgentBadge`))
     expect(list3Nav.navigate).toHaveBeenCalledWith(Screens.HcpAgentDetails, { connectionId: CLIENT_VID, name: NAME })
     list3.unmount()

@@ -32,6 +32,7 @@ import {
 import { isAgentRoomsEnabled } from '../../modules/connected-agents/agentRoomsFlag'
 import { answersOthersOffered } from '../../modules/connected-agents/answersOthers'
 import { useHcpActions, useHcpConnections, useHcpPorts } from '../../modules/connected-agents/hcp/hooks'
+import { hcpHandle } from '../../modules/connected-agents/hcp/status'
 import { useHcpLane } from '../../modules/connected-agents/hcp/useHcpLane'
 import HcpAgentListView from '../../modules/connected-agents/hcp/screens/HcpAgentListView'
 import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
@@ -418,7 +419,7 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
     setRevoking(undefined)
     void refresh()
   }, [refresh])
-  const open = revoking ? list.find((c) => c.id === revoking) : undefined
+  const open = revoking ? list.find((c) => hcpHandle(c) === revoking) : undefined
   const noop = () => undefined
 
   return (
@@ -452,12 +453,12 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
           now={new Date()}
           formatTime={(iso) => formatAgentTime(Date.parse(iso))}
           onOpen={(id) => {
-            const connection = list.find((c) => c.id === id)
+            const connection = list.find((c) => hcpHandle(c) === id)
             if (connection) navigation.navigate(Screens.HcpAgentDetails, { connectionId: id, name: connection.name })
           }}
           onRevoke={(id) => setRevoking(id)}
           onWhatItSaw={(id) => {
-            const connection = list.find((c) => c.id === id)
+            const connection = list.find((c) => hcpHandle(c) === id)
             if (connection) navigation.navigate(Screens.HcpWhatItSaw, { id, name: connection.name })
           }}
           onConnect={onConnect ?? (() => setScanning(true))}
@@ -467,7 +468,7 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
       {list
         .filter((c) => c.revokedAt)
         .map((c) => (
-          <HcpNoticePoll key={c.id} id={c.id} onChange={refresh} />
+          <HcpNoticePoll key={hcpHandle(c)} id={hcpHandle(c)} onChange={refresh} />
         ))}
       {scanning ? (
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setScanning(false)}>
@@ -485,7 +486,7 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={closeRevoke}>
           <HcpRevokeSheet
             name={open.name}
-            onRevoke={() => actions.revoke(open.id)}
+            onRevoke={() => actions.revoke(hcpHandle(open))}
             onKeep={closeRevoke}
             onDone={closeRevoke}
           />
