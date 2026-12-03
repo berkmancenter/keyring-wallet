@@ -414,6 +414,7 @@ const switchStyles = StyleSheet.create({
   picked: { backgroundColor: '#FFFFFF' },
   word: { fontFamily: 'SourceSans3-Regular', fontSize: 15, color: '#3C3C43' },
   pickedWord: { fontFamily: 'SourceSans3-Bold', color: '#000000' },
+  helper: { marginHorizontal: 18, marginTop: 8, fontSize: 13, lineHeight: 18, color: '#6B6B70' },
   shown: { flex: 1 },
   hidden: { display: 'none' },
 })
@@ -423,8 +424,9 @@ type Side = 'base' | 'hcp'
 /**
  * On a VTA serving HCP (283.9; Alberto: "Show both, route by code"): before this the tab drew only the HCP list, so
  * agents connected with the pairing code vanished from it. Now a two-way switch over two whole lists, each as it is
- * alone: "Connected" (the base list) and "With approval" (the HCP list, unchanged). Both stay mounted, so each keeps
- * its reads and its state; the one not chosen is hidden. Both segments are always there, so the switch never jumps.
+ * alone: "Your agents" (the base list) and "Temporary access" (the HCP list, unchanged). Both stay mounted, so each
+ * keeps its reads and its state; the one not chosen is hidden. Both segments are always there, so the switch never
+ * jumps. One muted line under it says the difference (Alberto picked A, 12-02), whichever side is chosen.
  *
  * - **The default:** the base list, unless it has been read with none and the HCP list has some. Once the person
  *   picks a side it stays.
@@ -471,6 +473,9 @@ const BothLists: React.FC<AiAgentsScreenProps> = (props) => {
         {segment('base', 'ConnectedAgents.ListSwitchBase', 'ConnectedAgents.ListSwitchBaseA11y')}
         {segment('hcp', 'ConnectedAgents.ListSwitchHcp', 'ConnectedAgents.ListSwitchHcpA11y')}
       </View>
+      <ThemedText style={switchStyles.helper} testID={testIdWithKey('AiAgentsSwitchHelper')}>
+        {t('ConnectedAgents.ListSwitchHelper')}
+      </ThemedText>
       <View
         style={side === 'base' ? switchStyles.shown : switchStyles.hidden}
         testID={testIdWithKey('AiAgentsSideBase')}
