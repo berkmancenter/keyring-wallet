@@ -828,6 +828,8 @@ export class VtiMediatorSession {
       this.accessToken = undefined
     let lastError: unknown
     for (let attempt = 0; attempt < 3 && !this.accessToken; attempt++) {
+      // A session stopped meanwhile asks for no further login.
+      this.throwIfStopped()
       try {
         this.accessToken = await this.login()
       } catch (error) {
@@ -871,6 +873,7 @@ export class VtiMediatorSession {
     try {
       await this.openSocket()
     } catch (error) {
+      if (this.stopped) throw error
       if (hadCachedToken) {
         // Refused with a cached token: the token is the suspect, mint another.
         this.accessToken = undefined
@@ -887,7 +890,7 @@ export class VtiMediatorSession {
     } catch (error) {
       // Upgraded and then closed — the mediator's answer to a token it no longer
       // honours. Without a cached token there is nothing left to try.
-      if (!hadCachedToken) throw error
+      if (!hadCachedToken || this.stopped) throw error
       this.accessToken = undefined
       await this.ensureAccessToken()
       await this.openSocket()
@@ -896,6 +899,14 @@ export class VtiMediatorSession {
     this.scheduleRenewal()
     // Whether this phone is collecting its inbox, and where: a report could not say (D7FG-2Y9J).
     releaseWarn(`${LOG_PREFIX} collecting for ${didPrefix(this.identity.did)} on ${this.where}: live delivery on`)
+  }
+
+  /**
+   * A session stopped while it was starting (`stop`, its owner replaced or gave it up) ends the start here: it opens
+   * no socket and arms no timer, or it would live on beside its replacement as a second session of the same DID.
+   */
+  private throwIfStopped(): void {
+    if (this.stopped) throw new Error(`${LOG_PREFIX} session stopped while it was starting`)
   }
 
   /**
@@ -922,6 +933,8 @@ export class VtiMediatorSession {
 
   /** Open the websocket and attach the frame handler. */
   private async openSocket(): Promise<void> {
+    // Stopped already (during a login, the first or a retry's): no socket is made.
+    this.throwIfStopped()
     const socket = new WebSocket(this.mediator.wsEndpoint, [`bearer.${this.accessToken}`, WS_APP_SUBPROTOCOL])
     await new Promise<void>((resolve, reject) => {
       const onOpen = () => {
@@ -962,6 +975,15 @@ export class VtiMediatorSession {
       socket.addEventListener('error', onError)
       socket.addEventListener('close', onClose)
     })
+    // Stopped while this socket opened: it is closed at once, never kept as the session's.
+    if (this.stopped) {
+      try {
+        socket.close()
+      } catch {
+        /* already gone */
+      }
+      this.throwIfStopped()
+    }
 
     socket.onmessage = (event: WebSocketMessageEvent) => {
       void this.takeFrame(typeof event.data === 'string' ? event.data : String(event.data))
@@ -1036,6 +1058,7 @@ export class VtiMediatorSession {
     // an approver before its app opened — is fetched with an explicit
     // delivery-request; the `delivery` response is unpacked in `handleFrame`.
     await this.requestDelivery(true, this.armFirstDrain())
+    this.throwIfStopped()
     // And a live push can be missed — measured: a vetting statement sat in the
     // recipient's queue while its socket was open (VTI-24's shape again). A
     // periodic delivery-request is the backstop; an empty queue answers with a
@@ -1540,6 +1563,8 @@ export class VtiMediatorSession {
    * ("socket is not open").
    */
   private reopen(): Promise<void> {
+    // A stopped session never reopens, whatever asked (a timer armed before the stop, a send, a check).
+    if (this.stopped) return Promise.reject(new Error(`${LOG_PREFIX} session stopped`))
     if (!this.opening) {
       this.opening = (async () => {
         try {
