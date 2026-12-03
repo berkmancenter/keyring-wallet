@@ -93,6 +93,53 @@ describe('AgentListView', () => {
     expect(list([]).tree.queryByTestId(id('AgentListNone'))).toBeNull()
   })
 
+  // eb (283.x): the first-time tab, setup before the scanner; with no identity on this VTA, how to get one.
+  describe('the first-time tab', () => {
+    const COMMAND = 'npx vta-agent-memory pair --granter-did did:key:z6MkPhone'
+
+    it('setup: what an agent is, then the two steps, with the pairing command in step 1, above Connect', () => {
+      const { props, tree } = list([], { read: true, firstTime: { kind: 'setup', pairCommand: COMMAND } })
+      const setup = tree.getByTestId(id('AgentListSetup'))
+      expect(within(setup).getByText('ConnectedAgents.NoAgentsYet')).toBeTruthy()
+      expect(within(setup).getByText('ConnectedAgents.WhatIsAnAgent')).toBeTruthy()
+      const steps = within(setup).getAllByTestId(id('AgentListSetupStep'))
+      expect(steps).toHaveLength(2)
+      expect(within(steps[0]).getByText('ConnectedAgents.SetupStepCommand')).toBeTruthy()
+      expect(within(steps[0]).getByTestId(id('PairCommandShare'))).toBeTruthy()
+      expect(within(steps[1]).getByText('ConnectedAgents.SetupStepScan')).toBeTruthy()
+      expect(within(steps[1]).queryByTestId(id('PairCommandRow'))).toBeNull()
+      fireEvent.press(tree.getByTestId(id('AgentListConnect')))
+      expect(props.onConnect).toHaveBeenCalledTimes(1)
+    })
+
+    it("no identity on this VTA: the prerequisite view's words and ways on, in place of the steps", () => {
+      const onJoinCommunity = jest.fn()
+      const onOpenMyVta = jest.fn()
+      const { tree } = list([], { read: true, firstTime: { kind: 'noPersona', onJoinCommunity, onOpenMyVta } })
+      expect(tree.getByTestId(id('AgentNoPersona'))).toBeTruthy()
+      expect(tree.getByText('ConnectedAgents.NoPersonaTitle')).toBeTruthy()
+      expect(tree.queryByTestId(id('AgentListSetup'))).toBeNull()
+      fireEvent.press(tree.getByTestId(id('AgentNoPersonaJoin')))
+      expect(onJoinCommunity).toHaveBeenCalledTimes(1)
+      fireEvent.press(tree.getByTestId(id('AgentOpenMyVta')))
+      expect(onOpenMyVta).toHaveBeenCalledTimes(1)
+    })
+
+    it('CONTROL: never while the agents are read, when their read failed, or beside a row', () => {
+      const firstTime = { kind: 'setup' as const, pairCommand: COMMAND }
+      expect(list(undefined, { read: true, firstTime }).tree.queryByTestId(id('AgentListSetup'))).toBeNull()
+      expect(list([], { read: false, firstTime }).tree.queryByTestId(id('AgentListSetup'))).toBeNull()
+      expect(list([row()], { read: true, firstTime }).tree.queryByTestId(id('AgentListSetup'))).toBeNull()
+    })
+
+    it('CONTROL: left out (the Temporary access side), the one line, as before', () => {
+      const { tree } = list([], { read: true })
+      expect(tree.getByTestId(id('AgentListNone'))).toBeTruthy()
+      expect(tree.queryByTestId(id('AgentListSetup'))).toBeNull()
+      expect(tree.queryByText('ConnectedAgents.WhatIsAnAgent')).toBeNull()
+    })
+  })
+
   it("failed: one line with Try again, in place of the spinner or an empty list, and never 'No agents'", () => {
     const onTryAgain = jest.fn()
     for (const agents of [undefined, []]) {

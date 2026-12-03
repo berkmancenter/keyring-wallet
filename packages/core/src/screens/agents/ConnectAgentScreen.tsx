@@ -226,7 +226,6 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
     case 'idle':
       return (
         <ConnectAgentForm
-          pairCommand={pairCommand}
           // Held at "checking" while the personas are read; read to the end with none, the connect cannot start (an agent
           // acts for a persona), so the form says so and where to get one instead of "checking" for good (the 7.11 walk,
           // companion 2026-11-28-al-2, finding 8).

@@ -350,6 +350,7 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AiAgentsScreen.tsx -> agentRoomsFlag',
       'screens/agents/AiAgentsScreen.tsx -> answersOthers',
       'screens/agents/AiAgentsScreen.tsx -> components/AgentActionNotice',
+      'screens/agents/AiAgentsScreen.tsx -> components/agentStyle',
       'screens/agents/AiAgentsScreen.tsx -> hcp/hooks',
       'screens/agents/AiAgentsScreen.tsx -> hcp/screens/HcpAgentListView',
       'screens/agents/AiAgentsScreen.tsx -> hcp/screens/HcpRevokeSheet',

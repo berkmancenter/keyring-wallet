@@ -7,7 +7,6 @@ import Button, { ButtonType } from '../../../components/buttons/Button'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
 import ActingAsRow, { ActingAsPersona } from '../components/ActingAsRow'
-import PairCommandRow from '../components/PairCommandRow'
 import { AGENT_COLORS } from '../components/agentStyle'
 import MemoryPicker, { CreateMemoryResult, PickerMemory } from '../components/MemoryPicker'
 import { AGENT_PURPOSES, AgentPurpose } from '../pairing'
@@ -99,8 +98,6 @@ export interface ConnectAgentFormProps {
    * in the list. The person can still choose another. Left out, nothing is pre-selected (§7.7).
    */
   initialPersonaDid?: string
-  /** The filled-in pairing command, for the row's Share (`usePairCommand`); without it the row has no Share. */
-  pairCommand?: string
 }
 
 /**
@@ -124,7 +121,6 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
   onOpenMyVta,
   onJoinCommunity,
   onCheckAgain,
-  pairCommand,
   initialPersonaDid,
 }) => {
   const { t } = useTranslation()
@@ -233,9 +229,6 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
             <ThemedText style={styles.helper}>{t('ConnectedAgents.ForFourHoursHelper')}</ThemedText>
           </View>
         </View>
-        {/* What to run on the computer, with Share for the filled-in command: a stopgap until D63. TODO(D63): back to
-            the terminal helper alone. */}
-        <PairCommandRow command={pairCommand} />
       </ScrollView>
       <View style={styles.bar}>
         <Button

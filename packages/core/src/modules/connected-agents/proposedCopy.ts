@@ -12,6 +12,12 @@
  * @module connected-agents/proposedCopy
  */
 export const PROPOSED_COPY: Readonly<Record<string, string>> = {
+  // eb (12-02): setup before the scanner, and the community check before it (coordinator picked A).
+  WhatIsAnAgent: "283.x (eb, 12-02): the first-time AI agents tab's body, what an agent is, before the setup steps",
+  SetupStepCommand: '283.x (eb, 12-02): step 1 of the first-time tab, numbered by the layout, with the pairing command row',
+  SetupStepScan: '283.x (eb, 12-02): step 2 of the first-time tab, before Connect opens the scanner',
+  ScanNeedsCommunity:
+    '283.x (eb, 12-02; coordinator picked A): non-blocking note on the HCP scanner when this VTA lists no identity; base agents need one, temporary access does not (read, not measured)',
   DeleteMemoryBodyNoAgents_one: 'backlog (step 7.16): the delete body when no agent is bound',
   DeleteMemoryBodyNoAgents_other: 'backlog (step 7.16): as above',
   DeleteMemoryHeld: 'backlog (step 7.16): a delete held by an approval rule, never "Try again"',
