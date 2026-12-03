@@ -11,6 +11,9 @@ import { AgentStatus, AgentStatusChip, AgentStatusChipProps } from '../component
 import AgentActionNotice, { AgentActionLine } from '../components/AgentActionNotice'
 import { AGENT_COLORS } from '../components/agentStyle'
 import MemoryAccessNotice, { NoticeMemory } from '../components/MemoryAccessNotice'
+import PairCommandRow from '../components/PairCommandRow'
+
+import AgentPrerequisiteView from './AgentPrerequisiteView'
 
 /** One agent as the list draws it. The wiring maps the logic's AgentView onto this. */
 export type AgentRowData = {
@@ -104,7 +107,38 @@ const styles = StyleSheet.create({
   tryAgain: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   bottomPad: { height: 12 },
   bar: { padding: 16, borderTopWidth: 1, borderTopColor: '#E7E7E9' },
+  // The first-time tab (eb, 283.x): what an agent is, then the two steps, before any scanner.
+  setup: { gap: 12, marginTop: 16 },
+  setupTitle: { fontFamily: 'SourceSans3-Bold', fontSize: 20, color: AGENT_COLORS.text },
+  setupBody: { fontFamily: 'SourceSans3-Regular', fontSize: 16, lineHeight: 22, color: AGENT_COLORS.text },
+  step: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+  stepNumber: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: AGENT_COLORS.primary,
+    color: '#FFFFFF',
+    textAlign: 'center',
+    lineHeight: 26,
+    fontFamily: 'SourceSans3-Bold',
+    fontSize: 15,
+    overflow: 'hidden',
+  },
+  stepText: { flex: 1, gap: 4 },
+  stepLine: { fontFamily: 'SourceSans3-Regular', fontSize: 16, lineHeight: 22, color: AGENT_COLORS.text },
 })
+
+/**
+ * What the base list draws when it is read and has no agent (eb, 283.x), in place of "No agents connected yet." alone:
+ * - `setup`: what an agent is, and the two steps, the pairing command (with Share and "How to set it up") then the
+ *   scan, before the Connect button that opens the scanner;
+ * - `noPersona`: this VTA lists no identity, so a base agent cannot be connected yet: the prerequisite view's own
+ *   words and ways on (Join a community, Open My VTA). The steps appear once an identity exists.
+ * Never while the identities are read or when their read failed: those draw `setup`, and the form's own check stays.
+ */
+export type FirstTimeAgents =
+  | { kind: 'setup'; pairCommand?: string }
+  | { kind: 'noPersona'; onJoinCommunity: () => void; onOpenMyVta: () => void }
 
 export interface AgentListViewProps {
   /** The owner's agents; undefined while they are read. */
@@ -133,6 +167,8 @@ export interface AgentListViewProps {
   onConnectAgain: (id: string) => void
   /** Left out until step 7.10 wires the revoke sheet (#1060 P-f): no Revoke action meanwhile. */
   onRevoke?: (id: string) => void
+  /** Read with no agent: the first-time content ({@link FirstTimeAgents}). Left out, the one line, as before. */
+  firstTime?: FirstTimeAgents
 }
 
 /**
@@ -154,6 +190,7 @@ const AgentListView: React.FC<AgentListViewProps> = ({
   read,
   failed,
   onTryAgain,
+  firstTime,
 }) => {
   const { t } = useTranslation()
   const label: Record<'extend' | 'revoke' | 'remove' | 'connectAgain', string> = {
@@ -190,9 +227,47 @@ const AgentListView: React.FC<AgentListViewProps> = ({
           {/* Read and empty: one line, so the list never reads as broken (§6, approved 2026-11-30). Never while the
               agents are being read, and never beside a row. */}
           {read && agents.length === 0 ? (
-            <ThemedText style={styles.empty} testID={testIdWithKey('AgentListNone')}>
-              {t('ConnectedAgents.NoAgentsYet')}
-            </ThemedText>
+            firstTime?.kind === 'noPersona' ? (
+              <AgentPrerequisiteView
+                kind="noPersona"
+                onJoinCommunity={firstTime.onJoinCommunity}
+                onOpenMyVta={firstTime.onOpenMyVta}
+              />
+            ) : firstTime?.kind === 'setup' ? (
+              <View style={styles.setup} testID={testIdWithKey('AgentListSetup')}>
+                <ThemedText
+                  style={styles.setupTitle}
+                  accessibilityRole="header"
+                  testID={testIdWithKey('AgentListNone')}
+                >
+                  {t('ConnectedAgents.NoAgentsYet')}
+                </ThemedText>
+                <ThemedText style={styles.setupBody}>{t('ConnectedAgents.WhatIsAnAgent')}</ThemedText>
+                {/* Numbered by the layout, not in the words (eb). */}
+                <View style={styles.step} testID={testIdWithKey('AgentListSetupStep')}>
+                  <ThemedText style={styles.stepNumber} accessibilityElementsHidden>
+                    1
+                  </ThemedText>
+                  <View style={styles.stepText}>
+                    <ThemedText style={styles.stepLine}>{t('ConnectedAgents.SetupStepCommand')}</ThemedText>
+                    {/* TODO(D63): the row goes with `pairCommand.ts`. */}
+                    <PairCommandRow command={firstTime.pairCommand} />
+                  </View>
+                </View>
+                <View style={styles.step} testID={testIdWithKey('AgentListSetupStep')}>
+                  <ThemedText style={styles.stepNumber} accessibilityElementsHidden>
+                    2
+                  </ThemedText>
+                  <View style={styles.stepText}>
+                    <ThemedText style={styles.stepLine}>{t('ConnectedAgents.SetupStepScan')}</ThemedText>
+                  </View>
+                </View>
+              </View>
+            ) : (
+              <ThemedText style={styles.empty} testID={testIdWithKey('AgentListNone')}>
+                {t('ConnectedAgents.NoAgentsYet')}
+              </ThemedText>
+            )
           ) : null}
           {agents.map((agent) => {
             const lines = actionLines?.[agent.id] ?? {}

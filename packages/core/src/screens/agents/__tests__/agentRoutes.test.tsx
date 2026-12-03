@@ -57,6 +57,7 @@ jest.mock('../../../modules/connected-agents/hcp/useHcpLane', () => ({
 }))
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
 
+const BROOK_IDENTITY = { did: 'did:web:brook', name: 'Brook' }
 // "Belongs to"'s name (F6), as a fake each test may set; undefined (not read) unless one does.
 const mockOwnerName: { current?: string } = {}
 jest.mock('../../../modules/connected-agents/ownerName', () => ({ useAgentOwnerName: () => mockOwnerName.current }))
@@ -243,6 +244,27 @@ const navigation = () => ({
   addListener: jest.fn(() => () => undefined),
 })
 type Nav = ReturnType<typeof navigation>
+
+// #1468's review: "Join a community", then Back, and the screen (still mounted) said "Join a community first". The
+// identities, as a list the person can gain one on while away: read again only when `refresh` is called.
+const identitiesGainedAway = () => {
+  const refresh = jest.fn()
+  mockHooks.usePersonaList = jest.fn(() => {
+    const [personas, setPersonas] = React.useState<{ did: string; name: string }[]>([])
+    const read = React.useCallback(async () => {
+      refresh()
+      setPersonas([BROOK_IDENTITY])
+    }, [])
+    return { personas, loading: false, failed: false, refresh: read }
+  })
+  return refresh
+}
+// Every focus listener the screen added, called as one return to it.
+const focusAgain = (nav: Nav) =>
+  act(() => {
+    for (const [event, listener] of nav.addListener.mock.calls as unknown as [string, () => void][])
+      if (event === 'focus') listener()
+  })
 // A screen's navigation and route, as far as the containers use them.
 const screenProps = (nav: Nav, params?: object) =>
   ({ navigation: nav, route: { key: 'r', name: 'r', params } }) as unknown as { navigation: never; route: never }
@@ -342,6 +364,67 @@ describe('AiAgentsScreen', () => {
     expect(view.queryByTestId(id('AgentListLoading'))).toBeNull()
     fireEvent.press(view.getByTestId(id('AgentListTryAgain')))
     expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  // eb (283.x): the first-time tab, from this VTA's identity list.
+  describe('the first-time tab', () => {
+    const empty = () =>
+      (mockHooks.useAgentConnections = jest.fn(() => ({ agents: [], loading: false, read: true, refresh: jest.fn() })))
+    const identities = (over: object) =>
+      (mockHooks.usePersonaList = jest.fn(() => ({
+        personas: [],
+        loading: false,
+        failed: false,
+        refresh: jest.fn(),
+        ...over,
+      })))
+
+    it('with an identity on this VTA: what an agent is and the two steps, before Connect', () => {
+      empty()
+      const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      expect(view.getByTestId(id('AgentListSetup'))).toBeTruthy()
+      expect(view.getAllByTestId(id('AgentListSetupStep'))).toHaveLength(2)
+      expect(view.queryByTestId(id('AgentNoPersona'))).toBeNull()
+    })
+
+    it('this VTA lists no identity, read to the end: how to get one, in place of the steps', () => {
+      empty()
+      identities({ personas: [] })
+      const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      expect(view.getByTestId(id('AgentNoPersona'))).toBeTruthy()
+      expect(view.getByTestId(id('AgentNoPersonaJoin'))).toBeTruthy()
+      expect(view.queryByTestId(id('AgentListSetup'))).toBeNull()
+    })
+
+    it('no identity, then one joined while away: on the return the identities are read again and the steps show', async () => {
+      empty()
+      const readAgain = identitiesGainedAway()
+      const nav = navigation()
+      const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+      expect(view.getByTestId(id('AgentNoPersona'))).toBeTruthy()
+      // The first focus is the mount's own read: nothing read again.
+      await focusAgain(nav)
+      expect(readAgain).not.toHaveBeenCalled()
+      expect(view.getByTestId(id('AgentNoPersona'))).toBeTruthy()
+      // Back from joining.
+      await focusAgain(nav)
+      expect(readAgain).toHaveBeenCalledTimes(1)
+      expect(view.queryByTestId(id('AgentNoPersona'))).toBeNull()
+      expect(view.getByTestId(id('AgentListSetup'))).toBeTruthy()
+    })
+
+    it('CONTROL: identities still being read, or a read that failed, never say "no community": the steps', () => {
+      empty()
+      identities({ loading: true })
+      const reading = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      expect(reading.getByTestId(id('AgentListSetup'))).toBeTruthy()
+      expect(reading.queryByTestId(id('AgentNoPersona'))).toBeNull()
+      reading.unmount()
+      identities({ failed: true })
+      const failed = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      expect(failed.getByTestId(id('AgentListSetup'))).toBeTruthy()
+      expect(failed.queryByTestId(id('AgentNoPersona'))).toBeNull()
+    })
   })
 
   it('// control: a list read and empty says "No agents connected yet."', () => {
@@ -743,6 +826,63 @@ describe('the HCP routes (backlog 4 part 5)', () => {
 
       // d3's walk (API 33, Gboard): inside the scanner sheet (a Modal) the paste panel never moved, and Continue stayed
       // under the keyboard. On Android the sheet is lifted by the app-wide keyboard events (SheetKeyboardLift).
+      // eb (283.x; coordinator picked A): on an HCP VTA the scanner comes first, so with no identity on this VTA it says
+      // so above the pairing command, without standing in the way: temporary access needs none.
+      describe('the scanner and an identity on this VTA', () => {
+        const openScanner = (identities: object) => {
+          on()
+          baseList([agentView({ id: 'did:key:base-1', name: 'Base helper' })])
+          mockHooks.usePersonaList = jest.fn(() => ({
+            personas: [],
+            loading: false,
+            failed: false,
+            refresh: jest.fn(),
+            ...identities,
+          }))
+          const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+          fireEvent.press(view.getByTestId(id('AgentListConnect')))
+          return view
+        }
+
+        it('none: a note above the pairing command, and the camera, paste and command all stay', () => {
+          const view = openScanner({ personas: [] })
+          const top = view.getByTestId(id('ConnectScanTop'))
+          expect(within(top).getByTestId(id('ConnectScanNeedsCommunity'))).toBeTruthy()
+          expect(within(top).getByText('ConnectedAgents.ScanNeedsCommunity')).toBeTruthy()
+          expect(within(top).getByTestId(id('PairCommandRow'))).toBeTruthy()
+          expect(view.getByTestId(id('ConnectScanPaste'))).toBeTruthy()
+        })
+
+        it('"Join a community" closes the scanner first', () => {
+          const view = openScanner({ personas: [] })
+          fireEvent.press(view.getByTestId(id('ConnectScanJoinCommunity')))
+          expect(view.queryByTestId(id('ConnectScan'))).toBeNull()
+        })
+
+        it('none, then one joined while away: on the return the note is gone from the scanner', async () => {
+          on()
+          baseList([agentView({ id: 'did:key:base-1', name: 'Base helper' })])
+          const readAgain = identitiesGainedAway()
+          const nav = navigation()
+          const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+          await focusAgain(nav)
+          await focusAgain(nav)
+          expect(readAgain).toHaveBeenCalled()
+          fireEvent.press(view.getByTestId(id('AgentListConnect')))
+          expect(view.getByTestId(id('ConnectScanTop'))).toBeTruthy()
+          expect(view.queryByTestId(id('ConnectScanNeedsCommunity'))).toBeNull()
+        })
+
+        it('CONTROL: an identity on this VTA, identities being read, or a read that failed: no note', () => {
+          for (const identities of [{ personas: [BROOK_IDENTITY] }, { loading: true }, { failed: true }]) {
+            const view = openScanner(identities)
+            expect(view.getByTestId(id('ConnectScanTop'))).toBeTruthy()
+            expect(view.queryByTestId(id('ConnectScanNeedsCommunity'))).toBeNull()
+            view.unmount()
+          }
+        })
+      })
+
       describe('the scanner sheet and the keyboard', () => {
         type Handler = (e: { height: number }) => void
         let handlers: Record<string, Handler>
