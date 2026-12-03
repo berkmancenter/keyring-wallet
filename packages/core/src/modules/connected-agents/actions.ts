@@ -241,8 +241,6 @@ export class AgentActions {
     }
     // The entry now ends at the new time: the record says so whatever happens to the VDC.
     await connections.update(id, (r) => ({ ...r, expiresAt, lastReconciledAt: iso(clock()) }))
-    // A grant names the agent's key: none is issued for a key its pairing did not confirm.
-    if (!keyConfirmed(record)) return fail('vdc')
     try {
       const keyId = await (this.ports.signingKeyIdOf ?? personaSigningKeyId)(record.ownerPersonaDid)
       const unsigned = buildVdcGrant({
