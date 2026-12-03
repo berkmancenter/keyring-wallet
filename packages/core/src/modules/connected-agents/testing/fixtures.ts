@@ -5,6 +5,7 @@
  * @module connected-agents/testing/fixtures
  */
 
+import { INTRODUCTION_TYPE, INTRODUCTION_VERSION } from '../chat/introduction'
 import { viewOf, type MemoryNames } from '../status'
 import type { AgentConnection, AgentStatus, AgentView } from '../types'
 
@@ -84,6 +85,35 @@ export function agentRecord(overrides: Partial<AgentConnection> = {}): AgentConn
 }
 
 /** One record per status, in §6's order, with the reachability that produces it. */
+/**
+ * The fields of a record whose introduction was kept for its chat identity and answered (`introductionAnswered`):
+ * the chat identity, and the kept document for it with `answeredAt`. The document is shaped as `readKeptIntroduction`
+ * reads one; its proof is not checked there.
+ */
+export function answeredIntroduction(chatDid = 'did:key:z6MkKeyringChat'): Partial<AgentConnection> {
+  return {
+    chatDid,
+    introduction: {
+      document: {
+        type: INTRODUCTION_TYPE,
+        id: 'urn:uuid:00000000-0000-4000-8000-000000000001',
+        issuer: 'did:peer:2.admin',
+        recipient: 'did:key:z6MkAgent',
+        issuedAt: new Date(FIXTURE_NOW - 60_000).toISOString(),
+        payload: {
+          version: INTRODUCTION_VERSION,
+          chatDid,
+          ownerPersonaDid: 'did:webvh:persona.example:ada',
+          mediatorDid: 'did:peer:2.mediator',
+          vtaDid: 'did:webvh:vta.example',
+        },
+        proof: { type: 'DataIntegrityProof' },
+      },
+      answeredAt: new Date(FIXTURE_NOW - 30_000).toISOString(),
+    },
+  }
+}
+
 export const RECORD_FOR_STATUS: Record<AgentStatus, { record: AgentConnection; reachable?: boolean }> = {
   connected: {
     record: agentRecord({
