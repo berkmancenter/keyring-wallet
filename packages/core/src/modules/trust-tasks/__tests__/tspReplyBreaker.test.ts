@@ -215,6 +215,53 @@ describe('a socket that reads open and is silent', () => {
     )
   })
 
+  describe('a check running when the socket is replaced by another path', () => {
+    /** The session's own reopen, with a start that puts a new open socket in place. */
+    const withRealReopen = () => {
+      const s = new VtiMediatorSession(agent, identity, mediator)
+      const internals = s as unknown as {
+        socket?: { readyState: number; close: () => void }
+        requestDelivery: () => Promise<void>
+        reopen: () => Promise<void>
+        start: () => Promise<void>
+      }
+      internals.socket = { readyState: 1, close: jest.fn() }
+      internals.requestDelivery = jest.fn(async () => undefined)
+      const start = jest.fn(async () => {
+        internals.socket = { readyState: 1, close: jest.fn() }
+      })
+      internals.start = start
+      return { s, internals, start }
+    }
+
+    it('ends with the socket it checked: the new socket is not reopened by it', async () => {
+      const { s, internals, start } = withRealReopen()
+      s.checkAlive()
+      // Another path replaces the socket meanwhile (the backstop poll, a send, the token's renewal).
+      await internals.reopen()
+      expect(start).toHaveBeenCalledTimes(1)
+      await jest.advanceTimersByTimeAsync(ALIVE_CHECK_MS)
+      expect(start).toHaveBeenCalledTimes(1)
+      expect(warn.mock.calls.map(([l]) => String(l)).join('\n')).not.toMatch(/reads open but is silent/)
+    })
+
+    it('CONTROL: with no other reopen, the check reopens the silent socket once', async () => {
+      const { s, start } = withRealReopen()
+      s.checkAlive()
+      await jest.advanceTimersByTimeAsync(ALIVE_CHECK_MS)
+      expect(start).toHaveBeenCalledTimes(1)
+    })
+
+    it('a check asked after the reopen runs, for the new socket', async () => {
+      const { s, internals, start } = withRealReopen()
+      s.checkAlive()
+      await internals.reopen()
+      s.checkAlive('an ask had no answer in 5 s')
+      await jest.advanceTimersByTimeAsync(ALIVE_CHECK_MS)
+      expect(start).toHaveBeenCalledTimes(2)
+    })
+  })
+
   it('back in the foreground, answered in time: left as it is', async () => {
     const { s, internals, reopen } = openSession()
     s.checkAlive()
