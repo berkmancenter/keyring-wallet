@@ -31,7 +31,8 @@
 import type { Agent } from '@credo-ts/core'
 
 import { deleteKeyed, listKeyed, putKeyed } from '../trust-tasks/module/keyedRecords'
-import { sendStoredGrant } from './actions'
+import { keyConfirmed } from './chat/introduce'
+import { sendStoredGrant } from './grantSend'
 import type { AgentAccessPort } from './carriage'
 import { personaSigningKeyId, type SigningKeyIdOf } from './driver'
 import { entryLive, readAgentEntry } from './entryRead'
@@ -195,6 +196,8 @@ export async function keepConnected(ports: KeepConnectedPorts, id: string): Prom
   const record = await ports.connections.get(id)
   if (!record) return fail('noRecord')
   if (!recordAllows(record, now)) return fail('notOffered')
+  // Only an agent under the key its pairing confirmed: nothing is written, to the VTA or the record, for any other.
+  if (!keyConfirmed(record)) return fail('notOffered')
 
   const read = await readAgentEntry(ports.access, record)
   if (read.kind === 'unknown') return fail('unreachable')
@@ -234,6 +237,8 @@ export async function keepConnected(ports: KeepConnectedPorts, id: string): Prom
   await removeIntent(ports, id)
   if (!persistent) return fail('noRecord')
   if (persistent.grantType !== 'persistent' || persistent.persistentElectedAt !== electedAt) return fail('notOffered')
+  // A grant names the agent's key: none is issued for a key its pairing did not confirm.
+  if (!keyConfirmed(persistent)) return fail('vdc')
 
   try {
     const keyId = await (ports.signingKeyIdOf ?? personaSigningKeyId)(persistent.ownerPersonaDid)
@@ -249,8 +254,8 @@ export async function keepConnected(ports: KeepConnectedPorts, id: string): Prom
   } catch {
     return fail('vdc')
   }
-  // The persistent grant goes to the agent now (GTZW-ARKP), as Extend's does; a send that fails leaves it stored.
-  await sendStoredGrant(ports.sendVdcGrant, id)
+  // The persistent grant goes to the agent now (GTZW-ARKP), as Extend's does: started, not waited for.
+  sendStoredGrant(ports.sendVdcGrant, id)
   return { ok: true }
 }
 

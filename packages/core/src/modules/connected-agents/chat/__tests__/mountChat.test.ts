@@ -12,7 +12,7 @@ import type { ChatEventRecord } from '../../../chat/records/ChatEventRecord'
 import type { SettledSend, VtiMediatorEndpoints } from '../../../trust-tasks/module/VtiMediatorTransport'
 import { MEDIATOR_ACCOUNT_UPDATE } from '../../../trust-tasks/module/walletMailbox'
 import { AgentConnectionStore } from '../../store'
-import { agentRecord, FIXTURE_NOW } from '../../testing/fixtures'
+import { agentRecord, answeredIntroduction, FIXTURE_NOW } from '../../testing/fixtures'
 import { AgentChatCarrier, type ChatMediatorSession } from '../carrier'
 import { AgentControl, type LiveAgentConnection } from '../control'
 import { buildEnvelope, ENVELOPE_TYPE, signEnvelope, type SignedEnvelope } from '../envelope'
@@ -111,7 +111,9 @@ function setup() {
     signForMediator: async (document) => ({ ...document, proof: { type: 'DataIntegrityProof' } }),
     now: () => now,
   })
-  const record = agentRecord({ id: theAgent.did, agentDid: theAgent.did })
+  // The introduction answered for the chat identity the chat makes (sends go only to a confirmed key); no chatDid yet.
+  const { introduction } = answeredIntroduction(keyring.did)
+  const record = agentRecord({ id: theAgent.did, agentDid: theAgent.did, introduction } as never)
 
   /** The agent's own signed envelope to Keyring's chat identity, as its session delivers it. */
   const fromAgent = async (

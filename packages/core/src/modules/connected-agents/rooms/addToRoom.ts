@@ -68,6 +68,7 @@ import { keyScopeAllows, keyScopeListsExactly } from '../../trust-tasks/module/V
 import type { ActionRecords } from '../actions'
 import { allowedBesideMemories, heldContexts } from '../actions'
 import type { AccessEntry, AgentAccessPort } from '../carriage'
+import { keyConfirmed } from '../chat/introduce'
 import { type AgentControl, buildRoomOffer } from '../chat/control'
 import { isDrawableName } from '../chat/mentionReport'
 import { personaSigningKeyId, type SigningKeyIdOf } from '../driver'
@@ -251,6 +252,8 @@ export async function addAgentToRoom(
   const record = await ports.connections.get(input.agentId)
   if (!record) return fail('noRecord')
   if (record.state !== 'active' || statusOf(record, ports.clock()) === 'expired') return fail('notOffered')
+  // Only an agent under the key its pairing confirmed: nothing is written, to the VTA or the record, for any other.
+  if (!keyConfirmed(record)) return fail('notOffered')
   if (room.tier !== 'open' || !room.host) return fail('tierNotSupported')
   if ((record.rooms ?? []).some((r) => r.roomId === room.roomId)) return fail('alreadyInRoom')
   // One persona per agent (ruling 4/B9's interim). The add lists the keys wholesale (step 3), so an add under a second
@@ -401,7 +404,10 @@ async function recordRoom(ports: RoomAddPorts, intent: RoomAddIntent): Promise<A
 
   // 6. The first room's grant: its scope now names room-present.
   let vdcFailed = false
-  if (first) {
+  // A grant names the agent's key: none is issued for a key its pairing did not confirm (`vdc`, repaired by the
+  // reconcile's re-issue once the key is confirmed again).
+  if (first && !keyConfirmed(updated)) vdcFailed = true
+  else if (first) {
     try {
       const keyId = await (ports.signingKeyIdOf ?? personaSigningKeyId)(updated.ownerPersonaDid)
       const unsigned = buildVdcGrant({

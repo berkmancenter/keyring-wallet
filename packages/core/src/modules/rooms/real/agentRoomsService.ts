@@ -235,6 +235,12 @@ export interface RoomsBackend {
    */
   onRoomSignal?(listener: (payload: Record<string, unknown>) => void): () => void
   /**
+   * Hear each renewal of the session to the agent (its socket reopened, the session replaced, the link back after a
+   * drop): a watch asked on the old socket may never be answered, so every watch held is asked again. Returns the way
+   * to stop hearing. Absent: watches are left as they are.
+   */
+  onAgentSessionRenewed?(listener: () => void): () => void
+  /**
    * Hear the agent's notice that a read marker moved on another of the person's devices
    * (`rooms/keys/read-marker/moved/0.1`), as pushed. Returns the way to stop hearing. Absent: a marker changed elsewhere
    * is learned at the next key list.
@@ -558,6 +564,7 @@ export class AgentRoomsService implements RoomsService {
   private readonly watches: RoomWatches
   private readonly changedListeners = new Set<(roomId: string) => void>()
   private stopSignals?: () => void
+  private stopRenewals?: () => void
   /** Where the person has read each room to, kept by their agent for all their devices (readMarkers.ts). */
   private readonly readMarkers: RoomReadMarkers
   private readonly readMarkerListeners = new Set<
@@ -1820,11 +1827,16 @@ export class AgentRoomsService implements RoomsService {
         this.backend.warn(`rooms: ${logRef(roomId)} changed, its watch says: read it`)
         for (const heard of [...this.changedListeners]) heard(roomId)
       })
+    // A renewed session: the watches held are asked again, and count as not watched until answered (4ATE-SXGE).
+    if (!this.stopRenewals && this.backend.onAgentSessionRenewed)
+      this.stopRenewals = this.backend.onAgentSessionRenewed(() => this.watches.sessionRenewed())
     return () => {
       this.changedListeners.delete(listener)
       if (this.changedListeners.size === 0) {
         this.stopSignals?.()
         this.stopSignals = undefined
+        this.stopRenewals?.()
+        this.stopRenewals = undefined
       }
     }
   }

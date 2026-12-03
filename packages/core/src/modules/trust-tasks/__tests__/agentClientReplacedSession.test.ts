@@ -9,7 +9,13 @@
 const VTA = 'did:webvh:vta'
 const PHONE = 'did:peer:2.phone'
 
-const mockSessions: { did: string; open: boolean; started: number; stopped: number }[] = []
+const mockSessions: {
+  did: string
+  open: boolean
+  started: number
+  stopped: number
+  options?: { onReopened?: () => void }
+}[] = []
 
 jest.mock('@bifold/trust-tasks', () => ({
   TRUST_TASK_V2_ENVELOPE_TYPE: 'https://trusttasks.org/binding/didcomm/0.1/envelope',
@@ -34,8 +40,8 @@ jest.mock('../module/VtiMediatorTransport', () => ({
   vtiClientIdentityFromDid: jest.fn(async (_a: unknown, did: string) => ({ did })),
   VtiMediatorSession: class {
     readonly record: (typeof mockSessions)[number]
-    constructor(_agent: unknown, identity: { did: string }) {
-      this.record = { did: identity.did, open: false, started: 0, stopped: 0 }
+    constructor(_agent: unknown, identity: { did: string }, _mediator: unknown, options?: { onReopened?: () => void }) {
+      this.record = { did: identity.did, open: false, started: 0, stopped: 0, options }
       mockSessions.push(this.record)
     }
     get isOpen() {
@@ -201,5 +207,23 @@ describe('the switch', () => {
     expect(mockSessions).toHaveLength(2)
     expect(mockSessions[0].stopped).toBe(0)
     expect(saidReplaced()).toEqual([])
+  })
+})
+
+describe('the session renewed is told (report 4ATE-SXGE)', () => {
+  it('not for the first session; once for each that replaces it; and for each reopen of its socket', async () => {
+    const onSessionRenewed = jest.fn()
+    const client = new VtaClient({ config: { logger } } as never, VTA, store as never, {
+      connectDrainMs: 0,
+      onSessionRenewed,
+    })
+    await client.connect()
+    expect(onSessionRenewed).not.toHaveBeenCalled()
+    mockSessions[0].open = false
+    await client.connect()
+    expect(onSessionRenewed).toHaveBeenCalledTimes(1)
+    // The session's own reopen of its socket (silent, closed, found dead).
+    mockSessions[1].options?.onReopened?.()
+    expect(onSessionRenewed).toHaveBeenCalledTimes(2)
   })
 })
