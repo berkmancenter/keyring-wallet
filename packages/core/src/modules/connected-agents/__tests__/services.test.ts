@@ -1048,6 +1048,19 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
   }
   const settle = () => new Promise((r) => setTimeout(r, 10))
 
+  it.each([
+    ['under a key changed since its pairing', { keyChanged: true }],
+    ['with an introduction kept for another chat identity', { chatDid: 'did:key:z6MkAnotherChat' }],
+  ])('CONTROL: Extend for an agent %s sends nothing (the same check as every grant send)', async (_what, over) => {
+    const record = agentRecord({ ...answeredIntroduction(), ...over })
+    const t = extendable(record)
+    await t.store.put(record)
+    t.services.bindControl!({ sendVdcGrant: t.sendVdcGrant, intentFor: t.intentFor } as never)
+    expect(await t.services.actions.extend(record.id)).toEqual({ ok: true })
+    await settle()
+    expect(t.sendVdcGrant).not.toHaveBeenCalled()
+  })
+
   it('CONTROL: Extend for an agent that has not taken its introduction sends nothing', async () => {
     const record = agentRecord()
     const t = extendable(record)
