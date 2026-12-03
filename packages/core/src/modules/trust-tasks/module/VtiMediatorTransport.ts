@@ -828,6 +828,8 @@ export class VtiMediatorSession {
       this.accessToken = undefined
     let lastError: unknown
     for (let attempt = 0; attempt < 3 && !this.accessToken; attempt++) {
+      // A session stopped meanwhile asks for no further login.
+      this.throwIfStopped()
       try {
         this.accessToken = await this.login()
       } catch (error) {

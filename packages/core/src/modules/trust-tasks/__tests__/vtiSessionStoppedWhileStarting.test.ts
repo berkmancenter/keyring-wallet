@@ -197,6 +197,23 @@ describe('a mediator session stopped while it was starting', () => {
     expect(OpeningSocket.made).toHaveLength(1)
   })
 
+  it('stopped while its login waits to be tried again: no further login', async () => {
+    const s = new VtiMediatorSession(agent, identity, mediator, {})
+    // The session's own login loop, with a login that does not answer the first time.
+    const login = jest.fn(async () => {
+      throw new Error('the mediator did not answer the login')
+    })
+    ;(s as unknown as { login: () => Promise<string> }).login = login
+    const started = outcomeOf(s.start())
+    await jest.advanceTimersByTimeAsync(1)
+    expect(login).toHaveBeenCalledTimes(1)
+    await s.stop()
+    await jest.advanceTimersByTimeAsync(10_000)
+    expect(await started).toMatch(/session stopped/)
+    expect(login).toHaveBeenCalledTimes(1)
+    expect(OpeningSocket.made).toHaveLength(0)
+  })
+
   it('a stopped session does not reopen, whatever asks: no login, no socket', async () => {
     const { s, internals, login } = session()
     await s.stop()
