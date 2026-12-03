@@ -21,7 +21,13 @@ import { setAgentConnectEnabled } from '../../agentConnectFlag'
 import { setAgentRoomsEnabled } from '../../agentRoomsFlag'
 import type { RevokeDeps } from '../../revoke'
 import { AgentConnectionStore } from '../../store'
-import { agentRecord, FIXTURE_NOW, LONGEST_ROOM_NAME, NOT_DRAWABLE_ROOM_NAMES } from '../../testing/fixtures'
+import {
+  agentRecord,
+  answeredIntroduction,
+  FIXTURE_NOW,
+  LONGEST_ROOM_NAME,
+  NOT_DRAWABLE_ROOM_NAMES,
+} from '../../testing/fixtures'
 import type { AgentConnection } from '../../types'
 import { buildVdcAcceptance, buildVdcGrant, type SignedVdc, vdcScopeFor } from '../../vdc'
 import type { AgentChatHandler, AgentChatInbound, AgentChatPlaintext, CarrierResult } from '../carrier'
@@ -172,7 +178,13 @@ function setup(overrides: Partial<AgentControlDeps> = {}) {
 
 /** A connected record with a chat identity and a grant from its persona. */
 async function connectedWithGrant(t: ReturnType<typeof setup>, overrides: Partial<AgentConnection> = {}) {
-  const base = { ...t.record, chatDid: t.keyring.did, chatConnectionId: `agent-chat:${t.record.id}`, ...overrides }
+  // The introduction answered for this chat identity: sends go only to a key that has (confirmedKey).
+  const base = {
+    ...t.record,
+    ...answeredIntroduction(t.keyring.did),
+    chatConnectionId: `agent-chat:${t.record.id}`,
+    ...overrides,
+  }
   const grant = signedBy(
     buildVdcGrant({
       personaDid: base.ownerPersonaDid,
@@ -308,7 +320,9 @@ describe("Keyring's four types round-trip through the envelope", () => {
 
   it('makes the chat identity when the record has none, and signs with it', async () => {
     const t = setup()
-    await t.store.put(t.record)
+    // The introduction answered for the identity the control makes: no chatDid on the record yet.
+    const { introduction } = answeredIntroduction(t.keyring.did)
+    await t.store.put({ ...t.record, introduction } as AgentConnection)
     await t.control.sendSettings(t.record.id)
     expect(t.deps.kms.createDidKey).toHaveBeenCalledTimes(1)
     expect((await t.store.get(t.record.id))?.chatDid).toBe(t.keyring.did)
@@ -422,7 +436,10 @@ describe('the intent before an irreversible send', () => {
 
   it('the grant re-sent after a re-issue keeps its new id', async () => {
     const t = setup()
-    const { record } = await connectedWithGrant(t)
+    // Connected past the re-issue, six days on: sends go only to an agent connected now.
+    const { record } = await connectedWithGrant(t, {
+      expiresAt: new Date(t.now() + 30 * 24 * 60 * MINUTE).toISOString(),
+    })
     await t.control.sendVdcGrant(record.id)
     await t.control.sendVdcGrant(record.id) // a resend of the same grant
     const [first, resend] = t.sent.map((s) => body(s.plaintext))
@@ -1315,6 +1332,85 @@ describe("Keyring's credential-removed line (7.23 K23-d, ruling 5's interim)", (
     })
     expect(await t.control.intentFor(t.record.id, ENVELOPE_TYPE.chat, lineKey(ITEM))).toBeUndefined()
     // control: only the first, unreachable, send went out.
+    expect(t.sent).toHaveLength(1)
+  })
+})
+
+// Sends go only to the agent's confirmed key (confirmedKey, the one check introduce uses for `answered`): under a
+// changed key nothing is signed or sent, the intent stays, and it goes once the key is confirmed again.
+describe("sends go only to the agent's confirmed key", () => {
+  const OFFER = { roomId: 'did:webvh:QmRoom:rooms.example', hostDid: 'did:webvh:QmHost:h.example', tier: 'open' }
+  // Every row has all four: a shorter row would hand jest's `done` callback in as the roomId.
+  type Kind = [
+    string,
+    (t: ReturnType<typeof setup>, id: string) => Promise<{ result: string }>,
+    EnvelopeType,
+    string | undefined,
+  ]
+  const KINDS: Kind[] = [
+    ['settings', (t, id) => t.control.sendSettings(id, { locale: 'en' }), ENVELOPE_TYPE.settings, undefined],
+    ['a room offer', (t, id) => t.control.sendRoomOffer(id, OFFER), ENVELOPE_TYPE.roomOffer, OFFER.roomId],
+    ['the grant', (t, id) => t.control.sendVdcGrant(id), ENVELOPE_TYPE.vdcGrant, undefined],
+  ]
+
+  it.each(KINDS)(
+    '%s under a changed key: not sent, the intent kept; once the key is confirmed again, sent once',
+    async (_kind, send, type, roomId) => {
+      const t = setup()
+      const { record } = await connectedWithGrant(t, { keyChanged: true })
+      expect(await send(t, record.id)).toEqual({ result: 'notConfirmed' })
+      expect(t.sent).toHaveLength(0)
+      const intent = await t.control.intentFor(record.id, type, roomId)
+      expect(intent).toBeDefined()
+      expect(intent).not.toHaveProperty('sentAt')
+      // The repair keeps it while the key is not confirmed.
+      expect((await t.control.resendPending()).sent).toEqual([])
+      expect(t.sent).toHaveLength(0)
+      await t.store.update(record.id, (r) => ({ ...r, keyChanged: false }))
+      expect((await t.control.resendPending()).sent).toHaveLength(1)
+      expect(t.sent).toHaveLength(1)
+      expect((await t.control.intentFor(record.id, type, roomId))?.sentAt).toEqual(expect.any(String))
+      expect((await t.control.resendPending()).sent).toEqual([])
+    }
+  )
+
+  it.each([
+    ['under another agent key', (r: AgentConnection) => ({ ...r, agentDid: 'did:key:z6MkAnotherAgentKey' })],
+    ['with no answered introduction', (r: AgentConnection) => ({ ...r, introduction: undefined })],
+    [
+      'with an introduction kept for another chat identity',
+      (r: AgentConnection) => ({ ...r, chatDid: 'did:key:z6MkOther' }),
+    ],
+  ])('the grant %s: not sent', async (_what, change) => {
+    const t = setup()
+    const { record } = await connectedWithGrant(t)
+    await t.store.update(record.id, change as (r: AgentConnection) => AgentConnection)
+    expect(await t.control.sendVdcGrant(record.id)).toEqual({ result: 'notConfirmed' })
+    expect(t.sent).toHaveLength(0)
+  })
+
+  it("the owner's chat text under a changed key: not sent, nothing signed", async () => {
+    const t = setup()
+    const { record } = await connectedWithGrant(t, { keyChanged: true })
+    expect(await t.control.sendEnvelope(record, ENVELOPE_TYPE.chat, { text: 'hello' })).toEqual({
+      result: 'notConfirmed',
+    })
+    expect(t.sent).toHaveLength(0)
+  })
+
+  it('CONTROL: under the confirmed key, each kind goes as before', async () => {
+    for (const [, send] of KINDS) {
+      const t = setup()
+      const { record } = await connectedWithGrant(t)
+      expect(await send(t, record.id)).toMatchObject({ result: 'sent' })
+      expect(t.sent).toHaveLength(1)
+    }
+  })
+
+  it('the revoke notice is left as it was: it goes under a changed key too', async () => {
+    const t = setup()
+    const { record } = await connectedWithGrant(t, { keyChanged: true })
+    expect(await t.control.sendRevoked(record.id)).toMatchObject({ result: 'sent' })
     expect(t.sent).toHaveLength(1)
   })
 })

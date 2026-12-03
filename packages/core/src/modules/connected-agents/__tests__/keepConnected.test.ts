@@ -399,6 +399,17 @@ describe('Keep it connected sends the persistent grant', () => {
   })
 })
 
+describe('Keep it connected under a key its pairing did not confirm', () => {
+  it('the record is made persistent, and no grant is issued: vdc', async () => {
+    const record = temporary({ keyChanged: true, vdcGrant: { old: true } })
+    const { ports, db, sign } = setup(record)
+    expect(await keepConnected(ports, record.id)).toEqual({ ok: false, code: 'vdc' })
+    expect((db.byId.get(record.id) as AgentConnection).grantType).toBe('persistent')
+    expect(db.byId.get(record.id)?.vdcGrant).toEqual({ old: true })
+    expect(sign.sent).toEqual([])
+  })
+})
+
 describe('listed is not live: keepConnected on an entry the VTA still lists after its own expiry (0.87.2)', () => {
   it('refuses it as expired, writes no intent and sends nothing, so an expired entry is not revived', async () => {
     const record = temporary()

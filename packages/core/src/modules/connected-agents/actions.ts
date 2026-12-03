@@ -23,6 +23,7 @@ import { type PairingFacts, endPairing, pairingIdOfRecord } from './pairingFacts
 import { personaSigningKeyId, type SigningKeyIdOf } from './driver'
 import { MEMORY_WRITE, NO_MEMORY_CAPABILITIES, NOT_FINISHED_AFTER_MS, TEMPORARY_GRANT_MS, expiryIso } from './pairing'
 import { expiresAtMs, memoryDrift, roomContextsOf, statusOf } from './status'
+import { keyConfirmed } from './chat/introduce'
 import { sendStoredGrant } from './grantSend'
 import type { AgentConnection } from './types'
 import { buildVdcGrant, issueVdc, vdcScopeOf, vtaVdcSigner, type VdcSignPort } from './vdc'
@@ -238,6 +239,8 @@ export class AgentActions {
     }
     // The entry now ends at the new time: the record says so whatever happens to the VDC.
     await connections.update(id, (r) => ({ ...r, expiresAt, lastReconciledAt: iso(clock()) }))
+    // A grant names the agent's key: none is issued for a key its pairing did not confirm.
+    if (!keyConfirmed(record)) return fail('vdc')
     try {
       const keyId = await (this.ports.signingKeyIdOf ?? personaSigningKeyId)(record.ownerPersonaDid)
       const unsigned = buildVdcGrant({
