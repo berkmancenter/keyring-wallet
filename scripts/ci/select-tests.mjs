@@ -106,6 +106,7 @@ const NO_JEST = [
   /^packages\/\.(prettierrc|prettierignore|gitignore)$/,
   /^\.changeset\//,
   /^LICENSE/,
+  /^CODEOWNERS$/,
   /^\.gitignore$/,
   /^\.prettierrc/,
   /^\.prettierignore$/,
