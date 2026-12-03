@@ -6,8 +6,11 @@
 import { AGENT_DEVICE_TASK, type AgentDevicePort } from '../module/vtaDevices'
 import { forgetAllVersions } from '../module/taskVersions'
 
-beforeEach(() => forgetAllVersions())
-import { AgentPresence, isLinkOnline } from '../module/vtaPresence'
+beforeEach(() => {
+  forgetAllVersions()
+  presenceRegistryForTests()
+})
+import { AgentPresence, isLinkOnline, presenceRegistryForTests } from '../module/vtaPresence'
 import { VtiRefusal } from '../module/vtiAgent'
 
 const ME = 'did:peer:2.this-phone'
@@ -145,6 +148,78 @@ describe('telling the agent this phone is here', () => {
       onSiblingSeen: () => undefined,
     })
     await expect(presence.tick()).resolves.toBeUndefined()
+  })
+})
+
+describe('registered once per agent and phone, not per loop (report G6FD-X4NA)', () => {
+  const AGENT = 'did:webvh:QmAgent:agent.example'
+  // A loop as the hook builds one: a new one each time its effect runs again.
+  const loop = (port: AgentDevicePort) =>
+    new AgentPresence({
+      port: async () => port,
+      platform: 'ios',
+      now: () => new Date(T0),
+      onSiblingSeen: () => undefined,
+    })
+  // `null`: a client that does not name its agent (an `undefined` here would take the default).
+  const client = (managerDid: string, vtaDid: string | null = AGENT) => {
+    const sent: string[] = []
+    const port: AgentDevicePort = {
+      managerDid,
+      ...(vtaDid ? { vtaDid } : {}),
+      task: async <T>(type: string) => {
+        sent.push(type)
+        if (type === AGENT_DEVICE_TASK.list || type === AGENT_DEVICE_TASK.list03) return { devices: [] } as T
+        return {} as T
+      },
+    }
+    return { port, registers: () => sent.filter((t) => t === AGENT_DEVICE_TASK.register).length, sent }
+  }
+
+  it('a loop rebuilt for the same agent and phone does not ask device/register again, and still beats', async () => {
+    const c = client(ME)
+    await loop(c.port).tick()
+    await loop(c.port).tick()
+    await loop(c.port).tick()
+    expect(c.registers()).toBe(1)
+    expect(c.sent.filter((t) => t.includes('/device/heartbeat/')).length).toBe(3)
+  })
+
+  it('CONTROL: a new phone DID (a new link), or another agent, is registered', async () => {
+    const a = client(ME)
+    await loop(a.port).tick()
+    const relinked = client(OTHER)
+    await loop(relinked.port).tick()
+    const another = client(ME, 'did:webvh:QmOther:agent.example')
+    await loop(another.port).tick()
+    expect([a.registers(), relinked.registers(), another.registers()]).toEqual([1, 1, 1])
+  })
+
+  it('a register that failed is asked again by the next loop', async () => {
+    let refuse = true
+    const sent: string[] = []
+    const port: AgentDevicePort = {
+      managerDid: ME,
+      vtaDid: AGENT,
+      task: async <T>(type: string) => {
+        sent.push(type)
+        if (type === AGENT_DEVICE_TASK.register && refuse) throw new VtiRefusal('invalid', 'displayName too long')
+        if (type === AGENT_DEVICE_TASK.list || type === AGENT_DEVICE_TASK.list03) return { devices: [] } as T
+        return {} as T
+      },
+    }
+    await loop(port).tick()
+    refuse = false
+    await loop(port).tick()
+    await loop(port).tick()
+    expect(sent.filter((t) => t === AGENT_DEVICE_TASK.register).length).toBe(2)
+  })
+
+  it("CONTROL: a client that does not name its agent keeps the loop's own flag, as before", async () => {
+    const c = client(ME, null)
+    await loop(c.port).tick()
+    await loop(c.port).tick()
+    expect(c.registers()).toBe(2)
   })
 })
 
