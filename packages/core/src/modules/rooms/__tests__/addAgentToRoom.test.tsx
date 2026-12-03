@@ -256,16 +256,27 @@ describe('room info, wired to the room hooks (both switches on)', () => {
   // 283.9 (eb): the room's persona is named for the person from its DID, never by its label; one the phone cannot name
   // is left unnamed, so the line that needs its name waits.
   test('a persona the phone cannot name is never shown by its label: the line that names it is not drawn', async () => {
-    const tree = await openRoomInfo({
+    setAgentConnectEnabled(true)
+    setAgentRoomsEnabled(true)
+    mockRoomAgents = {
+      ...mockRoomAgents,
       inRoom: [],
       addable: [],
       persona: 'keyring-mw11qbbt',
       personaDid: 'did:web:not-named',
       elsewhere: { personaNames: ['Ada at home'], agents: 2 },
       canPost: true,
-    })
+    }
+    mockService = createSampleRoomsService()
+    mockParams = { roomId: ROOM }
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const RoomInfo = require('../screens/RoomInfo').default as React.FC
+    const tree = show(<RoomInfo />)
+    await waitFor(() => expect(mockUseRoomAgents).toHaveBeenCalled())
+    await act(async () => undefined)
+    // By its label, the line would be drawn; unnamed, it is not. CONTROL: the next test, whose persona is named, draws it.
     expect(tree.queryByTestId(id('AgentsElsewhere'))).toBeNull()
-    expect(tree.queryByText(/keyring-mw/)).toBeNull()
+    expect(tree.queryByTestId(id('AgentRoomSection'))).toBeNull()
   })
 
   test('agents only of another persona: the section says why, with "Connect an agent for <persona>"', async () => {
