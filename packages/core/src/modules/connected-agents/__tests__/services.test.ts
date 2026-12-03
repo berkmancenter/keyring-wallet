@@ -5,7 +5,7 @@ import { VTA_TASK } from '../../trust-tasks/module/VtaClient'
 import { AgentActions } from '../actions'
 import { setAgentConnectEnabled } from '../agentConnectFlag'
 import { accessEntryReader } from '../carriage'
-import type { IntroduceInput } from '../chat/introduce'
+import { INTRODUCTION_LOG_PREFIX, type IntroduceInput } from '../chat/introduce'
 import { isAgentRoomsEnabled, setAgentRoomsEnabled } from '../agentRoomsFlag'
 import { GIVEN_STATUS_FILTERS, isFilteredQuery } from '../credentials/reconcile'
 import { AgentConnectDriver } from '../driver'
@@ -1488,6 +1488,64 @@ describe('the introduction is asked for wherever an agent can have become connec
     await t.bind()
     const [, input] = t.sendIntroduction.mock.calls[0]
     expect(await input.mediatorDid()).toBe('did:peer:2.the-owners-mediator')
+  })
+
+  describe('when no chat control is bound, the introduction not being tried is said (a line a release build keeps)', () => {
+    let warn: jest.SpyInstance
+    beforeEach(() => {
+      warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+    })
+    afterEach(() => warn.mockRestore())
+    const said = () =>
+      warn.mock.calls.map((call) => String(call[0])).filter((line) => line.startsWith(INTRODUCTION_LOG_PREFIX))
+    const NO_CONTROL = `${INTRODUCTION_LOG_PREFIX} not tried: no chat control bound`
+
+    it('once across several reconciles, and again after a control is bound and then unbound; none with a control', async () => {
+      const t = setup()
+      await t.store.put(agentRecord({ id: A }))
+      await t.services.reconcile()
+      await t.services.reconcile()
+      await t.services.reconcile()
+      expect(said()).toEqual([NO_CONTROL])
+      const unbind = await t.bind()
+      warn.mockClear()
+      await t.services.reconcile()
+      await t.services.reconcile()
+      expect(said()).toEqual([])
+      unbind()
+      await t.services.reconcile()
+      await t.services.reconcile()
+      expect(said()).toEqual([NO_CONTROL])
+    })
+
+    it('a confirmed pairing with no control says notTried/noControl with a shortened DID, and asks no one', async () => {
+      const LONG = 'did:key:z6MkAVeryLongAgentIdentifierThatIsNotToBeLoggedInFull'
+      let stateOf: ((state: never) => void) | undefined
+      const create = jest.spyOn(AgentConnectDriver, 'create').mockImplementation(async (_ports, onState) => {
+        stateOf = onState as never
+        return { settled: async () => undefined } as never
+      })
+      try {
+        const t = setup()
+        await t.store.put(agentRecord({ id: A }))
+        await t.services.driver(() => undefined)
+        stateOf?.({ phase: 'confirmed', agent: { agentDid: LONG } } as never)
+        await flush()
+        expect(t.sendIntroduction).not.toHaveBeenCalled()
+        expect(said()).toEqual([`${INTRODUCTION_LOG_PREFIX} to ${LONG.slice(0, 24)}…: notTried/noControl`])
+        expect(said().join('')).not.toContain(LONG)
+        // CONTROL: with one bound, it is introduced as before and nothing is said.
+        await t.bind()
+        warn.mockClear()
+        t.sendIntroduction.mockClear()
+        stateOf?.({ phase: 'confirmed', agent: { agentDid: A } } as never)
+        await flush()
+        expect(said()).toEqual([])
+        expect(asked(t)).toEqual([A])
+      } finally {
+        create.mockRestore()
+      }
+    })
   })
 
   describe('after a pairing confirms on the screen', () => {
