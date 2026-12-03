@@ -23,7 +23,7 @@ function connectedClient() {
   )
   const sendTo = jest.fn(async () => undefined)
   const internals = client as unknown as { session: unknown; identity: unknown; deliver: (m: unknown) => void }
-  internals.session = { sendTo, isOpen: true }
+  internals.session = { sendTo, isOpen: true, checkAlive: jest.fn() }
   internals.identity = { did: 'did:peer:2.phone' }
   const sentTypes = () =>
     (sendTo.mock.calls as unknown as [string, { body: { type: string } }][]).map((c) => c[1].body.type)
