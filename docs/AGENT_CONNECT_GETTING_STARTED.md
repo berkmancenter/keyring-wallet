@@ -83,12 +83,14 @@ Keychain access: choose **Always Allow**, or it waits.
 claude --dangerously-load-development-channels plugin:vta-agent-memory@vta-agent-memory
 ```
 
-Start Claude Code in that folder once `pair` has finished: its last lines say "This agent is registered with your VTA
-as an AI agent." and give its config, and the prompt comes back. The plugin starts with Claude Code. If Claude Code was
+Start Claude Code in that folder once `pair` has finished: its last lines say "This agent is registered with your VTA as
+an AI agent." and give its config, and the prompt comes back. The plugin starts with Claude Code. If Claude Code was
 already running before your first pairing, quit it (`/exit`) and start it again. A later pairing is picked up while it
-runs, within about 20 seconds. The flag lets
-your messages from Keyring arrive in the session on their own. Without it, the session sees them only when you ask it
-to check its Keyring inbox.
+runs, within about 20 seconds. Then leave Claude Code running. If your phone sent something before the plugin had
+connected, it may not arrive: keep Claude Code running, and Keyring sends its introduction again when it next checks the
+agent, at least 5 minutes after the last one. Opening the agent in Keyring, or opening Keyring again, makes it check.
+The flag lets your messages from Keyring arrive in the session on their own. Without it, the session sees them only when
+you ask it to check its Keyring inbox.
 
 ## 5. Chat
 
