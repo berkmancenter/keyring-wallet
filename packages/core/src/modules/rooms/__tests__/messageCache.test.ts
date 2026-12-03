@@ -277,6 +277,58 @@ describe('why a copy was emptied', () => {
     expect(JSON.stringify(w.copies())).not.toContain(ROOM)
   })
 
+  it('a reason in a stored record is never said as its text', async () => {
+    const w = wallet()
+    const said = jest.fn()
+    await keepRoomPosts(w, room(), [post('a')], NOW)
+    const [record] = [...w.records.values()]
+    record.content = { v: 1, emptied: true, why: `about ${ROOM}`, at: NOW }
+    await bindMessageCache(w, async () => MEMBER, said)
+    expect(said.mock.calls.map(([l]) => l as string)).toContain(
+      `[Rooms:cache] empty copies: other 1 (last ${new Date(NOW).toISOString()})`
+    )
+    expect(JSON.stringify(said.mock.calls)).not.toContain(ROOM)
+  })
+
+  it.each([
+    ['no time', undefined],
+    ['text', 'yesterday'],
+    ['before all time', -5],
+    ['nothing', null],
+  ])('a stored time that is %s is left out', async (_name, at) => {
+    const w = wallet()
+    await keepRoomPosts(w, room(), [post('a')], NOW)
+    const [record] = [...w.records.values()]
+    record.content = { v: 1, emptied: true, why: 'refused', at }
+    expect(await messageCacheEmptied(w)).toBe('refused 1')
+  })
+
+  it('a stored time past what a date can say is unknown, and throws nothing', async () => {
+    const w = wallet()
+    await keepRoomPosts(w, room(), [post('a')], NOW)
+    const [record] = [...w.records.values()]
+    record.content = { v: 1, emptied: true, why: 'refused', at: 1e20 }
+    expect(await messageCacheEmptied(w)).toBe('refused 1 (last unknown)')
+  })
+
+  it('the reasons not read at a start: the start is as it was, and says no more', async () => {
+    const w = wallet()
+    const said = jest.fn()
+    await keepRoomPosts(w, room(), [post('a')], NOW)
+    await emptyMessageCache(w, { room: ROOM }, 'refused')
+    const found = w.genericRecords.findAllByQuery.getMockImplementation()!
+    let reads = 0
+    // The sweep's read and the counts' read answer; the reasons' read does not.
+    w.genericRecords.findAllByQuery.mockImplementation(async (query: Record<string, unknown>) => {
+      if (++reads > 2) throw new Error('the store could not be read')
+      return found(query)
+    })
+    await bindMessageCache(w, async () => MEMBER, said)
+    expect(reads).toBe(3)
+    const lines = said.mock.calls.map(([l]) => l as string)
+    expect(lines[lines.length - 1]).toBe('[Rooms:cache] records 1, kept 0, bytes 0, journal 0 (start)')
+  })
+
   it('CONTROL: a room kept again has no reason left, and with nothing emptied nothing is said', async () => {
     const w = wallet()
     const said = jest.fn()
