@@ -55,9 +55,9 @@ describe('the Requests approval hook', () => {
 
   it('before: a term the scan would refuse is refused, and nothing is written', async () => {
     const { store, hook } = setup()
-    const effects = hcpApproval().effects.map((e) =>
+    const effects = (hcpApproval().effects as unknown[]).map((e) =>
       (e as { kind: string }).kind === 'hcpGrantTerm'
-        ? { ...e, detail: { persistence: 'temporary', expiresAt: '2026-11-29T10:00:00Z' } }
+        ? { ...(e as object), detail: { persistence: 'temporary', expiresAt: '2026-11-29T10:00:00Z' } }
         : e
     )
     const verdict = await hook.before(hcpApproval({ effects }))
@@ -67,9 +67,9 @@ describe('the Requests approval hook', () => {
 
   it('before: a grant that is not temporary is refused', async () => {
     const { hook } = setup()
-    const effects = hcpApproval().effects.map((e) =>
+    const effects = (hcpApproval().effects as unknown[]).map((e) =>
       (e as { kind: string }).kind === 'hcpGrantTerm'
-        ? { ...e, detail: { persistence: 'persistent', expiresAt: '2026-11-27T14:00:00Z' } }
+        ? { ...(e as object), detail: { persistence: 'persistent', expiresAt: '2026-11-27T14:00:00Z' } }
         : e
     )
     expect(await hook.before(hcpApproval({ effects }))).toEqual({ refuse: expect.stringMatching(/temporary/) })
