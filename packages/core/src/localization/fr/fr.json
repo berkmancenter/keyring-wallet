@@ -3201,6 +3201,9 @@
     }
   },
   "Rooms": {
+    "CuratorMayAddAgent": "Votre communauté n'a pas indiqué si les agents sont autorisés. Vous êtes curateur de ce salon : vous pouvez donc ajouter votre agent.",
+    "AdminMayAddAgent": "Votre communauté n'a pas indiqué si les agents sont autorisés. Vous êtes administrateur de ce salon : vous pouvez donc ajouter votre agent.",
+    "OnlyCuratorsAddAgents": "Votre communauté n'a pas indiqué si les agents sont autorisés. D'ici là, seuls les curateurs et les administrateurs de ce salon peuvent ajouter un agent.",
     "SampleData": "Données d'exemple. Rien ici n'est réel, et rien n'est envoyé.",
     "ComingSoon": "Bientôt disponible",
     "NotAvailableYet": "Pas encore disponible",

@@ -248,7 +248,8 @@ describe('ComposerMoreSheet', () => {
 
   test.each([
     ['no', 'ConnectedAgents.CommunityNo'],
-    ['notStated', 'ConnectedAgents.CommunityNotStated'],
+    // 283.11: a member who is not a curator or admin is told only they can (Alberto: curators may add).
+    ['notStated', 'Rooms.OnlyCuratorsAddAgents'],
   ] as const)(
     'with the setting %s, "Add my agent" is disabled with its line, and pressing it calls nothing',
     (setting, line) => {
@@ -580,13 +581,26 @@ describe("Room, wired to fb's room hooks", () => {
 
   test.each([
     ['no', 'open', 'ConnectedAgents.CommunityNo'],
-    ['notStated', 'open', 'ConnectedAgents.CommunityNotStated'],
+    ['notStated', 'open', 'Rooms.OnlyCuratorsAddAgents'],
     ['yes', 'attributed', 'ConnectedAgents.AgentsNotInAttributed'],
   ] as const)('setting %s in an %s room: "Add my agent" is disabled with its line', async (setting, tier, line) => {
     mockRoomAgents = { ...mockRoomAgents, setting, tier }
     const tree = await openRoom()
     await act(async () => fireEvent.press(tree.getByTestId(id('RoomComposerAttach'))))
     expect(tree.getByTestId(id('ComposerMoreAddAgent')).props.accessibilityState).toMatchObject({ disabled: true })
+    expect(tree.getByTestId(id('ComposerMoreSetting')).props.children).toBe(line)
+  })
+
+  // Review of #1467 (Brendan's side, IN-1228): Room.tsx passes the role from useRoomAgents on to the "+" sheet. The
+  // plain member's line, Rooms.OnlyCuratorsAddAgents with the row disabled, is the row above.
+  test.each([
+    ['curator', 'Rooms.CuratorMayAddAgent'],
+    ['admin', 'Rooms.AdminMayAddAgent'],
+  ] as const)('a %s, where the community has not said: "Add my agent" is on, with its line', async (role, line) => {
+    mockRoomAgents = { ...mockRoomAgents, setting: 'notStated', tier: 'open', role }
+    const tree = await openRoom()
+    await act(async () => fireEvent.press(tree.getByTestId(id('RoomComposerAttach'))))
+    expect(tree.getByTestId(id('ComposerMoreAddAgent')).props.accessibilityState).not.toMatchObject({ disabled: true })
     expect(tree.getByTestId(id('ComposerMoreSetting')).props.children).toBe(line)
   })
 

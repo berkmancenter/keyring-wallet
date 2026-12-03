@@ -18,6 +18,7 @@ import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
 import { AGENT_COLORS, AGENT_ICON } from '../../connected-agents/components/agentStyle'
 
+import { addOffReason, addOnReason, type RoomRoleForAgents } from './agentAddRule'
 import type { RoomAgentsSetting, RoomAgentsTier } from './AgentRoomSection'
 import AgentsElsewhereLine, { type AgentsElsewhere } from './AgentsElsewhereLine'
 
@@ -27,6 +28,8 @@ export interface ComposerMoreSheetData {
   showAddAgent: boolean
   setting: RoomAgentsSetting
   tier: RoomAgentsTier
+  /** The owner's role in the room: an admin or a curator may add where the community has not said (283.11). */
+  role?: RoomRoleForAgents
   /** No agent of this room's persona, but agents of others (283.7): why none can be added, and the way on. */
   elsewhere?: AgentsElsewhere
   /** "Connect an agent for <persona>", under the `elsewhere` line. */
@@ -47,12 +50,11 @@ export interface ComposerMoreSheetProps extends ComposerMoreSheetData {
  * an attributed room whatever the community says), then the community's setting (§3.8: "no" and not stated both turn
  * it off, PLAN:644). The same order as room info's "Add an agent".
  */
-export const addAgentOffReason = (tier: RoomAgentsTier, setting: RoomAgentsSetting): string | undefined => {
-  if (tier === 'attributed') return 'ConnectedAgents.AgentsNotInAttributed'
-  if (setting === 'no') return 'ConnectedAgents.CommunityNo'
-  if (setting === 'notStated') return 'ConnectedAgents.CommunityNotStated'
-  return undefined
-}
+export const addAgentOffReason = (
+  tier: RoomAgentsTier,
+  setting: RoomAgentsSetting,
+  role?: RoomRoleForAgents
+): string | undefined => addOffReason(tier, setting, role)
 
 // Canvas frames 32 and 33, drawn at 2x: 16 pt sides, a 24 pt glyph or the 28 pt robot circle, the label in 17 pt,
 // rows divided by a hairline; a disabled row is grey, with its reason under the label.
@@ -85,9 +87,12 @@ const ComposerMoreSheet: React.FC<ComposerMoreSheetProps> = ({
   onClose,
   elsewhere,
   onConnectAgent,
+  role,
 }) => {
   const { t } = useTranslation()
-  const why = addAgentOffReason(tier, setting)
+  const why = addAgentOffReason(tier, setting, role)
+  // The admin's or curator's line under an enabled row, where the community has not said (283.11).
+  const may = addOnReason(tier, setting, role)
   const off = why !== undefined
   return (
     <View
@@ -127,9 +132,9 @@ const ComposerMoreSheet: React.FC<ComposerMoreSheetProps> = ({
           </View>
           <View style={styles.words}>
             <ThemedText style={[styles.label, off ? styles.off : null]}>{t('ConnectedAgents.AddMyAgent')}</ThemedText>
-            {why ? (
+            {why || may ? (
               <ThemedText style={styles.why} testID={testIdWithKey('ComposerMoreSetting')}>
-                {t(why)}
+                {t((why ?? may) as string)}
               </ThemedText>
             ) : null}
           </View>
