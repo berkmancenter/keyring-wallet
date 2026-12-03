@@ -43,7 +43,7 @@ function connectedClient() {
     identity: unknown
     deliver: (m: unknown) => void
   }
-  internals.session = { sendTo, isOpen: true }
+  internals.session = { sendTo, isOpen: true, checkAlive: jest.fn() }
   internals.identity = { did: 'did:peer:2.phone' }
   const sent = () => (sendTo.mock.calls.at(-1) as unknown as [string, { body: Record<string, unknown> }])[1].body
   // As the VTA answers over TSP: the reply document is the body, and its

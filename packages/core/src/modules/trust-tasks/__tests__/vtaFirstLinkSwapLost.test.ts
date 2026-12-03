@@ -93,6 +93,9 @@ jest.mock('../module/VtiMediatorTransport', () => ({
     async stop() {
       this.record.open = false
     }
+    checkAlive() {
+      /* an ask left unanswered asks for it; this fake socket is never silent */
+    }
     async sendTo(_to: string, message: Plain) {
       const { from, body } = message
       mockVta.asked.push({ from, type: body.type })
