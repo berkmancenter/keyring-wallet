@@ -173,6 +173,16 @@ describe('ConnectedAgents words', () => {
     expect(unneeded).toEqual([])
   })
 
+  // 283.11 (d3's walk): a base agent also ends after its 4 hours, so the switch's line no longer says it stays until
+  // removed; it says what each side does (Alberto's words).
+  it('the switch helper says what each side does, never that an agent stays until removed', () => {
+    expect(EN.ListSwitchHelper).toBe(
+      'Your agents chat with you and join your rooms. Temporary access only reads what you approved for a tool, until the time shown.'
+    )
+    for (const text of [EN.ListSwitchHelper, FR.ListSwitchHelper, PT.ListSwitchHelper])
+      expect(text).not.toMatch(/until you remove|jusqu'à ce que vous les retiriez|até você removê/)
+  })
+
   it('carries no words that are neither in the plan nor listed as a proposal', () => {
     const unlisted = Object.keys(EN).filter(
       (key) => !settled(key) && !(key in PROPOSED_COPY) && !(key in NO_ROOM_FORMS) && !(key in SETTLED_ELSEWHERE)
