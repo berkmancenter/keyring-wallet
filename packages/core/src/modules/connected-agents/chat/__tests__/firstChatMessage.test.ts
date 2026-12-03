@@ -290,6 +290,32 @@ describe('the first chat message goes once the introduction is sent', () => {
     }
   })
 
+  it("the introduction sent says nothing of the agent's version: one at another version stays so", async () => {
+    const t = await freshPairing()
+    await t.introduce()
+    t.clock.now += SECOND
+    const body = { version: '2.0', profile: 'keyring.chat/1', eventId: newEventId(), type: 'message' }
+    const unsigned = buildEnvelope({
+      type: ENVELOPE_TYPE.chat,
+      recipient: t.chat.did,
+      payload: body,
+      now: new Date(t.clock.now),
+    })
+    const other = { ...unsigned, type: 'keyring/chat/2.0', payload: { ...unsigned.payload, version: '2.0' } }
+    const signed = await signEnvelope(signer([t.theAgent]), other as never, t.theAgent.did)
+    const receipt = await t.control.receive({
+      chatDid: t.chat.did,
+      record: await t.store.get(t.record.id),
+      plaintext: { id: signed.id, type: signed.type, body: signed } as unknown as DidCommV2PlaintextMessage,
+    })
+    expect(receipt).toMatchObject({ result: 'refused', refusal: 'versionMismatch' })
+    expect(t.service.versionMismatch(t.record.id)).toBe(true)
+    t.clock.now += 600 * SECOND
+    expect(await t.introduce()).toMatchObject({ result: 'sent' })
+    await settle()
+    expect(t.service.versionMismatch(t.record.id)).toBe(true)
+  })
+
   it('CONTROL: a message the carrier could not send, or refused, is not sent again by itself', async () => {
     for (const carrier of [
       { result: 'unreachable', reason: 'transport' },
@@ -307,7 +333,7 @@ describe('the first chat message goes once the introduction is sent', () => {
     }
   })
 
-  it('CONTROL: what is held stays held while its key is changed, whatever is heard', async () => {
+  it('CONTROL: what is held stays held while the agent is marked changed, whatever is heard', async () => {
     const t = await freshPairing()
     await t.introduce()
     await t.set({ keyChanged: true })
@@ -351,8 +377,8 @@ describe('the first chat message goes once the introduction is sent', () => {
     })
 
     it.each<[string, (t: Awaited<ReturnType<typeof freshPairing>>) => Partial<AgentConnection>]>([
-      ['its key is marked changed', () => ({ keyChanged: true })],
-      ['it is under another key', () => ({ agentDid: didKey().did })],
+      ['it is marked changed', () => ({ keyChanged: true })],
+      ['it is another one now', () => ({ agentDid: didKey().did })],
       ['it has expired', (t) => ({ expiresAt: new Date(t.clock.now - SECOND).toISOString() })],
       ['it is marked expired', () => ({ state: 'expired' })],
       ['it is being revoked', () => ({ state: 'revoking' })],
@@ -419,7 +445,7 @@ describe('the first chat message goes once the introduction is sent', () => {
         'a document dated before the introduction',
         (t) => t.fromAgent(ENVELOPE_TYPE.heartbeat, { at: 'x' }, { at: FIXTURE_NOW - 60 * SECOND }),
       ],
-      ['a document of another key', (t) => t.fromAgent(ENVELOPE_TYPE.heartbeat, { at: 'x' }, { as: didKey() })],
+      ['a document someone else signed', (t) => t.fromAgent(ENVELOPE_TYPE.heartbeat, { at: 'x' }, { as: didKey() })],
       [
         'a document too old to read',
         (t) => t.fromAgent(ENVELOPE_TYPE.heartbeat, { at: 'x' }, { at: FIXTURE_NOW - 8 * 24 * 3600 * SECOND }),

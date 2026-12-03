@@ -264,7 +264,7 @@ describe("at a start, the agents' mailboxes are opened", () => {
     ['never introduced', { introduction: undefined }],
     ['introduced, the introduction not taken', { introduction: unanswered }],
     ['with no chat identity', { chatDid: undefined }],
-    ['under a changed key', { keyChanged: true }],
+    ['marked changed', { keyChanged: true }],
     ['revoked', { state: 'revoked' }],
     ['being revoked', { state: 'revoking' }],
     ['expired', { state: 'expired' }],
@@ -287,6 +287,19 @@ describe("at a start, the agents' mailboxes are opened", () => {
     await t.mounted.chat.send(t.record.id, 'Hi')
     expect(t.session.start).toHaveBeenCalledTimes(1)
     expect(t.outbound).toHaveLength(1)
+  })
+
+  it('one that cannot open does not keep the next one closed', async () => {
+    const t = setup()
+    const second = didKeySigner().did
+    const { introduction } = answeredIntroduction(t.keyring.did)
+    await t.store.put({ ...t.record, chatDid: t.keyring.did, introduction } as never)
+    await t.store.put({ ...t.record, id: second, agentDid: second, chatDid: t.keyring.did, introduction } as never)
+    const open = jest.spyOn(AgentChatCarrier.prototype, 'open').mockRejectedValueOnce(new Error('no mediator'))
+    await t.mounted.start()
+    await flush()
+    expect(open).toHaveBeenCalledTimes(2)
+    expect(t.session.start).toHaveBeenCalledTimes(1)
   })
 
   it('CONTROL: one that cannot open does not stop the start, and a stop meanwhile opens no more', async () => {
