@@ -783,6 +783,11 @@ export class VtaAgentController {
   private opening?: SignIn
   /** Clients whose sign-in was abandoned (`abandonSignIn`): nothing they report moves this phone's state. */
   private readonly abandonedClients = new WeakSet<VtaClient>()
+  /**
+   * Agents the app shut down at a lock and replaced (`client`, `adoptAgent`). A caller still holding one is given the
+   * client of the agent now in use, never a client of its own: two would be two sessions of this phone's one DID.
+   */
+  private readonly retiredAgents = new WeakSet<Agent>()
   /** The sign-in shared by every caller, and `sessionOpening` with it. */
   private setOpening(opening: SignIn | undefined) {
     this.opening = opening
@@ -939,6 +944,8 @@ export class VtaAgentController {
     // Never a client built for another agent: after a lock the app makes a new
     // one, and the old one's in-memory keys and session are gone with it.
     if (this.current?.vtaDid === vtaDid && this.current.agent === agent) return this.current.client
+    const previous = this.current
+    if (this.retiredAgents.has(agent) && previous?.vtaDid === vtaDid) return previous.client
     const identityStore = store ?? this.identityStore(agent)
     const breaker = this.breakers.get(vtaDid) ?? new TspReplyBreaker()
     this.breakers.set(vtaDid, breaker)
@@ -978,6 +985,20 @@ export class VtaAgentController {
         if (this.current?.client === client) this.set({ repliesStalled: stalled })
       },
     })
+    // For an agent already replaced and another agent: never kept, and it moves nothing on the phone.
+    if (this.retiredAgents.has(agent)) {
+      this.abandonedClients.add(client)
+      return client
+    }
+    // The client of the agent before an unlock (a screen's effect can build the new agent's first, before `restore`
+    // hands it over): closed now, with its socket and timers, or it lives on beside this one as a second session of
+    // the phone's DID, and the mediator closes one of the two.
+    if (previous && previous.agent !== agent) {
+      this.retiredAgents.add(previous.agent)
+      this.abandonedClients.add(previous.client)
+      releaseWarn('[VTA] the app replaced its agent: the session of the one before is closed')
+      void previous.client.disconnect().catch(() => undefined)
+    }
     // The client replaced for the agent an unlock handed over keeps what the
     // screen shows: the new session opens quietly behind it.
     const handedOver = (this.current?.agent !== agent ? this.current?.vtaDid : undefined) ?? this.handedOver
@@ -1010,8 +1031,9 @@ export class VtaAgentController {
     const attempt = (async () => {
       try {
         await client.connect()
-        // Abandoned while it was opening (`abandonSignIn`): what opened late is closed, not kept as a session.
-        if (abandoned) return void (await client.disconnect().catch(() => undefined))
+        // Abandoned while it was opening (`abandonSignIn`, or its agent replaced): what opened late is closed, not kept.
+        if (abandoned || this.abandonedClients.has(client))
+          return void (await client.disconnect().catch(() => undefined))
         // Say hello to the VTA so it caches a reply route for this DID. Without a
         // round-trip the VTA has never seen this approver and drops a consent
         // request to it as "no mediator route" (VTI-24). whoami is the cheapest
@@ -1029,7 +1051,8 @@ export class VtaAgentController {
             if (clock) this.notePhoneClock(clock)
           }
         )
-        if (abandoned) return void (await client.disconnect().catch(() => undefined))
+        if (abandoned || this.abandonedClients.has(client))
+          return void (await client.disconnect().catch(() => undefined))
         this.set({ status: 'connected', managerDid: client.managerDid, sessionOpenedAt: this.now() })
         // With a name already shown for the agent, asking it again waits behind the session's first work, with the
         // ask of what it serves (agentLastKnownSwitch.ts). With none, or with the switch off: at once, as before.
@@ -1038,7 +1061,7 @@ export class VtaAgentController {
           this.askBehind(agent, client, vtaDid)
         } else this.learnAgentName(client, vtaDid)
       } catch (error) {
-        if (abandoned) throw error
+        if (abandoned || this.abandonedClients.has(client)) throw error
         this.set({ status: 'failed', error: error instanceof Error ? error.message : String(error) })
         // Removed here, for every caller: My Agent's own connect drops the throw, and would otherwise wait for the
         // next presence tick (IN-350). Only while linked (`refused`): a key being enrolled is not on the ACL yet.
@@ -1711,6 +1734,8 @@ export class VtaAgentController {
     // Keyring was locked meanwhile: a resumed link's further checks end; its card stays.
     this.cancelResumeRetry()
     this.agent = agent
+    if (before && before !== agent) this.retiredAgents.add(before)
+    this.retiredAgents.delete(agent)
     this.fetchKeysThrough(agent)
     if (this.retryTimer) clearTimeout(this.retryTimer)
     this.retryTimer = undefined
@@ -3768,6 +3793,7 @@ export class VtaAgentController {
     this.reconnecting = true
     if (this.retryTimer) clearTimeout(this.retryTimer)
     this.retryTimer = undefined
+    let replacedMeanwhile = false
     try {
       await this.signInWithin(agent, link.vtaDid)
       const tries = this.reconnectAttempt
@@ -3783,6 +3809,11 @@ export class VtaAgentController {
       void this.holdPersonaKeys(agent, link.vtaDid)
       void this.carryApprovers(agent, link.vtaDid)
     } catch (error) {
+      // Signed in with an agent the app replaced meanwhile (an unlock): its client was closed, which is not a drop.
+      if (this.retiredAgents.has(agent)) {
+        replacedMeanwhile = true
+        return
+      }
       const reason = error instanceof Error ? error.message : String(error)
       if (isUnsettledSwap(error) && error.refusedBoth && (await this.onTemporaryKey(agent, link.vtaDid))) {
         // A first link whose swap answer was lost, and the VTA now refuses
@@ -3807,6 +3838,8 @@ export class VtaAgentController {
       void this.markIfGone(agent, link.vtaDid)
     } finally {
       this.reconnecting = false
+      // The agent now in use signs in: its own ask (`adoptAgent`) found this one running and was dropped.
+      if (replacedMeanwhile && this.agent && this.agent !== agent) void this.ensureOnline(this.agent, { reopen: true })
     }
   }
 

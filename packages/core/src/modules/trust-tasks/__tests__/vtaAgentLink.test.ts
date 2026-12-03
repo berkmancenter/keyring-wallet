@@ -635,12 +635,14 @@ describe("the agent's own name", () => {
       throw new Error('never happens: agentLabel does not throw, but a bug must not break linking')
     })
     const { vta } = controller({ linked })
-    await vta.restore({} as never)
+    // One agent for the session: another would be the app replacing its agent, whose client is closed.
+    const agent = {} as never
+    await vta.restore(agent)
     await settle()
     expect(vta.getState().link).toMatchObject({ kind: 'linked', connection: { kind: 'online' } })
     expect(vta.getState().agentNames).toBeUndefined()
     mockClient.agentLabel.mockImplementation(async () => undefined)
-    await vta.connect({} as never, offer.vta)
+    await vta.connect(agent, offer.vta)
     await settle()
     expect(mockClient.agentLabel).toHaveBeenCalledTimes(2)
     expect(vta.getState().agentNames).toBeUndefined()
