@@ -30,7 +30,7 @@ import { revokeAgentConnection } from '../../../modules/connected-agents/revoke'
 import { confirmOwner } from '../../../modules/trust-tasks/module/ownerConfirm'
 import ListContacts from '../../../modules/vrc/screens/ListContacts'
 import MyAgentStack from '../../../navigators/MyAgentStack'
-import { Screens, Stacks } from '../../../types/navigators'
+import { Screens, Stacks, TabStacks } from '../../../types/navigators'
 import { AGENT_CONNECT_FLOW } from '../../../modules/trust-tasks/module/triggerLink'
 import { testIdWithKey } from '../../../utils/testable'
 import AgentDetailsScreen from '../AgentDetailsScreen'
@@ -432,6 +432,21 @@ describe('AiAgentsScreen', () => {
       expect(view.getByTestId(id('AgentNoPersona'))).toBeTruthy()
       expect(view.getByTestId(id('AgentNoPersonaJoin'))).toBeTruthy()
       expect(view.queryByTestId(id('AgentListSetup'))).toBeNull()
+      // IN-1240: both ways into My VTA go to the Settings tab, with Settings under it, never the root's Settings stack.
+      const root = useNavigation()
+      ;(root.navigate as jest.Mock).mockClear()
+      fireEvent.press(view.getByTestId(id('AgentOpenMyVta')))
+      fireEvent.press(view.getByTestId(id('AgentNoPersonaJoin')))
+      expect((root.navigate as jest.Mock).mock.calls).toEqual([
+        [Stacks.TabStack, { screen: TabStacks.SettingStack, params: { screen: Screens.MyVta, initial: false } }],
+        [
+          Stacks.TabStack,
+          {
+            screen: TabStacks.SettingStack,
+            params: { screen: Screens.MyVta, initial: false, params: { screen: Screens.VtiJoin, initial: false } },
+          },
+        ],
+      ])
     })
 
     it('no identity, then one joined while away: on the return the identities are read again and the steps show', async () => {
@@ -2309,18 +2324,22 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     expect(view.getByText('ConnectedAgents.NoPersonaTitle')).toBeTruthy()
     expect(view.queryByTestId(id('ConnectAgentChecking'))).toBeNull()
     expect(view.queryByTestId(id('ConnectAgentContinue'))).toBeNull()
-    // Open My VTA goes through the root navigation (useOpenMyVta), where the Settings stack is mounted.
+    // Open My VTA goes through the root navigation (useOpenMyVta) to the Settings tab, with Settings under My VTA so
+    // the tab bar stays and My VTA has a back (IN-1240; real navigators in navigators/__tests__/myVtaInSettingsTab).
     const root = useNavigation()
     ;(root.navigate as jest.Mock).mockClear()
     fireEvent.press(view.getByTestId(id('AgentOpenMyVta')))
-    expect(root.navigate).toHaveBeenCalledWith(Stacks.SettingStack, { screen: Screens.MyVta })
+    expect(root.navigate).toHaveBeenCalledWith(Stacks.TabStack, {
+      screen: TabStacks.SettingStack,
+      params: { screen: Screens.MyVta, initial: false },
+    })
     // IN-1213: "Join a community" opens My VTA's Join, over My VTA's home so Back reaches it.
     ;(root.navigate as jest.Mock).mockClear()
     fireEvent.press(view.getByTestId(id('AgentNoPersonaJoin')))
     expect(root.navigate).toHaveBeenCalledTimes(1)
-    expect(root.navigate).toHaveBeenCalledWith(Stacks.SettingStack, {
-      screen: Screens.MyVta,
-      params: { screen: Screens.VtiJoin, initial: false },
+    expect(root.navigate).toHaveBeenCalledWith(Stacks.TabStack, {
+      screen: TabStacks.SettingStack,
+      params: { screen: Screens.MyVta, initial: false, params: { screen: Screens.VtiJoin, initial: false } },
     })
   })
 
