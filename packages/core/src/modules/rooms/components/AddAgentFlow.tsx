@@ -27,10 +27,12 @@ import {
   type AddRoomOutcome as HookOutcome,
   type RoomAgentAddable,
   type RoomAgentInRoom,
+  type RoomAgents,
   useAddAgentToRoom,
   useRoomAgents,
 } from '../../connected-agents/rooms/hooks'
 import WhatItRemembersSheet from '../../connected-agents/screens/WhatItRemembersSheet'
+import { releaseWarn } from '../../trust-tasks/module/releaseLog'
 import AgentPickerSheet from './AgentPickerSheet'
 import AgentRoomSection, { agentRoomSection } from './AgentRoomSection'
 import AgentRoomSheet, { type AddRoomOutcome } from './AgentRoomSheet'
@@ -46,6 +48,16 @@ type Navigates = { navigate: (name: string, params?: object) => void }
  */
 export const sheetOutcomeOf = (outcome: Exclude<HookOutcome, 'notConfirmed'>): AddRoomOutcome =>
   outcome === 'offerRefused' ? 'added' : outcome
+
+/**
+ * The room info's agents section, as one line with no ids or names: whether the room offers agents, whether the
+ * persona the owner writes as here is one of this VTA's, and how many of the owner's agents are here, addable, and of
+ * other personas.
+ */
+export const roomAgentsLine = (room: RoomAgents): string =>
+  `${ROOM_AGENTS_LOG_PREFIX} offered ${room.offered ? 'yes' : 'no'}, persona matched ${room.persona ? 'yes' : 'no'}, ` +
+  `here ${room.inRoom.length}, addable ${room.addable.length}, elsewhere ${room.elsewhere?.agents ?? 0}`
+export const ROOM_AGENTS_LOG_PREFIX = '[Rooms:Agents]'
 
 /** Opens a screen of the My Agent stack, where the agents' screens are, above what it already shows (as ListContacts). */
 const openAgentScreen = (navigation: unknown, screen: Screens, params?: object) =>
@@ -239,6 +251,14 @@ export const RoomInfoAgents: React.FC<{ roomId: string }> = ({ roomId }) => {
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<RoomAgentInRoom>()
   const section = agentRoomSection(room)
+  // What the section is drawn from, said once per change (283.11: every room was silent, and nothing said why).
+  const line = roomAgentsLine(room)
+  const said = useRef<string>()
+  useEffect(() => {
+    if (said.current === line) return
+    said.current = line
+    releaseWarn(line)
+  }, [line])
   return (
     <>
       {section ? (
