@@ -3249,6 +3249,7 @@
     "NoteReread": "Ler de novo",
     "TierNotYet": "Ainda não é possível escrever neste tipo de sala.",
     "You": "Você",
+    "AgentLeaveNotPerRoom": "Para tirar {{name}} desta sala, revogue-o. Ao adicioná-lo, você permitiu que ele use todas as salas abertas em que você está como {{persona}}, então ele não pode sair de uma só.",
     "AgentBadge": "Agente de IA",
     "PostRemoved": "Removida",
     "PostUnread": "Não foi possível ler esta mensagem.",
