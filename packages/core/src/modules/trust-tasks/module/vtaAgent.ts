@@ -945,19 +945,25 @@ export class VtaAgentController {
     const client = new VtaClient(agent, vtaDid, identityStore, {
       breaker,
       onError: (error) => {
+        // A replaced agent's client (closed): nothing it reports moves this phone's state.
+        if (this.replacedClients.has(client)) return
         this.set({ error: error.message })
         // A socket that went away while linked is a drop, not a failure to
         // show: go offline quietly and let the backoff bring it back.
-        if (this.state.link.kind === 'linked' && !client.isConnected && !this.replacedClients.has(client)) {
+        if (this.state.link.kind === 'linked' && !client.isConnected) {
           this.dropped(error.message)
           this.scheduleReconnect(agent)
         }
       },
-      // A replaced agent's client (closed) may still deliver late: none of it reaches the phone.
+      // A replaced agent's client (closed) may still deliver late: none of it reaches the phone. Thrown, so the session
+      // does not acknowledge it and the message stays queued for the client in use.
       onInbound: (plaintext) => {
-        if (!this.replacedClients.has(client)) this.inbound(plaintext)
+        if (this.replacedClients.has(client))
+          throw new Error('[VTA] this client was replaced: the message stays queued')
+        this.inbound(plaintext)
       },
       onConsentPending: ({ taskType, payloadDigest }) =>
+        this.replacedClients.has(client) ||
         this.set({
           awaitingConsentFor: taskType,
           awaitingConsentCode: consentMatchCode(payloadDigest),
@@ -965,12 +971,14 @@ export class VtaAgentController {
           consentNotGiven: undefined,
         }),
       onConsentNotGiven: ({ taskType }) =>
+        this.replacedClients.has(client) ||
         this.set({
           awaitingConsentFor: undefined,
           awaitingConsentCode: undefined,
           consentNotGiven: { taskType, at: Date.now() },
         }),
-      onStepUp: (request, context) => this.askStepUp(request, context),
+      onStepUp: (request, context): Promise<'approve' | 'deny'> =>
+        this.replacedClients.has(client) ? Promise.resolve('deny' as const) : this.askStepUp(request, context),
       onRepliesStalled: (stalled) => {
         if (this.current?.client === client) this.set({ repliesStalled: stalled })
       },
