@@ -275,6 +275,10 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/components/RoomIdentitySheet.tsx -> screens/AgentIdentityBody',
       'modules/rooms/components/RoomIdentitySheet.tsx -> screens/AnswersOthersConfirmSheet',
       'modules/rooms/components/RoomMembersTab.tsx -> agentRoomsFlag',
+      // 283.9 (eb): the room's persona named for the person where room info and the composer draw it, not by its label.
+      'modules/rooms/components/roomAgentsNamed.ts -> personaNames',
+      'modules/rooms/components/roomAgentsNamed.ts -> rooms/hooks',
+      'modules/rooms/components/roomAgentsNamed.ts -> usePersonaNames',
       // P1's mentions and the agent mark (backlog 3, fb-P1d): logic only, no words, each gated on isAgentRoomsEnabled().
       'modules/rooms/real/agentRoomsService.ts -> rooms/mentions',
       'modules/rooms/roomLinks.ts -> agentConnectFlag',
@@ -374,6 +378,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectNumberView',
       'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectScanView',
       'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectedView',
+      // 283.9 (eb): "Acting as" names each persona by the person's name there and its community, never its label.
+      'screens/agents/ConnectAgentScreen.tsx -> usePersonaNames',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/hooks',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/screens/HcpAgentDetailsView',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/screens/HcpRevokeSheet',
@@ -388,6 +394,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/HcpNoticePoll.tsx -> hcp/hooks',
       'screens/agents/HcpWhatItSawScreen.tsx -> hcp/hooks',
       'screens/agents/HcpWhatItSawScreen.tsx -> hcp/screens/HcpWhatItSawView',
+      // 283.9 (eb): a room's persona held by another VTA, named as the picker names one.
+      'screens/agents/actingAsOtherVta.ts -> personaNames',
       // The owner's confirmation helper, in its own file since #1327: it answers with the line's type and words.
       'screens/agents/askOwner.ts -> components/OwnerCheckLine',
       // 283.9: one Connect for both kinds of agent; the code decides the path.

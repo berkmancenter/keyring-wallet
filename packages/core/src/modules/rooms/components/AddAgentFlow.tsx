@@ -31,6 +31,8 @@ import {
   useAddAgentToRoom,
   useRoomAgents,
 } from '../../connected-agents/rooms/hooks'
+
+import { useRoomAgentsNamed } from './roomAgentsNamed'
 import WhatItRemembersSheet from '../../connected-agents/screens/WhatItRemembersSheet'
 import { releaseWarn } from '../../trust-tasks/module/releaseLog'
 import AgentPickerSheet from './AgentPickerSheet'
@@ -109,7 +111,7 @@ export interface AddAgentFlowProps {
 
 /** The add flow: picker, add sheet, "What it remembers". Draws nothing until `start`. */
 const AddAgentFlow: React.FC<AddAgentFlowProps> = (props) => (
-  <AddAgentFlowFor {...props} room={useRoomAgents(props.roomId)} />
+  <AddAgentFlowFor {...props} room={useRoomAgentsNamed(props.roomId)} />
 )
 
 /**
@@ -247,7 +249,7 @@ export default AddAgentFlow
  */
 export const RoomInfoAgents: React.FC<{ roomId: string }> = ({ roomId }) => {
   const navigation = useNavigation()
-  const room = useRoomAgents(roomId)
+  const room = useRoomAgentsNamed(roomId)
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<RoomAgentInRoom>()
   const section = agentRoomSection(room)
