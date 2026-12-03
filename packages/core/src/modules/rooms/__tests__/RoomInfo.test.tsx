@@ -12,6 +12,7 @@ import { Screens, Stacks, TabStacks } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
 import { createSampleRoomsService } from '../sample/sampleRooms'
 import type { RoomsService } from '../types'
+import { drawBar } from './fixtures/roomBar'
 
 let mockService: RoomsService | undefined
 let mockParams: Record<string, string> | undefined
@@ -68,11 +69,12 @@ beforeEach(() => {
 })
 
 describe('the chat', () => {
-  test('is the chat alone: its header opens the details (control: no tabs any more)', async () => {
+  test('is the chat alone: the bar above it opens the details (control: no tabs any more)', async () => {
     const tree = await show(Room, 'RoomComposerInput')
     expect(tree.queryByTestId(id('RoomTabChat'))).toBeNull()
     expect(tree.queryByTestId(id('RoomTabFiles'))).toBeNull()
-    const header = tree.getByTestId(id('RoomDetailsOpen'))
+    expect(tree.queryByTestId(id('RoomHeader'))).toBeNull()
+    const header = drawBar().getByTestId(id('RoomDetailsOpen'))
     expect(header.props.accessibilityRole).toBe('button')
     expect(header.props.accessibilityHint).toBe('Rooms.DetailsHint')
     fireEvent.press(header)
