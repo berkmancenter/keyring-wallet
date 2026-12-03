@@ -17,6 +17,7 @@ import {
   searchItems,
   type MessagesChip,
 } from '../components/listItems/messagesListItems'
+import { rowTime } from '../components/listItems/messagesListRow'
 import { isAgentConnectEnabled } from '../modules/connected-agents/agentConnectFlag'
 import {
   AGENT_MESSAGE_ROW_KIND,
@@ -52,6 +53,7 @@ import { useConnectionRelationships } from '../modules/vrc/contacts/useContactFa
 import { useContactLinks } from '../modules/vrc/contacts/useContactLinks'
 import { useTheme } from '../contexts/theme'
 import { MessageStackParams, Screens, Stacks } from '../types/navigators'
+import { useDateWords, useUses24HourClock } from '../utils/localDay'
 import { messageWakeFetching, useReportMessagesListFocus } from '../utils/messageWake'
 import { testIdWithKey } from '../utils/testable'
 import { TOKENS, useServices } from '../container-api'
@@ -125,6 +127,8 @@ const Messages: React.FC<MessagesProps> = ({ navigation }) => {
   const relationshipOf = useConnectionRelationships()
   const activity = useConnectionActivity()
   const { unreadByConnection } = useUnreadMessages()
+  const dateWords = useDateWords()
+  const use24h = useUses24HourClock()
   // A chat being deleted (L4) leaves the list at once; it comes back on Undo, or if deleting it fails.
   const deleting = useSyncExternalStore(pendingChatDeletes.subscribe, pendingChatDeletes.get)
   // Conversations only, newest first (L3): a contact appears once a message has been exchanged with them; a chat
@@ -350,6 +354,9 @@ const Messages: React.FC<MessagesProps> = ({ navigation }) => {
             <AgentContactCard
               name={item.row.name}
               subtitle={item.row.lastText}
+              // Its time and unread count as a person's row has them, from the same sources as the badge (283.14).
+              time={item.row.lastAt ? rowTime(new Date(item.row.lastAt), dateWords, use24h) : undefined}
+              unread={item.row.connectionId ? (unreadByConnection[item.row.connectionId] ?? 0) : 0}
               onPress={() => navigation.navigate(Screens.AgentChat, { agentId: item.row.agentId, name: item.row.name })}
             />
           ) : item.kind === 'room' ? (
