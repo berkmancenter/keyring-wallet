@@ -681,7 +681,7 @@ export function connectedAgentsServices(
         })
         .catch(() => undefined)
       // The agent took its introduction: now it takes the rest, its first grant and its first settings, once each.
-      if (result?.result === 'answered') await firstSends(bound, record.id, g).catch(() => undefined)
+      if (result?.result === 'answered') await firstSends(bound, record.id).catch(() => undefined)
     }
   }
 
@@ -693,12 +693,12 @@ export function connectedAgentsServices(
    * repeat answer sends nothing more and a restart sends only what did not go. The reconcile's order, and its
    * re-issue of a grant that is due, are as they were.
    */
-  async function firstSends(bound: BoundControl, id: string, g: Guard = unguarded): Promise<void> {
-    const record = await g(connections).get(id)
+  async function firstSends(bound: BoundControl, id: string): Promise<void> {
+    const record = await connections.get(id)
     if (!record || record.state !== 'active') return
     const done = record.firstSent ?? {}
     const mark = (key: 'grantAt' | 'settingsAt') =>
-      g(connections).update(id, (r) => ({
+      connections.update(id, (r) => ({
         ...r,
         firstSent: { ...(r.firstSent ?? {}), [key]: new Date(clock()).toISOString() },
       }))
