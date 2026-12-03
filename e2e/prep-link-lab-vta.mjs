@@ -144,7 +144,7 @@ try {
 } catch (err) {
   console.error(err);
   if (driver) await screenshot(driver, "prep-failed").catch(() => undefined);
-  printFailure("prep-link-lab-vta");
+  printFailure("prep-link-lab-vta", err);
   process.exitCode = 1;
 } finally {
   if (driver) await driver.deleteSession().catch(() => undefined);
