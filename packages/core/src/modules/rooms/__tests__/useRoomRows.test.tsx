@@ -19,7 +19,15 @@ import { ROOMS_ROWS_AT_START } from '../rowsAtStart'
 import { ROOMS_OFFERS_ON_MESSAGES } from '../offersOnMessagesSwitch'
 import { OFFERS_REFRESH_FLOOR_MS, useRoomOffersCount } from '../useRoomOffersCount'
 import { chatMessageBody } from '../roomPosts'
-import type { Identity, Note, NoteList, NoteSummary, RoomsService, RoomSummary } from '../types'
+import {
+  RoomsRefused,
+  type Identity,
+  type Note,
+  type NoteList,
+  type NoteSummary,
+  type RoomsService,
+  type RoomSummary,
+} from '../types'
 import {
   canHideRoom,
   hideRoom,
@@ -276,12 +284,211 @@ describe('rooms as Messages rows', () => {
       expect(list.result.current.rows.rows[0].lastPost).toBeUndefined()
     })
 
-    test('reads a few records at most to find it', async () => {
-      const notes = { planning: Array.from({ length: 9 }, (_, i) => reaction(`r${i}`, i + 1)) }
+    test('reads a few records at most to find it (ten)', async () => {
+      const notes = { planning: Array.from({ length: 14 }, (_, i) => reaction(`r${i}`, i + 1)) }
       const s = serviceWith([room('planning')], notes, {})
       mount(s)
       await flush()
-      expect(s.readNote).toHaveBeenCalledTimes(5)
+      expect(s.readNote).toHaveBeenCalledTimes(10)
+    })
+
+    // 283.7 ("Member …ss-vtc: Message", a badge of 1, and nothing new in the room): the row quoted a record it had
+    // not read, or one with nothing to show, as an empty chat post.
+    test('a newest record whose read fails: never quoted as "Message"; the row keeps the last post read; still counted', async () => {
+      const notes: Record<string, NoteSummary[]> = { planning: [message('n1', 1)] }
+      const s = serviceWith([room('planning')], notes, { n1: chat('Hello') })
+      const { list } = mount(s)
+      await flush()
+      notes.planning.push(message('n2', 2))
+      const read = s.readNote.getMockImplementation()!
+      s.readNote.mockImplementation(async (roomId: string, key: string) => {
+        if (key === 'n2') throw new Error('VtaNoAnswer')
+        return read(roomId, key)
+      })
+      await act(async () => refreshRoomRows())
+      const row = list.result.current.rows.rows[0]
+      expect(row.lastPost?.text).toBe('Hello')
+      expect(row.lastPost?.text).not.toBe('')
+      // By design: likely a real post not opened yet.
+      expect(row.unread).toBe(1)
+      // Opening the room clears it, as it does any unread: seen moves past it.
+      act(() => markRoomSeen(s, 'planning', 2))
+      expect(list.result.current.rows.rows[0].unread).toBe(0)
+      expect(list.result.current.unread).toBe(0)
+    })
+
+    // Review of #1451: on a cold start every read failing left "No posts yet" for good (later reads ask only what came
+    // after), and a failing agent cost ten waits.
+    describe('a read that fails', () => {
+      const failingFor = (s: ReturnType<typeof serviceWith>, keys: Set<string>) => {
+        const read = s.readNote.getMockImplementation()!
+        s.readNote.mockImplementation(async (roomId: string, key: string) => {
+          if (keys.has(key)) throw new Error('VtaNoAnswer')
+          return read(roomId, key)
+        })
+      }
+
+      test('on a cold start: one read, not ten; the row is still reading, never "No posts yet"', async () => {
+        const notes = { planning: [message('n1', 1), message('n2', 2), message('n3', 3)] }
+        const s = serviceWith([room('planning')], notes, { n1: chat('One'), n2: chat('Two'), n3: chat('Three') })
+        failingFor(s, new Set(['n1', 'n2', 'n3']))
+        const { list } = mount(s)
+        await flush()
+        expect(s.readNote).toHaveBeenCalledTimes(1)
+        const row = list.result.current.rows.rows[0]
+        expect(row.reading).toBe(true)
+        expect(row.lastPost).toBeUndefined()
+      })
+
+      test('read again at the next read, though nothing new is listed; then quoted, and no longer reading', async () => {
+        const notes = { planning: [message('n1', 1), message('n2', 2), message('n3', 3)] }
+        const s = serviceWith([room('planning')], notes, { n1: chat('One'), n2: chat('Two'), n3: chat('Three') })
+        const down = new Set(['n1', 'n2', 'n3'])
+        failingFor(s, down)
+        const { list } = mount(s)
+        await flush()
+        down.clear()
+        await act(async () => refreshRoomRows())
+        // The listing asked only after version 3, so it listed nothing; the kept record was read anyway.
+        expect(s.listNotes).toHaveBeenLastCalledWith('planning', { sinceVersion: 3 })
+        const row = list.result.current.rows.rows[0]
+        expect(row.lastPost?.text).toBe('Three')
+        expect(row.reading).toBeUndefined()
+        // Read now, so nothing is kept to read again: the next read reads nothing.
+        const reads = s.readNote.mock.calls.length
+        await act(async () => refreshRoomRows())
+        expect(s.readNote.mock.calls).toHaveLength(reads)
+      })
+
+      test('the record read again shows nowhere: the older ones not tried before are read next', async () => {
+        const notes = { planning: [message('n1', 1), reaction('r2', 2)] }
+        const s = serviceWith([room('planning')], notes, { n1: chat('Hello'), r2: '👍' })
+        const down = new Set(['n1', 'r2'])
+        failingFor(s, down)
+        const { list } = mount(s)
+        await flush()
+        expect(s.readNote).toHaveBeenCalledTimes(1)
+        down.clear()
+        await act(async () => refreshRoomRows())
+        expect(list.result.current.rows.rows[0].lastPost?.text).toBe('Hello')
+      })
+
+      test('CONTROL: a record shown nowhere does not stop the reads; the failed one after it does', async () => {
+        const notes = { planning: [message('n1', 1), message('n2', 2), reaction('r3', 3)] }
+        const s = serviceWith([room('planning')], notes, { n1: chat('Hello'), n2: chat('Later'), r3: '👍' })
+        failingFor(s, new Set(['n2']))
+        const { list } = mount(s)
+        await flush()
+        // r3 read and passed over; n2 fails, so n1 waits for the next read.
+        expect(s.readNote.mock.calls.map(([, key]) => key)).toEqual(['r3', 'n2'])
+        expect(list.result.current.rows.rows[0].reading).toBe(true)
+      })
+
+      // Review of #1451: a record that can never be opened was kept to read again for ever, and the row stayed reading.
+      test('a record refused for good is passed over: the older ones are read and quoted, and it is not read again', async () => {
+        const notes = { planning: [message('n1', 1), message('n2', 2), message('n3', 3)] }
+        const s = serviceWith([room('planning')], notes, { n1: chat('One'), n2: chat('Two'), n3: chat('Three') })
+        const read = s.readNote.getMockImplementation()!
+        s.readNote.mockImplementation(async (roomId: string, key: string) => {
+          if (key === 'n3') throw new RoomsRefused('readNote', 'beyondChain', false)
+          return read(roomId, key)
+        })
+        const { list } = mount(s)
+        await flush()
+        const row = list.result.current.rows.rows[0]
+        expect(row.lastPost?.text).toBe('Two')
+        expect(row.reading).toBeUndefined()
+        const reads = s.readNote.mock.calls.length
+        await act(async () => refreshRoomRows())
+        expect(s.readNote.mock.calls).toHaveLength(reads)
+      })
+
+      test('CONTROL: a refusal that may pass (notDelivered) stops the reads, and the record is read again next time', async () => {
+        const notes = { planning: [message('n1', 1), message('n2', 2), message('n3', 3)] }
+        const s = serviceWith([room('planning')], notes, { n1: chat('One'), n2: chat('Two'), n3: chat('Three') })
+        const read = s.readNote.getMockImplementation()!
+        let refuse = true
+        s.readNote.mockImplementation(async (roomId: string, key: string) => {
+          if (key === 'n3' && refuse) throw new RoomsRefused('readNote', 'notDelivered', true)
+          return read(roomId, key)
+        })
+        const { list } = mount(s)
+        await flush()
+        expect(s.readNote.mock.calls.map(([, key]) => key)).toEqual(['n3'])
+        expect(list.result.current.rows.rows[0].reading).toBe(true)
+        refuse = false
+        await act(async () => refreshRoomRows())
+        expect(list.result.current.rows.rows[0].lastPost?.text).toBe('Three')
+      })
+
+      test('with a post quoted before, the row keeps it while the newer one is read again', async () => {
+        const notes: Record<string, NoteSummary[]> = { planning: [message('n1', 1)] }
+        const s = serviceWith([room('planning')], notes, { n1: chat('Hello'), n2: chat('Later') })
+        const { list } = mount(s)
+        await flush()
+        notes.planning.push(message('n2', 2))
+        const down = new Set(['n2'])
+        failingFor(s, down)
+        await act(async () => refreshRoomRows())
+        expect(list.result.current.rows.rows[0].lastPost?.text).toBe('Hello')
+        expect(list.result.current.rows.rows[0].reading).toBeUndefined()
+        down.clear()
+        await act(async () => refreshRoomRows())
+        expect(list.result.current.rows.rows[0].lastPost?.text).toBe('Later')
+      })
+    })
+
+    test('a post with a file and no words is quoted and counted', async () => {
+      const notes: Record<string, NoteSummary[]> = { planning: [message('n1', 1)] }
+      const bodies: Record<string, string> = { n1: chat('Hello') }
+      const s = serviceWith([room('planning')], notes, bodies)
+      const { list } = mount(s)
+      await flush()
+      const agenda = { fileId: 'file-agenda', name: toInertText('agenda.pdf'), mediaType: 'application/pdf' }
+      notes.planning.push(message('n2', 2, { files: [agenda] }))
+      bodies.n2 = ''
+      await act(async () => refreshRoomRows())
+      const row = list.result.current.rows.rows[0]
+      expect(row.unread).toBe(1)
+      expect(row.lastPost).toBeDefined()
+      expect(row.lastPost?.text).not.toBe('Hello')
+    })
+
+    test('a record that reads with nothing to show (no words, no file): not quoted, and not counted', async () => {
+      const notes: Record<string, NoteSummary[]> = { planning: [message('n1', 1)] }
+      const bodies: Record<string, string> = { n1: chat('Hello') }
+      const s = serviceWith([room('planning')], notes, bodies)
+      const { list } = mount(s)
+      await flush()
+      // A record that opens to an empty body, with no kind and no title: placed in the chat, with nothing in it.
+      notes.planning.push(message('n2', 2))
+      bodies.n2 = ''
+      await act(async () => refreshRoomRows())
+      const row = list.result.current.rows.rows[0]
+      expect(row.lastPost?.text).toBe('Hello')
+      expect(row.unread).toBe(0)
+    })
+
+    test('a newest reaction is not counted either', async () => {
+      const notes: Record<string, NoteSummary[]> = { planning: [message('n1', 1)] }
+      const s = serviceWith([room('planning')], notes, { n1: chat('Hello'), r1: '👍' })
+      const { list } = mount(s)
+      await flush()
+      notes.planning.push(reaction('r1', 2))
+      await act(async () => refreshRoomRows())
+      expect(list.result.current.rows.rows[0].unread).toBe(0)
+    })
+
+    test('CONTROL: a new post with words is quoted and counted', async () => {
+      const notes: Record<string, NoteSummary[]> = { planning: [message('n1', 1)] }
+      const s = serviceWith([room('planning')], notes, { n1: chat('Hello'), n2: chat('See you at noon') })
+      const { list } = mount(s)
+      await flush()
+      notes.planning.push(message('n2', 2))
+      await act(async () => refreshRoomRows())
+      const row = list.result.current.rows.rows[0]
+      expect(row.lastPost?.text).toBe('See you at noon')
+      expect(row.unread).toBe(1)
     })
   })
 
