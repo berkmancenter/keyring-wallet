@@ -120,6 +120,7 @@ export function viewOf(
     memories: record.memoryContexts.filter((c) => !record.pendingContexts.includes(c)).map(ref),
     ...(opts.ownerName ? { ownerName: opts.ownerName } : {}),
     ...(belongsToOtherVta(record, opts.vtaDid) ? { otherVta: true } : {}),
+    ...((record.rooms ?? []).length > 0 ? { hasRooms: true } : {}),
   }
 }
 

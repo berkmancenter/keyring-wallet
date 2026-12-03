@@ -316,7 +316,7 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigati
         <AgentExtendSheet agent={open} onClose={close} onLine={note(open.id, 'extend')} onSettled={settled(open.id)} />
       ) : null}
       {open && sheet?.kind === 'revoke' ? (
-        <AgentRevokeSheet agentId={open.id} name={open.name} onClose={close} />
+        <AgentRevokeSheet agentId={open.id} name={open.name} hasRooms={open.hasRooms} onClose={close} />
       ) : null}
     </>
   )
