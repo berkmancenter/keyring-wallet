@@ -13,6 +13,7 @@
         "ConnectedAgents.AgentsInThisRoom",
         "Rooms.AgentBadge",
         "ConnectedAgents.BelongsTo",
+        "Rooms.AgentLeaveNotPerRoom",
         "ConnectedAgents.AddAnAgent",
         "ConnectedAgents.AgentsUseEveryRoom"
       ],
@@ -20,6 +21,10 @@
         {
           "what": "\"Belongs to <owner>\" under the agent's name",
           "why": "the agent never uses its memories in a room (D55): plan §6 now draws the owner in place of the memory line (Keyring's room-copy brief, item 3); the frame is redrawn by the UI/UX lane"
+        },
+        {
+          "what": "the muted line under each agent saying it leaves this room only by being revoked, and why",
+          "why": "an agent's room access is persona-wide (one grant reaches every open room), so no per-room remove exists; the line says so where the owner looks for one (option A of the room-remove memo, 12-03)"
         }
       ],
       "frameOnly": [
@@ -191,6 +196,7 @@
         "ConnectedAgents.AgentsInThisRoom",
         "Rooms.AgentBadge",
         "ConnectedAgents.BelongsTo",
+        "Rooms.AgentLeaveNotPerRoom",
         "ConnectedAgents.AddAnAgent",
         "Rooms.OnlyCuratorsAddAgents",
         "ConnectedAgents.AgentsUseEveryRoom"
