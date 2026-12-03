@@ -11,6 +11,9 @@
  * - `hcp/entries/get` is `0.3` with no purpose where the VTA lists it, else `0.2` with the one constant
  *   {@link HCP_MANAGEMENT_PURPOSE}. The version is chosen from the VTA's discovery answer (`supportedTypes`), never
  *   written at a call site.
+ * - `revise`, `withdraw` and `import` follow the same ladder: 0.3, 0.3 and 0.2 (vta-service 0.95.0, HCP draft-3 324c4ee)
+ *   where the VTA lists them, else the 0.2, 0.2 and 0.1 of before. The 0.3 writes carry {@link HCP_MANAGEMENT_PURPOSE}
+ *   (REQUIRED there); a completion-only answer (`{ completion }`, HCP 5.6) means the operation committed.
  * - A stale `expectedVersion` on revise answers `hcp:versionConflict`: {@link HcpManagementFailure} `versionConflict`
  *   (carrying nothing); the caller re-reads with `get` and tries again.
  * - An unknown `entryId`, a revise of a deleted entry and a `ref` without a token all answer `permissionDenied`: the
@@ -42,6 +45,13 @@ export const HCP_ENTRIES_GET_02 = `${SPEC}entries/get/0.2`
 export const HCP_ENTRIES_GET_03 = `${SPEC}entries/get/0.3`
 export const HCP_ENTRIES_REVISE_02 = `${SPEC}entries/revise/0.2`
 export const HCP_ENTRIES_WITHDRAW_02 = `${SPEC}entries/withdraw/0.2`
+/**
+ * HCP draft-3 (324c4ee), served from vta-hcp 0.6.1 / vta-service 0.95.0: `purpose` is REQUIRED on the write (a missing
+ * one is `malformedRequest`), and the answer may be the completion-only result `{ completion }` (HCP 5.6). The
+ * superseded 0.2 versions are still served unchanged, so a VTA that lists only those is sent them.
+ */
+export const HCP_ENTRIES_REVISE_03 = `${SPEC}entries/revise/0.3`
+export const HCP_ENTRIES_WITHDRAW_03 = `${SPEC}entries/withdraw/0.3`
 
 /**
  * The V2 management tasks. NOT in the vendored `@openvtc/trust-tasks` (0.27.8 has no `hcp/*` at all) and not in the
@@ -66,6 +76,8 @@ export const HCP_ENTRIES_CONFIRM = `${SPEC}entries/confirm/0.1`
 export const HCP_ENTRIES_SET_CATEGORIES = `${SPEC}entries/set-categories/0.1`
 export const HCP_ENTRIES_RESTRICT_PURPOSES = `${SPEC}entries/restrict-purposes/0.1`
 export const HCP_IMPORT = `${SPEC}import/0.1`
+/** `hcp/import/0.2` (vta-service 0.95.0): 0.1 read both ways, the same request; a non-dry-run result may be the completion-only one, which is not read here (it is a shape error, not a success). */
+export const HCP_IMPORT_02 = `${SPEC}import/0.2`
 
 /**
  * The signed audit checkpoints ride in `audit/verify/0.1`'s response `ext` (no hcp task for them), under the VTA's own
@@ -110,6 +122,28 @@ export const HCP_MANAGEMENT_PURPOSE = 'https://registry.trustoverip.org/dtg/purp
  * @versionCoverage hcp/entries/get
  */
 export const HCP_ENTRIES_GET_VERSIONS: readonly string[] = [HCP_ENTRIES_GET_03, HCP_ENTRIES_GET_02]
+
+/**
+ * The `entries/revise` versions Keyring can send, newest first: the first one the VTA lists is sent. 0.3 takes the
+ * management purpose; 0.2 takes none.
+ *
+ * @versionCoverage hcp/entries/revise
+ */
+export const HCP_ENTRIES_REVISE_VERSIONS: readonly string[] = [HCP_ENTRIES_REVISE_03, HCP_ENTRIES_REVISE_02]
+
+/**
+ * The `entries/withdraw` versions Keyring can send, newest first (0.3 takes the management purpose).
+ *
+ * @versionCoverage hcp/entries/withdraw
+ */
+export const HCP_ENTRIES_WITHDRAW_VERSIONS: readonly string[] = [HCP_ENTRIES_WITHDRAW_03, HCP_ENTRIES_WITHDRAW_02]
+
+/**
+ * The `import` versions Keyring can send, newest first. The request is the same in both.
+ *
+ * @versionCoverage hcp/import
+ */
+export const HCP_IMPORT_VERSIONS: readonly string[] = [HCP_IMPORT_02, HCP_IMPORT]
 
 /** The audit reason a withdraw carries (the schema requires one). Not shown to a person. */
 export const HCP_WITHDRAW_REASON = 'Deleted by the person in Keyring'
@@ -539,6 +573,15 @@ const CHUNKED_IMPORT_TYPES = [
   HCP_TRANSFER_END,
 ]
 
+/** HCP's completion-only result (HCP 5.6): `{ completion: { outcome: 'committed', representation: 'not-included' } }`, alone. */
+const isCompletionOnly = (a: unknown): boolean =>
+  isObject(a) &&
+  Object.keys(a).length === 1 &&
+  isObject(a.completion) &&
+  a.completion.outcome === 'committed' &&
+  a.completion.representation === 'not-included'
+const COMPLETION_ONLY = Symbol('completionOnly')
+
 /** `hcp/import/0.1`'s answer payload (also what the chunked import stages as its result), or undefined. */
 function readImportResult(a: unknown): HcpImportResult | undefined {
   if (!isObject(a)) return undefined
@@ -603,6 +646,15 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
     return entry?.id === entryId ? entry : undefined
   }
 
+  /** @versionLadder hcp/entries/get */
+  const getEntry = async (entryId: string): Promise<HcpManagementResult<HcpMemoryEntry>> => {
+    const types = await supported()
+    const type = HCP_ENTRIES_GET_VERSIONS.find((v) => types?.has(v))
+    if (!type) return fail('unsupported')
+    const payload = type === HCP_ENTRIES_GET_02 ? { entryId, purpose: HCP_MANAGEMENT_PURPOSE } : { entryId }
+    return send(type, payload, readEntryAnswer)
+  }
+
   return {
     async list() {
       const unsupported = await ifListed(HCP_EXPORT)
@@ -615,37 +667,47 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
     },
 
     /** @versionLadder hcp/entries/get */
-    async get(entryId) {
-      const types = await supported()
-      const type = HCP_ENTRIES_GET_VERSIONS.find((v) => types?.has(v))
-      if (!type) return fail('unsupported')
-      const payload = type === HCP_ENTRIES_GET_02 ? { entryId, purpose: HCP_MANAGEMENT_PURPOSE } : { entryId }
-      return send(type, payload, readEntryAnswer)
-    },
+    get: getEntry,
 
+    /** @versionLadder hcp/entries/revise */
     async revise(entryId, expectedVersion, content, reason) {
       if (!hcpMemoryTextValid(content.text)) return fail('invalidInput')
-      const unsupported = await ifListed(HCP_ENTRIES_REVISE_02) // version-pinned: the VTA lists revise 0.2 only
-      if (unsupported) return unsupported
-      return send(
-        HCP_ENTRIES_REVISE_02, // version-pinned: the VTA lists revise 0.2 only
+      const types = await supported()
+      const type = HCP_ENTRIES_REVISE_VERSIONS.find((v) => types?.has(v))
+      if (!type) return fail('unsupported')
+      const outcome = await send(
+        type,
         {
           entryId,
           expectedVersion,
           content: { profile: HCP_GENERAL_CONTEXT_PROFILE, value: content.text.trim(), language: content.language },
           reason,
+          ...(type === HCP_ENTRIES_REVISE_03 ? { purpose: HCP_MANAGEMENT_PURPOSE } : {}),
         },
-        readEntryAnswer
+        (answer) => readEntryAnswer(answer) ?? (isCompletionOnly(answer) ? COMPLETION_ONLY : undefined)
       )
+      if (!outcome.ok) return outcome
+      // The completion-only answer says the revision committed, with no entry: read the entry back.
+      return outcome.value === COMPLETION_ONLY ? getEntry(entryId) : { ok: true, value: outcome.value }
     },
 
+    /** @versionLadder hcp/entries/withdraw */
     async withdraw(entryId) {
-      const unsupported = await ifListed(HCP_ENTRIES_WITHDRAW_02) // version-pinned: the VTA lists withdraw 0.2 only
-      if (unsupported) return unsupported
+      const types = await supported()
+      const type = HCP_ENTRIES_WITHDRAW_VERSIONS.find((v) => types?.has(v))
+      if (!type) return fail('unsupported')
       return send(
-        HCP_ENTRIES_WITHDRAW_02, // version-pinned: the VTA lists withdraw 0.2 only
-        { entryId, reason: HCP_WITHDRAW_REASON },
-        (answer) => (isObject(answer) && answer.status === 'deleted' ? { status: 'deleted' as const } : undefined)
+        type,
+        {
+          entryId,
+          reason: HCP_WITHDRAW_REASON,
+          ...(type === HCP_ENTRIES_WITHDRAW_03 ? { purpose: HCP_MANAGEMENT_PURPOSE } : {}),
+        },
+        // The completion-only answer says the withdrawal committed.
+        (answer) =>
+          isObject(answer) && (answer.status === 'deleted' || isCompletionOnly(answer))
+            ? { status: 'deleted' as const }
+            : undefined
       )
     },
 
@@ -811,10 +873,11 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
           })
         }
       }
-      const unsupported = await ifListed(HCP_IMPORT)
-      if (unsupported) return unsupported
+      const types = await supported()
+      const type = HCP_IMPORT_VERSIONS.find((v) => types?.has(v))
+      if (!type) return fail('unsupported')
       return send(
-        HCP_IMPORT,
+        type,
         {
           export: exported,
           ...(dryRun !== undefined ? { dryRun } : {}),

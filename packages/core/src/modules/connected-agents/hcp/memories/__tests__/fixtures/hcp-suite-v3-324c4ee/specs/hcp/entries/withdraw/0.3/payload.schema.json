@@ -1,0 +1,117 @@
+{
+  "$defs": {
+    "CompletionResult": {
+      "additionalProperties": false,
+      "description": "HCP's completion-only result (HCP 5.6): exactly these two members, nothing else. A provider answers it in place of the ordinary result of a create, revision, withdrawal or non-dry-run import that committed but whose ordinary result can no longer be released under current authority, for example because the grant was revoked or expired after the commit. It asserts only that this operation committed, not that an entry remains active, unchanged or readable, and carries no identifier, version, timestamp, provenance or content. A dry-run import, a failed or uncertain operation, hard deletion and governance operations never receive it.",
+      "properties": {
+        "outcome": {
+          "const": "committed",
+          "description": "The requested operation committed, with its required audit durable (HCP 5.6, 8.4)."
+        },
+        "representation": {
+          "const": "not-included",
+          "description": "The ordinary result is withheld: it could not be released under current authority when the reply was sent (HCP 5.6)."
+        }
+      },
+      "required": [
+        "outcome",
+        "representation"
+      ],
+      "type": "object"
+    },
+    "Instant": {
+      "description": "An RFC 3339 instant.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "PurposeCode": {
+      "description": "An HCP purpose code: an absolute URI naming the purpose for which context is requested or may be used (HCP 6.1.5.2).",
+      "format": "uri",
+      "maxLength": 2048,
+      "minLength": 1,
+      "pattern": "^[a-zA-Z][a-zA-Z0-9+.-]*:\\S+$",
+      "type": "string"
+    },
+    "Response": {
+      "$anchor": "response",
+      "additionalProperties": false,
+      "description": "The HCP Withdraw result (HCP 5.2.5, 5.6, 9.4.5): either the acknowledgement (the entry as the caller named it, its new status and the time: `status`, `respondedAt` and exactly one of `ref` and `entryId`, the one the request used) or `completion`, HCP's completion-only result, alone; not checked by the schema. Failures use trust-task-error, not this shape.",
+      "minProperties": 1,
+      "properties": {
+        "completion": {
+          "$ref": "#/$defs/CompletionResult",
+          "description": "HCP's completion-only result (HCP 5.6), carried alone in place of the ordinary result when the operation committed but its ordinary result can no longer be released under current authority. When present it is the only member of this payload."
+        },
+        "entryId": {
+          "$ref": "#/$defs/Urn",
+          "description": "HCP `entryId`: the `id` the Management Client named (HCP 9.4.5)."
+        },
+        "hardDeleted": {
+          "const": false,
+          "description": "HCP `hardDeleted`, which HCP's HTTP Binding returns (HCP 9.4.5): always `false` here, since a withdrawal is never a hard deletion (HCP 5.4.2). OPTIONAL.",
+          "type": "boolean"
+        },
+        "ref": {
+          "description": "HCP `ref`: the `ref` the Context Client named, returned as named; never the entry's `id` (HCP 9.4.5). The maxLength is a framework bound, not an HCP requirement.",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        "respondedAt": {
+          "$ref": "#/$defs/Instant",
+          "description": "HCP `timestamp`, renamed: the date-time of the response (HCP 5.2.5)."
+        },
+        "status": {
+          "const": "deleted",
+          "description": "HCP `status`: the entry's new `record.status`, always `deleted` (HCP 4.2.4, 5.2.5).",
+          "type": "string"
+        }
+      },
+      "title": "HCP \u2014 Withdraw Entry \u2014 response payload",
+      "type": "object"
+    },
+    "Urn": {
+      "description": "An HCP identifier: a UUID in `urn:uuid:` form, of any UUID version (HCP 4.2), as HCP uses for entry, grant, directive and retrieval identifiers.",
+      "pattern": "^urn:uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "type": "string"
+    }
+  },
+  "$id": "https://trusttasks.org/spec/hcp/entries/withdraw/0.3",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The request payload of the HCP 2.0-draft-3 Withdraw operation (HCP 5.2.5): an HCP Client marks an entry deleted (a soft delete), which hides it from Context Clients at once. The outer document members (id, type, issuer, recipient, issuedAt, expiresAt, proof) are owned by the framework \u2014 SPEC \u00a76.3. Every maxLength, maxItems and maxProperties in this schema is a Trust Tasks framework bound (SPEC \u00a77.3 item 19), not an HCP requirement; so is every minLength or minItems of 1 on a member HCP's own schema allows to be empty.",
+  "properties": {
+    "accessToken": {
+      "description": "The HCP access token for the grant under which the client acts (HCP 12, 13), carried unchanged. HCP's HTTP Binding sends it as a Bearer token (HCP 9.3); this member carries it in the document. The provider validates it exactly as over HTTP and treats it as opaque. The maxLength is a framework bound, not an HCP requirement. OPTIONAL: where it is absent, the request is the Management Client's: the provider authenticates the request's `issuer` VID, by the REQUIRED request proof, as a Management Client the Authorizing Principal enrolled (HCP 3.2.3), requires the entry to be named by `entryId`, and refuses any other issuer with permissionDenied; where it is present, the token rules apply unchanged. Pending HCP confirmation (question 56).",
+      "maxLength": 8192,
+      "minLength": 1,
+      "type": "string"
+    },
+    "entryId": {
+      "$ref": "#/$defs/Urn",
+      "description": "HCP `entryId`: the entry to withdraw, by its `id`, as a Management Client names it (HCP 5.2.5)."
+    },
+    "purpose": {
+      "$ref": "#/$defs/PurposeCode",
+      "description": "HCP `purpose` (HCP 5.2.5, 6.1.5.2): the purpose of this withdrawal, approved by the covering grant. Request metadata, not an entry member. A missing or malformed purpose is refused with malformedRequest; a purpose the grant does not approve, with permissionDenied (HCP 5.5). A Management Client's request names one too; it is recorded on `context.withdrawn` and, as no grant covers it, not checked against one, pending HCP confirmation (question 70)."
+    },
+    "reason": {
+      "description": "HCP `reason`: why the entry is withdrawn, recorded in the audit log (HCP 5.2.5). The maxLength is a framework bound, not an HCP requirement.",
+      "maxLength": 1024,
+      "minLength": 1,
+      "type": "string"
+    },
+    "ref": {
+      "description": "HCP `ref`: the entry to withdraw, by the grant-scoped reference a Context Client was given (HCP 5.2.5, 7.4). Exactly one of `ref` and `entryId` is present; not checked by the schema, and a request with both or neither fails with `malformedRequest`. The maxLength is a framework bound, not an HCP requirement.",
+      "maxLength": 2048,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "reason",
+    "purpose"
+  ],
+  "title": "HCP \u2014 Withdraw Entry \u2014 payload",
+  "type": "object"
+}
