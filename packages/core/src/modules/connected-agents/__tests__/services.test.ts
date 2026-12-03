@@ -918,6 +918,83 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
     ])
   })
 
+  // GTZW-ARKP: the grant the act stores goes to the agent through the control bound now.
+  it('Keep it connected, through the services: the stored grant is sent once by the bound control', async () => {
+    const record = agentRecord()
+    let updated = false
+    const { session } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: () => ({
+        complete: true,
+        matches: [
+          {
+            deviceId: record.deviceId,
+            entry: updated ? { subject: record.agentDid } : { subject: record.agentDid, expiresAt: record.expiresAt },
+          },
+        ],
+      }),
+      task: (type, payload) => {
+        if (type === ACL_UPDATE_03) updated = true
+        // The VTA signs the grant: the document back with a proof.
+        const p = payload as { document?: Record<string, unknown>; keyId?: string }
+        if (p?.document) {
+          const proof = { type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022', verificationMethod: p.keyId }
+          return { keyId: p.keyId, signerDid: p.document.issuer, document: { ...p.document, proof }, proof }
+        }
+        return {}
+      },
+    })
+    const a = agent()
+    await new AgentConnectionStore(a).put(record)
+    const personas = async () => [{ did: record.ownerPersonaDid, name: 'Ada', vtaKeyIds: { signing: 'm/1' } }]
+    const services = connectedAgentsServices(a, VTA, session, personas as never, () => FIXTURE_NOW)
+    const sent: unknown[] = []
+    const sendVdcGrant = jest.fn(async (id: string) => {
+      sent.push((await new AgentConnectionStore(a).get(id))?.vdcGrant)
+      return { result: 'sent' }
+    })
+    services.bindControl!({ sendVdcGrant, intentFor: jest.fn(async () => undefined) } as never)
+    expect(await services.actions.keepConnected(record.id)).toEqual({ ok: true })
+    expect(sendVdcGrant.mock.calls).toEqual([[record.id]])
+    expect(sent).toEqual([(await new AgentConnectionStore(a).get(record.id))?.vdcGrant])
+  })
+
+  it('Extend, through the services: the stored grant is sent once by the bound control', async () => {
+    const record = agentRecord()
+    let expiresAt: string | undefined = record.expiresAt
+    const { session } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: () => ({
+        complete: true,
+        matches: [{ deviceId: record.deviceId, entry: { subject: record.agentDid, expiresAt } }],
+      }),
+      // Extend's write: the entry ends at the time asked.
+      narrowOrWidenCapabilities: (change) => {
+        expiresAt = (change as { expiresAt?: string }).expiresAt
+        return {}
+      },
+      task: (_type, payload) => {
+        const p = payload as { document?: Record<string, unknown>; keyId?: string }
+        if (p?.document) {
+          const proof = { type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022', verificationMethod: p.keyId }
+          return { keyId: p.keyId, signerDid: p.document.issuer, document: { ...p.document, proof }, proof }
+        }
+        return {}
+      },
+    })
+    const a = agent()
+    await new AgentConnectionStore(a).put(record)
+    const personas = async () => [{ did: record.ownerPersonaDid, name: 'Ada', vtaKeyIds: { signing: 'm/1' } }]
+    const services = connectedAgentsServices(a, VTA, session, personas as never, () => FIXTURE_NOW)
+    const sent: unknown[] = []
+    const sendVdcGrant = jest.fn(async (id: string) => {
+      sent.push((await new AgentConnectionStore(a).get(id))?.vdcGrant)
+      return { result: 'sent' }
+    })
+    services.bindControl!({ sendVdcGrant, intentFor: jest.fn(async () => undefined) } as never)
+    expect(await services.actions.extend(record.id)).toEqual({ ok: true })
+    expect(sendVdcGrant.mock.calls).toEqual([[record.id]])
+    expect(sent).toEqual([(await new AgentConnectionStore(a).get(record.id))?.vdcGrant])
+  })
+
   it('Keep it connected has one path: actions.keepConnected; the services carry no keepConnected of their own', () => {
     // control: putting `keepConnected` back on the object connectedAgentsServices returns makes this fail.
     const services = connectedAgentsServices(agent(), VTA, fakeSession().session, async () => [])

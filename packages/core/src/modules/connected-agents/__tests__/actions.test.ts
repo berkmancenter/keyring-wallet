@@ -1,6 +1,8 @@
 import type { Agent } from '@credo-ts/core'
 
 import { memoryGenericRecords } from '../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
+import { taskDigestMultibase } from '@bifold/trust-tasks'
+
 import { AgentActions, allowedBesideMemories, heldContexts } from '../actions'
 import type { AccessEntry, AgentAccessPort } from '../carriage'
 import { MEMORY_DELETE_TASK, MEMORY_LIST_TASK } from '../memories'
@@ -678,6 +680,72 @@ describe('Extend (§7.7)', () => {
     const record = await t.connections.get(agentRecord().id)
     expect(record?.expiresAt).toBe(new Date(FIXTURE_NOW + TEMPORARY_GRANT_MS).toISOString())
     expect(record?.vdcGrant).toEqual({ old: true })
+  })
+})
+
+// GTZW-ARKP: Extend stored its new grant and nothing sent it, so the agent kept the one ending at the old time.
+describe('Extend sends the new grant', () => {
+  const OLD = { old: true }
+  // The send, as the control would make it: the record's stored grant at that moment, by its digest.
+  const sender = (t: ReturnType<typeof setup>, answer?: () => Promise<unknown>) => {
+    const digests: string[] = []
+    const send = jest.fn(async (id: string) => {
+      const grant = (await t.connections.get(id))?.vdcGrant
+      if (grant) digests.push(taskDigestMultibase(grant))
+      return answer ? answer() : { result: 'sent' }
+    })
+    return { send, digests, actions: new AgentActions({ ...t.ports, sendVdcGrant: send }) }
+  }
+
+  it("once, after the new grant is stored: the send carries the new grant's digest", async () => {
+    const t = setup(agentRecord({ vdcGrant: OLD }))
+    await t.ready()
+    const s = sender(t)
+    expect(await s.actions.extend(agentRecord().id)).toEqual({ ok: true })
+    const stored = (await t.connections.get(agentRecord().id))?.vdcGrant as Record<string, unknown>
+    expect(s.send.mock.calls).toEqual([[agentRecord().id]])
+    expect(s.digests).toEqual([taskDigestMultibase(stored)])
+    expect(s.digests[0]).not.toBe(taskDigestMultibase(OLD))
+  })
+
+  it.each([
+    ['throws', async () => Promise.reject(new Error('the carrier closed'))],
+    ['is not taken', async () => ({ result: 'unreachable', reason: 'transport' })],
+  ])('a send that %s: Extend is still ok, nothing is thrown, and the new grant stays stored', async (_what, answer) => {
+    const t = setup(agentRecord({ vdcGrant: OLD }))
+    await t.ready()
+    const s = sender(t, answer)
+    await expect(s.actions.extend(agentRecord().id)).resolves.toEqual({ ok: true })
+    expect(s.send).toHaveBeenCalledTimes(1)
+    const stored = (await t.connections.get(agentRecord().id))?.vdcGrant
+    expect(stored).not.toEqual(OLD)
+    expect(stored).toEqual(expect.objectContaining({ validUntil: expect.any(String) }))
+  })
+
+  it('CONTROL: an Extend that changes nothing sends nothing (not offered, not applied, or no new grant)', async () => {
+    const persistent = setup(agentRecord({ grantType: 'persistent', expiresAt: undefined }))
+    await persistent.ready()
+    const p = sender(persistent)
+    expect(await p.actions.extend(agentRecord().id)).toEqual({ ok: false, code: 'notOffered' })
+    const ignored = setup()
+    await ignored.ready()
+    ignored.vta.mode = 'ignore'
+    const i = sender(ignored)
+    expect(await i.actions.extend(agentRecord().id)).toEqual({ ok: false, code: 'notApplied' })
+    const unsigned = setup(agentRecord({ vdcGrant: OLD }))
+    await unsigned.ready()
+    unsigned.ports.vdcSign.task = async () => {
+      throw new Error('unreachable')
+    }
+    const u = sender(unsigned)
+    expect(await u.actions.extend(agentRecord().id)).toEqual({ ok: false, code: 'vdc' })
+    expect([...p.send.mock.calls, ...i.send.mock.calls, ...u.send.mock.calls]).toEqual([])
+  })
+
+  it('with no send port, Extend is as before', async () => {
+    const t = setup()
+    await t.ready()
+    expect(await t.actions.extend(agentRecord().id)).toEqual({ ok: true })
   })
 })
 
