@@ -76,6 +76,8 @@ export interface RoomAgentInRoom {
   memoryNames: string[]
   /** The name of the persona the agent belongs to (its `ownerPersonaDid`), or '' when the personas can't be read. */
   owner: string
+  /** That persona by its DID, so a view can name it for the person (283.9; Brendan's OK, Notes 00:54Z). */
+  ownerPersonaDid?: string
   /** fb's addition: this room's offer was refused by the agent's chat, and is not sent again. */
   offerRefused?: true
 }
@@ -103,7 +105,12 @@ export interface RoomAgents {
    * another persona, with nothing saying why). Present only when there are some: `personaNames` holds each persona's
    * name once ('' for one with no name), `agents` how many agents.
    */
-  elsewhere?: { personaNames: string[]; agents: number }
+  elsewhere?: {
+    personaNames: string[]
+    /** Each of those personas by its DID, in the same order, so a view can name it for the person (283.9). */
+    personaDids?: string[]
+    agents: number
+  }
   /** Whether the owner can post in this room: still a member, with `write`. */
   canPost?: boolean
 }
@@ -192,6 +199,7 @@ export async function roomAgentsFor(
         name: r.name,
         memoryNames: memoryNamesOf(r),
         owner: personas.find((p) => p.did === r.ownerPersonaDid)?.name ?? '',
+        ownerPersonaDid: r.ownerPersonaDid,
         ...(roomRow(r, room.roomId)?.offerRefused ? { offerRefused: true as const } : {}),
       })
     )
@@ -236,6 +244,7 @@ export async function roomAgentsFor(
       ? {
           elsewhere: {
             personaNames: otherPersonas.map((did) => personas.find((p) => p.did === did)?.name ?? ''),
+            personaDids: otherPersonas,
             agents: others.length,
           },
         }
@@ -365,6 +374,8 @@ export interface AgentRow {
   name: string
   handle: string
   owner: string
+  /** For one of the owner's own agents: its persona by DID, so a view can name it for the person (283.9). */
+  ownerPersonaDid?: string
   agentId?: string
 }
 export type AgentIdentity =
@@ -460,6 +471,7 @@ export function useMemberListAgents(roomId: string): { own: AgentRow[]; others: 
           name: r.name,
           handle: r.handle,
           owner: ownerName(r.ownerPersonaDid),
+          ownerPersonaDid: r.ownerPersonaDid,
           agentId: r.id,
         }))
       const others = await otherAgentsIn(

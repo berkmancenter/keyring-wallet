@@ -23,8 +23,8 @@ import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
 import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
-import { useMemberListAgents } from '../../connected-agents/rooms/hooks'
 import { useDirectoryNames, useDirectoryService } from '../../directory/useDirectory'
+import { useMemberListAgentsNamed } from '../components/roomAgentsNamed'
 import { PetnamesProvider } from '../components/memberWords'
 import { RoomFileSheet } from '../components/RoomFileSheet'
 import { RoomFilesTab } from '../components/RoomFilesTab'
@@ -76,7 +76,7 @@ const RoomPart: React.FC = () => {
   const petnames = usePetnames(room?.communityDid)
   const directoryNames = useDirectoryNames(useDirectoryService(), room?.communityDid, NO_DIDS)
   // The members' Agents section (step 7.14): empty with agent connect's rooms tier off, and the tab draws it only on.
-  const agents = useMemberListAgents(roomId)
+  const agents = useMemberListAgentsNamed(roomId)
   // An agent opened from that section: the sheet is told it is an agent's, with the name it goes by.
   const sheetAgent = sheetFor && [...agents.own, ...agents.others].find((a) => a.did === sheetFor.did)
 

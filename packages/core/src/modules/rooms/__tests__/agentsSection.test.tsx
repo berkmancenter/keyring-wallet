@@ -119,6 +119,17 @@ describe('AgentsSection', () => {
     expect(tree.getAllByTestId(id('AgentAvatar'), { includeHiddenElements: true })).toHaveLength(2)
   })
 
+  // Review of #1463: a persona the phone cannot name is '' (never its label), so the row drew "Belongs to " with nothing.
+  it('an owner with no name: no "Belongs to" line, nor in what is read aloud; CONTROL: a named owner keeps both', () => {
+    const tree = show(<AgentsSection own={[row({ owner: '' }), OTHER_ROW]} others={[]} onOpen={none} />)
+    const [unnamed, named] = tree.getAllByTestId(id('AgentsSectionRow'))
+    expect(unnamed).not.toHaveTextContent(/ConnectedAgents\.BelongsTo/)
+    expect(unnamed.props.accessibilityLabel).not.toMatch(/BelongsTo/)
+    expect(unnamed.props.accessibilityLabel).toMatch(/@notes-helper-7f3k$/)
+    expect(named).toHaveTextContent(/ConnectedAgents\.BelongsTo/)
+    expect(named.props.accessibilityLabel).toMatch(/ConnectedAgents\.BelongsTo/)
+  })
+
   it('puts own agents first, then the others, each sorted by name', () => {
     const own = [row({ did: 'o2', name: 'Zed helper' }), row({ did: 'o1', name: 'Alpha helper' })]
     const others = [row({ did: 'x2', name: 'Yarrow' }), row({ did: 'x1', name: 'Aardvark' })]
