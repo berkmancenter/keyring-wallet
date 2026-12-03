@@ -30,6 +30,11 @@ export const AGENT_MESSAGE_ROW_KIND = 'agent' as const
 export interface AgentMessageRow {
   agentId: string
   name: string
+  /**
+   * The chat's connection (`chatConnectionOf`), whose keyring/chat events the Messages badge counts: Messages reads the
+   * row's unread count by it from `useUnreadMessages`, so the row and the badge count the same thing (283.14).
+   */
+  connectionId?: string
   lastText?: string
   /** ISO instant of the last message. */
   lastAt?: string
@@ -52,17 +57,19 @@ export function agentMessageRows(
   const p1 = isAgentRoomsEnabled()
   return agentContacts(records, now).map(({ agentId, name }) => {
     const record = byId.get(agentId) as AgentConnection
-    const chat = events?.get(chatConnectionOf(record))
+    const connectionId = chatConnectionOf(record)
+    const chat = events?.get(connectionId)
     // Keyring's own lines are P1's (7.23): with its switch off, none is a row's preview, even one written while it was
     // on; the row shows the last message before it, as the chat itself does (agentChatView).
     const messages = chat
       ? foldChatEvents([...chat], { order: agentArrivalOrder }).messages.filter((m) => p1 || !isKeyringLine(m))
       : []
     const last = messages[messages.length - 1]
-    if (!last) return { agentId, name }
+    if (!last) return { agentId, name, connectionId }
     return {
       agentId,
       name,
+      connectionId,
       ...(last.content?.text !== undefined ? { lastText: last.content.text } : {}),
       lastAt: last.sentTime.toISOString(),
       ...(isKeyringLine(last) ? { lastByKeyring: true as const } : {}),
