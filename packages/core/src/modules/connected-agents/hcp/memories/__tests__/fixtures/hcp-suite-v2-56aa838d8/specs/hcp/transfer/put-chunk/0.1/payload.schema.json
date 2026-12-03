@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://trusttasks.org/spec/hcp/transfer/put-chunk/0.1",
+  "title": "HCP — Put Transfer Chunk — payload",
+  "description": "Uploads one chunk of a chunked HCP import, opened with hcp/import/initiate, by index. Idempotent: the same chunk sent again is answered as before. The outer document members (id, type, issuer, recipient, issuedAt, expiresAt, proof) are owned by the framework — SPEC §6.3. Every bound in this schema is a Trust Tasks framework bound (SPEC §7.3 item 19), not an HCP requirement; the chunk bounds are those of the chunked transfer algorithm the backup family defines (specs/backup/initiate-export/0.1, Chunked transfer), reused unchanged.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["bundleId", "index", "digestMultibase", "data"],
+  "properties": {
+    "bundleId": {
+      "$ref": "../../../../vta/_shared/0.1/backup-transfer.schema.json#/$defs/BundleId",
+      "description": "The import transfer, as answered by hcp/import/initiate."
+    },
+    "index": {
+      "$ref": "../../../../vta/_shared/0.1/backup-transfer.schema.json#/$defs/ChunkIndex",
+      "description": "Which chunk. Zero-based, below the manifest's chunkCount."
+    },
+    "digestMultibase": {
+      "$ref": "../../../../_framework/0.4/framework.schema.json#/$defs/DigestMultibase",
+      "description": "Digest of this chunk's raw bytes. The provider checks `data` against the pre-committed manifest's digest for this index; this member restates it."
+    },
+    "data": {
+      "$ref": "../../../../vta/_shared/0.1/backup-transfer.schema.json#/$defs/ChunkData",
+      "description": "The chunk's bytes, base64url-encoded without padding: part of an HCP export document, in the clear."
+    },
+    "ext": {
+      "$ref": "../../../../_framework/0.4/framework.schema.json#/$defs/Ext",
+      "description": "Ecosystem-defined extension members per SPEC.md §4.5.1. A producer MUST NOT put an access token, a chunk's bytes or any context in `ext`."
+    }
+  },
+  "$defs": {
+    "Response": {
+      "$anchor": "response",
+      "title": "HCP — Put Transfer Chunk — response payload",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bundleId", "index", "stored", "remainingCount", "expiresAt"],
+      "description": "The chunk was checked and stored, or had been already. Failures use trust-task-error, not this shape.",
+      "properties": {
+        "bundleId": {
+          "$ref": "../../../../vta/_shared/0.1/backup-transfer.schema.json#/$defs/BundleId",
+          "description": "Echoed."
+        },
+        "index": {
+          "$ref": "../../../../vta/_shared/0.1/backup-transfer.schema.json#/$defs/ChunkIndex",
+          "description": "Echoed."
+        },
+        "stored": {
+          "type": "boolean",
+          "description": "True where this request stored the chunk; false where the same chunk was already stored, which is not an error."
+        },
+        "remainingCount": {
+          "$ref": "../../../../vta/_shared/0.1/backup-transfer.schema.json#/$defs/ChunkIndex",
+          "description": "How many chunks the transfer still lacks. Zero means hcp/import/finalize may be sent."
+        },
+        "expiresAt": {
+          "$ref": "../../../../vta/_shared/0.1/backup-transfer.schema.json#/$defs/ExpiresAt",
+          "description": "The transfer's current expiry."
+        },
+        "ext": {
+          "$ref": "../../../../_framework/0.4/framework.schema.json#/$defs/Ext",
+          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1. A producer MUST NOT put an access token, a chunk's bytes or any context in `ext`."
+        }
+      }
+    }
+  }
+}

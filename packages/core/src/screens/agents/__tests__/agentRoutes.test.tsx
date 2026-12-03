@@ -17,7 +17,7 @@ import { act, fireEvent, render, waitFor, within } from '@testing-library/react-
 import React from 'react'
 import { KeyboardEvents } from 'react-native-keyboard-controller'
 import type * as reactI18next from 'react-i18next'
-import { ActivityIndicator, Alert, Platform, StyleSheet } from 'react-native'
+import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { requestBiometricConfirmationUI } from '../../../contexts/biometric-confirmation'
@@ -245,6 +245,15 @@ const navigation = () => ({
   addListener: jest.fn(() => () => undefined),
 })
 type Nav = ReturnType<typeof navigation>
+// The list's ScrollView that offers pull to refresh (one per list given a pull).
+const pullable = (view: { UNSAFE_getAllByType: (type: typeof ScrollView) => { props: Record<string, any> }[] }) =>
+  view.UNSAFE_getAllByType(ScrollView).filter((s) => s.props.refreshControl)
+// A pull held until released: the redraw of the phone's records, while the VTA's check is still out.
+const heldPull = () => {
+  let release: () => void = () => undefined
+  const pull = jest.fn(() => new Promise<void>((resolve) => (release = resolve)))
+  return { pull, release: () => release() }
+}
 
 // #1468's review: "Join a community", then Back, and the screen (still mounted) said "Join a community first". The
 // identities, as a list the person can gain one on while away: read again only when `refresh` is called.
@@ -331,6 +340,34 @@ beforeEach(() => {
 })
 
 describe('AiAgentsScreen', () => {
+  // Alberto, 283.13: pull to refresh on Your agents. The spinner stops once the phone's records are drawn again
+  // (`pull`), not when the VTA's check ends.
+  it("a pull on Your agents calls the hook's pull, and the spinner stops when it resolves", async () => {
+    const held = heldPull()
+    const refresh = jest.fn(async () => undefined)
+    mockHooks.useAgentConnections = jest.fn(() => ({
+      agents: [agentView()],
+      loading: false,
+      read: true,
+      refresh,
+      pull: held.pull,
+    }))
+    const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+    const [scroll] = pullable(view)
+    expect(scroll.props.refreshControl.props.refreshing).toBe(false)
+    act(() => scroll.props.refreshControl.props.onRefresh())
+    expect(held.pull).toHaveBeenCalledTimes(1)
+    expect(refresh).not.toHaveBeenCalled()
+    expect(pullable(view)[0].props.refreshControl.props.refreshing).toBe(true)
+    await act(async () => held.release())
+    await waitFor(() => expect(pullable(view)[0].props.refreshControl.props.refreshing).toBe(false))
+  })
+
+  it('CONTROL: a list given no pull offers none', () => {
+    const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+    expect(pullable(view)).toEqual([])
+  })
+
   it('draws the list from useAgentConnections, and Open and Connect go where they say', () => {
     const nav = navigation()
     const view = show(<AiAgentsScreen {...screenProps(nav)} />)
@@ -752,6 +789,30 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       const baseList = (agents: object[]) => {
         mockHooks.useAgentConnections = jest.fn(() => ({ agents, loading: false, read: true, refresh: jest.fn() }))
       }
+
+      it("a pull on Temporary access calls the HCP hook's pull, and the spinner stops when it resolves", async () => {
+        on()
+        baseList([])
+        const held = heldPull()
+        const refresh = jest.fn(async () => undefined)
+        mockHooks.useHcpConnections = jest.fn(() => ({
+          connections: [HCP_CONNECTION],
+          loading: false,
+          refresh,
+          pull: held.pull,
+        }))
+        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+        await act(async () => undefined)
+        // The base list here was given no pull: the one offered is the HCP list's.
+        const [scroll] = pullable(view)
+        refresh.mockClear()
+        act(() => scroll.props.refreshControl.props.onRefresh())
+        expect(held.pull).toHaveBeenCalledTimes(1)
+        expect(refresh).not.toHaveBeenCalled()
+        expect(pullable(view)[0].props.refreshControl.props.refreshing).toBe(true)
+        await act(async () => held.release())
+        await waitFor(() => expect(pullable(view)[0].props.refreshControl.props.refreshing).toBe(false))
+      })
 
       it('both lists are read, the switch has both sides, and a stored base agent is listed', () => {
         on()
