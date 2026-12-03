@@ -9,14 +9,13 @@ import AgentChatScreen from '../screens/agents/AgentChatScreen'
 import Messages from '../screens/Messages'
 import NewMessage from '../screens/NewMessage'
 import WhatAreConnections from '../modules/vrc/screens/WhatAreConnections'
-import Room from '../modules/rooms/screens/Room'
-import RoomInfo from '../modules/rooms/screens/RoomInfo'
 import RoomOffer from '../modules/rooms/screens/RoomOffer'
-import RoomPart, { roomPartTitle } from '../modules/rooms/screens/RoomPart'
+import { roomPartTitle } from '../modules/rooms/screens/RoomPart'
 import { MessageStackParams, Screens } from '../types/navigators'
 
 import { useDefaultStackOptions } from './defaultStackOptions'
 import { inConnectedAgentsRoot } from './inConnectedAgentsRoot'
+import { RoomInfoWithAgents, RoomPartWithAgents, RoomWithAgents } from './roomsWithAgents'
 import { withAgentChats } from './withAgentChats'
 import { TOKENS, useServices } from '../container-api'
 
@@ -68,20 +67,21 @@ const MessageStack: React.FC<MessageStackProps> = ({ route, navigation }) => {
           ...ScreenOptionsDictionary[Screens.WhatAreConnections],
         }}
       />
-      {/* A room opens here from its row in Messages, so Back comes back to Messages (rooms in Messages, R2). */}
+      {/* A room opens here from its row in Messages, so Back comes back to Messages (rooms in Messages, R2). Each room
+          screen inside the agent-connect root, as in roomScreens (283.12, `roomsWithAgents`). */}
       <Stack.Screen
         name={Screens.Room}
-        component={Room}
+        component={RoomWithAgents}
         options={{ title: t('Rooms.Room'), ...ScreenOptionsDictionary[Screens.Room] }}
       />
       <Stack.Screen
         name={Screens.RoomInfo}
-        component={RoomInfo}
+        component={RoomInfoWithAgents}
         options={{ title: t('Rooms.Details'), ...ScreenOptionsDictionary[Screens.RoomInfo] }}
       />
       <Stack.Screen
         name={Screens.RoomPart}
-        component={RoomPart}
+        component={RoomPartWithAgents}
         options={({ route }) => ({
           title: roomPartTitle(t, route.params?.part),
           ...ScreenOptionsDictionary[Screens.RoomPart],
