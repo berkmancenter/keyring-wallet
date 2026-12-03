@@ -3712,6 +3712,10 @@ export class VtaAgentController {
         )
     }
     await this.ensureOnline(given)
+    // Asked again once online: a session that came up meanwhile (a new client, or the client's socket replaced) proves
+    // its socket too. After a return such a socket read open and answered nothing, and nothing had asked it to (report
+    // G6FD-X4NA). The same session, its check still running, is left to finish it.
+    if (this.state.link.kind === 'linked') this.current?.client.checkAlive()
   }
 
   /** The app went to the background: a drop found from now until just after the return is a quiet one. */

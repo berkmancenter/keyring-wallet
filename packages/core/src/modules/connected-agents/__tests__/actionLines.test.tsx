@@ -45,6 +45,8 @@ const EVERY_KEY: Record<AgentActionLineKey, true> = {
   KeepNotSaved: true,
   KeepNotRecorded: true,
   KeepNoCredential: true,
+  KeepConnectedStillAsking: true,
+  ExtendStillAsking: true,
 }
 const KEYS = Object.keys(EVERY_KEY) as AgentActionLineKey[]
 
@@ -72,7 +74,14 @@ describe("the action lines' words", () => {
 
   it('tells a partly done action as a warning, and every other line as an error', () => {
     expect(KEYS.filter((k) => agentActionLineTone(k) === 'warn').sort()).toEqual(
-      ['ExtendNoCredential', 'KeepNoCredential', 'KeepNotRecorded'].sort()
+      [
+        'ExtendNoCredential',
+        'KeepNoCredential',
+        'KeepNotRecorded',
+        // Not done yet, and nothing to do: the act runs on past its sheet's wait.
+        'KeepConnectedStillAsking',
+        'ExtendStillAsking',
+      ].sort()
     )
   })
 

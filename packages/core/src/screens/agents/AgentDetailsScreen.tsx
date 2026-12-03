@@ -40,6 +40,7 @@ import ChangeMemoriesView from '../../modules/connected-agents/screens/ChangeMem
 import ExtendSheet from '../../modules/connected-agents/screens/ExtendSheet'
 import KeepConnectedSheet from '../../modules/connected-agents/screens/KeepConnectedSheet'
 import { agentActionLine, lineOfAction } from '../../modules/connected-agents/actionLine'
+import { oneRun, withinSheetWait } from '../../modules/connected-agents/actWait'
 import type { ActionResult } from '../../modules/connected-agents/actions'
 import type { AgentActionLine, AgentActionName } from '../../modules/connected-agents/components/AgentActionNotice'
 import {
@@ -141,7 +142,12 @@ export const AgentKeepConnectedSheet: React.FC<{
   onClose: () => void
   /** The act's line when it did not fully happen, for the screen that opened the sheet to draw after it closes. */
   onLine?: (line: AgentActionLine) => void
-}> = ({ agentId, name, onClose, onLine }) => {
+  /**
+   * An act that outlasted the sheet's wait (`actWait.ts`) has ended: its line, or none when it went through. The sheet
+   * closed with the still-working line (`onLine`); the screen draws this in its place and reads the agent again.
+   */
+  onSettled?: (line: AgentActionLine | undefined) => void
+}> = ({ agentId, name, onClose, onLine, onSettled }) => {
   const { t } = useTranslation()
   const actions = useAgentActions()
   const [line, setLine] = useState<AgentActionLine>()
@@ -149,7 +155,19 @@ export const AgentKeepConnectedSheet: React.FC<{
   const onConfirmed = useCallback(async () => {
     let drawn: AgentActionLine | undefined
     try {
-      drawn = await lineOfAction('keepConnected', actions.keepConnected(agentId), name)
+      // One run per agent (a second tap joins it), waited for at most ACT_SHEET_WAIT_MS (Alberto, 283.14).
+      const run = oneRun(`keepConnected|${agentId}`, () =>
+        lineOfAction('keepConnected', actions.keepConnected(agentId), name)
+      )
+      const raced = await withinSheetWait(run)
+      if (!raced.done) {
+        // Still going: the sheet closes with that said, and the act runs on; the screen is told when it ends.
+        onLine?.({ key: 'KeepConnectedStillAsking', name })
+        onClose()
+        void raced.later.then((line) => onSettled?.(line))
+        return
+      }
+      drawn = raced.value
     } catch {
       // lineOfAction answers a throw itself; this is for anything after it, so the sheet never goes blank.
       drawn = agentActionLine('keepConnected', 'unreachable', name) ?? undefined
@@ -160,7 +178,7 @@ export const AgentKeepConnectedSheet: React.FC<{
     }
     setLine(drawn)
     onLine?.(drawn)
-  }, [actions, agentId, name, onClose, onLine])
+  }, [actions, agentId, name, onClose, onLine, onSettled])
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={keepStyles.scrim}>
@@ -213,7 +231,9 @@ export const AgentExtendSheet: React.FC<{
   onClose: () => void
   /** Extend's line when it did not fully happen (`agentActionLine`), for the screen that opened the sheet to draw. */
   onLine?: (line: AgentActionLine) => void
-}> = ({ agent, onClose, onLine }) => {
+  /** As {@link AgentKeepConnectedSheet}'s: an Extend that outlasted the sheet's wait has ended, with its line or none. */
+  onSettled?: (line: AgentActionLine | undefined) => void
+}> = ({ agent, onClose, onLine, onSettled }) => {
   const { t } = useTranslation()
   const actions = useAgentActions()
   const until = formatAgentTime(Date.now() + TEMPORARY_GRANT_MS)
@@ -223,12 +243,20 @@ export const AgentExtendSheet: React.FC<{
   )
   const onConfirmed = useCallback(async () => {
     try {
-      const line = await lineOfAction('extend', actions.extend(agent.id), agent.name)
-      if (line) onLine?.(line)
+      // One run per agent (a second tap joins it), waited for at most ACT_SHEET_WAIT_MS (Alberto, 283.14).
+      const run = oneRun(`extend|${agent.id}`, () => lineOfAction('extend', actions.extend(agent.id), agent.name))
+      const raced = await withinSheetWait(run)
+      if (raced.done) {
+        if (raced.value) onLine?.(raced.value)
+      } else {
+        // Still going: the sheet closes with that said, and Extend runs on; the screen is told when it ends.
+        onLine?.({ key: 'ExtendStillAsking', name: agent.name })
+        void raced.later.then((line) => onSettled?.(line))
+      }
     } finally {
       onClose()
     }
-  }, [actions, agent.id, agent.name, onClose, onLine])
+  }, [actions, agent.id, agent.name, onClose, onLine, onSettled])
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={keepStyles.scrim}>
@@ -397,6 +425,18 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
     (action: AgentActionName) => (line: AgentActionLine) => setLines((held) => ({ ...held, [action]: line })),
     []
   )
+  // An act that outlasted its sheet's wait has ended (actWait.ts): its line replaces the still-working one, or, when it
+  // went through, the line goes and the control comes back. Either way the agent is read again.
+  const settled = useCallback(
+    (action: AgentActionName) => (line: AgentActionLine | undefined) => {
+      setLines((held) => {
+        const { [action]: _spent, ...rest } = held
+        return line ? { ...rest, [action]: line } : rest
+      })
+      void refresh()
+    },
+    [refresh]
+  )
 
   const counts = useMemo(() => {
     // Undefined while they are counted: the hook answers nothing until it has counted every memory.
@@ -516,12 +556,20 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
         details()
       )}
       {sheet === 'memories' ? <ChangeMemoriesSheet agent={agent} onChanged={refresh} onClose={close} /> : null}
-      {sheet === 'extend' ? <AgentExtendSheet agent={agent} onClose={close} onLine={note('extend')} /> : null}
+      {sheet === 'extend' ? (
+        <AgentExtendSheet agent={agent} onClose={close} onLine={note('extend')} onSettled={settled('extend')} />
+      ) : null}
       {sheet === 'revoke' ? (
         <AgentRevokeSheet agentId={agentId} name={agent.name} onClose={close} onRevoked={markRevoked} />
       ) : null}
       {sheet === 'keepConnected' ? (
-        <AgentKeepConnectedSheet agentId={agentId} name={agent.name} onClose={close} onLine={note('keepConnected')} />
+        <AgentKeepConnectedSheet
+          agentId={agentId}
+          name={agent.name}
+          onClose={close}
+          onLine={note('keepConnected')}
+          onSettled={settled('keepConnected')}
+        />
       ) : null}
     </>
   )

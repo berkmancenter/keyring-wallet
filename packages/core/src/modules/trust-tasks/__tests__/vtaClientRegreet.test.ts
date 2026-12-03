@@ -50,7 +50,7 @@ function tspClient(options: { onRepliesStalled?: (stalled: boolean) => void } = 
     mediator: unknown
     deliver: (m: unknown) => void
   }
-  internals.session = { sendTspFrame, isOpen: true }
+  internals.session = { sendTspFrame, isOpen: true, checkAlive: jest.fn() }
   internals.identity = { did: 'did:peer:2.phone' }
   internals.tsp = { identity: {}, resolver: {} }
   internals.mediator = { did: 'did:web:mediator' }

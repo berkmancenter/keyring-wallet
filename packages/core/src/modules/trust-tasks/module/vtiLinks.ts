@@ -21,6 +21,7 @@ import {
   parseTicketUri,
 } from '@bifold/trust-tasks'
 
+import { myVtaInSettingsTab } from '../../../navigators/myVtaInSettingsTab'
 import { Screens, Stacks, TabStacks } from '../../../types/navigators'
 import { isAgentConnectEnabled } from '../../connected-agents/agentConnectFlag'
 import { k1Root } from '../../sedi/guardian/stateRoots'
@@ -520,29 +521,27 @@ export function myAgentLinkParams(destination: MyAgentDestination): {
 
 /**
  * With agent connect's developer switch on, the route from the main stack to one of the VTA's screens in "My VTA"
- * under Settings, where they moved (agent-connect plan §7.8), above that stack's own first screen; undefined with it
- * off, when the caller opens the My Agent tab as it always has.
+ * under the Settings tab, where they moved (agent-connect plan §7.8; IN-1240, `myVtaInSettingsTab`), above that
+ * stack's own first screen; undefined with it off, when the caller opens the My Agent tab as it always has.
  */
-export function myVtaRoute(
-  screen: Screens,
-  params?: object
-): { name: Stacks.SettingStack; params: object } | undefined {
+export function myVtaRoute(screen: Screens, params?: object): { name: Stacks.TabStack; params: object } | undefined {
   if (!isAgentConnectEnabled()) return undefined
-  return { name: Stacks.SettingStack, params: { screen: Screens.MyVta, params: { screen, params, initial: false } } }
+  return myVtaInSettingsTab({ screen, params, initial: false })
 }
 
 /**
  * Where a link's destination is navigated to from the main stack: the My Agent tab, with {@link myAgentLinkParams}.
  * With agent connect's developer switch on, the VTA's screens have moved under Settings as "My VTA" (agent-connect
- * plan §7.8), so the same params go to that stack instead; with it off this is the tab, as always.
+ * plan §7.8), so the same params go to that stack instead, under the Settings tab (IN-1240, `myVtaInSettingsTab`);
+ * with it off this is the My Agent tab, as always.
  */
 export function myAgentLinkRoute(destination: MyAgentDestination): {
-  name: Stacks.TabStack | Stacks.SettingStack
+  name: Stacks.TabStack
   params: object
 } {
   const params = myAgentLinkParams(destination)
   return isAgentConnectEnabled()
-    ? { name: Stacks.SettingStack, params: { screen: Screens.MyVta, params } }
+    ? myVtaInSettingsTab(params)
     : { name: Stacks.TabStack, params: { screen: TabStacks.MyAgentStack, params } }
 }
 

@@ -183,6 +183,38 @@ describe('a socket that reads open and is silent', () => {
     expect(reopen).toHaveBeenCalledTimes(1)
   })
 
+  it('a check already running is not restarted when asked again: one request, and the reopen still comes on time', async () => {
+    const { s, requests, reopen } = openSession()
+    s.checkAlive()
+    await jest.advanceTimersByTimeAsync(ALIVE_CHECK_MS - 2_000)
+    // Several asks waiting at once each ask for a check: none of them pushes the reopen back.
+    s.checkAlive('an ask had no answer in 5 s')
+    s.checkAlive('an ask had no answer in 5 s')
+    expect(requests).toHaveBeenCalledTimes(1)
+    await jest.advanceTimersByTimeAsync(2_000)
+    expect(reopen).toHaveBeenCalledTimes(1)
+  })
+
+  it('once a check has ended, the next ask for one starts another', async () => {
+    const { s, internals, requests, reopen } = openSession()
+    s.checkAlive()
+    await internals.handleFrame(STATUS)
+    await jest.advanceTimersByTimeAsync(ALIVE_CHECK_MS)
+    s.checkAlive('an ask had no answer in 5 s')
+    expect(requests).toHaveBeenCalledTimes(2)
+    await jest.advanceTimersByTimeAsync(ALIVE_CHECK_MS)
+    expect(reopen).toHaveBeenCalledTimes(1)
+  })
+
+  it('the line says what asked for the check', async () => {
+    const { s } = openSession()
+    s.checkAlive('an ask had no answer in 5 s')
+    await jest.advanceTimersByTimeAsync(ALIVE_CHECK_MS)
+    expect(warn.mock.calls.map(([l]) => String(l)).join('\n')).toMatch(
+      /reads open but is silent \(nothing back 10 s after an ask had no answer in 5 s\)/
+    )
+  })
+
   it('back in the foreground, answered in time: left as it is', async () => {
     const { s, internals, reopen } = openSession()
     s.checkAlive()

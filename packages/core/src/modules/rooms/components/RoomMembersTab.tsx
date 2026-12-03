@@ -63,6 +63,12 @@ export interface RoomMembersTabProps {
    * `isAgentRoomsEnabled()` and when a list isn't empty.
    */
   agents?: { own: AgentRow[]; others: AgentRow[] }
+  /**
+   * Told each read listing's members (their DIDs), so the screen can ask the community's directory for the names they
+   * show members (283.14: the Members part asked about no one, so a member whose name was not already kept from a post
+   * read "Member …xxxx", with no "View card" in their sheet).
+   */
+  onMembers?: (dids: string[]) => void
 }
 
 export const RoomMembersTab: React.FC<RoomMembersTabProps> = ({
@@ -73,6 +79,7 @@ export const RoomMembersTab: React.FC<RoomMembersTabProps> = ({
   me,
   onOpenIdentity,
   agents,
+  onMembers,
 }) => {
   const { t } = useTranslation()
   const memberWords = useMemberWords()
@@ -102,6 +109,12 @@ export const RoomMembersTab: React.FC<RoomMembersTabProps> = ({
       live = false
     }
   }, [service, communityDid, roomId, statusWords, t])
+
+  // The listing's members, for the directory names (the screen's `useDirectoryNames` asks about them).
+  const listedDids = listing.kind === 'read' ? listing.members.map((m) => m.identity.did).join('\n') : ''
+  useEffect(() => {
+    if (listedDids) onMembers?.(listedDids.split('\n'))
+  }, [listedDids, onMembers])
 
   const styles = StyleSheet.create({
     content: { padding: 16, gap: 16 },
