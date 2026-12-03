@@ -230,6 +230,18 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigati
       setLines((held) => ({ ...held, [id]: { ...held[id], [action]: line } })),
     []
   )
+  // An Extend that outlasted its sheet's wait has ended (actWait.ts): its line replaces the still-working one, or goes
+  // when it went through; the list is read again.
+  const settled = useCallback(
+    (id: string) => (line: AgentActionLine | undefined) => {
+      setLines((held) => {
+        const { extend: _spent, ...rest } = held[id] ?? {}
+        return { ...held, [id]: line ? { ...rest, extend: line } : rest }
+      })
+      void refresh()
+    },
+    [refresh]
+  )
 
   // Read again on each return (the details may have changed or removed one); the first focus is the mount's own read.
   const focused = useRef(false)
@@ -299,7 +311,7 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigati
     <>
       {rooms ? <AnswersOthersLines agents={agents}>{list}</AnswersOthersLines> : list()}
       {open && sheet?.kind === 'extend' ? (
-        <AgentExtendSheet agent={open} onClose={close} onLine={note(open.id, 'extend')} />
+        <AgentExtendSheet agent={open} onClose={close} onLine={note(open.id, 'extend')} onSettled={settled(open.id)} />
       ) : null}
       {open && sheet?.kind === 'revoke' ? (
         <AgentRevokeSheet agentId={open.id} name={open.name} onClose={close} />

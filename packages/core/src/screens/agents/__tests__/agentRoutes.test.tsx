@@ -21,6 +21,7 @@ import { ActivityIndicator, Alert, Platform, StyleSheet } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { requestBiometricConfirmationUI } from '../../../contexts/biometric-confirmation'
+import { ACT_SHEET_WAIT_MS, actWaitForTests } from '../../../modules/connected-agents/actWait'
 import { setAgentConnectEnabled } from '../../../modules/connected-agents/agentConnectFlag'
 import { setAgentRoomsEnabled } from '../../../modules/connected-agents/agentRoomsFlag'
 import { hcpConnectLink } from '../../../modules/connected-agents/hcp/connectLink'
@@ -577,6 +578,41 @@ describe('AiAgentsScreen: Extend from a row', () => {
       fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
     })
     expect(agentActions.extend).not.toHaveBeenCalled()
+  })
+
+  it("an Extend held past the sheet's wait: the row says it is still asking; once refused, the row's line is its own and the list is read again", async () => {
+    jest.useFakeTimers()
+    try {
+      ;(confirmOwner as jest.Mock).mockResolvedValue({ ok: true })
+      const refresh = jest.fn(async () => undefined)
+      mockHooks.useAgentConnections = jest.fn(() => ({ agents: [agentView()], loading: false, read: true, refresh }))
+      let answer: (value: { ok: false; code: 'expired' }) => void = () => undefined
+      agentActions.extend = jest.fn(() => new Promise((resolve) => (answer = resolve))) as never
+      const view = list()
+      pressExtend(view)
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+      })
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(ACT_SHEET_WAIT_MS)
+      })
+      expect(view.queryByTestId(id('ExtendSheet'))).toBeNull()
+      expect(view.getByTestId(id('AgentRowExtendLine'))).toHaveTextContent('ConnectedAgents.ExtendStillAsking', {
+        exact: false,
+      })
+      refresh.mockClear()
+      await act(async () => answer({ ok: false, code: 'expired' }))
+      await waitFor(() =>
+        expect(view.getByTestId(id('AgentRowExtendLine'))).toHaveTextContent('ConnectedAgents.ActionExpired', {
+          exact: false,
+        })
+      )
+      expect(refresh).toHaveBeenCalled()
+      expect(agentActions.extend).toHaveBeenCalledTimes(1)
+    } finally {
+      jest.useRealTimers()
+      actWaitForTests()
+    }
   })
 
   it('"Not now" from the list closes the sheet with nothing asked and nothing sent', async () => {
@@ -1696,6 +1732,159 @@ describe('AgentDetailsScreen', () => {
     expect(view.queryByTestId(id('AgentDetailsKeepConnected'))).toBeNull()
   })
 
+  // Alberto, 283.14 ("Yes, ~25 s limit"): the sheet waits on the act at most ACT_SHEET_WAIT_MS, then closes with the
+  // still-working line while the act runs on; when it ends, the details read the agent again and draw its outcome.
+  describe("an act that outlasts the sheet's wait", () => {
+    const heldAct = <T,>() => {
+      let release: (value: T) => void = () => undefined
+      const promise = new Promise<T>((resolve) => (release = resolve))
+      return { promise, release }
+    }
+    const withRefresh = () => {
+      const refresh = jest.fn(async () => undefined)
+      const agent = agentView()
+      mockHooks.useAgentConnection = jest.fn(() => ({ agent, loading: false, refresh }))
+      return refresh
+    }
+    beforeEach(() => jest.useFakeTimers())
+    afterEach(() => {
+      jest.useRealTimers()
+      actWaitForTests()
+    })
+
+    it('Keep it connected held past the wait: the sheet closes with the still-working line; once kept, the line goes and the agent is read again', async () => {
+      mockHooks.useKeepConnectedOffered = jest.fn(() => true)
+      const refresh = withRefresh()
+      const kept = heldAct<{ ok: true }>()
+      agentActions.keepConnected = jest.fn(() => kept.promise)
+      const view = details()
+      await keepFrom(view, 'AgentDetailsKeepConnected')
+      expect(view.getByTestId(id('KeepConnectedSheet'))).toBeTruthy()
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(ACT_SHEET_WAIT_MS)
+      })
+      expect(view.queryByTestId(id('KeepConnectedSheet'))).toBeNull()
+      expect(view.getByTestId(id('AgentDetailsKeepConnectedLine'))).toHaveTextContent(
+        'ConnectedAgents.KeepConnectedStillAsking',
+        {
+          exact: false,
+        }
+      )
+      refresh.mockClear()
+      await act(async () => {
+        kept.release({ ok: true })
+      })
+      await waitFor(() => expect(view.queryByTestId(id('AgentDetailsKeepConnectedLine'))).toBeNull())
+      expect(refresh).toHaveBeenCalled()
+      expect(agentActions.keepConnected).toHaveBeenCalledTimes(1)
+    })
+
+    it('Keep it connected that fails after the wait: its line replaces the still-working one', async () => {
+      mockHooks.useKeepConnectedOffered = jest.fn(() => true)
+      withRefresh()
+      const kept = heldAct<{ ok: false; code: 'notRecorded' }>()
+      agentActions.keepConnected = jest.fn(() => kept.promise) as never
+      const view = details()
+      await keepFrom(view, 'AgentDetailsKeepConnected')
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(ACT_SHEET_WAIT_MS)
+      })
+      await act(async () => {
+        kept.release({ ok: false, code: 'notRecorded' })
+      })
+      await waitFor(() =>
+        expect(view.getByTestId(id('AgentDetailsKeepConnectedLine'))).toHaveTextContent(
+          'ConnectedAgents.KeepNotRecorded',
+          {
+            exact: false,
+          }
+        )
+      )
+    })
+
+    it('Keep it connected asked again from another screen while the first runs joins it: one act, both told when it ends', async () => {
+      mockHooks.useKeepConnectedOffered = jest.fn(() => true)
+      withRefresh()
+      const kept = heldAct<{ ok: false; code: 'notRecorded' }>()
+      agentActions.keepConnected = jest.fn(() => kept.promise) as never
+      const first = details()
+      await keepFrom(first, 'AgentDetailsKeepConnected')
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(ACT_SHEET_WAIT_MS)
+      })
+      const second = details()
+      await keepFrom(second, 'AgentDetailsKeepConnected')
+      expect(agentActions.keepConnected).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        kept.release({ ok: false, code: 'notRecorded' })
+      })
+      for (const view of [first, second])
+        await waitFor(() =>
+          expect(view.getByTestId(id('AgentDetailsKeepConnectedLine'))).toHaveTextContent(
+            'ConnectedAgents.KeepNotRecorded',
+            { exact: false }
+          )
+        )
+      expect(agentActions.keepConnected).toHaveBeenCalledTimes(1)
+    })
+
+    it('CONTROL: Keep it connected that ends within the wait is as before: kept, the sheet closes, no line', async () => {
+      mockHooks.useKeepConnectedOffered = jest.fn(() => true)
+      withRefresh()
+      const kept = heldAct<{ ok: true }>()
+      agentActions.keepConnected = jest.fn(() => kept.promise)
+      const view = details()
+      await keepFrom(view, 'AgentDetailsKeepConnected')
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(ACT_SHEET_WAIT_MS - 1000)
+      })
+      expect(view.getByTestId(id('KeepConnectedSheet'))).toBeTruthy()
+      await act(async () => {
+        kept.release({ ok: true })
+      })
+      await waitFor(() => expect(view.queryByTestId(id('KeepConnectedSheet'))).toBeNull())
+      expect(view.queryByTestId(id('AgentDetailsKeepConnectedLine'))).toBeNull()
+    })
+
+    it('Extend held past the wait: the sheet closes with the still-working line; once extended, the line goes and the agent is read again', async () => {
+      const refresh = withRefresh()
+      const extended = heldAct<{ ok: true }>()
+      agentActions.extend = jest.fn(() => extended.promise)
+      const view = details()
+      fireEvent.press(view.getByTestId(id('AgentDetailsExtend')))
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+      })
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(ACT_SHEET_WAIT_MS)
+      })
+      expect(view.queryByTestId(id('ExtendSheet'))).toBeNull()
+      expect(view.getByTestId(id('AgentDetailsExtendLine'))).toHaveTextContent('ConnectedAgents.ExtendStillAsking', {
+        exact: false,
+      })
+      refresh.mockClear()
+      await act(async () => {
+        extended.release({ ok: true })
+      })
+      await waitFor(() => expect(view.queryByTestId(id('AgentDetailsExtendLine'))).toBeNull())
+      expect(refresh).toHaveBeenCalled()
+    })
+
+    it('CONTROL: an Extend that ends within the wait, refused, draws its line as before', async () => {
+      withRefresh()
+      agentActions.extend = jest.fn(async () => ({ ok: false, code: 'expired' })) as never
+      const view = details()
+      fireEvent.press(view.getByTestId(id('AgentDetailsExtend')))
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('ExtendSheetConfirm')))
+      })
+      await waitFor(() => expect(view.queryByTestId(id('ExtendSheet'))).toBeNull())
+      expect(view.getByTestId(id('AgentDetailsExtendLine'))).toHaveTextContent('ConnectedAgents.ActionExpired', {
+        exact: false,
+      })
+    })
+  })
+
   it('an act that rejects is drawn as a line (not confirmed), never as a blank sheet', async () => {
     mockHooks.useKeepConnectedOffered = jest.fn(() => true)
     agentActions.keepConnected = jest.fn(async () => {
@@ -2402,6 +2591,43 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     })
     await waitFor(() => expect(view.getByTestId(id('KeepConnectedSheetLine'))).toBeTruthy())
     expect(view.getByTestId(id('ConnectKeepConnectedLine'))).toBeTruthy()
+  })
+
+  it("Connected's Keep it connected held past the sheet's wait: the line says it is still asking, and goes once kept", async () => {
+    jest.useFakeTimers()
+    try {
+      pairingIn({
+        phase: 'confirmed',
+        agent: {
+          name: 'Notes helper',
+          agentDid: 'did:key:agent-1',
+          expiresAt: new Date(NOW + 3_600_000).toISOString(),
+        },
+      })
+      mockHooks.useKeepConnectedOffered = jest.fn(() => true)
+      let keep: (value: { ok: true }) => void = () => undefined
+      agentActions.keepConnected = jest.fn(() => new Promise((resolve) => (keep = resolve)))
+      const view = connect(navigation())
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('ConnectKeepConnected')))
+      })
+      await act(async () => {
+        fireEvent.press(view.getByTestId(id('KeepConnectedSheetConfirm')))
+      })
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(ACT_SHEET_WAIT_MS)
+      })
+      expect(view.queryByTestId(id('KeepConnectedSheet'))).toBeNull()
+      expect(view.getByTestId(id('ConnectKeepConnectedLine'))).toHaveTextContent(
+        'ConnectedAgents.KeepConnectedStillAsking',
+        { exact: false }
+      )
+      await act(async () => keep({ ok: true }))
+      await waitFor(() => expect(view.queryByTestId(id('ConnectKeepConnectedLine'))).toBeNull())
+    } finally {
+      jest.useRealTimers()
+      actWaitForTests()
+    }
   })
 
   // With the chat service mounted (R3), Open chat is Connected's main action, in place of See details (#1060 P-e).

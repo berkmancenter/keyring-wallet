@@ -4360,6 +4360,8 @@
     "KeepNotSaved": "Nothing was sent, because this phone couldn't save the request.",
     "KeepNotRecorded": "Your VTA now keeps \"{{name}}\" connected, but this phone hasn't recorded that yet.",
     "KeepNoCredential": "It's kept connected, but its new credential couldn't be issued.",
+    "KeepConnectedStillAsking": "Keyring is still asking your VTA to keep {{name}} connected. Nothing to do here: this page shows the result once your VTA answers.",
+    "ExtendStillAsking": "Keyring is still asking your VTA to extend {{name}}. Nothing to do here: this page shows the result once your VTA answers.",
     "NoVtaTitle": "Link your VTA first",
     "NoVtaBody": "Your AI agents work through your VTA. Link it in {{menu}}, under My VTA, then come back here.",
     "NoPersonaTitle": "Join a community first",
