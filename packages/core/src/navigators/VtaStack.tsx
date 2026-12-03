@@ -27,10 +27,8 @@ import CommunityMemberCard from '../modules/directory/screens/CommunityMemberCar
 import CommunityMembers from '../modules/directory/screens/CommunityMembers'
 import Poll from '../modules/polls/screens/Poll'
 import PollBallot from '../modules/polls/screens/PollBallot'
-import Room from '../modules/rooms/screens/Room'
-import RoomInfo from '../modules/rooms/screens/RoomInfo'
 import RoomOffer from '../modules/rooms/screens/RoomOffer'
-import RoomPart, { roomPartTitle } from '../modules/rooms/screens/RoomPart'
+import { roomPartTitle } from '../modules/rooms/screens/RoomPart'
 import RoomsHome from '../modules/rooms/screens/RoomsHome'
 import GuardianCardReceive from '../modules/sedi/holder/GuardianCardReceive'
 import StateOfficeCodes from '../modules/sedi/identity/StateOfficeCodes'
@@ -61,6 +59,7 @@ import { MyAgentStackParams, Screens } from '../types/navigators'
 
 import { useDefaultStackOptions } from './defaultStackOptions'
 import { inConnectedAgentsRoot } from './inConnectedAgentsRoot'
+import { RoomInfoWithAgents, RoomPartWithAgents, RoomWithAgents } from './roomsWithAgents'
 
 type Stack = ReturnType<typeof createStackNavigator<MyAgentStackParams>>
 type Config = TokenMapping[typeof TOKENS.CONFIG]
@@ -271,17 +270,17 @@ export function roomScreens(
       />
       <Stack.Screen
         name={Screens.Room}
-        component={Room}
+        component={RoomWithAgents}
         options={{ title: t('Rooms.Room'), ...options[Screens.Room] }}
       />
       <Stack.Screen
         name={Screens.RoomInfo}
-        component={RoomInfo}
+        component={RoomInfoWithAgents}
         options={{ title: t('Rooms.Details'), ...options[Screens.RoomInfo] }}
       />
       <Stack.Screen
         name={Screens.RoomPart}
-        component={RoomPart}
+        component={RoomPartWithAgents}
         options={({ route }) => ({
           title: roomPartTitle(t as Parameters<typeof roomPartTitle>[0], route.params?.part),
           ...options[Screens.RoomPart],

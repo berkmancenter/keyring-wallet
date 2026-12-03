@@ -720,7 +720,9 @@ describe('stored first, and one names listing at a time (run 1 on 283, M2)', () 
       expect(log).not.toHaveBeenCalled()
     })
 
-    it('a read that throws is logged with its error\'s name alone, never its message, and still never says "none"', async () => {
+    // Brendan's side (Notes, 12-03): one failure, one line. The services say a failed `listConnections` once, by class
+    // and code (services.ts); the list adds nothing of its own, and still never says "none".
+    it('a read that throws adds no line of the list\'s own, and still never says "none"', async () => {
       const log = jest.fn()
       const { services } = fakeServices({
         listConnections: async () => Promise.reject(new Error('storage unavailable')),
@@ -729,14 +731,7 @@ describe('stored first, and one names listing at a time (run 1 on 283, M2)', () 
       const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
       await waitFor(() => expect(result.current.loading).toBe(false))
       expect(result.current).toMatchObject({ agents: [], read: false })
-      expect(logged(log)).toEqual(
-        expect.arrayContaining([
-          `${LIST_LOG_PREFIX} the agents stored on the phone could not be read: Error`,
-          `${LIST_LOG_PREFIX} the agents could not be read after the reconcile: Error`,
-        ])
-      )
-      // The message can carry a URL or a body: it is never logged.
-      expect(logged(log).join('\n')).not.toContain('storage unavailable')
+      expect(logged(log).filter((l) => l.startsWith(LIST_LOG_PREFIX))).toEqual([])
     })
   })
 

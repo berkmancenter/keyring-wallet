@@ -20,6 +20,7 @@ import type { ChatIdentityKms } from '../chatIdentity'
 import {
   INTRODUCTION_LOG_PREFIX,
   INTRODUCTION_SLOW_MS,
+  introductionLaunchForTests,
   INTRODUCTION_SENT_AGAIN_FLOOR_MS,
   INTRODUCTION_SIGNED_AGAIN_AFTER_MS,
   INTRODUCTION_SIGNED_AGAIN_FLOOR_MS,
@@ -143,6 +144,8 @@ function setup(over: { record?: Partial<AgentConnection>; send?: () => Promise<C
 let warn: jest.SpyInstance
 beforeEach(() => {
   warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+  // Each test is its own launch: nothing said yet.
+  introductionLaunchForTests()
 })
 afterEach(() => warn.mockRestore())
 /** Every line, whole: what the secrets are checked against. */
@@ -1055,6 +1058,32 @@ describe('every outcome is said, once per change, the silent ones too (283.9)', 
     } finally {
       jest.useRealTimers()
     }
+  })
+
+  // 283.9: the one line for agent #2 was likely written in a window no report covered, and never said again.
+  it('an outcome the same as before is still said once per launch; within a launch, once', async () => {
+    const t = setup()
+    await t.ready()
+    for (let i = 0; i < 3; i++) await t.go(t.input({ granter: t.holdAnother() }))
+    expect(outcomes()).toEqual(['granterNotHeld'])
+    // The app starts again: the record still says granterNotHeld, and it is said again, once.
+    introductionLaunchForTests()
+    for (let i = 0; i < 3; i++) await t.go(t.input({ granter: t.holdAnother() }))
+    expect(outcomes()).toEqual(['granterNotHeld', 'granterNotHeld'])
+    expect(fullLines().at(-1)).toMatch(/: granterNotHeld \(kept: document no, answered no, last granterNotHeld\)$/)
+  })
+
+  it('a record not connected, unchanged, is said once per launch too, and still not written again', async () => {
+    const t = setup()
+    await t.ready()
+    await t.store.update(t.record.id, (r) => ({ ...r, state: 'revoked' }) as never)
+    await t.go()
+    introductionLaunchForTests()
+    const update = jest.spyOn(t.store, 'update')
+    await t.go()
+    await t.go()
+    expect(outcomes()).toEqual(['notConnected', 'notConnected'])
+    expect(update).not.toHaveBeenCalled()
   })
 
   it('each line says what the record kept before the try: a document, an answer, the last outcome', async () => {
