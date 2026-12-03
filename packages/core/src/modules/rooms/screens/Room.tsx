@@ -41,7 +41,16 @@ import { useHeaderHeight } from '@react-navigation/elements'
 import { useNavigation, useRoute } from '@react-navigation/native'
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ActivityIndicator, Animated, FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native'
+import {
+  ActivityIndicator,
+  Animated,
+  FlatList,
+  Platform,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  View,
+} from 'react-native'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { type Edge, SafeAreaView } from 'react-native-safe-area-context'
 import Toast from 'react-native-toast-message'
@@ -91,6 +100,7 @@ import type { Identity, RecordFeatures, RoomFile, RoomSummary } from '../types'
 import { useMyName } from '../useMyName'
 import { usePetnames } from '../usePetname'
 import { useInViewAndActive } from '../useInViewAndActive'
+import { useKeyboardShown } from '../useKeyboardShown'
 import { useRoomEntered } from '../useRoomEntered'
 import { type RoomListing, useRoom } from '../useRoom'
 import { POSTS_PAGE, ROOM_POLL_MS, useRoomPosts } from '../useRoomPosts'
@@ -261,8 +271,13 @@ const Room: React.FC = () => {
   const { ColorPalette } = useTheme()
   const params = useRoute()?.params as { roomId?: string; attach?: number } | undefined
   const roomId = params?.roomId ?? ''
-  const navigation = useNavigation() as unknown as { navigate: (name: string, params: object) => void }
+  const navigation = useNavigation() as unknown as {
+    navigate: (name: string, params: object) => void
+    setOptions: (options: { title: string }) => void
+  }
   const service = useRoomsService()
+  // While the keyboard is up the header card folds away, and the room's name is in the bar above (IN-1248).
+  const keyboardUp = useKeyboardShown()
   // The composer rides above the keyboard. The view's offset is where its parent starts on screen, measured: on iOS 26
   // the header height a screen is told is the status bar alone, and the composer stayed under the keyboard.
   const headerHeight = useHeaderHeight()
@@ -547,6 +562,16 @@ const Room: React.FC = () => {
     },
     [sendRecord, refresh, notSent, track]
   )
+  // The room's name in the bar above, once it is known (the room, or Messages' row until it is read), in place of
+  // "Room": on a small phone, with the keyboard up and the header card folded away, it is the only place the name shows
+  // (IN-1248, the tester's own suggestion). "Room" until then. Only this room's own: a room opened in place of another
+  // (the same route, another roomId, as an ending-access notice does) keeps the one before in `room` until its own
+  // read answers, or for good if that read fails, so the bar would have named the room left.
+  const titled = room?.roomId === roomId ? room : lastKnown
+  const barTitle = titled ? roomTitle(t, titled) : t('Rooms.Room')
+  useEffect(() => {
+    navigation.setOptions({ title: barTitle })
+  }, [navigation, barTitle])
   const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: ColorPalette.brand.primaryBackground },
     list: { paddingHorizontal: 12, paddingBottom: 16, gap: 2 },
@@ -696,7 +721,8 @@ const Room: React.FC = () => {
     <PetnamesProvider names={petnames} directoryNames={directoryNames}>
       <SafeAreaView style={styles.container} edges={edges} testID={testIdWithKey('RoomScreen')}>
         <SampleDataBanner service={service} />
-        {headerRoom ? (
+        {/* Folded away while the keyboard is up: the name is in the bar above, the details a tap away once it is down. */}
+        {headerRoom && !keyboardUp ? (
           <RoomHeader room={headerRoom} onPress={() => navigation.navigate(Screens.RoomInfo, { roomId })} />
         ) : null}
         {feed.check?.verdict === 'conflict' ? (
@@ -727,6 +753,11 @@ const Room: React.FC = () => {
               // Newest at the bottom, as the person-to-person chat (gifted-chat's list is inverted too). Only with posts:
               // an empty list's message reads from the top.
               inverted={shown.length > 0}
+              // The keyboard goes down with a drag on the chat (on iOS it follows the finger, as Messages does), or with a
+              // tap on its empty space; a tap on a post's own buttons still does what it says (IN-1248: it could not be
+              // put away at all).
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+              keyboardShouldPersistTaps="handled"
               // A page is small (POSTS_PAGE posts and their day pills): draw it whole, so "Load older" sits above it.
               initialNumToRender={POSTS_PAGE * 2}
               contentContainerStyle={styles.list}
