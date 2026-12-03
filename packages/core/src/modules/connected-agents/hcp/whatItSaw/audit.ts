@@ -22,6 +22,12 @@ export const HCP_AUDIT_PAGE_LIMIT = 100
 /** Decided in the brief: the most events one view reads. Beyond it the view says the list is cut. */
 export const HCP_AUDIT_MAX_EVENTS = 500
 
+/**
+ * The fixed placeholder a VTA (VTI #3012) puts in `participants.initiator.id` when the actor was erased. It is never a
+ * client id: a redacted row still happened, and belongs to the grant it names, so it is matched by `grantId`.
+ */
+export const HCP_REDACTED_ID = 'redacted'
+
 /** The `refused` code given when the VTA answers with no `events` list: the same read would get the same answer. */
 export const HCP_AUDIT_MALFORMED = 'malformedAnswer'
 
@@ -35,7 +41,10 @@ export interface HcpAuditEvent {
   purpose: string | null
   /** `participants.initiator.role` (HCP 8.2), when given: `context-client` on a `grant.revoked` is a relinquishment. */
   initiatorRole?: string
-  /** `participants.initiator.id` (HCP 8.2), kept only for a `context-client` (a client's VID), when given. */
+  /**
+   * `participants.initiator.id` (HCP 8.2), kept only for a `context-client` (a client's VID), when given. Absent for
+   * an erased actor ({@link HCP_REDACTED_ID}): the row is kept, but names no client.
+   */
   initiatorId?: string
   /**
    * On `context.read`: the entries disclosed (HCP 8.2), each with the use-until time it was given. Only items with a
@@ -101,7 +110,9 @@ function readEvent(value: unknown): HcpAuditEvent | undefined {
     categories: Array.isArray(e.categories) ? e.categories.filter(isString) : [],
     purpose: isString(e.purpose) ? e.purpose : null,
     ...(isString(initiator.role) ? { initiatorRole: initiator.role } : {}),
-    ...(initiator.role === 'context-client' && isString(initiator.id) ? { initiatorId: initiator.id } : {}),
+    ...(initiator.role === 'context-client' && isString(initiator.id) && initiator.id !== HCP_REDACTED_ID
+      ? { initiatorId: initiator.id }
+      : {}),
     ...(disclosed ? { disclosed } : {}),
     ...(isObject(e.data) ? { data: e.data } : {}),
     outcome: isObject(e.data) && isString(e.data.outcome) ? e.data.outcome : null,
