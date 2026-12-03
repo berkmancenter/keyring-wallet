@@ -477,6 +477,49 @@ describe('AgentContactCard', () => {
     expect(tree.getByText('See you at nine')).toBeTruthy()
     expect(tree.queryByText('ConnectedAgents.YourAgent')).toBeNull()
   })
+
+  // 283.14 (Alberto's phone): in Messages an agent's new message gave its row no time and no unread look, while people
+  // and rooms had both. The card now takes both, drawn as a person's Messages row draws them.
+  // control: dropping the bold, the count or the spoken count from the card fails this.
+  it('in Messages: the time, and while unread the name and line in bold, the count, and the count read aloud', () => {
+    const tree = show(
+      <AgentContactCard name="Notes helper" subtitle="Done." time="10:42" unread={3} onPress={jest.fn()} />
+    )
+    const card = tree.getByTestId(id('AgentContactCard'))
+    expect(tree.getByText('10:42')).toBeTruthy()
+    expect(tree.getByText('3')).toBeTruthy()
+    expect(StyleSheet.flatten(tree.getByText('Notes helper').props.style).fontFamily).toBe('SourceSans3-Bold')
+    expect(StyleSheet.flatten(tree.getByText('Done.').props.style).fontFamily).toBe('SourceSans3-Bold')
+    expect(card.props.accessibilityLabel).toBe('Notes helper, Rooms.AgentBadge, Done., 10:42, MessagesList.Unread')
+    tree.rerender(
+      <BasicAppContext>
+        <AgentContactCard name="Notes helper" subtitle="Done." time="10:42" unread={120} onPress={jest.fn()} />
+      </BasicAppContext>
+    )
+    expect(tree.getByText('99+')).toBeTruthy()
+  })
+
+  it('in Messages, read: the time, no count and nothing bold', () => {
+    const tree = show(
+      <AgentContactCard name="Notes helper" subtitle="Done." time="10:42" unread={0} onPress={jest.fn()} />
+    )
+    expect(tree.getByText('10:42')).toBeTruthy()
+    expect(tree.queryByText('0')).toBeNull()
+    expect(StyleSheet.flatten(tree.getByText('Notes helper').props.style).fontFamily).toBe('SourceSans3-Regular')
+    expect(tree.getByTestId(id('AgentContactCard')).props.accessibilityLabel).toBe(
+      'Notes helper, Rooms.AgentBadge, Done., 10:42'
+    )
+  })
+
+  // control: the contacts row passes neither, and is drawn and read aloud exactly as before 283.14.
+  it('control: in the contacts list, no time and no count, and the same spoken label as before', () => {
+    const tree = show(<AgentContactCard name="Notes helper" onPress={jest.fn()} />)
+    expect(tree.getByTestId(id('AgentContactCard')).props.accessibilityLabel).toBe(
+      'Notes helper, Rooms.AgentBadge, ConnectedAgents.YourAgent'
+    )
+    expect(StyleSheet.flatten(tree.getByText('Notes helper').props.style).fontFamily).toBe('SourceSans3-Regular')
+    expect(tree.queryByText(/^(\d+|99\+)$/)).toBeNull()
+  })
 })
 
 describe('AgentStatusChip', () => {

@@ -83,8 +83,12 @@ jest.mock('../../../hooks/chat-messages', () => ({
   ...jest.requireActual('../../../hooks/chat-messages'),
   useChatMessagesByConnection: () => [],
 }))
+let mockUnread: { unreadByConnection: Record<string, number>; totalUnread: number } = {
+  unreadByConnection: {},
+  totalUnread: 0,
+}
 jest.mock('../../../hooks/useUnreadMessages', () => ({
-  useUnreadMessages: () => ({ unreadByConnection: {}, totalUnread: 0 }),
+  useUnreadMessages: () => mockUnread,
 }))
 let mockRoomRows: Record<string, unknown>[] = []
 let mockRoomsFailed = false
@@ -812,7 +816,13 @@ describe('Messages: the agent rows (frames 26 and 29)', () => {
       lastText: 'Saved to Education.',
       lastAt: '2026-11-27T09:00:00.000Z',
     },
-    { agentId: 'did:key:z6MkPlan', name: 'Planner', lastText: 'Done.', lastAt: '2026-11-27T11:00:00.000Z' },
+    {
+      agentId: 'did:key:z6MkPlan',
+      name: 'Planner',
+      connectionId: 'agent-chat:did:key:z6MkPlan',
+      lastText: 'Done.',
+      lastAt: '2026-11-27T11:00:00.000Z',
+    },
     { agentId: 'did:key:z6MkNew', name: 'New agent' },
   ]
 
@@ -835,6 +845,7 @@ describe('Messages: the agent rows (frames 26 and 29)', () => {
     mockRoomRows = []
     mockRoomsFailed = false
     mockAgentRows = AGENTS
+    mockUnread = { unreadByConnection: {}, totalUnread: 0 }
     ;(useConnections as jest.Mock).mockReturnValue({ records, loading: false })
     ;(useBasicMessages as jest.Mock).mockImplementation(() => ({ records: said }))
   })
@@ -854,6 +865,32 @@ describe('Messages: the agent rows (frames 26 and 29)', () => {
     expect(cards[0]).toHaveTextContent(/Planner.*Done\./)
     expect(cards[1]).toHaveTextContent(/Notes helper.*Saved to Education\./)
     expect(cards[2]).toHaveTextContent(/New agent/)
+  })
+
+  // 283.14 (Alberto's phone): an agent's new message gave its row no time and no unread look, while the tab badge
+  // counted it. The row now reads its count where the badge does, by the chat's connection, and says its time.
+  // control: Messages passing no `unread` (or reading another key) fails the first; passing no `time` fails the parts.
+  test('an agent row with an unread message shows the count and its time; read, it shows neither count nor bold', () => {
+    setAgentConnectEnabled(true)
+    mockUnread = { unreadByConnection: { 'agent-chat:did:key:z6MkPlan': 1 }, totalUnread: 1 }
+    const tree = list()
+    const parts = () =>
+      tree.getAllByTestId(id('AgentContactCard')).map((c) => String(c.props.accessibilityLabel).split(', '))
+    // Planner: name, mark, line, time, "unread"; Notes helper: no count; New agent: no message, so no time either.
+    expect(parts().map((p) => p.length)).toEqual([5, 4, 3])
+    expect(parts()[0][4]).toBe('MessagesList.Unread')
+    expect(tree.getAllByTestId(id('AgentContactCard'))[0]).toHaveTextContent(/1$/)
+    // Opened and seen (AgentChatScreen marks it): the badge's count goes, and the row's with it.
+    mockUnread = { unreadByConnection: {}, totalUnread: 0 }
+    tree.rerender(
+      <StoreContext.Provider value={[testDefaultState, () => undefined]}>
+        <BasicAppContext>
+          <Messages navigation={navigation as never} />
+        </BasicAppContext>
+      </StoreContext.Provider>
+    )
+    expect(parts().map((p) => p.length)).toEqual([4, 4, 3])
+    expect(tree.getAllByTestId(id('AgentContactCard'))[0]).not.toHaveTextContent(/1$/)
   })
 
   test('an agent’s row opens its chat', () => {
