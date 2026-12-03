@@ -124,6 +124,26 @@ describe('a room on a small phone, with the keyboard up (IN-1248)', () => {
     expect(titles).not.toContain(first)
   })
 
+  // The same window for the header card (the review's follow-up to the bar's title): it drew the room left.
+  it("a room opened in place of another never draws the first one's header card while its own is read", async () => {
+    const tree = await show()
+    const first = tree.getByTestId(id('RoomTitle')).props.children
+    const service = mockService as RoomsService
+    const getRoom = service.getRoom.bind(service)
+    jest
+      .spyOn(service, 'getRoom')
+      .mockImplementation((roomId) => (roomId === WELCOME ? new Promise(() => undefined) : getRoom(roomId)))
+    mockRoomId = WELCOME
+    tree.rerender(
+      <BasicAppContext>
+        <Room />
+      </BasicAppContext>
+    )
+    await waitFor(() => expect(navigation.setOptions).toHaveBeenLastCalledWith({ title: expect.any(String) }))
+    const title = tree.queryByTestId(id('RoomTitle'))
+    expect(title?.props.children).not.toBe(first)
+  })
+
   it('the header card folds away while the keyboard is up, and comes back once it goes down', async () => {
     const tree = await show()
     await keyboard('keyboardWillShow')
