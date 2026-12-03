@@ -7,6 +7,8 @@ import { TOKENS, useServices } from '../container-api'
 import { isAgentConnectEnabled } from '../modules/connected-agents/agentConnectFlag'
 import AgentChatScreen from '../screens/agents/AgentChatScreen'
 import { isHcpEnabled } from '../modules/connected-agents/hcp/hcpFlag'
+import { hcpLanguageOf } from '../modules/connected-agents/hcp/screens/useHcpCopy'
+import { hcpWhatItSawText } from '../modules/connected-agents/hcp/whatItSaw/view'
 import AgentDetailsScreen from '../screens/agents/AgentDetailsScreen'
 import AgentMemoriesScreen from '../screens/agents/AgentMemoriesScreen'
 import AiAgentsScreen from '../screens/agents/AiAgentsScreen'
@@ -74,7 +76,7 @@ const MyAgentStack: React.FC<MyAgentStackProps> = ({ route, navigation }) => {
   const { link } = useSyncExternalStore(vtaAgent.subscribe, vtaAgent.getState)
   const landsOn = agentHomeScreen(link)
   const theme = useTheme()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const defaultStackOptions = useDefaultStackOptions(theme)
   const [ScreenOptionsDictionary, config] = useServices([TOKENS.OBJECT_SCREEN_CONFIG, TOKENS.CONFIG])
   // Agent connect's developer switch, read once when the stack mounts: a change applies on the next launch.
@@ -139,12 +141,15 @@ const MyAgentStack: React.FC<MyAgentStackProps> = ({ route, navigation }) => {
           options={{ title: t('ConnectedAgents.NewMemory'), ...ScreenOptionsDictionary[Screens.HcpNewMemory] }}
         />
       ) : null}
-      {/* The view draws its own heading, "What "<name>" saw", so the header has no title of its own. */}
+      {/* The header says "What it read"; the view draws its own heading, "What "<name>" saw", under it. */}
       {hcp ? (
         <Stack.Screen
           name={Screens.HcpWhatItSaw}
           component={HcpWhatItSaw}
-          options={{ title: '', ...ScreenOptionsDictionary[Screens.HcpWhatItSaw] }}
+          options={{
+            title: hcpWhatItSawText({ key: 'WhatItSawAction' }, hcpLanguageOf(i18n?.language ?? 'en')),
+            ...ScreenOptionsDictionary[Screens.HcpWhatItSaw],
+          }}
         />
       ) : null}
       {hcp ? (

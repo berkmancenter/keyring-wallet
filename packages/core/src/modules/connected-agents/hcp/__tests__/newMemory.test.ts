@@ -14,6 +14,7 @@ import {
   HCP_NO_ENTRY,
   type HcpNewMemoryInput,
 } from '../newMemory'
+import { hcpText } from '../copy'
 import { HCP_SUBJECT_KIND, type HcpSubjectCache, hcpSubjectStore, readCreatedEntry } from '../subject'
 import { HCP_CONNECTION_RECORD_TYPE } from '../store'
 import { HCP_ENTRIES_CREATE } from '../types'
@@ -155,6 +156,17 @@ describe('addHcpMemory', () => {
     expect((await addHcpMemory(deps, screenInput({ text: '😀'.repeat(HCP_MEMORY_MAX_CHARS) }))).ok).toBe(true)
     expect((await addHcpMemory(deps, screenInput({ text: ` ${'a'.repeat(HCP_MEMORY_MAX_CHARS)} ` }))).ok).toBe(true)
     expect(task).toHaveBeenCalledTimes(3)
+  })
+
+  it('a VTA that gave no answer gives MemoryNoAnswer, which does not say the memory was not saved', async () => {
+    const result = await addHcpMemory(
+      fakePort(async () => {
+        throw Object.assign(new Error('the VTA did not answer'), { name: 'VtaNoAnswer', code: 'vta:noAnswer' })
+      }).deps,
+      screenInput()
+    )
+    expect(result).toEqual({ ok: false, unreachable: true, message: { key: 'MemoryNoAnswer' } })
+    expect(hcpText('MemoryNoAnswer', 'en')).toBe("Your VTA didn't answer, so we don't know if this memory was saved.")
   })
 
   it('unreachable gives MemoryNotSaved; a refusal gives its code and MemoryRefused; no entry is refused', async () => {

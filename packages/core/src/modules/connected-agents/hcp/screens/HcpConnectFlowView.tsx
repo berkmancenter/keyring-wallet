@@ -109,6 +109,7 @@ const HcpConnectFlowView: React.FC<HcpConnectFlowViewProps> = ({
     case 'approved':
       return <ConnectedView name={name} until={until} onSeeDetails={onSeeDetails} />
     case 'expired':
+    case 'alreadyApproved':
     case 'wrongNumber':
       return <End text={hcp(state.message.key)} onClose={onClose} />
     case 'locked':

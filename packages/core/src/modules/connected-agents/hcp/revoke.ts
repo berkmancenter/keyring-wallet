@@ -60,6 +60,7 @@ import {
   learntGrantFields,
 } from './grantId'
 import { isHcpEnabled } from './hcpFlag'
+import { hcpHandle } from './status'
 import { heldOfConnection, type HcpConnectionReader } from './store'
 import {
   HCP_DISCLOSURES_SUMMARY,
@@ -446,7 +447,8 @@ async function pollHcpSummary(
   c: HcpConnection & { revokedAt: string },
   now: Date
 ): Promise<HcpPollResult> {
-  const id = c.id
+  // The record's handle (its own key for a second grant of the client), which `store.update` finds it by.
+  const id = hcpHandle(c)
   const outcome = await callHcp<unknown>(deps.port, HCP_DISCLOSURES_SUMMARY, { client: c.id })
   // The HCP flags off is no answer about the notice, not even a missed one: the record is left as it is (an
   // unanswered poll past the stop would settle it `notTold`). A refusal or an unreachable VTA reads no summary.

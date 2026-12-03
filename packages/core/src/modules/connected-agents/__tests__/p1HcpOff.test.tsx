@@ -101,6 +101,7 @@ jest.mock('../../trust-tasks/module/vtaAgent', () => ({
       throw new Error('no VTA in this test')
     },
     decide: async () => undefined,
+    registerDecideHook: () => () => undefined,
   },
 }))
 jest.mock('../../trust-tasks/module/VtiIdentityStore', () => ({
@@ -246,11 +247,13 @@ const HCP_TEST_IDS: string[] = [
   'HcpAgentDetailsNewMemory',
   'HcpAgentDetailsRevoke',
   'HcpAgentDetailsStatus',
+  'HcpAgentDetailsUnchecked',
   'HcpAgentDetailsWhatItSaw',
   'HcpAgentList',
   'HcpAgentListConnect',
   'HcpAgentRow',
   'HcpAgentRowRevoke',
+  'HcpAgentRowUnchecked',
   'HcpAgentRowWhatItSaw',
   'HcpAnswersConfirm',
   'HcpAnswersHelp',

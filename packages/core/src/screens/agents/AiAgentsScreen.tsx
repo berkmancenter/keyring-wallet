@@ -10,10 +10,10 @@
  *   {@link LIST_LOAD_WAIT_MS} with nothing to show, or that failed with nothing read, draws "Couldn't load your agents."
  *   with "Try again", which reads the list again. A read that lands later replaces the line with the list.
  *
- * Where the administered VTA serves the HCP lane (`useHcpLane()`, Alberto 2026-12-02), this screen draws the HCP list
- * instead (`HcpAgentListView` over `useHcpConnections()`; backlog 2 R1, "Decided here"; backlog 4 part 5): its Connect
- * opens the scanner, and the link read goes to `HcpConnect`; a tap on a card opens `HcpAgentDetails`. One screen never
- * shows both lists or two Connect buttons. Elsewhere (no VTA, a VTA without the lane, or no answer in time) the base
+ * Where the administered VTA serves the HCP lane (`useHcpLane()`, Alberto 2026-12-02), this screen draws both lists, one
+ * at a time behind a two-way switch (`BothLists`, #1443): the base list, and the HCP list (`HcpAgentListView` over
+ * `useHcpConnections()`), whose cards open `HcpAgentDetails`. One Connect shows at a time; either opens one scanner, and
+ * the code read decides the path. Elsewhere (no VTA, a VTA without the lane, or no answer in time) the base
  * list is drawn exactly as before, and no HCP hook is called. While the answer for this VTA is not in, a neutral
  * loading state, so the tab never draws one list and then the other.
  */
@@ -32,6 +32,7 @@ import {
 import { isAgentRoomsEnabled } from '../../modules/connected-agents/agentRoomsFlag'
 import { answersOthersOffered } from '../../modules/connected-agents/answersOthers'
 import { useHcpActions, useHcpConnections, useHcpPorts } from '../../modules/connected-agents/hcp/hooks'
+import { hcpHandle } from '../../modules/connected-agents/hcp/status'
 import { useHcpLane } from '../../modules/connected-agents/hcp/useHcpLane'
 import HcpAgentListView from '../../modules/connected-agents/hcp/screens/HcpAgentListView'
 import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
@@ -155,7 +156,7 @@ const useNoIdentity = (navigation: AiAgentsScreenProps['navigation']): boolean =
 
 /**
  * Above the HCP scanner's pairing command when this VTA lists no identity (eb, 283.x): a note, not a gate. The camera,
- * the paste and the command all stay usable, since temporary access needs no community.
+ * the paste and the command all stay usable, since memory access needs no community.
  */
 const ScanNeedsCommunity: React.FC<{ onJoin: () => void }> = ({ onJoin }) => {
   const { t } = useTranslation()
@@ -418,7 +419,7 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
     setRevoking(undefined)
     void refresh()
   }, [refresh])
-  const open = revoking ? list.find((c) => c.id === revoking) : undefined
+  const open = revoking ? list.find((c) => hcpHandle(c) === revoking) : undefined
   const noop = () => undefined
 
   return (
@@ -452,12 +453,12 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
           now={new Date()}
           formatTime={(iso) => formatAgentTime(Date.parse(iso))}
           onOpen={(id) => {
-            const connection = list.find((c) => c.id === id)
+            const connection = list.find((c) => hcpHandle(c) === id)
             if (connection) navigation.navigate(Screens.HcpAgentDetails, { connectionId: id, name: connection.name })
           }}
           onRevoke={(id) => setRevoking(id)}
           onWhatItSaw={(id) => {
-            const connection = list.find((c) => c.id === id)
+            const connection = list.find((c) => hcpHandle(c) === id)
             if (connection) navigation.navigate(Screens.HcpWhatItSaw, { id, name: connection.name })
           }}
           onConnect={onConnect ?? (() => setScanning(true))}
@@ -467,7 +468,7 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
       {list
         .filter((c) => c.revokedAt)
         .map((c) => (
-          <HcpNoticePoll key={c.id} id={c.id} onChange={refresh} />
+          <HcpNoticePoll key={hcpHandle(c)} id={hcpHandle(c)} onChange={refresh} />
         ))}
       {scanning ? (
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setScanning(false)}>
@@ -485,7 +486,7 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={closeRevoke}>
           <HcpRevokeSheet
             name={open.name}
-            onRevoke={() => actions.revoke(open.id)}
+            onRevoke={() => actions.revoke(hcpHandle(open))}
             onKeep={closeRevoke}
             onDone={closeRevoke}
           />
@@ -533,7 +534,7 @@ type Side = 'base' | 'hcp'
 /**
  * On a VTA serving HCP (283.9; Alberto: "Show both, route by code"): before this the tab drew only the HCP list, so
  * agents connected with the pairing code vanished from it. Now a two-way switch over two whole lists, each as it is
- * alone: "Your agents" (the base list) and "Temporary access" (the HCP list, unchanged). Both stay mounted, so each
+ * alone: "Your agents" (the base list) and "Memory access" (the HCP list, unchanged). Both stay mounted, so each
  * keeps its reads and its state; the one not chosen is hidden. Both segments are always there, so the switch never
  * jumps. One muted line under it says the difference (Alberto picked A, 12-02), whichever side is chosen.
  *
