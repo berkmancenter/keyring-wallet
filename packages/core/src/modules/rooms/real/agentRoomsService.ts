@@ -382,6 +382,17 @@ export const SERVED_UNKNOWN_RETRY_MS = 10_000
 export const KEPT_RETRY_FLOOR_MS = 10_000
 
 /**
+ * How long a listing waits for one community's list of this member's rooms before it ends without it (report
+ * 4ATE-SXGE: one slow host held the whole listing for its 30 s clock, and with it the final rows, the rows' watches and
+ * the retry, at 30, 33 and 123 s). Past it the community is read as one a step keeps (`heldBack`): its rows stay as
+ * last read and it shows as still loading. Its late answer is kept for the next listing ({@link LATE_LIST_KEPT_MS}),
+ * and `onReadable` is told, so the room list in view reads again and draws it.
+ */
+export const HOST_LIST_CAP_MS = 8_000
+/** How long a community's late answer is taken as its list by the next listing, instead of asking it again. */
+export const LATE_LIST_KEPT_MS = 60_000
+
+/**
  * How often an accept the community answers `admissionPending` is sent again, identically, before the refusal
  * reaches the screen, and the wait before each. The community is settling the admission with its own agent;
  * the same KeyPackage is answered with the same Welcome (`vtc/rooms/offers/accept/0.1`).
@@ -613,6 +624,10 @@ export class AgentRoomsService implements RoomsService {
   private readonly readable = new Set<() => void>()
   /** The communities skipped that way and waited on, one wait each; and when the last "readable again" was said. */
   private readonly keptWaits = new Set<string>()
+  /** Communities whose list came after its listing ended (`HOST_LIST_CAP_MS`): their answer, for the next listing. */
+  private readonly lateLists = new Map<string, { records: RoomMembershipRecord[]; at: number }>()
+  /** Communities whose list is still being waited on past a listing's cap: one wait each. */
+  private readonly lateWaits = new Set<string>()
   private readableAt = -Infinity
 
   public constructor(
@@ -809,8 +824,10 @@ export class AgentRoomsService implements RoomsService {
     const memberships = await Promise.all(
       communities.map(async (community) => ({
         community,
-        records: await this.membershipsOf(community)
+        records: await this.cappedMembershipsOf(community, kept)
           .then((records) => {
+            // Past its cap: nothing said of it in part, so its rows are not drawn empty meanwhile.
+            if (!records) return []
             void tellPartial(community, records)
             return records
           })
@@ -899,6 +916,56 @@ export class AgentRoomsService implements RoomsService {
       ...(c.name !== undefined ? { communityName: toInertText(c.name) } : {}),
     }))
     return [...next.values()].map(({ community: _community, actingAs: _actingAs, ...summary }) => summary)
+  }
+
+  /**
+   * A community's list of this member's rooms, waited on for at most {@link HOST_LIST_CAP_MS}. A late answer kept from
+   * the listing before is taken first, once. Past the cap the community is added to `kept` (read as one a step keeps:
+   * rows as last read, shown as still loading) and its empty answer ends this listing's wait; the ask goes on, and its
+   * answer is kept and `onReadable` told. A failure within the cap is the failure, as before. Undefined: no answer
+   * this listing (capped, or still waited on from one before).
+   */
+  private async cappedMembershipsOf(
+    community: RoomsCommunity,
+    kept: RoomsCommunity[]
+  ): Promise<RoomMembershipRecord[] | undefined> {
+    const late = this.lateLists.get(community.did)
+    if (late) {
+      this.lateLists.delete(community.did)
+      if (this.now() - late.at < LATE_LIST_KEPT_MS) return late.records
+    }
+    // Still waited on from a listing before: not asked again beside it.
+    if (this.lateWaits.has(community.did)) {
+      kept.push(community)
+      return undefined
+    }
+    const asked = this.membershipsOf(community)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const capped = new Promise<'capped'>((resolve) => {
+      timer = setTimeout(() => resolve('capped'), HOST_LIST_CAP_MS)
+    })
+    const first = await Promise.race([asked, capped]).finally(() => clearTimeout(timer))
+    if (first !== 'capped') return first
+    this.backend.warn(
+      `rooms: ${logRef(community.did)} did not list this member's rooms within ${HOST_LIST_CAP_MS / 1000} s: its rooms kept as last read, and read again when it answers`
+    )
+    kept.push(community)
+    this.lateWaits.add(community.did)
+    // An answer from before a lock is not this session's: not kept.
+    const drops = this.drops
+    void asked.then(
+      (records) => {
+        this.lateWaits.delete(community.did)
+        if (drops !== this.drops) return
+        this.lateLists.set(community.did, { records, at: this.now() })
+        for (const listener of [...this.readable]) listener()
+      },
+      () => {
+        // Nothing kept: the next listing asks it afresh, and says why if it fails again.
+        this.lateWaits.delete(community.did)
+      }
+    )
+    return undefined
   }
 
   private async membershipsOf(community: RoomsCommunity): Promise<RoomMembershipRecord[]> {
@@ -1770,6 +1837,7 @@ export class AgentRoomsService implements RoomsService {
   }
 
   public dropOpenedRecords(): void {
+    this.lateLists.clear()
     this.watches.forget()
     this.readMarkers.forget()
     this.heads.clear()
