@@ -28,6 +28,10 @@ export const HCP_APPROVAL_VIEW: HcpApprovalView = {
     'For 4 hours, until 14:30.',
     'It follows the instructions you give it about answering.',
   ],
+  readable: {
+    client: { row: 0, name: 'Notes helper', clientId: 'did:key:z6MkNotes' },
+    term: { row: 4, expiresAt: '2026-11-27T14:30:00Z' },
+  },
   warning: { key: 'ApproveOwnTerminal' },
   notSignIn: { key: 'ApproveNotSignIn' },
   approve: { key: 'Approve' },
@@ -44,6 +48,7 @@ export const HCP_APPROVAL_VIEW: HcpApprovalView = {
 export const HCP_APPROVAL_VIEW_NO_PURPOSE: HcpApprovalView = {
   ...HCP_APPROVAL_VIEW,
   rows: HCP_APPROVAL_VIEW.rows.filter((_, i) => i !== 2),
+  readable: { ...HCP_APPROVAL_VIEW.readable, term: { ...HCP_APPROVAL_VIEW.readable.term, row: 3 } },
   purposesAllowed: {
     key: 'ApproveAllowsPurposes',
     params: { name: 'Notes helper' },

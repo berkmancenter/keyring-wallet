@@ -19,6 +19,10 @@ describe('hcpApproveView', () => {
     expect(hcpApproveView('My helper', read(), THREAD)).toEqual({
       title: { key: 'ApproveTitle', params: { name: 'My helper' } },
       rows: ROWS,
+      readable: {
+        client: { row: 0, name: 'hcp-cli', clientId: CLIENT_VID },
+        term: { row: 4, expiresAt: GRANT_EXPIRES_AT },
+      },
       warning: { key: 'ApproveOwnTerminal' },
       notSignIn: { key: 'ApproveNotSignIn' },
       approve: { key: 'Approve' },
@@ -53,6 +57,11 @@ describe('hcpApproveView', () => {
     )
     const view = hcpApproveView('My helper', read(effects), THREAD)
     expect(view.rows).toEqual(ROWS.filter((_, i) => i !== 2))
+    // The rows after a dropped choice shift up: the readable rows follow the summaries, not the effects' order.
+    expect(view.readable).toEqual({
+      client: { row: 0, name: 'hcp-cli', clientId: CLIENT_VID },
+      term: { row: 3, expiresAt: GRANT_EXPIRES_AT },
+    })
     expect(view.purposesAllowed).toEqual({
       key: 'ApproveAllowsPurposes',
       params: { name: 'My helper' },
