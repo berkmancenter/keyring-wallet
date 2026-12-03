@@ -438,6 +438,30 @@ describe('C6 replay: Management Client responses (A9 golden, rehydrated)', () =>
     expect(out.connection?.notice).toEqual({ state: 'told', at: iso(T0 + 50_000) })
   })
 
+  it('the summary fallback settles a second grant of the client kept under its own key, not the client record', async () => {
+    const err = rehydrate(golden((e) => e.section.startsWith('9.') && e.type.includes('trust-task-error'))[0].doc)
+    const summaryAnswer = resp('hcp/disclosures/summary/0.1#response').payload
+    summaryAnswer.clients[0].usableUntil = iso(T0 + 50_000)
+    const store = new HcpConnectionStore({ genericRecords: memoryGenericRecords() } as unknown as Agent)
+    const threadId = `urn:uuid:${uuidOf(2)}`
+    const key = `${AGENT_DID_KEY}|${threadId}`
+    await store.put({
+      id: AGENT_DID_KEY,
+      key,
+      name: 'Agent',
+      grantId: GRANT,
+      threadId,
+      approvedAt: iso(T0 + 5_000),
+      expiresAt: iso(T0 + 4 * 3600_000),
+      revokedAt: iso(T0 + 40_000),
+      notice: { state: 'telling' },
+    })
+    const { port } = capturedPort({ [HCP_AUDIT_READ]: errorAnswer(err), [HCP_DISCLOSURES_SUMMARY]: summaryAnswer })
+    const out = await pollHcpNotice({ port, store, clock: () => new Date(T0 + 60_000) }, key)
+    expect(out.connection?.notice).toEqual({ state: 'told', at: iso(T0 + 50_000) })
+    expect((await store.get(key))?.notice).toEqual({ state: 'told', at: iso(T0 + 50_000) })
+  })
+
   it('hcpPurposeLabel labels the purpose IRI the VTA actually sends (context.read.purpose)', () => {
     const read = goldenAudit().events.find((e: { eventType: string }) => e.eventType === 'context.read')
     expect(read.purpose).toBe('https://registry.trustoverip.org/dtg/purpose/task-execution/1')

@@ -79,10 +79,14 @@ const HcpAgentDetailsScreen: React.FC<HcpAgentDetailsScreenProps> = ({ navigatio
         formatTime={(iso) => formatAgentTime(Date.parse(iso))}
         onNewMemory={() => navigation.navigate(Screens.HcpNewMemory, { id: connection.id, name: connection.name })}
         onRevoke={() => setRevoking(true)}
-        onWhatItSaw={() => navigation.navigate(Screens.HcpWhatItSaw, { id: connection.id, name: connection.name })}
+        onWhatItSaw={() =>
+          navigation.navigate(Screens.HcpWhatItSaw, { id: hcpHandle(connection), name: connection.name })
+        }
         answers={answers.view ? { view: answers.view, onChange: answers.change } : undefined}
       />
-      {connection.revokedAt ? <HcpNoticePoll key={hcpHandle(connection)} id={hcpHandle(connection)} onChange={refresh} /> : null}
+      {connection.revokedAt ? (
+        <HcpNoticePoll key={hcpHandle(connection)} id={hcpHandle(connection)} onChange={refresh} />
+      ) : null}
       {revoking ? (
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
           <HcpRevokeSheet
