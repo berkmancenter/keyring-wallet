@@ -253,7 +253,7 @@ export const RoomInfoAgents: React.FC<{ roomId: string }> = ({ roomId }) => {
   const section = agentRoomSection(room)
   // What the section is drawn from, said once per change (283.11: every room was silent, and nothing said why).
   const line = roomAgentsLine(room)
-  const said = useRef<string>()
+  const said = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (said.current === line) return
     said.current = line
