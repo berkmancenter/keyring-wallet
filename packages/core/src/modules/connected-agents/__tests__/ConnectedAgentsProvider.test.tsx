@@ -4,6 +4,7 @@ import React from 'react'
 import {
   ConnectedAgentsProvider,
   ENROLMENT_POLL_MS,
+  agentP1Lines,
   useAgentConnection,
   sharedMemoryNames,
   LIST_LOG_PREFIX,
@@ -1054,6 +1055,24 @@ describe('stored first, and one names listing at a time (run 1 on 283, M2)', () 
       expect(result.current.agent?.memories.map((m) => m.name)).toContain('Education')
     })
 
+    it('the details that joined names asked for before they opened ask for their own after', async () => {
+      const releases: (() => void)[] = []
+      const memoryNames = jest.fn(
+        () => new Promise<Record<string, string>>((resolve) => releases.push(() => resolve(NAMES)))
+      )
+      const held = heldReconcile()
+      const { services } = counted({ memoryNames, reconcile: held.reconcile })
+      const before = sharedMemoryNames(services)
+      renderHook(() => useAgentConnection(AGENT_ID), { wrapper: wrap(services) })
+      await act(async () => undefined)
+      expect(memoryNames).toHaveBeenCalledTimes(1)
+      await act(async () => releases[0]())
+      await before
+      await act(async () => held.release())
+      await waitFor(() => expect(memoryNames).toHaveBeenCalledTimes(2))
+      await act(async () => releases[1]())
+    })
+
     it('the details refreshed ask again', async () => {
       const { services, memoryNames } = counted()
       const { result } = await details(services)
@@ -1089,6 +1108,87 @@ describe('stored first, and one names listing at a time (run 1 on 283, M2)', () 
       releases[0](NAMES)
       await before
       expect(await sharedMemoryNames(services, () => true)).toEqual({})
+    })
+
+    it.each(['refresh', 'pull'] as const)('the list asks again when the person asks for it (%s)', async (how) => {
+      const { services, memoryNames } = counted()
+      const { result } = await list(services)
+      expect(memoryNames).toHaveBeenCalledTimes(1)
+      await act(() => result.current[how]())
+      await act(async () => undefined)
+      expect(memoryNames).toHaveBeenCalledTimes(2)
+    })
+
+    it('a list with a row that names a memory asks again; CONTROL: none does, and it does not', async () => {
+      const lost = RECORD_FOR_STATUS.connected.record
+      const { services, memoryNames } = counted({
+        entryContexts: (id) => (id === lost.id ? [] : undefined),
+      })
+      const first = await list(services)
+      expect(first.result.current.agents.find((a) => a.id === lost.id)?.drift).toBeDefined()
+      expect(memoryNames).toHaveBeenCalledTimes(1)
+      first.unmount()
+      await list(services)
+      expect(memoryNames).toHaveBeenCalledTimes(2)
+      const none = counted()
+      ;(await list(none.services)).unmount()
+      await list(none.services)
+      expect(none.memoryNames).toHaveBeenCalledTimes(1)
+    })
+
+    it('a listing ended by a delete that lands late replaces nothing newer, and fails nothing newer', async () => {
+      const held: { resolve: (names: Record<string, string>) => void; reject: (e: Error) => void }[] = []
+      const memoryNames = jest.fn(
+        () => new Promise<Record<string, string>>((resolve, reject) => held.push({ resolve, reject }))
+      )
+      const { services } = counted({ memoryNames, reconcile: () => new Promise(() => undefined) })
+      const failed = renderHook(() => useMemoryNamesFailed(), { wrapper: wrap(services) })
+      const remove = async () => {
+        const gone = renderHook(() => useDeleteMemory(), { wrapper: wrap(services) })
+        await act(async () => void (await gone.result.current.remove('keyring-memory-educat1on', true)))
+      }
+      const shown = async () => {
+        const { result, unmount } = renderHook(() => useAgentConnections({ namesFor: 'list' }), {
+          wrapper: wrap(services),
+        })
+        await waitFor(() => expect(result.current.agents.length).toBeGreaterThan(0))
+        const names = result.current.agents.flatMap((a) => a.memories.map((m) => m.name))
+        unmount()
+        return names
+      }
+      // The old answer lands after the new one: what the stored rows are drawn with stays the new one's.
+      const first = sharedMemoryNames(services)
+      await remove()
+      const second = sharedMemoryNames(services)
+      await act(async () => held[1].resolve({ 'keyring-memory-educat1on': 'Renamed' }))
+      await second
+      await act(async () => held[0].resolve(NAMES))
+      await first
+      expect(await sharedMemoryNames(services, () => true)).toEqual({ 'keyring-memory-educat1on': 'Renamed' })
+      const names = await shown()
+      expect(names).toContain('Renamed')
+      expect(names).not.toContain('Education')
+      // The old one fails after the new one answered: the names are not said to have failed.
+      await act(async () => held.slice(2).forEach((h) => h.resolve({ 'keyring-memory-educat1on': 'Renamed' })))
+      const from = held.length
+      const third = sharedMemoryNames(services).catch(() => undefined)
+      await remove()
+      const fourth = sharedMemoryNames(services)
+      await act(async () => held[from + 1].resolve({}))
+      await fourth
+      await act(async () => held[from].reject(new Error('no answer')))
+      await third
+      expect(failed.result.current.failed).toBe(false)
+    })
+
+    it("an agent's lines asked with no rule list again, and one VTA's names are never another's", async () => {
+      const { services, memoryNames } = counted()
+      await sharedMemoryNames(services)
+      await agentP1Lines(services, AGENT_ID)
+      expect(memoryNames).toHaveBeenCalledTimes(2)
+      const other = counted({ memoryNames: jest.fn(async () => ({ 'keyring-memory-educat1on': 'Other' })) })
+      expect(await sharedMemoryNames(other.services, () => true)).toEqual({ 'keyring-memory-educat1on': 'Other' })
+      expect(await sharedMemoryNames(services, () => true)).toEqual(NAMES)
     })
 
     it('CONTROL: an ask that names no rule ("Try again", a question) always lists again', async () => {
