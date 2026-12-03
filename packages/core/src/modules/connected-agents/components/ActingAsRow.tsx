@@ -32,8 +32,18 @@ const styles = StyleSheet.create({
   box: { backgroundColor: '#FFFFFF', borderRadius: 12, borderWidth: 1, borderColor: '#D9D9DE', paddingHorizontal: 14 },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingVertical: 8, gap: 12 },
   rule: { borderTopWidth: 1, borderTopColor: '#E7E7E9' },
-  label: { flex: 1, fontFamily: 'SourceSans3-Bold', fontSize: 17, color: AGENT_COLORS.text },
-  chosen: { flexShrink: 1, fontFamily: 'SourceSans3-Regular', fontSize: 17, color: AGENT_COLORS.muted },
+  // The label keeps its own width (up to half the row) and the chosen identity takes the rest, right-aligned, on at
+  // most two lines. With the label at `flex: 1` (basis 0) beside a value at its natural width, a long value ("Alberto
+  // Leon · Keyring Lab 0.17") squeezed the label to one word per line ("Act / ing / as", 283.13).
+  label: { flexShrink: 0, maxWidth: '50%', fontFamily: 'SourceSans3-Bold', fontSize: 17, color: AGENT_COLORS.text },
+  chosen: {
+    flex: 1,
+    textAlign: 'right',
+    fontFamily: 'SourceSans3-Regular',
+    fontSize: 17,
+    color: AGENT_COLORS.muted,
+  },
+  spacer: { flex: 1 },
   lines: { flex: 1 },
   name: { fontFamily: 'SourceSans3-Regular', fontSize: 17, color: AGENT_COLORS.text },
   detail: { fontFamily: 'SourceSans3-Regular', fontSize: 15, color: AGENT_COLORS.muted },
@@ -73,7 +83,13 @@ const ActingAsRow: React.FC<ActingAsRowProps> = ({ personas, selected, onSelect,
       >
         <Icon name="account-outline" size={26} color={AGENT_COLORS.primary} />
         <ThemedText style={styles.label}>{label}</ThemedText>
-        {chosen ? <ThemedText style={styles.chosen}>{personaCollapsed(chosen, personas)}</ThemedText> : null}
+        {chosen ? (
+          <ThemedText style={styles.chosen} numberOfLines={2}>
+            {personaCollapsed(chosen, personas)}
+          </ThemedText>
+        ) : (
+          <View style={styles.spacer} />
+        )}
         <Icon name={open ? 'chevron-up' : 'chevron-down'} size={24} color={AGENT_COLORS.muted} />
       </TouchableOpacity>
       {open
