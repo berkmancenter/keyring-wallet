@@ -66,7 +66,7 @@ import {
   type RowAtStart,
 } from './rowsAtStart'
 import { isNote, newestFirst, placeOf, postOf } from './roomPosts'
-import type { Identity, NoteSummary, RoomsService, RoomSummary } from './types'
+import { RoomsRefused, type Identity, type NoteSummary, type RoomsService, type RoomSummary } from './types'
 import { isRoomWatchWheneverOpenOn } from './watchWheneverOpenSwitch'
 import { isRoomsPartialListingOn } from './partialListingSwitch'
 import { isRoomsRowsTogetherOn, ROWS_READ_TOGETHER } from './rowsTogetherSwitch'
@@ -357,7 +357,11 @@ async function readRoom(service: RoomsService, room: RoomSummary, track: Track |
     let read: NoteSummary
     try {
       read = await service.readNote(room.roomId, candidate.key)
-    } catch {
+    } catch (error) {
+      // Refused for good (sealed in an epoch this member was not in, or beyond the history the agent can reach):
+      // reading it again changes nothing, so it is passed over, as a record shown nowhere is, and the older ones are
+      // read. Kept for the next read, the row would stay reading for ever (review of #1451). Still counted.
+      if (error instanceof RoomsRefused && !error.retryable) continue
       // Not read: its listing entry alone would be quoted as an empty chat post, "Message" (283.7: "Member …: Message",
       // and nothing new in the room). Still counted, by design: it is most likely a real post not opened yet, and the
       // room's own screen clears it as it does any. The reads stop here, so an agent that does not answer costs one

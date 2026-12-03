@@ -19,7 +19,15 @@ import { ROOMS_ROWS_AT_START } from '../rowsAtStart'
 import { ROOMS_OFFERS_ON_MESSAGES } from '../offersOnMessagesSwitch'
 import { OFFERS_REFRESH_FLOOR_MS, useRoomOffersCount } from '../useRoomOffersCount'
 import { chatMessageBody } from '../roomPosts'
-import type { Identity, Note, NoteList, NoteSummary, RoomsService, RoomSummary } from '../types'
+import {
+  RoomsRefused,
+  type Identity,
+  type Note,
+  type NoteList,
+  type NoteSummary,
+  type RoomsService,
+  type RoomSummary,
+} from '../types'
 import {
   canHideRoom,
   hideRoom,
@@ -346,6 +354,10 @@ describe('rooms as Messages rows', () => {
         const row = list.result.current.rows.rows[0]
         expect(row.lastPost?.text).toBe('Three')
         expect(row.reading).toBeUndefined()
+        // Read now, so nothing is kept to read again: the next read reads nothing.
+        const reads = s.readNote.mock.calls.length
+        await act(async () => refreshRoomRows())
+        expect(s.readNote.mock.calls).toHaveLength(reads)
       })
 
       test('the record read again shows nowhere: the older ones not tried before are read next', async () => {
@@ -370,6 +382,43 @@ describe('rooms as Messages rows', () => {
         // r3 read and passed over; n2 fails, so n1 waits for the next read.
         expect(s.readNote.mock.calls.map(([, key]) => key)).toEqual(['r3', 'n2'])
         expect(list.result.current.rows.rows[0].reading).toBe(true)
+      })
+
+      // Review of #1451: a record that can never be opened was kept to read again for ever, and the row stayed reading.
+      test('a record refused for good is passed over: the older ones are read and quoted, and it is not read again', async () => {
+        const notes = { planning: [message('n1', 1), message('n2', 2), message('n3', 3)] }
+        const s = serviceWith([room('planning')], notes, { n1: chat('One'), n2: chat('Two'), n3: chat('Three') })
+        const read = s.readNote.getMockImplementation()!
+        s.readNote.mockImplementation(async (roomId: string, key: string) => {
+          if (key === 'n3') throw new RoomsRefused('readNote', 'beyondChain', false)
+          return read(roomId, key)
+        })
+        const { list } = mount(s)
+        await flush()
+        const row = list.result.current.rows.rows[0]
+        expect(row.lastPost?.text).toBe('Two')
+        expect(row.reading).toBeUndefined()
+        const reads = s.readNote.mock.calls.length
+        await act(async () => refreshRoomRows())
+        expect(s.readNote.mock.calls).toHaveLength(reads)
+      })
+
+      test('CONTROL: a refusal that may pass (notDelivered) stops the reads, and the record is read again next time', async () => {
+        const notes = { planning: [message('n1', 1), message('n2', 2), message('n3', 3)] }
+        const s = serviceWith([room('planning')], notes, { n1: chat('One'), n2: chat('Two'), n3: chat('Three') })
+        const read = s.readNote.getMockImplementation()!
+        let refuse = true
+        s.readNote.mockImplementation(async (roomId: string, key: string) => {
+          if (key === 'n3' && refuse) throw new RoomsRefused('readNote', 'notDelivered', true)
+          return read(roomId, key)
+        })
+        const { list } = mount(s)
+        await flush()
+        expect(s.readNote.mock.calls.map(([, key]) => key)).toEqual(['n3'])
+        expect(list.result.current.rows.rows[0].reading).toBe(true)
+        refuse = false
+        await act(async () => refreshRoomRows())
+        expect(list.result.current.rows.rows[0].lastPost?.text).toBe('Three')
       })
 
       test('with a post quoted before, the row keeps it while the newer one is read again', async () => {
