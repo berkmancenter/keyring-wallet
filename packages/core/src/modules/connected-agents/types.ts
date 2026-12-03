@@ -167,4 +167,6 @@ export type AgentView = {
   memories: MemoryRef[]
   /** The persona's display name, for "Belongs to <owner>". */
   ownerName?: string
+  /** True when the agent was connected through a VTA other than the one linked now (nothing is asked about it). */
+  otherVta?: boolean
 }

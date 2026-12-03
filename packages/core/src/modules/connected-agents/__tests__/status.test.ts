@@ -89,6 +89,20 @@ describe('memoryDrift (§3.15 step 5)', () => {
   })
 })
 
+describe('viewOf: a record of another VTA', () => {
+  const opts = { now: FIXTURE_NOW, names: fixtureNames }
+  it('is marked when the VTA linked now differs, and not when it matches or either is unknown', () => {
+    const record = agentRecord()
+    expect(viewOf(record, { ...opts, vtaDid: 'did:webvh:vta.example:elsewhere' })?.otherVta).toBe(true)
+    expect(viewOf(record, { ...opts, vtaDid: record.vtaDid })?.otherVta).toBeUndefined()
+    expect(viewOf(record, opts)?.otherVta).toBeUndefined()
+    const { vtaDid: _none, ...older } = record
+    expect(
+      viewOf(older as typeof record, { ...opts, vtaDid: 'did:webvh:vta.example:elsewhere' })?.otherVta
+    ).toBeUndefined()
+  })
+})
+
 describe('viewOf: what a screen draws', () => {
   it('names memories, never shows a context id as a name, and carries the purposes for Extend', () => {
     const view = viewForStatus('connectedUntil')

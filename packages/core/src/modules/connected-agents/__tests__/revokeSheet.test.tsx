@@ -200,6 +200,12 @@ describe('RevokeOutcomeNotice', () => {
     expect(onTryAgain).toHaveBeenCalledTimes(1)
   })
 
+  it('not confirmed for another VTA: its own line, in place of the "may still have access" one', () => {
+    const view = show(<RevokeOutcomeNotice name={NAME} outcome={{ kind: 'notConfirmed', reason: 'otherVta' }} />)
+    expect(view.getByText('ConnectedAgents.RevokeOtherVta')).toBeTruthy()
+    expect(view.queryByText('ConnectedAgents.RevokeNotConfirmedBody')).toBeNull()
+  })
+
   it('unreachable: "still connected", and no Try again without a handler', () => {
     const view = show(<RevokeOutcomeNotice name={NAME} outcome={{ kind: 'unreachable' }} />)
     expect(view.getByText('ConnectedAgents.RevokeUnreachable')).toBeTruthy()

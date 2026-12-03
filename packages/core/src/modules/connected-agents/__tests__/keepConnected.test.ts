@@ -460,6 +460,20 @@ describe('settleKeepConnected', () => {
     return { ports, db, saved }
   }
 
+  it('an intent of a record of another VTA is kept, and nothing is asked or written', async () => {
+    const record = { ...temporary(), vtaDid: 'did:webvh:vta.example:one' }
+    const asked = jest.fn(async () => ({ complete: true, matches: [] }))
+    const { ports, db, saved } = settleSetup([record], { findAgentEntries: asked })
+    expect(await settleKeepConnected({ ...ports, vtaDid: 'did:webvh:vta.example:two' })).toEqual({
+      completed: [],
+      dropped: [],
+      kept: [record.id],
+    })
+    expect(asked).not.toHaveBeenCalled()
+    expect(saved.byId.has(record.id)).toBe(true)
+    expect(db.byId.get(record.id)).toEqual(record)
+  })
+
   it('an entry listed with no expiry makes the record persistent, elected when the intent was written', async () => {
     const record = temporary()
     const { ports, db, saved } = settleSetup([record], access([listedWith(record.agentDid)]))

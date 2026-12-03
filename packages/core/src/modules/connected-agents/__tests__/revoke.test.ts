@@ -751,3 +751,54 @@ describe("7.10 writes through the store's update", () => {
     expect(await s.store.get(K_A)).not.toHaveProperty('lastReconciledAt')
   })
 })
+
+describe('a record of another VTA than the one linked now', () => {
+  const MINE = 'did:webvh:vta.example:mine'
+  const THEIRS = 'did:webvh:vta.example:theirs'
+  const withVta = async (over: Partial<Conn> = {}, sessionVta: string | undefined = MINE) => {
+    const s = await setup({ vtaDid: THEIRS, ...over })
+    return { ...s, deps: { ...s.deps, vtaDid: sessionVta } }
+  }
+
+  it('Revoke asks nothing, writes nothing and is not confirmed', async () => {
+    const s = await withVta()
+    s.entries.delete(K_A)
+    s.devices.delete('dev-1')
+    expect(await revokeAgentConnection(s.deps, K_A)).toEqual({ kind: 'notConfirmed', reason: 'otherVta' })
+    expect(s.sent).toEqual([])
+    expect(s.store.writes).toHaveLength(1)
+    expect((await s.store.get(K_A))?.state).toBe('active')
+  })
+
+  it('a record already revoking stays revoking and is not asked', async () => {
+    const s = await withVta({ state: 'revoking' })
+    s.entries.delete(K_A)
+    s.devices.delete('dev-1')
+    expect(await revokeAgentConnection(s.deps, K_A)).toEqual({ kind: 'notConfirmed', reason: 'otherVta' })
+    expect(s.sent).toEqual([])
+    expect((await s.store.get(K_A))?.state).toBe('revoking')
+  })
+
+  it('the reconcile skips it, whatever its state, and writes nothing', async () => {
+    for (const state of ['active', 'expired', 'revoking'] as const) {
+      const s = await withVta({ state })
+      s.entries.delete(K_A)
+      s.devices.delete('dev-1')
+      expect(await reconcileAgents(s.deps)).toEqual([{ id: K_A, kind: 'unknown' }])
+      expect(s.sent).toEqual([])
+      expect((await s.store.get(K_A))?.state).toBe(state)
+    }
+  })
+
+  it('a record of the linked VTA is revoked as before', async () => {
+    const s = await withVta({ vtaDid: MINE })
+    expect(await revokeAgentConnection(s.deps, K_A)).toEqual({ kind: 'revoked' })
+    expect(s.revokes()).toEqual([K_A])
+  })
+
+  it('a record with no vtaDid is revoked and reconciled as before', async () => {
+    const s = await withVta({ vtaDid: undefined })
+    expect(await reconcileAgents(s.deps)).toEqual([{ id: K_A, kind: 'unchanged' }])
+    expect(await revokeAgentConnection(s.deps, K_A)).toEqual({ kind: 'revoked' })
+  })
+})
