@@ -1,11 +1,14 @@
-import React, { useState } from 'react'
+import { HeaderHeightContext } from '@react-navigation/elements'
+import React, { useContext, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View } from 'react-native'
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import Button, { ButtonType } from '../../../components/buttons/Button'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
+import { useMeasuredKeyboardOffset } from '../../trust-tasks/screens/keyboardOffset'
 import ActingAsRow, { ActingAsPersona } from '../components/ActingAsRow'
 import { AGENT_COLORS } from '../components/agentStyle'
 import MemoryPicker, { CreateMemoryResult, PickerMemory } from '../components/MemoryPicker'
@@ -152,6 +155,10 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
     setPersonaDid(initialPersonaDid)
   }
 
+  // The keyboard covered Continue while the agent was named, as on the HCP name step (#1447): the same lift, from where
+  // the view sits on screen, measured (the header height a screen is told can leave out the status bar).
+  const keyboard = useMeasuredKeyboardOffset(useContext(HeaderHeightContext) ?? 0)
+
   if (guard === 'checking') {
     return (
       <View style={styles.center} testID={testIdWithKey('ConnectAgentChecking')}>
@@ -188,7 +195,14 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
 
   return (
-    <View style={styles.screen} testID={testIdWithKey('ConnectAgentForm')}>
+    <KeyboardAvoidingView
+      ref={keyboard.ref}
+      onLayout={keyboard.onLayout}
+      style={styles.screen}
+      behavior="padding"
+      keyboardVerticalOffset={keyboard.offset}
+      testID={testIdWithKey('ConnectAgentForm')}
+    >
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <ThemedText style={styles.section} nativeID="ConnectAgentNameLabel">
           {t('ConnectedAgents.NameThisAgent')}
@@ -259,7 +273,7 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
           accessibilityLabel={t('Global.Continue')}
         />
       </View>
-    </View>
+    </KeyboardAvoidingView>
   )
 }
 
