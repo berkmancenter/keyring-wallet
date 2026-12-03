@@ -506,6 +506,7 @@ export const RoomComposer: React.FC<RoomComposerProps> = ({
                 onClose={dismissMore}
                 elsewhere={moreSheet.elsewhere}
                 onConnectAgent={connectAgent ? () => closeMoreThen(connectAgent) : undefined}
+                role={moreSheet.role}
               />
             </SafeAreaView>
           </View>

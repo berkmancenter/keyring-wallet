@@ -591,6 +591,19 @@ describe("Room, wired to fb's room hooks", () => {
     expect(tree.getByTestId(id('ComposerMoreSetting')).props.children).toBe(line)
   })
 
+  // Review of #1467 (Brendan's side, IN-1228): Room.tsx passes the role from useRoomAgents on to the "+" sheet. The
+  // plain member's line, Rooms.OnlyCuratorsAddAgents with the row disabled, is the row above.
+  test.each([
+    ['curator', 'Rooms.CuratorMayAddAgent'],
+    ['admin', 'Rooms.AdminMayAddAgent'],
+  ] as const)('a %s, where the community has not said: "Add my agent" is on, with its line', async (role, line) => {
+    mockRoomAgents = { ...mockRoomAgents, setting: 'notStated', tier: 'open', role }
+    const tree = await openRoom()
+    await act(async () => fireEvent.press(tree.getByTestId(id('RoomComposerAttach'))))
+    expect(tree.getByTestId(id('ComposerMoreAddAgent')).props.accessibilityState).not.toMatchObject({ disabled: true })
+    expect(tree.getByTestId(id('ComposerMoreSetting')).props.children).toBe(line)
+  })
+
   test('"@no" offers the agents useRoomMentionables gives, and a pick puts the whole handle in the field', async () => {
     const tree = await openRoom()
     type(tree, 'ask @no')
