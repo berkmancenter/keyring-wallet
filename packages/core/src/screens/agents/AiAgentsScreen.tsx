@@ -27,6 +27,7 @@ import {
   useAgentActions,
   useAgentConnections,
   useConnectedAgentsServices,
+  usePersonaList,
 } from '../../modules/connected-agents/ConnectedAgentsProvider'
 import { isAgentRoomsEnabled } from '../../modules/connected-agents/agentRoomsFlag'
 import { answersOthersOffered } from '../../modules/connected-agents/answersOthers'
@@ -35,10 +36,11 @@ import { useHcpLane } from '../../modules/connected-agents/hcp/useHcpLane'
 import HcpAgentListView from '../../modules/connected-agents/hcp/screens/HcpAgentListView'
 import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
 import type { HcpConnection } from '../../modules/connected-agents/hcp/types'
-import AgentListView from '../../modules/connected-agents/screens/AgentListView'
+import AgentListView, { type FirstTimeAgents } from '../../modules/connected-agents/screens/AgentListView'
 import { lineOfAction } from '../../modules/connected-agents/actionLine'
 import SheetKeyboardLift from '../../modules/trust-tasks/components/SheetKeyboardLift'
 import type { AgentActionLine } from '../../modules/connected-agents/components/AgentActionNotice'
+import { AGENT_COLORS } from '../../modules/connected-agents/components/agentStyle'
 import ConnectScanView from '../../modules/connected-agents/screens/ConnectScanView'
 import { usePairCommand } from '../../modules/connected-agents/pairCommand'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
@@ -48,6 +50,7 @@ import { testIdWithKey } from '../../utils/testable'
 import { AgentExtendSheet, AgentRevokeSheet, agentRow, formatAgentTime } from './AgentDetailsScreen'
 import { AgentScanCamera } from './ConnectAgentScreen'
 import HcpNoticePoll from './HcpNoticePoll'
+import { useOpenJoinCommunity, useOpenMyVta } from './AgentNoVta'
 import { openConnectFor } from './connectRoute'
 
 /**
@@ -126,6 +129,79 @@ const AnswersOthersLines: React.FC<{
 }
 
 /**
+ * This VTA lists no identity, read to the end (eb, 283.x): a base agent cannot be connected yet. False until the list
+ * is first read and when its read failed: neither may ever say "you have no community" (the form's own check stays).
+ * Read again on each return to the screen (#1468's review: "Join a community", then Back, kept saying "Join a
+ * community first"); the first focus is the mount's own read. While it is read again the last answer stands, so the
+ * tab does not flash the steps between two reads.
+ */
+const useNoIdentity = (navigation: AiAgentsScreenProps['navigation']): boolean => {
+  const { personas, loading, failed, refresh } = usePersonaList()
+  const focused = useRef(false)
+  useEffect(
+    () =>
+      navigation.addListener('focus', () => {
+        if (focused.current) void refresh()
+        focused.current = true
+      }),
+    [navigation, refresh]
+  )
+  const [none, setNone] = useState(false)
+  useEffect(() => {
+    if (!loading) setNone(!failed && personas.length === 0)
+  }, [loading, failed, personas.length])
+  return none
+}
+
+/**
+ * Above the HCP scanner's pairing command when this VTA lists no identity (eb, 283.x): a note, not a gate. The camera,
+ * the paste and the command all stay usable, since temporary access needs no community.
+ */
+const ScanNeedsCommunity: React.FC<{ onJoin: () => void }> = ({ onJoin }) => {
+  const { t } = useTranslation()
+  return (
+    <View style={noticeStyles.box} testID={testIdWithKey('ConnectScanNeedsCommunity')}>
+      <ThemedText style={noticeStyles.text}>{t('ConnectedAgents.ScanNeedsCommunity')}</ThemedText>
+      <Pressable
+        onPress={onJoin}
+        accessibilityRole="button"
+        hitSlop={8}
+        style={noticeStyles.action}
+        testID={testIdWithKey('ConnectScanJoinCommunity')}
+      >
+        <ThemedText style={noticeStyles.actionText}>{t('ConnectedAgents.JoinCommunity')}</ThemedText>
+      </Pressable>
+    </View>
+  )
+}
+
+const noticeStyles = StyleSheet.create({
+  box: { gap: 2 },
+  text: { fontFamily: 'SourceSans3-Regular', fontSize: 15, lineHeight: 20, color: AGENT_COLORS.text },
+  action: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  actionText: {
+    fontFamily: 'SourceSans3-Bold',
+    fontSize: 15,
+    color: AGENT_COLORS.primary,
+    textDecorationLine: 'underline',
+  },
+})
+
+/** The HCP scanner's notice, when due: joining closes the sheet first, then opens joining a community. */
+const useScanNotice = (close: () => void, navigation: AiAgentsScreenProps['navigation']): React.ReactNode => {
+  const noIdentity = useNoIdentity(navigation)
+  const openJoin = useOpenJoinCommunity()
+  return noIdentity ? (
+    <ScanNeedsCommunity
+      onJoin={() => {
+        close()
+        openJoin()
+      }}
+    />
+  ) : undefined
+}
+
+/**
  * What a list gets when it is one side of the switch (on a VTA serving HCP): its Connect opens the one scanner that
  * routes by the code, and it says how many rows it has once read, for the switch's default.
  */
@@ -134,6 +210,14 @@ type ListSideProps = { onConnect?: () => void; onRows?: (rows: number) => void }
 /** The base list (HCP off), as it was before the HCP lane had a route; on an HCP VTA, the switch's first side. */
 const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigation, onConnect, onRows }) => {
   const { agents, loading, read, refresh } = useAgentConnections()
+  // The first-time tab (eb, 283.x): the setup steps, or, with no identity on this VTA, how to get one.
+  const noIdentity = useNoIdentity(navigation)
+  const pairCommand = usePairCommand()
+  const openJoin = useOpenJoinCommunity()
+  const openMyVta = useOpenMyVta()
+  const firstTime: FirstTimeAgents = noIdentity
+    ? { kind: 'noPersona', onJoinCommunity: openJoin, onOpenMyVta: openMyVta }
+    : { kind: 'setup', pairCommand }
   useEffect(() => {
     if (!loading) onRows?.(agents.length)
   }, [loading, agents.length, onRows])
@@ -207,6 +291,7 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigati
       }}
       onConnectAgain={(id) => navigation.navigate(Screens.ConnectAgent, { againFrom: id })}
       onRevoke={(id) => setSheet({ kind: 'revoke', id })}
+      firstTime={firstTime}
     />
   )
 
@@ -290,6 +375,7 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
   // The pairing command on the scanner's paste step, a stopgap until D63. TODO(D63): remove.
   const pairCommand = usePairCommand()
   const [scanning, setScanning] = useState(false)
+  const scanNotice = useScanNotice(() => setScanning(false), navigation)
   const [revoking, setRevoking] = useState<string | undefined>()
 
   // Read again on each return (a connect may have added one); the first focus is the mount's own read.
@@ -368,7 +454,12 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
       {scanning ? (
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setScanning(false)}>
           <ScanSheetLift>
-            <ConnectScanView camera={<AgentScanCamera onLink={onLink} />} onLink={onLink} pairCommand={pairCommand} />
+            <ConnectScanView
+              camera={<AgentScanCamera onLink={onLink} />}
+              onLink={onLink}
+              pairCommand={pairCommand}
+              notice={scanNotice}
+            />
           </ScanSheetLift>
         </Modal>
       ) : null}
@@ -442,6 +533,7 @@ const BothLists: React.FC<AiAgentsScreenProps> = (props) => {
   const onHcpRows = useCallback((n: number) => setRows((r) => (r.hcp === n ? r : { ...r, hcp: n })), [])
   const side: Side = picked ?? (rows.base === 0 && (rows.hcp ?? 0) > 0 ? 'hcp' : 'base')
   const [scanning, setScanning] = useState(false)
+  const scanNotice = useScanNotice(() => setScanning(false), navigation)
   const scan = useCallback(() => setScanning(true), [])
   const onLink = useCallback(
     (link: string) => {
@@ -488,7 +580,12 @@ const BothLists: React.FC<AiAgentsScreenProps> = (props) => {
       {scanning ? (
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setScanning(false)}>
           <ScanSheetLift>
-            <ConnectScanView camera={<AgentScanCamera onLink={onLink} />} onLink={onLink} pairCommand={pairCommand} />
+            <ConnectScanView
+              camera={<AgentScanCamera onLink={onLink} />}
+              onLink={onLink}
+              pairCommand={pairCommand}
+              notice={scanNotice}
+            />
           </ScanSheetLift>
         </Modal>
       ) : null}

@@ -78,12 +78,11 @@ describe('ConnectAgentForm', () => {
       'PurposeTaskExecution',
       'ForFourHours',
       'ForFourHoursHelper',
-      // The terminal helper's place holds the pairing command's row while D63 is to come.
-      'PairCommandShareLine',
-      'PairCommandHowTo',
     ]) {
       expect([key, tree.queryAllByText(`ConnectedAgents.${key}`).length]).toEqual([key, 1])
     }
+    // The pairing command is no longer on the form (eb, 283.x): the scanner it leads to draws it, before the camera.
+    expect(tree.queryByText('ConnectedAgents.PairCommandShareLine')).toBeNull()
     expect(tree.getByTestId(id('MemoryPicker'))).toBeTruthy()
     // The purposes are not checkboxes: nothing on this step picks them.
     expect(tree.getAllByTestId(id('MemoryPickerRow'))).toHaveLength(MEMORIES.length)
@@ -181,7 +180,9 @@ describe('ConnectScanView', () => {
     expect(panel.type).toBe('RCTScrollView')
     expect(within(panel).getByTestId(id('ConnectScanLink'))).toBeTruthy()
     expect(within(panel).getByTestId(id('ConnectScanLinkContinue'))).toBeTruthy()
-    expect(within(panel).getByTestId(id('PairCommandShare'))).toBeTruthy()
+    // The panel is for pasting only (eb, 283.x): the pairing command sits above, at the top of the screen.
+    expect(within(panel).queryByTestId(id('PairCommandRow'))).toBeNull()
+    expect(within(avoiderOf(tree)).getByTestId(id('ConnectScanTop'))).toBeTruthy()
   })
 
   it("once laid out, the avoider is offset by where it starts on screen, measured, not by the header's height", () => {
@@ -219,7 +220,8 @@ describe('ConnectScanView', () => {
 
   it("is drawn in Keyring's standard scanner frame: the camera fills the screen behind the viewfinder mask", () => {
     const tree = show(<ConnectScanView camera={<Text testID="the-camera">camera here</Text>} onLink={jest.fn()} />)
-    // The camera is the screen's own first child, as in components/misc/QRScanner.tsx: not inside a smaller box.
+    // The pairing command first (eb, 283.x: setup before any scanner), then the camera filling the rest of the screen,
+    // as in components/misc/QRScanner.tsx.
     type Node = { props?: { testID?: string }; children?: (Node | string)[] | null }
     const find = (node: Node | string | null, testID: string): Node | undefined => {
       if (!node || typeof node === 'string') return undefined
@@ -231,7 +233,9 @@ describe('ConnectScanView', () => {
       return undefined
     }
     const screen = find(tree.toJSON() as Node, id('ConnectScan'))
-    expect((screen?.children?.[0] as Node)?.props?.testID).toBe('the-camera')
+    expect((screen?.children?.[0] as Node)?.props?.testID).toBe(id('ConnectScanTop'))
+    const cameraArea = screen?.children?.[1] as Node
+    expect((cameraArea?.children?.[0] as Node)?.props?.testID).toBe('the-camera')
     // The same viewfinder mask, the standard scanner's: a QR code mask in white, laid over the whole screen.
     const overlay = tree.getByTestId(id('ConnectScanOverlay'))
     expect(overlay.props.pointerEvents).toBe('none')

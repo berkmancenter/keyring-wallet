@@ -92,10 +92,13 @@ export const AgentsSection: React.FC<AgentsSectionProps> = ({ own, others, onOpe
             style={[styles.row, i > 0 ? styles.rule : undefined]}
             onPress={() => onOpen(row.did)}
             accessibilityRole="button"
-            accessibilityLabel={`${row.name}, ${t('Rooms.AgentBadge')}, ${t('ConnectedAgents.BelongsTo', {
-              owner: row.owner,
-              ...RAW,
-            })}, @${row.handle}`}
+            // With no owner's name (one the phone cannot name, never shown by its label), no "Belongs to" at all.
+            accessibilityLabel={[
+              row.name,
+              t('Rooms.AgentBadge'),
+              ...(row.owner ? [t('ConnectedAgents.BelongsTo', { owner: row.owner, ...RAW })] : []),
+              `@${row.handle}`,
+            ].join(', ')}
             testID={testIdWithKey('AgentsSectionRow')}
           >
             <AgentAvatar size={44} />
@@ -104,9 +107,11 @@ export const AgentsSection: React.FC<AgentsSectionProps> = ({ own, others, onOpe
                 <ThemedText style={styles.name}>{row.name}</ThemedText>
                 <AgentTag />
               </View>
-              <ThemedText style={styles.line}>
-                {t('ConnectedAgents.BelongsTo', { owner: row.owner, ...RAW })}
-              </ThemedText>
+              {row.owner ? (
+                <ThemedText style={styles.line}>
+                  {t('ConnectedAgents.BelongsTo', { owner: row.owner, ...RAW })}
+                </ThemedText>
+              ) : null}
               <ThemedText style={styles.handle}>{`@${row.handle}`}</ThemedText>
             </View>
             <Icon name="chevron-right" size={22} color="#8E8E93" accessibilityElementsHidden />
