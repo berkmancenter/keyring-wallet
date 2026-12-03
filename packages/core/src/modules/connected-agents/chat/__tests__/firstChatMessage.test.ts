@@ -19,7 +19,14 @@ import { buildEnvelope, ENVELOPE_TYPE, type EnvelopeType, signEnvelope, verifyEn
 import { confirmedKey, introductionSent } from '../introduce'
 import { INTRODUCTION_TYPE } from '../introduction'
 import { MemorySeenIdStore } from '../seenIds'
-import { type AgentChatEvents, AgentChatService, DELIVERY_REASON_TAG, DELIVERY_TAG, LOG_PREFIX } from '../useAgentChat'
+import {
+  type AgentChatEvents,
+  AgentChatService,
+  DELIVERY_REASON_TAG,
+  DELIVERY_TAG,
+  HELD_MESSAGE_MAX_AGE_MS,
+  LOG_PREFIX,
+} from '../useAgentChat'
 
 const VTA = 'did:webvh:QmVta:vta.example.org'
 const MEDIATOR = 'did:peer:2.owners-mediator'
@@ -193,6 +200,9 @@ async function freshPairing(over: Partial<AgentConnection> = {}) {
 }
 
 const NOT_YET = { result: 'notSent' }
+const settle = async () => {
+  for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve))
+}
 
 describe('the first chat message goes once the introduction is sent', () => {
   it('a fresh pairing: introduced, then "Hi" seconds later, and the agent reads it and answers', async () => {
@@ -214,22 +224,107 @@ describe('the first chat message goes once the introduction is sent', () => {
     expect(await t.agentReads()).toEqual(['Hi', 'How are you?'])
   })
 
-  it('"Hi" before the introduction waits, and goes when tried again after it', async () => {
+  it('"Hi" before the introduction waits, and goes by itself, once, when the introduction is sent', async () => {
     const t = await freshPairing()
-    const first = await t.service.send(t.record.id, 'Hi')
-    expect(first).toMatchObject(NOT_YET)
+    expect(await t.service.send(t.record.id, 'Hi')).toMatchObject(NOT_YET)
+    expect(await t.service.send(t.record.id, 'Yo')).toMatchObject(NOT_YET)
     expect(t.sent).toEqual([])
     await t.introduce()
-    const { eventId } = first as { eventId: string }
-    expect(await t.service.retry(t.record.id, eventId)).toMatchObject({ result: 'sent' })
+    await settle()
+    expect(t.kinds()).toEqual([INTRODUCTION_TYPE, ENVELOPE_TYPE.chat, ENVELOPE_TYPE.chat])
+    expect(await t.agentReads()).toEqual(['Hi', 'Yo'])
+    // Heard from, and introduced again: nothing goes twice.
+    t.clock.now += 600 * SECOND
+    await t.reply('Hello')
+    await t.introduce()
+    await settle()
+    expect(await t.agentReads()).toEqual(['Hi', 'Yo'])
+  })
+
+  it('a message held before goes at the next start, and when the agent is heard from', async () => {
+    const t = await freshPairing()
+    await t.service.send(t.record.id, 'Hi')
+    t.service.stop()
+    await t.introduce()
+    await settle()
+    expect(await t.agentReads()).toEqual([])
+    await t.service.start()
+    await settle()
     expect(await t.agentReads()).toEqual(['Hi'])
+    const u = await freshPairing()
+    await u.introduce()
+    await u.set({ keyChanged: true })
+    await u.service.send(u.record.id, 'Hi')
+    await u.set({ keyChanged: false })
+    expect(await u.agentReads()).toEqual([])
+    u.clock.now += SECOND
+    await u.reply('Hello')
+    await settle()
+    expect(await u.agentReads()).toEqual(['Hi'])
+  })
+
+  it('a held message goes once, also when it is tried again at the same moment', async () => {
+    const t = await freshPairing()
+    const { eventId } = (await t.service.send(t.record.id, 'Hi')) as { eventId: string }
+    const introduced = t.introduce()
+    await Promise.allSettled([introduced, introduced.then(() => t.service.retry(t.record.id, eventId))])
+    await settle()
+    expect(await t.agentReads()).toEqual(['Hi'])
+    await expect(t.service.retry(t.record.id, eventId)).rejects.toThrow()
+    expect(await t.agentReads()).toEqual(['Hi'])
+  })
+
+  it.each([
+    ['a day old: goes', HELD_MESSAGE_MAX_AGE_MS, ['Hi']],
+    ['older: waits for its "Try again"', HELD_MESSAGE_MAX_AGE_MS + 1, []],
+  ])('a held message %s', async (_name, age, read) => {
+    const t = await freshPairing({ grantType: 'persistent', expiresAt: undefined })
+    const { eventId } = (await t.service.send(t.record.id, 'Hi')) as { eventId: string }
+    t.clock.now += age
+    await t.introduce()
+    await settle()
+    expect(await t.agentReads()).toEqual(read)
+    if (read.length === 0) {
+      expect(await t.service.retry(t.record.id, eventId)).toMatchObject({ result: 'sent' })
+      expect(await t.agentReads()).toEqual(['Hi'])
+    }
+  })
+
+  it('CONTROL: a message the carrier could not send, or refused, is not sent again by itself', async () => {
+    for (const carrier of [
+      { result: 'unreachable', reason: 'transport' },
+      { result: 'refused', code: 'x' },
+    ] as unknown as CarrierResult[]) {
+      const t = await freshPairing()
+      await t.introduce()
+      t.answer.next = () => carrier
+      await t.service.send(t.record.id, 'Hi')
+      t.answer.next = () => undefined
+      t.clock.now += SECOND
+      await t.reply('Hello')
+      await settle()
+      expect(await t.agentReads()).toEqual([])
+    }
+  })
+
+  it('CONTROL: what is held stays held while its key is changed, whatever is heard', async () => {
+    const t = await freshPairing()
+    await t.introduce()
+    await t.set({ keyChanged: true })
+    await t.service.send(t.record.id, 'Hi')
+    t.clock.now += SECOND
+    await t.reply('Hello')
+    t.service.stop()
+    await t.service.start()
+    await settle()
+    expect(await t.agentReads()).toEqual([])
   })
 
   it('each outcome is said with its reason, and no name of anything', async () => {
     const t = await freshPairing()
     await t.service.send(t.record.id, 'the words of it')
     await t.introduce()
-    await t.service.send(t.record.id, 'the words of it')
+    await settle()
     expect(t.lines).toEqual([
       `${LOG_PREFIX} a message: notSent (notConfirmed)`,
       `${LOG_PREFIX} a message: sent (sent/fenced)`,

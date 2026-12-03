@@ -68,7 +68,7 @@ const mediatorEndpoints: VtiMediatorEndpoints = {
 }
 
 /** The whole chat over a fake mediator session that logs every plaintext it is given to send. */
-function setup() {
+function setup(linked?: string) {
   const keyring = didKeySigner()
   const theAgent = didKeySigner()
   const agent = { ...keyring.agent, genericRecords: memoryGenericRecords(), config: { logger } } as unknown as Agent
@@ -104,6 +104,7 @@ function setup() {
     mediatorFor: async () => MEDIATOR,
     resolveMediator: async () => mediatorEndpoints,
     identityOf: async (_agent, did) => ({ did, kid: `${did}#x25519`, senderKey: {} as never }),
+    ...(linked ? { vtaDid: linked } : {}),
     makeSession: (_agent, _identity, _mediator, onMessage) => {
       inbound = onMessage
       return session as unknown as ChatMediatorSession
@@ -214,5 +215,93 @@ describe('chatDid is not announced (§11 Q7: the introduction is its own documen
     expect(JSON.stringify(envelopes[0].payload)).toContain('a message the scan must see')
     for (const envelope of envelopes) expect(envelope.issuer).toBe(chatDid)
     t.mounted.stop()
+  })
+})
+
+describe("at a start, the agents' mailboxes are opened", () => {
+  const flush = async () => {
+    for (let i = 0; i < 30; i++) await new Promise((resolve) => setImmediate(resolve))
+  }
+  const started = async (over: Record<string, unknown>, linked?: string) => {
+    const t = setup(linked)
+    const { introduction } = answeredIntroduction(t.keyring.did)
+    await t.store.put({ ...t.record, chatDid: t.keyring.did, introduction, ...over } as never)
+    await t.mounted.start()
+    await flush()
+    return t
+  }
+  const { answeredAt: _answered, ...unanswered } = answeredIntroduction().introduction as Record<string, unknown>
+
+  it('an agent that answered: its mailbox opens, what waited arrives, and nothing is sent', async () => {
+    const t = await started({})
+    expect(t.session.start).toHaveBeenCalledTimes(1)
+    expect(t.outbound).toEqual([])
+    const receipts: unknown[] = []
+    t.mounted.control.onReceipt((r) => receipts.push(r))
+    await t.fromAgent(ENVELOPE_TYPE.heartbeat, { at: new Date(FIXTURE_NOW).toISOString() })
+    expect(receipts).toEqual([expect.objectContaining({ result: 'heartbeat' })])
+  })
+
+  it('an agent introduced and not answered yet: the same', async () => {
+    const t = setup()
+    const document = (answeredIntroduction(t.keyring.did).introduction as { document: Record<string, unknown> })
+      .document
+    await t.store.put({
+      ...t.record,
+      chatDid: t.keyring.did,
+      introduction: {
+        document: { ...document, recipient: t.record.id },
+        lastSentAt: new Date(FIXTURE_NOW - 1000).toISOString(),
+      },
+    } as never)
+    await t.mounted.start()
+    await flush()
+    expect(t.session.start).toHaveBeenCalledTimes(1)
+    expect(t.outbound).toEqual([])
+  })
+
+  it.each<[string, Record<string, unknown>]>([
+    ['never introduced', { introduction: undefined }],
+    ['introduced, the introduction not taken', { introduction: unanswered }],
+    ['with no chat identity', { chatDid: undefined }],
+    ['under a changed key', { keyChanged: true }],
+    ['revoked', { state: 'revoked' }],
+    ['being revoked', { state: 'revoking' }],
+    ['expired', { state: 'expired' }],
+  ])('CONTROL: an agent %s: none is opened', async (_name, over) => {
+    const t = await started(over)
+    expect(t.session.start).not.toHaveBeenCalled()
+    expect(t.outbound).toEqual([])
+  })
+
+  it('CONTROL: an agent of another VTA: none is opened; of the VTA linked now, it is', async () => {
+    const other = await started({ vtaDid: 'did:webvh:other' }, 'did:webvh:linked')
+    expect(other.session.start).not.toHaveBeenCalled()
+    const linked = await started({ vtaDid: 'did:webvh:linked' }, 'did:webvh:linked')
+    expect(linked.session.start).toHaveBeenCalledTimes(1)
+  })
+
+  it('a send after it uses the mailbox that is open', async () => {
+    const t = await started({})
+    expect(t.session.start).toHaveBeenCalledTimes(1)
+    await t.mounted.chat.send(t.record.id, 'Hi')
+    expect(t.session.start).toHaveBeenCalledTimes(1)
+    expect(t.outbound).toHaveLength(1)
+  })
+
+  it('CONTROL: one that cannot open does not stop the start, and a stop meanwhile opens no more', async () => {
+    const t = setup()
+    t.session.start.mockRejectedValueOnce(new Error('no mediator'))
+    const { introduction } = answeredIntroduction(t.keyring.did)
+    await t.store.put({ ...t.record, chatDid: t.keyring.did, introduction } as never)
+    await expect(t.mounted.start()).resolves.toBeUndefined()
+    await flush()
+    const u = setup()
+    await u.store.put({ ...u.record, chatDid: u.keyring.did, introduction } as never)
+    const starting = u.mounted.start()
+    u.mounted.stop()
+    await starting
+    await flush()
+    expect(u.session.start).not.toHaveBeenCalled()
   })
 })

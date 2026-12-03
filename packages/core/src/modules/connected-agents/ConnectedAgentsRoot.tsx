@@ -116,6 +116,7 @@ function buildFor(agent: Agent, vtaDid: string, containerRef: { current: Contain
         store: new AgentConnectionStore(agent),
         kms: chatIdentityKms(agent),
         events: chatModuleEvents(agent),
+        vtaDid,
       })
     : undefined
   let sentLocale: string | undefined

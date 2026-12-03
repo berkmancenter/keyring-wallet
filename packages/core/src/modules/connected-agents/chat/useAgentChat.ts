@@ -71,6 +71,9 @@ import { type MentionReport, type MentionReportStore, MemoryMentionReportStore }
 
 export const LOG_PREFIX = '[ConnectedAgents:AgentChat]'
 
+/** A message that waited is sent by itself for this long after it was written: a day. */
+export const HELD_MESSAGE_MAX_AGE_MS = 24 * 60 * 60 * 1000
+
 /** Messages at the mediator with no reply before Keyring stops sending (§3.5; the mediator's own cap is 50). */
 export const AGENT_CHAT_STOP_AFTER = 20
 
@@ -306,7 +309,9 @@ export class AgentChatService {
 
   private async resumeLeft(): Promise<void> {
     for (const record of await this.deps.store.list()) {
-      if (record.chatConnectionId) await this.resume(record.id, ['sending', 'paced']).catch(() => undefined)
+      if (!record.chatConnectionId) continue
+      await this.resume(record.id, ['sending', 'paced']).catch(() => undefined)
+      await this.resumeHeld(record.id).catch(() => undefined)
     }
   }
 
@@ -315,6 +320,9 @@ export class AgentChatService {
       this.deps.control.onChat((message) => this.receive(message)),
       this.deps.control.onReceipt((receipt) => {
         if (!('agentId' in receipt)) return
+        // What waited for the introduction, or for the agent, goes now.
+        if (receipt.result !== 'refused') void this.resumeHeld(receipt.agentId).catch(() => undefined)
+        if (receipt.result === 'introductionSent') return
         const before = this.mismatched.has(receipt.agentId)
         if (receipt.result === 'refused') {
           if (receipt.refusal === 'versionMismatch') this.mismatched.add(receipt.agentId)
@@ -495,12 +503,30 @@ export class AgentChatService {
    * not go (paced again, which reschedules; the stop at 20; or a failure).
    */
   public resume(agentId: string, deliveries: readonly AgentChatDelivery[] = ['paced']): Promise<void> {
+    return this.resumeWhere(agentId, (e) => deliveries.includes(deliveryOf(e) as AgentChatDelivery))
+  }
+
+  /**
+   * Send what was not sent because it waited (`notConfirmed`), oldest first: never what the carrier refused or could not
+   * send, and never a message older than {@link HELD_MESSAGE_MAX_AGE_MS}, which keeps its "Try again".
+   */
+  private resumeHeld(agentId: string): Promise<void> {
+    return this.resumeWhere(
+      agentId,
+      (e) =>
+        deliveryOf(e) === 'notSent' &&
+        e.getTag(DELIVERY_REASON_TAG) === 'notConfirmed' &&
+        this.now - e.sentTime.getTime() <= HELD_MESSAGE_MAX_AGE_MS
+    )
+  }
+
+  private resumeWhere(agentId: string, due: (event: ChatEventRecord) => boolean): Promise<void> {
     return this.locked(agentId, async () => {
       const record = await this.deps.store.get(agentId)
       if (!record || this.mismatched.has(agentId)) return
       const events = await this.deps.events.list(chatConnectionOf(record))
       const waiting = events
-        .filter((e) => e.role === 'sent' && deliveries.includes(deliveryOf(e) as AgentChatDelivery))
+        .filter((e) => e.role === 'sent' && due(e))
         .sort((a, b) => a.sentTime.getTime() - b.sentTime.getTime() || (a.eventId < b.eventId ? -1 : 1))
       for (const event of waiting) {
         // A `sending` one is already counted; a paced one is about to be.
