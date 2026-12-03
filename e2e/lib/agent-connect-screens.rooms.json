@@ -185,14 +185,14 @@
       "step": "7.13",
       "marker": "AgentRoomSetting",
       "frame": null,
-      "noFrame": "a room whose community has not said agents are welcome (today, every room: no `agents` member in VTI, §3.8): \"Add an agent\" is off, with CommunityNotStated under it and no \"Add anyway\" (PLAN:644); no frame draws it",
+      "noFrame": "a room whose community has not said agents are welcome (today, every room: no `agents` member in VTI, §3.8): \"Add an agent\" is off and no \"Add anyway\" (PLAN:644); to a member, OnlyCuratorsAddAgents under it (#1467: a curator or admin may add one); no frame draws it",
       "kit": null,
       "words": [
         "ConnectedAgents.AgentsInThisRoom",
         "Rooms.AgentBadge",
         "ConnectedAgents.BelongsTo",
         "ConnectedAgents.AddAnAgent",
-        "ConnectedAgents.CommunityNotStated",
+        "Rooms.OnlyCuratorsAddAgents",
         "ConnectedAgents.AgentsUseEveryRoom"
       ]
     }

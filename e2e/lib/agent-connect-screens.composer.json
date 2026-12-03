@@ -27,7 +27,7 @@
       "marker": "ComposerMoreSetting",
       "frame": "33-composer-plus-refused.png",
       "kit": null,
-      "words": ["ConnectedAgents.AddAFile", "ConnectedAgents.AddMyAgent", "ConnectedAgents.CommunityNotStated"],
+      "words": ["ConnectedAgents.AddAFile", "ConnectedAgents.AddMyAgent", "Rooms.OnlyCuratorsAddAgents"],
       "frameOnly": [
         {
           "what": "the room behind the sheet, its header and its post",
@@ -35,7 +35,7 @@
         },
         {
           "what": "the sheet over a room marked \"Private\"",
-          "why": "a private room is not offered (backlog 3, ruling 7: useRoomAgents gives offered: false), so its \"+\" picks a file at once; this state draws an open room whose community has not said agents are allowed (§3.8)"
+          "why": "a private room is not offered (backlog 3, ruling 7: useRoomAgents gives offered: false), so its \"+\" picks a file at once; this state draws an open room whose community has not said agents are allowed (§3.8), as a member sees it (OnlyCuratorsAddAgents; #1467)"
         }
       ]
     },
