@@ -130,7 +130,14 @@ describe('useRoomAgents', () => {
     expect(result.current.tier).toBe('open')
     expect(result.current.inRoom).toEqual([
       // owner: the persona the agent belongs to, by its name, for the row's "Belongs to <owner>" (D55).
-      { agentId: here.id, name: 'Here', memoryNames: ['Education', 'Healthcare'], owner: 'Ada at work' },
+      // ownerPersonaDid: beside it, so a view names it for the person (283.9; additive, Brendan's OK, Notes 00:54Z).
+      {
+        agentId: here.id,
+        name: 'Here',
+        memoryNames: ['Education', 'Healthcare'],
+        owner: 'Ada at work',
+        ownerPersonaDid: PERSONA,
+      },
     ])
     expect(result.current.addable.map((a) => [a.agentId, a.widens])).toEqual([
       [fresh.id, { context: 'Ada' }],
@@ -149,7 +156,7 @@ describe('useRoomAgents', () => {
     expect(result.current.addable).toEqual([])
     // 283.7: still never addable (ruling 4), but said: one active agent of one other persona, by that persona's name.
     // The revoked one is not counted. Bob's persona is not among the phone's personas here, so it has no name.
-    expect(result.current.elsewhere).toEqual({ personaNames: [''], agents: 1 })
+    expect(result.current.elsewhere).toEqual({ personaNames: [''], personaDids: [OTHER_PERSONA], agents: 1 })
     expect(result.current.personaDid).toBe(PERSONA)
   })
 
@@ -182,7 +189,7 @@ describe('useRoomAgents', () => {
     } as unknown as ConnectedAgentsServices
     const { result } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(named) })
     await waitFor(() => expect(result.current.offered).toBe(true))
-    expect(result.current.elsewhere).toEqual({ personaNames: ['Ada at home'], agents: 2 })
+    expect(result.current.elsewhere).toEqual({ personaNames: ['Ada at home'], personaDids: [OTHER_PERSONA], agents: 2 })
   })
 
   it('CONTROL: only agents of this persona (or none active elsewhere): no elsewhere at all', async () => {
