@@ -57,6 +57,12 @@ export const LIVE_RENEW_BEFORE_MS = 60_000
 export const LIVE_RETRY_MS = 10 * 60_000
 /** After a live request got no answer, how long before the next. */
 export const LIVE_NO_ANSWER_MS = 60_000
+/**
+ * A live watch whose renewal has been out this long with no answer counts as not watched, so the open room's 10 s
+ * tick runs again until it is answered (report 4ATE-SXGE: a renewal asked on a silent socket left the room on its
+ * 120 s poll while the watch still read as live).
+ */
+export const LIVE_SILENT_MS = 10_000
 
 /**
  * The watch task's versions, newest first. A one-shot watch, and a cancel, go at the newest the agent serves, and step
@@ -93,7 +99,9 @@ export interface RoomWatchDeps {
 }
 
 type Watch =
-  | { state: 'arming'; member: string; host: string; since: number }
+  // `before`: a watch was held when this arming was asked (renewed, or moved between live and one-shot), and a signal
+  // of it may still come: one is read. A first arming has none, and a signal before its answer is not trusted.
+  | { state: 'arming'; member: string; host: string; since: number; before?: true }
   | { state: 'armed'; member: string; host: string; since: number; expiresAt: number }
   | { state: 'live'; member: string; host: string; since: number; expiresAt: number }
   // `signalled`: the room's version the host's signal named (`latestVersion`), the floor of the next arming.
@@ -110,8 +118,8 @@ export class RoomWatches {
   private readonly liveHeld = new Set<string>()
   /** Live requests waiting to go, by member and host. */
   private readonly wantedLive = new Map<string, Map<string, number>>()
-  /** Rooms with a live request waiting or out: one at a time for a room. */
-  private readonly askingLive = new Set<string>()
+  /** Rooms with a live request waiting or out: one at a time for a room. With when it was asked. */
+  private readonly askingLive = new Map<string, number>()
   /** Rooms not asked live again before a time: the host did not arm one live, or the request got no answer. */
   private readonly noLiveUntil = new Map<string, number>()
   /** Why no live watch goes out this session (the agent held or refused the task itself); undefined while they may. */
@@ -180,7 +188,9 @@ export class RoomWatches {
     const rooms = this.wanted.get(k) ?? new Map<string, number>()
     rooms.set(roomId, Math.max(sinceVersion, rooms.get(roomId) ?? 0))
     this.wanted.set(k, rooms)
-    this.watches.set(roomId, { state: 'arming', member, host, since: sinceVersion })
+    const before =
+      same?.state === 'armed' || same?.state === 'live' || (same?.state === 'arming' && same.before === true)
+    this.watches.set(roomId, { state: 'arming', member, host, since: sinceVersion, ...(before ? { before } : {}) })
     this.kick()
   }
 
@@ -197,12 +207,43 @@ export class RoomWatches {
     this.wantLive(roomId, w.member, w.host, w.since, w)
   }
 
-  /** True while `roomId` has a watch armed that has neither fired nor lapsed: its timed poll can wait. */
+  /**
+   * True while `roomId` has a watch armed that has neither fired nor lapsed: its timed poll can wait. A live watch whose
+   * renewal has had no answer for {@link LIVE_SILENT_MS} is not counted, so the room is read on its tick meanwhile.
+   */
   watched(roomId: string): boolean {
     // Off: no room counts as watched, so every one is polled at today's pace, whatever was armed before.
     if (!this.deps.on()) return false
     const w = this.watches.get(roomId)
+    if (w?.state === 'live') {
+      const asked = this.askingLive.get(roomId)
+      if (asked !== undefined && this.deps.now() - asked >= LIVE_SILENT_MS) return false
+    }
     return (w?.state === 'armed' || w?.state === 'live') && w.expiresAt > this.deps.now()
+  }
+
+  /**
+   * The session to the agent was renewed (its socket reopened, the session replaced, the link back after a drop): a
+   * watch asked on the old socket, or held by a host whose signal went there, may never be heard. Every watch armed or
+   * live is asked again from the version it holds, live where a screen holds the room, and reads as not watched until
+   * answered, so the room's tick reads it meanwhile (report 4ATE-SXGE). A watch still being asked for is left to its
+   * own answer.
+   */
+  sessionRenewed(): void {
+    if (!this.deps.on()) return
+    let again = 0
+    for (const [roomId, w] of [...this.watches.entries()]) {
+      if (w.state !== 'armed' && w.state !== 'live') continue
+      this.watches.delete(roomId)
+      this.askingLive.delete(roomId)
+      for (const rooms of this.wantedLive.values()) rooms.delete(roomId)
+      this.want(roomId, w.member, w.host, w.since)
+      // Held until now: a signal of that watch may still come while this one is asked for (`signal`).
+      const asking = this.watches.get(roomId)
+      if (asking?.state === 'arming') this.watches.set(roomId, { ...asking, before: true })
+      again++
+    }
+    if (again > 0) this.deps.warn(`rooms: the session to the agent was renewed: ${again} watches asked again`)
   }
 
   /**
@@ -220,6 +261,10 @@ export class RoomWatches {
     if (!w || w.member !== changed.member || w.host !== changed.host) return undefined
     // A live watch is not spent by a signal: the next change is signalled too, with nothing armed in between.
     if (w.state === 'live') return changed.roomId
+    // Being asked for again while a watch was held (a renewed session, a switch between live and one-shot): a signal of
+    // the watch held before still names a change, and is read once (4ATE-SXGE: one dropped here was the agent's reply,
+    // unseen). The arming's answer says how the room is held from then on. A first arming trusts none before it.
+    if (w.state === 'arming' && w.before) return changed.roomId
     if (w.state !== 'armed') return undefined
     // The agent has forgotten it: one arming, one signal. The read that follows arms it again.
     this.watches.set(changed.roomId, {
@@ -305,7 +350,7 @@ export class RoomWatches {
       if (held.expiresAt - this.deps.now() > LIVE_RENEW_BEFORE_MS) return
     }
     if (this.askingLive.has(roomId)) return
-    this.askingLive.add(roomId)
+    this.askingLive.set(roomId, this.deps.now())
     const k = group(member, host)
     const rooms = this.wantedLive.get(k) ?? new Map<string, number>()
     rooms.set(roomId, since)

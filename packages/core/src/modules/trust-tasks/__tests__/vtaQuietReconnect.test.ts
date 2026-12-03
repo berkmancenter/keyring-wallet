@@ -160,6 +160,35 @@ describe('a drop found because the app was away', () => {
     mockClient.checkAlive.mockReset()
   })
 
+  it("back after a drop, the session's listeners hear it renewed; and from the client's own renewal (4ATE-SXGE)", async () => {
+    const c = await onlineController()
+    const renewed = jest.fn()
+    const stop = c.vta.onSessionRenewed(renewed)
+    // CONTROL: online from the start, nothing renewed.
+    expect(renewed).not.toHaveBeenCalled()
+    c.vta.backgrounded()
+    c.at(T0 + 60_000)
+    c.drop()
+    mockClient.connect.mockImplementation(async () => {
+      mockClient.isConnected = true
+    })
+    c.at(T0 + 660_000)
+    const back = c.vta.foregrounded({} as never)
+    c.at(T0 + 661_500)
+    await back
+    await settle()
+    expect(renewed).toHaveBeenCalledTimes(1)
+    // The client's own renewal (its socket reopened, its session replaced) reaches the same listeners.
+    const options = mockedVtaClient.mock.calls[mockedVtaClient.mock.calls.length - 1][3] as {
+      onSessionRenewed: () => void
+    }
+    options.onSessionRenewed()
+    expect(renewed).toHaveBeenCalledTimes(2)
+    stop()
+    options.onSessionRenewed()
+    expect(renewed).toHaveBeenCalledTimes(2)
+  })
+
   it('just after coming back (the alive check finds it): quiet too, and shown once its 5 s are up', async () => {
     const c = await onlineController()
     c.vta.backgrounded()
