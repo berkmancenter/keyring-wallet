@@ -129,12 +129,28 @@ const AnswersOthersLines: React.FC<{
 }
 
 /**
- * This VTA lists no identity, read to the end (eb, 283.x): a base agent cannot be connected yet. False while the list
- * is read and when its read failed: neither may ever say "you have no community" (the form's own check stays).
+ * This VTA lists no identity, read to the end (eb, 283.x): a base agent cannot be connected yet. False until the list
+ * is first read and when its read failed: neither may ever say "you have no community" (the form's own check stays).
+ * Read again on each return to the screen (#1468's review: "Join a community", then Back, kept saying "Join a
+ * community first"); the first focus is the mount's own read. While it is read again the last answer stands, so the
+ * tab does not flash the steps between two reads.
  */
-const useNoIdentity = (): boolean => {
-  const { personas, loading, failed } = usePersonaList()
-  return !loading && !failed && personas.length === 0
+const useNoIdentity = (navigation: AiAgentsScreenProps['navigation']): boolean => {
+  const { personas, loading, failed, refresh } = usePersonaList()
+  const focused = useRef(false)
+  useEffect(
+    () =>
+      navigation.addListener('focus', () => {
+        if (focused.current) void refresh()
+        focused.current = true
+      }),
+    [navigation, refresh]
+  )
+  const [none, setNone] = useState(false)
+  useEffect(() => {
+    if (!loading) setNone(!failed && personas.length === 0)
+  }, [loading, failed, personas.length])
+  return none
 }
 
 /**
@@ -172,8 +188,8 @@ const noticeStyles = StyleSheet.create({
 })
 
 /** The HCP scanner's notice, when due: joining closes the sheet first, then opens joining a community. */
-const useScanNotice = (close: () => void): React.ReactNode => {
-  const noIdentity = useNoIdentity()
+const useScanNotice = (close: () => void, navigation: AiAgentsScreenProps['navigation']): React.ReactNode => {
+  const noIdentity = useNoIdentity(navigation)
   const openJoin = useOpenJoinCommunity()
   return noIdentity ? (
     <ScanNeedsCommunity
@@ -195,7 +211,7 @@ type ListSideProps = { onConnect?: () => void; onRows?: (rows: number) => void }
 const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigation, onConnect, onRows }) => {
   const { agents, loading, read, refresh } = useAgentConnections()
   // The first-time tab (eb, 283.x): the setup steps, or, with no identity on this VTA, how to get one.
-  const noIdentity = useNoIdentity()
+  const noIdentity = useNoIdentity(navigation)
   const pairCommand = usePairCommand()
   const openJoin = useOpenJoinCommunity()
   const openMyVta = useOpenMyVta()
@@ -359,7 +375,7 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
   // The pairing command on the scanner's paste step, a stopgap until D63. TODO(D63): remove.
   const pairCommand = usePairCommand()
   const [scanning, setScanning] = useState(false)
-  const scanNotice = useScanNotice(() => setScanning(false))
+  const scanNotice = useScanNotice(() => setScanning(false), navigation)
   const [revoking, setRevoking] = useState<string | undefined>()
 
   // Read again on each return (a connect may have added one); the first focus is the mount's own read.
@@ -517,7 +533,7 @@ const BothLists: React.FC<AiAgentsScreenProps> = (props) => {
   const onHcpRows = useCallback((n: number) => setRows((r) => (r.hcp === n ? r : { ...r, hcp: n })), [])
   const side: Side = picked ?? (rows.base === 0 && (rows.hcp ?? 0) > 0 ? 'hcp' : 'base')
   const [scanning, setScanning] = useState(false)
-  const scanNotice = useScanNotice(() => setScanning(false))
+  const scanNotice = useScanNotice(() => setScanning(false), navigation)
   const scan = useCallback(() => setScanning(true), [])
   const onLink = useCallback(
     (link: string) => {

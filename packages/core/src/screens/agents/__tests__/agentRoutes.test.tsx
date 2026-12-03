@@ -244,6 +244,27 @@ const navigation = () => ({
   addListener: jest.fn(() => () => undefined),
 })
 type Nav = ReturnType<typeof navigation>
+
+// #1468's review: "Join a community", then Back, and the screen (still mounted) said "Join a community first". The
+// identities, as a list the person can gain one on while away: read again only when `refresh` is called.
+const identitiesGainedAway = () => {
+  const refresh = jest.fn()
+  mockHooks.usePersonaList = jest.fn(() => {
+    const [personas, setPersonas] = React.useState<{ did: string; name: string }[]>([])
+    const read = React.useCallback(async () => {
+      refresh()
+      setPersonas([BROOK_IDENTITY])
+    }, [])
+    return { personas, loading: false, failed: false, refresh: read }
+  })
+  return refresh
+}
+// Every focus listener the screen added, called as one return to it.
+const focusAgain = (nav: Nav) =>
+  act(() => {
+    for (const [event, listener] of nav.addListener.mock.calls as unknown as [string, () => void][])
+      if (event === 'focus') listener()
+  })
 // A screen's navigation and route, as far as the containers use them.
 const screenProps = (nav: Nav, params?: object) =>
   ({ navigation: nav, route: { key: 'r', name: 'r', params } }) as unknown as { navigation: never; route: never }
@@ -373,6 +394,23 @@ describe('AiAgentsScreen', () => {
       expect(view.getByTestId(id('AgentNoPersona'))).toBeTruthy()
       expect(view.getByTestId(id('AgentNoPersonaJoin'))).toBeTruthy()
       expect(view.queryByTestId(id('AgentListSetup'))).toBeNull()
+    })
+
+    it('no identity, then one joined while away: on the return the identities are read again and the steps show', async () => {
+      empty()
+      const readAgain = identitiesGainedAway()
+      const nav = navigation()
+      const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+      expect(view.getByTestId(id('AgentNoPersona'))).toBeTruthy()
+      // The first focus is the mount's own read: nothing read again.
+      await focusAgain(nav)
+      expect(readAgain).not.toHaveBeenCalled()
+      expect(view.getByTestId(id('AgentNoPersona'))).toBeTruthy()
+      // Back from joining.
+      await focusAgain(nav)
+      expect(readAgain).toHaveBeenCalledTimes(1)
+      expect(view.queryByTestId(id('AgentNoPersona'))).toBeNull()
+      expect(view.getByTestId(id('AgentListSetup'))).toBeTruthy()
     })
 
     it('CONTROL: identities still being read, or a read that failed, never say "no community": the steps', () => {
@@ -819,6 +857,20 @@ describe('the HCP routes (backlog 4 part 5)', () => {
           const view = openScanner({ personas: [] })
           fireEvent.press(view.getByTestId(id('ConnectScanJoinCommunity')))
           expect(view.queryByTestId(id('ConnectScan'))).toBeNull()
+        })
+
+        it('none, then one joined while away: on the return the note is gone from the scanner', async () => {
+          on()
+          baseList([agentView({ id: 'did:key:base-1', name: 'Base helper' })])
+          const readAgain = identitiesGainedAway()
+          const nav = navigation()
+          const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+          await focusAgain(nav)
+          await focusAgain(nav)
+          expect(readAgain).toHaveBeenCalled()
+          fireEvent.press(view.getByTestId(id('AgentListConnect')))
+          expect(view.getByTestId(id('ConnectScanTop'))).toBeTruthy()
+          expect(view.queryByTestId(id('ConnectScanNeedsCommunity'))).toBeNull()
         })
 
         it('CONTROL: an identity on this VTA, identities being read, or a read that failed: no note', () => {
