@@ -241,6 +241,9 @@ export class RoomWatches {
       // Held until now: a signal of that watch may still come while this one is asked for (`signal`).
       const asking = this.watches.get(roomId)
       if (asking?.state === 'arming') this.watches.set(roomId, { ...asking, before: true })
+      // Asked live (`wantLive` records no watch): recorded as being armed too, so that signal is read as well.
+      else if (!asking && this.askingLive.has(roomId))
+        this.watches.set(roomId, { state: 'arming', member: w.member, host: w.host, since: w.since, before: true })
       again++
     }
     if (again > 0) this.deps.warn(`rooms: the session to the agent was renewed: ${again} watches asked again`)
@@ -359,6 +362,20 @@ export class RoomWatches {
   }
 
   /**
+   * Arm `roomId` one signal at a time where its live request did not make it live. A room a renewal asked live again
+   * (`sessionRenewed`) is held as being armed: that entry is replaced, not left to stop `want` (it would return on
+   * it), and a signal of the watch held before the renewal is still read while the one-shot watch is asked for.
+   */
+  private wantOneShot(roomId: string, member: string, host: string, since: number): void {
+    const held = this.watches.get(roomId)
+    const renewed = held?.state === 'arming' && held.before === true
+    if (held?.state === 'arming') this.watches.delete(roomId)
+    this.want(roomId, member, host, since)
+    const asking = this.watches.get(roomId)
+    if (renewed && asking?.state === 'arming') this.watches.set(roomId, { ...asking, before: true })
+  }
+
+  /**
    * The version a one-shot watch, or a cancel, goes at: the newest the agent serves and has not refused as not served
    * (its list can be older than the agent). None when no version is left.
    */
@@ -415,7 +432,7 @@ export class RoomWatches {
       if (this.liveStopped || this.stopped) {
         for (const [roomId, since] of all) {
           this.askingLive.delete(roomId)
-          this.want(roomId, member, host, since)
+          this.wantOneShot(roomId, member, host, since)
         }
         continue
       }
@@ -472,7 +489,7 @@ export class RoomWatches {
         this.noLiveUntil.set(roomId, this.deps.now() + (code ? LIVE_RETRY_MS : LIVE_NO_ANSWER_MS))
         // A live watch held here keeps its lease's end: a renewal with no answer may still have landed, and past that
         // end the room is polled and armed again. Where none is held, the room is watched one signal at a time.
-        if (this.watches.get(roomId)?.state !== 'live') this.want(roomId, member, host, since)
+        if (this.watches.get(roomId)?.state !== 'live') this.wantOneShot(roomId, member, host, since)
       }
       return
     }
@@ -485,7 +502,9 @@ export class RoomWatches {
       const before = this.watches.get(roomId)
       if (outcome?.armed && outcome.live && Number.isFinite(expiresAt) && this.liveHeld.has(roomId)) {
         this.watches.set(roomId, { state: 'live', member, host, since: Math.max(since, before?.since ?? 0), expiresAt })
-        if (before?.state !== 'live') this.deps.warn(`rooms: ${this.deps.logRef(roomId)} is watched live`)
+        // A renewal's asking again (`sessionRenewed`) of a room watched live before is not news.
+        if (before?.state !== 'live' && !(before?.state === 'arming' && before.before))
+          this.deps.warn(`rooms: ${this.deps.logRef(roomId)} is watched live`)
         continue
       }
       // Not live, or no longer wanted live. Whatever the host holds now is ended by the one-shot watch armed next: a
@@ -504,8 +523,8 @@ export class RoomWatches {
       // A refused first asking leaves a one-shot watch already armed in place (the agent keeps it), so that one is
       // kept. Anything else is armed again, one-shot: a renewal the host refused is forgotten by the agent.
       const kept = !outcome?.armed && before?.state === 'armed' && before.expiresAt > this.deps.now()
-      if (!kept) this.watches.delete(roomId)
-      this.want(roomId, member, host, Math.max(since, before?.since ?? 0))
+      if (!kept && before?.state !== 'arming') this.watches.delete(roomId)
+      this.wantOneShot(roomId, member, host, Math.max(since, before?.since ?? 0))
     }
   }
 
