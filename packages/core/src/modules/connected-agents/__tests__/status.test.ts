@@ -103,6 +103,25 @@ describe('viewOf: a record of another VTA', () => {
   })
 })
 
+describe('viewOf: rooms', () => {
+  const opts = { now: FIXTURE_NOW, names: fixtureNames }
+  it('is marked for an agent added to a room, and not for one with none', () => {
+    const record = agentRecord()
+    expect(viewOf(record, opts)?.hasRooms).toBeUndefined()
+    expect(viewOf({ ...record, rooms: [] }, opts)?.hasRooms).toBeUndefined()
+    const room = {
+      roomId: 'room-1',
+      hostDid: 'did:webvh:host.example:one',
+      name: 'Room',
+      tier: 'open' as const,
+      addedAt: new Date(FIXTURE_NOW).toISOString(),
+      personaDid: 'did:webvh:vta.example:persona',
+      personaContext: 'persona-ctx',
+    }
+    expect(viewOf({ ...record, rooms: [room] }, opts)?.hasRooms).toBe(true)
+  })
+})
+
 describe('viewOf: what a screen draws', () => {
   it('names memories, never shows a context id as a name, and carries the purposes for Extend', () => {
     const view = viewForStatus('connectedUntil')

@@ -169,4 +169,6 @@ export type AgentView = {
   ownerName?: string
   /** True when the agent was connected through a VTA other than the one linked now (nothing is asked about it). */
   otherVta?: boolean
+  /** True when the agent was added to at least one room (`record.rooms`). */
+  hasRooms?: boolean
 }
