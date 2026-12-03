@@ -7,6 +7,7 @@
 import { act, renderHook } from '@testing-library/react-native'
 import { AppState } from 'react-native'
 
+import { VtiRefusal } from '../../trust-tasks/module/vtiAgent'
 import { toInertText } from '../inertText'
 import {
   emptyMessageCache,
@@ -16,7 +17,7 @@ import {
   setMessageCacheBiometryGate,
 } from '../messageCache'
 import { resetKeptListings } from '../keptListings'
-import { RoomsRefused, type Note, type NoteList, type NoteSummary, type RoomsService } from '../types'
+import { type Note, type NoteList, type NoteSummary, type RoomsService } from '../types'
 import { MESSAGE_KEEP_DELAY_MS, type RoomPosts, useRoomPosts } from '../useRoomPosts'
 import { cacheWallet } from './fixtures/cacheWallet'
 
@@ -179,7 +180,7 @@ describe('keeping what the room drew', () => {
     const r = roomWith([note('a', 1)])
     r.hold()
     const { unmount } = await open(r.service)
-    await r.fail(new RoomsRefused('listNotes', 'notAMember', false, 'not a member'))
+    await r.fail(new VtiRefusal('rooms/keys/browse:notAMember', 'not a member'))
     unmount()
     await flush()
     expect(keptWords(r.wallet)).not.toContain('the words of')
@@ -249,7 +250,7 @@ describe('opening on the kept posts', () => {
     r.hold()
     const hook = await open(r.service)
     expect(keys(hook.result.current.posts)).toEqual(['b', 'a'])
-    await r.fail(new RoomsRefused('listNotes', 'notAMember', false, 'not a member'))
+    await r.fail(new VtiRefusal('rooms/keys/browse:notAMember', 'not a member'))
     expect(hook.result.current.posts).toBeUndefined()
     expect(hook.result.current.failed).toBe(true)
     expect(keptWords(r.wallet)).not.toContain('kept')
@@ -264,6 +265,25 @@ describe('opening on the kept posts', () => {
     expect(hook.result.current.posts).toBeUndefined()
     expect(hook.result.current.unconfirmed).toBe(false)
     expect(keptWords(r.wallet)).toContain('kept b')
+  })
+
+  it('a copy read only after the first listing failed is not drawn', async () => {
+    const r = roomWith([note('a', 1)])
+    await keptBefore(r)
+    r.hold()
+    let read: () => void = () => undefined
+    const held = new Promise<void>((resolve) => (read = resolve))
+    const findById = r.wallet.genericRecords.findById.getMockImplementation()!
+    r.wallet.genericRecords.findById.mockImplementation(async (id: string) => {
+      await held
+      return findById(id)
+    })
+    const hook = await open(r.service)
+    await r.fail(new Error('offline'))
+    await act(async () => read())
+    await flush()
+    expect(hook.result.current.failed).toBe(true)
+    expect(hook.result.current.posts).toBeUndefined()
   })
 
   it('control: another identity on the phone opens on nothing', async () => {
