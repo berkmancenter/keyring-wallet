@@ -4,9 +4,9 @@
  * phone, so while the room is in view and the app in the foreground, new posts are asked for every few seconds
  * (`useRoomPosts`); one arrives at the bottom, in view only if the member is there already. Sending goes to the
  * bottom, as the person-to-person chat does. Pull to refresh is offered while there are no posts to show; with posts,
- * a poll that fails says "Couldn't refresh · Try again" at the bottom until one succeeds. Above the posts,
- * the room's name and tier and who the member posts as; and a warning when the member's agent found the host's
- * answer inconsistent (records dropped or replayed).
+ * a poll that fails says "Couldn't refresh · Try again" at the bottom until one succeeds. The room's name, community and
+ * kind are in the bar (RoomBarTitle), and who the member posts as is in the composer. Above the posts, a warning when the
+ * member's agent found the host's answer inconsistent (records dropped or replayed).
  *
  * A post's words are its chat message, or the record as it was written: inert either way, never followed. Below the
  * posts, the composer: a post shows at once as sending, and stays, marked, if it could not be sent. Where the member
@@ -22,7 +22,7 @@
  * be withdrawn, with words or without, as their message may. A reaction or a change shows at once, and the room's own
  * list takes over once it has stored it; one that fails is taken back, and the screen says why (pendingRecordWrites).
  *
- * The screen is the chat alone (rooms in Messages, R2, chat B). The header opens the room's details (RoomInfo), and
+ * The screen is the chat alone (rooms in Messages, R2, chat B). The bar's title opens the room's details (RoomInfo), and
  * from there its files, its notes (titled records and the markers of removed ones, which the chat leaves out) and its
  * members, each a screen of its own. The files' "Add a file" comes back here with `attach`, and the composer's "+"
  * opens. Reached only while the rooms flag is on.

@@ -26,6 +26,12 @@ jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('../../../../__mocks__/@react-navigation/native'),
   useRoute: () => ({ params: { roomId: mockRoomId } }),
 }))
+// The rooms Messages already has a row for: none unless a test gives some.
+let mockRows: { roomId: string; roomName: string; nameFrom: string; communityDid: string; tier?: string }[] = []
+jest.mock('../useRoomRows', () => ({
+  ...jest.requireActual('../useRoomRows'),
+  useRoomRows: () => ({ rows: mockRows, failed: false }),
+}))
 const PLANNING = 'did:webvh:sample:planning'
 const WELCOME = 'did:webvh:sample:welcome-desk'
 let mockRoomId = PLANNING
@@ -49,6 +55,7 @@ const show = async () => {
 
 beforeEach(() => {
   mockRoomId = PLANNING
+  mockRows = []
   mockService = createSampleRoomsService()
   navigation.setOptions.mockClear()
   navigation.navigate.mockClear()
@@ -134,6 +141,44 @@ describe('a room on a small phone, with the keyboard up (IN-1248)', () => {
       expect(navigation.navigate).not.toHaveBeenCalledWith(Screens.RoomInfo, { roomId: PLANNING })
     }
   )
+
+  // With a row on Messages the second room is known at once, so its bar is a button before its own read answers: the tap
+  // must open the second room. With the same name on both, nothing about the title changes to prompt a new one.
+  it.each([
+    ['another name', 'Book club'],
+    ['the same name', 'Planning'],
+  ])('a room opened in place of another, its row on Messages with %s: a tap opens its own details', async (_, name) => {
+    const tree = await show()
+    await waitFor(() => expect(barTitles()).toContain('Planning'))
+    // CONTROL: the first room's bar opens the first room.
+    const first = drawBar()
+    fireEvent.press(first.getByTestId(id('RoomDetailsOpen')))
+    expect(navigation.navigate).toHaveBeenLastCalledWith(Screens.RoomInfo, { roomId: PLANNING })
+    first.unmount()
+    navigation.navigate.mockClear()
+    // The second room's read never answers; its row is there.
+    const service = mockService as RoomsService
+    const getRoom = service.getRoom.bind(service)
+    jest
+      .spyOn(service, 'getRoom')
+      .mockImplementation((roomId) => (roomId === WELCOME ? new Promise(() => undefined) : getRoom(roomId)))
+    mockRows = [
+      { roomId: WELCOME, roomName: name, nameFrom: 'community', communityDid: 'did:webvh:sample:c', tier: 'private' },
+    ]
+    mockRoomId = WELCOME
+    tree.rerender(
+      <BasicAppContext>
+        <Room />
+      </BasicAppContext>
+    )
+    const bar = drawBar()
+    expect(bar.getByTestId(id('RoomBarName'))).toHaveTextContent(name)
+    // Its own kind too, not the first room's.
+    expect(bar.getByTestId(id('RoomBarKind'))).toHaveTextContent(/Rooms\.TierPrivate/)
+    fireEvent.press(bar.getByTestId(id('RoomDetailsOpen')))
+    expect(navigation.navigate).toHaveBeenCalledTimes(1)
+    expect(navigation.navigate).toHaveBeenCalledWith(Screens.RoomInfo, { roomId: WELCOME })
+  })
 
   it("CONTROL: once the second room's read answers, the bar is its own, and opens its own details", async () => {
     const tree = await show()
