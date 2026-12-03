@@ -8,7 +8,8 @@ You need:
 
 - Keyring on your phone, with your VTA linked (Menu > My VTA).
 - Membership in a community. To connect an agent, you need to be a member of a community. Join one in Keyring first.
-- A computer with [Claude Code](https://claude.com/claude-code) and Rust 1.95 or newer.
+- A computer with [Claude Code](https://claude.com/claude-code). Rust 1.95 or newer is needed only if there is no
+  prebuilt plugin for your computer (step 1).
 - Your VTA's DID, the address you linked it with.
 
 Agent connect and agents in rooms are on in Keyring; there is nothing to turn on. If you don't see them, close Keyring
@@ -19,15 +20,18 @@ and open it again, so it picks up the latest update.
 ```bash
 git clone https://github.com/albertoleon7794/vta-agent-memory ~/src/vta-agent-memory
 cd ~/src/vta-agent-memory
-git checkout dfaa2025b9aa464beed021fca3d468f470645471
-scripts/install.sh
+git checkout fdc3ea69f1854a8aca2eb491d42dbf18733a2928
+VTA_AGENT_MEMORY_REPO=albertoleon7794/vta-agent-memory scripts/install.sh --version v0.8.3-fork.2
 ```
 
-This is the version of the plugin that pairs with the Keyring testers have now. A newer plugin needs a Keyring update
-first. If you already built a newer one, check out this commit and run `install.sh` again.
+This is the plugin's release `v0.8.3-fork.2`, the version that pairs with the Keyring testers have now. A newer plugin
+needs a Keyring update first. If you already installed a newer one, check out this commit and run the install line
+again.
 
-`install.sh` builds the plugin and puts it in `~/.cargo/bin`. It takes a few minutes. Everything else stays in this
-one folder.
+`install.sh` downloads the prebuilt plugin for your computer from that release (macOS or Linux, on Apple silicon, Intel
+or ARM), checks it against the release's `SHA256SUMS`, and puts it in `~/.cargo/bin`. Keep both settings on the line:
+without them it looks for a different release. If there is no prebuilt plugin for your computer, it builds one from
+this folder instead, which needs Rust 1.95 or newer and takes a few minutes. Everything else stays in this one folder.
 
 ## 2. Add it to Claude Code
 
@@ -80,8 +84,9 @@ claude --dangerously-load-development-channels plugin:vta-agent-memory@vta-agent
 ```
 
 Start Claude Code in that folder once `pair` has finished: its last lines say "This agent is registered with your VTA
-as an AI agent." and give its config, and the prompt comes back. The plugin starts with Claude Code, and it reads the
-pairing only when it starts, so if Claude Code was already running, quit it (`/exit`) and start it again. The flag lets
+as an AI agent." and give its config, and the prompt comes back. The plugin starts with Claude Code. If Claude Code was
+already running before your first pairing, quit it (`/exit`) and start it again. A later pairing is picked up while it
+runs, within about 20 seconds. The flag lets
 your messages from Keyring arrive in the session on their own. Without it, the session sees them only when you ask it
 to check its Keyring inbox.
 
@@ -114,7 +119,8 @@ Its first run asks you to sign in to Claude Code again. It uses no memories, onl
 ## If something goes wrong
 
 - **The link expired:** pairing waits five minutes. Run `pair` again; add `--force` to start over.
-- **"This version of Keyring and the plugin can't connect yet":** update Keyring, or pull and re-run `install.sh`.
+- **"This version of Keyring and the plugin can't connect yet":** update Keyring, or check out the commit in step 1
+  and run its install line again.
 - **No reply after pairing:** quit Claude Code (`/exit`) and start it again in the same folder.
 - **`vta-memory` fails to start, with `ENOENT`:** Claude Code was started inside `~/src/vta-agent-memory`. Start it
   in the folder from step 2 instead.
