@@ -2847,7 +2847,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     // The base gained the agent chat (step 7.9) after the four since #1206 was written; HCP's routes follow it.
     expect(names.slice(0, 6)).toEqual([...AGENT_SCREENS, Screens.AgentChat, Screens.HcpConnect])
     const hcp = screens.find((s) => s.name === Screens.HcpConnect)
-    expect((hcp?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(HcpConnectScreen)')
+    expect((hcp?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(WhileConnecting(HcpConnectScreen))')
     expect((hcp?.options as { title: string }).title).toBe('ConnectedAgents.ConnectAnAgent')
   })
 

@@ -25,6 +25,7 @@ import { MyAgentStackParams, Screens } from '../types/navigators'
 import { useDefaultStackOptions } from './defaultStackOptions'
 import { inConnectedAgentsRoot } from './inConnectedAgentsRoot'
 import { roomScreens, vtaScreens } from './VtaStack'
+import { whileConnecting } from './whileConnecting'
 
 interface MyAgentStackProps {
   route?: RouteProp<ParamListBase>
@@ -33,10 +34,10 @@ interface MyAgentStackProps {
 
 const AiAgents = inConnectedAgentsRoot(AiAgentsScreen)
 const AgentDetails = inConnectedAgentsRoot(AgentDetailsScreen)
-const ConnectAgent = inConnectedAgentsRoot(ConnectAgentScreen)
+const ConnectAgent = inConnectedAgentsRoot(whileConnecting(ConnectAgentScreen))
 const AgentMemories = inConnectedAgentsRoot(AgentMemoriesScreen)
 const AgentChat = inConnectedAgentsRoot(AgentChatScreen)
-const HcpConnect = inConnectedAgentsRoot(HcpConnectScreen)
+const HcpConnect = inConnectedAgentsRoot(whileConnecting(HcpConnectScreen))
 const HcpNewMemory = inConnectedAgentsRoot(HcpNewMemoryScreen)
 const HcpWhatItSaw = inConnectedAgentsRoot(HcpWhatItSawScreen)
 const HcpAgentDetails = inConnectedAgentsRoot(HcpAgentDetailsScreen)

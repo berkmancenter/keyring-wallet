@@ -53,6 +53,7 @@ import { AgentScanCamera } from './ConnectAgentScreen'
 import HcpNoticePoll from './HcpNoticePoll'
 import { useOpenJoinCommunity, useOpenMyVta } from './AgentNoVta'
 import { openConnectFor } from './connectRoute'
+import { type AgentCodeRefusal, useAgentCodeArrival } from './useAgentCodeArrival'
 
 /**
  * How long the list spins with nothing to show before it says it couldn't load. Longer than one VTA ask through the
@@ -178,6 +179,7 @@ const ScanNeedsCommunity: React.FC<{ onJoin: () => void }> = ({ onJoin }) => {
 
 const noticeStyles = StyleSheet.create({
   box: { gap: 2 },
+  refused: { margin: 14, marginBottom: 0, padding: 12, borderRadius: 10, backgroundColor: AGENT_COLORS.warnBg },
   text: { fontFamily: 'SourceSans3-Regular', fontSize: 15, lineHeight: 20, color: AGENT_COLORS.text },
   action: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   actionText: {
@@ -612,11 +614,48 @@ const BothLists: React.FC<AiAgentsScreenProps> = (props) => {
   )
 }
 
+const REFUSED_WORDS: Record<AgentCodeRefusal, string> = {
+  notServed: 'ConnectedAgents.CodeNotServed',
+  notChecked: 'ConnectedAgents.CodeNotChecked',
+}
+
+/** Why a code that came from outside was not opened; "Close" takes it away. */
+const AgentCodeRefused: React.FC<{ why: AgentCodeRefusal; onClose: () => void }> = ({ why, onClose }) => {
+  const { t } = useTranslation()
+  return (
+    <View
+      style={[noticeStyles.box, noticeStyles.refused]}
+      accessibilityRole="alert"
+      testID={testIdWithKey('AgentCodeRefused')}
+    >
+      <ThemedText style={noticeStyles.text}>{t(REFUSED_WORDS[why])}</ThemedText>
+      <Pressable
+        style={noticeStyles.action}
+        onPress={onClose}
+        accessibilityRole="button"
+        testID={testIdWithKey('AgentCodeClose')}
+      >
+        <ThemedText style={noticeStyles.actionText}>{t('Global.Close')}</ThemedText>
+      </Pressable>
+    </View>
+  )
+}
+
 const AiAgentsScreen: React.FC<AiAgentsScreenProps> = (props) => {
   // Shown again: a VTA that gave no list is asked again (bounded, hcpServed.ts).
-  const lane = useHcpLane(useIsFocused())
-  if (lane === 'checking') return <LaneChecking />
-  return lane === 'hcp' ? <BothLists {...props} /> : <BaseAgentList {...props} />
+  const shown = useIsFocused()
+  const lane = useHcpLane(shown)
+  // A code from the main scanner, a paste or a link opened from outside (agentCode.ts), once the lane is known.
+  const { refusal, dismiss } = useAgentCodeArrival(props.navigation, lane, shown)
+  const list =
+    lane === 'checking' ? <LaneChecking /> : lane === 'hcp' ? <BothLists {...props} /> : <BaseAgentList {...props} />
+  if (!refusal) return list
+  return (
+    <View style={{ flex: 1 }}>
+      <AgentCodeRefused why={refusal} onClose={dismiss} />
+      {list}
+    </View>
+  )
 }
 
 export default AiAgentsScreen

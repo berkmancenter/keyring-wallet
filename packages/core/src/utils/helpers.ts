@@ -45,7 +45,9 @@ import {
   LinkNotOurs,
   myAgentLinkRoute,
   routeKeyringAgentLink,
+  KeyringLinkError,
 } from '../modules/trust-tasks/module/vtiLinks'
+import { AGENT_CODE_BUSY_KEY, openAgentCode } from '../modules/connected-agents/agentCode'
 import {
   CredentialDataForProof,
   ProofCredentialAttributes,
@@ -1293,6 +1295,14 @@ const watchDidExchangeProgress = (agent: BifoldAgent, oobRecordId: string, logge
   }
 }
 
+/** A code for connecting an agent, left because one is being connected: in words, as the scanner and the paste show. */
+const agentCodeBusy = () =>
+  new KeyringLinkError(
+    "You're already connecting an agent, so this code wasn't opened. Scan it again after.",
+    undefined,
+    AGENT_CODE_BUSY_KEY
+  )
+
 export const connectFromScanOrDeepLink = async (
   uri: string,
   agent: BifoldAgent | undefined,
@@ -1308,6 +1318,11 @@ export const connectFromScanOrDeepLink = async (
   }
 
   logger.info(`Attempting to connect from ${isDeepLink ? 'deeplink' : 'qr scan'}`)
+
+  // A code for connecting an agent (agentCode.ts): to the AI agents tab, with nothing sent for it here.
+  const agentCode = openAgentCode(uri, navigation, isDeepLink ? 'outside' : 'person')
+  if (agentCode === 'opened') return
+  if (agentCode === 'busy') throw agentCodeBusy()
 
   // An agent enrolment offer or a community invitation: ours, not DIDComm, and
   // needing no mediator — routed before the transport wait below.

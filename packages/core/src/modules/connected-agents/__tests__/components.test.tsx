@@ -349,6 +349,9 @@ describe('ConnectedAgents words', () => {
       'navigators/SettingStack.tsx -> agentConnectFlag',
       // The agent screens' root wrapper, moved out of MyAgentStack so VtaStack registers "Your memories" in it too.
       'navigators/inConnectedAgentsRoot.tsx -> ConnectedAgentsRoot',
+      // IN-1283: an agent code opened from outside goes to the AI agents tab; a Connect screen says it is open.
+      'navigators/outsideAgentCode.ts -> agentCode',
+      'navigators/whileConnecting.tsx -> agentCode',
       // Messages lists the agent chats, inside the root when the switch is on and a VTA is administered (283.5).
       'navigators/withAgentChats.tsx -> ConnectedAgentsRoot',
       'navigators/withAgentChats.tsx -> agentConnectFlag',
@@ -444,6 +447,12 @@ describe('ConnectedAgents words', () => {
       'screens/agents/askOwner.ts -> components/OwnerCheckLine',
       // 283.9: one Connect for both kinds of agent; the code decides the path.
       'screens/agents/connectRoute.ts -> hcp/connectLink',
+      // IN-1283: the tab opens Connect with such a code, and the main scanner and the paste hand it over.
+      'screens/agents/useAgentCodeArrival.ts -> ConnectedAgentsRoot',
+      'screens/agents/useAgentCodeArrival.ts -> agentCode',
+      'screens/agents/useAgentCodeArrival.ts -> hcp/hcpServed',
+      'screens/agents/useAgentCodeArrival.ts -> hcp/useHcpLane',
+      'utils/helpers.ts -> agentCode',
     ])
     const namesToken = files
       .filter((file) => readFileSync(file, 'utf8').includes('COMPONENT_AGENT_CONTACT_CARD'))
