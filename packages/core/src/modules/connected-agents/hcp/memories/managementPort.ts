@@ -267,12 +267,20 @@ export interface HcpManagementPort {
   // The V2 tasks: each answers `unsupported` (nothing sent) when the VTA does not list its type.
   listGrants(options?: HcpGrantListOptions): Promise<HcpManagementResult<HcpGrantList>>
   listDirectives(): Promise<HcpManagementResult<HcpDirective[]>>
+  /**
+   * `unreachable` here means the outcome is UNKNOWN: the VTA may have applied the directive. A retry is a new document
+   * and the VTA mints the id, so retrying blind can make a duplicate: `listDirectives` first.
+   */
   setDirective(input: HcpDirectiveInput): Promise<HcpManagementResult<HcpDirective>>
   removeDirective(directiveId: string): Promise<HcpManagementResult<Record<string, never>>>
   listRules(): Promise<HcpManagementResult<HcpStandingRule[]>>
+  /** As `setDirective`: `unreachable` means the outcome is unknown; `listRules` before a retry. */
   setRule(input: HcpRuleInput): Promise<HcpManagementResult<HcpStandingRule>>
   removeRule(ruleId: string): Promise<HcpManagementResult<Record<string, never>>>
-  /** Erases the entry for good (not recoverable, unlike `withdraw`). */
+  /**
+   * Erases the entry for good (not recoverable, unlike `withdraw`). The port cannot ask the person: the caller must
+   * have their explicit confirmation. Repeating it after `unreachable` is safe.
+   */
   hardDelete(entryId: string): Promise<HcpManagementResult<HcpHardDeleted>>
   confirmEntry(
     entryId: string,
@@ -292,7 +300,13 @@ export interface HcpManagementPort {
   ): Promise<HcpManagementResult<HcpMemoryEntry>>
   /** The whole context as the VTA's export document; one document, or in chunks where it is too large for one. */
   exportContext(options?: HcpExportOptions): Promise<HcpManagementResult<Record<string, unknown>>>
-  /** An export document (as `exportContext` returns it) into this context. */
+  /**
+   * An export document (as `exportContext` returns it) into this context. The caller must have the person's explicit
+   * confirmation, and should run it with `dryRun: true` first. `unreachable` means the outcome is UNKNOWN (the import
+   * may have been applied): `dryRun` again, or look, before a retry, which is a new document. A document carrying an
+   * `accessToken` member at any depth is refused (`invalidInput`), and one too large for a single document is the VTA's
+   * `tooLarge` as a plain error: there is no chunked import here yet.
+   */
   importContext(
     exported: Record<string, unknown>,
     options?: HcpImportOptions
@@ -414,25 +428,46 @@ function sha256FromDigestMultibase(digest: unknown): Uint8Array | undefined {
   }
 }
 
+/** The chunk-size bound of the backup family's `chunkedTrustTask` (262144), which PR #1486 applies unchanged. */
+export const HCP_MAX_CHUNK_SIZE = 262144
+/** What Keyring will buffer of a chunked export, whatever the VTA claims (the spec allows up to 1 GiB). */
+export const HCP_MAX_EXPORT_BYTES = 64 * 1024 * 1024
+
+/** Every `accessToken` member at any depth: the Management Client authenticates by its signed request, not a token. */
+const hasAccessToken = (value: unknown): boolean =>
+  Array.isArray(value)
+    ? value.some(hasAccessToken)
+    : isObject(value) && Object.entries(value).some(([k, v]) => k === 'accessToken' || hasAccessToken(v))
+
+const validCategoryMap = (m: Record<string, string> | undefined): boolean =>
+  m === undefined ||
+  (isObject(m) &&
+    Object.keys(m).length <= 256 &&
+    Object.entries(m).every(([k, v]) => k !== '' && typeof v === 'string' && v !== '' && v.length <= 2048))
+
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i])
 
 /** The chunked descriptor, checked against the manifest rules (`chunkCount` = ceil(size / chunkSize), one digest each). */
 function readDescriptor(
   answer: unknown
-): { bundleId: string; chunkCount: number; digests: Uint8Array[]; sha256: string; size: number } | undefined {
+):
+  | { bundleId: string; chunkCount: number; chunkSize: number; digests: Uint8Array[]; sha256: string; size: number }
+  | undefined {
   const d = isObject(answer) && isObject(answer.descriptor) ? answer.descriptor : undefined
   if (!d || d.algorithm !== 'chunkedTrustTask' || typeof d.bundleId !== 'string' || !isObject(d.chunks))
     return undefined
   const { chunkSize, chunkCount, chunkDigests } = d.chunks
   const size = d.expectedSizeBytes
-  if (typeof size !== 'number' || !Number.isInteger(size) || size < 1 || typeof d.expectedSha256 !== 'string')
-    return undefined
-  if (typeof chunkSize !== 'number' || chunkSize < 1 || typeof chunkCount !== 'number') return undefined
+  // `ExpectedSha256` in the draft schema is `^[0-9a-f]{64}$`: lowercase hex, compared as such.
+  if (typeof size !== 'number' || !Number.isInteger(size) || size < 1 || size > HCP_MAX_EXPORT_BYTES) return undefined
+  if (typeof d.expectedSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(d.expectedSha256)) return undefined
+  if (typeof chunkSize !== 'number' || !Number.isInteger(chunkSize) || chunkSize < 1) return undefined
+  if (chunkSize > HCP_MAX_CHUNK_SIZE || typeof chunkCount !== 'number') return undefined
   if (chunkCount < 1 || chunkCount > 4096 || chunkCount !== Math.ceil(size / chunkSize)) return undefined
   if (!Array.isArray(chunkDigests) || chunkDigests.length !== chunkCount) return undefined
   const digests = chunkDigests.map(sha256FromDigestMultibase)
   if (!digests.every((x): x is Uint8Array => x !== undefined)) return undefined
-  return { bundleId: d.bundleId, chunkCount, digests, sha256: d.expectedSha256, size }
+  return { bundleId: d.bundleId, chunkCount, chunkSize, digests, sha256: d.expectedSha256, size }
 }
 
 const fail = (kind: 'notAvailable' | 'versionConflict' | 'unsupported' | 'invalidInput'): HcpManagementFailure => ({
@@ -491,6 +526,11 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
     (await supported())?.has(type) ? undefined : fail('unsupported')
 
   const readEntryAnswer = (answer: unknown) => (isObject(answer) ? readHcpMemoryEntry(answer.entry) : undefined)
+  /** The entry the VTA answers, only when it is the one asked about (a VTA answering about another is a bad answer). */
+  const readEntryFor = (entryId: string) => (answer: unknown) => {
+    const entry = readEntryAnswer(answer)
+    return entry?.id === entryId ? entry : undefined
+  }
 
   return {
     async list() {
@@ -630,7 +670,7 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
       const unsupported = await ifListed(HCP_ENTRIES_HARD_DELETE)
       if (unsupported) return unsupported
       return send(HCP_ENTRIES_HARD_DELETE, { entryId }, (a) =>
-        isObject(a) && a.hardDeleted === true && typeof a.entryId === 'string' && typeof a.respondedAt === 'string'
+        isObject(a) && a.hardDeleted === true && a.entryId === entryId && typeof a.respondedAt === 'string'
           ? { entryId: a.entryId, respondedAt: a.respondedAt }
           : undefined
       )
@@ -641,7 +681,7 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
       if (disposition !== 'confirmed' && disposition !== 'rejected') return fail('invalidInput')
       const unsupported = await ifListed(HCP_ENTRIES_CONFIRM)
       if (unsupported) return unsupported
-      return send(HCP_ENTRIES_CONFIRM, { entryId, disposition, expectedVersion }, readEntryAnswer)
+      return send(HCP_ENTRIES_CONFIRM, { entryId, disposition, expectedVersion }, readEntryFor(entryId))
     },
 
     async setEntryCategories(entryId, categories, expectedVersion) {
@@ -651,7 +691,7 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
       if (new Set(categories).size !== categories.length) return fail('invalidInput') // the spec: uniqueItems
       const unsupported = await ifListed(HCP_ENTRIES_SET_CATEGORIES)
       if (unsupported) return unsupported
-      return send(HCP_ENTRIES_SET_CATEGORIES, { entryId, categories, expectedVersion }, readEntryAnswer)
+      return send(HCP_ENTRIES_SET_CATEGORIES, { entryId, categories, expectedVersion }, readEntryFor(entryId))
     },
 
     async restrictEntryPurposes(entryId, permittedPurposes, expectedVersion) {
@@ -662,7 +702,7 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
       }
       const unsupported = await ifListed(HCP_ENTRIES_RESTRICT_PURPOSES)
       if (unsupported) return unsupported
-      return send(HCP_ENTRIES_RESTRICT_PURPOSES, { entryId, permittedPurposes, expectedVersion }, readEntryAnswer)
+      return send(HCP_ENTRIES_RESTRICT_PURPOSES, { entryId, permittedPurposes, expectedVersion }, readEntryFor(entryId))
     },
 
     async exportContext(options = {}) {
@@ -684,7 +724,7 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
 
     async importContext(exported, options = {}) {
       const { dryRun, categoryMap } = options
-      if (!isObject(exported)) return fail('invalidInput')
+      if (!isObject(exported) || hasAccessToken(exported) || !validCategoryMap(categoryMap)) return fail('invalidInput')
       const unsupported = await ifListed(HCP_IMPORT)
       if (unsupported) return unsupported
       return send(
@@ -722,11 +762,20 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
    * and end the transfer whatever happened. Reads only; nothing here is logged.
    */
   async function exportInChunks(body: Record<string, unknown>): Promise<HcpManagementResult<Record<string, unknown>>> {
-    const started = await send(HCP_EXPORT_INITIATE, body, readDescriptor)
+    const started = await send(HCP_EXPORT_INITIATE, body, (a) => a)
     if (!started.ok) return started
-    const { bundleId, chunkCount, digests, sha256: expectedSha, size } = started.value
+    const answer = started.value
+    const rawId = isObject(answer) && isObject(answer.descriptor) ? answer.descriptor.bundleId : undefined
+    const descriptor = readDescriptor(answer)
+    if (!descriptor) {
+      // A transfer may be open on the VTA though its descriptor is refused here: end it if it can be named.
+      if (typeof rawId === 'string') await send(HCP_TRANSFER_END, { bundleId: rawId }, () => true)
+      return shape()
+    }
+    const { bundleId, chunkCount, chunkSize, digests, sha256: expectedSha, size } = descriptor
     try {
       const parts: Uint8Array[] = []
+      let total = 0
       for (let index = 0; index < chunkCount; index++) {
         let bytes: Uint8Array | undefined
         for (let attempt = 0; attempt < 2 && !bytes; attempt++) {
@@ -734,6 +783,9 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
             if (!isObject(a) || a.index !== index || typeof a.data !== 'string') return undefined
             try {
               const raw = TypedArrayEncoder.fromBase64Url(a.data)
+              // Every chunk but the last is exactly `chunkSize`; the last holds the rest. Nothing longer is buffered.
+              const expected = index < chunkCount - 1 ? chunkSize : size - chunkSize * (chunkCount - 1)
+              if (raw.length !== expected) return undefined
               return sameBytes(sha256(raw), digests[index]) ? raw : undefined
             } catch {
               return undefined
@@ -743,6 +795,8 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
           else if (!(got.kind === 'error' && got.code === 'unexpectedAnswer')) return got
         }
         if (!bytes) return { ok: false, kind: 'error', code: 'chunkDigest' }
+        total += bytes.length
+        if (total > size) return { ok: false, kind: 'error', code: 'exportDigest' }
         parts.push(bytes)
       }
       const whole = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))

@@ -322,11 +322,45 @@ describe('the V2 management tasks', () => {
     expect(validators[HCP_ENTRIES_RESTRICT_PURPOSES].request(sent[0].payload)).toBe(true)
   })
 
-  it('never sends an accessToken, even one smuggled into an imported document', async () => {
+  it('never sends an accessToken: a top-level one is dropped, one at any depth of an imported document is refused', async () => {
     const { port, sent } = fake(ALL_V2, (t) => answers[t])
     const svc = hcpManagementPort({ port })
     for (const [, , call] of CALLS) await call(svc)
     for (const s of sent) expect(Object.keys(s.payload)).not.toContain('accessToken')
+    const before = sent.length
+    const nested = { ...exportDoc(), entries: [{ deep: [{ accessToken: 'secret' }] }] }
+    expect(await svc.importContext({ ...exportDoc(), accessToken: 'secret' })).toEqual({
+      ok: false,
+      kind: 'invalidInput',
+    })
+    expect(await svc.importContext(nested)).toEqual({ ok: false, kind: 'invalidInput' })
+    expect(sent).toHaveLength(before)
+    expect(JSON.stringify(sent)).not.toContain('secret')
+  })
+
+  it('refuses a malformed categoryMap without sending', async () => {
+    const { port, sent } = fake(ALL_V2, (t) => answers[t])
+    const svc = hcpManagementPort({ port })
+    const bad = { ok: false, kind: 'invalidInput' }
+    expect(await svc.importContext(exportDoc(), { categoryMap: { a: '' } })).toEqual(bad)
+    expect(await svc.importContext(exportDoc(), { categoryMap: { '': 'b' } })).toEqual(bad)
+    expect(await svc.importContext(exportDoc(), { categoryMap: { a: 5 as unknown as string } })).toEqual(bad)
+    expect(sent).toEqual([])
+  })
+
+  it('refuses an answer about another entry than the one asked about', async () => {
+    const other = URN(9)
+    const { port } = fake(ALL_V2, (t) =>
+      t === HCP_ENTRIES_HARD_DELETE
+        ? { entryId: other, hardDeleted: true, respondedAt: NOW }
+        : { entry: { ...entry(2), id: other } }
+    )
+    const svc = hcpManagementPort({ port })
+    const wrong = { ok: false, kind: 'error', code: 'unexpectedAnswer' }
+    expect(await svc.hardDelete(ID)).toEqual(wrong)
+    expect(await svc.confirmEntry(ID, 'confirmed', 1)).toEqual(wrong)
+    expect(await svc.setEntryCategories(ID, ['health'], 1)).toEqual(wrong)
+    expect(await svc.restrictEntryPurposes(ID, null, 1)).toEqual(wrong)
   })
 
   describe('a retry of a mutating call', () => {
@@ -554,7 +588,7 @@ describe('the V2 management tasks', () => {
       expectedSizeBytes: bytes.length,
       expiresAt: '2026-12-02T03:07:42Z',
     }
-    const chunkAnswer = (i: number, data = chunks[i]) => ({
+    const chunkAnswer = (i: number, data: Uint8Array = chunks[i]) => ({
       bundleId: descriptor.bundleId,
       index: i,
       digestMultibase: digest(chunks[i]),
@@ -634,6 +668,112 @@ describe('the V2 management tasks', () => {
       expect(sent[sent.length - 1].type).toBe(HCP_TRANSFER_END)
     })
 
+    /** A fake for an export of arbitrary bytes, split at `chunkSize`, with the descriptor as given (or overridden). */
+    function bytesFake(raw: Uint8Array, override: Record<string, unknown> = {}, serve?: (i: number) => Uint8Array) {
+      const parts = Array.from({ length: Math.ceil(raw.length / chunkSize) }, (_, i) =>
+        raw.slice(i * chunkSize, (i + 1) * chunkSize)
+      )
+      const d = {
+        ...descriptor,
+        chunks: { chunkSize, chunkCount: parts.length, chunkDigests: parts.map(digest) },
+        expectedSha256: bytesToHex(sha256(raw)),
+        expectedSizeBytes: raw.length,
+        ...override,
+      }
+      return fake(CHUNKED, (type, payload) => {
+        if (type === HCP_EXPORT_INITIATE) return { descriptor: d }
+        if (type === HCP_TRANSFER_GET_CHUNK) {
+          const i = payload.index as number
+          return chunkAnswer(i, serve ? serve(i) : parts[i])
+        }
+        return { bundleId: descriptor.bundleId, ended: true }
+      })
+    }
+    const lastIsEnd = (sent: Sent[]) => sent[sent.length - 1].type === HCP_TRANSFER_END
+
+    it('refuses a chunk longer than the chunk size, and ends the transfer', async () => {
+      const { port, sent } = bytesFake(bytes, {}, (i) => (i === 0 ? bytes.slice(0, chunkSize + 10) : chunks[i]))
+      expect(await hcpManagementPort({ port }).exportContext()).toEqual({
+        ok: false,
+        kind: 'error',
+        code: 'chunkDigest',
+      })
+      expect(lastIsEnd(sent)).toBe(true)
+    })
+
+    it('refuses a manifest claiming more than the cap or a chunk size over the bound, fetching nothing', async () => {
+      for (const override of [
+        {
+          expectedSizeBytes: 64 * 1024 * 1024 + 1,
+          chunks: {
+            chunkSize: 262144,
+            chunkCount: 257,
+            chunkDigests: Array(257).fill(descriptor.chunks.chunkDigests[0]),
+          },
+        },
+        {
+          chunks: {
+            ...descriptor.chunks,
+            chunkSize: 262145,
+            chunkCount: 1,
+            chunkDigests: [descriptor.chunks.chunkDigests[0]],
+          },
+        },
+      ]) {
+        const { port, sent } = bytesFake(bytes, override)
+        expect(await hcpManagementPort({ port }).exportContext()).toEqual({
+          ok: false,
+          kind: 'error',
+          code: 'unexpectedAnswer',
+        })
+        expect(sent.map((s) => s.type)).toEqual([HCP_EXPORT_INITIATE, HCP_TRANSFER_END])
+      }
+    })
+
+    it('refuses a whole export whose digest is not the committed one', async () => {
+      const { port, sent } = bytesFake(bytes, { expectedSha256: 'a'.repeat(64) })
+      expect(await hcpManagementPort({ port }).exportContext()).toEqual({
+        ok: false,
+        kind: 'error',
+        code: 'exportDigest',
+      })
+      expect(lastIsEnd(sent)).toBe(true)
+    })
+
+    it('refuses a size that the chunks do not add up to', async () => {
+      // Claims one byte more than served: the last chunk is then one byte short of what the manifest implies.
+      const { port, sent } = bytesFake(bytes, { expectedSizeBytes: bytes.length + 1 })
+      expect(await hcpManagementPort({ port }).exportContext()).toMatchObject({ ok: false, kind: 'error' })
+      expect(lastIsEnd(sent)).toBe(true)
+    })
+
+    it('refuses bytes that are not a JSON object', async () => {
+      for (const text of ['not json at all', '[1,2,3]']) {
+        const { port, sent } = bytesFake(TypedArrayEncoder.fromUtf8String(text))
+        expect(await hcpManagementPort({ port }).exportContext()).toEqual({
+          ok: false,
+          kind: 'error',
+          code: 'unexpectedAnswer',
+        })
+        expect(lastIsEnd(sent)).toBe(true)
+      }
+    })
+
+    it('ends a transfer whose descriptor is refused, when its bundle can be named', async () => {
+      const { port, sent } = fake(CHUNKED, (type) =>
+        type === HCP_EXPORT_INITIATE
+          ? { descriptor: { ...descriptor, expectedSha256: 'nothex' } }
+          : { bundleId: descriptor.bundleId, ended: true }
+      )
+      expect(await hcpManagementPort({ port }).exportContext()).toEqual({
+        ok: false,
+        kind: 'error',
+        code: 'unexpectedAnswer',
+      })
+      expect(sent.map((s) => s.type)).toEqual([HCP_EXPORT_INITIATE, HCP_TRANSFER_END])
+      expect(sent[1].payload).toEqual({ bundleId: descriptor.bundleId })
+    })
+
     it('refuses a manifest whose count does not follow from its size', async () => {
       const bad = {
         ...descriptor,
@@ -649,7 +789,7 @@ describe('the V2 management tasks', () => {
         kind: 'error',
         code: 'unexpectedAnswer',
       })
-      expect(sent.map((s) => s.type)).toEqual([HCP_EXPORT_INITIATE])
+      expect(sent.map((s) => s.type)).toEqual([HCP_EXPORT_INITIATE, HCP_TRANSFER_END])
     })
   })
 })
