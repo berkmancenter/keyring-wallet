@@ -900,15 +900,56 @@ describe('a record of another VTA than the one linked now', () => {
   const withSession = (t: ReturnType<typeof setup>, vtaDid: string | undefined) =>
     new AgentActions({ ...t.ports, vtaDid })
 
-  it('Remove asks nothing and keeps the record', async () => {
+  it('Remove drops an expired row of that record without asking any VTA', async () => {
     const t = setup(agentRecord(), ENDED)
     await t.connections.put(agentRecord())
     const asked = jest.spyOn(t.vta, 'findAgentEntries')
     const actions = withSession(t, 'did:webvh:vta.example:owner-2')
-    expect(await actions.remove(agentRecord().id)).toEqual({ ok: false, code: 'otherVta' })
+    expect(await actions.remove(agentRecord().id)).toEqual({ ok: true })
     expect(asked).not.toHaveBeenCalled()
     expect(t.revoked).toEqual([])
-    expect(await t.connections.get(agentRecord().id)).toBeDefined()
+    expect(await t.connections.get(agentRecord().id)).toBeUndefined()
+  })
+
+  it('Remove drops a row already recorded as revoked without asking any VTA', async () => {
+    const record = agentRecord({ state: 'revoked' })
+    const t = setup(record)
+    await t.connections.put(record)
+    const asked = jest.spyOn(t.vta, 'findAgentEntries')
+    expect(await withSession(t, 'did:webvh:vta.example:owner-2').remove(record.id)).toEqual({ ok: true })
+    expect(asked).not.toHaveBeenCalled()
+    expect(t.revoked).toEqual([])
+    expect(await t.connections.get(record.id)).toBeUndefined()
+  })
+
+  it('Remove keeps a row that is still revoking', async () => {
+    const record = agentRecord({ state: 'revoking' })
+    const t = setup(record)
+    await t.connections.put(record)
+    expect((await withSession(t, 'did:webvh:vta.example:owner-2').remove(record.id)).ok).toBe(false)
+    expect(await t.connections.get(record.id)).toBeDefined()
+  })
+
+  it('Extend, Restore, a memory change, a retry and the take-back ask nothing and write nothing', async () => {
+    const record = agentRecord({ grantType: 'temporary', pendingContexts: ['ctx-p'], memoryContexts: [] })
+    const t = setup(record)
+    await t.connections.put(record)
+    const asked = jest.spyOn(t.vta, 'findAgentEntries')
+    const actions = withSession(t, 'did:webvh:vta.example:owner-2')
+    for (const run of [
+      () => actions.extend(record.id),
+      () => actions.restore(record.id),
+      () => actions.widen(record.id, 'ctx-new'),
+      () => actions.narrow(record.id, 'ctx-new'),
+      () => actions.retryPending(record.id),
+    ]) {
+      const done = await run()
+      expect(done.ok).toBe(false)
+    }
+    expect(await actions.finishTakeBacks()).toEqual([])
+    expect(await actions.clearOwnContext(record.id)).toBe('none')
+    expect(asked).not.toHaveBeenCalled()
+    expect(await t.connections.get(record.id)).toEqual(record)
   })
 
   it('Remove keeps an unfinished row of that record, and does not end its pairing', async () => {

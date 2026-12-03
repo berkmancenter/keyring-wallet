@@ -459,6 +459,7 @@ export function connectedAgentsServices(
   const keepIntents = new KeepConnectedIntentStore(agent)
   const keepPorts: KeepConnectedPorts = {
     clock,
+    vtaDid,
     access,
     task: ownTask,
     vdcSign,
@@ -494,6 +495,7 @@ export function connectedAgentsServices(
   const givenStore = new KeyedGivenStore(agent)
   const givePorts: GivePorts = {
     clock,
+    vtaDid,
     randomBytes,
     connections,
     access,
@@ -627,7 +629,9 @@ export function connectedAgentsServices(
     // The leftover agent contexts (#1143's repair): after the leftover pairings, never on a partial listing, and only
     // past a grace longer than any pairing, so a pairing in flight is never swept.
     await step(scope, 'contextSweep', (g) => sweepAgentContexts(g(contextSweepPorts)))
-    await step(scope, 'keepConnected', (g) => settleKeepConnected(g({ access, connections, intents: keepIntents })))
+    await step(scope, 'keepConnected', (g) =>
+      settleKeepConnected(g({ access, connections, intents: keepIntents, vtaDid }))
+    )
     // A store that cannot be read leaves no reads: no drift is shown from an older reconcile, and nothing is due.
     let records: AgentConnection[] = []
     // An abandoned run goes no further: this and the hand-over below are shared, and a newer run may own them now.
@@ -635,7 +639,7 @@ export function connectedAgentsServices(
     lastReads = new Map()
     await step(scope, 'entryReads', async (g) => {
       const listed = await g(connections).list()
-      const reads = await readAgentEntries(g(access), listed)
+      const reads = await readAgentEntries(g(access), listed, vtaDid)
       // Only a step still waited for hands over what it read.
       if (!g.live()) return
       records = listed

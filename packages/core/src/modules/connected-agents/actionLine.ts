@@ -62,8 +62,15 @@ export function agentActionLine(action: AgentActionName, code: AgentActionCode, 
   if ((action === 'addMemory' || action === 'removeMemory') && code === 'notApplied') {
     return name === undefined ? { key: 'MemoriesNotChanged' } : { key: 'MemoriesNotChanged', name }
   }
+  // The Remove line names a removal; any other action on such a record is told as not available.
   const key: AgentActionLineKey =
-    code === 'vdc' ? (action === 'keepConnected' ? 'KeepNoCredential' : 'ExtendNoCredential') : BY_CODE[code]
+    code === 'vdc'
+      ? action === 'keepConnected'
+        ? 'KeepNoCredential'
+        : 'ExtendNoCredential'
+      : code === 'otherVta' && action !== 'remove'
+        ? 'ActionNotOffered'
+        : BY_CODE[code]
   return name === undefined ? { key } : { key, name }
 }
 

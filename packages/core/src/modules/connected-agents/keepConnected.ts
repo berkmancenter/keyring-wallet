@@ -106,6 +106,8 @@ export class KeepConnectedIntentStore {
 
 export type KeepConnectedPorts = {
   clock: () => number
+  /** The VTA `access` asks (the one linked now). A record of another VTA is not read or changed. */
+  vtaDid?: string
   access: Pick<AgentAccessPort, 'findAgentEntries'>
   /** A Trust Task on the owner's VTA; the services send it without waiting on an approval (backlog fb-5). */
   task(type: string, payload: Record<string, unknown>): Promise<unknown>
@@ -199,7 +201,7 @@ export async function keepConnected(ports: KeepConnectedPorts, id: string): Prom
   // Only an agent under the key its pairing confirmed: nothing is written, to the VTA or the record, for any other.
   if (!keyConfirmed(record)) return fail('notOffered')
 
-  const read = await readAgentEntry(ports.access, record)
+  const read = await readAgentEntry(ports.access, record, ports.vtaDid)
   if (read.kind === 'unknown') return fail('unreachable')
   if (read.kind === 'notListed') return fail('notListed')
   // Listed is not live: clearing the expiry of an entry already expired would revive it (`entryLive`).
@@ -220,7 +222,7 @@ export async function keepConnected(ports: KeepConnectedPorts, id: string): Prom
     return fail('unreachable')
   }
 
-  const after = await readAgentEntry(ports.access, record)
+  const after = await readAgentEntry(ports.access, record, ports.vtaDid)
   if (after.kind !== 'listed' || after.entry.expiresAt !== undefined) {
     // An entry still listed with an expiry proves the update did not take; any other read proves nothing.
     if (after.kind === 'listed') await removeIntent(ports, id)
@@ -259,7 +261,7 @@ export async function keepConnected(ports: KeepConnectedPorts, id: string): Prom
   return { ok: true }
 }
 
-export type KeepConnectedSettlePorts = Pick<KeepConnectedPorts, 'access'> & {
+export type KeepConnectedSettlePorts = Pick<KeepConnectedPorts, 'access' | 'vtaDid'> & {
   connections: Pick<KeepConnectedPorts['connections'], 'get' | 'update'>
   intents: Pick<KeepConnectedIntentStore, 'list' | 'remove'>
 }
@@ -295,7 +297,7 @@ export async function settleKeepConnected(ports: KeepConnectedSettlePorts): Prom
     }
     const read =
       record?.state === 'active' && record.grantType === 'temporary'
-        ? await readAgentEntry(ports.access, record)
+        ? await readAgentEntry(ports.access, record, ports.vtaDid)
         : undefined
     if (read?.kind === 'unknown') {
       result.kept.push(intent.id)

@@ -187,6 +187,7 @@ export class AgentActions {
     const record = await this.ports.connections.get(id)
     if (!record) return fail('noRecord')
     if (record.state !== 'active') return fail('notOffered')
+    if (belongsToOtherVta(record, this.ports.vtaDid)) return fail('otherVta')
     const allowed = allowedBesideMemories(record, (this.ports.roomContextsOf ?? roomContextsOf)(record))
     try {
       const entry = await entryOf(this.ports.access, record)
@@ -217,6 +218,7 @@ export class AgentActions {
     const record = await this.ports.connections.get(id)
     if (!record) return fail('noRecord')
     if (record.state !== 'active' || record.pendingContexts.length === 0) return fail('notOffered')
+    if (belongsToOtherVta(record, this.ports.vtaDid)) return fail('otherVta')
     // An expired agent's memories are not widened: its access has ended, and the widening would be for nothing.
     if (statusOf(record, this.ports.clock()) === 'expired') return fail('notOffered')
     const done = await completeEnrolment(
@@ -253,6 +255,7 @@ export class AgentActions {
       return fail('notOffered')
     // Only an agent under the key its pairing confirmed: nothing is written, to the VTA or the record, for any other.
     if (!keyConfirmed(record)) return fail('notOffered')
+    if (belongsToOtherVta(record, this.ports.vtaDid)) return fail('otherVta')
     // On a whole second, as a VTA holds it: the read back below is exact, and would never match a time with
     // milliseconds (`expiryIso`).
     const expiresAt = expiryIso(now + TEMPORARY_GRANT_MS)
@@ -301,8 +304,13 @@ export class AgentActions {
     if (!record) return fail('noRecord')
     const status = statusOf(record, clock())
     if (status !== 'expired' && status !== 'revoked' && status !== 'notFinished') return fail('notOffered')
-    // That VTA's list says nothing about this record: nothing is asked, ended or dropped.
-    if (belongsToOtherVta(record, this.ports.vtaDid)) return fail('otherVta')
+    // That VTA's list says nothing about this record: nothing is asked or ended. A row already recorded as revoked or
+    // expired has nothing left to conclude, so it is just dropped; an unfinished one stays.
+    if (belongsToOtherVta(record, this.ports.vtaDid)) {
+      if (status === 'notFinished') return fail('otherVta')
+      await connections.remove(id)
+      return ok
+    }
     // The owner asked for it to go. An unfinished pairing is ended first, as a fact of the pairing and not of this
     // row: if the removal cannot be shown done below (the entry has moved to a key this row does not name yet), no
     // check of the entry, also one already on its way, may record the agent as connected afterwards, under whatever
@@ -422,7 +430,7 @@ export class AgentActions {
       await dropFlag()
       return 'none'
     }
-    if (!memoryTask) return 'notYet'
+    if (!memoryTask || belongsToOtherVta(record, this.ports.vtaDid)) return 'notYet'
     try {
       const entry = await entryOf(this.ports.access, record)
       if (!entry) return 'notYet'
@@ -467,6 +475,7 @@ export class AgentActions {
     const record = await this.ports.connections.get(id)
     if (!record) return fail('noRecord')
     if (record.state !== 'active' || statusOf(record, this.ports.clock()) === 'expired') return fail('notOffered')
+    if (belongsToOtherVta(record, this.ports.vtaDid)) return fail('otherVta')
     /** The capability list written with this change, when it changed one. */
     let capabilities: string[] | undefined
     /** Whether the capabilities the change asked for are listed after it (true when it asked for none). */

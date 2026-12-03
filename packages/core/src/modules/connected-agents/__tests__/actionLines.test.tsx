@@ -114,6 +114,14 @@ const row = (over: Partial<AgentRowData> = {}): AgentRowData => ({
   ...over,
 })
 
+describe('an action on a record of another VTA', () => {
+  it('Remove has its own line, and any other action is told as not available', () => {
+    expect(agentActionLine('remove', 'otherVta', 'Hermes')).toEqual({ key: 'RemoveOtherVta', name: 'Hermes' })
+    for (const action of ['extend', 'restore', 'addMemory', 'removeMemory', 'keepConnected'] as const)
+      expect(agentActionLine(action, 'otherVta', 'Hermes')).toEqual({ key: 'ActionNotOffered', name: 'Hermes' })
+  })
+})
+
 describe('AgentDetailsView with action lines', () => {
   const EDU = { id: 'keyring-memory-aaaa', name: 'Education' }
   const agent = (over: Partial<AgentDetailsData> = {}): AgentDetailsData => ({

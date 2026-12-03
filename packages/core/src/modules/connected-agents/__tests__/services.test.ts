@@ -853,7 +853,7 @@ describe("Remove's revoke (step 7.10, #1077)", () => {
     expect(calls.filter((c) => c.method === 'revokeSubject').map((c) => c.args)).toEqual([[record.agentDid]])
   })
 
-  it('a record of another VTA than the one these services ask is not asked about, removed or revoked', async () => {
+  it('a record of another VTA than the one these services ask is not asked about or revoked; an ended one is just dropped', async () => {
     const record = agentRecord({
       vtaDid: 'did:webvh:vta.example:other',
       expiresAt: new Date(FIXTURE_NOW - 60_000).toISOString(),
@@ -873,7 +873,6 @@ describe("Remove's revoke (step 7.10, #1077)", () => {
       () => FIXTURE_NOW
     )
     expect(services.vtaDid).toBe(VTA)
-    expect(await services.actions.remove(record.id)).toEqual({ ok: false, code: 'otherVta' })
     expect(await revokeAgentConnection(services.revokeDeps, record.id)).toEqual({
       kind: 'notConfirmed',
       reason: 'otherVta',
@@ -882,6 +881,11 @@ describe("Remove's revoke (step 7.10, #1077)", () => {
     await services.reconcile()
     expect(await store.get(record.id)).toMatchObject({ state: 'active' })
     expect(calls.filter((c) => c.method === 'revokeSubject')).toEqual([])
+    // The row is already ended, so there is nothing to conclude: it is dropped, and no VTA is asked.
+    const before = calls.length
+    expect(await services.actions.remove(record.id)).toEqual({ ok: true })
+    expect(await store.get(record.id)).toBeUndefined()
+    expect(calls).toHaveLength(before)
   })
 })
 
