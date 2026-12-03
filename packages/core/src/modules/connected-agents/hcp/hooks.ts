@@ -55,7 +55,7 @@ import {
 import { learnHcpConnectionGrant, learnHcpGrantAfterApproval } from './learnConnectionGrant'
 import { addHcpMemory, type HcpAddMemoryInput, type HcpAddMemoryResult } from './newMemory'
 import { revokeHcpGrant, useHcpNotice, type HcpRevokeResult } from './revoke'
-import { beginHcpApproval, HcpConnectionStore, recordHcpApproval } from './store'
+import { beginHcpApproval, HcpConnectionStore, type HcpRemoveResult, recordHcpApproval } from './store'
 import { type HcpSubjectCache, hcpSubjectStore } from './subject'
 import type { HcpConnection, HcpConnectLink } from './types'
 import { hcpVtaPort, type HcpVtaPort } from './vtaPort'
@@ -292,12 +292,19 @@ export function useHcpApproveFlow(): {
  */
 export function useHcpActions(): {
   revoke: (id: string) => Promise<HcpRevokeResult>
+  /**
+   * Remove an ended connection by its handle (`HcpConnectionStore.removeEnded`). The screen hides the row first, shows
+   * "Removing…" while this runs, and draws the row again on anything but `ok`; `discardNotice` only after the person
+   * confirmed.
+   */
+  remove: (handle: string, options?: { discardNotice?: boolean }) => Promise<HcpRemoveResult>
   newMemory: (input: HcpAddMemoryInput) => Promise<HcpAddMemoryResult>
 } {
   const { port, store, session, subjects, clock } = useHcpPorts()
   return useMemo(
     () => ({
       revoke: (id: string) => revokeHcpGrant({ port, store, clock }, id),
+      remove: (handle: string, options?: { discardNotice?: boolean }) => store.removeEnded(handle, clock(), options),
       newMemory: (input: HcpAddMemoryInput) => addHcpMemory({ port, session, subjects }, input),
     }),
     [port, store, session, subjects, clock]

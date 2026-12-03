@@ -23,7 +23,7 @@ import type { Agent } from '@credo-ts/core'
 
 import { deleteKeyed, getKeyed, listKeyed, putKeyed, withKeyLock } from '../../trust-tasks/module/keyedRecords'
 import type { HcpHeldApproval } from './grantId'
-import { hcpHandle } from './status'
+import { hcpHandle, hcpStatusKept } from './status'
 import type { HcpApprovalInFlight, HcpApprovalView, HcpConnection, HcpRetiringGrant } from './types'
 
 export const HCP_CONNECTION_RECORD_TYPE = 'keyring/hcp-connection'
@@ -40,6 +40,17 @@ export const HCP_RETIRING_KIND = 'retiring'
 export type HcpConnectionReader = Pick<HcpConnectionStore, 'get' | 'update' | 'heldFor'>
 
 export { hcpHandle }
+
+/**
+ * What {@link HcpConnectionStore.removeEnded} came to.
+ * - `missing`: no connection under that handle (already removed): nothing to do.
+ * - `live`: the connection has not ended (not revoked, and its grant has not run out): nothing is removed.
+ * - `noticePending`: it is revoked and the notice to the client is still being sent (`notice` absent or `telling`):
+ *   nothing is removed, so the poll keeps reading the notice. Asked again with `discardNotice`, it is removed.
+ */
+export type HcpRemoveResult =
+  | { ok: true; removed: HcpConnection }
+  | { ok: false; code: 'missing' | 'live' | 'noticePending' }
 
 const readable = (t: unknown) => typeof t === 'string' && !Number.isNaN(Date.parse(t))
 
@@ -109,6 +120,41 @@ export class HcpConnectionStore {
       if (next.id !== current.id || next.key !== current.key) throw new Error('an update cannot change a record id')
       await this.write(next)
       return next
+    })
+  }
+
+  /**
+   * Remove the connection `handle` (its `hcpHandle`: the client's VID, or the record's own key) once it has ended: it is
+   * revoked, or its grant has run out at `now` (`hcpStatusKept`). A live connection is never removed; revoke it first.
+   *
+   * A revoked connection whose notice is still being sent (`notice` absent or `telling`) is kept, and the answer is
+   * `noticePending`, because the connection is where the poll writes what became of the notice: with it gone, nobody
+   * learns whether the client was told. It is removed only when asked again with `discardNotice: true`, which a screen
+   * sets once the person has confirmed they do not need to know. A notice that has settled (`told`, `notTold`,
+   * `nothingDisclosed`, `ended`, `disconnected`) is removed without that.
+   *
+   * Only this one connection record goes. The client's other connections, its approvals in flight and its retiring
+   * grants (which the reconcile still revokes) are not touched. Its "Answers on" records stay too: they are Keyring's
+   * only record of the directives set for the client's operator, which the operator's other connections read
+   * (`answersOn/store.ts`), so they are not a part of this connection. Decided and done as one step under the client's lock,
+   * so an approval completing for the client cannot meet a half-removed record.
+   */
+  public async removeEnded(
+    handle: string,
+    now: Date,
+    options: { discardNotice?: boolean } = {}
+  ): Promise<HcpRemoveResult> {
+    const first = await this.get(handle)
+    if (!first) return { ok: false, code: 'missing' }
+    return this.locked(first.id, async () => {
+      const c = await this.get(handle)
+      if (!c) return { ok: false, code: 'missing' }
+      const status = hcpStatusKept(c, now).key
+      if (status === 'StatusConnected' || status === 'StatusConnectedUntil') return { ok: false, code: 'live' }
+      if (c.revokedAt && (!c.notice || c.notice.state === 'telling') && !options.discardNotice)
+        return { ok: false, code: 'noticePending' }
+      await deleteKeyed(this.agent, HCP_CONNECTION_RECORD_TYPE, HCP_CONNECTION_KIND, hcpHandle(c))
+      return { ok: true, removed: c }
     })
   }
 

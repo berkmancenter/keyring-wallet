@@ -497,6 +497,28 @@ describe('useHcpActions', () => {
     expect(sent).toEqual([{ type: HCP_GRANTS_REVOKE, payload: { grantId: GRANT } }])
   })
 
+  it('remove takes an ended connection out of the store, sending nothing, and leaves a live one', async () => {
+    const { store, sent, wrapper } = setup()
+    await store.put(connection())
+    const { result } = renderHook(() => useHcpActions(), { wrapper })
+    let outcome: Awaited<ReturnType<typeof result.current.remove>> | undefined
+    await act(async () => {
+      outcome = await result.current.remove(CLIENT_VID)
+    })
+    expect(outcome).toEqual({ ok: false, code: 'live' })
+    await store.update(CLIENT_VID, (c) => ({
+      ...c,
+      revokedAt: new Date(NOW).toISOString(),
+      notice: { state: 'ended' },
+    }))
+    await act(async () => {
+      outcome = await result.current.remove(CLIENT_VID)
+    })
+    expect(outcome).toMatchObject({ ok: true })
+    expect(await store.get(CLIENT_VID)).toBeUndefined()
+    expect(sent).toEqual([])
+  })
+
   it('newMemory sends hcp/entries/create, not about the manager DID, then about the subject the VTA answered', async () => {
     const { sent, wrapper } = setup()
     const { result } = renderHook(() => useHcpActions(), { wrapper })
