@@ -10,6 +10,16 @@ export interface AgentContactCardProps {
   name: string
   /** A second line under the name; the contacts row passes nothing and gets "Your AI agent". */
   subtitle?: string
+  /**
+   * In Messages (283.14): when the chat's last message came, as the people rows say it (`rowTime`). The contacts row
+   * passes nothing and shows no time.
+   */
+  time?: string
+  /**
+   * In Messages (283.14): how many of the chat's messages are unread, from `useUnreadMessages` as for people. Above 0 the
+   * row is drawn as a person's unread row: the name and line in bold, the time in the brand colour, and the count.
+   */
+  unread?: number
   onPress: () => void
   /** Test id for the pressable card; the default renderer falls back to `AgentContactCard`. */
   testID?: string

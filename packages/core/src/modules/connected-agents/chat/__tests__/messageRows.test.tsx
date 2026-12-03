@@ -85,10 +85,12 @@ describe('agentMessageRows', () => {
       {
         agentId: notes.id,
         name: 'Notes helper',
+        // The chat's connection, by which Messages reads the row's unread count as the badge counts it (283.14).
+        connectionId: 'agent-chat:' + notes.id,
         lastText: 'latest',
         lastAt: new Date(FIXTURE_NOW - HOUR).toISOString(),
       },
-      { agentId: travel.id, name: 'Travel agent' },
+      { agentId: travel.id, name: 'Travel agent', connectionId: 'agent-chat:' + travel.id },
     ])
   })
 
@@ -96,8 +98,10 @@ describe('agentMessageRows', () => {
     const connectionId = 'agent-chat:' + notes.id
     expect(
       agentMessageRows([notes], new Map([[connectionId, [message(connectionId, undefined, FIXTURE_NOW)]]]), FIXTURE_NOW)
-    ).toEqual([{ agentId: notes.id, name: 'Notes helper', lastAt: new Date(FIXTURE_NOW).toISOString() }])
-    expect(agentMessageRows([notes], undefined, FIXTURE_NOW)).toEqual([{ agentId: notes.id, name: 'Notes helper' }])
+    ).toEqual([{ agentId: notes.id, name: 'Notes helper', connectionId, lastAt: new Date(FIXTURE_NOW).toISOString() }])
+    expect(agentMessageRows([notes], undefined, FIXTURE_NOW)).toEqual([
+      { agentId: notes.id, name: 'Notes helper', connectionId },
+    ])
   })
 
   it('names the row kind messagesListItems gives it', () => {
@@ -129,11 +133,12 @@ describe("Keyring's own line (7.23 K23-d, ruling 5's interim)", () => {
     expect(rows[0]).toEqual({
       agentId: notes.id,
       name: 'Notes helper',
+      connectionId,
       lastText: 'mine',
       lastAt: new Date(FIXTURE_NOW - 1000).toISOString(),
     })
     const onlyLine = agentMessageRows([notes], new Map([[connectionId, [keyringLine(FIXTURE_NOW)]]]), FIXTURE_NOW)
-    expect(onlyLine[0]).toEqual({ agentId: notes.id, name: 'Notes helper' })
+    expect(onlyLine[0]).toEqual({ agentId: notes.id, name: 'Notes helper', connectionId })
     // CONTROL: the same chats with the switch on show the line as the preview
     setAgentRoomsEnabled(true)
     expect(
@@ -147,6 +152,7 @@ describe("Keyring's own line (7.23 K23-d, ruling 5's interim)", () => {
       {
         agentId: notes.id,
         name: 'Notes helper',
+        connectionId,
         lastText: 'Keyring: "Degree" was revoked',
         lastAt: new Date(FIXTURE_NOW).toISOString(),
         lastByKeyring: true,
