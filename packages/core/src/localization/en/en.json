@@ -3375,6 +3375,7 @@
     "NoteReread": "Read it again",
     "TierNotYet": "Writing here isn't available yet in this kind of room.",
     "You": "You",
+    "AgentLeaveNotPerRoom": "To take {{name}} out of this room, revoke it. Adding it let it use every open room you're in as {{persona}}, so it can't leave just one.",
     "AgentBadge": "AI agent",
     "PostRemoved": "Removed",
     "PostUnread": "This message couldn't be read.",
