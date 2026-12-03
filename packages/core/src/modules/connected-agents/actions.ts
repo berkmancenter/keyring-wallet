@@ -90,9 +90,24 @@ export type ActionPorts = {
    * `rooms[].personaContext` (`roomContextsOf`, fb-P1c).
    */
   roomContextsOf?: (record: AgentConnection) => readonly string[]
+  /**
+   * Send the record's stored grant to the agent (`AgentControl.sendVdcGrant`), once Extend has stored a new one, so the
+   * agent holds the grant that ends at the new time (GTZW-ARKP). Absent: the grant waits in the record.
+   */
+  sendVdcGrant?: (id: string) => Promise<unknown>
 }
 
 const ok: ActionResult = { ok: true }
+
+/** The stored grant, sent through the port if there is one; whatever the send does, nothing is thrown. */
+export async function sendStoredGrant(send: ((id: string) => Promise<unknown>) | undefined, id: string): Promise<void> {
+  if (!send) return
+  try {
+    await send(id)
+  } catch {
+    // The grant stays stored; the control's own intent resends one it did not hand over.
+  }
+}
 const fail = (code: ActionFailure): ActionResult => ({ ok: false, code })
 const iso = (ms: number) => new Date(ms).toISOString()
 
@@ -242,10 +257,13 @@ export class AgentActions {
       })
       const grant = await issueVdc(unsigned, vtaVdcSigner(vdcSign, keyId))
       await connections.update(id, (r) => ({ ...r, vdcGrant: grant as unknown as Record<string, unknown> }))
-      return ok
     } catch {
       return fail('vdc')
     }
+    // The new grant goes to the agent now (GTZW-ARKP: it was only stored, and nothing sent it, so the agent kept the
+    // grant that ends at the old time). A send that fails leaves the grant stored, and Extend still succeeded.
+    await sendStoredGrant(this.ports.sendVdcGrant, id)
+    return ok
   }
 
   /**
