@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Platform, StyleSheet, TouchableOpacity, View } from 'react-native'
 
 import { ThemedText } from '../../../components/texts/ThemedText'
+import { useTheme } from '../../../contexts/theme'
 import { AgentContactCardProps } from '../../../types/agent-contact-card'
 import { testIdWithKey } from '../../../utils/testable'
 
@@ -38,16 +39,48 @@ const styles = StyleSheet.create({
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   name: { fontFamily: 'SourceSans3-Regular', fontSize: 16, color: AGENT_COLORS.text, flexShrink: 1 },
   subtitle: { fontFamily: 'SourceSans3-Regular', fontSize: 14, lineHeight: 18, color: AGENT_COLORS.muted },
+  // In Messages (283.14), as a person's row there: the time at the end of the name's line, and the count after the line.
+  when: {
+    marginLeft: 'auto',
+    fontFamily: 'SourceSans3-Regular',
+    fontSize: 13,
+    lineHeight: 18,
+    color: AGENT_COLORS.muted,
+  },
+  bottom: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  line: { flex: 1, minWidth: 0 },
+  bold: { fontFamily: 'SourceSans3-Bold', color: AGENT_COLORS.text },
+  badge: {
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 6,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: { color: '#FFFFFF', fontSize: 12, lineHeight: 16, fontFamily: 'SourceSans3-Bold' },
 })
 
 const AgentContactCard: React.FC<AgentContactCardProps> = ({
   name,
   subtitle,
+  time,
+  unread = 0,
   onPress,
   testID = testIdWithKey('AgentContactCard'),
 }) => {
   const { t } = useTranslation()
+  const { ColorPalette } = useTheme()
   const line = subtitle ?? t('ConnectedAgents.YourAgent')
+  const isUnread = unread > 0
+  // One sentence for a screen reader, as a person's row says it: who, what, when, and how many are unread.
+  const spoken = [
+    `${name}, ${t('Rooms.AgentBadge')}, ${line}`,
+    time ?? '',
+    isUnread ? t('MessagesList.Unread', { count: unread }) : '',
+  ]
+    .filter(Boolean)
+    .join(', ')
   return (
     <TouchableOpacity
       style={styles.card}
@@ -56,19 +89,29 @@ const AgentContactCard: React.FC<AgentContactCardProps> = ({
       accessible
       accessibilityRole="button"
       // "AI agent" is in the spoken label, so a screen reader hears what the dashed edge shows (§6, Accessibility).
-      accessibilityLabel={`${name}, ${t('Rooms.AgentBadge')}, ${line}`}
+      accessibilityLabel={spoken}
     >
       <AgentAvatar />
       <View style={styles.text}>
         <View style={styles.nameRow}>
-          <ThemedText style={styles.name} numberOfLines={1}>
+          <ThemedText style={[styles.name, isUnread && styles.bold]} numberOfLines={1}>
             {name}
           </ThemedText>
           <AgentTag />
+          {time ? (
+            <ThemedText style={[styles.when, isUnread && { color: ColorPalette.brand.primary }]}>{time}</ThemedText>
+          ) : null}
         </View>
-        <ThemedText style={styles.subtitle} numberOfLines={1}>
-          {line}
-        </ThemedText>
+        <View style={styles.bottom}>
+          <ThemedText style={[styles.subtitle, styles.line, isUnread && styles.bold]} numberOfLines={1}>
+            {line}
+          </ThemedText>
+          {isUnread ? (
+            <View style={[styles.badge, { backgroundColor: ColorPalette.brand.primary }]}>
+              <ThemedText style={styles.badgeText}>{unread > 99 ? '99+' : unread}</ThemedText>
+            </View>
+          ) : null}
+        </View>
       </View>
     </TouchableOpacity>
   )
