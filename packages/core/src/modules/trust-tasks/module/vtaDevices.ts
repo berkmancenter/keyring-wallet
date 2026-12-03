@@ -78,6 +78,8 @@ const EXT_DEVICE_NAME = 'org.openvtc.device-name'
 /** What these calls need from the agent client: its task call and this phone's own DID. */
 export interface AgentDevicePort {
   managerDid?: string
+  /** The agent this client speaks to; with `managerDid`, what the presence loop keys "registered" by. */
+  vtaDid?: string
   /** `timeoutMs` bounds the wait for the answer; the client's own default when absent. */
   task<T = unknown>(type: string, payload: Record<string, unknown>, timeoutMs?: number): Promise<T>
 }

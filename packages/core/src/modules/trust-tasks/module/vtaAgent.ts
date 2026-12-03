@@ -103,6 +103,7 @@ import { EnrolmentError, submitEnrolment, waitForGrant } from './vtaEnrolment'
 import { migratePersonaKeys } from './vtaKeyMigration'
 import { forgetKeyCopy, setInMemoryKeyFetcher } from './vtaKeys'
 import { VTA_UNLINKING_EVENT } from './unlinkEvent'
+import { forgetPresenceRegistration } from './vtaPresence'
 import {
   initialLinkState,
   QUIET_DROP_MS,
@@ -873,8 +874,11 @@ export class VtaAgentController {
       if (!resumableFailure(next.lastError, { manual: true }))
         void this.forgetTemporaryKey(this.agent, next.lastError.vtaDid)
     }
-    if (event.type === 'linked') this.note('linked')
-    else if (event.type === 'accessRevoked') {
+    if (event.type === 'linked') {
+      this.note('linked')
+      // A new link (a re-pair among them) registers this phone again, whatever was registered before it.
+      if (next.kind === 'linked') forgetPresenceRegistration(next.vtaDid)
+    } else if (event.type === 'accessRevoked') {
       this.note('revoked')
       // Seen in a report, not only on screen (IN-350: a refused key read as "didn't answer", and nothing said the
       // link had gone).
@@ -885,6 +889,8 @@ export class VtaAgentController {
         // The phone has lost its agent as surely as by an unlink, and most often because it was lost (a revoke from
         // another device): what it keeps for the agent's identities goes too (unlinkEvent; a2's finding, #1130).
         DeviceEventEmitter.emit(VTA_UNLINKING_EVENT, { vtaDid: next.vtaDid, revoked: true })
+        // What this phone registered with it is forgotten: a link made again registers again.
+        forgetPresenceRegistration(next.vtaDid)
         // The session the agent no longer accepts is closed, and no screen reads it as connected (IN-350, run
         // 1022-1822: the link moved to revoked while the status stayed 'connected').
         this.set({ status: 'disconnected' })
@@ -983,6 +989,9 @@ export class VtaAgentController {
         this.abandonedClients.has(client) ? Promise.resolve('deny' as const) : this.askStepUp(request, context),
       onRepliesStalled: (stalled) => {
         if (this.current?.client === client) this.set({ repliesStalled: stalled })
+      },
+      onSessionRenewed: () => {
+        if (this.current?.client === client && !this.abandonedClients.has(client)) this.sessionRenewed()
       },
     })
     // For an agent already replaced and another agent: never kept, and it moves nothing on the phone.
@@ -1653,6 +1662,7 @@ export class VtaAgentController {
   async unlinkAgent(agent: Agent, vtaDid: string): Promise<void> {
     // Before anything of it is let go: what the phone keeps for its identities goes with it (unlinkEvent).
     DeviceEventEmitter.emit(VTA_UNLINKING_EVENT, { vtaDid })
+    forgetPresenceRegistration(vtaDid)
     const link = this.state.link
     if ((link.kind === 'linked' || link.kind === 'revoked') && link.vtaDid === vtaDid) return this.unlink(agent)
     if (this.state.unlinkingOthers?.[vtaDid] === 'unlinking') return
@@ -1826,6 +1836,7 @@ export class VtaAgentController {
     const vtaDid = this.state.link.kind === 'notLinked' ? undefined : this.state.link.vtaDid
     // Before anything of it is let go: what the phone keeps for its identities goes with it (unlinkEvent).
     DeviceEventEmitter.emit(VTA_UNLINKING_EVENT, { vtaDid })
+    if (vtaDid) forgetPresenceRegistration(vtaDid)
     // Every state published until the next agent is up says an unlink is under
     // way, so no screen draws "Link your agent" in between (Phase 1).
     this.set({ unlinking: true })
@@ -3807,6 +3818,8 @@ export class VtaAgentController {
         releaseWarn(
           `[VTA] back online ${Math.round((this.now() - this.droppedAt) / 100) / 10} s after the drop (${tries} ${tries === 1 ? 'retry' : 'retries'})`
         )
+      // Back after a drop: a new client's first session renews nothing it knows of, and is said here.
+      if (this.droppedAt !== undefined) this.sessionRenewed()
       this.droppedAt = undefined
       this.dispatch({ type: 'sessionOpened' })
       void this.noteReached(agent, link.vtaDid)
@@ -4010,6 +4023,29 @@ export class VtaAgentController {
     const current = this.current
     this.current = undefined
     await current?.client.disconnect().catch(() => undefined)
+  }
+
+  /** Who hears that the session to the agent was renewed (`onSessionRenewed`): the rooms service, while one runs. */
+  private readonly sessionRenewals = new Set<() => void>()
+
+  /**
+   * Hear each renewal of the session to the agent: its socket reopened, the session replaced, or the link back after a
+   * drop. Nothing asked on the old socket is sent again, so a room's watch asked there may never be answered, and the
+   * room would wait on it (report 4ATE-SXGE). Returns the way to stop hearing them.
+   */
+  onSessionRenewed(listener: () => void): () => void {
+    this.sessionRenewals.add(listener)
+    return () => this.sessionRenewals.delete(listener)
+  }
+
+  private sessionRenewed(): void {
+    for (const listener of [...this.sessionRenewals]) {
+      try {
+        listener()
+      } catch {
+        /* one listener's failure is not the others' */
+      }
+    }
   }
 
   /** Who hears a room's change signal (`rooms/keys/changed/0.1`): the rooms service, while one runs. */

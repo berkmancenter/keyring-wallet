@@ -121,7 +121,7 @@ export const CommunityPass: React.FC<CommunityPassProps> = ({ face, brand, front
         />
       ) : null}
       {look ? <Pattern pattern={look.pattern} /> : null}
-      <View style={styles.strip}>
+      <View style={styles.strip} testID={testIdWithKey('CommunityPassStrip')}>
         <View style={styles.mark} testID={testIdWithKey('CommunityPassMark')}>
           {look?.logo ? (
             <Image
@@ -134,29 +134,35 @@ export const CommunityPass: React.FC<CommunityPassProps> = ({ face, brand, front
             <Text style={styles.monogram}>{look?.monogram ?? ''}</Text>
           )}
         </View>
-        <View style={styles.titleBlock}>
+        {/* The name has the row (IN-1249: on an iPhone 12 mini the pill and the kind left it "Te…"): the pill is on the
+            line under it, beside the agent's name or the unnamed note when there is one. */}
+        <View style={styles.titleBlock} testID={testIdWithKey('CommunityPassTitleBlock')}>
           <Text style={styles.title} numberOfLines={1} testID={testIdWithKey('CommunityPassTitle')}>
             {face.title}
           </Text>
-          {face.agent ? (
-            <Text style={styles.note} numberOfLines={1} testID={testIdWithKey('CommunityPassAgent')}>
-              {face.agent}
-            </Text>
-          ) : front && face.unnamedNote ? (
-            <Text style={styles.note} numberOfLines={1}>
-              {face.unnamedNote}
-            </Text>
+          {face.agent || (front && face.unnamedNote) || status || face.lapsing ? (
+            <View style={styles.underTitle} testID={testIdWithKey('CommunityPassUnderTitle')}>
+              {face.agent ? (
+                <Text style={styles.note} numberOfLines={1} testID={testIdWithKey('CommunityPassAgent')}>
+                  {face.agent}
+                </Text>
+              ) : front && face.unnamedNote ? (
+                <Text style={styles.note} numberOfLines={1}>
+                  {face.unnamedNote}
+                </Text>
+              ) : null}
+              {status ? (
+                <Text style={styles.statusPill} numberOfLines={1} testID={testIdWithKey('CommunityPassStatus')}>
+                  {status}
+                </Text>
+              ) : face.lapsing ? (
+                <Text style={styles.pill} numberOfLines={1} testID={testIdWithKey('CommunityPassLapsing')}>
+                  {face.lapsing}
+                </Text>
+              ) : null}
+            </View>
           ) : null}
         </View>
-        {status ? (
-          <Text style={styles.statusPill} testID={testIdWithKey('CommunityPassStatus')}>
-            {status}
-          </Text>
-        ) : face.lapsing ? (
-          <Text style={styles.pill} testID={testIdWithKey('CommunityPassLapsing')}>
-            {face.lapsing}
-          </Text>
-        ) : null}
         <Text style={styles.kind} numberOfLines={1}>
           {face.kind}
         </Text>
@@ -207,10 +213,13 @@ const styles = StyleSheet.create({
   },
   logo: { width: 36, height: 36 },
   monogram: { color: '#FFFFFF', fontSize: 14, fontWeight: '700', letterSpacing: 0.5 },
-  titleBlock: { flex: 1, minWidth: 0 },
+  titleBlock: { flex: 1, minWidth: 0, gap: 3 },
   title: { color: '#FFFFFF', fontSize: 17, fontWeight: '700' },
-  note: { color: '#FFFFFF', opacity: 0.8, fontSize: 13 },
+  // The line under the name: the note shrinks before the pill, which says how long is left.
+  underTitle: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  note: { color: '#FFFFFF', opacity: 0.8, fontSize: 13, flexShrink: 1 },
   pill: {
+    alignSelf: 'flex-start',
     backgroundColor: '#FFE8B3',
     color: '#5C3B00',
     fontSize: 12,
@@ -221,6 +230,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   statusPill: {
+    alignSelf: 'flex-start',
     backgroundColor: '#FDE2E4',
     color: '#8A1020',
     fontSize: 12,

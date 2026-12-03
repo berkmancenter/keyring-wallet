@@ -679,6 +679,11 @@ export class VtiMediatorSession {
     private readonly mediator: VtiMediatorEndpoints,
     private readonly options: {
       onError?: (error: Error) => void
+      /**
+       * A reopen of the socket finished (`reopen`: silent, closed, or found dead): it sent nothing again, and what was
+       * asked on the old socket (a room's watch, a read) may never be answered. Not called for the first start.
+       */
+      onReopened?: () => void
       /** Bound on each login step (challenge, authenticate), for tests; see {@link LOGIN_STEP_TIMEOUT_MS}. */
       loginStepTimeoutMs?: number
       /**
@@ -1569,6 +1574,11 @@ export class VtiMediatorSession {
         }
         this.socket = undefined
         await this.start()
+        try {
+          this.options.onReopened?.()
+        } catch {
+          /* a listener's own failure is not the socket's */
+        }
       })().finally(() => {
         this.opening = undefined
       })
