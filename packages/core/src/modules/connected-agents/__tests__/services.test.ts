@@ -452,7 +452,14 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
     const intentFor = jest.fn(async (id: string) =>
       id === 'did:key:z6MkNone'
         ? undefined
-        : { payload: { answersOthers: false, locale: id === 'did:key:z6MkFr' ? 'fr' : 'en' } }
+        : // The handle each was last sent, as the control's settings payload carries it.
+          {
+            payload: {
+              answersOthers: false,
+              locale: id === 'did:key:z6MkFr' ? 'fr' : 'en',
+              handle: agentRecord().handle,
+            },
+          }
     )
     services.bindControl!({ sendSettings, intentFor } as never)
     // The bind's own pass (in the app's locale, still en) is not what this test is about.
@@ -461,6 +468,27 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
     await services.setSettingsLocale!('fr')
     // control: the agent already in fr, and the one never sent settings, are not sent anything.
     expect(sendSettings.mock.calls).toEqual([['did:key:z6MkEn', { locale: 'fr' }]])
+  })
+
+  it('a changed handle resends the settings; CONTROL: the same handle, locale and setting send nothing (01:54Z)', async () => {
+    const { session } = fakeSession('did:peer:2.admin')
+    const a = agent()
+    await new AgentConnectionStore(a).put(agentRecord({ id: 'did:key:z6MkRenamed', handle: 'new-name' } as never))
+    await new AgentConnectionStore(a).put(agentRecord({ id: 'did:key:z6MkSame', handle: 'same-name' } as never))
+    const services = connectedAgentsServices(
+      a,
+      VTA,
+      session,
+      async () => [],
+      () => FIXTURE_NOW
+    )
+    const sendSettings = jest.fn(async () => ({ result: 'sent' }))
+    const intentFor = jest.fn(async (id: string) => ({
+      payload: { answersOthers: false, locale: 'en', handle: id === 'did:key:z6MkRenamed' ? 'old-name' : 'same-name' },
+    }))
+    services.bindControl!({ sendSettings, intentFor } as never)
+    await new Promise((r) => setTimeout(r, 10))
+    expect(sendSettings.mock.calls).toEqual([['did:key:z6MkRenamed', { locale: 'en' }]])
   })
 
   it('the room add answers unreachable and asks the VTA nothing while no control is bound (fb-P1c)', async () => {
@@ -1416,6 +1444,102 @@ describe('the introduction is asked for wherever an agent can have become connec
     await expect(t.services.reconcile()).resolves.toBeUndefined()
     expect(asked(t)).toEqual([A, B])
     expect(t.resendPending).toHaveBeenCalledTimes(1)
+  })
+
+  // Brendan's side's OK (Notes 01:54Z): a new agent never got its first grant or settings. Once it has taken its
+  // introduction, both go, once each, marked only when the carrier took them.
+  describe('the first grant and the first settings, once the introduction is taken', () => {
+    const GRANT = { type: ['VerifiableCredential'], proof: { type: 'DataIntegrityProof' } }
+    const taken = { result: 'sent' as const, envelopeId: 'urn:uuid:taken' }
+    const notTaken = { result: 'unreachable' as const, reason: 'transport', envelopeId: 'urn:uuid:not-taken' }
+    // A control bound on services over the agent `a` (a restart is new services over the same agent's records).
+    const boundOn = async (a: Agent, introduction: 'answered' | 'sent' = 'answered', settings: unknown = taken) => {
+      const { session } = fakeSession(ADMIN, {})
+      const services = connectedAgentsServices(a, VTA, session, async () => [])
+      const sendIntroduction = jest.fn(async () => ({ result: introduction }))
+      const sendVdcGrant = jest.fn(async () => taken)
+      const sendSettings = jest.fn(async () => settings)
+      services.bindControl!({
+        sendIntroduction,
+        sendVdcGrant,
+        sendSettings,
+        resendPending: jest.fn(async () => nothingPending),
+        intentFor: jest.fn(async () => undefined),
+      } as never)
+      await flush()
+      return { services, sendIntroduction, sendVdcGrant, sendSettings }
+    }
+    const withAgent = async (over: Record<string, unknown> = {}) => {
+      const t = setup()
+      await t.store.put(agentRecord({ id: A, vdcGrant: GRANT, ...over } as never))
+      return t
+    }
+
+    it('the first answer: the grant and the settings go, each marked once taken', async () => {
+      const t = await withAgent()
+      const c = await boundOn(t.a)
+      expect(c.sendVdcGrant.mock.calls).toEqual([[A]])
+      expect(c.sendSettings.mock.calls).toEqual([[A, { locale: 'en' }]])
+      expect((await t.store.get(A))?.firstSent).toEqual({ grantAt: expect.any(String), settingsAt: expect.any(String) })
+    })
+
+    it('a repeat answer, at the next reconciles, sends neither again', async () => {
+      const t = await withAgent()
+      const c = await boundOn(t.a)
+      c.sendVdcGrant.mockClear()
+      c.sendSettings.mockClear()
+      await c.services.reconcile()
+      await c.services.reconcile()
+      expect(c.sendIntroduction.mock.calls.length).toBeGreaterThan(1)
+      expect(c.sendVdcGrant).not.toHaveBeenCalled()
+      expect(c.sendSettings).not.toHaveBeenCalled()
+    })
+
+    it('a restart sends only what did not go: the settings the carrier did not take, not the grant it did', async () => {
+      const t = await withAgent()
+      await boundOn(t.a, 'answered', notTaken)
+      expect((await t.store.get(A))?.firstSent).toEqual({ grantAt: expect.any(String) })
+      const again = await boundOn(t.a)
+      expect(again.sendVdcGrant).not.toHaveBeenCalled()
+      expect(again.sendSettings.mock.calls).toEqual([[A, { locale: 'en' }]])
+      expect((await t.store.get(A))?.firstSent?.settingsAt).toEqual(expect.any(String))
+    })
+
+    it('CONTROL: an introduction not answered yet sends neither and marks nothing', async () => {
+      const t = await withAgent()
+      const c = await boundOn(t.a, 'sent')
+      expect(c.sendVdcGrant).not.toHaveBeenCalled()
+      expect(c.sendSettings).not.toHaveBeenCalled()
+      expect((await t.store.get(A))?.firstSent).toBeUndefined()
+    })
+
+    it('CONTROL: an agent no longer active is sent neither', async () => {
+      const t = await withAgent({ state: 'revoked' })
+      const c = await boundOn(t.a)
+      expect(c.sendVdcGrant).not.toHaveBeenCalled()
+      expect(c.sendSettings).not.toHaveBeenCalled()
+    })
+
+    it('CONTROL: with the rooms switch off, the grant goes and the settings wait, unmarked, until it is on', async () => {
+      const t = await withAgent()
+      setAgentRoomsEnabled(false)
+      const c = await boundOn(t.a)
+      expect(c.sendVdcGrant).toHaveBeenCalledTimes(1)
+      expect(c.sendSettings).not.toHaveBeenCalled()
+      expect((await t.store.get(A))?.firstSent).toEqual({ grantAt: expect.any(String) })
+      setAgentRoomsEnabled(true)
+      await c.services.reconcile()
+      expect(c.sendVdcGrant).toHaveBeenCalledTimes(1)
+      expect(c.sendSettings).toHaveBeenCalledTimes(1)
+    })
+
+    it('CONTROL: no grant kept, so none is sent; the settings still go', async () => {
+      const t = await withAgent({ vdcGrant: undefined })
+      const c = await boundOn(t.a)
+      expect(c.sendVdcGrant).not.toHaveBeenCalled()
+      expect(c.sendSettings).toHaveBeenCalledTimes(1)
+      expect((await t.store.get(A))?.firstSent).toEqual({ settingsAt: expect.any(String) })
+    })
   })
 
   describe("the granter is read from the agent's entry as the VTA lists it now", () => {

@@ -107,6 +107,12 @@ export type AgentConnection = {
    */
   introduction?: Record<string, unknown>
   /**
+   * When the carrier took this agent's first grant and first settings, sent once the agent had taken its introduction
+   * (`services.ts`, `firstSends`; Brendan's side's OK, Notes 01:54Z). Each is set only once taken, so a restart sends
+   * again only what did not go. ISO instants; nothing else.
+   */
+  firstSent?: { grantAt?: string; settingsAt?: string }
+  /**
    * The pairing this row or record came from (`pairingFacts.ts`'s `pairingIdOf`): the key the entry was made for and
    * when this phone's grant landed. The same on every row and record of one pairing, whatever key it is under, so
    * that what is known of the pairing as a whole (the owner ended it, a confirmation claimed it) is found from any

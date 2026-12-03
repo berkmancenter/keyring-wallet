@@ -21,6 +21,8 @@
  * @module connected-agents/driver
  */
 
+import { releaseWarn } from '../trust-tasks/module/releaseLog'
+
 import { PairingCarriage, accessEntryReader, completeEnrolment } from './carriage'
 import type { AgentAccessPort, AnswerVerifier, OobServicePort } from './carriage'
 import type { AdministratorSigner } from './deviceEnrolDraft'
@@ -666,7 +668,12 @@ export class AgentConnectDriver {
         return { state: 'notFinished', subject: record.id }
       }
       return written.record?.state === 'active' ? { state: 'active' } : { state: 'pairing', reason: 'vdc' }
-    } catch {
+    } catch (error) {
+      // Said where a release build keeps it, by name only (Brendan's side, 01:54Z): a grant that cannot be issued left
+      // the record `pairing` with no line, so an agent was never introduced and nothing said why (283.9).
+      releaseWarn(
+        `[ConnectedAgents:Pairing] the grant was not issued: ${error instanceof Error ? error.name : typeof error}`
+      )
       return { state: 'pairing', reason: 'vdc' }
     }
   }
