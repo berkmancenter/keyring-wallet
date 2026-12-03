@@ -74,7 +74,14 @@ const RoomPart: React.FC = () => {
   const [sheetFor, setSheetFor] = useState<Identity>()
   const me = useMyName(room?.communityDid)
   const petnames = usePetnames(room?.communityDid)
-  const directoryNames = useDirectoryNames(useDirectoryService(), room?.communityDid, NO_DIDS)
+  // The members the Members part lists (283.14): asked about in the community's directory, so each one who shows a card
+  // to members is named by it and their sheet offers "View card". The other parts ask about no one, as before.
+  const [memberDids, setMemberDids] = useState<readonly string[]>(NO_DIDS)
+  const directoryNames = useDirectoryNames(
+    useDirectoryService(),
+    room?.communityDid,
+    part === 'members' ? memberDids : NO_DIDS
+  )
   // The members' Agents section (step 7.14): empty with agent connect's rooms tier off, and the tab draws it only on.
   const agents = useMemberListAgentsNamed(roomId)
   // An agent opened from that section: the sheet is told it is an agent's, with the name it goes by.
@@ -173,6 +180,7 @@ const RoomPart: React.FC = () => {
             me={me}
             onOpenIdentity={setSheetFor}
             agents={agents}
+            onMembers={setMemberDids}
             service={service}
             room={room}
             status={roomCapabilities.listCommunityMembers}
