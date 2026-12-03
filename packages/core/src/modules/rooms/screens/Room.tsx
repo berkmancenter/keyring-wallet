@@ -4,9 +4,9 @@
  * phone, so while the room is in view and the app in the foreground, new posts are asked for every few seconds
  * (`useRoomPosts`); one arrives at the bottom, in view only if the member is there already. Sending goes to the
  * bottom, as the person-to-person chat does. Pull to refresh is offered while there are no posts to show; with posts,
- * a poll that fails says "Couldn't refresh · Try again" at the bottom until one succeeds. Above the posts,
- * the room's name and tier and who the member posts as; and a warning when the member's agent found the host's
- * answer inconsistent (records dropped or replayed).
+ * a poll that fails says "Couldn't refresh · Try again" at the bottom until one succeeds. The room's name, community and
+ * kind are in the bar (RoomBarTitle), and who the member posts as is in the composer. Above the posts, a warning when the
+ * member's agent found the host's answer inconsistent (records dropped or replayed).
  *
  * A post's words are its chat message, or the record as it was written: inert either way, never followed. Below the
  * posts, the composer: a post shows at once as sending, and stays, marked, if it could not be sent. Where the member
@@ -22,13 +22,13 @@
  * be withdrawn, with words or without, as their message may. A reaction or a change shows at once, and the room's own
  * list takes over once it has stored it; one that fails is taken back, and the screen says why (pendingRecordWrites).
  *
- * The screen is the chat alone (rooms in Messages, R2, chat B). The header opens the room's details (RoomInfo), and
+ * The screen is the chat alone (rooms in Messages, R2, chat B). The bar's title opens the room's details (RoomInfo), and
  * from there its files, its notes (titled records and the markers of removed ones, which the chat leaves out) and its
  * members, each a screen of its own. The files' "Add a file" comes back here with `attach`, and the composer's "+"
  * opens. Reached only while the rooms flag is on.
  *
  * The screen is drawn at once from what this phone already has, before the room itself is read (a cold start waits
- * for the first rooms listing): the header card from the room's row on Messages, the posts from the wallet's kept
+ * for the first rooms listing): the bar's title from the room's row on Messages, the posts from the wallet's kept
  * copy, their senders' kept names, and the composer, where the member may type while Send waits for the room. It is
  * one layout and one list before and after the room arrives, so nothing on it is drawn again or moves when it does.
  *
@@ -39,7 +39,7 @@ import Clipboard from '@react-native-clipboard/clipboard'
 import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs'
 import { useHeaderHeight } from '@react-navigation/elements'
 import { useNavigation, useRoute } from '@react-navigation/native'
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ActivityIndicator,
@@ -78,7 +78,7 @@ import { RoomFileSheet } from '../components/RoomFileSheet'
 import { isUnconfirmed, RoomFromLastTime } from '../components/RoomFromLastTime'
 import { useFloatingDay } from '../components/useFloatingDay'
 import { isComingSoon, RoomFeatureCard } from '../components/RoomFeatureCard'
-import { RoomHeader } from '../components/RoomHeader'
+import { RoomBarTitle } from '../components/RoomBarTitle'
 import { RoomNotJoined } from '../components/RoomNotJoined'
 import { RoomIdentitySheet } from '../components/RoomIdentitySheet'
 import { useDirectoryNames, useDirectoryService } from '../../directory/useDirectory'
@@ -100,7 +100,6 @@ import type { Identity, RecordFeatures, RoomFile, RoomSummary } from '../types'
 import { useMyName } from '../useMyName'
 import { usePetnames } from '../usePetname'
 import { useInViewAndActive } from '../useInViewAndActive'
-import { useKeyboardShown } from '../useKeyboardShown'
 import { useRoomEntered } from '../useRoomEntered'
 import { type RoomListing, useRoom } from '../useRoom'
 import { POSTS_PAGE, ROOM_POLL_MS, useRoomPosts } from '../useRoomPosts'
@@ -273,11 +272,9 @@ const Room: React.FC = () => {
   const roomId = params?.roomId ?? ''
   const navigation = useNavigation() as unknown as {
     navigate: (name: string, params: object) => void
-    setOptions: (options: { title: string }) => void
+    setOptions: (options: { title: string; headerTitle: (props: { tintColor?: string }) => React.ReactNode }) => void
   }
   const service = useRoomsService()
-  // While the keyboard is up the header card folds away, and the room's name is in the bar above (IN-1248).
-  const keyboardUp = useKeyboardShown()
   // The composer rides above the keyboard. The view's offset is where its parent starts on screen, measured: on iOS 26
   // the header height a screen is told is the status bar alone, and the composer stayed under the keyboard.
   const headerHeight = useHeaderHeight()
@@ -313,7 +310,7 @@ const Room: React.FC = () => {
   // The posts drawn are the phone's own copy from before (the kept copy, or this run's last listing), and the room's
   // first listing has not answered yet (useRoomPosts `unconfirmed`). Said under the newest post until it has.
   const unconfirmed = isUnconfirmed(feed)
-  // The room as Messages' row has it (kept across runs, rowsAtStart): what the header card is drawn from until the room
+  // The room as Messages' row has it (kept across runs, rowsAtStart): what the bar's title is drawn from until the room
   // itself is read. Never a room not joined: that one says so in place of its posts, once read.
   const row = useRoomRows().rows.find((shownRow) => shownRow.roomId === roomId)
   const lastKnown = useMemo<RoomSummary | undefined>(
@@ -562,16 +559,26 @@ const Room: React.FC = () => {
     },
     [sendRecord, refresh, notSent, track]
   )
-  // The room's name in the bar above, once it is known (the room, or Messages' row until it is read), in place of
-  // "Room": on a small phone, with the keyboard up and the header card folded away, it is the only place the name shows
-  // (IN-1248, the tester's own suggestion). "Room" until then. Only this room's own: a room opened in place of another
-  // (the same route, another roomId, as an ending-access notice does) keeps the one before in `room` until its own
-  // read answers, or for good if that read fails, so the bar would have named the room left.
+  // The room in the bar above, once it is known (the room, or Messages' row until it is read): its name, where it is and
+  // its kind, and a tap opens its details (RoomBarTitle). "Room" until then. Only this room's own: a room opened in place
+  // of another (the same route, another roomId, as an ending-access notice does) keeps the one before in `room` until
+  // its own read answers, or for good if that read fails, so the bar would have named, and opened, the room left.
   const titled = room?.roomId === roomId ? room : lastKnown
   const barTitle = titled ? roomTitle(t, titled) : t('Rooms.Room')
-  useEffect(() => {
-    navigation.setOptions({ title: barTitle })
-  }, [navigation, barTitle])
+  // Before paint, so a switched room's bar is never drawn with the one before.
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      // `title` stays: it names the screen for Back and the OS.
+      title: barTitle,
+      headerTitle: ({ tintColor }) => (
+        <RoomBarTitle
+          room={titled}
+          onOpenDetails={() => navigation.navigate(Screens.RoomInfo, { roomId })}
+          tintColor={tintColor}
+        />
+      ),
+    })
+  }, [navigation, barTitle, titled, roomId])
   const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: ColorPalette.brand.primaryBackground },
     list: { paddingHorizontal: 12, paddingBottom: 16, gap: 2 },
@@ -603,7 +610,7 @@ const Room: React.FC = () => {
     )
 
   // The room read, with what may be done in it. Before that (a cold start waits for the first rooms listing to say which
-  // identity acts here), the screen is drawn from what the phone has: the row's header card, the kept posts read-only
+  // identity acts here), the screen is drawn from what the phone has: the row in the bar's title, the kept posts read-only
   // (useRoomPosts `seedBeforeRoom`) and the composer with Send held. Until 279.5 this drew only a spinner (YJPT-6WC8);
   // until 282 the posts under a plain name, with no header card, composer or sender names, for the ~3 s the room took.
   const known = room && roomCapabilities ? { room, capabilities: roomCapabilities } : undefined
@@ -631,9 +638,6 @@ const Room: React.FC = () => {
         )}
       </SafeAreaView>
     )
-  // Only this room's own, as the bar's title: a room opened in place of another keeps the one before in `room` until
-  // its own read answers (or for good, if that read fails), and the header card named the room left.
-  const headerRoom = known?.room.roomId === roomId ? known.room : lastKnown
   const capabilities = known?.capabilities
 
   // The member's value on the post the sheet is for, in the form the quick reactions are written in.
@@ -723,10 +727,6 @@ const Room: React.FC = () => {
     <PetnamesProvider names={petnames} directoryNames={directoryNames}>
       <SafeAreaView style={styles.container} edges={edges} testID={testIdWithKey('RoomScreen')}>
         <SampleDataBanner service={service} />
-        {/* Folded away while the keyboard is up: the name is in the bar above, the details a tap away once it is down. */}
-        {headerRoom && !keyboardUp ? (
-          <RoomHeader room={headerRoom} onPress={() => navigation.navigate(Screens.RoomInfo, { roomId })} />
-        ) : null}
         {feed.check?.verdict === 'conflict' ? (
           <View style={styles.warn} accessibilityRole="alert" testID={testIdWithKey('RoomHostConflict')}>
             <Icon name="alert-outline" size={22} color={ColorPalette.notification.warnText} />
