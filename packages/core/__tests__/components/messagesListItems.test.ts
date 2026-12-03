@@ -83,6 +83,8 @@ describe('itemsForChip', () => {
 
   test('People shows the conversations only', () => {
     expect(keys(itemsForChip(items, { kind: 'people' }))).toEqual(['contact:sam', 'contact:ana'])
+    // Agents: no person and no room (Messages draws the agents' own rows under it).
+    expect(itemsForChip(items, { kind: 'agents' })).toEqual([])
   })
 
   test('a community shows only its rooms, never people', () => {

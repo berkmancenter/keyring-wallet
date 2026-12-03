@@ -172,8 +172,16 @@ const Messages: React.FC<MessagesProps> = ({ navigation }) => {
     })
   }, [agent, isFocused, chipDids])
   const [picked, setPicked] = useState<MessagesChip>(ALL)
-  // A community chip whose last room has gone falls back to All.
-  const chip = picked.kind === 'community' && !chips.some((c) => c.communityDid === picked.communityDid) ? ALL : picked
+  // The agent chats (§7.9), with the switch on. Read here, before the chip, for whether there is an Agents chip.
+  const agentRows = useAgentMessageRows()
+  // Agents (Alberto, 283.7: "people and all but not agents"): a chip only with the switch on and an agent row to show.
+  const hasAgentsChip = agentConnect && agentRows.length > 0
+  // A community chip whose last room has gone, or Agents with no agent row left, falls back to All.
+  const chip =
+    (picked.kind === 'community' && !chips.some((c) => c.communityDid === picked.communityDid)) ||
+    (picked.kind === 'agents' && !hasAgentsChip)
+      ? ALL
+      : picked
   const chipItems = useMemo(() => itemsForChip(items, chip), [items, chip])
 
   // Search (L5): by name only, as approved, never the words of a message, within the chip. A person by the name their
@@ -192,11 +200,11 @@ const Messages: React.FC<MessagesProps> = ({ navigation }) => {
     [chipItems, query, store.preferences.alternateContactNames, getVrcName, t]
   )
 
-  // The agent chats (§7.9, frames 26 and 29), with the switch on: under All and People, never under a community chip,
-  // searched by name as a person is, and merged by time with the rest. With it off the list is as it was.
-  const agentRows = useAgentMessageRows()
+  // The agent chats (§7.9, frames 26 and 29), with the switch on: under All and Agents, never under People (283.7,
+  // Alberto) or a community chip, searched by name as a person is, and merged by time with the rest. With it off the
+  // list is as it was.
   const chipAgents = useMemo(
-    () => (agentConnect && chip.kind !== 'community' ? agentRows : NO_AGENT_ROWS),
+    () => (agentConnect && (chip.kind === 'all' || chip.kind === 'agents') ? agentRows : NO_AGENT_ROWS),
     [agentConnect, chip.kind, agentRows]
   )
   const listed = useMemo(
@@ -391,7 +399,7 @@ const Messages: React.FC<MessagesProps> = ({ navigation }) => {
         // Hidden rooms are said once, quietly, at the end, with the way to them: the Rooms list marks each one, and its
         // Room info shows it again (tester feedback, 11-02: a hidden room had no way back).
         ListFooterComponent={
-          hiddenRooms > 0 && chip.kind !== 'people' && !query.trim() ? (
+          hiddenRooms > 0 && chip.kind !== 'people' && chip.kind !== 'agents' && !query.trim() ? (
             <View style={style.hiddenRooms} testID={testIdWithKey('MessagesHiddenRooms')}>
               <ThemedText style={style.hiddenRoomsText}>{t('Rooms.HiddenCount', { count: hiddenRooms })}</ThemedText>
               <ThemedText style={style.hiddenRoomsText}>·</ThemedText>
@@ -438,7 +446,7 @@ const Messages: React.FC<MessagesProps> = ({ navigation }) => {
                 ) : null}
               </View>
             ) : null}
-            {chips.length > 0 ? (
+            {chips.length > 0 || hasAgentsChip ? (
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -449,6 +457,9 @@ const Messages: React.FC<MessagesProps> = ({ navigation }) => {
                 {[
                   { chip: ALL, label: t('MessagesList.ChipAll'), id: 'All' },
                   { chip: { kind: 'people' } as MessagesChip, label: t('MessagesList.ChipPeople'), id: 'People' },
+                  ...(hasAgentsChip
+                    ? [{ chip: { kind: 'agents' } as MessagesChip, label: t('MessagesList.ChipAgents'), id: 'Agents' }]
+                    : []),
                   ...chips.map((c) => ({
                     chip: { kind: 'community', communityDid: c.communityDid } as MessagesChip,
                     label: c.communityName ? String(c.communityName) : communityLabelAloneOf(c.communityDid, t),
@@ -476,8 +487,9 @@ const Messages: React.FC<MessagesProps> = ({ navigation }) => {
                 })}
               </ScrollView>
             ) : null}
-            {/* Rooms that couldn't be read are said once, above the list; the people, and any rooms read before, stay. */}
-            {roomsFailed && chip.kind !== 'people' ? (
+            {/* Rooms that couldn't be read are said once, above the list; the people, and any rooms read before, stay. Not
+                under People or Agents, which list no room. */}
+            {roomsFailed && chip.kind !== 'people' && chip.kind !== 'agents' ? (
               <View style={style.roomsFailed} testID={testIdWithKey('MessagesRoomsFailed')}>
                 <ThemedText style={style.roomsFailedText}>{t('MessagesList.RoomsFailed')}</ThemedText>
                 <Pressable
@@ -491,8 +503,8 @@ const Messages: React.FC<MessagesProps> = ({ navigation }) => {
               </View>
             ) : null}
             {/* Room offers and polls wait at the top: every one under All (a first room arrives as one, so with no chips
-                too), a community's under its chip, none under People. */}
-            {chip.kind === 'people' ? null : (
+                too), a community's under its chip, none under People or Agents. */}
+            {chip.kind === 'people' || chip.kind === 'agents' ? null : (
               <WaitingForYou
                 communityDid={chip.kind === 'community' ? chip.communityDid : undefined}
                 onOpenOffer={(offerId) => navigation.navigate(Screens.RoomOffer, { offerRef: offerId })}
