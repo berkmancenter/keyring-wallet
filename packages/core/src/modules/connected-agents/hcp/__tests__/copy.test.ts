@@ -9,6 +9,8 @@ const KEYS: HcpCopyKey[] = [
   'ApproveOwnTerminal',
   'Approve',
   'CodeExpired',
+  'AlreadyApproved',
+  'ConnectionUnchecked',
   'WrongNumber',
   'Locked',
   'StatusConnectedUntil',
@@ -28,6 +30,7 @@ const KEYS: HcpCopyKey[] = [
   'NewMemoryHelper',
   'NewMemorySave',
   'MemoryNotSaved',
+  'MemoryNoAnswer',
   // Added at review, beyond the brief's table: the refusals.
   'MemoryRefused',
   // Added at review: no manager DID, so not signed in to a VTA.
@@ -109,7 +112,10 @@ describe('HCP_COPY', () => {
     ['NewMemorySave', 'Save'],
     ['NewMemoryHelper', 'Saved as something you said.'],
     ['RevokeTitle', 'Revoke "{{name}}"?'],
-    ['RevokeBody', "It stops at once. We'll tell it, and show you when it has heard."],
+    [
+      'RevokeBody',
+      "It can't read anything new from now on. We'll tell it to stop using what it already read, and show you when it has heard.",
+    ],
     ['Revoke', 'Revoke'],
     ['Keep', 'Keep'],
     ['RevokeTelling', 'Revoked. Telling "{{name}}"…'],

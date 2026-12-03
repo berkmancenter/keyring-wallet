@@ -95,3 +95,61 @@ describe('answering a consent request', () => {
     })
   })
 })
+
+describe('a decide hook for a task type', () => {
+  const hooked = () => {
+    const order: string[] = []
+    const hook = {
+      before: jest.fn(async (): Promise<{ refuse: string } | void> => void order.push('before')),
+      after: jest.fn(async () => void order.push('after')),
+    }
+    const decideConsent = jest.fn(async (_a: unknown, d: string) => {
+      order.push(d === 'approve' ? 'send' : 'deny')
+      return { status: 'granted' }
+    })
+    const vta = controllerWith(decideConsent)
+    vta.registerDecideHook(approval.taskType, hook)
+    return { vta, hook, decideConsent, order }
+  }
+
+  it('runs before the send and after it, once the owner confirmed', async () => {
+    const { vta, order } = hooked()
+    await vta.decide('a', 'approve')
+    expect(order).toEqual(['before', 'send', 'after'])
+  })
+
+  it('a failing before approves nothing, and the request still waits', async () => {
+    const { vta, hook, decideConsent } = hooked()
+    hook.before.mockRejectedValueOnce(new Error('disk full'))
+    await expect(vta.decide('a', 'approve')).rejects.toThrow('disk full')
+    expect(decideConsent).not.toHaveBeenCalled()
+    expect(vta.getState().approvals[0]).toMatchObject({ status: 'pending' })
+  })
+
+  it('a refusal denies the request with its reason', async () => {
+    const { vta, hook, decideConsent } = hooked()
+    hook.before.mockResolvedValueOnce({ refuse: 'too long' })
+    await vta.decide('a', 'approve')
+    expect(decideConsent).toHaveBeenCalledWith(expect.anything(), 'deny', 'too long')
+    expect(vta.getState().approvals[0]).toMatchObject({ status: 'denied' })
+    expect(hook.after).not.toHaveBeenCalled()
+  })
+
+  it('a failing after does not undo the approval', async () => {
+    const { vta, hook } = hooked()
+    hook.after.mockRejectedValueOnce(new Error('later'))
+    await vta.decide('a', 'approve')
+    expect(vta.getState().approvals[0]).toMatchObject({ status: 'approved' })
+  })
+
+  it('is not run for a deny, or for another task type, and can be taken away', async () => {
+    const { vta, hook } = hooked()
+    await vta.decide('a', 'deny')
+    expect(hook.before).not.toHaveBeenCalled()
+    const other = controllerWith(jest.fn(async () => ({ status: 'granted' })))
+    const off = other.registerDecideHook('https://example.org/other', hook)
+    await other.decide('a', 'approve')
+    expect(hook.before).not.toHaveBeenCalled()
+    off()
+  })
+})

@@ -50,9 +50,9 @@ export const WHAT_IT_SAW_COPY: Record<
   // The action that opens the screen, on the agent's list row and its details: the design's shorter label (canvas
   // frame 52, "What it saw"). Its screen reader label stays the title, which names the agent.
   WhatItSawAction: {
-    en: 'What it saw',
-    fr: "Ce qu'il a vu",
-    ptBr: 'O que ele viu',
+    en: 'What it read',
+    fr: "Ce qu'il a lu",
+    ptBr: 'O que ele leu',
     source: 'canvas frame 52',
   },
   WhatItSawSummary: {

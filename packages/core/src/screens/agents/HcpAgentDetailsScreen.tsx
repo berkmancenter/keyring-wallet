@@ -29,6 +29,7 @@ import {
   useHcpConnections,
 } from '../../modules/connected-agents/hcp/hooks'
 import HcpAgentDetailsView from '../../modules/connected-agents/hcp/screens/HcpAgentDetailsView'
+import { hcpHandle } from '../../modules/connected-agents/hcp/status'
 import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
 import { hcpLanguageOf } from '../../modules/connected-agents/hcp/screens/useHcpCopy'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
@@ -44,7 +45,7 @@ const HcpAgentDetailsScreen: React.FC<HcpAgentDetailsScreenProps> = ({ navigatio
   const actions = useHcpActions()
   const [revoking, setRevoking] = useState(false)
   const id = route.params.connectionId
-  const connection = connections.find((c) => c.id === id)
+  const connection = connections.find((c) => hcpHandle(c) === id)
   // The hook reads the target by its fields, so a new record object from each listing read does not read it again.
   const answers = useHcpAnswers(hcpAnswersTarget(connection), hcpLanguageOf(i18n?.language ?? 'en'))
 
@@ -78,15 +79,19 @@ const HcpAgentDetailsScreen: React.FC<HcpAgentDetailsScreenProps> = ({ navigatio
         formatTime={(iso) => formatAgentTime(Date.parse(iso))}
         onNewMemory={() => navigation.navigate(Screens.HcpNewMemory, { id: connection.id, name: connection.name })}
         onRevoke={() => setRevoking(true)}
-        onWhatItSaw={() => navigation.navigate(Screens.HcpWhatItSaw, { id: connection.id, name: connection.name })}
+        onWhatItSaw={() =>
+          navigation.navigate(Screens.HcpWhatItSaw, { id: hcpHandle(connection), name: connection.name })
+        }
         answers={answers.view ? { view: answers.view, onChange: answers.change } : undefined}
       />
-      {connection.revokedAt ? <HcpNoticePoll key={connection.id} id={connection.id} onChange={refresh} /> : null}
+      {connection.revokedAt ? (
+        <HcpNoticePoll key={hcpHandle(connection)} id={hcpHandle(connection)} onChange={refresh} />
+      ) : null}
       {revoking ? (
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
           <HcpRevokeSheet
             name={connection.name}
-            onRevoke={() => actions.revoke(connection.id)}
+            onRevoke={() => actions.revoke(hcpHandle(connection))}
             onKeep={close}
             onDone={close}
           />

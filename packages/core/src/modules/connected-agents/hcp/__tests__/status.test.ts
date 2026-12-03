@@ -20,6 +20,23 @@ const connection = (change: Partial<HcpConnection> = {}): HcpConnection => ({
   ...change,
 })
 
+describe('hcpStatus, once the end of the grant is known', () => {
+  const GRANT_ENDS = new Date(Date.parse(EXPIRES) - 4 * 60 * 1000).toISOString()
+
+  it('shows grantExpiresAt, not the request window plus the term', () => {
+    const c = connection({ grantExpiresAt: GRANT_ENDS })
+    expect(hcpStatus(c, at(-5 * 60 * 1000))).toEqual({ key: 'StatusConnectedUntil', params: { time: GRANT_ENDS } })
+  })
+
+  it('is expired from grantExpiresAt on, even before expiresAt', () => {
+    expect(hcpStatus(connection({ grantExpiresAt: GRANT_ENDS }), at(-60 * 1000))).toEqual({ key: 'StatusExpired' })
+  })
+
+  it('without grantExpiresAt it is expiresAt, as before', () => {
+    expect(hcpStatus(connection(), at(-1))).toEqual({ key: 'StatusConnectedUntil', params: { time: EXPIRES } })
+  })
+})
+
 describe('hcpStatus', () => {
   it('one millisecond before expiresAt: connected until expiresAt', () => {
     expect(hcpStatus(connection(), at(-1))).toEqual({ key: 'StatusConnectedUntil', params: { time: EXPIRES } })
