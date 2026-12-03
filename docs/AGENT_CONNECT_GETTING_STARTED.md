@@ -51,6 +51,10 @@ If you installed it for every folder before (user scope), remove that first:
 
 ## 3. Pair it with Keyring
 
+> **Already have an agent on this computer?** Pairing another one with the same VTA replaces the first agent's key.
+> This happens by the time the new command shows its code, even if you don't finish. Pair again only if you're OK
+> replacing the first agent. To keep both, use another computer.
+
 On the phone, open **My Agent > AI agents > Connect an agent**. Keep Keyring open until the agent is connected.
 
 Keyring has the command to run, already filled in: on the connect form, and after **"Paste the link instead"**, the
