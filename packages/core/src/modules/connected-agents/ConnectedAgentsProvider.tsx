@@ -269,10 +269,6 @@ export function useMemoryNamesFailed(): { failed: boolean; retry: () => Promise<
 
 /** The agents list's log lines (`services.log`): what went wrong, with no ids and no DIDs. */
 export const LIST_LOG_PREFIX = '[ConnectedAgents:List]'
-/**
- * An error's name alone, for a log line: never its message, which can carry a URL or a body (as #1435's lines do).
- */
-const nameOf = (error: unknown): string => (error instanceof Error ? error.name : typeof error)
 
 /** Nothing read yet: until a read succeeds, the list is unread, never an empty one. */
 const NOT_READ: { agents: AgentView[]; read: boolean } = { agents: [], read: false }
@@ -345,9 +341,10 @@ export function useAgentConnections(): {
     try {
       await services.reconcile().catch(() => undefined)
       return { agents: await views(), read: true }
-    } catch (error) {
-      // Not read: keep what is shown; the throw is not passed on as an unhandled rejection, but it is said.
-      services.log?.(`${LIST_LOG_PREFIX} the agents could not be read after the reconcile: ${nameOf(error)}`)
+    } catch {
+      // Not read: keep what is shown; the throw is not passed on as an unhandled rejection. What failed is
+      // `listConnections` (a record that cannot be drawn is left out in `viewsNamed`; the reconcile and the names are
+      // caught above), and the services say that once, by class and code (services.ts): one failure, one line.
       return KEEP_LOADED
     }
   }, [services, views])
@@ -358,8 +355,8 @@ export function useAgentConnections(): {
       // None stored: nothing is drawn and the list keeps loading until the reconciled read, never "No agents". After
       // a Remove of the last one this clears the row the stored read had shown (run on 283.4: it stayed).
       return agents.length > 0 ? { agents, read: true } : NOT_READ
-    } catch (error) {
-      services.log?.(`${LIST_LOG_PREFIX} the agents stored on the phone could not be read: ${nameOf(error)}`)
+    } catch {
+      // As above: `listConnections` failed, and the services have said so once.
       return KEEP_LOADED
     }
   }, [services, viewsNamed])
