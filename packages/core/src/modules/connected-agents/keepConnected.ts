@@ -196,6 +196,8 @@ export async function keepConnected(ports: KeepConnectedPorts, id: string): Prom
   const record = await ports.connections.get(id)
   if (!record) return fail('noRecord')
   if (!recordAllows(record, now)) return fail('notOffered')
+  // Only an agent under the key its pairing confirmed: nothing is written, to the VTA or the record, for any other.
+  if (!keyConfirmed(record)) return fail('notOffered')
 
   const read = await readAgentEntry(ports.access, record)
   if (read.kind === 'unknown') return fail('unreachable')

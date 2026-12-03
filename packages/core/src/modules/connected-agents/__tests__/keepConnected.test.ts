@@ -400,13 +400,25 @@ describe('Keep it connected sends the persistent grant', () => {
 })
 
 describe('Keep it connected under a key its pairing did not confirm', () => {
-  it('the record is made persistent, and no grant is issued: vdc', async () => {
-    const record = temporary({ keyChanged: true, vdcGrant: { old: true } })
-    const { ports, db, sign } = setup(record)
-    expect(await keepConnected(ports, record.id)).toEqual({ ok: false, code: 'vdc' })
-    expect((db.byId.get(record.id) as AgentConnection).grantType).toBe('persistent')
-    expect(db.byId.get(record.id)?.vdcGrant).toEqual({ old: true })
+  it.each([
+    ['marked changed', { keyChanged: true }],
+    ['under another key than its first', { agentDid: 'did:key:z6MkRotatedKey' }],
+  ])('%s: not offered, and nothing changes on the VTA or in the record', async (_what, over) => {
+    const record = temporary({ ...over, vdcGrant: { old: true } })
+    const { ports, db, sign, tasks, events } = setup(record)
+    expect(await keepConnected(ports, record.id)).toEqual({ ok: false, code: 'notOffered' })
+    expect(tasks).toEqual([])
+    expect(events).toEqual([])
+    expect(db.byId.get(record.id)).toEqual(record)
     expect(sign.sent).toEqual([])
+  })
+
+  it('CONTROL: under its confirmed key, the entry is written and the record made persistent', async () => {
+    const record = temporary({ vdcGrant: { old: true } })
+    const { ports, db, tasks } = setup(record)
+    expect((await keepConnected(ports, record.id)).ok).toBe(true)
+    expect(tasks).toHaveLength(1)
+    expect((db.byId.get(record.id) as AgentConnection).grantType).toBe('persistent')
   })
 })
 
