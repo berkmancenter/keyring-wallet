@@ -1026,10 +1026,10 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
   }
   const settle = () => new Promise((r) => setTimeout(r, 10))
 
-  // Under a changed key Extend issues no grant at all (grants are issued only for the confirmed key); for another chat
-  // identity it extends, and the grant waits for the introduction.
+  // Under a changed key Extend is not offered: nothing is written, nor any grant issued. For another chat identity it
+  // extends, and the grant waits for the introduction.
   it.each([
-    ['under a key changed since its pairing', { keyChanged: true }, { ok: false, code: 'vdc' }],
+    ['under a key changed since its pairing', { keyChanged: true }, { ok: false, code: 'notOffered' }],
     ['with an introduction kept for another chat identity', { chatDid: 'did:key:z6MkAnotherChat' }, { ok: true }],
   ])(
     'CONTROL: Extend for an agent %s sends nothing (the same check as every grant send)',

@@ -252,6 +252,8 @@ export async function addAgentToRoom(
   const record = await ports.connections.get(input.agentId)
   if (!record) return fail('noRecord')
   if (record.state !== 'active' || statusOf(record, ports.clock()) === 'expired') return fail('notOffered')
+  // Only an agent under the key its pairing confirmed: nothing is written, to the VTA or the record, for any other.
+  if (!keyConfirmed(record)) return fail('notOffered')
   if (room.tier !== 'open' || !room.host) return fail('tierNotSupported')
   if ((record.rooms ?? []).some((r) => r.roomId === room.roomId)) return fail('alreadyInRoom')
   // One persona per agent (ruling 4/B9's interim). The add lists the keys wholesale (step 3), so an add under a second
