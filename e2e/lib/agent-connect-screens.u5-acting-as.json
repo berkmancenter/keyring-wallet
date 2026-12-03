@@ -21,8 +21,6 @@
         "ConnectedAgents.PurposeTaskExecution",
         "ConnectedAgents.ForFourHours",
         "ConnectedAgents.ForFourHoursHelper",
-        "ConnectedAgents.PairCommandShareLine",
-        "ConnectedAgents.PairCommandHowTo",
         "Global.Continue"
       ],
       "frameOnly": [
@@ -73,8 +71,6 @@
         "ConnectedAgents.PurposeTaskExecution",
         "ConnectedAgents.ForFourHours",
         "ConnectedAgents.ForFourHoursHelper",
-        "ConnectedAgents.PairCommandShareLine",
-        "ConnectedAgents.PairCommandHowTo",
         "Global.Continue"
       ],
       "frameOnly": [

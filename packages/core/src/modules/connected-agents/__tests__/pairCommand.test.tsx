@@ -3,7 +3,7 @@
  * with Share and links to the getting-started page, where it is drawn (the connect form and the scan view's paste step), and the hook that fills it from
  * the VTA this phone administers and this phone's own key.
  */
-import { act, fireEvent, render, renderHook } from '@testing-library/react-native'
+import { act, fireEvent, render, renderHook, within } from '@testing-library/react-native'
 import React from 'react'
 import { Linking, Share } from 'react-native'
 
@@ -94,35 +94,35 @@ describe('PairCommandRow', () => {
   })
 })
 
+// eb (283.x): the command and "How to set it up" come before any scanner: at the top of the scan view in both of its
+// steps, and on the first-time AI agents tab; the connect form, which leads to the scanner, no longer repeats it.
 describe('where it is drawn', () => {
-  const form = (pair?: string) =>
-    show(
+  it('the scan view draws the row at the top, over the camera and over the paste step, never in the paste panel', () => {
+    const tree = show(<ConnectScanView camera={null} onLink={jest.fn()} pairCommand={COMMAND} />)
+    expect(within(tree.getByTestId(id('ConnectScanTop'))).getByTestId(id('PairCommandShare'))).toBeTruthy()
+    fireEvent.press(tree.getByTestId(id('ConnectScanPaste')))
+    expect(within(tree.getByTestId(id('ConnectScanTop'))).getByTestId(id('PairCommandShare'))).toBeTruthy()
+    expect(within(tree.getByTestId(id('ConnectScanPastePanel'))).queryByTestId(id('PairCommandRow'))).toBeNull()
+    expect(JSON.stringify(tree.toJSON())).not.toContain('did:')
+  })
+
+  it('without a command, the row has its line and no Share', () => {
+    const tree = show(<ConnectScanView camera={null} onLink={jest.fn()} />)
+    expect(tree.getByTestId(id('PairCommandRow'))).toBeTruthy()
+    expect(tree.queryByTestId(id('PairCommandShare'))).toBeNull()
+  })
+
+  it('the connect form no longer draws the row: the scanner it leads to does', () => {
+    const tree = show(
       <ConnectAgentForm
         guard={'ok' as ConnectGuard}
         memories={[]}
         onCreateMemory={jest.fn()}
         onContinue={jest.fn()}
         onClose={jest.fn()}
-        pairCommand={pair}
       />
     )
-
-  it('the connect form draws the row in place of the terminal helper: Share with a command, the line alone without', () => {
-    const withCommand = form(COMMAND)
-    expect(withCommand.getByTestId(id('PairCommandShare'))).toBeTruthy()
-    expect(withCommand.queryByText('ConnectedAgents.TerminalHelper')).toBeNull()
-    expect(JSON.stringify(withCommand.toJSON())).not.toContain('did:')
-    const without = form(undefined)
-    expect(without.getByTestId(id('PairCommandRow'))).toBeTruthy()
-    expect(without.queryByTestId(id('PairCommandShare'))).toBeNull()
-  })
-
-  it('the scan view draws the row on the paste step, not over the camera, and draws no DID', () => {
-    const tree = show(<ConnectScanView camera={null} onLink={jest.fn()} pairCommand={COMMAND} />)
     expect(tree.queryByTestId(id('PairCommandRow'))).toBeNull()
-    fireEvent.press(tree.getByTestId(id('ConnectScanPaste')))
-    expect(tree.getByTestId(id('PairCommandShare'))).toBeTruthy()
-    expect(JSON.stringify(tree.toJSON())).not.toContain('did:')
   })
 })
 

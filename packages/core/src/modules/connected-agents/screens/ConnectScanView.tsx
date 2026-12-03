@@ -32,6 +32,10 @@ const styles = StyleSheet.create({
   title: { color: '#FFFFFF', marginHorizontal: 10, textAlign: 'center' },
   link: { minHeight: 44, justifyContent: 'center', alignSelf: 'center', paddingHorizontal: 8, marginBottom: 60 },
   linkText: { fontFamily: 'SourceSans3-Bold', fontSize: 17, color: '#FFFFFF', textDecorationLine: 'underline' },
+  // Above the camera, and above the pasting step's title (eb, 283.x): how to get a code, before any scanner. A light
+  // block, so the row's own colours read; it takes its height from the camera's.
+  top: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4, gap: 4, backgroundColor: '#F4F4F5' },
+  cameraArea: { flex: 1 },
   // Pasting: the title stays at the top, as before; the field below it.
   pasteTitle: { flex: 1, justifyContent: 'center', paddingHorizontal: 16 },
   pasteTitleText: { fontFamily: 'SourceSans3-Bold', fontSize: 21, color: '#FFFFFF', textAlign: 'center' },
@@ -61,8 +65,13 @@ export interface ConnectScanViewProps {
   camera: React.ReactNode
   /** A link read by the camera or pasted: the same path from here on (`scan` in the pairing machine). */
   onLink: (link: string) => void
-  /** The filled-in pairing command, for the paste step's Share (`usePairCommand`); without it the row has no Share. */
+  /** The filled-in pairing command, for the row's Share (`usePairCommand`); without it the row has no Share. */
   pairCommand?: string
+  /**
+   * A line above the pairing command, never in the way of the camera or the paste (the HCP scanner's "be a member of a
+   * community first" when this VTA lists no identity). Left out, nothing.
+   */
+  notice?: React.ReactNode
 }
 
 /**
@@ -73,7 +82,7 @@ export interface ConnectScanViewProps {
  * same viewfinder mask, with the title as its one line at the top (with the scan icon) and "Paste the link instead"
  * at the bottom. Only the words are this flow's own.
  */
-const ConnectScanView: React.FC<ConnectScanViewProps> = ({ camera, onLink, pairCommand }) => {
+const ConnectScanView: React.FC<ConnectScanViewProps> = ({ camera, onLink, pairCommand, notice }) => {
   const { t } = useTranslation()
   const { ColorPalette } = useTheme()
   const [pasting, setPasting] = useState(false)
@@ -83,6 +92,14 @@ const ConnectScanView: React.FC<ConnectScanViewProps> = ({ camera, onLink, pairC
   const keyboard = useMeasuredKeyboardOffset(useContext(HeaderHeightContext) ?? 0)
   const [link, setLink] = useState('')
   const pasted = link.trim()
+  // How to get a code, before any scanner (eb, 283.x): at the top in both steps, never inside the paste panel, which is
+  // for pasting only. TODO(D63): the row goes with `pairCommand.ts`.
+  const top = (
+    <View style={styles.top} testID={testIdWithKey('ConnectScanTop')}>
+      {notice}
+      <PairCommandRow command={pairCommand} />
+    </View>
+  )
 
   if (pasting)
     return (
@@ -97,6 +114,7 @@ const ConnectScanView: React.FC<ConnectScanViewProps> = ({ camera, onLink, pairC
         keyboardVerticalOffset={keyboard.offset}
         testID={testIdWithKey('ConnectScan')}
       >
+        {top}
         <View style={styles.pasteTitle}>
           <ThemedText style={styles.pasteTitleText} accessibilityRole="header">
             {t('ConnectedAgents.ScanTitle')}
@@ -108,8 +126,6 @@ const ConnectScanView: React.FC<ConnectScanViewProps> = ({ camera, onLink, pairC
           keyboardShouldPersistTaps="handled"
           testID={testIdWithKey('ConnectScanPastePanel')}
         >
-          {/* Share for the command that prints the link: a stopgap until D63. TODO(D63): remove. */}
-          <PairCommandRow command={pairCommand} />
           <ThemedText style={styles.label}>{t('ConnectedAgents.PasteLinkInstead')}</ThemedText>
           <TextInput
             style={styles.input}
@@ -135,27 +151,30 @@ const ConnectScanView: React.FC<ConnectScanViewProps> = ({ camera, onLink, pairC
 
   return (
     <View style={styles.screen} testID={testIdWithKey('ConnectScan')}>
-      {camera}
-      <View style={StyleSheet.absoluteFill} pointerEvents="none" testID={testIdWithKey('ConnectScanOverlay')}>
-        <SVGOverlay maskType={MaskType.QR_CODE} strokeColor={ColorPalette.grayscale.white} />
-      </View>
-      {/* box-none: the frame spans the screen, so only its title and link take taps; the rest reach the camera. */}
-      <View style={styles.frame} pointerEvents="box-none">
-        <View style={styles.message}>
-          <Icon name="qrcode-scan" size={40} style={styles.icon} />
-          <ThemedText variant="title" style={styles.title} accessibilityRole="header">
-            {t('ConnectedAgents.ScanTitle')}
-          </ThemedText>
+      {top}
+      <View style={styles.cameraArea}>
+        {camera}
+        <View style={StyleSheet.absoluteFill} pointerEvents="none" testID={testIdWithKey('ConnectScanOverlay')}>
+          <SVGOverlay maskType={MaskType.QR_CODE} strokeColor={ColorPalette.grayscale.white} />
         </View>
-        <TouchableOpacity
-          style={styles.link}
-          onPress={() => setPasting(true)}
-          testID={testIdWithKey('ConnectScanPaste')}
-          accessibilityRole="button"
-          accessibilityLabel={t('ConnectedAgents.PasteLinkInstead')}
-        >
-          <ThemedText style={styles.linkText}>{t('ConnectedAgents.PasteLinkInstead')}</ThemedText>
-        </TouchableOpacity>
+        {/* box-none: the frame spans the screen, so only its title and link take taps; the rest reach the camera. */}
+        <View style={styles.frame} pointerEvents="box-none">
+          <View style={styles.message}>
+            <Icon name="qrcode-scan" size={40} style={styles.icon} />
+            <ThemedText variant="title" style={styles.title} accessibilityRole="header">
+              {t('ConnectedAgents.ScanTitle')}
+            </ThemedText>
+          </View>
+          <TouchableOpacity
+            style={styles.link}
+            onPress={() => setPasting(true)}
+            testID={testIdWithKey('ConnectScanPaste')}
+            accessibilityRole="button"
+            accessibilityLabel={t('ConnectedAgents.PasteLinkInstead')}
+          >
+            <ThemedText style={styles.linkText}>{t('ConnectedAgents.PasteLinkInstead')}</ThemedText>
+          </TouchableOpacity>
+        </View>
       </View>
     </View>
   )

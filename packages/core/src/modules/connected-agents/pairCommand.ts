@@ -2,7 +2,8 @@
  * The pairing command a person runs on their computer, filled in for this phone: a stopgap until D63 (sign-in style
  * pairing with a number check) lets the phone start the pairing itself. Agreed by Alberto on 2026-12-02, from the
  * partner side's suggestion. TODO(D63): remove this module, `PairCommandRow`, and the `PairCommandShareLine` key when
- * D63 lands.
+ * D63 lands. The row is drawn in two places (eb, 283.x): the top of the scanner (`ConnectScanView`), and step 1 of the
+ * first-time AI agents tab (`AgentListView`); the `SetupStepCommand` key goes with it.
  *
  * The plugin needs `--granter-did` for now: no VTA answer names the agent entry's granter yet (AC-36), and without it
  * the agent refuses Keyring's chat introduction. The granter is the key this phone manages the VTA with, the DID My
