@@ -5,15 +5,15 @@
  * As mocked (header B): the letters on a lilac tile, the title near-black, the line below smaller and grey, the tier
  * an outlined chip, all centred on one row.
  *
- * Above a room's chat, the header opens the room's details (rooms in Messages, R2: the title opens them, as a group
- * chat's does), with a chevron saying so.
+ * It heads the room's details. The chat has no such card: its bar's title says the room and opens these details
+ * (RoomBarTitle).
  *
  * @module rooms/components/RoomHeader
  */
 import type { TFunction } from 'i18next'
 import React from 'react'
 import { useTranslation } from 'react-i18next'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import { ThemedText } from '../../../components/texts/ThemedText'
@@ -30,6 +30,13 @@ import TierBadge from './TierBadge'
 /** The lilac behind a room's letters, as the day markers' (DayPill). */
 export const ROOM_MARK_FILL = '#EDE3EE'
 
+/** The community a room is in, by its record's name, else the community's published name when this phone knows it. */
+export const roomCommunity = (
+  room: Pick<RoomSummary, 'communityName'> & { communityDid?: string }
+): string | undefined =>
+  (room.communityName ? String(room.communityName) : undefined) ??
+  (room.communityDid ? communityTarget.publishedNameOf(room.communityDid) : undefined)
+
 /**
  * "in Keyring Lab · until 26 Jan 2027": either part alone when the other is not known. A room whose record names no
  * community is said to be in the community's published name, when this phone knows it.
@@ -39,9 +46,7 @@ export const roomWhere = (
   room: Pick<RoomSummary, 'communityName' | 'validUntil'> & { communityDid?: string }
 ): string | undefined => {
   const date = room.validUntil ? localDate(room.validUntil) : undefined
-  const community =
-    (room.communityName ? String(room.communityName) : undefined) ??
-    (room.communityDid ? communityTarget.publishedNameOf(room.communityDid) : undefined)
+  const community = roomCommunity(room)
   if (community && date)
     return t('Rooms.RoomInUntil', { community, date, interpolation: { escapeValue: false } }) as string
   if (community) return t('Rooms.RoomIn', { community, interpolation: { escapeValue: false } }) as string
@@ -49,7 +54,7 @@ export const roomWhere = (
   return undefined
 }
 
-export const RoomHeader: React.FC<{ room: RoomSummary; onPress?: () => void }> = ({ room, onPress }) => {
+export const RoomHeader: React.FC<{ room: RoomSummary }> = ({ room }) => {
   const { t } = useTranslation()
   const { ColorPalette } = useTheme()
   const where = roomWhere(t, room)
@@ -77,7 +82,7 @@ export const RoomHeader: React.FC<{ room: RoomSummary; onPress?: () => void }> =
     title: { fontSize: 22, color: ColorPalette.brand.text },
     where: { fontSize: 15, color: ColorPalette.grayscale.mediumGrey },
   })
-  const header = (
+  return (
     <View style={styles.header} testID={testIdWithKey('RoomHeader')}>
       <View style={styles.mark} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         {byId ? (
@@ -98,27 +103,14 @@ export const RoomHeader: React.FC<{ room: RoomSummary; onPress?: () => void }> =
           {roomTitle(t, room)}
         </ThemedText>
         {where ? (
-          // One line: on a small phone it ran to three beside the tier (IN-1248); the details say it whole.
-          <ThemedText style={styles.where} numberOfLines={1} testID={testIdWithKey('RoomWhere')}>
+          // Whole, on as many lines as it takes: the end of the member's access is said nowhere else in the room.
+          <ThemedText style={styles.where} testID={testIdWithKey('RoomWhere')}>
             {where}
           </ThemedText>
         ) : null}
       </View>
       <TierBadge tier={room.tier} />
-      {onPress ? <Icon name="chevron-right" size={24} color={ColorPalette.grayscale.mediumGrey} /> : null}
     </View>
-  )
-  if (!onPress) return header
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={[roomTitle(t, room), where].filter(Boolean).join(', ')}
-      accessibilityHint={t('Rooms.DetailsHint') as string}
-      testID={testIdWithKey('RoomDetailsOpen')}
-    >
-      {header}
-    </Pressable>
   )
 }
 
