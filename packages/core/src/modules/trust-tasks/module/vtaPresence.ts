@@ -96,7 +96,7 @@ const registering = new Map<string, Promise<boolean>>()
  * Forget what this phone registered with the agent `vtaDid`: on an unlink, a revoke and a new link (a re-pair), so
  * the next tick registers again. A register still out for it is not recorded when it answers.
  */
-export function forgetPresenceRegistration(vtaDid: string): void {
+export function dropPresenceRegistration(vtaDid: string): void {
   const prefix = `${vtaDid}\n`
   for (const pair of [...registeredWith]) if (pair.startsWith(prefix)) registeredWith.delete(pair)
   for (const pair of [...registering.keys()]) if (pair.startsWith(prefix)) registering.delete(pair)

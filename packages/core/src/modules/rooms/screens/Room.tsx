@@ -631,7 +631,9 @@ const Room: React.FC = () => {
         )}
       </SafeAreaView>
     )
-  const headerRoom = known?.room ?? lastKnown
+  // Only this room's own, as the bar's title: a room opened in place of another keeps the one before in `room` until
+  // its own read answers (or for good, if that read fails), and the header card named the room left.
+  const headerRoom = known?.room.roomId === roomId ? known.room : lastKnown
   const capabilities = known?.capabilities
 
   // The member's value on the post the sheet is for, in the form the quick reactions are written in.

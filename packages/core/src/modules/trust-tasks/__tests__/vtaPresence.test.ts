@@ -10,12 +10,7 @@ beforeEach(() => {
   forgetAllVersions()
   presenceRegistryForTests()
 })
-import {
-  AgentPresence,
-  forgetPresenceRegistration,
-  isLinkOnline,
-  presenceRegistryForTests,
-} from '../module/vtaPresence'
+import { AgentPresence, dropPresenceRegistration, isLinkOnline, presenceRegistryForTests } from '../module/vtaPresence'
 import { VtiRefusal } from '../module/vtiAgent'
 
 const ME = 'did:peer:2.this-phone'
@@ -264,7 +259,7 @@ describe('registered once per agent and phone, not per loop (report G6FD-X4NA)',
     it('forgotten for its agent (an unlink, a revoke, a re-pair): the next loop registers again, a new ask', async () => {
       const c = client(ME)
       await loop(c.port).tick()
-      forgetPresenceRegistration(AGENT)
+      dropPresenceRegistration(AGENT)
       await loop(c.port).tick()
       await loop(c.port).tick()
       expect(c.registers()).toBe(2)
@@ -274,7 +269,7 @@ describe('registered once per agent and phone, not per loop (report G6FD-X4NA)',
       const h = holding()
       const first = loop(h.port).tick()
       await turn()
-      forgetPresenceRegistration(AGENT)
+      dropPresenceRegistration(AGENT)
       h.answer()
       await first
       const again = loop(h.port).tick()
@@ -287,7 +282,7 @@ describe('registered once per agent and phone, not per loop (report G6FD-X4NA)',
     it('CONTROL: forgotten for another agent, this pair stays registered', async () => {
       const c = client(ME)
       await loop(c.port).tick()
-      forgetPresenceRegistration('did:webvh:QmOther:agent.example')
+      dropPresenceRegistration('did:webvh:QmOther:agent.example')
       await loop(c.port).tick()
       expect(c.registers()).toBe(1)
     })
