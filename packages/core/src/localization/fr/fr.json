@@ -3333,6 +3333,7 @@
     "NoteReread": "Relire",
     "TierNotYet": "L'écriture n'est pas encore disponible dans ce type de salon.",
     "You": "Vous",
+    "AgentLeaveNotPerRoom": "Pour retirer {{name}} de ce salon, révoquez-le. En l'ajoutant, vous lui avez permis d'utiliser tous les salons ouverts où vous êtes en tant que {{persona}} : il ne peut donc pas en quitter un seul.",
     "AgentBadge": "Agent IA",
     "PostRemoved": "Retiré",
     "PostUnread": "Ce message n'a pas pu être lu.",

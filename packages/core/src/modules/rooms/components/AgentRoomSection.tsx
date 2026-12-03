@@ -204,6 +204,11 @@ const AgentRoomSection: React.FC<AgentRoomSectionProps> = ({
                   {t('ConnectedAgents.BelongsTo', { owner: agent.owner, ...RAW })}
                 </ThemedText>
               ) : null}
+              {/* 283.14 (Alberto looked for "remove from this room"): an add is persona-wide (addToRoom.ts, ruling 1), so
+                  there is no per-room remove to offer; the line says how it leaves, and why only that way. */}
+              <ThemedText style={styles.sub}>
+                {t('Rooms.AgentLeaveNotPerRoom', { name: agent.name, persona, ...RAW })}
+              </ThemedText>
             </View>
             <Icon name="chevron-right" size={24} color={ColorPalette.grayscale.mediumGrey} />
           </Pressable>
