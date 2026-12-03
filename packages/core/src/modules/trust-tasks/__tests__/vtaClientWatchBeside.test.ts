@@ -52,6 +52,7 @@ function harness(options: { watchBeside?: boolean } = {}) {
     sendTo: jest.fn(async (_to: string, message: { body: Doc }) => void docs.push(message.body)),
     sendTspFrame: jest.fn(async () => undefined),
     isOpen: true,
+    checkAlive: jest.fn(),
     stop: jest.fn(async () => undefined),
   }
   internals.identity = { did: 'did:peer:2.phone' }
