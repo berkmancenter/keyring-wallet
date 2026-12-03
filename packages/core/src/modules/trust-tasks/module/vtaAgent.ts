@@ -3946,6 +3946,10 @@ export class VtaAgentController {
    * follows.
    */
   private async signInWithin(agent: Agent, vtaDid: string): Promise<void> {
+    const connecting = this.connect(agent, vtaDid)
+    // This sign-in's own, or the one it joined: `connect` sets it before it first waits. Only that one is let go at
+    // the deadline, never one begun since (the next agent's, after an unlock replaced this one).
+    const mine = this.opening
     let timer: ReturnType<typeof setTimeout> | undefined
     const late = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
@@ -3953,12 +3957,12 @@ export class VtaAgentController {
         // go, or the next attempt would wait on the same one.
         const error = new Error(`the VTA did not answer: signing in took over ${SESSION_CONNECT_DEADLINE_MS / 1000} s`)
         // Abandoned for everyone sharing it, not only this caller: the others fail now, and its client is closed and dropped.
-        if (this.opening) this.abandonSignIn(this.opening, error)
+        if (mine) this.abandonSignIn(mine, error)
         reject(error)
       }, SESSION_CONNECT_DEADLINE_MS)
     })
     try {
-      await Promise.race([this.connect(agent, vtaDid), late])
+      await Promise.race([connecting, late])
     } finally {
       clearTimeout(timer)
     }
