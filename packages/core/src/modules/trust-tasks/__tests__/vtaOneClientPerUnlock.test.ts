@@ -409,8 +409,13 @@ describe('the client of the agent before an unlock', () => {
       expect(() => inUse.onInbound(message)).not.toThrow()
       inUse.onConsentNotGiven({ taskType: 't' })
       expect(vta.getState().consentNotGiven).toMatchObject({ taskType: 't' })
+      // Its drop asks for a reconnect: not started here, or its timer would outlive the test.
+      const reconnect = jest
+        .spyOn(vta as unknown as { scheduleReconnect: () => void }, 'scheduleReconnect')
+        .mockImplementation(() => undefined)
       inUse.onError(new Error('now'))
       expect(vta.getState().error).toBe('now')
+      expect(reconnect).toHaveBeenCalledTimes(1)
     })
   })
 
