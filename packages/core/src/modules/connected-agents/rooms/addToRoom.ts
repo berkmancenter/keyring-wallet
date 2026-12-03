@@ -68,6 +68,7 @@ import { keyScopeAllows, keyScopeListsExactly } from '../../trust-tasks/module/V
 import type { ActionRecords } from '../actions'
 import { allowedBesideMemories, heldContexts } from '../actions'
 import type { AccessEntry, AgentAccessPort } from '../carriage'
+import { keyConfirmed } from '../chat/introduce'
 import { type AgentControl, buildRoomOffer } from '../chat/control'
 import { isDrawableName } from '../chat/mentionReport'
 import { personaSigningKeyId, type SigningKeyIdOf } from '../driver'
@@ -401,7 +402,10 @@ async function recordRoom(ports: RoomAddPorts, intent: RoomAddIntent): Promise<A
 
   // 6. The first room's grant: its scope now names room-present.
   let vdcFailed = false
-  if (first) {
+  // A grant names the agent's key: none is issued for a key its pairing did not confirm (`vdc`, repaired by the
+  // reconcile's re-issue once the key is confirmed again).
+  if (first && !keyConfirmed(updated)) vdcFailed = true
+  else if (first) {
     try {
       const keyId = await (ports.signingKeyIdOf ?? personaSigningKeyId)(updated.ownerPersonaDid)
       const unsigned = buildVdcGrant({

@@ -601,6 +601,16 @@ describe('Extend sends the new grant', () => {
   })
 })
 
+describe('Extend under a key its pairing did not confirm', () => {
+  it('the entry is extended, and no grant is issued: vdc', async () => {
+    const t = setup(agentRecord({ keyChanged: true, vdcGrant: { old: true } }))
+    await t.ready()
+    expect(await t.actions.extend(agentRecord().id)).toEqual({ ok: false, code: 'vdc' })
+    expect(t.signed).toEqual([])
+    expect((await t.connections.get(agentRecord().id))?.vdcGrant).toEqual({ old: true })
+  })
+})
+
 describe('Remove (§3.10, §7.7)', () => {
   const ENDED = FIXTURE_NOW + 3 * 60 * 60 * 1000
 
