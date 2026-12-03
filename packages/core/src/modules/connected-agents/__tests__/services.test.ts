@@ -1,3 +1,4 @@
+import { taskDigestMultibase } from '@bifold/trust-tasks'
 import type { Agent } from '@credo-ts/core'
 
 import { memoryGenericRecords } from '../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
@@ -920,7 +921,7 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
 
   // GTZW-ARKP: the grant the act stores goes to the agent through the control bound now.
   it('Keep it connected, through the services: the stored grant is sent once by the bound control', async () => {
-    const record = agentRecord()
+    const record = agentRecord({ introduction: { answeredAt: '2026-11-25T10:00:00Z' } })
     let updated = false
     const { session } = fakeSession('did:peer:2.admin', {
       findAgentEntries: () => ({
@@ -954,12 +955,14 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
     })
     services.bindControl!({ sendVdcGrant, intentFor: jest.fn(async () => undefined) } as never)
     expect(await services.actions.keepConnected(record.id)).toEqual({ ok: true })
+    // Started, not waited for (IN-1230): it goes once the act has answered.
+    await new Promise((r) => setTimeout(r, 10))
     expect(sendVdcGrant.mock.calls).toEqual([[record.id]])
     expect(sent).toEqual([(await new AgentConnectionStore(a).get(record.id))?.vdcGrant])
   })
 
   it('Extend, through the services: the stored grant is sent once by the bound control', async () => {
-    const record = agentRecord()
+    const record = agentRecord({ introduction: { answeredAt: '2026-11-25T10:00:00Z' } })
     let expiresAt: string | undefined = record.expiresAt
     const { session } = fakeSession('did:peer:2.admin', {
       findAgentEntries: () => ({
@@ -991,8 +994,190 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
     })
     services.bindControl!({ sendVdcGrant, intentFor: jest.fn(async () => undefined) } as never)
     expect(await services.actions.extend(record.id)).toEqual({ ok: true })
+    await new Promise((r) => setTimeout(r, 10))
     expect(sendVdcGrant.mock.calls).toEqual([[record.id]])
     expect(sent).toEqual([(await new AgentConnectionStore(a).get(record.id))?.vdcGrant])
+  })
+
+  // Brendan's side's standing request (IN-1230): nothing to an agent not yet introduced, and no double send with a
+  // first-sends run. Services over a VTA that extends and signs, with a control that keeps each grant's digest.
+  const extendable = (record: ReturnType<typeof agentRecord>) => {
+    let expiresAt: string | undefined = record.expiresAt
+    const { session } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: () => ({
+        complete: true,
+        matches: [{ deviceId: record.deviceId, entry: { subject: record.agentDid, expiresAt } }],
+      }),
+      narrowOrWidenCapabilities: (change) => {
+        expiresAt = (change as { expiresAt?: string }).expiresAt
+        return {}
+      },
+      task: (_type, payload) => {
+        const p = payload as { document?: Record<string, unknown>; keyId?: string }
+        if (p?.document) {
+          const proof = { type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022', verificationMethod: p.keyId }
+          return { keyId: p.keyId, signerDid: p.document.issuer, document: { ...p.document, proof }, proof }
+        }
+        return {}
+      },
+    })
+    const a = agent()
+    const personas = async () => [{ did: record.ownerPersonaDid, name: 'Ada', vtaKeyIds: { signing: 'm/1' } }]
+    const services = connectedAgentsServices(a, VTA, session, personas as never, () => FIXTURE_NOW)
+    // The digests the carrier took, by agent: what the control's intent would say.
+    const taken = new Map<string, string>()
+    const sentDigests: string[] = []
+    const sendVdcGrant = jest.fn(async (id: string) => {
+      const grant = (await new AgentConnectionStore(a).get(id))?.vdcGrant
+      const digest = taskDigestMultibase(grant as Record<string, unknown>)
+      sentDigests.push(digest)
+      taken.set(id, digest)
+      return { result: 'sent' }
+    })
+    const intentFor = jest.fn(async (id: string) => (taken.has(id) ? { grantDigest: taken.get(id) } : undefined))
+    return { a, services, sendVdcGrant, intentFor, sentDigests, store: new AgentConnectionStore(a) }
+  }
+  const settle = () => new Promise((r) => setTimeout(r, 10))
+  const ANSWERED = { answeredAt: '2026-11-25T10:00:00Z' }
+
+  it('CONTROL: Extend for an agent that has not taken its introduction sends nothing', async () => {
+    const record = agentRecord()
+    const t = extendable(record)
+    await t.store.put(record)
+    t.services.bindControl!({ sendVdcGrant: t.sendVdcGrant, intentFor: t.intentFor } as never)
+    expect(await t.services.actions.extend(record.id)).toEqual({ ok: true })
+    await settle()
+    expect(t.sendVdcGrant).not.toHaveBeenCalled()
+  })
+
+  it('Extend during a first-sends run sends nothing itself; the reconcile then sends the new grant, once', async () => {
+    const record = agentRecord({ introduction: ANSWERED, vdcGrant: { old: true } })
+    const t = extendable(record)
+    await t.store.put(record)
+    // The first-sends run's grant send is held: the run is going when Extend stores its grant.
+    let release: () => void = () => undefined
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const sendVdcGrant = jest.fn(async (id: string) => {
+      const result = await t.sendVdcGrant(id)
+      await held
+      return result
+    })
+    t.services.bindControl!({
+      sendIntroduction: jest.fn(async () => ({ result: 'answered' })),
+      sendVdcGrant,
+      intentFor: t.intentFor,
+      resendPending: jest.fn(async () => ({ sent: [], pending: [], dropped: [] })),
+    } as never)
+    await settle()
+    expect(sendVdcGrant).toHaveBeenCalledTimes(1)
+    expect(await t.services.actions.extend(record.id)).toEqual({ ok: true })
+    await settle()
+    // Only the run's send: Extend's was not started beside it.
+    expect(sendVdcGrant).toHaveBeenCalledTimes(1)
+    release()
+    await settle()
+    // The run sent the grant it read (the old one); the reconcile's repair finds the stored one differs, and sends it.
+    await t.services.reconcile()
+    const stored = (await t.store.get(record.id))?.vdcGrant as Record<string, unknown>
+    expect(t.sentDigests).toEqual([taskDigestMultibase({ old: true }), taskDigestMultibase(stored)])
+    // And not again.
+    await t.services.reconcile()
+    expect(t.sentDigests).toHaveLength(2)
+  })
+
+  it('Keep it connected, a send not taken: still ok, the grant stored', async () => {
+    const record = agentRecord({ introduction: ANSWERED, vdcGrant: { old: true } })
+    let updated = false
+    const { session } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: () => ({
+        complete: true,
+        matches: [
+          {
+            deviceId: record.deviceId,
+            entry: updated ? { subject: record.agentDid } : { subject: record.agentDid, expiresAt: record.expiresAt },
+          },
+        ],
+      }),
+      task: (type, payload) => {
+        if (type === ACL_UPDATE_03) updated = true
+        const p = payload as { document?: Record<string, unknown>; keyId?: string }
+        if (p?.document) {
+          const proof = { type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022', verificationMethod: p.keyId }
+          return { keyId: p.keyId, signerDid: p.document.issuer, document: { ...p.document, proof }, proof }
+        }
+        return {}
+      },
+    })
+    const a = agent()
+    await new AgentConnectionStore(a).put(record)
+    const personas = async () => [{ did: record.ownerPersonaDid, name: 'Ada', vtaKeyIds: { signing: 'm/1' } }]
+    const services = connectedAgentsServices(a, VTA, session, personas as never, () => FIXTURE_NOW)
+    const sendVdcGrant = jest.fn(async () => ({ result: 'unreachable', reason: 'transport' }))
+    services.bindControl!({ sendVdcGrant, intentFor: jest.fn(async () => undefined) } as never)
+    expect(await services.actions.keepConnected(record.id)).toEqual({ ok: true })
+    await settle()
+    expect(sendVdcGrant).toHaveBeenCalledTimes(1)
+    const stored = await new AgentConnectionStore(a).get(record.id)
+    expect(stored).toMatchObject({ grantType: 'persistent' })
+    expect(stored?.vdcGrant).not.toEqual({ old: true })
+  })
+
+  // IN-1230 item 1: the reconcile's re-issue step sends a stored grant whose digest is not its intent's.
+  describe('the re-issue step sends a stored grant the carrier was never handed', () => {
+    const repairOf = async (over: Record<string, unknown>, bound = true) => {
+      const record = agentRecord({ introduction: ANSWERED, vdcGrant: { current: true }, ...over } as never)
+      const t = extendable(record)
+      await t.store.put(record)
+      if (bound) t.services.bindControl!({ sendVdcGrant: t.sendVdcGrant, intentFor: t.intentFor } as never)
+      await settle()
+      await t.services.reconcile()
+      return t
+    }
+
+    it("no intent at all (an act's send with no control bound): sent once, then not again", async () => {
+      const t = await repairOf({})
+      expect(t.sentDigests).toEqual([taskDigestMultibase({ current: true })])
+      await t.services.reconcile()
+      expect(t.sentDigests).toHaveLength(1)
+    })
+
+    it('an intent for an older grant (a stop between the store and the intent): the stored grant is sent', async () => {
+      const record = agentRecord({ introduction: ANSWERED, vdcGrant: { current: true } } as never)
+      const t = extendable(record)
+      await t.store.put(record)
+      const intentFor = jest.fn(async () => ({ grantDigest: taskDigestMultibase({ older: true }) }))
+      t.services.bindControl!({ sendVdcGrant: t.sendVdcGrant, intentFor } as never)
+      await t.services.reconcile()
+      expect(t.sentDigests).toEqual([taskDigestMultibase({ current: true })])
+    })
+
+    it('CONTROL: an intent for the stored grant: nothing sent', async () => {
+      const record = agentRecord({ introduction: ANSWERED, vdcGrant: { current: true } } as never)
+      const t = extendable(record)
+      await t.store.put(record)
+      const intentFor = jest.fn(async () => ({ grantDigest: taskDigestMultibase({ current: true }) }))
+      t.services.bindControl!({ sendVdcGrant: t.sendVdcGrant, intentFor } as never)
+      await t.services.reconcile()
+      expect(t.sendVdcGrant).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['not introduced', { introduction: undefined }],
+      ['revoked', { state: 'revoked' }],
+      ['no grant stored', { vdcGrant: undefined }],
+    ])('CONTROL: %s: nothing sent', async (_what, over) => {
+      const t = await repairOf(over)
+      expect(t.sendVdcGrant).not.toHaveBeenCalled()
+    })
+
+    it('no control bound: nothing; bound, the next reconcile sends it', async () => {
+      const t = await repairOf({}, false)
+      expect(t.sendVdcGrant).not.toHaveBeenCalled()
+      t.services.bindControl!({ sendVdcGrant: t.sendVdcGrant, intentFor: t.intentFor } as never)
+      await settle()
+      await t.services.reconcile()
+      expect(t.sentDigests).toEqual([taskDigestMultibase({ current: true })])
+    })
   })
 
   it('Keep it connected has one path: actions.keepConnected; the services carry no keepConnected of their own', () => {
