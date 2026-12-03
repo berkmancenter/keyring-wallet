@@ -19,11 +19,11 @@ and open it again, so it picks up the latest update.
 ```bash
 git clone https://github.com/albertoleon7794/vta-agent-memory ~/src/vta-agent-memory
 cd ~/src/vta-agent-memory
-git checkout 086a8c6a9cbd3f39cb0751907b6a6ba1c269efd8
-VTA_AGENT_MEMORY_REPO=albertoleon7794/vta-agent-memory scripts/install.sh --version v0.8.3-fork.6
+git checkout 4afc01af74bbaec40b00d271bce2975f10d6d4b0
+VTA_AGENT_MEMORY_REPO=albertoleon7794/vta-agent-memory scripts/install.sh --version v0.8.3-fork.7
 ```
 
-This is the plugin's release `v0.8.3-fork.6`, the version that pairs with the Keyring testers have now. A newer plugin
+This is the plugin's release `v0.8.3-fork.7`, the version that pairs with the Keyring testers have now. A newer plugin
 needs a Keyring update first. If you already installed a newer one, check out this commit and run the install line
 again.
 
