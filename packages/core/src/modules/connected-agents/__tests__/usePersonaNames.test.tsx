@@ -3,7 +3,7 @@
  * community, the profile joined that community as (the same rule as the rooms screens' `useMyName`), and when it was
  * made. Never the label.
  */
-import { renderHook, waitFor } from '@testing-library/react-native'
+import { act, renderHook, waitFor } from '@testing-library/react-native'
 
 import { buildRCardTemplate } from '../../vrc/types/rcard'
 import { usePersonaNames } from '../usePersonaNames'
@@ -101,6 +101,19 @@ describe('usePersonaNames', () => {
       'did:webvh:a',
     ])
     expect(names.displayOf('did:webvh:none')).toBeUndefined()
+  })
+
+  // Review of #1461: a read that failed stayed failed for the life of the screen, whatever "Check again" did.
+  it('a read that failed recovers when read again', async () => {
+    mockRecords = new Error('store')
+    const { result } = renderHook(() => usePersonaNames())
+    await waitFor(() => expect(result.current.failed).toBe(true))
+    mockRecords = [record('did:webvh:a', 'did:web:campus', '2026-10-01T10:00:00.000Z')]
+    act(() => result.current.refresh())
+    await waitFor(() => expect(result.current.ready && !result.current.failed).toBe(true))
+    expect(result.current.displaysOf(['did:webvh:a'])).toEqual([
+      { did: 'did:webvh:a', name: 'Ada Lovelace', community: 'Campus' },
+    ])
   })
 
   it('records that cannot be read: ready, failed, and nothing named', async () => {

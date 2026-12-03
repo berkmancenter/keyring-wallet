@@ -177,12 +177,13 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
     (choice: ConnectFormChoice) => {
       // The persona the owner acts as (283.7: the form's "Acting as" pick was dropped, and only the first persona
       // could be given an agent): the form's pick, else the one this screen was opened for, else the only (or first)
-      // one. Only ever one of the phone's own personas.
-      const own = (did: string | undefined) => personas.find((p) => p.did === did)?.did
-      const owner = own(choice.ownerPersonaDid) ?? own(actingAs) ?? personas[0]?.did ?? ''
+      // one. Only ever one of the phone's own personas, and only one the person was shown: one added since the names
+      // were read is not in `named`, so it is never chosen unseen (review of #1461).
+      const own = (did: string | undefined) => named.find((p) => p.did === did)?.did
+      const owner = own(choice.ownerPersonaDid) ?? own(actingAs) ?? named[0]?.did ?? ''
       void pairing.start({ ...choice, ownerPersonaDid: owner }).catch(() => undefined)
     },
-    [pairing, personas, actingAs]
+    [pairing, named, actingAs]
   )
 
   const onLink = useCallback(
@@ -271,7 +272,11 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
           personas={named}
           initialPersonaDid={actingAs}
           otherVta={otherVta}
-          onCheckAgain={() => void readPersonasAgain()}
+          // Both reads again: a names read that failed recovers here too (review of #1461).
+          onCheckAgain={() => {
+            void readPersonasAgain()
+            names.refresh()
+          }}
         />
       )
     case 'awaitingScan':

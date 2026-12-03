@@ -42,6 +42,8 @@ export interface PersonaNames {
   displayOf: (did: string) => PersonaDisplay | undefined
   /** The VTA a persona's record says holds it. */
   vtaOf: (did: string) => string | undefined
+  /** Reads the records again (a screen's "Check again"): not ready until that read ends. */
+  refresh: () => void
 }
 
 export function usePersonaNames(): PersonaNames {
@@ -49,6 +51,12 @@ export function usePersonaNames(): PersonaNames {
   const { t } = useTranslation()
   const [store] = useStore()
   const [read, setRead] = useState<Read>()
+  // Each "Check again" is a new read: a read that failed is not kept for the life of the screen (review of #1461).
+  const [round, setRound] = useState(0)
+  const refresh = useCallback(() => {
+    setRead(undefined)
+    setRound((r) => r + 1)
+  }, [])
 
   useEffect(() => {
     if (!agent) return undefined
@@ -68,7 +76,7 @@ export function usePersonaNames(): PersonaNames {
     return () => {
       live = false
     }
-  }, [agent])
+  }, [agent, round])
 
   const profiles = store.rCard?.profiles
   const active = store.rCard?.activeProfileId
@@ -101,5 +109,8 @@ export function usePersonaNames(): PersonaNames {
   const ready = read !== undefined
   const failed = read?.failed === true
   // One object per read, so a hook that depends on it reloads when the names change, not on every render.
-  return useMemo(() => ({ ready, failed, displaysOf, displayOf, vtaOf }), [ready, failed, displaysOf, displayOf, vtaOf])
+  return useMemo(
+    () => ({ ready, failed, displaysOf, displayOf, vtaOf, refresh }),
+    [ready, failed, displaysOf, displayOf, vtaOf, refresh]
+  )
 }

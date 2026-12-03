@@ -62,13 +62,19 @@ const mockOwnerName: { current?: string } = {}
 jest.mock('../../../modules/connected-agents/ownerName', () => ({ useAgentOwnerName: () => mockOwnerName.current }))
 // Each persona as the person sees it (283.9), as a fake: by DID, with the VTA each record names.
 type MockDisplay = { did: string; name: string; community?: string; since?: string }
-const mockNamed: { byDid: Record<string, MockDisplay>; vta: Record<string, string>; ready: boolean; failed: boolean } =
-  {
-    byDid: {},
-    vta: {},
-    ready: true,
-    failed: false,
-  }
+const mockNamed: {
+  byDid: Record<string, MockDisplay>
+  vta: Record<string, string>
+  ready: boolean
+  failed: boolean
+  refresh: jest.Mock
+} = {
+  byDid: {},
+  vta: {},
+  ready: true,
+  failed: false,
+  refresh: jest.fn(),
+}
 jest.mock('../../../modules/connected-agents/usePersonaNames', () => ({
   usePersonaNames: () => ({
     ready: mockNamed.ready,
@@ -76,6 +82,7 @@ jest.mock('../../../modules/connected-agents/usePersonaNames', () => ({
     displaysOf: (dids: string[]) => dids.map((did) => mockNamed.byDid[did]).filter(Boolean),
     displayOf: (did: string) => mockNamed.byDid[did],
     vtaOf: (did: string) => mockNamed.vta[did],
+    refresh: () => mockNamed.refresh(),
   }),
 }))
 // The hooks, as fakes each test sets (`mock` names, so the factory below may read them).
@@ -278,6 +285,7 @@ beforeEach(() => {
   mockNamed.vta = {}
   mockNamed.ready = true
   mockNamed.failed = false
+  mockNamed.refresh = jest.fn()
   mockHooks.useKeepConnectedOffered = jest.fn(() => false)
   // With the rooms switch on, the details also mount "Answers other people" (7.14), which reads this hook.
   mockHooks.useAnswersOthers = jest.fn(() => ({ value: false, offered: false, pending: false, set: jest.fn() }))
@@ -2137,6 +2145,36 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     it("CONTROL: opened for one of this VTA's personas: nothing said", () => {
       const { view } = open([BROOK, COLLEGE], { actingAs: COLLEGE.did })
       expect(view.queryByTestId(id('ConnectAgentOtherVta'))).toBeNull()
+    })
+
+    // Review of #1461: "Check again" read only the personas, so a names read that failed stayed failed.
+    it('"Check again" reads the personas and their names again', () => {
+      const refresh = jest.fn(async () => undefined)
+      mockHooks.usePersonaList = jest.fn(() => ({ personas: [BROOK], loading: false, failed: false, refresh }))
+      mockNamed.failed = true
+      pairingIn({ phase: 'idle' })
+      const view = show(<ConnectAgentScreen {...screenProps(navigation())} />)
+      fireEvent.press(view.getByTestId(id('AgentCheckAgain')))
+      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(mockNamed.refresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('a persona added since the names were read is never chosen unseen: Continue acts for one the person saw', () => {
+      const pairing = pairingIn({ phase: 'idle' })
+      // College arrived after the names were read: listed, but not named, so not shown.
+      mockHooks.usePersonaList = jest.fn(() => ({
+        personas: [COLLEGE, BROOK],
+        loading: false,
+        failed: false,
+        refresh: jest.fn(),
+      }))
+      mockNamed.byDid = { [BROOK.did]: BROOK }
+      const view = show(<ConnectAgentScreen {...screenProps(navigation())} />)
+      fireEvent.changeText(view.getByTestId(id('ConnectAgentName')), 'Notes helper')
+      // One shown, so no "Acting as" row.
+      expect(view.queryByTestId(id('ActingAsRow'))).toBeNull()
+      fireEvent.press(view.getByTestId(id('ConnectAgentContinue')))
+      expect((pairing.start as jest.Mock).mock.calls.map(([c]) => c.ownerPersonaDid)).toEqual([BROOK.did])
     })
 
     it('the names not read yet: checking; could not be read: says so, never "no identity"', () => {
