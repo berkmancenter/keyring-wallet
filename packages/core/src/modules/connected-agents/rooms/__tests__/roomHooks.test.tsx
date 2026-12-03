@@ -439,6 +439,33 @@ describe('useAddAgentToRoom', () => {
   })
 })
 
+// Review of #1467 (Brendan's side, IN-1228): the wiring, end to end through the hooks. The room's own verbs give the
+// owner's role (`roomAgentsFor` sets `role`), and the add passes `curates` with the room it reads at the press.
+describe("a curator and a plain member, from the room's own verbs (#1467)", () => {
+  it("a curator: the room's agents carry role curator, and the add passes curates: true", async () => {
+    mockRoom.current = room({ verbs: ['read', 'write', 'curate'] })
+    const { services, added } = fakeServices({ records: [fresh], setting: 'notStated' })
+    const agents = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    await waitFor(() => expect(agents.result.current.offered).toBe(true))
+    expect(agents.result.current.role).toBe('curator')
+    const { result } = renderHook(() => useAddAgentToRoom('room-book-club'), { wrapper: wrap(services) })
+    expect(await result.current.add(fresh.id, yes)).toBe('added')
+    expect(added.map((input) => input.room.curates)).toEqual([true])
+  })
+
+  it('CONTROL: a plain member: no role, and the add passes no curates key at all', async () => {
+    mockRoom.current = room({ verbs: ['read', 'write'] })
+    const { services, added } = fakeServices({ records: [fresh], setting: 'notStated' })
+    const agents = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    await waitFor(() => expect(agents.result.current.offered).toBe(true))
+    expect(agents.result.current).not.toHaveProperty('role')
+    const { result } = renderHook(() => useAddAgentToRoom('room-book-club'), { wrapper: wrap(services) })
+    await result.current.add(fresh.id, yes)
+    expect(added).toHaveLength(1)
+    expect(added[0].room).not.toHaveProperty('curates')
+  })
+})
+
 describe("addRoomOutcomeOf: fb-P1c's mapping, one case per row", () => {
   const failures: [AddToRoomFailure, string][] = [
     ['vdc', 'added'],
