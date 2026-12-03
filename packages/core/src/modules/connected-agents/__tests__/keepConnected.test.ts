@@ -357,15 +357,33 @@ describe('Keep it connected sends the persistent grant', () => {
     const record = temporary({ vdcGrant: { old: true } })
     const run = withSend(record)
     expect(await keepConnected(run.ports, record.id)).toEqual({ ok: true })
+    await new Promise((r) => setTimeout(r, 0))
     expect(run.send.mock.calls).toEqual([[record.id]])
     expect(run.sentGrants).toEqual([run.db.byId.get(record.id)?.vdcGrant])
     expect(run.sentGrants[0]).not.toEqual({ old: true })
+  })
+
+  it('answers before the send settles (IN-1230)', async () => {
+    const record = temporary({ vdcGrant: { old: true } })
+    const run = withSend(record, () => new Promise<never>(() => undefined))
+    expect(await keepConnected(run.ports, record.id)).toEqual({ ok: true })
+    expect(run.send).toHaveBeenCalledTimes(1)
+  })
+
+  it('a send not taken: still ok, the persistent grant stays stored', async () => {
+    const record = temporary({ vdcGrant: { old: true } })
+    const run = withSend(record, async () => ({ result: 'unreachable', reason: 'transport' }))
+    expect(await keepConnected(run.ports, record.id)).toEqual({ ok: true })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(run.send).toHaveBeenCalledTimes(1)
+    expect(run.db.byId.get(record.id)?.vdcGrant).not.toEqual({ old: true })
   })
 
   it('a send that throws: still ok, nothing thrown, the persistent grant stays stored', async () => {
     const record = temporary({ vdcGrant: { old: true } })
     const run = withSend(record, async () => Promise.reject(new Error('the carrier closed')))
     await expect(keepConnected(run.ports, record.id)).resolves.toEqual({ ok: true })
+    await new Promise((r) => setTimeout(r, 0))
     expect(run.send).toHaveBeenCalledTimes(1)
     expect(grantOf(run.db.byId.get(record.id))?.validUntil).toEqual(expect.any(String))
     expect(run.db.byId.get(record.id)?.vdcGrant).not.toEqual({ old: true })
@@ -378,6 +396,29 @@ describe('Keep it connected sends the persistent grant', () => {
     const down = withSend(record, undefined, { taskFails: true })
     expect((await keepConnected(down.ports, record.id)).ok).toBe(false)
     expect([...unsigned.send.mock.calls, ...down.send.mock.calls]).toEqual([])
+  })
+})
+
+describe('Keep it connected under a key its pairing did not confirm', () => {
+  it.each([
+    ['marked changed', { keyChanged: true }],
+    ['under another key than its first', { agentDid: 'did:key:z6MkRotatedKey' }],
+  ])('%s: not offered, and nothing changes on the VTA or in the record', async (_what, over) => {
+    const record = temporary({ ...over, vdcGrant: { old: true } })
+    const { ports, db, sign, tasks, events } = setup(record)
+    expect(await keepConnected(ports, record.id)).toEqual({ ok: false, code: 'notOffered' })
+    expect(tasks).toEqual([])
+    expect(events).toEqual([])
+    expect(db.byId.get(record.id)).toEqual(record)
+    expect(sign.sent).toEqual([])
+  })
+
+  it('CONTROL: under its confirmed key, the entry is written and the record made persistent', async () => {
+    const record = temporary({ vdcGrant: { old: true } })
+    const { ports, db, tasks } = setup(record)
+    expect((await keepConnected(ports, record.id)).ok).toBe(true)
+    expect(tasks).toHaveLength(1)
+    expect((db.byId.get(record.id) as AgentConnection).grantType).toBe('persistent')
   })
 })
 

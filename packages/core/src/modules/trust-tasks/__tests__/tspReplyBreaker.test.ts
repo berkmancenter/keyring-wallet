@@ -271,6 +271,33 @@ describe('a socket that reads open and is silent', () => {
   })
 })
 
+describe('a reopen tells whoever asked to hear of it (report 4ATE-SXGE)', () => {
+  it('once the new socket is started; a start that fails tells no one; a listener that throws does not fail it', async () => {
+    const onReopened = jest.fn()
+    const s = new VtiMediatorSession(agent, identity, mediator, { onReopened })
+    const internals = s as unknown as {
+      socket?: { readyState: number; close: () => void }
+      start: () => Promise<void>
+      reopen: () => Promise<void>
+    }
+    internals.socket = { readyState: 1, close: jest.fn() }
+    internals.start = jest.fn(async () => undefined)
+    await internals.reopen()
+    expect(internals.start).toHaveBeenCalledTimes(1)
+    expect(onReopened).toHaveBeenCalledTimes(1)
+    internals.start = jest.fn(async () => {
+      throw new Error('mediator unreachable')
+    })
+    await expect(internals.reopen()).rejects.toThrow('mediator unreachable')
+    expect(onReopened).toHaveBeenCalledTimes(1)
+    internals.start = jest.fn(async () => undefined)
+    onReopened.mockImplementation(() => {
+      throw new Error('a listener failed')
+    })
+    await expect(internals.reopen()).resolves.toBeUndefined()
+  })
+})
+
 describe('what the person reads', () => {
   it('"isn\'t answering this phone", in every language', () => {
     for (const words of [en, fr, ptBr] as Record<string, Record<string, string>>[])

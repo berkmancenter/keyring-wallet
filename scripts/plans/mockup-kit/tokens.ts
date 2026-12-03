@@ -127,7 +127,8 @@ export const TOKENS = {
   'tab.label.myAgent': t('My Agent', at(BIFOLD_EN, ['"TabStack": {'], /"MyAgent": "([^"]+)"/)),
   // Header titles of existing screens a plan's mockup shows (the app's own strings, never plan copy).
   'title.contactDetails': t('Contact Details', at(BIFOLD_EN, ['"Screens": {'], /"ContactDetails": "([^"]+)"/)),
-  'tab.label.menu': t('Menu', at(APP_EN, ['"Screens": {'], /"Settings": "([^"]+)"/)),
+  // The last tab, "Settings" since IN-1247 (it was "Menu"): the app's own override of Screens.Settings.
+  'tab.label.settings': t('Settings', at(APP_EN, ['"Screens": {'], /"Settings": "([^"]+)"/)),
 
   // Error box (InfoBox, InfoBoxType.Error): an `error` icon, a bold title beside it, the body indented below.
   'infobox.radius': t(5, at(INFOBOX, ['container: {'], /borderRadius: (\d+)/)),
