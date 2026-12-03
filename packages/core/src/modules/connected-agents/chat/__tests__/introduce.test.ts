@@ -19,6 +19,7 @@ import type { AgentChatPlaintext, CarrierResult } from '../carrier'
 import type { ChatIdentityKms } from '../chatIdentity'
 import {
   INTRODUCTION_LOG_PREFIX,
+  INTRODUCTION_SLOW_MS,
   INTRODUCTION_SENT_AGAIN_FLOOR_MS,
   INTRODUCTION_SIGNED_AGAIN_AFTER_MS,
   INTRODUCTION_SIGNED_AGAIN_FLOOR_MS,
@@ -144,7 +145,10 @@ beforeEach(() => {
   warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
 })
 afterEach(() => warn.mockRestore())
-const lines = () => warn.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith(INTRODUCTION_LOG_PREFIX))
+/** Every line, whole: what the secrets are checked against. */
+const fullLines = () => warn.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith(INTRODUCTION_LOG_PREFIX))
+/** The lines without what the record kept before the try (283.9), for the tests about outcomes. */
+const lines = () => fullLines().map((l) => l.replace(/ \(kept: [^)]*\)$/, ''))
 
 describe("how the introduction is carried (the plugin's reading at 9cf334713)", () => {
   it("the signed document is the message body, whole; the message has the document's type and its urn:uuid id", async () => {
@@ -421,7 +425,8 @@ describe('read again at the last moment: what changed while a try was at work', 
     expect(t.sent).toHaveLength(1)
     expect(t.signatures).toHaveLength(1)
     // And a record that is still there keeps no document: only when this phone last signed for it.
-    expect(Object.keys((await t.state()) ?? {})).toEqual(outcome === 'noRecord' ? [] : ['signedAt'])
+    // 283.9: and what the try came to, so it is said once, not at every reconcile.
+    expect(Object.keys((await t.state()) ?? {})).toEqual(outcome === 'noRecord' ? [] : ['signedAt', 'lastOutcome'])
   })
 
   it('its chat identity changes while the VTA is asked: the document kept for the old one is not sent', async () => {
@@ -849,7 +854,7 @@ describe('what is kept is on the record, and goes when the connection does', () 
       t.later()
       expect(await t.go()).toEqual({ result: 'notConnected' })
       // The document is gone; when this phone last signed for the agent stays, and nothing else.
-      expect(Object.keys((await t.state()) ?? {})).toEqual(['signedAt'])
+      expect(await t.state()).toEqual({ signedAt: expect.any(String), lastOutcome: 'notConnected' })
       expect(t.sent).toHaveLength(1)
       // CONTROL: everything else on the record is as it was.
       const { introduction: _gone, ...rest } = (await t.store.get(t.record.id)) as AgentConnection
@@ -863,7 +868,7 @@ describe('what is kept is on the record, and goes when the connection does', () 
     await t.go()
     t.clock.now = Date.parse(t.record.expiresAt as string)
     expect(await t.go()).toEqual({ result: 'notConnected' })
-    expect(Object.keys((await t.state()) ?? {})).toEqual(['signedAt'])
+    expect(await t.state()).toEqual({ signedAt: expect.any(String), lastOutcome: 'notConnected' })
   })
 
   it('removed with the record: nothing of it is kept anywhere else', async () => {
@@ -991,6 +996,120 @@ describe('when nothing is sent, it is for a reason kept by name', () => {
   })
 })
 
+// 283.9: an agent paired again was never introduced, and nothing in the phone's reports said why: 'notConnected',
+// 'answered', 'sentRecently', a record gone, a try that never answered and a try that threw all left no line.
+describe('every outcome is said, once per change, the silent ones too (283.9)', () => {
+  const outcomes = () =>
+    lines()
+      .filter((l) => !l.includes(' signed for '))
+      .map((l) => l.replace(/^.*…: /, ''))
+
+  it('an agent that is not connected: said once, and its record written once, not at every reconcile', async () => {
+    const t = setup()
+    await t.ready()
+    await t.store.update(t.record.id, (r) => ({ ...r, state: 'revoked' }) as never)
+    const update = jest.spyOn(t.store, 'update')
+    for (let i = 0; i < 3; i++) expect(await t.go()).toEqual({ result: 'notConnected' })
+    expect(outcomes()).toEqual(['notConnected'])
+    expect(update).toHaveBeenCalledTimes(1)
+  })
+
+  it('sent, sent recently and answered are each said when they change; the same again says nothing', async () => {
+    const t = setup()
+    await t.ready()
+    await t.go()
+    expect(await t.go()).toEqual({ result: 'sentRecently' })
+    expect(await t.go()).toEqual({ result: 'sentRecently' })
+    await t.heardAt(FIXTURE_NOW + 5_000)
+    t.clock.now += 10_000
+    expect(await t.go()).toEqual({ result: 'answered' })
+    const update = jest.spyOn(t.store, 'update')
+    expect(await t.go()).toEqual({ result: 'answered' })
+    expect(outcomes()).toEqual(['sent', 'sentRecently', 'answered'])
+    // An answered agent is met at every reconcile: nothing is written for it.
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('a record that is gone is said', async () => {
+    const t = setup()
+    expect(await t.go()).toEqual({ result: 'noRecord' })
+    expect(outcomes()).toEqual(['noRecord'])
+  })
+
+  it('a try that does not answer says so once a minute in; CONTROL: once it answers, nothing more of it', async () => {
+    const t = setup()
+    await t.ready()
+    jest.useFakeTimers()
+    try {
+      let release: (did: string) => void = () => undefined
+      const granterAnswers = new Promise<string>((resolve) => (release = resolve))
+      const going = t.go({ ...t.input(), granterDid: () => granterAnswers })
+      jest.advanceTimersByTime(INTRODUCTION_SLOW_MS - 1)
+      expect(outcomes()).toEqual([])
+      jest.advanceTimersByTime(1)
+      expect(outcomes()).toEqual(['stillWorking'])
+      jest.useRealTimers()
+      release(t.granter)
+      expect(await going).toMatchObject({ result: 'sent' })
+      expect(outcomes()).toEqual(['stillWorking', 'sent'])
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('each line says what the record kept before the try: a document, an answer, the last outcome', async () => {
+    const t = setup()
+    await t.ready()
+    await t.go()
+    await t.go()
+    const said = fullLines()
+      .filter((l) => !l.includes(' signed for '))
+      .map((l) => l.replace(/^.*…: /, ''))
+    expect(said).toEqual([
+      'sent (kept: document no, answered no, last none)',
+      'sentRecently (kept: document yes, answered no, last sent)',
+    ])
+    // Answered, then revoked: the line says it had been answered.
+    await t.heardAt(FIXTURE_NOW + 5_000)
+    t.clock.now += 10_000
+    await t.go()
+    await t.store.update(t.record.id, (r) => ({ ...r, state: 'revoked' }) as never)
+    await t.go()
+    expect(fullLines().at(-1)).toMatch(/: notConnected \(kept: document yes, answered yes, last answered\)$/)
+    await t.store.remove(t.record.id)
+    await t.go()
+    expect(fullLines().at(-1)).toMatch(/: noRecord \(kept: no record\)$/)
+  })
+
+  it('CONTROL: a try that ends at once leaves nothing to say a minute later', async () => {
+    const t = setup()
+    await t.ready()
+    jest.useFakeTimers()
+    try {
+      expect(await t.go()).toMatchObject({ result: 'sent' })
+      jest.advanceTimersByTime(INTRODUCTION_SLOW_MS * 2)
+      expect(outcomes()).toEqual(['sent'])
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('a try that throws is said by the error’s name only, and still throws', async () => {
+    class CarrierBroke extends Error {
+      name = 'CarrierBroke'
+    }
+    const t = setup({
+      send: () => {
+        throw new CarrierBroke('the words of a server, never logged')
+      },
+    })
+    await t.ready()
+    await expect(t.go()).rejects.toBeInstanceOf(CarrierBroke)
+    expect(outcomes()).toEqual(['threw/CarrierBroke'])
+    expect(lines().join('\n')).not.toContain('never logged')
+  })
+})
+
 describe('what is said: one line per signature, one per change of outcome, by name', () => {
   const signedLines = () => lines().filter((l) => l.includes(' signed for '))
 
@@ -1024,7 +1143,7 @@ describe('what is said: one line per signature, one per change of outcome, by na
       `to ${t.record.agentDid.slice(0, 24)}…: sent`,
       `to ${t.record.agentDid.slice(0, 24)}…: answered`,
     ])
-    for (const line of lines())
+    for (const line of fullLines())
       for (const secret of [t.record.agentDid, t.granter, CHAT_DID, MEDIATOR, VTA, 'urn:uuid', 'proof'])
         expect(line).not.toContain(secret)
   })
