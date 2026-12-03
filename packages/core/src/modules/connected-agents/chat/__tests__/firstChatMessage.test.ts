@@ -76,11 +76,12 @@ function memoryEvents(): AgentChatEvents {
 }
 
 /** A pairing just finished: an active record under the key it confirmed, never introduced and never heard from. */
-async function freshPairing(over: Partial<AgentConnection> = {}) {
+async function freshPairing(over: Partial<AgentConnection> = {}, linked: string | null = VTA) {
   const administrator = didKey()
   const chat = didKey()
   const theAgent = didKey()
-  const phone = signer([administrator, chat], {
+  const keys = [administrator, chat]
+  const phone = signer(keys, {
     genericRecords: memoryGenericRecords(),
     config: { logger: { info: () => undefined, warn: () => undefined, debug: () => undefined } },
   })
@@ -91,12 +92,14 @@ async function freshPairing(over: Partial<AgentConnection> = {}) {
   await store.put(record)
   const clock = { now: FIXTURE_NOW }
   const sent: { to: string; plaintext: AgentChatPlaintext }[] = []
+  const carried: AgentConnection[] = []
   const answer: { next: () => CarrierResult | undefined } = { next: () => undefined }
   const carrier = {
     send: jest.fn(async (to: AgentConnection, plaintext: AgentChatPlaintext): Promise<CarrierResult> => {
       const refused = answer.next()
       if (refused) return refused
       sent.push({ to: to.agentDid, plaintext })
+      carried.push(to)
       return { result: 'sent', id: plaintext.id as string, settled: 'fenced' }
     }),
     onMessage: jest.fn(() => () => undefined),
@@ -107,6 +110,7 @@ async function freshPairing(over: Partial<AgentConnection> = {}) {
     kms: { createDidKey: async () => chat.did },
     carrier: carrier as unknown as AgentControlDeps['carrier'],
     seen: new MemorySeenIdStore(),
+    lines: { list: async () => [], save: async () => undefined },
     now: () => clock.now,
   })
   const events = memoryEvents()
@@ -116,6 +120,7 @@ async function freshPairing(over: Partial<AgentConnection> = {}) {
     store,
     events,
     now: () => clock.now,
+    ...(linked === null ? {} : { vtaDid: linked }),
     logger: { info: (line) => lines.push(line) },
     setTimer: () => 0,
     clearTimer: () => undefined,
@@ -128,7 +133,6 @@ async function freshPairing(over: Partial<AgentConnection> = {}) {
       mediatorDid: async () => MEDIATOR,
     })
   /** What the agent was sent of the chat, read by its own rules. */
-  const agentSeen = new MemorySeenIdStore()
   const agentReads = async () => {
     const read: unknown[] = []
     for (const { plaintext } of sent.filter((s) => s.plaintext.type === ENVELOPE_TYPE.chat)) {
@@ -186,7 +190,18 @@ async function freshPairing(over: Partial<AgentConnection> = {}) {
     lines,
     introduce,
     agentReads,
-    agentSeen,
+    carried,
+    keys,
+    /** `change` happens once, after the chat service has read the record and before the control reads it. */
+    betweenReads: async (change: () => Promise<unknown>) => {
+      const get = store.get.bind(store)
+      let reads = 0
+      jest.spyOn(store, 'get').mockImplementation(async (id: string) => {
+        const found = await get(id)
+        if (++reads === 1) await change()
+        return found
+      })
+    },
     fromAgent,
     reply,
     kinds: () => sent.map((s) => s.plaintext.type),
@@ -316,6 +331,122 @@ describe('the first chat message goes once the introduction is sent', () => {
     expect(t.service.versionMismatch(t.record.id)).toBe(true)
   })
 
+  it.each<[string, string | null]>([
+    ['of another VTA', 'did:webvh:QmOther:other.example.org'],
+    ['when the VTA linked now is not known', null],
+  ])('CONTROL: what waits for an agent %s is not sent by itself', async (_name, linked) => {
+    const t = await freshPairing({}, linked)
+    await t.service.send(t.record.id, 'Hi')
+    await t.introduce()
+    await settle()
+    t.clock.now += SECOND
+    await t.reply('Hello')
+    t.service.stop()
+    await t.service.start()
+    await settle()
+    expect(await t.agentReads()).toEqual([])
+  })
+
+  it.each<[string, (key: string) => Partial<AgentConnection>]>([
+    ['another persona', () => ({ ownerPersonaDid: 'did:webvh:persona.example:other' })],
+    ['another chat identity', (key) => ({ chatDid: key })],
+  ])('CONTROL: what was written under an earlier pairing is not sent under %s', async (_name, change) => {
+    const t = await freshPairing()
+    await t.service.send(t.record.id, 'Hi')
+    const another = didKey()
+    t.keys.push(another)
+    await t.set(change(another.did))
+    expect(await t.introduce()).toMatchObject({ result: 'sent' })
+    await settle()
+    expect(t.kinds()).toEqual([INTRODUCTION_TYPE])
+    // What is written now goes.
+    expect(await t.service.send(t.record.id, 'Hi again')).toMatchObject({ result: 'sent' })
+  })
+
+  it('CONTROL: a held message dated ahead of the phone is not sent by itself', async () => {
+    const t = await freshPairing({ grantType: 'persistent', expiresAt: undefined })
+    t.clock.now += 60 * SECOND
+    await t.service.send(t.record.id, 'Hi')
+    t.clock.now -= 30 * SECOND
+    await t.introduce()
+    await settle()
+    expect(await t.agentReads()).toEqual([])
+  })
+
+  it('in order also after a try that failed: the one that failed is first again', async () => {
+    const u = await freshPairing()
+    await u.service.send(u.record.id, 'one')
+    await u.service.send(u.record.id, 'two')
+    let refused = 0
+    u.answer.next = () =>
+      u.sent.length === 1 && refused++ === 0 ? { result: 'unreachable', reason: 'transport' } : undefined
+    await u.introduce()
+    await settle()
+    expect(await u.agentReads()).toEqual([])
+    u.clock.now += SECOND
+    await u.reply('Hello')
+    await settle()
+    expect(await u.agentReads()).toEqual(['one', 'two'])
+  })
+
+  describe('the record is read again at the send', () => {
+    it.each<[string, Partial<AgentConnection>]>([
+      ['marked changed', { keyChanged: true }],
+      ['revoked', { state: 'revoked' }],
+      ['another one now', { agentDid: didKey().did }],
+    ])('%s between the chat and the send: nothing goes', async (_name, change) => {
+      const t = await freshPairing()
+      await t.introduce()
+      const before = t.sent.length
+      await t.betweenReads(() => t.set(change))
+      expect(await t.service.send(t.record.id, 'Hi')).toMatchObject(NOT_YET)
+      expect(t.sent).toHaveLength(before)
+    })
+
+    it('the same for an agent that has answered', async () => {
+      const t = await freshPairing()
+      await t.introduce()
+      t.clock.now += SECOND
+      await t.reply('Hello')
+      await t.introduce()
+      expect(confirmedKey(await t.current(), t.clock.now)).toBe(true)
+      const before = t.sent.length
+      await t.betweenReads(() => t.set({ keyChanged: true }))
+      expect(await t.service.send(t.record.id, 'Hi')).toMatchObject(NOT_YET)
+      expect(t.sent).toHaveLength(before)
+    })
+
+    it('removed between the chat and the send: nothing goes, to the removed one either', async () => {
+      const t = await freshPairing()
+      await t.introduce()
+      const before = t.sent.length
+      await t.betweenReads(() => t.store.remove(t.record.id))
+      expect(await t.service.send(t.record.id, 'Hi')).toMatchObject(NOT_YET)
+      expect(t.sent).toHaveLength(before)
+    })
+
+    it('what goes is for, and is carried to, the record as it is read then', async () => {
+      const t = await freshPairing()
+      await t.introduce()
+      await t.betweenReads(() => t.set({ name: 'Renamed meanwhile' }))
+      expect(await t.service.send(t.record.id, 'Hi')).toMatchObject({ result: 'sent' })
+      expect(t.carried[t.carried.length - 1].name).toBe('Renamed meanwhile')
+    })
+  })
+
+  it("a send that throws is said by its error's name, and no name of anything", async () => {
+    const t = await freshPairing()
+    await t.introduce()
+    t.answer.next = () => {
+      throw new TypeError(`about ${t.theAgent.did}`)
+    }
+    expect(await t.service.send(t.record.id, 'Hi')).toMatchObject(NOT_YET)
+    expect(t.lines).toEqual([
+      `${LOG_PREFIX} a send failed: TypeError`,
+      `${LOG_PREFIX} a message: notSent (beforeCarrier)`,
+    ])
+  })
+
   it('CONTROL: a message the carrier could not send, or refused, is not sent again by itself', async () => {
     for (const carrier of [
       { result: 'unreachable', reason: 'transport' },
@@ -420,6 +551,11 @@ describe('the first chat message goes once the introduction is sent', () => {
     const kinds: [string, (t: Awaited<ReturnType<typeof freshPairing>>) => Promise<unknown>][] = [
       ['settings', (t) => t.control.sendSettings(t.record.id)],
       ['the grant', (t) => t.control.sendVdcGrant(t.record.id)],
+      [
+        "Keyring's own chat line",
+        (t) =>
+          t.control.sendCredentialRemoved(t.record.id, 'A credential was removed', { memoryId: 'm', itemKey: 'i' }),
+      ],
       [
         'a room offer',
         (t) => t.control.sendRoomOffer(t.record.id, { roomId: 'did:webvh:r', hostDid: VTA, tier: 'open' } as never),

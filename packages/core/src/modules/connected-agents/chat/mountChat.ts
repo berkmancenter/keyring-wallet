@@ -22,7 +22,7 @@ import { type AgentChatEvents, AgentChatService } from './useAgentChat'
 export interface AgentChatMountDeps extends AgentChatCarrierDeps {
   /** The app's chat events (`chatModuleEvents(agent)`). */
   events: AgentChatEvents
-  /** The VTA linked now: only its agents' mailboxes are opened at the start. Left out, every agent's. */
+  /** The VTA linked now: only its agents' mailboxes are opened at the start, and what waited sent. Left out, none. */
   vtaDid?: string
   /** Keyring's seen ids as receiver. Default: {@link KeyedSeenIdStore} over `agent`. */
   seen?: SeenIdStore
@@ -54,6 +54,7 @@ export function createAgentChat(deps: AgentChatMountDeps): AgentChat {
     store: deps.store,
     events,
     reports: new KeyedMentionReportStore(deps.agent),
+    ...(vtaDid !== undefined ? { vtaDid } : {}),
     ...(logger ? { logger } : {}),
     ...(deps.now ? { now: deps.now } : {}),
   })
@@ -63,10 +64,11 @@ export function createAgentChat(deps: AgentChatMountDeps): AgentChat {
    * without this phone sending first. Nothing is sent; one that does not open is opened by the next send.
    */
   const openMailboxes = async () => {
+    if (vtaDid === undefined) return
     const now = (deps.now ?? Date.now)()
     for (const record of await deps.store.list()) {
       if (stopped) return
-      if (vtaDid !== undefined && record.vtaDid !== vtaDid) continue
+      if (record.vtaDid !== vtaDid) continue
       if (introductionSent(record, now) || confirmedKey(record, now)) await carrier.open(record).catch(() => undefined)
     }
   }
