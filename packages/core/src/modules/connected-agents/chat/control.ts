@@ -266,6 +266,8 @@ export type ControlReceipt =
   | { result: 'noRecord'; chatDid: string }
   | { result: 'refused'; agentId: string; refusal: EnvelopeRefusal; detail: string }
   | { result: 'heartbeat'; agentId: string; at: string }
+  /** Not a message: this phone's introduction to the agent was sent ({@link AgentControl.sendIntroduction}). */
+  | { result: 'introductionSent'; agentId: string }
   | { result: 'accepted'; agentId: string }
   | { result: 'acceptanceRefused'; agentId: string; reason: AcceptanceRefusalReason }
   | { result: 'chat'; agentId: string }
@@ -924,8 +926,8 @@ export class AgentControl {
    * nothing else. Not an envelope of `chatDid`'s: it is signed by the entry's granter, and it has its own state, so
    * it is not among the intents {@link resendPending} sends again. Its callers ask again until the agent answers.
    */
-  public sendIntroduction(id: string, input: IntroduceInput): Promise<IntroduceResult> {
-    return introduce(
+  public async sendIntroduction(id: string, input: IntroduceInput): Promise<IntroduceResult> {
+    const result = await introduce(
       {
         agent: this.deps.agent,
         store: this.deps.store,
@@ -936,6 +938,9 @@ export class AgentControl {
       id,
       input
     )
+    // Said to the listeners: what waited for it (a first chat message) goes now.
+    if (result.result === 'sent') this.emit({ result: 'introductionSent', agentId: id })
+    return result
   }
 
   /** The intent for agent `id` and `type`, if any: for the views' "not told yet" and for tests. */

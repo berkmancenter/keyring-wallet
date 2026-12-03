@@ -14,6 +14,7 @@
  */
 import { AgentChatCarrier, type AgentChatCarrierDeps } from './carrier'
 import { AgentControl } from './control'
+import { confirmedKey, introductionSent } from './introduce'
 import { KeyedMentionReportStore } from './mentionReport'
 import { KeyedSeenIdStore, type SeenIdStore } from './seenIds'
 import { type AgentChatEvents, AgentChatService } from './useAgentChat'
@@ -21,6 +22,8 @@ import { type AgentChatEvents, AgentChatService } from './useAgentChat'
 export interface AgentChatMountDeps extends AgentChatCarrierDeps {
   /** The app's chat events (`chatModuleEvents(agent)`). */
   events: AgentChatEvents
+  /** The VTA linked now: only its agents' mailboxes are opened at the start. Left out, every agent's. */
+  vtaDid?: string
   /** Keyring's seen ids as receiver. Default: {@link KeyedSeenIdStore} over `agent`. */
   seen?: SeenIdStore
 }
@@ -35,7 +38,7 @@ export interface AgentChat {
 }
 
 export function createAgentChat(deps: AgentChatMountDeps): AgentChat {
-  const { events, seen, ...carrierDeps } = deps
+  const { events, seen, vtaDid, ...carrierDeps } = deps
   const carrier = new AgentChatCarrier(carrierDeps)
   const control = new AgentControl({
     agent: deps.agent,
@@ -55,6 +58,18 @@ export function createAgentChat(deps: AgentChatMountDeps): AgentChat {
     ...(deps.now ? { now: deps.now } : {}),
   })
   let stopped = false
+  /**
+   * Sign the chat identity of each connected agent that was introduced in at its mediator, so what it sends arrives
+   * without this phone sending first. Nothing is sent; one that does not open is opened by the next send.
+   */
+  const openMailboxes = async () => {
+    const now = (deps.now ?? Date.now)()
+    for (const record of await deps.store.list()) {
+      if (stopped) return
+      if (vtaDid !== undefined && record.vtaDid !== vtaDid) continue
+      if (introductionSent(record, now) || confirmedKey(record, now)) await carrier.open(record).catch(() => undefined)
+    }
+  }
   return {
     control,
     chat,
@@ -63,6 +78,7 @@ export function createAgentChat(deps: AgentChatMountDeps): AgentChat {
       // A stop that came while the control started: the chat stays unstarted, so nothing listens after the unmount.
       if (stopped) return
       await chat.start()
+      void openMailboxes().catch(() => undefined)
     },
     stop: () => {
       stopped = true
