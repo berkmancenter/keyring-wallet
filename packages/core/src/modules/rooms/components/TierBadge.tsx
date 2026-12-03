@@ -6,6 +6,7 @@
  *
  * @module rooms/components/TierBadge
  */
+import type { TFunction } from 'i18next'
 import React from 'react'
 import { useTranslation } from 'react-i18next'
 import { StyleSheet, View } from 'react-native'
@@ -17,10 +18,15 @@ import type { RoomSummary } from '../types'
 
 const TIER_KEY = { open: 'Rooms.TierOpen', attributed: 'Rooms.TierAttributed', private: 'Rooms.TierPrivate' } as const
 
+/** The tier's word; none for a room whose tier is not known. */
+export const tierWord = (t: TFunction, tier: RoomSummary['tier']): string | undefined =>
+  tier === 'unknown' ? undefined : (t(TIER_KEY[tier]) as string)
+
 export const TierBadge: React.FC<{ tier: RoomSummary['tier'] }> = ({ tier }) => {
   const { t } = useTranslation()
   const { ColorPalette } = useTheme()
-  if (tier === 'unknown') return null
+  const word = tierWord(t, tier)
+  if (!word) return null
   const styles = StyleSheet.create({
     badge: {
       alignSelf: 'center',
@@ -36,7 +42,7 @@ export const TierBadge: React.FC<{ tier: RoomSummary['tier'] }> = ({ tier }) => 
   return (
     <View style={styles.badge} testID={testIdWithKey('RoomTier')}>
       <ThemedText variant="caption" style={styles.words}>
-        {t(TIER_KEY[tier])}
+        {word}
       </ThemedText>
     </View>
   )

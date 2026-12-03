@@ -6,7 +6,7 @@
  * against that build. The opening's log line is said only once the list has laid the posts out.
  *
  * And it draws the whole screen then, not the posts alone (281.2, Alberto's video of 11-24: ~3 s under a plain name,
- * with no header card, no composer and "Member …" for a sender): the header card from the room's row on Messages, the
+ * with no room name, no composer and "Member …" for a sender): the bar's title from the room's row on Messages, the
  * senders' kept names, and the composer with Send held until the room is read. One list before the room and after.
  */
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
@@ -20,6 +20,7 @@ import { createSampleRoomsService } from '../sample/sampleRooms'
 import type { Room as RoomOf, RoomsService } from '../types'
 import { resetRoomRows, useRoomRowsPoll } from '../useRoomRows'
 import { cacheWallet } from './fixtures/cacheWallet'
+import { drawBar } from './fixtures/roomBar'
 
 let mockService: RoomsService | undefined
 // The member's own names for others, by community: none unless a test sets them, and none with no community to read by.
@@ -47,7 +48,7 @@ const NOW = Date.now()
  * The sample room on an agent with a wallet holding its kept copy, whose room is not known until `arrive` (the first
  * rooms listing, at a cold start) and whose own listing never answers here.
  */
-/** Messages' poll, as the tab navigator runs it: the rows the room screen reads its header card from. */
+/** Messages' poll, as the tab navigator runs it: the rows the room screen reads its bar's title from. */
 const MessagesPoll: React.FC = () => {
   useRoomRowsPoll(mockService, true)
   return null
@@ -174,39 +175,41 @@ describe('a cold start, before the rooms listing answers', () => {
     expect(tree.getByTestId(id('RoomComposerInput')).props.value).toBe('words typed early')
   })
 
-  test("the header card is drawn at once from the room's row on Messages, and the senders' kept names", async () => {
+  test("the bar's title is drawn at once from the room's row on Messages, and the senders' kept names", async () => {
     mockNames = new Map([['did:peer:them', 'Sam, as I call them']])
     const { tree, arrive } = await coldStart({ row: true })
     await waitFor(() => expect(tree.getByText('kept two')).toBeTruthy())
-    await waitFor(() => expect(tree.getByTestId(id('RoomHeader'))).toBeTruthy())
     expect(tree.getByTestId(id('RoomBeforeKnown'))).toBeTruthy()
-    expect(tree.getByTestId(id('RoomTitle'))).toHaveTextContent('Planning, as kept')
-    expect(tree.getByTestId(id('RoomTier'))).toBeTruthy()
-    expect(tree.getByTestId(id('RoomWhere'))).toBeTruthy()
+    await waitFor(() => expect(drawBar().getByTestId(id('RoomBarName'))).toHaveTextContent('Planning, as kept'))
+    expect(drawBar().getByTestId(id('RoomBarWhere'))).toHaveTextContent(/Rooms\.TierAttributed/)
+    // Its details are a tap away already.
+    expect(drawBar().getByTestId(id('RoomDetailsOpen'))).toBeTruthy()
     // The sender is named as the member names them, not "Member …" (the words a DID alone gets).
     expect(tree.getAllByText(/Rooms\.PetnameLabel/).length).toBeGreaterThan(0)
     expect(tree.queryByText(/Rooms\.MemberTail/)).toBeNull()
-    // The room read: the card says what the room says, in the same place.
+    // The room read: the bar says what the room says, in the same place.
     await arrive()
     await waitFor(() => expect(tree.queryByTestId(id('RoomBeforeKnown'))).toBeNull())
-    expect(tree.getByTestId(id('RoomTitle'))).not.toHaveTextContent('Planning, as kept')
+    expect(drawBar().getByTestId(id('RoomBarName'))).not.toHaveTextContent('Planning, as kept')
   })
 
-  test('control: with no row on Messages, no header card or kept name is drawn until the room is read', async () => {
+  test('control: with no row on Messages, no room or kept name is named until the room is read', async () => {
     mockNames = new Map([['did:peer:them', 'Sam, as I call them']])
     const { tree, arrive } = await coldStart()
     await waitFor(() => expect(tree.getByText('kept two')).toBeTruthy())
-    expect(tree.queryByTestId(id('RoomHeader'))).toBeNull()
+    expect(drawBar().queryByTestId(id('RoomBarName'))).toBeNull()
+    expect(drawBar().queryByTestId(id('RoomDetailsOpen'))).toBeNull()
+    expect(drawBar().getByText('Rooms.Room')).toBeTruthy()
     expect(tree.getAllByText(/Rooms\.MemberTail/).length).toBeGreaterThan(0)
     expect(tree.queryByText(/Rooms\.PetnameLabel/)).toBeNull()
     await arrive()
-    await waitFor(() => expect(tree.getByTestId(id('RoomHeader'))).toBeTruthy())
+    await waitFor(() => expect(drawBar().getByTestId(id('RoomBarName'))).toBeTruthy())
     expect(tree.getAllByText(/Rooms\.PetnameLabel/).length).toBeGreaterThan(0)
   })
 
-  test("with its row and nothing kept, the header card and composer are drawn over the posts' spinner", async () => {
+  test("with its row and nothing kept, the bar's title and composer are drawn over the posts' spinner", async () => {
     const { tree } = await coldStart({ row: true, copyOf: 'someone else' })
-    await waitFor(() => expect(tree.getByTestId(id('RoomHeader'))).toBeTruthy())
+    await waitFor(() => expect(drawBar().getByTestId(id('RoomBarName'))).toBeTruthy())
     expect(tree.getByTestId(id('RoomPostsReading'))).toBeTruthy()
     expect(tree.getByTestId(id('RoomComposer'))).toBeTruthy()
     expect(tree.queryByTestId(id('RoomReading'))).toBeNull()
