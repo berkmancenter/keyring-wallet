@@ -11,7 +11,9 @@ import { usePersonaNames } from '../usePersonaNames'
 let mockStore: unknown
 let mockRecords: unknown[] | Error
 let mockJoined: Record<string, string | undefined>
-jest.mock('@bifold/react-hooks', () => ({ useAgent: () => ({ agent: {} }) }))
+// One agent, as the app's is: a read runs when it is asked, not at every render.
+const mockAgent = {}
+jest.mock('@bifold/react-hooks', () => ({ useAgent: () => ({ agent: mockAgent }) }))
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, options?: Record<string, string>) =>
