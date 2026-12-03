@@ -770,8 +770,11 @@ export function connectedAgentsServices(
       untold.delete(record.id)
       if (record.state !== 'active') continue
       const intent = await bound.intentFor(record.id, ENVELOPE_TYPE.settings)
+      // The handle too (Brendan's side, 01:54Z): a changed handle goes out, as a changed setting or locale does.
       const needed = intent
-        ? intent.payload.answersOthers !== record.answersOthers || intent.payload.locale !== locale
+        ? intent.payload.answersOthers !== record.answersOthers ||
+          intent.payload.locale !== locale ||
+          intent.payload.handle !== record.handle
         : record.answersOthers
       if (needed) await bound.sendSettings(record.id, { locale }).catch(() => undefined)
     }
@@ -789,7 +792,7 @@ export function connectedAgentsServices(
       if (only !== undefined && record.id !== only) continue
       // Every record, not only the connected ones: for one no longer connected the sender signs and sends nothing,
       // asks nothing below, and drops the document it kept.
-      await bound
+      const result = await bound
         .sendIntroduction(record.id, {
           // The DID this phone administers the VTA with, and signs its grants as: the only signer of an introduction.
           administratorDid: session.getState().managerDid,
@@ -805,6 +808,41 @@ export function connectedAgentsServices(
           mediatorDid: () => ownerMediatorOf(g(agent))(record),
         })
         .catch(() => undefined)
+      // The agent took its introduction: now it takes the rest, its first grant and its first settings, once each.
+      if (result?.result === 'answered') await firstSends(bound, record.id, g).catch(() => undefined)
+    }
+  }
+
+  /**
+   * An agent that has taken its introduction is sent its stored grant and its settings, once each (Brendan's side's
+   * OK, Notes 01:54Z). Before the introduction the agent drops anything else (`NotIntroduced`), and a new agent was
+   * sent neither: nothing sent the grant after a pairing, and settings went only on a change from On, so it kept
+   * whatever its last pairing left. Each is marked on the record only once the carrier took it (`firstSent`), so a
+   * repeat answer sends nothing more and a restart sends only what did not go. The reconcile's order, and its
+   * re-issue of a grant that is due, are as they were.
+   */
+  async function firstSends(bound: BoundControl, id: string, g: Guard = unguarded): Promise<void> {
+    const record = await g(connections).get(id)
+    if (!record || record.state !== 'active') return
+    const done = record.firstSent ?? {}
+    const mark = (key: 'grantAt' | 'settingsAt') =>
+      g(connections).update(id, (r) => ({
+        ...r,
+        firstSent: { ...(r.firstSent ?? {}), [key]: new Date(clock()).toISOString() },
+      }))
+    if (!done.grantAt && record.vdcGrant && typeof bound.sendVdcGrant === 'function') {
+      const sent = await bound.sendVdcGrant(id)
+      if (sent.result === 'sent') await mark('grantAt')
+    }
+    // Settings are P1's, as in the sync: nothing is sent with the rooms switch off, and nothing marked, so they go at
+    // the first answer once it is on.
+    if (!done.settingsAt && isAgentRoomsEnabled() && typeof bound.sendSettings === 'function') {
+      // The answersOthers, the locale and the handle the record and the app hold now, whatever they are.
+      const sent = await bound.sendSettings(id, { locale })
+      if (sent.result === 'sent') {
+        untold.delete(id)
+        await mark('settingsAt')
+      }
     }
   }
 
