@@ -21,8 +21,10 @@ import { type AnswersOthersPorts, setAnswersOthers } from './answersOthers'
 import { ownerMediatorOf } from './chat/carrier'
 import { KeyedPairingFacts } from './pairingFacts'
 import { guardFor, type Guard, unguarded } from './reconcileGuard'
+import { didPrefix } from '../trust-tasks/module/didPrefix'
 import { releaseWarn } from '../trust-tasks/module/releaseLog'
 import { type AgentControl, type SettingsLocale } from './chat/control'
+import { INTRODUCTION_LOG_PREFIX } from './chat/introduce'
 import { granterOf } from './chat/introduction'
 import { ENVELOPE_TYPE } from './chat/envelope'
 import type { AgentAccessPort } from './carriage'
@@ -350,6 +352,8 @@ export function connectedAgentsServices(
   // these services and binds here (an effect, so the root's opening reconcile may run before it: its settle step then
   // waits for the next reconcile); with none bound the add writes nothing and answers `unreachable`.
   let control: BoundControl | undefined
+  // Whether the reconcile has said that no introduction was tried for want of a control: once per stretch without one.
+  let saidNoControl = false
   // "Answers other people" (fb-P1e): agents whose change was stored while no control was bound, sent once one is;
   // and the app's language as the settings document names it, which `setSettingsLocale` keeps current.
   const untold = new Set<string>()
@@ -576,6 +580,8 @@ export function connectedAgentsServices(
     // The introduction, to every connected agent not heard from since it was first sent. Before the resend below: the
     // agent takes nothing else until it has one.
     if (bound) await step(scope, 'introductions', (g) => introduceAgents(g(bound), undefined, g))
+    if (!bound && !saidNoControl) releaseWarn(`${INTRODUCTION_LOG_PREFIX} not tried: no chat control bound`)
+    saidNoControl = !bound
     // The control's repair (fb-C3's `resendPending`, its caller named in fb-P1e): every intent the carrier has not
     // taken, settings, room offers, grants and revokes, is sent again. Not P1's alone, so not behind its switch.
     if (bound) await step(scope, 'resend', (g) => g(bound).resendPending())
@@ -715,7 +721,11 @@ export function connectedAgentsServices(
         const agentId = state.agent.agentDid
         void driver
           .settled()
-          .then(() => (control ? introduceAgents(control, agentId) : undefined))
+          .then(() =>
+            control
+              ? introduceAgents(control, agentId)
+              : releaseWarn(`${INTRODUCTION_LOG_PREFIX} to ${didPrefix(agentId)}: notTried/noControl`)
+          )
           .catch(() => undefined)
       })
       return driver
