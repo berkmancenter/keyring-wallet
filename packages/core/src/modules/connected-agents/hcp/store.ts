@@ -23,6 +23,7 @@ import type { Agent } from '@credo-ts/core'
 
 import { deleteKeyed, getKeyed, listKeyed, putKeyed, withKeyLock } from '../../trust-tasks/module/keyedRecords'
 import type { HcpHeldApproval } from './grantId'
+import { hcpHandle } from './status'
 import type { HcpApprovalInFlight, HcpApprovalView, HcpConnection, HcpRetiringGrant } from './types'
 
 export const HCP_CONNECTION_RECORD_TYPE = 'keyring/hcp-connection'
@@ -37,6 +38,8 @@ export const HCP_RETIRING_KIND = 'retiring'
 
 /** What `revoke.ts` and the hook need of the store. */
 export type HcpConnectionReader = Pick<HcpConnectionStore, 'get' | 'update' | 'heldFor'>
+
+export { hcpHandle }
 
 const readable = (t: unknown) => typeof t === 'string' && !Number.isNaN(Date.parse(t))
 
@@ -89,7 +92,7 @@ export class HcpConnectionStore {
 
   /** Write a whole record, after any write of the same record in progress. */
   public put(record: HcpConnection): Promise<void> {
-    return this.locked(record.id, () => this.write(record))
+    return this.locked(hcpHandle(record), () => this.write(record))
   }
 
   /**
@@ -103,7 +106,7 @@ export class HcpConnectionStore {
       if (!current) return undefined
       const next = change(current)
       if (next === current) return current
-      if (next.id !== id) throw new Error('an update cannot change a record id')
+      if (next.id !== current.id || next.key !== current.key) throw new Error('an update cannot change a record id')
       await this.write(next)
       return next
     })
@@ -127,6 +130,47 @@ export class HcpConnectionStore {
     if (await this.getInFlight(threadId)) return true
     if (await getKeyed(this.agent, HCP_CONNECTION_RECORD_TYPE, HCP_RETIRING_KIND, threadId)) return true
     return (await this.list()).some((c) => c.threadId === threadId)
+  }
+
+  /** Whether a grant for thread `threadId` was approved: a connection or a retiring grant names it. */
+  public async threadApproved(threadId: string): Promise<boolean> {
+    if (await getKeyed(this.agent, HCP_CONNECTION_RECORD_TYPE, HCP_RETIRING_KIND, threadId)) return true
+    return (await this.list()).some((c) => c.threadId === threadId)
+  }
+
+  /**
+   * Make a confirmed approval a connection without retiring a grant that is still live: where client `record.id` has a
+   * live connection for another thread (not revoked, not ended), the new one is kept beside it under its own key, so
+   * both are listed and each can be revoked. Otherwise it is the client's connection as {@link complete} makes it.
+   * Returns the record as written. The approval in flight for its thread is removed.
+   */
+  public addGrant(record: HcpConnection, now: Date = new Date()): Promise<HcpConnection> {
+    return this.locked(record.id, async () => {
+      const existing = await this.get(record.id)
+      const live =
+        existing &&
+        existing.threadId !== record.threadId &&
+        !existing.revokedAt &&
+        Date.parse(existing.expiresAt) > now.getTime()
+      if (!live) {
+        await this.completeLocked(record, now)
+        return (await this.get(record.id)) ?? record
+      }
+      const flight = await getKeyed<HcpApprovalInFlight>(
+        this.agent,
+        HCP_CONNECTION_RECORD_TYPE,
+        HCP_APPROVAL_IN_FLIGHT_KIND,
+        record.threadId
+      )
+      const kept: HcpConnection = {
+        ...record,
+        key: `${record.id}|${record.threadId}`,
+        ...(flight?.id === record.id && readable(flight.startedAt) ? { approvalStartedAt: flight.startedAt } : {}),
+      }
+      await this.write(kept)
+      await this.drop(HCP_APPROVAL_IN_FLIGHT_KIND, record.id, record.threadId)
+      return kept
+    })
   }
 
   /**
@@ -233,31 +277,33 @@ export class HcpConnectionStore {
    * A connection with no `approvalStartedAt` takes its approval in flight's `startedAt`.
    */
   public complete(record: HcpConnection, now: Date = new Date()): Promise<void> {
-    return this.locked(record.id, async () => {
-      const flight = record.approvalStartedAt
-        ? undefined
-        : await getKeyed<HcpApprovalInFlight>(
-            this.agent,
-            HCP_CONNECTION_RECORD_TYPE,
-            HCP_APPROVAL_IN_FLIGHT_KIND,
-            record.threadId
-          )
-      const connection: HcpConnection =
-        flight?.id === record.id && readable(flight.startedAt)
-          ? { ...record, approvalStartedAt: flight.startedAt }
-          : record
-      const existing = await this.get(connection.id)
-      if (existing && existing.threadId !== connection.threadId) {
-        if (Date.parse(existing.approvedAt) > Date.parse(connection.approvedAt)) {
-          await this.retire(connection, now)
-          await this.drop(HCP_APPROVAL_IN_FLIGHT_KIND, connection.id, connection.threadId)
-          return
-        }
-        if (!existing.revokedAt) await this.retire(existing, now)
+    return this.locked(record.id, () => this.completeLocked(record, now))
+  }
+
+  private async completeLocked(record: HcpConnection, now: Date): Promise<void> {
+    const flight = record.approvalStartedAt
+      ? undefined
+      : await getKeyed<HcpApprovalInFlight>(
+          this.agent,
+          HCP_CONNECTION_RECORD_TYPE,
+          HCP_APPROVAL_IN_FLIGHT_KIND,
+          record.threadId
+        )
+    const connection: HcpConnection =
+      flight?.id === record.id && readable(flight.startedAt)
+        ? { ...record, approvalStartedAt: flight.startedAt }
+        : record
+    const existing = await this.get(connection.id)
+    if (existing && existing.threadId !== connection.threadId) {
+      if (Date.parse(existing.approvedAt) > Date.parse(connection.approvedAt)) {
+        await this.retire(connection, now)
+        await this.drop(HCP_APPROVAL_IN_FLIGHT_KIND, connection.id, connection.threadId)
+        return
       }
-      await this.write(connection)
-      await this.drop(HCP_APPROVAL_IN_FLIGHT_KIND, connection.id, connection.threadId)
-    })
+      if (!existing.revokedAt) await this.retire(existing, now)
+    }
+    await this.write(connection)
+    await this.drop(HCP_APPROVAL_IN_FLIGHT_KIND, connection.id, connection.threadId)
   }
 
   private retire(c: HcpConnection, at: Date): Promise<void> {
@@ -299,7 +345,7 @@ export class HcpConnectionStore {
       this.agent,
       HCP_CONNECTION_RECORD_TYPE,
       HCP_CONNECTION_KIND,
-      record.id,
+      hcpHandle(record),
       record as unknown as Record<string, unknown>
     )
   }

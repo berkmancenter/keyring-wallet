@@ -177,10 +177,38 @@ describe('ConnectedAgents words', () => {
   // removed; it says what each side does (Alberto's words).
   it('the switch helper says what each side does, never that an agent stays until removed', () => {
     expect(EN.ListSwitchHelper).toBe(
-      'Your agents chat with you and join your rooms. Temporary access only reads what you approved for a tool, until the time shown.'
+      'Your agents chat with you and join your rooms. Memory access lets a tool use the memories you approved, until the time shown.'
     )
     for (const text of [EN.ListSwitchHelper, FR.ListSwitchHelper, PT.ListSwitchHelper])
       expect(text).not.toMatch(/until you remove|jusqu'à ce que vous les retiriez|até você removê/)
+  })
+
+  // "only" and "read" in the three languages.
+  const ONLY_OR_READ = /only|read|\blit\b|\blire\b|seulement|uniquement|lecture|só lê|\bler\b|apenas|somente|leitura/i
+  // 283.20: nobody has measured whether a tool with memory access can write, so nothing says it can only read. And base
+  // agents end too until they are kept, so the HCP side is not the "temporary" one.
+  it('the memory access words never say it can only read, nor call it the temporary side', () => {
+    for (const words of [EN, FR, PT])
+      for (const key of ['ListSwitchHcp', 'ListSwitchHcpA11y', 'ListSwitchHelper', 'ScanNeedsCommunity'] as const) {
+        expect(words[key]).not.toMatch(ONLY_OR_READ)
+        expect(words[key]).not.toMatch(/tempor/i)
+      }
+    expect([EN.ListSwitchHcp, EN.ListSwitchHcpA11y]).toEqual([
+      'Memory access',
+      'Tools with access to memories you approved',
+    ])
+    expect(EN.ScanNeedsCommunity).toMatch(/ Memory access works without one\.$/)
+  })
+
+  it.each(['only', 'reads', 'lit', 'lire', 'seulement', 'uniquement', 'só lê', 'ler', 'apenas', 'somente'])(
+    'CONTROL: "%s" would fail it',
+    (word) => expect(`Memory access ${word} what you approved.`).toMatch(ONLY_OR_READ)
+  )
+
+  it('CONTROL: the words it replaced would fail both', () => {
+    const before = 'Temporary access only reads what you approved for a tool, until the time shown.'
+    expect(before).toMatch(/only|read/i)
+    expect(before).toMatch(/tempor/i)
   })
 
   it('carries no words that are neither in the plan nor listed as a proposal', () => {
@@ -316,6 +344,8 @@ describe('ConnectedAgents words', () => {
       'navigators/MessageStack.tsx -> agentConnectFlag',
       'navigators/MyAgentStack.tsx -> agentConnectFlag',
       'navigators/MyAgentStack.tsx -> hcp/hcpFlag',
+      'navigators/MyAgentStack.tsx -> hcp/screens/useHcpCopy',
+      'navigators/MyAgentStack.tsx -> hcp/whatItSaw/view',
       'navigators/SettingStack.tsx -> agentConnectFlag',
       // The agent screens' root wrapper, moved out of MyAgentStack so VtaStack registers "Your memories" in it too.
       'navigators/inConnectedAgentsRoot.tsx -> ConnectedAgentsRoot',
@@ -370,6 +400,7 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AiAgentsScreen.tsx -> hcp/screens/HcpAgentListView',
       'screens/agents/AiAgentsScreen.tsx -> hcp/screens/HcpRevokeSheet',
       // 283.9: the HCP side draws the phone's own HCP records first (a type only; the store is the ports').
+      'screens/agents/AiAgentsScreen.tsx -> hcp/status',
       'screens/agents/AiAgentsScreen.tsx -> hcp/types',
       // HCP only where the VTA serves it (Alberto, 2026-12-02): the tab asks the lane, not the flag.
       'screens/agents/AiAgentsScreen.tsx -> hcp/useHcpLane',
@@ -396,6 +427,7 @@ describe('ConnectedAgents words', () => {
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/screens/HcpAgentDetailsView',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/screens/HcpRevokeSheet',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/screens/useHcpCopy',
+      'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/status',
       'screens/agents/HcpConnectScreen.tsx -> hcp/connectLink',
       'screens/agents/HcpConnectScreen.tsx -> hcp/hooks',
       'screens/agents/HcpConnectScreen.tsx -> hcp/screens/HcpConnectFlowView',

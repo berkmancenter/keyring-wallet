@@ -805,7 +805,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         mockHooks.useAgentConnections = jest.fn(() => ({ agents, loading: false, read: true, refresh: jest.fn() }))
       }
 
-      it("a pull on Temporary access calls the HCP hook's pull, and the spinner stops when it resolves", async () => {
+      it("a pull on Memory access calls the HCP hook's pull, and the spinner stops when it resolves", async () => {
         on()
         baseList([])
         const held = heldPull()
@@ -869,7 +869,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(view.getByTestId(id('AiAgentsSwitchBase'))).toBeTruthy()
       })
 
-      it('the "Temporary access" side read with none says so, never a blank; CONTROL: with one, its card', () => {
+      it('the "Memory access" side read with none says so, never a blank; CONTROL: with one, its card', () => {
         on()
         baseList([baseAgent])
         mockHooks.useHcpConnections = jest.fn(() => ({ connections: [], loading: false, refresh: jest.fn() }))
@@ -890,7 +890,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       })
 
       // 283.7 (d3's log 4F7N-F3HS): after an HCP approve the list spun for good, its reconcile never answering.
-      describe('the "Temporary access" side while its reconciled read has not answered', () => {
+      describe('the "Memory access" side while its reconciled read has not answered', () => {
         const stuck = () => {
           mockHooks.useHcpConnections = jest.fn(() => ({ connections: [], loading: true, refresh: jest.fn() }))
         }
@@ -939,7 +939,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       // d3's walk (API 33, Gboard): inside the scanner sheet (a Modal) the paste panel never moved, and Continue stayed
       // under the keyboard. On Android the sheet is lifted by the app-wide keyboard events (SheetKeyboardLift).
       // eb (283.x; coordinator picked A): on an HCP VTA the scanner comes first, so with no identity on this VTA it says
-      // so above the pairing command, without standing in the way: temporary access needs none.
+      // so above the pairing command, without standing in the way: memory access needs none.
       describe('the scanner and an identity on this VTA', () => {
         const openScanner = (identities: object) => {
           on()
@@ -1193,7 +1193,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       fireEvent.press(view.getByTestId(id('HcpAgentRowWhatItSaw')))
       expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: HCP_CONNECTION.id, name: 'Notes helper' })
       // frame 52's short label, read aloud as the screen's title, which names the agent
-      expect(view.getByText('What it saw')).toBeTruthy()
+      expect(view.getByText('What it read')).toBeTruthy()
       expect(view.getByLabelText('What "Notes helper" saw')).toBeTruthy()
       expect(nav.navigate).not.toHaveBeenCalledWith(Screens.HcpNewMemory, expect.anything())
     })
@@ -1429,7 +1429,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       const nav = navigation()
       const view = details(nav)
       const saw = view.getByTestId(id('HcpAgentDetailsWhatItSaw'))
-      expect(view.getByText('What it saw')).toBeTruthy()
+      expect(view.getByText('What it read')).toBeTruthy()
       expect(saw.props.accessibilityLabel).toBe('What "Notes helper" saw')
       fireEvent.press(saw)
       expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: HCP_CONNECTION.id, name: 'Notes helper' })
@@ -2844,7 +2844,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     expect((memory?.options as { title: string }).title).toBe('ConnectedAgents.NewMemory')
   })
 
-  it('with HCP on too, HcpWhatItSaw is registered after HcpNewMemory, inside the root, with no header title', () => {
+  it('with HCP on too, HcpWhatItSaw is registered after HcpNewMemory, inside the root, titled "What it read"', () => {
     setAgentConnectEnabled(true)
     setHcpEnabled(true)
     const screens = stack()
@@ -2852,8 +2852,8 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     expect(names.indexOf(Screens.HcpWhatItSaw)).toBe(names.indexOf(Screens.HcpNewMemory) + 1)
     const saw = screens.find((s) => s.name === Screens.HcpWhatItSaw)
     expect((saw?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(HcpWhatItSawScreen)')
-    // The view draws its own heading, "What "<name>" saw".
-    expect((saw?.options as { title: string }).title).toBe('')
+    // The header says what the page is; the view draws its own heading, "What "<name>" saw", under it.
+    expect((saw?.options as { title: string }).title).toBe('What it read')
   })
 
   it("with HCP on too, HcpAgentDetails is registered after HcpWhatItSaw, inside the root, titled with the agent's name", () => {

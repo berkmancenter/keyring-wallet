@@ -372,3 +372,66 @@ function inFlightFor(threadId: string): HcpApprovalInFlight {
     startedAt: '2026-11-27T10:00:30.000Z',
   }
 }
+
+describe('addGrant: a second live grant for one client is kept beside the first', () => {
+  const NOW = new Date('2026-11-27T11:00:00.000Z')
+  const second = (change: Partial<HcpConnection> = {}) =>
+    connection({ threadId: SECOND_THREAD, grantId: undefined, approvedAt: '2026-11-27T10:50:00.000Z', ...change })
+
+  it('lists both and revokes neither', async () => {
+    const { agent } = fakeAgent()
+    const store = new HcpConnectionStore(agent)
+    await store.put(connection())
+    const written = await store.addGrant(second({ unchecked: true }), NOW)
+    expect(written.key).toBe(`${CLIENT_VID}|${SECOND_THREAD}`)
+    const listed = await store.list()
+    expect(listed.map((c) => c.threadId).sort()).toEqual([THREAD, SECOND_THREAD].sort())
+    expect(await store.listRetiring()).toEqual([])
+    expect(await store.get(`${CLIENT_VID}|${SECOND_THREAD}`)).toMatchObject({ unchecked: true, id: CLIENT_VID })
+  })
+
+  it('removes the approval in flight of its thread', async () => {
+    const { agent } = fakeAgent()
+    const store = new HcpConnectionStore(agent)
+    await store.put(connection())
+    await store.putInFlight(
+      hcpApprovalInFlight(view({ threadId: SECOND_THREAD }), { id: 'c', expiresAt: GRANT_EXPIRES_AT }, NOW)
+    )
+    const written = await store.addGrant(second(), NOW)
+    expect(await store.getInFlight(SECOND_THREAD)).toBeUndefined()
+    expect(written.approvalStartedAt).toBe(NOW.toISOString())
+  })
+
+  it('a record kept under its own key is updated by that key', async () => {
+    const { agent } = fakeAgent()
+    const store = new HcpConnectionStore(agent)
+    await store.put(connection())
+    const written = await store.addGrant(second(), NOW)
+    const handle = written.key as string
+    await store.update(handle, (c) => ({ ...c, revokedAt: NOW.toISOString() }))
+    expect((await store.get(handle))?.revokedAt).toBe(NOW.toISOString())
+    expect((await store.get(CLIENT_VID))?.revokedAt).toBeUndefined()
+    await expect(store.update(handle, (c) => ({ ...c, key: undefined }))).rejects.toThrow()
+  })
+
+  it('an ended or revoked connection is replaced as complete does', async () => {
+    const { agent } = fakeAgent()
+    const store = new HcpConnectionStore(agent)
+    await store.put(connection({ revokedAt: '2026-11-27T10:30:00.000Z' }))
+    const written = await store.addGrant(second(), NOW)
+    expect(written.key).toBeUndefined()
+    expect((await store.list()).map((c) => c.threadId)).toEqual([SECOND_THREAD])
+  })
+
+  it('threadApproved: a connection or a retiring grant names it; an approval in flight alone does not', async () => {
+    const { agent } = fakeAgent()
+    const store = new HcpConnectionStore(agent)
+    await store.putInFlight(
+      hcpApprovalInFlight(view({ threadId: SECOND_THREAD }), { id: 'c', expiresAt: GRANT_EXPIRES_AT }, NOW)
+    )
+    expect(await store.threadApproved(SECOND_THREAD)).toBe(false)
+    expect(await store.hasThread(SECOND_THREAD)).toBe(true)
+    await store.put(connection())
+    expect(await store.threadApproved(THREAD)).toBe(true)
+  })
+})

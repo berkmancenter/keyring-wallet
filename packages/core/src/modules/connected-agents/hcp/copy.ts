@@ -19,6 +19,8 @@ export type HcpCopyKey =
   | 'ApproveNotSignIn'
   | 'Approve'
   | 'CodeExpired'
+  | 'AlreadyApproved'
+  | 'ConnectionUnchecked'
   | 'WrongNumber'
   | 'Locked'
   | 'StatusConnectedUntil'
@@ -44,6 +46,7 @@ export type HcpCopyKey =
   | 'NewMemoryHelper'
   | 'NewMemorySave'
   | 'MemoryNotSaved'
+  | 'MemoryNoAnswer'
   | 'MemoryRefused'
   | 'MemoryNoVta'
   | 'ApproveNotApproved'
@@ -95,6 +98,19 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     fr: 'Ce code a expiré. Relancez la commande.',
     ptBr: 'Este código expirou. Execute o comando novamente.',
     source: 'plan §6',
+  },
+  AlreadyApproved: {
+    en: 'This link was already approved.',
+    fr: 'Ce lien a déjà été approuvé.',
+    ptBr: 'Este link já foi aprovado.',
+    source: 'PROPOSED',
+  },
+  // On the card of a grant approved from Requests or a notification, where no scan and no number were involved.
+  ConnectionUnchecked: {
+    en: 'Approved from Requests, so no number was checked. "{{name}}" is the name the agent gave itself.',
+    fr: "Approuvé depuis les demandes, donc aucun numéro n'a été vérifié. « {{name}} » est le nom que l'agent s'est donné.",
+    ptBr: 'Aprovado pelos pedidos, então nenhum número foi conferido. "{{name}}" é o nome que o próprio agente se deu.',
+    source: 'PROPOSED',
   },
   WrongNumber: {
     en: "That isn't the number in your terminal. Nothing was connected.",
@@ -224,9 +240,9 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     source: 'companion finding 6',
   },
   RevokeBody: {
-    en: "It stops at once. We'll tell it, and show you when it has heard.",
-    fr: "Il s'arrête aussitôt. Nous le prévenons, et vous montrons quand il a été prévenu.",
-    ptBr: 'Ele para na hora. Vamos avisá-lo e mostrar quando ele receber o aviso.',
+    en: "It can't read anything new from now on. We'll tell it to stop using what it already read, and show you when it has heard.",
+    fr: "Il ne peut plus rien lire de nouveau à partir de maintenant. Nous lui disons d'arrêter d'utiliser ce qu'il a déjà lu, et nous vous montrons quand il l'a appris.",
+    ptBr: 'Ele não pode ler nada novo a partir de agora. Vamos dizer a ele para parar de usar o que já leu e mostrar quando ele receber o aviso.',
     source: 'companion finding 6',
   },
   Revoke: {
@@ -299,6 +315,13 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     en: "We couldn't reach your VTA, so this memory wasn't saved.",
     fr: "Nous n'avons pas pu joindre votre VTA, donc ce souvenir n'a pas été enregistré.",
     ptBr: 'Não conseguimos falar com seu VTA, então esta memória não foi salva.',
+    source: 'PROPOSED',
+  },
+  // The VTA took the task but gave no answer: the memory may be saved, and saving again may make a second copy.
+  MemoryNoAnswer: {
+    en: "Your VTA didn't answer, so we don't know if this memory was saved.",
+    fr: "Votre VTA n'a pas répondu, donc nous ne savons pas si ce souvenir a été enregistré.",
+    ptBr: 'Seu VTA não respondeu, então não sabemos se esta memória foi salva.',
     source: 'PROPOSED',
   },
   // Plan §6 has no words for a refused memory; as `RevokeRefused`, it follows "Your VTA refused this connection." and

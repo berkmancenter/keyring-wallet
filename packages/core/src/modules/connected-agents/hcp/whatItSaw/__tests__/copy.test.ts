@@ -34,7 +34,7 @@ const ADDED: WhatItSawCopyKey[] = [
   'WhatItSawUnknown',
 ]
 /** The design's own words, beyond the brief: frame 52's shorter label for the action that opens the screen. */
-const DESIGN: [WhatItSawCopyKey, string][] = [['WhatItSawAction', 'What it saw']]
+const DESIGN: [WhatItSawCopyKey, string][] = [['WhatItSawAction', 'What it read']]
 const KEYS = [...BRIEF.map(([k]) => k), ...ADDED, ...DESIGN.map(([k]) => k)]
 const RETRY = /try again|again|retry|réessa|relance|de nouveau|à nouveau|tente de novo|novamente|de novo/i
 const FORBIDDEN = /instant|encrypted|private|no trace/i
