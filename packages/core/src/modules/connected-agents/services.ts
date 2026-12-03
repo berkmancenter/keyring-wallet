@@ -851,7 +851,8 @@ export function connectedAgentsServices(
       const record = await connections.get(id)
       const kept = record?.introduction as { answeredAt?: unknown } | undefined
       if (!kept || typeof kept.answeredAt === 'string') return
-      await introduceAgents(bound, id)
+      // Under a reconcile step's own time limit: what it waits for writes nothing once it is over.
+      await step({ abandoned: false }, 'heard', (g) => introduceAgents(g(bound), id, g))
     } catch {
       // The next reconcile looks for it.
     }

@@ -2393,6 +2393,46 @@ describe('the reconcile is bounded in time', () => {
     expect(warn.mock.calls.map((c) => String(c[0])).some((l) => l.includes('step revoke gave no answer'))).toBe(true)
   })
 
+  it('looking for an answer when an agent is heard from ends too, and sends nothing once its time is over', async () => {
+    const a = agent()
+    const id = 'did:key:zHeard'
+    await seed(a, { id, state: 'active', introduction: { document: {} }, vdcGrant: { type: [] } } as never)
+    const { session } = fakeSession('did:peer:2.admin', {})
+    const services = connectedAgentsServices(a, VTA, session, async () => [], Date.now, undefined, undefined, {
+      stepMs: 1000,
+      runMs: 600_000,
+    })
+    const answers: ((r: unknown) => void)[] = []
+    const sendIntroduction = jest.fn(() => new Promise((resolve) => answers.push(resolve)))
+    const sendVdcGrant = jest.fn(async () => ({ result: 'sent', envelopeId: 'x' }))
+    let hear: (r: unknown) => void = () => undefined
+    services.bindControl!({
+      sendIntroduction,
+      sendVdcGrant,
+      sendSettings: jest.fn(async () => ({ result: 'sent', envelopeId: 'x' })),
+      resendPending: jest.fn(async () => ({ sent: [], pending: [], dropped: [] })),
+      intentFor: jest.fn(async () => undefined),
+      onReceipt: (listener: (r: unknown) => void) => ((hear = listener), () => undefined),
+    } as never)
+    await settle(1)
+    answers.splice(0).forEach((answer) => answer({ result: 'sent' }))
+    await settle(1)
+    hear({ result: 'chat', agentId: id })
+    await settle(1)
+    expect(answers).toHaveLength(1)
+    await settle(1000)
+    expect(warn.mock.calls.map((c) => String(c[0])).some((l) => l.includes('step heard gave no answer'))).toBe(true)
+    answers[0]({ result: 'answered' })
+    await settle(1)
+    expect(sendVdcGrant).not.toHaveBeenCalled()
+    // CONTROL: one that answers in time sends it.
+    hear({ result: 'chat', agentId: id })
+    await settle(1)
+    answers[1]({ result: 'answered' })
+    await settle(1)
+    expect(sendVdcGrant).toHaveBeenCalledTimes(1)
+  })
+
   it('a run that does not end is abandoned as a whole, and the next reconcile starts fresh instead of joining it', async () => {
     const a = agent()
     await seed(a, { id: 'did:key:zActive', state: 'active' })
