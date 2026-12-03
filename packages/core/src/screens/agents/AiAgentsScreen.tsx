@@ -209,7 +209,7 @@ type ListSideProps = { onConnect?: () => void; onRows?: (rows: number) => void }
 
 /** The base list (HCP off), as it was before the HCP lane had a route; on an HCP VTA, the switch's first side. */
 const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigation, onConnect, onRows }) => {
-  const { agents, loading, read, refresh } = useAgentConnections()
+  const { agents, loading, read, refresh, pull } = useAgentConnections()
   // The first-time tab (eb, 283.x): the setup steps, or, with no identity on this VTA, how to get one.
   const noIdentity = useNoIdentity(navigation)
   const pairCommand = usePairCommand()
@@ -274,6 +274,7 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigati
       read={read}
       failed={failed}
       onTryAgain={tryAgain}
+      onPull={pull}
       actionLines={lines}
       onOpen={(id) => {
         const agent = agents.find((a) => a.id === id)
@@ -325,7 +326,7 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigati
  *   {@link LIST_LOAD_WAIT_MS}, then says it couldn't load, with Try again, as the base list does.
  */
 const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigation, onConnect, onRows }) => {
-  const { connections, loading, refresh: refreshReconciled } = useHcpConnections()
+  const { connections, loading, refresh: refreshReconciled, pull: pullReconciled } = useHcpConnections()
   const { store } = useHcpPorts()
   const live = useRef(true)
   useEffect(() => {
@@ -365,6 +366,10 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
   const refresh = useCallback(async () => {
     await Promise.all([refreshReconciled(), landed.current ? undefined : readStored()])
   }, [refreshReconciled, readStored])
+  // Pull to refresh: the same, resolving once the stored list is drawn again (the reconcile goes on).
+  const pull = useCallback(async () => {
+    await Promise.all([pullReconciled(), landed.current ? undefined : readStored()])
+  }, [pullReconciled, readStored])
   const [attempt, setAttempt] = useState(0)
   const failed = useWaitedTooLong(shown === undefined, attempt)
   const tryAgain = useCallback(() => {
@@ -444,6 +449,7 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
             if (connection) navigation.navigate(Screens.HcpWhatItSaw, { id, name: connection.name })
           }}
           onConnect={onConnect ?? (() => setScanning(true))}
+          onPull={pull}
         />
       )}
       {list

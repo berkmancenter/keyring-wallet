@@ -308,6 +308,11 @@ export function useAgentConnections(): {
   loading: boolean
   read: boolean
   refresh: () => Promise<void>
+  /**
+   * The same refresh, resolving once the phone's own records are drawn again (pull to refresh's spinner stops there);
+   * the reconciled read goes on and replaces them when it lands.
+   */
+  pull: () => Promise<void>
 } {
   const services = useConnectedAgentsServices()
   const viewsNamed = useCallback(
@@ -382,8 +387,15 @@ export function useAgentConnections(): {
       live = false
     }
   }, [services, refreshStored])
-  const value = showingStored ? stored.value : reconciled.value
-  const loading = reconciled.loading && !showingStored
+  // Once a reconciled read has landed, a refresh first draws the phone's own records again, with the last names
+  // (eb, 283.13: after Extend, then Keep it connected, the card stayed as it was until the reconcile in flight
+  // ended, which a refresh joins). It is drawn over the reconciled read it began on, and only that one: a newer
+  // reconciled read (this refresh's, which lists the records after its reconcile) replaces it. Newest wins.
+  const [quick, setQuick] = useState<{ over: typeof reconciled.value; agents: AgentView[] }>()
+  const showingQuick = !!quick && quick.over === reconciled.value && reconciled.value.read
+  const value =
+    showingQuick && quick ? { agents: quick.agents, read: true } : showingStored ? stored.value : reconciled.value
+  const loading = reconciled.loading && !showingStored && !showingQuick
   // A refresh (after Remove, Revoke or Extend, or on coming back to the list) reads the stored records again too
   // while they are what is shown: until the first reconciled read lands, which can take minutes or keep failing on a
   // slow VTA, only they show the change. A removed agent's row went only when a reconciled read did (run on 283.4).
@@ -391,14 +403,32 @@ export function useAgentConnections(): {
   // "Try again" only joined it): the phone's own records are read again, so any stored there show.
   const reconciledReadNow = useRef(reconciled.value.read)
   reconciledReadNow.current = reconciled.value.read
+  const reconciledNow = useRef(reconciled.value)
+  reconciledNow.current = reconciled.value
+  const live = useRef(true)
+  useEffect(() => {
+    live.current = true
+    return () => {
+      live.current = false
+    }
+  }, [])
+  // The phone's records drawn again over the reconciled read shown now. Nothing is drawn when they cannot be read
+  // (KEEP_LOADED) or none are stored (never "No agents" over rows: the reconciled read says that), or when a reconciled
+  // read landed while they were read.
+  const redrawStored = useCallback(async () => {
+    const over = reconciledNow.current
+    const drawn = await storedRead()
+    if (drawn === KEEP_LOADED || !drawn.read) return
+    if (live.current && reconciledNow.current === over) setQuick({ over, agents: drawn.agents })
+  }, [storedRead])
   const refreshReconciled = reconciled.refresh
-  const refresh = useCallback(async () => {
-    await Promise.all([
-      refreshReconciled(),
-      showingStoredNow.current || !reconciledReadNow.current ? refreshStored() : undefined,
-    ])
-  }, [refreshReconciled, refreshStored])
-  return { agents: value.agents, loading, read: value.read, refresh }
+  const start = useCallback(() => {
+    const redrawn = showingStoredNow.current || !reconciledReadNow.current ? refreshStored() : redrawStored()
+    return { redrawn, done: Promise.all([refreshReconciled(), redrawn]).then(() => undefined) }
+  }, [refreshReconciled, refreshStored, redrawStored])
+  const refresh = useCallback(() => start().done, [start])
+  const pull = useCallback(() => start().redrawn, [start])
+  return { agents: value.agents, loading, read: value.read, refresh, pull }
 }
 
 /** P1's lines on one agent (fb-P1e): none with `isAgentRoomsEnabled()` false. */

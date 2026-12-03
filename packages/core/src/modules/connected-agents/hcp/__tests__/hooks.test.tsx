@@ -131,6 +131,60 @@ describe('useHcpConnections', () => {
     expect(result.current.connections.map((c) => c.grantId)).toEqual([GRANT])
   })
 
+  // Alberto, 283.13: pull to refresh's spinner stops once the stored list is drawn, not when the reconcile ends.
+  describe('pull (283.13)', () => {
+    // The first reconcile answers (the mount's list lands); each later one is held until released.
+    function laterHeld() {
+      const s = setup()
+      let calls = 0
+      let release: () => void = () => undefined
+      const services = {
+        reconcile: jest.fn(() => {
+          calls += 1
+          return calls === 1 ? Promise.resolve() : new Promise<void>((resolve) => (release = resolve))
+        }),
+      } as unknown as ConnectedAgentsServices
+      const wrapper = ({ children }: { children: React.ReactNode }) => (
+        <ConnectedAgentsProvider services={services}>
+          <HcpPortsProvider ports={s.ports}>{children}</HcpPortsProvider>
+        </ConnectedAgentsProvider>
+      )
+      return { ...s, services, wrapper, release: () => release() }
+    }
+
+    it('resolves once the stored list is drawn, with the reconcile still held; the reconciled list then lands', async () => {
+      const { store, wrapper, services, release } = laterHeld()
+      await store.put(connection())
+      const { result } = renderHook(() => useHcpConnections(), { wrapper })
+      await waitFor(() => expect(result.current.connections).toHaveLength(1))
+      await store.put(connection({ grantId: 'grant-two', id: 'did:key:z6MkHcpTwo' }))
+      let pulled = false
+      await act(async () => {
+        void result.current.pull().then(() => (pulled = true))
+      })
+      expect(pulled).toBe(true)
+      expect(result.current.connections).toHaveLength(2)
+      expect(services.reconcile).toHaveBeenCalledTimes(2)
+      expect(result.current.loading).toBe(true)
+      await act(async () => release())
+      await waitFor(() => expect(result.current.loading).toBe(false))
+      expect(result.current.connections).toHaveLength(2)
+    })
+
+    it('a store read that fails keeps the list shown', async () => {
+      const { store, wrapper, release } = laterHeld()
+      await store.put(connection())
+      const { result } = renderHook(() => useHcpConnections(), { wrapper })
+      await waitFor(() => expect(result.current.connections).toHaveLength(1))
+      jest.spyOn(store, 'list').mockRejectedValueOnce(new Error('read failed'))
+      await act(async () => {
+        await result.current.pull()
+      })
+      expect(result.current.connections).toHaveLength(1)
+      await act(async () => release())
+    })
+  })
+
   // C7, C2: the list shows the statuses "Expired" and "Revoked", so it lists those connections, each with its status.
   it('lists an expired and a revoked connection beside a connected one (hcpStatus words each)', async () => {
     const { store, wrapper } = setup()

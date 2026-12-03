@@ -1,10 +1,11 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ActivityIndicator, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native'
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import Button, { ButtonType } from '../../../../components/buttons/Button'
 import { ThemedText } from '../../../../components/texts/ThemedText'
+import { useTheme } from '../../../../contexts/theme'
 import { testIdWithKey } from '../../../../utils/testable'
 import { AgentAvatar } from '../../components/AgentMark'
 import { AGENT_COLORS } from '../../components/agentStyle'
@@ -68,6 +69,8 @@ export interface HcpAgentListViewProps {
   /** "What it saw" (frame 52), on every row; left out, not drawn. */
   onWhatItSaw?: (id: string) => void
   onConnect: () => void
+  /** Pull to refresh: resolves once the stored list is drawn again. Left out, no pull. */
+  onPull?: () => Promise<void>
 }
 
 /**
@@ -87,8 +90,26 @@ const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
   onRevoke,
   onWhatItSaw,
   onConnect,
+  onPull,
 }) => {
   const { t, i18n } = useTranslation()
+  // Pull to refresh (Alberto, 283.13): the spinner stops once the phone's own records are drawn again, not when the
+  // VTA's check ends, which goes on and redraws the list when it lands.
+  const { ColorPalette } = useTheme()
+  const [pulling, setPulling] = useState(false)
+  const pullControl = onPull ? (
+    <RefreshControl
+      refreshing={pulling}
+      tintColor={ColorPalette.brand.primary}
+      onRefresh={() => {
+        setPulling(true)
+        void onPull()
+          .catch(() => undefined)
+          .finally(() => setPulling(false))
+      }}
+    />
+  ) : undefined
+
   const hcp = useHcpCopy()
   const lang = hcpLanguageOf(i18n?.language ?? 'en')
   const revokeWord = hcp('Revoke')
@@ -102,7 +123,7 @@ const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
       {connections === undefined ? (
         <ActivityIndicator style={styles.loading} />
       ) : (
-        <ScrollView contentContainerStyle={styles.body}>
+        <ScrollView contentContainerStyle={styles.body} refreshControl={pullControl}>
           {connections.map((c) => {
             const status = hcpStatus(c, now)
             const words = statusWords(status)

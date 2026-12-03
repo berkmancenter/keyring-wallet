@@ -1,10 +1,11 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ActivityIndicator, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native'
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import Button, { ButtonType } from '../../../components/buttons/Button'
 import { ThemedText } from '../../../components/texts/ThemedText'
+import { useTheme } from '../../../contexts/theme'
 import { testIdWithKey } from '../../../utils/testable'
 import { AgentAvatar } from '../components/AgentMark'
 import { AgentStatus, AgentStatusChip, AgentStatusChipProps } from '../components/AgentStatusChip'
@@ -169,6 +170,8 @@ export interface AgentListViewProps {
   onRevoke?: (id: string) => void
   /** Read with no agent: the first-time content ({@link FirstTimeAgents}). Left out, the one line, as before. */
   firstTime?: FirstTimeAgents
+  /** Pull to refresh: resolves once the list is drawn again. Left out, no pull. */
+  onPull?: () => Promise<void>
 }
 
 /**
@@ -191,8 +194,26 @@ const AgentListView: React.FC<AgentListViewProps> = ({
   failed,
   onTryAgain,
   firstTime,
+  onPull,
 }) => {
   const { t } = useTranslation()
+  // Pull to refresh (Alberto, 283.13): the spinner stops once the phone's own records are drawn again, not when the
+  // VTA's check ends, which goes on and redraws the list when it lands.
+  const { ColorPalette } = useTheme()
+  const [pulling, setPulling] = useState(false)
+  const pullControl = onPull ? (
+    <RefreshControl
+      refreshing={pulling}
+      tintColor={ColorPalette.brand.primary}
+      onRefresh={() => {
+        setPulling(true)
+        void onPull()
+          .catch(() => undefined)
+          .finally(() => setPulling(false))
+      }}
+    />
+  ) : undefined
+
   const label: Record<'extend' | 'revoke' | 'remove' | 'connectAgain', string> = {
     extend: t('ConnectedAgents.Extend'),
     revoke: t('ConnectedAgents.Revoke'),
@@ -223,7 +244,7 @@ const AgentListView: React.FC<AgentListViewProps> = ({
       ) : agents === undefined ? (
         <ActivityIndicator style={{ marginTop: 32 }} testID={testIdWithKey('AgentListLoading')} />
       ) : (
-        <ScrollView contentContainerStyle={styles.body}>
+        <ScrollView contentContainerStyle={styles.body} refreshControl={pullControl}>
           {/* Read and empty: one line, so the list never reads as broken (§6, approved 2026-11-30). Never while the
               agents are being read, and never beside a row. */}
           {read && agents.length === 0 ? (

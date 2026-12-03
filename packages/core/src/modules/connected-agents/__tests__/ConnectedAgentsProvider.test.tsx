@@ -129,21 +129,51 @@ describe('useAgentConnections', () => {
     expect(result.current.agents).toHaveLength(before)
   })
 
+  // The reconciled reads' answers, in order: each listing that follows a reconcile takes the next one. Any other listing
+  // (the stored read at mount, M2; a refresh's redraw first, 283.13) is the store as the last reconciled read found it,
+  // none before the first. So each script below is the reconciled reads' alone, as it was before either was added.
+  const routed = (answers: Array<() => Promise<ReturnType<typeof agentRecord>[]>>) => {
+    let afterReconcile = 0
+    // The store as the newest answered read found it: an older read that answers late does not change it.
+    let last: ReturnType<typeof agentRecord>[] = []
+    let lastAt = -1
+    let asked = 0
+    return {
+      // Counted once it has answered: the listing that follows it is that read's. A refresh's redraw lists at once,
+      // before any reconcile it started has answered.
+      reconcile: async () => {
+        await Promise.resolve()
+        afterReconcile += 1
+      },
+      listConnections: async () => {
+        if (afterReconcile === 0) return last
+        afterReconcile -= 1
+        const at = asked++
+        const answered = await answers.shift()!()
+        if (at > lastAt) {
+          last = answered
+          lastAt = at
+        }
+        return answered
+      },
+    }
+  }
+
   // #1271's second review: a slower, older read that lands after a newer one is not shown (useLoaded keeps the newest),
   // so a read that throws next must answer with what is shown, never with that late one.
   it('a read that throws after an older read landed late answers with what is shown, not with the late read', async () => {
     const one = [agentRecord({ id: 'did:key:z6MkOneAgent', name: 'One' })]
     let releaseA: (records: typeof one) => void = () => undefined
-    const answers: Array<() => Promise<typeof one>> = [
-      async () => [], // the stored read at mount (M2): none stored, so it draws nothing and the rest is as before
-      async () => one, // the first read: one agent, shown
-      () => new Promise((resolve) => (releaseA = resolve)), // refresh A: held
-      async () => [], // refresh B: none, shown
-      async () => {
-        throw new Error('refresh C cannot read')
-      },
-    ]
-    const { services } = fakeServices({ listConnections: () => answers.shift()!() })
+    const { services } = fakeServices(
+      routed([
+        async () => one, // the first read: one agent, shown
+        () => new Promise((resolve) => (releaseA = resolve)), // refresh A: held
+        async () => [], // refresh B: none, shown
+        async () => {
+          throw new Error('refresh C cannot read')
+        },
+      ])
+    )
     const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
     await waitFor(() => expect(result.current.agents).toHaveLength(1))
     let a: Promise<void> = Promise.resolve()
@@ -164,15 +194,9 @@ describe('useAgentConnections', () => {
 
   // #1271's third review: a read that throws in the same act as a successful one, before React draws the success,
   // must not bring back what was shown before it. A failed read answers KEEP_LOADED, so there is no fallback copy.
-  // The first listing at mount is the stored read (run 1 on 283, M2), which runs while the reconciled read waits for
-  // its reconcile. It answers none here, so it draws nothing and each script below is the reconciled reads' alone.
-  const scripted = (answers: Array<() => Promise<ReturnType<typeof agentRecord>[]>>) =>
-    fakeServices({
-      listConnections: (
-        (queue) => () =>
-          queue.shift()!()
-      )([async () => [], ...answers]),
-    })
+  // The stored read at mount (run 1 on 283, M2) and a refresh's redraw (283.13) see the store as the last reconciled
+  // read found it (`routed`), so each script below is the reconciled reads' alone.
+  const scripted = (answers: Array<() => Promise<ReturnType<typeof agentRecord>[]>>) => fakeServices(routed(answers))
   const throwing = async (): Promise<ReturnType<typeof agentRecord>[]> => {
     throw new Error('cannot read now')
   }
@@ -668,7 +692,9 @@ describe('stored first, and one names listing at a time (run 1 on 283, M2)', () 
       await act(async () => held.release())
     })
 
-    it('CONTROL: once a reconciled read is shown, a refresh reads through the reconcile alone', async () => {
+    // eb, 283.13: this was one listing (the reconciled read's alone), so a change waited for the reconcile in flight.
+    // Now the phone's records are drawn again first, then the reconciled read: two listings.
+    it('once a reconciled read is shown, a refresh lists the records twice: drawn again at once, then reconciled', async () => {
       let stored = [ONE, TWO]
       const listConnections = jest.fn(async () => stored)
       const { services } = fakeServices({ listConnections })
@@ -679,8 +705,143 @@ describe('stored first, and one names listing at a time (run 1 on 283, M2)', () 
       stored = [TWO]
       await act(async () => result.current.refresh())
       expect(result.current.agents.map((a) => a.name)).toEqual(['Two'])
-      // One listing: the reconciled read's own, no stored read beside it.
-      expect(listConnections.mock.calls.length - before).toBe(1)
+      expect(listConnections.mock.calls.length - before).toBe(2)
+    })
+  })
+
+  // eb, 283.13 (Alberto's phone): after Extend, then Keep it connected, the card did not change until he opened the
+  // agent and came back. Both acts write the record at once; once a reconciled read had landed, a refresh read only
+  // through the reconcile, which joins one already in flight. Now it draws the phone's records first.
+  describe('a refresh after a reconciled read: the records drawn again at once (283.13)', () => {
+    const ONE = (name: string) => agentRecord({ id: 'did:key:z6MkOne', name })
+    // The first reconcile answers at once (the mount's read lands); each later one is held until released.
+    const secondHeld = () => {
+      let calls = 0
+      let release: () => void = () => undefined
+      const reconcile = jest.fn(() => {
+        calls += 1
+        return calls === 1 ? Promise.resolve() : new Promise<void>((resolve) => (release = resolve))
+      })
+      return { reconcile, release: () => release() }
+    }
+    const names = (r: { current: { agents: { name: string }[] } }) => r.current.agents.map((a) => a.name)
+
+    it("eb's repro: the record changed, the reconcile held: the list shows the change at once", async () => {
+      const held = secondHeld()
+      let name = 'Before'
+      const { services } = fakeServices({ reconcile: held.reconcile, listConnections: async () => [ONE(name)] })
+      const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+      await waitFor(() => expect(names(result)).toEqual(['Before']))
+      name = 'After' // the act wrote the record
+      let done: Promise<void> | undefined
+      await act(async () => {
+        done = result.current.refresh()
+      })
+      await waitFor(() => expect(names(result)).toEqual(['After']))
+      expect(result.current).toMatchObject({ read: true, loading: false })
+      await act(async () => {
+        held.release()
+        await done
+      })
+      expect(names(result)).toEqual(['After'])
+    })
+
+    it('pull resolves once the records are drawn again, while the reconcile is still held', async () => {
+      const held = secondHeld()
+      let name = 'Before'
+      const { services } = fakeServices({ reconcile: held.reconcile, listConnections: async () => [ONE(name)] })
+      const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+      await waitFor(() => expect(names(result)).toEqual(['Before']))
+      name = 'After'
+      await act(async () => result.current.pull())
+      expect(names(result)).toEqual(['After'])
+      // The reconcile is still out.
+      expect(held.reconcile).toHaveBeenCalledTimes(2)
+      await act(async () => held.release())
+    })
+
+    it('newest wins: the reconciled read that lands replaces the redraw', async () => {
+      const held = secondHeld()
+      let name = 'Before'
+      const { services } = fakeServices({ reconcile: held.reconcile, listConnections: async () => [ONE(name)] })
+      const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+      await waitFor(() => expect(names(result)).toEqual(['Before']))
+      name = 'After'
+      let done: Promise<void> | undefined
+      await act(async () => {
+        done = result.current.refresh()
+      })
+      await waitFor(() => expect(names(result)).toEqual(['After']))
+      name = 'Reconciled' // the reconcile changed it again
+      await act(async () => {
+        held.release()
+        await done
+      })
+      expect(names(result)).toEqual(['Reconciled'])
+    })
+
+    it('newest wins: a redraw read before a reconciled read landed is not drawn over it', async () => {
+      let name = 'Before'
+      // The redraw's listing is held; the reconciled read's (after an instant reconcile) is not.
+      let releaseRedraw: () => void = () => undefined
+      let call = 0
+      const listConnections = jest.fn(async () => {
+        call += 1
+        if (call === 3) {
+          const stale = ONE('Stale')
+          await new Promise<void>((resolve) => (releaseRedraw = resolve))
+          return [stale]
+        }
+        return [ONE(name)]
+      })
+      const { services } = fakeServices({ listConnections })
+      const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+      await waitFor(() => expect(names(result)).toEqual(['Before']))
+      await act(async () => undefined)
+      expect(call).toBe(2) // the mount's two reads: stored and reconciled
+      name = 'Reconciled'
+      let done: Promise<void> | undefined
+      await act(async () => {
+        done = result.current.refresh()
+      })
+      await waitFor(() => expect(names(result)).toEqual(['Reconciled']))
+      await act(async () => {
+        releaseRedraw()
+        await done
+      })
+      expect(names(result)).toEqual(['Reconciled'])
+    })
+
+    it('KEEP_LOADED: a listing that fails keeps what is shown', async () => {
+      const held = secondHeld()
+      let fails = false
+      const { services } = fakeServices({
+        reconcile: held.reconcile,
+        listConnections: async () => {
+          if (fails) throw new Error('the store is closed')
+          return [ONE('Before')]
+        },
+      })
+      const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+      await waitFor(() => expect(names(result)).toEqual(['Before']))
+      fails = true
+      await act(async () => result.current.pull())
+      expect(names(result)).toEqual(['Before'])
+      expect(result.current.read).toBe(true)
+      await act(async () => held.release())
+    })
+
+    it('none stored any more: the rows stay until the reconciled read says so, never "none" in between', async () => {
+      const held = secondHeld()
+      let stored = [ONE('Before')]
+      const { services } = fakeServices({ reconcile: held.reconcile, listConnections: async () => stored })
+      const { result } = renderHook(() => useAgentConnections(), { wrapper: wrap(services) })
+      await waitFor(() => expect(names(result)).toEqual(['Before']))
+      stored = []
+      await act(async () => result.current.pull())
+      expect(names(result)).toEqual(['Before'])
+      await act(async () => held.release())
+      await waitFor(() => expect(result.current).toMatchObject({ agents: [], read: true }))
     })
   })
 
