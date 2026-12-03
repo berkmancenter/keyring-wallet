@@ -1612,6 +1612,32 @@ describe('the introduction is asked for wherever an agent can have become connec
       expect(sendVdcGrant).toHaveBeenCalledTimes(2)
     })
 
+    // Review of #1469's follow-up: a run that throws before either send (the record's read) still lets the next go.
+    it('a run that throws (the record cannot be read) releases the agent: the next answer sends', async () => {
+      const t = await withAgent()
+      const read = jest
+        .spyOn(AgentConnectionStore.prototype, 'get')
+        .mockRejectedValueOnce(new Error('the store is closed'))
+      const sendVdcGrant = jest.fn(async () => taken)
+      const sendSettings = jest.fn(async () => taken)
+      try {
+        const services = await bindWith(t.a, { sendVdcGrant, sendSettings })
+        await flush()
+        expect(read).toHaveBeenCalled()
+        expect(sendVdcGrant).not.toHaveBeenCalled()
+        expect(sendSettings).not.toHaveBeenCalled()
+        await services.reconcile()
+        expect(sendVdcGrant).toHaveBeenCalledTimes(1)
+        expect(sendSettings).toHaveBeenCalledTimes(1)
+        expect((await t.store.get(A))?.firstSent).toEqual({
+          grantAt: expect.any(String),
+          settingsAt: expect.any(String),
+        })
+      } finally {
+        read.mockRestore()
+      }
+    })
+
     it('at the bind, the first sends come before the settings sync, so one agent is sent its settings once', async () => {
       const t = await withAgent({ answersOthers: true })
       // As the control does: once settings are sent, their intent is what the sync reads.
