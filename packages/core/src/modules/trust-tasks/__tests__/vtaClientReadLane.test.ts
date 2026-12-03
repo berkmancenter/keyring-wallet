@@ -54,7 +54,13 @@ function harness(options: { readLaneSize?: number; breaker?: TspReplyBreaker } =
     mediator: unknown
     deliver: (m: unknown) => void
   }
-  internals.session = { sendTo, sendTspFrame, isOpen: true, stop: jest.fn(async () => undefined) }
+  internals.session = {
+    sendTo,
+    sendTspFrame,
+    isOpen: true,
+    stop: jest.fn(async () => undefined),
+    checkAlive: jest.fn(),
+  }
   internals.identity = { did: 'did:peer:2.phone' }
   internals.tsp = { identity: {}, resolver: {} }
   internals.mediator = { did: 'did:web:mediator' }
@@ -216,6 +222,7 @@ describe('the read lane', () => {
     ;(h.client as unknown as { session: unknown }).session = {
       sendTo: async (_to: string, m: { body: Doc }) => h.docs.push(m.body),
       isOpen: true,
+      checkAlive: jest.fn(),
     }
     const reads = ['a', 'b'].map((k) => read(h.client, k))
     await flush()
