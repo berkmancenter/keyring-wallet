@@ -1,5 +1,7 @@
 import {
   AgentRoomsService,
+  HOST_LIST_CAP_MS,
+  LATE_LIST_KEPT_MS,
   SERVED_UNKNOWN_RETRY_MS,
   type RoomsBackend,
   type RoomsCommunity,
@@ -1272,5 +1274,156 @@ describe("read markers kept by the person's agent", () => {
     await service.listMyRooms()
     service.dropOpenedRecords()
     expect(service.roomReadMarker(ROOM)).toBeUndefined()
+  })
+})
+
+// Report 4ATE-SXGE (283.14): one slow host held the whole listing for its 30 s clock, and the final rows, the rows'
+// watches and the retry with it (30, 33 and 123 s). Each community is now waited on for at most HOST_LIST_CAP_MS.
+describe("a community slow to list this member's rooms", () => {
+  const OTHER: RoomsCommunity = { did: 'did:webvh:community:b', name: 'Choir', personaDid: 'did:key:persona-b' }
+  const SLOW_ROOM = 'did:webvh:room:choirroom0001'
+  const slowWorld = () => {
+    let release: () => void = () => undefined
+    let gate = new Promise<void>((resolve) => (release = resolve))
+    const asks = { other: 0 }
+    let now = Date.parse('2026-12-03T10:00:00Z')
+    const { b, communityTask } = backend({
+      communities: async () => [COMMUNITY, OTHER],
+      communityTask: jest.fn(async (did: string, type: string, payload: Record<string, unknown>) => {
+        if (did !== OTHER.did) return backend().communityTask(did, type, payload)
+        asks.other++
+        await gate
+        return {
+          items: [
+            {
+              roomId: SLOW_ROOM,
+              host: HOST,
+              label: 'Choir room',
+              visibility: 'attributed',
+              actions: ['read'],
+              state: 'admitted',
+            },
+          ],
+        }
+      }),
+    })
+    const service = new AgentRoomsService(b, undefined, { now: () => now })
+    const readable = jest.fn()
+    service.onReadable(readable)
+    return {
+      service,
+      b,
+      communityTask,
+      asks,
+      readable,
+      release: () => release(),
+      rearm: () => (gate = new Promise<void>((resolve) => (release = resolve))),
+      advanceClock: (ms: number) => (now += ms),
+      list: async (options: Parameters<AgentRoomsService['listMyRooms']>[0] = {}) => {
+        const listed = service.listMyRooms(options)
+        await jest.advanceTimersByTimeAsync(HOST_LIST_CAP_MS)
+        return (await listed).map((r) => r.roomId)
+      },
+      warned: () => (b.warn as jest.Mock).mock.calls.map(([l]) => String(l)),
+    }
+  }
+  beforeEach(() => jest.useFakeTimers())
+  afterEach(() => jest.useRealTimers())
+
+  it('is about 8 s', () => {
+    expect(HOST_LIST_CAP_MS).toBe(8_000)
+  })
+
+  it("ends the listing at the cap with the others' rooms, names it as still loading, and says so by short id", async () => {
+    const w = slowWorld()
+    const listed = w.service.listMyRooms()
+    let done = false
+    void listed.then(() => (done = true))
+    await jest.advanceTimersByTimeAsync(HOST_LIST_CAP_MS - 1)
+    expect(done).toBe(false)
+    await jest.advanceTimersByTimeAsync(1)
+    const rooms = (await listed).map((r) => r.roomId)
+    expect(rooms).toContain(ROOM)
+    expect(rooms).not.toContain(SLOW_ROOM)
+    expect(w.service.heldBack().map((c) => c.communityDid)).toEqual([OTHER.did])
+    expect(w.warned()).toContainEqual(expect.stringMatching(/did not list this member's rooms within 8 s/))
+    // By its short form, as every rooms line names a community (roomsLogWords).
+    expect(w.warned()).toContainEqual(expect.stringContaining(`rooms: ${logRef(OTHER.did)} did not list`))
+    w.release()
+  })
+
+  it('its late answer is kept, the screen told to read again, and the next listing draws it without asking again', async () => {
+    const w = slowWorld()
+    await w.list()
+    w.release()
+    await jest.advanceTimersByTimeAsync(0)
+    expect(w.readable).toHaveBeenCalledTimes(1)
+    const again = await w.list()
+    expect(again).toContain(SLOW_ROOM)
+    expect(w.asks.other).toBe(1)
+    expect(w.service.heldBack()).toEqual([])
+    // Taken once: the listing after asks it afresh.
+    w.release()
+    await w.list()
+    expect(w.asks.other).toBe(2)
+  })
+
+  it('a listing while the late ask is still out does not ask it again, and keeps it as still loading', async () => {
+    const w = slowWorld()
+    await w.list()
+    await w.list()
+    expect(w.asks.other).toBe(1)
+    expect(w.service.heldBack().map((c) => c.communityDid)).toEqual([OTHER.did])
+    w.release()
+  })
+
+  it('a partial answer never draws it empty: the listeners hear only the communities that answered', async () => {
+    const w = slowWorld()
+    const partial = jest.fn()
+    await w.list({ onPartial: partial })
+    for (const [, answered] of partial.mock.calls) expect(answered).not.toContain(OTHER.did)
+    w.release()
+  })
+
+  it('a late answer that comes after a lock is not kept', async () => {
+    const w = slowWorld()
+    await w.list()
+    w.service.dropOpenedRecords()
+    w.release()
+    await jest.advanceTimersByTimeAsync(0)
+    w.rearm()
+    await w.list()
+    expect(w.asks.other).toBe(2)
+    w.release()
+  })
+
+  it('a late answer kept, then a lock: the next listing does not take it, and asks again', async () => {
+    const w = slowWorld()
+    await w.list()
+    w.release()
+    await jest.advanceTimersByTimeAsync(0)
+    w.service.dropOpenedRecords()
+    await w.list()
+    expect(w.asks.other).toBe(2)
+  })
+
+  it(`a late answer older than ${LATE_LIST_KEPT_MS / 1000} s is not taken: it is asked again`, async () => {
+    const w = slowWorld()
+    await w.list()
+    w.release()
+    await jest.advanceTimersByTimeAsync(0)
+    w.advanceClock(LATE_LIST_KEPT_MS)
+    await w.list()
+    expect(w.asks.other).toBe(2)
+  })
+
+  it('CONTROL: a community that answers within the cap is listed as before: nothing kept back, nobody told', async () => {
+    const w = slowWorld()
+    const listed = w.service.listMyRooms()
+    await jest.advanceTimersByTimeAsync(HOST_LIST_CAP_MS - 1_000)
+    w.release()
+    expect((await listed).map((r) => r.roomId)).toContain(SLOW_ROOM)
+    expect(w.service.heldBack()).toEqual([])
+    expect(w.readable).not.toHaveBeenCalled()
   })
 })
