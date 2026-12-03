@@ -41,7 +41,16 @@ jest.mock('../../../modules/connected-agents/ConnectedAgentsProvider', () => {
     'useMemoryNamesFailed',
     'useRevokeDeps',
   ]
-  return Object.fromEntries(names.map((n) => [n, (...args: unknown[]) => mockHooks[n](...args)]))
+  return {
+    ...Object.fromEntries(names.map((n) => [n, (...args: unknown[]) => mockHooks[n](...args)])),
+    // The first-time tab asks whether this VTA lists an identity (eb, 283.x): one, so it is the setup's.
+    usePersonaList: () => ({
+      personas: [{ did: 'did:web:persona', name: 'P' }],
+      loading: false,
+      failed: false,
+      refresh: jest.fn(),
+    }),
+  }
 })
 jest.mock('../../../modules/connected-agents/chat/useAgentChat', () => ({
   ...jest.requireActual('../../../modules/connected-agents/chat/useAgentChat'),

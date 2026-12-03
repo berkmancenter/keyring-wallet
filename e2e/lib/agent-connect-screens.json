@@ -20,8 +20,6 @@
         "ConnectedAgents.PurposeTaskExecution",
         "ConnectedAgents.ForFourHours",
         "ConnectedAgents.ForFourHoursHelper",
-        "ConnectedAgents.PairCommandShareLine",
-        "ConnectedAgents.PairCommandHowTo",
         "Global.Continue"
       ]
     },
@@ -49,8 +47,6 @@
         "ConnectedAgents.PurposeTaskExecution",
         "ConnectedAgents.ForFourHours",
         "ConnectedAgents.ForFourHoursHelper",
-        "ConnectedAgents.PairCommandShareLine",
-        "ConnectedAgents.PairCommandHowTo",
         "Global.Continue"
       ]
     },
@@ -107,7 +103,9 @@
       "kit": "02-connect-scan.svg",
       "words": [
         "ConnectedAgents.ScanTitle",
-        "ConnectedAgents.PasteLinkInstead"
+        "ConnectedAgents.PasteLinkInstead",
+        "ConnectedAgents.PairCommandShareLine",
+        "ConnectedAgents.PairCommandHowTo"
       ]
     },
     {
