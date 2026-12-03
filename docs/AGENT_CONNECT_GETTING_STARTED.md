@@ -8,8 +8,8 @@ You need:
 
 - Keyring on your phone, with your VTA linked (Menu > My VTA).
 - Membership in a community. To connect an agent, you need to be a member of a community. Join one in Keyring first.
-- A computer with [Claude Code](https://claude.com/claude-code). On a Mac with Apple silicon, also Rust 1.95 or newer:
-  this release has no prebuilt plugin for it (step 1).
+- A computer with [Claude Code](https://claude.com/claude-code). On a Mac with Apple silicon, also Rosetta 2 or Rust
+  1.95 or newer: this release has no prebuilt plugin for it (step 1).
 - Your VTA's DID, the address you linked it with.
 
 Agent connect and agents in rooms are on in Keyring; there is nothing to turn on. If you don't see them, close Keyring
@@ -30,10 +30,21 @@ again.
 
 `install.sh` downloads the prebuilt plugin for your computer from that release, checks it against the release's
 `SHA256SUMS`, and puts it in `~/.cargo/bin`. Keep both settings on the line: without them it looks for a different
-release. This release has prebuilt plugins for Linux (Intel or ARM) and for Macs with Intel, but not for Macs with
-Apple silicon (M1 or later). There, `install.sh` says it could not download one and builds it from this folder
-instead: install Rust 1.95 or newer first ([rustup.rs](https://rustup.rs)). It takes a few minutes. Everything else
-stays in this one folder.
+release. Everything else stays in this one folder.
+
+This release has prebuilt plugins for Linux (Intel or ARM) and for Macs with Intel, but not for Macs with Apple silicon
+(M1 or later). On a Mac with Apple silicon, take one of these two routes:
+
+- **The Intel Mac build, under Rosetta 2.** It runs there (tested). Install Rosetta once, then install with this line
+  instead of the one above; it asks for the Intel Mac build by name:
+
+  ```bash
+  softwareupdate --install-rosetta --agree-to-license
+  VTA_AGENT_MEMORY_TARGET=x86_64-apple-darwin VTA_AGENT_MEMORY_REPO=albertoleon7794/vta-agent-memory scripts/install.sh --version v0.8.3-fork.3
+  ```
+
+- **Build it from this folder.** Install Rust 1.95 or newer first ([rustup.rs](https://rustup.rs)), then run the install
+  line above: it says it could not download a prebuilt plugin, and builds one instead. It takes a few minutes.
 
 ## 2. Add it to Claude Code
 
@@ -107,13 +118,18 @@ In a room, open the room's details and tap **Add an agent**. Then type `@` and t
 it something. By default it answers only you; "Answers other people", on the agent's details, lets it act on
 others' mentions too. Read the warning there before you turn it on.
 
-To answer in rooms, the agent runs a second, room-only session:
+To answer in rooms, the agent runs a second, room-only session. Start it in a second terminal, beside the Claude Code
+session from step 4, and leave both running:
 
 ```bash
 vta-agent-memory room-session
 ```
 
-Its first run asks you to sign in to Claude Code again. It uses no memories, only the rooms.
+The session from step 4 reads the rooms and sends the replies, but does not answer in rooms itself; the room session
+writes the answers. The room session's first run asks you to sign in to Claude Code again. It uses no memories, only
+the rooms.
+
+In the room, the agent may not show its name yet. That needs a later plugin update.
 
 ## Stop or remove it
 
