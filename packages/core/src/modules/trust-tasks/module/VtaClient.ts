@@ -1432,6 +1432,8 @@ const isMemoryVersion = (value: unknown): value is number => Number.isInteger(va
 
 export class VtaClient {
   private session?: VtiMediatorSession
+  /** The sessions `openAs` is starting, until each start ends; a disconnect meanwhile stops them (`disconnect`). */
+  private readonly startingSessions = new Set<VtiMediatorSession>()
   private mediator?: VtiMediatorEndpoints
   private identity?: VtiClientIdentity
   /**
@@ -1869,7 +1871,19 @@ export class VtaClient {
           }
         : {}),
     })
-    await session.start()
+    // Kept while it starts, so a disconnect meanwhile stops it too (`disconnect`): it is not the session yet.
+    this.startingSessions.add(session)
+    try {
+      await session.start()
+    } catch (error) {
+      this.startingSessions.delete(session)
+      throw error
+    }
+    if (!this.startingSessions.delete(session)) {
+      // Disconnected while it started: what started is stopped, and never kept as the session.
+      await session.stop().catch(() => undefined)
+      throw new Error(`${LOG_PREFIX} disconnected while the session to the agent was starting`)
+    }
     this.session = session
     // Live delivery flushes whatever the mediator has queued for this DID —
     // and this DID is persisted, so that backlog can include stale replies from
@@ -1906,6 +1920,10 @@ export class VtaClient {
   }
 
   async disconnect(): Promise<void> {
+    // A session still starting is stopped as well: its start then ends, and nothing of it is kept.
+    const starting = [...this.startingSessions]
+    this.startingSessions.clear()
+    await Promise.all(starting.map((s) => s.stop().catch(() => undefined)))
     await this.session?.stop()
     this.session = undefined
     this.pendings.clear()

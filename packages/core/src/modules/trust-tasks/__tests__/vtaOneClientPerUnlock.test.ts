@@ -5,7 +5,7 @@
  * with its socket and timers, and the mediator closed one of the two as a duplicate channel.
  */
 import { VtaClient } from '../module/VtaClient'
-import { VtaAgentController } from '../module/vtaAgent'
+import { SESSION_CONNECT_DEADLINE_MS, VtaAgentController } from '../module/vtaAgent'
 
 type FakeClient = {
   connect: jest.Mock
@@ -272,6 +272,66 @@ describe('the client of the agent before an unlock', () => {
       expect(fresh.connect).toHaveBeenCalledTimes(1)
       expect(vta.getState().link).toMatchObject({ kind: 'linked', connection: { kind: 'online' } })
       expect(dropLines()).toEqual([])
+    })
+  })
+
+  describe('timers set for the agent before', () => {
+    function linkedController() {
+      const vta = new VtaAgentController()
+      vta.configure({
+        now: () => Date.parse('2026-12-03T06:00:00.000Z'),
+        linkStore: () => ({
+          // Reached recently: a link unreached for long reads as gone, which ends its retries (agentGone.ts).
+          get: async () => ({ vtaDid: VTA, label: 'Farm', linkedAt: '2026-12-03T05:00:00.000Z' }),
+          set: async () => undefined,
+          clear: async () => undefined,
+        }),
+        identityStore: () => ({ setManager: async () => undefined, listPersonas: async () => [] }) as never,
+        agentAddress: jest.fn(async () => 'found' as const),
+      })
+      return vta
+    }
+    const turns = async () => {
+      for (let i = 0; i < 8; i++) await jest.advanceTimersByTimeAsync(0)
+    }
+    beforeEach(() => jest.useFakeTimers())
+    afterEach(() => jest.useRealTimers())
+
+    it(`its ${SESSION_CONNECT_DEADLINE_MS / 1000} s sign-in deadline lets go of its own sign-in only, never the next agent's`, async () => {
+      let openNew: () => void = () => undefined
+      // The sign-in on the agent before never ends, closed or not; the next agent's waits for the test.
+      mockNextConnect.push(() => new Promise<void>(() => undefined))
+      mockNextConnect.push(() => new Promise<void>((resolve) => (openNew = resolve)))
+      const before = {}
+      const after = {}
+      const vta = linkedController()
+      void vta.restore(before as never)
+      await turns()
+      const fresh = vta.client(after as never, VTA)
+      const connectingNew = vta.connect(after as never, VTA)
+      await jest.advanceTimersByTimeAsync(SESSION_CONNECT_DEADLINE_MS + 1)
+      expect(fresh.disconnect).not.toHaveBeenCalled()
+      openNew()
+      await connectingNew
+      expect(vta.getState().status).toBe('connected')
+    })
+
+    it('a reconnect it scheduled signs in with the client now in use, and builds none for it', async () => {
+      mockNextConnect.push(async () => {
+        throw new Error('socket failed to open')
+      })
+      const before = {}
+      const after = {}
+      const vta = linkedController()
+      void vta.restore(before as never)
+      await turns()
+      expect(mockMade).toHaveLength(1)
+      const fresh = vta.client(after as never, VTA)
+      await jest.advanceTimersByTimeAsync(60_000)
+      await turns()
+      expect(mockMade).toHaveLength(2)
+      expect(fresh.connect).toHaveBeenCalledTimes(1)
+      expect(vta.getState().link).toMatchObject({ kind: 'linked', connection: { kind: 'online' } })
     })
   })
 
