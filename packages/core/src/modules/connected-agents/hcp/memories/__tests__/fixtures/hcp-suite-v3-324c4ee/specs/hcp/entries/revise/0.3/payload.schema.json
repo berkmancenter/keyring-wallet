@@ -1,0 +1,1268 @@
+{
+  "$defs": {
+    "AssertedBy": {
+      "additionalProperties": true,
+      "description": "HCP `record.provenance.assertedBy`, as a request supplies it: the Context Asserter's identifier only. The provider assigns `assurance` (HCP 3.5, 5.2.3).",
+      "properties": {
+        "id": {
+          "description": "The Context Asserter (HCP 3.2.6).",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "Assertion": {
+      "additionalProperties": true,
+      "description": "What the submitting client states about the assertion (HCP 4.2). `confidence` is REQUIRED and non-null when `declarationType` is `model-inferred`, and null or absent otherwise (HCP 4.2, 4.4). This rule is stated here and not as a schema conditional: the registry's Rust generator does not support `if`/`then`/`else`, so a validator does not check it.",
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/Basis",
+          "description": "What the assertion was drawn from (HCP 4.2.5)."
+        },
+        "confidence": {
+          "description": "How confident an inferring model is (HCP 4.2, 4.4).",
+          "enum": [
+            "high",
+            "medium",
+            "low",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "declarationType": {
+          "description": "What kind of party made the assertion (HCP 4.4); never omitted. HCP's own values, carried verbatim.",
+          "enum": [
+            "person-declared",
+            "model-inferred",
+            "issuer-attested"
+          ],
+          "type": "string"
+        },
+        "permittedPurposes": {
+          "description": "The purposes the asserter permits the entry to be used for; absent means no limit (HCP 4.2.6). The bound of 256 is a framework bound, not an HCP requirement.",
+          "items": {
+            "$ref": "#/$defs/PurposeCode"
+          },
+          "maxItems": 256,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "validUntil": {
+          "description": "The instant after which the content no longer holds; absent or null means it does not expire (HCP 4.2). Not the instant after which a disclosed copy stops being usable, which is a disclosure's `useUntil` (HCP 7.6).",
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "declarationType"
+      ],
+      "type": "object"
+    },
+    "Assurance": {
+      "description": "How a Context Asserter's identity was established (HCP 3.6). HCP's own values, carried verbatim.",
+      "enum": [
+        "unverified",
+        "authenticated",
+        "cryptographically-verified"
+      ],
+      "type": "string"
+    },
+    "Basis": {
+      "additionalProperties": true,
+      "description": "What an assertion was drawn from (HCP 4.2.5). It identifies no party but the Context Subject.",
+      "properties": {
+        "drawnFrom": {
+          "description": "The sources the assertion was drawn from. The bound of 256 is a framework bound, not an HCP requirement.",
+          "items": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "maxItems": 256,
+          "type": "array"
+        },
+        "rationale": {
+          "description": "Why the asserter drew the conclusion.",
+          "maxLength": 4096,
+          "type": "string"
+        },
+        "setting": {
+          "description": "The setting in which the assertion was made.",
+          "maxLength": 4096,
+          "type": "string"
+        },
+        "task": {
+          "description": "The task during which the assertion was made.",
+          "maxLength": 4096,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Category": {
+      "description": "An HCP context category (HCP 4.5), the primary unit of access control: either a slug from HCP's category registry, such as `general_preferences` or `health_context`, or a custom category written as an absolute URI under a domain its definer controls. A custom category is not portable between providers without bilateral agreement (HCP 4.5). The pattern admits the slug or an absolute URI's outline only: it carries no `format: uri`, which would refuse every slug, so checking that a custom value is a well-formed absolute URI, as HCP's prose requires (HCP A.3), is the consumer's check.",
+      "maxLength": 2048,
+      "minLength": 1,
+      "pattern": "^([a-z][a-z0-9_]*|[a-zA-Z][a-zA-Z0-9+.-]*:\\S+)$",
+      "type": "string"
+    },
+    "Classification": {
+      "additionalProperties": true,
+      "description": "HCP's classification of the entry (HCP 4.2, 4.5). A grant reaches an entry when it covers any one of the entry's categories (HCP 4.5).",
+      "properties": {
+        "categories": {
+          "description": "One or more categories, without duplicates (HCP 4.2, 4.5). In a disclosure, only the categories the requesting grant covers (HCP 7.4).",
+          "items": {
+            "$ref": "#/$defs/Category"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "dimension": {
+          "description": "A free-form identifier of the dimension the entry addresses, scoped within its categories: a hint for conflict detection that grants and limits nothing (HCP 4.2).",
+          "maxLength": 2048,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "permittedPurposes": {
+          "description": "The Authorizing Principal's narrowing of the entry's purposes; absent means no limit (HCP 4.2.6).",
+          "items": {
+            "$ref": "#/$defs/PurposeCode"
+          },
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "categories"
+      ],
+      "type": "object"
+    },
+    "ClientDescription": {
+      "additionalProperties": true,
+      "description": "An HCP Client and its Client Operator, as recorded (HCP 3.5, 3.2.8).",
+      "properties": {
+        "id": {
+          "description": "The client's identifier.",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        "name": {
+          "description": "The client's name.",
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "operator": {
+          "additionalProperties": true,
+          "description": "The Client Operator.",
+          "properties": {
+            "id": {
+              "description": "The operator's identifier.",
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            "name": {
+              "description": "The operator's name.",
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "operator"
+      ],
+      "type": "object"
+    },
+    "CompletionResult": {
+      "additionalProperties": false,
+      "description": "HCP's completion-only result (HCP 5.6): exactly these two members, nothing else. A provider answers it in place of the ordinary result of a create, revision, withdrawal or non-dry-run import that committed but whose ordinary result can no longer be released under current authority, for example because the grant was revoked or expired after the commit. It asserts only that this operation committed, not that an entry remains active, unchanged or readable, and carries no identifier, version, timestamp, provenance or content. A dry-run import, a failed or uncertain operation, hard deletion and governance operations never receive it.",
+      "properties": {
+        "outcome": {
+          "const": "committed",
+          "description": "The requested operation committed, with its required audit durable (HCP 5.6, 8.4)."
+        },
+        "representation": {
+          "const": "not-included",
+          "description": "The ordinary result is withheld: it could not be released under current authority when the reply was sent (HCP 5.6)."
+        }
+      },
+      "required": [
+        "outcome",
+        "representation"
+      ],
+      "type": "object"
+    },
+    "Content": {
+      "additionalProperties": true,
+      "description": "Entry content. `profile` names its shape (HCP 4.2). Under the General Context Profile it carries `value` and optionally `language` (HCP 11.2); under the VC Evidence Profile it carries `evidence`, the index of the evidence item holding the credential, and no `value` (HCP 4.2.2, 14). So `value` is REQUIRED under General Context, and under VC Evidence `evidence` is REQUIRED and `value` is forbidden. This rule is stated here and not as a schema conditional: the registry's Rust generator does not support `if`/`then`/`else`, so a validator does not check it.",
+      "properties": {
+        "evidence": {
+          "description": "Under the VC Evidence Profile, the index in `evidence` of the item whose credential is the content (HCP 4.2.2).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "language": {
+          "description": "The BCP 47 language tag of a string `value`, under the General Context Profile (HCP 11.2). Optional; may be null.",
+          "maxLength": 64,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "profile": {
+          "$ref": "#/$defs/Uri",
+          "description": "The content profile, a URI: `https://hcp.example/spec/profiles/general-context/2.0` or `https://hcp.example/spec/profiles/vc-evidence/2.0` in HCP 2.0-draft-3, or a custom profile (HCP A.3)."
+        },
+        "value": {
+          "description": "The statement, under the General Context Profile: a string or a structured object (HCP 11.2).",
+          "type": [
+            "string",
+            "object"
+          ]
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "type": "object"
+    },
+    "DisclosedEvidenceItem": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/EvidenceItem"
+        }
+      ],
+      "description": "An evidence item as disclosed (HCP 7.4). An item carrying a derived credential adds `revealed`.",
+      "properties": {
+        "revealed": {
+          "description": "The JSON Pointers into the stored credential of the claims a derived credential reveals (HCP 7.4, 14.9).",
+          "items": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "type": "array"
+        }
+      }
+    },
+    "DisclosedProvenance": {
+      "additionalProperties": true,
+      "description": "Provenance on request (HCP 7.4.1): names, never identifiers. It MUST NOT carry an identifier of a client, a Client Operator, a grant, a conversation or a document, nor `confirmedBy`.",
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "id"
+            ]
+          },
+          {
+            "required": [
+              "confirmedBy"
+            ]
+          },
+          {
+            "required": [
+              "authorizedUnder"
+            ]
+          },
+          {
+            "required": [
+              "submittedByClient"
+            ]
+          }
+        ]
+      },
+      "properties": {
+        "assertedAt": {
+          "$ref": "#/$defs/Instant",
+          "description": "When the assertion was made."
+        },
+        "recordedAt": {
+          "$ref": "#/$defs/Instant",
+          "description": "When the provider recorded the version."
+        },
+        "source": {
+          "description": "The kind of origin the stored `source` records, not its value (HCP 7.4.1). HCP's own values, carried verbatim.",
+          "enum": [
+            "conversation",
+            "document",
+            "person-input",
+            "integration"
+          ],
+          "type": "string"
+        },
+        "submittedBy": {
+          "additionalProperties": true,
+          "description": "The names of the client that submitted the version disclosed and of its Client Operator.",
+          "properties": {
+            "name": {
+              "description": "The client's name.",
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            },
+            "operator": {
+              "description": "The Client Operator's name.",
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "operator"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "submittedBy",
+        "source",
+        "assertedAt",
+        "recordedAt"
+      ],
+      "type": "object"
+    },
+    "DisclosedRelationship": {
+      "additionalProperties": true,
+      "description": "A relationship as disclosed (HCP 7.4).",
+      "properties": {
+        "target": {
+          "description": "The `ref` of the related entry, disclosed in the same response.",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/RelationshipType",
+          "description": "The kind of relationship."
+        }
+      },
+      "required": [
+        "type",
+        "target"
+      ],
+      "type": "object"
+    },
+    "Disclosure": {
+      "additionalProperties": true,
+      "description": "A disclosed copy of an entry (HCP 7.4). It names the entry by a grant-scoped `ref`, never by its `id`, and withholds the entry's `id`, `subject`, `schema` and the whole of `record` (status, provenance, relationships, conversion, metadata): those members describe the person's activity with other systems, which no grant authorizes a client to learn (HCP 7.4). What the client needs to judge the entry it receives in `standing`.",
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "id"
+            ]
+          },
+          {
+            "required": [
+              "subject"
+            ]
+          },
+          {
+            "required": [
+              "record"
+            ]
+          },
+          {
+            "required": [
+              "schema"
+            ]
+          }
+        ]
+      },
+      "properties": {
+        "assertion": {
+          "$ref": "#/$defs/Assertion",
+          "description": "The assertion, as stored for the version disclosed, including `basis` and `permittedPurposes` (HCP 7.4)."
+        },
+        "classification": {
+          "$ref": "#/$defs/Classification",
+          "description": "Only the entry's categories the requesting grant covers, with its dimension and its `permittedPurposes` where present; its other categories are withheld (HCP 7.4)."
+        },
+        "content": {
+          "$ref": "#/$defs/Content",
+          "description": "The content, as stored for the version disclosed (HCP 7.4)."
+        },
+        "evidence": {
+          "description": "The evidence, as stored (so at most one item whose `role` is `content`, HCP 4.2.2), including each item's `verification`, except that a credential may be disclosed in derived form (HCP 7.4, 14.9). Absent or empty when none is disclosed. The one-`content`-item rule is stated here and not in the schema: the registry's Rust generator does not support `contains`, so a validator does not check it.",
+          "items": {
+            "$ref": "#/$defs/DisclosedEvidenceItem"
+          },
+          "type": "array"
+        },
+        "onwardSharing": {
+          "const": true,
+          "description": "Present, and true, only where the client may share from this entry under HCP 3.12: the detail of the grant that reaches the entry carries `onwardSharing` and every category of the entry has a default sensitivity of Low. Omitted otherwise (HCP 7.4)."
+        },
+        "provenance": {
+          "$ref": "#/$defs/DisclosedProvenance",
+          "description": "Present only where the requesting grant includes the `provenance` action for a category of the entry (HCP 7.4.1)."
+        },
+        "ref": {
+          "description": "A reference to the entry, opaque to the client, stable for one grant and one entry and different under every other grant, and never derivable into the entry's `id` (HCP 7.4). The client names the entry by it in get entry, revise and withdraw; under any other grant it fails with not authorized.",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        "relationships": {
+          "description": "Only the relationships whose target is disclosed in the same response, with the target named by its `ref` (HCP 7.4, 4.2.3).",
+          "items": {
+            "$ref": "#/$defs/DisclosedRelationship"
+          },
+          "type": "array"
+        },
+        "standing": {
+          "$ref": "#/$defs/Standing",
+          "description": "What the client needs to judge the entry's standing (HCP 7.4, 3.8)."
+        },
+        "useUntil": {
+          "$ref": "#/$defs/Instant",
+          "description": "The instant after which the client MUST NOT use the copy, or pass it on, without fetching it again (HCP 7.6). The provider sets it at disclosure: the earliest explicit time that applies (such as `assertion.validUntil`), else a heuristic of at least 1 hour; never more than 30 days after disclosure, 24 hours for an entry of High default sensitivity, or 1 hour where the client has no registered notification endpoint (HCP 7.6)."
+        },
+        "version": {
+          "description": "The entry version disclosed: the stored `record.version` (HCP 7.4, 4.2).",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ref",
+        "version",
+        "content",
+        "assertion",
+        "classification",
+        "standing",
+        "useUntil"
+      ],
+      "type": "object"
+    },
+    "Entry": {
+      "additionalProperties": true,
+      "description": "An HCP entry, in the one form a provider emits (HCP 4.2, 4.3). A Context Client never receives one: it receives a Disclosure instead (HCP 7.4). The whole entry, with its stable `id`, reaches only the Context Subject's own access (HCP 7.4).",
+      "properties": {
+        "@context": {
+          "description": "The entry's JSON-LD context, `https://hcp.example/contexts/v2` in HCP 2.0-draft-3 (HCP 4.2).",
+          "type": [
+            "array",
+            "string"
+          ]
+        },
+        "assertion": {
+          "$ref": "#/$defs/Assertion",
+          "description": "What the submitting client states about the assertion (HCP 4.2, 4.4)."
+        },
+        "classification": {
+          "$ref": "#/$defs/Classification",
+          "description": "HCP's classification of the entry: its categories, dimension and purpose limits (HCP 4.2, 4.5)."
+        },
+        "content": {
+          "$ref": "#/$defs/Content",
+          "description": "What is said about the Context Subject, shaped by its content profile (HCP 4.2)."
+        },
+        "evidence": {
+          "description": "Evidence items (HCP 4.2.2): at most one whose `role` is `content`. Absent or empty when the entry carries none. This rule is stated here and not in the schema: the registry's Rust generator does not support `contains`, so a validator does not check it.",
+          "items": {
+            "$ref": "#/$defs/EvidenceItem"
+          },
+          "type": "array"
+        },
+        "id": {
+          "$ref": "#/$defs/Urn",
+          "description": "The entry's stable identifier, the same across all its versions (HCP 4.2). Never disclosed to a Context Client, which names the entry by a `ref` (HCP 7.4)."
+        },
+        "record": {
+          "$ref": "#/$defs/Record",
+          "description": "The provider's record of the entry: status, version, provenance, relationships, conversion and metadata (HCP 4.2)."
+        },
+        "schema": {
+          "const": "https://hcp.example/spec/entry/2.0",
+          "description": "The version of the entry structure, compared as an exact string (HCP 4.2, 1.7). HCP 2.0-draft-3 defines this one value.",
+          "type": "string"
+        },
+        "subject": {
+          "$ref": "#/$defs/EntrySubject",
+          "description": "The Context Subject the entry is about."
+        },
+        "type": {
+          "description": "The entry's types. It MUST include `ContextEntry` (HCP 4.2). That rule is stated here and not in the schema: the registry's Rust generator does not support `contains`, so a validator does not check it.",
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema",
+        "id",
+        "type",
+        "subject",
+        "content",
+        "assertion",
+        "classification",
+        "record"
+      ],
+      "type": "object"
+    },
+    "EntrySubject": {
+      "additionalProperties": true,
+      "description": "The subject of an entry (HCP 4.2).",
+      "properties": {
+        "id": {
+          "description": "A URI identifying the Context Subject of the HCP instance that holds the entry, possibly a pseudonym the provider issues (HCP 4.2).",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        "relationship": {
+          "description": "Reserved by HCP (HCP 4.2, 11.3); null where present.",
+          "type": "null"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "EvidenceItem": {
+      "additionalProperties": true,
+      "description": "One evidence item (HCP 4.2.2). An item of a type the provider does not recognize is preserved and never raises assurance (HCP A.3). An item whose type is `verifiable-credential` MUST carry `credential`, an object with `@context`, `type`, `issuer` and `credentialSubject`, held whole as its issuer secured it (HCP 4.2.2). This rule is stated here and not as a schema conditional: the registry's Rust generator does not support `if`/`then`/`else`, so a validator does not check it.",
+      "properties": {
+        "credential": {
+          "description": "The credential: for `verifiable-credential`, a W3C Verifiable Credential with `@context`, `type`, `issuer` and `credentialSubject`, whose own data model governs its contents (HCP 4.2.2, 14.2)."
+        },
+        "role": {
+          "description": "`content`: the item's credential is the entry's content (VC Evidence Profile). `supports`: the item backs content stated elsewhere in the entry (HCP 4.2.2).",
+          "enum": [
+            "content",
+            "supports"
+          ],
+          "type": "string"
+        },
+        "type": {
+          "description": "The evidence type: `verifiable-credential`, or a URI (HCP 4.2.2, A.3).",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        "verification": {
+          "additionalProperties": true,
+          "description": "The provider's record of its most recent verification of the credential (HCP 4.2.2). Set only by the provider.",
+          "properties": {
+            "at": {
+              "$ref": "#/$defs/Instant",
+              "description": "When the provider verified."
+            },
+            "by": {
+              "description": "Who verified: the provider, or the Context Subject's trust domain under end-to-end encrypted storage (HCP 4.8). HCP's own values, carried verbatim.",
+              "enum": [
+                "provider",
+                "trust-domain"
+              ],
+              "type": "string"
+            },
+            "result": {
+              "description": "The outcome.",
+              "enum": [
+                "verified",
+                "failed"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "result",
+            "at"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "role",
+        "type"
+      ],
+      "type": "object"
+    },
+    "Instant": {
+      "description": "An RFC 3339 instant.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "Proposal": {
+      "additionalProperties": true,
+      "description": "A proposal for resolving a conflict the client asserts, carried on a `contradicts` relationship (HCP 4.7.4). It changes nothing until the Context Subject acts. `proposedBy` and `proposedAt` are set by the provider, never taken from a request (HCP 4.7.4).",
+      "properties": {
+        "act": {
+          "description": "The act proposed (HCP 4.7.3).",
+          "enum": [
+            "reject",
+            "accept",
+            "supersede"
+          ],
+          "type": "string"
+        },
+        "entry": {
+          "description": "The entry the act applies to: its `ref` for a Context Client, its `id` for a Management Client (HCP 5.2.3).",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        "rationale": {
+          "description": "Why, in words the Context Subject can read (HCP 4.7.4).",
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "weighed": {
+          "description": "What the proposal considered: an open set, of which HCP defines `basis`, `declarationType`, `standing`, `permittedPurposes`, `recency` and `confidence` (HCP 4.7.4).",
+          "items": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "act",
+        "entry",
+        "rationale",
+        "weighed"
+      ],
+      "type": "object"
+    },
+    "Provenance": {
+      "additionalProperties": true,
+      "description": "The provenance of one version of an entry (HCP 4.2, 3.5).",
+      "properties": {
+        "assertedAt": {
+          "$ref": "#/$defs/Instant",
+          "description": "When the assertion was made, as the submitting client states it."
+        },
+        "assertedBy": {
+          "additionalProperties": true,
+          "description": "The Context Asserter (HCP 3.5, 3.6).",
+          "properties": {
+            "assurance": {
+              "$ref": "#/$defs/Assurance",
+              "description": "How the asserter's identity was established."
+            },
+            "id": {
+              "description": "The Context Asserter's identifier.",
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            "via": {
+              "additionalProperties": true,
+              "description": "Present only where a client attested for an issuer under the issuer's authorization (HCP 3.7).",
+              "properties": {
+                "id": {
+                  "description": "The identifier of the attestation authorization or the recorded arrangement.",
+                  "maxLength": 2048,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "kind": {
+                  "description": "What the client attested under. HCP's own values, carried verbatim.",
+                  "enum": [
+                    "authorization-credential",
+                    "arrangement"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "id"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "id",
+            "assurance"
+          ],
+          "type": "object"
+        },
+        "authorizedUnder": {
+          "description": "The grant under which this version was written.",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        "confirmations": {
+          "description": "Confirmation records for this version (HCP 3.8). Absent or empty when there are none.",
+          "items": {
+            "additionalProperties": true,
+            "properties": {
+              "confirmedAt": {
+                "$ref": "#/$defs/Instant",
+                "description": "When."
+              },
+              "confirmedBy": {
+                "additionalProperties": true,
+                "description": "Who confirmed or rejected it.",
+                "properties": {
+                  "id": {
+                    "description": "Their identifier.",
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "disposition": {
+                "description": "Whether the Context Subject confirmed or rejected the version.",
+                "enum": [
+                  "confirmed",
+                  "rejected"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "disposition",
+              "confirmedBy",
+              "confirmedAt"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "recordedAt": {
+          "$ref": "#/$defs/Instant",
+          "description": "When the provider recorded this version."
+        },
+        "recordedByProvider": {
+          "description": "The HCP Provider that recorded this version.",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        "source": {
+          "description": "The origin of the entry, as the submitting client states it: a conversation or document identifier, `person-input` or `integration` (HCP 4.2).",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        "submittedByClient": {
+          "$ref": "#/$defs/ClientDescription",
+          "description": "The HCP Client that submitted this version, and its Client Operator (HCP 3.5)."
+        }
+      },
+      "required": [
+        "assertedBy",
+        "assertedAt",
+        "source",
+        "submittedByClient",
+        "authorizedUnder",
+        "recordedByProvider",
+        "recordedAt"
+      ],
+      "type": "object"
+    },
+    "PurposeCode": {
+      "description": "An HCP purpose code: an absolute URI naming the purpose for which context is requested or may be used (HCP 6.1.5.2).",
+      "format": "uri",
+      "maxLength": 2048,
+      "minLength": 1,
+      "pattern": "^[a-zA-Z][a-zA-Z0-9+.-]*:\\S+$",
+      "type": "string"
+    },
+    "Record": {
+      "additionalProperties": true,
+      "description": "The provider's record of the entry (HCP 4.2). Withheld from a Context Client in full (HCP 7.4).",
+      "properties": {
+        "conversion": {
+          "additionalProperties": true,
+          "description": "Present only on an entry converted from HCP v1 (HCP 4.3).",
+          "properties": {
+            "convertedAt": {
+              "$ref": "#/$defs/Instant",
+              "description": "When it was converted."
+            },
+            "convertedBy": {
+              "description": "Who converted it.",
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "from": {
+              "description": "What the entry was converted from.",
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "unmapped": {
+              "additionalProperties": true,
+              "description": "v1 members the conversion did not map.",
+              "type": "object"
+            }
+          },
+          "required": [
+            "from",
+            "convertedAt",
+            "convertedBy"
+          ],
+          "type": "object"
+        },
+        "metadata": {
+          "additionalProperties": true,
+          "description": "Free-form data the implementation attaches for its own purposes; carries no HCP meaning (HCP 4.2).",
+          "type": "object"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance",
+          "description": "Who asserted, submitted, authorized, recorded and confirmed this version (HCP 3.5\u20133.8)."
+        },
+        "relationships": {
+          "description": "Relationships to other entries (HCP 4.2.3). Absent or empty when there are none.",
+          "items": {
+            "$ref": "#/$defs/Relationship"
+          },
+          "type": "array"
+        },
+        "status": {
+          "description": "The entry's lifecycle state (HCP 4.2.4). HCP's own values, carried verbatim.",
+          "enum": [
+            "active",
+            "deprecated",
+            "conflicted",
+            "expired",
+            "revoked",
+            "suspended",
+            "deleted"
+          ],
+          "type": "string"
+        },
+        "version": {
+          "description": "The revision number: starts at 1 and increments by exactly 1 on each revision (HCP 4.2).",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "status",
+        "version",
+        "provenance"
+      ],
+      "type": "object"
+    },
+    "RecordedProposal": {
+      "additionalProperties": true,
+      "description": "A proposal for resolving a conflict, as the provider records it on a `contradicts` relationship (HCP 4.7.4). It changes nothing until the Context Subject acts. It is the `Proposal` a client writes (entry-write.schema.json), with `proposedBy` and `proposedAt`, which the provider sets and never takes from a request (HCP 4.7.4). A proposal is never disclosed to a Context Client (HCP 7.4). Open, as HCP's own shape is.",
+      "properties": {
+        "act": {
+          "description": "The act proposed (HCP 4.7.3, 4.7.4). HCP's own values, carried verbatim.",
+          "enum": [
+            "reject",
+            "accept",
+            "supersede"
+          ],
+          "type": "string"
+        },
+        "entry": {
+          "description": "The entry the act applies to (HCP 4.7.4). The maxLength is a framework bound, not an HCP requirement.",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        "proposedAt": {
+          "$ref": "#/$defs/Instant",
+          "description": "When the provider recorded the proposal (HCP 4.7.4). Set by the provider, never taken from a request."
+        },
+        "proposedBy": {
+          "additionalProperties": true,
+          "description": "Who made the proposal: the provider under the Memory Manager Profile, or the client that asserted the conflict (HCP 4.7.4, 15). Set by the provider, never taken from a request.",
+          "properties": {
+            "id": {
+              "description": "Their identifier. The maxLength is a framework bound, not an HCP requirement.",
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            "role": {
+              "description": "Their role (HCP 3.9). HCP's own values, carried verbatim.",
+              "enum": [
+                "management-client",
+                "context-client",
+                "authorization-service",
+                "hcp-provider"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "role",
+            "id"
+          ],
+          "type": "object"
+        },
+        "rationale": {
+          "description": "Why, in words the Context Subject can read (HCP 4.7.4). The maxLength is a framework bound, not an HCP requirement.",
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "weighed": {
+          "description": "What the proposal considered: an open set, of which HCP defines `basis`, `declarationType`, `standing`, `permittedPurposes`, `recency` and `confidence` (HCP 4.7.4). The maxItems and maxLength are framework bounds, not HCP requirements.",
+          "items": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "act",
+        "entry",
+        "rationale",
+        "weighed",
+        "proposedBy",
+        "proposedAt"
+      ],
+      "type": "object"
+    },
+    "Relationship": {
+      "additionalProperties": true,
+      "description": "A relationship from this entry to another (HCP 4.2.3). Only a `contradicts` relationship may carry a `proposal` (HCP 4.7.4), which is a `RecordedProposal`, as HCP defines it. This rule is stated here and not as a schema conditional: the registry's Rust generator does not support `if`/`then`/`else`, so a validator does not check it.",
+      "properties": {
+        "assertedBy": {
+          "additionalProperties": true,
+          "description": "Who asserted the relationship.",
+          "properties": {
+            "id": {
+              "description": "Their identifier.",
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            "role": {
+              "description": "Their role (HCP 3.9). HCP's own values, carried verbatim.",
+              "enum": [
+                "management-client",
+                "context-client",
+                "authorization-service",
+                "hcp-provider"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "role",
+            "id"
+          ],
+          "type": "object"
+        },
+        "proposal": {
+          "$ref": "#/$defs/RecordedProposal",
+          "description": "A proposal for resolving a conflict, which changes nothing until the Context Subject acts (HCP 4.7.4)."
+        },
+        "recordedAt": {
+          "$ref": "#/$defs/Instant",
+          "description": "When the provider recorded the relationship."
+        },
+        "target": {
+          "description": "The related entry's `id`.",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/RelationshipType",
+          "description": "The kind of relationship."
+        }
+      },
+      "required": [
+        "type",
+        "target",
+        "assertedBy",
+        "recordedAt"
+      ],
+      "type": "object"
+    },
+    "RelationshipType": {
+      "description": "How one entry relates to another (HCP 4.2.3). HCP's own values, carried verbatim.",
+      "enum": [
+        "derivedFrom",
+        "supersedes",
+        "contradicts",
+        "duplicates"
+      ],
+      "type": "string"
+    },
+    "Response": {
+      "$anchor": "response",
+      "additionalProperties": false,
+      "description": "Either `completion`, HCP's completion-only result (HCP 5.6), alone, or the HCP Revise result (HCP 5.2.4): the revised entry, with `record.version` (a disclosure's `version`) incremented by 1. Failures use trust-task-error, not this shape.",
+      "maxProperties": 1,
+      "minProperties": 1,
+      "properties": {
+        "completion": {
+          "$ref": "#/$defs/CompletionResult",
+          "description": "HCP's completion-only result (HCP 5.6), carried alone in place of the ordinary result when the operation committed but its ordinary result can no longer be released under current authority. When present it is the only member of this payload."
+        },
+        "entry": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Disclosure"
+            },
+            {
+              "$ref": "#/$defs/Entry"
+            }
+          ],
+          "description": "The revised entry: a Disclosure where the requester is a Context Client (HCP 7.4), otherwise the whole Entry. Its `id`, and its `ref` under the grant, are unchanged (HCP 5.2.4). HCP returns it as the result itself; this task wraps it in `entry`."
+        }
+      },
+      "title": "HCP \u2014 Revise Entry \u2014 response payload",
+      "type": "object"
+    },
+    "RevisionAssertion": {
+      "additionalProperties": true,
+      "description": "The assertion members a revision may supply (HCP 5.2.4). `declarationType` omitted means unchanged. `confidence` is REQUIRED and non-null when the revised declaration type is `model-inferred`, and null or absent otherwise (HCP 4.2, 5.2.3); not checked by the schema, since the registry's Rust generator does not support `if`/`then`/`else`.",
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/Basis",
+          "description": "As for create: what the assertion was drawn from (HCP 4.2.5)."
+        },
+        "confidence": {
+          "description": "As for create (HCP 5.2.3).",
+          "enum": [
+            "high",
+            "medium",
+            "low",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "declarationType": {
+          "description": "The declaration type of the revised assertion (HCP 4.4). HCP's own values, carried verbatim.",
+          "enum": [
+            "person-declared",
+            "model-inferred",
+            "issuer-attested"
+          ],
+          "type": "string"
+        },
+        "permittedPurposes": {
+          "description": "As for create: the purposes the asserter permits the entry to be used for (HCP 4.2.6). The bound of 256 is a framework bound.",
+          "items": {
+            "$ref": "#/$defs/PurposeCode"
+          },
+          "maxItems": 256,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "validUntil": {
+          "description": "As for create: when the content stops holding (HCP 4.2).",
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Standing": {
+      "additionalProperties": true,
+      "description": "The standing of the disclosed version (HCP 7.4).",
+      "properties": {
+        "assurance": {
+          "$ref": "#/$defs/Assurance",
+          "description": "The stored `record.provenance.assertedBy.assurance`."
+        },
+        "confirmed": {
+          "description": "True where the most recent confirmation record on the version disclosed is `confirmed` (HCP 7.4, 3.8).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "assurance",
+        "confirmed"
+      ],
+      "type": "object"
+    },
+    "Uri": {
+      "description": "An absolute URI with no whitespace, as HCP writes every custom value at an extension point (HCP A.3).",
+      "format": "uri",
+      "maxLength": 2048,
+      "minLength": 1,
+      "pattern": "^[a-zA-Z][a-zA-Z0-9+.-]*:\\S+$",
+      "type": "string"
+    },
+    "Urn": {
+      "description": "An HCP identifier: a UUID in `urn:uuid:` form, of any UUID version (HCP 4.2), as HCP uses for entry, grant, directive and retrieval identifiers.",
+      "pattern": "^urn:uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "type": "string"
+    },
+    "WriteProvenance": {
+      "additionalProperties": true,
+      "description": "HCP `record.provenance`, as a revision supplies it (HCP 5.2.4): the members are as for create, for the revised assertion, and the provider assigns every other provenance member (HCP 3.5). The create rules for `source` and `assertedBy.id` apply to the revised assertion (HCP 5.2.3, 5.2.4); they depend on the content and are not checked by the schema.",
+      "properties": {
+        "assertedAt": {
+          "$ref": "#/$defs/Instant",
+          "description": "When the assertion was made. Omitted means the provider records `recordedAt` (HCP 5.2.3)."
+        },
+        "assertedBy": {
+          "$ref": "#/$defs/AssertedBy",
+          "description": "The Context Asserter."
+        },
+        "source": {
+          "description": "The origin of the entry: a conversation or document identifier, `person-input` or `integration` (HCP 4.2, 5.2.3).",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "WriteRecord": {
+      "additionalProperties": true,
+      "description": "HCP `record`, as a revision supplies it: provenance and relationships only (HCP 5.2.4). The provider assigns `status`, `version` and the rest.",
+      "properties": {
+        "provenance": {
+          "$ref": "#/$defs/WriteProvenance",
+          "description": "The provenance the client supplies (HCP 5.2.3)."
+        },
+        "relationships": {
+          "description": "Relationships to assert (HCP 4.2.3). The bound of 256 is a framework bound.",
+          "items": {
+            "$ref": "#/$defs/WriteRelationship"
+          },
+          "maxItems": 256,
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "WriteRelationship": {
+      "additionalProperties": true,
+      "description": "A relationship to assert (HCP 4.2.3, 5.2.3). Only a `contradicts` relationship may carry a `proposal` (HCP 4.7.4); not checked by the schema. The provider assigns `assertedBy` and `recordedAt` (HCP 5.2.3).",
+      "properties": {
+        "proposal": {
+          "$ref": "#/$defs/Proposal",
+          "description": "A proposal for resolving the conflict, on a `contradicts` relationship only (HCP 4.7.4)."
+        },
+        "target": {
+          "description": "The related entry: its `ref` for a Context Client, its `id` for a Management Client (HCP 5.2.3).",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/RelationshipType",
+          "description": "The kind of relationship."
+        }
+      },
+      "required": [
+        "type",
+        "target"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://trusttasks.org/spec/hcp/entries/revise/0.3",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The request payload of the HCP 2.0-draft-3 Revise operation (HCP 5.2.4): an HCP Client writes a new version of an entry, replacing its content, assertion and evidence whole, provided the version it names is still current. The outer document members (id, type, issuer, recipient, issuedAt, expiresAt, proof) are owned by the framework \u2014 SPEC \u00a76.3. Every maxLength, maxItems and maxProperties in this schema is a Trust Tasks framework bound (SPEC \u00a77.3 item 19), not an HCP requirement; so is every minLength or minItems of 1 on a member HCP's own schema allows to be empty.",
+  "properties": {
+    "accessToken": {
+      "description": "The HCP access token for the grant under which the client acts (HCP 12, 13), carried unchanged. HCP's HTTP Binding sends it as a Bearer token (HCP 9.3); this member carries it in the document. The provider validates it exactly as over HTTP and treats it as opaque. The maxLength is a framework bound, not an HCP requirement. OPTIONAL: where it is absent, the request is the Management Client's: the provider authenticates the request's `issuer` VID, by the REQUIRED request proof, as a Management Client the Authorizing Principal enrolled (HCP 3.2.3), requires the entry to be named by `entryId`, and refuses any other issuer with permissionDenied; where it is present, the token rules apply unchanged. Pending HCP confirmation (question 56).",
+      "maxLength": 8192,
+      "minLength": 1,
+      "type": "string"
+    },
+    "assertion": {
+      "$ref": "#/$defs/RevisionAssertion",
+      "description": "HCP `assertion.*`: the revised assertion; `declarationType` omitted means unchanged, and the other members are as for create (HCP 5.2.4)."
+    },
+    "content": {
+      "$ref": "#/$defs/Content",
+      "description": "HCP `content`: the revised content, whole. Where the content is a credential, the new credential is supplied whole in `evidence` (HCP 5.2.4)."
+    },
+    "entryId": {
+      "$ref": "#/$defs/Urn",
+      "description": "HCP `entryId`: the entry to revise, by its `id`, as a Management Client names it (HCP 5.2.4)."
+    },
+    "evidence": {
+      "description": "HCP `evidence`: the revision's evidence items, whole; absent means none (HCP 5.2.4). At most one item has `role` `content` (HCP 4.2.2); not checked by the schema, since the registry's Rust generator does not support `contains`. The bound of 64 is a framework bound.",
+      "items": {
+        "$ref": "#/$defs/EvidenceItem"
+      },
+      "maxItems": 64,
+      "type": "array"
+    },
+    "expectedVersion": {
+      "description": "HCP `expectedVersion`: the `record.version` of the current version, which this revision replaces. Where it is not the current version, the revision fails with `hcp:versionConflict` and changes nothing (HCP 5.2.4).",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "purpose": {
+      "$ref": "#/$defs/PurposeCode",
+      "description": "HCP `purpose` (HCP 5.2.4, 6.1.5.2): the purpose of this revision, approved by the covering grant. Request metadata, not an entry member. A missing or malformed purpose is refused with malformedRequest; a purpose the grant does not approve, with permissionDenied (HCP 5.5). A Management Client's request names one too; it is recorded on `context.revised` and, as no grant covers it, not checked against one, pending HCP confirmation (question 70)."
+    },
+    "reason": {
+      "description": "HCP `reason`: why the entry is revised, recorded in the audit log (HCP 5.2.4). The maxLength is a framework bound, not an HCP requirement.",
+      "maxLength": 1024,
+      "minLength": 1,
+      "type": "string"
+    },
+    "record": {
+      "$ref": "#/$defs/WriteRecord",
+      "description": "HCP `record.provenance.*` for the revised assertion, and `record.relationships`, as for create (HCP 5.2.4)."
+    },
+    "ref": {
+      "description": "HCP `ref`: the entry to revise, by the grant-scoped reference a Context Client was given (HCP 5.2.4, 7.4). Exactly one of `ref` and `entryId` is present; not checked by the schema, and a request with both or neither fails with `malformedRequest`. The maxLength is a framework bound, not an HCP requirement.",
+      "maxLength": 2048,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "expectedVersion",
+    "content",
+    "reason",
+    "purpose"
+  ],
+  "title": "HCP \u2014 Revise Entry \u2014 payload",
+  "type": "object"
+}

@@ -1,0 +1,954 @@
+{
+  "$defs": {
+    "Category": {
+      "description": "An HCP context category (HCP 4.5), the primary unit of access control: either a slug from HCP's category registry, such as `general_preferences` or `health_context`, or a custom category written as an absolute URI under a domain its definer controls. A custom category is not portable between providers without bilateral agreement (HCP 4.5). The pattern admits the slug or an absolute URI's outline only: it carries no `format: uri`, which would refuse every slug, so checking that a custom value is a well-formed absolute URI, as HCP's prose requires (HCP A.3), is the consumer's check.",
+      "maxLength": 2048,
+      "minLength": 1,
+      "pattern": "^([a-z][a-z0-9_]*|[a-zA-Z][a-zA-Z0-9+.-]*:\\S+)$",
+      "type": "string"
+    },
+    "CompletionResult": {
+      "additionalProperties": false,
+      "description": "HCP's completion-only result (HCP 5.6): exactly these two members, nothing else. A provider answers it in place of the ordinary result of a create, revision, withdrawal or non-dry-run import that committed but whose ordinary result can no longer be released under current authority, for example because the grant was revoked or expired after the commit. It asserts only that this operation committed, not that an entry remains active, unchanged or readable, and carries no identifier, version, timestamp, provenance or content. A dry-run import, a failed or uncertain operation, hard deletion and governance operations never receive it.",
+      "properties": {
+        "outcome": {
+          "const": "committed",
+          "description": "The requested operation committed, with its required audit durable (HCP 5.6, 8.4)."
+        },
+        "representation": {
+          "const": "not-included",
+          "description": "The ordinary result is withheld: it could not be released under current authority when the reply was sent (HCP 5.6)."
+        }
+      },
+      "required": [
+        "outcome",
+        "representation"
+      ],
+      "type": "object"
+    },
+    "Ext": {
+      "additionalProperties": true,
+      "description": "Vendor-namespaced extension object per SPEC.md \u00a74.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
+      },
+      "title": "Ext",
+      "type": "object"
+    },
+    "HcpCarriageImportExtension": {
+      "$anchor": "hcpCarriageImportExtension",
+      "additionalProperties": false,
+      "description": "The value of `ext[\"vnd.trusttasks.hcp-carriage\"]` on the hcp/import response: the hcp/* Trust Task family's own extension, not an HCP member, so that the result itself stays HCP's. Present only for a delegate's import, and only where the export holds a standing rule the delegate could not set with hcp/rules/set (one naming no `categories`, or a category outside the delegation's scope), pending HCP confirmation (question 40). A Management Client that does not recognize the namespace ignores it (SPEC.md \u00a74.5.1); it is informational and never marked critical.",
+      "properties": {
+        "rulesNotApplied": {
+          "description": "The `ruleId` of each standing rule in the export the delegate could not set, which the provider did not apply, or in a dry run would not apply (HCP 6.3, 17.4), pending HCP confirmation (question 40). The maxItems matches the import request's `rules` bound, the request's own 16 MiB document bound, and is a framework bound, not an HCP requirement.",
+          "items": {
+            "$ref": "#/$defs/Urn"
+          },
+          "maxItems": 16777216,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "rulesNotApplied"
+      ],
+      "title": "HCP \u2014 Import \u2014 vnd.trusttasks.hcp-carriage response extension",
+      "type": "object"
+    },
+    "ImportedAuditDisclosed": {
+      "additionalProperties": true,
+      "description": "One entry an imported `context.read` event disclosed (HCP 8.2): HCP's own shape, without the framework bounds of the shared `AuditDisclosed`. Within the import payload, no framework size bound or non-empty requirement beyond HCP's own schema applies (question 42). Open, as HCP's own shape is.",
+      "properties": {
+        "entryId": {
+          "$ref": "#/$defs/Urn",
+          "description": "The entry disclosed (HCP 8.2)."
+        },
+        "provenance": {
+          "description": "Whether provenance was disclosed (HCP 8.2).",
+          "type": "boolean"
+        },
+        "revealed": {
+          "description": "Selectively disclosed evidence (HCP 8.2). The maxItems is the request's own 16 MiB document bound, which no array in the document can reach, so it refuses nothing that bound does not.",
+          "items": {
+            "additionalProperties": true,
+            "description": "What was revealed of one evidence item (HCP 8.2).",
+            "properties": {
+              "claims": {
+                "description": "The claims revealed (HCP 8.2). The maxItems is the request's own 16 MiB document bound, which no array in the document can reach, so it refuses nothing that bound does not.",
+                "items": {
+                  "description": "A claim revealed.",
+                  "type": "string"
+                },
+                "maxItems": 16777216,
+                "type": "array"
+              },
+              "evidence": {
+                "description": "The index of the evidence item (HCP 8.2).",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "evidence",
+              "claims"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16777216,
+          "type": "array"
+        },
+        "useUntil": {
+          "$ref": "#/$defs/Instant",
+          "description": "Until when the disclosed copy may be used (HCP 8.2, 7.6)."
+        },
+        "version": {
+          "description": "Its version (HCP 8.2).",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "entryId",
+        "version",
+        "useUntil"
+      ],
+      "type": "object"
+    },
+    "ImportedAuditEvent": {
+      "additionalProperties": true,
+      "description": "One audit event of an export as hcp/import takes it (HCP 8.2, 5.4.1, 5.4.3): HCP's own audit-event shape, so that an export valid under HCP's schemas is accepted. It differs from the shared `AuditEvent` in hcp/_shared/0.1, which hcp/export and hcp/audit/read return, in two respects. First, `entryId`, `relatedEntryId`, `purpose`, `purposeDescription` and `grantId` are OPTIONAL here, as in HCP's own shape, where the shared `AuditEvent` requires each, a value or null (question 42). Where one is absent, it is unknown what the exporting provider recorded for it, and the provider MUST NOT read the absence as null. Second, it leaves out the framework size bounds and non-empty requirements the shared shape sets beyond HCP's. Within the import payload, no framework size bound or non-empty requirement beyond HCP's own schema applies (question 42). Open, as HCP's own shape is.",
+      "properties": {
+        "categories": {
+          "description": "The categories concerned (HCP 8.2). The maxItems is the request's own 16 MiB document bound, which no array in the document can reach, so it refuses nothing that bound does not.",
+          "items": {
+            "$ref": "#/$defs/ImportedCategory"
+          },
+          "maxItems": 16777216,
+          "type": "array"
+        },
+        "data": {
+          "additionalProperties": true,
+          "description": "The members HCP 8.2 fixes for the event type. Implementations may add members, which are preserved and not interpreted (HCP 8.2, A.3).",
+          "type": "object"
+        },
+        "disclosed": {
+          "description": "Present on `context.read`: every entry the retrieval disclosed (HCP 8.2). Its maxItems of 20 is HCP's own limit on a retrieval (HCP 7.2), not a framework bound.",
+          "items": {
+            "$ref": "#/$defs/ImportedAuditDisclosed"
+          },
+          "maxItems": 20,
+          "type": "array"
+        },
+        "entryId": {
+          "description": "The entry concerned, by its `id`, or null where the event concerns none (HCP 8.2). OPTIONAL, as in HCP's own shape; absent means unknown.",
+          "pattern": "^urn:uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "eventId": {
+          "$ref": "#/$defs/Urn",
+          "description": "The event's identifier (HCP 8.2)."
+        },
+        "eventType": {
+          "description": "The event type, one of those HCP 8.1 lists. Left open, as HCP's own shape leaves it: a string.",
+          "type": "string"
+        },
+        "grantId": {
+          "description": "The grant concerned, or null where the event concerns none (HCP 8.2). OPTIONAL, as in HCP's own shape; absent means unknown.",
+          "pattern": "^urn:uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "participants": {
+          "$ref": "#/$defs/ImportedAuditParticipants",
+          "description": "Who took part (HCP 8.2, 3.9)."
+        },
+        "purpose": {
+          "description": "The purpose code stated, or null where none was (HCP 8.2, 6.1.5.2). OPTIONAL, as in HCP's own shape; absent means unknown.",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9+.-]*:\\S+$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "purposeDescription": {
+          "description": "The stated task, or null where none was stated (HCP 8.2). OPTIONAL, as in HCP's own shape; absent means unknown. The maxLength is the request's own 16 MiB document bound, so it refuses nothing that bound does not.",
+          "maxLength": 16777216,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "relatedEntryId": {
+          "description": "For conflict events, the authoritative entry (or the other entry where neither or both are authoritative); null for every other event type (HCP 8.2). OPTIONAL, as in HCP's own shape; absent means unknown.",
+          "pattern": "^urn:uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timestamp": {
+          "$ref": "#/$defs/Instant",
+          "description": "When the event occurred. HCP's member name (HCP 8.2), carried verbatim."
+        }
+      },
+      "required": [
+        "eventId",
+        "eventType",
+        "timestamp",
+        "participants"
+      ],
+      "type": "object"
+    },
+    "ImportedAuditParticipants": {
+      "additionalProperties": true,
+      "description": "Who took part in an imported audit event (HCP 8.2, 3.9): HCP's own shape, without the framework bounds and non-empty identifiers of the shared `AuditParticipants`. Within the import payload, no framework size bound or non-empty requirement beyond HCP's own schema applies (question 42). Open, as HCP's own shape is.",
+      "properties": {
+        "authorizingPrincipal": {
+          "additionalProperties": true,
+          "description": "The Authorizing Principal (HCP 8.2).",
+          "properties": {
+            "id": {
+              "description": "An identifier. A string, as in HCP's own shape.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "type": "object"
+        },
+        "clientOperator": {
+          "additionalProperties": true,
+          "description": "The Client Operator (HCP 8.2).",
+          "properties": {
+            "id": {
+              "description": "An identifier. A string, as in HCP's own shape.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "type": "object"
+        },
+        "initiator": {
+          "additionalProperties": true,
+          "description": "Who initiated the event (HCP 8.2).",
+          "properties": {
+            "id": {
+              "description": "The initiator's identifier. A string, as in HCP's own shape.",
+              "type": "string"
+            },
+            "role": {
+              "description": "HCP's own roles (HCP 3.9).",
+              "enum": [
+                "management-client",
+                "context-client",
+                "authorization-service",
+                "hcp-provider"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "role",
+            "id"
+          ],
+          "type": "object"
+        },
+        "model": {
+          "additionalProperties": true,
+          "description": "The model, where one was involved (HCP 8.2).",
+          "properties": {
+            "id": {
+              "description": "An identifier. A string, as in HCP's own shape.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "type": "object"
+        },
+        "provider": {
+          "additionalProperties": true,
+          "description": "The HCP Provider (HCP 8.2).",
+          "properties": {
+            "id": {
+              "description": "An identifier. A string, as in HCP's own shape.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "type": "object"
+        },
+        "requestingParty": {
+          "additionalProperties": true,
+          "description": "The Requesting Party (HCP 8.2).",
+          "properties": {
+            "id": {
+              "description": "An identifier. A string, as in HCP's own shape.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "type": "object"
+        },
+        "retrievalId": {
+          "$ref": "#/$defs/Urn",
+          "description": "The retrieval the event belongs to (HCP 8.2)."
+        }
+      },
+      "required": [
+        "initiator",
+        "provider"
+      ],
+      "type": "object"
+    },
+    "ImportedCategory": {
+      "description": "A category in an imported export (HCP 4.5): the shared `Category` in hcp/_shared/0.1 without its framework maxLength. Its pattern is kept: a URI category needs at least one character after the scheme, as HCP's `uri` and `purposeCode` patterns require, where HCP's `category` pattern alone would accept a bare `scheme:` (question 54).",
+      "pattern": "^([a-z][a-z0-9_]*|[a-zA-Z][a-zA-Z0-9+.-]*:\\S+)$",
+      "type": "string"
+    },
+    "ImportedDelegation": {
+      "additionalProperties": true,
+      "description": "A delegation in an imported export, as a record (HCP 17.2, 5.4.1): HCP's own delegation shape. It differs from the shared `Delegation` in hcp/_shared/0.1 only in leaving out the framework size bounds and the non-empty requirements the shared shape sets beyond HCP's, such as a non-empty `basis.description`, `basis.establishedBy` and identifiers. Within the import payload, no framework size bound or non-empty requirement beyond HCP's own schema applies (question 42). Open, as HCP's own shape is.",
+      "properties": {
+        "basis": {
+          "additionalProperties": true,
+          "description": "The basis of the delegation (HCP 17.2).",
+          "properties": {
+            "covers": {
+              "description": "The categories the basis covers (HCP 17.2). The maxItems is the request's own 16 MiB document bound, which no array in the document can reach, so it refuses nothing that bound does not.",
+              "items": {
+                "$ref": "#/$defs/ImportedCategory"
+              },
+              "maxItems": 16777216,
+              "type": "array"
+            },
+            "description": {
+              "description": "The basis in words (HCP 17.2). A string, which HCP's own shape allows to be empty. The maxLength is the request's own 16 MiB document bound, so it refuses nothing that bound does not.",
+              "maxLength": 16777216,
+              "type": "string"
+            },
+            "establishedAt": {
+              "$ref": "#/$defs/Instant",
+              "description": "When the basis was established (HCP 17.2)."
+            },
+            "establishedBy": {
+              "description": "Who established the basis (HCP 17.2). A string, which HCP's own shape allows to be empty.",
+              "type": "string"
+            },
+            "evidence": {
+              "description": "The evidence for the basis (HCP 17.2, 4.2.2). The maxItems is the request's own 16 MiB document bound, which no array in the document can reach, so it refuses nothing that bound does not.",
+              "items": {
+                "$ref": "#/$defs/ImportedEvidenceItem"
+              },
+              "maxItems": 16777216,
+              "type": "array"
+            },
+            "method": {
+              "description": "HCP's own values, carried verbatim (HCP 17.2). Where it is `evidence`, `evidence` holds at least one item, and `parent` is present exactly where it is `delegated`, as HCP's own schema requires; the provider checks these, since the schema does not.",
+              "enum": [
+                "appointed",
+                "attested",
+                "evidence",
+                "delegated",
+                "unspecified"
+              ],
+              "type": "string"
+            },
+            "parent": {
+              "$ref": "#/$defs/Urn",
+              "description": "For a sub-delegation, the parent delegation (HCP 17.2)."
+            }
+          },
+          "required": [
+            "method",
+            "description",
+            "establishedBy",
+            "establishedAt"
+          ],
+          "type": "object"
+        },
+        "delegate": {
+          "additionalProperties": true,
+          "description": "The delegate (HCP 17.2).",
+          "properties": {
+            "id": {
+              "description": "The delegate's identifier. A string, as in HCP's own shape.",
+              "type": "string"
+            },
+            "name": {
+              "description": "The delegate's name. Non-empty, as HCP's own shape requires.",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ],
+          "type": "object"
+        },
+        "delegationId": {
+          "$ref": "#/$defs/Urn",
+          "description": "The delegation's identifier (HCP 17.2)."
+        },
+        "ended": {
+          "additionalProperties": true,
+          "description": "Present where the delegation has ended (HCP 17.2).",
+          "properties": {
+            "at": {
+              "$ref": "#/$defs/Instant",
+              "description": "When the delegation ended (HCP 17.2)."
+            },
+            "reason": {
+              "description": "HCP's own values, carried verbatim (HCP 17.2).",
+              "enum": [
+                "majority",
+                "expiry",
+                "basis-ended",
+                "relinquished",
+                "ended-by-subject",
+                "parent-ended",
+                "ended-by-delegate"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "at",
+            "reason"
+          ],
+          "type": "object"
+        },
+        "mayDelegate": {
+          "description": "Whether the delegate may appoint a sub-delegate (HCP 17.2).",
+          "type": "boolean"
+        },
+        "relationship": {
+          "description": "HCP's relationship values, or a URI (HCP 17.2).",
+          "pattern": "^(parent-or-guardian|legal-guardian|attorney-in-fact|caregiver|[a-zA-Z][a-zA-Z0-9+.-]*:\\S+)$",
+          "type": "string"
+        },
+        "scope": {
+          "additionalProperties": true,
+          "description": "What the delegation covers (HCP 17.2).",
+          "properties": {
+            "actions": {
+              "description": "The actions in scope (HCP 17.2, 6.1.5): `read`, `write`, or both.",
+              "items": {
+                "enum": [
+                  "read",
+                  "write"
+                ],
+                "type": "string"
+              },
+              "maxItems": 2,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "categories": {
+              "description": "The categories in scope (HCP 17.2). The maxItems is the request's own 16 MiB document bound, which no array in the document can reach, so it refuses nothing that bound does not.",
+              "items": {
+                "$ref": "#/$defs/ImportedCategory"
+              },
+              "maxItems": 16777216,
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "categories",
+            "actions"
+          ],
+          "type": "object"
+        },
+        "subject": {
+          "additionalProperties": true,
+          "description": "The Context Subject (HCP 17.2).",
+          "properties": {
+            "id": {
+              "description": "An identifier. A string, as in HCP's own shape.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "type": "object"
+        },
+        "term": {
+          "additionalProperties": true,
+          "description": "The delegation's term (HCP 17.2).",
+          "properties": {
+            "atMajority": {
+              "description": "Whether it ends when the Context Subject reaches majority (HCP 17.2).",
+              "type": "boolean"
+            },
+            "endsAt": {
+              "description": "When the delegation ends, or null (HCP 17.2).",
+              "format": "date-time",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "endsAt",
+            "atMajority"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "delegationId",
+        "subject",
+        "delegate",
+        "relationship",
+        "basis",
+        "scope",
+        "term"
+      ],
+      "type": "object"
+    },
+    "ImportedDirective": {
+      "additionalProperties": true,
+      "description": "A directive in an imported export (HCP 6.4, 5.4.1): HCP's own directive shape. It differs from the shared `Directive` in hcp/_shared/0.1 only in leaving out the framework size bounds, such as its 4096-character `text`, and the non-empty `setBy` the shared shape sets. Within the import payload, no framework size bound or non-empty requirement beyond HCP's own schema applies (question 42). Open, as HCP's own shape is.",
+      "properties": {
+        "action": {
+          "description": "`share`, `sign`, `transact`, or a URI (HCP 6.4).",
+          "pattern": "^(share|sign|transact|[a-zA-Z][a-zA-Z0-9+.-]*:\\S+)$",
+          "type": "string"
+        },
+        "categories": {
+          "description": "The categories the directive covers (HCP 6.4). The maxItems is the request's own 16 MiB document bound, which no array in the document can reach, so it refuses nothing that bound does not.",
+          "items": {
+            "$ref": "#/$defs/ImportedCategory"
+          },
+          "maxItems": 16777216,
+          "minItems": 1,
+          "type": "array"
+        },
+        "createdAt": {
+          "$ref": "#/$defs/Instant",
+          "description": "When the directive was set (HCP 6.4)."
+        },
+        "directiveId": {
+          "$ref": "#/$defs/Urn",
+          "description": "The directive's identifier (HCP 6.4)."
+        },
+        "effect": {
+          "description": "HCP's own values, carried verbatim (HCP 6.4).",
+          "enum": [
+            "deny",
+            "ask-first",
+            "permit"
+          ],
+          "type": "string"
+        },
+        "operators": {
+          "description": "The Client Operators the directive covers (HCP 6.4). The maxItems is the request's own 16 MiB document bound, which no array in the document can reach, so it refuses nothing that bound does not.",
+          "items": {
+            "description": "A Client Operator identifier.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 16777216,
+          "minItems": 1,
+          "type": "array"
+        },
+        "setBy": {
+          "description": "Who set the directive (HCP 6.4). A string, which HCP's own shape allows to be empty.",
+          "type": "string"
+        },
+        "text": {
+          "description": "The directive in words (HCP 6.4). Non-empty, as HCP's own shape requires. The maxLength is the request's own 16 MiB document bound, so it refuses nothing that bound does not.",
+          "maxLength": 16777216,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "directiveId",
+        "action",
+        "effect",
+        "text",
+        "setBy",
+        "createdAt"
+      ],
+      "type": "object"
+    },
+    "ImportedEvidenceItem": {
+      "additionalProperties": true,
+      "description": "An evidence item in an imported delegation's basis (HCP 4.2.2, 17.2): HCP's own evidence-item shape, without the framework bounds of the shared `EvidenceItem` in hcp/_shared/0.1. Within the import payload, no framework size bound or non-empty requirement beyond HCP's own schema applies (question 42). Open, as HCP's own shape is.",
+      "properties": {
+        "credential": {
+          "description": "The credential, for `verifiable-credential`: a W3C Verifiable Credential, whose own data model governs its contents (HCP 4.2.2, 14.2)."
+        },
+        "role": {
+          "description": "HCP's own values, carried verbatim (HCP 4.2.2).",
+          "enum": [
+            "content",
+            "supports"
+          ],
+          "type": "string"
+        },
+        "type": {
+          "description": "The evidence type: `verifiable-credential`, or a URI (HCP 4.2.2, A.3).",
+          "type": "string"
+        },
+        "verification": {
+          "additionalProperties": true,
+          "description": "The exporting provider's record of its most recent verification (HCP 4.2.2).",
+          "properties": {
+            "at": {
+              "$ref": "#/$defs/Instant",
+              "description": "When the provider verified."
+            },
+            "by": {
+              "description": "Who verified (HCP 4.2.2, 4.8).",
+              "enum": [
+                "provider",
+                "trust-domain"
+              ],
+              "type": "string"
+            },
+            "result": {
+              "description": "The outcome.",
+              "enum": [
+                "verified",
+                "failed"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "result",
+            "at"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "role",
+        "type"
+      ],
+      "type": "object"
+    },
+    "ImportedExport": {
+      "additionalProperties": true,
+      "description": "An HCP export as hcp/import takes it (HCP 5.4.1, 5.4.3): HCP's own export shape, so that an export valid under HCP's export schema is accepted. It differs from the shared `Export` in hcp/_shared/0.1, which hcp/export returns, in three respects, each as in HCP's own shape (question 42). First, `options`, and each member of it, is OPTIONAL here, where the shared `Export` requires them: where `options`, or `includeVersions` or `includeAudit` within it, is absent, it is unknown whether superseded versions or the audit log were requested, and the provider MUST NOT infer either, from the presence or absence of `versions` or `audit` or otherwise. Second, each event in `audit` is an `ImportedAuditEvent`, in which `entryId`, `relatedEntryId`, `purpose`, `purposeDescription` and `grantId` are OPTIONAL, where the shared `AuditEvent` requires them. Third, the framework size bounds and the non-empty requirements beyond HCP's own schemas that the shared shapes set are not applied anywhere in the export: its standing rules, directives, delegations and audit events are `ImportedStandingRule`, `ImportedDirective`, `ImportedDelegation` and `ImportedAuditEvent`, which keep only the constraints HCP's own schemas set. The request as a whole stays bounded by its 16 MiB `maxDocumentBytes`. The one constraint kept beyond HCP's schemas is the category pattern (`ImportedCategory`, question 54). Open, as HCP's own shape is.",
+      "properties": {
+        "@context": {
+          "description": "The export's JSON-LD context, `https://hcp.example/contexts/v2` in HCP 2.0-draft-3 (HCP 5.4.1). The maxItems is the request's own 16 MiB document bound, which no array in the document can reach, so it refuses nothing that bound does not.",
+          "maxItems": 16777216,
+          "type": [
+            "array",
+            "string"
+          ]
+        },
+        "audit": {
+          "description": "The audit log, as events in the structure of HCP 8.2, each an `ImportedAuditEvent`, HCP's own audit-event shape. Present only where requested (HCP 5.4.1). Whether it was requested is known only from `options.includeAudit` where present, never from this array. The maxItems is the request's own 16 MiB document bound, which no array in the document can reach, so it refuses nothing that bound does not.",
+          "items": {
+            "$ref": "#/$defs/ImportedAuditEvent"
+          },
+          "maxItems": 16777216,
+          "type": "array"
+        },
+        "delegations": {
+          "description": "The delegations made for the Context Subject, ended ones included, as a record. An import does not establish them (HCP 5.4.1, 17.2). Each is an `ImportedDelegation`, HCP's own delegation shape. The maxItems is the request's own 16 MiB document bound, which no array in the document can reach, so it refuses nothing that bound does not.",
+          "items": {
+            "$ref": "#/$defs/ImportedDelegation"
+          },
+          "maxItems": 16777216,
+          "type": "array"
+        },
+        "directives": {
+          "description": "The Context Subject's directives (HCP 5.4.1, 6.4), each an `ImportedDirective`, HCP's own directive shape. The maxItems is the request's own 16 MiB document bound, which no array in the document can reach, so it refuses nothing that bound does not.",
+          "items": {
+            "$ref": "#/$defs/ImportedDirective"
+          },
+          "maxItems": 16777216,
+          "type": "array"
+        },
+        "entries": {
+          "description": "The current version of each entry exported, whatever its `record.status` (HCP 5.4.1). An export a provider writes carries each in the form of HCP 4.2 (see context-entry.schema.json `Entry`); an import accepts entries in any schema the importing provider accepts, including HCP v1 forms (HCP 5.4.3, 4.3), so items are left open here, as in HCP's own shape, and each is validated against the schema it names. The maxItems is the request's own 16 MiB document bound, which no array in the document can reach, so it refuses nothing that bound does not.",
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "maxItems": 16777216,
+          "type": "array"
+        },
+        "exportedAt": {
+          "$ref": "#/$defs/Instant",
+          "description": "When the export was made (HCP 5.4.1)."
+        },
+        "exportedBy": {
+          "description": "The exporting HCP Provider (HCP 5.4.1). A string, as in HCP's own shape.",
+          "type": "string"
+        },
+        "options": {
+          "$ref": "#/$defs/ImportedExportOptions",
+          "description": "HCP `options`: the options requested (HCP 5.4.1). OPTIONAL, as in HCP's own shape. Absent means it is unknown whether `versions` or `audit` were requested, and the provider MUST NOT infer either."
+        },
+        "rules": {
+          "description": "The Context Subject's standing rules (HCP 5.4.1, 6.3), each an `ImportedStandingRule`, HCP's own standing-rule shape. The maxItems is the request's own 16 MiB document bound, which no array in the document can reach, so it refuses nothing that bound does not.",
+          "items": {
+            "$ref": "#/$defs/ImportedStandingRule"
+          },
+          "maxItems": 16777216,
+          "type": "array"
+        },
+        "schema": {
+          "const": "https://hcp.example/spec/export/2.0",
+          "description": "The export structure version, compared as an exact string (HCP 5.4.1, 1.7).",
+          "type": "string"
+        },
+        "subject": {
+          "additionalProperties": true,
+          "description": "The Context Subject (HCP 5.4.1).",
+          "properties": {
+            "id": {
+              "description": "The Context Subject's identifier. A string, as in HCP's own shape.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "type": "object"
+        },
+        "type": {
+          "const": "ContextExport",
+          "description": "`ContextExport` (HCP 5.4.1). HCP's own value, carried verbatim.",
+          "type": "string"
+        },
+        "versions": {
+          "description": "Superseded versions, each in the form of HCP 4.2. Present only where requested (HCP 5.4.1). Whether they were requested is known only from `options.includeVersions` where present, never from this array. The maxItems is the request's own 16 MiB document bound, which no array in the document can reach, so it refuses nothing that bound does not.",
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "maxItems": 16777216,
+          "type": "array"
+        }
+      },
+      "required": [
+        "@context",
+        "type",
+        "schema",
+        "subject",
+        "exportedBy",
+        "exportedAt",
+        "entries",
+        "rules"
+      ],
+      "type": "object"
+    },
+    "ImportedExportOptions": {
+      "additionalProperties": true,
+      "description": "HCP `options` as hcp/import takes it (HCP 5.4.1): each member OPTIONAL, as in HCP's own shape, where the shared `ExportOptions` requires `includeVersions` and `includeAudit`. A member that is present says whether that option was requested; one that is absent leaves it unknown, and the provider MUST NOT infer it.",
+      "properties": {
+        "excludeDeleted": {
+          "description": "Entries whose `record.status` is `deleted` were omitted (HCP 5.4.1). Absent means unknown.",
+          "type": "boolean"
+        },
+        "includeAudit": {
+          "description": "The audit log was requested (HCP 5.4.1, 8.3). Absent means unknown.",
+          "type": "boolean"
+        },
+        "includeVersions": {
+          "description": "Superseded versions were requested (HCP 5.4.1). Absent means unknown.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "ImportedStandingRule": {
+      "additionalProperties": true,
+      "description": "A standing rule in an imported export (HCP 6.3, 5.4.1): HCP's own standing-rule shape. It differs from the shared `StandingRule` in hcp/_shared/0.1 only in leaving out the framework size bounds and the non-empty `setBy` the shared shape sets. Within the import payload, no framework size bound or non-empty requirement beyond HCP's own schema applies (question 42). Open, as HCP's own shape is.",
+      "properties": {
+        "categories": {
+          "description": "The categories the rule covers (HCP 6.3); absent means every category. The maxItems is the request's own 16 MiB document bound, which no array in the document can reach, so it refuses nothing that bound does not.",
+          "items": {
+            "$ref": "#/$defs/ImportedCategory"
+          },
+          "maxItems": 16777216,
+          "minItems": 1,
+          "type": "array"
+        },
+        "createdAt": {
+          "$ref": "#/$defs/Instant",
+          "description": "When the rule was set (HCP 6.3)."
+        },
+        "effect": {
+          "description": "Always `deny` (HCP 6.3).",
+          "enum": [
+            "deny"
+          ],
+          "type": "string"
+        },
+        "operators": {
+          "description": "The Client Operators denied (HCP 6.3). A rule carries `operators`, `requires`, or both, as HCP's own schema requires; the provider checks that, since the schema does not. The maxItems is the request's own 16 MiB document bound, which no array in the document can reach, so it refuses nothing that bound does not.",
+          "items": {
+            "description": "A Client Operator identifier.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 16777216,
+          "minItems": 1,
+          "type": "array"
+        },
+        "requires": {
+          "description": "The commitments a client must have made (HCP 6.3). The maxItems is the request's own 16 MiB document bound, which no array in the document can reach, so it refuses nothing that bound does not.",
+          "items": {
+            "format": "uri",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9+.-]*:\\S+$",
+            "type": "string"
+          },
+          "maxItems": 16777216,
+          "minItems": 1,
+          "type": "array"
+        },
+        "ruleId": {
+          "$ref": "#/$defs/Urn",
+          "description": "The rule's identifier (HCP 6.3)."
+        },
+        "setBy": {
+          "description": "Who set the rule (HCP 6.3). A string, which HCP's own shape allows to be empty.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ruleId",
+        "effect",
+        "setBy",
+        "createdAt"
+      ],
+      "type": "object"
+    },
+    "Instant": {
+      "description": "An RFC 3339 instant.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "Outcome": {
+      "additionalProperties": true,
+      "description": "The outcome for one entry of the export (HCP 5.4.3, 9.4.11). Open, as HCP's own import-result shape is. A `rejected` outcome carries `reason`: HCP 5.4.3 says \"rejected, with the reason\". That rule is not checked by the schema, because the registry's Rust generator does not support the conditional keywords it needs.",
+      "properties": {
+        "id": {
+          "description": "The entry's `id`, as the export carries it (HCP 5.4.3, 9.4.11).",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        "outcome": {
+          "description": "`imported`; `converted`, a v1 entry converted under HCP 4.3; `skipped`, a deleted entry the provider chose not to carry (HCP 5.4.3 says the request chose, but its request has no member that chooses; pending HCP confirmation, question 34) or an exact duplicate of one held; or `rejected` (HCP 5.4.3). HCP's own values, carried verbatim.",
+          "enum": [
+            "imported",
+            "converted",
+            "skipped",
+            "rejected"
+          ],
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why the entry was rejected, in words (HCP 5.4.3, 9.4.11), such as \"id held with different content\". It discloses nothing the condition forbids (HCP 5.5). The maxLength is a framework bound, not an HCP requirement.",
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "Response": {
+      "$anchor": "response",
+      "additionalProperties": false,
+      "description": "The HCP import result (HCP 5.4.3, 5.6, 9.4.11): either `outcomes`, one for each entry in the export (with `dryRun` and `ext` as before), or, for a non-dry-run import only, `completion`, HCP's completion-only result, alone; not checked by the schema. Failures of the import as a whole use trust-task-error, not this shape.",
+      "minProperties": 1,
+      "properties": {
+        "completion": {
+          "$ref": "#/$defs/CompletionResult",
+          "description": "HCP's completion-only result (HCP 5.6), carried alone in place of the ordinary result when a non-dry-run import committed (processing and its required audit), not that every entry was imported, but its ordinary result can no longer be released under current authority. When present it is the only member of this payload."
+        },
+        "dryRun": {
+          "description": "HCP `dryRun`, echoed: true where the request was a dry run and nothing was changed (HCP 9.4.11).",
+          "type": "boolean"
+        },
+        "ext": {
+          "$ref": "#/$defs/Ext",
+          "description": "Ecosystem-defined extension members per SPEC.md \u00a74.5.1. Not an HCP member: HCP's import result is `outcomes` and `dryRun` only. This family defines one namespace here, `vnd.trusttasks.hcp-carriage`, the hcp/* Trust Task family's own extension, not HCP's: present only for a delegate's import, and only where the export holds a standing rule the delegate could not set with hcp/rules/set; its value MUST validate against the `HcpCarriageImportExtension` definition in this schema, pending HCP confirmation (question 40)."
+        },
+        "outcomes": {
+          "description": "HCP `outcomes`: one for each entry in the export (HCP 5.4.3). The maxItems matches the import request's `entries` bound, the request's own 16 MiB document bound, and is a framework bound, not an HCP requirement.",
+          "items": {
+            "$ref": "#/$defs/Outcome"
+          },
+          "maxItems": 16777216,
+          "type": "array"
+        }
+      },
+      "title": "HCP \u2014 Import \u2014 response payload",
+      "type": "object"
+    },
+    "Urn": {
+      "description": "An HCP identifier: a UUID in `urn:uuid:` form, of any UUID version (HCP 4.2), as HCP uses for entry, grant, directive and retrieval identifiers.",
+      "pattern": "^urn:uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "type": "string"
+    }
+  },
+  "$id": "https://trusttasks.org/spec/hcp/import/0.2",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The request payload of the HCP 2.0-draft-3 Import operation (HCP 5.4.3, 5.4; `POST /v2/import` in HCP 9.4.11): a Management Client, at the Context Subject's direction, loads the entries of an HCP export into the Context Subject's instance. The members are HCP 5.4.3's request fields, with the access token moved into the payload. The outer document members (id, type, issuer, recipient, issuedAt, expiresAt, proof) are owned by the framework \u2014 SPEC \u00a76.3. Every maxLength, maxItems and maxProperties in this schema is a Trust Tasks framework bound (SPEC \u00a77.3 item 19), not an HCP requirement; so is every minLength or minItems of 1 on a member HCP's own schema allows to be empty. Neither is applied within `export` beyond the request's own 16 MiB document bound (see `ImportedExport`).",
+  "properties": {
+    "accessToken": {
+      "description": "The Management Client's HCP access token (HCP 9.3), carried unchanged. HCP's HTTP Binding sends it as a Bearer token; this member carries it in the document. The provider validates it exactly as over HTTP and treats it as opaque. The maxLength is a framework bound, not an HCP requirement. OPTIONAL: where it is absent, the provider authenticates the request's `issuer` VID, by the REQUIRED request proof, as a Management Client the Authorizing Principal enrolled (HCP 3.2.3), and refuses any other issuer with permissionDenied; where it is present, the token rules apply unchanged. Pending HCP confirmation (question 56).",
+      "maxLength": 8192,
+      "minLength": 1,
+      "type": "string"
+    },
+    "categoryMap": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Category"
+      },
+      "description": "HCP `categoryMap`: for categories the provider does not hold, the category each is to be replaced by (HCP 5.4.3). Each key is a category used by entries in the export that the provider does not hold; its value is the category the provider holds that replaces it. That each key is itself a category is not checked by the schema. Each replacement is recorded as a `context.recategorized` audit event (HCP 5.4.3, 4.2.1). The maxProperties of 256 is a framework bound, not an HCP requirement.",
+      "maxProperties": 256,
+      "type": "object"
+    },
+    "dryRun": {
+      "description": "HCP `dryRun`: if true, the provider reports the outcome for each entry and changes nothing (HCP 5.4.3). Absent or false means the import is carried out.",
+      "type": "boolean"
+    },
+    "export": {
+      "$ref": "#/$defs/ImportedExport",
+      "description": "HCP `export`: an HCP export (HCP 5.4.1), with entries in any schema the provider accepts, including HCP v1 forms where it declares them in `accepts_entry_schemas` (HCP 5.4.3, 4.3, 19). Its shape is `ImportedExport`, HCP's own export shape, without the framework size bounds and non-empty requirements of the shared `Export`, and with `options` OPTIONAL, so that an export valid under HCP's export schema is accepted, within the request's 16 MiB `maxDocumentBytes`."
+    }
+  },
+  "required": [
+    "export"
+  ],
+  "title": "HCP \u2014 Import \u2014 payload",
+  "type": "object"
+}
