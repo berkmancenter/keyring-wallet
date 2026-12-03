@@ -545,27 +545,33 @@ export class AgentControl {
   /**
    * Sign an envelope of `type` from the record's `chatDid` (made if absent, never announced) to its `agentDid`, and
    * hand it to the carrier. `id` is kept on a resend. Used by the sends below and by fb-C4's chat.
+   * `ownersMessage`: the owner's own chat message, which only the chat sends (`AgentChatService`): it goes once the
+   * introduction is sent.
    */
   public async sendEnvelope(
     record: AgentConnection,
     type: EnvelopeType,
     payload: Record<string, unknown>,
-    options: { id?: string; at?: number } = {}
+    options: { id?: string; at?: number; ownersMessage?: boolean } = {}
   ): Promise<ControlSendResult | { result: 'notConfirmed' }> {
     const { chatDid } = await ensureChatIdentity(this.deps.store, record, this.deps.kms)
-    const current = (await this.deps.store.get(record.id)) ?? { ...record, chatDid }
+    const stored = await this.deps.store.get(record.id)
+    // Removed meanwhile: nothing is sent to it but the notice of its revoke.
+    if (!stored && envelopeBaseType(type) !== BASE.revoked) return { result: 'notConfirmed' }
+    const current = stored ?? { ...record, chatDid }
     // Every send goes to the agent's confirmed key, and only there: the one check introduce uses for `answered`
     // (confirmedKey). Nothing is signed or sent otherwise; an intent stays and goes once the key is confirmed again.
     // The revoke notice is the one send that goes to an agent no longer connected. It goes only to the pairing key
     // (`keyConfirmed`): asked here, on the record this send reads. Otherwise its intent stays, and the repair drops it
     // (`notPairingKey`).
-    // A chat message also goes once the introduction is sent (`introductionSent`); everything else waits for its answer.
+    // The owner's message also goes once the introduction is sent (`introductionSent`); everything else, Keyring's own
+    // chat line too, waits for its answer.
     const base = envelopeBaseType(type)
     const sendable =
       base === BASE.revoked
         ? keyConfirmed(current)
         : confirmedKey(current, this.now, chatDid) ||
-          (base === BASE.chat && introductionSent(current, this.now, chatDid))
+          (base === BASE.chat && options.ownersMessage === true && introductionSent(current, this.now, chatDid))
     if (!sendable) return { result: 'notConfirmed' }
     const unsigned: UnsignedEnvelope = buildEnvelope({
       type,

@@ -23,6 +23,7 @@ import { type AgentChatEvents, AgentChatService } from '../useAgentChat'
 const logger = { info: () => undefined, debug: () => undefined, warn: () => undefined, error: () => undefined }
 const MEDIATOR = 'did:peer:2.owners-mediator'
 const NONE: ChatEventRecord[] = []
+const LINKED = agentRecord().vtaDid
 
 function didKeySigner() {
   const secret = ed25519.utils.randomSecretKey()
@@ -68,7 +69,7 @@ const mediatorEndpoints: VtiMediatorEndpoints = {
 }
 
 /** The whole chat over a fake mediator session that logs every plaintext it is given to send. */
-function setup(linked?: string) {
+function setup(linked: string | null = LINKED) {
   const keyring = didKeySigner()
   const theAgent = didKeySigner()
   const agent = { ...keyring.agent, genericRecords: memoryGenericRecords(), config: { logger } } as unknown as Agent
@@ -104,7 +105,7 @@ function setup(linked?: string) {
     mediatorFor: async () => MEDIATOR,
     resolveMediator: async () => mediatorEndpoints,
     identityOf: async (_agent, did) => ({ did, kid: `${did}#x25519`, senderKey: {} as never }),
-    ...(linked ? { vtaDid: linked } : {}),
+    ...(linked === null ? {} : { vtaDid: linked }),
     makeSession: (_agent, _identity, _mediator, onMessage) => {
       inbound = onMessage
       return session as unknown as ChatMediatorSession
@@ -222,7 +223,7 @@ describe("at a start, the agents' mailboxes are opened", () => {
   const flush = async () => {
     for (let i = 0; i < 30; i++) await new Promise((resolve) => setImmediate(resolve))
   }
-  const started = async (over: Record<string, unknown>, linked?: string) => {
+  const started = async (over: Record<string, unknown>, linked: string | null = LINKED) => {
     const t = setup(linked)
     const { introduction } = answeredIntroduction(t.keyring.did)
     await t.store.put({ ...t.record, chatDid: t.keyring.did, introduction, ...over } as never)
@@ -279,6 +280,15 @@ describe("at a start, the agents' mailboxes are opened", () => {
     expect(other.session.start).not.toHaveBeenCalled()
     const linked = await started({ vtaDid: 'did:webvh:linked' }, 'did:webvh:linked')
     expect(linked.session.start).toHaveBeenCalledTimes(1)
+    const unknown = await started({}, null)
+    expect(unknown.session.start).not.toHaveBeenCalled()
+    const neither = await started({ vtaDid: undefined }, null)
+    expect(neither.session.start).not.toHaveBeenCalled()
+  })
+
+  it('the chat is told the VTA linked now, and nothing when it is not known', () => {
+    expect(setup().mounted.chat.deps.vtaDid).toBe(LINKED)
+    expect(setup(null).mounted.chat.deps.vtaDid).toBeUndefined()
   })
 
   it('a send after it uses the mailbox that is open', async () => {
@@ -300,6 +310,24 @@ describe("at a start, the agents' mailboxes are opened", () => {
     await flush()
     expect(open).toHaveBeenCalledTimes(2)
     expect(t.session.start).toHaveBeenCalledTimes(1)
+  })
+
+  it('CONTROL: a stop while the first is opening opens no second', async () => {
+    const t = setup()
+    const second = didKeySigner().did
+    const { introduction } = answeredIntroduction(t.keyring.did)
+    await t.store.put({ ...t.record, chatDid: t.keyring.did, introduction } as never)
+    await t.store.put({ ...t.record, id: second, agentDid: second, chatDid: t.keyring.did, introduction } as never)
+    let opened: () => void = () => undefined
+    const open = jest
+      .spyOn(AgentChatCarrier.prototype, 'open')
+      .mockImplementationOnce(() => new Promise((resolve) => (opened = () => resolve('open'))))
+    await t.mounted.start()
+    await flush()
+    t.mounted.stop()
+    opened()
+    await flush()
+    expect(open).toHaveBeenCalledTimes(1)
   })
 
   it('CONTROL: one that cannot open does not stop the start, and a stop meanwhile opens no more', async () => {
