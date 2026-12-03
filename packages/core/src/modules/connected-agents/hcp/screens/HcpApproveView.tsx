@@ -8,9 +8,16 @@ import { testIdWithKey } from '../../../../utils/testable'
 import { AgentAvatar } from '../../components/AgentMark'
 import { AGENT_COLORS } from '../../components/agentStyle'
 import ConnectNotice from '../../components/ConnectNotice'
-import { nameForLine, readableClientRow, readableTermRow } from './approveRows'
 import type { HcpApprovalView } from '../types'
-import { shortDid } from '../../../trust-tasks/screens/communityName'
+
+import {
+  cleanName,
+  NAME_MATCH_MIN,
+  nameForLine,
+  readableClientRow,
+  readableTermRow,
+  shortClientId,
+} from './approveRows'
 
 import { useHcpCopy } from './useHcpCopy'
 
@@ -94,8 +101,10 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({ name, view, busy, confi
   const clientRow =
     client && clientSummary !== undefined ? readableClientRow(clientSummary, client.clientId) : undefined
   const clientSaysName =
-    client && clientRow !== undefined && !clientRow.includes(client.name)
-      ? hcp('ApproveClientName', { name: nameForLine(client.name), key: shortDid(client.clientId) })
+    client &&
+    clientRow !== undefined &&
+    !(cleanName(client.name).length >= NAME_MATCH_MIN && clientRow.includes(cleanName(client.name)))
+      ? hcp('ApproveClientName', { name: nameForLine(client.name), key: shortClientId(client.clientId) })
       : undefined
   return (
     <View style={styles.screen} testID={testIdWithKey('HcpApprove')}>
@@ -140,7 +149,7 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({ name, view, busy, confi
                     {full ? (
                       <View style={styles.list} testID={testIdWithKey('HcpApproveFullIdText')}>
                         <ThemedText style={styles.full} selectable>
-                          {client.name}
+                          {cleanName(client.name)}
                         </ThemedText>
                         <ThemedText style={styles.full} selectable>
                           {client.clientId}
