@@ -14,9 +14,13 @@ export function useKeyboardShown(): boolean {
   useEffect(() => {
     const show = KeyboardEvents.addListener('keyboardWillShow', () => setShown(true))
     const hide = KeyboardEvents.addListener('keyboardWillHide', () => setShown(false))
+    // A net under "will hide": a keyboard that went without saying it would (an interrupted animation) still brings
+    // the header back once it has gone.
+    const gone = KeyboardEvents.addListener('keyboardDidHide', () => setShown(false))
     return () => {
       show.remove()
       hide.remove()
+      gone.remove()
     }
   }, [])
   return shown
