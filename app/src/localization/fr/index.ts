@@ -96,7 +96,7 @@ const translation = {
   "Screens": {
     "Onboarding": "Keyring",
     "Terms": "Conditions générales d'utilisation",
-    "Settings": "Menu",
+    "Settings": "Réglages",
     "Preface": "Keyring",
     "VerificationSteps": "Setup steps (FR)",
     "EvidenceCollectionStep": {
