@@ -261,7 +261,7 @@ try {
   if (d) await screenshot(d, "pair-end").catch(() => undefined);
   if (!err?.waits) {
     console.error(err);
-    printFailure("agent-connect-pair");
+    printFailure("agent-connect-pair", err);
   }
 } finally {
   if (pairProc && pairProc.exitCode === null) pairProc.kill("SIGTERM");
