@@ -1545,6 +1545,88 @@ describe('the introduction is asked for wherever an agent can have become connec
       expect(again.sendVdcGrant).toHaveBeenCalledTimes(1)
     })
 
+    // Review of #1469 (IN-1228): the races and the failures.
+    const bindWith = async (a: Agent, ports: Record<string, unknown>) => {
+      const { session } = fakeSession(ADMIN, {})
+      const services = connectedAgentsServices(a, VTA, session, async () => [])
+      services.bindControl!({
+        sendIntroduction: jest.fn(async () => ({ result: 'answered' })),
+        sendVdcGrant: jest.fn(async () => taken),
+        sendSettings: jest.fn(async () => taken),
+        resendPending: jest.fn(async () => nothingPending),
+        intentFor: jest.fn(async () => undefined),
+        ...ports,
+      } as never)
+      return services
+    }
+
+    it('two answers at once (the bind and a reconcile): one grant and one settings sent', async () => {
+      const t = await withAgent()
+      let release: () => void = () => undefined
+      const held = new Promise<void>((resolve) => (release = resolve))
+      const sendVdcGrant = jest.fn(async () => {
+        await held
+        return taken
+      })
+      const sendSettings = jest.fn(async () => taken)
+      const services = await bindWith(t.a, { sendVdcGrant, sendSettings })
+      // The bind's run is inside the grant's send when the reconcile's answer comes.
+      await flush()
+      expect(sendVdcGrant).toHaveBeenCalledTimes(1)
+      const reconciled = services.reconcile()
+      await flush()
+      release()
+      await reconciled
+      await flush()
+      expect(sendVdcGrant).toHaveBeenCalledTimes(1)
+      expect(sendSettings).toHaveBeenCalledTimes(1)
+      expect((await t.store.get(A))?.firstSent).toEqual({ grantAt: expect.any(String), settingsAt: expect.any(String) })
+    })
+
+    it('a grant send that throws does not keep the settings from going, and is tried again at the next answer', async () => {
+      const t = await withAgent()
+      const sendVdcGrant = jest.fn(async () => taken)
+      sendVdcGrant.mockRejectedValueOnce(new Error('the carrier closed'))
+      const sendSettings = jest.fn(async () => taken)
+      const services = await bindWith(t.a, { sendVdcGrant, sendSettings })
+      await flush()
+      expect(sendSettings).toHaveBeenCalledTimes(1)
+      expect((await t.store.get(A))?.firstSent).toEqual({ settingsAt: expect.any(String) })
+      await services.reconcile()
+      expect(sendVdcGrant).toHaveBeenCalledTimes(2)
+      expect(sendSettings).toHaveBeenCalledTimes(1)
+      expect((await t.store.get(A))?.firstSent).toEqual({ grantAt: expect.any(String), settingsAt: expect.any(String) })
+    })
+
+    it('a grant send not taken is tried again at the next answer, and marked once taken', async () => {
+      const t = await withAgent()
+      const sendVdcGrant = jest.fn(async () => taken)
+      sendVdcGrant.mockResolvedValueOnce(notTaken as never)
+      const services = await bindWith(t.a, { sendVdcGrant })
+      await flush()
+      expect((await t.store.get(A))?.firstSent?.grantAt).toBeUndefined()
+      await services.reconcile()
+      expect(sendVdcGrant).toHaveBeenCalledTimes(2)
+      expect((await t.store.get(A))?.firstSent?.grantAt).toEqual(expect.any(String))
+      await services.reconcile()
+      expect(sendVdcGrant).toHaveBeenCalledTimes(2)
+    })
+
+    it('at the bind, the first sends come before the settings sync, so one agent is sent its settings once', async () => {
+      const t = await withAgent({ answersOthers: true })
+      // As the control does: once settings are sent, their intent is what the sync reads.
+      let carried: { payload: Record<string, unknown> } | undefined
+      const sendSettings = jest.fn(async () => {
+        carried = { payload: { answersOthers: true, locale: 'en', handle: agentRecord().handle } }
+        return taken
+      })
+      const intentFor = jest.fn(async () => carried)
+      await bindWith(t.a, { sendSettings, intentFor })
+      await flush()
+      await flush()
+      expect(sendSettings).toHaveBeenCalledTimes(1)
+    })
+
     it('CONTROL: an introduction not answered yet sends neither and marks nothing', async () => {
       const t = await withAgent()
       const c = await boundOn(t.a, 'sent')
