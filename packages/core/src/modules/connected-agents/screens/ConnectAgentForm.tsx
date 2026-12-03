@@ -98,6 +98,12 @@ export interface ConnectAgentFormProps {
    * in the list. The person can still choose another. Left out, nothing is pre-selected (§7.7).
    */
   initialPersonaDid?: string
+  /**
+   * Opened for a room whose persona is held by another VTA, so it is not in this VTA's list (283.9, eb): said above
+   * "Acting as" instead of choosing nothing in silence. `who` names it as the picker would; `canSwitch` adds how to
+   * connect one for it, only when that VTA is still linked to this phone. Nothing is pre-selected and the list stays.
+   */
+  otherVta?: { who: string; canSwitch: boolean; menu: string }
 }
 
 /**
@@ -121,6 +127,7 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
   onOpenMyVta,
   onJoinCommunity,
   onCheckAgain,
+  otherVta,
   initialPersonaDid,
 }) => {
   const { t } = useTranslation()
@@ -196,6 +203,18 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
           testID={testIdWithKey('ConnectAgentName')}
         />
 
+        {otherVta ? (
+          <View testID={testIdWithKey('ConnectAgentOtherVta')}>
+            <ThemedText style={styles.helper}>
+              {t('ConnectedAgents.ActingAsOtherVta', { who: otherVta.who })}
+            </ThemedText>
+            {otherVta.canSwitch ? (
+              <ThemedText style={styles.helper}>
+                {t('ConnectedAgents.ActingAsOtherVtaSwitch', { menu: otherVta.menu })}
+              </ThemedText>
+            ) : null}
+          </View>
+        ) : null}
         <ActingAsRow personas={personas} selected={ownerPersonaDid} onSelect={setPersonaDid} ask={asksPersona} />
 
         <ThemedText style={styles.section}>{t('ConnectedAgents.MemoryItCanUse')}</ThemedText>

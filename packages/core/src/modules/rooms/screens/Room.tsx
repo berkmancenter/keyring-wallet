@@ -60,7 +60,8 @@ import { localDayKey } from '../../../utils/localDay'
 import { testIdWithKey } from '../../../utils/testable'
 import EmojiPickerSheet from '../../chat/emoji/EmojiPickerSheet'
 import { isAgentRoomsEnabled } from '../../connected-agents/agentRoomsFlag'
-import { useRoomAgents, useRoomMentionables } from '../../connected-agents/rooms/hooks'
+import { useRoomMentionables } from '../../connected-agents/rooms/hooks'
+import { useRoomAgentsNamed } from '../components/roomAgentsNamed'
 import { AddAgentFlowFor, openConnectAgentFor } from '../components/AddAgentFlow'
 import { agentsElsewhereOf } from '../components/AgentsElsewhereLine'
 import { type ComposerContext, RoomComposer, type RoomComposerProps } from '../components/RoomComposer'
@@ -200,7 +201,7 @@ const RoomMarkerChips: React.FC<{ tallies: readonly RoomReactionTally[]; onOpen:
  * - "@" offers the owner's active agents in this room, only when the room is offered.
  */
 const AgentRoomComposer: React.FC<RoomComposerProps & { roomId: string }> = ({ roomId, ...props }) => {
-  const room = useRoomAgents(roomId)
+  const room = useRoomAgentsNamed(roomId)
   const mentionables = useRoomMentionables(roomId)
   const [adding, setAdding] = useState(false)
   const hasAgent = room.offered && (room.addable.length > 0 || mentionables.length > 0)

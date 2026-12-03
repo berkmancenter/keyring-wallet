@@ -44,6 +44,10 @@ const HcpAgentDetails = inConnectedAgentsRoot(HcpAgentDetailsScreen)
  * With it on (§7.8), the tab opens on the AI agents, with the rooms beside them, and the VTA's screens move under
  * Settings as "My VTA" (`VtaStack`).
  */
+/** The ConnectAgent screen's id: one per persona it is opened for, else one shared by every other way in. */
+export const connectAgentScreenId = (params: MyAgentStackParams[Screens.ConnectAgent]): string =>
+  params?.actingAs ? `actingAs:${params.actingAs}` : 'connect'
+
 const MyAgentStack: React.FC<MyAgentStackProps> = ({ route, navigation }) => {
   const Stack = createStackNavigator<MyAgentStackParams>()
   // A link reaches this stack as the tab route's `{ screen: … }`. React
@@ -105,6 +109,9 @@ const MyAgentStack: React.FC<MyAgentStackProps> = ({ route, navigation }) => {
       <Stack.Screen
         name={Screens.ConnectAgent}
         component={ConnectAgent}
+        // One screen per persona it is opened for (283.9): a room's "Connect an agent for <persona>" starts fresh with
+        // that persona chosen, rather than returning to a Connect left open for another. Opened for none, one shared screen.
+        getId={({ params }) => connectAgentScreenId(params)}
         options={{ title: t('ConnectedAgents.ConnectAnAgent'), ...ScreenOptionsDictionary[Screens.ConnectAgent] }}
       />
       <Stack.Screen
