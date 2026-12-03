@@ -22,7 +22,12 @@ export interface RoomListRow {
 export type MessagesItem<P, R> = { kind: 'person'; key: string; row: P } | { kind: 'room'; key: string; row: R }
 
 /** The chip that narrows the list. */
-export type MessagesChip = { kind: 'all' } | { kind: 'people' } | { kind: 'community'; communityDid: string }
+export type MessagesChip =
+  | { kind: 'all' }
+  | { kind: 'people' }
+  // The agent chats only (Alberto, 283.7): drawn by Messages from their own rows, so no person or room is under it.
+  | { kind: 'agents' }
+  | { kind: 'community'; communityDid: string }
 
 export const ALL: MessagesChip = { kind: 'all' }
 
@@ -68,13 +73,14 @@ export function communityChips(rooms: readonly RoomListRow[]): CommunityChip[] {
   })
 }
 
-/** The items a chip shows: All everything, People the conversations, a community only its rooms. */
+/** The items a chip shows: All everything, People the conversations, Agents none of these, a community only its rooms. */
 export function itemsForChip<P, R extends RoomListRow>(
   items: readonly MessagesItem<P, R>[],
   chip: MessagesChip
 ): MessagesItem<P, R>[] {
   if (chip.kind === 'all') return [...items]
   if (chip.kind === 'people') return items.filter((item) => item.kind === 'person')
+  if (chip.kind === 'agents') return []
   return items.filter((item) => item.kind === 'room' && item.row.communityDid === chip.communityDid)
 }
 
