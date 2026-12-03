@@ -155,7 +155,7 @@ const useNoIdentity = (navigation: AiAgentsScreenProps['navigation']): boolean =
 
 /**
  * Above the HCP scanner's pairing command when this VTA lists no identity (eb, 283.x): a note, not a gate. The camera,
- * the paste and the command all stay usable, since temporary access needs no community.
+ * the paste and the command all stay usable, since memory access needs no community.
  */
 const ScanNeedsCommunity: React.FC<{ onJoin: () => void }> = ({ onJoin }) => {
   const { t } = useTranslation()
@@ -533,7 +533,7 @@ type Side = 'base' | 'hcp'
 /**
  * On a VTA serving HCP (283.9; Alberto: "Show both, route by code"): before this the tab drew only the HCP list, so
  * agents connected with the pairing code vanished from it. Now a two-way switch over two whole lists, each as it is
- * alone: "Your agents" (the base list) and "Temporary access" (the HCP list, unchanged). Both stay mounted, so each
+ * alone: "Your agents" (the base list) and "Memory access" (the HCP list, unchanged). Both stay mounted, so each
  * keeps its reads and its state; the one not chosen is hidden. Both segments are always there, so the switch never
  * jumps. One muted line under it says the difference (Alberto picked A, 12-02), whichever side is chosen.
  *

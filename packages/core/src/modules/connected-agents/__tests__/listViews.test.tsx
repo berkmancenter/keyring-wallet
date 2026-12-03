@@ -132,7 +132,7 @@ describe('AgentListView', () => {
       expect(list([row()], { read: true, firstTime }).tree.queryByTestId(id('AgentListSetup'))).toBeNull()
     })
 
-    it('CONTROL: left out (the Temporary access side), the one line, as before', () => {
+    it('CONTROL: left out (the Memory access side), the one line, as before', () => {
       const { tree } = list([], { read: true })
       expect(tree.getByTestId(id('AgentListNone'))).toBeTruthy()
       expect(tree.queryByTestId(id('AgentListSetup'))).toBeNull()
