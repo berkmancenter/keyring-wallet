@@ -20,10 +20,10 @@ import { AgentActions, type RevokeEntryPort } from './actions'
 import { isAgentRoomsEnabled } from './agentRoomsFlag'
 import { type AnswersOthersPorts, setAnswersOthers } from './answersOthers'
 import { ownerMediatorOf } from './chat/carrier'
-import { introduced } from './grantSend'
 import { KeyedPairingFacts } from './pairingFacts'
 import { releaseWarn } from '../trust-tasks/module/releaseLog'
 import { type AgentControl, type SettingsLocale } from './chat/control'
+import { introductionAnswered } from './chat/introduce'
 import { granterOf } from './chat/introduction'
 import { ENVELOPE_TYPE } from './chat/envelope'
 import type { AgentAccessPort } from './carriage'
@@ -314,14 +314,17 @@ export function connectedAgentsServices(
    * - with no control bound yet;
    * - while a first-sends run is going for the agent (`firstSending`), which sends the record's grant as it is then,
    *   so the two never both send it;
-   * - to an agent that has not taken its introduction, which drops anything else; `firstSends` sends it once it has.
+   * - to an agent whose introduction is not answered (`introductionAnswered`, the one check every grant send asks);
+   *   `firstSends` sends it once it is.
    */
   async function sendToBoundControl(id: string): Promise<void> {
     const bound = control
     if (!bound || typeof bound.sendVdcGrant !== 'function') return
     if (firstSending.has(id)) return
     const record = await connections.get(id)
-    if (!record || !introduced(record)) return
+    if (!record || !introductionAnswered(record, clock())) return
+    // Asked again after the read: a first-sends run that began meanwhile sends the grant itself.
+    if (firstSending.has(id)) return
     await bound.sendVdcGrant(id)
   }
   // "Answers other people" (fb-P1e): agents whose change was stored while no control was bound, sent once one is;
@@ -565,14 +568,20 @@ export function connectedAgentsServices(
       // the agent holding the grant that names room-present. Without the chat's control it waits in the record, and
       // the next connect's send carries it.
       const sender = control
-      if (sender) for (const id of reissued) await sender.sendVdcGrant(id).catch(() => undefined)
+      if (sender)
+        for (const id of reissued) {
+          // The same check as every grant send: a re-issued grant waits in the record until the introduction is answered.
+          const record = await connections.get(id)
+          if (!record || !introductionAnswered(record, clock())) continue
+          await sender.sendVdcGrant(id).catch(() => undefined)
+        }
       // A stored grant whose digest is not the one its intent carries (or with no intent at all) was never handed to
       // the carrier: an act's send started with no control bound, or a stop between the store and the intent (Brendan's
       // side, IN-1230). Sent now, to an active agent that has taken its introduction and has no first-sends run going.
       if (sender && typeof sender.intentFor === 'function')
         for (const record of await connections.list()) {
           if (reissued.includes(record.id) || record.state !== 'active' || !record.vdcGrant) continue
-          if (!introduced(record) || firstSending.has(record.id)) continue
+          if (!introductionAnswered(record, clock()) || firstSending.has(record.id)) continue
           const intent = await sender.intentFor(record.id, ENVELOPE_TYPE.vdcGrant).catch(() => undefined)
           if (intent?.grantDigest === taskDigestMultibase(record.vdcGrant)) continue
           await sender.sendVdcGrant(record.id).catch(() => undefined)
