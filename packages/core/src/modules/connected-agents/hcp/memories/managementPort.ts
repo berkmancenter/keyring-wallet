@@ -256,6 +256,12 @@ export type HcpManagementFailure =
    * refused before anything was sent. The import is not split; the caller does that, or does not import.
    */
   | { ok: false; kind: 'tooLarge' }
+  /**
+   * A chunked import was finalized (the VTA ran it) but its result could not be read or verified: the import may have
+   * been applied. Do not retry: list the entities (or run the same import with `dryRun: true`) and look first, since a
+   * retry is a new transfer and would import again.
+   */
+  | { ok: false; kind: 'outcomeUnknown' }
   | { ok: false; kind: 'unreachable' }
   | { ok: false; kind: 'off' }
 
@@ -319,7 +325,9 @@ export interface HcpManagementPort {
    *
    * A document over {@link HCP_IMPORT_SINGLE_MAX_BYTES} (UTF-8 JSON) goes in chunks (`import/initiate`, `put-chunk`
    * per chunk, `import/finalize`, the result pulled with `get-chunk`, every transfer ended) where the VTA lists all of
-   * those; else it is sent as one `hcp/import/0.1`, and the VTA decides. Over 64 MiB it is `tooLarge`, nothing sent.
+   * those; else it is sent as one `hcp/import/0.1`, and the VTA decides. When the chunked set is listed, over 64 MiB it is `tooLarge`, nothing sent;
+   * where it is not, the one-document import is tried and the VTA decides. After `import/finalize` ran, a result that
+   * cannot be read or verified is `outcomeUnknown` (never a plain error); a finalize the VTA refuses is a real error.
    */
   importContext(
     exported: Record<string, unknown>,
@@ -519,6 +527,7 @@ const fail = (
   ok: false,
   kind,
 })
+const unknownOutcome = (): HcpManagementFailure => ({ ok: false, kind: 'outcomeUnknown' })
 const shape = (): HcpManagementFailure => ({ ok: false, kind: 'error', code: 'unexpectedAnswer' })
 
 /** What a chunked import needs listed: the four tasks of the upload, plus `get-chunk` for the staged result. */
@@ -834,7 +843,10 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
    * re-request on a mismatch), then the whole against `expectedSha256` and `expectedSizeBytes`. Does not end the
    * transfer: the caller does, whatever happened.
    */
-  async function pullStaged(d: ChunkedDescriptor): Promise<HcpManagementResult<Uint8Array>> {
+  async function pullStaged(
+    d: ChunkedDescriptor,
+    digestCode = 'exportDigest'
+  ): Promise<HcpManagementResult<Uint8Array>> {
     const { bundleId, chunkCount, chunkSize, digests, sha256: expectedSha, size } = d
     const parts: Uint8Array[] = []
     let total = 0
@@ -858,7 +870,7 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
       }
       if (!bytes) return { ok: false, kind: 'error', code: 'chunkDigest' }
       total += bytes.length
-      if (total > size) return { ok: false, kind: 'error', code: 'exportDigest' }
+      if (total > size) return { ok: false, kind: 'error', code: digestCode }
       parts.push(bytes)
     }
     const whole = new Uint8Array(total)
@@ -868,7 +880,7 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
       at += part.length
     }
     if (whole.length !== size || bytesToHex(sha256(whole)) !== expectedSha)
-      return { ok: false, kind: 'error', code: 'exportDigest' }
+      return { ok: false, kind: 'error', code: digestCode }
     return { ok: true, value: whole }
   }
 
@@ -926,7 +938,7 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
     const chunkCount = Math.ceil(bytes.length / chunkSize)
     if (bytes.length < 1 || bytes.length > HCP_MAX_TRANSFER_BYTES) return fail('tooLarge')
     if (chunkCount > HCP_MAX_CHUNK_COUNT) return fail('tooLarge')
-    const chunks = Array.from({ length: chunkCount }, (_, i) => bytes.slice(i * chunkSize, (i + 1) * chunkSize))
+    const chunks = Array.from({ length: chunkCount }, (_, i) => bytes.subarray(i * chunkSize, (i + 1) * chunkSize))
     const opened = await send(
       HCP_IMPORT_INITIATE,
       {
@@ -955,23 +967,28 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
             a.bundleId === bundleId &&
             a.index === index &&
             typeof a.remainingCount === 'number' &&
-            (index < chunkCount - 1 || a.remainingCount === 0)
+            a.remainingCount === chunkCount - 1 - index &&
+            typeof a.stored === 'boolean'
               ? true
               : undefined
         )
         if (!put.ok) return put
       }
       const finalized = await send(HCP_IMPORT_FINALIZE, { bundleId }, (a) => (isObject(a) ? a.result : undefined))
-      if (!finalized.ok) return finalized
+      if (!finalized.ok) {
+        // A refusal from the VTA is a real one (not applied); an answer it gave that is not readable is not.
+        return finalized.kind === 'error' && finalized.code === 'unexpectedAnswer' ? unknownOutcome() : finalized
+      }
+      // From here the VTA has run the import: nothing that goes wrong below says it did not happen.
       const raw = finalized.value
       if (isObject(raw) && typeof raw.bundleId === 'string') resultBundleId = raw.bundleId
       const descriptor = readDescriptorObject(raw)
-      if (!descriptor) return shape()
-      const whole = await pullStaged(descriptor)
-      if (!whole.ok) return whole
+      if (!descriptor) return unknownOutcome()
+      const whole = await pullStaged(descriptor, 'importResultDigest')
+      if (!whole.ok) return unknownOutcome()
       const parsed = readJsonObject(whole.value)
       const value = parsed ? readImportResult(parsed) : undefined
-      return value ? { ok: true, value } : shape()
+      return value ? { ok: true, value } : unknownOutcome()
     } finally {
       await endTransfer(bundleId)
       if (resultBundleId !== undefined && resultBundleId !== bundleId) await endTransfer(resultBundleId)
