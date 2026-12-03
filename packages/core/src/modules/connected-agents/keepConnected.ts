@@ -31,6 +31,7 @@
 import type { Agent } from '@credo-ts/core'
 
 import { deleteKeyed, listKeyed, putKeyed } from '../trust-tasks/module/keyedRecords'
+import { sendStoredGrant } from './actions'
 import type { AgentAccessPort } from './carriage'
 import { personaSigningKeyId, type SigningKeyIdOf } from './driver'
 import { entryLive, readAgentEntry } from './entryRead'
@@ -117,6 +118,11 @@ export type KeepConnectedPorts = {
   }
   /** Where the intent is written before the send ({@link KeepConnectedIntentStore}). */
   intents: Pick<KeepConnectedIntentStore, 'put' | 'remove'>
+  /**
+   * Send the record's stored grant to the agent (`AgentControl.sendVdcGrant`), once the act has stored the persistent
+   * one (GTZW-ARKP). Absent: the grant waits in the record.
+   */
+  sendVdcGrant?: (id: string) => Promise<unknown>
 }
 
 /**
@@ -243,6 +249,8 @@ export async function keepConnected(ports: KeepConnectedPorts, id: string): Prom
   } catch {
     return fail('vdc')
   }
+  // The persistent grant goes to the agent now (GTZW-ARKP), as Extend's does; a send that fails leaves it stored.
+  await sendStoredGrant(ports.sendVdcGrant, id)
   return { ok: true }
 }
 
