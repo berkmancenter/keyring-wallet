@@ -24,6 +24,7 @@ import { BasicAppContext } from '../../../__tests__/helpers/app'
 import { setAgentConnectEnabled } from '../../modules/connected-agents/agentConnectFlag'
 import { openInMyAgent } from '../../modules/rooms/roomLinks'
 import { myAgentLinkRoute, myVtaRoute } from '../../modules/trust-tasks/module/vtiLinks'
+import { openCommunityFrom } from '../../modules/trust-tasks/screens/CommunityCardDetails'
 import AgentNoVta, { useOpenJoinCommunity } from '../../screens/agents/AgentNoVta'
 import { Screens, Stacks, TabStacks } from '../../types/navigators'
 import { testIdWithKey } from '../../utils/testable'
@@ -36,6 +37,7 @@ const Tabs = createBottomTabNavigator()
 const SettingsStack = createStackNavigator()
 const MyVtaStack = createStackNavigator()
 const AgentsStack = createStackNavigator()
+const WalletStack = createStackNavigator()
 
 let agentsNavigation: Navigates
 let settingsNavigation: Navigates
@@ -58,12 +60,32 @@ const SettingsPage = () => {
   return <Text>settings</Text>
 }
 const Page = (name: string) => () => <Text>{name}</Text>
+// A Wallet card's details: "Open Community" (CommunityCardDetails' onOpenCommunity) calls openCommunityFrom, as
+// OpenIDCredentialDetails and the Wallet list do.
+const CardPage = () => {
+  const navigation = useNavigation()
+  return (
+    <Text testID="open-community" onPress={() => openCommunityFrom(navigation, 'did:webvh:sample:community')}>
+      card
+    </Text>
+  )
+}
+// The community, with its Members (VtiCommunity's members row opens CommunityMembers in the same stack).
+const CommunityPage = () => {
+  const navigation = useNavigation() as unknown as Navigates
+  return (
+    <Text testID="members" onPress={() => navigation.navigate(Screens.CommunityMembers)}>
+      community
+    </Text>
+  )
+}
 
 const MyVta = () => (
   <MyVtaStack.Navigator initialRouteName={Screens.MyAgent}>
     <MyVtaStack.Screen name={Screens.MyAgent} component={Page('my vta home')} options={{ title: 'My VTA' }} />
     <MyVtaStack.Screen name={Screens.VtiJoin} component={Page('join')} />
-    <MyVtaStack.Screen name={Screens.VtiCommunity} component={Page('community')} />
+    <MyVtaStack.Screen name={Screens.VtiCommunity} component={CommunityPage} options={{ title: 'Community' }} />
+    <MyVtaStack.Screen name={Screens.CommunityMembers} component={Page('members')} />
     <MyVtaStack.Screen name={Screens.VtaDevices} component={Page('devices')} />
   </MyVtaStack.Navigator>
 )
@@ -79,9 +101,15 @@ const AgentsTab = () => (
     <AgentsStack.Screen name={Screens.AiAgents} component={NoVtaPage} />
   </AgentsStack.Navigator>
 )
+const WalletTab = () => (
+  <WalletStack.Navigator>
+    <WalletStack.Screen name={Screens.CredentialDetails} component={CardPage} />
+  </WalletStack.Navigator>
+)
 const TabStack = () => (
   <Tabs.Navigator screenOptions={{ headerShown: false }}>
     <Tabs.Screen name={TabStacks.MyAgentStack} component={AgentsTab} />
+    <Tabs.Screen name={TabStacks.CredentialStack} component={WalletTab} />
     <Tabs.Screen name={TabStacks.SettingStack} component={SettingStack} />
   </Tabs.Navigator>
 )
@@ -176,6 +204,45 @@ describe('"My VTA" from outside Settings opens under the Settings tab, with a ba
     expect(at.myVta).toHaveLength(2)
     // The screen opened has its back to My VTA's home (the home, under it, draws "Settings, back": the first test).
     expect(view.getByLabelText('My VTA, back')).toBeTruthy()
+  })
+
+  // IN-1245, a maintainer's exact steps on 283.16: Wallet → a card → "Open Community" → Members → back → back. Before
+  // the fix the two backs left him on My VTA's home in the root's Settings stack: no back, no tab bar.
+  it('a Wallet card\'s "Open Community", then Members, back and back: My VTA\'s home, on the tabs, with its back', async () => {
+    const { ref, view } = showApp()
+    // The transitions end before each press: a card still opening takes no touches.
+    const settle = () => act(() => new Promise((done) => setTimeout(done, 1000)))
+    await act(async () => {
+      agentsNavigation.navigate(TabStacks.CredentialStack)
+    })
+    await settle()
+    await act(async () => {
+      fireEvent.press(view.getByTestId('open-community'))
+    })
+    await settle()
+    expect(where(ref).myVta).toEqual([Screens.MyAgent, Screens.VtiCommunity])
+    await act(async () => {
+      fireEvent.press(view.getByTestId('members'))
+    })
+    await settle()
+    expect(where(ref).myVta).toEqual([Screens.MyAgent, Screens.VtiCommunity, Screens.CommunityMembers])
+    await act(async () => {
+      fireEvent.press(view.getByLabelText('Community, back'))
+    })
+    await settle()
+    await act(async () => {
+      fireEvent.press(view.getByLabelText('My VTA, back'))
+    })
+    await settle()
+    expect(where(ref)).toEqual({
+      top: Stacks.TabStack,
+      tab: TabStacks.SettingStack,
+      settings: [Screens.Settings, Screens.MyVta],
+      myVta: [Screens.MyAgent],
+    })
+    expect(view.getByLabelText(BACK)).toBeTruthy()
+    // The tab bar: the Wallet tab's button is there to press.
+    expect(view.getByLabelText(new RegExp(`^${TabStacks.CredentialStack}, tab`))).toBeTruthy()
   })
 
   it('control: Settings, then My VTA, is as it was: the same place, and the same back', async () => {
