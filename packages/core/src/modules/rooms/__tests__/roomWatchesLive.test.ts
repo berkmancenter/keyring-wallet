@@ -9,6 +9,7 @@ import {
   LIVE_NO_ANSWER_MS,
   LIVE_RENEW_BEFORE_MS,
   LIVE_RETRY_MS,
+  LIVE_SILENT_MS,
   RoomWatches,
   WATCH_LEASE_SECONDS,
 } from '../real/roomWatches'
@@ -561,5 +562,124 @@ describe('a watch answer', () => {
       parseWatch(answer({ roomId: ROOM, armed: true, expiresAt: at, live: 'true' })).watches[0].live
     ).toBeUndefined()
     expect(parseWatch(answer({ roomId: ROOM, armed: false, live: true })).watches[0].live).toBeUndefined()
+  })
+})
+
+// Report 4ATE-SXGE (283.14): back from the background, the session's socket was silent and then reopened. A watch asked
+// on the old socket was never answered, a push that came while a watch was being asked for was dropped, and a live
+// watch whose renewal got no answer kept the room on its 120 s poll.
+describe('a renewed session, and a watch that is not answered', () => {
+  const held = () => {
+    let release: (value: unknown) => void = () => undefined
+    const promise = new Promise((resolve) => (release = resolve))
+    return { promise, release }
+  }
+  const flush = async () => {
+    for (let i = 0; i < 12; i++) await Promise.resolve()
+  }
+
+  test('a renewal unanswered this long is about 10 s: the open room tick', () => {
+    expect(LIVE_SILENT_MS).toBe(10_000)
+  })
+
+  test('a live room is asked live again, reads as not watched until answered, and is said once', async () => {
+    const s = setUp()
+    s.watches.want(ROOM, MEMBER, HOST, 4, { live: true })
+    await s.settled()
+    expect(s.watches.watched(ROOM)).toBe(true)
+    s.watches.sessionRenewed()
+    expect(s.watches.watched(ROOM)).toBe(false)
+    await s.settled()
+    expect(s.asked()).toEqual(['0.2 live', '0.2 live'])
+    expect(s.sent[1].payload.rooms).toEqual([{ roomId: ROOM, sinceVersion: 4 }])
+    expect(s.watches.watched(ROOM)).toBe(true)
+    expect(s.lines().filter((l) => l.includes('renewed'))).toEqual([
+      'rooms: the session to the agent was renewed: 1 watches asked again',
+    ])
+  })
+
+  test('a room armed one-shot is armed again from the version it held', async () => {
+    const s = setUp()
+    s.watches.want(ROOM, MEMBER, HOST, 4)
+    await s.settled()
+    s.watches.sessionRenewed()
+    expect(s.watches.watched(ROOM)).toBe(false)
+    await s.settled()
+    expect(s.asked()).toEqual(['0.2', '0.2'])
+    expect(s.sent[1].payload.rooms).toEqual([{ roomId: ROOM, sinceVersion: 4 }])
+    expect(s.watches.watched(ROOM)).toBe(true)
+  })
+
+  test('CONTROL: a room polled, or whose watch has fired, is not asked again, and nothing is said', async () => {
+    const s = setUp()
+    s.watches.want(ROOM, MEMBER, HOST, 4)
+    await s.settled()
+    expect(s.watches.signal(signal())).toBe(ROOM)
+    s.watches.sessionRenewed()
+    await s.settled()
+    expect(s.asked()).toEqual(['0.2'])
+    expect(s.lines().some((l) => l.includes('renewed'))).toBe(false)
+  })
+
+  test('a push while the watch is being asked for again is read once; CONTROL: one naming another member is not', async () => {
+    const s = setUp()
+    s.watches.want(ROOM, MEMBER, HOST, 4)
+    await s.settled()
+    const answer = held()
+    s.replies.answer = () => answer.promise
+    s.watches.sessionRenewed()
+    await flush()
+    expect(s.watches.signal(signal({ member: 'did:key:someone-else' }))).toBeUndefined()
+    expect(s.watches.signal(signal())).toBe(ROOM)
+    answer.release(liveHost(s.sent[s.sent.length - 1], s.clock.now))
+    await s.settled()
+    expect(s.watches.watched(ROOM)).toBe(true)
+  })
+
+  test('a room let go while live is armed one-shot; a push of the live watch meanwhile is read', async () => {
+    const s = setUp()
+    s.watches.want(ROOM, MEMBER, HOST, 4, { live: true })
+    await s.settled()
+    const answer = held()
+    s.replies.answer = () => answer.promise
+    s.watches.want(ROOM, MEMBER, HOST, 4, { live: false })
+    await flush()
+    expect(s.watches.signal(signal())).toBe(ROOM)
+    answer.release(liveHost(s.sent[s.sent.length - 1], s.clock.now))
+    await s.settled()
+  })
+
+  test(`a live renewal with no answer for ${LIVE_SILENT_MS / 1000} s reads as not watched, until it is answered`, async () => {
+    const s = setUp()
+    s.watches.want(ROOM, MEMBER, HOST, 4, { live: true })
+    await s.settled()
+    s.clock.now += LIVE_LEASE_SECONDS * 1000 - LIVE_RENEW_BEFORE_MS
+    const answer = held()
+    s.replies.answer = () => answer.promise
+    s.watches.renew(ROOM)
+    await flush()
+    expect(s.asked()).toEqual(['0.2 live', '0.2 live'])
+    s.clock.now += LIVE_SILENT_MS - 1
+    expect(s.watches.watched(ROOM)).toBe(true)
+    s.clock.now += 1
+    expect(s.watches.watched(ROOM)).toBe(false)
+    answer.release(liveHost(s.sent[1], s.clock.now))
+    await s.settled()
+    expect(s.watches.watched(ROOM)).toBe(true)
+  })
+
+  test('the switch off: a renewal asks nothing, says nothing, and leaves the watch as it was held', async () => {
+    const s = setUp()
+    s.watches.want(ROOM, MEMBER, HOST, 4, { live: true })
+    await s.settled()
+    const deps = (s.watches as unknown as { deps: { on: () => boolean } }).deps
+    deps.on = () => false
+    s.watches.sessionRenewed()
+    await s.settled()
+    expect(s.asked()).toEqual(['0.2 live'])
+    expect(s.lines().some((l) => l.includes('renewed'))).toBe(false)
+    // Back on: the live watch held before is still held.
+    deps.on = () => true
+    expect(s.watches.watched(ROOM)).toBe(true)
   })
 })

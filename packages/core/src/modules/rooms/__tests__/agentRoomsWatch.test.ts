@@ -18,6 +18,7 @@ function setUp({
   liveDelivery = true,
 }: { served?: string[]; /** null: the backend does not say. */ liveDelivery?: boolean | null } = {}) {
   const signals = new Set<(payload: Record<string, unknown>) => void>()
+  const renewals = new Set<() => void>()
   const agentTask = jest.fn(async (type: string, payload: Record<string, unknown>) => {
     switch (type) {
       case ROOMS_TASK.keysList02:
@@ -70,6 +71,10 @@ function setUp({
       signals.add(listener)
       return () => void signals.delete(listener)
     },
+    onAgentSessionRenewed: (listener) => {
+      renewals.add(listener)
+      return () => void renewals.delete(listener)
+    },
   }
   const service = new AgentRoomsService(b)
   const watchesSent = () =>
@@ -81,7 +86,11 @@ function setUp({
   const settle = async () => {
     for (let i = 0; i < 10; i++) await Promise.resolve()
   }
-  return { service, agentTask, watchesSent, push, signals, settle }
+  /** The session to the agent renewed (its socket reopened, the session replaced). */
+  const renew = () => {
+    for (const l of [...renewals]) l()
+  }
+  return { service, agentTask, watchesSent, push, signals, renewals, renew, settle }
 }
 
 const changed = (over: Record<string, unknown> = {}) => ({
@@ -184,4 +193,36 @@ test('a backend that does not say live delivery is on: nothing is armed (fails c
   s.service.watchRoom(ROOM, 4)
   await s.settle()
   expect(s.watchesSent()).toEqual([])
+})
+
+describe('the session to the agent renewed (report 4ATE-SXGE)', () => {
+  test("the room's watch is asked again, from the version it held, and reads as not watched until answered", async () => {
+    const s = await listed(setUp())
+    s.service.watchRoom(ROOM, 4)
+    await s.settle()
+    const stop = s.service.onRoomChanged(jest.fn())
+    expect(s.service.roomWatched(ROOM)).toBe(true)
+    s.renew()
+    // Not watched while asked again: the room's tick reads it meanwhile.
+    expect(s.service.roomWatched(ROOM)).toBe(false)
+    await s.settle()
+    expect(s.watchesSent()).toEqual([
+      expect.objectContaining({ rooms: [{ roomId: ROOM, sinceVersion: 4 }] }),
+      expect.objectContaining({ member: COMMUNITY.personaDid, host: HOST, rooms: [{ roomId: ROOM, sinceVersion: 4 }] }),
+    ])
+    expect(s.service.roomWatched(ROOM)).toBe(true)
+    stop()
+  })
+
+  test('renewals are heard only while someone listens, as signals are', async () => {
+    const s = await listed(setUp())
+    expect(s.renewals.size).toBe(0)
+    const stopA = s.service.onRoomChanged(jest.fn())
+    const stopB = s.service.onRoomChanged(jest.fn())
+    expect(s.renewals.size).toBe(1)
+    stopA()
+    expect(s.renewals.size).toBe(1)
+    stopB()
+    expect(s.renewals.size).toBe(0)
+  })
 })

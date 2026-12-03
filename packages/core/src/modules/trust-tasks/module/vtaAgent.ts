@@ -956,6 +956,9 @@ export class VtaAgentController {
       onRepliesStalled: (stalled) => {
         if (this.current?.client === client) this.set({ repliesStalled: stalled })
       },
+      onSessionRenewed: () => {
+        if (this.current?.client === client) this.sessionRenewed()
+      },
     })
     // The client replaced for the agent an unlock handed over keeps what the
     // screen shows: the new session opens quietly behind it.
@@ -3714,6 +3717,8 @@ export class VtaAgentController {
         releaseWarn(
           `[VTA] back online ${Math.round((this.now() - this.droppedAt) / 100) / 10} s after the drop (${tries} ${tries === 1 ? 'retry' : 'retries'})`
         )
+      // Back after a drop: a new client's first session renews nothing it knows of, and is said here.
+      if (this.droppedAt !== undefined) this.sessionRenewed()
       this.droppedAt = undefined
       this.dispatch({ type: 'sessionOpened' })
       void this.noteReached(agent, link.vtaDid)
@@ -3908,6 +3913,29 @@ export class VtaAgentController {
     const current = this.current
     this.current = undefined
     await current?.client.disconnect().catch(() => undefined)
+  }
+
+  /** Who hears that the session to the agent was renewed (`onSessionRenewed`): the rooms service, while one runs. */
+  private readonly sessionRenewals = new Set<() => void>()
+
+  /**
+   * Hear each renewal of the session to the agent: its socket reopened, the session replaced, or the link back after a
+   * drop. Nothing asked on the old socket is sent again, so a room's watch asked there may never be answered, and the
+   * room would wait on it (report 4ATE-SXGE). Returns the way to stop hearing them.
+   */
+  onSessionRenewed(listener: () => void): () => void {
+    this.sessionRenewals.add(listener)
+    return () => this.sessionRenewals.delete(listener)
+  }
+
+  private sessionRenewed(): void {
+    for (const listener of [...this.sessionRenewals]) {
+      try {
+        listener()
+      } catch {
+        /* one listener's failure is not the others' */
+      }
+    }
   }
 
   /** Who hears a room's change signal (`rooms/keys/changed/0.1`): the rooms service, while one runs. */
