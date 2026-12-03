@@ -23,6 +23,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from 'react'
@@ -113,7 +114,16 @@ export function useHcpPorts(): HcpPorts {
  * The HCP connections, revoked ones included (`./status.ts` words each). Opening the list reconciles first, as
  * `useAgentConnections` does, so an approval left in flight is completed or revoked before the list is read.
  */
-export function useHcpConnections(): { connections: HcpConnection[]; loading: boolean; refresh: () => Promise<void> } {
+export function useHcpConnections(): {
+  connections: HcpConnection[]
+  loading: boolean
+  refresh: () => Promise<void>
+  /**
+   * The same refresh, resolving once the stored list is drawn (pull to refresh's spinner stops there); the reconcile
+   * and its redraw go on as `refresh`'s do.
+   */
+  pull: () => Promise<void>
+} {
   const services = useConnectedAgentsServices()
   const { store } = useHcpPorts()
   const load = useCallback(async () => {
@@ -121,7 +131,30 @@ export function useHcpConnections(): { connections: HcpConnection[]; loading: bo
     return store.list()
   }, [services, store])
   const { value, loading, refresh } = useLoaded(load, [] as HcpConnection[])
-  return { connections: value, loading, refresh }
+  // Pull to refresh (283.13): the stored list drawn at once, over the list shown when it began; the reconciled list
+  // replaces it when it lands (newest wins: it is never drawn over a reconciled list that landed while it was read).
+  const shownNow = useRef(value)
+  shownNow.current = value
+  const live = useRef(true)
+  useEffect(() => {
+    live.current = true
+    return () => {
+      live.current = false
+    }
+  }, [])
+  const [drawn, setDrawn] = useState<{ over: HcpConnection[]; list: HcpConnection[] }>()
+  const pull = useCallback(async () => {
+    const over = shownNow.current
+    void refresh().catch(() => undefined)
+    try {
+      const list = await store.list()
+      if (live.current && shownNow.current === over) setDrawn({ over, list })
+    } catch {
+      // Not read: the list shown stays until the reconciled read.
+    }
+  }, [refresh, store])
+  const connections = drawn && drawn.over === value ? drawn.list : value
+  return { connections, loading, refresh, pull }
 }
 
 /**
