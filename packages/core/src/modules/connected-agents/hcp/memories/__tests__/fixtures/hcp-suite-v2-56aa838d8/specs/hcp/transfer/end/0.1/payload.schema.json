@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://trusttasks.org/spec/hcp/transfer/end/0.1",
+  "title": "HCP — End Transfer — payload",
+  "description": "Ends a chunked HCP transfer — a staged export, an import being uploaded, or a staged import result — so that the provider discards what it holds for it at once rather than at expiry. Sent when a retrieval is complete, or to abandon a transfer. The outer document members (id, type, issuer, recipient, issuedAt, expiresAt, proof) are owned by the framework — SPEC §6.3. Every bound in this schema is a Trust Tasks framework bound (SPEC §7.3 item 19), not an HCP requirement; the chunk bounds are those of the chunked transfer algorithm the backup family defines (specs/backup/initiate-export/0.1, Chunked transfer), reused unchanged.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["bundleId"],
+  "properties": {
+    "bundleId": {
+      "$ref": "../../../../vta/_shared/0.1/backup-transfer.schema.json#/$defs/BundleId",
+      "description": "The transfer to end."
+    },
+    "ext": {
+      "$ref": "../../../../_framework/0.4/framework.schema.json#/$defs/Ext",
+      "description": "Ecosystem-defined extension members per SPEC.md §4.5.1. A producer MUST NOT put an access token, a chunk's bytes or any context in `ext`."
+    }
+  },
+  "$defs": {
+    "Response": {
+      "$anchor": "response",
+      "title": "HCP — End Transfer — response payload",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bundleId", "ended"],
+      "description": "The transfer is ended. Failures use trust-task-error, not this shape.",
+      "properties": {
+        "bundleId": {
+          "$ref": "../../../../vta/_shared/0.1/backup-transfer.schema.json#/$defs/BundleId",
+          "description": "Echoed."
+        },
+        "ended": {
+          "type": "boolean",
+          "const": true,
+          "description": "Always true: the provider holds nothing more for the transfer."
+        },
+        "ext": {
+          "$ref": "../../../../_framework/0.4/framework.schema.json#/$defs/Ext",
+          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1. A producer MUST NOT put an access token, a chunk's bytes or any context in `ext`."
+        }
+      }
+    }
+  }
+}

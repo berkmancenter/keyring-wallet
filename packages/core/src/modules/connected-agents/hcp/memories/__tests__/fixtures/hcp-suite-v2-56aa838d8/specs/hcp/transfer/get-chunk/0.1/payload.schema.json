@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://trusttasks.org/spec/hcp/transfer/get-chunk/0.1",
+  "title": "HCP — Get Transfer Chunk — payload",
+  "description": "Asks the provider for one chunk of a staged HCP transfer — a chunked export (hcp/export/initiate) or a chunked import's result (hcp/import/finalize) — by index. Non-consuming: the same request may be repeated and returns the same bytes while the transfer is live. The outer document members (id, type, issuer, recipient, issuedAt, expiresAt, proof) are owned by the framework — SPEC §6.3. Every bound in this schema is a Trust Tasks framework bound (SPEC §7.3 item 19), not an HCP requirement; the chunk bounds are those of the chunked transfer algorithm the backup family defines (specs/backup/initiate-export/0.1, Chunked transfer), reused unchanged.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["bundleId", "index"],
+  "properties": {
+    "bundleId": {
+      "$ref": "../../../../vta/_shared/0.1/backup-transfer.schema.json#/$defs/BundleId",
+      "description": "The staged transfer, as named by its descriptor."
+    },
+    "index": {
+      "$ref": "../../../../vta/_shared/0.1/backup-transfer.schema.json#/$defs/ChunkIndex",
+      "description": "Which chunk. Zero-based, below the manifest's chunkCount."
+    },
+    "ext": {
+      "$ref": "../../../../_framework/0.4/framework.schema.json#/$defs/Ext",
+      "description": "Ecosystem-defined extension members per SPEC.md §4.5.1. A producer MUST NOT put an access token, a chunk's bytes or any context in `ext`."
+    }
+  },
+  "$defs": {
+    "Response": {
+      "$anchor": "response",
+      "title": "HCP — Get Transfer Chunk — response payload",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bundleId", "index", "digestMultibase", "data", "expiresAt"],
+      "description": "One chunk. Failures use trust-task-error, not this shape.",
+      "properties": {
+        "bundleId": {
+          "$ref": "../../../../vta/_shared/0.1/backup-transfer.schema.json#/$defs/BundleId",
+          "description": "Echoed, so a chunk that arrives late or out of order is attributable without the request."
+        },
+        "index": {
+          "$ref": "../../../../vta/_shared/0.1/backup-transfer.schema.json#/$defs/ChunkIndex",
+          "description": "Echoed, for the same reason."
+        },
+        "digestMultibase": {
+          "$ref": "../../../../_framework/0.4/framework.schema.json#/$defs/DigestMultibase",
+          "description": "Digest of this chunk's raw bytes, restated from the manifest. The Management Client checks `data` against the manifest's digest for this index, never against this member alone."
+        },
+        "data": {
+          "$ref": "../../../../vta/_shared/0.1/backup-transfer.schema.json#/$defs/ChunkData",
+          "description": "The chunk's bytes, base64url-encoded without padding. Unlike a backup bundle's, these bytes are not encrypted: a chunk is part of the person's context in the clear, and is handled as the export is."
+        },
+        "expiresAt": {
+          "$ref": "../../../../vta/_shared/0.1/backup-transfer.schema.json#/$defs/ExpiresAt",
+          "description": "The transfer's current expiry, which the provider MAY have moved later on serving this chunk."
+        },
+        "ext": {
+          "$ref": "../../../../_framework/0.4/framework.schema.json#/$defs/Ext",
+          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1. A producer MUST NOT put an access token, a chunk's bytes or any context in `ext`."
+        }
+      }
+    }
+  }
+}

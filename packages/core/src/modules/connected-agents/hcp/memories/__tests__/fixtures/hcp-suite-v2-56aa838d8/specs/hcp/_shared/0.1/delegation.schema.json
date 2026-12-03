@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://trusttasks.org/spec/hcp/_shared/0.1/delegation.schema.json",
+  "title": "HCP — Delegation",
+  "description": "The Human Context Protocol (HCP) 2.0-draft-3 delegation (Delegated Authorization Profile, HCP 17.2), shared by the hcp/* tasks. Written for this registry from the HCP 2.0-draft-3 specification text (CC BY 4.0, https://github.com/loyalagents/hcp-spec), with attribution, and checked against the shapes HCP publishes for the same draft; not copied from HCP's own schema files. Open, as HCP's own shapes are. Where this schema and the HCP text differ, the HCP text governs. Every maxLength, maxItems and maxProperties in this schema is a Trust Tasks framework bound (SPEC §7.3 item 19), not an HCP requirement; so is every minLength or minItems of 1 on a member HCP's own schema allows to be empty, which an hcp/* party never writes empty. hcp/import applies neither to an export it takes.",
+  "$defs": {
+    "Delegation": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["delegationId", "subject", "delegate", "relationship", "basis", "scope", "term"],
+      "description": "One natural person's authority to act as Authorizing Principal for the Context Subject (HCP 17.2). The Authorization Service establishes it and the provider holds its record; neither the Context Subject nor the delegate may change it, and a change is a new delegation (HCP 17.2).",
+      "properties": {
+        "delegationId": {
+          "$ref": "common.schema.json#/$defs/Urn",
+          "description": "Stable for the life of the delegation; named by every grant issued under it and by audit events (HCP 17.2)."
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["id"],
+          "description": "The Context Subject (HCP 17.2).",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048,
+              "description": "The Context Subject's identifier."
+            }
+          }
+        },
+        "delegate": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["id", "name"],
+          "description": "The delegate: a natural person, with a name the Context Subject can recognize (HCP 17.1, 17.2).",
+          "properties": {
+            "id": { "type": "string", "minLength": 1, "maxLength": 2048, "description": "The delegate's identifier." },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "description": "A name the Context Subject can recognize."
+            }
+          }
+        },
+        "relationship": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^(parent-or-guardian|legal-guardian|attorney-in-fact|caregiver|[a-zA-Z][a-zA-Z0-9+.-]*:\\S+)$",
+          "description": "The delegate's relationship to the Context Subject: a value registered in HCP A.1 (`parent-or-guardian`, `legal-guardian`, `attorney-in-fact`, `caregiver`) or an absolute URI. It confers nothing by itself; `scope` sets what the delegate may do (HCP 17.2). Distinct from an entry's reserved `subject.relationship` (HCP 11.3). The pattern admits the slug or an absolute URI's outline only: it carries no `format: uri`, which would refuse every slug, so checking that a custom value is a well-formed absolute URI, as HCP's prose requires (HCP A.3), is the consumer's check."
+        },
+        "basis": {
+          "$ref": "#/$defs/DelegationBasis",
+          "description": "What the authority rests on, and how the Authorization Service established it (HCP 17.3)."
+        },
+        "scope": {
+          "$ref": "#/$defs/DelegationScope",
+          "description": "The categories and actions the delegate may authorize (HCP 17.4)."
+        },
+        "term": { "$ref": "#/$defs/DelegationTerm", "description": "When the delegation ends (HCP 17.2)." },
+        "mayDelegate": {
+          "type": "boolean",
+          "description": "True where the delegate may appoint a sub-delegate (HCP 17.10). Absent means false. Recorded by the Authorization Service (HCP 17.2)."
+        },
+        "ended": {
+          "$ref": "#/$defs/DelegationEnded",
+          "description": "Absent while the delegation holds; set when it ends, with the reason (HCP 17.6)."
+        }
+      }
+    },
+    "DelegationBasis": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["method", "description", "establishedBy", "establishedAt"],
+      "description": "What a delegation's authority rests on (HCP 17.3). Where `method` is `evidence`, `evidence` is present with at least one item; `parent` is present exactly where `method` is `delegated` (HCP 17.3, 17.10). Those rules are not checked by the schema: the registry's Rust generator does not support `if`/`then`/`else`, so a validator does not check them.",
+      "properties": {
+        "method": {
+          "type": "string",
+          "enum": ["appointed", "attested", "evidence", "delegated", "unspecified"],
+          "description": "How the authority was established (HCP 17.3). `unspecified` is used only for a delegation converted from HCP v1 and MUST NOT be presented to anyone as `attested` (HCP 17.3, 17.8)."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "What the authority rests on, shown to the Context Subject and the delegate (HCP 17.3). The maxLength is a framework bound, not an HCP requirement."
+        },
+        "parent": {
+          "$ref": "common.schema.json#/$defs/Urn",
+          "description": "For a sub-delegation (`method` `delegated`), the delegation it came from (HCP 17.10)."
+        },
+        "evidence": {
+          "type": "array",
+          "maxItems": 16,
+          "items": { "$ref": "context-entry.schema.json#/$defs/EvidenceItem" },
+          "description": "The evidence presented, for `method` `evidence`: a credential of guardianship, a court order, a power of attorney. A Verifiable Credential is held whole, as an entry's evidence item is (HCP 17.3, 4.2.2). The maxItems is a framework bound, not an HCP requirement."
+        },
+        "covers": {
+          "type": "array",
+          "maxItems": 256,
+          "items": { "$ref": "common.schema.json#/$defs/Category" },
+          "description": "The High-sensitivity and custom categories the basis extends to; only these may be in `scope` (HCP 17.4). The maxItems is a framework bound, not an HCP requirement."
+        },
+        "establishedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "description": "The Authorization Service that established the delegation (HCP 17.2)."
+        },
+        "establishedAt": {
+          "$ref": "common.schema.json#/$defs/Instant",
+          "description": "When the delegation was established (HCP 17.2)."
+        }
+      }
+    },
+    "DelegationScope": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["categories", "actions"],
+      "description": "The categories and actions a delegate may authorize; every category is named, with no wildcard (HCP 17.4).",
+      "properties": {
+        "categories": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "items": { "$ref": "common.schema.json#/$defs/Category" },
+          "description": "The categories in scope (HCP 17.4). The maxItems is a framework bound, not an HCP requirement."
+        },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": { "type": "string", "enum": ["read", "write"] },
+          "description": "The actions in scope (HCP 17.2, 6.1.5)."
+        }
+      }
+    },
+    "DelegationTerm": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["endsAt", "atMajority"],
+      "description": "When a delegation ends: at `endsAt`, and at the Context Subject's age of majority where `atMajority` is true (HCP 17.2).",
+      "properties": {
+        "endsAt": {
+          "type": ["string", "null"],
+          "format": "date-time",
+          "description": "When the delegation ends; null where no end is known (HCP 17.2)."
+        },
+        "atMajority": {
+          "type": "boolean",
+          "description": "True where the delegation ends at the Context Subject's age of majority, which the Authorization Service determines under the law that applies (HCP 17.2)."
+        }
+      }
+    },
+    "DelegationEnded": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["at", "reason"],
+      "description": "How and when a delegation ended (HCP 17.6). The member name `at` is HCP's own, carried verbatim.",
+      "properties": {
+        "at": {
+          "$ref": "common.schema.json#/$defs/Instant",
+          "description": "When the delegation ended (HCP 17.2, 17.6)."
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "majority",
+            "expiry",
+            "basis-ended",
+            "relinquished",
+            "ended-by-subject",
+            "parent-ended",
+            "ended-by-delegate"
+          ],
+          "description": "Why it ended (HCP 17.6). HCP's own values, carried verbatim."
+        }
+      }
+    }
+  }
+}
