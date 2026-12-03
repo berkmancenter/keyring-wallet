@@ -264,6 +264,8 @@ const HCP_TEST_IDS: string[] = [
   'HcpAnswersUnconfirmed',
   'HcpApprove',
   'HcpApproveButton',
+  'HcpApproveFullId',
+  'HcpApproveFullIdText',
   'HcpApproveNotSignIn',
   'HcpApprovePurposes',
   'HcpApproveRow',

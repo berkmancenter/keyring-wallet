@@ -943,6 +943,8 @@
     "HcpAnswersUnconfirmed": ["src/modules/connected-agents/hcp/screens/HcpAnswersRow.tsx"],
     "HcpApprove": ["src/modules/connected-agents/hcp/screens/HcpApproveView.tsx"],
     "HcpApproveButton": ["src/modules/connected-agents/hcp/screens/HcpApproveView.tsx"],
+    "HcpApproveFullId": ["src/modules/connected-agents/hcp/screens/HcpApproveView.tsx"],
+    "HcpApproveFullIdText": ["src/modules/connected-agents/hcp/screens/HcpApproveView.tsx"],
     "HcpApproveNotSignIn": ["src/modules/connected-agents/hcp/screens/HcpApproveView.tsx"],
     "HcpApprovePurposes": ["src/modules/connected-agents/hcp/screens/HcpApproveView.tsx"],
     "HcpApproveRow": ["src/modules/connected-agents/hcp/screens/HcpApproveView.tsx"],

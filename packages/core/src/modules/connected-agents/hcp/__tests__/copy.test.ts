@@ -45,6 +45,9 @@ const KEYS: HcpCopyKey[] = [
   // Added at review: terms V0 cannot approve (not temporary; an expiry outside the next 24 hours).
   'ApproveNotTemporary',
   'ApproveBadTerm',
+  'ApproveClientName',
+  'ApproveShowFullId',
+  'ApproveHideFullId',
   // Added for the VTI hcp.md §5.1 contract: "not signing in" is Keyring's own line, no longer an effect.
   'ApproveNotSignIn',
   // Added for the "Telling…" rule: not told with the time past; already expired; already disconnected.

@@ -54,6 +54,9 @@ export type HcpCopyKey =
   | 'ApproveAllowsPurposes'
   | 'ApproveNotTemporary'
   | 'ApproveBadTerm'
+  | 'ApproveClientName'
+  | 'ApproveShowFullId'
+  | 'ApproveHideFullId'
 
 /**
  * The keys for a refusal (added after the brief, at review): unlike `RevokeUnreachable` and `MemoryNotSaved`, the
@@ -178,6 +181,26 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     en: '"{{name}}" didn\'t say what it needs this for. If you approve, it may use it for any of these:',
     fr: "« {{name}} » n'a pas dit à quoi cela lui sert. Si vous approuvez, il pourra l'utiliser pour chacun de ces usages :",
     ptBr: '"{{name}}" não disse para que precisa disso. Se você aprovar, ele poderá usar para qualquer um destes fins:',
+    source: 'PROPOSED',
+  },
+  // Added with the readable approve rows. The name is the agent's own claim (it can say anything), so the line says so
+  // and the shortened key always stands beside it; the full key is one tap away.
+  ApproveClientName: {
+    en: 'It calls itself "{{name}}" ({{key}}).',
+    fr: 'Il se présente comme « {{name}} » ({{key}}).',
+    ptBr: 'Ele se apresenta como "{{name}}" ({{key}}).',
+    source: 'PROPOSED',
+  },
+  ApproveShowFullId: {
+    en: 'Show full ID',
+    fr: "Afficher l'identifiant complet",
+    ptBr: 'Mostrar o ID completo',
+    source: 'PROPOSED',
+  },
+  ApproveHideFullId: {
+    en: 'Hide full ID',
+    fr: "Masquer l'identifiant complet",
+    ptBr: 'Ocultar o ID completo',
     source: 'PROPOSED',
   },
   // Added at review: V0 approves a temporary grant only, so a request to stay connected is declined.
