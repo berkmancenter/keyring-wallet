@@ -124,6 +124,18 @@ describe('reissueDueGrants: listed is not live (VTA 0.87.2 keeps an expired entr
 })
 
 describe('reissueDueGrants', () => {
+  // A grant names the agent's key: none is issued for a key its pairing did not confirm.
+  it('no grant is issued under a changed key or another agent key; CONTROL: the confirmed one is re-issued', async () => {
+    const changed = persistent('did:key:z6MkChanged', 47 * HOUR, { keyChanged: true })
+    const moved = persistent('did:key:z6MkMoved', 47 * HOUR, { agentDid: 'did:key:z6MkAnotherKey' })
+    const confirmed = persistent('did:key:z6MkConfirmed', 47 * HOUR)
+    const reads = new Map([changed, moved, confirmed].map((r) => [r.id, listed(r.agentDid)]))
+    const { result, sign, db } = run([changed, moved, confirmed], reads)
+    expect(await result).toEqual({ reissued: [confirmed.id], failed: [] })
+    expect(sign.sent).toHaveLength(1)
+    expect(db.updated).toEqual([confirmed.id])
+  })
+
   it('re-issues a grant with 48 hours or less left, and leaves one with more alone', async () => {
     const due = persistent('did:key:z6MkDue', 47 * HOUR)
     const lapsed = persistent('did:key:z6MkLapsed', -HOUR)

@@ -101,7 +101,7 @@ import {
   signEnvelope,
   type UnsignedEnvelope,
 } from './envelope'
-import { introduce, type IntroduceInput, type IntroduceResult } from './introduce'
+import { confirmedKey, introduce, type IntroduceInput, type IntroduceResult } from './introduce'
 import type { SeenIdStore } from './seenIds'
 import { isSettingsLocale, type SettingsLocale } from './settingsLocale'
 
@@ -214,8 +214,15 @@ export interface AgentControlDeps {
 /** A send's outcome: the carrier's result, and the envelope id it carried. */
 export type ControlSendResult = CarrierResult & { envelopeId: string }
 
-/** Why a send was not attempted: no record, or (for the grant) no grant stored or the agent not `active`. */
-export type ControlSendSkipped = { result: 'noRecord' } | { result: 'noGrant' } | { result: 'notActive' }
+/**
+ * Why a send was not attempted: no record, (for the grant) no grant stored or the agent not `active`, or the agent's
+ * key not confirmed (`notConfirmed`: {@link confirmedKey}; an intent stays, and goes once the key is confirmed again).
+ */
+export type ControlSendSkipped =
+  | { result: 'noRecord' }
+  | { result: 'noGrant' }
+  | { result: 'notActive' }
+  | { result: 'notConfirmed' }
 
 /** A room offer's members (the vectors' `room-offer`, at 1.1): P1 rooms. */
 export type RoomOffer = {
@@ -532,9 +539,15 @@ export class AgentControl {
     type: EnvelopeType,
     payload: Record<string, unknown>,
     options: { id?: string; at?: number } = {}
-  ): Promise<ControlSendResult> {
+  ): Promise<ControlSendResult | { result: 'notConfirmed' }> {
     const { chatDid } = await ensureChatIdentity(this.deps.store, record, this.deps.kms)
     const current = (await this.deps.store.get(record.id)) ?? { ...record, chatDid }
+    // Every send goes to the agent's confirmed key, and only there: the one check introduce uses for `answered`
+    // (confirmedKey). Nothing is signed or sent otherwise; an intent stays and goes once the key is confirmed again.
+    // The revoke notice is the one send that goes to an agent no longer connected, and is left as it was.
+    if (envelopeBaseType(type) !== BASE.revoked && !confirmedKey(current, this.now, chatDid)) {
+      return { result: 'notConfirmed' }
+    }
     const unsigned: UnsignedEnvelope = buildEnvelope({
       type,
       recipient: current.agentDid,

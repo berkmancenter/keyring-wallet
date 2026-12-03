@@ -1048,18 +1048,23 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
   }
   const settle = () => new Promise((r) => setTimeout(r, 10))
 
+  // Under a changed key Extend issues no grant at all (grants are issued only for the confirmed key); for another chat
+  // identity it extends, and the grant waits for the introduction.
   it.each([
-    ['under a key changed since its pairing', { keyChanged: true }],
-    ['with an introduction kept for another chat identity', { chatDid: 'did:key:z6MkAnotherChat' }],
-  ])('CONTROL: Extend for an agent %s sends nothing (the same check as every grant send)', async (_what, over) => {
-    const record = agentRecord({ ...answeredIntroduction(), ...over })
-    const t = extendable(record)
-    await t.store.put(record)
-    t.services.bindControl!({ sendVdcGrant: t.sendVdcGrant, intentFor: t.intentFor } as never)
-    expect(await t.services.actions.extend(record.id)).toEqual({ ok: true })
-    await settle()
-    expect(t.sendVdcGrant).not.toHaveBeenCalled()
-  })
+    ['under a key changed since its pairing', { keyChanged: true }, { ok: false, code: 'vdc' }],
+    ['with an introduction kept for another chat identity', { chatDid: 'did:key:z6MkAnotherChat' }, { ok: true }],
+  ])(
+    'CONTROL: Extend for an agent %s sends nothing (the same check as every grant send)',
+    async (_what, over, answer) => {
+      const record = agentRecord({ ...answeredIntroduction(), ...over })
+      const t = extendable(record)
+      await t.store.put(record)
+      t.services.bindControl!({ sendVdcGrant: t.sendVdcGrant, intentFor: t.intentFor } as never)
+      expect(await t.services.actions.extend(record.id)).toEqual(answer)
+      await settle()
+      expect(t.sendVdcGrant).not.toHaveBeenCalled()
+    }
+  )
 
   it('CONTROL: Extend for an agent that has not taken its introduction sends nothing', async () => {
     const record = agentRecord()
@@ -1102,6 +1107,44 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
     const stored = (await t.store.get(record.id))?.vdcGrant as Record<string, unknown>
     expect(t.sentDigests).toEqual([taskDigestMultibase({ old: true }), taskDigestMultibase(stored)])
     // And not again.
+    await t.services.reconcile()
+    expect(t.sentDigests).toHaveLength(2)
+  })
+
+  it('a grant the re-issue renews during a first-sends run is not sent beside it; the next reconcile sends it, once', async () => {
+    const record = agentRecord({
+      ...answeredIntroduction(),
+      grantType: 'persistent',
+      expiresAt: undefined,
+      vdcGrant: { validUntil: new Date(FIXTURE_NOW + 60 * 60 * 1000).toISOString() },
+    } as never)
+    const t = extendable(record)
+    await t.store.put(record)
+    // The first-sends run's grant send is held: the run is going when the reconcile re-issues the grant.
+    let release: () => void = () => undefined
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const sendVdcGrant = jest.fn(async (id: string) => {
+      const result = await t.sendVdcGrant(id)
+      await held
+      return result
+    })
+    t.services.bindControl!({
+      sendIntroduction: jest.fn(async () => ({ result: 'answered' })),
+      sendVdcGrant,
+      intentFor: t.intentFor,
+      resendPending: jest.fn(async () => ({ sent: [], pending: [], dropped: [] })),
+    } as never)
+    await settle()
+    expect(sendVdcGrant).toHaveBeenCalledTimes(1)
+    await t.services.reconcile()
+    const renewed = (await t.store.get(record.id))?.vdcGrant as Record<string, unknown>
+    // CONTROL: the reconcile did re-issue it; only its send waits for the run.
+    expect(renewed).not.toEqual(record.vdcGrant)
+    expect(sendVdcGrant).toHaveBeenCalledTimes(1)
+    release()
+    await settle()
+    await t.services.reconcile()
+    expect(t.sentDigests).toEqual([taskDigestMultibase(record.vdcGrant!), taskDigestMultibase(renewed)])
     await t.services.reconcile()
     expect(t.sentDigests).toHaveLength(2)
   })
@@ -1196,28 +1239,33 @@ describe('tasks this phone sends about its own VTA: never waited on for consent'
     })
 
     // The re-issue's own send asks the same check: a grant re-issued for an agent whose introduction is not answered
-    // waits in the record.
+    // waits in the record. Under a changed key no grant is issued at all: grants are issued only for the confirmed key.
     it.each([
-      ['answered', {}, 1],
-      ['CONTROL: under a key changed since its pairing', { keyChanged: true }, 0],
-      ['CONTROL: not introduced', { introduction: undefined }, 0],
-    ])('a grant the re-issue renews (%s): sent only where the introduction is answered', async (_what, over, sends) => {
-      const record = agentRecord({
-        ...answeredIntroduction(),
-        grantType: 'persistent',
-        expiresAt: undefined,
-        vdcGrant: { validUntil: new Date(FIXTURE_NOW + 60 * 60 * 1000).toISOString() },
-        ...over,
-      } as never)
-      const t = extendable(record)
-      await t.store.put(record)
-      t.services.bindControl!({ sendVdcGrant: t.sendVdcGrant, intentFor: t.intentFor } as never)
-      await settle()
-      await t.services.reconcile()
-      // Renewed either way: only the send waits on the check.
-      expect((await t.store.get(record.id))?.vdcGrant).not.toEqual(record.vdcGrant)
-      expect(t.sendVdcGrant).toHaveBeenCalledTimes(sends)
-    })
+      ['answered', {}, true, 1],
+      ['CONTROL: under a key changed since its pairing', { keyChanged: true }, false, 0],
+      ['CONTROL: not introduced', { introduction: undefined }, true, 0],
+    ])(
+      'a grant the re-issue renews (%s): sent only where the introduction is answered',
+      async (_what, over, renewed, sends) => {
+        const record = agentRecord({
+          ...answeredIntroduction(),
+          grantType: 'persistent',
+          expiresAt: undefined,
+          vdcGrant: { validUntil: new Date(FIXTURE_NOW + 60 * 60 * 1000).toISOString() },
+          ...over,
+        } as never)
+        const t = extendable(record)
+        await t.store.put(record)
+        t.services.bindControl!({ sendVdcGrant: t.sendVdcGrant, intentFor: t.intentFor } as never)
+        await settle()
+        await t.services.reconcile()
+        // Renewed only for the confirmed key; the send also waits on the introduction.
+        const stored = (await t.store.get(record.id))?.vdcGrant
+        if (renewed) expect(stored).not.toEqual(record.vdcGrant)
+        else expect(stored).toEqual(record.vdcGrant)
+        expect(t.sendVdcGrant).toHaveBeenCalledTimes(sends)
+      }
+    )
 
     it('no control bound: nothing; bound, the next reconcile sends it', async () => {
       const t = await repairOf({}, false)

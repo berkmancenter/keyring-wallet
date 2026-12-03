@@ -659,7 +659,7 @@ export function connectedAgentsServices(
         for (const id of reissued) {
           // The same check as every grant send: a re-issued grant waits in the record until the introduction is answered.
           const record = await g(connections).get(id)
-          if (!record || !introductionAnswered(record, clock())) continue
+          if (!record || !introductionAnswered(record, clock()) || firstSending.has(id)) continue
           await g(sender)
             .sendVdcGrant(id)
             .catch(() => undefined)

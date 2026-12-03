@@ -863,6 +863,13 @@ describe('addAgentToRoom: the first grant and the offer (steps 6 and 7)', () => 
     expect(s.chat.offers).toHaveLength(1)
   })
 
+  it("under a key its pairing did not confirm, the first room's grant is not issued: vdc, the room kept", async () => {
+    const s = setup({ record: { keyChanged: true } })
+    expect(await s.add()).toEqual({ ok: false, code: 'vdc' })
+    expect(s.chat.grants).toEqual([])
+    expect(s.byId.get(s.record.id)!.rooms).toHaveLength(1)
+  })
+
   it('the offer carries the room, its host and tier, the handle and the memories', async () => {
     const s = setup()
     await s.add()

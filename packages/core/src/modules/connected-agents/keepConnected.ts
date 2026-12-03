@@ -31,6 +31,7 @@
 import type { Agent } from '@credo-ts/core'
 
 import { deleteKeyed, listKeyed, putKeyed } from '../trust-tasks/module/keyedRecords'
+import { keyConfirmed } from './chat/introduce'
 import { sendStoredGrant } from './grantSend'
 import type { AgentAccessPort } from './carriage'
 import { personaSigningKeyId, type SigningKeyIdOf } from './driver'
@@ -234,6 +235,8 @@ export async function keepConnected(ports: KeepConnectedPorts, id: string): Prom
   await removeIntent(ports, id)
   if (!persistent) return fail('noRecord')
   if (persistent.grantType !== 'persistent' || persistent.persistentElectedAt !== electedAt) return fail('notOffered')
+  // A grant names the agent's key: none is issued for a key its pairing did not confirm.
+  if (!keyConfirmed(persistent)) return fail('vdc')
 
   try {
     const keyId = await (ports.signingKeyIdOf ?? personaSigningKeyId)(persistent.ownerPersonaDid)
