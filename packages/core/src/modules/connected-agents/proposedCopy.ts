@@ -72,11 +72,11 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
     '#1122 obligation 1: a Remove whose revoke a full listing does not show done (revokeNotConfirmed)',
   ListSwitchLabel: "283.9 (eb, 12-02): the AI agents tab's switch on a VTA serving HCP, as a whole",
   ListSwitchBaseA11y: '283.9 (eb, 12-02): the base side, read aloud with its noun',
-  ListSwitchBase: '283.9 (eb, 12-02; Alberto picked A): the base side, agents that stay connected until removed',
+  ListSwitchBase: '283.9 (eb, 12-02; Alberto picked A): the base side, agents that chat with you and join rooms',
   ListSwitchHcp:
     '283.9 (eb, 12-02; Alberto picked A): the HCP side, named by how long it lasts (time-limited grants), never "HCP" and never "approval" (both sides were approved once)',
   ListSwitchHelper:
-    '283.9 (eb, 12-02; Alberto picked A): one muted line under the switch saying the difference: stays until removed vs ends at the time shown',
+    '283.9 (eb, 12-02; Alberto reworded): one muted line under the switch saying what each side does: chat + rooms vs read-only, until the time shown',
   ListSwitchHcpA11y: '283.9 (eb, 12-02): the HCP side, read aloud with its noun',
   ListLoadFailed:
     '283.7 (eb, 12-02): the AI agents list could not be read, or not within its wait; with "Try again", never a cause',

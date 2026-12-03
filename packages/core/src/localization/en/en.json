@@ -4374,7 +4374,7 @@
     "ListSwitchBaseA11y": "Your connected agents",
     "ListSwitchHcp": "Temporary access",
     "ListSwitchHcpA11y": "Agents with temporary access",
-    "ListSwitchHelper": "Your agents stay connected until you remove them. Temporary access is what you approved for a tool, and it ends on its own at the time shown.",
+    "ListSwitchHelper": "Your agents chat with you and join your rooms. Temporary access only reads what you approved for a tool, until the time shown.",
     "PersonasUnreadTitle": "Couldn't check your community identities",
     "PersonasUnreadBody": "This phone couldn't read its community identities just now, so it can't tell yet whether you have one. Nothing was changed.",
     "CheckAgain": "Check again",
