@@ -274,18 +274,28 @@ export const keptState = (kept: KeptIntroduction | undefined): string =>
 const underAnotherKey = (record: AgentConnection): boolean =>
   record.keyChanged === true || record.agentDid !== record.id
 
+/** Whether the record is under the key its pairing confirmed: not marked changed, and its key is its first one. */
+export const keyConfirmed = (record: AgentConnection): boolean => !underAnotherKey(record)
+
 /**
- * Whether the agent has taken its introduction, as {@link introduce} answers `answered` for it: connected now, under
- * the key its pairing confirmed, with an introduction kept for its own chat identity, and that introduction answered.
- * Every grant send asks this one check (the first sends, Extend and Keep it connected, the reconcile's re-issue and
- * its repair), so a grant goes where an introduction was answered and nowhere else (IN-1230).
+ * Whether sends may go to the agent's key (`confirmedKey`), as {@link introduce} answers `answered` for it: connected
+ * now, under the key its pairing confirmed, with an introduction kept for chat identity `chatDid` (the record's own
+ * unless given), and that introduction answered. The control asks it before every send (`AgentControl.sendEnvelope`),
+ * so a send goes to the agent's confirmed key and nowhere else, and an intent waits until it is confirmed again.
  */
-export function introductionAnswered(record: AgentConnection, now: number): boolean {
+export function confirmedKey(
+  record: AgentConnection,
+  now: number,
+  chatDid: string | undefined = record.chatDid
+): boolean {
   if (!connectedNow(record, now) || underAnotherKey(record)) return false
   const kept = (record as Introduced).introduction
   const document = readKeptIntroduction(kept?.document)
-  return document !== undefined && document.payload.chatDid === record.chatDid && typeof kept?.answeredAt === 'string'
+  return document !== undefined && document.payload.chatDid === chatDid && typeof kept?.answeredAt === 'string'
 }
+
+/** The same check as {@link confirmedKey}, for the record's own chat identity: the name the grant sends use. */
+export const introductionAnswered = (record: AgentConnection, now: number): boolean => confirmedKey(record, now)
 
 async function introduceOnce(deps: IntroduceDeps, agentId: string, input: IntroduceInput): Promise<IntroduceResult> {
   const clock = deps.now ?? Date.now
@@ -359,7 +369,7 @@ async function introduceOnce(deps: IntroduceDeps, agentId: string, input: Introd
   if (underAnotherKey(record)) return settle({ result: 'keyChanged' })
 
   if (sameChat && kept) {
-    if (introductionAnswered(record as AgentConnection, now)) return settle({ result: 'answered' })
+    if (confirmedKey(record as AgentConnection, now, chatDid)) return settle({ result: 'answered' })
     const heard = Math.max(instant(record.lastHeartbeatAt), instant(record.lastReplyAt))
     if (kept.firstAt && heard >= instant(kept.firstAt)) {
       await keep((k) => ({ ...k, answeredAt: iso(now) }))

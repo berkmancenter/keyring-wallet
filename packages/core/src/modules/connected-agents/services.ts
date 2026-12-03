@@ -572,7 +572,7 @@ export function connectedAgentsServices(
         for (const id of reissued) {
           // The same check as every grant send: a re-issued grant waits in the record until the introduction is answered.
           const record = await connections.get(id)
-          if (!record || !introductionAnswered(record, clock())) continue
+          if (!record || !introductionAnswered(record, clock()) || firstSending.has(id)) continue
           await sender.sendVdcGrant(id).catch(() => undefined)
         }
       // A stored grant whose digest is not the one its intent carries (or with no intent at all) was never handed to

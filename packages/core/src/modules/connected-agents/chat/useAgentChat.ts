@@ -455,7 +455,8 @@ export class AgentChatService {
       const result = await this.deps.control.sendEnvelope(record, ENVELOPE_TYPE.chat, eventOf(event), {
         id: envelopeId,
       })
-      reason = sendOutcomeName(result)
+      // A key not confirmed sends nothing: not sent, and resent from here once it is (the owner's Try again or a resume).
+      reason = result.result === 'notConfirmed' ? 'notConfirmed' : sendOutcomeName(result)
       if (result.result === 'paced') retryAfterMs = result.retryAfterMs
       delivery =
         result.result === 'sent'
