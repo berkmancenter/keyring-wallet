@@ -1732,6 +1732,11 @@ export class VtaClient {
       breaker?: TspReplyBreaker
       /** Replies stopped reaching this phone (the breaker opened), or came back. */
       onRepliesStalled?: (stalled: boolean) => void
+      /**
+       * The session's socket was reopened, or the session replaced by a new one: nothing asked on the old socket is
+       * sent again, so a room's watch asked there may never be answered (report 4ATE-SXGE). Not called for a first one.
+       */
+      onSessionRenewed?: () => void
       /** Where peer revisions are kept; the wallet's generic records when absent. */
       peerRevisionStore?: TspPeerRevisionStore
       /** Where probe outcomes are kept; the wallet's generic records when absent. */
@@ -1858,6 +1863,7 @@ export class VtaClient {
     }
     const session = new VtiMediatorSession(this.agent, this.identity, this.mediator, {
       onError: (error) => this.options.onError?.(error),
+      onReopened: () => this.options.onSessionRenewed?.(),
       onMessage: (plaintext) => this.deliver(plaintext),
       // The VTA answers the way it was asked, so a request sent over TSP comes
       // back over TSP. Opened here and handed to the same `deliver` a DIDComm
@@ -1879,6 +1885,7 @@ export class VtaClient {
     })
     await session.start()
     this.session = session
+    if (replaced) this.options.onSessionRenewed?.()
     // Live delivery flushes whatever the mediator has queued for this DID —
     // and this DID is persisted, so that backlog can include stale replies from
     // earlier sessions. No reply to any request of ours can exist yet, so a
