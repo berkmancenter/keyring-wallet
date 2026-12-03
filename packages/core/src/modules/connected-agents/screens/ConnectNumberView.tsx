@@ -1,10 +1,13 @@
-import React, { useRef, useState } from 'react'
+import { HeaderHeightContext } from '@react-navigation/elements'
+import React, { useContext, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AccessibilityInfo, Pressable, StyleSheet, TextInput, View } from 'react-native'
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native'
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 
 import Button, { ButtonType } from '../../../components/buttons/Button'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
+import { useMeasuredKeyboardOffset } from '../../trust-tasks/screens/keyboardOffset'
 import { AGENT_COLORS } from '../components/agentStyle'
 import { MATCH_NUMBER_DIGITS } from '../pairing'
 
@@ -70,6 +73,9 @@ const ConnectNumberView: React.FC<ConnectNumberViewProps> = ({ onSubmit, onCance
   const input = useRef<TextInput>(null)
   const [value, setValue] = useState('')
   const [sent, setSent] = useState(false)
+  // The field is focused at once, so the keyboard is up from the start and covered Continue and Cancel: the same lift as
+  // the HCP name step's (#1447). The words and the cells scroll, so on a small phone the lifted buttons push nothing off.
+  const keyboard = useMeasuredKeyboardOffset(useContext(HeaderHeightContext) ?? 0)
 
   const change = (text: string) => {
     const next = text.replace(/\D/g, '').slice(0, cells)
@@ -90,8 +96,15 @@ const ConnectNumberView: React.FC<ConnectNumberViewProps> = ({ onSubmit, onCance
 
   const body = cells === 4 ? 'ConnectedAgents.NumberBodyFourDigits' : 'ConnectedAgents.NumberBodyTwoDigits'
   return (
-    <View style={styles.screen} testID={testIdWithKey('ConnectNumber')}>
-      <View style={styles.body}>
+    <KeyboardAvoidingView
+      ref={keyboard.ref}
+      onLayout={keyboard.onLayout}
+      style={styles.screen}
+      behavior="padding"
+      keyboardVerticalOffset={keyboard.offset}
+      testID={testIdWithKey('ConnectNumber')}
+    >
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <ThemedText style={styles.title} accessibilityRole="header">
           {t('ConnectedAgents.NumberTitle')}
         </ThemedText>
@@ -114,7 +127,7 @@ const ConnectNumberView: React.FC<ConnectNumberViewProps> = ({ onSubmit, onCance
           onSubmitEditing={submit}
           testID={testIdWithKey('ConnectNumberField')}
         />
-      </View>
+      </ScrollView>
       <View style={styles.bar}>
         <Button
           title={t('Global.Continue')}
@@ -132,7 +145,7 @@ const ConnectNumberView: React.FC<ConnectNumberViewProps> = ({ onSubmit, onCance
           accessibilityLabel={t('Global.Cancel')}
         />
       </View>
-    </View>
+    </KeyboardAvoidingView>
   )
 }
 

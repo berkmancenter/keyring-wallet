@@ -183,12 +183,14 @@ describe('ConnectedAgents words', () => {
       expect(text).not.toMatch(/until you remove|jusqu'à ce que vous les retiriez|até você removê/)
   })
 
+  // "only" and "read" in the three languages.
+  const ONLY_OR_READ = /only|read|\blit\b|\blire\b|seulement|uniquement|lecture|só lê|\bler\b|apenas|somente|leitura/i
   // 283.20: nobody has measured whether a tool with memory access can write, so nothing says it can only read. And base
   // agents end too until they are kept, so the HCP side is not the "temporary" one.
   it('the memory access words never say it can only read, nor call it the temporary side', () => {
     for (const words of [EN, FR, PT])
       for (const key of ['ListSwitchHcp', 'ListSwitchHcpA11y', 'ListSwitchHelper', 'ScanNeedsCommunity'] as const) {
-        expect(words[key]).not.toMatch(/only|read|lit |seulement|lecture|só lê|apenas|leitura/i)
+        expect(words[key]).not.toMatch(ONLY_OR_READ)
         expect(words[key]).not.toMatch(/tempor/i)
       }
     expect([EN.ListSwitchHcp, EN.ListSwitchHcpA11y]).toEqual([
@@ -197,6 +199,11 @@ describe('ConnectedAgents words', () => {
     ])
     expect(EN.ScanNeedsCommunity).toMatch(/ Memory access works without one\.$/)
   })
+
+  it.each(['only', 'reads', 'lit', 'lire', 'seulement', 'uniquement', 'só lê', 'ler', 'apenas', 'somente'])(
+    'CONTROL: "%s" would fail it',
+    (word) => expect(`Memory access ${word} what you approved.`).toMatch(ONLY_OR_READ)
+  )
 
   it('CONTROL: the words it replaced would fail both', () => {
     const before = 'Temporary access only reads what you approved for a tool, until the time shown.'
