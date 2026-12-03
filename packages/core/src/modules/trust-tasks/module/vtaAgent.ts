@@ -604,7 +604,8 @@ export function keepManagerMessage(
   now: number
 ): { approval: VtiApproval } | { granted: true } | undefined {
   const body = plaintext.body as
-    { id?: string; type?: string; parentThreadId?: unknown; payload?: VtaConsentRequest } | undefined
+    | { id?: string; type?: string; parentThreadId?: unknown; payload?: VtaConsentRequest }
+    | undefined
   if (body?.type === VTA_TASK.consentRequest && body.payload?.challenge) {
     // A payload member named parentThreadId never stands in for the document's.
     const { parentThreadId: _fromPayload, ...payload } = body.payload
@@ -4205,12 +4206,6 @@ export class VtaAgentController {
     return false
   }
 
-  /**
-   * Answer a consent request; the decision is signed by this phone's manager
-   * identity. Bounded (al-phone, 10-05: an agent's refusal never came back,
-   * and Approve and Deny stayed dimmed): past the deadline the answer counts
-   * as not taken, and the request waits to be answered again.
-   */
   private readonly decideHooks = new Map<string, DecideHook>()
 
   /**
@@ -4224,6 +4219,12 @@ export class VtaAgentController {
     }
   }
 
+  /**
+   * Answer a consent request; the decision is signed by this phone's manager
+   * identity. Bounded (al-phone, 10-05: an agent's refusal never came back,
+   * and Approve and Deny stayed dimmed): past the deadline the answer counts
+   * as not taken, and the request waits to be answered again.
+   */
   async decide(id: string, decision: 'approve' | 'deny', reason?: string): Promise<void> {
     const client = this.current?.client
     const approval = this.state.approvals.find((a) => a.id === id)
