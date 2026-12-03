@@ -168,6 +168,26 @@ describe('useHcpConnections', () => {
     beforeEach(() => jest.useFakeTimers())
     afterEach(() => jest.useRealTimers())
 
+    // Alberto, 283.13: pull to refresh's spinner stops once the stored list is drawn, not when the reconcile ends.
+    it('pull resolves once the stored list is drawn again, with the reconcile still held; the reconcile still redraws', async () => {
+      const { store, wrapper, services, release } = held()
+      await store.put(connection())
+      const { result } = renderHook(() => useHcpConnections(), { wrapper })
+      await waitFor(() => expect(result.current.connections).toHaveLength(1))
+      await store.put(connection({ grantId: 'grant-two', id: 'did:key:z6MkHcpTwo' }))
+      let pulled = false
+      await act(async () => {
+        void result.current.pull().then(() => (pulled = true))
+      })
+      expect(pulled).toBe(true)
+      expect(result.current.connections).toHaveLength(2)
+      // The reconcile the pull started is still out, and the list still says it is loading.
+      expect(services.reconcile).toHaveBeenCalledTimes(2)
+      expect(result.current.loading).toBe(true)
+      await act(async () => release())
+      await waitFor(() => expect(result.current.loading).toBe(false))
+    })
+
     it('draws the stored rows before the reconcile settles', async () => {
       const { store, wrapper, services } = held()
       await store.put(connection())

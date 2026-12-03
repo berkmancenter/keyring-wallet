@@ -154,50 +154,68 @@ export const HCP_LIST_RECONCILE_WAIT_MS = 20_000
  * drawn as "no connections" while the reconcile may still add one; stored rows are drawn without waiting for it. A read that is no longer the newest, or that ends after the screen is
  * gone, sets nothing.
  */
-export function useHcpConnections(): { connections: HcpConnection[]; loading: boolean; refresh: () => Promise<void> } {
+export function useHcpConnections(): {
+  connections: HcpConnection[]
+  loading: boolean
+  refresh: () => Promise<void>
+  /**
+   * The same refresh, resolving once the stored list is drawn (pull to refresh's spinner stops there); the reconcile
+   * and its redraw go on as `refresh`'s do.
+   */
+  pull: () => Promise<void>
+} {
   const services = useConnectedAgentsServices()
   const { store, keepConnected } = useHcpPorts()
   const [connections, setConnections] = useState<HcpConnection[]>([])
   const [loading, setLoading] = useState(true)
   const live = useRef(true)
   const seq = useRef(0)
-  const refresh = useCallback(async () => {
+  // After the stored list: the reconcile, waited for up to HCP_LIST_RECONCILE_WAIT_MS, then the list read again.
+  const afterStored = useCallback(
+    async (current: () => boolean) => {
+      const reconciled = (async () => {
+        await services.reconcile().catch(() => undefined)
+        // A "Keep it connected" the VTA answered but whose record write failed is finished before the list is read.
+        await keepConnected?.settle().catch(() => undefined)
+      })()
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const waited = new Promise<'late'>((resolve) => {
+        timer = setTimeout(() => resolve('late'), HCP_LIST_RECONCILE_WAIT_MS)
+      })
+      // A read that fails keeps the list as last drawn.
+      const redraw = async () => {
+        try {
+          const next = await store.list()
+          if (current()) setConnections(next)
+        } catch {
+          // The last drawn list stays.
+        }
+      }
+      try {
+        if ((await Promise.race([reconciled.then(() => 'done' as const), waited])) === 'done') await redraw()
+        else void reconciled.then(redraw)
+      } finally {
+        if (timer) clearTimeout(timer)
+        if (current()) setLoading(false)
+      }
+    },
+    [services, store, keepConnected]
+  )
+  const start = useCallback(() => {
     const mine = ++seq.current
     setLoading(true)
     const current = () => live.current && mine === seq.current
     // The stored list first: a read that fails is no list yet, and the reconcile's read below is tried.
-    await store
+    const stored = store
       .list()
-      .then((stored) => {
-        if (current()) setConnections(stored)
+      .then((listed) => {
+        if (current()) setConnections(listed)
       })
       .catch(() => undefined)
-    const reconciled = (async () => {
-      await services.reconcile().catch(() => undefined)
-      // A "Keep it connected" the VTA answered but whose record write failed is finished before the list is read.
-      await keepConnected?.settle().catch(() => undefined)
-    })()
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const waited = new Promise<'late'>((resolve) => {
-      timer = setTimeout(() => resolve('late'), HCP_LIST_RECONCILE_WAIT_MS)
-    })
-    // A read that fails keeps the list as last drawn.
-    const redraw = async () => {
-      try {
-        const next = await store.list()
-        if (current()) setConnections(next)
-      } catch {
-        // The last drawn list stays.
-      }
-    }
-    try {
-      if ((await Promise.race([reconciled.then(() => 'done' as const), waited])) === 'done') await redraw()
-      else void reconciled.then(redraw)
-    } finally {
-      if (timer) clearTimeout(timer)
-      if (current()) setLoading(false)
-    }
-  }, [services, store, keepConnected])
+    return { stored, done: stored.then(() => afterStored(current)) }
+  }, [store, afterStored])
+  const refresh = useCallback(() => start().done, [start])
+  const pull = useCallback(() => start().stored, [start])
   useEffect(() => {
     live.current = true
     void refresh().catch(() => undefined)
@@ -205,7 +223,7 @@ export function useHcpConnections(): { connections: HcpConnection[]; loading: bo
       live.current = false
     }
   }, [refresh])
-  return { connections, loading, refresh }
+  return { connections, loading, refresh, pull }
 }
 
 /**
