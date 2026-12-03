@@ -19,6 +19,7 @@ import { useTheme } from '../../../contexts/theme'
 import { testIdWithKey } from '../../../utils/testable'
 import { AgentAvatar, AgentTag } from '../../connected-agents/components/AgentMark'
 
+import { addOffReason, addOnReason, type RoomRoleForAgents } from './agentAddRule'
 import AgentsElsewhereLine, { agentsElsewhereOf, type AgentsElsewhere } from './AgentsElsewhereLine'
 
 // The result of fb's `useRoomAgents(roomId)`, exactly as the seam gives it (backlog 3, Section B, "The result types,
@@ -48,6 +49,7 @@ export interface RoomAgents {
   personaDid?: string
   elsewhere?: { personaNames: string[]; agents: number }
   canPost?: boolean
+  role?: RoomRoleForAgents
 }
 
 /** What the section draws: Part T1's props, without the two callbacks. */
@@ -62,6 +64,8 @@ export interface AgentRoomSectionData {
   tier: RoomAgentsTier
   /** No agent of this persona here, but agents of others (283.7): drawn as one line with the way on. */
   elsewhere?: AgentsElsewhere
+  /** The owner's role in the room: an admin or a curator may add where the community has not said (Alberto, 283.11). */
+  role?: RoomRoleForAgents
 }
 
 export interface AgentRoomSectionProps extends AgentRoomSectionData {
@@ -83,7 +87,15 @@ export const agentRoomSection = (room: RoomAgents): AgentRoomSectionData | null 
   if (!room.offered) return null
   const elsewhere = agentsElsewhereOf(room)
   if (elsewhere)
-    return { agents: [], persona: room.persona, canAdd: false, setting: room.setting, tier: room.tier, elsewhere }
+    return {
+      agents: [],
+      persona: room.persona,
+      canAdd: false,
+      setting: room.setting,
+      tier: room.tier,
+      elsewhere,
+      ...(room.role ? { role: room.role } : {}),
+    }
   if (room.inRoom.length === 0 && room.addable.length === 0) return null
   return {
     agents: room.inRoom,
@@ -91,19 +103,12 @@ export const agentRoomSection = (room: RoomAgents): AgentRoomSectionData | null 
     canAdd: room.addable.length > 0,
     setting: room.setting,
     tier: room.tier,
+    ...(room.role ? { role: room.role } : {}),
   }
 }
 
 // Names are drawn as text, not HTML: the app's i18next escapes values by default (as AgentsSection's owners are).
 const RAW = { interpolation: { escapeValue: false } }
-
-/** Why "Add an agent" is off, if it is: the tier first (ruling 7), then the community's setting (§3.8, PLAN:644). */
-const addOffReason = (tier: RoomAgentsTier, setting: RoomAgentsSetting) => {
-  if (tier === 'attributed') return 'ConnectedAgents.AgentsNotInAttributed'
-  if (setting === 'no') return 'ConnectedAgents.CommunityNo'
-  if (setting === 'notStated') return 'ConnectedAgents.CommunityNotStated'
-  return undefined
-}
 
 const AgentRoomSection: React.FC<AgentRoomSectionProps> = ({
   agents,
@@ -115,6 +120,7 @@ const AgentRoomSection: React.FC<AgentRoomSectionProps> = ({
   onAdd,
   elsewhere,
   onConnectAgent,
+  role,
 }) => {
   const { t } = useTranslation()
   const { ColorPalette } = useTheme()
@@ -163,11 +169,14 @@ const AgentRoomSection: React.FC<AgentRoomSectionProps> = ({
     noteText: { flex: 1, fontSize: 15, color: ColorPalette.grayscale.mediumGrey },
   })
 
-  const addOff = addOffReason(tier, setting) !== undefined
+  const addOff = addOffReason(tier, setting, role) !== undefined
   // The line under "Add an agent", with the row. In an attributed room it stands in for the every-room note, so it is
   // drawn there even when no agent is left to add (decided here: the brief draws it under the row, and an attributed
   // room with an agent already in it and none addable would otherwise say nothing about what applies).
-  const why = canAdd || tier === 'attributed' ? addOffReason(tier, setting) : undefined
+  const why =
+    canAdd || tier === 'attributed'
+      ? (addOffReason(tier, setting, role) ?? addOnReason(tier, setting, role))
+      : undefined
 
   return (
     <View testID={testIdWithKey('AgentRoomSection')}>

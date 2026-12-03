@@ -86,6 +86,8 @@ export const agentsElsewhereOf = (room: {
   persona: string
   tier: 'open' | 'attributed'
   setting: 'yes' | 'no' | 'notStated'
+  /** An admin or a curator of the room may add where the community has not said (Alberto, 283.11). */
+  role?: 'admin' | 'curator'
   canPost?: boolean
   inRoom: unknown[]
   addable: unknown[]
@@ -95,6 +97,9 @@ export const agentsElsewhereOf = (room: {
     ? {
         ...room.elsewhere,
         current: room.persona,
-        canConnect: room.tier === 'open' && room.setting === 'yes' && room.canPost === true,
+        canConnect:
+          room.tier === 'open' &&
+          (room.setting === 'yes' || (room.setting === 'notStated' && room.role !== undefined)) &&
+          room.canPost === true,
       }
     : undefined

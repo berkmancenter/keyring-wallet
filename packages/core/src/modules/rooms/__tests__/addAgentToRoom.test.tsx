@@ -645,7 +645,8 @@ describe('"Agents in this room"', () => {
   test.each([
     ['yes', false, undefined],
     ['no', true, 'ConnectedAgents.CommunityNo'],
-    ['notStated', true, 'ConnectedAgents.CommunityNotStated'],
+    // 283.11: as a member who is not a curator or admin, only they can (Alberto: curators may add).
+    ['notStated', true, 'Rooms.OnlyCuratorsAddAgents'],
   ] as const)('setting %s: "Add an agent" is enabled only on yes (PLAN:1361)', (setting, off, line) => {
     const { props, tree } = drawSection({ setting })
     const add = tree.getByTestId(id('AgentRoomAdd'))

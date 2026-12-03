@@ -248,7 +248,8 @@ describe('ComposerMoreSheet', () => {
 
   test.each([
     ['no', 'ConnectedAgents.CommunityNo'],
-    ['notStated', 'ConnectedAgents.CommunityNotStated'],
+    // 283.11: a member who is not a curator or admin is told only they can (Alberto: curators may add).
+    ['notStated', 'Rooms.OnlyCuratorsAddAgents'],
   ] as const)(
     'with the setting %s, "Add my agent" is disabled with its line, and pressing it calls nothing',
     (setting, line) => {
@@ -580,7 +581,7 @@ describe("Room, wired to fb's room hooks", () => {
 
   test.each([
     ['no', 'open', 'ConnectedAgents.CommunityNo'],
-    ['notStated', 'open', 'ConnectedAgents.CommunityNotStated'],
+    ['notStated', 'open', 'Rooms.OnlyCuratorsAddAgents'],
     ['yes', 'attributed', 'ConnectedAgents.AgentsNotInAttributed'],
   ] as const)('setting %s in an %s room: "Add my agent" is disabled with its line', async (setting, tier, line) => {
     mockRoomAgents = { ...mockRoomAgents, setting, tier }

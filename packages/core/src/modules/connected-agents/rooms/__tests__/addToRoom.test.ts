@@ -711,6 +711,38 @@ describe('addAgentToRoom: the checks before any network call', () => {
     expect(s.settingCalls).toHaveLength(0)
   })
 
+  // Alberto (283.11): "Allow it for the room's curator". Where the community has not said, a room's admin or curator
+  // (`curates`, from the room's verbs) may add their agent; a community that says no, a plain member, and a room with
+  // no community are as before.
+  describe("the room's curator or admin, where the community has not said", () => {
+    it('notStated, as a curator or admin: the add goes through', async () => {
+      const s = setup({ setting: 'notStated' })
+      expect((await s.add(room({ curates: true }))).ok).toBe(true)
+      expect(s.vta.writes).toHaveLength(1)
+    })
+
+    it('CONTROL: notStated, as a plain member: still refused, with no VTA call', async () => {
+      const s = setup({ setting: 'notStated' })
+      expect(await s.add(room())).toEqual({ ok: false, code: 'communityNotStated' })
+      expect(s.vta.writes).toHaveLength(0)
+    })
+
+    it('CONTROL: notAllowed, even as a curator or admin: refused', async () => {
+      const s = setup({ setting: 'notAllowed' })
+      expect(await s.add(room({ curates: true }))).toEqual({ ok: false, code: 'communityNo' })
+      expect(s.vta.writes).toHaveLength(0)
+    })
+
+    it('CONTROL: a room with no community, even as a curator or admin: refused, the setting not asked', async () => {
+      const s = setup()
+      expect(await s.add(room({ communityDid: undefined, curates: true }))).toEqual({
+        ok: false,
+        code: 'communityNotStated',
+      })
+      expect(s.settingCalls).toHaveLength(0)
+    })
+  })
+
   describe('one persona per agent (ruling 4/B9 interim): a second persona is refused, never replaces the key', () => {
     const OTHER = 'did:webvh:persona.example:other'
     const OTHER_CONTEXT = 'persona-ctx-other'
