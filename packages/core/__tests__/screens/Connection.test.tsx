@@ -30,12 +30,14 @@ describe('Connection Screen', () => {
       getByTestId(testIdWithKey('SlowLoadTitle'))
     }).toThrow('Unable to find an element with testID: com.ariesbifold:id/SlowLoadTitle')
 
-    await waitFor(() => {
+    // First the screen's slow-load timer, armed by an effect (on a loaded machine, after the first render: moving time
+    // on before it, as this test did, missed it); then exactly its 10 s, and the title is shown. Moving time on inside a
+    // retried wait would take any multiple of 10 s.
+    await waitFor(() => expect(setTimeout).toHaveBeenCalledWith(expect.any(Function), 10000))
+    act(() => {
       timeTravel(10000)
     })
-
-    const label = getByTestId(testIdWithKey('SlowLoadTitle'))
-    expect(label).not.toBeNull()
+    expect(getByTestId(testIdWithKey('SlowLoadTitle'))).not.toBeNull()
   })
 
   test('Cancel navigates Home', async () => {
