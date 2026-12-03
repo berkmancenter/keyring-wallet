@@ -21,6 +21,18 @@ import type { HostCheck, Note, NoteList, Room as RoomRecord, RoomsService } from
 let mockService: RoomsService | undefined
 let mockParams: Record<string, string> | undefined
 jest.mock('../useRoomsService', () => ({ useRoomsService: () => mockService }))
+// What the room marks seen, watched: the real one still runs.
+const mockMarkRoomSeen = jest.fn()
+jest.mock('../useRoomRows', () => {
+  const actual = jest.requireActual('../useRoomRows')
+  return {
+    ...actual,
+    markRoomSeen: (...args: unknown[]) => {
+      mockMarkRoomSeen(...args)
+      return actual.markRoomSeen(...args)
+    },
+  }
+})
 jest.mock('@react-navigation/elements', () => ({ useHeaderHeight: () => 100 }))
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('../../../../__mocks__/@react-navigation/native'),
@@ -202,6 +214,21 @@ describe('posts', () => {
     })
     // The topmost post in view (the highest index, drawn bottom up) is the older one: its day floats.
     expect(within(tree.getByTestId(id('RoomFloatingDay'))).getByTestId(id('ChatDayPill'))).toBeTruthy()
+  })
+
+  // Review of #1451: Messages still counts a record it could not read, by design; opening the room clears it because the
+  // room marks seen up to its newest post, the one it could not open too.
+  test('the newest post cannot be opened: the room still marks seen up to it', async () => {
+    mockMarkRoomSeen.mockClear()
+    const service = withPosts(
+      [post('a', 'readable', { version: 1, updatedAt: '2026-10-26T08:00:00Z' }), post('b', 'hidden', { version: 2 })],
+      {},
+      ['b']
+    )
+    const tree = open(service)
+    await waitFor(() => expect(tree.getByText('readable')).toBeTruthy())
+    await waitFor(() => expect(mockMarkRoomSeen).toHaveBeenCalled())
+    expect(mockMarkRoomSeen.mock.calls.at(-1)?.[2]).toBe(2)
   })
 
   test("a post that couldn't be read keeps its place, and the rest show", async () => {
