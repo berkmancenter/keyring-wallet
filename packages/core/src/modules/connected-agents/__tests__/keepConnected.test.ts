@@ -341,6 +341,46 @@ describe('keepConnected', () => {
   })
 })
 
+// GTZW-ARKP: the persistent grant was stored and nothing sent it, as Extend's was.
+describe('Keep it connected sends the persistent grant', () => {
+  const withSend = (record: AgentConnection, answer?: () => Promise<unknown>, options = {}) => {
+    const run = setup(record, options)
+    const sentGrants: unknown[] = []
+    const send = jest.fn(async (id: string) => {
+      sentGrants.push(run.db.byId.get(id)?.vdcGrant)
+      return answer ? answer() : { result: 'sent' }
+    })
+    return { ...run, send, sentGrants, ports: { ...run.ports, sendVdcGrant: send } }
+  }
+
+  it('once, after the persistent grant is stored, carrying that grant', async () => {
+    const record = temporary({ vdcGrant: { old: true } })
+    const run = withSend(record)
+    expect(await keepConnected(run.ports, record.id)).toEqual({ ok: true })
+    expect(run.send.mock.calls).toEqual([[record.id]])
+    expect(run.sentGrants).toEqual([run.db.byId.get(record.id)?.vdcGrant])
+    expect(run.sentGrants[0]).not.toEqual({ old: true })
+  })
+
+  it('a send that throws: still ok, nothing thrown, the persistent grant stays stored', async () => {
+    const record = temporary({ vdcGrant: { old: true } })
+    const run = withSend(record, async () => Promise.reject(new Error('the carrier closed')))
+    await expect(keepConnected(run.ports, record.id)).resolves.toEqual({ ok: true })
+    expect(run.send).toHaveBeenCalledTimes(1)
+    expect(grantOf(run.db.byId.get(record.id))?.validUntil).toEqual(expect.any(String))
+    expect(run.db.byId.get(record.id)?.vdcGrant).not.toEqual({ old: true })
+  })
+
+  it('CONTROL: an act that did not store a new grant sends nothing (vdc, or not applied)', async () => {
+    const record = temporary()
+    const unsigned = withSend(record, undefined, { signFails: true })
+    expect(await keepConnected(unsigned.ports, record.id)).toEqual({ ok: false, code: 'vdc' })
+    const down = withSend(record, undefined, { taskFails: true })
+    expect((await keepConnected(down.ports, record.id)).ok).toBe(false)
+    expect([...unsigned.send.mock.calls, ...down.send.mock.calls]).toEqual([])
+  })
+})
+
 describe('listed is not live: keepConnected on an entry the VTA still lists after its own expiry (0.87.2)', () => {
   it('refuses it as expired, writes no intent and sends nothing, so an expired entry is not revived', async () => {
     const record = temporary()

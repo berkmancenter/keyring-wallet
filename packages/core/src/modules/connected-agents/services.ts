@@ -346,12 +346,19 @@ export function connectedAgentsServices(
     roomContextsOf,
     // Clearing an agent's own context once its last memory is gone (`clearOwnContext`): never waits on a consent.
     memoryTask: ownTask,
+    // Extend's new grant, to the agent through the control bound now (GTZW-ARKP).
+    sendVdcGrant: (id) => sendToBoundControl(id),
   }
   const agentActions = new AgentActions(actionPorts)
   // P1's room add (backlog 3, fb-P1c). Its offer and grant go through the chat's control, which the root builds after
   // these services and binds here (an effect, so the root's opening reconcile may run before it: its settle step then
   // waits for the next reconcile); with none bound the add writes nothing and answers `unreachable`.
   let control: BoundControl | undefined
+  /** A stored grant, to its agent through the control bound now; with none bound yet, it waits in the record. */
+  async function sendToBoundControl(id: string): Promise<void> {
+    const bound = control
+    if (bound && typeof bound.sendVdcGrant === 'function') await bound.sendVdcGrant(id)
+  }
   // Whether the reconcile has said that no introduction was tried for want of a control: once per stretch without one.
   let saidNoControl = false
   // "Answers other people" (fb-P1e): agents whose change was stored while no control was bound, sent once one is;
@@ -442,6 +449,8 @@ export function connectedAgentsServices(
     signingKeyIdOf,
     connections,
     intents: keepIntents,
+    // The persistent grant, to the agent through the control bound now (GTZW-ARKP).
+    sendVdcGrant: (id) => sendToBoundControl(id),
   }
   const actions: AgentActionsPort = {
     widen: (agentId, memoryId) => agentActions.widen(agentId, memoryId),
