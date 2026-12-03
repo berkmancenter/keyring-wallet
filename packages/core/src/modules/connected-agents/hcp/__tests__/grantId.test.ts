@@ -197,6 +197,20 @@ describe('learnHcpGrantId', () => {
       })
     })
 
+    it("takes a grant.issued whose initiator is redacted (VTI #3012), never reading 'redacted' as another client", async () => {
+      const redacted = issued(GRANT, SINCE + 1000, { requestThreadId: THREAD })
+      Object.assign(redacted, {
+        participants: {
+          initiator: { role: 'context-client', id: 'redacted' },
+          provider: { id: 'did:web:vta.example' },
+        },
+      })
+      expect(await learn([redacted]).result).toMatchObject({ grantId: GRANT })
+      // Still not taken when another record of the client holds that grant.
+      const held: HcpHeldApproval[] = [{ threadId: OTHER_THREAD, grantId: GRANT, since: iso(SINCE - 3600 * 1000) }]
+      expect(await learn([redacted], held).result).toEqual({ ok: true, notIssued: true })
+    })
+
     it('still never takes a grant Keyring holds for another record', async () => {
       const held: HcpHeldApproval[] = [{ threadId: OTHER_THREAD, grantId: GRANT, since: iso(SINCE - 3600 * 1000) }]
       expect(await learn([issued(GRANT, SINCE + 2000, { requestThreadId: THREAD })], held).result).toEqual({

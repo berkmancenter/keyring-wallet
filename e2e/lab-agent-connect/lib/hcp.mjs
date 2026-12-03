@@ -225,7 +225,7 @@ export const HCP_P1_ROWS = Object.freeze([
 export const HCP_P1_SKIP = `the P1 HCP rows wait on VTI V1 and the room setup: ${HCP_P1_ROWS.map((r) => `${r.row} (${r.waits})`).join("; ")}`;
 
 /** Shown on the consent checklist as the agent's operator ([hcp.client_operator]). */
-export const HCP_OPERATOR = Object.freeze({ id: "urn:keyring:lab-agent-connect:hcp:agent-operator", name: "Keyring lab agent operator" });
+export const HCP_OPERATOR = Object.freeze({ id: "urn:keyring:lab-agent-connect:hcp:agent-operator", name: "Keyring Lab Operator (Berkman Klein)" });
 
 /** A quick tunnel's host in cloudflared's log (`https://<name>.trycloudflare.com`; never its `api.` host); "" when none yet. */
 export function tunnelHostFromLog(text) {

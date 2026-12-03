@@ -163,9 +163,9 @@ test("the demo step fails on a result line that did not pass, and reads one that
 });
 
 test("hcp.env is read into the context, and refused without the VTA's DID", () => {
-  const text = `# comment\nHCP_VTA_DID=did:webvh:Qm:vta.trycloudflare.com\nHCP_MEDIATOR_DID=did:webvh:Qm:med.trycloudflare.com\nHCP_VTA_URL=https://vta.trycloudflare.com\nHCP_CLIENT_OPERATOR_NAME='Keyring lab agent operator'\n`;
+  const text = `# comment\nHCP_VTA_DID=did:webvh:Qm:vta.trycloudflare.com\nHCP_MEDIATOR_DID=did:webvh:Qm:med.trycloudflare.com\nHCP_VTA_URL=https://vta.trycloudflare.com\nHCP_CLIENT_OPERATOR_NAME='Keyring Lab Operator (Berkman Klein)'\n`;
   const e = parseDemoEnv(text);
-  assert.equal(e.HCP_CLIENT_OPERATOR_NAME, "Keyring lab agent operator");
+  assert.equal(e.HCP_CLIENT_OPERATOR_NAME, "Keyring Lab Operator (Berkman Klein)");
   assert.deepEqual(demoEnvProblems(e), []);
   const c = {};
   readDemoEnv(text, c);

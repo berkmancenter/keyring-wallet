@@ -91,6 +91,40 @@ describe('hcpWhatItSawView', () => {
     expect(view.more).toBeUndefined()
   })
 
+  // VTI #3012: a redaction erases who acted, not what happened. The row is matched by grantId, never by initiator id.
+  describe('a redacted context-client row', () => {
+    const redact = (e: ReturnType<typeof auditEvent>) =>
+      Object.assign(e, {
+        participants: {
+          initiator: { role: 'context-client', id: 'redacted' },
+          provider: { id: 'did:web:vta.example' },
+        },
+      })
+
+    it("is kept for the client whose grant it names, and not shown for another client's grant", async () => {
+      const audit = await auditOf([
+        redact(readEvent('2026-11-27T10:05:00.000Z', ['work_context'])),
+        redact(auditEvent('grant.revoked', '2026-11-27T10:20:00.000Z')),
+        { ...redact(readEvent('2026-11-27T10:06:00.000Z', ['health_context'])), grantId: OTHER_GRANT },
+      ])
+      const own = asView(hcpWhatItSawView(AGENT, audit, await summaryOf(), NOW))
+      expect(own.rows).toEqual([
+        { key: 'WhatItSawRevoked', params: { time: '2026-11-27T10:20:00.000Z' } },
+        {
+          key: 'WhatItSawRead',
+          params: { category: 'work_context', purpose: 'personalisation', time: '2026-11-27T10:05:00.000Z' },
+        },
+      ])
+      const other = asView(hcpWhatItSawView({ name: 'Other', grantIds: [OTHER_GRANT] }, audit, await summaryOf(), NOW))
+      expect(other.rows).toEqual([
+        {
+          key: 'WhatItSawRead',
+          params: { category: 'health_context', purpose: 'personalisation', time: '2026-11-27T10:06:00.000Z' },
+        },
+      ])
+    })
+  })
+
   it('sorts by time, not by the order the log gave', async () => {
     const audit = await auditOf([
       readEvent('2026-11-27T10:10:00.000Z', ['work_context']),

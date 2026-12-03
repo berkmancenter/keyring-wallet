@@ -144,6 +144,22 @@ describe('readHcpAudit', () => {
     expect(byPairwise.events[0]).toMatchObject({ initiatorRole: 'management-client', grantId: null })
   })
 
+  // VTI #3012: an erased context-client arrives as role context-client, id 'redacted'. The id is a placeholder, never a
+  // client id, so it is not kept; the role (relinquishment) and the grantId are.
+  it("keeps a redacted context-client row with its role and grantId, and never keeps 'redacted' as an id", async () => {
+    const redacted = readEvent(at(0), ['general_preferences'])
+    Object.assign(redacted, {
+      participants: { initiator: { role: 'context-client', id: 'redacted' }, provider: { id: 'did:web:vta.example' } },
+    })
+    const normal = readEvent(at(1), ['general_preferences'])
+    expectValid(S.response, { events: [redacted, normal] })
+    const read = await readHcpAudit(fakeVta(() => ({ events: [redacted, normal] })).port, { client: CLIENT })
+    expect(read.events).toHaveLength(2)
+    expect(read.events[0]).toMatchObject({ initiatorRole: 'context-client', grantId: expect.any(String) })
+    expect(read.events[0]).not.toHaveProperty('initiatorId')
+    expect(read.events[1]).toMatchObject({ initiatorRole: 'context-client', initiatorId: CLIENT })
+  })
+
   it('an answer with no events list is a refusal of its own code, not unreachable', async () => {
     const vta = fakeVta(() => ({ entries: [] }))
     const read = await readHcpAudit(vta.port, { client: CLIENT })

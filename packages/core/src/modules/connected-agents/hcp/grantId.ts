@@ -118,6 +118,7 @@ export async function learnHcpGrantId(port: HcpVtaPort, query: HcpGrantIdQuery):
   if (read.failure) return read.failure
   // A thread id is only a SHOULD be fresh, so a thread alone is not enough: the event must also be the client's (the
   // read is filtered by client, and an event that names a different Context Client as its initiator is not taken).
+  // A redacted initiator names no client (the reader leaves its id out), so such an event is the read's own client's.
   const ofClient = (e: { initiatorRole?: string; initiatorId?: string }) =>
     !(e.initiatorRole === 'context-client' && e.initiatorId !== undefined && e.initiatorId !== query.clientVid)
   const issued = read.events.filter(
