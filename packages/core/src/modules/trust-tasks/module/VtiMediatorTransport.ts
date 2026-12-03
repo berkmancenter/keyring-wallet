@@ -1537,6 +1537,10 @@ export class VtiMediatorSession {
   private reopen(): Promise<void> {
     if (!this.opening) {
       this.opening = (async () => {
+        // A check of the socket being replaced ends with it: left running, it fires against the new socket, which has
+        // not been asked anything yet, and reopens that one too.
+        if (this.aliveTimer) clearTimeout(this.aliveTimer)
+        this.aliveTimer = undefined
         try {
           this.socket?.close()
         } catch {
