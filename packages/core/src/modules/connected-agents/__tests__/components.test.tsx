@@ -177,10 +177,31 @@ describe('ConnectedAgents words', () => {
   // removed; it says what each side does (Alberto's words).
   it('the switch helper says what each side does, never that an agent stays until removed', () => {
     expect(EN.ListSwitchHelper).toBe(
-      'Your agents chat with you and join your rooms. Temporary access only reads what you approved for a tool, until the time shown.'
+      'Your agents chat with you and join your rooms. Memory access lets a tool use the memories you approved, until the time shown.'
     )
     for (const text of [EN.ListSwitchHelper, FR.ListSwitchHelper, PT.ListSwitchHelper])
       expect(text).not.toMatch(/until you remove|jusqu'à ce que vous les retiriez|até você removê/)
+  })
+
+  // 283.20: nobody has measured whether a tool with memory access can write, so nothing says it can only read. And base
+  // agents end too until they are kept, so the HCP side is not the "temporary" one.
+  it('the memory access words never say it can only read, nor call it the temporary side', () => {
+    for (const words of [EN, FR, PT])
+      for (const key of ['ListSwitchHcp', 'ListSwitchHcpA11y', 'ListSwitchHelper', 'ScanNeedsCommunity'] as const) {
+        expect(words[key]).not.toMatch(/only|read|lit |seulement|lecture|só lê|apenas|leitura/i)
+        expect(words[key]).not.toMatch(/tempor/i)
+      }
+    expect([EN.ListSwitchHcp, EN.ListSwitchHcpA11y]).toEqual([
+      'Memory access',
+      'Tools with access to memories you approved',
+    ])
+    expect(EN.ScanNeedsCommunity).toMatch(/ Memory access works without one\.$/)
+  })
+
+  it('CONTROL: the words it replaced would fail both', () => {
+    const before = 'Temporary access only reads what you approved for a tool, until the time shown.'
+    expect(before).toMatch(/only|read/i)
+    expect(before).toMatch(/tempor/i)
   })
 
   it('carries no words that are neither in the plan nor listed as a proposal', () => {

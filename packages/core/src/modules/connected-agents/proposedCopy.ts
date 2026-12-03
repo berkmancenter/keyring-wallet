@@ -18,7 +18,7 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
     '283.x (eb, 12-02): step 1 of the first-time tab, numbered by the layout, with the pairing command row',
   SetupStepScan: '283.x (eb, 12-02): step 2 of the first-time tab, before Connect opens the scanner',
   ScanNeedsCommunity:
-    '283.x (eb, 12-02; coordinator picked A): non-blocking note on the HCP scanner when this VTA lists no identity; base agents need one, temporary access does not (read, not measured)',
+    '283.x (eb, 12-02; coordinator picked A): non-blocking note on the HCP scanner when this VTA lists no identity; base agents need one, memory access does not (read, not measured)',
   // 283.9 (eb, 12-02; Alberto's notes): "Acting as" names people, never a persona's label.
   ActingAsOtherVta:
     "283.9 (eb, 12-02): a room's persona held by another VTA, said above Acting as instead of nothing chosen",
@@ -74,10 +74,10 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   ListSwitchBaseA11y: '283.9 (eb, 12-02): the base side, read aloud with its noun',
   ListSwitchBase: '283.9 (eb, 12-02; Alberto picked A): the base side, agents that chat with you and join rooms',
   ListSwitchHcp:
-    '283.9 (eb, 12-02; Alberto picked A): the HCP side, named by how long it lasts (time-limited grants), never "HCP" and never "approval" (both sides were approved once)',
+    '283.20 (eb, 12-03; Alberto picked "Memory access"): the HCP side, named by what it gives a tool; base agents are temporary too until kept, so never "temporary", and never "HCP"',
   ListSwitchHelper:
-    '283.9 (eb, 12-02; Alberto reworded): one muted line under the switch saying what each side does: chat + rooms vs read-only, until the time shown',
-  ListSwitchHcpA11y: '283.9 (eb, 12-02): the HCP side, read aloud with its noun',
+    '283.20 (eb, 12-03): one muted line under the switch saying what each side does: chat + rooms vs a tool using approved memories, until the time shown; never that it can only read (not measured)',
+  ListSwitchHcpA11y: '283.20 (eb, 12-03): the HCP side, read aloud as what it lists',
   ListLoadFailed:
     '283.7 (eb, 12-02): the AI agents list could not be read, or not within its wait; with "Try again", never a cause',
   MemoryNamesFailed:
