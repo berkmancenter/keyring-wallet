@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Alert,
+  AppState,
   BackHandler,
   Keyboard,
   Platform,
@@ -18,8 +19,16 @@ import RNFS from 'react-native-fs'
 
 import { useAgent } from '@bifold/react-hooks'
 import { TOKENS, useServices } from '../container-api'
+import { useAnimatedComponents } from '../contexts/animated-components'
 import { useTheme } from '../contexts/theme'
 import { testIdWithKey } from '../utils/testable'
+import {
+  importWalletBackup,
+  retryWalletPutBack,
+  walletImportUnderWay,
+  walletWaitsToBePutBack,
+  whenWalletImportSettles,
+} from '../utils/walletImport'
 import { createPickWatcher, IMPORT_PICKER_SLOW_MS } from './importPickerWatch'
 import { ThemedText } from '../components/texts/ThemedText'
 import Button from '../components/buttons/Button'
@@ -36,14 +45,51 @@ const exitApp = () => {
   }
 }
 
+/**
+ * Shows an alert now if the app is in front, or as soon as it comes back if it is in the background: on Android an
+ * alert raised while the app is in the background is dropped, so an import that ends while the person is away would
+ * tell them nothing. Only 'background' waits: iOS is 'inactive' while its own prompts are up, and an alert shows then.
+ */
+export function whenAppInFront(show: () => void): void {
+  if (AppState.currentState !== 'background') return show()
+  const sub = AppState.addEventListener('change', (state) => {
+    if (state !== 'active') return
+    sub.remove()
+    show()
+  })
+}
+
 const ImportWallet: React.FC<ImportWalletProps> = () => {
   const { t } = useTranslation()
   const { agent } = useAgent()
-  const [logger] = useServices([TOKENS.UTIL_LOGGER])
+  const [logger, pickupLifecycle] = useServices([TOKENS.UTIL_LOGGER, TOKENS.UTIL_MESSAGE_PICKUP])
   const { ColorPalette, TextTheme, Inputs, Assets, Spacing } = useTheme()
   const [password, setPassword] = useState('')
   const [selectedFile, setSelectedFile] = useState<string>('')
   const [isImporting, setIsImporting] = useState(false)
+  const { ButtonLoading } = useAnimatedComponents()
+  // One confirmation and one import at a time: a second press of Import while the first is being asked about, or is
+  // running, does nothing. (State would be read a render late; a ref is read at the press.)
+  const busy = useRef({ asking: false, importing: false })
+  // Opened while an import this screen did not start is still running (the screen was left and come back to): it
+  // shows as importing, with nothing to press, until that import has returned. Its alert is the first screen's.
+  useEffect(() => {
+    if (!walletImportUnderWay()) return
+    let shown = true
+    setIsImporting(true)
+    whenWalletImportSettles().then(() => {
+      if (shown && !busy.current.importing) setIsImporting(false)
+    })
+    return () => {
+      shown = false
+    }
+  }, [])
+  // While an import runs, Android's back button does not leave the screen.
+  useEffect(() => {
+    if (!isImporting) return
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => true)
+    return () => sub?.remove()
+  }, [isImporting])
   // IN-537: if the picker hasn't settled in IMPORT_PICKER_SLOW_MS, say what to do
   // instead of staying silent (see importPickerWatch.ts).
   const [pickerSlow, setPickerSlow] = useState(false)
@@ -129,6 +175,8 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
   })
 
   const handleSelectFile = async () => {
+    // Picking files replaces the folder a running import reads its backup from: not while one runs.
+    if (busy.current.importing || walletImportUnderWay()) return
     const { isCurrent, settle } = pickWatcher.start()
 
     try {
@@ -200,17 +248,40 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
   }
 
   const confirmImport = async () => {
-    Alert.alert(String(t('Settings.ImportWalletConfirmTitle')), String(t('Settings.ImportWalletConfirmMessage')), [
-      { text: String(t('Global.Cancel')), style: 'cancel' },
-      {
-        text: String(t('Settings.ImportWalletConfirm')),
-        style: 'destructive',
-        onPress: () => performImport(),
-      },
-    ])
+    if (busy.current.asking || busy.current.importing || walletImportUnderWay()) return
+    busy.current.asking = true
+    const answered = () => {
+      busy.current.asking = false
+    }
+    Alert.alert(
+      String(t('Settings.ImportWalletConfirmTitle')),
+      String(t('Settings.ImportWalletConfirmMessage')),
+      [
+        { text: String(t('Global.Cancel')), style: 'cancel', onPress: answered },
+        {
+          text: String(t('Settings.ImportWalletConfirm')),
+          style: 'destructive',
+          onPress: () => {
+            answered()
+            return performImport()
+          },
+        },
+      ],
+      { onDismiss: answered }
+    )
   }
 
   const performImport = async () => {
+    if (busy.current.importing) return
+    busy.current.importing = true
+    try {
+      await runImport()
+    } finally {
+      busy.current.importing = false
+    }
+  }
+
+  const runImport = async () => {
     if (!password || password.length === 0) {
       Alert.alert(String(t('Error.Problem')), String(t('Settings.ImportWalletPasswordPlaceholder')))
       return
@@ -234,68 +305,117 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
     Keyboard.dismiss()
     setIsImporting(true)
 
+    // What an import's error is in the person's words; anything else is shown as it came.
+    const wordsFor = (error: unknown): string => {
+      const message = (error as Error)?.message || String(t('Settings.ImportWalletError'))
+      if (message.includes('wallet already exists') || message.includes('WalletDuplicateError'))
+        return String(t('Settings.ImportWalletErrorExists'))
+      if (message.includes('database path was not found') || message.includes('WalletNotFoundError'))
+        return String(t('Settings.ImportWalletErrorNotFound'))
+      if (message.includes('invalid key') || message.includes('WalletInvalidKeyError'))
+        return String(t('Settings.ImportWalletErrorBadPassword'))
+      if (message.includes('Permission denied') || message.includes('EACCES'))
+        return String(t('Settings.ImportWalletErrorNoAccess'))
+      if (message.includes('no such table')) return String(t('Settings.ImportWalletErrorIncomplete'))
+      return message
+    }
+    // Joined here rather than interpolated: the error text can be anything, and
+    // i18next escapes interpolated values by default.
+    const restartMsg = String(
+      t(Platform.OS === 'ios' ? 'Settings.WalletBackupRestartIos' : 'Settings.WalletBackupRestartAndroid')
+    )
+    // Once the wallet's store has been replaced or put back, the agent behind this screen is shut down and the app has
+    // to be started again. Android leaves at once. iOS cannot be left from code, so the same message stays in front
+    // of the app until the person closes it: nothing is used over an agent that is not running.
+    const untilRestart = (title: string, message: string) => {
+      const show = () =>
+        Alert.alert(
+          title,
+          message,
+          [
+            {
+              text: String(t('Settings.WalletBackupOK')),
+              onPress: () => (Platform.OS === 'android' ? exitApp() : show()),
+            },
+          ],
+          { cancelable: false }
+        )
+      whenAppInFront(show)
+    }
+    // The wallet is not in place: only its copy is, and its key lives in this run of the app. So no restart is asked
+    // here; the one thing offered is to try putting it back again, and the alert comes back for as long as that fails.
+    const untilPutBack = (error: unknown, putBackError: unknown) =>
+      whenAppInFront(() => untilPutBackNow(error, putBackError))
+    const untilPutBackNow = (error: unknown, putBackError: unknown) =>
+      Alert.alert(
+        String(t('Error.Problem')),
+        `${wordsFor(error)}\n\n${wordsFor(putBackError)}`,
+        [
+          {
+            text: String(t('Global.TryAgain')),
+            onPress: () => {
+              retryWalletPutBack().then(
+                (again) => {
+                  if (again.result === 'failedAndNotPutBack') untilPutBack(again.error, again.putBackError)
+                  else untilRestart(String(t('Error.Problem')), `${wordsFor(error)}\n\n${restartMsg}`)
+                },
+                (thrown) => untilPutBack(error, thrown)
+              )
+            },
+          },
+        ],
+        { cancelable: false }
+      )
+
     try {
-      // Close the current store, delete it, then import from the backup file (credo 0.6 askar API)
-      if (agent.modules.askar.isStoreOpen) {
-        await agent.modules.askar.closeStore()
-      }
-
-      try {
-        await agent.modules.askar.deleteStore()
-      } catch (deleteError) {
-        // Store may not exist yet; import can proceed
-        agent.config.logger.warn(`ImportWallet: deleteStore failed: ${(deleteError as Error).message}`)
-      }
-
-      await agent.modules.askar.importStore({
-        importFromStore: {
-          id: `import-${Date.now()}`,
-          key: password,
-          database: { type: 'sqlite', config: { path: selectedFile } },
-        },
-      })
-
-      const successMsg =
-        Platform.OS === 'ios'
-          ? String(t('Settings.ImportWalletImportedIos'))
-          : String(t('Settings.ImportWalletImportedAndroid'))
-
-      Alert.alert(String(t('Global.Success')), successMsg, [
+      // The current store is set aside first and put back if the import fails (utils/walletImport.ts): a wrong backup
+      // password or a file that is not a backup leaves the wallet as it was.
+      const outcome = await importWalletBackup(
         {
-          text: String(t('Settings.WalletBackupOK')),
-          onPress: () => exitApp(),
+          store: agent.modules.askar,
+          randomBytes: (length) => agent.kms.randomBytes({ length }),
+          shutdown: () => agent.shutdown(),
+          stopPickup: () =>
+            pickupLifecycle.onWalletReplace
+              ? pickupLifecycle.onWalletReplace(agent)
+              : pickupLifecycle.onBackground(agent),
         },
-      ])
+        { path: selectedFile, password }
+      )
+      switch (outcome.result) {
+        case 'imported':
+          untilRestart(
+            String(t('Global.Success')),
+            Platform.OS === 'ios'
+              ? String(t('Settings.ImportWalletImportedIos'))
+              : String(t('Settings.ImportWalletImportedAndroid'))
+          )
+          break
+        case 'alreadyUnderWay':
+          // Another import is running in this run of the app; its own alert says what it came to.
+          break
+        case 'notStarted':
+          // Nothing was touched and the wallet is still open: no restart.
+          agent.config.logger.warn(`ImportWallet: not started: ${(outcome.error as Error)?.name}`)
+          whenAppInFront(() => Alert.alert(String(t('Error.Problem')), wordsFor(outcome.error)))
+          break
+        case 'failedAndPutBack':
+          agent.config.logger.warn(`ImportWallet: failed, the wallet is as it was: ${(outcome.error as Error)?.name}`)
+          untilRestart(String(t('Error.Problem')), `${wordsFor(outcome.error)}\n\n${restartMsg}`)
+          break
+        case 'failedAndNotPutBack':
+          agent.config.logger.error(
+            `ImportWallet: failed, and the wallet was not put back: ${(outcome.putBackError as Error)?.name}`
+          )
+          untilPutBack(outcome.error, outcome.putBackError)
+          break
+      }
     } catch (error: any) {
       // eslint-disable-next-line no-console
-      console.error('Import wallet error:', error)
-
-      let errorMessage = error?.message || String(t('Settings.ImportWalletError'))
-
-      if (errorMessage.includes('wallet already exists') || errorMessage.includes('WalletDuplicateError')) {
-        errorMessage = String(t('Settings.ImportWalletErrorExists'))
-      } else if (errorMessage.includes('database path was not found') || errorMessage.includes('WalletNotFoundError')) {
-        errorMessage = String(t('Settings.ImportWalletErrorNotFound'))
-      } else if (errorMessage.includes('invalid key') || errorMessage.includes('WalletInvalidKeyError')) {
-        errorMessage = String(t('Settings.ImportWalletErrorBadPassword'))
-      } else if (errorMessage.includes('Permission denied') || errorMessage.includes('EACCES')) {
-        errorMessage = String(t('Settings.ImportWalletErrorNoAccess'))
-      } else if (errorMessage.includes('no such table')) {
-        errorMessage = String(t('Settings.ImportWalletErrorIncomplete'))
-      }
-
-      // Joined here rather than interpolated: the error text can be anything, and
-      // i18next escapes interpolated values by default.
-      const restartMsg = `${errorMessage}\n\n${String(
-        t(Platform.OS === 'ios' ? 'Settings.WalletBackupRestartIos' : 'Settings.WalletBackupRestartAndroid')
-      )}`
-
-      Alert.alert(String(t('Error.Problem')), restartMsg, [
-        {
-          text: String(t('Settings.WalletBackupOK')),
-          onPress: () => exitApp(),
-        },
-      ])
+      console.error('Import wallet error:', (error as Error)?.name)
+      // What threw is not known to have left the wallet in place or not: say the error, and ask for nothing false.
+      if (walletWaitsToBePutBack()) untilPutBack(error, error)
+      else untilRestart(String(t('Error.Problem')), `${wordsFor(error)}\n\n${restartMsg}`)
     } finally {
       setIsImporting(false)
     }
@@ -316,7 +436,13 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
           </View>
 
           <ThemedText style={styles.fieldLabel}>{String(t('Settings.ImportWalletSelectFile'))}</ThemedText>
-          <TouchableOpacity style={styles.fileSelector} onPress={handleSelectFile}>
+          <TouchableOpacity
+            style={styles.fileSelector}
+            onPress={handleSelectFile}
+            disabled={isImporting}
+            accessibilityState={{ disabled: isImporting }}
+            testID={testIdWithKey('ImportSelectFile')}
+          >
             <ThemedText style={[styles.fileSelectorText, !selectedFile && styles.fileSelectorPlaceholder]}>
               {selectedFile ? selectedFile.split('/').pop() : String(t('Settings.ImportWalletNoFileSelected'))}
             </ThemedText>
@@ -368,7 +494,9 @@ const ImportWallet: React.FC<ImportWalletProps> = () => {
               testID={testIdWithKey('ImportButton')}
               onPress={confirmImport}
               disabled={isButtonDisabled}
-            />
+            >
+              {isImporting && <ButtonLoading />}
+            </Button>
           </View>
 
           <View style={[styles.infoCard, { marginBottom: Spacing.xl }]}>
