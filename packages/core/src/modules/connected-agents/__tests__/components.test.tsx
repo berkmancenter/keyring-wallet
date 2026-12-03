@@ -334,6 +334,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AgentChatScreen.tsx -> ownerName',
       'screens/agents/AgentChatScreen.tsx -> screens/AgentChatView',
       'screens/agents/AgentDetailsScreen.tsx -> ConnectedAgentsProvider',
+      // 283.x (~25 s sheet limit): Keep it connected's and Extend's sheets wait on their act at most that long.
+      'screens/agents/AgentDetailsScreen.tsx -> actWait',
       'screens/agents/AgentDetailsScreen.tsx -> actionLine',
       'screens/agents/AgentDetailsScreen.tsx -> actions',
       // T3: the details' P1 lines and "Answers other people", and 7.16's first entrance, the details' "Your

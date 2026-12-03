@@ -1112,17 +1112,21 @@ export class VtiMediatorSession {
 
   /**
    * Prove the socket answers: a delivery-request now, and a reopen if nothing at all comes back within
-   * {@link ALIVE_CHECK_MS}. Called back in the foreground, where a socket iOS let die still reads open (D7FG-2Y9J).
+   * {@link ALIVE_CHECK_MS}. Called back in the foreground, where a socket iOS let die still reads open (D7FG-2Y9J), and
+   * by a VTA ask left a few seconds with no answer (`VtaClient`, report G6FD-X4NA: such a socket otherwise held every
+   * reply for over a minute, until the backstop polls caught it). A check already running is left to finish: asked
+   * again meanwhile (several asks waiting at once), it is not restarted, so asks that keep coming never push the reopen
+   * back.
    */
-  checkAlive(): void {
+  checkAlive(why = 'coming back to the foreground'): void {
     if (this.stopped || !this.socket) return
+    if (this.aliveTimer) return
     this.heardSinceCheck = false
     void this.requestDelivery().catch(() => undefined)
-    if (this.aliveTimer) clearTimeout(this.aliveTimer)
     this.aliveTimer = setTimeout(() => {
       this.aliveTimer = undefined
       if (!this.heardSinceCheck && !this.stopped && this.socket?.readyState === 1)
-        this.silentReopen(`nothing back ${ALIVE_CHECK_MS / 1000} s after coming back to the foreground`)
+        this.silentReopen(`nothing back ${ALIVE_CHECK_MS / 1000} s after ${why}`)
     }, ALIVE_CHECK_MS)
   }
 
