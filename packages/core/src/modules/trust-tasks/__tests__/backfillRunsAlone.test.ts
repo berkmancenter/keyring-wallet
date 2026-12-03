@@ -49,7 +49,13 @@ function harness(options: { readLaneSize?: number; breaker?: TspReplyBreaker } =
     mediator: unknown
     deliver: (m: unknown) => void
   }
-  internals.session = { sendTo, sendTspFrame, isOpen: true, stop: jest.fn(async () => undefined) }
+  internals.session = {
+    sendTo,
+    sendTspFrame,
+    isOpen: true,
+    stop: jest.fn(async () => undefined),
+    checkAlive: jest.fn(),
+  }
   internals.identity = { did: 'did:peer:2.phone' }
   internals.tsp = { identity: {}, resolver: {} }
   internals.mediator = { did: 'did:web:mediator' }
