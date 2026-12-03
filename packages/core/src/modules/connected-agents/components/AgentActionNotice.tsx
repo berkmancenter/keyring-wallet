@@ -38,6 +38,8 @@ export type AgentActionLineKey =
   | 'KeepNotSaved'
   | 'KeepNotRecorded'
   | 'KeepNoCredential'
+  | 'KeepConnectedStillAsking'
+  | 'ExtendStillAsking'
 
 export interface AgentActionLine {
   key: AgentActionLineKey
@@ -53,6 +55,9 @@ const PARTLY_DONE: ReadonlySet<AgentActionLineKey> = new Set([
   'ExtendNoCredential',
   'KeepNotRecorded',
   'KeepNoCredential',
+  // Not done yet, and nothing to do: the act runs on past its sheet's wait (actWait.ts).
+  'KeepConnectedStillAsking',
+  'ExtendStillAsking',
 ])
 
 export const agentActionLineTone = (key: AgentActionLineKey): 'warn' | 'error' =>

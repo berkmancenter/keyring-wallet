@@ -4238,6 +4238,8 @@
     "KeepNotSaved": "Nada foi enviado, porque este celular não conseguiu salvar o pedido.",
     "KeepNotRecorded": "Seu VTA agora mantém \"{{name}}\" conectado, mas este celular ainda não registrou isso.",
     "KeepNoCredential": "Ele continua conectado, mas a nova credencial não pôde ser emitida.",
+    "KeepConnectedStillAsking": "O Keyring ainda está pedindo ao seu VTA para manter {{name}} conectado. Nada a fazer aqui: esta página mostra o resultado assim que o seu VTA responder.",
+    "ExtendStillAsking": "O Keyring ainda está pedindo ao seu VTA para prolongar {{name}}. Nada a fazer aqui: esta página mostra o resultado assim que o seu VTA responder.",
     "NoVtaTitle": "Primeiro, conecte seu VTA",
     "NoVtaBody": "Seus agentes de IA funcionam pelo seu VTA. Conecte-o em {{menu}}, em Meu VTA, e depois volte aqui.",
     "NoPersonaTitle": "Primeiro, entre em uma comunidade",
