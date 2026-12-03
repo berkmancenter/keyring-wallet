@@ -2047,6 +2047,78 @@ describe('the introduction is asked for wherever an agent can have become connec
       expect(sendSettings).toHaveBeenCalledTimes(1)
     })
 
+    describe('found when the agent is heard from, not at the next reconcile', () => {
+      const heard = async (record: Record<string, unknown> = { introduction: { document: {} } }) => {
+        const t = await withAgent(record)
+        const { session } = fakeSession(ADMIN, {})
+        const services = connectedAgentsServices(t.a, VTA, session, async () => [])
+        let introduction: 'answered' | 'sent' = 'sent'
+        const sendIntroduction = jest.fn(async () => ({ result: introduction }))
+        const sendVdcGrant = jest.fn(async () => taken)
+        const sendSettings = jest.fn(async () => taken)
+        const listeners = new Set<(receipt: unknown) => void>()
+        const unbind = services.bindControl!({
+          sendIntroduction,
+          sendVdcGrant,
+          sendSettings,
+          resendPending: jest.fn(async () => nothingPending),
+          intentFor: jest.fn(async () => undefined),
+          onReceipt: (listener: (receipt: unknown) => void) => {
+            listeners.add(listener)
+            return () => listeners.delete(listener)
+          },
+        } as never)
+        await flush()
+        sendIntroduction.mockClear()
+        introduction = 'answered'
+        const receive = async (receipt: unknown) => {
+          listeners.forEach((l) => l(receipt))
+          await flush()
+          await flush()
+        }
+        return { t, sendIntroduction, sendVdcGrant, sendSettings, receive, unbind, listeners }
+      }
+
+      it.each(['chat', 'heartbeat', 'accepted', 'mentionReport'])(
+        'a %s: that agent is looked at, and its grant and settings go',
+        async (result) => {
+          const c = await heard()
+          await c.t.store.put(agentRecord({ id: B, introduction: { document: {} } }))
+          await c.receive({ result, agentId: A })
+          expect(c.sendIntroduction.mock.calls.map(([id]: unknown[]) => id)).toEqual([A])
+          expect(c.sendVdcGrant.mock.calls).toEqual([[A]])
+          expect(c.sendSettings.mock.calls).toEqual([[A, { locale: 'en' }]])
+        }
+      )
+
+      it.each(['refused', 'acceptanceRefused', 'mentionReportRefused', 'notForKeyring', 'noRecord'])(
+        'CONTROL: a %s: nothing is looked at',
+        async (result) => {
+          const c = await heard()
+          await c.receive({ result, agentId: A })
+          expect(c.sendIntroduction).not.toHaveBeenCalled()
+        }
+      )
+
+      it.each([
+        ['already known to have answered', { introduction: { document: {}, answeredAt: '2026-12-03T00:00:00Z' } }],
+        ['never introduced', {}],
+      ])('CONTROL: an agent %s is not looked at again', async (_name, record) => {
+        const c = await heard(record)
+        await c.receive({ result: 'chat', agentId: A })
+        expect(c.sendIntroduction).not.toHaveBeenCalled()
+      })
+
+      it('CONTROL: an unbound control is no longer heard, and a look that fails throws nothing', async () => {
+        const c = await heard()
+        c.sendIntroduction.mockRejectedValueOnce(new Error('the store is closed'))
+        await c.receive({ result: 'chat', agentId: A })
+        expect(c.sendIntroduction).toHaveBeenCalledTimes(1)
+        c.unbind()
+        expect(c.listeners.size).toBe(0)
+      })
+    })
+
     it('CONTROL: an introduction not answered yet sends neither and marks nothing', async () => {
       const t = await withAgent()
       const c = await boundOn(t.a, 'sent')
