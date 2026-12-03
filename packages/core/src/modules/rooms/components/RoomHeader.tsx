@@ -98,7 +98,8 @@ export const RoomHeader: React.FC<{ room: RoomSummary; onPress?: () => void }> =
           {roomTitle(t, room)}
         </ThemedText>
         {where ? (
-          <ThemedText style={styles.where} testID={testIdWithKey('RoomWhere')}>
+          // One line: on a small phone it ran to three beside the tier (IN-1248); the details say it whole.
+          <ThemedText style={styles.where} numberOfLines={1} testID={testIdWithKey('RoomWhere')}>
             {where}
           </ThemedText>
         ) : null}
