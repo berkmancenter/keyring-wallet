@@ -12,6 +12,12 @@
  * @module connected-agents/proposedCopy
  */
 export const PROPOSED_COPY: Readonly<Record<string, string>> = {
+  // 283.9 (eb, 12-02; Alberto's notes): "Acting as" names people, never a persona's label.
+  ActingAsOtherVta:
+    "283.9 (eb, 12-02): a room's persona held by another VTA, said above Acting as instead of nothing chosen",
+  ActingAsOtherVtaSwitch: '283.9 (eb, 12-02): how to connect one for it, only while that VTA is linked here',
+  PersonaInCommunity: '283.9 (eb, 12-02): a persona with no display name, by its community',
+  PersonaSince: '283.9 (eb, 12-02): line 3, only on two identities that would read the same',
   DeleteMemoryBodyNoAgents_one: 'backlog (step 7.16): the delete body when no agent is bound',
   DeleteMemoryBodyNoAgents_other: 'backlog (step 7.16): as above',
   DeleteMemoryHeld: 'backlog (step 7.16): a delete held by an approval rule, never "Try again"',

@@ -6,10 +6,15 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
 
+import { personaCollapsed, personaSpoken, type PersonaDisplay } from '../personaNames'
+
 import { AGENT_COLORS } from './agentStyle'
 
-/** One of the owner's personas, as the connect shows it: by its display name, which is data, not a word (§7.7). */
-export type ActingAsPersona = { did: string; name: string }
+/**
+ * One of the owner's personas, as the connect shows it (283.9, eb): its display name (data, not a word, §7.7), the
+ * community muted under it, and "Since <date>" only where two rows would read the same (`personaNames`).
+ */
+export type ActingAsPersona = PersonaDisplay
 
 export interface ActingAsRowProps {
   personas: ActingAsPersona[]
@@ -28,8 +33,10 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingVertical: 8, gap: 12 },
   rule: { borderTopWidth: 1, borderTopColor: '#E7E7E9' },
   label: { flex: 1, fontFamily: 'SourceSans3-Bold', fontSize: 17, color: AGENT_COLORS.text },
-  chosen: { fontFamily: 'SourceSans3-Regular', fontSize: 17, color: AGENT_COLORS.muted },
-  name: { flex: 1, fontFamily: 'SourceSans3-Regular', fontSize: 17, color: AGENT_COLORS.text },
+  chosen: { flexShrink: 1, fontFamily: 'SourceSans3-Regular', fontSize: 17, color: AGENT_COLORS.muted },
+  lines: { flex: 1 },
+  name: { fontFamily: 'SourceSans3-Regular', fontSize: 17, color: AGENT_COLORS.text },
+  detail: { fontFamily: 'SourceSans3-Regular', fontSize: 15, color: AGENT_COLORS.muted },
 })
 
 /**
@@ -62,11 +69,11 @@ const ActingAsRow: React.FC<ActingAsRowProps> = ({ personas, selected, onSelect,
         testID={testIdWithKey('ActingAsRow')}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={chosen ? `${label}, ${chosen.name}` : label}
+        accessibilityLabel={chosen ? `${label}, ${personaSpoken(chosen)}` : label}
       >
         <Icon name="account-outline" size={26} color={AGENT_COLORS.primary} />
         <ThemedText style={styles.label}>{label}</ThemedText>
-        {chosen ? <ThemedText style={styles.chosen}>{chosen.name}</ThemedText> : null}
+        {chosen ? <ThemedText style={styles.chosen}>{personaCollapsed(chosen, personas)}</ThemedText> : null}
         <Icon name={open ? 'chevron-up' : 'chevron-down'} size={24} color={AGENT_COLORS.muted} />
       </TouchableOpacity>
       {open
@@ -80,10 +87,14 @@ const ActingAsRow: React.FC<ActingAsRowProps> = ({ personas, selected, onSelect,
                 testID={testIdWithKey('ActingAsOption')}
                 accessibilityRole="radio"
                 accessibilityState={{ checked }}
-                accessibilityLabel={persona.name}
+                accessibilityLabel={personaSpoken(persona)}
               >
                 <Icon name={checked ? 'radiobox-marked' : 'radiobox-blank'} size={28} color={AGENT_COLORS.primary} />
-                <ThemedText style={styles.name}>{persona.name}</ThemedText>
+                <View style={styles.lines}>
+                  <ThemedText style={styles.name}>{persona.name}</ThemedText>
+                  {persona.community ? <ThemedText style={styles.detail}>{persona.community}</ThemedText> : null}
+                  {persona.since ? <ThemedText style={styles.detail}>{persona.since}</ThemedText> : null}
+                </View>
               </TouchableOpacity>
             )
           })

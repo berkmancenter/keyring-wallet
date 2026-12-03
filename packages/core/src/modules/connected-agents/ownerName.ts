@@ -7,7 +7,9 @@
 import { useEffect, useState } from 'react'
 
 import { useOptionalConnectedAgentsServices } from './ConnectedAgentsProvider'
+import { personaInText } from './personaNames'
 import { ownAgentOwner } from './rooms/hooks'
+import { usePersonaNames } from './usePersonaNames'
 
 /**
  * The name of the persona an agent belongs to, for "Belongs to" (run 1 on 283, F6: nothing set it, so every agent's
@@ -18,6 +20,7 @@ import { ownAgentOwner } from './rooms/hooks'
 export function useAgentOwnerName(agentId: string): string | undefined {
   // Optional: the agent chat in Messages sits outside the agent screens' root; there no owner is named.
   const services = useOptionalConnectedAgentsServices()
+  const names = usePersonaNames()
   const [read, setRead] = useState<{ agentId: string; name?: string }>()
   useEffect(() => {
     if (!services) return undefined
@@ -25,7 +28,12 @@ export function useAgentOwnerName(agentId: string): string | undefined {
     Promise.all([services.listConnections(), services.personas()])
       .then(([records, personas]) => {
         const record = records.find((r) => r.id === agentId)
-        const nameOf = (did: string) => personas.find((p) => p.did === did)?.name ?? ''
+        // Which personas count is still this VTA's list; each is named by the person's name there and its community
+        // (283.9, eb), never by its label. One not yet named reads as no name.
+        const nameOf = (did: string) => {
+          const display = personas.some((p) => p.did === did) ? names.displayOf(did) : undefined
+          return display ? personaInText(display) : ''
+        }
         if (live) setRead({ agentId, name: record ? ownAgentOwner(record, nameOf) || undefined : undefined })
       })
       // A read that fails leaves the line out, as with no name.
@@ -33,7 +41,7 @@ export function useAgentOwnerName(agentId: string): string | undefined {
     return () => {
       live = false
     }
-  }, [services, agentId])
+  }, [services, agentId, names])
   // Keyed by the agent: a name read for the agent shown before is never this one's.
   return read?.agentId === agentId ? read.name : undefined
 }
