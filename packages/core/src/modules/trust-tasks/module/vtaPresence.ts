@@ -77,6 +77,20 @@ export const PRESENCE_HEARTBEAT_TIMEOUT_MS = 10_000
 /** How many healthy ticks in a row before an "ok" is said again with no change: once an hour at five minutes. */
 export const PRESENCE_OK_EVERY = 12
 
+/**
+ * The agent and phone pairs this phone has registered with since the app started, kept apart from any one
+ * {@link AgentPresence}: the loop is rebuilt whenever its effect runs again (it started twice within a second on one
+ * return, report G6FD-X4NA), and each new one asked `device/register` again. The agent answered `alreadyRegistered`,
+ * and the ask held the agent client's one-at-a-time queue, with the person's own reads behind it, for about 3 s at
+ * every return. A new link is a new phone DID, and is registered.
+ */
+const registeredWith = new Set<string>()
+
+/** Forgets every pair registered. For tests only. */
+export function presenceRegistryForTests(): void {
+  registeredWith.clear()
+}
+
 export class AgentPresence {
   private registered = false
   private announced = new Set<string>()
@@ -113,7 +127,9 @@ export class AgentPresence {
         return
       }
       const now = this.deps.now?.() ?? new Date()
-      if (!this.registered) {
+      // By agent and phone where the client names both; otherwise this loop's own flag, as before.
+      const pair = port.vtaDid && port.managerDid ? `${port.vtaDid}\n${port.managerDid}` : undefined
+      if (pair ? !registeredWith.has(pair) : !this.registered) {
         // A failed claim does not stop the beat: a phone the agent already
         // knows still has to say it is here.
         try {
@@ -122,6 +138,7 @@ export class AgentPresence {
             platform: this.deps.platform,
           })
           this.registered = true
+          if (pair) registeredWith.add(pair)
         } catch (e) {
           this.deps.log?.(`[VTA] registering this phone with its agent: ${(e as Error)?.message ?? e}`)
         }
