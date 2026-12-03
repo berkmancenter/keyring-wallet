@@ -1,0 +1,358 @@
+/**
+ * The first chat message goes once the introduction is sent (IN-1286): from a fresh pairing, through the real control,
+ * the real introduction and the real chat service. Only the carrier, the VTA's answers and the storage are faked, and
+ * the agent is the one the plugin is: it answers nothing to an introduction and speaks only in reply.
+ */
+import { type Agent, DidKey, TypedArrayEncoder } from '@credo-ts/core'
+import type { DidCommV2PlaintextMessage } from '@credo-ts/didcomm'
+import { ed25519 } from '@noble/curves/ed25519.js'
+
+import { memoryGenericRecords } from '../../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
+import { newEventId } from '../../../chat/eventId'
+import type { ChatEventRecord } from '../../../chat/records/ChatEventRecord'
+import { AgentConnectionStore } from '../../store'
+import { agentRecord, FIXTURE_NOW } from '../../testing/fixtures'
+import type { AgentConnection } from '../../types'
+import type { AgentChatPlaintext, CarrierResult } from '../carrier'
+import { AgentControl, type AgentControlDeps, type ControlReceipt } from '../control'
+import { buildEnvelope, ENVELOPE_TYPE, type EnvelopeType, signEnvelope, verifyEnvelope } from '../envelope'
+import { confirmedKey, introductionSent } from '../introduce'
+import { INTRODUCTION_TYPE } from '../introduction'
+import { MemorySeenIdStore } from '../seenIds'
+import { type AgentChatEvents, AgentChatService, DELIVERY_REASON_TAG, DELIVERY_TAG, LOG_PREFIX } from '../useAgentChat'
+
+const VTA = 'did:webvh:QmVta:vta.example.org'
+const MEDIATOR = 'did:peer:2.owners-mediator'
+const SECOND = 1000
+
+function didKey() {
+  const secret = ed25519.utils.randomSecretKey()
+  const did = `did:key:z${TypedArrayEncoder.toBase58(new Uint8Array([0xed, 0x01, ...ed25519.getPublicKey(secret)]))}`
+  return { did, secret }
+}
+
+/** An agent that resolves any did:key locally and signs as whichever of `keys` was asked for last. */
+function signer(keys: { did: string; secret: Uint8Array }[], more: object = {}) {
+  let signing = keys[0].secret
+  return {
+    dids: {
+      resolveDidDocument: async (d: string) => DidKey.fromDid(d).didDocument,
+      getCreatedDids: async ({ did }: { did: string }) => {
+        const key = keys.find((k) => k.did === did)
+        if (key) signing = key.secret
+        return key ? [{ did }] : []
+      },
+    },
+    dependencyManager: {
+      resolve: () => ({
+        sign: async ({ data }: { data: Uint8Array }) => ({ signature: ed25519.sign(data, signing) }),
+      }),
+    },
+    ...more,
+  } as unknown as Agent
+}
+
+function memoryEvents(): AgentChatEvents {
+  const byConnection = new Map<string, ChatEventRecord[]>()
+  const put = async (record: ChatEventRecord) => {
+    const kept = (byConnection.get(record.connectionId) ?? []).filter((e) => e.id !== record.id)
+    byConnection.set(record.connectionId, [...kept, record])
+  }
+  return {
+    snapshot: (id) => byConnection.get(id) ?? [],
+    all: () => byConnection,
+    subscribe: () => () => undefined,
+    list: async (id) => [...(byConnection.get(id) ?? [])],
+    save: put,
+    update: put,
+  }
+}
+
+/** A pairing just finished: an active record under the key it confirmed, never introduced and never heard from. */
+async function freshPairing(over: Partial<AgentConnection> = {}) {
+  const administrator = didKey()
+  const chat = didKey()
+  const theAgent = didKey()
+  const phone = signer([administrator, chat], {
+    genericRecords: memoryGenericRecords(),
+    config: { logger: { info: () => undefined, warn: () => undefined, debug: () => undefined } },
+  })
+  const agentSide = signer([theAgent])
+  const store = new AgentConnectionStore(phone)
+  const record = agentRecord({ id: theAgent.did, agentDid: theAgent.did, vtaDid: VTA, ...over })
+  expect(record).not.toHaveProperty('introduction')
+  await store.put(record)
+  const clock = { now: FIXTURE_NOW }
+  const sent: { to: string; plaintext: AgentChatPlaintext }[] = []
+  const answer: { next: () => CarrierResult | undefined } = { next: () => undefined }
+  const carrier = {
+    send: jest.fn(async (to: AgentConnection, plaintext: AgentChatPlaintext): Promise<CarrierResult> => {
+      const refused = answer.next()
+      if (refused) return refused
+      sent.push({ to: to.agentDid, plaintext })
+      return { result: 'sent', id: plaintext.id as string, settled: 'fenced' }
+    }),
+    onMessage: jest.fn(() => () => undefined),
+  }
+  const control = new AgentControl({
+    agent: phone,
+    store,
+    kms: { createDidKey: async () => chat.did },
+    carrier: carrier as unknown as AgentControlDeps['carrier'],
+    seen: new MemorySeenIdStore(),
+    now: () => clock.now,
+  })
+  const events = memoryEvents()
+  const lines: string[] = []
+  const service = new AgentChatService({
+    control,
+    store,
+    events,
+    now: () => clock.now,
+    logger: { info: (line) => lines.push(line) },
+    setTimer: () => 0,
+    clearTimer: () => undefined,
+  })
+  service.start()
+  const introduce = () =>
+    control.sendIntroduction(record.id, {
+      administratorDid: administrator.did,
+      granterDid: async () => administrator.did,
+      mediatorDid: async () => MEDIATOR,
+    })
+  /** What the agent was sent of the chat, read by its own rules. */
+  const agentSeen = new MemorySeenIdStore()
+  const agentReads = async () => {
+    const read: unknown[] = []
+    for (const { plaintext } of sent.filter((s) => s.plaintext.type === ENVELOPE_TYPE.chat)) {
+      const check = await verifyEnvelope(agentSide, plaintext.body, {
+        receiver: theAgent.did,
+        issuer: chat.did,
+        seen: new MemorySeenIdStore(),
+        now: new Date(clock.now),
+      })
+      read.push(check.result === 'ok' ? (check.envelope.payload.content as { text?: string })?.text : check.result)
+    }
+    return read
+  }
+  /** The agent sends a document; what the control made of it. */
+  const fromAgent = async (
+    type: EnvelopeType,
+    payload: Record<string, unknown>,
+    options: { at?: number; as?: ReturnType<typeof didKey>; id?: string } = {}
+  ): Promise<ControlReceipt> => {
+    const by = options.as ?? theAgent
+    const unsigned = buildEnvelope({
+      type,
+      recipient: chat.did,
+      payload,
+      id: options.id,
+      now: new Date(options.at ?? clock.now),
+    })
+    const envelope = await signEnvelope(signer([by]), unsigned, by.did)
+    return control.receive({
+      chatDid: chat.did,
+      record: await store.get(record.id),
+      plaintext: { id: envelope.id, type: envelope.type, body: envelope } as unknown as DidCommV2PlaintextMessage,
+    })
+  }
+  const reply = (text: string) =>
+    fromAgent(ENVELOPE_TYPE.chat, {
+      profile: 'keyring.chat/1',
+      eventId: newEventId(),
+      type: 'message',
+      clientTs: new Date(clock.now).toISOString(),
+      content: { format: 'text/plain', text },
+    })
+  return {
+    administrator,
+    chat,
+    theAgent,
+    store,
+    record,
+    clock,
+    sent,
+    answer,
+    control,
+    service,
+    events,
+    lines,
+    introduce,
+    agentReads,
+    agentSeen,
+    fromAgent,
+    reply,
+    kinds: () => sent.map((s) => s.plaintext.type),
+    set: (change: Partial<AgentConnection>) => store.update(record.id, (r) => ({ ...r, ...change })),
+    current: async () => (await store.get(record.id)) as AgentConnection,
+    messages: async () =>
+      (await events.list((await store.get(record.id))?.chatConnectionId ?? ''))
+        .filter((e) => e.role === 'sent')
+        .map((e) => [e.getTag(DELIVERY_TAG), e.getTag(DELIVERY_REASON_TAG)]),
+  }
+}
+
+const NOT_YET = { result: 'notSent' }
+
+describe('the first chat message goes once the introduction is sent', () => {
+  it('a fresh pairing: introduced, then "Hi" seconds later, and the agent reads it and answers', async () => {
+    const t = await freshPairing()
+    // Introduced at 0 s, as after a pairing; the agent takes it and sends nothing (the plugin, v0.8.3-fork.3 and .7).
+    expect(await t.introduce()).toMatchObject({ result: 'sent' })
+    expect(t.kinds()).toEqual([INTRODUCTION_TYPE])
+    t.clock.now += 15 * SECOND
+    expect(await t.service.send(t.record.id, 'Hi')).toMatchObject({ result: 'sent' })
+    expect(await t.agentReads()).toEqual(['Hi'])
+    expect(t.sent.every((s) => s.to === t.theAgent.did)).toBe(true)
+    // Still not answered: nothing but the chat has gone.
+    expect(confirmedKey(await t.current(), t.clock.now)).toBe(false)
+    t.clock.now += 5 * SECOND
+    expect(await t.reply('Hello')).toMatchObject({ result: 'chat' })
+    expect(await t.introduce()).toEqual({ result: 'answered' })
+    expect(confirmedKey(await t.current(), t.clock.now)).toBe(true)
+    expect(await t.service.send(t.record.id, 'How are you?')).toMatchObject({ result: 'sent' })
+    expect(await t.agentReads()).toEqual(['Hi', 'How are you?'])
+  })
+
+  it('"Hi" before the introduction waits, and goes when tried again after it', async () => {
+    const t = await freshPairing()
+    const first = await t.service.send(t.record.id, 'Hi')
+    expect(first).toMatchObject(NOT_YET)
+    expect(t.sent).toEqual([])
+    await t.introduce()
+    const { eventId } = first as { eventId: string }
+    expect(await t.service.retry(t.record.id, eventId)).toMatchObject({ result: 'sent' })
+    expect(await t.agentReads()).toEqual(['Hi'])
+  })
+
+  it('each outcome is said with its reason, and no name of anything', async () => {
+    const t = await freshPairing()
+    await t.service.send(t.record.id, 'the words of it')
+    await t.introduce()
+    await t.service.send(t.record.id, 'the words of it')
+    expect(t.lines).toEqual([
+      `${LOG_PREFIX} a message: notSent (notConfirmed)`,
+      `${LOG_PREFIX} a message: sent (sent/fenced)`,
+    ])
+    for (const name of [t.theAgent.did, t.chat.did, t.administrator.did, VTA, 'the words'])
+      expect(JSON.stringify(t.lines)).not.toContain(name)
+  })
+
+  describe('CONTROL: a chat message waits', () => {
+    it('for an agent never introduced', async () => {
+      const t = await freshPairing()
+      expect(await t.service.send(t.record.id, 'Hi')).toMatchObject(NOT_YET)
+      expect(t.sent).toEqual([])
+    })
+
+    it('while the introduction was signed but not taken by the carrier', async () => {
+      const t = await freshPairing()
+      t.answer.next = () => ({ result: 'unreachable', reason: 'noMediator' })
+      await t.introduce()
+      t.answer.next = () => undefined
+      expect((await t.current()).introduction).toHaveProperty('document')
+      expect(await t.service.send(t.record.id, 'Hi')).toMatchObject(NOT_YET)
+      expect(t.sent).toEqual([])
+    })
+
+    it.each<[string, (t: Awaited<ReturnType<typeof freshPairing>>) => Partial<AgentConnection>]>([
+      ['its key is marked changed', () => ({ keyChanged: true })],
+      ['it is under another key', () => ({ agentDid: didKey().did })],
+      ['it has expired', (t) => ({ expiresAt: new Date(t.clock.now - SECOND).toISOString() })],
+      ['it is marked expired', () => ({ state: 'expired' })],
+      ['it is being revoked', () => ({ state: 'revoking' })],
+      ['it is revoked', () => ({ state: 'revoked' })],
+      ['its pairing is not finished', () => ({ state: 'notFinished' })],
+      ['its pairing is under way', () => ({ state: 'pairing' })],
+    ])('once %s', async (_name, change) => {
+      const t = await freshPairing()
+      await t.introduce()
+      const before = t.sent.length
+      await t.set(change(t))
+      expect(await t.service.send(t.record.id, 'Hi')).toMatchObject(NOT_YET)
+      expect(t.sent).toHaveLength(before)
+      expect(introductionSent(await t.current(), t.clock.now)).toBe(false)
+    })
+
+    it('once its chat identity is another, until that one is introduced', async () => {
+      const t = await freshPairing()
+      await t.introduce()
+      const before = t.sent.length
+      await t.set({ chatDid: didKey().did })
+      expect(await t.service.send(t.record.id, 'Hi')).toMatchObject(NOT_YET)
+      expect(t.sent).toHaveLength(before)
+    })
+
+    it('once the introduction kept is for another agent', async () => {
+      const t = await freshPairing()
+      await t.introduce()
+      const before = t.sent.length
+      const kept = (await t.current()).introduction as { document: Record<string, unknown> }
+      await t.set({ introduction: { ...kept, document: { ...kept.document, recipient: didKey().did } } })
+      expect(await t.service.send(t.record.id, 'Hi')).toMatchObject(NOT_YET)
+      expect(t.sent).toHaveLength(before)
+    })
+  })
+
+  describe('CONTROL: everything but a chat message still waits for the answer', () => {
+    const grant = { proof: {} } as unknown as AgentConnection['vdcGrant']
+    const kinds: [string, (t: Awaited<ReturnType<typeof freshPairing>>) => Promise<unknown>][] = [
+      ['settings', (t) => t.control.sendSettings(t.record.id)],
+      ['the grant', (t) => t.control.sendVdcGrant(t.record.id)],
+      [
+        'a room offer',
+        (t) => t.control.sendRoomOffer(t.record.id, { roomId: 'did:webvh:r', hostDid: VTA, tier: 'open' } as never),
+      ],
+    ]
+    it.each(kinds)('%s', async (_name, send) => {
+      const t = await freshPairing({ vdcGrant: grant })
+      await t.introduce()
+      const before = t.kinds()
+      expect(await send(t)).toEqual({ result: 'notConfirmed' })
+      expect(t.kinds()).toEqual(before)
+      // And goes once the agent is heard from.
+      t.clock.now += SECOND
+      await t.reply('Hello')
+      await t.introduce()
+      expect(await send(t)).toMatchObject({ result: 'sent' })
+    })
+  })
+
+  describe('what counts as the answer', () => {
+    it.each<[string, (t: Awaited<ReturnType<typeof freshPairing>>) => Promise<ControlReceipt>]>([
+      [
+        'a document dated before the introduction',
+        (t) => t.fromAgent(ENVELOPE_TYPE.heartbeat, { at: 'x' }, { at: FIXTURE_NOW - 60 * SECOND }),
+      ],
+      ['a document of another key', (t) => t.fromAgent(ENVELOPE_TYPE.heartbeat, { at: 'x' }, { as: didKey() })],
+      [
+        'a document too old to read',
+        (t) => t.fromAgent(ENVELOPE_TYPE.heartbeat, { at: 'x' }, { at: FIXTURE_NOW - 8 * 24 * 3600 * SECOND }),
+      ],
+      [
+        'a document dated ahead of the phone',
+        (t) => t.fromAgent(ENVELOPE_TYPE.heartbeat, { at: 'x' }, { at: FIXTURE_NOW + 3600 * SECOND }),
+      ],
+    ])('not %s', async (_name, hear) => {
+      const t = await freshPairing()
+      await t.introduce()
+      t.clock.now += SECOND
+      await hear(t)
+      await t.introduce()
+      expect(confirmedKey(await t.current(), t.clock.now)).toBe(false)
+    })
+
+    it('a document sent twice is read once', async () => {
+      const t = await freshPairing()
+      await t.introduce()
+      t.clock.now += SECOND
+      const id = 'urn:uuid:11111111-1111-4111-8111-111111111111'
+      const at = t.clock.now
+      expect(await t.fromAgent(ENVELOPE_TYPE.heartbeat, { at: 'x' }, { id, at })).toMatchObject({ result: 'heartbeat' })
+      expect(await t.fromAgent(ENVELOPE_TYPE.heartbeat, { at: 'x' }, { id, at })).toMatchObject({
+        result: 'refused',
+        refusal: 'repeated',
+      })
+    })
+  })
+})

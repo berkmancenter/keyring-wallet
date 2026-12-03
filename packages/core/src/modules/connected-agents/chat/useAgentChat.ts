@@ -470,6 +470,8 @@ export class AgentChatService {
       this.deps.logger?.info(`${LOG_PREFIX} a send to ${record.id} failed: ${(error as Error)?.message}`)
       delivery = 'notSent'
     }
+    // Said each time, the outcome and why by name only: a message not sent left no line at all (IN-1286).
+    this.deps.logger?.info(`${LOG_PREFIX} a message: ${delivery} (${reason})`)
     event.setTag(DELIVERY_TAG, delivery)
     event.setTag(DELIVERY_REASON_TAG, reason)
     await this.deps.events.update(event)

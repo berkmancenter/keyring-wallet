@@ -101,7 +101,14 @@ import {
   signEnvelope,
   type UnsignedEnvelope,
 } from './envelope'
-import { confirmedKey, introduce, type IntroduceInput, type IntroduceResult, keyConfirmed } from './introduce'
+import {
+  confirmedKey,
+  introduce,
+  type IntroduceInput,
+  type IntroduceResult,
+  introductionSent,
+  keyConfirmed,
+} from './introduce'
 import type { SeenIdStore } from './seenIds'
 import { isSettingsLocale, type SettingsLocale } from './settingsLocale'
 
@@ -550,8 +557,13 @@ export class AgentControl {
     // The revoke notice is the one send that goes to an agent no longer connected. It goes only to the pairing key
     // (`keyConfirmed`): asked here, on the record this send reads. Otherwise its intent stays, and the repair drops it
     // (`notPairingKey`).
+    // A chat message also goes once the introduction is sent (`introductionSent`); everything else waits for its answer.
+    const base = envelopeBaseType(type)
     const sendable =
-      envelopeBaseType(type) === BASE.revoked ? keyConfirmed(current) : confirmedKey(current, this.now, chatDid)
+      base === BASE.revoked
+        ? keyConfirmed(current)
+        : confirmedKey(current, this.now, chatDid) ||
+          (base === BASE.chat && introductionSent(current, this.now, chatDid))
     if (!sendable) return { result: 'notConfirmed' }
     const unsigned: UnsignedEnvelope = buildEnvelope({
       type,
