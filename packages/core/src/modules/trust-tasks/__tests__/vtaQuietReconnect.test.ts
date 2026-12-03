@@ -137,6 +137,29 @@ describe('a drop found because the app was away', () => {
     expect(lines().join('\n')).not.toContain('0123456789')
   })
 
+  it('back after a drop while away: the session it reconnects proves its socket too, after the reconnect (G6FD-X4NA)', async () => {
+    const c = await onlineController()
+    c.vta.backgrounded()
+    c.at(T0 + 60_000)
+    c.drop()
+    const order: string[] = []
+    mockClient.checkAlive.mockImplementation(() => void order.push('check'))
+    mockClient.connect.mockImplementation(async () => {
+      order.push('connect')
+      mockClient.isConnected = true
+    })
+    c.at(T0 + 660_000)
+    const back = c.vta.foregrounded({} as never)
+    c.at(T0 + 661_500)
+    await back
+    await settle()
+    expect(c.connection()).toEqual({ kind: 'online' })
+    // Before: the session held then. After: the one the reconnect brought up, which nothing asked before.
+    expect(order[0]).toBe('check')
+    expect(order.lastIndexOf('check')).toBeGreaterThan(order.indexOf('connect'))
+    mockClient.checkAlive.mockReset()
+  })
+
   it('just after coming back (the alive check finds it): quiet too, and shown once its 5 s are up', async () => {
     const c = await onlineController()
     c.vta.backgrounded()
