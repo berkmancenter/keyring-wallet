@@ -526,6 +526,13 @@ describe('one build shared by every root mounted (run 1 on 283, M2)', () => {
     expect(seenB.chat).toBe(builtChat.mock.results[0].value.chat)
   })
 
+  it('the chat is built for the VTA linked now', async () => {
+    setAgentConnectEnabled(true)
+    render(<Two />)
+    await act(async () => undefined)
+    expect(builtChat.mock.calls[0][0].vtaDid).toBe(VTA)
+  })
+
   it('after every root has left, the next one builds a fresh one (as before), started once', async () => {
     setAgentConnectEnabled(true)
     const view = render(<Two />)
