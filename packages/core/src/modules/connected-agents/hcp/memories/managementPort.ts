@@ -76,12 +76,12 @@ export const AUDIT_VERIFY = 'https://trusttasks.org/spec/audit/verify/0.1'
 export const HCP_VTA_EXT_KEY = 'org.openvtc.vta'
 
 /**
- * Chunked export and import (trust-tasks-tf PR #1486, `feat/hcp-chunked-transfer`, DRAFT and NOT MERGED: no spec
- * release carries these and no VTA lists them yet, 2026-12-02). The constants follow that PR's `specs/hcp/...` paths;
- * if the PR renames a type they change with it. Gated on discovery like the rest, so today they are never sent.
- * Only the export side is read here (`exportContext` falls back to it when `hcp/export/0.1` is refused as too
- * large); the import side (`import/initiate`, `transfer/put-chunk`, `import/finalize`) is named for the day it is
- * built and used by nothing.
+ * Chunked export and import (trust-tasks-tf PR #1486, MERGED as fc76f1d4b; vendored under
+ * `__tests__/fixtures/hcp-suite-v2-56aa838d8`). A VTA lists them from vta-service 0.94.0 (all 0.1): measured against
+ * the real 0.94.0 image, 2026-12-03, see `/srv/dev/scratch/bam_bot/2026-12-03-bam-vta-094-image.md`. Gated on
+ * discovery like the rest: a VTA that does not list the whole set is never sent one of them.
+ * `exportContext` falls back to the export side when `hcp/export/0.1` is refused as too large; `importContext` uses the
+ * import side for a document that does not fit one chunk (see {@link HCP_IMPORT_SINGLE_MAX_BYTES}).
  *
  * @versionCoverage hcp/export/initiate hcp/transfer/get-chunk hcp/transfer/end hcp/import/initiate
  * hcp/transfer/put-chunk hcp/import/finalize
@@ -142,6 +142,12 @@ export interface HcpGrantSummary {
   expiresAt?: string | null
   clientId?: string
   clientName?: string
+  /**
+   * The `threadId` of the `hcp/grants/request` that produced the grant (the consent request's `parentThreadId`): with
+   * it an approval is matched to its grant exactly. Absent on a VTA older than the one that adds it (vta-service 0.94.0
+   * lists it on `grants/list`) and for a grant issued from no held request.
+   */
+  requestThreadId?: string
 }
 
 export interface HcpGrantList {
@@ -245,6 +251,11 @@ export type HcpManagementFailure =
   | { ok: false; kind: 'unsupported' }
   /** The text is empty or too long: nothing was sent. */
   | { ok: false; kind: 'invalidInput' }
+  /**
+   * A chunked import is over what a VTA takes (`hcp/import/initiate:tooLarge`, more than 64 MiB), or was over it here:
+   * refused before anything was sent. The import is not split; the caller does that, or does not import.
+   */
+  | { ok: false; kind: 'tooLarge' }
   | { ok: false; kind: 'unreachable' }
   | { ok: false; kind: 'off' }
 
@@ -303,9 +314,12 @@ export interface HcpManagementPort {
   /**
    * An export document (as `exportContext` returns it) into this context. The caller must have the person's explicit
    * confirmation, and should run it with `dryRun: true` first. `unreachable` means the outcome is UNKNOWN (the import
-   * may have been applied): `dryRun` again, or look, before a retry, which is a new document. A document carrying an
-   * `accessToken` member at any depth is refused (`invalidInput`), and one too large for a single document is the VTA's
-   * `tooLarge` as a plain error: there is no chunked import here yet.
+   * may have been applied): `dryRun` again, or look, before a retry, which is a new document (and, chunked, a new
+   * transfer). A document carrying an `accessToken` member at any depth is refused (`invalidInput`).
+   *
+   * A document over {@link HCP_IMPORT_SINGLE_MAX_BYTES} (UTF-8 JSON) goes in chunks (`import/initiate`, `put-chunk`
+   * per chunk, `import/finalize`, the result pulled with `get-chunk`, every transfer ended) where the VTA lists all of
+   * those; else it is sent as one `hcp/import/0.1`, and the VTA decides. Over 64 MiB it is `tooLarge`, nothing sent.
    */
   importContext(
     exported: Record<string, unknown>,
@@ -391,6 +405,9 @@ function readGrant(g: unknown): HcpGrantSummary | undefined {
     ...(typeof g.expiresAt === 'string' || g.expiresAt === null ? { expiresAt: g.expiresAt } : {}),
     ...(typeof client.id === 'string' ? { clientId: client.id } : {}),
     ...(typeof client.name === 'string' ? { clientName: client.name } : {}),
+    ...(typeof g.requestThreadId === 'string' && g.requestThreadId !== ''
+      ? { requestThreadId: g.requestThreadId }
+      : {}),
   }
 }
 
@@ -428,10 +445,26 @@ function sha256FromDigestMultibase(digest: unknown): Uint8Array | undefined {
   }
 }
 
-/** The chunk-size bound of the backup family's `chunkedTrustTask` (262144), which PR #1486 applies unchanged. */
+/** The chunk-size ceiling of the backup family's `chunkedTrustTask` (262144), which PR #1486 applies unchanged. */
 export const HCP_MAX_CHUNK_SIZE = 262144
-/** What Keyring will buffer of a chunked export, whatever the VTA claims (the spec allows up to 1 GiB). */
-export const HCP_MAX_EXPORT_BYTES = 64 * 1024 * 1024
+/** The chunk-size floor of the same algorithm (16384); a VTA refuses a `chunkSize` or `maxChunkSize` below it. */
+export const HCP_MIN_CHUNK_SIZE = 16384
+/** At most this many chunks in one transfer (the schema's `ChunkIndex` maximum is 4095). */
+export const HCP_MAX_CHUNK_COUNT = 4096
+/** The most one transfer carries, either way: what a VTA takes (64 MiB exactly is accepted) and Keyring will buffer. */
+export const HCP_MAX_TRANSFER_BYTES = 64 * 1024 * 1024
+/** @deprecated the old name of {@link HCP_MAX_TRANSFER_BYTES}. */
+export const HCP_MAX_EXPORT_BYTES = HCP_MAX_TRANSFER_BYTES
+/**
+ * An import document up to this many UTF-8 bytes (one chunk) is sent as one `hcp/import/0.1`; a larger one goes in
+ * chunks where the VTA lists the whole set. `hcp/import/0.1` declares no `tooLarge`, so there is no refusal to fall
+ * back on (and a fallback after a lost answer could import twice): the size decides, before anything is sent.
+ */
+export const HCP_IMPORT_SINGLE_MAX_BYTES = HCP_MAX_CHUNK_SIZE
+/** The code of a one-document export over the VTA's bound (14 MiB less 64 KiB): the chunked export is the way out. */
+export const HCP_EXPORT_TOO_LARGE = 'hcp/export:tooLarge'
+/** The code of a chunked import whose `expectedSizeBytes` is over 64 MiB. */
+export const HCP_IMPORT_INITIATE_TOO_LARGE = 'hcp/import/initiate:tooLarge'
 
 /** Every `accessToken` member at any depth: the Management Client authenticates by its signed request, not a token. */
 const hasAccessToken = (value: unknown): boolean =>
@@ -447,34 +480,62 @@ const validCategoryMap = (m: Record<string, string> | undefined): boolean =>
 
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i])
 
-/** The chunked descriptor, checked against the manifest rules (`chunkCount` = ceil(size / chunkSize), one digest each). */
-function readDescriptor(
-  answer: unknown
-):
-  | { bundleId: string; chunkCount: number; chunkSize: number; digests: Uint8Array[]; sha256: string; size: number }
-  | undefined {
-  const d = isObject(answer) && isObject(answer.descriptor) ? answer.descriptor : undefined
-  if (!d || d.algorithm !== 'chunkedTrustTask' || typeof d.bundleId !== 'string' || !isObject(d.chunks))
+type ChunkedDescriptor = {
+  bundleId: string
+  chunkCount: number
+  chunkSize: number
+  digests: Uint8Array[]
+  sha256: string
+  size: number
+}
+
+/** A `ChunkedDescriptor`, checked against the manifest rules (`chunkCount` = ceil(size / chunkSize), one digest each). */
+function readDescriptorObject(d: unknown): ChunkedDescriptor | undefined {
+  if (!isObject(d) || d.algorithm !== 'chunkedTrustTask' || typeof d.bundleId !== 'string' || !isObject(d.chunks))
     return undefined
   const { chunkSize, chunkCount, chunkDigests } = d.chunks
   const size = d.expectedSizeBytes
-  // `ExpectedSha256` in the draft schema is `^[0-9a-f]{64}$`: lowercase hex, compared as such.
-  if (typeof size !== 'number' || !Number.isInteger(size) || size < 1 || size > HCP_MAX_EXPORT_BYTES) return undefined
+  // `ExpectedSha256` in the schema is `^[0-9a-f]{64}$`: lowercase hex, compared as such.
+  if (typeof size !== 'number' || !Number.isInteger(size) || size < 1 || size > HCP_MAX_TRANSFER_BYTES) return undefined
   if (typeof d.expectedSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(d.expectedSha256)) return undefined
-  if (typeof chunkSize !== 'number' || !Number.isInteger(chunkSize) || chunkSize < 1) return undefined
-  if (chunkSize > HCP_MAX_CHUNK_SIZE || typeof chunkCount !== 'number') return undefined
-  if (chunkCount < 1 || chunkCount > 4096 || chunkCount !== Math.ceil(size / chunkSize)) return undefined
+  // The schema's `ChunkSize` is 16384..262144 (a VTA refuses a `chunkSize` outside it), whatever the size of the last chunk.
+  if (typeof chunkSize !== 'number' || !Number.isInteger(chunkSize)) return undefined
+  if (chunkSize < HCP_MIN_CHUNK_SIZE || chunkSize > HCP_MAX_CHUNK_SIZE || typeof chunkCount !== 'number')
+    return undefined
+  if (chunkCount < 1 || chunkCount > HCP_MAX_CHUNK_COUNT || chunkCount !== Math.ceil(size / chunkSize)) return undefined
   if (!Array.isArray(chunkDigests) || chunkDigests.length !== chunkCount) return undefined
   const digests = chunkDigests.map(sha256FromDigestMultibase)
   if (!digests.every((x): x is Uint8Array => x !== undefined)) return undefined
   return { bundleId: d.bundleId, chunkCount, chunkSize, digests, sha256: d.expectedSha256, size }
 }
 
-const fail = (kind: 'notAvailable' | 'versionConflict' | 'unsupported' | 'invalidInput'): HcpManagementFailure => ({
+/** The multibase (`z`, base58btc: the spec's RECOMMENDED form) multihash of the sha2-256 of `bytes`. */
+const digestMultibase = (bytes: Uint8Array) =>
+  `z${TypedArrayEncoder.toBase58(Uint8Array.from([0x12, 0x20, ...sha256(bytes)]))}`
+
+const fail = (
+  kind: 'notAvailable' | 'versionConflict' | 'unsupported' | 'invalidInput' | 'tooLarge'
+): HcpManagementFailure => ({
   ok: false,
   kind,
 })
 const shape = (): HcpManagementFailure => ({ ok: false, kind: 'error', code: 'unexpectedAnswer' })
+
+/** What a chunked import needs listed: the four tasks of the upload, plus `get-chunk` for the staged result. */
+const CHUNKED_IMPORT_TYPES = [
+  HCP_IMPORT_INITIATE,
+  HCP_TRANSFER_PUT_CHUNK,
+  HCP_IMPORT_FINALIZE,
+  HCP_TRANSFER_GET_CHUNK,
+  HCP_TRANSFER_END,
+]
+
+/** `hcp/import/0.1`'s answer payload (also what the chunked import stages as its result), or undefined. */
+function readImportResult(a: unknown): HcpImportResult | undefined {
+  if (!isObject(a)) return undefined
+  const outcomes = readAll(a.outcomes, readImportOutcome)
+  return outcomes ? { outcomes, ...(typeof a.dryRun === 'boolean' ? { dryRun: a.dryRun } : {}) } : undefined
+}
 
 /** The port over the VTA's HCP port. One per session: it keeps the discovery answer once that is a listing. */
 export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort {
@@ -517,6 +578,7 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
     if ('unreachable' in outcome) return { ok: false, kind: 'unreachable' }
     if (outcome.refused === 'permissionDenied') return fail('notAvailable')
     if (outcome.refused === 'hcp:versionConflict') return fail('versionConflict')
+    if (outcome.refused === HCP_IMPORT_INITIATE_TOO_LARGE) return fail('tooLarge')
     if (outcome.refused === 'unsupportedVersion') listed = undefined
     return { ok: false, kind: 'error', code: outcome.refused }
   }
@@ -716,7 +778,10 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
       if (single) {
         const whole = await send(HCP_EXPORT, body, (a) => (isObject(a) && isObject(a.export) ? a.export : undefined))
         // Too large for one document (the spec's `tooLarge`): the chunked carriage, where the VTA lists it.
-        const tooLarge = !whole.ok && whole.kind === 'error' && whole.code.endsWith(':tooLarge')
+        const tooLarge =
+          !whole.ok &&
+          whole.kind === 'error' &&
+          (whole.code === HCP_EXPORT_TOO_LARGE || whole.code.endsWith(':tooLarge'))
         if (whole.ok || !tooLarge || !chunked) return whole
       }
       return exportInChunks(body)
@@ -725,6 +790,18 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
     async importContext(exported, options = {}) {
       const { dryRun, categoryMap } = options
       if (!isObject(exported) || hasAccessToken(exported) || !validCategoryMap(categoryMap)) return fail('invalidInput')
+      const text = JSON.stringify(exported)
+      const bytes = TypedArrayEncoder.fromUtf8String(text)
+      if (bytes.length > HCP_IMPORT_SINGLE_MAX_BYTES) {
+        const types = await supported()
+        if (CHUNKED_IMPORT_TYPES.every((t) => types?.has(t))) {
+          if (bytes.length > HCP_MAX_TRANSFER_BYTES) return fail('tooLarge')
+          return importInChunks(bytes, {
+            ...(dryRun !== undefined ? { dryRun } : {}),
+            ...(categoryMap ? { categoryMap } : {}),
+          })
+        }
+      }
       const unsupported = await ifListed(HCP_IMPORT)
       if (unsupported) return unsupported
       return send(
@@ -734,11 +811,7 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
           ...(dryRun !== undefined ? { dryRun } : {}),
           ...(categoryMap ? { categoryMap } : {}),
         },
-        (a): HcpImportResult | undefined => {
-          if (!isObject(a)) return undefined
-          const outcomes = readAll(a.outcomes, readImportOutcome)
-          return outcomes ? { outcomes, ...(typeof a.dryRun === 'boolean' ? { dryRun: a.dryRun } : {}) } : undefined
-        }
+        readImportResult
       )
     },
 
@@ -757,65 +830,151 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
   }
 
   /**
-   * The chunked export (trust-tasks-tf PR #1486): initiate, pull every chunk (each checked against the signed
-   * manifest, one re-request on a mismatch), check the whole against `expectedSha256` and `expectedSizeBytes`, parse,
-   * and end the transfer whatever happened. Reads only; nothing here is logged.
+   * Pulls and checks a staged transfer: every chunk (against the signed manifest's digest and its exact length, one
+   * re-request on a mismatch), then the whole against `expectedSha256` and `expectedSizeBytes`. Does not end the
+   * transfer: the caller does, whatever happened.
+   */
+  async function pullStaged(d: ChunkedDescriptor): Promise<HcpManagementResult<Uint8Array>> {
+    const { bundleId, chunkCount, chunkSize, digests, sha256: expectedSha, size } = d
+    const parts: Uint8Array[] = []
+    let total = 0
+    for (let index = 0; index < chunkCount; index++) {
+      let bytes: Uint8Array | undefined
+      for (let attempt = 0; attempt < 2 && !bytes; attempt++) {
+        const got = await send(HCP_TRANSFER_GET_CHUNK, { bundleId, index }, (a) => {
+          if (!isObject(a) || a.index !== index || typeof a.data !== 'string') return undefined
+          try {
+            const raw = TypedArrayEncoder.fromBase64Url(a.data)
+            // Every chunk but the last is exactly `chunkSize`; the last holds the rest. Nothing longer is buffered.
+            const expected = index < chunkCount - 1 ? chunkSize : size - chunkSize * (chunkCount - 1)
+            if (raw.length !== expected) return undefined
+            return sameBytes(sha256(raw), digests[index]) ? raw : undefined
+          } catch {
+            return undefined
+          }
+        })
+        if (got.ok) bytes = got.value
+        else if (!(got.kind === 'error' && got.code === 'unexpectedAnswer')) return got
+      }
+      if (!bytes) return { ok: false, kind: 'error', code: 'chunkDigest' }
+      total += bytes.length
+      if (total > size) return { ok: false, kind: 'error', code: 'exportDigest' }
+      parts.push(bytes)
+    }
+    const whole = new Uint8Array(total)
+    let at = 0
+    for (const part of parts) {
+      whole.set(part, at)
+      at += part.length
+    }
+    if (whole.length !== size || bytesToHex(sha256(whole)) !== expectedSha)
+      return { ok: false, kind: 'error', code: 'exportDigest' }
+    return { ok: true, value: whole }
+  }
+
+  function readJsonObject(whole: Uint8Array): Record<string, unknown> | undefined {
+    try {
+      const parsed: unknown = JSON.parse(TypedArrayEncoder.toUtf8String(whole))
+      return isObject(parsed) ? parsed : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /** `transfer/end` for a transfer that may be open; its answer does not matter (a second end succeeds too). */
+  async function endTransfer(bundleId: string): Promise<void> {
+    await send(HCP_TRANSFER_END, { bundleId }, () => true)
+  }
+
+  /**
+   * The chunked export (trust-tasks-tf PR #1486): initiate, pull and check every chunk, parse, and end the transfer
+   * whatever happened. Reads only; nothing here is logged. No `maxChunkSize` is sent (the VTA's default is within
+   * 16384..262144, and a value outside is `malformedRequest`); a descriptor outside that range is refused.
    */
   async function exportInChunks(body: Record<string, unknown>): Promise<HcpManagementResult<Record<string, unknown>>> {
     const started = await send(HCP_EXPORT_INITIATE, body, (a) => a)
     if (!started.ok) return started
     const answer = started.value
     const rawId = isObject(answer) && isObject(answer.descriptor) ? answer.descriptor.bundleId : undefined
-    const descriptor = readDescriptor(answer)
+    const descriptor = readDescriptorObject(isObject(answer) ? answer.descriptor : undefined)
     if (!descriptor) {
       // A transfer may be open on the VTA though its descriptor is refused here: end it if it can be named.
-      if (typeof rawId === 'string') await send(HCP_TRANSFER_END, { bundleId: rawId }, () => true)
+      if (typeof rawId === 'string') await endTransfer(rawId)
       return shape()
     }
-    const { bundleId, chunkCount, chunkSize, digests, sha256: expectedSha, size } = descriptor
     try {
-      const parts: Uint8Array[] = []
-      let total = 0
-      for (let index = 0; index < chunkCount; index++) {
-        let bytes: Uint8Array | undefined
-        for (let attempt = 0; attempt < 2 && !bytes; attempt++) {
-          const got = await send(HCP_TRANSFER_GET_CHUNK, { bundleId, index }, (a) => {
-            if (!isObject(a) || a.index !== index || typeof a.data !== 'string') return undefined
-            try {
-              const raw = TypedArrayEncoder.fromBase64Url(a.data)
-              // Every chunk but the last is exactly `chunkSize`; the last holds the rest. Nothing longer is buffered.
-              const expected = index < chunkCount - 1 ? chunkSize : size - chunkSize * (chunkCount - 1)
-              if (raw.length !== expected) return undefined
-              return sameBytes(sha256(raw), digests[index]) ? raw : undefined
-            } catch {
-              return undefined
-            }
-          })
-          if (got.ok) bytes = got.value
-          else if (!(got.kind === 'error' && got.code === 'unexpectedAnswer')) return got
-        }
-        if (!bytes) return { ok: false, kind: 'error', code: 'chunkDigest' }
-        total += bytes.length
-        if (total > size) return { ok: false, kind: 'error', code: 'exportDigest' }
-        parts.push(bytes)
-      }
-      const whole = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
-      let at = 0
-      for (const part of parts) {
-        whole.set(part, at)
-        at += part.length
-      }
-      if (whole.length !== size || bytesToHex(sha256(whole)) !== expectedSha)
-        return { ok: false, kind: 'error', code: 'exportDigest' }
-      let parsed: unknown
-      try {
-        parsed = JSON.parse(TypedArrayEncoder.toUtf8String(whole))
-      } catch {
-        return shape()
-      }
-      return isObject(parsed) ? { ok: true, value: parsed } : shape()
+      const whole = await pullStaged(descriptor)
+      if (!whole.ok) return whole
+      const parsed = readJsonObject(whole.value)
+      return parsed ? { ok: true, value: parsed } : shape()
     } finally {
-      await send(HCP_TRANSFER_END, { bundleId }, () => true)
+      await endTransfer(descriptor.bundleId)
+    }
+  }
+
+  /**
+   * The chunked import (trust-tasks-tf PR #1486): commit to the bytes (size, whole sha256, every chunk's digest) and the
+   * options at `import/initiate`, upload each chunk, `import/finalize`, pull the staged result (a chunked descriptor of
+   * its own) and read it as `hcp/import/0.1`'s answer; every transfer opened is ended whatever happened. No token is
+   * sent. A failure after `finalize` was sent leaves the outcome unknown (see {@link HcpManagementPort.importContext}).
+   */
+  async function importInChunks(
+    bytes: Uint8Array,
+    options: HcpImportOptions
+  ): Promise<HcpManagementResult<HcpImportResult>> {
+    const chunkSize = HCP_MAX_CHUNK_SIZE
+    const chunkCount = Math.ceil(bytes.length / chunkSize)
+    if (bytes.length < 1 || bytes.length > HCP_MAX_TRANSFER_BYTES) return fail('tooLarge')
+    if (chunkCount > HCP_MAX_CHUNK_COUNT) return fail('tooLarge')
+    const chunks = Array.from({ length: chunkCount }, (_, i) => bytes.slice(i * chunkSize, (i + 1) * chunkSize))
+    const opened = await send(
+      HCP_IMPORT_INITIATE,
+      {
+        expectedSha256: bytesToHex(sha256(bytes)),
+        expectedSizeBytes: bytes.length,
+        chunks: { chunkSize, chunkCount, chunkDigests: chunks.map(digestMultibase) },
+        ...options,
+      },
+      (a) => (isObject(a) && typeof a.bundleId === 'string' && a.bundleId !== '' ? a.bundleId : undefined)
+    )
+    if (!opened.ok) return opened
+    const bundleId = opened.value
+    let resultBundleId: string | undefined
+    try {
+      for (let index = 0; index < chunkCount; index++) {
+        const put = await send(
+          HCP_TRANSFER_PUT_CHUNK,
+          {
+            bundleId,
+            index,
+            digestMultibase: digestMultibase(chunks[index]),
+            data: TypedArrayEncoder.toBase64Url(chunks[index]),
+          },
+          (a) =>
+            isObject(a) &&
+            a.bundleId === bundleId &&
+            a.index === index &&
+            typeof a.remainingCount === 'number' &&
+            (index < chunkCount - 1 || a.remainingCount === 0)
+              ? true
+              : undefined
+        )
+        if (!put.ok) return put
+      }
+      const finalized = await send(HCP_IMPORT_FINALIZE, { bundleId }, (a) => (isObject(a) ? a.result : undefined))
+      if (!finalized.ok) return finalized
+      const raw = finalized.value
+      if (isObject(raw) && typeof raw.bundleId === 'string') resultBundleId = raw.bundleId
+      const descriptor = readDescriptorObject(raw)
+      if (!descriptor) return shape()
+      const whole = await pullStaged(descriptor)
+      if (!whole.ok) return whole
+      const parsed = readJsonObject(whole.value)
+      const value = parsed ? readImportResult(parsed) : undefined
+      return value ? { ok: true, value } : shape()
+    } finally {
+      await endTransfer(bundleId)
+      if (resultBundleId !== undefined && resultBundleId !== bundleId) await endTransfer(resultBundleId)
     }
   }
 }

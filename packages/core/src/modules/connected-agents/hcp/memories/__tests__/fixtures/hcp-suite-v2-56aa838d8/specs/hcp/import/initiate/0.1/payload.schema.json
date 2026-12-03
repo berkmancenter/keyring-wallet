@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://trusttasks.org/spec/hcp/import/initiate/0.1",
+  "title": "HCP — Initiate Chunked Import — payload",
+  "description": "Opens a chunked import (HCP 5.4.3): the Management Client commits to the bytes it will upload with hcp/transfer/put-chunk, and to the import's options, before any chunk moves. The uploaded bytes are the UTF-8 JSON text of an HCP export document, the value hcp/import/0.1 carries as `export`; the import itself runs at hcp/import/finalize. The outer document members (id, type, issuer, recipient, issuedAt, expiresAt, proof) are owned by the framework — SPEC §6.3. Every bound in this schema is a Trust Tasks framework bound (SPEC §7.3 item 19), not an HCP requirement; the chunk bounds are those of the chunked transfer algorithm the backup family defines (specs/backup/initiate-export/0.1, Chunked transfer), reused unchanged.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["expectedSha256", "expectedSizeBytes", "chunks"],
+  "properties": {
+    "expectedSha256": {
+      "$ref": "../../../../vta/_shared/0.1/backup-transfer.schema.json#/$defs/ExpectedSha256",
+      "description": "Lowercase hex SHA-256 of the whole upload. The provider refuses at finalize bytes that hash differently."
+    },
+    "expectedSizeBytes": {
+      "$ref": "../../../../vta/_shared/0.1/backup-transfer.schema.json#/$defs/ExpectedSizeBytes",
+      "description": "Byte count of the upload."
+    },
+    "chunks": {
+      "$ref": "../../../../vta/_shared/0.1/backup-transfer.schema.json#/$defs/ChunkManifest",
+      "description": "The chunk manifest the upload will follow, pre-committed so that the provider can check each chunk on arrival."
+    },
+    "dryRun": {
+      "type": "boolean",
+      "description": "As hcp/import/0.1: HCP `dryRun` (HCP 5.4.3). Fixed here, at the start of the transfer, so that the upload cannot be re-aimed at a different outcome."
+    },
+    "categoryMap": {
+      "type": "object",
+      "maxProperties": 256,
+      "additionalProperties": {
+        "$ref": "../../../_shared/0.1/common.schema.json#/$defs/Category"
+      },
+      "description": "As hcp/import/0.1: HCP `categoryMap` (HCP 5.4.3). Fixed at the start of the transfer for the same reason as `dryRun`. The maxProperties of 256 is hcp/import/0.1's framework bound."
+    },
+    "accessToken": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8192,
+      "description": "The Management Client's HCP access token (HCP 9.3), carried unchanged, exactly as on hcp/export/0.1 and hcp/import/0.1. The provider validates it as over HTTP and treats it as opaque. The maxLength is a framework bound, not an HCP requirement. OPTIONAL: where it is absent, the provider authenticates the request's `issuer` VID, by the REQUIRED request proof, as a Management Client the Authorizing Principal enrolled (HCP 3.2.3), and refuses any other issuer with permissionDenied; where it is present, the token rules apply unchanged. Pending HCP confirmation (question 56). It is carried only on the task that starts a transfer: no later task of the transfer carries a token."
+    },
+    "ext": {
+      "$ref": "../../../../_framework/0.4/framework.schema.json#/$defs/Ext",
+      "description": "Ecosystem-defined extension members per SPEC.md §4.5.1. A producer MUST NOT put an access token, a chunk's bytes or any context in `ext`."
+    }
+  },
+  "$defs": {
+    "Response": {
+      "$anchor": "response",
+      "title": "HCP — Initiate Chunked Import — response payload",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bundleId", "expiresAt"],
+      "description": "The provider accepts the manifest and opens the transfer. Failures use trust-task-error, not this shape.",
+      "properties": {
+        "bundleId": {
+          "$ref": "../../../../vta/_shared/0.1/backup-transfer.schema.json#/$defs/BundleId",
+          "description": "The transfer's identifier, quoted by every later task of the transfer. Opaque: the Management Client quotes what it was given and must not derive, guess or enumerate one."
+        },
+        "expiresAt": {
+          "$ref": "../../../../vta/_shared/0.1/backup-transfer.schema.json#/$defs/ExpiresAt",
+          "description": "When the provider discards the transfer if it has not been finalized. The provider MAY move it later as chunks arrive, never past its own ceiling."
+        },
+        "ext": {
+          "$ref": "../../../../_framework/0.4/framework.schema.json#/$defs/Ext",
+          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1. A producer MUST NOT put an access token, a chunk's bytes or any context in `ext`."
+        }
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 /**
  * The V2 management tasks of the management port: every request validates against the schemas in
- * `fixtures/hcp-suite-v2-56aa838d8` (trust-tasks-tf `main`, plus the unmerged chunked-transfer PR #1486), every answer
+ * `fixtures/hcp-suite-v2-56aa838d8` (trust-tasks-tf `main`, plus the merged chunked-transfer PR #1486), every answer
  * maps to a typed result, and every method answers `unsupported` without sending when the VTA does not list its type.
  * Unit tests against a fake port: they prove the mapping and the gating, not a VTA.
  */
@@ -26,11 +26,18 @@ import {
   HCP_EXPORT_INITIATE,
   HCP_GRANTS_LIST,
   HCP_IMPORT,
+  HCP_IMPORT_FINALIZE,
+  HCP_IMPORT_INITIATE,
   HCP_RULES_LIST,
   HCP_RULES_REMOVE,
   HCP_RULES_SET,
   HCP_TRANSFER_END,
   HCP_TRANSFER_GET_CHUNK,
+  HCP_TRANSFER_PUT_CHUNK,
+  HCP_IMPORT_SINGLE_MAX_BYTES,
+  HCP_MAX_CHUNK_SIZE,
+  HCP_MAX_TRANSFER_BYTES,
+  HCP_MIN_CHUNK_SIZE,
   hcpManagementPort,
   type HcpManagementPort,
 } from '../managementPort'
@@ -72,6 +79,9 @@ for (const type of [
   HCP_EXPORT_INITIATE,
   HCP_TRANSFER_GET_CHUNK,
   HCP_TRANSFER_END,
+  HCP_IMPORT_INITIATE,
+  HCP_TRANSFER_PUT_CHUNK,
+  HCP_IMPORT_FINALIZE,
 ]) {
   const schema = { ...readJson(`${type.replace('https://trusttasks.org/spec/', 'specs/')}/payload.schema.json`) }
   delete schema.$id
@@ -524,7 +534,7 @@ describe('the V2 management tasks', () => {
       subject: { id: SUBJECT },
     }
 
-    it('lists every V2 management type except the unmerged chunked ones and the checkpoint carrier', () => {
+    it('lists every V2 management type except the chunked ones (vta-service 0.94.0 lists those) and the checkpoint carrier', () => {
       const v2 = [
         HCP_GRANTS_LIST,
         HCP_DIRECTIVES_LIST,
@@ -571,7 +581,7 @@ describe('the V2 management tasks', () => {
     })
   })
 
-  describe('the chunked export (draft PR #1486)', () => {
+  describe('the chunked export (PR #1486, merged)', () => {
     const CHUNKED = [HCP_EXPORT_INITIATE, HCP_TRANSFER_GET_CHUNK, HCP_TRANSFER_END]
     const doc = exportDoc('x'.repeat(40000))
     const bytes = TypedArrayEncoder.fromUtf8String(JSON.stringify(doc))
@@ -790,6 +800,451 @@ describe('the V2 management tasks', () => {
         code: 'unexpectedAnswer',
       })
       expect(sent.map((s) => s.type)).toEqual([HCP_EXPORT_INITIATE, HCP_TRANSFER_END])
+    })
+  })
+
+  describe('the export limits a VTA enforces (vta-service 0.94.0, measured)', () => {
+    const CHUNKED = [HCP_EXPORT_INITIATE, HCP_TRANSFER_GET_CHUNK, HCP_TRANSFER_END]
+    const raw = TypedArrayEncoder.fromUtf8String(JSON.stringify(exportDoc('z'.repeat(1000))))
+    const digest = (b: Uint8Array) => 'z' + TypedArrayEncoder.toBase58(Uint8Array.from([0x12, 0x20, ...sha256(b)]))
+    const descriptorWith = (chunkSize: number) => ({
+      bundleId: 'b-1',
+      algorithm: 'chunkedTrustTask',
+      chunks: { chunkSize, chunkCount: 1, chunkDigests: [digest(raw)] },
+      expectedSha256: bytesToHex(sha256(raw)),
+      expectedSizeBytes: raw.length,
+      expiresAt: NOW,
+    })
+    const served = (chunkSize: number) =>
+      fake(CHUNKED, (type, payload) => {
+        if (type === HCP_EXPORT_INITIATE) return { descriptor: descriptorWith(chunkSize) }
+        if (type === HCP_TRANSFER_GET_CHUNK)
+          return {
+            bundleId: 'b-1',
+            index: payload.index,
+            digestMultibase: digest(raw),
+            data: TypedArrayEncoder.toBase64Url(raw),
+            expiresAt: NOW,
+          }
+        return { bundleId: 'b-1', ended: true }
+      })
+
+    it('accepts a descriptor at the floor and at the ceiling of the chunk size, and no other', async () => {
+      expect(HCP_MIN_CHUNK_SIZE).toBe(16384)
+      expect(HCP_MAX_CHUNK_SIZE).toBe(262144)
+      for (const ok of [16384, 262144]) {
+        const { port } = served(ok)
+        expect(await hcpManagementPort({ port }).exportContext()).toMatchObject({ ok: true })
+      }
+      for (const bad of [16383, 1000, 1, 262145, 300000]) {
+        const { port, sent } = served(bad)
+        expect(await hcpManagementPort({ port }).exportContext()).toEqual({
+          ok: false,
+          kind: 'error',
+          code: 'unexpectedAnswer',
+        })
+        // Nothing is pulled, and the transfer the VTA opened is ended.
+        expect(sent.map((x) => x.type)).toEqual([HCP_EXPORT_INITIATE, HCP_TRANSFER_END])
+      }
+    })
+
+    it('never asks for a chunk size: the initiate request has no maxChunkSize', async () => {
+      const { port, sent } = served(16384)
+      await hcpManagementPort({ port }).exportContext({ excludeDeleted: true })
+      expect(sent[0].payload).toEqual({ excludeDeleted: true })
+      expect(validators[HCP_EXPORT_INITIATE].request(sent[0].payload)).toBe(true)
+    })
+
+    it('falls back to the chunked export on the exact code hcp/export:tooLarge, and on a suffix match', async () => {
+      for (const code of ['hcp/export:tooLarge', 'something/else:tooLarge']) {
+        const { port, sent } = fake([HCP_EXPORT, ...CHUNKED], (type, payload) =>
+          type === HCP_EXPORT
+            ? refusal(code)
+            : type === HCP_EXPORT_INITIATE
+              ? { descriptor: descriptorWith(16384) }
+              : type === HCP_TRANSFER_GET_CHUNK
+                ? {
+                    bundleId: 'b-1',
+                    index: payload.index,
+                    digestMultibase: digest(raw),
+                    data: TypedArrayEncoder.toBase64Url(raw),
+                    expiresAt: NOW,
+                  }
+                : { bundleId: 'b-1', ended: true }
+        )
+        expect(await hcpManagementPort({ port }).exportContext()).toMatchObject({ ok: true })
+        expect(sent[1].type).toBe(HCP_EXPORT_INITIATE)
+      }
+    })
+
+    it('does not fall back on a near miss of the code', async () => {
+      for (const code of ['hcp/export:tooLargeX', 'hcp/export:toolarge', 'tooLarge']) {
+        const { port, sent } = fake([HCP_EXPORT, ...CHUNKED], () => refusal(code))
+        expect(await hcpManagementPort({ port }).exportContext()).toEqual({ ok: false, kind: 'error', code })
+        expect(sent).toHaveLength(1)
+      }
+    })
+
+    it('answers hcp/export/initiate:tooLarge as a plain error, pulling nothing', async () => {
+      const { port, sent } = fake(CHUNKED, () => refusal('hcp/export/initiate:tooLarge'))
+      expect(await hcpManagementPort({ port }).exportContext()).toEqual({
+        ok: false,
+        kind: 'error',
+        code: 'hcp/export/initiate:tooLarge',
+      })
+      expect(sent.map((x) => x.type)).toEqual([HCP_EXPORT_INITIATE])
+    })
+  })
+
+  describe('requestThreadId on a grant', () => {
+    const THREAD = 'urn:uuid:93cddcf0-9471-4818-b982-a9887d20dbc1'
+    it('is surfaced when the VTA lists it, and absent on an older VTA', async () => {
+      const withThread = { ...grant, grantId: URN(5), requestThreadId: THREAD }
+      const answer = { grants: [withThread, grant, { ...grant, grantId: URN(6), requestThreadId: '' }] }
+      expect(validators[HCP_GRANTS_LIST].response({ grants: [withThread, grant] })).toBe(true)
+      const { port } = fake(ALL_V2, () => answer)
+      const result = await hcpManagementPort({ port }).listGrants()
+      expect(result.ok && result.value.grants.map((g) => g.requestThreadId)).toEqual([THREAD, undefined, undefined])
+      expect(result.ok && 'requestThreadId' in result.value.grants[1]).toBe(false)
+    })
+  })
+
+  describe('the chunked import (PR #1486, merged)', () => {
+    const IMPORT_SET = [
+      HCP_IMPORT_INITIATE,
+      HCP_TRANSFER_PUT_CHUNK,
+      HCP_IMPORT_FINALIZE,
+      HCP_TRANSFER_GET_CHUNK,
+      HCP_TRANSFER_END,
+    ]
+    const LISTING = [HCP_IMPORT, ...IMPORT_SET]
+    const utf8 = (v: unknown) => TypedArrayEncoder.fromUtf8String(JSON.stringify(v))
+    const digest = (b: Uint8Array) => 'z' + TypedArrayEncoder.toBase58(Uint8Array.from([0x12, 0x20, ...sha256(b)]))
+    const doc = exportDoc('y'.repeat(300000))
+    const docBytes = utf8(doc)
+    const IMPORT_ID = '1a2b3c4d-0000-4000-8000-000000000001'
+    const RESULT_ID = '1a2b3c4d-0000-4000-8000-000000000002'
+    const outcome = { outcomes: [{ id: ID, outcome: 'imported' }], dryRun: true }
+
+    const resultDescriptor = (bytes: Uint8Array, id = RESULT_ID, over: Record<string, unknown> = {}) => {
+      const size = 16384
+      const parts = Array.from({ length: Math.ceil(bytes.length / size) }, (_, i) =>
+        bytes.slice(i * size, (i + 1) * size)
+      )
+      return {
+        parts,
+        descriptor: {
+          bundleId: id,
+          algorithm: 'chunkedTrustTask',
+          chunks: { chunkSize: size, chunkCount: parts.length, chunkDigests: parts.map(digest) },
+          expectedSha256: bytesToHex(sha256(bytes)),
+          expectedSizeBytes: bytes.length,
+          expiresAt: NOW,
+          ...over,
+        },
+      }
+    }
+
+    interface Opts {
+      result?: unknown
+      resultId?: string
+      resultOver?: Record<string, unknown>
+      corruptResultChunk?: boolean
+      initiate?: unknown
+      put?: (index: number) => unknown
+      finalize?: unknown
+    }
+    function importFake(listing: string[], opts: Opts = {}) {
+      const stored: Uint8Array[] = []
+      const res = resultDescriptor(utf8(opts.result ?? outcome), opts.resultId ?? RESULT_ID, opts.resultOver)
+      const f = fake(listing, (type, payload) => {
+        if (type === HCP_IMPORT_INITIATE) return opts.initiate ?? { bundleId: IMPORT_ID, expiresAt: NOW }
+        if (type === HCP_TRANSFER_PUT_CHUNK) {
+          const index = payload.index as number
+          const custom = opts.put?.(index)
+          if (custom !== undefined) return custom
+          stored[index] = TypedArrayEncoder.fromBase64Url(payload.data as string)
+          return {
+            bundleId: payload.bundleId,
+            index,
+            stored: true,
+            remainingCount: Math.ceil(docBytes.length / HCP_MAX_CHUNK_SIZE) - 1 - index,
+            expiresAt: NOW,
+          }
+        }
+        if (type === HCP_IMPORT_FINALIZE) return opts.finalize ?? { result: res.descriptor }
+        if (type === HCP_TRANSFER_GET_CHUNK) {
+          const i = payload.index as number
+          const part = opts.corruptResultChunk && i === 0 ? new Uint8Array(res.parts[0].length) : res.parts[i]
+          return {
+            bundleId: res.descriptor.bundleId,
+            index: i,
+            digestMultibase: digest(res.parts[i]),
+            data: TypedArrayEncoder.toBase64Url(part),
+            expiresAt: NOW,
+          }
+        }
+        if (type === HCP_TRANSFER_END) return { bundleId: payload.bundleId, ended: true }
+        return undefined
+      })
+      return { ...f, stored, res }
+    }
+    const types = (sent: Sent[]) => sent.map((x) => x.type)
+    const ended = (sent: Sent[]) => sent.filter((x) => x.type === HCP_TRANSFER_END).map((x) => x.payload.bundleId)
+
+    it('uploads every chunk against its pre-committed digest, finalizes, pulls the result, and ends both transfers', async () => {
+      const { port, sent, stored, res } = importFake(LISTING)
+      const result = await hcpManagementPort({ port }).importContext(doc, { dryRun: true, categoryMap: { a: 'b' } })
+      expect(result).toEqual({ ok: true, value: { outcomes: [{ id: ID, outcome: 'imported' }], dryRun: true } })
+      expect(types(sent)).toEqual([
+        HCP_IMPORT_INITIATE,
+        HCP_TRANSFER_PUT_CHUNK,
+        HCP_TRANSFER_PUT_CHUNK,
+        HCP_IMPORT_FINALIZE,
+        ...res.parts.map(() => HCP_TRANSFER_GET_CHUNK),
+        HCP_TRANSFER_END,
+        HCP_TRANSFER_END,
+      ])
+      expect(ended(sent)).toEqual([IMPORT_ID, RESULT_ID])
+      // Every request and the answers the fake gave are what the spec accepts.
+      for (const s of sent) expect(validators[s.type].request(s.payload)).toBe(true)
+      expect(validators[HCP_IMPORT_INITIATE].response({ bundleId: IMPORT_ID, expiresAt: NOW })).toBe(true)
+      expect(validators[HCP_IMPORT_FINALIZE].response({ result: res.descriptor })).toBe(true)
+      expect(
+        validators[HCP_TRANSFER_PUT_CHUNK].response({
+          bundleId: IMPORT_ID,
+          index: 1,
+          stored: true,
+          remainingCount: 0,
+          expiresAt: NOW,
+        })
+      ).toBe(true)
+      // The commitment: size, whole digest, every chunk's digest, and the options, before any chunk moves.
+      const init = sent[0].payload as {
+        expectedSha256: string
+        expectedSizeBytes: number
+        dryRun: boolean
+        categoryMap: unknown
+        chunks: { chunkSize: number; chunkCount: number; chunkDigests: string[] }
+      }
+      expect(init.expectedSizeBytes).toBe(docBytes.length)
+      expect(init.expectedSha256).toBe(bytesToHex(sha256(docBytes)))
+      expect(init.dryRun).toBe(true)
+      expect(init.categoryMap).toEqual({ a: 'b' })
+      expect(init.chunks.chunkSize).toBeGreaterThanOrEqual(HCP_MIN_CHUNK_SIZE)
+      expect(init.chunks.chunkSize).toBeLessThanOrEqual(HCP_MAX_CHUNK_SIZE)
+      expect(init.chunks.chunkCount).toBe(2)
+      expect(init.chunks.chunkDigests).toEqual(stored.map(digest))
+      // What went up is the document, byte for byte, and each chunk carries its own digest.
+      expect(TypedArrayEncoder.toUtf8String(Uint8Array.from(stored.flatMap((c) => [...c])))).toBe(JSON.stringify(doc))
+      for (const put of sent.filter((x) => x.type === HCP_TRANSFER_PUT_CHUNK))
+        expect(put.payload.digestMultibase).toBe(init.chunks.chunkDigests[put.payload.index as number])
+      expect(JSON.stringify(sent.map((x) => x.payload))).not.toContain('accessToken')
+    })
+
+    it('ends one transfer once when the result is staged under the import transfer id', async () => {
+      const { port, sent } = importFake(LISTING, { resultId: IMPORT_ID })
+      expect(await hcpManagementPort({ port }).importContext(doc)).toMatchObject({ ok: true })
+      expect(ended(sent)).toEqual([IMPORT_ID])
+    })
+
+    it('sends no dryRun or categoryMap that was not given', async () => {
+      const { port, sent } = importFake(LISTING)
+      await hcpManagementPort({ port }).importContext(doc)
+      expect(Object.keys(sent[0].payload).sort()).toEqual(['chunks', 'expectedSha256', 'expectedSizeBytes'])
+    })
+
+    it('is gated on all of initiate, put-chunk, finalize, get-chunk and end: a partial listing sends the one document', async () => {
+      for (const missing of IMPORT_SET) {
+        const { port, sent } = importFake(LISTING.filter((t) => t !== missing))
+        await hcpManagementPort({ port }).importContext(doc)
+        expect(types(sent)).toEqual([HCP_IMPORT])
+      }
+    })
+
+    it('is unsupported, sending nothing, when neither the chunked set nor hcp/import is listed', async () => {
+      for (const listing of [IMPORT_SET.slice(0, 4), [HCP_EXPORT], undefined, []]) {
+        const { port, sent } = importFake(listing as string[])
+        expect(await hcpManagementPort({ port }).importContext(doc)).toEqual({ ok: false, kind: 'unsupported' })
+        expect(sent).toEqual([])
+      }
+    })
+
+    it('keeps a document that fits one chunk on the one-document task', async () => {
+      const small = exportDoc('s'.repeat(100))
+      expect(utf8(small).length).toBeLessThan(HCP_IMPORT_SINGLE_MAX_BYTES)
+      const { port, sent } = importFake(LISTING)
+      await hcpManagementPort({ port }).importContext(small)
+      expect(types(sent)).toEqual([HCP_IMPORT])
+    })
+
+    it('refuses over 64 MiB locally as tooLarge, sending nothing', async () => {
+      const { port, sent } = importFake(LISTING)
+      const huge = exportDoc('h'.repeat(HCP_MAX_TRANSFER_BYTES))
+      expect(await hcpManagementPort({ port }).importContext(huge)).toEqual({ ok: false, kind: 'tooLarge' })
+      expect(sent).toEqual([])
+    })
+
+    it("maps the VTA's hcp/import/initiate:tooLarge to tooLarge, with no transfer to end", async () => {
+      const { port, sent } = importFake(LISTING, { initiate: refusal('hcp/import/initiate:tooLarge') })
+      expect(await hcpManagementPort({ port }).importContext(doc)).toEqual({ ok: false, kind: 'tooLarge' })
+      expect(types(sent)).toEqual([HCP_IMPORT_INITIATE])
+    })
+
+    it('refuses an accessToken at any depth, sending nothing', async () => {
+      const { port, sent } = importFake(LISTING)
+      const svc = hcpManagementPort({ port })
+      expect(await svc.importContext({ ...doc, entries: [{ nested: { accessToken: 'secret' } }] })).toEqual({
+        ok: false,
+        kind: 'invalidInput',
+      })
+      expect(await svc.importContext({ ...doc, accessToken: 'secret' })).toEqual({ ok: false, kind: 'invalidInput' })
+      expect(sent).toEqual([])
+    })
+
+    it('refuses a result chunk that does not match its digest, and still ends both transfers', async () => {
+      const { port, sent } = importFake(LISTING, { corruptResultChunk: true })
+      expect(await hcpManagementPort({ port }).importContext(doc)).toEqual({
+        ok: false,
+        kind: 'error',
+        code: 'chunkDigest',
+      })
+      expect(ended(sent)).toEqual([IMPORT_ID, RESULT_ID])
+    })
+
+    it('refuses a staged result whose whole digest is not the committed one, and ends both', async () => {
+      const { port, sent } = importFake(LISTING, { resultOver: { expectedSha256: 'a'.repeat(64) } })
+      expect(await hcpManagementPort({ port }).importContext(doc)).toEqual({
+        ok: false,
+        kind: 'error',
+        code: 'exportDigest',
+      })
+      expect(ended(sent)).toEqual([IMPORT_ID, RESULT_ID])
+    })
+
+    it('refuses a result descriptor below the minimum or over the maximum chunk size, pulling nothing', async () => {
+      for (const chunkSize of [16383, 262145]) {
+        const base = resultDescriptor(utf8(outcome)).descriptor
+        const { port, sent } = importFake(LISTING, {
+          finalize: { result: { ...base, chunks: { ...base.chunks, chunkSize } } },
+        })
+        expect(await hcpManagementPort({ port }).importContext(doc)).toEqual({
+          ok: false,
+          kind: 'error',
+          code: 'unexpectedAnswer',
+        })
+        expect(sent.some((x) => x.type === HCP_TRANSFER_GET_CHUNK)).toBe(false)
+        expect(ended(sent)).toContain(IMPORT_ID)
+      }
+    })
+
+    it('refuses a result that is not an import answer, and ends both', async () => {
+      const { port, sent } = importFake(LISTING, { result: { nothing: true } })
+      expect(await hcpManagementPort({ port }).importContext(doc)).toEqual({
+        ok: false,
+        kind: 'error',
+        code: 'unexpectedAnswer',
+      })
+      expect(ended(sent)).toEqual([IMPORT_ID, RESULT_ID])
+    })
+
+    it('ends the transfer when a put-chunk is refused, and does not finalize', async () => {
+      const { port, sent } = importFake(LISTING, {
+        put: (i) => (i === 1 ? refusal('hcp/transfer/put-chunk:digestMismatch') : undefined),
+      })
+      expect(await hcpManagementPort({ port }).importContext(doc)).toEqual({
+        ok: false,
+        kind: 'error',
+        code: 'hcp/transfer/put-chunk:digestMismatch',
+      })
+      expect(types(sent)).toEqual([
+        HCP_IMPORT_INITIATE,
+        HCP_TRANSFER_PUT_CHUNK,
+        HCP_TRANSFER_PUT_CHUNK,
+        HCP_TRANSFER_END,
+      ])
+      expect(ended(sent)).toEqual([IMPORT_ID])
+    })
+
+    it('ends the transfer when a put-chunk answer is not for this chunk or leaves chunks missing', async () => {
+      for (const put of [
+        (i: number) =>
+          i === 0 ? { bundleId: 'other', index: 0, stored: true, remainingCount: 1, expiresAt: NOW } : undefined,
+        (i: number) =>
+          i === 1 ? { bundleId: IMPORT_ID, index: 1, stored: true, remainingCount: 1, expiresAt: NOW } : undefined,
+      ]) {
+        const { port, sent } = importFake(LISTING, { put })
+        expect(await hcpManagementPort({ port }).importContext(doc)).toEqual({
+          ok: false,
+          kind: 'error',
+          code: 'unexpectedAnswer',
+        })
+        expect(sent.some((x) => x.type === HCP_IMPORT_FINALIZE)).toBe(false)
+        expect(ended(sent)).toEqual([IMPORT_ID])
+      }
+    })
+
+    it('ends the transfer when finalize is refused, and passes the code through', async () => {
+      const { port, sent } = importFake(LISTING, { finalize: refusal('hcp/import/finalize:digestMismatch') })
+      expect(await hcpManagementPort({ port }).importContext(doc)).toEqual({
+        ok: false,
+        kind: 'error',
+        code: 'hcp/import/finalize:digestMismatch',
+      })
+      expect(ended(sent)).toEqual([IMPORT_ID])
+    })
+
+    it('says unreachable, ends the transfer, and the retry is a new transfer with new documents', async () => {
+      const documents: Array<{ id: string; type: string; payload: Record<string, unknown> }> = []
+      let n = 0
+      let failNext = true
+      const res = resultDescriptor(utf8(outcome))
+      const port: HcpVtaPort = {
+        task: async (type, payload) => {
+          documents.push({ id: URN(200 + ++n), type, payload })
+          if (type === HCP_IMPORT_FINALIZE && failNext) {
+            failNext = false
+            throw new Error('connection lost after the send')
+          }
+          if (type === HCP_IMPORT_INITIATE)
+            return { bundleId: `1a2b3c4d-0000-4000-8000-${String(documents.length).padStart(12, '0')}`, expiresAt: NOW }
+          if (type === HCP_TRANSFER_PUT_CHUNK)
+            return {
+              bundleId: payload.bundleId,
+              index: payload.index,
+              stored: true,
+              remainingCount: payload.index === 0 ? 1 : 0,
+              expiresAt: NOW,
+            }
+          if (type === HCP_IMPORT_FINALIZE) return { result: res.descriptor }
+          if (type === HCP_TRANSFER_GET_CHUNK) {
+            const i = payload.index as number
+            return {
+              bundleId: RESULT_ID,
+              index: i,
+              digestMultibase: digest(res.parts[i]),
+              data: TypedArrayEncoder.toBase64Url(res.parts[i]),
+              expiresAt: NOW,
+            }
+          }
+          return { bundleId: payload.bundleId, ended: true }
+        },
+        supportedTypes: async () => LISTING,
+      }
+      const svc = hcpManagementPort({ port })
+      expect(await svc.importContext(doc)).toEqual({ ok: false, kind: 'unreachable' })
+      expect(documents[documents.length - 1].type).toBe(HCP_TRANSFER_END)
+      const firstRun = documents.length
+      expect(await svc.importContext(doc)).toMatchObject({ ok: true })
+      const first = documents.slice(0, firstRun)
+      const second = documents.slice(firstRun)
+      expect(second[0].type).toBe(HCP_IMPORT_INITIATE)
+      expect(new Set([...first, ...second].map((d) => d.id)).size).toBe(documents.length)
+      // A new transfer: the second initiate names no bundle of the first, and the payloads carry no id or key.
+      expect(second[0].payload).toEqual(first[0].payload)
+      expect(first.find((d) => d.type === HCP_TRANSFER_END)!.payload.bundleId).not.toBe(
+        second.find((d) => d.type === HCP_TRANSFER_END)!.payload.bundleId
+      )
     })
   })
 })

@@ -43,7 +43,9 @@
         "access": {
           "type": "array",
           "minItems": 1,
-          "items": { "$ref": "#/$defs/AccessDetail" },
+          "items": {
+            "$ref": "#/$defs/AccessDetail"
+          },
           "description": "What the grant authorizes: one or more authorization details (HCP 6.1.5)."
         },
         "scopes": {
@@ -73,6 +75,12 @@
           "type": "string",
           "enum": ["active", "revoked", "expired"],
           "description": "`expired` on lapse of `expiresAt`, `revoked` on revocation (HCP 6.1.5, 6.2.1). HCP's own values, carried verbatim."
+        },
+        "requestThreadId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "description": "The `threadId` of the hcp/grants/request that produced the grant: the thread the provider held the request on, which its consent request to the Management Client names as `parentThreadId`. With it a Management Client matches an approval to the grant it produced exactly, where two approvals for one client overlap. Absent for a grant issued from no held request. An addition of this registry, not an HCP member: it is proposed to the HCP editors together with the same thread on `grant.issued`, pending HCP confirmation."
         }
       }
     },
@@ -182,7 +190,9 @@
         "claims": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "$ref": "common.schema.json#/$defs/Uri" },
+          "items": {
+            "$ref": "common.schema.json#/$defs/Uri"
+          },
           "description": "The client conformance claims it declared at registration (HCP 18.1); absent where it declared none."
         }
       }
@@ -237,13 +247,21 @@
         "domains": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1, "maxLength": 253 },
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 253
+          },
           "description": "Where present, the DNS domains of the organizations the client may share with (HCP 6.1.5)."
         },
         "notTo": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1, "maxLength": 2048 },
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
           "description": "Set by the provider: each DNS domain or operator a standing rule denies any of the detail's categories (HCP 6.1.5, 6.3)."
         }
       }
@@ -273,13 +291,17 @@
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
-          "items": { "$ref": "common.schema.json#/$defs/Category" },
+          "items": {
+            "$ref": "common.schema.json#/$defs/Category"
+          },
           "description": "The categories the detail covers (HCP 4.5)."
         },
         "purposes": {
           "type": "array",
           "minItems": 1,
-          "items": { "$ref": "#/$defs/Purpose" },
+          "items": {
+            "$ref": "#/$defs/Purpose"
+          },
           "description": "The purposes the person approved for these categories; never empty (HCP 6.1.5.2)."
         },
         "narrowedTo": {
