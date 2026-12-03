@@ -109,6 +109,9 @@ export interface RoomComposerProps {
   mentionPeople?: MentionItem[]
 }
 
+/** "Writing as" drawn 30 pt tall, touched over 44 (7 pt above and below). */
+const POSTING_AS_SLOP = { top: 7, bottom: 7 }
+
 export const RoomComposer: React.FC<RoomComposerProps> = ({
   onSend,
   context,
@@ -283,9 +286,10 @@ export const RoomComposer: React.FC<RoomComposerProps> = ({
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
-      minHeight: 44,
+      // 30 pt drawn, a 44 pt target with the hitSlop below (IN-1248: a small phone's chat had a sliver left).
+      minHeight: 30,
       paddingHorizontal: 22,
-      paddingTop: 6,
+      paddingTop: 2,
       backgroundColor: ColorPalette.brand.secondaryBackground,
     },
     postingAsMark: {
@@ -387,6 +391,7 @@ export const RoomComposer: React.FC<RoomComposerProps> = ({
       {postingAs ? (
         <Pressable
           style={styles.postingAsRow}
+          hitSlop={POSTING_AS_SLOP}
           onPress={onPressPostingAs}
           disabled={!onPressPostingAs}
           accessibilityRole={onPressPostingAs ? 'button' : undefined}
