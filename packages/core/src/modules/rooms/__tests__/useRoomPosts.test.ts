@@ -15,7 +15,7 @@ import { agentRecord } from '../../connected-agents/testing/fixtures'
 
 import { toInertText } from '../inertText'
 import { PENDING_WRITE_MAX_MS } from '../pendingRecordWrites'
-import { isChatPost, type RoomPost } from '../roomPosts'
+import { isChatPost, readMarkerOf, type RoomPost } from '../roomPosts'
 import { logRef } from '../roomsLogWords'
 import { RoomsRefused, type Note, type NoteList, type NoteSummary, type RoomsService } from '../types'
 import { useInViewAndActive } from '../useInViewAndActive'
@@ -991,6 +991,15 @@ describe('a post the agent cannot open', () => {
     ])
     expect(noteUnread).toHaveBeenCalledTimes(1)
     expect(noteUnread).toHaveBeenCalledWith(ROOM, { beyondChain: 1, other: 1 })
+  })
+
+  // Review of #1451: Messages still counts a record it could not read, by design; the room clears it as any, because
+  // the room's own read marker (readMarkerOf over its posts, Room.tsx) reaches a post it could not open too.
+  test('the newest record cannot be opened: the read marker the room sets still reaches it', async () => {
+    const { service } = failing({ c: new Error('no answer') })
+    const { result } = await open(service)
+    expect(result.current.posts?.find((p) => p.key === 'c')?.unread).toBe(true)
+    expect(readMarkerOf(result.current.posts ?? []).version).toBe(3)
   })
 
   test.each(['removed', 'beyondChain', 'notDelivered'])('carries %s as given', async (reason) => {
