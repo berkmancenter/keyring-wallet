@@ -5,6 +5,7 @@
  */
 import { fireEvent, render } from '@testing-library/react-native'
 import React from 'react'
+import { StyleProp, StyleSheet, TextStyle } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { testIdWithKey } from '../../../utils/testable'
@@ -127,6 +128,25 @@ describe('ActingAsRow', () => {
       alone.unmount()
       const shared = row([CAMPUS, FARM], FARM.did).tree
       expect(shared.getByText('Ada Lovelace · Farm')).toBeTruthy()
+    })
+
+    // 283.13 (iPhone, d3): a long collapsed value squeezed "Acting as" to one word per line. Jest lays nothing out, so
+    // this holds the flex contract that decides who gives way: the label keeps its width (no `flex: 1`, which has a
+    // zero basis, and no shrink), capped at half the row; the value takes the rest on at most two lines, right-aligned.
+    // control: putting the label back to `flex: 1`, or the value back to `flexShrink: 1` with no line cap, fails this.
+    it('with a long chosen value, the label keeps its width and the value takes the rest on two lines', () => {
+      const LONG_A: ActingAsPersona = { did: 'did:example:l1', name: 'Alberto Leon', community: 'Keyring Lab 0.17' }
+      const LONG_B: ActingAsPersona = { did: 'did:example:l2', name: 'Alberto Leon', community: 'Keyring Lab 0.18' }
+      const { tree } = row([LONG_A, LONG_B], LONG_A.did)
+      const flat = (node: { props: { style?: StyleProp<TextStyle> } }): TextStyle =>
+        StyleSheet.flatten(node.props.style) ?? {}
+      const label = flat(tree.getByText('ConnectedAgents.ActingAs'))
+      expect(label.flex).toBeUndefined()
+      expect(label.flexShrink).toBe(0)
+      expect(label.maxWidth).toBe('50%')
+      const value = tree.getByText('Alberto Leon · Keyring Lab 0.17')
+      expect(flat(value)).toMatchObject({ flex: 1, textAlign: 'right' })
+      expect(value.props.numberOfLines).toBe(2)
     })
   })
 })
