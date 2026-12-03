@@ -6,6 +6,7 @@
  * @module connected-agents/services
  */
 
+import { taskDigestMultibase } from '@bifold/trust-tasks'
 import type { Agent } from '@credo-ts/core'
 
 import type { RoomsService } from '../rooms/types'
@@ -24,7 +25,7 @@ import { guardFor, type Guard, unguarded } from './reconcileGuard'
 import { didPrefix } from '../trust-tasks/module/didPrefix'
 import { releaseWarn } from '../trust-tasks/module/releaseLog'
 import { type AgentControl, type SettingsLocale } from './chat/control'
-import { INTRODUCTION_LOG_PREFIX } from './chat/introduce'
+import { INTRODUCTION_LOG_PREFIX, introductionAnswered } from './chat/introduce'
 import { granterOf } from './chat/introduction'
 import { ENVELOPE_TYPE } from './chat/envelope'
 import type { AgentAccessPort } from './carriage'
@@ -354,10 +355,24 @@ export function connectedAgentsServices(
   // these services and binds here (an effect, so the root's opening reconcile may run before it: its settle step then
   // waits for the next reconcile); with none bound the add writes nothing and answers `unreachable`.
   let control: BoundControl | undefined
-  /** A stored grant, to its agent through the control bound now; with none bound yet, it waits in the record. */
+  /**
+   * A stored grant, to its agent through the control bound now (Extend, Keep it connected). Nothing is sent, and the
+   * reconcile's re-issue step finds it later (Brendan's side, IN-1230):
+   * - with no control bound yet;
+   * - while a first-sends run is going for the agent (`firstSending`), which sends the record's grant as it is then,
+   *   so the two never both send it;
+   * - to an agent whose introduction is not answered (`introductionAnswered`, the one check every grant send asks);
+   *   `firstSends` sends it once it is.
+   */
   async function sendToBoundControl(id: string): Promise<void> {
     const bound = control
-    if (bound && typeof bound.sendVdcGrant === 'function') await bound.sendVdcGrant(id)
+    if (!bound || typeof bound.sendVdcGrant !== 'function') return
+    if (firstSending.has(id)) return
+    const record = await connections.get(id)
+    if (!record || !introductionAnswered(record, clock())) return
+    // Asked again after the read: a first-sends run that began meanwhile sends the grant itself.
+    if (firstSending.has(id)) return
+    await bound.sendVdcGrant(id)
   }
   // Whether the reconcile has said that no introduction was tried for want of a control: once per stretch without one.
   let saidNoControl = false
@@ -641,10 +656,29 @@ export function connectedAgentsServices(
       // the next connect's send carries it.
       const sender = control
       if (sender)
-        for (const id of reissued)
+        for (const id of reissued) {
+          // The same check as every grant send: a re-issued grant waits in the record until the introduction is answered.
+          const record = await g(connections).get(id)
+          if (!record || !introductionAnswered(record, clock()) || firstSending.has(id)) continue
           await g(sender)
             .sendVdcGrant(id)
             .catch(() => undefined)
+        }
+      // A stored grant whose digest is not the one its intent carries (or with no intent at all) was never handed to
+      // the carrier: an act's send started with no control bound, or a stop between the store and the intent (Brendan's
+      // side, IN-1230). Sent now, to an active agent that has taken its introduction and has no first-sends run going.
+      if (sender && typeof sender.intentFor === 'function')
+        for (const record of await g(connections).list()) {
+          if (reissued.includes(record.id) || record.state !== 'active' || !record.vdcGrant) continue
+          if (!introductionAnswered(record, clock()) || firstSending.has(record.id)) continue
+          const intent = await g(sender)
+            .intentFor(record.id, ENVELOPE_TYPE.vdcGrant)
+            .catch(() => undefined)
+          if (intent?.grantDigest === taskDigestMultibase(record.vdcGrant)) continue
+          await g(sender)
+            .sendVdcGrant(record.id)
+            .catch(() => undefined)
+        }
     })
   }
   // The run, bounded as a whole: past `runMs` it is abandoned and its promise settles, so `reconciling` clears.

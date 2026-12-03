@@ -15,6 +15,7 @@
  * @module connected-agents/vdcReissue
  */
 
+import { keyConfirmed } from './chat/introduce'
 import { personaSigningKeyId, type SigningKeyIdOf } from './driver'
 import { entryLive, type EntryRead } from './entryRead'
 import { statusOf } from './status'
@@ -89,6 +90,9 @@ export async function reissueDueGrants(
       entryConfirmedPresent &&
       scopeDiffers(grantScopeOf(record.vdcGrant), vdcScopeOf(record))
     if (!due && !scopeMoved) continue
+    // A grant names the agent's key: none is issued for a key its pairing did not confirm. It waits for the key to be
+    // confirmed again, and is re-issued then.
+    if (!keyConfirmed(record)) continue
     try {
       const unsigned = buildVdcGrant({
         personaDid: record.ownerPersonaDid,

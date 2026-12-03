@@ -863,6 +863,23 @@ describe('addAgentToRoom: the first grant and the offer (steps 6 and 7)', () => 
     expect(s.chat.offers).toHaveLength(1)
   })
 
+  it.each([
+    ['marked changed', { keyChanged: true }],
+    ['under another key than its first', { agentDid: 'did:key:z6MkRotatedKey' }],
+  ])(
+    'under a key its pairing did not confirm (%s): not offered, and nothing changes on the VTA or in the record',
+    async (_what, over) => {
+      const s = setup({ record: over })
+      const before = s.byId.get(s.record.id)
+      expect(await s.add()).toEqual({ ok: false, code: 'notOffered' })
+      expect(s.vta.writes).toEqual([])
+      expect(s.written).toEqual([])
+      expect(s.byId.get(s.record.id)).toEqual(before)
+      expect(s.chat.grants).toEqual([])
+      expect(s.chat.offers).toEqual([])
+    }
+  )
+
   it('the offer carries the room, its host and tier, the handle and the memories', async () => {
     const s = setup()
     await s.add()
