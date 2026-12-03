@@ -1193,7 +1193,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       fireEvent.press(view.getByTestId(id('HcpAgentRowWhatItSaw')))
       expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: HCP_CONNECTION.id, name: 'Notes helper' })
       // frame 52's short label, read aloud as the screen's title, which names the agent
-      expect(view.getByText('What it saw')).toBeTruthy()
+      expect(view.getByText('What it read')).toBeTruthy()
       expect(view.getByLabelText('What "Notes helper" saw')).toBeTruthy()
       expect(nav.navigate).not.toHaveBeenCalledWith(Screens.HcpNewMemory, expect.anything())
     })
@@ -1429,7 +1429,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       const nav = navigation()
       const view = details(nav)
       const saw = view.getByTestId(id('HcpAgentDetailsWhatItSaw'))
-      expect(view.getByText('What it saw')).toBeTruthy()
+      expect(view.getByText('What it read')).toBeTruthy()
       expect(saw.props.accessibilityLabel).toBe('What "Notes helper" saw')
       fireEvent.press(saw)
       expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: HCP_CONNECTION.id, name: 'Notes helper' })
@@ -2844,7 +2844,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     expect((memory?.options as { title: string }).title).toBe('ConnectedAgents.NewMemory')
   })
 
-  it('with HCP on too, HcpWhatItSaw is registered after HcpNewMemory, inside the root, with no header title', () => {
+  it('with HCP on too, HcpWhatItSaw is registered after HcpNewMemory, inside the root, titled "What it read"', () => {
     setAgentConnectEnabled(true)
     setHcpEnabled(true)
     const screens = stack()
@@ -2852,8 +2852,8 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     expect(names.indexOf(Screens.HcpWhatItSaw)).toBe(names.indexOf(Screens.HcpNewMemory) + 1)
     const saw = screens.find((s) => s.name === Screens.HcpWhatItSaw)
     expect((saw?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(HcpWhatItSawScreen)')
-    // The view draws its own heading, "What "<name>" saw".
-    expect((saw?.options as { title: string }).title).toBe('')
+    // The header says what the page is; the view draws its own heading, "What "<name>" saw", under it.
+    expect((saw?.options as { title: string }).title).toBe('What it read')
   })
 
   it("with HCP on too, HcpAgentDetails is registered after HcpWhatItSaw, inside the root, titled with the agent's name", () => {

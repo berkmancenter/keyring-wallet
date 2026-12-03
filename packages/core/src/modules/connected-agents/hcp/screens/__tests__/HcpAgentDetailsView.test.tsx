@@ -115,7 +115,7 @@ describe('HcpAgentDetailsView', () => {
   it('"What it saw": frame 52\'s short label, read aloud as the screen\'s title, and a tap is onWhatItSaw', () => {
     const { tree, onWhatItSaw, onNewMemory, onRevoke } = details(HCP_CONNECTED, { whatItSaw: true })
     const saw = tree.getByTestId(id('HcpAgentDetailsWhatItSaw'))
-    expect(within(saw).getByText('What it saw')).toBeTruthy()
+    expect(within(saw).getByText('What it read')).toBeTruthy()
     expect(saw.props.accessibilityLabel).toBe('What "Notes helper" saw')
     fireEvent.press(saw)
     expect(onWhatItSaw).toHaveBeenCalledTimes(1)

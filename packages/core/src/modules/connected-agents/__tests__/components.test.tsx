@@ -316,6 +316,8 @@ describe('ConnectedAgents words', () => {
       'navigators/MessageStack.tsx -> agentConnectFlag',
       'navigators/MyAgentStack.tsx -> agentConnectFlag',
       'navigators/MyAgentStack.tsx -> hcp/hcpFlag',
+      'navigators/MyAgentStack.tsx -> hcp/screens/useHcpCopy',
+      'navigators/MyAgentStack.tsx -> hcp/whatItSaw/view',
       'navigators/SettingStack.tsx -> agentConnectFlag',
       // The agent screens' root wrapper, moved out of MyAgentStack so VtaStack registers "Your memories" in it too.
       'navigators/inConnectedAgentsRoot.tsx -> ConnectedAgentsRoot',
