@@ -1475,11 +1475,16 @@ describe('the introduction is asked for wherever an agent can have become connec
     const taken = { result: 'sent' as const, envelopeId: 'urn:uuid:taken' }
     const notTaken = { result: 'unreachable' as const, reason: 'transport', envelopeId: 'urn:uuid:not-taken' }
     // A control bound on services over the agent `a` (a restart is new services over the same agent's records).
-    const boundOn = async (a: Agent, introduction: 'answered' | 'sent' = 'answered', settings: unknown = taken) => {
+    const boundOn = async (
+      a: Agent,
+      introduction: 'answered' | 'sent' = 'answered',
+      settings: unknown = taken,
+      grant: unknown = taken
+    ) => {
       const { session } = fakeSession(ADMIN, {})
       const services = connectedAgentsServices(a, VTA, session, async () => [])
       const sendIntroduction = jest.fn(async () => ({ result: introduction }))
-      const sendVdcGrant = jest.fn(async () => taken)
+      const sendVdcGrant = jest.fn(async () => grant)
       const sendSettings = jest.fn(async () => settings)
       services.bindControl!({
         sendIntroduction,
@@ -1525,6 +1530,19 @@ describe('the introduction is asked for wherever an agent can have become connec
       expect(again.sendVdcGrant).not.toHaveBeenCalled()
       expect(again.sendSettings.mock.calls).toEqual([[A, { locale: 'en' }]])
       expect((await t.store.get(A))?.firstSent?.settingsAt).toEqual(expect.any(String))
+    })
+
+    it('a restart sends the grant the carrier did not take, once, and marks it then (review of #1469)', async () => {
+      const t = await withAgent()
+      const first = await boundOn(t.a, 'answered', taken, notTaken)
+      expect(first.sendVdcGrant).toHaveBeenCalledTimes(1)
+      expect((await t.store.get(A))?.firstSent).toEqual({ settingsAt: expect.any(String) })
+      const again = await boundOn(t.a)
+      expect(again.sendVdcGrant.mock.calls).toEqual([[A]])
+      expect(again.sendSettings).not.toHaveBeenCalled()
+      expect((await t.store.get(A))?.firstSent).toEqual({ grantAt: expect.any(String), settingsAt: expect.any(String) })
+      await again.services.reconcile()
+      expect(again.sendVdcGrant).toHaveBeenCalledTimes(1)
     })
 
     it('CONTROL: an introduction not answered yet sends neither and marks nothing', async () => {
