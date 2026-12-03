@@ -320,10 +320,10 @@ export const MOCKUPS: Mockup[] = [
       let y = s.placeholder(TOP, [CONTENT_W * 0.45, CONTENT_W * 0.55, CONTENT_W * 0.4]) + 16
       y = s.layerRow('My VTA', y, { outline: AGENT_EDGE }) + 16
       s.placeholder(y, [CONTENT_W * 0.5, CONTENT_W * 0.35])
-      s.tabBar('menu')
+      s.tabBar('settings')
     },
     omits: { primary: 'Settings is a list of rows; the plan defines no button for it.' },
-    notes: ['The app titles this screen "Menu" (its own string); the row sits in its "App Settings" group. "My VTA" opens the whole stack that was the My Agent tab, unchanged, with "My VTA" as its header (D26, step 5a). The outline only points at the row.'],
+    notes: ['The app titles this screen "Settings" (its own string; "Menu" until IN-1247); the row sits in its "App Settings" group. "My VTA" opens the whole stack that was the My Agent tab, unchanged, with "My VTA" as its header (D26, step 5a). The outline only points at the row.'],
   },
   {
     file: '20-change-memories.svg',

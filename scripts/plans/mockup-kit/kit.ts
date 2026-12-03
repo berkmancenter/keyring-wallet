@@ -437,7 +437,7 @@ export class Screen {
   darkBottom = false
 }
 
-const TABS = ['contacts', 'messages', 'qrCode', 'wallet', 'myAgent', 'menu'] as const
+const TABS = ['contacts', 'messages', 'qrCode', 'wallet', 'myAgent', 'settings'] as const
 export type TabName = (typeof TABS)[number]
 
 /** Outline stand-ins for the tab icons (TabStack's SVG and MaterialCommunityIcons glyphs), centred on (x, y). */
@@ -447,7 +447,7 @@ const TAB_ICONS: Record<TabName, (x: number, y: number) => string> = {
   qrCode: (x, y) => `<rect x="${x - 9}" y="${y - 9}" width="7" height="7"/><rect x="${x + 2}" y="${y - 9}" width="7" height="7"/><rect x="${x - 9}" y="${y + 2}" width="7" height="7"/><path d="M${x + 2} ${y + 2} h3 v3 M${x + 9} ${y + 2} v3 M${x + 5} ${y + 9} h4"/>`,
   wallet: (x, y) => `<rect x="${x - 9}" y="${y - 6}" width="18" height="15" rx="2"/><path d="M${x - 7} ${y - 6} l11 -4 l2 4 M${x + 3} ${y + 1} h6 v4 h-6 z"/>`,
   myAgent: (x, y) => `<path d="M${x} ${y - 10} l8 3 v6 c0 5 -4 8 -8 10 c-4 -2 -8 -5 -8 -10 v-6 z"/><circle cx="${x}" cy="${y - 1}" r="2.5"/><path d="M${x - 4} ${y + 5} a4 3 0 0 1 8 0"/>`,
-  menu: (x, y) => `<circle cx="${x}" cy="${y}" r="10"/><circle cx="${x}" cy="${y - 3}" r="3.2"/><path d="M${x - 6} ${y + 7} a6 5 0 0 1 12 0"/>`,
+  settings: (x, y) => `<circle cx="${x}" cy="${y}" r="10"/><circle cx="${x}" cy="${y - 3}" r="3.2"/><path d="M${x - 6} ${y + 7} a6 5 0 0 1 12 0"/>`,
 }
 
 export interface Mockup {
