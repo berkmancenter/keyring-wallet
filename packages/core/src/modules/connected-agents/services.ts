@@ -299,11 +299,18 @@ export function connectedAgentsServices(
     pairings,
     // The rooms' persona contexts are allowed on the entry: Restore never narrows them away (fb-P1c).
     roomContextsOf,
+    // Extend's new grant, to the agent through the control bound now (GTZW-ARKP).
+    sendVdcGrant: (id) => sendToBoundControl(id),
   })
   // P1's room add (backlog 3, fb-P1c). Its offer and grant go through the chat's control, which the root builds after
   // these services and binds here (an effect, so the root's opening reconcile may run before it: its settle step then
   // waits for the next reconcile); with none bound the add writes nothing and answers `unreachable`.
   let control: BoundControl | undefined
+  /** A stored grant, to its agent through the control bound now; with none bound yet, it waits in the record. */
+  async function sendToBoundControl(id: string): Promise<void> {
+    const bound = control
+    if (bound && typeof bound.sendVdcGrant === 'function') await bound.sendVdcGrant(id)
+  }
   // "Answers other people" (fb-P1e): agents whose change was stored while no control was bound, sent once one is;
   // and the app's language as the settings document names it, which `setSettingsLocale` keeps current.
   const untold = new Set<string>()
@@ -392,6 +399,8 @@ export function connectedAgentsServices(
     signingKeyIdOf,
     connections,
     intents: keepIntents,
+    // The persistent grant, to the agent through the control bound now (GTZW-ARKP).
+    sendVdcGrant: (id) => sendToBoundControl(id),
   }
   const actions: AgentActionsPort = {
     widen: (agentId, memoryId) => agentActions.widen(agentId, memoryId),
