@@ -80,6 +80,11 @@ const identityOf = (services: ReturnType<typeof servicesOver>, did: string, byAg
   })
 
 const settle = () => new Promise((r) => setTimeout(r, 20))
+/**
+ * The pair is checked through the real port, signatures and all: on a loaded machine that took over the default 1 s
+ * of `waitFor` (a merge queue run failed on it). The wait is bounded by this instead.
+ */
+const CHECKED = { timeout: 10_000 }
 
 beforeEach(() => {
   setAgentConnectEnabled(true)
@@ -94,7 +99,7 @@ describe("the rooms port's memberDelegation and verifyVdc (DLG-P)", () => {
   it('a verified pair through the real port answers verified, with its owner, name and handle', async () => {
     const reads = roomsReads(['kind', 'memberProfile', DELEGATION_MEMBER])
     const { result } = identityOf(servicesOver(reads), AGENT)
-    await waitFor(() => expect(result.current.kind).toBe('verified'))
+    await waitFor(() => expect(result.current.kind).toBe('verified'), CHECKED)
     const handle = deriveHandle('Helper', AGENT, [])
     expect(result.current).toEqual({
       kind: 'verified',
@@ -115,7 +120,7 @@ describe("the rooms port's memberDelegation and verifyVdc (DLG-P)", () => {
       roomListsDelegation: false,
     })
     const { result } = identityOf(services, AGENT)
-    await waitFor(() => expect(result.current.kind).toBe('unverified'))
+    await waitFor(() => expect(result.current.kind).toBe('unverified'), CHECKED)
     expect(reads.memberProfileOf).not.toHaveBeenCalled()
   })
 
@@ -123,7 +128,7 @@ describe("the rooms port's memberDelegation and verifyVdc (DLG-P)", () => {
     // The vectors' pair delegates to AGENT, read here as OTHER_AGENT's record.
     const reads = roomsReads([DELEGATION_MEMBER])
     const { result } = identityOf(servicesOver(reads), OTHER_AGENT)
-    await waitFor(() => expect(result.current.kind).toBe('unverified'))
+    await waitFor(() => expect(result.current.kind).toBe('unverified'), CHECKED)
     expect(result.current).toStrictEqual({ kind: 'unverified', did: OTHER_AGENT })
     expect(reads.memberProfileOf).toHaveBeenCalledWith(ROOM, OTHER_AGENT)
   })
@@ -147,7 +152,7 @@ describe("the rooms port's memberDelegation and verifyVdc (DLG-P)", () => {
     const none = roomsReads([DELEGATION_MEMBER], 'none')
     expect(await servicesOver(none).rooms!.memberDelegation!(ROOM, AGENT)).toBeUndefined()
     const { result } = identityOf(servicesOver(none), AGENT)
-    await waitFor(() => expect(result.current.kind).toBe('unverified'))
+    await waitFor(() => expect(result.current.kind).toBe('unverified'), CHECKED)
   })
 
   it("verifyVdc checks a proof against its controller: the grant by the owner, never by the agent's key", async () => {

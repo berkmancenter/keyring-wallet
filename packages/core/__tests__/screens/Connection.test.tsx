@@ -30,12 +30,12 @@ describe('Connection Screen', () => {
       getByTestId(testIdWithKey('SlowLoadTitle'))
     }).toThrow('Unable to find an element with testID: com.ariesbifold:id/SlowLoadTitle')
 
+    // Time is moved on until the slow-load title shows: a callback that only moved it passed on its first call, before
+    // the screen had armed its timer when the machine was loaded (a merge queue run failed on it).
     await waitFor(() => {
       timeTravel(10000)
+      expect(getByTestId(testIdWithKey('SlowLoadTitle'))).not.toBeNull()
     })
-
-    const label = getByTestId(testIdWithKey('SlowLoadTitle'))
-    expect(label).not.toBeNull()
   })
 
   test('Cancel navigates Home', async () => {
