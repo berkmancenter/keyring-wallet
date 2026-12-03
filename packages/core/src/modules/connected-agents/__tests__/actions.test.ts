@@ -524,6 +524,16 @@ describe('Extend (§7.7)', () => {
 
 // GTZW-ARKP: Extend stored its new grant and nothing sent it, so the agent kept the one ending at the old time.
 describe('Extend sends the new grant', () => {
+  // IN-1230: Extend's answer does not wait on the carrier.
+  it('answers before the send settles', async () => {
+    const t = setup()
+    await t.ready()
+    const send = jest.fn(() => new Promise<never>(() => undefined))
+    const actions = new AgentActions({ ...t.ports, sendVdcGrant: send })
+    expect(await actions.extend(agentRecord().id)).toEqual({ ok: true })
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
   const OLD = { old: true }
   // The send, as the control would make it: the record's stored grant at that moment, by its digest.
   const sender = (t: ReturnType<typeof setup>, answer?: () => Promise<unknown>) => {
@@ -541,6 +551,8 @@ describe('Extend sends the new grant', () => {
     await t.ready()
     const s = sender(t)
     expect(await s.actions.extend(agentRecord().id)).toEqual({ ok: true })
+    // Started, not waited for (IN-1230): it runs once Extend has answered.
+    await new Promise((r) => setTimeout(r, 0))
     const stored = (await t.connections.get(agentRecord().id))?.vdcGrant as Record<string, unknown>
     expect(s.send.mock.calls).toEqual([[agentRecord().id]])
     expect(s.digests).toEqual([taskDigestMultibase(stored)])
@@ -555,6 +567,7 @@ describe('Extend sends the new grant', () => {
     await t.ready()
     const s = sender(t, answer)
     await expect(s.actions.extend(agentRecord().id)).resolves.toEqual({ ok: true })
+    await new Promise((r) => setTimeout(r, 0))
     expect(s.send).toHaveBeenCalledTimes(1)
     const stored = (await t.connections.get(agentRecord().id))?.vdcGrant
     expect(stored).not.toEqual(OLD)
