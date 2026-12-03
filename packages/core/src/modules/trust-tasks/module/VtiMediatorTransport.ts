@@ -868,7 +868,6 @@ export class VtiMediatorSession {
     // freshly-minted token that is refused is a real failure and is reported.
     const hadCachedToken = this.accessToken !== undefined
     await this.ensureAccessToken()
-    this.throwIfStopped()
     try {
       await this.openSocket()
     } catch (error) {
@@ -932,6 +931,8 @@ export class VtiMediatorSession {
 
   /** Open the websocket and attach the frame handler. */
   private async openSocket(): Promise<void> {
+    // Stopped already (during a login, the first or a retry's): no socket is made.
+    this.throwIfStopped()
     const socket = new WebSocket(this.mediator.wsEndpoint, [`bearer.${this.accessToken}`, WS_APP_SUBPROTOCOL])
     await new Promise<void>((resolve, reject) => {
       const onOpen = () => {

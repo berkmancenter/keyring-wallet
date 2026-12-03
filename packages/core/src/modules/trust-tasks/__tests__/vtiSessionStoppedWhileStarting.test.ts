@@ -24,13 +24,20 @@ const agent = {
 /** A WebSocket that opens 10 ms after it is made. */
 class OpeningSocket {
   static made: OpeningSocket[] = []
+  /** The first socket made is closed at its handshake (a refused token), as the mediator does. */
+  static refuseFirst = false
   readyState = 0
   closed = false
   onmessage?: unknown
   private listeners: Record<string, Array<(e?: unknown) => void>> = {}
   constructor() {
     OpeningSocket.made.push(this)
+    const refuse = OpeningSocket.refuseFirst && OpeningSocket.made.length === 1
     setTimeout(() => {
+      if (refuse) {
+        for (const fn of [...(this.listeners.close ?? [])]) fn({ code: 1008, reason: 'token refused' })
+        return
+      }
       this.readyState = 1
       for (const fn of [...(this.listeners.open ?? [])]) fn()
     }, 10)
@@ -135,6 +142,30 @@ describe('a mediator session stopped while it was starting', () => {
     expect(await started).toMatch(/session stopped/)
     expect(login).toHaveBeenCalledTimes(1)
     expect(OpeningSocket.made).toHaveLength(1)
+  })
+
+  it('stopped during the login a refused cached token is retried with: no second socket (the review probe)', async () => {
+    let logins = 0
+    let loggedIn: () => void = () => undefined
+    const { s, internals } = session({
+      cachedToken: true,
+      login: () => (++logins === 1 ? Promise.resolve() : new Promise<void>((resolve) => (loggedIn = resolve))),
+    })
+    OpeningSocket.refuseFirst = true
+    try {
+      const started = outcomeOf(s.start())
+      await jest.advanceTimersByTimeAsync(20)
+      // The first socket was refused at its handshake; the retry's login is running.
+      expect(OpeningSocket.made).toHaveLength(1)
+      await s.stop()
+      loggedIn()
+      await jest.advanceTimersByTimeAsync(50)
+      expect(await started).toMatch(/session stopped/)
+      expect(OpeningSocket.made).toHaveLength(1)
+      expect(internals.socket).toBeUndefined()
+    } finally {
+      OpeningSocket.refuseFirst = false
+    }
   })
 
   it('stopped during its first delivery ask: arms no poll and no renewal', async () => {
