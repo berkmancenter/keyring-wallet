@@ -1407,6 +1407,65 @@ describe("a community slow to list this member's rooms", () => {
     expect(w.asks.other).toBe(2)
   })
 
+  it('a lock while its late ask is out: the next listing asks it afresh, not held as still loading by the old ask', async () => {
+    const w = slowWorld()
+    await w.list()
+    w.service.dropOpenedRecords()
+    // The ask from before the lock is still out.
+    await w.list()
+    expect(w.asks.other).toBe(2)
+    w.release()
+    await jest.advanceTimersByTimeAsync(0)
+    // The answer of the ask asked after the lock is kept and drawn.
+    expect(await w.list()).toContain(SLOW_ROOM)
+  })
+
+  it('a late answer asked before an accept does not replace the room the accept joined (the review probe)', async () => {
+    const JOINED = 'did:webvh:room:joinedafter01'
+    let release: () => void = () => undefined
+    let otherAsks = 0
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const { b } = backend({
+      communities: async () => [COMMUNITY, OTHER],
+      communityTask: jest.fn(async (did: string, type: string, payload: Record<string, unknown>) => {
+        if (did !== OTHER.did) return backend().communityTask(did, type, payload)
+        const n = ++otherAsks
+        await gate
+        // The first ask was asked before the accept: the room is still an offer then; any later ask sees it joined.
+        const state = n === 1 ? 'offered' : 'admitted'
+        return {
+          items: [{ roomId: JOINED, host: HOST, label: 'Joined', visibility: 'open', actions: ['read'], state }],
+        }
+      }),
+    })
+    const service = new AgentRoomsService(b)
+    const readable = jest.fn()
+    service.onReadable(readable)
+    const first = service.listMyRooms()
+    await jest.advanceTimersByTimeAsync(HOST_LIST_CAP_MS)
+    await first
+    // The accept, as acceptOffer's done() records it: the room joined at once, and roomsChanged bumped.
+    const s = service as unknown as {
+      rooms: Map<string, Record<string, unknown>>
+      roomsChanged: number
+      roomsInFlight?: unknown
+    }
+    const template = s.rooms.get(ROOM)
+    const rooms = new Map(s.rooms)
+    rooms.set(JOINED, { ...template, roomId: JOINED, communityDid: OTHER.did, community: OTHER })
+    s.rooms = rooms
+    s.roomsChanged++
+    s.roomsInFlight = undefined
+    // The ask asked before the accept answers now: the screen is still told to read again.
+    release()
+    await jest.advanceTimersByTimeAsync(0)
+    expect(readable).toHaveBeenCalledTimes(1)
+    const second = service.listMyRooms()
+    await jest.advanceTimersByTimeAsync(HOST_LIST_CAP_MS)
+    expect((await second).map((r) => r.roomId)).toContain(JOINED)
+    expect(otherAsks).toBe(2)
+  })
+
   it(`a late answer older than ${LATE_LIST_KEPT_MS / 1000} s is not taken: it is asked again`, async () => {
     const w = slowWorld()
     await w.list()

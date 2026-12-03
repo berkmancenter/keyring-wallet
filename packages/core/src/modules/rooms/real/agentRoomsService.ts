@@ -939,6 +939,8 @@ export class AgentRoomsService implements RoomsService {
       kept.push(community)
       return undefined
     }
+    // A room joined or left after this ask (`roomsChanged`) is newer than its answer: the answer is not kept.
+    const changes = this.roomsChanged
     const asked = this.membershipsOf(community)
     let timer: ReturnType<typeof setTimeout> | undefined
     const capped = new Promise<'capped'>((resolve) => {
@@ -957,7 +959,8 @@ export class AgentRoomsService implements RoomsService {
       (records) => {
         this.lateWaits.delete(community.did)
         if (drops !== this.drops) return
-        this.lateLists.set(community.did, { records, at: this.now() })
+        // Older than a join or a leave meanwhile: not kept, and the next listing asks it afresh.
+        if (changes === this.roomsChanged) this.lateLists.set(community.did, { records, at: this.now() })
         for (const listener of [...this.readable]) listener()
       },
       () => {
@@ -1838,6 +1841,8 @@ export class AgentRoomsService implements RoomsService {
 
   public dropOpenedRecords(): void {
     this.lateLists.clear()
+    // A wait from before the lock does not hold a listing after it as still loading: it is asked afresh.
+    this.lateWaits.clear()
     this.watches.forget()
     this.readMarkers.forget()
     this.heads.clear()
