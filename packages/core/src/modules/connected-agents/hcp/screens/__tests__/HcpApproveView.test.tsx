@@ -62,13 +62,87 @@ describe('HcpApproveView', () => {
     expect(tree.getAllByTestId(id('HcpApproveRow'))).toHaveLength(6)
     expect(textsOf(tree.toJSON())).toEqual([
       en('ApproveTitle', { name: 'Notes helper' }),
-      ...HCP_APPROVAL_VIEW.rows,
+      ...HCP_APPROVAL_VIEW.rows.slice(0, 1),
+      en('ApproveClientName', { name: 'Notes helper', key: 'did:key:z6MkNotes' }),
+      en('ApproveShowFullId'),
+      ...HCP_APPROVAL_VIEW.rows.slice(1),
       en('ApproveNotSignIn'),
       en('ApproveOwnTerminal'),
       en('Approve'),
     ])
     expect(tree.getByTestId(id('ConnectNotice')).props.accessibilityLabel).toBe(en('ApproveOwnTerminal'))
     expect(tree.getByTestId(id('HcpApproveButton')).props.accessibilityLabel).toBe(en('Approve'))
+  })
+
+  describe('readable rows', () => {
+    const KEY = 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK'
+    const rows = [
+      `Notes helper (${KEY}), run by Example Labs.`,
+      'It can read your general preferences.',
+      'To personalise its answers for you.',
+      'It can keep what it reads for up to 15 minutes after reading it.',
+      'It can be used, ending by 2026-11-27T14:30:00Z at the latest.',
+      'It follows the instructions you give it about answering.',
+    ]
+    const view = {
+      ...HCP_APPROVAL_VIEW,
+      rows,
+      readable: {
+        client: { row: 0, name: 'Notes helper', clientId: KEY },
+        term: { row: 4, expiresAt: '2026-11-27T14:30:00Z' },
+      },
+    }
+    const formatTime = (iso: string) => `LOCAL(${iso})`
+    const rowTexts = (tree: ReturnType<typeof show>) => tree.getAllByTestId(id('HcpApproveRow')).map((r) => textsOf(r))
+
+    it('shows the end in the phone format and the agent by name with a shortened key', () => {
+      const { tree } = approve({ view, formatTime })
+      const [client, , , , term] = rowTexts(tree)
+      expect(term).toEqual(['It can be used, ending by LOCAL(2026-11-27T14:30:00Z) at the latest.'])
+      expect(client[0]).toBe(`Notes helper (${KEY.slice(0, 16)}…${KEY.slice(-8)}), run by Example Labs.`)
+      expect(client.join(' ')).not.toContain(KEY)
+    })
+
+    it('puts the shortened key beside a name the summary does not carry, and says it is the agent’s own claim', () => {
+      const { tree } = approve({ view: { ...view, rows: ['Run by Example Labs.', ...rows.slice(1)] }, formatTime })
+      const client = rowTexts(tree)[0]
+      expect(client).toContain(
+        en('ApproveClientName', { name: 'Notes helper', key: `${KEY.slice(0, 16)}…${KEY.slice(-8)}` })
+      )
+    })
+
+    it('keeps the full key and the summary as sent one tap away', () => {
+      const { tree } = approve({ view, formatTime })
+      expect(tree.queryByTestId(id('HcpApproveFullIdText'))).toBeNull()
+      fireEvent.press(tree.getByTestId(id('HcpApproveFullId')))
+      const full = textsOf(tree.getByTestId(id('HcpApproveFullIdText')))
+      expect(full).toEqual(['Notes helper', KEY, rows[0]])
+      fireEvent.press(tree.getByTestId(id('HcpApproveFullId')))
+      expect(tree.queryByTestId(id('HcpApproveFullIdText'))).toBeNull()
+    })
+
+    it('shows the VTA summary unchanged when the end is not a timestamp, or no formatter is given', () => {
+      const plain = { ...view, rows: rows.map((r, i) => (i === 4 ? 'For 4 hours, until 14:30.' : r)) }
+      expect(rowTexts(approve({ view: plain, formatTime }).tree)[4]).toEqual(['For 4 hours, until 14:30.'])
+      expect(rowTexts(approve({ view }).tree)[4]).toEqual([rows[4]])
+    })
+
+    it('leaves a timestamp that is a different instant than the term alone', () => {
+      const other = { ...view, rows: rows.map((r, i) => (i === 4 ? 'Ending by 2026-11-27T15:30:00Z.' : r)) }
+      expect(rowTexts(approve({ view: other, formatTime }).tree)[4]).toEqual(['Ending by 2026-11-27T15:30:00Z.'])
+    })
+
+    it('draws every row verbatim when the view carries no readable detail', () => {
+      const { readable: _r, ...bare } = view
+      const { tree } = approve({ view: bare as unknown as typeof view, formatTime })
+      expect(rowTexts(tree).map((t) => t[0])).toEqual(rows)
+    })
+
+    it('Approve still goes through the check', async () => {
+      const { tree, props } = approve({ view, formatTime })
+      press(tree)
+      await waitFor(() => expect(props.onApprove).toHaveBeenCalledTimes(1))
+    })
   })
 
   it('draws the not-signing-in line on every consent, whatever rows arrive (none included)', () => {
@@ -97,7 +171,11 @@ describe('HcpApproveView', () => {
   })
 
   it('draws one row per summary it is given, each in its own row', () => {
-    const view = { ...HCP_APPROVAL_VIEW, rows: ['First.', 'Second.'] }
+    const view = {
+      ...HCP_APPROVAL_VIEW,
+      rows: ['First.', 'Second.'],
+      readable: undefined,
+    } as unknown as typeof HCP_APPROVAL_VIEW
     const { tree } = approve({ view })
     const rows = tree.getAllByTestId(id('HcpApproveRow'))
     expect(rows.map((row) => textsOf(row))).toEqual([['First.'], ['Second.']])

@@ -66,6 +66,8 @@ export interface HcpEffects {
   term: HcpGrantTermDetail
   directives?: HcpDirectivesDetail
   rows: string[]
+  /** Where the `hcpClient` and `hcpGrantTerm` effects' summaries sit in `rows` (each is exactly one, never dropped). */
+  rowAt: { client: number; term: number }
 }
 
 const URN_UUID = /^urn:uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
@@ -150,7 +152,7 @@ export function hcpOperatorId(operator: HcpOperator | undefined): string | undef
 export function readHcpEffects(approval: Pick<VtiApproval, 'effects'>): HcpEffects | undefined {
   const effects = approval.effects
   if (!Array.isArray(effects) || effects.length === 0) return undefined
-  const read: { summary: string; isChoice: boolean }[] = []
+  const read: { summary: string; isChoice: boolean; kind?: 'client' | 'term' }[] = []
   const clients: HcpClientDetail[] = []
   const terms: HcpGrantTermDetail[] = []
   const categories: HcpCategoryDetail[] = []
@@ -166,17 +168,20 @@ export function readHcpEffects(approval: Pick<VtiApproval, 'effects'>): HcpEffec
     if (!isPlain(e) || !isText(e.summary)) return undefined
     const summary = e.summary
     let isChoice = false
+    let rowKind: 'client' | 'term' | undefined
     switch (e.kind) {
       case 'hcpClient': {
         const c = clientDetail(e.detail)
         if (!c) return undefined
         clients.push(c)
+        rowKind = 'client'
         break
       }
       case 'hcpGrantTerm': {
         const t = termDetail(e.detail)
         if (!t) return undefined
         terms.push(t)
+        rowKind = 'term'
         break
       }
       case 'hcpCategory': {
@@ -213,13 +218,15 @@ export function readHcpEffects(approval: Pick<VtiApproval, 'effects'>): HcpEffec
         // An unknown kind (or none): its summary is the row, and nothing is refused.
         break
     }
-    read.push({ summary, isChoice })
+    read.push({ summary, isChoice, kind: rowKind })
   }
   if (clients.length !== 1 || terms.length !== 1 || useUntilCount > 1 || directivesCount > 1) return undefined
   if (categoryCount === 0) return undefined
   // Beside named purposes, a choice is a row: its summary says what approving allows for the rest.
   const mixed = choices.length > 0 && namedPurposeCount > 0
-  const rows = read.filter((r) => mixed || !r.isChoice).map((r) => r.summary)
+  const shown = read.filter((r) => mixed || !r.isChoice)
+  const rows = shown.map((r) => r.summary)
+  const rowAt = { client: shown.findIndex((r) => r.kind === 'client'), term: shown.findIndex((r) => r.kind === 'term') }
   return {
     client: clients[0],
     categories,
@@ -229,6 +236,7 @@ export function readHcpEffects(approval: Pick<VtiApproval, 'effects'>): HcpEffec
     term: terms[0],
     ...(directives ? { directives } : {}),
     rows,
+    rowAt,
   }
 }
 

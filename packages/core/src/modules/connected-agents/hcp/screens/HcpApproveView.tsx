@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import Button, { ButtonType } from '../../../../components/buttons/Button'
@@ -8,7 +8,9 @@ import { testIdWithKey } from '../../../../utils/testable'
 import { AgentAvatar } from '../../components/AgentMark'
 import { AGENT_COLORS } from '../../components/agentStyle'
 import ConnectNotice from '../../components/ConnectNotice'
+import { nameForLine, readableClientRow, readableTermRow } from './approveRows'
 import type { HcpApprovalView } from '../types'
+import { shortDid } from '../../../trust-tasks/screens/communityName'
 
 import { useHcpCopy } from './useHcpCopy'
 
@@ -22,6 +24,8 @@ const styles = StyleSheet.create({
   rule: { borderTopWidth: 1, borderTopColor: '#E7E7E9' },
   list: { flex: 1, gap: 4 },
   text: { flex: 1, fontFamily: 'SourceSans3-Regular', fontSize: 17, lineHeight: 23, color: AGENT_COLORS.text },
+  link: { fontFamily: 'SourceSans3-Bold', fontSize: 16, lineHeight: 22, color: AGENT_COLORS.primary },
+  full: { fontFamily: 'SourceSans3-Regular', fontSize: 15, lineHeight: 21, color: AGENT_COLORS.text },
   bar: { padding: 16, borderTopWidth: 1, borderTopColor: '#E7E7E9' },
 })
 
@@ -42,6 +46,11 @@ export interface HcpApproveViewProps {
   busy?: boolean
   /** Asks the phone's face or fingerprint check; true only when it passed (ApproveView's contract). */
   confirm: () => Promise<boolean>
+  /**
+   * Formats the grant's end for this phone. Without it (or where the term summary does not state the end as a raw
+   * timestamp) the term row is the VTA's summary as sent.
+   */
+  formatTime?: (iso: string) => string
   /** Called only after `confirm` resolved exactly `true`, and once. */
   onApprove: () => void
 }
@@ -54,11 +63,13 @@ export interface HcpApproveViewProps {
  * warning box, and Approve. Approve asks the phone's face or fingerprint check and approves only when it resolves
  * exactly `true`: once while a check is open, and spent after success.
  */
-const HcpApproveView: React.FC<HcpApproveViewProps> = ({ name, view, busy, confirm, onApprove }) => {
+const HcpApproveView: React.FC<HcpApproveViewProps> = ({ name, view, busy, confirm, formatTime, onApprove }) => {
   const hcp = useHcpCopy()
   const [asking, setAsking] = useState(false)
   // Spent once approved: the button disables, and approve() returns early as a backstop (ApproveView's two layers).
   const [done, setDone] = useState(false)
+  // The agent's full name and key, and the VTA's client summary as sent: one tap away, never the default.
+  const [full, setFull] = useState(false)
 
   const approve = async () => {
     if (asking || done || busy) return
@@ -78,6 +89,14 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({ name, view, busy, confi
   }
 
   const approveWord = hcp(view.approve.key)
+  const { client, term } = view.readable ?? {}
+  const clientSummary = client ? view.rows[client.row] : undefined
+  const clientRow =
+    client && clientSummary !== undefined ? readableClientRow(clientSummary, client.clientId) : undefined
+  const clientSaysName =
+    client && clientRow !== undefined && !clientRow.includes(client.name)
+      ? hcp('ApproveClientName', { name: nameForLine(client.name), key: shortDid(client.clientId) })
+      : undefined
   return (
     <View style={styles.screen} testID={testIdWithKey('HcpApprove')}>
       <ScrollView contentContainerStyle={styles.body}>
@@ -88,18 +107,58 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({ name, view, busy, confi
           </ThemedText>
         </View>
         <View style={styles.card}>
-          {view.rows.map((row, i) => (
-            <View
-              // The rows are a fixed list in a fixed order; the position is their identity.
-              key={i}
-              style={[styles.row, i > 0 && styles.rule]}
-              accessible
-              testID={testIdWithKey('HcpApproveRow')}
-            >
-              <Icon name={ROW_ICON} size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
-              <ThemedText style={styles.text}>{row}</ThemedText>
-            </View>
-          ))}
+          {view.rows.map((row, i) => {
+            const isClient = client !== undefined && i === client.row
+            const shown = isClient
+              ? (clientRow ?? row)
+              : term && i === term.row
+                ? readableTermRow(row, term.expiresAt, formatTime)
+                : row
+            return (
+              <View
+                // The rows are a fixed list in a fixed order; the position is their identity.
+                key={i}
+                style={[styles.row, i > 0 && styles.rule]}
+                accessible={!isClient}
+                testID={testIdWithKey('HcpApproveRow')}
+              >
+                <Icon name={ROW_ICON} size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
+                {isClient && client ? (
+                  <View style={styles.list}>
+                    <ThemedText style={styles.text}>{shown}</ThemedText>
+                    {clientSaysName ? <ThemedText style={styles.text}>{clientSaysName}</ThemedText> : null}
+                    <Pressable
+                      onPress={() => setFull((v) => !v)}
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: full }}
+                      testID={testIdWithKey('HcpApproveFullId')}
+                    >
+                      <ThemedText style={styles.link}>
+                        {hcp(full ? 'ApproveHideFullId' : 'ApproveShowFullId')}
+                      </ThemedText>
+                    </Pressable>
+                    {full ? (
+                      <View style={styles.list} testID={testIdWithKey('HcpApproveFullIdText')}>
+                        <ThemedText style={styles.full} selectable>
+                          {client.name}
+                        </ThemedText>
+                        <ThemedText style={styles.full} selectable>
+                          {client.clientId}
+                        </ThemedText>
+                        {row !== shown ? (
+                          <ThemedText style={styles.full} selectable>
+                            {row}
+                          </ThemedText>
+                        ) : null}
+                      </View>
+                    ) : null}
+                  </View>
+                ) : (
+                  <ThemedText style={styles.text}>{shown}</ThemedText>
+                )}
+              </View>
+            )
+          })}
           {view.purposesAllowed ? (
             <View style={[styles.row, styles.rule]} accessible testID={testIdWithKey('HcpApprovePurposes')}>
               <Icon name={ROW_ICON} size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
