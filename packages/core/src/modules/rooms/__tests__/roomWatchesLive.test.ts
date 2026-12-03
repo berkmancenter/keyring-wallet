@@ -571,8 +571,12 @@ describe('a watch answer', () => {
 describe('a renewed session, and a watch that is not answered', () => {
   const held = () => {
     let release: (value: unknown) => void = () => undefined
-    const promise = new Promise((resolve) => (release = resolve))
-    return { promise, release }
+    let fail: (error: Error) => void = () => undefined
+    const promise = new Promise((resolve, reject) => {
+      release = resolve
+      fail = reject
+    })
+    return { promise, release, fail }
   }
   const flush = async () => {
     for (let i = 0; i < 12; i++) await Promise.resolve()
@@ -634,6 +638,82 @@ describe('a renewed session, and a watch that is not answered', () => {
     answer.release(liveHost(s.sent[s.sent.length - 1], s.clock.now))
     await s.settled()
     expect(s.watches.watched(ROOM)).toBe(true)
+  })
+
+  describe('a room held live, asked live again by a renewal', () => {
+    const renewedLive = async (answerWith: Answer | 'none' = liveHost) => {
+      const s = setUp()
+      s.watches.want(ROOM, MEMBER, HOST, 4, { live: true })
+      await s.settled()
+      const answer = held()
+      s.replies.answer = () => answer.promise
+      s.watches.sessionRenewed()
+      await flush()
+      return {
+        s,
+        // The live request's answer; what is asked after it is answered as the host answers.
+        // `untilIdle` false: what is asked next is held by the test, so the watches are not idle until it is answered.
+        answered: async (next: Answer = answerWith === 'none' ? liveHost : answerWith, untilIdle = true) => {
+          const live = s.sent[s.sent.length - 1]
+          s.replies.answer = next
+          if (answerWith === 'none') answer.fail(new Error('no answer'))
+          else answer.release(answerWith(live, s.clock.now))
+          if (untilIdle) await s.settled()
+          else await flush()
+        },
+      }
+    }
+
+    test('a push while it is asked for is read (the review probe); CONTROL: one naming another member is not', async () => {
+      const { s, answered } = await renewedLive()
+      expect(s.watches.watched(ROOM)).toBe(false)
+      expect(s.watches.signal(signal({ member: 'did:key:someone-else' }))).toBeUndefined()
+      expect(s.watches.signal(signal())).toBe(ROOM)
+      await answered()
+    })
+
+    test('answered live: watched live again, and not said again as newly live', async () => {
+      const { s, answered } = await renewedLive()
+      await answered()
+      expect(s.watches.watched(ROOM)).toBe(true)
+      expect(s.asked()).toEqual(['0.2 live', '0.2 live'])
+      expect(s.lines().filter((l) => l.includes('is watched live'))).toHaveLength(1)
+    })
+
+    test('the host no longer arms it live: it is armed one-shot, and a push meanwhile is still read', async () => {
+      const { s, answered } = await renewedLive(delayedHost)
+      const oneShot = held()
+      await answered(() => oneShot.promise, false)
+      expect(s.asked()).toEqual(['0.2 live', '0.2 live', '0.2'])
+      expect(s.watches.signal(signal())).toBe(ROOM)
+      oneShot.release(liveHost(s.sent[s.sent.length - 1], s.clock.now))
+      await s.settled()
+      expect(s.watches.watched(ROOM)).toBe(true)
+    })
+
+    test('live stopped before its request went (held for consent): armed one-shot, a push meanwhile still read', async () => {
+      const s = setUp()
+      s.watches.want(ROOM, MEMBER, HOST, 4, { live: true })
+      await s.settled()
+      const oneShot = held()
+      s.replies.answer = () => oneShot.promise
+      s.watches.sessionRenewed()
+      // As a consent hold found by another request does, between the renewal's ask and its flush.
+      ;(s.watches as unknown as { liveStopped?: string }).liveStopped = 'held for consent in the last day'
+      await flush()
+      expect(s.asked()).toEqual(['0.2 live', '0.2'])
+      expect(s.watches.signal(signal())).toBe(ROOM)
+      oneShot.release(liveHost(s.sent[s.sent.length - 1], s.clock.now))
+      await s.settled()
+      expect(s.watches.watched(ROOM)).toBe(true)
+    })
+
+    test('no answer: armed one-shot after it, never left as being armed', async () => {
+      const { s, answered } = await renewedLive('none')
+      await answered()
+      expect(s.asked()).toEqual(['0.2 live', '0.2 live', '0.2'])
+      expect(s.watches.watched(ROOM)).toBe(true)
+    })
   })
 
   test('a room let go while live is armed one-shot; a push of the live watch meanwhile is read', async () => {
