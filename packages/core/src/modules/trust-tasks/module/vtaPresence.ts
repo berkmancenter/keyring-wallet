@@ -23,6 +23,7 @@ import { DeviceEventEmitter, Platform } from 'react-native'
 
 import type { VtaLinkState } from './vtaLinkMachine'
 import { deviceRefusalOf } from './vtaOwner'
+import { VtiRefusal } from './vtiAgent'
 import { releaseWarn } from './releaseLog'
 
 import {
@@ -85,10 +86,31 @@ export const PRESENCE_OK_EVERY = 12
  * every return. A new link is a new phone DID, and is registered.
  */
 const registeredWith = new Set<string>()
+/**
+ * The register asked for a pair and not answered yet: one at a time per pair, so two loops that tick together (the
+ * effect run twice) ask once, and the second waits for that answer. Each ask is a new task document (`port.task`).
+ */
+const registering = new Map<string, Promise<boolean>>()
 
-/** Forgets every pair registered. For tests only. */
+/**
+ * Forget what this phone registered with the agent `vtaDid`: on an unlink, a revoke and a new link (a re-pair), so
+ * the next tick registers again. A register still out for it is not recorded when it answers.
+ */
+export function forgetPresenceRegistration(vtaDid: string): void {
+  const prefix = `${vtaDid}\n`
+  for (const pair of [...registeredWith]) if (pair.startsWith(prefix)) registeredWith.delete(pair)
+  for (const pair of [...registering.keys()]) if (pair.startsWith(prefix)) registering.delete(pair)
+}
+
+/** The agents this phone is recorded as registered with (`vtaDid`s). For tests only. */
+export function presenceRegisteredForTests(): string[] {
+  return [...registeredWith].map((pair) => pair.split('\n')[0])
+}
+
+/** Forgets every pair registered, and every register out. For tests only. */
 export function presenceRegistryForTests(): void {
   registeredWith.clear()
+  registering.clear()
 }
 
 export class AgentPresence {
@@ -116,6 +138,23 @@ export class AgentPresence {
     this.quiet = { line, since: 0 }
   }
 
+  /**
+   * `device/register` for this phone. A failed claim does not stop the beat: a phone the agent already knows still
+   * has to say it is here. True when the agent registered it, or answered that it already had.
+   */
+  private async register(port: AgentDevicePort, now: Date): Promise<boolean> {
+    try {
+      await registerThisDevice(port, {
+        displayName: defaultDeviceName(this.deps.platform, now),
+        platform: this.deps.platform,
+      })
+      return true
+    } catch (e) {
+      this.deps.log?.(`[VTA] registering this phone with its agent: ${(e as Error)?.message ?? e}`)
+      return false
+    }
+  }
+
   /** One round: register once, beat, and announce newly live siblings. Never throws. */
   async tick(): Promise<void> {
     if (this.running) return
@@ -129,21 +168,34 @@ export class AgentPresence {
       const now = this.deps.now?.() ?? new Date()
       // By agent and phone where the client names both; otherwise this loop's own flag, as before.
       const pair = port.vtaDid && port.managerDid ? `${port.vtaDid}\n${port.managerDid}` : undefined
-      if (pair ? !registeredWith.has(pair) : !this.registered) {
-        // A failed claim does not stop the beat: a phone the agent already
-        // knows still has to say it is here.
-        try {
-          await registerThisDevice(port, {
-            displayName: defaultDeviceName(this.deps.platform, now),
-            platform: this.deps.platform,
+      if (pair && !registeredWith.has(pair)) {
+        let run = registering.get(pair)
+        if (!run) {
+          const asked: Promise<boolean> = this.register(port, now).then((done) => {
+            // Forgotten meanwhile (an unlink, a revoke, a re-pair): its answer is not recorded.
+            if (registering.get(pair) !== asked) return done
+            registering.delete(pair)
+            if (done) registeredWith.add(pair)
+            return done
           })
-          this.registered = true
-          if (pair) registeredWith.add(pair)
-        } catch (e) {
-          this.deps.log?.(`[VTA] registering this phone with its agent: ${(e as Error)?.message ?? e}`)
+          registering.set(pair, asked)
+          run = asked
         }
+        if (await run) this.registered = true
+      } else if (!pair && !this.registered) {
+        if (await this.register(port, now)) this.registered = true
       }
-      await heartbeat(port, undefined, PRESENCE_HEARTBEAT_TIMEOUT_MS)
+      try {
+        await heartbeat(port, undefined, PRESENCE_HEARTBEAT_TIMEOUT_MS)
+      } catch (e) {
+        // The agent no longer holds this phone's binding (`device/heartbeat:notRegistered`, as in oobSignInAgent.ts):
+        // the next tick registers it again, whichever loop runs it.
+        if (e instanceof VtiRefusal && /notRegistered/.test(`${e.code} ${e.message}`)) {
+          this.registered = false
+          if (pair) registeredWith.delete(pair)
+        }
+        throw e
+      }
       // device/list alone: an acl/list here held the agent client's one-at-a-time queue for its whole timeout
       // when the agent did not answer it. Without the access list a narrower key that beats can be
       // named too; My devices still marks it limited.

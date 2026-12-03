@@ -103,6 +103,7 @@ import { EnrolmentError, submitEnrolment, waitForGrant } from './vtaEnrolment'
 import { migratePersonaKeys } from './vtaKeyMigration'
 import { forgetKeyCopy, setInMemoryKeyFetcher } from './vtaKeys'
 import { VTA_UNLINKING_EVENT } from './unlinkEvent'
+import { forgetPresenceRegistration } from './vtaPresence'
 import {
   initialLinkState,
   QUIET_DROP_MS,
@@ -868,8 +869,11 @@ export class VtaAgentController {
       if (!resumableFailure(next.lastError, { manual: true }))
         void this.forgetTemporaryKey(this.agent, next.lastError.vtaDid)
     }
-    if (event.type === 'linked') this.note('linked')
-    else if (event.type === 'accessRevoked') {
+    if (event.type === 'linked') {
+      this.note('linked')
+      // A new link (a re-pair among them) registers this phone again, whatever was registered before it.
+      if (next.kind === 'linked') forgetPresenceRegistration(next.vtaDid)
+    } else if (event.type === 'accessRevoked') {
       this.note('revoked')
       // Seen in a report, not only on screen (IN-350: a refused key read as "didn't answer", and nothing said the
       // link had gone).
@@ -880,6 +884,8 @@ export class VtaAgentController {
         // The phone has lost its agent as surely as by an unlink, and most often because it was lost (a revoke from
         // another device): what it keeps for the agent's identities goes too (unlinkEvent; a2's finding, #1130).
         DeviceEventEmitter.emit(VTA_UNLINKING_EVENT, { vtaDid: next.vtaDid, revoked: true })
+        // What this phone registered with it is forgotten: a link made again registers again.
+        forgetPresenceRegistration(next.vtaDid)
         // The session the agent no longer accepts is closed, and no screen reads it as connected (IN-350, run
         // 1022-1822: the link moved to revoked while the status stayed 'connected').
         this.set({ status: 'disconnected' })
@@ -1630,6 +1636,7 @@ export class VtaAgentController {
   async unlinkAgent(agent: Agent, vtaDid: string): Promise<void> {
     // Before anything of it is let go: what the phone keeps for its identities goes with it (unlinkEvent).
     DeviceEventEmitter.emit(VTA_UNLINKING_EVENT, { vtaDid })
+    forgetPresenceRegistration(vtaDid)
     const link = this.state.link
     if ((link.kind === 'linked' || link.kind === 'revoked') && link.vtaDid === vtaDid) return this.unlink(agent)
     if (this.state.unlinkingOthers?.[vtaDid] === 'unlinking') return
@@ -1801,6 +1808,7 @@ export class VtaAgentController {
     const vtaDid = this.state.link.kind === 'notLinked' ? undefined : this.state.link.vtaDid
     // Before anything of it is let go: what the phone keeps for its identities goes with it (unlinkEvent).
     DeviceEventEmitter.emit(VTA_UNLINKING_EVENT, { vtaDid })
+    if (vtaDid) forgetPresenceRegistration(vtaDid)
     // Every state published until the next agent is up says an unlink is under
     // way, so no screen draws "Link your agent" in between (Phase 1).
     this.set({ unlinking: true })
