@@ -978,7 +978,9 @@ export class VtaAgentController {
           consentNotGiven: { taskType, at: Date.now() },
         }),
       onStepUp: (request, context): Promise<'approve' | 'deny'> =>
-        this.replacedClients.has(client) ? Promise.resolve('deny' as const) : this.askStepUp(request, context),
+        this.replacedClients.has(client)
+          ? Promise.reject(new Error('[VTA] this client was replaced: the person is not asked'))
+          : this.askStepUp(request, context),
       onRepliesStalled: (stalled) => {
         if (this.current?.client === client) this.set({ repliesStalled: stalled })
       },

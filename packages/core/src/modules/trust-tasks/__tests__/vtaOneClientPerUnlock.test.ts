@@ -395,12 +395,12 @@ describe('the client of the agent before an unlock', () => {
       expect(() => old.onInbound(message)).toThrow(/replaced/)
     })
 
-    it('an error, a consent wait, its end and a step-up change nothing, and the step-up is denied', async () => {
+    it('an error, a consent wait, its end and a step-up change nothing, and the step-up is not asked', async () => {
       const { vta, old, before } = await replaced()
       old.onError(new Error('late'))
       old.onConsentPending({ taskType: 't', payloadDigest: 'z' })
       old.onConsentNotGiven({ taskType: 't' })
-      await expect(old.onStepUp({}, {})).resolves.toBe('deny')
+      await expect(old.onStepUp({}, {})).rejects.toThrow(/replaced/)
       expect(vta.getState()).toBe(before)
     })
 
