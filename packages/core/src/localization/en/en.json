@@ -4165,6 +4165,7 @@
     "RevokeOtherVta": "\"{{name}}\" belongs to a different VTA than the one linked now. Link that VTA to revoke it.",
     "OtherVtaLine": "Connected through a different VTA than the one linked now.",
     "Remove": "Remove",
+    "Removing": "Removing…",
     "NotFinishedLine": "It didn't finish connecting.",
     "ConnectAgain": "Connect again",
     "NameThisAgent": "Name this agent",

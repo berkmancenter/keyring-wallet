@@ -9,8 +9,6 @@
  *
  * Nothing is listed, so My devices hides nothing:
  * - when agent connect is switched off: there is then no AI agents screen to find them on;
- * - when the HCP switch is on: the AI agents screen then draws that list in place of these records
- *   (`AiAgentsScreen`), so no record here has a row on it, and every agent's device shows under My devices;
  * - when the records cannot be read: a row is hidden only on a successful read that names it.
  *
  * @module connected-agents/listedAgents

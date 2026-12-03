@@ -573,6 +573,130 @@ describe('AiAgentsScreen', () => {
   })
 })
 
+// IN-1281: Remove took a while and showed nothing, and a second press sent it again.
+describe('Remove, while it runs', () => {
+  const ended = (over: object = {}) => {
+    mockHooks.useAgentConnections = jest.fn(() => ({
+      agents: [agentView({ status: 'expired', expiresAt: NOW - 1 })],
+      loading: false,
+      refresh: jest.fn(async () => undefined),
+      ...over,
+    }))
+  }
+  const held = () => {
+    let answer: (value: unknown) => void = () => undefined
+    ;(agentActions.remove as jest.Mock).mockClear()
+    ;(agentActions.remove as jest.Mock).mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    return (value: unknown) => act(async () => answer(value))
+  }
+
+  // The button's own press, called twice before anything is redrawn: fireEvent would not press one that is disabled by then.
+  const pressTwice = async (view: ReturnType<typeof render>, key: string) => {
+    const [button] = view.UNSAFE_root.findAll(
+      (node) => node.props.testID === id(key) && typeof node.props.onPress === 'function'
+    )
+    const { onPress } = button.props as { onPress: () => void }
+    await act(async () => {
+      onPress()
+      onPress()
+    })
+  }
+
+  it('on the list: says "Removing…", no button of the row can be pressed, and a second press sends nothing', async () => {
+    ended()
+    const answer = held()
+    const nav = navigation()
+    const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+    await pressTwice(view, 'AgentRowRemove')
+    expect(agentActions.remove).toHaveBeenCalledTimes(1)
+    expect(view.getByTestId(id('AgentRowRemoving'))).toBeTruthy()
+    expect(view.getByTestId(id('AgentRowRemove'))).toHaveTextContent('ConnectedAgents.Removing')
+    expect(view.getByTestId(id('AgentRowRemove')).props.accessibilityState).toMatchObject({
+      disabled: true,
+      busy: true,
+    })
+    expect(view.getByTestId(id('AgentRowConnectAgain')).props.accessibilityState).toMatchObject({ disabled: true })
+    fireEvent.press(view.getByTestId(id('AgentRowConnectAgain')))
+    expect(nav.navigate).not.toHaveBeenCalled()
+    // The row is still there: nothing says it is removed before it is.
+    expect(view.getByText('Notes helper')).toBeTruthy()
+    await answer({ ok: true })
+  })
+
+  it('on the list: busy until the list is read again after it, so a removed row never offers Remove once more', async () => {
+    let read: () => void = () => undefined
+    ended({ refresh: jest.fn(() => new Promise<void>((resolve) => (read = resolve))) })
+    const answer = held()
+    const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+    fireEvent.press(view.getByTestId(id('AgentRowRemove')))
+    await answer({ ok: true })
+    expect(view.getByTestId(id('AgentRowRemoving'))).toBeTruthy()
+    await act(async () => read())
+    expect(view.queryByTestId(id('AgentRowRemoving'))).toBeNull()
+  })
+
+  it('on the list: one that could not be removed stays, with its reason and no "Removing…"', async () => {
+    ended()
+    const answer = held()
+    const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+    fireEvent.press(view.getByTestId(id('AgentRowRemove')))
+    await answer({ ok: false, code: 'revokeNotConfirmed' })
+    await waitFor(() => expect(view.queryByTestId(id('AgentRowRemoving'))).toBeNull())
+    expect(view.getByText('Notes helper')).toBeTruthy()
+    expect(view.getByTestId(id('AgentRowRemoveLine'))).toBeTruthy()
+  })
+
+  it('on the list: a read that fails after it does not leave the row busy for good', async () => {
+    ended({ refresh: jest.fn(async () => Promise.reject(new Error('down'))) })
+    const answer = held()
+    const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+    fireEvent.press(view.getByTestId(id('AgentRowRemove')))
+    await answer({ ok: false, code: 'unreachable' })
+    await waitFor(() => expect(view.queryByTestId(id('AgentRowRemoving'))).toBeNull())
+  })
+
+  describe('on the details', () => {
+    const open = (nav: ReturnType<typeof navigation>) => {
+      mockHooks.useAgentConnection = jest.fn(() => ({
+        agent: agentView({ status: 'expired', expiresAt: NOW - 1 }),
+        loading: false,
+        refresh: jest.fn(async () => undefined),
+        actNames: [],
+        rooms: [],
+      }))
+      return show(<AgentDetailsScreen {...screenProps(nav, { agentId: 'did:key:agent-1', name: 'Notes helper' })} />)
+    }
+
+    it('says "Removing…", cannot be pressed again, and leaves only once removed', async () => {
+      const answer = held()
+      const nav = navigation()
+      const view = open(nav)
+      await pressTwice(view, 'AgentDetailsRemove')
+      expect(agentActions.remove).toHaveBeenCalledTimes(1)
+      expect(view.getByTestId(id('AgentDetailsRemoving'))).toBeTruthy()
+      expect(view.getByText('ConnectedAgents.Removing')).toBeTruthy()
+      fireEvent.press(view.getByTestId(id('AgentDetailsConnectAgain')))
+      expect(nav.navigate).not.toHaveBeenCalled()
+      expect(nav.goBack).not.toHaveBeenCalled()
+      await answer({ ok: true })
+      await waitFor(() => expect(nav.goBack).toHaveBeenCalledTimes(1))
+    })
+
+    it('not removed: stays, and is no longer busy', async () => {
+      const answer = held()
+      const nav = navigation()
+      const view = open(nav)
+      fireEvent.press(view.getByTestId(id('AgentDetailsRemove')))
+      await answer({ ok: false, code: 'unreachable' })
+      await waitFor(() => expect(view.queryByTestId(id('AgentDetailsRemoving'))).toBeNull())
+      expect(nav.goBack).not.toHaveBeenCalled()
+      // The other way on works again.
+      fireEvent.press(view.getByTestId(id('AgentDetailsConnectAgain')))
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.ConnectAgent, { againFrom: 'did:key:agent-1' })
+    })
+  })
+})
+
 // Extend from the LIST: the same sheet and the same phone check as from the details, and nothing is sent before both.
 // The list's other acts give an agent nothing more: Revoke and Remove take access away, and "Connect again" starts a
 // new connect with its own approval. Extend is the list's one act that gives.

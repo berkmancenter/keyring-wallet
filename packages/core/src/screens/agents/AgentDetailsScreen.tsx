@@ -485,6 +485,34 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
     [refresh, note, agent?.name]
   )
 
+  // Remove, while it runs (IN-1281): the ref stops a second press that lands before the button is redrawn.
+  const removingNow = useRef(false)
+  const [removing, setRemoving] = useState(false)
+  const remove = useCallback(() => {
+    if (removingNow.current) return
+    removingNow.current = true
+    setRemoving(true)
+    act(
+      'remove',
+      actions
+        .remove(agentId)
+        .then((result) => {
+          // Removed: the record is gone, and with it what this screen drew. Still busy as it leaves.
+          if (result.ok) leave()
+          else {
+            removingNow.current = false
+            setRemoving(false)
+          }
+          return result
+        })
+        .catch((error: unknown) => {
+          removingNow.current = false
+          setRemoving(false)
+          throw error
+        })
+    )
+  }, [act, actions, agentId, leave])
+
   // "Try again" sends the memories still pending to the VTA's entry for this agent, so the owner confirms on the phone
   // first ({@link askOwnerQuietly}; the prompt's title is {@link retryPendingTitle}). Not confirmed, nothing is sent and the
   // button stays. With nothing pending nothing is asked and nothing is sent. One prompt at a time: a second press
@@ -526,16 +554,8 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
       namesFailed={memoryNames.failed}
       onRetryNames={retryNames}
       onExtend={() => openSheet('extend')}
-      onRemove={() =>
-        act(
-          'remove',
-          actions.remove(agentId).then((result) => {
-            // Removed: the record is gone, and with it what this screen drew.
-            if (result.ok) leave()
-            return result
-          })
-        )
-      }
+      onRemove={remove}
+      removing={removing}
       onConnectAgain={() => navigation.navigate(Screens.ConnectAgent, { againFrom: agentId })}
       // Not to a revoked agent: it can no longer read or answer (decided here, with F11).
       onMessage={

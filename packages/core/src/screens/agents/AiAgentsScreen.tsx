@@ -231,6 +231,31 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigati
       setLines((held) => ({ ...held, [id]: { ...held[id], [action]: line } })),
     []
   )
+  // The removes running (IN-1281): the ref stops a second press that lands before the row is redrawn.
+  const removingNow = useRef(new Set<string>())
+  const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set())
+  const remove = useCallback(
+    (id: string, name?: string) => {
+      if (removingNow.current.has(id)) return
+      const show = () => setRemoving(new Set(removingNow.current))
+      removingNow.current.add(id)
+      show()
+      void lineOfAction('remove', actions.remove(id), name)
+        .then((line) => {
+          if (line) note(id, 'remove')(line)
+        })
+        // Busy until the list is read again: a removed row is then gone, and one that was not has its reason.
+        .finally(() =>
+          Promise.resolve(refresh())
+            .catch(() => undefined)
+            .finally(() => {
+              removingNow.current.delete(id)
+              show()
+            })
+        )
+    },
+    [actions, note, refresh]
+  )
   // An Extend that outlasted its sheet's wait has ended (actWait.ts): its line replaces the still-working one, or goes
   // when it went through; the list is read again.
   const settled = useCallback(
@@ -295,14 +320,8 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigati
       }}
       onConnect={onConnect ?? (() => navigation.navigate(Screens.ConnectAgent))}
       onExtend={(id) => setSheet({ kind: 'extend', id })}
-      onRemove={(id) => {
-        const name = agents.find((a) => a.id === id)?.name
-        void lineOfAction('remove', actions.remove(id), name)
-          .then((line) => {
-            if (line) note(id, 'remove')(line)
-          })
-          .finally(() => void refresh())
-      }}
+      onRemove={(id) => remove(id, agents.find((a) => a.id === id)?.name)}
+      removing={removing}
       onConnectAgain={(id) => navigation.navigate(Screens.ConnectAgent, { againFrom: id })}
       onRevoke={(id) => setSheet({ kind: 'revoke', id })}
       firstTime={firstTime}
