@@ -318,6 +318,22 @@ describe('a grant that cannot be issued (#1060 finding 19)', () => {
     expect(t.connections.records.get(K_A)?.state).toBe('active')
   })
 
+  // Brendan's side (Notes 01:54Z): the catch said nothing, so an agent left `pairing` was never introduced, silently.
+  it("a grant that cannot be issued is said, by the error's name only", async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const t = await setup()
+      t.vta.failSigning()
+      await pairToConfirmed(t)
+      const lines = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('the grant was not issued'))
+      expect(lines).toEqual(['[ConnectedAgents:Pairing] the grant was not issued: Error'])
+      // Never the error's words.
+      expect(lines.join('\n')).not.toContain('unreachable')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('ten minutes after the pairing, a grant still not issued is Not finished', async () => {
     const t = await setup()
     t.vta.failSigning()

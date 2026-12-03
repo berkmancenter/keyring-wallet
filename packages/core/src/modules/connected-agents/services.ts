@@ -357,6 +357,8 @@ export function connectedAgentsServices(
   // "Answers other people" (fb-P1e): agents whose change was stored while no control was bound, sent once one is;
   // and the app's language as the settings document names it, which `setSettingsLocale` keeps current.
   const untold = new Set<string>()
+  // The agents whose first grant and settings are being sent now (`firstSends`): one run per agent at a time.
+  const firstSending = new Set<string>()
   let locale: SettingsLocale = 'en'
   const answersPorts = (): AnswersOthersPorts => ({
     clock,
@@ -733,10 +735,14 @@ export function connectedAgentsServices(
     rooms,
     bindControl: (next) => {
       control = next
-      // An agent connected before any control was bound has not been introduced yet: it is now.
-      void introduceAgents(next).catch(() => undefined)
-      // What was stored or changed before any control was bound goes now (fb-P1e).
-      void syncSettings(next).catch(() => undefined)
+      // In sequence (review of #1469, IN-1228): an agent connected before any control was bound is introduced, and
+      // sent its first grant and settings, before the settings sync, so the two never both send one agent's settings.
+      void (async () => {
+        // An agent connected before any control was bound has not been introduced yet: it is now.
+        await introduceAgents(next).catch(() => undefined)
+        // What was stored or changed before any control was bound goes now (fb-P1e).
+        await syncSettings(next).catch(() => undefined)
+      })()
       return () => {
         if (control === next) control = undefined
       }
@@ -770,8 +776,11 @@ export function connectedAgentsServices(
       untold.delete(record.id)
       if (record.state !== 'active') continue
       const intent = await bound.intentFor(record.id, ENVELOPE_TYPE.settings)
+      // The handle too (Brendan's side, 01:54Z): a changed handle goes out, as a changed setting or locale does.
       const needed = intent
-        ? intent.payload.answersOthers !== record.answersOthers || intent.payload.locale !== locale
+        ? intent.payload.answersOthers !== record.answersOthers ||
+          intent.payload.locale !== locale ||
+          intent.payload.handle !== record.handle
         : record.answersOthers
       if (needed) await bound.sendSettings(record.id, { locale }).catch(() => undefined)
     }
@@ -789,7 +798,7 @@ export function connectedAgentsServices(
       if (only !== undefined && record.id !== only) continue
       // Every record, not only the connected ones: for one no longer connected the sender signs and sends nothing,
       // asks nothing below, and drops the document it kept.
-      await bound
+      const result = await bound
         .sendIntroduction(record.id, {
           // The DID this phone administers the VTA with, and signs its grants as: the only signer of an introduction.
           administratorDid: session.getState().managerDid,
@@ -805,6 +814,71 @@ export function connectedAgentsServices(
           mediatorDid: () => ownerMediatorOf(g(agent))(record),
         })
         .catch(() => undefined)
+      // The agent took its introduction: now it takes the rest, its first grant and its first settings, once each.
+      if (result?.result === 'answered') await firstSends(bound, record.id, g).catch(() => undefined)
+    }
+  }
+
+  /**
+   * An agent that has taken its introduction is sent its stored grant and its settings, once each (Brendan's side's
+   * OK, Notes 01:54Z). Before the introduction the agent drops anything else (`NotIntroduced`), and a new agent was
+   * sent neither: nothing sent the grant after a pairing, and settings went only on a change from On, so it kept
+   * whatever its last pairing left. Each is marked on the record only once the carrier took it (`firstSent`), so a
+   * repeat answer sends nothing more and a restart sends only what did not go. The reconcile's order, and its
+   * re-issue of a grant that is due, are as they were.
+   *
+   * Review of #1469 (IN-1228):
+   * - One run per agent at a time. `introduceAgents` is called by the reconcile, by `bindControl` and by the driver's
+   *   confirmed callback, which are not joined, so two answers close together would each read no mark and both send.
+   *   A run for an agent already running returns at once.
+   * - Each send has its own catch: a grant that throws does not keep the settings from going, and is tried again at
+   *   the next answer, unmarked.
+   * - The mark is written after the carrier took the send, never before: a stop between the two sends it again at the
+   *   next start (a duplicate the agent can take), and never loses it.
+   * - No other writer erases the mark: every other write of a connection record reads, changes and writes it under
+   *   the record's lock, keeping the fields it does not change, and the driver's whole-record writes replace only a
+   *   `pairing` or `notFinished` row, which is a new pairing that is sent its first grant and settings again.
+   */
+  async function firstSends(bound: BoundControl, id: string, g: Guard = unguarded): Promise<void> {
+    if (firstSending.has(id)) return
+    firstSending.add(id)
+    try {
+      await firstSendsOnce(bound, id, g)
+    } finally {
+      firstSending.delete(id)
+    }
+  }
+
+  async function firstSendsOnce(bound: BoundControl, id: string, g: Guard): Promise<void> {
+    const record = await g(connections).get(id)
+    if (!record || record.state !== 'active') return
+    const done = record.firstSent ?? {}
+    const mark = (key: 'grantAt' | 'settingsAt') =>
+      g(connections).update(id, (r) => ({
+        ...r,
+        firstSent: { ...(r.firstSent ?? {}), [key]: new Date(clock()).toISOString() },
+      }))
+    if (!done.grantAt && record.vdcGrant && typeof bound.sendVdcGrant === 'function') {
+      try {
+        const sent = await bound.sendVdcGrant(id)
+        if (sent.result === 'sent') await mark('grantAt')
+      } catch {
+        // Not marked: tried again at the next answer.
+      }
+    }
+    // Settings are P1's, as in the sync: nothing is sent with the rooms switch off, and nothing marked, so they go at
+    // the first answer once it is on.
+    if (!done.settingsAt && isAgentRoomsEnabled() && typeof bound.sendSettings === 'function') {
+      // The answersOthers, the locale and the handle the record and the app hold now, whatever they are.
+      try {
+        const sent = await bound.sendSettings(id, { locale })
+        if (sent.result === 'sent') {
+          untold.delete(id)
+          await mark('settingsAt')
+        }
+      } catch {
+        // Not marked: tried again at the next answer.
+      }
     }
   }
 
