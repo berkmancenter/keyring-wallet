@@ -246,6 +246,8 @@ export class AgentActions {
     const now = clock()
     if (record.grantType !== 'temporary' || statusOf(record, now) === 'expired' || record.state !== 'active')
       return fail('notOffered')
+    // Only an agent under the key its pairing confirmed: nothing is written, to the VTA or the record, for any other.
+    if (!keyConfirmed(record)) return fail('notOffered')
     // On a whole second, as a VTA holds it: the read back below is exact, and would never match a time with
     // milliseconds (`expiryIso`).
     const expiresAt = expiryIso(now + TEMPORARY_GRANT_MS)

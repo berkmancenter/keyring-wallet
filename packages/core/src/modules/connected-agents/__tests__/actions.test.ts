@@ -763,12 +763,26 @@ describe('Extend sends the new grant', () => {
 })
 
 describe('Extend under a key its pairing did not confirm', () => {
-  it('the entry is extended, and no grant is issued: vdc', async () => {
-    const t = setup(agentRecord({ keyChanged: true, vdcGrant: { old: true } }))
+  it.each([
+    ['marked changed', { keyChanged: true }],
+    ['under another key than its first', { agentDid: 'did:key:z6MkRotatedKey' }],
+  ])('%s: not offered, and nothing changes on the VTA or in the record', async (_what, over) => {
+    const record = agentRecord({ ...over, vdcGrant: { old: true } })
+    const t = setup(record)
     await t.ready()
-    expect(await t.actions.extend(agentRecord().id)).toEqual({ ok: false, code: 'vdc' })
+    expect(await t.actions.extend(record.id)).toEqual({ ok: false, code: 'notOffered' })
+    expect(t.vta.writes).toEqual([])
     expect(t.signed).toEqual([])
-    expect((await t.connections.get(agentRecord().id))?.vdcGrant).toEqual({ old: true })
+    expect(await t.connections.get(record.id)).toEqual(record)
+  })
+
+  it('CONTROL: under its confirmed key, the entry is extended and the record says so', async () => {
+    const record = agentRecord({ vdcGrant: { old: true } })
+    const t = setup(record)
+    await t.ready()
+    expect(await t.actions.extend(record.id)).toEqual({ ok: true })
+    expect(t.vta.writes).toHaveLength(1)
+    expect((await t.connections.get(record.id))?.expiresAt).not.toEqual(record.expiresAt)
   })
 })
 

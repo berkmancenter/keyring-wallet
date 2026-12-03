@@ -101,7 +101,7 @@ import {
   signEnvelope,
   type UnsignedEnvelope,
 } from './envelope'
-import { confirmedKey, introduce, type IntroduceInput, type IntroduceResult } from './introduce'
+import { confirmedKey, introduce, type IntroduceInput, type IntroduceResult, keyConfirmed } from './introduce'
 import type { SeenIdStore } from './seenIds'
 import { isSettingsLocale, type SettingsLocale } from './settingsLocale'
 
@@ -217,12 +217,15 @@ export type ControlSendResult = CarrierResult & { envelopeId: string }
 /**
  * Why a send was not attempted: no record, (for the grant) no grant stored or the agent not `active`, or the agent's
  * key not confirmed (`notConfirmed`: {@link confirmedKey}; an intent stays, and goes once the key is confirmed again).
+ * `notPairingKey`: the revoke notice of an agent no longer under the key its pairing confirmed; never sent, and its
+ * intent is dropped.
  */
 export type ControlSendSkipped =
   | { result: 'noRecord' }
   | { result: 'noGrant' }
   | { result: 'notActive' }
   | { result: 'notConfirmed' }
+  | { result: 'notPairingKey' }
 
 /** A room offer's members (the vectors' `room-offer`, at 1.1): P1 rooms. */
 export type RoomOffer = {
@@ -661,10 +664,13 @@ export class AgentControl {
   }
 
   public async sendRevoked(id: string): Promise<ControlSendResult | ControlSendSkipped> {
-    return this.sendWithIntent(id, ENVELOPE_TYPE.revoked, (_record, existing) => ({
-      id: existing?.id ?? newEnvelopeId(),
-      payload: existing?.payload ?? { revokedAt: iso(this.now) },
-    }))
+    return this.sendWithIntent(id, ENVELOPE_TYPE.revoked, (record, existing) =>
+      // Only to the key the pairing confirmed (the record's id, its first key): an agent under any other key is not
+      // told, and an intent written before its key changed is dropped.
+      !keyConfirmed(record)
+        ? { result: 'notPairingKey' }
+        : { id: existing?.id ?? newEnvelopeId(), payload: existing?.payload ?? { revokedAt: iso(this.now) } }
+    )
   }
 
   /**
@@ -874,7 +880,12 @@ export class AgentControl {
         outcome.pending.push(label)
         continue
       }
-      if (result.result === 'noRecord' || result.result === 'noGrant' || result.result === 'notActive') {
+      if (
+        result.result === 'noRecord' ||
+        result.result === 'noGrant' ||
+        result.result === 'notActive' ||
+        result.result === 'notPairingKey'
+      ) {
         const sub = intent.roomId ?? intent.lineKey
         await deleteKeyed(this.deps.agent, RECORD_TYPE, INTENT, intentKey(intent.agentId, base, sub))
         outcome.dropped.push(label)
