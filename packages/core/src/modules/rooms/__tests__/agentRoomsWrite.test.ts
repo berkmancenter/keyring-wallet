@@ -368,7 +368,12 @@ describe('rooms/keys/act, at the version the agent serves', () => {
   }
 
   it.each([
-    ['VTA 0.90 and later: 0.8 to 0.11', [V('0.8'), V('0.9'), V('0.10'), V('0.11')], V('0.11'), ROOMS_TASK.recordsPut05],
+    [
+      'VTA 0.75 and later (the Farm too): 0.8 to 0.11',
+      [V('0.8'), V('0.9'), V('0.10'), V('0.11')],
+      V('0.11'),
+      ROOMS_TASK.recordsPut05,
+    ],
     ['an agent at 0.10, not 0.11', [V('0.8'), V('0.9'), V('0.10')], V('0.10'), ROOMS_TASK.recordsPut03],
     ['VTA 0.68 and the 10-30 nightly: 0.8 only', [V('0.8')], V('0.8'), ROOMS_TASK.recordsPut03],
     ['upstream main: 0.8 and 0.9', [V('0.8'), V('0.9')], V('0.9'), ROOMS_TASK.recordsPut03],
