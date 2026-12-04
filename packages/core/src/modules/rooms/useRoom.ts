@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { useAgentSession } from './agentSession'
+import { nobodyAnswered, silentCommunities } from './readNoAnswer'
 import type { NoteList, Room, RoomCapabilities, RoomFile, RoomsCapabilities, RoomsService } from './types'
 
 export interface RoomState {
@@ -23,6 +24,10 @@ export interface RoomState {
   files?: RoomFile[]
   /** The room itself could not be read. */
   failed: boolean
+  /** The last read failed because nobody answered it ({@link nobodyAnswered}), as far as this phone can tell by name. */
+  noAnswer: boolean
+  /** With `noAnswer`, the communities it is of; undefined when it is of everyone. */
+  noAnswerOf?: readonly string[]
   /** It could not be read, and nothing is reaching the agent or reading it again now: what a screen says, with Try again. */
   unreachable: boolean
   /** The room's own read is out (not its notes or files). */
@@ -47,6 +52,7 @@ export function useRoom(
 ): RoomState {
   const [state, setState] = useState<ReadState>({
     failed: false,
+    noAnswer: false,
     reading: false,
     notesFailed: false,
     filesFailed: false,
@@ -81,10 +87,24 @@ export function useRoom(
           service.capabilities({ refresh: generation > 0 }),
         ])
         roomCapabilities = perRoom
-        set({ room, roomCapabilities, capabilities, failed: false, reading: false })
-      } catch {
+        set({
+          room,
+          roomCapabilities,
+          capabilities,
+          failed: false,
+          noAnswer: false,
+          noAnswerOf: undefined,
+          reading: false,
+        })
+      } catch (e) {
         if (live) failedOn.current = sentOn
-        set({ failed: true, reading: false, refreshing: false })
+        set({
+          failed: true,
+          noAnswer: nobodyAnswered(e),
+          noAnswerOf: silentCommunities(e),
+          reading: false,
+          refreshing: false,
+        })
         return
       }
       const listing: Promise<void>[] = []

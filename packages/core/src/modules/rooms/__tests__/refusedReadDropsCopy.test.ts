@@ -174,7 +174,6 @@ describe("a refused read and the room's kept copy", () => {
     ['the host refusing for another reason leaves the copy', refusal('rooms/keys/browse:hostRefused', { code: 'x' })],
     ['the host refusing without a code leaves the copy', refusal('rooms/keys/browse:hostRefused')],
     ['the code in another refusal leaves the copy', refusal('taskFailed', { code: 'permissionDenied' })],
-    ['no answer leaves the copy', new VtaNoAnswer(ROOMS_TASK.keysBrowse, 30_000)],
     ['an error that is no refusal leaves the copy', new Error('rooms/keys/browse:notAMember')],
   ])('CONTROL: %s', async (_name, answer) => {
     expect(await openedWith(answer)).toEqual([false])

@@ -1,8 +1,8 @@
 /**
  * "From last time · Updating…": what a room says while the posts or notes it draws are the phone's own copy from
  * before (the kept copy, or this run's last listing) and the room's first listing has not answered (`useRoomPosts`
- * `unconfirmed`). Gone once it has. A listing that fails takes the copy off the screen, so this is never said beside
- * a failure.
+ * `unconfirmed`). Gone once it has. When nobody answers, `RoomSaved` is said in its place; any other failure takes the
+ * copy off the screen.
  *
  * @module rooms/components/RoomFromLastTime
  */
