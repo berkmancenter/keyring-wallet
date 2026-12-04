@@ -431,7 +431,7 @@ export class AgentChatService {
       if (!record) return { result: 'noRecord' }
       const events = await this.deps.events.list(chatConnectionOf(record))
       const event = events.find((e) => e.role === 'sent' && e.eventId === eventId)
-      if (!event || deliveryOf(event) !== 'notSent') throw new Error(`chat: ${eventId} is not a message to send again`)
+      if (!event || deliveryOf(event) !== 'notSent') throw new Error('chat: not a message to send again')
       if (this.mismatched.has(agentId)) return { result: 'versionMismatch' }
       if (unansweredOf(events) >= AGENT_CHAT_STOP_AFTER) return { result: 'stopped' }
       return this.deliver(record, event)

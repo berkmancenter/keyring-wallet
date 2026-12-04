@@ -463,7 +463,7 @@ export class AgentControl {
       return receipt
     }
     if (base === BASE.chat) {
-      if (this.chatListeners.size === 0) throw new Error(`${LOG_PREFIX} no chat listener for ${record.id}`)
+      if (this.chatListeners.size === 0) throw new Error(`${LOG_PREFIX} no chat listener`)
       const current = ((await this.deps.store.get(record.id)) ?? record) as LiveAgentConnection
       for (const listener of [...this.chatListeners]) {
         await listener({ agentId: record.id, record: current, envelope })

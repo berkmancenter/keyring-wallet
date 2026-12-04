@@ -509,7 +509,9 @@ export function connectedAgentsServices(
     intents: giveIntents,
     given: givenStore,
     onActDrift: (agentId) =>
-      agent.config?.logger?.warn(`[connected-agents] the entry's act read after a give differs for ${agentId}`),
+      agent.config?.logger?.warn(
+        `[connected-agents] the entry's act read after a give differs for ${agentLabel(agentId)}`
+      ),
   }
   // K23-e's reads, for the hooks: the cards the phone filed in this VTA's vault (its own records, for this VTA's
   // personas), one vault credential, the local records and one memory item. The VTA calls send nothing with the switch
