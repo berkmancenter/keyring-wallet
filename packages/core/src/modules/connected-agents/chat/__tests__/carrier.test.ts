@@ -299,6 +299,25 @@ describe('the closed mediator (§2.4, §2.5)', () => {
     expect(fake.sent).toHaveLength(0)
   })
 
+  it.each([
+    ['a code this file knows', 'authorization.permission', 'authorization.permission'],
+    ['any other text', 'no route to did:key:z6MkSecret at 10.0.0.5', 'other'],
+  ])("a self-grant's answer is logged by a known code only: %s", async (_name, code, printed) => {
+    const info = jest.spyOn(logger, 'info')
+    const { carrier, store, fake } = setup()
+    const record = await connected(store)
+    fake.session.ask.mockResolvedValueOnce({
+      id: 'e-1',
+      type: 'https://trusttasks.org/binding/didcomm/0.1/envelope',
+      body: { type: 'https://trusttasks.org/spec/trust-task-error/0.1', payload: { code } },
+    })
+    await carrier.send(record, text('x'))
+    const lines = (info.mock.calls as unknown[][]).map((c) => String(c[0])).filter((l) => l.includes('self-grant'))
+    info.mockRestore()
+    expect(lines).toEqual([expect.stringMatching(new RegExp(`: ${printed}$`))])
+    expect(lines[0]).not.toMatch(/did:|10\.0\.0\.5/)
+  })
+
   it('a self-grant answered without the right on (a trust-task-error document) is closedMediator', async () => {
     const { carrier, store, fake } = setup()
     const record = await connected(store)
