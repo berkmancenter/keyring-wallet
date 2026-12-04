@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 
-import { forgetExpiredAgentCode } from '../modules/connected-agents/agentCode'
+import { dropExpiredAgentCode } from '../modules/connected-agents/agentCode'
 
 /**
  * Forgets an agent code that waited too long (`agentCode.ts`) when the wallet locks and when it is unlocked again: the
@@ -8,7 +8,7 @@ import { forgetExpiredAgentCode } from '../modules/connected-agents/agentCode'
  */
 export function useForgetExpiredAgentCode(unlocked: boolean): void {
   useEffect(() => {
-    forgetExpiredAgentCode()
-    return () => forgetExpiredAgentCode()
+    dropExpiredAgentCode()
+    return () => dropExpiredAgentCode()
   }, [unlocked])
 }

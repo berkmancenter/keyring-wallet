@@ -12,7 +12,7 @@
  * The code is kept for the AI agents tab, which makes its own checks (a VTA linked, the lane it serves) before it opens
  * Connect: they may still be loading, and the person may look at another tab meanwhile. It is kept in memory only, for
  * {@link AGENT_CODE_HELD_MS}, and taken once. Past that it is forgotten, with nothing said: by its own timer, and, since a
- * timer does not run while the phone sleeps, also when the wallet locks (`forgetExpiredAgentCode`) and whenever it is asked
+ * timer does not run while the phone sleeps, also when the wallet locks (`dropExpiredAgentCode`) and whenever it is asked
  * for. Nothing is sent for it here.
  *
  * A link opened from outside never interrupts what the person is doing:
@@ -75,7 +75,7 @@ const expired = (code: NonNullable<typeof held>, now: number) => {
 }
 
 /** Forgets a code that waited too long; one that did not still waits. */
-export function forgetExpiredAgentCode(now: number = Date.now()): void {
+export function dropExpiredAgentCode(now: number = Date.now()): void {
   if (held && expired(held, now)) set(undefined)
 }
 

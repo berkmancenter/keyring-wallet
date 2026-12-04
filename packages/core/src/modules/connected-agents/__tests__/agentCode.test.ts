@@ -12,7 +12,7 @@ import {
   agentCodeKind,
   connectInProgress,
   connectOpened,
-  forgetExpiredAgentCode,
+  dropExpiredAgentCode,
   heldAgentCode,
   openAgentCode,
   subscribeAgentCode,
@@ -173,7 +173,7 @@ describe('opening one', () => {
     ['a clock set back: forgotten', -1, undefined],
   ])('asked to forget an expired one, %s', (_, after, left) => {
     openAgentCode(HCP, { navigate: jest.fn() }, 'person', 10_000)
-    forgetExpiredAgentCode(10_000 + after)
+    dropExpiredAgentCode(10_000 + after)
     expect(heldAgentCode()?.code).toBe(left)
   })
 
