@@ -13,7 +13,7 @@
  * ports this screen's hook needs.
  */
 import type { StackScreenProps } from '@react-navigation/stack'
-import React, { useCallback } from 'react'
+import React, { useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import Toast from 'react-native-toast-message'
 
@@ -41,20 +41,38 @@ const HcpNewMemoryScreen: React.FC<HcpNewMemoryScreenProps> = ({ navigation, rou
   const toastBottomOffset = useToastAboveTabBar()
   const language = hcpMemoryLanguageOf(i18n?.language ?? 'en')
 
+  const showSaved = useCallback(
+    () =>
+      Toast.show({
+        type: ToastType.Success,
+        text1: hcp('MemorySaved'),
+        position: 'bottom',
+        bottomOffset: toastBottomOffset,
+        visibilityTime: 3000,
+      }),
+    [hcp, toastBottomOffset]
+  )
+  // Whether this screen is still shown. A save can finish after the person has left (Back while it was sending): the
+  // view then says nothing, so "Memory saved." is shown from here, wherever the person is now.
+  const shown = useRef(true)
+  useEffect(() => {
+    shown.current = true
+    return () => {
+      shown.current = false
+    }
+  }, [])
   const onSave = useCallback(
-    (text: string) => actions.newMemory({ text, language, now: new Date() }),
-    [actions, language]
+    async (text: string) => {
+      const result = await actions.newMemory({ text, language, now: new Date() })
+      if (result.ok && !shown.current) showSaved()
+      return result
+    },
+    [actions, language, showSaved]
   )
   const onDone = useCallback(() => {
-    Toast.show({
-      type: ToastType.Success,
-      text1: hcp('MemorySaved'),
-      position: 'bottom',
-      bottomOffset: toastBottomOffset,
-      visibilityTime: 3000,
-    })
+    showSaved()
     navigation.goBack()
-  }, [navigation, hcp, toastBottomOffset])
+  }, [navigation, showSaved])
 
   return <HcpNewMemoryView name={route.params.name} onSave={onSave} onDone={onDone} />
 }
