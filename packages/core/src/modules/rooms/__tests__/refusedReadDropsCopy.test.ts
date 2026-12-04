@@ -281,6 +281,179 @@ describe("a refused read and the room's kept copy", () => {
     })
   })
 
+  describe('an answer that comes late', () => {
+    const NOT_A_MEMBER = () => refusal('rooms/keys/browse:notAMember')
+    const flush = async () => {
+      for (let i = 0; i < 20; i++) await act(async () => undefined)
+    }
+    /** A service whose listings are answered by hand, in any order, over a kept copy as the room keeps it. */
+    const byHand = () => {
+      const wallet = cacheWallet()
+      const check = { verdict: 'consistent', detail: '' }
+      const note = { key: 'a', version: 5, status: 'active', pinned: false, author: { did: 'did:peer:them' } }
+      const asked: { answer: () => void; refuse: (e: Error) => void }[] = []
+      const service = {
+        runsOn: wallet,
+        listNotes: jest.fn(
+          () =>
+            new Promise((resolve, reject) =>
+              asked.push({ answer: () => resolve({ notes: [note], complete: true, check }), refuse: reject })
+            )
+        ),
+        readNote: jest.fn(async () => ({ ...note, body: 'the words of a', flags: {}, check })),
+      } as unknown as RoomsService
+      const kept = () =>
+        keepRoomPosts(
+          wallet,
+          { personaDid: ME.did, roomId: ROOM, communityDid: LAB },
+          [{ key: 'a', version: 5, author: 'did:peer:them', writtenAt: new Date(NOW).toISOString(), body: 'kept a' }],
+          NOW
+        )
+      return { wallet, service, asked, kept, dropped: () => wallet.copies().map((c) => c.emptied === true) }
+    }
+    type Props = { service: RoomsService; me: { did: string } }
+    const screen = (service: RoomsService) =>
+      renderHook<ReturnType<typeof useRoomPosts>, Props>(
+        (p) => useRoomPosts(p.service, ROOM, p.me, true, true, undefined, { messageCache: { communityDid: LAB } }),
+        { initialProps: { service, me: ME } }
+      )
+    /** A room open and listed, with a poll out. */
+    const polling = async () => {
+      const r = byHand()
+      const view = screen(r.service)
+      await flush()
+      await act(async () => r.asked[0].answer())
+      await flush()
+      await r.kept()
+      await act(async () => jest.advanceTimersByTime(ROOM_POLL_MS))
+      expect(r.asked).toHaveLength(2)
+      return { ...r, ...view }
+    }
+
+    it('a poll refused after a refresh asked later succeeded: the posts and the copy stay', async () => {
+      const r = await polling()
+      await act(async () => r.result.current.refresh())
+      expect(r.asked).toHaveLength(3)
+      await act(async () => r.asked[2].answer())
+      await flush()
+      await act(async () => r.asked[1].refuse(NOT_A_MEMBER()))
+      await flush()
+      expect(r.result.current.posts).toHaveLength(1)
+      expect(r.result.current.failed).toBe(false)
+      expect(r.dropped()).toEqual([false])
+    })
+
+    it('the newest answered first, then an older one: a refusal of one between them still drops nothing', async () => {
+      const r = await polling()
+      await act(async () => r.result.current.refresh())
+      await act(async () => r.result.current.refresh())
+      expect(r.asked).toHaveLength(4)
+      await act(async () => r.asked[3].answer())
+      await flush()
+      await act(async () => r.asked[1].answer())
+      await flush()
+      await act(async () => r.asked[2].refuse(NOT_A_MEMBER()))
+      await flush()
+      expect(r.result.current.posts).toHaveLength(1)
+      expect(r.dropped()).toEqual([false])
+    })
+
+    it('CONTROL: the refresh not answered yet: the refused poll drops them', async () => {
+      const r = await polling()
+      await act(async () => r.result.current.refresh())
+      await act(async () => r.asked[1].refuse(NOT_A_MEMBER()))
+      await flush()
+      expect(r.result.current.posts).toBeUndefined()
+      expect(r.dropped()).toEqual([true])
+    })
+
+    it('CONTROL: the newest refused, an older one answered after it: dropped, and the older answer draws nothing', async () => {
+      const r = await polling()
+      await act(async () => r.result.current.refresh())
+      await act(async () => r.asked[2].refuse(NOT_A_MEMBER()))
+      await flush()
+      expect(r.dropped()).toEqual([true])
+      await act(async () => r.asked[1].answer())
+      await flush()
+      expect(r.result.current.posts).toBeUndefined()
+    })
+
+    it('the screen opened again and listed meanwhile: a refusal of what the closed one asked drops nothing', async () => {
+      const r = await polling()
+      r.unmount()
+      const again = screen(r.service)
+      await flush()
+      expect(r.asked).toHaveLength(3)
+      await act(async () => r.asked[2].answer())
+      await flush()
+      await act(async () => r.asked[1].refuse(NOT_A_MEMBER()))
+      await flush()
+      expect(again.result.current.posts).toHaveLength(1)
+      expect(r.dropped()).toEqual([false])
+    })
+
+    it('CONTROL: the closed screen refused, with nothing newer answered: its copy is dropped', async () => {
+      const r = await polling()
+      r.unmount()
+      await act(async () => r.asked[1].refuse(NOT_A_MEMBER()))
+      await flush()
+      expect(r.dropped()).toEqual([true])
+    })
+
+    it('another service now: a refusal of the one before changes nothing on the screen or in either copy', async () => {
+      const r = await polling()
+      const now = byHand()
+      await now.kept()
+      r.rerender({ service: now.service, me: ME })
+      await flush()
+      await act(async () => now.asked[0].answer())
+      await flush()
+      await act(async () => r.asked[1].refuse(NOT_A_MEMBER()))
+      await flush()
+      expect(r.result.current.posts).toHaveLength(1)
+      expect([r.dropped(), now.dropped()]).toEqual([[false], [false]])
+    })
+
+    it('another identity now: a refusal of what the one before asked changes nothing', async () => {
+      const r = await polling()
+      r.rerender({ service: r.service, me: { did: 'did:key:persona-b' } })
+      await flush()
+      await act(async () => r.asked[1].refuse(NOT_A_MEMBER()))
+      await flush()
+      expect(r.result.current.posts).toHaveLength(1)
+      expect(r.dropped()).toEqual([false])
+    })
+
+    it('a post read that lands with the refusal is not drawn after it', async () => {
+      const r = byHand()
+      let read: (n: unknown) => void = () => undefined
+      ;(r.service.readNote as jest.Mock).mockImplementation(() => new Promise((resolve) => (read = resolve)))
+      const view = screen(r.service)
+      await flush()
+      await act(async () => r.asked[0].answer())
+      await flush()
+      await act(async () => jest.advanceTimersByTime(ROOM_POLL_MS))
+      await act(async () => {
+        r.asked[1].refuse(NOT_A_MEMBER())
+        read({ key: 'a', version: 5, status: 'active', body: 'the words of a', flags: {} })
+      })
+      await flush()
+      expect(view.result.current.posts).toBeUndefined()
+    })
+  })
+
+  it.each([
+    ['vtc/rooms/keys/browse:notAMember', undefined],
+    ['rooms/keys/read:notAMember', undefined],
+    ['notAMember', undefined],
+    ['rooms/keys/read:hostRefused', { code: 'permissionDenied' }],
+    ['hostRefused', { code: 'permissionDenied' }],
+    ['rooms/keys/browse:hostRefused', { code: 'rooms/records/list:permissionDenied' }],
+    ['rooms/keys/browse:hostRefused', { code: 'permission_denied' }],
+  ])('CONTROL: %s is not one of the two codes', (code, details) => {
+    expect(saysMayNotRead(refusal(code, details))).toBe(false)
+  })
+
   it("reads a service's own refusal by the answer it passes on", () => {
     const passedOn = new RoomsRefused('listNotes', 'hostRefused', false, 'x', refusal('rooms/keys/browse:notAMember'))
     expect(saysMayNotRead(passedOn)).toBe(true)
