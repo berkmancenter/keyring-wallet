@@ -202,7 +202,9 @@ export const AgentRevokeSheet: React.FC<{
   onClose: () => void
   /** Called when the revoke is confirmed, before the sheet closes: the caller shows it at once, not after its re-read. */
   onRevoked?: () => void
-}> = ({ agentId, name, onClose, onRevoked }) => {
+  /** The agent was added to a room: the body then says a room permission it holds can work for a while. */
+  hasRooms?: boolean
+}> = ({ agentId, name, onClose, onRevoked, hasRooms = false }) => {
   const deps = useRevokeDeps()
   const onRevoke = useCallback(async () => {
     const outcome = await revokeAgentConnection(deps, agentId)
@@ -214,8 +216,7 @@ export const AgentRevokeSheet: React.FC<{
   }, [deps, agentId, onClose, onRevoked])
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      {/* P0 has no rooms, so the body is §6's no-room form. */}
-      <RevokeAgentSheet name={name} hasRooms={false} onRevoke={onRevoke} onKeep={onClose} />
+      <RevokeAgentSheet name={name} hasRooms={hasRooms} onRevoke={onRevoke} onKeep={onClose} />
     </Modal>
   )
 }
@@ -594,7 +595,13 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
         <AgentExtendSheet agent={agent} onClose={close} onLine={note('extend')} onSettled={settled('extend')} />
       ) : null}
       {sheet === 'revoke' ? (
-        <AgentRevokeSheet agentId={agentId} name={agent.name} onClose={close} onRevoked={markRevoked} />
+        <AgentRevokeSheet
+          agentId={agentId}
+          name={agent.name}
+          hasRooms={agent.hasRooms}
+          onClose={close}
+          onRevoked={markRevoked}
+        />
       ) : null}
       {sheet === 'keepConnected' ? (
         <AgentKeepConnectedSheet

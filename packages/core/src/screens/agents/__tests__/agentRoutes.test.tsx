@@ -561,6 +561,24 @@ describe('AiAgentsScreen', () => {
     await waitFor(() => expect(view.queryByTestId(id('RevokeAgentSheet'))).toBeNull())
   })
 
+  it("the Revoke sheet's words follow whether the agent was added to a room", () => {
+    for (const [hasRooms, words] of [
+      [true, 'ConnectedAgents.RevokeBody'],
+      [undefined, 'ConnectedAgents.RevokeBodyNoRooms'],
+    ] as const) {
+      mockHooks.useAgentConnections = jest.fn(() => ({
+        agents: [agentView(hasRooms ? { hasRooms } : {})],
+        loading: false,
+        read: true,
+        refresh: jest.fn(),
+      }))
+      const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      fireEvent.press(view.getByTestId(id('AgentRowRevoke')))
+      expect(view.getByTestId(id('RevokeAgentBody'))).toHaveTextContent(new RegExp(`^${words}$`))
+      view.unmount()
+    }
+  })
+
   it('Connect again opens Connect an agent from the expired agent', () => {
     mockHooks.useAgentConnections = jest.fn(() => ({
       agents: [agentView({ status: 'expired', expiresAt: NOW - 1 })],

@@ -304,10 +304,11 @@ export class AgentActions {
     if (!record) return fail('noRecord')
     const status = statusOf(record, clock())
     if (status !== 'expired' && status !== 'revoked' && status !== 'notFinished') return fail('notOffered')
-    // That VTA's list says nothing about this record: nothing is asked or ended. A row already recorded as revoked or
-    // expired has nothing left to conclude, so it is just dropped; an unfinished one stays.
+    // That VTA's list says nothing about this record: nothing is asked or ended. A row already recorded as revoked has
+    // nothing left to conclude, so it is just dropped; an expired or unfinished one stays (its end is only this
+    // phone's record and clock).
     if (belongsToOtherVta(record, this.ports.vtaDid)) {
-      if (status === 'notFinished') return fail('otherVta')
+      if (status !== 'revoked') return fail('otherVta')
       await connections.remove(id)
       return ok
     }
