@@ -165,7 +165,7 @@ const progressStyles = StyleSheet.create({
 
 type ChatProps = StackScreenProps<ContactStackParams, Screens.Chat> | StackScreenProps<RootStackParams, Screens.Chat>
 
-const Chat: React.FC<ChatProps> = ({ route }) => {
+const ChatScreen: React.FC<ChatProps> = ({ route }) => {
   if (!route?.params) {
     throw new Error('Chat route params were not set properly')
   }
@@ -1021,5 +1021,15 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 })
+
+/**
+ * A chat starts new for each contact. A message notice or a link opens a chat on the route that is already open, with
+ * the new contact in its params, rather than mounting a new screen. So the screen is drawn again from the start for each
+ * contact: the field, the message being answered, an open sheet or picker. What was typed is kept as the last contact's
+ * draft first (`useChatDraft` saves it as the screen goes), and comes back when that chat opens again.
+ */
+const Chat: React.FC<ChatProps> = (props) => (
+  <ChatScreen key={(props.route?.params as { connectionId?: string } | undefined)?.connectionId} {...props} />
+)
 
 export default Chat
