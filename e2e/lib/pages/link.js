@@ -348,11 +348,21 @@ export function createLinkPage(d, { io = defaultIo, log } = {}) {
         await io.dismissTourIfPresent(d);
         await (await io.waitForTestId(d, "MyAgent", 30000)).click();
         await io.sleep(1500);
+        // From 283.7 (#1424, 2026-12-02) agent connect is on for everyone, so My Agent lands an unlinked phone on
+        // "AI agents", which says "Link your VTA first" and offers "Open My VTA" (AgentOpenMyVta). Go through it to
+        // My VTA, past its first-visit introduction, and on as before. An older build lands on My VTA directly.
+        const viaAiAgents = !(await io.existsTestId(d, "VtaLinkScanAgain", 1000)) && !(await io.existsTestId(d, "LinkYourAgentButton", 1000)) && (await io.existsTestId(d, "AgentOpenMyVta", 3000));
+        if (viaAiAgents) {
+          await io.tapTestId(d, "AgentOpenMyVta", 10000);
+          await io.sleep(1500);
+          if (await io.existsTestId(d, "AgentIntroSkip", 3000)) await io.tapTestId(d, "AgentIntroSkip", 5000);
+          else for (let i = 0; i < 3; i++) if (await io.existsTestId(d, "AgentIntroNext", 2000)) await io.tapTestId(d, "AgentIntroNext", 5000);
+        }
         const entry = (await io.existsTestId(d, "VtaLinkScanAgain", 2000)) ? "VtaLinkScanAgain" : "LinkYourAgentButton";
         await io.tapTestId(d, entry, 30000);
         // The scanner, or its camera-permission step first (pasteLinkOnScanScreen walks it).
         await awaitStep(["PasteUrlButton", "Continue"], 15000);
-        return { value: { entry } };
+        return { value: viaAiAgents ? { entry, viaAiAgents } : { entry } };
       }),
 
     /** The host's code, pasted on the scanner (the QR's text twin) → "Link this phone?" (VtaLinkConfirm). */
