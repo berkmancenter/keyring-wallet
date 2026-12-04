@@ -58,7 +58,10 @@ function serviceAnswering(...answers: unknown[]) {
 }
 
 /** The real rooms service on an agent that answers each listing of the room with `list`. */
-function serviceListing(list: (payload: Record<string, unknown>) => Promise<unknown>, browse = ROOMS_TASK.keysBrowse) {
+function serviceListing(
+  list: (payload: Record<string, unknown>) => Promise<unknown>,
+  browse: string = ROOMS_TASK.keysBrowse
+) {
   const wallet = cacheWallet()
   /** Who the member is in the community: what the room acts as from the next rooms listing on. */
   const member = { did: ME.did }
