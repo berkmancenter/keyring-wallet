@@ -6,8 +6,8 @@ import { resolveDID } from 'didwebvh-ts'
  * `did:webvh` resolution that checks the log is the DID's own, and retries a `421 Misdirected Request`.
  *
  * **The log's SCID.** A `did:webvh` names its SCID, and the SCID is a hash of the log's first entry. A document is
- * returned only when the log's SCID is the DID's, the document's own `id` carries that SCID, and the log does not end
- * deactivated. Anything else is refused as an invalid DID, whatever the library answered.
+ * returned only when the log's SCID is the DID's, the document's own `id` is the DID asked for, and the log does not end
+ * deactivated. Anything else is refused as an invalid DID.
  *
  * **421.** A 421 means the client sent the request on a connection it opened for another host behind the same
  * certificate and address (HTTP/2 coalescing), and the server wants it on a fresh one — RFC 9110 §15.5.20 allows the
@@ -45,7 +45,7 @@ export function logProblem(did: string, doc: { id?: unknown }, resolvedMeta: unk
   const meta = (resolvedMeta ?? {}) as { scid?: unknown; deactivated?: unknown }
   const scid = scidOf(did)
   if (!scid || meta.scid !== scid) return 'the DID log does not belong to this DID'
-  if (scidOf(doc.id) !== scid) return 'the DID document does not belong to this DID'
+  if (doc.id !== did) return 'the DID document does not belong to this DID'
   if (meta.deactivated === true) return 'the DID is deactivated'
   return undefined
 }

@@ -78,6 +78,19 @@ describe('RetryingWebVhDidResolver: the log', () => {
     expect(result.didResolutionMetadata.error).toBe('invalidDid')
   })
 
+  it.each(['asked', 'second'])("refuses a DID's own log looked up under another host (%s)", async (name) => {
+    const did = fixtures[name].did as string
+    const elsewhere = did.split(':').slice(0, 3).concat('other.example.net').join(':')
+    serve(fixtures[name].log)
+    const refused = await resolve(elsewhere)
+    expect(refused.didDocument).toBeNull()
+    expect(refused.didResolutionMetadata.error).toBe('invalidDid')
+
+    // CONTROL: the same log under its own host resolves.
+    serve(fixtures[name].log)
+    expect((await resolve(did)).didDocument?.id).toBe(did)
+  })
+
   it('refuses a deactivated DID', async () => {
     serve(fixtures.deactivated.log)
     const result = await resolve(fixtures.deactivated.did as string)
