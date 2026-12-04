@@ -1,0 +1,39 @@
+{
+  "operation": {
+    "type": "https://trusttasks.org/spec/acl/grant/0.1",
+    "payload": {
+      "did": "did:web:zoë.example",
+      "role": "admin",
+      "scopes": ["b", "a"],
+      "limits": {
+        "max": 3,
+        "ratio": 0.5,
+        "none": null
+      }
+    }
+  },
+  "challenge": "q3Vn7Zk2Xo9Rt1LwPb4HdA",
+  "boundTo": "zQmS6myq9DZUqmajXBUZRv1JC6PtuVSWprUUPRSqa5xeTXR",
+  "statement": {
+    "id": "urn:uuid:0b0e7a52-5f0c-4c54-9a5c-5f7f1f6f2a10",
+    "type": "https://trusttasks.org/spec/auth/step-up/approver/attest/0.1",
+    "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+    "recipient": "did:webvh:QmCommScid:vtc.example.com",
+    "issuedAt": "2026-12-03T18:00:00.000Z",
+    "payload": {
+      "purpose": "stepUp",
+      "subject": "did:webvh:QmPersona:persona.example.com",
+      "audience": "did:webvh:QmCommScid:vtc.example.com",
+      "challenge": "q3Vn7Zk2Xo9Rt1LwPb4HdA",
+      "boundTo": "zQmS6myq9DZUqmajXBUZRv1JC6PtuVSWprUUPRSqa5xeTXR"
+    },
+    "proof": {
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+      "created": "2026-12-03T18:00:00.000Z",
+      "proofPurpose": "authentication",
+      "proofValue": "za1C2bJfVhzhSJgXf8DWTG78MJuWxC3sb1QkiunydwFMCfvCZK9EAXo1DAy8oEjNQYCzMhGfxBQzmVfg12EYngPw"
+    }
+  }
+}
