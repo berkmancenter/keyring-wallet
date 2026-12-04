@@ -66,6 +66,7 @@ function twoOffers() {
     }) as unknown as OfferPreview
   const acceptOffer = jest.fn((_token: string) => joined.asked)
   const hideOffer = jest.fn((_offerId: string) => hidden.asked)
+  const reads: string[] = []
   mockService = {
     isSample: false,
     capabilities: async () => ({
@@ -74,6 +75,7 @@ function twoOffers() {
       hideOffer: { status: 'available', detail: '' },
     }),
     previewOffer: async (offerId: string) => {
+      reads.push(offerId)
       if (offerId === B) await bRead.asked
       return preview(offerId)
     },
@@ -81,7 +83,7 @@ function twoOffers() {
     hideOffer,
     listMyRooms: async () => [],
   } as unknown as RoomsService
-  return { bRead, joined, hidden, acceptOffer, hideOffer }
+  return { bRead, joined, hidden, acceptOffer, hideOffer, reads }
 }
 
 const Outer = createStackNavigator()
@@ -156,7 +158,7 @@ describe('an offer opened while another is on top', () => {
     t.tree.unmount()
   })
 
-  it('stays when the one before is hidden', async () => {
+  it('stays on screen (a late answer, hidden)', async () => {
     const t = await openA()
     await t.press('RoomOfferNotNow')
     expect(t.hideOffer.mock.calls).toEqual([[A]])
@@ -167,7 +169,7 @@ describe('an offer opened while another is on top', () => {
     t.tree.unmount()
   })
 
-  it('stays when the one before is joined', async () => {
+  it('stays on screen (a late answer, joined)', async () => {
     const t = await openA()
     await t.press('RoomOfferAccept')
     expect(t.acceptOffer.mock.calls).toEqual([[`token-${A}`]])
@@ -200,7 +202,9 @@ describe('CONTROL: an offer with no other on top', () => {
 
   it('and the same one again keeps its screen', async () => {
     const t = await openA()
+    const read = t.reads.length
     await t.notice(A)
+    expect(t.reads).toHaveLength(read)
     expect(t.tree.getByText('Room A')).toBeTruthy()
     expect(t.tree.queryByTestId(id('RoomOfferReading'))).toBeNull()
     t.tree.unmount()
