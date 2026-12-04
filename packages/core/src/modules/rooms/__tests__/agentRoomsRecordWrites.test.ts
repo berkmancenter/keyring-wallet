@@ -82,7 +82,8 @@ function setup(o: Setup = {}) {
           plaintext: b64url(JSON.stringify(record.body)),
         }
       }
-      case ROOMS_TASK.keysAct06: {
+      case ROOMS_TASK.keysAct06:
+      case ROOMS_TASK.keysAct11: {
         const document = payload.document as Record<string, unknown>
         return {
           principal: ME,
@@ -543,6 +544,120 @@ describe('a reply', () => {
     const s = setup({ listed: ALL, served: SERVED.filter((t) => t !== ROOMS_TASK.keysSeal03) })
     await expect(send(s, reply)).rejects.toBeInstanceOf(RecordMembersNotPermitted)
     expectNothingWritten(s)
+  })
+})
+
+describe('a reply in an open room', () => {
+  const reply: RecordWrite = { type: 'message', body: 'yes', inReplyTo: { key: 'm1', version: 2 } }
+  const OPEN_SERVED = [...SERVED, ROOMS_TASK.keysAct11]
+  const sendOpen = (s: ReturnType<typeof setup>, write: RecordWrite) => s.service.sendRecord(OPEN_ROOM, write)
+  /** A refusal as the host's leg throws it (`VtiRefusal`), the task's own code in `details`. */
+  const refusal = (code: string) =>
+    Object.assign(new Error(`refused: ${code}`), { name: 'VtiRefusal', code: 'taskFailed', details: { code } })
+  const sentDocument = (s: ReturnType<typeof setup>) => {
+    const [[, to, document]] = s.sendCompleted.mock.calls
+    return { to, document: document as { type: string; payload: Record<string, unknown> } }
+  }
+
+  it('goes as rooms/records/put/0.5, completed at act 0.11, its body and what it answers in the clear', async () => {
+    const s = setup({ served: OPEN_SERVED, listed: ALL })
+    const { key } = await sendOpen(s, reply)
+    expect(s.tasks(ROOMS_TASK.keysAct11)).toHaveLength(1)
+    expect(s.tasks(ROOMS_TASK.keysAct06)).toHaveLength(0)
+    const { to, document } = sentDocument(s)
+    expect(to).toBe(HOST)
+    expect(document.type).toBe(ROOMS_TASK.recordsPut05)
+    expect(document.payload).toMatchObject({ roomId: OPEN_ROOM, key, expectedVersion: 0 })
+    // Exactly these, nothing else in the clear.
+    expect(document.payload.cleartext).toEqual({ body: 'yes', inReplyTo: { key: 'm1', version: 2 } })
+    // Nothing is sealed in an open room.
+    expect(s.tasks(ROOMS_TASK.keysSeal02)).toHaveLength(0)
+    expect(s.tasks(ROOMS_TASK.keysSeal03)).toHaveLength(0)
+  })
+
+  it('with an idempotency key, goes under the key said ahead', async () => {
+    const s = setup({ served: OPEN_SERVED, listed: ALL })
+    const { key } = await sendOpen(s, { ...reply, idempotencyKey: 'post-7' })
+    expect(key).toBe(postKey('post-7'))
+    expect(sentDocument(s).document.payload.key).toBe(postKey('post-7'))
+  })
+
+  it('sent again after its answer was lost: the record already under its own key is this reply', async () => {
+    const key = postKey('post-7')
+    const s = setup({
+      served: OPEN_SERVED,
+      listed: ALL,
+      records: { [key]: { version: 1, body: { roomId: OPEN_ROOM, key, version: 1, author: ME, body: 'yes' } } },
+    })
+    s.sendCompleted.mockRejectedValueOnce(refusal('rooms/records/put:versionConflict'))
+    expect(await sendOpen(s, { ...reply, idempotencyKey: 'post-7' })).toEqual({ key, version: 1 })
+  })
+
+  it('CONTROL: the same refusal with nothing under its key is a refusal', async () => {
+    const s = setup({ served: OPEN_SERVED, listed: ALL })
+    s.sendCompleted.mockRejectedValueOnce(refusal('rooms/records/put:versionConflict'))
+    await expect(sendOpen(s, { ...reply, idempotencyKey: 'post-7' })).rejects.toBeInstanceOf(RoomsRefused)
+  })
+
+  it('is refused, not sent, when the room does not list inReplyTo', async () => {
+    const s = setup({ served: OPEN_SERVED, listed: ['kind', 'writtenAt'] })
+    const error = await sendOpen(s, reply).catch((e: unknown) => e)
+    expect((error as RecordMembersNotPermitted).refused).toEqual(['inReplyTo'])
+    expect(s.tasks(ROOMS_TASK.keysAct11)).toHaveLength(0)
+    expect(s.sendCompleted).not.toHaveBeenCalled()
+  })
+
+  it('an agent that does not serve act 0.11 cannot send it, and says so up front (control: one that does)', async () => {
+    const without = setup({ listed: ALL })
+    expect((await without.service.recordFeaturesIn(OPEN_ROOM)).canSeal).toBe(false)
+    const error = await sendOpen(without, reply).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(RecordMembersNotPermitted)
+    expect((error as RecordMembersNotPermitted).features.canSeal).toBe(false)
+    expect(without.sendCompleted).not.toHaveBeenCalled()
+
+    const withIt = setup({ served: OPEN_SERVED, listed: ALL })
+    expect((await withIt.service.recordFeaturesIn(OPEN_ROOM)).canSeal).toBe(true)
+  })
+
+  it('an attributed room still seals at the ladder’s act, whatever 0.11 the agent serves (control)', async () => {
+    const s = setup({ served: OPEN_SERVED, listed: ALL })
+    await send(s, reply)
+    expect(s.sealedBody().type).toBe(ROOMS_TASK.keysSeal03)
+    expect(s.tasks(ROOMS_TASK.keysAct11)).toHaveLength(0)
+  })
+
+  it.each(['unsupportedVersion', 'unsupportedType', 'typeNotActable'])(
+    'a host that answers %s cannot take replies: refused, and not offered again',
+    async (code) => {
+      const s = setup({ served: OPEN_SERVED, listed: ALL })
+      s.sendCompleted.mockRejectedValueOnce(refusal(`rooms/records/put:${code}`))
+      const error = await sendOpen(s, reply).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(RecordMembersNotPermitted)
+      expect((await s.service.recordFeaturesIn(OPEN_ROOM)).canSeal).toBe(false)
+      await expect(sendOpen(s, reply)).rejects.toBeInstanceOf(RecordMembersNotPermitted)
+      expect(s.sendCompleted).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it('CONTROL: any other refusal is the host’s answer to this reply only', async () => {
+    const s = setup({ served: OPEN_SERVED, listed: ALL })
+    s.sendCompleted.mockRejectedValueOnce(refusal('rooms/records/put:notPermitted'))
+    const error = await sendOpen(s, reply).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(RoomsRefused)
+    expect((error as RoomsRefused).code).toBe('notPermitted')
+    expect((await s.service.recordFeaturesIn(OPEN_ROOM)).canSeal).toBe(true)
+  })
+
+  it.each<[string, RecordWrite]>([
+    ['a message that answers nothing', { type: 'message', body: 'hello' }],
+    ['a reply that names someone', { ...reply, mentions: [SOMEONE] }],
+    ['a reaction', { type: 'reaction', value: '👍', target: { key: 'm1' } }],
+  ])('%s is not sent in an open room, nor anything in its place', async (_, write) => {
+    const s = setup({ served: OPEN_SERVED, listed: ALL })
+    const error = await sendOpen(s, write).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(RoomsRefused)
+    expect(s.tasks(ROOMS_TASK.keysAct11)).toHaveLength(0)
+    expect(s.sendCompleted).not.toHaveBeenCalled()
   })
 })
 

@@ -71,6 +71,8 @@ export const ROOMS_TASK = {
   // The same request and answer at every version; each completes a wider table. 0.9 adds `rooms/records/put/0.4`;
   // 0.8 adds what 0.7 did (`vtc/rooms/offers/list/0.4`, `rooms/records/put/0.3`, …) and pruning; 0.6 adds
   // `vtc/rooms/offers/list/0.3` to 0.5. VTAs from 0.68 serve only 0.8 (main adds 0.9); the lab's pin serves 0.5/0.6.
+  // 0.11 also completes `rooms/records/put/0.5`. Asked for that put alone (an open room's reply), never as the ladder's.
+  keysAct11: `${SPEC}rooms/keys/act/0.11`,
   keysAct09: `${SPEC}rooms/keys/act/0.9`,
   keysAct08: `${SPEC}rooms/keys/act/0.8`,
   keysAct06: `${SPEC}rooms/keys/act/0.6`,
@@ -84,6 +86,8 @@ export const ROOMS_TASK = {
   // 0.1 with optional members: `blobs`, on a file's record, and an open room's provenance, which Keyring does not send. Completed only by
   // `rooms/keys/act` from 0.8 (0.7's table added it); hosts from VTA 0.68 serve only 0.3, the lab's pin 0.1 and 0.3.
   recordsPut03: `${SPEC}rooms/records/put/0.3`,
+  // 0.4 with `kind`, `inReplyTo`, `writtenAt` and `editedAt` in an open room's `cleartext`. Keyring sends `inReplyTo` alone.
+  recordsPut05: `${SPEC}rooms/records/put/0.5`,
   recordsCurate: `${SPEC}rooms/records/curate/0.1`,
   blobsGet: `${SPEC}rooms/blobs/get/0.2`,
   blobsChunk: `${SPEC}rooms/blobs/chunk/0.1`,

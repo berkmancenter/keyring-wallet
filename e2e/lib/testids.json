@@ -1594,6 +1594,8 @@
     "RoomInfoHide": ["src/modules/rooms/screens/RoomInfo.tsx"],
     "RoomInfoMembers": ["src/modules/rooms/screens/RoomInfo.tsx"],
     "RoomInfoNotes": ["src/modules/rooms/screens/RoomInfo.tsx"],
+    "RoomInfoOpenAuthors": ["src/modules/rooms/screens/RoomInfo.tsx"],
+    "RoomInfoOpenHint": ["src/modules/rooms/screens/RoomInfo.tsx"],
     "RoomInfoShow": ["src/modules/rooms/screens/RoomInfo.tsx"],
     "RoomInfoYou": ["src/modules/rooms/screens/RoomInfo.tsx"],
     "RoomLoadingOlder": ["src/modules/rooms/screens/Room.tsx"],
