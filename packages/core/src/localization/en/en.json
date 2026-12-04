@@ -1104,6 +1104,7 @@
     "TaskDeviceWipe": "erase a device",
     "TaskDeviceSetWake": "change how it wakes a device",
     "AsksSomething": "{{requester}} asks your agent to do something Keyring can't describe yet.",
+    "AsksForMemoryAccess": "“{{name}}” asks for access to your memories.",
     "TaskName": "Technical name",
     "VerbSee": "look at {{thing}}",
     "VerbAdd": "add to {{thing}}",
