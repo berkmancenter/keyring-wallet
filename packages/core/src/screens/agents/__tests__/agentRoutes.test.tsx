@@ -34,6 +34,8 @@ import { setAgentRoomsEnabled } from '../../../modules/connected-agents/agentRoo
 import { hcpConnectLink } from '../../../modules/connected-agents/hcp/connectLink'
 import { setHcpEnabled } from '../../../modules/connected-agents/hcp/hcpFlag'
 import { revokeAgentConnection } from '../../../modules/connected-agents/revoke'
+import { isContactStatus } from '../../../modules/connected-agents/status'
+import { AGENT_STATUSES } from '../../../modules/connected-agents/types'
 import { confirmOwner } from '../../../modules/trust-tasks/module/ownerConfirm'
 import ListContacts from '../../../modules/vrc/screens/ListContacts'
 import MyAgentStack from '../../../navigators/MyAgentStack'
@@ -3469,7 +3471,56 @@ describe('ListContacts with the agents', () => {
     expect(view.getAllByTestId(id('ContactCard'))).toHaveLength(2)
   })
 
-  it('with it on, the agents are among the people by name, and one opens its details in My Agent', () => {
+  it('an agent opens its chat here, so Back is this list, and not My Agent', () => {
+    setAgentConnectEnabled(true)
+    mockChatService = {}
+    mockHooks.useAgentContacts = jest.fn(() => [{ agentId: 'did:key:agent-1', name: 'Bea', handle: 'bea' }])
+    try {
+      const view = show(<ListContacts />)
+      const nav = useNavigation()
+      ;(nav.navigate as jest.Mock).mockClear()
+      fireEvent.press(view.getByTestId(id('AgentContactCard')))
+      expect((nav.navigate as jest.Mock).mock.calls).toEqual([
+        [Screens.AgentChat, { agentId: 'did:key:agent-1', name: 'Bea' }],
+      ])
+    } finally {
+      mockChatService = undefined
+    }
+  })
+
+  // Which agents are listed is decided by `isContactStatus`, asked here; the list itself is a fake. A row opens its chat,
+  // and one whose access has ended, or that never finished connecting, has no row to tap.
+  it.each(AGENT_STATUSES.map((status) => [status]))('an agent that is %s', (status) => {
+    setAgentConnectEnabled(true)
+    mockChatService = {}
+    const listed = isContactStatus(status)
+    mockHooks.useAgentContacts = jest.fn(() =>
+      listed ? [{ agentId: 'did:key:agent-1', name: 'Bea', handle: 'bea' }] : []
+    )
+    try {
+      const view = show(<ListContacts />)
+      const card = view.queryByTestId(id('AgentContactCard'))
+      expect([status, card !== null]).toEqual([status, !['expired', 'revoked', 'notFinished'].includes(status)])
+      if (!card) return
+      const nav = useNavigation()
+      ;(nav.navigate as jest.Mock).mockClear()
+      fireEvent.press(card)
+      expect((nav.navigate as jest.Mock).mock.calls).toEqual([
+        [Screens.AgentChat, { agentId: 'did:key:agent-1', name: 'Bea' }],
+      ])
+    } finally {
+      mockChatService = undefined
+    }
+  })
+
+  it('asks for the agents as shown, so they are read again on each return to the list', () => {
+    setAgentConnectEnabled(true)
+    mockHooks.useAgentContacts = jest.fn(() => [])
+    show(<ListContacts />)
+    expect(mockHooks.useAgentContacts).toHaveBeenLastCalledWith(true)
+  })
+
+  it('with no agent chat to open, the agents are among the people by name, and one opens its details in My Agent', () => {
     setAgentConnectEnabled(true)
     mockHooks.useAgentContacts = jest.fn(() => [{ agentId: 'did:key:agent-1', name: 'Bea', handle: 'bea' }])
     const view = show(<ListContacts />)
