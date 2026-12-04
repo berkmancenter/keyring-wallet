@@ -745,24 +745,51 @@ export function useAgentPairing(): {
   }
 }
 
-/** The picker's memories and "New memory" (§3.15). A created memory appears in the next listing. */
+/**
+ * The picker's memories and "New memory" (§3.15). A created memory appears in the next listing.
+ *
+ * - `failed`: the last listing failed and none has succeeded, so nothing is known of the memories (never "there are
+ *   none"). Once one has succeeded, a later failure keeps what it gave.
+ * - `create` answers as the create itself did. The list is read again after it, and that read failing changes nothing:
+ *   the memory made is shown all the same (it was said to have failed).
+ */
 export function useMemories(): {
   memories: PickerMemory[]
   loading: boolean
+  failed: boolean
+  refresh: () => Promise<void>
   create: (name: string) => Promise<CreateMemoryResult>
 } {
   const services = useConnectedAgentsServices()
-  const load = useCallback(() => services.pickerMemories(), [services])
-  const { value, loading, refresh } = useLoaded(load, [] as PickerMemory[])
+  // What the newest listing that succeeded gave, with a memory made here since. Of these services only.
+  const known = useRef<{ services: ConnectedAgentsServices; memories: PickerMemory[] } | undefined>(undefined)
+  const asked = useRef(0)
+  const load = useCallback(async (): Promise<{ memories: PickerMemory[]; failed: boolean }> => {
+    const mine = ++asked.current
+    try {
+      const memories = await services.pickerMemories()
+      if (mine === asked.current) known.current = { services, memories }
+      return { memories, failed: false }
+    } catch {
+      const kept = known.current?.services === services ? known.current.memories : undefined
+      return { memories: kept ?? [], failed: kept === undefined }
+    }
+  }, [services])
+  const { value, loading, refresh } = useLoaded(load, { memories: [] as PickerMemory[], failed: false })
   const create = useCallback(
     async (name: string) => {
       const result = await services.createMemory(name).finally(() => endNamesReuse(services))
-      if (result.ok) await refresh()
+      if (result.ok) {
+        const before = known.current?.services === services ? known.current.memories : undefined
+        if (before && !before.some((m) => m.id === result.memory.id))
+          known.current = { services, memories: [...before, { ...result.memory, containsOthers: false }] }
+        await refresh()
+      }
       return result
     },
     [services, refresh]
   )
-  return { memories: value, loading, create }
+  return { memories: value.memories, loading, failed: value.failed && !loading, refresh, create }
 }
 
 /** The guard before the picker shows (§3.15): `checking` until whoami answers. */

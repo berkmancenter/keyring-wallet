@@ -142,7 +142,7 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
   const guard = useConnectGuard()
   const openMyVta = useOpenMyVta()
   const openJoinCommunity = useOpenJoinCommunity()
-  const { memories, loading: memoriesLoading, create } = useMemories()
+  const { memories, loading: memoriesLoading, failed: memoriesFailed, refresh: readMemories, create } = useMemories()
   const { personas, loading: personasLoading, failed: personasFailed, refresh: readPersonasAgain } = usePersonaList()
   // Named for the person, never by their labels (283.9, eb): this VTA's personas, as `usePersonaList` gives them, each by
   // the name joined as and its community.
@@ -284,7 +284,9 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
           // acts for a persona), so the form says so and where to get one instead of "checking" for good (the 7.11 walk,
           // companion 2026-11-28-al-2, finding 8).
           guard={formGuard}
-          memories={memoriesLoading ? undefined : memories}
+          memories={memoriesFailed || (memoriesLoading && memories.length === 0) ? undefined : memories}
+          memoriesFailed={memoriesFailed}
+          onReadMemories={() => void readMemories()}
           onCreateMemory={pickerCreate(create)}
           onContinue={onContinue}
           onClose={back}

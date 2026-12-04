@@ -4244,6 +4244,7 @@
     "ActingAsOtherVtaSwitch": "Pour en connecter un pour cette identité, passez à ce VTA dans {{menu}}, sous Mon VTA.",
     "PersonaInCommunity": "Vous dans {{community}}",
     "PersonaSince": "Depuis le {{date}}",
+    "MemoriesLoadFailed": "Impossible de charger vos mémoires.",
     "MemoriesTitle": "Vos mémoires",
     "MemoriesEntryHelper": "Toutes les mémoires de votre VTA, pour tous les agents.",
     "Delete": "Supprimer la mémoire",
