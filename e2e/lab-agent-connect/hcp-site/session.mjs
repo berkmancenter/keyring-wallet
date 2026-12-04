@@ -63,6 +63,8 @@ export function createSession({
     qr: null,
     grant: null,
     answers: [],
+    reads: 0,
+    lastReadAt: null,
     asking: null,
     ended: null,
     failure: null,
@@ -112,6 +114,11 @@ export function createSession({
         });
       }
       state.asking = null;
+      // A read is the fixed questions asked once; it is done when the last one is answered.
+      if (queue.length === 0) {
+        state.reads += 1;
+        state.lastReadAt = now().toISOString();
+      }
     }
     const revoked = events.some((e) => e.kind === "revoked") || out.stopped?.stopped === "revoked";
     if (revoked && state.phase !== "ended") {
