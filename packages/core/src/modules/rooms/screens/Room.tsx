@@ -695,6 +695,9 @@ const RoomScreen: React.FC = () => {
   const changing = actionFor && records.canChange(actionFor) ? actionFor : undefined
   // An edit writes new words alone, so on a post that carries a file it would drop the file: withdrawn, never edited.
   const editable = changing && changing.files.length === 0 ? changing : undefined
+  // Reactions on this post. Not on an agent's message in an open room: the plugin reads a reaction there as a reply to
+  // the agent, and a taken-back one as an empty reply, so it would wake the agent (vta-browser-plugin room_events.rs).
+  const reactsOn = !!actionFor && records.reactions && !(room?.tier === 'open' && actionFor.byAgent)
   // A file with no words: with no reply or reaction to offer, the sheet would be empty, so it says why instead.
   const nothingToOffer = !!actionFor && !hasWords(actionFor) && !records.replies && !records.reactions
   const unavailable = capabilities ? roomsStatusText(t, capabilities.listNotes, 'listNotes') : undefined
@@ -943,7 +946,7 @@ const RoomScreen: React.FC = () => {
           visible={!!actionFor}
           onClose={() => setActionFor(undefined)}
           onReact={
-            actionFor && records.reactions
+            actionFor && reactsOn
               ? (emoji) => {
                   setActionFor(undefined)
                   void react(actionFor, emoji)
@@ -952,7 +955,7 @@ const RoomScreen: React.FC = () => {
           }
           selectedReaction={selectedReaction}
           onMoreReactions={
-            actionFor && records.reactions
+            actionFor && reactsOn
               ? () => {
                   setActionFor(undefined)
                   setPickerFor(actionFor)

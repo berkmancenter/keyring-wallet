@@ -674,15 +674,42 @@ describe('with sending on', () => {
 describe('an open room', () => {
   const OPEN: Seam = { tier: 'open' }
 
-  test("another member's message: Reply and Copy, and no reactions", async () => {
+  test("another member's message: reactions, Reply and Copy", async () => {
     const s = service([post('m1', 'Hi all', { kind: 'message' })], OPEN)
     const tree = open(s)
     await waitFor(() => expect(s.recordFeaturesIn).toHaveBeenCalledWith(ROOM))
     await longPress(tree, 'm1')
-    await waitFor(() => expect(tree.getByTestId(id('ChatActionReply'))).toBeTruthy())
+    await waitFor(() => expect(tree.getByTestId(id('ChatReactionBar'))).toBeTruthy())
+    expect(tree.getByTestId(id('ChatActionReply'))).toBeTruthy()
     expect(tree.getByTestId(id('ChatActionCopy'))).toBeTruthy()
-    expect(tree.queryByTestId(id('ChatReactionBar'))).toBeNull()
     expect(tree.queryByTestId(id('ChatMessageActionsNotice'))).toBeNull()
+  })
+
+  test("an agent's message: Reply and Copy, and no reactions, which its plugin would read as a reply", async () => {
+    const s = service([post('a1', 'I can help', { kind: 'message', byAgent: true })], OPEN)
+    const tree = open(s)
+    await waitFor(() => expect(s.recordFeaturesIn).toHaveBeenCalled())
+    await longPress(tree, 'a1')
+    await waitFor(() => expect(tree.getByTestId(id('ChatActionReply'))).toBeTruthy())
+    expect(tree.queryByTestId(id('ChatReactionBar'))).toBeNull()
+  })
+
+  test("CONTROL: an agent's message in an attributed room still offers reactions", async () => {
+    const s = service([post('a1', 'I can help', { kind: 'message', byAgent: true })])
+    const tree = open(s)
+    await waitFor(() => expect(s.recordFeaturesIn).toHaveBeenCalled())
+    await longPress(tree, 'a1')
+    await waitFor(() => expect(tree.getByTestId(id('ChatReactionBar'))).toBeTruthy())
+  })
+
+  test("a reaction on a member's message is sent as a record", async () => {
+    const s = service([post('m1', 'Hi all', { kind: 'message', version: 2 })], OPEN)
+    const tree = open(s)
+    await waitFor(() => expect(s.recordFeaturesIn).toHaveBeenCalled())
+    await longPress(tree, 'm1')
+    await press(tree, 'ChatReaction-0')
+    await waitFor(() => expect(s.sendRecord).toHaveBeenCalledTimes(1))
+    expect(s.sendRecord.mock.calls[0][1]).toMatchObject({ type: 'reaction', target: { key: 'm1' } })
   })
 
   test('your own message: no Edit or Withdraw, even one that says it is a message', async () => {

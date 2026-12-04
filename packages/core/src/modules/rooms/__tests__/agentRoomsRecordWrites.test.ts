@@ -702,7 +702,7 @@ describe('a reply in an open room', () => {
   it.each<[string, RecordWrite]>([
     ['a message that answers nothing', { type: 'message', body: 'hello' }],
     ['a reply that names someone', { ...reply, mentions: [SOMEONE] }],
-    ['a reaction', { type: 'reaction', value: '👍', target: { key: 'm1' } }],
+    ['an edit of a message', { type: 'edit', key: 'm9', body: 'changed' }],
   ])('%s is not sent in an open room, nor anything in its place', async (_, write) => {
     const s = setup({ served: OPEN_SERVED, listed: ALL })
     const error = await sendOpen(s, write).catch((e: unknown) => e)
@@ -710,6 +710,97 @@ describe('a reply in an open room', () => {
     // Keyring's own refusal, not the host's.
     expect(error).not.toBeInstanceOf(RoomsHostRefused)
     expect(s.tasks(ROOMS_TASK.keysAct11)).toHaveLength(0)
+    expect(s.sendCompleted).not.toHaveBeenCalled()
+  })
+})
+
+describe('a reaction in an open room', () => {
+  const OPEN_SERVED = [...SERVED, ROOMS_TASK.keysAct11]
+  const like: RecordWrite = { type: 'reaction', value: '👍', target: { key: 'm1' } }
+  const sendOpen = (s: ReturnType<typeof setup>, write: RecordWrite) => s.service.sendRecord(OPEN_ROOM, write)
+  const sent = (s: ReturnType<typeof setup>) => {
+    const [[, , document]] = s.sendCompleted.mock.calls
+    return document as { type: string; payload: Record<string, unknown> }
+  }
+  const prior = (over: Record<string, unknown> = {}): Prior => ({
+    version: 4,
+    body: {
+      roomId: OPEN_ROOM,
+      key: 'r1',
+      version: 4,
+      author: ME,
+      kind: 'reaction',
+      inReplyTo: { key: 'm1' },
+      writtenAt: EARLIER,
+      body: '👍',
+      ...over,
+    },
+  })
+
+  it('goes as put 0.5: its kind, what it answers, when, and its value, in the clear', async () => {
+    const s = setup({ served: OPEN_SERVED, listed: ALL })
+    const { key } = await sendOpen(s, like)
+    expect(sent(s).type).toBe(ROOMS_TASK.recordsPut05)
+    expect(sent(s).payload).toMatchObject({ roomId: OPEN_ROOM, key, expectedVersion: 0 })
+    expect(sent(s).payload.cleartext).toEqual({
+      kind: 'reaction',
+      inReplyTo: { key: 'm1' },
+      writtenAt: NOW_ISO,
+      body: '👍',
+    })
+    expect(s.tasks(ROOMS_TASK.keysSeal03)).toHaveLength(0)
+  })
+
+  it('has no fallback where the room does not list what it needs: refused, nothing sent', async () => {
+    const s = setup({ served: OPEN_SERVED, listed: ['inReplyTo'] })
+    const error = await sendOpen(s, like).catch((e: unknown) => e)
+    expect((error as RecordMembersNotPermitted).refused).toEqual(['kind', 'writtenAt'])
+    expect(s.sendCompleted).not.toHaveBeenCalled()
+  })
+
+  it('changing your own reaction is a new version of the same record, keeping its kind, target and time', async () => {
+    const s = setup({ served: OPEN_SERVED, listed: ALL, records: { r1: prior() } })
+    await sendOpen(s, { type: 'changeReaction', key: 'r1', value: '❤️' })
+    expect(sent(s).payload).toMatchObject({ key: 'r1', expectedVersion: 4 })
+    expect(sent(s).payload.cleartext).toEqual({
+      kind: 'reaction',
+      inReplyTo: { key: 'm1' },
+      writtenAt: EARLIER,
+      editedAt: NOW_ISO,
+      body: '❤️',
+    })
+  })
+
+  it('taking your own reaction back is a new version with an empty value', async () => {
+    const s = setup({ served: OPEN_SERVED, listed: ALL, records: { r1: prior() } })
+    await sendOpen(s, { type: 'withdraw', key: 'r1' })
+    expect(sent(s).payload).toMatchObject({ key: 'r1', expectedVersion: 4 })
+    expect(sent(s).payload.cleartext).toMatchObject({ kind: 'reaction', inReplyTo: { key: 'm1' }, body: '' })
+  })
+
+  it.each<[string, Prior, RecordWrite, string]>([
+    [
+      "someone else's reaction",
+      { ...prior({ author: SOMEONE }), author: SOMEONE },
+      { type: 'withdraw', key: 'r1' },
+      'notYours',
+    ],
+    ['a message, taken back', prior({ kind: 'message', body: 'hi' }), { type: 'withdraw', key: 'r1' }, 'notThatKind'],
+    [
+      'a message, changed as a reaction',
+      prior({ kind: 'message', body: 'hi' }),
+      { type: 'changeReaction', key: 'r1', value: '❤️' },
+      'notThatKind',
+    ],
+  ])('CONTROL: %s is not rewritten, and nothing is sent', async (_name, record, write, code) => {
+    const s = setup({ served: OPEN_SERVED, listed: ALL, records: { r1: record } })
+    await expect(sendOpen(s, write)).rejects.toMatchObject({ code })
+    expect(s.sendCompleted).not.toHaveBeenCalled()
+  })
+
+  it("CONTROL: an agent whose ladder doesn't reach act 0.11 sends none", async () => {
+    const s = setup({ listed: ALL })
+    await expect(sendOpen(s, like)).rejects.toBeInstanceOf(RecordMembersNotPermitted)
     expect(s.sendCompleted).not.toHaveBeenCalled()
   })
 })
