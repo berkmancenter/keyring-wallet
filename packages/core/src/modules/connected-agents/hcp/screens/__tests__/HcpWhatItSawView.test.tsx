@@ -46,7 +46,7 @@ const model = (key: string): ViewModel => {
 describe('HcpWhatItSawView', () => {
   it('draws the title, the summary and the rows newest first, each with its time formatted', () => {
     const tree = show(<HcpWhatItSawView view={model('hcp-what-it-saw')} formatTime={formatTime} />)
-    expect(tree.getByText('What "Notes helper" saw')).toBeTruthy()
+    expect(tree.getByText('What "Notes helper" read')).toBeTruthy()
     expect(
       tree.getByText(
         '2 reads of general preferences and scheduling preferences, last at at 11:42. It can use what it read until at 11:57.'

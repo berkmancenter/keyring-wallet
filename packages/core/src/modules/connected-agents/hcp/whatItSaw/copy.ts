@@ -42,9 +42,9 @@ export const WHAT_IT_SAW_COPY: Record<
   { en: string; fr: string; ptBr: string; source: WhatItSawCopySource }
 > = {
   WhatItSawTitle: {
-    en: 'What "{{name}}" saw',
-    fr: 'Ce que « {{name}} » a vu',
-    ptBr: 'O que "{{name}}" viu',
+    en: 'What "{{name}}" read',
+    fr: 'Ce que « {{name}} » a lu',
+    ptBr: 'O que "{{name}}" leu',
     source: 'companion finding 6',
   },
   // The action that opens the screen, on the agent's list row and its details: the design's shorter label (canvas
