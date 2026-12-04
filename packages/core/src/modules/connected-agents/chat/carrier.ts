@@ -68,6 +68,7 @@ import {
 } from '../../trust-tasks/module/walletMailbox'
 import type { AgentConnectionStore } from '../store'
 import type { AgentConnection } from '../types'
+import { agentLabel } from './agentLabel'
 import { type ChatIdentityKms, ensureChatIdentity } from './chatIdentity'
 import { errorName } from './errorName'
 
@@ -454,7 +455,7 @@ export class AgentChatCarrier {
       this.lastSaid.set(plaintext.id, outcome)
       if (this.lastSaid.size > SAID_MESSAGES_KEPT) this.lastSaid.delete(this.lastSaid.keys().next().value as string)
     }
-    releaseWarn(`${LOG_PREFIX} send ${messageKind(plaintext.type)}: ${outcome}`)
+    releaseWarn(`${LOG_PREFIX} send ${messageKind(plaintext.type)} to ${agentLabel(record.id)}: ${outcome}`)
   }
 
   private async sendOnce(record: AgentConnection, plaintext: AgentChatPlaintext): Promise<CarrierResult> {
@@ -497,7 +498,9 @@ export class AgentChatCarrier {
       return { result: 'sent', id, settled: settled.settled }
     } catch (error) {
       const outcome = classifySendFailure(error)
-      this.deps.agent.config.logger.info(`${LOG_PREFIX} a send ended ${outcome.result}: ${errorName(error)}`)
+      this.deps.agent.config.logger.info(
+        `${LOG_PREFIX} a send to ${agentLabel(record.id)} ended ${outcome.result}: ${errorName(error)}`
+      )
       if (outcome.result === 'paced') {
         const retryAt = this.now + outcome.retryAfterSeconds * 1000
         this.pacedUntil.set(pacingKey, retryAt)
@@ -521,7 +524,7 @@ export class AgentChatCarrier {
     const opened = await this.lineFor(record, chatDid)
     if (!('result' in opened)) return 'open'
     // Said where a release build keeps it: the agent's replies cannot arrive while this stays so.
-    releaseWarn(`${LOG_PREFIX} listen: ${sendOutcomeName(opened)}`)
+    releaseWarn(`${LOG_PREFIX} listen for ${agentLabel(record.id)}: ${sendOutcomeName(opened)}`)
     return opened
   }
 
@@ -564,7 +567,9 @@ export class AgentChatCarrier {
     try {
       return await opening
     } catch (error) {
-      this.deps.agent.config.logger.info(`${LOG_PREFIX} could not sign in at the mediator: ${errorName(error)}`)
+      this.deps.agent.config.logger.info(
+        `${LOG_PREFIX} could not sign in at the mediator for ${agentLabel(record.id)}: ${errorName(error)}`
+      )
       return { result: 'unreachable', reason: 'signIn', detail: (error as Error)?.message, step: 'signIn' }
     }
   }

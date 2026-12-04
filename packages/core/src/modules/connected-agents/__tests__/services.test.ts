@@ -2283,7 +2283,7 @@ describe('the introduction is asked for wherever an agent can have become connec
         stateOf?.({ phase: 'confirmed', agent: { agentDid: LONG } } as never)
         await flush()
         expect(t.sendIntroduction).not.toHaveBeenCalled()
-        expect(said()).toEqual([`${INTRODUCTION_LOG_PREFIX} notTried/noControl`])
+        expect(said()).toEqual([expect.stringMatching(/ to agent \d+: notTried\/noControl$/)])
         expect(said().join('')).not.toContain(LONG)
         // CONTROL: with one bound, it is introduced as before and nothing is said.
         await t.bind()

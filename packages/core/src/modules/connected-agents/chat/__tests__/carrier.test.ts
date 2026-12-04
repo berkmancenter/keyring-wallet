@@ -25,6 +25,7 @@ import {
   sendOutcomeName,
 } from '../carrier'
 import type { ChatIdentityKms } from '../chatIdentity'
+import { agentLabel } from '../agentLabel'
 
 // The real session packs keys through Credo; here only the shape of what it packs is read.
 jest.mock('@credo-ts/core', () => ({
@@ -861,8 +862,8 @@ describe('every send says what it came to, by name, where a release build keeps 
     arrange(t)
     const result = await t.carrier.send(record, text('a private word'))
     expect(sendOutcomeName(result)).toBe(name)
-    // The whole line: what was sent (its kind), and what it came to. Not to whom.
-    expect(lines()).toEqual([`[ConnectedAgents:ChatCarrier] send 2.0/message: ${name}`])
+    // The whole line: what was sent (its kind), to which agent (its number), what it came to.
+    expect(lines()).toEqual([`[ConnectedAgents:ChatCarrier] send 2.0/message to ${agentLabel(AGENT)}: ${name}`])
     // Names only: no DID or a part of one, no address, not the message, not an error's words.
     for (const secret of [
       AGENT,
@@ -930,7 +931,7 @@ describe('every send says what it came to, by name, where a release build keeps 
     const kindOf = async (type: string) => {
       warn.mockClear()
       await t.carrier.send(record, { type, body: {} })
-      return lines()[0].replace(/^.*send (.*): .*$/, '$1')
+      return lines()[0].replace(/^.*send (.*) to .*$/, '$1')
     }
     expect(await kindOf('keyring/agent/chat/1.0')).toBe('chat/1.0')
     expect(await kindOf(CHAT)).toBe('2.0/message')
@@ -1014,7 +1015,7 @@ describe('every send says what it came to, by name, where a release build keeps 
     })
     expect(lines()).toHaveLength(1)
     expect(lines()[0].endsWith(': unreachable/noMediator@mediator')).toBe(true)
-    expect(lines()[0]).toContain('listen: ')
+    expect(lines()[0]).toContain(`listen for ${agentLabel(AGENT)}: `)
     // By name only: no identifier of the agent's, not even the start of one.
     expect(lines()[0]).not.toContain('did:')
   })

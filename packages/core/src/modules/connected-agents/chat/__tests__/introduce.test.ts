@@ -15,6 +15,7 @@ import { memoryGenericRecords } from '../../../../../__tests__/modules/vrc/fixtu
 import { AgentConnectionStore } from '../../store'
 import { agentRecord, FIXTURE_NOW } from '../../testing/fixtures'
 import type { AgentConnection } from '../../types'
+import { agentLabel } from '../agentLabel'
 import type { AgentChatPlaintext, CarrierResult } from '../carrier'
 import type { ChatIdentityKms } from '../chatIdentity'
 import {
@@ -981,7 +982,11 @@ describe('when nothing is sent, it is for a reason kept by name', () => {
     expect(lines()).toHaveLength(1)
     // It becomes possible: said again, as a change.
     expect(await t.go()).toMatchObject({ result: 'sent' })
-    expect(lines().map((l) => l.replace(`${INTRODUCTION_LOG_PREFIX} `, ''))).toEqual(['noGranter', 'signed', 'sent'])
+    expect(lines().map((l) => l.replace(`${INTRODUCTION_LOG_PREFIX} `, '').replace(/^to agent \d+: /, ''))).toEqual([
+      'noGranter',
+      `signed for ${agentLabel(t.record.id)}`,
+      'sent',
+    ])
   })
 
   it('CONTROL: a granter or a mediator that cannot be looked up is the same as none, and nothing throws', async () => {
@@ -1000,8 +1005,8 @@ describe('when nothing is sent, it is for a reason kept by name', () => {
 describe('every outcome is said, once per change, the silent ones too (283.9)', () => {
   const outcomes = () =>
     lines()
-      .filter((l) => !l.endsWith(' signed'))
-      .map((l) => l.replace(`${INTRODUCTION_LOG_PREFIX} `, ''))
+      .filter((l) => !l.includes(' signed for '))
+      .map((l) => l.replace(/^.* to agent \d+: /, ''))
 
   it('an agent that is not connected: said once, and its record written once, not at every reconcile', async () => {
     const t = setup()
@@ -1088,8 +1093,8 @@ describe('every outcome is said, once per change, the silent ones too (283.9)', 
     await t.go()
     await t.go()
     const said = fullLines()
-      .filter((l) => !l.endsWith(' signed'))
-      .map((l) => l.replace(`${INTRODUCTION_LOG_PREFIX} `, ''))
+      .filter((l) => !l.includes(' signed for '))
+      .map((l) => l.replace(/^.* to agent \d+: /, ''))
     expect(said).toEqual([
       'sent (kept: document no, answered no, last none)',
       'sentRecently (kept: document yes, answered no, last sent)',
@@ -1136,9 +1141,9 @@ describe('every outcome is said, once per change, the silent ones too (283.9)', 
 })
 
 describe('what is said: one line per signature, one per change of outcome, by name', () => {
-  const signedLines = () => lines().filter((l) => l.endsWith(' signed'))
+  const signedLines = () => lines().filter((l) => l.includes(' signed for '))
 
-  it('each signature is one line; a resend of the kept document says nothing', async () => {
+  it("each signature is one line with the agent's number; a resend of the kept document says nothing", async () => {
     const t = setup({ record: { grantType: 'persistent', expiresAt: undefined } })
     await t.ready()
     await t.go()
@@ -1147,7 +1152,7 @@ describe('what is said: one line per signature, one per change of outcome, by na
     t.later()
     await t.go()
     expect(t.sent).toHaveLength(3)
-    expect(signedLines()).toEqual([`${INTRODUCTION_LOG_PREFIX} signed`])
+    expect(signedLines()).toEqual([`${INTRODUCTION_LOG_PREFIX} signed for ${agentLabel(t.record.id)}`])
     t.clock.now += INTRODUCTION_SIGNED_AGAIN_AFTER_MS
     await t.go()
     // As many lines as signatures: a report answers "how many times did this phone sign".
@@ -1163,7 +1168,11 @@ describe('what is said: one line per signature, one per change of outcome, by na
     t.clock.now += 10_000
     await t.go()
     await t.go()
-    expect(lines().map((l) => l.replace(`${INTRODUCTION_LOG_PREFIX} `, ''))).toEqual(['signed', 'sent', 'answered'])
+    expect(lines().map((l) => l.replace(`${INTRODUCTION_LOG_PREFIX} `, ''))).toEqual([
+      `signed for ${agentLabel(t.record.id)}`,
+      `to ${agentLabel(t.record.id)}: sent`,
+      `to ${agentLabel(t.record.id)}: answered`,
+    ])
     for (const line of fullLines())
       for (const secret of [t.record.agentDid, t.granter, CHAT_DID, MEDIATOR, VTA, 'did:', 'z6Mk', 'urn:uuid', 'proof'])
         expect(line).not.toContain(secret)

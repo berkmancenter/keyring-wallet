@@ -19,6 +19,7 @@ import { type AgentContextSweepPorts, removeRefusedAgentContext, sweepAgentConte
 import { AgentActions, type RevokeEntryPort } from './actions'
 import { isAgentRoomsEnabled } from './agentRoomsFlag'
 import { type AnswersOthersPorts, setAnswersOthers } from './answersOthers'
+import { agentLabel } from './chat/agentLabel'
 import { ownerMediatorOf } from './chat/carrier'
 import { KeyedPairingFacts } from './pairingFacts'
 import { guardFor, type Guard, unguarded } from './reconcileGuard'
@@ -778,7 +779,9 @@ export function connectedAgentsServices(
         void driver
           .settled()
           .then(() =>
-            control ? introduceAgents(control, agentId) : releaseWarn(`${INTRODUCTION_LOG_PREFIX} notTried/noControl`)
+            control
+              ? introduceAgents(control, agentId)
+              : releaseWarn(`${INTRODUCTION_LOG_PREFIX} to ${agentLabel(agentId)}: notTried/noControl`)
           )
           .catch(() => undefined)
       })
