@@ -511,6 +511,37 @@ describe('memories', () => {
     expect(result.current).toMatchObject({ memories: [HEALTH], failed: false, loading: false })
   })
 
+  it('an older read that lands after a newer one changes nothing, also in what a later failure keeps', async () => {
+    const TRAVEL = { id: 'keyring-memory-newnewnewn', name: 'Travel', containsOthers: false }
+    let older: (memories: never) => void = () => undefined
+    const pickerMemories = jest
+      .fn()
+      .mockImplementationOnce(() => new Promise((resolve) => (older = resolve)))
+      .mockResolvedValueOnce([HEALTH, TRAVEL])
+      .mockRejectedValue(DOWN)
+    const { services } = fakeServices({ pickerMemories })
+    const { result } = renderHook(() => useMemories(), { wrapper: wrap(services) })
+    await act(async () => result.current.refresh())
+    expect(result.current).toMatchObject({ memories: [HEALTH, TRAVEL], failed: false, loading: false })
+    await act(async () => older([HEALTH] as never))
+    expect(result.current.memories).toEqual([HEALTH, TRAVEL])
+    await act(async () => result.current.refresh())
+    expect(result.current).toMatchObject({ memories: [HEALTH, TRAVEL], failed: false, loading: false })
+  })
+
+  it('an older read that fails after a newer one succeeded is not said to have failed', async () => {
+    let older: (error: Error) => void = () => undefined
+    const pickerMemories = jest
+      .fn()
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => (older = reject)))
+      .mockResolvedValueOnce([HEALTH])
+    const { services } = fakeServices({ pickerMemories })
+    const { result } = renderHook(() => useMemories(), { wrapper: wrap(services) })
+    await act(async () => result.current.refresh())
+    await act(async () => older(DOWN))
+    expect(result.current).toMatchObject({ memories: [HEALTH], failed: false, loading: false })
+  })
+
   it('a memory that was made is made, and is shown, when the list cannot be read after it', async () => {
     const { services, pickerMemories } = listing([HEALTH], DOWN)
     const { result } = renderHook(() => useMemories(), { wrapper: wrap(services) })

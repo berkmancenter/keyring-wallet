@@ -3925,7 +3925,7 @@ describe('"Try again" on memories a grant has not reached', () => {
   })
 })
 
-// IN-1288: until the memories are listed, the picker shows that it is reading, and never an empty list.
+// Until the memories are listed, the picker shows that it is reading, and never an empty list.
 describe('the memory picker before the memories are listed', () => {
   const listing = (loading: boolean, memories: Array<{ id: string; name: string; containsOthers: boolean }>) => {
     mockHooks.useMemories = jest.fn(() => ({

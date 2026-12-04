@@ -34,7 +34,7 @@ export interface MemoryPickerProps {
   memories: PickerMemory[]
   /**
    * The memories are still being listed and none is known yet: a spinner stands where the rows go, and "New memory" is
-   * drawn but cannot be pressed, since a name already taken could not be told apart (IN-1288). Never an empty list.
+   * drawn but cannot be pressed: the picker's own check of a name needs the list. Never an empty list.
    */
   loading?: boolean
   /**
@@ -131,7 +131,7 @@ const MemoryPicker: React.FC<MemoryPickerProps> = ({
     onNamingChange?.(open)
   }
 
-  // Nothing listed: a name already taken cannot be told apart, so no memory is made until a listing succeeds.
+  // Nothing listed: the picker's own check of a name needs the list, so no memory is made until a listing succeeds.
   const notListed = loading || failed
   const name = draft.trim()
   const canCreate = !creating && !notListed && name.length >= 1 && name.length <= MEMORY_NAME_MAX

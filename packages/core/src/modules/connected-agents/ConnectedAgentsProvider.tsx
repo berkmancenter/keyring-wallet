@@ -751,7 +751,7 @@ export function useAgentPairing(): {
  * - `failed`: the last listing failed and none has succeeded, so nothing is known of the memories (never "there are
  *   none"). Once one has succeeded, a later failure keeps what it gave.
  * - `create` answers as the create itself did. The list is read again after it, and that read failing changes nothing:
- *   the memory made is shown all the same (it was said to have failed, and a second try made a second one).
+ *   the memory made is shown all the same (it was said to have failed).
  */
 export function useMemories(): {
   memories: PickerMemory[]

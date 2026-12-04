@@ -688,8 +688,8 @@ describe('MemoryPicker', () => {
     expect(housing?.props.accessibilityState.checked).toBe(true)
   })
 
-  // IN-1288: with nothing listed yet, only a spinner was drawn (or an empty list). "New memory" waits for the list, since
-  // a name already taken cannot be told apart before it.
+  // With nothing listed yet, only a spinner was drawn (or an empty list). "New memory" waits for the list, which the
+  // picker's own check of a name needs.
   it('while the memories are listed, shows a spinner and "New memory", which cannot be pressed', () => {
     const picker = (loading: boolean) => (
       <MemoryPicker
