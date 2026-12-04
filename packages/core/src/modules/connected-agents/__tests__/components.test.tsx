@@ -338,6 +338,9 @@ describe('ConnectedAgents words', () => {
       // records behind the agent-connect switch, and the list row's own rule for what it offers (`rowActions`, a pure
       // function in the list view's file). No words, and nothing drawn.
       'modules/trust-tasks/screens/VtaDevices.tsx -> listedAgents',
+      // A memory access request in Requests says what it asks for, by the agent's own name (read, nothing changed).
+      'modules/trust-tasks/screens/requestWords.ts -> hcp/approvals',
+      'modules/trust-tasks/screens/requestWords.ts -> hcp/types',
       'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsProvider',
       'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsRoot',
       'modules/vrc/screens/ListContacts.tsx -> agentConnectFlag',
