@@ -4034,7 +4034,7 @@
     "StatusRevokeNotConfirmed": "Revogação não confirmada",
     "StatusRevoked": "Revogado",
     "RevokedOutcome": "Você revogou \"{{name}}\". Seu VTA não o lista mais.",
-    "KeyChanged": "\"{{name}}\" mudou sua chave. Revogue-o se você não esperava isso.",
+    "KeyChanged": "{{name}}: a chave dele mudou, então as novas mensagens dele não aparecem. Revogue para encerrar.",
     "Extend": "Prolongar",
     "Revoke": "Revogar",
     "RevokeTitle": "Revogar \"{{name}}\"?",

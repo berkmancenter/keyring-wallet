@@ -10,7 +10,7 @@ import {
   DidCommDidExchangeRole,
   DidCommDidExchangeState,
 } from '@credo-ts/didcomm'
-import { act, fireEvent, render } from '@testing-library/react-native'
+import { act, fireEvent, render, within } from '@testing-library/react-native'
 import React from 'react'
 import { StyleSheet } from 'react-native'
 import MaterialCommunityIcon from 'react-native-vector-icons/MaterialCommunityIcons'
@@ -248,6 +248,35 @@ describe('AgentChatView', () => {
       'ConnectedAgents.ChatNotAnsweredYet ConnectedAgents.ChatWhereItAnswers',
       'ConnectedAgents.ChatWaiting',
     ])
+  })
+
+  test('a changed key: its own strip, naming the agent as typed, in place of the "not answered" one', () => {
+    const spy = withParams()
+    try {
+      const { tree } = view({ name: "Ada's helper", state: 'notConnected', heardFromAgent: true, keyChanged: true })
+      // The strip's own text, not the strip: the strip also holds the alert icon's glyph.
+      const strip = tree.getByTestId(id('AgentChatKeyChanged'))
+      expect(
+        within(strip).getByText(
+          `ConnectedAgents.KeyChanged ${JSON.stringify({ name: "Ada's helper", interpolation: { escapeValue: false } })}`
+        )
+      ).toBeTruthy()
+      expect(strip.props.accessibilityRole).toBe('alert')
+      expect(stateLines(tree)).toEqual([])
+      expect(tree.queryByText(/ChatNotAnswered/)).toBeNull()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  test('CONTROL: no changed key, no such strip, and the "not answered" strip stays', () => {
+    for (const keyChanged of [false, undefined]) {
+      const { tree } = view({ state: 'notConnected', heardFromAgent: true, keyChanged })
+      expect(tree.queryByTestId(id('AgentChatKeyChanged'))).toBeNull()
+      expect(tree.queryByText(/ConnectedAgents\.KeyChanged/)).toBeNull()
+      expect(stateLines(tree)).toEqual(['ConnectedAgents.ChatNotAnsweredInAWhile ConnectedAgents.ChatWhereItAnswers'])
+      tree.unmount()
+    }
   })
 
   // What a sent message shows (the accepted-wording brief of 2026-12-01, part 2): one line under the newest message
@@ -570,10 +599,21 @@ describe('AgentChatScreen', () => {
       state: 'notConnected',
       unanswered: 1,
       stopped: false,
+      keyChanged: false,
       react: jest.fn(),
       removeReaction: jest.fn(),
       retry: jest.fn(),
     }
+  })
+
+  test("passes the hook's keyChanged to the view: the strip shows when it is true", () => {
+    mockChat = { ...mockChat, keyChanged: true }
+    expect(screen().tree.getByTestId(id('AgentChatKeyChanged'))).toBeTruthy()
+  })
+
+  test('CONTROL: keyChanged false, no strip', () => {
+    mockChat = { ...mockChat, keyChanged: false }
+    expect(screen().tree.queryByTestId(id('AgentChatKeyChanged'))).toBeNull()
   })
 
   // 283.5: the agent's replies counted in the Messages badge for ever, since nothing marked them seen.

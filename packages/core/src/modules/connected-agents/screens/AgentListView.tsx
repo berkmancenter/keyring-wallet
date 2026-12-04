@@ -56,6 +56,9 @@ export function rowActions(agent: AgentRowData): Array<'extend' | 'revoke' | 're
   }
 }
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the details do). */
+const RAW = { interpolation: { escapeValue: false } }
+
 const ACTION_TEST_ID: Record<'extend' | 'revoke' | 'remove' | 'connectAgain', string> = {
   extend: testIdWithKey('AgentRowExtend'),
   revoke: testIdWithKey('AgentRowRevoke'),
@@ -340,7 +343,7 @@ const AgentListView: React.FC<AgentListViewProps> = ({
                   >
                     <Icon name="alert-outline" size={20} color={AGENT_COLORS.warnText} accessibilityElementsHidden />
                     <ThemedText style={styles.warnText}>
-                      {t('ConnectedAgents.KeyChanged', { name: agent.name })}
+                      {t('ConnectedAgents.KeyChanged', { name: agent.name, ...RAW })}
                     </ThemedText>
                   </View>
                 ) : null}
