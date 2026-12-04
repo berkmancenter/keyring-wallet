@@ -14,6 +14,7 @@ const ButtonImpl = ({
   testID,
   onPress,
   disabled = false,
+  busy,
   maxfontSizeMultiplier,
   children,
   ref,
@@ -78,6 +79,7 @@ const ButtonImpl = ({
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
       accessibilityRole={'button'}
+      {...(busy === undefined ? {} : { accessibilityState: { disabled, busy } })}
       onPressIn={() => setIsActive(!disabled && true)}
       onPressOut={() => setIsActive(false)}
       testID={testID}

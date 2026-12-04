@@ -4039,6 +4039,7 @@
     "RevokeOtherVta": "\"{{name}}\" pertence a outro VTA, diferente do vinculado agora. Vincule esse VTA para revogá-lo.",
     "OtherVtaLine": "Conectado por outro VTA, diferente do vinculado agora.",
     "Remove": "Remover",
+    "Removing": "Removendo…",
     "NotFinishedLine": "A conexão não foi concluída.",
     "ConnectAgain": "Conectar novamente",
     "NameThisAgent": "Dê um nome a este agente",
