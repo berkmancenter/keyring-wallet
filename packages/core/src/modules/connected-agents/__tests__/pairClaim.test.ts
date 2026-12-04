@@ -87,6 +87,34 @@ describe("reading the agent's verdict (R6, R9), held to vectors/pairing.json", (
   })
 
   it.each([
+    ['another key from the vectors', () => pairing.refuse.find((c) => isVerdict(c) && c.reason === 'issuer')!.document],
+    [
+      'a sender naming a did:web',
+      () => ({ ...pairing.valid.find((c) => isVerdict(c))!.document, issuer: 'did:web:sender-chose-this.example' }),
+    ],
+  ])('a verdict from %s is ignored before any DID is resolved', async (_name, doc) => {
+    const resolveDidDocument = jest.fn(async (did: string) => DidKey.fromDid(did).didDocument)
+    const reading = await readVerdict({ dids: { resolveDidDocument } } as never, doc(), {
+      pairingKey: pairing.valid.find((c) => isVerdict(c))!.receiver.did,
+      link: LINK,
+    })
+    expect(reading).toEqual({ kind: 'ignore', why: 'issuer' })
+    expect(resolveDidDocument).not.toHaveBeenCalled()
+  })
+
+  it("CONTROL: a verdict from the link's _from is checked by that DID", async () => {
+    const waiting = pairing.valid.find((c) => isVerdict(c) && c.document.payload.result === 'waiting')!
+    const resolveDidDocument = jest.fn(async (did: string) => DidKey.fromDid(did).didDocument)
+    const reading = await readVerdict({ dids: { resolveDidDocument } } as never, waiting.document, {
+      pairingKey: waiting.receiver.did,
+      link: LINK,
+    })
+    expect(reading).toEqual({ kind: 'waiting' })
+    expect(resolveDidDocument.mock.calls.map(([did]) => did)).toEqual(expect.arrayContaining([LINK.agentDid]))
+    expect(resolveDidDocument.mock.calls.every(([did]) => did === LINK.agentDid)).toBe(true)
+  })
+
+  it.each([
     ['not an object', 'waiting'],
     ['a claim, not a verdict', { type: 'keyring/agent/pair-claim/1.0', payload: {}, proof: {} }],
   ])('%s is ignored', async (_name, doc) => {

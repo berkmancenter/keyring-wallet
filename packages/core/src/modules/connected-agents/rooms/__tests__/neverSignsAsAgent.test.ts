@@ -63,7 +63,7 @@ const SIGNER_IMPORTS = new Set([
 const VERIFY_ONLY = ['rooms/delegationRecord.ts', 'rooms/hooks.ts']
 
 /** The functions whose own parameters are signers passed through: their callers are what is checked. */
-const PASS_THROUGH = new Set(['signEnvelope', 'signIntroduction', 'vtaVdcSigner', 'issueVdc'])
+const PASS_THROUGH = new Set(['signEnvelope', 'signIntroduction', 'vtaVdcSigner', 'issueVdc', 'signPairMessage'])
 
 /** A name that is the agent's DID or key. */
 const AGENT = /^(agentDid|authorDid|credentialSubject|agentKey\w*|agentVerificationMethod\w*)$/

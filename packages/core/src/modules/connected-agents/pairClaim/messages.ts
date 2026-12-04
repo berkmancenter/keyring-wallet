@@ -128,8 +128,10 @@ function verdictSchemaHolds(p: Record<string, unknown>, typeVersion: string): bo
 }
 
 /**
- * Read a received `pair-verdict`, in R9's order: the proof, that its issuer is the link's `_from`, that it is addressed
- * to this pairing's `K_p`, that it names this request, then its version and form (R6).
+ * Read a received `pair-verdict`, in R9's order: that its issuer is the link's `_from` and its proof verifies by that
+ * key, that it is addressed to this pairing's `K_p`, that it names this request, then its version and form (R6).
+ *
+ * The issuer is compared before any proof is checked, so the only DID ever looked up is the link's agent key.
  */
 export async function readVerdict(
   agent: Agent,
@@ -143,9 +145,9 @@ export async function readVerdict(
   if (type !== 'DataIntegrityProof' || cryptosuite !== 'eddsa-jcs-2022' || proofPurpose !== 'assertionMethod')
     return { kind: 'ignore', why: 'proof' }
   if (typeof doc.issuer !== 'string') return { kind: 'ignore', why: 'schema' }
-  if (!(await verifyDocumentProof(agent, doc, doc.issuer, { proofPurpose: 'assertionMethod' })))
-    return { kind: 'ignore', why: 'proof' }
   if (doc.issuer !== expect.link.agentDid) return { kind: 'ignore', why: 'issuer' }
+  if (!(await verifyDocumentProof(agent, doc, expect.link.agentDid, { proofPurpose: 'assertionMethod' })))
+    return { kind: 'ignore', why: 'proof' }
   if (doc.recipient !== expect.pairingKey) return { kind: 'ignore', why: 'recipient' }
   const p = doc.payload
   if (p.requestId !== expect.link.requestId) return { kind: 'ignore', why: 'request' }
