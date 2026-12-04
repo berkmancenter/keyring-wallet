@@ -266,6 +266,8 @@ export type AcceptanceRefusal = { agentId: string; envelopeId: string; reason: A
 /** What one inbound message came to. */
 export type ControlReceipt =
   | { result: 'noRecord'; chatDid: string }
+  /** The record's agent key changed without Keyring seeing it (`keyChanged`): chat from it waits until the person decides. */
+  | { result: 'keyChanged'; agentId: string }
   | { result: 'refused'; agentId: string; refusal: EnvelopeRefusal; detail: string }
   | { result: 'heartbeat'; agentId: string; at: string }
   /** Not a message: this phone's introduction to the agent was sent ({@link AgentControl.sendIntroduction}). */
@@ -421,6 +423,11 @@ export class AgentControl {
     if (!record || record.chatDid !== inbound.chatDid) {
       // Nobody here to verify it against: dropped (and acknowledged), never acted on.
       return this.emit({ result: 'noRecord', chatDid: inbound.chatDid })
+    }
+    if (record.keyChanged) {
+      // Reconcile moved `agentDid` to a key Keyring did not witness. Until the person decides (Revoke, or reconnect),
+      // nothing from that key is acted on or shown.
+      return this.emit({ result: 'keyChanged', agentId: record.id })
     }
     const nowMs = this.now
     const { check, acted } = await receiveEnvelope(
