@@ -9,6 +9,7 @@ import { VtaNoAnswer, VtaTaskDropped } from '../../trust-tasks/module/VtaClient'
 import { VtiRefusal, VtiSentNoAnswer } from '../../trust-tasks/module/vtiAgent'
 import { DeviceActionRefused } from '../../trust-tasks/module/vtaOwner'
 import { keepListing, resetKeptListings } from '../keptListings'
+import * as messageCache from '../messageCache'
 import {
   emptyMessageCache,
   keepRoomPosts,
@@ -101,13 +102,17 @@ function room(options: { keptAt?: number; validUntil?: string; copy?: boolean } 
     notRead: boolean
     me?: { did: string }
     silent?: readonly string[]
+    /** The community the room keeps copies for; null: the room keeps none. */
+    community?: string | null
   }
   const open = async (props: Partial<Props> = {}) => {
     if (options.copy !== false) await keep()
     const view = renderHook<ReturnType<typeof useRoomPosts>, Props>(
       (p) =>
         useRoomPosts(service, ROOM, p.me, p.enabled, true, undefined, {
-          ...(p.enabled ? { messageCache: { communityDid: LAB, validUntil: options.validUntil } } : {}),
+          ...(p.enabled && p.community !== null
+            ? { messageCache: { communityDid: p.community ?? LAB, validUntil: options.validUntil } }
+            : {}),
           seedBeforeRoom: true,
           roomNotRead: p.notRead,
           roomNoAnswer: p.noAnswer,
@@ -240,6 +245,55 @@ it.each([
   const view = await r.open()
   await r.fail(0, new RoomsNoAnswer('x', silent))
   expect(words(view)).toEqual(stays ? ['kept a'] : undefined)
+})
+
+describe('a copy that arrives after the room changed', () => {
+  afterEach(() => jest.restoreAllMocks())
+
+  /** Copy reads from the `from`-th on wait until `arrive`. */
+  const holdCopyReads = (from: number) => {
+    const real = messageCache.readRoomPosts
+    let n = 0
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    jest.spyOn(messageCache, 'readRoomPosts').mockImplementation(async (...args) => {
+      if (n++ >= from) await gate
+      return real(...args)
+    })
+    return async () => {
+      release()
+      await flush()
+    }
+  }
+  const OTHER = { did: 'did:key:other' }
+  const changes: [string, { me?: { did: string }; community?: string | null }, boolean][] = [
+    ['who acts in it', { me: OTHER }, false],
+    ['its community', { community: 'did:webvh:other' }, false],
+    ['whether it keeps copies', { community: null }, false],
+    ['CONTROL: nothing', {}, true],
+  ]
+
+  it.each(changes)('at the opening, %s: drawn only if nothing changed', async (_name, change, drawn) => {
+    const arrive = holdCopyReads(0)
+    const r = room()
+    const view = await r.open()
+    expect(view.result.current.posts).toBeUndefined()
+    view.rerender({ enabled: true, noAnswer: false, notRead: false, me: ME, ...change })
+    await arrive()
+    expect(words(view)).toEqual(drawn ? ['kept a'] : undefined)
+  })
+
+  it.each(changes)('after nobody answered, %s: kept only if nothing changed', async (_name, change, kept) => {
+    const arrive = holdCopyReads(1)
+    const r = room()
+    const view = await r.open()
+    expect(words(view)).toEqual(['kept a'])
+    await r.fail(0, NO_ANSWER[0][1])
+    view.rerender({ enabled: true, noAnswer: false, notRead: false, me: ME, ...change })
+    await arrive()
+    expect(words(view)).toEqual(kept ? ['kept a'] : undefined)
+    expect(view.result.current.saved).toBe(kept)
+  })
 })
 
 describe('asking again', () => {
