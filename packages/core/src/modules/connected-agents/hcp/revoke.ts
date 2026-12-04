@@ -614,6 +614,7 @@ function runHcpNotice(shared: SharedHcpNotice, id: string): void {
       port: d.current.port,
       store: d.current.store,
       clock: d.current.clock ?? defaultClock,
+      ...(d.current.vtaDid ? { vtaDid: d.current.vtaDid } : {}),
       ...(d.current.management ? { management: d.current.management } : {}),
     }
   }

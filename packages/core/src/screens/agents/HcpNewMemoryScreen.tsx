@@ -4,7 +4,7 @@
  *
  * - "Save" adds the text as a person-declared `general_preferences` entry (`hcp/newMemory.ts`: tokenless, its subject
  *   the session's manager DID), in the language the app is showing.
- * - Once saved, the screen goes back to where it was opened from.
+ * - Once saved, the screen goes back to where it was opened from and a short "Memory saved." toast shows.
  *
  * As the design draws it, New memory opens from the agent's details, under "What <name> remembers"
  * (`HcpAgentDetailsScreen.tsx`).
@@ -15,11 +15,14 @@
 import type { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import Toast from 'react-native-toast-message'
+
+import { ToastType } from '../../components/toast/BaseToast'
 
 import { useHcpActions } from '../../modules/connected-agents/hcp/hooks'
 import type { HcpMemoryLanguage } from '../../modules/connected-agents/hcp/newMemory'
 import HcpNewMemoryView from '../../modules/connected-agents/hcp/screens/HcpNewMemoryView'
-import { hcpLanguageOf } from '../../modules/connected-agents/hcp/screens/useHcpCopy'
+import { hcpLanguageOf, useHcpCopy } from '../../modules/connected-agents/hcp/screens/useHcpCopy'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 
 type HcpNewMemoryScreenProps = StackScreenProps<MyAgentStackParams, Screens.HcpNewMemory>
@@ -33,13 +36,17 @@ export function hcpMemoryLanguageOf(language: string): HcpMemoryLanguage {
 const HcpNewMemoryScreen: React.FC<HcpNewMemoryScreenProps> = ({ navigation, route }) => {
   const { i18n } = useTranslation()
   const actions = useHcpActions()
+  const hcp = useHcpCopy()
   const language = hcpMemoryLanguageOf(i18n?.language ?? 'en')
 
   const onSave = useCallback(
     (text: string) => actions.newMemory({ text, language, now: new Date() }),
     [actions, language]
   )
-  const onDone = useCallback(() => navigation.goBack(), [navigation])
+  const onDone = useCallback(() => {
+    Toast.show({ type: ToastType.Success, text1: hcp('MemorySaved'), position: 'bottom', visibilityTime: 3000 })
+    navigation.goBack()
+  }, [navigation, hcp])
 
   return <HcpNewMemoryView name={route.params.name} onSave={onSave} onDone={onDone} />
 }
