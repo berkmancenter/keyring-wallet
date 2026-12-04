@@ -289,6 +289,8 @@ describe('ConnectedAgents words', () => {
       // P1's rooms switch (agentRoomsFlag.ts), exported for the Developer screen's "Agents in rooms (P1)" row (B3-Z):
       // a switch, like agentConnectFlag, with no words.
       'index.ts -> agentRoomsFlag',
+      // D63 pairing's switch (d63Flag.ts), exported for its Developer row: a switch, like the two above, with no words.
+      'index.ts -> d63Flag',
       'index.ts -> hcp/hcpFlag',
       // T1's add flow (backlog 3, Section B): fb's room hooks in, the views out; mounted by RoomInfo behind the switch.
       'modules/rooms/components/AddAgentFlow.tsx -> rooms/hooks',

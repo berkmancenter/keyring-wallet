@@ -78,6 +78,7 @@ const SIGNS_AS: Record<string, string> = {
   lock: "the phone's deviceEnrol lock key",
   chatDid: "Keyring's chat identity (`K_c`), a key the phone minted",
   granterDid: 'the granter, a DID the phone created (`signIntroduction` checks it is held)',
+  pairingKey: "the phone's pairing key (`K_p`), a fresh did:key the phone minted for one D63 pairing",
 }
 
 const isTestPath = (rel: string) =>
