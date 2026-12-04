@@ -23,6 +23,7 @@ import { useHcpActions } from '../../modules/connected-agents/hcp/hooks'
 import type { HcpMemoryLanguage } from '../../modules/connected-agents/hcp/newMemory'
 import HcpNewMemoryView from '../../modules/connected-agents/hcp/screens/HcpNewMemoryView'
 import { hcpLanguageOf, useHcpCopy } from '../../modules/connected-agents/hcp/screens/useHcpCopy'
+import { useToastAboveTabBar } from '../../modules/trust-tasks/screens/aboveTabBar'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 
 type HcpNewMemoryScreenProps = StackScreenProps<MyAgentStackParams, Screens.HcpNewMemory>
@@ -37,6 +38,7 @@ const HcpNewMemoryScreen: React.FC<HcpNewMemoryScreenProps> = ({ navigation, rou
   const { i18n } = useTranslation()
   const actions = useHcpActions()
   const hcp = useHcpCopy()
+  const toastBottomOffset = useToastAboveTabBar()
   const language = hcpMemoryLanguageOf(i18n?.language ?? 'en')
 
   const onSave = useCallback(
@@ -44,9 +46,15 @@ const HcpNewMemoryScreen: React.FC<HcpNewMemoryScreenProps> = ({ navigation, rou
     [actions, language]
   )
   const onDone = useCallback(() => {
-    Toast.show({ type: ToastType.Success, text1: hcp('MemorySaved'), position: 'bottom', visibilityTime: 3000 })
+    Toast.show({
+      type: ToastType.Success,
+      text1: hcp('MemorySaved'),
+      position: 'bottom',
+      bottomOffset: toastBottomOffset,
+      visibilityTime: 3000,
+    })
     navigation.goBack()
-  }, [navigation, hcp])
+  }, [navigation, hcp, toastBottomOffset])
 
   return <HcpNewMemoryView name={route.params.name} onSave={onSave} onDone={onDone} />
 }
