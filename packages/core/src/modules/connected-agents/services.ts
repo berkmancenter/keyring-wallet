@@ -8,6 +8,7 @@
 
 import { taskDigestMultibase } from '@bifold/trust-tasks'
 import type { Agent } from '@credo-ts/core'
+import i18n from 'i18next'
 
 import type { RoomsService } from '../rooms/types'
 import { signDocumentProof, verifyDocumentProof } from '../trust-tasks/documentProof'
@@ -49,6 +50,7 @@ import {
 import type { AdministratorSigner } from './deviceEnrolDraft'
 import type { AgentActionsPort, ConnectedAgentsServices, CredentialsPort } from './ConnectedAgentsProvider'
 import type { HcpPorts } from './hcp/hooks'
+import { adoptListedHcpGrants, HCP_LISTED_EVERY_MS } from './hcp/listedGrants'
 import { reconcileHcpApprovals } from './hcp/reconcile'
 import { deleteMemory, previewDelete, type DeleteMemoryPorts } from './deleteMemory'
 import { AgentConnectDriver } from './driver'
@@ -385,6 +387,11 @@ export function connectedAgentsServices(
   }
   // Whether the reconcile has said that no introduction was tried for want of a control: once per stretch without one.
   let saidNoControl = false
+  // The VTA's grant list (`./hcp/listedGrants.ts`): when it was last asked, whether a pull to refresh asked for it now,
+  // and whether this build has said once that it could not be read.
+  let lastListedAt: number | undefined
+  let listedAskedNow = false
+  let saidListedNotRead = false
   // "Answers other people" (fb-P1e): agents whose change was stored while no control was bound, sent once one is;
   // and the app's language as the settings document names it, which `setSettingsLocale` keeps current.
   const untold = new Set<string>()
@@ -631,6 +638,29 @@ export function connectedAgentsServices(
       await step(scope, 'hcp', (g) =>
         reconcileHcpApprovals(g({ store: hcp.store, source: hcp.source, port: hcp.port, clock: hcp.clock, vtaDid }))
       )
+      // Rows for the live grants this phone has no record of, from the VTA's own grant list, after the approvals in
+      // flight are settled. At most once per HCP_LISTED_EVERY_MS, as the context sweep below, unless a pull to refresh
+      // asked (`askListedGrantsNow`). A VTA that does not list the task (0.90.0 to 0.92.0) is silent; any other failure
+      // is said once per build, with no ids.
+      const management = hcp.management
+      const listedAt = clock()
+      if (
+        management &&
+        (listedAskedNow || lastListedAt === undefined || listedAt - lastListedAt >= HCP_LISTED_EVERY_MS)
+      ) {
+        await step(scope, 'hcpListed', async (g) => {
+          // Counted once the step starts, as the sweep is: a VTA that fails is not asked again at once.
+          lastListedAt = listedAt
+          listedAskedNow = false
+          const outcome = await adoptListedHcpGrants(
+            g({ management, store: hcp.store, clock: hcp.clock, vtaDid, language: () => i18n.language ?? 'en' })
+          )
+          if (!outcome.ok && outcome.kind !== 'unsupported' && !saidListedNotRead) {
+            saidListedNotRead = true
+            releaseWarn(`${RECONCILE_LOG_PREFIX} the VTA's grant list was not read`)
+          }
+        })
+      }
     }
     // The actions for these two steps are built on the step's guarded ports, so what they write after a late answer is
     // refused like any other.
@@ -765,6 +795,9 @@ export function connectedAgentsServices(
     // re-issued as one; each active or expired agent's entry is read once, kept for drift; with the P1 switch on, each
     // given credential's vault status is reconciled with its memory item and the agent told (§3.15, 7.23 K23-d); and
     // grants with 48 hours or less left are re-issued from those reads (§3.4).
+    askListedGrantsNow: () => {
+      listedAskedNow = true
+    },
     reconcile: () => {
       if (!reconciling) {
         // Cleared by this run's own end only: an abandoned run ending late must not clear a newer one.

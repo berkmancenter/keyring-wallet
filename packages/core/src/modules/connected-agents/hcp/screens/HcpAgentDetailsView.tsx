@@ -137,7 +137,7 @@ const HcpAgentDetailsView: React.FC<HcpAgentDetailsViewProps> = ({
 
       {connection.unchecked ? (
         <ThemedText testID={testIdWithKey('HcpAgentDetailsUnchecked')}>
-          {hcp('ConnectionUnchecked', { name: connection.name })}
+          {hcp(connection.listed ? 'ConnectionListed' : 'ConnectionUnchecked', { name: connection.name })}
         </ThemedText>
       ) : null}
 
