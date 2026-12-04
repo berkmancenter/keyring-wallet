@@ -34,7 +34,7 @@
  */
 import { useAgent } from '@bifold/react-hooks'
 import type { Agent } from '@credo-ts/core'
-import React, { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { type Container, ContainerContext, TOKENS } from '../../container-api'
@@ -42,6 +42,7 @@ import type { RoomsService } from '../rooms/types'
 import { vtaAgent, type VtaAgentState } from '../trust-tasks/module/vtaAgent'
 import { GenericRecordsIdentityStore } from '../trust-tasks/module/VtiIdentityStore'
 import { isAgentConnectEnabled } from './agentConnectFlag'
+import { errorName } from './chat/errorName'
 import { chatIdentityKms } from './chat/chatIdentity'
 import { createAgentChat } from './chat/mountChat'
 import { AgentChatProvider, chatModuleEvents } from './chat/useAgentChat'
@@ -49,6 +50,7 @@ import { ConnectedAgentsProvider, type ConnectedAgentsServices, useSettingsLocal
 import { isHcpEnabled } from './hcp/hcpFlag'
 import { HcpPortsProvider, hcpPorts } from './hcp/hooks'
 import { registerHcpDecideHook } from './hcp/requestsHook'
+import { removalsOf } from './removals'
 import { connectedAgentsServices } from './services'
 import { AgentConnectionStore } from './store'
 
@@ -164,7 +166,7 @@ function holdBuild(agent: Agent, vtaDid: string, build: SharedBuild): () => void
       build.chatStarted = false
       // Said where a release build keeps it: the next agent screen's mount starts the chat again.
       agent.config?.logger?.warn(
-        `[ConnectedAgents:Root] the agent chat did not start; the next agent screen tries again: ${(error as Error)?.message ?? String(error)}`
+        `[ConnectedAgents:Root] the agent chat did not start; the next agent screen tries again: ${errorName(error)}`
       )
     })
   }
@@ -210,6 +212,11 @@ const Mounted: React.FC<{ children: React.ReactNode; noVta?: React.ReactNode }> 
     }
     return holdBuild(agent, vtaDid, built)
   }, [agent, vtaDid, built])
+
+  // In the layout phase: before the effects of the screens inside, whose list is told every reason kept as it subscribes.
+  useLayoutEffect(() => {
+    if (agent && vtaDid) removalsOf(agent, vtaDid)
+  }, [agent, vtaDid])
 
   // fb-P1e: an app-language change sends the settings again in that locale (behind the P1 switch); once per build.
   const { i18n } = useTranslation()

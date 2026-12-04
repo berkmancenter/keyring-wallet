@@ -354,6 +354,7 @@ describe('ConnectedAgents words', () => {
       // IN-1283: an agent code opened from outside goes to the AI agents tab; a Connect screen says it is open.
       'navigators/outsideAgentCode.ts -> agentCode',
       'navigators/useForgetExpiredAgentCode.ts -> agentCode',
+      'navigators/useForgetExpiredAgentCode.ts -> removals',
       // Messages lists the agent chats, inside the root when the switch is on and a VTA is administered (283.5).
       'navigators/withAgentChats.tsx -> ConnectedAgentsRoot',
       'navigators/withAgentChats.tsx -> agentConnectFlag',
@@ -424,6 +425,7 @@ describe('ConnectedAgents words', () => {
       // The pairing command, as for AiAgentsScreen above. TODO(D63): remove.
       'screens/agents/ConnectAgentScreen.tsx -> pairCommand',
       'screens/agents/ConnectAgentScreen.tsx -> pairing',
+      'screens/agents/ConnectAgentScreen.tsx -> removals',
       'screens/agents/ConnectAgentScreen.tsx -> screens/ApproveView',
       'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectAgentForm',
       'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectFailureView',
@@ -686,6 +688,73 @@ describe('MemoryPicker', () => {
     expect(onCreate).toHaveBeenCalledWith('Housing')
     const housing = rows(tree).find((r) => r.props.accessibilityLabel === 'Housing')
     expect(housing?.props.accessibilityState.checked).toBe(true)
+  })
+
+  // With nothing listed yet, only a spinner was drawn (or an empty list). "New memory" waits for the list, which the
+  // picker's own check of a name needs.
+  it('while the memories are listed, shows a spinner and "New memory", which cannot be pressed', () => {
+    const picker = (loading: boolean) => (
+      <MemoryPicker
+        memories={loading ? [] : MEMORIES}
+        loading={loading}
+        selected={[]}
+        onToggle={jest.fn()}
+        onCreate={jest.fn()}
+      />
+    )
+    const tree = show(picker(true))
+    expect(tree.getByTestId(id('MemoryPickerLoading'))).toBeTruthy()
+    expect(tree.queryAllByTestId(id('MemoryPickerRow'))).toHaveLength(0)
+    expect(tree.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(true)
+    fireEvent.press(tree.getByTestId(id('MemoryPickerNew')))
+    expect(tree.queryByTestId(id('MemoryPickerName'))).toBeNull()
+  })
+
+  it('once listed, has no spinner, and "New memory" opens its name field', () => {
+    const tree = show(<Harness onCreate={jest.fn()} />)
+    expect(tree.queryByTestId(id('MemoryPickerLoading'))).toBeNull()
+    expect(tree.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(false)
+    fireEvent.press(tree.getByTestId(id('MemoryPickerNew')))
+    expect(tree.getByTestId(id('MemoryPickerName'))).toBeTruthy()
+  })
+
+  it('when the memories could not be listed, says so and offers "Try again"; "New memory" cannot be pressed', () => {
+    const onTryAgain = jest.fn()
+    const tree = show(
+      <MemoryPicker
+        memories={[]}
+        failed
+        onTryAgain={onTryAgain}
+        selected={[]}
+        onToggle={jest.fn()}
+        onCreate={jest.fn()}
+      />
+    )
+    expect(tree.getByText('ConnectedAgents.MemoriesLoadFailed')).toBeTruthy()
+    expect(tree.queryByTestId(id('MemoryPickerLoading'))).toBeNull()
+    expect(tree.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(true)
+    fireEvent.press(tree.getByTestId(id('MemoryPickerNew')))
+    expect(tree.queryByTestId(id('MemoryPickerName'))).toBeNull()
+    fireEvent.press(tree.getByTestId(id('MemoriesTryAgain')))
+    expect(onTryAgain).toHaveBeenCalledTimes(1)
+  })
+
+  it('a name being typed when the list is read again cannot be created until it is read', () => {
+    const onCreate = jest.fn()
+    const picker = (loading: boolean) => (
+      <MemoryPicker memories={[]} loading={loading} selected={[]} onToggle={jest.fn()} onCreate={onCreate} />
+    )
+    const tree = show(picker(false))
+    fireEvent.press(tree.getByTestId(id('MemoryPickerNew')))
+    fireEvent.changeText(tree.getByTestId(id('MemoryPickerName')), 'Housing')
+    tree.rerender(<BasicAppContext>{picker(true)}</BasicAppContext>)
+    expect(tree.getByTestId(id('MemoryPickerName')).props.value).toBe('Housing')
+    fireEvent(tree.getByTestId(id('MemoryPickerName')), 'submitEditing')
+    fireEvent.press(tree.getByTestId(id('MemoryPickerCreate')))
+    expect(onCreate).not.toHaveBeenCalled()
+    tree.rerender(<BasicAppContext>{picker(false)}</BasicAppContext>)
+    fireEvent.press(tree.getByTestId(id('MemoryPickerCreate')))
+    expect(onCreate).toHaveBeenCalledWith('Housing')
   })
 
   it('refuses a name already taken without asking the VTA', async () => {

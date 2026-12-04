@@ -8,6 +8,7 @@ import {
   takeAgentCode,
 } from '../../modules/connected-agents/agentCode'
 import { setAgentConnectEnabled } from '../../modules/connected-agents/agentConnectFlag'
+import { onRemovalEnded, removalsForTests, startRemoval } from '../../modules/connected-agents/removals'
 import { useForgetExpiredAgentCode } from '../useForgetExpiredAgentCode'
 
 const KEY = `did:key:z6Mk${'h'.repeat(44)}`
@@ -67,4 +68,33 @@ it('the wallet is unlocked: an old one is forgotten, with nothing said', () => {
   waiting(OLD)
   renderHook(() => useForgetExpiredAgentCode(true))
   expect(heldAgentCode()).toBeUndefined()
+})
+
+describe('why a Remove failed unseen', () => {
+  const failUnseen = async () => {
+    startRemoval('a', 'A', async () => ({ ok: false, code: 'unreachable' }))
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+  }
+  const told = () => {
+    const list = jest.fn(() => true)
+    onRemovalEnded(list)()
+    return list.mock.calls.length
+  }
+  beforeEach(() => removalsForTests())
+  afterAll(() => removalsForTests())
+
+  it('is not kept once the wallet locks', async () => {
+    const { rerender } = renderHook(({ unlocked }: { unlocked: boolean }) => useForgetExpiredAgentCode(unlocked), {
+      initialProps: { unlocked: true },
+    })
+    await failUnseen()
+    rerender({ unlocked: false })
+    expect(told()).toBe(0)
+  })
+
+  it('CONTROL: unlocked, it is', async () => {
+    renderHook(() => useForgetExpiredAgentCode(true))
+    await failUnseen()
+    expect(told()).toBe(1)
+  })
 })

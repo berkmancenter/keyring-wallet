@@ -25,6 +25,7 @@ import {
   sendOutcomeName,
 } from '../carrier'
 import type { ChatIdentityKms } from '../chatIdentity'
+import { agentLabel } from '../agentLabel'
 
 // The real session packs keys through Credo; here only the shape of what it packs is read.
 jest.mock('@credo-ts/core', () => ({
@@ -296,6 +297,25 @@ describe('the closed mediator (§2.4, §2.5)', () => {
       code: 'authorization.acl.not_self_manageable',
     })
     expect(fake.sent).toHaveLength(0)
+  })
+
+  it.each([
+    ['a code this file knows', 'authorization.permission', 'authorization.permission'],
+    ['any other text', 'no route to did:key:z6MkSecret at 10.0.0.5', 'other'],
+  ])("a self-grant's answer is logged by a known code only: %s", async (_name, code, printed) => {
+    const info = jest.spyOn(logger, 'info')
+    const { carrier, store, fake } = setup()
+    const record = await connected(store)
+    fake.session.ask.mockResolvedValueOnce({
+      id: 'e-1',
+      type: 'https://trusttasks.org/binding/didcomm/0.1/envelope',
+      body: { type: 'https://trusttasks.org/spec/trust-task-error/0.1', payload: { code } },
+    })
+    await carrier.send(record, text('x'))
+    const lines = (info.mock.calls as unknown[][]).map((c) => String(c[0])).filter((l) => l.includes('self-grant'))
+    info.mockRestore()
+    expect(lines).toEqual([expect.stringMatching(new RegExp(`: ${printed}$`))])
+    expect(lines[0]).not.toMatch(/did:|10\.0\.0\.5/)
   })
 
   it('a self-grant answered without the right on (a trust-task-error document) is closedMediator', async () => {
@@ -861,12 +881,13 @@ describe('every send says what it came to, by name, where a release build keeps 
     arrange(t)
     const result = await t.carrier.send(record, text('a private word'))
     expect(sendOutcomeName(result)).toBe(name)
-    // The whole line: what was sent (its kind), to whom (a prefix, as every release line names a DID), what it came to.
-    expect(lines()).toEqual([`[ConnectedAgents:ChatCarrier] send 2.0/message to ${AGENT.slice(0, 24)}…: ${name}`])
-    // Names only: not the whole DID of anyone, no address, not the message, not an error's words.
+    // The whole line: what was sent (its kind), to which agent (its number), what it came to.
+    expect(lines()).toEqual([`[ConnectedAgents:ChatCarrier] send 2.0/message to ${agentLabel(AGENT)}: ${name}`])
+    // Names only: no DID or a part of one, no address, not the message, not an error's words.
     for (const secret of [
       AGENT,
       MEDIATOR,
+      'did:',
       'a private word',
       'ECONNREFUSED',
       '10.0.0.5',
@@ -1013,7 +1034,7 @@ describe('every send says what it came to, by name, where a release build keeps 
     })
     expect(lines()).toHaveLength(1)
     expect(lines()[0].endsWith(': unreachable/noMediator@mediator')).toBe(true)
-    expect(lines()[0]).toContain('listen: ')
+    expect(lines()[0]).toContain(`listen for ${agentLabel(AGENT)}: `)
     // By name only: no identifier of the agent's, not even the start of one.
     expect(lines()[0]).not.toContain('did:')
   })

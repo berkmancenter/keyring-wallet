@@ -81,6 +81,19 @@ const pressDelete = async (view: ReturnType<typeof show>) => {
 }
 
 describe('MemoriesListView', () => {
+  it('memories that could not be read: says so with "Try again", never an empty list or a spinner', () => {
+    const onTryAgain = jest.fn()
+    const view = show(
+      <MemoriesListView memories={[]} failed onTryAgain={onTryAgain} formatDate={formatDate} onDelete={jest.fn()} />
+    )
+    expect(view.getByText('ConnectedAgents.MemoriesLoadFailed')).toBeTruthy()
+    fireEvent.press(view.getByTestId(id('MemoriesTryAgain')))
+    expect(onTryAgain).toHaveBeenCalledTimes(1)
+    // Control: read, with none, there is no such line.
+    const none = show(<MemoriesListView memories={[]} formatDate={formatDate} onDelete={jest.fn()} />)
+    expect(none.queryByTestId(id('MemoriesFailed'))).toBeNull()
+  })
+
   it('heads the list "Your memories" and draws one row per memory, each with "Delete"', () => {
     const view = show(
       <MemoriesListView memories={[EDU, HEALTH]} counts={{}} formatDate={formatDate} onDelete={jest.fn()} />

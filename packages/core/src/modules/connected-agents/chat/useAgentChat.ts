@@ -56,6 +56,7 @@ import { withKeyLock } from '../../trust-tasks/module/keyedRecords'
 import { isAgentRoomsEnabled } from '../agentRoomsFlag'
 import type { AgentConnectionStore } from '../store'
 import type { AgentConnection } from '../types'
+import { agentLabel } from './agentLabel'
 import { sendOutcomeName } from './carrier'
 import { agentChatConnectionId } from './chatIdentity'
 import {
@@ -67,6 +68,7 @@ import {
   type LiveAgentConnection,
 } from './control'
 import { ENVELOPE_TYPE, newEnvelopeId } from './envelope'
+import { errorName } from './errorName'
 import { type MentionReport, type MentionReportStore, MemoryMentionReportStore } from './mentionReport'
 
 export const LOG_PREFIX = '[ConnectedAgents:AgentChat]'
@@ -435,7 +437,7 @@ export class AgentChatService {
       if (!record) return { result: 'noRecord' }
       const events = await this.deps.events.list(chatConnectionOf(record))
       const event = events.find((e) => e.role === 'sent' && e.eventId === eventId)
-      if (!event || deliveryOf(event) !== 'notSent') throw new Error(`chat: ${eventId} is not a message to send again`)
+      if (!event || deliveryOf(event) !== 'notSent') throw new Error('chat: not a message to send again')
       if (this.mismatched.has(agentId)) return { result: 'versionMismatch' }
       if (unansweredOf(events) >= AGENT_CHAT_STOP_AFTER) return { result: 'stopped' }
       return this.deliver(record, event)
@@ -502,11 +504,11 @@ export class AgentChatService {
               ? 'refused'
               : 'notSent'
     } catch (error) {
-      this.deps.logger?.info(`${LOG_PREFIX} a send failed: ${error instanceof Error ? error.name : typeof error}`)
+      this.deps.logger?.info(`${LOG_PREFIX} a send to ${agentLabel(record.id)} failed: ${errorName(error)}`)
       delivery = 'notSent'
     }
     // Said each time, the outcome and why by name only: a message not sent left no line at all (IN-1286).
-    this.deps.logger?.info(`${LOG_PREFIX} a message: ${delivery} (${reason})`)
+    this.deps.logger?.info(`${LOG_PREFIX} a message to ${agentLabel(record.id)}: ${delivery} (${reason})`)
     event.setTag(DELIVERY_TAG, delivery)
     event.setTag(DELIVERY_REASON_TAG, reason)
     if (reason === 'notConfirmed' && event.getTag(HELD_FOR_TAG) === undefined) {
@@ -603,12 +605,12 @@ export class AgentChatService {
     // TODO(strict again once the agent-connect plugin sends ULIDs): its event ids are opaque today (QWF3-84FN).
     const parsed = parseChatEvent(envelope.payload, { now: this.now, opaqueIds: true })
     if (!parsed.ok) {
-      this.deps.logger?.info(`${LOG_PREFIX} a chat event from ${agentId} was dropped: ${parsed.reason}`)
+      this.deps.logger?.info(`${LOG_PREFIX} a chat event from ${agentLabel(agentId)} was dropped: ${parsed.reason}`)
       return
     }
     const event = parsed.event
     if (event.type === 'timer') {
-      this.deps.logger?.info(`${LOG_PREFIX} a timer change from ${agentId} was dropped: not carried in P0`)
+      this.deps.logger?.info(`${LOG_PREFIX} a timer change from ${agentLabel(agentId)} was dropped: not carried in P0`)
       return
     }
     const connectionId = chatConnectionOf(record)

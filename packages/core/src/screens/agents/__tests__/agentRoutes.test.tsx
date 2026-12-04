@@ -824,6 +824,57 @@ describe('Remove, while it runs', () => {
       }
     )
 
+    it('the last agent removed, the list read with the VTA on this visit: no spinner and no failure while it is read again', async () => {
+      listOf([expired()], never())
+      const { answer } = held()
+      const nav = navigation()
+      const view = list(nav)
+      fireEvent.press(view.getByTestId(id('AgentRowRemove')))
+      // The read that follows has not answered: the list is loading, and holds what it held.
+      listOf([expired()], { ...never(), loading: true })
+      await answer({ ok: true })
+      expect(view.queryAllByTestId(id('AgentRow'))).toHaveLength(0)
+      expect(view.queryByTestId(id('AgentListFailed'))).toBeNull()
+      expect(view.queryByTestId(id('AgentListLoading'))).toBeNull()
+      fireEvent.press(view.getByTestId(id('AgentListConnect')))
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.ConnectAgent)
+    })
+
+    it('it fails unseen, and the agent is connected again: the list does not say why', async () => {
+      const { answer } = held()
+      const first = list()
+      await pressRemove(first, 'AgentRowRemove')
+      first.unmount()
+      await answer({ ok: false, code: 'revokeNotConfirmed' })
+      mockHooks.useAgentPairing = jest.fn(() => ({
+        state: {
+          phase: 'confirmed',
+          agent: { agentDid: A, name: 'Notes helper', expiresAt: '2099-01-01T12:00:00.000Z' },
+        },
+        start: jest.fn(),
+        scan: jest.fn(),
+        enterNumber: jest.fn(),
+        approve: jest.fn(),
+        cancel: jest.fn(),
+      }))
+      show(<ConnectAgentScreen {...screenProps(navigation())} />).unmount()
+      const again = list()
+      await act(async () => undefined)
+      expect(again.queryByTestId(id('AgentRowRemoveLine'))).toBeNull()
+    })
+
+    it('it fails with no screen open: the list says why when it is drawn again', async () => {
+      const { answer } = held()
+      const first = list()
+      await pressRemove(first, 'AgentRowRemove')
+      first.unmount()
+      await answer({ ok: false, code: 'revokeNotConfirmed' })
+      const again = list()
+      await act(async () => undefined)
+      expect(again.getByTestId(id('AgentRowRemoveLine'))).toBeTruthy()
+      expect(again.queryByTestId(id('AgentRowRemoving'))).toBeNull()
+    })
+
     it('an agent connected again under the same record id is drawn, once a list was read without it', async () => {
       const { answer } = held()
       const view = list()
@@ -3984,6 +4035,81 @@ describe('"Try again" on memories a grant has not reached', () => {
     })
     await waitFor(() => expect(agentActions.retryPending).toHaveBeenCalledTimes(1))
     expect(ask()).toHaveBeenCalledTimes(2)
+  })
+})
+
+// Until the memories are listed, the picker shows that it is reading, and never an empty list.
+describe('the memory picker before the memories are listed', () => {
+  const listing = (loading: boolean, memories: Array<{ id: string; name: string; containsOthers: boolean }>) => {
+    mockHooks.useMemories = jest.fn(() => ({
+      memories,
+      loading,
+      create: jest.fn(async () => ({ ok: false, code: 'failed' })),
+    }))
+  }
+  const WORK = [{ id: 'keyring-memory-a', name: 'Work', containsOthers: false }]
+  const details = () => {
+    const view = show(
+      <AgentDetailsScreen {...screenProps(navigation(), { agentId: 'did:key:agent-1', name: 'Notes helper' })} />
+    )
+    fireEvent.press(view.getByTestId(id('AgentDetailsChangeMemories')))
+    return view
+  }
+  const connect = () => {
+    // Its own pairing, at the form: the mocks keep what an earlier test left.
+    mockHooks.useAgentPairing = jest.fn(() => ({
+      state: { phase: 'idle' },
+      start: jest.fn(),
+      scan: jest.fn(),
+      enterNumber: jest.fn(),
+      approve: jest.fn(),
+      cancel: jest.fn(),
+    }))
+    return show(<ConnectAgentScreen {...screenProps(navigation())} />)
+  }
+
+  it.each([
+    ['Change memories', details],
+    ['Connect an agent', connect],
+  ] as const)('%s: a spinner, and "New memory" that cannot be pressed', (_name, open) => {
+    listing(true, [])
+    const view = open()
+    expect(view.getByTestId(id('MemoryPickerLoading'))).toBeTruthy()
+    expect(view.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(true)
+  })
+
+  it.each([
+    ['Change memories', details],
+    ['Connect an agent', connect],
+  ] as const)('%s: a list that could not be read says so, and "Try again" reads it', (_name, open) => {
+    const refresh = jest.fn(async () => undefined)
+    mockHooks.useMemories = jest.fn(() => ({ memories: [], loading: false, failed: true, refresh, create: jest.fn() }))
+    const view = open()
+    expect(view.queryByTestId(id('MemoryPickerLoading'))).toBeNull()
+    expect(view.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(true)
+    fireEvent.press(view.getByTestId(id('MemoriesTryAgain')))
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['Change memories', details],
+    ['Connect an agent', connect],
+  ] as const)('%s: a list read again keeps what is shown', (_name, open) => {
+    listing(true, WORK)
+    const view = open()
+    expect(view.queryByTestId(id('MemoryPickerLoading'))).toBeNull()
+    expect(view.getAllByTestId(id('MemoryPickerRow'))).toHaveLength(1)
+    expect(view.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(false)
+  })
+
+  it.each([
+    ['Change memories', details],
+    ['Connect an agent', connect],
+  ] as const)('%s: an owner with no memories, once read, can make one', (_name, open) => {
+    listing(false, [])
+    const view = open()
+    expect(view.queryByTestId(id('MemoryPickerLoading'))).toBeNull()
+    expect(view.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(false)
   })
 })
 

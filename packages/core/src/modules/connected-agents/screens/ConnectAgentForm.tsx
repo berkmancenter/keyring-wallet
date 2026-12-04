@@ -43,6 +43,7 @@ export type ConnectFormChoice = {
 }
 
 const NO_PERSONAS: ActingAsPersona[] = []
+const NO_MEMORIES: PickerMemory[] = []
 
 const PURPOSE_KEY: Record<AgentPurpose, string> = {
   personalisation: 'ConnectedAgents.PurposePersonalisation',
@@ -77,8 +78,12 @@ const styles = StyleSheet.create({
 
 export interface ConnectAgentFormProps {
   guard: ConnectGuard
-  /** The owner's memories; undefined while they are listed. */
+  /** The owner's memories; undefined until they are listed. */
   memories?: PickerMemory[]
+  /** They could not be listed: "Continue" does not wait for them, and the agent has no memory until one is added. */
+  memoriesFailed?: boolean
+  /** Lists them again. */
+  onReadMemories?: () => void
   /**
    * The owner's personas. With more than one, "Acting as" asks which; with 0 or 1 from the start nothing is asked. Once
    * it has asked, it keeps asking for this connect even if the list shrinks.
@@ -123,6 +128,8 @@ export interface ConnectAgentFormProps {
 const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
   guard,
   memories,
+  memoriesFailed = false,
+  onReadMemories,
   personas = NO_PERSONAS,
   onCreateMemory,
   onContinue,
@@ -185,7 +192,10 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
   // Once the connect has asked, "Continue" waits for a choice that is in the current list (§7.7).
   const ownerPersonaDid = asksPersona ? personas.find((p) => p.did === personaDid)?.did : undefined
   const ready =
-    trimmed.length > 0 && !naming && memories !== undefined && (!asksPersona || ownerPersonaDid !== undefined)
+    trimmed.length > 0 &&
+    !naming &&
+    (memories !== undefined || memoriesFailed) &&
+    (!asksPersona || ownerPersonaDid !== undefined)
   const choice = (): ConnectFormChoice => ({
     name: trimmed,
     memoryContexts: selected,
@@ -232,17 +242,16 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
         <ActingAsRow personas={personas} selected={ownerPersonaDid} onSelect={setPersonaDid} ask={asksPersona} />
 
         <ThemedText style={styles.section}>{t('ConnectedAgents.MemoryItCanUse')}</ThemedText>
-        {memories === undefined ? (
-          <ActivityIndicator testID={testIdWithKey('ConnectAgentMemoriesLoading')} />
-        ) : (
-          <MemoryPicker
-            memories={memories}
-            selected={selected}
-            onToggle={toggle}
-            onCreate={onCreateMemory}
-            onNamingChange={setNaming}
-          />
-        )}
+        <MemoryPicker
+          memories={memories ?? NO_MEMORIES}
+          loading={memories === undefined && !memoriesFailed}
+          failed={memories === undefined && memoriesFailed}
+          onTryAgain={onReadMemories}
+          selected={selected}
+          onToggle={toggle}
+          onCreate={onCreateMemory}
+          onNamingChange={setNaming}
+        />
         <ThemedText style={styles.helper}>{t('ConnectedAgents.NameHelper')}</ThemedText>
 
         <ThemedText style={styles.section}>{t('ConnectedAgents.PurposesTitle')}</ThemedText>
