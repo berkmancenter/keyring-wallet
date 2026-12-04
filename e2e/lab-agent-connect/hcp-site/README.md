@@ -6,8 +6,10 @@ says **"Test site, not OAuth"**.
 
 What it does:
 
-1. **Connect.** Its server runs the agent's CLI, `vta-agent-memory hcp connect` (fork.10 or later, built with HCP). The
-   page shows the CLI's QR code, the 4-digit number, and the link to paste instead of scanning.
+1. **Connect.** The page asks for your VTA's address first (it starts with `did:webvh:`). Copy it from your VTA host's
+   page; Keyring does not show it yet. The site uses it for this visit only and keeps nothing. Its server then runs the
+   agent's CLI, `vta-agent-memory hcp connect` (fork.10 or later, built with HCP), with that address. The page shows
+   the CLI's QR code, the 4-digit number, and the link to paste instead of scanning.
 2. **Approve.** In Keyring: My Agent → AI agents → Memory access → Connect an agent, then scan or paste, type the
    number and Approve.
 3. **Read.** The site asks two fixed questions and shows the answers, each with its "may be used until" time.
@@ -21,7 +23,6 @@ On the Mac that runs the lab, with a VTA that serves HCP (its `[hcp]` settings n
 
 ```sh
 HCP_SITE_PLUGIN=/path/to/vta-agent-memory \
-HCP_SITE_VTA_DID=<the lab VTA's DID> \
 HCP_SITE_HOME=<an empty folder of its own> \
 node e2e/lab-agent-connect/hcp-site/server.mjs
 ```
@@ -29,8 +30,8 @@ node e2e/lab-agent-connect/hcp-site/server.mjs
 It listens on `127.0.0.1:8787` only (`HCP_SITE_PORT` changes the port). To open it from another Mac:
 `ssh -L 8787:127.0.0.1:8787 <the lab Mac>`, then browse to `http://127.0.0.1:8787/`.
 
-The VTA's DID, tunnel addresses and folders live in that environment only, never in this repository. Each visit gets
-a new home folder under `HCP_SITE_HOME`. One visit runs at a time, because only one CLI process can connect as the
+The site has no VTA of its own: each visit uses the address typed on the page. Tunnel addresses and folders live in
+the environment only, never in this repository. Each visit gets a new home folder under `HCP_SITE_HOME`. One visit runs at a time, because only one CLI process can connect as the
 site's HCP identity.
 
 ## How it reads the CLI
