@@ -61,6 +61,9 @@ import { openConnectFor } from './connectRoute'
  */
 export const LIST_LOAD_WAIT_MS = 30 * 1000
 
+/** How often the HCP list is read again while its screen is shown (10 s). */
+export const HCP_LIST_POLL_MS = 10 * 1000
+
 /** True once `waiting` has held for `LIST_LOAD_WAIT_MS`; false whenever it stops, and again from each new `attempt`. */
 function useWaitedTooLong(waiting: boolean, attempt: number): boolean {
   const [tooLong, setTooLong] = useState(false)
@@ -245,7 +248,9 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigati
   )
 
   // Read again on each return (the details may have changed or removed one); the first focus is the mount's own read.
-  const focused = useRef(false)
+  // A list mounted while the screen is already focused (it follows the lane check) has had that first focus, so its
+  // first return is a return.
+  const focused = useRef(navigation.isFocused?.() ?? false)
   useEffect(
     () =>
       navigation.addListener('focus', () => {
@@ -396,8 +401,10 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
   const scanNotice = useScanNotice(() => setScanning(false), navigation)
   const [revoking, setRevoking] = useState<string | undefined>()
 
-  // Read again on each return (a connect may have added one); the first focus is the mount's own read.
-  const focused = useRef(false)
+  // Read again on each return (a connect may have added one); the first focus is the mount's own read. A list mounted
+  // while the screen is already focused (it follows the lane check) has had that first focus, so its first return is
+  // a return.
+  const focused = useRef(navigation.isFocused?.() ?? false)
   useEffect(
     () =>
       navigation.addListener('focus', () => {
@@ -406,6 +413,14 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
       }),
     [navigation, refresh]
   )
+  // And again every HCP_LIST_POLL_MS while the screen is shown, so a connection made elsewhere (the agent's side
+  // finishing after the phone's approval) appears without a return.
+  const shownNow = useIsFocused()
+  useEffect(() => {
+    if (!shownNow) return
+    const timer = setInterval(() => void refresh(), HCP_LIST_POLL_MS)
+    return () => clearInterval(timer)
+  }, [shownNow, refresh])
 
   // The code decides the path (283.9): an HCP link to HCP connect, any other to the base connect.
   const onLink = useCallback(
