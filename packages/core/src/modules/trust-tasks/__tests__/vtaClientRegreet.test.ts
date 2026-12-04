@@ -111,6 +111,29 @@ describe('a task that is never answered', () => {
   })
 })
 
+describe('a task that is answered', () => {
+  const answered = async (type: string) => {
+    const { client, answerLast, logger } = tspClient()
+    const asked = client.task(type, {}, 5_000)
+    await flush()
+    answerLast()
+    await asked
+    return logger.info.mock.calls.map((c) => String(c[0])).filter((line) => line.includes('answer to '))
+  }
+
+  it('says, at Info, which task it was and how long the answer took, with no id and no DID', async () => {
+    const lines = await answered('https://trusttasks.org/spec/rooms/keys/browse/0.6')
+    expect(lines).toEqual([expect.stringMatching(/answer to rooms\/keys\/browse\/0\.6 in \d+ ms$/)])
+    expect(lines.join('\n')).not.toMatch(/did:|urn:uuid/)
+  })
+
+  it('names a hidden vetting task only as one, never by its type', async () => {
+    const lines = await answered('https://trusttasks.org/spec/vta/pcs/prove/0.1')
+    expect(lines).toEqual([expect.stringMatching(/answer to a hidden task in \d+ ms$/)])
+    expect(lines.join('\n')).not.toContain('pcs')
+  })
+})
+
 describe('greeting the VTA again after an ask over TSP got no answer', () => {
   afterEach(() => jest.useRealTimers())
 

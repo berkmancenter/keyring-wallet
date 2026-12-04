@@ -974,6 +974,9 @@ function answeredEntry(task: string, answer: unknown): VtaAclEntry {
 
 const nowSec = () => Math.floor(Date.now() / 1000)
 
+/** A task's type as a log line names it: its path and version, without the spec's address. */
+const taskLogName = (type: string): string => type.replace(/^https?:\/\/[^/]+\/(spec\/)?/, '')
+
 const CONSENT_REQUIRED = 'auth:consent_required'
 
 /**
@@ -2511,6 +2514,12 @@ export class VtaClient {
         )
         throw new VtaNoAnswer(type, timeoutMs)
       }
+
+      // How long the answer took, by task name, kept in a release build (slow rooms, D2). A hidden vetting task is
+      // named as one, never by its type. No id and no DID.
+      this.agent.config.logger.info(
+        `${LOG_PREFIX} answer to ${isHiddenVettingType(type) ? 'a hidden task' : taskLogName(type)} in ${Date.now() - sentAt} ms`
+      )
 
       // An auth/ACL refusal never reaches the task handler: the VTA answers
       // with a DIDComm problem-report (`app_err_to_response`, handlers.rs),
