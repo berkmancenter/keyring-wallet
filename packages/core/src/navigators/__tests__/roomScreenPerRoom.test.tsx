@@ -50,7 +50,7 @@ jest.mock('../../modules/chat/draft', () => ({
 const id = (key: string) => testIdWithKey(key)
 const A = 'did:webvh:r:a'
 const B = 'did:webvh:r:b'
-const ME = { [A]: { did: 'did:peer:2.me-in-a' }, [B]: { did: 'did:peer:2.me-in-b' } }
+const ME: Record<string, { did: string }> = { [A]: { did: 'did:peer:2.me-in-a' }, [B]: { did: 'did:peer:2.me-in-b' } }
 const NOOR = { did: 'did:peer:noor' }
 const ALL = { listed: ['kind', 'inReplyTo', 'writtenAt', 'editedAt'], canSeal: true, unresolved: false }
 
