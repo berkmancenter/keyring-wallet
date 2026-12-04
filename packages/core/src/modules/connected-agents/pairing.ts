@@ -25,7 +25,7 @@
  * @module connected-agents/pairing
  */
 
-import { sanitizeLabel } from '../trust-tasks/module/triggerLink'
+import { AGENT_CONNECT_D63_MINOR, sanitizeLabel } from '../trust-tasks/module/triggerLink'
 import { deriveHandle } from './handle'
 import { LockoutState, PairingLockout } from './lockout'
 
@@ -366,16 +366,20 @@ const TERMINAL: PairingState['phase'][] = ['confirmed', 'notFinished', 'cancelle
 /**
  * Classify a link the scanner accepted inside "Connect an agent": the fallback's `agent-connect` flow, or the
  * `auth/oob` sign-in flow whose `_from` is a VTA (the purpose is learned at the claim, and checked there).
- * Undefined for anything else, which the screen answers as any code it cannot use.
+ * Undefined for anything else, which the screen answers as any code it cannot use. A D63 code (agent-connect 0.2, read
+ * only while its switch is on) is not the fallback's: granting it without the number check is what D63 stops, so it is
+ * undefined here until D63's own pairing takes it.
  */
 export function pairingLinkFromTrigger(trigger: {
   flow: string | null
   from: string
   id: string
   exp: number | null
+  task?: { major: number; minor: number } | null
 }): PairingLink | undefined {
   if (trigger.exp === null) return undefined
-  if (trigger.flow === 'agent-connect' && trigger.from.startsWith('did:key:'))
+  const d63 = trigger.task?.major === 0 && trigger.task.minor === AGENT_CONNECT_D63_MINOR
+  if (trigger.flow === 'agent-connect' && !d63 && trigger.from.startsWith('did:key:'))
     return { kind: 'fallback', agentDid: trigger.from, requestId: trigger.id, exp: trigger.exp }
   if (trigger.flow === 'sign-in' && !trigger.from.startsWith('did:key:'))
     return { kind: 'oob', vtaDid: trigger.from, requestId: trigger.id, exp: trigger.exp }

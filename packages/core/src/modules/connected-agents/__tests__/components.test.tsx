@@ -330,6 +330,10 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/useRoomSend.ts -> rooms/hooks',
       'modules/rooms/useRoomSend.ts -> rooms/mentions',
       'modules/trust-tasks/module/triggerLink.ts -> agentConnectFlag',
+      // The link reader takes an agent-connect 0.2 code only while the D63 switch is on, and reads its `_m` with the
+      // pairing's own mediator list. No words.
+      'modules/trust-tasks/module/triggerLink.ts -> d63Flag',
+      'modules/trust-tasks/module/triggerLink.ts -> pairClaim/mediators',
       'modules/trust-tasks/module/vtiLinks.ts -> agentConnectFlag',
       // My devices marks a row that reads as an AI agent with the same "AI agent" tag (the existing Rooms.AgentBadge
       // string); such a row is there only when the AI agents screen does not offer it. No new words.
