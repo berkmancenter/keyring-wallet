@@ -531,6 +531,25 @@ describe('the first chat message goes once the introduction is sent', () => {
       expect((await t.messages()).at(-1)).toEqual(['notSent', NOT_BY_ITSELF])
     })
 
+    it('CONTROL: waiting for the mediator is no failed try, however often', async () => {
+      const t = await introduced()
+      await leftAs(t, 'A', 'sending')
+      await leftAs(t, 'B', 'sending')
+      t.answer.next = () => ({ result: 'paced', retryAt: t.clock.now + 30 * SECOND, retryAfterMs: 30 * SECOND })
+      const tried: string[] = []
+      const send = t.control.sendEnvelope.bind(t.control)
+      jest.spyOn(t.control, 'sendEnvelope').mockImplementation(async (record, type, payload, options) => {
+        tried.push((payload.content as { text: string }).text)
+        return send(record, type, payload, options)
+      })
+      for (let i = 0; i < HELD_BACK_TRIES + 2; i++) {
+        await t.service.start()
+        await settle()
+        t.service.stop()
+      }
+      expect(tried).toEqual(Array(HELD_BACK_TRIES + 2).fill('A'))
+    })
+
     it('CONTROL: waiting for the agent is no failed try, however often', async () => {
       const t = await freshPairing()
       for (const text of ['A', 'B']) {
