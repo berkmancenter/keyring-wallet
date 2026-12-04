@@ -13,6 +13,7 @@ import { openChatOf } from '../../components/InAppMessageNotifier'
 import { setAgentConnectEnabled } from '../../modules/connected-agents/agentConnectFlag'
 import { Screens, Stacks, TabStacks } from '../../types/navigators'
 import { testIdWithKey } from '../../utils/testable'
+import ContactStack from '../ContactStack'
 import MessageStack from '../MessageStack'
 import MyAgentStack from '../MyAgentStack'
 
@@ -28,6 +29,11 @@ jest.mock('../roomsWithAgents', () => ({
   RoomPartWithAgents: () => null,
 }))
 jest.mock('../../screens/Messages', () => ({ __esModule: true, default: () => null }))
+jest.mock('../../modules/vrc/screens/ListContacts', () => ({ __esModule: true, default: () => null }))
+jest.mock('../../modules/vrc/components/WitnessHeaderButton', () => ({ __esModule: true, default: () => null }))
+jest.mock('../../components/tour/AttachTourStep', () => ({
+  AttachTourStep: ({ children }: { children: unknown }) => children,
+}))
 jest.mock('../../screens/agents/AiAgentsScreen', () => ({ __esModule: true, default: () => null }))
 jest.mock('../../components/chat/useChatAttended', () => ({ useChatAttended: () => true }))
 jest.mock('../../modules/connected-agents/ownerName', () => ({ useAgentOwnerName: () => undefined }))
@@ -53,6 +59,7 @@ const TabStack = () => (
   <Tabs.Navigator screenOptions={{ unmountOnBlur: true }}>
     <Tabs.Screen name={TabStacks.MessageStack} component={MessageStack} />
     <Tabs.Screen name={TabStacks.MyAgentStack} component={MyAgentStack} />
+    <Tabs.Screen name={TabStacks.ContactStack} component={ContactStack} />
   </Tabs.Navigator>
 )
 
@@ -66,6 +73,14 @@ const OPENERS: [string, (nav: Nav, agent: typeof A) => void][] = [
     (nav, agent) =>
       nav.navigate(Stacks.TabStack, {
         screen: TabStacks.MyAgentStack,
+        params: { screen: Screens.AgentChat, initial: false, params: agent },
+      }),
+  ],
+  [
+    'Contacts',
+    (nav, agent) =>
+      nav.navigate(Stacks.TabStack, {
+        screen: TabStacks.ContactStack,
         params: { screen: Screens.AgentChat, initial: false, params: agent },
       }),
   ],
