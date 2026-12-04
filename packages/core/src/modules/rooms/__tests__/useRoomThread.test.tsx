@@ -37,6 +37,44 @@ describe('useRoomThread', () => {
     expect(result.current.held.get('m')?.author).toBe(noor)
   })
 
+  const like = (version: number, value: string, author: Identity) =>
+    post('r', { version, kind: 'reaction', inReplyTo: { key: 'a' }, text: toInertText(value), author })
+  const tally = (view: { current: RoomThreadView }) =>
+    view.current.reactions.get('a')?.map((t) => [t.value, t.others.map((o) => o.did)])
+
+  test('an empty version withdraws only when its author wrote the version it replaces', () => {
+    const { result, rerender } = hook(jest.fn(), [like(1, '👍', noor), post('a')])
+    rerender({ posts: [like(2, '🎉', noor), post('a')], room: 'room' })
+    expect(tally(result)).toEqual([['🎉', [noor.did]]])
+    // Someone else writes another value: it counts for them.
+    rerender({ posts: [like(3, '👎', ines), post('a')], room: 'room' })
+    expect(tally(result)).toEqual([['👎', [ines.did]]])
+    // They empty the version they wrote: their withdrawal. Nothing counts, and the earlier 🎉 does not come back.
+    rerender({ posts: [like(4, '', ines), post('a')], room: 'room' })
+    expect(tally(result)).toBeUndefined()
+  })
+
+  test("the first author empties a version someone else wrote: no withdrawal, and that person's value counts", () => {
+    const { result, rerender } = hook(jest.fn(), [like(1, '🎉', noor), post('a')])
+    rerender({ posts: [like(2, '👎', ines), post('a')], room: 'room' })
+    rerender({ posts: [like(3, '', noor), post('a')], room: 'room' })
+    expect(tally(result)).toEqual([['👎', [ines.did]]])
+  })
+
+  test('the author empties it, then someone else empties it: nothing counts', () => {
+    const { result, rerender } = hook(jest.fn(), [like(1, '👍', noor), post('a')])
+    rerender({ posts: [like(2, '', noor), post('a')], room: 'room' })
+    expect(tally(result)).toBeUndefined()
+    rerender({ posts: [like(3, '', ines), post('a')], room: 'room' })
+    expect(tally(result)).toBeUndefined()
+  })
+
+  test("CONTROL: someone else empties the author's reaction: no withdrawal, and it goes on counting for the author", () => {
+    const { result, rerender } = hook(jest.fn(), [like(1, '👍', noor), post('a')])
+    rerender({ posts: [like(2, '', ines), post('a')], room: 'room' })
+    expect(tally(result)).toEqual([['👍', [noor.did]]])
+  })
+
   test('a record that could not be read is not held: its listing says nothing of what it is', () => {
     const { result } = hook(jest.fn(), [post('m', { unread: true })])
     expect(result.current.held.has('m')).toBe(false)

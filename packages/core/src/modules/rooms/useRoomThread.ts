@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { postOf, type RoomPost, withRepliesToReactions } from './roomPosts'
+import { postOf, reactionValueOf, type RoomPost, withRepliesToReactions } from './roomPosts'
 import { foldRoomRecords, type HeldRecord, type RoomThread } from './roomThread'
 import type { Identity, RoomsService } from './types'
 
@@ -68,13 +68,29 @@ export function useRoomThread(
   }, [service, roomId, actingAs, offPage])
 
   return useMemo(() => {
-    // Only what was read: a listing entry doesn't say what a record is, and the first version seen stays.
+    // Only what was read: a listing entry doesn't say what a record is, and the first version seen stays. A reaction's
+    // value follows its latest version: a new value from anyone, and an empty one only from the author of the version
+    // it replaces (a withdrawal). An empty version by anyone else changes nothing, so the value goes on counting.
     for (const post of posts) {
-      if (post.unread || post.retracted || heldNow.current.has(post.key)) continue
+      if (post.unread || post.retracted) continue
+      const reaction = post.kind === 'reaction'
+      const value = reaction ? reactionValueOf(post) : undefined
+      const was = heldNow.current.get(post.key)
+      if (was) {
+        if (!reaction) continue
+        if (value !== undefined) {
+          if (value !== was.value || post.author?.did !== was.valueBy?.did)
+            heldNow.current.set(post.key, { ...was, value, valueBy: post.author, mine: post.mine })
+        } else if (was.value !== undefined && !!post.author && post.author.did === was.valueBy?.did) {
+          heldNow.current.set(post.key, { ...was, value: undefined, valueBy: post.author, mine: post.mine })
+        }
+        continue
+      }
       heldNow.current.set(post.key, {
         author: post.author,
         kind: post.kind,
-        reactsTo: post.kind === 'reaction' ? post.inReplyTo?.key : undefined,
+        reactsTo: reaction ? post.inReplyTo?.key : undefined,
+        ...(reaction ? { value, valueBy: post.author, mine: post.mine } : {}),
       })
     }
     const marked = targets.size ? withAnswersToTargets(posts, targets) : posts
