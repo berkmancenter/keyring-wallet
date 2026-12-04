@@ -581,11 +581,12 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
     const ports = hcpPorts(a, VTA, session, () => FIXTURE_NOW, fakeApprovalSource())
     await connectedAgentsServices(a, VTA, session, async () => [], Date.now, ports).reconcile()
     expect(mockSteps).toEqual(HCP_ORDER)
-    // The step is given the ports through the reconcile's guard (`reconcileGuard`): the same four members, and calls
-    // through them reach the real ports.
+    // The step is given the ports through the reconcile's guard (`reconcileGuard`): the same members, and calls
+    // through them reach the real ports. The session's VTA goes with them, so a record of another VTA is left alone.
     expect(mockReconcileHcpApprovals).toHaveBeenCalledTimes(1)
     const given = mockReconcileHcpApprovals.mock.calls[0][0]
-    expect(Object.keys(given).sort()).toEqual(['clock', 'port', 'source', 'store'])
+    expect(Object.keys(given).sort()).toEqual(['clock', 'port', 'source', 'store', 'vtaDid'])
+    expect(given.vtaDid).toBe(VTA)
     // Typed as the members this test calls: the ports' declared types are narrower (`Pick`s) than what they hold.
     type Called = {
       store: { list(): Promise<unknown> }

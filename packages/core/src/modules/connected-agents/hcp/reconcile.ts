@@ -41,6 +41,7 @@
  *
  * @module connected-agents/hcp/reconcile
  */
+import { belongsToOtherVta } from '../revoke'
 import type { HcpApprovalSource } from './approvals'
 import { isHcpEnabled } from './hcpFlag'
 import {
@@ -94,6 +95,12 @@ export interface HcpReconcileDeps {
   source: Pick<HcpApprovalSource, 'list'>
   port: HcpVtaPort
   clock: () => Date
+  /**
+   * The VTA of the session. A record made through another VTA is not asked about and nothing is concluded from this
+   * VTA's answers about it (`otherVta`); it is left as it is. Records with no `vtaDid`, or no session VTA, are
+   * reconciled as before.
+   */
+  vtaDid?: string
 }
 
 type RevokeOutcome =
@@ -106,14 +113,17 @@ type RevokeOutcome =
 export type HcpReconcileOutcome = { id: string; threadId: string; grantId?: string } & (
   | { outcome: 'completed' }
   | { outcome: 'waiting' }
+  /** The record was made through another VTA than the session's: nothing was asked and the record is unchanged. */
+  | { outcome: 'otherVta' }
   | RevokeOutcome
-  | ({ retiring: true } & ({ outcome: 'current' } | RevokeOutcome))
+  | ({ retiring: true } & ({ outcome: 'current' } | { outcome: 'otherVta' } | RevokeOutcome))
 )
 
 /** The connection a confirmed approval in flight becomes. */
 function connectionOf(flight: HcpApprovalInFlight, approvedAt: Date): HcpConnection {
   return {
     id: flight.id,
+    ...(flight.vtaDid ? { vtaDid: flight.vtaDid } : {}),
     name: flight.name,
     ...(flight.grantId ? { grantId: flight.grantId } : {}),
     ...(flight.grantIssuedAt ? { grantIssuedAt: flight.grantIssuedAt } : {}),
@@ -203,6 +213,7 @@ async function sendRevoke(
 async function reconcileOne(deps: HcpReconcileDeps, flight: HcpApprovalInFlight): Promise<HcpReconcileOutcome> {
   const { id, threadId } = flight
   const ids = { id, threadId, ...(flight.grantId ? { grantId: flight.grantId } : {}) }
+  if (belongsToOtherVta(flight, deps.vtaDid)) return { ...ids, outcome: 'otherVta' }
   const existing = await deps.store.get(id)
   if (existing?.threadId === threadId) {
     await deps.store.removeInFlight(id, threadId)
@@ -216,7 +227,7 @@ async function reconcileOne(deps: HcpReconcileDeps, flight: HcpApprovalInFlight)
   const requestEnds = Date.parse(flight.approvalExpiresAt)
   if (approval?.status === 'approved' && !superseded) {
     const approvedAt = new Date(Math.min(now.getTime(), Number.isNaN(requestEnds) ? now.getTime() : requestEnds))
-    await deps.store.complete(connectionOf(flight, approvedAt), now)
+    await deps.store.complete(connectionOf(flight, approvedAt), now, { stamp: false })
     return { ...ids, outcome: 'completed' }
   }
   const settled = approval?.status === 'approved' || approval?.status === 'denied' || approval?.status === 'expired'
@@ -237,6 +248,7 @@ async function reconcileOne(deps: HcpReconcileDeps, flight: HcpApprovalInFlight)
 async function reconcileRetiring(deps: HcpReconcileDeps, retiring: HcpRetiringGrant): Promise<HcpReconcileOutcome> {
   const { id, threadId } = retiring
   const ids = { id, threadId, ...(retiring.grantId ? { grantId: retiring.grantId } : {}) }
+  if (belongsToOtherVta(retiring, deps.vtaDid)) return { ...ids, retiring: true, outcome: 'otherVta' }
   // Read and removed in one locked step: a `complete` between a separate read and remove could retire this grant
   // again and have its record removed while the grant is live.
   if (await deps.store.removeRetiringIfCurrent(id, threadId)) {

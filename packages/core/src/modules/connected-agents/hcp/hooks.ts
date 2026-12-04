@@ -54,6 +54,7 @@ import {
 } from './keepConnected'
 import { learnHcpConnectionGrant, learnHcpGrantAfterApproval } from './learnConnectionGrant'
 import { addHcpMemory, type HcpAddMemoryInput, type HcpAddMemoryResult } from './newMemory'
+import { removeHcpConnection } from './grantEnd'
 import { revokeHcpGrant, useHcpNotice, type HcpRevokeResult } from './revoke'
 import { beginHcpApproval, HcpConnectionStore, type HcpRemoveResult, recordHcpApproval } from './store'
 import { type HcpSubjectCache, hcpSubjectStore } from './subject'
@@ -110,7 +111,7 @@ export function hcpPorts(
   source: HcpApprovalSource = vtaAgentApprovalSource()
 ): HcpPorts {
   const port = hcpVtaPort(agent, vtaDid, session)
-  const store = new HcpConnectionStore(agent)
+  const store = new HcpConnectionStore(agent, vtaDid)
   const now = () => new Date(clock())
   return {
     port,
@@ -297,17 +298,21 @@ export function useHcpActions(): {
    * "Removing…" while this runs, and draws the row again on anything but `ok`; `discardNotice` only after the person
    * confirmed.
    */
-  remove: (handle: string, options?: { discardNotice?: boolean }) => Promise<HcpRemoveResult>
+  remove: (
+    handle: string,
+    options?: { discardNotice?: boolean }
+  ) => Promise<HcpRemoveResult | { ok: false; code: 'otherVta' }>
   newMemory: (input: HcpAddMemoryInput) => Promise<HcpAddMemoryResult>
 } {
-  const { port, store, session, subjects, clock } = useHcpPorts()
+  const { port, store, session, subjects, clock, management, vtaDid } = useHcpPorts()
   return useMemo(
     () => ({
-      revoke: (id: string) => revokeHcpGrant({ port, store, clock }, id),
-      remove: (handle: string, options?: { discardNotice?: boolean }) => store.removeEnded(handle, clock(), options),
+      revoke: (id: string) => revokeHcpGrant({ port, store, clock, vtaDid }, id),
+      remove: (handle: string, options?: { discardNotice?: boolean }) =>
+        removeHcpConnection({ store, management, clock, vtaDid }, handle, options),
       newMemory: (input: HcpAddMemoryInput) => addHcpMemory({ port, session, subjects }, input),
     }),
-    [port, store, session, subjects, clock]
+    [port, store, session, subjects, clock, management, vtaDid]
   )
 }
 
@@ -358,7 +363,7 @@ export function useHcpKeepConnected(): {
  */
 export function useHcpNoticePoll(id: string): HcpConnection | undefined {
   const { port, store, clock, vtaDid } = useHcpPorts()
-  return useHcpNotice({ port, store, clock, scope: vtaDid }, id)
+  return useHcpNotice({ port, store, clock, scope: vtaDid, vtaDid }, id)
 }
 
 /**
