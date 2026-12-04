@@ -164,6 +164,8 @@ export async function signEnrolStatement(
   clock: () => number = Date.now
 ): Promise<Record<string, unknown>> {
   const { subject, communityDid, challenge, enrollmentId, expiresAt } = enrolment
+  // An expiry that is not a time at all would never come.
+  if (!Number.isFinite(expiresAt)) throw new StatementError('badTerms')
   const now = clock()
   if (now >= expiresAt) throw new StatementError('expired')
   const statement = await signStatement(
