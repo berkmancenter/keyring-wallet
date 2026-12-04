@@ -213,7 +213,7 @@ type ListSideProps = { onConnect?: () => void; onRows?: (rows: number) => void }
 
 /** The base list (HCP off), as it was before the HCP lane had a route; on an HCP VTA, the switch's first side. */
 const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigation, onConnect, onRows }) => {
-  const { agents: listed, loading, read, refresh, pull } = useAgentConnections()
+  const { agents: listed, loading, read, refresh, pull } = useAgentConnections({ namesFor: 'list' })
   // One that was removed is not drawn from a read made before it was.
   const { busy: removing, gone } = useRemovals()
   const agents = useMemo(() => (gone.size > 0 ? listed.filter((a) => !gone.has(a.id)) : listed), [listed, gone])
