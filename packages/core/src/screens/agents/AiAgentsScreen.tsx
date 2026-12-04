@@ -43,7 +43,7 @@ import type { AgentActionLine } from '../../modules/connected-agents/components/
 import { AGENT_COLORS } from '../../modules/connected-agents/components/agentStyle'
 import ConnectScanView from '../../modules/connected-agents/screens/ConnectScanView'
 import { usePairCommand } from '../../modules/connected-agents/pairCommand'
-import { forgetGone, onRemovalEnded, startRemoval, useRemovals } from '../../modules/connected-agents/removals'
+import { settleGone, onRemovalEnded, startRemoval, useRemovals } from '../../modules/connected-agents/removals'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 import { ThemedText } from '../../components/texts/ThemedText'
 import { testIdWithKey } from '../../utils/testable'
@@ -215,7 +215,7 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigati
   const { busy: removing, gone } = useRemovals()
   const agents = useMemo(() => (gone.size > 0 ? listed.filter((a) => !gone.has(a.id)) : listed), [listed, gone])
   useEffect(() => {
-    if (read && !loading) forgetGone(new Set(listed.map((a) => a.id)))
+    if (read && !loading) settleGone(new Set(listed.map((a) => a.id)))
   }, [read, loading, listed])
   // The first-time tab (eb, 283.x): the setup steps, or, with no identity on this VTA, how to get one.
   const noIdentity = useNoIdentity(navigation)

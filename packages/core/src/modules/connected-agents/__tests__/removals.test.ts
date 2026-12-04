@@ -1,6 +1,6 @@
 /** The removals of ended agents (removals.ts): one run per record, and its end told once. */
 import { actWaitForTests } from '../actWait'
-import { forgetGone, onRemovalEnded, removalsForTests, startRemoval } from '../removals'
+import { settleGone, onRemovalEnded, removalsForTests, startRemoval } from '../removals'
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 beforeEach(() => {
@@ -44,5 +44,5 @@ it('a listener that stopped is not told; another still is', async () => {
 })
 
 it('forgetting what is not there changes nothing', () => {
-  expect(() => forgetGone(new Set(['a']))).not.toThrow()
+  expect(() => settleGone(new Set(['a']))).not.toThrow()
 })

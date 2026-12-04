@@ -5,7 +5,7 @@
  *
  * - {@link startRemoval}: one run per record (`oneRun`); asked again while it runs, it does nothing.
  * - The record is busy for as long as its run, and no longer: not until some list is read again.
- * - One that was removed is kept in `gone` until a list read without it says so ({@link forgetGone}), so a list that
+ * - One that was removed is kept in `gone` until a list read without it says so ({@link settleGone}), so a list that
  *   still holds the old read does not draw it. The action answers `ok` only once the record is gone.
  * - Whoever is listening when it ends is told, with the line to draw if it was not removed ({@link onRemovalEnded}).
  *
@@ -67,8 +67,8 @@ export function startRemoval(
   })
 }
 
-/** Forgets the removed agents that a list read since no longer holds. `listed` is that list's ids. */
-export function forgetGone(listed: ReadonlySet<string>): void {
+/** Stops hiding the removed agents that a list read since no longer holds. In memory only. `listed` is that list's ids. */
+export function settleGone(listed: ReadonlySet<string>): void {
   const kept = [...state.gone].filter((id) => listed.has(id))
   if (kept.length !== state.gone.size) set({ busy: state.busy, gone: new Set(kept) })
 }
