@@ -174,7 +174,16 @@ const NoChat: React.FC<{ goBack: () => void }> = ({ goBack }) => {
   return null
 }
 
+/**
+ * A chat starts new for each agent. A message notice opens an agent's chat on the route that is already open, with the
+ * new agent in its params, rather than mounting a new screen. So the chat is drawn again from the start for each agent,
+ * and what was typed for one agent never stays in the field of another.
+ */
 const AgentChatScreen: React.FC<AgentChatScreenProps> = (props) =>
-  useAgentChatService() ? <Chat {...props} /> : <NoChat goBack={props.navigation.goBack} />
+  useAgentChatService() ? (
+    <Chat key={props.route.params.agentId} {...props} />
+  ) : (
+    <NoChat goBack={props.navigation.goBack} />
+  )
 
 export default AgentChatScreen
