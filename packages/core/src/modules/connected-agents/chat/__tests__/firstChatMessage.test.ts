@@ -280,6 +280,135 @@ describe('the first chat message goes once the introduction is sent', () => {
     expect(await u.agentReads()).toEqual(['Hi'])
   })
 
+  describe('what waited goes before a new message', () => {
+    /** "A" and "B" wait, and nothing has told the chat that they may go: the gate opened without a word. */
+    const twoWaiting = async () => {
+      const t = await freshPairing()
+      for (const text of ['A', 'B']) {
+        await t.service.send(t.record.id, text)
+        t.clock.now += SECOND
+      }
+      t.service.stop()
+      await t.introduce()
+      await settle()
+      expect(await t.agentReads()).toEqual([])
+      return t
+    }
+
+    it('A and B wait, C is written once they may go: A, B, C', async () => {
+      const t = await twoWaiting()
+      await expect(t.service.send(t.record.id, 'C')).resolves.toMatchObject({ result: 'sent' })
+      expect(await t.agentReads()).toEqual(['A', 'B', 'C'])
+      await t.service.start()
+      await settle()
+      expect(await t.agentReads()).toEqual(['A', 'B', 'C'])
+    })
+
+    it('a reaction too goes after them', async () => {
+      const t = await twoWaiting()
+      const [first] = await t.events.list((await t.current()).chatConnectionId as string)
+      await t.service.react(t.record.id, first.eventId, '👍')
+      expect(t.sent.map(({ plaintext }) => (plaintext.body as { payload?: { type?: string } }).payload?.type)).toEqual(
+        expect.arrayContaining(['message', 'message', 'reaction'])
+      )
+      expect((t.sent.at(-1)?.plaintext.body as { payload?: { type?: string } }).payload?.type).toBe('reaction')
+      expect(await t.agentReads()).toEqual(['A', 'B', undefined])
+    })
+
+    it('one that cannot go does not hold the new one back, and goes the next time', async () => {
+      const t = await twoWaiting()
+      let tries = 0
+      t.answer.next = () => (++tries === 1 ? { result: 'unreachable', reason: 'signIn', step: 'signIn' } : undefined)
+      await t.service.send(t.record.id, 'C')
+      expect(await t.agentReads()).toEqual(['C'])
+      await t.service.start()
+      await settle()
+      expect(await t.agentReads()).toEqual(['C', 'A', 'B'])
+    })
+
+    it('stored messages that cannot be read for it do not hold the new one back', async () => {
+      const t = await twoWaiting()
+      const list = t.events.list.bind(t.events)
+      let reads = 0
+      // The first read is the new message's own (the stop at 20); the second is for what waits.
+      jest.spyOn(t.events, 'list').mockImplementation(async (id) => {
+        if (++reads === 2) throw new Error('storage')
+        return list(id)
+      })
+      await expect(t.service.send(t.record.id, 'C')).resolves.toMatchObject({ result: 'sent' })
+      expect(await t.agentReads()).toEqual(['C'])
+    })
+
+    it('CONTROL: while they may not go, the new one waits after them', async () => {
+      const t = await freshPairing()
+      for (const text of ['A', 'B', 'C']) {
+        await t.service.send(t.record.id, text)
+        t.clock.now += SECOND
+      }
+      expect(await t.agentReads()).toEqual([])
+      await t.introduce()
+      await settle()
+      expect(await t.agentReads()).toEqual(['A', 'B', 'C'])
+    })
+  })
+
+  describe('a heartbeat, read by the control', () => {
+    const heartbeat = (t: Awaited<ReturnType<typeof freshPairing>>) =>
+      t.fromAgent(ENVELOPE_TYPE.heartbeat, { at: new Date(t.clock.now).toISOString() })
+
+    it('sends what waited', async () => {
+      const t = await freshPairing()
+      await t.introduce()
+      await t.set({ keyChanged: true })
+      await t.service.send(t.record.id, 'Hi')
+      await t.set({ keyChanged: false })
+      await settle()
+      expect(await t.agentReads()).toEqual([])
+      t.clock.now += SECOND
+      expect(await heartbeat(t)).toMatchObject({ result: 'heartbeat' })
+      await settle()
+      expect(await t.agentReads()).toEqual(['Hi'])
+    })
+
+    it('reads no stored message once none waits, and does again when one does', async () => {
+      const t = await freshPairing()
+      await t.introduce()
+      await settle()
+      await t.service.send(t.record.id, 'Yo')
+      await heartbeat(t)
+      await settle()
+      const list = jest.spyOn(t.events, 'list')
+      t.clock.now += SECOND
+      await heartbeat(t)
+      await settle()
+      expect(list).not.toHaveBeenCalled()
+      await t.set({ keyChanged: true })
+      await t.service.send(t.record.id, 'Hi')
+      await t.set({ keyChanged: false })
+      t.clock.now += SECOND
+      await heartbeat(t)
+      await settle()
+      expect(await t.agentReads()).toEqual(['Yo', 'Hi'])
+    })
+
+    it('CONTROL: one that waits and may not go yet is looked for each time', async () => {
+      const t = await freshPairing()
+      await t.introduce()
+      await t.set({ keyChanged: true })
+      await t.service.send(t.record.id, 'Hi')
+      for (let i = 0; i < 2; i++) {
+        t.clock.now += SECOND
+        await heartbeat(t)
+        await settle()
+      }
+      await t.set({ keyChanged: false })
+      t.clock.now += SECOND
+      await heartbeat(t)
+      await settle()
+      expect(await t.agentReads()).toEqual(['Hi'])
+    })
+  })
+
   it('a held message goes once, also when it is tried again at the same moment', async () => {
     const t = await freshPairing()
     const { eventId } = (await t.service.send(t.record.id, 'Hi')) as { eventId: string }
