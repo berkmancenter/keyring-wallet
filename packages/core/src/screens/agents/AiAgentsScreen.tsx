@@ -21,7 +21,7 @@ import { useIsFocused } from '@react-navigation/native'
 import type { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ActivityIndicator, Modal, Platform, Pressable, StyleSheet, View } from 'react-native'
+import { ActivityIndicator, Alert, Modal, Platform, Pressable, StyleSheet, View } from 'react-native'
 
 import {
   useAgentActions,
@@ -37,6 +37,7 @@ import { useHoldsAgentCode } from '../../modules/connected-agents/agentCodeHooks
 import { useHcpLane } from '../../modules/connected-agents/hcp/useHcpLane'
 import HcpAgentListView from '../../modules/connected-agents/hcp/screens/HcpAgentListView'
 import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
+import { useHcpCopy } from '../../modules/connected-agents/hcp/screens/useHcpCopy'
 import type { HcpConnection } from '../../modules/connected-agents/hcp/types'
 import AgentListView, { type FirstTimeAgents } from '../../modules/connected-agents/screens/AgentListView'
 import SheetKeyboardLift from '../../modules/trust-tasks/components/SheetKeyboardLift'
@@ -413,6 +414,41 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
   useHoldsAgentCode(scanning)
   const scanNotice = useScanNotice(() => setScanning(false), navigation)
   const [revoking, setRevoking] = useState<string | undefined>()
+  // Remove, on an ended row: the row shows "Removing…" while it runs, and is drawn again on anything but `ok`.
+  const { t } = useTranslation()
+  const hcpWords = useHcpCopy()
+  const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set())
+  // The rows as last drawn, for the name in the question: read when Remove is tapped, not a reason to rebuild it.
+  const drawn = useRef(list)
+  drawn.current = list
+  const removeEnded = useCallback(
+    (id: string) => {
+      const name = drawn.current.find((c) => hcpHandle(c) === id)?.name ?? ''
+      const run = async (discardNotice: boolean): Promise<void> => {
+        setRemoving((now) => new Set(now).add(id))
+        const result = await actions
+          .remove(id, discardNotice ? { discardNotice: true } : undefined)
+          .catch(() => undefined)
+        if (live.current) {
+          setRemoving((now) => {
+            const next = new Set(now)
+            next.delete(id)
+            return next
+          })
+        }
+        // The notice to the agent is still going out: removed only once the person says so.
+        if (result && !result.ok && result.code === 'noticePending' && !discardNotice && live.current) {
+          Alert.alert(hcpWords('RemoveNoticeTitle', { name }), hcpWords('RemoveNoticeBody'), [
+            { text: t('Global.Cancel'), style: 'cancel' },
+            { text: hcpWords('RemoveAnyway'), style: 'destructive', onPress: () => void run(true) },
+          ])
+        }
+        void refresh()
+      }
+      void run(false)
+    },
+    [actions, hcpWords, t, refresh]
+  )
 
   // Read again on each return (a connect may have added one); the first focus is the mount's own read.
   const focused = useRef(false)
@@ -476,6 +512,8 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
             if (connection) navigation.navigate(Screens.HcpAgentDetails, { connectionId: id, name: connection.name })
           }}
           onRevoke={(id) => setRevoking(id)}
+          onRemove={removeEnded}
+          removing={removing}
           onWhatItSaw={(id) => {
             const connection = list.find((c) => hcpHandle(c) === id)
             if (connection) navigation.navigate(Screens.HcpWhatItSaw, { id, name: connection.name })

@@ -267,6 +267,46 @@ describe('HcpAgentListView', () => {
     }
   })
 
+  it('Remove shows on an ended row only (expired or revoked), and calls back with its id', () => {
+    const onRemove = jest.fn()
+    const { tree } = list({ connections: [HCP_CONNECTED, HCP_EXPIRED, HCP_REVOKED.told], onRemove })
+    const remove = tree.getAllByTestId(id('HcpAgentRowRemove'))
+    expect(remove).toHaveLength(2)
+    expect(remove.map((r) => r.props.accessibilityLabel)).toEqual([
+      `${en('Remove')}, Travel agent`,
+      `${en('Remove')}, Notes helper`,
+    ])
+    fireEvent.press(remove[0])
+    expect(onRemove).toHaveBeenCalledTimes(1)
+    expect(onRemove).toHaveBeenCalledWith(HCP_EXPIRED.id)
+  })
+
+  // control: the same connected row has Revoke and no Remove.
+  it('control: a connected row has no Remove', () => {
+    const { tree } = list({ connections: [HCP_CONNECTED], onRemove: jest.fn() })
+    expect(tree.queryByTestId(id('HcpAgentRowRemove'))).toBeNull()
+    expect(tree.getByTestId(id('HcpAgentRowRevoke'))).toBeTruthy()
+  })
+
+  it('no Remove without a handler, even on an ended row', () => {
+    const { tree } = list({ connections: [HCP_EXPIRED, HCP_REVOKED.told] })
+    expect(tree.queryByTestId(id('HcpAgentRowRemove'))).toBeNull()
+  })
+
+  it('a row being removed shows "Removing…" in place of its actions; the others keep theirs', () => {
+    const { tree } = list({
+      connections: [HCP_EXPIRED, HCP_REVOKED.told],
+      onRemove: jest.fn(),
+      onWhatItSaw: jest.fn(),
+      removing: new Set([HCP_EXPIRED.id]),
+    })
+    expect(tree.getAllByTestId(id('HcpAgentRowRemoving'))).toHaveLength(1)
+    expect(tree.getByText(en('Removing'))).toBeTruthy()
+    // Only the row not being removed still offers Remove and "What it saw".
+    expect(tree.getAllByTestId(id('HcpAgentRowRemove'))).toHaveLength(1)
+    expect(tree.getAllByTestId(id('HcpAgentRowWhatItSaw'))).toHaveLength(1)
+  })
+
   it('a tap on a card opens it; "Connect an agent" connects', () => {
     const { props, tree } = list()
     fireEvent.press(tree.getByLabelText('Travel agent, Rooms.AgentBadge'))

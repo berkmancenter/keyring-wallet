@@ -938,6 +938,8 @@
     "HcpAgentList": ["src/modules/connected-agents/hcp/screens/HcpAgentListView.tsx"],
     "HcpAgentListConnect": ["src/modules/connected-agents/hcp/screens/HcpAgentListView.tsx"],
     "HcpAgentRow": ["src/modules/connected-agents/hcp/screens/HcpAgentListView.tsx"],
+    "HcpAgentRowRemove": ["src/modules/connected-agents/hcp/screens/HcpAgentListView.tsx"],
+    "HcpAgentRowRemoving": ["src/modules/connected-agents/hcp/screens/HcpAgentListView.tsx"],
     "HcpAgentRowRevoke": ["src/modules/connected-agents/hcp/screens/HcpAgentListView.tsx"],
     "HcpAgentRowUnchecked": ["src/modules/connected-agents/hcp/screens/HcpAgentListView.tsx"],
     "HcpAgentRowWhatItSaw": ["src/modules/connected-agents/hcp/screens/HcpAgentListView.tsx"],
