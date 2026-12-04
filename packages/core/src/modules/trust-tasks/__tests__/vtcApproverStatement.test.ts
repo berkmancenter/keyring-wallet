@@ -239,6 +239,17 @@ describe('signEnrolStatement', () => {
     expect(conforms(ATTEST_SCHEMA, statement.payload)).toBe(true)
   })
 
+  test.each([NaN, Infinity, -Infinity])(
+    'an expiry that is not a time (%s) is refused before any prompt',
+    async (expiresAt) => {
+      const sign = jest.fn(approver.sign)
+      await expect(signEnrolStatement({ ...enrolment, expiresAt }, { did: APPROVER, sign }, at)).rejects.toMatchObject({
+        reason: 'badTerms',
+      })
+      expect(sign).not.toHaveBeenCalled()
+    }
+  )
+
   test('one that expired is not signed for, before the prompt or after it', async () => {
     const sign = jest.fn(approver.sign)
     const signedAt = (...times: number[]) =>
