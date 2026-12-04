@@ -21,6 +21,7 @@ import {
 } from '../../../types/navigators'
 import { TOKENS, useServices } from '../../../container-api'
 import { isAgentConnectEnabled } from '../../connected-agents/agentConnectFlag'
+import { useAgentChatService } from '../../connected-agents/chat/useAgentChat'
 import { useAgentContacts } from '../../connected-agents/ConnectedAgentsProvider'
 import { ConnectedAgentsRoot, administeredVtaDid } from '../../connected-agents/ConnectedAgentsRoot'
 import { vtaAgent } from '../../trust-tasks/module/vtaAgent'
@@ -46,9 +47,13 @@ const isAgentRow = (item: ContactCredentialDetails | AgentContactRow): item is A
 
 const administeredVta = () => administeredVtaDid(vtaAgent.getState())
 
-/** The agents with access, from the agent-connect hooks: only ever rendered inside `ConnectedAgentsRoot`. */
-const WithAgentContacts: React.FC<{ children: (agents: AgentContactRow[]) => React.ReactElement }> = ({ children }) =>
-  children(useAgentContacts())
+/**
+ * The agents with access, and whether the agent chat is there to open, from the agent-connect hooks: only ever rendered
+ * inside `ConnectedAgentsRoot`.
+ */
+const WithAgentContacts: React.FC<{
+  children: (agents: AgentContactRow[], chat: boolean) => React.ReactElement
+}> = ({ children }) => children(useAgentContacts(), useAgentChatService() !== undefined)
 
 const ListContacts: React.FC = () => {
   const { t } = useTranslation()
@@ -323,22 +328,29 @@ const ListContacts: React.FC = () => {
     )
   }
 
-  // An agent opens its details in My Agent, over that stack's own screens (§3.14).
-  const openAgent = (agent: AgentContactRow) =>
-    (navigation as unknown as StackNavigationProp<RootStackParams>).navigate(Stacks.TabStack, {
+  // An agent opens its chat here, as from Messages, so Back is this list. With no agent chat to open, its details in My
+  // Agent, over that stack's own screens (§3.14).
+  const openAgent = (agent: AgentContactRow, chat: boolean) => {
+    if (chat) return navigation.navigate(Screens.AgentChat, { agentId: agent.agentId, name: agent.name })
+    return (navigation as unknown as StackNavigationProp<RootStackParams>).navigate(Stacks.TabStack, {
       screen: TabStacks.MyAgentStack,
       params: { screen: Screens.AgentDetails, params: { agentId: agent.agentId, name: agent.name }, initial: false },
     })
+  }
 
-  const renderItem = ({ item }: { item: ContactCredentialDetails | AgentContactRow }) =>
+  const renderItem = (item: ContactCredentialDetails | AgentContactRow, chat: boolean) =>
     isAgentRow(item) ? (
-      <AgentContactCard name={item.name} onPress={() => openAgent(item)} testID={testIdWithKey('AgentContactCard')} />
+      <AgentContactCard
+        name={item.name}
+        onPress={() => openAgent(item, chat)}
+        testID={testIdWithKey('AgentContactCard')}
+      />
     ) : (
       renderContactItem({ item })
     )
 
   // With no agents the rows are the people's, as they were: the same data, keys and renderer.
-  const list = (agents: AgentContactRow[]) => (
+  const list = (agents: AgentContactRow[], chat = false) => (
     <View style={{ flex: 1 }}>
       <FlatList<ContactCredentialDetails | AgentContactRow>
         style={styles.listContainer}
@@ -351,7 +363,7 @@ const ListContacts: React.FC = () => {
               )
         }
         keyExtractor={(item) => (isAgentRow(item) ? `agent:${item.agentId}` : item.issuer.id)}
-        renderItem={renderItem}
+        renderItem={({ item }) => renderItem(item, chat)}
         // Not "No contacts yet" while the contacts are still being read (after an unlock or a start).
         ListEmptyComponent={isLoading ? null : EmptyContactsList}
         showsVerticalScrollIndicator={false}
