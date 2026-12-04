@@ -574,6 +574,16 @@ export function useRoomPosts(
     }
   }, [roomNoAnswer, service, roomId, takeCopyDown])
 
+  // Still nobody answered for the room, and a later read says of whom: the copy held stays only while its own
+  // community is among them. Asked again each time that list changes, not only when the copy arrives.
+  const silentKey = options.roomNoAnswerOf?.join('\n')
+  useEffect(() => {
+    const before = seededBefore.current
+    if (!roomNoAnswer || !before || !saidOf(silentNow.current, before.communityDid)) return
+    seededBefore.current = undefined
+    takeCopyDown()
+  }, [roomNoAnswer, silentKey, takeCopyDown])
+
   useEffect(() => {
     if (!service || !enabled) return
     let current = true
@@ -629,7 +639,7 @@ export function useRoomPosts(
         setTrying(false)
         const down = () => {
           if (!current || confirmed.current) return
-          // A kept listing nothing has confirmed is not shown: the room may be left since, or no longer readable.
+          // A kept listing nothing has confirmed is not shown: the room may be left since, or not readable.
           dropKeptListing(service, roomId)
           takeCopyDown()
         }

@@ -473,7 +473,7 @@ export function keepRoomPosts(
 export interface KeptCopy {
   room: CachedRoom
   posts: CachedPost[]
-  /** When it may no longer be on a screen: its age ({@link MSG_CACHE_DAYS}) or the room's end, whichever is first. */
+  /** Until when it may be on a screen: its age ({@link MSG_CACHE_DAYS}) or the room's end, whichever is first. */
   shownUntil: number
 }
 

@@ -7,8 +7,7 @@
  * - `VtiSentNoAnswer`: the community did not answer;
  * - `RoomsNoAnswer`: the rooms were listed short, and only of communities that did not answer. It says so of a room of
  *   one of those only ({@link silentCommunities}): another room is not among what its own community listed;
- * - `RoomsUnavailable` marked `noAnswer`: no community answered for the rooms;
- * - `DeviceActionRefused` with reason `unreachable`: the agent could not be reached.
+ * - `RoomsUnavailable` marked `noAnswer`: no community answered for the rooms.
  *
  * @module rooms/readNoAnswer
  */
@@ -17,8 +16,7 @@ const NO_ANSWER: ReadonlySet<string> = new Set(['VtaNoAnswer', 'VtaTaskDropped',
 export function nobodyAnswered(error: unknown): boolean {
   if (!(error instanceof Error)) return false
   if (NO_ANSWER.has(error.name)) return true
-  if (error.name === 'RoomsUnavailable') return (error as Error & { noAnswer?: unknown }).noAnswer === true
-  return error.name === 'DeviceActionRefused' && (error as Error & { reason?: unknown }).reason === 'unreachable'
+  return error.name === 'RoomsUnavailable' && (error as Error & { noAnswer?: unknown }).noAnswer === true
 }
 
 /** The communities a failure says nothing was heard from, when it is of those alone; undefined when it is of everyone. */

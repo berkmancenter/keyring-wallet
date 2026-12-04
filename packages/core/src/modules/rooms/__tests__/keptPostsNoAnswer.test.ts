@@ -45,7 +45,6 @@ const NO_ANSWER: [string, Error][] = [
   ['the agent did not answer', new VtaNoAnswer(TASK, 30_000)],
   ['the task was dropped before it was sent', new VtaTaskDropped(TASK)],
   ['the community did not answer', new VtiSentNoAnswer(TASK, undefined, undefined)],
-  ['the agent could not be reached', new DeviceActionRefused('unreachable')],
   ['the rooms were listed short of silent communities', new RoomsNoAnswer('x', ['did:webvh:lab'])],
   ['no community answered', new RoomsUnavailable('listMyRooms', 'communityUnreachable', 'x', true)],
 ]
@@ -393,7 +392,7 @@ describe('before the room itself is read', () => {
     expect(view.result.current.posts).toBeUndefined()
   })
 
-  it('CONTROL: nobody answered, and the copy no longer given: it comes off', async () => {
+  it('CONTROL: nobody answered, and the copy not given now: it comes off', async () => {
     const r = room()
     const view = await r.open(before)
     setMessageCacheBiometryGate(async () => false)
@@ -432,6 +431,31 @@ describe('before the room itself is read', () => {
     await flush()
     expect(words(view)).toEqual(stays ? ['kept a'] : undefined)
     expect(view.result.current.saved).toBe(stays)
+  })
+
+  describe('nobody answered, and a later read says of whom', () => {
+    it('its own community answered then: it comes off', async () => {
+      const r = room()
+      const view = await r.open(before)
+      view.rerender({ enabled: false, noAnswer: true, notRead: false, me: undefined, silent: undefined })
+      await flush()
+      expect(words(view)).toEqual(['kept a'])
+      view.rerender({ enabled: false, noAnswer: true, notRead: false, me: undefined, silent: ['did:webvh:other'] })
+      await flush()
+      expect(view.result.current.posts).toBeUndefined()
+      expect(view.result.current.saved).toBe(false)
+    })
+
+    it('CONTROL: its own community stayed silent: it stays', async () => {
+      const r = room()
+      const view = await r.open(before)
+      view.rerender({ enabled: false, noAnswer: true, notRead: false, me: undefined, silent: undefined })
+      await flush()
+      view.rerender({ enabled: false, noAnswer: true, notRead: false, me: undefined, silent: ['did:webvh:other', LAB] })
+      await flush()
+      expect(words(view)).toEqual(['kept a'])
+      expect(view.result.current.saved).toBe(true)
+    })
   })
 
   describe('a copy read only after the room was', () => {
