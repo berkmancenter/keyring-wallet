@@ -4,7 +4,7 @@
  * 3, fb-C5): built and mounted only with the flag and the build both on, started, and stopped on unmount.
  */
 import type { Agent } from '@credo-ts/core'
-import { act, render } from '@testing-library/react-native'
+import { act, render, renderHook } from '@testing-library/react-native'
 import React from 'react'
 import { Text } from 'react-native'
 import TestRenderer from 'react-test-renderer'
@@ -20,8 +20,10 @@ import { useConnectedAgentsServices, type ConnectedAgentsServices } from '../Con
 import { administeredVtaDid, ConnectedAgentsRoot } from '../ConnectedAgentsRoot'
 import { setHcpEnabled } from '../hcp/hcpFlag'
 import { hcpPorts, useHcpPorts } from '../hcp/hooks'
+import { onRemovalEnded, removalsForTests, startRemoval, useRemovals } from '../removals'
 import { connectedAgentsServices } from '../services'
 import { inConnectedAgentsRoot } from '../../../navigators/inConnectedAgentsRoot'
+import { useForgetExpiredAgentCode } from '../../../navigators/useForgetExpiredAgentCode'
 import { withAgentChats } from '../../../navigators/withAgentChats'
 import { AgentConnectionStore } from '../store'
 
@@ -252,6 +254,119 @@ describe('ConnectedAgentsRoot', () => {
     const ports = builtHcp.mock.results[0].value
     expect(built.mock.calls[0][5]).toBe(ports)
     expect(seen.hcp).toBe(ports)
+  })
+})
+
+// The removals are of one wallet agent and one VTA (removals.ts), and not of the services, which are rebuilt.
+describe('the removals that run', () => {
+  const Busy: React.FC = () => <Text testID="busy">{[...useRemovals().busy].join(',')}</Text>
+  const rooted = () =>
+    render(
+      <ConnectedAgentsRoot>
+        <Busy />
+      </ConnectedAgentsRoot>
+    )
+  const running = () => act(() => startRemoval('a', 'A', () => new Promise(() => undefined)))
+  beforeEach(() => {
+    removalsForTests()
+    setAgentConnectEnabled(true)
+  })
+  afterEach(() => removalsForTests())
+
+  it('the phone moves to another VTA: none is busy', async () => {
+    const view = rooted()
+    running()
+    expect(view.getByTestId('busy')).toHaveTextContent('a')
+    await act(async () => mockVta.setLink({ kind: 'linked', vtaDid: 'did:webvh:QmOther:vta.example.org' }))
+    expect(view.getByTestId('busy')).toHaveTextContent('')
+  })
+
+  it('the wallet is opened again, with a new agent: none is busy', async () => {
+    const first = rooted()
+    running()
+    first.unmount()
+    await act(async () => undefined)
+    mockAgent.current = agent()
+    expect(rooted().getByTestId('busy')).toHaveTextContent('')
+  })
+
+  describe('a reason kept, and a list that is drawn inside the root', () => {
+    const told: string[] = []
+    // As the list does it: an effect of a screen inside the root, which runs before the root's own passive effects.
+    const List: React.FC = () => {
+      React.useEffect(
+        () =>
+          onRemovalEnded((agentId) => {
+            told.push(agentId)
+            return true
+          }),
+        []
+      )
+      return null
+    }
+    const listed = () =>
+      render(
+        <ConnectedAgentsRoot>
+          <List />
+        </ConnectedAgentsRoot>
+      )
+    const failUnseen = async () => {
+      rooted().unmount()
+      startRemoval('a', 'A', async () => ({ ok: false, code: 'unreachable' }))
+      await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 0)))
+    }
+    beforeEach(() => void (told.length = 0))
+
+    it('a new wallet agent: the list is not told it', async () => {
+      await failUnseen()
+      mockAgent.current = agent()
+      listed()
+      expect(told).toEqual([])
+    })
+
+    it('another VTA: the list is not told it', async () => {
+      await failUnseen()
+      mockVta.link = { kind: 'linked', vtaDid: 'did:webvh:QmOther:vta.example.org' }
+      listed()
+      expect(told).toEqual([])
+    })
+
+    it.each([
+      ['it fails while the wallet is locked, and the same wallet agent is started again: not told', true, []],
+      ['CONTROL, not locked: told', false, ['a']],
+    ])('%s', async (_, lock, expected) => {
+      const tabs = renderHook(({ unlocked }: { unlocked: boolean }) => useForgetExpiredAgentCode(unlocked), {
+        initialProps: { unlocked: true },
+      })
+      rooted().unmount()
+      let fail: (value: { ok: false; code: 'unreachable' }) => void = () => undefined
+      startRemoval('a', 'A', () => new Promise((resolve) => (fail = resolve)))
+      if (lock) tabs.rerender({ unlocked: false })
+      await act(async () => {
+        fail({ ok: false, code: 'unreachable' })
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+      })
+      if (lock) tabs.rerender({ unlocked: true })
+      listed()
+      expect(told).toEqual(expected)
+      tabs.unmount()
+    })
+
+    it('CONTROL: the same two: the list is told it', async () => {
+      await failUnseen()
+      listed()
+      expect(told).toEqual(['a'])
+    })
+  })
+
+  it('CONTROL: the tab is left and opened again, so the services are rebuilt: still busy', async () => {
+    const first = rooted()
+    running()
+    first.unmount()
+    await act(async () => undefined)
+    const again = rooted()
+    expect(built).toHaveBeenCalledTimes(2)
+    expect(again.getByTestId('busy')).toHaveTextContent('a')
   })
 })
 

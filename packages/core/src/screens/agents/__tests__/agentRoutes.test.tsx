@@ -795,6 +795,57 @@ describe('Remove, while it runs', () => {
       }
     )
 
+    it('the last agent removed, the list read with the VTA on this visit: no spinner and no failure while it is read again', async () => {
+      listOf([expired()], never())
+      const { answer } = held()
+      const nav = navigation()
+      const view = list(nav)
+      fireEvent.press(view.getByTestId(id('AgentRowRemove')))
+      // The read that follows has not answered: the list is loading, and holds what it held.
+      listOf([expired()], { ...never(), loading: true })
+      await answer({ ok: true })
+      expect(view.queryAllByTestId(id('AgentRow'))).toHaveLength(0)
+      expect(view.queryByTestId(id('AgentListFailed'))).toBeNull()
+      expect(view.queryByTestId(id('AgentListLoading'))).toBeNull()
+      fireEvent.press(view.getByTestId(id('AgentListConnect')))
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.ConnectAgent)
+    })
+
+    it('it fails unseen, and the agent is connected again: the list does not say why', async () => {
+      const { answer } = held()
+      const first = list()
+      await pressRemove(first, 'AgentRowRemove')
+      first.unmount()
+      await answer({ ok: false, code: 'revokeNotConfirmed' })
+      mockHooks.useAgentPairing = jest.fn(() => ({
+        state: {
+          phase: 'confirmed',
+          agent: { agentDid: A, name: 'Notes helper', expiresAt: '2099-01-01T12:00:00.000Z' },
+        },
+        start: jest.fn(),
+        scan: jest.fn(),
+        enterNumber: jest.fn(),
+        approve: jest.fn(),
+        cancel: jest.fn(),
+      }))
+      show(<ConnectAgentScreen {...screenProps(navigation())} />).unmount()
+      const again = list()
+      await act(async () => undefined)
+      expect(again.queryByTestId(id('AgentRowRemoveLine'))).toBeNull()
+    })
+
+    it('it fails with no screen open: the list says why when it is drawn again', async () => {
+      const { answer } = held()
+      const first = list()
+      await pressRemove(first, 'AgentRowRemove')
+      first.unmount()
+      await answer({ ok: false, code: 'revokeNotConfirmed' })
+      const again = list()
+      await act(async () => undefined)
+      expect(again.getByTestId(id('AgentRowRemoveLine'))).toBeTruthy()
+      expect(again.queryByTestId(id('AgentRowRemoving'))).toBeNull()
+    })
+
     it('an agent connected again under the same record id is drawn, once a list was read without it', async () => {
       const { answer } = held()
       const view = list()
