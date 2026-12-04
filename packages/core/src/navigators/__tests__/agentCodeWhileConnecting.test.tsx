@@ -27,12 +27,12 @@ jest.unmock('@react-navigation/core')
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 jest.mock('../VtaStack', () => ({ vtaScreens: () => null, roomScreens: () => null }))
 jest.mock('../inConnectedAgentsRoot', () => ({ inConnectedAgentsRoot: (Screen: unknown) => Screen }))
-jest.mock('../../screens/agents/AgentChatScreen', () => ({ __esModule: true, default: () => null }))
+jest.mock('../../screens/agents/AgentChatScreen', () => mockOpen())
 jest.mock('../../screens/agents/AgentDetailsScreen', () => mockOpen())
-jest.mock('../../screens/agents/AgentMemoriesScreen', () => ({ __esModule: true, default: () => null }))
-jest.mock('../../screens/agents/HcpAgentDetailsScreen', () => ({ __esModule: true, default: () => null }))
+jest.mock('../../screens/agents/AgentMemoriesScreen', () => mockOpen())
+jest.mock('../../screens/agents/HcpAgentDetailsScreen', () => mockOpen())
 jest.mock('../../screens/agents/HcpNewMemoryScreen', () => mockOpen())
-jest.mock('../../screens/agents/HcpWhatItSawScreen', () => ({ __esModule: true, default: () => null }))
+jest.mock('../../screens/agents/HcpWhatItSawScreen', () => mockOpen())
 jest.mock('../../screens/agents/AiAgentsScreen', () => {
   const R = jest.requireActual('react')
   const { Text } = jest.requireActual('react-native')
@@ -171,6 +171,10 @@ describe.each([
 describe.each([
   ["an agent's details", Screens.AgentDetails],
   ['a new memory', Screens.HcpNewMemory],
+  ['an agent chat', Screens.AgentChat],
+  ['the memories', Screens.AgentMemories],
+  ["a Memory access agent's details", Screens.HcpAgentDetails],
+  ['what it read', Screens.HcpWhatItSaw],
 ])('%s, when a link is opened from outside', (_, screen) => {
   it('stays open; the code waits until it is closed', async () => {
     const { view, nav, navRef } = await open(screen)

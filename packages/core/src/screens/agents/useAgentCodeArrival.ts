@@ -66,6 +66,8 @@ export function useAgentCodeArrival(
     setRefused(undefined)
     openConnectFor(navigation, code)
   }, [held, onHold, shown, restored, lane, vtaDid, served, navigation])
+  // Gone for good with its VTA: not said again when the phone moves back to it.
+  useEffect(() => setRefused((was) => (was && was.vtaDid !== vtaDid ? undefined : was)), [vtaDid])
   const dismiss = useCallback(() => setRefused(undefined), [])
   return { refusal: refused && refused.vtaDid === vtaDid ? refused.why : undefined, dismiss }
 }
