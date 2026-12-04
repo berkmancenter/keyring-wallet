@@ -32,6 +32,7 @@ import {
 import { isAgentRoomsEnabled } from '../../modules/connected-agents/agentRoomsFlag'
 import { answersOthersOffered } from '../../modules/connected-agents/answersOthers'
 import { useHcpActions, useHcpConnections, useHcpPorts } from '../../modules/connected-agents/hcp/hooks'
+import { useHoldsAgentCode } from '../../modules/connected-agents/agentCodeHooks'
 import { useHcpLane } from '../../modules/connected-agents/hcp/useHcpLane'
 import HcpAgentListView from '../../modules/connected-agents/hcp/screens/HcpAgentListView'
 import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
@@ -52,6 +53,7 @@ import { AgentScanCamera } from './ConnectAgentScreen'
 import HcpNoticePoll from './HcpNoticePoll'
 import { useOpenJoinCommunity, useOpenMyVta } from './AgentNoVta'
 import { openConnectFor } from './connectRoute'
+import { type AgentCodeRefusal, useAgentCodeArrival } from './useAgentCodeArrival'
 
 /**
  * How long the list spins with nothing to show before it says it couldn't load. Longer than one VTA ask through the
@@ -177,6 +179,7 @@ const ScanNeedsCommunity: React.FC<{ onJoin: () => void }> = ({ onJoin }) => {
 
 const noticeStyles = StyleSheet.create({
   box: { gap: 2 },
+  refused: { margin: 14, marginBottom: 0, padding: 12, borderRadius: 10, backgroundColor: AGENT_COLORS.warnBg },
   text: { fontFamily: 'SourceSans3-Regular', fontSize: 15, lineHeight: 20, color: AGENT_COLORS.text },
   action: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   actionText: {
@@ -274,6 +277,7 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigati
     void refresh()
   }, [refresh])
   const open = sheet ? agents.find((a) => a.id === sheet.id) : undefined
+  useHoldsAgentCode(open !== undefined)
 
   // Nothing to show: spinning past the wait, or a read that ended with nothing read.
   const spinning = loading && agents.length === 0
@@ -401,6 +405,7 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
   // The pairing command on the scanner's paste step, a stopgap until D63. TODO(D63): remove.
   const pairCommand = usePairCommand()
   const [scanning, setScanning] = useState(false)
+  useHoldsAgentCode(scanning)
   const scanNotice = useScanNotice(() => setScanning(false), navigation)
   const [revoking, setRevoking] = useState<string | undefined>()
 
@@ -428,6 +433,7 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
     void refresh()
   }, [refresh])
   const open = revoking ? list.find((c) => c.id === revoking) : undefined
+  useHoldsAgentCode(open !== undefined)
   const noop = () => undefined
 
   return (
@@ -560,6 +566,7 @@ const BothLists: React.FC<AiAgentsScreenProps> = (props) => {
   const onHcpRows = useCallback((n: number) => setRows((r) => (r.hcp === n ? r : { ...r, hcp: n })), [])
   const side: Side = picked ?? (rows.base === 0 && (rows.hcp ?? 0) > 0 ? 'hcp' : 'base')
   const [scanning, setScanning] = useState(false)
+  useHoldsAgentCode(scanning)
   const scanNotice = useScanNotice(() => setScanning(false), navigation)
   const scan = useCallback(() => setScanning(true), [])
   const onLink = useCallback(
@@ -620,11 +627,48 @@ const BothLists: React.FC<AiAgentsScreenProps> = (props) => {
   )
 }
 
+const REFUSED_WORDS: Record<AgentCodeRefusal, string> = {
+  notServed: 'ConnectedAgents.CodeNotServed',
+  notChecked: 'ConnectedAgents.CodeNotChecked',
+}
+
+/** Why a code that came from outside was not opened; "Close" takes it away. */
+const AgentCodeRefused: React.FC<{ why: AgentCodeRefusal; onClose: () => void }> = ({ why, onClose }) => {
+  const { t } = useTranslation()
+  return (
+    <View
+      style={[noticeStyles.box, noticeStyles.refused]}
+      accessibilityRole="alert"
+      testID={testIdWithKey('AgentCodeRefused')}
+    >
+      <ThemedText style={noticeStyles.text}>{t(REFUSED_WORDS[why])}</ThemedText>
+      <Pressable
+        style={noticeStyles.action}
+        onPress={onClose}
+        accessibilityRole="button"
+        testID={testIdWithKey('AgentCodeClose')}
+      >
+        <ThemedText style={noticeStyles.actionText}>{t('Global.Close')}</ThemedText>
+      </Pressable>
+    </View>
+  )
+}
+
 const AiAgentsScreen: React.FC<AiAgentsScreenProps> = (props) => {
   // Shown again: a VTA that gave no list is asked again (bounded, hcpServed.ts).
-  const lane = useHcpLane(useIsFocused())
-  if (lane === 'checking') return <LaneChecking />
-  return lane === 'hcp' ? <BothLists {...props} /> : <BaseAgentList {...props} />
+  const shown = useIsFocused()
+  const lane = useHcpLane(shown)
+  // A code from the main scanner, a paste or a link opened from outside (agentCode.ts), once the lane is known.
+  const { refusal, dismiss } = useAgentCodeArrival(props.navigation, lane, shown)
+  const list =
+    lane === 'checking' ? <LaneChecking /> : lane === 'hcp' ? <BothLists {...props} /> : <BaseAgentList {...props} />
+  // One tree, with the words or without: the list is never rebuilt, with its reads and its state, when they come or go.
+  return (
+    <View style={{ flex: 1 }}>
+      {refusal ? <AgentCodeRefused why={refusal} onClose={dismiss} /> : null}
+      {list}
+    </View>
+  )
 }
 
 export default AiAgentsScreen

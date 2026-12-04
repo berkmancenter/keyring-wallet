@@ -30,6 +30,7 @@ import {
   useMemories,
   usePersonaList,
 } from '../../modules/connected-agents/ConnectedAgentsProvider'
+import { useConnectRunning, useHoldsAgentCode } from '../../modules/connected-agents/agentCodeHooks'
 import { useAgentChatService } from '../../modules/connected-agents/chat/useAgentChat'
 import type { AgentActionLine } from '../../modules/connected-agents/components/AgentActionNotice'
 import { MATCH_NUMBER_DIGITS, aclScopeFor, pairingLinkFromTrigger } from '../../modules/connected-agents/pairing'
@@ -93,6 +94,7 @@ const Connected: React.FC<{
 }> = ({ agentId, name, until, onSeeDetails, onOpenChat }) => {
   const offered = useKeepConnectedOffered(agentId)
   const [asking, setAsking] = useState(false)
+  useHoldsAgentCode(asking)
   // Keep it connected's line, kept for this visit: it spends the control, and a re-read does not bring it back.
   const [keepConnectedLine, setKeepConnectedLine] = useState<AgentActionLine>()
   // The sheet says what it means and takes the owner's confirmation (AgentKeepConnectedSheet); "Not now" leaves it temporary.
@@ -123,6 +125,14 @@ const Connected: React.FC<{
     </>
   )
 }
+
+/** The phases after the form in which the pairing is under way; any other has ended. */
+const RUNNING: ReadonlySet<string> = new Set([
+  'awaitingScan',
+  'awaitingNumber',
+  'awaitingApproval',
+  'awaitingEnrolment',
+])
 
 const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, route }) => {
   // The pairing command on the form and the paste step, a stopgap until D63. TODO(D63): remove.
@@ -237,6 +247,22 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
     }
   }, [state, memories, t])
 
+  const formGuard =
+    guard !== 'ok'
+      ? guard
+      : personasLoading || !names.ready
+        ? 'checking'
+        : personasFailed || names.failed
+          ? 'personasUnread'
+          : named.length === 0
+            ? 'noPersona'
+            : 'ok'
+  // Only while it runs: a code that arrives meanwhile does not take its place (agentCode.ts).
+  useConnectRunning(
+    refused === undefined &&
+      (state.phase === 'idle' ? formGuard === 'ok' || formGuard === 'checking' : RUNNING.has(state.phase))
+  )
+
   if (refused)
     return (
       <ConnectFailureView
@@ -257,17 +283,7 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
           // Held at "checking" while the personas are read; read to the end with none, the connect cannot start (an agent
           // acts for a persona), so the form says so and where to get one instead of "checking" for good (the 7.11 walk,
           // companion 2026-11-28-al-2, finding 8).
-          guard={
-            guard === 'ok'
-              ? personasLoading || !names.ready
-                ? 'checking'
-                : personasFailed || names.failed
-                  ? 'personasUnread'
-                  : named.length === 0
-                    ? 'noPersona'
-                    : 'ok'
-              : guard
-          }
+          guard={formGuard}
           memories={memoriesLoading ? undefined : memories}
           onCreateMemory={pickerCreate(create)}
           onContinue={onContinue}

@@ -345,8 +345,13 @@ describe('ConnectedAgents words', () => {
       'navigators/MyAgentStack.tsx -> agentConnectFlag',
       'navigators/MyAgentStack.tsx -> hcp/hcpFlag',
       'navigators/SettingStack.tsx -> agentConnectFlag',
+      // IN-1283: a screen a link opened from outside must not close says it is open.
+      'navigators/holdingAgentCode.tsx -> agentCodeHooks',
       // The agent screens' root wrapper, moved out of MyAgentStack so VtaStack registers "Your memories" in it too.
       'navigators/inConnectedAgentsRoot.tsx -> ConnectedAgentsRoot',
+      // IN-1283: an agent code opened from outside goes to the AI agents tab; a Connect screen says it is open.
+      'navigators/outsideAgentCode.ts -> agentCode',
+      'navigators/useForgetExpiredAgentCode.ts -> agentCode',
       // Messages lists the agent chats, inside the root when the switch is on and a VTA is administered (283.5).
       'navigators/withAgentChats.tsx -> ConnectedAgentsRoot',
       'navigators/withAgentChats.tsx -> agentConnectFlag',
@@ -390,6 +395,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AgentNoVta.tsx -> screens/AgentPrerequisiteView',
       'screens/agents/AiAgentsScreen.tsx -> ConnectedAgentsProvider',
       // T3: the list's "Answers other people" line, only with the rooms switch on.
+      // IN-1283: what is open says so to a code that arrives meanwhile (agentCode.ts).
+      'screens/agents/AiAgentsScreen.tsx -> agentCodeHooks',
       'screens/agents/AiAgentsScreen.tsx -> agentRoomsFlag',
       'screens/agents/AiAgentsScreen.tsx -> answersOthers',
       'screens/agents/AiAgentsScreen.tsx -> components/AgentActionNotice',
@@ -408,6 +415,7 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AiAgentsScreen.tsx -> screens/AgentListView',
       'screens/agents/AiAgentsScreen.tsx -> screens/ConnectScanView',
       'screens/agents/ConnectAgentScreen.tsx -> ConnectedAgentsProvider',
+      'screens/agents/ConnectAgentScreen.tsx -> agentCodeHooks',
       'screens/agents/ConnectAgentScreen.tsx -> chat/useAgentChat',
       'screens/agents/ConnectAgentScreen.tsx -> components/AgentActionNotice',
       // The pairing command, as for AiAgentsScreen above. TODO(D63): remove.
@@ -425,6 +433,7 @@ describe('ConnectedAgents words', () => {
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/screens/HcpAgentDetailsView',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/screens/HcpRevokeSheet',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/screens/useHcpCopy',
+      'screens/agents/HcpConnectScreen.tsx -> agentCodeHooks',
       'screens/agents/HcpConnectScreen.tsx -> hcp/connectLink',
       'screens/agents/HcpConnectScreen.tsx -> hcp/hooks',
       'screens/agents/HcpConnectScreen.tsx -> hcp/screens/HcpConnectFlowView',
@@ -440,7 +449,14 @@ describe('ConnectedAgents words', () => {
       // The owner's confirmation helper, in its own file since #1327: it answers with the line's type and words.
       'screens/agents/askOwner.ts -> components/OwnerCheckLine',
       // 283.9: one Connect for both kinds of agent; the code decides the path.
+      'screens/agents/connectRoute.ts -> agentCode',
       'screens/agents/connectRoute.ts -> hcp/connectLink',
+      // IN-1283: the tab opens Connect with such a code, and the main scanner and the paste hand it over.
+      'screens/agents/useAgentCodeArrival.ts -> ConnectedAgentsRoot',
+      'screens/agents/useAgentCodeArrival.ts -> agentCode',
+      'screens/agents/useAgentCodeArrival.ts -> hcp/hcpServed',
+      'screens/agents/useAgentCodeArrival.ts -> hcp/useHcpLane',
+      'utils/helpers.ts -> agentCode',
     ])
     const namesToken = files
       .filter((file) => readFileSync(file, 'utf8').includes('COMPONENT_AGENT_CONTACT_CARD'))
