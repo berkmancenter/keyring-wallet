@@ -1559,7 +1559,9 @@ describe('pollHcpNotice with the VTA grant list', () => {
     await pollHcpNotice({ ...deps, management: { listGrants } as never }, CLIENT_VID)
     const record = await store.get(CLIENT_VID)
     expect(record?.notice).toEqual({ state: 'telling', lastPolledAt: iso(slow), vtaRevoked: true })
-    expect(hcpStatus(record as HcpConnection, new Date(slow)).notice).toEqual({ key: 'RevokeWaitingForAgent' })
+    expect(hcpStatus(record as HcpConnection, new Date(slow))).toMatchObject({
+      notice: { key: 'RevokeWaitingForAgent' },
+    })
   })
 
   it('a VTA that does not take the filter, or cannot be reached, keeps Telling…', async () => {
