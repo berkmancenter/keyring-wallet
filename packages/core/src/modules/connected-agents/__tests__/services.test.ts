@@ -581,11 +581,12 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
     const ports = hcpPorts(a, VTA, session, () => FIXTURE_NOW, fakeApprovalSource())
     await connectedAgentsServices(a, VTA, session, async () => [], Date.now, ports).reconcile()
     expect(mockSteps).toEqual(HCP_ORDER)
-    // The step is given the ports through the reconcile's guard (`reconcileGuard`): the same four members, and calls
-    // through them reach the real ports.
+    // The step is given the ports through the reconcile's guard (`reconcileGuard`): the same members, and calls
+    // through them reach the real ports. The session's VTA goes with them, so a record of another VTA is left alone.
     expect(mockReconcileHcpApprovals).toHaveBeenCalledTimes(1)
     const given = mockReconcileHcpApprovals.mock.calls[0][0]
-    expect(Object.keys(given).sort()).toEqual(['clock', 'port', 'source', 'store'])
+    expect(Object.keys(given).sort()).toEqual(['clock', 'port', 'source', 'store', 'vtaDid'])
+    expect(given.vtaDid).toBe(VTA)
     // Typed as the members this test calls: the ports' declared types are narrower (`Pick`s) than what they hold.
     type Called = {
       store: { list(): Promise<unknown> }
@@ -692,6 +693,36 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
     ).reconcile()
     expect(await store.get(record.id)).toMatchObject({ grantType: 'persistent', persistentElectedAt: startedAt })
     expect(await intents.list()).toEqual([])
+  })
+
+  it('hands its VTA to the entry reads and the keep settle: a record of another VTA is not asked about, and its intent stays', async () => {
+    const record = agentRecord({ vtaDid: 'did:webvh:vta.example:elsewhere' })
+    const startedAt = new Date(FIXTURE_NOW - 60_000).toISOString()
+    const { session, calls } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: () => ({
+        complete: true,
+        matches: [{ deviceId: record.deviceId, entry: { subject: record.agentDid } }],
+      }),
+    })
+    const a = agent()
+    const store = new AgentConnectionStore(a)
+    await store.put(record)
+    const intents = new KeepConnectedIntentStore(a)
+    await intents.put({ id: record.id, subject: record.agentDid, startedAt })
+    const services = connectedAgentsServices(
+      a,
+      VTA,
+      session,
+      async () => [],
+      () => FIXTURE_NOW
+    )
+    await services.reconcile()
+    expect(await store.get(record.id)).toEqual(record)
+    expect(await intents.list()).toHaveLength(1)
+    // The same goes for Keep it connected itself: its first read asks nothing, and nothing is sent.
+    expect(await services.actions.keepConnected(record.id)).toEqual({ ok: false, code: 'unreachable' })
+    expect(calls.filter((c) => c.method === 'findAgentEntries')).toEqual([])
+    expect(calls.filter((c) => c.method === 'task' && c.args[0] === ACL_UPDATE_03)).toEqual([])
   })
 })
 
@@ -853,7 +884,7 @@ describe("Remove's revoke (step 7.10, #1077)", () => {
     expect(calls.filter((c) => c.method === 'revokeSubject').map((c) => c.args)).toEqual([[record.agentDid]])
   })
 
-  it('a record of another VTA than the one these services ask is not asked about or revoked; an ended one is just dropped', async () => {
+  it('a record of another VTA than the one these services ask is not asked about or revoked; an expired row stays and a revoked one is just dropped', async () => {
     const record = agentRecord({
       vtaDid: 'did:webvh:vta.example:other',
       expiresAt: new Date(FIXTURE_NOW - 60_000).toISOString(),
@@ -881,8 +912,12 @@ describe("Remove's revoke (step 7.10, #1077)", () => {
     await services.reconcile()
     expect(await store.get(record.id)).toMatchObject({ state: 'active' })
     expect(calls.filter((c) => c.method === 'revokeSubject')).toEqual([])
-    // The row is already ended, so there is nothing to conclude: it is dropped, and no VTA is asked.
+    // An expired row is only this phone's record and clock: it stays.
     const before = calls.length
+    expect(await services.actions.remove(record.id)).toEqual({ ok: false, code: 'otherVta' })
+    expect(await store.get(record.id)).toBeDefined()
+    // A row already recorded as revoked has nothing left to conclude: it is dropped, and no VTA is asked.
+    await store.update(record.id, (r) => ({ ...r, state: 'revoked' }))
     expect(await services.actions.remove(record.id)).toEqual({ ok: true })
     expect(await store.get(record.id)).toBeUndefined()
     expect(calls).toHaveLength(before)

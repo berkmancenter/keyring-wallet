@@ -407,6 +407,7 @@ export function connectedAgentsServices(
     control: bound,
     communitySetting,
     personaContextOf,
+    vtaDid,
   })
   const rooms: RoomAgentsPort = {
     add: (input) =>
@@ -617,7 +618,7 @@ export function connectedAgentsServices(
     // Only with the HCP ports, which the root builds only with `isHcpEnabled()`: no HCP port, no HCP step.
     if (hcp) {
       await step(scope, 'hcp', (g) =>
-        reconcileHcpApprovals(g({ store: hcp.store, source: hcp.source, port: hcp.port, clock: hcp.clock }))
+        reconcileHcpApprovals(g({ store: hcp.store, source: hcp.source, port: hcp.port, clock: hcp.clock, vtaDid }))
       )
     }
     // The actions for these two steps are built on the step's guarded ports, so what they write after a late answer is

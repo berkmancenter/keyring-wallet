@@ -319,7 +319,7 @@ describe('createHcpApproveFlow', () => {
     expect(t.onApproved).not.toHaveBeenCalled()
     resolve()
     await approving
-    expect(t.fake.decide.mock.calls).toEqual([['consent-1', 'approve']])
+    expect(t.fake.decide.mock.calls).toEqual([['consent-1', 'approve', undefined, { skipHook: true }]])
     // The approval in flight was written first, naming the request and its own expiry.
     expect(t.beforeApprove).toHaveBeenCalledTimes(1)
     expect(t.beforeApprove).toHaveBeenCalledWith(
@@ -349,7 +349,7 @@ describe('createHcpApproveFlow', () => {
     })
     expect(t.flow).not.toHaveProperty('choosePurpose')
     await t.flow.approve()
-    expect(t.fake.decide.mock.calls).toEqual([['consent-1', 'approve']])
+    expect(t.fake.decide.mock.calls).toEqual([['consent-1', 'approve', undefined, { skipHook: true }]])
     expect(t.flow.state().state).toBe('approved')
   })
 

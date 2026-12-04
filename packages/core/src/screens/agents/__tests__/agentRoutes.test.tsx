@@ -1212,7 +1212,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: HCP_CONNECTION.id, name: 'Notes helper' })
       // frame 52's short label, read aloud as the screen's title, which names the agent
       expect(view.getByText('What it read')).toBeTruthy()
-      expect(view.getByLabelText('What "Notes helper" saw')).toBeTruthy()
+      expect(view.getByLabelText('What "Notes helper" read')).toBeTruthy()
       expect(nav.navigate).not.toHaveBeenCalledWith(Screens.HcpNewMemory, expect.anything())
     })
   })
@@ -1232,7 +1232,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         <HcpWhatItSawScreen {...screenProps(navigation(), { id: HCP_CONNECTION.id, name: 'Notes helper' })} />
       )
       expect(mockHooks.useHcpWhatItSaw).toHaveBeenCalledWith(HCP_CONNECTION.id, 'Notes helper')
-      expect(view.getByText('What "Notes helper" saw')).toBeTruthy()
+      expect(view.getByText('What "Notes helper" read')).toBeTruthy()
       fireEvent.press(view.getByTestId(id('HcpWhatItSawRetry')))
       expect(retry).toHaveBeenCalledTimes(1)
     })
@@ -1448,7 +1448,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       const view = details(nav)
       const saw = view.getByTestId(id('HcpAgentDetailsWhatItSaw'))
       expect(view.getByText('What it read')).toBeTruthy()
-      expect(saw.props.accessibilityLabel).toBe('What "Notes helper" saw')
+      expect(saw.props.accessibilityLabel).toBe('What "Notes helper" read')
       fireEvent.press(saw)
       expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: HCP_CONNECTION.id, name: 'Notes helper' })
     })
@@ -2870,7 +2870,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     expect(names.indexOf(Screens.HcpWhatItSaw)).toBe(names.indexOf(Screens.HcpNewMemory) + 1)
     const saw = screens.find((s) => s.name === Screens.HcpWhatItSaw)
     expect((saw?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(HcpWhatItSawScreen)')
-    // The header says what the page is; the view draws its own heading, "What "<name>" saw", under it.
+    // The header says what the page is; the view draws its own heading, "What "<name>" read", under it.
     expect((saw?.options as { title: string }).title).toBe('What it read')
   })
 

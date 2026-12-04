@@ -4225,7 +4225,12 @@ export class VtaAgentController {
    * and Approve and Deny stayed dimmed): past the deadline the answer counts
    * as not taken, and the request waits to be answered again.
    */
-  async decide(id: string, decision: 'approve' | 'deny', reason?: string): Promise<void> {
+  async decide(
+    id: string,
+    decision: 'approve' | 'deny',
+    reason?: string,
+    options?: { skipHook?: boolean }
+  ): Promise<void> {
     const client = this.current?.client
     const approval = this.state.approvals.find((a) => a.id === id)
     if (!client || !approval) return
@@ -4243,7 +4248,8 @@ export class VtaAgentController {
     // sent, and the request still waits — it did not fail.
     if (decision === 'approve') await this.confirmOwner(APPROVE_REASON)
     // A module that keeps its own record of what it approves (HCP) is asked before the approval and told after it.
-    const hook = decision === 'approve' ? this.decideHooks.get(approval.taskType) : undefined
+    // A caller that writes the record itself (the scan) passes `skipHook`.
+    const hook = decision === 'approve' && !options?.skipHook ? this.decideHooks.get(approval.taskType) : undefined
     if (hook) {
       // Throws when the record cannot be written: nothing is sent, and the request still waits.
       const verdict = await hook.before(approval)
