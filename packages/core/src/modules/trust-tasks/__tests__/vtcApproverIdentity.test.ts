@@ -486,15 +486,15 @@ describe('the switch', () => {
   beforeEach(() => setVtcApproverEnabled(false))
   afterEach(() => {
     setVtcApproverEnabled(false)
-    VTC_APPROVER_REMOTE_OFF.all = false
+    VTC_APPROVER_REMOTE_OFF.off = false
   })
   test('is off until it is turned on, and a release can turn it off again', () => {
     expect(isVtcApproverEnabled()).toBe(false)
     setVtcApproverEnabled(true)
     expect(isVtcApproverEnabled()).toBe(true)
-    VTC_APPROVER_REMOTE_OFF.all = true
+    VTC_APPROVER_REMOTE_OFF.off = true
     expect(isVtcApproverEnabled()).toBe(false)
-    VTC_APPROVER_REMOTE_OFF.all = false
+    VTC_APPROVER_REMOTE_OFF.off = false
     setVtcApproverEnabled(false)
     expect(isVtcApproverEnabled()).toBe(false)
   })

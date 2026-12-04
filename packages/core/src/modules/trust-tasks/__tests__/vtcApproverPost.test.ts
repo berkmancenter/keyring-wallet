@@ -110,7 +110,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   setVtcApproverEnabled(false)
-  VTC_APPROVER_REMOTE_OFF.all = false
+  VTC_APPROVER_REMOTE_OFF.off = false
   jest.useRealTimers()
 })
 
@@ -251,9 +251,9 @@ describe('what is certainly not sent', () => {
   })
 
   test('when it is switched off, here or by a release, also while the key was looked at', async () => {
-    VTC_APPROVER_REMOTE_OFF.all = true
+    VTC_APPROVER_REMOTE_OFF.off = true
     expect(await notSent(signed)).toBe('off')
-    VTC_APPROVER_REMOTE_OFF.all = false
+    VTC_APPROVER_REMOTE_OFF.off = false
     assertUsable.mockImplementation(async () => setVtcApproverEnabled(false))
     expect(await notSent(byIdentity())).toBe('off')
   })

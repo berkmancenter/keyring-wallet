@@ -6,7 +6,7 @@
  */
 
 /** A release sets this to `true` to turn it off for everyone. Tests that flip it must put it back. */
-export const VTC_APPROVER_REMOTE_OFF: { all: boolean } = { all: false }
+export const VTC_APPROVER_REMOTE_OFF: { off: boolean } = { off: false }
 
 let enabled = false
 
@@ -15,4 +15,4 @@ export function setVtcApproverEnabled(on: boolean): void {
   enabled = on
 }
 
-export const isVtcApproverEnabled = (): boolean => enabled && !VTC_APPROVER_REMOTE_OFF.all
+export const isVtcApproverEnabled = (): boolean => enabled && !VTC_APPROVER_REMOTE_OFF.off
