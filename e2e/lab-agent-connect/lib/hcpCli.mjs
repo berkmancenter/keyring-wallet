@@ -3,7 +3,8 @@
  * it (lib/hcpScript.mjs), and the leak check on everything it wrote. Pure: text in, values out.
  *
  * The CLI's contract (its live runs, 2026-11-30):
- * - stderr: `  link  https://link.trustoverip.org/t#…`, `  match number  NNNN`, `  agent  did:key:…`, then
+ * - stderr: `  link  https://link.trustoverip.org/t#…`, `  match number  NNNN` (from fork.10: `Type this number on your
+ *   phone:`, then the number alone on a later line), `  agent  did:key:…`, then
  *   `Approved. Grant <id> until <time>.` once the person approves; log lines may be interleaved, coloured;
  * - stdin: one question per line; stdout: one JSON object per line, `{"question", "result"}` per answer, and
  *   `{"grantId", "stopped": "revoked"}` when the grant is revoked, after which it acknowledges the notice and exits 0;
@@ -23,7 +24,12 @@ export const plain = (text) => String(text ?? "").replace(ANSI, "");
 export function readHcpStderr(text) {
   const t = plain(text);
   const link = t.match(/^\s*link\s+(https:\/\/\S+)\s*$/m)?.[1] ?? null;
-  const matchNumber = t.match(/^\s*match number\s+(\d{4,8})\s*$/m)?.[1] ?? null;
+  // Two wordings: "  match number  NNNN" (to fork.7), and from fork.10 "Type this number on your phone:" with the number
+  // alone on a later line, after a blank one (seen with VTA 0.95.0 on 2026-12-04).
+  const matchNumber =
+    t.match(/^\s*match number\s+(\d{4,8})\s*$/m)?.[1] ??
+    t.match(/^Type this number on your phone:\s*\n(?:[ \t]*\n)*[ \t]*(\d{4,8})[ \t]*$/m)?.[1] ??
+    null;
   const agentDid = t.match(/^\s*agent\s+(did:\S+)\s*$/m)?.[1] ?? null;
   const a = t.match(/^Approved\. Grant (\S+) until (\S+?)\.?\s*$/m);
   const mediator = t.match(/^Connected through the mediator (did:\S+?)\.?\s*$/m)?.[1] ?? null;
