@@ -69,6 +69,10 @@ export interface HcpAgentListViewProps {
   onRevoke?: (id: string) => void
   /** "What it saw" (frame 52), on every row; left out, not drawn. */
   onWhatItSaw?: (id: string) => void
+  /** "Remove", on an ended row only (revoked or expired); left out, not drawn. */
+  onRemove?: (id: string) => void
+  /** The rows whose removal is running: each shows "Removing…" in place of its actions. */
+  removing?: ReadonlySet<string>
   onConnect: () => void
   /** Pull to refresh: resolves once the stored list is drawn again. Left out, no pull. */
   onPull?: () => Promise<void>
@@ -80,8 +84,9 @@ export interface HcpAgentListViewProps {
  * the status (Brendan, 2026-11-25: the after-revoke line is a status line on the list row and the details). "Revoke"
  * only on a connected row, and only when `onRevoke` is given. "What it saw" (step 7.29) on every row when
  * `onWhatItSaw` is given: frame 52's short label (`WhatItSawAction`), read aloud as the screen it opens is titled
- * ("What "<name>" saw"), so each row's action names its agent. "Connect an agent" at the bottom. A view: it reads no
- * store and revokes nothing.
+ * ("What "<name>" saw"), so each row's action names its agent. "Remove" only on an ended row (revoked or expired),
+ * and only when `onRemove` is given; while its removal runs the row shows "Removing…" instead of its actions.
+ * "Connect an agent" at the bottom. A view: it reads no store, and revokes and removes nothing.
  */
 const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
   connections,
@@ -90,6 +95,8 @@ const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
   onOpen,
   onRevoke,
   onWhatItSaw,
+  onRemove,
+  removing,
   onConnect,
   onPull,
 }) => {
@@ -114,6 +121,7 @@ const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
   const hcp = useHcpCopy()
   const lang = hcpLanguageOf(i18n?.language ?? 'en')
   const revokeWord = hcp('Revoke')
+  const removeWord = hcp('Remove')
   const sawLabel = hcpWhatItSawText({ key: 'WhatItSawAction' }, lang)
 
   const statusWords = (status: HcpStatus): string =>
@@ -130,6 +138,9 @@ const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
             const words = statusWords(status)
             const tone = HCP_CHIP_TONE[status.key]
             const canRevoke = status.key === 'StatusConnectedUntil' && onRevoke !== undefined
+            const isRemoving = removing?.has(hcpHandle(c)) === true
+            const ended = status.key === 'StatusRevoked' || status.key === 'StatusExpired'
+            const canRemove = ended && onRemove !== undefined && !isRemoving
             const sawTitle = hcpWhatItSawText({ key: 'WhatItSawTitle', params: { name: c.name } }, lang)
             return (
               <View
@@ -158,7 +169,11 @@ const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
                     {hcp('ConnectionUnchecked', { name: c.name })}
                   </ThemedText>
                 ) : null}
-                {canRevoke || onWhatItSaw ? (
+                {isRemoving ? (
+                  <ThemedText style={styles.unchecked} testID={testIdWithKey('HcpAgentRowRemoving')}>
+                    {hcp('Removing')}
+                  </ThemedText>
+                ) : canRevoke || canRemove || onWhatItSaw ? (
                   <View style={styles.actions}>
                     {onWhatItSaw ? (
                       <TouchableOpacity
@@ -180,6 +195,17 @@ const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
                         testID={testIdWithKey('HcpAgentRowRevoke')}
                       >
                         <ThemedText style={styles.danger}>{revokeWord}</ThemedText>
+                      </TouchableOpacity>
+                    ) : null}
+                    {canRemove ? (
+                      <TouchableOpacity
+                        style={[styles.action, onWhatItSaw ? styles.actionRule : null]}
+                        onPress={() => onRemove?.(hcpHandle(c))}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${removeWord}, ${c.name}`}
+                        testID={testIdWithKey('HcpAgentRowRemove')}
+                      >
+                        <ThemedText style={styles.danger}>{removeWord}</ThemedText>
                       </TouchableOpacity>
                     ) : null}
                   </View>

@@ -5,6 +5,11 @@
 import { HCP_COPY, HCP_REFUSAL_KEYS, type HcpCopyKey, hcpPlaceholders, hcpText } from '../copy'
 
 const KEYS: HcpCopyKey[] = [
+  'Remove',
+  'Removing',
+  'RemoveNoticeTitle',
+  'RemoveNoticeBody',
+  'RemoveAnyway',
   'ApproveTitle',
   'ApproveOwnTerminal',
   'Approve',
