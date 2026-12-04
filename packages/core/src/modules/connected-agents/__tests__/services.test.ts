@@ -2082,6 +2082,78 @@ describe('the introduction is asked for wherever an agent can have become connec
       expect(sendSettings).toHaveBeenCalledTimes(1)
     })
 
+    describe('found when the agent is heard from, not at the next reconcile', () => {
+      const heard = async (record: Record<string, unknown> = { introduction: { document: {} } }) => {
+        const t = await withAgent(record)
+        const { session } = fakeSession(ADMIN, {})
+        const services = connectedAgentsServices(t.a, VTA, session, async () => [])
+        let introduction: 'answered' | 'sent' = 'sent'
+        const sendIntroduction = jest.fn(async () => ({ result: introduction }))
+        const sendVdcGrant = jest.fn(async () => taken)
+        const sendSettings = jest.fn(async () => taken)
+        const listeners = new Set<(receipt: unknown) => void>()
+        const unbind = services.bindControl!({
+          sendIntroduction,
+          sendVdcGrant,
+          sendSettings,
+          resendPending: jest.fn(async () => nothingPending),
+          intentFor: jest.fn(async () => undefined),
+          onReceipt: (listener: (receipt: unknown) => void) => {
+            listeners.add(listener)
+            return () => listeners.delete(listener)
+          },
+        } as never)
+        await flush()
+        sendIntroduction.mockClear()
+        introduction = 'answered'
+        const receive = async (receipt: unknown) => {
+          listeners.forEach((l) => l(receipt))
+          await flush()
+          await flush()
+        }
+        return { t, sendIntroduction, sendVdcGrant, sendSettings, receive, unbind, listeners }
+      }
+
+      it.each(['chat', 'heartbeat', 'accepted', 'mentionReport'])(
+        'a %s: that agent is looked at, and its grant and settings go',
+        async (result) => {
+          const c = await heard()
+          await c.t.store.put(agentRecord({ id: B, introduction: { document: {} } }))
+          await c.receive({ result, agentId: A })
+          expect(c.sendIntroduction.mock.calls.map(([id]: unknown[]) => id)).toEqual([A])
+          expect(c.sendVdcGrant.mock.calls).toEqual([[A]])
+          expect(c.sendSettings.mock.calls).toEqual([[A, { locale: 'en' }]])
+        }
+      )
+
+      it.each(['refused', 'acceptanceRefused', 'mentionReportRefused', 'notForKeyring', 'noRecord'])(
+        'CONTROL: a %s: nothing is looked at',
+        async (result) => {
+          const c = await heard()
+          await c.receive({ result, agentId: A })
+          expect(c.sendIntroduction).not.toHaveBeenCalled()
+        }
+      )
+
+      it.each([
+        ['already known to have answered', { introduction: { document: {}, answeredAt: '2026-12-03T00:00:00Z' } }],
+        ['never introduced', {}],
+      ])('CONTROL: an agent %s is not looked at again', async (_name, record) => {
+        const c = await heard(record)
+        await c.receive({ result: 'chat', agentId: A })
+        expect(c.sendIntroduction).not.toHaveBeenCalled()
+      })
+
+      it('CONTROL: an unbound control is no longer heard, and a look that fails throws nothing', async () => {
+        const c = await heard()
+        c.sendIntroduction.mockRejectedValueOnce(new Error('the store is closed'))
+        await c.receive({ result: 'chat', agentId: A })
+        expect(c.sendIntroduction).toHaveBeenCalledTimes(1)
+        c.unbind()
+        expect(c.listeners.size).toBe(0)
+      })
+    })
+
     it('CONTROL: an introduction not answered yet sends neither and marks nothing', async () => {
       const t = await withAgent()
       const c = await boundOn(t.a, 'sent')
@@ -2354,6 +2426,46 @@ describe('the reconcile is bounded in time', () => {
     expect(done).toBe(true)
     expect(mockSteps).toEqual(expect.arrayContaining(['reconcileAgents', 'sweepAgentContexts', 'reissueDueGrants']))
     expect(warn.mock.calls.map((c) => String(c[0])).some((l) => l.includes('step revoke gave no answer'))).toBe(true)
+  })
+
+  it('looking for an answer when an agent is heard from ends too, and sends nothing once its time is over', async () => {
+    const a = agent()
+    const id = 'did:key:zHeard'
+    await seed(a, { id, state: 'active', introduction: { document: {} }, vdcGrant: { type: [] } } as never)
+    const { session } = fakeSession('did:peer:2.admin', {})
+    const services = connectedAgentsServices(a, VTA, session, async () => [], Date.now, undefined, undefined, {
+      stepMs: 1000,
+      runMs: 600_000,
+    })
+    const answers: ((r: unknown) => void)[] = []
+    const sendIntroduction = jest.fn(() => new Promise((resolve) => answers.push(resolve)))
+    const sendVdcGrant = jest.fn(async () => ({ result: 'sent', envelopeId: 'x' }))
+    let hear: (r: unknown) => void = () => undefined
+    services.bindControl!({
+      sendIntroduction,
+      sendVdcGrant,
+      sendSettings: jest.fn(async () => ({ result: 'sent', envelopeId: 'x' })),
+      resendPending: jest.fn(async () => ({ sent: [], pending: [], dropped: [] })),
+      intentFor: jest.fn(async () => undefined),
+      onReceipt: (listener: (r: unknown) => void) => ((hear = listener), () => undefined),
+    } as never)
+    await settle(1)
+    answers.splice(0).forEach((answer) => answer({ result: 'sent' }))
+    await settle(1)
+    hear({ result: 'chat', agentId: id })
+    await settle(1)
+    expect(answers).toHaveLength(1)
+    await settle(1000)
+    expect(warn.mock.calls.map((c) => String(c[0])).some((l) => l.includes('step heard gave no answer'))).toBe(true)
+    answers[0]({ result: 'answered' })
+    await settle(1)
+    expect(sendVdcGrant).not.toHaveBeenCalled()
+    // CONTROL: one that answers in time sends it.
+    hear({ result: 'chat', agentId: id })
+    await settle(1)
+    answers[1]({ result: 'answered' })
+    await settle(1)
+    expect(sendVdcGrant).toHaveBeenCalledTimes(1)
   })
 
   it('a run that does not end is abandoned as a whole, and the next reconcile starts fresh instead of joining it', async () => {

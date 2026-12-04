@@ -101,7 +101,14 @@ import {
   signEnvelope,
   type UnsignedEnvelope,
 } from './envelope'
-import { confirmedKey, introduce, type IntroduceInput, type IntroduceResult, keyConfirmed } from './introduce'
+import {
+  confirmedKey,
+  introduce,
+  type IntroduceInput,
+  type IntroduceResult,
+  introductionSent,
+  keyConfirmed,
+} from './introduce'
 import type { SeenIdStore } from './seenIds'
 import { isSettingsLocale, type SettingsLocale } from './settingsLocale'
 
@@ -259,6 +266,8 @@ export type ControlReceipt =
   | { result: 'noRecord'; chatDid: string }
   | { result: 'refused'; agentId: string; refusal: EnvelopeRefusal; detail: string }
   | { result: 'heartbeat'; agentId: string; at: string }
+  /** Not a message: this phone's introduction to the agent was sent ({@link AgentControl.sendIntroduction}). */
+  | { result: 'introductionSent'; agentId: string }
   | { result: 'accepted'; agentId: string }
   | { result: 'acceptanceRefused'; agentId: string; reason: AcceptanceRefusalReason }
   | { result: 'chat'; agentId: string }
@@ -536,22 +545,33 @@ export class AgentControl {
   /**
    * Sign an envelope of `type` from the record's `chatDid` (made if absent, never announced) to its `agentDid`, and
    * hand it to the carrier. `id` is kept on a resend. Used by the sends below and by fb-C4's chat.
+   * `ownersMessage`: the owner's own chat message, which only the chat sends (`AgentChatService`): it goes once the
+   * introduction is sent.
    */
   public async sendEnvelope(
     record: AgentConnection,
     type: EnvelopeType,
     payload: Record<string, unknown>,
-    options: { id?: string; at?: number } = {}
+    options: { id?: string; at?: number; ownersMessage?: boolean } = {}
   ): Promise<ControlSendResult | { result: 'notConfirmed' }> {
     const { chatDid } = await ensureChatIdentity(this.deps.store, record, this.deps.kms)
-    const current = (await this.deps.store.get(record.id)) ?? { ...record, chatDid }
+    const stored = await this.deps.store.get(record.id)
+    // Removed meanwhile: nothing is sent to it but the notice of its revoke.
+    if (!stored && envelopeBaseType(type) !== BASE.revoked) return { result: 'notConfirmed' }
+    const current = stored ?? { ...record, chatDid }
     // Every send goes to the agent's confirmed key, and only there: the one check introduce uses for `answered`
     // (confirmedKey). Nothing is signed or sent otherwise; an intent stays and goes once the key is confirmed again.
     // The revoke notice is the one send that goes to an agent no longer connected. It goes only to the pairing key
     // (`keyConfirmed`): asked here, on the record this send reads. Otherwise its intent stays, and the repair drops it
     // (`notPairingKey`).
+    // The owner's message also goes once the introduction is sent (`introductionSent`); everything else, Keyring's own
+    // chat line too, waits for its answer.
+    const base = envelopeBaseType(type)
     const sendable =
-      envelopeBaseType(type) === BASE.revoked ? keyConfirmed(current) : confirmedKey(current, this.now, chatDid)
+      base === BASE.revoked
+        ? keyConfirmed(current)
+        : confirmedKey(current, this.now, chatDid) ||
+          (base === BASE.chat && options.ownersMessage === true && introductionSent(current, this.now, chatDid))
     if (!sendable) return { result: 'notConfirmed' }
     const unsigned: UnsignedEnvelope = buildEnvelope({
       type,
@@ -912,8 +932,8 @@ export class AgentControl {
    * nothing else. Not an envelope of `chatDid`'s: it is signed by the entry's granter, and it has its own state, so
    * it is not among the intents {@link resendPending} sends again. Its callers ask again until the agent answers.
    */
-  public sendIntroduction(id: string, input: IntroduceInput): Promise<IntroduceResult> {
-    return introduce(
+  public async sendIntroduction(id: string, input: IntroduceInput): Promise<IntroduceResult> {
+    const result = await introduce(
       {
         agent: this.deps.agent,
         store: this.deps.store,
@@ -924,6 +944,9 @@ export class AgentControl {
       id,
       input
     )
+    // Said to the listeners: what waited for it (a first chat message) goes now.
+    if (result.result === 'sent') this.emit({ result: 'introductionSent', agentId: id })
+    return result
   }
 
   /** The intent for agent `id` and `type`, if any: for the views' "not told yet" and for tests. */
