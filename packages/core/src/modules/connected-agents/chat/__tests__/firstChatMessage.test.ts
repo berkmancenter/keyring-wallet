@@ -24,8 +24,10 @@ import {
   AgentChatService,
   DELIVERY_REASON_TAG,
   DELIVERY_TAG,
+  HELD_FOR_TAG,
   HELD_MESSAGE_MAX_AGE_MS,
   LOG_PREFIX,
+  WRITTEN_FOR_TAG,
 } from '../useAgentChat'
 
 const VTA = 'did:webvh:QmVta:vta.example.org'
@@ -363,6 +365,66 @@ describe('the first chat message goes once the introduction is sent', () => {
     expect(await t.service.send(t.record.id, 'Hi again')).toMatchObject({ result: 'sent' })
   })
 
+  it('CONTROL: the same for another VTA, though it is the one linked now', async () => {
+    const t = await freshPairing({ vtaDid: 'did:webvh:QmFirst:first.example.org' })
+    await t.service.send(t.record.id, 'Hi')
+    await t.set({ vtaDid: VTA })
+    expect(await t.introduce()).toMatchObject({ result: 'sent' })
+    await settle()
+    expect(t.kinds()).toEqual([INTRODUCTION_TYPE])
+  })
+
+  it('what a message was written for is not marked again when it waits a second time', async () => {
+    const t = await freshPairing()
+    const { eventId } = (await t.service.send(t.record.id, 'Hi')) as { eventId: string }
+    await t.set({ ownerPersonaDid: 'did:webvh:persona.example:other' })
+    expect(await t.service.retry(t.record.id, eventId)).toMatchObject(NOT_YET)
+    await t.introduce()
+    await settle()
+    expect(t.kinds()).toEqual([INTRODUCTION_TYPE])
+  })
+
+  it('the same for its first chat identity, made after it was written', async () => {
+    const t = await freshPairing()
+    const { eventId } = (await t.service.send(t.record.id, 'Hi')) as { eventId: string }
+    const another = didKey()
+    t.keys.push(another)
+    await t.set({ chatDid: another.did })
+    expect(await t.service.retry(t.record.id, eventId)).toMatchObject(NOT_YET)
+    await t.introduce()
+    await settle()
+    expect(t.kinds()).toEqual([INTRODUCTION_TYPE])
+  })
+
+  it('a message changed under while it was being written waits for no one: it keeps its "Try again"', async () => {
+    const t = await freshPairing()
+    await t.betweenReads(() => t.set({ ownerPersonaDid: 'did:webvh:persona.example:other' }))
+    const { eventId } = (await t.service.send(t.record.id, 'Hi')) as { eventId: string }
+    await t.introduce()
+    await settle()
+    expect(t.kinds()).toEqual([INTRODUCTION_TYPE])
+    expect(await t.service.retry(t.record.id, eventId)).toMatchObject({ result: 'sent' })
+  })
+
+  it('CONTROL: one an earlier bundle left not sent (283.18 to 283.20) keeps its "Try again", and is not sent by itself', async () => {
+    const t = await freshPairing()
+    const { eventId } = (await t.service.send(t.record.id, 'Hi')) as { eventId: string }
+    const connection = (await t.current()).chatConnectionId as string
+    const [event] = await t.events.list(connection)
+    event.setTag(HELD_FOR_TAG, undefined as never)
+    event.setTag(WRITTEN_FOR_TAG, undefined as never)
+    await t.events.update(event)
+    // Tried while it still waits, and at a start: it is not marked by that.
+    expect(await t.service.retry(t.record.id, eventId)).toMatchObject(NOT_YET)
+    t.service.stop()
+    await t.service.start()
+    await t.introduce()
+    await settle()
+    expect(t.kinds()).toEqual([INTRODUCTION_TYPE])
+    expect(await t.service.retry(t.record.id, eventId)).toMatchObject({ result: 'sent' })
+    expect(await t.agentReads()).toEqual(['Hi'])
+  })
+
   it('CONTROL: a held message dated ahead of the phone is not sent by itself', async () => {
     const t = await freshPairing({ grantType: 'persistent', expiresAt: undefined })
     t.clock.now += 60 * SECOND
@@ -423,6 +485,22 @@ describe('the first chat message goes once the introduction is sent', () => {
       await t.betweenReads(() => t.store.remove(t.record.id))
       expect(await t.service.send(t.record.id, 'Hi')).toMatchObject(NOT_YET)
       expect(t.sent).toHaveLength(before)
+    })
+
+    it('CONTROL: the notice of its revoke still goes to a removed agent', async () => {
+      const t = await freshPairing()
+      await t.introduce()
+      const removed = { ...(await t.current()), state: 'revoking' as const }
+      await t.store.remove(t.record.id)
+      const before = t.sent.length
+      const sent = await t.control.sendEnvelope(removed, ENVELOPE_TYPE.revoked, {
+        revokedAt: new Date(t.clock.now).toISOString(),
+      })
+      expect(sent).toMatchObject({ result: 'sent' })
+      expect(t.sent.slice(before).map((s) => s.to)).toEqual([t.theAgent.did])
+      expect(
+        await t.control.sendEnvelope({ ...removed, keyChanged: true }, ENVELOPE_TYPE.revoked, { revokedAt: 'x' })
+      ).toEqual({ result: 'notConfirmed' })
     })
 
     it('what goes is for, and is carried to, the record as it is read then', async () => {

@@ -91,8 +91,13 @@ export const DELIVERY_REASON_TAG = 'agentDeliveryReason'
  * VTA it was written under. Kept until it is sent or refused, so a try that fails in between leaves it waiting.
  */
 export const HELD_FOR_TAG = 'agentHeldFor'
+/** Whom a message was written for, as {@link HELD_FOR_TAG}, set when it is written. A message without it never waits. */
+export const WRITTEN_FOR_TAG = 'agentWrittenFor'
 const heldFor = (record: AgentConnection): string =>
   JSON.stringify([record.chatDid ?? null, record.ownerPersonaDid, record.vtaDid])
+/** Whether `record` is what a message marked `written` was written for; its chat identity may have been made since. */
+const stillFor = (written: unknown, record: AgentConnection): boolean =>
+  written === heldFor(record) || written === heldFor({ ...record, chatDid: undefined })
 /** {@link DELIVERY_REASON_TAG}'s value when a send threw before the carrier answered. */
 export const BEFORE_CARRIER = 'beforeCarrier'
 
@@ -453,7 +458,11 @@ export class AgentChatService {
         eventId: newEventId(),
         clientTs: sentAt.toISOString(),
         sentTime: sentAt,
-        tags: { [DELIVERY_TAG]: 'sending', [ENVELOPE_ID_TAG]: newEnvelopeId() },
+        tags: {
+          [DELIVERY_TAG]: 'sending',
+          [ENVELOPE_ID_TAG]: newEnvelopeId(),
+          [WRITTEN_FOR_TAG]: heldFor(record),
+        },
       })
       // The record first: a send cannot be taken back.
       await this.deps.events.save(event)
@@ -494,7 +503,7 @@ export class AgentChatService {
     event.setTag(DELIVERY_REASON_TAG, reason)
     if (reason === 'notConfirmed' && event.getTag(HELD_FOR_TAG) === undefined) {
       const current = await this.deps.store.get(record.id)
-      if (current) event.setTag(HELD_FOR_TAG, heldFor(current))
+      if (current && stillFor(event.getTag(WRITTEN_FOR_TAG), current)) event.setTag(HELD_FOR_TAG, heldFor(current))
     }
     await this.deps.events.update(event)
     this.changed()
