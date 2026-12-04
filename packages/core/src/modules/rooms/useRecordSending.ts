@@ -67,7 +67,8 @@ export function useRecordSending(
     !!service.sendRecord &&
     (room?.tier === 'attributed' || room?.tier === 'open') &&
     room.joined !== false
-  // An open room takes replies only (`rooms/records/put/0.5`): no reactions, and no message that says what it is.
+  // An open room takes replies and reactions (`rooms/records/put/0.5`), and no message that says what it is: a plain
+  // post goes as a note, and no message there is edited or withdrawn.
   const open = room?.tier === 'open'
   const [features, setFeatures] = useState<{ roomId: string; features: RecordFeatures }>()
   const [asked, setAsked] = useState(0)
@@ -90,6 +91,9 @@ export function useRecordSending(
 
   const read = on && features?.roomId === roomId ? features.features : undefined
   const replies = permits(read, NEEDS.reply)
+  // Not offered in an open room yet, though the service can send them (`sendOpenRecord`): the agent's plugin reads a
+  // reaction there as a reply to the record it answers, so one on an agent's message would wake that agent. Offered
+  // there once the plugin skips reactions.
   const reactions = !open && permits(read, NEEDS.reaction)
   const typedMessages = !open && permits(read, NEEDS.typed)
 
@@ -122,8 +126,8 @@ export function useRecordSending(
     replies,
     reactions,
     typedMessages,
-    notOn: !!read && !(open ? replies : takesRepliesOrReactions(read)),
-    wereOn: !!read && !(open ? replies : takesRepliesOrReactions(read)) && !!read.wereOn,
+    notOn: !!read && !takesRepliesOrReactions(read),
+    wereOn: !!read && !takesRepliesOrReactions(read) && !!read.wereOn,
     agentCannot: open && !!read && !read.unresolved && !read.canSeal && !read.hostTakesNone,
     notChecked: !!read && read.unresolved,
     canChange,

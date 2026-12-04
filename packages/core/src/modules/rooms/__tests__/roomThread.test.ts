@@ -5,6 +5,7 @@ import {
   drawnInChat,
   byArrival,
   foldRoomRecords,
+  type HeldRecord,
   isRemovedMessage,
   quotedWords,
   quoteOf,
@@ -173,6 +174,45 @@ describe('foldRoomRecords: a new version may not change what a record is', () =>
   test('a retraction is no change of kind: a tombstone carries none', () => {
     const held = new Map([['m', { author: noor, kind: 'message' }]])
     expect(foldRoomRecords([post('m', { retracted: true })], new Map(), held).refused.size).toBe(0)
+  })
+})
+
+describe("foldRoomRecords: only a reaction's author takes it back (SealedRecordBody, Counting reactions)", () => {
+  const heldReaction = (value: string, over: Partial<HeldRecord> = {}): Map<string, HeldRecord> =>
+    new Map([['r', { author: noor, kind: 'reaction', reactsTo: 'a', value, ...over }]])
+  const counts = (posts: RoomPost[], held?: Map<string, HeldRecord>) =>
+    foldRoomRecords(posts, new Map(), held)
+      .reactions.get('a')
+      ?.map((t) => [t.value, t.count, t.others.map((o) => o.did)])
+
+  test('rewritten by someone else with another value: it counts for that new author', () => {
+    const rewritten = reaction('r', 'a', '👎', { author: ines })
+    expect(counts([rewritten, post('a')], heldReaction('👍'))).toEqual([['👎', 1, [ines.did]]])
+    expect(foldRoomRecords([rewritten, post('a')], new Map(), heldReaction('👍')).refused.size).toBe(0)
+  })
+
+  test("emptied by someone else: no withdrawal, and its author's earlier value goes on counting", () => {
+    const emptied = reaction('r', 'a', '', { author: ines })
+    expect(counts([emptied, post('a')], heldReaction('👍'))).toEqual([['👍', 1, [noor.did]]])
+  })
+
+  test("emptied by someone else, the held value was this phone's: it counts as mine", () => {
+    const emptied = reaction('r', 'a', '', { author: ines })
+    const tally = foldRoomRecords([emptied, post('a')], new Map(), heldReaction('👍', { author: me, mine: true }))
+    expect(tally.reactions.get('a')?.[0]).toMatchObject({ value: '👍', count: 1, mine: true, others: [] })
+    // Not the member's to take back: the current version is someone else's.
+    expect(tally.mine.get('a')).toBeUndefined()
+  })
+
+  test('CONTROL: emptied by its own author: taken back, nothing counted', () => {
+    const emptied = reaction('r', 'a', '')
+    expect(counts([emptied, post('a')], heldReaction('👍'))).toBeUndefined()
+  })
+
+  test('a first-time reader: emptied by someone other than createdBy is no withdrawal, but there is no earlier value to count', () => {
+    const emptied = reaction('r', 'a', '', { author: ines, createdBy: noor })
+    expect(counts([emptied, post('a')])).toBeUndefined()
+    expect(foldRoomRecords([emptied, post('a')]).refused.size).toBe(0)
   })
 })
 

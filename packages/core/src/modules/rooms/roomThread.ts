@@ -29,6 +29,10 @@ export interface HeldRecord {
   author?: Identity
   kind?: string
   reactsTo?: string
+  /** A reaction's latest value by its author, in its normal form: what an empty version by anyone else leaves counted. */
+  value?: string
+  /** That author is this phone's member. */
+  mine?: boolean
 }
 
 export type RoomQuoteOf =
@@ -79,6 +83,23 @@ const changesWhatItIs = (post: RoomPost, held: HeldRecord | undefined): boolean 
   (held.kind !== post.kind || (post.kind === 'reaction' && held.reactsTo !== post.inReplyTo?.key))
 
 /**
+ * Only a reaction's author takes it back (SealedRecordBody, "Counting reactions"): an empty version by anyone else is no
+ * withdrawal, and a reader that holds an earlier value by the author goes on counting it, for that author. Who the
+ * author is: the held version's, else the host's `createdBy`. A reader that never saw a value has none to count.
+ */
+const notTakenBack = (
+  post: RoomPost,
+  held: HeldRecord | undefined
+): { value: string; author: Identity; mine: boolean } | undefined => {
+  const earlier = held?.author ?? post.createdBy
+  if (post.kind !== 'reaction' || !earlier || !post.author || authorId(earlier) === authorId(post.author))
+    return undefined
+  return held?.value !== undefined && held.author
+    ? { value: held.value, author: held.author, mine: !!held.mine }
+    : undefined
+}
+
+/**
  * @param posts the records in hand, newest first, as the feed holds them
  * @param targets records read only because a reply on the page names them
  * @param held what this screen saw of each record first
@@ -95,13 +116,22 @@ export function foldRoomRecords(
   const seen = new Set<string>()
   // Oldest first, so chips keep the order they came in.
   for (const post of [...posts].reverse()) {
-    const value = post.answersReaction || refused.has(post.key) ? undefined : reactionValueOf(post)
+    const own = post.answersReaction || refused.has(post.key) ? undefined : reactionValueOf(post)
+    // Emptied by someone other than its author: still that author's earlier value, where this screen held it.
+    const kept =
+      own === undefined && !post.answersReaction && !refused.has(post.key)
+        ? notTakenBack(post, held.get(post.key))
+        : undefined
+    const value = own ?? kept?.value
+    const author = kept ? kept.author : post.author
+    const isMine = kept ? kept.mine : post.mine
     const on = post.inReplyTo?.key
     // With no author to tell people apart a count means nothing: one member could fill it. Private rooms wait.
-    if (value === undefined || !on || !post.author) continue
+    if (value === undefined || !on || !author) continue
     if (refused.has(on) || !canBeShown(byKey.get(on) ?? targets.get(on))) continue
-    if (post.mine) mine.set(on, [{ key: post.key, value }, ...(mine.get(on) ?? [])])
-    const once = `${on}\n${value}\n${authorId(post.author)}`
+    // Only a record the member can rewrite is theirs to change or take back.
+    if (post.mine && !kept) mine.set(on, [{ key: post.key, value }, ...(mine.get(on) ?? [])])
+    const once = `${on}\n${value}\n${authorId(author)}`
     if (seen.has(once)) continue
     seen.add(once)
     const tallies = reactions.get(on) ?? []
@@ -109,8 +139,8 @@ export function foldRoomRecords(
     const entry = tally ?? { value, shown: normalizeEmoji(value) ?? value, count: 0, others: [], mine: false }
     if (!tally) tallies.push(entry)
     entry.count++
-    if (post.mine) entry.mine = true
-    else entry.others.push(post.author)
+    if (isMine) entry.mine = true
+    else entry.others.push(author)
     reactions.set(on, tallies)
   }
   for (const [on, tallies] of reactions) {
