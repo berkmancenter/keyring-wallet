@@ -219,6 +219,12 @@ export type HcpConnection = {
    * `./revoke.ts`), kept after the first complete read past that point so later polls read only `revocation.notified`.
    */
   auditStep1?: HcpAuditStep1
+  /**
+   * The agent-connect record this connection is linked to, once a verified link joined them (plan §11 Q11;
+   * `../linked/rows.ts`). `agentId` is that record's `id`, never its `agentDid`, so a key swap does not break the
+   * link. Absent on every connection that is not linked, so older records read as before.
+   */
+  agentLink?: { agentId: string; boundAt: string }
 }
 
 /** What the notice poll read once from the audit log for a revoked grant (`./revoke.ts`). */
