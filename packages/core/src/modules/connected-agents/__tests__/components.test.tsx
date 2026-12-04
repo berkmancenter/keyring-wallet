@@ -378,6 +378,7 @@ describe('ConnectedAgents words', () => {
       // F6 (run 1 on 283): "Belongs to"'s name, from the phone's records.
       'screens/agents/AgentDetailsScreen.tsx -> ownerName',
       'screens/agents/AgentDetailsScreen.tsx -> pairing',
+      'screens/agents/AgentDetailsScreen.tsx -> removals',
       'screens/agents/AgentDetailsScreen.tsx -> revoke',
       'screens/agents/AgentDetailsScreen.tsx -> screens/AgentDetailsView',
       'screens/agents/AgentDetailsScreen.tsx -> screens/AnswersOthersConfirmSheet',
@@ -390,7 +391,6 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AgentMemoriesScreen.tsx -> screens/MemoriesListView',
       'screens/agents/AgentNoVta.tsx -> screens/AgentPrerequisiteView',
       'screens/agents/AiAgentsScreen.tsx -> ConnectedAgentsProvider',
-      'screens/agents/AiAgentsScreen.tsx -> actionLine',
       // T3: the list's "Answers other people" line, only with the rooms switch on.
       'screens/agents/AiAgentsScreen.tsx -> agentRoomsFlag',
       'screens/agents/AiAgentsScreen.tsx -> answersOthers',
@@ -407,6 +407,7 @@ describe('ConnectedAgents words', () => {
       // The filled-in pairing command on the connect form and the scan view's paste step, a stopgap until D63
       // (Alberto 12-02): the screens read it with usePairCommand for the row's Share. TODO(D63): remove.
       'screens/agents/AiAgentsScreen.tsx -> pairCommand',
+      'screens/agents/AiAgentsScreen.tsx -> removals',
       'screens/agents/AiAgentsScreen.tsx -> screens/AgentListView',
       'screens/agents/AiAgentsScreen.tsx -> screens/ConnectScanView',
       'screens/agents/ConnectAgentScreen.tsx -> ConnectedAgentsProvider',

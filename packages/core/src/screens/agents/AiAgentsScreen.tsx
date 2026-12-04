@@ -19,7 +19,7 @@
  */
 import { useIsFocused } from '@react-navigation/native'
 import type { StackScreenProps } from '@react-navigation/stack'
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActivityIndicator, Modal, Platform, Pressable, StyleSheet, View } from 'react-native'
 
@@ -38,12 +38,12 @@ import HcpAgentListView from '../../modules/connected-agents/hcp/screens/HcpAgen
 import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
 import type { HcpConnection } from '../../modules/connected-agents/hcp/types'
 import AgentListView, { type FirstTimeAgents } from '../../modules/connected-agents/screens/AgentListView'
-import { lineOfAction } from '../../modules/connected-agents/actionLine'
 import SheetKeyboardLift from '../../modules/trust-tasks/components/SheetKeyboardLift'
 import type { AgentActionLine } from '../../modules/connected-agents/components/AgentActionNotice'
 import { AGENT_COLORS } from '../../modules/connected-agents/components/agentStyle'
 import ConnectScanView from '../../modules/connected-agents/screens/ConnectScanView'
 import { usePairCommand } from '../../modules/connected-agents/pairCommand'
+import { forgetGone, onRemovalEnded, startRemoval, useRemovals } from '../../modules/connected-agents/removals'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 import { ThemedText } from '../../components/texts/ThemedText'
 import { testIdWithKey } from '../../utils/testable'
@@ -210,7 +210,13 @@ type ListSideProps = { onConnect?: () => void; onRows?: (rows: number) => void }
 
 /** The base list (HCP off), as it was before the HCP lane had a route; on an HCP VTA, the switch's first side. */
 const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigation, onConnect, onRows }) => {
-  const { agents, loading, read, refresh, pull } = useAgentConnections()
+  const { agents: listed, loading, read, refresh, pull } = useAgentConnections()
+  // One that was removed is not drawn from a read made before it was.
+  const { busy: removing, gone } = useRemovals()
+  const agents = useMemo(() => (gone.size > 0 ? listed.filter((a) => !gone.has(a.id)) : listed), [listed, gone])
+  useEffect(() => {
+    if (read && !loading) forgetGone(new Set(listed.map((a) => a.id)))
+  }, [read, loading, listed])
   // The first-time tab (eb, 283.x): the setup steps, or, with no identity on this VTA, how to get one.
   const noIdentity = useNoIdentity(navigation)
   const pairCommand = usePairCommand()
@@ -231,30 +237,14 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigati
       setLines((held) => ({ ...held, [id]: { ...held[id], [action]: line } })),
     []
   )
-  // The removes running (IN-1281): the ref stops a second press that lands before the row is redrawn.
-  const removingNow = useRef(new Set<string>())
-  const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set())
-  const remove = useCallback(
-    (id: string, name?: string) => {
-      if (removingNow.current.has(id)) return
-      const show = () => setRemoving(new Set(removingNow.current))
-      removingNow.current.add(id)
-      show()
-      void lineOfAction('remove', actions.remove(id), name)
-        .then((line) => {
-          if (line) note(id, 'remove')(line)
-        })
-        // Busy until the list is read again: a removed row is then gone, and one that was not has its reason.
-        .finally(() =>
-          Promise.resolve(refresh())
-            .catch(() => undefined)
-            .finally(() => {
-              removingNow.current.delete(id)
-              show()
-            })
-        )
-    },
-    [actions, note, refresh]
+  // A removal that ended, wherever it was started (removals.ts): why not, on its row; and the list is read again.
+  useEffect(
+    () =>
+      onRemovalEnded((id, line) => {
+        if (line) note(id, 'remove')(line)
+        void Promise.resolve(refresh()).catch(() => undefined)
+      }),
+    [note, refresh]
   )
   // An Extend that outlasted its sheet's wait has ended (actWait.ts): its line replaces the still-working one, or goes
   // when it went through; the list is read again.
@@ -320,7 +310,7 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigati
       }}
       onConnect={onConnect ?? (() => navigation.navigate(Screens.ConnectAgent))}
       onExtend={(id) => setSheet({ kind: 'extend', id })}
-      onRemove={(id) => remove(id, agents.find((a) => a.id === id)?.name)}
+      onRemove={(id) => startRemoval(id, agents.find((a) => a.id === id)?.name, () => actions.remove(id))}
       removing={removing}
       onConnectAgain={(id) => navigation.navigate(Screens.ConnectAgent, { againFrom: id })}
       onRevoke={(id) => setSheet({ kind: 'revoke', id })}

@@ -49,6 +49,7 @@ import {
   ownerCheckFailureOf,
 } from '../../modules/connected-agents/components/OwnerCheckLine'
 import RevokeAgentSheet from '../../modules/connected-agents/screens/RevokeAgentSheet'
+import { onRemovalEnded, startRemoval, useRemovals } from '../../modules/connected-agents/removals'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 import { formatTime } from '../../utils/helpers'
 
@@ -426,6 +427,13 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
     (action: AgentActionName) => (line: AgentActionLine) => setLines((held) => ({ ...held, [action]: line })),
     []
   )
+  // They are the agent's they were said of: a screen reused for another starts with none.
+  const linesOf = useRef(agentId)
+  useEffect(() => {
+    if (linesOf.current === agentId) return
+    linesOf.current = agentId
+    setLines({})
+  }, [agentId])
   // An act that outlasted its sheet's wait has ended (actWait.ts): its line replaces the still-working one, or, when it
   // went through, the line goes and the control comes back. Either way the agent is read again.
   const settled = useCallback(
@@ -457,17 +465,31 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
 
   // The agent went from this phone while its details were open (an act answered noRecord, "This agent is no longer on
   // this phone.", or Remove): back to the list, once, rather than a blank screen under the line (283.5, Alberto).
-  const left = useRef(false)
+  // Kept by the agent: the screen can be reused for another, which has not gone. Only while this screen is the one
+  // shown: a goBack from under another screen would close that one instead, so it waits for this one's return.
+  const left = useRef<string | undefined>(undefined)
+  const leaving = useRef<string | undefined>(undefined)
   const leave = useCallback(() => {
-    if (left.current) return
-    left.current = true
+    if (left.current === agentId) return
+    if (navigation.isFocused?.() === false) {
+      leaving.current = agentId
+      return
+    }
+    left.current = agentId
     navigation.goBack()
-  }, [navigation])
-  const shown = useRef(false)
+  }, [navigation, agentId])
+  useEffect(
+    () =>
+      navigation.addListener('focus', () => {
+        if (leaving.current === agentId) leave()
+      }),
+    [navigation, agentId, leave]
+  )
+  const shown = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (agent) shown.current = true
-    else if (shown.current) leave()
-  }, [agent, leave])
+    if (agent) shown.current = agentId
+    else if (shown.current === agentId) leave()
+  }, [agent, agentId, leave])
 
   const close = useCallback(() => {
     setSheet(undefined)
@@ -485,33 +507,24 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
     [refresh, note, agent?.name]
   )
 
-  // Remove, while it runs (IN-1281): the ref stops a second press that lands before the button is redrawn.
-  const removingNow = useRef(false)
-  const [removing, setRemoving] = useState(false)
+  // Remove (removals.ts): the same removal whichever screen started it, and only this agent's. One that ends while this
+  // screen has gone, or shows another agent, or is under another screen, moves nothing here.
+  const { busy } = useRemovals()
+  const removing = busy.has(agentId)
   const remove = useCallback(() => {
-    if (removingNow.current) return
-    removingNow.current = true
-    setRemoving(true)
-    act(
-      'remove',
-      actions
-        .remove(agentId)
-        .then((result) => {
-          // Removed: the record is gone, and with it what this screen drew. Still busy as it leaves.
-          if (result.ok) leave()
-          else {
-            removingNow.current = false
-            setRemoving(false)
-          }
-          return result
-        })
-        .catch((error: unknown) => {
-          removingNow.current = false
-          setRemoving(false)
-          throw error
-        })
-    )
-  }, [act, actions, agentId, leave])
+    setRetryCheck(undefined)
+    startRemoval(agentId, agent?.name, () => actions.remove(agentId))
+  }, [actions, agentId, agent?.name])
+  useEffect(
+    () =>
+      onRemovalEnded((id, line) => {
+        if (id !== agentId) return
+        if (line) note('remove')(line)
+        else leave()
+        void Promise.resolve(refresh()).catch(() => undefined)
+      }),
+    [agentId, leave, note, refresh]
+  )
 
   // "Try again" sends the memories still pending to the VTA's entry for this agent, so the owner confirms on the phone
   // first ({@link askOwnerQuietly}; the prompt's title is {@link retryPendingTitle}). Not confirmed, nothing is sent and the

@@ -477,6 +477,7 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
               buttonType={ButtonType.Critical}
               onPress={onRemove}
               disabled={removing}
+              busy={removing}
               testID={testIdWithKey('AgentDetailsRemove')}
               accessibilityLabel={t(removing ? 'ConnectedAgents.Removing' : 'ConnectedAgents.Remove')}
             >
