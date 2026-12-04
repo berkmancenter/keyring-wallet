@@ -32,7 +32,10 @@ export interface RecordSending {
   notOn: boolean
   /** Not on, in a room this phone saw take them: the sheet says they were on and are off now, instead. */
   wereOn: boolean
-  /** An open room whose member's agent, or whose host, does not take a reply: the sheet says the VTA can't send them. */
+  /**
+   * An open room whose member's agent can't send a reply: the sheet says the VTA can't send them. Not when it is the
+   * room's host that takes none (`hostTakesNone`): the sheet says they aren't on here, as any room.
+   */
   agentCannot: boolean
   /** On, and the room's profile could not be read: the sheet says Keyring couldn't check, not that they aren't on. */
   notChecked: boolean
@@ -121,7 +124,7 @@ export function useRecordSending(
     typedMessages,
     notOn: !!read && !(open ? replies : takesRepliesOrReactions(read)),
     wereOn: !!read && !(open ? replies : takesRepliesOrReactions(read)) && !!read.wereOn,
-    agentCannot: open && !!read && !read.unresolved && !read.canSeal,
+    agentCannot: open && !!read && !read.unresolved && !read.canSeal && !read.hostTakesNone,
     notChecked: !!read && read.unresolved,
     canChange,
     send,

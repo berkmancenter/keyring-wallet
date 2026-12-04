@@ -7,7 +7,7 @@ import type { TFunction } from 'i18next'
 
 import en from '../../../localization/en/en.json'
 import { holdsTwoAuthorities, permanentRefusal, postRefusalText, postRefusalWhy } from '../postRefusal'
-import { RoomsRefused, RoomsUnavailable } from '../types'
+import { RoomsHostRefused, RoomsRefused, RoomsUnavailable } from '../types'
 
 const AGENT_WORDS =
   'the agent would not sign and seal the note as the member: conflict: this VTA holds more than one AuthorityCredential ' +
@@ -29,6 +29,18 @@ describe('which refusals no retry passes', () => {
 
   test('a room whose details went missing since it was opened is offered again: its community did not answer, or the session was held', () => {
     expect(permanentRefusal(new RoomsUnavailable('write', 'detailsNotLoaded', 'no host'))).toBeUndefined()
+  })
+
+  test("the room's host refusing it says so; the agent or Keyring refusing it does not (control)", () => {
+    expect(permanentRefusal(new RoomsHostRefused('write', 'forbidden', false))).toEqual({
+      code: 'forbidden',
+      twoAuthorities: false,
+      fromHost: true,
+    })
+    expect(permanentRefusal(new RoomsRefused('write', 'forbidden', false))).toEqual({
+      code: 'forbidden',
+      twoAuthorities: false,
+    })
   })
 
   test('an agent or host refusing as not retryable, with two authority credentials named', () => {

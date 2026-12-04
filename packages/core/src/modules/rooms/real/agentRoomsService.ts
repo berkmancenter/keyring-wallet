@@ -79,6 +79,7 @@ import {
   NOTE_TITLE_MAX,
   PREVIEW_TOKEN_TTL_MS,
   RoomsConflict,
+  RoomsHostRefused,
   RoomsPreviewExpired,
   RoomsRefused,
   RoomsNoAnswer,
@@ -625,6 +626,8 @@ export class AgentRoomsService implements RoomsService {
   private putTypeOf = new Map<string, string>()
   /** The hosts, or their members' agents, that did not take an open room's reply (`rooms/records/put/0.5`) this run. */
   private readonly hostsWithoutReplies = new Set<string>()
+  /** The agent refused to complete an open room's reply (`typeNotActable`): not asked again this run. */
+  private agentRefusedOpenReplies = false
   private nextToken = 1
   private readonly now: () => number
   private readonly sleep: (ms: number) => Promise<void>
@@ -2316,6 +2319,7 @@ export class AgentRoomsService implements RoomsService {
 
   /** The `rooms/keys/act` that completes `rooms/records/put/0.5`, an open room's reply: 0.11, when the agent serves it. */
   private openReplyActType(): string | undefined {
+    if (this.agentRefusedOpenReplies) return undefined
     return (this.served?.types ?? []).includes(ROOMS_TASK.keysAct11) ? ROOMS_TASK.keysAct11 : undefined
   }
 
@@ -2330,7 +2334,8 @@ export class AgentRoomsService implements RoomsService {
       throw new RoomsRefused('write', 'tierNotYet', false, 'an open room takes replies only, as records')
     const { community, host } = this.hostOf(room, 'write')
     const features = await this.recordFeaturesIn(room.roomId)
-    const members = { inReplyTo: write.inReplyTo }
+    // As an attributed room's message: `kind` and `writtenAt` too where the room lists them.
+    const members = messageMembers(write.inReplyTo, features, this.now())
     requirePermitted(members, features)
     const act = this.openReplyActType()
     if (!act) throw new RecordMembersNotPermitted(['inReplyTo'], { ...features, canSeal: false })
@@ -2340,14 +2345,23 @@ export class AgentRoomsService implements RoomsService {
     try {
       answer = await this.actAndSend('write', community, host, ROOMS_TASK.recordsPut05, payload, act)
     } catch (e) {
-      const code = refusalCode(e)
-      if (code === 'unsupportedVersion' || code === 'unsupportedType' || code === 'typeNotActable') {
-        this.hostsWithoutReplies.add(host)
+      // The agent's own refusals arrive already as RoomsRefused (agentStep); anything else is from the host's leg.
+      const fromAgent = e instanceof RoomsRefused
+      if (fromAgent && e.code === 'typeNotActable') {
+        this.agentRefusedOpenReplies = true
         throw new RecordMembersNotPermitted(['inReplyTo'], { ...features, canSeal: false })
+      }
+      const code = fromAgent ? undefined : refusalCode(e)
+      if (code === 'unsupportedVersion' || code === 'unsupportedType') {
+        this.hostsWithoutReplies.add(host)
+        throw new RecordMembersNotPermitted(['inReplyTo'], { ...features, canSeal: false, hostTakesNone: true })
       }
       const refused = await this.hostRefusal('write', room, key, 0, e)
       // Sent again after its answer was lost: the key is this reply's own, so the record already there is this reply.
       if (write.idempotencyKey && refused instanceof RoomsConflict) return { key, version: refused.currentVersion }
+      // The host's own refusal: the screen says the room did not accept it.
+      if (!fromAgent && refused instanceof RoomsRefused)
+        throw new RoomsHostRefused(refused.operation, refused.code, refused.retryable, undefined, e)
       throw refused
     }
     const put = parsePut(answer)
@@ -2629,9 +2643,11 @@ export class AgentRoomsService implements RoomsService {
       room.tier === 'open'
         ? !!this.openReplyActType() && !this.hostsWithoutReplies.has(host)
         : this.sealType(true) !== undefined
+    const hostTakesNone = room.tier === 'open' && !!this.openReplyActType() && this.hostsWithoutReplies.has(host)
     // One line per decision, so a report says which part of the rule a refusal came from: the profile not read, read
     // and listing nothing, or the agent not sealing. Governed members by name (the spec's words), any others counted.
-    const said = (how: string, features: RecordFeatures): RecordFeatures => {
+    const said = (how: string, read: RecordFeatures): RecordFeatures => {
+      const features: RecordFeatures = hostTakesNone ? { ...read, hostTakesNone: true } : read
       const named = features.listed.filter((m) => (GOVERNED_BODY_MEMBERS as readonly string[]).includes(m))
       const others = features.listed.length - named.length
       this.backend.warn(

@@ -140,7 +140,7 @@ export const withDayPills = (posts: RoomPost[]): Item[] => {
 export const pendingAsPost = (
   pending: PendingPost,
   actingAs: RoomPost['author'],
-  /** The room is open: a reply its host refused says the room did not accept it. */
+  /** The room is open: a reply its host itself refused says the room did not accept it. */
   open = false
 ): RoomPost => ({
   key: pending.localId,
@@ -157,7 +157,12 @@ export const pendingAsPost = (
   unread: false,
   delivery: pending.state === 'sent' ? undefined : pending.state,
   ...(pending.state === 'failed' && pending.refused ? { refused: pending.refused } : {}),
-  ...(open && pending.state === 'failed' && pending.inReplyTo && pending.refused && 'code' in pending.refused
+  ...(open &&
+  pending.state === 'failed' &&
+  pending.inReplyTo &&
+  pending.refused &&
+  'code' in pending.refused &&
+  pending.refused.fromHost
     ? { replyRefused: true as const }
     : {}),
   files: pending.file
