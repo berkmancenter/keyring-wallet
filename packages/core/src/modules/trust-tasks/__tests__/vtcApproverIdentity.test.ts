@@ -23,8 +23,8 @@ import { ApproverKeys } from '../vtcApprover/approverKey'
 import { APPROVE_RESPONSE_TYPE, signEnrolStatement } from '../vtcApprover/approverStatement'
 import { ENROL_TYPE, listRequest, redeemFinishRequest, redeemStartRequest } from '../vtcApprover/enrolRequest'
 import { NotAllowed } from '../vtcApprover/gate'
-import { VTA_UNLINK_BEGUN_EVENT, VTA_UNLINK_OVER_EVENT } from '../module/unlinkEvent'
-import { refreshHolds } from '../vtcApprover/holds'
+import { VTA_UNLINK_BEGUN_EVENT, VTA_UNLINK_OVER_EVENT, VTA_UNLINKING_EVENT } from '../module/unlinkEvent'
+import { acceptTicket, isHeld, noteAccepted, refreshHolds } from '../vtcApprover/holds'
 import { aboutOutgoing, outgoing } from '../vtcApprover/outgoing'
 import { aboutSigned } from '../vtcApprover/signedDocument'
 import { isVtcApproverEnabled, setVtcApproverEnabled, VTC_APPROVER_REMOTE_OFF } from '../vtcApprover/vtcApproverFlag'
@@ -51,11 +51,10 @@ const PERSONA = 'did:webvh:QmPersona:persona.example.com'
 const VTA = 'did:web:vta.example'
 const LINKED = [{ vtaDid: VTA }]
 
-/** The holds start held until the stored links are read once: these agents are linked. */
+/** Every agent is held until the stored links are read once and it has let this phone in: these have. */
 beforeAll(async () => {
-  expect(await refreshHolds({ links: async () => LINKED, refusedNow: () => false }, { endForAgent: jest.fn() })).toBe(
-    true
-  )
+  expect(await refreshHolds(async () => LINKED, { endForAgent: jest.fn() })).toBe(true)
+  for (const { vtaDid } of LINKED) expect(noteAccepted(acceptTicket(vtaDid))).toBe(true)
 })
 const persona = { did: PERSONA, entryId: 'vault_1', communityDid: VTC, vtaDid: VTA }
 const realConstants = Platform.constants
@@ -248,9 +247,7 @@ describe('signAsIdentity', () => {
     DeviceEventEmitter.emit(VTA_UNLINK_BEGUN_EVENT, pair)
     expect(await notAsked(unsigned())).toBe('held')
     DeviceEventEmitter.emit(VTA_UNLINK_OVER_EVENT, pair)
-    expect(await refreshHolds({ links: async () => LINKED, refusedNow: () => false }, { endForAgent: jest.fn() })).toBe(
-      true
-    )
+    expect(await refreshHolds(async () => LINKED, { endForAgent: jest.fn() })).toBe(true)
     expect(await notAsked(before)).toBe('held')
     // Made after the hold started, and asked once it is lifted: signed.
     const after = await signAsIdentity(
@@ -336,6 +333,9 @@ describe('a failed call, in this flow’s words', () => {
   })
 })
 
+/** A session's client whose agent answers. */
+const answering = () => ({ whoAmI: jest.fn(async () => ({})) })
+
 describe('withIdentityAgent', () => {
   const agent = {} as never
   const identity = { vtaDid: VTA, did: PERSONA, contextId: 'ctx', entryId: undefined }
@@ -345,7 +345,7 @@ describe('withIdentityAgent', () => {
   const gate = { keys, clock: () => 0 }
   let asked: jest.Mock
   beforeEach(() => {
-    session.mockImplementation(async (_agent, _vtaDid, use) => use({}))
+    session.mockImplementation(async (_agent, _vtaDid, use) => use(answering()))
     ensure.mockResolvedValue('vault_made')
     asked = jest.fn(async ({ unsignedEnvelope }: { unsignedEnvelope: Doc }) =>
       sign(unsignedEnvelope, 'assertionMethod')
@@ -433,12 +433,57 @@ describe('withIdentityAgent', () => {
   test('an unlink that begins while the session is waited for: nothing is made or signed', async () => {
     session.mockImplementation(async (_agent, _vtaDid, use) => {
       ;(vtaAgent.getState as jest.Mock).mockReturnValue({ link: { kind: 'linked', vtaDid: VTA }, unlinking: true })
-      return use({})
+      return use(answering())
     })
     const use = jest.fn()
     expect(await reasonOf(withIdentityAgent(agent, VTC, identity, gate, use))).toBe('agentLeaving')
     expect(ensure).not.toHaveBeenCalled()
     expect(use).not.toHaveBeenCalled()
+  })
+
+  describe('the agent lets this phone in only once it has answered', () => {
+    const NEW = 'did:web:vta3.example'
+    const fromNew = { ...identity, vtaDid: NEW, entryId: 'vault_9' }
+
+    test('a session that connected counts for nothing until its request is answered', async () => {
+      let answer!: (value: unknown) => void
+      const whoAmI = jest.fn(() => new Promise((resolve) => (answer = resolve)))
+      session.mockImplementation(async (_agent, _vtaDid, use) => use({ whoAmI }))
+      const work = jest.fn(async () => 'done')
+      const running = withIdentityAgent(agent, VTC, fromNew, gate, work)
+      for (let i = 0; i < 50 && !whoAmI.mock.calls.length; i++) await Promise.resolve()
+      expect(whoAmI).toHaveBeenCalled()
+      expect(isHeld(NEW)).toBe(true)
+      expect(work).not.toHaveBeenCalled()
+      answer({})
+      expect(await running).toBe('done')
+      expect(isHeld(NEW)).toBe(false)
+    })
+
+    test('a refusal that comes before the answer wins', async () => {
+      const REFUSED = 'did:web:vta4.example'
+      session.mockImplementation(async (_agent, _vtaDid, use) =>
+        use({
+          whoAmI: async () => {
+            DeviceEventEmitter.emit(VTA_UNLINKING_EVENT, { vtaDid: REFUSED, revoked: true })
+            return {}
+          },
+        })
+      )
+      await withIdentityAgent(agent, VTC, { ...fromNew, vtaDid: REFUSED }, gate, async () => undefined)
+      expect(isHeld(REFUSED)).toBe(true)
+    })
+
+    test('a request that fails counts for nothing, and the work is not started', async () => {
+      const FAILED = 'did:web:vta5.example'
+      session.mockImplementation(async (_agent, _vtaDid, use) =>
+        use({ whoAmI: async () => Promise.reject(new Error('no answer')) })
+      )
+      const work = jest.fn()
+      await withIdentityAgent(agent, VTC, { ...fromNew, vtaDid: FAILED }, gate, work).catch(() => undefined)
+      expect(work).not.toHaveBeenCalled()
+      expect(isHeld(FAILED)).toBe(true)
+    })
   })
 
   test('an unlink that begins before the document is signed: the agent is not asked', async () => {

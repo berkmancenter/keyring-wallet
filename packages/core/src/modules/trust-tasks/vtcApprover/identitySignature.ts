@@ -29,6 +29,7 @@ import { DeviceActionRefused } from '../module/vtaOwner'
 import { APPROVE_RESPONSE_TYPE } from './approverStatement'
 import type { ApproverKeys } from './approverKey'
 import { assertStillAllowed, NotAllowed, refuseLeavingAgent } from './gate'
+import { acceptTicket, noteAccepted } from './holds'
 import { aboutOutgoing, type Outgoing } from './outgoing'
 import { markSigned, type SignedDocument } from './signedDocument'
 import { isVtcApproverEnabled } from './vtcApproverFlag'
@@ -173,6 +174,11 @@ export async function withIdentityAgent<T>(
       const { did, contextId, vtaDid } = identity
       // The session may have been waited for.
       refuseLeavingAgent(vtaDid)
+      // The agent lets this phone in only once it has answered: a session that connected says nothing yet. A refusal
+      // that comes before the answer wins (holds).
+      const ticket = acceptTicket(vtaDid)
+      await client.whoAmI()
+      noteAccepted(ticket)
       const entryId =
         identity.entryId ??
         (await ensureSignInVaultEntry(communityDid, { did, contextId, signingKeyId: `${did}#key-0` }, deps))
