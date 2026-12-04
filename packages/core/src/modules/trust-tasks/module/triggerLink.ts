@@ -20,6 +20,7 @@
 import { isAgentConnectEnabled } from '../../connected-agents/agentConnectFlag'
 
 import { isSharedConnectEnabled, isSharedConnectLabelEnabled } from './sharedConnectFlag'
+import { isVtaAskEnabled, VTA_ASK_TRIGGER_FLOW } from './vtaAskFlow'
 
 /**
  * Trigger-link sign-in is switched on: the scanner sends a sign-in code to the
@@ -82,6 +83,8 @@ export type TriggerFlow = {
   maxLifetimeSeconds?: number
   /** A link budget in UTF-8 bytes (the producer limit for a QR at level M). Over it the link is `too-long`. */
   maxLinkBytes?: number
+  /** Whether the flow reads `_label`, the sender's name for itself ("which VTA?", vtaAskFlow.ts). */
+  readsLabel?: boolean
 }
 
 export type TriggerConfig = {
@@ -220,6 +223,7 @@ export function activeTriggerConfig(): TriggerConfig {
   const extra = [
     ...(isSharedConnectEnabled() ? [SHARED_CONNECT_TRIGGER_FLOW] : []),
     ...(isAgentConnectEnabled() ? [AGENT_CONNECT_TRIGGER_FLOW] : []),
+    ...(isVtaAskEnabled() ? [VTA_ASK_TRIGGER_FLOW] : []),
   ]
   if (extra.length === 0) return KEYRING_TRIGGER_CONFIG
   return { ...KEYRING_TRIGGER_CONFIG, flows: [...(KEYRING_TRIGGER_CONFIG.flows ?? []), ...extra] }
@@ -236,8 +240,8 @@ export type TriggerAccept = {
   /** `fragment.<name>` for each unknown name that begins with `_`, in document order. */
   ignored: string[]
   /**
-   * `_label`, sanitised ({@link sanitizeLabel}), only for a shared-connect link and only while the label flag is
-   * on. Unverified: the sender wrote it, and nothing vouches for it.
+   * `_label`, sanitised ({@link sanitizeLabel}): for a shared-connect link while the label flag is on, and for a
+   * flow that reads one ("which VTA?", vtaAskFlow.ts). Unverified: the sender wrote it, and nothing vouches for it.
    */
   label?: string
 }
@@ -567,12 +571,17 @@ export function readTrigger(
   // 5. Each reserved name at most once, compared after decoding.
   const fields: Record<string, string> = {}
   const ignored: string[] = []
-  const readLabel = isSharedConnectLabelEnabled()
+  // `_label` is read for shared-connect behind its label switch, and for a flow that reads one ("which VTA?"). Where
+  // only such a flow reads it, a `_label` no flow takes keeps its place in `ignored`, as with no flow reading it.
+  const sharedLabel = isSharedConnectLabelEnabled()
+  const readLabel = sharedLabel || flows.some((f) => f.readsLabel === true)
   let rawLabel: string | undefined
+  let labelAt = -1
   for (const [name, value] of pairs) {
     if (name === '_label' && readLabel) {
       if (rawLabel !== undefined) return reject('repeated-param')
       rawLabel = value
+      labelAt = ignored.length
     } else if (RESERVED.includes(name)) {
       if (name in fields) return reject('repeated-param')
       fields[name] = value
@@ -631,7 +640,12 @@ export function readTrigger(
     return reject('exp-too-far')
   }
 
-  if (rawLabel !== undefined && flow?.flow !== SHARED_CONNECT_TRIGGER_FLOW.flow) ignored.push('fragment._label')
+  const takesLabel =
+    (flow?.flow === SHARED_CONNECT_TRIGGER_FLOW.flow && sharedLabel) || (flow !== undefined && flow.readsLabel === true)
+  if (rawLabel !== undefined && !takesLabel) {
+    if (sharedLabel) ignored.push('fragment._label')
+    else ignored.splice(labelAt, 0, 'fragment._label')
+  }
 
   return {
     outcome: 'accept',
@@ -642,10 +656,8 @@ export function readTrigger(
     flow: flow ? flow.flow : null,
     task,
     ignored,
-    // `_label` belongs to the shared-connect flow only; on any other it is unread.
-    ...(flow?.flow === SHARED_CONNECT_TRIGGER_FLOW.flow && rawLabel !== undefined && sanitizeLabel(rawLabel)
-      ? { label: sanitizeLabel(rawLabel) }
-      : {}),
+    // `_label` belongs to the shared-connect flow and to a flow that reads one; on any other it is unread.
+    ...(takesLabel && rawLabel !== undefined && sanitizeLabel(rawLabel) ? { label: sanitizeLabel(rawLabel) } : {}),
   }
 }
 

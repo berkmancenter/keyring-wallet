@@ -45,6 +45,7 @@ import {
 import { GenericRecordsCommunityStore, isCurrentMembership } from './VtiCommunityStore'
 import { GenericRecordsIdentityStore } from './VtiIdentityStore'
 import { vtaAgent } from './vtaAgent'
+import { isVtaAskEnabled } from './vtaAskFlow'
 import { vtiAgent } from './vtiAgent'
 import { communityTarget, isCommunityLink, parseCommunityLink } from './vtiCommunityLink'
 import { isVtiInvitationLink, parseVtiInvitationLink } from './vtiInvitation'
@@ -241,6 +242,16 @@ function sharedConnectToOpen(text: string): boolean {
   if (!isSharedConnectEnabled()) return false
   const action = triggerAction(readTrigger(text))
   return action.kind === 'proceed' && action.flow === 'shared-connect'
+}
+
+/**
+ * Whether a trigger link opens the "which VTA?" screen: only with its switch on (the reader does not know the flow
+ * otherwise), and only for a link the reader accepts. Read offline; nothing is sent until the person taps Yes.
+ */
+function vtaAskToOpen(text: string): boolean {
+  if (!isVtaAskEnabled()) return false
+  const action = triggerAction(readTrigger(text))
+  return action.kind === 'proceed' && action.flow === 'vta-ask'
 }
 
 /** Why an invitation offer could not be taken, in the person's words. */
@@ -468,7 +479,7 @@ export type MyAgentScreenName =
  * and never shows the first one's code or result.
  */
 export type ScannedCodeDestination = {
-  screen: 'SignIn' | 'VtaClaim' | 'SharedConnect' | 'GuardianCardReceive'
+  screen: 'SignIn' | 'VtaClaim' | 'SharedConnect' | 'VtaAsk' | 'GuardianCardReceive'
   link: string
   scanId: string
 }
@@ -494,6 +505,8 @@ export const MY_AGENT_SCREEN: Record<MyAgentScreenName | ScannedCodeDestination[
   VtaClaim: Screens.VtaClaim,
   // A shared-connect link (relationship over TSP), read and accepted behind the developer flag.
   SharedConnect: Screens.SharedConnect,
+  // A "which VTA?" code from a site (vtaAskFlow.ts), read and accepted while its switch is on.
+  VtaAsk: Screens.VtaAsk,
   // A state office's Guardian card link, behind the SEDI switches (the screen checks them again itself).
   GuardianCardReceive: Screens.GuardianCardReceive,
 }
@@ -744,6 +757,10 @@ export async function routeKeyringAgentLink(
       }
       if (sharedConnectToOpen(trimmed)) {
         navigate({ screen: 'SharedConnect', link: trimmed, scanId: newScanId() })
+        return
+      }
+      if (vtaAskToOpen(trimmed)) {
+        navigate({ screen: 'VtaAsk', link: trimmed, scanId: newScanId() })
         return
       }
       throw triggerLinkError(trimmed)
