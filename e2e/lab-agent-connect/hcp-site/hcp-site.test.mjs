@@ -5,11 +5,12 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { esc, OPERATOR, renderPage } from "./page.mjs";
 import { parseTerminalQr, qrSvg } from "./qr.mjs";
-import { createSite } from "./server.mjs";
+import { createSite, isVtaAddress } from "./server.mjs";
 import { createSession, DEFAULT_QUESTIONS, failureFrom } from "./session.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -122,11 +123,43 @@ test("visit: a code that is never approved ends as failed, in plain words", asyn
   assert.match(renderPage(failed), /Not connected/);
 });
 
-test("site: routes without a socket; start makes one visit, reset ends it", async () => {
+test("isVtaAddress: a did:webvh with a host is taken; anything else is not", () => {
+  for (const ok of ["did:webvh:QmAbc123:vta.example.invalid", "did:webvh:QmAbc:host.example.invalid:people:me"])
+    assert.ok(isVtaAddress(ok), ok);
+  for (const bad of [
+    "",
+    "did:webvh:QmAbc",
+    "did:key:z6MkTest",
+    "https://vta.example.invalid",
+    "did:webvh:QmAbc:host.example.invalid extra",
+    "did:webvh:QmAbc:host\n.example.invalid",
+    `did:webvh:Qm:${"a".repeat(600)}`,
+  ])
+    assert.ok(!isVtaAddress(bad), JSON.stringify(bad));
+});
+
+test("visit: the CLI is started with the address the visit was given, and nothing else", async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const seen = [];
+  const run = (_cmd, args, opts) => {
+    seen.push(args);
+    return spawn(process.execPath, [fake, ...args], opts);
+  };
+  const typed = "did:webvh:QmTyped:vta.example.invalid";
+  const s = createSession({ plugin: "vta-agent-memory", vtaDid: typed, home, spawn: run, pollMs: 20 });
+  t.after(() => s.stop());
+  s.start();
+  await until(s, (x) => x.phase === "waiting");
+  assert.deepEqual(seen, [["hcp", "connect", "--vta-did", typed]]);
+});
+
+test("site: routes without a socket; the typed address makes one visit, a bad one makes none", async () => {
   const made = [];
   const site = createSite({
-    makeSession: () => {
+    makeSession: (vtaDid) => {
       const v = {
+        vtaDid,
         started: false,
         stopped: false,
         start() {
@@ -148,7 +181,8 @@ test("site: routes without a socket; start makes one visit, reset ends it", asyn
       return v;
     },
   });
-  const call = (method, url) => {
+  const call = async (method, url, body = "") => {
+    const req = Object.assign(Readable.from(body ? [body] : []), { method, url });
     const res = {
       status: 0,
       headers: {},
@@ -161,17 +195,32 @@ test("site: routes without a socket; start makes one visit, reset ends it", asyn
         this.text = String(b ?? "");
       },
     };
-    site({ method, url }, res);
+    await site(req, res);
     return res;
   };
-  assert.match(call("GET", "/").text, /Connect<\/button>/);
-  assert.equal(call("POST", "/start").status, 303);
+  const first = await call("GET", "/");
+  assert.match(first.text, /name="vta"/, "the first page asks for the VTA's address");
+  assert.match(first.text, /Copy it from your VTA host's page/);
+  assert.equal((await call("POST", "/start", "vta=")).status, 303);
+  assert.equal(made.length, 0, "no address, no visit: the site has no default");
+  assert.equal((await call("POST", "/start", "vta=did%3Akey%3Az6MkTest")).status, 303);
+  assert.equal(made.length, 0, "a key is not a VTA's address");
+  assert.match((await call("GET", "/")).text, /That isn&#39;t a VTA&#39;s address/);
+  const typed = "did:webvh:QmTyped:vta.example.invalid";
+  assert.equal((await call("POST", "/start", `vta=${encodeURIComponent(` ${typed} `)}`)).status, 303);
   assert.equal(made.length, 1);
+  assert.equal(made[0].vtaDid, typed, "the visit gets exactly what was typed, trimmed");
   assert.ok(made[0].started);
-  assert.equal(call("POST", "/start").status, 303);
+  assert.equal(
+    (await call("POST", "/start", `vta=${encodeURIComponent("did:webvh:QmOther:x.example.invalid")}`)).status,
+    303,
+  );
   assert.equal(made.length, 1, "a visit under way is not replaced");
-  assert.match(call("GET", "/").text, /1234/);
-  assert.equal(call("POST", "/reset").status, 303);
+  assert.match((await call("GET", "/")).text, /1234/);
+  assert.equal((await call("POST", "/reset")).status, 303);
   assert.ok(made[0].stopped);
-  assert.equal(call("GET", "/nope").status, 404);
+  const after = await call("GET", "/");
+  assert.ok(!after.text.includes(typed), "after Start over nothing of the last address is shown");
+  assert.doesNotMatch(after.text, /That isn/);
+  assert.equal((await call("GET", "/nope")).status, 404);
 });

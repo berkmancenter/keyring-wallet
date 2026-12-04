@@ -25,7 +25,12 @@ function body(s) {
   switch (s.phase) {
     case "idle":
       return `<p>This test site asks your VTA for permission to read your <b>general preferences</b>. You approve on your phone in Keyring.</p>
-<form method="post" action="/start"><button type="submit">Connect</button></form>`;
+<form method="post" action="/start">
+<label for="vta"><b>Your VTA's address</b></label><br>
+<input id="vta" name="vta" type="text" required autocomplete="off" spellcheck="false" placeholder="did:webvh:…" style="width:100%;font-family:monospace">
+<p class="note">It starts with did:webvh:. Copy it from your VTA host's page (on the Farm, your agent's page). Keyring does not show it yet. The site uses it for this visit only and keeps nothing.</p>
+${s.error ? `<p class="error">${esc(s.error)}</p>` : ""}
+<button type="submit">Connect</button></form>`;
     case "starting":
       return `<p>Asking your VTA… the code appears here in a few seconds.</p>`;
     case "waiting":
@@ -87,6 +92,7 @@ body{font-family:system-ui,sans-serif;max-width:40rem;margin:1rem auto;padding:0
 .qr svg{max-width:100%;height:auto;border:8px solid #fff}
 .note{color:#555;font-size:.9rem} textarea{width:100%;font-family:monospace;font-size:.8rem}
 button{font-size:1rem;padding:.5rem 1rem;margin:.5rem 0}
+.error{color:#a40000;font-weight:600}
 </style></head>
 <body>
 <p class="banner"><b>Test site, not OAuth.</b> Made-up data only. Operator: ${esc(OPERATOR)}.</p>
