@@ -16,6 +16,7 @@ import {
   hashOf,
   isMessageCacheOn,
   keepRoomPosts,
+  messageCacheEmptied,
   MSG_CACHE_BODY_MAX,
   MSG_CACHE_BYTES,
   MSG_CACHE_DAYS,
@@ -63,6 +64,8 @@ const post = (key: string, agoMs = 60_000, over: Partial<CachedPost> = {}): Cach
 })
 
 const wallet = cacheWallet
+/** An emptied copy: nothing of it is left but the reason and the time. */
+const emptied = (why: string) => ({ v: 1, emptied: true, why, at: expect.any(Number) })
 
 let biometry = true
 beforeEach(() => {
@@ -189,7 +192,7 @@ describe('keeping and reading', () => {
     const w = wallet()
     await keepRoomPosts(w, room({ validUntil: new Date(NOW + DAY).toISOString() }), [post('a')], NOW)
     expect(await readRoomPosts(w, ME, ROOM, NOW + 2 * DAY)).toBeUndefined()
-    expect(w.copies()).toEqual([{ v: 1, emptied: true }])
+    expect(w.copies()).toEqual([emptied('room ended')])
   })
 
   it('control: a copy in a shape this build does not read is neither shown nor emptied', async () => {
@@ -212,6 +215,136 @@ describe('keeping and reading', () => {
 })
 
 // A later bundle that ships it off again (`on: false`): what an earlier bundle kept goes at its first start.
+// IN-1275: a tester's report said one copy was empty, and nothing on the phone said why.
+describe('why a copy was emptied', () => {
+  const MEMBER = [{ communityDid: LAB, personaDid: ME }]
+  const whyAt = (w: ReturnType<typeof wallet>) => w.copies().map((c) => c.why)
+
+  it.each(['refused', 'removed', 'left', 'unlinked', 'not a member', 'not listed', 'access gone'])(
+    '%s: the emptied copy says so',
+    async (reason) => {
+      const w = wallet()
+      await keepRoomPosts(w, room(), [post('a')], NOW)
+      await emptyMessageCache(w, { room: ROOM }, reason)
+      expect(w.copies()).toEqual([emptied(reason)])
+    }
+  )
+
+  it('a start says why for each copy it empties', async () => {
+    const at = (over: Partial<CachedRoom>, days = 0, posts = [post('a')]) =>
+      keepRoomPosts(w, room(over), posts, NOW - days * DAY)
+    const w = wallet()
+    await at({ communityDid: CHOIR, roomId: 'r1' })
+    await at({ roomId: 'r2', validUntil: new Date(NOW - DAY).toISOString() })
+    await at({ roomId: 'r3' }, MSG_CACHE_DAYS + 1)
+    await at({ roomId: 'r4' }, 0, [])
+    await at({ roomId: 'r5' })
+    expect(await sweepMessageCache(w, MEMBER, NOW)).toBe(4)
+    expect(whyAt(w)).toEqual(['no membership', 'room ended', 'not refreshed', 'nothing to show', undefined])
+  })
+
+  it('the room used longest ago goes as over the cap', async () => {
+    const w = wallet()
+    for (let i = 0; i <= MSG_CACHE_ROOMS; i++)
+      await keepRoomPosts(w, room({ roomId: `did:webvh:room:${i}` }), [post('a')], NOW + i)
+    expect(whyAt(w).filter((why) => why !== undefined)).toEqual(['over the cap'])
+  })
+
+  it('the next start says the reasons with their counts and newest time, and no name of anything', async () => {
+    const w = wallet()
+    const said = jest.fn()
+    await keepRoomPosts(w, room(), [post('a')], NOW)
+    await keepRoomPosts(w, room({ roomId: ROOM2 }), [post('b')], NOW)
+    await emptyMessageCache(w, { room: ROOM }, 'refused')
+    await emptyMessageCache(w, { room: ROOM2 }, 'refused')
+    const [first, second] = [...w.records.values()].filter((r) => r.content.emptied === true)
+    first.content.at = NOW
+    second.content.at = NOW - DAY
+    await bindMessageCache(w, async () => MEMBER, said)
+    const line = said.mock.calls.map(([l]) => l as string).find((l) => l.includes('empty copies'))
+    expect(line).toBe(`[Rooms:cache] empty copies: refused 2 (last ${new Date(NOW).toISOString()})`)
+    for (const name of [ME, ROOM, ROOM2, LAB]) expect(JSON.stringify(said.mock.calls)).not.toContain(name)
+  })
+
+  it("a reason this build does not know is said as other, never as its text; an earlier bundle's copy as not said", async () => {
+    const w = wallet()
+    await keepRoomPosts(w, room(), [post('a')], NOW)
+    await keepRoomPosts(w, room({ roomId: ROOM2 }), [post('b')], NOW)
+    await emptyMessageCache(w, { room: ROOM }, `about ${ROOM}`)
+    const [, second] = [...w.records.values()].filter((r) => r.content.posts || r.content.emptied)
+    second.content = { v: 1, emptied: true }
+    expect(await messageCacheEmptied(w)).toMatch(/^not said 1, other 1 \(last [0-9TZ:.-]+\)$/)
+    expect(JSON.stringify(w.copies())).not.toContain(ROOM)
+  })
+
+  it('a reason in a stored record is never said as its text', async () => {
+    const w = wallet()
+    const said = jest.fn()
+    await keepRoomPosts(w, room(), [post('a')], NOW)
+    const [record] = [...w.records.values()]
+    record.content = { v: 1, emptied: true, why: `about ${ROOM}`, at: NOW }
+    await bindMessageCache(w, async () => MEMBER, said)
+    expect(said.mock.calls.map(([l]) => l as string)).toContain(
+      `[Rooms:cache] empty copies: other 1 (last ${new Date(NOW).toISOString()})`
+    )
+    expect(JSON.stringify(said.mock.calls)).not.toContain(ROOM)
+  })
+
+  it.each([
+    ['no time', undefined],
+    ['text', 'yesterday'],
+    ['before all time', -5],
+    ['nothing', null],
+  ])('a stored time that is %s is left out', async (_name, at) => {
+    const w = wallet()
+    await keepRoomPosts(w, room(), [post('a')], NOW)
+    const [record] = [...w.records.values()]
+    record.content = { v: 1, emptied: true, why: 'refused', at }
+    expect(await messageCacheEmptied(w)).toBe('refused 1')
+  })
+
+  it('a stored time past what a date can say is unknown, and throws nothing', async () => {
+    const w = wallet()
+    await keepRoomPosts(w, room(), [post('a')], NOW)
+    const [record] = [...w.records.values()]
+    record.content = { v: 1, emptied: true, why: 'refused', at: 1e20 }
+    expect(await messageCacheEmptied(w)).toBe('refused 1 (last unknown)')
+  })
+
+  it('the reasons not read at a start: the start is as it was, and says no more', async () => {
+    const w = wallet()
+    const said = jest.fn()
+    await keepRoomPosts(w, room(), [post('a')], NOW)
+    await emptyMessageCache(w, { room: ROOM }, 'refused')
+    const found = w.genericRecords.findAllByQuery.getMockImplementation()!
+    let reads = 0
+    // The sweep's read and the counts' read answer; the reasons' read does not.
+    w.genericRecords.findAllByQuery.mockImplementation(async (query: Record<string, unknown>) => {
+      if (++reads > 2) throw new Error('the store could not be read')
+      return found(query)
+    })
+    await bindMessageCache(w, async () => MEMBER, said)
+    expect(reads).toBe(3)
+    const lines = said.mock.calls.map(([l]) => l as string)
+    expect(lines[lines.length - 1]).toBe('[Rooms:cache] records 1, kept 0, bytes 0, journal 0 (start)')
+  })
+
+  it('CONTROL: a room kept again has no reason left, and with nothing emptied nothing is said', async () => {
+    const w = wallet()
+    const said = jest.fn()
+    await keepRoomPosts(w, room(), [post('a')], NOW)
+    await emptyMessageCache(w, { room: ROOM }, 'refused')
+    resetMessageCache()
+    await keepRoomPosts(w, room(), [post('a')], NOW)
+    expect(whyAt(w)).toEqual([undefined])
+    expect(await messageCacheEmptied(w)).toBe('')
+    resetMessageCache()
+    const fresh = wallet()
+    await bindMessageCache(fresh, async () => MEMBER, said)
+    expect(JSON.stringify(said.mock.calls)).not.toContain('empty copies')
+  })
+})
+
 describe('a bundle that ships it off again', () => {
   it('is off: nothing kept, nothing shown, and a start empties any copy an earlier bundle kept', async () => {
     const w = wallet()
@@ -221,7 +354,7 @@ describe('a bundle that ships it off again', () => {
     expect(await keepRoomPosts(w, room({ roomId: ROOM2 }), [post('b')], NOW)).toBe(false)
     expect(await readRoomPosts(w, ME, ROOM, NOW)).toBeUndefined()
     await sweepMessageCache(w, [{ communityDid: LAB, personaDid: ME }], NOW)
-    expect(w.copies()).toEqual([{ v: 1, emptied: true }])
+    expect(w.copies()).toEqual([emptied('cache off')])
   })
 })
 
@@ -237,7 +370,7 @@ describe('off', () => {
     expect(await keepRoomPosts(w, room({ roomId: ROOM2 }), [post('b')], NOW)).toBe(false)
     expect(await readRoomPosts(w, ME, ROOM, NOW)).toBeUndefined()
     await sweepMessageCache(w, [{ communityDid: LAB, personaDid: ME }], NOW)
-    expect(w.copies()).toEqual([{ v: 1, emptied: true }])
+    expect(w.copies()).toEqual([emptied('cache off')])
   })
 
   it('without biometric unlock (decision 6): nothing is kept or shown, and a start empties what was kept', async () => {
@@ -247,7 +380,7 @@ describe('off', () => {
     expect(await keepRoomPosts(w, room({ roomId: ROOM2 }), [post('b')], NOW)).toBe(false)
     expect(await readRoomPosts(w, ME, ROOM, NOW)).toBeUndefined()
     await sweepMessageCache(w, [{ communityDid: LAB, personaDid: ME }], NOW)
-    expect(w.copies()).toEqual([{ v: 1, emptied: true }])
+    expect(w.copies()).toEqual([emptied('cache off')])
   })
 
   it('control: a biometry preference that cannot be read reads as off', async () => {
@@ -267,7 +400,7 @@ describe('biometric unlock turned off while the app runs', () => {
     await keepRoomPosts(w, room(), [post('a')], NOW)
     // The saved preference still reads on (it is written a moment later).
     await noteBiometricUnlock(false)
-    expect(w.copies()).toEqual([{ v: 1, emptied: true }])
+    expect(w.copies()).toEqual([emptied('biometryOff')])
     expect(await keepRoomPosts(w, room(), [post('b')], NOW)).toBe(false)
     expect(await readRoomPosts(w, ME, ROOM, NOW)).toBeUndefined()
   })
@@ -501,7 +634,7 @@ describe('a membership read that fails, and a keep after an emptying', () => {
     const [record] = [...w.records.values()]
     record.content = { ...record.content, v: 2 }
     await sweepMessageCache(w, [{ communityDid: CHOIR, personaDid: ME }], NOW)
-    expect(record.content).toEqual({ v: 1, emptied: true })
+    expect(record.content).toEqual(emptied('no membership'))
   })
 })
 
