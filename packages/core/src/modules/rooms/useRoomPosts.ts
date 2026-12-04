@@ -38,6 +38,7 @@ import {
   readRoomPostsBeforeRoom,
 } from './messageCache'
 import { isRoomsNewestFirstOn, ROOM_HEAD_WINDOW } from './newestFirstSwitch'
+import { saysMayNotRead } from './readRefused'
 import { logRef } from './roomsLogWords'
 import {
   RECORD_UNOPENED_REASONS,
@@ -482,6 +483,8 @@ export function useRoomPosts(
     const sentOn = openedAt.current
     askedAt.current = Date.now()
     confirmed.current = false
+    // The first listing failed: a kept copy read after it is not drawn.
+    let listingFailed = false
     if (!seeded.current && (!listingNow.current || listingNow.current === opened.current?.listing)) {
       const kept = keptListing<Listing>(service, roomId)
       if (kept) {
@@ -498,7 +501,7 @@ export function useRoomPosts(
     if (!seeded.current && !listingNow.current && cache && me && isCacheWallet(wallet))
       readRoomPosts(wallet, me.did, roomId).then(
         (copy) => {
-          if (!current || !copy || confirmed.current || seeded.current) return
+          if (!current || !copy || confirmed.current || listingFailed || seeded.current) return
           const seed = seedOf(copy.posts, reads.current.notes)
           seeded.current = seed
           seedFrom.current = 'wallet copy'
@@ -520,12 +523,14 @@ export function useRoomPosts(
       },
       (e: unknown) => {
         if (!current) return
+        listingFailed = true
         // A kept listing nothing has confirmed is not shown: the room may be left since, or no longer readable.
         dropKeptListing(service, roomId)
-        // Refused: the wallet's copy goes too, whatever drew it (rooms/messageCache).
-        if (e instanceof RoomsRefused && isCacheWallet(wallet))
+        // A refusal that says the member may not read the room. The copy is dropped, whatever drew it.
+        if (saysMayNotRead(e) && isCacheWallet(wallet))
           void emptyMessageCache(wallet, { room: roomId }, 'refused').catch(() => undefined)
-        if (seeded.current && listingNow.current === seeded.current) {
+        // Also a copy given to be drawn and not drawn yet.
+        if (seeded.current && (!listingNow.current || listingNow.current === seeded.current)) {
           seeded.current = undefined
           setListing(undefined)
           setPosts(undefined)
