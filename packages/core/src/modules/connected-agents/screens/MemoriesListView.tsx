@@ -6,6 +6,7 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
 import { AGENT_COLORS } from '../components/agentStyle'
+import MemoriesFailed from '../components/MemoriesFailed'
 import { countNotice, MEMORY_COUNT_WARNING, MemoryCount } from '../memories'
 
 /** One of the owner's memories, as the list draws it. */
@@ -14,6 +15,9 @@ export type ListedMemory = { id: string; name: string }
 export interface MemoriesListViewProps {
   /** The owner's memories; undefined while they are read. */
   memories?: ListedMemory[]
+  /** They could not be read and none is known: the line says so, never an empty list. */
+  failed?: boolean
+  onTryAgain?: () => void
   /** Per memory id, counted once when the list opens (§3.15); undefined while they are counted. */
   counts?: Record<string, MemoryCount>
   /** Formats a count's `lastChange` (an ISO-8601 instant) for this phone. */
@@ -61,7 +65,14 @@ const styles = StyleSheet.create({
  * `onDelete` with the memory's id; the list sits in Settings and in the agent details, and placing it is the wiring's.
  * A count that is not `complete` is shown as counted: the logic decides completeness.
  */
-const MemoriesListView: React.FC<MemoriesListViewProps> = ({ memories, counts, formatDate, onDelete }) => {
+const MemoriesListView: React.FC<MemoriesListViewProps> = ({
+  memories,
+  failed = false,
+  onTryAgain,
+  counts,
+  formatDate,
+  onDelete,
+}) => {
   const { t } = useTranslation()
 
   const countLine = (memory: ListedMemory) => {
@@ -93,7 +104,9 @@ const MemoriesListView: React.FC<MemoriesListViewProps> = ({ memories, counts, f
       <ThemedText style={styles.heading} accessibilityRole="header">
         {t('ConnectedAgents.MemoriesTitle')}
       </ThemedText>
-      {memories === undefined ? (
+      {failed ? (
+        <MemoriesFailed onTryAgain={onTryAgain} />
+      ) : memories === undefined ? (
         <ActivityIndicator size="small" style={{ alignSelf: 'flex-start' }} />
       ) : memories.length > 0 ? (
         <View style={styles.group}>

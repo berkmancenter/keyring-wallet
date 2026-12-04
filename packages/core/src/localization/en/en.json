@@ -4278,6 +4278,7 @@
     "ActingAsOtherVtaSwitch": "To connect one for it, switch to that VTA in {{menu}}, under My VTA.",
     "PersonaInCommunity": "You in {{community}}",
     "PersonaSince": "Since {{date}}",
+    "MemoriesLoadFailed": "Couldn't load your memories.",
     "MemoriesTitle": "Your memories",
     "MemoriesEntryHelper": "All the memories on your VTA, for every agent.",
     "Delete": "Delete memory",

@@ -25,6 +25,11 @@ export interface ChangeMemoriesViewProps {
   agentName: string
   /** Every memory the owner has, as the picker shows them. */
   memories: PickerMemory[]
+  /** They are still being listed and none is known yet (`MemoryPicker`). */
+  loading?: boolean
+  /** They could not be listed and none is known (`MemoryPicker`). */
+  failed?: boolean
+  onTryAgain?: () => void
   /** The memories the agent can use now (ids). */
   current: string[]
   onCreateMemory: (name: string) => Promise<CreateMemoryResult>
@@ -63,6 +68,9 @@ const styles = StyleSheet.create({
 const ChangeMemoriesView: React.FC<ChangeMemoriesViewProps> = ({
   agentName,
   memories,
+  loading = false,
+  failed = false,
+  onTryAgain,
   current,
   onCreateMemory,
   confirm,
@@ -141,7 +149,15 @@ const ChangeMemoriesView: React.FC<ChangeMemoriesViewProps> = ({
     <View style={styles.screen} testID={testIdWithKey('ChangeMemories')}>
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <ThemedText style={styles.section}>{t('ConnectedAgents.MemoryItCanUse')}</ThemedText>
-        <MemoryPicker memories={known()} selected={current} onToggle={toggle} onCreate={create} />
+        <MemoryPicker
+          memories={known()}
+          loading={loading}
+          failed={failed}
+          onTryAgain={onTryAgain}
+          selected={current}
+          onToggle={toggle}
+          onCreate={create}
+        />
       </ScrollView>
       {ask ? (
         <View style={styles.sheet} testID={testIdWithKey('ChangeMemoriesSheet')} accessibilityViewIsModal>
