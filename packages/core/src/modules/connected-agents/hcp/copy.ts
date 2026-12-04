@@ -297,22 +297,22 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     source: 'PROPOSED',
   },
   NewMemoryTitle: {
-    en: 'Add a memory for "{{name}}"',
-    fr: 'Ajouter un souvenir pour « {{name}} »',
-    ptBr: 'Adicionar uma memória para "{{name}}"',
-    source: 'companion finding 6',
+    en: 'Add a note about you',
+    fr: 'Ajouter une note sur vous',
+    ptBr: 'Adicionar uma nota sobre você',
+    source: 'PROPOSED',
   },
   NewMemoryField: {
-    en: 'What should it know?',
-    fr: 'Que doit-il savoir ?',
-    ptBr: 'O que ele deve saber?',
-    source: 'companion finding 6',
+    en: 'What should your tools know about you?',
+    fr: 'Que doivent savoir vos outils sur vous ?',
+    ptBr: 'O que suas ferramentas devem saber sobre você?',
+    source: 'PROPOSED',
   },
   NewMemoryHelper: {
-    en: 'Saved as something you said.',
-    fr: 'Enregistré comme quelque chose que vous avez dit.',
-    ptBr: 'Salvo como algo que você disse.',
-    source: 'companion finding 6',
+    en: 'Any tool you let see your general preferences can read it.',
+    fr: 'Tout outil que vous autorisez à voir vos préférences générales peut la lire.',
+    ptBr: 'Qualquer ferramenta que você deixar ver suas preferências gerais pode lê-la.',
+    source: 'PROPOSED',
   },
   NewMemorySave: {
     en: 'Save',
@@ -321,38 +321,38 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     source: 'companion finding 6',
   },
   MemorySaved: {
-    en: 'Memory saved.',
-    fr: 'Souvenir enregistré.',
-    ptBr: 'Memória salva.',
+    en: 'Note saved.',
+    fr: 'Note enregistrée.',
+    ptBr: 'Nota salva.',
     source: 'PROPOSED',
   },
   MemoryNotSaved: {
-    en: "We couldn't reach your VTA, so this memory wasn't saved.",
-    fr: "Nous n'avons pas pu joindre votre VTA, donc ce souvenir n'a pas été enregistré.",
-    ptBr: 'Não conseguimos falar com seu VTA, então esta memória não foi salva.',
+    en: "We couldn't reach your VTA, so this note wasn't saved.",
+    fr: "Nous n'avons pas pu joindre votre VTA, donc cette note n'a pas été enregistrée.",
+    ptBr: 'Não conseguimos falar com seu VTA, então esta nota não foi salva.',
     source: 'PROPOSED',
   },
-  // The VTA took the task but gave no answer: the memory may be saved, and saving again may make a second copy.
+  // The VTA took the task but gave no answer: the note may be saved, and saving again may make a second copy.
   MemoryNoAnswer: {
-    en: "Your VTA didn't answer, so we don't know if this memory was saved. If you save it again, you may have it twice.",
-    fr: "Votre VTA n'a pas répondu, donc nous ne savons pas si ce souvenir a été enregistré. Si vous l'enregistrez à nouveau, vous pourriez l'avoir en double.",
-    ptBr: 'Seu VTA não respondeu, então não sabemos se esta memória foi salva. Se você salvar de novo, ela pode ficar duplicada.',
+    en: "Your VTA didn't answer, so we don't know if this note was saved. If you save it again, you may have it twice.",
+    fr: "Votre VTA n'a pas répondu, donc nous ne savons pas si cette note a été enregistrée. Si vous l'enregistrez à nouveau, vous pourriez l'avoir en double.",
+    ptBr: 'Seu VTA não respondeu, então não sabemos se esta nota foi salva. Se você salvar de novo, ela pode ficar duplicada.',
     source: 'PROPOSED',
   },
   // Plan §6 has no words for a refused memory; as `RevokeRefused`, it follows "Your VTA refused this connection." and
   // offers no retry, since the same memory would be refused again.
   MemoryRefused: {
-    en: "Your VTA refused this memory, so it wasn't saved.",
-    fr: "Votre VTA a refusé ce souvenir, donc il n'a pas été enregistré.",
-    ptBr: 'Seu VTA recusou esta memória, então ela não foi salva.',
+    en: "Your VTA refused this note, so it wasn't saved.",
+    fr: "Votre VTA a refusé cette note, donc elle n'a pas été enregistrée.",
+    ptBr: 'Seu VTA recusou esta nota, então ela não foi salva.',
     source: 'PROPOSED',
   },
   // Added at review: a phone with no manager DID is not signed in to a VTA, which is not an unreachable one, and
   // nothing was sent. Plan §6 has no sign-in words to reuse.
   MemoryNoVta: {
-    en: "This phone isn't signed in to your VTA, so this memory wasn't saved.",
-    fr: "Ce téléphone n'est pas identifié auprès de votre VTA, donc ce souvenir n'a pas été enregistré.",
-    ptBr: 'Este telefone não está conectado ao seu VTA, então esta memória não foi salva.',
+    en: "This phone isn't signed in to your VTA, so this note wasn't saved.",
+    fr: "Ce téléphone n'est pas identifié auprès de votre VTA, donc cette note n'a pas été enregistrée.",
+    ptBr: 'Este telefone não está conectado ao seu VTA, então esta nota não foi salva.',
     source: 'PROPOSED',
   },
   // Added at review, the approve flow's `failed` and `cancelled`, one key per case, never the error text. Plan §6 has

@@ -1,6 +1,6 @@
 /**
  * Agent connect, the HCP agent's details as a view (backlog 5 part 5, HCP-DET; plan §6 "HCP lane screens"): the status,
- * the revoke's status line, "What <name> remembers" with "New memory", "Answers on", "What it saw" (frame 52's label),
+ * the revoke's status line, "What <name> remembers" with "New memory" (only when the wiring gives it), "Answers on", "What it saw" (frame 52's label),
  * and Revoke. A view only: nothing here reads the store, revokes or saves.
  */
 import { act, fireEvent, render, within } from '@testing-library/react-native'
@@ -29,7 +29,7 @@ const formatTime = (iso: string) => `at ${iso.slice(11, 16)}`
 
 const details = (
   connection: HcpConnection,
-  extra: { whatItSaw?: boolean; answers?: 'off' | 'on' | 'offForGood' } = {}
+  extra: { whatItSaw?: boolean; noNewMemory?: boolean; answers?: 'off' | 'on' | 'offForGood' } = {}
 ) => {
   const onNewMemory = jest.fn()
   const onRevoke = jest.fn()
@@ -43,7 +43,7 @@ const details = (
         connection={connection}
         now={HCP_LIST_NOW}
         formatTime={formatTime}
-        onNewMemory={onNewMemory}
+        onNewMemory={extra.noNewMemory ? undefined : onNewMemory}
         onRevoke={onRevoke}
         onWhatItSaw={extra.whatItSaw ? onWhatItSaw : undefined}
         answers={
@@ -81,6 +81,13 @@ describe('HcpAgentDetailsView', () => {
     fireEvent.press(tree.getByTestId(id('HcpAgentDetailsNewMemory')))
     expect(onNewMemory).toHaveBeenCalledTimes(1)
     expect(onRevoke).not.toHaveBeenCalled()
+  })
+
+  it('draws no "What <name> remembers" group when onNewMemory is left out', () => {
+    const { tree } = details(HCP_CONNECTED, { noNewMemory: true })
+    expect(tree.queryByTestId(id('HcpAgentDetailsMemories'))).toBeNull()
+    expect(tree.queryByTestId(id('HcpAgentDetailsNewMemory'))).toBeNull()
+    expect(tree.getByTestId(id('HcpAgentDetailsRevoke'))).toBeTruthy()
   })
 
   it('Revoke, while connected, asks the wiring to open the revoke sheet', () => {
