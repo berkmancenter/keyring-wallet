@@ -7,6 +7,7 @@ import {
   useAgentConnection,
   sharedMemoryNames,
   LIST_LOG_PREFIX,
+  MEMORY_NAMES_REUSE_MS,
   useAgentConnections,
   useAgentContacts,
   useAgentPairing,
@@ -996,6 +997,111 @@ describe('stored first, and one names listing at a time (run 1 on 283, M2)', () 
     expect(await sharedMemoryNames(services)).toEqual({ 'keyring-memory-educat1on': 'Education' })
     await sharedMemoryNames(services)
     expect(memoryNames).toHaveBeenCalledTimes(3)
+  })
+
+  // IN-1275: each names listing holds up the agent's other calls, and opening the list asked twice.
+  describe('the last names, reused', () => {
+    const NAMES = { 'keyring-memory-educat1on': 'Education' }
+    const counted = (over: Partial<ConnectedAgentsServices> = {}) => {
+      const memoryNames = jest.fn(async () => NAMES as Record<string, string>)
+      const time = { now: FIXTURE_NOW }
+      const { services } = fakeServices({ memoryNames, clock: () => time.now, ...over })
+      return { services, memoryNames, time }
+    }
+    const opened = async <T,>(hook: () => T, services: ConnectedAgentsServices, done: (value: T) => boolean) => {
+      const { result, unmount } = renderHook(hook, { wrapper: wrap(services) })
+      await waitFor(() => expect(done(result.current)).toBe(true))
+      await act(async () => undefined)
+      return { result, unmount }
+    }
+    const list = (services: ConnectedAgentsServices) =>
+      opened(
+        () => useAgentConnections({ namesFor: 'list' }),
+        services,
+        (v) => v.read && !v.loading
+      )
+    const AGENT_ID = RECORD_FOR_STATUS.connected.record.id
+    const details = (services: ConnectedAgentsServices) =>
+      opened(
+        () => useAgentConnection(AGENT_ID),
+        services,
+        (v) => !!v.agent && !v.loading
+      )
+
+    it('the list asks once per opening, and not again within a minute', async () => {
+      const { services, memoryNames, time } = counted()
+      const first = await list(services)
+      expect(memoryNames).toHaveBeenCalledTimes(1)
+      first.unmount()
+      time.now += MEMORY_NAMES_REUSE_MS - 1
+      const second = await list(services)
+      expect(memoryNames).toHaveBeenCalledTimes(1)
+      expect(second.result.current.agents.flatMap((a) => a.memories.map((m) => m.name))).toContain('Education')
+    })
+
+    it('CONTROL: a minute on, or with the clock set back, the list asks again', async () => {
+      const { services, memoryNames, time } = counted()
+      ;(await list(services)).unmount()
+      time.now += MEMORY_NAMES_REUSE_MS
+      ;(await list(services)).unmount()
+      expect(memoryNames).toHaveBeenCalledTimes(2)
+      time.now -= 1
+      await list(services)
+      expect(memoryNames).toHaveBeenCalledTimes(3)
+    })
+
+    it('the details never reuse names asked for before they opened, then ask once', async () => {
+      const { services, memoryNames } = counted()
+      ;(await list(services)).unmount()
+      expect(memoryNames).toHaveBeenCalledTimes(1)
+      const { result } = await details(services)
+      expect(memoryNames).toHaveBeenCalledTimes(2)
+      expect(result.current.agent?.memories.map((m) => m.name)).toContain('Education')
+    })
+
+    it('the details refreshed ask again', async () => {
+      const { services, memoryNames } = counted()
+      const { result } = await details(services)
+      expect(memoryNames).toHaveBeenCalledTimes(1)
+      await act(() => result.current.refresh())
+      expect(memoryNames).toHaveBeenCalledTimes(2)
+    })
+
+    it('a memory deleted or made on this phone ends the reuse, whatever the answer', async () => {
+      const { services, memoryNames } = counted()
+      ;(await list(services)).unmount()
+      const gone = renderHook(() => useDeleteMemory(), { wrapper: wrap(services) })
+      await act(async () => void (await gone.result.current.remove('keyring-memory-educat1on', true)))
+      ;(await list(services)).unmount()
+      expect(memoryNames).toHaveBeenCalledTimes(2)
+      const made = renderHook(() => useMemories(), { wrapper: wrap(services) })
+      await act(async () => void (await made.result.current.create('Travel')))
+      await list(services)
+      expect(memoryNames).toHaveBeenCalledTimes(3)
+    })
+
+    it('names of a listing still running when a memory is deleted are not reused, nor joined', async () => {
+      const releases: ((names: Record<string, string>) => void)[] = []
+      const memoryNames = jest.fn(() => new Promise<Record<string, string>>((resolve) => releases.push(resolve)))
+      const { services } = counted({ memoryNames })
+      const before = sharedMemoryNames(services)
+      const gone = renderHook(() => useDeleteMemory(), { wrapper: wrap(services) })
+      await act(async () => void (await gone.result.current.remove('keyring-memory-educat1on', true)))
+      const after = sharedMemoryNames(services, () => true)
+      expect(memoryNames).toHaveBeenCalledTimes(2)
+      releases[1]({})
+      expect(await after).toEqual({})
+      releases[0](NAMES)
+      await before
+      expect(await sharedMemoryNames(services, () => true)).toEqual({})
+    })
+
+    it('CONTROL: an ask that names no rule ("Try again", a question) always lists again', async () => {
+      const { services, memoryNames } = counted()
+      await sharedMemoryNames(services)
+      await sharedMemoryNames(services)
+      expect(memoryNames).toHaveBeenCalledTimes(2)
+    })
   })
 
   // 283.7: a failed listing was dropped, so the details drew "Can use memory ." and blank names for good.

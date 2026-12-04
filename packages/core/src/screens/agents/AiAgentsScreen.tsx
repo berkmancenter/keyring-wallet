@@ -209,7 +209,7 @@ type ListSideProps = { onConnect?: () => void; onRows?: (rows: number) => void }
 
 /** The base list (HCP off), as it was before the HCP lane had a route; on an HCP VTA, the switch's first side. */
 const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigation, onConnect, onRows }) => {
-  const { agents, loading, read, refresh, pull } = useAgentConnections()
+  const { agents, loading, read, refresh, pull } = useAgentConnections({ namesFor: 'list' })
   // The first-time tab (eb, 283.x): the setup steps, or, with no identity on this VTA, how to get one.
   const noIdentity = useNoIdentity(navigation)
   const pairCommand = usePairCommand()

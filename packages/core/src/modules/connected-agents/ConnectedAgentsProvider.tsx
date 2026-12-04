@@ -214,15 +214,28 @@ export function useLoaded<T>(
 /**
  * The memories' names, one listing at a time per services: an ask while one runs joins it (run 1 on 283, M2: the
  * list and the details each asked their own, behind the same reconcile). Exported for the tests.
+ *
+ * `mayReuse`: whether the last answer will do in place of a new listing (IN-1275: each listing holds up the agent's
+ * other calls, and opening the list asked twice). Left out, it never does. A memory made or deleted on this phone
+ * (`forgetMemoryNames`) ends what may be reused.
  */
-export function sharedMemoryNames(services: ConnectedAgentsServices): Promise<Record<string, string>> {
+export function sharedMemoryNames(
+  services: ConnectedAgentsServices,
+  mayReuse?: (last: NamesAsk) => boolean
+): Promise<Record<string, string>> {
   const running = namesInFlight.get(services)
   if (running) return running
+  const answered = reusableNames.get(services)
+  if (answered && mayReuse?.(answered.ask)) return Promise.resolve(answered.names)
+  const ask: NamesAsk = { n: namesAsked(services) + 1, at: services.clock() }
+  namesAsks.set(services, ask.n)
   const next = services
     .memoryNames()
     .then(
       (names) => {
         lastNames.set(services, names)
+        // Not one a memory made or deleted meanwhile ended: that listing may be from before it.
+        if (namesInFlight.get(services) === next) reusableNames.set(services, { ask, names })
         setNamesFailed(services, false)
         return names
       },
@@ -237,6 +250,51 @@ export function sharedMemoryNames(services: ConnectedAgentsServices): Promise<Re
   namesInFlight.set(services, next)
   return next
 }
+/** A names listing: which one it was for these services, and when it was asked. */
+export interface NamesAsk {
+  n: number
+  at: number
+}
+/** How long the list may reuse the names: it draws no memory's name, and nothing on it asks about one. */
+export const MEMORY_NAMES_REUSE_MS = 60_000
+const namesAsks = new WeakMap<ConnectedAgentsServices, number>()
+const namesAsked = (services: ConnectedAgentsServices): number => namesAsks.get(services) ?? 0
+const reusableNames = new WeakMap<ConnectedAgentsServices, { ask: NamesAsk; names: Record<string, string> }>()
+/** A memory was made or deleted: the last names, and those of a listing still running, are never reused. */
+function forgetMemoryNames(services: ConnectedAgentsServices): void {
+  reusableNames.delete(services)
+  namesInFlight.delete(services)
+}
+/**
+ * Which names a screen may reuse: the list, one asked for within the last minute; the details, only one asked for
+ * since they opened or were last refreshed, since what they ask the person names memories.
+ */
+function useNamesReuse(services: ConnectedAgentsServices, namesFor: 'list' | 'details') {
+  const rule = useRef<
+    { services: ConnectedAgentsServices; now: (ask: NamesAsk) => boolean; refreshed: () => void } | undefined
+  >(undefined)
+  if (rule.current?.services !== services) {
+    let from = namesAsked(services)
+    rule.current =
+      namesFor === 'list'
+        ? { services, now: askedRecently(services), refreshed: () => undefined }
+        : {
+            services,
+            now: ({ n }) => n > from,
+            refreshed: () => {
+              from = namesAsked(services)
+            },
+          }
+  }
+  return rule.current
+}
+/** The list's rule: an answer asked for within {@link MEMORY_NAMES_REUSE_MS}. A clock set back makes none recent. */
+const askedRecently =
+  (services: ConnectedAgentsServices) =>
+  ({ at }: NamesAsk): boolean => {
+    const age = services.clock() - at
+    return age >= 0 && age < MEMORY_NAMES_REUSE_MS
+  }
 const namesInFlight = new WeakMap<ConnectedAgentsServices, Promise<Record<string, string>>>()
 /** The names the last listing that succeeded gave, per services: what the stored draw names memories with. */
 const lastNames = new WeakMap<ConnectedAgentsServices, Record<string, string>>()
@@ -303,7 +361,10 @@ const NOT_READ: { agents: AgentView[]; read: boolean } = { agents: [], read: fal
  * "Try again" on a list with nothing read can still draw the agents stored on the phone; a stored read that then finds
  * none clears the rows.
  */
-export function useAgentConnections(): {
+export function useAgentConnections(
+  /** Whose rows these are: the list's, or the details of one agent, which names memories in what it asks the person. */
+  options: { namesFor?: 'list' | 'details' } = {}
+): {
   agents: AgentView[]
   loading: boolean
   read: boolean
@@ -313,8 +374,11 @@ export function useAgentConnections(): {
    * the reconciled read goes on and replaces them when it lands.
    */
   pull: () => Promise<void>
+  /** Which names answer these rows may reuse, for what else the same screen names memories with. */
+  mayReuseNames: (last: NamesAsk) => boolean
 } {
   const services = useConnectedAgentsServices()
+  const mayReuseNames = useNamesReuse(services, options.namesFor ?? 'details')
   const viewsNamed = useCallback(
     (records: AgentConnection[], names: Record<string, string>) => {
       const now = services.clock()
@@ -344,10 +408,10 @@ export function useAgentConnections(): {
   const views = useCallback(async () => {
     const [records, names] = await Promise.all([
       services.listConnections(),
-      sharedMemoryNames(services).catch(() => ({}) as Record<string, string>),
+      sharedMemoryNames(services, mayReuseNames.now).catch(() => ({}) as Record<string, string>),
     ])
     return viewsNamed(records, names)
-  }, [services, viewsNamed])
+  }, [services, viewsNamed, mayReuseNames])
   const loadRead = useCallback(async () => {
     try {
       await services.reconcile().catch(() => undefined)
@@ -380,13 +444,13 @@ export function useAgentConnections(): {
   const refreshStored = stored.refresh
   useEffect(() => {
     let live = true
-    sharedMemoryNames(services)
+    sharedMemoryNames(services, mayReuseNames.now)
       .then(() => (live && showingStoredNow.current ? refreshStored() : undefined))
       .catch(() => undefined)
     return () => {
       live = false
     }
-  }, [services, refreshStored])
+  }, [services, refreshStored, mayReuseNames])
   // Once a reconciled read has landed, a refresh first draws the phone's own records again, with the last names
   // (eb, 283.13: after Extend, then Keep it connected, the card stayed as it was until the reconcile in flight
   // ended, which a refresh joins). It is drawn over the reconciled read it began on, and only that one: a newer
@@ -423,12 +487,13 @@ export function useAgentConnections(): {
   }, [storedRead])
   const refreshReconciled = reconciled.refresh
   const start = useCallback(() => {
+    mayReuseNames.refreshed()
     const redrawn = showingStoredNow.current || !reconciledReadNow.current ? refreshStored() : redrawStored()
     return { redrawn, done: Promise.all([refreshReconciled(), redrawn]).then(() => undefined) }
-  }, [refreshReconciled, refreshStored, redrawStored])
+  }, [refreshReconciled, refreshStored, redrawStored, mayReuseNames])
   const refresh = useCallback(() => start().done, [start])
   const pull = useCallback(() => start().redrawn, [start])
-  return { agents: value.agents, loading, read: value.read, refresh, pull }
+  return { agents: value.agents, loading, read: value.read, refresh, pull, mayReuseNames: mayReuseNames.now }
 }
 
 /** P1's lines on one agent (fb-P1e): none with `isAgentRoomsEnabled()` false. */
@@ -452,12 +517,14 @@ export async function agentP1Lines(
   services: ConnectedAgentsServices,
   agentId: string,
   /** How a persona of this VTA is named to the person (`usePersonaNames`); left out, by its label, as before 283.9. */
-  nameOf?: (did: string) => string | undefined
+  nameOf?: (did: string) => string | undefined,
+  /** Which names answer will do (`sharedMemoryNames`); left out, a new listing is asked for. */
+  mayReuseNames?: (last: NamesAsk) => boolean
 ): Promise<AgentP1Lines> {
   const record = (await services.listConnections()).find((r) => r.id === agentId)
   if (!record) return { ...NO_P1_LINES, agentId }
   const [names, personas] = await Promise.all([
-    sharedMemoryNames(services).catch(() => ({}) as Record<string, string>),
+    sharedMemoryNames(services, mayReuseNames).catch(() => ({}) as Record<string, string>),
     services.personas().catch(() => [] as { did: string; name: string }[]),
   ])
   const personaName = (did: string) => {
@@ -488,7 +555,7 @@ export function useAgentConnection(agentId: string): {
   rooms: { roomId: string; name: string }[]
 } {
   const services = useConnectedAgentsServices()
-  const { agents, loading, refresh: refreshViews } = useAgentConnections()
+  const { agents, loading, refresh: refreshViews, mayReuseNames } = useAgentConnections({ namesFor: 'details' })
   const on = isAgentRoomsEnabled()
   // Each persona by the person's name there and its community, never its label (283.9, eb).
   const names = usePersonaNames()
@@ -500,8 +567,8 @@ export function useAgentConnection(agentId: string): {
     [names]
   )
   const load = useCallback(
-    async () => (on ? agentP1Lines(services, agentId, nameOf).catch(() => NO_P1_LINES) : NO_P1_LINES),
-    [services, agentId, on, nameOf]
+    async () => (on ? agentP1Lines(services, agentId, nameOf, mayReuseNames).catch(() => NO_P1_LINES) : NO_P1_LINES),
+    [services, agentId, on, nameOf, mayReuseNames]
   )
   const { value: lines, refresh: refreshLines } = useLoaded(load, NO_P1_LINES)
   const refresh = useCallback(async () => {
@@ -666,7 +733,7 @@ export function useMemories(): {
   const { value, loading, refresh } = useLoaded(load, [] as PickerMemory[])
   const create = useCallback(
     async (name: string) => {
-      const result = await services.createMemory(name)
+      const result = await services.createMemory(name).finally(() => forgetMemoryNames(services))
       if (result.ok) await refresh()
       return result
     },
@@ -798,7 +865,8 @@ export function useDeleteMemory(): {
   const services = useConnectedAgentsServices()
   const preview = useCallback((memoryId: string) => services.previewDelete(memoryId), [services])
   const remove = useCallback(
-    (memoryId: string, confirmed: true) => services.deleteMemory(memoryId, confirmed),
+    (memoryId: string, confirmed: true) =>
+      services.deleteMemory(memoryId, confirmed).finally(() => forgetMemoryNames(services)),
     [services]
   )
   return { preview, remove }
