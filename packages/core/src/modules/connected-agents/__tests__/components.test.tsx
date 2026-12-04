@@ -412,6 +412,7 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AiAgentsScreen.tsx -> hcp/hooks',
       'screens/agents/AiAgentsScreen.tsx -> hcp/screens/HcpAgentListView',
       'screens/agents/AiAgentsScreen.tsx -> hcp/screens/HcpRevokeSheet',
+      'screens/agents/AiAgentsScreen.tsx -> hcp/screens/useHcpCopy',
       // 283.9: the HCP side draws the phone's own HCP records first (a type only; the store is the ports').
       'screens/agents/AiAgentsScreen.tsx -> hcp/status',
       'screens/agents/AiAgentsScreen.tsx -> hcp/types',
