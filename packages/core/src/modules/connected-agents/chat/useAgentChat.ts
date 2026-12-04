@@ -67,6 +67,7 @@ import {
   type LiveAgentConnection,
 } from './control'
 import { ENVELOPE_TYPE, newEnvelopeId } from './envelope'
+import { errorName } from './errorName'
 import { type MentionReport, type MentionReportStore, MemoryMentionReportStore } from './mentionReport'
 
 export const LOG_PREFIX = '[ConnectedAgents:AgentChat]'
@@ -494,7 +495,7 @@ export class AgentChatService {
               ? 'refused'
               : 'notSent'
     } catch (error) {
-      this.deps.logger?.info(`${LOG_PREFIX} a send failed: ${error instanceof Error ? error.name : typeof error}`)
+      this.deps.logger?.info(`${LOG_PREFIX} a send failed: ${errorName(error)}`)
       delivery = 'notSent'
     }
     // Said each time, the outcome and why by name only: a message not sent left no line at all (IN-1286).
@@ -582,12 +583,12 @@ export class AgentChatService {
     // TODO(strict again once the agent-connect plugin sends ULIDs): its event ids are opaque today (QWF3-84FN).
     const parsed = parseChatEvent(envelope.payload, { now: this.now, opaqueIds: true })
     if (!parsed.ok) {
-      this.deps.logger?.info(`${LOG_PREFIX} a chat event from ${agentId} was dropped: ${parsed.reason}`)
+      this.deps.logger?.info(`${LOG_PREFIX} a chat event was dropped: ${parsed.reason}`)
       return
     }
     const event = parsed.event
     if (event.type === 'timer') {
-      this.deps.logger?.info(`${LOG_PREFIX} a timer change from ${agentId} was dropped: not carried in P0`)
+      this.deps.logger?.info(`${LOG_PREFIX} a timer change was dropped: not carried in P0`)
       return
     }
     const connectionId = chatConnectionOf(record)

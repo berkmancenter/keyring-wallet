@@ -101,6 +101,7 @@ import {
   signEnvelope,
   type UnsignedEnvelope,
 } from './envelope'
+import { errorName } from './errorName'
 import {
   confirmedKey,
   introduce,
@@ -428,7 +429,7 @@ export class AgentControl {
       (envelope) => this.act(record, envelope, nowMs)
     )
     if (check.result !== 'ok') {
-      this.deps.agent.config.logger.info(`${LOG_PREFIX} refused a document from ${record.id}: ${check.result}`)
+      this.deps.agent.config.logger.info(`${LOG_PREFIX} refused a document: ${check.result}`)
       return this.emit({ result: 'refused', agentId: record.id, refusal: check.result, detail: check.detail })
     }
     return this.emit(acted as ControlReceipt)
@@ -471,12 +472,10 @@ export class AgentControl {
       const parsed = parseMentionReport(envelope.payload)
       if (!parsed.ok) {
         // Spent, as a refused acceptance is: a resend of the same document is `repeated`, and nothing is drawn.
-        this.deps.agent.config.logger.info(
-          `${LOG_PREFIX} a mention report from ${record.id} was refused: ${parsed.reason}`
-        )
+        this.deps.agent.config.logger.info(`${LOG_PREFIX} a mention report was refused: ${parsed.reason}`)
         return { result: 'mentionReportRefused', agentId: record.id, reason: parsed.reason }
       }
-      if (this.reportListeners.size === 0) throw new Error(`${LOG_PREFIX} no mention report listener for ${record.id}`)
+      if (this.reportListeners.size === 0) throw new Error(`${LOG_PREFIX} no mention report listener`)
       for (const listener of [...this.reportListeners]) {
         await listener({ agentId: record.id, envelope, report: parsed.report })
       }
@@ -502,7 +501,7 @@ export class AgentControl {
     const refuse = async (reason: AcceptanceRefusalReason): Promise<ControlReceipt> => {
       const refusal: AcceptanceRefusal = { agentId: record.id, envelopeId: envelope.id, reason, at: iso(this.now) }
       await putKeyed(this.deps.agent, RECORD_TYPE, ACCEPTANCE_REFUSAL, record.id, refusal)
-      this.deps.agent.config.logger.info(`${LOG_PREFIX} the VDC acceptance from ${record.id} was refused: ${reason}`)
+      this.deps.agent.config.logger.info(`${LOG_PREFIX} the VDC acceptance was refused: ${reason}`)
       return { result: 'acceptanceRefused', agentId: record.id, reason }
     }
     // The record as it stands now, not as the carrier read it on delivery.
@@ -836,7 +835,7 @@ export class AgentControl {
     })
     if ('result' in prepared) return prepared
     if ('refusedBefore' in prepared) {
-      this.deps.agent.config.logger.info(`${LOG_PREFIX} ${type} to ${id} was refused before; not sent again`)
+      this.deps.agent.config.logger.info(`${LOG_PREFIX} ${type} was refused before; not sent again`)
       return prepared.refusedBefore
     }
     const { record, intent } = prepared
@@ -853,7 +852,7 @@ export class AgentControl {
         if (now?.id === intent.id)
           await putKeyed(this.deps.agent, RECORD_TYPE, INTENT, key, { ...now, refusedAt: iso(this.now), refusal })
       })
-      this.deps.agent.config.logger.info(`${LOG_PREFIX} ${type} to ${id} refused (${result.result}); settled`)
+      this.deps.agent.config.logger.info(`${LOG_PREFIX} ${type} refused (${result.result}); settled`)
       return result
     }
     if (result.result === 'sent') {
@@ -864,7 +863,7 @@ export class AgentControl {
           await putKeyed(this.deps.agent, RECORD_TYPE, INTENT, key, { ...now, sentAt: iso(this.now) })
       })
     } else {
-      this.deps.agent.config.logger.info(`${LOG_PREFIX} ${type} to ${id} not sent (${result.result}); kept to resend`)
+      this.deps.agent.config.logger.info(`${LOG_PREFIX} ${type} not sent (${result.result}); kept to resend`)
     }
     return result
   }
@@ -898,7 +897,7 @@ export class AgentControl {
           result = await this.resendLine(intent)
         } else continue
       } catch (error) {
-        this.deps.agent.config.logger.info(`${LOG_PREFIX} resending ${label} failed: ${(error as Error)?.message}`)
+        this.deps.agent.config.logger.info(`${LOG_PREFIX} resending ${intent.type} failed: ${errorName(error)}`)
         outcome.pending.push(label)
         continue
       }

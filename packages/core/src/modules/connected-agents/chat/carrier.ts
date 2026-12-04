@@ -51,7 +51,6 @@ import { type Agent, utils } from '@credo-ts/core'
 import type { DidCommV2PlaintextMessage } from '@credo-ts/didcomm'
 import { signDocumentProof, wireTimestamp } from '@bifold/trust-tasks'
 
-import { didPrefix } from '../../trust-tasks/module/didPrefix'
 import { releaseWarn } from '../../trust-tasks/module/releaseLog'
 import {
   advertisedMediatorDid,
@@ -70,6 +69,7 @@ import {
 import type { AgentConnectionStore } from '../store'
 import type { AgentConnection } from '../types'
 import { type ChatIdentityKms, ensureChatIdentity } from './chatIdentity'
+import { errorName } from './errorName'
 
 export const LOG_PREFIX = '[ConnectedAgents:ChatCarrier]'
 
@@ -454,7 +454,7 @@ export class AgentChatCarrier {
       this.lastSaid.set(plaintext.id, outcome)
       if (this.lastSaid.size > SAID_MESSAGES_KEPT) this.lastSaid.delete(this.lastSaid.keys().next().value as string)
     }
-    releaseWarn(`${LOG_PREFIX} send ${messageKind(plaintext.type)} to ${didPrefix(record.agentDid)}: ${outcome}`)
+    releaseWarn(`${LOG_PREFIX} send ${messageKind(plaintext.type)}: ${outcome}`)
   }
 
   private async sendOnce(record: AgentConnection, plaintext: AgentChatPlaintext): Promise<CarrierResult> {
@@ -497,9 +497,7 @@ export class AgentChatCarrier {
       return { result: 'sent', id, settled: settled.settled }
     } catch (error) {
       const outcome = classifySendFailure(error)
-      this.deps.agent.config.logger.info(
-        `${LOG_PREFIX} a send to ${didPrefix(record.agentDid)} from ${didPrefix(chatDid)} ended ${outcome.result}: ${(error as Error)?.message ?? String(error)}`
-      )
+      this.deps.agent.config.logger.info(`${LOG_PREFIX} a send ended ${outcome.result}: ${errorName(error)}`)
       if (outcome.result === 'paced') {
         const retryAt = this.now + outcome.retryAfterSeconds * 1000
         this.pacedUntil.set(pacingKey, retryAt)
@@ -566,9 +564,7 @@ export class AgentChatCarrier {
     try {
       return await opening
     } catch (error) {
-      this.deps.agent.config.logger.info(
-        `${LOG_PREFIX} ${didPrefix(chatDid)} could not sign in at ${didPrefix(mediatorDid)}: ${(error as Error)?.message}`
-      )
+      this.deps.agent.config.logger.info(`${LOG_PREFIX} could not sign in at the mediator: ${errorName(error)}`)
       return { result: 'unreachable', reason: 'signIn', detail: (error as Error)?.message, step: 'signIn' }
     }
   }
@@ -582,7 +578,7 @@ export class AgentChatCarrier {
       ? this.deps.makeSession(agent, identity, mediator, onMessage)
       : new VtiMediatorSession(agent, identity, mediator, {
           onMessage,
-          onError: (error) => agent.config.logger.warn(`${LOG_PREFIX} chat session: ${error.message}`),
+          onError: (error) => agent.config.logger.warn(`${LOG_PREFIX} chat session: ${errorName(error)}`),
           // The chat listens for the agent's replies; a socket that closes under it reopens on its own.
           keepOpen: true,
         })
@@ -661,7 +657,7 @@ export class AgentChatCarrier {
     // Which of the two the answer showed on, so a one-bit grant is told apart from a refusal in the log.
     const bits = `send ${acl?.sendForwarded === true ? 'on' : 'off'}, receive ${acl?.receiveForwarded === true ? 'on' : 'off'}`
     this.deps.agent.config.logger.info(
-      `${LOG_PREFIX} the self-grant for ${didPrefix(line.chatDid)} at ${didPrefix(line.mediatorDid)} was not confirmed (${bits}): ${said ?? 'untyped answer'}`
+      `${LOG_PREFIX} the self-grant was not confirmed (${bits}): ${printableCode(said && (codeIn(said) ?? said)) ?? 'untyped answer'}`
     )
     return { granted: false, refused: true, code: said ? (codeIn(said) ?? said) : undefined }
   }
@@ -669,14 +665,12 @@ export class AgentChatCarrier {
   /** Hand an inbound message to every handler, awaited; a handler that throws withholds the acknowledgement. */
   private async deliver(chatDid: string, plaintext: DidCommV2PlaintextMessage): Promise<void> {
     if (plaintext.to && plaintext.to.length > 0 && !plaintext.to.includes(chatDid)) {
-      this.deps.agent.config.logger.info(
-        `${LOG_PREFIX} a message on ${didPrefix(chatDid)}'s session is addressed elsewhere; dropped`
-      )
+      this.deps.agent.config.logger.info(`${LOG_PREFIX} a message is addressed elsewhere; dropped`)
       return
     }
     if (this.handlers.size === 0) {
       // Left queued at the mediator for when a handler listens: nothing here may take it.
-      throw new Error(`${LOG_PREFIX} no handler is listening for ${didPrefix(chatDid)}`)
+      throw new Error(`${LOG_PREFIX} no handler is listening`)
     }
     const record = (await this.deps.store.list()).find((r) => r.chatDid === chatDid)
     for (const handler of [...this.handlers]) {

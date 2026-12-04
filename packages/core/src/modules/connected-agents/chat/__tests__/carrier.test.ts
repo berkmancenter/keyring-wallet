@@ -861,12 +861,13 @@ describe('every send says what it came to, by name, where a release build keeps 
     arrange(t)
     const result = await t.carrier.send(record, text('a private word'))
     expect(sendOutcomeName(result)).toBe(name)
-    // The whole line: what was sent (its kind), to whom (a prefix, as every release line names a DID), what it came to.
-    expect(lines()).toEqual([`[ConnectedAgents:ChatCarrier] send 2.0/message to ${AGENT.slice(0, 24)}…: ${name}`])
-    // Names only: not the whole DID of anyone, no address, not the message, not an error's words.
+    // The whole line: what was sent (its kind), and what it came to. Not to whom.
+    expect(lines()).toEqual([`[ConnectedAgents:ChatCarrier] send 2.0/message: ${name}`])
+    // Names only: no DID or a part of one, no address, not the message, not an error's words.
     for (const secret of [
       AGENT,
       MEDIATOR,
+      'did:',
       'a private word',
       'ECONNREFUSED',
       '10.0.0.5',
@@ -929,7 +930,7 @@ describe('every send says what it came to, by name, where a release build keeps 
     const kindOf = async (type: string) => {
       warn.mockClear()
       await t.carrier.send(record, { type, body: {} })
-      return lines()[0].replace(/^.*send (.*) to .*$/, '$1')
+      return lines()[0].replace(/^.*send (.*): .*$/, '$1')
     }
     expect(await kindOf('keyring/agent/chat/1.0')).toBe('chat/1.0')
     expect(await kindOf(CHAT)).toBe('2.0/message')

@@ -51,7 +51,6 @@
  */
 import type { Agent } from '@credo-ts/core'
 
-import { didPrefix } from '../../trust-tasks/module/didPrefix'
 import { withKeyLock } from '../../trust-tasks/module/keyedRecords'
 import { releaseWarn } from '../../trust-tasks/module/releaseLog'
 import { statusOf } from '../status'
@@ -240,12 +239,12 @@ export function introduce(deps: IntroduceDeps, agentId: string, input: Introduce
 }
 
 /**
- * One line: the agent's key prefix, a name, and what the record kept before this try, when there is a record (283.9:
- * so one retry says why an agent was not introduced). Never a whole DID, an address, a document or an error's words.
+ * One line: a name, and what the record kept before this try, when there is a record (283.9:
+ * so one retry says why an agent was not introduced). Never a DID or a part of one, an address, a document or an error's words.
  */
 const say = (agentId: string, outcome: string, kept?: string) => {
   saidThisLaunch.add(agentId)
-  releaseWarn(`${INTRODUCTION_LOG_PREFIX} to ${didPrefix(agentId)}: ${outcome}${kept ? ` (${kept})` : ''}`)
+  releaseWarn(`${INTRODUCTION_LOG_PREFIX} ${outcome}${kept ? ` (${kept})` : ''}`)
 }
 
 /**
@@ -460,7 +459,7 @@ async function introduceOnce(deps: IntroduceDeps, agentId: string, input: Introd
       }
       return settle({ result: 'signingFailed' })
     }
-    releaseWarn(`${INTRODUCTION_LOG_PREFIX} signed for ${didPrefix(record.id)}`)
+    releaseWarn(`${INTRODUCTION_LOG_PREFIX} signed`)
     // Kept before it is sent: a try that stops half way sends this same document next time, and signs nothing more.
     // Only on a record that is still the one it was signed for.
     let keptIt = false

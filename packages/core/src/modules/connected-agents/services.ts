@@ -22,7 +22,6 @@ import { type AnswersOthersPorts, setAnswersOthers } from './answersOthers'
 import { ownerMediatorOf } from './chat/carrier'
 import { KeyedPairingFacts } from './pairingFacts'
 import { guardFor, type Guard, unguarded } from './reconcileGuard'
-import { didPrefix } from '../trust-tasks/module/didPrefix'
 import { releaseWarn } from '../trust-tasks/module/releaseLog'
 import { type AgentControl, type SettingsLocale } from './chat/control'
 import { INTRODUCTION_LOG_PREFIX, introductionAnswered } from './chat/introduce'
@@ -779,9 +778,7 @@ export function connectedAgentsServices(
         void driver
           .settled()
           .then(() =>
-            control
-              ? introduceAgents(control, agentId)
-              : releaseWarn(`${INTRODUCTION_LOG_PREFIX} to ${didPrefix(agentId)}: notTried/noControl`)
+            control ? introduceAgents(control, agentId) : releaseWarn(`${INTRODUCTION_LOG_PREFIX} notTried/noControl`)
           )
           .catch(() => undefined)
       })
