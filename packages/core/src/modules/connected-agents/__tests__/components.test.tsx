@@ -341,6 +341,9 @@ describe('ConnectedAgents words', () => {
       'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsProvider',
       'modules/vrc/screens/ListContacts.tsx -> ConnectedAgentsRoot',
       'modules/vrc/screens/ListContacts.tsx -> agentConnectFlag',
+      'modules/vrc/screens/ListContacts.tsx -> chat/useAgentChat',
+      // An agent's chat opens from Contacts, only with agent connect on.
+      'navigators/ContactStack.tsx -> agentConnectFlag',
       'navigators/MessageStack.tsx -> agentConnectFlag',
       'navigators/MyAgentStack.tsx -> agentConnectFlag',
       'navigators/MyAgentStack.tsx -> hcp/hcpFlag',

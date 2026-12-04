@@ -689,14 +689,24 @@ export function useSettingsLocale(services: ConnectedAgentsServices | undefined,
   }, [services, locale, on])
 }
 
-/** The second source for `ListContacts` (#1060 finding 10): the agents with access, by name. */
-export function useAgentContacts(): { agentId: string; name: string; handle: string }[] {
+/**
+ * The second source for `ListContacts` (#1060 finding 10): the agents with access, by name. Read again each time
+ * `focused` turns true (the list stays mounted under an agent's chat); what was read is kept meanwhile.
+ */
+export function useAgentContacts(focused = true): { agentId: string; name: string; handle: string }[] {
   const services = useConnectedAgentsServices()
   const load = useCallback(
     async () => agentContacts(await services.listConnections(), services.clock(), services.reachability),
     [services]
   )
-  return useLoaded(load, [] as { agentId: string; name: string; handle: string }[]).value
+  const { value, refresh } = useLoaded(load, [] as { agentId: string; name: string; handle: string }[])
+  // The first read is the mount's own; each return after that reads again. One that cannot be read keeps what is shown.
+  const was = useRef(focused)
+  useEffect(() => {
+    if (focused && !was.current) void refresh().catch(() => undefined)
+    was.current = focused
+  }, [focused, refresh])
+  return value
 }
 
 /**

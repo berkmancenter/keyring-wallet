@@ -438,6 +438,48 @@ describe('useAgentPairing', () => {
   })
 })
 
+describe('useAgentContacts', () => {
+  it('reads when mounted, and again on each return to the screen; what was read is kept meanwhile', async () => {
+    const listConnections = jest.fn(async () => [])
+    const { services } = fakeServices({ listConnections })
+    const { rerender } = renderHook(({ on }: { on: boolean }) => useAgentContacts(on), {
+      initialProps: { on: true },
+      wrapper: wrap(services),
+    })
+    await waitFor(() => expect(listConnections).toHaveBeenCalledTimes(1))
+    // The chat is over the list, and then the list is back.
+    rerender({ on: false })
+    await act(async () => undefined)
+    expect(listConnections).toHaveBeenCalledTimes(1)
+    rerender({ on: true })
+    await waitFor(() => expect(listConnections).toHaveBeenCalledTimes(2))
+    // CONTROL: drawn again while shown, it is not read again.
+    rerender({ on: true })
+    await act(async () => undefined)
+    expect(listConnections).toHaveBeenCalledTimes(2)
+  })
+
+  it('a read that fails on return keeps what was shown', async () => {
+    const { services } = fakeServices()
+    const before = services.listConnections
+    const { result, rerender } = renderHook(({ on }: { on: boolean }) => useAgentContacts(on), {
+      initialProps: { on: true },
+      wrapper: wrap(services),
+    })
+    await waitFor(() => expect(result.current.length).toBeGreaterThan(0))
+    const shown = result.current
+    expect(shown[0]).toEqual(expect.objectContaining({ agentId: expect.any(String), name: expect.any(String) }))
+    services.listConnections = async () => {
+      throw new Error('not read')
+    }
+    rerender({ on: false })
+    rerender({ on: true })
+    await act(async () => undefined)
+    expect(result.current).toEqual(shown)
+    services.listConnections = before
+  })
+})
+
 describe('memories', () => {
   it('useMemories lists, and a created memory refreshes the list', async () => {
     let listed = 0

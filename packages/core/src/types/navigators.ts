@@ -292,6 +292,8 @@ export interface ContactCredentialDetails {
 
 export type ContactStackParams = {
   [Screens.Contacts]: undefined
+  // Agent connect (developer switch on only): an agent's chat, from its row in Contacts.
+  [Screens.AgentChat]: { agentId: string; name: string }
   [Screens.Chat]: { connectionId: string }
   [Screens.ContactDetails]: { contact: ContactCredentialDetails }
   [Screens.RenameContact]: { connectionId: string }
