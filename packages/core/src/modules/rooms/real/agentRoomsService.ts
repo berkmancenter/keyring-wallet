@@ -2317,10 +2317,9 @@ export class AgentRoomsService implements RoomsService {
     return KEYS_ACT_TYPES.find((t) => served.includes(t))
   }
 
-  /** The `rooms/keys/act` that completes `rooms/records/put/0.5`, an open room's reply: 0.11, when the agent serves it. */
-  private openReplyActType(): string | undefined {
-    if (this.agentRefusedOpenReplies) return undefined
-    return (this.served?.types ?? []).includes(ROOMS_TASK.keysAct11) ? ROOMS_TASK.keysAct11 : undefined
+  /** Whether this agent can complete an open room's reply: the act ladder reaches 0.11, and it has not refused one. */
+  private takesOpenReplies(): boolean {
+    return !this.agentRefusedOpenReplies && this.putsRecords05()
   }
 
   /**
@@ -2337,13 +2336,13 @@ export class AgentRoomsService implements RoomsService {
     // As an attributed room's message: `kind` and `writtenAt` too where the room lists them.
     const members = messageMembers(write.inReplyTo, features, this.now())
     requirePermitted(members, features)
-    const act = this.openReplyActType()
-    if (!act) throw new RecordMembersNotPermitted(['inReplyTo'], { ...features, canSeal: false })
+    if (!this.takesOpenReplies()) throw new RecordMembersNotPermitted(['inReplyTo'], { ...features, canSeal: false })
     const key = write.idempotencyKey ? postKey(write.idempotencyKey) : this.backend.newId()
     const payload = { roomId: room.roomId, key, expectedVersion: 0, cleartext: { body: write.body, ...members } }
     let answer: unknown
     try {
-      answer = await this.actAndSend('write', community, host, ROOMS_TASK.recordsPut05, payload, act)
+      // version-pinned: only put 0.5 carries `inReplyTo` in an open room's cleartext; a reply never steps down to a plain post
+      answer = await this.actAndSend('write', community, host, ROOMS_TASK.recordsPut05, payload)
     } catch (e) {
       // The agent's own refusals arrive already as RoomsRefused (agentStep); anything else is from the host's leg.
       const fromAgent = e instanceof RoomsRefused
@@ -2429,10 +2428,9 @@ export class AgentRoomsService implements RoomsService {
     community: RoomsCommunity,
     recipient: string,
     type: string,
-    payload: Record<string, unknown>,
-    /** The `rooms/keys/act` to ask at: the newest of the ladder unless one request needs its own. */
-    act: string | undefined = this.actType()
+    payload: Record<string, unknown>
   ): Promise<unknown> {
+    const act = this.actType()
     if (!act)
       throw new RoomsUnavailable(
         operation,
@@ -2654,9 +2652,9 @@ export class AgentRoomsService implements RoomsService {
     // An open room seals nothing: there the agent must complete `rooms/records/put/0.5`, which its host must take.
     const canSeal =
       room.tier === 'open'
-        ? !!this.openReplyActType() && !this.hostsWithoutReplies.has(host)
+        ? this.takesOpenReplies() && !this.hostsWithoutReplies.has(host)
         : this.sealType(true) !== undefined
-    const hostTakesNone = room.tier === 'open' && !!this.openReplyActType() && this.hostsWithoutReplies.has(host)
+    const hostTakesNone = room.tier === 'open' && this.takesOpenReplies() && this.hostsWithoutReplies.has(host)
     // One line per decision, so a report says which part of the rule a refusal came from: the profile not read, read
     // and listing nothing, or the agent not sealing. Governed members by name (the spec's words), any others counted.
     const said = (how: string, read: RecordFeatures): RecordFeatures => {

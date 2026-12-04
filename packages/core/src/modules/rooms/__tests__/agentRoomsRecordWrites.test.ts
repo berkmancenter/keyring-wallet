@@ -630,11 +630,14 @@ describe('a reply in an open room', () => {
     expect((await withIt.service.recordFeaturesIn(OPEN_ROOM)).canSeal).toBe(true)
   })
 
-  it('an attributed room still seals at the ladder’s act, whatever 0.11 the agent serves (control)', async () => {
+  it('an attributed room seals its reply, and puts it as any write: nothing in the clear (control)', async () => {
     const s = setup({ served: OPEN_SERVED, listed: ALL })
     await send(s, reply)
     expect(s.sealedBody().type).toBe(ROOMS_TASK.keysSeal03)
-    expect(s.tasks(ROOMS_TASK.keysAct11)).toHaveLength(0)
+    const [[, , document]] = s.sendCompleted.mock.calls
+    const payload = (document as { payload: Record<string, unknown> }).payload
+    expect(payload).toHaveProperty('sealed')
+    expect(payload).not.toHaveProperty('cleartext')
   })
 
   it.each(['unsupportedVersion', 'unsupportedType'])(
