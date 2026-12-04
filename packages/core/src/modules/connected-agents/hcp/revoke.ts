@@ -17,7 +17,8 @@
  *     with `data.lastUseUntil`, else the time anything read stops being usable ({@link stopsBeingUsable});
  *   - no `context.read` for our grant with a non-empty `disclosed`, the read not cut, and the log's 60 s delay past
  *     the revoke (a read can be acknowledged before it is durable): nothing to tell, `nothingDisclosed`;
- *   - otherwise `telling`, until the stop ({@link HCP_POLL_STOP_AFTER_MS}), which settles `notTold` at that time. An
+ *   - otherwise `telling` (with `vtaRevoked` once the VTA's grant list shows the grant revoked, read once a minute
+ *     after the first 2 minutes, which only changes the wording), until the stop ({@link HCP_POLL_STOP_AFTER_MS}), which settles `notTold` at that time. An
  *     unreachable VTA keeps `telling` (and settles the same at the stop).
  *   Once the revoke is {@link HCP_ENDED_MARGIN_MS} old, the first complete read of `grant.revoked` and `context.read`
  *   is kept on the record (`auditStep1`); later polls read only `revocation.notified`.
@@ -60,8 +61,10 @@ import {
   learntGrantFields,
 } from './grantId'
 import { belongsToOtherVta } from '../revoke'
+import { hcpGrantStatusFromVta } from './grantEnd'
 import { isHcpEnabled } from './hcpFlag'
 import { hcpHandle } from './status'
+import type { HcpManagementPort } from './memories/managementPort'
 import { heldOfConnection, type HcpConnectionReader } from './store'
 import {
   HCP_DISCLOSURES_SUMMARY,
@@ -83,6 +86,12 @@ export interface HcpRevokeDeps {
    * `vtaDid`, or no session VTA, are asked about as before.
    */
   vtaDid?: string
+  /**
+   * Reads the VTA's grant list. With it, a poll that still finds the notice `telling` once the fast polling is over
+   * asks whether the grant is listed revoked, and keeps that on the notice (`vtaRevoked`), so the line can say so
+   * while the notice is still being sent. Without it, or with no answer, nothing changes.
+   */
+  management?: Pick<HcpManagementPort, 'listGrants'>
 }
 
 export type HcpRevokeResult =
@@ -402,6 +411,28 @@ async function readNoticeFromAudit(port: HcpVtaPort, c: Revoked, now: Date): Pro
   return { telling: true, usableUntil: maxUseUntil, ...keep }
 }
 
+/**
+ * Whether the VTA's grant list shows the grant revoked, once the fast polling is over (a list read per minute, not per
+ * 5 s). True too where an earlier poll already saw it (it does not go back). No answer is false, never a guess.
+ */
+async function grantListedRevoked(deps: HcpRevokeDeps, c: HcpConnection & { revokedAt: string }, now: Date) {
+  if (c.notice?.state === 'telling' && c.notice.vtaRevoked) return true
+  if (!deps.management || !c.grantId) return false
+  if (now.getTime() - Date.parse(c.revokedAt) < HCP_POLL_FAST_FOR_MS) return false
+  try {
+    return (await hcpGrantStatusFromVta(deps.management, c.grantId)) === 'revoked'
+  } catch {
+    return false
+  }
+}
+
+/** The notice still being sent; `vtaRevoked` when the VTA lists the grant revoked, kept once seen. */
+const telling = (r: HcpConnection, now: Date, vtaRevoked: boolean): HcpNoticeState => ({
+  state: 'telling',
+  lastPolledAt: now.toISOString(),
+  ...(vtaRevoked || (r.notice?.state === 'telling' && r.notice.vtaRevoked) ? { vtaRevoked: true } : {}),
+})
+
 /** Whether the audit read failed in a way the summary may stand in for: refused, or an answer of the wrong shape. */
 const summaryMayStandIn = (failure: HcpCallFailure) =>
   onHcpFailure(failure, { refused: () => true, unreachable: () => false, off: () => false })
@@ -425,6 +456,7 @@ export async function pollHcpNotice(deps: HcpRevokeDeps, id: string): Promise<Hc
   if (!hcpNoticePending(c)) return { connection: c }
   if (belongsToOtherVta(c, deps.vtaDid)) return { connection: c }
   const now = deps.clock()
+  const vtaRevoked = await grantListedRevoked(deps, c, now)
   const audit = c.grantId ? await readNoticeFromAudit(deps.port, { ...c, grantId: c.grantId }, now) : undefined
   if (audit && 'failure' in audit && isOff(audit.failure)) return { connection: c }
   if (audit && !('failure' in audit && summaryMayStandIn(audit.failure))) {
@@ -435,7 +467,7 @@ export async function pollHcpNotice(deps: HcpRevokeDeps, id: string): Promise<Hc
       if ('settled' in audit) return audit.settled
       // Unreachable: no answer. At the stop it settles as the audit rule would with nothing more read.
       if (stopped) return { state: 'notTold', usableUntil: stopsBeingUsable(r) }
-      return { state: 'telling', lastPolledAt: now.toISOString() }
+      return telling(r, now, vtaRevoked)
     }
     const connection = await deps.store.update(id, (r) =>
       hcpNoticePending(r)
@@ -449,14 +481,15 @@ export async function pollHcpNotice(deps: HcpRevokeDeps, id: string): Promise<Hc
     )
     return { connection, usableUntil: read }
   }
-  return pollHcpSummary(deps, c, now)
+  return pollHcpSummary(deps, c, now, vtaRevoked)
 }
 
 /** The best-effort fallback: the client's `disclosures/summary`, read by our grant (module comment). */
 async function pollHcpSummary(
   deps: HcpRevokeDeps,
   c: HcpConnection & { revokedAt: string },
-  now: Date
+  now: Date,
+  vtaRevoked: boolean
 ): Promise<HcpPollResult> {
   // The record's handle (its own key for a second grant of the client), which `store.update` finds it by.
   const id = hcpHandle(c)
@@ -492,7 +525,7 @@ async function pollHcpSummary(
     if ((entry?.notification === 'abandoned' && entry.grantStatus === 'revoked' && changed) || stopped) {
       return { state: 'notTold', usableUntil: stopsBeingUsable(r, read) }
     }
-    return { state: 'telling', lastPolledAt: now.toISOString() }
+    return telling(r, now, vtaRevoked)
   }
   // Decided on the record as it is under the lock: a notice settled meanwhile (another poll) is never put back to
   // `telling`, nor overwritten, and the fallback reads the `lastUsableUntil` the poll before this one stored.
@@ -525,6 +558,8 @@ type HcpNoticeDeps = {
   scope?: string
   /** The VTA of the session, as on {@link HcpRevokeDeps.vtaDid}: a record of another VTA is left as it is. */
   vtaDid?: string
+  /** As {@link HcpRevokeDeps.management}. */
+  management?: HcpRevokeDeps['management']
 }
 
 /**
@@ -575,7 +610,12 @@ function runHcpNotice(shared: SharedHcpNotice, id: string): void {
     const d = shared.listeners.values().next().value
     // No listener means the poll is stopped; every use of this follows a `stopped` check.
     if (!d) throw new Error('no mounted screen')
-    return { port: d.current.port, store: d.current.store, clock: d.current.clock ?? defaultClock }
+    return {
+      port: d.current.port,
+      store: d.current.store,
+      clock: d.current.clock ?? defaultClock,
+      ...(d.current.management ? { management: d.current.management } : {}),
+    }
   }
   const give = (c: HcpConnection | undefined) => {
     shared.last = c

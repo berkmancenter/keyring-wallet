@@ -128,7 +128,11 @@ export type HcpApprovalView = {
  * grant (`revoke.ts`), else from the summary. Every state but `telling` is final.
  */
 export type HcpNoticeState =
-  | { state: 'telling'; lastPolledAt?: string }
+  /**
+   * `vtaRevoked`: the VTA's grant list shows the grant revoked while the notice is still being sent. The notice is
+   * still polled (and the 25-hour stop still settles it `notTold`); only its wording differs.
+   */
+  | { state: 'telling'; lastPolledAt?: string; vtaRevoked?: true }
   /** `at`: the `revocation.notified` event's `timestamp`, else the summary's `usableUntil` (the time of delivery). */
   | { state: 'told'; at: string }
   /** `usableUntil`: the last time anything disclosed under the grant stays usable. */
