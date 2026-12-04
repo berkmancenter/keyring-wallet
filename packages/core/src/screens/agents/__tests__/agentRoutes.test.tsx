@@ -1279,6 +1279,8 @@ describe('the HCP routes (backlog 4 part 5)', () => {
             })
             expect(view.getByTestId(id('AgentListFailed'))).toBeTruthy()
             const reads = ports.store.list.mock.calls.length
+            // The list's own poll read it again while the wait ran; only the press is counted.
+            refresh.mockClear()
             fireEvent.press(view.getByTestId(id('AgentListTryAgain')))
             expect(refresh).toHaveBeenCalledTimes(1)
             expect(ports.store.list.mock.calls.length).toBeGreaterThan(reads)
