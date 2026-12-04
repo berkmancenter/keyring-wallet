@@ -102,7 +102,7 @@ const LINKED = [{ vtaDid: VTA }]
 /** Every agent is held until the stored links are read once and it has let this phone in: these have. */
 beforeAll(async () => {
   expect(await refreshHolds(async () => LINKED, { endForAgent: jest.fn() })).toBe(true)
-  for (const { vtaDid } of LINKED) expect(noteAccepted(acceptTicket(vtaDid))).toBe(true)
+  for (const { vtaDid } of LINKED) expect(noteAccepted(acceptTicket(vtaDid))).toEqual(expect.any(Function))
 })
 
 const state = (changes: Record<string, unknown> = {}) =>

@@ -54,7 +54,7 @@ const LINKED = [{ vtaDid: VTA }]
 /** Every agent is held until the stored links are read once and it has let this phone in: these have. */
 beforeAll(async () => {
   expect(await refreshHolds(async () => LINKED, { endForAgent: jest.fn() })).toBe(true)
-  for (const { vtaDid } of LINKED) expect(noteAccepted(acceptTicket(vtaDid))).toBe(true)
+  for (const { vtaDid } of LINKED) expect(noteAccepted(acceptTicket(vtaDid))).toEqual(expect.any(Function))
 })
 const persona = { did: PERSONA, entryId: 'vault_1', communityDid: VTC, vtaDid: VTA }
 const realConstants = Platform.constants
@@ -449,7 +449,11 @@ describe('withIdentityAgent', () => {
       let answer!: (value: unknown) => void
       const whoAmI = jest.fn(() => new Promise((resolve) => (answer = resolve)))
       session.mockImplementation(async (_agent, _vtaDid, use) => use({ whoAmI }))
-      const work = jest.fn(async () => 'done')
+      let heldInside: boolean | undefined
+      const work = jest.fn(async () => {
+        heldInside = isHeld(NEW)
+        return 'done'
+      })
       const running = withIdentityAgent(agent, VTC, fromNew, gate, work)
       for (let i = 0; i < 50 && !whoAmI.mock.calls.length; i++) await Promise.resolve()
       expect(whoAmI).toHaveBeenCalled()
@@ -457,7 +461,74 @@ describe('withIdentityAgent', () => {
       expect(work).not.toHaveBeenCalled()
       answer({})
       expect(await running).toBe('done')
-      expect(isHeld(NEW)).toBe(false)
+      expect(heldInside).toBe(false)
+      // The yes ends with the session.
+      expect(isHeld(NEW)).toBe(true)
+    })
+
+    test('the yes ends with the session even when the work fails', async () => {
+      const FAILS = 'did:web:vta6.example'
+      const mine = new Error('mine')
+      await expect(
+        withIdentityAgent(agent, VTC, { ...fromNew, vtaDid: FAILS }, gate, async () => {
+          expect(isHeld(FAILS)).toBe(false)
+          throw mine
+        })
+      ).rejects.toBe(mine)
+      expect(isHeld(FAILS)).toBe(true)
+    })
+
+    describe('a refusal on the session takes back the yes the agent gave before', () => {
+      const X = 'did:web:vta7.example'
+      const removed = () => new DeviceActionRefused('accessRevoked', 'not on the access list')
+      let endOther: (() => void) | undefined
+      beforeEach(() => {
+        // Another session, still open, earned a yes from X.
+        endOther = noteAccepted(acceptTicket(X))
+        expect(isHeld(X)).toBe(false)
+      })
+      afterEach(() => endOther?.())
+
+      test('refused when the session opens', async () => {
+        session.mockRejectedValue(removed())
+        expect(await reasonOf(withIdentityAgent(agent, VTC, { ...fromNew, vtaDid: X }, gate, jest.fn()))).toBe(
+          'agentRefused'
+        )
+        expect(isHeld(X)).toBe(true)
+      })
+
+      test('refused on its first request', async () => {
+        session.mockImplementation(async (_agent, _vtaDid, use) =>
+          use({ whoAmI: async () => Promise.reject(removed()) })
+        )
+        await withIdentityAgent(agent, VTC, { ...fromNew, vtaDid: X }, gate, jest.fn()).catch(() => undefined)
+        expect(isHeld(X)).toBe(true)
+      })
+
+      test('refused when making the signing entry', async () => {
+        ensure.mockRejectedValue(removed())
+        await withIdentityAgent(agent, VTC, { ...fromNew, vtaDid: X, entryId: undefined }, gate, jest.fn()).catch(
+          () => undefined
+        )
+        expect(isHeld(X)).toBe(true)
+      })
+
+      test('refused when asked to sign', async () => {
+        asked.mockRejectedValue(removed())
+        const result = withIdentityAgent(agent, VTC, { ...fromNew, vtaDid: X }, gate, (signOne) =>
+          signOne(outgoing(document(), { ...PLACE, expiresAt: 5 }))
+        )
+        await result.catch(() => undefined)
+        expect(isHeld(X)).toBe(true)
+      })
+
+      test('but a request that only failed takes nothing back', async () => {
+        session.mockImplementation(async (_agent, _vtaDid, use) =>
+          use({ whoAmI: async () => Promise.reject(new Error('no answer')) })
+        )
+        await withIdentityAgent(agent, VTC, { ...fromNew, vtaDid: X }, gate, jest.fn()).catch(() => undefined)
+        expect(isHeld(X)).toBe(false)
+      })
     })
 
     test('a refusal that comes before the answer wins', async () => {

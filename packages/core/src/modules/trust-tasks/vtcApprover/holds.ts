@@ -3,8 +3,9 @@
  * does not end a key: it works again once the hold is lifted.
  *
  * An agent is held:
- * - until it has let this phone in since the app started: it answered a request with no refusal ({@link noteAccepted});
- * - again once it refuses this phone, until it lets the phone in after that;
+ * - unless a session with it is open in which it has let this phone in: it answered a request, with no refusal before
+ *   the answer ({@link noteAccepted}). The yes ends with that session;
+ * - once it refuses this phone, until a session after that earns a new yes;
  * - while an unlink of it is under way, and after it, until the stored links are read again;
  * - every agent, while an unlink that names no agent is under way, and after it until the links are read again;
  * - every agent, from the start, until the stored links have been read once.
@@ -33,8 +34,8 @@ const EVERY = ''
 const unlinking = new Map<string, string>()
 /** Agents whose unlink is over, waiting for a read of the stored links, each with when it was over. */
 const toRead = new Map<string, number>()
-/** Agents that have let this phone in since the app started, and not refused it since. */
-const accepted = new Set<string>()
+/** For each agent, the yes of each open session in which it let this phone in, and has not refused it since. */
+const accepted = new Map<string, Set<object>>()
 /** How many refusals each agent has sent; under {@link EVERY}, those that named no agent. */
 const refusals = new Map<string, number>()
 /** The stored links have been read once since the app started. */
@@ -55,13 +56,20 @@ DeviceEventEmitter.addListener(VTA_UNLINK_OVER_EVENT, ({ token }: UnlinkPair) =>
   toRead.set(vtaDid, ++overs)
 })
 
-DeviceEventEmitter.addListener(VTA_UNLINKING_EVENT, ({ vtaDid, revoked }: { vtaDid?: string; revoked?: boolean }) => {
-  if (!revoked) return
+/**
+ * The agent refused this phone: every yes it gave is taken back, and a request in flight to it no longer counts. With
+ * no agent named, every agent's. Said by the session that was refused, and by the link (`revoked`).
+ */
+export function noteRefused(vtaDid: string | undefined): void {
   const named = vtaDid || EVERY
   refusals.set(named, (refusals.get(named) ?? 0) + 1)
   if (named === EVERY) accepted.clear()
   else accepted.delete(named)
   started++
+}
+
+DeviceEventEmitter.addListener(VTA_UNLINKING_EVENT, ({ vtaDid, revoked }: { vtaDid?: string; revoked?: boolean }) => {
+  if (revoked) noteRefused(vtaDid)
 })
 
 /** How many holds have started since the app started. */
@@ -69,7 +77,7 @@ export const holdCount = (): number => started
 
 /** Whether an agent's approver keys are held now. */
 export function isHeld(vtaDid: string): boolean {
-  if (!read || !accepted.has(vtaDid) || toRead.has(EVERY) || toRead.has(vtaDid)) return true
+  if (!read || !accepted.get(vtaDid)?.size || toRead.has(EVERY) || toRead.has(vtaDid)) return true
   for (const named of unlinking.values()) if (named === EVERY || named === vtaDid) return true
   return false
 }
@@ -87,13 +95,21 @@ export const acceptTicket = (vtaDid: string): AcceptTicket =>
   ({ vtaDid, refusals: refusalsOf(vtaDid), any: refusalsOf(EVERY) }) as AcceptTicket
 
 /**
- * The agent answered the ticket's request with no refusal: it lets this phone in. Not counted, and false, when a
- * refusal came after the ticket was taken.
+ * The agent answered the ticket's request with no refusal: it lets this phone in, for as long as the session the
+ * request was sent in. Gives back what ends that yes, for the session to call when it ends. Undefined, and nothing
+ * counted, when a refusal came after the ticket was taken.
  */
-export function noteAccepted(given: AcceptTicket): boolean {
-  if (refusalsOf(given.vtaDid) !== given.refusals || refusalsOf(EVERY) !== given.any) return false
-  accepted.add(given.vtaDid)
-  return true
+export function noteAccepted(given: AcceptTicket): (() => void) | undefined {
+  if (refusalsOf(given.vtaDid) !== given.refusals || refusalsOf(EVERY) !== given.any) return undefined
+  const yes = {}
+  const yeses = accepted.get(given.vtaDid) ?? new Set<object>()
+  yeses.add(yes)
+  accepted.set(given.vtaDid, yeses)
+  return () => {
+    // A refusal meanwhile has already taken it back; a yes earned after it is another session's.
+    const now = accepted.get(given.vtaDid)
+    if (now?.delete(yes) && now.size === 0) accepted.delete(given.vtaDid)
+  }
 }
 
 /** Ends the keys of an agent proven unlinked (ApproverKeys). */

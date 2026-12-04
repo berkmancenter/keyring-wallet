@@ -35,7 +35,7 @@ function fresh(): Fresh {
     const readWith = (links: () => Promise<{ vtaDid: string }[]>) => holds.refreshHolds(links, { endForAgent })
     const read = (linked: string[]) => readWith(async () => linked.map((vtaDid) => ({ vtaDid })))
     const accept = (...vtaDids: string[]) => {
-      for (const vtaDid of vtaDids) expect(holds.noteAccepted(holds.acceptTicket(vtaDid))).toBe(true)
+      for (const vtaDid of vtaDids) expect(holds.noteAccepted(holds.acceptTicket(vtaDid))).toEqual(expect.any(Function))
     }
     loaded = {
       ...holds,
@@ -270,7 +270,7 @@ describe('a refusal', () => {
     h.refuse(A)
     const ticket = h.acceptTicket(A)
     h.refuse(A)
-    expect(h.noteAccepted(ticket)).toBe(false)
+    expect(h.noteAccepted(ticket)).toBeUndefined()
     expect(h.isHeld(A)).toBe(true)
   })
 
@@ -279,7 +279,7 @@ describe('a refusal', () => {
     await h.read([A, B])
     const ticket = h.acceptTicket(A)
     h.refuse(B)
-    expect(h.noteAccepted(ticket)).toBe(true)
+    expect(h.noteAccepted(ticket)).toEqual(expect.any(Function))
     expect(h.isHeld(A)).toBe(false)
   })
 
@@ -289,7 +289,7 @@ describe('a refusal', () => {
     const ticket = h.acceptTicket(B)
     h.refuse(undefined)
     expect(h.isHeld(A)).toBe(true)
-    expect(h.noteAccepted(ticket)).toBe(false)
+    expect(h.noteAccepted(ticket)).toBeUndefined()
     expect(h.isHeld(B)).toBe(true)
   })
 
@@ -301,6 +301,63 @@ describe('a refusal', () => {
     h.over('t1', A)
     await h.read([])
     expect(h.endForAgent).toHaveBeenCalledWith(A)
+  })
+})
+
+describe('a yes', () => {
+  it('lasts only as long as the session it was earned in', async () => {
+    const h = fresh()
+    await h.read([A])
+    const endYes = h.noteAccepted(h.acceptTicket(A))!
+    expect(h.isHeld(A)).toBe(false)
+    endYes()
+    expect(h.isHeld(A)).toBe(true)
+  })
+
+  it('from one session ending leaves the yes of another session open', async () => {
+    const h = fresh()
+    await h.read([A])
+    const first = h.noteAccepted(h.acceptTicket(A))!
+    const second = h.noteAccepted(h.acceptTicket(A))!
+    first()
+    expect(h.isHeld(A)).toBe(false)
+    second()
+    expect(h.isHeld(A)).toBe(true)
+  })
+
+  it('is taken back by a refusal the session itself was given, and its end brings nothing back', async () => {
+    const h = fresh()
+    await h.read([A, B])
+    const endA = h.noteAccepted(h.acceptTicket(A))!
+    h.accept(B)
+    // A refusal from A, though the phone's link is with another agent.
+    h.noteRefused(A)
+    expect(h.isHeld(A)).toBe(true)
+    expect(h.isHeld(B)).toBe(false)
+    endA()
+    expect(h.isHeld(A)).toBe(true)
+    // A new session after the refusal earns a new yes.
+    h.accept(A)
+    expect(h.isHeld(A)).toBe(false)
+  })
+
+  it('earned after a refusal is not ended by an older session’s end', async () => {
+    const h = fresh()
+    await h.read([A])
+    const old = h.noteAccepted(h.acceptTicket(A))!
+    h.noteRefused(A)
+    const fresher = h.noteAccepted(h.acceptTicket(A))!
+    old()
+    expect(h.isHeld(A)).toBe(false)
+    fresher()
+    expect(h.isHeld(A)).toBe(true)
+  })
+
+  it('a refusal said by a session is counted as a hold, like one said by the link', async () => {
+    const h = fresh()
+    const before = h.holdCount()
+    h.noteRefused(A)
+    expect(h.holdCount()).toBe(before + 1)
   })
 })
 
