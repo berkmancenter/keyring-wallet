@@ -6,8 +6,8 @@
  *   the session's manager DID), in the language the app is showing.
  * - Once saved, the screen goes back to where it was opened from and a short "Note saved." toast shows.
  *
- * As the design draws it, New memory opens from the agent's details, under "What <name> remembers"
- * (`HcpAgentDetailsScreen.tsx`).
+ * It opens from "Add a note", under "Notes about you" on the Memory access side of the AI agents screen
+ * (`NotesAboutYou`), with no tool named.
  *
  * Registered only when `isHcpEnabled()` (`MyAgentStack.tsx`), which is also when `ConnectedAgentsRoot` mounts the HCP
  * ports this screen's hook needs.
@@ -74,7 +74,7 @@ const HcpNewMemoryScreen: React.FC<HcpNewMemoryScreenProps> = ({ navigation, rou
     navigation.goBack()
   }, [navigation, showSaved])
 
-  return <HcpNewMemoryView name={route.params.name} onSave={onSave} onDone={onDone} />
+  return <HcpNewMemoryView name={route.params?.name ?? ''} onSave={onSave} onDone={onDone} />
 }
 
 export default HcpNewMemoryScreen

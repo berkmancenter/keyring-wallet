@@ -123,6 +123,10 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   RevokedOutcome: 'run 1 F11 (approved 12-01): what revoking did, on the details once revoked',
   MemoryCount_zero: 'run 1 F9 (approved 12-01): an empty memory reads "Empty", not "0 items"',
   MemoryCountNoDate_zero: 'run 1 F9 (approved 12-01): as above, with no last change',
+  // Approved 12-04: memory access entries are "notes about you", apart from an agent's own memories.
+  HcpNotesTitle: '12-04: the heading over notes about you, on the Memory access side of the AI agents screen',
+  HcpNotesHelper: '12-04: under it, who can read a note: any tool whose access covers general preferences',
+  HcpAddNote: "12-04: the row that opens the new note screen, and that screen's header title",
 }
 
 /**

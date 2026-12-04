@@ -242,7 +242,7 @@ export type MyAgentStackParams = {
   [Screens.ConnectAgent]: { againFrom?: string; actingAs?: string; link?: string } | undefined
   [Screens.HcpConnect]: { link: string }
   // The HCP lane's new memory, for the agent named (HCP switch on only).
-  [Screens.HcpNewMemory]: { id: string; name: string }
+  [Screens.HcpNewMemory]: { id?: string; name?: string } | undefined
   // What the HCP agent named read, and what happened to its grant (HCP switch on only).
   [Screens.HcpWhatItSaw]: { id: string; name: string }
   // An HCP connection's details (HCP on only): `connectionId` is the record's id, the client's VID.

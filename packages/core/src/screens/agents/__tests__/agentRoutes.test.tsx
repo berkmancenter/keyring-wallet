@@ -1281,6 +1281,22 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(view.getByText('Notes helper')).toBeTruthy()
       })
 
+      it('the Memory access side has "Notes about you", and "Add a note" opens the new note screen with no tool named', () => {
+        on()
+        baseList([baseAgent])
+        const nav = navigation()
+        const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+        fireEvent.press(view.getByTestId(id('AiAgentsSwitchHcp')))
+        const notes = view.getByTestId(id('NotesAboutYou'))
+        expect(notes).toHaveTextContent(/ConnectedAgents\.HcpNotesTitle/)
+        expect(notes).toHaveTextContent(/ConnectedAgents\.HcpNotesHelper/)
+        fireEvent.press(view.getByTestId(id('NotesAboutYouAdd')))
+        expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpNewMemory)
+        // It is on the Memory access side only: the side "Your agents" holds no such section.
+        fireEvent.press(view.getByTestId(id('AiAgentsSwitchBase')))
+        expect(view.queryByTestId(id('NotesAboutYou'))).toBeNull()
+      })
+
       // Alberto picked A (12-02): one muted line under the switch says the difference, whichever side is chosen.
       it('one line under the switch says the difference, on either side', () => {
         on()
@@ -1523,6 +1539,8 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(view.queryByTestId(id('AiAgentsSwitch'))).toBeNull()
         expect(view.queryByTestId(id('AiAgentsSwitchHelper'))).toBeNull()
         expect(view.queryByText('ConnectedAgents.ListSwitchHelper')).toBeNull()
+        // No notes about you either: they belong to memory access.
+        expect(view.queryByTestId(id('NotesAboutYou'), { includeHiddenElements: true })).toBeNull()
       })
 
       it('the answer not in yet: a neutral check, neither list, no list hook', () => {
@@ -1893,6 +1911,19 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(Toast.show).toHaveBeenCalledTimes(1)
       expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ text1: 'Note saved.' }))
       expect(hcpActions.newMemory).toHaveBeenCalledTimes(1)
+      expect(hcpActions.newMemory).toHaveBeenCalledWith({
+        text: "I'm vegetarian",
+        language: 'en',
+        now: expect.any(Date),
+      })
+    })
+
+    it('opens with no tool named, from "Add a note", and saves the same way', async () => {
+      hcpActions.newMemory.mockResolvedValue({ ok: true, entry: {} })
+      const nav = navigation()
+      const view = show(<HcpNewMemoryScreen {...screenProps(nav)} />)
+      save(view, "I'm vegetarian")
+      await waitFor(() => expect(nav.goBack).toHaveBeenCalledTimes(1))
       expect(hcpActions.newMemory).toHaveBeenCalledWith({
         text: "I'm vegetarian",
         language: 'en',

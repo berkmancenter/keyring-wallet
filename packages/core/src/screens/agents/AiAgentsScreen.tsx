@@ -52,6 +52,7 @@ import { testIdWithKey } from '../../utils/testable'
 import { AgentExtendSheet, AgentRevokeSheet, agentRow, formatAgentTime } from './AgentDetailsScreen'
 import { AgentScanCamera } from './ConnectAgentScreen'
 import HcpNoticePoll from './HcpNoticePoll'
+import NotesAboutYou from '../../modules/connected-agents/screens/NotesAboutYou'
 import { useOpenJoinCommunity, useOpenMyVta } from './AgentNoVta'
 import { openConnectFor } from './connectRoute'
 import { type AgentCodeRefusal, useAgentCodeArrival } from './useAgentCodeArrival'
@@ -630,6 +631,7 @@ const BothLists: React.FC<AiAgentsScreenProps> = (props) => {
       </View>
       <View style={side === 'hcp' ? switchStyles.shown : switchStyles.hidden} testID={testIdWithKey('AiAgentsSideHcp')}>
         <HcpAgentList {...props} onConnect={scan} onRows={onHcpRows} />
+        <NotesAboutYou onAdd={() => navigation.navigate(Screens.HcpNewMemory)} />
       </View>
       {scanning ? (
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setScanning(false)}>
