@@ -300,10 +300,7 @@ describe('the HCP V0 demo script, on Keyring', () => {
     // 3. "AI agents" (HCP on): Connect opens the scanner; the scanned link goes to HcpConnect.
     const listNav = navigation()
     const list = show(<AiAgentsScreen {...screenProps(listNav)} />)
-    // No agent of either kind yet, so the switch shows "Connected" first: the HCP side is one tap away.
-    await waitFor(() => expect(list.getByTestId(id('AiAgentsSwitchHcp'))).toBeTruthy())
-    fireEvent.press(list.getByTestId(id('AiAgentsSwitchHcp')))
-    // No HCP agent yet: that side says so, with its Connect (the one scanner).
+    // No agent of either kind yet: the one list says so, with its Connect (the one scanner).
     await waitFor(() => expect(list.getByTestId(id('AgentListNone'))).toBeTruthy())
     fireEvent.press(list.getByTestId(id('AgentListConnect')))
     fireEvent.press(list.getByTestId(id('ConnectScanPaste')))
@@ -450,7 +447,7 @@ describe('the HCP V0 demo script, on Keyring', () => {
     // The card's "What it saw" carries frame 52's short label; a tap on the card opens its details.
     expect(list3.getByTestId(id('HcpAgentRowWhatItSaw')).props.accessibilityLabel).toBe(`What "${NAME}" read`)
     expect(list3.getByText('What it read')).toBeTruthy()
-    fireEvent.press(list3.getByLabelText(`${NAME}, Rooms.AgentBadge`))
+    fireEvent.press(list3.getByLabelText(`${NAME}, Rooms.AgentBadge, ConnectedAgents.RowMemoryAccess`))
     expect(list3Nav.navigate).toHaveBeenCalledWith(Screens.HcpAgentDetails, { connectionId: CLIENT_VID, name: NAME })
     list3.unmount()
 
