@@ -30,8 +30,9 @@ import { dropRowPreviews, onRoomsListed, readRowPreviewsWith, type RowPreview } 
  * Off, and emptied, on a phone without biometric unlock: there the wallet key is kept ACCESSIBLE.ALWAYS
  * (services/keychain.ts), no better than the PIN it comes from (Alberto, 11-18, decision 6).
  *
- * Emptied, never removed: an emptied record names nothing, and a removal would make every change here a store build
- * (tier.mjs, "deletes stored records"), so the kill could not go out by OTA (ac, #1125). Every emptying is written to
+ * Emptied, never removed: an emptied record names nothing, only why it was emptied (a word of a fixed list) and when;
+ * and a removal would make every change here a store build (tier.mjs, "deletes stored records"), so the kill could not
+ * go out by OTA (ac, #1125). Every emptying is written to
  * a journal first and replayed at each start, so one a crash or a failed write cut short is finished then.
  *
  * Two values a release (an OTA included) sets, and nothing else, as for `liveDeliverySwitch.ts`:
@@ -244,7 +245,29 @@ function contentOf(
   }
 }
 
-const EMPTIED = { v: 1, emptied: true }
+/**
+ * Why a copy was emptied, as its record keeps it and a report says it: these words only, never a room, a community or
+ * an identity. The journal keeps its reason as text, so one this build does not know is said as `other`.
+ */
+const EMPTIED_WHY = [
+  'refused',
+  'removed',
+  'left',
+  'unlinked',
+  'not a member',
+  'not listed',
+  'access gone',
+  'room ended',
+  'not refreshed',
+  'biometryOff',
+  'cache off',
+  'no membership',
+  'nothing to show',
+  'over the cap',
+] as const
+type EmptiedWhy = (typeof EMPTIED_WHY)[number] | 'other'
+const whyOf = (reason: unknown): EmptiedWhy => EMPTIED_WHY.find((w) => w === reason) ?? 'other'
+const emptiedContent = (why: EmptiedWhy) => ({ v: 1, emptied: true, why, at: Date.now() })
 
 // Every write, keep or empty, one after another: an emptying never interleaves with a keep of the same room.
 let turn: Promise<unknown> = Promise.resolve()
@@ -307,7 +330,11 @@ async function coveredBy(agent: CacheWallet, entry: JournalEntry): Promise<Recor
   return agent.genericRecords.findAllByQuery(query)
 }
 
-async function emptyRecords(agent: CacheWallet, records: RecordLike[]): Promise<number> {
+async function emptyRecords(
+  agent: CacheWallet,
+  records: RecordLike[],
+  why: (record: RecordLike) => EmptiedWhy
+): Promise<number> {
   const due = records.filter((record) => record.content?.emptied !== true)
   if (due.length === 0) return 0
   // Messages' previews of these rooms come down, and a read of one already out draws nothing, before the first copy is
@@ -316,7 +343,7 @@ async function emptyRecords(agent: CacheWallet, records: RecordLike[]): Promise<
   dropRowPreviews(rooms.every(isText) ? rooms : undefined)
   let n = 0
   for (const record of due) {
-    record.content = { ...EMPTIED }
+    record.content = emptiedContent(why(record))
     await agent.genericRecords.update(record)
     n++
   }
@@ -333,7 +360,7 @@ let emptiedThisRun: JournalEntry[] = []
 /** Applies one entry, then takes it off the journal. A failure leaves it there for the next start. */
 async function apply(agent: CacheWallet, entry: JournalEntry): Promise<number> {
   if (!emptiedThisRun.some((e) => sameEntry(e, entry))) emptiedThisRun.push(entry)
-  const n = await emptyRecords(agent, await coveredBy(agent, entry))
+  const n = await emptyRecords(agent, await coveredBy(agent, entry), () => whyOf(entry.reason))
   const { record, entries } = await journalOf(agent)
   await writeJournal(
     agent,
@@ -423,7 +450,8 @@ export function keepRoomPosts(
       .sort((a, b) => (b.content?.keptAt ?? 0) - (a.content?.keptAt ?? 0))
     await emptyRecords(
       agent,
-      live.slice(MSG_CACHE_ROOMS).map((r) => r.record)
+      live.slice(MSG_CACHE_ROOMS).map((r) => r.record),
+      () => 'over the cap'
     )
     return true
   })
@@ -542,14 +570,14 @@ function readInTurn(
   })
 }
 
+type Memberships = ReadonlyArray<{ communityDid: string; personaDid: string }>
+
 /**
  * At each start: finishes every emptying the journal still holds; with the cache not allowed (the kill, or no
  * biometric unlock), empties every copy; else empties each copy whose membership no longer stands (`current`: each
  * community and identity the member is in now, not removed), whose room has ended, or that its room's screen has not
  * refreshed for {@link MSG_CACHE_DAYS}. That catches what happened with the app closed: a removal, an identity let go.
  */
-type Memberships = ReadonlyArray<{ communityDid: string; personaDid: string }>
-
 export function sweepMessageCache(
   agent: CacheWallet,
   current: Memberships | (() => Promise<Memberships>),
@@ -563,7 +591,7 @@ export function sweepMessageCache(
     const { entries } = await journalOf(agent)
     for (const entry of entries) n += await apply(agent, entry)
     const records = await agent.genericRecords.findAllByQuery({ type: RECORD_TYPE })
-    if (!(await messageCacheAllowed())) return n + (await emptyRecords(agent, records))
+    if (!(await messageCacheAllowed())) return n + (await emptyRecords(agent, records, () => 'cache off'))
     let members: Memberships | undefined
     try {
       members = typeof current === 'function' ? await current() : current
@@ -574,20 +602,26 @@ export function sweepMessageCache(
     const standingByTag = members
       ? new Set(members.map((m) => `${hashOf(m.communityDid)}\n${hashOf(m.personaDid)}`))
       : undefined
-    const ended = records.filter((record) => {
+    const endedWhy = (record: RecordLike): EmptiedWhy | undefined => {
       const c = contentOf(record)
       if (!c) {
         // A copy in a shape this build does not read (a newer one's) is never shown; its tags still say whose it is,
         // so one whose membership no longer stands is emptied too (b0's note).
-        if (record.content?.emptied === true || !standingByTag) return false
+        if (record.content?.emptied === true || !standingByTag) return undefined
         const tags = record.tags ?? record.getTags?.() ?? {}
-        return !standingByTag.has(`${String(tags.community)}\n${String(tags.persona)}`)
+        return standingByTag.has(`${String(tags.community)}\n${String(tags.persona)}`) ? undefined : 'no membership'
       }
-      if (standing && !standing.has(`${c.communityDid}\n${c.personaDid}`)) return true
-      if (c.validUntil && Date.parse(c.validUntil) <= now) return true
-      return notRefreshed(c.keptAt, now) || !c.posts.some((p) => !!postOf(p))
-    })
-    return n + (await emptyRecords(agent, ended))
+      if (standing && !standing.has(`${c.communityDid}\n${c.personaDid}`)) return 'no membership'
+      if (c.validUntil && Date.parse(c.validUntil) <= now) return 'room ended'
+      if (notRefreshed(c.keptAt, now)) return 'not refreshed'
+      return c.posts.some((p) => !!postOf(p)) ? undefined : 'nothing to show'
+    }
+    const why = new Map<RecordLike, EmptiedWhy>()
+    for (const record of records) {
+      const reason = endedWhy(record)
+      if (reason) why.set(record, reason)
+    }
+    return n + (await emptyRecords(agent, [...why.keys()], (record) => why.get(record) ?? 'other'))
   })
 }
 
@@ -659,6 +693,29 @@ export async function messageCacheCounts(
   return { records: records.length, kept: kept.length, journal: entries.length, bytes }
 }
 
+/**
+ * Why the copies that are empty now were emptied, as counts by reason with the newest time of each (IN-1275: a report
+ * said one copy was empty, and nothing said why). One an earlier bundle emptied is `not said`.
+ */
+export async function messageCacheEmptied(agent: CacheWallet): Promise<string> {
+  const by = new Map<string, { n: number; at: number }>()
+  for (const { content } of await agent.genericRecords.findAllByQuery({ type: RECORD_TYPE })) {
+    if (content?.emptied !== true) continue
+    const why = content.why === undefined ? 'not said' : whyOf(content.why)
+    const before = by.get(why) ?? { n: 0, at: 0 }
+    const at = typeof content.at === 'number' && content.at > before.at ? content.at : before.at
+    by.set(why, { n: before.n + 1, at })
+  }
+  return [...by]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([why, { n, at }]) => `${why} ${n}${at > 0 ? ` (last ${dateOf(at)})` : ''}`)
+    .join(', ')
+}
+const dateOf = (at: number): string => {
+  const date = new Date(at)
+  return Number.isNaN(date.getTime()) ? 'unknown' : date.toISOString()
+}
+
 /** Says the counts, after `reason`: one line, counts and a kind only. */
 async function sayCounts(agent: CacheWallet, reason: string): Promise<void> {
   if (!cacheLog) return
@@ -719,6 +776,8 @@ export async function bindMessageCache(
     const n = await sweepMessageCache(agent, current)
     if (n > 0) log?.(`[Rooms:cache] ${n} rooms' kept posts emptied at start`)
     await sayCounts(agent, 'start')
+    const emptied = await messageCacheEmptied(agent).catch(() => '')
+    if (emptied) log?.(`[Rooms:cache] empty copies: ${emptied}`)
   } catch {
     log?.('[Rooms:cache] the kept posts were not swept at start; the next start does')
   }
