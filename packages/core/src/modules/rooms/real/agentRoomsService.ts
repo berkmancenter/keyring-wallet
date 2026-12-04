@@ -40,6 +40,7 @@ import { roomRef } from '../roomRef'
 import { ACCEPT_FROM_PREVIEW_MAX_AGE_MS, isAcceptFromPreviewOn } from '../acceptFromPreviewSwitch'
 import { holdsTwoAuthorities, permanentRefusal } from '../postRefusal'
 import { emptyMessageCache, isCacheWallet } from '../messageCache'
+import { type SentListing, sentListing } from '../listingOrder'
 import { windowOf } from '../listingWindow'
 import { isRoomsNewestFirstOn } from '../newestFirstSwitch'
 import { isRoomsPartialListingOn } from '../partialListingSwitch'
@@ -1252,6 +1253,11 @@ export class AgentRoomsService implements RoomsService {
     return flight.then((list) => ({ ...list, notes: [...list.notes] }))
   }
 
+  /** A listing of the room about to be sent, as the identity the room acts as now (the one `namingMember` names). */
+  private numbered(roomId: string): SentListing {
+    return sentListing(this, roomId, this.rooms.get(roomId)?.actingAs.did)
+  }
+
   private async readListing(roomId: string, sinceVersion: number | undefined): Promise<NoteList> {
     const room = await this.requireInRoom(roomId, 'listNotes')
     const type = this.browseType()
@@ -1261,6 +1267,7 @@ export class AgentRoomsService implements RoomsService {
     const unserved = this.unservedListings.get(roomId)
     if (unserved && unserved.type === type && this.now() - unserved.at < UNSERVED_LISTING_MS) throw unserved.refusal
     let answer: unknown
+    const sent = this.numbered(roomId)
     try {
       answer = await this.agentTask(type, {
         roomId,
@@ -1268,11 +1275,13 @@ export class AgentRoomsService implements RoomsService {
         ...(sinceVersion !== undefined ? { sinceVersion } : {}),
       })
     } catch (e) {
+      sent.failed(e)
       if (refusalCode(e) === 'unsupportedVersion')
         this.unservedListings.set(roomId, { type, at: this.now(), refusal: e })
       throw e
     }
     const parsed = parseBrowse(answer)
+    sent.answered()
     // From the start, or from at or below the head held: a newer record would be here, so this is the room's head now.
     const held = this.heads.get(roomId)
     if (parsed.complete && (sinceVersion === undefined || (held && sinceVersion <= held.version)))
@@ -1326,6 +1335,7 @@ export class AgentRoomsService implements RoomsService {
     const cut = async () => windowOf(await this.listNotes(roomId), size, beforeVersion)
     if (!type || (unserved && unserved.type === type && this.now() - unserved.at < UNSERVED_LISTING_MS)) return cut()
     let answer: unknown
+    const sent = this.numbered(roomId)
     try {
       answer = await this.agentTask(type, {
         roomId,
@@ -1336,12 +1346,14 @@ export class AgentRoomsService implements RoomsService {
         ...(beforeVersion !== undefined ? { beforeVersion } : {}),
       })
     } catch (e) {
+      sent.failed(e)
       const code = refusalCode(e)
       if (code !== 'unsupportedType' && code !== 'unsupportedVersion') throw e
       this.unservedWindows.set(memo, { type, at: this.now() })
       return cut()
     }
     const parsed = parseBrowse(answer)
+    sent.answered()
     // From the top, newest first: its first rows are the room's newest records, so this is its head now.
     if (beforeVersion === undefined) this.noteHead(roomId, parsed.records)
     const listing = this.noteListOf(roomId, parsed)
