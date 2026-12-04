@@ -71,3 +71,10 @@ export function hcpStatusKept(c: HcpConnection, now: Date): HcpStatusKept {
   if (!c.revokedAt && c.persistence === 'persistent') return { key: 'StatusConnected' }
   return hcpStatus(c, now)
 }
+
+/**
+ * Whether a status is a live grant: connected with an end time, or kept connected with none. The screens offer Revoke
+ * only on a live row and draw every other row as ended.
+ */
+export const hcpStatusLive = (status: HcpStatusKept): boolean =>
+  status.key === 'StatusConnected' || status.key === 'StatusConnectedUntil'

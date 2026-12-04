@@ -228,7 +228,8 @@ export class HcpConnectionStore {
 
   /**
    * Make a confirmed approval a connection without retiring a grant that is still live: where client `record.id` has a
-   * live connection for another thread (not revoked, not ended), the new one is kept beside it under its own key, so
+   * live connection for another thread (not revoked, and kept connected or not past its end), the new one is kept
+   * beside it under its own key, so
    * both are listed and each can be revoked. Otherwise it is the client's connection as {@link complete} makes it.
    * Returns the record as written. The approval in flight for its thread is removed.
    */
@@ -240,7 +241,8 @@ export class HcpConnectionStore {
         existing &&
         existing.threadId !== record.threadId &&
         !existing.revokedAt &&
-        Date.parse(existing.expiresAt) > now.getTime()
+        // A grant kept connected has no end, whatever its `expiresAt` says (`./keepConnected.ts` keeps the old one).
+        (existing.persistence === 'persistent' || Date.parse(existing.expiresAt) > now.getTime())
       if (!live) {
         await this.completeLocked(record, now)
         return (await this.get(record.id)) ?? record

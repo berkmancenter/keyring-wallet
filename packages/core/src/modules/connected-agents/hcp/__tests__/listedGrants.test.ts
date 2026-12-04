@@ -14,6 +14,7 @@ import {
   adoptListedHcpGrants,
   HCP_LISTED_MAX_PAGES,
   HCP_LISTED_PAGE_LIMIT,
+  HCP_LISTED_NO_END,
   HCP_LISTED_THREAD_PREFIX,
   hcpConnectionFromListedGrant,
   type HcpListedDeps,
@@ -26,6 +27,7 @@ import type {
 } from '../memories/managementPort'
 import { reconcileHcpApprovals } from '../reconcile'
 import { revokeHcpGrant } from '../revoke'
+import { hcpStatusKept } from '../status'
 import { HCP_CONNECTION_RECORD_TYPE, HCP_RETIRING_KIND, HcpConnectionStore } from '../store'
 import { HCP_GRANTS_REVOKE, type HcpConnection } from '../types'
 import type { HcpVtaPort } from '../vtaPort'
@@ -328,7 +330,6 @@ describe('adoptListedHcpGrants', () => {
 
   // (h)
   it.each([
-    ['a persistent grant (no expiry)', { expiresAt: null }],
     ['no expiry at all', { expiresAt: undefined }],
     ['an expiry already past', { expiresAt: '2026-12-04T09:59:59.000Z' }],
     ['an expiry that cannot be read', { expiresAt: 'soon' }],
@@ -387,6 +388,97 @@ describe('hcpConnectionFromListedGrant: the name', () => {
     const management = fakeManagement(page([grant({ clientName: undefined })]))
     await adoptListedHcpGrants(deps(store, management, { language: () => 'fr-FR' }))
     expect((await store.get(CLIENT_VID))?.name).toBe(hcpText('UnnamedAgent', 'fr'))
+  })
+})
+
+describe('a listed grant with no end (kept connected)', () => {
+  it('is kept as a kept-connected row: persistent, the far end date, no grant end, read as "Connected"', async () => {
+    const { store } = setup()
+    const management = fakeManagement(page([grant({ expiresAt: null })]))
+    expect(await adoptListedHcpGrants(deps(store, management))).toEqual({ ok: true, added: 1 })
+    const row = await store.get(CLIENT_VID)
+    expect(row).toMatchObject({
+      persistence: 'persistent',
+      expiresAt: HCP_LISTED_NO_END,
+      listed: true,
+      unchecked: true,
+    })
+    expect(row?.grantExpiresAt).toBeUndefined()
+    expect(hcpStatusKept(row as HcpConnection, new Date(NOW)).key).toBe('StatusConnected')
+  })
+
+  it('control: a timed grant is not marked kept connected and reads with its end time', async () => {
+    const { store } = setup()
+    await adoptListedHcpGrants(deps(store, fakeManagement(page([grant()]))))
+    const row = await store.get(CLIENT_VID)
+    expect(row?.persistence).toBeUndefined()
+    expect(row?.grantExpiresAt).toBe(ENDS)
+    expect(hcpStatusKept(row as HcpConnection, new Date(NOW))).toEqual({
+      key: 'StatusConnectedUntil',
+      params: { time: ENDS },
+    })
+  })
+
+  it('control: a timed grant past its end still reads expired', () => {
+    const past = {
+      ...(hcpConnectionFromListedGrant(grant(), { vtaDid: VTA, now: new Date(NOW), unnamed: 'u' }) as HcpConnection),
+    }
+    expect(hcpStatusKept(past, new Date(Date.parse(ENDS) + 1000)).key).toBe('StatusExpired')
+  })
+})
+
+describe('removeEnded and a kept-connected row', () => {
+  /** Long after any end a timed grant could have: only `persistence` keeps a row live then. */
+  const LATER = new Date('2030-01-01T00:00:00.000Z')
+
+  it.each([
+    ['the phone’s clock alone', undefined],
+    ['the VTA listing it active', 'active' as const],
+  ])('never removes a kept-connected row, asked with %s', async (_case, vtaStatus) => {
+    const { store, snapshot } = setup()
+    await adoptListedHcpGrants(deps(store, fakeManagement(page([grant({ expiresAt: null })]))))
+    // As "Keep it connected" leaves a row too: an old end date, long past.
+    await store.put(held({ id: OTHER_VID, persistence: 'persistent', expiresAt: ISSUED }))
+    const before = snapshot()
+    for (const handle of [CLIENT_VID, OTHER_VID]) {
+      expect(await store.removeEnded(handle, LATER, vtaStatus ? { vtaStatus } : {})).toEqual({
+        ok: false,
+        code: 'live',
+      })
+    }
+    expect(snapshot()).toBe(before)
+  })
+
+  it('control: a timed row past its end is removed', async () => {
+    const { store } = setup()
+    await adoptListedHcpGrants(deps(store, fakeManagement(page([grant()]))))
+    expect((await store.removeEnded(CLIENT_VID, LATER)).ok).toBe(true)
+    expect(await store.get(CLIENT_VID)).toBeUndefined()
+  })
+})
+
+describe('addGrant beside a kept-connected row', () => {
+  /** A Requests approval for the same client, on another thread. */
+  const fresh = (): HcpConnection => ({
+    ...held(),
+    threadId: 'urn:uuid:00000000-0000-4000-8000-0000000000c1',
+    approvedAt: '2026-12-04T09:50:00.000Z',
+    unchecked: true,
+  })
+
+  it('keeps the new grant beside a kept-connected one whose old end date has passed, and retires nothing', async () => {
+    const { store } = setup()
+    await store.put(held({ persistence: 'persistent', expiresAt: '2026-12-04T09:30:00.000Z' }))
+    await store.addGrant(fresh(), new Date(NOW))
+    expect((await store.list()).map((c) => c.threadId).sort()).toEqual([THREAD, fresh().threadId].sort())
+    expect(await store.listRetiring()).toEqual([])
+  })
+
+  it('control: beside a timed one past its end, the new grant replaces it as the connection', async () => {
+    const { store } = setup()
+    await store.put(held({ expiresAt: '2026-12-04T09:30:00.000Z' }))
+    await store.addGrant(fresh(), new Date(NOW))
+    expect((await store.list()).map((c) => c.threadId)).toEqual([fresh().threadId])
   })
 })
 

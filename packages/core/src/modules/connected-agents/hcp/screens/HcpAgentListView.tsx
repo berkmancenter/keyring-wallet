@@ -9,7 +9,7 @@ import { useTheme } from '../../../../contexts/theme'
 import { testIdWithKey } from '../../../../utils/testable'
 import { AgentAvatar } from '../../components/AgentMark'
 import { AGENT_COLORS } from '../../components/agentStyle'
-import { hcpHandle, hcpStatus, type HcpStatus } from '../status'
+import { hcpHandle, hcpStatusKept, hcpStatusLive, type HcpStatusKept } from '../status'
 import type { HcpConnection } from '../types'
 
 import { hcpWhatItSawText } from '../whatItSaw/view'
@@ -50,7 +50,8 @@ const styles = StyleSheet.create({
 })
 
 /** Green while connected, grey once ended (the base chip's tones, canvas note o1, item 7). The details use it too. */
-export const HCP_CHIP_TONE: Record<HcpStatus['key'], { bg: string; fg: string }> = {
+export const HCP_CHIP_TONE: Record<HcpStatusKept['key'], { bg: string; fg: string }> = {
+  StatusConnected: { bg: AGENT_COLORS.okBg, fg: AGENT_COLORS.okText },
   StatusConnectedUntil: { bg: AGENT_COLORS.okBg, fg: AGENT_COLORS.okText },
   StatusExpired: { bg: AGENT_COLORS.quietBg, fg: AGENT_COLORS.quietText },
   StatusRevoked: { bg: AGENT_COLORS.quietBg, fg: AGENT_COLORS.quietText },
@@ -59,7 +60,7 @@ export const HCP_CHIP_TONE: Record<HcpStatus['key'], { bg: string; fg: string }>
 export interface HcpAgentListViewProps {
   /** The owner's HCP connections; undefined while they are read. */
   connections?: HcpConnection[]
-  /** The time the statuses are read at (`hcpStatus`). */
+  /** The time the statuses are read at (`hcpStatusKept`). */
   now: Date
   /** Formats an ISO-8601 instant for this phone. */
   formatTime: (iso: string) => string
@@ -76,7 +77,7 @@ export interface HcpAgentListViewProps {
 
 /**
  * The HCP agent list (canvas frame 52; plan §6 "HCP lane screens"; backlog Section C, U2): one card per HCP
- * connection with the robot, its name and its status in words (`hcpStatus`). A revoked row adds its notice line under
+ * connection with the robot, its name and its status in words (`hcpStatusKept`). A revoked row adds its notice line under
  * the status (Brendan, 2026-11-25: the after-revoke line is a status line on the list row and the details). "Revoke"
  * only on a connected row, and only when `onRevoke` is given. "What it saw" (step 7.29) on every row when
  * `onWhatItSaw` is given: frame 52's short label (`WhatItSawAction`), read aloud as the screen it opens is titled
@@ -116,8 +117,12 @@ const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
   const revokeWord = hcp('Revoke')
   const sawLabel = hcpWhatItSawText({ key: 'WhatItSawAction' }, lang)
 
-  const statusWords = (status: HcpStatus): string =>
-    status.key === 'StatusConnectedUntil' ? hcp(status.key, { time: formatTime(status.params.time) }) : hcp(status.key)
+  // A grant kept connected has no end time: the base list's "Connected".
+  const statusWords = (status: HcpStatusKept): string => {
+    if (status.key === 'StatusConnected') return t('ConnectedAgents.StatusConnected')
+    if (status.key === 'StatusConnectedUntil') return hcp(status.key, { time: formatTime(status.params.time) })
+    return hcp(status.key)
+  }
 
   return (
     <View style={styles.screen} testID={testIdWithKey('HcpAgentList')}>
@@ -126,15 +131,16 @@ const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
       ) : (
         <ScrollView contentContainerStyle={styles.body} refreshControl={pullControl}>
           {connections.map((c) => {
-            const status = hcpStatus(c, now)
+            const status = hcpStatusKept(c, now)
             const words = statusWords(status)
             const tone = HCP_CHIP_TONE[status.key]
-            const canRevoke = status.key === 'StatusConnectedUntil' && onRevoke !== undefined
+            const live = hcpStatusLive(status)
+            const canRevoke = live && onRevoke !== undefined
             const sawTitle = hcpWhatItSawText({ key: 'WhatItSawTitle', params: { name: c.name } }, lang)
             return (
               <View
                 key={hcpHandle(c)}
-                style={[styles.card, status.key !== 'StatusConnectedUntil' && styles.cardEnded]}
+                style={[styles.card, !live && styles.cardEnded]}
                 testID={testIdWithKey('HcpAgentRow')}
               >
                 <TouchableOpacity
