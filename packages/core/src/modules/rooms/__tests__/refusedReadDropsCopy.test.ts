@@ -28,6 +28,7 @@ jest.mock('../useRoomRows', () => ({
 const LAB = 'did:webvh:lab'
 const ME = { did: 'did:key:persona-a' }
 const ROOM = 'did:webvh:room:0123456789abcdef'
+const OTHER_ROOM = 'did:webvh:room:fedcba9876543210'
 const NOW = Date.now()
 /** A code no build knows: put together here, so it is not read as one this module names (roomsLogWordsGuard). */
 const UNKNOWN = ['rooms/keys/browse', 'somethingNew'].join(':')
@@ -57,7 +58,7 @@ function serviceAnswering(...answers: unknown[]) {
 }
 
 /** The real rooms service on an agent that answers each listing of the room with `list`. */
-function serviceListing(list: (payload: Record<string, unknown>) => Promise<unknown>) {
+function serviceListing(list: (payload: Record<string, unknown>) => Promise<unknown>, browse = ROOMS_TASK.keysBrowse) {
   const wallet = cacheWallet()
   /** Who the member is in the community: what the room acts as from the next rooms listing on. */
   const member = { did: ME.did }
@@ -76,11 +77,18 @@ function serviceListing(list: (payload: Record<string, unknown>) => Promise<unkn
   const backend = {
     runsOn: wallet,
     agentLinked: () => true,
-    agentServedTypes: async () => [ROOMS_TASK.keysList02, ROOMS_TASK.keysBrowse, ROOMS_TASK.keysRead],
+    agentServedTypes: async () => [ROOMS_TASK.keysList02, browse, ROOMS_TASK.keysRead],
     agentTask,
     communities: async () => [{ did: LAB, name: 'Lab', personaDid: member.did }],
     communityTask: async () => ({
-      items: [{ roomId: ROOM, host: LAB, label: 'Room', visibility: 'open', actions: ['read'], state: 'admitted' }],
+      items: [ROOM, OTHER_ROOM].map((roomId) => ({
+        roomId,
+        host: LAB,
+        label: 'Room',
+        visibility: 'open',
+        actions: ['read'],
+        state: 'admitted',
+      })),
     }),
     sendCompleted: async () => ({}),
     newId: () => 'id-1',
@@ -296,11 +304,12 @@ describe("a refused read and the room's kept copy", () => {
       for (let i = 0; i < 20; i++) await act(async () => undefined)
     }
     /** The real service on an agent whose listings are answered by hand, in any order, over a kept copy as the room keeps it. */
-    const byHand = () => {
+    const byHand = (browse?: string) => {
       const asked: { answer: () => void; refuse: (e: Error) => void }[] = []
       const made = serviceListing(
         () =>
-          new Promise((resolve, reject) => asked.push({ answer: () => resolve(ONE_RECORD), refuse: (e) => reject(e) }))
+          new Promise((resolve, reject) => asked.push({ answer: () => resolve(ONE_RECORD), refuse: (e) => reject(e) })),
+        browse
       )
       const { wallet } = made
       const kept = () =>
@@ -319,8 +328,8 @@ describe("a refused read and the room's kept copy", () => {
         { initialProps: { service, me: ME } }
       )
     /** A room open and listed, with a poll out. */
-    const polling = async () => {
-      const r = byHand()
+    const polling = async (browse?: string) => {
+      const r = byHand(browse)
       const view = screen(r.service)
       await flush()
       await act(async () => r.asked[0].answer())
@@ -508,8 +517,8 @@ describe("a refused read and the room's kept copy", () => {
           await held
           return real(...args)
         })
-        await act(async () => view.result.current.refresh())
-        await act(async () => void r.service.listNotes(ROOM, { sinceVersion: 1 }))
+        await act(async () => jest.advanceTimersByTime(ROOM_POLL_MS))
+        await act(async () => void r.service.listNotes(ROOM))
         await flush()
         expect(r.asked).toHaveLength(2)
         await act(async () => go())
@@ -521,6 +530,74 @@ describe("a refused read and the room's kept copy", () => {
         await flush()
         expect(view.result.current.posts).toBeUndefined()
         expect(r.dropped()).toEqual([true])
+      })
+
+      it("another room's newer listing says nothing of this one", async () => {
+        const r = await polling()
+        await act(async () => void r.service.listNotes(OTHER_ROOM))
+        await flush()
+        expect(r.asked).toHaveLength(3)
+        await act(async () => r.asked[2].answer())
+        await flush()
+        await act(async () => r.asked[1].refuse(NOT_A_MEMBER()))
+        await flush()
+        expect(r.result.current.posts).toBeUndefined()
+        expect(r.dropped()).toEqual([true])
+      })
+
+      it("another identity's newer listing says nothing of this one", async () => {
+        const r = await polling()
+        r.member.did = 'did:key:persona-b'
+        await act(async () => void (await r.service.listMyRooms()))
+        await act(async () => void r.service.listNotes(ROOM))
+        await flush()
+        expect(r.asked).toHaveLength(3)
+        await act(async () => r.asked[2].answer())
+        await flush()
+        await act(async () => r.asked[1].refuse(NOT_A_MEMBER()))
+        await flush()
+        expect(r.result.current.posts).toBeUndefined()
+        expect(r.dropped()).toEqual([true])
+      })
+
+      describe('an agent that lists newest first', () => {
+        it('a window that succeeded counts: an older refusal drops nothing', async () => {
+          const r = await polling(ROOMS_TASK.keysBrowse06)
+          await act(async () => r.result.current.refresh())
+          await flush()
+          expect(r.asked).toHaveLength(3)
+          await act(async () => r.asked[2].answer())
+          await flush()
+          await act(async () => r.asked[1].refuse(NOT_A_MEMBER()))
+          await flush()
+          expect(r.result.current.posts).toHaveLength(1)
+          expect(r.dropped()).toEqual([false])
+        })
+
+        it('a window refused after a newer listing succeeded drops nothing', async () => {
+          const r = await polling(ROOMS_TASK.keysBrowse06)
+          await act(async () => r.asked[1].answer())
+          await act(async () => r.result.current.refresh())
+          await act(async () => void r.service.listNotes(ROOM, { sinceVersion: 1 }))
+          await flush()
+          expect(r.asked).toHaveLength(4)
+          await act(async () => r.asked[3].answer())
+          await flush()
+          await act(async () => r.asked[2].refuse(NOT_A_MEMBER()))
+          await flush()
+          expect(r.dropped()).toEqual([false])
+        })
+
+        it('CONTROL: a window refused with nothing newer drops the copy', async () => {
+          const r = await polling(ROOMS_TASK.keysBrowse06)
+          await act(async () => r.asked[1].answer())
+          await act(async () => r.result.current.refresh())
+          await flush()
+          await act(async () => r.asked[2].refuse(NOT_A_MEMBER()))
+          await flush()
+          expect(r.result.current.posts).toBeUndefined()
+          expect(r.dropped()).toEqual([true])
+        })
       })
 
       it('sent as the identity before, and shared by a screen of the one now: its refusal changes nothing', async () => {
