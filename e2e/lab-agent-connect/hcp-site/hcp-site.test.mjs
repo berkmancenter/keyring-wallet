@@ -31,7 +31,8 @@ async function until(session, ok, ms = 5000) {
   for (;;) {
     const s = session.snapshot();
     if (ok(s)) return s;
-    if (Date.now() > end) throw new Error(`timed out; last state ${JSON.stringify({ ...s, qr: s.qr ? "rows" : null })}`);
+    if (Date.now() > end)
+      throw new Error(`timed out; last state ${JSON.stringify({ ...s, qr: s.qr ? "rows" : null })}`);
     await new Promise((r) => setTimeout(r, 25));
   }
 }
@@ -41,7 +42,10 @@ test("qr: the CLI's drawing becomes squares, two rows per line, the border light
   const rows = parseTerminalQr(`log line\n\n${art}\n\n  link  x\n`);
   assert.equal(rows.length, 20);
   assert.equal(rows[0].length, 10);
-  assert.ok(rows[0].every((d) => !d), "the top border is light");
+  assert.ok(
+    rows[0].every((d) => !d),
+    "the top border is light",
+  );
   assert.deepEqual(rows[2].slice(1, 4), [true, false, false], "space dark, upper half light on top");
   assert.deepEqual(rows[3].slice(1, 4), [true, true, true], "space dark, upper half dark below");
   assert.match(qrSvg(rows, 2), /^<svg [^>]*width="20" height="40"/);
@@ -56,10 +60,19 @@ test("qr: no drawing, or a short or ragged one, is null", () => {
 test("page: every state says test site, not OAuth, with the fictional operator; text is escaped", () => {
   const base = { answers: [], refused: [] };
   for (const phase of ["idle", "starting", "waiting", "approved", "ended", "failed"]) {
-    const html = renderPage({ ...base, phase, link: "https://x.invalid/<b>", matchNumber: "1234", failure: { words: "<i>no</i>" } });
+    const html = renderPage({
+      ...base,
+      phase,
+      link: "https://x.invalid/<b>",
+      matchNumber: "1234",
+      failure: { words: "<i>no</i>" },
+    });
     assert.match(html, /Test site, not OAuth\./);
     assert.ok(html.includes(esc(OPERATOR)));
-    assert.ok(!html.includes("x.invalid/<b>") && !html.includes("<i>no</i>"), `${phase}: what the CLI printed is escaped`);
+    assert.ok(
+      !html.includes("x.invalid/<b>") && !html.includes("<i>no</i>"),
+      `${phase}: what the CLI printed is escaped`,
+    );
   }
   assert.equal(esc(`a<"&'>`), "a&lt;&quot;&amp;&#39;&gt;");
 });
@@ -69,7 +82,7 @@ test("failureFrom: the CLI's own refusal, else why it stopped", () => {
   assert.equal(failureFrom("", 3).code, "stopped");
 });
 
-test("visit: link and number shown, approved, both questions read, then revoked; a later question is refused", async (t) => {
+test("visit: link and number shown, approved, both questions read, then revoked; a later question is not asked", async (t) => {
   const s = fakeVisit(t, { FAKE_HCP_APPROVE_MS: "150", FAKE_HCP_REVOKE_AFTER: String(DEFAULT_QUESTIONS.length) });
   s.start();
   const waiting = await until(s, (x) => x.phase === "waiting" && x.qr);
@@ -78,7 +91,10 @@ test("visit: link and number shown, approved, both questions read, then revoked;
   assert.equal(waiting.qr.length, 24);
   const ended = await until(s, (x) => x.phase === "ended");
   assert.equal(ended.grant.id, "urn:uuid:00000000-0000-4000-8000-0000000000aa");
-  assert.deepEqual(ended.answers.map((a) => a.question), [...DEFAULT_QUESTIONS]);
+  assert.deepEqual(
+    ended.answers.map((a) => a.question),
+    [...DEFAULT_QUESTIONS],
+  );
   assert.deepEqual(ended.answers[0].texts, ["Prefers a window seat"]);
   assert.equal(ended.ended.reason, "revoked");
   assert.ok(s.askAfterEnd("Where do I like to sit?"));
@@ -110,13 +126,41 @@ test("site: routes without a socket; start makes one visit, reset ends it", asyn
   const made = [];
   const site = createSite({
     makeSession: () => {
-      const v = { started: false, stopped: false, start() { this.started = true; }, stop() { this.stopped = true; }, snapshot: () => ({ phase: "waiting", answers: [], refused: [], matchNumber: "1234", link: "https://link.example.invalid/t" }), askAfterEnd: () => false };
+      const v = {
+        started: false,
+        stopped: false,
+        start() {
+          this.started = true;
+        },
+        stop() {
+          this.stopped = true;
+        },
+        snapshot: () => ({
+          phase: "waiting",
+          answers: [],
+          refused: [],
+          matchNumber: "1234",
+          link: "https://link.example.invalid/t",
+        }),
+        askAfterEnd: () => false,
+      };
       made.push(v);
       return v;
     },
   });
   const call = (method, url) => {
-    const res = { status: 0, headers: {}, text: "", writeHead(st, h) { this.status = st; this.headers = h ?? {}; }, end(b) { this.text = String(b ?? ""); } };
+    const res = {
+      status: 0,
+      headers: {},
+      text: "",
+      writeHead(st, h) {
+        this.status = st;
+        this.headers = h ?? {};
+      },
+      end(b) {
+        this.text = String(b ?? "");
+      },
+    };
     site({ method, url }, res);
     return res;
   };

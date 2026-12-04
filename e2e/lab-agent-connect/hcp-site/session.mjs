@@ -22,7 +22,10 @@ import { answerTexts, plain, readHcpEvents, readHcpStdout } from "../lib/hcpCli.
 import { parseTerminalQr } from "./qr.mjs";
 
 /** The fixed questions the site asks once it has a grant (made-up demo questions). */
-export const DEFAULT_QUESTIONS = Object.freeze(["Where do I like to sit on a plane?", "What do I prefer when I travel?"]);
+export const DEFAULT_QUESTIONS = Object.freeze([
+  "Where do I like to sit on a plane?",
+  "What do I prefer when I travel?",
+]);
 
 /** Why a visit ended without a grant, from the CLI's own words. */
 export function failureFrom(stderrText, exitCode) {
@@ -30,18 +33,42 @@ export function failureFrom(stderrText, exitCode) {
   const m = t.match(/Not approved \(([A-Za-z]+)\)/);
   if (m) return { code: m[1], words: "The phone did not approve this request (it may have expired)." };
   if (/expired/i.test(t)) return { code: "expired", words: "The code expired before it was approved." };
-  return { code: "stopped", words: `The agent's tool stopped (exit ${exitCode ?? "unknown"}) before access was granted.` };
+  return {
+    code: "stopped",
+    words: `The agent's tool stopped (exit ${exitCode ?? "unknown"}) before access was granted.`,
+  };
 }
 
 /**
  * A visit. `plugin` is the CLI's path, `vtaDid` the VTA to ask, `home` a folder of its own (never a real person's).
  * `spawn`, `readFile` and `pollMs` are for tests.
  */
-export function createSession({ plugin, vtaDid, home, questions = DEFAULT_QUESTIONS, spawn = nodeSpawn, readFile = readFileSync, pollMs = 500, now = () => new Date() }) {
+export function createSession({
+  plugin,
+  vtaDid,
+  home,
+  questions = DEFAULT_QUESTIONS,
+  spawn = nodeSpawn,
+  readFile = readFileSync,
+  pollMs = 500,
+  now = () => new Date(),
+}) {
   if (!plugin || !vtaDid || !home) throw new Error("createSession needs plugin, vtaDid and home");
   const configDir = path.join(home, ".config", "vta-agent-memory");
   const eventsFile = path.join(configDir, "hcp-events.jsonl");
-  const state = { phase: "idle", link: null, matchNumber: null, qr: null, grant: null, answers: [], asking: null, ended: null, failure: null, refused: [], startedAt: null };
+  const state = {
+    phase: "idle",
+    link: null,
+    matchNumber: null,
+    qr: null,
+    grant: null,
+    answers: [],
+    asking: null,
+    ended: null,
+    failure: null,
+    refused: [],
+    startedAt: null,
+  };
   let child = null;
   let stderr = "";
   let stdout = "";
@@ -77,7 +104,12 @@ export function createSession({ plugin, vtaDid, home, questions = DEFAULT_QUESTI
     if (out.answers.length > state.answers.length) {
       for (const a of out.answers.slice(state.answers.length)) {
         const entries = a?.result?.entries ?? [];
-        state.answers.push({ question: a.question, texts: answerTexts(a), useUntil: entries.map((e) => e?.useUntil).filter(Boolean)[0] ?? null, isError: Boolean(a?.result?.isError) });
+        state.answers.push({
+          question: a.question,
+          texts: answerTexts(a),
+          useUntil: entries.map((e) => e?.useUntil).filter(Boolean)[0] ?? null,
+          isError: Boolean(a?.result?.isError),
+        });
       }
       state.asking = null;
     }
@@ -99,7 +131,13 @@ export function createSession({ plugin, vtaDid, home, questions = DEFAULT_QUESTI
       state.phase = "starting";
       state.startedAt = now().toISOString();
       queue = [...questions];
-      const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), VTI_SECURE_STORE: "file", VTA_AGENT_MEMORY_CONFIG: path.join(configDir, "config.json") };
+      const env = {
+        ...process.env,
+        HOME: home,
+        XDG_CONFIG_HOME: path.join(home, ".config"),
+        VTI_SECURE_STORE: "file",
+        VTA_AGENT_MEMORY_CONFIG: path.join(configDir, "config.json"),
+      };
       child = spawn(plugin, ["hcp", "connect", "--vta-did", vtaDid], { env, stdio: ["pipe", "pipe", "pipe"] });
       child.stdout.on("data", (d) => (stdout += d));
       child.stderr.on("data", (d) => (stderr += d));
@@ -125,10 +163,18 @@ export function createSession({ plugin, vtaDid, home, questions = DEFAULT_QUESTI
       askNext();
       return true;
     },
-    /** A question after the visit ended: there is no grant left, so it is refused here and nothing is asked. */
+    /**
+     * A question after the visit ended. The CLI has stopped and the site holds no grant, so the site does not ask the VTA
+     * at all: it records the question as not asked. (Whether the VTA refuses a read with a revoked grant is not tested
+     * here.)
+     */
     askAfterEnd(question) {
       if (state.phase !== "ended") return false;
-      state.refused.push({ question, at: now().toISOString(), why: "Access ended: there is no grant to read with." });
+      state.refused.push({
+        question,
+        at: now().toISOString(),
+        why: "The site has no access left after Revoke, so it did not ask your VTA.",
+      });
       return true;
     },
     /** What the page shows. A copy; the QR as rows of squares. */

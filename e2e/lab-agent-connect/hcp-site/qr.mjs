@@ -65,7 +65,7 @@ export function qrSvg(rows, scale = 6) {
   rows.forEach((row, y) =>
     row.forEach((dark, x) => {
       if (dark) rects.push(`<rect x="${x * s}" y="${y * s}" width="${s}" height="${s}"/>`);
-    })
+    }),
   );
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" shape-rendering="crispEdges"><rect width="${w}" height="${h}" fill="#fff"/><g fill="#000">${rects.join("")}</g></svg>`;
 }

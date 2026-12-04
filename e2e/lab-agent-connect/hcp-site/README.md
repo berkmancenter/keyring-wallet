@@ -12,7 +12,8 @@ What it does:
    number and Approve.
 3. **Read.** The site asks two fixed questions and shows the answers, each with its "may be used until" time.
    "Read again" asks once more, for example after you add a memory in Keyring.
-4. **Revoke.** Revoke in Keyring. The page says "Access ended", and a question asked after that is refused.
+4. **Revoke.** Revoke in Keyring. The agent's tool stops, so the site has no access left. The page says "Access
+   ended", and a question asked after that is not sent to the VTA at all.
 
 ## Run it
 
@@ -46,6 +47,8 @@ site's HCP identity.
 - **The site wording on the phone (W3).** Until it lands, Keyring says "Only continue if you ran the command in your
   own terminal just now". The page says so.
 - **OAuth.** The site is a Context Client using the agent's CLI, not an OAuth client.
+- **The VTA refusing a read with a revoked grant.** After Revoke the CLI stops, so the site never sends such a read.
+  That refusal is not tested here.
 
 ## Tests
 

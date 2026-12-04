@@ -74,8 +74,12 @@ function main() {
   const vtaDid = need("HCP_SITE_VTA_DID");
   const homeBase = need("HCP_SITE_HOME");
   const port = Number(process.env.HCP_SITE_PORT || 8787);
-  const handler = createSite({ makeSession: () => createSession({ plugin, vtaDid, home: mkdtempSync(path.join(homeBase, "visit-")) }) });
-  httpServer(handler).listen(port, "127.0.0.1", () => console.log(`hcp-site: http://127.0.0.1:${port}/ (lab only, made-up data)`));
+  const handler = createSite({
+    makeSession: () => createSession({ plugin, vtaDid, home: mkdtempSync(path.join(homeBase, "visit-")) }),
+  });
+  httpServer(handler).listen(port, "127.0.0.1", () =>
+    console.log(`hcp-site: http://127.0.0.1:${port}/ (lab only, made-up data)`),
+  );
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
