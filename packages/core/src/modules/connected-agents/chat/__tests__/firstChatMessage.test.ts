@@ -455,7 +455,7 @@ describe('the first chat message goes once the introduction is sent', () => {
       }
     })
 
-    it('one that never goes holds the next ones back three times, then no more, and is still first', async () => {
+    it('one that never goes holds the next ones back three times; after that the next ones go before it', async () => {
       const t = await freshPairing()
       const a = (await t.service.send(t.record.id, 'A')) as { eventId: string }
       t.clock.now += SECOND
@@ -541,19 +541,60 @@ describe('the first chat message goes once the introduction is sent', () => {
       })
     })
 
-    it('one left at the stop at 20 goes when a reply lifts it', async () => {
-      const t = await freshPairing()
-      await t.introduce()
-      for (let i = 0; i < AGENT_CHAT_STOP_AFTER; i++) await t.service.send(t.record.id, `m${i}`)
-      t.service.stop()
-      t.clock.now += SECOND
-      await leftAs(t, 'C', 'sending')
+    it.each(['sending', 'paced'] as const)(
+      'one left %s at the stop at 20 goes when a reply lifts it',
+      async (delivery) => {
+        const t = await freshPairing()
+        await t.introduce()
+        for (let i = 0; i < AGENT_CHAT_STOP_AFTER; i++) await t.service.send(t.record.id, `m${i}`)
+        t.service.stop()
+        t.clock.now += SECOND
+        await leftAs(t, 'C', delivery)
+        await t.service.start()
+        await settle()
+        expect(await t.agentReads()).toHaveLength(AGENT_CHAT_STOP_AFTER)
+        await t.reply('Hello')
+        await settle()
+        expect((await t.agentReads()).at(-1)).toBe('C')
+      }
+    )
+
+    /** Started, with `sent` messages at the mediator, 'first' among them. */
+    const atTheMediator = async (sent: number) => {
+      const t = await introduced()
       await t.service.start()
       await settle()
-      expect(await t.agentReads()).toHaveLength(AGENT_CHAT_STOP_AFTER)
+      for (let i = 1; i < sent; i++) await t.service.send(t.record.id, `m${i}`)
+      t.clock.now += SECOND
+      return t
+    }
+
+    it('around the stop at 20, one that waited for the agent goes before a newer one, and the newer one after the reply', async () => {
+      const t = await atTheMediator(AGENT_CHAT_STOP_AFTER - 1)
+      await t.set({ keyChanged: true })
+      await t.service.send(t.record.id, 'A')
+      t.clock.now += SECOND
+      await t.service.send(t.record.id, 'B')
+      expect(await t.agentReads()).not.toContain('A')
+      await t.set({ keyChanged: false })
+      await t.service.resume(t.record.id)
+      await settle()
+      expect((await t.agentReads()).at(-1)).toBe('A')
       await t.reply('Hello')
       await settle()
-      expect((await t.agentReads()).at(-1)).toBe('C')
+      expect((await t.agentReads()).slice(-2)).toEqual(['A', 'B'])
+    })
+
+    it('around the stop at 20, a paced one goes before a newer one paced after it', async () => {
+      const t = await atTheMediator(AGENT_CHAT_STOP_AFTER - 2)
+      t.answer.next = () => ({ result: 'paced', retryAt: t.clock.now + 30 * SECOND, retryAfterMs: 30 * SECOND })
+      await t.service.send(t.record.id, 'A')
+      t.clock.now += SECOND
+      await t.service.send(t.record.id, 'B')
+      t.answer.next = () => undefined
+      await t.service.resume(t.record.id)
+      await settle()
+      expect((await t.agentReads()).slice(-2)).toEqual(['A', 'B'])
     })
 
     it('one whose outcome could not be stored goes the next time', async () => {
@@ -570,6 +611,26 @@ describe('the first chat message goes once the introduction is sent', () => {
       t.clock.now += SECOND
       await heartbeatOf(t)
       expect((await t.messages()).at(-1)).toEqual(['sent', 'sent/fenced'])
+    })
+
+    it("a paced one that can't go now is kept as not sent, with nothing marking it as waiting", async () => {
+      const t = await introduced()
+      const current = await t.current()
+      const p = await leftAs(t, 'P', 'paced', {
+        tags: {
+          [DELIVERY_TAG]: 'paced',
+          [ENVELOPE_ID_TAG]: newEnvelopeId(),
+          [WRITTEN_FOR_TAG]: JSON.stringify([current.chatDid, 'did:key:another-persona', current.vtaDid]),
+          [HELD_FOR_TAG]: JSON.stringify([current.chatDid, current.ownerPersonaDid, current.vtaDid]),
+        },
+      })
+      await t.service.start()
+      await settle()
+      const [kept] = (await t.events.list(current.chatConnectionId as string)).filter((e) => e.eventId === p.eventId)
+      expect([kept.getTag(DELIVERY_TAG), kept.getTag(DELIVERY_REASON_TAG)]).toEqual(['notSent', NOT_BY_ITSELF])
+      expect(kept.getTag(HELD_FOR_TAG)).toBeUndefined()
+      await t.service.resume(t.record.id)
+      expect(await t.agentReads()).not.toContain('P')
     })
 
     it('each is sent on the record as it is then', async () => {
@@ -810,6 +871,27 @@ describe('the first chat message goes once the introduction is sent', () => {
       await settle()
       expect(await t.agentReads()).toEqual(['Hi'])
     })
+  })
+
+  it("what came of a send is stored even when the record can't be read again after it", async () => {
+    const t = await freshPairing()
+    const get = t.store.get.bind(t.store)
+    let failNext = false
+    const send = t.control.sendEnvelope.bind(t.control)
+    jest.spyOn(t.control, 'sendEnvelope').mockImplementationOnce(async (...args) => {
+      const result = await send(...args)
+      failNext = true
+      return result
+    })
+    jest.spyOn(t.store, 'get').mockImplementation(async (id: string) => {
+      if (failNext) {
+        failNext = false
+        throw new Error('storage')
+      }
+      return get(id)
+    })
+    await expect(t.service.send(t.record.id, 'Hi')).resolves.toMatchObject({ result: 'notSent' })
+    expect((await t.messages()).at(-1)).toEqual(['notSent', 'notConfirmed'])
   })
 
   it('a held message goes once, also when it is tried again at the same moment', async () => {
