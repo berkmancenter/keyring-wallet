@@ -247,6 +247,23 @@ describe('the linked Revoke sheet', () => {
     expect(onRevoke).toHaveBeenCalledTimes(1)
   })
 
+  it('a second tap that lands before the sheet redraws sends nothing either', async () => {
+    let finish: (a: LinkedRevokeAnswer) => void = () => undefined
+    const { tree, onRevoke } = showSheet(() => new Promise((resolve) => (finish = resolve)))
+    // The button's own press handler, taken before any redraw turns the button off: two taps in one go.
+    const button = tree
+      .UNSAFE_getAllByProps({ testID: id('LinkedRevokeConfirm') })
+      .find((node) => typeof node.props.onPress === 'function')
+    expect(button).toBeDefined()
+    const press = button?.props.onPress as () => void
+    await act(async () => {
+      press()
+      press()
+    })
+    expect(onRevoke).toHaveBeenCalledTimes(1)
+    await act(async () => finish({ grant: 'ended', entry: 'ended' }))
+  })
+
   it('both halves ended: done, with "Done", and no "Try again"', async () => {
     const { tree, onDone } = showSheet(async () => ({ grant: 'ended', entry: 'ended' }))
     // CONTROL: before the press, no outcome.
