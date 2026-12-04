@@ -19,17 +19,17 @@ import { authWindowIn, pinCommands, touchCommands } from "../lib/fingerprint.mjs
 
 const PREFIX = "com.ariesbifold:id/";
 
-/**
- * `{ serial, finger, pin, usePinAt }`: the emulator and its enrolled finger; with `pin` and `usePinAt`, the system's
- * prompt is answered with the device PIN first (lib/fingerprint.mjs, pinCommands), the finger only if it stays up.
- * The app id is E2E_APP_ID (lib/config.js), a `.dev` id.
- */
 // My Agent holds two lists behind a switch (AiAgentsScreen's BothLists); the HCP one is display:none until picked, so
 // its testIDs are not on the screen. Pick it when the switch is there.
 async function pickHcpSide(d) {
   if (await existsTestId(d, "AiAgentsSwitchHcp", 3000)) await tapTestId(d, "AiAgentsSwitchHcp", 10000);
 }
 
+/**
+ * `{ serial, finger, pin, usePinAt }`: the emulator and its enrolled finger; with `pin` and `usePinAt`, the system's
+ * prompt is answered with the device PIN first (lib/fingerprint.mjs, pinCommands), the finger only if it stays up.
+ * The app id is E2E_APP_ID (lib/config.js), a `.dev` id.
+ */
 export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinAt = null }) {
   let d;
   const adb = (...args) => execFileSync("adb", ["-s", serial, ...args], { encoding: "utf8", timeout: 30000 });
