@@ -42,7 +42,7 @@ const VTA_SUBJECT = 'urn:vti:hcp:subject:5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5
 function fakeSource(initial: VtiApproval[]) {
   let approvals = initial
   const listeners = new Set<() => void>()
-  const decide = jest.fn(async (id: string, decision: 'approve' | 'deny', _reason?: string) => {
+  const decide = jest.fn(async (id: string, decision: 'approve' | 'deny', _reason?: string, _options?: unknown) => {
     approvals = approvals.map((a) =>
       a.id === id ? { ...a, status: decision === 'approve' ? 'approved' : 'denied' } : a
     )
@@ -386,7 +386,7 @@ describe('useHcpApproveFlow', () => {
     })
     expect(result.current.state.state).toBe('approved')
     expect(putInFlight.mock.invocationCallOrder[0]).toBeLessThan(decide.mock.invocationCallOrder[0])
-    expect(decide).toHaveBeenCalledWith('consent-1', 'approve')
+    expect(decide).toHaveBeenCalledWith('consent-1', 'approve', undefined, { skipHook: true })
     // No grantId yet: a §5.1 request names none; the record is the scanned thread's.
     expect(await store.get(CLIENT_VID)).toMatchObject({ threadId: THREAD, name: 'Notes' })
     expect((await store.get(CLIENT_VID))?.grantId).toBeUndefined()
@@ -480,7 +480,7 @@ describe('useHcpApproveFlow', () => {
     })
     expect(result.current.state.state).toBe('approved')
     unmount()
-    expect(done.decide.mock.calls).toEqual([['consent-1', 'approve']])
+    expect(done.decide.mock.calls).toEqual([['consent-1', 'approve', undefined, { skipHook: true }]])
   })
 })
 

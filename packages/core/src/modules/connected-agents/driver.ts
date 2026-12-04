@@ -56,6 +56,7 @@ import {
   type PairingState,
   type SpentRequestStore,
 } from './pairing'
+import { belongsToOtherVta } from './revoke'
 import type { AgentConnection } from './types'
 import { buildVdcGrant, issueVdc, vdcScopeOf, vtaVdcSigner, type VdcSignPort } from './vdc'
 
@@ -539,6 +540,8 @@ export class AgentConnectDriver {
   private async takeUpWaiting(): Promise<void> {
     for (const record of await this.ports.connections.list()) {
       if (record.state !== 'notFinished' || record.pairingInFlight === undefined) continue
+      // A row made through another VTA than the one linked now is not asked about.
+      if (belongsToOtherVta(record, this.ports.vtaDid)) continue
       const snapshot = readEnrolmentSnapshot(record.pairingInFlight)
       if (snapshot?.subject && this.ports.live?.has(snapshot.subject)) continue
       if (snapshot?.subject && snapshot.subject === record.id) {
@@ -697,6 +700,9 @@ export class AgentConnectDriver {
     await this.ports.pairings?.prune(now, inUse).catch(() => undefined)
     let endsNotWritten = 0
     for (const record of records) {
+      // A pairing row made through another VTA than the one linked now is left as it is: that VTA is not asked, and
+      // the row is neither finished, marked "Not finished" nor given up from here.
+      if (belongsToOtherVta(record, this.ports.vtaDid)) continue
       if (neverBecameActive(record, now)) {
         if (!(await this.giveUpPairing(record))) endsNotWritten += 1
         continue

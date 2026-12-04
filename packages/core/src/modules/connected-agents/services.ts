@@ -85,6 +85,9 @@ export interface VtaSession {
   getState(): { managerDid?: string }
 }
 
+/** The receipts of a document the agent sent and the control accepted. */
+const HEARD: ReadonlySet<string> = new Set(['heartbeat', 'accepted', 'chat', 'mentionReport'])
+
 /** What the services use of the chat's control (`ConnectedAgentsRoot` binds it once the chat is built). */
 export type BoundControl = Pick<
   AgentControl,
@@ -94,7 +97,9 @@ export type BoundControl = Pick<
   // and the credential reconcile's intents wait.
   Partial<Pick<AgentControl, 'sendCredentialRemoved'>> &
   // The introduction (plan §3.2 step 13, D51). Optional for the same reason: without it no agent is introduced.
-  Partial<Pick<AgentControl, 'sendIntroduction'>>
+  Partial<Pick<AgentControl, 'sendIntroduction'>> &
+  // What the agent sent and was accepted. Optional for the same reason: without it an answer is found at a reconcile.
+  Partial<Pick<AgentControl, 'onReceipt'>>
 
 /**
  * The rooms service's reads the rooms port's delegation read uses (§3.16), asked for at each read: the service the app
@@ -407,6 +412,7 @@ export function connectedAgentsServices(
     control: bound,
     communitySetting,
     personaContextOf,
+    vtaDid,
   })
   const rooms: RoomAgentsPort = {
     add: (input) =>
@@ -617,7 +623,7 @@ export function connectedAgentsServices(
     // Only with the HCP ports, which the root builds only with `isHcpEnabled()`: no HCP port, no HCP step.
     if (hcp) {
       await step(scope, 'hcp', (g) =>
-        reconcileHcpApprovals(g({ store: hcp.store, source: hcp.source, port: hcp.port, clock: hcp.clock }))
+        reconcileHcpApprovals(g({ store: hcp.store, source: hcp.source, port: hcp.port, clock: hcp.clock, vtaDid }))
       )
     }
     // The actions for these two steps are built on the step's guarded ports, so what they write after a late answer is
@@ -792,7 +798,12 @@ export function connectedAgentsServices(
         // What was stored or changed before any control was bound goes now (fb-P1e).
         await syncSettings(next).catch(() => undefined)
       })()
+      // An agent heard from has taken its introduction: found now, not at the next reconcile, so what waits for it goes.
+      const stopHearing = next.onReceipt?.((receipt) => {
+        if (control === next && HEARD.has(receipt.result) && 'agentId' in receipt) void heardFrom(next, receipt.agentId)
+      })
       return () => {
+        stopHearing?.()
         if (control === next) control = undefined
       }
     },
@@ -832,6 +843,19 @@ export function connectedAgentsServices(
           intent.payload.handle !== record.handle
         : record.answersOthers
       if (needed) await bound.sendSettings(record.id, { locale }).catch(() => undefined)
+    }
+  }
+
+  /** An accepted document of `id`: the introduction's answer is looked for, unless it is known already. */
+  async function heardFrom(bound: BoundControl, id: string): Promise<void> {
+    try {
+      const record = await connections.get(id)
+      const kept = record?.introduction as { answeredAt?: unknown } | undefined
+      if (!kept || typeof kept.answeredAt === 'string') return
+      // Under a reconcile step's own time limit: what it waits for writes nothing once it is over.
+      await step({ abandoned: false }, 'heard', (g) => introduceAgents(g(bound), id, g))
+    } catch {
+      // The next reconcile looks for it.
     }
   }
 

@@ -900,15 +900,15 @@ describe('a record of another VTA than the one linked now', () => {
   const withSession = (t: ReturnType<typeof setup>, vtaDid: string | undefined) =>
     new AgentActions({ ...t.ports, vtaDid })
 
-  it('Remove drops an expired row of that record without asking any VTA', async () => {
+  it('Remove keeps an expired row of that record, and asks no VTA', async () => {
     const t = setup(agentRecord(), ENDED)
     await t.connections.put(agentRecord())
     const asked = jest.spyOn(t.vta, 'findAgentEntries')
     const actions = withSession(t, 'did:webvh:vta.example:owner-2')
-    expect(await actions.remove(agentRecord().id)).toEqual({ ok: true })
+    expect(await actions.remove(agentRecord().id)).toEqual({ ok: false, code: 'otherVta' })
     expect(asked).not.toHaveBeenCalled()
     expect(t.revoked).toEqual([])
-    expect(await t.connections.get(agentRecord().id)).toBeUndefined()
+    expect(await t.connections.get(agentRecord().id)).toEqual(agentRecord())
   })
 
   it('Remove drops a row already recorded as revoked without asking any VTA', async () => {
@@ -947,8 +947,20 @@ describe('a record of another VTA than the one linked now', () => {
       expect(done.ok).toBe(false)
     }
     expect(await actions.finishTakeBacks()).toEqual([])
-    expect(await actions.clearOwnContext(record.id)).toBe('none')
     expect(asked).not.toHaveBeenCalled()
+    expect(await t.connections.get(record.id)).toEqual(record)
+  })
+
+  it('clearing the own context of that record asks nothing, deletes nothing and keeps the flag', async () => {
+    const record = agentRecord({ memoryContexts: [], clearOwnContext: true })
+    const t = setup(record)
+    await t.connections.put(record)
+    const asked = jest.spyOn(t.vta, 'findAgentEntries')
+    const memoryTask = jest.fn(async () => ({}))
+    const actions = new AgentActions({ ...t.ports, memoryTask, vtaDid: 'did:webvh:vta.example:owner-2' })
+    expect(await actions.clearOwnContext(record.id)).toBe('notYet')
+    expect(asked).not.toHaveBeenCalled()
+    expect(memoryTask).not.toHaveBeenCalled()
     expect(await t.connections.get(record.id)).toEqual(record)
   })
 

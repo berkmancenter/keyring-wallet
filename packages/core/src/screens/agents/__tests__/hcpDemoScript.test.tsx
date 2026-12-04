@@ -333,7 +333,9 @@ describe('the HCP V0 demo script, on Keyring', () => {
     })
     // Only behind the owner's confirmation on the phone (face, fingerprint or passcode).
     expect(confirmOwner).toHaveBeenCalled()
-    await waitFor(() => expect(vta.source.decide).toHaveBeenCalledWith(hcpApproval().id, 'approve'))
+    await waitFor(() =>
+      expect(vta.source.decide).toHaveBeenCalledWith(hcpApproval().id, 'approve', undefined, { skipHook: true })
+    )
     await waitFor(() => expect(connect.getByTestId(id('ConnectConnected'))).toBeTruthy())
     const recorded = await store.list()
     expect(recorded.map((c) => [c.id, c.name, c.threadId])).toEqual([[CLIENT_VID, NAME, THREAD]])
@@ -446,7 +448,7 @@ describe('the HCP V0 demo script, on Keyring', () => {
     expect(list3.queryByText(en('RevokeTelling', { name: NAME }))).toBeNull()
 
     // The card's "What it saw" carries frame 52's short label; a tap on the card opens its details.
-    expect(list3.getByTestId(id('HcpAgentRowWhatItSaw')).props.accessibilityLabel).toBe(`What "${NAME}" saw`)
+    expect(list3.getByTestId(id('HcpAgentRowWhatItSaw')).props.accessibilityLabel).toBe(`What "${NAME}" read`)
     expect(list3.getByText('What it read')).toBeTruthy()
     fireEvent.press(list3.getByLabelText(`${NAME}, Rooms.AgentBadge`))
     expect(list3Nav.navigate).toHaveBeenCalledWith(Screens.HcpAgentDetails, { connectionId: CLIENT_VID, name: NAME })
@@ -463,7 +465,7 @@ describe('the HCP V0 demo script, on Keyring', () => {
     expect(details2.queryByTestId(id('HcpAgentDetailsNewMemory'))).toBeNull()
     expect(details2.queryByTestId(id('HcpAnswersRow'))).toBeNull()
 
-    // 10. "What "Notes helper" saw", from its details: the grant's rows newest first, the read by its purpose's label.
+    // 10. "What "Notes helper" read", from its details: the grant's rows newest first, the read by its purpose's label.
     fireEvent.press(details2.getByTestId(id('HcpAgentDetailsWhatItSaw')))
     expect(details2Nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: CLIENT_VID, name: NAME })
     details2.unmount()

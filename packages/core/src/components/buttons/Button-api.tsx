@@ -21,6 +21,8 @@ export interface ButtonProps extends React.PropsWithChildren {
   testID?: string
   onPress?: (...args: any[]) => void
   disabled?: boolean
+  /** What it does is under way: said to a screen reader. Left out, nothing is said. */
+  busy?: boolean
   ref?: React.Ref<View>
 }
 

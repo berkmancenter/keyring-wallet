@@ -313,6 +313,6 @@ describe('vtaAgentApprovalSource', () => {
     expect(remove).toHaveBeenCalledTimes(1)
 
     await source.decide('consent-1', 'deny', 'cancelled')
-    expect(mockAgent.decide).toHaveBeenCalledWith('consent-1', 'deny', 'cancelled')
+    expect(mockAgent.decide).toHaveBeenCalledWith('consent-1', 'deny', 'cancelled', undefined)
   })
 })
