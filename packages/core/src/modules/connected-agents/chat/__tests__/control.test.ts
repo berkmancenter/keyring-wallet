@@ -1491,3 +1491,40 @@ describe("sends go only to the agent's confirmed key", () => {
     expect(t.sent).toHaveLength(0)
   })
 })
+
+describe('chat from a changed key waits until the person decides', () => {
+  it('after a changed-key reconcile, a chat message signed by the new key is not shown', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    const newKey = didKeySigner()
+    // What the app-start reconcile writes for an unwitnessed key change (revoke.ts): the new subject and the flag.
+    await t.store.update(t.record.id, (r) => ({ ...r, agentDid: newKey.did, keyChanged: true }))
+    const heard: string[] = []
+    t.control.onChat(({ envelope }) => {
+      heard.push(String(envelope.payload.eventId))
+    })
+    const receipt = await t.control.receive(
+      await t.fromAgent(
+        ENVELOPE_TYPE.chat,
+        { profile: 'keyring.chat/1', eventId: 'e-new', type: 'message' },
+        { signer: newKey }
+      )
+    )
+    expect(heard).toEqual([])
+    expect(receipt).toEqual({ result: 'keyChanged', agentId: t.record.id })
+  })
+
+  it('a message from the old key is also not shown while the flag is set', async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    await t.store.update(t.record.id, (r) => ({ ...r, agentDid: 'did:key:z6MkAnotherAgentKey', keyChanged: true }))
+    const heard: string[] = []
+    t.control.onChat(({ envelope }) => {
+      heard.push(String(envelope.payload.eventId))
+    })
+    await t.control.receive(
+      await t.fromAgent(ENVELOPE_TYPE.chat, { profile: 'keyring.chat/1', eventId: 'e-old', type: 'message' })
+    )
+    expect(heard).toEqual([])
+  })
+})
