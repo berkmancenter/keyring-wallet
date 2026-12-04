@@ -117,6 +117,12 @@ describe('a room not among those listed', () => {
   })
 })
 
+it('a no-answer naming no community says it of none, and one of everyone says nothing of whom', () => {
+  expect(silentCommunities(Object.assign(new Error('x'), { name: 'RoomsNoAnswer', communities: [] }))).toEqual([])
+  expect(silentCommunities(Object.assign(new Error('x'), { name: 'RoomsNoAnswer' }))).toEqual([])
+  expect(silentCommunities(new VtaNoAnswer(ROOMS_TASK.membershipsList, 1))).toBeUndefined()
+})
+
 describe('a community that does not list within its cap', () => {
   beforeEach(() => jest.useFakeTimers())
   afterEach(() => jest.useRealTimers())
