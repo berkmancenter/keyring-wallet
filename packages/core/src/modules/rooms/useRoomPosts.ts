@@ -35,10 +35,12 @@ import {
   emptyMessageCache,
   isCacheWallet,
   keepRoomPosts,
+  onRoomCopiesEmptied,
   readRoomPosts,
   readRoomPostsBeforeRoom,
 } from './messageCache'
 import { isRoomsNewestFirstOn, ROOM_HEAD_WINDOW } from './newestFirstSwitch'
+import { nobodyAnswered, silentCommunities } from './readNoAnswer'
 import { saysMayNotRead } from './readRefused'
 import { logRef } from './roomsLogWords'
 import {
@@ -104,6 +106,8 @@ export interface RoomPosts {
    * down (posts undefined, `failed`).
    */
   unconfirmed: boolean
+  /** The posts are the kept copy, and its first listing got no answer: they may be old. Not while a retry asked for is out. */
+  saved: boolean
   /**
    * The member's own writes that succeeded and that the posts do not carry yet (pendingRecordWrites `written`). While
    * any is, a watched room is polled every {@link ROOM_POLL_MS} again, not at {@link ROOM_WATCHED_POLL_MS}: the host
@@ -187,6 +191,10 @@ export function withOlder(listing: Listing, older: NoteList): Listing {
  */
 const listHead = (service: RoomsService, roomId: string, size = ROOM_HEAD_WINDOW): Promise<NoteList> =>
   isRoomsNewestFirstOn() ? service.listNotes(roomId, { head: size }) : service.listNotes(roomId)
+
+/** Whether a community answered: only the `silent` ones did not, and it is not one of them. */
+const saidOf = (silent: readonly string[] | undefined, communityDid: string): boolean =>
+  silent !== undefined && !silent.includes(communityDid)
 
 /** A full listing as held: newest first, with the prune it already reflects. */
 const listingOf = (list: NoteList): Listing => ({
@@ -329,6 +337,10 @@ export function useRoomPosts(
     seedBeforeRoom?: boolean
     /** The room itself could not be read (useRoom `failed`, no room yet): a copy drawn before it is taken down. */
     roomNotRead?: boolean
+    /** The room itself could not be read because nobody answered: a copy drawn before it stays, said as saved. */
+    roomNoAnswer?: boolean
+    /** With `roomNoAnswer`, the communities that did not answer: a copy of another one's room does not stay. */
+    roomNoAnswerOf?: readonly string[]
   } = {}
 ): RoomPosts {
   const [listing, setListing] = useState<Listing>()
@@ -367,6 +379,10 @@ export function useRoomPosts(
   /** The posts last drawn, and the listing they were drawn from. */
   const drawnFrom = useRef<{ posts: RoomPost[]; listing: Listing }>(undefined)
   const [failed, setFailed] = useState(false)
+  /** The first listing failed because nobody answered, and the kept copy stays: until when it may. */
+  const [savedUntil, setSavedUntil] = useState<number>()
+  /** The member asked for that read again (`pollNow`), and it has not ended. */
+  const [trying, setTrying] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [generation, setGeneration] = useState(0)
@@ -430,6 +446,17 @@ export function useRoomPosts(
   const listFailedOn = useRef<number | undefined>(undefined)
   const pollFailedOn = useRef<number | undefined>(undefined)
 
+  /** The kept copy comes off the screen; what is known of the room besides stays. */
+  const takeCopyDown = useCallback(() => {
+    setSavedUntil(undefined)
+    setTrying(false)
+    if (!seeded.current || (listingNow.current && listingNow.current !== seeded.current)) return
+    takenDown.current = seeded.current
+    seeded.current = undefined
+    setListing(undefined)
+    setPosts(undefined)
+  }, [])
+
   // A read of the room's listing, the first or a later one, refused because the member may not read the room: the copy
   // is dropped and the posts come off the screen. False for any other failure, which is its caller's to handle: also
   // for one sent before a listing that has succeeded since (listingOrder), or asked of another service or sent as
@@ -454,6 +481,8 @@ export function useRoomPosts(
       setPosts(undefined)
       setFailed(true)
       notePoll(false)
+      setSavedUntil(undefined)
+      setTrying(false)
       setRefreshing(false)
       setLoadingOlder(false)
       return true
@@ -464,6 +493,11 @@ export function useRoomPosts(
   // Before the room is known: the wallet's kept copy, drawn by the identity this phone itself says acts in its community
   // (readRoomPostsBeforeRoom), so a cold start opens on it without waiting for the first rooms listing (279.3: 6 s).
   const seedBeforeRoom = options.seedBeforeRoom === true
+  // How the room's own read stands when the copy arrives, which may be after it.
+  const roomReadNow = useRef<'out' | 'failed' | 'noAnswer'>('out')
+  roomReadNow.current = options.roomNotRead ? 'failed' : options.roomNoAnswer ? 'noAnswer' : 'out'
+  const silentNow = useRef(options.roomNoAnswerOf)
+  silentNow.current = options.roomNoAnswerOf
   useEffect(() => {
     if (!service || enabled || !seedBeforeRoom || !service.localCommunities) return
     const wallet = service.runsOn
@@ -475,12 +509,16 @@ export function useRoomPosts(
       .then(
         (copy) => {
           if (!current || !copy || confirmed.current || seeded.current || listingNow.current) return
+          // The room was read meanwhile, or could not be: it is drawn only when nobody answered, said as saved.
+          if (actingAsNow.current || roomReadNow.current === 'failed') return
+          if (roomReadNow.current === 'noAnswer' && saidOf(silentNow.current, copy.room.communityDid)) return
           const seed = seedOf(copy.posts, reads.current.notes)
           seeded.current = seed
           seedFrom.current = 'wallet copy, before the room'
           seededBefore.current = { personaDid: copy.room.personaDid, communityDid: copy.room.communityDid }
           setDrawnBeforeAs(copy.room.personaDid)
           setListing(seed)
+          if (roomReadNow.current === 'noAnswer') setSavedUntil(copy.shownUntil)
         },
         () => undefined
       )
@@ -499,6 +537,8 @@ export function useRoomPosts(
     const before = seededBefore.current
     if (!before || (knownAs === undefined && !roomNotRead)) return
     seededBefore.current = undefined
+    // The room answered: what is drawn waits for its first listing, as at any opening.
+    setSavedUntil(undefined)
     const agrees = enabled && !roomNotRead && knownAs === before.personaDid && cacheCommunity === before.communityDid
     if (agrees) return
     if (seeded.current && listingNow.current === seeded.current) {
@@ -508,6 +548,31 @@ export function useRoomPosts(
       setPosts(undefined)
     }
   }, [enabled, roomNotRead, knownAs, cacheCommunity])
+
+  // Nobody answered for the room itself: the copy drawn before it stays while the wallet still gives it.
+  const roomNoAnswer = options.roomNoAnswer === true
+  useEffect(() => {
+    if (!roomNoAnswer || !service?.localCommunities || !seededBefore.current) return
+    const wallet = service.runsOn
+    let current = true
+    const down = () => {
+      if (!current) return
+      seededBefore.current = undefined
+      takeCopyDown()
+    }
+    service
+      .localCommunities()
+      .then((communities) => (isCacheWallet(wallet) ? readRoomPostsBeforeRoom(wallet, roomId, communities) : undefined))
+      .then((copy) => {
+        if (!copy || copy.room.personaDid !== seededBefore.current?.personaDid) return down()
+        // Its own community answered, and did not list it.
+        if (saidOf(silentNow.current, copy.room.communityDid)) return down()
+        if (current) setSavedUntil(copy.shownUntil)
+      }, down)
+    return () => {
+      current = false
+    }
+  }, [roomNoAnswer, service, roomId, takeCopyDown])
 
   useEffect(() => {
     if (!service || !enabled) return
@@ -551,28 +616,44 @@ export function useRoomPosts(
         keepListing(service, roomId, full)
         setListing(full)
         setFailed(false)
+        setSavedUntil(undefined)
+        setTrying(false)
         notePoll(false)
       },
       (e: unknown) => {
         listingFailed = true
         if (droppedAsRefused(e, sentOn, me?.did) || !current) return
-        // A kept listing nothing has confirmed is not shown: the room may be left since, or no longer readable.
-        dropKeptListing(service, roomId)
-        // Also a copy given to be drawn and not drawn yet.
-        if (seeded.current && (!listingNow.current || listingNow.current === seeded.current)) {
-          seeded.current = undefined
-          setListing(undefined)
-          setPosts(undefined)
-        }
         listFailedOn.current = sentOn
         setFailed(true)
         setRefreshing(false)
+        setTrying(false)
+        const down = () => {
+          if (!current || confirmed.current) return
+          // A kept listing nothing has confirmed is not shown: the room may be left since, or no longer readable.
+          dropKeptListing(service, roomId)
+          takeCopyDown()
+        }
+        if (!nobodyAnswered(e) || !cacheNow.current || !me || !isCacheWallet(wallet)) return down()
+        if (saidOf(silentCommunities(e), cacheNow.current.communityDid)) return down()
+        // Nobody answered: the kept copy stays on the screen, said as saved, while the wallet still gives it, with every
+        // check that read makes. A copy of this run's listing alone, which the wallet does not hold, does not stay.
+        readRoomPosts(wallet, me.did, roomId).then((copy) => {
+          if (!copy) return down()
+          if (!current || confirmed.current) return
+          skips.current = POLL_SKIPS_AFTER_FAILURE
+          setSavedUntil(copy.shownUntil)
+          if (seeded.current || listingNow.current) return
+          const seed = seedOf(copy.posts, reads.current.notes)
+          seeded.current = seed
+          seedFrom.current = 'wallet copy'
+          setListing(seed)
+        }, down)
       }
     )
     return () => {
       current = false
     }
-  }, [service, roomId, enabled, generation, notePoll, afterListings, droppedAsRefused])
+  }, [service, roomId, enabled, generation, notePoll, afterListings, droppedAsRefused, takeCopyDown])
 
   const listed = !!listing
   // In view and listed: the room's watch is armed from the newest version held (each poll arms it again, above).
@@ -621,6 +702,11 @@ export function useRoomPosts(
         Date.now() - askedAt.current < ROOM_WATCHED_POLL_MS
       )
         return
+      // Only the kept copy is held, its first listing not answered: that listing is asked again, not what is newer.
+      if (seeded.current && listingNow.current === seeded.current) {
+        setGeneration((g) => g + 1)
+        return
+      }
       askedAt.current = Date.now()
       const sentOn = openedAt.current
       const askedAs = actingAsNow.current?.did
@@ -930,13 +1016,47 @@ export function useRoomPosts(
     setShown(POSTS_PAGE)
     setGeneration((g) => g + 1)
   }, [])
-  const pollNow = useCallback(() => tickNow.current?.(), [])
+  const pollNow = useCallback(() => {
+    if (savedUntil !== undefined) setTrying(true)
+    tickNow.current?.()
+  }, [savedUntil])
+
+  // A copy that stays on the screen goes at its age or the room's end, and when it is emptied, whatever the cause.
+  useEffect(() => {
+    if (savedUntil === undefined) return
+    const wallet = service?.runsOn
+    const ended = () => {
+      takeCopyDown()
+      dropKeptListing(service, roomId)
+      // Read once more: past its time, the reader empties it.
+      const me = actingAsNow.current
+      if (me && isCacheWallet(wallet)) void readRoomPosts(wallet, me.did, roomId).catch(() => undefined)
+    }
+    let timer: ReturnType<typeof setTimeout>
+    const wait = () => {
+      // Its last moment is still its own (messageCache): it goes right after.
+      const left = savedUntil + 1 - Date.now()
+      // Waits are made in parts: a timer longer than 2^31 ms runs at once.
+      if (left <= 0) ended()
+      else timer = setTimeout(wait, Math.min(left, 12 * 60 * 60 * 1000))
+    }
+    wait()
+    const stop = onRoomCopiesEmptied((rooms) => {
+      if (rooms && !rooms.includes(roomId)) return
+      takeCopyDown()
+      dropKeptListing(service, roomId)
+    })
+    return () => {
+      clearTimeout(timer)
+      stop()
+    }
+  }, [savedUntil, service, roomId, takeCopyDown])
 
   // The agent is back: a first listing that failed is asked again, else a poll that did. Once per session opened.
   const back = session.openedAt
   useEffect(() => {
     if (back === undefined) return
-    if (failed && !listing && back !== listFailedOn.current) {
+    if (failed && (!listing || listing === seeded.current) && back !== listFailedOn.current) {
       listFailedOn.current = back
       setGeneration((g) => g + 1)
     } else if (pollFailed && back !== pollFailedOn.current && tickNow.current) {
@@ -959,6 +1079,7 @@ export function useRoomPosts(
     pollFailed: pollFailed && !session.reconnecting,
     pollNow,
     unconfirmed: !!listing && listing === seeded.current,
+    saved: savedUntil !== undefined && !!listing && listing === seeded.current && !trying,
     awaitWrites,
     painted: sayOpened,
   }

@@ -431,10 +431,27 @@ export class RoomsUnavailable extends Error {
   public constructor(
     public readonly operation: RoomsOperation,
     public readonly reason: RoomsReason,
-    detail: string
+    detail: string,
+    /** Only because nobody answered: no one said anything of it. */
+    public readonly noAnswer = false
   ) {
     super(`${operation} is not available (${reason}): ${detail}`)
     this.name = 'RoomsUnavailable'
+  }
+}
+
+/**
+ * A room that is not among those listed, when the listing is short only because some community did not answer: none of
+ * those communities said anything of it. Any other reason a listing is short for is a plain error.
+ */
+export class RoomsNoAnswer extends Error {
+  public constructor(
+    detail: string,
+    /** The communities that did not answer. A room of another one is not among what that one listed. */
+    public readonly communities: readonly string[]
+  ) {
+    super(detail)
+    this.name = 'RoomsNoAnswer'
   }
 }
 

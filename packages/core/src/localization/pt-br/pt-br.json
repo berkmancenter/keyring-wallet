@@ -3279,6 +3279,8 @@
     "PostRewrote": "Reescreveu a mensagem de {{name}}",
     "PostArrivedLate": "Chegou atrasada. Diz ter sido escrita em {{when}}.",
     "PostsFailed": "Não foi possível ler as mensagens desta sala. Puxe para baixo para tentar de novo.",
+    "RoomReadFailed": "Não foi possível carregar esta sala. Tente mais tarde.",
+    "SavedMayBeOld": "Não foi possível carregar esta sala. Estas mensagens são salvas e podem ser antigas.",
     "RefreshFailed": "Não foi possível atualizar",
     "FromLastTimeUpdating": "Da última vez · Atualizando…",
     "PostsNone": "Nenhuma mensagem ainda.",

@@ -76,6 +76,7 @@ import { agentsElsewhereOf } from '../components/AgentsElsewhereLine'
 import { type ComposerContext, RoomComposer, type RoomComposerProps } from '../components/RoomComposer'
 import { RoomFileSheet } from '../components/RoomFileSheet'
 import { isUnconfirmed, RoomFromLastTime } from '../components/RoomFromLastTime'
+import { RoomSaved } from '../components/RoomSaved'
 import { useFloatingDay } from '../components/useFloatingDay'
 import { isComingSoon, RoomFeatureCard } from '../components/RoomFeatureCard'
 import { RoomBarTitle } from '../components/RoomBarTitle'
@@ -304,12 +305,28 @@ const Room: React.FC = () => {
       // Before the room is known, its kept copy is drawn by the identity this phone says acts there, and taken down if
       // the room, once read, says otherwise or cannot be read (useRoomPosts `seedBeforeRoom`).
       seedBeforeRoom: true,
-      roomNotRead: state.failed && !room,
+      roomNotRead: state.failed && !room && !state.noAnswer,
+      roomNoAnswer: state.failed && !room && state.noAnswer,
+      roomNoAnswerOf: state.noAnswerOf,
     }
   )
   // The posts drawn are the phone's own copy from before (the kept copy, or this run's last listing), and the room's
   // first listing has not answered yet (useRoomPosts `unconfirmed`). Said under the newest post until it has.
   const unconfirmed = isUnconfirmed(feed)
+  // Nobody answered, and the kept posts stay (useRoomPosts `saved`). While the member's own retry of the room is out it
+  // is said as updating; a retry nobody asked for leaves the line as it is.
+  const [retrying, setRetrying] = useState(false)
+  useEffect(() => {
+    if (retrying && !state.reading && !state.refreshing) setRetrying(false)
+  }, [retrying, state.reading, state.refreshing])
+  const saved = feed.saved === true && !retrying
+  const { reload: reloadRoom } = state
+  const { pollNow: askListing } = feed
+  const trySavedAgain = useCallback(() => {
+    if (room) return askListing()
+    setRetrying(true)
+    reloadRoom()
+  }, [room, askListing, reloadRoom])
   // The room as Messages' row has it (kept across runs, rowsAtStart): what the bar's title is drawn from until the room
   // itself is read. Never a room not joined: that one says so in place of its posts, once read.
   const row = useRoomRows().rows.find((shownRow) => shownRow.roomId === roomId)
@@ -614,14 +631,15 @@ const Room: React.FC = () => {
   // (useRoomPosts `seedBeforeRoom`) and the composer with Send held. Until 279.5 this drew only a spinner (YJPT-6WC8);
   // until 282 the posts under a plain name, with no header card, composer or sender names, for the ~3 s the room took.
   const known = room && roomCapabilities ? { room, capabilities: roomCapabilities } : undefined
-  const drawnEarly = !known && !state.unreachable && (!!lastKnown || (unconfirmed && !!feed.posts?.length))
+  const drawnEarly =
+    !known && (!state.unreachable || feed.saved === true) && (!!lastKnown || (unconfirmed && !!feed.posts?.length))
   if (!known && !drawnEarly)
     return (
       <SafeAreaView style={styles.container} edges={edges} testID={testIdWithKey('RoomScreen')}>
         <SampleDataBanner service={service} />
         {state.unreachable ? (
           <View style={styles.centered}>
-            <ThemedText testID={testIdWithKey('RoomReadFailed')}>{t('Rooms.AgentUnknown')}</ThemedText>
+            <ThemedText testID={testIdWithKey('RoomReadFailed')}>{t('Rooms.RoomReadFailed')}</ThemedText>
             <Button
               title={t('Rooms.TryAgain')}
               buttonType={ButtonType.Secondary}
@@ -825,6 +843,8 @@ const Room: React.FC = () => {
                       <ThemedText style={styles.tryAgain}>{t('Rooms.TryAgain')}</ThemedText>
                     </Pressable>
                   </View>
+                ) : saved && shown.length > 0 ? (
+                  <RoomSaved onTryAgain={trySavedAgain} />
                 ) : unconfirmed && shown.length > 0 ? (
                   <RoomFromLastTime />
                 ) : null

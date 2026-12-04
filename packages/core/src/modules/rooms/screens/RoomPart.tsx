@@ -106,7 +106,7 @@ const RoomPart: React.FC = () => {
       <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']} testID={testIdWithKey('RoomPart')}>
         {state.unreachable ? (
           <View style={styles.centered}>
-            <ThemedText testID={testIdWithKey('RoomReadFailed')}>{t('Rooms.AgentUnknown')}</ThemedText>
+            <ThemedText testID={testIdWithKey('RoomReadFailed')}>{t('Rooms.RoomReadFailed')}</ThemedText>
             <Button
               title={t('Rooms.TryAgain')}
               buttonType={ButtonType.Secondary}

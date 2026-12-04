@@ -3363,6 +3363,8 @@
     "PostRewrote": "A réécrit le message de {{name}}",
     "PostArrivedLate": "Arrivé en retard. Il indique avoir été écrit le {{when}}.",
     "PostsFailed": "Impossible de lire les messages de ce salon. Tirez vers le bas pour réessayer.",
+    "RoomReadFailed": "Impossible de charger ce salon. Réessayez plus tard.",
+    "SavedMayBeOld": "Impossible de charger ce salon. Ces messages sont enregistrés et peuvent être anciens.",
     "RefreshFailed": "Actualisation impossible",
     "FromLastTimeUpdating": "De la dernière fois · Mise à jour…",
     "PostsNone": "Aucun message pour l'instant.",
