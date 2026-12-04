@@ -712,7 +712,7 @@ export class VtiMediatorSession {
       /**
        * Who opened this session, as a short fixed tag (`vta-client`, `wallet-mailbox`, …), said when it starts and
        * when it renews. A mediator keeps one socket per DID, and two sessions of one DID renewing in the same
-       * millisecond is how a `duplicate-channel` begins (report JCVS-7Z5K): the tag says whose the second one is.
+       * millisecond is how a `duplicate-channel` seen on a phone began: the tag says whose the second one is.
        */
       owner?: string
     } = {}

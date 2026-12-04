@@ -1,7 +1,7 @@
 /**
  * A mediator session says whose it is when it starts and when it renews: its owner's tag and the last 6 characters of
  * its DID, never the whole DID. A mediator keeps one socket per DID; two sessions of one DID renewing in the same
- * millisecond is how a `duplicate-channel` begins (report JCVS-7Z5K), and these lines say whose the second one is.
+ * millisecond is how a `duplicate-channel` seen on a phone began, and these lines say whose the second one is.
  */
 import { VtiMediatorSession, type VtiClientIdentity, type VtiMediatorEndpoints } from '../module/VtiMediatorTransport'
 
