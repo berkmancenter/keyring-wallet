@@ -24,7 +24,7 @@ say "opened at $(date -u +%T)"
 for _ in $(seq 1 30); do
   sleep 2
   # A crash, in Java or in JS, ends the check at once.
-  if adb logcat -d -s AndroidRuntime:E ReactNativeJS:E ReactNative:E 2>/dev/null \
+  if adb logcat -d -s AndroidRuntime:E ReactNativeJS:E ReactNative:E HotUpdaterRecovery:E 2>/dev/null \
     | grep -qE 'FATAL EXCEPTION|JavascriptException|Unhandled JS Exception|Fatal Error'; then
     fail "the app crashed $(( $(date +%s) - started )) s after it opened"
   fi

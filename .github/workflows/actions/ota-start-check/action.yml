@@ -89,7 +89,10 @@ runs:
           (cd app && npx react-native bundle --platform android --dev false --entry-file index.js \
             --bundle-output "$out/index.android.bundle.js" --assets-dest "$out/res" > "$out/bundle.log" 2>&1) \
             || { tail -20 "$out/bundle.log"; echo "::error::the JS bundle did not build"; exit 1; }
-          "$rn/sdks/hermesc/linux64-bin/hermesc" -emit-binary -O -out "$out/index.android.bundle" "$out/index.android.bundle.js"
+          # Hermes prints thousands of long warnings; they go to a file, or they cut the run's log off before the check.
+          "$rn/sdks/hermesc/linux64-bin/hermesc" -emit-binary -O -out "$out/index.android.bundle" "$out/index.android.bundle.js" \
+            > "$out/hermesc.log" 2>&1 || { tail -20 "$out/hermesc.log"; echo "::error::Hermes did not compile the bundle"; exit 1; }
+          echo "Hermes compiled the bundle ($(grep -c 'warning:' "$out/hermesc.log") warnings, kept out of this log)"
           echo "built the bundle from the checkout in $(( $(date +%s) - started )) s"
         fi
         echo "bundle sha256 $(sha256sum "$out/index.android.bundle" | cut -c1-12)"
@@ -123,6 +126,7 @@ runs:
 
     # The gate's emulator (gate-smoke.yml): API 33, google_apis, pixel_6, x86_64, the one arch the runners accelerate.
     - name: Start the app on an emulator
+      id: start
       if: steps.apk.outputs.skip == 'false'
       uses: reactivecircus/android-emulator-runner@v2
       with:
@@ -142,11 +146,14 @@ runs:
       shell: bash
       run: |
         if [ "${{ steps.apk.outputs.skip }}" = true ]; then echo "result=skipped" >> "$GITHUB_OUTPUT"
-        elif [ "${{ job.status }}" = success ]; then echo "result=pass" >> "$GITHUB_OUTPUT"
+        # Only the emulator step's own outcome: inside a composite action, job.status still reads "success" here
+        # after a step of this action has failed.
+        elif [ "${{ steps.start.outcome }}" = success ]; then echo "result=pass" >> "$GITHUB_OUTPUT"
         else echo "result=fail" >> "$GITHUB_OUTPUT"; fi
 
+    # On a pass too, so the screenshot shows the first screen the check saw.
     - name: Keep what the check saw
-      if: failure()
+      if: always() && steps.apk.outputs.skip == 'false'
       uses: actions/upload-artifact@v4
       with:
         name: ota-start-check-${{ github.run_id }}-${{ github.run_attempt }}
