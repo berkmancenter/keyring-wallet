@@ -55,6 +55,8 @@
     "AgentChatState": ["src/modules/connected-agents/screens/AgentChatView.tsx"],
     "AgentCheckAgain": ["src/modules/connected-agents/screens/AgentPrerequisiteView.tsx"],
     "AgentChips": ["src/modules/trust-tasks/screens/AgentChips.tsx"],
+    "AgentCodeClose": ["src/screens/agents/AiAgentsScreen.tsx"],
+    "AgentCodeRefused": ["src/screens/agents/AiAgentsScreen.tsx"],
     "AgentCommunityHighlighted": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
     "AgentContactCard": [
       "src/modules/connected-agents/components/AgentContactCard.tsx",

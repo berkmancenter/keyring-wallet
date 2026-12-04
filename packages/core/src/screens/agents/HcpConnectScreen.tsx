@@ -26,6 +26,7 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 
 import Button, { ButtonType } from '../../components/buttons/Button'
 import { ThemedText } from '../../components/texts/ThemedText'
+import { useConnectRunning } from '../../modules/connected-agents/agentCodeHooks'
 import { readHcpConnectLink } from '../../modules/connected-agents/hcp/connectLink'
 import { useHcpApproveFlow } from '../../modules/connected-agents/hcp/hooks'
 import HcpConnectFlowView from '../../modules/connected-agents/hcp/screens/HcpConnectFlowView'
@@ -125,12 +126,17 @@ const HandOffToBase: React.FC<{ navigation: HcpConnectScreenProps['navigation'];
   return null
 }
 
+/** The flow's states in which it is under way; any other has ended. */
+const HCP_RUNNING: ReadonlySet<string> = new Set(['idle', 'waiting', 'numberEntry', 'approve', 'approving'])
+
 const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }) => {
   const { t } = useTranslation()
   const flow = useHcpApproveFlow()
   const link = useMemo(() => readHcpConnectLink(route.params.link), [route.params.link])
   const [name, setName] = useState<string | undefined>()
   const { state } = flow
+  // Only while it runs: a code that arrives meanwhile does not take its place (agentCode.ts).
+  useConnectRunning(link !== undefined && (name === undefined || HCP_RUNNING.has(state.state)))
 
   const back = useCallback(() => navigation.navigate(Screens.AiAgents), [navigation])
   useEffect(() => {

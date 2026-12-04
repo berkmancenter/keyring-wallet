@@ -23,6 +23,7 @@ import { useTheme } from '../contexts/theme'
 import { MyAgentStackParams, Screens } from '../types/navigators'
 
 import { useDefaultStackOptions } from './defaultStackOptions'
+import { holdingAgentCode } from './holdingAgentCode'
 import { inConnectedAgentsRoot } from './inConnectedAgentsRoot'
 import { roomScreens, vtaScreens } from './VtaStack'
 
@@ -32,14 +33,14 @@ interface MyAgentStackProps {
 }
 
 const AiAgents = inConnectedAgentsRoot(AiAgentsScreen)
-const AgentDetails = inConnectedAgentsRoot(AgentDetailsScreen)
+const AgentDetails = inConnectedAgentsRoot(holdingAgentCode(AgentDetailsScreen))
 const ConnectAgent = inConnectedAgentsRoot(ConnectAgentScreen)
-const AgentMemories = inConnectedAgentsRoot(AgentMemoriesScreen)
-const AgentChat = inConnectedAgentsRoot(AgentChatScreen)
+const AgentMemories = inConnectedAgentsRoot(holdingAgentCode(AgentMemoriesScreen))
+const AgentChat = inConnectedAgentsRoot(holdingAgentCode(AgentChatScreen))
 const HcpConnect = inConnectedAgentsRoot(HcpConnectScreen)
-const HcpNewMemory = inConnectedAgentsRoot(HcpNewMemoryScreen)
-const HcpWhatItSaw = inConnectedAgentsRoot(HcpWhatItSawScreen)
-const HcpAgentDetails = inConnectedAgentsRoot(HcpAgentDetailsScreen)
+const HcpNewMemory = inConnectedAgentsRoot(holdingAgentCode(HcpNewMemoryScreen))
+const HcpWhatItSaw = inConnectedAgentsRoot(holdingAgentCode(HcpWhatItSawScreen))
+const HcpAgentDetails = inConnectedAgentsRoot(holdingAgentCode(HcpAgentDetailsScreen))
 
 /**
  * The My Agent tab. With agent connect's developer switch off, the VTA's screens (`VtaStack.tsx`'s lists), as always.
