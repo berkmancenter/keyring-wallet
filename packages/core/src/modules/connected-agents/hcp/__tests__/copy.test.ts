@@ -17,6 +17,8 @@ const KEYS: HcpCopyKey[] = [
   'StatusExpired',
   'StatusRevoked',
   'RevokeTelling',
+  // Added for the VTA's grant list showing the grant revoked while the notice is still being sent.
+  'RevokeWaitingForAgent',
   'RevokeTold',
   'RevokeNotTold',
   'RevokeTitle',
@@ -131,7 +133,13 @@ describe('HCP_COPY', () => {
     expect(line.source).toBe('PROPOSED')
     expect(hcpPlaceholders(line.en)).toEqual([])
     for (const lang of ['en', 'fr', 'ptBr'] as const) {
-      for (const key of ['RevokeTelling', 'RevokeTold', 'RevokeNotTold', 'RevokeNotToldPast'] as const) {
+      for (const key of [
+        'RevokeTelling',
+        'RevokeWaitingForAgent',
+        'RevokeTold',
+        'RevokeNotTold',
+        'RevokeNotToldPast',
+      ] as const) {
         expect(HCP_COPY[key][lang].startsWith(`${line[lang]} `)).toBe(true)
       }
     }
@@ -147,6 +155,15 @@ describe('HCP_COPY', () => {
       expect(HCP_COPY.RevokeNotToldPast[lang]).not.toBe(HCP_COPY.RevokeNotTold[lang])
       expect(HCP_COPY.RevokeAlreadyEnded[lang]).not.toBe(HCP_COPY.RevokeAlreadyDisconnected[lang])
     }
+  })
+
+  it('the line for a grant the VTA lists revoked is PROPOSED, names no one, and says it waits for the agent', () => {
+    const line = HCP_COPY.RevokeWaitingForAgent
+    expect(line.en).toBe('Revoked. Waiting for the agent to confirm.')
+    expect(line.source).toBe('PROPOSED')
+    expect(hcpPlaceholders(line.en)).toEqual([])
+    expect(line.fr).not.toBe(line.en)
+    expect(line.ptBr).not.toBe(line.en)
   })
 
   // control: the opening check bites on a line that does not open with "Revoked.".

@@ -13,7 +13,12 @@ import React, { useEffect, useRef } from 'react'
 import { useHcpNoticePoll } from '../../modules/connected-agents/hcp/hooks'
 
 const HcpNoticePoll: React.FC<{ id: string; onChange: () => void }> = ({ id, onChange }) => {
-  const state = useHcpNoticePoll(id)?.notice?.state
+  const notice = useHcpNoticePoll(id)?.notice
+  // Telling becomes "revoked, waiting for the agent" with the same state: the flag is news too.
+  const state =
+    notice === undefined
+      ? undefined
+      : `${notice.state}${notice.state === 'telling' && notice.vtaRevoked ? ':vtaRevoked' : ''}`
   const seen = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (state === undefined) return

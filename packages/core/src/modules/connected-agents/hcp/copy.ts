@@ -27,6 +27,7 @@ export type HcpCopyKey =
   | 'StatusExpired'
   | 'StatusRevoked'
   | 'RevokeTelling'
+  | 'RevokeWaitingForAgent'
   | 'RevokeTold'
   | 'RevokeNotTold'
   | 'RevokeNothingDisclosed'
@@ -147,6 +148,13 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     fr: 'Révoqué. Nous prévenons « {{name}} »…',
     ptBr: 'Revogado. Avisando "{{name}}"…',
     source: 'companion finding 6',
+  },
+  // The VTA's grant list shows the grant revoked while the notice is still being sent.
+  RevokeWaitingForAgent: {
+    en: 'Revoked. Waiting for the agent to confirm.',
+    fr: "Révoqué. En attente de la confirmation de l'agent.",
+    ptBr: 'Revogado. Aguardando a confirmação do agente.',
+    source: 'PROPOSED',
   },
   RevokeTold: {
     en: 'Revoked. "{{name}}" was told at {{time}}.',
