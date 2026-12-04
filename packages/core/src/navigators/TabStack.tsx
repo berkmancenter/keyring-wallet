@@ -69,6 +69,8 @@ import ContactStack from './ContactStack'
 import CredentialStack from './CredentialStack'
 import MessageStack from './MessageStack'
 import MyAgentStack from './MyAgentStack'
+import { openOutsideAgentCode } from './outsideAgentCode'
+import { useForgetExpiredAgentCode } from './useForgetExpiredAgentCode'
 import SettingStack from './SettingStack'
 import { BaseTourID } from '../types/tour'
 import QRCodeExchangeSlider from '../modules/vrc/components/QRCodeExchangeSlider'
@@ -86,6 +88,7 @@ const TabStack: React.FC = () => {
   const { assertNetworkConnected } = useNetwork()
   const { TabTheme, TextTheme, Assets, NavigationTheme, GradientTheme } = useTheme()
   const [store, dispatch] = useStore()
+  useForgetExpiredAgentCode(store.authentication.didAuthenticate)
   const { agent } = useAgent()
   // Disappearing messages: due ones are deleted here, once unlocked, on each return to the foreground, and every minute.
   useChatExpirySweep(agent)
@@ -219,6 +222,20 @@ const TabStack: React.FC = () => {
             log: (message, data) => logger.info(message, data),
           })
         ).then((outcome) => logger.info(`message wake: ${outcome}`))
+        return
+      }
+
+      // A code for connecting an agent (agentCode.ts), before the agent links below, which would say it can't be used:
+      // to the AI agents tab, through the main stack as they are. Nothing is sent for it here.
+      if (
+        openOutsideAgentCode(
+          deepLink,
+          navigation as unknown as { navigate: (name: string, params?: object) => void },
+          t,
+          toastBottomOffset
+        )
+      ) {
+        dispatch({ type: DispatchAction.ACTIVE_DEEP_LINK, payload: [undefined] })
         return
       }
 

@@ -7,6 +7,7 @@
  *
  * @module screens/agents/connectRoute
  */
+import { takeAgentCode } from '../../modules/connected-agents/agentCode'
 import { readHcpConnectLink } from '../../modules/connected-agents/hcp/connectLink'
 import type { StackNavigationProp } from '@react-navigation/stack'
 
@@ -20,8 +21,12 @@ export const connectRouteOf = (text: string): ConnectRoute => (readHcpConnectLin
 /** A My Agent stack screen's navigation, where both connect screens are registered. */
 type Navigates = Pick<StackNavigationProp<MyAgentStackParams>, 'navigate'>
 
-/** Open the path for `text` from a screen of the My Agent stack, where both are registered. */
+/**
+ * Open the path for `text` from a screen of the My Agent stack, where both are registered. A code that still waits for
+ * the tab (`agentCode.ts`) is dropped: this one is what was asked for last.
+ */
 export function openConnectFor(navigation: Navigates, text: string): void {
+  takeAgentCode()
   if (connectRouteOf(text) === 'hcp') navigation.navigate(Screens.HcpConnect, { link: text })
   else navigation.navigate(Screens.ConnectAgent, { link: text })
 }

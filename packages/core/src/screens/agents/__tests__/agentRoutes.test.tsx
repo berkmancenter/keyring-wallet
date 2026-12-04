@@ -22,6 +22,13 @@ import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet } from 'reac
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { requestBiometricConfirmationUI } from '../../../contexts/biometric-confirmation'
 import { ACT_SHEET_WAIT_MS, actWaitForTests } from '../../../modules/connected-agents/actWait'
+import {
+  agentCodeOnHold,
+  connectInProgress,
+  heldAgentCode,
+  openAgentCode,
+  takeAgentCode,
+} from '../../../modules/connected-agents/agentCode'
 import { setAgentConnectEnabled } from '../../../modules/connected-agents/agentConnectFlag'
 import { setAgentRoomsEnabled } from '../../../modules/connected-agents/agentRoomsFlag'
 import { hcpConnectLink } from '../../../modules/connected-agents/hcp/connectLink'
@@ -931,6 +938,16 @@ describe('Remove, while it runs', () => {
 describe('AiAgentsScreen: Extend from a row', () => {
   const list = () => show(<AiAgentsScreen {...screenProps(navigation())} />)
   const pressExtend = (view: ReturnType<typeof render>) => fireEvent.press(view.getByTestId(id('AgentRowExtend')))
+
+  it('while its sheet is open, a code that arrives waits (IN-1283)', () => {
+    const view = list()
+    expect(agentCodeOnHold()).toBe(false)
+    pressExtend(view)
+    expect(view.getByTestId(id('ExtendSheet'))).toBeTruthy()
+    expect(agentCodeOnHold()).toBe(true)
+    view.unmount()
+    expect(agentCodeOnHold()).toBe(false)
+  })
   beforeEach(() => (confirmOwner as jest.Mock).mockClear())
 
   it("the row's Extend opens the sheet and sends nothing: nothing is asked of the phone, nothing is extended", () => {
@@ -1480,6 +1497,87 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpConnect, { link: HCP_LINK })
       expect(nav.navigate).not.toHaveBeenCalledWith(Screens.ConnectAgent)
       expect(view.queryByTestId(id('ConnectScan'))).toBeNull()
+    })
+
+    // IN-1283: no Connect opens under the scanner, and of two codes the one scanned here is what was asked for last.
+    it('with the scanner open, a link from outside waits; a code scanned in it opens alone', () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      const nav = navigation()
+      const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+      expect(agentCodeOnHold()).toBe(false)
+      fireEvent.press(view.getByTestId(id('HcpAgentListConnect')))
+      expect(agentCodeOnHold()).toBe(true)
+      const outside = { navigate: jest.fn() }
+      act(() => void expect(openAgentCode(BASE_CODE(), outside, 'outside')).toBe('waits'))
+      expect([outside.navigate.mock.calls, nav.navigate.mock.calls]).toEqual([[], []])
+      fireEvent.press(view.getByTestId(id('ConnectScanPaste')))
+      fireEvent.changeText(view.getByTestId(id('ConnectScanLink')), HCP_LINK)
+      fireEvent.press(view.getByTestId(id('ConnectScanLinkContinue')))
+      expect(nav.navigate.mock.calls).toEqual([[Screens.HcpConnect, { link: HCP_LINK }]])
+      expect([agentCodeOnHold(), heldAgentCode()]).toEqual([false, undefined])
+    })
+
+    it.each(['idle', 'waiting', 'numberEntry', 'approve', 'approving'])(
+      'HcpConnect at %s is a connect in progress',
+      (state) => {
+        setAgentConnectEnabled(true)
+        setHcpEnabled(true)
+        mockHooks.useHcpApproveFlow = jest.fn(() => hcpFlow({ state, view: HCP_VIEW }))
+        const view = show(<HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK })} />)
+        expect(connectInProgress()).toBe(true)
+        fireEvent.changeText(view.getByTestId(id('HcpConnectNameField')), 'Notes helper')
+        fireEvent.press(view.getByTestId(id('HcpConnectNameContinue')))
+        expect(connectInProgress()).toBe(true)
+        view.unmount()
+        expect(connectInProgress()).toBe(false)
+      }
+    )
+
+    it.each([
+      [{ state: 'expired', message: { key: 'CodeExpired' } }],
+      [{ state: 'alreadyApproved', message: { key: 'AlreadyApproved' } }],
+      [{ state: 'wrongNumber', message: { key: 'WrongNumber' } }],
+      [{ state: 'approved', view: HCP_VIEW }],
+      [{ state: 'cancelled', message: { key: 'ApproveCancelled' } }],
+    ])('HcpConnect that ended (%j) is not a connect in progress', (state) => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      mockHooks.useHcpApproveFlow = jest.fn(() => hcpFlow(state))
+      const view = show(<HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK })} />)
+      fireEvent.changeText(view.getByTestId(id('HcpConnectNameField')), 'Notes helper')
+      fireEvent.press(view.getByTestId(id('HcpConnectNameContinue')))
+      expect(connectInProgress()).toBe(false)
+      view.unmount()
+    })
+
+    it('the list is not rebuilt when the words about a code come and go', () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      mockLane.current = 'base'
+      mockVta.did = 'did:web:vta'
+      const restored = { ...vtaAgent.getState(), linkRestored: true }
+      const state = jest.spyOn(vtaAgent, 'getState').mockReturnValue(restored)
+      let mounts = 0
+      const value = { agents: [], loading: false, read: true, refresh: jest.fn(async () => undefined) }
+      mockHooks.useAgentConnections = jest.fn(() => {
+        React.useEffect(() => void (mounts += 1), [])
+        return value
+      })
+      try {
+        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+        expect(mounts).toBe(1)
+        act(() => void openAgentCode(HCP_LINK, { navigate: jest.fn() }, 'person'))
+        expect(view.getByTestId(id('AgentCodeRefused'))).toBeTruthy()
+        fireEvent.press(view.getByTestId(id('AgentCodeClose')))
+        expect(view.queryByTestId(id('AgentCodeRefused'))).toBeNull()
+        expect(mounts).toBe(1)
+      } finally {
+        state.mockRestore()
+        mockLane.current = undefined
+        mockVta.did = undefined
+        takeAgentCode()
+      }
     })
 
     it("with HCP on, a tap on a card opens that connection's HCP details, never the base details", () => {
@@ -2661,6 +2759,48 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     expect(view.getByTestId(id(testId))).toBeTruthy()
   })
 
+  // IN-1283: only a running connect stands in the way of a code that arrives (agentCode.ts).
+  it.each([
+    [{ phase: 'idle' }, true],
+    [{ phase: 'awaitingScan', choice: pending.choice }, true],
+    [{ phase: 'awaitingNumber', ...pending }, true],
+    [{ phase: 'awaitingApproval', ...pending, disclosure: { requester: 'laptop' } }, true],
+    [
+      {
+        phase: 'awaitingEnrolment',
+        choice: pending.choice,
+        vtaDid: 'did:web:vta',
+        grantedContexts: [],
+        grantedAt: NOW,
+      },
+      true,
+    ],
+    [{ phase: 'failed', reason: 'foreign-vta' }, false],
+    [{ phase: 'expired' }, false],
+    [{ phase: 'locked', lockout: { locked: true, until: NOW + 60_000, minutesLeft: 1 } }, false],
+    [{ phase: 'cancelled' }, false],
+    [{ phase: 'notFinished' }, false],
+  ])('%j: a connect in progress, %s; none once the screen is gone', (state, running) => {
+    pairingIn(state)
+    const view = connect()
+    expect(connectInProgress()).toBe(running)
+    view.unmount()
+    expect(connectInProgress()).toBe(false)
+  })
+
+  it('a code the pairing cannot take, and a form that cannot start, are not a connect in progress', () => {
+    pairingIn({ phase: 'idle' })
+    const refused = show(<ConnectAgentScreen {...screenProps(navigation(), { link: 'https://example.com/no' })} />)
+    expect(refused.getByTestId(id('ConnectFailure'))).toBeTruthy()
+    expect(connectInProgress()).toBe(false)
+    refused.unmount()
+    mockHooks.useConnectGuard = jest.fn(() => 'notAdministrator')
+    const guarded = connect()
+    expect(connectInProgress()).toBe(false)
+    guarded.unmount()
+    mockHooks.useConnectGuard = jest.fn(() => 'ok')
+  })
+
   it('the form waits at "checking" while the personas are read, so a choice never goes without one', () => {
     pairingIn({ phase: 'idle' })
     mockHooks.usePersonaList = jest.fn(() => ({ personas: [], loading: true, failed: false, refresh: jest.fn() }))
@@ -3194,7 +3334,9 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     const names = screens.map((s) => s.name)
     expect(names.indexOf(Screens.HcpNewMemory)).toBe(names.indexOf(Screens.HcpConnect) + 1)
     const memory = screens.find((s) => s.name === Screens.HcpNewMemory)
-    expect((memory?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(HcpNewMemoryScreen)')
+    expect((memory?.component as React.FC).displayName).toBe(
+      'InConnectedAgentsRoot(HoldingAgentCode(HcpNewMemoryScreen))'
+    )
     expect((memory?.options as { title: string }).title).toBe('ConnectedAgents.NewMemory')
   })
 
@@ -3205,7 +3347,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     const names = screens.map((s) => s.name)
     expect(names.indexOf(Screens.HcpWhatItSaw)).toBe(names.indexOf(Screens.HcpNewMemory) + 1)
     const saw = screens.find((s) => s.name === Screens.HcpWhatItSaw)
-    expect((saw?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(HcpWhatItSawScreen)')
+    expect((saw?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(HoldingAgentCode(HcpWhatItSawScreen))')
     // The header says what the page is; the view draws its own heading, "What "<name>" read", under it.
     expect((saw?.options as { title: string }).title).toBe('What it read')
   })
@@ -3217,7 +3359,9 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     const names = screens.map((s) => s.name)
     expect(names.indexOf(Screens.HcpAgentDetails)).toBe(names.indexOf(Screens.HcpWhatItSaw) + 1)
     const details = screens.find((s) => s.name === Screens.HcpAgentDetails)
-    expect((details?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(HcpAgentDetailsScreen)')
+    expect((details?.component as React.FC).displayName).toBe(
+      'InConnectedAgentsRoot(HoldingAgentCode(HcpAgentDetailsScreen))'
+    )
     const options = details?.options as (a: { route: { params: { name: string } } }) => { title: string }
     expect(options({ route: { params: { name: 'Notes helper' } } }).title).toBe('Notes helper')
   })
@@ -3233,7 +3377,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     const options = details?.options as (a: { route: { params: { name: string } } }) => { title: string }
     expect(options({ route: { params: { name: 'Notes helper' } } }).title).toBe('Notes helper')
     const component = details?.component as React.FC
-    expect(component.displayName).toBe('InConnectedAgentsRoot(AgentDetailsScreen)')
+    expect(component.displayName).toBe('InConnectedAgentsRoot(HoldingAgentCode(AgentDetailsScreen))')
   })
 
   it('reads the switch once, when the stack mounts', () => {
