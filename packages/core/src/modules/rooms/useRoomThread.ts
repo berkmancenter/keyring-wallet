@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { postOf, type RoomPost, withRepliesToReactions } from './roomPosts'
+import { postOf, reactionValueOf, type RoomPost, withRepliesToReactions } from './roomPosts'
 import { foldRoomRecords, type HeldRecord, type RoomThread } from './roomThread'
 import type { Identity, RoomsService } from './types'
 
@@ -68,13 +68,22 @@ export function useRoomThread(
   }, [service, roomId, actingAs, offPage])
 
   return useMemo(() => {
-    // Only what was read: a listing entry doesn't say what a record is, and the first version seen stays.
+    // Only what was read: a listing entry doesn't say what a record is, and the first version seen stays. A reaction's
+    // value follows its own author's later versions only, so an empty version by anyone else leaves it counted.
     for (const post of posts) {
-      if (post.unread || post.retracted || heldNow.current.has(post.key)) continue
+      if (post.unread || post.retracted) continue
+      const value = post.kind === 'reaction' ? reactionValueOf(post) : undefined
+      const was = heldNow.current.get(post.key)
+      if (was) {
+        const sameAuthor = !!was.author && !!post.author && was.author.did === post.author.did
+        if (value !== undefined && sameAuthor && value !== was.value) heldNow.current.set(post.key, { ...was, value })
+        continue
+      }
       heldNow.current.set(post.key, {
         author: post.author,
         kind: post.kind,
         reactsTo: post.kind === 'reaction' ? post.inReplyTo?.key : undefined,
+        ...(value !== undefined ? { value, mine: post.mine } : {}),
       })
     }
     const marked = targets.size ? withAnswersToTargets(posts, targets) : posts

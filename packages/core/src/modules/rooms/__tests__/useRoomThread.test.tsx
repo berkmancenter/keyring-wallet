@@ -37,6 +37,24 @@ describe('useRoomThread', () => {
     expect(result.current.held.get('m')?.author).toBe(noor)
   })
 
+  test("a reaction's held value follows its own author only; emptied by someone else, it keeps counting", () => {
+    const like = (version: number, value: string, author: Identity) =>
+      post('r', { version, kind: 'reaction', inReplyTo: { key: 'a' }, text: toInertText(value), author })
+    const { result, rerender } = hook(jest.fn(), [like(1, '👍', noor), post('a')])
+    expect(result.current.held.get('r')?.value).toBe('👍')
+    // Its author changes it: the held value moves with it.
+    rerender({ posts: [like(2, '🎉', noor), post('a')], room: 'room' })
+    expect(result.current.held.get('r')?.value).toBe('🎉')
+    // Someone else writes another value: counted for them, and the held value stays the author's.
+    rerender({ posts: [like(3, '👎', ines), post('a')], room: 'room' })
+    expect(result.current.held.get('r')?.value).toBe('🎉')
+    // Someone else empties it: the author's held value goes on counting, for the author.
+    rerender({ posts: [like(4, '', ines), post('a')], room: 'room' })
+    expect(result.current.reactions.get('a')?.map((t) => [t.value, t.others.map((o) => o.did)])).toEqual([
+      ['🎉', [noor.did]],
+    ])
+  })
+
   test('a record that could not be read is not held: its listing says nothing of what it is', () => {
     const { result } = hook(jest.fn(), [post('m', { unread: true })])
     expect(result.current.held.has('m')).toBe(false)
