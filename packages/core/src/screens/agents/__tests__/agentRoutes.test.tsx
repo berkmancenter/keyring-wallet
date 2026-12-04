@@ -3488,8 +3488,8 @@ describe('ListContacts with the agents', () => {
     }
   })
 
-  // Which agents are listed is `agentContacts`' rule, so each status is tried through it: a row opens its chat, and one
-  // whose access has ended, or that never finished connecting, has no row to tap.
+  // Which agents are listed is decided by `isContactStatus`, asked here; the list itself is a fake. A row opens its chat,
+  // and one whose access has ended, or that never finished connecting, has no row to tap.
   it.each(AGENT_STATUSES.map((status) => [status]))('an agent that is %s', (status) => {
     setAgentConnectEnabled(true)
     mockChatService = {}
@@ -3511,6 +3511,13 @@ describe('ListContacts with the agents', () => {
     } finally {
       mockChatService = undefined
     }
+  })
+
+  it('asks for the agents as shown, so they are read again on each return to the list', () => {
+    setAgentConnectEnabled(true)
+    mockHooks.useAgentContacts = jest.fn(() => [])
+    show(<ListContacts />)
+    expect(mockHooks.useAgentContacts).toHaveBeenLastCalledWith(true)
   })
 
   it('with no agent chat to open, the agents are among the people by name, and one opens its details in My Agent', () => {

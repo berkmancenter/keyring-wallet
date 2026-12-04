@@ -52,8 +52,10 @@ const administeredVta = () => administeredVtaDid(vtaAgent.getState())
  * inside `ConnectedAgentsRoot`.
  */
 const WithAgentContacts: React.FC<{
+  /** The list is the screen shown: the agents are read again on each return to it. */
+  focused: boolean
   children: (agents: AgentContactRow[], chat: boolean) => React.ReactElement
-}> = ({ children }) => children(useAgentContacts(), useAgentChatService() !== undefined)
+}> = ({ focused, children }) => children(useAgentContacts(focused), useAgentChatService() !== undefined)
 
 const ListContacts: React.FC = () => {
   const { t } = useTranslation()
@@ -374,7 +376,7 @@ const ListContacts: React.FC = () => {
   if (agentConnect && vtaDid)
     return (
       <ConnectedAgentsRoot>
-        <WithAgentContacts>{list}</WithAgentContacts>
+        <WithAgentContacts focused={screenIsFocused}>{list}</WithAgentContacts>
       </ConnectedAgentsRoot>
     )
   return list([])

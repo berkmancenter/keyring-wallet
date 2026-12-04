@@ -1,10 +1,10 @@
 /**
  * The agent chat's route (plan §7.9; backlog 2 R3): `AgentChatView` over fb-C4's `useAgentChat(agentId)`, registered
- * in MessageStack and MyAgentStack with the developer switch on. The header is the stack's, as a contact chat's is (run
- * 1 on 283, F3): `AgentChatHeaderTitle` (the robot, the name, "AI agent", "Belongs to {owner}") as its title and a
- * Details button on its right, each opening the agent's details. From My Agent that is the screen beside this one; from
- * Messages it opens My Agent's, over its own screens, as the Contacts rows do; and when the details are the screen this
- * chat was opened from (their Message button), it goes back to them rather than stack a second copy.
+ * in MessageStack, ContactStack and MyAgentStack with the developer switch on. The header is the stack's, as a contact
+ * chat's is (run 1 on 283, F3): `AgentChatHeaderTitle` (the robot, the name, "AI agent", "Belongs to {owner}") as its
+ * title and a Details button on its right, each opening the agent's details. From My Agent that is the screen beside
+ * this one; from Messages and Contacts it opens My Agent's, over its own screens; and when the details are the screen
+ * this chat was opened from (their Message button), it goes back to them rather than stack a second copy.
  *
  * A container only: it reads the hook and passes props.
  * - Each message the person sent carries the hook's delivery state, and "Try again" is the hook's `retry`.
@@ -35,7 +35,7 @@ import { testIdWithKey } from '../../utils/testable'
 
 type HeaderParts = { tintColor?: string; style?: React.ComponentProps<typeof AgentChatHeaderTitle>['style'] }
 
-/** The route's params and the navigation it uses, the same in MessageStack and MyAgentStack. */
+/** The route's params and the navigation it uses, the same in MessageStack, ContactStack and MyAgentStack. */
 export interface AgentChatScreenProps {
   navigation: {
     goBack: () => void

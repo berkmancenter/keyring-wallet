@@ -14,6 +14,7 @@ import ContactStack from '../ContactStack'
 jest.unmock('@react-navigation/native')
 jest.unmock('@react-navigation/core')
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
+// The wrapper is left out here: the probes need none of its services. contactsAgentChatRoot.test.tsx has the real one.
 jest.mock('../inConnectedAgentsRoot', () => ({ inConnectedAgentsRoot: (Screen: unknown) => Screen }))
 jest.mock('../../modules/vrc/components/WitnessHeaderButton', () => ({ __esModule: true, default: () => null }))
 jest.mock('../../components/tour/AttachTourStep', () => ({
