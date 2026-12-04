@@ -164,7 +164,7 @@ export const MOCKUPS: Mockup[] = [
       s.cardRow('Noor Haddad', y, { trailing: 'chevron' })
       s.tabBar('contacts')
     },
-    omits: { primary: 'the Contacts list has no main action; tapping a row opens the contact’s details, for an agent its details screen (11).' },
+    omits: { primary: 'the Contacts list has no main action; tapping a row opens the contact’s details, for an agent its chat.' },
     notes: ['The agent row comes from Keyring’s own agent records, sorted among the people. Its own card: the mark "AI agent", "Your AI agent" in place of badges, no photo, a dashed edge (drawn solid here) (§3.14).', 'Sample names; "AI" marks the card.'],
   },
   {

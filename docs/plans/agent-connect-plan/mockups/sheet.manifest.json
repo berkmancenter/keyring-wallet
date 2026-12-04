@@ -7,7 +7,7 @@
   "height": 10392,
   "sheet": {
     "file": "sheet.png",
-    "sha256": "9a1f175ca5dc2bfe0da8268e8d8c3c055ef1d677a23ef7fb4fa24e58ef38b199"
+    "sha256": "68fabe7a44cab315581ebc2923d2c87db70423fe73ac5938266796a40fe50385"
   },
   "svgs": {
     "01-connect-name.svg": "0cfbac8d3687acca3d420623522ffde74edd586e96f38085232d2dc2eb40f151",
@@ -18,7 +18,7 @@
     "06-agent-list.svg": "a7ad3c88ebf78b2e65b2664234d55e7424107261bc9c1da66579246851ec7011",
     "07-agent-sheet.svg": "1134cacb94c665e5a561c28a40af643b0dcb0372f95f84c7b643cad676c7fd5b",
     "08-answers-others-confirm.svg": "d4e76511f239555c2303129cf175ee614205fd4b2b161ebabbcd6f89fc9fecc3",
-    "09-contacts-agent-row.svg": "e73605624fbef6f9f01bb4823dd68eef0f2554c83e5d8622911ccc3a9efeed42",
+    "09-contacts-agent-row.svg": "d5fefab3b32322b4535a1ce29919d14168c9aade1105ca7478a121ea1d0d6bbb",
     "10-messages-agent-row.svg": "a26c29c5a0116435f687cafa90e07c0ff781bff2b18da52455d9e4c69de85392",
     "11-agent-details.svg": "a7079d2a976a763604ef87a404104eb81e146a30a3233c549731dd1a9b159bec",
     "12-composer-add-sheet.svg": "fb504fe5dafc63c83d422a80df0422c5f0bb890c4f264f226820b2d03d2e83bb",

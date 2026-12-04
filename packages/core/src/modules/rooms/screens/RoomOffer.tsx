@@ -13,7 +13,7 @@ import { useAgent } from '@bifold/react-hooks'
 import { useNavigation, useRoute } from '@react-navigation/native'
 import { StackNavigationProp } from '@react-navigation/stack'
 import type { TFunction } from 'i18next'
-import React from 'react'
+import React, { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -60,7 +60,7 @@ export function acceptFailureText(t: TFunction, refusal?: AcceptRefusal): { text
   return key ? { text: t(key) as string, final: !refusal.retryable } : generic
 }
 
-const RoomOffer: React.FC = () => {
+const RoomOfferScreen: React.FC = () => {
   const { t } = useTranslation()
   const { ColorPalette } = useTheme()
   const { agent } = useAgent()
@@ -68,6 +68,14 @@ const RoomOffer: React.FC = () => {
   const offerRef = (useRoute()?.params as { offerRef?: string } | undefined)?.offerRef ?? ''
   const service = useRoomsService()
   const state = useRoomOffer(service, offerRef)
+  // What this screen asked for may end after it: it moves the stack only while it is the one shown.
+  const shown = useRef(true)
+  useEffect(() => {
+    shown.current = true
+    return () => {
+      shown.current = false
+    }
+  }, [])
   const { preview, step } = state
   const busy = step === 'accepting' || step === 'hiding'
   const final = state.actFailed === 'accept' && acceptFailureText(t, state.refusal).final
@@ -112,11 +120,11 @@ const RoomOffer: React.FC = () => {
       if (!confirmed.success) return
     }
     const roomId = await state.accept()
-    if (roomId) navigation.replace(Screens.Room, { roomId })
+    if (roomId && shown.current) navigation.replace(Screens.Room, { roomId })
   }
 
   const onHide = async () => {
-    if (await state.hide()) navigation.goBack()
+    if ((await state.hide()) && shown.current) navigation.goBack()
   }
 
   const body = () => {
@@ -233,6 +241,12 @@ const RoomOffer: React.FC = () => {
       </ScrollView>
     </SafeAreaView>
   )
+}
+
+/** An offer's screen starts new for each offer: the navigator keeps one route and changes its params. */
+const RoomOffer: React.FC = () => {
+  const params = useRoute()?.params as { offerRef?: string } | undefined
+  return <RoomOfferScreen key={params?.offerRef ?? ''} />
 }
 
 export default RoomOffer
