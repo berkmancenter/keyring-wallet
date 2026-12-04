@@ -102,7 +102,13 @@ import {
 import { EnrolmentError, submitEnrolment, waitForGrant } from './vtaEnrolment'
 import { migratePersonaKeys } from './vtaKeyMigration'
 import { forgetKeyCopy, setInMemoryKeyFetcher } from './vtaKeys'
-import { VTA_UNLINKING_EVENT } from './unlinkEvent'
+import {
+  newUnlinkToken,
+  VTA_UNLINK_BEGUN_EVENT,
+  VTA_UNLINK_OVER_EVENT,
+  VTA_UNLINKING_EVENT,
+  type UnlinkPair,
+} from './unlinkEvent'
 import { dropPresenceRegistration } from './vtaPresence'
 import {
   initialLinkState,
@@ -1672,10 +1678,16 @@ export class VtaAgentController {
   async unlinkAgent(agent: Agent, vtaDid: string): Promise<void> {
     // Before anything of it is let go: what the phone keeps for its identities goes with it (unlinkEvent).
     DeviceEventEmitter.emit(VTA_UNLINKING_EVENT, { vtaDid })
+    const pair: UnlinkPair = { token: newUnlinkToken(), vtaDid }
+    DeviceEventEmitter.emit(VTA_UNLINK_BEGUN_EVENT, pair)
     dropPresenceRegistration(vtaDid)
     const link = this.state.link
-    if ((link.kind === 'linked' || link.kind === 'revoked') && link.vtaDid === vtaDid) return this.unlink(agent)
-    if (this.state.unlinkingOthers?.[vtaDid] === 'unlinking') return
+    if ((link.kind === 'linked' || link.kind === 'revoked') && link.vtaDid === vtaDid)
+      return this.unlink(agent, pair.token)
+    if (this.state.unlinkingOthers?.[vtaDid] === 'unlinking') {
+      DeviceEventEmitter.emit(VTA_UNLINK_OVER_EVENT, pair)
+      return
+    }
     this.markUnlinkingOther(vtaDid, 'unlinking')
     let gone = false
     try {
@@ -1683,6 +1695,7 @@ export class VtaAgentController {
       gone = !this.state.agents?.some((a) => a.vtaDid === vtaDid)
     } finally {
       this.markUnlinkingOther(vtaDid, gone ? undefined : 'failed')
+      DeviceEventEmitter.emit(VTA_UNLINK_OVER_EVENT, pair)
     }
   }
 
@@ -1842,10 +1855,13 @@ export class VtaAgentController {
    * them back. Never throws; a store that fails to clear is retried at the
    * next unlink, and the phone is unlinked either way.
    */
-  async unlink(agent: Agent): Promise<void> {
+  async unlink(agent: Agent, begun?: string): Promise<void> {
     const vtaDid = this.state.link.kind === 'notLinked' ? undefined : this.state.link.vtaDid
     // Before anything of it is let go: what the phone keeps for its identities goes with it (unlinkEvent).
     DeviceEventEmitter.emit(VTA_UNLINKING_EVENT, { vtaDid })
+    // `begun`: the token of an unlinkAgent that came here, which has said its start already.
+    const pair: UnlinkPair = { token: begun ?? newUnlinkToken(), vtaDid }
+    if (!begun) DeviceEventEmitter.emit(VTA_UNLINK_BEGUN_EVENT, pair)
     if (vtaDid) dropPresenceRegistration(vtaDid)
     // Every state published until the next agent is up says an unlink is under
     // way, so no screen draws "Link your agent" in between (Phase 1).
@@ -1854,6 +1870,7 @@ export class VtaAgentController {
       await this.unlinkCurrent(agent, vtaDid)
     } finally {
       this.set({ unlinking: false })
+      DeviceEventEmitter.emit(VTA_UNLINK_OVER_EVENT, pair)
     }
   }
 
