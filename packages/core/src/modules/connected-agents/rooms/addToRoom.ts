@@ -74,6 +74,7 @@ import { isDrawableName } from '../chat/mentionReport'
 import { personaSigningKeyId, type SigningKeyIdOf } from '../driver'
 import { entryLive } from '../entryRead'
 import { AI_AGENT_KIND } from '../pairing'
+import { belongsToOtherVta } from '../revoke'
 import { roomContextsOf, statusOf } from '../status'
 import type { AgentConnection, AgentRoom } from '../types'
 import { buildVdcGrant, issueVdc, vdcScopeOf, vtaVdcSigner, type VdcProofVerifier, type VdcSignPort } from '../vdc'
@@ -125,6 +126,8 @@ export type RoomAddPorts = {
   control: Pick<AgentControl, 'sendRoomOffer' | 'sendVdcGrant'>
   communitySetting(communityDid: string, roomId: string): Promise<CommunityAgentsSetting>
   personaContextOf(personaDid: string): Promise<string | undefined>
+  /** The VTA `access` asks (the one linked now). A record with a `vtaDid` that differs is not asked about here. */
+  vtaDid?: string
 }
 
 /**
@@ -252,6 +255,8 @@ export async function addAgentToRoom(
   const record = await ports.connections.get(input.agentId)
   if (!record) return fail('noRecord')
   if (record.state !== 'active' || statusOf(record, ports.clock()) === 'expired') return fail('notOffered')
+  // A record made through another VTA than the one asked is not asked about: nothing is read or written.
+  if (belongsToOtherVta(record, ports.vtaDid)) return fail('notOffered')
   // Only an agent under the key its pairing confirmed: nothing is written, to the VTA or the record, for any other.
   if (!keyConfirmed(record)) return fail('notOffered')
   if (room.tier !== 'open' || !room.host) return fail('tierNotSupported')
@@ -502,6 +507,8 @@ async function settleOne(
     outcome.dropped.push(label)
     return
   }
+  // A record made through another VTA than the one asked is not asked about: the intent stays as it is.
+  if (belongsToOtherVta(record, ports.vtaDid)) return
   // A throw (the VTA not answering) keeps the intent: `settleRoomAdds` catches it.
   const read = await readEntry(ports.access, record)
   if (read.kind === 'partial') return

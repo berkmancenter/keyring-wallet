@@ -342,6 +342,26 @@ describe('keepConnected', () => {
 })
 
 // GTZW-ARKP: the persistent grant was stored and nothing sent it, as Extend's was.
+describe('keepConnected on a record made through another VTA than the one asked', () => {
+  it('the first read asks nothing: no intent, no update, the record untouched', async () => {
+    const record = { ...temporary(), vtaDid: 'did:webvh:vta.example:one' }
+    const asked = jest.fn(async () => ({ complete: true, matches: [] }))
+    const t = setup(record, { port: { findAgentEntries: asked } })
+    const ports = { ...t.ports, vtaDid: 'did:webvh:vta.example:two' }
+    expect(await keepConnected(ports, record.id)).toEqual({ ok: false, code: 'unreachable' })
+    expect(asked).not.toHaveBeenCalled()
+    expect(t.tasks).toEqual([])
+    expect(t.saved.byId.size).toBe(0)
+    expect(t.db.byId.get(record.id)).toEqual(record)
+  })
+
+  it('on the VTA it was made through, it is kept connected as before', async () => {
+    const record = { ...temporary(), vtaDid: 'did:webvh:vta.example:one' }
+    const t = setup(record)
+    expect(await keepConnected({ ...t.ports, vtaDid: 'did:webvh:vta.example:one' }, record.id)).toEqual({ ok: true })
+  })
+})
+
 describe('Keep it connected sends the persistent grant', () => {
   const withSend = (record: AgentConnection, answer?: () => Promise<unknown>, options = {}) => {
     const run = setup(record, options)

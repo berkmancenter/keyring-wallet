@@ -407,6 +407,7 @@ export function connectedAgentsServices(
     control: bound,
     communitySetting,
     personaContextOf,
+    vtaDid,
   })
   const rooms: RoomAgentsPort = {
     add: (input) =>

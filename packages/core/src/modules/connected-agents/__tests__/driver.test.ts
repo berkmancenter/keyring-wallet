@@ -15,7 +15,7 @@ import {
   type PairingLink,
   type SpentRequestStore,
 } from '../pairing'
-import { refusalError, vtaGrantRefusal } from '../testing/fixtures'
+import { agentRecord, refusalError, vtaGrantRefusal } from '../testing/fixtures'
 import type { AgentConnection } from '../types'
 import { KEYS_SIGN_DOCUMENT_TASK, type VdcSignPort } from '../vdc'
 
@@ -344,6 +344,37 @@ describe('a grant that cannot be issued (#1060 finding 19)', () => {
     t.advance(1)
     await t.driver.reconcilePairing()
     expect(t.connections.records.get(K_A)?.state).toBe('notFinished')
+  })
+})
+
+describe('a pairing row made through another VTA than the one linked now', () => {
+  const row = (over: Partial<AgentConnection> = {}) =>
+    agentRecord({
+      id: K_A,
+      agentDid: K_A,
+      state: 'pairing',
+      ownerPersonaDid: PERSONA,
+      vtaDid: 'did:webvh:vta.example:elsewhere',
+      createdAt: new Date(T0).toISOString(),
+      ...over,
+    })
+
+  it('is not issued a grant and is not marked "Not finished", past the ten minutes too', async () => {
+    const { vdcGrant: _none, ...pairing } = row()
+    const t = await setup([pairing as AgentConnection])
+    await t.driver.reconcilePairing()
+    t.advance(NOT_FINISHED_AFTER_MS + 1)
+    expect(await t.driver.reconcilePairing()).toEqual({ endsNotWritten: 0 })
+    expect(t.vta.signed).toEqual([])
+    expect(t.connections.records.get(K_A)).toMatchObject({ state: 'pairing' })
+    expect(t.connections.records.get(K_A)?.vdcGrant).toBeUndefined()
+  })
+
+  it('control: the same row made through the linked VTA is issued its grant', async () => {
+    const { vdcGrant: _none, ...pairing } = row({ vtaDid: VTA })
+    const t = await setup([pairing as AgentConnection])
+    await t.driver.reconcilePairing()
+    expect(t.connections.records.get(K_A)?.state).toBe('active')
   })
 })
 
