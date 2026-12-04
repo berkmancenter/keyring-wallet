@@ -485,6 +485,52 @@ describe('the first chat message goes once the introduction is sent', () => {
       expect(tried).toEqual(['A', 'A', 'A', 'B', 'A'])
     })
 
+    it('one too old to go by itself does not hold the next one back, and one that waited keeps why it waits', async () => {
+      const t = await freshPairing({ grantType: 'persistent', expiresAt: undefined })
+      await t.service.send(t.record.id, 'old, waiting')
+      await leftAs(t, 'old, left', 'sending')
+      t.service.stop()
+      t.clock.now += HELD_MESSAGE_MAX_AGE_MS
+      await t.introduce()
+      await leftAs(t, 'new', 'sending')
+      await t.service.start()
+      await settle()
+      expect(await t.agentReads()).toEqual(['new'])
+      expect(await t.messages()).toEqual([
+        ['notSent', 'notConfirmed'],
+        ['notSent', NOT_BY_ITSELF],
+        ['sent', 'sent/fenced'],
+      ])
+    })
+
+    it('one the carrier refuses is not followed by the next one at once: that one goes the next time', async () => {
+      const t = await introduced()
+      await leftAs(t, 'A', 'sending')
+      await leftAs(t, 'B', 'sending')
+      let tries = 0
+      t.answer.next = () => (++tries === 1 ? { result: 'refused', code: 'http 403' } : undefined)
+      await t.service.start()
+      await settle()
+      expect(await t.agentReads()).toEqual(['first'])
+      t.service.stop()
+      await t.service.start()
+      await settle()
+      expect(await t.agentReads()).toEqual(['first', 'B'])
+    })
+
+    it('CONTROL: the VTA linked now not known: nothing goes by itself, also to a record that names none', async () => {
+      const t = await freshPairing({}, null)
+      await t.introduce()
+      await t.service.send(t.record.id, 'first')
+      t.service.stop()
+      await t.set({ vtaDid: undefined } as never)
+      t.clock.now += SECOND
+      await leftAs(t, 'A', 'sending')
+      await t.service.start()
+      await settle()
+      expect((await t.messages()).at(-1)).toEqual(['notSent', NOT_BY_ITSELF])
+    })
+
     it('CONTROL: waiting for the agent is no failed try, however often', async () => {
       const t = await freshPairing()
       for (const text of ['A', 'B']) {

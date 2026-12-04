@@ -103,7 +103,7 @@ export const BEFORE_CARRIER = 'beforeCarrier'
 /** {@link DELIVERY_REASON_TAG}'s value for a message Keyring no longer sends by itself: it keeps its "Try again". */
 export const NOT_BY_ITSELF = 'notByItself'
 
-/** After this many tries in a row that did not go, a message by itself no longer holds back the ones after it. */
+/** After this many tries that did not go, a message by itself no longer holds back the ones after it. */
 export const HELD_BACK_TRIES = 3
 
 export type AgentChatState = 'connected' | 'waiting' | 'notConnected' | 'versionMismatch'
@@ -295,7 +295,7 @@ export class AgentChatService {
   private readonly mismatched = new Set<string>()
   /** The agents whose stored messages were read and none waits ({@link isHeld}); one that comes to wait ends it. */
   private readonly noneHeld = new Set<string>()
-  /** How often in a row a message sent by itself did not go, by event id. */
+  /** How often a message sent by itself did not go since the app started, by event id. */
   private readonly failedTries = new Map<string, number>()
   private readonly pacedTimers = new Map<string, unknown>()
   private unsubscribe: (() => void)[] = []
@@ -622,10 +622,7 @@ export class AgentChatService {
       const others = events.filter((e) => e !== event)
       if (event.eventType === 'message' && unansweredOf(others) >= AGENT_CHAT_STOP_AFTER) return
       const result = await this.deliver(record, event)
-      if (result.result === 'sent') {
-        this.failedTries.delete(event.eventId)
-        continue
-      }
+      if (result.result === 'sent') continue
       // Waiting for the agent, or for the mediator: so do the ones after it.
       if (result.result !== 'notSent' || event.getTag(DELIVERY_REASON_TAG) === 'notConfirmed') return
       const tries = (this.failedTries.get(event.eventId) ?? 0) + 1
