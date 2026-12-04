@@ -523,7 +523,7 @@ export class AgentChatCarrier {
     const opened = await this.lineFor(record, chatDid)
     if (!('result' in opened)) return 'open'
     // Said where a release build keeps it: the agent's replies cannot arrive while this stays so.
-    releaseWarn(`${LOG_PREFIX} listen for ${didPrefix(record.agentDid)}: ${sendOutcomeName(opened)}`)
+    releaseWarn(`${LOG_PREFIX} listen: ${sendOutcomeName(opened)}`)
     return opened
   }
 

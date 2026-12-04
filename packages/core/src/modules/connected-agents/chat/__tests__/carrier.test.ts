@@ -1013,6 +1013,8 @@ describe('every send says what it came to, by name, where a release build keeps 
     })
     expect(lines()).toHaveLength(1)
     expect(lines()[0].endsWith(': unreachable/noMediator@mediator')).toBe(true)
-    expect(lines()[0]).toContain('listen for ')
+    expect(lines()[0]).toContain('listen: ')
+    // By name only: no identifier of the agent's, not even the start of one.
+    expect(lines()[0]).not.toContain('did:')
   })
 })

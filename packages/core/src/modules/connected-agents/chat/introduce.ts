@@ -294,6 +294,27 @@ export function confirmedKey(
   return document !== undefined && document.payload.chatDid === chatDid && typeof kept?.answeredAt === 'string'
 }
 
+/**
+ * Whether the owner's first chat message may go: as {@link confirmedKey}, except that the introduction need not be
+ * answered, only sent: the carrier took the document kept for chat identity `chatDid`, which is for this very agent.
+ * The agent speaks first only when it is spoken to, so waiting for its answer would be for good.
+ */
+export function introductionSent(
+  record: AgentConnection,
+  now: number,
+  chatDid: string | undefined = record.chatDid
+): boolean {
+  if (!connectedNow(record, now) || underAnotherKey(record)) return false
+  const kept = (record as Introduced).introduction
+  const document = readKeptIntroduction(kept?.document)
+  return (
+    document !== undefined &&
+    document.payload.chatDid === chatDid &&
+    document.recipient === record.agentDid &&
+    typeof kept?.lastSentAt === 'string'
+  )
+}
+
 /** The same check as {@link confirmedKey}, for the record's own chat identity: the name the grant sends use. */
 export const introductionAnswered = (record: AgentConnection, now: number): boolean => confirmedKey(record, now)
 
