@@ -57,6 +57,7 @@ const ANY_OTHER: [string, unknown][] = [
   ['a refusal whose code is the name', new VtiRefusal('VtaNoAnswer', 'x')],
   ['the agent refusing the act', new DeviceActionRefused('refused')],
   ['no agent linked', new DeviceActionRefused('notLinked')],
+  ['the agent could not be reached', new DeviceActionRefused('unreachable')],
   ['the rooms unavailable for another reason', new RoomsUnavailable('listMyRooms', 'communityUnreachable', 'x')],
   ['something thrown that is no error', 'VtaNoAnswer'],
 ]
