@@ -33,6 +33,8 @@ function setup(
     version?: string
     uploads?: boolean
     putRefused?: string
+    /** The `rooms/records/put` versions the host serves; any other is refused as unsupported. All, when absent. */
+    putServed?: string[]
     beginRefused?: Error
     plain?: Uint8Array
   } = {}
@@ -52,7 +54,8 @@ function setup(
         calls.push('seal')
         return { sealed: { ciphertext: `sealed:${String(payload.plaintext)}`, nonce: 'nonce', epoch: 2 } }
       case ROOMS_TASK.keysAct06:
-      case ROOMS_TASK.keysAct08: {
+      case ROOMS_TASK.keysAct08:
+      case ROOMS_TASK.keysAct11: {
         const document = payload.document as Record<string, unknown>
         calls.push(`act ${String(document.type).replace('https://trusttasks.org/spec/', '')}`)
         return { principal: COMMUNITY.personaDid, document: { ...document, proof: { type: 'DataIntegrityProof' } } }
@@ -76,6 +79,8 @@ function setup(
       return { uploadId: 'up-1', mode: 'proxied', missing: [0], expiresAt: '2030-01-01T00:00:00Z' }
     }
     if (o.putRefused) throw Object.assign(new Error('refused'), { name: 'VtiRefusal', code: o.putRefused })
+    if (o.putServed && !o.putServed.includes(String(document.type)))
+      throw Object.assign(new Error('refused'), { name: 'VtiRefusal', code: 'unsupportedVersion' })
     return { key: payload.key, version: 1, epoch: 2 }
   })
   const postToDoor = jest.fn(async (base: string, document: Record<string, unknown>) => {
@@ -178,6 +183,30 @@ describe('posting a file to a room', () => {
     // The backend's random id, with no descriptive prefix (it was "note/…" before 277.8).
     expect(written).toEqual({ key: expect.stringMatching(/^id-\d+$/), version: 1 })
     expect(progress.length).toBeGreaterThan(0)
+  })
+
+  it('from act 0.11, a file record goes at put 0.5 first, then 0.3 for a host without it, and never at 0.1', async () => {
+    const served = SERVED.map((t) => (t === ROOMS_TASK.keysAct08 ? ROOMS_TASK.keysAct11 : t))
+    const { service, calls, sendCompleted } = setup({
+      served,
+      putServed: [ROOMS_TASK.recordsPut03, ROOMS_TASK.recordsPut],
+    })
+    const preview = await service.prepareWrite(SEALED_ROOM, { title: '', body: '', attachment: attachment() })
+    await expect(service.confirmWrite(preview.token)).resolves.toMatchObject({ version: 1 })
+    expect(calls.filter((c) => c.startsWith('act rooms/records/put'))).toEqual([
+      'act rooms/records/put/0.5',
+      'act rooms/records/put/0.3',
+    ])
+    const put = sendCompleted.mock.calls.find((c) => c[2].type === ROOMS_TASK.recordsPut03)![2]
+    expect((put.payload as Record<string, unknown>).blobs).toHaveLength(1)
+
+    const only01 = setup({ served, putServed: [ROOMS_TASK.recordsPut] })
+    const preview01 = await only01.service.prepareWrite(SEALED_ROOM, { title: '', body: '', attachment: attachment() })
+    await expect(only01.service.confirmWrite(preview01.token)).rejects.toThrow()
+    expect(only01.calls.filter((c) => c.startsWith('act rooms/records/put'))).toEqual([
+      'act rooms/records/put/0.5',
+      'act rooms/records/put/0.3',
+    ])
   })
 
   it('does not keep the file in the clear in memory once it is sealed and sent', async () => {

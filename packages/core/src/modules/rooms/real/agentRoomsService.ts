@@ -2314,7 +2314,17 @@ export class AgentRoomsService implements RoomsService {
   /** Whether this agent completes `rooms/records/put/0.3`, which it does from act 0.8. */
   private putsFileRecords(): boolean {
     const act = this.actType()
-    return act === ROOMS_TASK.keysAct09 || act === ROOMS_TASK.keysAct08
+    return (
+      act === ROOMS_TASK.keysAct11 ||
+      act === ROOMS_TASK.keysAct10 ||
+      act === ROOMS_TASK.keysAct09 ||
+      act === ROOMS_TASK.keysAct08
+    )
+  }
+
+  /** Whether this agent completes `rooms/records/put/0.5`, which it does from act 0.11. */
+  private putsRecords05(): boolean {
+    return this.actType() === ROOMS_TASK.keysAct11
   }
 
   /**
@@ -2322,18 +2332,21 @@ export class AgentRoomsService implements RoomsService {
    * 0.1, and which one the host takes is the host's own: VTC 0.16 serves only 0.3, VTC 0.15 both, VTC 0.12 (the lab)
    * only 0.1 and 0.2. So the version the host last took is sent first (else 0.3), and the other when the host does not
    * serve it; 0.3 is 0.1 with optional members this client does not send. Before act 0.8 the agent completes only
-   * 0.1. A refused document did nothing, and the one sent again is new (`actAndSend`).
+   * 0.1. From act 0.11 the agent completes 0.5 too, which is 0.3 with members this ladder does not send, and goes
+   * first (a host serving 0.5 SHOULD take 0.4 to 0.1 as well). A refused document did nothing, and the one sent again
+   * is new (`actAndSend`).
    *
    * @versionLadder rooms/records/put
    */
   private async put(community: RoomsCommunity, host: string, payload: Record<string, unknown>): Promise<unknown> {
     const newer = this.putsFileRecords()
-    // A record naming a blob goes at 0.3 alone: 0.1 has no `blobs`, so it would store the post without its file.
-    const types: string[] = payload.blobs
-      ? [ROOMS_TASK.recordsPut03]
-      : newer
-        ? [ROOMS_TASK.recordsPut03, ROOMS_TASK.recordsPut]
-        : [ROOMS_TASK.recordsPut]
+    const newest = this.putsRecords05()
+    const file = !!payload.blobs
+    // 0.5 from act 0.11; 0.3 from act 0.8, and always for a record naming a blob; 0.1 never for one, since 0.1 has no
+    // `blobs` and would store the post without its file.
+    const types: string[] = [ROOMS_TASK.recordsPut05, ROOMS_TASK.recordsPut03, ROOMS_TASK.recordsPut].filter((type) =>
+      type === ROOMS_TASK.recordsPut05 ? newest : type === ROOMS_TASK.recordsPut03 ? newer || file : !file
+    )
     const took = this.putTypeOf.get(host)
     if (took && types.includes(took)) types.sort((a, b) => Number(b === took) - Number(a === took))
     for (let i = 0; ; i++) {
