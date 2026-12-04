@@ -42,6 +42,7 @@ import type { RoomsService } from '../rooms/types'
 import { vtaAgent, type VtaAgentState } from '../trust-tasks/module/vtaAgent'
 import { GenericRecordsIdentityStore } from '../trust-tasks/module/VtiIdentityStore'
 import { isAgentConnectEnabled } from './agentConnectFlag'
+import { errorName } from './chat/errorName'
 import { chatIdentityKms } from './chat/chatIdentity'
 import { createAgentChat } from './chat/mountChat'
 import { AgentChatProvider, chatModuleEvents } from './chat/useAgentChat'
@@ -164,7 +165,7 @@ function holdBuild(agent: Agent, vtaDid: string, build: SharedBuild): () => void
       build.chatStarted = false
       // Said where a release build keeps it: the next agent screen's mount starts the chat again.
       agent.config?.logger?.warn(
-        `[ConnectedAgents:Root] the agent chat did not start; the next agent screen tries again: ${(error as Error)?.message ?? String(error)}`
+        `[ConnectedAgents:Root] the agent chat did not start; the next agent screen tries again: ${errorName(error)}`
       )
     })
   }
