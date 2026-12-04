@@ -46,10 +46,11 @@ const RoomInfo = require('../screens/RoomInfo').default
 const navigation = jest.requireMock('@react-navigation/native').useNavigation() as { navigate: jest.Mock }
 
 const PLANNING = 'did:webvh:sample:planning'
+const WELCOME_DESK = 'did:webvh:sample:welcome-desk'
 const id = (key: string) => testIdWithKey(key)
 
-const show = async (Screen: React.FC, ready: string) => {
-  mockParams = { roomId: PLANNING }
+const show = async (Screen: React.FC, ready: string, roomId = PLANNING) => {
+  mockParams = { roomId }
   const tree = render(
     <BasicAppContext>
       <Screen />
@@ -95,6 +96,18 @@ describe("a room's details", () => {
       fireEvent.press(tree.getByTestId(id(key)))
       expect(navigation.navigate).toHaveBeenLastCalledWith(Screens.RoomPart, { roomId: PLANNING, part })
     }
+  })
+
+  test('an open room says who can read it, and that its posts are not signed by their writers', async () => {
+    const tree = await show(RoomInfo, 'RoomTitle', WELCOME_DESK)
+    expect(tree.getByTestId(id('RoomInfoOpenHint'))).toHaveTextContent('Rooms.TierOpenHint')
+    expect(tree.getByTestId(id('RoomInfoOpenAuthors'))).toHaveTextContent('Rooms.OpenRoomAuthors')
+  })
+
+  test('CONTROL: an attributed room says neither', async () => {
+    const tree = await show(RoomInfo, 'RoomTitle')
+    expect(tree.queryByTestId(id('RoomInfoOpenHint'))).toBeNull()
+    expect(tree.queryByTestId(id('RoomInfoOpenAuthors'))).toBeNull()
   })
 
   test('ask the agent for no list: no notes, files or members (control: the chat reads its posts)', async () => {

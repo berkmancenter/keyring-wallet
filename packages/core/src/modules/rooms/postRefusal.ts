@@ -14,10 +14,11 @@
 import type { TFunction } from 'i18next'
 
 import { roomsStatusText } from './components/roomsStatusText'
-import { RoomsRefused, RoomsUnavailable, type RoomsReason } from './types'
+import { RoomsHostRefused, RoomsRefused, RoomsUnavailable, type RoomsReason } from './types'
 
 /** Why a post can't be sent: a reason found on this phone, or the code an agent or host refused it with. */
-export type PostRefusal = { reason: RoomsReason } | { code: string; twoAuthorities: boolean }
+/** `fromHost`: the room's host itself refused it, not the member's agent or Keyring. */
+export type PostRefusal = { reason: RoomsReason } | { code: string; twoAuthorities: boolean; fromHost?: true }
 
 /** Reasons that may pass by themselves: a post refused for one of these is offered again. */
 const PASSING: ReadonlySet<RoomsReason> = new Set([
@@ -39,7 +40,12 @@ export const holdsTwoAuthorities = (words: string): boolean => /more than one Au
 /** The refusal when it is one no retry can pass; undefined for anything worth sending again. */
 export function permanentRefusal(e: unknown): PostRefusal | undefined {
   if (e instanceof RoomsUnavailable) return PASSING.has(e.reason) ? undefined : { reason: e.reason }
-  if (e instanceof RoomsRefused && !e.retryable) return { code: e.code, twoAuthorities: holdsTwoAuthorities(e.message) }
+  if (e instanceof RoomsRefused && !e.retryable)
+    return {
+      code: e.code,
+      twoAuthorities: holdsTwoAuthorities(e.message),
+      ...(e instanceof RoomsHostRefused ? { fromHost: true as const } : {}),
+    }
   return undefined
 }
 

@@ -484,6 +484,9 @@ export class RoomsRefused extends Error {
   }
 }
 
+/** A refusal from the room's host itself, as opposed to one from the member's agent or from Keyring. */
+export class RoomsHostRefused extends RoomsRefused {}
+
 /**
  * Why the person's agent could not open a record, as it says in a `rooms/keys/read` refusal (`unknownEpoch`,
  * `details.reason`; vta-service `room_group.rs` `open_refused`). The agent has already tried to repair its keys
@@ -545,6 +548,11 @@ export interface RecordFeatures {
    * permitted before (`recordsWereOn`): at `epoch`, where it was known. Absent for every other reason they are off.
    */
   wereOn?: { epoch?: number }
+  /**
+   * An open room whose host has said it takes no replies (`rooms/records/put/0.5`), while the member's agent could send
+   * them: the room's server is what stops them, not the agent.
+   */
+  hostTakesNone?: true
 }
 
 export interface RoomsService {

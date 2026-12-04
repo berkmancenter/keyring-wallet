@@ -32,6 +32,13 @@ export interface RecordSending {
   notOn: boolean
   /** Not on, in a room this phone saw take them: the sheet says they were on and are off now, instead. */
   wereOn: boolean
+  /**
+   * An open room whose member's agent can't send a reply: the sheet says the VTA can't send them. Not when it is the
+   * room's host that takes none (`hostTakesNone`): the sheet says they aren't on here, as any room.
+   */
+  agentCannot: boolean
+  /** On, and the room's profile could not be read: the sheet says Keyring couldn't check, not that they aren't on. */
+  notChecked: boolean
   /** Whether the member may edit or withdraw this post of theirs. */
   canChange: (post: RoomPost) => boolean
   send: (write: RecordWrite) => Promise<{ key: string; version: number }>
@@ -58,8 +65,10 @@ export function useRecordSending(
     service.recordSendingOn?.() === true &&
     !!service.recordFeaturesIn &&
     !!service.sendRecord &&
-    room?.tier === 'attributed' &&
+    (room?.tier === 'attributed' || room?.tier === 'open') &&
     room.joined !== false
+  // An open room takes replies only (`rooms/records/put/0.5`): no reactions, and no message that says what it is.
+  const open = room?.tier === 'open'
   const [features, setFeatures] = useState<{ roomId: string; features: RecordFeatures }>()
   const [asked, setAsked] = useState(0)
 
@@ -81,17 +90,18 @@ export function useRecordSending(
 
   const read = on && features?.roomId === roomId ? features.features : undefined
   const replies = permits(read, NEEDS.reply)
-  const reactions = permits(read, NEEDS.reaction)
-  const typedMessages = permits(read, NEEDS.typed)
+  const reactions = !open && permits(read, NEEDS.reaction)
+  const typedMessages = !open && permits(read, NEEDS.typed)
 
   const canChange = useCallback(
     (post: RoomPost) =>
+      !open &&
       !!post.mine &&
       post.kind === 'message' &&
       !post.retracted &&
       !post.delivery &&
       permits(read, ['kind', ...(post.inReplyTo ? ['inReplyTo'] : []), ...(post.writtenAt ? ['writtenAt'] : [])]),
-    [read]
+    [read, open]
   )
 
   const send = useCallback(
@@ -112,8 +122,10 @@ export function useRecordSending(
     replies,
     reactions,
     typedMessages,
-    notOn: !!read && !takesRepliesOrReactions(read),
-    wereOn: !!read && !takesRepliesOrReactions(read) && !!read.wereOn,
+    notOn: !!read && !(open ? replies : takesRepliesOrReactions(read)),
+    wereOn: !!read && !(open ? replies : takesRepliesOrReactions(read)) && !!read.wereOn,
+    agentCannot: open && !!read && !read.unresolved && !read.canSeal && !read.hostTakesNone,
+    notChecked: !!read && read.unresolved,
     canChange,
     send,
     learn,

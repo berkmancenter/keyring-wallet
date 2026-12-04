@@ -79,6 +79,7 @@ import {
   NOTE_TITLE_MAX,
   PREVIEW_TOKEN_TTL_MS,
   RoomsConflict,
+  RoomsHostRefused,
   RoomsPreviewExpired,
   RoomsRefused,
   RoomsNoAnswer,
@@ -98,6 +99,7 @@ import {
   governedMembersIn,
   keptMembers,
   messageMembers,
+  RecordMembersNotPermitted,
   recordTime,
   RecordSendingOff,
   requirePermitted,
@@ -622,6 +624,10 @@ export class AgentRoomsService implements RoomsService {
   private offersType = new Map<string, string>()
   /** The `rooms/records/put` each host took, so a host that refused 0.3 is not asked it on every post. */
   private putTypeOf = new Map<string, string>()
+  /** The hosts, or their members' agents, that did not take an open room's reply (`rooms/records/put/0.5`) this run. */
+  private readonly hostsWithoutReplies = new Set<string>()
+  /** The agent refused to complete an open room's reply (`typeNotActable`): not asked again this run. */
+  private agentRefusedOpenReplies = false
   private nextToken = 1
   private readonly now: () => number
   private readonly sleep: (ms: number) => Promise<void>
@@ -2311,6 +2317,57 @@ export class AgentRoomsService implements RoomsService {
     return KEYS_ACT_TYPES.find((t) => served.includes(t))
   }
 
+  /** Whether this agent can complete an open room's reply: the act ladder reaches 0.11, and it has not refused one. */
+  private takesOpenReplies(): boolean {
+    return !this.agentRefusedOpenReplies && this.putsRecords05()
+  }
+
+  /**
+   * A reply in an open room (`rooms/records/put/0.5`): the words and the record it answers in `cleartext`, nothing else,
+   * completed as the member by the agent at act 0.11. Only where the room's profile lists `inReplyTo` (the writer's
+   * rule). A host or an agent that does not take that put is not asked again this run, and the reply is said as not
+   * permitted, so the screen stops offering it. Never sent as a plain post instead.
+   */
+  private async sendOpenReply(room: KnownRoom, write: RecordWrite): Promise<{ key: string; version: number }> {
+    if (write.type !== 'message' || !write.inReplyTo || (write.mentions?.length ?? 0) > 0)
+      throw new RoomsRefused('write', 'tierNotYet', false, 'an open room takes replies only, as records')
+    const { community, host } = this.hostOf(room, 'write')
+    const features = await this.recordFeaturesIn(room.roomId)
+    // As an attributed room's message: `kind` and `writtenAt` too where the room lists them.
+    const members = messageMembers(write.inReplyTo, features, this.now())
+    requirePermitted(members, features)
+    if (!this.takesOpenReplies()) throw new RecordMembersNotPermitted(['inReplyTo'], { ...features, canSeal: false })
+    const key = write.idempotencyKey ? postKey(write.idempotencyKey) : this.backend.newId()
+    const payload = { roomId: room.roomId, key, expectedVersion: 0, cleartext: { body: write.body, ...members } }
+    let answer: unknown
+    try {
+      // version-pinned: only put 0.5 carries `inReplyTo` in an open room's cleartext; a reply never steps down to a plain post
+      answer = await this.actAndSend('write', community, host, ROOMS_TASK.recordsPut05, payload)
+    } catch (e) {
+      // The agent's own refusals arrive already as RoomsRefused (agentStep); anything else is from the host's leg.
+      const fromAgent = e instanceof RoomsRefused
+      if (fromAgent && e.code === 'typeNotActable') {
+        this.agentRefusedOpenReplies = true
+        throw new RecordMembersNotPermitted(['inReplyTo'], { ...features, canSeal: false })
+      }
+      const code = fromAgent ? undefined : refusalCode(e)
+      if (code === 'unsupportedVersion' || code === 'unsupportedType') {
+        this.hostsWithoutReplies.add(host)
+        throw new RecordMembersNotPermitted(['inReplyTo'], { ...features, canSeal: false, hostTakesNone: true })
+      }
+      const refused = await this.hostRefusal('write', room, key, 0, e)
+      // Sent again after its answer was lost: the key is this reply's own, so the record already there is this reply.
+      if (write.idempotencyKey && refused instanceof RoomsConflict) return { key, version: refused.currentVersion }
+      // The host's own refusal: the screen says the room did not accept it.
+      if (!fromAgent && refused instanceof RoomsRefused)
+        throw new RoomsHostRefused(refused.operation, refused.code, refused.retryable, undefined, e)
+      throw refused
+    }
+    const put = parsePut(answer)
+    if (!put || put.key !== key) throw new Error(`the host answered the write of ${key} with something else`)
+    return put
+  }
+
   /** Whether this agent completes `rooms/records/put/0.3`, which it does from act 0.8. */
   private putsFileRecords(): boolean {
     const act = this.actType()
@@ -2592,10 +2649,16 @@ export class AgentRoomsService implements RoomsService {
     const room = await this.requireInRoom(roomId, 'write')
     const { community, host } = this.hostOf(room, 'write')
     const served = this.served?.types ?? []
-    const canSeal = this.sealType(true) !== undefined
+    // An open room seals nothing: there the agent must complete `rooms/records/put/0.5`, which its host must take.
+    const canSeal =
+      room.tier === 'open'
+        ? this.takesOpenReplies() && !this.hostsWithoutReplies.has(host)
+        : this.sealType(true) !== undefined
+    const hostTakesNone = room.tier === 'open' && this.takesOpenReplies() && this.hostsWithoutReplies.has(host)
     // One line per decision, so a report says which part of the rule a refusal came from: the profile not read, read
     // and listing nothing, or the agent not sealing. Governed members by name (the spec's words), any others counted.
-    const said = (how: string, features: RecordFeatures): RecordFeatures => {
+    const said = (how: string, read: RecordFeatures): RecordFeatures => {
+      const features: RecordFeatures = hostTakesNone ? { ...read, hostTakesNone: true } : read
       const named = features.listed.filter((m) => (GOVERNED_BODY_MEMBERS as readonly string[]).includes(m))
       const others = features.listed.length - named.length
       this.backend.warn(
@@ -2701,6 +2764,7 @@ export class AgentRoomsService implements RoomsService {
         throw new RoomsRefused('write', 'tooLong', false, `a message holds ${NOTE_BODY_MAX} characters`)
     }
     const room = await this.requireInRoom(roomId, 'write')
+    if (room.tier === 'open') return this.sendOpenReply(room, write)
     if (room.tier !== 'attributed')
       throw new RoomsRefused('write', 'tierNotYet', false, `sending records in a ${room.tier} room is not built`)
     const { community, host } = this.hostOf(room, 'write')

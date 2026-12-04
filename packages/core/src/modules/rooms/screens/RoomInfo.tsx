@@ -161,6 +161,17 @@ const RoomInfoScreen: React.FC = () => {
     <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']} testID={testIdWithKey('RoomInfo')}>
       <ScrollView>
         <RoomHeader room={room} />
+        {room.tier === 'open' ? (
+          // Who can read it, and who says who wrote what: an open room's posts are not signed by their writers.
+          <>
+            <ThemedText style={styles.footnote} testID={testIdWithKey('RoomInfoOpenHint')}>
+              {t('Rooms.TierOpenHint')}
+            </ThemedText>
+            <ThemedText style={styles.footnote} testID={testIdWithKey('RoomInfoOpenAuthors')}>
+              {t('Rooms.OpenRoomAuthors')}
+            </ThemedText>
+          </>
+        ) : null}
 
         <ThemedText style={styles.caption} accessibilityRole="header">
           {t('Rooms.InThisRoom')}

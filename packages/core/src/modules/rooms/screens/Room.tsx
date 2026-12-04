@@ -137,7 +137,12 @@ export const withDayPills = (posts: RoomPost[]): Item[] => {
 }
 
 /** A post on its way, drawn as the member's own until the room's list carries it. */
-export const pendingAsPost = (pending: PendingPost, actingAs: RoomPost['author']): RoomPost => ({
+export const pendingAsPost = (
+  pending: PendingPost,
+  actingAs: RoomPost['author'],
+  /** The room is open: a reply its host itself refused says the room did not accept it. */
+  open = false
+): RoomPost => ({
   key: pending.localId,
   version: 0,
   author: actingAs,
@@ -152,6 +157,14 @@ export const pendingAsPost = (pending: PendingPost, actingAs: RoomPost['author']
   unread: false,
   delivery: pending.state === 'sent' ? undefined : pending.state,
   ...(pending.state === 'failed' && pending.refused ? { refused: pending.refused } : {}),
+  ...(open &&
+  pending.state === 'failed' &&
+  pending.inReplyTo &&
+  pending.refused &&
+  'code' in pending.refused &&
+  pending.refused.fromHost
+    ? { replyRefused: true as const }
+    : {}),
   files: pending.file
     ? [
         {
@@ -460,8 +473,8 @@ const RoomScreen: React.FC = () => {
         const key = listedKeyOf(p)
         return !(key && listed.has(key))
       })
-      .map((p) => pendingAsPost(p, room?.actingAs))
-  }, [outbox.pending, feed.posts, room?.actingAs])
+      .map((p) => pendingAsPost(p, room?.actingAs, room?.tier === 'open'))
+  }, [outbox.pending, feed.posts, room?.actingAs, room?.tier])
   // The list is drawn from the bottom up, so offset 0 is the newest post: a post just sent shows there.
   const list = useRef<FlatList<Item>>(null)
   // The day of the posts at the top of the screen, floated while the member scrolls (as the person-to-person chat's).
@@ -982,11 +995,15 @@ const RoomScreen: React.FC = () => {
               : undefined
           }
           notice={
-            records.wereOn
-              ? (t('Rooms.RecordsTurnedOff') as string)
-              : records.notOn || nothingToOffer
-                ? (t('Rooms.RecordsNotOn') as string)
-                : undefined
+            records.notChecked
+              ? (t('Rooms.RecordsNotChecked') as string)
+              : records.wereOn
+                ? (t('Rooms.RecordsTurnedOff') as string)
+                : records.agentCannot
+                  ? (t('Rooms.RepliesAgentCannot') as string)
+                  : records.notOn || nothingToOffer
+                    ? (t('Rooms.RecordsNotOn') as string)
+                    : undefined
           }
         />
         <EmojiPickerSheet

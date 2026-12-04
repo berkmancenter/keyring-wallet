@@ -42,6 +42,8 @@ export interface RoomPost {
   delivery?: 'sending' | 'failed'
   /** Why a failed post can't go, when no retry would pass (postRefusal): said instead of "Tap to try again". */
   refused?: PostRefusal
+  /** A reply an open room's host refused: said as the room not accepting it. */
+  replyRefused?: true
   /** The files the post carries, each shown as a chip under its words. None on a retracted post. */
   files: RoomFile[]
   /** How far a sending post's file has come, 0 to 1. */
