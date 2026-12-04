@@ -21,6 +21,7 @@ import { revokeAgentConnection, type RevokeVta } from '../revoke'
 import { addAgentToRoom } from '../rooms/addToRoom'
 import { KeyedRoomAddIntentStore, ROOM_ADD_RECORD_TYPE } from '../rooms/roomIntent'
 import {
+  CONTEXT_SWEEP_EVERY_MS,
   PAIRING_LOG_PREFIX,
   administratorSigner,
   connectedAgentsServices,
@@ -324,13 +325,22 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
 
   it("with the chat's control bound, settles room adds as its own step, right after reconcileAgents (fb-P1c)", async () => {
     const { session } = fakeSession('did:peer:2.admin')
-    const services = connectedAgentsServices(agent(), VTA, session, async () => [])
+    let now = FIXTURE_NOW
+    const services = connectedAgentsServices(
+      agent(),
+      VTA,
+      session,
+      async () => [],
+      () => now
+    )
     const unbind = services.bindControl!({ sendRoomOffer: jest.fn(), sendVdcGrant: jest.fn() } as never)
     await services.reconcile()
     expect(mockSteps).toEqual([ORDER[0], ORDER[1], 'settleRoomAdds', ...ORDER.slice(2)])
     // control: unbound, the step is not run (the intents wait for a reconcile with the control).
     mockSteps.length = 0
     unbind()
+    // Past the sweep's own wait, so this reconcile runs every other step.
+    now += CONTEXT_SWEEP_EVERY_MS
     await services.reconcile()
     expect(mockSteps).toEqual(ORDER)
   })
@@ -608,12 +618,22 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
   })
 
   it('a reconcile asked while one runs joins it: each step runs once', async () => {
-    // control: returning `reconcileOnce()` from `reconcile` each time makes this fail (every step runs twice).
+    // control: returning `reconcileOnce()` from `reconcile` each time makes this fail (every step but the context sweep,
+    // which waits 5 minutes, runs twice).
     const { session } = fakeSession('did:peer:2.admin')
-    const services = connectedAgentsServices(agent(), VTA, session, async () => [])
+    let now = FIXTURE_NOW
+    const services = connectedAgentsServices(
+      agent(),
+      VTA,
+      session,
+      async () => [],
+      () => now
+    )
     await Promise.all([services.reconcile(), services.reconcile()])
     expect(mockSteps).toEqual(ORDER)
     mockSteps.length = 0
+    // Past the sweep's own wait, so the next reconcile runs every step again.
+    now += CONTEXT_SWEEP_EVERY_MS
     await services.reconcile()
     expect(mockSteps).toEqual(ORDER)
   })
@@ -702,6 +722,27 @@ describe("the leftover agent-context sweep's ports (#1143's repair)", () => {
     const [, payload, , , , options] = deletes()[0].args
     expect(payload).toEqual({ id: ORPHAN, force: false })
     expect(options).toEqual({ waitForConsent: false })
+  })
+
+  it('runs at most once per CONTEXT_SWEEP_EVERY_MS, and lists afresh each time it runs', async () => {
+    const { session, calls } = sweepSession()
+    let now = FIXTURE_NOW
+    const services = connectedAgentsServices(
+      agent(),
+      VTA,
+      session,
+      async () => [],
+      () => now
+    )
+    const lists = () => calls.filter((c) => c.method === 'listContexts').length
+    await services.reconcile()
+    expect(lists()).toBe(1)
+    now += CONTEXT_SWEEP_EVERY_MS - 1
+    await services.reconcile()
+    expect(lists()).toBe(1)
+    now += 1
+    await services.reconcile()
+    expect(lists()).toBe(2)
   })
 
   it('CONTROL: an orphan an entry names is never deleted, past the grace too', async () => {

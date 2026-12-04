@@ -78,6 +78,9 @@ import type { AgentConnection } from './types'
 import type { VdcSignPort } from './vdc'
 import { reissueDueGrants } from './vdcReissue'
 
+/** The leftover agent contexts are swept at most this often, so a slow agent isn't asked for every list each time. */
+export const CONTEXT_SWEEP_EVERY_MS = 5 * 60 * 1000
+
 /** The part of `vtaAgent` these services use. */
 export interface VtaSession {
   withAgentSession<T>(agent: Agent, vtaDid: string, use: (client: VtaClient) => Promise<T>): Promise<T>
@@ -525,6 +528,7 @@ export function connectedAgentsServices(
     isHeld: (error) => consentPendingOf(error) !== undefined,
     clock,
   }
+  let lastContextSweepAt: number | undefined
   const reconcileOnce = async () => {
     await step(async () => {
       const { endsNotWritten } = await (await driverFor(() => undefined)).reconcilePairing()
@@ -557,8 +561,18 @@ export function connectedAgentsServices(
     // A take-back of `memory-write` that landed only in part (D61): the agent has no memory left and still writes.
     await step(() => agentActions.finishTakeBacks())
     // The leftover agent contexts (#1143's repair): after the leftover pairings, never on a partial listing, and only
-    // past a grace longer than any pairing, so a pairing in flight is never swept.
-    await step(() => sweepAgentContexts(contextSweepPorts))
+    // past a grace longer than any pairing, so a pairing in flight is never swept. At most once per
+    // CONTEXT_SWEEP_EVERY_MS: each sweep lists every context and its entries, which a slow agent answers slowly. When
+    // it runs, it lists afresh, since it deletes.
+    const sweepAt = clock()
+    if (lastContextSweepAt === undefined || sweepAt - lastContextSweepAt >= CONTEXT_SWEEP_EVERY_MS) {
+      await step(() => {
+        // Counted once the sweep starts. One that starts and then fails still counts, so a struggling agent is not
+        // asked again at once.
+        lastContextSweepAt = sweepAt
+        return sweepAgentContexts(contextSweepPorts)
+      })
+    }
     await step(() => settleKeepConnected({ access, connections, intents: keepIntents }))
     // A store that cannot be read leaves no reads: no drift is shown from an older reconcile, and nothing is due.
     let records: AgentConnection[] = []
