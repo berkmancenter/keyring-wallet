@@ -186,6 +186,8 @@ export const PHONE_SENDS: readonly string[] = [
   'rooms/keys/act/0.6',
   'rooms/keys/act/0.8',
   'rooms/keys/act/0.9',
+  'rooms/keys/act/0.10',
+  'rooms/keys/act/0.11',
   'rooms/keys/seal/0.2',
   'rooms/keys/seal/0.3',
   'rooms/keys/profile/read/0.1',

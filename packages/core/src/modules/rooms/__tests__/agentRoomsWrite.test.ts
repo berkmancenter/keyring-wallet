@@ -76,6 +76,8 @@ function setup(o: Setup = {}) {
           plaintext: b64url(JSON.stringify({ title: 'Agenda', body: 'Bring seeds' })),
         }
       }
+      case ROOMS_TASK.keysAct11:
+      case ROOMS_TASK.keysAct10:
       case ROOMS_TASK.keysAct09:
       case ROOMS_TASK.keysAct08:
       case ROOMS_TASK.keysAct06:
@@ -366,6 +368,8 @@ describe('rooms/keys/act, at the version the agent serves', () => {
   }
 
   it.each([
+    ['VTA 0.90 and later: 0.8 to 0.11', [V('0.8'), V('0.9'), V('0.10'), V('0.11')], V('0.11'), ROOMS_TASK.recordsPut05],
+    ['an agent at 0.10, not 0.11', [V('0.8'), V('0.9'), V('0.10')], V('0.10'), ROOMS_TASK.recordsPut03],
     ['VTA 0.68 and the 10-30 nightly: 0.8 only', [V('0.8')], V('0.8'), ROOMS_TASK.recordsPut03],
     ['upstream main: 0.8 and 0.9', [V('0.8'), V('0.9')], V('0.9'), ROOMS_TASK.recordsPut03],
     ['released 0.67: 0.1, 0.5 and 0.8', [V('0.1'), V('0.5'), V('0.8')], V('0.8'), ROOMS_TASK.recordsPut03],
@@ -439,6 +443,67 @@ describe('rooms/keys/act, at the version the agent serves', () => {
     })
     await expect(post(s)).rejects.toMatchObject({ code: 'forbidden' })
     expect(putsSent(s)).toEqual([ROOMS_TASK.recordsPut03])
+  })
+
+  describe('from act 0.11, put 0.5 goes first and steps down for an older host', () => {
+    const AT_011 = [...WITHOUT_ACT, V('0.9'), V('0.10'), V('0.11')]
+    const postIn = async (s: ReturnType<typeof setup>, room: string) =>
+      s.service.confirmWrite((await s.service.prepareWrite(room, { title: '', body: 'x' })).token)
+
+    it.each([
+      ['an open room', OPEN_ROOM],
+      ['an attributed room', SEALED_ROOM],
+    ])(
+      '%s: a host that serves 0.3, not 0.5, is sent 0.3 after refusing 0.5, and 0.3 straight away after',
+      async (_n, room) => {
+        const s = setup({ served: AT_011, host: hostServing(() => [ROOMS_TASK.recordsPut03, ROOMS_TASK.recordsPut]) })
+        await expect(postIn(s, room)).resolves.toMatchObject({ version: 1 })
+        await expect(postIn(s, room)).resolves.toMatchObject({ version: 1 })
+        expect(putsSent(s)).toEqual([ROOMS_TASK.recordsPut05, ROOMS_TASK.recordsPut03, ROOMS_TASK.recordsPut03])
+      }
+    )
+
+    it.each([
+      ['an open room', OPEN_ROOM],
+      ['an attributed room', SEALED_ROOM],
+    ])('%s: a host that serves only 0.1 is sent 0.5, then 0.3, then 0.1', async (_n, room) => {
+      const s = setup({ served: AT_011, host: hostServing(() => [ROOMS_TASK.recordsPut]) })
+      await expect(postIn(s, room)).resolves.toMatchObject({ version: 1 })
+      expect(putsSent(s)).toEqual([ROOMS_TASK.recordsPut05, ROOMS_TASK.recordsPut03, ROOMS_TASK.recordsPut])
+    })
+
+    it('an attributed room puts the same sealed record at 0.5 as at 0.3: nothing in the clear', async () => {
+      const at05 = setup({ served: AT_011, host: hostServing(() => [ROOMS_TASK.recordsPut05]) })
+      const at03 = setup({ served: [...WITHOUT_ACT, V('0.9')], host: hostServing(() => [ROOMS_TASK.recordsPut03]) })
+      await postIn(at05, SEALED_ROOM)
+      await postIn(at03, SEALED_ROOM)
+      const payloadOf = (s: ReturnType<typeof setup>) =>
+        (s.sendCompleted.mock.calls[0][2] as { payload: unknown }).payload
+      expect(putsSent(at05)).toEqual([ROOMS_TASK.recordsPut05])
+      expect(payloadOf(at05)).toEqual(payloadOf(at03))
+      expect(payloadOf(at05)).not.toHaveProperty('cleartext')
+    })
+
+    it('control: an agent at act 0.10 is never asked put 0.5, even by a host that serves it', async () => {
+      const s = setup({
+        served: [...WITHOUT_ACT, V('0.9'), V('0.10')],
+        host: hostServing(() => [ROOMS_TASK.recordsPut05, ROOMS_TASK.recordsPut03]),
+      })
+      await postIn(s, OPEN_ROOM)
+      expect(putsSent(s)).toEqual([ROOMS_TASK.recordsPut03])
+      expect(s.agentTask.mock.calls.filter((c) => c[0] === V('0.11'))).toHaveLength(0)
+    })
+
+    it('control: any other refusal of put 0.5 is not sent again at 0.3', async () => {
+      const s = setup({
+        served: AT_011,
+        host: () => {
+          throw new FakeRefusal('taskFailed', { code: 'rooms/records/put:forbidden' })
+        },
+      })
+      await expect(postIn(s, OPEN_ROOM)).rejects.toMatchObject({ code: 'forbidden' })
+      expect(putsSent(s)).toEqual([ROOMS_TASK.recordsPut05])
+    })
   })
 
   it('control: an agent before act 0.8 is never asked put 0.3, even by a host that refuses 0.1', async () => {

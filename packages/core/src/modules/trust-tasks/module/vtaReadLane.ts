@@ -133,6 +133,8 @@ export const VTA_SEND_SEAL_TYPES: ReadonlySet<string> = new Set([
  * @versionCoverage rooms/keys/act
  */
 export const VTA_SEND_ACT_TYPES: ReadonlySet<string> = new Set([
+  'https://trusttasks.org/spec/rooms/keys/act/0.11',
+  'https://trusttasks.org/spec/rooms/keys/act/0.10',
   'https://trusttasks.org/spec/rooms/keys/act/0.9',
   'https://trusttasks.org/spec/rooms/keys/act/0.8',
   'https://trusttasks.org/spec/rooms/keys/act/0.6',
