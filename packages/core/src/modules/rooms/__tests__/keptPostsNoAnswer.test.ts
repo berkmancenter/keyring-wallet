@@ -294,6 +294,24 @@ describe('a copy that arrives after the room changed', () => {
     expect(words(view)).toEqual(kept ? ['kept a'] : undefined)
     expect(view.result.current.saved).toBe(kept)
   })
+
+  it.each([
+    ["a copy kept for another community's room of the same id: never drawn", 'did:webvh:other', false],
+    ["CONTROL: a copy kept for the room's own community: drawn", LAB, true],
+  ])('%s, at the opening or after nobody answered', async (_name, keptFor, drawn) => {
+    const r = room({ copy: false })
+    await keepRoomPosts(
+      r.wallet,
+      { personaDid: ME.did, roomId: ROOM, communityDid: keptFor },
+      [{ key: 'a', version: 5, author: 'did:peer:them', writtenAt: new Date(NOW).toISOString(), body: 'kept a' }],
+      NOW
+    )
+    const view = await r.open()
+    expect(words(view)).toEqual(drawn ? ['kept a'] : undefined)
+    await r.fail(0, NO_ANSWER[0][1])
+    expect(words(view)).toEqual(drawn ? ['kept a'] : undefined)
+    expect(view.result.current.saved).toBe(drawn)
+  })
 })
 
 describe('asking again', () => {
