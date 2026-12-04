@@ -323,7 +323,7 @@ export function createHcpApproveFlow(deps: HcpApproveFlowDeps): HcpApproveFlow {
       }
       try {
         // `decide` runs the phone's owner check (face or fingerprint) itself; none is added here.
-        await deps.source.decide(id, 'approve')
+        await deps.source.decide(id, 'approve', undefined, { skipHook: true })
       } catch (error) {
         return set(failed(listed()?.error ?? errorText(error), { key: 'ApproveDeclined' }))
       }

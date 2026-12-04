@@ -116,7 +116,7 @@ describe('HcpAgentDetailsView', () => {
     const { tree, onWhatItSaw, onNewMemory, onRevoke } = details(HCP_CONNECTED, { whatItSaw: true })
     const saw = tree.getByTestId(id('HcpAgentDetailsWhatItSaw'))
     expect(within(saw).getByText('What it read')).toBeTruthy()
-    expect(saw.props.accessibilityLabel).toBe('What "Notes helper" saw')
+    expect(saw.props.accessibilityLabel).toBe('What "Notes helper" read')
     fireEvent.press(saw)
     expect(onWhatItSaw).toHaveBeenCalledTimes(1)
     expect(onNewMemory).not.toHaveBeenCalled()

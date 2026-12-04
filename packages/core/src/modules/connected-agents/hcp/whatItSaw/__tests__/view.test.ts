@@ -378,7 +378,7 @@ describe('hcpWhatItSawView', () => {
       })
       const view = asView(hcpWhatItSawView(AGENT, audit, summary, NOW))
       expect(textOf(view)).toEqual({
-        title: 'What "My notes agent" saw',
+        title: 'What "My notes agent" read',
         summary: '1 read of work, at 2026-11-27T10:05:00.000Z.',
         rows: [
           'Told it was revoked, 2026-11-27T10:21:00.000Z',
@@ -401,7 +401,7 @@ describe('hcpWhatItSawView', () => {
         notification: 'none',
       })
       expect(textOf(asView(hcpWhatItSawView(AGENT, audit, summary, NOW)))).toEqual({
-        title: 'What "My notes agent" saw',
+        title: 'What "My notes agent" read',
         summary: '1 read of work, at 2026-11-27T10:05:00.000Z. It can use what it read until 2026-11-27T10:35:00.000Z.',
         rows: [
           'Revoked, 2026-11-27T10:20:00.000Z',
@@ -436,7 +436,7 @@ describe('hcpWhatItSawView', () => {
       ]
       const expired = asView(hcpWhatItSawView(AGENT, audit, summary, new Date('2026-11-27T14:05:00.000Z')))
       expect(textOf(expired)).toEqual({
-        title: 'What "My notes agent" saw',
+        title: 'What "My notes agent" read',
         summary:
           '2 reads of work and health information, last at 2026-11-27T13:50:00.000Z. It can use what it read until 2026-11-27T14:10:00.000Z.',
         rows,
@@ -444,7 +444,7 @@ describe('hcpWhatItSawView', () => {
       expect(expired.empty).toBeUndefined()
       const later = asView(hcpWhatItSawView(AGENT, audit, summary, new Date('2026-11-27T15:00:00.000Z')))
       expect(textOf(later)).toEqual({
-        title: 'What "My notes agent" saw',
+        title: 'What "My notes agent" read',
         summary: '2 reads of work and health information, last at 2026-11-27T13:50:00.000Z.',
         rows,
       })
