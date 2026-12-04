@@ -9,14 +9,21 @@ import { ed25519 } from '@noble/curves/ed25519.js'
 
 import { memoryGenericRecords } from '../../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
 import { newEventId } from '../../../chat/eventId'
-import type { ChatEventRecord } from '../../../chat/records/ChatEventRecord'
+import { ChatEventRecord } from '../../../chat/records/ChatEventRecord'
 import { AgentConnectionStore } from '../../store'
 import { agentRecord, FIXTURE_NOW } from '../../testing/fixtures'
 import type { AgentConnection } from '../../types'
 import { agentLabel } from '../agentLabel'
 import type { AgentChatPlaintext, CarrierResult } from '../carrier'
 import { AgentControl, type AgentControlDeps, type ControlReceipt } from '../control'
-import { buildEnvelope, ENVELOPE_TYPE, type EnvelopeType, signEnvelope, verifyEnvelope } from '../envelope'
+import {
+  buildEnvelope,
+  ENVELOPE_TYPE,
+  type EnvelopeType,
+  newEnvelopeId,
+  signEnvelope,
+  verifyEnvelope,
+} from '../envelope'
 import { confirmedKey, introductionSent } from '../introduce'
 import { INTRODUCTION_TYPE } from '../introduction'
 import { MemorySeenIdStore } from '../seenIds'
@@ -24,10 +31,14 @@ import {
   type AgentChatEvents,
   AgentChatService,
   DELIVERY_REASON_TAG,
+  AGENT_CHAT_STOP_AFTER,
   DELIVERY_TAG,
+  ENVELOPE_ID_TAG,
+  HELD_BACK_TRIES,
   HELD_FOR_TAG,
   HELD_MESSAGE_MAX_AGE_MS,
   LOG_PREFIX,
+  NOT_BY_ITSELF,
   WRITTEN_FOR_TAG,
 } from '../useAgentChat'
 
@@ -351,6 +362,375 @@ describe('the first chat message goes once the introduction is sent', () => {
       await settle()
       expect(await t.agentReads()).toEqual(['A', 'B', 'C'])
     })
+  })
+
+  describe('what a stop in the middle left goes in the order it was written', () => {
+    type Pairing = Awaited<ReturnType<typeof freshPairing>>
+    /** A message as a stop between the record and the answer leaves it. */
+    const leftAs = async (
+      t: Pairing,
+      text: string,
+      delivery: 'sending' | 'paced',
+      over: Record<string, unknown> = {}
+    ) => {
+      const current = await t.current()
+      const event = new ChatEventRecord({
+        connectionId: current.chatConnectionId as string,
+        role: 'sent',
+        eventId: newEventId(),
+        eventType: 'message',
+        clientTs: new Date(t.clock.now).toISOString(),
+        sentTime: new Date(t.clock.now),
+        content: { format: 'text/plain', text },
+        tags: {
+          [DELIVERY_TAG]: delivery,
+          [ENVELOPE_ID_TAG]: newEnvelopeId(),
+          [WRITTEN_FOR_TAG]: JSON.stringify([current.chatDid, current.ownerPersonaDid, current.vtaDid]),
+        },
+        ...over,
+      })
+      await t.events.save(event)
+      t.clock.now += SECOND
+      return event
+    }
+    const introduced = async () => {
+      const t = await freshPairing()
+      await t.introduce()
+      await t.service.send(t.record.id, 'first')
+      t.service.stop()
+      t.clock.now += SECOND
+      return t
+    }
+
+    it.each(['sending', 'paced'] as const)('A and B wait, C was left %s: A, B, C', async (delivery) => {
+      const t = await freshPairing()
+      for (const text of ['A', 'B']) {
+        await t.service.send(t.record.id, text)
+        t.clock.now += SECOND
+      }
+      t.service.stop()
+      await t.introduce()
+      await leftAs(t, 'C', delivery)
+      await t.service.start()
+      await settle()
+      expect(await t.agentReads()).toEqual(['A', 'B', 'C'])
+    })
+
+    it('one left sending before one that waits goes before it', async () => {
+      const t = await introduced()
+      await leftAs(t, 'A', 'sending')
+      await t.set({ keyChanged: true })
+      await t.service.send(t.record.id, 'B')
+      await t.set({ keyChanged: false })
+      await t.service.start()
+      await settle()
+      expect(await t.agentReads()).toEqual(['first', 'A', 'B'])
+    })
+
+    const NOT_FOR_NOW: [string, (t: Pairing) => Promise<unknown>, Record<string, unknown>?][] = [
+      ["another VTA's agent", (t) => t.set({ vtaDid: 'did:webvh:other' })],
+      ['another persona', (t) => t.set({ ownerPersonaDid: 'did:key:another' })],
+      ['older than a day', async (t) => (t.clock.now += HELD_MESSAGE_MAX_AGE_MS)],
+      ['dated ahead', async (t) => (t.clock.now -= 10 * SECOND)],
+      ['not marked with whom it is for', async () => undefined, { tags: undefined }],
+    ]
+    it.each(
+      NOT_FOR_NOW.flatMap(([name, change, over]) =>
+        (['sending', 'paced'] as const).map((delivery) => [delivery, name, change, over] as const)
+      )
+    )('one left %s, %s: not sent by itself, and can be tried again', async (delivery, name, change, over) => {
+      const t = await introduced()
+      await t.set({ grantType: 'persistent', expiresAt: undefined })
+      const event = await leftAs(t, 'A', delivery, {
+        ...(over ? { tags: { [DELIVERY_TAG]: delivery, [ENVELOPE_ID_TAG]: newEnvelopeId() } } : {}),
+      })
+      await change(t)
+      await t.service.start()
+      await settle()
+      expect(await t.agentReads()).toHaveLength(1)
+      expect((await t.messages()).at(-1)).toEqual(['notSent', NOT_BY_ITSELF])
+      if (name === 'not marked with whom it is for') {
+        await t.service.retry(t.record.id, event.eventId)
+        expect(await t.agentReads()).toEqual(['first', 'A'])
+      }
+    })
+
+    it('one that never goes holds the next ones back three times, then no more, and is still first', async () => {
+      const t = await freshPairing()
+      const a = (await t.service.send(t.record.id, 'A')) as { eventId: string }
+      t.clock.now += SECOND
+      await t.service.send(t.record.id, 'B')
+      t.service.stop()
+      await t.introduce()
+      const tried: string[] = []
+      const send = t.control.sendEnvelope.bind(t.control)
+      let failing = true
+      jest.spyOn(t.control, 'sendEnvelope').mockImplementation(async (record, type, payload, options) => {
+        tried.push((payload.content as { text: string }).text)
+        if (failing && payload.eventId === a.eventId) throw new TypeError('always')
+        return send(record, type, payload, options)
+      })
+      for (let i = 1; i < HELD_BACK_TRIES; i++) {
+        await t.service.start()
+        await settle()
+        t.service.stop()
+        expect(await t.agentReads()).toEqual([])
+      }
+      await t.service.start()
+      await settle()
+      expect(await t.agentReads()).toEqual(['B'])
+      failing = false
+      t.service.stop()
+      await t.service.start()
+      await settle()
+      expect(await t.agentReads()).toEqual(['B', 'A'])
+      expect(tried).toEqual(['A', 'A', 'A', 'B', 'A'])
+    })
+
+    /** "A" waits for the agent and "C" was left behind it, with the chat started while A may not go. */
+    const behind = async (delivery: 'sending' | 'paced') => {
+      const t = await introduced()
+      await t.set({ keyChanged: true })
+      await t.service.send(t.record.id, 'A')
+      t.clock.now += SECOND
+      await leftAs(t, 'C', delivery)
+      await t.service.start()
+      await settle()
+      expect(await t.agentReads()).toEqual(['first'])
+      return t
+    }
+    const heartbeatOf = async (t: Pairing) => {
+      await t.fromAgent(ENVELOPE_TYPE.heartbeat, { at: new Date(t.clock.now).toISOString() })
+      await settle()
+    }
+
+    describe.each(['sending', 'paced'] as const)('one left %s behind one that waits', (delivery) => {
+      it('goes after it in the same run, once it may go, and a new one after both', async () => {
+        const t = await behind(delivery)
+        await t.set({ keyChanged: false })
+        t.clock.now += SECOND
+        await heartbeatOf(t)
+        expect(await t.agentReads()).toEqual(['first', 'A', 'C'])
+        await t.service.send(t.record.id, 'D')
+        expect(await t.agentReads()).toEqual(['first', 'A', 'C', 'D'])
+      })
+
+      it('goes before a new message, with nothing heard between', async () => {
+        const t = await behind(delivery)
+        await t.set({ keyChanged: false })
+        await t.service.send(t.record.id, 'D')
+        expect(await t.agentReads()).toEqual(['first', 'A', 'C', 'D'])
+      })
+
+      it('goes in the same run once the one before it failed its tries', async () => {
+        const t = await behind(delivery)
+        await t.set({ keyChanged: false })
+        const send = t.control.sendEnvelope.bind(t.control)
+        jest.spyOn(t.control, 'sendEnvelope').mockImplementation(async (record, type, payload, options) => {
+          if ((payload.content as { text: string }).text === 'A') throw new TypeError('always')
+          return send(record, type, payload, options)
+        })
+        for (let i = 1; i < HELD_BACK_TRIES; i++) {
+          t.clock.now += SECOND
+          await heartbeatOf(t)
+          expect(await t.agentReads()).toEqual(['first'])
+        }
+        t.clock.now += SECOND
+        await heartbeatOf(t)
+        expect(await t.agentReads()).toEqual(['first', 'C'])
+      })
+    })
+
+    it('one left at the stop at 20 goes when a reply lifts it', async () => {
+      const t = await freshPairing()
+      await t.introduce()
+      for (let i = 0; i < AGENT_CHAT_STOP_AFTER; i++) await t.service.send(t.record.id, `m${i}`)
+      t.service.stop()
+      t.clock.now += SECOND
+      await leftAs(t, 'C', 'sending')
+      await t.service.start()
+      await settle()
+      expect(await t.agentReads()).toHaveLength(AGENT_CHAT_STOP_AFTER)
+      await t.reply('Hello')
+      await settle()
+      expect((await t.agentReads()).at(-1)).toBe('C')
+    })
+
+    it('one whose outcome could not be stored goes the next time', async () => {
+      const t = await introduced()
+      await t.service.start()
+      await settle()
+      await heartbeatOf(t)
+      jest.spyOn(t.events, 'update').mockRejectedValueOnce(new Error('storage'))
+      await expect(t.service.send(t.record.id, 'A')).rejects.toThrow('storage')
+      const [, a] = (await t.events.list((await t.current()).chatConnectionId as string)).filter(
+        (e) => e.role === 'sent'
+      )
+      a.setTag(DELIVERY_TAG, 'sending')
+      t.clock.now += SECOND
+      await heartbeatOf(t)
+      expect((await t.messages()).at(-1)).toEqual(['sent', 'sent/fenced'])
+    })
+
+    it('each is sent on the record as it is then', async () => {
+      const t = await introduced()
+      await leftAs(t, 'A', 'sending')
+      await leftAs(t, 'B', 'sending')
+      const send = t.control.sendEnvelope.bind(t.control)
+      jest.spyOn(t.control, 'sendEnvelope').mockImplementationOnce(async (...args) => {
+        const result = await send(...args)
+        await t.set({ ownerPersonaDid: 'did:key:another' })
+        return result
+      })
+      await t.service.start()
+      await settle()
+      expect(await t.agentReads()).toEqual(['first', 'A'])
+      expect((await t.messages()).at(-1)).toEqual(['notSent', NOT_BY_ITSELF])
+    })
+
+    it('a paced one is not tried again while the mediator waits, and a new one waits after it', async () => {
+      const t = await introduced()
+      await t.service.start()
+      t.answer.next = () => ({ result: 'paced', retryAt: t.clock.now + 30 * SECOND, retryAfterMs: 30 * SECOND })
+      await t.service.send(t.record.id, 'A')
+      const tries = jest.spyOn(t.control, 'sendEnvelope')
+      t.clock.now += SECOND
+      await heartbeatOf(t)
+      expect(tries).not.toHaveBeenCalled()
+      await t.service.send(t.record.id, 'B')
+      expect(tries).toHaveBeenCalledTimes(1)
+      t.answer.next = () => undefined
+      await t.service.resume(t.record.id)
+      expect(await t.agentReads()).toEqual(['first', 'A', 'B'])
+    })
+
+    it('one too old to go by itself does not hold the next one back, and one that waited keeps why it waits', async () => {
+      const t = await freshPairing({ grantType: 'persistent', expiresAt: undefined })
+      await t.service.send(t.record.id, 'old, waiting')
+      await leftAs(t, 'old, left', 'sending')
+      t.service.stop()
+      t.clock.now += HELD_MESSAGE_MAX_AGE_MS
+      await t.introduce()
+      await leftAs(t, 'new', 'sending')
+      await t.service.start()
+      await settle()
+      expect(await t.agentReads()).toEqual(['new'])
+      expect(await t.messages()).toEqual([
+        ['notSent', 'notConfirmed'],
+        ['notSent', NOT_BY_ITSELF],
+        ['sent', 'sent/fenced'],
+      ])
+    })
+
+    it('one the carrier refuses is not followed by the next one at once: that one goes the next time', async () => {
+      const t = await introduced()
+      await leftAs(t, 'A', 'sending')
+      await leftAs(t, 'B', 'sending')
+      let tries = 0
+      t.answer.next = () => (++tries === 1 ? { result: 'refused', code: 'http 403' } : undefined)
+      await t.service.start()
+      await settle()
+      expect(await t.agentReads()).toEqual(['first'])
+      t.service.stop()
+      await t.service.start()
+      await settle()
+      expect(await t.agentReads()).toEqual(['first', 'B'])
+    })
+
+    it('CONTROL: the VTA linked now not known: nothing goes by itself, also to a record that names none', async () => {
+      const t = await freshPairing({}, null)
+      await t.introduce()
+      await t.service.send(t.record.id, 'first')
+      t.service.stop()
+      await t.set({ vtaDid: undefined } as never)
+      t.clock.now += SECOND
+      await leftAs(t, 'A', 'sending')
+      await t.service.start()
+      await settle()
+      expect((await t.messages()).at(-1)).toEqual(['notSent', NOT_BY_ITSELF])
+    })
+
+    it('CONTROL: waiting for the mediator is no failed try, however often', async () => {
+      const t = await introduced()
+      await leftAs(t, 'A', 'sending')
+      await leftAs(t, 'B', 'sending')
+      t.answer.next = () => ({ result: 'paced', retryAt: t.clock.now + 30 * SECOND, retryAfterMs: 30 * SECOND })
+      const tried: string[] = []
+      const send = t.control.sendEnvelope.bind(t.control)
+      jest.spyOn(t.control, 'sendEnvelope').mockImplementation(async (record, type, payload, options) => {
+        tried.push((payload.content as { text: string }).text)
+        return send(record, type, payload, options)
+      })
+      for (let i = 0; i < HELD_BACK_TRIES + 2; i++) {
+        await t.service.start()
+        await settle()
+        t.service.stop()
+      }
+      expect(tried).toEqual(Array(HELD_BACK_TRIES + 2).fill('A'))
+    })
+
+    it('CONTROL: waiting for the agent is no failed try, however often', async () => {
+      const t = await freshPairing()
+      for (const text of ['A', 'B']) {
+        await t.service.send(t.record.id, text)
+        t.clock.now += SECOND
+      }
+      for (let i = 0; i < HELD_BACK_TRIES + 2; i++) {
+        t.service.stop()
+        await t.service.start()
+        await settle()
+      }
+      const tries = jest.spyOn(t.control, 'sendEnvelope')
+      t.service.stop()
+      await t.service.start()
+      await settle()
+      expect(tries).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('the new message is asked about again after what waited went', () => {
+    const CHANGES: [string, (t: Awaited<ReturnType<typeof freshPairing>>) => unknown][] = [
+      ['another persona', (t) => t.set({ ownerPersonaDid: 'did:key:another' })],
+      ['the agent removed', (t) => t.store.remove(t.record.id)],
+      ['the agent not readable', (t) => void jest.spyOn(t.store, 'get').mockRejectedValue(new Error('storage'))],
+      [
+        'the agent at another version',
+        (t) =>
+          t.fromAgent('https://trusttasks.org/spec/keyring/chat/9.0' as EnvelopeType, {}, {}).then((r) => {
+            if (r.result !== 'refused' || r.refusal !== 'versionMismatch') throw new Error(JSON.stringify(r))
+          }),
+      ],
+    ]
+    it.each([...CHANGES, ['CONTROL: nothing changed', () => undefined] as (typeof CHANGES)[number]])(
+      '%s',
+      async (name, change) => {
+        const t = await freshPairing()
+        await t.service.send(t.record.id, 'A')
+        t.clock.now += SECOND
+        const connection = (await t.current()).chatConnectionId as string
+        // The gate opens with nobody told, so A waits for the next message.
+        t.service.stop()
+        await t.introduce()
+        await t.service.start()
+        await settle()
+        await t.set({ keyChanged: true })
+        await t.service.send(t.record.id, 'B')
+        await t.set({ keyChanged: false })
+        t.clock.now += SECOND
+        const send = t.control.sendEnvelope.bind(t.control)
+        jest.spyOn(t.control, 'sendEnvelope').mockImplementationOnce(async (...args) => {
+          const result = await send(...args)
+          await change(t)
+          return result
+        })
+        const result = await t.service.send(t.record.id, 'C')
+        const control = name.startsWith('CONTROL')
+        expect(result).toMatchObject({ result: control ? 'sent' : 'notSent' })
+        expect(await t.agentReads()).toEqual(control ? ['A', 'B', 'C'] : ['A', 'B'])
+        const last = (await t.events.list(connection)).filter((e) => e.role === 'sent').at(-1)
+        expect(last?.getTag(DELIVERY_REASON_TAG)).toBe(control ? 'sent/fenced' : NOT_BY_ITSELF)
+      }
+    )
   })
 
   describe('a heartbeat, read by the control', () => {

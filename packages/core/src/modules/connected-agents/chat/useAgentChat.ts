@@ -19,9 +19,9 @@
  *   refused it. A refusal spends the action (backlog 2's common rule):
  *   it is never resent and {@link AgentChatService.retry} does not offer it;
  * - `notSent` (`unreachable`, including a session that stopped before the send settled, or the send failed before
- *   the carrier): offered again through `retry`, same envelope id.
- * A `sending` message found at start (a crash between the record and the send) is resent, with its envelope id; a copy
- * the agent already had is `repeated` there and does nothing.
+ *   the carrier): offered again through `retry`, same envelope id. One that waits for the agent is also sent by itself.
+ * A message left `sending` (a crash between the record and the send) is sent by itself too, in its place among those left
+ * (`resume`), with its envelope id; a copy the agent already had is `repeated` there and does nothing.
  *
  * **The stop at 20 (§3.5, VTI-Q36).** The agent answers only while its session runs; the mediator queues at most 50 per
  * sender. `unanswered` counts the messages at the mediator (`sending` or `sent`) since the agent's last event; at 20,
@@ -36,8 +36,8 @@
  * **Who mounts it (not wired here; fb-C4 writes no existing file).** One {@link AgentChatService} per app, built with
  * fb-C3's `AgentControl` and started after it, mounted with {@link AgentChatProvider} where both the agent chat screen
  * (R3) and `Messages.tsx` (for `useAgentMessageRows`) are below it: fb-W1's `ConnectedAgentsRoot`, or above it, at the
- * app's root. `start()` is the repair that resends a crash's `sending` messages and the paced ones: it must run once
- * the control has started.
+ * app's root. `start()` is the repair that sends what is left (a crash's `sending` messages, the paced ones and those that
+ * wait): it must run once the control has started.
  *
  * @module connected-agents/chat/useAgentChat
  */
@@ -102,6 +102,11 @@ const stillFor = (written: unknown, record: AgentConnection): boolean =>
   written === heldFor(record) || written === heldFor({ ...record, chatDid: undefined })
 /** {@link DELIVERY_REASON_TAG}'s value when a send threw before the carrier answered. */
 export const BEFORE_CARRIER = 'beforeCarrier'
+/** {@link DELIVERY_REASON_TAG}'s value for a message Keyring no longer sends by itself: it keeps its "Try again". */
+export const NOT_BY_ITSELF = 'notByItself'
+
+/** After this many tries that did not go, a message by itself no longer holds back the ones after it. */
+export const HELD_BACK_TRIES = 3
 
 export type AgentChatState = 'connected' | 'waiting' | 'notConnected' | 'versionMismatch'
 
@@ -194,6 +199,10 @@ export const chatConnectionOf = (record: Pick<AgentConnection, 'id' | 'chatConne
 
 const deliveryOf = (record: ChatEventRecord): AgentChatDelivery | undefined =>
   record.role === 'sent' ? (record.getTag(DELIVERY_TAG) as AgentChatDelivery | undefined) : undefined
+
+/** Whether a message is left to be sent by itself: a stop in the middle or a pace left it, or it waits ({@link isHeld}). */
+const isLeft = (record: ChatEventRecord): boolean =>
+  deliveryOf(record) === 'sending' || deliveryOf(record) === 'paced' || isHeld(record)
 
 /** Whether a message waits to be sent by itself: it was not sent, and is marked with whom it was written for. */
 const isHeld = (record: ChatEventRecord): boolean =>
@@ -288,11 +297,13 @@ function eventOf(record: ChatEventRecord): Record<string, unknown> {
 export class AgentChatService {
   private readonly listeners = new Set<() => void>()
   private readonly mismatched = new Set<string>()
-  /** The agents whose stored messages were read and none waits ({@link isHeld}); one that comes to wait ends it. */
-  private readonly noneHeld = new Set<string>()
+  /** The agents whose stored messages were read and none is left ({@link isLeft}); one that comes to be left ends it. */
+  private readonly noneLeft = new Set<string>()
+  /** How often a message sent by itself did not go, by event id: since this chat was built, which a relaunch or another linked VTA does anew. */
+  private readonly failedTries = new Map<string, number>()
   private readonly pacedTimers = new Map<string, unknown>()
   private unsubscribe: (() => void)[] = []
-  /** The resend of what a crash or a pace left has run to its end since the last start (or stop). */
+  /** The sending of what was left has run to its end since the last start (or stop). */
   private resumed = false
   private resuming: Promise<void> | undefined
   private version = 0
@@ -307,7 +318,7 @@ export class AgentChatService {
   }
 
   /**
-   * Listen to the control and resend what a crash or a pace left. Idempotent once it has succeeded: listening starts
+   * Listen to the control and send what was left. Idempotent once it has succeeded: listening starts
    * once, and the resend runs until it has read the records to its end. A start whose read failed rejects and leaves
    * the resend to the next start (the root starts the chat again at the next agent screen, #1366), and starts while
    * one runs share it (run 1 on 283, review of #1366: the listeners were set before the read, so a failed read was
@@ -332,8 +343,7 @@ export class AgentChatService {
   private async resumeLeft(): Promise<void> {
     for (const record of await this.deps.store.list()) {
       if (!record.chatConnectionId) continue
-      await this.resume(record.id, ['sending', 'paced']).catch(() => undefined)
-      await this.resumeHeld(record.id).catch(() => undefined)
+      await this.resume(record.id).catch(() => undefined)
     }
   }
 
@@ -343,7 +353,7 @@ export class AgentChatService {
       this.deps.control.onReceipt((receipt) => {
         if (!('agentId' in receipt)) return
         // What waited for the introduction, or for the agent, goes now.
-        if (receipt.result !== 'refused') void this.resumeHeld(receipt.agentId).catch(() => undefined)
+        if (receipt.result !== 'refused') void this.resume(receipt.agentId, { pacedWait: true }).catch(() => undefined)
         if (receipt.result === 'introductionSent') return
         const before = this.mismatched.has(receipt.agentId)
         if (receipt.result === 'refused') {
@@ -365,8 +375,9 @@ export class AgentChatService {
   public stop(): void {
     this.unsubscribe.forEach((u) => u())
     this.unsubscribe = []
-    // A later start resends what is left again, as a first start does.
+    // A later start looks for what is left again, as a first start does.
     this.resumed = false
+    this.noneLeft.clear()
     for (const timer of this.pacedTimers.values()) (this.deps.clearTimer ?? clearTimeout)(timer as never)
     this.pacedTimers.clear()
   }
@@ -475,9 +486,13 @@ export class AgentChatService {
       // The record first: a send cannot be taken back.
       await this.deps.events.save(event)
       this.changed()
-      // What was written before it and waited goes before it. One that cannot go does not hold this one back.
-      await this.sendHeld(agentId).catch(() => undefined)
-      return this.deliver(record, event)
+      // What was written before it and is left goes before it. One that cannot go does not hold this one back.
+      await this.sendLeft(agentId, { pacedWait: true, except: event }).catch(() => undefined)
+      // They take their time: whether this one may still go is asked again, on the record as it is now.
+      const now = await this.deps.store.get(agentId).catch(() => undefined)
+      if (!now || this.mismatched.has(agentId) || !stillFor(event.getTag(WRITTEN_FOR_TAG), now))
+        return this.notByItself(agentId, event)
+      return this.deliver(now, event)
     })
   }
 
@@ -515,81 +530,102 @@ export class AgentChatService {
       const current = await this.deps.store.get(record.id)
       if (current && stillFor(event.getTag(WRITTEN_FOR_TAG), current)) event.setTag(HELD_FOR_TAG, heldFor(current))
     }
-    if (isHeld(event)) this.noneHeld.delete(record.id)
-    await this.deps.events.update(event)
-    this.changed()
+    await this.keep(record.id, event)
     if (retryAfterMs !== undefined) this.schedule(record.id, retryAfterMs)
     return { result: delivery, eventId: event.eventId }
   }
 
-  /** After `ms`, resend the agent's paced messages. One timer per agent. */
+  /** Store what came of `event`. One left to be sent, or whose mark could not be stored, is looked for again. */
+  private async keep(agentId: string, event: ChatEventRecord): Promise<void> {
+    if (isLeft(event)) this.noneLeft.delete(agentId)
+    try {
+      await this.deps.events.update(event)
+    } catch (error) {
+      this.noneLeft.delete(agentId)
+      throw error
+    }
+    this.changed()
+  }
+
+  /** Keep a message that Keyring does not send now, and not later by itself, as not sent. */
+  private async notByItself(agentId: string, event: ChatEventRecord): Promise<AgentChatSendResult> {
+    event.setTag(DELIVERY_TAG, 'notSent')
+    event.setTag(DELIVERY_REASON_TAG, NOT_BY_ITSELF)
+    await this.keep(agentId, event)
+    return { result: 'notSent', eventId: event.eventId }
+  }
+
+  /** After `ms`, send what is left of the agent's messages. One timer per agent. */
   private schedule(agentId: string, ms: number): void {
     if (this.pacedTimers.has(agentId)) return
     const timer = (this.deps.setTimer ?? setTimeout)(() => {
       this.pacedTimers.delete(agentId)
-      void this.resume(agentId, ['paced']).catch(() => undefined)
+      void this.resume(agentId).catch(() => undefined)
     }, ms)
     this.pacedTimers.set(agentId, timer)
   }
 
   /**
-   * Resend the agent's events marked `deliveries`, oldest first, with their envelope ids. Stops at the first that does
-   * not go (paced again, which reschedules; the stop at 20; or a failure).
+   * Send what is left of the agent's messages ({@link isLeft}), in the order they were written and with their envelope
+   * ids, under the rules of {@link mayGoByItself}. Stops at the first that does not go: it is first again the next time,
+   * and the ones after it wait with it ({@link HELD_BACK_TRIES}). One the carrier refused is not among them.
+   * `pacedWait`: while the mediator's wait runs, a paced message, and what is after it, waits for its end.
    */
-  public resume(agentId: string, deliveries: readonly AgentChatDelivery[] = ['paced']): Promise<void> {
-    return this.resumeWhere(agentId, (e) => deliveries.includes(deliveryOf(e) as AgentChatDelivery))
+  public resume(agentId: string, options: { pacedWait?: boolean } = {}): Promise<void> {
+    return this.locked(agentId, () => this.sendLeft(agentId, options))
   }
 
   /**
-   * Send what was not sent because it waited, oldest of those first, and stop at the first that does not go: it waits on
-   * and is first again the next time. Only to an agent of the VTA linked now, only under the chat identity, persona and
-   * VTA it was written under, and never a message dated ahead or older than {@link HELD_MESSAGE_MAX_AGE_MS}, which keeps
-   * its "Try again". One the carrier refused, or that never waited, is not among them.
+   * Whether a message may still be sent by itself: to an agent of the VTA linked now, under the chat identity, persona
+   * and VTA it was written under, and neither dated ahead nor older than {@link HELD_MESSAGE_MAX_AGE_MS}.
    */
-  private resumeHeld(agentId: string): Promise<void> {
-    return this.locked(agentId, () => this.sendHeld(agentId))
+  private mayGoByItself(event: ChatEventRecord, record: AgentConnection): boolean {
+    const age = this.now - event.sentTime.getTime()
+    const writtenFor = isHeld(event)
+      ? event.getTag(HELD_FOR_TAG) === heldFor(record)
+      : stillFor(event.getTag(WRITTEN_FOR_TAG), record)
+    return (
+      this.deps.vtaDid !== undefined &&
+      record.vtaDid === this.deps.vtaDid &&
+      writtenFor &&
+      age >= 0 &&
+      age <= HELD_MESSAGE_MAX_AGE_MS
+    )
   }
 
-  /** {@link resumeHeld}, under the agent's send lock. Reads nothing when it is known that nothing waits. */
-  private async sendHeld(agentId: string): Promise<void> {
-    if (this.noneHeld.has(agentId)) return
-    await this.sendWhere(agentId, (e, record) => {
-      const age = this.now - e.sentTime.getTime()
-      return (
-        deliveryOf(e) === 'notSent' &&
-        this.deps.vtaDid !== undefined &&
-        record.vtaDid === this.deps.vtaDid &&
-        e.getTag(HELD_FOR_TAG) === heldFor(record) &&
-        age >= 0 &&
-        age <= HELD_MESSAGE_MAX_AGE_MS
-      )
-    })
-  }
-
-  private resumeWhere(
-    agentId: string,
-    due: (event: ChatEventRecord, record: AgentConnection) => boolean
-  ): Promise<void> {
-    return this.locked(agentId, () => this.sendWhere(agentId, due))
-  }
-
-  private async sendWhere(
-    agentId: string,
-    due: (event: ChatEventRecord, record: AgentConnection) => boolean
-  ): Promise<void> {
-    const record = await this.deps.store.get(agentId)
-    if (!record || this.mismatched.has(agentId)) return
-    const events = await this.deps.events.list(chatConnectionOf(record))
-    if (!events.some(isHeld)) this.noneHeld.add(agentId)
-    const waiting = events
-      .filter((e) => e.role === 'sent' && due(e, record))
+  /**
+   * {@link resume}, under the agent's send lock. `except`: the new message being sent, which is not left. Reads nothing
+   * when it is known that nothing is left.
+   */
+  private async sendLeft(agentId: string, options: { pacedWait?: boolean; except?: ChatEventRecord }): Promise<void> {
+    if (this.noneLeft.has(agentId)) return
+    const first = await this.deps.store.get(agentId)
+    if (!first || this.mismatched.has(agentId)) return
+    const events = await this.deps.events.list(chatConnectionOf(first))
+    const left = events
+      .filter((e) => e.role === 'sent' && e.eventId !== options.except?.eventId && isLeft(e))
       .sort((a, b) => a.sentTime.getTime() - b.sentTime.getTime() || (a.eventId < b.eventId ? -1 : 1))
-    for (const event of waiting) {
+    if (left.length === 0) this.noneLeft.add(agentId)
+    for (const event of left) {
+      // Each on the record as it is then: the ones before it take their time.
+      const record = await this.deps.store.get(agentId)
+      if (!record || this.mismatched.has(agentId)) return
+      if (!this.mayGoByItself(event, record)) {
+        // One that waits stays as it is, with its "Try again"; one left `sending` or paced is given its own.
+        if (!isHeld(event)) await this.notByItself(agentId, event)
+        continue
+      }
+      if (options.pacedWait && deliveryOf(event) === 'paced' && this.pacedTimers.has(agentId)) return
       // A `sending` one is already counted; a paced one is about to be.
       const others = events.filter((e) => e !== event)
       if (event.eventType === 'message' && unansweredOf(others) >= AGENT_CHAT_STOP_AFTER) return
       const result = await this.deliver(record, event)
-      if (result.result !== 'sent') return
+      if (result.result === 'sent') continue
+      // Waiting for the agent, or for the mediator: so do the ones after it.
+      if (result.result !== 'notSent' || event.getTag(DELIVERY_REASON_TAG) === 'notConfirmed') return
+      const tries = (this.failedTries.get(event.eventId) ?? 0) + 1
+      this.failedTries.set(event.eventId, tries)
+      if (tries < HELD_BACK_TRIES) return
     }
   }
 
@@ -599,7 +635,7 @@ export class AgentChatService {
    * A checked `keyring/chat/1.0` envelope from the agent (fb-C3): its payload parsed as a `keyring.chat/1` event and
    * stored as received under the chat's connection id. A duplicate, an event id this phone sent, an unparseable event
    * and a timer change (not in P0) are dropped. A store failure throws, so fb-C3 releases the id and the carrier
-   * leaves the message queued. A reply lifts the stop at 20, so paced messages go again.
+   * leaves the message queued. A reply lifts the stop at 20, so what is left goes again.
    */
   public async receive({ agentId, record, envelope }: AgentChatEnvelope): Promise<void> {
     // TODO(strict again once the agent-connect plugin sends ULIDs): its event ids are opaque today (QWF3-84FN).
@@ -650,7 +686,7 @@ export class AgentChatService {
     if (wasStopped === undefined) return
     this.mismatched.delete(agentId)
     this.changed()
-    if (wasStopped || this.pacedTimers.has(agentId)) void this.resume(agentId, ['paced']).catch(() => undefined)
+    if (wasStopped || this.pacedTimers.has(agentId)) void this.resume(agentId).catch(() => undefined)
   }
 
   /** One receive at a time per agent, so each received event's place and the duplicate check hold. */

@@ -32,6 +32,7 @@ import {
   AgentChatService,
   agentChatView,
   DELIVERY_REASON_TAG,
+  WRITTEN_FOR_TAG,
   DELIVERY_TAG,
   ENVELOPE_ID_TAG,
   useAgentChat,
@@ -100,6 +101,7 @@ function setup() {
     control: control as never,
     store,
     events,
+    vtaDid: agentRecord().vtaDid,
     now: () => now,
     setTimer: (run, ms) => {
       timers.push({ run, ms })
@@ -432,7 +434,12 @@ describe('start: the repair after a crash', () => {
       eventId: newEventId(),
       eventType: 'message',
       content: { format: 'text/plain', text: 'lost?' },
-      tags: { [DELIVERY_TAG]: 'sending', [ENVELOPE_ID_TAG]: 'urn:uuid:00000000-0000-4000-8000-0000000000aa' },
+      sentTime: new Date(FIXTURE_NOW),
+      tags: {
+        [DELIVERY_TAG]: 'sending',
+        [ENVELOPE_ID_TAG]: 'urn:uuid:00000000-0000-4000-8000-0000000000aa',
+        [WRITTEN_FOR_TAG]: JSON.stringify([K_C, t.record.ownerPersonaDid, t.record.vtaDid]),
+      },
     })
     await t.events.save(left)
     expect(left.getTag(DELIVERY_TAG)).toBe('sending')
@@ -453,7 +460,12 @@ describe('start: a failed start is tried again (review of #1366)', () => {
       eventId: newEventId(),
       eventType: 'message',
       content: { format: 'text/plain', text: 'lost?' },
-      tags: { [DELIVERY_TAG]: 'sending', [ENVELOPE_ID_TAG]: 'urn:uuid:00000000-0000-4000-8000-0000000000bb' },
+      sentTime: new Date(FIXTURE_NOW),
+      tags: {
+        [DELIVERY_TAG]: 'sending',
+        [ENVELOPE_ID_TAG]: 'urn:uuid:00000000-0000-4000-8000-0000000000bb',
+        [WRITTEN_FOR_TAG]: JSON.stringify([K_C, t.record.ownerPersonaDid, t.record.vtaDid]),
+      },
     })
     await t.events.save(left)
     return left
