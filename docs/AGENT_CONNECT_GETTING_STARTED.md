@@ -116,6 +116,10 @@ arrives in the Claude Code session on its own; without it, ask the session to **
 your message and answers, and the answer appears on your phone. The agent answers while its
 session is open; close it, and your messages wait for it.
 
+**Version numbers:** if your agent mentions a version number for something it saved, it is not a count of edits.
+Everything in one memory shares the same counter, and replacing a note also saves a copy of the old one, which uses a
+number too. So the numbers can jump.
+
 ## 6. Rooms
 
 In a room, open the room's details and tap **Add an agent**. Then type `@` and the agent's handle in the room to ask
