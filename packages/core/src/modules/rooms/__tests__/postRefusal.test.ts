@@ -7,7 +7,8 @@ import type { TFunction } from 'i18next'
 
 import en from '../../../localization/en/en.json'
 import { holdsTwoAuthorities, permanentRefusal, postRefusalText, postRefusalWhy } from '../postRefusal'
-import { RoomsHostRefused, RoomsRefused, RoomsUnavailable } from '../types'
+import { RecordMembersNotPermitted } from '../real/recordWrites'
+import { type RecordFeatures, RoomsHostRefused, RoomsRefused, RoomsUnavailable } from '../types'
 
 const AGENT_WORDS =
   'the agent would not sign and seal the note as the member: conflict: this VTA holds more than one AuthorityCredential ' +
@@ -17,6 +18,38 @@ const AGENT_WORDS =
 const t = ((key: string, o?: { why?: string }) => (o?.why ? `${key}[${o.why}]` : key)) as unknown as TFunction
 
 describe('which refusals no retry passes', () => {
+  const ruled = (over: Partial<RecordFeatures>) =>
+    new RecordMembersNotPermitted(['inReplyTo'], { listed: [], canSeal: true, unresolved: false, ...over })
+
+  test("the room's rule turning a write down will not pass; a server that takes none is the room's own refusal", () => {
+    expect(permanentRefusal(ruled({ canSeal: false, hostTakesNone: true }))).toEqual({
+      code: 'recordMembersNotPermitted',
+      twoAuthorities: false,
+      fromHost: true,
+    })
+    expect(permanentRefusal(ruled({}))).toEqual({ code: 'recordMembersNotPermitted', twoAuthorities: false })
+  })
+
+  test("the member's agent being what can't send it is said as the agent's, never as the room's", () => {
+    expect(permanentRefusal(ruled({ canSeal: false }))).toEqual({ reason: 'agentDoesNotServe' })
+  })
+
+  test.each<[string, Partial<RecordFeatures>, string]>([
+    ["the agent can't send it", { canSeal: false }, 'Rooms.PostNotSentWhy[Rooms.AgentNeedsUpdate]'],
+    ["the room's rule turns it down", {}, 'Rooms.PostNotSentWhy[Rooms.PostNotTaken]'],
+    [
+      "the room's server takes none",
+      { canSeal: false, hostTakesNone: true },
+      'Rooms.PostNotSentWhy[Rooms.PostNotTaken]',
+    ],
+  ])('the words under the post when %s', (_name, over, words) => {
+    expect(postRefusalText(t, permanentRefusal(ruled(over))!)).toBe(words)
+  })
+
+  test('CONTROL: a room whose settings could not be read may take it later: offered again', () => {
+    expect(permanentRefusal(ruled({ unresolved: true }))).toBeUndefined()
+  })
+
   test('a reason found on this phone that will not pass', () => {
     expect(permanentRefusal(new RoomsUnavailable('write', 'noRight', 'no write'))).toEqual({ reason: 'noRight' })
     expect(permanentRefusal(new RoomsUnavailable('write', 'tierNotYet', 'sealed'))).toEqual({ reason: 'tierNotYet' })

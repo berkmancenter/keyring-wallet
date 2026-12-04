@@ -492,9 +492,13 @@ const RoomScreen: React.FC = () => {
         // do the words, for a room this phone saw take them (`RecordFeatures.wereOn`).
         const told = (e as Error & { features?: RecordFeatures }).features
         learn(told)
+        // The member's agent is what can't write it: the words say so, rather than blame the room.
+        const agentCannot = !!told && !told.unresolved && !told.canSeal && !told.hostTakesNone
         Toast.show({
           type: ToastType.Error,
-          text1: t(told?.wereOn ? 'Rooms.RecordsTurnedOff' : 'Rooms.RecordsNotOn') as string,
+          text1: t(
+            told?.wereOn ? 'Rooms.RecordsTurnedOff' : agentCannot ? 'Rooms.AgentNeedsUpdate' : 'Rooms.RecordsNotOn'
+          ) as string,
         })
         return
       }
