@@ -1,0 +1,232 @@
+{
+  "asked": {
+    "did": "did:webvh:QmNtbW45RotAm64RXkSf9sZfo4Zx4PaTuQQiqh42Z3HVK4:dids.example.org",
+    "log": [
+      {
+        "versionId": "1-QmcdweN23DXt4GUGSxA64Ch93m3k7hwFS8XSJYVcTXFC3X",
+        "versionTime": "2023-06-01T00:00:00Z",
+        "parameters": {
+          "method": "did:webvh:1.0",
+          "scid": "QmNtbW45RotAm64RXkSf9sZfo4Zx4PaTuQQiqh42Z3HVK4",
+          "updateKeys": ["z6MkgTntJYKNuHAuDLeDN6aox565qUXJS8ch5bqsh4oFqvgu"],
+          "portable": false,
+          "nextKeyHashes": []
+        },
+        "state": {
+          "@context": ["https://www.w3.org/ns/did/v1"],
+          "id": "did:webvh:QmNtbW45RotAm64RXkSf9sZfo4Zx4PaTuQQiqh42Z3HVK4:dids.example.org",
+          "authentication": ["did:webvh:QmNtbW45RotAm64RXkSf9sZfo4Zx4PaTuQQiqh42Z3HVK4:dids.example.org#key-0"],
+          "assertionMethod": ["did:webvh:QmNtbW45RotAm64RXkSf9sZfo4Zx4PaTuQQiqh42Z3HVK4:dids.example.org#key-0"],
+          "verificationMethod": [
+            {
+              "id": "did:webvh:QmNtbW45RotAm64RXkSf9sZfo4Zx4PaTuQQiqh42Z3HVK4:dids.example.org#key-0",
+              "type": "Multikey",
+              "controller": "did:webvh:QmNtbW45RotAm64RXkSf9sZfo4Zx4PaTuQQiqh42Z3HVK4:dids.example.org",
+              "publicKeyMultibase": "z6MkgTntJYKNuHAuDLeDN6aox565qUXJS8ch5bqsh4oFqvgu"
+            }
+          ]
+        },
+        "proof": [
+          {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "verificationMethod": "did:key:z6MkgTntJYKNuHAuDLeDN6aox565qUXJS8ch5bqsh4oFqvgu#z6MkgTntJYKNuHAuDLeDN6aox565qUXJS8ch5bqsh4oFqvgu",
+            "created": "2026-11-01T00:00:00Z",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3dGjQai9kyHrfebkeXeNKdaPJSWWm5zXRpypymYNv7VZzgM9XdxXpjTqaYQeEPU5xCrTZErBUodTBh34UW6dXSp9"
+          }
+        ]
+      }
+    ]
+  },
+  "second": {
+    "did": "did:webvh:QmUeDJJyCyrqdiT8aK4VZsU16DgcWtNWhQD538rdxvnFkm:old.example.org",
+    "log": [
+      {
+        "versionId": "1-Qmd2iJapVDeom7MSyGtqb3tXNfRCPmNJpHZR1r7Ceo4nYv",
+        "versionTime": "2023-06-01T00:00:00Z",
+        "parameters": {
+          "method": "did:webvh:0.5",
+          "scid": "QmUeDJJyCyrqdiT8aK4VZsU16DgcWtNWhQD538rdxvnFkm",
+          "updateKeys": ["z6MkgTntJYKNuHAuDLeDN6aox565qUXJS8ch5bqsh4oFqvgu"],
+          "portable": false,
+          "nextKeyHashes": []
+        },
+        "state": {
+          "@context": ["https://www.w3.org/ns/did/v1"],
+          "id": "did:webvh:QmUeDJJyCyrqdiT8aK4VZsU16DgcWtNWhQD538rdxvnFkm:old.example.org",
+          "authentication": ["did:webvh:QmUeDJJyCyrqdiT8aK4VZsU16DgcWtNWhQD538rdxvnFkm:old.example.org#key-0"],
+          "assertionMethod": ["did:webvh:QmUeDJJyCyrqdiT8aK4VZsU16DgcWtNWhQD538rdxvnFkm:old.example.org#key-0"],
+          "verificationMethod": [
+            {
+              "id": "did:webvh:QmUeDJJyCyrqdiT8aK4VZsU16DgcWtNWhQD538rdxvnFkm:old.example.org#key-0",
+              "type": "Multikey",
+              "controller": "did:webvh:QmUeDJJyCyrqdiT8aK4VZsU16DgcWtNWhQD538rdxvnFkm:old.example.org",
+              "publicKeyMultibase": "z6MkgTntJYKNuHAuDLeDN6aox565qUXJS8ch5bqsh4oFqvgu"
+            }
+          ]
+        },
+        "proof": [
+          {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "verificationMethod": "did:key:z6MkgTntJYKNuHAuDLeDN6aox565qUXJS8ch5bqsh4oFqvgu#z6MkgTntJYKNuHAuDLeDN6aox565qUXJS8ch5bqsh4oFqvgu",
+            "created": "2026-11-01T00:00:00Z",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3Ruvqh8zbxaw5tBo6VkQUdcTHCQsV4QCnQuRwr193ZvzcMYhphgqr5ZLqak1568kMitV3CMcAmi4aMqgxGDa5TJ"
+          }
+        ]
+      }
+    ]
+  },
+  "otherA": {
+    "log": [
+      {
+        "versionId": "1-QmSegxSecCWCPUseHZeoMygWG8DCXF3DLafZJYVuNS9Agf",
+        "versionTime": "2023-06-01T00:00:00Z",
+        "parameters": {
+          "method": "did:webvh:0.5",
+          "scid": "Qme9GqWxbkeLgNxk3BTFbTM52DpYNrByZrYDu5HmB4jfw2",
+          "updateKeys": ["z6MkfWTVawg5cAH1NC5V3R3kmM8wEpgeiRJvYJWTG9zGxUoU"],
+          "portable": false,
+          "nextKeyHashes": []
+        },
+        "state": {
+          "@context": ["https://www.w3.org/ns/did/v1"],
+          "id": "did:webvh:Qme9GqWxbkeLgNxk3BTFbTM52DpYNrByZrYDu5HmB4jfw2:dids.example.org",
+          "authentication": ["did:webvh:Qme9GqWxbkeLgNxk3BTFbTM52DpYNrByZrYDu5HmB4jfw2:dids.example.org#key-0"],
+          "assertionMethod": ["did:webvh:Qme9GqWxbkeLgNxk3BTFbTM52DpYNrByZrYDu5HmB4jfw2:dids.example.org#key-0"],
+          "verificationMethod": [
+            {
+              "id": "did:webvh:Qme9GqWxbkeLgNxk3BTFbTM52DpYNrByZrYDu5HmB4jfw2:dids.example.org#key-0",
+              "type": "Multikey",
+              "controller": "did:webvh:Qme9GqWxbkeLgNxk3BTFbTM52DpYNrByZrYDu5HmB4jfw2:dids.example.org",
+              "publicKeyMultibase": "z6MkfWTVawg5cAH1NC5V3R3kmM8wEpgeiRJvYJWTG9zGxUoU"
+            }
+          ]
+        },
+        "proof": [
+          {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "verificationMethod": "did:key:z6MkfWTVawg5cAH1NC5V3R3kmM8wEpgeiRJvYJWTG9zGxUoU#z6MkfWTVawg5cAH1NC5V3R3kmM8wEpgeiRJvYJWTG9zGxUoU",
+            "created": "2026-11-01T00:00:00Z",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z67TvJop7xg78HoWUDqJJp4qd2gtWrkpUcZcbRmMPDCnqjXcHK5oGQYm9PkvRNz6EhgSdRU8aQmWWhFZ7YPv9n8Be"
+          }
+        ]
+      }
+    ]
+  },
+  "otherB": {
+    "log": [
+      {
+        "versionId": "1-QmVzEEg52adbGUctdhvonXhNkgEmfoLB6EzH4KzD8dnEih",
+        "versionTime": "2023-06-01T00:00:00Z",
+        "parameters": {
+          "method": "did:webvh:0.5",
+          "scid": "QmVwBq76EjqV6RmZNhFPkwfmUCuYqP26VR6Aco7Nw7vfB7",
+          "updateKeys": ["z6MkfWTVawg5cAH1NC5V3R3kmM8wEpgeiRJvYJWTG9zGxUoU"],
+          "portable": false,
+          "nextKeyHashes": []
+        },
+        "state": {
+          "@context": ["https://www.w3.org/ns/did/v1"],
+          "id": "did:webvh:QmNtbW45RotAm64RXkSf9sZfo4Zx4PaTuQQiqh42Z3HVK4:dids.example.org",
+          "authentication": ["did:webvh:QmNtbW45RotAm64RXkSf9sZfo4Zx4PaTuQQiqh42Z3HVK4:dids.example.org#key-0"],
+          "assertionMethod": ["did:webvh:QmNtbW45RotAm64RXkSf9sZfo4Zx4PaTuQQiqh42Z3HVK4:dids.example.org#key-0"],
+          "verificationMethod": [
+            {
+              "id": "did:webvh:QmNtbW45RotAm64RXkSf9sZfo4Zx4PaTuQQiqh42Z3HVK4:dids.example.org#key-0",
+              "type": "Multikey",
+              "controller": "did:webvh:QmNtbW45RotAm64RXkSf9sZfo4Zx4PaTuQQiqh42Z3HVK4:dids.example.org",
+              "publicKeyMultibase": "z6MkfWTVawg5cAH1NC5V3R3kmM8wEpgeiRJvYJWTG9zGxUoU"
+            }
+          ]
+        },
+        "proof": [
+          {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "verificationMethod": "did:key:z6MkfWTVawg5cAH1NC5V3R3kmM8wEpgeiRJvYJWTG9zGxUoU#z6MkfWTVawg5cAH1NC5V3R3kmM8wEpgeiRJvYJWTG9zGxUoU",
+            "created": "2026-11-01T00:00:00Z",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z4M6PHSXnMWh7aynUQEv6GVoDTCEMdmKUWrnxDG2mNqtmFNCu71Hv2jKau4ztq7pLSudwuU9HD82wBgw5E1UW56j7"
+          }
+        ]
+      }
+    ]
+  },
+  "deactivated": {
+    "did": "did:webvh:QmUeDJJyCyrqdiT8aK4VZsU16DgcWtNWhQD538rdxvnFkm:old.example.org",
+    "log": [
+      {
+        "versionId": "1-Qmd2iJapVDeom7MSyGtqb3tXNfRCPmNJpHZR1r7Ceo4nYv",
+        "versionTime": "2023-06-01T00:00:00Z",
+        "parameters": {
+          "method": "did:webvh:0.5",
+          "scid": "QmUeDJJyCyrqdiT8aK4VZsU16DgcWtNWhQD538rdxvnFkm",
+          "updateKeys": ["z6MkgTntJYKNuHAuDLeDN6aox565qUXJS8ch5bqsh4oFqvgu"],
+          "portable": false,
+          "nextKeyHashes": []
+        },
+        "state": {
+          "@context": ["https://www.w3.org/ns/did/v1"],
+          "id": "did:webvh:QmUeDJJyCyrqdiT8aK4VZsU16DgcWtNWhQD538rdxvnFkm:old.example.org",
+          "authentication": ["did:webvh:QmUeDJJyCyrqdiT8aK4VZsU16DgcWtNWhQD538rdxvnFkm:old.example.org#key-0"],
+          "assertionMethod": ["did:webvh:QmUeDJJyCyrqdiT8aK4VZsU16DgcWtNWhQD538rdxvnFkm:old.example.org#key-0"],
+          "verificationMethod": [
+            {
+              "id": "did:webvh:QmUeDJJyCyrqdiT8aK4VZsU16DgcWtNWhQD538rdxvnFkm:old.example.org#key-0",
+              "type": "Multikey",
+              "controller": "did:webvh:QmUeDJJyCyrqdiT8aK4VZsU16DgcWtNWhQD538rdxvnFkm:old.example.org",
+              "publicKeyMultibase": "z6MkgTntJYKNuHAuDLeDN6aox565qUXJS8ch5bqsh4oFqvgu"
+            }
+          ]
+        },
+        "proof": [
+          {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "verificationMethod": "did:key:z6MkgTntJYKNuHAuDLeDN6aox565qUXJS8ch5bqsh4oFqvgu#z6MkgTntJYKNuHAuDLeDN6aox565qUXJS8ch5bqsh4oFqvgu",
+            "created": "2026-11-01T00:00:00Z",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3Ruvqh8zbxaw5tBo6VkQUdcTHCQsV4QCnQuRwr193ZvzcMYhphgqr5ZLqak1568kMitV3CMcAmi4aMqgxGDa5TJ"
+          }
+        ]
+      },
+      {
+        "versionId": "2-QmXSNCfNyfYnoAAf1aiVMFutiwQV5Z9J5QmSHNsM1bc41d",
+        "versionTime": "2023-06-02T00:00:00Z",
+        "parameters": {
+          "deactivated": true,
+          "updateKeys": []
+        },
+        "state": {
+          "@context": ["https://www.w3.org/ns/did/v1"],
+          "id": "did:webvh:QmUeDJJyCyrqdiT8aK4VZsU16DgcWtNWhQD538rdxvnFkm:old.example.org",
+          "authentication": ["did:webvh:QmUeDJJyCyrqdiT8aK4VZsU16DgcWtNWhQD538rdxvnFkm:old.example.org#key-0"],
+          "assertionMethod": ["did:webvh:QmUeDJJyCyrqdiT8aK4VZsU16DgcWtNWhQD538rdxvnFkm:old.example.org#key-0"],
+          "verificationMethod": [
+            {
+              "id": "did:webvh:QmUeDJJyCyrqdiT8aK4VZsU16DgcWtNWhQD538rdxvnFkm:old.example.org#key-0",
+              "type": "Multikey",
+              "controller": "did:webvh:QmUeDJJyCyrqdiT8aK4VZsU16DgcWtNWhQD538rdxvnFkm:old.example.org",
+              "publicKeyMultibase": "z6MkgTntJYKNuHAuDLeDN6aox565qUXJS8ch5bqsh4oFqvgu"
+            }
+          ]
+        },
+        "proof": [
+          {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "verificationMethod": "did:key:z6MkgTntJYKNuHAuDLeDN6aox565qUXJS8ch5bqsh4oFqvgu#z6MkgTntJYKNuHAuDLeDN6aox565qUXJS8ch5bqsh4oFqvgu",
+            "created": "2026-11-01T00:00:00Z",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zATXRRKWSHzLoXsvXzuaWVAWBuEx6DBh9eXtLoAK1i6fGYioQpywRxfgH15KEsE65p3Nwi9AURt8FXGXXBndGRny"
+          }
+        ]
+      }
+    ]
+  }
+}
