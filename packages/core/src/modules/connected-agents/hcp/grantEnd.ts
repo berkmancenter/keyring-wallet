@@ -17,24 +17,47 @@ import { belongsToOtherVta } from '../revoke'
 import type { HcpManagementPort } from './memories/managementPort'
 import type { HcpConnectionStore, HcpRemoveResult, HcpVtaGrantStatus } from './store'
 
-/** Pages of the grant list read at most: a grant not found by then is "no answer". */
+/** Pages of each grant list read at most: a grant not found by then is "no answer". */
 const MAX_PAGES = 5
 
 const isStatus = (s: string): s is HcpVtaGrantStatus => s === 'active' || s === 'revoked' || s === 'expired'
 
+/** One status of the grant list (none asked: the VTA's default, active), paged. `undefined` is "no answer". */
+async function findInList(
+  management: Pick<HcpManagementPort, 'listGrants'>,
+  grantId: string,
+  status: 'revoked' | 'expired' | undefined
+): Promise<{ found: HcpVtaGrantStatus | undefined } | undefined> {
+  let cursor: string | undefined
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const answer = await management.listGrants({
+      limit: 1000,
+      ...(status ? { status } : {}),
+      ...(cursor ? { cursor } : {}),
+    })
+    if (!answer.ok) return undefined
+    const found = answer.value.grants.find((g) => g.grantId === grantId)
+    if (found) return { found: isStatus(found.status) ? found.status : undefined }
+    cursor = answer.value.nextCursor
+    if (!cursor) return { found: undefined }
+  }
+  return undefined
+}
+
+/**
+ * The grants lookup asks for the active grants first (the VTA's default) and, only where the grant is not among them,
+ * also for the revoked and the expired ones. A VTA that cannot answer those (no filter, unreachable) leaves "no
+ * answer", as before.
+ */
 export async function hcpGrantStatusFromVta(
   management: Pick<HcpManagementPort, 'listGrants'> | undefined,
   grantId: string | undefined
 ): Promise<HcpVtaGrantStatus | undefined> {
   if (!management || !grantId) return undefined
-  let cursor: string | undefined
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const answer = await management.listGrants({ limit: 1000, ...(cursor ? { cursor } : {}) })
-    if (!answer.ok) return undefined
-    const found = answer.value.grants.find((g) => g.grantId === grantId)
-    if (found) return isStatus(found.status) ? found.status : undefined
-    cursor = answer.value.nextCursor
-    if (!cursor) return undefined
+  for (const status of [undefined, 'revoked', 'expired'] as const) {
+    const result = await findInList(management, grantId, status)
+    if (!result) return undefined
+    if (result.found) return result.found
   }
   return undefined
 }

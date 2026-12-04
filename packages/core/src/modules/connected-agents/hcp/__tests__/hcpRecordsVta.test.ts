@@ -243,6 +243,24 @@ describe('a removed connection stays removed', () => {
   })
 })
 
+/**
+ * A VTA's grant list as the spec has it (HCP 9.4.6): only the active grants unless a status is asked for. `filter`
+ * false is a VTA that does not take the argument (it answers the active ones whatever is asked); `unreachable` fails.
+ */
+const fakeGrantList = (
+  all: Array<{ grantId: string; status: string }>,
+  { filter = true, unreachable = false } = {}
+) => {
+  const calls: Array<Record<string, unknown>> = []
+  const listGrants = jest.fn(async (options: { status?: string; cursor?: string; limit?: number } = {}) => {
+    calls.push(options)
+    if (unreachable) return { ok: false as const, kind: 'unreachable' as const }
+    const asked = filter ? (options.status ?? 'active') : 'active'
+    return { ok: true as const, value: { grants: all.filter((g) => g.status === asked) } }
+  })
+  return { listGrants, calls }
+}
+
 describe('the end of a connection is read from the VTA where it answers', () => {
   const grants = (status: string, extra: Record<string, unknown> = {}) => ({
     listGrants: jest.fn(async () => ({
@@ -320,5 +338,68 @@ describe('the end of a connection is read from the VTA where it answers', () => 
       )
     ).toBeUndefined()
     expect(await hcpGrantStatusFromVta({ listGrants }, undefined)).toBeUndefined()
+  })
+})
+
+describe('the grants lookup also asks for ended grants', () => {
+  it.each(['revoked', 'expired'] as const)(
+    'a grant the VTA lists only as %s is found when the active list does not hold it',
+    async (status) => {
+      const vta = fakeGrantList([
+        { grantId: 'other', status: 'active' },
+        { grantId: GRANT, status },
+      ])
+      expect(await hcpGrantStatusFromVta(vta, GRANT)).toBe(status)
+      expect(vta.calls[0]).toEqual({ limit: 1000 })
+      expect(vta.calls.some((c) => c.status === status)).toBe(true)
+    }
+  )
+
+  it('an active grant is found with one call', async () => {
+    const vta = fakeGrantList([{ grantId: GRANT, status: 'active' }])
+    expect(await hcpGrantStatusFromVta(vta, GRANT)).toBe('active')
+    expect(vta.listGrants).toHaveBeenCalledTimes(1)
+  })
+
+  it('a grant listed nowhere is no answer', async () => {
+    const vta = fakeGrantList([{ grantId: 'other', status: 'revoked' }])
+    expect(await hcpGrantStatusFromVta(vta, GRANT)).toBeUndefined()
+  })
+
+  it('Remove: a grant the VTA lists as revoked is removed although the phone clock reads it as running', async () => {
+    for (const status of ['revoked', 'expired']) {
+      const store = new HcpConnectionStore(fakeAgent())
+      await store.put(connection())
+      const deps = { store, management: fakeGrantList([{ grantId: GRANT, status }]), clock: () => new Date(NOW) }
+      expect((await removeHcpConnection(deps, CLIENT_VID)).ok).toBe(true)
+      expect(await store.get(CLIENT_VID)).toBeUndefined()
+    }
+  })
+
+  it('a VTA that does not take the filter leaves the phone clock to decide', async () => {
+    const all = [{ grantId: GRANT, status: 'revoked' }]
+    expect(await hcpGrantStatusFromVta(fakeGrantList(all, { filter: false }), GRANT)).toBeUndefined()
+    const ended = new HcpConnectionStore(fakeAgent())
+    await ended.put(connection({ expiresAt: PAST }))
+    const deps = (store: HcpConnectionStore) => ({
+      store,
+      management: fakeGrantList(all, { filter: false }),
+      clock: () => new Date(NOW),
+    })
+    expect((await removeHcpConnection(deps(ended), CLIENT_VID)).ok).toBe(true)
+    const live = new HcpConnectionStore(fakeAgent())
+    await live.put(connection())
+    expect(await removeHcpConnection(deps(live), CLIENT_VID)).toEqual({ ok: false, code: 'live' })
+  })
+
+  it('an unreachable VTA leaves the phone clock to decide', async () => {
+    const vta = fakeGrantList([{ grantId: GRANT, status: 'revoked' }], { unreachable: true })
+    expect(await hcpGrantStatusFromVta(vta, GRANT)).toBeUndefined()
+    expect(vta.listGrants).toHaveBeenCalledTimes(1)
+    const live = new HcpConnectionStore(fakeAgent())
+    await live.put(connection())
+    expect(await removeHcpConnection({ store: live, management: vta, clock: () => new Date(NOW) }, CLIENT_VID)).toEqual(
+      { ok: false, code: 'live' }
+    )
   })
 })
