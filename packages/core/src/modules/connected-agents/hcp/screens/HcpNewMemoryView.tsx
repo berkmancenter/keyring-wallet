@@ -1,10 +1,13 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { HeaderHeightContext } from '@react-navigation/elements'
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View } from 'react-native'
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 
 import Button, { ButtonType } from '../../../../components/buttons/Button'
 import { ThemedText } from '../../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../../utils/testable'
+import { useMeasuredKeyboardOffset } from '../../../trust-tasks/screens/keyboardOffset'
 import { AGENT_COLORS } from '../../components/agentStyle'
 import ConnectNotice from '../../components/ConnectNotice'
 import { type HcpAddMemoryResult, HCP_MEMORY_MAX_CHARS, hcpMemoryTextValid } from '../newMemory'
@@ -88,6 +91,10 @@ const HcpNewMemoryView: React.FC<HcpNewMemoryViewProps> = ({ name, onSave, onDon
     []
   )
 
+  // The keyboard covered Save while the memory was typed, as on the HCP name step (#1447): the same lift, from where the
+  // view sits on screen, measured (in a tab the header height a screen is told can leave out the status bar).
+  const keyboard = useMeasuredKeyboardOffset(useContext(HeaderHeightContext) ?? 0)
+
   const valid = hcpMemoryTextValid(text)
 
   const save = useCallback(async () => {
@@ -125,7 +132,14 @@ const HcpNewMemoryView: React.FC<HcpNewMemoryViewProps> = ({ name, onSave, onDon
   const saveWord = hcp('NewMemorySave')
   const off = busy || done
   return (
-    <View style={styles.screen} testID={testIdWithKey('HcpNewMemory')}>
+    <KeyboardAvoidingView
+      ref={keyboard.ref}
+      onLayout={keyboard.onLayout}
+      style={styles.screen}
+      behavior="padding"
+      keyboardVerticalOffset={keyboard.offset}
+      testID={testIdWithKey('HcpNewMemory')}
+    >
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <ThemedText style={styles.title} accessibilityRole="header">
           {hcp('NewMemoryTitle', { name })}
@@ -164,7 +178,7 @@ const HcpNewMemoryView: React.FC<HcpNewMemoryViewProps> = ({ name, onSave, onDon
           {busy ? <ActivityIndicator style={styles.spinner} /> : null}
         </Button>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   )
 }
 
