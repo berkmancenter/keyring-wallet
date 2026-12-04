@@ -8,6 +8,7 @@ import { vtaAgent } from '../module/vtaAgent'
 
 import { ApproverKeys } from './approverKey'
 import { approverKeysAvailable } from './availability'
+import { holdCount, isHeld } from './holds'
 import { lockCount } from './lockCount'
 import type { MadeAbout } from './outgoing'
 import { isVtcApproverEnabled } from './vtcApproverFlag'
@@ -24,6 +25,8 @@ export type NotAllowedReason =
   | 'expired'
   /** The agent that holds the identity is being unlinked, or no longer accepts this phone. */
   | 'agentLeaving'
+  /** The agent's approver keys are held (holds), or a hold started since it was made. */
+  | 'held'
 
 export class NotAllowed extends Error {
   constructor(readonly reason: NotAllowedReason) {
@@ -42,17 +45,25 @@ export function refuseLeavingAgent(vtaDid: string): void {
   }
 }
 
+/** Whether the agent refuses this phone now, for a read of the holds (holds `refusedNow`). */
+export function agentRefuses(vtaDid: string): boolean {
+  const { link } = vtaAgent.getState()
+  return 'vtaDid' in link && link.vtaDid === vtaDid && link.kind === 'revoked'
+}
+
 /** The key first, as it must be waited for; then what is known at once, with nothing awaited after it. */
 export async function assertStillAllowed(about: MadeAbout, keys: ApproverKeys, clock: () => number): Promise<void> {
-  const { communityDid, identityDid, approver, vtaDid, expiresAt, locks } = about
+  const { communityDid, identityDid, approver, vtaDid, expiresAt, locks, holds } = about
   // The real ones: nothing shaped like them answers for them.
   if (!(keys instanceof ApproverKeys)) throw new TypeError('the gate asks the phone’s own approver keys')
   if (approver && identityDid) await keys.assertUsable({ communityDid, identityDid }, approver.did, approver.use)
   if (!approverKeysAvailable()) throw new NotAllowed('notAvailable')
   if (expiresAt !== undefined && clock() >= expiresAt) throw new NotAllowed('expired')
   if (lockCount() !== locks) throw new NotAllowed('locked')
+  if (holdCount() !== holds) throw new NotAllowed('held')
   if (vtaDid) {
     refuseLeavingAgent(vtaDid)
+    if (isHeld(vtaDid)) throw new NotAllowed('held')
     if (!vtaAgent.hasAgent(vtaDid)) throw new NotAllowed('agentGone')
   }
   if (!isVtcApproverEnabled()) throw new NotAllowed('off')

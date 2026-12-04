@@ -23,6 +23,8 @@ import { ApproverKeys } from '../vtcApprover/approverKey'
 import { APPROVE_RESPONSE_TYPE, signEnrolStatement } from '../vtcApprover/approverStatement'
 import { ENROL_TYPE, listRequest, redeemFinishRequest, redeemStartRequest } from '../vtcApprover/enrolRequest'
 import { NotAllowed } from '../vtcApprover/gate'
+import { VTA_UNLINK_BEGUN_EVENT, VTA_UNLINK_OVER_EVENT } from '../module/unlinkEvent'
+import { refreshHolds } from '../vtcApprover/holds'
 import { aboutOutgoing, outgoing } from '../vtcApprover/outgoing'
 import { aboutSigned } from '../vtcApprover/signedDocument'
 import { isVtcApproverEnabled, setVtcApproverEnabled, VTC_APPROVER_REMOTE_OFF } from '../vtcApprover/vtcApproverFlag'
@@ -47,6 +49,14 @@ jest.mock('../module/oobSignInAgent', () => ({
 const VTC = 'did:webvh:QmCommScid:vtc.example.com'
 const PERSONA = 'did:webvh:QmPersona:persona.example.com'
 const VTA = 'did:web:vta.example'
+const LINKED = [{ vtaDid: VTA }]
+
+/** The holds start held until the stored links are read once: these agents are linked. */
+beforeAll(async () => {
+  expect(await refreshHolds({ links: async () => LINKED, refusedNow: () => false }, { endForAgent: jest.fn() })).toBe(
+    true
+  )
+})
 const persona = { did: PERSONA, entryId: 'vault_1', communityDid: VTC, vtaDid: VTA }
 const realConstants = Platform.constants
 const setPhone = (os = 'ios', interfaceIdiom = 'phone') => {
@@ -230,6 +240,25 @@ describe('signAsIdentity', () => {
     expect(await notAsked(before)).toBe('locked')
     ;(vtaAgent.hasAgent as jest.Mock).mockReturnValue(false)
     expect(await notAsked(unsigned())).toBe('agentGone')
+  })
+
+  test('nor anything while its agent is held, or made before a hold started', async () => {
+    const before = unsigned()
+    const pair = { token: 'identity-1', vtaDid: VTA }
+    DeviceEventEmitter.emit(VTA_UNLINK_BEGUN_EVENT, pair)
+    expect(await notAsked(unsigned())).toBe('held')
+    DeviceEventEmitter.emit(VTA_UNLINK_OVER_EVENT, pair)
+    expect(await refreshHolds({ links: async () => LINKED, refusedNow: () => false }, { endForAgent: jest.fn() })).toBe(
+      true
+    )
+    expect(await notAsked(before)).toBe('held')
+    // Made after the hold started, and asked once it is lifted: signed.
+    const after = await signAsIdentity(
+      signerThat((d) => sign(d, 'assertionMethod')),
+      persona,
+      unsigned()
+    )
+    expect(aboutSigned(after)).toMatchObject({ vtaDid: VTA })
   })
 
   test('nor an approval whose key may not be used any more', async () => {

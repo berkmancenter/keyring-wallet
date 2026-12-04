@@ -17,6 +17,7 @@ import { ed25519DidKey } from '../module/uvKey'
 import { approverKeysAvailable } from './availability'
 import type { ApproverEnd, ApproverRecord, ApproverRecordStore } from './approverRecords'
 import type { Approver } from './approverStatement'
+import { holdCount, isHeld } from './holds'
 
 export type ApproverKeyFailure =
   /** Not on this kind of phone. */
@@ -30,6 +31,8 @@ export type ApproverKeyFailure =
   | 'lost'
   /** It could not be stored or read this time. */
   | 'unavailable'
+  /** Its agent is held (holds), or was since signing began. */
+  | 'held'
 
 export class ApproverKeyError extends Error {
   constructor(readonly reason: ApproverKeyFailure) {
@@ -162,7 +165,12 @@ export class ApproverKeys {
    * so that a key whose statement may have left the phone is never given up. Signing asks for Face ID.
    */
   async signer(place: Place, did: string, use: 'stepUp' | 'enrol', prompt: string): Promise<Approver> {
-    const usable = () => this.assertUsable(place, did, use)
+    // Noted before Face ID: a hold that starts while it is up stops the signature, even once it is over.
+    const holds = holdCount()
+    const usable = async () => {
+      await this.assertUsable(place, did, use)
+      if (holdCount() !== holds) throw new ApproverKeyError('held')
+    }
     await usable()
     return {
       did,
@@ -196,6 +204,7 @@ export class ApproverKeys {
     if (!isAt(record, place) || record.state !== (use === 'stepUp' ? 'enrolled' : 'sent')) {
       throw new ApproverKeyError('notUsable')
     }
+    if (isHeld(record.vtaDid)) throw new ApproverKeyError('held')
   }
 
   private move(did: string, from: ApproverRecord['state'][], to: ApproverRecord['state']): Promise<void> {

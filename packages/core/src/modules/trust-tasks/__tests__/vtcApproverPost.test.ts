@@ -5,6 +5,7 @@
 import { DeviceEventEmitter, Platform } from 'react-native'
 
 import { WALLET_LOCKED_EVENT } from '../../../utils/walletLocked'
+import { VTA_UNLINK_BEGUN_EVENT, VTA_UNLINK_OVER_EVENT } from '../module/unlinkEvent'
 import { newThrowawayKey, SIGN_IN_POST_TIMEOUT_MS, type SignInDidDocument } from '../module/oobSignIn'
 import { vtaAgent } from '../module/vtaAgent'
 import { ApproverKeys } from '../vtcApprover/approverKey'
@@ -15,6 +16,8 @@ import {
   sendToTheCommunity,
   type Sending,
 } from '../vtcApprover/communityPost'
+import { agentRefuses } from '../vtcApprover/gate'
+import { holdCount, refreshHolds } from '../vtcApprover/holds'
 import { lockCount } from '../vtcApprover/lockCount'
 import { aboutSigned, markSigned, signedOnce } from '../vtcApprover/signedDocument'
 import { setVtcApproverEnabled, VTC_APPROVER_REMOTE_OFF } from '../vtcApprover/vtcApproverFlag'
@@ -66,6 +69,7 @@ const byIdentity = (about: Record<string, unknown> = {}) =>
       vtaDid: VTA,
       approver: { did: 'did:key:z6MkA', use: 'stepUp' },
       locks: lockCount(),
+      holds: holdCount(),
       ...about,
     }
   )
@@ -94,6 +98,15 @@ const errorOf = (result: Promise<unknown>) =>
     () => 'sent' as never,
     (error) => error
   )
+const LINKED = [{ vtaDid: VTA }]
+
+/** The holds start held until the stored links are read once: these agents are linked. */
+beforeAll(async () => {
+  expect(await refreshHolds({ links: async () => LINKED, refusedNow: () => false }, { endForAgent: jest.fn() })).toBe(
+    true
+  )
+})
+
 const state = (changes: Record<string, unknown> = {}) =>
   (vtaAgent.getState as jest.Mock).mockReturnValue({ link: { kind: 'linked', vtaDid: VTA }, ...changes })
 
@@ -231,6 +244,30 @@ describe('what is certainly not sent', () => {
     expect(await notSent(byIdentity({ approver: undefined, locks: lockCount() - 1 }))).toBe('locked')
   })
 
+  test('an agent refuses this phone only when its own link says so', () => {
+    state({ link: { kind: 'revoked', vtaDid: VTA } })
+    expect(agentRefuses(VTA)).toBe(true)
+    expect(agentRefuses('did:web:other.example')).toBe(false)
+    state()
+    expect(agentRefuses(VTA)).toBe(false)
+  })
+
+  test('while its agent is held, and what was made before a hold started', async () => {
+    const pair = { token: 'post-1', vtaDid: VTA }
+    const before = byIdentity()
+    DeviceEventEmitter.emit(VTA_UNLINK_BEGUN_EVENT, pair)
+    // Made during the hold: the count matches, the hold itself refuses it.
+    expect(await notSent(byIdentity())).toBe('held')
+    DeviceEventEmitter.emit(VTA_UNLINK_OVER_EVENT, pair)
+    expect(await notSent(byIdentity())).toBe('held')
+    expect(await refreshHolds({ links: async () => LINKED, refusedNow: () => false }, { endForAgent: jest.fn() })).toBe(
+      true
+    )
+    // The hold is lifted, but what was made before it started stays refused.
+    expect(await notSent(before)).toBe('held')
+    expect(await sendToTheCommunity(byIdentity(), sending())).toEqual({})
+  })
+
   test('when the agent that signed it is not this phone’s any more', async () => {
     ;(vtaAgent.hasAgent as jest.Mock).mockReturnValue(false)
     expect(await notSent(byIdentity())).toBe('agentGone')
@@ -351,7 +388,7 @@ test('a signed document cannot be changed, and is not the one the caller keeps',
   expect(Object.isFrozen(signed)).toBe(true)
   expect(Object.isFrozen(signed.x)).toBe(true)
   const mine = { x: 1, proof: { proofValue: 'z1' } }
-  markSigned(mine, { communityDid: VTC, locks: 0 })
+  markSigned(mine, { communityDid: VTC, locks: 0, holds: 0 })
   expect(Object.isFrozen(mine)).toBe(false)
   expect(aboutSigned(mine)).toBeUndefined()
 })
@@ -359,6 +396,6 @@ test('a signed document cannot be changed, and is not the one the caller keeps',
 test.each([{}, { proof: undefined }, { proof: {} }, { proof: { proofValue: '' } }, { proof: { proofValue: 1 } }])(
   'nothing without a proof is marked as signed: %j',
   (document) => {
-    expect(() => markSigned(document, { communityDid: VTC, locks: 0 })).toThrow('not signed')
+    expect(() => markSigned(document, { communityDid: VTC, locks: 0, holds: 0 })).toThrow('not signed')
   }
 )
