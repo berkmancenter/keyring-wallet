@@ -340,6 +340,24 @@ describe("at a start, the agents' mailboxes are opened", () => {
     expect(open).toHaveBeenCalledTimes(opens)
   })
 
+  it('one removed meanwhile does not keep the one after it closed', async () => {
+    const t = setup()
+    const { introduction } = answeredIntroduction(t.keyring.did)
+    for (const id of [t.record.id, didKeySigner().did, didKeySigner().did])
+      await t.store.put({ ...t.record, id, agentDid: id, chatDid: t.keyring.did, introduction } as never)
+    const [, second, third] = (await t.store.list()).map((r) => r.id)
+    let opened: () => void = () => undefined
+    const open = jest
+      .spyOn(AgentChatCarrier.prototype, 'open')
+      .mockImplementationOnce(() => new Promise((resolve) => (opened = () => resolve('open'))))
+    await t.mounted.start()
+    await flush()
+    await t.store.remove(second)
+    opened()
+    await flush()
+    expect(open.mock.calls.map(([r]) => r.id).slice(1)).toEqual([third])
+  })
+
   it('CONTROL: a stop while the first is opening opens no second', async () => {
     const t = setup()
     const second = didKeySigner().did

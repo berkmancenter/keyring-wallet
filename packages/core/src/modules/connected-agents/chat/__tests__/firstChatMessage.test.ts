@@ -391,6 +391,28 @@ describe('the first chat message goes once the introduction is sent', () => {
       expect(await t.agentReads()).toEqual(['Yo', 'Hi'])
     })
 
+    it.each([
+      ['one that waited has gone', undefined],
+      ['one the carrier could not send is left', { result: 'unreachable', reason: 'signIn', step: 'signIn' } as const],
+    ])('reads no stored message once %s', async (_name, failure) => {
+      const t = await freshPairing()
+      if (failure) {
+        await t.introduce()
+        t.answer.next = () => failure
+      }
+      await t.service.send(t.record.id, 'Hi')
+      if (!failure) await t.introduce()
+      await settle()
+      t.clock.now += SECOND
+      await heartbeat(t)
+      await settle()
+      const list = jest.spyOn(t.events, 'list')
+      t.clock.now += SECOND
+      await heartbeat(t)
+      await settle()
+      expect(list).not.toHaveBeenCalled()
+    })
+
     it('CONTROL: one that waits and may not go yet is looked for each time', async () => {
       const t = await freshPairing()
       await t.introduce()
