@@ -41,6 +41,8 @@ export interface Developer {
    * setSharedConnectInviteEnabled. Only takes effect while enableSharedConnect is on too.
    */
   enableSharedConnectInvite: boolean
+  /** D63 pairing, sign-in style with a number check: bifold's setD63PairingEnabled. Off by default. */
+  enableD63Pairing: boolean
   /**
    * Trusted approvers (docs/plans/trusted-approver-plan.md): naming someone to approve sensitive actions on this
    * person's agent, and approving for someone else's. bifold's setTrustedApproversEnabled.
@@ -89,6 +91,7 @@ enum DeveloperDispatchAction {
   TOGGLE_LIVE_PICKUP = 'developer/toggleLivePickup',
   TOGGLE_SHARED_CONNECT = 'developer/toggleSharedConnect',
   TOGGLE_SHARED_CONNECT_INVITE = 'developer/toggleSharedConnectInvite',
+  TOGGLE_D63_PAIRING = 'developer/toggleD63Pairing',
   TOGGLE_TRUSTED_APPROVERS = 'developer/toggleTrustedApprovers',
   TOGGLE_STATE_VERIFIED_APPROVERS = 'developer/toggleStateVerifiedApprovers',
   TOGGLE_TRUST_TEST_STATE = 'developer/toggleTrustTestState',
@@ -171,6 +174,7 @@ const developerState: Developer = {
   // A saved choice wins on load, so someone who switched it off keeps it off. To turn it off for everyone, use
   // bifold's SHARED_CONNECT_REMOTE_OFF.invite, which beats a saved "on"; changing this default cannot.
   enableSharedConnectInvite: true,
+  enableD63Pairing: false,
   // Off by default. A saved choice wins on load. To turn it off for everyone, whatever was saved, use bifold's
   // TRUSTED_APPROVERS_REMOTE_OFF, which beats a saved "on"; changing this default cannot.
   enableTrustedApprovers: false,
@@ -204,6 +208,7 @@ export enum BCLocalStorageKeys {
   EnableLivePickup = 'EnableLivePickup',
   EnableSharedConnect = 'EnableSharedConnect',
   EnableSharedConnectInvite = 'EnableSharedConnectInvite',
+  EnableD63Pairing = 'EnableD63Pairing',
   // Agent connect, its rooms and HCP were Developer switches until 2026-12-02 and are on for everyone now
   // (container-imp): what a phone saved under these three keys is left and not read.
   EnableAgentConnect = 'EnableAgentConnect',
@@ -327,6 +332,14 @@ const bcReducer = (state: BCState, action: ReducerAction<BCDispatchAction>): BCS
         BCLocalStorageKeys.EnableSharedConnectInvite,
         developer.enableSharedConnectInvite
       )
+
+      return { ...state, developer }
+    }
+    case DeveloperDispatchAction.TOGGLE_D63_PAIRING: {
+      const enableD63Pairing: boolean = (action?.payload || []).pop() || false
+      const developer = { ...state.developer, enableD63Pairing }
+
+      PersistentStorage.storeValueForKey<boolean>(BCLocalStorageKeys.EnableD63Pairing, developer.enableD63Pairing)
 
       return { ...state, developer }
     }

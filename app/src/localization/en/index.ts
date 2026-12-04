@@ -203,6 +203,7 @@ const translation = {
     "EnableV2Mailbox": "DIDComm v2 mailbox (v2 invitations)",
     "EnableSharedConnect": "Connect from a shared code (experimental)",
     "EnableSharedConnectInvite": "Show a code for others to scan (experimental; needs the switch above)",
+    "EnableD63Pairing": "Pair agents with a number from the terminal (experimental)",
     "EnableTrustedApprovers": "Trusted approvers: someone you trust approves for you (experimental). Turn it on on both phones: while it's off, requests to be an approver are ignored.",
     "EnableStateVerifiedApprovers": "State-verified approvers: check an approver's state Guardian card (experimental)",
     "EnableTrustTestState": "Trust the test state (K0), for testing only",

@@ -15,6 +15,7 @@ import {
   setV2MediationEnabled,
   setSharedConnectEnabled,
   setSharedConnectInviteEnabled,
+  setD63PairingEnabled,
   setTrustedApproversEnabled,
   setStateVerifiedApproversEnabled,
   setTrustTestStateEnabled,
@@ -129,6 +130,7 @@ const Developer: React.FC = () => {
   const [enableSharedConnectInvite, setEnableSharedConnectInvite] = useState(
     !!store.developer.enableSharedConnectInvite
   )
+  const [enableD63Pairing, setEnableD63Pairing] = useState(!!store.developer.enableD63Pairing)
   const [enableTrustedApprovers, setEnableTrustedApprovers] = useState(!!store.developer.enableTrustedApprovers)
   const [enableStateVerifiedApprovers, setEnableStateVerifiedApprovers] = useState(
     !!store.developer.enableStateVerifiedApprovers
@@ -521,6 +523,17 @@ const Developer: React.FC = () => {
     // Read live: the QR sheet offers "Show a code" from the next time it opens, no restart.
     setSharedConnectInviteEnabled(next)
     setEnableSharedConnectInvite(next)
+  }
+
+  const toggleEnableD63PairingSwitch = () => {
+    const next = !enableD63Pairing
+    dispatch({
+      type: BCDispatchAction.TOGGLE_D63_PAIRING,
+      payload: [next],
+    })
+    // Read when the connect screen opens: the next scan uses it, no restart.
+    setD63PairingEnabled(next)
+    setEnableD63Pairing(next)
   }
 
   const toggleEnableTrustedApproversSwitch = () => {
@@ -1245,6 +1258,22 @@ const Developer: React.FC = () => {
             ios_backgroundColor={ColorPalette.grayscale.lightGrey}
             onValueChange={toggleEnableSharedConnectInviteSwitch}
             value={enableSharedConnectInvite}
+          />
+        </SectionRow>
+        <SectionRow
+          title={t('Developer.EnableD63Pairing')}
+          accessibilityLabel={t('Developer.EnableD63Pairing')}
+          testID={testIdWithKey('ToggleEnableD63Pairing')}
+          showRowSeparator
+          // The row toggles too, as the rows above (iOS hides the Switch from automation).
+          onPress={toggleEnableD63PairingSwitch}
+        >
+          <Switch
+            trackColor={{ false: ColorPalette.grayscale.lightGrey, true: ColorPalette.brand.primaryDisabled }}
+            thumbColor={enableD63Pairing ? ColorPalette.brand.primary : ColorPalette.grayscale.mediumGrey}
+            ios_backgroundColor={ColorPalette.grayscale.lightGrey}
+            onValueChange={toggleEnableD63PairingSwitch}
+            value={enableD63Pairing}
           />
         </SectionRow>
         {/* Agent connect, its rooms and HCP were switches here until 2026-12-02: they are on for everyone now
