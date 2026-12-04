@@ -527,7 +527,8 @@ export class AgentChatService {
     event.setTag(DELIVERY_TAG, delivery)
     event.setTag(DELIVERY_REASON_TAG, reason)
     if (reason === 'notConfirmed' && event.getTag(HELD_FOR_TAG) === undefined) {
-      const current = await this.deps.store.get(record.id)
+      // A read that fails marks nothing more: what came of the send is still stored below.
+      const current = await this.deps.store.get(record.id).catch(() => undefined)
       if (current && stillFor(event.getTag(WRITTEN_FOR_TAG), current)) event.setTag(HELD_FOR_TAG, heldFor(current))
     }
     await this.keep(record.id, event)
@@ -551,6 +552,8 @@ export class AgentChatService {
   private async notByItself(agentId: string, event: ChatEventRecord): Promise<AgentChatSendResult> {
     event.setTag(DELIVERY_TAG, 'notSent')
     event.setTag(DELIVERY_REASON_TAG, NOT_BY_ITSELF)
+    // Not sent, and not waiting either: it goes again only on the owner's "Try again".
+    event.setTag(HELD_FOR_TAG, undefined)
     await this.keep(agentId, event)
     return { result: 'notSent', eventId: event.eventId }
   }
@@ -567,8 +570,10 @@ export class AgentChatService {
 
   /**
    * Send what is left of the agent's messages ({@link isLeft}), in the order they were written and with their envelope
-   * ids, under the rules of {@link mayGoByItself}. Stops at the first that does not go: it is first again the next time,
-   * and the ones after it wait with it ({@link HELD_BACK_TRIES}). One the carrier refused is not among them.
+   * ids, under the rules of {@link mayGoByItself}. Stops at the first that does not go. One that waits (for the agent's
+   * key, or for the mediator) is first again the next time, and the ones after it wait with it. One that fails for any
+   * other reason holds the ones after it back {@link HELD_BACK_TRIES} times; after that they go before it. One the
+   * carrier refused is not among them.
    * `pacedWait`: while the mediator's wait runs, a paced message, and what is after it, waits for its end.
    */
   public resume(agentId: string, options: { pacedWait?: boolean } = {}): Promise<void> {
