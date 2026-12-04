@@ -234,6 +234,10 @@ describe('a text send that fails', () => {
     const tree = renderChat()
     await typeAndSend(tree, DOOR)
     tree.rerender(chat('2'))
+    // A chat starts new for each contact, so the new one is laid out again.
+    fireEvent(tree.getByTestId('GC_WRAPPER'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 800 } },
+    })
     await fail()
     await waitFor(() =>
       expect(saveChatDraft).toHaveBeenCalledWith(expect.anything(), '1', `${DOOR}\ntyped before leaving`)
