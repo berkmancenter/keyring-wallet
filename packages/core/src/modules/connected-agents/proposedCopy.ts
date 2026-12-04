@@ -71,6 +71,12 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
     '#1122 obligation 1: a Remove the VTA still lists, with the step 7.10 revoke absent (revokeUnavailable)',
   RemoveNotConfirmed:
     '#1122 obligation 1: a Remove whose revoke a full listing does not show done (revokeNotConfirmed)',
+  CodeWhileConnecting:
+    '283.x (eb, 12-03; IN-1283): an agent code that arrived while one is being connected; never opened over it',
+  CodeWaits:
+    '283.x (eb, 12-03; IN-1283): an agent code opened from outside while something else is open on the AI agents tab',
+  CodeNotServed: '283.x (eb, 12-03; IN-1283): a Memory access code where the VTA answered that it lacks the lane',
+  CodeNotChecked: '283.x (eb, 12-03; IN-1283): a Memory access code where the VTA gave no list, so it is not known',
   ListSwitchLabel: "283.9 (eb, 12-02): the AI agents tab's switch on a VTA serving HCP, as a whole",
   ListSwitchBaseA11y: '283.9 (eb, 12-02): the base side, read aloud with its noun',
   ListSwitchBase: '283.9 (eb, 12-02; Alberto picked A): the base side, agents that chat with you and join rooms',
