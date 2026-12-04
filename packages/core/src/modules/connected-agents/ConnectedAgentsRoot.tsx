@@ -21,13 +21,13 @@
  *   root (`inConnectedAgentsRoot`, since a stack's children can only be screens), and so do the Contacts rows, so
  *   several roots are mounted at once (a pushed screen keeps the one under it). They share one build, ref-counted:
  *   one services object, so one reconcile at a time (the services' own join) and one VDC/settings state; one agent
- *   chat, so one control and one resend of a crash's `sending` messages, started at the first mount and started again
+ *   chat, so one control and one sending of what was left, started at the first mount and started again
  *   at a later mount if that start failed. The build is made at the first mount and torn down a microtask after the
  *   last unmount, so a root that mounts in the same commit (a replace, a remount) keeps it. What the services do is
  *   unchanged; only how many copies exist.
  * - **The agent chat (fb-C5):** built once next to the services, only when `isAgentConnectEnabled()` holds, and
  *   mounted with `AgentChatProvider`, so `useAgentChat` works and Message and Open chat can be offered. Started in an
- *   effect (the control, then the chat, whose start resends a crash's `sending` messages) and stopped on unmount. With
+ *   effect (the control, then the chat, whose start sends what was left) and stopped on unmount. With
  *   the switch off nothing is built and `useAgentChatService()` is undefined.
  *
  * @module connected-agents/ConnectedAgentsRoot
@@ -145,8 +145,8 @@ function buildFor(agent: Agent, vtaDid: string, containerRef: { current: Contain
 
 /**
  * One more root holds `build`; the returned release lets go. Every hold asks the services to reconcile (an agent screen
- * opened; one asked while one runs joins it). The chat is started (the control, then the chat, whose start resends a
- * crash's `sending` messages) unless it is started already, so a start that failed is tried again at the next hold.
+ * opened; one asked while one runs joins it). The chat is started (the control, then the chat, whose start sends
+ * what was left) unless it is started already, so a start that failed is tried again at the next hold.
  * The first hold binds P1's room add to the chat's control (fb-P1c). A release that leaves no holder tears it down a
  * microtask later, unless a root took it again meanwhile: the chat stops, then the control is unbound.
  */
