@@ -165,6 +165,26 @@ describe('the status of a linked row', () => {
       expect(linkedStatus({ ...record, state }, { ...connection, ...c }, NOW, tried)).toEqual(want)
     }
   )
+
+  it('a Revoke that was tried shows as revoking even when neither half has ended yet', () => {
+    const { record, connection } = linkedPair()
+    expect(linkedStatus(record, connection, NOW, { grant: 'refused' })).toEqual({
+      state: 'revoking',
+      grant: 'refused',
+      entry: 'pending',
+    })
+  })
+
+  it('CONTROL: the same expired pair with no Revoke tried shows as expired', () => {
+    const { record, connection } = linkedPair()
+    const expired = { ...record, state: 'expired' as const }
+    expect(linkedStatus(expired, connection, NOW)).toEqual({ state: 'expired' })
+    expect(linkedStatus(expired, connection, NOW, { grant: 'refused' })).toEqual({
+      state: 'revoking',
+      grant: 'refused',
+      entry: 'pending',
+    })
+  })
 })
 
 describe('the linked-agents switch', () => {
