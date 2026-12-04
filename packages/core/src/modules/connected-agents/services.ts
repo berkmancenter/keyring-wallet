@@ -19,6 +19,7 @@ import { type AgentContextSweepPorts, removeRefusedAgentContext, sweepAgentConte
 import { AgentActions, type RevokeEntryPort } from './actions'
 import { isAgentRoomsEnabled } from './agentRoomsFlag'
 import { type AnswersOthersPorts, setAnswersOthers } from './answersOthers'
+import { agentLabel } from './chat/agentLabel'
 import { ownerMediatorOf } from './chat/carrier'
 import { KeyedPairingFacts } from './pairingFacts'
 import { releaseWarn } from '../trust-tasks/module/releaseLog'
@@ -456,7 +457,9 @@ export function connectedAgentsServices(
     intents: giveIntents,
     given: givenStore,
     onActDrift: (agentId) =>
-      agent.config?.logger?.warn(`[connected-agents] the entry's act read after a give differs for ${agentId}`),
+      agent.config?.logger?.warn(
+        `[connected-agents] the entry's act read after a give differs for ${agentLabel(agentId)}`
+      ),
   }
   // K23-e's reads, for the hooks: the cards the phone filed in this VTA's vault (its own records, for this VTA's
   // personas), one vault credential, the local records and one memory item. The VTA calls send nothing with the switch
