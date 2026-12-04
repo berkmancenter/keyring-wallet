@@ -8,6 +8,7 @@
 import type { ProofPurpose } from '../documentProof'
 import type { ThrowawayKey } from '../module/oobSignIn'
 
+import { holdCount } from './holds'
 import { lockCount } from './lockCount'
 import { frozen, type MadeAbout } from './outgoing'
 
@@ -45,4 +46,4 @@ export const signedOnce = (
   document: Record<string, unknown>,
   purpose: ProofPurpose,
   communityDid: string
-) => markSigned(key.sign(document, purpose), { communityDid, locks: lockCount() })
+) => markSigned(key.sign(document, purpose), { communityDid, locks: lockCount(), holds: holdCount() })

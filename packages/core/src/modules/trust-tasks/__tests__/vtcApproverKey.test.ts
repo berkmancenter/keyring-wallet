@@ -4,12 +4,14 @@
  */
 import { TypedArrayEncoder } from '@credo-ts/core'
 import { ed25519 } from '@noble/curves/ed25519.js'
-import { Platform } from 'react-native'
+import { DeviceEventEmitter, Platform } from 'react-native'
 import * as Keychain from 'react-native-keychain'
 
+import { VTA_UNLINK_BEGUN_EVENT, VTA_UNLINK_OVER_EVENT } from '../module/unlinkEvent'
 import { ApproverKeys } from '../vtcApprover/approverKey'
 import { approverKeysAvailable } from '../vtcApprover/availability'
 import { GenericRecordsApproverStore, type ApproverRecord } from '../vtcApprover/approverRecords'
+import { refreshHolds } from '../vtcApprover/holds'
 
 jest.mock('react-native-keychain', () => {
   const items = new Map<string, { username: string; password: string; options: Record<string, unknown> }>()
@@ -65,6 +67,15 @@ function walletAgent() {
     },
   }
 }
+
+const LINKED = [{ vtaDid: 'did:web:vta.example' }, { vtaDid: 'did:web:vta2.example' }]
+
+/** The holds start held until the stored links are read once: these agents are linked. */
+beforeAll(async () => {
+  expect(await refreshHolds({ links: async () => LINKED, refusedNow: () => false }, { endForAgent: jest.fn() })).toBe(
+    true
+  )
+})
 
 const PLACE = {
   communityDid: 'did:web:community.example',
@@ -294,6 +305,45 @@ describe('signing', () => {
       return mock.__items.get(service)
     })
     expect(await reasonOf(sign(BYTES))).toBe('notUsable')
+  })
+
+  describe('while its agent is held', () => {
+    const lift = async (pair: { token: string; vtaDid: string }) => {
+      DeviceEventEmitter.emit(VTA_UNLINK_OVER_EVENT, pair)
+      expect(await refreshHolds({ links: async () => LINKED, refusedNow: () => false }, keys)).toBe(true)
+    }
+
+    test('it signs nothing, and signs again once the hold is lifted', async () => {
+      const did = await enrolled()
+      const pair = { token: 'key-1', vtaDid: PLACE.vtaDid }
+      DeviceEventEmitter.emit(VTA_UNLINK_BEGUN_EVENT, pair)
+      expect(await reasonOf(keys.assertUsable(PLACE, did, 'stepUp'))).toBe('held')
+      expect(await reasonOf(keys.signer(PLACE, did, 'stepUp', 'x'))).toBe('held')
+      await lift(pair)
+      expect(await reasonOf(keys.signer(PLACE, did, 'stepUp', 'x'))).toBe('done')
+      // Held, not ended.
+      expect((await store.list())[0].state).toBe('enrolled')
+    })
+
+    test('a hold that starts while Face ID is up stops the signature, even once lifted', async () => {
+      const did = await enrolled()
+      const pair = { token: 'key-2', vtaDid: PLACE.vtaDid }
+      const { sign } = await keys.signer(PLACE, did, 'stepUp', 'Approve')
+      mock.getGenericPassword.mockImplementation(async ({ service }) => {
+        DeviceEventEmitter.emit(VTA_UNLINK_BEGUN_EVENT, pair)
+        await lift(pair)
+        return mock.__items.get(service)
+      })
+      expect(await reasonOf(sign(BYTES))).toBe('held')
+    })
+
+    test('a hold on another agent stops only its own keys', async () => {
+      const did = await enrolled()
+      const pair = { token: 'key-3', vtaDid: 'did:web:vta2.example' }
+      DeviceEventEmitter.emit(VTA_UNLINK_BEGUN_EVENT, pair)
+      expect(await reasonOf(keys.assertUsable(PLACE, did, 'stepUp'))).toBe('done')
+      await lift(pair)
+    })
   })
 
   test.each([
