@@ -15,6 +15,7 @@ import { roomHandle } from '../components/RoomRow'
 import { toInertText } from '../inertText'
 import type { Note, RecordFeatures, RecordWrite, Room as RoomRecord, RoomsService } from '../types'
 import { RoomsHostRefused, RoomsRefused } from '../types'
+import { RecordMembersNotPermitted } from '../real/recordWrites'
 
 let mockService: RoomsService | undefined
 let mockParams: Record<string, string> | undefined
@@ -793,6 +794,35 @@ describe('an open room', () => {
     const line = await waitFor(() => tree.getByTestId(id('RoomPostNotSent')))
     if (said) expect(line).toHaveTextContent('Rooms.ReplyNotAccepted')
     else expect(line).not.toHaveTextContent('Rooms.ReplyNotAccepted')
+  })
+
+  test.each<[string, Partial<RecordFeatures>, boolean, boolean]>([
+    [
+      "the room's server takes no replies: the room did not accept it, and no retry",
+      { hostTakesNone: true },
+      true,
+      false,
+    ],
+    ["the agent can't send them: the usual line, and no retry", {}, false, false],
+    ["CONTROL: the room's settings could not be read: offered again", { unresolved: true }, false, true],
+  ])("a reply the room's rule turns down: %s", async (_name, over, said, retry) => {
+    const s = service([post('m1', 'Thursday?')], {
+      tier: 'open',
+      sendRecord: async () => {
+        throw new RecordMembersNotPermitted(['inReplyTo'], { ...EVERYTHING, canSeal: false, ...over })
+      },
+    })
+    const tree = open(s)
+    await waitFor(() => expect(s.recordFeaturesIn).toHaveBeenCalled())
+    await longPress(tree, 'm1')
+    await press(tree, 'ChatActionReply')
+    fireEvent.changeText(tree.getByTestId(id('RoomComposerInput')), 'Thursday works')
+    await press(tree, 'RoomComposerSend')
+    const line = await waitFor(() => tree.getByTestId(id('RoomPostNotSent')))
+    if (said) expect(line).toHaveTextContent('Rooms.ReplyNotAccepted')
+    else expect(line).not.toHaveTextContent('Rooms.ReplyNotAccepted')
+    if (retry) expect(tree.getByTestId(id('RoomPostRetry'))).toBeTruthy()
+    else expect(tree.queryByTestId(id('RoomPostRetry'))).toBeNull()
   })
 })
 

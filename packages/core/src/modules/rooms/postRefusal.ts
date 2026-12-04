@@ -14,7 +14,7 @@
 import type { TFunction } from 'i18next'
 
 import { roomsStatusText } from './components/roomsStatusText'
-import { RoomsHostRefused, RoomsRefused, RoomsUnavailable, type RoomsReason } from './types'
+import { type RecordFeatures, RoomsHostRefused, RoomsRefused, RoomsUnavailable, type RoomsReason } from './types'
 
 /** Why a post can't be sent: a reason found on this phone, or the code an agent or host refused it with. */
 /** `fromHost`: the room's host itself refused it, not the member's agent or Keyring. */
@@ -46,6 +46,18 @@ export function permanentRefusal(e: unknown): PostRefusal | undefined {
       twoAuthorities: holdsTwoAuthorities(e.message),
       ...(e instanceof RoomsHostRefused ? { fromHost: true as const } : {}),
     }
+  // The room's rule turned it down before anything was sent (`RecordMembersNotPermitted`): sent again, it is turned down
+  // the same way. Only a room whose settings could not be read may take it on a later try.
+  if (e instanceof Error && e.name === 'RecordMembersNotPermitted') {
+    const features = (e as Error & { features?: RecordFeatures }).features
+    if (!features || features.unresolved) return undefined
+    return {
+      code: 'recordMembersNotPermitted',
+      twoAuthorities: false,
+      // The room's server takes no replies (`hostTakesNone`): it is the room that did not accept it.
+      ...(features.hostTakesNone ? { fromHost: true as const } : {}),
+    }
+  }
   return undefined
 }
 
