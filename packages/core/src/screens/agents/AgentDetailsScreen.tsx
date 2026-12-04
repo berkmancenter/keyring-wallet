@@ -277,7 +277,7 @@ const ChangeMemoriesSheet: React.FC<{ agent: ListedAgent; onChanged: () => void;
 }) => {
   const { t } = useTranslation()
   const actions = useAgentActions()
-  const { memories, create } = useMemories()
+  const { memories, loading, failed, refresh, create } = useMemories()
   const confirm = useMemo(() => askOwnerQuietly(t('ConnectedAgents.ChangeMemories')), [t])
   // A throw is the view's to word (ActionNotConfirmed); a refusal carries its line (`agentActionLine`).
   const changed = useCallback(
@@ -294,6 +294,9 @@ const ChangeMemoriesSheet: React.FC<{ agent: ListedAgent; onChanged: () => void;
       <ChangeMemoriesView
         agentName={agent.name}
         memories={memories}
+        loading={loading && memories.length === 0}
+        failed={failed}
+        onTryAgain={() => void refresh()}
         current={agent.memories.map((m) => m.id)}
         onCreateMemory={pickerCreate(create)}
         confirm={confirm}

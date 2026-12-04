@@ -7,6 +7,7 @@ import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
 
 import { AGENT_COLORS } from './agentStyle'
+import MemoriesFailed from './MemoriesFailed'
 
 /** One memory as the picker shows it: by its name, never its context id (§6, copy rules for memory). */
 export type PickerMemory = { id: string; name: string; containsOthers: boolean }
@@ -31,6 +32,17 @@ export const MEMORY_NAME_MAX = 64
 
 export interface MemoryPickerProps {
   memories: PickerMemory[]
+  /**
+   * The memories are still being listed and none is known yet: a spinner stands where the rows go, and "New memory" is
+   * drawn but cannot be pressed, since a name already taken could not be told apart (IN-1288). Never an empty list.
+   */
+  loading?: boolean
+  /**
+   * They could not be listed and none is known: the line says so, with "Try again" when `onTryAgain` is given, and "New
+   * memory" cannot be pressed, as while loading. Never drawn as having no memories.
+   */
+  failed?: boolean
+  onTryAgain?: () => void
   /** The ids picked. Nothing picked is allowed (§6). */
   selected: string[]
   onToggle: (id: string) => void
@@ -55,6 +67,8 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     gap: 12,
   },
+  loading: { justifyContent: 'center' },
+  failed: { paddingVertical: 12 },
   rule: { borderTopWidth: 1, borderTopColor: '#E7E7E9' },
   name: { fontFamily: 'SourceSans3-Regular', fontSize: 17, color: AGENT_COLORS.text },
   nameOff: { color: AGENT_COLORS.disabled },
@@ -94,7 +108,16 @@ const styles = StyleSheet.create({
  * agent's `act` would bind it to the whole subtree), and a row "New memory" that opens "Name this memory" with
  * "Create". The connect step and "Change memories" use the same control.
  */
-const MemoryPicker: React.FC<MemoryPickerProps> = ({ memories, selected, onToggle, onCreate, onNamingChange }) => {
+const MemoryPicker: React.FC<MemoryPickerProps> = ({
+  memories,
+  loading = false,
+  failed = false,
+  onTryAgain,
+  selected,
+  onToggle,
+  onCreate,
+  onNamingChange,
+}) => {
   const { t } = useTranslation()
   const [naming, setNaming] = useState(false)
   const [draft, setDraft] = useState('')
@@ -108,8 +131,10 @@ const MemoryPicker: React.FC<MemoryPickerProps> = ({ memories, selected, onToggl
     onNamingChange?.(open)
   }
 
+  // Nothing listed: a name already taken cannot be told apart, so no memory is made until a listing succeeds.
+  const notListed = loading || failed
   const name = draft.trim()
-  const canCreate = !creating && name.length >= 1 && name.length <= MEMORY_NAME_MAX
+  const canCreate = !creating && !notListed && name.length >= 1 && name.length <= MEMORY_NAME_MAX
 
   const create = async () => {
     if (!canCreate) return
@@ -137,13 +162,27 @@ const MemoryPicker: React.FC<MemoryPickerProps> = ({ memories, selected, onToggl
 
   return (
     <View style={styles.box} testID={testIdWithKey('MemoryPicker')}>
+      {loading ? (
+        <View style={[styles.row, styles.loading]} testID={testIdWithKey('MemoryPickerLoading')}>
+          <ActivityIndicator
+            color={AGENT_COLORS.primary}
+            accessibilityRole="progressbar"
+            accessibilityLabel={t('ConnectedAgents.MemoryItCanUse')}
+            accessibilityState={{ busy: true }}
+          />
+        </View>
+      ) : failed ? (
+        <View style={styles.failed}>
+          <MemoriesFailed onTryAgain={onTryAgain} />
+        </View>
+      ) : null}
       {memories.map((memory, index) => {
         const checked = selected.includes(memory.id)
         const off = memory.containsOthers
         return (
           <TouchableOpacity
             key={memory.id}
-            style={[styles.row, index > 0 && styles.rule]}
+            style={[styles.row, (notListed || index > 0) && styles.rule]}
             onPress={() => onToggle(memory.id)}
             disabled={off}
             testID={testIdWithKey('MemoryPickerRow')}
@@ -164,15 +203,16 @@ const MemoryPicker: React.FC<MemoryPickerProps> = ({ memories, selected, onToggl
         )
       })}
       <TouchableOpacity
-        style={[styles.row, memories.length > 0 && styles.rule]}
+        style={[styles.row, (notListed || memories.length > 0) && styles.rule]}
         onPress={() => openNaming(!naming)}
+        disabled={notListed}
         testID={testIdWithKey('MemoryPickerNew')}
         accessibilityRole="button"
-        accessibilityState={{ expanded: naming }}
+        accessibilityState={{ expanded: naming, disabled: notListed }}
         accessibilityLabel={t('ConnectedAgents.NewMemory')}
       >
-        <Icon name="plus" size={28} color={AGENT_COLORS.primary} />
-        <ThemedText style={styles.newText}>{t('ConnectedAgents.NewMemory')}</ThemedText>
+        <Icon name="plus" size={28} color={notListed ? '#C8C8CE' : AGENT_COLORS.primary} />
+        <ThemedText style={[styles.newText, notListed && styles.nameOff]}>{t('ConnectedAgents.NewMemory')}</ThemedText>
       </TouchableOpacity>
       {naming ? (
         <View style={[styles.naming, styles.rule]}>

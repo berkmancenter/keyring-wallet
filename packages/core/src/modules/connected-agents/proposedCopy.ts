@@ -85,6 +85,8 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   ListSwitchHelper:
     '283.20 (eb, 12-03): one muted line under the switch saying what each side does: chat + rooms vs a tool using approved memories, until the time shown; never that it can only read (not measured)',
   ListSwitchHcpA11y: '283.20 (eb, 12-03): the HCP side, read aloud as what it lists',
+  MemoriesLoadFailed:
+    'IN-1288 (eb, 12-03): the memory pickers and Your memories, where the memories could not be listed; with TryAgain',
   ListLoadFailed:
     '283.7 (eb, 12-02): the AI agents list could not be read, or not within its wait; with "Try again", never a cause',
   MemoryNamesFailed:

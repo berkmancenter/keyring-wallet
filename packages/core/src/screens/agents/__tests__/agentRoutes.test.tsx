@@ -3925,6 +3925,81 @@ describe('"Try again" on memories a grant has not reached', () => {
   })
 })
 
+// IN-1288: until the memories are listed, the picker shows that it is reading, and never an empty list.
+describe('the memory picker before the memories are listed', () => {
+  const listing = (loading: boolean, memories: Array<{ id: string; name: string; containsOthers: boolean }>) => {
+    mockHooks.useMemories = jest.fn(() => ({
+      memories,
+      loading,
+      create: jest.fn(async () => ({ ok: false, code: 'failed' })),
+    }))
+  }
+  const WORK = [{ id: 'keyring-memory-a', name: 'Work', containsOthers: false }]
+  const details = () => {
+    const view = show(
+      <AgentDetailsScreen {...screenProps(navigation(), { agentId: 'did:key:agent-1', name: 'Notes helper' })} />
+    )
+    fireEvent.press(view.getByTestId(id('AgentDetailsChangeMemories')))
+    return view
+  }
+  const connect = () => {
+    // Its own pairing, at the form: the mocks keep what an earlier test left.
+    mockHooks.useAgentPairing = jest.fn(() => ({
+      state: { phase: 'idle' },
+      start: jest.fn(),
+      scan: jest.fn(),
+      enterNumber: jest.fn(),
+      approve: jest.fn(),
+      cancel: jest.fn(),
+    }))
+    return show(<ConnectAgentScreen {...screenProps(navigation())} />)
+  }
+
+  it.each([
+    ['Change memories', details],
+    ['Connect an agent', connect],
+  ] as const)('%s: a spinner, and "New memory" that cannot be pressed', (_name, open) => {
+    listing(true, [])
+    const view = open()
+    expect(view.getByTestId(id('MemoryPickerLoading'))).toBeTruthy()
+    expect(view.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(true)
+  })
+
+  it.each([
+    ['Change memories', details],
+    ['Connect an agent', connect],
+  ] as const)('%s: a list that could not be read says so, and "Try again" reads it', (_name, open) => {
+    const refresh = jest.fn(async () => undefined)
+    mockHooks.useMemories = jest.fn(() => ({ memories: [], loading: false, failed: true, refresh, create: jest.fn() }))
+    const view = open()
+    expect(view.queryByTestId(id('MemoryPickerLoading'))).toBeNull()
+    expect(view.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(true)
+    fireEvent.press(view.getByTestId(id('MemoriesTryAgain')))
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['Change memories', details],
+    ['Connect an agent', connect],
+  ] as const)('%s: a list read again keeps what is shown', (_name, open) => {
+    listing(true, WORK)
+    const view = open()
+    expect(view.queryByTestId(id('MemoryPickerLoading'))).toBeNull()
+    expect(view.getAllByTestId(id('MemoryPickerRow'))).toHaveLength(1)
+    expect(view.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(false)
+  })
+
+  it.each([
+    ['Change memories', details],
+    ['Connect an agent', connect],
+  ] as const)('%s: an owner with no memories, once read, can make one', (_name, open) => {
+    listing(false, [])
+    const view = open()
+    expect(view.queryByTestId(id('MemoryPickerLoading'))).toBeNull()
+    expect(view.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(false)
+  })
+})
+
 // The accepted wording of 2026-12-01, part 3 point 3, narrowed to where it is right: the memory's tick follows the
 // VTA's confirmation (the act's own answer), and each outcome that is not a confirmation shows its own line with the
 // tick as it was. "Couldn't change its memories. Try again." is for the one outcome where the VTA answered and does

@@ -458,6 +458,132 @@ describe('memories', () => {
     expect(listed).toBe(2)
   })
 
+  const HEALTH = { id: 'keyring-memory-hea1thcar', name: 'Health', containsOthers: false }
+  /** Memories whose listing answers as `answers` says, one per ask; the last answer is given again. */
+  const listing = (...answers: Array<unknown[] | Error>) => {
+    let n = 0
+    const pickerMemories = jest.fn(async () => {
+      const answer = answers[Math.min(n++, answers.length - 1)]
+      if (answer instanceof Error) throw answer
+      return answer as never
+    })
+    return { pickerMemories, services: fakeServices({ pickerMemories }).services }
+  }
+  const DOWN = new Error('the VTA did not answer')
+
+  it('a listing that failed is never an empty list: it says so until one succeeds', async () => {
+    const { services } = listing(DOWN, [HEALTH])
+    const { result } = renderHook(() => useMemories(), { wrapper: wrap(services) })
+    expect(result.current).toMatchObject({ loading: true, failed: false })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current).toMatchObject({ memories: [], failed: true })
+    await act(async () => result.current.refresh())
+    expect(result.current).toMatchObject({ memories: [HEALTH], failed: false, loading: false })
+  })
+
+  it('while it is read again after a failure, it is loading and has not failed', async () => {
+    let answer: (memories: never) => void = () => undefined
+    const pickerMemories = jest
+      .fn()
+      .mockRejectedValueOnce(DOWN)
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    const { services } = fakeServices({ pickerMemories })
+    const { result } = renderHook(() => useMemories(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.failed).toBe(true))
+    act(() => void result.current.refresh())
+    expect(result.current).toMatchObject({ loading: true, failed: false })
+    await act(async () => answer([HEALTH] as never))
+    expect(result.current).toMatchObject({ memories: [HEALTH], loading: false, failed: false })
+  })
+
+  it('control: a listing that answers none has not failed', async () => {
+    const { services } = listing([])
+    const { result } = renderHook(() => useMemories(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current).toMatchObject({ memories: [], failed: false })
+  })
+
+  it('a listing that fails after one that succeeded keeps what that one gave', async () => {
+    const { services } = listing([HEALTH], DOWN)
+    const { result } = renderHook(() => useMemories(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.memories).toEqual([HEALTH]))
+    await act(async () => result.current.refresh())
+    expect(result.current).toMatchObject({ memories: [HEALTH], failed: false, loading: false })
+  })
+
+  it('a memory that was made is made, and is shown, when the list cannot be read after it', async () => {
+    const { services, pickerMemories } = listing([HEALTH], DOWN)
+    const { result } = renderHook(() => useMemories(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.memories).toEqual([HEALTH]))
+    let made: unknown
+    await act(async () => {
+      made = await result.current.create('Travel')
+    })
+    expect(pickerMemories).toHaveBeenCalledTimes(2)
+    expect(made).toEqual({ ok: true, memory: { id: 'keyring-memory-newnewnewn', name: 'Travel' } })
+    expect(result.current.failed).toBe(false)
+    expect(result.current.memories).toEqual([
+      HEALTH,
+      { id: 'keyring-memory-newnewnewn', name: 'Travel', containsOthers: false },
+    ])
+  })
+
+  it('a memory that was made is listed once, as the list then gives it', async () => {
+    const TRAVEL = { id: 'keyring-memory-newnewnewn', name: 'Travel', containsOthers: false }
+    const { services } = listing([HEALTH], [HEALTH, TRAVEL])
+    const { result } = renderHook(() => useMemories(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.memories).toEqual([HEALTH]))
+    await act(async () => {
+      await result.current.create('Travel')
+    })
+    expect(result.current.memories).toEqual([HEALTH, TRAVEL])
+  })
+
+  it('control: a create that was refused adds nothing and reads nothing again', async () => {
+    const pickerMemories = jest.fn(async () => [HEALTH])
+    const { services } = fakeServices({
+      pickerMemories,
+      createMemory: async () => ({ ok: false, code: 'failed' }),
+    })
+    const { result } = renderHook(() => useMemories(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.memories).toEqual([HEALTH]))
+    await act(async () => {
+      expect(await result.current.create('Travel')).toEqual({ ok: false, code: 'failed' })
+    })
+    expect(result.current.memories).toEqual([HEALTH])
+    expect(pickerMemories).toHaveBeenCalledTimes(1)
+  })
+
+  it('a names listing that failed is never reused as an answer, whatever the rule says', async () => {
+    const memoryNames = jest
+      .fn<Promise<Record<string, string>>, []>()
+      .mockRejectedValueOnce(DOWN)
+      .mockResolvedValue({ [HEALTH.id]: 'Health' })
+    const { services } = fakeServices({ memoryNames })
+    await expect(sharedMemoryNames(services, () => true)).rejects.toBe(DOWN)
+    await expect(sharedMemoryNames(services, () => true)).resolves.toEqual({ [HEALTH.id]: 'Health' })
+    expect(memoryNames).toHaveBeenCalledTimes(2)
+    // Control: that answer, which succeeded, is reused.
+    await sharedMemoryNames(services, () => true)
+    expect(memoryNames).toHaveBeenCalledTimes(2)
+  })
+
+  it('a memory made while the list cannot be read still ends the reuse of the names from before it', async () => {
+    const memoryNames = jest.fn(async () => ({ [HEALTH.id]: 'Health' }))
+    const pickerMemories = jest.fn(async () => [HEALTH])
+    const { services } = fakeServices({ memoryNames, pickerMemories })
+    await sharedMemoryNames(services)
+    const { result } = renderHook(() => useMemories(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.memories).toEqual([HEALTH]))
+    pickerMemories.mockRejectedValue(DOWN)
+    await act(async () => {
+      await result.current.create('Travel')
+    })
+    const before = memoryNames.mock.calls.length
+    await sharedMemoryNames(services, () => true)
+    expect(memoryNames).toHaveBeenCalledTimes(before + 1)
+  })
+
   it('useConnectGuard is checking until whoami answers', async () => {
     const { services } = fakeServices({ connectGuard: async () => 'notAdministrator' })
     const { result } = renderHook(() => useConnectGuard(), { wrapper: wrap(services) })

@@ -35,7 +35,7 @@ type Deleting = {
 const LIST_COUNT_KEY = 'memories-list'
 
 const MemoriesList: React.FC<{ onDelete: (memory: { id: string; name: string }) => void }> = ({ onDelete }) => {
-  const { memories, loading } = useMemories()
+  const { memories, loading, failed, refresh } = useMemories()
   const ids = useMemo(() => memories.map((m) => m.id), [memories])
   const counted = useMemoryCounts(LIST_COUNT_KEY, ids)
   const counts = useMemo(() => {
@@ -52,6 +52,8 @@ const MemoriesList: React.FC<{ onDelete: (memory: { id: string; name: string }) 
   return (
     <MemoriesListView
       memories={loading && memories.length === 0 ? undefined : memories}
+      failed={failed}
+      onTryAgain={() => void refresh()}
       counts={counts}
       formatDate={formatAgentDate}
       onDelete={(id) => {

@@ -110,10 +110,24 @@ describe('ConnectAgentForm', () => {
     expect(props.onContinue).toHaveBeenCalledWith(expect.objectContaining({ memoryContexts: [] }))
   })
 
+  it('memories that could not be listed: says so, and an agent can still be connected with none', () => {
+    const onReadMemories = jest.fn()
+    const { props, tree } = form({ memories: undefined, memoriesFailed: true, onReadMemories })
+    expect(tree.getByTestId(id('MemoriesFailed'))).toBeTruthy()
+    expect(tree.queryByTestId(id('MemoryPickerLoading'))).toBeNull()
+    expect(tree.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(true)
+    fireEvent.press(tree.getByTestId(id('MemoriesTryAgain')))
+    expect(onReadMemories).toHaveBeenCalledTimes(1)
+    fireEvent.changeText(tree.getByTestId(id('ConnectAgentName')), 'Notes helper')
+    fireEvent.press(continueButton(tree))
+    expect(props.onContinue).toHaveBeenCalledWith(expect.objectContaining({ memoryContexts: [] }))
+  })
+
   it('holds "Continue" while the memories are listed and while a new memory is being named', () => {
     const loading = form({ memories: undefined }).tree
     fireEvent.changeText(loading.getByTestId(id('ConnectAgentName')), 'Notes helper')
-    expect(loading.getByTestId(id('ConnectAgentMemoriesLoading'))).toBeTruthy()
+    expect(loading.getByTestId(id('MemoryPickerLoading'))).toBeTruthy()
+    expect(loading.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(true)
     expect(continueButton(loading).props.accessibilityState.disabled).toBe(true)
 
     const { tree } = form()
