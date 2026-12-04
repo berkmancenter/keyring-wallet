@@ -116,6 +116,32 @@ describe('a line no screen drew', () => {
     expect(list).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['the wallet locked meanwhile: the list is not told', true, 0],
+    ['CONTROL, no lock: it is', false, 1],
+  ])('a Remove that fails after it was started; %s, and it was sent once', async (_, lock, times) => {
+    let answer: (value: typeof REFUSED) => void = () => undefined
+    const remove = jest.fn(() => new Promise<typeof REFUSED>((resolve) => (answer = resolve)))
+    startRemoval('a', 'A', remove)
+    if (lock) dropRemovalReasons()
+    startRemoval('a', 'A', remove)
+    answer(REFUSED)
+    await settle()
+    const list = jest.fn(() => true)
+    onRemovalEnded(list)
+    expect(list).toHaveBeenCalledTimes(times)
+    expect(remove).toHaveBeenCalledTimes(1)
+  })
+
+  it('a Remove started after a lock keeps its reason as any other', async () => {
+    dropRemovalReasons()
+    startRemoval('a', 'A', async () => REFUSED)
+    await settle()
+    const list = jest.fn(() => true)
+    onRemovalEnded(list)
+    expect(list).toHaveBeenCalledTimes(1)
+  })
+
   it('CONTROL: one a screen drew is not told again, and neither is a removal that went through', async () => {
     const stop = onRemovalEnded(() => true)
     startRemoval('a', 'A', async () => REFUSED)

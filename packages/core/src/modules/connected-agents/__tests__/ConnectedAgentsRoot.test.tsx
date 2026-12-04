@@ -4,7 +4,7 @@
  * 3, fb-C5): built and mounted only with the flag and the build both on, started, and stopped on unmount.
  */
 import type { Agent } from '@credo-ts/core'
-import { act, render } from '@testing-library/react-native'
+import { act, render, renderHook } from '@testing-library/react-native'
 import React from 'react'
 import { Text } from 'react-native'
 import TestRenderer from 'react-test-renderer'
@@ -23,6 +23,7 @@ import { hcpPorts, useHcpPorts } from '../hcp/hooks'
 import { onRemovalEnded, removalsForTests, startRemoval, useRemovals } from '../removals'
 import { connectedAgentsServices } from '../services'
 import { inConnectedAgentsRoot } from '../../../navigators/inConnectedAgentsRoot'
+import { useForgetExpiredAgentCode } from '../../../navigators/useForgetExpiredAgentCode'
 import { withAgentChats } from '../../../navigators/withAgentChats'
 import { AgentConnectionStore } from '../store'
 
@@ -292,7 +293,7 @@ describe('the removals that run', () => {
 
   describe('a reason kept, and a list that is drawn inside the root', () => {
     const told: string[] = []
-    // As the list does it: an effect of a screen inside the root, which runs before the root's own effects.
+    // As the list does it: an effect of a screen inside the root, which runs before the root's own passive effects.
     const List: React.FC = () => {
       React.useEffect(
         () =>
@@ -329,6 +330,27 @@ describe('the removals that run', () => {
       mockVta.link = { kind: 'linked', vtaDid: 'did:webvh:QmOther:vta.example.org' }
       listed()
       expect(told).toEqual([])
+    })
+
+    it.each([
+      ['it fails while the wallet is locked, and the same wallet agent is started again: not told', true, []],
+      ['CONTROL, not locked: told', false, ['a']],
+    ])('%s', async (_, lock, expected) => {
+      const tabs = renderHook(({ unlocked }: { unlocked: boolean }) => useForgetExpiredAgentCode(unlocked), {
+        initialProps: { unlocked: true },
+      })
+      rooted().unmount()
+      let fail: (value: { ok: false; code: 'unreachable' }) => void = () => undefined
+      startRemoval('a', 'A', () => new Promise((resolve) => (fail = resolve)))
+      if (lock) tabs.rerender({ unlocked: false })
+      await act(async () => {
+        fail({ ok: false, code: 'unreachable' })
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+      })
+      if (lock) tabs.rerender({ unlocked: true })
+      listed()
+      expect(told).toEqual(expected)
+      tabs.unmount()
     })
 
     it('CONTROL: the same two: the list is told it', async () => {

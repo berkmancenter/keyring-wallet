@@ -61,6 +61,8 @@ export function onRemovalEnded(listener: Ended): () => void {
 }
 
 let epoch = 0
+// How often the wallet has locked: a run that began before the latest lock keeps no reason.
+let locks = 0
 // A number in place of the wallet agent: the agent itself is never kept alive by this, also after the wallet locks.
 const agentNumbers = new WeakMap<object, number>()
 let agentsSeen = 0
@@ -90,6 +92,7 @@ export function startRemoval(
   remove: () => Promise<{ ok: true } | { ok: false; code: AgentActionCode }>
 ): void {
   const mine = epoch
+  const locksThen = locks
   const key = `remove|${mine}|${id}`
   if (isRunning(key)) return
   untold.delete(id)
@@ -101,7 +104,7 @@ export function startRemoval(
     if (mine !== epoch) return
     set({ busy: without(state.busy, id), gone: line ? state.gone : withId(state.gone, id) })
     const drawn = [...ended].map((listener) => listener(id, line)).some(Boolean)
-    if (line && !drawn) untold.set(id, line)
+    if (line && !drawn && locksThen === locks) untold.set(id, line)
   })
 }
 
@@ -116,8 +119,12 @@ export function dropRemovalReason(id: string): void {
   untold.delete(id)
 }
 
-/** The wallet locks: no reason is kept across it. What runs goes on, and still cannot be sent twice. */
+/**
+ * The wallet locks: no reason is kept across it, also of a Remove that fails while it is locked or after (unlocking
+ * starts the same wallet agent again). What runs goes on, and still cannot be sent twice.
+ */
 export function dropRemovalReasons(): void {
+  locks += 1
   untold.clear()
 }
 
