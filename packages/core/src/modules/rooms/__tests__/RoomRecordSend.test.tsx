@@ -15,6 +15,7 @@ import { roomHandle } from '../components/RoomRow'
 import { toInertText } from '../inertText'
 import type { Note, RecordFeatures, RecordWrite, Room as RoomRecord, RoomsService } from '../types'
 import { RoomsHostRefused, RoomsRefused } from '../types'
+import { RecordMembersNotPermitted } from '../real/recordWrites'
 
 let mockService: RoomsService | undefined
 let mockParams: Record<string, string> | undefined
@@ -520,6 +521,21 @@ describe('with sending on', () => {
     expect(s.recordFeaturesIn).toHaveBeenCalledTimes(1)
   })
 
+  test("a reaction the member's agent can't seal says the agent needs an update, not that the room is off", async () => {
+    const show = jest.spyOn(Toast, 'show')
+    const s = service([post('m1', 'Hi all')], {
+      sendRecord: async () => {
+        throw new RecordMembersNotPermitted(['kind'], { ...EVERYTHING, canSeal: false })
+      },
+    })
+    const tree = open(s)
+    await waitFor(() => expect(s.recordFeaturesIn).toHaveBeenCalledTimes(1))
+    await longPress(tree, 'm1')
+    await press(tree, 'ChatReaction-0')
+    await waitFor(() => expect(show).toHaveBeenCalledWith(expect.objectContaining({ text1: 'Rooms.AgentNeedsUpdate' })))
+    expect(show).not.toHaveBeenCalledWith(expect.objectContaining({ text1: 'Rooms.RecordsNotOn' }))
+  })
+
   test('a write refused in a room this phone saw take them says they were on, in the toast and then the sheet', async () => {
     const show = jest.spyOn(Toast, 'show')
     const s = service([post('m1', 'Hi all')], {
@@ -820,6 +836,45 @@ describe('an open room', () => {
     const line = await waitFor(() => tree.getByTestId(id('RoomPostNotSent')))
     if (said) expect(line).toHaveTextContent('Rooms.ReplyNotAccepted')
     else expect(line).not.toHaveTextContent('Rooms.ReplyNotAccepted')
+  })
+
+  test.each<[string, Partial<RecordFeatures>, string, boolean]>([
+    [
+      "the room's server takes no replies: the room did not accept it, and no retry",
+      { canSeal: false, hostTakesNone: true },
+      'Rooms.ReplyNotAccepted',
+      false,
+    ],
+    ["the agent can't send them: not sent, and why, and no retry", { canSeal: false }, 'Rooms.PostNotSentWhy', false],
+    [
+      "the room's settings don't list replies: not sent, and why, and no retry",
+      { listed: ['kind'] },
+      'Rooms.PostNotSentWhy',
+      false,
+    ],
+    [
+      "CONTROL: the room's settings could not be read: offered again",
+      { canSeal: false, unresolved: true },
+      'Rooms.PostNotSent',
+      true,
+    ],
+  ])('a reply turned down before it was sent: %s', async (_name, over, line, retry) => {
+    const s = service([post('m1', 'Thursday?')], {
+      tier: 'open',
+      sendRecord: async () => {
+        throw new RecordMembersNotPermitted(['inReplyTo'], { ...EVERYTHING, ...over })
+      },
+    })
+    const tree = open(s)
+    await waitFor(() => expect(s.recordFeaturesIn).toHaveBeenCalled())
+    await longPress(tree, 'm1')
+    await press(tree, 'ChatActionReply')
+    fireEvent.changeText(tree.getByTestId(id('RoomComposerInput')), 'Thursday works')
+    await press(tree, 'RoomComposerSend')
+    const shown = await waitFor(() => tree.getByTestId(id('RoomPostNotSent')))
+    expect(shown).toHaveTextContent(line, { exact: true })
+    if (retry) expect(tree.getByTestId(id('RoomPostRetry'))).toBeTruthy()
+    else expect(tree.queryByTestId(id('RoomPostRetry'))).toBeNull()
   })
 })
 
