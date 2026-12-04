@@ -28,6 +28,8 @@ export interface HcpConnectFlowViewProps {
   name: string
   /** The end of the grant, formatted for this phone (Done's "Connected until"). */
   until: string
+  /** Formats a time for this phone (the approve rows' grant end). */
+  formatTime?: (iso: string) => string
   /** The phone's face or fingerprint check (HcpApproveView). */
   confirm: () => Promise<boolean>
   onApprove: () => void
@@ -68,6 +70,7 @@ const HcpConnectFlowView: React.FC<HcpConnectFlowViewProps> = ({
   state,
   name,
   until,
+  formatTime,
   confirm,
   onApprove,
   onSubmitNumber,
@@ -99,6 +102,7 @@ const HcpConnectFlowView: React.FC<HcpConnectFlowViewProps> = ({
           view={state.view}
           busy={state.state === 'approving'}
           confirm={confirm}
+          formatTime={formatTime}
           onApprove={onApprove}
         />
       )

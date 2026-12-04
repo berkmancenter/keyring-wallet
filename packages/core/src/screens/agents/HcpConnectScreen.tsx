@@ -170,6 +170,7 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
       state={state}
       name={name}
       until={until}
+      formatTime={(iso) => formatAgentTime(Date.parse(iso))}
       confirm={confirm}
       onApprove={() => void flow.approve().catch(() => undefined)}
       onSubmitNumber={(digits) => void flow.typeNumber(digits).catch(() => undefined)}

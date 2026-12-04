@@ -81,6 +81,15 @@ export type HcpApprovalView = {
   title: { key: 'ApproveTitle'; params: { name: string } }
   /** Every effect's summary, verbatim, in the order the VTA sent them (an unknown kind included). */
   rows: string[]
+  /**
+   * Which of `rows` are the `hcpClient` and `hcpGrantTerm` effects' summaries, with the structured detail read for
+   * them. The screen may show these two in a readable form (a local time, a shortened key); the rows stay the VTA's
+   * words, and are the fallback.
+   */
+  readable: {
+    client: { row: number; name: string; clientId: string }
+    term: { row: number; expiresAt: string }
+  }
   /** "Only continue if you ran the command…" */
   warning: { key: 'ApproveOwnTerminal' }
   /**

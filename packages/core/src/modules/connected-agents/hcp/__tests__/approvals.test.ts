@@ -150,12 +150,14 @@ describe('readHcpEffects', () => {
       term: { persistence: 'temporary', expiresAt: GRANT_EXPIRES_AT },
       directives: { followsDirectives: true },
       rows: ROWS,
+      rowAt: { client: 0, term: 4 },
     })
   })
 
   it('keeps the order sent for the rows, whatever it is', () => {
     const effects = [...hcpEffects()].reverse()
     expect(readHcpEffects(hcpApproval({ effects }))?.rows).toEqual([...ROWS].reverse())
+    expect(readHcpEffects(hcpApproval({ effects }))?.rowAt).toEqual({ client: 5, term: 1 })
   })
 
   it('keeps an unknown kind, or one with no kind, as its row only', () => {
