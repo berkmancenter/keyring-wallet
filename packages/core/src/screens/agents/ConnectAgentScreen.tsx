@@ -263,6 +263,14 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
       (state.phase === 'idle' ? formGuard === 'ok' || formGuard === 'checking' : RUNNING.has(state.phase))
   )
 
+  // A refused scan is closed by its button, which cancels the pairing; one left another way (a code opened from outside
+  // takes the person to the list) is cancelled as the screen goes. Only a pairing that waits for its scan.
+  const leaveRefused = useRef<() => void>(() => undefined)
+  leaveRefused.current = () => {
+    if (refused !== undefined && state.phase === 'awaitingScan') void pairing.cancel().catch(() => undefined)
+  }
+  useEffect(() => () => leaveRefused.current(), [])
+
   if (refused)
     return (
       <ConnectFailureView

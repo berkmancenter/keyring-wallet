@@ -935,6 +935,17 @@ describe('Remove, while it runs', () => {
 // Extend from the LIST: the same sheet and the same phone check as from the details, and nothing is sent before both.
 // The list's other acts give an agent nothing more: Revoke and Remove take access away, and "Connect again" starts a
 // new connect with its own approval. Extend is the list's one act that gives.
+describe('what is open on the list holds a code that arrives', () => {
+  it('the Revoke sheet, for as long as it is open', () => {
+    const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+    expect(agentCodeOnHold()).toBe(false)
+    fireEvent.press(view.getByTestId(id('AgentRowRevoke')))
+    expect(agentCodeOnHold()).toBe(true)
+    view.unmount()
+    expect(agentCodeOnHold()).toBe(false)
+  })
+})
+
 describe('AiAgentsScreen: Extend from a row', () => {
   const list = () => show(<AiAgentsScreen {...screenProps(navigation())} />)
   const pressExtend = (view: ReturnType<typeof render>) => fireEvent.press(view.getByTestId(id('AgentRowExtend')))
@@ -1592,6 +1603,18 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         name: 'Notes helper',
       })
       expect(nav.navigate).not.toHaveBeenCalledWith(Screens.AgentDetails, expect.anything())
+    })
+
+    it('with HCP on, the revoke sheet holds a code that arrives, for as long as it is open', () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      expect(agentCodeOnHold()).toBe(false)
+      fireEvent.press(view.getByTestId(id('HcpAgentRowRevoke')))
+      expect(view.getByTestId(id('HcpRevokeSheet'))).toBeTruthy()
+      expect(agentCodeOnHold()).toBe(true)
+      view.unmount()
+      expect(agentCodeOnHold()).toBe(false)
     })
 
     it('with HCP on, Revoke on a row opens the HCP revoke sheet, whose Revoke is useHcpActions().revoke', async () => {
@@ -2788,6 +2811,26 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     expect(connectInProgress()).toBe(false)
   })
 
+  it.each([
+    [
+      'refused while it waits for its scan: cancelled, once',
+      { phase: 'awaitingScan', choice: pending.choice },
+      true,
+      1,
+    ],
+    ['refused before anything started: nothing to cancel', { phase: 'idle' }, true, 0],
+    ['CONTROL, a scan not refused: left as it is', { phase: 'awaitingScan', choice: pending.choice }, false, 0],
+  ])('the screen is left without its Close, %s', (_, state, refuse, times) => {
+    const pairing = pairingIn(state)
+    const view = show(
+      <ConnectAgentScreen {...screenProps(navigation(), refuse ? { link: 'https://example.com/no' } : undefined)} />
+    )
+    expect(view.queryByTestId(id('ConnectFailure')) !== null).toBe(refuse)
+    expect(pairing.cancel).not.toHaveBeenCalled()
+    view.unmount()
+    expect(pairing.cancel).toHaveBeenCalledTimes(times)
+  })
+
   it('a code the pairing cannot take, and a form that cannot start, are not a connect in progress', () => {
     pairingIn({ phase: 'idle' })
     const refused = show(<ConnectAgentScreen {...screenProps(navigation(), { link: 'https://example.com/no' })} />)
@@ -3147,6 +3190,25 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     expect(ask).toHaveBeenCalledTimes(1)
     expect(ask.mock.calls[0]).toEqual(['ConnectedAgents.KeepConnectedTitle'])
     await waitFor(() => expect(agentActions.keepConnected).toHaveBeenCalledTimes(1))
+  })
+
+  it("Connected's Keep it connected holds a code that arrives, for as long as its sheet is open", async () => {
+    pairingIn({
+      phase: 'confirmed',
+      agent: { name: 'Notes helper', agentDid: 'did:key:agent-1', expiresAt: new Date(NOW + 3_600_000).toISOString() },
+    })
+    mockHooks.useKeepConnectedOffered = jest.fn(() => true)
+    const view = connect(navigation())
+    expect(agentCodeOnHold()).toBe(false)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ConnectKeepConnected')))
+    })
+    expect(agentCodeOnHold()).toBe(true)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('KeepConnectedSheetNotNow')))
+    })
+    expect(agentCodeOnHold()).toBe(false)
+    view.unmount()
   })
 
   it("Connected's Keep it connected that did not fully happen draws its line, on the sheet and on Connected", async () => {

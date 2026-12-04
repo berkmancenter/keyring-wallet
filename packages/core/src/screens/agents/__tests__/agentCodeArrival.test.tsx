@@ -170,6 +170,12 @@ it('the words go when the phone moves to another VTA', () => {
     mockListeners.forEach((listener) => listener())
   })
   expect(result.current.refusal).toBeUndefined()
+  // Nor are they said again when it moves back.
+  act(() => {
+    mockVta = VTA
+    mockListeners.forEach((listener) => listener())
+  })
+  expect(result.current.refusal).toBeUndefined()
 })
 
 it.each([
