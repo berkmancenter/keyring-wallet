@@ -7,7 +7,9 @@ export function printSuccess(name) {
 }
 
 export function printFailure(name, err) {
-  console.error(`\n${RULE}\n❌  E2E FAILED — ${name}\n    ${err.message}\n${RULE}\n`);
+  // A caller that passes no error (or a thrown string) must still print the banner: a TypeError here hides the real failure.
+  const why = err?.message ?? (err === undefined ? "(no error given; see the log above)" : String(err));
+  console.error(`\n${RULE}\n❌  E2E FAILED — ${name}\n    ${why}\n${RULE}\n`);
 }
 
 /** A run that could not proceed on this build, for a stated reason (lib/v2Mint.js): not a pass, not a failure. */
