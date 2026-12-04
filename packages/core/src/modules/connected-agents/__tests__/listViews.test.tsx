@@ -436,7 +436,7 @@ describe('AgentDetailsView', () => {
     })
   })
 
-  it('says "No memory." for an agent with none', () => {
+  it("says it can't use any of your memories, for an agent with none", () => {
     const { tree } = details({ agent: agent({ memories: [] }), counts: {} })
     expect(tree.getByText('ConnectedAgents.NoMemory')).toBeTruthy()
     expect(tree.queryByText('ConnectedAgents.CanUseMemory')).toBeNull()
