@@ -12,12 +12,21 @@
  *     Waiting for your approval on the phone. The link works for 300 s.
  *     Approved. This agent now signs in as did:key:…
  *
- * The number. At that commit the plugin pairs by the plan's P0 fallback (§3.2): no VTA serves `auth/oob` (vta 0.87.2
+ * The number. The plugin from b787eb2db on (src/main.rs `pair`, src/connect/pair_protocol/terminal.rs and number.rs)
+ * prints no `vta` line, and after the phone scans the code it shows
+ *
+ *     A phone scanned this code. If that wasn't you, press Ctrl-C.
+ *     Type this number on your phone: 004 217
+ *     Waiting for your approval on the phone.
+ *
+ * with a six-digit number in two groups of three (typed on the phone with spaces and hyphens allowed); the number
+ * line goes to the controlling terminal or the notice file, not standard output. The reader returns it as six
+ * digits, "004217", leading zeros kept. The older description follows. At the commit before that the plugin pairs by the plan's P0 fallback (§3.2): no VTA serves `auth/oob` (vta 0.87.2
  * included), so there is no number, and the phone asks for none. The `deviceEnrol` path has the terminal show the
- * number it got from `redeem` (§3.2 step 5: two digits by the specification, four as the plan asks). Its line is not
- * printed by any commit yet, so `number` is read from any line that names a number and gives two or four digits
- * ("number 42", "Number: 4271", "match number  42"); a line naming a number with any other count of digits is
- * refused rather than guessed at.
+ * number it got from `redeem` (§3.2 step 5: two digits by the specification, four as the plan asks). `number` is read
+ * from any line that names a number and gives two, four or six digits ("number 42", "Number: 4271", "match number  42",
+ * "Type this number on your phone: 004 217"); a line naming a number with any other count of digits is refused rather
+ * than guessed at.
  *
  * @module e2e/lab-agent-connect/lib/pairOutput
  */
@@ -25,7 +34,10 @@
 const LINK = /https:\/\/[^\s]+\/t#[^\s]*_type=[^\s]*\/vti\/flow\/agent-connect\/[^\s]*/;
 const OOB_LINK = /https:\/\/[^\s]+\/t#[^\s]*_type=[^\s]*\/vti\/flow\/sign-in\/[^\s]*/;
 const FIELD = (name) => new RegExp(`^\\s*${name}\\s{2,}(did:\\S+)\\s*$`, "m");
-const NUMBER_LINE = /\bnumber\b[^0-9\n]{0,24}(\d+)\b/i;
+// Digits, in one run or in groups split by a space or hyphen ("004 217"), as the phone's entry allows.
+const NUMBER_LINE = /\bnumber\b[^0-9\n]{0,24}(\d+(?:[ -]\d+)*)\b/i;
+/** The digit counts a number may have: two (the specification), four (the plan), six (the pinned plugin's `004 217`). */
+const NUMBER_DIGITS = [2, 4, 6];
 
 /** The pairing as printed so far: `{ link, flow, vtaDid, tempDid, number, approved, agentDid, refusal }`. */
 export function readPairOutput(text) {
@@ -36,8 +48,9 @@ export function readPairOutput(text) {
   let number = null;
   let numberProblem = null;
   if (num) {
-    if (num[1].length === 2 || num[1].length === 4) number = num[1];
-    else numberProblem = `the terminal names a number of ${num[1].length} digits ("${num[0].trim()}"): neither two nor four`;
+    const digits = num[1].replace(/[ -]/g, "");
+    if (NUMBER_DIGITS.includes(digits.length)) number = digits;
+    else numberProblem = `the terminal names a number of ${digits.length} digits ("${num[0].trim()}"): not two, four or six`;
   }
   const approved = t.match(/^Approved\. This agent now signs in as (did:\S+)/m);
   return {
