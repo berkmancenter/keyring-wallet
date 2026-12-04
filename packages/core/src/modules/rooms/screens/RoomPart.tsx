@@ -55,7 +55,7 @@ const TITLES: Record<RoomPartName, string> = { files: 'Rooms.Files', notes: 'Roo
 export const roomPartTitle = (t: TFunction, part: RoomPartName | undefined): string =>
   t(TITLES[part ?? 'files']) as string
 
-const RoomPart: React.FC = () => {
+const RoomPartScreen: React.FC = () => {
   const { t } = useTranslation()
   const { ColorPalette } = useTheme()
   const params = useRoute()?.params as { roomId?: string; part?: RoomPartName } | undefined
@@ -226,6 +226,12 @@ const RoomPart: React.FC = () => {
       </SafeAreaView>
     </PetnamesProvider>
   )
+}
+
+/** A room's screen starts new for each room: the navigator keeps one route and changes its params. */
+const RoomPart: React.FC = () => {
+  const params = useRoute()?.params as { roomId?: string; part?: RoomPartName } | undefined
+  return <RoomPartScreen key={JSON.stringify([params?.roomId, params?.part])} />
 }
 
 export default RoomPart

@@ -44,11 +44,17 @@ export interface RecordSending {
 
 const NOT_SENT = (): Promise<never> => Promise.reject(new Error('record sending is not on here'))
 
-export function useRecordSending(service: RoomsService | undefined, room: Room | undefined): RecordSending {
+export function useRecordSending(
+  service: RoomsService | undefined,
+  room: Room | undefined,
+  /** The room on the screen: only its own details are written by. */
+  shownRoomId: string
+): RecordSending {
   const roomId = room?.roomId
   const on =
     !!service &&
     !!roomId &&
+    roomId === shownRoomId &&
     service.recordSendingOn?.() === true &&
     !!service.recordFeaturesIn &&
     !!service.sendRecord &&

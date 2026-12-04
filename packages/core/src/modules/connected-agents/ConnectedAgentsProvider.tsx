@@ -358,7 +358,8 @@ const NOT_READ: { agents: AgentView[]; read: boolean } = { agents: [], read: fal
  * agents connected yet." is only ever said of one.
  *
  * `loading` keeps its meaning (a read is running), except while the stored rows are what is shown: they are drawn, so
- * the list is not loading. An empty list that is being read again is loading, as before, never "No agents".
+ * the list is not loading. An empty list that is being read again is loading, as before; whether the list then draws
+ * "No agents" is its own to say (`AiAgentsScreen`: one whose only row was just removed is read, and has none).
  *
  * `refresh` reads the stored records again as well while they are what is shown, or while no reconciled read has
  * landed, so a Remove (or any change) shows at once even while the reconcile is slow, failing or never answers, and
@@ -688,14 +689,24 @@ export function useSettingsLocale(services: ConnectedAgentsServices | undefined,
   }, [services, locale, on])
 }
 
-/** The second source for `ListContacts` (#1060 finding 10): the agents with access, by name. */
-export function useAgentContacts(): { agentId: string; name: string; handle: string }[] {
+/**
+ * The second source for `ListContacts` (#1060 finding 10): the agents with access, by name. Read again each time
+ * `focused` turns true (the list stays mounted under an agent's chat); what was read is kept meanwhile.
+ */
+export function useAgentContacts(focused = true): { agentId: string; name: string; handle: string }[] {
   const services = useConnectedAgentsServices()
   const load = useCallback(
     async () => agentContacts(await services.listConnections(), services.clock(), services.reachability),
     [services]
   )
-  return useLoaded(load, [] as { agentId: string; name: string; handle: string }[]).value
+  const { value, refresh } = useLoaded(load, [] as { agentId: string; name: string; handle: string }[])
+  // The first read is the mount's own; each return after that reads again. One that cannot be read keeps what is shown.
+  const was = useRef(focused)
+  useEffect(() => {
+    if (focused && !was.current) void refresh().catch(() => undefined)
+    was.current = focused
+  }, [focused, refresh])
+  return value
 }
 
 /**

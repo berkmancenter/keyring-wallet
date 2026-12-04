@@ -127,7 +127,7 @@ describe('hcpStatus', () => {
       const s = hcpStatus(c, now)
       if (s.key === 'StatusExpired') return [hcpText(s.key, 'en')]
       if (s.key === 'StatusConnectedUntil') return [hcpText(s.key, 'en', s.params)]
-      const params = s.notice.key === 'RevokeNothingDisclosed' ? {} : s.notice.params
+      const params = 'params' in s.notice ? s.notice.params : {}
       return [hcpText(s.key, 'en'), hcpText(s.notice.key, 'en', params)]
     }
     const base = { revokedAt: '2026-11-27T11:00:00.000Z' }
@@ -165,5 +165,13 @@ describe('hcpStatus', () => {
       key: 'StatusRevoked',
       notice: { key: 'RevokeTelling', params: { name: 'My notes agent' } },
     })
+  })
+
+  it('a notice still telling, with the grant listed revoked by the VTA, reads RevokeWaitingForAgent', () => {
+    const revoked = connection({
+      revokedAt: '2026-11-27T11:00:00.000Z',
+      notice: { state: 'telling', vtaRevoked: true },
+    })
+    expect(hcpStatus(revoked, at(-1))).toEqual({ key: 'StatusRevoked', notice: { key: 'RevokeWaitingForAgent' } })
   })
 })

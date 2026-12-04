@@ -362,8 +362,8 @@ export function useHcpKeepConnected(): {
  * settles. Returns the record as last read; it polls nothing for a record that is not revoked or already settled.
  */
 export function useHcpNoticePoll(id: string): HcpConnection | undefined {
-  const { port, store, clock, vtaDid } = useHcpPorts()
-  return useHcpNotice({ port, store, clock, scope: vtaDid, vtaDid }, id)
+  const { port, store, clock, vtaDid, management } = useHcpPorts()
+  return useHcpNotice({ port, store, clock, scope: vtaDid, vtaDid, management }, id)
 }
 
 /**

@@ -266,7 +266,7 @@ const Composer: React.FC<RoomComposerProps & { roomId: string }> = ({ roomId, ..
  */
 export const roomEdges = (inTab: boolean): Edge[] => (inTab ? ['left', 'right'] : ['left', 'right', 'bottom'])
 
-const Room: React.FC = () => {
+const RoomScreen: React.FC = () => {
   const { t } = useTranslation()
   const { ColorPalette } = useTheme()
   const params = useRoute()?.params as { roomId?: string; attach?: number } | undefined
@@ -369,7 +369,7 @@ const Room: React.FC = () => {
   const [actionFor, setActionFor] = useState<RoomPost>()
   const [reactionsFor, setReactionsFor] = useState<readonly RoomReactionTally[]>()
   // What else the sheet may offer: replies, reactions, and changing the member's own message. Off in every build.
-  const records = useRecordSending(service, state.room)
+  const records = useRecordSending(service, state.room, roomId)
   // What the next Send answers, the message it rewrites, the one being withdrawn, and the one the full picker is for.
   const [replyTo, setReplyTo] = useState<RoomPost>()
   const [editing, setEditing] = useState<RoomPost>()
@@ -1033,6 +1033,12 @@ const Room: React.FC = () => {
       </SafeAreaView>
     </PetnamesProvider>
   )
+}
+
+/** A room's screen starts new for each room: the navigator keeps one route and changes its params. */
+const Room: React.FC = () => {
+  const params = useRoute()?.params as { roomId?: string } | undefined
+  return <RoomScreen key={params?.roomId ?? ''} />
 }
 
 export default Room

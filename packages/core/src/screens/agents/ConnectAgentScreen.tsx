@@ -41,6 +41,7 @@ import ConnectFailureView from '../../modules/connected-agents/screens/ConnectFa
 import ConnectNumberView from '../../modules/connected-agents/screens/ConnectNumberView'
 import ConnectScanView from '../../modules/connected-agents/screens/ConnectScanView'
 import { usePairCommand } from '../../modules/connected-agents/pairCommand'
+import { dropRemovalReason } from '../../modules/connected-agents/removals'
 import { usePersonaNames } from '../../modules/connected-agents/usePersonaNames'
 import { readTrigger } from '../../modules/trust-tasks/module/triggerLink'
 import { vtaAgent } from '../../modules/trust-tasks/module/vtaAgent'
@@ -220,6 +221,12 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
     [pairing]
   )
 
+  // Connected (again): why an earlier Remove of this agent failed is no longer said on its row.
+  const connectedId = state.phase === 'confirmed' ? state.agent.agentDid : undefined
+  useEffect(() => {
+    if (connectedId) dropRemovalReason(connectedId)
+  }, [connectedId])
+
   // The code given is the scan: used once, when the pairing reaches its scan step.
   const givenUsed = useRef(false)
   useEffect(() => {
@@ -262,6 +269,15 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
     refused === undefined &&
       (state.phase === 'idle' ? formGuard === 'ok' || formGuard === 'checking' : RUNNING.has(state.phase))
   )
+
+  // A refused scan is closed by its button, which cancels the pairing; one left another way (a code opened from outside
+  // takes the person to the list) marks its pairing cancelled as the screen goes. Only a pairing that waits for its
+  // scan; marking it sends and stores nothing.
+  const leaveRefused = useRef<() => void>(() => undefined)
+  leaveRefused.current = () => {
+    if (refused !== undefined && state.phase === 'awaitingScan') void pairing.cancel().catch(() => undefined)
+  }
+  useEffect(() => () => leaveRefused.current(), [])
 
   if (refused)
     return (

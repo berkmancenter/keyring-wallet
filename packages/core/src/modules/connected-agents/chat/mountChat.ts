@@ -3,8 +3,8 @@
  * envelope and seen ids, fb-C3) and the chat service over the control (fb-C4). `ConnectedAgentsRoot` builds it once,
  * behind both gates, and mounts the service for `useAgentChat`, which is what makes Message and Open chat reachable.
  *
- * - **Order.** {@link AgentChat.start} starts the control, then the chat: `chat.start()` is the repair that resends a
- *   crash's `sending` messages, and those go through the control, so it must be listening first. `stop()` stops the
+ * - **Order.** {@link AgentChat.start} starts the control, then the chat: `chat.start()` is the repair that sends
+ *   what was left, and that goes through the control, so it must be listening first. `stop()` stops the
  *   chat, then the control, then closes the carrier's sessions; a stop before the start has finished leaves the chat
  *   unstarted.
  * - **`chatDid` is not announced here.** The carrier may mint the chat identity on the first send, but nothing this
@@ -31,7 +31,7 @@ export interface AgentChatMountDeps extends AgentChatCarrierDeps {
 export interface AgentChat {
   control: AgentControl
   chat: AgentChatService
-  /** The control, then the chat (whose start resends a crash's `sending` messages). */
+  /** The control, then the chat (whose start sends what was left). */
   start(): Promise<void>
   /** The chat, then the control; then the carrier's sessions are closed. */
   stop(): void
@@ -67,7 +67,8 @@ export function createAgentChat(deps: AgentChatMountDeps): AgentChat {
     if (vtaDid === undefined) return
     for (const { id } of await deps.store.list()) {
       // Read again now: one before it may have taken its time to open, and this one been revoked or removed since.
-      const record = await deps.store.get(id)
+      // One that cannot be read does not keep the next one closed.
+      const record = await deps.store.get(id).catch(() => undefined)
       if (stopped) return
       if (!record || record.vtaDid !== vtaDid) continue
       const now = (deps.now ?? Date.now)()

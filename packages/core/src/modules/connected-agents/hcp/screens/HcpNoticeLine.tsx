@@ -10,8 +10,10 @@ import type { HcpNoticeLine as HcpNoticeLineData } from '../status'
 import { useHcpCopy } from './useHcpCopy'
 
 type NoticeKey = HcpNoticeLineData['key']
-/** Every key but RevokeTelling (which draws a spinner): each names its mark, or none, in HCP_NOTICE_ICONS. */
-type SettledKey = Exclude<NoticeKey, 'RevokeTelling'>
+/** The two keys of a notice still being sent: each draws a spinner. */
+type PendingKey = 'RevokeTelling' | 'RevokeWaitingForAgent'
+/** Every key but the pending ones: each names its mark, or none, in HCP_NOTICE_ICONS. */
+type SettledKey = Exclude<NoticeKey, PendingKey>
 type Tone = { bg: string; border: string; text: string }
 
 // Canvas frame 55: telling in Keyring's purple with a spinner, told in green with a tick, not told in amber with a
@@ -22,6 +24,7 @@ type Tone = { bg: string; border: string; text: string }
 // error here, never an inherited tick; only "Revoked." alone may go without a tone.
 const TONES: { [K in NoticeKey]: K extends 'RevokeNothingDisclosed' ? undefined : Tone } = {
   RevokeTelling: { bg: '#F3EBF3', border: AGENT_COLORS.primary, text: AGENT_COLORS.text },
+  RevokeWaitingForAgent: { bg: '#F3EBF3', border: AGENT_COLORS.primary, text: AGENT_COLORS.text },
   RevokeTold: { bg: '#EEF6EA', border: '#7FB27A', text: '#1F4A1A' },
   RevokeNotTold: { bg: '#FFF6E5', border: '#F2C66D', text: AGENT_COLORS.warnText },
   RevokeNothingDisclosed: undefined,
@@ -72,14 +75,14 @@ export interface HcpNoticeLineProps {
  */
 const HcpNoticeLine: React.FC<HcpNoticeLineProps> = ({ line, formatTime }) => {
   const hcp = useHcpCopy()
-  const text =
-    line.key === 'RevokeNothingDisclosed'
-      ? hcp(line.key)
-      : 'time' in line.params
-        ? hcp(line.key, { ...line.params, time: formatTime(line.params.time) })
-        : hcp(line.key, line.params)
+  const text = !('params' in line)
+    ? hcp(line.key)
+    : 'time' in line.params
+      ? hcp(line.key, { ...line.params, time: formatTime(line.params.time) })
+      : hcp(line.key, line.params)
   const tone = TONES[line.key]
-  const icon = line.key === 'RevokeTelling' ? undefined : HCP_NOTICE_ICONS[line.key]
+  const pending = line.key === 'RevokeTelling' || line.key === 'RevokeWaitingForAgent'
+  const icon = pending ? undefined : HCP_NOTICE_ICONS[line.key]
   const color = tone ? tone.text : AGENT_COLORS.muted
   return (
     <View
@@ -88,7 +91,7 @@ const HcpNoticeLine: React.FC<HcpNoticeLineProps> = ({ line, formatTime }) => {
       accessibilityLabel={text}
       testID={testIdWithKey('HcpNoticeLine')}
     >
-      {line.key === 'RevokeTelling' ? <ActivityIndicator size="small" color={AGENT_COLORS.primary} /> : null}
+      {pending ? <ActivityIndicator size="small" color={AGENT_COLORS.primary} /> : null}
       {icon ? <Icon name={icon} size={22} color={color} accessibilityElementsHidden /> : null}
       <ThemedText style={[styles.text, { color }]}>{text}</ThemedText>
     </View>

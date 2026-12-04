@@ -255,8 +255,8 @@ const AgentListView: React.FC<AgentListViewProps> = ({
         <ActivityIndicator style={{ marginTop: 32 }} testID={testIdWithKey('AgentListLoading')} />
       ) : (
         <ScrollView contentContainerStyle={styles.body} refreshControl={pullControl}>
-          {/* Read and empty: one line, so the list never reads as broken (§6, approved 2026-11-30). Never while the
-              agents are being read, and never beside a row. */}
+          {/* Read and empty: one line, so the list never reads as broken (§6, approved 2026-11-30). Never for a
+              list not read yet, and never beside a row. */}
           {read && agents.length === 0 ? (
             firstTime?.kind === 'noPersona' ? (
               <AgentPrerequisiteView

@@ -34,6 +34,8 @@ import { setAgentRoomsEnabled } from '../../../modules/connected-agents/agentRoo
 import { hcpConnectLink } from '../../../modules/connected-agents/hcp/connectLink'
 import { setHcpEnabled } from '../../../modules/connected-agents/hcp/hcpFlag'
 import { revokeAgentConnection } from '../../../modules/connected-agents/revoke'
+import { isContactStatus } from '../../../modules/connected-agents/status'
+import { AGENT_STATUSES } from '../../../modules/connected-agents/types'
 import { confirmOwner } from '../../../modules/trust-tasks/module/ownerConfirm'
 import ListContacts from '../../../modules/vrc/screens/ListContacts'
 import MyAgentStack from '../../../navigators/MyAgentStack'
@@ -824,6 +826,57 @@ describe('Remove, while it runs', () => {
       }
     )
 
+    it('the last agent removed, the list read with the VTA on this visit: no spinner and no failure while it is read again', async () => {
+      listOf([expired()], never())
+      const { answer } = held()
+      const nav = navigation()
+      const view = list(nav)
+      fireEvent.press(view.getByTestId(id('AgentRowRemove')))
+      // The read that follows has not answered: the list is loading, and holds what it held.
+      listOf([expired()], { ...never(), loading: true })
+      await answer({ ok: true })
+      expect(view.queryAllByTestId(id('AgentRow'))).toHaveLength(0)
+      expect(view.queryByTestId(id('AgentListFailed'))).toBeNull()
+      expect(view.queryByTestId(id('AgentListLoading'))).toBeNull()
+      fireEvent.press(view.getByTestId(id('AgentListConnect')))
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.ConnectAgent)
+    })
+
+    it('it fails unseen, and the agent is connected again: the list does not say why', async () => {
+      const { answer } = held()
+      const first = list()
+      await pressRemove(first, 'AgentRowRemove')
+      first.unmount()
+      await answer({ ok: false, code: 'revokeNotConfirmed' })
+      mockHooks.useAgentPairing = jest.fn(() => ({
+        state: {
+          phase: 'confirmed',
+          agent: { agentDid: A, name: 'Notes helper', expiresAt: '2099-01-01T12:00:00.000Z' },
+        },
+        start: jest.fn(),
+        scan: jest.fn(),
+        enterNumber: jest.fn(),
+        approve: jest.fn(),
+        cancel: jest.fn(),
+      }))
+      show(<ConnectAgentScreen {...screenProps(navigation())} />).unmount()
+      const again = list()
+      await act(async () => undefined)
+      expect(again.queryByTestId(id('AgentRowRemoveLine'))).toBeNull()
+    })
+
+    it('it fails with no screen open: the list says why when it is drawn again', async () => {
+      const { answer } = held()
+      const first = list()
+      await pressRemove(first, 'AgentRowRemove')
+      first.unmount()
+      await answer({ ok: false, code: 'revokeNotConfirmed' })
+      const again = list()
+      await act(async () => undefined)
+      expect(again.getByTestId(id('AgentRowRemoveLine'))).toBeTruthy()
+      expect(again.queryByTestId(id('AgentRowRemoving'))).toBeNull()
+    })
+
     it('an agent connected again under the same record id is drawn, once a list was read without it', async () => {
       const { answer } = held()
       const view = list()
@@ -929,6 +982,17 @@ describe('Remove, while it runs', () => {
       await act(async () => undefined)
       expect(details.queryByTestId(id('AgentDetailsRemoveLine'))).toBeNull()
     })
+  })
+})
+
+describe('what is open on the list holds a code that arrives', () => {
+  it('the Revoke sheet, for as long as it is open', () => {
+    const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+    expect(agentCodeOnHold()).toBe(false)
+    fireEvent.press(view.getByTestId(id('AgentRowRevoke')))
+    expect(agentCodeOnHold()).toBe(true)
+    view.unmount()
+    expect(agentCodeOnHold()).toBe(false)
   })
 })
 
@@ -1592,6 +1656,18 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         name: 'Notes helper',
       })
       expect(nav.navigate).not.toHaveBeenCalledWith(Screens.AgentDetails, expect.anything())
+    })
+
+    it('with HCP on, the revoke sheet holds a code that arrives, for as long as it is open', () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      expect(agentCodeOnHold()).toBe(false)
+      fireEvent.press(view.getByTestId(id('HcpAgentRowRevoke')))
+      expect(view.getByTestId(id('HcpRevokeSheet'))).toBeTruthy()
+      expect(agentCodeOnHold()).toBe(true)
+      view.unmount()
+      expect(agentCodeOnHold()).toBe(false)
     })
 
     it('with HCP on, Revoke on a row opens the HCP revoke sheet, whose Revoke is useHcpActions().revoke', async () => {
@@ -2788,6 +2864,41 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     expect(connectInProgress()).toBe(false)
   })
 
+  describe('a scan that was refused, and the screen left without its Close', () => {
+    const scanStep = () => {
+      const pairing = pairingIn({ phase: 'awaitingScan', choice: pending.choice })
+      return { pairing, view: connect() }
+    }
+    const pasteBad = (view: ReturnType<typeof render>) => {
+      fireEvent.press(view.getByTestId(id('ConnectScanPaste')))
+      fireEvent.changeText(view.getByTestId(id('ConnectScanLink')), 'https://example.com/not-a-code')
+      fireEvent.press(view.getByTestId(id('ConnectScanLinkContinue')))
+      expect(view.getByTestId(id('ConnectFailure'))).toBeTruthy()
+    }
+
+    it('marks its pairing cancelled, once, as the screen goes', () => {
+      const { pairing, view } = scanStep()
+      pasteBad(view)
+      expect(pairing.cancel).not.toHaveBeenCalled()
+      view.unmount()
+      expect(pairing.cancel).toHaveBeenCalledTimes(1)
+    })
+
+    it('CONTROL: a scan step that refused nothing is left as it is', () => {
+      const { pairing, view } = scanStep()
+      view.unmount()
+      expect(pairing.cancel).not.toHaveBeenCalled()
+    })
+
+    it('opened with a code it cannot take, before anything started: nothing to cancel', () => {
+      const pairing = pairingIn({ phase: 'idle' })
+      const view = show(<ConnectAgentScreen {...screenProps(navigation(), { link: 'https://example.com/no' })} />)
+      expect(view.getByTestId(id('ConnectFailure'))).toBeTruthy()
+      view.unmount()
+      expect(pairing.cancel).not.toHaveBeenCalled()
+    })
+  })
+
   it('a code the pairing cannot take, and a form that cannot start, are not a connect in progress', () => {
     pairingIn({ phase: 'idle' })
     const refused = show(<ConnectAgentScreen {...screenProps(navigation(), { link: 'https://example.com/no' })} />)
@@ -3149,6 +3260,25 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     await waitFor(() => expect(agentActions.keepConnected).toHaveBeenCalledTimes(1))
   })
 
+  it("Connected's Keep it connected holds a code that arrives, for as long as its sheet is open", async () => {
+    pairingIn({
+      phase: 'confirmed',
+      agent: { name: 'Notes helper', agentDid: 'did:key:agent-1', expiresAt: new Date(NOW + 3_600_000).toISOString() },
+    })
+    mockHooks.useKeepConnectedOffered = jest.fn(() => true)
+    const view = connect(navigation())
+    expect(agentCodeOnHold()).toBe(false)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('ConnectKeepConnected')))
+    })
+    expect(agentCodeOnHold()).toBe(true)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('KeepConnectedSheetNotNow')))
+    })
+    expect(agentCodeOnHold()).toBe(false)
+    view.unmount()
+  })
+
   it("Connected's Keep it connected that did not fully happen draws its line, on the sheet and on Connected", async () => {
     pairingIn({
       phase: 'confirmed',
@@ -3418,7 +3548,56 @@ describe('ListContacts with the agents', () => {
     expect(view.getAllByTestId(id('ContactCard'))).toHaveLength(2)
   })
 
-  it('with it on, the agents are among the people by name, and one opens its details in My Agent', () => {
+  it('an agent opens its chat here, so Back is this list, and not My Agent', () => {
+    setAgentConnectEnabled(true)
+    mockChatService = {}
+    mockHooks.useAgentContacts = jest.fn(() => [{ agentId: 'did:key:agent-1', name: 'Bea', handle: 'bea' }])
+    try {
+      const view = show(<ListContacts />)
+      const nav = useNavigation()
+      ;(nav.navigate as jest.Mock).mockClear()
+      fireEvent.press(view.getByTestId(id('AgentContactCard')))
+      expect((nav.navigate as jest.Mock).mock.calls).toEqual([
+        [Screens.AgentChat, { agentId: 'did:key:agent-1', name: 'Bea' }],
+      ])
+    } finally {
+      mockChatService = undefined
+    }
+  })
+
+  // Which agents are listed is decided by `isContactStatus`, asked here; the list itself is a fake. A row opens its chat,
+  // and one whose access has ended, or that never finished connecting, has no row to tap.
+  it.each(AGENT_STATUSES.map((status) => [status]))('an agent that is %s', (status) => {
+    setAgentConnectEnabled(true)
+    mockChatService = {}
+    const listed = isContactStatus(status)
+    mockHooks.useAgentContacts = jest.fn(() =>
+      listed ? [{ agentId: 'did:key:agent-1', name: 'Bea', handle: 'bea' }] : []
+    )
+    try {
+      const view = show(<ListContacts />)
+      const card = view.queryByTestId(id('AgentContactCard'))
+      expect([status, card !== null]).toEqual([status, !['expired', 'revoked', 'notFinished'].includes(status)])
+      if (!card) return
+      const nav = useNavigation()
+      ;(nav.navigate as jest.Mock).mockClear()
+      fireEvent.press(card)
+      expect((nav.navigate as jest.Mock).mock.calls).toEqual([
+        [Screens.AgentChat, { agentId: 'did:key:agent-1', name: 'Bea' }],
+      ])
+    } finally {
+      mockChatService = undefined
+    }
+  })
+
+  it('asks for the agents as shown, so they are read again on each return to the list', () => {
+    setAgentConnectEnabled(true)
+    mockHooks.useAgentContacts = jest.fn(() => [])
+    show(<ListContacts />)
+    expect(mockHooks.useAgentContacts).toHaveBeenLastCalledWith(true)
+  })
+
+  it('with no agent chat to open, the agents are among the people by name, and one opens its details in My Agent', () => {
     setAgentConnectEnabled(true)
     mockHooks.useAgentContacts = jest.fn(() => [{ agentId: 'did:key:agent-1', name: 'Bea', handle: 'bea' }])
     const view = show(<ListContacts />)

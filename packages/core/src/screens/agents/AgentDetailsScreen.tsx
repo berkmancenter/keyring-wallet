@@ -522,10 +522,11 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
   useEffect(
     () =>
       onRemovalEnded((id, line) => {
-        if (id !== agentId) return
+        if (id !== agentId) return false
         if (line) note('remove')(line)
         else leave()
         void Promise.resolve(refresh()).catch(() => undefined)
+        return true
       }),
     [agentId, leave, note, refresh]
   )

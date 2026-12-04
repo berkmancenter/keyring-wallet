@@ -27,6 +27,7 @@ export type HcpCopyKey =
   | 'StatusExpired'
   | 'StatusRevoked'
   | 'RevokeTelling'
+  | 'RevokeWaitingForAgent'
   | 'RevokeTold'
   | 'RevokeNotTold'
   | 'RevokeNothingDisclosed'
@@ -147,6 +148,13 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     fr: 'Révoqué. Nous prévenons « {{name}} »…',
     ptBr: 'Revogado. Avisando "{{name}}"…',
     source: 'companion finding 6',
+  },
+  // The VTA's grant list shows the grant revoked while the notice is still being sent.
+  RevokeWaitingForAgent: {
+    en: 'Revoked. Waiting for the agent to confirm.',
+    fr: "Révoqué. En attente de la confirmation de l'agent.",
+    ptBr: 'Revogado. Aguardando a confirmação do agente.',
+    source: 'PROPOSED',
   },
   RevokeTold: {
     en: 'Revoked. "{{name}}" was told at {{time}}.',
@@ -319,9 +327,9 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
   },
   // The VTA took the task but gave no answer: the memory may be saved, and saving again may make a second copy.
   MemoryNoAnswer: {
-    en: "Your VTA didn't answer, so we don't know if this memory was saved.",
-    fr: "Votre VTA n'a pas répondu, donc nous ne savons pas si ce souvenir a été enregistré.",
-    ptBr: 'Seu VTA não respondeu, então não sabemos se esta memória foi salva.',
+    en: "Your VTA didn't answer, so we don't know if this memory was saved. If you save it again, you may have it twice.",
+    fr: "Votre VTA n'a pas répondu, donc nous ne savons pas si ce souvenir a été enregistré. Si vous l'enregistrez à nouveau, vous pourriez l'avoir en double.",
+    ptBr: 'Seu VTA não respondeu, então não sabemos se esta memória foi salva. Se você salvar de novo, ela pode ficar duplicada.',
     source: 'PROPOSED',
   },
   // Plan §6 has no words for a refused memory; as `RevokeRefused`, it follows "Your VTA refused this connection." and

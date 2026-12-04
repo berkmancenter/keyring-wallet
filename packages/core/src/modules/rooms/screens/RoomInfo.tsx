@@ -51,7 +51,7 @@ const PART_TEST_ID: Record<(typeof PARTS)[number]['part'], string> = {
 }
 const asWritten = { interpolation: { escapeValue: false } }
 
-const RoomInfo: React.FC = () => {
+const RoomInfoScreen: React.FC = () => {
   const { t } = useTranslation()
   const { ColorPalette } = useTheme()
   const roomId = (useRoute()?.params as { roomId?: string } | undefined)?.roomId ?? ''
@@ -267,6 +267,12 @@ const RoomInfo: React.FC = () => {
       />
     </SafeAreaView>
   )
+}
+
+/** A room's screen starts new for each room: the navigator keeps one route and changes its params. */
+const RoomInfo: React.FC = () => {
+  const params = useRoute()?.params as { roomId?: string } | undefined
+  return <RoomInfoScreen key={params?.roomId ?? ''} />
 }
 
 export default RoomInfo

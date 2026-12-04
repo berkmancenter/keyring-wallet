@@ -1519,3 +1519,97 @@ describe('useHcpNotice', () => {
     expect(genericRecords.findAllByQuery).not.toHaveBeenCalled()
   })
 })
+
+describe('pollHcpNotice with the VTA grant list', () => {
+  // Past the first 2 minutes, when the list is read; the summary says the notice is still being sent.
+  const slow = REVOKED_AT + 3 * MINUTE
+  const sending = () => fakeVta({ summaries: [async () => summary([{ notification: 'none', usableUntil: null }])] })
+  const listing = (status: 'active' | 'revoked' | 'expired' | undefined) =>
+    jest.fn(async () => ({
+      ok: true as const,
+      value: { grants: status ? [{ grantId: GRANT, status } as never] : [] },
+    }))
+
+  it('grants/list revoked and the notice pending: still telling, but kept as revoked, with its own line', async () => {
+    const { deps, store } = await setup(revoked(), sending(), slow)
+    const listGrants = listing('revoked')
+    await pollHcpNotice({ ...deps, management: { listGrants } }, CLIENT_VID)
+    const record = await store.get(CLIENT_VID)
+    expect(record?.notice).toEqual({ state: 'telling', lastPolledAt: iso(slow), vtaRevoked: true })
+    expect(hcpStatus(record as HcpConnection, new Date(slow))).toEqual({
+      key: 'StatusRevoked',
+      notice: { key: 'RevokeWaitingForAgent' },
+    })
+  })
+
+  it('a still-active grant keeps the Telling… line', async () => {
+    const { deps, store } = await setup(revoked(), sending(), slow)
+    await pollHcpNotice({ ...deps, management: { listGrants: listing('active') } }, CLIENT_VID)
+    const record = await store.get(CLIENT_VID)
+    expect(record?.notice).toEqual({ state: 'telling', lastPolledAt: iso(slow) })
+    expect(hcpStatus(record as HcpConnection, new Date(slow)).key).toBe('StatusRevoked')
+    expect(hcpStatus(record as HcpConnection, new Date(slow))).toMatchObject({ notice: { key: 'RevokeTelling' } })
+  })
+
+  it('no answer from the list (unreachable, not listed, a throw) keeps Telling…', async () => {
+    for (const listGrants of [
+      jest.fn(async () => ({ ok: false as const, kind: 'unreachable' })),
+      listing(undefined),
+      jest.fn(async () => Promise.reject(new Error('boom'))),
+    ]) {
+      const { deps, store } = await setup(revoked(), sending(), slow)
+      await pollHcpNotice({ ...deps, management: { listGrants } as never }, CLIENT_VID)
+      expect((await store.get(CLIENT_VID))?.notice).toEqual({ state: 'telling', lastPolledAt: iso(slow) })
+    }
+  })
+
+  it('the list is not read in the first 2 minutes', async () => {
+    const { deps, store } = await setup(revoked(), sending(), REVOKED_AT + 30 * SECOND)
+    const listGrants = listing('revoked')
+    await pollHcpNotice({ ...deps, management: { listGrants } }, CLIENT_VID)
+    expect(listGrants).not.toHaveBeenCalled()
+    expect((await store.get(CLIENT_VID))?.notice?.state).toBe('telling')
+  })
+
+  it('once seen it is kept, and the list is not asked again', async () => {
+    const { deps, store, clock } = await setup(revoked(), sending(), slow)
+    const listGrants = listing('revoked')
+    const withList = { ...deps, management: { listGrants } }
+    await pollHcpNotice(withList, CLIENT_VID)
+    clock.now += MINUTE
+    await pollHcpNotice({ ...withList, management: undefined }, CLIENT_VID)
+    expect(listGrants).toHaveBeenCalledTimes(1)
+    expect((await store.get(CLIENT_VID))?.notice).toEqual({
+      state: 'telling',
+      lastPolledAt: iso(clock.now),
+      vtaRevoked: true,
+    })
+  })
+
+  it('a notice that is then told ends it, whatever the list says', async () => {
+    const vta = fakeVta({
+      summaries: [
+        async () => summary([{ notification: 'none', usableUntil: null }]),
+        async () => summary([{ notification: 'delivered', usableUntil: iso(slow + 30 * SECOND) }]),
+      ],
+    })
+    const { deps, store, clock } = await setup(revoked(), vta, slow)
+    const withList = { ...deps, management: { listGrants: listing('revoked') } }
+    await pollHcpNotice(withList, CLIENT_VID)
+    clock.now += MINUTE
+    await pollHcpNotice(withList, CLIENT_VID)
+    expect((await store.get(CLIENT_VID))?.notice).toEqual({ state: 'told', at: iso(slow + 30 * SECOND) })
+  })
+
+  it('the 25 h stop still marks it not told, with the grant listed revoked', async () => {
+    const { deps, store, clock } = await setup(revoked(), sending(), slow)
+    const withList = { ...deps, management: { listGrants: listing('revoked') } }
+    await pollHcpNotice(withList, CLIENT_VID)
+    clock.now = REVOKED_AT + HCP_POLL_STOP_AFTER_MS - 1
+    await pollHcpNotice(withList, CLIENT_VID)
+    expect((await store.get(CLIENT_VID))?.notice).toMatchObject({ state: 'telling', vtaRevoked: true })
+    clock.now = REVOKED_AT + HCP_POLL_STOP_AFTER_MS
+    await pollHcpNotice(withList, CLIENT_VID)
+    expect((await store.get(CLIENT_VID))?.notice).toMatchObject({ state: 'notTold' })
+  })
+})
