@@ -27,11 +27,23 @@ describe('which refusals no retry passes', () => {
       twoAuthorities: false,
       fromHost: true,
     })
-    expect(permanentRefusal(ruled({ canSeal: false }))).toEqual({
-      code: 'recordMembersNotPermitted',
-      twoAuthorities: false,
-    })
     expect(permanentRefusal(ruled({}))).toEqual({ code: 'recordMembersNotPermitted', twoAuthorities: false })
+  })
+
+  test("the member's agent being what can't send it is said as the agent's, never as the room's", () => {
+    expect(permanentRefusal(ruled({ canSeal: false }))).toEqual({ reason: 'agentDoesNotServe' })
+  })
+
+  test.each<[string, Partial<RecordFeatures>, string]>([
+    ["the agent can't send it", { canSeal: false }, 'Rooms.PostNotSentWhy[Rooms.AgentNeedsUpdate]'],
+    ["the room's rule turns it down", {}, 'Rooms.PostNotSentWhy[Rooms.PostNotTaken]'],
+    [
+      "the room's server takes none",
+      { canSeal: false, hostTakesNone: true },
+      'Rooms.PostNotSentWhy[Rooms.PostNotTaken]',
+    ],
+  ])('the words under the post when %s', (_name, over, words) => {
+    expect(postRefusalText(t, permanentRefusal(ruled(over))!)).toBe(words)
   })
 
   test('CONTROL: a room whose settings could not be read may take it later: offered again', () => {

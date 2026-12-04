@@ -51,6 +51,8 @@ export function permanentRefusal(e: unknown): PostRefusal | undefined {
   if (e instanceof Error && e.name === 'RecordMembersNotPermitted') {
     const features = (e as Error & { features?: RecordFeatures }).features
     if (!features || features.unresolved) return undefined
+    // The member's agent is what can't send it (it seals nothing, or won't complete the put): the words say so.
+    if (!features.canSeal && !features.hostTakesNone) return { reason: 'agentDoesNotServe' }
     return {
       code: 'recordMembersNotPermitted',
       twoAuthorities: false,
