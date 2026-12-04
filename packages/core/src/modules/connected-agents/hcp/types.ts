@@ -150,6 +150,12 @@ export type HcpConnection = {
   /** The client's VID. */
   id: string
   /**
+   * The VTA the record was made through (the session's VTA when it was written). Absent on records written before it
+   * was kept: those are asked about whichever VTA is linked, as before. A record of another VTA than the linked one
+   * is not asked about, and nothing is concluded from the linked VTA's answers about it.
+   */
+  vtaDid?: string
+  /**
    * The record's own key, when it is not the client's VID: a second live grant for a client that already has one is
    * kept beside the first, under its own key (`hcpHandle`). Absent on the client's first grant, keyed by `id`.
    */
@@ -231,6 +237,8 @@ export type HcpAuditStep1 = {
 export type HcpApprovalInFlight = {
   /** The client's VID. */
   id: string
+  /** The VTA it was made through, as on {@link HcpConnection.vtaDid}. */
+  vtaDid?: string
   /** The name the person gave. */
   name: string
   /** The grant the approval creates, when the request named it; else learnt later. */
@@ -263,6 +271,8 @@ export type HcpApprovalInFlight = {
 export type HcpRetiringGrant = {
   /** The client's VID. */
   id: string
+  /** The VTA it was made through, as on {@link HcpConnection.vtaDid}. */
+  vtaDid?: string
   name: string
   /** As on the connection it was: absent if never learnt. */
   grantId?: string

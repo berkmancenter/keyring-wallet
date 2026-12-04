@@ -90,8 +90,33 @@ export const heldOfRetiring = (r: HcpRetiringGrant): HcpHeldApproval => ({
 /** What a record keeps once its grant is learnt. */
 export type HcpLearntGrant = Pick<HcpConnection, 'grantIssuedAt' | 'grantExpiresAt'> & { grantId: string }
 
+/**
+ * The client a record handle belongs to: a handle is the client's VID, or `<VID>|<threadId>` for a second grant (see
+ * `hcpHandle`), and a VID holds no `|`.
+ */
+const clientOfHandle = (handle: string): string => handle.split('|')[0]
+
+/** What a VTA's own grant list says of a grant, for {@link HcpConnectionStore.removeEnded}. */
+export type HcpVtaGrantStatus = 'active' | 'revoked' | 'expired'
+
 export class HcpConnectionStore {
-  public constructor(private readonly agent: Agent) {}
+  /**
+   * `vtaDid`: the VTA of the session. Every record the store writes new carries it (`vtaDid` on the record); a record
+   * handed to the store with its own `vtaDid` keeps it. Left out, records are written without one, as before.
+   *
+   * One lock covers all of a client's records (its connection, a second grant's connection, its approvals in flight,
+   * its retiring grants), keyed by the client's VID. A second grant's connection is stored under `<VID>|<threadId>`
+   * but is locked under the VID too, so a write of it and a write of the client's other records queue behind each
+   * other, and a read-change-write of one cannot be written back over another's change.
+   */
+  public constructor(
+    private readonly agent: Agent,
+    private readonly vtaDid?: string
+  ) {}
+
+  private stamp<T extends { vtaDid?: string }>(record: T): T {
+    return this.vtaDid && !record.vtaDid ? { ...record, vtaDid: this.vtaDid } : record
+  }
 
   public list(): Promise<HcpConnection[]> {
     return listKeyed<HcpConnection>(this.agent, HCP_CONNECTION_RECORD_TYPE, HCP_CONNECTION_KIND)
@@ -103,7 +128,7 @@ export class HcpConnectionStore {
 
   /** Write a whole record, after any write of the same record in progress. */
   public put(record: HcpConnection): Promise<void> {
-    return this.locked(hcpHandle(record), () => this.write(record))
+    return this.locked(record.id, () => this.write(record))
   }
 
   /**
@@ -112,7 +137,7 @@ export class HcpConnectionStore {
    * nothing. A change cannot change the record's `id` (it throws).
    */
   public update(id: string, change: (record: HcpConnection) => HcpConnection): Promise<HcpConnection | undefined> {
-    return this.locked(id, async () => {
+    return this.locked(clientOfHandle(id), async () => {
       const current = await this.get(id)
       if (!current) return undefined
       const next = change(current)
@@ -133,7 +158,11 @@ export class HcpConnectionStore {
    * sets once the person has confirmed they do not need to know. A notice that has settled (`told`, `notTold`,
    * `nothingDisclosed`, `ended`, `disconnected`) is removed without that.
    *
-   * Only this one connection record goes. The client's other connections, its approvals in flight and its retiring
+   * `options.vtaStatus` is the VTA's own answer about the grant (`hcpGrantStatusFromVta`): where there is one it decides
+   * whether an unrevoked connection has ended, and the phone's clock decides only without one.
+   *
+   * Only this one connection record goes (and an approval in flight left behind for its own thread, so the reconcile
+   * does not write it again). The client's other connections, its other approvals in flight and its retiring
    * grants (which the reconcile still revokes) are not touched. Its "Answers on" records stay too: they are Keyring's
    * only record of the directives set for the client's operator, which the operator's other connections read
    * (`answersOn/store.ts`), so they are not a part of this connection. Decided and done as one step under the client's lock,
@@ -142,20 +171,33 @@ export class HcpConnectionStore {
   public async removeEnded(
     handle: string,
     now: Date,
-    options: { discardNotice?: boolean } = {}
+    options: { discardNotice?: boolean; vtaStatus?: HcpVtaGrantStatus } = {}
   ): Promise<HcpRemoveResult> {
     const first = await this.get(handle)
     if (!first) return { ok: false, code: 'missing' }
     return this.locked(first.id, async () => {
       const c = await this.get(handle)
       if (!c) return { ok: false, code: 'missing' }
-      const status = hcpStatusKept(c, now).key
-      if (status === 'StatusConnected' || status === 'StatusConnectedUntil') return { ok: false, code: 'live' }
+      if (!c.revokedAt && !this.hasEnded(c, now, options.vtaStatus)) return { ok: false, code: 'live' }
       if (c.revokedAt && (!c.notice || c.notice.state === 'telling') && !options.discardNotice)
         return { ok: false, code: 'noticePending' }
       await deleteKeyed(this.agent, HCP_CONNECTION_RECORD_TYPE, HCP_CONNECTION_KIND, hcpHandle(c))
+      // An approval in flight for the same thread is what this connection was made from: left behind (the app stopped
+      // before it was dropped), the reconcile would write the connection again, so it goes with it.
+      await this.drop(HCP_APPROVAL_IN_FLIGHT_KIND, c.id, c.threadId)
       return { ok: true, removed: c }
     })
+  }
+
+  /**
+   * Whether a connection that is not revoked has ended. The VTA's answer decides where there is one: its own grant
+   * list (`vtaStatus`: `active` is not ended, `revoked` and `expired` are), else the grant's own expiry it reported
+   * (`grantExpiresAt`), and only then the phone's clock against the consent request's `expiresAt`.
+   */
+  private hasEnded(c: HcpConnection, now: Date, vtaStatus?: HcpVtaGrantStatus): boolean {
+    if (vtaStatus) return vtaStatus !== 'active'
+    const status = hcpStatusKept(c, now).key
+    return status !== 'StatusConnected' && status !== 'StatusConnectedUntil'
   }
 
   /** Every approval in flight, one per grant (a client can have several). Pre-§5.1 records are left out. */
@@ -190,8 +232,9 @@ export class HcpConnectionStore {
    * both are listed and each can be revoked. Otherwise it is the client's connection as {@link complete} makes it.
    * Returns the record as written. The approval in flight for its thread is removed.
    */
-  public addGrant(record: HcpConnection, now: Date = new Date()): Promise<HcpConnection> {
-    return this.locked(record.id, async () => {
+  public addGrant(input: HcpConnection, now: Date = new Date()): Promise<HcpConnection> {
+    return this.locked(input.id, async () => {
+      const record = this.stamp(input)
       const existing = await this.get(record.id)
       const live =
         existing &&
@@ -272,7 +315,7 @@ export class HcpConnectionStore {
         HCP_CONNECTION_RECORD_TYPE,
         HCP_APPROVAL_IN_FLIGHT_KIND,
         record.threadId,
-        record as unknown as Record<string, unknown>
+        this.stamp(record) as unknown as Record<string, unknown>
       )
     )
   }
@@ -320,10 +363,11 @@ export class HcpConnectionStore {
    * - if it was approved after this one (a later `approvedAt`), it stays the connection, and this grant is the one
    *   written as retiring.
    *
-   * A connection with no `approvalStartedAt` takes its approval in flight's `startedAt`.
+   * A connection with no `approvalStartedAt` takes its approval in flight's `startedAt`. A record with no `vtaDid` is
+   * given the store's, unless `options.stamp` is false (the reconcile completing a record that has none of its own).
    */
-  public complete(record: HcpConnection, now: Date = new Date()): Promise<void> {
-    return this.locked(record.id, () => this.completeLocked(record, now))
+  public complete(record: HcpConnection, now: Date = new Date(), options: { stamp?: boolean } = {}): Promise<void> {
+    return this.locked(record.id, () => this.completeLocked(options.stamp === false ? record : this.stamp(record), now))
   }
 
   private async completeLocked(record: HcpConnection, now: Date): Promise<void> {
@@ -355,6 +399,7 @@ export class HcpConnectionStore {
   private retire(c: HcpConnection, at: Date): Promise<void> {
     const record: HcpRetiringGrant = {
       id: c.id,
+      ...(c.vtaDid ? { vtaDid: c.vtaDid } : {}),
       name: c.name,
       ...(c.grantId ? { grantId: c.grantId } : {}),
       ...(c.grantIssuedAt ? { grantIssuedAt: c.grantIssuedAt } : {}),
