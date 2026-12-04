@@ -13,6 +13,7 @@ import { ChatEventRecord } from '../../../chat/records/ChatEventRecord'
 import { AgentConnectionStore } from '../../store'
 import { agentRecord, FIXTURE_NOW } from '../../testing/fixtures'
 import type { AgentConnection } from '../../types'
+import { agentLabel } from '../agentLabel'
 import type { AgentChatPlaintext, CarrierResult } from '../carrier'
 import { AgentControl, type AgentControlDeps, type ControlReceipt } from '../control'
 import {
@@ -1051,8 +1052,8 @@ describe('the first chat message goes once the introduction is sent', () => {
     }
     expect(await t.service.send(t.record.id, 'Hi')).toMatchObject(NOT_YET)
     expect(t.lines).toEqual([
-      `${LOG_PREFIX} a send failed: TypeError`,
-      `${LOG_PREFIX} a message: notSent (beforeCarrier)`,
+      `${LOG_PREFIX} a send to ${agentLabel(t.record.id)} failed: TypeError`,
+      `${LOG_PREFIX} a message to ${agentLabel(t.record.id)}: notSent (beforeCarrier)`,
     ])
   })
 
@@ -1092,8 +1093,8 @@ describe('the first chat message goes once the introduction is sent', () => {
     await t.introduce()
     await settle()
     expect(t.lines).toEqual([
-      `${LOG_PREFIX} a message: notSent (notConfirmed)`,
-      `${LOG_PREFIX} a message: sent (sent/fenced)`,
+      `${LOG_PREFIX} a message to ${agentLabel(t.record.id)}: notSent (notConfirmed)`,
+      `${LOG_PREFIX} a message to ${agentLabel(t.record.id)}: sent (sent/fenced)`,
     ])
     for (const name of [t.theAgent.did, t.chat.did, t.administrator.did, VTA, 'the words'])
       expect(JSON.stringify(t.lines)).not.toContain(name)

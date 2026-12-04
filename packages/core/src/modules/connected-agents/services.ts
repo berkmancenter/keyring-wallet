@@ -19,10 +19,10 @@ import { type AgentContextSweepPorts, removeRefusedAgentContext, sweepAgentConte
 import { AgentActions, type RevokeEntryPort } from './actions'
 import { isAgentRoomsEnabled } from './agentRoomsFlag'
 import { type AnswersOthersPorts, setAnswersOthers } from './answersOthers'
+import { agentLabel } from './chat/agentLabel'
 import { ownerMediatorOf } from './chat/carrier'
 import { KeyedPairingFacts } from './pairingFacts'
 import { guardFor, type Guard, unguarded } from './reconcileGuard'
-import { didPrefix } from '../trust-tasks/module/didPrefix'
 import { releaseWarn } from '../trust-tasks/module/releaseLog'
 import { type AgentControl, type SettingsLocale } from './chat/control'
 import { INTRODUCTION_LOG_PREFIX, introductionAnswered } from './chat/introduce'
@@ -509,7 +509,9 @@ export function connectedAgentsServices(
     intents: giveIntents,
     given: givenStore,
     onActDrift: (agentId) =>
-      agent.config?.logger?.warn(`[connected-agents] the entry's act read after a give differs for ${agentId}`),
+      agent.config?.logger?.warn(
+        `[connected-agents] the entry's act read after a give differs for ${agentLabel(agentId)}`
+      ),
   }
   // K23-e's reads, for the hooks: the cards the phone filed in this VTA's vault (its own records, for this VTA's
   // personas), one vault credential, the local records and one memory item. The VTA calls send nothing with the switch
@@ -781,7 +783,7 @@ export function connectedAgentsServices(
           .then(() =>
             control
               ? introduceAgents(control, agentId)
-              : releaseWarn(`${INTRODUCTION_LOG_PREFIX} to ${didPrefix(agentId)}: notTried/noControl`)
+              : releaseWarn(`${INTRODUCTION_LOG_PREFIX} to ${agentLabel(agentId)}: notTried/noControl`)
           )
           .catch(() => undefined)
       })
