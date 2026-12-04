@@ -4366,5 +4366,27 @@
     "PersonasUnreadBody": "Ce téléphone n'a pas pu lire ses identités de communauté pour le moment, il ne peut donc pas encore savoir si vous en avez une. Rien n'a été modifié.",
     "CheckAgain": "Vérifier à nouveau",
     "WhatItSawNotTold": "Nous avons cessé d'essayer de l'informer de la révocation, {{time}}"
+  },
+  "LinkedAgents": {
+    "StatusRevoking": "Révocation inachevée",
+    "GrantPending": "Son accès à vos informations n'a pas encore pris fin.",
+    "GrantRefused": "Votre VTA a refusé de mettre fin à son accès à vos informations.",
+    "GrantUnreachable": "Nous n'avons pas pu joindre votre VTA, donc son accès à vos informations n'a pas pris fin.",
+    "EntryPending": "Son accès à vos mémoires et à vos salons n'a pas encore pris fin.",
+    "EntryRefused": "Votre VTA a refusé de mettre fin à son accès à vos mémoires et à vos salons.",
+    "EntryUnreachable": "Nous n'avons pas pu joindre votre VTA, donc son accès à vos mémoires et à vos salons n'a pas pris fin.",
+    "BaseHeading": "Mémoires et salons",
+    "InRooms": "Dans les salons : {{names}}.",
+    "NoRooms": "Dans aucun salon.",
+    "HcpHeading": "Vos informations",
+    "Categories": "Il peut lire : {{categories}}.",
+    "NoCategories": "Il ne peut lire aucune de vos informations.",
+    "RevokeBody": "Cela met fin aux deux accès en une seule fois : vos mémoires et vos salons, et vos informations.",
+    "RevokeDone": "« {{name}} » est révoqué. Les deux accès ont pris fin.",
+    "RevokeFailed": "Un problème est survenu. Réessayez.",
+    "PreviewTitle": "Aperçu des agents liés",
+    "PreviewBanner": "Données d'exemple, pour l'aperçu seulement",
+    "PreviewBannerBody": "Ces agents ne sont pas réels. Rien de ce que vous touchez ici ne change quoi que ce soit.",
+    "PreviewNotLinked": "Non lié : il apparaît sur sa propre ligne."
   }
 }

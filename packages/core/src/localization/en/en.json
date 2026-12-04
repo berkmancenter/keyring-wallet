@@ -4400,5 +4400,27 @@
     "PersonasUnreadBody": "This phone couldn't read its community identities just now, so it can't tell yet whether you have one. Nothing was changed.",
     "CheckAgain": "Check again",
     "WhatItSawNotTold": "Stopped trying to tell it it was revoked, {{time}}"
+  },
+  "LinkedAgents": {
+    "StatusRevoking": "Revoke not finished",
+    "GrantPending": "Its access to your information hasn't ended yet.",
+    "GrantRefused": "Your VTA refused to end its access to your information.",
+    "GrantUnreachable": "We couldn't reach your VTA, so its access to your information hasn't ended.",
+    "EntryPending": "Its access to your memories and rooms hasn't ended yet.",
+    "EntryRefused": "Your VTA refused to end its access to your memories and rooms.",
+    "EntryUnreachable": "We couldn't reach your VTA, so its access to your memories and rooms hasn't ended.",
+    "BaseHeading": "Memories and rooms",
+    "InRooms": "In rooms: {{names}}.",
+    "NoRooms": "Not in any room.",
+    "HcpHeading": "Your information",
+    "Categories": "It can read your {{categories}}.",
+    "NoCategories": "It can't read any of your information.",
+    "RevokeBody": "This ends both kinds of access at once: your memories and rooms, and your information.",
+    "RevokeDone": "\"{{name}}\" is revoked. Both kinds of access have ended.",
+    "RevokeFailed": "Something went wrong. Try again.",
+    "PreviewTitle": "Linked agents preview",
+    "PreviewBanner": "Example data, for preview only",
+    "PreviewBannerBody": "These agents aren't real. Nothing you press here changes anything.",
+    "PreviewNotLinked": "Not linked: it shows as its own row."
   }
 }

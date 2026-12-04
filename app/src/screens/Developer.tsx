@@ -1276,6 +1276,17 @@ const Developer: React.FC = () => {
             value={enableD63Pairing}
           />
         </SectionRow>
+        {/* The linked agent views (plan §11 Q11) over example data, before any real link exists. */}
+        <SectionRow
+          title={t('Developer.LinkedAgentsPreview')}
+          accessibilityLabel={t('Developer.LinkedAgentsPreview')}
+          testID={testIdWithKey('DeveloperLinkedAgentsPreview')}
+          showRowSeparator
+          wholeRow
+          onPress={() => navigation.navigate(Screens.LinkedAgentsPreview as never)}
+        >
+          <Icon name={'chevron-right'} size={24} color={TextTheme.normal.color} />
+        </SectionRow>
         {/* Agent connect, its rooms and HCP were switches here until 2026-12-02: they are on for everyone now
             (container-imp). */}
         <SectionRow
