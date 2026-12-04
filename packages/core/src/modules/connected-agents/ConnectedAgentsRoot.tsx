@@ -49,6 +49,7 @@ import { ConnectedAgentsProvider, type ConnectedAgentsServices, useSettingsLocal
 import { isHcpEnabled } from './hcp/hcpFlag'
 import { HcpPortsProvider, hcpPorts } from './hcp/hooks'
 import { registerHcpDecideHook } from './hcp/requestsHook'
+import { removalsOf } from './removals'
 import { connectedAgentsServices } from './services'
 import { AgentConnectionStore } from './store'
 
@@ -208,6 +209,7 @@ const Mounted: React.FC<{ children: React.ReactNode; noVta?: React.ReactNode }> 
       setGeneration((g) => g + 1)
       return undefined
     }
+    removalsOf(agent, vtaDid)
     return holdBuild(agent, vtaDid, built)
   }, [agent, vtaDid, built])
 

@@ -817,6 +817,44 @@ describe('Remove, while it runs', () => {
       }
     )
 
+    it('the last agent removed on a slow VTA: no spinner and no failure, and Connect still works', async () => {
+      listOf([expired()], never())
+      const { answer } = held()
+      const nav = navigation()
+      const view = list(nav)
+      fireEvent.press(view.getByTestId(id('AgentRowRemove')))
+      // The read that follows has not answered: the list is loading, and holds what it held.
+      listOf([expired()], { ...never(), loading: true })
+      await answer({ ok: true })
+      expect(view.queryAllByTestId(id('AgentRow'))).toHaveLength(0)
+      expect(view.queryByTestId(id('AgentListFailed'))).toBeNull()
+      expect(view.queryByTestId(id('AgentListLoading'))).toBeNull()
+      fireEvent.press(view.getByTestId(id('AgentListConnect')))
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.ConnectAgent)
+    })
+
+    it('the last agent removed, with only the stored rows read so far: no failure is drawn for it', async () => {
+      listOf([expired()], { ...never(), read: false })
+      const { answer } = held()
+      const view = list()
+      fireEvent.press(view.getByTestId(id('AgentRowRemove')))
+      await answer({ ok: true })
+      expect(view.queryAllByTestId(id('AgentRow'))).toHaveLength(0)
+      expect(view.queryByTestId(id('AgentListFailed'))).toBeNull()
+    })
+
+    it('it fails with no screen open: the list says why when it is drawn again', async () => {
+      const { answer } = held()
+      const first = list()
+      await pressRemove(first, 'AgentRowRemove')
+      first.unmount()
+      await answer({ ok: false, code: 'revokeNotConfirmed' })
+      const again = list()
+      await act(async () => undefined)
+      expect(again.getByTestId(id('AgentRowRemoveLine'))).toBeTruthy()
+      expect(again.queryByTestId(id('AgentRowRemoving'))).toBeNull()
+    })
+
     it('an agent connected again under the same record id is drawn, once a list was read without it', async () => {
       const { answer } = held()
       const view = list()

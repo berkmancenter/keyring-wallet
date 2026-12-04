@@ -246,6 +246,7 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigati
       onRemovalEnded((id, line) => {
         if (line) note(id, 'remove')(line)
         void Promise.resolve(refresh()).catch(() => undefined)
+        return true
       }),
     [note, refresh]
   )
@@ -282,10 +283,12 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigati
   const open = sheet ? agents.find((a) => a.id === sheet.id) : undefined
 
   // Nothing to show: spinning past the wait, or a read that ended with nothing read.
-  const spinning = loading && agents.length === 0
+  // By what the list holds, not by what is drawn of it: with its one row removed, the rest of the page stays usable
+  // while the list is read again.
+  const spinning = loading && listed.length === 0
   const [attempt, setAttempt] = useState(0)
   const waitedTooLong = useWaitedTooLong(spinning, attempt)
-  const failed = agents.length === 0 && (waitedTooLong || (!read && !loading))
+  const failed = listed.length === 0 && (waitedTooLong || (!read && !loading))
   const tryAgain = useCallback(() => {
     setAttempt((n) => n + 1)
     void refresh()
@@ -296,7 +299,7 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigati
   const list = (answersOthers?: Readonly<Record<string, boolean>>) => (
     <AgentListView
       agents={
-        loading && agents.length === 0
+        loading && listed.length === 0
           ? undefined
           : answersOthers
             ? agents.map((a) =>

@@ -20,6 +20,7 @@ import { useConnectedAgentsServices, type ConnectedAgentsServices } from '../Con
 import { administeredVtaDid, ConnectedAgentsRoot } from '../ConnectedAgentsRoot'
 import { setHcpEnabled } from '../hcp/hcpFlag'
 import { hcpPorts, useHcpPorts } from '../hcp/hooks'
+import { removalsForTests, startRemoval, useRemovals } from '../removals'
 import { connectedAgentsServices } from '../services'
 import { inConnectedAgentsRoot } from '../../../navigators/inConnectedAgentsRoot'
 import { withAgentChats } from '../../../navigators/withAgentChats'
@@ -253,6 +254,50 @@ describe('ConnectedAgentsRoot', () => {
     const ports = builtHcp.mock.results[0].value
     expect(built.mock.calls[0][5]).toBe(ports)
     expect(seen.hcp).toBe(ports)
+  })
+})
+
+// The removals are of one wallet agent and one VTA (removals.ts), and not of the services, which are rebuilt.
+describe('the removals that run', () => {
+  const Busy: React.FC = () => <Text testID="busy">{[...useRemovals().busy].join(',')}</Text>
+  const rooted = () =>
+    render(
+      <ConnectedAgentsRoot>
+        <Busy />
+      </ConnectedAgentsRoot>
+    )
+  const running = () => act(() => startRemoval('a', 'A', () => new Promise(() => undefined)))
+  beforeEach(() => {
+    removalsForTests()
+    setAgentConnectEnabled(true)
+  })
+  afterEach(() => removalsForTests())
+
+  it('the phone moves to another VTA: none is busy', async () => {
+    const view = rooted()
+    running()
+    expect(view.getByTestId('busy')).toHaveTextContent('a')
+    await act(async () => mockVta.setLink({ kind: 'linked', vtaDid: 'did:webvh:QmOther:vta.example.org' }))
+    expect(view.getByTestId('busy')).toHaveTextContent('')
+  })
+
+  it('the wallet is opened again, with a new agent: none is busy', async () => {
+    const first = rooted()
+    running()
+    first.unmount()
+    await act(async () => undefined)
+    mockAgent.current = agent()
+    expect(rooted().getByTestId('busy')).toHaveTextContent('')
+  })
+
+  it('CONTROL: the tab is left and opened again, so the services are rebuilt: still busy', async () => {
+    const first = rooted()
+    running()
+    first.unmount()
+    await act(async () => undefined)
+    const again = rooted()
+    expect(built).toHaveBeenCalledTimes(2)
+    expect(again.getByTestId('busy')).toHaveTextContent('a')
   })
 })
 
