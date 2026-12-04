@@ -1,0 +1,86 @@
+/**
+ * The HCP test site's one page, drawn from a visit's snapshot (session.mjs). Made-up data and a fictional operator:
+ * every page says "Test site, not OAuth". Nothing here names a real person, DID or host; what the CLI prints (the
+ * link) is shown at run time only, escaped.
+ *
+ * Pure: a snapshot in, HTML out.
+ *
+ * @module e2e/lab-agent-connect/hcp-site/page
+ */
+import { qrSvg } from "./qr.mjs";
+
+export const SITE_NAME = "Example Travel Helper";
+export const OPERATOR = "Example Test Operator (fictional)";
+
+/** `s` safe inside HTML text or a quoted attribute. */
+export const esc = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+const when = (iso) => (iso ? new Date(iso).toUTCString().replace(" GMT", " UTC") : "unknown");
+
+function body(s) {
+  switch (s.phase) {
+    case "idle":
+      return `<p>This test site asks your VTA for permission to read your <b>general preferences</b>. You approve on your phone in Keyring.</p>
+<form method="post" action="/start"><button type="submit">Connect</button></form>`;
+    case "starting":
+      return `<p>Asking your VTA… the code appears here in a few seconds.</p>`;
+    case "waiting":
+      return `<h2>Scan with Keyring</h2>
+<p>In Keyring: <b>My Agent → AI agents → Connect an agent</b>, then scan this code (or paste the link below).</p>
+${s.qr ? `<div class="qr">${qrSvg(s.qr, 5)}</div>` : `<p>(The code's picture is not ready yet.)</p>`}
+<p>Then type this number on your phone:</p>
+<p class="number">${esc(s.matchNumber ?? "····")}</p>
+<details><summary>Link (to paste instead of scanning)</summary><textarea readonly rows="4">${esc(s.link)}</textarea></details>
+<p class="note">For now the phone says "ran the command in your own terminal". The site wording is coming (W3).</p>
+<p>Waiting for approval on your phone…</p>`;
+    case "approved": {
+      const rows = s.answers
+        .map((a) => `<li><b>${esc(a.question)}</b><br>${a.texts.length ? a.texts.map(esc).join("<br>") : "<i>Nothing found.</i>"}${a.useUntil ? `<br><small>May be used until ${esc(when(a.useUntil))}</small>` : ""}</li>`)
+        .join("");
+      return `<h2>Access granted</h2>
+<p>Granted until ${esc(when(s.grant?.until))}.</p>
+<h3>What this site read</h3>
+<ul>${rows || "<li><i>Reading…</i></li>"}</ul>
+<p class="note">Nothing found yet? Add a memory in Keyring (this site's row under AI agents, then New memory), then:</p>
+<form method="post" action="/read-again"><button type="submit">Read again</button></form>
+<p class="note">To end access: in Keyring, open this site's row under AI agents and tap Revoke.</p>`;
+    }
+    case "ended": {
+      const refused = s.refused.map((r) => `<li><b>${esc(r.question)}</b>: refused. ${esc(r.why)}</li>`).join("");
+      return `<h2>Access ended</h2>
+<p>${s.ended?.reason === "revoked" ? "You revoked this site's access" : "The site's connection stopped"} at ${esc(when(s.ended?.at))}. The site can no longer read anything.</p>
+<p class="note">What the site already read is not taken back by revoking (HCP 21.1).</p>
+<form method="post" action="/ask-again"><button type="submit">Try asking again</button></form>
+${refused ? `<ul>${refused}</ul>` : ""}
+<form method="post" action="/reset"><button type="submit">Start over</button></form>`;
+    }
+    case "failed":
+      return `<h2>Not connected</h2><p>${esc(s.failure?.words)}</p>
+<form method="post" action="/reset"><button type="submit">Start over</button></form>`;
+    default:
+      return `<p>Unknown state.</p>`;
+  }
+}
+
+/** The whole page. While something is pending it reloads itself every 2 s. */
+export function renderPage(s) {
+  const pending = s.phase === "starting" || s.phase === "waiting" || (s.phase === "approved" && s.answers.length === 0) || Boolean(s.asking);
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+${pending || s.phase === "approved" ? '<meta http-equiv="refresh" content="2">' : ""}
+<title>${esc(SITE_NAME)} (test site)</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:40rem;margin:1rem auto;padding:0 1rem;color:#111;background:#fff}
+.banner{background:#fff3cd;border:1px solid #e0c36a;padding:.5rem .75rem;border-radius:6px}
+.number{font-size:3rem;letter-spacing:.4rem;font-weight:700;margin:.25rem 0}
+.qr svg{max-width:100%;height:auto;border:8px solid #fff}
+.note{color:#555;font-size:.9rem} textarea{width:100%;font-family:monospace;font-size:.8rem}
+button{font-size:1rem;padding:.5rem 1rem;margin:.5rem 0}
+</style></head>
+<body>
+<p class="banner"><b>Test site, not OAuth.</b> Made-up data only. Operator: ${esc(OPERATOR)}.</p>
+<h1>${esc(SITE_NAME)}</h1>
+${body(s)}
+</body></html>`;
+}
