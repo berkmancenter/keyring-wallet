@@ -252,6 +252,8 @@ const HCP_TEST_IDS: string[] = [
   'HcpAgentList',
   'HcpAgentListConnect',
   'HcpAgentRow',
+  'HcpAgentRowRemove',
+  'HcpAgentRowRemoving',
   'HcpAgentRowRevoke',
   'HcpAgentRowUnchecked',
   'HcpAgentRowWhatItSaw',
