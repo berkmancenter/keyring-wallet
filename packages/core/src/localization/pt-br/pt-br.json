@@ -988,6 +988,7 @@
     "TaskDeviceWipe": "apagar um dispositivo",
     "TaskDeviceSetWake": "mudar como ele acorda um dispositivo",
     "AsksSomething": "{{requester}} pede ao seu agente algo que o Keyring ainda não sabe descrever.",
+    "AsksForMemoryAccess": "“{{name}}” pede acesso às suas memórias.",
     "TaskName": "Nome técnico",
     "VerbSee": "consultar {{thing}}",
     "VerbAdd": "adicionar a {{thing}}",
