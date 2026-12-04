@@ -125,6 +125,12 @@ export type AgentConnection = {
    * (`AgentActions.clearOwnContext`). Absent on every other record.
    */
   clearOwnContext?: true
+  /**
+   * The HCP connection this agent is linked to, once a verified link joined them (plan §11 Q11;
+   * `linked/rows.ts`). `hcpId` is that connection's handle (`hcpHandle`); `boundAt` is when the link was written.
+   * Absent on every record that is not linked, so older records read as before.
+   */
+  hcpLink?: { hcpId: string; boundAt: string }
 }
 
 /**
