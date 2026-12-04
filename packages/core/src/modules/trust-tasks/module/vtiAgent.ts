@@ -1795,6 +1795,7 @@ class VtiAgentController {
         first = false
       }
       const session = new VtiMediatorSession(agent, identity, mediator, {
+        owner: 'vti-persona',
         onError: (error) => this.set({ error: error.message }),
         onMessage: (plaintext) => {
           firstMessage()
