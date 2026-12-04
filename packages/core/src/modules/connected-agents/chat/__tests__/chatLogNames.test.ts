@@ -37,8 +37,30 @@ const NAMED: Record<string, readonly string[]> = {
 const parse = (source: string, kind: ts.ScriptKind) =>
   ts.createSourceFile('x', source, ts.ScriptTarget.Latest, true, kind)
 
+/** The expression inside any `!`, brackets or type cast around it: `logger!`, `(logger)`, `logger as L` are `logger`. */
+function unwrap(e: ts.Expression): ts.Expression {
+  while (
+    ts.isNonNullExpression(e) ||
+    ts.isParenthesizedExpression(e) ||
+    ts.isAsExpression(e) ||
+    ts.isTypeAssertionExpression(e) ||
+    ts.isSatisfiesExpression(e)
+  )
+    e = e.expression
+  return e
+}
+
+/** The last name of what a method is taken from: `this.deps.logger` is `logger`. */
+function receiverName(on: ts.Expression): string {
+  const e = unwrap(on)
+  if (ts.isIdentifier(e)) return e.text
+  if (ts.isPropertyAccessExpression(e)) return e.name.text
+  return ''
+}
+
 /** Whether `callee` logs: `releaseWarn`, or a method of a logger, of the console, or `services.log`. */
-function logs(callee: ts.Expression): boolean {
+function logs(target: ts.Expression): boolean {
+  const callee = unwrap(target)
   if (ts.isIdentifier(callee)) return callee.text === 'releaseWarn'
   const [on, method] = ts.isPropertyAccessExpression(callee)
     ? [callee.expression, callee.name.text]
@@ -46,14 +68,48 @@ function logs(callee: ts.Expression): boolean {
       ? [callee.expression, undefined]
       : [undefined, undefined]
   if (!on) return false
-  const receiver =
-    on
-      .getText()
-      .split(/[.?\s]+/)
-      .pop() ?? ''
+  const receiver = receiverName(on)
   if (!/^(logger|console)$/i.test(receiver)) return receiver === 'services' && method === 'log'
   // A method taken by a computed name is a logging call too, and is never allowed.
   return method === undefined || METHODS.has(method)
+}
+
+/**
+ * A logging function handed on rather than called (`p.catch(console.error)`, `then(logger.warn)`,
+ * `onError: releaseWarn`): whatever it is later given is logged, unread here. Never allowed.
+ */
+function handedOn(source: string, kind = ts.ScriptKind.TS): ts.Node[] {
+  const found: ts.Node[] = []
+  const visit = (node: ts.Node) => {
+    if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+      let outer: ts.Node = node
+      while (
+        ts.isNonNullExpression(outer.parent) ||
+        ts.isParenthesizedExpression(outer.parent) ||
+        ts.isAsExpression(outer.parent) ||
+        ts.isTypeAssertionExpression(outer.parent) ||
+        ts.isSatisfiesExpression(outer.parent)
+      )
+        outer = outer.parent
+      const called = ts.isCallExpression(outer.parent) && outer.parent.expression === outer
+      // `services.log = (line) => ...` sets the function up; it does not hand one on.
+      const assignedTo =
+        ts.isBinaryExpression(outer.parent) &&
+        outer.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+        outer.parent.left === outer
+      const isPartOfLonger = ts.isPropertyAccessExpression(node.parent) && node.parent.expression === node
+      const declared =
+        ts.isImportSpecifier(node.parent) ||
+        ts.isImportClause(node.parent) ||
+        ts.isExportSpecifier(node.parent) ||
+        ts.isFunctionDeclaration(node.parent) ||
+        (ts.isPropertyAccessExpression(node.parent) && node.parent.name === node)
+      if (!called && !assignedTo && !isPartOfLonger && !declared && logs(node as ts.Expression)) found.push(node)
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(parse(source, kind))
+  return found
 }
 
 function loggingCalls(source: string, kind = ts.ScriptKind.TS): ts.CallExpression[] {
@@ -113,6 +169,15 @@ describe('the agent chat logs names only', () => {
     expect(allowed(call, file)).toBe(true)
   })
 
+  it('no file hands a logging function on to be called later', () => {
+    const handed = files.flatMap((f) =>
+      handedOn(readFileSync(f, 'utf8'), f.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS).map(
+        (n) => `${f.split('/').pop()}: ${n.getText()}`
+      )
+    )
+    expect(handed).toEqual([])
+  })
+
   it.each([
     'releaseWarn(`x to ${didPrefix(record.agentDid)}: y`)',
     'this.deps.logger?.info(`a chat event from ${agentId} was dropped`)',
@@ -144,6 +209,14 @@ describe('the agent chat logs names only', () => {
     'console.warn(`x ${agentId}`)',
     'console.error(error)',
     'services.log?.(`x ${agentId}`)',
+    // Wrapped: a `!`, brackets or a type cast around the logger still log.
+    'logger!.info(`x ${agentId}`)',
+    'this.deps.logger!.warn(`x ${agentId}`)',
+    '(logger).info(`x ${agentId}`)',
+    '(logger as Logger).info(`x ${agentId}`)',
+    '(<Logger>logger).info(`x ${agentId}`)',
+    '(console.warn)(`x ${agentId}`)',
+    '(releaseWarn)(`x ${agentId}`)',
   ])('CONTROL: %s is refused', (source) => {
     const found = loggingCalls(source)
     expect(found).toHaveLength(1)
@@ -165,6 +238,25 @@ describe('the agent chat logs names only', () => {
     const [call] = loggingCalls('logger.info(`resending ${label} failed`)')
     expect(allowed(call, 'services.ts')).toBe(true)
     expect(allowed(call, 'control.ts')).toBe(false)
+  })
+
+  it.each([
+    'p.catch(console.error)',
+    'p.then(undefined, logger.warn)',
+    'p.catch(this.deps.logger!.warn)',
+    'p.catch((logger as Logger).info)',
+    'const onError = releaseWarn',
+    'setOnError(console.log)',
+  ])('CONTROL: %s hands a logging function on, and is found', (source) => {
+    expect(handedOn(source)).toHaveLength(1)
+  })
+
+  it('CONTROL: a logging call, an import of the logger and a method of something else are not handed on', () => {
+    expect(
+      handedOn(
+        "import { releaseWarn } from './releaseLog'\nreleaseWarn('x')\nlogger.info('x')\np.catch(store.save)\nconst l = logger\nservices.log = (line) => logger.warn(line)"
+      )
+    ).toEqual([])
   })
 
   it('CONTROL: a call that does not log is not read', () => {
