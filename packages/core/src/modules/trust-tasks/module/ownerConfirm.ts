@@ -52,13 +52,18 @@ export function isCancelled(message: string): boolean {
   return CANCELLED_WORDS.test(message)
 }
 
-async function ensureSentinel(): Promise<void> {
+/**
+ * Store the item the first time. On Android, storing it can show the system prompt too, so it carries the same title
+ * as the read: without one, the library's own default title shows ("Authenticate to retrieve secret").
+ */
+async function ensureSentinel(reason: string): Promise<void> {
   const present = await Keychain.hasGenericPassword({ service: SERVICE }).catch(() => false)
   if (present) return
   await Keychain.setGenericPassword(SENTINEL_USER, 'confirm', {
     service: SERVICE,
     accessControl: Keychain.ACCESS_CONTROL.BIOMETRY_ANY_OR_DEVICE_PASSCODE,
     accessible: Keychain.ACCESSIBLE.WHEN_PASSCODE_SET_THIS_DEVICE_ONLY,
+    authenticationPrompt: { title: reason },
   })
 }
 
@@ -69,7 +74,7 @@ async function ensureSentinel(): Promise<void> {
 export async function confirmOwner(reason: string): Promise<OwnerConfirmation> {
   if (!(await deviceCanOwn())) return { ok: false, reason: 'unavailable' }
   try {
-    await ensureSentinel()
+    await ensureSentinel(reason)
     const read = await Keychain.getGenericPassword({
       service: SERVICE,
       accessControl: Keychain.ACCESS_CONTROL.BIOMETRY_ANY_OR_DEVICE_PASSCODE,
