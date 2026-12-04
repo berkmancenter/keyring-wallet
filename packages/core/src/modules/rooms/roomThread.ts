@@ -71,12 +71,19 @@ const canBeShown = (target: RoomPost | undefined): target is RoomPost =>
   target.kind !== 'reaction' &&
   !isWithdrawn(target)
 
-/** A new version that changes `kind`, or a reaction's target, is refused alone when an earlier one was seen. */
+/**
+ * A new version is refused alone when an earlier one was seen, and it changes `kind`, or a reaction's target, or a
+ * reaction's author: a reaction rewritten by someone else counts for nobody. A screen that never saw the earlier version
+ * can't tell; an open room relies on its host refusing a new version from anyone but the author.
+ */
 const changesWhatItIs = (post: RoomPost, held: HeldRecord | undefined): boolean =>
   !!held &&
   !post.retracted &&
   !post.unread &&
-  (held.kind !== post.kind || (post.kind === 'reaction' && held.reactsTo !== post.inReplyTo?.key))
+  (held.kind !== post.kind ||
+    (post.kind === 'reaction' &&
+      (held.reactsTo !== post.inReplyTo?.key ||
+        (!!held.author && !!post.author && authorId(held.author) !== authorId(post.author)))))
 
 /**
  * @param posts the records in hand, newest first, as the feed holds them

@@ -164,6 +164,29 @@ describe('foldRoomRecords: a new version may not change what a record is', () =>
     expect(reactions.get('b')).toBeUndefined()
   })
 
+  test('a reaction rewritten by someone other than its author is refused, and counts for nobody', () => {
+    const held = new Map([['r', { author: noor, kind: 'reaction', reactsTo: 'a' }]])
+    const { refused, reactions } = foldRoomRecords(
+      [reaction('r', 'a', '👎', { author: ines }), post('a')],
+      new Map(),
+      held
+    )
+    expect(refused.has('r')).toBe(true)
+    expect(reactions.get('a')).toBeUndefined()
+  })
+
+  test('CONTROL: its own author changing a reaction is fine, and the new value counts', () => {
+    const held = new Map([['r', { author: noor, kind: 'reaction', reactsTo: 'a' }]])
+    const { refused, reactions } = foldRoomRecords([reaction('r', 'a', '👎'), post('a')], new Map(), held)
+    expect(refused.size).toBe(0)
+    expect(reactions.get('a')?.map((t) => [t.value, t.count])).toEqual([['👎', 1]])
+  })
+
+  test('CONTROL: a message whose author changes is not refused by this rule: only a reaction is', () => {
+    const held = new Map([['m', { author: noor, kind: 'message' }]])
+    expect(foldRoomRecords([post('m', { kind: 'message', author: ines })], new Map(), held).refused.size).toBe(0)
+  })
+
   test('with nothing held there is nothing to compare, and a same-kind version is fine', () => {
     expect(foldRoomRecords([post('m', { kind: 'message' })]).refused.size).toBe(0)
     const held = new Map([['m', { author: noor, kind: 'message' }]])
