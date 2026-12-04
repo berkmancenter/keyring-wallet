@@ -166,7 +166,9 @@ describe('addHcpMemory', () => {
       screenInput()
     )
     expect(result).toEqual({ ok: false, unreachable: true, message: { key: 'MemoryNoAnswer' } })
-    expect(hcpText('MemoryNoAnswer', 'en')).toBe("Your VTA didn't answer, so we don't know if this memory was saved.")
+    expect(hcpText('MemoryNoAnswer', 'en')).toBe(
+      "Your VTA didn't answer, so we don't know if this memory was saved. If you save it again, you may have it twice."
+    )
   })
 
   it('unreachable gives MemoryNotSaved; a refusal gives its code and MemoryRefused; no entry is refused', async () => {
