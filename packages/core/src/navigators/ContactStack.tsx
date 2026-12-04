@@ -1,10 +1,12 @@
 import { createStackNavigator } from '@react-navigation/stack'
-import React from 'react'
+import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import HeaderRightHome from '../components/buttons/HeaderHome'
 import { AttachTourStep } from '../components/tour/AttachTourStep'
 import { useTheme } from '../contexts/theme'
+import { isAgentConnectEnabled } from '../modules/connected-agents/agentConnectFlag'
+import AgentChatScreen from '../screens/agents/AgentChatScreen'
 import Chat from '../screens/Chat'
 import ContactDetails from '../modules/vrc/screens/ContactDetails'
 import WitnessHeaderButton from '../modules/vrc/components/WitnessHeaderButton'
@@ -21,7 +23,11 @@ import { BaseTourID } from '../types/tour'
 import { ContactStackParams, Screens } from '../types/navigators'
 
 import { useDefaultStackOptions } from './defaultStackOptions'
+import { inConnectedAgentsRoot } from './inConnectedAgentsRoot'
 import { TOKENS, useServices } from '../container-api'
+
+// The chat carries its own root, as Messages' and My Agent's do: the build is shared.
+const AgentChat = inConnectedAgentsRoot(AgentChatScreen)
 
 const ContactStack: React.FC = () => {
   const Stack = createStackNavigator<ContactStackParams>()
@@ -29,6 +35,9 @@ const ContactStack: React.FC = () => {
   const { t } = useTranslation()
   const defaultStackOptions = useDefaultStackOptions(theme)
   const [ScreenOptionsDictionary] = useServices([TOKENS.OBJECT_SCREEN_CONFIG])
+  // Agent connect's developer switch, read once when the stack mounts (as Messages and My Agent do): with it off, no
+  // agent route is registered.
+  const [agentConnect] = useState(isAgentConnectEnabled)
 
   return (
     <Stack.Navigator screenOptions={{ ...defaultStackOptions }}>
@@ -119,6 +128,14 @@ const ContactStack: React.FC = () => {
           ...ScreenOptionsDictionary[Screens.ProofDetails],
         })}
       />
+      {/* An agent's chat opens here from its row in Contacts, under the stack's header (AgentChatScreen). */}
+      {agentConnect ? (
+        <Stack.Screen
+          name={Screens.AgentChat}
+          component={AgentChat}
+          options={{ ...ScreenOptionsDictionary[Screens.AgentChat] }}
+        />
+      ) : null}
     </Stack.Navigator>
   )
 }
