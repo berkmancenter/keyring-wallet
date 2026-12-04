@@ -5,7 +5,7 @@ import {
   type RoomsBackend,
   type RoomsCommunity,
 } from '../real/agentRoomsService'
-import { OFFERS_LIST_TYPES, ROOMS_TASK } from '../real/wire'
+import { KEYS_ACT_TYPES, OFFERS_LIST_TYPES, ROOMS_TASK } from '../real/wire'
 import { PREVIEW_TOKEN_TTL_MS, RoomsPreviewExpired, RoomsRefused, RoomsUnavailable } from '../types'
 import { logRef } from '../roomsLogWords'
 import { ACCEPT_FROM_PREVIEW_MAX_AGE_MS, ROOMS_ACCEPT_FROM_PREVIEW } from '../acceptFromPreviewSwitch'
@@ -659,7 +659,7 @@ describe('AgentRoomsService offers', () => {
     const err = await s.service.previewOffer(offerIdOf(COMMUNITY.did, SEALED_ROOM)).catch((e) => e)
     expect(err).toMatchObject({ name: 'RoomsUnavailable', reason: 'agentDoesNotServe' })
     // Named at the newest version this client speaks.
-    expect((err as Error).message).toContain(ROOMS_TASK.keysAct09)
+    expect((err as Error).message).toContain(KEYS_ACT_TYPES[0])
   })
 
   it('needs the agent’s vault to accept at all', async () => {

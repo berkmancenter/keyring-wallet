@@ -3,13 +3,14 @@
  * removed connection stays removed; and a connection's end is read from the VTA's grant list where it answers.
  */
 import type { Agent } from '@credo-ts/core'
+import { act, renderHook } from '@testing-library/react-native'
 
 import { memoryGenericRecords } from '../../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
 import { setAgentConnectEnabled } from '../../agentConnectFlag'
 import { hcpGrantStatusFromVta, removeHcpConnection } from '../grantEnd'
 import { setHcpEnabled } from '../hcpFlag'
 import { reconcileHcpApprovals, type HcpReconcileDeps } from '../reconcile'
-import { pollHcpNotice, revokeHcpGrant } from '../revoke'
+import { pollHcpNotice, revokeHcpGrant, useHcpNotice } from '../revoke'
 import { HcpConnectionStore } from '../store'
 import type { HcpApprovalInFlight, HcpConnection, HcpRetiringGrant } from '../types'
 import type { HcpVtaPort } from '../vtaPort'
@@ -152,6 +153,60 @@ describe('the reconcile and a revoke ask nothing about a record of another VTA',
     await pollHcpNotice({ ...deps, vtaDid: VTA_A }, CLIENT_VID)
     expect(task).toHaveBeenCalled()
   })
+
+  it("the mounted notice poll leaves a revoked grant of another VTA as it is, and polls one of the session's VTA", async () => {
+    jest.useFakeTimers({ now: NOW })
+    try {
+      const store = new HcpConnectionStore(fakeAgent())
+      await store.put(connection({ vtaDid: VTA_A, revokedAt: iso(NOW), notice: { state: 'telling' } }))
+      const task = jest.fn().mockRejectedValue(new Error('down'))
+      const mount = (vtaDid: string) =>
+        renderHook(() =>
+          useHcpNotice(
+            { port: { task } as unknown as HcpVtaPort, store, clock: () => new Date(), scope: `s-${vtaDid}`, vtaDid },
+            CLIENT_VID
+          )
+        )
+      const other = mount(VTA_B)
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(30 * 1000)
+      })
+      expect(task).not.toHaveBeenCalled()
+      expect(other.result.current?.notice).toEqual({ state: 'telling' })
+      other.unmount()
+      const own = mount(VTA_A)
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(30 * 1000)
+      })
+      expect(task).toHaveBeenCalled()
+      own.unmount()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it("the mounted notice poll leaves no timer for another VTA's grant revoked over 25 hours ago", async () => {
+    jest.useFakeTimers({ now: NOW + 26 * 60 * MINUTE })
+    try {
+      const store = new HcpConnectionStore(fakeAgent())
+      await store.put(connection({ vtaDid: VTA_A, revokedAt: iso(NOW), notice: { state: 'telling' } }))
+      const task = jest.fn()
+      const { unmount } = renderHook(() =>
+        useHcpNotice(
+          { port: { task } as unknown as HcpVtaPort, store, clock: () => new Date(), scope: 'late', vtaDid: VTA_B },
+          CLIENT_VID
+        )
+      )
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1000)
+      })
+      expect(task).not.toHaveBeenCalled()
+      expect(jest.getTimerCount()).toBe(0)
+      unmount()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
 })
 
 describe("one lock covers all of a client's records", () => {
@@ -243,6 +298,24 @@ describe('a removed connection stays removed', () => {
   })
 })
 
+/**
+ * A VTA's grant list as the spec has it (HCP 9.4.6): only the active grants unless a status is asked for. `filter`
+ * false is a VTA that does not take the argument (it answers the active ones whatever is asked); `unreachable` fails.
+ */
+const fakeGrantList = (
+  all: Array<{ grantId: string; status: string }>,
+  { filter = true, unreachable = false } = {}
+) => {
+  const calls: Array<Record<string, unknown>> = []
+  const listGrants = jest.fn(async (options: { status?: string; cursor?: string; limit?: number } = {}) => {
+    calls.push(options)
+    if (unreachable) return { ok: false as const, kind: 'unreachable' as const }
+    const asked = filter ? (options.status ?? 'active') : 'active'
+    return { ok: true as const, value: { grants: all.filter((g) => g.status === asked) } }
+  })
+  return { listGrants, calls }
+}
+
 describe('the end of a connection is read from the VTA where it answers', () => {
   const grants = (status: string, extra: Record<string, unknown> = {}) => ({
     listGrants: jest.fn(async () => ({
@@ -320,5 +393,68 @@ describe('the end of a connection is read from the VTA where it answers', () => 
       )
     ).toBeUndefined()
     expect(await hcpGrantStatusFromVta({ listGrants }, undefined)).toBeUndefined()
+  })
+})
+
+describe('the grants lookup also asks for ended grants', () => {
+  it.each(['revoked', 'expired'] as const)(
+    'a grant the VTA lists only as %s is found when the active list does not hold it',
+    async (status) => {
+      const vta = fakeGrantList([
+        { grantId: 'other', status: 'active' },
+        { grantId: GRANT, status },
+      ])
+      expect(await hcpGrantStatusFromVta(vta, GRANT)).toBe(status)
+      expect(vta.calls[0]).toEqual({ limit: 1000 })
+      expect(vta.calls.some((c) => c.status === status)).toBe(true)
+    }
+  )
+
+  it('an active grant is found with one call', async () => {
+    const vta = fakeGrantList([{ grantId: GRANT, status: 'active' }])
+    expect(await hcpGrantStatusFromVta(vta, GRANT)).toBe('active')
+    expect(vta.listGrants).toHaveBeenCalledTimes(1)
+  })
+
+  it('a grant listed nowhere is no answer', async () => {
+    const vta = fakeGrantList([{ grantId: 'other', status: 'revoked' }])
+    expect(await hcpGrantStatusFromVta(vta, GRANT)).toBeUndefined()
+  })
+
+  it('Remove: a grant the VTA lists as revoked is removed although the phone clock reads it as running', async () => {
+    for (const status of ['revoked', 'expired']) {
+      const store = new HcpConnectionStore(fakeAgent())
+      await store.put(connection())
+      const deps = { store, management: fakeGrantList([{ grantId: GRANT, status }]), clock: () => new Date(NOW) }
+      expect((await removeHcpConnection(deps, CLIENT_VID)).ok).toBe(true)
+      expect(await store.get(CLIENT_VID)).toBeUndefined()
+    }
+  })
+
+  it('a VTA that does not take the filter leaves the phone clock to decide', async () => {
+    const all = [{ grantId: GRANT, status: 'revoked' }]
+    expect(await hcpGrantStatusFromVta(fakeGrantList(all, { filter: false }), GRANT)).toBeUndefined()
+    const ended = new HcpConnectionStore(fakeAgent())
+    await ended.put(connection({ expiresAt: PAST }))
+    const deps = (store: HcpConnectionStore) => ({
+      store,
+      management: fakeGrantList(all, { filter: false }),
+      clock: () => new Date(NOW),
+    })
+    expect((await removeHcpConnection(deps(ended), CLIENT_VID)).ok).toBe(true)
+    const live = new HcpConnectionStore(fakeAgent())
+    await live.put(connection())
+    expect(await removeHcpConnection(deps(live), CLIENT_VID)).toEqual({ ok: false, code: 'live' })
+  })
+
+  it('an unreachable VTA leaves the phone clock to decide', async () => {
+    const vta = fakeGrantList([{ grantId: GRANT, status: 'revoked' }], { unreachable: true })
+    expect(await hcpGrantStatusFromVta(vta, GRANT)).toBeUndefined()
+    expect(vta.listGrants).toHaveBeenCalledTimes(1)
+    const live = new HcpConnectionStore(fakeAgent())
+    await live.put(connection())
+    expect(await removeHcpConnection({ store: live, management: vta, clock: () => new Date(NOW) }, CLIENT_VID)).toEqual(
+      { ok: false, code: 'live' }
+    )
   })
 })

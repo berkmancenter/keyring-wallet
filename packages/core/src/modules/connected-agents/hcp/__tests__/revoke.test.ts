@@ -1542,6 +1542,39 @@ describe('pollHcpNotice with the VTA grant list', () => {
     })
   })
 
+  // A VTA that lists only the active grants unless a status is asked for (HCP 9.4.6).
+  const defaultActive = (
+    status: 'revoked' | 'expired',
+    { filter = true, unreachable = false }: { filter?: boolean; unreachable?: boolean } = {}
+  ) =>
+    jest.fn(async (options: { status?: string } = {}) => {
+      if (unreachable) return { ok: false as const, kind: 'unreachable' }
+      const asked = filter ? (options.status ?? 'active') : 'active'
+      return { ok: true as const, value: { grants: asked === status ? [{ grantId: GRANT, status } as never] : [] } }
+    })
+
+  it('the VTA lists the revoked grant only when asked: still telling, kept as revoked, with its own line', async () => {
+    const { deps, store } = await setup(revoked(), sending(), slow)
+    const listGrants = defaultActive('revoked')
+    await pollHcpNotice({ ...deps, management: { listGrants } as never }, CLIENT_VID)
+    const record = await store.get(CLIENT_VID)
+    expect(record?.notice).toEqual({ state: 'telling', lastPolledAt: iso(slow), vtaRevoked: true })
+    expect(hcpStatus(record as HcpConnection, new Date(slow))).toMatchObject({
+      notice: { key: 'RevokeWaitingForAgent' },
+    })
+  })
+
+  it('a VTA that does not take the filter, or cannot be reached, keeps Telling…', async () => {
+    for (const listGrants of [
+      defaultActive('revoked', { filter: false }),
+      defaultActive('revoked', { unreachable: true }),
+    ]) {
+      const { deps, store } = await setup(revoked(), sending(), slow)
+      await pollHcpNotice({ ...deps, management: { listGrants } as never }, CLIENT_VID)
+      expect((await store.get(CLIENT_VID))?.notice).toEqual({ state: 'telling', lastPolledAt: iso(slow) })
+    }
+  })
+
   it('a still-active grant keeps the Telling… line', async () => {
     const { deps, store } = await setup(revoked(), sending(), slow)
     await pollHcpNotice({ ...deps, management: { listGrants: listing('active') } }, CLIENT_VID)
