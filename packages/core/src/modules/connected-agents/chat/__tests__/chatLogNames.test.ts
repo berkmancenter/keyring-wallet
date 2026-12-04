@@ -47,7 +47,7 @@ describe('the agent chat logs names only', () => {
 
   it.each([
     'releaseWarn(`x to ${didPrefix(record.agentDid)}: y`)',
-    'this.deps.logger?.info(`a chat event from ${agentId} was dropped`)',
+    'logger?.info(`a chat event from ${agentId} was dropped`)',
     'logger.info(`refused a document from ${record.id}`)',
     'logger.info(`${type} to ${id} refused`)',
     'logger.warn(`chat session: ${error.message}`)',
