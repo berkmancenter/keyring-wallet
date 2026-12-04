@@ -541,7 +541,12 @@ describe('withIdentityAgent', () => {
           },
         })
       )
-      await withIdentityAgent(agent, VTC, { ...fromNew, vtaDid: REFUSED }, gate, async () => undefined)
+      let heldInside: boolean | undefined
+      await withIdentityAgent(agent, VTC, { ...fromNew, vtaDid: REFUSED }, gate, async () => {
+        heldInside = isHeld(REFUSED)
+      })
+      // Inside the session, where a yes would count: the refusal before the answer wins.
+      expect(heldInside).toBe(true)
       expect(isHeld(REFUSED)).toBe(true)
     })
 
