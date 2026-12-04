@@ -296,8 +296,9 @@ export interface ContactCredentialDetails {
 
 export type ContactStackParams = {
   [Screens.Contacts]: undefined
-  // Agent connect (developer switch on only): an agent's chat, from its row in Contacts.
+  // Agent connect (developer switch on only): an agent's chat, from its row in Contacts, and its details from the chat.
   [Screens.AgentChat]: { agentId: string; name: string }
+  [Screens.AgentDetails]: { agentId: string; name: string }
   [Screens.Chat]: { connectionId: string }
   [Screens.ContactDetails]: { contact: ContactCredentialDetails }
   [Screens.RenameContact]: { connectionId: string }
@@ -325,8 +326,10 @@ export type MessageStackParams = {
   [Screens.ProofDetails]: { recordId: string; isHistory?: boolean }
   [Screens.ProofRequest]: { proofId: string }
   [Screens.JSONDetails]: { jsonBlob: any }
-  // Agent connect (developer switch on only): an agent's chat, from its row in Messages (§7.9).
+  // Agent connect (developer switch on only): an agent's chat, from its row in Messages (§7.9), and its details from
+  // the chat.
   [Screens.AgentChat]: { agentId: string; name: string }
+  [Screens.AgentDetails]: { agentId: string; name: string }
 } & RoomScreenParams
 
 export type ProofRequestsStackParams = {

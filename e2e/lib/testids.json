@@ -280,6 +280,8 @@
     "AgentsSectionCaption": ["src/modules/rooms/components/AgentsSection.tsx"],
     "AgentsSectionRow": ["src/modules/rooms/components/AgentsSection.tsx"],
     "AiAgentsChecking": ["src/screens/agents/AiAgentsScreen.tsx"],
+    "AiAgentsRequestsRow": ["src/modules/connected-agents/components/RequestsWaitingRow.tsx"],
+    "AiAgentsRequestsRowCount": ["src/modules/connected-agents/components/RequestsWaitingRow.tsx"],
     "AiAgentsScanLift": ["src/screens/agents/AiAgentsScreen.tsx"],
     "AllowCameraUse": ["src/components/modals/CameraDisclosureModal.tsx"],
     "AnswersOnConfirm": ["src/modules/connected-agents/screens/AnswersOthersConfirmSheet.tsx"],

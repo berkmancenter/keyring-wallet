@@ -53,6 +53,7 @@ import { onRemovalEnded, startRemoval, useRemovals } from '../../modules/connect
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 import { formatTime } from '../../utils/helpers'
 
+import { openInAgentsTab, type AgentsTabNavigation } from './agentsTabRoute'
 import { askOwner, askOwnerQuietly } from './askOwner'
 
 // The owner's confirmation, in a file of its own so that a component outside these screens can ask it too.
@@ -392,6 +393,8 @@ type AgentDetailsScreenProps = StackScreenProps<MyAgentStackParams, Screens.Agen
 
 const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, route }) => {
   const { agentId } = route.params
+  // Registered in Messages and Contacts too (opened from the chat there): the tab's own screens go through this.
+  const tabNavigation = navigation as unknown as AgentsTabNavigation
   const { t } = useTranslation()
   const { agent, refresh, persona, actNames } = useAgentConnection(agentId)
   const ownerName = useAgentOwnerName(agentId)
@@ -574,7 +577,8 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
       onExtend={() => openSheet('extend')}
       onRemove={remove}
       removing={removing}
-      onConnectAgain={() => navigation.navigate(Screens.ConnectAgent, { againFrom: agentId })}
+      // The tab's own Connect, also from the details opened in Messages or Contacts.
+      onConnectAgain={() => openInAgentsTab(tabNavigation, Screens.ConnectAgent, { againFrom: agentId })}
       // Not to a revoked agent: it can no longer read or answer (decided here, with F11).
       onMessage={
         chat && !revoked ? () => navigation.navigate(Screens.AgentChat, { agentId, name: agent.name }) : undefined
@@ -582,7 +586,7 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
       onKeepConnected={keepConnectedOffered ? () => openSheet('keepConnected') : undefined}
       onRevoke={() => openSheet('revoke')}
       // "Your memories" (§7.16, P1, the first of its two entrances): every memory, not only this agent's.
-      onOpenMemories={memoriesList ? () => navigation.navigate(Screens.AgentMemories) : undefined}
+      onOpenMemories={memoriesList ? () => openInAgentsTab(tabNavigation, Screens.AgentMemories) : undefined}
     />
   )
   return (

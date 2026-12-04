@@ -543,16 +543,58 @@ export function myVtaRoute(screen: Screens, params?: object): { name: Stacks.Tab
 }
 
 /**
+ * With agent connect's developer switch on, the route from the main stack to Requests: in the My Agent tab, where the
+ * tab's badge counts what waits, with the AI agents under it, so Back reaches them. One Requests screen for every way
+ * in (the AI agents' row, a notification, My VTA's card). Undefined with the switch off, when Requests is in the My
+ * Agent tab's own VTA screens, as always.
+ */
+export function requestsRoute(): { name: Stacks.TabStack; params: object } | undefined {
+  if (!isAgentConnectEnabled()) return undefined
+  return {
+    name: Stacks.TabStack,
+    params: { screen: TabStacks.MyAgentStack, params: { screen: Screens.VtaRequests, initial: false } },
+  }
+}
+
+/** Open Requests from any screen: {@link requestsRoute} with the switch on, else the caller's own stack's. */
+export function openRequests(navigation: { navigate: (name: string, params?: object) => void }): void {
+  const moved = requestsRoute()
+  if (moved) navigation.navigate(moved.name, moved.params)
+  else navigation.navigate(Screens.VtaRequests)
+}
+
+/**
+ * Open one of the VTA's screens from Requests: in the caller's stack when it has that screen, else in "My VTA"
+ * ({@link myVtaRoute}). Requests is in the My Agent tab with the switch on, where the VTA's screens are not. A
+ * navigation that cannot say which screens its stack has is taken to have this one, as before.
+ */
+export function openVtaScreen(
+  navigation: {
+    navigate: (name: string, params?: object) => void
+    getState?: () => { routeNames?: string[] } | undefined
+  },
+  screen: Screens
+): void {
+  const names = navigation.getState?.()?.routeNames
+  const moved = !names || names.includes(screen) ? undefined : myVtaRoute(screen)
+  if (moved) navigation.navigate(moved.name, moved.params)
+  else navigation.navigate(screen)
+}
+
+/**
  * Where a link's destination is navigated to from the main stack: the My Agent tab, with {@link myAgentLinkParams}.
  * With agent connect's developer switch on, the VTA's screens have moved under Settings as "My VTA" (agent-connect
  * plan §7.8), so the same params go to that stack instead, under the Settings tab (IN-1240, `myVtaInSettingsTab`);
- * with it off this is the My Agent tab, as always.
+ * with it off this is the My Agent tab, as always. Requests is the exception: it stays in the My Agent tab
+ * ({@link requestsRoute}).
  */
 export function myAgentLinkRoute(destination: MyAgentDestination): {
   name: Stacks.TabStack
   params: object
 } {
   const params = myAgentLinkParams(destination)
+  const requests = destination === 'VtaRequests' ? requestsRoute() : undefined
+  if (requests) return requests
   return isAgentConnectEnabled()
     ? myVtaInSettingsTab(params)
     : { name: Stacks.TabStack, params: { screen: TabStacks.MyAgentStack, params } }

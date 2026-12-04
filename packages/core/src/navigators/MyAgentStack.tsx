@@ -11,7 +11,7 @@ import { hcpLanguageOf } from '../modules/connected-agents/hcp/screens/useHcpCop
 import { hcpWhatItSawText } from '../modules/connected-agents/hcp/whatItSaw/view'
 import AgentDetailsScreen from '../screens/agents/AgentDetailsScreen'
 import AgentMemoriesScreen from '../screens/agents/AgentMemoriesScreen'
-import AiAgentsScreen from '../screens/agents/AiAgentsScreen'
+import AiAgentsWithRequests from '../screens/agents/AiAgentsWithRequests'
 import ConnectAgentScreen from '../screens/agents/ConnectAgentScreen'
 import HcpAgentDetailsScreen from '../screens/agents/HcpAgentDetailsScreen'
 import HcpConnectScreen from '../screens/agents/HcpConnectScreen'
@@ -19,6 +19,7 @@ import HcpNewMemoryScreen from '../screens/agents/HcpNewMemoryScreen'
 import HcpWhatItSawScreen from '../screens/agents/HcpWhatItSawScreen'
 import { vtaAgent } from '../modules/trust-tasks/module/vtaAgent'
 import { agentHomeScreen } from '../modules/trust-tasks/screens/agentHome'
+import VtaRequests from '../modules/trust-tasks/screens/VtaRequests'
 import { useTheme } from '../contexts/theme'
 import { MyAgentStackParams, Screens } from '../types/navigators'
 
@@ -32,7 +33,8 @@ interface MyAgentStackProps {
   navigation?: StackNavigationProp<ParamListBase>
 }
 
-const AiAgents = inConnectedAgentsRoot(AiAgentsScreen)
+// The AI agents, with the Requests row above them while anything waits (the tab badge's target).
+const AiAgents = inConnectedAgentsRoot(AiAgentsWithRequests)
 const AgentDetails = inConnectedAgentsRoot(holdingAgentCode(AgentDetailsScreen))
 const ConnectAgent = inConnectedAgentsRoot(ConnectAgentScreen)
 const AgentMemories = inConnectedAgentsRoot(holdingAgentCode(AgentMemoriesScreen))
@@ -41,11 +43,14 @@ const HcpConnect = inConnectedAgentsRoot(HcpConnectScreen)
 const HcpNewMemory = inConnectedAgentsRoot(holdingAgentCode(HcpNewMemoryScreen))
 const HcpWhatItSaw = inConnectedAgentsRoot(holdingAgentCode(HcpWhatItSawScreen))
 const HcpAgentDetails = inConnectedAgentsRoot(holdingAgentCode(HcpAgentDetailsScreen))
+// Requests inside the root: approving an HCP grant there runs the grant's record hook, which the root registers.
+const Requests = inConnectedAgentsRoot(VtaRequests)
 
 /**
  * The My Agent tab. With agent connect's developer switch off, the VTA's screens (`VtaStack.tsx`'s lists), as always.
  * With it on (§7.8), the tab opens on the AI agents, with the rooms beside them, and the VTA's screens move under
- * Settings as "My VTA" (`VtaStack`).
+ * Settings as "My VTA" (`VtaStack`), all but Requests: the tab's badge counts what waits, so Requests is here, opened
+ * from the AI agents' row, a notification and My VTA's card (`requestsRoute`).
  */
 /** The ConnectAgent screen's id: one per persona it is opened for, else one shared by every other way in. */
 export const connectAgentScreenId = (params: MyAgentStackParams[Screens.ConnectAgent]): string =>
@@ -161,6 +166,12 @@ const MyAgentStack: React.FC<MyAgentStackProps> = ({ route, navigation }) => {
           options={({ route }) => ({ title: route.params.name, ...ScreenOptionsDictionary[Screens.HcpAgentDetails] })}
         />
       ) : null}
+      {/* What waits for this phone's decision, where the tab's badge points: over the AI agents, so Back reaches them. */}
+      <Stack.Screen
+        name={Screens.VtaRequests}
+        component={Requests}
+        options={{ title: t('Screens.VtaRequests'), ...ScreenOptionsDictionary[Screens.VtaRequests] }}
+      />
       {roomScreens(Stack, { t, options: ScreenOptionsDictionary })}
     </Stack.Navigator>
   )

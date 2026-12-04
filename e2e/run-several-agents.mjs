@@ -32,7 +32,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { dumpSource, ensureAppium, existsTestId, scrollToTestId, sleep, stopAppium, tapTestId, waitForTestId } from "./lib/driver.js";
 import { makeDriver, textOf, unlockToHome } from "./lib/keyringRoles.js";
-import { pasteLinkOnScanScreen, openMyVta } from "./lib/flows.js";
+import { pasteLinkOnScanScreen, openMyVta, onAiAgents } from "./lib/flows.js";
 import { runGrouped, TIMED_OUT } from "./lib/groupRun.js";
 import { buildLacks } from "./lib/buildHas.js";
 import { APP_ID } from "./lib/config.js";
@@ -618,6 +618,7 @@ try {
       const wText = waiting.length ? await txt(d, waiting[0]) : null;
       await shot(d, "agents-r3-other-waiting");
       log(`R3: AgentOtherWaiting ${waiting.join(",") || "none"} "${wText}" (${since("R3")})`);
+      // My VTA's Requests card opens the one Requests screen, in the My Agent tab (where the tab's badge is).
       await scrollToTestId(d, "AgentRequestsRow", 6).catch(() => undefined);
       await tapTestId(d, "AgentRequestsRow", 10000).catch(() => undefined);
       const others = await existsTestId(d, "RequestsOtherAgents", 10000);
@@ -643,6 +644,9 @@ try {
           await sleep(1000);
           left = await existsTestId(d, "DenyConsentButton", 500);
         }
+        // Requests is in the My Agent tab, so Back lands on AI agents. "R3 rule off" opens My VTA again either way.
+        await d.back().catch(() => undefined);
+        log(`R3: back from Requests on AI agents: ${await onAiAgents(d, 5000)}`);
         return { ok: !left, detail: left ? "the card stays" : "declined" };
       });
     } else rows.skip("R3 decided on A", r3.ok ? "no RequestsSwitch_ to tap" : "the Requests screen was not reached");

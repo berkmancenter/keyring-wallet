@@ -7,9 +7,10 @@
  * them, nothing waiting, can't reach the agent, done — is decided by
  * `requestsView`.
  *
- * Back always leads to "Your agent": a notification opens this screen with
- * nothing under it, so the header's back is supplied here when the stack has
- * none.
+ * Back always leads to the screen this one opened over: "Your agent", or the
+ * AI agents where Requests is in the My Agent tab (agent connect on, where the
+ * tab's badge counts what waits). A link that opens this screen with nothing
+ * under it gets the header's back from here, to that same screen.
  *
  * @module trust-tasks/screens/VtaRequests
  */
@@ -27,6 +28,7 @@ import { useTheme } from '../../../contexts/theme'
 import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
 import { vtaAgent } from '../module/vtaAgent'
+import { openVtaScreen } from '../module/vtiLinks'
 import { shownApprovals } from '../module/waitingRequests'
 
 import { agentHomeScreen } from './agentHome'
@@ -36,11 +38,19 @@ import { requestsView } from './requestsView'
 import { useRoomAboveTabBar } from './aboveTabBar'
 
 type Nav = {
-  getState: () => { index?: number } | undefined
+  getState: () => { index?: number; routeNames?: string[] } | undefined
   goBack: () => void
-  navigate: (name: string) => void
+  navigate: (name: string, params?: object) => void
   replace: (name: string) => void
   setOptions: (options: object) => void
+}
+
+/**
+ * The screen Requests goes back to when nothing is under it: the AI agents in the My Agent tab's stack (agent connect
+ * on), else the VTA's home for the link state.
+ */
+export function requestsHome(routeNames: readonly string[] | undefined, home: Screens): Screens {
+  return routeNames?.includes(Screens.AiAgents) ? Screens.AiAgents : home
 }
 
 const VtaRequests: React.FC = () => {
@@ -101,10 +111,14 @@ const VtaRequests: React.FC = () => {
   // Whether a screen of this stack is under this one. Not `canGoBack()`: that
   // is true whenever the tabs can go back, and their "back" is the first tab.
   const hasUnder = useCallback(() => Number(navigation.getState()?.index ?? 0) > 0, [navigation])
+  const home = useCallback(
+    () => requestsHome(navigation.getState()?.routeNames, agentHomeScreen(state.link)),
+    [navigation, state.link]
+  )
   const toAgent = useCallback(() => {
     if (hasUnder()) navigation.goBack()
-    else navigation.replace(agentHomeScreen(state.link))
-  }, [navigation, hasUnder, state.link])
+    else navigation.replace(home())
+  }, [navigation, hasUnder, home])
   // Opened by a link there is nothing under this screen: give the header its back.
   useLayoutEffect(() => {
     if (hasUnder()) return
@@ -116,8 +130,8 @@ const VtaRequests: React.FC = () => {
   }, [navigation, toAgent, hasUnder])
   // Not linked: there is nothing to decide; My Agent says what to do.
   useEffect(() => {
-    if (view.mode === 'notLinked') navigation.replace(agentHomeScreen(state.link))
-  }, [view.mode, navigation, state.link])
+    if (view.mode === 'notLinked') navigation.replace(home())
+  }, [view.mode, navigation, home])
 
   const [retrying, setRetrying] = useState(false)
   const onTryAgain = useCallback(async () => {
@@ -203,7 +217,7 @@ const VtaRequests: React.FC = () => {
                 <Button
                   title={t('Requests.AskMeRow')}
                   buttonType={ButtonType.Primary}
-                  onPress={() => navigation.navigate(Screens.VtaAskMe)}
+                  onPress={() => openVtaScreen(navigation, Screens.VtaAskMe)}
                   testID={testIdWithKey('RequestsAskMe')}
                 />
               </View>

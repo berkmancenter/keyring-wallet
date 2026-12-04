@@ -40,6 +40,7 @@ import { useCommunityJourneysOf } from '../module/communityJourney'
 import { COMMUNITY_CHANGED_EVENT, VTI_PERSONA_DELIVERIES_EVENT } from '../module/communityChanged'
 import { communityNameIsStale, refreshPublishedNameThrottled } from '../module/communityNameRefresh'
 import { communityTarget } from '../module/vtiCommunityLink'
+import { openRequests } from '../module/vtiLinks'
 import { isAgentRoomsEnabled } from '../../connected-agents/agentRoomsFlag'
 import { RoomsCard } from '../../rooms/components/RoomsCard'
 import { useMyRooms } from '../../rooms/useMyRooms'
@@ -1032,7 +1033,8 @@ const VtaAgentHome: React.FC = () => {
         <SectionRule />
         <RequestsSection
           waiting={waiting}
-          onOpen={() => go(Screens.VtaRequests)}
+          // Requests is the My Agent tab's with agent connect on, where the tab's badge counts what waits.
+          onOpen={() => openRequests(navigation as unknown as Parameters<typeof openRequests>[0])}
           onAskMe={() => go(Screens.VtaAskMe)}
           onWhoApproves={isTrustedApproversEnabled() ? () => go(Screens.VtaTrustedApprovers) : undefined}
         />

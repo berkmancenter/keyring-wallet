@@ -6,9 +6,10 @@
  * (`failed`): the agent still holds it undecided, so the person can answer
  * again (al-phone, 10-05: a failed Approve left the list, and the badge with
  * it). Decided and expired requests do not wait.
- * This is the one count the app shows: the badge on the My Agent tab and the
- * "something waits" banner on "Your agent" read it from here, so they agree,
- * and neither needs the agent screen to have been opened.
+ * This is the one count the app shows: the badge on the My Agent tab, the
+ * Requests row above the AI agents list (where that badge leads, with agent
+ * connect on) and the "something waits" banner on "Your agent" read it from
+ * here, so they agree, and none needs the agent screen to have been opened.
  *
  * @module trust-tasks/module/waitingRequests
  */

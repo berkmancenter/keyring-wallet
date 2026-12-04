@@ -424,6 +424,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AiAgentsScreen.tsx -> revoke',
       'screens/agents/AiAgentsScreen.tsx -> screens/AgentListView',
       'screens/agents/AiAgentsScreen.tsx -> screens/ConnectScanView',
+      // The Requests row above the AI agents: the tab badge's target.
+      'screens/agents/AiAgentsWithRequests.tsx -> components/RequestsWaitingRow',
       'screens/agents/ConnectAgentScreen.tsx -> ConnectedAgentsProvider',
       'screens/agents/ConnectAgentScreen.tsx -> agentCodeHooks',
       'screens/agents/ConnectAgentScreen.tsx -> chat/useAgentChat',
