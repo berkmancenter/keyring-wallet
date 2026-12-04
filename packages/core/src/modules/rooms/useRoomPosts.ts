@@ -392,6 +392,14 @@ export function useRoomPosts(
   const listingsInFlight = useRef(0)
   // The version the window below what is held was last asked under, and whether it answered: asked once per version.
   const olderAsked = useRef<{ below: number; settled: boolean } | undefined>(undefined)
+  /**
+   * The "load older" under way: when it was asked, how many posts were drawn then, and how many read rounds and key
+   * windows it has taken. Said when it starts and when its page is drawn, so a report gives the time per scroll (a
+   * scroll up took 2-3 s, and only each agent trip was in the log).
+   */
+  const olderLoad = useRef<{ at: number; drawnBefore: number; rounds: number; windows: number } | undefined>(undefined)
+  /** How many posts the last draw showed, read by "load older" for its line. */
+  const drawnCount = useRef(0)
   // Coming back into view catches up at once instead of a tick later.
   const resumed = useRef(false)
   // Ticks still to pass after a failed poll. Kept across leaving and coming back, so a member whose agent is failing
@@ -834,6 +842,7 @@ export function useRoomPosts(
     const postsOf = (notes: NoteSummary[]) => withRepliesToReactions(notes.map(postOfSummary))
     const put = (drawn: RoomPost[]) => {
       drawnFrom.current = { posts: drawn, listing }
+      drawnCount.current = drawn.length
       setPosts(drawn)
     }
     const draw = (notes: NoteSummary[]) => put(postsOf(notes))
@@ -846,6 +855,7 @@ export function useRoomPosts(
       if (olderAsked.current?.below === below) return !olderAsked.current.settled
       const asked = { below, settled: false }
       olderAsked.current = asked
+      if (olderLoad.current) olderLoad.current.windows += 1
       const askedFor = reads.current
       const olderOn = openedAt.current
       const olderAs = actingAsNow.current?.did
@@ -866,6 +876,9 @@ export function useRoomPosts(
           if (droppedAsRefused(e, olderOn, olderAs)) return
           if (reads.current !== askedFor || olderAsked.current !== asked) return
           olderAsked.current = undefined
+          const load = olderLoad.current
+          olderLoad.current = undefined
+          if (load) service.note?.(`[Room] ${logRef(roomId)} older page failed after ${Date.now() - load.at} ms`)
           setLoadingOlder(false)
         }
       )
@@ -874,6 +887,7 @@ export function useRoomPosts(
     const show = () => {
       const drawn = postsOf(page)
       put(drawn)
+      if (olderLoad.current) olderLoad.current.rounds += 1
       // A page short of the posts it is counted in, with records left, reads on by the shortfall. Only once a page
       // is read: on a private room a note's title is sealed with its body, so the listing cannot tell one. On an open
       // room the notes it can tell were never read, so a shortfall round reads only what may be a chat post.
@@ -884,6 +898,16 @@ export function useRoomPosts(
       }
       // Every record held is drawn and the posts still fall short: the window below is asked, once per lowest version.
       if (counted < wanted.current && listing.older && readOlder(listing)) return
+      const load = olderLoad.current
+      olderLoad.current = undefined
+      if (load)
+        service.note?.(
+          `[Room] ${logRef(roomId)} older page drawn: ${drawn.length - load.drawnBefore} more posts in ${
+            Date.now() - load.at
+          } ms, ${load.rounds} read round${load.rounds === 1 ? '' : 's'}, ${load.windows} key window${
+            load.windows === 1 ? '' : 's'
+          }`
+        )
       setRefreshing(false)
       setLoadingOlder(false)
     }
@@ -1026,9 +1050,13 @@ export function useRoomPosts(
   const loadOlder = useCallback(() => {
     setLoadingOlder(true)
     wanted.current += POSTS_PAGE
+    olderLoad.current = { at: Date.now(), drawnBefore: drawnCount.current, rounds: 0, windows: 0 }
+    service?.note?.(`[Room] ${logRef(roomId)} older page asked: ${POSTS_PAGE} more after ${drawnCount.current}`)
     setShown((n) => n + POSTS_PAGE)
-  }, [])
+  }, [service, roomId])
   const refresh = useCallback(() => {
+    // A refresh is not a "load older": its page is not said as one.
+    olderLoad.current = undefined
     setRefreshing(true)
     wanted.current = POSTS_PAGE
     setShown(POSTS_PAGE)

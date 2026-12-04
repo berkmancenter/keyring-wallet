@@ -7,8 +7,6 @@
  * - Revoke opens `HcpRevokeSheet` over `useHcpActions().revoke`, as the list's Revoke does; after it the listing is
  *   read again, so the details show the revoke's status line. While the details are open, a revoked connection's
  *   notice is polled (`HcpNoticePoll`, as on the list), so its line moves from "Telling…" to "was told at <time>".
- * - "New memory", under "What <name> remembers", opens `HcpNewMemory` (frame 51: the design opens it from here), which
- *   goes back here once saved.
  * - "What it saw" opens `HcpWhatItSaw` (frame 53), as the same action on the list row does (frame 52).
  * - "Answers other people" is `HcpAnswersRow` over `useHcpAnswers()`: drawn only for a connection whose grant names a
  *   Client Operator id, since the directive applies to the operator.
@@ -77,7 +75,6 @@ const HcpAgentDetailsScreen: React.FC<HcpAgentDetailsScreenProps> = ({ navigatio
         connection={connection}
         now={new Date()}
         formatTime={(iso) => formatAgentTime(Date.parse(iso))}
-        onNewMemory={() => navigation.navigate(Screens.HcpNewMemory, { id: connection.id, name: connection.name })}
         onRevoke={() => setRevoking(true)}
         onWhatItSaw={() =>
           navigation.navigate(Screens.HcpWhatItSaw, { id: hcpHandle(connection), name: connection.name })

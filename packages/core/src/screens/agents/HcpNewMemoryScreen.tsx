@@ -4,7 +4,7 @@
  *
  * - "Save" adds the text as a person-declared `general_preferences` entry (`hcp/newMemory.ts`: tokenless, its subject
  *   the session's manager DID), in the language the app is showing.
- * - Once saved, the screen goes back to where it was opened from and a short "Memory saved." toast shows.
+ * - Once saved, the screen goes back to where it was opened from and a short "Note saved." toast shows.
  *
  * As the design draws it, New memory opens from the agent's details, under "What <name> remembers"
  * (`HcpAgentDetailsScreen.tsx`).
@@ -53,7 +53,7 @@ const HcpNewMemoryScreen: React.FC<HcpNewMemoryScreenProps> = ({ navigation, rou
     [hcp, toastBottomOffset]
   )
   // Whether this screen is still shown. A save can finish after the person has left (Back while it was sending): the
-  // view then says nothing, so "Memory saved." is shown from here, wherever the person is now.
+  // view then says nothing, so "Note saved." is shown from here, wherever the person is now.
   const shown = useRef(true)
   useEffect(() => {
     shown.current = true
