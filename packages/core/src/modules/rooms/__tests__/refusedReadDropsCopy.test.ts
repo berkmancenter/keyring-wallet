@@ -29,6 +29,8 @@ const LAB = 'did:webvh:lab'
 const ME = { did: 'did:key:persona-a' }
 const ROOM = 'did:webvh:room:0123456789abcdef'
 const NOW = Date.now()
+/** A code no build knows: put together here, so it is not read as one this module names (roomsLogWordsGuard). */
+const UNKNOWN = ['rooms/keys/browse', 'somethingNew'].join(':')
 
 /** The agent's `trust-task-error` answer to the listing, read as the client reads it. */
 const refusal = (code: string, details?: unknown) =>
@@ -148,7 +150,7 @@ describe("a refused read and the room's kept copy", () => {
   it.each<[string, Error]>([
     ['hostUnreachable leaves the copy', refusal('rooms/keys/browse:hostUnreachable')],
     ['a bare permissionDenied leaves the copy', refusal('permissionDenied')],
-    ['a code this build does not know leaves the copy', refusal('rooms/keys/browse:somethingNew')],
+    ['a code this build does not know leaves the copy', refusal(UNKNOWN)],
     ['the host refusing for another reason leaves the copy', refusal('rooms/keys/browse:hostRefused', { code: 'x' })],
     ['the host refusing without a code leaves the copy', refusal('rooms/keys/browse:hostRefused')],
     ['the code in another refusal leaves the copy', refusal('taskFailed', { code: 'permissionDenied' })],
@@ -166,7 +168,7 @@ describe("a refused read and the room's kept copy", () => {
     const OTHER: [string, Error][] = [
       ['hostUnreachable', refusal('rooms/keys/browse:hostUnreachable')],
       ['a bare permissionDenied', refusal('permissionDenied')],
-      ['a code this build does not know', refusal('rooms/keys/browse:somethingNew')],
+      ['a code this build does not know', refusal(UNKNOWN)],
       ['no answer', new VtaNoAnswer(ROOMS_TASK.keysBrowse, 30_000)],
     ]
 
@@ -280,7 +282,7 @@ describe("a refused read and the room's kept copy", () => {
   })
 
   it("reads a service's own refusal by the answer it passes on", () => {
-    const passedOn = new RoomsRefused('listNotes', 'x', false, 'x', refusal('rooms/keys/browse:notAMember'))
+    const passedOn = new RoomsRefused('listNotes', 'hostRefused', false, 'x', refusal('rooms/keys/browse:notAMember'))
     expect(saysMayNotRead(passedOn)).toBe(true)
     expect(saysMayNotRead(new RoomsRefused('listNotes', 'notAMember', false))).toBe(false)
     expect(saysMayNotRead(undefined)).toBe(false)
