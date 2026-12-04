@@ -91,8 +91,10 @@ export function useRecordSending(
 
   const read = on && features?.roomId === roomId ? features.features : undefined
   const replies = permits(read, NEEDS.reply)
-  // In an open room too, at put 0.5 (agentRoomsService `sendOpenRecord`).
-  const reactions = permits(read, NEEDS.reaction)
+  // Not offered in an open room yet, though the service can send them (`sendOpenRecord`): the agent's plugin reads a
+  // reaction there as a reply to the record it answers, so one on an agent's message would wake that agent. Offered
+  // there once the plugin skips reactions.
+  const reactions = !open && permits(read, NEEDS.reaction)
   const typedMessages = !open && permits(read, NEEDS.typed)
 
   const canChange = useCallback(
