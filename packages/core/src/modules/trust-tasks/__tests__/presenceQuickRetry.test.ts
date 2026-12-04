@@ -69,10 +69,12 @@ function world() {
   }
 }
 
+/** The log's warnings, caught so the test can read them (releaseWarn writes through console.warn). */
+let warn: jest.SpyInstance
 beforeEach(() => {
   forgetAllVersions()
   presenceRegistryForTests()
-  jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+  warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
 })
 afterEach(() => jest.restoreAllMocks())
 
@@ -125,7 +127,7 @@ describe('presence after a failed tick', () => {
     w.later(PRESENCE_QUICK_RETRY_MS)
     w.scheduled[0].fn()
     await new Promise((r) => setImmediate(r))
-    expect(w.asked.length).toBe(before)
+    expect(w.asked).toHaveLength(before)
   })
 
   it('the quick try is skipped when another tick ran less than 15 s before it', async () => {
@@ -138,7 +140,7 @@ describe('presence after a failed tick', () => {
     const before = w.asked.length
     w.scheduled[0].fn()
     await new Promise((r) => setImmediate(r))
-    expect(w.asked.length).toBe(before)
+    expect(w.asked).toHaveLength(before)
   })
 })
 
@@ -151,9 +153,7 @@ describe('one presence loop at a time', () => {
       expect(presenceLoopRunningForTests()).toBe(true)
       const second = renderHook(() => useAgentPresence(port))
       expect(presenceLoopRunningForTests()).toBe(true)
-      expect((console.warn as jest.Mock).mock.calls.flat().join('\n')).toContain(
-        'a second start replaced the running loop'
-      )
+      expect(warn.mock.calls.flat().join('\n')).toContain('a second start replaced the running loop')
       // The first one's cleanup leaves the second running.
       first.unmount()
       expect(presenceLoopRunningForTests()).toBe(true)
