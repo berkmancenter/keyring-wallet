@@ -29,6 +29,7 @@ import { useAgentSession } from './agentSession'
 import { isRecordJson, newestFirst, postOf, type RoomPost, withRepliesToReactions } from './roomPosts'
 import { inertFlags, toInertText } from './inertText'
 import { dropKeptListing, keepListing, keptListing } from './keptListings'
+import { listingOvertaken, listingSentAs } from './listingOrder'
 import {
   type CachedPost,
   emptyMessageCache,
@@ -38,6 +39,7 @@ import {
   readRoomPostsBeforeRoom,
 } from './messageCache'
 import { isRoomsNewestFirstOn, ROOM_HEAD_WINDOW } from './newestFirstSwitch'
+import { saysMayNotRead } from './readRefused'
 import { logRef } from './roomsLogWords'
 import {
   RECORD_UNOPENED_REASONS,
@@ -428,6 +430,37 @@ export function useRoomPosts(
   const listFailedOn = useRef<number | undefined>(undefined)
   const pollFailedOn = useRef<number | undefined>(undefined)
 
+  // A read of the room's listing, the first or a later one, refused because the member may not read the room: the copy
+  // is dropped and the posts come off the screen. False for any other failure, which is its caller's to handle: also
+  // for one sent before a listing that has succeeded since (listingOrder), or asked of another service or sent as
+  // another identity than this screen's now.
+  const serviceNow = useRef(service)
+  serviceNow.current = service
+  const droppedAsRefused = useCallback(
+    (e: unknown, sentOn: number | undefined, askedAs: string | undefined): boolean => {
+      if (!service || !saysMayNotRead(e) || listingOvertaken(e)) return false
+      if (serviceNow.current !== service || actingAsNow.current?.did !== listingSentAs(e, askedAs)) return false
+      dropKeptListing(service, roomId)
+      const wallet = service.runsOn
+      if (isCacheWallet(wallet)) void emptyMessageCache(wallet, { room: roomId }, 'refused').catch(() => undefined)
+      // Another room is open under the same screen: its posts are its own.
+      if (opened.current?.roomId !== roomId) return true
+      seeded.current = undefined
+      confirmed.current = false
+      takenDown.current = listingNow.current
+      reads.current.notes.clear()
+      listFailedOn.current = sentOn
+      setListing(undefined)
+      setPosts(undefined)
+      setFailed(true)
+      notePoll(false)
+      setRefreshing(false)
+      setLoadingOlder(false)
+      return true
+    },
+    [service, roomId, notePoll]
+  )
+
   // Before the room is known: the wallet's kept copy, drawn by the identity this phone itself says acts in its community
   // (readRoomPostsBeforeRoom), so a cold start opens on it without waiting for the first rooms listing (279.3: 6 s).
   const seedBeforeRoom = options.seedBeforeRoom === true
@@ -482,6 +515,8 @@ export function useRoomPosts(
     const sentOn = openedAt.current
     askedAt.current = Date.now()
     confirmed.current = false
+    // The first listing failed: a kept copy read after it is not drawn.
+    let listingFailed = false
     if (!seeded.current && (!listingNow.current || listingNow.current === opened.current?.listing)) {
       const kept = keptListing<Listing>(service, roomId)
       if (kept) {
@@ -498,7 +533,7 @@ export function useRoomPosts(
     if (!seeded.current && !listingNow.current && cache && me && isCacheWallet(wallet))
       readRoomPosts(wallet, me.did, roomId).then(
         (copy) => {
-          if (!current || !copy || confirmed.current || seeded.current) return
+          if (!current || !copy || confirmed.current || listingFailed || seeded.current) return
           const seed = seedOf(copy.posts, reads.current.notes)
           seeded.current = seed
           seedFrom.current = 'wallet copy'
@@ -519,13 +554,12 @@ export function useRoomPosts(
         notePoll(false)
       },
       (e: unknown) => {
-        if (!current) return
+        listingFailed = true
+        if (droppedAsRefused(e, sentOn, me?.did) || !current) return
         // A kept listing nothing has confirmed is not shown: the room may be left since, or no longer readable.
         dropKeptListing(service, roomId)
-        // Refused: the wallet's copy goes too, whatever drew it (rooms/messageCache).
-        if (e instanceof RoomsRefused && isCacheWallet(wallet))
-          void emptyMessageCache(wallet, { room: roomId }, 'refused').catch(() => undefined)
-        if (seeded.current && listingNow.current === seeded.current) {
+        // Also a copy given to be drawn and not drawn yet.
+        if (seeded.current && (!listingNow.current || listingNow.current === seeded.current)) {
           seeded.current = undefined
           setListing(undefined)
           setPosts(undefined)
@@ -538,7 +572,7 @@ export function useRoomPosts(
     return () => {
       current = false
     }
-  }, [service, roomId, enabled, generation, notePoll, afterListings])
+  }, [service, roomId, enabled, generation, notePoll, afterListings, droppedAsRefused])
 
   const listed = !!listing
   // In view and listed: the room's watch is armed from the newest version held (each poll arms it again, above).
@@ -589,6 +623,7 @@ export function useRoomPosts(
         return
       askedAt.current = Date.now()
       const sentOn = openedAt.current
+      const askedAs = actingAsNow.current?.did
       counted(
         listingsInFlight,
         () => service.listNotes(roomId, { sinceVersion: newestVersion(listingNow.current?.notes ?? []) }),
@@ -603,6 +638,7 @@ export function useRoomPosts(
             // session it was sent on, so only a session opened since asks again at once.
             const fullOn = openedAt.current
             const size = Math.min(1000, Math.max(ROOM_HEAD_WINDOW, now.notes.length))
+            const fullAs = actingAsNow.current?.did
             counted(listingsInFlight, () => listHead(service, roomId, size), afterListings).then(
               (full) => {
                 if (!current) return
@@ -610,7 +646,8 @@ export function useRoomPosts(
                 keepListing(service, roomId, replaced)
                 setListing(replaced)
               },
-              () => {
+              (e: unknown) => {
+                if (droppedAsRefused(e, fullOn, fullAs)) return
                 skips.current = POLL_SKIPS_AFTER_FAILURE
                 pollFailedOn.current = fullOn
                 if (current) notePoll(true)
@@ -627,7 +664,8 @@ export function useRoomPosts(
           // New posts go first (the chat draws them at its bottom); the posts already shown stay shown.
           if (merged.added > 0) setShown((n) => n + merged.added)
         },
-        () => {
+        (e: unknown) => {
+          if (droppedAsRefused(e, sentOn, askedAs)) return
           // What is shown stays, and the next ticks give the agent room. The first failure is said; more say nothing.
           skips.current = POLL_SKIPS_AFTER_FAILURE
           pollFailedOn.current = sentOn
@@ -663,7 +701,7 @@ export function useRoomPosts(
       signalTick.current = undefined
       owedSignal.current = false
     }
-  }, [service, roomId, enabled, live, listed, notePoll, afterListings])
+  }, [service, roomId, enabled, live, listed, notePoll, afterListings, droppedAsRefused])
 
   // Until the room is known, a copy drawn before it is drawn as the identity it was of, so the member's own posts are on
   // their side from the start and nothing moves when the room arrives.
@@ -705,6 +743,8 @@ export function useRoomPosts(
       const asked = { below, settled: false }
       olderAsked.current = asked
       const askedFor = reads.current
+      const olderOn = openedAt.current
+      const olderAs = actingAsNow.current?.did
       counted(
         listingsInFlight,
         () => service.listNotes(roomId, { head: ROOM_HEAD_WINDOW, beforeVersion: below }),
@@ -718,7 +758,8 @@ export function useRoomPosts(
           keepListing(service, roomId, joined)
           setListing(joined)
         },
-        () => {
+        (e: unknown) => {
+          if (droppedAsRefused(e, olderOn, olderAs)) return
           if (reads.current !== askedFor || olderAsked.current !== asked) return
           olderAsked.current = undefined
           setLoadingOlder(false)
@@ -796,7 +837,7 @@ export function useRoomPosts(
     return () => {
       current = false
     }
-  }, [service, roomId, listing, shown, drawnAs, afterListings])
+  }, [service, roomId, listing, shown, drawnAs, afterListings, droppedAsRefused])
 
   // The owner's own agents' posts carry the agent mark (P1, fb-P1d), by their writer. Empty with the P1 switch off or
   // outside the agent-connect services: no post is marked, and the posts are the same array.
@@ -905,7 +946,8 @@ export function useRoomPosts(
   }, [back, failed, listing, pollFailed])
 
   return {
-    posts: marked,
+    // Of a listing only: never posts still held, or about to be drawn, when there is none.
+    posts: listing ? marked : undefined,
     hasOlder: !!listing && (listing.notes.length > shown || !!listing.older),
     check: listing?.check,
     incomplete: !!listing && !listing.complete,
