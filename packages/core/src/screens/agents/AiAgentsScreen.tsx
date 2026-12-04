@@ -10,10 +10,10 @@
  *   {@link LIST_LOAD_WAIT_MS} with nothing to show, or that failed with nothing read, draws "Couldn't load your agents."
  *   with "Try again", which reads the list again. A read that lands later replaces the line with the list.
  *
- * Where the administered VTA serves the HCP lane (`useHcpLane()`, Alberto 2026-12-02), this screen draws the HCP list
- * instead (`HcpAgentListView` over `useHcpConnections()`; backlog 2 R1, "Decided here"; backlog 4 part 5): its Connect
- * opens the scanner, and the link read goes to `HcpConnect`; a tap on a card opens `HcpAgentDetails`. One screen never
- * shows both lists or two Connect buttons. Elsewhere (no VTA, a VTA without the lane, or no answer in time) the base
+ * Where the administered VTA serves the HCP lane (`useHcpLane()`, Alberto 2026-12-02), this screen draws both lists, one
+ * at a time behind a two-way switch (`BothLists`, #1443): the base list, and the HCP list (`HcpAgentListView` over
+ * `useHcpConnections()`), whose cards open `HcpAgentDetails`. One Connect shows at a time; either opens one scanner, and
+ * the code read decides the path. Elsewhere (no VTA, a VTA without the lane, or no answer in time) the base
  * list is drawn exactly as before, and no HCP hook is called. While the answer for this VTA is not in, a neutral
  * loading state, so the tab never draws one list and then the other.
  */
@@ -316,7 +316,7 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigati
         <AgentExtendSheet agent={open} onClose={close} onLine={note(open.id, 'extend')} onSettled={settled(open.id)} />
       ) : null}
       {open && sheet?.kind === 'revoke' ? (
-        <AgentRevokeSheet agentId={open.id} name={open.name} onClose={close} />
+        <AgentRevokeSheet agentId={open.id} name={open.name} hasRooms={open.hasRooms} onClose={close} />
       ) : null}
     </>
   )

@@ -146,6 +146,8 @@ export interface CredentialMemoryPort {
 
 export type GivePorts = {
   clock: () => number
+  /** The VTA `access` asks (the one linked now). A record of another VTA is not read or changed. */
+  vtaDid?: string
   /** The phone's secure generator (`agent.kms.randomBytes`). */
   randomBytes: (length: number) => Uint8Array
   connections: { get(id: string): Promise<AgentConnection | undefined> }
@@ -266,7 +268,7 @@ export async function giveCredential(ports: GivePorts, input: GiveInput): Promis
   }
 
   // 3. `act` read before, kept.
-  const before = await readAgentEntry(ports.access, record)
+  const before = await readAgentEntry(ports.access, record, ports.vtaDid)
   if (before.kind === 'unknown') return end(UNREACHABLE)
   if (before.kind === 'notListed' || !entryLive(before.entry, ports.clock())) return end(refused('notActive'))
   const actBefore = before.entry.act
@@ -346,7 +348,7 @@ export async function giveCredential(ports: GivePorts, input: GiveInput): Promis
   }
 
   // 7. `act` read after, compared. Reported, never repaired here.
-  const after = await readAgentEntry(ports.access, record)
+  const after = await readAgentEntry(ports.access, record, ports.vtaDid)
   const actAfter = after.kind === 'listed' ? after.entry.act : undefined
   if (after.kind !== 'listed' || actKey(actAfter) !== actKey(actBefore))
     ports.onActDrift?.(record.id, actBefore, actAfter)

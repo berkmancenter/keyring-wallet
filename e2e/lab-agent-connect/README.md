@@ -290,7 +290,7 @@ and a restart) are the stack's other commands; its admin signs in with ref-25's 
 from the environment run.mjs gives it (`stack.mjs`'s header lists them), so it can also be run by hand.
 
 The pins are in `lab.config.json`'s `hcp` block: the VTA and mediator images by tag and image id
-(`docker image inspect`), how each image was built (the VTA: VTI `5175314c`, the first commit that serves A7's
+(`docker image inspect`), how each image was built (the VTA: VTI release tag `vta-service-v0.95.0` (`2c5ecbc1`; was `5175314c`, the first commit that served A7's
 `hcp/directives/set`, with the features
 `setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh,hcp`, and the exact `docker build`, in `hcp.vta.build`), and the
 CLI's sha256. The base pins do not move for it. A mismatch refuses the run; nothing is pulled, built or moved by it.
@@ -364,7 +364,7 @@ Step 7.29's work package D5, the image and lab for rooms: with `LAB_HCP_ROOMS=1`
 runs the VTC that hosts the lab's rooms, so one stack serves HCP (the VTA with `hcp`) and rooms (the same VTA's
 `rooms/keys/*`, and the VTC as the room host and community).
 
-- **The image.** `hcp.vtc` in `lab.config.json`: `vtc:5175314c`, pinned by image id, built from the VTA's own VTI commit
+- **The image.** `hcp.vtc` in `lab.config.json`: `vtc:2c5ecbc1`, pinned by image id, built from the VTA's own VTI commit
   (a check refuses a VTC from another commit, so the room host and the VTA that mints room presentations speak the same
   `rooms/*` versions). Its Dockerfile is `hcp/vtc.Dockerfile`, openvti-starter's `docker/vtc.Dockerfile` byte for byte
   (its sha256 is the pin's and the image's label; a test checks it). The lab does not run openvti-starter.

@@ -5,6 +5,7 @@
  * @module connected-agents/status
  */
 
+import { belongsToOtherVta } from './revoke'
 import type { AgentConnection, AgentStatus, AgentView, MemoryRef } from './types'
 
 /** What the last reconcile learned about the agent; absent when none has run since the app started. */
@@ -93,6 +94,8 @@ export function viewOf(
     reach?: Reachability
     names: MemoryNames
     ownerName?: string
+    /** The VTA linked now: a record connected through another one is marked `otherVta`. */
+    vtaDid?: string
     /** The entry's contexts as last read back, when a reconcile has read them. */
     entryContexts?: readonly string[]
   }
@@ -116,6 +119,8 @@ export function viewOf(
     pending: record.pendingContexts.map(ref),
     memories: record.memoryContexts.filter((c) => !record.pendingContexts.includes(c)).map(ref),
     ...(opts.ownerName ? { ownerName: opts.ownerName } : {}),
+    ...(belongsToOtherVta(record, opts.vtaDid) ? { otherVta: true } : {}),
+    ...((record.rooms ?? []).length > 0 ? { hasRooms: true } : {}),
   }
 }
 

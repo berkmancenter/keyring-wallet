@@ -12,7 +12,10 @@ import { AGENT_COLORS } from './agentStyle'
  * What a revoke came to, as the views show it. `revokeAgentConnection`'s `RevokeOutcome` (revoke.ts) fits it as it
  * is; the views name only the kinds they draw, so they do not import revoke.ts (the revoke is wired by the caller).
  */
-export type RevokeViewOutcome = { kind: 'revoked' } | { kind: 'notConfirmed' } | { kind: 'unreachable' }
+export type RevokeViewOutcome =
+  | { kind: 'revoked' }
+  | { kind: 'notConfirmed'; reason?: string }
+  | { kind: 'unreachable' }
 
 export interface RevokeOutcomeNoticeProps {
   name: string
@@ -58,7 +61,9 @@ const RevokeOutcomeNotice: React.FC<RevokeOutcomeNoticeProps> = ({ name, outcome
   const line =
     outcome.kind === 'unreachable'
       ? t('ConnectedAgents.RevokeUnreachable', { name })
-      : t('ConnectedAgents.RevokeNotConfirmedBody', { name })
+      : outcome.reason === 'otherVta'
+        ? t('ConnectedAgents.RevokeOtherVta', { name })
+        : t('ConnectedAgents.RevokeNotConfirmedBody', { name })
   return (
     <View style={styles.box} testID={testIdWithKey('RevokeOutcomeNotice')} accessibilityRole="alert">
       <View style={styles.head}>

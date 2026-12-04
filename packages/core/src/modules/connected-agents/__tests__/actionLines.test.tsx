@@ -42,6 +42,7 @@ const EVERY_KEY: Record<AgentActionLineKey, true> = {
   RemoveNotAvailable: true,
   RemoveNotConfirmed: true,
   RemoveGoneUnproven: true,
+  RemoveOtherVta: true,
   KeepNotSaved: true,
   KeepNotRecorded: true,
   KeepNoCredential: true,
@@ -111,6 +112,14 @@ const row = (over: Partial<AgentRowData> = {}): AgentRowData => ({
   temporary: true,
   keyChanged: false,
   ...over,
+})
+
+describe('an action on a record of another VTA', () => {
+  it('Remove has its own line, and any other action is told as not available', () => {
+    expect(agentActionLine('remove', 'otherVta', 'Hermes')).toEqual({ key: 'RemoveOtherVta', name: 'Hermes' })
+    for (const action of ['extend', 'restore', 'addMemory', 'removeMemory', 'keepConnected'] as const)
+      expect(agentActionLine(action, 'otherVta', 'Hermes')).toEqual({ key: 'ActionNotOffered', name: 'Hermes' })
+  })
 })
 
 describe('AgentDetailsView with action lines', () => {

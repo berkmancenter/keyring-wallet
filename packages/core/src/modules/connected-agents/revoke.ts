@@ -70,6 +70,8 @@ export type RevokableConnection = {
   agentDid: string
   /** Set by `device/register`, copied by every `acl/swap-key`: what the agent is found by. */
   deviceId: string
+  /** The VTA the agent was connected through. Absent on an older record, which is then asked about as before. */
+  vtaDid?: string
   state: RevokableState
   /** Set to `true` by the reconcile when the agent changed its key without Keyring (§3.9); never set back here. */
   keyChanged: boolean
@@ -109,15 +111,29 @@ export interface RevokeDeps<C extends RevokableConnection = RevokableConnection>
   /** Sends the chat's `revoked` message (§3.9 step 3, step 7.9's chat). Left out until the chat exists. */
   tellAgent?: (record: C) => Promise<void>
   now?: () => number
+  /**
+   * The VTA that `vta` asks (the one linked now). A record with a `vtaDid` that differs is not asked about: see
+   * {@link belongsToOtherVta}. Left out, every record is asked about, as before.
+   */
+  vtaDid?: string
+}
+
+/**
+ * Whether the record was connected through a VTA other than `sessionVtaDid`, the one being asked. Such a record is
+ * neither asked about nor concluded on: that VTA's list says nothing about it. False when either DID is unknown.
+ */
+export function belongsToOtherVta(record: { vtaDid?: string }, sessionVtaDid: string | undefined): boolean {
+  return Boolean(record.vtaDid) && Boolean(sessionVtaDid) && record.vtaDid !== sessionVtaDid
 }
 
 /**
  * Why a revoke is not confirmed. `noDeviceId`: the record has no `deviceId`, so no listing was made (Keyring could not
  * ask properly, as against the VTA not answering); `listingFailed`: a listing was refused or broke off;
  * `partialListing`: the listings never reached their end; `entryRemains`: a full listing still shows the agent after
- * the last round. The views show all four as "Revoke not confirmed".
+ * the last round; `otherVta`: the record belongs to a VTA other than the one linked now, so nothing was asked. The
+ * views show all of them as "Revoke not confirmed".
  */
-export type NotConfirmedReason = 'noDeviceId' | 'listingFailed' | 'partialListing' | 'entryRemains'
+export type NotConfirmedReason = 'noDeviceId' | 'listingFailed' | 'partialListing' | 'entryRemains' | 'otherVta'
 
 /**
  * What a revoke came to. Only `revoked` is success.
@@ -218,6 +234,10 @@ export function revokeAgentConnection<C extends RevokableConnection>(
 
 async function runRevoke<C extends RevokableConnection>(deps: RevokeDeps<C>, id: string): Promise<RevokeOutcome> {
   const now = deps.now ?? Date.now
+  // A record of another VTA: nothing is asked and nothing is written (a `revoked` one still answers `revoked`).
+  const current = deps.vtaDid ? await deps.store.get(id) : undefined
+  if (current && current.state !== 'revoked' && belongsToOtherVta(current, deps.vtaDid))
+    return { kind: 'notConfirmed', reason: 'otherVta' }
   // active or expired -> revoking, before any VTA call: a restart from here on shows "Revoke not confirmed" and
   // retries, and no VDC is re-issued (`shouldReissueVdc` wants `active`). The state that decides it is read inside the
   // update, under the store's lock; a `revoking` or `revoked` record is not written.
@@ -311,6 +331,12 @@ export async function reconcileAgents<C extends RevokableConnection>(
   const records = (await deps.store.list()).filter((r) => !ids || ids.includes(r.id))
   const results: ReconcileResult[] = []
   for (const record of records) {
+    // Another VTA's record: not asked, nothing concluded or written.
+    if (belongsToOtherVta(record, deps.vtaDid)) {
+      if (record.state === 'revoking' || REVOKABLE_FROM.includes(record.state))
+        results.push({ id: record.id, kind: 'unknown' })
+      continue
+    }
     if (record.state === 'revoking') {
       results.push({ id: record.id, kind: 'revoke', outcome: await revokeAgentConnection(deps, record.id) })
       continue

@@ -31,6 +31,8 @@ export type AgentRowData = {
    * `isAgentRoomsEnabled()`. Drawn as "Answers other people: Off" or "On" under the status; left out, no line.
    */
   answersOthers?: boolean
+  /** Connected through a VTA other than the one linked now: a line says so. */
+  otherVta?: boolean
 }
 
 /** Which actions a row offers (§6 "Agent list rows"; #1060 findings 12 and 13 for Expired and Not finished). */
@@ -335,6 +337,11 @@ const AgentListView: React.FC<AgentListViewProps> = ({
                 ) : null}
                 {agent.drift ? (
                   <MemoryAccessNotice extra={agent.drift.extra} missing={agent.drift.missing} compact />
+                ) : null}
+                {agent.otherVta ? (
+                  <ThemedText style={styles.sub} testID={testIdWithKey('AgentRowOtherVta')}>
+                    {t('ConnectedAgents.OtherVtaLine')}
+                  </ThemedText>
                 ) : null}
                 {agent.status === 'notFinished' ? (
                   <ThemedText style={styles.sub}>{t('ConnectedAgents.NotFinishedLine')}</ThemedText>

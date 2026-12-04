@@ -337,6 +337,7 @@ export function connectedAgentsServices(
   const pairings = new KeyedPairingFacts(agent, clock)
   const actionPorts: ConstructorParameters<typeof AgentActions>[0] = {
     clock,
+    vtaDid,
     access,
     connections,
     vdcSign,
@@ -458,6 +459,7 @@ export function connectedAgentsServices(
   const keepIntents = new KeepConnectedIntentStore(agent)
   const keepPorts: KeepConnectedPorts = {
     clock,
+    vtaDid,
     access,
     task: ownTask,
     vdcSign,
@@ -486,13 +488,14 @@ export function connectedAgentsServices(
   // Step 7.10's revoke, for the routed container's own `revokeAgentConnection(deps, id)` (`useRevokeDeps`): the same
   // store and VTA calls the reconcile uses, so a revoke left `revoking` is the one the reconcile runs again. `tellAgent`
   // stays absent until the chat's control messages (fb-C3) give one.
-  const revokeDeps: RevokeDeps<AgentConnection> = { store: connections, vta: revokeVta, now: clock }
+  const revokeDeps: RevokeDeps<AgentConnection> = { store: connections, vta: revokeVta, now: clock, vtaDid }
   // Step 7.23's give (K23-c). Its intents and local records are keyed records; the act drift it reports is logged
   // only, and left to the details' drift (`entryContexts`, from the next reconcile's reads).
   const giveIntents = new KeyedGiveIntentStore(agent)
   const givenStore = new KeyedGivenStore(agent)
   const givePorts: GivePorts = {
     clock,
+    vtaDid,
     randomBytes,
     connections,
     access,
@@ -626,7 +629,9 @@ export function connectedAgentsServices(
     // The leftover agent contexts (#1143's repair): after the leftover pairings, never on a partial listing, and only
     // past a grace longer than any pairing, so a pairing in flight is never swept.
     await step(scope, 'contextSweep', (g) => sweepAgentContexts(g(contextSweepPorts)))
-    await step(scope, 'keepConnected', (g) => settleKeepConnected(g({ access, connections, intents: keepIntents })))
+    await step(scope, 'keepConnected', (g) =>
+      settleKeepConnected(g({ access, connections, intents: keepIntents, vtaDid }))
+    )
     // A store that cannot be read leaves no reads: no drift is shown from an older reconcile, and nothing is due.
     let records: AgentConnection[] = []
     // An abandoned run goes no further: this and the hand-over below are shared, and a newer run may own them now.
@@ -634,7 +639,7 @@ export function connectedAgentsServices(
     lastReads = new Map()
     await step(scope, 'entryReads', async (g) => {
       const listed = await g(connections).list()
-      const reads = await readAgentEntries(g(access), listed)
+      const reads = await readAgentEntries(g(access), listed, vtaDid)
       // Only a step still waited for hands over what it read.
       if (!g.live()) return
       records = listed
@@ -703,6 +708,7 @@ export function connectedAgentsServices(
   let reconciling: Promise<void> | undefined
   return {
     clock,
+    vtaDid,
     listConnections: async () => {
       try {
         return await connections.list()
