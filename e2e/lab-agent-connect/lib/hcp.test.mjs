@@ -217,6 +217,33 @@ test("the CLI's stderr: the link, the match number, the agent, the approval", ()
   assert.equal(readHcpStderr(STDERR.split("Approved")[0]).approved, null);
 });
 
+// fork.10's wording (VTA 0.95.0, 2026-12-04, trimmed; placeholder values): the number alone on a later line.
+const STDERR_FORK10 = [
+  "HCP identity did:key:z6MkAgent (new)",
+  "Connected through the mediator did:peer:2.Med.",
+  "Scan this with your phone (AI agents, Connect):",
+  "  link          https://link.trustoverip.org/t#_from=did:key:z6MkAgent&_id=b1c4&_type=/vti/flow/hcp-connect/0.1",
+  "  agent         did:key:z6MkAgent",
+  "Type this number on your phone:",
+  "",
+  "    0827",
+  "",
+  "Waiting for your approval on the phone…",
+].join("\n");
+
+test("the CLI's stderr: fork.10's number, alone on a later line, is read; the older wording still is", () => {
+  const r = readHcpStderr(STDERR_FORK10);
+  assert.equal(r.matchNumber, "0827");
+  assert.equal(r.link, "https://link.trustoverip.org/t#_from=did:key:z6MkAgent&_id=b1c4&_type=/vti/flow/hcp-connect/0.1");
+  assert.equal(r.agentDid, "did:key:z6MkAgent");
+  // Control: the older "match number" wording.
+  assert.equal(readHcpStderr(STDERR).matchNumber, "1583");
+  // Not yet printed: no number, rather than a wrong one.
+  assert.equal(readHcpStderr(STDERR_FORK10.split("    0827")[0]).matchNumber, null);
+  // A number elsewhere is not taken for it.
+  assert.equal(readHcpStderr("Waiting since 2026\n  1234\n").matchNumber, null);
+});
+
 test("the CLI's stdout: answers in order, the stop, and other lines kept apart", () => {
   const r = readHcpStdout(`${JSON.stringify(ANSWER)}\nnot json\n{"grantId":"urn:uuid:3d0b","stopped":"revoked"}\n`);
   assert.equal(r.answers.length, 1);
