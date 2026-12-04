@@ -80,6 +80,9 @@ the build. They ask you to:
 - give the agent a name, and choose the memories it may use;
 - read what it asks for, then tap **Approve** and unlock with your phone's lock.
 
+Scan the code with Keyring's own scanner, or paste the link into Keyring. Don't open the link in a browser or with
+the phone's camera app: it does not reach Keyring that way.
+
 The terminal prints "Approved", and the phone says the agent is connected. On a Mac, the first run may ask for
 Keychain access: choose **Always Allow**, or it waits.
 
