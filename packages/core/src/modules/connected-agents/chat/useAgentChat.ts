@@ -193,6 +193,10 @@ export const chatConnectionOf = (record: Pick<AgentConnection, 'id' | 'chatConne
 const deliveryOf = (record: ChatEventRecord): AgentChatDelivery | undefined =>
   record.role === 'sent' ? (record.getTag(DELIVERY_TAG) as AgentChatDelivery | undefined) : undefined
 
+/** Whether a message waits to be sent by itself: it was not sent, and is marked with whom it was written for. */
+const isHeld = (record: ChatEventRecord): boolean =>
+  deliveryOf(record) === 'notSent' && record.getTag(HELD_FOR_TAG) !== undefined
+
 const atMediator = (record: ChatEventRecord) => {
   const delivery = deliveryOf(record)
   return delivery === 'sending' || delivery === 'sent'
@@ -282,6 +286,8 @@ function eventOf(record: ChatEventRecord): Record<string, unknown> {
 export class AgentChatService {
   private readonly listeners = new Set<() => void>()
   private readonly mismatched = new Set<string>()
+  /** The agents whose stored messages were read and none waits ({@link isHeld}); one that comes to wait ends it. */
+  private readonly noneHeld = new Set<string>()
   private readonly pacedTimers = new Map<string, unknown>()
   private unsubscribe: (() => void)[] = []
   /** The resend of what a crash or a pace left has run to its end since the last start (or stop). */
@@ -467,6 +473,8 @@ export class AgentChatService {
       // The record first: a send cannot be taken back.
       await this.deps.events.save(event)
       this.changed()
+      // What was written before it and waited goes before it. One that cannot go does not hold this one back.
+      await this.sendHeld(agentId).catch(() => undefined)
       return this.deliver(record, event)
     })
   }
@@ -505,6 +513,7 @@ export class AgentChatService {
       const current = await this.deps.store.get(record.id)
       if (current && stillFor(event.getTag(WRITTEN_FOR_TAG), current)) event.setTag(HELD_FOR_TAG, heldFor(current))
     }
+    if (isHeld(event)) this.noneHeld.delete(record.id)
     await this.deps.events.update(event)
     this.changed()
     if (retryAfterMs !== undefined) this.schedule(record.id, retryAfterMs)
@@ -536,7 +545,13 @@ export class AgentChatService {
    * its "Try again". One the carrier refused, or that never waited, is not among them.
    */
   private resumeHeld(agentId: string): Promise<void> {
-    return this.resumeWhere(agentId, (e, record) => {
+    return this.locked(agentId, () => this.sendHeld(agentId))
+  }
+
+  /** {@link resumeHeld}, under the agent's send lock. Reads nothing when it is known that nothing waits. */
+  private async sendHeld(agentId: string): Promise<void> {
+    if (this.noneHeld.has(agentId)) return
+    await this.sendWhere(agentId, (e, record) => {
       const age = this.now - e.sentTime.getTime()
       return (
         deliveryOf(e) === 'notSent' &&
@@ -553,21 +568,27 @@ export class AgentChatService {
     agentId: string,
     due: (event: ChatEventRecord, record: AgentConnection) => boolean
   ): Promise<void> {
-    return this.locked(agentId, async () => {
-      const record = await this.deps.store.get(agentId)
-      if (!record || this.mismatched.has(agentId)) return
-      const events = await this.deps.events.list(chatConnectionOf(record))
-      const waiting = events
-        .filter((e) => e.role === 'sent' && due(e, record))
-        .sort((a, b) => a.sentTime.getTime() - b.sentTime.getTime() || (a.eventId < b.eventId ? -1 : 1))
-      for (const event of waiting) {
-        // A `sending` one is already counted; a paced one is about to be.
-        const others = events.filter((e) => e !== event)
-        if (event.eventType === 'message' && unansweredOf(others) >= AGENT_CHAT_STOP_AFTER) return
-        const result = await this.deliver(record, event)
-        if (result.result !== 'sent') return
-      }
-    })
+    return this.locked(agentId, () => this.sendWhere(agentId, due))
+  }
+
+  private async sendWhere(
+    agentId: string,
+    due: (event: ChatEventRecord, record: AgentConnection) => boolean
+  ): Promise<void> {
+    const record = await this.deps.store.get(agentId)
+    if (!record || this.mismatched.has(agentId)) return
+    const events = await this.deps.events.list(chatConnectionOf(record))
+    if (!events.some(isHeld)) this.noneHeld.add(agentId)
+    const waiting = events
+      .filter((e) => e.role === 'sent' && due(e, record))
+      .sort((a, b) => a.sentTime.getTime() - b.sentTime.getTime() || (a.eventId < b.eventId ? -1 : 1))
+    for (const event of waiting) {
+      // A `sending` one is already counted; a paced one is about to be.
+      const others = events.filter((e) => e !== event)
+      if (event.eventType === 'message' && unansweredOf(others) >= AGENT_CHAT_STOP_AFTER) return
+      const result = await this.deliver(record, event)
+      if (result.result !== 'sent') return
+    }
   }
 
   // ---- receiving -------------------------------------------------------------------------------------------------

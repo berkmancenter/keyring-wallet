@@ -65,10 +65,12 @@ export function createAgentChat(deps: AgentChatMountDeps): AgentChat {
    */
   const openMailboxes = async () => {
     if (vtaDid === undefined) return
-    const now = (deps.now ?? Date.now)()
-    for (const record of await deps.store.list()) {
+    for (const { id } of await deps.store.list()) {
+      // Read again now: one before it may have taken its time to open, and this one been revoked or removed since.
+      const record = await deps.store.get(id)
       if (stopped) return
-      if (record.vtaDid !== vtaDid) continue
+      if (!record || record.vtaDid !== vtaDid) continue
+      const now = (deps.now ?? Date.now)()
       if (introductionSent(record, now) || confirmedKey(record, now)) await carrier.open(record).catch(() => undefined)
     }
   }
