@@ -683,6 +683,24 @@ describe('addAgentToRoom: the checks before any network call', () => {
     expect(s.chat.offers).toHaveLength(0)
   })
 
+  it('a record made through another VTA than the one asked is not offered: nothing is read or written', async () => {
+    const s = setup({ record: { vtaDid: 'did:webvh:vta.example:one' } })
+    s.ports.vtaDid = 'did:webvh:vta.example:two'
+    const listings = jest.spyOn(s.ports.access, 'findAgentEntries')
+    expect(await s.add()).toEqual({ ok: false, code: 'notOffered' })
+    expect(listings).not.toHaveBeenCalled()
+    expect(s.vta.writes).toHaveLength(0)
+    expect(s.written).toHaveLength(0)
+    expect(s.chat.offers).toHaveLength(0)
+  })
+
+  it('the same record on the VTA it was made through is added as before', async () => {
+    const s = setup({ record: { vtaDid: 'did:webvh:vta.example:one' } })
+    s.ports.vtaDid = 'did:webvh:vta.example:one'
+    expect((await s.add()).ok).toBe(true)
+    expect(s.vta.writes).toHaveLength(1)
+  })
+
   it('control: the same agent in an open room writes once', async () => {
     const s = setup()
     expect((await s.add(room({ tier: 'open' }))).ok).toBe(true)
@@ -988,6 +1006,25 @@ describe('settleRoomAdds: the repair, run by the reconcile', () => {
     expect(s.chat.offers).toHaveLength(1)
     // An intent from before 1.1 holds no roomName: the offer has none.
     expect(s.chat.offers[0].offer).not.toHaveProperty('roomName')
+  })
+
+  it('an intent of a record made through another VTA is kept: nothing is read, recorded or dropped', async () => {
+    const s = setup({ record: { vtaDid: 'did:webvh:vta.example:one' }, intents: [intent] })
+    s.ports.vtaDid = 'did:webvh:vta.example:two'
+    const listings = jest.spyOn(s.ports.access, 'findAgentEntries')
+    expect(await settleRoomAdds(s.ports)).toEqual({ settled: [], dropped: [] })
+    expect(listings).not.toHaveBeenCalled()
+    expect(s.intents.size).toBe(1)
+    expect(s.byId.get(s.record.id)!.rooms).toBeUndefined()
+    expect(s.chat.offers).toHaveLength(0)
+  })
+
+  it('the same intent on the VTA its record was made through, with a complete empty list, is dropped as before', async () => {
+    const s = setup({ record: { vtaDid: 'did:webvh:vta.example:one' }, intents: [intent] })
+    s.ports.vtaDid = 'did:webvh:vta.example:one'
+    jest.spyOn(s.ports.access, 'findAgentEntries').mockResolvedValue({ complete: true, matches: [] })
+    expect(await settleRoomAdds(s.ports)).toEqual({ settled: [], dropped: [`${intent.agentId}|room-book-club`] })
+    expect(s.intents.size).toBe(0)
   })
 
   it("offers the intent's roomName (room-offer 1.1) when the repair records the room", async () => {

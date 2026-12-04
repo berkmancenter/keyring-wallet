@@ -11,7 +11,8 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { printFailure, printSuccess } from "./lib/banner.js";
-import { androidCaps, iosCaps } from "./lib/config.js";
+import { removeStaleApp } from "./lib/freshInstall.js";
+import { androidCaps, iosCaps, APP_ID } from "./lib/config.js";
 import {
   createSession,
   ensureAppium,
@@ -56,6 +57,10 @@ const grant = async (temp) => {
 
 let driver;
 try {
+  // E2E_KEEP_APP=1 (set by the lab) stops Appium reinstalling over an older build of the same app id: start from none.
+  if (platform === "android" && process.env.E2E_KEEP_STATE !== "1") {
+    console.log(`[prep] stale ${APP_ID} on the emulator: ${removeStaleApp({ udid: process.env.ANDROID_UDID, appId: APP_ID })}`);
+  }
   await ensureAppium();
   driver = await createSession(
     platform,
@@ -144,7 +149,7 @@ try {
 } catch (err) {
   console.error(err);
   if (driver) await screenshot(driver, "prep-failed").catch(() => undefined);
-  printFailure("prep-link-lab-vta");
+  printFailure("prep-link-lab-vta", err);
   process.exitCode = 1;
 } finally {
   if (driver) await driver.deleteSession().catch(() => undefined);

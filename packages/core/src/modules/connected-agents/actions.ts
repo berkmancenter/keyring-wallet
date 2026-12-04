@@ -26,6 +26,7 @@ import { MEMORY_WRITE, NO_MEMORY_CAPABILITIES, NOT_FINISHED_AFTER_MS, TEMPORARY_
 import { expiresAtMs, memoryDrift, roomContextsOf, statusOf } from './status'
 import { keyConfirmed } from './chat/introduce'
 import { sendStoredGrant } from './grantSend'
+import { belongsToOtherVta } from './revoke'
 import type { AgentConnection } from './types'
 import { buildVdcGrant, issueVdc, vdcScopeOf, vtaVdcSigner, type VdcSignPort } from './vdc'
 
@@ -68,6 +69,8 @@ export type ActionFailure =
    * has passed (with none recorded, until it is revoked).
    */
   | 'goneUnproven'
+  /** The record belongs to a VTA other than the one linked now: nothing was asked and nothing changed. */
+  | 'otherVta'
 
 export type ActionResult = { ok: true } | { ok: false; code: ActionFailure }
 
@@ -79,6 +82,8 @@ export type RevokeEntryPort = (record: AgentConnection) => Promise<{ gone: boole
 
 export type ActionPorts = {
   clock: () => number
+  /** The VTA `access` asks (the one linked now). A record with a `vtaDid` that differs is not removed here. */
+  vtaDid?: string
   access: AgentAccessPort
   connections: ActionRecords
   /** `keys/sign-document/0.1` on the owner's VTA, for Extend's new VDC (step 7.3). */
@@ -182,6 +187,7 @@ export class AgentActions {
     const record = await this.ports.connections.get(id)
     if (!record) return fail('noRecord')
     if (record.state !== 'active') return fail('notOffered')
+    if (belongsToOtherVta(record, this.ports.vtaDid)) return fail('otherVta')
     const allowed = allowedBesideMemories(record, (this.ports.roomContextsOf ?? roomContextsOf)(record))
     try {
       const entry = await entryOf(this.ports.access, record)
@@ -212,6 +218,7 @@ export class AgentActions {
     const record = await this.ports.connections.get(id)
     if (!record) return fail('noRecord')
     if (record.state !== 'active' || record.pendingContexts.length === 0) return fail('notOffered')
+    if (belongsToOtherVta(record, this.ports.vtaDid)) return fail('otherVta')
     // An expired agent's memories are not widened: its access has ended, and the widening would be for nothing.
     if (statusOf(record, this.ports.clock()) === 'expired') return fail('notOffered')
     const done = await completeEnrolment(
@@ -248,6 +255,7 @@ export class AgentActions {
       return fail('notOffered')
     // Only an agent under the key its pairing confirmed: nothing is written, to the VTA or the record, for any other.
     if (!keyConfirmed(record)) return fail('notOffered')
+    if (belongsToOtherVta(record, this.ports.vtaDid)) return fail('otherVta')
     // On a whole second, as a VTA holds it: the read back below is exact, and would never match a time with
     // milliseconds (`expiryIso`).
     const expiresAt = expiryIso(now + TEMPORARY_GRANT_MS)
@@ -296,6 +304,14 @@ export class AgentActions {
     if (!record) return fail('noRecord')
     const status = statusOf(record, clock())
     if (status !== 'expired' && status !== 'revoked' && status !== 'notFinished') return fail('notOffered')
+    // That VTA's list says nothing about this record: nothing is asked or ended. A row already recorded as revoked has
+    // nothing left to conclude, so it is just dropped; an expired or unfinished one stays (its end is only this
+    // phone's record and clock).
+    if (belongsToOtherVta(record, this.ports.vtaDid)) {
+      if (status !== 'revoked') return fail('otherVta')
+      await connections.remove(id)
+      return ok
+    }
     // The owner asked for it to go. An unfinished pairing is ended first, as a fact of the pairing and not of this
     // row: if the removal cannot be shown done below (the entry has moved to a key this row does not name yet), no
     // check of the entry, also one already on its way, may record the agent as connected afterwards, under whatever
@@ -415,7 +431,7 @@ export class AgentActions {
       await dropFlag()
       return 'none'
     }
-    if (!memoryTask) return 'notYet'
+    if (!memoryTask || belongsToOtherVta(record, this.ports.vtaDid)) return 'notYet'
     try {
       const entry = await entryOf(this.ports.access, record)
       if (!entry) return 'notYet'
@@ -460,6 +476,7 @@ export class AgentActions {
     const record = await this.ports.connections.get(id)
     if (!record) return fail('noRecord')
     if (record.state !== 'active' || statusOf(record, this.ports.clock()) === 'expired') return fail('notOffered')
+    if (belongsToOtherVta(record, this.ports.vtaDid)) return fail('otherVta')
     /** The capability list written with this change, when it changed one. */
     let capabilities: string[] | undefined
     /** Whether the capabilities the change asked for are listed after it (true when it asked for none). */

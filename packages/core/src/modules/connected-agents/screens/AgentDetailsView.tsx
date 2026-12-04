@@ -55,6 +55,8 @@ export interface AgentDetailsViewProps {
   retryCheck?: OwnerCheckFailure
   onExtend: () => void
   onRemove: () => void
+  /** Remove is running (IN-1281): its button says "Removing…", and it and "Connect again" cannot be pressed. */
+  removing?: boolean
   onConnectAgain: () => void
   /** "Message": left out until the chat exists (step 7.9). */
   onMessage?: () => void
@@ -153,6 +155,7 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
   retryCheck,
   onExtend,
   onRemove,
+  removing = false,
   onConnectAgain,
   onMessage,
   onKeepConnected,
@@ -264,6 +267,11 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
         </ThemedText>
       ) : null}
 
+      {agent.otherVta ? (
+        <ThemedText style={styles.small} testID={testIdWithKey('AgentDetailsOtherVta')}>
+          {t('ConnectedAgents.OtherVtaLine')}
+        </ThemedText>
+      ) : null}
       {agent.keyChanged ? (
         <View style={styles.warn} accessible accessibilityRole="alert" testID={testIdWithKey('AgentDetailsKeyChanged')}>
           <Icon name="alert-outline" size={20} color={AGENT_COLORS.warnText} accessibilityElementsHidden />
@@ -456,6 +464,7 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
               title={t('ConnectedAgents.ConnectAgain')}
               buttonType={ButtonType.Primary}
               onPress={onConnectAgain}
+              disabled={removing}
               testID={testIdWithKey('AgentDetailsConnectAgain')}
               accessibilityLabel={t('ConnectedAgents.ConnectAgain')}
             />
@@ -464,12 +473,22 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
         {actions.includes('remove') && !actionLines.remove ? (
           <View style={styles.half}>
             <Button
-              title={t('ConnectedAgents.Remove')}
+              title={t(removing ? 'ConnectedAgents.Removing' : 'ConnectedAgents.Remove')}
               buttonType={ButtonType.Critical}
               onPress={onRemove}
+              disabled={removing}
+              busy={removing}
               testID={testIdWithKey('AgentDetailsRemove')}
-              accessibilityLabel={t('ConnectedAgents.Remove')}
-            />
+              accessibilityLabel={t(removing ? 'ConnectedAgents.Removing' : 'ConnectedAgents.Remove')}
+            >
+              {removing ? (
+                <ActivityIndicator
+                  size="small"
+                  style={{ marginRight: 8 }}
+                  testID={testIdWithKey('AgentDetailsRemoving')}
+                />
+              ) : null}
+            </Button>
           </View>
         ) : null}
         {actions.includes('revoke') && onRevoke ? (

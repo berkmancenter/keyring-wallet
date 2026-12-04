@@ -199,3 +199,27 @@ describe('entryLive: listed is not live (VTA 0.87.2 keeps an expired entry liste
     expect(entryLive({}, NOW)).toBe(true)
   })
 })
+
+describe('a record of another VTA than the one asked', () => {
+  const record = agentRecord({ id: K_A, agentDid: K_A, deviceId: DEVICE, vtaDid: 'did:webvh:vta.example:one' })
+
+  it('is not asked, and proves nothing', async () => {
+    const { access, queries } = port({ complete: true, matches: [] })
+    expect(await readAgentEntry(access, record, 'did:webvh:vta.example:two')).toEqual({ kind: 'unknown' })
+    expect((await readAgentEntries(access, [record], 'did:webvh:vta.example:two')).get(K_A)).toEqual({
+      kind: 'unknown',
+    })
+    expect(queries).toEqual([])
+  })
+
+  it('is read as before on the same VTA, with no vtaDid, or with no session VTA', async () => {
+    const { vtaDid: _none, ...older } = record
+    const { access, queries } = port({ complete: true, matches: [] })
+    expect(await readAgentEntry(access, record, 'did:webvh:vta.example:one')).toEqual({ kind: 'notListed' })
+    expect(await readAgentEntry(access, older as AgentConnection, 'did:webvh:vta.example:two')).toEqual({
+      kind: 'notListed',
+    })
+    expect(await readAgentEntry(access, record)).toEqual({ kind: 'notListed' })
+    expect(queries).toHaveLength(3)
+  })
+})

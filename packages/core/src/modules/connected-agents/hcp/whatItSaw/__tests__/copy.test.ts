@@ -10,7 +10,7 @@ import { hcpPlaceholders } from '../../copy'
 import { WHAT_IT_SAW_COPY, WHAT_IT_SAW_REFUSAL_KEYS, whatItSawText, type WhatItSawCopyKey } from '../copy'
 
 const BRIEF: [WhatItSawCopyKey, string][] = [
-  ['WhatItSawTitle', 'What "{{name}}" saw'],
+  ['WhatItSawTitle', 'What "{{name}}" read'],
   ['WhatItSawSummary', '{{n}} reads of {{categories}}, last at {{last}}. It can use what it read until {{until}}.'],
   ['WhatItSawRead', 'Read your {{category}} to {{purpose}}, {{time}}'],
   ['WhatItSawConnected', 'Connected, {{time}}'],
@@ -80,7 +80,7 @@ describe('WHAT_IT_SAW_COPY', () => {
 
   it('control: the checks bite on a string that breaks them', () => {
     expect('Please try again.').toMatch(RETRY)
-    expect(hcpPlaceholders('Ce que « {{nom}} » a vu')).not.toEqual(hcpPlaceholders(WHAT_IT_SAW_COPY.WhatItSawTitle.en))
+    expect(hcpPlaceholders('Ce que « {{nom}} » a lu')).not.toEqual(hcpPlaceholders(WHAT_IT_SAW_COPY.WhatItSawTitle.en))
   })
 
   it('WhatItSawNotTold is in the localization files as ConnectedAgents.WhatItSawNotTold, word for word', () => {
@@ -91,7 +91,7 @@ describe('WHAT_IT_SAW_COPY', () => {
   })
 
   it('fills placeholders, and leaves a missing one showing', () => {
-    expect(whatItSawText('WhatItSawTitle', 'fr', { name: 'Notes' })).toBe('Ce que « Notes » a vu')
+    expect(whatItSawText('WhatItSawTitle', 'fr', { name: 'Notes' })).toBe('Ce que « Notes » a lu')
     expect(whatItSawText('WhatItSawConnected', 'en')).toBe('Connected, {{time}}')
   })
 })

@@ -59,6 +59,7 @@ import {
   learnHcpGrantId,
   learntGrantFields,
 } from './grantId'
+import { belongsToOtherVta } from '../revoke'
 import { isHcpEnabled } from './hcpFlag'
 import { hcpHandle } from './status'
 import { heldOfConnection, type HcpConnectionReader } from './store'
@@ -76,6 +77,12 @@ export interface HcpRevokeDeps {
   port: HcpVtaPort
   store: HcpConnectionReader
   clock: () => Date
+  /**
+   * The VTA of the session. A record made through another VTA is not asked about and nothing is concluded from this
+   * VTA's answers about it: a revoke answers `otherVta` and a poll leaves the record as it is. Records with no
+   * `vtaDid`, or no session VTA, are asked about as before.
+   */
+  vtaDid?: string
 }
 
 export type HcpRevokeResult =
@@ -97,6 +104,8 @@ export type HcpRevokeResult =
    * screen that revokes is reachable, so a string here would only show when something is already wrong.
    */
   | { ok: false; off: true }
+  /** The record was made through another VTA than the session's: nothing was sent and the record is unchanged. No copy: the screens do not reach it with the VTA that made the record linked. */
+  | { ok: false; otherVta: true }
 
 /** Poll every 5 s for the first 2 minutes after the revoke. */
 export const HCP_POLL_FAST_MS = 5000
@@ -129,6 +138,7 @@ export async function revokeHcpGrant(deps: HcpRevokeDeps, id: string): Promise<H
   const c = await deps.store.get(id)
   if (!c) return { ok: false, missing: true }
   if (c.revokedAt) return { ok: true, connection: c }
+  if (belongsToOtherVta(c, deps.vtaDid)) return { ok: false, otherVta: true }
   const refusedFor = (
     code: string,
     key: 'RevokeRefused' | 'RevokeNotYetIssued' | 'RevokeGrantAmbiguous' = 'RevokeRefused'
@@ -413,6 +423,7 @@ const isOff = (failure: HcpCallFailure) =>
 export async function pollHcpNotice(deps: HcpRevokeDeps, id: string): Promise<HcpPollResult> {
   const c = await deps.store.get(id)
   if (!hcpNoticePending(c)) return { connection: c }
+  if (belongsToOtherVta(c, deps.vtaDid)) return { connection: c }
   const now = deps.clock()
   const audit = c.grantId ? await readNoticeFromAudit(deps.port, { ...c, grantId: c.grantId }, now) : undefined
   if (audit && 'failure' in audit && isOff(audit.failure)) return { connection: c }
@@ -512,6 +523,8 @@ type HcpNoticeDeps = {
    * shared per store.
    */
   scope?: string
+  /** The VTA of the session, as on {@link HcpRevokeDeps.vtaDid}: a record of another VTA is left as it is. */
+  vtaDid?: string
 }
 
 /**

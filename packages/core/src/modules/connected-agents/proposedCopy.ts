@@ -66,6 +66,7 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   ActionNotApplied: '#1122 obligation 1: an action the VTA answered whose read-back does not show it (notApplied)',
   RestoreLastMemory: '#1122 obligation 1: a Restore or memory change that would leave no memory (lastMemory)',
   ExtendNoCredential: '#1122 obligation 1: an Extend done whose new credential was not issued (vdc)',
+  Removing: "283.x (eb, 12-03; IN-1281): in Remove's place while it runs; never a success before it is shown gone",
   RemoveNotAvailable:
     '#1122 obligation 1: a Remove the VTA still lists, with the step 7.10 revoke absent (revokeUnavailable)',
   RemoveNotConfirmed:
@@ -84,6 +85,9 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
     '283.7 (eb, 12-02): the memories\' names could not be listed and none is known; in the access line\'s place, with "Try again"',
   MemoryNameUnknown: '283.7 (eb, 12-02): a memory row whose name could not be listed, in muted text, never as its name',
   RemoveGoneUnproven: '#1122 obligation 1: a Remove with no deviceId, the entry absence unproven (goneUnproven)',
+  RemoveOtherVta: 'a Remove of an agent that belongs to a VTA other than the one linked now (otherVta)',
+  RevokeOtherVta: 'a Revoke of an agent that belongs to a VTA other than the one linked now (notConfirmed, otherVta)',
+  OtherVtaLine: 'a row or details of an agent that belongs to a VTA other than the one linked now',
   KeepNotSaved: '#1122 obligation 1: a Keep it connected whose intent was not saved, so nothing was sent (notSaved)',
   KeepNotRecorded: '#1122 obligation 1: a Keep it connected the VTA made and the phone did not record (notRecorded)',
   KeepNoCredential: '#1122 obligation 1: a Keep it connected made whose new credential was not issued (vdc)',

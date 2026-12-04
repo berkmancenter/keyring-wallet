@@ -440,6 +440,21 @@ describe('only an active agent (step 1)', () => {
     expect(t.intents.map.size).toBe(1)
   })
 
+  it('a record made through another VTA than the one asked: the first read asks nothing, and nothing is presented', async () => {
+    const t = setup({ record: agentRecord({ vtaDid: 'did:webvh:vta.example:one' }) })
+    const result = await giveCredential({ ...t.ports, vtaDid: 'did:webvh:vta.example:two' }, input())
+    expect(result).toEqual({ result: 'unreachable' })
+    expect(t.calls.filter((c) => c.startsWith('findAgentEntries'))).toEqual([])
+    expect(t.presents).toEqual([])
+    expect(t.intents.map.size).toBe(1)
+  })
+
+  it('the same record on the VTA it was made through is given as before', async () => {
+    const t = setup({ record: agentRecord({ vtaDid: 'did:webvh:vta.example:one' }) })
+    const result = await giveCredential({ ...t.ports, vtaDid: 'did:webvh:vta.example:one' }, input())
+    expect(result.result).toBe('given')
+  })
+
   it('control: an active agent with a listed entry is given', async () => {
     const t = setup()
     expect((await giveCredential(t.ports, input())).result).toBe('given')

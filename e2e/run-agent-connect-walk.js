@@ -190,7 +190,7 @@ try {
 } catch (err) {
   console.error(err);
   fatal = String(err?.message ?? err).split("\n")[0];
-  printFailure("agent-connect-walk");
+  printFailure("agent-connect-walk", err);
   process.exitCode = 1;
 } finally {
   const out = runPath(`agent-connect-walk-${platform}.md`);

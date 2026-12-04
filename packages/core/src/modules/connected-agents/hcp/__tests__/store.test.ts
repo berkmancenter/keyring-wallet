@@ -435,3 +435,105 @@ describe('addGrant: a second live grant for one client is kept beside the first'
     expect(await store.threadApproved(THREAD)).toBe(true)
   })
 })
+
+describe('removeEnded: a connection is removed once it has ended', () => {
+  const BEFORE_END = new Date('2026-11-27T12:00:00.000Z')
+  const AFTER_END = new Date('2026-11-27T15:00:00.000Z')
+  const revoked = (notice?: HcpConnection['notice']) =>
+    connection({ revokedAt: '2026-11-27T11:00:00.000Z', ...(notice ? { notice } : {}) })
+
+  it('a live connection is not removed', async () => {
+    const { agent } = fakeAgent()
+    const store = new HcpConnectionStore(agent)
+    await store.put(connection())
+    expect(await store.removeEnded(CLIENT_VID, BEFORE_END)).toEqual({ ok: false, code: 'live' })
+    expect(await store.removeEnded(CLIENT_VID, BEFORE_END, { discardNotice: true })).toEqual({
+      ok: false,
+      code: 'live',
+    })
+    expect(await store.get(CLIENT_VID)).toBeDefined()
+  })
+
+  it('a connection kept connected is not removed, whatever the clock says', async () => {
+    const { agent } = fakeAgent()
+    const store = new HcpConnectionStore(agent)
+    await store.put(connection({ persistence: 'persistent' }))
+    expect(await store.removeEnded(CLIENT_VID, AFTER_END)).toEqual({ ok: false, code: 'live' })
+  })
+
+  it('an expired connection is removed, and nothing else is', async () => {
+    const { agent } = fakeAgent()
+    const store = new HcpConnectionStore(agent)
+    await store.put(connection())
+    await store.put(connection({ id: OTHER_VID, threadId: SECOND_THREAD }))
+    const result = await store.removeEnded(CLIENT_VID, AFTER_END)
+    expect(result).toMatchObject({ ok: true, removed: { id: CLIENT_VID } })
+    expect(await store.get(CLIENT_VID)).toBeUndefined()
+    expect((await store.list()).map((c) => c.id)).toEqual([OTHER_VID])
+  })
+
+  it('a revoked connection whose notice settled is removed', async () => {
+    for (const notice of [
+      { state: 'told', at: '2026-11-27T11:05:00.000Z' },
+      { state: 'notTold', usableUntil: '2026-11-27T12:00:00.000Z' },
+      { state: 'nothingDisclosed' },
+      { state: 'ended' },
+      { state: 'disconnected' },
+    ] as const) {
+      const { agent } = fakeAgent()
+      const store = new HcpConnectionStore(agent)
+      await store.put(revoked(notice))
+      expect(await store.removeEnded(CLIENT_VID, BEFORE_END)).toMatchObject({ ok: true })
+      expect(await store.get(CLIENT_VID)).toBeUndefined()
+    }
+  })
+
+  it('a revoked connection whose notice is still being sent is kept, with its record, until the person confirms', async () => {
+    for (const notice of [undefined, { state: 'telling' } as const]) {
+      const { agent } = fakeAgent()
+      const store = new HcpConnectionStore(agent)
+      const record = revoked(notice)
+      await store.put(record)
+      expect(await store.removeEnded(CLIENT_VID, BEFORE_END)).toEqual({ ok: false, code: 'noticePending' })
+      expect(await store.get(CLIENT_VID)).toEqual(record)
+      expect(await store.removeEnded(CLIENT_VID, BEFORE_END, { discardNotice: true })).toMatchObject({ ok: true })
+      expect(await store.get(CLIENT_VID)).toBeUndefined()
+    }
+  })
+
+  it('no connection under the handle answers missing', async () => {
+    const { agent } = fakeAgent()
+    expect(await new HcpConnectionStore(agent).removeEnded(CLIENT_VID, AFTER_END)).toEqual({
+      ok: false,
+      code: 'missing',
+    })
+  })
+
+  it('a connection kept under its own key is removed by that key, and the first grant stays', async () => {
+    const { agent } = fakeAgent()
+    const store = new HcpConnectionStore(agent)
+    await store.put(connection())
+    const kept = await store.addGrant(
+      connection({ threadId: SECOND_THREAD, grantId: undefined, approvedAt: '2026-11-27T10:50:00.000Z' }),
+      new Date('2026-11-27T11:00:00.000Z')
+    )
+    await store.update(kept.key as string, (c) => ({
+      ...c,
+      revokedAt: '2026-11-27T11:30:00.000Z',
+      notice: { state: 'nothingDisclosed' },
+    }))
+    expect(await store.removeEnded(kept.key as string, BEFORE_END)).toMatchObject({ ok: true })
+    expect((await store.list()).map((c) => c.threadId)).toEqual([THREAD])
+  })
+
+  it('the client’s retiring grants and approvals in flight are left for the reconcile', async () => {
+    const { agent } = fakeAgent()
+    const store = new HcpConnectionStore(agent)
+    await store.put(connection({ threadId: OLDER_THREAD, approvedAt: '2026-11-27T09:00:00.000Z' }))
+    await store.complete(connection(), new Date('2026-11-27T10:30:00.000Z'))
+    expect((await store.listRetiring()).map((r) => r.threadId)).toEqual([OLDER_THREAD])
+    await store.update(CLIENT_VID, (c) => ({ ...c, revokedAt: '2026-11-27T11:00:00.000Z', notice: { state: 'ended' } }))
+    expect(await store.removeEnded(CLIENT_VID, BEFORE_END)).toMatchObject({ ok: true })
+    expect((await store.listRetiring()).map((r) => r.threadId)).toEqual([OLDER_THREAD])
+  })
+})

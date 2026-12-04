@@ -175,7 +175,7 @@ describe('sending', () => {
       clientTs: new Date(FIXTURE_NOW).toISOString(),
       content: { format: 'text/plain', text: 'What did I save about the trip?' },
     })
-    expect(options).toEqual({ id: stored.getTag(ENVELOPE_ID_TAG) })
+    expect(options).toEqual({ id: stored.getTag(ENVELOPE_ID_TAG), ownersMessage: true })
   })
 
   it('a reply carries inReplyTo; a reaction and its removal are events of their own', async () => {
@@ -441,7 +441,7 @@ describe('start: the repair after a crash', () => {
 
     await t.service.start()
     await waitFor(async () => expect((await t.stored())[0].getTag(DELIVERY_TAG)).toBe('sent'))
-    expect(t.sendEnvelope.mock.calls[0][3]).toEqual({ id: left.getTag(ENVELOPE_ID_TAG) })
+    expect(t.sendEnvelope.mock.calls[0][3]).toEqual({ id: left.getTag(ENVELOPE_ID_TAG), ownersMessage: true })
   })
 })
 
@@ -471,7 +471,7 @@ describe('start: a failed start is tried again (review of #1366)', () => {
     await t.service.start()
     expect(list).toHaveBeenCalledTimes(2)
     await waitFor(async () => expect((await t.stored())[0].getTag(DELIVERY_TAG)).toBe('sent'))
-    expect(t.sendEnvelope.mock.calls[0][3]).toEqual({ id: left.getTag(ENVELOPE_ID_TAG) })
+    expect(t.sendEnvelope.mock.calls[0][3]).toEqual({ id: left.getTag(ENVELOPE_ID_TAG), ownersMessage: true })
   })
 
   it('CONTROL: once a start has succeeded, another start reads nothing again and sends nothing again', async () => {

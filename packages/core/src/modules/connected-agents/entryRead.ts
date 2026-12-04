@@ -16,6 +16,7 @@
 
 import type { AccessEntry, AgentAccessPort } from './carriage'
 import type { AgentConnection } from './types'
+import { belongsToOtherVta } from './revoke'
 
 /**
  * Whether a listed entry still gives access at `now`: no `expiresAt`, or one still ahead. An `expiresAt` that is not a
@@ -42,8 +43,11 @@ export type EntryRead = { kind: 'listed'; entry: AccessEntry } | { kind: 'notLis
  */
 export async function readAgentEntry(
   access: Pick<AgentAccessPort, 'findAgentEntries'>,
-  record: Pick<AgentConnection, 'agentDid' | 'deviceId'>
+  record: Pick<AgentConnection, 'agentDid' | 'deviceId'> & { vtaDid?: string },
+  sessionVtaDid?: string
 ): Promise<EntryRead> {
+  // A record of another VTA than the one asked: nothing is asked, and nothing is shown or concluded from it.
+  if (belongsToOtherVta(record, sessionVtaDid)) return { kind: 'unknown' }
   try {
     const found = await access.findAgentEntries({
       ...(record.deviceId ? { deviceId: record.deviceId } : {}),
@@ -71,12 +75,13 @@ const READ_STATES: ReadonlySet<AgentConnection['state']> = new Set(['active', 'e
  */
 export async function readAgentEntries(
   access: Pick<AgentAccessPort, 'findAgentEntries'>,
-  records: readonly AgentConnection[]
+  records: readonly AgentConnection[],
+  sessionVtaDid?: string
 ): Promise<Map<string, EntryRead>> {
   const reads = new Map<string, EntryRead>()
   for (const record of records) {
     if (!READ_STATES.has(record.state)) continue
-    reads.set(record.id, await readAgentEntry(access, record))
+    reads.set(record.id, await readAgentEntry(access, record, sessionVtaDid))
   }
   return reads
 }

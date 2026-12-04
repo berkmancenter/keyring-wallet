@@ -71,6 +71,9 @@ import { type MentionReport, type MentionReportStore, MemoryMentionReportStore }
 
 export const LOG_PREFIX = '[ConnectedAgents:AgentChat]'
 
+/** A message that waited is sent by itself for this long after it was written: a day. */
+export const HELD_MESSAGE_MAX_AGE_MS = 24 * 60 * 60 * 1000
+
 /** Messages at the mediator with no reply before Keyring stops sending (§3.5; the mediator's own cap is 50). */
 export const AGENT_CHAT_STOP_AFTER = 20
 
@@ -83,6 +86,18 @@ export const ENVELOPE_ID_TAG = 'agentEnvelopeId'
  * `beforeCarrier` when the try failed before it reached the carrier. Names only: no identifier, address or error text.
  */
 export const DELIVERY_REASON_TAG = 'agentDeliveryReason'
+/**
+ * Whom a message that waits (`notConfirmed`) was written for ({@link heldFor}): the chat identity, the persona and the
+ * VTA it was written under. Kept until it is sent or refused, so a try that fails in between leaves it waiting.
+ */
+export const HELD_FOR_TAG = 'agentHeldFor'
+/** Whom a message was written for, as {@link HELD_FOR_TAG}, set when it is written. A message without it never waits. */
+export const WRITTEN_FOR_TAG = 'agentWrittenFor'
+const heldFor = (record: AgentConnection): string =>
+  JSON.stringify([record.chatDid ?? null, record.ownerPersonaDid, record.vtaDid])
+/** Whether `record` is what a message marked `written` was written for; its chat identity may have been made since. */
+const stillFor = (written: unknown, record: AgentConnection): boolean =>
+  written === heldFor(record) || written === heldFor({ ...record, chatDid: undefined })
 /** {@link DELIVERY_REASON_TAG}'s value when a send threw before the carrier answered. */
 export const BEFORE_CARRIER = 'beforeCarrier'
 
@@ -163,6 +178,8 @@ export interface AgentChatServiceDeps {
   events: AgentChatEvents
   /** Where the mention reports are kept: `KeyedMentionReportStore` in the app. Default: in memory. */
   reports?: MentionReportStore
+  /** The VTA linked now: only its agents' messages that waited are sent by themselves. Left out, none is. */
+  vtaDid?: string
   logger?: { info(message: string): void }
   now?: () => number
   setTimer?: (run: () => void, ms: number) => unknown
@@ -306,7 +323,9 @@ export class AgentChatService {
 
   private async resumeLeft(): Promise<void> {
     for (const record of await this.deps.store.list()) {
-      if (record.chatConnectionId) await this.resume(record.id, ['sending', 'paced']).catch(() => undefined)
+      if (!record.chatConnectionId) continue
+      await this.resume(record.id, ['sending', 'paced']).catch(() => undefined)
+      await this.resumeHeld(record.id).catch(() => undefined)
     }
   }
 
@@ -315,6 +334,9 @@ export class AgentChatService {
       this.deps.control.onChat((message) => this.receive(message)),
       this.deps.control.onReceipt((receipt) => {
         if (!('agentId' in receipt)) return
+        // What waited for the introduction, or for the agent, goes now.
+        if (receipt.result !== 'refused') void this.resumeHeld(receipt.agentId).catch(() => undefined)
+        if (receipt.result === 'introductionSent') return
         const before = this.mismatched.has(receipt.agentId)
         if (receipt.result === 'refused') {
           if (receipt.refusal === 'versionMismatch') this.mismatched.add(receipt.agentId)
@@ -436,7 +458,11 @@ export class AgentChatService {
         eventId: newEventId(),
         clientTs: sentAt.toISOString(),
         sentTime: sentAt,
-        tags: { [DELIVERY_TAG]: 'sending', [ENVELOPE_ID_TAG]: newEnvelopeId() },
+        tags: {
+          [DELIVERY_TAG]: 'sending',
+          [ENVELOPE_ID_TAG]: newEnvelopeId(),
+          [WRITTEN_FOR_TAG]: heldFor(record),
+        },
       })
       // The record first: a send cannot be taken back.
       await this.deps.events.save(event)
@@ -454,6 +480,7 @@ export class AgentChatService {
     try {
       const result = await this.deps.control.sendEnvelope(record, ENVELOPE_TYPE.chat, eventOf(event), {
         id: envelopeId,
+        ownersMessage: true,
       })
       // A key not confirmed sends nothing: not sent, and resent from here once it is (the owner's Try again or a resume).
       reason = result.result === 'notConfirmed' ? 'notConfirmed' : sendOutcomeName(result)
@@ -467,11 +494,17 @@ export class AgentChatService {
               ? 'refused'
               : 'notSent'
     } catch (error) {
-      this.deps.logger?.info(`${LOG_PREFIX} a send to ${record.id} failed: ${(error as Error)?.message}`)
+      this.deps.logger?.info(`${LOG_PREFIX} a send failed: ${error instanceof Error ? error.name : typeof error}`)
       delivery = 'notSent'
     }
+    // Said each time, the outcome and why by name only: a message not sent left no line at all (IN-1286).
+    this.deps.logger?.info(`${LOG_PREFIX} a message: ${delivery} (${reason})`)
     event.setTag(DELIVERY_TAG, delivery)
     event.setTag(DELIVERY_REASON_TAG, reason)
+    if (reason === 'notConfirmed' && event.getTag(HELD_FOR_TAG) === undefined) {
+      const current = await this.deps.store.get(record.id)
+      if (current && stillFor(event.getTag(WRITTEN_FOR_TAG), current)) event.setTag(HELD_FOR_TAG, heldFor(current))
+    }
     await this.deps.events.update(event)
     this.changed()
     if (retryAfterMs !== undefined) this.schedule(record.id, retryAfterMs)
@@ -493,12 +526,39 @@ export class AgentChatService {
    * not go (paced again, which reschedules; the stop at 20; or a failure).
    */
   public resume(agentId: string, deliveries: readonly AgentChatDelivery[] = ['paced']): Promise<void> {
+    return this.resumeWhere(agentId, (e) => deliveries.includes(deliveryOf(e) as AgentChatDelivery))
+  }
+
+  /**
+   * Send what was not sent because it waited, oldest of those first, and stop at the first that does not go: it waits on
+   * and is first again the next time. Only to an agent of the VTA linked now, only under the chat identity, persona and
+   * VTA it was written under, and never a message dated ahead or older than {@link HELD_MESSAGE_MAX_AGE_MS}, which keeps
+   * its "Try again". One the carrier refused, or that never waited, is not among them.
+   */
+  private resumeHeld(agentId: string): Promise<void> {
+    return this.resumeWhere(agentId, (e, record) => {
+      const age = this.now - e.sentTime.getTime()
+      return (
+        deliveryOf(e) === 'notSent' &&
+        this.deps.vtaDid !== undefined &&
+        record.vtaDid === this.deps.vtaDid &&
+        e.getTag(HELD_FOR_TAG) === heldFor(record) &&
+        age >= 0 &&
+        age <= HELD_MESSAGE_MAX_AGE_MS
+      )
+    })
+  }
+
+  private resumeWhere(
+    agentId: string,
+    due: (event: ChatEventRecord, record: AgentConnection) => boolean
+  ): Promise<void> {
     return this.locked(agentId, async () => {
       const record = await this.deps.store.get(agentId)
       if (!record || this.mismatched.has(agentId)) return
       const events = await this.deps.events.list(chatConnectionOf(record))
       const waiting = events
-        .filter((e) => e.role === 'sent' && deliveries.includes(deliveryOf(e) as AgentChatDelivery))
+        .filter((e) => e.role === 'sent' && due(e, record))
         .sort((a, b) => a.sentTime.getTime() - b.sentTime.getTime() || (a.eventId < b.eventId ? -1 : 1))
       for (const event of waiting) {
         // A `sending` one is already counted; a paced one is about to be.

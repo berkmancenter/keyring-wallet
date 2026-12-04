@@ -36,6 +36,7 @@ export type AgentActionLineKey =
   | 'RemoveNotAvailable'
   | 'RemoveNotConfirmed'
   | 'RemoveGoneUnproven'
+  | 'RemoveOtherVta'
   | 'KeepNotSaved'
   | 'KeepNotRecorded'
   | 'KeepNoCredential'

@@ -28,7 +28,8 @@ import {
 export interface HcpApprovalSource {
   list(): VtiApproval[]
   subscribe(listener: () => void): () => void
-  decide(id: string, decision: 'approve' | 'deny', reason?: string): Promise<void>
+  /** `skipHook`: the caller writes the record itself (the scan), so the Requests hook does not run. */
+  decide(id: string, decision: 'approve' | 'deny', reason?: string, options?: { skipHook?: boolean }): Promise<void>
 }
 
 /** The `vtaAgent` singleton's approvals: its state, its listeners and its `decide` (which runs the owner check). */
@@ -41,7 +42,7 @@ export function vtaAgentApprovalSource(): HcpApprovalSource {
         unsubscribe()
       }
     },
-    decide: (id, decision, reason) => vtaAgent.decide(id, decision, reason),
+    decide: (id, decision, reason, options) => vtaAgent.decide(id, decision, reason, options),
   }
 }
 

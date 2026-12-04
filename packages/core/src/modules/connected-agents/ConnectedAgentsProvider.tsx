@@ -45,6 +45,8 @@ export interface PairingDriver {
 /** Everything the hooks read and do, behind one interface. */
 export interface ConnectedAgentsServices {
   clock: () => number
+  /** The VTA these services ask (the one linked now). */
+  vtaDid?: string
   /**
    * Says, where the app keeps its log, why the agents list drew nothing (283.7: a spinner, and not one line in the log).
    * Set by `ConnectedAgentsRoot` from the wallet agent's logger. Never given ids or DIDs.
@@ -395,6 +397,7 @@ export function useAgentConnections(
             now,
             reach: services.reachability?.(r.id),
             names: (id) => names[id],
+            vtaDid: services.vtaDid,
             entryContexts: services.entryContexts?.(r.id),
           })
           if (view) drawn.push(view)
