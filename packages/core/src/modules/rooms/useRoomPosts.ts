@@ -605,10 +605,15 @@ export function useRoomPosts(
     const wallet = service.runsOn
     const cache = cacheNow.current
     const me = actingAsNow.current
+    // A copy is read as one identity, of one community. When it arrives, the room must still act as that identity, in
+    // that community, and still keep copies; else it is not drawn.
+    const stillAsRead = (did: string, communityDid: string) =>
+      actingAsNow.current?.did === did && cacheNow.current?.communityDid === communityDid
     if (!seeded.current && !listingNow.current && cache && me && isCacheWallet(wallet))
       readRoomPosts(wallet, me.did, roomId).then(
         (copy) => {
           if (!current || !copy || confirmed.current || listingFailed || seeded.current) return
+          if (!stillAsRead(me.did, cache.communityDid)) return
           const seed = seedOf(copy.posts, reads.current.notes)
           seeded.current = seed
           seedFrom.current = 'wallet copy'
@@ -644,11 +649,12 @@ export function useRoomPosts(
           takeCopyDown()
         }
         if (!nobodyAnswered(e) || !cacheNow.current || !me || !isCacheWallet(wallet)) return down()
-        if (saidOf(silentCommunities(e), cacheNow.current.communityDid)) return down()
+        const community = cacheNow.current.communityDid
+        if (saidOf(silentCommunities(e), community)) return down()
         // Nobody answered: the kept copy stays on the screen, said as saved, while the wallet still gives it, with every
         // check that read makes. A copy of this run's listing alone, which the wallet does not hold, does not stay.
         readRoomPosts(wallet, me.did, roomId).then((copy) => {
-          if (!copy) return down()
+          if (!copy || !stillAsRead(me.did, community)) return down()
           if (!current || confirmed.current) return
           skips.current = POLL_SKIPS_AFTER_FAILURE
           setSavedUntil(copy.shownUntil)
