@@ -203,6 +203,32 @@ describe('with sending on', () => {
     expect(tree.queryByTestId(id('ChatReactionBar'))).toBeNull()
   })
 
+  test.each<[string, RoomRecord['tier'], Seam]>([
+    ['an attributed room', 'attributed', { features: { listed: [], canSeal: true, unresolved: true } }],
+    ['an open room', 'open', { features: { listed: [], canSeal: false, unresolved: true } }],
+    [
+      'a room whose read failed outright',
+      'attributed',
+      {
+        features: undefined,
+      },
+    ],
+  ])(
+    "%s whose profile couldn't be read says Keyring couldn't check, not that they aren't on",
+    async (name, tier, seam) => {
+      const s = service([post('m1', 'Hi all')], { ...seam, tier })
+      if (name.includes('failed outright')) s.recordFeaturesIn.mockRejectedValue(new Error('timed out'))
+      const tree = open(s)
+      await waitFor(() => expect(s.recordFeaturesIn).toHaveBeenCalled())
+      await longPress(tree, 'm1')
+      await waitFor(() =>
+        expect(tree.getByTestId(id('ChatMessageActionsNotice'))).toHaveTextContent('Rooms.RecordsNotChecked')
+      )
+      expect(tree.getByTestId(id('ChatActionCopy'))).toBeTruthy()
+      expect(tree.queryByTestId(id('ChatActionReply'))).toBeNull()
+    }
+  )
+
   test('a room this phone saw take them, now listing neither, says they were on and are off now', async () => {
     const s = service([post('m1', 'Hi all')], {
       features: { listed: [], canSeal: true, unresolved: false, wereOn: { epoch: 3 } },

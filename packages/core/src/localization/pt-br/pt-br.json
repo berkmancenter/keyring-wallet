@@ -3263,6 +3263,7 @@
     "ReactionsTitle": "Reações",
     "PostWithdrawn": "Mensagem retirada",
     "PostWithdrawnMine": "Você retirou esta mensagem",
+    "RecordsNotChecked": "O Keyring não conseguiu verificar se você pode responder aqui. Tente mais tarde.",
     "RepliesAgentCannot": "Seu VTA ainda não pode enviar respostas nesta sala.",
     "ReplyNotAccepted": "Sua resposta não foi enviada. Esta sala não a aceitou.",
     "OpenRoomAuthors": "Nas salas abertas, o servidor da sala informa quem escreveu cada mensagem.",

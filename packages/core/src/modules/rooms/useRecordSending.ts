@@ -34,6 +34,8 @@ export interface RecordSending {
   wereOn: boolean
   /** An open room whose member's agent, or whose host, does not take a reply: the sheet says the VTA can't send them. */
   agentCannot: boolean
+  /** On, and the room's profile could not be read: the sheet says Keyring couldn't check, not that they aren't on. */
+  notChecked: boolean
   /** Whether the member may edit or withdraw this post of theirs. */
   canChange: (post: RoomPost) => boolean
   send: (write: RecordWrite) => Promise<{ key: string; version: number }>
@@ -120,6 +122,7 @@ export function useRecordSending(
     notOn: !!read && !(open ? replies : takesRepliesOrReactions(read)),
     wereOn: !!read && !(open ? replies : takesRepliesOrReactions(read)) && !!read.wereOn,
     agentCannot: open && !!read && !read.unresolved && !read.canSeal,
+    notChecked: !!read && read.unresolved,
     canChange,
     send,
     learn,

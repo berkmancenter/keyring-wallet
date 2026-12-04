@@ -3347,6 +3347,7 @@
     "ReactionsTitle": "Réactions",
     "PostWithdrawn": "Message retiré",
     "PostWithdrawnMine": "Vous avez retiré ce message",
+    "RecordsNotChecked": "Keyring n'a pas pu vérifier si vous pouvez répondre ici. Réessayez plus tard.",
     "RepliesAgentCannot": "Votre VTA ne peut pas encore envoyer de réponses dans ce salon.",
     "ReplyNotAccepted": "Votre réponse n'a pas été envoyée. Ce salon ne l'a pas acceptée.",
     "OpenRoomAuthors": "Dans les salons ouverts, le serveur du salon indique qui a écrit chaque message.",

@@ -970,13 +970,15 @@ const RoomScreen: React.FC = () => {
               : undefined
           }
           notice={
-            records.wereOn
-              ? (t('Rooms.RecordsTurnedOff') as string)
-              : records.agentCannot
-                ? (t('Rooms.RepliesAgentCannot') as string)
-                : records.notOn || nothingToOffer
-                  ? (t('Rooms.RecordsNotOn') as string)
-                  : undefined
+            records.notChecked
+              ? (t('Rooms.RecordsNotChecked') as string)
+              : records.wereOn
+                ? (t('Rooms.RecordsTurnedOff') as string)
+                : records.agentCannot
+                  ? (t('Rooms.RepliesAgentCannot') as string)
+                  : records.notOn || nothingToOffer
+                    ? (t('Rooms.RecordsNotOn') as string)
+                    : undefined
           }
         />
         <EmojiPickerSheet
