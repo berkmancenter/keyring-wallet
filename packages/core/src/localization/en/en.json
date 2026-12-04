@@ -4163,6 +4163,7 @@
     "RevokeUnreachable": "We couldn't reach your VTA, so \"{{name}}\" is still connected.",
     "RevokeNotConfirmedBody": "\"{{name}}\" may still have access. Keyring will check again.",
     "Remove": "Remove",
+    "Removing": "Removing…",
     "NotFinishedLine": "It didn't finish connecting.",
     "ConnectAgain": "Connect again",
     "NameThisAgent": "Name this agent",

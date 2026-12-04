@@ -66,6 +66,7 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   ActionNotApplied: '#1122 obligation 1: an action the VTA answered whose read-back does not show it (notApplied)',
   RestoreLastMemory: '#1122 obligation 1: a Restore or memory change that would leave no memory (lastMemory)',
   ExtendNoCredential: '#1122 obligation 1: an Extend done whose new credential was not issued (vdc)',
+  Removing: "283.x (eb, 12-03; IN-1281): in Remove's place while it runs; never a success before it is shown gone",
   RemoveNotAvailable:
     '#1122 obligation 1: a Remove the VTA still lists, with the step 7.10 revoke absent (revokeUnavailable)',
   RemoveNotConfirmed:

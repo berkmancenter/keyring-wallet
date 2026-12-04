@@ -1,0 +1,83 @@
+/**
+ * The removals of ended agents that are running, by record id (IN-1281). One state for the whole app, and not a
+ * screen's: a Remove started on the list goes on when its details are opened, when they are left, and when the tab is
+ * left and rebuilt, so every screen that draws the agent says "Removing…" and none of them can send it again.
+ *
+ * - {@link startRemoval}: one run per record (`oneRun`); asked again while it runs, it does nothing.
+ * - The record is busy for as long as its run, and no longer: not until some list is read again.
+ * - One that was removed is kept in `gone` until a list read without it says so ({@link settleGone}), so a list that
+ *   still holds the old read does not draw it. The action answers `ok` only once the record is gone.
+ * - Whoever is listening when it ends is told, with the line to draw if it was not removed ({@link onRemovalEnded}).
+ *
+ * @module connected-agents/removals
+ */
+import { useSyncExternalStore } from 'react'
+
+import { type AgentActionCode, lineOfAction } from './actionLine'
+import { isRunning, oneRun } from './actWait'
+import type { AgentActionLine } from './components/AgentActionNotice'
+
+/** What is being removed, and what was removed and may still be in a list read before. */
+export interface Removals {
+  busy: ReadonlySet<string>
+  gone: ReadonlySet<string>
+}
+
+const NONE: Removals = { busy: new Set(), gone: new Set() }
+let state: Removals = NONE
+const watchers = new Set<() => void>()
+const set = (next: Removals) => {
+  state = next
+  for (const watcher of watchers) watcher()
+}
+const subscribe = (watcher: () => void) => {
+  watchers.add(watcher)
+  return () => {
+    watchers.delete(watcher)
+  }
+}
+const withId = (ids: ReadonlySet<string>, id: string) => new Set([...ids, id])
+const without = (ids: ReadonlySet<string>, id: string) => new Set([...ids].filter((other) => other !== id))
+
+type Ended = (id: string, line: AgentActionLine | undefined) => void
+const ended = new Set<Ended>()
+
+/** Told when a removal ends: `line` is why it was not removed, undefined when it was. */
+export function onRemovalEnded(listener: Ended): () => void {
+  ended.add(listener)
+  return () => {
+    ended.delete(listener)
+  }
+}
+
+/** Removes the agent `id` by `remove`, unless that is running already. Never rejects: a throw is told as a line. */
+export function startRemoval(
+  id: string,
+  name: string | undefined,
+  remove: () => Promise<{ ok: true } | { ok: false; code: AgentActionCode }>
+): void {
+  const key = `remove|${id}`
+  if (isRunning(key)) return
+  set({ busy: withId(state.busy, id), gone: without(state.gone, id) })
+  // Sent at once. It may throw before it gives a promise: inside an async call, so that is told as any other throw.
+  const sent = async () => remove()
+  void oneRun(key, () => lineOfAction('remove', sent(), name)).then((line) => {
+    set({ busy: without(state.busy, id), gone: line ? state.gone : withId(state.gone, id) })
+    for (const listener of [...ended]) listener(id, line)
+  })
+}
+
+/** Stops hiding the removed agents that a list read since no longer holds. In memory only. `listed` is that list's ids. */
+export function settleGone(listed: ReadonlySet<string>): void {
+  const kept = [...state.gone].filter((id) => listed.has(id))
+  if (kept.length !== state.gone.size) set({ busy: state.busy, gone: new Set(kept) })
+}
+
+/** {@link Removals}, as they change. */
+export const useRemovals = (): Removals => useSyncExternalStore(subscribe, () => state)
+
+/** Forgets everything. For tests only. */
+export function removalsForTests(): void {
+  set(NONE)
+  ended.clear()
+}

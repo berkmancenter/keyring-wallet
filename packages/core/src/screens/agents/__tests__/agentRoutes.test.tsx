@@ -41,6 +41,7 @@ import AgentDetailsView from '../../../modules/connected-agents/screens/AgentDet
 import ConnectedView from '../../../modules/connected-agents/screens/ConnectedView'
 import { formatAgentTime, retryPendingTitle } from '../AgentDetailsScreen'
 import { hcpAnswersView } from '../../../modules/connected-agents/hcp/answersOn/view'
+import { removalsForTests } from '../../../modules/connected-agents/removals'
 import HcpAgentDetailsScreen from '../HcpAgentDetailsScreen'
 import HcpConnectScreen from '../HcpConnectScreen'
 import HcpNewMemoryScreen, { hcpMemoryLanguageOf } from '../HcpNewMemoryScreen'
@@ -273,6 +274,8 @@ let agentActions: ReturnType<typeof actions>
 beforeEach(() => {
   mockChatService = undefined
   agentActions = actions()
+  removalsForTests()
+  actWaitForTests()
   const agents = [agentView()]
   mockHooks.useAgentConnections = jest.fn(() => ({
     agents,
@@ -559,6 +562,337 @@ describe('AiAgentsScreen', () => {
     expect(nav.navigate).toHaveBeenCalledWith(Screens.ConnectAgent, { againFrom: 'did:key:agent-1' })
     fireEvent.press(view.getByTestId(id('AgentRowRemove')))
     expect(agentActions.remove).toHaveBeenCalledWith('did:key:agent-1')
+  })
+})
+
+// IN-1281: Remove took a while and showed nothing, and a second press sent it again. One state per record, for every
+// screen that draws it (removals.ts).
+describe('Remove, while it runs', () => {
+  const A = 'did:key:agent-1'
+  const B = 'did:key:agent-2'
+  const expired = (over: object = {}) => agentView({ status: 'expired', expiresAt: NOW - 1, ...over })
+  const listOf = (agents: unknown[], over: object = {}) => {
+    mockHooks.useAgentConnections = jest.fn(() => ({
+      agents,
+      loading: false,
+      read: true,
+      refresh: jest.fn(async () => undefined),
+      ...over,
+    }))
+  }
+  const list = (nav = navigation()) => show(<AiAgentsScreen {...screenProps(nav)} />)
+  const detailsOf = (agent: unknown, over: object = {}) => {
+    mockHooks.useAgentConnection = jest.fn(() => ({
+      agent,
+      loading: false,
+      refresh: jest.fn(async () => undefined),
+      actNames: [],
+      rooms: [],
+      ...over,
+    }))
+  }
+  const Details = ({ nav, agentId = A }: { nav: Nav; agentId?: string }) => (
+    <BasicAppContext>
+      <AgentDetailsScreen {...screenProps(nav, { agentId, name: 'Notes helper' })} />
+    </BasicAppContext>
+  )
+  // A removal that answers when told to.
+  const held = () => {
+    let answer: (value: unknown) => void = () => undefined
+    let fail: (error: unknown) => void = () => undefined
+    ;(agentActions.remove as jest.Mock).mockClear()
+    ;(agentActions.remove as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          answer = resolve
+          fail = reject
+        })
+    )
+    return {
+      // Told, and what follows drawn.
+      answer: async (value: unknown) => {
+        await act(async () => answer(value))
+        await act(async () => undefined)
+      },
+      fail: async () => {
+        await act(async () => fail(new Error('no answer')))
+        await act(async () => undefined)
+      },
+    }
+  }
+  const pressRemove = async (view: ReturnType<typeof render>, key: string) => {
+    fireEvent.press(view.getByTestId(id(key)))
+    await act(async () => undefined)
+  }
+  // The button's own press, twice before anything is redrawn: fireEvent would not press one that is disabled by then.
+  const pressTwice = async (view: ReturnType<typeof render>, key: string) => {
+    const [button] = view.UNSAFE_root.findAll(
+      (node) => node.props.testID === id(key) && typeof node.props.onPress === 'function'
+    )
+    const { onPress } = button.props as { onPress: () => void }
+    await act(async () => {
+      onPress()
+      onPress()
+    })
+  }
+  const never = () => ({ refresh: jest.fn(() => new Promise<void>(() => undefined)) })
+
+  beforeEach(() => {
+    removalsForTests()
+    actWaitForTests()
+    listOf([expired()])
+    detailsOf(expired())
+  })
+  afterAll(() => {
+    removalsForTests()
+    actWaitForTests()
+  })
+
+  describe('one removal, whichever screens show the agent', () => {
+    it('pressed twice on the list: sent once, "Removing…", and no button of the row can be pressed', async () => {
+      const { answer } = held()
+      const nav = navigation()
+      const view = list(nav)
+      await pressTwice(view, 'AgentRowRemove')
+      expect(agentActions.remove).toHaveBeenCalledTimes(1)
+      expect(view.getByTestId(id('AgentRowRemove'))).toHaveTextContent('ConnectedAgents.Removing')
+      expect(view.getByTestId(id('AgentRowRemove')).props.accessibilityState).toMatchObject({
+        disabled: true,
+        busy: true,
+      })
+      fireEvent.press(view.getByTestId(id('AgentRowConnectAgain')))
+      expect(nav.navigate).not.toHaveBeenCalled()
+      expect(view.getByText('Notes helper')).toBeTruthy()
+      await answer({ ok: true })
+    })
+
+    it('pressed twice on the details: sent once, busy to a screen reader, and "Connect again" cannot be pressed', async () => {
+      const { answer } = held()
+      const nav = navigation()
+      const view = render(<Details nav={nav} />)
+      await pressTwice(view, 'AgentDetailsRemove')
+      expect(agentActions.remove).toHaveBeenCalledTimes(1)
+      expect(view.getByTestId(id('AgentDetailsRemoving'))).toBeTruthy()
+      expect(view.getByTestId(id('AgentDetailsRemove')).props.accessibilityState).toMatchObject({
+        disabled: true,
+        busy: true,
+      })
+      fireEvent.press(view.getByTestId(id('AgentDetailsConnectAgain')))
+      expect(nav.navigate).not.toHaveBeenCalled()
+      await answer({ ok: true })
+    })
+
+    it('started on the list, then the details opened: busy there too, and sent once', async () => {
+      const { answer } = held()
+      await pressRemove(list(), 'AgentRowRemove')
+      const details = render(<Details nav={navigation()} />)
+      expect(details.getByTestId(id('AgentDetailsRemoving'))).toBeTruthy()
+      await pressTwice(details, 'AgentDetailsRemove')
+      expect(agentActions.remove).toHaveBeenCalledTimes(1)
+      await answer({ ok: true })
+    })
+
+    it('started on the details, then back to the list: busy there too, and sent once', async () => {
+      const { answer } = held()
+      const details = render(<Details nav={navigation()} />)
+      await pressRemove(details, 'AgentDetailsRemove')
+      details.unmount()
+      const view = list()
+      expect(view.getByTestId(id('AgentRowRemoving'))).toBeTruthy()
+      await pressTwice(view, 'AgentRowRemove')
+      expect(agentActions.remove).toHaveBeenCalledTimes(1)
+      await answer({ ok: true })
+    })
+
+    it('the tab left and rebuilt: still busy, sent once, and its end reaches the new screen', async () => {
+      const { answer } = held()
+      const first = list()
+      await pressRemove(first, 'AgentRowRemove')
+      first.unmount()
+      const again = list()
+      expect(again.getByTestId(id('AgentRowRemoving'))).toBeTruthy()
+      await pressTwice(again, 'AgentRowRemove')
+      expect(agentActions.remove).toHaveBeenCalledTimes(1)
+      await answer({ ok: false, code: 'revokeNotConfirmed' })
+      expect(again.queryByTestId(id('AgentRowRemoving'))).toBeNull()
+      expect(again.getByTestId(id('AgentRowRemoveLine'))).toBeTruthy()
+    })
+
+    it('two rows: only the one being removed is busy', async () => {
+      listOf([expired(), expired({ id: B, name: 'Study buddy' })])
+      const { answer } = held()
+      const view = list()
+      fireEvent.press(view.getAllByTestId(id('AgentRowRemove'))[0])
+      await act(async () => undefined)
+      expect(view.getAllByTestId(id('AgentRowRemoving'))).toHaveLength(1)
+      const [one, two] = view.getAllByTestId(id('AgentRowRemove'))
+      expect(one).toHaveTextContent('ConnectedAgents.Removing')
+      expect(two).toHaveTextContent('ConnectedAgents.Remove')
+      fireEvent.press(two)
+      expect((agentActions.remove as jest.Mock).mock.calls).toEqual([[A], [B]])
+      await answer({ ok: true })
+    })
+  })
+
+  describe('when it ends', () => {
+    it.each([
+      ['answers it was not removed', 'answer'],
+      ['rejects', 'fail'],
+    ])(
+      'it %s: both screens are free at once, with the reason, while the read after it has not answered',
+      async (_, how) => {
+        listOf([expired()], never())
+        detailsOf(expired(), never())
+        const removal = held()
+        const view = list()
+        // Pressed on the list, then its details opened, as the app's pages are.
+        await pressRemove(view, 'AgentRowRemove')
+        expect(agentActions.remove).toHaveBeenCalledTimes(1)
+        const nav = navigation()
+        const details = render(<Details nav={nav} />)
+        expect(details.getByTestId(id('AgentDetailsRemoving'))).toBeTruthy()
+        await (how === 'answer' ? removal.answer({ ok: false, code: 'revokeNotConfirmed' }) : removal.fail())
+        expect(view.queryByTestId(id('AgentRowRemoving'))).toBeNull()
+        expect(view.getByTestId(id('AgentRowRemoveLine'))).toBeTruthy()
+        expect(details.queryByTestId(id('AgentDetailsRemoving'))).toBeNull()
+        expect(details.getByTestId(id('AgentDetailsRemoveLine'))).toBeTruthy()
+        expect(nav.goBack).not.toHaveBeenCalled()
+        fireEvent.press(details.getByTestId(id('AgentDetailsConnectAgain')))
+        expect(nav.navigate).toHaveBeenCalled()
+      }
+    )
+
+    it('it throws before giving a promise: told as any other, and free again', async () => {
+      ;(agentActions.remove as jest.Mock).mockImplementationOnce(() => {
+        throw new Error('at once')
+      })
+      const view = list()
+      await pressRemove(view, 'AgentRowRemove')
+      expect(view.queryByTestId(id('AgentRowRemoving'))).toBeNull()
+      expect(view.getByTestId(id('AgentRowRemoveLine'))).toBeTruthy()
+    })
+
+    it.each([
+      ['the last agent', [expired()], 0],
+      ['one of two', [expired(), expired({ id: B, name: 'Study buddy' })], 1],
+    ])(
+      'removed, %s: its row goes at once, never "Removing…" while the read after it has not answered',
+      async (_, agents, left) => {
+        listOf(agents, never())
+        const { answer } = held()
+        const view = list()
+        fireEvent.press(view.getAllByTestId(id('AgentRowRemove'))[0])
+        await answer({ ok: true })
+        expect(view.queryByTestId(id('AgentRowRemoving'))).toBeNull()
+        expect(view.queryAllByTestId(id('AgentRow'))).toHaveLength(left as number)
+      }
+    )
+
+    it('an agent connected again under the same record id is drawn, once a list was read without it', async () => {
+      const { answer } = held()
+      const view = list()
+      await pressRemove(view, 'AgentRowRemove')
+      await answer({ ok: true })
+      const redraw = async () => {
+        view.rerender(
+          <BasicAppContext>
+            <AiAgentsScreen {...screenProps(navigation())} />
+          </BasicAppContext>
+        )
+        await act(async () => undefined)
+      }
+      listOf([])
+      await redraw()
+      listOf([expired()])
+      await redraw()
+      expect(view.getAllByTestId(id('AgentRow'))).toHaveLength(1)
+    })
+  })
+
+  describe('the details and going back', () => {
+    it('removed while they are shown: back once', async () => {
+      const { answer } = held()
+      const nav = navigation()
+      await pressRemove(render(<Details nav={nav} />), 'AgentDetailsRemove')
+      expect(nav.goBack).not.toHaveBeenCalled()
+      await answer({ ok: true })
+      expect(nav.goBack).toHaveBeenCalledTimes(1)
+    })
+
+    it('removed after they were left: no second back', async () => {
+      const { answer } = held()
+      const nav = navigation()
+      const details = render(<Details nav={nav} />)
+      await pressRemove(details, 'AgentDetailsRemove')
+      details.unmount()
+      await answer({ ok: true })
+      expect(nav.goBack).not.toHaveBeenCalled()
+    })
+
+    it('removed while another screen is above them: no back from there, and one when they are returned to', async () => {
+      const { answer } = held()
+      let focused = true
+      const focus: (() => void)[] = []
+      const nav = {
+        ...navigation(),
+        isFocused: () => focused,
+        addListener: jest.fn((event: string, listener: () => void) => {
+          if (event === 'focus') focus.push(listener)
+          return () => undefined
+        }),
+      }
+      await pressRemove(render(<Details nav={nav as unknown as Nav} />), 'AgentDetailsRemove')
+      focused = false
+      await answer({ ok: true })
+      expect(nav.goBack).not.toHaveBeenCalled()
+      focused = true
+      act(() => focus.forEach((listener) => listener()))
+      expect(nav.goBack).toHaveBeenCalledTimes(1)
+    })
+
+    it("the screen reused for another agent: not busy with the first one's removal, not closed by its end, none of its lines", async () => {
+      const { answer } = held()
+      const nav = navigation()
+      const details = render(<Details nav={nav} />)
+      await pressRemove(details, 'AgentDetailsRemove')
+      detailsOf(expired({ id: B, name: 'Study buddy' }))
+      details.rerender(<Details nav={nav} agentId={B} />)
+      await act(async () => undefined)
+      expect(details.queryByTestId(id('AgentDetailsRemoving'))).toBeNull()
+      await answer({ ok: true })
+      expect(nav.goBack).not.toHaveBeenCalled()
+      // Its own removal still closes it.
+      await pressRemove(details, 'AgentDetailsRemove')
+      expect(nav.goBack).toHaveBeenCalledTimes(1)
+    })
+
+    it('the screen reused after the first one went: the next removal goes back too', async () => {
+      const nav = navigation()
+      const details = render(<Details nav={nav} />)
+      await pressRemove(details, 'AgentDetailsRemove')
+      await act(async () => undefined)
+      expect(nav.goBack).toHaveBeenCalledTimes(1)
+      detailsOf(expired({ id: B, name: 'Study buddy' }))
+      details.rerender(<Details nav={nav} agentId={B} />)
+      await act(async () => undefined)
+      expect(nav.goBack).toHaveBeenCalledTimes(1)
+      await pressRemove(details, 'AgentDetailsRemove')
+      await act(async () => undefined)
+      expect(nav.goBack).toHaveBeenCalledTimes(2)
+    })
+
+    it("the screen reused for another agent: the first one's reason is not shown for it", async () => {
+      const { answer } = held()
+      const nav = navigation()
+      const details = render(<Details nav={nav} />)
+      await pressRemove(details, 'AgentDetailsRemove')
+      await answer({ ok: false, code: 'revokeNotConfirmed' })
+      expect(details.getByTestId(id('AgentDetailsRemoveLine'))).toBeTruthy()
+      detailsOf(expired({ id: B, name: 'Study buddy' }))
+      details.rerender(<Details nav={nav} agentId={B} />)
+      await act(async () => undefined)
+      expect(details.queryByTestId(id('AgentDetailsRemoveLine'))).toBeNull()
+    })
   })
 })
 
