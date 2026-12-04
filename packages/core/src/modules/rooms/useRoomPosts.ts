@@ -464,6 +464,9 @@ export function useRoomPosts(
   // Before the room is known: the wallet's kept copy, drawn by the identity this phone itself says acts in its community
   // (readRoomPostsBeforeRoom), so a cold start opens on it without waiting for the first rooms listing (279.3: 6 s).
   const seedBeforeRoom = options.seedBeforeRoom === true
+  // How the room's own read stands when the copy arrives, which may be after it.
+  const roomNotReadNow = useRef(options.roomNotRead === true)
+  roomNotReadNow.current = options.roomNotRead === true
   useEffect(() => {
     if (!service || enabled || !seedBeforeRoom || !service.localCommunities) return
     const wallet = service.runsOn
@@ -475,6 +478,8 @@ export function useRoomPosts(
       .then(
         (copy) => {
           if (!current || !copy || confirmed.current || seeded.current || listingNow.current) return
+          // The room was read meanwhile, or could not be.
+          if (actingAsNow.current || roomNotReadNow.current) return
           const seed = seedOf(copy.posts, reads.current.notes)
           seeded.current = seed
           seedFrom.current = 'wallet copy, before the room'
