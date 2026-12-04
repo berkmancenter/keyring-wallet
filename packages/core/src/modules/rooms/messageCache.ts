@@ -30,8 +30,9 @@ import { dropRowPreviews, onRoomsListed, readRowPreviewsWith, type RowPreview } 
  * Off, and emptied, on a phone without biometric unlock: there the wallet key is kept ACCESSIBLE.ALWAYS
  * (services/keychain.ts), no better than the PIN it comes from (Alberto, 11-18, decision 6).
  *
- * Emptied, never removed: an emptied record names nothing, and a removal would make every change here a store build
- * (tier.mjs, "deletes stored records"), so the kill could not go out by OTA (ac, #1125). Every emptying is written to
+ * Emptied, never removed: an emptied record names nothing, only why it was emptied (a word of a fixed list) and when;
+ * and a removal would make every change here a store build (tier.mjs, "deletes stored records"), so the kill could not
+ * go out by OTA (ac, #1125). Every emptying is written to
  * a journal first and replayed at each start, so one a crash or a failed write cut short is finished then.
  *
  * Two values a release (an OTA included) sets, and nothing else, as for `liveDeliverySwitch.ts`:
@@ -569,14 +570,14 @@ function readInTurn(
   })
 }
 
+type Memberships = ReadonlyArray<{ communityDid: string; personaDid: string }>
+
 /**
  * At each start: finishes every emptying the journal still holds; with the cache not allowed (the kill, or no
  * biometric unlock), empties every copy; else empties each copy whose membership no longer stands (`current`: each
  * community and identity the member is in now, not removed), whose room has ended, or that its room's screen has not
  * refreshed for {@link MSG_CACHE_DAYS}. That catches what happened with the app closed: a removal, an identity let go.
  */
-type Memberships = ReadonlyArray<{ communityDid: string; personaDid: string }>
-
 export function sweepMessageCache(
   agent: CacheWallet,
   current: Memberships | (() => Promise<Memberships>),
