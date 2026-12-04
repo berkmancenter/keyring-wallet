@@ -448,6 +448,20 @@ jobs:
       # this platform's bundle in the same run, right after it reached ring 0, on the run's one approval. The bundle id
       # is the record ota-deploy just wrote. If the widen fails, the bundle stays on ring 0 and the run fails, naming
       # it; post-release.yml still smokes it (it runs after a failed run too, and reads what the run published).
+      # Does the new bundle start the app? Android only (.github/workflows/actions/ota-start-check): the bundle swapped
+      # into the Test builds APK with the same native code, on an emulator, passing only when the first screen shows
+      # within 60 s with no crash. A failure fails the run here, so the widen below never runs and the bundle stays on
+      # ring 0; post-release.yml still smokes it and its brake can withdraw it. No matching APK: production fails and
+      # names the Test builds run to start; preview warns and goes on. Proved by ota-start-check-proof.yml.
+      - name: Start check before the widen (Android)
+        if: ${{ success() && !inputs.dry_run && inputs.channel != 'device-test' && inputs.action == 'publish' && inputs.to_ring != 'ring0' && matrix.platform == 'android' }}
+        uses: ./.github/workflows/actions/ota-start-check
+        with:
+          channel: ${{ inputs.channel }}
+          bundle-dir: app/.hot-updater
+          unblock-ref: ${{ github.ref_name }}
+          github-token: ${{ github.token }}
+
       - name: Widen the published bundle
         if: ${{ success() && !inputs.dry_run && inputs.channel != 'device-test' && inputs.action == 'publish' && inputs.to_ring != 'ring0' }}
         env:

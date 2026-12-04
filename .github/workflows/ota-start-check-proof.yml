@@ -1,0 +1,50 @@
+name: OTA start check proof
+
+# Proves the OTA start check (.github/workflows/actions/ota-start-check) without publishing anything: it builds the
+# Android JS bundle from this checkout, swaps it into the Test builds APK with the same native code, and starts the app
+# on an emulator. ota-publish.yml runs the same check between "Publish to ring 0" and "Widen the published bundle".
+# A pull request that changes the check runs this, so a change to it is proved before it is on any publish line.
+#
+#   gh workflow run ota-start-check-proof.yml -R berkmancenter/keyring-wallet --ref <branch>
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/actions/ota-start-check/**
+      - .github/workflows/ota-start-check-proof.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  start-check:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup NodeJS
+        uses: ./.github/workflows/actions/setup-node
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Build the Node-consumed packages
+        run: yarn build:packages
+
+      - name: OTA start check
+        id: check
+        uses: ./.github/workflows/actions/ota-start-check
+        with:
+          # As a production publish: no matching APK fails, so the proof never passes by skipping.
+          channel: production
+          github-token: ${{ github.token }}
+
+      - name: Say the result
+        if: always()
+        run: echo "OTA start check result ${{ steps.check.outputs.result }}" | tee -a "$GITHUB_STEP_SUMMARY"
