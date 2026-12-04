@@ -3409,6 +3409,8 @@
     "PostRewrote": "Rewrote {{name}}'s message",
     "PostArrivedLate": "Arrived late. It says it was written {{when}}.",
     "PostsFailed": "Couldn't read this room's messages. Pull down to try again.",
+    "RoomReadFailed": "Couldn't load this room. Try again later.",
+    "SavedMayBeOld": "Couldn't load this room. These are saved messages and may be old.",
     "RefreshFailed": "Couldn't refresh",
     "FromLastTimeUpdating": "From last time · Updating…",
     "PostsNone": "No messages yet.",

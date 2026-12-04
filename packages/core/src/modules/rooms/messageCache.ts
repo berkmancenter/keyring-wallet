@@ -340,7 +340,15 @@ async function emptyRecords(
   // Messages' previews of these rooms come down, and a read of one already out draws nothing, before the first copy is
   // emptied (the review of #1011). A copy that does not say its room takes them all down.
   const rooms = due.map((record) => record.content?.roomId)
-  dropRowPreviews(rooms.every(isText) ? rooms : undefined)
+  const named = rooms.every(isText) ? rooms : undefined
+  dropRowPreviews(named)
+  for (const listener of [...emptiedListeners]) {
+    try {
+      listener(named)
+    } catch {
+      // A listener's failure is its own.
+    }
+  }
   let n = 0
   for (const record of due) {
     record.content = emptiedContent(why(record))
@@ -462,12 +470,30 @@ export function keepRoomPosts(
  * identity, not past the room's end, not named by the journal, and refreshed within {@link MSG_CACHE_DAYS}. A copy
  * past the room's end, or not refreshed for that long, is emptied, not shown.
  */
+export interface KeptCopy {
+  room: CachedRoom
+  posts: CachedPost[]
+  /** Until when it may be on a screen: its age ({@link MSG_CACHE_DAYS}) or the room's end, whichever is first. */
+  shownUntil: number
+}
+
+/** Hears each emptying: the rooms whose copies were emptied, or undefined when one does not say its room. */
+type EmptiedListener = (rooms: readonly string[] | undefined) => void
+const emptiedListeners = new Set<EmptiedListener>()
+/** Hear each emptying of a kept copy, so one on a screen comes off it. Returns the unsubscribe. */
+export function onRoomCopiesEmptied(listener: EmptiedListener): () => void {
+  emptiedListeners.add(listener)
+  return () => {
+    emptiedListeners.delete(listener)
+  }
+}
+
 export async function readRoomPosts(
   agent: CacheWallet,
   personaDid: string,
   roomId: string,
   now = Date.now()
-): Promise<{ room: CachedRoom; posts: CachedPost[] } | undefined> {
+): Promise<KeptCopy | undefined> {
   const read = await readInTurn(agent, personaDid, roomId, now).catch(() => undefined)
   if (read === 'ended' || read === 'stale') {
     // Emptied journal first, as every emptying is; the reader hears nothing either way (b0's note, #1130).
@@ -501,7 +527,7 @@ export async function readRoomPostsBeforeRoom(
   roomId: string,
   communities: ReadonlyArray<{ did: string; personaDid: string }>,
   now = Date.now()
-): Promise<{ room: CachedRoom; posts: CachedPost[] } | undefined> {
+): Promise<KeptCopy | undefined> {
   if (!(await messageCacheAllowed())) return undefined
   const records = await agent.genericRecords.findAllByQuery({ type: RECORD_TYPE, room: hashOf(roomId) })
   const mine = records
@@ -553,7 +579,7 @@ function readInTurn(
   personaDid: string,
   roomId: string,
   now: number
-): Promise<{ room: CachedRoom; posts: CachedPost[] } | 'ended' | 'stale' | undefined> {
+): Promise<KeptCopy | 'ended' | 'stale' | undefined> {
   return inTurn(async () => {
     if (!(await messageCacheAllowed())) return undefined
     const record = await agent.genericRecords.findById(recordIdOf(personaDid, roomId))
@@ -565,8 +591,9 @@ function readInTurn(
     if (notRefreshed(content.keptAt, now)) return 'stale' as const
     const posts = content.posts.map(postOf).filter((p): p is CachedPost => !!p)
     if (posts.length === 0) return undefined
-    const { keptAt: _keptAt, posts: _raw, ...room } = content
-    return { room, posts }
+    const { keptAt, posts: _raw, ...room } = content
+    const aged = keptAt + MSG_CACHE_DAYS * DAY_MS
+    return { room, posts, shownUntil: Math.min(aged, room.validUntil ? Date.parse(room.validUntil) : aged) }
   })
 }
 

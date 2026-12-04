@@ -52,6 +52,8 @@ describe('a room that could not be read', () => {
     const getRoom = failingOnce()
     const tree = show()
     await waitFor(() => expect(tree.getByTestId(id('RoomReadFailed'))).toBeTruthy())
+    expect(tree.getByText('Rooms.RoomReadFailed')).toBeTruthy()
+    expect(tree.queryByText('Rooms.AgentUnknown')).toBeNull()
     await wait(ROOM_POLL_MS)
     await waitFor(() => expect(tree.queryByTestId(id('RoomReadFailed'))).toBeNull())
     expect(getRoom).toHaveBeenCalledTimes(2)
