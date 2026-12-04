@@ -745,7 +745,7 @@ describe('an open room', () => {
     const s = service([post('m1', 'Thursday?')], {
       tier,
       sendRecord: async () => {
-        throw new RoomsRefused('write', 'notPermitted', false)
+        throw new RoomsRefused('write', 'forbidden', false)
       },
     })
     const tree = open(s)

@@ -641,10 +641,10 @@ describe('a reply in an open room', () => {
 
   it('CONTROL: any other refusal is the host’s answer to this reply only', async () => {
     const s = setup({ served: OPEN_SERVED, listed: ALL })
-    s.sendCompleted.mockRejectedValueOnce(refusal('rooms/records/put:notPermitted'))
+    s.sendCompleted.mockRejectedValueOnce(refusal('rooms/records/put:forbidden'))
     const error = await sendOpen(s, reply).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(RoomsRefused)
-    expect((error as RoomsRefused).code).toBe('notPermitted')
+    expect((error as RoomsRefused).code).toBe('forbidden')
     expect((await s.service.recordFeaturesIn(OPEN_ROOM)).canSeal).toBe(true)
   })
 
