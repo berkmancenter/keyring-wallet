@@ -12,8 +12,10 @@ import {
   agentCodeKind,
   connectInProgress,
   connectOpened,
+  forgetExpiredAgentCode,
   heldAgentCode,
   openAgentCode,
+  subscribeAgentCode,
   takeAgentCode,
 } from '../agentCode'
 import { setAgentConnectEnabled } from '../agentConnectFlag'
@@ -37,6 +39,7 @@ beforeEach(() => {
   takeAgentCode()
 })
 afterAll(() => {
+  takeAgentCode()
   setHcpEnabled(false)
   setAgentConnectEnabled(false)
 })
@@ -129,6 +132,49 @@ describe('opening one', () => {
     openAgentCode(HCP, navigation, 'person', 3000)
     expect(takeAgentCode(3001 + AGENT_CODE_HELD_MS)).toBeUndefined()
     expect(heldAgentCode()).toBeUndefined()
+  })
+
+  it('is forgotten on its own after its time, telling whoever watches, and not before', () => {
+    jest.useFakeTimers()
+    try {
+      const navigation = { navigate: jest.fn() }
+      const told = jest.fn()
+      openAgentCode(HCP, navigation, 'person')
+      const stop = subscribeAgentCode(told)
+      jest.advanceTimersByTime(AGENT_CODE_HELD_MS)
+      expect(heldAgentCode()?.code).toBe(HCP)
+      jest.advanceTimersByTime(1)
+      expect(heldAgentCode()).toBeUndefined()
+      expect(told).toHaveBeenCalledTimes(1)
+      stop()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it("a newer code has its own time: the older one's timer does not take it", () => {
+    jest.useFakeTimers()
+    try {
+      const navigation = { navigate: jest.fn() }
+      openAgentCode(BASE, navigation, 'person')
+      jest.advanceTimersByTime(AGENT_CODE_HELD_MS - 1000)
+      openAgentCode(HCP, navigation, 'person')
+      jest.advanceTimersByTime(2000)
+      expect(heldAgentCode()?.code).toBe(HCP)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  // A phone that sleeps runs no timer: the wallet's lock asks.
+  it.each([
+    ['in its time: it still waits', AGENT_CODE_HELD_MS, HCP],
+    ['past its time: forgotten', AGENT_CODE_HELD_MS + 1, undefined],
+    ['a clock set back: forgotten', -1, undefined],
+  ])('asked to forget an expired one, %s', (_, after, left) => {
+    openAgentCode(HCP, { navigate: jest.fn() }, 'person', 10_000)
+    forgetExpiredAgentCode(10_000 + after)
+    expect(heldAgentCode()?.code).toBe(left)
   })
 
   // Of two that wait, the newer is what was just asked for; a link from outside never displaces the person's own.

@@ -11,7 +11,9 @@
  *
  * The code is kept for the AI agents tab, which makes its own checks (a VTA linked, the lane it serves) before it opens
  * Connect: they may still be loading, and the person may look at another tab meanwhile. It is kept in memory only, for
- * {@link AGENT_CODE_HELD_MS}, and taken once. Nothing is sent for it here.
+ * {@link AGENT_CODE_HELD_MS}, and taken once. Past that it is forgotten, with nothing said: by its own timer, and, since a
+ * timer does not run while the phone sleeps, also when the wallet locks (`forgetExpiredAgentCode`) and whenever it is asked
+ * for. Nothing is sent for it here.
  *
  * A link opened from outside never interrupts what the person is doing:
  * - While a Connect is open (naming, number, approval; `connectInProgress`), no new code is opened, whoever brought it:
@@ -57,9 +59,24 @@ export type AgentCodeFrom = 'person' | 'outside'
 let held: { code: string; at: number; from: AgentCodeFrom } | undefined
 const listeners = new Set<() => void>()
 
+let forgetting: ReturnType<typeof setTimeout> | undefined
+
 const set = (next: typeof held) => {
+  if (forgetting) clearTimeout(forgetting)
+  // The moment after the last one it may still be taken at.
+  forgetting = next ? setTimeout(() => set(undefined), AGENT_CODE_HELD_MS + 1) : undefined
   held = next
   for (const listener of listeners) listener()
+}
+
+const expired = (code: NonNullable<typeof held>, now: number) => {
+  const age = now - code.at
+  return age < 0 || age > AGENT_CODE_HELD_MS
+}
+
+/** Forgets a code that waited too long; one that did not still waits. */
+export function forgetExpiredAgentCode(now: number = Date.now()): void {
+  if (held && expired(held, now)) set(undefined)
 }
 
 /** The code waiting, if any (`useSyncExternalStore`'s snapshot: the same object until it changes). */
@@ -75,8 +92,7 @@ export function takeAgentCode(now: number = Date.now()): string | undefined {
   const taken = held
   if (!taken) return undefined
   set(undefined)
-  const age = now - taken.at
-  return age >= 0 && age <= AGENT_CODE_HELD_MS ? taken.code : undefined
+  return expired(taken, now) ? undefined : taken.code
 }
 
 let connecting = 0
@@ -114,7 +130,7 @@ export function openAgentCode(
   now: number = Date.now()
 ): AgentCodeOutcome {
   if (!agentCodeKind(text)) return 'notOne'
-  const waiting = held && now - held.at >= 0 && now - held.at <= AGENT_CODE_HELD_MS ? held : undefined
+  const waiting = held && !expired(held, now) ? held : undefined
   if (connectInProgress() || (from === 'outside' && waiting?.from === 'person')) return 'busy'
   set({ code: text.trim(), at: now, from })
   navigation.navigate(Stacks.TabStack, { screen: TabStacks.MyAgentStack, params: { screen: Screens.AiAgents } })

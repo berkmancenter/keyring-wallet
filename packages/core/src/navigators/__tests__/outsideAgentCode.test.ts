@@ -28,6 +28,7 @@ beforeEach(() => {
 })
 afterEach(() => show.mockRestore())
 afterAll(() => {
+  takeAgentCode()
   setHcpEnabled(false)
   setAgentConnectEnabled(false)
 })

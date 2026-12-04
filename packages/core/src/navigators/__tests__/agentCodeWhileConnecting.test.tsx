@@ -101,6 +101,7 @@ beforeEach(() => {
   mockLinks.length = 0
 })
 afterAll(() => {
+  takeAgentCode()
   setHcpEnabled(false)
   setAgentConnectEnabled(false)
 })

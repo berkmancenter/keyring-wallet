@@ -351,6 +351,7 @@ describe('ConnectedAgents words', () => {
       'navigators/inConnectedAgentsRoot.tsx -> ConnectedAgentsRoot',
       // IN-1283: an agent code opened from outside goes to the AI agents tab; a Connect screen says it is open.
       'navigators/outsideAgentCode.ts -> agentCode',
+      'navigators/useForgetExpiredAgentCode.ts -> agentCode',
       'navigators/whileConnecting.tsx -> agentCode',
       // Messages lists the agent chats, inside the root when the switch is on and a VTA is administered (283.5).
       'navigators/withAgentChats.tsx -> ConnectedAgentsRoot',

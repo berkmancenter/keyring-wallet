@@ -50,6 +50,7 @@ beforeEach(() => {
   navigation.navigate.mockClear()
 })
 afterAll(() => {
+  takeAgentCode()
   setHcpEnabled(false)
   setAgentConnectEnabled(false)
 })
@@ -102,6 +103,18 @@ it("waits for the phone's link to be restored: it never says there is no VTA too
   act(() => {
     mockRestored = true
     mockVta = VTA
+    mockListeners.forEach((listener) => listener())
+  })
+  expect(navigation.navigate).toHaveBeenCalledWith(Screens.ConnectAgent, { link: BASE })
+})
+
+it("waits for the phone's link to be restored even where a VTA is already known", () => {
+  mockRestored = false
+  openAgentCode(BASE, outside, 'person')
+  arrive({ lane: 'base', shown: true })
+  expect(navigation.navigate).not.toHaveBeenCalled()
+  act(() => {
+    mockRestored = true
     mockListeners.forEach((listener) => listener())
   })
   expect(navigation.navigate).toHaveBeenCalledWith(Screens.ConnectAgent, { link: BASE })
