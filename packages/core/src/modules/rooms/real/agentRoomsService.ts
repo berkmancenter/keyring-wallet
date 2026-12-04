@@ -44,6 +44,7 @@ import { type SentListing, sentListing } from '../listingOrder'
 import { windowOf } from '../listingWindow'
 import { isRoomsNewestFirstOn } from '../newestFirstSwitch'
 import { isRoomsPartialListingOn } from '../partialListingSwitch'
+import { nobodyAnswered } from '../readNoAnswer'
 import { failureCategory, logRef } from '../roomsLogWords'
 import { takesRepliesOrReactions } from '../recordPermits'
 import { keepRecordsOn, recordsWereOnAt } from '../recordsWereOn'
@@ -80,6 +81,7 @@ import {
   RoomsConflict,
   RoomsPreviewExpired,
   RoomsRefused,
+  RoomsNoAnswer,
   RoomsUnavailable,
 } from '../types'
 
@@ -517,6 +519,8 @@ export class AgentRoomsService implements RoomsService {
   private keptBack: HeldBackCommunity[] = []
   /** The last rooms listing heard from every community: a room it does not hold is not among this member's rooms. */
   private listedWhole = false
+  /** The last listing is short, and only of these communities, which did not answer. Else undefined. */
+  private shortOnlyOf: readonly string[] | undefined
   public heldBack(): HeldBackCommunity[] {
     return this.keptBack
   }
@@ -786,6 +790,8 @@ export class AgentRoomsService implements RoomsService {
     // session is free (`onReadable`), and meanwhile its rooms show from custody too. One that answers it has no such
     // task was reached, and is too old for rooms; `unsupportedVersion` is not read so, as Keyring may be the one behind.
     const unreachable: string[] = []
+    /** Those that did not answer in time, or at all: not one that refused, is held back, or is asked in another way. */
+    const silent = new Set<string>()
     const tooOld: string[] = []
     const kept: RoomsCommunity[] = []
     // Its identity's keys are not on the phone yet (sharedIdentity's VtiKeysNotHeld, read by name): not unreached.
@@ -825,7 +831,7 @@ export class AgentRoomsService implements RoomsService {
     const memberships = await Promise.all(
       communities.map(async (community) => ({
         community,
-        records: await this.cappedMembershipsOf(community, kept)
+        records: await this.cappedMembershipsOf(community, kept, silent)
           .then((records) => {
             // Past its cap: nothing said of it in part, so its rows are not drawn empty meanwhile.
             if (!records) return []
@@ -838,7 +844,10 @@ export class AgentRoomsService implements RoomsService {
             if (this.sessionKept(community, e)) kept.push(community)
             else if (e instanceof Error && e.name === 'VtiKeysNotHeld') awaitingKeys.push(community.did)
             else if (refusalCode(e) === 'unsupportedType') tooOld.push(community.did)
-            else unreachable.push(community.did)
+            else {
+              unreachable.push(community.did)
+              if (nobodyAnswered(e)) silent.add(community.did)
+            }
             // Refused as no member: what was kept of its rooms goes, whether or not a removal notice ever came (b0).
             const wallet = this.backend.runsOn
             if (refusalCode(e) === 'notAMember' && isCacheWallet(wallet))
@@ -851,12 +860,14 @@ export class AgentRoomsService implements RoomsService {
     // missing, and every other room would show by its id. The read fails instead, and the screen says why — unless
     // only a kept session stopped them: that is not a failure, and the read again follows.
     ended = true
+    const missing = () => [...unreachable, ...tooOld, ...kept.map((c) => c.did), ...awaitingKeys]
     const failedAll = unreachable.length + tooOld.length + kept.length + awaitingKeys.length === communities.length
     if (unreachable.length > 0 && failedAll)
       throw new RoomsUnavailable(
         'listMyRooms',
         'communityUnreachable',
-        `no community answered for this member's rooms (${unreachable.join(', ')})`
+        `no community answered for this member's rooms (${unreachable.join(', ')})`,
+        missing().every((did) => silent.has(did))
       )
     // None reached because none can sign yet: said as that, with what to do, not as communities that didn't answer.
     // After `communityUnreachable` on purpose: a mix of the two is rare, as only a record naming no key-agreement copy
@@ -912,6 +923,10 @@ export class AgentRoomsService implements RoomsService {
     if (changes === this.roomsChanged) this.rooms = next
     this.listedWhole =
       changes === this.roomsChanged && unreachable.length + tooOld.length + kept.length + awaitingKeys.length === 0
+    this.shortOnlyOf =
+      !this.listedWhole && changes === this.roomsChanged && missing().every((did) => silent.has(did))
+        ? missing()
+        : undefined
     this.keptBack = kept.map((c) => ({
       communityDid: c.did,
       ...(c.name !== undefined ? { communityName: toInertText(c.name) } : {}),
@@ -928,7 +943,8 @@ export class AgentRoomsService implements RoomsService {
    */
   private async cappedMembershipsOf(
     community: RoomsCommunity,
-    kept: RoomsCommunity[]
+    kept: RoomsCommunity[],
+    silent: Set<string>
   ): Promise<RoomMembershipRecord[] | undefined> {
     const late = this.lateLists.get(community.did)
     if (late) {
@@ -939,6 +955,7 @@ export class AgentRoomsService implements RoomsService {
     // Still waited on from a listing before: not asked again beside it.
     if (this.lateWaits.has(community.did)) {
       kept.push(community)
+      silent.add(community.did)
       return undefined
     }
     // A room joined or left after this ask (`roomsChanged`) is newer than its answer: the answer is not kept.
@@ -954,6 +971,7 @@ export class AgentRoomsService implements RoomsService {
       `rooms: ${logRef(community.did)} did not list this member's rooms within ${HOST_LIST_CAP_MS / 1000} s: its rooms kept as last read, and read again when it answers`
     )
     kept.push(community)
+    silent.add(community.did)
     this.lateWaits.add(community.did)
     // An answer from before a lock is not this session's: not kept.
     const drops = this.drops
@@ -1143,7 +1161,8 @@ export class AgentRoomsService implements RoomsService {
       const wallet = this.backend.runsOn
       if (this.listedWhole && isCacheWallet(wallet))
         void emptyMessageCache(wallet, { room: roomId }, 'not listed').catch(() => undefined)
-      throw new Error(`no room ${roomId} among this member's rooms`)
+      const detail = `no room ${roomId} among this member's rooms`
+      throw this.shortOnlyOf ? new RoomsNoAnswer(detail, this.shortOnlyOf) : new Error(detail)
     }
     return room
   }

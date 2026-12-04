@@ -1700,6 +1700,8 @@
       "src/modules/rooms/screens/RoomInfo.tsx",
       "src/modules/rooms/screens/RoomPart.tsx"
     ],
+    "RoomSaved": ["src/modules/rooms/components/RoomSaved.tsx"],
+    "RoomSavedTryAgain": ["src/modules/rooms/components/RoomSaved.tsx"],
     "RoomScreen": ["src/modules/rooms/screens/Room.tsx"],
     "RoomTier": ["src/modules/rooms/components/TierBadge.tsx"],
     "RoomTitle": ["src/modules/rooms/components/RoomHeader.tsx"],
