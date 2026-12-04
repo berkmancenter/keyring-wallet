@@ -106,12 +106,24 @@ test("visit: link and number shown, approved, both questions read, then revoked;
 test("visit: Read again asks the questions once more while the grant lasts, and not while a read is under way", async (t) => {
   const s = fakeVisit(t, { FAKE_HCP_APPROVE_MS: "50" });
   s.start();
-  await until(s, (x) => x.phase === "approved" && x.answers.length === DEFAULT_QUESTIONS.length && !x.asking);
+  const first = await until(
+    s,
+    (x) => x.phase === "approved" && x.answers.length === DEFAULT_QUESTIONS.length && !x.asking,
+  );
+  assert.equal(first.reads, 1);
+  assert.match(renderPage(first), /Read once, last at /);
   assert.ok(s.readAgain());
   assert.equal(s.readAgain(), false, "a second press while reading does nothing");
   const again = await until(s, (x) => x.answers.length === 2 * DEFAULT_QUESTIONS.length && !x.asking);
   assert.equal(again.phase, "approved");
-  assert.match(renderPage(again), /Read again/);
+  assert.equal(again.reads, 2);
+  const html = renderPage(again);
+  assert.match(html, /Read again/);
+  assert.match(html, /Read 2 times, last at \d\d:\d\d UTC\./);
+  for (const q of DEFAULT_QUESTIONS) {
+    assert.equal(html.split(esc(q)).length - 1, 1, `each question shows once, not once per read: ${q}`);
+  }
+  assert.doesNotMatch(html, /Add a memory/, "the hint says only what the button does");
 });
 
 test("visit: a code that is never approved ends as failed, in plain words", async (t) => {

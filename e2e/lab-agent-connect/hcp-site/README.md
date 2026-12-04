@@ -13,7 +13,7 @@ What it does:
 2. **Approve.** In Keyring: My Agent → AI agents → Memory access → Connect an agent, then scan or paste, type the
    number and Approve.
 3. **Read.** The site asks two fixed questions and shows the answers, each with its "may be used until" time.
-   "Read again" asks once more, for example after you add a memory in Keyring.
+   "Read again" asks the same questions once more and shows the new answers in place of the old ones.
 4. **Revoke.** Revoke in Keyring. The agent's tool stops, so the site has no access left. The page says "Access
    ended", and a question asked after that is not sent to the VTA at all.
 
