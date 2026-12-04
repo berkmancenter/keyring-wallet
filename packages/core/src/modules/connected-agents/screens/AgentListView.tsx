@@ -99,6 +99,8 @@ const styles = StyleSheet.create({
   action: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   actionText: { fontFamily: 'SourceSans3-Bold', fontSize: 17, color: AGENT_COLORS.primary },
   danger: { color: AGENT_COLORS.danger },
+  running: { flexDirection: 'row', gap: 8 },
+  off: { color: AGENT_COLORS.quietText },
   empty: {
     fontFamily: 'SourceSans3-Regular',
     fontSize: 17,
@@ -167,6 +169,11 @@ export interface AgentListViewProps {
   actionLines?: Record<string, Partial<Record<'extend' | 'remove', AgentActionLine>>>
   onExtend: (id: string) => void
   onRemove: (id: string) => void
+  /**
+   * The agents whose Remove is running (IN-1281: it showed nothing, and could be pressed again). Such a row says
+   * "Removing…" in Remove's place, and none of its buttons can be pressed. It stays a row until it is shown gone.
+   */
+  removing?: ReadonlySet<string>
   onConnectAgain: (id: string) => void
   /** Left out until step 7.10 wires the revoke sheet (#1060 P-f): no Revoke action meanwhile. */
   onRevoke?: (id: string) => void
@@ -190,6 +197,7 @@ const AgentListView: React.FC<AgentListViewProps> = ({
   actionLines,
   onExtend,
   onRemove,
+  removing,
   onConnectAgain,
   onRevoke,
   read,
@@ -298,6 +306,7 @@ const AgentListView: React.FC<AgentListViewProps> = ({
             const actions = rowActions(agent).filter(
               (a) => handler[a] !== undefined && !((a === 'extend' || a === 'remove') && lines[a])
             )
+            const busy = removing?.has(agent.id) ?? false
             const ended = agent.status === 'expired' || agent.status === 'revoked' || agent.status === 'notFinished'
             return (
               <View key={agent.id} style={[styles.card, ended && styles.cardEnded]} testID={testIdWithKey('AgentRow')}>
@@ -354,22 +363,35 @@ const AgentListView: React.FC<AgentListViewProps> = ({
                 ) : null}
                 {actions.length > 0 ? (
                   <View style={styles.actions}>
-                    {actions.map((action) => (
-                      <TouchableOpacity
-                        key={action}
-                        style={styles.action}
-                        onPress={() => handler[action]?.(agent.id)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${label[action]}, ${agent.name}`}
-                        testID={ACTION_TEST_ID[action]}
-                      >
-                        <ThemedText
-                          style={[styles.actionText, (action === 'revoke' || action === 'remove') && styles.danger]}
+                    {actions.map((action) => {
+                      const running = busy && action === 'remove'
+                      const words = running ? t('ConnectedAgents.Removing') : label[action]
+                      return (
+                        <TouchableOpacity
+                          key={action}
+                          style={[styles.action, running && styles.running]}
+                          onPress={() => handler[action]?.(agent.id)}
+                          disabled={busy}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${words}, ${agent.name}`}
+                          accessibilityState={{ disabled: busy, busy: running }}
+                          testID={ACTION_TEST_ID[action]}
                         >
-                          {label[action]}
-                        </ThemedText>
-                      </TouchableOpacity>
-                    ))}
+                          {running ? (
+                            <ActivityIndicator size="small" testID={testIdWithKey('AgentRowRemoving')} />
+                          ) : null}
+                          <ThemedText
+                            style={[
+                              styles.actionText,
+                              (action === 'revoke' || action === 'remove') && styles.danger,
+                              busy && styles.off,
+                            ]}
+                          >
+                            {words}
+                          </ThemedText>
+                        </TouchableOpacity>
+                      )
+                    })}
                   </View>
                 ) : (
                   <View style={styles.bottomPad} />
