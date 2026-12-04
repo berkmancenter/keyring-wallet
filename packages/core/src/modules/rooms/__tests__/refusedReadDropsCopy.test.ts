@@ -48,10 +48,21 @@ const ONE_RECORD = {
 
 /** The real rooms service on an agent that answers the room's listings with `answers` in turn, the last one for good. */
 function serviceAnswering(...answers: unknown[]) {
-  const wallet = cacheWallet()
   let listed = 0
-  const agentTask = jest.fn(async (type: string): Promise<unknown> => {
-    if (type === ROOMS_TASK.keysList02) return { rooms: [{ roomId: ROOM, epoch: 1, member: ME.did }] }
+  return serviceListing(async () => {
+    const answer = answers[Math.min(listed++, answers.length - 1)]
+    if (answer instanceof Error) throw answer
+    return answer
+  })
+}
+
+/** The real rooms service on an agent that answers each listing of the room with `list`. */
+function serviceListing(list: (payload: Record<string, unknown>) => Promise<unknown>) {
+  const wallet = cacheWallet()
+  /** Who the member is in the community: what the room acts as from the next rooms listing on. */
+  const member = { did: ME.did }
+  const agentTask = jest.fn(async (type: string, payload: Record<string, unknown>): Promise<unknown> => {
+    if (type === ROOMS_TASK.keysList02) return { rooms: [{ roomId: ROOM, epoch: 1, member: member.did }] }
     if (type === ROOMS_TASK.keysRead)
       return {
         key: 'a',
@@ -60,16 +71,14 @@ function serviceAnswering(...answers: unknown[]) {
         plaintext: Buffer.from(JSON.stringify({ title: 'a', body: 'the words of a' })).toString('base64url'),
         verification: { priorRoots: 'noneHeld', anchor: 'none' },
       }
-    const answer = answers[Math.min(listed++, answers.length - 1)]
-    if (answer instanceof Error) throw answer
-    return answer
+    return list(payload)
   })
   const backend = {
     runsOn: wallet,
     agentLinked: () => true,
     agentServedTypes: async () => [ROOMS_TASK.keysList02, ROOMS_TASK.keysBrowse, ROOMS_TASK.keysRead],
     agentTask,
-    communities: async () => [{ did: LAB, name: 'Lab', personaDid: ME.did }],
+    communities: async () => [{ did: LAB, name: 'Lab', personaDid: member.did }],
     communityTask: async () => ({
       items: [{ roomId: ROOM, host: LAB, label: 'Room', visibility: 'open', actions: ['read'], state: 'admitted' }],
     }),
@@ -82,7 +91,7 @@ function serviceAnswering(...answers: unknown[]) {
     hideOffer: async () => undefined,
     warn: jest.fn(),
   } as unknown as RoomsBackend
-  return { wallet, agentTask, service: new AgentRoomsService(backend) }
+  return { wallet, agentTask, member, service: new AgentRoomsService(backend) }
 }
 
 /** Opens the room on its kept copy and lets the listing be answered; what is left of the copy. */
@@ -286,30 +295,22 @@ describe("a refused read and the room's kept copy", () => {
     const flush = async () => {
       for (let i = 0; i < 20; i++) await act(async () => undefined)
     }
-    /** A service whose listings are answered by hand, in any order, over a kept copy as the room keeps it. */
+    /** The real service on an agent whose listings are answered by hand, in any order, over a kept copy as the room keeps it. */
     const byHand = () => {
-      const wallet = cacheWallet()
-      const check = { verdict: 'consistent', detail: '' }
-      const note = { key: 'a', version: 5, status: 'active', pinned: false, author: { did: 'did:peer:them' } }
       const asked: { answer: () => void; refuse: (e: Error) => void }[] = []
-      const service = {
-        runsOn: wallet,
-        listNotes: jest.fn(
-          () =>
-            new Promise((resolve, reject) =>
-              asked.push({ answer: () => resolve({ notes: [note], complete: true, check }), refuse: reject })
-            )
-        ),
-        readNote: jest.fn(async () => ({ ...note, body: 'the words of a', flags: {}, check })),
-      } as unknown as RoomsService
+      const made = serviceListing(
+        () =>
+          new Promise((resolve, reject) => asked.push({ answer: () => resolve(ONE_RECORD), refuse: (e) => reject(e) }))
+      )
+      const { wallet } = made
       const kept = () =>
         keepRoomPosts(
           wallet,
           { personaDid: ME.did, roomId: ROOM, communityDid: LAB },
-          [{ key: 'a', version: 5, author: 'did:peer:them', writtenAt: new Date(NOW).toISOString(), body: 'kept a' }],
+          [{ key: 'a', version: 1, author: 'did:peer:them', writtenAt: new Date(NOW).toISOString(), body: 'kept a' }],
           NOW
         )
-      return { wallet, service, asked, kept, dropped: () => wallet.copies().map((c) => c.emptied === true) }
+      return { ...made, asked, kept, dropped: () => wallet.copies().map((c) => c.emptied === true) }
     }
     type Props = { service: RoomsService; me: { did: string } }
     const screen = (service: RoomsService) =>
@@ -346,7 +347,8 @@ describe("a refused read and the room's kept copy", () => {
     it('the newest answered first, then an older one: a refusal of one between them still drops nothing', async () => {
       const r = await polling()
       await act(async () => r.result.current.refresh())
-      await act(async () => r.result.current.refresh())
+      await act(async () => void r.service.listNotes(ROOM, { sinceVersion: 0 }))
+      await flush()
       expect(r.asked).toHaveLength(4)
       await act(async () => r.asked[3].answer())
       await flush()
@@ -424,10 +426,128 @@ describe("a refused read and the room's kept copy", () => {
       expect(r.dropped()).toEqual([false])
     })
 
+    describe('callers sharing one request', () => {
+      /** A room listed, then a whole listing sent (the older request) and one from what is held (the newer). */
+      const sentTwo = async () => {
+        const r = byHand()
+        const view = screen(r.service)
+        await flush()
+        await act(async () => r.asked[0].answer())
+        await flush()
+        await r.kept()
+        await act(async () => view.result.current.refresh())
+        await act(async () => void r.service.listNotes(ROOM, { sinceVersion: 1 }).catch(() => undefined))
+        await flush()
+        expect(r.asked).toHaveLength(3)
+        return { ...r, ...view, older: r.asked[1], newer: r.asked[2] }
+      }
+      /** The same room on a second screen, whose first listing joins the older request. */
+      const joining = async (r: { service: RoomsService; asked: unknown[] }) => {
+        const second = screen(r.service)
+        await flush()
+        expect(r.asked).toHaveLength(3)
+        return second
+      }
+
+      it('one that joins an older request late is not counted as newer: its refusal drops nothing', async () => {
+        const r = await sentTwo()
+        await act(async () => r.newer.answer())
+        await flush()
+        const second = await joining(r)
+        await act(async () => r.older.refuse(NOT_A_MEMBER()))
+        await flush()
+        expect(r.result.current.posts).toHaveLength(1)
+        expect(second.result.current.posts).toBeUndefined()
+        expect(r.dropped()).toEqual([false])
+      })
+
+      it('CONTROL: the newer not answered: the refusal they share drops the copy', async () => {
+        const r = await sentTwo()
+        await joining(r)
+        await act(async () => r.older.refuse(NOT_A_MEMBER()))
+        await flush()
+        expect(r.result.current.posts).toBeUndefined()
+        expect(r.dropped()).toEqual([true])
+      })
+
+      it('the older answered to one that joined it late does not hide the refusal of the newer', async () => {
+        const r = byHand()
+        const first = screen(r.service)
+        await flush()
+        await act(async () => r.asked[0].answer())
+        await flush()
+        await r.kept()
+        // The older request is out, sent by no screen; the screen's poll is the newer one.
+        await act(async () => void r.service.listNotes(ROOM).catch(() => undefined))
+        await flush()
+        await act(async () => jest.advanceTimersByTime(ROOM_POLL_MS))
+        await flush()
+        expect(r.asked).toHaveLength(3)
+        await joining(r)
+        await act(async () => r.asked[1].answer())
+        await flush()
+        await act(async () => r.asked[2].refuse(NOT_A_MEMBER()))
+        await flush()
+        expect(first.result.current.posts).toBeUndefined()
+        expect(r.dropped()).toEqual([true])
+      })
+
+      it('a request is numbered when it is sent, not when it was asked for', async () => {
+        const r = byHand()
+        const view = screen(r.service)
+        await flush()
+        await act(async () => r.asked[0].answer())
+        await flush()
+        await r.kept()
+        // Asked for first, held back before it is sent.
+        let go: () => void = () => undefined
+        const held = new Promise<void>((resolve) => (go = resolve))
+        const inside = r.service as unknown as { requireInRoom: (...args: unknown[]) => Promise<unknown> }
+        const real = inside.requireInRoom.bind(r.service)
+        jest.spyOn(inside, 'requireInRoom').mockImplementationOnce(async (...args) => {
+          await held
+          return real(...args)
+        })
+        await act(async () => view.result.current.refresh())
+        await act(async () => void r.service.listNotes(ROOM, { sinceVersion: 1 }))
+        await flush()
+        expect(r.asked).toHaveLength(2)
+        await act(async () => go())
+        await flush()
+        expect(r.asked).toHaveLength(3)
+        await act(async () => r.asked[1].answer())
+        await flush()
+        await act(async () => r.asked[2].refuse(NOT_A_MEMBER()))
+        await flush()
+        expect(view.result.current.posts).toBeUndefined()
+        expect(r.dropped()).toEqual([true])
+      })
+
+      it('sent as the identity before, and shared by a screen of the one now: its refusal changes nothing', async () => {
+        const r = byHand()
+        const NOW_ME = { did: 'did:key:persona-b' }
+        await r.service.listMyRooms()
+        await r.kept()
+        await act(async () => void r.service.listNotes(ROOM).catch(() => undefined))
+        await flush()
+        expect(r.asked).toHaveLength(1)
+        r.member.did = NOW_ME.did
+        const view = renderHook(() =>
+          useRoomPosts(r.service, ROOM, NOW_ME, true, true, undefined, { messageCache: { communityDid: LAB } })
+        )
+        await flush()
+        expect(r.asked).toHaveLength(1)
+        await act(async () => r.asked[0].refuse(NOT_A_MEMBER()))
+        await flush()
+        expect(view.result.current.failed).toBe(true)
+        expect(r.dropped()).toEqual([false])
+      })
+    })
+
     it('a post read that lands with the refusal is not drawn after it', async () => {
       const r = byHand()
       let read: (n: unknown) => void = () => undefined
-      ;(r.service.readNote as jest.Mock).mockImplementation(() => new Promise((resolve) => (read = resolve)))
+      jest.spyOn(r.service, 'readNote').mockImplementation(() => new Promise((resolve) => (read = resolve as never)))
       const view = screen(r.service)
       await flush()
       await act(async () => r.asked[0].answer())
