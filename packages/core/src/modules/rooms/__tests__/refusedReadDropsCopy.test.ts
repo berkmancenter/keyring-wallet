@@ -11,8 +11,8 @@ import { keepRoomPosts, resetMessageCache, setMessageCacheBiometryGate } from '.
 import { saysMayNotRead } from '../readRefused'
 import { AgentRoomsService, type RoomsBackend } from '../real/agentRoomsService'
 import { ROOMS_TASK } from '../real/wire'
-import { RoomsRefused } from '../types'
-import { useRoomPosts } from '../useRoomPosts'
+import { RoomsRefused, type RoomsService } from '../types'
+import { MESSAGE_KEEP_DELAY_MS, ROOM_POLL_MS, useRoomPosts } from '../useRoomPosts'
 import { cacheWallet } from './fixtures/cacheWallet'
 
 jest.mock('@react-navigation/native', () => ({
@@ -37,12 +37,30 @@ const refusal = (code: string, details?: unknown) =>
     ROOMS_TASK.keysBrowse
   ) as Error
 
-/** The real rooms service on an agent that answers the room's listing with `answer`. */
-function serviceAnswering(answer: Error) {
+/** A room listing as the agent answers it: one record. */
+const ONE_RECORD = {
+  records: [{ key: 'a', version: 1, status: 'active', author: 'did:peer:them', updatedAt: '2026-12-03' }],
+  complete: true,
+  verification: { priorRoots: 'agree', anchor: 'agrees', trace: 'verified', count: 'agrees' },
+}
+
+/** The real rooms service on an agent that answers the room's listings with `answers` in turn, the last one for good. */
+function serviceAnswering(...answers: unknown[]) {
   const wallet = cacheWallet()
+  let listed = 0
   const agentTask = jest.fn(async (type: string): Promise<unknown> => {
     if (type === ROOMS_TASK.keysList02) return { rooms: [{ roomId: ROOM, epoch: 1, member: ME.did }] }
-    throw answer
+    if (type === ROOMS_TASK.keysRead)
+      return {
+        key: 'a',
+        version: 1,
+        status: 'active',
+        plaintext: Buffer.from(JSON.stringify({ title: 'a', body: 'the words of a' })).toString('base64url'),
+        verification: { priorRoots: 'noneHeld', anchor: 'none' },
+      }
+    const answer = answers[Math.min(listed++, answers.length - 1)]
+    if (answer instanceof Error) throw answer
+    return answer
   })
   const backend = {
     runsOn: wallet,
@@ -85,6 +103,26 @@ async function openedWith(answer: Error) {
   return wallet.copies().map((c) => c.emptied === true)
 }
 
+/** Opens the room, which lists and keeps its one post, then makes a later read; what is on screen and of the copy. */
+async function readAgainWith(answer: unknown, again: 'poll' | 'refresh') {
+  const { wallet, agentTask, service } = serviceAnswering(ONE_RECORD, answer)
+  const { result } = renderHook(() =>
+    useRoomPosts(service, ROOM, ME, true, true, undefined, { messageCache: { communityDid: LAB } })
+  )
+  for (let i = 0; i < 40 && !result.current.posts?.length; i++) await act(async () => undefined)
+  expect(result.current.posts?.map((p) => p.key)).toEqual(['a'])
+  await act(async () => jest.advanceTimersByTime(MESSAGE_KEEP_DELAY_MS))
+  for (let i = 0; i < 10; i++) await act(async () => undefined)
+  expect(wallet.copies().map((c) => c.emptied === true)).toEqual([false])
+  const listings = () => agentTask.mock.calls.filter(([type]) => type === ROOMS_TASK.keysBrowse).length
+  const before = listings()
+  if (again === 'refresh') await act(async () => result.current.refresh())
+  else await act(async () => jest.advanceTimersByTime(ROOM_POLL_MS))
+  for (let i = 0; i < 20; i++) await act(async () => undefined)
+  expect(listings()).toBeGreaterThan(before)
+  return { feed: result.current, dropped: wallet.copies().map((c) => c.emptied === true) }
+}
+
 beforeEach(() => {
   jest.useFakeTimers({ now: NOW })
   jest.spyOn(AppState, 'addEventListener').mockImplementation((() => ({ remove: jest.fn() })) as never)
@@ -118,6 +156,127 @@ describe("a refused read and the room's kept copy", () => {
     ['an error that is no refusal leaves the copy', new Error('rooms/keys/browse:notAMember')],
   ])('CONTROL: %s', async (_name, answer) => {
     expect(await openedWith(answer)).toEqual([false])
+  })
+
+  describe('on a later read', () => {
+    const MAY_NOT: [string, Error][] = [
+      ['notAMember', refusal('rooms/keys/browse:notAMember')],
+      ["the host's permissionDenied", refusal('rooms/keys/browse:hostRefused', { code: 'permissionDenied' })],
+    ]
+    const OTHER: [string, Error][] = [
+      ['hostUnreachable', refusal('rooms/keys/browse:hostUnreachable')],
+      ['a bare permissionDenied', refusal('permissionDenied')],
+      ['a code this build does not know', refusal('rooms/keys/browse:somethingNew')],
+      ['no answer', new VtaNoAnswer(ROOMS_TASK.keysBrowse, 30_000)],
+    ]
+
+    it.each(MAY_NOT)('a poll answered %s takes the posts off the screen and drops the copy', async (_name, answer) => {
+      const { feed, dropped } = await readAgainWith(answer, 'poll')
+      expect(feed.posts).toBeUndefined()
+      expect(feed).toMatchObject({ failed: true, pollFailed: false, refreshing: false })
+      expect(dropped).toEqual([true])
+    })
+
+    it.each(MAY_NOT)('a refresh answered %s does the same', async (_name, answer) => {
+      const { feed, dropped } = await readAgainWith(answer, 'refresh')
+      expect(feed.posts).toBeUndefined()
+      expect(feed).toMatchObject({ failed: true, refreshing: false })
+      expect(dropped).toEqual([true])
+    })
+
+    it.each(OTHER)('CONTROL: a poll answered %s leaves the posts and the copy', async (_name, answer) => {
+      const { feed, dropped } = await readAgainWith(answer, 'poll')
+      expect(feed.posts?.map((p) => p.key)).toEqual(['a'])
+      expect(feed.pollFailed).toBe(true)
+      expect(dropped).toEqual([false])
+    })
+
+    it('CONTROL: a refresh with no answer leaves the copy', async () => {
+      const { feed, dropped } = await readAgainWith(new VtaNoAnswer(ROOMS_TASK.keysBrowse, 30_000), 'refresh')
+      expect(feed.posts?.map((p) => p.key)).toEqual(['a'])
+      expect(dropped).toEqual([false])
+    })
+
+    it('a room listed again after it draws its posts again', async () => {
+      const { service } = serviceAnswering(ONE_RECORD, refusal('rooms/keys/browse:notAMember'), ONE_RECORD)
+      const { result } = renderHook(() => useRoomPosts(service, ROOM, ME, true, true))
+      for (let i = 0; i < 40 && !result.current.posts?.length; i++) await act(async () => undefined)
+      await act(async () => jest.advanceTimersByTime(ROOM_POLL_MS))
+      for (let i = 0; i < 20; i++) await act(async () => undefined)
+      expect(result.current.posts).toBeUndefined()
+      await act(async () => result.current.refresh())
+      for (let i = 0; i < 20; i++) await act(async () => undefined)
+      expect(result.current.posts?.map((p) => p.key)).toEqual(['a'])
+      expect(result.current.failed).toBe(false)
+    })
+
+    // The full listing after a prune, and the window under what is held, on a service whose listings are given in turn.
+    const listingIn = (...answers: unknown[]) => {
+      const wallet = cacheWallet()
+      const notes = [{ key: 'a', version: 5, status: 'active', pinned: false, author: { did: 'did:peer:them' } }]
+      const check = { verdict: 'consistent', detail: '' }
+      const list = (more: object) => ({ notes, complete: true, check, ...more })
+      let asked = 0
+      const service = {
+        runsOn: wallet,
+        listNotes: jest.fn(async () => {
+          const answer = answers[Math.min(asked++, answers.length - 1)]
+          if (answer instanceof Error) throw answer
+          return list(answer as object)
+        }),
+        readNote: jest.fn(async () => ({ ...notes[0], body: 'the words of a', flags: {}, check })),
+      } as unknown as RoomsService & { listNotes: jest.Mock }
+      return { service, wallet }
+    }
+    const opened = async (service: RoomsService) => {
+      const { result } = renderHook(() => useRoomPosts(service, ROOM, ME, true, true))
+      for (let i = 0; i < 20; i++) await act(async () => undefined)
+      return result
+    }
+    const PRUNED = { notes: [], lastPrune: { version: 9, prunedAt: '2026-12-03T00:00:00Z', removed: 1 } }
+
+    it.each<[string, Error, boolean]>([
+      ['notAMember takes the posts off', refusal('rooms/keys/browse:notAMember'), true],
+      ['CONTROL: hostUnreachable leaves them', refusal('rooms/keys/browse:hostUnreachable'), false],
+    ])('the full listing after a prune: %s', async (_name, answer, off) => {
+      const { service } = listingIn({}, PRUNED, answer)
+      const result = await opened(service)
+      expect(result.current.posts).toHaveLength(1)
+      await act(async () => jest.advanceTimersByTime(ROOM_POLL_MS))
+      for (let i = 0; i < 20; i++) await act(async () => undefined)
+      expect((service.listNotes as jest.Mock).mock.calls).toHaveLength(3)
+      expect(result.current.posts === undefined).toBe(off)
+    })
+
+    it.each<[string, Error, boolean]>([
+      ['notAMember takes the posts off', refusal('rooms/keys/browse:notAMember'), true],
+      ['CONTROL: hostUnreachable leaves them', refusal('rooms/keys/browse:hostUnreachable'), false],
+    ])('older posts: %s', async (_name, answer, off) => {
+      const { service } = listingIn({ older: true }, answer)
+      const result = await opened(service)
+      for (let i = 0; i < 20; i++) await act(async () => undefined)
+      expect((service.listNotes as jest.Mock).mock.calls.length).toBeGreaterThanOrEqual(2)
+      expect(result.current.posts === undefined).toBe(off)
+    })
+
+    it("another room's posts under the same screen stay", async () => {
+      const { service } = listingIn({}, {})
+      let refuse: (e: Error) => void = () => undefined
+      const listNotes = service.listNotes as jest.Mock
+      const { result, rerender } = renderHook<ReturnType<typeof useRoomPosts>, { room: string }>(
+        ({ room }) => useRoomPosts(service, room, ME, true, true),
+        { initialProps: { room: ROOM } }
+      )
+      for (let i = 0; i < 20; i++) await act(async () => undefined)
+      listNotes.mockImplementationOnce(() => new Promise((_resolve, reject) => (refuse = reject)))
+      await act(async () => jest.advanceTimersByTime(ROOM_POLL_MS))
+      rerender({ room: 'did:webvh:room:another' })
+      for (let i = 0; i < 20; i++) await act(async () => undefined)
+      await act(async () => refuse(refusal('rooms/keys/browse:notAMember')))
+      for (let i = 0; i < 20; i++) await act(async () => undefined)
+      expect(result.current.posts).toHaveLength(1)
+      expect(result.current.failed).toBe(false)
+    })
   })
 
   it("reads a service's own refusal by the answer it passes on", () => {
