@@ -46,6 +46,7 @@ export type HcpCopyKey =
   | 'NewMemoryField'
   | 'NewMemoryHelper'
   | 'NewMemorySave'
+  | 'MemorySaved'
   | 'MemoryNotSaved'
   | 'MemoryNoAnswer'
   | 'MemoryRefused'
@@ -318,6 +319,12 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     fr: 'Enregistrer',
     ptBr: 'Salvar',
     source: 'companion finding 6',
+  },
+  MemorySaved: {
+    en: 'Memory saved.',
+    fr: 'Souvenir enregistré.',
+    ptBr: 'Memória salva.',
+    source: 'PROPOSED',
   },
   MemoryNotSaved: {
     en: "We couldn't reach your VTA, so this memory wasn't saved.",

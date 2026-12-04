@@ -3,13 +3,14 @@
  * removed connection stays removed; and a connection's end is read from the VTA's grant list where it answers.
  */
 import type { Agent } from '@credo-ts/core'
+import { act, renderHook } from '@testing-library/react-native'
 
 import { memoryGenericRecords } from '../../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
 import { setAgentConnectEnabled } from '../../agentConnectFlag'
 import { hcpGrantStatusFromVta, removeHcpConnection } from '../grantEnd'
 import { setHcpEnabled } from '../hcpFlag'
 import { reconcileHcpApprovals, type HcpReconcileDeps } from '../reconcile'
-import { pollHcpNotice, revokeHcpGrant } from '../revoke'
+import { pollHcpNotice, revokeHcpGrant, useHcpNotice } from '../revoke'
 import { HcpConnectionStore } from '../store'
 import type { HcpApprovalInFlight, HcpConnection, HcpRetiringGrant } from '../types'
 import type { HcpVtaPort } from '../vtaPort'
@@ -151,6 +152,60 @@ describe('the reconcile and a revoke ask nothing about a record of another VTA',
     task.mockRejectedValue(new Error('down'))
     await pollHcpNotice({ ...deps, vtaDid: VTA_A }, CLIENT_VID)
     expect(task).toHaveBeenCalled()
+  })
+
+  it("the mounted notice poll leaves a revoked grant of another VTA as it is, and polls one of the session's VTA", async () => {
+    jest.useFakeTimers({ now: NOW })
+    try {
+      const store = new HcpConnectionStore(fakeAgent())
+      await store.put(connection({ vtaDid: VTA_A, revokedAt: iso(NOW), notice: { state: 'telling' } }))
+      const task = jest.fn().mockRejectedValue(new Error('down'))
+      const mount = (vtaDid: string) =>
+        renderHook(() =>
+          useHcpNotice(
+            { port: { task } as unknown as HcpVtaPort, store, clock: () => new Date(), scope: `s-${vtaDid}`, vtaDid },
+            CLIENT_VID
+          )
+        )
+      const other = mount(VTA_B)
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(30 * 1000)
+      })
+      expect(task).not.toHaveBeenCalled()
+      expect(other.result.current?.notice).toEqual({ state: 'telling' })
+      other.unmount()
+      const own = mount(VTA_A)
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(30 * 1000)
+      })
+      expect(task).toHaveBeenCalled()
+      own.unmount()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it("the mounted notice poll leaves no timer for another VTA's grant revoked over 25 hours ago", async () => {
+    jest.useFakeTimers({ now: NOW + 26 * 60 * MINUTE })
+    try {
+      const store = new HcpConnectionStore(fakeAgent())
+      await store.put(connection({ vtaDid: VTA_A, revokedAt: iso(NOW), notice: { state: 'telling' } }))
+      const task = jest.fn()
+      const { unmount } = renderHook(() =>
+        useHcpNotice(
+          { port: { task } as unknown as HcpVtaPort, store, clock: () => new Date(), scope: 'late', vtaDid: VTA_B },
+          CLIENT_VID
+        )
+      )
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1000)
+      })
+      expect(task).not.toHaveBeenCalled()
+      expect(jest.getTimerCount()).toBe(0)
+      unmount()
+    } finally {
+      jest.useRealTimers()
+    }
   })
 })
 

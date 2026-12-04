@@ -31,6 +31,7 @@ const KEYS: HcpCopyKey[] = [
   'NewMemoryField',
   'NewMemoryHelper',
   'NewMemorySave',
+  'MemorySaved',
   'MemoryNotSaved',
   'MemoryNoAnswer',
   // Added at review, beyond the brief's table: the refusals.
@@ -112,6 +113,7 @@ describe('HCP_COPY', () => {
     ['NewMemoryTitle', 'Add a memory for "{{name}}"'],
     ['NewMemoryField', 'What should it know?'],
     ['NewMemorySave', 'Save'],
+    ['MemorySaved', 'Memory saved.'],
     ['NewMemoryHelper', 'Saved as something you said.'],
     ['RevokeTitle', 'Revoke "{{name}}"?'],
     [

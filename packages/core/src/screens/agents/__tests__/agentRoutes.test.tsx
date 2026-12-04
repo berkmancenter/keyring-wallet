@@ -16,6 +16,7 @@ import { useNavigation } from '@react-navigation/native'
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native'
 import React from 'react'
 import { KeyboardEvents } from 'react-native-keyboard-controller'
+import Toast from 'react-native-toast-message'
 import type * as reactI18next from 'react-i18next'
 import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet } from 'react-native'
 
@@ -58,6 +59,7 @@ import HcpNewMemoryScreen, { hcpMemoryLanguageOf } from '../HcpNewMemoryScreen'
 import HcpWhatItSawScreen from '../HcpWhatItSawScreen'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
+jest.mock('react-native-toast-message', () => ({ __esModule: true, default: { show: jest.fn(), hide: jest.fn() } }))
 // The tab's list: by default as the Developer switch drew it (HCP on means a VTA that serves the lane); a test may
 // set the lane itself (hcpServed.test and useHcpLane.test cover the discovery).
 const mockLane: { current?: 'checking' | 'hcp' | 'base' } = {}
@@ -292,6 +294,7 @@ const screenProps = (nav: Nav, params?: object) =>
 let agentActions: ReturnType<typeof actions>
 
 beforeEach(() => {
+  ;(Toast.show as jest.Mock).mockClear()
   mockChatService = undefined
   agentActions = actions()
   removalsForTests()
@@ -1887,6 +1890,8 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(view.getByText('Add a memory for "Notes helper"')).toBeTruthy()
       save(view, "I'm vegetarian")
       await waitFor(() => expect(nav.goBack).toHaveBeenCalledTimes(1))
+      expect(Toast.show).toHaveBeenCalledTimes(1)
+      expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ text1: 'Memory saved.' }))
       expect(hcpActions.newMemory).toHaveBeenCalledTimes(1)
       expect(hcpActions.newMemory).toHaveBeenCalledWith({
         text: "I'm vegetarian",
@@ -1901,6 +1906,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       save(view, "I'm vegetarian")
       await waitFor(() => expect(view.getByTestId(id('HcpNewMemoryOutcome'))).toBeTruthy())
       expect(nav.goBack).not.toHaveBeenCalled()
+      expect(Toast.show).not.toHaveBeenCalled()
     })
 
     it.each([
