@@ -29,7 +29,7 @@ import { useAgentSession } from './agentSession'
 import { isRecordJson, newestFirst, postOf, type RoomPost, withRepliesToReactions } from './roomPosts'
 import { inertFlags, toInertText } from './inertText'
 import { dropKeptListing, keepListing, keptListing } from './keptListings'
-import { type AskedListing, askedListing } from './listingOrder'
+import { listingOvertaken, listingSentAs } from './listingOrder'
 import {
   type CachedPost,
   emptyMessageCache,
@@ -432,14 +432,14 @@ export function useRoomPosts(
 
   // A read of the room's listing, the first or a later one, refused because the member may not read the room: the copy
   // is dropped and the posts come off the screen. False for any other failure, which is its caller's to handle: also
-  // for one asked before a listing that has succeeded since, or asked of another service or as another identity than
-  // this screen's now.
+  // for one sent before a listing that has succeeded since (listingOrder), or asked of another service or sent as
+  // another identity than this screen's now.
   const serviceNow = useRef(service)
   serviceNow.current = service
   const droppedAsRefused = useCallback(
-    (e: unknown, sentOn: number | undefined, asked: AskedListing, askedAs: string | undefined): boolean => {
-      if (!service || !saysMayNotRead(e) || asked.overtaken()) return false
-      if (serviceNow.current !== service || actingAsNow.current?.did !== askedAs) return false
+    (e: unknown, sentOn: number | undefined, askedAs: string | undefined): boolean => {
+      if (!service || !saysMayNotRead(e) || listingOvertaken(e)) return false
+      if (serviceNow.current !== service || actingAsNow.current?.did !== listingSentAs(e, askedAs)) return false
       dropKeptListing(service, roomId)
       const wallet = service.runsOn
       if (isCacheWallet(wallet)) void emptyMessageCache(wallet, { room: roomId }, 'refused').catch(() => undefined)
@@ -542,10 +542,8 @@ export function useRoomPosts(
         () => undefined
       )
     olderAsked.current = undefined
-    const asked = askedListing(service, roomId, me?.did)
     counted(listingsInFlight, () => listHead(service, roomId), afterListings).then(
       (list) => {
-        asked.answered()
         skips.current = 0
         if (!current) return
         confirmed.current = true
@@ -557,7 +555,7 @@ export function useRoomPosts(
       },
       (e: unknown) => {
         listingFailed = true
-        if (droppedAsRefused(e, sentOn, asked, me?.did) || !current) return
+        if (droppedAsRefused(e, sentOn, me?.did) || !current) return
         // A kept listing nothing has confirmed is not shown: the room may be left since, or no longer readable.
         dropKeptListing(service, roomId)
         // Also a copy given to be drawn and not drawn yet.
@@ -626,14 +624,12 @@ export function useRoomPosts(
       askedAt.current = Date.now()
       const sentOn = openedAt.current
       const askedAs = actingAsNow.current?.did
-      const asked = askedListing(service, roomId, askedAs)
       counted(
         listingsInFlight,
         () => service.listNotes(roomId, { sinceVersion: newestVersion(listingNow.current?.notes ?? []) }),
         afterListings
       ).then(
         (newer) => {
-          asked.answered()
           if (current) notePoll(false)
           const now = listingNow.current
           if (current && now && prunedPast(now, newer)) {
@@ -643,17 +639,15 @@ export function useRoomPosts(
             const fullOn = openedAt.current
             const size = Math.min(1000, Math.max(ROOM_HEAD_WINDOW, now.notes.length))
             const fullAs = actingAsNow.current?.did
-            const fullAsked = askedListing(service, roomId, fullAs)
             counted(listingsInFlight, () => listHead(service, roomId, size), afterListings).then(
               (full) => {
-                fullAsked.answered()
                 if (!current) return
                 const replaced = listingOf(full)
                 keepListing(service, roomId, replaced)
                 setListing(replaced)
               },
               (e: unknown) => {
-                if (droppedAsRefused(e, fullOn, fullAsked, fullAs)) return
+                if (droppedAsRefused(e, fullOn, fullAs)) return
                 skips.current = POLL_SKIPS_AFTER_FAILURE
                 pollFailedOn.current = fullOn
                 if (current) notePoll(true)
@@ -671,7 +665,7 @@ export function useRoomPosts(
           if (merged.added > 0) setShown((n) => n + merged.added)
         },
         (e: unknown) => {
-          if (droppedAsRefused(e, sentOn, asked, askedAs)) return
+          if (droppedAsRefused(e, sentOn, askedAs)) return
           // What is shown stays, and the next ticks give the agent room. The first failure is said; more say nothing.
           skips.current = POLL_SKIPS_AFTER_FAILURE
           pollFailedOn.current = sentOn
@@ -751,14 +745,12 @@ export function useRoomPosts(
       const askedFor = reads.current
       const olderOn = openedAt.current
       const olderAs = actingAsNow.current?.did
-      const olderListing = askedListing(service, roomId, olderAs)
       counted(
         listingsInFlight,
         () => service.listNotes(roomId, { head: ROOM_HEAD_WINDOW, beforeVersion: below }),
         afterListings
       ).then(
         (older) => {
-          olderListing.answered()
           asked.settled = true
           const held = listingNow.current
           if (reads.current !== askedFor || olderAsked.current !== asked || !held) return
@@ -767,7 +759,7 @@ export function useRoomPosts(
           setListing(joined)
         },
         (e: unknown) => {
-          if (droppedAsRefused(e, olderOn, olderListing, olderAs)) return
+          if (droppedAsRefused(e, olderOn, olderAs)) return
           if (reads.current !== askedFor || olderAsked.current !== asked) return
           olderAsked.current = undefined
           setLoadingOlder(false)
