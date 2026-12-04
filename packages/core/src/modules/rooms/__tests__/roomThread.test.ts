@@ -179,7 +179,7 @@ describe('foldRoomRecords: a new version may not change what a record is', () =>
 
 describe("foldRoomRecords: only a reaction's author takes it back (SealedRecordBody, Counting reactions)", () => {
   const heldReaction = (value: string, over: Partial<HeldRecord> = {}): Map<string, HeldRecord> =>
-    new Map([['r', { author: noor, kind: 'reaction', reactsTo: 'a', value, ...over }]])
+    new Map([['r', { author: noor, kind: 'reaction', reactsTo: 'a', value, valueBy: noor, ...over }]])
   const counts = (posts: RoomPost[], held?: Map<string, HeldRecord>) =>
     foldRoomRecords(posts, new Map(), held)
       .reactions.get('a')
@@ -198,7 +198,11 @@ describe("foldRoomRecords: only a reaction's author takes it back (SealedRecordB
 
   test("emptied by someone else, the held value was this phone's: it counts as mine", () => {
     const emptied = reaction('r', 'a', '', { author: ines })
-    const tally = foldRoomRecords([emptied, post('a')], new Map(), heldReaction('👍', { author: me, mine: true }))
+    const tally = foldRoomRecords(
+      [emptied, post('a')],
+      new Map(),
+      heldReaction('👍', { author: me, valueBy: me, mine: true })
+    )
     expect(tally.reactions.get('a')?.[0]).toMatchObject({ value: '👍', count: 1, mine: true, others: [] })
     // Not the member's to take back: the current version is someone else's.
     expect(tally.mine.get('a')).toBeUndefined()

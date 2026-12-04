@@ -29,8 +29,13 @@ export interface HeldRecord {
   author?: Identity
   kind?: string
   reactsTo?: string
-  /** A reaction's latest value by its author, in its normal form: what an empty version by anyone else leaves counted. */
+  /**
+   * A reaction's value as of the latest version this screen took, in its normal form: what an empty version by anyone
+   * but that version's author leaves counted. Undefined once that author emptied it.
+   */
   value?: string
+  /** Who wrote that latest version: an empty version withdraws the reaction only when it is theirs. */
+  valueBy?: Identity
   /** That author is this phone's member. */
   mine?: boolean
 }
@@ -83,19 +88,20 @@ const changesWhatItIs = (post: RoomPost, held: HeldRecord | undefined): boolean 
   (held.kind !== post.kind || (post.kind === 'reaction' && held.reactsTo !== post.inReplyTo?.key))
 
 /**
- * Only a reaction's author takes it back (SealedRecordBody, "Counting reactions"): an empty version by anyone else is no
- * withdrawal, and a reader that holds an earlier value by the author goes on counting it, for that author. Who the
- * author is: the held version's, else the host's `createdBy`. A reader that never saw a value has none to count.
+ * Only a reaction's author takes it back (SealedRecordBody, "Counting reactions"): an empty version withdraws it only
+ * when its author wrote the version it replaces. Otherwise a reader that holds that version's value goes on counting
+ * it, for that author. The version it replaces: the latest this screen took, else the host's `createdBy` for a reader
+ * that saw none. A reader with no value held has none to count.
  */
 const notTakenBack = (
   post: RoomPost,
   held: HeldRecord | undefined
 ): { value: string; author: Identity; mine: boolean } | undefined => {
-  const earlier = held?.author ?? post.createdBy
-  if (post.kind !== 'reaction' || !earlier || !post.author || authorId(earlier) === authorId(post.author))
+  const replaced = held?.valueBy ?? post.createdBy
+  if (post.kind !== 'reaction' || !replaced || !post.author || authorId(replaced) === authorId(post.author))
     return undefined
-  return held?.value !== undefined && held.author
-    ? { value: held.value, author: held.author, mine: !!held.mine }
+  return held?.value !== undefined && held.valueBy
+    ? { value: held.value, author: held.valueBy, mine: !!held.mine }
     : undefined
 }
 
