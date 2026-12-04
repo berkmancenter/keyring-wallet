@@ -184,6 +184,29 @@ describe('the reconcile and a revoke ask nothing about a record of another VTA',
       jest.useRealTimers()
     }
   })
+
+  it("the mounted notice poll leaves no timer for another VTA's grant revoked over 25 hours ago", async () => {
+    jest.useFakeTimers({ now: NOW + 26 * 60 * MINUTE })
+    try {
+      const store = new HcpConnectionStore(fakeAgent())
+      await store.put(connection({ vtaDid: VTA_A, revokedAt: iso(NOW), notice: { state: 'telling' } }))
+      const task = jest.fn()
+      const { unmount } = renderHook(() =>
+        useHcpNotice(
+          { port: { task } as unknown as HcpVtaPort, store, clock: () => new Date(), scope: 'late', vtaDid: VTA_B },
+          CLIENT_VID
+        )
+      )
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1000)
+      })
+      expect(task).not.toHaveBeenCalled()
+      expect(jest.getTimerCount()).toBe(0)
+      unmount()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
 })
 
 describe("one lock covers all of a client's records", () => {

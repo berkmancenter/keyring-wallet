@@ -626,7 +626,8 @@ function runHcpNotice(shared: SharedHcpNotice, id: string): void {
 
   const schedule = (c: HcpConnection | undefined, afterError = false) => {
     if (stopped) return
-    if (!hcpNoticePending(c)) {
+    // A record of another VTA is left as it is, so polling it would never settle it.
+    if (!hcpNoticePending(c) || belongsToOtherVta(c, current().vtaDid)) {
       shared.running = false
       return
     }
@@ -639,10 +640,12 @@ function runHcpNotice(shared: SharedHcpNotice, id: string): void {
     timer = undefined
     if (stopped) return
     try {
+      const before = JSON.stringify(shared.last)
       const result = await pollHcpNotice(current(), id)
       if (stopped) return
       give(result.connection)
-      schedule(result.connection)
+      // Past the stop a poll that changed nothing (the flags are off, say) waits, rather than polling again at once.
+      schedule(result.connection, JSON.stringify(result.connection) === before)
     } catch {
       // A store error: try again on the schedule, from the record as last read.
       if (!stopped)
