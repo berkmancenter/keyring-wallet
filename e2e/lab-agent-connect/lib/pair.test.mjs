@@ -22,8 +22,8 @@ const ctx = { ...DRY_CONTEXT, runDir: "/lab/runs/1", vtaDid: "did:webvh:QmV:vta.
 
 const TEMP = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
 const LINK = `https://link.trustoverip.org/t#_from=${encodeURIComponent(TEMP)}&_id=Q1x2&_exp=1796000000&_type=/vti/flow/agent-connect/0.1`;
-/** What the pinned `pair` prints (src/main.rs at 0dea8ca), the QR drawn as block characters. */
-const PRINTED = [
+/** What the plugin's `pair` printed before b787eb2db (src/main.rs at 0dea8ca), the QR drawn as block characters. */
+const PRINTED_OLD = [
   "Scan this with Keyring on your phone, or open the link there:",
   "",
   "█▀▀▀▀▀█ ▄▀ ▄ █▀▀▀▀▀█",
@@ -36,32 +36,64 @@ const PRINTED = [
   "",
   "Waiting for your approval on the phone. The link works for 300 s.",
 ].join("\n");
+/** What the pinned `pair` prints (src/main.rs and src/connect/pair_protocol/terminal.rs at b787eb2db) once the phone has scanned. */
+const PRINTED = [
+  "Scan this with Keyring on your phone, or open the link there:",
+  "",
+  "█▀▀▀▀▀█ ▄▀ ▄ █▀▀▀▀▀█",
+  "█ ███ █ ▀█▄▀ █ ███ █",
+  "",
+  `  ${LINK}`,
+  "",
+  `  temp DID    ${TEMP}`,
+  "",
+  "Waiting for your phone. The code works for 300 s.",
+  "A phone scanned this code. If that wasn't you, press Ctrl-C.",
+  "Type this number on your phone: 004 217",
+  "",
+  "Waiting for your approval on the phone.",
+].join("\n");
 
 // ---- the terminal -----------------------------------------------------------------------------------------------------
 
-test("the pinned pair's output: the link, the VTA, the temporary DID, and no number (the P0 fallback)", () => {
+test("the pinned pair's output: the link, the temporary DID and the six-digit number as printed, '004 217'", () => {
   const o = readPairOutput(PRINTED);
   assert.equal(o.link, LINK);
   assert.equal(o.flow, "agent-connect");
-  assert.equal(o.vtaDid, "did:webvh:QmV:vta.lab.example");
+  assert.equal(o.vtaDid, null, "the pinned pair prints no vta line");
   assert.equal(o.tempDid, TEMP);
-  assert.equal(o.number, null);
+  assert.equal(o.number, "004217", "two groups of three, read as six digits with the leading zeros");
+  assert.equal(o.numberProblem, null);
   assert.equal(o.approved, false);
   assert.equal(o.refusal, null);
   assert.equal(linkFrom(o.link), TEMP);
+  assert.deepEqual(nextAfterLink("number", o), { action: "typeNumber", number: "004217" });
+});
+
+test("the plugin's output before b787eb2db: the link, the VTA, the temporary DID, and no number (the P0 fallback)", () => {
+  const o = readPairOutput(PRINTED_OLD);
+  assert.equal(o.link, LINK);
+  assert.equal(o.vtaDid, "did:webvh:QmV:vta.lab.example");
+  assert.equal(o.tempDid, TEMP);
+  assert.equal(o.number, null);
+  assert.equal(o.refusal, null);
 });
 
 test("Approved is read with the agent's lasting DID", () => {
-  const o = readPairOutput(`${PRINTED}\n\nApproved. This agent now signs in as did:key:z6MkAgentLasting\n(the temporary DID above no longer authenticates).\n`);
+  const o = readPairOutput(`${PRINTED_OLD}\n\nApproved. This agent now signs in as did:key:z6MkAgentLasting\n(the temporary DID above no longer authenticates).\n`);
   assert.equal(o.approved, true);
   assert.equal(o.agentDid, "did:key:z6MkAgentLasting");
 });
 
-test("a number the terminal shows is read with two or four digits; any other count is refused, never guessed", () => {
-  assert.equal(readPairOutput(`${PRINTED}\n  number      42\n`).number, "42");
-  assert.equal(readPairOutput(`${PRINTED}\nNumber: 4271\n`).number, "4271");
-  assert.equal(readPairOutput(`${PRINTED}\nmatch number  07\n`).number, "07");
-  const odd = readPairOutput(`${PRINTED}\nnumber 123\n`);
+test("a number the terminal shows is read with two, four or six digits; any other count is refused, never guessed", () => {
+  assert.equal(readPairOutput(`${PRINTED_OLD}\nType this number on your phone: 004 217\n`).number, "004217");
+  assert.equal(readPairOutput(`${PRINTED_OLD}\nnumber 123-456\n`).number, "123456");
+  assert.equal(readPairOutput(`${PRINTED_OLD}\nnumber 0042171\n`).number, null);
+  assert.match(readPairOutput(`${PRINTED_OLD}\nnumber 12345\n`).numberProblem, /5 digits/);
+  assert.equal(readPairOutput(`${PRINTED_OLD}\n  number      42\n`).number, "42");
+  assert.equal(readPairOutput(`${PRINTED_OLD}\nNumber: 4271\n`).number, "4271");
+  assert.equal(readPairOutput(`${PRINTED_OLD}\nmatch number  07\n`).number, "07");
+  const odd = readPairOutput(`${PRINTED_OLD}\nnumber 123\n`);
   assert.equal(odd.number, null);
   assert.match(odd.numberProblem, /3 digits/);
   assert.equal(readPairOutput("The link works for 300 s.").number, null, "a duration is not the number");
@@ -72,29 +104,29 @@ test("the plugin's own refusals are read in its words", () => {
   assert.equal(refusalOf("Error: a pairing is already under way for did:key:x at did:a.").why, "a pairing is already under way (the plugin's own state; never --force here)");
   assert.equal(refusalOf("Error: the two VTA DIDs you typed differ, so nothing was started.").why, "the VTA DID typed again differs");
   assert.equal(refusalOf("Error: something else").why, "the plugin stopped");
-  assert.equal(refusalOf(PRINTED), null);
+  assert.equal(refusalOf(PRINTED_OLD), null);
 });
 
 // ---- the number rule: typed when asked, from the terminal only -------------------------------------------------------
 
 test("the phone asks for the number: it is typed from the terminal", () => {
-  assert.deepEqual(nextAfterLink("number", readPairOutput(`${PRINTED}\nnumber 42`)), { action: "typeNumber", number: "42" });
+  assert.deepEqual(nextAfterLink("number", readPairOutput(`${PRINTED_OLD}\nnumber 42`)), { action: "typeNumber", number: "42" });
 });
 
 test("the phone asks for a number the terminal never showed: stop, nothing typed", () => {
-  const n = nextAfterLink("number", readPairOutput(PRINTED));
+  const n = nextAfterLink("number", readPairOutput(PRINTED_OLD));
   assert.equal(n.action, "stop");
   assert.match(n.why, /terminal shows none/);
-  assert.equal(nextAfterLink("number", readPairOutput(`${PRINTED}\nnumber 123`)).action, "stop");
+  assert.equal(nextAfterLink("number", readPairOutput(`${PRINTED_OLD}\nnumber 123`)).action, "stop");
 });
 
 test("the phone goes to Approve with no number on the fallback link: recorded as the P0 fallback", () => {
-  const n = nextAfterLink("approve", readPairOutput(PRINTED));
+  const n = nextAfterLink("approve", readPairOutput(PRINTED_OLD));
   assert.equal(n.action, "approve");
   assert.equal(n.numberAsked, false);
   assert.match(n.note, /P0 fallback/);
-  assert.equal(nextAfterLink("failure", readPairOutput(PRINTED)).action, "stop");
-  assert.equal(nextAfterLink("other", readPairOutput(PRINTED)).action, "stop");
+  assert.equal(nextAfterLink("failure", readPairOutput(PRINTED_OLD)).action, "stop");
+  assert.equal(nextAfterLink("other", readPairOutput(PRINTED_OLD)).action, "stop");
 });
 
 // ---- the fingerprint ----------------------------------------------------------------------------------------------------
