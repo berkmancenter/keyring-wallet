@@ -66,7 +66,7 @@ export type HcpAddMemoryResult =
   | { ok: true; entry: unknown; created?: HcpCreatedEntry }
   | { ok: false; invalid: true }
   | { ok: false; refused: string; message: { key: 'MemoryRefused' } }
-  | { ok: false; unreachable: true; message: { key: 'MemoryNotSaved' } }
+  | { ok: false; unreachable: true; message: { key: 'MemoryNotSaved' | 'MemoryNoAnswer' } }
   | { ok: false; noManager: true; message: { key: 'MemoryNoVta' } }
   /**
    * The HCP flags are off: nothing was saved. No copy, on purpose: with the flags off the new-memory screen is not
@@ -99,7 +99,8 @@ export type HcpAddMemoryInput = Omit<HcpNewMemoryInput, 'subjectId'>
  * that manager DID, or a placeholder before the first answer. Success is a response with `entry`; when that is a whole
  * `Entry` naming a `subject.id` other than the cached one, it is cached (a failure to cache does not undo the save). A
  * response without `entry` is `refused` with {@link HCP_NO_ENTRY}. A refusal gives `MemoryRefused`, which offers no
- * retry; unreachable gives `MemoryNotSaved`.
+ * retry; unreachable gives `MemoryNotSaved`, and a VTA that took the task but did not answer gives `MemoryNoAnswer` (the
+ * memory may have been saved, so the words do not say it was not).
  */
 export async function addHcpMemory(deps: HcpAddMemoryDeps, input: HcpAddMemoryInput): Promise<HcpAddMemoryResult> {
   if (typeof input.text !== 'string' || !hcpMemoryTextValid(input.text)) return { ok: false, invalid: true }
@@ -114,7 +115,11 @@ export async function addHcpMemory(deps: HcpAddMemoryDeps, input: HcpAddMemoryIn
   if (!outcome.ok) {
     return onHcpFailure<HcpAddMemoryResult>(outcome, {
       refused: (code) => ({ ok: false, refused: code, message: { key: 'MemoryRefused' } }),
-      unreachable: () => ({ ok: false, unreachable: true, message: { key: 'MemoryNotSaved' } }),
+      unreachable: (noAnswer) => ({
+        ok: false,
+        unreachable: true,
+        message: { key: noAnswer ? 'MemoryNoAnswer' : 'MemoryNotSaved' },
+      }),
       off: () => ({ ok: false, off: true }),
     })
   }

@@ -60,6 +60,7 @@ jest.mock('../../trust-tasks/module/vtaAgent', () => ({
     getState: () => mockVta.getState(),
     subscribe: (l: () => void) => mockVta.subscribe(l),
     withAgentSession: () => mockVta.withAgentSession(),
+    registerDecideHook: () => () => undefined,
   },
 }))
 jest.mock('../../trust-tasks/module/VtiIdentityStore', () => ({

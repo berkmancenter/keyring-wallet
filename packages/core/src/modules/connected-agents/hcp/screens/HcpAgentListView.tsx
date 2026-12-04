@@ -9,7 +9,7 @@ import { useTheme } from '../../../../contexts/theme'
 import { testIdWithKey } from '../../../../utils/testable'
 import { AgentAvatar } from '../../components/AgentMark'
 import { AGENT_COLORS } from '../../components/agentStyle'
-import { hcpStatus, type HcpStatus } from '../status'
+import { hcpHandle, hcpStatus, type HcpStatus } from '../status'
 import type { HcpConnection } from '../types'
 
 import { hcpWhatItSawText } from '../whatItSaw/view'
@@ -44,6 +44,7 @@ const styles = StyleSheet.create({
   danger: { fontFamily: 'SourceSans3-Bold', fontSize: 17, color: AGENT_COLORS.danger },
   link: { fontFamily: 'SourceSans3-Bold', fontSize: 17, color: AGENT_COLORS.primary },
   actionRule: { borderLeftWidth: 1, borderLeftColor: '#E7E7E9' },
+  unchecked: { fontSize: 14, lineHeight: 19, color: AGENT_COLORS.text },
   bottomPad: { height: 12 },
   bar: { padding: 16, borderTopWidth: 1, borderTopColor: '#E7E7E9' },
 })
@@ -132,13 +133,13 @@ const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
             const sawTitle = hcpWhatItSawText({ key: 'WhatItSawTitle', params: { name: c.name } }, lang)
             return (
               <View
-                key={c.id}
+                key={hcpHandle(c)}
                 style={[styles.card, status.key !== 'StatusConnectedUntil' && styles.cardEnded]}
                 testID={testIdWithKey('HcpAgentRow')}
               >
                 <TouchableOpacity
                   style={styles.top}
-                  onPress={() => onOpen(c.id)}
+                  onPress={() => onOpen(hcpHandle(c))}
                   accessibilityRole="button"
                   accessibilityLabel={`${c.name}, ${t('Rooms.AgentBadge')}`}
                 >
@@ -152,12 +153,17 @@ const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
                   <Icon name="chevron-right" size={24} color="#8E8E93" accessibilityElementsHidden />
                 </TouchableOpacity>
                 {status.key === 'StatusRevoked' ? <HcpNoticeLine line={status.notice} formatTime={formatTime} /> : null}
+                {c.unchecked ? (
+                  <ThemedText style={styles.unchecked} testID={testIdWithKey('HcpAgentRowUnchecked')}>
+                    {hcp('ConnectionUnchecked', { name: c.name })}
+                  </ThemedText>
+                ) : null}
                 {canRevoke || onWhatItSaw ? (
                   <View style={styles.actions}>
                     {onWhatItSaw ? (
                       <TouchableOpacity
                         style={styles.action}
-                        onPress={() => onWhatItSaw(c.id)}
+                        onPress={() => onWhatItSaw(hcpHandle(c))}
                         accessibilityRole="button"
                         accessibilityLabel={sawTitle}
                         testID={testIdWithKey('HcpAgentRowWhatItSaw')}
@@ -168,7 +174,7 @@ const HcpAgentListView: React.FC<HcpAgentListViewProps> = ({
                     {canRevoke ? (
                       <TouchableOpacity
                         style={[styles.action, onWhatItSaw ? styles.actionRule : null]}
-                        onPress={() => onRevoke?.(c.id)}
+                        onPress={() => onRevoke?.(hcpHandle(c))}
                         accessibilityRole="button"
                         accessibilityLabel={`${revokeWord}, ${c.name}`}
                         testID={testIdWithKey('HcpAgentRowRevoke')}

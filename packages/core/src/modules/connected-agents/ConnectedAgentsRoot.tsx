@@ -48,6 +48,7 @@ import { AgentChatProvider, chatModuleEvents } from './chat/useAgentChat'
 import { ConnectedAgentsProvider, type ConnectedAgentsServices, useSettingsLocale } from './ConnectedAgentsProvider'
 import { isHcpEnabled } from './hcp/hcpFlag'
 import { HcpPortsProvider, hcpPorts } from './hcp/hooks'
+import { registerHcpDecideHook } from './hcp/requestsHook'
 import { removalsOf } from './removals'
 import { connectedAgentsServices } from './services'
 import { AgentConnectionStore } from './store'
@@ -79,6 +80,8 @@ export function registeredRoomsService(container: Container | undefined): RoomsS
 interface SharedBuild {
   services: ConnectedAgentsServices
   hcp: ReturnType<typeof hcpPorts> | undefined
+  /** Takes away the HCP hook on `vtaAgent.decide` (Requests approvals), set while the build is held and HCP is on. */
+  unregisterDecide?: () => void
   chat: ReturnType<typeof createAgentChat> | undefined
   /** The services as `useSettingsLocale` is given them: a locale already sent by this build is not sent again. */
   localeOnce: ConnectedAgentsServices
@@ -150,6 +153,10 @@ function buildFor(agent: Agent, vtaDid: string, containerRef: { current: Contain
  */
 function holdBuild(agent: Agent, vtaDid: string, build: SharedBuild): () => void {
   build.holders += 1
+  // Approving an HCP grant from Requests goes through `vtaAgent.decide`: its record is written by this hook.
+  if (build.hcp && !build.unregisterDecide) {
+    build.unregisterDecide = registerHcpDecideHook((type, hook) => vtaAgent.registerDecideHook(type, hook), build.hcp)
+  }
   void build.services.reconcile().catch(() => undefined)
   const chat = build.chat
   if (chat && !build.chatStarted) {
@@ -169,6 +176,8 @@ function holdBuild(agent: Agent, vtaDid: string, build: SharedBuild): () => void
       builds.get(agent)?.delete(vtaDid)
       build.chat?.stop()
       build.unbind?.()
+      build.unregisterDecide?.()
+      build.unregisterDecide = undefined
     })
   }
 }

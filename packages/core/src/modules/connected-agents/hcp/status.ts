@@ -6,6 +6,9 @@
  */
 import type { HcpConnection } from './types'
 
+/** What a screen and the store address a connection by: its own key, else the client's VID. */
+export const hcpHandle = (c: Pick<HcpConnection, 'id' | 'key'>): string => c.key ?? c.id
+
 /** Whether the client has been told of the revoke. */
 export type HcpNoticeLine =
   | { key: 'RevokeTelling'; params: { name: string } }
@@ -46,6 +49,9 @@ export function hcpNoticeLine(c: HcpConnection, now?: Date): HcpNoticeLine {
 /** Revoked first (whatever the time), else expired at or after `expiresAt`, else connected until `expiresAt`. */
 export function hcpStatus(c: HcpConnection, now: Date): HcpStatus {
   if (c.revokedAt) return { key: 'StatusRevoked', notice: hcpNoticeLine(c, now) }
-  if (now.getTime() >= Date.parse(c.expiresAt)) return { key: 'StatusExpired' }
-  return { key: 'StatusConnectedUntil', params: { time: c.expiresAt } }
+  // The grant's own end once the phone has learnt it (issue time plus the term); until then the consent request's
+  // `expiresAt`, which is the latest it can end (the request window plus the term).
+  const ends = c.grantExpiresAt ?? c.expiresAt
+  if (now.getTime() >= Date.parse(ends)) return { key: 'StatusExpired' }
+  return { key: 'StatusConnectedUntil', params: { time: ends } }
 }

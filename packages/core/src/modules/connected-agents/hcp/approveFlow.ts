@@ -2,7 +2,8 @@
  * The HCP approval, as a small state machine (step 7.27 track C, part 2, "The flow, decided"):
  *
  * 1. The person names the agent (the name is Keyring's, never the request's) and scans the link: {@link start}. A link
- *    whose thread Keyring already holds a record for (`threadInUse`) is not approved twice: `expired`.
+ *    whose grant was already approved (`threadApproved`) says so: `alreadyApproved`. One whose thread Keyring holds
+ *    another record for (`threadInUse`) is not approved twice: `expired`.
  * 2. Keyring waits for the VTA's consent request for that link ({@link findHcpApproval}).
  * 3. It waits at most {@link HCP_SCAN_WAIT_MS} from the scan, then `expired`.
  * 4. An approval whose own `expiresAt` has passed is `expired` too.
@@ -54,6 +55,7 @@ export type HcpApproveState =
   | { state: 'locked'; minutes: number; message: { key: 'Locked'; params: { n: string } } }
   | { state: 'waiting' }
   | { state: 'expired'; message: { key: 'CodeExpired' } }
+  | { state: 'alreadyApproved'; message: { key: 'AlreadyApproved' } }
   | { state: 'wrongNumber'; message: { key: 'WrongNumber' } }
   | { state: 'numberEntry' }
   | { state: 'approve'; view: HcpApprovalView }
@@ -105,6 +107,11 @@ export interface HcpApproveFlowDeps {
    * approved again. Absent: nothing is checked.
    */
   threadInUse?: (threadId: string) => Promise<boolean>
+  /**
+   * Whether a grant for the thread was already approved (a connection or a retiring grant names it): scanning its link
+   * again says so, rather than that the code expired. Checked before `threadInUse`. Absent: nothing is checked.
+   */
+  threadApproved?: (threadId: string) => Promise<boolean>
   /** A timer, for the waits; `setTimeout` by default. Returns its cancel. */
   setTimer?: (run: () => void, ms: number) => () => void
 }
@@ -121,6 +128,7 @@ export interface HcpApproveFlow {
 const TERMINAL = new Set<HcpApproveState['state']>([
   'locked',
   'expired',
+  'alreadyApproved',
   'wrongNumber',
   'approved',
   'failed',
@@ -128,6 +136,7 @@ const TERMINAL = new Set<HcpApproveState['state']>([
 ])
 
 const EXPIRED: HcpApproveState = { state: 'expired', message: { key: 'CodeExpired' } }
+const ALREADY_APPROVED: HcpApproveState = { state: 'alreadyApproved', message: { key: 'AlreadyApproved' } }
 
 const defaultTimer = (run: () => void, ms: number) => {
   const t = setTimeout(run, ms)
@@ -141,7 +150,10 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 const failed = (error: string, message: HcpApproveFailure): HcpApproveState => ({ state: 'failed', error, message })
 
 /** Why Keyring cannot approve the view's terms in V0 at `now`, with the deny's reason; undefined when it can. */
-function unapprovable(view: HcpApprovalView, now: Date): { reason: string; message: HcpApproveFailure } | undefined {
+export function unapprovable(
+  view: HcpApprovalView,
+  now: Date
+): { reason: string; message: HcpApproveFailure } | undefined {
   const params = { name: view.title.params.name }
   if (view.persistence !== 'temporary') {
     return { reason: HCP_NOT_TEMPORARY_REASON, message: { key: 'ApproveNotTemporary', params } }
@@ -255,7 +267,9 @@ export function createHcpApproveFlow(deps: HcpApproveFlowDeps): HcpApproveFlow {
             message: { key: 'Locked', params: { n: String(lock.minutesLeft) } },
           })
         }
-        // A link is approved once: a thread Keyring already holds a record for is spent.
+        // A link is approved once: say so when it was (from here or from Requests), else a held thread is spent.
+        if (await deps.threadApproved?.(input.link.threadId)) return set(ALREADY_APPROVED)
+        if (current.state !== 'idle') return current
         if (await deps.threadInUse?.(input.link.threadId)) return set(EXPIRED)
         if (current.state !== 'idle') return current
         name = given

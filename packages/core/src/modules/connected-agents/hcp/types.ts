@@ -149,6 +149,16 @@ export type HcpNoticeState =
 export type HcpConnection = {
   /** The client's VID. */
   id: string
+  /**
+   * The record's own key, when it is not the client's VID: a second live grant for a client that already has one is
+   * kept beside the first, under its own key (`hcpHandle`). Absent on the client's first grant, keyed by `id`.
+   */
+  key?: string
+  /**
+   * The grant was approved from the Requests list or a notification, without the scan: no match number was checked,
+   * and `name` is the agent's own claim (the request's), not one the person gave.
+   */
+  unchecked?: true
   /** The name the person gave. */
   name: string
   /**

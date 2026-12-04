@@ -48,7 +48,8 @@ export function hcpVtaPort(agent: Agent, vtaDid: string, session: Pick<VtaSessio
 export type HcpCallOutcome<T> =
   | { ok: true; value: T }
   | { ok: false; refused: string }
-  | { ok: false; unreachable: true }
+  /** `noAnswer`: the VTA took the task but gave no answer in time, so it may have been done. */
+  | { ok: false; unreachable: true; noAnswer?: true }
   | { ok: false; off: true }
 
 /** An {@link HcpCallOutcome} that is not `ok`. */
@@ -61,14 +62,20 @@ export type HcpCallFailure = Exclude<HcpCallOutcome<unknown>, { ok: true }>
  */
 export function onHcpFailure<R>(
   outcome: HcpCallFailure,
-  on: { refused: (code: string) => R; unreachable: () => R; off: () => R }
+  on: { refused: (code: string) => R; unreachable: (noAnswer: boolean) => R; off: () => R }
 ): R {
   if ('refused' in outcome) return on.refused(outcome.refused)
-  if ('unreachable' in outcome) return on.unreachable()
+  if ('unreachable' in outcome) return on.unreachable(outcome.noAnswer === true)
   if ('off' in outcome) return on.off()
   const unhandled: never = outcome
   throw new Error(`an HCP outcome with no handler: ${Object.keys(unhandled as object).join(', ')}`)
 }
+
+/** The VTA's own silence (`VtaNoAnswer`), as opposed to a failure to reach it. */
+const isNoAnswer = (error: unknown): boolean =>
+  typeof error === 'object' &&
+  error !== null &&
+  ((error as { name?: unknown }).name === 'VtaNoAnswer' || (error as { code?: unknown }).code === 'vta:noAnswer')
 
 /**
  * One HCP task, its outcome as a value: a VTA refusal (`name === 'VtiRefusal'`) gives `refused` with its `code`
@@ -88,6 +95,7 @@ export async function callHcp<T>(
       const code = (error as { code?: unknown }).code
       return { ok: false, refused: typeof code === 'string' && code !== '' ? code : 'unknown' }
     }
+    if (isNoAnswer(error)) return { ok: false, unreachable: true, noAnswer: true }
     return { ok: false, unreachable: true }
   }
 }
