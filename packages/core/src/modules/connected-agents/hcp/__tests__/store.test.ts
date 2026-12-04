@@ -454,6 +454,30 @@ describe('removeEnded: a connection is removed once it has ended', () => {
     expect(await store.get(CLIENT_VID)).toBeDefined()
   })
 
+  it('a connected row is never removed, even in its last minute; a minute past its end it is', async () => {
+    const { agent } = fakeAgent()
+    const store = new HcpConnectionStore(agent)
+    await store.put(connection())
+    const end = Date.parse(connection().expiresAt)
+    const lastMinute = new Date(end - 60 * 1000)
+    expect(await store.removeEnded(CLIENT_VID, lastMinute, { discardNotice: true })).toEqual({
+      ok: false,
+      code: 'live',
+    })
+    expect(await store.get(CLIENT_VID)).toBeDefined()
+    const pastEnd = new Date(end + 60 * 1000)
+    expect(await store.removeEnded(CLIENT_VID, pastEnd)).toMatchObject({ ok: true })
+    expect(await store.get(CLIENT_VID)).toBeUndefined()
+  })
+
+  it('a revoked row is removed once its notice settled, even before its end', async () => {
+    const { agent } = fakeAgent()
+    const store = new HcpConnectionStore(agent)
+    await store.put(connection({ revokedAt: '2026-11-27T11:00:00.000Z', notice: { state: 'nothingDisclosed' } }))
+    expect(await store.removeEnded(CLIENT_VID, BEFORE_END)).toMatchObject({ ok: true })
+    expect(await store.get(CLIENT_VID)).toBeUndefined()
+  })
+
   it('a connection kept connected is not removed, whatever the clock says', async () => {
     const { agent } = fakeAgent()
     const store = new HcpConnectionStore(agent)

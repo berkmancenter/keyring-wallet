@@ -23,7 +23,7 @@ import type { Agent } from '@credo-ts/core'
 
 import { deleteKeyed, getKeyed, listKeyed, putKeyed, withKeyLock } from '../../trust-tasks/module/keyedRecords'
 import type { HcpHeldApproval } from './grantId'
-import { hcpHandle, hcpStatusKept } from './status'
+import { hcpHandle, hcpStatus } from './status'
 import type { HcpApprovalInFlight, HcpApprovalView, HcpConnection, HcpRetiringGrant } from './types'
 
 export const HCP_CONNECTION_RECORD_TYPE = 'keyring/hcp-connection'
@@ -125,7 +125,7 @@ export class HcpConnectionStore {
 
   /**
    * Remove the connection `handle` (its `hcpHandle`: the client's VID, or the record's own key) once it has ended: it is
-   * revoked, or its grant has run out at `now` (`hcpStatusKept`). A live connection is never removed; revoke it first.
+   * revoked, or its grant has run out at `now` (`hcpStatus`). A live connection is never removed; revoke it first.
    *
    * A revoked connection whose notice is still being sent (`notice` absent or `telling`) is kept, and the answer is
    * `noticePending`, because the connection is where the poll writes what became of the notice: with it gone, nobody
@@ -149,8 +149,10 @@ export class HcpConnectionStore {
     return this.locked(first.id, async () => {
       const c = await this.get(handle)
       if (!c) return { ok: false, code: 'missing' }
-      const status = hcpStatusKept(c, now).key
-      if (status === 'StatusConnected' || status === 'StatusConnectedUntil') return { ok: false, code: 'live' }
+      // On this line, removeEnded uses hcpStatus: keep-connected grants don't exist here. A record marked persistent
+      // is still read as live, so nothing kept connected is ever removed.
+      if (!c.revokedAt && c.persistence === 'persistent') return { ok: false, code: 'live' }
+      if (hcpStatus(c, now).key === 'StatusConnectedUntil') return { ok: false, code: 'live' }
       if (c.revokedAt && (!c.notice || c.notice.state === 'telling') && !options.discardNotice)
         return { ok: false, code: 'noticePending' }
       await deleteKeyed(this.agent, HCP_CONNECTION_RECORD_TYPE, HCP_CONNECTION_KIND, hcpHandle(c)) // tier-exempt(deletes stored records): removes only a connection whose grant has ended; asked for by the owner
