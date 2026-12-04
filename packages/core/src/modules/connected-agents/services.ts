@@ -79,7 +79,7 @@ import type { AgentConnection } from './types'
 import type { VdcSignPort } from './vdc'
 import { reissueDueGrants } from './vdcReissue'
 
-/** The leftover agent contexts are swept at most this often (slow rooms, B2). */
+/** The leftover agent contexts are swept at most this often, so a slow agent isn't asked for every list each time. */
 export const CONTEXT_SWEEP_EVERY_MS = 5 * 60 * 1000
 
 /** The part of `vtaAgent` these services use. */
@@ -640,12 +640,16 @@ export function connectedAgentsServices(
     await step(scope, 'takeBacks', (g) => new AgentActions(g(actionPorts)).finishTakeBacks())
     // The leftover agent contexts (#1143's repair): after the leftover pairings, never on a partial listing, and only
     // past a grace longer than any pairing, so a pairing in flight is never swept. At most once per
-    // CONTEXT_SWEEP_EVERY_MS: each sweep lists every context and its entries, which a slow agent answers slowly (slow
-    // rooms, B2). When it runs, it lists afresh, since it deletes.
+    // CONTEXT_SWEEP_EVERY_MS: each sweep lists every context and its entries, which a slow agent answers slowly. When
+    // it runs, it lists afresh, since it deletes.
     const sweepAt = clock()
     if (lastContextSweepAt === undefined || sweepAt - lastContextSweepAt >= CONTEXT_SWEEP_EVERY_MS) {
-      lastContextSweepAt = sweepAt
-      await step(scope, 'contextSweep', (g) => sweepAgentContexts(g(contextSweepPorts)))
+      await step(scope, 'contextSweep', (g) => {
+        // Counted only once the sweep starts: a run given up before it counts none. One that starts and then fails or
+        // runs out of time still counts, so a struggling agent is not asked again at once.
+        lastContextSweepAt = sweepAt
+        return sweepAgentContexts(g(contextSweepPorts))
+      })
     }
     await step(scope, 'keepConnected', (g) =>
       settleKeepConnected(g({ access, connections, intents: keepIntents, vtaDid }))

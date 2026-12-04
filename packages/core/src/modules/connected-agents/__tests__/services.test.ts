@@ -641,7 +641,8 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
   })
 
   it('a reconcile asked while one runs joins it: each step runs once', async () => {
-    // control: returning `reconcileOnce()` from `reconcile` each time makes this fail (every step runs twice).
+    // control: returning `reconcileOnce()` from `reconcile` each time makes this fail (every step but the context sweep,
+    // which waits 5 minutes, runs twice).
     const { session } = fakeSession('did:peer:2.admin')
     let now = FIXTURE_NOW
     const services = connectedAgentsServices(
@@ -2530,6 +2531,63 @@ describe('the reconcile is bounded in time', () => {
     await settle(1)
     await expect(second).resolves.toBeUndefined()
     expect(calls.filter((c) => c.method === 'findAgentEntries').length).toBeGreaterThan(asked)
+  })
+
+  it('a run given up before the context sweep starts counts no sweep: the next reconcile sweeps', async () => {
+    const a = agent()
+    await seed(a, { id: 'did:key:zActive', state: 'active' })
+    let hang = true
+    const { session, calls } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: () => (hang ? never() : { complete: true, matches: [] }),
+    })
+    // A fixed clock: only a sweep that started may hold off the next one.
+    const services = connectedAgentsServices(
+      a,
+      VTA,
+      session,
+      async () => [],
+      () => FIXTURE_NOW,
+      undefined,
+      undefined,
+      {
+        stepMs: 1000,
+        runMs: 500,
+      }
+    )
+    const first = services.reconcile()
+    await settle(60_000)
+    await first
+    const lists = () => calls.filter((c) => c.method === 'listContexts').length
+    expect(lists()).toBe(0)
+    hang = false
+    const second = services.reconcile()
+    await settle(60_000)
+    await second
+    expect(lists()).toBe(1)
+  })
+
+  it('a sweep that starts and runs out of time still counts: the next one waits its 5 minutes', async () => {
+    const { session, calls } = fakeSession('did:peer:2.admin', { listContexts: never })
+    const services = connectedAgentsServices(
+      agent(),
+      VTA,
+      session,
+      async () => [],
+      () => FIXTURE_NOW,
+      undefined,
+      undefined,
+      {
+        stepMs: 1000,
+        runMs: 600_000,
+      }
+    )
+    const first = services.reconcile()
+    await settle(60_000)
+    await first
+    const second = services.reconcile()
+    await settle(60_000)
+    await second
+    expect(calls.filter((c) => c.method === 'listContexts')).toHaveLength(1)
   })
 
   it('a step that times out revokes, removes and changes nothing', async () => {

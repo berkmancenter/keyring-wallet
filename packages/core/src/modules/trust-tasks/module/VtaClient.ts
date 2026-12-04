@@ -2515,7 +2515,7 @@ export class VtaClient {
         throw new VtaNoAnswer(type, timeoutMs)
       }
 
-      // How long the answer took, by task name, kept in a release build (slow rooms, D2). A hidden vetting task is
+      // How long the answer took, by task name, kept in a release build, to find what makes rooms slow. A hidden vetting task is
       // named as one, never by its type. No id and no DID.
       this.agent.config.logger.info(
         `${LOG_PREFIX} answer to ${isHiddenVettingType(type) ? 'a hidden task' : taskLogName(type)} in ${Date.now() - sentAt} ms`
