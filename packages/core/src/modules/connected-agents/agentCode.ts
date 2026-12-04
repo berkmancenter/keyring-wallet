@@ -16,14 +16,18 @@
  * for. Nothing is sent for it here.
  *
  * A link opened from outside never interrupts what the person is doing:
- * - While a Connect is open (naming, number, approval; `connectInProgress`), no new code is opened, whoever brought it:
- *   the caller says so, and the code is scanned again after.
+ * - While a Connect runs (naming, number, approval; `connectInProgress`), no new code is opened, whoever brought it:
+ *   the caller says so, and the code is scanned again after. One that ended (done, failed, expired) is not running.
+ * - While something else is open on the tab (an agent's details, a new memory, a sheet; `holdAgentCode`), a link from
+ *   outside waits for it to close: nothing is navigated away from, and no Connect opens under a sheet.
  * - Of two codes before Connect opens, the newer one is kept, since it is what was just asked for; but a link from
  *   outside never takes the place of one the person scanned or pasted.
+ * - It ends when the wallet locks (`dropAgentCodeAtLock`); one the person scanned or pasted may wait out its time.
  *
  * @module connected-agents/agentCode
  */
 import { Screens, Stacks, TabStacks } from '../../types/navigators'
+import { AGENT_CONNECT_TRIGGER_FLOW } from '../trust-tasks/module/triggerLink'
 
 import { isAgentConnectEnabled } from './agentConnectFlag'
 import { readHcpConnectLink } from './hcp/connectLink'
@@ -34,15 +38,22 @@ export type AgentCodeKind = 'hcp' | 'base'
 /** How long a code waits for the AI agents tab: the one lifetime a code has (5 minutes). */
 export const AGENT_CODE_HELD_MS = 5 * 60 * 1000
 
-/** The agent-connect flow's type, absolute or as a path, at any version: Connect's own reader says what is wrong with one. */
-const AGENT_CONNECT_TYPE = /^(https:\/\/link\.trustoverip\.org)?\/vti\/flow\/agent-connect\/\d/
+/** The agent-connect flow's type, absolute or as a path. */
+const AGENT_CONNECT_TYPE = /^(?:https:\/\/link\.trustoverip\.org)?\/vti\/flow\/agent-connect\/(\d+)\.(\d+)$/
+
+/** A version the app reads. Another one is not this rule's: its own route says the app needs updating. */
+const versionRead = (major: string, minor: string): boolean => {
+  const minors = AGENT_CONNECT_TRIGGER_FLOW.supported[major]
+  return Array.isArray(minors) && minors.includes(Number(minor))
+}
 
 function isAgentConnectLink(text: string): boolean {
   if (!/^https:\/\//i.test(text)) return false
   const hash = text.indexOf('#')
   if (hash < 0) return false
   const type = new URLSearchParams(text.slice(hash + 1)).get('_type')
-  return type !== null && AGENT_CONNECT_TYPE.test(type)
+  const version = type === null ? null : AGENT_CONNECT_TYPE.exec(type)
+  return version !== null && versionRead(version[1], version[2])
 }
 
 /** Which kind of agent code `text` is, or undefined: not this rule's. */
@@ -79,6 +90,11 @@ export function dropExpiredAgentCode(now: number = Date.now()): void {
   if (held && expired(held, now)) set(undefined)
 }
 
+/** The wallet locks: a link from outside ends with it; the person's own waits out its time. */
+export function dropAgentCodeAtLock(now: number = Date.now()): void {
+  if (held && (held.from === 'outside' || expired(held, now))) set(undefined)
+}
+
 /** The code waiting, if any (`useSyncExternalStore`'s snapshot: the same object until it changes). */
 export const heldAgentCode = () => held
 
@@ -97,7 +113,7 @@ export function takeAgentCode(now: number = Date.now()): string | undefined {
 
 let connecting = 0
 
-/** A Connect screen is open, from here until the answer is called (`whileConnecting`). */
+/** A Connect is running, from here until the answer is called (`useConnectRunning`). */
 export function connectOpened(): () => void {
   connecting += 1
   let open = true
@@ -110,18 +126,42 @@ export function connectOpened(): () => void {
 /** Whether a Connect is in progress on the AI agents tab. */
 export const connectInProgress = (): boolean => connecting > 0
 
-/** What became of a code: not one, opened, or left because another is under way. */
-export type AgentCodeOutcome = 'notOne' | 'opened' | 'busy'
+let holding = 0
+
+/** Something is open on the AI agents tab that a code must not take the place of, until the answer is called. */
+export function holdAgentCode(): () => void {
+  holding += 1
+  for (const listener of listeners) listener()
+  let open = true
+  return () => {
+    if (!open) return
+    open = false
+    holding -= 1
+    for (const listener of listeners) listener()
+  }
+}
+
+/** Whether a code waits for what is open on the tab (`subscribeAgentCode` tells when it changes). */
+export const agentCodeOnHold = (): boolean => holding > 0
+
+/**
+ * What became of a code: not one, opened, waiting for what is open on the tab, left for one the person brought (`left`),
+ * or left because a Connect is running (`busy`).
+ */
+export type AgentCodeOutcome = 'notOne' | 'opened' | 'waits' | 'left' | 'busy'
 
 /** The words for `busy`. */
 export const AGENT_CODE_BUSY_KEY = 'ConnectedAgents.CodeWhileConnecting'
+/** The words for `waits`. */
+export const AGENT_CODE_WAITS_KEY = 'ConnectedAgents.CodeWaits'
 
 /** Anything that can navigate from the main stack. */
 type Navigates = { navigate: (name: string, params?: object) => void }
 
 /**
  * Opens `text` as an agent code, if it is one: keeps it and goes to the AI agents tab. Nothing is done when it is not
- * this rule's (`notOne`), or when another is under way (`busy`).
+ * this rule's (`notOne`), or when a Connect is running (`busy`). A link from outside is only kept while something else
+ * is open on the tab (`waits`), and is dropped for one the person brought that still waits (`left`).
  */
 export function openAgentCode(
   text: string,
@@ -130,9 +170,17 @@ export function openAgentCode(
   now: number = Date.now()
 ): AgentCodeOutcome {
   if (!agentCodeKind(text)) return 'notOne'
+  if (connectInProgress()) return 'busy'
+  const goThere = () =>
+    navigation.navigate(Stacks.TabStack, { screen: TabStacks.MyAgentStack, params: { screen: Screens.AiAgents } })
+  const outside = from === 'outside'
   const waiting = held && !expired(held, now) ? held : undefined
-  if (connectInProgress() || (from === 'outside' && waiting?.from === 'person')) return 'busy'
+  if (outside && waiting?.from === 'person') {
+    if (!agentCodeOnHold()) goThere()
+    return 'left'
+  }
   set({ code: text.trim(), at: now, from })
-  navigation.navigate(Stacks.TabStack, { screen: TabStacks.MyAgentStack, params: { screen: Screens.AiAgents } })
+  if (outside && agentCodeOnHold()) return 'waits'
+  goThere()
   return 'opened'
 }

@@ -5,9 +5,10 @@
 import { act, renderHook } from '@testing-library/react-native'
 
 import { Screens } from '../../../types/navigators'
-import { openAgentCode, heldAgentCode, takeAgentCode } from '../../../modules/connected-agents/agentCode'
+import { heldAgentCode, holdAgentCode, openAgentCode, takeAgentCode } from '../../../modules/connected-agents/agentCode'
 import { setAgentConnectEnabled } from '../../../modules/connected-agents/agentConnectFlag'
 import { setHcpEnabled } from '../../../modules/connected-agents/hcp/hcpFlag'
+import { openConnectFor } from '../connectRoute'
 import { useAgentCodeArrival } from '../useAgentCodeArrival'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
@@ -120,7 +121,8 @@ it("waits for the phone's link to be restored even where a VTA is already known"
   expect(navigation.navigate).toHaveBeenCalledWith(Screens.ConnectAgent, { link: BASE })
 })
 
-it.each([HCP, BASE])('no VTA linked: the code waits (the tab draws its own page), and opens once one is', (code) => {
+it('no VTA linked: the code waits (the tab draws its own page), and opens once one is', () => {
+  const code = BASE
   mockVta = undefined
   openAgentCode(code, outside, 'person')
   const { result, rerender } = arrive({ lane: 'base', shown: true })
@@ -132,8 +134,42 @@ it.each([HCP, BASE])('no VTA linked: the code waits (the tab draws its own page)
     mockListeners.forEach((listener) => listener())
   })
   rerender({ lane: 'hcp', shown: true })
-  // The lane was 'base' when the VTA came: a base code opens at once, and an HCP code is answered by what is known.
-  if (code === BASE) expect(navigation.navigate).toHaveBeenCalledWith(Screens.ConnectAgent, { link: BASE })
+  expect(navigation.navigate).toHaveBeenCalledWith(Screens.ConnectAgent, { link: BASE })
+})
+
+// The HCP side of this, whose outcome is the real lane's, is in agentCodeArrivalLane.test.tsx.
+it('something else open on the tab: the code waits, and opens once it is closed', () => {
+  const release = holdAgentCode()
+  openAgentCode(BASE, outside, 'outside')
+  const { result } = arrive({ lane: 'base', shown: true })
+  expect(navigation.navigate).not.toHaveBeenCalled()
+  act(() => release())
+  expect(navigation.navigate.mock.calls).toEqual([[Screens.ConnectAgent, { link: BASE }]])
+  expect(result.current.refusal).toBeUndefined()
+})
+
+it('a code scanned on the tab while another waits: only the scanned one opens', () => {
+  const release = holdAgentCode()
+  openAgentCode(HCP, outside, 'outside')
+  const { result } = arrive({ lane: 'hcp', shown: true })
+  act(() => {
+    openConnectFor(navigation as never, BASE)
+    release()
+  })
+  expect(navigation.navigate.mock.calls).toEqual([[Screens.ConnectAgent, { link: BASE }]])
+  expect(heldAgentCode()).toBeUndefined()
+  expect(result.current.refusal).toBeUndefined()
+})
+
+it('the words go when the phone moves to another VTA', () => {
+  openAgentCode(HCP, outside, 'person')
+  const { result } = arrive({ lane: 'base', shown: true })
+  expect(result.current.refusal).toBe('notServed')
+  act(() => {
+    mockVta = 'did:webvh:other:vta.example'
+    mockListeners.forEach((listener) => listener())
+  })
+  expect(result.current.refusal).toBeUndefined()
 })
 
 it.each([

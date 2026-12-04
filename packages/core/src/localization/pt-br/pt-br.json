@@ -4264,6 +4264,7 @@
     "ListSwitchBase": "Seus agentes",
     "ListSwitchBaseA11y": "Seus agentes conectados",
     "CodeWhileConnecting": "Você já está conectando um agente, então este código não foi aberto. Escaneie-o novamente depois.",
+    "CodeWaits": "Termine primeiro o que você abriu em Agentes de IA. Este código espera 5 minutos.",
     "CodeNotServed": "Este código é para o acesso às memórias. Seu VTA ainda não oferece isso.",
     "CodeNotChecked": "Não foi possível verificar se seu VTA oferece o acesso às memórias. Escaneie o código novamente.",
     "ListSwitchHcp": "Acesso às memórias",

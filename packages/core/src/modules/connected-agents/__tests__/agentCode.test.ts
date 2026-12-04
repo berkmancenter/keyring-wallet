@@ -10,14 +10,18 @@ import {
   AGENT_CODE_BUSY_KEY,
   AGENT_CODE_HELD_MS,
   agentCodeKind,
+  agentCodeOnHold,
   connectInProgress,
   connectOpened,
+  dropAgentCodeAtLock,
   dropExpiredAgentCode,
   heldAgentCode,
+  holdAgentCode,
   openAgentCode,
   subscribeAgentCode,
   takeAgentCode,
 } from '../agentCode'
+import { AGENT_CONNECT_FLOW, readTrigger } from '../../trust-tasks/module/triggerLink'
 import { setAgentConnectEnabled } from '../agentConnectFlag'
 import { setHcpEnabled } from '../hcp/hcpFlag'
 
@@ -29,8 +33,13 @@ const KEY = `did:key:z6Mk${'h'.repeat(44)}`
 const EXP = Math.floor(Date.now() / 1000) + 200
 const HCP = `${T}_from=${KEY}&_id=${UUID}&_type=${encodeURIComponent('/vti/flow/hcp-connect/0.1')}`
 const flow = (name: string, from: string, exp = EXP) =>
-  `${T}_from=${encodeURIComponent(from)}&_id=abc123&_exp=${exp}&_type=${encodeURIComponent(`/vti/flow/${name}/0.1`)}`
+  `${T}_from=${encodeURIComponent(from)}&_id=q3Vn7Zk2Xo9Rt1LwPb4HdA&_exp=${exp}&_type=${encodeURIComponent(`/vti/flow/${name}/0.1`)}`
 const BASE = flow('agent-connect', KEY)
+const INVITATION_OFFER = {
+  credential_issuer: 'did:webvh:abc:c.example',
+  credential_configuration_ids: ['InvitationCredential'],
+  grants: { 'urn:ietf:params:oauth:grant-type:pre-authorized_code': { 'pre-authorized_code': 'abc' } },
+}
 const TAB = [Stacks.TabStack, { screen: TabStacks.MyAgentStack, params: { screen: Screens.AiAgents } }]
 
 beforeEach(() => {
@@ -104,6 +113,31 @@ describe('every other kind of code keeps its route', () => {
       'https://x.example/?_type=/vti/flow/agent-connect/0.1',
     ],
     ['an HCP link with one more member', 'triggerLink', `${HCP}&_extra=1`],
+    ['an agent-connect code of a later version', 'triggerLink', BASE.replace('%2F0.1', '%2F0.2')],
+    ['an agent-connect code of another major version', 'triggerLink', BASE.replace('%2F0.1', '%2F1.0')],
+    ['an agent-connect code with more after its version', 'triggerLink', BASE.replace('%2F0.1', '%2F0.1%2Fx')],
+    [
+      "an agent host's automatic connection",
+      'agentHost',
+      JSON.stringify({ vta_did: 'did:webvh:abc:vta.example', callback_url: 'https://host.example/cb' }),
+    ],
+    ['a Guardian card link', 'guardianCard', 'keyring://guardian-card?u=https%3A%2F%2Foffice.example%2Fcard'],
+    ['an agent enrolment offer', 'enrolment', 'keyring://vta/enrol?o=abc'],
+    ['a community invitation', 'invitation', 'keyring://vti/invitation?c=abc'],
+    [
+      "a community's invitation offer",
+      'invitationOffer',
+      `openid-credential-offer://?credential_offer=${encodeURIComponent(JSON.stringify(INVITATION_OFFER))}`,
+    ],
+    ['a community link', 'community', 'keyring://vti/community?d=did%3Awebvh%3Aabc%3Ac.example'],
+    ['a join code', 'joinLink', 'https://c.example/join?iuv=1'],
+    ['a join code under its own prefix', 'joinLink', 'web+interaction:https://c.example/join'],
+    // A mediator invitation is told from any other by asking the app agent, after this rule.
+    [
+      'a mediator invitation',
+      undefined,
+      'https://mediator.example/invite?oob=eyJnb2FsX2NvZGUiOiJhcmllcy52Yy5tZWRpYXRlIn0',
+    ],
   ]
   it.each(OTHERS)('%s', (_, kind, code) => {
     expect(keyringAgentLinkKind(code)).toBe(kind)
@@ -114,6 +148,20 @@ describe('every other kind of code keeps its route', () => {
     expect(navigation.navigate).not.toHaveBeenCalled()
     expect(heldAgentCode()).toBeUndefined()
   })
+})
+
+// Not this rule's, so its own route answers: the app needs updating.
+it.each(['0.2', '1.0', '0.10'])('an agent-connect code of version %s is answered as one that needs an update', (v) => {
+  // A code the app's own reader takes in full, but for its version. Its expiry is from the test's own clock, which is
+  // not yet set where `EXP` is made.
+  const exp = Math.floor(Date.now() / 1000) + 200
+  const at = (version: string) =>
+    `${T}_from=did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK&_id=q3Vn7Zk2Xo9Rt1LwPb4HdA&_exp=${exp}&_type=${AGENT_CONNECT_FLOW}/${version}`
+  expect(agentCodeKind(at(v))).toBeUndefined()
+  expect(readTrigger(at(v))).toMatchObject({ outcome: 'reject', reason: 'unsupported-version', ui: 'update' })
+  // CONTROL: the version it reads.
+  expect(agentCodeKind(at('0.1'))).toBe('base')
+  expect(readTrigger(at('0.1'))).toMatchObject({ outcome: 'accept', flow: 'agent-connect' })
 })
 
 describe('opening one', () => {
@@ -182,13 +230,14 @@ describe('opening one', () => {
     ['person', 'person', 'opened', HCP],
     ['outside', 'outside', 'opened', HCP],
     ['outside', 'person', 'opened', HCP],
-    ['person', 'outside', 'busy', BASE],
+    ['person', 'outside', 'left', BASE],
   ] as const)('one waiting from %s, then one from %s: %s', (first, second, outcome, kept) => {
     const navigation = { navigate: jest.fn() }
     openAgentCode(BASE, navigation, first, 1000)
     navigation.navigate.mockClear()
     expect(openAgentCode(HCP, navigation, second, 2000)).toBe(outcome)
-    expect(navigation.navigate).toHaveBeenCalledTimes(outcome === 'opened' ? 1 : 0)
+    // Either way the tab is shown, where the one kept opens.
+    expect(navigation.navigate.mock.calls).toEqual([TAB])
     expect(takeAgentCode(2000)).toBe(kept)
   })
 
@@ -196,6 +245,61 @@ describe('opening one', () => {
     const navigation = { navigate: jest.fn() }
     openAgentCode(BASE, navigation, 'person', 1000)
     expect(openAgentCode(HCP, navigation, 'outside', 1001 + AGENT_CODE_HELD_MS)).toBe('opened')
+  })
+
+  // Locking: a link from outside ends with it, whatever its age; the person's own waits out its time.
+  it.each([
+    ['outside', 1000, undefined],
+    ['person', 1000, HCP],
+    ['person', AGENT_CODE_HELD_MS, HCP],
+    ['person', AGENT_CODE_HELD_MS + 1, undefined],
+  ] as const)('the wallet locks, one from %s, %s ms old: %s is left', (from, age, left) => {
+    openAgentCode(HCP, { navigate: jest.fn() }, from, 10_000)
+    dropAgentCodeAtLock(10_000 + age)
+    expect(heldAgentCode()?.code).toBe(left)
+  })
+
+  describe('while something else is open on the tab', () => {
+    it('a link from outside waits, and nothing moves; the hold ending is told', () => {
+      const release = holdAgentCode()
+      const navigation = { navigate: jest.fn() }
+      expect(openAgentCode(HCP, navigation, 'outside')).toBe('waits')
+      expect(navigation.navigate).not.toHaveBeenCalled()
+      expect(heldAgentCode()?.code).toBe(HCP)
+      const told = jest.fn()
+      const stop = subscribeAgentCode(told)
+      release()
+      release()
+      expect([agentCodeOnHold(), told.mock.calls.length]).toEqual([false, 1])
+      stop()
+    })
+
+    it("a link from outside, with the person's own waiting: theirs is kept, and nothing moves", () => {
+      const navigation = { navigate: jest.fn() }
+      openAgentCode(BASE, navigation, 'person')
+      navigation.navigate.mockClear()
+      const release = holdAgentCode()
+      expect(openAgentCode(HCP, navigation, 'outside')).toBe('left')
+      expect(navigation.navigate).not.toHaveBeenCalled()
+      expect(heldAgentCode()?.code).toBe(BASE)
+      release()
+    })
+
+    it('CONTROL: one the person scans or pastes goes there', () => {
+      const release = holdAgentCode()
+      const navigation = { navigate: jest.fn() }
+      expect(openAgentCode(HCP, navigation, 'person')).toBe('opened')
+      expect(navigation.navigate.mock.calls).toEqual([TAB])
+      release()
+    })
+
+    it('two open, one closed: still on hold', () => {
+      const [one, two] = [holdAgentCode(), holdAgentCode()]
+      one()
+      expect(agentCodeOnHold()).toBe(true)
+      two()
+      expect(agentCodeOnHold()).toBe(false)
+    })
   })
 
   describe('while a Connect is open', () => {

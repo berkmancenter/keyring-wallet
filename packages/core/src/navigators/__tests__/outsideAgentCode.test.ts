@@ -5,8 +5,11 @@ import Toast from 'react-native-toast-message'
 
 import {
   AGENT_CODE_BUSY_KEY,
+  AGENT_CODE_WAITS_KEY,
   connectOpened,
   heldAgentCode,
+  holdAgentCode,
+  openAgentCode,
   takeAgentCode,
 } from '../../modules/connected-agents/agentCode'
 import { setAgentConnectEnabled } from '../../modules/connected-agents/agentConnectFlag'
@@ -49,6 +52,22 @@ it('while one is being connected: opens nothing, and says why above the tab bar'
     expect.objectContaining({ type: expect.any(String), text1: AGENT_CODE_BUSY_KEY, bottomOffset: 80 })
   )
   close()
+})
+
+it('while something else is open on the tab: the code waits, nothing moves, and that is said', () => {
+  const release = holdAgentCode()
+  expect(openOutsideAgentCode(HCP, navigation, t, 80)).toBe(true)
+  expect(navigation.navigate).not.toHaveBeenCalled()
+  expect(heldAgentCode()?.code).toBe(HCP)
+  expect(show).toHaveBeenCalledWith(expect.objectContaining({ text1: AGENT_CODE_WAITS_KEY, bottomOffset: 80 }))
+  release()
+})
+
+it("with the person's own code only waiting: it is not said that a connect is under way", () => {
+  openAgentCode(HCP, navigation, 'person')
+  expect(openOutsideAgentCode(HCP, navigation, t, 80)).toBe(true)
+  expect(show).not.toHaveBeenCalled()
+  expect(heldAgentCode()?.from).toBe('person')
 })
 
 it('CONTROL: any other link is not its own, and goes on', () => {

@@ -34,6 +34,26 @@ it.each([
   expect(heldAgentCode()?.code).toBe(left)
 })
 
+const outside = () => openAgentCode(BASE, { navigate: jest.fn() }, 'outside', Date.now())
+
+it('the wallet locks (the tabs go): a link from outside ends with it, however new', () => {
+  const { unmount } = renderHook(() => useForgetExpiredAgentCode(true))
+  outside()
+  unmount()
+  expect(heldAgentCode()).toBeUndefined()
+})
+
+it('the wallet locks with the tabs kept: a link from outside ends with it; the same, unlocked, still waits', () => {
+  const { rerender } = renderHook(({ unlocked }: { unlocked: boolean }) => useForgetExpiredAgentCode(unlocked), {
+    initialProps: { unlocked: true },
+  })
+  outside()
+  rerender({ unlocked: true })
+  expect(heldAgentCode()?.code).toBe(BASE)
+  rerender({ unlocked: false })
+  expect(heldAgentCode()).toBeUndefined()
+})
+
 it('the wallet locks with the tabs kept: an old one is forgotten', () => {
   const { rerender } = renderHook(({ unlocked }: { unlocked: boolean }) => useForgetExpiredAgentCode(unlocked), {
     initialProps: { unlocked: true },

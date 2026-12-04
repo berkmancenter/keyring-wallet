@@ -1321,8 +1321,8 @@ export const connectFromScanOrDeepLink = async (
 
   // A code for connecting an agent (agentCode.ts): to the AI agents tab, with nothing sent for it here.
   const agentCode = openAgentCode(uri, navigation, isDeepLink ? 'outside' : 'person')
-  if (agentCode === 'opened') return
   if (agentCode === 'busy') throw agentCodeBusy()
+  if (agentCode !== 'notOne') return
 
   // An agent enrolment offer or a community invitation: ours, not DIDComm, and
   // needing no mediator — routed before the transport wait below.

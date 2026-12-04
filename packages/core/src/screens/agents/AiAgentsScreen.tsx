@@ -33,6 +33,7 @@ import { isAgentRoomsEnabled } from '../../modules/connected-agents/agentRoomsFl
 import { answersOthersOffered } from '../../modules/connected-agents/answersOthers'
 import { useHcpActions, useHcpConnections, useHcpPorts } from '../../modules/connected-agents/hcp/hooks'
 import { hcpHandle } from '../../modules/connected-agents/hcp/status'
+import { useHoldsAgentCode } from '../../modules/connected-agents/agentCodeHooks'
 import { useHcpLane } from '../../modules/connected-agents/hcp/useHcpLane'
 import HcpAgentListView from '../../modules/connected-agents/hcp/screens/HcpAgentListView'
 import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
@@ -277,6 +278,7 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigati
     void refresh()
   }, [refresh])
   const open = sheet ? agents.find((a) => a.id === sheet.id) : undefined
+  useHoldsAgentCode(open !== undefined)
 
   // Nothing to show: spinning past the wait, or a read that ended with nothing read.
   const spinning = loading && agents.length === 0
@@ -404,6 +406,7 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
   // The pairing command on the scanner's paste step, a stopgap until D63. TODO(D63): remove.
   const pairCommand = usePairCommand()
   const [scanning, setScanning] = useState(false)
+  useHoldsAgentCode(scanning)
   const scanNotice = useScanNotice(() => setScanning(false), navigation)
   const [revoking, setRevoking] = useState<string | undefined>()
 
@@ -431,6 +434,7 @@ const HcpAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigatio
     void refresh()
   }, [refresh])
   const open = revoking ? list.find((c) => hcpHandle(c) === revoking) : undefined
+  useHoldsAgentCode(open !== undefined)
   const noop = () => undefined
 
   return (
@@ -563,6 +567,7 @@ const BothLists: React.FC<AiAgentsScreenProps> = (props) => {
   const onHcpRows = useCallback((n: number) => setRows((r) => (r.hcp === n ? r : { ...r, hcp: n })), [])
   const side: Side = picked ?? (rows.base === 0 && (rows.hcp ?? 0) > 0 ? 'hcp' : 'base')
   const [scanning, setScanning] = useState(false)
+  useHoldsAgentCode(scanning)
   const scanNotice = useScanNotice(() => setScanning(false), navigation)
   const scan = useCallback(() => setScanning(true), [])
   const onLink = useCallback(
@@ -658,10 +663,10 @@ const AiAgentsScreen: React.FC<AiAgentsScreenProps> = (props) => {
   const { refusal, dismiss } = useAgentCodeArrival(props.navigation, lane, shown)
   const list =
     lane === 'checking' ? <LaneChecking /> : lane === 'hcp' ? <BothLists {...props} /> : <BaseAgentList {...props} />
-  if (!refusal) return list
+  // One tree, with the words or without: the list is never rebuilt, with its reads and its state, when they come or go.
   return (
     <View style={{ flex: 1 }}>
-      <AgentCodeRefused why={refusal} onClose={dismiss} />
+      {refusal ? <AgentCodeRefused why={refusal} onClose={dismiss} /> : null}
       {list}
     </View>
   )

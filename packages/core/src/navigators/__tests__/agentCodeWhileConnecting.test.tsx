@@ -11,6 +11,7 @@ import React from 'react'
 
 import { BasicAppContext } from '../../../__tests__/helpers/app'
 import {
+  agentCodeOnHold,
   connectInProgress,
   heldAgentCode,
   openAgentCode,
@@ -27,16 +28,21 @@ jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 jest.mock('../VtaStack', () => ({ vtaScreens: () => null, roomScreens: () => null }))
 jest.mock('../inConnectedAgentsRoot', () => ({ inConnectedAgentsRoot: (Screen: unknown) => Screen }))
 jest.mock('../../screens/agents/AgentChatScreen', () => ({ __esModule: true, default: () => null }))
-jest.mock('../../screens/agents/AgentDetailsScreen', () => ({ __esModule: true, default: () => null }))
+jest.mock('../../screens/agents/AgentDetailsScreen', () => mockOpen())
 jest.mock('../../screens/agents/AgentMemoriesScreen', () => ({ __esModule: true, default: () => null }))
 jest.mock('../../screens/agents/HcpAgentDetailsScreen', () => ({ __esModule: true, default: () => null }))
-jest.mock('../../screens/agents/HcpNewMemoryScreen', () => ({ __esModule: true, default: () => null }))
+jest.mock('../../screens/agents/HcpNewMemoryScreen', () => mockOpen())
 jest.mock('../../screens/agents/HcpWhatItSawScreen', () => ({ __esModule: true, default: () => null }))
 jest.mock('../../screens/agents/AiAgentsScreen', () => {
   const R = jest.requireActual('react')
   const { Text } = jest.requireActual('react-native')
   return { __esModule: true, default: () => R.createElement(Text, { testID: 'list' }, 'list') }
 })
+function mockOpen() {
+  const R = jest.requireActual('react')
+  const { Text } = jest.requireActual('react-native')
+  return { __esModule: true, default: () => R.createElement(Text, { testID: 'open' }, 'open') }
+}
 let mockUnmounts = 0
 const mockLinks: unknown[] = []
 // A press goes to the next step: naming, number, approval, done.
@@ -48,6 +54,8 @@ function mockSteps() {
     const [step, setStep] = R.useState(0)
     mockLinks.push(route.params?.link)
     R.useEffect(() => () => void (mockUnmounts += 1), [])
+    // As the real screens say it: running until it is done.
+    jest.requireActual('../../modules/connected-agents/agentCodeHooks').useConnectRunning(step < 3)
     return R.createElement(
       Pressable,
       { testID: 'next', onPress: () => setStep(step + 1) },
@@ -135,6 +143,18 @@ describe.each([
     expect(connectInProgress()).toBe(false)
   })
 
+  it('CONTROL: once it is done, it is not running: a code opens the AI agents tab', async () => {
+    const { view, nav } = await open(screen)
+    for (let i = 0; i < 3; i++) fireEvent.press(view.getByTestId('next'))
+    expect(connectInProgress()).toBe(false)
+    let outcome: string | undefined
+    act(() => void (outcome = openAgentCode(HCP, nav, 'outside')))
+    await settle()
+    expect(outcome).toBe('opened')
+    expect(view.getByTestId('list')).toBeTruthy()
+    view.unmount()
+  })
+
   it('CONTROL: once it is closed, the same code opens the AI agents tab', async () => {
     const { view, nav, navRef } = await open(screen)
     act(() => navRef.current.goBack())
@@ -143,6 +163,27 @@ describe.each([
     act(() => void openAgentCode(HCP, nav, 'outside'))
     await settle()
     expect(view.getByTestId('list')).toBeTruthy()
+    expect(heldAgentCode()?.code).toBe(HCP)
+    view.unmount()
+  })
+})
+
+describe.each([
+  ["an agent's details", Screens.AgentDetails],
+  ['a new memory', Screens.HcpNewMemory],
+])('%s, when a link is opened from outside', (_, screen) => {
+  it('stays open; the code waits until it is closed', async () => {
+    const { view, nav, navRef } = await open(screen)
+    expect(view.getByTestId('open')).toBeTruthy()
+    let outcome: string | undefined
+    act(() => void (outcome = openAgentCode(HCP, nav, 'outside')))
+    await settle()
+    expect(outcome).toBe('waits')
+    expect(view.getByTestId('open')).toBeTruthy()
+    expect(heldAgentCode()?.code).toBe(HCP)
+    act(() => navRef.current.goBack())
+    await settle()
+    expect(agentCodeOnHold()).toBe(false)
     expect(heldAgentCode()?.code).toBe(HCP)
     view.unmount()
   })

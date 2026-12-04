@@ -4383,6 +4383,7 @@
     "ListSwitchBase": "Your agents",
     "ListSwitchBaseA11y": "Your connected agents",
     "CodeWhileConnecting": "You're already connecting an agent, so this code wasn't opened. Scan it again after.",
+    "CodeWaits": "Finish what you have open in AI agents first. This code waits 5 minutes.",
     "CodeNotServed": "This code is for Memory access. Your VTA doesn't offer it yet.",
     "CodeNotChecked": "We couldn't check if your VTA offers Memory access. Scan the code again.",
     "ListSwitchHcp": "Memory access",
