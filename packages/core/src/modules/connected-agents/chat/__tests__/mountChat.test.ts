@@ -312,6 +312,52 @@ describe("at a start, the agents' mailboxes are opened", () => {
     expect(t.session.start).toHaveBeenCalledTimes(1)
   })
 
+  it.each<[string, Record<string, unknown> | undefined, number]>([
+    ['revoked', { state: 'revoked' }, 1],
+    ['being revoked', { state: 'revoking' }, 1],
+    ['marked changed', { keyChanged: true }, 1],
+    ["another VTA's", { vtaDid: 'did:webvh:other' }, 1],
+    ['removed', undefined, 1],
+    ['CONTROL: unchanged', {}, 2],
+  ])('the second %s while the first is opening', async (_name, change, opens) => {
+    const t = setup()
+    const second = didKeySigner().did
+    const { introduction } = answeredIntroduction(t.keyring.did)
+    await t.store.put({ ...t.record, chatDid: t.keyring.did, introduction } as never)
+    await t.store.put({ ...t.record, id: second, agentDid: second, chatDid: t.keyring.did, introduction } as never)
+    let opened: () => void = () => undefined
+    const open = jest
+      .spyOn(AgentChatCarrier.prototype, 'open')
+      .mockImplementationOnce(() => new Promise((resolve) => (opened = () => resolve('open'))))
+    await t.mounted.start()
+    await flush()
+    const first = open.mock.calls[0][0].id
+    const next = first === second ? t.record.id : second
+    if (change) await t.store.update(next, (r) => ({ ...r, ...change }) as never)
+    else await t.store.remove(next)
+    opened()
+    await flush()
+    expect(open).toHaveBeenCalledTimes(opens)
+  })
+
+  it('one removed meanwhile does not keep the one after it closed', async () => {
+    const t = setup()
+    const { introduction } = answeredIntroduction(t.keyring.did)
+    for (const id of [t.record.id, didKeySigner().did, didKeySigner().did])
+      await t.store.put({ ...t.record, id, agentDid: id, chatDid: t.keyring.did, introduction } as never)
+    const [, second, third] = (await t.store.list()).map((r) => r.id)
+    let opened: () => void = () => undefined
+    const open = jest
+      .spyOn(AgentChatCarrier.prototype, 'open')
+      .mockImplementationOnce(() => new Promise((resolve) => (opened = () => resolve('open'))))
+    await t.mounted.start()
+    await flush()
+    await t.store.remove(second)
+    opened()
+    await flush()
+    expect(open.mock.calls.map(([r]) => r.id).slice(1)).toEqual([third])
+  })
+
   it('CONTROL: a stop while the first is opening opens no second', async () => {
     const t = setup()
     const second = didKeySigner().did
