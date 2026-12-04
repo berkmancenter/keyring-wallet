@@ -100,6 +100,11 @@ const stillFor = (written: unknown, record: AgentConnection): boolean =>
   written === heldFor(record) || written === heldFor({ ...record, chatDid: undefined })
 /** {@link DELIVERY_REASON_TAG}'s value when a send threw before the carrier answered. */
 export const BEFORE_CARRIER = 'beforeCarrier'
+/** {@link DELIVERY_REASON_TAG}'s value for a message Keyring no longer sends by itself: it keeps its "Try again". */
+export const NOT_BY_ITSELF = 'notByItself'
+
+/** After this many tries in a row that did not go, a message by itself no longer holds back the ones after it. */
+export const HELD_BACK_TRIES = 3
 
 export type AgentChatState = 'connected' | 'waiting' | 'notConnected' | 'versionMismatch'
 
@@ -192,6 +197,8 @@ export const chatConnectionOf = (record: Pick<AgentConnection, 'id' | 'chatConne
 
 const deliveryOf = (record: ChatEventRecord): AgentChatDelivery | undefined =>
   record.role === 'sent' ? (record.getTag(DELIVERY_TAG) as AgentChatDelivery | undefined) : undefined
+
+const isPaced = (record: ChatEventRecord): boolean => deliveryOf(record) === 'paced'
 
 /** Whether a message waits to be sent by itself: it was not sent, and is marked with whom it was written for. */
 const isHeld = (record: ChatEventRecord): boolean =>
@@ -288,6 +295,8 @@ export class AgentChatService {
   private readonly mismatched = new Set<string>()
   /** The agents whose stored messages were read and none waits ({@link isHeld}); one that comes to wait ends it. */
   private readonly noneHeld = new Set<string>()
+  /** How often in a row a message sent by itself did not go, by event id. */
+  private readonly failedTries = new Map<string, number>()
   private readonly pacedTimers = new Map<string, unknown>()
   private unsubscribe: (() => void)[] = []
   /** The resend of what a crash or a pace left has run to its end since the last start (or stop). */
@@ -330,8 +339,7 @@ export class AgentChatService {
   private async resumeLeft(): Promise<void> {
     for (const record of await this.deps.store.list()) {
       if (!record.chatConnectionId) continue
-      await this.resume(record.id, ['sending', 'paced']).catch(() => undefined)
-      await this.resumeHeld(record.id).catch(() => undefined)
+      await this.resumeAtStart(record.id).catch(() => undefined)
     }
   }
 
@@ -475,7 +483,11 @@ export class AgentChatService {
       this.changed()
       // What was written before it and waited goes before it. One that cannot go does not hold this one back.
       await this.sendHeld(agentId).catch(() => undefined)
-      return this.deliver(record, event)
+      // They take their time: whether this one may still go is asked again, on the record as it is now.
+      const now = await this.deps.store.get(agentId)
+      if (!now || this.mismatched.has(agentId) || !stillFor(event.getTag(WRITTEN_FOR_TAG), now))
+        return this.notByItself(event)
+      return this.deliver(now, event)
     })
   }
 
@@ -520,22 +532,59 @@ export class AgentChatService {
     return { result: delivery, eventId: event.eventId }
   }
 
+  /** Keep a message that Keyring does not send now, and not later by itself, as not sent. */
+  private async notByItself(event: ChatEventRecord): Promise<AgentChatSendResult> {
+    event.setTag(DELIVERY_TAG, 'notSent')
+    event.setTag(DELIVERY_REASON_TAG, NOT_BY_ITSELF)
+    await this.deps.events.update(event)
+    this.changed()
+    return { result: 'notSent', eventId: event.eventId }
+  }
+
   /** After `ms`, resend the agent's paced messages. One timer per agent. */
   private schedule(agentId: string, ms: number): void {
     if (this.pacedTimers.has(agentId)) return
     const timer = (this.deps.setTimer ?? setTimeout)(() => {
       this.pacedTimers.delete(agentId)
-      void this.resume(agentId, ['paced']).catch(() => undefined)
+      void this.resume(agentId).catch(() => undefined)
     }, ms)
     this.pacedTimers.set(agentId, timer)
   }
 
   /**
-   * Resend the agent's events marked `deliveries`, oldest first, with their envelope ids. Stops at the first that does
-   * not go (paced again, which reschedules; the stop at 20; or a failure).
+   * Resend the agent's paced events, oldest first, with their envelope ids, under the rules of {@link mayGoByItself}.
+   * Stops at the first that does not go (paced again, which reschedules; the stop at 20; or a failure).
    */
-  public resume(agentId: string, deliveries: readonly AgentChatDelivery[] = ['paced']): Promise<void> {
-    return this.resumeWhere(agentId, (e) => deliveries.includes(deliveryOf(e) as AgentChatDelivery))
+  public resume(agentId: string): Promise<void> {
+    return this.locked(agentId, () => this.sendWhere(agentId, isPaced))
+  }
+
+  /**
+   * What a crash, a pace or a wait left, in the order it was written: a message left `sending` keeps its place among
+   * those that wait.
+   */
+  private resumeAtStart(agentId: string): Promise<void> {
+    return this.locked(agentId, () =>
+      this.sendWhere(agentId, (e) => deliveryOf(e) === 'sending' || isPaced(e) || isHeld(e))
+    )
+  }
+
+  /**
+   * Whether a message may still be sent by itself: to an agent of the VTA linked now, under the chat identity, persona
+   * and VTA it was written under, and neither dated ahead nor older than {@link HELD_MESSAGE_MAX_AGE_MS}.
+   */
+  private mayGoByItself(event: ChatEventRecord, record: AgentConnection): boolean {
+    const age = this.now - event.sentTime.getTime()
+    const writtenFor = isHeld(event)
+      ? event.getTag(HELD_FOR_TAG) === heldFor(record)
+      : stillFor(event.getTag(WRITTEN_FOR_TAG), record)
+    return (
+      this.deps.vtaDid !== undefined &&
+      record.vtaDid === this.deps.vtaDid &&
+      writtenFor &&
+      age >= 0 &&
+      age <= HELD_MESSAGE_MAX_AGE_MS
+    )
   }
 
   /**
@@ -551,43 +600,37 @@ export class AgentChatService {
   /** {@link resumeHeld}, under the agent's send lock. Reads nothing when it is known that nothing waits. */
   private async sendHeld(agentId: string): Promise<void> {
     if (this.noneHeld.has(agentId)) return
-    await this.sendWhere(agentId, (e, record) => {
-      const age = this.now - e.sentTime.getTime()
-      return (
-        deliveryOf(e) === 'notSent' &&
-        this.deps.vtaDid !== undefined &&
-        record.vtaDid === this.deps.vtaDid &&
-        e.getTag(HELD_FOR_TAG) === heldFor(record) &&
-        age >= 0 &&
-        age <= HELD_MESSAGE_MAX_AGE_MS
-      )
-    })
+    await this.sendWhere(agentId, isHeld)
   }
 
-  private resumeWhere(
-    agentId: string,
-    due: (event: ChatEventRecord, record: AgentConnection) => boolean
-  ): Promise<void> {
-    return this.locked(agentId, () => this.sendWhere(agentId, due))
-  }
-
-  private async sendWhere(
-    agentId: string,
-    due: (event: ChatEventRecord, record: AgentConnection) => boolean
-  ): Promise<void> {
+  /** Send the agent's stored messages that are `left` and may still go by themselves, oldest first. Under its lock. */
+  private async sendWhere(agentId: string, left: (event: ChatEventRecord) => boolean): Promise<void> {
     const record = await this.deps.store.get(agentId)
     if (!record || this.mismatched.has(agentId)) return
     const events = await this.deps.events.list(chatConnectionOf(record))
     if (!events.some(isHeld)) this.noneHeld.add(agentId)
     const waiting = events
-      .filter((e) => e.role === 'sent' && due(e, record))
+      .filter((e) => e.role === 'sent' && left(e))
       .sort((a, b) => a.sentTime.getTime() - b.sentTime.getTime() || (a.eventId < b.eventId ? -1 : 1))
     for (const event of waiting) {
+      if (!this.mayGoByItself(event, record)) {
+        // One that waits stays as it is, with its "Try again"; one left `sending` or paced is given its own.
+        if (!isHeld(event)) await this.notByItself(event)
+        continue
+      }
       // A `sending` one is already counted; a paced one is about to be.
       const others = events.filter((e) => e !== event)
       if (event.eventType === 'message' && unansweredOf(others) >= AGENT_CHAT_STOP_AFTER) return
       const result = await this.deliver(record, event)
-      if (result.result !== 'sent') return
+      if (result.result === 'sent') {
+        this.failedTries.delete(event.eventId)
+        continue
+      }
+      // Waiting for the agent, or for the mediator: so do the ones after it.
+      if (result.result !== 'notSent' || event.getTag(DELIVERY_REASON_TAG) === 'notConfirmed') return
+      const tries = (this.failedTries.get(event.eventId) ?? 0) + 1
+      this.failedTries.set(event.eventId, tries)
+      if (tries < HELD_BACK_TRIES) return
     }
   }
 
@@ -648,7 +691,7 @@ export class AgentChatService {
     if (wasStopped === undefined) return
     this.mismatched.delete(agentId)
     this.changed()
-    if (wasStopped || this.pacedTimers.has(agentId)) void this.resume(agentId, ['paced']).catch(() => undefined)
+    if (wasStopped || this.pacedTimers.has(agentId)) void this.resume(agentId).catch(() => undefined)
   }
 
   /** One receive at a time per agent, so each received event's place and the duplicate check hold. */

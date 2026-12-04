@@ -340,6 +340,24 @@ describe("at a start, the agents' mailboxes are opened", () => {
     expect(open).toHaveBeenCalledTimes(opens)
   })
 
+  it('one that cannot be read does not keep the next one closed', async () => {
+    const t = setup()
+    const second = didKeySigner().did
+    const { introduction } = answeredIntroduction(t.keyring.did)
+    for (const id of [t.record.id, second])
+      await t.store.put({ ...t.record, id, agentDid: id, chatDid: t.keyring.did, introduction } as never)
+    const [first, next] = (await t.store.list()).map((r) => r.id)
+    const get = t.store.get.bind(t.store)
+    jest.spyOn(t.store, 'get').mockImplementation(async (id) => {
+      if (id === first) throw new Error('storage')
+      return get(id)
+    })
+    const open = jest.spyOn(AgentChatCarrier.prototype, 'open')
+    await t.mounted.start()
+    await flush()
+    expect(open.mock.calls.map(([r]) => r.id)).toEqual([next])
+  })
+
   it('one removed meanwhile does not keep the one after it closed', async () => {
     const t = setup()
     const { introduction } = answeredIntroduction(t.keyring.did)

@@ -67,7 +67,8 @@ export function createAgentChat(deps: AgentChatMountDeps): AgentChat {
     if (vtaDid === undefined) return
     for (const { id } of await deps.store.list()) {
       // Read again now: one before it may have taken its time to open, and this one been revoked or removed since.
-      const record = await deps.store.get(id)
+      // One that cannot be read does not keep the next one closed.
+      const record = await deps.store.get(id).catch(() => undefined)
       if (stopped) return
       if (!record || record.vtaDid !== vtaDid) continue
       const now = (deps.now ?? Date.now)()
