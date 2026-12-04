@@ -287,8 +287,9 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & ListSideProps> = ({ navigati
   useHoldsAgentCode(open !== undefined)
 
   // Nothing to show: spinning past the wait, or a read that ended with nothing read.
-  // By what the list holds, not by what is drawn of it: with its one row removed, the rest of the page stays usable
-  // while the list is read again.
+  // By what the list holds, not by what is drawn of it: with its one row removed, the list was read and has none, and
+  // the page stays usable while it is read again. Only once the list was read with the VTA on this visit: until then a
+  // removed last row leaves nothing read, so it spins, and says after its wait that it couldn't load.
   const spinning = loading && listed.length === 0
   const [attempt, setAttempt] = useState(0)
   const waitedTooLong = useWaitedTooLong(spinning, attempt)

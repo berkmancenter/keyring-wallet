@@ -20,7 +20,7 @@ import { useConnectedAgentsServices, type ConnectedAgentsServices } from '../Con
 import { administeredVtaDid, ConnectedAgentsRoot } from '../ConnectedAgentsRoot'
 import { setHcpEnabled } from '../hcp/hcpFlag'
 import { hcpPorts, useHcpPorts } from '../hcp/hooks'
-import { removalsForTests, startRemoval, useRemovals } from '../removals'
+import { onRemovalEnded, removalsForTests, startRemoval, useRemovals } from '../removals'
 import { connectedAgentsServices } from '../services'
 import { inConnectedAgentsRoot } from '../../../navigators/inConnectedAgentsRoot'
 import { withAgentChats } from '../../../navigators/withAgentChats'
@@ -288,6 +288,54 @@ describe('the removals that run', () => {
     await act(async () => undefined)
     mockAgent.current = agent()
     expect(rooted().getByTestId('busy')).toHaveTextContent('')
+  })
+
+  describe('a reason kept, and a list that is drawn inside the root', () => {
+    const told: string[] = []
+    // As the list does it: an effect of a screen inside the root, which runs before the root's own effects.
+    const List: React.FC = () => {
+      React.useEffect(
+        () =>
+          onRemovalEnded((agentId) => {
+            told.push(agentId)
+            return true
+          }),
+        []
+      )
+      return null
+    }
+    const listed = () =>
+      render(
+        <ConnectedAgentsRoot>
+          <List />
+        </ConnectedAgentsRoot>
+      )
+    const failUnseen = async () => {
+      rooted().unmount()
+      startRemoval('a', 'A', async () => ({ ok: false, code: 'unreachable' }))
+      await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 0)))
+    }
+    beforeEach(() => void (told.length = 0))
+
+    it('a new wallet agent: the list is not told it', async () => {
+      await failUnseen()
+      mockAgent.current = agent()
+      listed()
+      expect(told).toEqual([])
+    })
+
+    it('another VTA: the list is not told it', async () => {
+      await failUnseen()
+      mockVta.link = { kind: 'linked', vtaDid: 'did:webvh:QmOther:vta.example.org' }
+      listed()
+      expect(told).toEqual([])
+    })
+
+    it('CONTROL: the same two: the list is told it', async () => {
+      await failUnseen()
+      listed()
+      expect(told).toEqual(['a'])
+    })
   })
 
   it('CONTROL: the tab is left and opened again, so the services are rebuilt: still busy', async () => {

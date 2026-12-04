@@ -354,6 +354,7 @@ describe('ConnectedAgents words', () => {
       // IN-1283: an agent code opened from outside goes to the AI agents tab; a Connect screen says it is open.
       'navigators/outsideAgentCode.ts -> agentCode',
       'navigators/useForgetExpiredAgentCode.ts -> agentCode',
+      'navigators/useForgetExpiredAgentCode.ts -> removals',
       // Messages lists the agent chats, inside the root when the switch is on and a VTA is administered (283.5).
       'navigators/withAgentChats.tsx -> ConnectedAgentsRoot',
       'navigators/withAgentChats.tsx -> agentConnectFlag',
@@ -424,6 +425,7 @@ describe('ConnectedAgents words', () => {
       // The pairing command, as for AiAgentsScreen above. TODO(D63): remove.
       'screens/agents/ConnectAgentScreen.tsx -> pairCommand',
       'screens/agents/ConnectAgentScreen.tsx -> pairing',
+      'screens/agents/ConnectAgentScreen.tsx -> removals',
       'screens/agents/ConnectAgentScreen.tsx -> screens/ApproveView',
       'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectAgentForm',
       'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectFailureView',

@@ -61,12 +61,23 @@ export function onRemovalEnded(listener: Ended): () => void {
 }
 
 let epoch = 0
-let scope: { agent: object; vtaDid: string } | undefined
+// A number in place of the wallet agent: the agent itself is never kept alive by this, also after the wallet locks.
+const agentNumbers = new WeakMap<object, number>()
+let agentsSeen = 0
+const numberOf = (agent: object): number => {
+  const known = agentNumbers.get(agent)
+  if (known !== undefined) return known
+  agentsSeen += 1
+  agentNumbers.set(agent, agentsSeen)
+  return agentsSeen
+}
+let scope: { agent: number; vtaDid: string } | undefined
 
 /** Whose removals these are. With another wallet agent or VTA than before, all of them are dropped. */
 export function removalsOf(agent: object, vtaDid: string): void {
-  if (scope?.agent === agent && scope.vtaDid === vtaDid) return
-  scope = { agent, vtaDid }
+  const number = numberOf(agent)
+  if (scope?.agent === number && scope.vtaDid === vtaDid) return
+  scope = { agent: number, vtaDid }
   epoch += 1
   untold.clear()
   set(NONE)
@@ -98,6 +109,16 @@ export function startRemoval(
 export function settleGone(listed: ReadonlySet<string>): void {
   const kept = [...state.gone].filter((id) => listed.has(id))
   if (kept.length !== state.gone.size) set({ busy: state.busy, gone: new Set(kept) })
+}
+
+/** The agent `id` was connected again: why an earlier Remove of it failed is no longer said. */
+export function dropRemovalReason(id: string): void {
+  untold.delete(id)
+}
+
+/** The wallet locks: no reason is kept across it. What runs goes on, and still cannot be sent twice. */
+export function dropRemovalReasons(): void {
+  untold.clear()
 }
 
 /** {@link Removals}, as they change. */

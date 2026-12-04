@@ -2,7 +2,16 @@
 import { act, renderHook } from '@testing-library/react-native'
 
 import { actWaitForTests } from '../actWait'
-import { onRemovalEnded, removalsForTests, removalsOf, settleGone, startRemoval, useRemovals } from '../removals'
+import {
+  dropRemovalReason,
+  dropRemovalReasons,
+  onRemovalEnded,
+  removalsForTests,
+  removalsOf,
+  settleGone,
+  startRemoval,
+  useRemovals,
+} from '../removals'
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 beforeEach(() => {
@@ -79,6 +88,29 @@ describe('a line no screen drew', () => {
     await settle()
     startRemoval('a', 'A', async () => ({ ok: true }))
     await settle()
+    const list = jest.fn(() => true)
+    onRemovalEnded(list)
+    expect(list).not.toHaveBeenCalled()
+  })
+
+  it('goes when the agent is connected again, and only that one', async () => {
+    startRemoval('a', 'A', async () => REFUSED)
+    startRemoval('b', 'B', async () => REFUSED)
+    await settle()
+    dropRemovalReason('a')
+    const list = jest.fn(() => true)
+    onRemovalEnded(list)
+    expect(list.mock.calls).toEqual([['b', expect.anything()]])
+  })
+
+  it('goes when the wallet locks; what runs still cannot be sent twice', async () => {
+    startRemoval('a', 'A', async () => REFUSED)
+    await settle()
+    const running = jest.fn(() => new Promise<typeof REFUSED>(() => undefined))
+    startRemoval('b', 'B', running)
+    dropRemovalReasons()
+    startRemoval('b', 'B', running)
+    expect(running).toHaveBeenCalledTimes(1)
     const list = jest.fn(() => true)
     onRemovalEnded(list)
     expect(list).not.toHaveBeenCalled()
