@@ -12,6 +12,7 @@
  * - The HCP details (backlog 5 part 5, HCP-DET): a tap on an HCP card and Done's "See details" open HcpAgentDetails,
  *   whose Revoke and New memory go through `useHcpActions()`; with HCP off it is not registered (the control).
  */
+import type { Agent } from '@credo-ts/core'
 import { useNavigation } from '@react-navigation/native'
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native'
 import React from 'react'
@@ -21,6 +22,11 @@ import type * as reactI18next from 'react-i18next'
 import { ActivityIndicator, Alert, type AlertButton, Platform, ScrollView, StyleSheet } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
+import { memoryGenericRecords } from '../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
+import { AgentActions } from '../../../modules/connected-agents/actions'
+import type { AgentAccessPort } from '../../../modules/connected-agents/carriage'
+import { AgentConnectionStore } from '../../../modules/connected-agents/store'
+import { agentRecord, FIXTURE_NOW } from '../../../modules/connected-agents/testing/fixtures'
 import { requestBiometricConfirmationUI } from '../../../contexts/biometric-confirmation'
 import { ACT_SHEET_WAIT_MS, actWaitForTests } from '../../../modules/connected-agents/actWait'
 import {
@@ -4872,6 +4878,45 @@ describe('Remove past agents', () => {
       await removeAll(view)
       expect(removed()).toEqual([A, B])
       expect(within(rowOf(view, 'Old laptop')).getByTestId(id('AgentRowRemoveLine'))).toBeTruthy()
+    })
+
+    // 12-05: one plugin on one computer keeps its device, and can keep its key, across pairings. With the real Remove
+    // over a VTA that lists a newer, connected pairing's entry under that device and key, Remove all ends nothing there.
+    it('with the real Remove: no VTA lookup and no revoke, the past records are gone and the connected one stays', async () => {
+      const DEVICE = 'device-one-computer'
+      const SHARED = 'did:key:z6MkSharedKey'
+      const store = new AgentConnectionStore({ genericRecords: memoryGenericRecords() } as unknown as Agent)
+      // Three hours on, the fixture's expiry has passed: the second is expired; the newer one is kept connected.
+      await store.put(agentRecord({ id: A, agentDid: SHARED, deviceId: DEVICE, state: 'revoked' }))
+      await store.put(agentRecord({ id: B, agentDid: 'did:key:z6MkOlderKey', deviceId: DEVICE }))
+      const newer = agentRecord({ id: C, agentDid: SHARED, deviceId: DEVICE, grantType: 'persistent' })
+      await store.put(newer)
+      const access: AgentAccessPort = {
+        grantApplication: jest.fn(async () => undefined),
+        findAgentEntries: jest.fn(async () => ({
+          complete: true,
+          matches: [{ entry: { subject: SHARED, role: 'application' }, deviceId: DEVICE }],
+        })),
+        narrowOrWidenCapabilities: jest.fn(async () => undefined),
+      }
+      const revokeEntry = jest.fn(async () => ({ gone: true }))
+      const real = new AgentActions({
+        clock: () => FIXTURE_NOW + 3 * 3_600_000,
+        access,
+        connections: store,
+        vdcSign: { task: async () => undefined },
+        revokeEntry,
+      })
+      mockHooks.useAgentActions = jest.fn(() => real)
+      listOf([revoked, expired, connected])
+      const view = list()
+      await removeAll(view)
+      await waitFor(async () => expect((await store.list()).map((r) => r.id)).toEqual([C]))
+      expect(access.findAgentEntries).not.toHaveBeenCalled()
+      expect(revokeEntry).not.toHaveBeenCalled()
+      // Control: the connected agent's record and row stay.
+      expect(await store.get(C)).toEqual(newer)
+      expect(within(rowOf(view, 'Inbox triage')).getByTestId(id('AgentRowRevoke'))).toBeTruthy()
     })
 
     describe('with Memory access rows', () => {

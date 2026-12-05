@@ -77,6 +77,7 @@ function setup(record: AgentConnection = agentRecord(), now = FIXTURE_NOW) {
   }
   const clock = { now }
   const revoked: string[] = []
+  const revokedRecords: AgentConnection[] = []
   let revokeAnswer: { gone: boolean } = { gone: true }
   const ports = {
     clock: () => clock.now,
@@ -85,6 +86,7 @@ function setup(record: AgentConnection = agentRecord(), now = FIXTURE_NOW) {
     vdcSign,
     revokeEntry: async (r: AgentConnection) => {
       revoked.push(r.agentDid)
+      revokedRecords.push(r)
       if (revokeAnswer.gone) vta.entries.delete(r.agentDid)
       return revokeAnswer
     },
@@ -97,6 +99,7 @@ function setup(record: AgentConnection = agentRecord(), now = FIXTURE_NOW) {
     signed,
     clock,
     revoked,
+    revokedRecords,
     ports,
     answerRevoke: (a: { gone: boolean }) => (revokeAnswer = a),
     ready: async () => {
@@ -789,12 +792,53 @@ describe('Extend under a key its pairing did not confirm', () => {
 describe('Remove (§3.10, §7.7)', () => {
   const ENDED = FIXTURE_NOW + 3 * 60 * 60 * 1000
 
-  it('an expired agent still listed: the entry is revoked through step 7.10, then the record is dropped', async () => {
+  // 12-05: one plugin on one computer keeps its device, and can keep its key, across pairings. What the VTA lists for
+  // an ended row's device or key may be a newer, connected pairing's: Remove of a revoked or expired row is this
+  // phone's record alone.
+  it('an expired agent still listed: only the record is dropped; no VTA is asked and nothing is revoked', async () => {
     const t = setup(agentRecord(), ENDED)
     await t.ready()
+    const asked = jest.spyOn(t.vta, 'findAgentEntries')
     expect(await t.actions.remove(agentRecord().id)).toEqual({ ok: true })
-    expect(t.revoked).toEqual([agentRecord().agentDid])
+    expect(asked).not.toHaveBeenCalled()
+    expect(t.revoked).toEqual([])
     expect(await t.connections.get(agentRecord().id)).toBeUndefined()
+    expect(t.vta.entries.has(agentRecord().agentDid)).toBe(true)
+  })
+
+  describe('an old ended row and a newer connected agent from the same computer (same deviceId)', () => {
+    const NEW_KEY = 'did:key:z6MkNewerPairing'
+    const ended = {
+      revoked: (agentDid: string) => ({ record: agentRecord({ agentDid, state: 'revoked' }), now: FIXTURE_NOW }),
+      expired: (agentDid: string) => ({ record: agentRecord({ agentDid }), now: ENDED }),
+    }
+    for (const [status, make] of Object.entries(ended))
+      for (const [keys, oldKey] of [
+        ['another key', agentRecord().agentDid],
+        ['the same key', NEW_KEY],
+      ] as const)
+        it(`Remove on the ${status} one (${keys}): it is gone, the newer one and its entry are untouched, no VTA call`, async () => {
+          const { record: old, now } = make(oldKey)
+          const newer = agentRecord({
+            id: 'did:key:z6MkNewerId',
+            agentDid: NEW_KEY,
+            deviceId: old.deviceId,
+            grantType: 'persistent',
+            expiresAt: undefined,
+          })
+          const t = setup(old, now)
+          await t.connections.put(old)
+          await t.connections.put(newer)
+          t.vta.put(NEW_KEY, [...newer.contexts], {}, newer.deviceId)
+          const asked = jest.spyOn(t.vta, 'findAgentEntries')
+          expect(await t.actions.remove(old.id)).toEqual({ ok: true })
+          expect(await t.connections.get(old.id)).toBeUndefined()
+          expect(asked).not.toHaveBeenCalled()
+          expect(t.revoked).toEqual([])
+          // Control: the newer agent is still connected, and its entry still listed.
+          expect(await t.connections.get(newer.id)).toEqual(newer)
+          expect((await t.vta.findAgentEntries({ deviceId: newer.deviceId })).matches).toHaveLength(1)
+        })
   })
 
   it('no longer listed (the VTA swept it): the record is dropped, and nothing is revoked', async () => {
@@ -806,7 +850,7 @@ describe('Remove (§3.10, §7.7)', () => {
   })
 
   it('until step 7.10 is here, a listed entry is not removed: revokeUnavailable, and the record stays', async () => {
-    const t = setup(agentRecord(), ENDED)
+    const t = setup(agentRecord({ state: 'notFinished' }))
     await t.ready()
     const { revokeEntry: _none, ...withoutRevoke } = t.ports
     expect(await new AgentActions(withoutRevoke).remove(agentRecord().id)).toEqual({
@@ -817,7 +861,7 @@ describe('Remove (§3.10, §7.7)', () => {
   })
 
   it('a revoke not confirmed, or a partial listing, keeps the record', async () => {
-    const t = setup(agentRecord(), ENDED)
+    const t = setup(agentRecord({ state: 'notFinished' }))
     await t.ready()
     t.answerRevoke({ gone: false })
     expect(await t.actions.remove(agentRecord().id)).toEqual({ ok: false, code: 'revokeNotConfirmed' })
@@ -849,10 +893,29 @@ describe('Remove (§3.10, §7.7)', () => {
     t.vta.put('did:key:z6MkRotatedAway', ['keyring-agent-own'], {}, 'device-registered-later')
     expect(await t.actions.remove(leftover.id)).toEqual({ ok: false, code: 'goneUnproven' })
     expect(await t.connections.get(leftover.id)).toBeDefined()
-    // control: with its deviceId known, the same empty listing by key, and nothing on the device, does prove it gone
-    const known = agentRecord({ ...leftover, deviceId: 'device-never-registered' })
+    // 12-05: with its deviceId known too, the device is never asked (its entries may be a newer pairing's), so the
+    // same empty listing by key still proves nothing; and the entry on the other key is left alone.
+    const known = agentRecord({ ...leftover, deviceId: 'device-registered-later' })
     await t.connections.put(known)
-    expect(await t.actions.remove(known.id)).toEqual({ ok: true })
+    expect(await t.actions.remove(known.id)).toEqual({ ok: false, code: 'goneUnproven' })
+    expect(t.revoked).toEqual([])
+    expect(t.vta.entries.has('did:key:z6MkRotatedAway')).toBe(true)
+  })
+
+  it('an unfinished pairing is looked up and revoked by its own key only, never by its device', async () => {
+    const record = agentRecord({ state: 'notFinished' })
+    const t = setup(record)
+    await t.ready()
+    // Control: an entry under another key on the same device (a newer pairing from the same computer).
+    t.vta.put('did:key:z6MkNewerPairing', ['keyring-agent-own'], {}, record.deviceId)
+    const asked = jest.spyOn(t.vta, 'findAgentEntries')
+    expect(await t.actions.remove(record.id)).toEqual({ ok: true })
+    expect(asked.mock.calls).toEqual([[{ subject: record.agentDid }]])
+    expect(t.revoked).toEqual([record.agentDid])
+    // The revoke is given no device, so it goes by that one key (`revokeEntryPort`).
+    expect(t.revokedRecords.map((r) => [r.agentDid, r.deviceId])).toEqual([[record.agentDid, '']])
+    expect(await t.connections.get(record.id)).toBeUndefined()
+    expect(t.vta.entries.has('did:key:z6MkNewerPairing')).toBe(true)
   })
 
   it("no deviceId: once its entry's recorded expiry has passed, it is gone under any key, and the record is dropped", async () => {
@@ -1026,6 +1089,8 @@ describe('the sweep of unfinished pairings (§3.10)', () => {
     })
     const t = setup()
     for (const r of [old, young, active]) await t.connections.put(r)
+    // Listed under its own key (by key alone, an empty listing would prove nothing before its expiry).
+    t.vta.put(old.agentDid, ['keyring-agent-own'])
     expect(await t.actions.sweepNotFinished()).toEqual(['did:key:z6MkOld'])
     expect((await t.connections.list()).map((r) => r.id).sort()).toEqual(['did:key:z6MkActive', 'did:key:z6MkYoung'])
   })
@@ -1039,7 +1104,10 @@ describe('the sweep of unfinished pairings (§3.10)', () => {
         createdAt: new Date(FIXTURE_NOW - NOT_FINISHED_AFTER_MS).toISOString(),
       })
     const t = setup()
-    for (const id of ['did:key:z6MkFirst', 'did:key:z6MkSecond']) await t.connections.put(old(id))
+    for (const id of ['did:key:z6MkFirst', 'did:key:z6MkSecond']) {
+      await t.connections.put(old(id))
+      t.vta.put(id, ['keyring-agent-own'])
+    }
     const remove = t.actions.remove.bind(t.actions)
     jest.spyOn(t.actions, 'remove').mockImplementation(async (id: string) => {
       if (id === 'did:key:z6MkFirst') throw new Error('the fact could not be written')
