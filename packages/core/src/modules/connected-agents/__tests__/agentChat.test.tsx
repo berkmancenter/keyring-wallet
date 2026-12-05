@@ -202,6 +202,16 @@ describe('AgentChatView', () => {
     expect(tree.getByTestId(id('AgentChatInput')).props.editable).toBe(true)
   })
 
+  test("notConnected, nothing received, but a new pairing's grace (quietGrace): no strip yet; the composer stays", () => {
+    const { tree } = view({ state: 'notConnected', heardFromAgent: false, quietGrace: true })
+    expect(stateLines(tree)).toEqual([])
+    expect(tree.queryByText(/ChatNotAnswered/)).toBeNull()
+    expect(tree.getByTestId(id('AgentChatInput')).props.editable).toBe(true)
+    // CONTROL: the grace over, the same chat draws "yet".
+    const after = view({ state: 'notConnected', heardFromAgent: false, quietGrace: false }).tree
+    expect(stateLines(after)).toEqual(['ConnectedAgents.ChatNotAnsweredYet ConnectedAgents.ChatWhereItAnswers'])
+  })
+
   test('notConnected while the chat has not been read: not known is not "none", so no strip is drawn', () => {
     const { tree } = view({ state: 'notConnected', heardFromAgent: undefined })
     expect(stateLines(tree)).toEqual([])
@@ -597,6 +607,8 @@ describe('AgentChatScreen', () => {
       ],
       send: jest.fn(async () => ({ result: 'sent' as const, eventId: 'e3' })),
       state: 'notConnected',
+      // Paired long ago: the hook holds nothing back, so the strip is drawn as `state` says.
+      quietGrace: false,
       settleSuggestion: jest.fn(async () => undefined),
       unanswered: 1,
       stopped: false,
@@ -700,6 +712,18 @@ describe('AgentChatScreen', () => {
   // says `notConnected`.
   test('not connected and nothing received from the agent: "hasn\'t answered yet"', () => {
     mockChat = { ...mockChat, messages: (mockChat.messages ?? []).filter((m) => m.role === 'sent') }
+    expect(stateLines(screen().tree)).toEqual(['ConnectedAgents.ChatNotAnsweredYet ConnectedAgents.ChatWhereItAnswers'])
+  })
+
+  test("passes the hook's quietGrace to the view: a new pairing never heard from shows no strip yet", () => {
+    mockChat = {
+      ...mockChat,
+      quietGrace: true,
+      messages: (mockChat.messages ?? []).filter((m) => m.role === 'sent'),
+    }
+    expect(stateLines(screen().tree)).toEqual([])
+    // CONTROL: the grace over (2 minutes, or a message waiting more than one), "yet" shows.
+    mockChat = { ...mockChat, quietGrace: false }
     expect(stateLines(screen().tree)).toEqual(['ConnectedAgents.ChatNotAnsweredYet ConnectedAgents.ChatWhereItAnswers'])
   })
 
