@@ -2074,6 +2074,18 @@
     "VettingWithdrawButton": ["src/modules/trust-tasks/screens/VtiVetting.ids.ts"],
     "VettingYouVetFor": ["src/modules/trust-tasks/screens/VtiVetting.ids.ts"],
     "VrcFlowKeepOpen": ["src/screens/Chat.tsx"],
+    "VtaAsk": ["src/modules/trust-tasks/screens/VtaAsk.ids.ts"],
+    "VtaAskConfirm": ["src/modules/trust-tasks/screens/VtaAsk.ids.ts"],
+    "VtaAskContact": ["src/modules/trust-tasks/screens/VtaAsk.ids.ts"],
+    "VtaAskDone": ["src/modules/trust-tasks/screens/VtaAsk.ids.ts"],
+    "VtaAskExpires": ["src/modules/trust-tasks/screens/VtaAsk.ids.ts"],
+    "VtaAskName": ["src/modules/trust-tasks/screens/VtaAsk.ids.ts"],
+    "VtaAskNo": ["src/modules/trust-tasks/screens/VtaAsk.ids.ts"],
+    "VtaAskResult": ["src/modules/trust-tasks/screens/VtaAsk.ids.ts"],
+    "VtaAskSending": ["src/modules/trust-tasks/screens/VtaAsk.ids.ts"],
+    "VtaAskSends": ["src/modules/trust-tasks/screens/VtaAsk.ids.ts"],
+    "VtaAskUnverified": ["src/modules/trust-tasks/screens/VtaAsk.ids.ts"],
+    "VtaAskYes": ["src/modules/trust-tasks/screens/VtaAsk.ids.ts"],
     "VtaClaim": ["src/modules/trust-tasks/screens/VtaClaim.ids.ts"],
     "VtaClaimCancel": ["src/modules/trust-tasks/screens/VtaClaim.ids.ts"],
     "VtaClaimClaiming": ["src/modules/trust-tasks/screens/VtaClaim.ids.ts"],
@@ -3420,6 +3432,9 @@
     },
     {
       "src/modules/trust-tasks/screens/VtaAgentSettings.tsx": "VtaAgentSettingsIds.unlinkTitle"
+    },
+    {
+      "src/modules/trust-tasks/screens/VtaAsk.tsx": "key"
     },
     {
       "src/modules/trust-tasks/screens/VtaClaim.tsx": "key"

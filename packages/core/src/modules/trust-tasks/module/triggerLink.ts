@@ -22,6 +22,7 @@ import { isD63PairingEnabled } from '../../connected-agents/d63Flag'
 import { readMediator } from '../../connected-agents/pairClaim/mediators'
 
 import { isSharedConnectEnabled, isSharedConnectLabelEnabled } from './sharedConnectFlag'
+import { isVtaAskEnabled, VTA_ASK_TRIGGER_FLOW } from './vtaAskFlow'
 
 /**
  * Trigger-link sign-in is switched on: the scanner sends a sign-in code to the
@@ -84,6 +85,13 @@ export type TriggerFlow = {
   maxLifetimeSeconds?: number
   /** A link budget in UTF-8 bytes (the producer limit for a QR at level M). Over it the link is `too-long`. */
   maxLinkBytes?: number
+  /** Whether the flow reads `_label`, the sender's name for itself ("which VTA?", vtaAskFlow.ts). */
+  readsLabel?: boolean
+  /**
+   * Whether what this flow allows (a `did:peer` sender, reading `_label`) applies only to a link that names this flow
+   * in its `_type`. Every other link is then read exactly as if this flow were not listed.
+   */
+  ownLinksOnly?: boolean
 }
 
 export type TriggerConfig = {
@@ -240,6 +248,7 @@ export function activeTriggerConfig(): TriggerConfig {
     ...(isAgentConnectEnabled()
       ? [isD63PairingEnabled() ? AGENT_CONNECT_D63_TRIGGER_FLOW : AGENT_CONNECT_TRIGGER_FLOW]
       : []),
+    ...(isVtaAskEnabled() ? [VTA_ASK_TRIGGER_FLOW] : []),
   ]
   if (extra.length === 0) return KEYRING_TRIGGER_CONFIG
   return { ...KEYRING_TRIGGER_CONFIG, flows: [...(KEYRING_TRIGGER_CONFIG.flows ?? []), ...extra] }
@@ -256,8 +265,8 @@ export type TriggerAccept = {
   /** `fragment.<name>` for each unknown name that begins with `_`, in document order. */
   ignored: string[]
   /**
-   * `_label`, sanitised ({@link sanitizeLabel}), only for a shared-connect link and only while the label flag is
-   * on. Unverified: the sender wrote it, and nothing vouches for it.
+   * `_label`, sanitised ({@link sanitizeLabel}): for a shared-connect link while the label flag is on, and for a
+   * flow that reads one ("which VTA?", vtaAskFlow.ts). Unverified: the sender wrote it, and nothing vouches for it.
    */
   label?: string
   /**
@@ -599,7 +608,14 @@ export function readTrigger(
   // 5. Each reserved name at most once, compared after decoding.
   const fields: Record<string, string> = {}
   const ignored: string[] = []
-  const readLabel = isSharedConnectLabelEnabled()
+  // The flow this link names, read ahead (step 8 checks it fully). A flow marked `ownLinksOnly` changes how a link is
+  // read (a did:peer sender, a name) only when the link names it, so every other link reads as if it were not listed.
+  const typeValue = pairs.find(([name]) => name === '_type')?.[1]
+  const namedBase = typeValue !== undefined ? parseType(typeValue, linkHost)?.base : undefined
+  const applies = (f: TriggerFlow) => !f.ownLinksOnly || f.typeBase === namedBase
+  // `_label` is read for shared-connect behind its label switch, and for a link naming a flow that reads one.
+  const sharedLabel = isSharedConnectLabelEnabled()
+  const readLabel = sharedLabel || flows.some((f) => f.readsLabel === true && applies(f))
   let rawLabel: string | undefined
   // `_m` and `_n` are read only on an agent-connect 0.2 link, and the flow is not known yet: kept here, used at step 8a.
   const d63Params: [string, string][] = []
@@ -618,7 +634,9 @@ export function readTrigger(
 
   // 6. The contact.
   if (!('_from' in fields)) return reject('missing-from')
-  const readsPeer = flows.some((f) => f.allowedVidTypes !== 'any' && f.allowedVidTypes.includes('did:peer'))
+  const readsPeer = flows.some(
+    (f) => applies(f) && f.allowedVidTypes !== 'any' && f.allowedVidTypes.includes('did:peer')
+  )
   const problem = fromProblem(fields._from, readsPeer)
   if (problem) return reject(problem)
 
@@ -682,7 +700,9 @@ export function readTrigger(
     return reject('exp-too-far')
   }
 
-  if (rawLabel !== undefined && flow?.flow !== SHARED_CONNECT_TRIGGER_FLOW.flow) ignored.push('fragment._label')
+  const takesLabel =
+    (flow?.flow === SHARED_CONNECT_TRIGGER_FLOW.flow && sharedLabel) || (flow !== undefined && flow.readsLabel === true)
+  if (rawLabel !== undefined && !takesLabel) ignored.push('fragment._label')
 
   return {
     outcome: 'accept',
@@ -693,10 +713,8 @@ export function readTrigger(
     flow: flow ? flow.flow : null,
     task,
     ignored,
-    // `_label` belongs to the shared-connect flow only; on any other it is unread.
-    ...(flow?.flow === SHARED_CONNECT_TRIGGER_FLOW.flow && rawLabel !== undefined && sanitizeLabel(rawLabel)
-      ? { label: sanitizeLabel(rawLabel) }
-      : {}),
+    // `_label` belongs to the shared-connect flow and to a flow that reads one; on any other it is unread.
+    ...(takesLabel && rawLabel !== undefined && sanitizeLabel(rawLabel) ? { label: sanitizeLabel(rawLabel) } : {}),
     ...(d63 ?? {}),
   }
 }

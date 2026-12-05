@@ -334,6 +334,8 @@ describe('ConnectedAgents words', () => {
       // pairing's own mediator list. No words.
       'modules/trust-tasks/module/triggerLink.ts -> d63Flag',
       'modules/trust-tasks/module/triggerLink.ts -> pairClaim/mediators',
+      // The "which VTA?" code reads only while agent connect is on.
+      'modules/trust-tasks/module/vtaAskFlow.ts -> agentConnectFlag',
       'modules/trust-tasks/module/vtiLinks.ts -> agentConnectFlag',
       // My devices marks a row that reads as an AI agent with the same "AI agent" tag (the existing Rooms.AgentBadge
       // string); such a row is there only when the AI agents screen does not offer it. No new words.
