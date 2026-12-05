@@ -181,7 +181,7 @@ export class HcpConnectionStore {
       if (!c.revokedAt && !this.hasEnded(c, now, options.vtaStatus)) return { ok: false, code: 'live' }
       if (c.revokedAt && (!c.notice || c.notice.state === 'telling') && !options.discardNotice)
         return { ok: false, code: 'noticePending' }
-      await deleteKeyed(this.agent, HCP_CONNECTION_RECORD_TYPE, HCP_CONNECTION_KIND, hcpHandle(c))
+      await deleteKeyed(this.agent, HCP_CONNECTION_RECORD_TYPE, HCP_CONNECTION_KIND, hcpHandle(c)) // tier-exempt(deletes stored records): removes only a connection whose grant has ended; asked for by the owner
       // An approval in flight for the same thread is what this connection was made from: left behind (the app stopped
       // before it was dropped), the reconcile would write the connection again, so it goes with it.
       await this.drop(HCP_APPROVAL_IN_FLIGHT_KIND, c.id, c.threadId)

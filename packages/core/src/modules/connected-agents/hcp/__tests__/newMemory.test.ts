@@ -167,7 +167,7 @@ describe('addHcpMemory', () => {
     )
     expect(result).toEqual({ ok: false, unreachable: true, message: { key: 'MemoryNoAnswer' } })
     expect(hcpText('MemoryNoAnswer', 'en')).toBe(
-      "Your VTA didn't answer, so we don't know if this memory was saved. If you save it again, you may have it twice."
+      "Your VTA didn't answer, so we don't know if this note was saved. If you save it again, you may have it twice."
     )
   })
 

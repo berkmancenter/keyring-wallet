@@ -11,6 +11,7 @@
 import { VtiRefusal } from '../module/vtiAgent'
 import { KEY_COPIES_TOGETHER } from '../module/keyCopySweep'
 import { VtaAgentController } from '../module/vtaAgent'
+import { DeviceActionRefused } from '../module/vtaOwner'
 
 const LINKED_AT = '2026-09-30T06:00:00.000Z'
 
@@ -48,7 +49,13 @@ const logger = { warn: jest.fn(), info: jest.fn(), debug: jest.fn(), error: jest
 const appAgent = { config: { logger } }
 
 async function onlineController(
-  options: { personas?: unknown[]; links?: unknown[]; keyClient?: unknown; expect?: 'online' | 'revoked' } = {}
+  options: {
+    personas?: unknown[]
+    links?: unknown[]
+    keyClient?: unknown
+    agentClient?: unknown
+    expect?: 'online' | 'revoked'
+  } = {}
 ) {
   let record: Record<string, unknown> | undefined = { vtaDid: 'did:webvh:bob', label: 'bob', linkedAt: LINKED_AT }
   const vta = new VtaAgentController()
@@ -69,6 +76,7 @@ async function onlineController(
     agentAddress: jest.fn(async () => 'found' as const),
     keyFetchWaitMs: 50,
     ...(options.keyClient ? { keyClient: () => options.keyClient as never } : {}),
+    ...(options.agentClient ? { agentClient: () => options.agentClient as never } : {}),
   })
   await vta.restore(appAgent as never)
   await settle()
@@ -186,6 +194,54 @@ describe('this phone refused by its own agent, outside a heartbeat', () => {
   })
 })
 
+// withAgentSession: a session with another linked agent is its own, and so is that agent's refusal of this phone.
+describe('a refusal is recorded against the agent whose session refused', () => {
+  beforeAll(() => jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] }))
+  afterAll(() => jest.useRealTimers())
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockClient.whoAmI.mockImplementation(async () => ({ roles: ['admin'] }))
+    mockClient.holdPersonaKeys.mockImplementation(async () => false)
+  })
+
+  const BOTH = [
+    { vtaDid: 'did:webvh:bob', label: 'bob', linkedAt: LINKED_AT },
+    { vtaDid: 'did:webvh:alice', label: 'alice', linkedAt: LINKED_AT },
+  ]
+
+  it("another linked agent refusing this phone at its session's sign-in: the caller hears it as that agent's refusal, and the current link stays as it is", async () => {
+    const other = {
+      connect: jest.fn(async () => Promise.reject(NOT_ON_ACL())),
+      disconnect: jest.fn(async () => undefined),
+    }
+    const vta = await onlineController({ links: BOTH, agentClient: other })
+    const use = jest.fn(async () => 'used')
+    const refusal = await vta.withAgentSession(appAgent as never, 'did:webvh:alice', use).catch((e: unknown) => e)
+    expect(refusal).toBeInstanceOf(DeviceActionRefused)
+    expect(refusal).toMatchObject({ reason: 'accessRevoked' })
+    expect(use).not.toHaveBeenCalled()
+    expect(other.disconnect).toHaveBeenCalled()
+    await settle()
+    expect(vta.getState().link).toMatchObject({
+      kind: 'linked',
+      vtaDid: 'did:webvh:bob',
+      connection: { kind: 'online' },
+    })
+    expect(vta.getState().status).toBe('connected')
+  })
+
+  it("the current agent refusing this phone at its own session's sign-in: the current link is removed (control)", async () => {
+    const vta = await onlineController({ links: BOTH })
+    mockClient.isConnected = false
+    mockClient.whoAmI.mockRejectedValue(NOT_ON_ACL())
+    const use = jest.fn(async () => 'used')
+    const refusal = await vta.withAgentSession(appAgent as never, 'did:webvh:bob', use).catch((e: unknown) => e)
+    expect(refusal).toBeInstanceOf(DeviceActionRefused)
+    expect(use).not.toHaveBeenCalled()
+    expect(vta.getState().link).toMatchObject({ kind: 'revoked', vtaDid: 'did:webvh:bob', cause: 'notInAcl' })
+  })
+})
+
 // 7a on #454: the removal must not depend on which caller connects, nor on the refusal's other words, and must never
 // end a link still being set up.
 describe('the removal, whoever connects and however the agent words it', () => {
@@ -217,6 +273,14 @@ describe('the removal, whoever connects and however the agent words it', () => {
     ;(vta as unknown as { set(next: Record<string, unknown>): void }).set({ link: shown })
     vta.presenceFailed(NOT_ON_ACL())
     expect(vta.getState().link).toMatchObject({ kind: 'showingKey' })
+  })
+
+  it('a link signing in for the first time is never ended by its key not being on the ACL yet', async () => {
+    const vta = await onlineController()
+    const signingIn = { kind: 'linking', step: 'connecting', vtaDid: 'did:webvh:bob', label: 'bob' }
+    ;(vta as unknown as { set(next: Record<string, unknown>): void }).set({ link: signingIn })
+    vta.presenceFailed(NOT_ON_ACL())
+    expect(vta.getState().link).toMatchObject({ kind: 'linking', vtaDid: 'did:webvh:bob' })
   })
 })
 

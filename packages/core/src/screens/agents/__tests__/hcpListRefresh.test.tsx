@@ -4,7 +4,7 @@
  * shown without one.
  */
 import type { Agent } from '@credo-ts/core'
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
+import { act, render, waitFor } from '@testing-library/react-native'
 import React from 'react'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
@@ -105,7 +105,6 @@ describe('the Temporary access list refreshes while My Agent stays mounted', () 
 
   it('a connection recorded while away shows on the first return from the connect', async () => {
     const { store, view, focus } = setup()
-    fireEvent.press(await view.findByTestId(id('AiAgentsSwitchHcp')))
     await waitFor(() => expect(view.getByTestId(id('AgentListNone'))).toBeTruthy())
     await store.put(connection())
     expect(view.queryByTestId(id('HcpAgentRow'))).toBeNull()
@@ -116,7 +115,6 @@ describe('the Temporary access list refreshes while My Agent stays mounted', () 
   it('a connection recorded with no return shows within one poll while the screen is shown', async () => {
     jest.useFakeTimers()
     const { store, view } = setup()
-    fireEvent.press(await view.findByTestId(id('AiAgentsSwitchHcp')))
     await waitFor(() => expect(view.getByTestId(id('AgentListNone'))).toBeTruthy())
     await store.put(connection())
     await act(async () => {

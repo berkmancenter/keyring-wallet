@@ -8,7 +8,7 @@ import { Screens } from '../../../types/navigators'
 import { heldAgentCode, holdAgentCode, openAgentCode, takeAgentCode } from '../../../modules/connected-agents/agentCode'
 import { setAgentConnectEnabled } from '../../../modules/connected-agents/agentConnectFlag'
 import { setHcpEnabled } from '../../../modules/connected-agents/hcp/hcpFlag'
-import { openConnectFor } from '../connectRoute'
+import { connectRouteOf, openConnectFor } from '../connectRoute'
 import { useAgentCodeArrival } from '../useAgentCodeArrival'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
@@ -67,6 +67,13 @@ it.each([
   expect(result.current.refusal).toBeUndefined()
   rerender({ lane, shown: true })
   expect(navigation.navigate).toHaveBeenCalledTimes(1)
+})
+
+it("an HCP code with the plugin's _c=site takes the HCP path, the same as without it", () => {
+  expect(connectRouteOf(`${HCP}&_c=site`)).toBe('hcp')
+  expect(connectRouteOf(HCP)).toBe('hcp')
+  // control: a part not named _… makes it not an HCP code, so it takes the base path.
+  expect(connectRouteOf(`${HCP}&c=site`)).toBe('base')
 })
 
 it('a code that arrives while the tab is shown opens too', () => {

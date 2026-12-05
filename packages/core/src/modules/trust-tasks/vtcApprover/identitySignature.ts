@@ -24,11 +24,12 @@ import {
 import type { PersonaSignInIdentity } from '../module/signInSteps'
 import { vtaAgent } from '../module/vtaAgent'
 import { consentPendingOf } from '../module/VtaClient'
-import { DeviceActionRefused } from '../module/vtaOwner'
+import { DeviceActionRefused, deviceRefusalOf } from '../module/vtaOwner'
 
 import { APPROVE_RESPONSE_TYPE } from './approverStatement'
 import type { ApproverKeys } from './approverKey'
 import { assertStillAllowed, NotAllowed, refuseLeavingAgent } from './gate'
+import { acceptTicket, noteAccepted, noteRefused } from './holds'
 import { aboutOutgoing, type Outgoing } from './outgoing'
 import { markSigned, type SignedDocument } from './signedDocument'
 import { isVtcApproverEnabled } from './vtcApproverFlag'
@@ -70,6 +71,14 @@ const FROM_SIGN_IN: Partial<Record<SignInFailure, IdentitySignFailure>> = {
 }
 
 /** A failed call to the agent, in this flow's own reasons. */
+/** The agent no longer accepts this phone: the words that say so, however they come. */
+const refusesThisPhone = (error: unknown) => deviceRefusalOf(error).reason === 'accessRevoked'
+
+/** Said for the agent a session was with, before its error is put in this flow's words, which lose who refused. */
+function noteIfRefused(error: unknown, vtaDid: string): void {
+  if (refusesThisPhone(error)) noteRefused(vtaDid)
+}
+
 export function identitySignErrorFrom(error: unknown): IdentitySignError {
   if (error instanceof IdentitySignError) return error
   if (error instanceof DeviceActionRefused) {
@@ -123,6 +132,7 @@ export async function signAsIdentity(
       unsignedEnvelope: JSON.parse(JSON.stringify(unsigned)),
     })
   } catch (error) {
+    noteIfRefused(error, persona.vtaDid)
     throw identitySignErrorFrom(error)
   }
   if (!signed || typeof signed !== 'object') throw new IdentitySignError('notSignedAsAsked')
@@ -173,17 +183,28 @@ export async function withIdentityAgent<T>(
       const { did, contextId, vtaDid } = identity
       // The session may have been waited for.
       refuseLeavingAgent(vtaDid)
-      const entryId =
-        identity.entryId ??
-        (await ensureSignInVaultEntry(communityDid, { did, contextId, signingKeyId: `${did}#key-0` }, deps))
-      const signer = { vta: deps.vta, resolveDid: deps.resolveDid, keys, clock }
-      const persona = { did, entryId, communityDid, vtaDid }
-      return use((document) => signAsIdentity(signer, persona, document)).catch((error) => {
-        throw new FromUse(error)
-      })
+      // The agent lets this phone in only once it has answered: a session that connected says nothing yet. A refusal
+      // that comes before the answer wins (holds).
+      const ticket = acceptTicket(vtaDid)
+      await client.whoAmI()
+      // The yes lasts as long as this session: a removal between two approvals can't ride on an old one.
+      const endYes = noteAccepted(ticket)
+      try {
+        const entryId =
+          identity.entryId ??
+          (await ensureSignInVaultEntry(communityDid, { did, contextId, signingKeyId: `${did}#key-0` }, deps))
+        const signer = { vta: deps.vta, resolveDid: deps.resolveDid, keys, clock }
+        const persona = { did, entryId, communityDid, vtaDid }
+        return await use((document) => signAsIdentity(signer, persona, document)).catch((error) => {
+          throw new FromUse(error)
+        })
+      } finally {
+        endYes?.()
+      }
     })
   } catch (error) {
     if (error instanceof FromUse) throw error.error
+    noteIfRefused(error, identity.vtaDid)
     throw error instanceof NotAllowed ? error : identitySignErrorFrom(error)
   }
 }

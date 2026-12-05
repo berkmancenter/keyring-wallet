@@ -39,6 +39,7 @@ import SharedConnect from '../modules/trust-tasks/screens/SharedConnect'
 import SignIn from '../modules/trust-tasks/screens/SignIn'
 import VtaAgentHome from '../modules/trust-tasks/screens/VtaAgentHome'
 import VtaAgentSettings from '../modules/trust-tasks/screens/VtaAgentSettings'
+import VtaAsk from '../modules/trust-tasks/screens/VtaAsk'
 import VtaAskMe from '../modules/trust-tasks/screens/VtaAskMe'
 import VtaClaim from '../modules/trust-tasks/screens/VtaClaim'
 import VtaCreateAgent from '../modules/trust-tasks/screens/VtaCreateAgent'
@@ -238,6 +239,13 @@ export function vtaScreens(Stack: Stack, { title, options, config }: VtaScreensD
         component={SharedConnect as React.FC}
         getId={({ params }) => params?.scanId}
         options={{ title: title('Screens.SharedConnect'), ...options[Screens.SharedConnect] }}
+      />
+      {/* A site's "which VTA?" code, scanned or pasted; reached only while its switch is on (vtaAskFlow.ts). */}
+      <Stack.Screen
+        name={Screens.VtaAsk}
+        component={VtaAsk as React.FC}
+        getId={({ params }) => params?.scanId}
+        options={{ title: title('Screens.VtaAsk'), ...options[Screens.VtaAsk] }}
       />
       {/* A state office's Guardian card link, and this phone's codes for one: reached only with the SEDI switches on, and
           each screen checks them again itself. */}

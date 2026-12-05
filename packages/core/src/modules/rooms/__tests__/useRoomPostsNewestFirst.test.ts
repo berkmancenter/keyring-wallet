@@ -13,7 +13,7 @@ import { windowOf } from '../listingWindow'
 import { ROOM_HEAD_WINDOW, ROOMS_NEWEST_FIRST } from '../newestFirstSwitch'
 import { isChatPost } from '../roomPosts'
 import type { ListNotesOptions, Note, NoteList, NoteSummary, RoomsService } from '../types'
-import { POSTS_PAGE, ROOM_POLL_MS, useRoomPosts } from '../useRoomPosts'
+import { OLDER_RECORDS_MAX, olderRecordsFor, POSTS_PAGE, ROOM_POLL_MS, useRoomPosts } from '../useRoomPosts'
 
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('../../../../__mocks__/@react-navigation/native'),
@@ -159,7 +159,13 @@ describe('a room opened newest first', () => {
     const { service } = roomOf(count)
     const { result } = await open(service)
     for (let i = 0; i < Math.ceil(ROOM_HEAD_WINDOW / POSTS_PAGE) - 1; i++) await loadOlder(result)
-    expect(asked(service)).toEqual([{ head: ROOM_HEAD_WINDOW }])
+    // With records below the window, the window under them is asked as soon as the whole window is drawn.
+    const lowest = count - ROOM_HEAD_WINDOW + 1
+    expect(asked(service)).toEqual(
+      older
+        ? [{ head: ROOM_HEAD_WINDOW }, { head: ROOM_HEAD_WINDOW, beforeVersion: lowest }]
+        : [{ head: ROOM_HEAD_WINDOW }]
+    )
     expect(result.current.posts).toHaveLength(Math.min(count, ROOM_HEAD_WINDOW))
     expect(result.current.hasOlder).toBe(older)
   })
@@ -173,20 +179,92 @@ describe('a room opened newest first', () => {
     expect(result.current.loadingOlder).toBe(false)
   })
 
+  test('"load older" says when it is asked and when its page is drawn, with its posts, rounds and key windows', async () => {
+    const { service } = roomOf(100)
+    const notes: string[] = []
+    ;(service as unknown as { note: (line: string) => void }).note = (line) => void notes.push(line)
+    const { result } = await open(service)
+    await loadOlder(result)
+    expect(notes).toContainEqual(expect.stringMatching(/older page asked: 10 more after 10$/))
+    expect(notes).toContainEqual(
+      expect.stringMatching(/older page drawn: 10 more posts in \d+ ms, 1 read round, 0 key windows$/)
+    )
+  })
+
+  test('the next window of keys is asked as soon as less than a page is held, so no page waits for it', async () => {
+    const { service } = roomOf(100)
+    const notes: string[] = []
+    ;(service as unknown as { note: (line: string) => void }).note = (line) => void notes.push(line)
+    const { result } = await open(service)
+    // Five loads draw the whole first window (60 records): the window below is asked then, with no sixth load.
+    for (let i = 0; i < ROOM_HEAD_WINDOW / POSTS_PAGE - 1; i++) await loadOlder(result)
+    expect(asked(service)).toEqual([{ head: ROOM_HEAD_WINDOW }, { head: ROOM_HEAD_WINDOW, beforeVersion: 41 }])
+    expect(result.current.loadingOlder).toBe(false)
+    // The sixth load reads from it at once: no key window of its own.
+    await loadOlder(result)
+    const drawn = notes.filter((line) => line.includes('older page drawn'))
+    expect(drawn).toHaveLength(ROOM_HEAD_WINDOW / POSTS_PAGE)
+    expect(drawn.every((line) => line.endsWith('0 key windows'))).toBe(true)
+    expect(asked(service)).toHaveLength(2)
+  })
+
+  test('control: with more than a page held below what is drawn, no window is asked ahead', async () => {
+    const { service } = roomOf(100)
+    const { result } = await open(service)
+    // Four loads draw 50 of the 60 held: 10 are left, a whole page.
+    for (let i = 0; i < ROOM_HEAD_WINDOW / POSTS_PAGE - 2; i++) await loadOlder(result)
+    expect(asked(service)).toEqual([{ head: ROOM_HEAD_WINDOW }])
+  })
+
+  test('in a room where half the records are notes, "load older" reads enough at once: one read round', async () => {
+    // Every even record is a note (an open room lists its title, so it is never read for the chat).
+    const { service } = roomOf(100, { titled: (v) => v % 2 === 0 })
+    const notes: string[] = []
+    ;(service as unknown as { note: (line: string) => void }).note = (line) => void notes.push(line)
+    const { result } = await open(service, isChatPost)
+    expect((result.current.posts ?? []).filter(isChatPost)).toHaveLength(POSTS_PAGE)
+    await loadOlder(result)
+    expect((result.current.posts ?? []).filter(isChatPost)).toHaveLength(2 * POSTS_PAGE)
+    expect(notes).toContainEqual(expect.stringMatching(/older page drawn: \d+ more posts in \d+ ms, 1 read round, /))
+  })
+
+  test('a window that fails says how long the load ran', async () => {
+    const { service } = roomOf(100)
+    const notes: string[] = []
+    ;(service as unknown as { note: (line: string) => void }).note = (line) => void notes.push(line)
+    const { result } = await open(service)
+    for (let i = 0; i < 4; i++) await loadOlder(result)
+    // Both the window asked ahead (after the fifth load) and the one the sixth load asks again fail.
+    const fail = async () => {
+      throw new Error('the agent did not answer')
+    }
+    service.listNotes.mockImplementationOnce(fail).mockImplementationOnce(fail)
+    await loadOlder(result)
+    // The window asked ahead fails quietly: no load was waiting for it.
+    expect(notes.filter((line) => line.includes('older page failed'))).toHaveLength(0)
+    expect(result.current.loadingOlder).toBe(false)
+    await loadOlder(result)
+    expect(notes.filter((line) => /older page failed after \d+ ms$/.test(line))).toHaveLength(1)
+  })
+
   test('a window that fails ends the load, and the next "load older" asks it again', async () => {
     const { service } = roomOf(100)
     const { result } = await open(service)
-    for (let i = 0; i < 5; i++) await loadOlder(result)
+    for (let i = 0; i < 4; i++) await loadOlder(result)
     const answer = service.listNotes.getMockImplementation()!
-    service.listNotes.mockImplementationOnce(async () => {
+    // The window asked ahead (after the fifth load) fails, and so does the sixth load's own ask.
+    const fail = async () => {
       throw new Error('the agent did not answer')
-    })
+    }
+    service.listNotes.mockImplementationOnce(fail).mockImplementationOnce(fail)
+    await loadOlder(result)
     await loadOlder(result)
     expect(result.current.loadingOlder).toBe(false)
     expect(result.current.posts).toHaveLength(ROOM_HEAD_WINDOW)
     service.listNotes.mockImplementation(answer)
     await loadOlder(result)
-    expect(asked(service).filter((o) => o?.beforeVersion === 41)).toHaveLength(2)
+    // Asked three times: ahead, by the sixth load, and by the seventh, which gets it.
+    expect(asked(service).filter((o) => o?.beforeVersion === 41)).toHaveLength(3)
     expect(result.current.posts).toHaveLength(ROOM_HEAD_WINDOW + 2 * POSTS_PAGE)
   })
 
@@ -211,5 +289,18 @@ describe('a room opened newest first', () => {
     }))
     const { result } = await open(service)
     expect(result.current.incomplete).toBe(true)
+  })
+})
+
+describe('how many records "load older" reads', () => {
+  test.each([
+    ['every record a post', 1, POSTS_PAGE],
+    ['half of them posts', 0.5, 2 * POSTS_PAGE],
+    ['a third of them posts', 1 / 3, 30],
+    ['very few posts: at most one batch', 0.05, OLDER_RECORDS_MAX],
+    ['no share known yet', 0, POSTS_PAGE],
+    ['a share that is not a number', Number.NaN, POSTS_PAGE],
+  ])('%s', (_case, share, records) => {
+    expect(olderRecordsFor(POSTS_PAGE, share)).toBe(records)
   })
 })

@@ -13,10 +13,11 @@
         "Hcp.StatusConnectedUntil",
         "Hcp.Revoke",
         "Hcp.StatusExpired",
-        "ConnectedAgents.ConnectAnAgent"
+        "ConnectedAgents.ConnectAnAgent",
+        "ConnectedAgents.RowMemoryAccess",
+        "HcpWhatItSaw.WhatItSawAction"
       ],
       "frameOnly": [
-        { "what": "\"What it saw\" on the connected row", "why": "P1 (step 7.29), not drawn here" },
         { "what": "the canvas note box (\"Canvas note, not on the phone\")", "why": "a canvas note, not on the phone" },
         {
           "what": "the band \"HCP lane: behind the flag, off by default\"",
@@ -31,7 +32,7 @@
       "marker": "HcpNoticeLine",
       "frame": "55-hcp-revoke-states.png",
       "kit": null,
-      "words": ["Hcp.StatusRevoked", "Hcp.RevokeTelling", "ConnectedAgents.ConnectAnAgent"],
+      "words": ["Hcp.StatusRevoked", "Hcp.RevokeTelling", "ConnectedAgents.ConnectAnAgent", "ConnectedAgents.RowMemoryAccess", "HcpWhatItSaw.WhatItSawAction"],
       "frameOnly": [
         {
           "what": "the line drawn on the details card (\"Belongs to Ada\", the \"AI agent\" badge)",
@@ -55,7 +56,7 @@
       "marker": "HcpNoticeLine",
       "frame": "55-hcp-revoke-states.png",
       "kit": null,
-      "words": ["Hcp.StatusRevoked", "Hcp.RevokeTold", "ConnectedAgents.ConnectAnAgent"],
+      "words": ["Hcp.StatusRevoked", "Hcp.RevokeTold", "ConnectedAgents.ConnectAnAgent", "ConnectedAgents.RowMemoryAccess", "HcpWhatItSaw.WhatItSawAction"],
       "frameOnly": [
         {
           "what": "the line drawn on the details card (\"Belongs to Ada\", the \"AI agent\" badge)",
@@ -79,7 +80,7 @@
       "marker": "HcpNoticeLine",
       "frame": "55-hcp-revoke-states.png",
       "kit": null,
-      "words": ["Hcp.StatusRevoked", "Hcp.RevokeNotTold", "ConnectedAgents.ConnectAnAgent"],
+      "words": ["Hcp.StatusRevoked", "Hcp.RevokeNotTold", "ConnectedAgents.ConnectAnAgent", "ConnectedAgents.RowMemoryAccess", "HcpWhatItSaw.WhatItSawAction"],
       "frameOnly": [
         {
           "what": "the line drawn on the details card (\"Belongs to Ada\", the \"AI agent\" badge)",
@@ -104,7 +105,7 @@
       "frame": null,
       "noFrame": "frame 55 does not draw this line: \"Revoked.\" alone, when nothing was disclosed, is bare muted text, not a notice",
       "kit": null,
-      "words": ["Hcp.StatusRevoked", "Hcp.RevokeNothingDisclosed", "ConnectedAgents.ConnectAnAgent"],
+      "words": ["Hcp.StatusRevoked", "Hcp.RevokeNothingDisclosed", "ConnectedAgents.ConnectAnAgent", "ConnectedAgents.RowMemoryAccess", "HcpWhatItSaw.WhatItSawAction"],
       "appOnly": [{ "what": "\"Connect an agent\" under the row", "why": "the list's bottom bar (frame 52)" }]
     },
     {

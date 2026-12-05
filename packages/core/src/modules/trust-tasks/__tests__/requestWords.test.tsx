@@ -17,6 +17,7 @@ import { testIdWithKey } from '../../../utils/testable'
 import { VtaAgentController } from '../module/vtaAgent'
 import { ApprovalDetails } from '../screens/ApprovalDetails'
 import { requestLine, requesterName, TASK_THINGS, TASK_WORDS, taskPath, taskWords } from '../screens/requestWords'
+import { hcpApproval, hcpEffects } from '../../connected-agents/hcp/__tests__/fixtures/hcpApproval'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 
@@ -98,6 +99,36 @@ describe('the words', () => {
       ])
         expect(typeof requests[key]).toBe('string')
     }
+  })
+})
+
+describe('a memory access request', () => {
+  beforeAll(async () => {
+    await i18n.init({ lng: 'en', resources: { en: { translation: en } }, interpolation: { escapeValue: false } })
+  })
+  const t = i18n.t.bind(i18n)
+  const context = {}
+
+  it("is named by what it asks and by the agent's own name, in quotes", () => {
+    expect(requestLine(hcpApproval(), context, t)).toBe('“hcp-cli” asks for access to your memories.')
+  })
+
+  it('keeps the name as the agent wrote it', () => {
+    const effects = hcpEffects().map((e) =>
+      e.kind === 'hcpClient' ? { ...e, detail: { ...(e.detail as object), name: 'A/B & <C>' } } : e
+    )
+    expect(requestLine(hcpApproval({ effects }), context, t)).toBe('“A/B & <C>” asks for access to your memories.')
+  })
+
+  it('CONTROL: with no name to read, it is said as any other request', () => {
+    expect(requestLine(hcpApproval({ effects: [] }), context, t)).toBe(
+      "A computer or other app asks your agent to do something Keyring can't describe yet."
+    )
+  })
+
+  it('exists in every language, with the name', () => {
+    for (const words of [en, fr, ptBr])
+      expect((words.Requests as Record<string, string>).AsksForMemoryAccess).toContain('{{name}}')
   })
 })
 

@@ -5,6 +5,11 @@
 import { HCP_COPY, HCP_REFUSAL_KEYS, type HcpCopyKey, hcpPlaceholders, hcpText } from '../copy'
 
 const KEYS: HcpCopyKey[] = [
+  'Remove',
+  'Removing',
+  'RemoveNoticeTitle',
+  'RemoveNoticeBody',
+  'RemoveAnyway',
   'ApproveTitle',
   'ApproveOwnTerminal',
   'Approve',
@@ -113,11 +118,11 @@ describe('HCP_COPY', () => {
     ['StatusConnectedUntil', 'Connected until {{time}}'],
     ['StatusExpired', 'Expired'],
     ['StatusRevoked', 'Revoked'],
-    ['NewMemoryTitle', 'Add a memory for "{{name}}"'],
-    ['NewMemoryField', 'What should it know?'],
+    ['NewMemoryTitle', 'Add a note about you'],
+    ['NewMemoryField', 'What should your tools know about you?'],
     ['NewMemorySave', 'Save'],
-    ['MemorySaved', 'Memory saved.'],
-    ['NewMemoryHelper', 'Saved as something you said.'],
+    ['MemorySaved', 'Note saved.'],
+    ['NewMemoryHelper', 'Any tool you let see your general preferences can read it.'],
     ['RevokeTitle', 'Revoke "{{name}}"?'],
     [
       'RevokeBody',

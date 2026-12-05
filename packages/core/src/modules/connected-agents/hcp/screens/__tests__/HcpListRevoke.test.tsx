@@ -12,18 +12,10 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 import { BasicAppContext } from '../../../../../../__tests__/helpers/app'
 import { testIdWithKey } from '../../../../../utils/testable'
 import { AGENT_COLORS } from '../../../components/agentStyle'
-import {
-  formatSampleTime,
-  HCP_CONNECTED,
-  HCP_EXPIRED,
-  HCP_LIST_NOW,
-  HCP_REVOKED,
-} from '../../../__tests__/fixtures/screenStatesHcpList'
+import { HCP_REVOKED } from '../../../__tests__/fixtures/screenStatesHcpList'
 import { hcpText } from '../../copy'
 import type { HcpRevokeResult } from '../../revoke'
 import type { HcpNoticeLine as HcpNoticeLineData } from '../../status'
-import type { HcpConnection } from '../../types'
-import HcpAgentListView, { HcpAgentListViewProps } from '../HcpAgentListView'
 import HcpNoticeLine, { HCP_NOTICE_ICONS, HcpNoticeIcons } from '../HcpNoticeLine'
 import HcpRevokeSheet, { HcpRevokeSheetProps } from '../HcpRevokeSheet'
 
@@ -186,111 +178,6 @@ describe('HcpNoticeLine', () => {
   })
 })
 
-describe('HcpAgentListView', () => {
-  const list = (over: Partial<HcpAgentListViewProps> = {}) => {
-    const props: HcpAgentListViewProps = {
-      connections: [HCP_CONNECTED, HCP_EXPIRED],
-      now: HCP_LIST_NOW,
-      formatTime,
-      onOpen: jest.fn(),
-      onRevoke: jest.fn(),
-      onConnect: jest.fn(),
-      ...over,
-    }
-    return { props, tree: show(<HcpAgentListView {...props} />) }
-  }
-
-  it("draws one card per connection, with its name and hcpStatus's words", () => {
-    const { tree } = list()
-    expect(tree.getAllByTestId(id('HcpAgentRow'))).toHaveLength(2)
-    expect(tree.getByText('Notes helper')).toBeTruthy()
-    expect(tree.getByText(en('StatusConnectedUntil', { time: 'at 14:30' }))).toBeTruthy()
-    expect(tree.getByText('Travel agent')).toBeTruthy()
-    expect(tree.getByText(en('StatusExpired'))).toBeTruthy()
-  })
-
-  it.each<[string, HcpConnection, string, string | undefined]>([
-    ['connected', HCP_CONNECTED, en('StatusConnectedUntil', { time: 'at 14:30' }), undefined],
-    ['expired', HCP_EXPIRED, en('StatusExpired'), undefined],
-    ['revoked, telling', HCP_REVOKED.telling, en('StatusRevoked'), en('RevokeTelling', { name: 'Notes helper' })],
-    [
-      'revoked, told',
-      HCP_REVOKED.told,
-      en('StatusRevoked'),
-      en('RevokeTold', { name: 'Notes helper', time: 'at 14:02' }),
-    ],
-    [
-      'revoked, not told',
-      HCP_REVOKED.notTold,
-      en('StatusRevoked'),
-      en('RevokeNotTold', { name: 'Notes helper', time: 'at 14:17' }),
-    ],
-    ['revoked, nothing disclosed', HCP_REVOKED.nothingDisclosed, en('StatusRevoked'), en('RevokeNothingDisclosed')],
-  ])('a %s row shows its status, and a revoked one its notice line', (_, connection, status, notice) => {
-    const { tree } = list({ connections: [connection] })
-    expect(tree.getByText(status)).toBeTruthy()
-    if (notice) {
-      expect(tree.getByTestId(id('HcpNoticeLine')).props.accessibilityLabel).toBe(notice)
-    } else {
-      expect(tree.queryByTestId(id('HcpNoticeLine'))).toBeNull()
-    }
-  })
-
-  it('a revoked row reads revoked even past its end, and a row at its end reads expired', () => {
-    const { tree } = list({
-      connections: [HCP_REVOKED.told, { ...HCP_CONNECTED, id: 'did:key:z6MkOther', name: 'Other' }],
-      now: new Date(HCP_CONNECTED.expiresAt),
-    })
-    expect(tree.getByText(en('StatusRevoked'))).toBeTruthy()
-    expect(tree.getByText(en('StatusExpired'))).toBeTruthy()
-  })
-
-  it('Revoke shows on a connected row only, and calls back with its id', () => {
-    const { props, tree } = list({ connections: [HCP_EXPIRED, HCP_CONNECTED, HCP_REVOKED.telling] })
-    const revoke = tree.getAllByTestId(id('HcpAgentRowRevoke'))
-    expect(revoke).toHaveLength(1)
-    expect(revoke[0].props.accessibilityLabel).toBe(`${en('Revoke')}, Notes helper`)
-    fireEvent.press(revoke[0])
-    expect(props.onRevoke).toHaveBeenCalledTimes(1)
-    expect(props.onRevoke).toHaveBeenCalledWith(HCP_CONNECTED.id)
-  })
-
-  it('no Revoke without a handler, even on a connected row', () => {
-    const { tree } = list({ connections: [HCP_CONNECTED], onRevoke: undefined })
-    expect(tree.queryByTestId(id('HcpAgentRowRevoke'))).toBeNull()
-  })
-
-  // control: the same connection, revoked, loses its Revoke; and connected, it has one.
-  it('control: a revoked row has no Revoke', () => {
-    expect(list({ connections: [HCP_CONNECTED] }).tree.queryAllByTestId(id('HcpAgentRowRevoke'))).toHaveLength(1)
-    for (const revoked of Object.values(HCP_REVOKED)) {
-      expect(list({ connections: [revoked] }).tree.queryByTestId(id('HcpAgentRowRevoke'))).toBeNull()
-    }
-  })
-
-  it('a tap on a card opens it; "Connect an agent" connects', () => {
-    const { props, tree } = list()
-    fireEvent.press(tree.getByLabelText('Travel agent, Rooms.AgentBadge'))
-    expect(props.onOpen).toHaveBeenCalledWith(HCP_EXPIRED.id)
-    const connect = tree.getByTestId(id('HcpAgentListConnect'))
-    expect(connect.props.accessibilityLabel).toBe('ConnectedAgents.ConnectAnAgent')
-    fireEvent.press(connect)
-    expect(props.onConnect).toHaveBeenCalledTimes(1)
-  })
-
-  it('while the connections are read: a spinner, no rows, and still "Connect an agent"', () => {
-    const { tree } = list({ connections: undefined })
-    expect(tree.UNSAFE_getByType(ActivityIndicator)).toBeTruthy()
-    expect(tree.queryByTestId(id('HcpAgentRow'))).toBeNull()
-    expect(tree.getByTestId(id('HcpAgentListConnect'))).toBeTruthy()
-  })
-
-  it('with the fixtures\' format, the frame\'s "Connected until 14:30"', () => {
-    const { tree } = list({ formatTime: formatSampleTime })
-    expect(tree.getByText('Connected until 14:30')).toBeTruthy()
-  })
-})
-
 describe('HcpRevokeSheet', () => {
   const unreachable: HcpRevokeResult = {
     ok: false,
@@ -447,7 +334,7 @@ describe('HcpRevokeSheet', () => {
 
 describe('the U2 views', () => {
   it('import no logic action: the HCP status reader and types only', () => {
-    for (const file of ['HcpAgentListView.tsx', 'HcpRevokeSheet.tsx', 'HcpNoticeLine.tsx']) {
+    for (const file of ['HcpRevokeSheet.tsx', 'HcpNoticeLine.tsx']) {
       const source = readFileSync(path.join(__dirname, '..', file), 'utf8')
       // A value import from track C's hcp/ logic (a sibling of screens/), other than `status` (hcpStatus reads a
       // record, it changes nothing), or from the module's own logic (a file directly under connected-agents/).

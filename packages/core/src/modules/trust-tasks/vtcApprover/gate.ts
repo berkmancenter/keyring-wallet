@@ -45,12 +45,6 @@ export function refuseLeavingAgent(vtaDid: string): void {
   }
 }
 
-/** Whether the agent refuses this phone now, for a read of the holds (holds `refusedNow`). */
-export function agentRefuses(vtaDid: string): boolean {
-  const { link } = vtaAgent.getState()
-  return 'vtaDid' in link && link.vtaDid === vtaDid && link.kind === 'revoked'
-}
-
 /** The key first, as it must be waited for; then what is known at once, with nothing awaited after it. */
 export async function assertStillAllowed(about: MadeAbout, keys: ApproverKeys, clock: () => number): Promise<void> {
   const { communityDid, identityDid, approver, vtaDid, expiresAt, locks, holds } = about

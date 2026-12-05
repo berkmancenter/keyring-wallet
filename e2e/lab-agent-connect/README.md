@@ -331,7 +331,7 @@ minutes between attempts that fail on a tunnel (`stack.mjs` says so when cloudfl
    permit. A refusal ("Your VTA didn't accept this change."), Off, or no directive at the agent fails it. This step
    replaces the "Answers on" known gap ("NOT RUN: waiting for VTI A7") in the 7.27 runbook,
    `docs/plans/agent-connect-plan/2026-12-01-bam-2.md` §5.2, which is not revised after it merged.
-5. `new-memory`: a new memory is saved ("Saved as something you said"): its view closes; an outcome line means it was not.
+5. `new-memory`: a new memory is saved ("Any tool you let see your general preferences can read it"): its view closes; an outcome line means it was not.
 6. `revoke`: Revoke and its sheet. The CLI prints `"stopped":"revoked"` for its grant, acknowledges the notice and
    exits 0. Keyring's notice line shows "Telling…", then "was told at <time>".
 7. `what-it-saw`: "What it saw" lists the agent's read.

@@ -135,9 +135,15 @@ describe('the My Agent tab', () => {
     expect(myAgentTabBadge(2, t)).toEqual({ badge: 2, label: 'My Agent, 2 requests waiting' })
   })
 
+  it('with agent connect on, it is named for the AI agents it opens on', () => {
+    expect(myAgentTabBadge(0, t, true)).toEqual({ badge: undefined, label: 'AI agents' })
+    expect(myAgentTabBadge(1, t, true)).toEqual({ badge: 1, label: 'AI agents, 1 request waiting' })
+  })
+
   it('has its words in every language', () => {
     for (const words of [enCopy, frCopy, ptBrCopy]) {
       const tab = words.TabStack as Record<string, string>
+      expect(tab.AiAgents).toEqual(expect.any(String))
       expect(tab.RequestsWaiting_one).toEqual(expect.any(String))
       expect(tab.RequestsWaiting_other).toMatch(/\{\{count\}\}/)
     }

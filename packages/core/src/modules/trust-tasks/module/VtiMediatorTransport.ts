@@ -709,8 +709,19 @@ export class VtiMediatorSession {
        * socket reopens on the next send, as it always has, since those sessions are driven by what they ask.
        */
       keepOpen?: boolean
+      /**
+       * Who opened this session, as a short fixed tag (`vta-client`, `wallet-mailbox`, …), said when it starts and
+       * when it renews. A mediator keeps one socket per DID, and two sessions of one DID renewing in the same
+       * millisecond is how a `duplicate-channel` seen on a phone began: the tag says whose the second one is.
+       */
+      owner?: string
     } = {}
   ) {}
+
+  /** The owner's tag and the last 6 characters of this session's DID: never the whole DID, never a key. */
+  private ownerTag(): string {
+    return `${this.options.owner ?? 'unnamed'} …${String(this.identity.did).slice(-6)}`
+  }
 
   get isOpen(): boolean {
     return this.socket?.readyState === 1
@@ -843,6 +854,8 @@ export class VtiMediatorSession {
 
   async start(): Promise<void> {
     this.starting = true
+    // Every start (the first one, and each reopen's) says whose session it is.
+    releaseWarn(`${LOG_PREFIX} session starting on ${this.where} (owner ${this.ownerTag()})`)
     try {
       await this.startOnce()
     } finally {
@@ -925,7 +938,7 @@ export class VtiMediatorSession {
       if (this.stopped) return
       this.accessToken = undefined
       releaseWarn(
-        `${LOG_PREFIX} renewing the socket for ${didPrefix(this.identity.did)} on ${this.where} before its token expires`
+        `${LOG_PREFIX} renewing the socket for ${didPrefix(this.identity.did)} on ${this.where} before its token expires (owner ${this.ownerTag()})`
       )
       void this.reopen().catch((error) => this.options.onError?.(error as Error))
     }, inMs)

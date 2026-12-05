@@ -516,6 +516,7 @@ export function defaultListenerFactory(agent: Agent, configuredMediatorDid: stri
     const keep = (plaintext: DidCommV2PlaintextMessage, via: 'didcomm' | 'tsp') =>
       keepFromListener(agent, persona, plaintext, via)
     return new VtiMediatorSession(agent, identity, mediator, {
+      owner: 'persona-listener',
       onError: (error) =>
         agent.config?.logger?.warn?.(`[VTI] listener for ${didPrefix(persona.did)}: ${error.message}`),
       onMessage: (plaintext: DidCommV2PlaintextMessage) => keep(plaintext, 'didcomm'),
