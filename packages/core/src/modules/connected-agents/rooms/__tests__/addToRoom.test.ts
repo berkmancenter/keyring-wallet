@@ -187,6 +187,7 @@ function setup(
     signFails?: boolean
     intents?: RoomAddIntent[]
     signingKeyIdOf?: RoomAddPorts['signingKeyIdOf']
+    recordMembersOf?: RoomAddPorts['recordMembersOf']
   } = {}
 ) {
   const record = agentRecord(options.record)
@@ -215,6 +216,7 @@ function setup(
       return options.setting ?? 'allowed'
     },
     personaContextOf: async (did) => (did === PERSONA ? PERSONA_CONTEXT : undefined),
+    ...(options.recordMembersOf ? { recordMembersOf: options.recordMembersOf } : {}),
   }
   const add = (r: RoomToAdd = room(), actingAs = PERSONA) =>
     addAgentToRoom(ports, { agentId: record.id, room: r, actingAs })
@@ -226,6 +228,45 @@ const sorted = (xs: readonly string[] | undefined) => [...(xs ?? [])].sort()
 /** One read of the entry as `reissueDueGrants` takes it (#1194's `EntryRead`): listed, with no expiry of its own. */
 const LISTED_ENTRY: AccessEntry = { subject: agentRecord().agentDid, role: 'application' }
 const LISTED_LIVE: EntryRead = { kind: 'listed', entry: LISTED_ENTRY }
+
+describe("the offer carries the room profile's recordMembers as this phone reads them (room-offer 1.2)", () => {
+  const LISTED = ['kind', 'memberProfile', 'inReplyTo']
+
+  it('the listing this phone read goes with the offer, read for that room', async () => {
+    const asked: string[] = []
+    const s = setup({
+      recordMembersOf: async (roomId) => {
+        asked.push(roomId)
+        return LISTED
+      },
+    })
+    expect(await s.add()).toEqual({ ok: true, offer: 'sent' })
+    expect(asked).toEqual(['room-book-club'])
+    expect(s.chat.offers).toHaveLength(1)
+    expect(s.chat.offers[0].offer.recordMembers).toEqual(LISTED)
+  })
+
+  it.each([
+    ['the profile was not read (undefined)', async () => undefined],
+    [
+      'the read failed',
+      async () => {
+        throw new Error('no roomOpen here')
+      },
+    ],
+  ])('CONTROL: %s, so the offer carries no recordMembers and the add still goes through', async (_what, read) => {
+    const s = setup({ recordMembersOf: read })
+    expect(await s.add()).toEqual({ ok: true, offer: 'sent' })
+    expect(s.chat.offers).toHaveLength(1)
+    expect(s.chat.offers[0].offer).not.toHaveProperty('recordMembers')
+  })
+
+  it('CONTROL: with no port for it, no recordMembers is ever sent', async () => {
+    const s = setup()
+    expect(await s.add()).toEqual({ ok: true, offer: 'sent' })
+    expect(s.chat.offers[0].offer).not.toHaveProperty('recordMembers')
+  })
+})
 
 describe('addAgentToRoom: the write and its read-back (fb-P1c steps 3 to 5)', () => {
   it("leaves the entry's act exactly the memories, the agent's own context and the persona's context", async () => {

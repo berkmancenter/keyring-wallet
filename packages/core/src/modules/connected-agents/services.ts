@@ -450,6 +450,13 @@ export function connectedAgentsServices(
   // The persona store's context for the persona (as `personaForCommunity` reads it for polls).
   const personaContextOf: RoomAddPorts['personaContextOf'] = async (personaDid) =>
     (await personas()).find((p) => p.did === personaDid)?.contextId
+  // The room profile's listing as this phone reads it, for the offer (room-offer 1.2). An unresolved read sends none.
+  const recordMembersOf: RoomAddPorts['recordMembersOf'] = async (roomId) => {
+    const reader = isAgentRoomsEnabled() ? roomRecords?.() : undefined
+    if (!reader?.recordFeaturesIn) return undefined
+    const features = await reader.recordFeaturesIn(roomId)
+    return features.unresolved ? undefined : features.listed
+  }
   const roomPorts = (bound: RoomAddPorts['control']): RoomAddPorts => ({
     clock,
     access,
@@ -461,6 +468,7 @@ export function connectedAgentsServices(
     communitySetting,
     personaContextOf,
     vtaDid,
+    recordMembersOf,
   })
   const rooms: RoomAgentsPort = {
     add: (input) =>
