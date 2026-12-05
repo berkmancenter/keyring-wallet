@@ -2987,7 +2987,7 @@
   },
   "VtaAsk": {
     "ConfirmTitle": "Indiquer à {{site}} quel VTA interroger ?",
-    "ConfirmBody": "Le site connaîtra l'adresse de votre VTA. Il ne pourra rien voir tant que vous ne l'aurez pas approuvé à l'étape suivante. Rien n'est envoyé avant que vous touchiez Oui.",
+    "ConfirmBody": "Keyring envoie tout de suite au site l'adresse de votre VTA, avant que vous approuviez quoi que ce soit. Le site ne peut toujours rien voir dans votre VTA tant que vous ne l'avez pas approuvé. Rien n'est envoyé avant que vous touchiez Oui.",
     "ThisSite": "ce site",
     "Name": "Le nom du site",
     "NameChecked": "Ce nom est-il vérifié ?",
@@ -3005,8 +3005,10 @@
     "Failed": "L'adresse de votre VTA n'a pas pu être envoyée. Vérifiez votre connexion, puis scannez à nouveau le code.",
     "Done": "Terminé",
     "WhatIsSent": "Ce qui est envoyé",
-    "OnlyTheAddress": "Uniquement l'adresse de votre VTA. Elle est envoyée depuis une adresse à usage unique, et non depuis l'une de vos identités.",
-    "Used": "Vous avez déjà répondu à ce code. Rien n'a été envoyé à nouveau."
+    "OnlyTheAddress": "L'adresse de votre VTA, maintenant, avant toute approbation. Rien d'autre. Elle part d'une adresse à usage unique, et non de l'une de vos identités.",
+    "Used": "Vous avez déjà répondu à ce code. Rien n'a été envoyé à nouveau.",
+    "Then": "Ensuite",
+    "ThenConnect": "Vous connectez l'agent du site : donnez-lui un nom, saisissez le numéro affiché par le site, puis approuvez."
   },
   "SharedConnectInvite": {
     "Button": "Afficher un code pour toute application de portefeuille",

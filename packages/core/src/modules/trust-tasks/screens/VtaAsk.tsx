@@ -26,9 +26,10 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import Button, { ButtonType } from '../../../components/buttons/Button'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
-import type { MyAgentStackParams } from '../../../types/navigators'
+import { type MyAgentStackParams, Screens } from '../../../types/navigators'
 import { appDateWords, dateTime, localDayKey, phoneUses24HourClock, timeLabel } from '../../../utils/localDay'
 import { testIdWithKey } from '../../../utils/testable'
+import { isHcpEnabled } from '../../connected-agents/hcp/hcpFlag'
 import { TRIGGER_UI_MESSAGE_KEYS } from '../module/triggerLink'
 import { vtaAgent } from '../module/vtaAgent'
 import {
@@ -104,7 +105,12 @@ export const VtaAskFlow: React.FC<{
   link?: string
   steps: VtaAskSteps
   onClose: () => void
-}> = ({ link, steps, onClose }) => {
+  /**
+   * The code also names an agent, and the address was sent: go on to "Connect an agent" with its HCP connect link.
+   * Absent (HCP off): the screen just says it was sent.
+   */
+  onConnect?: (hcpLink: string) => void
+}> = ({ link, steps, onClose, onConnect }) => {
   const { t } = useTranslation()
   const { ColorPalette, TextTheme } = useTheme()
   const [step, setStep] = useState<Step>(() => firstStep(link, steps))
@@ -117,6 +123,10 @@ export const VtaAskFlow: React.FC<{
     setStep({ kind: 'sending' })
     try {
       const result = await steps.answer(link)
+      if (result.kind === 'sent' && result.hcpLink && onConnect) {
+        onConnect(result.hcpLink)
+        return
+      }
       setStep({ kind: 'ended', messageKey: RESULT_KEYS[result.kind] })
     } catch {
       setStep({ kind: 'ended', messageKey: RESULT_KEYS.failed })
@@ -178,6 +188,13 @@ export const VtaAskFlow: React.FC<{
                 <ThemedText variant="labelSubtitle">{t('VtaAsk.WhatIsSent')}</ThemedText>
                 <ThemedText testID={id(VtaAskIds.sends)}>{t('VtaAsk.OnlyTheAddress')}</ThemedText>
               </View>
+              {/* A code that also names an agent: what comes after Yes. */}
+              {step.preview.connectsAgent ? (
+                <View style={styles.row}>
+                  <ThemedText variant="labelSubtitle">{t('VtaAsk.Then')}</ThemedText>
+                  <ThemedText testID={id(VtaAskIds.then)}>{t('VtaAsk.ThenConnect')}</ThemedText>
+                </View>
+              ) : null}
               <ThemedText testID={id(VtaAskIds.expires)}>{vtaAskExpiryText(step.preview.exp, t)}</ThemedText>
             </View>
             <View style={styles.buttons}>
@@ -233,7 +250,11 @@ const VtaAsk: React.FC<{
   const appSteps = useMemo(() => (agent ? appVtaAskSteps(agent) : undefined), [agent])
   const chosen = steps ?? appSteps
   if (!chosen) return null
-  return <VtaAskFlow link={code} steps={chosen} onClose={() => navigation.goBack()} />
+  // "Connect an agent" exists only while HCP is on (MyAgentStack registers it then).
+  const onConnect = isHcpEnabled()
+    ? (hcpLink: string) => navigation.replace(Screens.HcpConnect, { link: hcpLink })
+    : undefined
+  return <VtaAskFlow link={code} steps={chosen} onClose={() => navigation.goBack()} onConnect={onConnect} />
 }
 
 export default VtaAsk

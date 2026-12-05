@@ -321,6 +321,8 @@ describe('ConnectedAgents words', () => {
       // pairing's own mediator list. No words.
       'modules/trust-tasks/module/triggerLink.ts -> d63Flag',
       'modules/trust-tasks/module/triggerLink.ts -> pairClaim/mediators',
+      // A "which VTA?" code that also names an agent builds its HCP connect link, for "Connect an agent".
+      'modules/trust-tasks/module/vtaAsk.ts -> hcp/connectLink',
       // The "which VTA?" code reads only while agent connect is on.
       'modules/trust-tasks/module/vtaAskFlow.ts -> agentConnectFlag',
       'modules/trust-tasks/module/vtiLinks.ts -> agentConnectFlag',
@@ -329,6 +331,8 @@ describe('ConnectedAgents words', () => {
       'modules/trust-tasks/screens/DeviceRow.tsx -> components/AgentMark',
       // 7.16's second entrance (backlog 4 part 1): the VTA home's "Your memories" row, drawn only with the P1 switch on.
       'modules/trust-tasks/screens/VtaAgentHome.tsx -> agentRoomsFlag',
+      // The "which VTA?" screen goes on to "Connect an agent" only while HCP is on (it is registered only then).
+      'modules/trust-tasks/screens/VtaAsk.tsx -> hcp/hcpFlag',
       // My devices leaves a row to "AI agents" when this phone lists it there (listedAgents.ts): a read of the stored
       // records behind the agent-connect switch, and the list row's own rule for what it offers (`rowActions`, a pure
       // function in the list view's file). No words, and nothing drawn.

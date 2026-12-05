@@ -25,10 +25,10 @@ const steps = (over: Partial<VtaAskSteps> = {}): jest.Mocked<VtaAskSteps> =>
   }) as jest.Mocked<VtaAskSteps>
 
 const onClose = jest.fn()
-const show = async (s: VtaAskSteps, link: string | null = LINK) => {
+const show = async (s: VtaAskSteps, link: string | null = LINK, onConnect?: (hcpLink: string) => void) => {
   const tree = render(
     <BasicAppContext>
-      <VtaAskFlow link={link ?? undefined} steps={s} onClose={onClose} />
+      <VtaAskFlow link={link ?? undefined} steps={s} onClose={onClose} onConnect={onConnect} />
     </BasicAppContext>
   )
   await act(async () => undefined)
@@ -119,6 +119,49 @@ describe('the answer', () => {
   it('says it was not sent when the step throws', async () => {
     const tree = await show(steps({ answer: jest.fn(async () => Promise.reject(new Error('boom'))) }))
     await press(tree, VtaAskIds.yes)
+    expect(tree.getByText('VtaAsk.Failed')).toBeTruthy()
+  })
+})
+
+describe('one scan: a code that also names an agent', () => {
+  const HCP_LINK = 'https://link.trustoverip.org/t#_from=did:key:z6Mk…&_id=3f2b…&_type=/vti/flow/hcp-connect/0.1'
+  const connecting = (over: Partial<VtaAskSteps> = {}) =>
+    steps({ preview: jest.fn(() => ({ kind: 'ready', preview: { ...PREVIEW, connectsAgent: true } })), ...over })
+
+  it('says what comes after Yes', async () => {
+    const tree = await show(connecting())
+    expect(tree.getByTestId(id(VtaAskIds.then)).props.children).toBe('VtaAsk.ThenConnect')
+  })
+
+  it('has no "then" row for a plain code', async () => {
+    const tree = await show(steps())
+    expect(tree.queryByTestId(id(VtaAskIds.then))).toBeNull()
+  })
+
+  it('goes on to "Connect an agent" with the agent\'s link once the address is sent', async () => {
+    const onConnect = jest.fn()
+    const tree = await show(
+      connecting({ answer: jest.fn(async () => ({ kind: 'sent', hcpLink: HCP_LINK })) }),
+      LINK,
+      onConnect
+    )
+    await press(tree, VtaAskIds.yes)
+    expect(onConnect).toHaveBeenCalledTimes(1)
+    expect(onConnect).toHaveBeenCalledWith(HCP_LINK)
+    expect(tree.queryByTestId(id(VtaAskIds.result))).toBeNull()
+  })
+
+  it('with HCP off (no "Connect an agent"), just says it was sent', async () => {
+    const tree = await show(connecting({ answer: jest.fn(async () => ({ kind: 'sent', hcpLink: HCP_LINK })) }))
+    await press(tree, VtaAskIds.yes)
+    expect(tree.getByText('VtaAsk.Sent')).toBeTruthy()
+  })
+
+  it('does not go on when the send did not go through', async () => {
+    const onConnect = jest.fn()
+    const tree = await show(connecting({ answer: jest.fn(async () => ({ kind: 'failed' })) }), LINK, onConnect)
+    await press(tree, VtaAskIds.yes)
+    expect(onConnect).not.toHaveBeenCalled()
     expect(tree.getByText('VtaAsk.Failed')).toBeTruthy()
   })
 })

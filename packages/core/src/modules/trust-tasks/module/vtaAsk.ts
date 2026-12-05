@@ -11,6 +11,11 @@
  * - **Once per code:** the phone keeps each answered code's id until the code expires, so scanning the same code
  *   again cannot send a second answer. A send that fails frees its id, so the person can try again.
  * - **No:** nothing is sent. The code expires on the site's side.
+ * - **One scan for an agent:** a code may also name the agent the site connects, by its `did:key` in `_agent`, with the
+ *   agent's request id (a lower-case v4 UUID) as the code's `_id`. Then, once the address is sent, the answer carries
+ *   the HCP connect link for that agent and request ({@link hcpConnectLink}), and the screen goes straight on to
+ *   "Connect an agent": the name, the number, Approve. The site's agent sends its request to the VTA as soon as it
+ *   has the address. What the site is sent is the same either way: `{ id, vtaDid }`, nothing else.
  *
  * Telling a site the wrong VTA does no harm: the site can do nothing at that VTA until the person approves it there
  * in the next step (the number check and Approve).
@@ -20,6 +25,7 @@
  * @module trust-tasks/module/vtaAsk
  */
 
+import { hcpConnectLink, readHcpConnectLink } from '../../connected-agents/hcp/connectLink'
 import { PersistentStorage } from '../../../services/storage'
 
 import { didPrefix } from './didPrefix'
@@ -34,6 +40,8 @@ export type VtaAskPreview = {
   didShort: string
   /** When the code stops working, in seconds since the epoch. */
   exp: number
+  /** The code also names an agent to connect: after Yes, the screen goes on to "Connect an agent". */
+  connectsAgent?: boolean
 }
 
 export type VtaAskPreviewResult =
@@ -42,7 +50,8 @@ export type VtaAskPreviewResult =
 
 /** How a Yes ended. */
 export type VtaAskSendResult =
-  | { kind: 'sent' }
+  /** Sent. `hcpLink`: the code also names an agent, and this is its HCP connect link, for "Connect an agent". */
+  | { kind: 'sent'; hcpLink?: string }
   /** The code expired before Yes was pressed. */
   | { kind: 'expired' }
   /** This phone is not linked to a VTA, so there is no address to send. */
@@ -103,17 +112,53 @@ export const appUsedVtaAskIds: UsedVtaAskIds = {
 /** The answer's body: the code's one-time id and the VTA's DID, nothing else. */
 export const vtaAskAnswer = (id: string, vtaDid: string): Record<string, unknown> => ({ id, vtaDid })
 
+/** The value of one fragment member, decoded, or undefined (absent, twice, or not decodable). */
+function fragmentValue(link: string, name: string): string | undefined {
+  const at = link.indexOf('#')
+  if (at === -1) return undefined
+  const values = link
+    .slice(at + 1)
+    .split('&')
+    .filter((pair) => pair.split('=')[0] === name)
+    .map((pair) => pair.slice(name.length + 1))
+  if (values.length !== 1) return undefined
+  try {
+    return decodeURIComponent(values[0])
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The HCP connect link a code names, or undefined: its `_agent` must be an agent's `did:key` and its `_id` a lower-case
+ * v4 UUID, exactly as an HCP connect link of their own would need (`readHcpConnectLink`, the one check).
+ */
+function hcpLinkOf(link: string, id: string): string | undefined {
+  const clientVid = fragmentValue(link, '_agent')
+  if (!clientVid) return undefined
+  try {
+    // The writer refuses (throws on) anything its reader would not read back.
+    const built = hcpConnectLink({ clientVid, uuid: id })
+    return readHcpConnectLink(built) ? built : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** The reader's verdict on a "which VTA?" code: its fields when it is one this build carries through, else the words. */
 function readVtaAsk(
   link: string,
   now: number
-): { ok: true; from: string; id: string; exp: number; label?: string } | { ok: false; ui: TriggerUi } {
+):
+  | { ok: true; from: string; id: string; exp: number; label?: string; hcpLink?: string }
+  | { ok: false; ui: TriggerUi } {
   const result = readTrigger(link, { now })
   const action = triggerAction(result)
   if (action.kind === 'say') return { ok: false, ui: action.ui }
   if (action.flow !== 'vta-ask' || action.trigger.exp === null) return { ok: false, ui: 'invalid' }
   const { from, id, exp, label } = action.trigger
-  return { ok: true, from, id, exp, ...(label ? { label } : {}) }
+  const hcpLink = hcpLinkOf(link, id)
+  return { ok: true, from, id, exp, ...(label ? { label } : {}), ...(hcpLink ? { hcpLink } : {}) }
 }
 
 const nowSeconds = () => Math.floor(Date.now() / 1000)
@@ -124,7 +169,12 @@ export function previewVtaAsk(link: string, now: number = nowSeconds()): VtaAskP
   if (!read.ok) return { kind: 'say', ui: read.ui === 'pass-on' ? 'invalid' : read.ui }
   return {
     kind: 'ready',
-    preview: { didShort: didPrefix(read.from), exp: read.exp, ...(read.label ? { label: read.label } : {}) },
+    preview: {
+      didShort: didPrefix(read.from),
+      exp: read.exp,
+      ...(read.label ? { label: read.label } : {}),
+      ...(read.hcpLink ? { connectsAgent: true } : {}),
+    },
   }
 }
 
@@ -143,7 +193,7 @@ export async function answerVtaAsk(link: string, deps: VtaAskDeps): Promise<VtaA
     await deps.sendOnce(read.from, VTA_ASK_ANSWER_TYPE, vtaAskAnswer(read.id, vtaDid), {
       expiresInSec: Math.max(1, read.exp - now),
     })
-    return { kind: 'sent' }
+    return read.hcpLink ? { kind: 'sent', hcpLink: read.hcpLink } : { kind: 'sent' }
   } catch {
     // Not sent: the id is free again, so the person can scan the code and try once more.
     await deps.used.remove(read.id).catch(() => undefined)
