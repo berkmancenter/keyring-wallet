@@ -28,10 +28,10 @@
       "step": "7.27",
       "marker": "ConnectNumber",
       "frame": null,
-      "noFrame": "no frame draws this state; it uses the base path's number entry (ConnectNumberView)",
+      "noFrame": "no frame draws this state; it uses the base path's number entry (ConnectNumberView) with the memory-access connect's neutral title (12-05)",
       "kit": null,
       "words": [
-        "ConnectedAgents.NumberTitle",
+        "Hcp.NumberWhereStarted",
         "ConnectedAgents.NumberBodyFourDigits",
         "Global.Continue",
         "Global.Cancel"
@@ -44,18 +44,14 @@
       "frame": "50-hcp-approve.png",
       "kit": null,
       "words": [
-        "Hcp.ApproveTitle",
-        "Hcp.ApproveClientName",
-        "Hcp.ApproveShowFullId",
-        "Hcp.ApproveRunBy",
-        "Hcp.ApproveCanRead",
-        "Hcp.ApprovePurpose",
-        "Hcp.ApproveKeepMinutes",
-        "Hcp.ApproveTermEnds",
-        "Hcp.ApproveFollowsDirectives",
-        "Hcp.ApproveNotSignIn",
-        "Hcp.ApproveOwnTerminal",
-        "Hcp.Approve"
+        "Hcp.ApproveSiteTitle",
+        "Hcp.ApproveReads",
+        "Hcp.ApproveSiteWants",
+        "Hcp.ApproveUntilHours",
+        "Hcp.ApproveStartedYourself",
+        "VtaLink.Details",
+        "Hcp.ApproveWithFaceId",
+        "Global.Decline"
       ],
       "frameOnly": [
         {
@@ -70,6 +66,12 @@
           "what": "the \"<categories>\" stand-in in the second row",
           "why": "the canvas shows a sample row; the phone words each row from its effect's detail"
         }
+      ],
+      "appOnly": [
+        {
+          "what": "the simpler layout (12-05): what the request says it wants (as the site's claim), \"Reads:\" and \"Until:\" on the main screen, the rest under \"Details\" (closed), Approve naming the phone's lock, and Decline",
+          "why": "frame 50 draws every effect as its own row; the person's word on a phone was \"too dense on the eyes, make it simpler\""
+        }
       ]
     },
     {
@@ -79,18 +81,14 @@
       "frame": "50-hcp-approve.png",
       "kit": null,
       "words": [
-        "Hcp.ApproveTitle",
-        "Hcp.ApproveClientName",
-        "Hcp.ApproveShowFullId",
-        "Hcp.ApproveRunBy",
-        "Hcp.ApproveCanRead",
-        "Hcp.ApproveKeepMinutes",
-        "Hcp.ApproveTermEnds",
-        "Hcp.ApproveFollowsDirectives",
+        "Hcp.ApproveSiteTitle",
+        "Hcp.ApproveReads",
+        "Hcp.ApproveUntilHours",
         "Hcp.ApproveAllowsPurposes",
-        "Hcp.ApproveNotSignIn",
-        "Hcp.ApproveOwnTerminal",
-        "Hcp.Approve"
+        "Hcp.ApproveStartedYourself",
+        "VtaLink.Details",
+        "Hcp.ApproveWithFaceId",
+        "Global.Decline"
       ],
       "frameOnly": [
         {
@@ -110,28 +108,39 @@
         {
           "what": "\"<name> didn't say what it needs this for…\" with the purposes it may use",
           "why": "the request named no purpose (`hcpPurpose` with `choose: true`, VTI A3); frame 50 draws a request that names its purpose"
+        },
+        {
+          "what": "the simpler layout (12-05): what the request says it wants (as the site's claim), \"Reads:\" and \"Until:\" on the main screen, the rest under \"Details\" (closed), Approve naming the phone's lock, and Decline",
+          "why": "frame 50 draws every effect as its own row; the person's word on a phone was \"too dense on the eyes, make it simpler\""
         }
       ]
     },
     {
-      "id": "hcp-approve-approving",
+      "id": "hcp-approve-approve-details",
       "step": "7.27",
       "marker": "HcpApprove",
+      "steps": [
+        {
+          "press": "HcpApproveDetailsToggle"
+        }
+      ],
       "frame": "50-hcp-approve.png",
       "kit": null,
       "words": [
-        "Hcp.ApproveTitle",
+        "Hcp.ApproveSiteTitle",
+        "Hcp.ApproveReads",
+        "Hcp.ApproveSiteWants",
+        "Hcp.ApproveUntilHours",
+        "Hcp.ApproveStartedYourself",
+        "VtaLink.Details",
+        "Hcp.ApproveWithFaceId",
+        "Global.Decline",
         "Hcp.ApproveClientName",
-        "Hcp.ApproveShowFullId",
         "Hcp.ApproveRunBy",
-        "Hcp.ApproveCanRead",
-        "Hcp.ApprovePurpose",
+        "Hcp.ApproveShowFullId",
         "Hcp.ApproveKeepMinutes",
-        "Hcp.ApproveTermEnds",
         "Hcp.ApproveFollowsDirectives",
-        "Hcp.ApproveNotSignIn",
-        "Hcp.ApproveOwnTerminal",
-        "Hcp.Approve"
+        "Hcp.ApproveNotSignIn"
       ],
       "frameOnly": [
         {
@@ -149,8 +158,145 @@
       ],
       "appOnly": [
         {
-          "what": "Approve disabled",
+          "what": "the simpler layout (12-05): what the request says it wants (as the site's claim), \"Reads:\" and \"Until:\" on the main screen, the rest under \"Details\" (closed), Approve naming the phone's lock, and Decline",
+          "why": "frame 50 draws every effect as its own row; the person's word on a phone was \"too dense on the eyes, make it simpler\""
+        },
+        {
+          "what": "\"Details\" opened: the agent's name and key with \"Show full ID\", the copy rule, the directives line and \"Approving gives access. It is not signing in.\"",
+          "why": "folded under Details on the simpler screen; none of them is dropped"
+        }
+      ]
+    },
+    {
+      "id": "hcp-approve-approve-own-scan",
+      "step": "7.27",
+      "marker": "HcpApprove",
+      "frame": "50-hcp-approve.png",
+      "kit": null,
+      "words": [
+        "Hcp.ApproveSiteTitle",
+        "Hcp.ApproveReads",
+        "Hcp.ApproveSiteWants",
+        "Hcp.ApproveUntilHours",
+        "VtaLink.Details",
+        "Hcp.ApproveWithFaceId",
+        "Global.Decline"
+      ],
+      "frameOnly": [
+        {
+          "what": "the canvas note box (\"Canvas note, not on the phone\")",
+          "why": "a canvas note, not on the phone"
+        },
+        {
+          "what": "the band \"HCP lane: behind the flag, off by default\"",
+          "why": "a canvas label for the lane, not on the phone"
+        },
+        {
+          "what": "the \"<categories>\" stand-in in the second row",
+          "why": "the canvas shows a sample row; the phone words each row from its effect's detail"
+        }
+      ],
+      "appOnly": [
+        {
+          "what": "the simpler layout (12-05): what the request says it wants (as the site's claim), \"Reads:\" and \"Until:\" on the main screen, the rest under \"Details\" (closed), Approve naming the phone's lock, and Decline",
+          "why": "frame 50 draws every effect as its own row; the person's word on a phone was \"too dense on the eyes, make it simpler\""
+        },
+        {
+          "what": "no \"Only continue if…\" box on the main screen",
+          "why": "reached from the person's own scan with the AI agents camera on this phone (fromOwnScan): the warning is under Details"
+        }
+      ]
+    },
+    {
+      "id": "hcp-approve-approve-own-scan-details",
+      "step": "7.27",
+      "marker": "HcpApprove",
+      "steps": [
+        {
+          "press": "HcpApproveDetailsToggle"
+        }
+      ],
+      "frame": "50-hcp-approve.png",
+      "kit": null,
+      "words": [
+        "Hcp.ApproveSiteTitle",
+        "Hcp.ApproveReads",
+        "Hcp.ApproveSiteWants",
+        "Hcp.ApproveUntilHours",
+        "Hcp.ApproveStartedYourself",
+        "VtaLink.Details",
+        "Hcp.ApproveWithFaceId",
+        "Global.Decline",
+        "Hcp.ApproveClientName",
+        "Hcp.ApproveRunBy",
+        "Hcp.ApproveShowFullId",
+        "Hcp.ApproveKeepMinutes",
+        "Hcp.ApproveFollowsDirectives",
+        "Hcp.ApproveNotSignIn"
+      ],
+      "frameOnly": [
+        {
+          "what": "the canvas note box (\"Canvas note, not on the phone\")",
+          "why": "a canvas note, not on the phone"
+        },
+        {
+          "what": "the band \"HCP lane: behind the flag, off by default\"",
+          "why": "a canvas label for the lane, not on the phone"
+        },
+        {
+          "what": "the \"<categories>\" stand-in in the second row",
+          "why": "the canvas shows a sample row; the phone words each row from its effect's detail"
+        }
+      ],
+      "appOnly": [
+        {
+          "what": "the simpler layout (12-05): what the request says it wants (as the site's claim), \"Reads:\" and \"Until:\" on the main screen, the rest under \"Details\" (closed), Approve naming the phone's lock, and Decline",
+          "why": "frame 50 draws every effect as its own row; the person's word on a phone was \"too dense on the eyes, make it simpler\""
+        },
+        {
+          "what": "the \"Only continue if…\" box under Details, after \"not signing in\"",
+          "why": "reached from the person's own scan with the AI agents camera on this phone (fromOwnScan)"
+        }
+      ]
+    },
+    {
+      "id": "hcp-approve-approving",
+      "step": "7.27",
+      "marker": "HcpApprove",
+      "frame": "50-hcp-approve.png",
+      "kit": null,
+      "words": [
+        "Hcp.ApproveSiteTitle",
+        "Hcp.ApproveReads",
+        "Hcp.ApproveSiteWants",
+        "Hcp.ApproveUntilHours",
+        "Hcp.ApproveStartedYourself",
+        "VtaLink.Details",
+        "Hcp.ApproveWithFaceId",
+        "Global.Decline"
+      ],
+      "frameOnly": [
+        {
+          "what": "the canvas note box (\"Canvas note, not on the phone\")",
+          "why": "a canvas note, not on the phone"
+        },
+        {
+          "what": "the band \"HCP lane: behind the flag, off by default\"",
+          "why": "a canvas label for the lane, not on the phone"
+        },
+        {
+          "what": "the \"<categories>\" stand-in in the second row",
+          "why": "the canvas shows a sample row; the phone words each row from its effect's detail"
+        }
+      ],
+      "appOnly": [
+        {
+          "what": "Approve and Decline disabled",
           "why": "the flow is approving (`approving`); frame 50 draws Approve before it is pressed"
+        },
+        {
+          "what": "the simpler layout (12-05): what the request says it wants (as the site's claim), \"Reads:\" and \"Until:\" on the main screen, the rest under \"Details\" (closed), Approve naming the phone's lock, and Decline",
+          "why": "frame 50 draws every effect as its own row; the person's word on a phone was \"too dense on the eyes, make it simpler\""
         }
       ]
     },

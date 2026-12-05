@@ -92,6 +92,8 @@ jest.mock('../../../modules/connected-agents/hcp/useHcpTaskServed', () => ({
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
 jest.mock('../../../modules/trust-tasks/module/ownerConfirm', () => ({
   confirmOwner: jest.fn(async () => ({ ok: true })),
+  // The lock HcpConnect's Approve names ("Approve with Face ID").
+  ownerLockKind: jest.fn(async () => 'faceId'),
 }))
 jest.mock('../../../components/misc/ScanCamera', () => ({ __esModule: true, default: () => null }))
 jest.mock('react-native-permissions', () => ({
@@ -326,19 +328,27 @@ describe('the HCP V0 demo script, on Keyring', () => {
     fireEvent.changeText(connect.getByTestId(id('ConnectNumberField')), NUMBER)
     fireEvent.press(connect.getByTestId(id('ConnectNumberContinue')))
 
-    // 4. Approve: the six effects in order, each in Keyring's words from its detail (none of the VTA's summaries),
-    // then Keyring's own not-signing-in line.
+    // 4. Approve, made simpler: what the agent says it wants, and "Reads:", on the main screen, each in Keyring's words from its detail (none
+    // of the VTA's summaries). The grant's end is already past by this phone's real clock (the fixture's day), so no
+    // "Until:" line: the term row stays on the main screen in Keyring's words. Details holds the rest, with Keyring's
+    // own not-signing-in line.
     await waitFor(() => expect(connect.getByTestId(id('HcpApprove'))).toBeTruthy())
-    const rows = connect.getAllByTestId(id('HcpApproveRow'))
-    expect(rows).toHaveLength(6)
-    const worded = [
-      en('ApproveRunBy', { operator: 'Example Labs' }),
-      en('ApproveCanRead', { what: 'General preferences' }),
-      en('ApprovePurpose', { why: 'tailor its answers' }),
-      en('ApproveKeepMinutes', { n: '10' }),
+    expect(connect.getAllByTestId(id('HcpApproveRow'))).toHaveLength(1)
+    const main = [
+      en('ApproveSiteWants', { site: NAME, description: 'tailor its answers' }),
+      en('ApproveReads', { what: 'General preferences' }),
       en('ApproveTermEnds', { time: formatAgentTime(Date.parse(GRANT_EXPIRES_AT)) }),
+    ]
+    main.forEach((line) => expect(connect.getByText(line)).toBeTruthy())
+    const folded = [
+      en('ApproveRunBy', { operator: 'Example Labs' }),
+      en('ApproveKeepMinutes', { n: '10' }),
       en('ApproveFollowsDirectives'),
     ]
+    folded.forEach((line) => expect(connect.queryByText(line)).toBeNull())
+    fireEvent.press(connect.getByTestId(id('HcpApproveDetailsToggle')))
+    expect(connect.getAllByTestId(id('HcpApproveRow'))).toHaveLength(4)
+    const worded = [...main, ...folded]
     worded.forEach((line) => expect(connect.getByText(line)).toBeTruthy())
     // The fixture's client summary happens to read as Keyring's own operator line; every other summary is gone.
     ROWS.filter((row) => !worded.includes(row)).forEach((row) => expect(connect.queryByText(row)).toBeNull())

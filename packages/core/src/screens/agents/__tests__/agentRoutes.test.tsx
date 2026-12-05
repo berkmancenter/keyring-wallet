@@ -52,7 +52,7 @@ import { testIdWithKey } from '../../../utils/testable'
 import AgentDetailsScreen from '../AgentDetailsScreen'
 import AgentMemoriesScreen from '../AgentMemoriesScreen'
 import AiAgentsScreen, { LIST_LOAD_WAIT_MS } from '../AiAgentsScreen'
-import ConnectAgentScreen from '../ConnectAgentScreen'
+import ConnectAgentScreen, { AgentScanCamera } from '../ConnectAgentScreen'
 import { vtaAgent } from '../../../modules/trust-tasks/module/vtaAgent'
 import AgentDetailsView from '../../../modules/connected-agents/screens/AgentDetailsView'
 import ConnectedView from '../../../modules/connected-agents/screens/ConnectedView'
@@ -166,6 +166,8 @@ jest.mock('../../../modules/connected-agents/chat/useAgentChat', () => ({
 // too, as one that would confirm, so that a container going back to it is caught: it must never be asked here.
 jest.mock('../../../modules/trust-tasks/module/ownerConfirm', () => ({
   confirmOwner: jest.fn(async () => ({ ok: true })),
+  // The lock HcpConnect's Approve names ("Approve with Face ID").
+  ownerLockKind: jest.fn(async () => 'faceId'),
 }))
 jest.mock('../../../contexts/biometric-confirmation', () => ({
   requestBiometricConfirmationUI: jest.fn(async () => ({ status: 'confirmed', timestamp: '' })),
@@ -1173,7 +1175,7 @@ const BASE_CODE = () =>
 const HCP_VIEW = {
   title: { key: 'ApproveTitle', params: { name: 'Notes helper' } },
   rows: ['Run by Example Labs.', 'For 4 hours.'],
-  warning: { key: 'ApproveOwnTerminal' },
+  warning: { key: 'ApproveStartedYourself' },
   notSignIn: { key: 'ApproveNotSignIn' },
   approve: { key: 'Approve' },
   clientVid: HCP_CLIENT,
@@ -1792,6 +1794,23 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(view.queryByTestId(id('ConnectScan'))).toBeNull()
     })
 
+    // The camera's scan on this phone is the person's own: only it carries `fromOwnScan`, so its approve folds the
+    // "Only continue if…" warning under Details. A pasted link (above) goes as `{ link }` alone.
+    it('a code the AI agents camera reads goes to HcpConnect with fromOwnScan; a pasted one without (control)', () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      const nav = navigation()
+      const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+      fireEvent.press(view.getByTestId(id('AgentListConnect')))
+      act(() => view.UNSAFE_getByType(AgentScanCamera).props.onLink(HCP_LINK))
+      expect(nav.navigate.mock.calls).toEqual([[Screens.HcpConnect, { link: HCP_LINK, fromOwnScan: true }]])
+      fireEvent.press(view.getByTestId(id('AgentListConnect')))
+      fireEvent.press(view.getByTestId(id('ConnectScanPaste')))
+      fireEvent.changeText(view.getByTestId(id('ConnectScanLink')), HCP_LINK)
+      fireEvent.press(view.getByTestId(id('ConnectScanLinkContinue')))
+      expect(nav.navigate.mock.calls[1]).toEqual([Screens.HcpConnect, { link: HCP_LINK }])
+    })
+
     // IN-1283: no Connect opens under the scanner, and of two codes the one scanned here is what was asked for last.
     it('with the scanner open, a link from outside waits; a code scanned in it opens alone', () => {
       setAgentConnectEnabled(true)
@@ -2067,6 +2086,9 @@ describe('the HCP routes (backlog 4 part 5)', () => {
     it('draws the four-digit number step, and the digits go to typeNumber', () => {
       const { view, flow } = named({ state: 'numberEntry' })
       expect(view.getByTestId(id('ConnectNumber'))).toBeTruthy()
+      // Neutral words for a site's code and a terminal's alike (12-05), not the base pairing's terminal title.
+      expect(view.getByText('Enter the number shown where you started this.')).toBeTruthy()
+      expect(view.queryByText('ConnectedAgents.NumberTitle')).toBeNull()
       // HCP's number is four digits (`hcp/matchNumber.ts`): the base view's four-digit words.
       expect(view.getByText('ConnectedAgents.NumberBodyFourDigits')).toBeTruthy()
       expect(view.getAllByTestId(id('ConnectNumberCell'), { includeHiddenElements: true })).toHaveLength(4)
@@ -2089,6 +2111,42 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       // The prompt carries Approve's own title, as the base path's does.
       expect((confirmOwner as jest.Mock).mock.calls[0][0]).toBe('ConnectedAgents.ApproveTitle')
       expect(requestBiometricConfirmationUI).not.toHaveBeenCalled()
+    })
+
+    // Since #1681 Requests opens this screen too, with `{ link }` alone: that approve keeps the warning in view.
+    it('opened the Requests way ({ link } only): the "Only continue if…" warning is on the main screen', () => {
+      const { view } = named({ state: 'approve', view: HCP_VIEW })
+      expect(view.getByTestId(id('ConnectNotice')).props.accessibilityLabel).toBe(
+        'Only continue if you started this yourself, just now.'
+      )
+      fireEvent.press(view.getByTestId(id('HcpApproveDetailsToggle')))
+      expect(within(view.getByTestId(id('HcpApproveDetails'))).queryByTestId(id('ConnectNotice'))).toBeNull()
+    })
+
+    // control: the AI agents camera's own scan (`fromOwnScan: true`) folds it under Details.
+    it("control: opened from the AI agents camera's scan, the warning is under Details", () => {
+      const flow = hcpFlow({ state: 'approve', view: HCP_VIEW })
+      mockHooks.useHcpApproveFlow = jest.fn(() => flow)
+      const view = show(<HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK, fromOwnScan: true })} />)
+      fireEvent.changeText(view.getByTestId(id('HcpConnectNameField')), 'Notes helper')
+      fireEvent.press(view.getByTestId(id('HcpConnectNameContinue')))
+      expect(view.queryByTestId(id('ConnectNotice'))).toBeNull()
+      fireEvent.press(view.getByTestId(id('HcpApproveDetailsToggle')))
+      expect(within(view.getByTestId(id('HcpApproveDetails'))).getByTestId(id('ConnectNotice'))).toBeTruthy()
+    })
+
+    it('Approve names the phone’s lock, read once on opening (ownerLockKind)', async () => {
+      const { view } = named({ state: 'approve', view: HCP_VIEW })
+      await waitFor(() =>
+        expect(view.getByTestId(id('HcpApproveButton')).props.accessibilityLabel).toBe('Approve with Face ID')
+      )
+    })
+
+    it('Decline cancels the flow (it denies the request), as leaving the screen does', () => {
+      const { view, flow } = named({ state: 'approve', view: HCP_VIEW })
+      fireEvent.press(view.getByTestId(id('HcpApproveDecline')))
+      expect(flow.cancel).toHaveBeenCalledTimes(1)
+      expect(flow.approve).not.toHaveBeenCalled()
     })
 
     it('control: an owner confirmation that is not ok does not approve', async () => {
@@ -3220,6 +3278,14 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     pairingIn(state)
     const view = connect()
     expect(view.getByTestId(id(testId))).toBeTruthy()
+  })
+
+  // The memory-access connect's number step has neutral words (12-05); the base pairing keeps its terminal title.
+  it("the base number step keeps its terminal words, not the memory-access connect's neutral title", () => {
+    pairingIn({ phase: 'awaitingNumber', ...pending })
+    const view = connect()
+    expect(view.getByText('ConnectedAgents.NumberTitle')).toBeTruthy()
+    expect(view.queryByText('Enter the number shown where you started this.')).toBeNull()
   })
 
   // IN-1283: only a running connect stands in the way of a code that arrives (agentCode.ts).

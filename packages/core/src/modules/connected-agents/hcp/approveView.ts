@@ -26,7 +26,7 @@ export function hcpApproveView(name: string, effects: HcpEffects, threadId: stri
       client: { row: effects.rowAt.client, name: effects.client.name, clientId: effects.client.clientId },
       term: { row: effects.rowAt.term, expiresAt: effects.term.expiresAt },
     },
-    warning: { key: 'ApproveOwnTerminal' },
+    warning: { key: 'ApproveStartedYourself' },
     // Keyring's own, on every consent: not an effect, so no effect (or lack of one) can drop it.
     notSignIn: { key: 'ApproveNotSignIn' },
     approve: { key: 'Approve' },

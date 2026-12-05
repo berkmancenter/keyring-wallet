@@ -3,7 +3,7 @@
  * the VTA's summaries: the operator line only when an operator is configured, and "1 hour" / "2 hours" for durations.
  * The request's effects are those a live VTA sent (the C6 replay's), the operator not configured.
  */
-import { render } from '@testing-library/react-native'
+import { fireEvent, render, within } from '@testing-library/react-native'
 import React from 'react'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
@@ -83,7 +83,14 @@ const textsOf = (node: unknown, out: string[] = []): string[] => {
   return out
 }
 
-const rowsOf = (effects: Record<string, unknown>[], withFormat = true) => {
+/** An hour before the grant's end: the "Until" line says "1 hour". */
+const NOW = Date.parse(GRANT_EXPIRES_AT) - 60 * 60 * 1000
+
+/**
+ * What the screen draws, with Details opened: the three main lines (`main`), any row still on the main screen
+ * (`rows`), and the rows under Details (`folded`), each as its lines.
+ */
+const drawn = (effects: Record<string, unknown>[], withFormat = true) => {
   const tree = render(
     <BasicAppContext>
       <HcpApproveView
@@ -92,26 +99,42 @@ const rowsOf = (effects: Record<string, unknown>[], withFormat = true) => {
         confirm={async () => true}
         onApprove={() => undefined}
         formatTime={withFormat ? formatTime : undefined}
+        now={() => NOW}
       />
     </BasicAppContext>
   )
-  return tree.getAllByTestId(testIdWithKey('HcpApproveRow')).map((r) => textsOf(r))
+  const id = (key: string) => testIdWithKey(key)
+  const main = ['HcpApproveWants', 'HcpApproveReads', 'HcpApproveUntil'].flatMap((key) =>
+    tree.queryAllByTestId(id(key)).map((r) => textsOf(r))
+  )
+  fireEvent.press(tree.getByTestId(id('HcpApproveDetailsToggle')))
+  const folded = within(tree.getByTestId(id('HcpApproveDetails'))).queryAllByTestId(id('HcpApproveRow'))
+  const rows = tree.getAllByTestId(id('HcpApproveRow')).filter((r) => !folded.includes(r))
+  return { main, rows: rows.map((r) => textsOf(r)), folded: folded.map((r) => textsOf(r)) }
 }
+/** The folded rows, in order: the client's, the copy rule's, the directives'. */
+const rowsOf = (effects: Record<string, unknown>[], withFormat = true) => drawn(effects, withFormat).folded
 
 describe('the memory-access approval screen’s rows', () => {
-  it('are in Keyring’s words, from each effect’s detail', () => {
-    expect(rowsOf(liveEffects())).toEqual([
-      [en('ApproveClientName', { name: 'Agent helper', key: shortClientId(CLIENT_VID) }), en('ApproveShowFullId')],
-      [en('ApproveCanRead', { what: 'preferences' })],
-      [en('ApprovePurpose', { why: 'Carry out a task you asked the agent to do' })],
-      [en('ApproveKeepHour')],
-      [en('ApproveTermEnds', { time: formatTime(GRANT_EXPIRES_AT) })],
-      [en('ApproveNoDirectives')],
-    ])
+  it('are in Keyring’s words, from each effect’s detail: three main lines, and the rest under Details', () => {
+    expect(drawn(liveEffects())).toEqual({
+      main: [
+        [en('ApproveSiteWants', { site: 'Notes helper', description: 'Carry out a task you asked the agent to do' })],
+        [en('ApproveReads', { what: 'preferences' })],
+        [en('ApproveUntilHour', { time: formatTime(GRANT_EXPIRES_AT) })],
+      ],
+      rows: [],
+      folded: [
+        [en('ApproveClientName', { name: 'Agent helper', key: shortClientId(CLIENT_VID) }), en('ApproveShowFullId')],
+        [en('ApproveKeepHour')],
+        [en('ApproveNoDirectives')],
+      ],
+    })
   })
 
   it('leave out the operator line when no operator is configured, and show none of the VTA’s own words', () => {
-    const lines = rowsOf(liveEffects()).flat()
+    const { main, rows, folded } = drawn(liveEffects())
+    const lines = [...main, ...rows, ...folded].flat()
     const all = lines.join('\n')
     expect(all).not.toMatch(/not configured|operated by/i)
     expect(all).not.toMatch(/\b1 hours\b/)
@@ -140,7 +163,7 @@ describe('the memory-access approval screen’s rows', () => {
     [3600, 'It can keep what it reads for up to 1 hour after reading it.'],
     [7200, 'It can keep what it reads for up to 2 hours after reading it.'],
   ])('say %i seconds as "%s"', (seconds, words) => {
-    expect(rowsOf(liveEffects({ maxUseSeconds: seconds }))[3]).toEqual([words])
+    expect(rowsOf(liveEffects({ maxUseSeconds: seconds }))[1]).toEqual([words])
   })
 
   // control: what Keyring cannot word from a detail stays the VTA's summary, never dropped.
@@ -150,13 +173,16 @@ describe('the memory-access approval screen’s rows', () => {
       { kind: 'hcpSomethingNew', summary: 'Something new.', detail: { x: 1 } },
     ]
     effects[5] = { ...effects[5], detail: { followsDirectives: 'yes' } }
-    const rows = rowsOf(effects)
-    expect(rows[5]).toEqual(['The agent does not say it follows your directives.'])
-    expect(rows[6]).toEqual(['Something new.'])
+    // Both stay on the main screen, never folded away: Keyring could not word them.
+    const { rows, folded } = drawn(effects)
+    expect(rows).toEqual([['The agent does not say it follows your directives.'], ['Something new.']])
+    expect(folded).toHaveLength(2)
   })
 
   // control: with no formatter for the end, the term row is the summary as sent.
   it('control: keep the term summary when there is no way to show the end on this phone', () => {
-    expect(rowsOf(liveEffects(), false)[4]).toEqual([liveEffects()[4].summary])
+    const { main, rows } = drawn(liveEffects(), false)
+    expect(main.flat().some((line) => line.startsWith('Until:'))).toBe(false)
+    expect(rows).toEqual([[liveEffects()[4].summary]])
   })
 })

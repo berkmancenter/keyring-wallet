@@ -61,6 +61,11 @@ export interface ConnectNumberViewProps {
   onCancel: () => void
   /** The cell count. One constant, MATCH_NUMBER_DIGITS (the plan's Q8: two today). */
   cells?: number
+  /**
+   * The step's title. Left out, the base pairing's "Enter the number from your terminal" (`ConnectedAgents.NumberTitle`);
+   * the memory-access connect passes its own neutral words, since its code may come from a site as well as a terminal.
+   */
+  title?: string
 }
 
 /**
@@ -68,7 +73,12 @@ export interface ConnectNumberViewProps {
  * labelled "Number from your terminal", each digit announced as it is typed, "Continue" once every cell is filled,
  * and "Cancel". The number is never shown by Keyring: the person types what their terminal shows.
  */
-const ConnectNumberView: React.FC<ConnectNumberViewProps> = ({ onSubmit, onCancel, cells = MATCH_NUMBER_DIGITS }) => {
+const ConnectNumberView: React.FC<ConnectNumberViewProps> = ({
+  onSubmit,
+  onCancel,
+  cells = MATCH_NUMBER_DIGITS,
+  title,
+}) => {
   const { t } = useTranslation()
   const input = useRef<TextInput>(null)
   const [value, setValue] = useState('')
@@ -106,7 +116,7 @@ const ConnectNumberView: React.FC<ConnectNumberViewProps> = ({ onSubmit, onCance
     >
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <ThemedText style={styles.title} accessibilityRole="header">
-          {t('ConnectedAgents.NumberTitle')}
+          {title ?? t('ConnectedAgents.NumberTitle')}
         </ThemedText>
         <ThemedText style={styles.line}>{t(body)}</ThemedText>
         <Pressable onPress={() => input.current?.focus()} accessible={false}>

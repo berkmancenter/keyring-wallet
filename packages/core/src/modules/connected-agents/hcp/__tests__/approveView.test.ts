@@ -24,7 +24,7 @@ describe('hcpApproveView', () => {
         client: { row: 0, name: 'hcp-cli', clientId: CLIENT_VID },
         term: { row: 4, expiresAt: GRANT_EXPIRES_AT },
       },
-      warning: { key: 'ApproveOwnTerminal' },
+      warning: { key: 'ApproveStartedYourself' },
       notSignIn: { key: 'ApproveNotSignIn' },
       approve: { key: 'Approve' },
       clientVid: CLIENT_VID,

@@ -14,7 +14,11 @@
  *   flow again if it never got past its start (a read it needed failed), and otherwise asks the VTA connection to
  *   reconnect now, as Requests' "Try again" does (`vtaAgent.tryAgainNow`): the request reaches the phone through it.
  *   Already online, that sends nothing, and the flow simply keeps waiting.
- * - Cancel, Close, and the flow's `cancelled` all go back to "AI agents". "See details" on Done opens the new
+ * - Approve names the phone's own lock (`ownerLockKind`: "Approve with Face ID"), read once when the screen opens.
+ * - The approve screen's "Only continue if…" warning goes under Details only when `route.params.fromOwnScan` is true,
+ *   which only the AI agents camera sets (`openConnectFor`). Opened from Requests (`{ link }` alone), a pasted link, or a
+ *   link from outside, it stays on the main screen.
+ * - Cancel, Decline, Close, and the flow's `cancelled` all go back to "AI agents". "See details" on Done opens the new
  *   connection's details (`HcpAgentDetails`) in place of this screen, as the base path's "See details" does, so Back
  *   from the details is the list (backlog 5 part 5).
  *
@@ -35,6 +39,7 @@ import { useConnectRunning } from '../../modules/connected-agents/agentCodeHooks
 import { readHcpConnectLink } from '../../modules/connected-agents/hcp/connectLink'
 import { useHcpApproveFlow } from '../../modules/connected-agents/hcp/hooks'
 import HcpConnectFlowView from '../../modules/connected-agents/hcp/screens/HcpConnectFlowView'
+import { ownerLockKind, type OwnerLockKind } from '../../modules/trust-tasks/module/ownerConfirm'
 import { vtaAgent } from '../../modules/trust-tasks/module/vtaAgent'
 import { useMeasuredKeyboardOffset } from '../../modules/trust-tasks/screens/keyboardOffset'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
@@ -141,6 +146,17 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
   const { agent } = useAgent()
   const link = useMemo(() => readHcpConnectLink(route.params.link), [route.params.link])
   const [name, setName] = useState<string | undefined>()
+  // The lock Approve names; until it is read (or where it cannot be named), "Approve".
+  const [lockKind, setLockKind] = useState<OwnerLockKind>('unknown')
+  useEffect(() => {
+    let live = true
+    void ownerLockKind()
+      .then((kind) => live && setLockKind(kind))
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [])
   const { state } = flow
   // Only while it runs: a code that arrives meanwhile does not take its place (agentCode.ts).
   useConnectRunning(link !== undefined && (name === undefined || HCP_RUNNING.has(state.state)))
@@ -194,6 +210,8 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
       onCancel={() => void flow.cancel().catch(() => undefined)}
       onClose={back}
       onTryAgain={tryAgain}
+      fromOwnScan={route.params.fromOwnScan === true}
+      lockKind={lockKind}
       onSeeDetails={() =>
         state.state === 'approved'
           ? navigation.replace(Screens.HcpAgentDetails, { connectionId: state.view.clientVid, name })
