@@ -83,6 +83,12 @@ export type AgentConnectChoice = {
   /** With no memory chosen: the new empty context Keyring created for the agent (§3.3, `act`). */
   agentContext?: string
   purposes: AgentPurpose[]
+  /**
+   * "Connect again" from an ended agent: that agent's row id. Nothing of it reaches the VTA or changes the pairing,
+   * which runs in full as any other; once the new record is saved the driver drops that row, if its access has ended
+   * (`driver.ts`), so the list keeps one row for the agent.
+   */
+  againFrom?: string
 }
 
 /**
@@ -332,8 +338,8 @@ export type PairingDeps = {
   entries: EntryReader
   spent: SpentRequestStore
   lockout: PairingLockout
-  /** The handles the owner's other agents hold. */
-  takenHandles: () => Iterable<string>
+  /** The handles the owner's other agents hold, asked for the agent's lasting key (`K_a`) as the entry names it. */
+  takenHandles: (agentDid: string) => Iterable<string>
   /**
    * Create the agent's own context, for a choice with no memory (§3.3's `act` row; `memories.ts`'s
    * `createAgentContext`). Without it such a choice cannot be granted and ends `invalid-choice`.
@@ -526,6 +532,7 @@ export function readEnrolmentSnapshot(value: unknown): EnrolmentSnapshot | undef
   if (!isString(choice.name) || !isString(choice.ownerPersonaDid)) return undefined
   if (!isStrings(choice.memoryContexts) || !isStrings(choice.purposes)) return undefined
   if (choice.agentContext !== undefined && !isString(choice.agentContext)) return undefined
+  if (choice.againFrom !== undefined && !isString(choice.againFrom)) return undefined
   const scope = v.scope as Record<string, unknown> | null | undefined
   if (typeof scope !== 'object' || scope === null) return undefined
   if (scope.role !== 'application' || !isStrings(scope.contexts) || !isStrings(scope.purposes)) return undefined
@@ -896,7 +903,7 @@ export class PairingMachine {
     }
     const lost = entryLimitLost(entry, limits, personaKeyId)
     if (lost) return this.fail('rotation-lost-limits', { cleanup: rotatedCleanup, lost })
-    const handle = deriveHandle(s.choice.name, entry.subject, this.deps.takenHandles())
+    const handle = deriveHandle(s.choice.name, entry.subject, this.deps.takenHandles(entry.subject))
     if (!handle.ok) return this.fail('handle-collision', { cleanup: rotatedCleanup })
     return this.set({
       phase: 'confirmed',

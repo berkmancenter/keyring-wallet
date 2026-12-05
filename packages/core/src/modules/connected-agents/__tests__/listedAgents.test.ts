@@ -78,7 +78,7 @@ describe('the AI agents this phone lists, as My devices needs them', () => {
     { name: 'Not finished', stored: { state: 'notFinished' }, offers: ['remove'], hides: true },
     { name: 'Revoke not confirmed', stored: { state: 'revoking' }, offers: [], hides: false },
     // Remove (12-05) takes the record off the phone; its access has already ended, so the device is not hidden.
-    { name: 'Revoked', stored: { state: 'revoked' }, offers: ['remove'], hides: false },
+    { name: 'Revoked', stored: { state: 'revoked' }, offers: ['connectAgain', 'remove'], hides: false },
     // Access ended (12-05): the same rule as Revoked. Its Remove ends no access, so the device is not hidden.
     {
       name: 'Access ended',

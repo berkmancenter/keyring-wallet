@@ -85,6 +85,7 @@ export function agentRow(agent: ListedAgent): AgentDetailsData {
     ownerName: agent.ownerName ?? '',
     memories: agent.memories,
     pending: agent.pending,
+    ...(agent.createdAt ? { createdAt: agent.createdAt } : {}),
   }
 }
 

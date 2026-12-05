@@ -133,6 +133,9 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   // Access ended, 12-05: an active record whose entry a full listing no longer shows (`entryGoneAt`).
   StatusAccessEnded: 'access ended, 12-05: the chip on a row whose entry the VTA no longer lists',
   AccessEndedBody: 'access ended, 12-05: the details line under it, naming Remove and Connect again',
+  // eb (12-05): two base agents of one name are told apart by when each was connected.
+  ConnectedOn:
+    '12-05 (eb): on the list, only on base rows whose name another row shares; with the time when they share the day too',
 }
 
 /**

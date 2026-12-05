@@ -234,6 +234,7 @@
     "AgentRow": ["src/modules/connected-agents/screens/AgentListView.tsx"],
     "AgentRowAnswersOthers": ["src/modules/connected-agents/screens/AgentListView.tsx"],
     "AgentRowConnectAgain": ["src/modules/connected-agents/screens/AgentListView.tsx"],
+    "AgentRowConnectedOn": ["src/modules/connected-agents/screens/AgentListView.tsx"],
     "AgentRowExtend": ["src/modules/connected-agents/screens/AgentListView.tsx"],
     "AgentRowExtendLine": ["src/modules/connected-agents/screens/AgentListView.tsx"],
     "AgentRowKeyChanged": ["src/modules/connected-agents/screens/AgentListView.tsx"],

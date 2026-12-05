@@ -142,6 +142,12 @@ export type AgentConnection = {
    * Absent on every record that is not linked, so older records read as before.
    */
   hcpLink?: { hcpId: string; boundAt: string }
+  /**
+   * When the access of the record this one took the place of ended: a revoked agent paired again ("Connect again", or
+   * the same key paired anew). The old record's revoke time (the `lastReconciledAt` the revoke stamped as it wrote
+   * `revoked`), or an expired one's `expiresAt`. History only: nothing else of the old record is kept (`driver.ts`).
+   */
+  previousRevokedAt?: string
 }
 
 /**
@@ -188,4 +194,9 @@ export type AgentView = {
   otherVta?: boolean
   /** True when the agent was added to at least one room (`record.rooms`). */
   hasRooms?: boolean
+  /**
+   * ISO 8601: when the connection was made (the record's `createdAt`). The list says it only on rows whose name another
+   * row shares, so two agents of one name can be told apart.
+   */
+  createdAt?: string
 }
