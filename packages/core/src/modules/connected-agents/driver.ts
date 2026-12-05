@@ -177,12 +177,13 @@ export function recordFor(agent: ConfirmedAgent, now: number): AgentConnection {
 }
 
 /**
- * Whether a record's access has ended (Revoked or Expired), so that "Connect again" may drop its row once the new
- * pairing's record is active. False for a connected agent, one whose revoke is not confirmed, or a pairing's row.
+ * Whether a record's access has ended (Revoked, Expired, or Access ended: its entry gone from the VTA, 12-05), so that
+ * "Connect again" may drop its row once the new pairing's record is active. False for a connected agent, one whose
+ * revoke is not confirmed, or a pairing's row.
  */
 export function accessEnded(record: AgentConnection, now: number): boolean {
   const status = statusOf(record, now)
-  return status === 'revoked' || status === 'expired'
+  return status === 'revoked' || status === 'expired' || status === 'accessEnded'
 }
 
 /**
@@ -492,7 +493,7 @@ export class AgentConnectDriver {
    * "Connect again" (`againFrom`), once this pairing's new record is active under another key: the old row is dropped,
    * so the list keeps one row for the agent. Not before: a record that never becomes active ends "Not finished" and is
    * swept, and the old row stays. Only this pairing's record (`activated`), and only while the old row's access has
-   * ended (Revoked or Expired); a connected agent's row, or one whose revoke is not confirmed, is never removed from
+   * ended (Revoked, Expired or Access ended); a connected agent's row, or one whose revoke is not confirmed, is never removed from
    * here, whatever `againFrom` names. Known from the choice, which a pairing taken up from its row reads back from the
    * kept snapshot; a grant issued later by a reconcile with no pairing in hand drops nothing, and the old row stays.
    */
