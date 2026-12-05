@@ -62,6 +62,8 @@ const VtaAgentSettings: React.FC = () => {
   // The agent whose address was last copied: "Copied" belongs to that agent
   // only, so a switch to another one shows "Copy" again.
   const [copiedDid, setCopiedDid] = useState<string>()
+  // "Copy address" in the address card, apart from Details' own Copy.
+  const [addressCopied, setAddressCopied] = useState<string>()
   const [personas, setPersonas] = useState<VtiPersona[]>()
   const scrollRef = useRef<ScrollView>(null)
 
@@ -220,6 +222,28 @@ const VtaAgentSettings: React.FC = () => {
               <ThemedText style={styles.link}>{t('VtaLink.NameAgentReset')}</ThemedText>
             </Pressable>
           ) : null}
+        </View>
+
+        {/* The agent's address in view, to copy into another tool (a tester checking their VTA's version found it
+            nowhere, 12-05: it was only under Details, collapsed). No host line: the did:webvh's host is where its
+            document lives, not always where the VTA answers, and nothing here resolves the document. */}
+        <SectionRule />
+        <View style={styles.card} testID={testIdWithKey(VtaAgentSettingsIds.addressCard)}>
+          <ThemedText variant="labelTitle" accessibilityRole="header">
+            {t('VtaLink.AddressTitle')}
+          </ThemedText>
+          <ThemedText style={styles.mono} selectable testID={testIdWithKey(VtaAgentSettingsIds.address)}>
+            {link.vtaDid}
+          </ThemedText>
+          <Button
+            title={addressCopied === link.vtaDid ? t('VtaLink.AddressCopied') : t('VtaLink.CopyAddress')}
+            buttonType={ButtonType.Secondary}
+            onPress={() => {
+              Clipboard.setString(link.vtaDid)
+              setAddressCopied(link.vtaDid)
+            }}
+            testID={testIdWithKey(VtaAgentSettingsIds.addressCopy)}
+          />
         </View>
 
         {/* The other agents: unlinked from here; switched to from the chips. */}
