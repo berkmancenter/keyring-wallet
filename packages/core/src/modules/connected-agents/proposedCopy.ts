@@ -122,6 +122,17 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   MemoryCountNoDate_zero: 'run 1 F9 (approved 12-01): as above, with no last change',
   KeyChanged:
     '12-04: the changed-key line on the list row, the details and the chat, saying what the chat does with new messages from that key',
+  ApproveNoMemory:
+    '283 line (#1642 copy, 12-04): these words are quoted in plan §6 on feat; the 283 copy leaves the plan out',
+  NoMemory: '283 line (#1642 copy, 12-04): these words are quoted in plan §6 on feat; the 283 copy leaves the plan out',
+  WhatItRemembersBody:
+    '283 line (#1642 copy, 12-04): these words are quoted in plan §6 on feat; the 283 copy leaves the plan out',
+  WhatItRemembersNone:
+    '283 line (#1642 copy, 12-04): these words are quoted in plan §6 on feat; the 283 copy leaves the plan out',
+  AddRoomMemoryNotice:
+    '283 line (#1642 copy, 12-04): these words are quoted in plan §6 on feat; the 283 copy leaves the plan out',
+  CanUseInEveryRoom:
+    '283 line (#1642 copy, 12-04): these words are quoted in plan §6 on feat; the 283 copy leaves the plan out',
 }
 
 /**
