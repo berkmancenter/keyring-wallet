@@ -66,7 +66,17 @@ export interface AgentPresenceDeps {
   log?: (message: string) => void
   /** The link now, said on the tick's Release lines (IN-350: a removal the heartbeat never reported). */
   link?: () => VtaLinkState | undefined
+  /** Run `fn` once after `ms`; answers a cancel. setTimeout by default; tests pass their own. */
+  schedule?: (fn: () => void, ms: number) => () => void
 }
+
+/**
+ * How long after a tick that failed for a passing reason (no answer, not connected, a timeout) one more tick is
+ * tried, instead of the next regular one five minutes later. Seen on a phone: back in the foreground, the link read
+ * online while the agent client was not connected yet, both start-up steps failed with "not connected", and nothing
+ * tried again until the loop happened to restart. Also the shortest time between two ticks a quick retry allows.
+ */
+export const PRESENCE_QUICK_RETRY_MS = 15_000
 
 /**
  * How long a tick waits for the heartbeat's answer. Nothing else waits on it (it goes beside the agent client's
@@ -119,8 +129,48 @@ export class AgentPresence {
   private running = false
   /** The last healthy line said ("ok (…)" or "skipped, …"), and how many ticks have read the same since. */
   private quiet?: { line: string; since: number }
+  /** The quick retry armed after a failed tick (its cancel), if any. */
+  private retry?: () => void
+  /** A quick retry was armed since the last tick that passed: one per failure streak, never a loop. */
+  private retriedSinceOk = false
+  /** When the last tick started, in ms: a quick retry never runs closer than {@link PRESENCE_QUICK_RETRY_MS} to it. */
+  private lastStartedAt = 0
+  private stopped = false
 
   constructor(private readonly deps: AgentPresenceDeps) {}
+
+  private nowMs(): number {
+    return (this.deps.now?.() ?? new Date()).getTime()
+  }
+
+  /** Stop: no quick retry runs after this. The regular timer is the hook's to clear. */
+  stop(): void {
+    this.stopped = true
+    this.retry?.()
+    this.retry = undefined
+  }
+
+  /**
+   * After a tick that failed for a passing reason: one more tick, {@link PRESENCE_QUICK_RETRY_MS} later. Not after the
+   * agent's own refusal (a `VtiRefusal`, such as a removed phone's "DID not in ACL"), which the controller handles; not
+   * twice in one failure streak; not when stopped.
+   */
+  private armQuickRetry(error: unknown): void {
+    if (this.stopped || this.retry || this.retriedSinceOk || error instanceof VtiRefusal) return
+    this.retriedSinceOk = true
+    const schedule =
+      this.deps.schedule ??
+      ((fn: () => void, ms: number) => {
+        const timer = setTimeout(fn, ms)
+        return () => clearTimeout(timer)
+      })
+    this.retry = schedule(() => {
+      this.retry = undefined
+      if (this.stopped || this.nowMs() - this.lastStartedAt < PRESENCE_QUICK_RETRY_MS) return
+      releaseWarn(`[VTA] presence: trying again ${PRESENCE_QUICK_RETRY_MS / 1000} s after a failed tick`)
+      void this.tick()
+    }, PRESENCE_QUICK_RETRY_MS)
+  }
 
   private linkNow(): string {
     return linkSummary(this.deps.link?.())
@@ -159,6 +209,7 @@ export class AgentPresence {
   async tick(): Promise<void> {
     if (this.running) return
     this.running = true
+    this.lastStartedAt = this.nowMs()
     try {
       const port = await this.deps.port()
       if (!port) {
@@ -203,6 +254,7 @@ export class AgentPresence {
       const liveNow = new Set(live.map((d) => d.did))
       for (const device of live) if (!this.announced.has(device.did)) this.deps.onSiblingSeen(device)
       this.announced = liveNow
+      this.retriedSinceOk = false
       this.sayHealthy(`ok (${this.linkNow()})`)
     } catch (e) {
       // Said in Release with its reason class, so a run can tell a removal the agent refused (accessRevoked) from
@@ -211,6 +263,7 @@ export class AgentPresence {
       this.quiet = undefined
       this.deps.log?.(`[VTA] telling the agent this phone is here: ${(e as Error)?.message ?? e}`)
       this.deps.onFailed?.(e)
+      this.armQuickRetry(e)
     } finally {
       this.running = false
     }
@@ -243,14 +296,41 @@ export function useAgentPresence(
       log,
       link: linkNow,
     })
+    // One loop at a time, app-wide: a second start (two in 30 ms, seen on a phone) stops the running one first.
+    if (runningLoop) {
+      releaseWarn(`[VTA] presence: a second start replaced the running loop (${linkSummary(linkNow())})`)
+      runningLoop.stop()
+    }
     // Started and stopped are said in Release: the heartbeat runs only while the link is online, and a removal it
     // never reported could not be told from a loop that was not running (IN-350).
     releaseWarn(`[VTA] presence: started, every ${HEARTBEAT_INTERVAL_MS / 1000} s (${linkSummary(linkNow())})`)
     void presence.tick()
     const timer = setInterval(() => void presence.tick(), HEARTBEAT_INTERVAL_MS)
+    const loop: PresenceLoop = {
+      stop: () => {
+        clearInterval(timer)
+        presence.stop()
+        if (runningLoop === loop) runningLoop = undefined
+      },
+    }
+    runningLoop = loop
     return () => {
-      clearInterval(timer)
+      // Only its own loop: one a later start replaced is stopped already.
+      if (runningLoop !== loop) return
+      loop.stop()
       releaseWarn(`[VTA] presence: stopped (${linkSummary(linkNow())})`)
     }
   }, [port, onFailed, log])
+}
+
+interface PresenceLoop {
+  stop: () => void
+}
+
+/** The presence loop running now, app-wide: at most one. */
+let runningLoop: PresenceLoop | undefined
+
+/** Whether a presence loop is running now. For tests only. */
+export function presenceLoopRunningForTests(): boolean {
+  return runningLoop !== undefined
 }
