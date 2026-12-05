@@ -5,7 +5,7 @@
  * - **Read:** the link reader checks the code offline (its type, a `did:peer` sender, a one-time id, an expiry at
  *   most 10 minutes ahead). Nothing is sent while the person reads the question.
  * - **Yes:** the code is read again (it may have expired while the question was open), then one message goes to the
- *   site's `did:peer`: `{ id, vtaDid }`, of type {@link VTA_ASK_ANSWER_TYPE}. It is sent from a one-time address
+ *   site's `did:peer`: `{ id, vtaDid, decision: 'yes' }`, of type {@link VTA_ASK_ANSWER_TYPE}. It is sent from a one-time address
  *   made for this answer alone (vtaAskSend.ts), never from one of the person's identities, so nothing else about
  *   the person reaches the site.
  * - **Once per code:** the phone keeps each answered code's id until the code expires, so scanning the same code
@@ -16,7 +16,7 @@
  *   agent's request id (a lower-case v4 UUID) as the code's `_id`. Then, once the address is sent, the answer carries
  *   the HCP connect link for that agent and request ({@link hcpConnectLink}), and the screen goes straight on to
  *   "Connect an agent": the name, the number, Approve. The site's agent sends its request to the VTA as soon as it
- *   has the address. What the site is sent is the same either way: `{ id, vtaDid }`, nothing else.
+ *   has the address. What the site is sent is the same either way: `{ id, vtaDid, decision: 'yes' }`, nothing else.
  *
  * Telling a site the wrong VTA does no harm: the site can do nothing at that VTA until the person approves it there
  * in the next step (the number check and Approve).
@@ -110,7 +110,7 @@ export const appUsedVtaAskIds: UsedVtaAskIds = {
   },
 }
 
-/** The answer's body: the code's one-time id and the VTA's DID, nothing else. */
+/** The answer to Yes: the code's one-time id, the VTA's DID and the decision, nothing else. */
 export const vtaAskAnswer = (id: string, vtaDid: string): Record<string, unknown> => ({ id, vtaDid, decision: 'yes' })
 
 /** The answer to No: the code's one-time id and the decision, with no VTA address. */
