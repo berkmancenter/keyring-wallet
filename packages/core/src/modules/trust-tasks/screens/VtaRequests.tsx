@@ -45,7 +45,7 @@ import { requestsView } from './requestsView'
 import { useRoomAboveTabBar } from './aboveTabBar'
 
 type Nav = {
-  getState: () => { index?: number; routeNames?: string[] } | undefined
+  getState: () => { index?: number; routeNames?: string[]; routes?: { name: string }[] } | undefined
   goBack: () => void
   navigate: (name: string, params?: object) => void
   replace: (name: string) => void
@@ -91,6 +91,19 @@ export const MemoryAccessRequestCard: React.FC<{ approval: VtiApproval; onOpen: 
  */
 export function requestsHome(routeNames: readonly string[] | undefined, home: Screens): Screens {
   return routeNames?.includes(Screens.AiAgents) ? Screens.AiAgents : home
+}
+
+/**
+ * Where the way back from Requests leads: the screen under it in its stack, else {@link requestsHome}. Undefined when
+ * a screen is under it but the stack does not say which.
+ */
+export function requestsBackTo(
+  state: { index?: number; routeNames?: readonly string[]; routes?: readonly { name: string }[] } | undefined,
+  home: Screens
+): string | undefined {
+  const index = Number(state?.index ?? 0)
+  if (index > 0) return state?.routes?.[index - 1]?.name
+  return requestsHome(state?.routeNames, home)
 }
 
 const VtaRequests: React.FC = () => {
@@ -200,13 +213,18 @@ const VtaRequests: React.FC = () => {
     link: { color: ColorPalette.brand.link, textDecorationLine: 'underline' },
   })
 
+  // Its words say where it leads: "Back to AI agents" when that is where it goes, else "Back to your agent".
+  const backWords =
+    requestsBackTo(navigation.getState(), agentHomeScreen(state.link)) === Screens.AiAgents
+      ? t('Requests.BackToAiAgents')
+      : t('Requests.BackToAgent')
   // After a decision, going back is the next step, so it is a button. With
   // nothing to decide it is only a way out, so it is a link: the screen's one
   // button is then what can be done here (Alberto, 10-06).
   const backIsTheNextStep = Boolean(view.decided) || view.expired.length > 0
   const backToAgent = backIsTheNextStep ? (
     <Button
-      title={t('Requests.BackToAgent')}
+      title={backWords}
       buttonType={ButtonType.Secondary}
       onPress={toAgent}
       testID={testIdWithKey('RequestsBackToAgent')}
@@ -219,7 +237,7 @@ const VtaRequests: React.FC = () => {
       hitSlop={8}
       testID={testIdWithKey('RequestsBackToAgent')}
     >
-      <ThemedText style={styles.link}>{t('Requests.BackToAgent')}</ThemedText>
+      <ThemedText style={styles.link}>{backWords}</ThemedText>
     </Pressable>
   )
 
