@@ -15,6 +15,7 @@
  * @module trust-tasks/screens/VtaAgentSettings
  */
 import { useAgent } from '@bifold/react-hooks'
+import Clipboard from '@react-native-clipboard/clipboard'
 import { useNavigation, useRoute } from '@react-navigation/native'
 import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -58,6 +59,9 @@ const VtaAgentSettings: React.FC = () => {
   const [unlinkOpen, setUnlinkOpen] = useState(askedToUnlink)
   const [unlinkTarget, setUnlinkTarget] = useState<string>()
   const [detailsOpen, setDetailsOpen] = useState(false)
+  // The agent whose address was last copied: "Copied" belongs to that agent
+  // only, so a switch to another one shows "Copy" again.
+  const [copiedDid, setCopiedDid] = useState<string>()
   const [personas, setPersonas] = useState<VtiPersona[]>()
   const scrollRef = useRef<ScrollView>(null)
 
@@ -361,6 +365,27 @@ const VtaAgentSettings: React.FC = () => {
               <ThemedText style={styles.mono} selectable>
                 {link.vtaDid}
               </ThemedText>
+              {/* Copy the agent's address (its DID), to paste into a site or
+                  form that asks for it. Before, the only Copy was on the
+                  screens that set up a new agent. */}
+              <Pressable
+                style={styles.row}
+                onPress={() => {
+                  Clipboard.setString(link.vtaDid)
+                  setCopiedDid(link.vtaDid)
+                }}
+                accessibilityRole="button"
+                testID={testIdWithKey(VtaAgentSettingsIds.detailsCopyAgent)}
+              >
+                <Icon
+                  name={copiedDid === link.vtaDid ? 'check' : 'content-copy'}
+                  size={16}
+                  color={ColorPalette.brand.link}
+                />
+                <ThemedText style={{ color: ColorPalette.brand.link }}>
+                  {copiedDid === link.vtaDid ? t('VtaLink.KeyCopied') : t('VtaLink.CopyKey')}
+                </ThemedText>
+              </Pressable>
               <ThemedText style={styles.muted}>{t('VtaLink.DetailsPhoneKey')}</ThemedText>
               <ThemedText style={styles.mono} selectable>
                 {state.managerDid ?? '—'}
