@@ -18,6 +18,8 @@
  */
 
 import { isAgentConnectEnabled } from '../../connected-agents/agentConnectFlag'
+import { isD63PairingEnabled } from '../../connected-agents/d63Flag'
+import { readMediator } from '../../connected-agents/pairClaim/mediators'
 
 import { isSharedConnectEnabled, isSharedConnectLabelEnabled } from './sharedConnectFlag'
 
@@ -167,6 +169,22 @@ export const AGENT_CONNECT_TRIGGER_FLOW: TriggerFlow = {
   maxLifetimeSeconds: AGENT_CONNECT_MAX_LIFETIME_SECONDS,
 }
 
+/**
+ * D63 pairing's code (docs/plans/agent-connect-plan/2026-12-01-bam-4.md finding 3): the same flow at 0.2, which adds
+ * `_m` (the mediator both sides meet on) and `_n` (the agent's own name). Read only while the D63 developer switch is
+ * on; with it off, 0.2 is refused as before.
+ */
+export const AGENT_CONNECT_D63_MINOR = 2
+
+/** The agent-connect flow with D63's 0.2 read as well as 0.1. Same limits: 251 bytes, 5 minutes, a `did:key`. */
+export const AGENT_CONNECT_D63_TRIGGER_FLOW: TriggerFlow = {
+  ...AGENT_CONNECT_TRIGGER_FLOW,
+  supported: { '0': [1, AGENT_CONNECT_D63_MINOR] },
+}
+
+/** The most of `_n` kept, in characters (bam-5 R10). */
+export const AGENT_NAME_MAX = 20
+
 /** A string's length in UTF-8 bytes, counted without an encoder. */
 export function utf8ByteLength(text: string): number {
   let bytes = 0
@@ -219,7 +237,9 @@ export const KEYRING_TRIGGER_CONFIG: TriggerConfig = {
 export function activeTriggerConfig(): TriggerConfig {
   const extra = [
     ...(isSharedConnectEnabled() ? [SHARED_CONNECT_TRIGGER_FLOW] : []),
-    ...(isAgentConnectEnabled() ? [AGENT_CONNECT_TRIGGER_FLOW] : []),
+    ...(isAgentConnectEnabled()
+      ? [isD63PairingEnabled() ? AGENT_CONNECT_D63_TRIGGER_FLOW : AGENT_CONNECT_TRIGGER_FLOW]
+      : []),
   ]
   if (extra.length === 0) return KEYRING_TRIGGER_CONFIG
   return { ...KEYRING_TRIGGER_CONFIG, flows: [...(KEYRING_TRIGGER_CONFIG.flows ?? []), ...extra] }
@@ -240,6 +260,16 @@ export type TriggerAccept = {
    * on. Unverified: the sender wrote it, and nothing vouches for it.
    */
   label?: string
+  /**
+   * `_m` read to the mediator's host (bam-5 R10), only for an agent-connect 0.2 link. The phone signs in there and names
+   * it in its claim (R11).
+   */
+  mediator?: string
+  /**
+   * `_n`, sanitised and cut to {@link AGENT_NAME_MAX} characters, only for an agent-connect 0.2 link that has one. The
+   * agent's own name: nothing vouches for it, and with none the screen says "An agent" (R10).
+   */
+  agentName?: string
 }
 
 export type TriggerReject = { outcome: 'reject'; reason: string; ui: TriggerUi }
@@ -251,6 +281,8 @@ const UI_FOR_REASON: Record<string, TriggerUi> = {
   'unsupported-vid': 'update',
   'unknown-flow': 'update',
   'unsupported-version': 'update',
+  // bam-5 R10: "This code uses a mediator your Keyring doesn't know. Update Keyring."
+  'unknown-mediator': 'update',
   expired: 'expired',
   'no-common-transport': 'unreachable',
   'not-ours': 'pass-on',
@@ -386,7 +418,7 @@ function fromProblem(value: string, readsPeer: boolean): string | undefined {
  * plain space and runs of them collapsed, then cut to {@link SHARED_CONNECT_LABEL_MAX} code points. Returns
  * undefined when nothing is left. It is still unverified text: the screen says so, and nothing logs it.
  */
-export function sanitizeLabel(raw: string): string | undefined {
+export function sanitizeLabel(raw: string, max: number = SHARED_CONNECT_LABEL_MAX): string | undefined {
   const out: string[] = []
   for (const ch of String(raw).normalize('NFC')) {
     const cp = ch.codePointAt(0) as number
@@ -425,7 +457,7 @@ export function sanitizeLabel(raw: string): string | undefined {
     if (!dropped) out.push(ch)
   }
   const collapsed = out.join('').replace(/ {2,}/g, ' ').trim()
-  const cut = [...collapsed].slice(0, SHARED_CONNECT_LABEL_MAX).join('').trim()
+  const cut = [...collapsed].slice(0, max).join('').trim()
   return cut === '' ? undefined : cut
 }
 
@@ -569,6 +601,8 @@ export function readTrigger(
   const ignored: string[] = []
   const readLabel = isSharedConnectLabelEnabled()
   let rawLabel: string | undefined
+  // `_m` and `_n` are read only on an agent-connect 0.2 link, and the flow is not known yet: kept here, used at step 8a.
+  const d63Params: [string, string][] = []
   for (const [name, value] of pairs) {
     if (name === '_label' && readLabel) {
       if (rawLabel !== undefined) return reject('repeated-param')
@@ -577,6 +611,7 @@ export function readTrigger(
       if (name in fields) return reject('repeated-param')
       fields[name] = value
     } else if (name.startsWith('_')) {
+      if (name === '_m' || name === '_n') d63Params.push([name, value])
       ignored.push(`fragment.${name}`)
     }
   }
@@ -618,6 +653,22 @@ export function readTrigger(
     task = { uri: type.uri, major: type.major, minor: type.minor }
   }
 
+  // 8a. D63's members (bam-4 finding 3, bam-5 R10), on an agent-connect 0.2 link only. `_m` must be there: without it
+  // the phone has no mediator to meet the agent on. On any other link both stay ignored, as before.
+  let d63: { mediator: string; agentName?: string } | undefined
+  if (flow?.typeBase === AGENT_CONNECT_FLOW && task?.major === 0 && task.minor === AGENT_CONNECT_D63_MINOR) {
+    const m = d63Params.filter(([name]) => name === '_m').map(([, value]) => value)
+    const n = d63Params.filter(([name]) => name === '_n').map(([, value]) => value)
+    if (m.length > 1 || n.length > 1) return reject('repeated-param')
+    if (m.length === 0) return reject('missing-mediator')
+    const mediator = readMediator(m[0])
+    if (mediator.kind === 'unknownId') return reject('unknown-mediator')
+    if (mediator.kind === 'malformed') return reject('bad-mediator')
+    const agentName = n.length === 1 ? sanitizeLabel(n[0], AGENT_NAME_MAX) : undefined
+    d63 = { mediator: mediator.host, ...(agentName ? { agentName } : {}) }
+    ignored.splice(0, ignored.length, ...ignored.filter((name) => name !== 'fragment._m' && name !== 'fragment._n'))
+  }
+
   // 9. The flow's own rules for the contact and the expiry.
   if (flow) {
     const allowed = flow.allowedVidTypes
@@ -646,6 +697,7 @@ export function readTrigger(
     ...(flow?.flow === SHARED_CONNECT_TRIGGER_FLOW.flow && rawLabel !== undefined && sanitizeLabel(rawLabel)
       ? { label: sanitizeLabel(rawLabel) }
       : {}),
+    ...(d63 ?? {}),
   }
 }
 

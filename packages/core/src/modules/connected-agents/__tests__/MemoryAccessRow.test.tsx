@@ -40,7 +40,7 @@ const rows = (connections: HcpConnection[], over: Partial<MemoryAccessRowProps> 
       ))}
     </BasicAppContext>
   )
-  return { tree, ...on }
+  return { tree, ...on, onRemove: (over.onRemove ?? jest.fn()) as jest.Mock }
 }
 
 it("draws one row per connection, with its name, what it is here for, and hcpStatus's words", () => {
@@ -123,6 +123,58 @@ it('made through another VTA: says so, as the base rows do; CONTROL: not otherwi
   const other = rows([HCP_REVOKED.telling], { otherVta: true }).tree
   expect(other.getByTestId(id('HcpAgentRowOtherVta'))).toHaveTextContent('ConnectedAgents.OtherVtaLine')
   expect(rows([HCP_REVOKED.telling]).tree.queryByTestId(id('HcpAgentRowOtherVta'))).toBeNull()
+})
+
+// Remove on an ended row (revoked or expired), and "Removing…" while it runs.
+it('Remove shows on an ended row only (expired or revoked), and calls back with its handle', () => {
+  const { tree, onRemove } = rows([HCP_CONNECTED, HCP_EXPIRED, HCP_REVOKED.told], { onRemove: jest.fn() })
+  const remove = tree.getAllByTestId(id('HcpAgentRowRemove'))
+  expect(remove.map((r) => r.props.accessibilityLabel)).toEqual([
+    `${en('Remove')}, Travel agent`,
+    `${en('Remove')}, Notes helper`,
+  ])
+  fireEvent.press(remove[0])
+  expect(onRemove.mock.calls).toEqual([[hcpHandle(HCP_EXPIRED)]])
+})
+
+it('CONTROL: a connected row has Revoke and no Remove', () => {
+  const { tree } = rows([HCP_CONNECTED], { onRemove: jest.fn() })
+  expect(tree.queryByTestId(id('HcpAgentRowRemove'))).toBeNull()
+  expect(tree.getByTestId(id('HcpAgentRowRevoke'))).toBeTruthy()
+})
+
+it('no Remove without a handler, even on an ended row', () => {
+  expect(rows([HCP_EXPIRED, HCP_REVOKED.told]).tree.queryByTestId(id('HcpAgentRowRemove'))).toBeNull()
+})
+
+it('a row being removed shows "Removing…" in place of its actions; another keeps its own', () => {
+  const one = render(
+    <BasicAppContext>
+      <MemoryAccessRow
+        connection={HCP_EXPIRED}
+        now={HCP_LIST_NOW}
+        formatTime={formatTime}
+        onOpen={jest.fn()}
+        onRevoke={jest.fn()}
+        onWhatItSaw={jest.fn()}
+        onRemove={jest.fn()}
+        removing
+      />
+      <MemoryAccessRow
+        connection={HCP_REVOKED.told}
+        now={HCP_LIST_NOW}
+        formatTime={formatTime}
+        onOpen={jest.fn()}
+        onRevoke={jest.fn()}
+        onWhatItSaw={jest.fn()}
+        onRemove={jest.fn()}
+      />
+    </BasicAppContext>
+  )
+  expect(one.getAllByTestId(id('HcpAgentRowRemoving'))).toHaveLength(1)
+  expect(one.getByText(en('Removing'))).toBeTruthy()
+  expect(one.getAllByTestId(id('HcpAgentRowRemove'))).toHaveLength(1)
+  expect(one.getAllByTestId(id('HcpAgentRowWhatItSaw'))).toHaveLength(1)
 })
 
 describe('a grant approved from Requests', () => {

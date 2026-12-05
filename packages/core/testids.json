@@ -944,6 +944,8 @@
     "HcpAgentRowKind": ["src/modules/connected-agents/components/MemoryAccessRow.tsx"],
     "HcpAgentRowOpen": ["src/modules/connected-agents/components/MemoryAccessRow.tsx"],
     "HcpAgentRowOtherVta": ["src/modules/connected-agents/components/MemoryAccessRow.tsx"],
+    "HcpAgentRowRemove": ["src/modules/connected-agents/components/MemoryAccessRow.tsx"],
+    "HcpAgentRowRemoving": ["src/modules/connected-agents/components/MemoryAccessRow.tsx"],
     "HcpAgentRowRevoke": ["src/modules/connected-agents/components/MemoryAccessRow.tsx"],
     "HcpAgentRowUnchecked": ["src/modules/connected-agents/components/MemoryAccessRow.tsx"],
     "HcpAgentRowWhatItSaw": ["src/modules/connected-agents/components/MemoryAccessRow.tsx"],

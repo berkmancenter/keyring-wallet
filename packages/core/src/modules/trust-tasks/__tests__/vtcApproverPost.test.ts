@@ -16,8 +16,7 @@ import {
   sendToTheCommunity,
   type Sending,
 } from '../vtcApprover/communityPost'
-import { agentRefuses } from '../vtcApprover/gate'
-import { holdCount, refreshHolds } from '../vtcApprover/holds'
+import { acceptTicket, holdCount, noteAccepted, refreshHolds } from '../vtcApprover/holds'
 import { lockCount } from '../vtcApprover/lockCount'
 import { aboutSigned, markSigned, signedOnce } from '../vtcApprover/signedDocument'
 import { setVtcApproverEnabled, VTC_APPROVER_REMOTE_OFF } from '../vtcApprover/vtcApproverFlag'
@@ -100,11 +99,10 @@ const errorOf = (result: Promise<unknown>) =>
   )
 const LINKED = [{ vtaDid: VTA }]
 
-/** The holds start held until the stored links are read once: these agents are linked. */
+/** Every agent is held until the stored links are read once and it has let this phone in: these have. */
 beforeAll(async () => {
-  expect(await refreshHolds({ links: async () => LINKED, refusedNow: () => false }, { endForAgent: jest.fn() })).toBe(
-    true
-  )
+  expect(await refreshHolds(async () => LINKED, { endForAgent: jest.fn() })).toBe(true)
+  for (const { vtaDid } of LINKED) expect(noteAccepted(acceptTicket(vtaDid))).toEqual(expect.any(Function))
 })
 
 const state = (changes: Record<string, unknown> = {}) =>
@@ -244,14 +242,6 @@ describe('what is certainly not sent', () => {
     expect(await notSent(byIdentity({ approver: undefined, locks: lockCount() - 1 }))).toBe('locked')
   })
 
-  test('an agent refuses this phone only when its own link says so', () => {
-    state({ link: { kind: 'revoked', vtaDid: VTA } })
-    expect(agentRefuses(VTA)).toBe(true)
-    expect(agentRefuses('did:web:other.example')).toBe(false)
-    state()
-    expect(agentRefuses(VTA)).toBe(false)
-  })
-
   test('while its agent is held, and what was made before a hold started', async () => {
     const pair = { token: 'post-1', vtaDid: VTA }
     const before = byIdentity()
@@ -260,9 +250,7 @@ describe('what is certainly not sent', () => {
     expect(await notSent(byIdentity())).toBe('held')
     DeviceEventEmitter.emit(VTA_UNLINK_OVER_EVENT, pair)
     expect(await notSent(byIdentity())).toBe('held')
-    expect(await refreshHolds({ links: async () => LINKED, refusedNow: () => false }, { endForAgent: jest.fn() })).toBe(
-      true
-    )
+    expect(await refreshHolds(async () => LINKED, { endForAgent: jest.fn() })).toBe(true)
     // The hold is lifted, but what was made before it started stays refused.
     expect(await notSent(before)).toBe('held')
     expect(await sendToTheCommunity(byIdentity(), sending())).toEqual({})

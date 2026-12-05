@@ -2073,11 +2073,11 @@ describe('the HCP routes (backlog 4 part 5)', () => {
     it("Save adds the text through useHcpActions().newMemory, in the app's language, and goes back once saved", async () => {
       hcpActions.newMemory.mockResolvedValue({ ok: true, entry: {} })
       const { view, nav } = memory()
-      expect(view.getByText('Add a memory for "Notes helper"')).toBeTruthy()
+      expect(view.getByText('Add a note about you')).toBeTruthy()
       save(view, "I'm vegetarian")
       await waitFor(() => expect(nav.goBack).toHaveBeenCalledTimes(1))
       expect(Toast.show).toHaveBeenCalledTimes(1)
-      expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ text1: 'Memory saved.' }))
+      expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ text1: 'Note saved.' }))
       expect(hcpActions.newMemory).toHaveBeenCalledTimes(1)
       expect(hcpActions.newMemory).toHaveBeenCalledWith({
         text: "I'm vegetarian",
@@ -2126,23 +2126,12 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(view.getByTestId(id('HcpAgentDetails'))).toBeTruthy()
       expect(view.getByText('Notes helper')).toBeTruthy()
       expect(view.getByTestId(id('HcpAgentDetailsStatus'))).toBeTruthy()
-      expect(view.getByText('ConnectedAgents.WhatItRemembers')).toBeTruthy()
-      expect(view.getByTestId(id('HcpAgentDetailsNewMemory'))).toBeTruthy()
+      expect(view.queryByText('ConnectedAgents.WhatItRemembers')).toBeNull()
+      expect(view.queryByTestId(id('HcpAgentDetailsNewMemory'))).toBeNull()
       expect(view.getByTestId(id('HcpAgentDetailsRevoke'))).toBeTruthy()
       // the base hooks are never the ones read
       expect(mockHooks.useAgentConnection).not.toHaveBeenCalled()
       expect(mockHooks.useAgentConnections).not.toHaveBeenCalled()
-    })
-
-    it('New memory, under "What <name> remembers", opens HcpNewMemory by its id and name (frame 51)', () => {
-      const nav = navigation()
-      const view = details(nav)
-      fireEvent.press(view.getByTestId(id('HcpAgentDetailsNewMemory')))
-      expect(nav.navigate).toHaveBeenCalledTimes(1)
-      expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpNewMemory, { id: HCP_CONNECTION.id, name: 'Notes helper' })
-      // nothing is saved or revoked from here
-      expect(hcpActions.newMemory).not.toHaveBeenCalled()
-      expect(hcpActions.revoke).not.toHaveBeenCalled()
     })
 
     it('"What it saw" opens HcpWhatItSaw by its id and name, with the short label read aloud as the title', () => {

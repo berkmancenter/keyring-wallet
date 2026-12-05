@@ -173,6 +173,42 @@ describe('a room opened newest first', () => {
     expect(result.current.loadingOlder).toBe(false)
   })
 
+  test('"load older" says when it is asked and when its page is drawn, with its posts, rounds and key windows', async () => {
+    const { service } = roomOf(100)
+    const notes: string[] = []
+    ;(service as unknown as { note: (line: string) => void }).note = (line) => void notes.push(line)
+    const { result } = await open(service)
+    await loadOlder(result)
+    expect(notes).toContainEqual(expect.stringMatching(/older page asked: 10 more after 10$/))
+    expect(notes).toContainEqual(
+      expect.stringMatching(/older page drawn: 10 more posts in \d+ ms, 1 read round, 0 key windows$/)
+    )
+  })
+
+  test('past the window, the drawn line counts the key window it asked', async () => {
+    const { service } = roomOf(100)
+    const notes: string[] = []
+    ;(service as unknown as { note: (line: string) => void }).note = (line) => void notes.push(line)
+    const { result } = await open(service)
+    for (let i = 0; i < ROOM_HEAD_WINDOW / POSTS_PAGE; i++) await loadOlder(result)
+    const drawn = notes.filter((line) => line.includes('older page drawn'))
+    expect(drawn).toHaveLength(ROOM_HEAD_WINDOW / POSTS_PAGE)
+    expect(drawn.at(-1)).toMatch(/1 key window$/)
+  })
+
+  test('a window that fails says how long the load ran', async () => {
+    const { service } = roomOf(100)
+    const notes: string[] = []
+    ;(service as unknown as { note: (line: string) => void }).note = (line) => void notes.push(line)
+    const { result } = await open(service)
+    for (let i = 0; i < 5; i++) await loadOlder(result)
+    service.listNotes.mockImplementationOnce(async () => {
+      throw new Error('the agent did not answer')
+    })
+    await loadOlder(result)
+    expect(notes).toContainEqual(expect.stringMatching(/older page failed after \d+ ms$/))
+  })
+
   test('a window that fails ends the load, and the next "load older" asks it again', async () => {
     const { service } = roomOf(100)
     const { result } = await open(service)

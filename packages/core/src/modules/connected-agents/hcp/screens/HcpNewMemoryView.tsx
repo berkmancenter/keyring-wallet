@@ -60,9 +60,9 @@ export interface HcpNewMemoryViewProps {
 }
 
 /**
- * The HCP new memory (canvas frame 51; companion finding 6; backlog Section C, U3): "Add a memory for "<name>"", the
- * field "What should it know?" (multiline, at most {@link HCP_MEMORY_MAX_CHARS} characters), "Saved as something you
- * said." and "Save". The header and where it opens from are the navigator's and the wiring's.
+ * The HCP new memory (canvas frame 51; companion finding 6; backlog Section C, U3): "Add a note about you", the
+ * field "What should your tools know about you?" (multiline, at most {@link HCP_MEMORY_MAX_CHARS} characters), the
+ * line on who can read it and "Save". The header and where it opens from are the navigator's and the wiring's.
  *
  * - "Save" is disabled until `hcpMemoryTextValid(text)`: 1 to 4096 characters after trimming.
  * - `ok`: calls `onDone`, once, and the view is spent.

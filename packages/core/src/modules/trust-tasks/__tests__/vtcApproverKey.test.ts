@@ -11,7 +11,7 @@ import { VTA_UNLINK_BEGUN_EVENT, VTA_UNLINK_OVER_EVENT } from '../module/unlinkE
 import { ApproverKeys } from '../vtcApprover/approverKey'
 import { approverKeysAvailable } from '../vtcApprover/availability'
 import { GenericRecordsApproverStore, type ApproverRecord } from '../vtcApprover/approverRecords'
-import { refreshHolds } from '../vtcApprover/holds'
+import { acceptTicket, noteAccepted, refreshHolds } from '../vtcApprover/holds'
 
 jest.mock('react-native-keychain', () => {
   const items = new Map<string, { username: string; password: string; options: Record<string, unknown> }>()
@@ -70,11 +70,10 @@ function walletAgent() {
 
 const LINKED = [{ vtaDid: 'did:web:vta.example' }, { vtaDid: 'did:web:vta2.example' }]
 
-/** The holds start held until the stored links are read once: these agents are linked. */
+/** Every agent is held until the stored links are read once and it has let this phone in: these have. */
 beforeAll(async () => {
-  expect(await refreshHolds({ links: async () => LINKED, refusedNow: () => false }, { endForAgent: jest.fn() })).toBe(
-    true
-  )
+  expect(await refreshHolds(async () => LINKED, { endForAgent: jest.fn() })).toBe(true)
+  for (const { vtaDid } of LINKED) expect(noteAccepted(acceptTicket(vtaDid))).toEqual(expect.any(Function))
 })
 
 const PLACE = {
@@ -310,7 +309,7 @@ describe('signing', () => {
   describe('while its agent is held', () => {
     const lift = async (pair: { token: string; vtaDid: string }) => {
       DeviceEventEmitter.emit(VTA_UNLINK_OVER_EVENT, pair)
-      expect(await refreshHolds({ links: async () => LINKED, refusedNow: () => false }, keys)).toBe(true)
+      expect(await refreshHolds(async () => LINKED, keys)).toBe(true)
     }
 
     test('it signs nothing, and signs again once the hold is lifted', async () => {

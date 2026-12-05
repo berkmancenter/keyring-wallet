@@ -38,6 +38,7 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: '#E7E7E9' },
   action: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   rule: { borderLeftWidth: 1, borderLeftColor: '#E7E7E9' },
+  removing: { flex: 1, paddingVertical: 14, textAlign: 'center' },
   link: { fontFamily: 'SourceSans3-Bold', fontSize: 17, color: AGENT_COLORS.primary },
   danger: { fontFamily: 'SourceSans3-Bold', fontSize: 17, color: AGENT_COLORS.danger },
 })
@@ -53,6 +54,10 @@ export interface MemoryAccessRowProps {
   onWhatItSaw: (id: string) => void
   /** Made through a VTA other than the one linked now: a line says so, as on the base list's rows. */
   otherVta?: boolean
+  /** "Remove", on an ended row only (revoked or expired); left out, not drawn. */
+  onRemove?: (id: string) => void
+  /** Its removal is running: "Removing…" in place of its actions. */
+  removing?: boolean
 }
 
 /**
@@ -68,6 +73,8 @@ const MemoryAccessRow: React.FC<MemoryAccessRowProps> = ({
   onRevoke,
   onWhatItSaw,
   otherVta,
+  onRemove,
+  removing,
 }) => {
   const { t, i18n } = useTranslation()
   const hcp = useHcpCopy()
@@ -79,6 +86,9 @@ const MemoryAccessRow: React.FC<MemoryAccessRowProps> = ({
   const tone = HCP_CHIP_TONE[status.key]
   const connected = status.key === 'StatusConnectedUntil'
   const revokeWord = hcp('Revoke')
+  const removeWord = hcp('Remove')
+  const ended = status.key === 'StatusRevoked' || status.key === 'StatusExpired'
+  const canRemove = ended && onRemove !== undefined && !removing
   return (
     <View style={[styles.card, !connected && styles.ended]} testID={testIdWithKey('HcpAgentRow')}>
       <TouchableOpacity
@@ -111,28 +121,48 @@ const MemoryAccessRow: React.FC<MemoryAccessRowProps> = ({
           {hcp('ConnectionUnchecked', { name: c.name })}
         </ThemedText>
       ) : null}
-      <View style={styles.actions}>
-        <TouchableOpacity
-          style={styles.action}
-          onPress={() => onWhatItSaw(id)}
-          accessibilityRole="button"
-          accessibilityLabel={hcpWhatItSawText({ key: 'WhatItSawTitle', params: { name: c.name } }, lang)}
-          testID={testIdWithKey('HcpAgentRowWhatItSaw')}
-        >
-          <ThemedText style={styles.link}>{hcpWhatItSawText({ key: 'WhatItSawAction' }, lang)}</ThemedText>
-        </TouchableOpacity>
-        {connected ? (
+      {removing ? (
+        // Its removal is running: this line in place of its actions.
+        <View style={styles.actions}>
+          <ThemedText style={[styles.unchecked, styles.removing]} testID={testIdWithKey('HcpAgentRowRemoving')}>
+            {hcp('Removing')}
+          </ThemedText>
+        </View>
+      ) : (
+        <View style={styles.actions}>
           <TouchableOpacity
-            style={[styles.action, styles.rule]}
-            onPress={() => onRevoke(id)}
+            style={styles.action}
+            onPress={() => onWhatItSaw(id)}
             accessibilityRole="button"
-            accessibilityLabel={`${revokeWord}, ${c.name}`}
-            testID={testIdWithKey('HcpAgentRowRevoke')}
+            accessibilityLabel={hcpWhatItSawText({ key: 'WhatItSawTitle', params: { name: c.name } }, lang)}
+            testID={testIdWithKey('HcpAgentRowWhatItSaw')}
           >
-            <ThemedText style={styles.danger}>{revokeWord}</ThemedText>
+            <ThemedText style={styles.link}>{hcpWhatItSawText({ key: 'WhatItSawAction' }, lang)}</ThemedText>
           </TouchableOpacity>
-        ) : null}
-      </View>
+          {connected ? (
+            <TouchableOpacity
+              style={[styles.action, styles.rule]}
+              onPress={() => onRevoke(id)}
+              accessibilityRole="button"
+              accessibilityLabel={`${revokeWord}, ${c.name}`}
+              testID={testIdWithKey('HcpAgentRowRevoke')}
+            >
+              <ThemedText style={styles.danger}>{revokeWord}</ThemedText>
+            </TouchableOpacity>
+          ) : null}
+          {canRemove ? (
+            <TouchableOpacity
+              style={[styles.action, styles.rule]}
+              onPress={() => onRemove?.(id)}
+              accessibilityRole="button"
+              accessibilityLabel={`${removeWord}, ${c.name}`}
+              testID={testIdWithKey('HcpAgentRowRemove')}
+            >
+              <ThemedText style={styles.danger}>{removeWord}</ThemedText>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      )}
     </View>
   )
 }

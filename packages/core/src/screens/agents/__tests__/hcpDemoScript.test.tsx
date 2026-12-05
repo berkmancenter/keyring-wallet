@@ -350,7 +350,7 @@ describe('the HCP V0 demo script, on Keyring', () => {
       <HcpAgentDetailsScreen {...screenProps(detailsNav, { connectionId: CLIENT_VID, name: NAME })} />
     )
     await waitFor(() => expect(details.getByTestId(id('HcpAgentDetails'))).toBeTruthy())
-    expect(details.getByTestId(id('HcpAgentDetailsMemories'))).toBeTruthy()
+    expect(details.queryByTestId(id('HcpAgentDetailsMemories'))).toBeNull()
     expect(details.getByTestId(id('HcpAgentDetailsRevoke'))).toBeTruthy()
     expect(details.getByTestId(id('HcpAgentDetailsWhatItSaw'))).toBeTruthy()
     await waitFor(() => expect(details.getByTestId(id('HcpAnswersRow'))).toBeTruthy())
@@ -372,9 +372,8 @@ describe('the HCP V0 demo script, on Keyring', () => {
     await waitFor(() => expect(details.queryByTestId(id('HcpAnswersSheet'))).toBeNull())
     expect(details.getByTestId(id('HcpAnswersSwitch')).props.accessibilityState).toMatchObject({ checked: true })
 
-    // New memory, under "What <name> remembers", opens the new memory.
-    fireEvent.press(details.getByTestId(id('HcpAgentDetailsNewMemory')))
-    expect(detailsNav.navigate).toHaveBeenCalledWith(Screens.HcpNewMemory, { id: CLIENT_VID, name: NAME })
+    // The details no longer draw "What <name> remembers" or "New memory": a note is added from the agents list.
+    expect(details.queryByTestId(id('HcpAgentDetailsNewMemory'))).toBeNull()
     details.unmount()
 
     // 6. "I'm vegetarian": a person-declared general_preferences entry, tokenless. Its subject is not the manager DID:
