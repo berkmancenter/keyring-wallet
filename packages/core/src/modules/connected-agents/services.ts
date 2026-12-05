@@ -60,6 +60,7 @@ import {
   settleKeepConnected,
   type KeepConnectedPorts,
 } from './keepConnected'
+import { revokeLinkedAgent } from './linked/revoke'
 import {
   connectGuard,
   countMemory,
@@ -493,6 +494,15 @@ export function connectedAgentsServices(
       isAgentRoomsEnabled()
         ? setAnswersOthers(answersPorts(), agentId, on)
         : Promise.resolve({ ok: false, code: 'notOffered' }),
+    // Q11: the combined Revoke, over the same deps each half's own Revoke uses (`useRevokeDeps`, `useHcpActions`).
+    revokeLinked: (agentId) =>
+      revokeLinkedAgent(
+        {
+          base: revokeDeps,
+          ...(hcp ? { hcp: { port: hcp.port, store: hcp.store, clock: hcp.clock, vtaDid: hcp.vtaDid } } : {}),
+        },
+        agentId
+      ),
   }
   // Step 7.10's revoke, for the routed container's own `revokeAgentConnection(deps, id)` (`useRevokeDeps`): the same
   // store and VTA calls the reconcile uses, so a revoke left `revoking` is the one the reconcile runs again. `tellAgent`

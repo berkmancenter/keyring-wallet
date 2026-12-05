@@ -24,6 +24,7 @@ import { countNotice } from './memories'
 import type { AgentConnectChoice, NumberEntry, PairingLink, PairingState } from './pairing'
 import { personaInText } from './personaNames'
 import type { RevokeDeps } from './revoke'
+import type { LinkedRevokeAnswer } from './linked/revoke'
 import { agentContacts, viewOf, type Reachability } from './status'
 import type { AgentConnection, AgentView, CreateMemoryResult, PickerMemory } from './types'
 import { usePersonaNames } from './usePersonaNames'
@@ -151,6 +152,12 @@ export interface AgentActionsPort {
    * the control's intent. Optional, so services built without it (tests, the HCP lane's fakes) still type.
    */
   setAnswersOthers?(agentId: string, on: boolean): Promise<AnswersOthersResult>
+  /**
+   * Q11's combined Revoke for an agent linked both ways (`connected-agents/linked/revoke.ts`): the grant, then the
+   * entry, each half answered as where it stands. A half that already ended is not sent again, so it is also "Try
+   * again". Optional, so services built without it (tests, fakes) still type.
+   */
+  revokeLinked?(agentId: string): Promise<LinkedRevokeAnswer>
 }
 
 const ServicesContext = createContext<ConnectedAgentsServices | undefined>(undefined)
