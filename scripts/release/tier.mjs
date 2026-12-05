@@ -32,9 +32,45 @@
 // server-side packages) raises nothing, whatever its lines say.
 // policy "store" moves an "ota" change to "store" (listed under "held"); policy "strict" moves it to "ota-strict"
 // (listed under "strict"); policy "advisory" (or none) is shown only. Store wins over strict.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// tier.mjs imports NOTHING from storedDeletes.mjs: a missing or broken file must fail only the shadow's child, never
+// stop tier.mjs from loading at publish (ota-deploy-strict.test.mjs copies tier.mjs alone, and so proves it).
+const STORED_DELETES = 'deletes stored records';
+
+/**
+ * The stored-deletes shadow (storedDeletes.mjs), run as a child process by path, with a heap cap and a timeout, so
+ * nothing it does can end tier.mjs: a missing file, a non-zero exit (a broken file among them), a signal, a timeout or
+ * output that is not its JSON is { available: false, reason }.
+ * TIER_SHADOW_HEAP_MB and TIER_SHADOW_TIMEOUT_MS change the two limits (tests force a timeout with them). The timeout is
+ * 60 s by default, eight times the measured 7.5 s: the publish job runs tier.mjs twice, so a hang costs twice the limit.
+ */
+export function storedDeletesShadow(range, { repo = repoRoot } = {}) {
+  const heap = Number(process.env.TIER_SHADOW_HEAP_MB) || 3072;
+  const timeout = Number(process.env.TIER_SHADOW_TIMEOUT_MS) || 60_000;
+  const script = path.join(repo, 'scripts', 'release', 'storedDeletes.mjs');
+  if (!existsSync(script)) return { available: false, reason: 'scripts/release/storedDeletes.mjs is not here' };
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const r = spawnSync(process.execPath, [`--max-old-space-size=${heap}`, script, '--range', range], {
+    encoding: 'utf8',
+    timeout,
+    maxBuffer: 64 * 1024 * 1024,
+    env,
+  });
+  if (r.error && r.error.code === 'ETIMEDOUT') return { available: false, reason: `the type pass ran past ${timeout} ms` };
+  if (r.error) return { available: false, reason: `the type pass could not start: ${r.error.message}` };
+  if (r.signal) return { available: false, reason: `the type pass ended on ${r.signal}` };
+  if (r.status !== 0) return { available: false, reason: `the type pass exited ${r.status}: ${String(r.stderr).trim().split('\n').pop() || 'no message'}` };
+  try {
+    return JSON.parse(r.stdout);
+  } catch {
+    return { available: false, reason: 'the type pass printed something other than its JSON' };
+  }
+}
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -285,6 +321,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     const files = arg('--files') ? arg('--files').split(',').map((s) => s.trim()).filter(Boolean) : changedFiles(arg('--range'));
     const r = verdict(files, { added: arg('--range') ? addedLines(arg('--range')) : undefined });
+    // SHADOW (12-05): the type-aware "deletes stored records" pass (storedDeletes.mjs), printed beside the verdict and
+    // never changing it, so the next cuts can compare the two. It needs typescript and the range's tip on disk.
+    if (arg('--range')) {
+      r.shadow = storedDeletesShadow(arg('--range'));
+    }
     if (process.argv.includes('--json')) console.log(JSON.stringify(r, null, 2));
     else {
       for (const [f, why] of Object.entries(r.reasons)) if (!why.startsWith('none')) console.log(`${why.split(':')[0].padEnd(5)} ${f} (${why.split(': ')[1]})`);
@@ -294,6 +335,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         : r.unchecked.length ? ` (ota by its paths; not checked without --range: ${r.unchecked.join('; ')})`
         : r.strict.length ? ` (OTA, labelled: touches ${r.strict.join('; ')})` : '';
       console.log(`tier=${r.tier}${why}`);
+      if (r.shadow) {
+        const s = r.shadow;
+        if (!s.available) console.log(`shadow ${STORED_DELETES} (type pass): unavailable, ${s.reason}; the verdict above is the regex's`);
+        else {
+          for (const f of s.findings) console.log(`shadow   ${f.file}:${f.line} via ${f.via}${f.exempt ? ` (exempt: ${f.exempt})` : f.transient ? ` (${f.transient})` : ''}`);
+          console.log(`shadow ${STORED_DELETES} (type pass, ${s.ms} ms): ${s.findings.length} call(s); would ${s.wouldHold ? '' : 'not '}hold; the verdict above is the regex's`);
+        }
+      }
     }
     // exitCode, not exit(): a large --json written to a pipe must finish before the process ends.
     process.exitCode = { ota: 0, none: 1, store: 2, unchecked: 4, 'ota-strict': 5 }[r.tier];
