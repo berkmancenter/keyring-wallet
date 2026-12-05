@@ -90,8 +90,11 @@ export type HcpApprovalView = {
     client: { row: number; name: string; clientId: string }
     term: { row: number; expiresAt: string }
   }
-  /** "Only continue if you ran the command…" */
-  warning: { key: 'ApproveOwnTerminal' }
+  /**
+   * "Only continue if you started this yourself, just now.": neutral for every scanned memory-access connect, a site's
+   * or a terminal's (12-05).
+   */
+  warning: { key: 'ApproveStartedYourself' }
   /**
    * "Approving gives access. It is not signing in." Keyring's own line, on every HCP consent whatever effects arrive:
    * never an effect (the old `hcpGrantNotSignIn` kind is gone), as the VTA maintainer confirmed.

@@ -26,6 +26,26 @@ export const MEMORY_ID_PREFIX = 'keyring-memory-'
  */
 export const AGENT_CONTEXT_PREFIX = 'keyring-agent-'
 
+/** Whether `id` is an agent's own top-level context (`keyring-agent-<10 base32>`), made at its pairing. */
+export const isOwnMemory = (id: string): boolean => id.startsWith(AGENT_CONTEXT_PREFIX) && !id.includes('/')
+
+/** The longest name a context is created with (`createMemory`, `createAgentContext`). */
+export const CONTEXT_NAME_MAX = 64
+
+/**
+ * The name an agent's own memory is created with: "<name>'s memory" in the app's language (`ConnectedAgents.
+ * AgentOwnMemory`), so it reads as a memory everywhere a memory is listed, and the agent's tools show it by that name.
+ * Within {@link CONTEXT_NAME_MAX}: a long agent name is cut, with an ellipsis, so the words around it stay whole.
+ */
+export function ownMemoryName(agentName: string, t: (key: string, options: { name: string }) => string): string {
+  const name = agentName.trim()
+  const full = t('ConnectedAgents.AgentOwnMemory', { name })
+  if (full.length <= CONTEXT_NAME_MAX) return full
+  const around = full.length - name.length
+  const room = Math.max(1, CONTEXT_NAME_MAX - around - 1)
+  return t('ConnectedAgents.AgentOwnMemory', { name: `${name.slice(0, room).trimEnd()}…` })
+}
+
 /** Contexts that are never a memory: the persona context (§3.15, "never create under the persona context") and the VTA's default. */
 export const NOT_MEMORIES: readonly string[] = ['keyring', 'vta']
 
@@ -92,14 +112,19 @@ export type ListedMemory = { id: string; name?: string }
 /**
  * The memories "Your memories" lists (§3.19, §6): the same contexts as the picker (every context but the persona
  * context, the VTA's default and agents' own contexts), but none is left out for its name, so an unnamed memory can
- * still be opened and deleted. A context with no name, a blank one, or one whose name equals its id is unnamed (no
+ * still be opened and deleted. An agent's own context is listed too when it is that agent's memory (D68): `own`, the
+ * ids an agent record names among its `memoryContexts`. One an agent can only read (paired before D68, for chat) is
+ * not a memory, and is left out. A context with no name, a blank one, or one whose name equals its id is unnamed (no
  * `name`). The named ones come first, sorted by name; the unnamed ones follow, in id order so the list does not move.
  * Only this list keeps unnamed memories: the picker ({@link pickerMemories}) offers named ones only.
  */
-export async function listedMemories(port: Pick<MemoryPort, 'listContexts'>): Promise<ListedMemory[]> {
+export async function listedMemories(
+  port: Pick<MemoryPort, 'listContexts'>,
+  own: ReadonlySet<string> = new Set()
+): Promise<ListedMemory[]> {
   const contexts = await port.listContexts()
   const listed = contexts
-    .filter((c) => isMemoryContext(c.id))
+    .filter((c) => isMemoryContext(c.id) || (isOwnMemory(c.id) && own.has(c.id)))
     .map((c): ListedMemory => {
       const name = typeof c.name === 'string' ? c.name.trim() : ''
       return name !== '' && name !== c.id ? { id: c.id, name } : { id: c.id }

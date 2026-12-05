@@ -398,7 +398,14 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AgentChatScreen.tsx -> chat/useAgentChat',
       // F3 (run 1 on 283): the stack header's title, and its owner's name.
       'screens/agents/AgentChatScreen.tsx -> components/AgentChatHeaderTitle',
+      // An agent's suggested note (plugin #110): its card's "Add" is "Add a note"'s own save, with the HCP lane `hcp`,
+      // and a tap on its words opens the bridge's sheet. Nothing is written before the tap.
+      'screens/agents/AgentChatScreen.tsx -> hcp/hooks',
+      'screens/agents/AgentChatScreen.tsx -> hcp/newMemory',
+      'screens/agents/AgentChatScreen.tsx -> hcp/useHcpLane',
+      // F3 (run 1 on 283): the owner's name in the header.
       'screens/agents/AgentChatScreen.tsx -> ownerName',
+      'screens/agents/AgentChatScreen.tsx -> screens/AddToProfileSheet',
       'screens/agents/AgentChatScreen.tsx -> screens/AgentChatView',
       'screens/agents/AgentDetailsScreen.tsx -> ConnectedAgentsProvider',
       // 283.x (~25 s sheet limit): Keep it connected's and Extend's sheets wait on their act at most that long.
@@ -472,6 +479,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/status',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/useHcpTaskServed',
       'screens/agents/HcpConnectScreen.tsx -> agentCodeHooks',
+      // The approve's warning folds when this flow's own request is the one a scan holds: found as the flow finds it.
+      'screens/agents/HcpConnectScreen.tsx -> hcp/approvals',
       'screens/agents/HcpConnectScreen.tsx -> hcp/connectLink',
       'screens/agents/HcpConnectScreen.tsx -> hcp/hooks',
       'screens/agents/HcpConnectScreen.tsx -> hcp/screens/HcpConnectFlowView',

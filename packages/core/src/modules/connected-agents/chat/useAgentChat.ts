@@ -63,6 +63,7 @@ import {
   type AgentChatEnvelope,
   type AgentControl,
   type AgentMentionReport,
+  type AgentSuggestedNote,
   connectionState,
   isKeyringLine,
   type LiveAgentConnection,
@@ -70,6 +71,12 @@ import {
 import { ENVELOPE_TYPE, newEnvelopeId } from './envelope'
 import { errorName } from './errorName'
 import { type MentionReport, type MentionReportStore, MemoryMentionReportStore } from './mentionReport'
+import {
+  MemorySuggestedNoteStore,
+  type SuggestedNote,
+  type SuggestedNoteStore,
+  type SuggestionSettled,
+} from './suggestNote'
 
 export const LOG_PREFIX = '[ConnectedAgents:AgentChat]'
 
@@ -142,6 +149,16 @@ export interface AgentChatMentionReport extends MentionReport {
   at: string
 }
 
+/**
+ * An agent's suggested note as the view draws it (plugin #110): a card in the chat, by Keyring, with the agent's words.
+ * `id` is the envelope id; `at` when this phone took it; `settled` what the person did with it, absent until then.
+ */
+export interface AgentChatSuggestion extends SuggestedNote {
+  id: string
+  at: string
+  settled?: SuggestionSettled
+}
+
 /** What a send came to. Each has its own words in the view; none is a generic failure. */
 export type AgentChatSendResult =
   | { result: 'sent' | 'paced' | 'refused' | 'notSent'; eventId: string }
@@ -180,11 +197,14 @@ export function chatModuleEvents(agent: Agent): AgentChatEvents {
 
 export interface AgentChatServiceDeps {
   /** `onMentionReport` is optional so a control built before the mention report (or a test's fake) still mounts. */
-  control: Pick<AgentControl, 'sendEnvelope' | 'onChat' | 'onReceipt'> & Partial<Pick<AgentControl, 'onMentionReport'>>
+  control: Pick<AgentControl, 'sendEnvelope' | 'onChat' | 'onReceipt'> &
+    Partial<Pick<AgentControl, 'onMentionReport' | 'onSuggestNote'>>
   store: AgentConnectionStore
   events: AgentChatEvents
   /** Where the mention reports are kept: `KeyedMentionReportStore` in the app. Default: in memory. */
   reports?: MentionReportStore
+  /** Where the agents' suggested notes are kept: `KeyedSuggestedNoteStore` in the app. Default: in memory. */
+  suggestions?: SuggestedNoteStore
   /** The VTA linked now: only its agents' messages that waited are sent by themselves. Left out, none is. */
   vtaDid?: string
   logger?: { info(message: string): void }
@@ -314,9 +334,11 @@ export class AgentChatService {
   private resuming: Promise<void> | undefined
   private version = 0
   private readonly reports: MentionReportStore
+  private readonly suggestionStore: SuggestedNoteStore
 
   public constructor(public readonly deps: AgentChatServiceDeps) {
     this.reports = deps.reports ?? new MemoryMentionReportStore()
+    this.suggestionStore = deps.suggestions ?? new MemorySuggestedNoteStore()
   }
 
   private get now(): number {
@@ -374,6 +396,9 @@ export class AgentChatService {
       }),
       ...(this.deps.control.onMentionReport
         ? [this.deps.control.onMentionReport((message) => this.receiveReport(message))]
+        : []),
+      ...(this.deps.control.onSuggestNote
+        ? [this.deps.control.onSuggestNote((message) => this.receiveSuggestion(message))]
         : []),
     ]
   }
@@ -747,6 +772,32 @@ export class AgentChatService {
       replied,
     }))
   }
+
+  /**
+   * A suggested note from the agent, its envelope checked and its payload read (`parseSuggestNote`): kept, and drawn
+   * as a card in its chat. Never a chat event, so it neither lifts nor counts toward the stop at 20. Nothing is written
+   * to the profile here. A store failure throws, so the control releases the id and the carrier leaves it queued.
+   */
+  public async receiveSuggestion({ agentId, envelope, note }: AgentSuggestedNote): Promise<void> {
+    await this.suggestionStore.add({ ...note, agentId, envelopeId: envelope.id, at: new Date(this.now).toISOString() })
+    this.changed()
+  }
+
+  /** Agent `agentId`'s suggested notes, oldest first, as the view draws them. */
+  public async suggestions(agentId: string): Promise<AgentChatSuggestion[]> {
+    return (await this.suggestionStore.list(agentId)).map(({ envelopeId, at, text, settled }) => ({
+      id: envelopeId,
+      at,
+      text,
+      ...(settled ? { settled } : {}),
+    }))
+  }
+
+  /** The person added suggestion `id` to their profile, or chose not to: its card shows so from now on. */
+  public async settleSuggestion(agentId: string, id: string, settled: SuggestionSettled): Promise<void> {
+    await this.suggestionStore.settle(agentId, id, settled)
+    this.changed()
+  }
 }
 
 const AgentChatContext = createContext<AgentChatService | undefined>(undefined)
@@ -772,6 +823,10 @@ export interface UseAgentChat {
   messages?: AgentChatMessage[]
   /** The agent's mention reports, oldest first: undefined until read. Drawn as Keyring's own lines (T5). */
   reports?: AgentChatMentionReport[]
+  /** The agent's suggested notes, oldest first: undefined until read. Drawn as cards in the chat. */
+  suggestions?: AgentChatSuggestion[]
+  /** Record what the person did with a suggestion. */
+  settleSuggestion(id: string, settled: SuggestionSettled): Promise<void>
   send(text: string, options?: { inReplyTo?: string }): Promise<AgentChatSendResult>
   state: AgentChatState
   unanswered: number
@@ -817,6 +872,17 @@ export function useAgentChat(agentId: string): UseAgentChat {
       live = false
     }
   }, [chat, agentId, version])
+  const [suggestions, setSuggestions] = useState<AgentChatSuggestion[] | undefined>()
+  useEffect(() => {
+    let live = true
+    void chat.suggestions(agentId).then(
+      (s) => live && setSuggestions(s),
+      () => undefined
+    )
+    return () => {
+      live = false
+    }
+  }, [chat, agentId, version])
   useEffect(() => {
     const timer = setInterval(() => setTick((t) => t + 1), LIVENESS_TICK_MS)
     return () => clearInterval(timer)
@@ -840,5 +906,9 @@ export function useAgentChat(agentId: string): UseAgentChat {
   const react = useCallback((target: string, emoji: string) => chat.react(agentId, target, emoji), [chat, agentId])
   const removeReaction = useCallback((id: string) => chat.removeReaction(agentId, id), [chat, agentId])
   const retry = useCallback((id: string) => chat.retry(agentId, id), [chat, agentId])
-  return { ...view, reports, send, react, removeReaction, retry }
+  const settleSuggestion = useCallback(
+    (id: string, settled: SuggestionSettled) => chat.settleSuggestion(agentId, id, settled),
+    [chat, agentId]
+  )
+  return { ...view, reports, suggestions, settleSuggestion, send, react, removeReaction, retry }
 }

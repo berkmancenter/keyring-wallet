@@ -10,6 +10,7 @@ import {
   receiveCredentialFromOpenId4VciOffer,
   resolveOpenId4VciOffer,
 } from '../offerResolve'
+import { isOpenIdLinksEnabled, OPENID_LINKS_OFF } from '../openIdLinksFlag'
 import { getCredentialsForProofRequest } from '../resolverProof'
 import { OpenId4VPRequestRecord } from '../types'
 import { getCredentialConfigurationIds } from '../utils/utils'
@@ -39,6 +40,8 @@ export const useOpenID = ({
         return
       }
       try {
+        // Off (the Developer switch): stop before Credo, so nothing is fetched; the screen shows its error.
+        if (!isOpenIdLinksEnabled()) throw new Error(OPENID_LINKS_OFF)
         const resolvedCredentialOffer = await resolveOpenId4VciOffer({
           agent: agent,
           uri: uri,
@@ -106,12 +109,7 @@ export const useOpenID = ({
         return credential
       } catch (err: unknown) {
         const errorMessage = err instanceof Error ? err.message : String(err)
-        const error = new BifoldError(
-          t('Error.Title1024'),
-          errorMessage,
-          errorMessage,
-          1043
-        )
+        const error = new BifoldError(t('Error.Title1024'), errorMessage, errorMessage, 1043)
         DeviceEventEmitter.emit(EventTypes.OPENID_CONNECTION_ERROR, error)
       }
     },
@@ -124,6 +122,8 @@ export const useOpenID = ({
         return
       }
       try {
+        // As above: off, the request is never resolved, so the verifier is never asked.
+        if (!isOpenIdLinksEnabled()) throw new Error(OPENID_LINKS_OFF)
         const record = await getCredentialsForProofRequest({
           agent: agent,
           request: uri,
@@ -131,12 +131,7 @@ export const useOpenID = ({
         return record
       } catch (err: unknown) {
         const errorMessage = err instanceof Error ? err.message : String(err)
-        const error = new BifoldError(
-          t('Error.Title1043'),
-          errorMessage,
-          errorMessage,
-          1043
-        )
+        const error = new BifoldError(t('Error.Title1043'), errorMessage, errorMessage, 1043)
         DeviceEventEmitter.emit(EventTypes.OPENID_CONNECTION_ERROR, error)
       }
     },

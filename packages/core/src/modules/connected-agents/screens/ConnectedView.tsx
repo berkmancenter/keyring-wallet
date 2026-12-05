@@ -90,6 +90,11 @@ export interface ConnectedViewProps {
    * `agentActionLine('keepConnected', code)`: drawn in place of the button, which it spends. Left out, as before.
    */
   keepConnectedLine?: AgentActionLine
+  /**
+   * The mark "AI agent" under the name: true by default, as every base connect draws it. A memory-access reader's Done
+   * (`HcpConnectFlowView`) passes false: it is no agent that chats or joins rooms.
+   */
+  showAgentTag?: boolean
 }
 
 /**
@@ -104,6 +109,7 @@ const ConnectedView: React.FC<ConnectedViewProps> = ({
   onSeeDetails,
   onKeepConnected,
   keepConnectedLine,
+  showAgentTag = true,
 }) => {
   const { t } = useTranslation()
   return (
@@ -122,7 +128,7 @@ const ConnectedView: React.FC<ConnectedViewProps> = ({
         <ThemedText style={styles.title} accessibilityRole="header">
           {t('ConnectedAgents.IsConnected', { name })}
         </ThemedText>
-        <AgentTag />
+        {showAgentTag ? <AgentTag /> : null}
         <ThemedText style={styles.line}>{t('ConnectedAgents.ConnectedUntilSentence', { time: until })}</ThemedText>
       </ScrollView>
       <View style={styles.bar}>

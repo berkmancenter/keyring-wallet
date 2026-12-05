@@ -16,6 +16,7 @@ import { AgentChatCarrier, type AgentChatCarrierDeps } from './carrier'
 import { AgentControl } from './control'
 import { confirmedKey, introductionSent } from './introduce'
 import { KeyedMentionReportStore } from './mentionReport'
+import { KeyedSuggestedNoteStore } from './suggestNote'
 import { KeyedSeenIdStore, type SeenIdStore } from './seenIds'
 import { type AgentChatEvents, AgentChatService } from './useAgentChat'
 
@@ -54,6 +55,7 @@ export function createAgentChat(deps: AgentChatMountDeps): AgentChat {
     store: deps.store,
     events,
     reports: new KeyedMentionReportStore(deps.agent),
+    suggestions: new KeyedSuggestedNoteStore(deps.agent),
     ...(vtaDid !== undefined ? { vtaDid } : {}),
     ...(logger ? { logger } : {}),
     ...(deps.now ? { now: deps.now } : {}),

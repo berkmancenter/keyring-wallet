@@ -54,6 +54,8 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
     'backlog 3 B2 = (a) (step 7.14): §6 asks for "a count when there are several in an hour" and gives no count words',
   SentFixedReply:
     'backlog 3 B2 = (a) (step 7.14): RM4\'s "Sent the fixed reply" line, now drawn by Keyring; §6 gives no words',
+  SuggestNoteNoProfile:
+    "plugin #110 suggest_note (coordinator, 12-05): an agent's suggested note where the VTA does not serve the profile; no Add",
   ActionGone:
     '#1122 obligation 1: an action on an agent whose record is gone (noRecord); "so nothing changed" added (12-02)',
   ActionNotOffered: '#1122 obligation 1: an action the agent status no longer offers (notOffered)',

@@ -2244,11 +2244,10 @@ async function handleInboundCredentialExchangeQuery(
  * object — no OID4VP authorization-request envelope; this Trust Task
  * carries the query verbatim, so none exists), then selects the concrete
  * record directly against `agent.w3cCredentials` rather than through
- * Credo's `openid4vc` module's holder-selection helper: that module is not
- * reliably registered on `agent.modules` in this app's agent configuration
- * (confirmed empirically — `agent.modules.openid4vc` is `undefined` at
- * runtime despite being passed into the agent's module config), and this
- * flow has no other reason to depend on it — it exists for the OID4VP
+ * Credo's `openid4vc` module's holder-selection helper: until 2026-12-05 the
+ * app's module list (`app/src/utils/bc-agent-modules.ts`) did not register
+ * that module at all, so `agent.modules.openid4vc` was `undefined` on a
+ * phone, and this flow has no reason to depend on it — it exists for the OID4VP
  * request/response pipeline this exchange deliberately doesn't use (see
  * `respondToCredentialExchangeQuery`'s own doc comment). Our happy path
  * assumes at most one relevant credential, so the first `ldp_vc` record

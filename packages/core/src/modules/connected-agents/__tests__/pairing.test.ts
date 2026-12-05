@@ -777,22 +777,28 @@ describe('the choice', () => {
   })
 })
 
-describe('a connect with no memory chosen (§3.3: the agent gets a new empty context of its own)', () => {
+describe('a connect with no memory chosen (12-05: each new agent gets its own memory)', () => {
   const noMemory = { memoryContexts: [], agentContext: undefined }
 
-  it('makes the agent its own context, named after it, and goes on to the scan with it', async () => {
+  it('makes the agent its own memory, named after it, and binds it to exactly that, read and write', async () => {
     const createAgentContext = jest.fn(async () => ({ ok: true as const, id: 'keyring-agent-aaaaaaaaaa' }))
     const t = setup({ createAgentContext })
     const state = await t.machine.start(choice({ ...noMemory, name: '  Laptop agent ' }))
     expect(createAgentContext).toHaveBeenCalledWith('Laptop agent')
-    expect(state).toMatchObject({ phase: 'awaitingScan', choice: { agentContext: 'keyring-agent-aaaaaaaaaa' } })
-    // The entry it asks for is that context alone, with the least a VTA can hold: `memory-read`, and no write. Never
-    // `none`: a VTA refuses an entry with no capabilities at all (measured on a lab VTA 0.87.2, 2026-11-30).
-    const granted = aclScopeFor((state as Extract<PairingState, { phase: 'awaitingScan' }>).choice, T0)
-    expect(granted).toMatchObject({
-      contexts: ['keyring-agent-aaaaaaaaaa'],
-      capabilities: { scope: 'listed', listed: ['memory-read'] },
+    // The context made is the agent's own, and its one memory.
+    expect(state).toMatchObject({
+      phase: 'awaitingScan',
+      choice: { agentContext: 'keyring-agent-aaaaaaaaaa', memoryContexts: ['keyring-agent-aaaaaaaaaa'] },
     })
+    // The entry it asks for is exactly that context, which the agent reads and changes: its own memory.
+    const granted = aclScopeFor((state as Extract<PairingState, { phase: 'awaitingScan' }>).choice, T0)
+    expect(granted.contexts).toEqual(['keyring-agent-aaaaaaaaaa'])
+    expect(granted.capabilities).toEqual({ scope: 'listed', listed: ['memory-read', 'memory-write'] })
+    // CONTROL: an agent paired before own memories (its context alone, no memory) still holds the least a VTA can
+    // hold, `memory-read` and no write; never `none`, which a VTA refuses (measured on a lab VTA 0.87.2, 2026-11-30).
+    const before = aclScopeFor(choice({ memoryContexts: [], agentContext: 'keyring-agent-bbbbbbbbbb' }), T0)
+    expect(before.contexts).toEqual(['keyring-agent-bbbbbbbbbb'])
+    expect(before.capabilities).toEqual({ scope: 'listed', listed: ['memory-read'] })
     expect(NO_MEMORY_CAPABILITIES).toEqual(['memory-read'])
     // CONTROL: with a memory chosen the entry lists read and write, on the memory, and no context is made.
     expect(aclScopeFor(choice(), T0)).toMatchObject({

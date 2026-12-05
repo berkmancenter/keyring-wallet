@@ -48,9 +48,10 @@ export interface HcpAuditEvent {
   initiatorId?: string
   /**
    * On `context.read`: the entries disclosed (HCP 8.2), each with the use-until time it was given. Only items with a
-   * valid `useUntil` are kept.
+   * valid `useUntil` are kept. References only, never content: `entryId` (a non-empty string) and `version` (an
+   * integer of at least 1) are kept on an item when each is valid, and left off it when not.
    */
-  disclosed?: { useUntil: string }[]
+  disclosed?: HcpDisclosedItem[]
   /** The event type's own members (HCP 8.2), such as `outcome` and `lastUseUntil` on `revocation.notified`. */
   data?: Record<string, unknown>
   /**
@@ -59,6 +60,15 @@ export interface HcpAuditEvent {
    * unknown value means.
    */
   outcome: string | null
+}
+
+/** One entry a `context.read` disclosed (HCP 8.2), as far as the view reads it. */
+export interface HcpDisclosedItem {
+  useUntil: string
+  /** The entry's stable id, which the person's own `hcp/entries/get` names it by. */
+  entryId?: string
+  /** The version disclosed. */
+  version?: number
 }
 
 /**
@@ -90,6 +100,19 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 /** An ISO-8601 instant Keyring can compare. */
 export const isInstant = (v: unknown): v is string => isString(v) && !Number.isNaN(Date.parse(v))
 
+const isEntryId = (v: unknown): v is string => isString(v) && v !== ''
+const isVersion = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1
+
+/** A disclosed item with a valid `useUntil`, keeping `entryId` and `version` where each is valid; else undefined. */
+function readDisclosed(d: unknown): HcpDisclosedItem | undefined {
+  if (!isObject(d) || !isInstant(d.useUntil)) return undefined
+  return {
+    useUntil: d.useUntil,
+    ...(isEntryId(d.entryId) ? { entryId: d.entryId } : {}),
+    ...(isVersion(d.version) ? { version: d.version } : {}),
+  }
+}
+
 /** An event of the expected shape, or undefined: one malformed event is left out, not the whole page. */
 function readEvent(value: unknown): HcpAuditEvent | undefined {
   if (typeof value !== 'object' || value === null) return undefined
@@ -98,9 +121,7 @@ function readEvent(value: unknown): HcpAuditEvent | undefined {
   if (Number.isNaN(Date.parse(e.timestamp))) return undefined
   const initiator = isObject(e.participants) && isObject(e.participants.initiator) ? e.participants.initiator : {}
   const disclosed = Array.isArray(e.disclosed)
-    ? e.disclosed
-        .map((d) => (isObject(d) && isInstant(d.useUntil) ? { useUntil: d.useUntil } : undefined))
-        .filter((d): d is { useUntil: string } => d !== undefined)
+    ? e.disclosed.map(readDisclosed).filter((d): d is HcpDisclosedItem => d !== undefined)
     : undefined
   return {
     eventId: e.eventId,

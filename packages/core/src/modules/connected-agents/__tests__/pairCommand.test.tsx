@@ -113,15 +113,7 @@ describe('where it is drawn', () => {
   })
 
   it('the connect form no longer draws the row: the scanner it leads to does', () => {
-    const tree = show(
-      <ConnectAgentForm
-        guard={'ok' as ConnectGuard}
-        memories={[]}
-        onCreateMemory={jest.fn()}
-        onContinue={jest.fn()}
-        onClose={jest.fn()}
-      />
-    )
+    const tree = show(<ConnectAgentForm guard={'ok' as ConnectGuard} onContinue={jest.fn()} onClose={jest.fn()} />)
     expect(tree.queryByTestId(id('PairCommandRow'))).toBeNull()
   })
 })

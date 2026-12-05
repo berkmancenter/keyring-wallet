@@ -178,7 +178,8 @@ export function recordFor(agent: ConfirmedAgent, now: number): AgentConnection {
 
 /**
  * Whether a record's access has ended (Revoked, Expired, or Access ended: its entry gone from the VTA, 12-05), so that
- * "Connect again" may drop its row once the new pairing's record is active. False for a connected agent, one whose
+ * "Connect again" may drop its row once the new pairing's record is active, and a new pairing under the same key may
+ * write its record in that record's place ({@link replaceableByNewPairing}). False for a connected agent, one whose
  * revoke is not confirmed, or a pairing's row.
  */
 export function accessEnded(record: AgentConnection, now: number): boolean {
@@ -195,10 +196,25 @@ export function revokedAtOf(record: AgentConnection): string | undefined {
   return record.state === 'revoked' ? (record.lastReconciledAt ?? record.createdAt) : undefined
 }
 
-/** The time the record a write replaces leaves as history: a revoked one's revoke time, or the time it carried. */
+/**
+ * The time the record a write replaces leaves as history: a revoked one's revoke time, or the time a "Not finished"
+ * or `pairing` row carried (a waiting row keeps the revoke time of the record it took the place of). None from an
+ * expired or access-ended record, whatever it carried: an expiry is not a revoke, and the new record starts fresh.
+ */
 function historyOf(current: AgentConnection | undefined): string | undefined {
   if (!current) return undefined
-  return current.state === 'revoked' ? revokedAtOf(current) : current.previousRevokedAt
+  if (current.state === 'revoked') return revokedAtOf(current)
+  return current.state === 'notFinished' || current.state === 'pairing' ? current.previousRevokedAt : undefined
+}
+
+/**
+ * Whether a new pairing's write under a key may put its record in place of `current`, the record already under that
+ * key: a "Not finished" row (a leftover, or a waiting row), or a record whose access has ended ({@link accessEnded}:
+ * revoked, expired by its state or by the clock, or its entry gone). Never a connected agent's record, reachable or
+ * not, nor one whose revoke is not confirmed. Whether a `pairing` record may be written over is each write's own rule.
+ */
+function replaceableByNewPairing(current: AgentConnection, now: number): boolean {
+  return current.state === 'notFinished' || accessEnded(current, now)
 }
 
 /** `record` with `previousRevokedAt`, when there is one: the only thing of an old record a new one keeps. */
@@ -425,8 +441,10 @@ export class AgentConnectDriver {
   /**
    * Keep a row for a pairing whose grant landed and whose agent is awaited: "Not finished" from the grant's own time
    * (its ten minutes count from then), under the key the entry was made for, with the pairing as it stands. A row
-   * already there for that key that is neither pairing nor unfinished is kept, as for a leftover, except a revoked
-   * agent's: that agent is pairing again, and its record is replaced, keeping only when it was revoked.
+   * already there for that key that is neither pairing nor unfinished is kept, as for a leftover, except one whose
+   * access has ended (revoked, expired, or its entry gone: {@link replaceableByNewPairing}): that agent is pairing
+   * again, and its record is replaced, starting fresh; only a revoked one's revoke time is kept, as
+   * `previousRevokedAt`. A connected agent's record, or one whose revoke is not confirmed, is never written over.
    */
   private async recordWaiting(snapshot: EnrolmentSnapshot): Promise<PersistOutcome> {
     const subject = snapshot.subject as string
@@ -448,7 +466,7 @@ export class AgentConnectDriver {
     }
     let wrote = row
     const written = await this.ports.connections.upsert(subject, (current) => {
-      if (current && current.state !== 'pairing' && current.state !== 'notFinished' && current.state !== 'revoked')
+      if (current && current.state !== 'pairing' && !replaceableByNewPairing(current, this.ports.clock()))
         return current
       wrote = withHistory(row, historyOf(current))
       return wrote
@@ -529,9 +547,10 @@ export class AgentConnectDriver {
       connections.upsert(record.id, (current) => {
         // A record already there for this agent that is not a leftover is kept: the pairing was recorded before, and
         // a waiting row taken up a second time (the app stopped between the two writes below) must not start it over.
-        // A revoked agent's record is not kept: the agent paired again with the same key, and the new record replaces
-        // it, starting fresh.
-        if (current && current.state !== 'notFinished' && current.state !== 'revoked') return current
+        // A record whose access has ended (revoked, expired, or its entry gone) is not kept: the agent paired again
+        // with the same key, and the new record replaces it, starting fresh. A connected agent's record, reachable or
+        // not, and one whose revoke is not confirmed, are kept.
+        if (current && !replaceableByNewPairing(current, clock())) return current
         // The same question as the step's, asked again of the record as the write finds it: a row renamed onto this
         // key outside the pairing's lock since the step's read is not written over either.
         if (current && givenUpUnder(current, pairingId)) return current

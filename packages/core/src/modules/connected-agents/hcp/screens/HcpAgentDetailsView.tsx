@@ -5,7 +5,7 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import { ThemedText } from '../../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../../utils/testable'
-import { AgentAvatar, AgentTag } from '../../components/AgentMark'
+import { AgentAvatar } from '../../components/AgentMark'
 import { AGENT_COLORS } from '../../components/agentStyle'
 import type { HcpAnswersChange, HcpAnswersView } from '../answersOn/view'
 import { hcpStatusKept, hcpStatusLive } from '../status'
@@ -13,13 +13,12 @@ import type { HcpConnection } from '../types'
 import { hcpWhatItSawText } from '../whatItSaw/view'
 
 import { HCP_CHIP_TONE } from './chipTone'
-import HcpAnswersRow from './HcpAnswersRow'
 import HcpNoticeLine from './HcpNoticeLine'
 import { hcpLanguageOf, useHcpCopy } from './useHcpCopy'
 
-// Drawn like the base details (screens/AgentDetailsView, canvas frame 11): the robot, the name with "AI agent" and the
-// status on a chip at the head; then the group "What <name> remembers" with its "New memory" row, the "Answers on"
-// setting card (frame 14's), the "What it saw" row (frame 52's label); Revoke at the foot.
+// Drawn like the base details (screens/AgentDetailsView, canvas frame 11): the robot, the name (no "AI agent" mark since
+// 12-05) and the status on a chip at the head; then the group "What <name> remembers" with its "New memory" row, the
+// "What it saw" row (frame 52's label); Revoke at the foot.
 const styles = StyleSheet.create({
   body: { padding: 16, gap: 14, paddingBottom: 28 },
   head: { flexDirection: 'row', gap: 14, alignItems: 'flex-start' },
@@ -89,9 +88,9 @@ export interface HcpAgentDetailsViewProps {
  * - "Revoke" only while connected, as on the list row. "What <name> remembers" also only while connected: a memory
  *   added "for" an agent that was revoked or has expired would never reach it (decided here, backlog 5 part 5).
  *
- * - "Answers other people" (C5, `HcpAnswersRow` with its own sheet) while connected, when `answers` is given and
- *   `answersOnOffered` is true: a directive set on an ended connection would reach no one, and a VTA that does not
- *   list the task cannot take it.
+ * - No "AI agent" mark and no "Answers other people" row (decided 12-05): a memory-access reader is not an agent that
+ *   chats or joins rooms, and the person read both as the base agent's. `answers` and `answersOnOffered` are still
+ *   taken, and `HcpAnswersRow` (C5) is kept, for when the row comes back; neither is drawn here.
  * - "What it saw" (C4, frame 52's short label, read aloud as the screen's title) in every state, when `onWhatItSaw`
  *   is given: what the agent read stays worth seeing after a revoke. The design's other way in is the list row.
  *
@@ -104,8 +103,6 @@ const HcpAgentDetailsView: React.FC<HcpAgentDetailsViewProps> = ({
   onNewMemory,
   onRevoke,
   onWhatItSaw,
-  answers,
-  answersOnOffered,
 }) => {
   const { t, i18n } = useTranslation()
   const lang = hcpLanguageOf(i18n?.language ?? 'en')
@@ -135,7 +132,6 @@ const HcpAgentDetailsView: React.FC<HcpAgentDetailsViewProps> = ({
             <ThemedText style={styles.name} accessibilityRole="header">
               {connection.name}
             </ThemedText>
-            <AgentTag />
           </View>
           <View
             style={[styles.chip, { backgroundColor: tone.bg }]}
@@ -172,10 +168,6 @@ const HcpAgentDetailsView: React.FC<HcpAgentDetailsViewProps> = ({
             <ThemedText style={styles.link}>{newMemory}</ThemedText>
           </TouchableOpacity>
         </View>
-      ) : null}
-
-      {connected && answers && answersOnOffered ? (
-        <HcpAnswersRow view={answers.view} onChange={answers.onChange} />
       ) : null}
 
       {onWhatItSaw ? (

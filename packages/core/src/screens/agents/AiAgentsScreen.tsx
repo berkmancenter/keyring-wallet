@@ -390,10 +390,19 @@ const HcpLaneList: React.FC<AiAgentsScreenProps> = (props) => {
   useHoldsAgentCode(scanning)
   const scanNotice = useScanNotice(() => setScanning(false), navigation)
   const scan = useCallback(() => setScanning(true), [])
+  // A pasted link: it may have come from anyone, so its approve keeps the "Only continue if…" warning in view.
   const onLink = useCallback(
     (link: string) => {
       setScanning(false)
       openConnectFor(navigation, link)
+    },
+    [navigation]
+  )
+  // The camera's scan on this phone: the person's own scan, the one way in whose approve folds that warning.
+  const onScan = useCallback(
+    (link: string) => {
+      setScanning(false)
+      openConnectFor(navigation, link, true)
     },
     [navigation]
   )
@@ -404,7 +413,7 @@ const HcpLaneList: React.FC<AiAgentsScreenProps> = (props) => {
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setScanning(false)}>
           <ScanSheetLift>
             <ConnectScanView
-              camera={<AgentScanCamera onLink={onLink} />}
+              camera={<AgentScanCamera onLink={onScan} />}
               onLink={onLink}
               pairCommand={pairCommand}
               notice={scanNotice}

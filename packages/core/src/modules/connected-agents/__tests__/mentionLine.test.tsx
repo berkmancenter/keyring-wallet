@@ -203,6 +203,7 @@ describe('AgentChatScreen passes the reports through (T5)', () => {
     stopped: false,
     keyChanged: false,
     send: jest.fn(),
+    settleSuggestion: jest.fn(async () => undefined),
     react: jest.fn(),
     removeReaction: jest.fn(),
     retry: jest.fn(),

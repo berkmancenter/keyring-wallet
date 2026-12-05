@@ -223,6 +223,37 @@ describe('connectedAgentsServices', () => {
     ])
   })
 
+  it('"Your memories" lists a D68 agent\'s own memory; CONTROL: not a context an agent can only read', async () => {
+    const { session } = fakeSession('did:peer:2.admin', {
+      listContexts: () => [
+        { id: 'keyring-memory-educat1on', name: 'Education' },
+        { id: 'keyring-agent-tut0rmem00', name: "Tutor's memory" },
+        { id: 'keyring-agent-chat0nly00', name: 'Notes helper' },
+      ],
+    })
+    const a = agent()
+    const store = new AgentConnectionStore(a)
+    await store.put(
+      agentRecord({
+        id: 'did:key:z6MkTutor',
+        agentDid: 'did:key:z6MkTutor',
+        memoryContexts: ['keyring-agent-tut0rmem00'],
+      })
+    )
+    await store.put(
+      agentRecord({
+        id: 'did:key:z6MkChat',
+        agentDid: 'did:key:z6MkChat',
+        memoryContexts: [],
+      })
+    )
+    const services = connectedAgentsServices(a, VTA, session, async () => [])
+    expect(await services.listedMemories?.()).toEqual([
+      { id: 'keyring-memory-educat1on', name: 'Education' },
+      { id: 'keyring-agent-tut0rmem00', name: "Tutor's memory" },
+    ])
+  })
+
   // The pairing's driver is given the actions' own Remove for an entry that came back differing from the grant: the
   // port is there, and it is that Remove (found by the id it is asked for), not a stand-in.
   it("gives the pairing's driver the actions' Remove, for a changed entry to be removed at once", async () => {
@@ -2315,7 +2346,7 @@ describe('the introduction is asked for wherever an agent can have become connec
         return { t, sendIntroduction, sendVdcGrant, sendSettings, receive, unbind, listeners }
       }
 
-      it.each(['chat', 'heartbeat', 'accepted', 'mentionReport'])(
+      it.each(['chat', 'heartbeat', 'accepted', 'mentionReport', 'suggestNote'])(
         'a %s: that agent is looked at, and its grant and settings go',
         async (result) => {
           const c = await heard()
@@ -2327,14 +2358,18 @@ describe('the introduction is asked for wherever an agent can have become connec
         }
       )
 
-      it.each(['refused', 'acceptanceRefused', 'mentionReportRefused', 'notForKeyring', 'noRecord'])(
-        'CONTROL: a %s: nothing is looked at',
-        async (result) => {
-          const c = await heard()
-          await c.receive({ result, agentId: A })
-          expect(c.sendIntroduction).not.toHaveBeenCalled()
-        }
-      )
+      it.each([
+        'refused',
+        'acceptanceRefused',
+        'mentionReportRefused',
+        'suggestNoteRefused',
+        'notForKeyring',
+        'noRecord',
+      ])('CONTROL: a %s: nothing is looked at', async (result) => {
+        const c = await heard()
+        await c.receive({ result, agentId: A })
+        expect(c.sendIntroduction).not.toHaveBeenCalled()
+      })
 
       it.each([
         ['already known to have answered', { introduction: { document: {}, answeredAt: '2026-12-03T00:00:00Z' } }],

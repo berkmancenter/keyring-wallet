@@ -93,6 +93,8 @@ jest.mock('../../../modules/connected-agents/hcp/useHcpTaskServed', () => ({
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
 jest.mock('../../../modules/trust-tasks/module/ownerConfirm', () => ({
   confirmOwner: jest.fn(async () => ({ ok: true })),
+  // The lock HcpConnect's Approve names ("Approve with Face ID").
+  ownerLockKind: jest.fn(async () => 'faceId'),
 }))
 jest.mock('../../../components/misc/ScanCamera', () => ({ __esModule: true, default: () => null }))
 jest.mock('react-native-permissions', () => ({
@@ -104,8 +106,6 @@ jest.mock('react-native-permissions', () => ({
 const S: HcpValidators = { ...hcpSchemas(), ...whatItSawSchemas(), [HCP_DIRECTIVES_SET]: directiveSetSchemas() }
 /** The directive the fake VTA answers a `directives/set` with. */
 const DIRECTIVE = 'urn:uuid:d5f7b9c1-3e2a-4d6f-8b0e-2c4a6e8f0b19'
-/** The grant's Client Operator, as the consent request's `hcpClient` effect names it (`fixtures/hcpApproval.ts`). */
-const OPERATOR = 'did:web:labs.example'
 const MANAGER = 'did:key:z6MkManagerOfThePhone'
 /** The person as the VTA names them to the Management Client: its pairwise subject.id, not the manager DID. */
 const SUBJECT = 'urn:vti:hcp:subject:9a8b7c6d5e4f30211203f4e5d6c7b8a99a8b7c6d5e4f30211203f4e5d6c7b8a9'
@@ -276,7 +276,7 @@ describe('the HCP V0 demo script, on Keyring', () => {
     setAgentConnectEnabled(false)
   })
 
-  it('scan, number, approve the six effects, details and "Answers on", add "I\'m vegetarian", list, revoke, then "Telling…" and "was told at"', async () => {
+  it('scan, number, approve the six effects, details (no "Answers on"), add "I\'m vegetarian", list, revoke, then "Telling…" and "was told at"', async () => {
     const vta = demoVta(clock)
     const agent = { genericRecords: memoryGenericRecords() } as unknown as Agent
     const store = new HcpConnectionStore(agent)
@@ -328,19 +328,27 @@ describe('the HCP V0 demo script, on Keyring', () => {
     fireEvent.changeText(connect.getByTestId(id('ConnectNumberField')), NUMBER)
     fireEvent.press(connect.getByTestId(id('ConnectNumberContinue')))
 
-    // 4. Approve: the six effects in order, each in Keyring's words from its detail (none of the VTA's summaries),
-    // then Keyring's own not-signing-in line.
+    // 4. Approve, made simpler: what the agent says it wants, "Reads:" and "Until:" on the main screen, each in Keyring's
+    // words from its detail (none of the VTA's summaries), and no effect row there. Until's "how long" is read at the
+    // tests' fixed Date.now (jestSetup.js, 2024-01-01), so the fixture's end is 25478 hours ahead of it. Details holds
+    // the rest, with Keyring's own not-signing-in line.
     await waitFor(() => expect(connect.getByTestId(id('HcpApprove'))).toBeTruthy())
-    const rows = connect.getAllByTestId(id('HcpApproveRow'))
-    expect(rows).toHaveLength(6)
-    const worded = [
+    expect(connect.queryAllByTestId(id('HcpApproveRow'))).toHaveLength(0)
+    const main = [
+      en('ApproveSiteWants', { site: NAME, description: 'tailor its answers' }),
+      en('ApproveReads', { what: 'General preferences' }),
+      en('ApproveUntilHours', { time: formatAgentTime(Date.parse(GRANT_EXPIRES_AT)), n: '25478' }),
+    ]
+    main.forEach((line) => expect(connect.getByText(line)).toBeTruthy())
+    const folded = [
       en('ApproveRunBy', { operator: 'Example Labs' }),
-      en('ApproveCanRead', { what: 'General preferences' }),
-      en('ApprovePurpose', { why: 'tailor its answers' }),
       en('ApproveKeepMinutes', { n: '10' }),
-      en('ApproveTermEnds', { time: formatAgentTime(Date.parse(GRANT_EXPIRES_AT)) }),
       en('ApproveFollowsDirectives'),
     ]
+    folded.forEach((line) => expect(connect.queryByText(line)).toBeNull())
+    fireEvent.press(connect.getByTestId(id('HcpApproveDetailsToggle')))
+    expect(connect.getAllByTestId(id('HcpApproveRow'))).toHaveLength(3)
+    const worded = [...main, ...folded]
     worded.forEach((line) => expect(connect.getByText(line)).toBeTruthy())
     // The fixture's client summary happens to read as Keyring's own operator line; every other summary is gone.
     ROWS.filter((row) => !worded.includes(row)).forEach((row) => expect(connect.queryByText(row)).toBeNull())
@@ -363,7 +371,7 @@ describe('the HCP V0 demo script, on Keyring', () => {
     expect(connectNav.navigate).toHaveBeenCalledWith(Screens.HcpAgentDetails, { connectionId: CLIENT_VID, name: NAME })
     connect.unmount()
 
-    // Its details: connected, "What <name> remembers" with New memory, "Answers on" (Off), "What it saw" and Revoke.
+    // Its details: connected, "What it saw" and Revoke.
     // The details read their status at the phone's time: the fixture's day, not today's.
     jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })
     jest.setSystemTime(now)
@@ -375,24 +383,13 @@ describe('the HCP V0 demo script, on Keyring', () => {
     expect(details.queryByTestId(id('HcpAgentDetailsMemories'))).toBeNull()
     expect(details.getByTestId(id('HcpAgentDetailsRevoke'))).toBeTruthy()
     expect(details.getByTestId(id('HcpAgentDetailsWhatItSaw'))).toBeTruthy()
-    await waitFor(() => expect(details.getByTestId(id('HcpAnswersRow'))).toBeTruthy())
-    expect(details.getByTestId(id('HcpAnswersSwitch')).props.accessibilityState).toMatchObject({ checked: false })
-
-    // "Answers on": asked first, then one directives/set, a permit for the grant's Client Operator, no accessToken.
-    fireEvent.press(details.getByTestId(id('HcpAnswersSwitch')))
-    expect(details.getByTestId(id('HcpAnswersSheet'))).toBeTruthy()
+    // No "AI agent" mark and no "Answers other people" row on a memory-access reader's details (12-05), even with the
+    // VTA serving its task: nothing to turn on, and no directives/set is sent.
+    await act(async () => undefined)
+    expect(details.queryByTestId(id('AgentTag'))).toBeNull()
+    expect(details.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+    expect(details.queryByTestId(id('HcpAnswersSwitch'))).toBeNull()
     expect(vta.task.mock.calls.filter((c) => c[0] === HCP_DIRECTIVES_SET)).toHaveLength(0)
-    await act(async () => {
-      fireEvent.press(details.getByTestId(id('HcpAnswersConfirm')))
-    })
-    await waitFor(() => expect(vta.task.mock.calls.filter((c) => c[0] === HCP_DIRECTIVES_SET)).toHaveLength(1))
-    const directive = vta.task.mock.calls.find((c) => c[0] === HCP_DIRECTIVES_SET)![1]
-    expect(directive).toMatchObject({ effect: 'permit', operators: [OPERATOR] })
-    expect(directive).not.toHaveProperty('accessToken')
-    expect(await ports.answers?.read(CLIENT_VID, OPERATOR)).toEqual({ state: 'on' })
-    // Set: the sheet closes on its own, and the switch is on.
-    await waitFor(() => expect(details.queryByTestId(id('HcpAnswersSheet'))).toBeNull())
-    expect(details.getByTestId(id('HcpAnswersSwitch')).props.accessibilityState).toMatchObject({ checked: true })
 
     // The details no longer draw "What <name> remembers" or "New memory": a note is added from the agents list.
     expect(details.queryByTestId(id('HcpAgentDetailsNewMemory'))).toBeNull()

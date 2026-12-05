@@ -7,26 +7,14 @@ import React from 'react'
 import { ActingAsPersona } from '../../components/ActingAsRow'
 import ConnectAgentForm from '../../screens/ConnectAgentForm'
 
-import { MEMORIES } from './screenStates'
-
 const none = () => undefined
-const never = () => new Promise<never>(() => undefined)
 
 export const PERSONAS: ActingAsPersona[] = [
   { did: 'did:example:persona-ada', name: 'Ada' },
   { did: 'did:example:persona-ada-college', name: 'Ada at Example College' },
 ]
 
-const form = () => (
-  <ConnectAgentForm
-    guard="ok"
-    memories={MEMORIES}
-    personas={PERSONAS}
-    onCreateMemory={never}
-    onContinue={none}
-    onClose={none}
-  />
-)
+const form = () => <ConnectAgentForm guard="ok" personas={PERSONAS} onContinue={none} onClose={none} />
 
 // Both states draw the same form, the list open since nothing is chosen; for the second the manifest's step chooses "Ada".
 export const SCREEN_STATES: Record<string, () => React.ReactElement> = {
