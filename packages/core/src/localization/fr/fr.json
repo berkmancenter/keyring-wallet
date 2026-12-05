@@ -1043,6 +1043,7 @@
     "TaskDeviceSetWake": "changer la façon dont il réveille un appareil",
     "AsksSomething": "{{requester}} demande à votre agent de faire quelque chose que Keyring ne sait pas encore décrire.",
     "AsksForMemoryAccess": "« {{name}} » demande l'accès à vos mémoires.",
+    "ApproveOnMemoryAccess": "Ouvrez l'accès aux mémoires pour approuver cette demande.",
     "TaskName": "Nom technique",
     "VerbSee": "consulter {{thing}}",
     "VerbAdd": "ajouter à {{thing}}",

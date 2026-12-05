@@ -4,7 +4,7 @@
  * manager identity to enrol); once it is, what the agent holds appears, led
  * by the vetting entry that names the seat this phone takes.
  */
-import { act, fireEvent, render } from '@testing-library/react-native'
+import { act, fireEvent, render, within } from '@testing-library/react-native'
 import React, { useLayoutEffect, useSyncExternalStore } from 'react'
 import { Linking } from 'react-native'
 
@@ -22,7 +22,8 @@ import { MyAgentIds } from '../screens/MyAgent.ids'
 import { emitCommunityChanged } from '../module/communityChanged'
 import { DisclosureNotShown } from '../module/directoryDisclosure'
 import { communityTarget } from '../module/vtiCommunityLink'
-import { vtaAgent } from '../module/vtaAgent'
+import { vtaAgent, type VtiApproval } from '../module/vtaAgent'
+import { hcpApproval } from '../../connected-agents/hcp/__tests__/fixtures/hcpApproval'
 import { VtiRefusal, vtiAgent } from '../module/vtiAgent'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
@@ -538,6 +539,39 @@ describe('My Agent — the connected gate', () => {
     vtaAgent.client(agent.agent as never, config.vtaDid)
     setVta({ status: 'connected', managerDid: 'did:key:z6MkManager', approvals: [] })
   }
+
+  test('a memory-access request can be approved only on the memory-access approval screen: its card offers Decline and says where to approve; another request keeps Approve', async () => {
+    const agent = fakeAgent([manager, persona])
+    mockUseAgent.mockReturnValue(agent)
+    connectedTo(agent)
+    const later = new Date(Date.now() + 5 * 60 * 1000).toISOString()
+    const other = {
+      ...hcpApproval({ id: 'other-1', payloadDigest: 'zQmOther', expiresAt: later }),
+      taskType: 'https://trusttasks.org/spec/vta/webvh/dids/create/1.0',
+      effects: undefined,
+    } as VtiApproval
+    setVta({ approvals: [hcpApproval({ expiresAt: later }), other] })
+    const tree = render(
+      <BasicAppContext>
+        <MyAgent config={config} />
+      </BasicAppContext>
+    )
+    await act(async () => {
+      jest.advanceTimersByTime(10)
+    })
+    const cards = tree.getAllByTestId(testIdWithKey(MyAgentIds.approvalCard))
+    expect(cards).toHaveLength(2)
+    const [memory, plain] = cards
+    expect(within(memory).queryByTestId(testIdWithKey(MyAgentIds.approveConsentButton))).toBeNull()
+    expect(within(memory).getByTestId(testIdWithKey(MyAgentIds.denyConsentButton))).toBeTruthy()
+    expect(within(memory).getByTestId(testIdWithKey(MyAgentIds.approveOnMemoryAccess))).toHaveTextContent(
+      'Requests.ApproveOnMemoryAccess'
+    )
+    // control: another kind of request keeps Approve and Decline, and no such line.
+    expect(within(plain).getByTestId(testIdWithKey(MyAgentIds.approveConsentButton))).toBeTruthy()
+    expect(within(plain).getByTestId(testIdWithKey(MyAgentIds.denyConsentButton))).toBeTruthy()
+    expect(within(plain).queryByTestId(testIdWithKey(MyAgentIds.approveOnMemoryAccess))).toBeNull()
+  })
 
   test('connected: the agent card, then the vetting entry naming the applicant seat by default', async () => {
     const agent = fakeAgent([manager, persona])
