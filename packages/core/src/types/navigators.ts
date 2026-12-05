@@ -244,9 +244,13 @@ export type MyAgentStackParams = {
   [Screens.AgentDetails]: { agentId: string; name: string }
   // `againFrom`: "Connect again", from an expired or revoked agent's id.
   [Screens.ConnectAgent]: { againFrom?: string; actingAs?: string; link?: string } | undefined
-  // `fromOwnScan`: set only by the AI agents camera's scan on this phone (the approve warning goes under Details); never
-  // by Requests, a pasted link or a link from outside. A later change reads the scan-held request instead.
-  [Screens.HcpConnect]: { link: string; fromOwnScan?: true }
+  /**
+   * `label`: the name a "which VTA?" code gave (`VtaAsk`), unverified, offered as the agent's name; `site`: that code
+   * said `_c=site` (a website, not an AI agent). Both only from that code, and only as the code's own word.
+   * `fromOwnScan`: set only by the AI agents camera's scan on this phone (the approve warning goes under Details);
+   * never by Requests, a pasted link or a link from outside. A request held for a scan folds the warning too.
+   */
+  [Screens.HcpConnect]: { link: string; site?: true; label?: string; fromOwnScan?: true }
   // The HCP lane's new memory, for the agent named (HCP switch on only).
   [Screens.HcpNewMemory]: { id?: string; name?: string } | undefined
   // What the HCP agent named read, and what happened to its grant (HCP switch on only).

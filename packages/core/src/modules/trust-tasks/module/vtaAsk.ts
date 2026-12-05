@@ -17,6 +17,9 @@
  *   the HCP connect link for that agent and request ({@link hcpConnectLink}), and the screen goes straight on to
  *   "Connect an agent": the name, the number, Approve. The site's agent sends its request to the VTA as soon as it
  *   has the address. What the site is sent is the same either way: `{ id, vtaDid, decision: 'yes' }`, nothing else.
+ *   The code's name for the site (`_label`) and its word that the site is a website (`_c=site`) go on with the link
+ *   to that screen: the name only as a suggestion the person can change, and `_c=site` as the code's own word, which
+ *   that screen carries. A code without `_c=site` (the plugin's, for an AI agent) goes on as an agent.
  *
  * Telling a site the wrong VTA does no harm: the site can do nothing at that VTA until the person approves it there
  * in the next step (the number check and Approve).
@@ -51,8 +54,11 @@ export type VtaAskPreviewResult =
 
 /** How a Yes ended. */
 export type VtaAskSendResult =
-  /** Sent. `hcpLink`: the code also names an agent, and this is its HCP connect link, for "Connect an agent". */
-  | { kind: 'sent'; hcpLink?: string }
+  /**
+   * Sent. `hcpLink`: the code also names an agent, and this is its HCP connect link, for "Connect an agent"; with it,
+   * `site` when the code said `_c=site`, and `label`, the name the code gave (unverified), when it gave one.
+   */
+  | { kind: 'sent'; hcpLink?: string; site?: true; label?: string }
   /** The code expired before Yes was pressed. */
   | { kind: 'expired' }
   /** This phone is not linked to a VTA, so there is no address to send. */
@@ -162,15 +168,23 @@ function readVtaAsk(
   link: string,
   now: number
 ):
-  | { ok: true; from: string; id: string; exp: number; label?: string; hcpLink?: string }
+  | { ok: true; from: string; id: string; exp: number; label?: string; site?: true; hcpLink?: string }
   | { ok: false; ui: TriggerUi } {
   const result = readTrigger(link, { now })
   const action = triggerAction(result)
   if (action.kind === 'say') return { ok: false, ui: action.ui }
   if (action.flow !== 'vta-ask' || action.trigger.exp === null) return { ok: false, ui: 'invalid' }
-  const { from, id, exp, label } = action.trigger
+  const { from, id, exp, label, site } = action.trigger
   const hcpLink = hcpLinkOf(link, id)
-  return { ok: true, from, id, exp, ...(label ? { label } : {}), ...(hcpLink ? { hcpLink } : {}) }
+  return {
+    ok: true,
+    from,
+    id,
+    exp,
+    ...(label ? { label } : {}),
+    ...(site ? { site } : {}),
+    ...(hcpLink ? { hcpLink } : {}),
+  }
 }
 
 const nowSeconds = () => Math.floor(Date.now() / 1000)
@@ -221,7 +235,13 @@ export async function answerVtaAsk(link: string, deps: VtaAskDeps): Promise<VtaA
   if (!vtaDid) return { kind: 'no-vta' }
   const sent = await sendAnswer(read, vtaAskAnswer(read.id, vtaDid), deps, now)
   if (sent !== 'sent') return { kind: sent }
-  return read.hcpLink ? { kind: 'sent', hcpLink: read.hcpLink } : { kind: 'sent' }
+  if (!read.hcpLink) return { kind: 'sent' }
+  return {
+    kind: 'sent',
+    hcpLink: read.hcpLink,
+    ...(read.site ? { site: read.site } : {}),
+    ...(read.label ? { label: read.label } : {}),
+  }
 }
 
 /** The person said No: tell the site no, so it can stop waiting. No VTA address goes with it. */

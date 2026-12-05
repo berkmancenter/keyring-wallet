@@ -51,6 +51,7 @@ import { useCommunityChanged } from '../module/communityChanged'
 import { ensurePersonaFor, joinCommunity, type VtiJoinStep } from '../module/vtiJoin'
 import { GenericRecordsTspPeerRevisionStore } from '../module/vtiTsp'
 import { shownApprovals } from '../module/waitingRequests'
+import { useScanHold } from '../module/scanHeldRequests'
 
 import { openScanner } from './openScanner'
 import { useChosenCommunityDid } from './useCommunity'
@@ -88,6 +89,8 @@ const MyAgent: React.FC<MyAgentProps> = ({ config }) => {
   const navigation = useNavigation<StackNavigationProp<MyAgentStackParams>>()
   const state = useSyncExternalStore(vtiAgent.subscribe, vtiAgent.getState)
   const vta = useSyncExternalStore(vtaAgent.subscribe, vtaAgent.getState)
+  // The request a one-scan code brings is off this list while its own screen answers it; back when that ends.
+  useScanHold()
   // Every way to link starts here and ends by going back here, and the tab
   // chose this screen as its first while the phone was not linked. Once it is
   // linked, the agent home is the screen (#11); hand over to it rather than

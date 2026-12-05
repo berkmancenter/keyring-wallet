@@ -16,6 +16,7 @@
 import type { TFunction } from 'i18next'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 
+import { isHeldForScan, useScanHold } from './scanHeldRequests'
 import { isTrustedApproversEnabled } from './trustedApproversFlag'
 import { vtaAgent, type VtiApproval } from './vtaAgent'
 
@@ -29,9 +30,17 @@ const expiryOf = (approval: Pick<VtiApproval, 'expiresAt'>): number | undefined 
  * off, none asked by someone else's agent (`forAgent`): one listed before the
  * switch went off stays in memory until it expires, and must not be shown,
  * counted or answered from a screen meanwhile. This phone's own are unaffected.
+ *
+ * Never the one request a site's one-scan code brings while "Connect an agent"
+ * answers it (scanHeldRequests.ts): it shows again when that screen closes. A
+ * component that shows these calls `useScanHold()` (or
+ * {@link useWaitingRequestsCount}), so it draws again when the hold ends.
  */
 export function shownApprovals<T extends Partial<Pick<VtiApproval, 'forAgent'>>>(approvals: T[]): T[] {
-  return isTrustedApproversEnabled() ? approvals : approvals.filter((approval) => !approval.forAgent)
+  const trusted = isTrustedApproversEnabled()
+  const shown = approvals.filter((approval) => (trusted || !approval.forAgent) && !isHeldForScan(approval))
+  // The same list when nothing is left out, as before the hold.
+  return shown.length === approvals.length ? approvals : shown
 }
 
 /**
@@ -66,6 +75,8 @@ export function useWaitingRequestsCount(clock: () => number = Date.now): number 
   const approvals = useSyncExternalStore(vtaAgent.subscribe, () => vtaAgent.getState().approvals)
   // Every linked agent's: the current one's, and what a look found at the others.
   const others = useSyncExternalStore(vtaAgent.subscribe, () => vtaAgent.getState().otherRequests)
+  // A one-scan hold that ends brings its request back into the count (scanHeldRequests.ts).
+  useScanHold()
   const [, look] = useState(0)
   const all = others ? [...approvals, ...Object.values(others).flatMap((o) => o.approvals)] : approvals
   const waiting = waitingRequests(all, clock())

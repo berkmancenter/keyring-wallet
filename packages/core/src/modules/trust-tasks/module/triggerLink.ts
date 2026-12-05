@@ -88,6 +88,11 @@ export type TriggerFlow = {
   /** Whether the flow reads `_label`, the sender's name for itself ("which VTA?", vtaAskFlow.ts). */
   readsLabel?: boolean
   /**
+   * Whether the flow reads `_c`, the sender's word for what it is: only `_c=site` (a website) means anything
+   * ("which VTA?", vtaAskFlow.ts). Read on a link that names the flow, as `_label` is.
+   */
+  readsSite?: boolean
+  /**
    * Whether what this flow allows (a `did:peer` sender, reading `_label`) applies only to a link that names this flow
    * in its `_type`. Every other link is then read exactly as if this flow were not listed.
    */
@@ -269,6 +274,11 @@ export type TriggerAccept = {
    * flow that reads one ("which VTA?", vtaAskFlow.ts). Unverified: the sender wrote it, and nothing vouches for it.
    */
   label?: string
+  /**
+   * `_c=site`, for a flow that reads `_c` ({@link TriggerFlow.readsSite}): the sender says it is a website. Exactly one
+   * `_c` whose value is `site`; any other value, or a second `_c`, and it is absent. Unverified, as `label` is.
+   */
+  site?: true
   /**
    * `_m` read to the mediator's host (bam-5 R10), only for an agent-connect 0.2 link. The phone signs in there and names
    * it in its claim (R11).
@@ -617,12 +627,17 @@ export function readTrigger(
   const sharedLabel = isSharedConnectLabelEnabled()
   const readLabel = sharedLabel || flows.some((f) => f.readsLabel === true && applies(f))
   let rawLabel: string | undefined
+  // `_c` is read only for a link naming a flow that reads it; on any other it is ignored, as before.
+  const readSite = flows.some((f) => f.readsSite === true && applies(f))
+  const rawSite: string[] = []
   // `_m` and `_n` are read only on an agent-connect 0.2 link, and the flow is not known yet: kept here, used at step 8a.
   const d63Params: [string, string][] = []
   for (const [name, value] of pairs) {
     if (name === '_label' && readLabel) {
       if (rawLabel !== undefined) return reject('repeated-param')
       rawLabel = value
+    } else if (name === '_c' && readSite) {
+      rawSite.push(value)
     } else if (RESERVED.includes(name)) {
       if (name in fields) return reject('repeated-param')
       fields[name] = value
@@ -703,6 +718,8 @@ export function readTrigger(
   const takesLabel =
     (flow?.flow === SHARED_CONNECT_TRIGGER_FLOW.flow && sharedLabel) || (flow !== undefined && flow.readsLabel === true)
   if (rawLabel !== undefined && !takesLabel) ignored.push('fragment._label')
+  const takesSite = flow !== undefined && flow.readsSite === true
+  if (rawSite.length > 0 && !takesSite) ignored.push('fragment._c')
 
   return {
     outcome: 'accept',
@@ -715,6 +732,8 @@ export function readTrigger(
     ignored,
     // `_label` belongs to the shared-connect flow and to a flow that reads one; on any other it is unread.
     ...(takesLabel && rawLabel !== undefined && sanitizeLabel(rawLabel) ? { label: sanitizeLabel(rawLabel) } : {}),
+    // `_c=site`, once, on a flow that reads `_c`: the sender's word that it is a website.
+    ...(takesSite && rawSite.length === 1 && rawSite[0] === 'site' ? { site: true as const } : {}),
     ...(d63 ?? {}),
   }
 }

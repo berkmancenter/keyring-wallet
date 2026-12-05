@@ -26,7 +26,11 @@ const steps = (over: Partial<VtaAskSteps> = {}): jest.Mocked<VtaAskSteps> =>
   }) as jest.Mocked<VtaAskSteps>
 
 const onClose = jest.fn()
-const show = async (s: VtaAskSteps, link: string | null = LINK, onConnect?: (hcpLink: string) => void) => {
+const show = async (
+  s: VtaAskSteps,
+  link: string | null = LINK,
+  onConnect?: (hcpLink: string, from: { site?: true; label?: string }) => void
+) => {
   const tree = render(
     <BasicAppContext>
       <VtaAskFlow link={link ?? undefined} steps={s} onClose={onClose} onConnect={onConnect} />
@@ -43,24 +47,51 @@ const press = async (tree: ReturnType<typeof render>, key: string) =>
 beforeEach(() => onClose.mockReset())
 
 describe('the question', () => {
-  it('names the site, says the name is not checked, and shows its address and the expiry', async () => {
+  const openDetails = (tree: ReturnType<typeof render>) =>
+    fireEvent.press(tree.getByTestId(id(VtaAskIds.detailsToggle)))
+
+  it('asks in one line, says what the site gets, then Continue and No thanks; the rest waits behind Details, closed', async () => {
     const tree = await show(steps())
     expect(tree.getByTestId(id(VtaAskIds.confirm))).toBeTruthy()
-    expect(tree.getByTestId(id(VtaAskIds.name)).props.children).toBe('Test HCP site')
-    expect(tree.getByTestId(id(VtaAskIds.unverified))).toBeTruthy()
+    expect(tree.getByTestId(id(VtaAskIds.title)).props.children).toBe('VtaAsk.SendRequestTitle')
+    // One line on what the site gets, then Continue (the Yes) and No thanks.
+    expect(tree.getByTestId(id(VtaAskIds.onlyAddress)).props.children).toBe('VtaAsk.OnlyAddressLine')
+    expect(tree.getByTestId(id(VtaAskIds.yes)).props.accessibilityLabel).toBe('Global.Continue')
+    expect(tree.getByTestId(id(VtaAskIds.no)).props.accessibilityLabel).toBe('VtaAsk.NoThanks')
+    const toggle = tree.getByTestId(id(VtaAskIds.detailsToggle))
+    expect(toggle.props.accessibilityRole).toBe('button')
+    expect(toggle.props.accessibilityState).toEqual({ expanded: false })
+    for (const row of [VtaAskIds.details, VtaAskIds.unverified, VtaAskIds.contact, VtaAskIds.sends, VtaAskIds.expires])
+      expect(tree.queryByTestId(id(row))).toBeNull()
+    // Gone from the screen: the long body, the name row and the "then" row.
+    for (const words of ['VtaAsk.ConfirmBody', 'VtaAsk.Name', 'VtaAsk.NoName', 'VtaAsk.ThenConnect'])
+      expect(tree.queryByText(words)).toBeNull()
+  })
+
+  it('Details holds that the name is not checked, the address, what is sent, and the expiry', async () => {
+    const tree = await show(steps())
+    await act(async () => openDetails(tree))
+    expect(tree.getByTestId(id(VtaAskIds.detailsToggle)).props.accessibilityState).toEqual({ expanded: true })
+    expect(tree.getByTestId(id(VtaAskIds.details))).toBeTruthy()
+    expect(tree.getByText('VtaAsk.NameChecked')).toBeTruthy()
+    expect(tree.getByTestId(id(VtaAskIds.unverified)).props.children).toBe('VtaAsk.Unverified')
     expect(tree.getByTestId(id(VtaAskIds.contact)).props.children).toBe(PREVIEW.didShort)
     expect(tree.getByTestId(id(VtaAskIds.expires))).toBeTruthy()
     // What is sent, said before Yes: the VTA's address only.
     expect(tree.getByTestId(id(VtaAskIds.sends)).props.children).toBe('VtaAsk.OnlyTheAddress')
-    expect(tree.getByText('VtaAsk.ConfirmTitle')).toBeTruthy()
+    // And closes again.
+    await act(async () => openDetails(tree))
+    expect(tree.queryByTestId(id(VtaAskIds.details))).toBeNull()
   })
 
-  it('has no "not checked" row when the site gave no name', async () => {
+  it('with no name given: the title has none, and Details has no "not checked" row', async () => {
     const tree = await show(
       steps({ preview: jest.fn(() => ({ kind: 'ready', preview: { ...PREVIEW, label: undefined } })) })
     )
-    expect(tree.getByTestId(id(VtaAskIds.name)).props.children).toBe('VtaAsk.NoName')
+    expect(tree.getByTestId(id(VtaAskIds.title)).props.children).toBe('VtaAsk.SendRequestTitleNoName')
+    await act(async () => openDetails(tree))
     expect(tree.queryByTestId(id(VtaAskIds.unverified))).toBeNull()
+    expect(tree.getByTestId(id(VtaAskIds.contact))).toBeTruthy()
   })
 
   it('shows the reader words for a code it cannot use, and nothing to answer', async () => {
@@ -141,16 +172,6 @@ describe('one scan: a code that also names an agent', () => {
   const connecting = (over: Partial<VtaAskSteps> = {}) =>
     steps({ preview: jest.fn(() => ({ kind: 'ready', preview: { ...PREVIEW, connectsAgent: true } })), ...over })
 
-  it('says what comes after Yes', async () => {
-    const tree = await show(connecting())
-    expect(tree.getByTestId(id(VtaAskIds.then)).props.children).toBe('VtaAsk.ThenConnect')
-  })
-
-  it('has no "then" row for a plain code', async () => {
-    const tree = await show(steps())
-    expect(tree.queryByTestId(id(VtaAskIds.then))).toBeNull()
-  })
-
   it('goes on to "Connect an agent" with the agent\'s link once the address is sent', async () => {
     const onConnect = jest.fn()
     const tree = await show(
@@ -160,8 +181,21 @@ describe('one scan: a code that also names an agent', () => {
     )
     await press(tree, VtaAskIds.yes)
     expect(onConnect).toHaveBeenCalledTimes(1)
-    expect(onConnect).toHaveBeenCalledWith(HCP_LINK)
-    expect(tree.queryByTestId(id(VtaAskIds.result))).toBeNull()
+    // The answer said nothing of the site: no `site`, no name.
+    expect(onConnect).toHaveBeenCalledWith(HCP_LINK, {})
+    // "Connect an agent" may open in another tab: this screen, left where it was, says it was sent, never "Sending…".
+    expect(tree.queryByTestId(id(VtaAskIds.sending))).toBeNull()
+    expect(tree.getByText('VtaAsk.Sent')).toBeTruthy()
+  })
+
+  it('passes on the name and _c=site, when the answer has them', async () => {
+    const onConnect = jest.fn()
+    const answer = jest.fn(
+      async (): Promise<VtaAskSendResult> => ({ kind: 'sent', hcpLink: HCP_LINK, site: true, label: 'Test HCP site' })
+    )
+    const tree = await show(connecting({ answer }), LINK, onConnect)
+    await press(tree, VtaAskIds.yes)
+    expect(onConnect).toHaveBeenCalledWith(HCP_LINK, { site: true, label: 'Test HCP site' })
   })
 
   it('with HCP off (no "Connect an agent"), just says it was sent', async () => {
