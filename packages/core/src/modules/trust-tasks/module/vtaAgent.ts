@@ -1012,7 +1012,7 @@ export class VtaAgentController {
       onInbound: (plaintext) => {
         if (this.abandonedClients.has(client))
           throw new Error('[VTA] this client was abandoned: the message stays queued')
-        this.inbound(plaintext)
+        this.inbound(plaintext, vtaDid)
       },
       onConsentPending: ({ taskType, payloadDigest }) =>
         this.abandonedClients.has(client) ||
@@ -4144,7 +4144,8 @@ export class VtaAgentController {
     return () => this.roomReadMarkerMoves.delete(listener)
   }
 
-  private inbound(plaintext: DidCommV2PlaintextMessage) {
+  /** `fromVtaDid`: the agent whose client the message came through, where that is known. */
+  private inbound(plaintext: DidCommV2PlaintextMessage, fromVtaDid?: string) {
     // The answer to a decision sent to another person's agent is that wait's, never a request.
     if (takeForeignReply(plaintext)) return
     const body = plaintext.body as { type?: unknown; payload?: unknown } | undefined
@@ -4177,8 +4178,13 @@ export class VtaAgentController {
       const { approval } = kept
       if (this.state.approvals.some((a) => a.id === approval.id)) return
       const current = this.current
-      if (!current) return
       const doc = plaintext.body as unknown as Record<string, unknown>
+      if (!current) {
+        // No client is current (the app is handing over its agent): kept for the agent it came from, until a client
+        // for that agent signs in. From an agent not known, or with no agent handed over, it is dropped as before.
+        if (fromVtaDid && this.agent) this.holdRequest({ vtaDid: fromVtaDid, agent: this.agent }, approval, doc)
+        return
+      }
       // This phone's identity at the agent is not loaded yet (a start from a notification): kept until it is.
       if (!current.client.managerDid) return this.holdRequest(current, approval, doc)
       void this.listIfChecked(current, approval, doc)

@@ -354,3 +354,66 @@ describe('held for one agent', () => {
     expect(listed()).toEqual(expect.arrayContaining(ids.slice(1)))
   })
 })
+
+describe('a consent request that comes while no client is current (the app is handing over its agent)', () => {
+  /**
+   * A phone signed in to A, then to B (A's client is left, not closed), then given a new agent by the app (an unlock):
+   * for a moment no client is current. A late request then comes through A's old client.
+   */
+  async function handingOver() {
+    const p = phone()
+    await p.vta.restore(p.agent)
+    const toA = p.vta.connect(p.agent, AGENT_A)
+    clientOf(AGENT_A).open()
+    await toA
+    const oldA = clientOf(AGENT_A)
+    const toB = p.vta.connect(p.agent, AGENT_B)
+    clientOf(AGENT_B).open()
+    await toB
+    const next = phone()
+    await p.vta.restore(next.agent)
+    oldA.deliver(request('from-a', AGENT_A))
+    await flush()
+    expect(p.listed()).toEqual([])
+    return { ...p, newAgent: next.agent }
+  }
+
+  it('is kept for the agent it came from, and listed once a client for that agent signs in', async () => {
+    const { vta, check, listed, newAgent } = await handingOver()
+    expect(check).not.toHaveBeenCalled()
+    const signIn = vta.connect(newAgent, AGENT_A)
+    clientOf(AGENT_A).open()
+    await signIn
+    await flush()
+    expect(listed()).toEqual(['from-a'])
+    expect(check).toHaveBeenCalledTimes(1)
+    expect(check).toHaveBeenCalledWith(newAgent, expect.objectContaining({ id: 'from-a' }), {
+      vtaDid: AGENT_A,
+      approver: phoneAt(AGENT_A),
+    })
+  })
+
+  it('control: a client for another agent signing in does not let it go', async () => {
+    const { vta, check, listed, newAgent } = await handingOver()
+    const signIn = vta.connect(newAgent, AGENT_B)
+    clientOf(AGENT_B).open()
+    await signIn
+    await flush()
+    expect(listed()).toEqual([])
+    expect(check).not.toHaveBeenCalled()
+  })
+
+  it('control: one that comes through the current client, signed in, is checked and listed at once', async () => {
+    const { vta, agent, check, listed, lines } = phone()
+    await vta.restore(agent)
+    const signIn = vta.connect(agent, AGENT_A)
+    const a = clientOf(AGENT_A)
+    a.open()
+    await signIn
+    a.deliver(request('req-1', AGENT_A))
+    await flush()
+    expect(listed()).toEqual(['req-1'])
+    expect(check).toHaveBeenCalledTimes(1)
+    expect(lines().some((l) => l.includes('kept until it is'))).toBe(false)
+  })
+})
