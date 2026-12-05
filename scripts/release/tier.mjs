@@ -41,11 +41,12 @@ import { FLAG as STORED_DELETES } from './storedDeletes.mjs';
 /**
  * The stored-deletes shadow (storedDeletes.mjs), run as a child process with a heap cap and a timeout, so neither can
  * end tier.mjs: a non-zero exit, a signal, a timeout or output that is not its JSON is { available: false, reason }.
- * TIER_SHADOW_HEAP_MB and TIER_SHADOW_TIMEOUT_MS change the two limits (tests force a timeout with them).
+ * TIER_SHADOW_HEAP_MB and TIER_SHADOW_TIMEOUT_MS change the two limits (tests force a timeout with them). The timeout is
+ * 60 s by default, eight times the measured 7.5 s: the publish job runs tier.mjs twice, so a hang costs twice the limit.
  */
 export function storedDeletesShadow(range, { repo = repoRoot } = {}) {
   const heap = Number(process.env.TIER_SHADOW_HEAP_MB) || 3072;
-  const timeout = Number(process.env.TIER_SHADOW_TIMEOUT_MS) || 180_000;
+  const timeout = Number(process.env.TIER_SHADOW_TIMEOUT_MS) || 60_000;
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
   const r = spawnSync(process.execPath, [`--max-old-space-size=${heap}`, path.join(repo, 'scripts', 'release', 'storedDeletes.mjs'), '--range', range], {
