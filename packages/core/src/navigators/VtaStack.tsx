@@ -66,11 +66,16 @@ type Stack = ReturnType<typeof createStackNavigator<MyAgentStackParams>>
 type Config = TokenMapping[typeof TOKENS.CONFIG]
 type ScreenOptions = TokenMapping[typeof TOKENS.OBJECT_SCREEN_CONFIG]
 
-/** What both lists read: the screen titles (`title(key)`), the app's per-screen options, and its config. */
+/**
+ * What both lists read: the screen titles (`title(key)`), the app's per-screen options, and its config. `requests`
+ * false leaves Requests out: with agent connect on it is the My Agent tab's (`MyAgentStack`), where the tab's badge
+ * counts what waits, so "My VTA" has none of its own.
+ */
 export type VtaScreensDeps = {
   title: (key: string) => string
   options: ScreenOptions
   config: Config
+  requests?: boolean
 }
 
 /**
@@ -87,7 +92,10 @@ export const movedTitle =
     VTA_TITLE_KEYS.includes(key) ? t('ConnectedAgents.MyVta') : t(key)
 
 /** The VTA's screens, as the My Agent tab registered them before agent connect (all but the rooms). */
-export function vtaScreens(Stack: Stack, { title, options, config }: VtaScreensDeps): React.ReactElement {
+export function vtaScreens(
+  Stack: Stack,
+  { title, options, config, requests = true }: VtaScreensDeps
+): React.ReactElement {
   return (
     <>
       <Stack.Screen name={Screens.MyAgent} options={{ title: title('Screens.MyAgent'), ...options[Screens.MyAgent] }}>
@@ -185,11 +193,13 @@ export function vtaScreens(Stack: Stack, { title, options, config }: VtaScreensD
         options={{ title: title('Screens.VtaAgent'), ...options[Screens.VtaAgent] }}
       />
       {/* What waits for the person's decision: opened by a notification, the banner and Manage. */}
-      <Stack.Screen
-        name={Screens.VtaRequests}
-        component={VtaRequests}
-        options={{ title: title('Screens.VtaRequests'), ...options[Screens.VtaRequests] }}
-      />
+      {requests ? (
+        <Stack.Screen
+          name={Screens.VtaRequests}
+          component={VtaRequests}
+          options={{ title: title('Screens.VtaRequests'), ...options[Screens.VtaRequests] }}
+        />
+      ) : null}
       <Stack.Screen
         name={Screens.VtaAskMe}
         component={VtaAskMe}
@@ -314,6 +324,8 @@ interface VtaStackProps {
  * "My VTA" (§7.8, frame 20): today's VTA screens under Settings, registered with the agent-connect switch on. It lands
  * where the My Agent tab landed before (`agentHomeScreen`): a linked phone on the agent home.
  *
+ * Requests is left out: it is the My Agent tab's, where the tab's badge counts what waits (`requestsRoute`).
+ *
  * After them, "Your memories" (plan §7.16; backlog 4 part 1): the memories are the VTA's, so its home opens the list
  * here, the second of the plan's two entrances (the agent details are the first). This stack is mounted only with the
  * switch on, so the screen is never registered with it off.
@@ -325,7 +337,8 @@ const VtaStack: React.FC<VtaStackProps> = () => {
   const { t } = useTranslation()
   const defaultStackOptions = useDefaultStackOptions(theme)
   const [ScreenOptionsDictionary, config] = useServices([TOKENS.OBJECT_SCREEN_CONFIG, TOKENS.CONFIG])
-  const deps = { title: movedTitle(t), options: ScreenOptionsDictionary, config }
+  // Requests is the My Agent tab's (`MyAgentStack`): the VTA home's card and a notification open it there.
+  const deps = { title: movedTitle(t), options: ScreenOptionsDictionary, config, requests: false }
   return (
     <Stack.Navigator initialRouteName={agentHomeScreen(link)} screenOptions={{ ...defaultStackOptions }}>
       {vtaScreens(Stack, deps)}

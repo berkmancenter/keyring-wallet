@@ -7,6 +7,7 @@ import { AttachTourStep } from '../components/tour/AttachTourStep'
 import { useTheme } from '../contexts/theme'
 import { isAgentConnectEnabled } from '../modules/connected-agents/agentConnectFlag'
 import AgentChatScreen from '../screens/agents/AgentChatScreen'
+import AgentDetailsScreen from '../screens/agents/AgentDetailsScreen'
 import Chat from '../screens/Chat'
 import ContactDetails from '../modules/vrc/screens/ContactDetails'
 import WitnessHeaderButton from '../modules/vrc/components/WitnessHeaderButton'
@@ -28,6 +29,8 @@ import { TOKENS, useServices } from '../container-api'
 
 // The chat carries its own root, as Messages' and My Agent's do: the build is shared.
 const AgentChat = inConnectedAgentsRoot(AgentChatScreen)
+// The agent's details, opened from its chat here (its title and Details), so Back returns to the chat.
+const AgentDetails = inConnectedAgentsRoot(AgentDetailsScreen)
 
 const ContactStack: React.FC = () => {
   const Stack = createStackNavigator<ContactStackParams>()
@@ -134,6 +137,15 @@ const ContactStack: React.FC = () => {
           name={Screens.AgentChat}
           component={AgentChat}
           options={{ ...ScreenOptionsDictionary[Screens.AgentChat] }}
+        />
+      ) : null}
+      {/* Its details, from the chat's title and Details: in this stack, so Back returns to the chat. */}
+      {agentConnect ? (
+        <Stack.Screen
+          name={Screens.AgentDetails}
+          component={AgentDetails}
+          // The agent's own name, as in My Agent.
+          options={({ route }) => ({ title: route.params.name, ...ScreenOptionsDictionary[Screens.AgentDetails] })}
         />
       ) : null}
     </Stack.Navigator>

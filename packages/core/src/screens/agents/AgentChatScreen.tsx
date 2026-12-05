@@ -2,9 +2,9 @@
  * The agent chat's route (plan §7.9; backlog 2 R3): `AgentChatView` over fb-C4's `useAgentChat(agentId)`, registered
  * in MessageStack, ContactStack and MyAgentStack with the developer switch on. The header is the stack's, as a contact
  * chat's is (run 1 on 283, F3): `AgentChatHeaderTitle` (the robot, the name, "AI agent", "Belongs to {owner}") as its
- * title and a Details button on its right, each opening the agent's details. From My Agent that is the screen beside
- * this one; from Messages and Contacts it opens My Agent's, over its own screens; and when the details are the screen
- * this chat was opened from (their Message button), it goes back to them rather than stack a second copy.
+ * title and a Details button on its right, each opening the agent's details. Every stack with the chat registers the
+ * details too, so they open in the same stack and Back returns to the chat; and when the details are the screen this
+ * chat was opened from (their Message button), it goes back to them rather than stack a second copy.
  *
  * A container only: it reads the hook and passes props.
  * - Each message the person sent carries the hook's delivery state, and "Try again" is the hook's `retry`.
@@ -48,7 +48,7 @@ export interface AgentChatScreenProps {
 
 /**
  * Open the agent's details: back to them when they are the screen below (their Message button opened this chat), the
- * stack's own when this stack has them (My Agent), else My Agent's over its own screens (from Messages).
+ * stack's own when this stack has them (My Agent, Messages and Contacts all do), else My Agent's over its own screens.
  */
 export function openAgentDetails(navigation: AgentChatScreenProps['navigation'], agentId: string, name: string): void {
   const state = navigation.getState?.()

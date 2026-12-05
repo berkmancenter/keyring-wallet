@@ -20,6 +20,7 @@ import { useTheme } from '../../../contexts/theme'
 import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
 import { vtaAgent } from '../module/vtaAgent'
+import { openVtaScreen } from '../module/vtiLinks'
 import { waitingRequests } from '../module/waitingRequests'
 
 import { agentDisplayName, withAgentName } from './agentName'
@@ -60,7 +61,7 @@ export const OtherAgentsRequests: React.FC<{ shape: 'rows' | 'line' }> = ({ shap
   const { agent } = useAgent()
   const { ColorPalette } = useTheme()
   const waiting = useOtherAgentsWaiting()
-  const navigation = useNavigation() as unknown as { navigate: (name: string) => void }
+  const navigation = useNavigation() as unknown as Parameters<typeof openVtaScreen>[0]
   const styles = StyleSheet.create({
     card: { backgroundColor: ColorPalette.brand.secondaryBackground, borderRadius: 8, padding: 16, gap: 8 },
     row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
@@ -112,12 +113,13 @@ export const OtherAgentsRequests: React.FC<{ shape: 'rows' | 'line' }> = ({ shap
             />
           ) : null}
           {/* An agent that cannot be reached (its address not found at every start: run 1 on 283, M5) can be unlinked
-              from here, through Agent settings' own confirmation under "Other agents". */}
+              from here, through Agent settings' own confirmation under "Other agents" (in My VTA, from Requests in the
+              My Agent tab). */}
           {!o.reachable ? (
             <Button
               title={t('VtaLink.Unlink')}
               buttonType={ButtonType.Secondary}
-              onPress={() => navigation.navigate(Screens.VtaAgentSettings)}
+              onPress={() => openVtaScreen(navigation, Screens.VtaAgentSettings)}
               testID={testIdWithKey(`RequestsUnlink_${o.vtaDid}`)}
             />
           ) : null}

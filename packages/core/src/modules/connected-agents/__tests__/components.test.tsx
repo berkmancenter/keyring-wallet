@@ -434,6 +434,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AiAgentsScreen.tsx -> screens/ConnectScanView',
       // Notes about you, under the Memory access rows of the one list.
       'screens/agents/AiAgentsScreen.tsx -> screens/NotesAboutYou',
+      // The Requests row above the AI agents: the tab badge's target.
+      'screens/agents/AiAgentsWithRequests.tsx -> components/RequestsWaitingRow',
       'screens/agents/ConnectAgentScreen.tsx -> ConnectedAgentsProvider',
       'screens/agents/ConnectAgentScreen.tsx -> agentCodeHooks',
       'screens/agents/ConnectAgentScreen.tsx -> chat/useAgentChat',

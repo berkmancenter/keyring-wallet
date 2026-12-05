@@ -15,7 +15,7 @@ import "./lib/cli-guard.js";
 import { execFileSync } from "node:child_process";
 import { dumpSource, ensureAppium, existsTestId, screenshot as rawScreenshot, scrollToTestId, sleep, stopAppium, tapTestId } from "./lib/driver.js";
 import { makeDriver, textOf, unlockToHome } from "./lib/keyringRoles.js";
-import { handleBiometricConfirmIfPresent, unlockIfLocked, openMyVta } from "./lib/flows.js";
+import { handleBiometricConfirmIfPresent, unlockIfLocked, openMyVta, onAiAgents } from "./lib/flows.js";
 import { APP_ID } from "./lib/config.js";
 import { createRows } from "./lib/rows.js";
 
@@ -182,9 +182,17 @@ try {
   log(`4: keyring-wake notification ${posted ? "posted" : "NOT posted in 60 s"} (the app is in the foreground)`);
   await d.back().catch(() => undefined);
   await sleep(1500);
-  await openMyVta(d, 10000).catch(() => undefined);
-  await scrollToTestId(d, "AgentRequestsRow", 6).catch(() => undefined);
-  await tapTestId(d, "AgentRequestsRow", 10000).catch(() => log("no AgentRequestsRow"));
+  // Requests is in the My Agent tab, where the tab's badge is: its Requests row, at the top of AI agents while a
+  // request waits. Not there yet, My VTA's Requests card opens the same screen.
+  await tapTestId(d, "MyAgent", 10000).catch(() => undefined);
+  if (await existsTestId(d, "AiAgentsRequestsRow", 5000)) {
+    await tapTestId(d, "AiAgentsRequestsRow", 10000);
+  } else {
+    log("no Requests row on AI agents yet; through My VTA's Requests card");
+    await openMyVta(d, 10000).catch(() => undefined);
+    await scrollToTestId(d, "AgentRequestsRow", 6).catch(() => undefined);
+    await tapTestId(d, "AgentRequestsRow", 10000).catch(() => log("no AgentRequestsRow"));
+  }
   let card = false;
   for (let i = 0; i < 20 && !card; i++) {
     card = await existsTestId(d, "DenyConsentButton", 1000);
@@ -230,6 +238,9 @@ try {
   if (process.env.ONOFF_ONLY !== "1") {
     await d.back().catch(() => undefined);
     await sleep(1500);
+    // Back from Requests lands on AI agents (the My Agent tab); Ask me is in My VTA.
+    log(`6: back from Requests on AI agents: ${await onAiAgents(d, 5000)}`);
+    await openMyVta(d, 10000);
     await openManage(d);
     await scrollToTestId(d, "AgentAskMeRow", 6).catch(() => undefined);
     await tapTestId(d, "AgentAskMeRow", 15000);
