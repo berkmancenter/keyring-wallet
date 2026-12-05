@@ -1321,7 +1321,8 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(at('AiAgentsYourProfile')).toBeLessThan(at('AgentList'))
         expect(at('AgentList')).toBeLessThan(at('AgentRow'))
         const row = view.getByTestId(id('AiAgentsYourProfile'))
-        expect(row).toHaveTextContent(/^ConnectedAgents\.YourProfileConnectedAgents\.YourProfileRowSub$/)
+        // The words in order (the icons are glyphs in the text too).
+        expect(row).toHaveTextContent(/ConnectedAgents\.YourProfileConnectedAgents\.YourProfileRowSub/)
         fireEvent.press(row)
         expect(nav.navigate).toHaveBeenCalledWith(Screens.YourProfile)
       })

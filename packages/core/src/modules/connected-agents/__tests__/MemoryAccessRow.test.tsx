@@ -63,7 +63,8 @@ it('draws one row per connection, with its name, "Anyone can type any name." and
 
 it('is never drawn as an AI agent: no robot mark, no "AI agent" tag, no "Memory access"', () => {
   const { tree } = rows([HCP_CONNECTED, HCP_EXPIRED])
-  expect(tree.queryByTestId(id('AgentAvatar'))).toBeNull()
+  // The mark is hidden from screen readers, so it is looked for among hidden elements too.
+  expect(tree.queryByTestId(id('AgentAvatar'), { includeHiddenElements: true })).toBeNull()
   expect(tree.queryByText('Rooms.AgentBadge')).toBeNull()
   expect(tree.queryByLabelText(/Rooms\.AgentBadge/)).toBeNull()
   expect(tree.queryByText(/Memory access|RowMemoryAccess/)).toBeNull()
@@ -73,7 +74,7 @@ it('is never drawn as an AI agent: no robot mark, no "AI agent" tag, no "Memory 
       <AgentAvatar />
     </BasicAppContext>
   )
-  expect(mark.getByTestId(id('AgentAvatar'))).toBeTruthy()
+  expect(mark.getByTestId(id('AgentAvatar'), { includeHiddenElements: true })).toBeTruthy()
 })
 
 it('a reader stored with no name reads "An app you approved"; CONTROL: a named one reads its name', () => {
