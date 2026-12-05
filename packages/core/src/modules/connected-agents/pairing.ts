@@ -83,6 +83,12 @@ export type AgentConnectChoice = {
   /** With no memory chosen: the new empty context Keyring created for the agent (§3.3, `act`). */
   agentContext?: string
   purposes: AgentPurpose[]
+  /**
+   * "Connect again" from an ended agent: that agent's row id. Nothing of it reaches the VTA or changes the pairing,
+   * which runs in full as any other; once the new record is saved the driver drops that row, if its access has ended
+   * (`driver.ts`), so the list keeps one row for the agent.
+   */
+  againFrom?: string
 }
 
 /**
@@ -526,6 +532,7 @@ export function readEnrolmentSnapshot(value: unknown): EnrolmentSnapshot | undef
   if (!isString(choice.name) || !isString(choice.ownerPersonaDid)) return undefined
   if (!isStrings(choice.memoryContexts) || !isStrings(choice.purposes)) return undefined
   if (choice.agentContext !== undefined && !isString(choice.agentContext)) return undefined
+  if (choice.againFrom !== undefined && !isString(choice.againFrom)) return undefined
   const scope = v.scope as Record<string, unknown> | null | undefined
   if (typeof scope !== 'object' || scope === null) return undefined
   if (scope.role !== 'application' || !isStrings(scope.contexts) || !isStrings(scope.purposes)) return undefined

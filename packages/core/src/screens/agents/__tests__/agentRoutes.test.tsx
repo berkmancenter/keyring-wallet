@@ -3413,9 +3413,25 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
       const view = show(<ConnectAgentScreen {...screenProps(navigation(), params)} />)
       fireEvent.changeText(view.getByTestId(id('ConnectAgentName')), 'Notes helper')
       const started = () => (pairing.start as jest.Mock).mock.calls.map(([c]) => c.ownerPersonaDid)
+      const choices = () => (pairing.start as jest.Mock).mock.calls.map(([c]) => c)
       const press = () => fireEvent.press(view.getByTestId(id('ConnectAgentContinue')))
-      return { view, started, press }
+      return { view, started, choices, press }
     }
+
+    it('opened by Connect again: the old row the pairing comes from goes with it, as againFrom', () => {
+      const { choices, press } = open([BROOK], { againFrom: 'did:key:old-agent' })
+      press()
+      expect(choices()).toEqual([
+        expect.objectContaining({ againFrom: 'did:key:old-agent', ownerPersonaDid: BROOK.did }),
+      ])
+    })
+
+    it('CONTROL: opened by Connect, the pairing carries no againFrom', () => {
+      const { choices, press } = open([BROOK])
+      press()
+      expect(choices()).toHaveLength(1)
+      expect(choices()[0]).not.toHaveProperty('againFrom')
+    })
 
     it('two personas: "Acting as" is asked, and the one picked is the one the pairing acts for', () => {
       const { view, started, press } = open([BROOK, COLLEGE])

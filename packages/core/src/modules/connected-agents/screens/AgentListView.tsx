@@ -65,8 +65,11 @@ export function rowActions(agent: AgentRowData): Array<'extend' | 'revoke' | 're
     case 'notFinished':
       return ['remove']
     case 'revokeNotConfirmed':
-    case 'revoked':
+      // The VTA may still hold the agent's access: nothing is offered until the revoke is confirmed.
       return []
+    case 'revoked':
+      // A new pairing, in full, as for an expired agent; the record it makes starts fresh (`driver.ts`).
+      return ['connectAgain']
   }
 }
 

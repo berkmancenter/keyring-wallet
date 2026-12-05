@@ -77,7 +77,7 @@ describe('the AI agents this phone lists, as My devices needs them', () => {
     { name: 'Expired', stored: { state: 'expired', expiresAt: past }, offers: ['connectAgain', 'remove'], hides: true },
     { name: 'Not finished', stored: { state: 'notFinished' }, offers: ['remove'], hides: true },
     { name: 'Revoke not confirmed', stored: { state: 'revoking' }, offers: [], hides: false },
-    { name: 'Revoked', stored: { state: 'revoked' }, offers: [], hides: false },
+    { name: 'Revoked', stored: { state: 'revoked' }, offers: ['connectAgain'], hides: false },
   ]
   it.each(ROWS)(
     'a "$name" row offers $offers, and its device is left to the AI agents screen: $hides',
