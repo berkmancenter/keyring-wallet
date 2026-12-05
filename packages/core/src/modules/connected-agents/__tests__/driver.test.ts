@@ -816,22 +816,24 @@ describe('Connect again on a revoked agent', () => {
     expect(withoutGrant(record)).toEqual({ ...withoutGrant(control), previousRevokedAt: REVOKED_AT })
   })
 
-  it('new key with againFrom an expired row: it goes too, and no previousRevokedAt is kept (an expiry is not a revoke)', async () => {
+  it('new key with againFrom an expired row: it goes too, its handle is kept, and no previousRevokedAt (an expiry is not a revoke)', async () => {
     const expiredAt = new Date(T0 - 60_000).toISOString()
-    const old = revoked(OLD, { state: 'active', grantType: 'temporary', expiresAt: expiredAt, handle: 'old-k3qa' })
+    const old = revoked(OLD, { state: 'active', grantType: 'temporary', expiresAt: expiredAt })
     const t = await setup([old])
     await pairToConfirmed(t, { ...choice(), againFrom: OLD })
     expect([...t.connections.records.keys()]).toEqual([K_A])
     expect(t.connections.records.get(K_A)).not.toHaveProperty('previousRevokedAt')
+    expect(t.connections.records.get(K_A)?.handle).toBe(freshHandle)
   })
 
   // 12-05: an active record whose entry the reconcile found gone (`entryGoneAt`) offers Connect again, as Expired does.
-  it('new key with againFrom an access-ended row: it goes too, and no previousRevokedAt is kept', async () => {
-    const old = connected(OLD, { entryGoneAt: new Date(T0 - 60_000).toISOString(), handle: 'old-k3qa' })
+  it('new key with againFrom an access-ended row: it goes too, its handle is kept, and no previousRevokedAt', async () => {
+    const old = connected(OLD, { entryGoneAt: new Date(T0 - 60_000).toISOString(), handle: freshHandle })
     const t = await setup([old])
     expect(await pairToConfirmed(t, { ...choice(), againFrom: OLD })).toEqual({ state: 'active' })
     expect([...t.connections.records.keys()]).toEqual([K_A])
     expect(t.connections.records.get(K_A)).not.toHaveProperty('previousRevokedAt')
+    expect(t.connections.records.get(K_A)?.handle).toBe(freshHandle)
   })
 
   it('CONTROL: the same row with no mark is connected, and againFrom naming it never removes it', async () => {
@@ -866,27 +868,88 @@ describe('Connect again on a revoked agent', () => {
     expect(t.connections.records.get(OLD)).toEqual(before)
   })
 
-  describe("a revoked agent's handle is free only for its own pairing again", () => {
+  // 12-05: the handle of any agent whose access has ended (revoked, expired by its state or by the driver's clock, or
+  // its entry gone) is free for its own pairing again, as a revoked one's was; for any other agent it stays taken.
+  describe("an ended agent's handle is free only for its own pairing again", () => {
     const extended = (deriveHandle('Notes helper', K_A, [freshHandle]) as { handle: string }).handle
+    const past = new Date(T0 - 60_000).toISOString()
+    // After the driver's clock, but long before the wall clock: only the driver's clock reads it as still connected.
+    const toCome = new Date(T0 + 60 * 60_000).toISOString()
+    const ended: Array<[string, string, (id: string) => AgentConnection]> = [
+      ['revoked', 'revoked', (id) => revoked(id)],
+      [
+        'expired by its state',
+        'expired',
+        (id) => revoked(id, { state: 'expired', grantType: 'temporary', expiresAt: past }),
+      ],
+      [
+        'expired by the clock',
+        'expired',
+        (id) => connected(id, { grantType: 'temporary', expiresAt: past, handle: freshHandle }),
+      ],
+      [
+        'access ended (its entry gone)',
+        'accessEnded',
+        (id) => connected(id, { entryGoneAt: past, handle: freshHandle }),
+      ],
+    ]
+    const notEnded: Array<[string, (id: string) => AgentConnection]> = [
+      ['connected', (id) => connected(id, { handle: freshHandle })],
+      [
+        "connected until a time to come by the driver's clock",
+        (id) => connected(id, { grantType: 'temporary', expiresAt: toCome, handle: freshHandle }),
+      ],
+      ['revoking (revoke not confirmed)', (id) => revoked(id, { state: 'revoking' })],
+    ]
 
-    it('the same key gets the old handle back', async () => {
-      const t = await setup([revoked(K_A)])
-      await pairToConfirmed(t)
-      expect(t.connections.records.get(K_A)?.handle).toBe(freshHandle)
-    })
+    it.each(ended)(
+      'the same key, a record that is %s: the new record keeps the old handle',
+      async (_, status, make) => {
+        const before = make(K_A)
+        expect(statusOf(before, T0)).toBe(status)
+        expect(before.handle).toBe(freshHandle)
+        const t = await setup([before])
+        expect(await pairToConfirmed(t)).toEqual({ state: 'active' })
+        expect(t.connections.records.get(K_A)?.handle).toBe(freshHandle)
+      }
+    )
 
-    it('a pairing from its row by Connect again (againFrom) gets it back', async () => {
-      const t = await setup([revoked(OLD, { handle: freshHandle })])
-      await pairToConfirmed(t, { ...choice(), againFrom: OLD })
-      expect(t.connections.records.get(K_A)?.handle).toBe(freshHandle)
-    })
+    it.each(ended)(
+      'Connect again (againFrom) from a row that is %s: the new record keeps its handle',
+      async (_, status, make) => {
+        const before = make(OLD)
+        expect(statusOf(before, T0)).toBe(status)
+        const t = await setup([before])
+        expect(await pairToConfirmed(t, { ...choice(), againFrom: OLD })).toEqual({ state: 'active' })
+        expect(t.connections.records.get(K_A)?.handle).toBe(freshHandle)
+      }
+    )
 
-    it('CONTROL: another agent with the same name does not get it: the handle stays taken', async () => {
-      const t = await setup([revoked(OLD, { handle: freshHandle })])
-      await pairToConfirmed(t)
-      expect(extended).not.toBe(freshHandle)
-      expect(t.connections.records.get(K_A)?.handle).toBe(extended)
-    })
+    it.each(ended)(
+      'CONTROL: another agent with the same name, beside a row that is %s, finds the handle taken and gets a longer one',
+      async (_, status, make) => {
+        const before = make(OLD)
+        expect(statusOf(before, T0)).toBe(status)
+        const t = await setup([before])
+        expect(await pairToConfirmed(t)).toEqual({ state: 'active' })
+        expect(extended).not.toBe(freshHandle)
+        expect(t.connections.records.get(K_A)?.handle).toBe(extended)
+        expect(t.connections.records.get(OLD)).toEqual(before)
+      }
+    )
+
+    it.each(notEnded)(
+      'CONTROL: a row that is %s never frees its handle, even for Connect again from it',
+      async (_, make) => {
+        const before = make(OLD)
+        expect(isContactStatus(statusOf(before, T0))).toBe(true)
+        expect(before.handle).toBe(freshHandle)
+        const t = await setup([before])
+        expect(await pairToConfirmed(t, { ...choice(), againFrom: OLD })).toEqual({ state: 'active' })
+        expect(t.connections.records.get(K_A)?.handle).toBe(extended)
+        expect(t.connections.records.get(OLD)).toEqual(before)
+      }
+    )
   })
 
   it('CONTROL: without againFrom, a new key leaves the revoked row beside the new record, and keeps no history', async () => {
@@ -1003,7 +1066,9 @@ describe('Connect again on a revoked agent', () => {
     }
 
     it.each(replaced)('the confirmed write replaces a record that is %s, starting fresh', async (_, status, make) => {
-      const before = make(K_A)
+      // An ended record under the agent's own key carries the handle its pairing derives: it is free for that pairing,
+      // so the new record equals a brand-new one, handle and all. A Not finished row has none (a leftover's).
+      const before = { ...make(K_A), handle: status === 'notFinished' ? '' : freshHandle }
       expect(statusOf(before, T0)).toBe(status)
       const control = await brandNew()
       const t = await setup([before])
