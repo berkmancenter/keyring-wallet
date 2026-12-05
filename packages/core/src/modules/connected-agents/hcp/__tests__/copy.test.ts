@@ -73,6 +73,19 @@ const KEYS: HcpCopyKey[] = [
   // Added for the grants read from the VTA's own list: the card's line, and the name kept when the list gives none.
   'ConnectionListed',
   'UnnamedAgent',
+  // Added for the approve rows in Keyring's words, made from each effect's detail.
+  'ApproveRunBy',
+  'ApproveCanRead',
+  'ApprovePurpose',
+  'ApproveKeepHour',
+  'ApproveKeepHours',
+  'ApproveKeepMinute',
+  'ApproveKeepMinutes',
+  'ApproveKeepSecond',
+  'ApproveKeepSeconds',
+  'ApproveTermEnds',
+  'ApproveFollowsDirectives',
+  'ApproveNoDirectives',
 ]
 const APPROVE_ENDINGS = [
   'ApproveNotApproved',

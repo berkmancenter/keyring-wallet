@@ -8,7 +8,7 @@
  *   [HCP_SITE_MEDIATOR_DID=<the mediator for one scan>] [HCP_SITE_PORT=8787] node server.mjs
  *
  * The site knows no VTA of its own. With HCP_SITE_MEDIATOR_DID set (and a CLI of fork.11 or later), Connect is one
- * scan: the page shows one code, and the person's phone tells the site which VTA to ask (`hcp connect --await-vta`).
+ * scan: the page shows one code, and the person's phone gives the site the address of the VTA it is linked to (`hcp connect --await-vta`).
  * The paste box stays as a fallback: the person types their VTA's address, and that visit uses it, and only it.
  * Nothing keeps an address after the visit: a test site should not have a person's VTA built in. It
  * listens on 127.0.0.1 only: reach it from another Mac with `ssh -L 8787:127.0.0.1:8787 <the lab Mac>`.

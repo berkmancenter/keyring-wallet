@@ -20,12 +20,12 @@ import { Pressable, StyleSheet, View } from 'react-native'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
 import { testIdWithKey } from '../../../utils/testable'
-import { mayApprove } from '../module/afterStepDown'
 import { vtaAgent, type VtiApproval } from '../module/vtaAgent'
 
 import { ApprovalDetails } from './ApprovalDetails'
 import { DidDetails } from './DidDetails'
 import { localDateTime } from './localTime'
+import { isMemoryAccessRequest, mayApproveOnCard } from './memoryAccessRequest'
 import { requestLine } from './requestWords'
 
 /** The task URI without the part every task shares. */
@@ -134,12 +134,18 @@ export const RequestCard: React.FC<RequestCardProps> = ({ approval, shows, busy,
             ) : null}
           </View>
         ) : null}
+        {/* A memory-access request can be approved only on the memory-access approval screen. */}
+        {shows === 'waiting' && isMemoryAccessRequest(approval) ? (
+          <ThemedText style={styles.muted} testID={testIdWithKey('RequestApproveOnMemoryAccess')}>
+            {t('Requests.ApproveOnMemoryAccess')}
+          </ThemedText>
+        ) : null}
         {shows === 'waiting' ? (
           // One shape for both answers, side by side and the same size: the
           // theme's primary and secondary buttons differ in padding and border,
           // so Approve and Decline read as two kinds of control (Alberto, 10-06).
           <View style={styles.decisions}>
-            {mayApprove(approval) ? (
+            {mayApproveOnCard(approval) ? (
               <View style={styles.decision} testID={testIdWithKey(`ApproveConsentButton_${handle}`)}>
                 <Pressable
                   style={[styles.answer, styles.approve, busy ? styles.answerBusy : undefined]}

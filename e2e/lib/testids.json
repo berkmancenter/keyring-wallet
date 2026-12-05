@@ -191,6 +191,7 @@
     "AgentListPartly": ["src/modules/connected-agents/screens/AgentListView.tsx"],
     "AgentListPartlyTryAgain": ["src/modules/connected-agents/screens/AgentListView.tsx"],
     "AgentListReadingMore": ["src/modules/connected-agents/screens/AgentListView.tsx"],
+    "AgentListRemoveAllPast": ["src/modules/connected-agents/screens/AgentListView.tsx"],
     "AgentListSetup": ["src/modules/connected-agents/screens/AgentListView.tsx"],
     "AgentListSetupStep": ["src/modules/connected-agents/screens/AgentListView.tsx"],
     "AgentListTryAgain": ["src/modules/connected-agents/screens/AgentListView.tsx"],
@@ -1277,6 +1278,7 @@
     "MemoriesListRow": ["src/modules/connected-agents/screens/MemoriesListView.tsx"],
     "MemoriesTryAgain": ["src/modules/connected-agents/components/MemoriesFailed.tsx"],
     "MemoryAccessNotice": ["src/modules/connected-agents/components/MemoryAccessNotice.tsx"],
+    "MemoryAccessRequest": ["src/modules/trust-tasks/screens/VtaRequests.tsx"],
     "MemoryAccessRestore": ["src/modules/connected-agents/components/MemoryAccessNotice.tsx"],
     "MemoryAccessRevoke": ["src/modules/connected-agents/components/MemoryAccessNotice.tsx"],
     "MemoryPicker": ["src/modules/connected-agents/components/MemoryPicker.tsx"],
@@ -1547,7 +1549,14 @@
     "RemoteVrcNotificationsTurnOn": ["src/modules/vrc/components/RemoteVrcNotificationsAsk.tsx"],
     "RemoveFromWallet": ["src/components/record/RecordRemove.tsx"],
     "RemovedPhone": ["src/modules/trust-tasks/screens/RemovedPhoneCard.tsx"],
-    "RequestAsks": ["src/modules/trust-tasks/screens/RequestCard.tsx"],
+    "RequestApproveOnMemoryAccess": [
+      "src/modules/trust-tasks/screens/MyAgent.ids.ts",
+      "src/modules/trust-tasks/screens/RequestCard.tsx"
+    ],
+    "RequestAsks": [
+      "src/modules/trust-tasks/screens/RequestCard.tsx",
+      "src/modules/trust-tasks/screens/VtaRequests.tsx"
+    ],
     "RequestExpired": ["src/modules/trust-tasks/screens/RequestCard.tsx"],
     "RequestForAgent": ["src/modules/trust-tasks/screens/RequestCard.tsx"],
     "RequestNotTaken": ["src/modules/trust-tasks/screens/RequestCard.tsx"],
@@ -1665,6 +1674,18 @@
     "RoomMessageRowHide": ["src/modules/rooms/components/RoomMessageRow.tsx"],
     "RoomMessageRowReading": ["src/modules/rooms/components/RoomMessageRow.tsx"],
     "RoomMonogram": ["src/modules/rooms/components/RoomHeader.tsx"],
+    "RoomNameAdd": ["src/modules/rooms/components/RoomNameSection.tsx"],
+    "RoomNameCancel": ["src/modules/rooms/components/RoomNameSection.tsx"],
+    "RoomNameConfirmName": ["src/modules/rooms/components/RoomNameSection.tsx"],
+    "RoomNameContinue": ["src/modules/rooms/components/RoomNameSection.tsx"],
+    "RoomNameCurrent": ["src/modules/rooms/components/RoomNameSection.tsx"],
+    "RoomNameFailed": ["src/modules/rooms/components/RoomNameSection.tsx"],
+    "RoomNameInput": ["src/modules/rooms/components/RoomNameSection.tsx"],
+    "RoomNameRemove": ["src/modules/rooms/components/RoomNameSection.tsx"],
+    "RoomNameRename": ["src/modules/rooms/components/RoomNameSection.tsx"],
+    "RoomNameSection": ["src/modules/rooms/components/RoomNameSection.tsx"],
+    "RoomNameSend": ["src/modules/rooms/components/RoomNameSection.tsx"],
+    "RoomNameWhoSees": ["src/modules/rooms/components/RoomNameSection.tsx"],
     "RoomNotJoined": ["src/modules/rooms/components/RoomNotJoined.tsx"],
     "RoomNotJoinedOffer": ["src/modules/rooms/components/RoomNotJoined.tsx"],
     "RoomNoteBack": ["src/modules/rooms/components/RoomNoteEditor.tsx"],
@@ -2309,6 +2330,7 @@
     "JoinWay_": ["src/modules/trust-tasks/screens/JoinWaysCard.tsx"],
     "KeepMessages_": ["src/screens/Settings.tsx"],
     "MemberCardField_": ["src/modules/directory/screens/CommunityMemberCard.tsx"],
+    "MemoryAccessRequest_": ["src/modules/trust-tasks/screens/VtaRequests.tsx"],
     "MessagesChip": ["src/screens/Messages.tsx"],
     "MyProfilesRow-": ["src/modules/vrc/screens/MyProfiles.tsx"],
     "OfferChoice_": ["src/modules/trust-tasks/screens/NewPhoneOffer.tsx"],
@@ -3141,6 +3163,9 @@
     },
     {
       "src/modules/trust-tasks/screens/MyAgent.tsx": "MyAgentIds.approveConsentButton"
+    },
+    {
+      "src/modules/trust-tasks/screens/MyAgent.tsx": "MyAgentIds.approveOnMemoryAccess"
     },
     {
       "src/modules/trust-tasks/screens/MyAgent.tsx": "MyAgentIds.awaitingConsent"

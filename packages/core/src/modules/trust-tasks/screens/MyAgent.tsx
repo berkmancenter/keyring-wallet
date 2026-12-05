@@ -43,7 +43,7 @@ import { GenericRecordsIdentityStore, type VtiPersona } from '../module/VtiIdent
 import { ApprovalDetails } from './ApprovalDetails'
 import { MyAgentIds } from './MyAgent.ids'
 import { ErasedNotice, RemovedPhoneCard } from './RemovedPhoneCard'
-import { mayApprove } from '../module/afterStepDown'
+import { isMemoryAccessRequest, mayApproveOnCard } from './memoryAccessRequest'
 import { vtaAgent } from '../module/vtaAgent'
 import { vtiAgent } from '../module/vtiAgent'
 import { ownVetterGrantState } from '../module/vtiGrantState'
@@ -488,9 +488,15 @@ const MyAgent: React.FC<MyAgentProps> = ({ config }) => {
                   {t('MyAgent.ApprovalExpires', { when: localDateTime(approval.expiresAt) })}
                 </Text>
                 <ApprovalDetails approval={approval} />
+                {/* A memory-access request can be approved only on the memory-access approval screen. */}
+                {approval.status === 'pending' && isMemoryAccessRequest(approval) ? (
+                  <Text style={styles.label} testID={testIdWithKey(MyAgentIds.approveOnMemoryAccess)}>
+                    {t('Requests.ApproveOnMemoryAccess')}
+                  </Text>
+                ) : null}
                 {approval.status === 'pending' ? (
                   <View style={styles.row}>
-                    {mayApprove(approval) ? (
+                    {mayApproveOnCard(approval) ? (
                       <Pressable
                         style={[styles.button, { flex: 1 }]}
                         testID={testIdWithKey(MyAgentIds.approveConsentButton)}

@@ -6,7 +6,7 @@ import type { Agent } from '@credo-ts/core'
 
 import { createEncounterDid } from '../module/sharedConnectEncounter'
 import { VtiMediatorSession } from '../module/VtiMediatorTransport'
-import { sendFromOneTimeAddress, siteMediatorDid } from '../module/vtaAskSend'
+import { sendFromOneTimeAddress, siteMediatorDid, VTA_ASK_SEND_WAIT_MS } from '../module/vtaAskSend'
 import { vtiAgent } from '../module/vtiAgent'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
@@ -60,7 +60,9 @@ describe('the answer is sent from a one-time address', () => {
     expect(session.identity.did).toBe(ONE_TIME)
     expect(session.start).toHaveBeenCalledTimes(1)
     expect(session.sendToSettled).toHaveBeenCalledTimes(1)
-    const [to, message] = session.sendToSettled.mock.calls[0]
+    const [to, message, sendOptions] = session.sendToSettled.mock.calls[0]
+    // No delivery fence, and only a short wait for a refusal: the screen waits on this.
+    expect(sendOptions).toEqual({ fence: false, withinMs: VTA_ASK_SEND_WAIT_MS })
     expect(to).toBe(SITE)
     expect(message).toMatchObject({ type: 'the-type', from: ONE_TIME, to: [SITE], body: BODY })
     expect(session.stop).toHaveBeenCalledTimes(1)
@@ -103,6 +105,34 @@ describe('the answer is sent from a one-time address', () => {
     expect(createEncounterDid).not.toHaveBeenCalled()
     expect(mockSessions).toHaveLength(0)
   })
+})
+
+describe('the send never keeps the screen waiting', () => {
+  const never = () => new Promise<never>(() => undefined)
+  const stuckSession = (stuck: 'start' | 'sendToSettled') =>
+    (VtiMediatorSession as unknown as jest.Mock).mockImplementationOnce(
+      (_agent: unknown, identity: { did: string }) => {
+        const session = {
+          identity,
+          start: jest.fn(stuck === 'start' ? never : async () => undefined),
+          stop: jest.fn(async () => undefined),
+          sendToSettled: jest.fn(stuck === 'sendToSettled' ? never : async () => 'notRefusedWithin'),
+        }
+        mockSessions.push(session)
+        return session
+      }
+    )
+
+  it.each(['start', 'sendToSettled'] as const)(
+    'gives up at its limit when %s never ends, and closes the session',
+    async (stuck) => {
+      stuckSession(stuck)
+      await expect(
+        sendFromOneTimeAddress(agentWith(siteDoc), SITE, 'the-type', BODY, { expiresInSec: 300, limitMs: 50 })
+      ).rejects.toThrow('was not sent within 50 ms')
+      expect(mockSessions[0].stop).toHaveBeenCalledTimes(1)
+    }
+  )
 })
 
 describe("the site's mediator", () => {

@@ -76,9 +76,10 @@ export function rowActions(agent: AgentRowData): Array<'extend' | 'revoke' | 're
       // The VTA sweeps an expired entry within minutes, so Extend cannot be relied on (measured): a new pairing.
       return ['connectAgain', 'remove']
     case 'notFinished':
+    case 'revoked':
+      // Revoked (12-05): taken off the phone, as an expired one is; asked first by whoever wires Remove.
       return ['remove']
     case 'revokeNotConfirmed':
-    case 'revoked':
       return []
   }
 }
@@ -177,6 +178,7 @@ const styles = StyleSheet.create({
   tryAgain: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   bottomPad: { height: 12 },
   bar: { padding: 16, borderTopWidth: 1, borderTopColor: '#E7E7E9' },
+  removeAllPast: { minHeight: 44, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
   // The first-time tab (eb, 283.x): what an agent is, then the two steps, before any scanner.
   setup: { gap: 12, marginTop: 16 },
   setupTitle: { fontFamily: 'SourceSans3-Bold', fontSize: 20, color: AGENT_COLORS.text },
@@ -248,6 +250,11 @@ export interface AgentListViewProps {
   onPull?: () => Promise<void>
   /** Agents of another kind in the same list ({@link OtherRows}). Left out, the list is its own rows alone. */
   other?: OtherRows
+  /**
+   * "Remove all past agents" (12-05), above "Connect an agent". Given only while some row is past (a revoked or expired
+   * agent, or an ended Memory access row); left out, no link.
+   */
+  onRemoveAllPast?: () => void
 }
 
 /**
@@ -273,6 +280,7 @@ const AgentListView: React.FC<AgentListViewProps> = ({
   firstTime,
   onPull,
   other,
+  onRemoveAllPast,
 }) => {
   const { t } = useTranslation()
   // Pull to refresh (Alberto, 283.13): the spinner stops once the phone's own records are drawn again, not when the
@@ -530,6 +538,17 @@ const AgentListView: React.FC<AgentListViewProps> = ({
         body
       )}
       <View style={styles.bar}>
+        {onRemoveAllPast ? (
+          <TouchableOpacity
+            style={styles.removeAllPast}
+            onPress={onRemoveAllPast}
+            accessibilityRole="button"
+            accessibilityLabel={t('ConnectedAgents.RemoveAllPast')}
+            testID={testIdWithKey('AgentListRemoveAllPast')}
+          >
+            <ThemedText style={[styles.actionText, styles.danger]}>{t('ConnectedAgents.RemoveAllPast')}</ThemedText>
+          </TouchableOpacity>
+        ) : null}
         <Button
           title={t('ConnectedAgents.ConnectAnAgent')}
           buttonType={ButtonType.Primary}

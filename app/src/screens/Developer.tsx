@@ -16,6 +16,7 @@ import {
   setSharedConnectEnabled,
   setSharedConnectInviteEnabled,
   setD63PairingEnabled,
+  setRoomNameWritingEnabled,
   setTrustedApproversEnabled,
   setStateVerifiedApproversEnabled,
   setTrustTestStateEnabled,
@@ -132,6 +133,7 @@ const Developer: React.FC = () => {
     !!store.developer.enableSharedConnectInvite
   )
   const [enableD63Pairing, setEnableD63Pairing] = useState(!!store.developer.enableD63Pairing)
+  const [enableRoomNameWriting, setEnableRoomNameWriting] = useState(!!store.developer.enableRoomNameWriting)
   const [enableTrustedApprovers, setEnableTrustedApprovers] = useState(!!store.developer.enableTrustedApprovers)
   const [enableStateVerifiedApprovers, setEnableStateVerifiedApprovers] = useState(
     !!store.developer.enableStateVerifiedApprovers
@@ -535,6 +537,17 @@ const Developer: React.FC = () => {
     // Read when the connect screen opens: the next scan uses it, no restart.
     setD63PairingEnabled(next)
     setEnableD63Pairing(next)
+  }
+
+  const toggleEnableRoomNameWritingSwitch = () => {
+    const next = !enableRoomNameWriting
+    dispatch({
+      type: BCDispatchAction.TOGGLE_ROOM_NAME_WRITING,
+      payload: [next],
+    })
+    // Read when a room's own sheet opens: the next one offers a room name, no restart.
+    setRoomNameWritingEnabled(next)
+    setEnableRoomNameWriting(next)
   }
 
   const toggleEnableTrustedApproversSwitch = () => {
@@ -1275,6 +1288,22 @@ const Developer: React.FC = () => {
             ios_backgroundColor={ColorPalette.grayscale.lightGrey}
             onValueChange={toggleEnableD63PairingSwitch}
             value={enableD63Pairing}
+          />
+        </SectionRow>
+        <SectionRow
+          title={t('Developer.EnableRoomNameWriting')}
+          accessibilityLabel={t('Developer.EnableRoomNameWriting')}
+          testID={testIdWithKey('ToggleEnableRoomNameWriting')}
+          showRowSeparator
+          // The row toggles too, as the rows above (iOS hides the Switch from automation).
+          onPress={toggleEnableRoomNameWritingSwitch}
+        >
+          <Switch
+            trackColor={{ false: ColorPalette.grayscale.lightGrey, true: ColorPalette.brand.primaryDisabled }}
+            thumbColor={enableRoomNameWriting ? ColorPalette.brand.primary : ColorPalette.grayscale.mediumGrey}
+            ios_backgroundColor={ColorPalette.grayscale.lightGrey}
+            onValueChange={toggleEnableRoomNameWritingSwitch}
+            value={enableRoomNameWriting}
           />
         </SectionRow>
         {/* The linked agent views (plan §11 Q11) over example data, before any real link exists. */}
