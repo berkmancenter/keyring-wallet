@@ -11,6 +11,14 @@
  * (`hcp/entries/create`, `general_preferences`). Nothing is sent before "Add". An item added reads "On your profile"
  * for the rest of the session (`addedToProfile.ts`), so it is not offered again.
  *
+ * "On your profile" is also read from the profile itself (`profileNotes.ts`): where the VTA serves HCP, the person's
+ * notes are read as "Your profile" reads them, once when the screen opens and again after each "Add" that came back
+ * added, and a fact whose words are a note's (trimmed, spaces collapsed, the case kept) reads "On your profile", so a
+ * wallet lock, which forgets the session's record, does not offer it again. Until a read lands (none has, or each
+ * failed) the session's record alone decides; after one, a note or the session's record marks an item, and a read again
+ * that fails keeps the notes last read. A note deleted on "Your profile" un-marks its item on the next read (the next
+ * opening, or the next "Add"), unless it was added this session.
+ *
  * "Add a memory", Edit and Delete (step 7.31 part 3) go through `useMemoryItemWrites`: "Add a memory" puts the text
  * under a fresh `user/note-<10 base32>` key with `expectedVersion` 0, the key kept for the sheet's life so a retry after
  * no answer never makes a second copy; Edit puts with the version listed; Delete asks first, then sends
@@ -22,7 +30,7 @@
  * the lane being `'hcp'` implies, so the sheet's container is mounted only then.
  */
 import type { StackScreenProps } from '@react-navigation/stack'
-import React, { useCallback, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Modal } from 'react-native'
 
@@ -35,6 +43,7 @@ import {
 import { useHcpActions } from '../../modules/connected-agents/hcp/hooks'
 import { useHcpLane } from '../../modules/connected-agents/hcp/useHcpLane'
 import { addToProfileOffered, editOffered, type MemoryItemView } from '../../modules/connected-agents/memoryItems'
+import { keysOnProfile, useProfileNotes } from '../../modules/connected-agents/profileNotes'
 import AddToProfileSheet from '../../modules/connected-agents/screens/AddToProfileSheet'
 import {
   MemoryItemDeleteSheet,
@@ -42,6 +51,7 @@ import {
   memoryItemSaveOutcome,
 } from '../../modules/connected-agents/screens/MemoryItemSheets'
 import MemoryItemsView from '../../modules/connected-agents/screens/MemoryItemsView'
+import type { ProfileNote } from '../../modules/connected-agents/screens/YourProfileView'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 
 import { hcpMemoryLanguageOf } from './HcpNewMemoryScreen'
@@ -52,9 +62,10 @@ type MemoryItemsScreenProps = StackScreenProps<MyAgentStackParams, Screens.Memor
  * The sheet with "Add a note"'s save: mounted only where the VTA serves HCP, so the HCP ports are there. A save that
  * comes back `ok` is recorded for this session, so the item reads "On your profile".
  */
-const AddToProfile: React.FC<{ memoryId: string; item: MemoryItemView; onClose: () => void }> = ({
+const AddToProfile: React.FC<{ memoryId: string; item: MemoryItemView; onAdded: () => void; onClose: () => void }> = ({
   memoryId,
   item,
+  onAdded,
   onClose,
 }) => {
   const { i18n } = useTranslation()
@@ -62,12 +73,37 @@ const AddToProfile: React.FC<{ memoryId: string; item: MemoryItemView; onClose: 
   const onAdd = useCallback(
     async (text: string) => {
       const result = await newMemory({ text, language: hcpMemoryLanguageOf(i18n?.language ?? 'en'), now: new Date() })
-      if (result.ok) markAddedToProfile(memoryId, item.key)
+      if (result.ok) {
+        markAddedToProfile(memoryId, item.key)
+        onAdded()
+      }
       return result
     },
-    [newMemory, i18n?.language, memoryId, item.key]
+    [newMemory, i18n?.language, memoryId, item.key, onAdded]
   )
   return <AddToProfileSheet initialText={item.profileText ?? item.text} onAdd={onAdd} onClose={onClose} />
+}
+
+/**
+ * The person's notes (`useProfileNotes`), told to the screen: mounted only where the VTA serves HCP, so the HCP ports
+ * are there. Read when mounted, and again each time `readAgain` changes. Until a read lands it tells none, so the
+ * session's record decides; a read again that fails keeps the notes last read.
+ */
+const ProfileNotesRead: React.FC<{ readAgain: number; onNotes: (notes: ProfileNote[] | undefined) => void }> = ({
+  readAgain,
+  onNotes,
+}) => {
+  const { notes, read } = useProfileNotes()
+  const asked = useRef(readAgain)
+  useEffect(() => {
+    if (asked.current === readAgain) return
+    asked.current = readAgain
+    void read()
+  }, [readAgain, read])
+  useEffect(() => {
+    onNotes(notes)
+  }, [notes, onNotes])
+  return null
 }
 
 type Writes = NonNullable<ReturnType<typeof useMemoryItemWrites>>
@@ -109,6 +145,13 @@ const MemoryItemsScreen: React.FC<MemoryItemsScreenProps> = ({ route }) => {
   const memoryBound = useMemoryBoundToAgent(memoryId)
   const hcpServed = useHcpLane() === 'hcp'
   const addedKeys = useAddedToProfile(memoryId)
+  const [notes, setNotes] = useState<ProfileNote[]>()
+  const [readNotesAgain, setReadNotesAgain] = useState(0)
+  const notesAgain = useCallback(() => setReadNotesAgain((n) => n + 1), [])
+  const onProfileKeys = useMemo(
+    () => keysOnProfile(items, hcpServed ? notes : undefined, addedKeys),
+    [items, hcpServed, notes, addedKeys]
+  )
   const writes = useMemoryItemWrites(memoryId)
   const [sheet, setSheet] = useState<Sheet>()
   const [notice, setNotice] = useState<string>()
@@ -146,15 +189,16 @@ const MemoryItemsScreen: React.FC<MemoryItemsScreenProps> = ({ route }) => {
         failed={failed}
         onTryAgain={() => void refresh()}
         onAddToProfile={offered ? (item) => open({ kind: 'profile', item }) : undefined}
-        addedKeys={addedKeys}
+        addedKeys={onProfileKeys}
         onAddMemory={writes ? () => open({ kind: 'add' }) : undefined}
         onEdit={writes ? (item) => open({ kind: 'edit', item }) : undefined}
         onDelete={writes ? (item) => open({ kind: 'delete', item }) : undefined}
         notice={notice}
       />
+      {hcpServed ? <ProfileNotesRead readAgain={readNotesAgain} onNotes={setNotes} /> : null}
       {profileItem && addToProfileOffered(profileItem, { memoryBound, hcpServed }) ? (
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
-          <AddToProfile memoryId={memoryId} item={profileItem} onClose={close} />
+          <AddToProfile memoryId={memoryId} item={profileItem} onAdded={notesAgain} onClose={close} />
         </Modal>
       ) : null}
       {writes && sheet?.kind === 'add' ? (
