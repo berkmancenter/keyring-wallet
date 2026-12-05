@@ -420,3 +420,168 @@ describe('a consent request that comes while no client is current (the app is ha
     expect(lines().some((l) => l.includes('kept until it is'))).toBe(false)
   })
 })
+
+describe("a late request through the client of an agent that is not the current one (A's, with B current)", () => {
+  /**
+   * A phone signed in to A, then moved to B (A's client is left, not closed). B's sign-in is still loading its identity
+   * unless `bSignedIn`. A late request can then come through A's old client.
+   */
+  async function movedToB(options: { bSignedIn: boolean }) {
+    const p = phone()
+    const toA = p.vta.connect(p.agent, AGENT_A)
+    clientOf(AGENT_A).open()
+    await toA
+    await flush()
+    const oldA = clientOf(AGENT_A)
+    const toB = p.vta.connect(p.agent, AGENT_B)
+    const b = clientOf(AGENT_B)
+    if (options.bSignedIn) {
+      b.open()
+      await toB
+      await flush()
+    }
+    expect(p.vta.getState().vtaDid).toBe(AGENT_B)
+    return { ...p, oldA, b, toB }
+  }
+
+  /** A's sign-in again, with a new client for A. */
+  async function backToA(p: { vta: VtaAgentController; agent: never }) {
+    const signIn = p.vta.connect(p.agent, AGENT_A)
+    clientOf(AGENT_A).open()
+    await signIn
+    await flush()
+  }
+
+  /** What the controller hears from a client it cannot name: the inbound path with no `fromVtaDid`. */
+  function deliverFromUnknown(vta: VtaAgentController, plaintext: unknown) {
+    const inbound: unknown = Reflect.get(vta, 'inbound')
+    if (typeof inbound !== 'function') throw new Error('no inbound')
+    Reflect.apply(inbound, vta, [plaintext])
+  }
+
+  it("with B's identity not loaded yet: kept for A, B's sign-in does not let it go, and A's sign-in lists it", async () => {
+    const p = await movedToB({ bSignedIn: false })
+    p.oldA.deliver(request('from-a', AGENT_A))
+    await flush()
+    expect(p.listed()).toEqual([])
+    expect(p.check).not.toHaveBeenCalled()
+
+    // Control: B's sign-in finishes, and A's request stays held: not checked against B, not listed, not dropped.
+    p.b.open()
+    await p.toB
+    await flush()
+    expect(p.listed()).toEqual([])
+    expect(p.check).not.toHaveBeenCalled()
+
+    await backToA(p)
+    expect(p.listed()).toEqual(['from-a'])
+    expect(p.check).toHaveBeenCalledTimes(1)
+    expect(p.check).toHaveBeenCalledWith(p.agent, expect.objectContaining({ id: 'from-a' }), {
+      vtaDid: AGENT_A,
+      approver: phoneAt(AGENT_A),
+    })
+    // The line said while it waits names nothing: no request id, no DID.
+    const kept = p.lines().filter((l) => l.includes('kept until it is'))
+    expect(kept).toHaveLength(1)
+    expect(kept[0]).not.toMatch(/did:|from-a/)
+  })
+
+  it("with B's identity loaded: kept for A, never run through B's check, and A's sign-in lists it (control: B's own is listed at once)", async () => {
+    const p = await movedToB({ bSignedIn: true })
+    p.oldA.deliver(request('from-a', AGENT_A))
+    await flush()
+    expect(p.listed()).toEqual([])
+    expect(p.check).not.toHaveBeenCalled()
+
+    // Control: one through B's own client is checked against B and listed at once.
+    p.b.deliver(request('from-b', AGENT_B))
+    await flush()
+    expect(p.listed()).toEqual(['from-b'])
+    expect(p.check).toHaveBeenCalledTimes(1)
+    expect(p.check).toHaveBeenLastCalledWith(p.agent, expect.objectContaining({ id: 'from-b' }), {
+      vtaDid: AGENT_B,
+      approver: phoneAt(AGENT_B),
+    })
+
+    await backToA(p)
+    expect(p.listed()).toEqual(['from-a'])
+    expect(p.check).toHaveBeenCalledTimes(2)
+    expect(p.check).toHaveBeenLastCalledWith(p.agent, expect.objectContaining({ id: 'from-a' }), {
+      vtaDid: AGENT_A,
+      approver: phoneAt(AGENT_A),
+    })
+    // A request is checked against B only when it came through B's client.
+    const checkedAgainstB = p.check.mock.calls.filter(([, , against]) => against.vtaDid === AGENT_B)
+    expect(checkedAgainstB.map(([, doc]) => doc.id)).toEqual(['from-b'])
+  })
+
+  it("control: one through B's own client, before B's identity loads, is kept and listed at B's sign-in, as before", async () => {
+    const p = await movedToB({ bSignedIn: false })
+    p.b.deliver(request('from-b', AGENT_B))
+    await flush()
+    expect(p.listed()).toEqual([])
+    expect(p.check).not.toHaveBeenCalled()
+
+    p.b.open()
+    await p.toB
+    await flush()
+    expect(p.listed()).toEqual(['from-b'])
+    expect(p.check).toHaveBeenCalledTimes(1)
+    expect(p.check).toHaveBeenCalledWith(p.agent, expect.objectContaining({ id: 'from-b' }), {
+      vtaDid: AGENT_B,
+      approver: phoneAt(AGENT_B),
+    })
+  })
+
+  it('control: from a client not known, with B current, it is treated as before: as B’s', async () => {
+    // B's identity not loaded: kept for B, and let go by B's sign-in.
+    const p = await movedToB({ bSignedIn: false })
+    deliverFromUnknown(p.vta, request('unnamed-b', AGENT_B))
+    await flush()
+    expect(p.listed()).toEqual([])
+    p.b.open()
+    await p.toB
+    await flush()
+    expect(p.listed()).toEqual(['unnamed-b'])
+
+    // B's identity loaded: checked against B at once, even a request from A, which B's check refuses.
+    deliverFromUnknown(p.vta, request('unnamed-a', AGENT_A))
+    await flush()
+    expect(p.check).toHaveBeenCalledTimes(2)
+    expect(p.check).toHaveBeenLastCalledWith(p.agent, expect.objectContaining({ id: 'unnamed-a' }), {
+      vtaDid: AGENT_B,
+      approver: phoneAt(AGENT_B),
+    })
+    expect(p.listed()).toEqual(['unnamed-b'])
+
+    // Nothing of it was kept for A.
+    await backToA(p)
+    expect(p.listed()).toEqual([])
+    expect(p.check).toHaveBeenCalledTimes(2)
+  })
+
+  it('expires unseen when A never signs in before its expiry: no retry (control: before its expiry, A’s sign-in lists it)', async () => {
+    for (const wait of [600_000, 30_000]) {
+      mockMade.length = 0
+      const p = await movedToB({ bSignedIn: true })
+      p.oldA.deliver(request('from-a', AGENT_A, new Date(START + 60_000).toISOString()))
+      await flush()
+      const made = mockMade.length
+      const connects = p.oldA.connect.mock.calls.length
+
+      p.later(wait)
+      await flush()
+      // Nothing tries again by itself: no client made, no sign-in, no check.
+      expect(mockMade).toHaveLength(made)
+      expect(p.oldA.connect).toHaveBeenCalledTimes(connects)
+      expect(p.check).not.toHaveBeenCalled()
+
+      await backToA(p)
+      expect(p.listed()).toEqual(wait > 60_000 ? [] : ['from-a'])
+      expect(p.check).toHaveBeenCalledTimes(wait > 60_000 ? 0 : 1)
+      const expired = p.lines().filter((l) => l.includes('expired while it waited'))
+      expect(expired).toHaveLength(wait > 60_000 ? 1 : 0)
+      for (const line of expired) expect(line).not.toMatch(/did:|from-a/)
+    }
+  })
+})
