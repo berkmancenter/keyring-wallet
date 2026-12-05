@@ -3494,6 +3494,8 @@
     "AddYourName": "Add your name",
     "PetnameLabel": "{{name}} (named by you)",
     "PetnameSource": "Your name for them, kept on this phone",
+    "RoomNameLabel": "{{name}} (their name here)",
+    "RoomNameSource": "What they call themselves in this room. Keyring can't check it.",
     "DirectoryNameLabel": "{{name}} (member)",
     "NameTheirOwn": "Their own name in {{community}}",
     "NameThem": "Name them",
