@@ -115,6 +115,7 @@ import {
   VTA_HEARTBEAT_BESIDE,
   VTA_WATCH_BESIDE,
   isKeyForSignInFirstOn,
+  isPersonActionFirstOn,
   isRoomInViewFirstOn,
   VTA_READ_LANE_SIZE,
 } from './vtaReadLane'
@@ -1243,7 +1244,15 @@ export interface Priority {
   raise?: () => void
   /** A read the open room's screen asks (vtaReadLane VTA_ROOM_IN_VIEW_FIRST): goes first where that is on. */
   inView?: boolean
+  /**
+   * A step of an action the person started and is watching, such as accepting a room offer (vtaReadLane
+   * VTA_PERSON_ACTION_FIRST): goes first where that is on.
+   */
+  person?: boolean
 }
+
+/** How many clients this run has made: each is named by its number in the log ("client 3"), never by a DID. */
+let clientsNamed = 0
 
 /** A task dropped from the queue before it was sent ({@link VtaClient.dropQueued}). */
 export class VtaTaskDropped extends Error {
@@ -1442,6 +1451,11 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const isMemoryVersion = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 1
 
 export class VtaClient {
+  /**
+   * This client in the log: "client 3", its number among those this run made. Two clients can be live at once (one
+   * reconnecting, one in use), and a task's wait reads only when it says which client it was on. Never a DID or key.
+   */
+  readonly logName = `client ${++clientsNamed}`
   private session?: VtiMediatorSession
   /** The sessions `openAs` is starting, until each start ends; a disconnect meanwhile stops them (`disconnect`). */
   private readonly startingSessions = new Set<VtiMediatorSession>()
@@ -1928,8 +1942,8 @@ export class VtaClient {
     if (early)
       this.agent.config.logger.info(
         ended === 'answered'
-          ? `${LOG_PREFIX} connect: the mediator handed over its queue in ${Date.now() - began} ms; going on`
-          : `${LOG_PREFIX} connect: the mediator did not answer the queue request within ${ceilingMs} ms; going on`
+          ? `${LOG_PREFIX} ${this.logName} connect: the mediator handed over its queue in ${Date.now() - began} ms; going on`
+          : `${LOG_PREFIX} ${this.logName} connect: the mediator did not answer the queue request within ${ceilingMs} ms; going on`
       )
   }
 
@@ -2155,7 +2169,10 @@ export class VtaClient {
       const keyFirst = () => isKeyForSignInFirstOn() && priority?.first === true
       // So does the open room's own read, where that is on: a read-lane task only, never anything else asked so.
       const viewFirst = isRoomInViewFirstOn() && priority?.inView === true && inReadLane(type)
-      if (goesFirst(type, payload) || keyFirst() || viewFirst) this.placeFirst(queued)
+      // So does a step of an action the person started and is watching (joining a room, accepting its offer), where
+      // that is on (VTA_PERSON_ACTION_FIRST): what a background refresh queued waits behind it, not it behind them.
+      const personFirst = isPersonActionFirstOn() && priority?.person === true
+      if (goesFirst(type, payload) || keyFirst() || viewFirst || personFirst) this.placeFirst(queued)
       else this.waiting.push(queued)
       if (priority)
         priority.raise = () => {
@@ -2172,7 +2189,7 @@ export class VtaClient {
       const ahead = onWire.find((t) => !besideQueue(t.type) && !isWatchTask(t.type)) ?? onWire[0]
       if (ahead && !this.mayStart(type)) {
         this.agent.config.logger.info(
-          `${LOG_PREFIX} ${type} waits behind ${ahead.type} (in flight ${Math.round((Date.now() - ahead.since) / 1000)} s, ${ahead.id})`
+          `${LOG_PREFIX} ${this.logName}: ${type} waits behind ${ahead.type} (in flight ${Math.round((Date.now() - ahead.since) / 1000)} s, ${ahead.id})`
         )
       }
       // Scheduled, not started: nothing of the task runs before the caller has its promise (task(), the OTA blocker).
@@ -2185,7 +2202,9 @@ export class VtaClient {
     queued.first = true
     const at = this.waiting.findIndex((t) => !t.first)
     if (at >= 0) {
-      this.agent.config.logger.info(`${LOG_PREFIX} ${queued.type} goes ahead of ${this.waiting.length - at} queued`)
+      this.agent.config.logger.info(
+        `${LOG_PREFIX} ${this.logName}: ${queued.type} goes ahead of ${this.waiting.length - at} queued`
+      )
       this.waiting.splice(at, 0, queued)
     } else this.waiting.push(queued)
   }
@@ -2519,7 +2538,7 @@ export class VtaClient {
       // How long the answer took, by task name, kept in a release build, to find what makes rooms slow. A hidden vetting task is
       // named as one, never by its type. No id and no DID.
       this.agent.config.logger.info(
-        `${LOG_PREFIX} answer to ${isHiddenVettingType(type) ? 'a hidden task' : taskLogName(type)} in ${Date.now() - sentAt} ms`
+        `${LOG_PREFIX} ${this.logName}: answer to ${isHiddenVettingType(type) ? 'a hidden task' : taskLogName(type)} in ${Date.now() - sentAt} ms`
       )
 
       // An auth/ACL refusal never reaches the task handler: the VTA answers

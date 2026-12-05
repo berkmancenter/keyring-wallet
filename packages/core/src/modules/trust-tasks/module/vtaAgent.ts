@@ -514,6 +514,13 @@ export const SESSION_CONNECT_DEADLINE_MS = 30000
  * this the attempt is let go and its client closed, the call fails as unreachable, and the next call signs in afresh.
  */
 export const AGENT_SIGN_IN_DEADLINE_MS = 90000
+
+/**
+ * A call that waited at least this long for the agent's session (`signedIn`) says so in the log, with the client it
+ * waited for, by its number only. A room offer's accept on a tester's phone had a 4.1 s gap between two steps that the
+ * queue's own lines could not explain (8SGA-SEZ8, 12-05): this line says whether the wait was here.
+ */
+export const SESSION_WAIT_LOG_MS = 100
 /** How long Unlink waits on the agent to hear it (wake cleared, sessions ended), from when it is told, before it unlinks anyway. */
 export const UNLINK_TELL_DEADLINE_MS = 5000
 /** The most Unlink waits in all, from the tap, whether or not the telling left the phone. */
@@ -3686,6 +3693,15 @@ export class VtaAgentController {
    * caller of it fails at once, its client is closed and dropped, and the next call opens a session with a new one.
    */
   private async connectWithin(agent: Agent, vtaDid: string): Promise<void> {
+    const began = Date.now()
+    try {
+      await this.connectWithinDeadline(agent, vtaDid)
+    } finally {
+      this.saySessionWait(agent, began)
+    }
+  }
+
+  private async connectWithinDeadline(agent: Agent, vtaDid: string): Promise<void> {
     const pending = this.connect(agent, vtaDid)
     const opening = this.opening
     if (!opening || opening.client !== this.current?.client) return pending
@@ -3699,6 +3715,18 @@ export class VtaAgentController {
     } finally {
       clearTimeout(timer)
     }
+  }
+
+  /**
+   * A call that waited {@link SESSION_WAIT_LOG_MS} or more for the session: how long, and for which client, by its
+   * number only (VtaClient `logName`). Nothing for a session already open. Wall time, so a test's own clock does not
+   * read as a wait.
+   */
+  private saySessionWait(agent: Agent, began: number): void {
+    const waited = Date.now() - began
+    if (waited < SESSION_WAIT_LOG_MS) return
+    const client = this.current?.client.logName ?? 'no client'
+    agent.config?.logger?.info?.(`[TrustTasks:VtaAgent] a call waited ${waited} ms for the session (${client})`)
   }
 
   private abandonSignIn(opening: SignIn, error: Error) {

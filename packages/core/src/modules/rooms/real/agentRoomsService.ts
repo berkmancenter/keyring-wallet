@@ -185,8 +185,10 @@ export interface RoomsBackend {
     /**
      * `waitForConsent: false`: a task held for consent is refused at once, instead of waiting for the grant.
      * `inView`: a read the open room's screen asks, which may go ahead of the agent's queue (VtaClient `Priority`).
+     * `personStarted`: a step of an action the person started and is watching (accepting an offer, joining from its
+     * Welcome), which may go ahead of the agent's queue (VtaClient `Priority.person`).
      */
-    options?: { timeoutMs?: number; waitForConsent?: boolean; inView?: boolean }
+    options?: { timeoutMs?: number; waitForConsent?: boolean; inView?: boolean; personStarted?: boolean }
   ): Promise<unknown>
   communities(): Promise<RoomsCommunity[]>
   /** Send a Trust Task to a community as this phone's persona for it; resolves with the response payload. */
@@ -411,6 +413,13 @@ export const LATE_LIST_KEPT_MS = 60_000
  * the same KeyPackage is answered with the same Welcome (`vtc/rooms/offers/accept/0.1`).
  */
 const ADMISSION_PENDING_WAITS_MS = [1000, 2000, 4000]
+
+/**
+ * Operations the person started and is watching: their agent steps may go ahead of what a background refresh queued on
+ * the agent (vtaReadLane VTA_PERSON_ACTION_FIRST). Accepting an offer, which joins the room, only for now: its first
+ * credential store waited behind a queued device list on a tester's phone (8SGA-SEZ8, 12-05).
+ */
+const PERSON_STARTED: ReadonlySet<RoomsOperation> = new Set<RoomsOperation>(['acceptOffer'])
 
 const isSealed = (tier: OfferRecord['tier']) => tier !== 'open'
 
@@ -1111,7 +1120,7 @@ export class AgentRoomsService implements RoomsService {
   private agentTask(
     type: string,
     payload: Record<string, unknown>,
-    options?: { timeoutMs?: number; waitForConsent?: boolean }
+    options?: { timeoutMs?: number; waitForConsent?: boolean; personStarted?: boolean }
   ): Promise<unknown> {
     const sent = this.namingMember(type, payload)
     // A read of the room open on screen says so, and may go ahead of the agent's queue (VtaClient Priority.inView).
@@ -2375,12 +2384,17 @@ export class AgentRoomsService implements RoomsService {
       )
 
     try {
-      await this.agentTask(ROOMS_TASK.keysWelcome, {
-        roomId,
-        welcome: accepted.welcome,
-        invitation: offer.credentials.invitation,
-        ...(accepted.ratchetTree ? { ratchetTree: accepted.ratchetTree } : {}),
-      })
+      // Joining from the Welcome is the accept's last step the person waits on, so it goes ahead as the others do.
+      await this.agentTask(
+        ROOMS_TASK.keysWelcome,
+        {
+          roomId,
+          welcome: accepted.welcome,
+          invitation: offer.credentials.invitation,
+          ...(accepted.ratchetTree ? { ratchetTree: accepted.ratchetTree } : {}),
+        },
+        { personStarted: true }
+      )
       this.backend.warn(`rooms: ${logRef(roomId)} Welcome: joined`)
     } catch (e) {
       // Another surface handed the same Welcome over first or, by the agent's source, it still holds the group from
@@ -2429,7 +2443,10 @@ export class AgentRoomsService implements RoomsService {
     return room
   }
 
-  /** An agent task on an operation's path, its refusal reported as the operation's. */
+  /**
+   * An agent task on an operation's path, its refusal reported as the operation's. A step of an operation the person
+   * started and is watching ({@link PERSON_STARTED}) is asked as such, so it may go ahead of the agent's queue.
+   */
   private async agentStep(
     operation: RoomsOperation,
     what: string,
@@ -2437,7 +2454,9 @@ export class AgentRoomsService implements RoomsService {
     payload: Record<string, unknown>
   ): Promise<unknown> {
     try {
-      return await this.agentTask(type, payload)
+      return await (PERSON_STARTED.has(operation)
+        ? this.agentTask(type, payload, { personStarted: true })
+        : this.agentTask(type, payload))
     } catch (e) {
       const code = refusalCode(e)
       if (code) throw new RoomsRefused(operation, code, false, `the agent would not ${what}: ${message(e)}`, e)
