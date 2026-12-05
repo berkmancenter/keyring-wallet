@@ -23,7 +23,7 @@
  */
 import { useAgent } from '@bifold/react-hooks'
 import type { Agent } from '@credo-ts/core'
-import { CommonActions, useFocusEffect, useNavigation } from '@react-navigation/native'
+import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import type { StackNavigationProp } from '@react-navigation/stack'
 import type { TFunction } from 'i18next'
 import React, { useCallback, useMemo, useRef, useState } from 'react'
@@ -153,7 +153,11 @@ export const VtaAskFlow: React.FC<{
       const result = await steps.answer(link)
       if (result.kind === 'sent' && result.hcpLink && onConnect) {
         const { site, label } = result
-        onConnect(result.hcpLink, { ...(site ? { site } : {}), ...(label ? { label } : {}) })
+        try {
+          onConnect(result.hcpLink, { ...(site ? { site } : {}), ...(label ? { label } : {}) })
+        } catch {
+          // The address was sent whatever the navigation did: this screen says so, never "not sent".
+        }
         // "Connect an agent" may open in another tab, leaving this screen where it was: it says it was sent, with
         // Done, never "Sending…" again.
         setStep({ kind: 'ended', messageKey: RESULT_KEYS.sent })
@@ -342,9 +346,12 @@ const VtaAsk: React.FC<{
 
   // Out of this stack: every "Which VTA?" route in it is removed (a reset, not a back, so it holds when this screen is
   // not the one on top or the stack is not the one shown).
+  // The action is RESET's own shape ({ type, payload }, what `CommonActions.reset` builds), aimed at this screen's own
+  // stack by its key, so it lands there whichever navigator is focused.
   const leave = useCallback(() => {
-    const next = withoutVtaAsk(navigation.getState())
-    if (next) navigation.dispatch(CommonActions.reset(next as Parameters<typeof CommonActions.reset>[0]))
+    const state = navigation.getState()
+    const next = withoutVtaAsk(state)
+    if (next) navigation.dispatch({ type: 'RESET', payload: next, ...(state?.key ? { target: state.key } : {}) })
   }, [navigation])
   const ended = useRef(false)
   const onEnded = useCallback(() => {
@@ -368,9 +375,11 @@ const VtaAsk: React.FC<{
     ? (hcpLink: string, from: { site?: true; label?: string }) => {
         const hcp = readHcpConnectLink(hcpLink)
         if (hcp) holdForScan(hcp, Date.now() + HCP_SCAN_WAIT_MS)
-        openInAgentsTab(navigation as unknown as AgentsTabNavigation, Screens.HcpConnect, { link: hcpLink, ...from })
+        // Out of this stack first, while it is the one this screen's navigation acts on; then on to the AI agents tab
+        // (or this stack, when it has "Connect an agent": it goes on top of what is left).
         ended.current = true
         leave()
+        openInAgentsTab(navigation as unknown as AgentsTabNavigation, Screens.HcpConnect, { link: hcpLink, ...from })
       }
     : undefined
   return <VtaAskFlow link={code} steps={chosen} onClose={leave} onConnect={onConnect} onEnded={onEnded} />
