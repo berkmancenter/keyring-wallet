@@ -187,11 +187,18 @@ describe('other links, with the flow on', () => {
     ['a sign-in link', signIn({ _zz: 'x' })],
     ['a link with no _type', link({ _type: undefined, _from: WEBVH, _zz: 'x' })],
     ['a sign-in link with a _label', signIn({ _label: 'A name', _zz: 'x' })],
+    ['a sign-in link with _c=site', signIn({ _c: 'site', _zz: 'x' })],
   ])('reads %s exactly as with the flow off', (_kind, text) => {
     const { on, off } = both(text)
     // Read, not refused: otherwise the two would match without the rules ever running.
     expect(on.outcome).toBe('accept')
     expect(on).toEqual(off)
+  })
+
+  it('a sign-in link with _c=site is no site: its _c is ignored, as before', () => {
+    const read = readTrigger(signIn({ _c: 'site' }), { now: NOW })
+    expect(read).toMatchObject({ outcome: 'accept', ignored: ['fragment._c'] })
+    expect((read as { site?: true }).site).toBeUndefined()
   })
 
   it('a sign-in link from a did:peer is refused exactly as with the flow off', () => {
@@ -225,7 +232,12 @@ describe('one scan: a code that also names the agent to connect', () => {
   it("sends the site the same as ever, and hands back the agent's HCP connect link", async () => {
     const d = deps()
     const result = await answerVtaAsk(withAgent(), d)
-    expect(result).toEqual({ kind: 'sent', hcpLink: hcpConnectLink({ clientVid: AGENT, uuid: UUID }) })
+    // The code's name for the site goes on with the link, for the name step; no `_c=site`, so no `site`.
+    expect(result).toEqual({
+      kind: 'sent',
+      hcpLink: hcpConnectLink({ clientVid: AGENT, uuid: UUID }),
+      label: 'Test HCP site',
+    })
     // What leaves the phone does not change: the id and the VTA's DID, nothing about the agent or the person.
     expect(d.sendOnce).toHaveBeenCalledWith(
       PEER,
@@ -243,6 +255,55 @@ describe('one scan: a code that also names the agent to connect', () => {
     expect(previewVtaAsk(text, NOW)).toMatchObject({ kind: 'ready' })
     expect((previewVtaAsk(text, NOW) as { preview: { connectsAgent?: boolean } }).preview.connectsAgent).toBeUndefined()
     expect(await answerVtaAsk(text, deps())).toEqual({ kind: 'sent' })
+  })
+
+  describe("_c=site: the code is a website's", () => {
+    it('reads _c=site on a "which VTA?" code, and takes it out of the ignored parts', () => {
+      const read = readTrigger(withAgent({ _c: 'site' }), { now: NOW })
+      expect(read).toMatchObject({ outcome: 'accept', site: true, label: 'Test HCP site' })
+      expect((read as { ignored: string[] }).ignored).not.toContain('fragment._c')
+    })
+
+    it('hands back site with the link and the label, and sends the site the same as ever', async () => {
+      const d = deps()
+      expect(await answerVtaAsk(withAgent({ _c: 'site' }), d)).toEqual({
+        kind: 'sent',
+        hcpLink: hcpConnectLink({ clientVid: AGENT, uuid: UUID }),
+        site: true,
+        label: 'Test HCP site',
+      })
+      expect(d.sendOnce).toHaveBeenCalledWith(
+        PEER,
+        VTA_ASK_ANSWER_TYPE,
+        { id: UUID, vtaDid: VTA, decision: 'yes' },
+        { expiresInSec: 300 }
+      )
+    })
+
+    it("control: the same code without _c (the plugin's, for an AI agent) hands back no site", async () => {
+      const result = await answerVtaAsk(withAgent({ _label: 'AI agent' }), deps())
+      expect(result).toEqual({
+        kind: 'sent',
+        hcpLink: hcpConnectLink({ clientVid: AGENT, uuid: UUID }),
+        label: 'AI agent',
+      })
+    })
+
+    it.each([
+      ['another value', (t: string) => `${t}&_c=other`],
+      ['_c twice', (t: string) => `${t}&_c=site&_c=site`],
+      ['an empty _c', (t: string) => `${t}&_c=`],
+    ])('is no site with %s, and the code is still read', async (_why, make) => {
+      const text = make(withAgent())
+      const read = readTrigger(text, { now: NOW })
+      expect(read.outcome).toBe('accept')
+      expect((read as { site?: true }).site).toBeUndefined()
+      expect(await answerVtaAsk(text, deps())).not.toHaveProperty('site')
+    })
+
+    it('a code with no agent hands back nothing more for _c=site: there is no screen to go on to', async () => {
+      expect(await answerVtaAsk(link({ _c: 'site' }), deps())).toEqual({ kind: 'sent' })
+    })
   })
 
   it('is a plain "which VTA?" code when _agent is given twice', async () => {

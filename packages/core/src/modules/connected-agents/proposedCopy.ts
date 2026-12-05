@@ -136,6 +136,12 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   // eb (12-05): two base agents of one name are told apart by when each was connected.
   ConnectedOn:
     '12-05 (eb): on the list, only on base rows whose name another row shares; with the time when they share the day too',
+  // One scan (12-05, the lead): what was scanned may be a site, so nothing on the HCP connect path says "agent".
+  HcpConnectHeader: 'one scan (12-05): the HCP connect screen\'s header, neutral where "Connect an agent" was',
+  HcpConnectLabelTitle:
+    'one scan (12-05): the name the scanned code gave, used as the name with nothing to type; never "AI agent"',
+  HcpChangeName: "one scan (12-05): opens the name field, pre-filled with the code's name, under that title",
+  HcpNameThisSite: 'one scan (12-05): the HCP name step with no name from the code, where "Name this agent" was',
 }
 
 /**

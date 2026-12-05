@@ -54,6 +54,8 @@ import AgentMemoriesScreen from '../AgentMemoriesScreen'
 import AiAgentsScreen, { LIST_LOAD_WAIT_MS } from '../AiAgentsScreen'
 import ConnectAgentScreen from '../ConnectAgentScreen'
 import { vtaAgent } from '../../../modules/trust-tasks/module/vtaAgent'
+import { holdForScan, isHeldForScan, releaseScanHold } from '../../../modules/trust-tasks/module/scanHeldRequests'
+import { hcpApproval } from '../../../modules/connected-agents/hcp/__tests__/fixtures/hcpApproval'
 import AgentDetailsView from '../../../modules/connected-agents/screens/AgentDetailsView'
 import ConnectedView from '../../../modules/connected-agents/screens/ConnectedView'
 import { formatAgentTime, retryPendingTitle } from '../AgentDetailsScreen'
@@ -64,7 +66,7 @@ import { hcpText } from '../../../modules/connected-agents/hcp/copy'
 import { HCP_WAIT_SHOWN_MS } from '../../../modules/connected-agents/hcp/screens/HcpConnectFlowView'
 import { removalsForTests } from '../../../modules/connected-agents/removals'
 import HcpAgentDetailsScreen from '../HcpAgentDetailsScreen'
-import HcpConnectScreen from '../HcpConnectScreen'
+import HcpConnectScreen, { hcpNamePrefill } from '../HcpConnectScreen'
 import HcpNewMemoryScreen, { hcpMemoryLanguageOf } from '../HcpNewMemoryScreen'
 import HcpWhatItSawScreen from '../HcpWhatItSawScreen'
 
@@ -2050,6 +2052,139 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(view.getByTestId(id('HcpConnectWaiting'))).toBeTruthy()
     })
 
+    // After a site's "which VTA?" code (VtaAsk): the name that code gave is offered, never the plugin's default
+    // "AI agent", and the step says it is not checked. `site` is carried, and nothing reads it yet.
+    describe('the name a "which VTA?" code gave', () => {
+      const LINK_PARTS = { clientVid: HCP_CLIENT, uuid: HCP_UUID, threadId: `urn:uuid:${HCP_UUID}` }
+      const open = (params: Record<string, unknown>) => {
+        const flow = hcpFlow()
+        mockHooks.useHcpApproveFlow = jest.fn(() => flow)
+        const view = show(<HcpConnectScreen {...screenProps(navigation(), params)} />)
+        return { view, flow }
+      }
+      const field = (view: ReturnType<typeof show>) => view.getByTestId(id('HcpConnectNameField')).props.value
+      const go = (view: ReturnType<typeof show>) => fireEvent.press(view.getByTestId(id('HcpConnectNameContinue')))
+
+      const goLabel = (view: ReturnType<typeof show>) =>
+        fireEvent.press(view.getByTestId(id('HcpConnectLabelContinue')))
+
+      it('with a name: nothing to type, "Connect “…”", the unchecked line, and Continue starts with that name', () => {
+        const { view, flow } = open({ link: HCP_LINK, site: true, label: 'Notes site' })
+        expect(view.queryByTestId(id('HcpConnectNameField'))).toBeNull()
+        expect(view.getByTestId(id('HcpConnectLabelTitle')).props.children).toBe('ConnectedAgents.HcpConnectLabelTitle')
+        expect(view.getByTestId(id('HcpConnectNameUnverified'))).toBeTruthy()
+        expect(view.getByText('VtaAsk.Unverified')).toBeTruthy()
+        // Never "agent" on this path.
+        expect(view.queryByText('ConnectedAgents.NameThisAgent')).toBeNull()
+        expect(view.queryByText('ConnectedAgents.ConnectAnAgent')).toBeNull()
+        goLabel(view)
+        expect(flow.start).toHaveBeenCalledWith({ name: 'Notes site', link: LINK_PARTS })
+      })
+
+      it('"Change name" opens the field with the name in it, editable, and says it is not checked', () => {
+        const { view, flow } = open({ link: HCP_LINK, label: 'Notes site' })
+        fireEvent.press(view.getByTestId(id('HcpConnectChangeName')))
+        expect(view.queryByTestId(id('HcpConnectLabel'))).toBeNull()
+        expect(field(view)).toBe('Notes site')
+        expect(view.getByText('ConnectedAgents.HcpNameThisSite')).toBeTruthy()
+        expect(view.getByTestId(id('HcpConnectNameUnverified'))).toBeTruthy()
+        fireEvent.changeText(view.getByTestId(id('HcpConnectNameField')), 'My own name')
+        go(view)
+        expect(flow.start).toHaveBeenCalledWith({ name: 'My own name', link: LINK_PARTS })
+      })
+
+      it.each([
+        ['"AI agent"', 'AI agent'],
+        ['" ai AGENT "', ' ai AGENT '],
+        ['"AI AGENT"', 'AI AGENT'],
+      ])('the plugin\'s default name %s counts as no name: the empty field, "Name this site"', (_what, label) => {
+        const { view } = open({ link: HCP_LINK, label })
+        expect(view.queryByTestId(id('HcpConnectLabel'))).toBeNull()
+        expect(field(view)).toBe('')
+        expect(view.getByText('ConnectedAgents.HcpNameThisSite')).toBeTruthy()
+        expect(view.queryByTestId(id('HcpConnectNameUnverified'))).toBeNull()
+      })
+
+      it('control: with no name given (the AI agents scanner), the field starts empty under "Name this site"', () => {
+        const { view } = open({ link: HCP_LINK })
+        expect(view.queryByTestId(id('HcpConnectLabel'))).toBeNull()
+        expect(field(view)).toBe('')
+        expect(view.getByText('ConnectedAgents.HcpNameThisSite')).toBeTruthy()
+        expect(view.queryByText('ConnectedAgents.NameThisAgent')).toBeNull()
+        expect(view.queryByTestId(id('HcpConnectNameUnverified'))).toBeNull()
+      })
+
+      it('hcpNamePrefill: sanitised, trimmed, and never the default', () => {
+        expect(hcpNamePrefill(undefined)).toBeUndefined()
+        expect(hcpNamePrefill('')).toBeUndefined()
+        expect(hcpNamePrefill('AI agent')).toBeUndefined()
+        expect(hcpNamePrefill('  ai agent  ')).toBeUndefined()
+        expect(hcpNamePrefill('AI agents')).toBe('AI agents')
+        expect(hcpNamePrefill(' Test\u202esite ')).toBe('Testsite')
+      })
+    })
+
+    // The one-scan hold (VtaAsk sets it): the request is off Requests while this screen answers it, and back in
+    // Requests once the flow has ended, however, or the screen has closed.
+    describe("the one-scan hold on this link's request", () => {
+      const LINK_PARTS = { clientVid: HCP_CLIENT, uuid: HCP_UUID, threadId: `urn:uuid:${HCP_UUID}` }
+      const REQUEST = hcpApproval()
+      beforeEach(() => holdForScan(LINK_PARTS, Date.now() + 5 * 60 * 1000))
+      afterEach(() => releaseScanHold())
+      const named = (state: Record<string, unknown>) => {
+        mockHooks.useHcpApproveFlow = jest.fn(() => hcpFlow(state))
+        const view = show(<HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK, label: 'Notes site' })} />)
+        expect(isHeldForScan(REQUEST)).toBe(true)
+        fireEvent.press(view.getByTestId(id('HcpConnectLabelContinue')))
+        return view
+      }
+
+      it.each([
+        [{ state: 'cancelled', message: { key: 'ApproveCancelled' } }],
+        [{ state: 'failed', error: 'declined', message: { key: 'ApproveNotApproved' } }],
+        [{ state: 'expired', message: { key: 'CodeExpired' } }],
+        [{ state: 'wrongNumber', message: { key: 'WrongNumber' } }],
+        [{ state: 'approved', view: HCP_VIEW }],
+      ])('ends when the flow ends (%j): the request shows in Requests again', (state) => {
+        const view = named(state)
+        expect(isHeldForScan(REQUEST)).toBe(false)
+        view.unmount()
+      })
+
+      it.each(['waiting', 'numberEntry', 'approve', 'approving'])(
+        'control: lasts while the flow runs (%s), and ends when the screen closes',
+        (state) => {
+          const view = named({ state, view: HCP_VIEW })
+          expect(isHeldForScan(REQUEST)).toBe(true)
+          view.unmount()
+          expect(isHeldForScan(REQUEST)).toBe(false)
+        }
+      )
+
+      it('Cancel on the name step: the screen closes, and the request shows again', () => {
+        mockHooks.useHcpApproveFlow = jest.fn(() => hcpFlow())
+        const nav = navigation()
+        const view = show(<HcpConnectScreen {...screenProps(nav, { link: HCP_LINK })} />)
+        fireEvent.press(view.getByTestId(id('HcpConnectNameCancel')))
+        expect(nav.navigate).toHaveBeenCalledWith(Screens.AiAgents)
+        view.unmount()
+        expect(isHeldForScan(REQUEST)).toBe(false)
+      })
+
+      it("control: another scan's hold is left as it is", () => {
+        releaseScanHold()
+        const other = { clientVid: HCP_CLIENT, uuid: 'x', threadId: 'urn:uuid:0f8c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f' }
+        holdForScan(other, Date.now() + 5 * 60 * 1000)
+        const otherRequest = hcpApproval({ parentThreadId: other.threadId })
+        mockHooks.useHcpApproveFlow = jest.fn(() => hcpFlow({ state: 'expired', message: { key: 'CodeExpired' } }))
+        const view = show(<HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK })} />)
+        fireEvent.changeText(view.getByTestId(id('HcpConnectNameField')), 'Notes helper')
+        fireEvent.press(view.getByTestId(id('HcpConnectNameContinue')))
+        view.unmount()
+        expect(isHeldForScan(otherRequest)).toBe(true)
+      })
+    })
+
     it('an empty name does not start the flow, and Cancel goes back to AI agents', () => {
       const flow = hcpFlow()
       mockHooks.useHcpApproveFlow = jest.fn(() => flow)
@@ -3924,7 +4059,10 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     expect(names.slice(0, 7)).toEqual([...AGENT_SCREENS, Screens.MemoryItems, Screens.AgentChat, Screens.HcpConnect])
     const hcp = screens.find((s) => s.name === Screens.HcpConnect)
     expect((hcp?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(HcpConnectScreen)')
-    expect((hcp?.options as { title: string }).title).toBe('ConnectedAgents.ConnectAnAgent')
+    // A neutral header: what was scanned may be a site. Control: the base pairing keeps "Connect an agent".
+    expect((hcp?.options as { title: string }).title).toBe('ConnectedAgents.HcpConnectHeader')
+    const base = screens.find((s) => s.name === Screens.ConnectAgent)
+    expect((base?.options as { title: string }).title).toBe('ConnectedAgents.ConnectAnAgent')
   })
 
   it('with HCP on too, HcpNewMemory is registered after HcpConnect, inside the root, titled Add a note', () => {

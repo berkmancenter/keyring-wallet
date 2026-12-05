@@ -148,7 +148,8 @@ const MyAgentStack: React.FC<MyAgentStackProps> = ({ route, navigation }) => {
         <Stack.Screen
           name={Screens.HcpConnect}
           component={HcpConnect}
-          options={{ title: t('ConnectedAgents.ConnectAnAgent'), ...ScreenOptionsDictionary[Screens.HcpConnect] }}
+          // Neutral: what was scanned may be a site, never called an agent here.
+          options={{ title: t('ConnectedAgents.HcpConnectHeader'), ...ScreenOptionsDictionary[Screens.HcpConnect] }}
         />
       ) : null}
       {hcp ? (
