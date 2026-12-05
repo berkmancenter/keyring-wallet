@@ -3,10 +3,12 @@
  *
  * `https://link.trustoverip.org/t#_from=<clientVid>&_id=<uuid>&_type=/vti/flow/hcp-connect/0.1`
  *
- * Exactly those three members, in any order, in the fragment; `_type` may also be the absolute form. Anything else, a
- * missing member or a member twice is not an HCP connect link. The link does not carry the VTA's DID (decided in the
- * brief: with one it can pass the 251-byte limit, VTI-LNK-081), and it carries no expiry: the consent request's own
- * `expiresAt` bounds a late scan.
+ * Those three members, each once, in any order, in the fragment; `_type` may also be the absolute form. A missing member
+ * or a member twice is not an HCP connect link. Any other part whose name starts with `_` is skipped, and the link is
+ * still read: the partner's plugin adds `_c=site` to a link shown on a website. A skipped part still needs its `=` and a
+ * value that decodes, and its bytes count toward the 251-byte limit. A part whose name does not start with `_` is not
+ * an HCP connect link. The link does not carry the VTA's DID (decided in the brief: with one it can pass the 251-byte
+ * limit, VTI-LNK-081), and it carries no expiry: the consent request's own `expiresAt` bounds a late scan.
  *
  * This file only reads and writes the link. It registers no trigger flow, and the app's Scan tab does not call it: the
  * link is scanned on "AI agents"' own scanner (HCP on), and `screens/agents/HcpConnectScreen.tsx` reads it here.
@@ -33,7 +35,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 
 const MEMBERS = ['_from', '_id', '_type'] as const
 
-/** The link's parts, or `undefined` when `text` is not exactly an HCP connect link. */
+/**
+ * The link's parts, or `undefined` when `text` is not an HCP connect link. Other parts named `_…` are skipped; their
+ * bytes still count toward {@link HCP_LINK_MAX_BYTES}.
+ */
 export function readHcpConnectLink(text: string): HcpConnectLink | undefined {
   if (typeof text !== 'string' || utf8ToBytes(text).length > HCP_LINK_MAX_BYTES) return undefined
   if (!text.startsWith(PREFIX)) return undefined
@@ -43,15 +48,20 @@ export function readHcpConnectLink(text: string): HcpConnectLink | undefined {
     const eq = part.indexOf('=')
     if (eq < 0) return undefined
     const name = part.slice(0, eq)
-    if (!(MEMBERS as readonly string[]).includes(name)) return undefined
-    const member = name as (typeof MEMBERS)[number]
-    if (values[member] !== undefined) return undefined
     let value: string
     try {
       value = decodeURIComponent(part.slice(eq + 1))
     } catch {
       return undefined
     }
+    if (!(MEMBERS as readonly string[]).includes(name)) {
+      // Another `_` name is skipped, as the general link reader (`triggerLink.ts`) skips it. Any other name is refused:
+      // stricter than that reader on purpose, since this link has no other parts to carry.
+      if (name.startsWith('_')) continue
+      return undefined
+    }
+    const member = name as (typeof MEMBERS)[number]
+    if (values[member] !== undefined) return undefined
     values[member] = value
   }
   const { _from: clientVid, _id: uuid, _type: type } = values
