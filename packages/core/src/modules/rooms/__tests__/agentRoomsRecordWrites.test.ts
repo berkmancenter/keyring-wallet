@@ -215,6 +215,13 @@ describe('what a room lets its member write', () => {
     ['a cleared profile', { roomId: ROOM, status: 'cleared' }],
     ['a profile listing none', { roomId: ROOM, status: 'found', profile: { name: 'Room' } }],
     ['an answer that does not read', { status: 'found', profile: { recordMembers: 'kind' } }],
+    // The whole listing is void, as the plugin reads it (room-offer-1.2 vector): never only its strings.
+    ['a listing with a number in it', { roomId: ROOM, status: 'found', profile: { recordMembers: ['kind', 7] } }],
+    ['a listing with null in it', { roomId: ROOM, status: 'found', profile: { recordMembers: ['kind', null] } }],
+    [
+      'a listing with an object in it',
+      { roomId: ROOM, status: 'found', profile: { recordMembers: ['kind', { name: 'memberProfile' }] } },
+    ],
     ['a cleared profile that still names members', { status: 'cleared', profile: { recordMembers: ['kind'] } }],
     ['an absent profile that still names members', { status: 'absent', profile: { recordMembers: ['kind'] } }],
   ])('%s lists nothing', async (_, answer) => {
