@@ -254,7 +254,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const i = process.argv.indexOf('--range');
   const range = i > 0 ? process.argv[i + 1] : undefined;
   if (!range) {
-    console.error('usage: storedDeletes.mjs --range <a>..<b>');
+    process.stderr.write('usage: storedDeletes.mjs --range <a>..<b>\n');
     process.exitCode = 64;
   } else {
     const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
