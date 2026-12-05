@@ -74,7 +74,7 @@ import {
   pickerMemories,
   type MemoryPort,
 } from './memories'
-import { listMemoryItems } from './memoryItems'
+import { deleteMemoryItem, listMemoryItems, type MemoryWritePort, newNoteKey, saveMemoryItem } from './memoryItems'
 import { reconcileAgents, removeAgentEntries, type RevokeDeps, type RevokeVta } from './revoke'
 import { addAgentToRoom, type RoomAddPorts, type RoomAgentsPort, settleRoomAdds } from './rooms/addToRoom'
 import { roomRecordAgentsSetting } from './rooms/communitySetting'
@@ -245,7 +245,13 @@ export function vtaPorts(agent: Agent, vtaDid: string, session: VtaSession) {
     // version-pinned: vault/credentials/query/0.1, as vta 0.87.2 serves it
     descriptors: (ids) => queryDescriptors(ownTask, GIVEN_STATUS_FILTERS, ids),
   }
-  return { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked, give }
+  // Step 7.31 part 3's writes ("Add a memory", Edit, Delete): VtaClient's own calls, pinned to 0.3, never waiting for
+  // consent (the phone's own housekeeping of a memory, as the give's put).
+  const memoryWrites: MemoryWritePort = {
+    put: (item) => on((c) => c.memoryPut(item)),
+    delete: (item) => on((c) => c.memoryDelete(item)),
+  }
+  return { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked, give, memoryWrites }
 }
 
 /**
@@ -340,7 +346,7 @@ export function connectedAgentsServices(
 ): ConnectedAgentsServicesWithCredentials {
   const stepMs = limits.stepMs ?? RECONCILE_STEP_TIMEOUT_MS
   const runMs = limits.runMs ?? RECONCILE_RUN_TIMEOUT_MS
-  const { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked, give } = vtaPorts(
+  const { access, vdcSign, memory, revokeVta, ownTask, listAcl, listAclChecked, give, memoryWrites } = vtaPorts(
     agent,
     vtaDid,
     session
@@ -830,6 +836,9 @@ export function connectedAgentsServices(
     createMemory: (name) => createMemory(memory, name, randomBytes, (error) => consentPendingOf(error) !== undefined),
     countMemory: (contextId) => countMemory(memory, contextId),
     listMemoryItems: (contextId) => listMemoryItems(memory, contextId),
+    newMemoryNoteKey: () => newNoteKey(randomBytes),
+    saveMemoryItem: (item) => saveMemoryItem(memoryWrites, item),
+    deleteMemoryItem: (item) => deleteMemoryItem(memoryWrites, item),
     lastCount: async (agentId, contextId) =>
       (await getKeyed<{ count?: number }>(agent, COUNT_RECORD_TYPE, COUNT_KIND, `${agentId}|${contextId}`))?.count,
     saveCount: (agentId, contextId, count) =>

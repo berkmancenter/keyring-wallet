@@ -6,7 +6,16 @@
  * @module connected-agents/ConnectedAgentsProvider
  */
 
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 
 import type { VtaMemoryItem } from '../trust-tasks/module/VtaClient'
 import type { ActionResult } from './actions'
@@ -21,7 +30,13 @@ import type { DeleteMemoryResult, DeletePreview } from './deleteMemory'
 import type { KeepConnectedResult } from './keepConnected'
 import type { ConnectGuard, ListedMemory, MemoryCount } from './memories'
 import { countNotice } from './memories'
-import { boundToAnAgent, type MemoryItemsResult, type MemoryItemView } from './memoryItems'
+import {
+  boundToAnAgent,
+  type MemoryItemDeleteResult,
+  type MemoryItemSaveResult,
+  type MemoryItemsResult,
+  type MemoryItemView,
+} from './memoryItems'
 import { displayMemoryNames } from './memoryName'
 import type { AgentConnectChoice, NumberEntry, PairingLink, PairingState } from './pairing'
 import { personaInText } from './personaNames'
@@ -71,6 +86,20 @@ export interface ConnectedAgentsServices {
    * keys left out, newest first (`memoryItems.ts`). Services built without it (test fakes) answer a failed read.
    */
   listMemoryItems?(contextId: string): Promise<MemoryItemsResult>
+  /**
+   * Step 7.31 part 3: a fresh key for "Add a memory" (`user/note-` and 10 random base32 characters, `newNoteKey`), the
+   * put that "Add a memory" and Edit send (`saveMemoryItem`: `expectedVersion` 0 for a new item, the version read for
+   * an edit) and the delete of one item (`deleteMemoryItem`). Services built without them (test fakes) offer none of
+   * the three actions.
+   */
+  newMemoryNoteKey?(): string
+  saveMemoryItem?(item: {
+    contextId: string
+    key: string
+    text: string
+    expectedVersion: number
+  }): Promise<MemoryItemSaveResult>
+  deleteMemoryItem?(item: { contextId: string; key: string }): Promise<MemoryItemDeleteResult>
   /** The count stored at the last opening, and storing this one. */
   lastCount(agentId: string, contextId: string): Promise<number | undefined>
   saveCount(agentId: string, contextId: string, count: number): Promise<void>
@@ -887,6 +916,36 @@ export function useMemoryItems(memoryId: string): {
     failed: boolean
   })
   return { items: loading ? undefined : value.items, failed: !loading && value.failed, refresh }
+}
+
+/**
+ * Step 7.31 part 3's writes on one memory: "Add a memory" (`add`, under a key from `newKey`), Edit (`edit`, with the
+ * version read) and Delete (`remove`). Undefined where the services offer them not (test fakes), and the screen then
+ * draws none of the three. A write that throws is `unreachable`; nothing here re-reads the memory: the screen does.
+ */
+export function useMemoryItemWrites(memoryId: string):
+  | {
+      newKey: () => string
+      save: (key: string, text: string, expectedVersion: number) => Promise<MemoryItemSaveResult>
+      remove: (key: string) => Promise<MemoryItemDeleteResult>
+    }
+  | undefined {
+  const services = useConnectedAgentsServices()
+  return useMemo(() => {
+    const { newMemoryNoteKey, saveMemoryItem, deleteMemoryItem } = services
+    if (!newMemoryNoteKey || !saveMemoryItem || !deleteMemoryItem) return undefined
+    return {
+      newKey: () => newMemoryNoteKey.call(services),
+      save: (key: string, text: string, expectedVersion: number) =>
+        saveMemoryItem
+          .call(services, { contextId: memoryId, key, text, expectedVersion })
+          .catch((): MemoryItemSaveResult => ({ ok: false, reason: 'unreachable' })),
+      remove: (key: string) =>
+        deleteMemoryItem
+          .call(services, { contextId: memoryId, key })
+          .catch((): MemoryItemDeleteResult => ({ ok: false, reason: 'unreachable' })),
+    }
+  }, [services, memoryId])
 }
 
 /**

@@ -515,13 +515,15 @@ describe('ConnectedAgents words', () => {
       'screens/agents/LinkedAgentsPreviewScreen.tsx -> linked/screens/LinkedAgentRow',
       'screens/agents/LinkedAgentsPreviewScreen.tsx -> linked/screens/LinkedRevokeSheet',
       // A memory's items (step 7.31 part 2), and "Add to my profile" (§3.19): drawn only where the VTA serves HCP, and
-      // sent only through "Add a note"'s own save; what this phone added this session reads "On your profile".
+      // sent only through "Add a note"'s own save; what this phone added this session reads "On your profile". Its
+      // "Add a memory", Edit and Delete sheets (step 7.31 part 3).
       'screens/agents/MemoryItemsScreen.tsx -> ConnectedAgentsProvider',
       'screens/agents/MemoryItemsScreen.tsx -> addedToProfile',
       'screens/agents/MemoryItemsScreen.tsx -> hcp/hooks',
       'screens/agents/MemoryItemsScreen.tsx -> hcp/useHcpLane',
       'screens/agents/MemoryItemsScreen.tsx -> memoryItems',
       'screens/agents/MemoryItemsScreen.tsx -> screens/AddToProfileSheet',
+      'screens/agents/MemoryItemsScreen.tsx -> screens/MemoryItemSheets',
       'screens/agents/MemoryItemsScreen.tsx -> screens/MemoryItemsView',
       // Your profile (12-05): the person's notes and every HCP reader, with Revoke, What it read and Remove; never as AI
       // agents. The readers' rows say whether each was made through the VTA linked now.

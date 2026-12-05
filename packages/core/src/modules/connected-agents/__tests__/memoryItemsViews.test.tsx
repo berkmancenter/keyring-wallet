@@ -15,8 +15,9 @@ import React from 'react'
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { testIdWithKey } from '../../../utils/testable'
 import { type HcpAddMemoryResult, HCP_MEMORY_MAX_CHARS } from '../hcp/newMemory'
-import type { MemoryItemView } from '../memoryItems'
+import { MEMORY_VALUE_MAX_BYTES, type MemoryItemView } from '../memoryItems'
 import AddToProfileSheet, { addToProfileOutcome } from '../screens/AddToProfileSheet'
+import { MemoryItemDeleteSheet, MemoryItemEditSheet, memoryItemSaveOutcome } from '../screens/MemoryItemSheets'
 import MemoryItemsView from '../screens/MemoryItemsView'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
@@ -266,5 +267,207 @@ describe('AddToProfileSheet', () => {
     expect(addToProfileOutcome({ ok: false, invalid: true })).toBe('failed')
     expect(addToProfileOutcome({ ok: false, off: true })).toBe('failed')
     expect(addToProfileOutcome(undefined)).toBe('noAnswer')
+  })
+})
+
+/** Every key, label and text a view draws, for "no Saved by" checks over the whole tree. */
+const everyText = (view: ReturnType<typeof show>) => JSON.stringify(view.toJSON())
+
+describe('MemoryItemsView: Add a memory, Edit and Delete (step 7.31 part 3)', () => {
+  const MINE: MemoryItemView = { key: 'user/note-abcdefghij', text: 'I prefer mornings.', version: 4 }
+  const RECORD_UNDER_NOTE_KEY: MemoryItemView = { ...DIET, key: 'user/note-klmnopqrst', version: 5 }
+  const AGENTS: MemoryItemView = { ...DIET, version: 6 }
+  const OTHER: MemoryItemView = { ...PLAIN, version: 7 }
+
+  it('"Add a memory" is the main action, and reports the press; CONTROL: not drawn without it', () => {
+    const onAddMemory = jest.fn()
+    const view = show(<MemoryItemsView items={[]} onAddMemory={onAddMemory} />)
+    fireEvent.press(view.getByTestId(id('MemoryItemsAddMemory')))
+    expect(onAddMemory).toHaveBeenCalledTimes(1)
+    expect(view.getByText('ConnectedAgents.AddAMemory')).toBeTruthy()
+    expect(show(<MemoryItemsView items={[]} />).queryByTestId(id('MemoryItemsAddMemory'))).toBeNull()
+    // Nor over a memory that could not be read.
+    expect(
+      show(<MemoryItemsView failed onAddMemory={onAddMemory} />).queryByTestId(id('MemoryItemsAddMemory'))
+    ).toBeNull()
+  })
+
+  it("an item with the person's shape offers Edit and Delete, and each reports that item", () => {
+    const onEdit = jest.fn()
+    const onDelete = jest.fn()
+    const view = show(<MemoryItemsView items={[MINE]} onEdit={onEdit} onDelete={onDelete} />)
+    fireEvent.press(view.getByTestId(id('MemoryItemEdit')))
+    fireEvent.press(view.getByTestId(id('MemoryItemDelete')))
+    expect(onEdit).toHaveBeenCalledWith(MINE)
+    expect(onDelete).toHaveBeenCalledWith(MINE)
+  })
+
+  it('CONTROL: an agent record, a plain value under another key, and a record under a note key offer Delete only', () => {
+    const view = show(
+      <MemoryItemsView items={[AGENTS, OTHER, RECORD_UNDER_NOTE_KEY]} onEdit={jest.fn()} onDelete={jest.fn()} />
+    )
+    expect(view.getAllByTestId(id('MemoryItemDelete'))).toHaveLength(3)
+    expect(view.queryByTestId(id('MemoryItemEdit'))).toBeNull()
+  })
+
+  it('never a "Saved by" line from the key shape, on any item', () => {
+    const view = show(
+      <MemoryItemsView items={[MINE, AGENTS, OTHER]} onEdit={jest.fn()} onDelete={jest.fn()} onAddMemory={jest.fn()} />
+    )
+    expect(everyText(view)).not.toMatch(/SavedBy|Saved by/)
+    // CONTROL: the check reads the drawn tree: the Edit word is in it.
+    expect(everyText(view)).toMatch(/ConnectedAgents\.MemoryItemEdit/)
+  })
+
+  it('a notice line shows above the list as given', () => {
+    const view = show(<MemoryItemsView items={[MINE]} notice="Memory saved." />)
+    expect(within(view.getByTestId(id('MemoryItemsNotice'))).getByText('Memory saved.')).toBeTruthy()
+    expect(show(<MemoryItemsView items={[MINE]} />).queryByTestId(id('MemoryItemsNotice'))).toBeNull()
+  })
+})
+
+describe('MemoryItemEditSheet', () => {
+  const sheet = (props: Partial<React.ComponentProps<typeof MemoryItemEditSheet>> = {}) => {
+    const onSave = jest.fn(async () => 'saved' as const)
+    const onSaved = jest.fn()
+    const onClose = jest.fn()
+    const view = show(
+      <MemoryItemEditSheet
+        mode="add"
+        memoryName="Education"
+        onSave={onSave}
+        onSaved={onSaved}
+        onClose={onClose}
+        {...props}
+      />
+    )
+    return { view, onSave, onSaved, onClose }
+  }
+  const saveOff = (view: ReturnType<typeof show>) =>
+    view.getByTestId(id('MemoryItemSave')).props.accessibilityState?.disabled
+
+  it('Add: the title, the field, the two lines, the note, Save and Cancel; Save off while empty', () => {
+    const { view } = sheet()
+    for (const key of [
+      'ConnectedAgents.AddMemoryTitle',
+      'ConnectedAgents.AddMemoryField',
+      'ConnectedAgents.AddMemorySavesTo',
+      'ConnectedAgents.AddMemoryAgentsRead',
+      'ConnectedAgents.MemoryIsText',
+      'Global.Save',
+      'Global.Cancel',
+    ])
+      expect([key, view.queryAllByText(key).length > 0]).toEqual([key, true])
+    expect(saveOff(view)).toBe(true)
+    fireEvent.changeText(view.getByTestId(id('MemoryItemText')), 'Bus on Tuesdays')
+    expect(saveOff(view)).toBe(false)
+  })
+
+  it('Save sends the text once, and a saved answer calls onSaved', async () => {
+    const { view, onSave, onSaved } = sheet()
+    fireEvent.changeText(view.getByTestId(id('MemoryItemText')), 'Bus on Tuesdays')
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('MemoryItemSave')))
+      fireEvent.press(view.getByTestId(id('MemoryItemSave')))
+    })
+    expect(onSave).toHaveBeenCalledTimes(1)
+    expect(onSave).toHaveBeenCalledWith('Bus on Tuesdays')
+    expect(onSaved).toHaveBeenCalledTimes(1)
+  })
+
+  it('over 64 KiB Save is off and the sheet says it is too long; CONTROL: at the limit it is on', () => {
+    const { view, onSave } = sheet()
+    fireEvent.changeText(view.getByTestId(id('MemoryItemText')), 'x'.repeat(MEMORY_VALUE_MAX_BYTES + 1))
+    expect(saveOff(view)).toBe(true)
+    expect(view.getByTestId(id('MemoryItemTooLong'))).toBeTruthy()
+    fireEvent.press(view.getByTestId(id('MemoryItemSave')))
+    expect(onSave).not.toHaveBeenCalled()
+    fireEvent.changeText(view.getByTestId(id('MemoryItemText')), 'x'.repeat(MEMORY_VALUE_MAX_BYTES))
+    expect(saveOff(view)).toBe(false)
+    expect(view.queryByTestId(id('MemoryItemTooLong'))).toBeNull()
+  })
+
+  it.each([
+    ['notSaved', 'ConnectedAgents.MemoryItemNotSaved'],
+    ['noAnswer', 'ConnectedAgents.MemoryItemNoAnswer'],
+    ['tooLong', 'ConnectedAgents.MemoryItemTooLong'],
+  ] as const)('a %s answer shows its line, keeps the text and leaves Save on', async (outcome, words) => {
+    const { view, onSaved } = sheet({ onSave: jest.fn(async () => outcome) })
+    fireEvent.changeText(view.getByTestId(id('MemoryItemText')), 'Bus on Tuesdays')
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('MemoryItemSave')))
+    })
+    expect(within(view.getByTestId(id('MemoryItemOutcome'))).getByText(words)).toBeTruthy()
+    expect(view.getByTestId(id('MemoryItemText')).props.value).toBe('Bus on Tuesdays')
+    expect(saveOff(view)).toBe(false)
+    expect(onSaved).not.toHaveBeenCalled()
+  })
+
+  it('Edit: titled "Memory", the text in the field, Save off until it changes', () => {
+    const { view } = sheet({ mode: 'edit', initialText: 'I prefer mornings.' })
+    expect(view.getByText('ConnectedAgents.MemoryItemTitle')).toBeTruthy()
+    expect(view.queryByText('ConnectedAgents.AddMemoryTitle')).toBeNull()
+    expect(view.getByTestId(id('MemoryItemText')).props.value).toBe('I prefer mornings.')
+    expect(saveOff(view)).toBe(true)
+    fireEvent.changeText(view.getByTestId(id('MemoryItemText')), 'I prefer evenings.')
+    expect(saveOff(view)).toBe(false)
+  })
+
+  it('Edit: a version conflict says so and leaves Save off, even after the text changes', async () => {
+    const { view } = sheet({ mode: 'edit', initialText: 'A', onSave: jest.fn(async () => 'conflict' as const) })
+    fireEvent.changeText(view.getByTestId(id('MemoryItemText')), 'B')
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('MemoryItemSave')))
+    })
+    expect(view.getByText('ConnectedAgents.MemoryItemConflict')).toBeTruthy()
+    expect(saveOff(view)).toBe(true)
+    fireEvent.changeText(view.getByTestId(id('MemoryItemText')), 'C')
+    expect(saveOff(view)).toBe(true)
+  })
+
+  it('never says who saved it', () => {
+    const { view } = sheet({ mode: 'edit', initialText: 'A' })
+    expect(everyText(view)).not.toMatch(/SavedBy|Saved by|EditMakesItYours/)
+  })
+})
+
+describe('memoryItemSaveOutcome', () => {
+  it('maps every answer honestly', () => {
+    expect(memoryItemSaveOutcome({ ok: true, version: 3 }, 'add')).toBe('saved')
+    expect(memoryItemSaveOutcome(undefined, 'add')).toBe('noAnswer')
+    expect(memoryItemSaveOutcome({ ok: false, reason: 'noAnswer' }, 'edit')).toBe('noAnswer')
+    expect(memoryItemSaveOutcome({ ok: false, reason: 'tooLong' }, 'add')).toBe('tooLong')
+    for (const reason of ['unreachable', 'refused', 'invalid'] as const)
+      expect([reason, memoryItemSaveOutcome({ ok: false, reason }, 'add')]).toEqual([reason, 'notSaved'])
+    expect(memoryItemSaveOutcome({ ok: false, reason: 'conflict' }, 'edit')).toBe('conflict')
+  })
+
+  it('a conflict on Add is saved only after a try of the same sheet had no answer; CONTROL: otherwise not saved', () => {
+    expect(memoryItemSaveOutcome({ ok: false, reason: 'conflict' }, 'add', true)).toBe('saved')
+    expect(memoryItemSaveOutcome({ ok: false, reason: 'conflict' }, 'add', false)).toBe('notSaved')
+    // An edit's conflict is never read as saved.
+    expect(memoryItemSaveOutcome({ ok: false, reason: 'conflict' }, 'edit', true)).toBe('conflict')
+  })
+})
+
+describe('MemoryItemDeleteSheet', () => {
+  it('asks "Delete this memory?" with the agents body, Keep and Delete', () => {
+    const view = show(<MemoryItemDeleteSheet memoryName="Education" onConfirm={jest.fn()} onKeep={jest.fn()} />)
+    expect(view.getByText('ConnectedAgents.DeleteItemTitle')).toBeTruthy()
+    expect(view.getByText('ConnectedAgents.DeleteItemBodyAgents')).toBeTruthy()
+    expect(view.getByText('ConnectedAgents.Keep')).toBeTruthy()
+    expect(view.getByText('ConnectedAgents.MemoryItemDelete')).toBeTruthy()
+  })
+
+  it('"Delete" confirms once; CONTROL: "Keep" confirms nothing', () => {
+    const onConfirm = jest.fn()
+    const onKeep = jest.fn()
+    const view = show(<MemoryItemDeleteSheet memoryName="Education" onConfirm={onConfirm} onKeep={onKeep} />)
+    fireEvent.press(view.getByTestId(id('MemoryItemDeleteKeep')))
+    expect(onKeep).toHaveBeenCalledTimes(1)
+    expect(onConfirm).not.toHaveBeenCalled()
+    fireEvent.press(view.getByTestId(id('MemoryItemDeleteConfirm')))
+    fireEvent.press(view.getByTestId(id('MemoryItemDeleteConfirm')))
+    expect(onConfirm).toHaveBeenCalledTimes(1)
   })
 })

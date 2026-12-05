@@ -194,6 +194,58 @@ describe('vtaPorts: every call on a signed-in session to the administered VTA', 
   })
 })
 
+describe('step 7.31 part 3: "Add a memory", Edit and Delete reach VtaClient\'s own 0.3 calls on this VTA', () => {
+  it("a new key is user/note- and 10 base32 from the wallet's generator; the put and the delete go to that VTA", async () => {
+    const { session, calls } = fakeSession('did:peer:2.admin', {
+      memoryPut: () => ({ version: 5 }),
+      memoryDelete: () => ({ existed: true }),
+    })
+    const services = connectedAgentsServices(agent(), VTA, session, async () => [])
+    const key = services.newMemoryNoteKey?.()
+    // The fake generator fills every byte with 7: 'h' in lowercase base32.
+    expect(key).toBe('user/note-hhhhhhhhhh')
+    expect(
+      await services.saveMemoryItem?.({
+        contextId: 'keyring-memory-educat1on',
+        key: key as string,
+        text: ' Bus on Tuesdays ',
+        expectedVersion: 0,
+      })
+    ).toEqual({ ok: true, version: 5 })
+    expect(await services.deleteMemoryItem?.({ contextId: 'keyring-memory-educat1on', key: 'user/diet' })).toEqual({
+      ok: true,
+    })
+    expect(calls.map((c) => [c.method, c.vtaDid, c.args])).toEqual([
+      [
+        'memoryPut',
+        VTA,
+        [
+          {
+            contextId: 'keyring-memory-educat1on',
+            key: 'user/note-hhhhhhhhhh',
+            value: 'Bus on Tuesdays',
+            expectedVersion: 0,
+          },
+        ],
+      ],
+      ['memoryDelete', VTA, [{ contextId: 'keyring-memory-educat1on', key: 'user/diet' }]],
+    ])
+  })
+
+  it('CONTROL: a key not of the note shape is never put, and a credential/ key never deleted', async () => {
+    const { session, calls } = fakeSession('did:peer:2.admin')
+    const services = connectedAgentsServices(agent(), VTA, session, async () => [])
+    expect(
+      await services.saveMemoryItem?.({ contextId: 'm', key: 'user/diet', text: 'x', expectedVersion: 3 })
+    ).toEqual({ ok: false, reason: 'invalid' })
+    expect(await services.deleteMemoryItem?.({ contextId: 'm', key: 'credential/urn%3Auuid%3A1' })).toEqual({
+      ok: false,
+      reason: 'invalid',
+    })
+    expect(calls).toEqual([])
+  })
+})
+
 describe('connectedAgentsServices', () => {
   it("names memories by their context's name, never a context with none", async () => {
     const { session } = fakeSession('did:peer:2.admin')

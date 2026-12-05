@@ -178,6 +178,11 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
     'bridge follow-ups (12-05): on a memory item this phone added to the profile this session, in place of "Add to my profile"',
   MemoryRowOpenHint:
     'bridge follow-ups (12-05): the screen reader hint on a "Your memories" row, now one button that opens the memory',
+  // Step 7.31 part 3 (12-05): a memory item's delete, after D68 (each agent its own memory; memories are not shared
+  // with sites), so the body names the agents and the profile copy, not "sites and tools".
+  DeleteItemBodyAgents:
+    "step 7.31 part 3 (12-05): the item delete's body, after D68; §6's earlier body named sites and tools, which read no memory",
+  MemoryItemDeleteFailed: 'step 7.31 part 3 (12-05): an item delete that did not go through; the item stays listed',
 }
 
 /**
