@@ -130,7 +130,8 @@ describe('the room offer at 1.1 (WO-67): an optional roomName, against the share
   const at10 = offers.find((v) => v.document.type === 'keyring/agent/room-offer/1.0') as Vector
 
   it('the vectors keep the 1.0 offer and have a 1.1 offer with roomName and one without it', () => {
-    expect(ENVELOPE_TYPE.roomOffer).toBe('keyring/agent/room-offer/1.1')
+    // Keyring sends 1.2 since recordMembers (an optional member, as roomName was at 1.1); 1.1 and 1.0 read the same.
+    expect(ENVELOPE_TYPE.roomOffer).toBe('keyring/agent/room-offer/1.2')
     expect(at10).toBeDefined()
     expect(named.document.payload).toMatchObject({ version: '1.1', roomName: 'Book club' })
     expect(unnamed.document.payload).toMatchObject({ version: '1.1' })
@@ -145,8 +146,9 @@ describe('the room offer at 1.1 (WO-67): an optional roomName, against the share
     const { proof: _proof, issuer: _issuer, ...unsigned } = vector.document
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { version: _version, ...members } = vector.document.payload
+    // At the vector's own type (1.1): Keyring now sends 1.2, and an offer's members build the same document at any minor.
     const built = buildEnvelope({
-      type: ENVELOPE_TYPE.roomOffer,
+      type: vector.document.type as typeof ENVELOPE_TYPE.roomOffer,
       recipient: vector.document.recipient,
       payload: members,
       id: vector.document.id,

@@ -313,10 +313,28 @@ describe("Keyring's four types round-trip through the envelope", () => {
     const [{ plaintext }] = t.sent
     expect((await t.agentReads(plaintext)).result).toBe('ok')
     expect(body(plaintext)).toMatchObject({
-      type: 'keyring/agent/room-offer/1.1',
-      payload: { ...offer, version: '1.1' },
+      type: 'keyring/agent/room-offer/1.2',
+      payload: { ...offer, version: '1.2' },
     })
     expect(body(plaintext).payload).not.toHaveProperty('roomName')
+  })
+
+  it("room offer 1.2: the room profile's recordMembers go with the offer, and the agent accepts it", async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    const offer = {
+      roomId: 'did:webvh:QmRoom:rooms.example',
+      hostDid: 'did:webvh:QmHost:h.example',
+      tier: 'open',
+      recordMembers: ['kind', 'memberProfile'],
+    }
+    expect(await t.control.sendRoomOffer(t.record.id, offer)).toMatchObject({ result: 'sent' })
+    const [{ plaintext }] = t.sent
+    expect((await t.agentReads(plaintext)).result).toBe('ok')
+    expect(body(plaintext)).toMatchObject({
+      type: 'keyring/agent/room-offer/1.2',
+      payload: { ...offer, version: '1.2' },
+    })
   })
 
   it('room offer 1.1: an offer from a room with a name carries it as roomName, and the agent accepts it', async () => {
@@ -332,8 +350,8 @@ describe("Keyring's four types round-trip through the envelope", () => {
     const [{ plaintext }] = t.sent
     expect((await t.agentReads(plaintext)).result).toBe('ok')
     expect(body(plaintext)).toMatchObject({
-      type: 'keyring/agent/room-offer/1.1',
-      payload: { ...offer, version: '1.1' },
+      type: 'keyring/agent/room-offer/1.2',
+      payload: { ...offer, version: '1.2' },
     })
   })
 
@@ -348,7 +366,7 @@ describe("Keyring's four types round-trip through the envelope", () => {
     expect(await t.control.sendRoomOffer(t.record.id, { ...offer, roomName: name })).toMatchObject({ result: 'sent' })
     const [{ plaintext }] = t.sent
     expect((await t.agentReads(plaintext)).result).toBe('ok')
-    expect(body(plaintext).payload).toEqual({ ...offer, version: '1.1' })
+    expect(body(plaintext).payload).toEqual({ ...offer, version: '1.2' })
     expect(body(plaintext).payload).not.toHaveProperty('roomName')
   })
 
@@ -361,7 +379,7 @@ describe("Keyring's four types round-trip through the envelope", () => {
       expect(await t.control.sendRoomOffer(t.record.id, { ...offer, roomName: name })).toMatchObject({ result: 'sent' })
       const [{ plaintext }] = t.sent
       expect((await t.agentReads(plaintext)).result).toBe('ok')
-      expect(body(plaintext).payload).toEqual({ ...offer, version: '1.1' })
+      expect(body(plaintext).payload).toEqual({ ...offer, version: '1.2' })
     }
   )
 
@@ -374,7 +392,7 @@ describe("Keyring's four types round-trip through the envelope", () => {
     })
     const [{ plaintext }] = t.sent
     expect((await t.agentReads(plaintext)).result).toBe('ok')
-    expect(body(plaintext).payload).toEqual({ ...offer, version: '1.1', roomName: LONGEST_ROOM_NAME })
+    expect(body(plaintext).payload).toEqual({ ...offer, version: '1.2', roomName: LONGEST_ROOM_NAME })
   })
 
   it('revoked: revokedAt, and the agent accepts it', async () => {
@@ -871,6 +889,15 @@ describe('the room offer: one intent per room, resent newer than the last applie
     const offer = buildRoomOffer(bare, roomA)
     expect(offer).not.toHaveProperty('handleToMention')
     expect(offer.contexts).not.toBe(bare.memoryContexts)
+  })
+
+  it('buildRoomOffer: the recordMembers this phone read go as a copy (1.2); CONTROL: none read gives no key', () => {
+    const record = agentRecord({ handle: '@helper', memoryContexts: [] })
+    const listed = ['kind', 'memberProfile']
+    const offer = buildRoomOffer(record, { ...roomA, recordMembers: listed })
+    expect(offer.recordMembers).toEqual(listed)
+    expect(offer.recordMembers).not.toBe(listed)
+    expect(buildRoomOffer(record, roomA)).not.toHaveProperty('recordMembers')
   })
 
   it('buildRoomOffer: a room with a name gives its roomName (1.1); CONTROL: a room with no name gives no roomName key', () => {
