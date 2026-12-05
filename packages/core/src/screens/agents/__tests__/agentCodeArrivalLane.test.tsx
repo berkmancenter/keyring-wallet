@@ -23,6 +23,7 @@ const VTA = 'did:webvh:abc:vta.example'
 let mockVta: string | undefined
 const mockListeners = new Set<() => void>()
 const mockServedTypes = jest.fn()
+const mockServedTypesNow = jest.fn()
 const mockAgent = {}
 jest.mock('../../../utils/agent', () => ({ useAppAgent: () => ({ agent: mockAgent }) }))
 jest.mock('../../../modules/connected-agents/ConnectedAgentsRoot', () => ({ administeredVtaDid: () => mockVta }))
@@ -34,6 +35,7 @@ jest.mock('../../../modules/trust-tasks/module/vtaAgent', () => ({
     },
     getState: () => ({ linkRestored: true }),
     servedTypes: (...args: unknown[]) => mockServedTypes(...args),
+    servedTypesNow: (...args: unknown[]) => mockServedTypesNow(...args),
   },
 }))
 
@@ -60,6 +62,7 @@ beforeEach(async () => {
   mockVta = VTA
   navigation.navigate.mockClear()
   mockServedTypes.mockReset()
+  mockServedTypesNow.mockReset()
 })
 afterAll(() => {
   takeAgentCode()
@@ -69,12 +72,19 @@ afterAll(() => {
 })
 
 it.each([
-  ['it serves the lane: Connect opens', HCP_LANE_TASKS, undefined, 1],
-  ['it lacks the lane: says so', ['https://trusttasks.org/spec/auth/whoami/0.1'], 'notServed', 0],
-  ['it fails again: says it could not be checked', undefined, 'notChecked', 0],
+  ['it serves the lane: Connect opens', HCP_LANE_TASKS, undefined, 1, 0],
+  [
+    'it lacks the lane: asked once more, live, and says so',
+    ['https://trusttasks.org/spec/auth/whoami/0.1'],
+    'notServed',
+    0,
+    1,
+  ],
+  ['it fails again: says it could not be checked', undefined, 'notChecked', 0, 0],
 ] as const)(
   'an earlier ask failed, and the tab asks again; %s, and nothing is said before',
-  async (_, types, why, opens) => {
+  async (_, types, why, opens, askedNow) => {
+    mockServedTypesNow.mockImplementation(async () => types)
     await askedAndFailed()
     expect(hcpServedKnown()).toMatchObject({ vtaDid: VTA, served: 'failed', asks: 1 })
     const answer = answers()
@@ -88,6 +98,7 @@ it.each([
     expect(heldAgentCode()).toBeUndefined()
     expect(navigation.navigate).toHaveBeenCalledTimes(opens)
     if (opens) expect(navigation.navigate).toHaveBeenCalledWith(Screens.HcpConnect, { link: HCP })
+    expect(mockServedTypesNow).toHaveBeenCalledTimes(askedNow)
   }
 )
 
@@ -141,4 +152,71 @@ it('no VTA linked: the code waits; once one is, it opens where that VTA serves t
   expect(navigation.navigate).not.toHaveBeenCalled()
   await answer(HCP_LANE_TASKS)
   expect(navigation.navigate.mock.calls).toEqual([[Screens.HcpConnect, { link: HCP }]])
+})
+
+describe('a VTA kept as not serving the lane, and a Memory access code arrives', () => {
+  const WHOAMI = ['https://trusttasks.org/spec/auth/whoami/0.1']
+  /** What the phone kept from an earlier ask: a list without the lane, as from before the VTA was upgraded. */
+  const keptNotServed = () => checkHcpServed(VTA, async () => WHOAMI)
+
+  it.each([
+    ['now serves the lane: Connect opens, nothing is said', async () => HCP_LANE_TASKS, undefined, 1],
+    ['still lacks the lane: says so', async () => WHOAMI, 'notServed', 0],
+    [
+      'cannot be asked: says it lacks the lane, as before the ask',
+      () => Promise.reject(new Error('offline')),
+      'notServed',
+      0,
+    ],
+    ['gives no list: says it lacks the lane, as before the ask', async () => undefined, 'notServed', 0],
+  ] as const)('the VTA is asked once more, live; it %s', async (_, fresh, why, opens) => {
+    await keptNotServed()
+    expect(hcpServedKnown()).toMatchObject({ vtaDid: VTA, served: 'notServed' })
+    mockServedTypesNow.mockImplementationOnce(fresh)
+    openAgentCode(HCP, { navigate: jest.fn() }, 'person')
+    const { result } = tab()
+    await act(async () => undefined)
+    expect(mockServedTypesNow).toHaveBeenCalledTimes(1)
+    expect(mockServedTypesNow).toHaveBeenCalledWith(mockAgent)
+    // The kept list is not what is asked again.
+    expect(mockServedTypes).not.toHaveBeenCalled()
+    expect(result.current.refusal).toBe(why)
+    expect(heldAgentCode()).toBeUndefined()
+    expect(navigation.navigate).toHaveBeenCalledTimes(opens)
+    if (opens) expect(navigation.navigate).toHaveBeenCalledWith(Screens.HcpConnect, { link: HCP })
+  })
+
+  it('while the fresh answer is out, the code waits and nothing is said', async () => {
+    await keptNotServed()
+    let answer: (types: readonly string[]) => void = () => undefined
+    mockServedTypesNow.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    openAgentCode(HCP, { navigate: jest.fn() }, 'person')
+    const { result } = tab()
+    expect(result.current.refusal).toBeUndefined()
+    expect(heldAgentCode()?.code).toBe(HCP)
+    expect(hcpServedKnown()).toMatchObject({ vtaDid: VTA, served: 'checking' })
+    await act(async () => answer(HCP_LANE_TASKS))
+    expect(navigation.navigate.mock.calls).toEqual([[Screens.HcpConnect, { link: HCP }]])
+    expect(mockServedTypesNow).toHaveBeenCalledTimes(1)
+  })
+
+  it('CONTROL: a VTA kept as serving the lane is not asked again: Connect opens at once', async () => {
+    await checkHcpServed(VTA, async () => HCP_LANE_TASKS)
+    openAgentCode(HCP, { navigate: jest.fn() }, 'person')
+    tab()
+    await act(async () => undefined)
+    expect(navigation.navigate.mock.calls).toEqual([[Screens.HcpConnect, { link: HCP }]])
+    expect(mockServedTypesNow).not.toHaveBeenCalled()
+    expect(mockServedTypes).not.toHaveBeenCalled()
+  })
+
+  it('CONTROL: a code that is not for Memory access does not ask the VTA again', async () => {
+    await keptNotServed()
+    const BASE = `https://link.trustoverip.org/t#_from=${KEY}&_id=abc&_exp=9999999999&_type=%2Fvti%2Fflow%2Fagent-connect%2F0.1`
+    openAgentCode(BASE, { navigate: jest.fn() }, 'person')
+    tab()
+    await act(async () => undefined)
+    expect(mockServedTypesNow).not.toHaveBeenCalled()
+    expect(navigation.navigate).toHaveBeenCalledTimes(1)
+  })
 })

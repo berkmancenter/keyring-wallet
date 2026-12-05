@@ -6,15 +6,18 @@
  * - Something else open on the tab (details, a new memory, a sheet): the code waits for it to close.
  * - An HCP code while the VTA is being asked whether it serves the lane: the code waits. The tab being shown again asks
  *   again after a failed ask, in the same pass as this hook's, so the lane drawn can still be the last answer's.
+ * - An HCP code where the VTA's kept answer says it does not serve the lane: the VTA is asked once more, live, and the
+ *   code waits for that answer. The kept answer may be from before the VTA was upgraded.
  * - An HCP code where the VTA does not serve the lane, or could not be asked: says which. It is never opened there, where
- *   it would wait for a request that does not come and then say the code expired.
+ *   it would wait for a request that does not come and then say the code expired. A fresh ask that fails leaves "does
+ *   not serve it".
  * - Anything else: the path the code takes from the tab's own scanner (`openConnectFor`), whose screens make their own
  *   checks (expired, no identity, no community). Nothing is sent before the person continues there.
  *
  * @module screens/agents/useAgentCodeArrival
  */
 import type { StackNavigationProp } from '@react-navigation/stack'
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 import { administeredVtaDid } from '../../modules/connected-agents/ConnectedAgentsRoot'
 import {
@@ -24,10 +27,11 @@ import {
   subscribeAgentCode,
   takeAgentCode,
 } from '../../modules/connected-agents/agentCode'
-import { hcpServedKnown, subscribeHcpServed } from '../../modules/connected-agents/hcp/hcpServed'
+import { hcpServedKnown, recheckHcpServed, subscribeHcpServed } from '../../modules/connected-agents/hcp/hcpServed'
 import type { HcpLane } from '../../modules/connected-agents/hcp/useHcpLane'
 import { vtaAgent } from '../../modules/trust-tasks/module/vtaAgent'
 import type { MyAgentStackParams } from '../../types/navigators'
+import { useAppAgent } from '../../utils/agent'
 
 import { openConnectFor } from './connectRoute'
 
@@ -47,6 +51,9 @@ export function useAgentCodeArrival(
   const restored = useSyncExternalStore(vtaAgent.subscribe, linkRestored)
   const vtaDid = useSyncExternalStore(vtaAgent.subscribe, administeredVta)
   const served = useSyncExternalStore(subscribeHcpServed, hcpServedKnown)
+  const { agent } = useAppAgent()
+  // The code the VTA was last asked again for: once per code.
+  const askedAgainFor = useRef<object>()
   // Of the VTA it was said about, and gone with it.
   const [refused, setRefused] = useState<{ why: AgentCodeRefusal; vtaDid: string }>()
   useEffect(() => {
@@ -56,16 +63,22 @@ export function useAgentCodeArrival(
     const known = hcpServedKnown()
     const asking = known.vtaDid === vtaDid && known.served === 'checking'
     if (hcpCode && lane !== 'hcp' && asking) return
+    const notServed = known.vtaDid === vtaDid && known.served === 'notServed'
+    if (hcpCode && lane !== 'hcp' && notServed && agent && askedAgainFor.current !== held) {
+      askedAgainFor.current = held
+      void recheckHcpServed(vtaDid, () => vtaAgent.servedTypesNow(agent))
+      return
+    }
     const code = takeAgentCode()
     if (!code) return
     if (hcpCode && lane !== 'hcp') {
-      const why = known.vtaDid === vtaDid && known.served === 'notServed' ? 'notServed' : 'notChecked'
+      const why = notServed ? 'notServed' : 'notChecked'
       setRefused({ why, vtaDid })
       return
     }
     setRefused(undefined)
     openConnectFor(navigation, code)
-  }, [held, onHold, shown, restored, lane, vtaDid, served, navigation])
+  }, [held, onHold, shown, restored, lane, vtaDid, served, agent, navigation])
   // Gone for good with its VTA: not said again when the phone moves back to it.
   useEffect(() => setRefused((was) => (was && was.vtaDid !== vtaDid ? undefined : was)), [vtaDid])
   const dismiss = useCallback(() => setRefused(undefined), [])

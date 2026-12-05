@@ -1302,6 +1302,24 @@ export class VtaAgentController {
   }
 
   /**
+   * Which Trust Task types the agent serves, asked live now, past any kept answer (`servedTypes` gives the kept one at
+   * once). For a check that would otherwise tell the person a task is not served from a list that may be out of date.
+   * The answer is kept as a live ask's is, so a different one moves `servedTypesStamp`. Undefined with no agent linked;
+   * an agent that cannot be asked rejects.
+   */
+  async servedTypesNow(agent: Agent): Promise<string[] | undefined> {
+    const vtaDid = this.agentAddress()
+    if (!vtaDid) return undefined
+    const client = await this.signedIn(agent, vtaDid)
+    const live = await client.supportedTypes()
+    if (live && isAgentLastKnownOn()) {
+      this.servedAskedAgain.add(vtaDid)
+      await this.keepServed(agent, vtaDid, live)
+    }
+    return live
+  }
+
+  /**
    * The agent refused a task of the rooms or polls services. When it refused it as a version or a type it does not
    * serve, an answer kept from an earlier launch is out of date (the agent was changed since): the agent is asked
    * again now, not at the end of the wait. Once per agent per app run, as the wait's own ask is, so an agent that
