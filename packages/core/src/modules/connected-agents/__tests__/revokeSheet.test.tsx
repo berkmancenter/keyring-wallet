@@ -34,8 +34,9 @@ const NAME = 'Notes helper'
 const answers = (o: RevokeViewOutcome) => jest.fn(async () => o)
 
 // The mocked react-i18next (packages/core/__mocks__) answers keys. To read the words a person sees, these tests swap in
-// a real i18next with the app's defaults (escaping on, as `initLanguages` leaves it), so the name, its apostrophe and
-// the body picked are all checked as printed. jest.config maps 'react-i18next' to that file, so `requireActual` is the
+// a real i18next with i18next's own default (escaping on, stricter than the app, whose `initLanguages` turns it off),
+// so a call that does not ask for the name as typed still shows here, and the name, its apostrophe and the body picked
+// are all checked as printed. jest.config maps 'react-i18next' to that file, so `requireActual` is the
 // very module the sheet imports (no jest.mock is involved), and swapping its `useTranslation` reaches the sheet.
 const i18nMock = jest.requireActual<{ useTranslation: () => unknown }>('react-i18next')
 const inWords = async (lng: string, resources: object, node: React.ReactElement) => {

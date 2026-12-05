@@ -24,7 +24,8 @@ jest.mock('react-i18next', () => ({
 }))
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 
-// The app's default: values are escaped unless a call says otherwise.
+// i18next's own default, stricter than the app's (which turns escaping off at init, localization/index.ts): values
+// are escaped unless a call says otherwise, so the call's own flag is what passes these.
 beforeAll(async () => {
   await i18n.init({ lng: 'en', fallbackLng: false, resources: { en: { translation: en } } })
 })
