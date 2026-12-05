@@ -150,9 +150,10 @@ export type AgentConnection = {
    */
   hcpBinding?: { hcpDid: string; boundAt: string }
   /**
-   * When the access of the record this one took the place of ended: a revoked agent paired again ("Connect again", or
-   * the same key paired anew). The old record's revoke time (the `lastReconciledAt` the revoke stamped as it wrote
-   * `revoked`), or an expired one's `expiresAt`. History only: nothing else of the old record is kept (`driver.ts`).
+   * When the access of the record this one took the place of ended by a revoke: a revoked agent paired again
+   * ("Connect again", or the same key paired anew). The old record's revoke time (the `lastReconciledAt` the revoke
+   * stamped as it wrote `revoked`). An expired or access-ended record leaves none: an expiry is not a revoke. History
+   * only: nothing else of the old record is kept (`driver.ts`).
    */
   previousRevokedAt?: string
 }

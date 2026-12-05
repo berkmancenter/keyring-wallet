@@ -12,6 +12,8 @@ import { auditEvent, CLIENT, fakeVta, readEvent, refusal } from './fixtures/fake
 import { expectValid, readWhatItSawSchema, WHAT_IT_SAW_SUITE_DIR, whatItSawSchemas } from './fixtures/whatItSawSchemas'
 
 const S = whatItSawSchemas()[HCP_AUDIT_READ]
+const ENTRY_A = 'urn:uuid:6a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
+const ENTRY_B = 'urn:uuid:7b2e3d4c-5f6a-4b7c-9d8e-0f1a2b3c4d5e'
 const at = (i: number) => new Date(Date.parse('2026-11-27T10:00:00.000Z') + i * 1000).toISOString()
 
 /** A page of `n` reads starting at index `from`, checked against the response schema. */
@@ -105,6 +107,55 @@ describe('readHcpAudit', () => {
     const read = await readHcpAudit(vta.port, { client: CLIENT })
     expect(read.events).toHaveLength(1)
     expect(read.events[0]).toMatchObject({ categories: ['work_context'], grantId: expect.any(String) })
+  })
+
+  it("keeps each disclosed item's entryId and version, references only, valid against the schema", async () => {
+    const answer = {
+      events: [
+        auditEvent('context.read', at(0), {
+          categories: ['work_context'],
+          disclosed: [
+            { entryId: ENTRY_A, version: 3, useUntil: at(60), categories: ['work_context'] },
+            { entryId: ENTRY_B, version: 1, useUntil: at(90) },
+          ],
+        }),
+      ],
+    }
+    expectValid(S.response, answer)
+    const read = await readHcpAudit(fakeVta(() => answer).port, { client: CLIENT })
+    expect(read.events[0].disclosed).toEqual([
+      { entryId: ENTRY_A, version: 3, useUntil: at(60) },
+      { entryId: ENTRY_B, version: 1, useUntil: at(90) },
+    ])
+  })
+
+  // control: an invalid entryId or version is dropped from the item, which is kept by its useUntil as before; an item
+  // with no valid useUntil is left out whatever else it names.
+  it('control: drops an invalid entryId or version, keeps the item by its useUntil, and drops one with none', async () => {
+    const answer = {
+      events: [
+        auditEvent('context.read', at(0), {
+          disclosed: [
+            { entryId: ENTRY_A, version: 0, useUntil: at(1) },
+            { entryId: ENTRY_A, version: 1.5, useUntil: at(2) },
+            { entryId: ENTRY_A, version: '2', useUntil: at(3) },
+            { entryId: '', version: 2, useUntil: at(4) },
+            { entryId: 7, version: 2, useUntil: at(5) },
+            { version: 2, useUntil: at(6) },
+            { entryId: ENTRY_B, version: 2, useUntil: 'not a time' },
+          ],
+        }),
+      ],
+    }
+    const read = await readHcpAudit(fakeVta(() => answer).port, { client: CLIENT })
+    expect(read.events[0].disclosed).toEqual([
+      { entryId: ENTRY_A, useUntil: at(1) },
+      { entryId: ENTRY_A, useUntil: at(2) },
+      { entryId: ENTRY_A, useUntil: at(3) },
+      { version: 2, useUntil: at(4) },
+      { version: 2, useUntil: at(5) },
+      { version: 2, useUntil: at(6) },
+    ])
   })
 
   it('keeps data.outcome as given, and null where it is absent, not a string, or under v1’s detail', async () => {

@@ -147,6 +147,7 @@ jest.mock('../../../modules/connected-agents/hcp/hooks', () => {
     'useHcpActions',
     'useHcpNoticePoll',
     'useHcpWhatItSaw',
+    'useHcpReadNotes',
     'useHcpAnswers',
   ]
   const { hcpAnswersTarget } = jest.requireActual('../../../modules/connected-agents/hcp/hooks')
@@ -1232,6 +1233,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
     mockHooks.useHcpActions = jest.fn(() => hcpActions)
     mockHooks.useHcpApproveFlow = jest.fn(() => hcpFlow())
     mockHooks.useHcpNoticePoll = jest.fn(() => undefined)
+    mockHooks.useHcpReadNotes = jest.fn(() => undefined)
   })
   afterEach(() => {
     setHcpEnabled(false)
@@ -2029,6 +2031,8 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         <HcpWhatItSawScreen {...screenProps(navigation(), { id: HCP_CONNECTION.id, name: 'Notes helper' })} />
       )
       expect(mockHooks.useHcpWhatItSaw).toHaveBeenCalledWith(HCP_CONNECTION.id, 'Notes helper')
+      // The notes behind its reads come from their own hook, which fetches nothing until a read is opened.
+      expect(mockHooks.useHcpReadNotes).toHaveBeenCalled()
       expect(view.getByText('What "Notes helper" read')).toBeTruthy()
       fireEvent.press(view.getByTestId(id('HcpWhatItSawRetry')))
       expect(retry).toHaveBeenCalledTimes(1)

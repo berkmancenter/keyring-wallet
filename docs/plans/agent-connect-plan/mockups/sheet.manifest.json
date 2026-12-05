@@ -7,7 +7,7 @@
   "height": 10392,
   "sheet": {
     "file": "sheet.png",
-    "sha256": "68fabe7a44cab315581ebc2923d2c87db70423fe73ac5938266796a40fe50385"
+    "sha256": "ea904f5ddb50c191066a578b1b9c24302c0476f493f21351f7d19cff47ccef13"
   },
   "svgs": {
     "01-connect-name.svg": "0cfbac8d3687acca3d420623522ffde74edd586e96f38085232d2dc2eb40f151",
@@ -26,7 +26,7 @@
     "14-what-it-remembers.svg": "b0185775a5811fc1949104e906e832379eebd4e37805e342045057b181de3dd0",
     "15-room-agents-section.svg": "da7b2b676aec60f673f219a51571d44e344eaa0be334ba0f2edfd4a4a02b1b36",
     "16-room-members-agents.svg": "7e8d087cb0319a444dcf44080d949ce5bce41ec017595c39e4588889df7ec8b6",
-    "17-revoke.svg": "f18a28e0953e43b1b6567a885a69f7c51fdc04b2a70589bbf5e34e349316d3b6",
+    "17-revoke.svg": "5c2bfe07e0a934586091b32a8dc291e39d78bcd424b2371ab46ed2acb7bc7e78",
     "18-pairing-expired.svg": "0f2f21bb72f4abca764888c1883ddebd0ada81d2bc21125c7de0caa25403e8d1",
     "19-settings-my-vta.svg": "25e3515af2e08f36fd49ba4bc48109881fbb683df80dda219aab997cf699b877",
     "20-change-memories.svg": "5d7df3a912886718e5958e9fec30587c2795157c497f5ac1a569af29682a5122",
