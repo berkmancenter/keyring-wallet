@@ -1,0 +1,343 @@
+{
+  "description": "The agent's binding of its chat identity to its separate HCP identity (agent-connect plan §11 Q11; bam-3 §1.1). Written by the plugin (vta-agent-memory), not by keyring-wallet: Keyring may adopt it or correct it. Test keys only, from the fixed seeds named in `seeds`.",
+  "dids": {
+    "agent": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X",
+    "hcpClient": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ",
+    "keyringChat": "did:key:z6Mkr9dGiA2FQnEMNrMmcg4TQ6DJXQtfRbyTbTGAQ5rP4Z6y",
+    "otherHcpClient": "did:key:z6MkjC7UaeKFK5gDzJz3uzLaPpEN1Fdq5u3bQ8g6V4KAH3R9"
+  },
+  "expect": {
+    "agent": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X",
+    "issuedAt": "2026-12-04T10:00:00Z",
+    "vta": "did:webvh:QmVta:vta.example.org"
+  },
+  "refuse": [
+    {
+      "name": "a later major",
+      "payload": {
+        "agent": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X",
+        "hcpClient": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ",
+        "hcpProof": {
+          "created": "2026-12-04T19:50:30Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5FBLLu61TkMXwWaFSxGaKrmAzeRPtcS7VvCY9CTbH52FqAAsVZZUL4benJZv9YvKo1fru2o3WQKBAjjZYCcQJvdt",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ#z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ"
+        },
+        "issuedAt": "2026-12-04T10:00:00Z",
+        "version": "2.0",
+        "vta": "did:webvh:QmVta:vta.example.org"
+      },
+      "reason": "version"
+    },
+    {
+      "name": "a version with no minor digits",
+      "payload": {
+        "agent": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X",
+        "hcpClient": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ",
+        "hcpProof": {
+          "created": "2026-12-04T19:50:30Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5FBLLu61TkMXwWaFSxGaKrmAzeRPtcS7VvCY9CTbH52FqAAsVZZUL4benJZv9YvKo1fru2o3WQKBAjjZYCcQJvdt",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ#z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ"
+        },
+        "issuedAt": "2026-12-04T10:00:00Z",
+        "version": "1.x",
+        "vta": "did:webvh:QmVta:vta.example.org"
+      },
+      "reason": "version"
+    },
+    {
+      "name": "no countersignature",
+      "payload": {
+        "agent": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X",
+        "hcpClient": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ",
+        "issuedAt": "2026-12-04T10:00:00Z",
+        "version": "1.0",
+        "vta": "did:webvh:QmVta:vta.example.org"
+      },
+      "reason": "missing"
+    },
+    {
+      "name": "no hcpClient",
+      "payload": {
+        "agent": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X",
+        "hcpProof": {
+          "created": "2026-12-04T19:50:30Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5FBLLu61TkMXwWaFSxGaKrmAzeRPtcS7VvCY9CTbH52FqAAsVZZUL4benJZv9YvKo1fru2o3WQKBAjjZYCcQJvdt",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ#z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ"
+        },
+        "issuedAt": "2026-12-04T10:00:00Z",
+        "version": "1.0",
+        "vta": "did:webvh:QmVta:vta.example.org"
+      },
+      "reason": "missing"
+    },
+    {
+      "name": "an extra member",
+      "payload": {
+        "agent": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X",
+        "hcpClient": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ",
+        "hcpProof": {
+          "created": "2026-12-04T19:50:30Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5FBLLu61TkMXwWaFSxGaKrmAzeRPtcS7VvCY9CTbH52FqAAsVZZUL4benJZv9YvKo1fru2o3WQKBAjjZYCcQJvdt",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ#z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ"
+        },
+        "issuedAt": "2026-12-04T10:00:00Z",
+        "note": "x",
+        "version": "1.0",
+        "vta": "did:webvh:QmVta:vta.example.org"
+      },
+      "reason": "extraMember"
+    },
+    {
+      "name": "another agent",
+      "payload": {
+        "agent": "did:key:z6MkjC7UaeKFK5gDzJz3uzLaPpEN1Fdq5u3bQ8g6V4KAH3R9",
+        "hcpClient": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ",
+        "hcpProof": {
+          "created": "2026-12-04T19:50:30Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5FBLLu61TkMXwWaFSxGaKrmAzeRPtcS7VvCY9CTbH52FqAAsVZZUL4benJZv9YvKo1fru2o3WQKBAjjZYCcQJvdt",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ#z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ"
+        },
+        "issuedAt": "2026-12-04T10:00:00Z",
+        "version": "1.0",
+        "vta": "did:webvh:QmVta:vta.example.org"
+      },
+      "reason": "agent"
+    },
+    {
+      "name": "an hcpClient that is not an Ed25519 did:key",
+      "payload": {
+        "agent": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X",
+        "hcpClient": "did:web:example.org",
+        "hcpProof": {
+          "created": "2026-12-04T19:50:30Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5FBLLu61TkMXwWaFSxGaKrmAzeRPtcS7VvCY9CTbH52FqAAsVZZUL4benJZv9YvKo1fru2o3WQKBAjjZYCcQJvdt",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ#z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ"
+        },
+        "issuedAt": "2026-12-04T10:00:00Z",
+        "version": "1.0",
+        "vta": "did:webvh:QmVta:vta.example.org"
+      },
+      "reason": "hcpClient"
+    },
+    {
+      "name": "an hcpClient that is the agent itself",
+      "payload": {
+        "agent": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X",
+        "hcpClient": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X",
+        "hcpProof": {
+          "created": "2026-12-04T19:50:30Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5FBLLu61TkMXwWaFSxGaKrmAzeRPtcS7VvCY9CTbH52FqAAsVZZUL4benJZv9YvKo1fru2o3WQKBAjjZYCcQJvdt",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ#z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ"
+        },
+        "issuedAt": "2026-12-04T10:00:00Z",
+        "version": "1.0",
+        "vta": "did:webvh:QmVta:vta.example.org"
+      },
+      "reason": "hcpClient"
+    },
+    {
+      "name": "another VTA",
+      "payload": {
+        "agent": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X",
+        "hcpClient": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ",
+        "hcpProof": {
+          "created": "2026-12-04T19:50:30Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5FBLLu61TkMXwWaFSxGaKrmAzeRPtcS7VvCY9CTbH52FqAAsVZZUL4benJZv9YvKo1fru2o3WQKBAjjZYCcQJvdt",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ#z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ"
+        },
+        "issuedAt": "2026-12-04T10:00:00Z",
+        "version": "1.0",
+        "vta": "did:webvh:QmOther:vta.example.org"
+      },
+      "reason": "vta"
+    },
+    {
+      "name": "an issuedAt that is not the envelope's",
+      "payload": {
+        "agent": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X",
+        "hcpClient": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ",
+        "hcpProof": {
+          "created": "2026-12-04T19:50:30Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5FBLLu61TkMXwWaFSxGaKrmAzeRPtcS7VvCY9CTbH52FqAAsVZZUL4benJZv9YvKo1fru2o3WQKBAjjZYCcQJvdt",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ#z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ"
+        },
+        "issuedAt": "2026-12-04T10:00:01Z",
+        "version": "1.0",
+        "vta": "did:webvh:QmVta:vta.example.org"
+      },
+      "reason": "issuedAt"
+    },
+    {
+      "name": "another hcpClient, the countersignature unchanged",
+      "payload": {
+        "agent": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X",
+        "hcpClient": "did:key:z6MkjC7UaeKFK5gDzJz3uzLaPpEN1Fdq5u3bQ8g6V4KAH3R9",
+        "hcpProof": {
+          "created": "2026-12-04T19:50:30Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5FBLLu61TkMXwWaFSxGaKrmAzeRPtcS7VvCY9CTbH52FqAAsVZZUL4benJZv9YvKo1fru2o3WQKBAjjZYCcQJvdt",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ#z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ"
+        },
+        "issuedAt": "2026-12-04T10:00:00Z",
+        "version": "1.0",
+        "vta": "did:webvh:QmVta:vta.example.org"
+      },
+      "reason": "countersignature"
+    },
+    {
+      "name": "a countersignature with a damaged value",
+      "payload": {
+        "agent": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X",
+        "hcpClient": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ",
+        "hcpProof": {
+          "created": "2026-12-04T19:50:30Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5FBLLu61TkMXwWaFSxGaKrmAzeRPtcS7VvCY9CTbH52FqAAsVZZUL4benJZv9YvKo1fru2o3WQKBAjjZYCcQJvd1",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ#z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ"
+        },
+        "issuedAt": "2026-12-04T10:00:00Z",
+        "version": "1.0",
+        "vta": "did:webvh:QmVta:vta.example.org"
+      },
+      "reason": "countersignature"
+    },
+    {
+      "name": "countersigned by the agent's key, not the HCP key",
+      "payload": {
+        "agent": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X",
+        "hcpClient": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ",
+        "hcpProof": {
+          "created": "2026-12-04T19:50:30Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zc7tGhUahZfba7X5f9AjWBLb9HxC8BQ2NkFCd1oJyfDCXSiSV3eXRUp5EZgFcKBSZYDTRjRYPzEKEznrurdWFRTA",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X#z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X"
+        },
+        "issuedAt": "2026-12-04T10:00:00Z",
+        "version": "1.0",
+        "vta": "did:webvh:QmVta:vta.example.org"
+      },
+      "reason": "countersignature"
+    },
+    {
+      "name": "countersigned by another HCP key",
+      "payload": {
+        "agent": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X",
+        "hcpClient": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ",
+        "hcpProof": {
+          "created": "2026-12-04T19:50:30Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2aFTJ82V76M2o5v4dGaJoiCQZFEV8o4ZUgxnWMoZcxmJc6trT9HvRJ5Zsw2ciqMBJFUG2zwM85BxkA2Sihe7BfTy",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:key:z6MkjC7UaeKFK5gDzJz3uzLaPpEN1Fdq5u3bQ8g6V4KAH3R9#z6MkjC7UaeKFK5gDzJz3uzLaPpEN1Fdq5u3bQ8g6V4KAH3R9"
+        },
+        "issuedAt": "2026-12-04T10:00:00Z",
+        "version": "1.0",
+        "vta": "did:webvh:QmVta:vta.example.org"
+      },
+      "reason": "countersignature"
+    }
+  ],
+  "rules": {
+    "agent": "the envelope's issuer, exactly",
+    "carriage": "one control message over the one-to-one chat the introduction opens: the signed envelope of control-messages.json, type keyring/agent/hcp-binding/1.0, issuer = agent, recipient = Keyring's chatDid",
+    "countersignature": "the proof names hcpClient itself as its verificationMethod before it is verified, then verifies as hcpClient",
+    "document": "{ type, agent, hcpClient, vta, issuedAt }: the agent's chat did:key (K_a), the HCP did:key, the VTA's DID, the time it was made",
+    "hcpClient": "an Ed25519 did:key (z6Mk...), not the agent",
+    "issuedAt": "the envelope's issuedAt, exactly",
+    "order": "version, missing, extraMember, agent, hcpClient, vta, issuedAt, countersignature: each check before the last only refuses; the receiver then, by its own records, matches agent to a live AgentConnection on vta and hcpClient to an HcpConnection (not part of this vector)",
+    "payload": "{ version, agent, hcpClient, vta, issuedAt, hcpProof }: the document without type, and hcpProof, the HCP key's DataIntegrityProof (eddsa-jcs-2022, assertionMethod, verificationMethod = hcpClient) over the whole document, type included, as the JCS of the object with no proof member",
+    "signatures": "K_a signs the envelope, so it covers the payload and hcpProof; the HCP key signs the document. A binding is accepted only when both verify",
+    "version": "1.<digits>; a later minor may add members, never lack one",
+    "vta": "the VTA the receiver has the agent paired to"
+  },
+  "seeds": {
+    "agent": "agent",
+    "hcp": "hcp",
+    "note": "SHA-256 of 'keyring agent-connect vectors hcp-binding 1: <name>', as the Ed25519 seed",
+    "otherHcp": "otherHcp"
+  },
+  "type": "keyring/agent/hcp-binding/1.0",
+  "valid": {
+    "envelope": {
+      "id": "urn:uuid:00000000-0000-4000-8000-000000000b11",
+      "issuedAt": "2026-12-04T10:00:00Z",
+      "issuer": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X",
+      "payload": {
+        "agent": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X",
+        "hcpClient": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ",
+        "hcpProof": {
+          "created": "2026-12-04T19:50:30Z",
+          "cryptosuite": "eddsa-jcs-2022",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5FBLLu61TkMXwWaFSxGaKrmAzeRPtcS7VvCY9CTbH52FqAAsVZZUL4benJZv9YvKo1fru2o3WQKBAjjZYCcQJvdt",
+          "type": "DataIntegrityProof",
+          "verificationMethod": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ#z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ"
+        },
+        "issuedAt": "2026-12-04T10:00:00Z",
+        "version": "1.0",
+        "vta": "did:webvh:QmVta:vta.example.org"
+      },
+      "proof": {
+        "created": "2026-12-04T19:50:30Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z64xwBKpfDidfmLiQkLDpYdJikGv7u4hpWN1odGFUDSjMqeqmjCJ1cd4uKb3LghQNTB97k76HPT6pb5kkzx6Sue4M",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X#z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X"
+      },
+      "recipient": "did:key:z6Mkr9dGiA2FQnEMNrMmcg4TQ6DJXQtfRbyTbTGAQ5rP4Z6y",
+      "type": "keyring/agent/hcp-binding/1.0"
+    },
+    "name": "a binding at 1.0",
+    "payload": {
+      "agent": "did:key:z6MkjXZNCJJgERpuJtGuVrnUKC3zZN77NfjoRkEMxZyyzC3X",
+      "hcpClient": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ",
+      "hcpProof": {
+        "created": "2026-12-04T19:50:30Z",
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z5FBLLu61TkMXwWaFSxGaKrmAzeRPtcS7VvCY9CTbH52FqAAsVZZUL4benJZv9YvKo1fru2o3WQKBAjjZYCcQJvdt",
+        "type": "DataIntegrityProof",
+        "verificationMethod": "did:key:z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ#z6MkpATccvpAF8oVHmrTACVLD8xWhmVvPTs7JEJjaL2uZ2fZ"
+      },
+      "issuedAt": "2026-12-04T10:00:00Z",
+      "version": "1.0",
+      "vta": "did:webvh:QmVta:vta.example.org"
+    }
+  },
+  "version": 1
+}

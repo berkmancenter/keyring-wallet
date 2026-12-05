@@ -69,7 +69,8 @@ describe('the example records', () => {
     const rows = aiAgentRows(
       [...EXAMPLES.linked.map((e) => e.record), EXAMPLES.unlinkedRecord],
       [...EXAMPLES.linked.map((e) => e.connection), EXAMPLES.unlinkedConnection],
-      true
+      true,
+      Date.now()
     )
     expect(rows.map((r) => r.kind)).toEqual(['linked', 'linked', 'linked', 'linked', 'linked', 'base', 'hcp'])
   })

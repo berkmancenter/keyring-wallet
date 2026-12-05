@@ -160,8 +160,9 @@ describe('the agent chat logs names only', () => {
 
   it('finds the logging calls, in each file that has some', () => {
     // 30 with services.ts's line for a VTA grant list that could not be read (fixed words, no ids); 31 with
-    // control.ts's refused suggested note (the agent's label and the reason, never the text).
-    expect(calls).toHaveLength(31)
+    // control.ts's refused suggested note (the agent's label and the reason, never the text); 32 with control.ts's
+    // refused HCP binding (the agent's label and the reason, never a DID).
+    expect(calls).toHaveLength(32)
     expect([...new Set(calls.map(([f]) => f))].sort()).toEqual(
       [...OUTSIDE, 'carrier.ts', 'control.ts', 'introduce.ts', 'useAgentChat.ts'].sort()
     )

@@ -2771,6 +2771,186 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(view.UNSAFE_getByType(ActivityIndicator)).toBeTruthy()
     })
   })
+
+  // One agent, one row (12-05): the agent's own signed binding names its HCP identity, and the HCP connection of that
+  // client is drawn as the agent's row, with its profile access on the agent's details.
+  describe("an agent's own HCP binding (12-05)", () => {
+    const AGENT = 'did:key:agent-1'
+    /** The agent-connect record behind the listed agent, bound (or not) to HCP_CONNECTION's client. */
+    const record = (over: NonNullable<Parameters<typeof agentRecord>[0]> = {}) =>
+      agentRecord({
+        id: AGENT,
+        agentDid: AGENT,
+        grantType: 'persistent',
+        expiresAt: undefined,
+        hcpBinding: { hcpDid: HCP_CONNECTION.id, boundAt: '2026-12-05T08:00:00.000Z' },
+        ...over,
+      })
+    const withRecords = (records: object[]) => {
+      const services = { listConnections: jest.fn(async () => records), clock: () => Date.now() }
+      mockHooks.useConnectedAgentsServices = jest.fn(() => services)
+      return services
+    }
+    const stored = (list: () => Promise<object[]>) => {
+      const ports = { store: { list: jest.fn(list) } }
+      mockHooks.useHcpPorts = jest.fn(() => ports)
+      return ports
+    }
+    beforeEach(() => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      mockHooks.useAgentConnections = jest.fn(() => ({
+        agents: [agentView({ id: AGENT })],
+        loading: false,
+        read: true,
+        refresh: jest.fn(async () => undefined),
+      }))
+      stored(async () => [HCP_CONNECTION])
+    })
+
+    describe('the list', () => {
+      it("a joined connection is not drawn again: the agent's own row is the one row", async () => {
+        withRecords([record()])
+        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+        await act(async () => undefined)
+        expect(view.getAllByTestId(id('AgentRowOpen'))).toHaveLength(1)
+        expect(view.queryByTestId(id('HcpAgentRow'))).toBeNull()
+      })
+
+      it('CONTROL: an agent with no binding leaves the connection its own row', async () => {
+        withRecords([record({ hcpBinding: undefined })])
+        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+        await act(async () => undefined)
+        expect(view.getAllByTestId(id('AgentRowOpen'))).toHaveLength(1)
+        expect(view.getAllByTestId(id('HcpAgentRow'))).toHaveLength(1)
+      })
+
+      it("CONTROL: a revoked agent's binding does not count", async () => {
+        withRecords([record({ state: 'revoked' })])
+        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+        await act(async () => undefined)
+        expect(view.getAllByTestId(id('HcpAgentRow'))).toHaveLength(1)
+      })
+    })
+
+    describe('the details', () => {
+      const open = () =>
+        show(<AgentDetailsScreen {...screenProps(navigation(), { agentId: AGENT, name: 'Notes helper' })} />)
+      let alert: jest.SpyInstance
+      // Each key with its parameters, so the name and the time passed can be seen (the words are the locale files').
+      let words: jest.SpyInstance
+      beforeEach(() => {
+        alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined)
+        words = withKeyParams()
+      })
+      afterEach(() => {
+        alert.mockRestore()
+        words.mockRestore()
+      })
+      /** The buttons of the question Stop asked. */
+      const asked = () => alert.mock.calls[0][2] as AlertButton[]
+
+      it('the joined agent can read your profile until its end, with "Stop profile access"', async () => {
+        withRecords([record()])
+        const view = open()
+        await act(async () => undefined)
+        const line = within(view.getByTestId(id('AgentDetailsProfileAccess')))
+        expect(
+          line.getByText(
+            `ConnectedAgents.ProfileAccessUntil ${JSON.stringify({ time: formatAgentTime(Date.parse(HCP_CONNECTION.expiresAt)) })}`
+          )
+        ).toBeTruthy()
+        expect(view.getByTestId(id('AgentDetailsStopProfileAccess'))).toBeTruthy()
+      })
+
+      it('the words, as approved (12-05), in English', () => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const en = require('../../../localization/en/en.json').ConnectedAgents as Record<string, string>
+        expect([
+          en.ProfileAccessUntil,
+          en.ProfileAccess,
+          en.StopProfileAccess,
+          en.StopProfileAccessTitle,
+          en.StopProfileAccessBody,
+          en.StopProfileAccessStop,
+        ]).toEqual([
+          'Can read your profile until {{time}}',
+          'Can read your profile',
+          'Stop profile access',
+          'Stop “{{name}}” reading your profile?',
+          'It stays connected and can still chat with you. It loses access to your profile now.',
+          'Stop',
+        ])
+      })
+
+      it('CONTROL: an agent with no binding shows no profile line', async () => {
+        withRecords([record({ hcpBinding: undefined })])
+        const view = open()
+        await act(async () => undefined)
+        expect(view.queryByTestId(id('AgentDetailsProfileAccess'))).toBeNull()
+      })
+
+      it('CONTROL: with HCP not served, nothing is read for it and no line is drawn', async () => {
+        setHcpEnabled(false)
+        const services = withRecords([record()])
+        const view = open()
+        await act(async () => undefined)
+        expect(view.queryByTestId(id('AgentDetailsProfileAccess'))).toBeNull()
+        expect(services.listConnections).not.toHaveBeenCalled()
+      })
+
+      it('Stop asks first; Cancel does nothing', async () => {
+        withRecords([record()])
+        const view = open()
+        await act(async () => undefined)
+        fireEvent.press(view.getByTestId(id('AgentDetailsStopProfileAccess')))
+        expect(alert).toHaveBeenCalledTimes(1)
+        expect(alert.mock.calls[0][0]).toMatch(/^ConnectedAgents\.StopProfileAccessTitle .*"name":"Notes helper"/)
+        expect(alert.mock.calls[0][1]).toBe('ConnectedAgents.StopProfileAccessBody')
+        expect(asked().map((b) => [b.text, b.style])).toEqual([
+          ['Global.Cancel', 'cancel'],
+          ['ConnectedAgents.StopProfileAccessStop', 'destructive'],
+        ])
+        // Nothing is sent before an answer, and Cancel sends nothing.
+        expect(hcpActions.revoke).not.toHaveBeenCalled()
+        await act(async () => asked()[0].onPress?.())
+        expect(hcpActions.revoke).not.toHaveBeenCalled()
+        expect(view.getByTestId(id('AgentDetailsProfileAccess'))).toBeTruthy()
+      })
+
+      it('Stop ends only the grant: the agent is not revoked, and the line goes', async () => {
+        const ports = stored(async () => [HCP_CONNECTION])
+        withRecords([record()])
+        const view = open()
+        await act(async () => undefined)
+        fireEvent.press(view.getByTestId(id('AgentDetailsStopProfileAccess')))
+        ports.store.list.mockImplementation(async () => [{ ...HCP_CONNECTION, revokedAt: HCP_CONNECTION.approvedAt }])
+        await act(async () => asked()[1].onPress?.())
+        expect(hcpActions.revoke).toHaveBeenCalledTimes(1)
+        expect(hcpActions.revoke).toHaveBeenCalledWith(HCP_CONNECTION.id)
+        // The agent stays connected: neither its Revoke nor its removal ran.
+        expect(revokeAgentConnection).not.toHaveBeenCalled()
+        expect(agentActions.remove).not.toHaveBeenCalled()
+        await waitFor(() => expect(view.queryByTestId(id('AgentDetailsProfileAccess'))).toBeNull())
+        expect(view.getByTestId(id('AgentDetailsRevoke'))).toBeTruthy()
+      })
+
+      it("a stop that is not confirmed keeps the line and says why, in the HCP revoke's own words", async () => {
+        hcpActions.revoke.mockImplementation(async () => ({
+          ok: false,
+          unreachable: true,
+          message: { key: 'RevokeUnreachable', params: { name: 'Notes helper' } },
+        }))
+        withRecords([record()])
+        const view = open()
+        await act(async () => undefined)
+        fireEvent.press(view.getByTestId(id('AgentDetailsStopProfileAccess')))
+        await act(async () => asked()[1].onPress?.())
+        expect(view.getByTestId(id('AgentDetailsProfileAccessLine'))).toBeTruthy()
+        expect(view.getByTestId(id('AgentDetailsStopProfileAccess'))).toBeTruthy()
+      })
+    })
+  })
 })
 
 describe('AgentDetailsScreen', () => {

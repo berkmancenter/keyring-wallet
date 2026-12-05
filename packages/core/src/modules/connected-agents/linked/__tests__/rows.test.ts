@@ -3,10 +3,11 @@
  * is drawn, and the one status it shows.
  */
 import type { HcpConnection } from '../../hcp/types'
+import type { AgentConnection } from '../../types'
 
 import { agentRecord, FIXTURE_NOW } from '../../testing/fixtures'
 import { isLinkedAgentsEnabled, setLinkedAgentsEnabled } from '../linkedFlag'
-import { aiAgentRows, isLinkedPair, linkedStatus } from '../rows'
+import { aiAgentRows, boundRecordOf, isJoinedToAgent, isLinkedPair, linkedStatus, profileAccessOf } from '../rows'
 
 const NOW = new Date(FIXTURE_NOW)
 const HOUR = 3600_000
@@ -83,7 +84,7 @@ describe('the AI agents list', () => {
 
   it('with the switch on, a linked pair is one row, in its agent-connect record place', () => {
     const { record, connection } = linkedPair()
-    const rows = aiAgentRows([alone, record], [loneHcp, connection], true)
+    const rows = aiAgentRows([alone, record], [loneHcp, connection], true, FIXTURE_NOW)
     expect(rows.map((r) => r.kind)).toEqual(['base', 'linked', 'hcp'])
     expect(rows[1]).toEqual({ kind: 'linked', record, connection })
     expect(rows[2]).toEqual({ kind: 'hcp', connection: loneHcp })
@@ -91,25 +92,162 @@ describe('the AI agents list', () => {
 
   it('CONTROL: with the switch off, the same records are four rows, agent-connect first', () => {
     const { record, connection } = linkedPair()
-    const rows = aiAgentRows([alone, record], [loneHcp, connection], false)
+    const rows = aiAgentRows([alone, record], [loneHcp, connection], false, FIXTURE_NOW)
     expect(rows.map((r) => r.kind)).toEqual(['base', 'base', 'hcp', 'hcp'])
   })
 
   it('a pair that is not linked stays two rows, with the switch on', () => {
     const { record, connection } = linkedPair()
-    const rows = aiAgentRows([{ ...record, hcpLink: undefined }], [connection], true)
+    const rows = aiAgentRows([{ ...record, hcpLink: undefined }], [connection], true, FIXTURE_NOW)
     expect(rows.map((r) => r.kind)).toEqual(['base', 'hcp'])
   })
 
   it('an HCP connection is joined to one record only, even if two records name it', () => {
     const { record, connection } = linkedPair()
     const copy = { ...record, id: 'did:key:z6MkCopy' }
-    const rows = aiAgentRows([record, copy], [connection], true)
+    const rows = aiAgentRows([record, copy], [connection], true, FIXTURE_NOW)
     expect(rows.map((r) => r.kind)).toEqual(['linked', 'base'])
   })
 
   it('no records, no rows', () => {
-    expect(aiAgentRows([], [], true)).toEqual([])
+    expect(aiAgentRows([], [], true, FIXTURE_NOW)).toEqual([])
+  })
+})
+
+/**
+ * The binding (12-05): an agent names its own HCP identity in a signed message, stored as `hcpBinding`; the HCP
+ * connection of that client, on the same VTA, is that agent's row. Joined at read time, for everyone.
+ */
+describe('the binding joins an HCP connection to its agent', () => {
+  const HCP = 'did:key:z6MkNotesHelperHcp'
+  const VTA = 'did:webvh:vta.example:owner'
+  const bound = (id: string, boundAt: string, over: Partial<AgentConnection> = {}) =>
+    agentRecord({ id, agentDid: id, vtaDid: VTA, hcpBinding: { hcpDid: HCP, boundAt }, ...over })
+  const older = bound('did:key:z6MkOlderAgent', new Date(FIXTURE_NOW - 2 * HOUR).toISOString())
+  const newer = bound('did:key:z6MkNewerAgent', new Date(FIXTURE_NOW - HOUR).toISOString())
+  const connection = hcpConnection({ id: HCP, vtaDid: VTA })
+
+  it("a connection whose client is a record's bound hcpDid, on the same VTA, is one row: the agent's", () => {
+    const rows = aiAgentRows([newer], [connection], false, FIXTURE_NOW)
+    expect(rows).toEqual([{ kind: 'base', record: newer, bound: [connection] }])
+    expect(isJoinedToAgent(connection, [newer], FIXTURE_NOW)).toBe(true)
+  })
+
+  it('CONTROL: an unbound connection stays its own row', () => {
+    const other = hcpConnection({ id: 'did:key:z6MkSomeoneElse', vtaDid: VTA })
+    const rows = aiAgentRows([newer], [other], false, FIXTURE_NOW)
+    expect(rows).toEqual([
+      { kind: 'base', record: newer },
+      { kind: 'hcp', connection: other },
+    ])
+    expect(isJoinedToAgent(other, [newer], FIXTURE_NOW)).toBe(false)
+  })
+
+  it('CONTROL: a connection on another VTA does not join', () => {
+    const elsewhere = { ...connection, vtaDid: 'did:webvh:vta.example:someone-else' }
+    expect(aiAgentRows([newer], [elsewhere], false, FIXTURE_NOW).map((r) => r.kind)).toEqual(['base', 'hcp'])
+    expect(isJoinedToAgent(elsewhere, [newer], FIXTURE_NOW)).toBe(false)
+    // A connection that does not say its VTA is read as on the record's, as for a linked pair.
+    expect(isJoinedToAgent({ ...connection, vtaDid: undefined }, [newer], FIXTURE_NOW)).toBe(true)
+  })
+
+  it('the binding joins with the linked switch off and on alike', () => {
+    expect(aiAgentRows([newer], [connection], true, FIXTURE_NOW)).toEqual(
+      aiAgentRows([newer], [connection], false, FIXTURE_NOW)
+    )
+  })
+
+  describe('two agents bound to the same hcpDid (one HCP identity per VTA on a computer)', () => {
+    it('the connection joins only the newest active binding', () => {
+      for (const records of [
+        [older, newer],
+        [newer, older],
+      ]) {
+        expect(boundRecordOf(connection, records, FIXTURE_NOW)).toBe(newer)
+        const rows = aiAgentRows(records, [connection], false, FIXTURE_NOW)
+        expect(rows.filter((r) => r.kind === 'base' && r.bound)).toEqual([
+          { kind: 'base', record: newer, bound: [connection] },
+        ])
+        expect(rows.map((r) => r.kind)).toEqual(['base', 'base'])
+      }
+    })
+
+    it.each([
+      ['revoked', { state: 'revoked' as const }],
+      ['being revoked', { state: 'revoking' as const }],
+      ['expired', { state: 'expired' as const }],
+      ['past its term', { expiresAt: new Date(FIXTURE_NOW - 1).toISOString() }],
+      ['access ended', { entryGoneAt: new Date(FIXTURE_NOW - HOUR).toISOString() }],
+      ['not finished', { state: 'notFinished' as const }],
+      ['still pairing', { state: 'pairing' as const }],
+    ])('CONTROL: the newest %s, it joins the older active one', (_name, change) => {
+      const ended = { ...newer, ...change }
+      expect(boundRecordOf(connection, [older, ended], FIXTURE_NOW)).toBe(older)
+      expect(aiAgentRows([older, ended], [connection], false, FIXTURE_NOW)[0]).toEqual({
+        kind: 'base',
+        record: older,
+        bound: [connection],
+      })
+    })
+
+    it('CONTROL: both ended, it joins none and stays its own row', () => {
+      const records = [
+        { ...older, state: 'revoked' as const },
+        { ...newer, entryGoneAt: new Date(FIXTURE_NOW).toISOString() },
+      ]
+      expect(boundRecordOf(connection, records, FIXTURE_NOW)).toBeUndefined()
+      expect(isJoinedToAgent(connection, records, FIXTURE_NOW)).toBe(false)
+      expect(aiAgentRows(records, [connection], false, FIXTURE_NOW)).toEqual([
+        { kind: 'base', record: records[0] },
+        { kind: 'base', record: records[1] },
+        { kind: 'hcp', connection },
+      ])
+    })
+  })
+
+  describe('isJoinedToAgent mirrors the join', () => {
+    const cases: [string, AgentConnection[], HcpConnection][] = [
+      ['bound, same VTA', [newer], connection],
+      ['two bound, one active', [older, { ...newer, state: 'revoked' }], connection],
+      [
+        'both ended',
+        [
+          { ...older, state: 'revoked' },
+          { ...newer, state: 'expired' },
+        ],
+        connection,
+      ],
+      ['another VTA', [newer], { ...connection, vtaDid: 'did:webvh:elsewhere' }],
+      ['unbound', [agentRecord()], connection],
+      ['no records', [], connection],
+    ]
+    it.each(cases)('%s', (_name, records, c) => {
+      const drawnAlone = aiAgentRows(records, [c], false, FIXTURE_NOW).some((r) => r.kind === 'hcp')
+      expect(isJoinedToAgent(c, records, FIXTURE_NOW)).toBe(!drawnAlone)
+    })
+  })
+
+  describe("the agent's profile access, for its details", () => {
+    it('a live joined connection gives access until its end', () => {
+      expect(profileAccessOf(newer.id, [newer], [connection], FIXTURE_NOW)).toEqual({
+        connection,
+        until: connection.expiresAt,
+      })
+    })
+
+    it('a kept-connected grant gives access with no end', () => {
+      const kept = { ...connection, persistence: 'persistent' }
+      expect(profileAccessOf(newer.id, [newer], [kept], FIXTURE_NOW)).toEqual({ connection: kept })
+    })
+
+    it('CONTROL: none once the grant is revoked or expired, none for an unbound agent or another agent', () => {
+      const revoked = { ...connection, revokedAt: BOUND_AT }
+      const expired = { ...connection, expiresAt: new Date(FIXTURE_NOW - 1).toISOString() }
+      expect(profileAccessOf(newer.id, [newer], [revoked], FIXTURE_NOW)).toBeUndefined()
+      expect(profileAccessOf(newer.id, [newer], [expired], FIXTURE_NOW)).toBeUndefined()
+      expect(profileAccessOf(older.id, [older, newer], [connection], FIXTURE_NOW)).toBeUndefined()
+      expect(profileAccessOf('did:key:z6MkNobody', [newer], [connection], FIXTURE_NOW)).toBeUndefined()
+    })
   })
 })
 
