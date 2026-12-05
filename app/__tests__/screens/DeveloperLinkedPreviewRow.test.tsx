@@ -30,7 +30,7 @@ const show = () => {
           </AuthProvider>
         </ThemeProvider>
       </StoreProvider>
-    </ContainerProvider>,
+    </ContainerProvider>
   )
 }
 
