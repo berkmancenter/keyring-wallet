@@ -94,6 +94,12 @@ test("qr: a drawing read before all of it arrived is null, so the site reads aga
   assert.equal(rows[0].length, 40);
   // An odd number of squares: the last line's lower half is the quiet zone, one row more than the width.
   assert.ok(parseTerminalQr(Array(11).fill("█".repeat(21)).join("\n")), "21 wide, 11 lines");
+  // As measured on a real one-scan code: 97 wide, 48 lines, so 96 rows (the last half-row cut). Taken.
+  const real = parseTerminalQr(Array(48).fill("█".repeat(97)).join("\n"));
+  assert.equal(real?.length, 96);
+  assert.equal(real?.[0].length, 97);
+  // Its top 32 lines, the part that was drawn squashed (485 by 320 at scale 5): refused.
+  assert.equal(parseTerminalQr(Array(32).fill("█".repeat(97)).join("\n")), null);
 });
 
 test("page: every state says test site, not OAuth, with the fictional operator; text is escaped", () => {
