@@ -256,8 +256,8 @@ export function leftoverRecordFor(
 /** The machine, wired to the owner's VTA, and the store a confirmed pairing lands in. */
 export class AgentConnectDriver {
   private readonly machine: PairingMachine
-  /** The owner's agents' handles, each with the keys of its record and whether that record is revoked. */
-  private handles: Array<{ handle: string; keys: string[]; revoked: boolean }> = []
+  /** The owner's agents' records: their handles, the keys each is kept under, and whether its access has ended. */
+  private agents: AgentConnection[] = []
   private choice: AgentConnectChoice | undefined
   private persisting: Promise<PersistOutcome | undefined> = Promise.resolve(undefined)
   /** The key this pairing's entry was made for (`K_t`), once its grant landed: its waiting row is kept under it. */
@@ -300,23 +300,21 @@ export class AgentConnectDriver {
   /** A driver whose handle check knows the owner's other agents. */
   public static async create(ports: DriverPorts, onState?: (state: PairingState) => void): Promise<AgentConnectDriver> {
     const driver = new AgentConnectDriver(ports, onState)
-    driver.handles = (await ports.connections.list()).map((r) => ({
-      handle: r.handle,
-      keys: [r.id, r.agentDid],
-      revoked: r.state === 'revoked',
-    }))
+    driver.agents = await ports.connections.list()
     return driver
   }
 
   /**
-   * The handles taken for the agent with the lasting key `agentDid`. A revoked agent's handle is free only for its own
-   * pairing again: under the same key (its record's `id` or `agentDid`), or from its row by "Connect again"
-   * (`againFrom`). For any other agent it stays taken, so no new agent takes a revoked one's name in rooms.
+   * The handles taken for the agent with the lasting key `agentDid`. The handle of an agent whose access has ended
+   * ({@link accessEnded} by this driver's clock: revoked, expired, or its entry gone) is free only for its own pairing
+   * again: under the same key (its record's `id` or `agentDid`), or from its row by "Connect again" (`againFrom`). For
+   * any other agent it stays taken, so no new agent takes an ended one's name in rooms; a connected agent's, always.
    */
   private takenHandles(agentDid: string): string[] {
     const againFrom = this.choice?.againFrom
-    const own = (keys: string[]) => keys.includes(agentDid) || (againFrom !== undefined && keys.includes(againFrom))
-    return this.handles.filter((h) => !(h.revoked && own(h.keys))).map((h) => h.handle)
+    const now = this.ports.clock()
+    const own = (r: AgentConnection) => [r.id, r.agentDid].some((key) => key === agentDid || key === againFrom)
+    return this.agents.filter((r) => !(accessEnded(r, now) && own(r))).map((r) => r.handle)
   }
 
   public get state(): PairingState {
@@ -577,7 +575,7 @@ export class AgentConnectDriver {
       return { state: 'notFinished', subject: record.id }
     }
     record = fresh
-    this.handles = [...this.handles, { handle: record.handle, keys: [record.id, record.agentDid], revoked: false }]
+    this.agents = [...this.agents, record]
     if (record.pendingContexts.length > 0) {
       // `undefined`: the pairing's own entry was just written, so no expiry check applies here (completeEnrolment).
       const done = await completeEnrolment(access, agent, record.memoryContexts, undefined)
