@@ -10,16 +10,23 @@
  * - "Your memories": a row opens this screen for that memory, titled by its name (an unnamed one has none).
  * - Step 7.31 part 3: "Add a memory" puts under a fresh `user/note-` key with `expectedVersion` 0 (the same key on a
  *   retry), Edit sends the version listed, Delete asks first; each re-reads the memory, and no row says who saved it.
+ * - "On your profile" from the profile's notes (the management port's `list()`, faked): a fact whose words are a note's
+ *   is marked after a lock (CONTROL: one that is not offers the button); spaces count once, the case counts (CONTROL);
+ *   a failed read, and a read not landed yet, leave the session's record to decide, and a failed read again keeps the
+ *   notes last read; an "Add" reads the notes again, so the new note marks its item and a note gone un-marks its; and
+ *   where the VTA does not serve HCP nothing is read.
  */
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native'
 import React from 'react'
+import { DeviceEventEmitter } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import {
   ConnectedAgentsProvider,
   type ConnectedAgentsServices,
 } from '../../../modules/connected-agents/ConnectedAgentsProvider'
-import { resetAddedToProfile } from '../../../modules/connected-agents/addedToProfile'
+import { markAddedToProfile, resetAddedToProfile } from '../../../modules/connected-agents/addedToProfile'
+import type { HcpManagementResult, HcpMemoryEntry } from '../../../modules/connected-agents/hcp/memories/managementPort'
 import type { HcpAddMemoryInput, HcpAddMemoryResult } from '../../../modules/connected-agents/hcp/newMemory'
 import {
   itemWords,
@@ -31,6 +38,7 @@ import {
 import { agentRecord } from '../../../modules/connected-agents/testing/fixtures'
 import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
+import { WALLET_LOCKED_EVENT } from '../../../utils/walletLocked'
 import AgentMemoriesScreen from '../AgentMemoriesScreen'
 import MemoryItemsScreen from '../MemoryItemsScreen'
 
@@ -38,8 +46,11 @@ jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 const mockLane: { current: 'checking' | 'hcp' | 'base' } = { current: 'hcp' }
 jest.mock('../../../modules/connected-agents/hcp/useHcpLane', () => ({ useHcpLane: () => mockLane.current }))
 const mockNewMemory = jest.fn<Promise<HcpAddMemoryResult>, [HcpAddMemoryInput]>()
+const mockListNotes = jest.fn<Promise<HcpManagementResult<HcpMemoryEntry[]>>, []>()
+const mockPorts = { management: { list: mockListNotes } }
 jest.mock('../../../modules/connected-agents/hcp/hooks', () => ({
   useHcpActions: () => ({ newMemory: mockNewMemory, revoke: jest.fn(), remove: jest.fn() }),
+  useHcpPorts: () => mockPorts,
 }))
 
 const id = (key: string) => testIdWithKey(key)
@@ -89,6 +100,8 @@ const screen = (memoryId: string, given = services()) =>
 beforeEach(() => {
   mockLane.current = 'hcp'
   mockNewMemory.mockReset()
+  mockListNotes.mockReset()
+  mockListNotes.mockResolvedValue({ ok: true, value: [] })
   resetAddedToProfile()
 })
 
@@ -548,4 +561,198 @@ describe('"Add a memory", Edit and Delete (step 7.31 part 3)', () => {
     expect(view.queryByTestId(id('MemoryItemEdit'))).toBeNull()
     expect(view.queryByTestId(id('MemoryItemDelete'))).toBeNull()
   })
+})
+
+describe('"On your profile" from the profile\'s notes', () => {
+  const note = (text: string, n = 1): HcpMemoryEntry => ({
+    id: `urn:uuid:note-${n}`,
+    version: 1,
+    status: 'active',
+    text,
+  })
+  const notes = (...texts: string[]): HcpManagementResult<HcpMemoryEntry[]> => ({
+    ok: true,
+    value: texts.map((text, i) => note(text, i + 1)),
+  })
+  const marked = (row: ReturnType<typeof within>) => row.queryByTestId(id('MemoryItemOnProfile')) !== null
+  const offers = (row: ReturnType<typeof within>) => row.queryByTestId(id('MemoryItemAddToProfile')) !== null
+  /** [marked, offers the button] for each row, top to bottom. */
+  const states = (view: ReturnType<typeof screen>) =>
+    view.getAllByTestId(id('MemoryItemRow')).map((r) => [marked(within(r)), offers(within(r))])
+  const lock = () =>
+    act(async () => {
+      DeviceEventEmitter.emit(WALLET_LOCKED_EVENT)
+    })
+  const addFirst = async (view: ReturnType<typeof screen>, row: number) => {
+    fireEvent.press(within(view.getAllByTestId(id('MemoryItemRow'))[row]).getByTestId(id('MemoryItemAddToProfile')))
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('AddToProfileAdd')))
+    })
+    fireEvent.press(view.getByTestId(id('AddToProfileDone')))
+  }
+
+  it('after a lock, a fact whose words are a note\'s still reads "On your profile"; CONTROL: one only in the session\'s record offers the button again', async () => {
+    mockListNotes.mockResolvedValue(notes('Vegetarian since 2019'))
+    markAddedToProfile(BOUND, 'user/note-abcdefghij')
+    const view = screen(BOUND)
+    await waitFor(() =>
+      expect(states(view)).toEqual([
+        [true, false],
+        [true, false],
+      ])
+    )
+    await lock()
+    expect(states(view)).toEqual([
+      [true, false],
+      [false, true],
+    ])
+    expect(mockListNotes).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['a note with more spaces and line breaks, around and inside, marks the fact', '  Vegetarian   since\n2019 ', true],
+    ['CONTROL: a note in another case does not', 'vegetarian since 2019', false],
+    ['CONTROL: a note with other words does not', 'Vegetarian since 2020', false],
+  ])('%s', async (_what, text, expected) => {
+    // The second note matches the other item exactly: once it is marked, the read has landed.
+    mockListNotes.mockResolvedValue(notes(text, 'I prefer mornings.'))
+    const view = screen(BOUND)
+    await waitFor(() => expect(states(view)[1]).toEqual([true, false]))
+    expect(states(view)[0]).toEqual([expected, !expected])
+  })
+
+  it.each([
+    ['a refusal', async () => ({ ok: false, kind: 'unreachable' }) as HcpManagementResult<HcpMemoryEntry[]>],
+    [
+      'a throw',
+      async (): Promise<HcpManagementResult<HcpMemoryEntry[]>> => {
+        throw new Error('down')
+      },
+    ],
+  ])("a notes read that fails (%s) leaves the session's record to decide", async (_what, answer) => {
+    mockListNotes.mockImplementation(answer)
+    markAddedToProfile(BOUND, 'user/note-abcdefghij')
+    const view = screen(BOUND)
+    await waitFor(() => expect(mockListNotes).toHaveBeenCalledTimes(1))
+    await act(async () => undefined)
+    expect(states(view)).toEqual([
+      [false, true],
+      [true, false],
+    ])
+  })
+
+  it('a read again that fails keeps the notes last read', async () => {
+    mockNewMemory.mockResolvedValue({ ok: true, entry: {} })
+    mockListNotes
+      .mockResolvedValueOnce(notes('Vegetarian since 2019'))
+      .mockResolvedValue({ ok: false, kind: 'unreachable' })
+    const view = screen(BOUND)
+    await waitFor(() => expect(states(view)[0]).toEqual([true, false]))
+    await addFirst(view, 1)
+    await waitFor(() => expect(mockListNotes).toHaveBeenCalledTimes(2))
+    await act(async () => undefined)
+    expect(states(view)).toEqual([
+      [true, false],
+      [true, false],
+    ])
+  })
+
+  it('only the last read asked sets the notes: an earlier one answering late is dropped', async () => {
+    mockNewMemory.mockResolvedValue({ ok: true, entry: {} })
+    let first: (r: HcpManagementResult<HcpMemoryEntry[]>) => void = () => undefined
+    mockListNotes
+      .mockImplementationOnce(() => new Promise((resolve) => (first = resolve)))
+      .mockResolvedValue(notes('Vegetarian since 2019'))
+    const view = screen(BOUND)
+    await waitFor(() => expect(view.getAllByTestId(id('MemoryItemAddToProfile'))).toHaveLength(2))
+    await addFirst(view, 1)
+    await waitFor(() => expect(states(view)[0]).toEqual([true, false]))
+    // The opening's read answers last, from before the note: it changes nothing.
+    await act(async () => {
+      first(notes())
+    })
+    expect(states(view)[0]).toEqual([true, false])
+  })
+
+  it("while the notes are read the session's record decides; the read, once landed, marks its fact too", async () => {
+    let answer: (r: HcpManagementResult<HcpMemoryEntry[]>) => void = () => undefined
+    mockListNotes.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    markAddedToProfile(BOUND, 'user/note-abcdefghij')
+    const view = screen(BOUND)
+    await waitFor(() => expect(view.getAllByTestId(id('MemoryItemRow'))).toHaveLength(2))
+    await act(async () => undefined)
+    expect(states(view)).toEqual([
+      [false, true],
+      [true, false],
+    ])
+    await act(async () => {
+      answer(notes('Vegetarian since 2019'))
+    })
+    expect(states(view)).toEqual([
+      [true, false],
+      [true, false],
+    ])
+  })
+
+  it('an "Add" reads the notes again: the new note marks its item, even after a lock', async () => {
+    mockNewMemory.mockResolvedValue({ ok: true, entry: {} })
+    mockListNotes.mockResolvedValueOnce(notes()).mockResolvedValue(notes('I prefer mornings.'))
+    const view = screen(BOUND)
+    await waitFor(() => expect(mockListNotes).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(states(view)[1]).toEqual([false, true]))
+    await addFirst(view, 1)
+    await waitFor(() => expect(mockListNotes).toHaveBeenCalledTimes(2))
+    await lock()
+    expect(states(view)).toEqual([
+      [false, true],
+      [true, false],
+    ])
+  })
+
+  it('CONTROL: a failed "Add" reads nothing again', async () => {
+    mockNewMemory.mockResolvedValue({ ok: false, unreachable: true, message: { key: 'MemoryNotSaved' } })
+    const view = screen(BOUND)
+    await waitFor(() => expect(mockListNotes).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(view.getAllByTestId(id('MemoryItemAddToProfile'))).toHaveLength(2))
+    fireEvent.press(view.getAllByTestId(id('MemoryItemAddToProfile'))[1])
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('AddToProfileAdd')))
+    })
+    await act(async () => undefined)
+    expect(mockListNotes).toHaveBeenCalledTimes(1)
+  })
+
+  it('a note deleted on "Your profile" un-marks its item on the next read, when this session did not add it', async () => {
+    mockNewMemory.mockResolvedValue({ ok: true, entry: {} })
+    mockListNotes.mockResolvedValueOnce(notes('Vegetarian since 2019')).mockResolvedValue(notes())
+    const view = screen(BOUND)
+    await waitFor(() =>
+      expect(states(view)).toEqual([
+        [true, false],
+        [false, true],
+      ])
+    )
+    // The next read (after this "Add") answers without the first item's note.
+    await addFirst(view, 1)
+    await waitFor(() => expect(mockListNotes).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(states(view)).toEqual([
+        [false, true],
+        [true, false],
+      ])
+    )
+  })
+
+  it.each(['base', 'checking'] as const)(
+    'CONTROL: where the HCP lane is "%s", no note is read and none marks an item',
+    async (lane) => {
+      mockLane.current = lane
+      mockListNotes.mockResolvedValue(notes('Vegetarian since 2019'))
+      const view = screen(BOUND)
+      await waitFor(() => expect(view.getAllByTestId(id('MemoryItemRow'))).toHaveLength(2))
+      await act(async () => undefined)
+      expect(mockListNotes).not.toHaveBeenCalled()
+      expect(view.queryByTestId(id('MemoryItemOnProfile'))).toBeNull()
+    }
+  )
 })

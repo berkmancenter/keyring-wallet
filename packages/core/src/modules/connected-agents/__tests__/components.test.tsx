@@ -522,9 +522,11 @@ describe('ConnectedAgents words', () => {
       'screens/agents/MemoryItemsScreen.tsx -> hcp/hooks',
       'screens/agents/MemoryItemsScreen.tsx -> hcp/useHcpLane',
       'screens/agents/MemoryItemsScreen.tsx -> memoryItems',
+      'screens/agents/MemoryItemsScreen.tsx -> profileNotes',
       'screens/agents/MemoryItemsScreen.tsx -> screens/AddToProfileSheet',
       'screens/agents/MemoryItemsScreen.tsx -> screens/MemoryItemSheets',
       'screens/agents/MemoryItemsScreen.tsx -> screens/MemoryItemsView',
+      'screens/agents/MemoryItemsScreen.tsx -> screens/YourProfileView',
       // Your profile (12-05): the person's notes and every HCP reader, with Revoke, What it read and Remove; never as AI
       // agents. The readers' rows say whether each was made through the VTA linked now.
       'screens/agents/YourProfileScreen.tsx -> ConnectedAgentsProvider',

@@ -22,8 +22,8 @@ export interface MemoryItemsViewProps {
    */
   onAddToProfile?: (item: MemoryItemView) => void
   /**
-   * The keys of the items this phone added to the profile this session (`useAddedToProfile`): such an item shows a
-   * check and "On your profile" in place of "Add to my profile".
+   * The keys of the items on the profile (`keysOnProfile`: added by this phone this session, or a fact whose words are
+   * a note's): such an item shows a check and "On your profile" in place of "Add to my profile".
    */
   addedKeys?: ReadonlySet<string>
   /** "Add a memory", the screen's main action (step 7.31 part 3): opens its sheet. Not drawn without it. */
@@ -75,8 +75,8 @@ const styles = StyleSheet.create({
  * A memory (§3.19 "Showing memories", step 7.31 parts 2 and 3): one row per item, newest first, with its words
  * (a plugin record's name above the first line of its fact, `profileText`; any other value's text). Where the caller
  * gives them: "Add a memory" above the list; "Edit" on an item shaped as one the person added here (`editOffered`),
- * "Delete" on every item; and a notice line above. No row says who saved it. An item added to
- * the profile this session reads "On your profile" with a check, and is not offered again. "Nothing saved here yet." when it holds
+ * "Delete" on every item; and a notice line above. No row says who saved it. An item on the
+ * profile (`addedKeys`) reads "On your profile" with a check, and is not offered again. "Nothing saved here yet." when it holds
  * nothing, and "Couldn't load what's saved here. Try again." with "Try again" when it could not be read. The title is
  * the navigator's (the memory's name, or "Unnamed memory"). A view: it reads nothing and sends nothing.
  */
