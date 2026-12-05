@@ -53,6 +53,8 @@ export const ENVELOPE_TYPE = {
   heartbeat: 'keyring/agent/heartbeat/1.0',
   /** The agent's report of a mention by someone else (backlog 3 B2 = (a); `vectors/mention-report.json`). */
   mentionReport: 'keyring/agent/mention-report/1.0',
+  /** The agent's suggestion of a note about the person, shown as a card, added only on the person's tap (plugin #110). */
+  suggestNote: 'keyring/agent/suggest-note/1.0',
 } as const
 
 export type EnvelopeType = (typeof ENVELOPE_TYPE)[keyof typeof ENVELOPE_TYPE]
@@ -71,6 +73,8 @@ const NEEDED_MEMBERS: Record<string, readonly string[]> = {
   'keyring/agent/heartbeat': ['at'],
   // Not in control-messages.json: its own vector, `vectors/mention-report.json`, whose "needed" rule this is.
   'keyring/agent/mention-report': ['member', 'room', 'count', 'replied'],
+  // Not in control-messages.json: plugin #110's `suggest_note` (`./suggestNote.ts`); `memoryKey` is optional.
+  'keyring/agent/suggest-note': ['text'],
 }
 
 /** The types whose newest applied state wins (the vectors' `rules.state`). */

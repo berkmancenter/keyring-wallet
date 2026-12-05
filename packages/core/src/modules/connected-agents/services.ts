@@ -94,7 +94,7 @@ export interface VtaSession {
 }
 
 /** The receipts of a document the agent sent and the control accepted. */
-const HEARD: ReadonlySet<string> = new Set(['heartbeat', 'accepted', 'chat', 'mentionReport'])
+const HEARD: ReadonlySet<string> = new Set(['heartbeat', 'accepted', 'chat', 'mentionReport', 'suggestNote'])
 
 /** What the services use of the chat's control (`ConnectedAgentsRoot` binds it once the chat is built). */
 export type BoundControl = Pick<

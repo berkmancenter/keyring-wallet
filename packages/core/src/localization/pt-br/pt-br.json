@@ -4230,6 +4230,7 @@
     "AddToProfileFailed": "Não foi possível adicionar. Nada foi enviado. Tente de novo.",
     "AddToProfileNoAnswer": "Sua VTA não respondeu, então não sabemos se foi adicionado.",
     "AddToProfileTooLong": "Isso é longo demais para adicionar. Encurte o texto.",
+    "SuggestNoteNoProfile": "Seu perfil não está disponível neste VTA, então isso não pode ser adicionado.",
     "Delete": "Excluir memória",
     "DeleteMemoryTitle": "Excluir \"{{memory}}\"?",
     "DeleteMemoryBody_one": "Isso destrói {{count}} item que ela guarda e remove a memória de {{agents}}. Isso não pode ser desfeito.",

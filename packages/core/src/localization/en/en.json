@@ -4353,6 +4353,7 @@
     "AddToProfileFailed": "Couldn't add it. Nothing was sent. Try again.",
     "AddToProfileNoAnswer": "Your VTA didn't answer, so we don't know if it was added.",
     "AddToProfileTooLong": "That's too long to add. Make it shorter.",
+    "SuggestNoteNoProfile": "Your profile isn't available on this VTA, so this can't be added.",
     "Delete": "Delete memory",
     "DeleteMemoryTitle": "Delete \"{{memory}}\"?",
     "DeleteMemoryBody_one": "This destroys the {{count}} item in it and removes the memory from {{agents}}. This can't be undone.",

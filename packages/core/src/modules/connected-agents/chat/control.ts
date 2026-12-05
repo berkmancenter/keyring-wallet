@@ -14,6 +14,7 @@
  * | `keyring/agent/vdc-acceptance/1.0` | from the agent | checked with `verifyVdcPair`; on `ok` stored as `vdcAcceptance` |
  * | `keyring/agent/heartbeat/1.0` | from the agent | records `lastHeartbeatAt` |
  * | `keyring/agent/mention-report/1.0` | from the agent | `parseMentionReport`; on `ok` to `onMentionReport` |
+ * | `keyring/agent/suggest-note/1.0` | from the agent | `parseSuggestNote`; on `ok` to `onSuggestNote` (plugin #110) |
  * | `keyring/chat/1.0`, Keyring's own line | to the agent | {@link AgentControl.sendCredentialRemoved} (7.23 K23-d); intent first |
  *
  * **On the wire.** One DIDComm v2 plaintext per envelope: its `type` is the envelope's `type`, its `id` the envelope's
@@ -50,6 +51,10 @@
  *   drawn, and the record is left as it was. A report read `ok` goes to the listeners of
  *   {@link AgentControl.onMentionReport} (the chat service, which keeps it) and counts as a reply. With none listening
  *   it throws, so it stays queued, as chat does. It is never handed to the chat listeners: it is not a chat event.
+ * - **The suggested note** (plugin #110, `./suggestNote.ts`): read by `parseSuggestNote` and handled as the mention
+ *   report is: refused, a `suggestNoteRefused` receipt and nothing else; read `ok`, to the listeners of
+ *   {@link AgentControl.onSuggestNote} (the chat service, which keeps it as a card), and it counts as a reply. Nothing
+ *   is written to the profile here: only the person's "Add" on the card does that.
  * - **Chat** (`keyring/chat/1.0`) is handed to the listeners of {@link AgentControl.onChat} (fb-C4's hook). With none
  *   listening it throws, so the message stays queued, as the carrier does with no handler.
  * - A type Keyring only sends (settings, room offer, revoked, grant) arriving here is `notForKeyring`, and nothing acts.
@@ -90,6 +95,7 @@ import { agentLabel } from './agentLabel'
 import type { AgentChatCarrier, AgentChatInbound, CarrierResult } from './carrier'
 import { agentChatConnectionId, type ChatIdentityKms, ensureChatIdentity } from './chatIdentity'
 import { isDrawableName, type MentionReport, type MentionReportRefusal, parseMentionReport } from './mentionReport'
+import { parseSuggestNote, type SuggestedNote, type SuggestNoteRefusal } from './suggestNote'
 import {
   buildEnvelope,
   ENVELOPE_TYPE,
@@ -172,6 +178,7 @@ const BASE = {
   vdcAcceptance: envelopeBaseType(VDC_ACCEPTANCE_TYPE),
   heartbeat: envelopeBaseType(ENVELOPE_TYPE.heartbeat),
   mentionReport: envelopeBaseType(ENVELOPE_TYPE.mentionReport),
+  suggestNote: envelopeBaseType(ENVELOPE_TYPE.suggestNote),
 } as const
 
 /** What the chat adds to an agent's record (§3.11 has `lastSeenAt`; the brief names these two). ISO instants. */
@@ -277,6 +284,8 @@ export type ControlReceipt =
   | { result: 'chat'; agentId: string }
   | { result: 'mentionReport'; agentId: string }
   | { result: 'mentionReportRefused'; agentId: string; reason: MentionReportRefusal }
+  | { result: 'suggestNote'; agentId: string }
+  | { result: 'suggestNoteRefused'; agentId: string; reason: SuggestNoteRefusal }
   | { result: 'notForKeyring'; agentId: string; type: string }
 
 /** A `keyring/chat/1.0` envelope from an agent, checked; for fb-C4. */
@@ -286,6 +295,9 @@ export type ControlListener = (receipt: ControlReceipt) => void
 /** A mention report from an agent, its envelope checked and its payload read (`parseMentionReport`). */
 export type AgentMentionReport = { agentId: string; envelope: SignedEnvelope; report: MentionReport }
 export type MentionReportListener = (message: AgentMentionReport) => void | Promise<void>
+/** A suggested note from an agent, its envelope checked and its payload read (`parseSuggestNote`). */
+export type AgentSuggestedNote = { agentId: string; envelope: SignedEnvelope; note: SuggestedNote }
+export type SuggestNoteListener = (message: AgentSuggestedNote) => void | Promise<void>
 
 /** An intent: what Keyring is about to send, written before the send. One per agent and type. */
 interface ControlIntent extends Record<string, unknown> {
@@ -367,6 +379,7 @@ const iso = (ms: number) => new Date(ms).toISOString()
 export class AgentControl {
   private readonly chatListeners = new Set<AgentChatListener>()
   private readonly reportListeners = new Set<MentionReportListener>()
+  private readonly suggestionListeners = new Set<SuggestNoteListener>()
   private readonly listeners = new Set<ControlListener>()
   private unsubscribe?: () => void
 
@@ -402,6 +415,14 @@ export class AgentControl {
     this.reportListeners.add(listener)
     return () => {
       this.reportListeners.delete(listener)
+    }
+  }
+
+  /** Hand every suggested note read `ok` to `listener` (the chat service keeps it as a card). Returns the unsubscribe. */
+  public onSuggestNote(listener: SuggestNoteListener): () => void {
+    this.suggestionListeners.add(listener)
+    return () => {
+      this.suggestionListeners.delete(listener)
     }
   }
 
@@ -493,6 +514,22 @@ export class AgentControl {
       }
       await this.heard(record.id, 'lastReplyAt', heardAt)
       return { result: 'mentionReport', agentId: record.id }
+    }
+    if (base === BASE.suggestNote) {
+      const parsed = parseSuggestNote(envelope.payload)
+      if (!parsed.ok) {
+        // Spent, as a refused mention report is: nothing is kept or drawn, and nothing is sent back.
+        this.deps.agent.config.logger.info(
+          `${LOG_PREFIX} a suggested note from ${agentLabel(record.id)} was refused: ${parsed.reason}`
+        )
+        return { result: 'suggestNoteRefused', agentId: record.id, reason: parsed.reason }
+      }
+      if (this.suggestionListeners.size === 0) throw new Error(`${LOG_PREFIX} no suggested note listener`)
+      for (const listener of [...this.suggestionListeners]) {
+        await listener({ agentId: record.id, envelope, note: parsed.note })
+      }
+      await this.heard(record.id, 'lastReplyAt', heardAt)
+      return { result: 'suggestNote', agentId: record.id }
     }
     // The rest are the types Keyring only sends (`receiveEnvelope` refuses one it does not know, `unknownType`).
     return { result: 'notForKeyring', agentId: record.id, type: envelope.type }

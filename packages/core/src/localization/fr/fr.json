@@ -4315,6 +4315,7 @@
     "AddToProfileFailed": "Impossible de l'ajouter. Rien n'a été envoyé. Réessayez.",
     "AddToProfileNoAnswer": "Votre VTA n'a pas répondu, nous ne savons donc pas si cela a été ajouté.",
     "AddToProfileTooLong": "C'est trop long pour être ajouté. Raccourcissez-le.",
+    "SuggestNoteNoProfile": "Votre profil n'est pas disponible sur ce VTA, cela ne peut donc pas être ajouté.",
     "Delete": "Supprimer la mémoire",
     "DeleteMemoryTitle": "Supprimer « {{memory}} » ?",
     "DeleteMemoryBody_one": "Cela détruit {{count}} élément qu'elle contient et retire la mémoire de {{agents}}. C'est irréversible.",
