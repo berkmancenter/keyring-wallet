@@ -1969,6 +1969,90 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(within(here).queryByTestId(id('HcpAgentRowOtherVta'))).toBeNull()
     })
 
+    // 12-05: an AI agent's own grant, which its signed binding joins to it (`isJoinedToAgent`), is shown on that agent's
+    // row and details, so it is not also listed here as a reader.
+    describe("an AI agent's own grant", () => {
+      const AGENT = 'did:key:agent-1'
+      const SITE = { ...HCP_CONNECTION, id: 'did:key:z6MkSite', name: 'A site' }
+      /** The paired agent, bound (unless told otherwise) to HCP_CONNECTION's client, with access that has not ended. */
+      const bound = (over: NonNullable<Parameters<typeof agentRecord>[0]> = {}) =>
+        agentRecord({
+          id: AGENT,
+          agentDid: AGENT,
+          grantType: 'persistent',
+          expiresAt: undefined,
+          hcpBinding: { hcpDid: HCP_CONNECTION.id, boundAt: '2026-12-05T08:00:00.000Z' },
+          ...over,
+        })
+      const withRecords = (read: () => Promise<object[]>) => {
+        const services = { listConnections: jest.fn(read), clock: () => Date.now() }
+        mockHooks.useConnectedAgentsServices = jest.fn(() => services)
+        return services
+      }
+      const names = (view: ReturnType<typeof show>) =>
+        view.queryAllByTestId(id('HcpAgentRow')).map((row) => (within(row).queryByText('A site') ? 'site' : 'agent'))
+
+      it('a connection joined to an active agent is not listed; CONTROL: an unbound one (a site) is', async () => {
+        ports(async () => [])
+        const services = withRecords(async () => [bound()])
+        readers({ connections: [HCP_CONNECTION, SITE] })
+        const view = profile()
+        await waitFor(() => expect(names(view)).toEqual(['site']))
+        expect(services.listConnections).toHaveBeenCalled()
+        expect(view.queryByText('Notes helper')).toBeNull()
+        expect(view.getByText('A site')).toBeTruthy()
+        expect(view.queryByTestId(id('YourProfileNoReaders'))).toBeNull()
+      })
+
+      const ends: [string, NonNullable<Parameters<typeof agentRecord>[0]>, string[]][] = [
+        ['CONTROL: the agent active', {}, ['site']],
+        ['the agent revoked', { state: 'revoked' }, ['agent', 'site']],
+        ["the agent's access ended", { entryGoneAt: '2026-12-05T09:00:00.000Z' }, ['agent', 'site']],
+      ]
+      it.each(ends)(
+        '%s: its connection is listed again as a reader once the agent has ended',
+        async (_, over, listed) => {
+          ports(async () => [])
+          const services = withRecords(async () => [bound(over)])
+          readers({ connections: [HCP_CONNECTION, SITE] })
+          const view = profile()
+          await act(async () => undefined)
+          expect(services.listConnections).toHaveBeenCalled()
+          await waitFor(() => expect(names(view)).toEqual(listed))
+        }
+      )
+
+      it('the records read failing hides nothing', async () => {
+        ports(async () => [])
+        const services = withRecords(async () => {
+          throw new Error('store unavailable')
+        })
+        readers({ connections: [HCP_CONNECTION, SITE] })
+        const view = profile()
+        await act(async () => undefined)
+        expect(services.listConnections).toHaveBeenCalled()
+        expect(names(view)).toEqual(['agent', 'site'])
+        expect(view.queryByTestId(id('YourProfileNoReaders'))).toBeNull()
+      })
+
+      it('the only connection joined: the empty state; CONTROL: unbound, its row and no empty state', async () => {
+        ports(async () => [])
+        withRecords(async () => [bound()])
+        readers({ connections: [HCP_CONNECTION] })
+        const view = profile()
+        await waitFor(() =>
+          expect(view.getByTestId(id('YourProfileNoReaders'))).toHaveTextContent('ConnectedAgents.ProfileNoReaders')
+        )
+        expect(view.queryByTestId(id('HcpAgentRow'))).toBeNull()
+        view.unmount()
+        withRecords(async () => [bound({ hcpBinding: undefined })])
+        const control = profile()
+        await act(async () => undefined)
+        expect(names(control)).toEqual(['agent'])
+        expect(control.queryByTestId(id('YourProfileNoReaders'))).toBeNull()
+      })
+    })
+
     it('a pull reads the readers and the notes, and the spinner stops when both are drawn again', async () => {
       const held = heldPull()
       let releaseNotes: () => void = () => undefined
@@ -2053,7 +2137,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
     })
 
     // After a site's "which VTA?" code (VtaAsk): the name that code gave is offered, never the plugin's default
-    // "AI agent", and the step says it is not checked. `site` is carried, and nothing reads it yet.
+    // "AI agent", and the step says it is not checked. `site` (the code said `_c=site`) starts the flow as a website.
     describe('the name a "which VTA?" code gave', () => {
       const LINK_PARTS = { clientVid: HCP_CLIENT, uuid: HCP_UUID, threadId: `urn:uuid:${HCP_UUID}` }
       const open = (params: Record<string, unknown>) => {
@@ -2078,7 +2162,20 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(view.queryByText('ConnectedAgents.NameThisAgent')).toBeNull()
         expect(view.queryByText('ConnectedAgents.ConnectAnAgent')).toBeNull()
         goLabel(view)
-        expect(flow.start).toHaveBeenCalledWith({ name: 'Notes site', link: LINK_PARTS })
+        expect(flow.start).toHaveBeenCalledWith({ name: 'Notes site', link: LINK_PARTS, site: true })
+      })
+
+      it('a site code scanned directly (its own _c=site and _label): the same name, and the flow starts as a website', () => {
+        const { view, flow } = open({ link: `${HCP_LINK}&_c=site&_label=Notes%20site` })
+        expect(view.getByTestId(id('HcpConnectLabelTitle'))).toBeTruthy()
+        goLabel(view)
+        expect(flow.start).toHaveBeenCalledWith({ name: 'Notes site', link: LINK_PARTS, site: true })
+      })
+
+      it("CONTROL: a code that does not say _c=site (an AI agent's) starts with no site, as before", () => {
+        const { view, flow } = open({ link: `${HCP_LINK}&_label=Notes%20helper` })
+        goLabel(view)
+        expect(flow.start).toHaveBeenCalledWith({ name: 'Notes helper', link: LINK_PARTS })
       })
 
       it('"Change name" opens the field with the name in it, editable, and says it is not checked', () => {

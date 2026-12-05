@@ -135,6 +135,7 @@ function connectionOf(flight: HcpApprovalInFlight, approvedAt: Date): HcpConnect
     ...(flight.operator !== undefined ? { operator: flight.operator } : {}),
     ...(flight.persistence !== undefined ? { persistence: flight.persistence } : {}),
     ...(flight.maxUseSeconds !== undefined ? { maxUseSeconds: flight.maxUseSeconds } : {}),
+    ...(flight.kind === 'site' ? { kind: 'site' as const } : {}),
   }
 }
 

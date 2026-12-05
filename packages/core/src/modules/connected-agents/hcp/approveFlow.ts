@@ -117,7 +117,8 @@ export interface HcpApproveFlowDeps {
 }
 
 export interface HcpApproveFlow {
-  start(input: { name: string; link: HcpConnectLink }): Promise<HcpApproveState>
+  /** `site`: the scanned code said `_c=site`; the view, and so the records, then say `kind: 'site'`. */
+  start(input: { name: string; link: HcpConnectLink; site?: boolean }): Promise<HcpApproveState>
   typeNumber(digits: string): Promise<HcpApproveState>
   approve(): Promise<HcpApproveState>
   cancel(): Promise<HcpApproveState>
@@ -172,6 +173,7 @@ export function createHcpApproveFlow(deps: HcpApproveFlowDeps): HcpApproveFlow {
   let starting = false
   let name = ''
   let link: HcpConnectLink | undefined
+  let site = false
   let scanAt = 0
   /** The approval found for the link: its id and what Approve shows. */
   let found: { id: string; view: HcpApprovalView } | undefined
@@ -207,7 +209,8 @@ export function createHcpApproveFlow(deps: HcpApproveFlowDeps): HcpApproveFlow {
       if (approval) {
         const effects = readHcpEffects(approval)
         if (!effects) return
-        found = { id: approval.id, view: hcpApproveView(name, effects, link.threadId) }
+        const view = hcpApproveView(name, effects, link.threadId)
+        found = { id: approval.id, view: site ? { ...view, kind: 'site' } : view }
         set({ state: 'numberEntry' })
         armAt(Date.parse(approval.expiresAt))
         return
@@ -274,6 +277,7 @@ export function createHcpApproveFlow(deps: HcpApproveFlowDeps): HcpApproveFlow {
         if (current.state !== 'idle') return current
         name = given
         link = input.link
+        site = input.site === true
         scanAt = deps.clock().getTime()
         set({ state: 'waiting' })
         stopSource = deps.source.subscribe(refresh)

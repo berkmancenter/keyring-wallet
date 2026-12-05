@@ -476,11 +476,15 @@ export class HcpConnectionStore {
   }
 }
 
-/** What a record keeps of the request's terms: the operator as reported, the persistence, the use limit. */
-const termOf = (view: HcpApprovalView): Pick<HcpConnection, 'operator' | 'persistence' | 'maxUseSeconds'> => ({
+/**
+ * What a record keeps of the request's terms: the operator as reported, the persistence, the use limit; and whether the
+ * flow was started for a website (`kind`).
+ */
+const termOf = (view: HcpApprovalView): Pick<HcpConnection, 'operator' | 'persistence' | 'maxUseSeconds' | 'kind'> => ({
   operator: view.operator,
   persistence: view.persistence,
   ...(view.maxUseSeconds !== undefined ? { maxUseSeconds: view.maxUseSeconds } : {}),
+  ...(view.kind === 'site' ? { kind: 'site' as const } : {}),
 })
 
 /**

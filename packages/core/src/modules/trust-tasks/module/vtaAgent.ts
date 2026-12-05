@@ -657,8 +657,8 @@ export const LOOK_MAX_MS = 12_000
 
 /**
  * How many consent requests are kept, in memory only, while this phone's identity at their agent is not known yet (a
- * start from a notification: the request can come before the sign-in has loaded the identity). Past this many, the
- * oldest goes.
+ * start from a notification: the request can come before the sign-in has loaded the identity), or while their agent is
+ * not the current one (a late delivery to the client left when the phone moved on). Past this many, the oldest goes.
  */
 export const MAX_HELD_CONSENT_REQUESTS = 20
 
@@ -785,9 +785,9 @@ export class VtaAgentController {
   private listeners = new Set<Listener>()
   private current?: { client: VtaClient; vtaDid: string; store: VtiIdentityStore; agent: Agent }
   /**
-   * Consent requests that came before this phone's identity at their agent was known, by agent and request id, oldest
-   * first. In memory only, never stored, and never shown: each is checked once that agent's sign-in finishes
-   * (`releaseHeld`), and listed only if it passes.
+   * Consent requests that came before this phone's identity at their agent was known, or through the client of an
+   * agent that is not the current one, by agent and request id, oldest first. In memory only, never stored, and never
+   * shown: each is checked once that agent's sign-in finishes (`releaseHeld`), and listed only if it passes.
    */
   private readonly heldRequests = new Map<
     string,
@@ -4203,7 +4203,14 @@ export class VtaAgentController {
         if (fromVtaDid && this.agent) this.holdRequest({ vtaDid: fromVtaDid, agent: this.agent }, approval, doc)
         return
       }
-      // This phone's identity at the agent is not loaded yet (a start from a notification): kept until it is.
+      // Through the client of an agent other than the current one (a late delivery to the client left when the phone
+      // moved on): kept for the agent it came from, until a client for that agent signs in, whether or not the current
+      // agent's identity is loaded. The current agent's sign-in does not let it go, and its check is not run on it: it
+      // would refuse a request from another agent, and the request would be lost.
+      if (fromVtaDid && fromVtaDid !== current.vtaDid)
+        return this.holdRequest({ vtaDid: fromVtaDid, agent: current.agent }, approval, doc)
+      // Through the current client (or from a client not known), and this phone's identity at the agent is not loaded
+      // yet (a start from a notification): kept until it is.
       if (!current.client.managerDid) return this.holdRequest(current, approval, doc)
       void this.listIfChecked(current, approval, doc)
       return
@@ -4220,8 +4227,9 @@ export class VtaAgentController {
   }
 
   /**
-   * Keep a consent request that came before this phone's identity at its agent was known, in memory only, until
-   * that agent's sign-in finishes (`releaseHeld`). Past {@link MAX_HELD_CONSENT_REQUESTS} the oldest goes.
+   * Keep a consent request that came before this phone's identity at its agent was known (or through the client of an
+   * agent that is not the current one), in memory only, until that agent's sign-in finishes (`releaseHeld`). Past
+   * {@link MAX_HELD_CONSENT_REQUESTS} the oldest goes, and one past its own expiry is dropped unshown.
    */
   private holdRequest(current: { vtaDid: string; agent: Agent }, approval: VtiApproval, doc: Record<string, unknown>) {
     const log = current.agent.config?.logger

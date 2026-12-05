@@ -118,6 +118,20 @@ describe('reconcileHcpApprovals', () => {
     expect(task).not.toHaveBeenCalled()
   })
 
+  it("a website's approval in flight completes to a website's connection; control: an agent's has no kind", async () => {
+    const now = STARTED + 2 * MINUTE
+    const site = await setup({
+      flights: [inFlight({ kind: 'site' })],
+      approvals: [hcpApproval({ status: 'approved' })],
+      now,
+    })
+    await reconcileHcpApprovals(site.deps)
+    expect((await site.store.get(CLIENT_VID))?.kind).toBe('site')
+    const agent = await setup({ flights: [inFlight()], approvals: [hcpApproval({ status: 'approved' })], now })
+    await reconcileHcpApprovals(agent.deps)
+    expect(await agent.store.get(CLIENT_VID)).not.toHaveProperty('kind')
+  })
+
   it("an approval completed later than the request's own expiry is dated at that expiry, not later", async () => {
     const { deps, store } = await setup({
       flights: [inFlight()],

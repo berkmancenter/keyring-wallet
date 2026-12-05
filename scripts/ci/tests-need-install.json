@@ -16,5 +16,6 @@
   "e2e/openvtc/joinRoute.test.mjs": "needs node-pty, a native module this job does not install: the openvtc TUI helpers drive a pseudo-terminal",
   "e2e/openvtc/panelRows.test.mjs": "needs node-pty, a native module this job does not install: the openvtc TUI helpers drive a pseudo-terminal",
   "e2e/openvtc/style.test.mjs": "needs node-pty, a native module this job does not install: the openvtc TUI helpers drive a pseudo-terminal",
-  "scripts/openvtc/local-vti-stack/enrol-page/test/server.test.mjs": "needs qrcode (the enrol page's own dependency), which this job does not install"
+  "scripts/openvtc/local-vti-stack/enrol-page/test/server.test.mjs": "needs qrcode (the enrol page's own dependency), which this job does not install",
+  "scripts/release/storedDeletes.test.mjs": "needs typescript (the repository's own) for the type-aware stored-deletes pass; runs in framework.yml's lint job, which installs it"
 }

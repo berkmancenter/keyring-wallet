@@ -149,6 +149,17 @@ describe('the record written on approval', () => {
     })
   })
 
+  it("a website's view (kind site) is kept on the record; control: an agent's view writes no kind", () => {
+    const at = new Date('2026-11-27T10:01:02.345Z')
+    expect(hcpConnectionFromApproval(view({ kind: 'site' }), at)).toEqual({
+      ...approved,
+      ...TERMS,
+      kind: 'site',
+      approvedAt: '2026-11-27T10:01:02.345Z',
+    })
+    expect(hcpConnectionFromApproval(view(), at)).not.toHaveProperty('kind')
+  })
+
   it('recordHcpApproval puts that record', async () => {
     const { agent } = fakeAgent()
     const store = new HcpConnectionStore(agent)
@@ -175,6 +186,18 @@ describe('the approval in flight', () => {
       key: THREAD,
     })
     expect(await store.list()).toEqual([])
+  })
+
+  it("keeps a website's kind, through to the connection it becomes; control: an agent's has none", async () => {
+    expect(hcpApprovalInFlight(view({ kind: 'site' }), APPROVAL, STARTED)).toEqual({ ...inFlight(), kind: 'site' })
+    expect(hcpApprovalInFlight(view(), APPROVAL, STARTED)).not.toHaveProperty('kind')
+    const { agent } = fakeAgent()
+    const store = new HcpConnectionStore(agent)
+    await beginHcpApproval(store)(view({ kind: 'site' }), APPROVAL, STARTED)
+    await recordHcpApproval(store)(view({ kind: 'site' }), new Date('2026-11-27T10:01:00.000Z'))
+    expect(await store.list()).toEqual([
+      { ...approved, ...TERMS, kind: 'site', approvalStartedAt: STARTED.toISOString() },
+    ])
   })
 
   it('records a grantId the request named', () => {

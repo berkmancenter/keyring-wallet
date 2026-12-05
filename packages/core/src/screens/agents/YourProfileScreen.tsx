@@ -21,6 +21,11 @@
  *   (`LIST_LOAD_WAIT_MS`), they could not be read.
  * - **None is said only of a read that succeeded:** the hook's list is empty also after a read that failed, so "none" is
  *   taken from the phone's own records having been read here.
+ * - **An AI agent's own grant is not a reader here.** An HCP connection that a paired agent's signed binding joins to it
+ *   (`isJoinedToAgent`, `linked/rows.ts`) is shown on that agent's row and details, so it is left out of this list, its
+ *   count and its "none". The agent-connect records are read with the phone's own HCP records, on the same refreshes,
+ *   and joined at the rows' own time. Until they are read, or when their read fails, nothing is left out; once an
+ *   agent's access has ended its binding no longer counts, and the connection is listed here again.
  *
  * Registered only when `isHcpEnabled()`, which is also when `ConnectedAgentsRoot` mounts the HCP ports, and opened only
  * where the VTA serves HCP (the AI agents' row and My VTA's).
@@ -39,10 +44,12 @@ import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevoke
 import { useHcpCopy } from '../../modules/connected-agents/hcp/screens/useHcpCopy'
 import { hcpHandle } from '../../modules/connected-agents/hcp/status'
 import type { HcpConnection } from '../../modules/connected-agents/hcp/types'
+import { isJoinedToAgent } from '../../modules/connected-agents/linked/rows'
 import { useProfileNoteDelete } from '../../modules/connected-agents/profileNoteDelete'
 import { belongsToOtherVta } from '../../modules/connected-agents/revoke'
 import ProfileNoteDeleteSheet from '../../modules/connected-agents/screens/ProfileNoteDeleteSheet'
 import YourProfileView, { type ProfileNote } from '../../modules/connected-agents/screens/YourProfileView'
+import type { AgentConnection } from '../../modules/connected-agents/types'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 
 import { formatAgentTime } from './AgentDetailsScreen'
@@ -97,20 +104,37 @@ const useProfileNotes = () => {
   return { notes, failed, read, deleted, management }
 }
 
-/** The readers (HCP connections): stored first, then reconciled, and how to read them again. */
+/**
+ * The readers (HCP connections): stored first, then reconciled, and how to read them again. With them the agent-connect
+ * records (`records`, undefined until a read of them works), for the bindings that join a connection to its agent.
+ */
 const useProfileReaders = () => {
   const { connections, loading, refresh: refreshReconciled, pull: pullReconciled } = useHcpConnections()
   const { store } = useHcpPorts()
+  const services = useConnectedAgentsServices()
   const live = useLive()
   const [stored, setStored] = useState<HcpConnection[]>()
-  const readStored = useCallback(async () => {
+  const [records, setRecords] = useState<AgentConnection[]>()
+  const readRecords = useCallback(async () => {
     try {
-      const read = await store.list()
-      if (live.current) setStored(read)
+      const read = await services.listConnections()
+      if (live.current) setRecords(read)
     } catch {
-      // Not read: the reconciled list, or the wait's line, still comes.
+      // Not read: the last records read stand (none at first), so a connection is never hidden on a failed read.
     }
-  }, [store, live])
+  }, [services, live])
+  // The phone's own HCP records, and the agent-connect records with them: each refresh reads both.
+  const readStored = useCallback(async () => {
+    const hcp = async () => {
+      try {
+        const read = await store.list()
+        if (live.current) setStored(read)
+      } catch {
+        // Not read: the reconciled list, or the wait's line, still comes.
+      }
+    }
+    await Promise.all([hcp(), readRecords()])
+  }, [store, live, readRecords])
   useEffect(() => {
     void readStored()
   }, [readStored])
@@ -134,8 +158,19 @@ const useProfileReaders = () => {
     setAttempt((n) => n + 1)
     void refresh().catch(() => undefined)
   }, [refresh])
-  return { shown, failed: failed && shown === undefined, refresh, pull, tryAgain }
+  return { shown, records, failed: failed && shown === undefined, refresh, pull, tryAgain }
 }
+
+/**
+ * The readers to list: each HCP connection but an AI agent's own grant, which its binding joins to that agent at `now`
+ * (`isJoinedToAgent`) and which its row and details show. With no records read, none is left out.
+ */
+const outsideReaders = (
+  shown: HcpConnection[] | undefined,
+  records: readonly AgentConnection[] | undefined,
+  now: number
+): HcpConnection[] | undefined =>
+  shown === undefined || records === undefined ? shown : shown.filter((c) => !isJoinedToAgent(c, records, now))
 
 const YourProfileScreen: React.FC<YourProfileScreenProps> = ({ navigation }) => {
   const { t } = useTranslation()
@@ -146,7 +181,10 @@ const YourProfileScreen: React.FC<YourProfileScreenProps> = ({ navigation }) => 
   const [asking, setAsking] = useState<{ kind: 'one'; id: string } | { kind: 'all'; ids: string[] } | undefined>()
   const readers = useProfileReaders()
   const { refresh } = readers
-  const list = readers.shown ?? []
+  // One time for the join and the rows' own status.
+  const now = new Date()
+  const own = outsideReaders(readers.shown, readers.records, now.getTime())
+  const list = own ?? []
   // The VTA linked now: a row made through another says so.
   const { vtaDid } = useConnectedAgentsServices()
   const actions = useHcpActions()
@@ -227,7 +265,6 @@ const YourProfileScreen: React.FC<YourProfileScreenProps> = ({ navigation }) => 
   const pull = useCallback(async () => {
     await Promise.all([readers.pull().catch(() => undefined), readNotes()])
   }, [readers, readNotes])
-  const now = new Date()
 
   return (
     <>
@@ -236,7 +273,7 @@ const YourProfileScreen: React.FC<YourProfileScreenProps> = ({ navigation }) => 
         notesFailed={notes.failed}
         onNotesTryAgain={() => void readNotes()}
         onAddNote={() => navigation.navigate(Screens.HcpNewMemory)}
-        readers={readers.shown?.length}
+        readers={own?.length}
         readersFailed={readers.failed}
         onReadersTryAgain={readers.tryAgain}
         onPull={pull}
