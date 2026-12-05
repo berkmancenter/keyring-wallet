@@ -12,7 +12,7 @@ import { hcpStatusKept, hcpStatusLive } from '../status'
 import type { HcpConnection } from '../types'
 import { hcpWhatItSawText } from '../whatItSaw/view'
 
-import { HCP_CHIP_TONE } from './HcpAgentListView'
+import { HCP_CHIP_TONE } from './chipTone'
 import HcpAnswersRow from './HcpAnswersRow'
 import HcpNoticeLine from './HcpNoticeLine'
 import { hcpLanguageOf, useHcpCopy } from './useHcpCopy'
@@ -56,8 +56,11 @@ export interface HcpAgentDetailsViewProps {
   now: Date
   /** Formats an ISO-8601 instant for this phone. */
   formatTime: (iso: string) => string
-  /** "New memory", under "What <name> remembers": the wiring opens `HcpNewMemoryView`. */
-  onNewMemory: () => void
+  /**
+   * "New memory", under "What <name> remembers": the wiring opens `HcpNewMemoryView`. Drawn only while connected;
+   * left out, the group is not drawn (the wording of the new memory is now "a note about you", added from the agents list).
+   */
+  onNewMemory?: () => void
   /** "Revoke": the wiring opens `HcpRevokeSheet`. Drawn only while the connection is connected. */
   onRevoke: () => void
   /** "What it saw": the wiring opens `HcpWhatItSaw`. Drawn in every state; left out, not drawn. */
@@ -146,7 +149,7 @@ const HcpAgentDetailsView: React.FC<HcpAgentDetailsViewProps> = ({
         </ThemedText>
       ) : null}
 
-      {connected ? (
+      {connected && onNewMemory ? (
         <View style={styles.group} testID={testIdWithKey('HcpAgentDetailsMemories')}>
           <ThemedText style={styles.heading} accessibilityRole="header">
             {remembers}

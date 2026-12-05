@@ -1,14 +1,17 @@
 /**
- * The HCP agent list, its notice lines and the HCP Revoke sheet (backlog Section C, U2), drawn from props for the
+ * The agents list with Memory access rows, their notice lines and the HCP Revoke sheet (backlog Section C, U2), drawn
+ * from props for the
  * screen catalogue (screenCatalogue.test.tsx), one per entry of e2e/lib/agent-connect-screens.hcp-list.json. Test
  * support, not a test.
  */
 import React from 'react'
 
 import type { HcpRevokeResult } from '../../hcp/revoke'
-import HcpAgentListView from '../../hcp/screens/HcpAgentListView'
 import HcpRevokeSheet from '../../hcp/screens/HcpRevokeSheet'
+import { hcpHandle } from '../../hcp/status'
 import type { HcpConnection } from '../../hcp/types'
+import MemoryAccessRow from '../../components/MemoryAccessRow'
+import AgentListView from '../../screens/AgentListView'
 
 import { HCP_WORD_SOURCE } from './hcpWordSource'
 import type { WordSource } from './wordSource'
@@ -56,14 +59,31 @@ export const HCP_REVOKED: Record<'telling' | 'told' | 'notTold' | 'nothingDisclo
   nothingDisclosed: { ...HCP_CONNECTED, revokedAt: REVOKED_AT, notice: { state: 'nothingDisclosed' } },
 }
 
+// The one list (AI agents on a VTA serving HCP), with these as its Memory access rows and no other agent.
 const list = (connections: HcpConnection[]) => (
-  <HcpAgentListView
-    connections={connections}
-    now={HCP_LIST_NOW}
-    formatTime={formatSampleTime}
+  <AgentListView
+    agents={[]}
+    read
     onOpen={none}
-    onRevoke={none}
+    onExtend={none}
+    onRemove={none}
+    onConnectAgain={none}
     onConnect={none}
+    other={{
+      count: connections.length,
+      failed: false,
+      rows: connections.map((c) => (
+        <MemoryAccessRow
+          key={hcpHandle(c)}
+          connection={c}
+          now={HCP_LIST_NOW}
+          formatTime={formatSampleTime}
+          onOpen={none}
+          onRevoke={none}
+          onWhatItSaw={none}
+        />
+      )),
+    }}
   />
 )
 

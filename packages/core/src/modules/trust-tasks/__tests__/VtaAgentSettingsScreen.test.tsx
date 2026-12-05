@@ -4,6 +4,7 @@
  * on someone else's consent, unlinking this agent, what it did, and Details.
  * What used to unfold at the foot of "Your agent".
  */
+import Clipboard from '@react-native-clipboard/clipboard'
 import { useNavigation, useRoute } from '@react-navigation/native'
 import { act, fireEvent, render } from '@testing-library/react-native'
 import React from 'react'
@@ -124,6 +125,56 @@ describe('Agent settings', () => {
     controller.set({ awaitingConsentFor: 'https://trusttasks.org/spec/vta/contexts/list/1.0' })
     const tree = await show()
     expect(tree.getByTestId(testIdWithKey('AgentAwaitingConsent'))).toHaveTextContent(/MyAgent\.AwaitingConsent/)
+  })
+
+  // Copy the linked agent's address (its DID), to paste into a site that asks for it.
+  describe("copying the agent's address", () => {
+    const setString = Clipboard.setString as jest.Mock
+    beforeEach(() => setString.mockClear())
+
+    it('Copy under the agent in Details puts its DID on the clipboard and says Copied', async () => {
+      const tree = await show()
+      fireEvent.press(tree.getByTestId(testIdWithKey('AgentDetailsToggle')))
+      const copy = tree.getByTestId(testIdWithKey('AgentDetailsCopyAgent'))
+      expect(copy).toHaveTextContent(/VtaLink\.CopyKey/)
+      fireEvent.press(copy)
+      expect(setString).toHaveBeenCalledTimes(1)
+      expect(setString).toHaveBeenCalledWith(HOME)
+      expect(tree.getByTestId(testIdWithKey('AgentDetailsCopyAgent'))).toHaveTextContent(/VtaLink\.KeyCopied/)
+    })
+
+    it('after a switch, Copy is offered again for the new agent and copies its DID', async () => {
+      const tree = await show()
+      fireEvent.press(tree.getByTestId(testIdWithKey('AgentDetailsToggle')))
+      fireEvent.press(tree.getByTestId(testIdWithKey('AgentDetailsCopyAgent')))
+      act(() =>
+        controller.set({
+          agents: [
+            { vtaDid: HOME, label: 'Home' },
+            { vtaDid: WORK, label: 'Work' },
+          ],
+          link: {
+            kind: 'linked',
+            vtaDid: WORK,
+            label: 'Work',
+            linkedAt: '2026-09-22T00:00:00Z',
+            connection: { kind: 'online', since: 0 },
+          },
+        })
+      )
+      const copy = tree.getByTestId(testIdWithKey('AgentDetailsCopyAgent'))
+      expect(copy).toHaveTextContent(/VtaLink\.CopyKey/)
+      fireEvent.press(copy)
+      expect(setString).toHaveBeenLastCalledWith(WORK)
+    })
+
+    it('with no agent linked there is no Copy', async () => {
+      controller.set({ agents: undefined, link: { kind: 'notLinked' } })
+      const tree = await show()
+      expect(tree.getByTestId(testIdWithKey('AgentSettingsScreen'))).toHaveTextContent('VtaLink.NothingToLink')
+      expect(tree.queryByTestId(testIdWithKey('AgentDetailsCopyAgent'))).toBeNull()
+      expect(setString).not.toHaveBeenCalled()
+    })
   })
 
   describe('naming the agent', () => {

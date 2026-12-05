@@ -1867,6 +1867,7 @@ export class VtaClient {
       await replaced.stop().catch(() => undefined)
     }
     const session = new VtiMediatorSession(this.agent, this.identity, this.mediator, {
+      owner: 'vta-client',
       onError: (error) => this.options.onError?.(error),
       onReopened: () => this.options.onSessionRenewed?.(),
       onMessage: (plaintext) => this.deliver(plaintext),

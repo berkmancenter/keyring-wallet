@@ -582,6 +582,7 @@ export class AgentChatCarrier {
     const session = this.deps.makeSession
       ? this.deps.makeSession(agent, identity, mediator, onMessage)
       : new VtiMediatorSession(agent, identity, mediator, {
+          owner: 'agent-chat',
           onMessage,
           onError: (error) => agent.config.logger.warn(`${LOG_PREFIX} chat session: ${errorName(error)}`),
           // The chat listens for the agent's replies; a socket that closes under it reopens on its own.

@@ -1,5 +1,5 @@
 /**
- * "Memory saved." shows once a memory is saved, also when the person left the screen before the save finished.
+ * "Note saved." shows once a memory is saved, also when the person left the screen before the save finished.
  */
 import { act, fireEvent, render } from '@testing-library/react-native'
 import React from 'react'
@@ -42,14 +42,14 @@ const open = () => {
   fireEvent.press(tree.getByTestId(id('HcpNewMemorySave')))
   return { tree, navigation }
 }
-const saidSaved = () => (Toast.show as jest.Mock).mock.calls.filter(([o]) => /Memory saved/.test(o?.text1 ?? '')).length
+const saidSaved = () => (Toast.show as jest.Mock).mock.calls.filter(([o]) => /Note saved/.test(o?.text1 ?? '')).length
 
 beforeEach(() => {
   jest.spyOn(Toast, 'show').mockImplementation(() => undefined)
 })
 afterEach(() => jest.restoreAllMocks())
 
-it('saved after the person left: "Memory saved." shows once', async () => {
+it('saved after the person left: "Note saved." shows once', async () => {
   const answer = held()
   const { tree } = open()
   tree.unmount()
@@ -57,7 +57,7 @@ it('saved after the person left: "Memory saved." shows once', async () => {
   expect(saidSaved()).toBe(1)
 })
 
-it('CONTROL: saved while the screen is shown: "Memory saved." shows once, and the screen goes back', async () => {
+it('CONTROL: saved while the screen is shown: "Note saved." shows once, and the screen goes back', async () => {
   const answer = held()
   const { navigation } = open()
   await answer(SAVED)

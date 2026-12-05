@@ -245,7 +245,13 @@ export function agentChatView(
   record: LiveAgentConnection | undefined,
   events: readonly ChatEventRecord[] | undefined,
   options: { now: number; versionMismatch: boolean }
-): { messages?: AgentChatMessage[]; state: AgentChatState; unanswered: number; stopped: boolean } {
+): {
+  messages?: AgentChatMessage[]
+  state: AgentChatState
+  unanswered: number
+  stopped: boolean
+  keyChanged: boolean
+} {
   const unanswered = events ? unansweredOf(events) : 0
   const stopped = unanswered >= AGENT_CHAT_STOP_AFTER
   let messages: AgentChatMessage[] | undefined
@@ -273,7 +279,7 @@ export function agentChatView(
       : !record || connectionState(record, options.now) === 'notConnected'
         ? 'notConnected'
         : 'connected'
-  return { messages, state, unanswered, stopped }
+  return { messages, state, unanswered, stopped, keyChanged: record?.keyChanged === true }
 }
 
 /** A sent event's `keyring.chat/1` body, rebuilt from its record: what its envelope carries, on a resend too. */
@@ -771,6 +777,11 @@ export interface UseAgentChat {
   unanswered: number
   /** Stopped at 20 messages with no reply: "Waiting for your session" is the view's. */
   stopped: boolean
+  /**
+   * The agent's record says its key changed (`keyChanged`): new messages from it are not shown (`AgentControl.receive`),
+   * and the view says so.
+   */
+  keyChanged: boolean
   react(targetEventId: string, emoji: string): Promise<AgentChatSendResult>
   removeReaction(reactionEventId: string): Promise<AgentChatSendResult>
   /** Offered only for a `notSent` message. */

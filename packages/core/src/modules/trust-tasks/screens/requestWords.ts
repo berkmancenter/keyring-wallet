@@ -8,12 +8,17 @@
  * - The one asking: this phone; else a device of this agent by the name My
  *   devices gives it (its own name, its label, or "A computer or other app"
  *   for a key such as pnm's); else as anyone else is named. Never the DID.
+ * - A memory access request (HCP) is named by what it asks and by the name
+ *   the agent gives itself, in quotes, since Keyring did not check it
+ *   (Alberto, 12-04). With no name to read, it is said as any other request.
  *
  * @module trust-tasks/screens/requestWords
  */
 import type { TFunction } from 'i18next'
 
-import type { KnownDevice } from '../module/vtaAgent'
+import { readHcpEffects } from '../../connected-agents/hcp/approvals'
+import { HCP_GRANTS_REQUEST } from '../../connected-agents/hcp/types'
+import type { KnownDevice, VtiApproval } from '../module/vtaAgent'
 
 import { partyLabelStartOf } from './communityName'
 import { deviceNameOf } from './deviceWords'
@@ -113,10 +118,16 @@ export function requesterName(did: string, context: RequesterContext, t: TFuncti
 
 /** "This phone asks your agent to create a context", or with the task's short name when it has no words. */
 export function requestLine(
-  approval: { requester: string; taskType: string; forAgent?: { asker: string } },
+  approval: { requester: string; taskType: string; forAgent?: { asker: string } } & Partial<
+    Pick<VtiApproval, 'effects'>
+  >,
   context: RequesterContext,
   t: TFunction
 ): string {
+  if (approval.taskType === HCP_GRANTS_REQUEST && !approval.forAgent) {
+    const name = readHcpEffects(approval)?.client.name
+    if (name) return t('Requests.AsksForMemoryAccess', { name, interpolation: { escapeValue: false } }) as string
+  }
   const action = taskWords(approval.taskType, t)
   // Another person's agent, asking this phone as their approver: named by that person, never by a device of theirs.
   if (approval.forAgent) {

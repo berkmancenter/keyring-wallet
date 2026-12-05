@@ -92,6 +92,7 @@ const VTA = [
   Screens.SignIn,
   Screens.VtaClaim,
   Screens.SharedConnect,
+  Screens.VtaAsk,
   Screens.GuardianCardReceive,
   Screens.StateOfficeCodes,
 ]
@@ -127,6 +128,7 @@ const TODAY_TITLES = [
   'Screens.SignIn',
   'Screens.VtaClaim',
   'Screens.SharedConnect',
+  'Screens.VtaAsk',
   'Screens.GuardianCardReceive',
   'Screens.StateOfficeCodes',
   'Rooms.Rooms',

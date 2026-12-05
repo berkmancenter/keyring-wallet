@@ -615,7 +615,10 @@ const defaultCreateDeps: CreateInviteDeps = {
   createDid: createEncounterDid,
   tspIdentity: tspSessionForManager,
   openRelay: async (agent, myVid, mediator, handlers) =>
-    new VtiMediatorSession(agent, await vtiClientIdentityFromDid(agent, myVid), mediator, handlers) as InviterRelay,
+    new VtiMediatorSession(agent, await vtiClientIdentityFromDid(agent, myVid), mediator, {
+      ...handlers,
+      owner: 'shared-connect-invite',
+    }) as InviterRelay,
   persist: saveInvite,
 }
 

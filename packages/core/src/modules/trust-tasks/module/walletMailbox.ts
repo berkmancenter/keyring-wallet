@@ -301,6 +301,7 @@ export async function openWalletMailbox(
     const session = deps.makeSession
       ? deps.makeSession(agent, identity, mediator, onMessage)
       : new VtiMediatorSession(agent, identity, mediator, {
+          owner: 'wallet-mailbox',
           onMessage,
           onError: (error) => agent.config.logger.warn(`${LOG_PREFIX} mailbox session: ${error.message}`),
           // A mailbox listens; a socket that closes under it is reopened on its own, not on the next send

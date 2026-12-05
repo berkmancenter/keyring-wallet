@@ -191,6 +191,33 @@ describe('AgentListView', () => {
     expect(props.onRemove).toHaveBeenCalledWith('n')
   })
 
+  it('says a changed key on the row, naming the agent as typed, so an apostrophe is not &#39;', () => {
+    const t = (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key)
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const i18nModule = require('react-i18next') as typeof reactI18next
+    const spy = jest
+      .spyOn(i18nModule, 'useTranslation')
+      .mockReturnValue({ t, i18n: { language: 'en' } } as unknown as ReturnType<typeof reactI18next.useTranslation>)
+    try {
+      const { tree } = list([row({ name: "Ada's helper", keyChanged: true })])
+      // The line's own text, not its row: the row also holds the alert icon's glyph.
+      const line = tree.getByTestId(id('AgentRowKeyChanged'))
+      expect(
+        within(line).getByText(
+          `ConnectedAgents.KeyChanged ${JSON.stringify({ name: "Ada's helper", interpolation: { escapeValue: false } })}`
+        )
+      ).toBeTruthy()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('CONTROL: a row whose key did not change has no such line', () => {
+    const { tree } = list([row()])
+    expect(tree.queryByTestId(id('AgentRowKeyChanged'))).toBeNull()
+    expect(tree.queryByText(/ConnectedAgents\.KeyChanged/)).toBeNull()
+  })
+
   it('says a changed key and a changed memory set on the row, the notice without its buttons', () => {
     const { tree } = list([row({ keyChanged: true, drift: { extra: [{ id: 'm', name: 'Work' }], missing: [] } })])
     expect(tree.getByText('ConnectedAgents.KeyChanged')).toBeTruthy()
@@ -328,6 +355,14 @@ describe('AgentDetailsView', () => {
     expect(tree.queryByTestId(id('AgentDetailsRevokedOutcome'))).toBeNull()
   })
 
+  it('says a changed key on the details, and not without one', () => {
+    expect(details({ agent: agent({ keyChanged: true }) }).tree.getByTestId(id('AgentDetailsKeyChanged'))).toBeTruthy()
+    // Control: an agent whose key did not change has no such line.
+    const { tree } = details()
+    expect(tree.queryByTestId(id('AgentDetailsKeyChanged'))).toBeNull()
+    expect(tree.queryByText(/ConnectedAgents\.KeyChanged/)).toBeNull()
+  })
+
   it('says what revoking did once the agent is revoked, and not before', () => {
     const revoked = details({ agent: agent({ status: 'revoked', until: undefined }) }).tree
     expect(revoked.getByTestId(id('AgentDetailsRevokedOutcome'))).toHaveTextContent('ConnectedAgents.RevokedOutcome')
@@ -436,7 +471,7 @@ describe('AgentDetailsView', () => {
     })
   })
 
-  it('says "No memory." for an agent with none', () => {
+  it("says it can't use any of your memories, for an agent with none", () => {
     const { tree } = details({ agent: agent({ memories: [] }), counts: {} })
     expect(tree.getByText('ConnectedAgents.NoMemory')).toBeTruthy()
     expect(tree.queryByText('ConnectedAgents.CanUseMemory')).toBeNull()

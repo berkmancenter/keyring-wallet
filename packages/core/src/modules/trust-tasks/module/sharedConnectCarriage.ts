@@ -75,7 +75,10 @@ export interface EncounterCarriageOptions {
 
 async function defaultOpenSession(options: EncounterCarriageOptions, handlers: SessionHandlers) {
   const identity = await vtiClientIdentityFromDid(options.agent, options.encounter.myVid)
-  return new VtiMediatorSession(options.agent, identity, options.mediator, handlers) as EncounterRelaySession
+  return new VtiMediatorSession(options.agent, identity, options.mediator, {
+    ...handlers,
+    owner: 'shared-connect',
+  }) as EncounterRelaySession
 }
 
 /** TSP with relationship forming (WP5). */

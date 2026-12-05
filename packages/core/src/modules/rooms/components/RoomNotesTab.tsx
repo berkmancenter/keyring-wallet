@@ -20,7 +20,7 @@ import { useTheme } from '../../../contexts/theme'
 import { testIdWithKey } from '../../../utils/testable'
 import type { RoomPost } from '../roomPosts'
 import type { OperationStatus, RoomFile } from '../types'
-import type { RoomPosts } from '../useRoomPosts'
+import { OLDER_PAGE_AHEAD_SCREENS, type RoomPosts } from '../useRoomPosts'
 
 import { isComingSoon, RoomFeatureCard } from './RoomFeatureCard'
 import { RoomNoteCard } from './RoomNoteCard'
@@ -132,7 +132,7 @@ export const RoomNotesTab: React.FC<RoomNotesTabProps> = ({
       }
       // Older notes load as the member scrolls down to them; the app's spinner shows while they are read. No button.
       onEndReached={feed.hasOlder && !feed.loadingOlder && !unavailable ? feed.loadOlder : undefined}
-      onEndReachedThreshold={0.25}
+      onEndReachedThreshold={OLDER_PAGE_AHEAD_SCREENS}
       ListFooterComponent={
         <View style={styles.footer}>
           {feed.loadingOlder && !unavailable ? (

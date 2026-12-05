@@ -28,6 +28,7 @@ import { useChatExpirySweep } from '../modules/chat/expiry'
 import { useChatRetentionSweep } from '../modules/chat/retention'
 import { vtaAgent } from '../modules/trust-tasks/module/vtaAgent'
 import { isLinkOnline, useAgentPresence } from '../modules/trust-tasks/module/vtaPresence'
+import { isAgentConnectEnabled } from '../modules/connected-agents/agentConnectFlag'
 import { myAgentTabBadge, useWaitingRequestsCount } from '../modules/trust-tasks/module/waitingRequests'
 import { SiblingNoticeHost } from '../modules/trust-tasks/screens/SiblingNoticeHost'
 import { StepUpAskHost } from '../modules/trust-tasks/screens/StepUpAskHost'
@@ -175,7 +176,9 @@ const TabStack: React.FC = () => {
   // number (rooms in Messages, R1).
   const totalUnread = peopleUnread + useRoomsUnreadCount()
   // Requests waiting for this phone's decision: said on the tab, wherever the person is.
-  const myAgentBadge = myAgentTabBadge(useWaitingRequestsCount(), t)
+  // Agent connect's switch, read once when the tabs mount (as the stacks read it): the tab is named for what it opens on.
+  const [agentConnect] = React.useState(isAgentConnectEnabled)
+  const myAgentBadge = myAgentTabBadge(useWaitingRequestsCount(), t, agentConnect)
   const styles = StyleSheet.create({
     tabBarIcon: {
       flex: 1,
@@ -594,7 +597,7 @@ const TabStack: React.FC = () => {
                       fontWeight: focused ? TextTheme.bold.fontWeight : TextTheme.normal.fontWeight,
                     }}
                   >
-                    {t('TabStack.MyAgent')}
+                    {agentConnect ? t('TabStack.AiAgents') : t('TabStack.MyAgent')}
                   </Text>
                 )}
               </View>
