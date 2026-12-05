@@ -6,6 +6,9 @@
  *
  * - "On your profile": the person's notes, listed through the HCP management port (`management.list()`, which reads
  *   every entry not withdrawn); "Add a note" opens the new note screen with no tool named. Read again on each return.
+ * - Deleting notes (`useProfileNoteDelete`, `management.withdraw`): a note's "Delete" and "Delete all notes" each open
+ *   `ProfileNoteDeleteSheet` first; only its Delete sends anything. A note leaves the list only once its withdraw
+ *   answered ok, and the notes are read again after every delete.
  * - "Who can read it": one `MemoryAccessRow` per HCP connection (`useHcpConnections()`). A tap opens its details
  *   (`HcpAgentDetails`), "What it read" opens `HcpWhatItSaw`, Revoke opens `HcpRevokeSheet` over
  *   `useHcpActions().revoke` (it ends that connection's access and nothing else), and an ended row offers Remove.
@@ -42,7 +45,9 @@ import { useHcpCopy } from '../../modules/connected-agents/hcp/screens/useHcpCop
 import { hcpHandle } from '../../modules/connected-agents/hcp/status'
 import type { HcpConnection } from '../../modules/connected-agents/hcp/types'
 import { isJoinedToAgent } from '../../modules/connected-agents/linked/rows'
+import { useProfileNoteDelete } from '../../modules/connected-agents/profileNoteDelete'
 import { belongsToOtherVta } from '../../modules/connected-agents/revoke'
+import ProfileNoteDeleteSheet from '../../modules/connected-agents/screens/ProfileNoteDeleteSheet'
 import YourProfileView, { type ProfileNote } from '../../modules/connected-agents/screens/YourProfileView'
 import type { AgentConnection } from '../../modules/connected-agents/types'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
@@ -88,7 +93,15 @@ const useProfileNotes = () => {
   useEffect(() => {
     void read()
   }, [read])
-  return { notes, failed, read }
+  // After a delete: the ones the VTA confirmed leave at once, then the list is read again.
+  const deleted = useCallback(
+    async (ids: string[]) => {
+      if (ids.length > 0 && live.current) setNotes((now) => now?.filter((n) => !ids.includes(n.id)))
+      await read()
+    },
+    [read, live]
+  )
+  return { notes, failed, read, deleted, management }
 }
 
 /**
@@ -163,6 +176,9 @@ const YourProfileScreen: React.FC<YourProfileScreenProps> = ({ navigation }) => 
   const { t } = useTranslation()
   const hcpWords = useHcpCopy()
   const notes = useProfileNotes()
+  const deletes = useProfileNoteDelete(notes.management, notes.deleted)
+  // The delete asked about: one note (by id) or every note drawn (their ids, in the order drawn).
+  const [asking, setAsking] = useState<{ kind: 'one'; id: string } | { kind: 'all'; ids: string[] } | undefined>()
   const readers = useProfileReaders()
   const { refresh } = readers
   // One time for the join and the rows' own status.
@@ -236,7 +252,16 @@ const YourProfileScreen: React.FC<YourProfileScreenProps> = ({ navigation }) => 
     void refresh().catch(() => undefined)
   }, [refresh])
   const open = revoking ? list.find((c) => hcpHandle(c) === revoking) : undefined
-  useHoldsAgentCode(open !== undefined)
+  useHoldsAgentCode(open !== undefined || asking !== undefined)
+  const closeAsk = useCallback(() => setAsking(undefined), [])
+  const confirmAsk = useCallback(() => {
+    const now = asking
+    setAsking(undefined)
+    if (now?.kind === 'one') void deletes.deleteOne(now.id)
+    else if (now?.kind === 'all') void deletes.deleteAll(now.ids)
+  }, [asking, deletes])
+  const drawnNotes = (notes.notes ?? []).filter((n) => Boolean(n.text))
+  const partly = deletes.partly
   const pull = useCallback(async () => {
     await Promise.all([readers.pull().catch(() => undefined), readNotes()])
   }, [readers, readNotes])
@@ -252,6 +277,12 @@ const YourProfileScreen: React.FC<YourProfileScreenProps> = ({ navigation }) => 
         readersFailed={readers.failed}
         onReadersTryAgain={readers.tryAgain}
         onPull={pull}
+        onDeleteNote={(id) => setAsking({ kind: 'one', id })}
+        onDeleteAll={() => setAsking({ kind: 'all', ids: drawnNotes.map((n) => n.id) })}
+        deleting={deletes.running}
+        deleteFailed={deletes.failedOne}
+        deleteAllPartly={partly ? { done: partly.count - partly.remaining.length, count: partly.count } : undefined}
+        onDeleteAllTryAgain={() => void deletes.retryRest()}
         readerRows={list.map((c) => (
           <MemoryAccessRow
             key={hcpHandle(c)}
@@ -279,6 +310,15 @@ const YourProfileScreen: React.FC<YourProfileScreenProps> = ({ navigation }) => 
             onRevoke={() => actions.revoke(hcpHandle(open))}
             onKeep={closeRevoke}
             onDone={closeRevoke}
+          />
+        </Modal>
+      ) : null}
+      {asking ? (
+        <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={closeAsk}>
+          <ProfileNoteDeleteSheet
+            what={asking.kind === 'one' ? { kind: 'one' } : { kind: 'all', count: asking.ids.length }}
+            onConfirm={confirmAsk}
+            onCancel={closeAsk}
           />
         </Modal>
       ) : null}

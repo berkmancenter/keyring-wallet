@@ -1,6 +1,6 @@
 /**
- * Your profile (12-05) with its readers' rows (HCP connections, never drawn as AI agents), their notice lines and the
- * HCP Revoke sheet (backlog Section C, U2), drawn from props for the
+ * Your profile (12-05) with its readers' rows (HCP connections, never drawn as AI agents), their notice lines, the
+ * HCP Revoke sheet (backlog Section C, U2) and the notes' delete sheet and outcomes, drawn from props for the
  * screen catalogue (screenCatalogue.test.tsx), one per entry of e2e/lib/agent-connect-screens.hcp-list.json. Test
  * support, not a test.
  */
@@ -11,6 +11,7 @@ import HcpRevokeSheet from '../../hcp/screens/HcpRevokeSheet'
 import { hcpHandle } from '../../hcp/status'
 import type { HcpConnection } from '../../hcp/types'
 import MemoryAccessRow from '../../components/MemoryAccessRow'
+import ProfileNoteDeleteSheet from '../../screens/ProfileNoteDeleteSheet'
 import YourProfileView, { type ProfileNote } from '../../screens/YourProfileView'
 
 import { HCP_WORD_SOURCE } from './hcpWordSource'
@@ -59,14 +60,27 @@ export const HCP_REVOKED: Record<'telling' | 'told' | 'notTold' | 'nothingDisclo
   nothingDisclosed: { ...HCP_CONNECTED, revokedAt: REVOKED_AT, notice: { state: 'nothingDisclosed' } },
 }
 
+// Notes on the profile: made-up words only.
+const NOTE_1: ProfileNote = { id: 'urn:uuid:note-1', text: 'I prefer short answers.' }
+const NOTE_2: ProfileNote = { id: 'urn:uuid:note-2', text: 'I study biology.' }
+
 /** Kept connected ("Keep it connected"), and stored with no name: "An app you approved". */
 export const HCP_KEPT: HcpConnection = { ...HCP_CONNECTED, id: 'did:key:z6MkKept', name: '', persistence: 'persistent' }
 
-// Your profile, with these notes (none by default) and these connections as its readers.
-const list = (connections: HcpConnection[], notes: ProfileNote[] = []) => (
+// Your profile, with these notes (none by default) and these connections as its readers; each note with its Delete, and
+// "Delete all notes" under them, as the screen draws them.
+const list = (
+  connections: HcpConnection[],
+  notes: ProfileNote[] = [],
+  deletes: Pick<React.ComponentProps<typeof YourProfileView>, 'deleteFailed' | 'deleteAllPartly'> = {}
+) => (
   <YourProfileView
     notes={notes}
     onAddNote={none}
+    onDeleteNote={none}
+    onDeleteAll={none}
+    onDeleteAllTryAgain={none}
+    {...deletes}
     readers={connections.length}
     readerRows={connections.map((c) => (
       <MemoryAccessRow
@@ -96,7 +110,16 @@ export const SCREEN_STATES: Record<string, () => React.ReactElement> = {
   'hcp-list-revoked-told': () => list([HCP_REVOKED.told]),
   'hcp-list-revoked-not-told': () => list([HCP_REVOKED.notTold]),
   'hcp-list-revoked-nothing-disclosed': () => list([HCP_REVOKED.nothingDisclosed]),
-  'your-profile-notes': () => list([], [{ id: 'urn:uuid:note-1', text: 'I prefer short answers.' }]),
+  'your-profile-notes': () => list([], [NOTE_1]),
+  'your-profile-note-delete-failed': () =>
+    list([], [NOTE_1, NOTE_2], {
+      deleteFailed: new Set([NOTE_1.id]),
+      deleteAllPartly: { done: 1, count: 3 },
+    }),
+  'your-profile-note-delete': () => <ProfileNoteDeleteSheet what={{ kind: 'one' }} onConfirm={none} onCancel={none} />,
+  'your-profile-delete-all': () => (
+    <ProfileNoteDeleteSheet what={{ kind: 'all', count: 2 }} onConfirm={none} onCancel={none} />
+  ),
   'your-profile-kept': () => list([HCP_KEPT]),
   'your-profile-failed': () => (
     <YourProfileView notesFailed onNotesTryAgain={none} onAddNote={none} readersFailed onReadersTryAgain={none} />

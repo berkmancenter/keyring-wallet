@@ -534,7 +534,10 @@ describe('ConnectedAgents words', () => {
       // An AI agent's own grant, which its signed binding joins to it (`isJoinedToAgent`), is shown on that agent's row
       // and details, not listed again as a reader. The agent-connect records are read, never written.
       'screens/agents/YourProfileScreen.tsx -> linked/rows',
+      // Your profile's note deletes (12-05): the logic and hook, and the question asked first.
+      'screens/agents/YourProfileScreen.tsx -> profileNoteDelete',
       'screens/agents/YourProfileScreen.tsx -> revoke',
+      'screens/agents/YourProfileScreen.tsx -> screens/ProfileNoteDeleteSheet',
       'screens/agents/YourProfileScreen.tsx -> screens/YourProfileView',
       'screens/agents/YourProfileScreen.tsx -> types',
       // 283.9 (eb): a room's persona held by another VTA, named as the picker names one.

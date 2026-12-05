@@ -235,7 +235,61 @@
       "frame": null,
       "noFrame": "Your profile (12-05) has no canvas frame yet; its words are the project lead's",
       "kit": null,
-      "words": ["ConnectedAgents.ProfileOnIt", "ConnectedAgents.HcpAddNote", "ConnectedAgents.ProfileWhoReads", "ConnectedAgents.ProfileNoReaders"]
+      "words": [
+        "ConnectedAgents.ProfileOnIt",
+        "ConnectedAgents.ProfileNoteDelete",
+        "ConnectedAgents.ProfileDeleteAll",
+        "ConnectedAgents.HcpAddNote",
+        "ConnectedAgents.ProfileWhoReads",
+        "ConnectedAgents.ProfileNoReaders"
+      ]
+    },
+    {
+      "id": "your-profile-note-delete-failed",
+      "step": "12-05",
+      "marker": "YourProfileNoteDeleteFailed",
+      "frame": null,
+      "noFrame": "Your profile (12-05) has no canvas frame yet; a note whose delete failed, and a Delete all that left some",
+      "kit": null,
+      "words": [
+        "ConnectedAgents.ProfileOnIt",
+        "ConnectedAgents.ProfileNoteDeleteFailed",
+        "ConnectedAgents.ProfileNoteDelete",
+        "ConnectedAgents.ProfileDeleteAllPartly",
+        "ConnectedAgents.TryAgain",
+        "ConnectedAgents.ProfileDeleteAll",
+        "ConnectedAgents.HcpAddNote",
+        "ConnectedAgents.ProfileWhoReads",
+        "ConnectedAgents.ProfileNoReaders"
+      ]
+    },
+    {
+      "id": "your-profile-note-delete",
+      "step": "12-05",
+      "marker": "ProfileNoteDeleteSheet",
+      "frame": null,
+      "noFrame": "Your profile (12-05) has no canvas frame yet; the question before one note is deleted",
+      "kit": null,
+      "words": [
+        "ConnectedAgents.ProfileNoteDeleteTitle",
+        "ConnectedAgents.ProfileNoteDeleteBody",
+        "Global.Cancel",
+        "ConnectedAgents.ProfileNoteDeleteConfirm"
+      ]
+    },
+    {
+      "id": "your-profile-delete-all",
+      "step": "12-05",
+      "marker": "ProfileNoteDeleteSheet",
+      "frame": null,
+      "noFrame": "Your profile (12-05) has no canvas frame yet; the question before every listed note is deleted",
+      "kit": null,
+      "words": [
+        "ConnectedAgents.ProfileDeleteAllTitle",
+        "ConnectedAgents.ProfileDeleteAllBody",
+        "Global.Cancel",
+        "ConnectedAgents.ProfileDeleteAllConfirm"
+      ]
     },
     {
       "id": "your-profile-kept",
