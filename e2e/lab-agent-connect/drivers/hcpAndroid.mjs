@@ -162,13 +162,16 @@ export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinA
     async openAgent(name) {
       if (!(await existsTestId(d, "HcpAgentList", 3000))) await tapTestId(d, "MyAgent", 30000);
       await waitForTestId(d, "HcpAgentRow", 60000);
-      // The row is one accessible pressable labelled "<name>, AI agent" (HcpAgentListView), so its texts are not nodes
-      // of their own: it is found by that label. The name is this run's, so an earlier run's row never matches.
+      // A Memory access row's top is one accessible pressable (HcpAgentRowOpen in MemoryAccessRow), labelled
+      // "<name>, AI agent, Memory access", so its texts are not nodes of their own: it is found by its testID and that
+      // label. An agent of both kinds also has a base row with the same name; the testID keeps to the Memory access
+      // one. The name is this run's, so an earlier run's row never matches.
       const label = JSON.stringify(`${name},`);
+      const openId = JSON.stringify(`${PREFIX}HcpAgentRowOpen`);
       // Earlier runs' rows show at once; this run's can come a moment later, so look for up to 30 s.
       let open = [];
       for (const until = Date.now() + 30000; !open.length && Date.now() < until; await sleep(1000))
-        open = await d.$$(`android=new UiSelector().descriptionStartsWith(${label})`);
+        open = await d.$$(`android=new UiSelector().resourceId(${openId}).descriptionStartsWith(${label})`);
       if (!open.length) throw new Error(`no agent row labelled "${name}, …"`);
       await open[0].click();
       await waitForTestId(d, "HcpAgentDetails", 30000);
