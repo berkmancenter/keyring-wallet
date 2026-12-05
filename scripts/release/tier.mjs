@@ -33,23 +33,29 @@
 // policy "store" moves an "ota" change to "store" (listed under "held"); policy "strict" moves it to "ota-strict"
 // (listed under "strict"); policy "advisory" (or none) is shown only. Store wins over strict.
 import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { FLAG as STORED_DELETES } from './storedDeletes.mjs';
+// tier.mjs imports NOTHING from storedDeletes.mjs: a missing or broken file must fail only the shadow's child, never
+// stop tier.mjs from loading at publish (ota-deploy-strict.test.mjs copies tier.mjs alone, and so proves it).
+const STORED_DELETES = 'deletes stored records';
 
 /**
- * The stored-deletes shadow (storedDeletes.mjs), run as a child process with a heap cap and a timeout, so neither can
- * end tier.mjs: a non-zero exit, a signal, a timeout or output that is not its JSON is { available: false, reason }.
+ * The stored-deletes shadow (storedDeletes.mjs), run as a child process by path, with a heap cap and a timeout, so
+ * nothing it does can end tier.mjs: a missing file, a non-zero exit (a broken file among them), a signal, a timeout or
+ * output that is not its JSON is { available: false, reason }.
  * TIER_SHADOW_HEAP_MB and TIER_SHADOW_TIMEOUT_MS change the two limits (tests force a timeout with them). The timeout is
  * 60 s by default, eight times the measured 7.5 s: the publish job runs tier.mjs twice, so a hang costs twice the limit.
  */
 export function storedDeletesShadow(range, { repo = repoRoot } = {}) {
   const heap = Number(process.env.TIER_SHADOW_HEAP_MB) || 3072;
   const timeout = Number(process.env.TIER_SHADOW_TIMEOUT_MS) || 60_000;
+  const script = path.join(repo, 'scripts', 'release', 'storedDeletes.mjs');
+  if (!existsSync(script)) return { available: false, reason: 'scripts/release/storedDeletes.mjs is not here' };
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
-  const r = spawnSync(process.execPath, [`--max-old-space-size=${heap}`, path.join(repo, 'scripts', 'release', 'storedDeletes.mjs'), '--range', range], {
+  const r = spawnSync(process.execPath, [`--max-old-space-size=${heap}`, script, '--range', range], {
     encoding: 'utf8',
     timeout,
     maxBuffer: 64 * 1024 * 1024,

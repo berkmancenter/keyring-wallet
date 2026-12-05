@@ -123,12 +123,15 @@ test("the type pass reads the working tree only when it is the range's tip", (t)
 });
 
 /** tier.mjs --range --json in a throwaway repository with the release tooling, a store delete by name added. */
-function tierRun(t, extraEnv = {}) {
+function tierRun(t, extraEnv = {}, { pass = 'copied' } = {}) {
   const { dir, git } = tempRepo(t);
   // A copy of the release tooling in a repository with no node_modules: the type pass is unavailable there.
   const release = path.join(dir, 'scripts', 'release');
   execFileSync('mkdir', ['-p', release]);
-  for (const f of ['tier.mjs', 'storedDeletes.mjs']) writeFileSync(path.join(release, f), readFileSync(path.join(here, f)));
+  writeFileSync(path.join(release, 'tier.mjs'), readFileSync(path.join(here, 'tier.mjs')));
+  // The pass as it is, broken (a syntax error, as a bad later edit could leave it), or not there at all.
+  if (pass === 'copied') writeFileSync(path.join(release, 'storedDeletes.mjs'), readFileSync(path.join(here, 'storedDeletes.mjs')));
+  if (pass === 'broken') writeFileSync(path.join(release, 'storedDeletes.mjs'), 'export const = ;\n');
   writeFileSync(path.join(dir, 'package.json'), '{}');
   // packages/ at both ends, so the range is graded file by file (a base without it reads as before the move).
   execFileSync('mkdir', ['-p', path.join(dir, 'packages', 'core', 'src')]);
@@ -175,5 +178,19 @@ test('tier.mjs: a type pass that dies (out of memory) or runs out of time reads 
     assert.equal(r.shadow.available, false);
     assert.match(r.shadow.reason, why);
     assert.equal(r.error, undefined, 'tier.mjs itself did not fail');
+  }
+});
+
+test('tier.mjs gives its verdict with storedDeletes.mjs missing or broken: it imports nothing from it', (t) => {
+  for (const [pass, why] of [
+    ['absent', /storedDeletes\.mjs is not here/],
+    ['broken', /exited 1/],
+  ]) {
+    const r = tierRun(t, {}, { pass });
+    assert.equal(r.tier, 'store', `the regex's verdict, unchanged (pass ${pass})`);
+    assert.deepEqual(r.held, ['deletes stored records']);
+    assert.equal(r.error, undefined, `tier.mjs itself did not fail (pass ${pass})`);
+    assert.equal(r.shadow.available, false);
+    assert.match(r.shadow.reason, why);
   }
 });
