@@ -27,7 +27,12 @@ const isQrLine = (line) => line.length > 0 && [...line].every((c) => CELLS.has(c
 
 /**
  * The QR code's squares from the CLI's stderr: the first run of QR lines, as rows of booleans (true = dark), or null
- * when the text holds no complete drawing (fewer than 10 lines, or lines of different widths).
+ * when the text holds no complete drawing (fewer than 10 lines, lines of different widths, or not square).
+ *
+ * Square, because a QR code is: its rows (two per line) must match its width, give or take the last line's half. The
+ * CLI writes its drawing a line at a time and the site reads stderr while it is still coming, so a drawing can be read
+ * when only its top part has arrived (a long code's drawing is more than one read). That part has whole lines of the
+ * same width, so only its shape tells it apart: refused here, the site reads again until the whole drawing is in.
  */
 export function parseTerminalQr(text) {
   const lines = String(text ?? "")
@@ -41,6 +46,7 @@ export function parseTerminalQr(text) {
   if (block.length < 10) return null;
   const width = [...block[0]].length;
   if (block.some((l) => [...l].length !== width)) return null;
+  if (Math.abs(block.length * 2 - width) > 1) return null;
   const rows = [];
   for (const line of block) {
     const top = [];
