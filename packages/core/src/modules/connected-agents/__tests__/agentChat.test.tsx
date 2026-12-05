@@ -597,6 +597,7 @@ describe('AgentChatScreen', () => {
       ],
       send: jest.fn(async () => ({ result: 'sent' as const, eventId: 'e3' })),
       state: 'notConnected',
+      settleSuggestion: jest.fn(async () => undefined),
       unanswered: 1,
       stopped: false,
       keyChanged: false,

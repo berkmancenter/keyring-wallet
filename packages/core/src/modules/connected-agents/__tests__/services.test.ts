@@ -2303,7 +2303,7 @@ describe('the introduction is asked for wherever an agent can have become connec
         return { t, sendIntroduction, sendVdcGrant, sendSettings, receive, unbind, listeners }
       }
 
-      it.each(['chat', 'heartbeat', 'accepted', 'mentionReport'])(
+      it.each(['chat', 'heartbeat', 'accepted', 'mentionReport', 'suggestNote'])(
         'a %s: that agent is looked at, and its grant and settings go',
         async (result) => {
           const c = await heard()
@@ -2315,14 +2315,18 @@ describe('the introduction is asked for wherever an agent can have become connec
         }
       )
 
-      it.each(['refused', 'acceptanceRefused', 'mentionReportRefused', 'notForKeyring', 'noRecord'])(
-        'CONTROL: a %s: nothing is looked at',
-        async (result) => {
-          const c = await heard()
-          await c.receive({ result, agentId: A })
-          expect(c.sendIntroduction).not.toHaveBeenCalled()
-        }
-      )
+      it.each([
+        'refused',
+        'acceptanceRefused',
+        'mentionReportRefused',
+        'suggestNoteRefused',
+        'notForKeyring',
+        'noRecord',
+      ])('CONTROL: a %s: nothing is looked at', async (result) => {
+        const c = await heard()
+        await c.receive({ result, agentId: A })
+        expect(c.sendIntroduction).not.toHaveBeenCalled()
+      })
 
       it.each([
         ['already known to have answered', { introduction: { document: {}, answeredAt: '2026-12-03T00:00:00Z' } }],

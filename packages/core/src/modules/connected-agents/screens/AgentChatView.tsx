@@ -11,6 +11,12 @@
  * - **The mention reports** (backlog 3 B2 = (a), Part T5): each is Keyring's own line, centred among the messages by its
  *   time, drawn as the contact chat draws a system line (`ChatMessage`, `kind: 'system'`), in Keyring's words
  *   (`mentionReportLines`). Never a bubble, never on either side, with no sender.
+ * - **The suggested notes** (plugin #110, `chat/suggestNote.ts`): each is a card among the messages by its time, with
+ *   the agent's words, who will be able to read them, and "Add" / "Don't add", in the bridge's words
+ *   (`AddToProfileSheet`). Tapping the words opens that sheet to change them first. Nothing is written before "Add",
+ *   which is the container's `onAddSuggestion` ("Add a note"'s own save); its answer is said on the card. Where the
+ *   VTA does not serve the profile, the card says so and offers no "Add"; while that is not known yet, it offers
+ *   neither. One added says so in place of its buttons; one the person chose not to add is not drawn.
  * - **What a sent message shows** (the accepted-wording brief of 2026-12-01, part 2): one line under the newest message
  *   the person sent, and under that one only, drawn from that send's delivery state ({@link DELIVERY_KEY}):
  *   "Sending…", "Sent", "Waiting to send", or "Not sent". "Sent" is the carrier's `sent` and nothing else. "Try again"
@@ -31,9 +37,9 @@
  *
  * @module connected-agents/screens/AgentChatView
  */
-import React, { useCallback, useMemo, useRef } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { ActivityIndicator, Pressable, StyleSheet, TouchableOpacity, View } from 'react-native'
 import { GiftedChat, type MessageProps } from 'react-native-gifted-chat'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
@@ -48,6 +54,9 @@ import { Role } from '../../../types/chat'
 import { testIdWithKey } from '../../../utils/testable'
 import { type MentionReport, mentionReportLines } from '../chat/mentionReport'
 import { AGENT_COLORS } from '../components/agentStyle'
+import type { HcpAddMemoryResult } from '../hcp/newMemory'
+
+import { type AddToProfileOutcome, addToProfileOutcome } from './AddToProfileSheet'
 
 /** Where a message the person sent stands, as the chat hook gives it (`AgentChatDelivery`). */
 export type AgentChatViewDelivery = 'sending' | 'sent' | 'paced' | 'refused' | 'notSent'
@@ -82,21 +91,55 @@ export interface AgentChatViewReport extends MentionReport {
   at: string
 }
 
-type ChatItem = { kind: 'message'; message: AgentChatViewMessage } | { kind: 'report'; report: AgentChatViewReport }
+/** One suggested note as the view draws it: the agent's words, its envelope id, when it came (ISO), what was done. */
+export interface AgentChatViewSuggestion {
+  id: string
+  at: string
+  text: string
+  settled?: 'added' | 'dismissed'
+}
 
 /**
- * The messages and the reports as one list, by time. Each list is oldest first; at the same instant a message comes
- * before a report, so a report never sits above what it arrived after.
+ * Whether a suggestion can be added here: `offered`, the VTA serves the profile; `notServed`, it does not (the card
+ * says so, with no "Add"); `checking`, not known yet (neither is drawn).
  */
-function chatItems(messages: readonly AgentChatViewMessage[], reports: readonly AgentChatViewReport[]): ChatItem[] {
+export type AgentChatViewProfile = 'offered' | 'notServed' | 'checking'
+
+type ChatItem =
+  | { kind: 'message'; message: AgentChatViewMessage }
+  | { kind: 'report'; report: AgentChatViewReport }
+  | { kind: 'suggestion'; suggestion: AgentChatViewSuggestion }
+
+type KeyringItem = Exclude<ChatItem, { kind: 'message' }>
+
+const itemAt = (item: KeyringItem) => Date.parse(item.kind === 'report' ? item.report.at : item.suggestion.at)
+
+/**
+ * The messages, the reports and the suggestions as one list, by time. Each list is oldest first; at the same instant
+ * a message comes before Keyring's own items, so none sits above what it arrived after, and a report before a
+ * suggestion. A suggestion the person chose not to add is left out.
+ */
+function chatItems(
+  messages: readonly AgentChatViewMessage[],
+  reports: readonly AgentChatViewReport[],
+  suggestions: readonly AgentChatViewSuggestion[] = []
+): ChatItem[] {
+  const own: KeyringItem[] = [
+    ...reports.map((report) => ({ kind: 'report' as const, report })),
+    ...suggestions
+      .filter((s) => s.settled !== 'dismissed')
+      .map((suggestion) => ({ kind: 'suggestion' as const, suggestion })),
+  ]
+  // Stable: at the same instant the reports, listed first, stay first.
+  own.sort((a, b) => itemAt(a) - itemAt(b))
   const items: ChatItem[] = []
   let r = 0
   for (const message of messages) {
     const at = Date.parse(message.at)
-    while (r < reports.length && Date.parse(reports[r].at) < at) items.push({ kind: 'report', report: reports[r++] })
+    while (r < own.length && itemAt(own[r]) < at) items.push(own[r++])
     items.push({ kind: 'message', message })
   }
-  while (r < reports.length) items.push({ kind: 'report', report: reports[r++] })
+  while (r < own.length) items.push(own[r++])
   return items
 }
 
@@ -109,6 +152,19 @@ export interface AgentChatViewProps {
   messages: AgentChatViewMessage[]
   /** The agent's mention reports, oldest first (T5). Absent or empty: none is drawn. */
   reports?: AgentChatViewReport[]
+  /** The agent's suggested notes, oldest first. Absent or empty: none is drawn. */
+  suggestions?: AgentChatViewSuggestion[]
+  /** Whether a suggestion can be added here. Default `checking`: no "Add" until it is known. */
+  suggestionProfile?: AgentChatViewProfile
+  /**
+   * "Add" on a suggestion's card: the container's call to "Add a note"'s own save, with the card's words. Called only
+   * on the tap, once while one is open. Left out, no "Add" is drawn.
+   */
+  onAddSuggestion?: (id: string, text: string) => Promise<HcpAddMemoryResult>
+  /** "Don't add" on a suggestion's card: nothing is sent, and the card is not drawn again. */
+  onDismissSuggestion?: (id: string) => void
+  /** A tap on a suggestion's words: the container opens the bridge's sheet to change them before adding. */
+  onEditSuggestion?: (id: string) => void
   state: AgentChatViewState
   /**
    * Whether the chat holds a message received from the agent: which of the two `notConnected` sentences is drawn.
@@ -130,6 +186,13 @@ export interface AgentChatViewProps {
 }
 
 const BACKGROUND = '#F5F5F5'
+
+/** What "Add" on a card came to, in the bridge's words (`AddToProfileSheet`). */
+const SUGGESTION_OUTCOME: Record<AddToProfileOutcome, string> = {
+  added: 'ConnectedAgents.AddToProfileDone',
+  failed: 'ConnectedAgents.AddToProfileFailed',
+  noAnswer: 'ConnectedAgents.AddToProfileNoAnswer',
+}
 
 /** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the details do). */
 const RAW = { interpolation: { escapeValue: false } }
@@ -167,7 +230,157 @@ const styles = StyleSheet.create({
   waitingText: { fontSize: 15, color: AGENT_COLORS.quietText },
   versionMismatch: { padding: 16, borderTopWidth: 1, borderTopColor: '#D3CCD3', backgroundColor: '#FFFFFF' },
   versionMismatchText: { fontSize: 15, color: AGENT_COLORS.text, textAlign: 'center' },
+  card: {
+    marginHorizontal: 16,
+    marginVertical: 8,
+    padding: 16,
+    gap: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#D3CCD3',
+    backgroundColor: '#FFFFFF',
+  },
+  cardTitle: { fontFamily: 'SourceSans3-Bold', fontSize: 18, lineHeight: 24, color: AGENT_COLORS.text },
+  cardText: { fontFamily: 'SourceSans3-Regular', fontSize: 17, lineHeight: 24, color: AGENT_COLORS.text },
+  cardWords: { borderLeftWidth: 3, borderLeftColor: AGENT_COLORS.primary, paddingLeft: 10 },
+  cardBody: { fontFamily: 'SourceSans3-Regular', fontSize: 15, lineHeight: 21, color: AGENT_COLORS.muted },
+  cardOutcome: { fontFamily: 'SourceSans3-Bold', fontSize: 15, lineHeight: 21, color: AGENT_COLORS.text },
+  cardButtons: { flexDirection: 'row', gap: 10 },
+  cardButton: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    paddingHorizontal: 10,
+  },
+  cardAdd: { backgroundColor: AGENT_COLORS.primary },
+  cardAddText: { fontFamily: 'SourceSans3-Bold', fontSize: 16, color: '#FFFFFF' },
+  cardKeep: { backgroundColor: '#FFFFFF', borderWidth: 2, borderColor: AGENT_COLORS.primary },
+  cardKeepText: { fontFamily: 'SourceSans3-Bold', fontSize: 16, color: AGENT_COLORS.primary },
+  cardOff: { opacity: 0.4 },
 })
+
+/**
+ * One suggestion's card. "Add" calls `onAdd` once while one is open, and says what it came to: added (the container
+ * then records it, and the card shows so in place of its buttons), not added, or not known; the last two keep "Add".
+ */
+const SuggestionCard: React.FC<{
+  suggestion: AgentChatViewSuggestion
+  profile: AgentChatViewProfile
+  onAdd?: (id: string, text: string) => Promise<HcpAddMemoryResult>
+  onDismiss?: (id: string) => void
+  onEdit?: (id: string) => void
+}> = ({ suggestion, profile, onAdd, onDismiss, onEdit }) => {
+  const { t } = useTranslation()
+  const [busy, setBusy] = useState(false)
+  const [outcome, setOutcome] = useState<AddToProfileOutcome | undefined>()
+  // Once while open: the ref holds before the re-render that disables "Add", so a second press sends nothing.
+  const open = useRef(false)
+  const mounted = useRef(true)
+  useEffect(
+    () => () => {
+      mounted.current = false
+    },
+    []
+  )
+  const added = suggestion.settled === 'added' || outcome === 'added'
+  const offered = profile === 'offered' && onAdd !== undefined
+  const add = useCallback(async () => {
+    if (!onAdd || open.current || added) return
+    open.current = true
+    setBusy(true)
+    let result: HcpAddMemoryResult | undefined
+    try {
+      result = await onAdd(suggestion.id, suggestion.text)
+    } catch {
+      result = undefined
+    }
+    open.current = false
+    if (!mounted.current) return
+    setBusy(false)
+    setOutcome(addToProfileOutcome(result))
+  }, [onAdd, added, suggestion.id, suggestion.text])
+
+  const words = (
+    <View style={styles.cardWords}>
+      <ThemedText style={styles.cardText} testID={testIdWithKey('AgentChatSuggestionText')}>
+        {suggestion.text}
+      </ThemedText>
+    </View>
+  )
+  const editable = offered && !added && !busy && onEdit !== undefined
+  return (
+    <View style={styles.card} testID={testIdWithKey('AgentChatSuggestion')}>
+      <ThemedText style={styles.cardTitle} accessibilityRole="header">
+        {t('ConnectedAgents.AddToProfileTitle')}
+      </ThemedText>
+      {editable ? (
+        <TouchableOpacity
+          onPress={() => onEdit(suggestion.id)}
+          accessibilityRole="button"
+          accessibilityHint={t('ConnectedAgents.AddToProfileCanEdit')}
+          testID={testIdWithKey('AgentChatSuggestionEdit')}
+        >
+          {words}
+        </TouchableOpacity>
+      ) : (
+        words
+      )}
+      <ThemedText style={styles.cardBody}>{t('ConnectedAgents.AddToProfileWhoReads')}</ThemedText>
+      {added ? (
+        <ThemedText style={styles.cardOutcome} testID={testIdWithKey('AgentChatSuggestionOutcome')}>
+          {t(SUGGESTION_OUTCOME.added)}
+        </ThemedText>
+      ) : profile === 'notServed' ? (
+        <ThemedText style={styles.cardOutcome} testID={testIdWithKey('AgentChatSuggestionNoProfile')}>
+          {t('ConnectedAgents.SuggestNoteNoProfile')}
+        </ThemedText>
+      ) : offered ? (
+        <>
+          {outcome ? (
+            <ThemedText
+              style={styles.cardOutcome}
+              accessibilityRole="alert"
+              testID={testIdWithKey('AgentChatSuggestionOutcome')}
+            >
+              {t(SUGGESTION_OUTCOME[outcome])}
+            </ThemedText>
+          ) : null}
+          <View style={styles.cardButtons}>
+            <TouchableOpacity
+              style={[styles.cardButton, styles.cardAdd, busy && styles.cardOff]}
+              onPress={add}
+              disabled={busy}
+              accessibilityRole="button"
+              accessibilityLabel={t('ConnectedAgents.AddToProfileButton')}
+              accessibilityState={{ disabled: busy, busy }}
+              testID={testIdWithKey('AgentChatSuggestionAdd')}
+            >
+              {busy ? <ActivityIndicator color="#FFFFFF" style={{ marginRight: 8 }} /> : null}
+              <ThemedText style={styles.cardAddText}>{t('ConnectedAgents.AddToProfileButton')}</ThemedText>
+            </TouchableOpacity>
+            {onDismiss ? (
+              <TouchableOpacity
+                style={[styles.cardButton, styles.cardKeep, busy && styles.cardOff]}
+                onPress={() => onDismiss(suggestion.id)}
+                // While "Add" is open, closing would say nothing of what it came to.
+                disabled={busy}
+                accessibilityRole="button"
+                accessibilityLabel={t('ConnectedAgents.AddToProfileDontAdd')}
+                accessibilityState={{ disabled: busy }}
+                testID={testIdWithKey('AgentChatSuggestionDontAdd')}
+              >
+                <ThemedText style={styles.cardKeepText}>{t('ConnectedAgents.AddToProfileDontAdd')}</ThemedText>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        </>
+      ) : null}
+    </View>
+  )
+}
 
 /** One row as GiftedChat holds it: the contact chat's message, with the agent chat's own item beside it. */
 type AgentGiftedMessage = ExtendedChatMessage & { agentItem: ChatItem }
@@ -176,6 +389,11 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
   name,
   messages,
   reports,
+  suggestions,
+  suggestionProfile = 'checking',
+  onAddSuggestion,
+  onDismissSuggestion,
+  onEditSuggestion,
   state,
   heardFromAgent,
   stopped,
@@ -187,7 +405,7 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
 }) => {
   const { t } = useTranslation()
   const { ChatTheme: theme } = useTheme()
-  const items = useMemo(() => chatItems(messages, reports ?? []), [messages, reports])
+  const items = useMemo(() => chatItems(messages, reports ?? [], suggestions), [messages, reports, suggestions])
   // The newest message the person sent: the one message that carries the delivery line. A line Keyring sent itself
   // is not the person's, so it does not take that place from the message before it.
   const newestMine = useMemo(() => [...messages].reverse().find((m) => m.mine && !m.byKeyring)?.id, [messages])
@@ -240,15 +458,25 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
               ),
               agentItem: item,
             }
-          : {
-              _id: `r ${item.report.id}`,
-              text: mentionReportLines(item.report, t).join(' '),
-              createdAt: new Date(item.report.at),
-              user: { _id: Role.them },
-              kind: 'system',
-              renderEvent: () => <></>,
-              agentItem: item,
-            }
+          : item.kind === 'suggestion'
+            ? {
+                _id: `s ${item.suggestion.id}`,
+                text: item.suggestion.text,
+                createdAt: new Date(item.suggestion.at),
+                user: { _id: Role.them },
+                kind: 'system',
+                renderEvent: () => <></>,
+                agentItem: item,
+              }
+            : {
+                _id: `r ${item.report.id}`,
+                text: mentionReportLines(item.report, t).join(' '),
+                createdAt: new Date(item.report.at),
+                user: { _id: Role.them },
+                kind: 'system',
+                renderEvent: () => <></>,
+                agentItem: item,
+              }
       ),
     [items, t, theme]
   )
@@ -260,6 +488,17 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
       // The contact chat's renderer takes its own message type; ours only adds `agentItem`, which it never reads.
       const asContact = props as unknown as MessageProps<ExtendedChatMessage>
       const item = current.agentItem
+      if (item.kind === 'suggestion') {
+        return (
+          <SuggestionCard
+            suggestion={item.suggestion}
+            profile={suggestionProfile}
+            onAdd={onAddSuggestion}
+            onDismiss={onDismissSuggestion}
+            onEdit={onEditSuggestion}
+          />
+        )
+      }
       if (item.kind === 'report') {
         // Keyring's own line (T5): the contact chat's system line, one for each of its sentences, read as one thing.
         return (
@@ -321,7 +560,17 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
         </View>
       )
     },
-    [newestMine, formatTime, onRetry, retry, t]
+    [
+      newestMine,
+      formatTime,
+      onRetry,
+      retry,
+      t,
+      suggestionProfile,
+      onAddSuggestion,
+      onDismissSuggestion,
+      onEditSuggestion,
+    ]
   )
 
   return (
