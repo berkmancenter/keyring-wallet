@@ -127,7 +127,7 @@ const MemoryAccessRow: React.FC<MemoryAccessRowProps> = ({
         <View style={styles.who}>
           <ThemedText style={styles.name}>{name}</ThemedText>
           <ThemedText style={styles.sub} testID={testIdWithKey('HcpAgentRowUnverified')}>
-            {t('VtaAsk.Unverified')}
+            {t('ConnectedAgents.ReaderNameUnchecked')}
           </ThemedText>
           <View
             style={[styles.chip, { backgroundColor: tone.bg }]}

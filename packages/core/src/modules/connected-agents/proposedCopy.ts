@@ -129,6 +129,8 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   ReaderKept: 'Your profile (12-05): a reader kept connected, with no end time',
   ReaderEnded: 'Your profile (12-05): a revoked or expired reader, with Remove',
   ReaderUnnamed: 'Your profile (12-05): a reader stored with no name',
+  ReaderNameUnchecked:
+    "Your profile (12-05): under each reader's name, standing on its own (the VtaAsk line needs its question)",
   // Remove past agents, 12-05: Remove on a revoked agent, asked first, and one link for every past row.
   RemovePastTitle: 'remove past agents, 12-05: the question before a revoked or expired agent is removed',
   RemovePastBody: 'remove past agents, 12-05: its body',

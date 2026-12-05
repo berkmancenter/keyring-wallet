@@ -4464,6 +4464,7 @@
     "ReaderKept": "Can read until you revoke it",
     "ReaderEnded": "Access ended",
     "ReaderUnnamed": "An app you approved",
+    "ReaderNameUnchecked": "Its name isn't checked. Anyone can type any name.",
     "PersonasUnreadTitle": "Couldn't check your community identities",
     "PersonasUnreadBody": "This phone couldn't read its community identities just now, so it can't tell yet whether you have one. Nothing was changed.",
     "CheckAgain": "Check again",

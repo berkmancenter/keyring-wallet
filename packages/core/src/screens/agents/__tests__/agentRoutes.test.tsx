@@ -1799,7 +1799,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(view.getAllByTestId(id('HcpAgentRow'))).toHaveLength(2)
       expect(view.getByText('Notes helper')).toBeTruthy()
       expect(view.getByText('ConnectedAgents.ReaderUnnamed')).toBeTruthy()
-      expect(view.getAllByText('VtaAsk.Unverified')).toHaveLength(2)
+      expect(view.getAllByText('ConnectedAgents.ReaderNameUnchecked')).toHaveLength(2)
       // Never the AI agent tag.
       expect(view.queryByText('Rooms.AgentBadge')).toBeNull()
       expect(view.queryByLabelText(/Rooms\.AgentBadge/)).toBeNull()

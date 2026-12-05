@@ -55,8 +55,8 @@ it('draws one row per connection, with its name, "Anyone can type any name." and
   expect(tree.getByText('Notes helper')).toBeTruthy()
   expect(tree.getByText('Travel agent')).toBeTruthy()
   expect(tree.getAllByTestId(id('HcpAgentRowUnverified')).map((n) => n.props.children)).toEqual([
-    'VtaAsk.Unverified',
-    'VtaAsk.Unverified',
+    'ConnectedAgents.ReaderNameUnchecked',
+    'ConnectedAgents.ReaderNameUnchecked',
   ])
   expect(tree.getAllByTestId(id('HcpAgentRowStatus')).map((n) => n.props.accessibilityLabel)).toEqual([UNTIL, ENDED])
 })
