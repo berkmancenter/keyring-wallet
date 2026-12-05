@@ -71,6 +71,11 @@ export interface HcpAgentDetailsViewProps {
    * still reading) draws no row.
    */
   answers?: { view: HcpAnswersView; onChange: (turn: 'on' | 'off') => Promise<HcpAnswersChange> }
+  /**
+   * Whether the person's VTA lists `hcp/directives/set/0.1`, the task "Answers other people" sends (the wiring asks,
+   * `useHcpTaskServed`). False, the row is not drawn: an older VTA cannot take the change, so there is nothing to turn.
+   */
+  answersOnOffered: boolean
 }
 
 /**
@@ -84,8 +89,9 @@ export interface HcpAgentDetailsViewProps {
  * - "Revoke" only while connected, as on the list row. "What <name> remembers" also only while connected: a memory
  *   added "for" an agent that was revoked or has expired would never reach it (decided here, backlog 5 part 5).
  *
- * - "Answers other people" (C5, `HcpAnswersRow` with its own sheet) while connected, when `answers` is given: a
- *   directive set on an ended connection would reach no one.
+ * - "Answers other people" (C5, `HcpAnswersRow` with its own sheet) while connected, when `answers` is given and
+ *   `answersOnOffered` is true: a directive set on an ended connection would reach no one, and a VTA that does not
+ *   list the task cannot take it.
  * - "What it saw" (C4, frame 52's short label, read aloud as the screen's title) in every state, when `onWhatItSaw`
  *   is given: what the agent read stays worth seeing after a revoke. The design's other way in is the list row.
  *
@@ -99,6 +105,7 @@ const HcpAgentDetailsView: React.FC<HcpAgentDetailsViewProps> = ({
   onRevoke,
   onWhatItSaw,
   answers,
+  answersOnOffered,
 }) => {
   const { t, i18n } = useTranslation()
   const lang = hcpLanguageOf(i18n?.language ?? 'en')
@@ -167,7 +174,9 @@ const HcpAgentDetailsView: React.FC<HcpAgentDetailsViewProps> = ({
         </View>
       ) : null}
 
-      {connected && answers ? <HcpAnswersRow view={answers.view} onChange={answers.onChange} /> : null}
+      {connected && answers && answersOnOffered ? (
+        <HcpAnswersRow view={answers.view} onChange={answers.onChange} />
+      ) : null}
 
       {onWhatItSaw ? (
         <View style={styles.group}>

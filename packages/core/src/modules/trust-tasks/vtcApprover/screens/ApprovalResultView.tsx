@@ -17,12 +17,14 @@ import { ThemedText } from '../../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../../utils/testable'
 
 import { useApprovalCopy } from './copy'
+import MarkedLine from './MarkedLine'
 import type { ApprovalResult, NextStep } from './resultOf'
 
 const styles = StyleSheet.create({
   screen: { flex: 1, padding: 16, gap: 14 },
   title: { fontFamily: 'SourceSans3-Bold', fontSize: 24, lineHeight: 30, color: '#1F1F24' },
   text: { fontFamily: 'SourceSans3-Regular', fontSize: 17, lineHeight: 23, color: '#1F1F24' },
+  note: { fontFamily: 'SourceSans3-Regular', fontSize: 14, lineHeight: 19, color: '#5C5C66' },
   buttons: { gap: 12, marginTop: 8 },
 })
 
@@ -54,7 +56,7 @@ function wordsOf(
     case 'linksUnread':
       return { title: words('resultNothingSent'), lines: [words('resultLinksUnread')] }
     case 'refused':
-      return { title: words('resultNotApproved'), lines: [words(result.words)] }
+      return { title: words('resultNotApproved'), lines: [words(result.words, { community })] }
   }
 }
 
@@ -78,6 +80,12 @@ const ApprovalResultView: React.FC<ApprovalResultViewProps> = ({ result, communi
           {line}
         </ThemedText>
       ))}
+      {result.kind === 'refused' && result.theirWords && (
+        <View testID={testIdWithKey('ApprovalResultTheirWords')}>
+          <MarkedLine style={styles.text} text={`“${result.theirWords}”`} />
+          <ThemedText style={styles.note}>{words('theirWords')}</ThemedText>
+        </View>
+      )}
       <View style={styles.buttons}>
         {next && onNext && (
           <Button

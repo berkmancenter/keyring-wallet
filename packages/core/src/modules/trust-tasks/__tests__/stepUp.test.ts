@@ -313,6 +313,44 @@ describe('a task that needs a step-up', () => {
     return { vta, send, logger }
   }
 
+  describe('on a client the controller made', () => {
+    const made = () => {
+      const controller = new VtaAgentController()
+      controller.setOwnerChecks({ confirmOwner: async () => ({ ok: true }), deviceCanOwn: async () => true })
+      const app = () => ({ config: { logger: { info: jest.fn(), warn: jest.fn() } } }) as never
+      const start = (vta: VtaClient) => {
+        jest.spyOn(vta, 'managerDid', 'get').mockReturnValue(PHONE)
+        const send = jest.spyOn(vta as unknown as { sendTask: (...a: unknown[]) => Promise<unknown> }, 'sendTask')
+        send.mockRejectedValueOnce(stepUpRefusal()).mockResolvedValue({ status: 'elevated' })
+        return send
+      }
+      return { controller, app, start }
+    }
+
+    it('replaced: the person is not asked, and no answer is sent', async () => {
+      const { controller, app, start } = made()
+      const old = controller.client(app(), VTA)
+      const send = start(old)
+      expect(controller.client(app(), VTA)).not.toBe(old)
+      await expect(old.task(DEVICES_ADD, {})).rejects.toThrow(/abandoned/)
+      expect(send.mock.calls.map((c) => c[0])).toEqual([DEVICES_ADD])
+      expect(controller.getState().stepUpAsk).toBeUndefined()
+    })
+
+    it('CONTROL: in use: the person is asked, and their no is sent', async () => {
+      const { controller, app, start } = made()
+      const vta = controller.client(app(), VTA)
+      const send = start(vta)
+      const task = vta.task(DEVICES_ADD, {}).catch((e) => e)
+      for (let i = 0; i < 20; i++) await Promise.resolve()
+      const card = controller.getState().stepUpAsk
+      expect(card).toBeDefined()
+      controller.answerStepUp(card!.id, 'deny')
+      expect(await task).toBeInstanceOf(StepUpDeclined)
+      expect(send.mock.calls.map((c) => c[0])).toEqual([DEVICES_ADD, STEP_UP_TASK.approveResponse07])
+    })
+  })
+
   it('asks the person with the reason, answers approved, and re-submits the task', async () => {
     const ask = jest.fn(async () => 'approve' as const)
     const { vta, send } = client(ask)

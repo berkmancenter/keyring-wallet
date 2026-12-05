@@ -133,7 +133,7 @@ export class HcpKeepConnectedIntentStore {
   }
 
   public remove(id: string): Promise<void> {
-    return deleteKeyed(this.agent, HCP_KEEP_CONNECTED_RECORD_TYPE, HCP_KEEP_CONNECTED_INTENT_KIND, id)
+    return deleteKeyed(this.agent, HCP_KEEP_CONNECTED_RECORD_TYPE, HCP_KEEP_CONNECTED_INTENT_KIND, id) // tier-exempt(deletes stored records): removes only a saved keep-it-connected request; nothing writes one until a VTA serves the persist task
   }
 }
 

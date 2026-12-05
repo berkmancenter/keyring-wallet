@@ -200,6 +200,11 @@ const COPY: Record<ApprovalCopyKey, Words> = {
     fr: "Keyring n'a pas pu lire les informations de la communauté.",
     ptBr: 'O Keyring não conseguiu ler os dados da comunidade.',
   },
+  refusalNotAccepted: {
+    en: "{community} didn't accept it.",
+    fr: "{community} ne l'a pas accepté.",
+    ptBr: '{community} não aceitou.',
+  },
   refusalOther: {
     en: "Keyring couldn't finish this. Nothing was approved.",
     fr: "Keyring n'a pas pu terminer. Rien n'a été approuvé.",

@@ -159,7 +159,8 @@ describe('the agent chat logs names only', () => {
   )
 
   it('finds the logging calls, in each file that has some', () => {
-    expect(calls).toHaveLength(29)
+    // 30 with services.ts's line for a VTA grant list that could not be read (fixed words, no ids).
+    expect(calls).toHaveLength(30)
     expect([...new Set(calls.map(([f]) => f))].sort()).toEqual(
       [...OUTSIDE, 'carrier.ts', 'control.ts', 'introduce.ts', 'useAgentChat.ts'].sort()
     )

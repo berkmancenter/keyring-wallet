@@ -26,9 +26,10 @@ import type { RoomAgentsSetting, RoomAgentsTier } from '../components/AgentRoomS
 import ComposerMoreSheet from '../components/ComposerMoreSheet'
 import { insertMention, matchingMentions, mentionQuery } from '../components/MentionSuggestions'
 import { RoomComposer, type RoomComposerProps } from '../components/RoomComposer'
+import { inertFlags, toInertText } from '../inertText'
 import { pickRoomFile } from '../pickRoomFile'
 import { createSampleRoomsService } from '../sample/sampleRooms'
-import type { RoomsService } from '../types'
+import type { Note, RoomsService } from '../types'
 import { setAgentConnectEnabled } from '../../connected-agents/agentConnectFlag'
 import { setAgentRoomsEnabled } from '../../connected-agents/agentRoomsFlag'
 import type { AgentRow, RoomAgents, RoomMentionable } from '../../connected-agents/rooms/hooks'
@@ -676,6 +677,96 @@ describe("Room, wired to fb's room hooks", () => {
     })
     type(tree, 'hi @glass')
     expect(tree.queryByTestId(id('MentionSuggestions'))).toBeNull()
+  })
+
+  // People the room's listing names who are not in the posts drawn: eleven newer messages of the member's own fill the
+  // first page, so a reaction and a note further up are listed but never drawn.
+  describe('people beyond the posts drawn', () => {
+    const PINE = 'did:peer:2.sample-pine'
+    const NAMELESS = 'did:peer:2.sample-nameless'
+    const RIVER = 'did:peer:2.sample-river'
+    const listedRoom = async () => {
+      const service = mockService as RoomsService
+      const me = (await service.getRoom(ROOM)).actingAs
+      const at = (n: number) => `2026-10-2${Math.floor(n / 10)}T1${n % 10}:00:00Z`
+      const written: (Pick<Note, 'key' | 'version' | 'author' | 'body'> & Partial<Note>)[] = [
+        // Oldest first: a message with no name the phone knows, a note, a reaction to that message.
+        { key: 'x1', version: 1, author: { did: NAMELESS }, body: toInertText('Hello') },
+        { key: 'x2', version: 2, author: { did: PINE }, title: toInertText('Minutes'), body: toInertText('Notes') },
+        {
+          key: 'x3',
+          version: 3,
+          author: { did: RIVER },
+          kind: 'reaction',
+          inReplyTo: { key: 'x1' },
+          body: toInertText('👍'),
+        },
+        ...Array.from({ length: 11 }, (_, i) => ({
+          key: `me${i}`,
+          version: 4 + i,
+          author: me,
+          body: toInertText(`Mine ${i}`),
+        })),
+      ]
+      const notes: Note[] = written.map((n, i) => ({
+        status: 'active' as const,
+        pinned: false,
+        updatedAt: at(i),
+        flags: inertFlags(n.body),
+        check: { verdict: 'consistent' as const, detail: 'test' },
+        ...n,
+      }))
+      jest
+        .spyOn(service, 'listNotes')
+        .mockImplementation(async (_roomId, { sinceVersion = 0, beforeVersion } = {}) => ({
+          notes: notes
+            .filter((n) => n.version > sinceVersion && (beforeVersion === undefined || n.version < beforeVersion))
+            .map(({ body: _b, flags: _f, check: _c, kind: _k, inReplyTo: _r, ...summary }) => summary)
+            .reverse(),
+          complete: true,
+          check: { verdict: 'consistent', detail: 'test' },
+        }))
+      const read = jest.spyOn(service, 'readNote').mockImplementation(async (_roomId, key) => {
+        const note = notes.find((n) => n.key === key)
+        if (!note) throw new Error(`no note ${key}`)
+        return note
+      })
+      return read
+    }
+
+    beforeEach(() => {
+      // No agent in "@": only people.
+      mockRoomAgents = { ...mockRoomAgents, offered: false }
+      mockMentionables = []
+    })
+
+    // control: building the people from the posts drawn alone (as before) leaves both out, and this fails.
+    test('a member who only reacted, and one who only wrote a note, are offered by the names the phone has', async () => {
+      const read = await listedRoom()
+      mockPetnames = new Map([
+        [RIVER, 'River Q'],
+        [PINE, 'Pine W'],
+      ])
+      const tree = await openRoom()
+      await waitFor(() => expect(tree.getByText('Mine 10')).toBeTruthy())
+      // Neither record was read: they are only listed.
+      expect(read.mock.calls.map(([, key]) => key)).not.toEqual(expect.arrayContaining(['x2', 'x3']))
+      await waitFor(() => {
+        type(tree, 'hi @')
+        expect(tree.getAllByTestId(id('MentionSuggestionRow')).map((r) => r.props.accessibilityLabel)).toEqual([
+          'River Q',
+          'Pine W',
+        ])
+      })
+    })
+
+    test('control: with no name the phone knows for anyone, "@" offers no one', async () => {
+      await listedRoom()
+      const tree = await openRoom()
+      await waitFor(() => expect(tree.getByText('Mine 10')).toBeTruthy())
+      type(tree, 'hi @')
+      expect(tree.queryByTestId(id('MentionSuggestions'))).toBeNull()
+    })
   })
 
   test('"@no" offers the agents useRoomMentionables gives, and a pick puts the whole handle in the field', async () => {

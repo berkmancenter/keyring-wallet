@@ -958,6 +958,20 @@ describe('addAgentToRoom: the first grant and the offer (steps 6 and 7)', () => 
     expect(s.byId.get(s.record.id)!.rooms?.[0].offerRefused).toBeUndefined()
   })
 
+  it('an offer the carrier did not send because the key changed is pending, with no refusal on the row', async () => {
+    const s = setup({ offer: () => ({ result: 'keyChanged', envelopeId: 'e' }) })
+    expect(await s.add()).toEqual({ ok: true, offer: 'pending' })
+    expect(s.byId.get(s.record.id)!.rooms?.[0].offerRefused).toBeUndefined()
+  })
+
+  it('an agent whose key changed is not added: nothing is written on the VTA, and no grant or offer is sent', async () => {
+    const s = setup({ record: { agentDid: 'did:key:z6MkNewKeyThePhoneNeverSaw', keyChanged: true } })
+    expect(await s.add()).toEqual({ ok: false, code: 'notOffered' })
+    expect(s.vta.writes).toHaveLength(0)
+    expect(s.chat.grants).toEqual([])
+    expect(s.chat.offers).toEqual([])
+  })
+
   it('a refused offer is its own outcome, recorded on the row, and the room stays', async () => {
     const s = setup({ offer: () => ({ result: 'refused', code: 'e.p.x', envelopeId: 'e' }) })
     expect(await s.add()).toEqual({ ok: true, offer: 'refused' })

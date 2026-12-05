@@ -85,7 +85,7 @@ export class GenericRecordsApproverStore implements ApproverRecordStore {
 
   async remove(did: string): Promise<void> {
     for (const found of await this.agent.genericRecords.findAllByQuery({ recordType: RECORD_TYPE, did })) {
-      await this.agent.genericRecords.delete(found)
+      await this.agent.genericRecords.delete(found) // tier-exempt(deletes stored records): approver code is never built on a phone: switch off, and no app caller
     }
   }
 }

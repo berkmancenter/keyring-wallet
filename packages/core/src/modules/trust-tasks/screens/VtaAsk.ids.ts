@@ -6,6 +6,7 @@ export const VtaAskIds = {
   unverified: 'VtaAskUnverified',
   contact: 'VtaAskContact',
   sends: 'VtaAskSends',
+  then: 'VtaAskThen',
   expires: 'VtaAskExpires',
   yes: 'VtaAskYes',
   no: 'VtaAskNo',

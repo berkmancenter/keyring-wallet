@@ -24,10 +24,10 @@ import type { TriggerFlow } from './triggerLink'
 export const VTA_ASK_FLOW = 'https://link.trustoverip.org/vti/flow/vta-ask'
 
 /**
- * The type of the answer Keyring sends: `{ id, vtaDid }`. One constant, so it changes in one place when the plugin
- * side settles the name.
+ * The type of the answer Keyring sends, as the plugin side named it: `{ id, vtaDid, decision: 'yes' }` on Yes, and
+ * `{ id, decision: 'no' }` on No. One constant, so it changes in one place.
  */
-export const VTA_ASK_ANSWER_TYPE = 'https://trusttasks.org/spec/vti/vta-ask/answer/0.1'
+export const VTA_ASK_ANSWER_TYPE = 'keyring/hcp/vta-answer/1.0'
 
 /** The longest a "which VTA?" code may live: 10 minutes, like a code shown on a screen for one visit. */
 export const VTA_ASK_MAX_LIFETIME_SECONDS = 10 * 60

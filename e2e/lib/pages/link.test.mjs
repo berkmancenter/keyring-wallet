@@ -343,6 +343,28 @@ test("open: Link again (the agent no longer accepts this phone) is taken before 
   assert.ok(!p.calls.includes("tap LinkYourAgentButton"));
 });
 
+test("open: an unlinked phone on AI agents (283.7 and later) goes through Open My VTA and its introduction", async () => {
+  const p = fakePhone();
+  p.show("MyAgent", "AgentOpenMyVta");
+  p.onTap.AgentOpenMyVta = () => p.show("AgentIntroSkip");
+  p.onTap.AgentIntroSkip = () => p.show("LinkYourAgentButton");
+  p.onTap.LinkYourAgentButton = () => p.show("PasteUrlButton");
+  const r = await page(p).open();
+  assert.deepEqual(r.value, { entry: "LinkYourAgentButton", viaAiAgents: true });
+  const taps = p.calls.filter((c) => c.startsWith("tap "));
+  assert.deepEqual(taps, ["tap AgentOpenMyVta", "tap AgentIntroSkip", "tap LinkYourAgentButton"]);
+});
+
+test("open: My VTA shown directly (before 283.7) never looks for Open My VTA's way", async () => {
+  const p = fakePhone();
+  p.show("MyAgent", "LinkYourAgentButton");
+  p.onTap.LinkYourAgentButton = () => p.show("PasteUrlButton");
+  const r = await page(p).open();
+  assert.deepEqual(r.value, { entry: "LinkYourAgentButton" });
+  assert.ok(!p.calls.includes("tap AgentOpenMyVta"));
+  assert.ok(!p.calls.includes("exists AgentOpenMyVta"));
+});
+
 test("open: the scanner that never opens is the failure", async () => {
   const p = fakePhone();
   p.show("MyAgent", "LinkYourAgentButton");

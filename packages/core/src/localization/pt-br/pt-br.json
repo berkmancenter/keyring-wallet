@@ -2903,7 +2903,7 @@
   },
   "VtaAsk": {
     "ConfirmTitle": "Dizer a {{site}} qual VTA consultar?",
-    "ConfirmBody": "O site vai saber o endereço do seu VTA. Ele ainda não pode ver nada até você aprovar na próxima etapa. Nada é enviado antes de você tocar em Sim.",
+    "ConfirmBody": "O Keyring envia agora ao site o endereço do seu VTA, antes de você aprovar qualquer coisa. O site ainda não pode ver nada no seu VTA até você aprovar. Se você tocar em Não, o site só fica sabendo que a resposta é não.",
     "ThisSite": "este site",
     "Name": "O nome do site",
     "NameChecked": "Este nome foi verificado?",
@@ -2921,8 +2921,10 @@
     "Failed": "Não foi possível enviar o endereço do seu VTA. Verifique sua conexão e escaneie o código de novo.",
     "Done": "Concluído",
     "WhatIsSent": "O que é enviado",
-    "OnlyTheAddress": "Apenas o endereço do seu VTA. Ele é enviado de um endereço de uso único, não de uma das suas identidades.",
-    "Used": "Você já respondeu a este código. Nada foi enviado de novo."
+    "OnlyTheAddress": "O endereço do seu VTA, agora, antes de qualquer aprovação. Nada mais. Ele sai de um endereço de uso único, não de uma das suas identidades.",
+    "Used": "Você já respondeu a este código. Nada foi enviado de novo.",
+    "Then": "Depois",
+    "ThenConnect": "Você conecta o agente do site: dê um nome a ele, digite o número que o site mostra e aprove."
   },
   "SharedConnectInvite": {
     "Button": "Mostrar um código para qualquer app de carteira",
@@ -4305,5 +4307,27 @@
     "PersonasUnreadBody": "Este celular não conseguiu ler suas identidades de comunidade agora, então ainda não sabe se você tem uma. Nada foi alterado.",
     "CheckAgain": "Verificar de novo",
     "WhatItSawNotTold": "Paramos de tentar avisá-lo da revogação, {{time}}"
+  },
+  "LinkedAgents": {
+    "StatusRevoking": "Revogação não concluída",
+    "GrantPending": "O acesso dele às suas informações ainda não terminou.",
+    "GrantRefused": "Seu VTA recusou encerrar o acesso dele às suas informações.",
+    "GrantUnreachable": "Não conseguimos acessar seu VTA, então o acesso dele às suas informações não terminou.",
+    "EntryPending": "O acesso dele às suas memórias e salas ainda não terminou.",
+    "EntryRefused": "Seu VTA recusou encerrar o acesso dele às suas memórias e salas.",
+    "EntryUnreachable": "Não conseguimos acessar seu VTA, então o acesso dele às suas memórias e salas não terminou.",
+    "BaseHeading": "Memórias e salas",
+    "InRooms": "Nas salas: {{names}}.",
+    "NoRooms": "Em nenhuma sala.",
+    "HcpHeading": "Suas informações",
+    "Categories": "Ele pode ler: {{categories}}.",
+    "NoCategories": "Ele não pode ler nenhuma das suas informações.",
+    "RevokeBody": "Isso encerra os dois acessos de uma vez: suas memórias e salas, e suas informações.",
+    "RevokeDone": "\"{{name}}\" foi revogado. Os dois acessos terminaram.",
+    "RevokeFailed": "Algo deu errado. Tente de novo.",
+    "PreviewTitle": "Prévia dos agentes vinculados",
+    "PreviewBanner": "Dados de exemplo, só para prévia",
+    "PreviewBannerBody": "Esses agentes não são reais. Nada que você tocar aqui muda alguma coisa.",
+    "PreviewNotLinked": "Não vinculado: aparece em sua própria linha."
   }
 }

@@ -1,6 +1,16 @@
 import { useProofById } from '@bifold/react-hooks'
-import { AnonCredsProof, INDY_PROOF_REQUEST_ATTACHMENT_ID, DidCommRequestPresentationV1Message } from '@credo-ts/anoncreds'
-import { DidCommProofExchangeRecord, DidCommProofRole, DidCommProofState, DidCommAttachment, DidCommAttachmentData } from '@credo-ts/didcomm'
+import {
+  AnonCredsProof,
+  INDY_PROOF_REQUEST_ATTACHMENT_ID,
+  DidCommRequestPresentationV1Message,
+} from '@credo-ts/anoncreds'
+import {
+  DidCommProofExchangeRecord,
+  DidCommProofRole,
+  DidCommProofState,
+  DidCommAttachment,
+  DidCommAttachmentData,
+} from '@credo-ts/didcomm'
 import * as verifier from '@bifold/verifier'
 import mockRNCNetInfo from '@react-native-community/netinfo/jest/netinfo-mock'
 import '@testing-library/jest-native'
@@ -144,11 +154,11 @@ describe('ProofDetails Screen', () => {
       const tree = renderView({ recordId: testVerifiedProofRequest.id, isHistory: true })
 
       const proofDetailsHistoryView = await tree.findByTestId(testIdWithKey('ProofDetailsHistoryView'))
+      // The proof's fields load after the screen itself: wait for them, or a busy run snapshots the loading spinner.
+      await checkAttributes(tree)
 
       expect(tree).toMatchSnapshot()
       expect(proofDetailsHistoryView).not.toBe(null)
-
-      await checkAttributes(tree)
     })
 
     test('renders correctly when history is false', async () => {
@@ -156,12 +166,12 @@ describe('ProofDetails Screen', () => {
 
       const proofDetailsView = await tree.findByTestId(testIdWithKey('ProofDetailsView'))
       const generateNewButton = await tree.findByTestId(testIdWithKey('GenerateNewQR'))
+      // As above: the proof's fields first, then the snapshot.
+      await checkAttributes(tree)
 
       expect(tree).toMatchSnapshot()
       expect(proofDetailsView).not.toBe(null)
       expect(generateNewButton).not.toBe(null)
-
-      await checkAttributes(tree)
     })
 
     test('Generate new QR code button should navigate correctly', async () => {

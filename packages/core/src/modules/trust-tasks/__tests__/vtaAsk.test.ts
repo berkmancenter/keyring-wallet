@@ -4,9 +4,18 @@
  * exactly as before while the flow is on.
  */
 import { setAgentConnectEnabled } from '../../connected-agents/agentConnectFlag'
+import { hcpConnectLink } from '../../connected-agents/hcp/connectLink'
 import { didPrefix } from '../module/didPrefix'
 import { readTrigger } from '../module/triggerLink'
-import { answerVtaAsk, previewVtaAsk, vtaAskAnswer, type UsedVtaAskIds, type VtaAskDeps } from '../module/vtaAsk'
+import {
+  answerVtaAsk,
+  declineVtaAsk,
+  previewVtaAsk,
+  vtaAskAnswer,
+  vtaAskDecline,
+  type UsedVtaAskIds,
+  type VtaAskDeps,
+} from '../module/vtaAsk'
 import { setVtaAskEnabled, VTA_ASK_ANSWER_TYPE } from '../module/vtaAskFlow'
 
 const PEER =
@@ -100,9 +109,14 @@ describe('Yes', () => {
     const d = deps()
     expect(await answerVtaAsk(link(), d)).toEqual({ kind: 'sent' })
     expect(d.sendOnce).toHaveBeenCalledTimes(1)
-    expect(d.sendOnce).toHaveBeenCalledWith(PEER, VTA_ASK_ANSWER_TYPE, { id: ID, vtaDid: VTA }, { expiresInSec: 300 })
+    expect(d.sendOnce).toHaveBeenCalledWith(
+      PEER,
+      VTA_ASK_ANSWER_TYPE,
+      { id: ID, vtaDid: VTA, decision: 'yes' },
+      { expiresInSec: 300 }
+    )
     // Nothing else about the person goes in the body.
-    expect(Object.keys(d.sendOnce.mock.calls[0][2]).sort()).toEqual(['id', 'vtaDid'])
+    expect(Object.keys(d.sendOnce.mock.calls[0][2]).sort()).toEqual(['decision', 'id', 'vtaDid'])
   })
 
   it('sends nothing when the phone is not linked to a VTA', async () => {
@@ -152,7 +166,7 @@ describe('Yes', () => {
   })
 
   it('builds the body from the id and the VTA DID only', () => {
-    expect(vtaAskAnswer('abc', VTA)).toEqual({ id: 'abc', vtaDid: VTA })
+    expect(vtaAskAnswer('abc', VTA)).toEqual({ id: 'abc', vtaDid: VTA, decision: 'yes' })
   })
 })
 
@@ -195,5 +209,88 @@ describe('other links, with the flow on', () => {
 
   it('a "which VTA?" link with two _label entries is refused', () => {
     expect(readTrigger(`${link({ _label: undefined })}&_label=one&_label=two`, { now: NOW }).outcome).toBe('reject')
+  })
+})
+
+describe('one scan: a code that also names the agent to connect', () => {
+  const AGENT = 'did:key:z6MknXiLdXEHE9n8JM8x1dmkqucrVVZrYFFZFEoFa1He4FEs'
+  const UUID = '3f2b8c1e-9a4d-4e6f-8b2a-1c3d5e7f9a0b'
+  const withAgent = (over: Record<string, string | undefined> = {}) => link({ _id: UUID, _agent: AGENT, ...over })
+
+  it('says it connects an agent after Yes', () => {
+    const read = previewVtaAsk(withAgent(), NOW)
+    expect(read).toMatchObject({ kind: 'ready', preview: { connectsAgent: true } })
+  })
+
+  it("sends the site the same as ever, and hands back the agent's HCP connect link", async () => {
+    const d = deps()
+    const result = await answerVtaAsk(withAgent(), d)
+    expect(result).toEqual({ kind: 'sent', hcpLink: hcpConnectLink({ clientVid: AGENT, uuid: UUID }) })
+    // What leaves the phone does not change: the id and the VTA's DID, nothing about the agent or the person.
+    expect(d.sendOnce).toHaveBeenCalledWith(
+      PEER,
+      VTA_ASK_ANSWER_TYPE,
+      { id: UUID, vtaDid: VTA, decision: 'yes' },
+      { expiresInSec: 300 }
+    )
+  })
+
+  it.each([
+    ['its _agent is not an agent did:key', withAgent({ _agent: 'did:web:not-an-agent.example.org' })],
+    ['its _id is not a v4 UUID', withAgent({ _id: ID })],
+    ['it has no _agent', withAgent({ _agent: undefined })],
+  ])('is a plain "which VTA?" code when %s', async (_why, text) => {
+    expect(previewVtaAsk(text, NOW)).toMatchObject({ kind: 'ready' })
+    expect((previewVtaAsk(text, NOW) as { preview: { connectsAgent?: boolean } }).preview.connectsAgent).toBeUndefined()
+    expect(await answerVtaAsk(text, deps())).toEqual({ kind: 'sent' })
+  })
+
+  it('is a plain "which VTA?" code when _agent is given twice', async () => {
+    const text = `${withAgent()}&_agent=${AGENT}`
+    expect(await answerVtaAsk(text, deps())).toEqual({ kind: 'sent' })
+  })
+})
+
+describe('No', () => {
+  it('tells the site no, from the same sending path, with no VTA address', async () => {
+    const d = deps()
+    expect(await declineVtaAsk(link(), d)).toEqual({ kind: 'declined' })
+    expect(d.sendOnce).toHaveBeenCalledTimes(1)
+    expect(d.sendOnce).toHaveBeenCalledWith(
+      PEER,
+      VTA_ASK_ANSWER_TYPE,
+      { id: ID, decision: 'no' },
+      { expiresInSec: 300 }
+    )
+    expect(JSON.stringify(d.sendOnce.mock.calls[0][2])).not.toContain(VTA)
+  })
+
+  it('works on a phone with no VTA linked: a no needs no address', async () => {
+    const d = deps({ vtaDid: () => undefined })
+    expect(await declineVtaAsk(link(), d)).toEqual({ kind: 'declined' })
+  })
+
+  it('answers the code once: after a no, a Yes sends nothing', async () => {
+    const d = deps()
+    await declineVtaAsk(link(), d)
+    expect(await answerVtaAsk(link(), d)).toEqual({ kind: 'used' })
+    expect(d.sendOnce).toHaveBeenCalledTimes(1)
+  })
+
+  it('a no that cannot be sent frees the code, and says it failed', async () => {
+    const used = usedIds()
+    const d = deps({ used, sendOnce: jest.fn(async () => Promise.reject(new Error('no route'))) })
+    expect(await declineVtaAsk(link(), d)).toEqual({ kind: 'failed' })
+    expect(used.kept.has(ID)).toBe(false)
+  })
+
+  it('sends nothing for a code that has expired', async () => {
+    const d = deps({ now: () => EXP + 120 })
+    expect(await declineVtaAsk(link(), d)).toEqual({ kind: 'expired' })
+    expect(d.sendOnce).not.toHaveBeenCalled()
+  })
+
+  it('builds the no from the id and the decision only', () => {
+    expect(vtaAskDecline('abc')).toEqual({ id: 'abc', decision: 'no' })
   })
 })

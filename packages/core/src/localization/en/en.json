@@ -3029,7 +3029,7 @@
   },
   "VtaAsk": {
     "ConfirmTitle": "Tell {{site}} which VTA to ask?",
-    "ConfirmBody": "The site will learn your VTA's address. It still can't see anything until you approve it in the next step. Nothing is sent until you tap Yes.",
+    "ConfirmBody": "Keyring sends the site your VTA's address right now, before you approve anything. The site still can't see anything in your VTA until you approve it. If you tap No, the site is only told no.",
     "ThisSite": "this site",
     "Name": "The site's name",
     "NameChecked": "Is this name checked?",
@@ -3047,8 +3047,10 @@
     "Failed": "Your VTA's address could not be sent. Check your connection, then scan the code again.",
     "Done": "Done",
     "WhatIsSent": "What is sent",
-    "OnlyTheAddress": "Your VTA's address only. It is sent from a one-time address, not from any of your identities.",
-    "Used": "You already answered this code. Nothing was sent again."
+    "OnlyTheAddress": "Your VTA's address, now, before you approve anything. Nothing else. It comes from a one-time address, not from any of your identities.",
+    "Used": "You already answered this code. Nothing was sent again.",
+    "Then": "Then",
+    "ThenConnect": "You connect the site's agent: give it a name, type the number the site shows, and approve."
   },
   "SharedConnectInvite": {
     "Button": "Show a code for any wallet app",
@@ -4424,5 +4426,27 @@
     "PersonasUnreadBody": "This phone couldn't read its community identities just now, so it can't tell yet whether you have one. Nothing was changed.",
     "CheckAgain": "Check again",
     "WhatItSawNotTold": "Stopped trying to tell it it was revoked, {{time}}"
+  },
+  "LinkedAgents": {
+    "StatusRevoking": "Revoke not finished",
+    "GrantPending": "Its access to your information hasn't ended yet.",
+    "GrantRefused": "Your VTA refused to end its access to your information.",
+    "GrantUnreachable": "We couldn't reach your VTA, so its access to your information hasn't ended.",
+    "EntryPending": "Its access to your memories and rooms hasn't ended yet.",
+    "EntryRefused": "Your VTA refused to end its access to your memories and rooms.",
+    "EntryUnreachable": "We couldn't reach your VTA, so its access to your memories and rooms hasn't ended.",
+    "BaseHeading": "Memories and rooms",
+    "InRooms": "In rooms: {{names}}.",
+    "NoRooms": "Not in any room.",
+    "HcpHeading": "Your information",
+    "Categories": "It can read your {{categories}}.",
+    "NoCategories": "It can't read any of your information.",
+    "RevokeBody": "This ends both kinds of access at once: your memories and rooms, and your information.",
+    "RevokeDone": "\"{{name}}\" is revoked. Both kinds of access have ended.",
+    "RevokeFailed": "Something went wrong. Try again.",
+    "PreviewTitle": "Linked agents preview",
+    "PreviewBanner": "Example data, for preview only",
+    "PreviewBannerBody": "These agents aren't real. Nothing you press here changes anything.",
+    "PreviewNotLinked": "Not linked: it shows as its own row."
   }
 }

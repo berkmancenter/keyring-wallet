@@ -18,6 +18,7 @@ import type { Agent } from '@credo-ts/core'
 import type { PersonaSignInIdentity } from '../module/signInSteps'
 
 import type { ApproverKeys } from './approverKey'
+import type { SentAnswer } from './answerCheck'
 import { approvedAnswer, declinedAnswer, signStepUpStatement } from './approverStatement'
 import { sendToTheCommunity, type CommunityReader } from './communityPost'
 import { withIdentityAgent } from './identitySignature'
@@ -48,6 +49,16 @@ export type Answering = {
   clock?: () => number
 }
 
+/** The community's reply, as it came, and what this phone sent, for `checkAnswer` to match the reply to. */
+export type Answered = { answer: unknown; sent: SentAnswer }
+
+/** The sent document's own id and thread, for the reply to be matched to it. */
+function sentOf(decision: SentAnswer['decision'], signed: Readonly<Record<string, unknown>>): SentAnswer {
+  const { id, threadId } = signed
+  if (typeof id !== 'string') throw new NotAnswered('notChecked')
+  return typeof threadId === 'string' ? { decision, id, threadId } : { decision, id }
+}
+
 /** Steps 1 and 2's checks, before the session: nothing is asked of the agent until they pass. */
 async function before(shown: ShownStepUp, { agent, identity, keys }: Answering): Promise<void> {
   if (!isCheckedStepUp(shown)) throw new NotAnswered('notChecked')
@@ -55,8 +66,8 @@ async function before(shown: ShownStepUp, { agent, identity, keys }: Answering):
   if (!(await readHolds(agent, keys))) throw new NotAnswered('linksUnread')
 }
 
-/** Approve: Face ID with the words in `prompt`. The community's answer, as it came. */
-export async function approveStepUp(shown: ShownStepUp, answering: Answering, prompt: string): Promise<unknown> {
+/** Approve: Face ID with the words in `prompt`. */
+export async function approveStepUp(shown: ShownStepUp, answering: Answering, prompt: string): Promise<Answered> {
   const { agent, identity, keys, communities, clock = Date.now } = answering
   await before(shown, answering)
   return withIdentityAgent(agent, shown.communityDid, identity, { keys, clock }, async (signOne) => {
@@ -64,16 +75,18 @@ export async function approveStepUp(shown: ShownStepUp, answering: Answering, pr
     const approver = await keys.signer(place, shown.approverDid, 'stepUp', prompt)
     const statement = await signStepUpStatement(shown, approver, clock)
     const signed = await signOne(approvedAnswer(shown, statement, clock()))
-    return sendToTheCommunity(signed, { communities, keys, clock })
+    const sent = sentOf('approved', signed)
+    return { answer: await sendToTheCommunity(signed, { communities, keys, clock }), sent }
   })
 }
 
-/** Decline: no Face ID, as nothing is approved. The community's answer, as it came. */
-export async function declineStepUp(shown: ShownStepUp, answering: Answering): Promise<unknown> {
+/** Decline: no Face ID, as nothing is approved. */
+export async function declineStepUp(shown: ShownStepUp, answering: Answering): Promise<Answered> {
   const { agent, identity, keys, communities, clock = Date.now } = answering
   await before(shown, answering)
   return withIdentityAgent(agent, shown.communityDid, identity, { keys, clock }, async (signOne) => {
     const signed = await signOne(declinedAnswer(shown, clock()))
-    return sendToTheCommunity(signed, { communities, keys, clock })
+    const sent = sentOf('declined', signed)
+    return { answer: await sendToTheCommunity(signed, { communities, keys, clock }), sent }
   })
 }

@@ -33,6 +33,7 @@ import { TOKENS, useServices } from '../container-api'
 import About from '../screens/About'
 import AutoLock from '../screens/AutoLock'
 import ConfigureMediator from '../screens/ConfigureMediator'
+import LinkedAgentsPreviewScreen from '../screens/agents/LinkedAgentsPreviewScreen'
 
 const SettingStack: React.FC = () => {
   const Stack = createStackNavigator<SettingStackParams>()
@@ -294,6 +295,16 @@ const SettingStack: React.FC = () => {
             }}
           />
         ) : null}
+        {/* The linked agent views over example data (plan §11 Q11). Only the Developer options screen opens it. */}
+        <Stack.Screen
+          name={Screens.LinkedAgentsPreview}
+          component={LinkedAgentsPreviewScreen}
+          options={{
+            title: t('LinkedAgents.PreviewTitle'),
+            headerBackTestID: testIdWithKey('Back'),
+            ...ScreenOptionsDictionary[Screens.LinkedAgentsPreview],
+          }}
+        />
       </Stack.Navigator>
     </Animated.View>
   )
