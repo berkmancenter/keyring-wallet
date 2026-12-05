@@ -12,8 +12,9 @@
  *
  * Where the administered VTA serves the HCP lane (`useHcpLane()`, Alberto 2026-12-02), this screen draws one list of both
  * kinds of agent (`OneList`): the base agents, then those with Memory access (`MemoryAccessRow` over
- * `useHcpConnections()`), whose rows open `HcpAgentDetails`. One Connect opens one scanner, and the code read decides the
- * path. Elsewhere (no VTA, a VTA without the lane, or no answer in time) the base list is drawn exactly as before, and no
+ * `useHcpConnections()`), whose rows open `HcpAgentDetails`. An HCP connection that an agent's own binding joins to it
+ * (`linked/rows.ts`, 12-05) is that agent's row and is not drawn again there. One Connect opens one scanner, and the
+ * code read decides the path. Elsewhere (no VTA, a VTA without the lane, or no answer in time) the base list is drawn exactly as before, and no
  * HCP hook is called. While the answer for this VTA is not in, a neutral loading state, so the tab never draws one list
  * and then the other.
  */
@@ -39,6 +40,8 @@ import { useHcpLane, useHcpPullRecheck } from '../../modules/connected-agents/hc
 import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
 import { useHcpCopy } from '../../modules/connected-agents/hcp/screens/useHcpCopy'
 import type { HcpConnection } from '../../modules/connected-agents/hcp/types'
+import { aiAgentRows } from '../../modules/connected-agents/linked/rows'
+import type { AgentConnection } from '../../modules/connected-agents/types'
 import MemoryAccessRow from '../../modules/connected-agents/components/MemoryAccessRow'
 import AgentListView, {
   type FirstTimeAgents,
@@ -416,6 +419,10 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & OneListProps> = ({ navigatio
  *   reconciled list replaces them when it does. With none to show past {@link LIST_LOAD_WAIT_MS}, they could not be read.
  * - **None is said only of a read that succeeded:** the hook's list is empty also after a read that failed, so "none" is
  *   taken from the phone's own records having been read here.
+ * - **One agent, one row (12-05).** A connection that an agent's binding joins to it (`aiAgentRows`, `linked/rows.ts`)
+ *   is drawn as that agent's row in the base list, and not here: it is neither a row, nor counted, nor a past row. The
+ *   agent-connect records are read with the phone's own HCP records, each time; until they are read, or when their
+ *   read fails, no connection is joined and each is drawn as its own row.
  */
 const WithMemoryAccess: React.FC<
   Pick<AiAgentsScreenProps, 'navigation'> & { children: (memory: MemoryAccess) => React.ReactElement }
@@ -423,7 +430,8 @@ const WithMemoryAccess: React.FC<
   const { connections, loading, refresh: refreshReconciled, pull: pullReconciled } = useHcpConnections()
   const { store } = useHcpPorts()
   // The VTA linked now: a row made through another says so (as the base list's rows do).
-  const { vtaDid } = useConnectedAgentsServices()
+  const services = useConnectedAgentsServices()
+  const { vtaDid } = services
   const live = useRef(true)
   useEffect(() => {
     live.current = true
@@ -432,14 +440,27 @@ const WithMemoryAccess: React.FC<
     }
   }, [])
   const [stored, setStored] = useState<HcpConnection[]>()
-  const readStored = useCallback(async () => {
+  // The agent-connect records, for the bindings that join a connection to its agent.
+  const [records, setRecords] = useState<AgentConnection[]>([])
+  const readRecords = useCallback(async () => {
     try {
-      const read = await store.list()
-      if (live.current) setStored(read)
+      const read = await services.listConnections()
+      if (live.current) setRecords(read)
     } catch {
-      // Not read: the reconciled list, or the wait's line, still comes.
+      // Not read: the last records read stand (none at first), so a connection is never hidden on a failed read.
     }
-  }, [store])
+  }, [services])
+  const readStored = useCallback(async () => {
+    const hcp = async () => {
+      try {
+        const read = await store.list()
+        if (live.current) setStored(read)
+      } catch {
+        // Not read: the reconciled list, or the wait's line, still comes.
+      }
+    }
+    await Promise.all([hcp(), readRecords()])
+  }, [store, readRecords])
   useEffect(() => {
     void readStored()
   }, [readStored])
@@ -450,7 +471,12 @@ const WithMemoryAccess: React.FC<
   const shown: HcpConnection[] | undefined =
     connections.length > 0 ? connections : landed.current || (stored && stored.length > 0) ? stored : undefined
   const list = shown ?? []
-  // A refresh reads the phone's own records again too (a revoke, or one removed, shows at once).
+  const now = new Date()
+  // The rows of their own: every connection but those an agent's binding joins to it. This list draws no linked row,
+  // so the linked switch's pair of link fields is not asked here (its own views are `linked/screens`).
+  const own = aiAgentRows(records, list, false, now.getTime()).flatMap((row) =>
+    row.kind === 'hcp' ? [row.connection] : []
+  ) // A refresh reads the phone's own records again too (a revoke, or one removed, shows at once).
   const refresh = useCallback(async () => {
     await Promise.all([refreshReconciled(), readStored()])
   }, [refreshReconciled, readStored])
@@ -544,19 +570,18 @@ const WithMemoryAccess: React.FC<
   }, [refresh])
   const open = revoking ? list.find((c) => hcpHandle(c) === revoking) : undefined
   useHoldsAgentCode(open !== undefined)
-  const now = new Date()
   // Ended rows (revoked or expired), as each row reads its own status.
-  const past = list.filter((c) => !hcpStatusLive(hcpStatusKept(c, now))).map(hcpHandle)
+  const past = own.filter((c) => !hcpStatusLive(hcpStatusKept(c, now))).map(hcpHandle)
 
   const memory: MemoryAccess = {
-    count: shown?.length,
+    count: shown === undefined ? undefined : own.length,
     failed: failed && shown === undefined,
     refresh,
     pull,
     tryAgain,
     past,
     removePast: () => void removePast(past),
-    rows: list.map((c) => (
+    rows: own.map((c) => (
       <MemoryAccessRow
         key={hcpHandle(c)}
         connection={c}
@@ -611,8 +636,8 @@ const LaneChecking: React.FC = () => {
 
 /**
  * On a VTA serving HCP: one list of every agent, with no tabs (Alberto, 2026-12-03). The agents that chat and join rooms
- * first, then those with Memory access; each row says which it is. An agent with both is two rows, never joined by name,
- * and each Revoke ends only its own.
+ * first, then those with Memory access; each row says which it is. An agent with both is one row, its agent-connect
+ * row, once its own signed binding names its HCP identity (12-05); never joined by name. Each Revoke ends only its own.
  *
  * "Connect an agent" opens one scanner, and the code decides the path (`openConnectFor`).
  */

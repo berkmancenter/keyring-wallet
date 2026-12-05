@@ -144,6 +144,14 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
     'one scan (12-05): the name the scanned code gave, used as the name with nothing to type; never "AI agent"',
   HcpChangeName: "one scan (12-05): opens the name field, pre-filled with the code's name, under that title",
   HcpNameThisSite: 'one scan (12-05): the HCP name step with no name from the code, where "Name this agent" was',
+  // Agent's own profile access, 12-05 (approved as written, kept here until §6 quotes them): the agent's details while
+  // the HCP connection its binding joins to it is live (`linked/rows.ts`, `profileAccessOf`).
+  ProfileAccessUntil: "agent's own profile access, 12-05: the details line while its grant is live, with its end",
+  ProfileAccess: "agent's own profile access, 12-05: as above, for a grant with no end",
+  StopProfileAccess: "agent's own profile access, 12-05: the button that ends only the grant, under that line",
+  StopProfileAccessTitle: "agent's own profile access, 12-05: the question before it, naming the agent",
+  StopProfileAccessBody: "agent's own profile access, 12-05: its body, saying the agent stays connected",
+  StopProfileAccessStop: "agent's own profile access, 12-05: the question's Stop button, beside Cancel",
 }
 
 /**

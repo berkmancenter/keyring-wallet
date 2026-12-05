@@ -412,6 +412,15 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AgentDetailsScreen.tsx -> chat/useAgentChat',
       'screens/agents/AgentDetailsScreen.tsx -> components/AgentActionNotice',
       'screens/agents/AgentDetailsScreen.tsx -> components/OwnerCheckLine',
+      // The agent's own profile access (12-05), only where the VTA serves HCP: the HCP connection its binding joins to
+      // it (read from the phone's own records), its end, and "Stop profile access", which ends only that grant through
+      // the HCP revoke; a stop not confirmed is said in the HCP revoke's own words.
+      'screens/agents/AgentDetailsScreen.tsx -> hcp/hooks',
+      'screens/agents/AgentDetailsScreen.tsx -> hcp/screens/useHcpCopy',
+      'screens/agents/AgentDetailsScreen.tsx -> hcp/status',
+      'screens/agents/AgentDetailsScreen.tsx -> hcp/types',
+      'screens/agents/AgentDetailsScreen.tsx -> hcp/useHcpLane',
+      'screens/agents/AgentDetailsScreen.tsx -> linked/rows',
       'screens/agents/AgentDetailsScreen.tsx -> memories',
       // F6 (run 1 on 283): "Belongs to"'s name, from the phone's records.
       'screens/agents/AgentDetailsScreen.tsx -> ownerName',
@@ -424,6 +433,7 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AgentDetailsScreen.tsx -> screens/ExtendSheet',
       'screens/agents/AgentDetailsScreen.tsx -> screens/KeepConnectedSheet',
       'screens/agents/AgentDetailsScreen.tsx -> screens/RevokeAgentSheet',
+      'screens/agents/AgentDetailsScreen.tsx -> types',
       'screens/agents/AgentMemoriesScreen.tsx -> ConnectedAgentsProvider',
       'screens/agents/AgentMemoriesScreen.tsx -> screens/DeleteMemorySheet',
       'screens/agents/AgentMemoriesScreen.tsx -> screens/MemoriesListView',
@@ -446,6 +456,9 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AiAgentsScreen.tsx -> hcp/types',
       // HCP only where the VTA serves it (Alberto, 2026-12-02): the tab asks the lane, not the flag.
       'screens/agents/AiAgentsScreen.tsx -> hcp/useHcpLane',
+      // One agent, one row (12-05): an HCP connection an agent's binding joins to it is drawn as that agent's row, not
+      // again among the Memory access rows. The records are read, never written.
+      'screens/agents/AiAgentsScreen.tsx -> linked/rows',
       // The filled-in pairing command on the connect form and the scan view's paste step, a stopgap until D63
       // (Alberto 12-02): the screens read it with usePairCommand for the row's Share. TODO(D63): remove.
       'screens/agents/AiAgentsScreen.tsx -> pairCommand',
@@ -455,6 +468,7 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AiAgentsScreen.tsx -> screens/ConnectScanView',
       // Notes about you, under the Memory access rows of the one list.
       'screens/agents/AiAgentsScreen.tsx -> screens/NotesAboutYou',
+      'screens/agents/AiAgentsScreen.tsx -> types',
       // The Requests row above the AI agents: the tab badge's target.
       'screens/agents/AiAgentsWithRequests.tsx -> components/RequestsWaitingRow',
       'screens/agents/ConnectAgentScreen.tsx -> ConnectedAgentsProvider',

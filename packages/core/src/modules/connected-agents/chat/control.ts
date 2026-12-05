@@ -15,6 +15,7 @@
  * | `keyring/agent/heartbeat/1.0` | from the agent | records `lastHeartbeatAt` |
  * | `keyring/agent/mention-report/1.0` | from the agent | `parseMentionReport`; on `ok` to `onMentionReport` |
  * | `keyring/agent/suggest-note/1.0` | from the agent | `parseSuggestNote`; on `ok` to `onSuggestNote` (plugin #110) |
+ * | `keyring/agent/hcp-binding/1.0` | from the agent | `readHcpBinding`; on `ok` stored as the record's `hcpBinding` (plugin #98) |
  * | `keyring/chat/1.0`, Keyring's own line | to the agent | {@link AgentControl.sendCredentialRemoved} (7.23 K23-d); intent first |
  *
  * **On the wire.** One DIDComm v2 plaintext per envelope: its `type` is the envelope's `type`, its `id` the envelope's
@@ -57,6 +58,12 @@
  *   is written to the profile here: only the person's "Add" on the card does that.
  * - **Chat** (`keyring/chat/1.0`) is handed to the listeners of {@link AgentControl.onChat} (fb-C4's hook). With none
  *   listening it throws, so the message stays queued, as the carrier does with no handler.
+ * - **The HCP binding** (plan §11 Q11; plugin #98, `./hcpBinding.ts`): read by `readHcpBinding` against the envelope's
+ *   issuer (the record's `agentDid`, already checked as the envelope's signer), its `issuedAt`, and the record's VTA,
+ *   with the HCP key's proof verified as that key. Read `ok`, it is stored on the record as `hcpBinding` (the HCP
+ *   `did:key` and when it was bound), with `store.update`, only while the record is `active` under that same key and
+ *   VTA; a newer binding replaces it, an older one never does. A refused one is an `hcpBindingRefused` receipt and
+ *   writes nothing. The AI agents list joins it with the HCP connection of that client (`../linked/rows.ts`).
  * - A type Keyring only sends (settings, room offer, revoked, grant) arriving here is `notForKeyring`, and nothing acts.
  *
  * `lastHeartbeatAt` and `lastReplyAt` are written onto the agent's record beside §3.11's members ({@link ChatLiveness});
@@ -97,6 +104,7 @@ import type { AgentChatCarrier, AgentChatInbound, CarrierResult } from './carrie
 import { agentChatConnectionId, type ChatIdentityKms, ensureChatIdentity } from './chatIdentity'
 import { isDrawableName, type MentionReport, type MentionReportRefusal, parseMentionReport } from './mentionReport'
 import { parseSuggestNote, type SuggestedNote, type SuggestNoteRefusal } from './suggestNote'
+import { type HcpBindingRefusal, readHcpBinding } from './hcpBinding'
 import {
   buildEnvelope,
   ENVELOPE_TYPE,
@@ -180,6 +188,7 @@ const BASE = {
   heartbeat: envelopeBaseType(ENVELOPE_TYPE.heartbeat),
   mentionReport: envelopeBaseType(ENVELOPE_TYPE.mentionReport),
   suggestNote: envelopeBaseType(ENVELOPE_TYPE.suggestNote),
+  hcpBinding: envelopeBaseType(ENVELOPE_TYPE.hcpBinding),
 } as const
 
 /** What the chat adds to an agent's record (§3.11 has `lastSeenAt`; the brief names these two). ISO instants. */
@@ -287,6 +296,13 @@ export type ControlReceipt =
   | { result: 'mentionReportRefused'; agentId: string; reason: MentionReportRefusal }
   | { result: 'suggestNote'; agentId: string }
   | { result: 'suggestNoteRefused'; agentId: string; reason: SuggestNoteRefusal }
+  /** The agent's HCP binding was stored on its record (`hcpBinding`). */
+  | { result: 'hcpBinding'; agentId: string }
+  /**
+   * Not stored: the vector's reason; `notActive` when the record is not `active` under that key and VTA now; `older`
+   * when it already holds a newer binding.
+   */
+  | { result: 'hcpBindingRefused'; agentId: string; reason: HcpBindingRefusal | 'notActive' | 'older' }
   | { result: 'notForKeyring'; agentId: string; type: string }
 
 /** A `keyring/chat/1.0` envelope from an agent, checked; for fb-C4. */
@@ -532,6 +548,7 @@ export class AgentControl {
       await this.heard(record.id, 'lastReplyAt', heardAt)
       return { result: 'suggestNote', agentId: record.id }
     }
+    if (base === BASE.hcpBinding) return this.hcpBinding(record, envelope, nowMs)
     // The rest are the types Keyring only sends (`receiveEnvelope` refuses one it does not know, `unknownType`).
     return { result: 'notForKeyring', agentId: record.id, type: envelope.type }
   }
@@ -581,6 +598,40 @@ export class AgentControl {
     if (!stored) return refuse('grantMoved')
     await deleteKeyed(this.deps.agent, RECORD_TYPE, ACCEPTANCE_REFUSAL, record.id).catch(() => undefined)
     return { result: 'accepted', agentId: record.id }
+  }
+
+  /**
+   * The HCP binding (plan §11 Q11): read against the envelope's issuer and `issuedAt` and the record's VTA, the HCP key's
+   * proof verified as that key; on `ok`, stored on the record unless the record already holds a newer one.
+   */
+  private async hcpBinding(record: AgentConnection, envelope: SignedEnvelope, nowMs: number): Promise<ControlReceipt> {
+    const current = (await this.deps.store.get(record.id)) ?? record
+    const read = await readHcpBinding(
+      envelope.payload,
+      { agent: envelope.issuer, vta: current.vtaDid, issuedAt: envelope.issuedAt },
+      (document, controller) =>
+        verifyDocumentProof(this.deps.agent, document, controller, { proofPurpose: 'assertionMethod' })
+    )
+    const refused = (reason: HcpBindingRefusal | 'notActive' | 'older'): ControlReceipt => {
+      this.deps.agent.config.logger.info(
+        `${LOG_PREFIX} an HCP binding from ${agentLabel(record.id)} was refused: ${reason}`
+      )
+      return { result: 'hcpBindingRefused', agentId: record.id, reason }
+    }
+    if (!read.ok) return refused(read.reason)
+    const { binding } = read
+    // When it was made, never later than its receipt.
+    const boundAt = iso(Math.min(Date.parse(binding.issuedAt), nowMs))
+    let kept: 'notActive' | 'older' | undefined = 'notActive'
+    await this.deps.store.update(record.id, (r) => {
+      if (r.state !== 'active' || r.agentDid !== binding.agent || r.vtaDid !== binding.vta) return r
+      kept = 'older'
+      if (r.hcpBinding && Date.parse(r.hcpBinding.boundAt) > Date.parse(boundAt)) return r
+      kept = undefined
+      return { ...r, hcpBinding: { hcpDid: binding.hcpClient, boundAt } }
+    })
+    if (kept) return refused(kept)
+    return { result: 'hcpBinding', agentId: record.id }
   }
 
   private readonly defaultVdcVerifier: VdcProofVerifier = (credential, controller) =>
