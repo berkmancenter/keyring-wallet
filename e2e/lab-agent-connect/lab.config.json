@@ -34,7 +34,7 @@
       "url": "https://github.com/albertoleon7794/vta-agent-memory.git",
       "branch": "integration/agent-connect",
       "version": "0.8.4",
-      "commit": "b787eb2db2fd4225aa896a02cd3ebcddcaf45440",
+      "commit": "d78a39892c69923498f78c873ae5b3607106eff3",
       "profile": "debug",
       "build": "cargo build --locked --bin vta-agent-memory, in a checkout at the commit above (run.mjs does it, under the lock)",
       "source": "plugin-src",
@@ -79,7 +79,7 @@
       }
     },
     "cli": {
-      "what": "the agent's Rust CLI, `vta-agent-memory hcp connect` (0.8.4, hcp feature), from Keyring's fork at the commit below: the head of integration/agent-connect, the commit pins.plugin names",
+      "what": "the agent's Rust CLI, `vta-agent-memory hcp connect` (0.8.4, hcp feature), from Keyring's fork at the commit below",
       "repository": "albertoleon7794/vta-agent-memory",
       "commit": "b787eb2db2fd4225aa896a02cd3ebcddcaf45440",
       "build": "cargo build --locked --release --features hcp --bin vta-agent-memory (rustc 1.95.0), in a checkout at the commit above; LAB_HCP_CLI_BIN points at it, or copy it to binary",
