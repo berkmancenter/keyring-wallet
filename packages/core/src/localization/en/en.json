@@ -4235,6 +4235,8 @@
     "TerminalHelper": "You'll run a command in a terminal on the computer where Claude Code runs. It shows a code to scan.",
     "PairCommandShareLine": "Send the pairing command to your computer and run it. It shows a code to scan.",
     "PairCommandHowTo": "How to set it up",
+    "PairShareStep1": "1. Pair it with Keyring:",
+    "PairShareStep2": "2. When that finishes, start your agent in the folder where you added the plugin to Claude Code (not the plugin's own folder), then say hi:",
     "NewMemory": "New memory",
     "NameThisMemory": "Name this memory",
     "CreateMemory": "Create",
