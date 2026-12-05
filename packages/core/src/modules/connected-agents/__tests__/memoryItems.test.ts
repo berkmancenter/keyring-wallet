@@ -11,15 +11,26 @@ import { MEMORY_LIST_TASK, type MemoryPort } from '../memories'
 import {
   addToProfileOffered,
   boundToAnAgent,
+  deleteMemoryItem,
+  deleteOffered,
+  editOffered,
   HIDDEN_KEY_PREFIXES,
   isOpenKey,
   itemWords,
   listMemoryItems,
   MEMORY_ITEMS_MAX_PAGES,
   MEMORY_ITEMS_PAGE,
+  MEMORY_VALUE_MAX_BYTES,
+  memoryTextTooLong,
+  type MemoryWritePort,
+  newNoteKey,
   NOT_PROFILE_KEY_PREFIXES,
+  NOTE_KEY,
+  personNote,
   profileFact,
   profileText,
+  saveMemoryItem,
+  utf8Bytes,
 } from '../memoryItems'
 import { agentRecord } from '../testing/fixtures'
 
@@ -116,9 +127,9 @@ describe('listMemoryItems (§3.19): vta/memory/list/0.3 with values, every page'
     expect(answer).toEqual({
       ok: true,
       items: [
-        { key: 'user/b', text: 'Newest', updatedAt: '2026-12-03T10:00:00Z' },
-        { key: 'user/c', text: 'Middle', updatedAt: '2026-11-20T10:00:00Z' },
-        { key: 'user/a', text: 'Oldest', updatedAt: '2026-11-01T10:00:00Z' },
+        { key: 'user/b', text: 'Newest', updatedAt: '2026-12-03T10:00:00Z', version: 1 },
+        { key: 'user/c', text: 'Middle', updatedAt: '2026-11-20T10:00:00Z', version: 1 },
+        { key: 'user/a', text: 'Oldest', updatedAt: '2026-11-01T10:00:00Z', version: 1 },
       ],
     })
     expect(sent).toEqual([
@@ -166,7 +177,7 @@ describe('listMemoryItems (§3.19): vta/memory/list/0.3 with values, every page'
           pluginRecord('Diet', 'Load when choosing food', 'Vegetarian since 2019'),
           '2026-12-02T10:00:00Z'
         ),
-        live('user/note-abcdefghij', '  I prefer mornings.  ', '2026-12-01T10:00:00Z'),
+        live('user/note-abcdefghij', '  I prefer mornings.  ', '2026-12-01T10:00:00Z', 7),
       ],
     ])
     const answer = await listMemoryItems(port, MEMORY)
@@ -178,8 +189,9 @@ describe('listMemoryItems (§3.19): vta/memory/list/0.3 with values, every page'
         record: true,
         profileText: 'Vegetarian since 2019',
         updatedAt: '2026-12-02T10:00:00Z',
+        version: 1,
       },
-      { key: 'user/note-abcdefghij', text: 'I prefer mornings.', updatedAt: '2026-12-01T10:00:00Z' },
+      { key: 'user/note-abcdefghij', text: 'I prefer mornings.', updatedAt: '2026-12-01T10:00:00Z', version: 7 },
     ])
   })
 
@@ -367,5 +379,190 @@ describe('"Add to my profile": where it is offered (§3.19)', () => {
     expect(HIDDEN_KEY_PREFIXES).toEqual(['archive/', 'credential/'])
     expect(isOpenKey('user/archive/x')).toBe(true)
     expect(isOpenKey('credentials/x')).toBe(true)
+  })
+})
+
+/** A refusal as `VtaClient` throws one (`vtaTaskRefusal`): its name and the VTA's code. */
+const refusal = (code: string) => Object.assign(new Error(code), { name: 'VtiRefusal', code })
+/** The VTA took the task and gave no answer in time (`VtaClient`'s `VtaNoAnswer`). */
+const noAnswer = () => Object.assign(new Error('no answer'), { name: 'VtaNoAnswer', code: 'vta:noAnswer' })
+
+function writePort(fail?: () => Error) {
+  const puts: Parameters<MemoryWritePort['put']>[0][] = []
+  const deletes: Parameters<MemoryWritePort['delete']>[0][] = []
+  const port: MemoryWritePort = {
+    async put(item) {
+      puts.push(item)
+      if (fail) throw fail()
+      return { version: 12 }
+    },
+    async delete(item) {
+      deletes.push(item)
+      if (fail) throw fail()
+      return { existed: true }
+    },
+  }
+  return { port, puts, deletes }
+}
+
+describe('"Add a memory" (§3.19, step 7.31 part 3): the key and the put', () => {
+  const bytes = (fill: number) => (length: number) => new Uint8Array(length).fill(fill)
+
+  it('a new key is user/note- and 10 base32 characters from the generator, nothing else', () => {
+    expect(newNoteKey(bytes(0))).toBe('user/note-aaaaaaaaaa')
+    expect(newNoteKey(bytes(31))).toBe('user/note-7777777777')
+    const seq = (length: number) => Uint8Array.from({ length }, (_, i) => i * 3)
+    expect(newNoteKey(seq)).toMatch(NOTE_KEY)
+    // CONTROL: a different draw is a different key.
+    expect(newNoteKey(bytes(1))).not.toBe(newNoteKey(bytes(2)))
+  })
+
+  it('puts the trimmed text under the key with expectedVersion 0, and no part of the text is in the key', async () => {
+    const { port, puts } = writePort()
+    const key = newNoteKey(() => Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]))
+    const text = '  I take the bus on Tuesdays.  '
+    expect(await saveMemoryItem(port, { contextId: MEMORY, key, text, expectedVersion: 0 })).toEqual({
+      ok: true,
+      version: 12,
+    })
+    expect(puts).toEqual([{ contextId: MEMORY, key, value: 'I take the bus on Tuesdays.', expectedVersion: 0 }])
+    const suffix = key.slice('user/note-'.length)
+    for (const word of ['take', 'bus', 'tuesdays', 'i-take'])
+      expect([word, suffix.includes(word)]).toEqual([word, false])
+  })
+
+  it('an edit sends the version it was given', async () => {
+    const { port, puts } = writePort()
+    await saveMemoryItem(port, {
+      contextId: MEMORY,
+      key: 'user/note-abcdefghij',
+      text: 'New words',
+      expectedVersion: 7,
+    })
+    expect(puts[0]).toMatchObject({ key: 'user/note-abcdefghij', value: 'New words', expectedVersion: 7 })
+  })
+
+  it('sends nothing for empty text, text over 64 KiB, or a key not of the note shape (archive/, credential/ too)', async () => {
+    const { port, puts } = writePort()
+    const ok = { contextId: MEMORY, key: 'user/note-abcdefghij', expectedVersion: 0 }
+    expect(await saveMemoryItem(port, { ...ok, text: '   ' })).toEqual({ ok: false, reason: 'invalid' })
+    expect(await saveMemoryItem(port, { ...ok, text: 'x'.repeat(MEMORY_VALUE_MAX_BYTES + 1) })).toEqual({
+      ok: false,
+      reason: 'tooLong',
+    })
+    for (const key of [
+      'archive/user/note-abcdefghij/v1',
+      'credential/urn%3Auuid%3A1',
+      'user/diet',
+      'user/note-ABCDEFGHIJ',
+      'user/note-abcdefghi',
+      'user/note-abcdefghijk',
+      'user/note-abcdefgh1j',
+    ])
+      expect([key, await saveMemoryItem(port, { ...ok, key, text: 'Words' })]).toEqual([
+        key,
+        { ok: false, reason: 'invalid' },
+      ])
+    expect(puts).toEqual([])
+    // CONTROL: exactly the limit is sent.
+    expect(await saveMemoryItem(port, { ...ok, text: 'x'.repeat(MEMORY_VALUE_MAX_BYTES) })).toMatchObject({ ok: true })
+    expect(puts).toHaveLength(1)
+  })
+
+  it('the limit counts UTF-8 bytes, not characters', () => {
+    expect(utf8Bytes('aé€😀')).toBe(1 + 2 + 3 + 4)
+    expect(memoryTextTooLong('€'.repeat(MEMORY_VALUE_MAX_BYTES / 3))).toBe(false)
+    expect(memoryTextTooLong('€'.repeat(MEMORY_VALUE_MAX_BYTES / 3 + 1))).toBe(true)
+    // Trimmed first: spaces around do not count.
+    expect(memoryTextTooLong(`  ${'x'.repeat(MEMORY_VALUE_MAX_BYTES)}  `)).toBe(false)
+  })
+
+  it.each([
+    ['vta/memory/put:valueTooLarge', 'tooLong'],
+    ['vta/memory/put:versionConflict', 'conflict'],
+    ['vta/memory/put:consentRequired', 'refused'],
+  ])('a refusal %s is %s', async (code, reason) => {
+    const { port } = writePort(() => refusal(code))
+    expect(
+      await saveMemoryItem(port, { contextId: MEMORY, key: 'user/note-abcdefghij', text: 'x', expectedVersion: 0 })
+    ).toEqual({ ok: false, reason })
+  })
+
+  it("the VTA's silence is noAnswer; CONTROL: anything else thrown is unreachable", async () => {
+    const item = { contextId: MEMORY, key: 'user/note-abcdefghij', text: 'x', expectedVersion: 0 }
+    expect(await saveMemoryItem(writePort(noAnswer).port, item)).toEqual({ ok: false, reason: 'noAnswer' })
+    expect(await saveMemoryItem(writePort(() => new Error('offline')).port, item)).toEqual({
+      ok: false,
+      reason: 'unreachable',
+    })
+  })
+})
+
+describe('which item gets which action (§3.19, "Add, Edit, Delete"): the key shape, actions only', () => {
+  it("a note-shaped key with a plain value is the person's shape: Edit (with a version) and Delete", () => {
+    const note = { key: 'user/note-abcdefghij', version: 4 }
+    expect(personNote(note)).toBe(true)
+    expect(editOffered(note)).toBe(true)
+    expect(deleteOffered(note)).toBe(true)
+  })
+
+  it('CONTROL: the same key holding a plugin record gets Delete only', () => {
+    const record = { key: 'user/note-abcdefghij', record: true as const, version: 4 }
+    expect(personNote(record)).toBe(false)
+    expect(editOffered(record)).toBe(false)
+    expect(deleteOffered(record)).toBe(true)
+  })
+
+  it('CONTROL: any other key gets Delete only, a plain value or not', () => {
+    for (const key of [
+      'user/diet',
+      'user/note-abcdefghi',
+      'user/note-abcdefghijk',
+      'user/note-ABCDEFGHIJ',
+      'note-abcdefghij',
+      'misc/user/note-abcdefghij',
+      'feedback/terse',
+    ]) {
+      expect([key, editOffered({ key, version: 4 })]).toEqual([key, false])
+      expect([key, deleteOffered({ key })]).toEqual([key, true])
+    }
+  })
+
+  it('CONTROL: a note with no listed version is not offered Edit (nothing to send as expectedVersion)', () => {
+    expect(editOffered({ key: 'user/note-abcdefghij' })).toBe(false)
+  })
+
+  it('archive/ and credential/ keys get no action', () => {
+    for (const key of ['archive/user/note-abcdefghij/v1', 'credential/urn%3Auuid%3A1']) {
+      expect([key, editOffered({ key, version: 4 }), deleteOffered({ key })]).toEqual([key, false, false])
+    }
+  })
+})
+
+describe('Delete (step 7.31 part 3): vta/memory/delete/0.3 of one item', () => {
+  it('sends the delete of that key in that memory', async () => {
+    const { port, deletes } = writePort()
+    expect(await deleteMemoryItem(port, { contextId: MEMORY, key: 'user/diet' })).toEqual({ ok: true })
+    expect(deletes).toEqual([{ contextId: MEMORY, key: 'user/diet' }])
+  })
+
+  it('sends nothing for an archive/ or credential/ key', async () => {
+    const { port, deletes } = writePort()
+    for (const key of ['archive/user/diet/v1', 'credential/urn%3Auuid%3A1', ''])
+      expect(await deleteMemoryItem(port, { contextId: MEMORY, key })).toEqual({ ok: false, reason: 'invalid' })
+    expect(deletes).toEqual([])
+  })
+
+  it('a failure is a value: no answer, unreachable, refused', async () => {
+    const item = { contextId: MEMORY, key: 'user/diet' }
+    expect(await deleteMemoryItem(writePort(noAnswer).port, item)).toEqual({ ok: false, reason: 'noAnswer' })
+    expect(await deleteMemoryItem(writePort(() => new Error('x')).port, item)).toEqual({
+      ok: false,
+      reason: 'unreachable',
+    })
+    expect(await deleteMemoryItem(writePort(() => refusal('vta/memory/delete:forbidden')).port, item)).toEqual({
+      ok: false,
+      reason: 'refused',
+    })
   })
 })

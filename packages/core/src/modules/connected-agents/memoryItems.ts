@@ -11,13 +11,15 @@
  * - {@link addToProfileOffered}: "Add to my profile" is offered on an item only in a memory bound to one of this phone's
  *   agents, only on a fact about the person ({@link profileFact}: a `user/` key, or a value that is not a record), never
  *   on an `archive/`, `credential/`, `feedback/`, `project/` or `reference/` key, and only where the VTA serves HCP.
+ * - "Add a memory", Edit and Delete (step 7.31 part 3): {@link newNoteKey}, {@link saveMemoryItem} and
+ *   {@link deleteMemoryItem}, and which item gets which action ({@link editOffered}, {@link deleteOffered}).
  *
  * Nothing here logs a key, a value or a context id.
  *
  * @module connected-agents/memoryItems
  */
 
-import { MEMORY_LIST_TASK, type MemoryPort } from './memories'
+import { MEMORY_LIST_TASK, type MemoryPort, randomContextSuffix } from './memories'
 import type { AgentConnection } from './types'
 
 /**
@@ -45,6 +47,8 @@ export type MemoryItemView = {
   profileText?: string
   /** The write that produced this version, as the VTA gives it (ISO 8601). */
   updatedAt?: string
+  /** The item's version as listed: what an edit sends as `expectedVersion`, so a change made since saves nothing. */
+  version?: number
 }
 
 export type MemoryItemsResult = { ok: true; items: MemoryItemView[] } | { ok: false }
@@ -145,6 +149,9 @@ export function itemWords(value: string): Pick<MemoryItemView, 'title' | 'text' 
     : { title: name, text: words, record: true, profileText: fact }
 }
 
+const isVersion = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+
 const at = (iso: string | undefined) => (iso === undefined ? NaN : Date.parse(iso))
 
 /** Newest first; an item with no readable date last; then by key, so the order does not move. */
@@ -175,7 +182,13 @@ export async function listMemoryItems(port: Pick<MemoryPort, 'task'>, contextId:
         ...(cursor ? { cursor } : {}),
       })) as { items?: unknown; nextCursor?: unknown }
       if (!answer || !Array.isArray(answer.items)) return { ok: false }
-      for (const item of answer.items as { key?: unknown; value?: unknown; deleted?: unknown; updatedAt?: unknown }[]) {
+      for (const item of answer.items as {
+        key?: unknown
+        value?: unknown
+        deleted?: unknown
+        updatedAt?: unknown
+        version?: unknown
+      }[]) {
         if (!item || item.deleted === true || typeof item.key !== 'string' || !isOpenKey(item.key)) continue
         if (typeof item.value !== 'string') continue
         const words = itemWords(item.value)
@@ -183,6 +196,7 @@ export async function listMemoryItems(port: Pick<MemoryPort, 'task'>, contextId:
           key: item.key,
           ...words,
           ...(typeof item.updatedAt === 'string' ? { updatedAt: item.updatedAt } : {}),
+          ...(isVersion(item.version) ? { version: item.version } : {}),
         })
       }
       if (typeof answer.nextCursor !== 'string' || answer.nextCursor === '')
@@ -246,4 +260,132 @@ export function addToProfileOffered(
   where: { memoryBound: boolean; hcpServed: boolean }
 ): boolean {
   return where.memoryBound && where.hcpServed && profileFact(item)
+}
+
+/**
+ * The key "Add a memory" writes (§3.19, "Keys Keyring writes"): `user/note-` and 10 random lowercase base32 characters
+ * from §3.15's generator ({@link randomContextSuffix}), never derived from the text, since key names are stored in
+ * plaintext.
+ */
+export const NOTE_KEY_PREFIX = 'user/note-'
+
+/** A key of the shape "Add a memory" writes, and nothing else: {@link NOTE_KEY_PREFIX} and 10 base32 characters. */
+export const NOTE_KEY = /^user\/note-[a-z2-7]{10}$/
+
+/** A fresh key for "Add a memory" ({@link NOTE_KEY_PREFIX}), from the phone's secure generator. */
+export function newNoteKey(randomBytes: (length: number) => Uint8Array): string {
+  return `${NOTE_KEY_PREFIX}${randomContextSuffix(randomBytes)}`
+}
+
+/**
+ * Whether an item has the shape of one the person added here: a {@link NOTE_KEY} key and a value that is plain text,
+ * not a plugin record. It decides which actions an item gets, and nothing else: it is not who wrote the item (anyone
+ * allowed to write the memory can write such a key), so nothing is labelled from it ("Saved by you" waits on the VTA
+ * returning writers, §10 item 28).
+ */
+export function personNote(item: Pick<MemoryItemView, 'key' | 'record'>): boolean {
+  return NOTE_KEY.test(item.key) && item.record !== true
+}
+
+/** "Edit" is offered on a {@link personNote} whose version was listed, so the edit can send it. */
+export function editOffered(item: Pick<MemoryItemView, 'key' | 'record' | 'version'>): boolean {
+  return personNote(item) && isVersion(item.version)
+}
+
+/** "Delete" is offered on every listed item, and never on an `archive/` or `credential/` key (which are not listed). */
+export function deleteOffered(item: Pick<MemoryItemView, 'key'>): boolean {
+  return isOpenKey(item.key)
+}
+
+/** The most a memory's value may hold: 64 KiB of UTF-8 (§3.19, "at most 64 KiB"). */
+export const MEMORY_VALUE_MAX_BYTES = 64 * 1024
+
+/** The UTF-8 length of `text`, a lone surrogate counted as the 3 bytes of the replacement character it is sent as. */
+export function utf8Bytes(text: string): number {
+  let bytes = 0
+  for (const ch of text) {
+    const cp = ch.codePointAt(0) ?? 0
+    bytes += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4
+  }
+  return bytes
+}
+
+/** Whether the trimmed text is over {@link MEMORY_VALUE_MAX_BYTES}: Save is off and nothing is sent. */
+export const memoryTextTooLong = (text: string): boolean => utf8Bytes(text.trim()) > MEMORY_VALUE_MAX_BYTES
+
+/** The two calls "Add a memory", Edit and Delete make (`VtaClient.memoryPut` and `memoryDelete`, held to 0.3). */
+export interface MemoryWritePort {
+  put(item: { contextId: string; key: string; value: string; expectedVersion?: number }): Promise<{ version: number }>
+  delete(item: { contextId: string; key: string }): Promise<{ existed: boolean }>
+}
+
+/**
+ * What a write failed on: `tooLong` (over the limit, or the VTA's `valueTooLarge`), `conflict` (the VTA's
+ * `versionConflict`: the item is not at the version sent, so nothing was saved), `noAnswer` (the VTA took the task and
+ * gave no answer in time, so it may have been done), `unreachable` (the VTA was not reached), `refused` (any other
+ * refusal), or `invalid` (nothing was sent).
+ */
+export type MemoryWriteFailure = 'tooLong' | 'conflict' | 'noAnswer' | 'unreachable' | 'refused' | 'invalid'
+
+export type MemoryItemSaveResult = { ok: true; version: number } | { ok: false; reason: MemoryWriteFailure }
+export type MemoryItemDeleteResult = { ok: true } | { ok: false; reason: Exclude<MemoryWriteFailure, 'tooLong'> }
+
+/** What a thrown write was: a VTA refusal by its code, the VTA's silence, or anything else as unreachable. */
+function failureOf(error: unknown): Exclude<MemoryWriteFailure, 'invalid'> {
+  if (typeof error === 'object' && error !== null) {
+    const { name, code } = error as { name?: unknown; code?: unknown }
+    if (name === 'VtiRefusal') {
+      if (typeof code === 'string' && code.endsWith(':valueTooLarge')) return 'tooLong'
+      if (typeof code === 'string' && code.endsWith(':versionConflict')) return 'conflict'
+      return 'refused'
+    }
+    if (name === 'VtaNoAnswer' || code === 'vta:noAnswer') return 'noAnswer'
+  }
+  return 'unreachable'
+}
+
+/**
+ * "Add a memory" and Edit (§3.19, step 7.31 part 3): `vta/memory/put/0.3` of the trimmed text under `key`, with
+ * `expectedVersion`: 0 for a new item (it applies only where no live item is, so a retry under the same key never makes
+ * a second copy), the version read for an edit (a change made since saves nothing). Only a {@link NOTE_KEY} key is
+ * written, so no other item, an `archive/` or `credential/` one among them, is ever changed here; that, empty text and
+ * text over {@link MEMORY_VALUE_MAX_BYTES} send nothing. Never throws.
+ */
+export async function saveMemoryItem(
+  port: Pick<MemoryWritePort, 'put'>,
+  item: { contextId: string; key: string; text: string; expectedVersion: number }
+): Promise<MemoryItemSaveResult> {
+  const value = typeof item.text === 'string' ? item.text.trim() : ''
+  if (!NOTE_KEY.test(item.key) || !isVersion(item.expectedVersion) || value === '')
+    return { ok: false, reason: 'invalid' }
+  if (memoryTextTooLong(value)) return { ok: false, reason: 'tooLong' }
+  try {
+    const { version } = await port.put({
+      contextId: item.contextId,
+      key: item.key,
+      value,
+      expectedVersion: item.expectedVersion,
+    })
+    return { ok: true, version }
+  } catch (error) {
+    return { ok: false, reason: failureOf(error) }
+  }
+}
+
+/**
+ * Delete (§3.19, step 7.31 part 3): `vta/memory/delete/0.3` of one listed item (the VTA keeps a tombstone). An
+ * `archive/` or `credential/` key sends nothing. Never throws.
+ */
+export async function deleteMemoryItem(
+  port: Pick<MemoryWritePort, 'delete'>,
+  item: { contextId: string; key: string }
+): Promise<MemoryItemDeleteResult> {
+  if (typeof item.key !== 'string' || item.key === '' || !deleteOffered(item)) return { ok: false, reason: 'invalid' }
+  try {
+    await port.delete({ contextId: item.contextId, key: item.key })
+    return { ok: true }
+  } catch (error) {
+    const reason = failureOf(error)
+    return { ok: false, reason: reason === 'tooLong' ? 'refused' : reason }
+  }
 }

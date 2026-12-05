@@ -8,6 +8,8 @@
  * - The sheet's "Add" calls only "Add a note"'s save (`useHcpActions().newMemory`) with the words as changed and the
  *   app's language; nothing is sent before it, and "Don't add" sends nothing.
  * - "Your memories": a row opens this screen for that memory, titled by its name (an unnamed one has none).
+ * - Step 7.31 part 3: "Add a memory" puts under a fresh `user/note-` key with `expectedVersion` 0 (the same key on a
+ *   retry), Edit sends the version listed, Delete asks first; each re-reads the memory, and no row says who saved it.
  */
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native'
 import React from 'react'
@@ -19,7 +21,13 @@ import {
 } from '../../../modules/connected-agents/ConnectedAgentsProvider'
 import { resetAddedToProfile } from '../../../modules/connected-agents/addedToProfile'
 import type { HcpAddMemoryInput, HcpAddMemoryResult } from '../../../modules/connected-agents/hcp/newMemory'
-import { itemWords, type MemoryItemsResult } from '../../../modules/connected-agents/memoryItems'
+import {
+  itemWords,
+  type MemoryItemDeleteResult,
+  type MemoryItemSaveResult,
+  type MemoryItemsResult,
+  NOTE_KEY,
+} from '../../../modules/connected-agents/memoryItems'
 import { agentRecord } from '../../../modules/connected-agents/testing/fixtures'
 import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
@@ -337,5 +345,207 @@ describe('"Your memories" opens a memory', () => {
     })
     await waitFor(() => expect(view.getByTestId(id('DeleteMemorySheet'))).toBeTruthy())
     expect(navigate).not.toHaveBeenCalled()
+  })
+})
+
+describe('"Add a memory", Edit and Delete (step 7.31 part 3)', () => {
+  const MINE = { key: 'user/note-abcdefghij', text: 'I prefer mornings.', version: 4 }
+  const AGENTS = {
+    key: 'user/diet',
+    title: 'Diet',
+    text: 'Vegetarian since 2019',
+    record: true as const,
+    profileText: 'Vegetarian since 2019',
+    version: 6,
+  }
+  const LISTED: MemoryItemsResult = { ok: true, items: [MINE, AGENTS] }
+  const KEYS = ['user/note-firstkey22', 'user/note-secndkey33', 'user/note-thirdkey44']
+
+  function writing(
+    save: (item: {
+      contextId: string
+      key: string
+      text: string
+      expectedVersion: number
+    }) => MemoryItemSaveResult = () => ({
+      ok: true,
+      version: 9,
+    }),
+    remove: () => MemoryItemDeleteResult = () => ({ ok: true })
+  ) {
+    let drawn = 0
+    const fns = {
+      listMemoryItems: jest.fn(async () => LISTED),
+      newMemoryNoteKey: jest.fn(() => KEYS[drawn++]),
+      saveMemoryItem: jest.fn(async (item: Parameters<typeof save>[0]) => save(item)),
+      deleteMemoryItem: jest.fn(async (): Promise<MemoryItemDeleteResult> => remove()),
+    }
+    return { fns, given: services(fns as Partial<ConnectedAgentsServices>) }
+  }
+  const opened = async (given: ConnectedAgentsServices) => {
+    const view = screen(UNBOUND, given)
+    await waitFor(() => expect(view.getAllByTestId(id('MemoryItemRow'))).toHaveLength(2))
+    return view
+  }
+  const typeAndSave = async (view: ReturnType<typeof screen>, text: string) => {
+    fireEvent.changeText(view.getByTestId(id('MemoryItemText')), text)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('MemoryItemSave')))
+    })
+  }
+
+  it('Add puts the text under user/note- and 10 base32 with expectedVersion 0, then says so and reads again', async () => {
+    const { fns, given } = writing()
+    const view = await opened(given)
+    fireEvent.press(view.getByTestId(id('MemoryItemsAddMemory')))
+    expect(fns.saveMemoryItem).not.toHaveBeenCalled()
+    await typeAndSave(view, 'Bus on Tuesdays')
+    expect(fns.saveMemoryItem).toHaveBeenCalledTimes(1)
+    const sent = fns.saveMemoryItem.mock.calls[0][0]
+    expect(sent).toEqual({ contextId: UNBOUND, key: KEYS[0], text: 'Bus on Tuesdays', expectedVersion: 0 })
+    expect(sent.key).toMatch(NOTE_KEY)
+    expect(sent.key.toLowerCase()).not.toMatch(/bus|tuesday/)
+    await waitFor(() => expect(fns.listMemoryItems).toHaveBeenCalledTimes(2))
+    expect(view.queryByTestId(id('MemoryItemEditSheet'))).toBeNull()
+    expect(within(view.getByTestId(id('MemoryItemsNotice'))).getByText('ConnectedAgents.MemorySavedToast')).toBeTruthy()
+  })
+
+  it.each([
+    ['unreachable', 'ConnectedAgents.MemoryItemNotSaved'],
+    ['noAnswer', 'ConnectedAgents.MemoryItemNoAnswer'],
+    ['tooLong', 'ConnectedAgents.MemoryItemTooLong'],
+  ] as const)('an Add that comes back %s says so in the sheet, and nothing is said saved', async (reason, words) => {
+    const { given } = writing(() => ({ ok: false, reason }))
+    const view = await opened(given)
+    fireEvent.press(view.getByTestId(id('MemoryItemsAddMemory')))
+    await typeAndSave(view, 'Bus on Tuesdays')
+    expect(within(view.getByTestId(id('MemoryItemOutcome'))).getByText(words)).toBeTruthy()
+    expect(view.queryByText('ConnectedAgents.MemorySavedToast')).toBeNull()
+  })
+
+  it('a retry after no answer goes under the same key, and its conflict is that first write: saved', async () => {
+    const answers: MemoryItemSaveResult[] = [
+      { ok: false, reason: 'noAnswer' },
+      { ok: false, reason: 'conflict' },
+    ]
+    const { fns, given } = writing(() => answers.shift() as MemoryItemSaveResult)
+    const view = await opened(given)
+    fireEvent.press(view.getByTestId(id('MemoryItemsAddMemory')))
+    await typeAndSave(view, 'Bus on Tuesdays')
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('MemoryItemSave')))
+    })
+    expect(fns.saveMemoryItem.mock.calls.map((c) => [c[0].key, c[0].expectedVersion])).toEqual([
+      [KEYS[0], 0],
+      [KEYS[0], 0],
+    ])
+    await waitFor(() => expect(view.getByText('ConnectedAgents.MemorySavedToast')).toBeTruthy())
+  })
+
+  it('CONTROL: a first-try conflict on Add is not saved, and the next try draws a new key', async () => {
+    const answers: MemoryItemSaveResult[] = [
+      { ok: false, reason: 'conflict' },
+      { ok: true, version: 3 },
+    ]
+    const { fns, given } = writing(() => answers.shift() as MemoryItemSaveResult)
+    const view = await opened(given)
+    fireEvent.press(view.getByTestId(id('MemoryItemsAddMemory')))
+    await typeAndSave(view, 'Bus on Tuesdays')
+    expect(view.getByText('ConnectedAgents.MemoryItemNotSaved')).toBeTruthy()
+    expect(view.queryByText('ConnectedAgents.MemorySavedToast')).toBeNull()
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('MemoryItemSave')))
+    })
+    expect(fns.saveMemoryItem.mock.calls.map((c) => c[0].key)).toEqual([KEYS[0], KEYS[1]])
+  })
+
+  it('Edit is on the person-shaped item only; it sends the version listed and the new text', async () => {
+    const { fns, given } = writing()
+    const view = await opened(given)
+    const rows = view.getAllByTestId(id('MemoryItemRow'))
+    expect(within(rows[0]).getByTestId(id('MemoryItemEdit'))).toBeTruthy()
+    // CONTROL: the agent's record has Delete only.
+    expect(within(rows[1]).queryByTestId(id('MemoryItemEdit'))).toBeNull()
+    expect(within(rows[1]).getByTestId(id('MemoryItemDelete'))).toBeTruthy()
+    fireEvent.press(within(rows[0]).getByTestId(id('MemoryItemEdit')))
+    expect(view.getByTestId(id('MemoryItemText')).props.value).toBe('I prefer mornings.')
+    await typeAndSave(view, 'I prefer evenings.')
+    expect(fns.saveMemoryItem.mock.calls[0][0]).toEqual({
+      contextId: UNBOUND,
+      key: MINE.key,
+      text: 'I prefer evenings.',
+      expectedVersion: 4,
+    })
+    expect(fns.newMemoryNoteKey).not.toHaveBeenCalled()
+    await waitFor(() => expect(view.getByText('ConnectedAgents.MemorySavedToast')).toBeTruthy())
+  })
+
+  it('an Edit whose version changed saves nothing and says so; closing reads the memory again', async () => {
+    const { fns, given } = writing(() => ({ ok: false, reason: 'conflict' }))
+    const view = await opened(given)
+    fireEvent.press(view.getByTestId(id('MemoryItemEdit')))
+    await typeAndSave(view, 'I prefer evenings.')
+    expect(view.getByText('ConnectedAgents.MemoryItemConflict')).toBeTruthy()
+    expect(view.queryByText('ConnectedAgents.MemorySavedToast')).toBeNull()
+    expect(fns.saveMemoryItem).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('MemoryItemCancel')))
+    })
+    await waitFor(() => expect(fns.listMemoryItems).toHaveBeenCalledTimes(2))
+  })
+
+  it('Delete asks first; "Delete" sends the delete of that item and reads again', async () => {
+    const { fns, given } = writing()
+    const view = await opened(given)
+    fireEvent.press(within(view.getAllByTestId(id('MemoryItemRow'))[1]).getByTestId(id('MemoryItemDelete')))
+    expect(view.getByTestId(id('MemoryItemDeleteSheet'))).toBeTruthy()
+    expect(fns.deleteMemoryItem).not.toHaveBeenCalled()
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('MemoryItemDeleteConfirm')))
+    })
+    expect(fns.deleteMemoryItem).toHaveBeenCalledWith({ contextId: UNBOUND, key: AGENTS.key })
+    await waitFor(() => expect(fns.listMemoryItems).toHaveBeenCalledTimes(2))
+    expect(view.queryByTestId(id('MemoryItemDeleteSheet'))).toBeNull()
+    expect(view.queryByText('ConnectedAgents.MemoryItemDeleteFailed')).toBeNull()
+  })
+
+  it('CONTROL: "Keep" sends nothing', async () => {
+    const { fns, given } = writing()
+    const view = await opened(given)
+    fireEvent.press(view.getAllByTestId(id('MemoryItemDelete'))[0])
+    fireEvent.press(view.getByTestId(id('MemoryItemDeleteKeep')))
+    await act(async () => undefined)
+    expect(view.queryByTestId(id('MemoryItemDeleteSheet'))).toBeNull()
+    expect(fns.deleteMemoryItem).not.toHaveBeenCalled()
+  })
+
+  it('a delete that fails keeps the item and says "Couldn\'t delete it. Try again."', async () => {
+    const { given } = writing(undefined, () => ({ ok: false, reason: 'unreachable' }))
+    const view = await opened(given)
+    await act(async () => {
+      fireEvent.press(view.getAllByTestId(id('MemoryItemDelete'))[0])
+    })
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('MemoryItemDeleteConfirm')))
+    })
+    await waitFor(() => expect(view.getByText('ConnectedAgents.MemoryItemDeleteFailed')).toBeTruthy())
+    expect(view.getAllByTestId(id('MemoryItemRow'))).toHaveLength(2)
+    expect(view.getByText('I prefer mornings.')).toBeTruthy()
+  })
+
+  it('no row, and no sheet, says who saved an item', async () => {
+    const { given } = writing()
+    const view = await opened(given)
+    expect(JSON.stringify(view.toJSON())).not.toMatch(/SavedBy|Saved by/)
+    fireEvent.press(view.getByTestId(id('MemoryItemEdit')))
+    expect(JSON.stringify(view.toJSON())).not.toMatch(/SavedBy|Saved by|EditMakesItYours/)
+  })
+
+  it('CONTROL: services without the writes draw no Add, Edit or Delete', async () => {
+    const view = await opened(services({ listMemoryItems: jest.fn(async () => LISTED) }))
+    await act(async () => undefined)
+    expect(view.queryByTestId(id('MemoryItemsAddMemory'))).toBeNull()
+    expect(view.queryByTestId(id('MemoryItemEdit'))).toBeNull()
+    expect(view.queryByTestId(id('MemoryItemDelete'))).toBeNull()
   })
 })
