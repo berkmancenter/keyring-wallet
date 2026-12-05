@@ -154,7 +154,7 @@ describe('one scan: a code that also names an agent', () => {
   it('goes on to "Connect an agent" with the agent\'s link once the address is sent', async () => {
     const onConnect = jest.fn()
     const tree = await show(
-      connecting({ answer: jest.fn(async () => ({ kind: 'sent', hcpLink: HCP_LINK })) }),
+      connecting({ answer: jest.fn(async (): Promise<VtaAskSendResult> => ({ kind: 'sent', hcpLink: HCP_LINK })) }),
       LINK,
       onConnect
     )
@@ -165,14 +165,20 @@ describe('one scan: a code that also names an agent', () => {
   })
 
   it('with HCP off (no "Connect an agent"), just says it was sent', async () => {
-    const tree = await show(connecting({ answer: jest.fn(async () => ({ kind: 'sent', hcpLink: HCP_LINK })) }))
+    const tree = await show(
+      connecting({ answer: jest.fn(async (): Promise<VtaAskSendResult> => ({ kind: 'sent', hcpLink: HCP_LINK })) })
+    )
     await press(tree, VtaAskIds.yes)
     expect(tree.getByText('VtaAsk.Sent')).toBeTruthy()
   })
 
   it('does not go on when the send did not go through', async () => {
     const onConnect = jest.fn()
-    const tree = await show(connecting({ answer: jest.fn(async () => ({ kind: 'failed' })) }), LINK, onConnect)
+    const tree = await show(
+      connecting({ answer: jest.fn(async (): Promise<VtaAskSendResult> => ({ kind: 'failed' })) }),
+      LINK,
+      onConnect
+    )
     await press(tree, VtaAskIds.yes)
     expect(onConnect).not.toHaveBeenCalled()
     expect(tree.getByText('VtaAsk.Failed')).toBeTruthy()
