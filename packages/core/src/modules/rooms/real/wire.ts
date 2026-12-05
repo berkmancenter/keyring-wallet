@@ -452,6 +452,8 @@ export interface RecordMeta {
   updatedAt?: string
   title?: string
   author?: string
+  /** The epoch the record's current version was sealed under, where the listing says (sealed rooms). */
+  epoch?: number
   /**
    * Only a member's name record: an open room's listing names each record's `kind` (browse 0.4, `RecordMetadataV3`),
    * and only {@link MEMBER_PROFILE_KIND} is kept, so such a record is never drawn as a note before it is read. A read
@@ -518,6 +520,7 @@ export function parseBrowse(payload: unknown): {
         title: str(r.title),
         author: str(r.author),
         ...(r.kind === MEMBER_PROFILE_KIND ? { kind: MEMBER_PROFILE_KIND } : {}),
+        ...(int(r.epoch) !== undefined ? { epoch: int(r.epoch) } : {}),
         ...hostMeta(r),
       },
     ]
