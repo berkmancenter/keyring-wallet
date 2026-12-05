@@ -359,7 +359,12 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
   })
 
   it("sends each re-issued grant through the chat's control, the vdc repair's last step (fb-P1c)", async () => {
-    const { session } = fakeSession('did:peer:2.admin')
+    // The VTA still lists the agent's entry: with none, the reconcile would mark it "Access ended" (12-05).
+    const listed = { entry: { subject: 'did:key:z6MkA', role: 'application' }, deviceId: agentRecord().deviceId }
+    const vta = { matches: [listed] }
+    const { session } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: () => ({ complete: true, matches: vta.matches }),
+    })
     const a = agent()
     // The re-issued agent has taken its introduction: a grant send asks that first (IN-1230).
     await new AgentConnectionStore(a).put(agentRecord({ id: 'did:key:z6MkA', ...answeredIntroduction() }))
@@ -378,6 +383,13 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
     // control: with nothing re-issued, nothing is sent.
     sendVdcGrant.mockClear()
     await services.reconcile()
+    expect(sendVdcGrant).not.toHaveBeenCalled()
+    // 12-05: once a full listing no longer shows the entry, the agent is marked "Access ended", and a grant re-issued
+    // for it is not sent.
+    vta.matches = []
+    ;(reissueDueGrants as jest.Mock).mockImplementationOnce(async () => ({ reissued: ['did:key:z6MkA'], failed: [] }))
+    await services.reconcile()
+    expect(await new AgentConnectionStore(a).get('did:key:z6MkA')).toHaveProperty('entryGoneAt')
     expect(sendVdcGrant).not.toHaveBeenCalled()
   })
 
