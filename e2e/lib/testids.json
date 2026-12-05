@@ -1547,6 +1547,10 @@
     "RemoteVrcNotificationsTurnOn": ["src/modules/vrc/components/RemoteVrcNotificationsAsk.tsx"],
     "RemoveFromWallet": ["src/components/record/RecordRemove.tsx"],
     "RemovedPhone": ["src/modules/trust-tasks/screens/RemovedPhoneCard.tsx"],
+    "RequestApproveOnMemoryAccess": [
+      "src/modules/trust-tasks/screens/MyAgent.ids.ts",
+      "src/modules/trust-tasks/screens/RequestCard.tsx"
+    ],
     "RequestAsks": [
       "src/modules/trust-tasks/screens/RequestCard.tsx",
       "src/modules/trust-tasks/screens/VtaRequests.tsx"
@@ -3145,6 +3149,9 @@
     },
     {
       "src/modules/trust-tasks/screens/MyAgent.tsx": "MyAgentIds.approveConsentButton"
+    },
+    {
+      "src/modules/trust-tasks/screens/MyAgent.tsx": "MyAgentIds.approveOnMemoryAccess"
     },
     {
       "src/modules/trust-tasks/screens/MyAgent.tsx": "MyAgentIds.awaitingConsent"

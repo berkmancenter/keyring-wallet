@@ -11,6 +11,7 @@ export const MyAgentIds = {
   noApprovals: 'MyAgentNoApprovals',
   approvalCard: 'MyAgentApprovalCard',
   approveConsentButton: 'ApproveConsentButton',
+  approveOnMemoryAccess: 'RequestApproveOnMemoryAccess',
   denyConsentButton: 'DenyConsentButton',
   approvalDecided: 'MyAgentApprovalDecided',
   noInvitations: 'MyAgentNoInvitations',

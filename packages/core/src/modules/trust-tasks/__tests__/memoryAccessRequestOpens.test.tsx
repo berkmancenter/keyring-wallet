@@ -4,7 +4,7 @@
  * the stack has no memory-access approval screen (memory access off).
  */
 import { useNavigation } from '@react-navigation/native'
-import { act, fireEvent, render } from '@testing-library/react-native'
+import { act, fireEvent, render, within } from '@testing-library/react-native'
 import React from 'react'
 
 import { useAgent } from '@bifold/react-hooks'
@@ -119,13 +119,20 @@ describe('a memory-access request in Requests', () => {
     expect(tree.queryByTestId(id('MemoryAccessRequest_zQmOtherDigest'))).toBeNull()
   })
 
-  // control: where the stack has no memory-access approval screen (memory access off), nothing new is drawn.
-  it('control: without the memory-access approval screen in the stack, it stays the request card', async () => {
+  // Where the stack has no memory-access approval screen (memory access off), it is the request card.
+  it('a memory-access request can be approved only on the memory-access approval screen: without it in the stack, its card offers Decline and says where to approve', async () => {
     withRoutes([Screens.AiAgents, Screens.VtaRequests])
     const tree = await show()
     expect(tree.queryByTestId(id('MemoryAccessRequest'))).toBeNull()
-    expect(tree.getByTestId(id('AgentApprovalCard_digest-1'))).toBeTruthy()
-    expect(tree.getAllByTestId(id('ApproveConsentButton'))).toHaveLength(2)
+    const card = within(tree.getByTestId(id('AgentApprovalCard_digest-1')))
+    expect(card.queryByTestId(id('ApproveConsentButton'))).toBeNull()
+    expect(card.getByTestId(id('DenyConsentButton'))).toBeTruthy()
+    expect(card.getByTestId(id('RequestApproveOnMemoryAccess'))).toHaveTextContent('Requests.ApproveOnMemoryAccess')
+    // control: another kind of request keeps Approve and Decline, and no such line.
+    const plain = within(tree.getByTestId(id('AgentApprovalCard_zQmOtherDigest')))
+    expect(plain.getByTestId(id('ApproveConsentButton'))).toBeTruthy()
+    expect(plain.getByTestId(id('DenyConsentButton'))).toBeTruthy()
+    expect(plain.queryByTestId(id('RequestApproveOnMemoryAccess'))).toBeNull()
   })
 })
 

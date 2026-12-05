@@ -1105,6 +1105,7 @@
     "TaskDeviceSetWake": "change how it wakes a device",
     "AsksSomething": "{{requester}} asks your agent to do something Keyring can't describe yet.",
     "AsksForMemoryAccess": "“{{name}}” asks for access to your memories.",
+    "ApproveOnMemoryAccess": "Open memory access to approve this.",
     "TaskName": "Technical name",
     "VerbSee": "look at {{thing}}",
     "VerbAdd": "add to {{thing}}",
