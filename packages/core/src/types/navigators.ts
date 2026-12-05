@@ -126,6 +126,8 @@ export enum Screens {
   AgentChat = 'Agent chat',
   // The VTA's own screens, under Settings once agent connect is on (§7.8).
   MyVta = 'My VTA',
+  // The linked agent views over example data (plan §11 Q11), opened only from Developer options.
+  LinkedAgentsPreview = 'Linked agents preview',
 }
 
 export enum Stacks {
@@ -387,6 +389,8 @@ export type SettingStackParams = {
   [Screens.MyProfiles]: undefined
   // "My VTA" (agent connect on only): the VTA's screens, moved here from the My Agent tab (§7.8).
   [Screens.MyVta]: NavigatorScreenParams<MyAgentStackParams> | undefined
+  // The linked agent views over example data (Developer options only).
+  [Screens.LinkedAgentsPreview]: undefined
 }
 
 export type NotificationStackParams = {

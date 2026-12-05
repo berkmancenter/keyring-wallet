@@ -456,6 +456,15 @@ describe('ConnectedAgents words', () => {
       'screens/agents/HcpNoticePoll.tsx -> hcp/hooks',
       'screens/agents/HcpWhatItSawScreen.tsx -> hcp/hooks',
       'screens/agents/HcpWhatItSawScreen.tsx -> hcp/screens/HcpWhatItSawView',
+      // Q11 piece 2: the linked views over made-up example records, opened only from Developer options. It reads no
+      // store and revokes nothing.
+      'screens/agents/LinkedAgentsPreviewScreen.tsx -> components/AgentMark',
+      'screens/agents/LinkedAgentsPreviewScreen.tsx -> components/agentStyle',
+      'screens/agents/LinkedAgentsPreviewScreen.tsx -> linked/examples',
+      'screens/agents/LinkedAgentsPreviewScreen.tsx -> linked/rows',
+      'screens/agents/LinkedAgentsPreviewScreen.tsx -> linked/screens/LinkedAgentDetailsView',
+      'screens/agents/LinkedAgentsPreviewScreen.tsx -> linked/screens/LinkedAgentRow',
+      'screens/agents/LinkedAgentsPreviewScreen.tsx -> linked/screens/LinkedRevokeSheet',
       // 283.9 (eb): a room's persona held by another VTA, named as the picker names one.
       'screens/agents/actingAsOtherVta.ts -> personaNames',
       // The owner's confirmation helper, in its own file since #1327: it answers with the line's type and words.

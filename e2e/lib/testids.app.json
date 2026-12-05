@@ -26,6 +26,7 @@
     "DetailsText": ["src/errors/components/ErrorInfoCard.tsx"],
     "DevPracticeRequest": ["src/screens/Developer.tsx"],
     "DeveloperCounter": ["src/screens/Preface.tsx"],
+    "DeveloperLinkedAgentsPreview": ["src/screens/Developer.tsx"],
     "DeveloperMediator": ["src/screens/Developer.tsx"],
     "DeveloperMediatorCopy": ["src/screens/Developer.tsx"],
     "DeveloperMediatorValue": ["src/screens/Developer.tsx"],

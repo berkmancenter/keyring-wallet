@@ -201,6 +201,7 @@ const translation = {
     "EnableSharedConnect": "Se connecter avec un code partagé (expérimental)",
     "EnableSharedConnectInvite": "Afficher un code à scanner par d'autres (expérimental ; nécessite l'option ci-dessus)",
     "EnableD63Pairing": "Associer des agents avec un numéro du terminal (expérimental)",
+    "LinkedAgentsPreview": "Aperçu des agents liés (données d'exemple)",
     "EnableTrustedApprovers": "Approbateurs de confiance : une personne de confiance approuve pour vous (expérimental). Activez-le sur les deux téléphones : tant qu'il est désactivé, les demandes pour devenir approbateur sont ignorées.",
     "EnableStateVerifiedApprovers": "Approbateurs vérifiés par l'État : vérifier la carte de tuteur d'un approbateur (expérimental)",
     "EnableTrustTestState": "Faire confiance à l'État de test (K0), pour les tests uniquement",
