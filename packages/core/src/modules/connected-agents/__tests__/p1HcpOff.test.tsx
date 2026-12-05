@@ -57,6 +57,7 @@ jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 const mockLane: { current?: 'checking' | 'hcp' | 'base' } = {}
 jest.mock('../hcp/useHcpLane', () => ({
   useHcpLane: () => mockLane.current ?? (jest.requireActual('../hcp/hcpFlag').isHcpEnabled() ? 'hcp' : 'base'),
+  useHcpPullRecheck: () => () => undefined,
 }))
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
 jest.mock('../../../components/misc/ScanCamera', () => ({ __esModule: true, default: () => null }))

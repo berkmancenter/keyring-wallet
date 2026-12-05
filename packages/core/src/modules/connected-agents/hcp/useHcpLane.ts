@@ -9,18 +9,25 @@
  *   might replace.
  *
  * `focused`: the tab is shown. Each time it is shown again, a VTA that gave no list is asked again (`hcpServed.ts`
- * bounds how often); a definite answer is not asked again.
+ * bounds how often); a definite answer is not asked again on a visit. A pull to refresh asks a "notServed" VTA again,
+ * live (`useHcpPullRecheck`).
  *
  * @module connected-agents/hcp/useHcpLane
  */
-import { useEffect, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useSyncExternalStore } from 'react'
 
 import { useAppAgent } from '../../../utils/agent'
 import { vtaAgent } from '../../trust-tasks/module/vtaAgent'
 import { administeredVtaDid } from '../ConnectedAgentsRoot'
 
 import { isHcpEnabled } from './hcpFlag'
-import { checkHcpServed, hcpServedKnown, subscribeHcpServed } from './hcpServed'
+import {
+  checkHcpServed,
+  HCP_DISCOVERY_TIMEOUT_MS,
+  hcpServedKnown,
+  recheckHcpServed,
+  subscribeHcpServed,
+} from './hcpServed'
 
 export type HcpLane = 'checking' | 'hcp' | 'base'
 
@@ -43,4 +50,21 @@ export function useHcpLane(focused = true): HcpLane {
   if (!vtaDid) return 'base'
   if (!agent || known.vtaDid !== vtaDid || known.served === 'checking') return 'checking'
   return known.served === 'served' ? 'hcp' : 'base'
+}
+
+/**
+ * For a pull to refresh on the AI agents tab. Where the answer kept for this phone's VTA is "notServed", the VTA is asked
+ * once more, live (`vtaAgent.servedTypesNow`), past the task list the phone kept. A VTA upgraded since then shows its
+ * Memory access side after a pull, with no code scanned. What is shown stays while it is asked, so the list never goes
+ * blank. A visit asks nothing more. It fails closed: no list, an error or a timeout leaves "notServed"
+ * (`recheckHcpServed`).
+ */
+export function useHcpPullRecheck(): () => void {
+  const { agent } = useAppAgent()
+  const vtaDid = useSyncExternalStore(vtaAgent.subscribe, administeredVta)
+  const on = isHcpEnabled()
+  return useCallback(() => {
+    if (!on || !agent || !vtaDid) return
+    void recheckHcpServed(vtaDid, () => vtaAgent.servedTypesNow(agent), HCP_DISCOVERY_TIMEOUT_MS, { keepShown: true })
+  }, [on, agent, vtaDid])
 }

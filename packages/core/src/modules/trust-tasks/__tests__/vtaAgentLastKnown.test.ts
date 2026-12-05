@@ -476,6 +476,37 @@ describe('which tasks the agent serves', () => {
   })
 })
 
+describe('asked live now, past the kept answer', () => {
+  it('asks the agent even with an answer kept, keeps the new one, and moves the stamp', async () => {
+    const phone = linkedPhone({ served: { types: [A], at: START - DAY } })
+    await phone.start()
+    await expect(phone.vta.servedTypes(agent)).resolves.toEqual([A])
+    await expect(phone.vta.servedTypesNow(agent)).resolves.toEqual([A, B])
+    expect(mockClient.supportedTypes).toHaveBeenCalledTimes(1)
+    expect(phone.vta.servedTypesStamp()).toBe(1)
+    // From then on the kept answer is the new one, and the wait does not ask again.
+    await expect(phone.vta.servedTypes(agent)).resolves.toEqual([A, B])
+    await phone.pass(AGENT_LAST_KNOWN_REFRESH_AFTER_MS)
+    expect(mockClient.supportedTypes).toHaveBeenCalledTimes(1)
+  })
+
+  it('an agent that cannot be asked rejects, and the kept answer stays', async () => {
+    const phone = linkedPhone({ served: { types: [A], at: START - DAY } })
+    await phone.start()
+    mockClient.supportedTypes.mockRejectedValueOnce(new Error('offline'))
+    await expect(phone.vta.servedTypesNow(agent)).rejects.toThrow('offline')
+    await expect(phone.vta.servedTypes(agent)).resolves.toEqual([A])
+    expect(phone.vta.servedTypesStamp()).toBe(0)
+  })
+
+  it('control: the kept answer alone does not ask the agent', async () => {
+    const phone = linkedPhone({ served: { types: [A], at: START - DAY } })
+    await phone.start()
+    await expect(phone.vta.servedTypes(agent)).resolves.toEqual([A])
+    expect(mockClient.supportedTypes).not.toHaveBeenCalled()
+  })
+})
+
 describe('a task the agent refuses as one it does not serve', () => {
   const unserved = () => new VtiRefusal('unsupportedVersion', 'rooms/keys/browse/0.4 is not served')
 
