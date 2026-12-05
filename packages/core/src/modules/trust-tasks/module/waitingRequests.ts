@@ -77,9 +77,22 @@ export function useWaitingRequestsCount(clock: () => number = Date.now): number 
   return waiting.length
 }
 
+/**
+ * The My Agent tab's name: "AI agents" with agent connect on, where the tab opens on the AI agents list; "My Agent"
+ * with it off, where it opens on the VTA's own screens.
+ */
+export function myAgentTabName(t: TFunction, agentConnect: boolean): string {
+  return t(agentConnect ? 'TabStack.AiAgents' : 'TabStack.MyAgent') as string
+}
+
 /** The My Agent tab's badge and spoken label for a count of waiting requests. */
-export function myAgentTabBadge(count: number, t: TFunction): { badge: number | undefined; label: string } {
+export function myAgentTabBadge(
+  count: number,
+  t: TFunction,
+  agentConnect = false
+): { badge: number | undefined; label: string } {
+  const name = myAgentTabName(t, agentConnect)
   return count > 0
-    ? { badge: count, label: `${t('TabStack.MyAgent')}, ${t('TabStack.RequestsWaiting', { count })}` }
-    : { badge: undefined, label: t('TabStack.MyAgent') as string }
+    ? { badge: count, label: `${name}, ${t('TabStack.RequestsWaiting', { count })}` }
+    : { badge: undefined, label: name }
 }

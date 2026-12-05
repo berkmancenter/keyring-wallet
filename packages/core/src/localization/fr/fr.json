@@ -1082,6 +1082,7 @@
     "Wallet": "Portefeuille",
     "Contacts": "Contacts",
     "MyAgent": "Mon agent",
+    "AiAgents": "Agents IA",
     "RequestsWaiting_one": "1 demande en attente",
     "RequestsWaiting_other": "{{count}} demandes en attente"
   },
