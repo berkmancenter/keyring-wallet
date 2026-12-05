@@ -164,7 +164,6 @@ describe('a revoke whose notice waits (C)', () => {
       [{ state: 'nothingDisclosed' }, en('RevokeNothingDisclosed')],
       [{ state: 'ended' }, en('RevokeAlreadyEnded', { name: NAME })],
       [{ state: 'disconnected' }, en('RevokeAlreadyDisconnected', { name: NAME })],
-      [{ state: 'telling', vtaRevoked: true }, en('RevokeWaitingForAgent')],
     ]
     for (const [notice, words] of cases) {
       const view = render(line(revoked(notice)))
@@ -172,6 +171,62 @@ describe('a revoke whose notice waits (C)', () => {
       expect(said(view)).toBe(words)
       view.unmount()
     }
+  })
+
+  // The VTA's grant list shows the grant revoked while the notice still waits (`vtaRevoked`, read from about 2 minutes):
+  // the same waiting notice, so the same rule, "Telling…" before 10 s and the later line from then.
+  const waiting = () =>
+    revoked({ state: 'telling', lastPolledAt: new Date(Date.now()).toISOString(), vtaRevoked: true })
+  const WAITING = en('RevokeWaitingForAgent')
+
+  it('the waiting state after 10 s shows the later line, with no spinner, never "Waiting for the agent"', () => {
+    const view = render(line(revoked()))
+    advance(30_000)
+    view.rerender(line(waiting()))
+    expect(said(view)).toBe(LATER)
+    expect(spinning(view)).toBe(false)
+    expect(view.queryByText(WAITING)).toBeNull()
+  })
+
+  it('the waiting state before 10 s shows "Telling…", as the other waiting state does', () => {
+    const view = render(line(waiting(), false))
+    expect(said(view)).toBe(TELLING)
+    expect(spinning(view)).toBe(true)
+    advance(HCP_TELLING_LATER_MS)
+    expect(said(view)).toBe(LATER)
+  })
+
+  it('no Telling, later, Waiting sequence: an offline site stays on the later line until the notice settles', () => {
+    const view = render(line(revoked()))
+    const seen: string[] = [said(view)]
+    // Polled every 5 s for the first 2 minutes, then the poll learns the VTA lists the grant revoked.
+    for (let t = 5_000; t <= 120_000; t += 5_000) {
+      advance(5_000)
+      view.rerender(line(polled()))
+      seen.push(said(view))
+    }
+    for (let m = 0; m < 5; m++) {
+      advance(60_000)
+      view.rerender(line(waiting()))
+      seen.push(said(view))
+    }
+    expect([...new Set(seen)]).toEqual([TELLING, LATER])
+    expect(seen).not.toContain(WAITING)
+    view.rerender(line(told()))
+    expect(said(view)).toBe(TOLD)
+  })
+
+  // control: a confirmation still wins over the waiting state, before and after the later line.
+  it('control: Told still wins over the waiting state', () => {
+    const view = render(line(waiting()))
+    advance(HCP_TELLING_LATER_MS)
+    expect(said(view)).toBe(LATER)
+    view.rerender(line(told()))
+    expect(said(view)).toBe(TOLD)
+    const early = render(line(waiting(), false))
+    early.rerender(line(told(), false))
+    advance(HCP_TELLING_LATER_MS * 3)
+    expect(said(early)).toBe(TOLD)
   })
 
   it('in the AI agents list row: the poll’s re-reads keep the 10 s, and the later line shows at 10 s', () => {

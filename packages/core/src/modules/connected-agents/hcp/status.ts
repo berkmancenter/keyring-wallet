@@ -13,7 +13,7 @@ export const hcpHandle = (c: Pick<HcpConnection, 'id' | 'key'>): string => c.key
 export type HcpNoticeLine =
   | { key: 'RevokeTelling'; params: { name: string } }
   /** The VTA lists the grant revoked; the agent has not yet confirmed it was told (or not told). */
-  | { key: 'RevokeWaitingForAgent' }
+  | { key: 'RevokeWaitingForAgent'; params: { name: string } }
   | { key: 'RevokeTold'; params: { name: string; time: string } }
   | { key: 'RevokeNotTold'; params: { name: string; time: string } }
   /** Not told, and the time anything it read stays usable has already passed. */
@@ -45,7 +45,7 @@ export function hcpNoticeLine(c: HcpConnection, now?: Date): HcpNoticeLine {
   if (notice?.state === 'nothingDisclosed') return { key: 'RevokeNothingDisclosed' }
   if (notice?.state === 'ended') return { key: 'RevokeAlreadyEnded', params: { name } }
   if (notice?.state === 'disconnected') return { key: 'RevokeAlreadyDisconnected', params: { name } }
-  if (notice?.state === 'telling' && notice.vtaRevoked) return { key: 'RevokeWaitingForAgent' }
+  if (notice?.state === 'telling' && notice.vtaRevoked) return { key: 'RevokeWaitingForAgent', params: { name } }
   return { key: 'RevokeTelling', params: { name } }
 }
 

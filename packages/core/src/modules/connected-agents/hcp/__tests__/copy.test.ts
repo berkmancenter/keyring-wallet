@@ -97,6 +97,11 @@ const KEYS: HcpCopyKey[] = [
   'ApproveForHours',
   'ApproveForMinute',
   'ApproveForMinutes',
+  // Added for Done while the grant's own end is not known yet: how long (12-05).
+  'ConnectedForHour',
+  'ConnectedForHours',
+  'ConnectedForMinute',
+  'ConnectedForMinutes',
   'ApproveWithFaceId',
   'ApproveWithTouchId',
   'ApproveWithOpticId',

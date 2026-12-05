@@ -90,6 +90,10 @@ export type HcpCopyKey =
   | 'ApproveForHours'
   | 'ApproveForMinute'
   | 'ApproveForMinutes'
+  | 'ConnectedForHour'
+  | 'ConnectedForHours'
+  | 'ConnectedForMinute'
+  | 'ConnectedForMinutes'
   | 'ApproveWithFaceId'
   | 'ApproveWithTouchId'
   | 'ApproveWithOpticId'
@@ -214,7 +218,8 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     ptBr: 'Revogado. "{{name}}" será avisado quando estiver on-line de novo.',
     source: 'PROPOSED',
   },
-  // The VTA's grant list shows the grant revoked while the notice is still being sent.
+  // The VTA's grant list shows the grant revoked while the notice is still being sent. No longer drawn (12-05): a notice
+  // still waiting reads "Telling…", then `RevokeTellingLater`, in either state (`HcpNoticeLine`). Kept for its record.
   RevokeWaitingForAgent: {
     en: 'Revoked. Waiting for the agent to confirm.',
     fr: "Révoqué. En attente de la confirmation de l'agent.",
@@ -620,6 +625,32 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     en: 'For: {{n}} minutes',
     fr: 'Pendant : {{n}} minutes',
     ptBr: 'Por: {{n}} minutos',
+    source: 'PROPOSED',
+  },
+  // Done's line while the grant's own end is not known yet: how long, as the "For" line above says it. Once the end is
+  // known, Done says "Connected until <time>." instead.
+  ConnectedForHour: {
+    en: 'Connected for 1 hour',
+    fr: 'Connecté pendant 1 heure',
+    ptBr: 'Conectado por 1 hora',
+    source: 'PROPOSED',
+  },
+  ConnectedForHours: {
+    en: 'Connected for {{n}} hours',
+    fr: 'Connecté pendant {{n}} heures',
+    ptBr: 'Conectado por {{n}} horas',
+    source: 'PROPOSED',
+  },
+  ConnectedForMinute: {
+    en: 'Connected for 1 minute',
+    fr: 'Connecté pendant 1 minute',
+    ptBr: 'Conectado por 1 minuto',
+    source: 'PROPOSED',
+  },
+  ConnectedForMinutes: {
+    en: 'Connected for {{n}} minutes',
+    fr: 'Connecté pendant {{n}} minutes',
+    ptBr: 'Conectado por {{n}} minutos',
     source: 'PROPOSED',
   },
   // Approve names the phone's own lock (`ownerLockKind`, as the confirm sheets do); a lock it cannot name is "Approve".

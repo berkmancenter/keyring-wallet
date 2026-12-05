@@ -314,6 +314,19 @@
       ]
     },
     {
+      "id": "hcp-approve-approved-for",
+      "step": "7.27",
+      "marker": "ConnectConnected",
+      "frame": null,
+      "noFrame": "no frame draws this state: Done before the grant's own end is known, saying how long (\"Connected for 4 hours\", 12-05) in place of \"Connected until\"; it uses the base path's Done (ConnectedView), without the \"AI agent\" mark (12-05: a memory-access reader is no agent that chats or joins rooms)",
+      "kit": null,
+      "words": [
+        "ConnectedAgents.IsConnected",
+        "Hcp.ConnectedForHours",
+        "ConnectedAgents.SeeDetails"
+      ]
+    },
+    {
       "id": "hcp-approve-expired",
       "step": "7.27",
       "marker": "HcpConnectEnd",

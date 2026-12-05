@@ -149,14 +149,42 @@ export function rowWords(
  * read or is not ahead. The term row is then drawn as before.
  */
 export function forWords(expiresAt: string, hcp: HcpWords, now: number): string | undefined {
+  return lengthWords(expiresAt, hcp, now, FOR_KEYS)
+}
+
+/**
+ * Done's line while the grant's own end is not known yet: how long, as the approve screen's "For" line says it (the
+ * same length and rounding), "Connected for 2 hours". Undefined where the length cannot be said.
+ */
+export function connectedForWords(expiresAt: string, hcp: HcpWords, now: number): string | undefined {
+  return lengthWords(expiresAt, hcp, now, CONNECTED_FOR_KEYS)
+}
+
+/** The four keys a length is said with: one hour, hours, one minute, minutes. */
+type LengthKeys = { hour: HcpCopyKey; hours: HcpCopyKey; minute: HcpCopyKey; minutes: HcpCopyKey }
+const FOR_KEYS: LengthKeys = {
+  hour: 'ApproveForHour',
+  hours: 'ApproveForHours',
+  minute: 'ApproveForMinute',
+  minutes: 'ApproveForMinutes',
+}
+const CONNECTED_FOR_KEYS: LengthKeys = {
+  hour: 'ConnectedForHour',
+  hours: 'ConnectedForHours',
+  minute: 'ConnectedForMinute',
+  minutes: 'ConnectedForMinutes',
+}
+
+/** The length from `now` to `expiresAt`, in the largest unit that reads, rounded, with the singular for 1. */
+function lengthWords(expiresAt: string, hcp: HcpWords, now: number, keys: LengthKeys): string | undefined {
   const end = Date.parse(expiresAt)
   if (Number.isNaN(end) || end <= now) return undefined
   const minutes = Math.max(1, Math.round((end - now) / 60_000))
   if (minutes < 60) {
-    return minutes === 1 ? hcp('ApproveForMinute') : hcp('ApproveForMinutes', { n: String(minutes) })
+    return minutes === 1 ? hcp(keys.minute) : hcp(keys.minutes, { n: String(minutes) })
   }
   const hours = Math.round(minutes / 60)
-  return hours === 1 ? hcp('ApproveForHour') : hcp('ApproveForHours', { n: String(hours) })
+  return hours === 1 ? hcp(keys.hour) : hcp(keys.hours, { n: String(hours) })
 }
 
 /**

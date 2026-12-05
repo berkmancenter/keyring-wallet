@@ -1972,8 +1972,9 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
     })
 
-    // The HCP lane's "the VTA lists it revoked" line (its notice poll, then the list read again) on the one list.
-    it("a revoked connection's row says the VTA lists it revoked once its notice says so", async () => {
+    // The HCP lane's "the VTA lists it revoked" notice (its notice poll, then the list read again) on the one list. The
+    // notice still waits, so it reads as "Telling…" does (12-05): "Telling…" before 10 s, never "Waiting for the agent".
+    it("a revoked connection's row reads the VTA-lists-it-revoked notice as the waiting notice it is", async () => {
       setAgentConnectEnabled(true)
       setHcpEnabled(true)
       const telling = { ...HCP_CONNECTION, revokedAt: '2099-01-01T09:00:00.000Z', notice: { state: 'telling' } }
@@ -1996,10 +1997,10 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       )
       await waitFor(() => expect(refresh).toHaveBeenCalled())
       await waitFor(() =>
-        expect(view.getByTestId(id('HcpNoticeLine')).props.accessibilityLabel).toBe(
-          'Revoked. Waiting for the agent to confirm.'
-        )
+        expect(mockHooks.useHcpConnections).toHaveReturnedWith(expect.objectContaining({ connections: [listed] }))
       )
+      expect(view.getByTestId(id('HcpNoticeLine')).props.accessibilityLabel).toBe('Revoked. Telling "Notes helper"…')
+      expect(view.queryByText('Revoked. Waiting for the agent to confirm.')).toBeNull()
     })
 
     it('with HCP on, "What it saw" on an agent card opens what it saw, by its id and name', () => {
@@ -2413,17 +2414,25 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(until).not.toBe(formatAgentTime(ends))
     })
 
-    it("with no grant end known yet, Done shows no time, never the request's", () => {
+    it('with no grant end known yet, Done says how long, "Connected for 2 hours", never a time', () => {
       // The stored connection read, its grant not learnt yet.
       const read = doneWith({ ...HCP_CONNECTION, id: HCP_CLIENT })
       expect(read.view.UNSAFE_getByType(ConnectedView).props.until).toBeUndefined()
       expect(read.view.queryByText(untilLine)).toBeNull()
-      expect(read.view.getByTestId(id('ConnectConnected'))).toBeTruthy()
+      expect(read.view.getByText('Connected for 2 hours')).toBeTruthy()
       read.view.unmount()
-      // Nothing read yet.
+      // Nothing read yet: the same.
       const none = doneWith()
-      expect(none.view.UNSAFE_getByType(ConnectedView).props.until).toBeUndefined()
       expect(none.view.queryByText(untilLine)).toBeNull()
+      expect(none.view.getByText('Connected for 2 hours')).toBeTruthy()
+    })
+
+    // control: once the grant's end is known, "Connected until <time>", and no length.
+    it('control: with the grant end known, Done says until when and not how long', () => {
+      const grantEnd = new Date(inTwoHours() - 5 * 60 * 1000).toISOString()
+      const { view } = doneWith({ ...HCP_CONNECTION, id: HCP_CLIENT, grantExpiresAt: grantEnd })
+      expect(view.getByText(untilLine)).toBeTruthy()
+      expect(view.queryByText(/^Connected for /)).toBeNull()
     })
 
     it("Done is the base Connected view, and See details opens the new connection's details in its place", () => {

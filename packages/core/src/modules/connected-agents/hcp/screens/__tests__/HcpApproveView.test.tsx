@@ -730,6 +730,59 @@ describe('HcpConnectFlowView', () => {
     expect(props.onClose).toHaveBeenCalledTimes(1)
   })
 
+  // Done's time line (12-05): the grant's own end once known ("Connected until <time>."); before that, how long, with the
+  // approve screen's "For" length and rounding.
+  describe('Done says until when, or how long', () => {
+    const END = '2026-11-27T14:30:00Z'
+    const done = (until: string | undefined, ahead: number) =>
+      show(
+        <HcpConnectFlowView
+          state={{ state: 'approved', view: { ...HCP_APPROVAL_VIEW, expiresAt: END } }}
+          name="Notes helper"
+          {...(until ? { until } : {})}
+          now={() => Date.parse(END) - ahead}
+          confirm={jest.fn(async () => true)}
+          onApprove={jest.fn()}
+          onSubmitNumber={jest.fn()}
+          onCancel={jest.fn()}
+          onClose={jest.fn()}
+          onSeeDetails={jest.fn()}
+        />
+      )
+
+    it('no grant end means "Connected for 2 hours"', () => {
+      const tree = done(undefined, 2 * 60 * 60_000)
+      expect(tree.getByText('Connected for 2 hours')).toBeTruthy()
+      expect(en('ConnectedForHours', { n: '2' })).toBe('Connected for 2 hours')
+      expect(tree.queryByText('ConnectedAgents.ConnectedUntilSentence')).toBeNull()
+    })
+
+    it.each([
+      [60 * 60_000, en('ConnectedForHour')],
+      [45 * 60_000, en('ConnectedForMinutes', { n: '45' })],
+      [60_000, en('ConnectedForMinute')],
+    ])('no grant end, %i ms left, says "%s"', (ahead, words) => {
+      expect(done(undefined, ahead).getByText(words)).toBeTruthy()
+    })
+
+    // The base sentence is a ConnectedAgents key (this test's i18n shows keys): its time is read from the view's prop.
+    it('a grant end means "Connected until <grant time>", and no length', () => {
+      const tree = done('11:55 am', 2 * 60 * 60_000)
+      expect(tree.UNSAFE_getByType(ConnectedView).props.until).toBe('11:55 am')
+      expect(tree.getByText('ConnectedAgents.ConnectedUntilSentence')).toBeTruthy()
+      expect(tree.queryByText(/^Connected for /)).toBeNull()
+    })
+
+    // control: the base agent's Done is unchanged: its "Connected until" from `until`, and no length line of its own.
+    it('control: the base agent’s connected view is unchanged', () => {
+      const base = show(<ConnectedView name="Notes helper" until="14:30" onSeeDetails={() => undefined} />)
+      expect(base.getByText('ConnectedAgents.ConnectedUntilSentence')).toBeTruthy()
+      expect(base.UNSAFE_getByType(ConnectedView).props.untilLine).toBeUndefined()
+      expect(base.queryByText(/^Connected for /)).toBeNull()
+      expect(base.getByTestId(id('AgentTag'))).toBeTruthy()
+    })
+  })
+
   // control: the shared Done, as the base path draws it (no `showAgentTag`), keeps its mark.
   it('control: ConnectedView keeps its "AI agent" mark by default', () => {
     const tree = show(<ConnectedView name="Notes helper" until="14:30" onSeeDetails={() => undefined} />)

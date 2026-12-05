@@ -108,16 +108,21 @@ function useTellingLater(telling: boolean, revokedAt: string | undefined, now: (
  * client is told, "… was told at <time>." once it has heard, or "… stops being usable at <time>." if telling it was
  * abandoned ("… stopped being usable at <time>." once that time has passed), "… had already ended" or "… had already
  * disconnected, so there was nothing to tell", or "Revoked." alone when nothing was disclosed to it. A status line, so it is announced as text, not as an alert.
- * "Telling…" with no confirmation {@link HCP_TELLING_LATER_MS} after the revoke reads '… "<name>" will be told when
- * it's next online.', with no spinner, until the notice settles.
+ * A notice still waiting reads one way whichever of its two states the poll has read ("telling", or "telling" with the
+ * grant listed revoked by the VTA, `RevokeWaitingForAgent`): "Telling…" with its spinner until
+ * {@link HCP_TELLING_LATER_MS} after the revoke, then '… "<name>" will be told when it's next online.' with none, until
+ * the notice settles. So an offline site goes "Telling…", then the later line, and stays there; "Waiting for the agent
+ * to confirm" (`RevokeWaitingForAgent`'s own words) is no longer drawn.
  */
 const HcpNoticeLine: React.FC<HcpNoticeLineProps> = ({ line, formatTime, revokedAt, now = Date.now }) => {
   const hcp = useHcpCopy()
-  const tellingName = line.key === 'RevokeTelling' ? line.params.name : undefined
-  const later = useTellingLater(tellingName !== undefined, revokedAt, now)
+  // A notice still waiting, either state: its name, for "Telling…" and the later line.
+  const waitingName =
+    line.key === 'RevokeTelling' || line.key === 'RevokeWaitingForAgent' ? line.params.name : undefined
+  const later = useTellingLater(waitingName !== undefined, revokedAt, now)
   const text =
-    later && tellingName !== undefined
-      ? hcp('RevokeTellingLater', { name: tellingName })
+    waitingName !== undefined
+      ? hcp(later ? 'RevokeTellingLater' : 'RevokeTelling', { name: waitingName })
       : !('params' in line)
         ? hcp(line.key)
         : 'time' in line.params
