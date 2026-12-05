@@ -2903,7 +2903,7 @@
   },
   "VtaAsk": {
     "ConfirmTitle": "Dizer a {{site}} qual VTA consultar?",
-    "ConfirmBody": "O site vai saber o endereço do seu VTA. Ele ainda não pode ver nada até você aprovar na próxima etapa. Nada é enviado antes de você tocar em Sim.",
+    "ConfirmBody": "O Keyring envia agora ao site o endereço do seu VTA, antes de você aprovar qualquer coisa. O site ainda não pode ver nada no seu VTA até você aprovar. Se você tocar em Não, o site só fica sabendo que a resposta é não.",
     "ThisSite": "este site",
     "Name": "O nome do site",
     "NameChecked": "Este nome foi verificado?",
@@ -2921,8 +2921,10 @@
     "Failed": "Não foi possível enviar o endereço do seu VTA. Verifique sua conexão e escaneie o código de novo.",
     "Done": "Concluído",
     "WhatIsSent": "O que é enviado",
-    "OnlyTheAddress": "Apenas o endereço do seu VTA. Ele é enviado de um endereço de uso único, não de uma das suas identidades.",
-    "Used": "Você já respondeu a este código. Nada foi enviado de novo."
+    "OnlyTheAddress": "O endereço do seu VTA, agora, antes de qualquer aprovação. Nada mais. Ele sai de um endereço de uso único, não de uma das suas identidades.",
+    "Used": "Você já respondeu a este código. Nada foi enviado de novo.",
+    "Then": "Depois",
+    "ThenConnect": "Você conecta o agente do site: dê um nome a ele, digite o número que o site mostra e aprove."
   },
   "SharedConnectInvite": {
     "Button": "Mostrar um código para qualquer app de carteira",

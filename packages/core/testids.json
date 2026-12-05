@@ -2126,6 +2126,7 @@
     "VtaAskResult": ["src/modules/trust-tasks/screens/VtaAsk.ids.ts"],
     "VtaAskSending": ["src/modules/trust-tasks/screens/VtaAsk.ids.ts"],
     "VtaAskSends": ["src/modules/trust-tasks/screens/VtaAsk.ids.ts"],
+    "VtaAskThen": ["src/modules/trust-tasks/screens/VtaAsk.ids.ts"],
     "VtaAskUnverified": ["src/modules/trust-tasks/screens/VtaAsk.ids.ts"],
     "VtaAskYes": ["src/modules/trust-tasks/screens/VtaAsk.ids.ts"],
     "VtaClaim": ["src/modules/trust-tasks/screens/VtaClaim.ids.ts"],
