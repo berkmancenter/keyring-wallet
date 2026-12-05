@@ -220,11 +220,11 @@ describe('a pull to refresh asks a VTA kept as "not served" again, live', () => 
     expect(mockServedTypes).toHaveBeenCalledTimes(1)
   })
 
-  it.each([
+  it.each<[string, () => Promise<readonly string[] | undefined>]>([
     ['still without the lane', async () => WHOAMI],
     ['cannot be asked', () => Promise.reject(new Error('offline'))],
     ['gives no list', async () => undefined],
-  ] as const)('the VTA %s: the base list stays, after one live ask', async (_, fresh) => {
+  ])('the VTA %s: the base list stays, after one live ask', async (_, fresh) => {
     const { result, drawn } = await tab(WHOAMI)
     mockServedTypesNow.mockImplementationOnce(fresh)
     await act(async () => result.current.pull())

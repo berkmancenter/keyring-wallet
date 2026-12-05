@@ -336,7 +336,8 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & OneListProps> = ({ navigatio
       read={read}
       failed={failed}
       onTryAgain={tryAgain}
-      onPull={memory ? pullAll : pull ? pullBase : undefined}
+      // A list given no pull offers none (the hook's own type always has one, but a list can be drawn without it).
+      onPull={memory ? pullAll : typeof pull === 'function' ? pullBase : undefined}
       other={memory}
       actionLines={lines}
       onOpen={(id) => {

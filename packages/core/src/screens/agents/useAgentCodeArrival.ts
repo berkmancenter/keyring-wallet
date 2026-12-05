@@ -53,7 +53,7 @@ export function useAgentCodeArrival(
   const served = useSyncExternalStore(subscribeHcpServed, hcpServedKnown)
   const { agent } = useAppAgent()
   // The code the VTA was last asked again for: once per code.
-  const askedAgainFor = useRef<object>()
+  const askedAgainFor = useRef<object | undefined>(undefined)
   // Of the VTA it was said about, and gone with it.
   const [refused, setRefused] = useState<{ why: AgentCodeRefusal; vtaDid: string }>()
   useEffect(() => {

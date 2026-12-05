@@ -159,7 +159,7 @@ describe('a VTA kept as not serving the lane, and a Memory access code arrives',
   /** What the phone kept from an earlier ask: a list without the lane, as from before the VTA was upgraded. */
   const keptNotServed = () => checkHcpServed(VTA, async () => WHOAMI)
 
-  it.each([
+  it.each<[string, () => Promise<readonly string[] | undefined>, 'notServed' | undefined, number]>([
     ['now serves the lane: Connect opens, nothing is said', async () => HCP_LANE_TASKS, undefined, 1],
     ['still lacks the lane: says so', async () => WHOAMI, 'notServed', 0],
     [
@@ -169,7 +169,7 @@ describe('a VTA kept as not serving the lane, and a Memory access code arrives',
       0,
     ],
     ['gives no list: says it lacks the lane, as before the ask', async () => undefined, 'notServed', 0],
-  ] as const)('the VTA is asked once more, live; it %s', async (_, fresh, why, opens) => {
+  ])('the VTA is asked once more, live; it %s', async (_, fresh, why, opens) => {
     await keptNotServed()
     expect(hcpServedKnown()).toMatchObject({ vtaDid: VTA, served: 'notServed' })
     mockServedTypesNow.mockImplementationOnce(fresh)
