@@ -456,8 +456,6 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AiAgentsScreen.tsx -> components/agentStyle',
       // HCP only where the VTA serves it (Alberto, 2026-12-02): the tab asks the lane, not the flag.
       'screens/agents/AiAgentsScreen.tsx -> hcp/useHcpLane',
-      // One agent, one row (12-05): an HCP connection an agent's binding joins to it is drawn as that agent's row, not
-      // again among the Memory access rows. The records are read, never written.
       // The filled-in pairing command on the connect form and the scan view's paste step, a stopgap until D63
       // (Alberto 12-02): the screens read it with usePairCommand for the row's Share. TODO(D63): remove.
       'screens/agents/AiAgentsScreen.tsx -> pairCommand',
