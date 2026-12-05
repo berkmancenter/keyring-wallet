@@ -70,6 +70,7 @@ import { testIdWithKey } from '../../../utils/testable'
 import EmojiPickerSheet from '../../chat/emoji/EmojiPickerSheet'
 import { isAgentRoomsEnabled } from '../../connected-agents/agentRoomsFlag'
 import { useRoomMentionables } from '../../connected-agents/rooms/hooks'
+import { useOwnAgentNames } from '../../connected-agents/rooms/ownAgentNames'
 import { useMemberListAgentsNamed, useRoomAgentsNamed } from '../components/roomAgentsNamed'
 import { AddAgentFlowFor, openConnectAgentFor } from '../components/AddAgentFlow'
 import { agentsElsewhereOf } from '../components/AgentsElsewhereLine'
@@ -404,6 +405,9 @@ const RoomScreen: React.FC = () => {
   const me = useMyName(communityDid)
   // The member's own names for the community's members, read once for every label on this screen.
   const petnames = usePetnames(communityDid)
+  // The phone's own agents by their Keyring names, for the reply bar, which sits above the screen's PetnamesProvider:
+  // the same read the provider makes, joined (T6GD-RSA4).
+  const ownAgentNames = useOwnAgentNames()
   // The names other authors wrote on their own directory cards, where they show them to members.
   const directory = useDirectoryService()
   // The room's other writers: the posts drawn, then everyone else the room's listing names, such as a member who only
@@ -719,13 +723,14 @@ const RoomScreen: React.FC = () => {
           name: replyTo.mine
             ? (t('Rooms.You') as string)
             : replyTo.author
-              ? memberText(
+              ? (ownAgentNames.get(replyTo.author.did) ??
+                memberText(
                   t,
                   replyTo.author,
                   petnames.get(replyTo.author.did),
                   directoryNames.get(replyTo.author.did),
                   roomNames.get(replyTo.author.did)
-                )
+                ))
               : (t('Rooms.QuoteNoAuthor') as string),
           text: quotedWords(replyTo),
           onCancel: () => setReplyTo(undefined),
