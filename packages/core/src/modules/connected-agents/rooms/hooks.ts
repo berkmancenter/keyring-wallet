@@ -60,6 +60,7 @@ import type { Room } from '../../rooms/types'
 import { isAgentRoomsEnabled } from '../agentRoomsFlag'
 import { type ConnectedAgentsServices, useLoaded, useOptionalConnectedAgentsServices } from '../ConnectedAgentsProvider'
 import { deriveHandle } from '../handle'
+import { displayMemoryNames } from '../memoryName'
 import { statusOf } from '../status'
 import type { AgentConnection, AgentConnectionState } from '../types'
 import type { VdcProofVerifier } from '../vdc'
@@ -200,7 +201,10 @@ export async function roomAgentsFor(
   const actingAs = room.actingAs.did
   const [records, names, personas, setting, personaContext] = await Promise.all([
     services.listConnections(),
-    services.memoryNames().catch(() => ({}) as Record<string, string>),
+    services
+      .memoryNames()
+      .then(displayMemoryNames)
+      .catch(() => ({}) as Record<string, string>),
     services.personas().catch(() => [] as { did: string; name: string }[]),
     room.communityDid
       ? rooms.communitySetting(room.communityDid, room.roomId).catch(() => 'notStated' as const)

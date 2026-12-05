@@ -16,6 +16,9 @@ import { AGENT_COLORS } from '../components/agentStyle'
  */
 export const CONNECT_AVATAR_SIZE = 128
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the agent list does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   // The connected step's column scrolls above its pinned buttons: on a short phone, or with a long name, the robot
@@ -56,7 +59,7 @@ const styles = StyleSheet.create({
  */
 export const ConnectingView: React.FC<{ name: string }> = ({ name }) => {
   const { t } = useTranslation()
-  const words = t('ConnectedAgents.Connecting', { name })
+  const words = t('ConnectedAgents.Connecting', { name, ...RAW })
   return (
     <View
       style={styles.connecting}
@@ -126,7 +129,7 @@ const ConnectedView: React.FC<ConnectedViewProps> = ({
           </View>
         </View>
         <ThemedText style={styles.title} accessibilityRole="header">
-          {t('ConnectedAgents.IsConnected', { name })}
+          {t('ConnectedAgents.IsConnected', { name, ...RAW })}
         </ThemedText>
         {showAgentTag ? <AgentTag /> : null}
         <ThemedText style={styles.line}>{t('ConnectedAgents.ConnectedUntilSentence', { time: until })}</ThemedText>

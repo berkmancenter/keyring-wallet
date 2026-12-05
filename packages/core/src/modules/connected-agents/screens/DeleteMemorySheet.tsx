@@ -28,6 +28,9 @@ export interface DeleteMemorySheetProps {
 /** What the sheet shows after "Delete" came back without closing it. */
 type Outcome = { kind: 'recordsLeft'; count: number } | { kind: 'held' } | { kind: 'unreachable' }
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the agent list does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 // Canvas frame 23 (docs/plans/agent-connect-plan/canvas/23-delete-memory.png), drawn at 2x like frame 19's Revoke
 // sheet: 16 pt sides, a 22 pt title, a 17 pt body, and two full-width 52 pt buttons, "Delete" filled in the danger red
 // and "Keep" outlined in Keyring's purple.
@@ -105,7 +108,7 @@ const DeleteMemorySheet: React.FC<DeleteMemorySheetProps> = ({ memory, preview, 
 
   const title = (
     <ThemedText style={styles.title} accessibilityRole="header">
-      {t('ConnectedAgents.DeleteMemoryTitle', { memory: memory.name })}
+      {t('ConnectedAgents.DeleteMemoryTitle', { memory: memory.name, ...RAW })}
     </ThemedText>
   )
   const line = (text: string) => (
@@ -162,14 +165,14 @@ const DeleteMemorySheet: React.FC<DeleteMemorySheetProps> = ({ memory, preview, 
       {title}
       <ThemedText style={styles.body}>
         {preview.agents.length > 0
-          ? t('ConnectedAgents.DeleteMemoryBody', { count, agents })
+          ? t('ConnectedAgents.DeleteMemoryBody', { count, agents, ...RAW })
           : t('ConnectedAgents.DeleteMemoryBodyNoAgents', { count })}
       </ThemedText>
       {preview.overWarning ? (
         <View style={styles.warn} accessibilityRole="alert">
           <Icon name="alert-outline" size={20} color={AGENT_COLORS.warnText} accessibilityElementsHidden />
           <ThemedText style={styles.warnText}>
-            {t('ConnectedAgents.MemoryCountWarning', { memory: memory.name, limit: MEMORY_COUNT_WARNING })}
+            {t('ConnectedAgents.MemoryCountWarning', { memory: memory.name, limit: MEMORY_COUNT_WARNING, ...RAW })}
           </ThemedText>
         </View>
       ) : null}

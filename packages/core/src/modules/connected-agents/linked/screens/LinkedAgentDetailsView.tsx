@@ -18,6 +18,9 @@ import type { LinkedStatus } from '../rows'
 
 import { LinkedHalfLines, LinkedStatusChip, linkedCanRevoke, linkedCanTryAgain } from './LinkedParts'
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the agent list does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 // Drawn like the base and HCP details (screens/AgentDetailsView, hcp/screens/HcpAgentDetailsView): the robot, the name
 // with "AI agent" and the status on a chip at the head; then each half's own card, side by side; Revoke at the foot.
 const styles = StyleSheet.create({
@@ -133,7 +136,7 @@ const LinkedAgentDetailsView: React.FC<LinkedAgentDetailsViewProps> = ({
           </ThemedText>
           <ThemedText style={styles.line}>
             {memoryNames !== ''
-              ? t('ConnectedAgents.CanUseMemory', { names: memoryNames })
+              ? t('ConnectedAgents.CanUseMemory', { names: memoryNames, ...RAW })
               : t('ConnectedAgents.NoMemory')}
           </ThemedText>
           <ThemedText style={styles.line}>

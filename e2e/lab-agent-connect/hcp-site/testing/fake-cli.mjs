@@ -15,6 +15,9 @@
  * FAKE_QR_SPLIT_MS=<ms> writes the one-scan drawing in two parts, that long apart, as a long code's drawing reaches the
  * site in more than one read.
  *
+ * FAKE_QR_SPLIT_BYTE_MS=<ms> writes the drawing's second part as bytes, its first byte alone and the rest that long
+ * later: the split falls inside a block character (3 bytes in UTF-8), as a read of the real CLI's output can.
+ *
  * @module e2e/lab-agent-connect/hcp-site/testing/fake-cli
  */
 import { appendFileSync, mkdirSync } from "node:fs";
@@ -95,10 +98,15 @@ if (awaitVta) {
   process.stderr.write(
     "Scan this with your phone (AI agents, Connect) to say which VTA to ask:\n\n" + art.slice(0, 12).join("\n") + "\n",
   );
-  const rest = () =>
-    process.stderr.write(
-      `${art.slice(12).join("\n")}\n  link          ${askLink}\n  agent         did:key:z6MkFakeAgent\n\nWaiting for your phone to answer…\n`,
-    );
+  const restText = `${art.slice(12).join("\n")}\n  link          ${askLink}\n  agent         did:key:z6MkFakeAgent\n\nWaiting for your phone to answer…\n`;
+  const splitByte = Number(process.env.FAKE_QR_SPLIT_BYTE_MS || 0);
+  const rest = () => {
+    if (!splitByte) return process.stderr.write(restText);
+    // The part starts with a block character: one of its three bytes now, the other two (and the rest) later.
+    const bytes = Buffer.from(restText, "utf8");
+    process.stderr.write(bytes.subarray(0, 1));
+    setTimeout(() => process.stderr.write(bytes.subarray(1)), splitByte);
+  };
   const split = Number(process.env.FAKE_QR_SPLIT_MS || 0);
   if (split) setTimeout(rest, split);
   else rest();

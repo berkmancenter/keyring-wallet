@@ -354,6 +354,20 @@ describe('useGiveTargets (frame 42)', () => {
     )
   })
 
+  it("a memory name stored with i18next's escaping in it is offered as typed", async () => {
+    const { services } = fakeServices({ records: [active], names: { [EDUCATION]: 'Maya&#39;s tutor&#39;s memory' } })
+    const { result } = renderHook(() => useGiveTargets(), { wrapper: wrap(services) })
+    await waitFor(() =>
+      expect(result.current.agents.map((a) => a.memories)).toEqual([
+        [
+          { id: EDUCATION, name: "Maya's tutor's memory" },
+          // CONTROL: a plain name is as it was.
+          { id: HEALTHCARE, name: 'Healthcare' },
+        ],
+      ])
+    )
+  })
+
   it('leaves out an agent not active, and marks one with no memory not pickable (control: one with a memory is)', async () => {
     const { services } = fakeServices({ records: [active, noMemory, pendingOnly, expired, revoked] })
     const { result } = renderHook(() => useGiveTargets(), { wrapper: wrap(services) })

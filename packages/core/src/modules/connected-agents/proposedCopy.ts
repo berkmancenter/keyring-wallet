@@ -155,6 +155,11 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   StopProfileAccessTitle: "agent's own profile access, 12-05: the question before it, naming the agent",
   StopProfileAccessBody: "agent's own profile access, 12-05: its body, saying the agent stays connected",
   StopProfileAccessStop: "agent's own profile access, 12-05: the question's Stop button, beside Cancel",
+  // Bridge follow-ups (12-05): an item added reads so, and a memories row says it opens.
+  AddToProfileAdded:
+    'bridge follow-ups (12-05): on a memory item this phone added to the profile this session, in place of "Add to my profile"',
+  MemoryRowOpenHint:
+    'bridge follow-ups (12-05): the screen reader hint on a "Your memories" row, now one button that opens the memory',
 }
 
 /**
