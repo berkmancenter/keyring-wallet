@@ -1311,6 +1311,7 @@
     "MemoryAccessRestore": ["src/modules/connected-agents/components/MemoryAccessNotice.tsx"],
     "MemoryAccessRevoke": ["src/modules/connected-agents/components/MemoryAccessNotice.tsx"],
     "MemoryItemAddToProfile": ["src/modules/connected-agents/screens/MemoryItemsView.tsx"],
+    "MemoryItemOnProfile": ["src/modules/connected-agents/screens/MemoryItemsView.tsx"],
     "MemoryItemRow": ["src/modules/connected-agents/screens/MemoryItemsView.tsx"],
     "MemoryItems": ["src/modules/connected-agents/screens/MemoryItemsView.tsx"],
     "MemoryItemsEmpty": ["src/modules/connected-agents/screens/MemoryItemsView.tsx"],

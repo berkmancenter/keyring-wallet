@@ -8,7 +8,7 @@
  * the module's other suites do. Where a word sits inside another's parameters (the agents' names, an unnamed agent),
  * `withParams()` swaps in a translation that also prints the parameters.
  */
-import { act, fireEvent, render } from '@testing-library/react-native'
+import { act, fireEvent, render, within } from '@testing-library/react-native'
 import React from 'react'
 import type * as reactI18next from 'react-i18next'
 import { StyleSheet } from 'react-native'
@@ -146,10 +146,67 @@ describe('MemoriesListView', () => {
     expect(view.getAllByText('ConnectedAgents.UnnamedMemory')).toHaveLength(1)
   })
 
-  it('draws "Delete" in the danger red', () => {
+  it('draws "Delete memory" as a quieter link: grey, smaller than the name, never the danger red', () => {
     const view = show(<MemoriesListView memories={[EDU]} counts={{}} formatDate={formatDate} onDelete={jest.fn()} />)
-    const word = view.getByText('ConnectedAgents.Delete')
-    expect(StyleSheet.flatten(word.props.style)).toMatchObject({ color: AGENT_COLORS.danger })
+    const word = StyleSheet.flatten(view.getByText('ConnectedAgents.Delete').props.style)
+    const name = StyleSheet.flatten(view.getByText(EDU.name).props.style)
+    expect(word).toMatchObject({ color: AGENT_COLORS.muted })
+    expect(word.color).not.toBe(AGENT_COLORS.danger)
+    expect(word.fontSize).toBeLessThan(name.fontSize as number)
+  })
+
+  describe('a row that opens (onOpen)', () => {
+    const chevrons = (view: ReturnType<typeof show>) =>
+      view.UNSAFE_queryAllByProps({ name: 'chevron-right' }).filter((n) => typeof n.type !== 'string')
+
+    it('the whole row is one button with the hint "Opens this memory", ending in a chevron', () => {
+      const view = show(
+        <MemoriesListView
+          memories={[EDU, HEALTH]}
+          counts={{}}
+          formatDate={formatDate}
+          onDelete={jest.fn()}
+          onOpen={jest.fn()}
+        />
+      )
+      const opens = view.getAllByTestId(id('MemoriesListOpen'))
+      expect(opens).toHaveLength(2)
+      expect(opens[0].props.accessibilityRole).toBe('button')
+      expect(opens[0].props.accessibilityHint).toBe('ConnectedAgents.MemoryRowOpenHint')
+      expect(chevrons(view)).toHaveLength(2)
+      // The name, the count line and the chevron are all inside the one target.
+      expect(within(opens[0]).getByText(EDU.name)).toBeTruthy()
+      expect(within(opens[0]).UNSAFE_queryAllByProps({ name: 'chevron-right' }).length).toBeGreaterThan(0)
+    })
+
+    it('CONTROL: without onOpen, no row is a button and no chevron is drawn', () => {
+      const view = show(<MemoriesListView memories={[EDU]} counts={{}} formatDate={formatDate} onDelete={jest.fn()} />)
+      expect(view.queryByTestId(id('MemoriesListOpen'))).toBeNull()
+      expect(chevrons(view)).toHaveLength(0)
+    })
+
+    it('a tap on the row (not Delete) opens it; Delete only reports the delete and opens nothing', () => {
+      const onOpen = jest.fn()
+      const onDelete = jest.fn()
+      const view = show(
+        <MemoriesListView
+          memories={[EDU, HEALTH]}
+          counts={{}}
+          formatDate={formatDate}
+          onDelete={onDelete}
+          onOpen={onOpen}
+        />
+      )
+      fireEvent.press(view.getByText(HEALTH.name))
+      expect(onOpen).toHaveBeenCalledWith(HEALTH.id)
+      expect(onDelete).not.toHaveBeenCalled()
+      onOpen.mockClear()
+      fireEvent.press(view.getAllByTestId(id('MemoriesListDelete'))[0])
+      expect(onDelete).toHaveBeenCalledWith(EDU.id)
+      expect(onOpen).not.toHaveBeenCalled()
+      // Delete is its own target, not inside the row's button.
+      expect(within(view.getAllByTestId(id('MemoriesListOpen'))[0]).queryByTestId(id('MemoriesListDelete'))).toBeNull()
+    })
   })
 
   it('uses the count line of the details: with the date formatted by the caller, without one, or failed', () => {

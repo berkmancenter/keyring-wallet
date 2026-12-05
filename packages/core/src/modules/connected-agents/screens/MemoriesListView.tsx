@@ -27,13 +27,18 @@ export interface MemoriesListViewProps {
    * unnamed memory is deleted like any other; the sheet names it "Unnamed memory" too, never by its id.
    */
   onDelete: (id: string) => void
-  /** A tap on a row's name opens that memory (§3.19, step 7.31 part 2); without it the row opens nothing. */
+  /**
+   * A tap anywhere on a row but its "Delete memory" opens that memory (§3.19, step 7.31 part 2), and the row ends in a
+   * chevron; without it the row opens nothing and draws none.
+   */
   onOpen?: (id: string) => void
 }
 
 // Canvas frame 57 (docs/plans/agent-connect-plan/canvas/57-memories-list.png), drawn at 2x: a 26 pt heading, one
 // white card with a hairline between rows, each row the layers icon, the name in bold, the count line in grey under
-// it, and "Delete" in the danger red at the right; the warning box under the count when over the limit.
+// it, and the warning box under the count when over the limit. Changed from the frame (the lead could not tell a row
+// opens): the whole row is the tap target and ends in a chevron, and "Delete memory" is a quieter grey link on its own
+// line under the count, its own target, no longer red at the right.
 const styles = StyleSheet.create({
   body: { padding: 16, gap: 16 },
   heading: { fontFamily: 'SourceSans3-Bold', fontSize: 26, lineHeight: 32, color: AGENT_COLORS.text },
@@ -44,7 +49,9 @@ const styles = StyleSheet.create({
     borderColor: '#D9D9DE',
     paddingHorizontal: 14,
   },
-  row: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', paddingVertical: 12 },
+  row: { paddingVertical: 12, gap: 2 },
+  open: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+  chevron: { alignSelf: 'center' },
   rule: { borderTopWidth: 1, borderTopColor: '#E7E7E9' },
   main: { flex: 1, gap: 4 },
   name: { fontFamily: 'SourceSans3-Bold', fontSize: 17, lineHeight: 23, color: AGENT_COLORS.text },
@@ -60,7 +67,15 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   warnText: { flex: 1, fontFamily: 'SourceSans3-Regular', fontSize: 15, lineHeight: 20, color: AGENT_COLORS.warnText },
-  delete: { fontFamily: 'SourceSans3-Bold', fontSize: 17, lineHeight: 23, color: AGENT_COLORS.danger },
+  // Under the name, past the icon (22) and the gap (12); 32 tall with a 6 pt slop each way, a 44 pt target.
+  deleteLink: { marginLeft: 34, minHeight: 32, justifyContent: 'center', alignSelf: 'flex-start' },
+  delete: {
+    fontFamily: 'SourceSans3-Regular',
+    fontSize: 15,
+    lineHeight: 20,
+    color: AGENT_COLORS.muted,
+    textDecorationLine: 'underline',
+  },
 })
 
 /**
@@ -69,7 +84,8 @@ const styles = StyleSheet.create({
  * alone, or "Couldn't count its items"), the warning over MEMORY_COUNT_WARNING, and "Delete". A view: "Delete" calls
  * `onDelete` with the memory's id; the list sits in Settings and in the agent details, and placing it is the wiring's.
  * A count that is not `complete` is shown as counted: the logic decides completeness. A memory with no name reads
- * "Unnamed memory" (§3.19), never its id. With `onOpen`, a tap on a row's name and count opens that memory.
+ * "Unnamed memory" (§3.19), never its id. With `onOpen`, a tap anywhere on a row but "Delete memory" opens that memory:
+ * the row is one button ("Opens this memory") ending in a chevron, and "Delete memory" is its own target under it.
  */
 const MemoriesListView: React.FC<MemoriesListViewProps> = ({
   memories,
@@ -121,30 +137,44 @@ const MemoriesListView: React.FC<MemoriesListViewProps> = ({
         <View style={styles.group}>
           {memories.map((memory, i) => (
             <View key={memory.id} style={[styles.row, i > 0 && styles.rule]} testID={testIdWithKey('MemoriesListRow')}>
-              <Icon name="layers-outline" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
               {onOpen ? (
                 <TouchableOpacity
-                  style={styles.main}
+                  style={styles.open}
                   onPress={() => onOpen(memory.id)}
                   accessibilityRole="button"
+                  accessibilityHint={t('ConnectedAgents.MemoryRowOpenHint')}
                   testID={testIdWithKey('MemoriesListOpen')}
                 >
-                  <ThemedText style={styles.name}>{labelOf(memory)}</ThemedText>
-                  {countLine(memory)}
+                  <Icon name="layers-outline" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
+                  <View style={styles.main}>
+                    <ThemedText style={styles.name}>{labelOf(memory)}</ThemedText>
+                    {countLine(memory)}
+                  </View>
+                  <Icon
+                    name="chevron-right"
+                    size={24}
+                    color={AGENT_COLORS.muted}
+                    style={styles.chevron}
+                    accessibilityElementsHidden
+                  />
                 </TouchableOpacity>
               ) : (
-                <View style={styles.main} accessible>
-                  <ThemedText style={styles.name}>{labelOf(memory)}</ThemedText>
-                  {countLine(memory)}
+                <View style={styles.open}>
+                  <Icon name="layers-outline" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
+                  <View style={styles.main} accessible>
+                    <ThemedText style={styles.name}>{labelOf(memory)}</ThemedText>
+                    {countLine(memory)}
+                  </View>
                 </View>
               )}
               <TouchableOpacity
                 onPress={() => onDelete(memory.id)}
+                style={styles.deleteLink}
                 testID={testIdWithKey('MemoriesListDelete')}
                 accessibilityRole="button"
                 accessibilityLabel={t('ConnectedAgents.Delete')}
                 accessibilityHint={labelOf(memory)}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }}
               >
                 <ThemedText style={styles.delete}>{t('ConnectedAgents.Delete')}</ThemedText>
               </TouchableOpacity>

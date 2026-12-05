@@ -144,6 +144,11 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
     'one scan (12-05): the name the scanned code gave, used as the name with nothing to type; never "AI agent"',
   HcpChangeName: "one scan (12-05): opens the name field, pre-filled with the code's name, under that title",
   HcpNameThisSite: 'one scan (12-05): the HCP name step with no name from the code, where "Name this agent" was',
+  // Bridge follow-ups (12-05): an item added reads so, and a memories row says it opens.
+  AddToProfileAdded:
+    'bridge follow-ups (12-05): on a memory item this phone added to the profile this session, in place of "Add to my profile"',
+  MemoryRowOpenHint:
+    'bridge follow-ups (12-05): the screen reader hint on a "Your memories" row, now one button that opens the memory',
 }
 
 /**
