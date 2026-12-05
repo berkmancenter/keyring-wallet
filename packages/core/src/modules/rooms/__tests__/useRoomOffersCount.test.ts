@@ -16,8 +16,10 @@ import {
   OFFERS_POLL_MS,
   OFFERS_REFRESH_FLOOR_MS,
   askOffersAgain,
+  useOffersInView,
   useRoomOffersCount,
 } from '../useRoomOffersCount'
+import { OFFERS_IN_VIEW_POLL_MS, ROOMS_OFFERS_IN_VIEW } from '../offersInViewSwitch'
 import { ROOMS_OFFERS_ON_MESSAGES } from '../offersOnMessagesSwitch'
 
 let onAppState: ((state: string) => void) | undefined
@@ -26,7 +28,12 @@ const serviceWith = (offers: number) =>
   ({
     capabilities: jest.fn(async () => sampleCapabilities()),
     listOffers: jest.fn(async () => Array.from({ length: offers }, (_, i) => ({ offerId: `o${i}` }))),
-  }) as unknown as RoomsService & { listOffers: jest.Mock }
+    note: jest.fn(),
+  }) as unknown as RoomsService & { listOffers: jest.Mock; note: jest.Mock }
+
+/** The `[Rooms:offers]` lines said so far, in order. */
+const offerLines = (service: { note: jest.Mock }) =>
+  service.note.mock.calls.map(([line]) => line as string).filter((line) => line.startsWith('[Rooms:offers]'))
 
 beforeEach(() => {
   jest.useFakeTimers()
@@ -298,5 +305,143 @@ describe('asking again from Messages (askOffersAgain)', () => {
 
   test('control: with no poll running, asks nothing and throws nothing', () => {
     expect(() => askOffersAgain()).not.toThrow()
+  })
+})
+
+describe('each ask says what asked it, and how long after the last (12-05)', () => {
+  test('the first ask, then the timer: trigger, gap, outcome and the next wait', async () => {
+    const service = serviceWith(0)
+    renderHook(() => useRoomOffersCount(service, true))
+    await flush()
+    await advance(OFFERS_IDLE_POLL_MS)
+    const lines = offerLines(service)
+    expect(lines).toHaveLength(2)
+    expect(lines[0]).toMatch(/^\[Rooms:offers\] asked on start, the first: none in \d+ ms; next in 120 s$/)
+    expect(lines[1]).toMatch(/^\[Rooms:offers\] asked on timer, 120 s after the last: none in \d+ ms; next in 120 s$/)
+  })
+
+  test('back from the background says foreground; a failure says failed and its five minutes', async () => {
+    const service = serviceWith(0)
+    renderHook(() => useRoomOffersCount(service, true))
+    await flush()
+    await act(async () => onAppState?.('background'))
+    await advance(30_000)
+    service.listOffers.mockRejectedValueOnce(new Error('no answer'))
+    await act(async () => onAppState?.('active'))
+    await flush()
+    expect(offerLines(service)[1]).toMatch(/asked on foreground, 30 s after the last: failed in \d+ ms; next in 300 s$/)
+  })
+})
+
+describe("back from a passing system sheet ('inactive' to 'active', 12-05)", () => {
+  test('asks again, past the floor, without a trip through the background', async () => {
+    const service = serviceWith(0)
+    renderHook(() => useRoomOffersCount(service, true))
+    await flush()
+    await advance(30_000)
+    await act(async () => onAppState?.('inactive'))
+    expect(service.listOffers).toHaveBeenCalledTimes(1)
+    await act(async () => onAppState?.('active'))
+    expect(service.listOffers).toHaveBeenCalledTimes(2)
+    expect(offerLines(service)[1]).toMatch(/asked on foreground, 30 s after the last/)
+  })
+
+  test('control: within the floor of the last ask, asks nothing more', async () => {
+    const service = serviceWith(0)
+    renderHook(() => useRoomOffersCount(service, true))
+    await flush()
+    await advance(OFFERS_REFRESH_FLOOR_MS - 1)
+    await act(async () => onAppState?.('inactive'))
+    await act(async () => onAppState?.('active'))
+    expect(service.listOffers).toHaveBeenCalledTimes(1)
+  })
+
+  test("control: going 'inactive' alone asks nothing", async () => {
+    const service = serviceWith(0)
+    renderHook(() => useRoomOffersCount(service, true))
+    await flush()
+    await advance(30_000)
+    await act(async () => onAppState?.('inactive'))
+    expect(service.listOffers).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('while Messages or the rooms list is on screen (useOffersInView, offersInViewSwitch)', () => {
+  afterEach(() => {
+    ROOMS_OFFERS_IN_VIEW.on = true
+    ROOMS_OFFERS_IN_VIEW.remoteOff = false
+  })
+
+  /** The poll running, then a screen with useOffersInView coming into view; returns its leaving. */
+  const pollThenView = async (service: RoomsService, waitBefore: number) => {
+    renderHook(() => useRoomOffersCount(service, true))
+    await flush()
+    await advance(waitBefore)
+    renderHook(() => useOffersInView())
+    let leave: (() => void) | undefined
+    await act(async () => {
+      leave = (focus as unknown as () => () => void)()
+    })
+    return () => act(async () => leave?.())
+  }
+
+  test('coming into view 30 s after an ask asks at once, then every 20 s; leaving goes back to two minutes', async () => {
+    const service = serviceWith(0)
+    const leave = await pollThenView(service, 30_000)
+    await advance(0)
+    expect(service.listOffers).toHaveBeenCalledTimes(2)
+    await advance(OFFERS_IN_VIEW_POLL_MS)
+    expect(service.listOffers).toHaveBeenCalledTimes(3)
+    expect(offerLines(service)[2]).toMatch(
+      /asked on timer, 20 s after the last, in view: none in \d+ ms; next in 20 s$/
+    )
+    await leave()
+    // The ask already due still comes; after it, the usual two minutes.
+    await advance(OFFERS_IN_VIEW_POLL_MS)
+    expect(service.listOffers).toHaveBeenCalledTimes(4)
+    await advance(OFFERS_IDLE_POLL_MS - 1)
+    expect(service.listOffers).toHaveBeenCalledTimes(4)
+    await advance(1)
+    expect(service.listOffers).toHaveBeenCalledTimes(5)
+  })
+
+  test('coming into view 5 s after an ask: the next ask is 20 s after that one, not at once and not two minutes on', async () => {
+    const service = serviceWith(0)
+    const leave = await pollThenView(service, 5_000)
+    expect(service.listOffers).toHaveBeenCalledTimes(1)
+    await advance(OFFERS_IN_VIEW_POLL_MS - 5_000 - 1)
+    expect(service.listOffers).toHaveBeenCalledTimes(1)
+    await advance(1)
+    expect(service.listOffers).toHaveBeenCalledTimes(2)
+    await leave()
+  })
+
+  test('a failed ask still waits five minutes in view', async () => {
+    const service = serviceWith(0)
+    const leave = await pollThenView(service, 30_000)
+    await advance(0)
+    expect(service.listOffers).toHaveBeenCalledTimes(2)
+    service.listOffers.mockRejectedValue(new Error('no answer'))
+    await advance(OFFERS_IN_VIEW_POLL_MS)
+    expect(service.listOffers).toHaveBeenCalledTimes(3)
+    await advance(OFFERS_IN_VIEW_POLL_MS * 3)
+    expect(service.listOffers).toHaveBeenCalledTimes(3)
+    await leave()
+  })
+
+  test.each([
+    ['switched off', { on: false, remoteOff: false }],
+    ['turned off remotely', { on: true, remoteOff: true }],
+    ['not a boolean (fails closed)', { on: 'true' as unknown as boolean, remoteOff: false }],
+  ])('control: %s, being in view changes nothing: the usual two minutes', async (_name, values) => {
+    Object.assign(ROOMS_OFFERS_IN_VIEW, values)
+    const service = serviceWith(0)
+    const leave = await pollThenView(service, 30_000)
+    expect(service.listOffers).toHaveBeenCalledTimes(1)
+    await advance(OFFERS_IDLE_POLL_MS - 30_000 - 1)
+    expect(service.listOffers).toHaveBeenCalledTimes(1)
+    await advance(1)
+    expect(service.listOffers).toHaveBeenCalledTimes(2)
+    await leave()
   })
 })

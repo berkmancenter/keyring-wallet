@@ -6,13 +6,18 @@
  *
  * When it asks:
  * - at once when the badge appears, when the app comes back to the foreground and when My Agent comes into focus;
+ * - also when the app comes back from a passing system sheet ('inactive' to 'active': the poll never stopped, 12-05);
  * - then after {@link OFFERS_POLL_MS} while offers wait, {@link OFFERS_IDLE_POLL_MS} while none do, and
- *   {@link OFFERS_ERROR_POLL_MS} after a poll that failed;
+ *   {@link OFFERS_ERROR_POLL_MS} after a poll that failed; while Messages or the rooms list is on screen
+ *   ({@link useOffersInView}), after {@link OFFERS_IN_VIEW_POLL_MS} at most, failures aside (offersInViewSwitch);
  * - not at all on a trigger that comes within {@link OFFERS_REFRESH_FLOOR_MS} of the last ask, or while an ask is
  *   still out: what it read is fresh enough. A return to the foreground and a focus usually arrive together, and
  *   moving between screens refocuses My Agent each time.
  *
  * There is one timer at a time: every trigger goes through the same `refresh`, which replaces the pending timer.
+ *
+ * Each ask says, once answered, what asked it, how long after the last ask, what it found and when the next is due
+ * (`[Rooms:offers]`), so a report shows the gaps (12-05: they were read off the agent's own lines before).
  *
  * It runs from the tab navigator (useRoomNotices), from the start, so a new offer is said in a notice wherever the
  * member is, not only once My Agent has been opened. My Agent's badge reads its count ({@link useRoomOffersBadge}),
@@ -24,6 +29,7 @@ import { useFocusEffect } from '@react-navigation/native'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
 
+import { isOffersInViewOn, OFFERS_IN_VIEW_POLL_MS } from './offersInViewSwitch'
 import { isOffersOnMessagesOn } from './offersOnMessagesSwitch'
 import type { RoomOffer, RoomsService } from './types'
 
@@ -44,6 +50,9 @@ export const OFFERS_REFRESH_FLOOR_MS = 10_000
 
 type Outcome = 'waiting' | 'none' | 'failed'
 
+/** What asked: said in the ask's line. */
+export type OffersTrigger = 'start' | 'foreground' | 'focus' | 'messages' | 'inView' | 'timer'
+
 const NEXT: Record<Outcome, number> = {
   waiting: OFFERS_POLL_MS,
   none: OFFERS_IDLE_POLL_MS,
@@ -55,9 +64,19 @@ const NEXT: Record<Outcome, number> = {
 const badge: {
   count?: number
   offers?: readonly RoomOffer[]
-  refresh?: () => void
+  refresh?: (trigger: OffersTrigger) => void
+  /** How many of Messages and the rooms list are on screen now, and what the running poll does when that changes. */
+  inView: number
+  viewChanged?: () => void
   listeners: Set<() => void>
-} = { listeners: new Set() }
+} = { inView: 0, listeners: new Set() }
+
+/** The wait after an ask: the outcome's, or the in-view cadence when that is shorter, a failure aside. */
+function nextAfter(outcome: Outcome): number {
+  if (outcome !== 'failed' && badge.inView > 0 && isOffersInViewOn())
+    return Math.min(NEXT[outcome], OFFERS_IN_VIEW_POLL_MS)
+  return NEXT[outcome]
+}
 
 function publish(offers: readonly RoomOffer[]) {
   badge.count = offers.length
@@ -101,7 +120,24 @@ export function useRoomOfferIds(communityDid?: string): string {
  * (offersOnMessagesSwitch). Nothing when no poll runs.
  */
 export function askOffersAgain(): void {
-  if (isOffersOnMessagesOn()) badge.refresh?.()
+  if (isOffersOnMessagesOn()) badge.refresh?.('messages')
+}
+
+/**
+ * Messages and the rooms list, while on screen: the poll asks every {@link OFFERS_IN_VIEW_POLL_MS} (offersInViewSwitch).
+ * Coming into view brings the next ask forward to that long after the last one; leaving lets the next ask go back to the
+ * usual cadence. Messages' own ask on focus is `askOffersAgain`.
+ */
+export function useOffersInView(): void {
+  useFocusEffect(
+    useCallback(() => {
+      badge.inView++
+      badge.viewChanged?.()
+      return () => {
+        badge.inView = Math.max(0, badge.inView - 1)
+      }
+    }, [])
+  )
 }
 
 /** My Agent's badge: the count the poll last read; coming into focus asks again (within the floor). */
@@ -109,7 +145,7 @@ export function useRoomOffersBadge(): number | undefined {
   const count = useSyncExternalStore(subscribeBadge, () => badge.count)
   useFocusEffect(
     useCallback(() => {
-      badge.refresh?.()
+      badge.refresh?.('focus')
     }, [])
   )
   return count
@@ -130,12 +166,27 @@ export function useRoomOffersCount(
   // Across effect runs, so a return to the foreground right after an ask, or an ask still out, is not doubled.
   const lastAsk = useRef(0)
   const asking = useRef(false)
-  const refreshRef = useRef<(() => void) | undefined>(undefined)
+  const refreshRef = useRef<((trigger: OffersTrigger) => void) | undefined>(undefined)
+  // The app's state as last heard, and whether the run starting next comes back from the background.
+  const appState = useRef<string>(AppState.currentState)
+  const back = useRef(false)
   const onOffersRef = useRef(onOffers)
   onOffersRef.current = onOffers
 
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) => setActive(state !== 'background'))
+    const subscription = AppState.addEventListener('change', (state) => {
+      const was = appState.current
+      appState.current = state
+      if (state === 'background') {
+        setActive(false)
+        return
+      }
+      if (was === 'background') back.current = true
+      setActive(true)
+      // A passing system sheet (Control Center, a permission prompt) leaves the app 'inactive', never stopping the poll:
+      // coming back from it asks again, within the floor (12-05).
+      if (was === 'inactive' && state === 'active') refreshRef.current?.('foreground')
+    })
     return () => subscription?.remove()
   }, [])
 
@@ -143,9 +194,11 @@ export function useRoomOffersCount(
     if (!service || !linked || !active) return
     let live = true
     let timer: ReturnType<typeof setTimeout> | undefined
-    const schedule = (ms: number) => {
+    let dueAt = Infinity
+    const schedule = (ms: number, trigger: OffersTrigger = 'timer') => {
       if (timer) clearTimeout(timer)
-      timer = setTimeout(() => void poll(), ms)
+      dueAt = Date.now() + ms
+      timer = setTimeout(() => void poll(trigger), ms)
     }
     const ask = async (): Promise<Outcome> => {
       try {
@@ -163,40 +216,57 @@ export function useRoomOffersCount(
         return 'failed'
       }
     }
-    const poll = async () => {
+    const poll = async (trigger: OffersTrigger) => {
       if (asking.current) return
       asking.current = true
-      lastAsk.current = Date.now()
+      const began = Date.now()
+      const gap = lastAsk.current > 0 ? `${Math.round((began - lastAsk.current) / 1000)} s after the last` : 'the first'
+      lastAsk.current = began
       const outcome = await ask()
       asking.current = false
-      if (live) schedule(NEXT[outcome])
+      const next = nextAfter(outcome)
+      service.note?.(
+        `[Rooms:offers] asked on ${trigger}, ${gap}${badge.inView > 0 ? ', in view' : ''}: ${outcome} in ` +
+          `${Date.now() - began} ms; next in ${Math.round(next / 1000)} s`
+      )
+      if (live) schedule(next)
       // Stopped while it was out (the app went to the background and came back): the run now in charge starts its
       // own timer, which it could not while this ask was out.
-      else refreshRef.current?.()
+      else refreshRef.current?.(trigger)
     }
     /** Ask now, unless an ask is out or the last one is under the floor old: then what it read is fresh enough. */
-    const refresh = () => {
+    const refresh = (trigger: OffersTrigger) => {
       if (asking.current) return
       const since = Date.now() - lastAsk.current
-      if (since >= OFFERS_REFRESH_FLOOR_MS) void poll()
+      if (since >= OFFERS_REFRESH_FLOOR_MS) void poll(trigger)
       // The run starting here has no timer yet, so it keeps one for when the floor has passed.
-      else if (!timer) schedule(OFFERS_REFRESH_FLOOR_MS - since)
+      else if (!timer) schedule(OFFERS_REFRESH_FLOOR_MS - since, trigger)
+    }
+    /** Messages or the rooms list came into view: the next ask comes no later than the in-view cadence allows. */
+    const viewChanged = () => {
+      if (!live || asking.current || badge.inView === 0 || !isOffersInViewOn()) return
+      const due = lastAsk.current + OFFERS_IN_VIEW_POLL_MS
+      if (dueAt > due) schedule(Math.max(0, due - Date.now()), 'inView')
     }
     refreshRef.current = refresh
     badge.refresh = refresh
+    badge.viewChanged = viewChanged
     // The badge appearing, an agent linked, the app back in the foreground: each starts here.
-    refresh()
+    const trigger: OffersTrigger = back.current ? 'foreground' : 'start'
+    back.current = false
+    refresh(trigger)
     return () => {
       live = false
       refreshRef.current = undefined
       if (badge.refresh === refresh) badge.refresh = undefined
+      if (badge.viewChanged === viewChanged) badge.viewChanged = undefined
       if (timer) clearTimeout(timer)
     }
   }, [service, linked, active])
 
   useFocusEffect(
     useCallback(() => {
-      refreshRef.current?.()
+      refreshRef.current?.('focus')
     }, [])
   )
 

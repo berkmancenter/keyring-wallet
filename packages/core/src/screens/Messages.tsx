@@ -35,6 +35,7 @@ import RoomMessageRow from '../modules/rooms/components/RoomMessageRow'
 import WaitingForYou from '../components/messages/WaitingForYou'
 import { roomTitle } from '../modules/rooms/components/RoomRow'
 import { openInMyAgent } from '../modules/rooms/roomLinks'
+import { useOffersInView } from '../modules/rooms/useRoomOffersCount'
 import { useHiddenRoomCount, useRoomRows } from '../modules/rooms/useRoomRows'
 import { namesShownLine } from '../modules/trust-tasks/module/communityNamesLog'
 import { loadSavedCommunityNames } from '../modules/trust-tasks/module/savedCommunityNames'
@@ -150,6 +151,8 @@ const Messages: React.FC<MessagesProps> = ({ navigation }) => {
 
   // Rooms in Messages (R1): every room the member holds is a row too, merged with the conversations newest first.
   const { rows: roomRows, failed: roomsFailed, reload: reloadRooms } = useRoomRows()
+  // While Messages is on screen, a new room offer shows within the in-view cadence (offersInViewSwitch, 12-05).
+  useOffersInView()
   const hiddenRooms = useHiddenRoomCount()
   const items = useMemo(
     () => mergeByTime(rows, (row) => Math.max(...row.connectionIds.map((id) => activity(id))), roomRows),
