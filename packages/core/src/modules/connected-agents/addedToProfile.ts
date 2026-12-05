@@ -59,5 +59,5 @@ export function useAddedToProfile(memoryId: string): ReadonlySet<string> {
 
 /** For tests: forget everything added. */
 export function resetAddedToProfile(): void {
-  forgetAll()
+  forgetAll() // tier-exempt(deletes stored records): empties an in-memory list of this session's added keys; nothing here is stored on the phone
 }
