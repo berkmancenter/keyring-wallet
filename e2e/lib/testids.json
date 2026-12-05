@@ -26,6 +26,9 @@
     "AgentAddedKeep": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
     "AgentAddedUse": ["src/modules/trust-tasks/screens/VtaAgentHome.ids.ts"],
     "AgentAddingVta": ["src/modules/connected-agents/screens/AgentPrerequisiteView.tsx"],
+    "AgentAddress": ["src/modules/trust-tasks/screens/VtaAgentSettings.ids.ts"],
+    "AgentAddressCard": ["src/modules/trust-tasks/screens/VtaAgentSettings.ids.ts"],
+    "AgentAddressCopy": ["src/modules/trust-tasks/screens/VtaAgentSettings.ids.ts"],
     "AgentApprovalBanner": ["src/modules/trust-tasks/screens/RequestsSection.tsx"],
     "AgentApprovalCard": ["src/modules/trust-tasks/screens/RequestCard.tsx"],
     "AgentApprovalDecided": ["src/modules/trust-tasks/screens/RequestCard.tsx"],
@@ -3538,6 +3541,15 @@
     },
     {
       "src/modules/trust-tasks/screens/VtaAgentSettings.tsx": "VtaAgentSettingsIds.activity"
+    },
+    {
+      "src/modules/trust-tasks/screens/VtaAgentSettings.tsx": "VtaAgentSettingsIds.address"
+    },
+    {
+      "src/modules/trust-tasks/screens/VtaAgentSettings.tsx": "VtaAgentSettingsIds.addressCard"
+    },
+    {
+      "src/modules/trust-tasks/screens/VtaAgentSettings.tsx": "VtaAgentSettingsIds.addressCopy"
     },
     {
       "src/modules/trust-tasks/screens/VtaAgentSettings.tsx": "VtaAgentSettingsIds.awaitingConsent"

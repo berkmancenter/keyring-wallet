@@ -5,6 +5,10 @@ export const VtaAgentSettingsIds = {
   nameInput: 'AgentNameInput',
   nameSave: 'AgentNameSave',
   nameReset: 'AgentNameReset',
+  /** "Your VTA's address", in view without opening Details: the current agent's DID and "Copy address" (12-05). */
+  addressCard: 'AgentAddressCard',
+  address: 'AgentAddress',
+  addressCopy: 'AgentAddressCopy',
   others: 'AgentOthers',
   unlinkOtherCard: 'AgentUnlinkOtherCard',
   unlinkOtherConfirm: 'AgentUnlinkOtherConfirm',
