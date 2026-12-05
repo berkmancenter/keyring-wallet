@@ -160,6 +160,7 @@ const Chat: React.FC<AgentChatScreenProps> = ({ navigation, route }) => {
       state={chat.state}
       heardFromAgent={heardFromAgent}
       stopped={chat.stopped}
+      keyChanged={chat.keyChanged}
       onSend={(text) => void chat.send(text).catch(() => undefined)}
       onRetry={(id) => chat.retry(id)}
       formatTime={formatChatTime}

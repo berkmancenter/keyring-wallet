@@ -4120,7 +4120,7 @@
     "StatusRevokeNotConfirmed": "Révocation non confirmée",
     "StatusRevoked": "Révoqué",
     "RevokedOutcome": "Vous avez révoqué « {{name}} ». Votre VTA ne le répertorie plus.",
-    "KeyChanged": "« {{name}} » a changé de clé. Révoquez-le si vous ne vous y attendiez pas.",
+    "KeyChanged": "{{name}} : sa clé a changé, donc ses nouveaux messages ne s'affichent pas. Révoquez-le pour y mettre fin.",
     "Extend": "Prolonger",
     "Revoke": "Révoquer",
     "RevokeTitle": "Révoquer « {{name}} » ?",
