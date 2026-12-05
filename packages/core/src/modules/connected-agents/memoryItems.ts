@@ -101,6 +101,34 @@ export function profileText(value: string): string {
 }
 
 /**
+ * A value as it was written, for showing what a reader read ("What it read", `hcp/whatItSaw/notes.ts`): a plugin
+ * record (`vta-agent-memory`'s `MemoryRecord`) by its name, then its description (its body when the description is
+ * empty), any other value by its text. Unlike {@link itemWords}, nothing is left out: it shows what was read.
+ */
+export function recordWords(value: string): { title?: string; text: string } {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(value)
+  } catch {
+    parsed = undefined
+  }
+  if (
+    typeof parsed === 'object' &&
+    parsed !== null &&
+    !Array.isArray(parsed) &&
+    typeof (parsed as { name?: unknown }).name === 'string' &&
+    typeof (parsed as { description?: unknown }).description === 'string'
+  ) {
+    const record = parsed as { name: string; description: string; body?: unknown }
+    const name = text(record.name)
+    const words = text(record.description) || text(record.body)
+    if (words === '') return { text: name }
+    return name === '' ? { text: words } : { title: name, text: words }
+  }
+  return { text: value.trim() }
+}
+
+/**
  * What a row shows of a value. A value in the plugin's record shape is shown by its name, then the first line of its
  * {@link profileText} (the name alone when the body holds no fact), and carries `record` and `profileText`. Any other
  * value, JSON or not, is shown as its text.
