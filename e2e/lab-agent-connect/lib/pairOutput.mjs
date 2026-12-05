@@ -12,7 +12,11 @@
  *     Waiting for your approval on the phone. The link works for 300 s.
  *     Approved. This agent now signs in as did:key:…
  *
- * The number. The plugin from b787eb2db on (src/main.rs `pair`, src/connect/pair_protocol/terminal.rs and number.rs)
+ * The plugin's default `pair` (from d78a398) prints these lines again; the D63 flow, with the number below, is
+ * selected with `--d63` or VTA_AGENT_MEMORY_PAIR_D63=1. After a `--force` or a new `--name` it may print "The old
+ * agent <name> (paired <day>), did:… was removed from your VTA." (#112); the lab never passes either.
+ *
+ * The number, with `--d63`. The plugin from b787eb2db on (src/main.rs `pair`, src/connect/pair_protocol/terminal.rs and number.rs)
  * prints no `vta` line, and after the phone scans the code it shows
  *
  *     A phone scanned this code. If that wasn't you, press Ctrl-C.
@@ -73,6 +77,7 @@ export function readPairOutput(text) {
 export const REFUSALS = [
   { re: /is set up for the VTA (\S+), not (\S+)/, why: "the plugin is set up for another VTA" },
   { re: /the two VTA DIDs you typed differ/, why: "the VTA DID typed again differs" },
+  { re: /already has a finished pairing with/, why: "this machine already has a working pairing (the plugin keeps it unless --force or a new --name is given; never --force here)" },
   { re: /a pairing is already under way/, why: "a pairing is already under way (the plugin's own state; never --force here)" },
   { re: /cannot go in a pairing link/, why: "what the agent asks for cannot go in a link" },
   { re: /link (has )?expired|no grant .* before the link/i, why: "the link expired before the grant" },
