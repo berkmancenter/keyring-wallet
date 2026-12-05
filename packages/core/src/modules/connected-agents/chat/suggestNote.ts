@@ -125,7 +125,7 @@ export class KeyedSuggestedNoteStore implements SuggestedNoteStore {
       await putKeyed(this.agent, RECORD_TYPE, note.agentId, note.envelopeId, { ...note })
     })
     const kept = await listKeyed<ReceivedSuggestedNote>(this.agent, RECORD_TYPE, note.agentId)
-    for (const old of pastTheCap(kept)) await deleteKeyed(this.agent, RECORD_TYPE, note.agentId, old.envelopeId)
+    for (const old of pastTheCap(kept)) await deleteKeyed(this.agent, RECORD_TYPE, note.agentId, old.envelopeId) // tier-exempt(deletes stored records): drops only this agent's oldest suggested-note cards past the cap of 100; a record type this release first writes
   }
 
   public async list(agentId: string): Promise<ReceivedSuggestedNote[]> {
