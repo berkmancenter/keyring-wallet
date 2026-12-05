@@ -305,6 +305,9 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/components/RoomIdentitySheet.tsx -> screens/AgentIdentityBody',
       'modules/rooms/components/RoomIdentitySheet.tsx -> screens/AnswersOthersConfirmSheet',
       'modules/rooms/components/RoomMembersTab.tsx -> agentRoomsFlag',
+      // T6GD-RSA4: the room's member names call the owner's own agent by its Keyring name, from the phone's own
+      // record. Read only, no words.
+      'modules/rooms/components/memberWords.tsx -> rooms/ownAgentNames',
       // 283.9 (eb): the room's persona named for the person where room info and the composer draw it, not by its label.
       'modules/rooms/components/roomAgentsNamed.ts -> personaNames',
       'modules/rooms/components/roomAgentsNamed.ts -> rooms/hooks',
