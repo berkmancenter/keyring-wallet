@@ -15,6 +15,7 @@ import {
   createAgentContext,
   createMemory,
   isUnrestrictedAdministrator,
+  listedMemories,
   MEMORY_COUNT_MAX_PAGES,
   MEMORY_COUNT_WARNING,
   MEMORY_LIST_TASK,
@@ -135,6 +136,65 @@ describe('pickerMemories (§3.15, §6)', () => {
     expect(memories.find((m) => m.id === 'work')?.containsOthers).toBe(true)
     expect(memories.find((m) => m.id === 'work/projects')?.containsOthers).toBe(false)
     expect(memories.find((m) => m.id === 'keyring-memory-educat1on')?.containsOthers).toBe(false)
+  })
+})
+
+describe('listedMemories: "Your memories" lists every memory, never by its id (§3.19, step 7.31 part 1)', () => {
+  const contexts = [
+    { id: 'vta', name: 'Default' },
+    { id: 'keyring', name: 'Keyring personas' },
+    { id: 'keyring/child', name: 'Under the persona context' },
+    { id: 'keyring-agent-abcdefghij', name: 'Notes helper' },
+    { id: 'keyring-agent-unnamedxx' },
+    { id: 'keyring-memory-hea1thcar', name: 'Healthcare' },
+    { id: 'keyring-memory-n0nameyet' },
+    { id: 'keyring-memory-b1ankname', name: '   ' },
+    { id: 'keyring-memory-asitsid00', name: 'keyring-memory-asitsid00' },
+    { id: 'keyring-memory-asitsid01', name: '  keyring-memory-asitsid01 ' },
+    { id: 'work', name: ' Work ' },
+  ]
+  const list = () => listedMemories({ listContexts: async () => contexts })
+
+  it('lists a memory with no name, or a blank one, with no name, so it can still be deleted', async () => {
+    const memories = await list()
+    expect(memories).toContainEqual({ id: 'keyring-memory-n0nameyet' })
+    expect(memories).toContainEqual({ id: 'keyring-memory-b1ankname' })
+  })
+
+  it('treats a name equal to its id as no name, even with spaces around it: the id is never a label', async () => {
+    const memories = await list()
+    expect(memories).toContainEqual({ id: 'keyring-memory-asitsid00' })
+    expect(memories).toContainEqual({ id: 'keyring-memory-asitsid01' })
+    for (const m of memories) expect(m.name).not.toBe(m.id)
+  })
+
+  it('CONTROL: a named memory keeps its name, trimmed; named first by name, then the unnamed by id', async () => {
+    expect(await list()).toEqual([
+      { id: 'keyring-memory-hea1thcar', name: 'Healthcare' },
+      { id: 'work', name: 'Work' },
+      { id: 'keyring-memory-asitsid00' },
+      { id: 'keyring-memory-asitsid01' },
+      { id: 'keyring-memory-b1ankname' },
+      { id: 'keyring-memory-n0nameyet' },
+    ])
+  })
+
+  it('CONTROL: never the persona context, the VTA default or an agent context, named or not', async () => {
+    const ids = (await list()).map((m) => m.id)
+    for (const excluded of ['vta', 'keyring', 'keyring/child', 'keyring-agent-abcdefghij', 'keyring-agent-unnamedxx']) {
+      expect(ids).not.toContain(excluded)
+    }
+  })
+
+  it('CONTROL: the picker is unchanged on the same contexts, named memories only, by name', async () => {
+    const picker = await pickerMemories({ listContexts: async () => contexts })
+    expect(picker).toEqual([
+      { id: 'keyring-memory-hea1thcar', name: 'Healthcare', containsOthers: false },
+      // The picker's own rule is untouched by this step: a name equal to its id still passes it.
+      { id: 'keyring-memory-asitsid00', name: 'keyring-memory-asitsid00', containsOthers: false },
+      { id: 'keyring-memory-asitsid01', name: 'keyring-memory-asitsid01', containsOthers: false },
+      { id: 'work', name: 'Work', containsOthers: false },
+    ])
   })
 })
 

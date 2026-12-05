@@ -115,6 +115,37 @@ describe('MemoriesListView', () => {
     expect(onDelete).toHaveBeenCalledWith(HEALTH.id)
   })
 
+  it('an unnamed memory reads "Unnamed memory", never its id, and its "Delete" reports its id (§3.19)', () => {
+    withParams()
+    const UNNAMED = { id: 'keyring-memory-n0nameyet' }
+    const onDelete = jest.fn()
+    const view = show(
+      <MemoriesListView
+        memories={[EDU, UNNAMED]}
+        counts={{ [UNNAMED.id]: counted(MEMORY_COUNT_WARNING + 1) }}
+        formatDate={formatDate}
+        onDelete={onDelete}
+      />
+    )
+    expect(view.getAllByTestId(id('MemoriesListRow'))).toHaveLength(2)
+    expect(view.getByText('ConnectedAgents.UnnamedMemory')).toBeTruthy()
+    // The warning names it the same way, and nothing on the screen shows the id.
+    expect(
+      view.getByText(
+        `ConnectedAgents.MemoryCountWarning {"memory":"ConnectedAgents.UnnamedMemory","limit":${MEMORY_COUNT_WARNING}}`
+      )
+    ).toBeTruthy()
+    expect(view.queryByText(new RegExp(UNNAMED.id))).toBeNull()
+    expect(view.getAllByTestId(id('MemoriesListDelete'))[1].props.accessibilityHint).toBe(
+      'ConnectedAgents.UnnamedMemory'
+    )
+    fireEvent.press(view.getAllByTestId(id('MemoriesListDelete'))[1])
+    expect(onDelete).toHaveBeenCalledWith(UNNAMED.id)
+    // Control: the named row beside it shows its own name, not "Unnamed memory".
+    expect(view.getByText(EDU.name)).toBeTruthy()
+    expect(view.getAllByText('ConnectedAgents.UnnamedMemory')).toHaveLength(1)
+  })
+
   it('draws "Delete" in the danger red', () => {
     const view = show(<MemoriesListView memories={[EDU]} counts={{}} formatDate={formatDate} onDelete={jest.fn()} />)
     const word = view.getByText('ConnectedAgents.Delete')

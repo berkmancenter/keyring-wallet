@@ -7,10 +7,10 @@ import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
 import { AGENT_COLORS } from '../components/agentStyle'
 import MemoriesFailed from '../components/MemoriesFailed'
-import { countNotice, MEMORY_COUNT_WARNING, MemoryCount } from '../memories'
+import { countNotice, ListedMemory, MEMORY_COUNT_WARNING, MemoryCount } from '../memories'
 
-/** One of the owner's memories, as the list draws it. */
-export type ListedMemory = { id: string; name: string }
+/** One of the owner's memories, as the list draws it: no `name` is an unnamed memory (§3.19). */
+export type { ListedMemory }
 
 export interface MemoriesListViewProps {
   /** The owner's memories; undefined while they are read. */
@@ -22,7 +22,10 @@ export interface MemoriesListViewProps {
   counts?: Record<string, MemoryCount>
   /** Formats a count's `lastChange` (an ISO-8601 instant) for this phone. */
   formatDate: (iso: string) => string
-  /** "Delete" on a row: the caller previews the delete and opens the sheet (DeleteMemorySheet). Sends nothing. */
+  /**
+   * "Delete" on a row: the caller previews the delete and opens the sheet (DeleteMemorySheet). Sends nothing. An
+   * unnamed memory is deleted like any other; the sheet names it "Unnamed memory" too, never by its id.
+   */
   onDelete: (id: string) => void
 }
 
@@ -63,7 +66,8 @@ const styles = StyleSheet.create({
  * memory with its name, its count line (the same words as the agent details: the count and its last change, the count
  * alone, or "Couldn't count its items"), the warning over MEMORY_COUNT_WARNING, and "Delete". A view: "Delete" calls
  * `onDelete` with the memory's id; the list sits in Settings and in the agent details, and placing it is the wiring's.
- * A count that is not `complete` is shown as counted: the logic decides completeness.
+ * A count that is not `complete` is shown as counted: the logic decides completeness. A memory with no name reads
+ * "Unnamed memory" (§3.19), never its id.
  */
 const MemoriesListView: React.FC<MemoriesListViewProps> = ({
   memories,
@@ -74,6 +78,8 @@ const MemoriesListView: React.FC<MemoriesListViewProps> = ({
   onDelete,
 }) => {
   const { t } = useTranslation()
+
+  const labelOf = (memory: ListedMemory) => memory.name ?? t('ConnectedAgents.UnnamedMemory')
 
   const countLine = (memory: ListedMemory) => {
     if (counts === undefined) return <ActivityIndicator size="small" style={{ alignSelf: 'flex-start' }} />
@@ -91,7 +97,7 @@ const MemoriesListView: React.FC<MemoriesListViewProps> = ({
           <View style={styles.warn} accessibilityRole="alert">
             <Icon name="alert-outline" size={20} color={AGENT_COLORS.warnText} accessibilityElementsHidden />
             <ThemedText style={styles.warnText}>
-              {t('ConnectedAgents.MemoryCountWarning', { memory: memory.name, limit: MEMORY_COUNT_WARNING })}
+              {t('ConnectedAgents.MemoryCountWarning', { memory: labelOf(memory), limit: MEMORY_COUNT_WARNING })}
             </ThemedText>
           </View>
         ) : null}
@@ -114,7 +120,7 @@ const MemoriesListView: React.FC<MemoriesListViewProps> = ({
             <View key={memory.id} style={[styles.row, i > 0 && styles.rule]} testID={testIdWithKey('MemoriesListRow')}>
               <Icon name="layers-outline" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
               <View style={styles.main} accessible>
-                <ThemedText style={styles.name}>{memory.name}</ThemedText>
+                <ThemedText style={styles.name}>{labelOf(memory)}</ThemedText>
                 {countLine(memory)}
               </View>
               <TouchableOpacity
@@ -122,7 +128,7 @@ const MemoriesListView: React.FC<MemoriesListViewProps> = ({
                 testID={testIdWithKey('MemoriesListDelete')}
                 accessibilityRole="button"
                 accessibilityLabel={t('ConnectedAgents.Delete')}
-                accessibilityHint={memory.name}
+                accessibilityHint={labelOf(memory)}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <ThemedText style={styles.delete}>{t('ConnectedAgents.Delete')}</ThemedText>
