@@ -15,6 +15,8 @@
  *   the person sent, and under that one only, drawn from that send's delivery state ({@link DELIVERY_KEY}):
  *   "Sending…", "Sent", "Waiting to send", or "Not sent". "Sent" is the carrier's `sent` and nothing else. "Try again"
  *   is a link beside "Not sent" for `notSent` only, and one press is one retry.
+ * - **A changed key**: when the agent's record says its key changed, a strip above the messages says so, in the words
+ *   of the list row and the details (`ConnectedAgents.KeyChanged`), and the "not answered" strip is not drawn.
  * - **The states** (frame 10c, with #1332's and #1368's words):
  *   - `notConnected`: a strip above the messages saying the agent has not answered, "yet" or "in a while", and where it
  *     answers. Never that it "isn't running" nor "Not connected right now". The composer stays;
@@ -116,6 +118,8 @@ export interface AgentChatViewProps {
   heardFromAgent?: boolean
   /** Stopped at 20 messages with no reply. */
   stopped: boolean
+  /** The agent's record says its key changed: its own strip is drawn, in place of the "not answered" one. */
+  keyChanged?: boolean
   onSend: (text: string) => void
   /** "Try again" on a message not sent. Left out, no link is drawn. One press calls it once, until it settles. */
   onRetry?: (id: string) => Promise<unknown> | void
@@ -126,6 +130,9 @@ export interface AgentChatViewProps {
 }
 
 const BACKGROUND = '#F5F5F5'
+
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the details do). */
+const RAW = { interpolation: { escapeValue: false } }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: BACKGROUND },
@@ -144,6 +151,7 @@ const styles = StyleSheet.create({
   unreachableText: { fontFamily: 'SourceSans3-Bold', fontSize: 16, color: AGENT_COLORS.warnText },
   unreachableWords: { flexShrink: 1, gap: 2 },
   unreachableNext: { fontFamily: 'SourceSans3-Regular', fontSize: 15, color: AGENT_COLORS.warnText },
+  keyChangedText: { flexShrink: 1 },
   delivery: { flexDirection: 'row', alignSelf: 'flex-end', alignItems: 'center', gap: 4, marginRight: 12 },
   deliveryText: { fontSize: 13, color: AGENT_COLORS.muted },
   deliveryFailed: { color: AGENT_COLORS.danger },
@@ -171,6 +179,7 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
   state,
   heardFromAgent,
   stopped,
+  keyChanged = false,
   onSend,
   onRetry,
   formatTime,
@@ -207,7 +216,7 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
   // strip, and in a tab the tabs' safe area and banners, none of which the header's height counts. The view is
   // measured, not the avoider, which moves itself up while the keyboard is open.
   const keyboard = useMeasuredKeyboardOffset(keyboardOffset)
-  const strip = state === 'notConnected' && heardFromAgent !== undefined
+  const strip = !keyChanged && state === 'notConnected' && heardFromAgent !== undefined
 
   // GiftedChat lists newest first. Each message is the contact chat's, drawn by its bubble; a report is a system line.
   const gifted = useMemo<AgentGiftedMessage[]>(
@@ -317,6 +326,19 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
 
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.screen} testID={testIdWithKey('AgentChat')}>
+      {keyChanged ? (
+        <View
+          style={styles.unreachable}
+          accessible
+          accessibilityRole="alert"
+          testID={testIdWithKey('AgentChatKeyChanged')}
+        >
+          <Icon name="alert-outline" size={18} color={AGENT_COLORS.warnText} accessibilityElementsHidden />
+          <ThemedText style={[styles.unreachableText, styles.keyChangedText]}>
+            {t('ConnectedAgents.KeyChanged', { name, ...RAW })}
+          </ThemedText>
+        </View>
+      ) : null}
       {strip ? (
         <View style={styles.unreachable} testID={testIdWithKey('AgentChatState')}>
           <Icon name="clock-outline" size={18} color={AGENT_COLORS.warnText} />

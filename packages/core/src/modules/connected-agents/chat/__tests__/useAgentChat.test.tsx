@@ -700,6 +700,17 @@ describe('seen (the Messages badge)', () => {
 })
 
 describe('state', () => {
+  it("keyChanged is the record's: true when the record says its key changed", async () => {
+    const t = await started(setup())
+    const record = await t.store.get(t.record.id)
+    expect(record).toBeDefined()
+    const options = { now: t.now(), versionMismatch: false }
+    expect(agentChatView(record && { ...record, keyChanged: true }, [], options).keyChanged).toBe(true)
+    // Control: a record whose key did not change, and no record at all, are not a changed key.
+    expect(agentChatView(record && { ...record, keyChanged: false }, [], options).keyChanged).toBe(false)
+    expect(agentChatView(undefined, [], options).keyChanged).toBe(false)
+  })
+
   it('versionMismatch from fb-C2’s refusal: nothing is sent; anything accepted from the agent clears it', async () => {
     const t = await started(setup())
     t.receipt({ result: 'refused', agentId: t.record.id, refusal: 'versionMismatch', detail: 'major 2' })

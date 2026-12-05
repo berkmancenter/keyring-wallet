@@ -120,6 +120,8 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   RevokedOutcome: 'run 1 F11 (approved 12-01): what revoking did, on the details once revoked',
   MemoryCount_zero: 'run 1 F9 (approved 12-01): an empty memory reads "Empty", not "0 items"',
   MemoryCountNoDate_zero: 'run 1 F9 (approved 12-01): as above, with no last change',
+  KeyChanged:
+    '12-04: the changed-key line on the list row, the details and the chat, saying what the chat does with new messages from that key',
 }
 
 /**

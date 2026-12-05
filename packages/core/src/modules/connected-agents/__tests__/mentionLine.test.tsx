@@ -201,6 +201,7 @@ describe('AgentChatScreen passes the reports through (T5)', () => {
     state: 'connected',
     unanswered: 0,
     stopped: false,
+    keyChanged: false,
     send: jest.fn(),
     react: jest.fn(),
     removeReaction: jest.fn(),

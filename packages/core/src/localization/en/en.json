@@ -4157,7 +4157,7 @@
     "StatusRevokeNotConfirmed": "Revoke not confirmed",
     "StatusRevoked": "Revoked",
     "RevokedOutcome": "You revoked \"{{name}}\". Your VTA no longer lists it.",
-    "KeyChanged": "\"{{name}}\" changed its key. Revoke it if you did not expect that.",
+    "KeyChanged": "{{name}}: its key changed, so new messages from it aren't shown. Revoke to end it.",
     "Extend": "Extend",
     "Revoke": "Revoke",
     "RevokeTitle": "Revoke \"{{name}}\"?",
