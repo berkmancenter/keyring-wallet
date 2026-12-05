@@ -619,6 +619,8 @@ export class AgentRoomsService implements RoomsService {
   private keysList03Refused = false
   /** Each offer as last read, and when: an accept goes ahead on one read moments ago (acceptFromPreviewSwitch). */
   private offers = new Map<string, { community: RoomsCommunity; offer: OfferRecord; readAt: number }>()
+  /** Each community's offers listing still out, by community and persona (offersReadOnce). */
+  private readonly offersReading = new Map<string, Promise<{ items: OfferRecord[]; renewals: RenewalRecord[] }>>()
   private previews = new Map<string, { offerId: string; at: number }>()
   private writes = new Map<string, { roomId: string; draft: WriteDraft; at: number; replacedVersion?: number }>()
   // Records opened through the agent, by room, key and version: what a file listing and a second read of a post
@@ -2127,14 +2129,13 @@ export class AgentRoomsService implements RoomsService {
     for (const community of communities) {
       let listing: { items: OfferRecord[]; renewals: RenewalRecord[] }
       try {
-        listing = await this.offersOf(community)
+        listing = await this.offersReadOnce(community)
       } catch (e) {
         // A kept session is not the community failing, even the one asked for: its offers come with the read again.
         if (!this.sessionKept(community, e) && communityDid) throw e
         this.backend.warn(`rooms: ${logRef(community.did)} did not list its offers: ${failureCategory(e)}`)
         continue
       }
-      await this.takeRenewals(community, listing.renewals)
       for (const [id, entry] of this.offers) if (entry.community.did === community.did) this.offers.delete(id)
       for (const offer of listing.items) {
         // A community offers its own rooms, and the accept goes to it.
@@ -2156,6 +2157,27 @@ export class AgentRoomsService implements RoomsService {
       }
     }
     return out
+  }
+
+  /**
+   * A community's offers, with the renewals they carry stored, read once however many ask while it is out: the offers
+   * poll and a rooms list opening at the same moment asked the same listing twice in one millisecond on a cold start
+   * (12-05 report), and two listings at once could store one renewal twice, since a renewal counts as stored only once
+   * its store has answered. An ask after it has answered, or failed, reads again.
+   */
+  private offersReadOnce(community: RoomsCommunity): Promise<{ items: OfferRecord[]; renewals: RenewalRecord[] }> {
+    const key = `${community.did}|${community.personaDid}`
+    const out = this.offersReading.get(key)
+    if (out) return out
+    const read = (async () => {
+      const listing = await this.offersOf(community)
+      await this.takeRenewals(community, listing.renewals)
+      return listing
+    })().finally(() => {
+      if (this.offersReading.get(key) === read) this.offersReading.delete(key)
+    })
+    this.offersReading.set(key, read)
+    return read
   }
 
   /** Every page of a community's offers to this member, and the renewals the first page carries. */
