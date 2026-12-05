@@ -18,6 +18,7 @@ import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
 import { AgentAvatar } from '../../connected-agents/components/AgentMark'
 import { AGENT_COLORS } from '../../connected-agents/components/agentStyle'
+import { sameNameKey } from '../publicCardName'
 
 // What fb's `useAddAgentToRoom(roomId).add(agentId)` resolves to, exactly as the seam gives it (backlog 3, Section B,
 // "The result types, exactly"). Declared here, once; later tracks import it from this file.
@@ -67,8 +68,8 @@ export interface AgentRoomSheetProps {
 }
 
 // Canvas frame 35, drawn at 2x like the Revoke and Delete sheets: 16 pt sides, a 22 pt title beside the robot, the
-// notices boxed in amber, the members line plain, and two full-width 52 pt buttons, "Add to room" filled in Keyring's
-// purple and "Not now" outlined.
+// notices boxed in amber, and two full-width 52 pt buttons, "Add to room" filled in Keyring's purple and "Not now"
+// outlined. The frame's members line is not drawn: nothing yet shows members that the agent is the owner's (12-05).
 const styles = StyleSheet.create({
   sheet: { gap: 16, paddingHorizontal: 16, paddingTop: 20, paddingBottom: 16 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
@@ -90,8 +91,6 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     color: AGENT_COLORS.warnText,
   },
-  plain: { flexDirection: 'row', gap: 10 },
-  plainText: { flex: 1, fontFamily: 'SourceSans3-Regular', fontSize: 16, lineHeight: 22, color: AGENT_COLORS.text },
   outcome: { fontFamily: 'SourceSans3-Regular', fontSize: 17, lineHeight: 24, color: AGENT_COLORS.text },
   buttons: { gap: 12 },
   button: { minHeight: 52, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
@@ -184,14 +183,12 @@ const AgentRoomSheet: React.FC<AgentRoomSheetProps> = ({
         <View style={styles.notice} testID={testIdWithKey('AgentRoomSheetMemory')}>
           <Icon name="layers-outline" size={24} color={AGENT_COLORS.warnText} accessibilityElementsHidden />
           <ThemedText style={styles.noticeText}>
-            {t('ConnectedAgents.AddRoomMemoryNotice', { context: widensContext })}
+            {sameNameKey(widensContext) === sameNameKey(persona)
+              ? t('ConnectedAgents.AddRoomMemoryNoticePersona', { persona })
+              : t('ConnectedAgents.AddRoomMemoryNotice', { persona, context: widensContext })}
           </ThemedText>
         </View>
       ) : null}
-      <View style={styles.plain}>
-        <Icon name="account-multiple-outline" size={24} color={AGENT_COLORS.primary} accessibilityElementsHidden />
-        <ThemedText style={styles.plainText}>{t('ConnectedAgents.MembersWillSee')}</ThemedText>
-      </View>
       {spent ? (
         <>
           <ThemedText

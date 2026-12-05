@@ -81,6 +81,11 @@ export interface RoomAgentInRoom {
   ownerPersonaDid?: string
   /** fb's addition: this room's offer was refused by the agent's chat, and is not sent again. */
   offerRefused?: true
+  /**
+   * The persona's context, by its name, that adding the agent to a room of that persona put in its VTA access: present
+   * only for an agent of the persona the owner acts as here. Never a memory it answers rooms with (D55/D56).
+   */
+  roomContext?: string
 }
 export interface RoomAgentAddable {
   agentId: string
@@ -215,6 +220,8 @@ export async function roomAgentsFor(
   const memoryNamesOf = (r: AgentConnection) =>
     r.memoryContexts.map((c) => names[c]).filter((n): n is string => typeof n === 'string' && n.length > 0)
   const now = services.clock()
+  // The persona's context by its name; a context with no name is drawn as the persona it belongs to.
+  const contextName = (personaContext && names[personaContext]) || persona
   const inRoom = records
     .filter((r) => IN_ROOM_STATES.includes(r.state) && roomRow(r, room.roomId) !== undefined)
     .map(
@@ -225,10 +232,9 @@ export async function roomAgentsFor(
         owner: personas.find((p) => p.did === r.ownerPersonaDid)?.name ?? '',
         ownerPersonaDid: r.ownerPersonaDid,
         ...(roomRow(r, room.roomId)?.offerRefused ? { offerRefused: true as const } : {}),
+        ...(r.ownerPersonaDid === actingAs ? { roomContext: contextName } : {}),
       })
     )
-  // The persona's context by its name; a context with no name is drawn as the persona it belongs to.
-  const contextName = (personaContext && names[personaContext]) || persona
   const addable = records
     .filter(
       (r) =>
