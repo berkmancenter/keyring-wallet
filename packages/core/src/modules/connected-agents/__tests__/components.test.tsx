@@ -456,8 +456,6 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AiAgentsScreen.tsx -> components/agentStyle',
       // HCP only where the VTA serves it (Alberto, 2026-12-02): the tab asks the lane, not the flag.
       'screens/agents/AiAgentsScreen.tsx -> hcp/useHcpLane',
-      // One agent, one row (12-05): an HCP connection an agent's binding joins to it is drawn as that agent's row, not
-      // again among the Memory access rows. The records are read, never written.
       // The filled-in pairing command on the connect form and the scan view's paste step, a stopgap until D63
       // (Alberto 12-02): the screens read it with usePairCommand for the row's Share. TODO(D63): remove.
       'screens/agents/AiAgentsScreen.tsx -> pairCommand',
@@ -533,11 +531,15 @@ describe('ConnectedAgents words', () => {
       'screens/agents/YourProfileScreen.tsx -> hcp/screens/useHcpCopy',
       'screens/agents/YourProfileScreen.tsx -> hcp/status',
       'screens/agents/YourProfileScreen.tsx -> hcp/types',
+      // An AI agent's own grant, which its signed binding joins to it (`isJoinedToAgent`), is shown on that agent's row
+      // and details, not listed again as a reader. The agent-connect records are read, never written.
+      'screens/agents/YourProfileScreen.tsx -> linked/rows',
       // Your profile's note deletes (12-05): the logic and hook, and the question asked first.
       'screens/agents/YourProfileScreen.tsx -> profileNoteDelete',
       'screens/agents/YourProfileScreen.tsx -> revoke',
       'screens/agents/YourProfileScreen.tsx -> screens/ProfileNoteDeleteSheet',
       'screens/agents/YourProfileScreen.tsx -> screens/YourProfileView',
+      'screens/agents/YourProfileScreen.tsx -> types',
       // 283.9 (eb): a room's persona held by another VTA, named as the picker names one.
       'screens/agents/actingAsOtherVta.ts -> personaNames',
       // The owner's confirmation helper, in its own file since #1327: it answers with the line's type and words.

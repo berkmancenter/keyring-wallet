@@ -1969,6 +1969,90 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(within(here).queryByTestId(id('HcpAgentRowOtherVta'))).toBeNull()
     })
 
+    // 12-05: an AI agent's own grant, which its signed binding joins to it (`isJoinedToAgent`), is shown on that agent's
+    // row and details, so it is not also listed here as a reader.
+    describe("an AI agent's own grant", () => {
+      const AGENT = 'did:key:agent-1'
+      const SITE = { ...HCP_CONNECTION, id: 'did:key:z6MkSite', name: 'A site' }
+      /** The paired agent, bound (unless told otherwise) to HCP_CONNECTION's client, with access that has not ended. */
+      const bound = (over: NonNullable<Parameters<typeof agentRecord>[0]> = {}) =>
+        agentRecord({
+          id: AGENT,
+          agentDid: AGENT,
+          grantType: 'persistent',
+          expiresAt: undefined,
+          hcpBinding: { hcpDid: HCP_CONNECTION.id, boundAt: '2026-12-05T08:00:00.000Z' },
+          ...over,
+        })
+      const withRecords = (read: () => Promise<object[]>) => {
+        const services = { listConnections: jest.fn(read), clock: () => Date.now() }
+        mockHooks.useConnectedAgentsServices = jest.fn(() => services)
+        return services
+      }
+      const names = (view: ReturnType<typeof show>) =>
+        view.queryAllByTestId(id('HcpAgentRow')).map((row) => (within(row).queryByText('A site') ? 'site' : 'agent'))
+
+      it('a connection joined to an active agent is not listed; CONTROL: an unbound one (a site) is', async () => {
+        ports(async () => [])
+        const services = withRecords(async () => [bound()])
+        readers({ connections: [HCP_CONNECTION, SITE] })
+        const view = profile()
+        await waitFor(() => expect(names(view)).toEqual(['site']))
+        expect(services.listConnections).toHaveBeenCalled()
+        expect(view.queryByText('Notes helper')).toBeNull()
+        expect(view.getByText('A site')).toBeTruthy()
+        expect(view.queryByTestId(id('YourProfileNoReaders'))).toBeNull()
+      })
+
+      const ends: [string, NonNullable<Parameters<typeof agentRecord>[0]>, string[]][] = [
+        ['CONTROL: the agent active', {}, ['site']],
+        ['the agent revoked', { state: 'revoked' }, ['agent', 'site']],
+        ["the agent's access ended", { entryGoneAt: '2026-12-05T09:00:00.000Z' }, ['agent', 'site']],
+      ]
+      it.each(ends)(
+        '%s: its connection is listed again as a reader once the agent has ended',
+        async (_, over, listed) => {
+          ports(async () => [])
+          const services = withRecords(async () => [bound(over)])
+          readers({ connections: [HCP_CONNECTION, SITE] })
+          const view = profile()
+          await act(async () => undefined)
+          expect(services.listConnections).toHaveBeenCalled()
+          await waitFor(() => expect(names(view)).toEqual(listed))
+        }
+      )
+
+      it('the records read failing hides nothing', async () => {
+        ports(async () => [])
+        const services = withRecords(async () => {
+          throw new Error('store unavailable')
+        })
+        readers({ connections: [HCP_CONNECTION, SITE] })
+        const view = profile()
+        await act(async () => undefined)
+        expect(services.listConnections).toHaveBeenCalled()
+        expect(names(view)).toEqual(['agent', 'site'])
+        expect(view.queryByTestId(id('YourProfileNoReaders'))).toBeNull()
+      })
+
+      it('the only connection joined: the empty state; CONTROL: unbound, its row and no empty state', async () => {
+        ports(async () => [])
+        withRecords(async () => [bound()])
+        readers({ connections: [HCP_CONNECTION] })
+        const view = profile()
+        await waitFor(() =>
+          expect(view.getByTestId(id('YourProfileNoReaders'))).toHaveTextContent('ConnectedAgents.ProfileNoReaders')
+        )
+        expect(view.queryByTestId(id('HcpAgentRow'))).toBeNull()
+        view.unmount()
+        withRecords(async () => [bound({ hcpBinding: undefined })])
+        const control = profile()
+        await act(async () => undefined)
+        expect(names(control)).toEqual(['agent'])
+        expect(control.queryByTestId(id('YourProfileNoReaders'))).toBeNull()
+      })
+    })
+
     it('a pull reads the readers and the notes, and the spinner stops when both are drawn again', async () => {
       const held = heldPull()
       let releaseNotes: () => void = () => undefined
