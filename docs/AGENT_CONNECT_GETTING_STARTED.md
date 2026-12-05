@@ -19,11 +19,11 @@ and open it again, so it picks up the latest update.
 ```bash
 git clone https://github.com/albertoleon7794/vta-agent-memory ~/src/vta-agent-memory
 cd ~/src/vta-agent-memory
-git checkout d0b44782535b156c2ed876de5d7ea7e336e5840c
-VTA_AGENT_MEMORY_REPO=albertoleon7794/vta-agent-memory scripts/install.sh --version v0.8.4-fork.12
+git checkout 7638002cb3b84fc3d1835e2b34e00548c9274333
+VTA_AGENT_MEMORY_REPO=albertoleon7794/vta-agent-memory scripts/install.sh --version v0.8.4-fork.13
 ```
 
-This is the plugin's release `v0.8.4-fork.12`, the version that pairs with the Keyring testers have now. A newer plugin
+This is the plugin's release `v0.8.4-fork.13`, the version that pairs with the Keyring testers have now. A newer plugin
 needs a Keyring update first. If you already installed a newer one, check out this commit and run the install line
 again.
 
@@ -51,9 +51,10 @@ If you installed it for every folder before (user scope), remove that first:
 
 ## 3. Pair it with Keyring
 
-> **Already have an agent on this computer?** Pairing another one with the same VTA replaces the first agent's key.
-> This happens by the time the new command shows its code, even if you don't finish. Pair again only if you're OK
-> replacing the first agent. To keep both, use another computer.
+> **Already have an agent on this computer?** `pair` keeps it. With a pairing already working for your VTA, it stops,
+> says which agent that is, and changes nothing. To replace it, run the command again with `--force`: once the new pairing
+> is confirmed, the old agent's entry on your VTA is removed (if that fails, it prints the old agent's name and DID,
+> so you can revoke it in Keyring). To add a second agent instead, see `--name` in the plugin's README.
 
 On the phone, open **My Agent > AI agents > Connect an agent**. Keep Keyring open until the agent is connected.
 
