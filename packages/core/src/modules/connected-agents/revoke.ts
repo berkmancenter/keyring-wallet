@@ -17,15 +17,26 @@
  * 3. The agent is told over the chat, best effort, on the one run that confirms step 1. Not relied on.
  * 4. The record goes from `revoking` to `revoked` only once a full listing no longer shows the entry.
  *
- * **What it writes.** Of the `AgentConnection` record (§3.11), exactly `state`, `lastReconciledAt`, `keyChanged` and
- * `agentDid`, each write one `connections.update(record.id, r => ({ ...r, ...fields }))`: the store reads, changes and
- * writes the record under its lock for that `id`, so a member another writer changed meanwhile (the driver's VDC
- * grant, a rename) is kept. `fields` holds only those four ({@link Written}), and every read that decides a write is
- * taken inside the callback, on the `r` it is given. `keyChanged` and `agentDid` are written by the reconcile alone,
+ * **What it writes.** Of the `AgentConnection` record (§3.11), exactly `state`, `lastReconciledAt`, `keyChanged`,
+ * `agentDid` and `entryGoneAt`, each write one `connections.update(record.id, r => ({ ...r, ...fields }))`: the store
+ * reads, changes and writes the record under its lock for that `id`, so a member another writer changed meanwhile (the
+ * driver's VDC grant, a rename) is kept. `fields` holds only those five ({@link Written}), and every read that decides
+ * a write is taken inside the callback, on the `r` it is given. `keyChanged` and `agentDid` are written by the reconcile alone,
  * when it finds the agent's `deviceId` under a subject other than `agentDid` (§3.9: "it records the new subject, sets
  * `keyChanged`"; the plan's 7.10 acceptance: "the app-start reconcile records a changed key"): `agentDid` becomes the
  * new subject and `keyChanged` becomes `true`, in the same update as `lastReconciledAt`. It also reports it
- * ({@link ReconcileResult}). Nothing here sets `keyChanged` back to `false`. The record's `id` (its first key, and the
+ * ({@link ReconcileResult}). Nothing here sets `keyChanged` back to `false`.
+ *
+ * **Access that ended elsewhere (12-05).** When a full listing shows no entry with the `deviceId` or under `agentDid`
+ * for an `active` record, the reconcile writes `entryGoneAt` (the time it first saw that) in the same update as
+ * `lastReconciledAt`, and `statusOf` shows the record as "Access ended". It is a mark, not a state: `state` stays
+ * `active`, since §3.9 keeps the state changes to Revoke's own two, and only the owner's Remove (this phone's record
+ * alone) or "Connect again" moves on from it. A later reconcile that lists the entry again (`unchanged` or
+ * `keyChanged`) takes the mark off in its own update. It is written here, not by the reconcile's caller, because the
+ * decision must be taken on the record under its lock, against the listing that was asked for that record's
+ * `agentDid` and `deviceId`; a second update afterwards could mark a record that had moved on meanwhile. A failed or
+ * partial listing (`unknown`) writes nothing, so it neither sets nor clears the mark; nor does a record in any other
+ * state. The record's `id` (its first key, and the
  * store's key), `chatDid`, `chatConnectionId` and `handle` are never written: the chat is not moved. They survive
  * because the callback spreads `r`; the store refuses only an `id` change. 7.10 never calls `put` or `remove`.
  *
@@ -78,6 +89,11 @@ export type RevokableConnection = {
   /** ISO 8601; absent for a persistent agent. */
   expiresAt?: string
   lastReconciledAt?: string
+  /**
+   * Written by the reconcile on an `active` record that a full listing no longer shows (ISO 8601, when it first saw
+   * that), and taken off by one that shows it again. Absent otherwise.
+   */
+  entryGoneAt?: string
 }
 
 /**
@@ -273,9 +289,16 @@ async function runRevoke<C extends RevokableConnection>(deps: RevokeDeps<C>, id:
 
 /**
  * The only members this step writes. `keyChanged` only ever to `true`: nothing in 7.10 clears it; clearing it (for
- * example once the owner has seen the change) is left to the record's owner (step 7.7).
+ * example once the owner has seen the change) is left to the record's owner (step 7.7). `entryGoneAt` given as
+ * undefined takes the mark off the record.
  */
-type Written = { state?: RevokableState; lastReconciledAt?: string; keyChanged?: true; agentDid?: string }
+type Written = {
+  state?: RevokableState
+  lastReconciledAt?: string
+  keyChanged?: true
+  agentDid?: string
+  entryGoneAt?: string
+}
 
 /**
  * Every write of this step: `store.update(id, r => ({ ...r, ...fields }))`. `decide` runs inside the update, on the
@@ -292,7 +315,11 @@ async function write<C extends RevokableConnection>(
   await store.update(id, (r) => {
     seen.record = r
     const fields = decide(r)
-    return fields ? { ...r, ...fields } : r
+    if (!fields) return r
+    const next = { ...r, ...fields }
+    // A mark taken off leaves no member behind, as on a record that never had one.
+    if ('entryGoneAt' in fields && fields.entryGoneAt === undefined) delete next.entryGoneAt
+    return next
   })
   return seen.record
 }
@@ -300,8 +327,8 @@ async function write<C extends RevokableConnection>(
 /**
  * What the reconcile found for one record. A `keyChanged` result is also written to the record (`agentDid` is
  * the new subject, `keyChanged: true`).
- * `gone` is reported, not written: it would be a state change outside Revoke's two (§3.9), so the record's owner
- * (step 7.7) decides what it shows.
+ * `gone` on an `active` record is written as the mark `entryGoneAt`, never as a state (a state change outside Revoke's
+ * two, §3.9, is not this step's); `statusOf` shows it as "Access ended". `unchanged` and `keyChanged` take the mark off.
  */
 export type ReconcileResult =
   | { id: string; kind: 'revoke'; outcome: RevokeOutcome }
@@ -320,7 +347,8 @@ export type ReconcileResult =
  *   other than `agentDid` is recorded as the new `agentDid` and `keyChanged: true`, in the same update as the
  *   stamp, and reported as `keyChanged` (""<name>" changed its key. Revoke it if you did not expect that."). The
  *   record's `id` and the chat (`chatDid`, `chatConnectionId`, `handle`) are not moved, since a rotation Keyring did
- *   not witness proves nothing about who holds the new key. No entry at all is reported as `gone`.
+ *   not witness proves nothing about who holds the new key. No entry at all is reported as `gone`, and on an
+ *   `active` record marked `entryGoneAt` ("Access ended"); an entry found again takes the mark off.
  * `pairing` and `notFinished` records are the pairing's (§3.10) and are left alone. One record at a time.
  */
 export async function reconcileAgents<C extends RevokableConnection>(
@@ -362,14 +390,23 @@ export async function reconcileAgents<C extends RevokableConnection>(
       if (!REVOKABLE_FROM.includes(r.state) || r.agentDid !== record.agentDid || r.deviceId !== record.deviceId)
         return undefined
       const lastReconciledAt = iso(now())
+      // The entry is listed: a mark of access ended, if there is one, comes off in this same update.
+      const unmark = r.entryGoneAt !== undefined ? { entryGoneAt: undefined } : {}
       const moved = listing.matches.find((m) => m.deviceId === r.deviceId && m.entry.subject !== r.agentDid)
       if (moved) {
         result = { id: r.id, kind: 'keyChanged', subject: moved.entry.subject }
         // Set-only in 7.10: nothing in 7.10 clears `keyChanged`; clearing it is left to the record's owner (step 7.7).
-        return { lastReconciledAt, agentDid: moved.entry.subject, keyChanged: true }
+        return { lastReconciledAt, agentDid: moved.entry.subject, keyChanged: true, ...unmark }
       }
-      result = { id: r.id, kind: listing.matches.length === 0 ? 'gone' : 'unchanged' }
-      return { lastReconciledAt }
+      if (listing.matches.length > 0) {
+        result = { id: r.id, kind: 'unchanged' }
+        return { lastReconciledAt, ...unmark }
+      }
+      result = { id: r.id, kind: 'gone' }
+      // A full listing shows no entry: an active record is marked "Access ended", from the first listing that showed
+      // it. An expired one is already shown as ended, and keeps no mark.
+      if (r.state !== 'active') return { lastReconciledAt }
+      return { lastReconciledAt, entryGoneAt: r.entryGoneAt ?? lastReconciledAt }
     })
     results.push(result)
   }

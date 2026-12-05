@@ -104,6 +104,7 @@
       "src/modules/connected-agents/screens/AgentDetailsView.tsx",
       "src/modules/trust-tasks/screens/VtaAgentSettings.ids.ts"
     ],
+    "AgentDetailsAccessEnded": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],
     "AgentDetailsChangeMemories": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],
     "AgentDetailsConnectAgain": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],
     "AgentDetailsCopyAgent": ["src/modules/trust-tasks/screens/VtaAgentSettings.ids.ts"],

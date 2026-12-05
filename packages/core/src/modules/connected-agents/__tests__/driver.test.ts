@@ -824,6 +824,23 @@ describe('Connect again on a revoked agent', () => {
     expect(t.connections.records.get(K_A)).not.toHaveProperty('previousRevokedAt')
   })
 
+  // 12-05: an active record whose entry the reconcile found gone (`entryGoneAt`) offers Connect again, as Expired does.
+  it('new key with againFrom an access-ended row: it goes too, and no previousRevokedAt is kept', async () => {
+    const old = connected(OLD, { entryGoneAt: new Date(T0 - 60_000).toISOString(), handle: 'old-k3qa' })
+    const t = await setup([old])
+    expect(await pairToConfirmed(t, { ...choice(), againFrom: OLD })).toEqual({ state: 'active' })
+    expect([...t.connections.records.keys()]).toEqual([K_A])
+    expect(t.connections.records.get(K_A)).not.toHaveProperty('previousRevokedAt')
+  })
+
+  it('CONTROL: the same row with no mark is connected, and againFrom naming it never removes it', async () => {
+    const before = connected(OLD, { handle: 'old-k3qa' })
+    const t = await setup([before])
+    expect(await pairToConfirmed(t, { ...choice(), againFrom: OLD })).toEqual({ state: 'active' })
+    expect(t.connections.records.get(OLD)).toEqual(before)
+    expect([...t.connections.records.keys()].sort()).toEqual([K_A, OLD].sort())
+  })
+
   it('the old row stays while the new record is pairing, and goes once it is active', async () => {
     const before = revoked(OLD, { handle: 'old-k3qa' })
     const t = await setup([before])

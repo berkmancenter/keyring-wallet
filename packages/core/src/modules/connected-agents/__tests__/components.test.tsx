@@ -619,7 +619,7 @@ describe('AgentContactCard', () => {
 })
 
 describe('AgentStatusChip', () => {
-  it('says each of the seven statuses in words', () => {
+  it('says each of the eight statuses in words', () => {
     const words = AGENT_STATUSES.map((status) => {
       const tree = show(
         status === 'connectedUntil' ? (
@@ -635,6 +635,7 @@ describe('AgentStatusChip', () => {
       'ConnectedAgents.ConnectedUntil',
       'ConnectedAgents.StatusUnreachable',
       'ConnectedAgents.StatusExpired',
+      'ConnectedAgents.StatusAccessEnded',
       'ConnectedAgents.StatusNotFinished',
       'ConnectedAgents.StatusRevokeNotConfirmed',
       'ConnectedAgents.StatusRevoked',

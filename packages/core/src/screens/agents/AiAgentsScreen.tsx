@@ -338,9 +338,9 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & OneListProps> = ({ navigatio
     else go()
   }
 
-  // "Remove all past agents" (12-05): every revoked or expired agent here, and every ended Memory access row; never a
-  // connected one. Asked once, for all of them.
-  const past = agents.filter((a) => a.status === 'revoked' || a.status === 'expired')
+  // "Remove all past agents" (12-05): every revoked or expired agent here, every one whose access ended, and every
+  // ended Memory access row; never a connected one. Asked once, for all of them.
+  const past = agents.filter((a) => a.status === 'revoked' || a.status === 'expired' || a.status === 'accessEnded')
   const pastCount = past.length + (memory?.past.length ?? 0)
   const removeAllPast = () =>
     Alert.alert(t('ConnectedAgents.RemoveAllPastTitle'), t('ConnectedAgents.RemoveAllPastBody', { count: pastCount }), [

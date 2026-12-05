@@ -33,6 +33,9 @@ export function statusOf(record: AgentConnection, now: number, reach?: Reachabil
       return 'expired'
     case 'active': {
       if (record.grantType === 'temporary' && expiresAtMs(record) <= now) return 'expired'
+      // The last full listing showed no entry for it (`entryGoneAt`, written by the reconcile): its access ended
+      // without a Revoke from this phone. After "Expired", which names why when it is the reason.
+      if (record.entryGoneAt !== undefined) return 'accessEnded'
       if (reach && !reach.reachable) return 'unreachable'
       return record.grantType === 'persistent' ? 'connected' : 'connectedUntil'
     }
@@ -47,7 +50,8 @@ export function expiresAtMs(record: Pick<AgentConnection, 'expiresAt'>): number 
 
 /**
  * Whether an agent with this status is listed among the owner's contacts (#1060 finding 10, recommended): only the
- * ones that have, or may still have, access. "Expired", "Revoked" and "Not finished" are listed under "AI agents" only.
+ * ones that have, or may still have, access. "Expired", "Access ended", "Revoked" and "Not finished" are listed under
+ * "AI agents" only.
  */
 export function isContactStatus(status: AgentStatus | undefined): boolean {
   return (
