@@ -4,14 +4,16 @@
  * the VTA this phone administers and this phone's own key.
  */
 import { act, fireEvent, render, renderHook, within } from '@testing-library/react-native'
+import i18n from 'i18next'
 import React from 'react'
 import { Linking, Share } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { testIdWithKey } from '../../../utils/testable'
+import en from '../../../localization/en/en.json'
 import { vtaAgent, type VtaAgentState } from '../../trust-tasks/module/vtaAgent'
 import PairCommandRow from '../components/PairCommandRow'
-import { GETTING_STARTED_URL, pairCommand, usePairCommand } from '../pairCommand'
+import { GETTING_STARTED_URL, pairCommand, pairShareText, START_COMMAND, usePairCommand } from '../pairCommand'
 import ConnectAgentForm, { ConnectGuard } from '../screens/ConnectAgentForm'
 import ConnectScanView from '../screens/ConnectScanView'
 
@@ -21,6 +23,14 @@ const show = (node: React.ReactElement) => render(<BasicAppContext>{node}</Basic
 const VTA = 'did:webvh:QmAbc123:vta.example.com:mine'
 const PHONE = 'did:peer:2.Vz6MkThisPhone00000001'
 const COMMAND = `vta-agent-memory pair --vta-did ${VTA} --granter-did ${PHONE}`
+/** What Share sends under the test i18n, which returns the key. */
+const SHARED = [
+  'ConnectedAgents.PairShareStep1',
+  COMMAND,
+  '',
+  'ConnectedAgents.PairShareStep2',
+  'claude --dangerously-load-development-channels plugin:vta-agent-memory@vta-agent-memory',
+].join('\n')
 
 afterEach(() => jest.restoreAllMocks())
 
@@ -52,11 +62,42 @@ describe('pairCommand', () => {
   })
 })
 
+describe('pairShareText: two numbered steps', () => {
+  it('in English, word for word: pair, then start the agent in the folder the plugin was added to', async () => {
+    const t = i18n.createInstance()
+    await t.init({ lng: 'en', resources: { en: { translation: en } } })
+    expect(pairShareText(COMMAND, t.t.bind(t))).toBe(
+      [
+        '1. Pair it with Keyring:',
+        COMMAND,
+        '',
+        "2. When that finishes, start your agent in the folder where you added the plugin to Claude Code (not the plugin's own folder), then say hi:",
+        'claude --dangerously-load-development-channels plugin:vta-agent-memory@vta-agent-memory',
+      ].join('\n')
+    )
+  })
+
+  it('CONTROL: each command is alone on its line, exactly as it runs, so copying the line copies only it', () => {
+    const lines = pairShareText(COMMAND, ((key: string) => key) as never).split('\n')
+    expect(lines.filter((l) => l === COMMAND)).toHaveLength(1)
+    expect(lines.filter((l) => l === START_COMMAND)).toHaveLength(1)
+    // Pair comes first: the agent reads the pairing when it starts.
+    expect(lines.indexOf(COMMAND)).toBeLessThan(lines.indexOf(START_COMMAND))
+  })
+
+  it("starts the agent with the plugin's own command at v0.8.4-fork.12 (its README; the getting-started page step 4)", () => {
+    // Pinned here, not read from the page: a page edit is a docs-only change that runs no app test.
+    expect(START_COMMAND).toBe(
+      'claude --dangerously-load-development-channels plugin:vta-agent-memory@vta-agent-memory'
+    )
+  })
+})
+
 describe('PairCommandRow', () => {
   /** Every text on screen, joined: the command, or any DID in it, must not be among them. */
   const drawn = (tree: ReturnType<typeof show>) => JSON.stringify(tree.toJSON())
 
-  it('shows one line and Share, and Share hands the exact command to the share sheet; the command is not drawn', () => {
+  it('shows one line and Share, and Share hands the two steps to the share sheet; no command is drawn', () => {
     const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction })
     const tree = show(<PairCommandRow command={COMMAND} />)
     expect(tree.getByText('ConnectedAgents.PairCommandShareLine')).toBeTruthy()
@@ -65,8 +106,8 @@ describe('PairCommandRow', () => {
     expect(drawn(tree)).not.toContain('vta-agent-memory')
     fireEvent.press(tree.getByTestId(id('PairCommandShare')))
     expect(share).toHaveBeenCalledTimes(1)
-    expect(share).toHaveBeenCalledWith({ message: COMMAND })
-    expect(share.mock.calls[0][0]).toEqual({ message: pairCommand(VTA, PHONE) })
+    expect(share).toHaveBeenCalledWith({ message: SHARED })
+    expect(drawn(tree)).not.toContain('claude --')
   })
 
   it('"How to set it up" opens the getting-started page, with a command or without one', () => {
