@@ -3453,6 +3453,8 @@
     "AddYourName": "Ajouter votre nom",
     "PetnameLabel": "{{name}} (nom donné par vous)",
     "PetnameSource": "Votre nom pour ce membre, gardé sur ce téléphone",
+    "RoomNameLabel": "{{name}} (leur nom ici)",
+    "RoomNameSource": "Le nom qu'ils se donnent dans ce salon. Keyring ne peut pas le vérifier.",
     "DirectoryNameLabel": "{{name}} (membre)",
     "NameTheirOwn": "Son propre nom dans {{community}}",
     "NameThem": "Lui donner un nom",

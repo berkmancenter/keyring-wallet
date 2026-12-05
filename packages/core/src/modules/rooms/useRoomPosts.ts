@@ -27,6 +27,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { markOwnAgents, useOwnAgentDids } from '../connected-agents/rooms/mentions'
 import { useAgentSession } from './agentSession'
 import { isRecordJson, newestFirst, postOf, type RoomPost, withRepliesToReactions } from './roomPosts'
+import { keepRoomNames, roomNamesOf } from './roomNames'
 import { inertFlags, toInertText } from './inertText'
 import { dropKeptListing, keepListing, keptListing } from './keptListings'
 import { listingOvertaken, listingSentAs } from './listingOrder'
@@ -83,6 +84,7 @@ export function olderRecordsFor(posts: number, postShare: number): number {
 }
 // The same empty list while a listing names no one, so a screen's memo does not rerun for nothing.
 const NO_AUTHORS: readonly string[] = []
+const NO_NAMES: ReadonlyMap<string, string> = new Map()
 /** How often a room in view asks for new posts. */
 export const ROOM_POLL_MS = 10_000
 /**
@@ -113,6 +115,12 @@ export interface RoomPosts {
    * agents. Empty until there is a listing, and on a private room, whose listing names no one.
    */
   listedAuthors: readonly string[]
+  /**
+   * Members' names for themselves in this room, by DID: from their `memberProfile` records the screen holds (a sealed
+   * room's once read; an open room's from its listing), by the spec's choosing rule (rooms/roomNames). Their own claim,
+   * never checked. Also kept for the room's other screens while the app runs.
+   */
+  roomNames: ReadonlyMap<string, string>
   /** More, older posts can be loaded. */
   hasOlder: boolean
   /** The agent's check of the host's answer; a `conflict` is shown above the posts. */
@@ -1039,6 +1047,20 @@ export function useRoomPosts(
     return found.length > 0 ? found : NO_AUTHORS
   }, [listing, drawnAs, ownDids])
 
+  // Members' names for themselves: each listed record as read where it was (a sealed room's title and kind are sealed),
+  // else as listed. Worked out again whenever what is drawn changes, which is when new reads land.
+  const roomNames = useMemo(() => {
+    if (!listing) return NO_NAMES
+    const read = reads.current.notes
+    const names = roomNamesOf(listing.notes.map((note) => read.get(readKey(note)) ?? note))
+    return names.size > 0 ? names : NO_NAMES
+    // `posts` is not read here: it changes when reads land, which is when the names can.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listing, posts])
+  useEffect(() => {
+    if (listing) keepRoomNames(service, roomId, roomNames)
+  }, [service, roomId, listing, roomNames])
+
   // The opening's line, said only when the screen says it drew the posts (`painted`, from its list's layout), never
   // when they are set: 279.4 said "9 posts shown in 135 ms" while the room screen still showed its spinner (YJPT-6WC8).
   const sayOpened = useCallback(() => {
@@ -1166,6 +1188,7 @@ export function useRoomPosts(
     // Of a listing only: never posts still held, or about to be drawn, when there is none.
     posts: listing ? marked : undefined,
     listedAuthors,
+    roomNames,
     hasOlder: !!listing && (listing.notes.length > shown || !!listing.older),
     check: listing?.check,
     incomplete: !!listing && !listing.complete,

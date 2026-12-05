@@ -66,7 +66,14 @@ import {
   type RowAtStart,
 } from './rowsAtStart'
 import { isNote, newestFirst, placeOf, postOf } from './roomPosts'
-import { RoomsRefused, type Identity, type NoteSummary, type RoomsService, type RoomSummary } from './types'
+import {
+  MEMBER_PROFILE_KIND,
+  RoomsRefused,
+  type Identity,
+  type NoteSummary,
+  type RoomsService,
+  type RoomSummary,
+} from './types'
 import { isRoomWatchWheneverOpenOn } from './watchWheneverOpenSwitch'
 import { isRoomsPartialListingOn } from './partialListingSwitch'
 import { isRoomsRowsTogetherOn, ROWS_READ_TOGETHER } from './rowsTogetherSwitch'
@@ -327,7 +334,10 @@ async function readRoom(service: RoomsService, room: RoomSummary, track: Track |
   const next: Track = track
     ? { ...track, unread: new Map(track.unread) }
     : { newest: 0, seen: kept ?? Number.MAX_SAFE_INTEGER, unread: new Map(), actingAs }
-  const standing = listing.notes.filter((n) => n.status !== 'retracted')
+  // A member's name record is never counted, nor read for the row: an open room's listing says which records are one
+  // (`NoteSummary.kind`); on a sealed room it is told once read, below.
+  const isName = (n: NoteSummary) => n.kind === MEMBER_PROFILE_KIND
+  const standing = listing.notes.filter((n) => n.status !== 'retracted' && !isName(n))
   for (const note of listing.notes) next.newest = Math.max(next.newest, note.version)
   if (!track && listing.older && listing.notes.length > 0)
     next.windowFloor = listing.notes.reduce((lowest, n) => Math.min(lowest, n.version), Number.POSITIVE_INFINITY)

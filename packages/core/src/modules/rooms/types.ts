@@ -163,6 +163,13 @@ export interface Room extends RoomSummary {
   actingAs: Identity
 }
 
+/**
+ * The record kind of a member's name in a room (`rooms/_shared/0.3` `MemberProfileRecord`; VTI `vta-sdk`
+ * `MEMBER_PROFILE_KIND`): the name in `title`, written by the member and naming only its author. Never shown as a
+ * note, a message or a reaction, and never counted as unread (`placeOf`).
+ */
+export const MEMBER_PROFILE_KIND = 'memberProfile'
+
 export interface NoteSummary {
   /** The record's key. Opaque on attributed and private rooms; never shown as a title. */
   key: string
@@ -175,6 +182,12 @@ export interface NoteSummary {
   author?: Identity
   /** Set when an AI agent wrote it under its person's membership. */
   byAgent?: boolean
+  /**
+   * What the record says it is. From a read, its own `kind`. From a listing, only {@link MEMBER_PROFILE_KIND}: an open
+   * room's listing names each record's kind (browse 0.4), and that one is kept so a name record is never drawn as a
+   * note before it is read. Every other kind from a listing is dropped, so those records are placed as before.
+   */
+  kind?: string
   updatedAt?: string
   /** When the host first stored the record; neither an edit nor a curation moves it. Only where an agent serves it. */
   createdAt?: string
@@ -250,7 +263,7 @@ export interface Note extends NoteSummary {
   body: InertText
   flags: InertFlags
   check: HostCheck
-  /** What the record says it is (trust-tasks-tf #1027). An open set: see `placeOf`. Only once it is read. */
+  /** What the record says it is (trust-tasks-tf #1027). An open set: see `placeOf`. */
   kind?: string
   /** The record it answers, in this room. */
   inReplyTo?: { key: string; version?: number }

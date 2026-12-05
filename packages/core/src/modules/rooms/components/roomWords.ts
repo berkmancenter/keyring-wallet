@@ -15,19 +15,28 @@ export const identityText = (identity: Identity): string =>
 
 /**
  * Another member as a person reads them: the member's own name for them when they gave one ("River (named by you)",
- * always marked as theirs), else the name the member wrote on their own directory card ("River (member)",
+ * always marked as theirs), else the name they gave themselves in this room ("River (their name here)", their own
+ * claim, marked as such), else the name the member wrote on their own directory card ("River (member)",
  * marked as a member of the community, which is what the directory can vouch for; the name itself is still
  * self-chosen), else the community's words when given, else
  * "Member …saddle", the DID's last letters so two members without a name can be told apart. The DID itself is kept
  * for the member's sheet.
  */
-export const memberText = (t: TFunction, identity: Identity, petname?: string, directoryName?: string): string =>
+export const memberText = (
+  t: TFunction,
+  identity: Identity,
+  petname?: string,
+  directoryName?: string,
+  roomName?: string
+): string =>
   petname
     ? (t('Rooms.PetnameLabel', { name: petname, interpolation: { escapeValue: false } }) as string)
-    : directoryName
-      ? (t('Rooms.DirectoryNameLabel', { name: directoryName, interpolation: { escapeValue: false } }) as string)
-      : (identity.identityWords ??
-        (t('Rooms.MemberTail', { tail: identity.did.slice(-6), interpolation: { escapeValue: false } }) as string))
+    : roomName
+      ? (t('Rooms.RoomNameLabel', { name: roomName, interpolation: { escapeValue: false } }) as string)
+      : directoryName
+        ? (t('Rooms.DirectoryNameLabel', { name: directoryName, interpolation: { escapeValue: false } }) as string)
+        : (identity.identityWords ??
+          (t('Rooms.MemberTail', { tail: identity.did.slice(-6), interpolation: { escapeValue: false } }) as string))
 
 /** What this member can do in the room, in one line. */
 export const accessText = (t: TFunction, room: Pick<RoomSummary, 'verbs' | 'source'>): string => {

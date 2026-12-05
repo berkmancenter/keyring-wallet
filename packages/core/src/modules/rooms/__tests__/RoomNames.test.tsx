@@ -68,8 +68,12 @@ const post = (key: string, body: string, author: { did: string }): Note => ({
   check: { verdict: 'consistent', detail: '' },
 })
 
-/** One open room in a named community, the member and one other having posted, as the real service gives them. */
-const service = () => {
+/**
+ * One room in a named community, the member and one other having posted, as the real service gives them. `extra`
+ * adds records. On an open room the listing shows each record's kind and title, as browse 0.4 does; on a sealed room
+ * (`attributed`) both are hidden until the record is read.
+ */
+const service = (extra: Note[] = [], tier: 'open' | 'attributed' = 'open') => {
   const room: RoomRecord = {
     roomId: 'did:webvh:r:one',
     name: toInertText('Keyring lab open'),
@@ -77,20 +81,22 @@ const service = () => {
     source: 'community',
     communityDid: 'did:webvh:lab',
     communityName: toInertText('Keyring Lab'),
-    tier: 'open',
+    tier,
     verbs: ['read', 'write'],
     validUntil: '2027-01-26T00:00:00Z',
     standing: 'member',
     actingAs: ME,
   }
-  const posts = [post('m1', 'Hi', THEM), post('m2', 'How is everyone', ME)]
+  const posts = [...extra, post('m1', 'Hi', THEM), post('m2', 'How is everyone', ME)]
+  const listedAs = ({ body: _b, flags: _f, check: _c, ...summary }: Note) =>
+    tier === 'open' ? summary : { ...summary, kind: undefined, title: undefined }
   return {
     isSample: false,
     capabilities: async () => sampleCapabilities(),
     getRoom: async () => room,
     roomCapabilities: async () => deriveRoomCapabilities(sampleCapabilities(), room),
     listNotes: async () => ({
-      notes: posts.map(({ body: _b, flags: _f, check: _c, ...summary }) => summary),
+      notes: posts.map(listedAs),
       complete: true,
       check: { verdict: 'consistent', detail: '' },
     }),
@@ -99,8 +105,8 @@ const service = () => {
   } as unknown as RoomsService
 }
 
-const show = async () => {
-  mockService = service()
+const show = async (extra: Note[] = [], tier: 'open' | 'attributed' = 'open') => {
+  mockService = service(extra, tier)
   const tree = render(
     <BasicAppContext>
       <Room />
@@ -284,5 +290,68 @@ describe('names in a room, step 1', () => {
     await press(tree, 'RoomComposerPostingAsButton')
     expect(sheet(tree).queryByTestId(id('RoomIdentityNameThem'))).toBeNull()
     expect(sheet(tree).getByTestId(id('RoomIdentityOpenProfile'))).toBeTruthy()
+  })
+})
+
+// A member's name for themselves in this room: their memberProfile record (rooms/_shared/0.3 MemberProfileRecord).
+describe('names members give themselves in the room', () => {
+  const nameRecord = (title: string, over: Partial<Note> = {}): Note => ({
+    ...post('p1', '', THEM),
+    kind: 'memberProfile',
+    title: toInertText(title),
+    ...over,
+  })
+
+  test.each(['open', 'attributed'] as const)(
+    'a %s room: the name record is not drawn, and its title names its author on their post and in their sheet',
+    async (tier) => {
+      const tree = await show([nameRecord('Saddle R')], tier)
+      // control: drawing the record (no memberProfile case in placeOf) makes it a third post or a note line.
+      await waitFor(() => expect(tree.getByTestId(id('RoomPostAuthor'))).toHaveTextContent('Rooms.RoomNameLabel'))
+      expect(tree.getAllByTestId(/RoomPost_/)).toHaveLength(2)
+      expect(tree.queryByTestId(id('RoomNoteMarker'))).toBeNull()
+      await press(tree, 'RoomPostAuthor')
+      expect(sheet(tree).getByTestId(id('RoomIdentityName'))).toHaveTextContent('Saddle R')
+      expect(sheet(tree).getByTestId(id('RoomIdentitySource'))).toHaveTextContent('Rooms.RoomNameSource')
+    }
+  )
+
+  // control: putting the room name before the member's own name shows "their name here", and this fails.
+  test("the member's own name for them comes first", async () => {
+    mockNames = new Map([[THEM.did, 'Neighbour']])
+    const tree = await show([nameRecord('Saddle R')])
+    await waitFor(() => expect(tree.getByTestId(id('RoomPostAuthor'))).toHaveTextContent('Rooms.PetnameLabel'))
+    await press(tree, 'RoomPostAuthor')
+    expect(sheet(tree).getByTestId(id('RoomIdentityName'))).toHaveTextContent('Neighbour')
+  })
+
+  // control: putting the directory card before the room name shows "(member)", and this fails.
+  test('their name in the room comes before their directory card', async () => {
+    mockDirectoryNames = new Map([[THEM.did, 'Saddle Q']])
+    const tree = await show([nameRecord('Saddle R')])
+    await waitFor(() => expect(tree.getByTestId(id('RoomPostAuthor'))).toHaveTextContent('Rooms.RoomNameLabel'))
+    await press(tree, 'RoomPostAuthor')
+    expect(sheet(tree).getByTestId(id('RoomIdentityName'))).toHaveTextContent('Saddle R')
+  })
+
+  test('control: with no name record, the directory card names them, as before', async () => {
+    mockDirectoryNames = new Map([[THEM.did, 'Saddle Q']])
+    const tree = await show()
+    expect(tree.getByTestId(id('RoomPostAuthor'))).toHaveTextContent('Rooms.DirectoryNameLabel')
+  })
+
+  // control: leaving the room names out of the @ list offers no one (no other name is known), and this fails.
+  test('"@" offers them by the name they gave themselves', async () => {
+    const tree = await show([nameRecord('Saddle R')])
+    await waitFor(() => expect(tree.getByTestId(id('RoomPostAuthor'))).toHaveTextContent('Rooms.RoomNameLabel'))
+    fireEvent.changeText(tree.getByTestId(id('RoomComposerInput')), 'hi @')
+    expect(tree.getAllByTestId(id('MentionSuggestionRow')).map((r) => r.props.accessibilityLabel)).toEqual(['Saddle R'])
+  })
+
+  test('an empty newest name record withdraws the name: no name, never an older one', async () => {
+    const older = nameRecord('Saddle R', { key: 'p0', bodyStoredAt: '2026-10-29T10:00:00Z' })
+    const withdrawn = nameRecord('', { key: 'p1', bodyStoredAt: '2026-10-29T11:00:00Z' })
+    const tree = await show([withdrawn, older])
+    expect(tree.getByTestId(id('RoomPostAuthor'))).toHaveTextContent('Rooms.MemberTail')
   })
 })

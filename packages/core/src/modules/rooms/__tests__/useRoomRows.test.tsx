@@ -1771,3 +1771,19 @@ describe("read markers kept by the person's agent", () => {
     expect(await markedWhileReading(false)).toBe(2)
   })
 })
+
+// A member's name for themselves (memberProfile) is never a post: an open room's listing says which records are one.
+describe('a name record in the listing', () => {
+  // control: counting it like any record makes the badge 2, and this fails.
+  test('is never counted as unread, nor read for the row; a post beside it still is (control)', async () => {
+    const notes: Record<string, NoteSummary[]> = { planning: [note('n1', 1)] }
+    const s = serviceWith([room('planning')], notes)
+    const { list } = mount(s)
+    await flush()
+    // The name record is the newest record, so a row that did not leave it out would read it first.
+    notes.planning.push(note('n2', 2), note('p1', 3, SAM, { kind: 'memberProfile', title: toInertText('Sam') }))
+    await act(async () => refreshRoomRows())
+    expect(list.result.current.rows.rows[0].unread).toBe(1)
+    expect(s.readNote.mock.calls.map(([, key]) => key)).not.toContain('p1')
+  })
+})

@@ -459,6 +459,9 @@ const listedKey = (roomId: string, key: string) => `${roomId}\n${key}`
  */
 export const MAX_OPENED_RECORDS = 500
 
+/** The record members the room-profile log line names: those Keyring writes, and the name record's. */
+const LOGGED_RECORD_MEMBERS: readonly string[] = [...GOVERNED_BODY_MEMBERS, MEMBER_PROFILE_KIND]
+
 /** The most of one author's records `memberProfileOf` opens looking for its name record (decided there). */
 export const MEMBER_PROFILE_READS = 50
 
@@ -1333,6 +1336,7 @@ export class AgentRoomsService implements RoomsService {
         version: r.version,
         title: r.title !== undefined ? toInertText(r.title) : undefined,
         author: r.author ? { did: r.author } : undefined,
+        ...(r.kind ? { kind: r.kind } : {}),
         updatedAt: r.updatedAt,
         ...hostTimesOf(r),
         status: r.status,
@@ -2697,7 +2701,9 @@ export class AgentRoomsService implements RoomsService {
     // and listing nothing, or the agent not sealing. Governed members by name (the spec's words), any others counted.
     const said = (how: string, read: RecordFeatures): RecordFeatures => {
       const features: RecordFeatures = hostTakesNone ? { ...read, hostTakesNone: true } : read
-      const named = features.listed.filter((m) => (GOVERNED_BODY_MEMBERS as readonly string[]).includes(m))
+      // The members Keyring writes, and a member's name record (`memberProfile`), each by name; the rest counted. So a
+      // tester's log says which rooms let members give themselves a name.
+      const named = features.listed.filter((m) => LOGGED_RECORD_MEMBERS.includes(m))
       const others = features.listed.length - named.length
       this.backend.warn(
         `rooms: ${logRef(room.roomId)} record members ${how}: lists ${named.length ? named.join(',') : 'none'}${

@@ -45,7 +45,7 @@ import { PETNAME_MAX } from '../petnames'
 import type { MyName } from '../useMyName'
 import { usePetname } from '../usePetname'
 
-import { useDirectoryName } from './memberWords'
+import { useDirectoryName, useRoomName } from './memberWords'
 import { memberText } from './roomWords'
 
 /** Up to two letters for a name's circle; "?" when there is no name. */
@@ -301,25 +301,31 @@ const SheetBody: React.FC<Omit<RoomIdentitySheetProps, 'identity'> & { identity:
   const naming = !mine && !!communityDid
   const petname = usePetname(naming ? communityDid : undefined, naming ? identity.did : undefined)
   const theirOwn = useDirectoryName(mine ? undefined : identity.did)
+  // The name they gave themselves in this room: after the member's own name for them, before their directory card.
+  const inRoom = useRoomName(mine ? undefined : identity.did)
   const [draft, setDraft] = useState<string>()
   const [saving, setSaving] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
-  const name = mine ? me.name : (petname.name ?? theirOwn ?? identity.identityWords)
-  const title = mine ? (me.name ?? (t('Rooms.You') as string)) : (petname.name ?? theirOwn ?? memberText(t, identity))
+  const name = mine ? me.name : (petname.name ?? inRoom ?? theirOwn ?? identity.identityWords)
+  const title = mine
+    ? (me.name ?? (t('Rooms.You') as string))
+    : (petname.name ?? inRoom ?? theirOwn ?? memberText(t, identity))
   const source = mine
     ? me.name
       ? t('Rooms.NameFromProfile')
       : t('Rooms.NameNotSet')
     : petname.name
       ? t('Rooms.PetnameSource')
-      : theirOwn
-        ? t('Rooms.NameTheirOwn', {
-            community: communityDid ? communityLabelOf(communityDid, t) : '',
-            interpolation: { escapeValue: false },
-          })
-        : identity.identityWords
-          ? t('Rooms.NameFromCommunity')
-          : t('Rooms.NameNotKnown')
+      : inRoom
+        ? t('Rooms.RoomNameSource')
+        : theirOwn
+          ? t('Rooms.NameTheirOwn', {
+              community: communityDid ? communityLabelOf(communityDid, t) : '',
+              interpolation: { escapeValue: false },
+            })
+          : identity.identityWords
+            ? t('Rooms.NameFromCommunity')
+            : t('Rooms.NameNotKnown')
   const canSave = !!draft?.trim() && !saving
   const save = async () => {
     if (!draft?.trim()) return
@@ -396,7 +402,7 @@ const SheetBody: React.FC<Omit<RoomIdentitySheetProps, 'identity'> & { identity:
             <ThemedText variant="headingFour" accessibilityRole="header" testID={testIdWithKey('RoomIdentityName')}>
               {title}
             </ThemedText>
-            {!mine && (petname.name || theirOwn) ? (
+            {!mine && (petname.name || inRoom || theirOwn) ? (
               <ThemedText style={styles.muted} testID={testIdWithKey('RoomIdentityStandIn')}>
                 {memberText(t, identity)}
               </ThemedText>

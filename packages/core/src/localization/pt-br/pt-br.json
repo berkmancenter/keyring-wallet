@@ -3368,6 +3368,8 @@
     "AddYourName": "Adicionar seu nome",
     "PetnameLabel": "{{name}} (nome dado por você)",
     "PetnameSource": "Seu nome para este membro, guardado neste telefone",
+    "RoomNameLabel": "{{name}} (nome que usa aqui)",
+    "RoomNameSource": "Como se chamam nesta sala. O Keyring não pode verificar.",
     "DirectoryNameLabel": "{{name}} (membro)",
     "NameTheirOwn": "O próprio nome em {{community}}",
     "NameThem": "Dar um nome",
