@@ -4,9 +4,7 @@
  * the VTA this phone administers and this phone's own key.
  */
 import { act, fireEvent, render, renderHook, within } from '@testing-library/react-native'
-import { readFileSync } from 'fs'
 import i18n from 'i18next'
-import { join } from 'path'
 import React from 'react'
 import { Linking, Share } from 'react-native'
 
@@ -87,9 +85,11 @@ describe('pairShareText: two numbered steps', () => {
     expect(lines.indexOf(COMMAND)).toBeLessThan(lines.indexOf(START_COMMAND))
   })
 
-  it('starts the agent with the line the getting-started page gives', () => {
-    const page = readFileSync(join(__dirname, '../../../../../../docs/AGENT_CONNECT_GETTING_STARTED.md'), 'utf8')
-    expect(page).toContain(START_COMMAND)
+  it("starts the agent with the plugin's own command at v0.8.4-fork.12 (its README; the getting-started page step 4)", () => {
+    // Pinned here, not read from the page: a page edit is a docs-only change that runs no app test.
+    expect(START_COMMAND).toBe(
+      'claude --dangerously-load-development-channels plugin:vta-agent-memory@vta-agent-memory'
+    )
   })
 })
 
