@@ -34,7 +34,12 @@ describe('HcpNoticeLine', () => {
       { key: 'RevokeTelling', params: { name: 'Notes helper' } },
       en('RevokeTelling', { name: 'Notes helper' }),
     ],
-    ['revoked, waiting for the agent', { key: 'RevokeWaitingForAgent' }, en('RevokeWaitingForAgent')],
+    // The VTA lists the grant revoked, the notice still waiting: "Telling…" as before the later line (12-05).
+    [
+      'revoked, waiting for the agent',
+      { key: 'RevokeWaitingForAgent', params: { name: 'Notes helper' } },
+      en('RevokeTelling', { name: 'Notes helper' }),
+    ],
     [
       'told',
       { key: 'RevokeTold', params: { name: 'Notes helper', time: '2026-11-27T14:02:00.000Z' } },

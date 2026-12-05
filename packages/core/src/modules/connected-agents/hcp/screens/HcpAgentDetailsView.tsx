@@ -147,7 +147,9 @@ const HcpAgentDetailsView: React.FC<HcpAgentDetailsViewProps> = ({
         </View>
       </View>
 
-      {status.key === 'StatusRevoked' ? <HcpNoticeLine line={status.notice} formatTime={formatTime} /> : null}
+      {status.key === 'StatusRevoked' ? (
+        <HcpNoticeLine line={status.notice} formatTime={formatTime} revokedAt={connection.revokedAt} />
+      ) : null}
 
       {connection.unchecked ? (
         <ThemedText testID={testIdWithKey('HcpAgentDetailsUnchecked')}>

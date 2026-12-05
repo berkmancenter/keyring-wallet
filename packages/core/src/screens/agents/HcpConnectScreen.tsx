@@ -50,6 +50,7 @@ import { useConnectRunning } from '../../modules/connected-agents/agentCodeHooks
 import { findHcpApproval } from '../../modules/connected-agents/hcp/approvals'
 import { readHcpConnectLink } from '../../modules/connected-agents/hcp/connectLink'
 import { useHcpApproveFlow } from '../../modules/connected-agents/hcp/hooks'
+import { hcpGrantEnd } from '../../modules/connected-agents/hcp/status'
 import HcpConnectFlowView from '../../modules/connected-agents/hcp/screens/HcpConnectFlowView'
 import { ownerLockKind, type OwnerLockKind } from '../../modules/trust-tasks/module/ownerConfirm'
 import { isHeldForScan, releaseScanHold, useScanHold } from '../../modules/trust-tasks/module/scanHeldRequests'
@@ -305,9 +306,11 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
     if (agent) void vtaAgent.tryAgainNow(agent).catch(() => undefined)
   }, [state.state, flow, link, name, agent])
 
-  // The end of the grant, for Done's "Connected until": the `hcpGrantTerm` effect's `expiresAt` (#1130's view model),
-  // the same instant the record keeps.
-  const until = state.state === 'approved' ? formatAgentTime(Date.parse(state.view.expiresAt)) : ''
+  // Done's "Connected until": the grant's own end as the VTA recorded it (`grantExpiresAt` on the stored connection,
+  // `hcpGrantEnd`), the end the agent list, the details and What it read show. Never the request's `expiresAt`, nor the
+  // approve screen's clock: until the grant's end is known, Done shows no time.
+  const grantEnd = state.state === 'approved' ? hcpGrantEnd(flow.recorded) : undefined
+  const until = grantEnd ? formatAgentTime(Date.parse(grantEnd)) : undefined
 
   // The base path's owner confirmation (`askOwner`: face, fingerprint or passcode); the prompt carries Approve's title.
   const confirm = useMemo(() => askOwner(t, t('ConnectedAgents.ApproveTitle', { name: name ?? '', ...RAW })), [name, t])

@@ -449,6 +449,50 @@ describe('useHcpApproveFlow', () => {
     await waitFor(async () => expect((await store.get(CLIENT_VID))?.grantId).toBe(GRANT))
   })
 
+  // B (12-05 run): Done's "Connected until" is the grant's own end as recorded, read from the store after the approval.
+  it("recorded: the stored connection after the approval, and again with the grant's own end once it is learnt", async () => {
+    const { ports, store, wrapper } = setup()
+    const issuedAt = new Date(HELD_AT + 5 * 1000).toISOString()
+    const grantEnd = new Date(HELD_AT + 5 * 1000 + 3600 * 1000).toISOString()
+    ports.port.task = async (type, payload) => {
+      if (type === HCP_AUDIT_READ && payload.eventType === HCP_GRANT_ISSUED_EVENT)
+        return {
+          events: [auditEvent(HCP_GRANT_ISSUED_EVENT, issuedAt, { grantId: GRANT, data: { expiresAt: grantEnd } })],
+        }
+      return {}
+    }
+    const { result } = renderHook(() => useHcpApproveFlow(), { wrapper })
+    expect(result.current.recorded).toBeUndefined()
+    await act(async () => {
+      await result.current.start({ name: 'Notes', link: LINK })
+    })
+    await act(async () => {
+      await result.current.typeNumber(NUMBER)
+    })
+    expect(result.current.recorded).toBeUndefined()
+    await act(async () => {
+      await result.current.approve()
+    })
+    await waitFor(() => expect(result.current.recorded?.grantExpiresAt).toBe(grantEnd))
+    expect(result.current.recorded).toEqual(await store.get(CLIENT_VID))
+    // control: the request's own end is another time, and is not the one given back as the grant's.
+    expect(result.current.recorded?.expiresAt).not.toBe(grantEnd)
+  })
+
+  // control: no grant learnt yet gives the stored connection with no grant end, so Done shows no time.
+  it('control: recorded has no grant end while the grant is not learnt', async () => {
+    const { ports, wrapper } = setup()
+    ports.port.task = async () => ({ events: [] })
+    const { result } = renderHook(() => useHcpApproveFlow(), { wrapper })
+    await act(async () => {
+      await result.current.start({ name: 'Notes', link: LINK })
+      await result.current.typeNumber(NUMBER)
+      await result.current.approve()
+    })
+    await waitFor(() => expect(result.current.recorded).toMatchObject({ id: CLIENT_VID, threadId: THREAD }))
+    expect(result.current.recorded?.grantExpiresAt).toBeUndefined()
+  })
+
   it('a failed or empty learn right after the approval does not fail it', async () => {
     for (const task of [
       async () => {

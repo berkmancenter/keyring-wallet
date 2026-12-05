@@ -1538,7 +1538,7 @@ describe('pollHcpNotice with the VTA grant list', () => {
     expect(record?.notice).toEqual({ state: 'telling', lastPolledAt: iso(slow), vtaRevoked: true })
     expect(hcpStatus(record as HcpConnection, new Date(slow))).toEqual({
       key: 'StatusRevoked',
-      notice: { key: 'RevokeWaitingForAgent' },
+      notice: { key: 'RevokeWaitingForAgent', params: { name: 'My notes agent' } },
     })
   })
 
@@ -1560,7 +1560,7 @@ describe('pollHcpNotice with the VTA grant list', () => {
     const record = await store.get(CLIENT_VID)
     expect(record?.notice).toEqual({ state: 'telling', lastPolledAt: iso(slow), vtaRevoked: true })
     expect(hcpStatus(record as HcpConnection, new Date(slow))).toMatchObject({
-      notice: { key: 'RevokeWaitingForAgent' },
+      notice: { key: 'RevokeWaitingForAgent', params: { name: 'My notes agent' } },
     })
   })
 

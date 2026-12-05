@@ -142,35 +142,49 @@ export function rowWords(
 }
 
 /**
- * The main screen's "Until" row: the grant's end in this phone's format and how long from `now`, in the largest unit
- * that reads ("4 hours" from an hour up, rounded to the nearest hour; minutes below that), with the singular for 1.
- * Undefined where it cannot be said: no formatter, an end that does not read or is not ahead, or a formatter that gives
- * nothing. The term row is then drawn as before.
+ * The main screen's "For" row: how long the grant is asked for, never a clock time. Before approval the grant does not
+ * exist yet, and the one the VTA issues ends at its own time (`grantExpiresAt`), which the screens after Approve show.
+ * The length is the term's end less `now`, in the largest unit that reads ("4 hours" from an hour up, rounded to the
+ * nearest hour; minutes below that), with the singular for 1. Undefined where it cannot be said: an end that does not
+ * read or is not ahead. The term row is then drawn as before.
  */
-export function untilWords(
-  expiresAt: string,
-  hcp: HcpWords,
-  formatTime: ((iso: string) => string) | undefined,
-  now: number
-): string | undefined {
-  if (!formatTime) return undefined
+export function forWords(expiresAt: string, hcp: HcpWords, now: number): string | undefined {
+  return lengthWords(expiresAt, hcp, now, FOR_KEYS)
+}
+
+/**
+ * Done's line while the grant's own end is not known yet: how long, as the approve screen's "For" line says it (the
+ * same length and rounding), "Connected for 2 hours". Undefined where the length cannot be said.
+ */
+export function connectedForWords(expiresAt: string, hcp: HcpWords, now: number): string | undefined {
+  return lengthWords(expiresAt, hcp, now, CONNECTED_FOR_KEYS)
+}
+
+/** The four keys a length is said with: one hour, hours, one minute, minutes. */
+type LengthKeys = { hour: HcpCopyKey; hours: HcpCopyKey; minute: HcpCopyKey; minutes: HcpCopyKey }
+const FOR_KEYS: LengthKeys = {
+  hour: 'ApproveForHour',
+  hours: 'ApproveForHours',
+  minute: 'ApproveForMinute',
+  minutes: 'ApproveForMinutes',
+}
+const CONNECTED_FOR_KEYS: LengthKeys = {
+  hour: 'ConnectedForHour',
+  hours: 'ConnectedForHours',
+  minute: 'ConnectedForMinute',
+  minutes: 'ConnectedForMinutes',
+}
+
+/** The length from `now` to `expiresAt`, in the largest unit that reads, rounded, with the singular for 1. */
+function lengthWords(expiresAt: string, hcp: HcpWords, now: number, keys: LengthKeys): string | undefined {
   const end = Date.parse(expiresAt)
   if (Number.isNaN(end) || end <= now) return undefined
-  let time = ''
-  try {
-    time = formatTime(expiresAt)
-  } catch {
-    time = ''
-  }
-  if (!time) return undefined
   const minutes = Math.max(1, Math.round((end - now) / 60_000))
   if (minutes < 60) {
-    return minutes === 1
-      ? hcp('ApproveUntilMinute', { time })
-      : hcp('ApproveUntilMinutes', { time, n: String(minutes) })
+    return minutes === 1 ? hcp(keys.minute) : hcp(keys.minutes, { n: String(minutes) })
   }
   const hours = Math.round(minutes / 60)
-  return hours === 1 ? hcp('ApproveUntilHour', { time }) : hcp('ApproveUntilHours', { time, n: String(hours) })
+  return hours === 1 ? hcp(keys.hour) : hcp(keys.hours, { n: String(hours) })
 }
 
 /**
@@ -195,18 +209,18 @@ export function capLine(text: string, max: number = WANTS_LINE_MAX): { shown: st
 
 /**
  * Where each of the approve screen's rows goes (12-05, "make it simpler"):
- * - `wants`, `reads`, `until`: the three main lines. `wants` is the purpose description the request gives (the
+ * - `wants`, `reads`, `howLong`: the three main lines. `wants` is the purpose description the request gives (the
  *   `hcpPurpose` effects' `detail.description`, as sent, several joined by "; "): the screen draws it as the site's own
- *   claim. `reads` is made from the category details, several joined; `until` from the term.
+ *   claim. `reads` is made from the category details, several joined; `howLong` from the term, as a length only.
  * - `folded`: the rows under "Details": the client (its name and key), the copy rule (use-until) and the directives.
  * - `main`: every other row, still on the main screen as before (a kind Keyring does not know, a category asking for
- *   more than reading, a detail that does not read, a term it cannot say as "Until"). Nothing is dropped, and nothing
+ *   more than reading, a detail that does not read, a term it cannot say as "For"). Nothing is dropped, and nothing
  *   Keyring cannot word is folded away.
  */
 export interface ApproveLayout {
   wants?: string
   reads?: string
-  until?: string
+  howLong?: string
   main: number[]
   folded: number[]
 }
@@ -216,12 +230,11 @@ export function approveLayout(
   details: readonly (HcpRowDetail | undefined)[] | undefined,
   clientRow: number | undefined,
   hcp: HcpWords,
-  formatTime: ((iso: string) => string) | undefined,
   now: number
 ): ApproveLayout {
   const reads: string[] = []
   const purposes: string[] = []
-  let until: string | undefined
+  let howLong: string | undefined
   const main: number[] = []
   const folded: number[] = []
   rows.forEach((_, i) => {
@@ -249,11 +262,11 @@ export function approveLayout(
       }
       case 'term': {
         const words =
-          until === undefined && detail.detail.persistence === 'temporary'
-            ? untilWords(detail.detail.expiresAt, hcp, formatTime, now)
+          howLong === undefined && detail.detail.persistence === 'temporary'
+            ? forWords(detail.detail.expiresAt, hcp, now)
             : undefined
         if (words) {
-          until = words
+          howLong = words
           return
         }
         break
@@ -270,7 +283,7 @@ export function approveLayout(
   return {
     ...(purposes.length > 0 ? { wants: purposes.join('; ') } : {}),
     ...(reads.length > 0 ? { reads: hcp('ApproveReads', { what: reads.join(', ') }) } : {}),
-    ...(until ? { until } : {}),
+    ...(howLong ? { howLong } : {}),
     main,
     folded,
   }

@@ -78,8 +78,16 @@ export const ConnectingView: React.FC<{ name: string }> = ({ name }) => {
 
 export interface ConnectedViewProps {
   name: string
-  /** The end of the 4-hour grant, formatted for this phone. */
-  until: string
+  /**
+   * The end of the grant, formatted for this phone. Left out or empty, no "Connected until" line: the memory-access Done
+   * (`HcpConnectFlowView`) leaves it out until the grant's own end is known.
+   */
+  until?: string
+  /**
+   * A line drawn in place of "Connected until <time>." when there is no `until`: the memory-access Done says how long
+   * ("Connected for 2 hours") until the grant's own end is known. Left out, as before: the base Done never passes it.
+   */
+  untilLine?: string
   /**
    * "Open chat", once the chat exists (step 7.9). Until then, left out, and the main action is "See details"
    * (#1060, P-e). TODO(#1060 P-e): remove the "See details" path when 7.9 passes this in.
@@ -108,6 +116,7 @@ export interface ConnectedViewProps {
 const ConnectedView: React.FC<ConnectedViewProps> = ({
   name,
   until,
+  untilLine,
   onOpenChat,
   onSeeDetails,
   onKeepConnected,
@@ -132,7 +141,11 @@ const ConnectedView: React.FC<ConnectedViewProps> = ({
           {t('ConnectedAgents.IsConnected', { name, ...RAW })}
         </ThemedText>
         {showAgentTag ? <AgentTag /> : null}
-        <ThemedText style={styles.line}>{t('ConnectedAgents.ConnectedUntilSentence', { time: until })}</ThemedText>
+        {until ? (
+          <ThemedText style={styles.line}>{t('ConnectedAgents.ConnectedUntilSentence', { time: until })}</ThemedText>
+        ) : untilLine ? (
+          <ThemedText style={styles.line}>{untilLine}</ThemedText>
+        ) : null}
       </ScrollView>
       <View style={styles.bar}>
         {onOpenChat ? (

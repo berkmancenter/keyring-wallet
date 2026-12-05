@@ -1972,8 +1972,9 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
     })
 
-    // The HCP lane's "the VTA lists it revoked" line (its notice poll, then the list read again) on the one list.
-    it("a revoked connection's row says the VTA lists it revoked once its notice says so", async () => {
+    // The HCP lane's "the VTA lists it revoked" notice (its notice poll, then the list read again) on the one list. The
+    // notice still waits, so it reads as "Telling…" does (12-05): "Telling…" before 10 s, never "Waiting for the agent".
+    it("a revoked connection's row reads the VTA-lists-it-revoked notice as the waiting notice it is", async () => {
       setAgentConnectEnabled(true)
       setHcpEnabled(true)
       const telling = { ...HCP_CONNECTION, revokedAt: '2099-01-01T09:00:00.000Z', notice: { state: 'telling' } }
@@ -1996,10 +1997,10 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       )
       await waitFor(() => expect(refresh).toHaveBeenCalled())
       await waitFor(() =>
-        expect(view.getByTestId(id('HcpNoticeLine')).props.accessibilityLabel).toBe(
-          'Revoked. Waiting for the agent to confirm.'
-        )
+        expect(mockHooks.useHcpConnections).toHaveReturnedWith(expect.objectContaining({ connections: [listed] }))
       )
+      expect(view.getByTestId(id('HcpNoticeLine')).props.accessibilityLabel).toBe('Revoked. Telling "Notes helper"…')
+      expect(view.queryByText('Revoked. Waiting for the agent to confirm.')).toBeNull()
     })
 
     it('with HCP on, "What it saw" on an agent card opens what it saw, by its id and name', () => {
@@ -2401,10 +2402,54 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(flow.approve).not.toHaveBeenCalled()
     })
 
-    it("Done's Connected until is the grant term's expiresAt (#1130), formatted for the phone", () => {
-      const { view } = named({ state: 'approved', view: HCP_VIEW })
-      // The words are keys in this test's i18n, so the time is read from the view's own prop.
-      expect(view.UNSAFE_getByType(ConnectedView).props.until).toBe(formatAgentTime(Date.parse(HCP_VIEW.expiresAt)))
+    // B (12-05 run): the approve and Done screens said "until 5:34" while the grant ran until 5:29. Done's time is the
+    // grant's own end as the VTA recorded it (the stored connection's `grantExpiresAt`, the flow's `recorded`), never
+    // the request's `expiresAt`, nor the clock plus the length asked. The words are keys in this test's i18n, so the time
+    // is read from the view's own prop.
+    const inTwoHours = () => Date.now() + 2 * 60 * 60 * 1000
+    const doneWith = (recorded?: Record<string, unknown>) => {
+      const ends = inTwoHours()
+      const flow = {
+        ...hcpFlow({ state: 'approved', view: { ...HCP_VIEW, expiresAt: new Date(ends).toISOString() } }),
+        ...(recorded ? { recorded } : {}),
+      }
+      mockHooks.useHcpApproveFlow = jest.fn(() => flow)
+      const view = connect()
+      fireEvent.changeText(view.getByTestId(id('HcpConnectNameField')), 'Notes helper')
+      fireEvent.press(view.getByTestId(id('HcpConnectNameContinue')))
+      return { view, ends }
+    }
+    const untilLine = /^ConnectedAgents\.ConnectedUntilSentence/
+
+    it("Done's Connected until is the grant's own end as recorded, formatted for the phone", () => {
+      const grantEnd = new Date(inTwoHours() - 5 * 60 * 1000).toISOString()
+      const { view, ends } = doneWith({ ...HCP_CONNECTION, id: HCP_CLIENT, grantExpiresAt: grantEnd })
+      const until = view.UNSAFE_getByType(ConnectedView).props.until
+      expect(until).toBe(formatAgentTime(Date.parse(grantEnd)))
+      expect(view.getByText(untilLine)).toBeTruthy()
+      // control: the grant ends 5 minutes before now + 2 hours (the request's end): Done shows the grant's, not that.
+      expect(until).not.toBe(formatAgentTime(ends))
+    })
+
+    it('with no grant end known yet, Done says how long, "Connected for 2 hours", never a time', () => {
+      // The stored connection read, its grant not learnt yet.
+      const read = doneWith({ ...HCP_CONNECTION, id: HCP_CLIENT })
+      expect(read.view.UNSAFE_getByType(ConnectedView).props.until).toBeUndefined()
+      expect(read.view.queryByText(untilLine)).toBeNull()
+      expect(read.view.getByText('Connected for 2 hours')).toBeTruthy()
+      read.view.unmount()
+      // Nothing read yet: the same.
+      const none = doneWith()
+      expect(none.view.queryByText(untilLine)).toBeNull()
+      expect(none.view.getByText('Connected for 2 hours')).toBeTruthy()
+    })
+
+    // control: once the grant's end is known, "Connected until <time>", and no length.
+    it('control: with the grant end known, Done says until when and not how long', () => {
+      const grantEnd = new Date(inTwoHours() - 5 * 60 * 1000).toISOString()
+      const { view } = doneWith({ ...HCP_CONNECTION, id: HCP_CLIENT, grantExpiresAt: grantEnd })
+      expect(view.getByText(untilLine)).toBeTruthy()
+      expect(view.queryByText(/^Connected for /)).toBeNull()
     })
 
     it("Done is the base Connected view, and See details opens the new connection's details in its place", () => {
@@ -2590,6 +2635,45 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       // the base hooks are never the ones read
       expect(mockHooks.useAgentConnection).not.toHaveBeenCalled()
       expect(mockHooks.useAgentConnections).not.toHaveBeenCalled()
+    })
+
+    // B (12-05 run): every screen after Approve says the same end for the same connection: the grant's own.
+    it('the list row and the details agree with Done for the same connection', async () => {
+      // The grant's end, 5 minutes before the request's (HCP_CONNECTION.expiresAt): still running whatever the clock.
+      const grantEnd = '2099-01-01T11:55:00.000Z'
+      const c = { ...HCP_CONNECTION, grantExpiresAt: grantEnd }
+      mockHooks.useHcpConnections = jest.fn(() => ({
+        connections: [c],
+        loading: false,
+        refresh: jest.fn(async () => undefined),
+      }))
+      mockHooks.useHcpApproveFlow = jest.fn(() => ({
+        ...hcpFlow({ state: 'approved', view: HCP_VIEW }),
+        recorded: c,
+      }))
+      const done = show(<HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK })} />)
+      fireEvent.changeText(done.getByTestId(id('HcpConnectNameField')), 'Notes helper')
+      fireEvent.press(done.getByTestId(id('HcpConnectNameContinue')))
+      const until = done.UNSAFE_getByType(ConnectedView).props.until
+      expect(until).toBe(formatAgentTime(Date.parse(grantEnd)))
+      done.unmount()
+      const words = `Connected until ${until}`
+      const shown = details()
+      await act(async () => undefined)
+      expect(shown.getByTestId(id('HcpAgentDetailsStatus')).props.accessibilityLabel).toBe(words)
+      shown.unmount()
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      const list = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      await act(async () => undefined)
+      expect(within(list.getByTestId(id('HcpAgentRow'))).getByLabelText(words)).toBeTruthy()
+      // control: the request's own end, the record's `expiresAt`, is a time none of them says.
+      expect(until).not.toBe(formatAgentTime(Date.parse(c.expiresAt)))
+      expect(
+        within(list.getByTestId(id('HcpAgentRow'))).queryByLabelText(
+          `Connected until ${formatAgentTime(Date.parse(c.expiresAt))}`
+        )
+      ).toBeNull()
     })
 
     it('"What it saw" opens HcpWhatItSaw by its id and name, with the short label read aloud as the title', () => {

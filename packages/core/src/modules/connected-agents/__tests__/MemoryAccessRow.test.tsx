@@ -75,7 +75,8 @@ it.each<[string, HcpConnection, string, string | undefined]>([
     'revoked, the VTA lists it revoked',
     { ...HCP_REVOKED.telling, notice: { state: 'telling', vtaRevoked: true } },
     en('StatusRevoked'),
-    en('RevokeWaitingForAgent'),
+    // The notice still waits: "Telling…", as before the later line (12-05).
+    en('RevokeTelling', { name: 'Notes helper' }),
   ],
 ])('a %s row shows its status, and a revoked one its notice line', (_, connection, status, notice) => {
   const { tree } = rows([connection])

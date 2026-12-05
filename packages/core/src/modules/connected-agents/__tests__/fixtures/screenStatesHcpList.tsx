@@ -93,7 +93,11 @@ const sheet = (result: HcpRevokeResult) => (
 
 export const SCREEN_STATES: Record<string, () => React.ReactElement> = {
   'hcp-list': () => list([HCP_CONNECTED, HCP_EXPIRED]),
+  // "Telling…" shows for 10 s from the revoke, or from when it is drawn if that is earlier (HCP_TELLING_LATER_MS): the
+  // tests' fixed clock (jestSetup.js, 2024-01-01) is before REVOKED_AT, so it is measured from the draw.
   'hcp-list-revoked-telling': () => list([HCP_REVOKED.telling]),
+  // No confirmation 10 s after the revoke: the site will be told when it is next online. A revoke long before any clock.
+  'hcp-list-revoked-telling-later': () => list([{ ...HCP_REVOKED.telling, revokedAt: '2000-01-01T00:00:00.000Z' }]),
   'hcp-list-revoked-told': () => list([HCP_REVOKED.told]),
   'hcp-list-revoked-not-told': () => list([HCP_REVOKED.notTold]),
   'hcp-list-revoked-nothing-disclosed': () => list([HCP_REVOKED.nothingDisclosed]),

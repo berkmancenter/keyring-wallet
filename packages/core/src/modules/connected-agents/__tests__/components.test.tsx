@@ -501,6 +501,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/HcpConnectScreen.tsx -> hcp/connectLink',
       'screens/agents/HcpConnectScreen.tsx -> hcp/hooks',
       'screens/agents/HcpConnectScreen.tsx -> hcp/screens/HcpConnectFlowView',
+      // Done's "Connected until": the grant's own end on the stored connection (`hcpGrantEnd`), as the list and details.
+      'screens/agents/HcpConnectScreen.tsx -> hcp/status',
       'screens/agents/HcpNewMemoryScreen.tsx -> hcp/hooks',
       'screens/agents/HcpNewMemoryScreen.tsx -> hcp/newMemory',
       'screens/agents/HcpNewMemoryScreen.tsx -> hcp/screens/HcpNewMemoryView',
