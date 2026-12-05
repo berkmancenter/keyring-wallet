@@ -8,10 +8,10 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { esc, OPERATOR, renderPage } from "./page.mjs";
+import { esc, OPERATOR, renderPage, SITE_NAME } from "./page.mjs";
 import { parseTerminalQr, qrSvg } from "./qr.mjs";
 import { createSite, isVtaAddress } from "./server.mjs";
-import { createSession, DEFAULT_QUESTIONS, failureFrom } from "./session.mjs";
+import { createSession, DEFAULT_QUESTIONS, EXIT_DECLINED, EXIT_NO_ANSWER, failureFrom } from "./session.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fake = path.join(here, "testing", "fake-cli.mjs");
@@ -22,6 +22,26 @@ function fakeVisit(t, env = {}) {
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const run = (_cmd, args, opts) => spawn(process.execPath, [fake, ...args], { ...opts, env: { ...opts.env, ...env } });
   const s = createSession({ plugin: "vta-agent-memory", vtaDid: "did:example:lab-vta", home, spawn: run, pollMs: 20 });
+  t.after(() => s.stop());
+  return s;
+}
+
+/** A one-scan visit on the fake CLI (`--await-vta`); `seen` collects the arguments it was started with. */
+function oneScanVisit(t, env = {}, seen = []) {
+  const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const run = (_cmd, args, opts) => {
+    seen.push(args);
+    return spawn(process.execPath, [fake, ...args], { ...opts, env: { ...opts.env, ...env } });
+  };
+  const s = createSession({
+    plugin: "vta-agent-memory",
+    mediatorDid: "did:example:test-mediator",
+    label: SITE_NAME,
+    home,
+    spawn: run,
+    pollMs: 20,
+  });
   t.after(() => s.stop());
   return s;
 }
@@ -235,4 +255,121 @@ test("site: routes without a socket; the typed address makes one visit, a bad on
   assert.ok(!after.text.includes(typed), "after Start over nothing of the last address is shown");
   assert.doesNotMatch(after.text, /That isn/);
   assert.equal((await call("GET", "/nope")).status, 404);
+});
+
+test("failureFrom: one scan's said-no and no-answer exits, in plain words; only on one scan", () => {
+  assert.equal(failureFrom("", EXIT_DECLINED, "one-scan").code, "declined");
+  assert.match(failureFrom("", EXIT_DECLINED, "one-scan").words, /You said no on your phone/);
+  assert.equal(failureFrom("", EXIT_NO_ANSWER, "one-scan").code, "no-answer");
+  assert.match(failureFrom("", EXIT_NO_ANSWER, "one-scan").words, /did not answer before the code expired/);
+  // The paste way's CLI gives 3 and 4 no such meaning: it stopped.
+  assert.equal(failureFrom("", EXIT_DECLINED).code, "stopped");
+  assert.equal(failureFrom("", EXIT_NO_ANSWER, "paste").code, "stopped");
+});
+
+test("one scan: the CLI waits for the phone; its code is shown, then the number, then the grant", async (t) => {
+  const seen = [];
+  const s = oneScanVisit(t, { FAKE_VTA_ANSWER_MS: "150", FAKE_HCP_APPROVE_MS: "150" }, seen);
+  s.start();
+  const asking = await until(s, (x) => x.phase === "asking");
+  assert.deepEqual(seen, [
+    ["hcp", "connect", "--await-vta", "--label", SITE_NAME, "--mediator-did", "did:example:test-mediator"],
+  ]);
+  assert.equal(asking.mode, "one-scan");
+  assert.match(asking.link, /_type=\/vti\/flow\/vta-ask\/0\.1/, "the code shown is the one-scan code");
+  assert.ok(asking.qr, "its QR is drawn");
+  assert.equal(asking.matchNumber, null, "no number before the phone answers");
+  const waiting = await until(s, (x) => x.phase === "waiting");
+  assert.equal(waiting.matchNumber, "1234");
+  assert.equal(waiting.link, asking.link, "the event has no link: the code shown stays");
+  await until(s, (x) => x.phase === "approved");
+});
+
+test("one scan: the phone says no, or does not answer, and the visit ends in those words", async (t) => {
+  const no = oneScanVisit(t, { FAKE_VTA_ANSWER: "no" });
+  no.start();
+  const said = await until(no, (x) => x.phase === "failed");
+  assert.equal(said.failure.code, "declined");
+  assert.equal(said.matchNumber, null);
+  const none = oneScanVisit(t, { FAKE_VTA_ANSWER: "none" });
+  none.start();
+  const silent = await until(none, (x) => x.phase === "failed");
+  assert.equal(silent.failure.code, "no-answer");
+});
+
+test("page: one scan offered first, the paste box behind it; its code, then its number; AI agents, not My Agent", () => {
+  const idle = renderPage({ phase: "idle", answers: [], refused: [], oneScan: true });
+  assert.match(idle, /name="how" value="one-scan"/);
+  assert.match(idle, /<summary>Paste your VTA's address instead<\/summary>[\s\S]*name="vta"/);
+  const pasteOnly = renderPage({ phase: "idle", answers: [], refused: [], oneScan: false });
+  assert.doesNotMatch(pasteOnly, /one-scan/);
+  assert.match(pasteOnly, /name="vta"/);
+  const rows = [
+    [true, false],
+    [false, true],
+  ];
+  const asking = renderPage({
+    phase: "asking",
+    mode: "one-scan",
+    link: "https://x.example.invalid/t",
+    qr: rows,
+    answers: [],
+    refused: [],
+  });
+  assert.match(asking, /AI agents → Memory access → Connect an agent/);
+  assert.match(asking, /<svg/);
+  assert.match(asking, /gives this site your VTA's address, and nothing else/);
+  assert.match(asking, /http-equiv="refresh"/, "the page follows the phone's answer");
+  const number = renderPage({
+    phase: "waiting",
+    mode: "one-scan",
+    matchNumber: "1234",
+    qr: rows,
+    answers: [],
+    refused: [],
+  });
+  assert.match(number, /1234/);
+  assert.doesNotMatch(number, /<svg/, "after yes, no second code to scan");
+  for (const page of [idle, pasteOnly, asking, number]) assert.doesNotMatch(page, /My Agent/);
+});
+
+test("site: Connect starts one scan only when it is set up; the paste box still works", async () => {
+  const made = [];
+  const fakeVisitFor = (vtaDid) => ({
+    vtaDid,
+    started: false,
+    start() {
+      this.started = true;
+    },
+    stop() {},
+    snapshot: () => ({ phase: "asking", mode: "one-scan", answers: [], refused: [] }),
+    askAfterEnd: () => false,
+  });
+  const call =
+    (site) =>
+    async (method, url, body = "") => {
+      const req = Object.assign(Readable.from(body ? [body] : []), { method, url });
+      const res = {
+        status: 0,
+        text: "",
+        writeHead(st) {
+          this.status = st;
+        },
+        end(b) {
+          this.text = String(b ?? "");
+        },
+      };
+      await site(req, res);
+      return res;
+    };
+  const off = call(createSite({ makeSession: (v) => (made.push(fakeVisitFor(v)), made.at(-1)) }));
+  assert.equal((await off("POST", "/start", "how=one-scan")).status, 303);
+  assert.equal(made.length, 0, "not set up: no visit");
+  assert.match((await off("GET", "/")).text, /One scan is not set up/);
+  const on = call(createSite({ oneScan: true, makeSession: (v) => (made.push(fakeVisitFor(v)), made.at(-1)) }));
+  assert.match((await on("GET", "/")).text, /value="one-scan"/);
+  assert.equal((await on("POST", "/start", "how=one-scan")).status, 303);
+  assert.equal(made.length, 1);
+  assert.equal(made[0].vtaDid, undefined, "one scan: no address, the phone names it");
+  assert.ok(made[0].started);
 });
