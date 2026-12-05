@@ -12,6 +12,7 @@ import { hcpWhatItSawText } from '../modules/connected-agents/hcp/whatItSaw/view
 import AgentDetailsScreen from '../screens/agents/AgentDetailsScreen'
 import AgentMemoriesScreen from '../screens/agents/AgentMemoriesScreen'
 import AiAgentsWithRequests from '../screens/agents/AiAgentsWithRequests'
+import MemoryItemsScreen from '../screens/agents/MemoryItemsScreen'
 import ConnectAgentScreen from '../screens/agents/ConnectAgentScreen'
 import HcpAgentDetailsScreen from '../screens/agents/HcpAgentDetailsScreen'
 import HcpConnectScreen from '../screens/agents/HcpConnectScreen'
@@ -38,6 +39,7 @@ const AiAgents = inConnectedAgentsRoot(AiAgentsWithRequests)
 const AgentDetails = inConnectedAgentsRoot(holdingAgentCode(AgentDetailsScreen))
 const ConnectAgent = inConnectedAgentsRoot(ConnectAgentScreen)
 const AgentMemories = inConnectedAgentsRoot(holdingAgentCode(AgentMemoriesScreen))
+const MemoryItems = inConnectedAgentsRoot(holdingAgentCode(MemoryItemsScreen))
 const AgentChat = inConnectedAgentsRoot(holdingAgentCode(AgentChatScreen))
 const HcpConnect = inConnectedAgentsRoot(HcpConnectScreen)
 const HcpNewMemory = inConnectedAgentsRoot(holdingAgentCode(HcpNewMemoryScreen))
@@ -126,6 +128,15 @@ const MyAgentStack: React.FC<MyAgentStackProps> = ({ route, navigation }) => {
         name={Screens.AgentMemories}
         component={AgentMemories}
         options={{ title: t('ConnectedAgents.MemoriesTitle'), ...ScreenOptionsDictionary[Screens.AgentMemories] }}
+      />
+      {/* One memory, opened from its row: titled with its name, or "Unnamed memory" (§3.19), never its id. */}
+      <Stack.Screen
+        name={Screens.MemoryItems}
+        component={MemoryItems}
+        options={({ route }) => ({
+          title: route.params.name ?? t('ConnectedAgents.UnnamedMemory'),
+          ...ScreenOptionsDictionary[Screens.MemoryItems],
+        })}
       />
       {/* The chat is under the stack's header: AgentChatScreen sets its title (the robot, the name, "AI agent") (F3). */}
       <Stack.Screen

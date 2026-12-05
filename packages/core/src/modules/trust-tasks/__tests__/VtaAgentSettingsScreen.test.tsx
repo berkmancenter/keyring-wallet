@@ -58,7 +58,7 @@ describe('Agent settings', () => {
     })
   })
   afterEach(() => {
-    controller.set({ agents: undefined, agentNames: undefined, unlinkingOthers: undefined })
+    controller.set({ agents: undefined, agentNames: undefined, unlinkingOthers: undefined, otherRequests: undefined })
     jest.restoreAllMocks()
     jest.useRealTimers()
   })
@@ -345,6 +345,14 @@ describe('Agent settings', () => {
       fireEvent.press(tree.getByTestId(testIdWithKey('AgentSwitcherUnlink_1')))
       fireEvent.press(tree.getByTestId(testIdWithKey('AgentUnlinkOtherConfirm')))
       expect(unlinkAgent).toHaveBeenCalledWith(expect.anything(), WORK)
+    })
+
+    // Requests no longer lists a gone agent with nothing waiting: its Unlink is here.
+    it('an agent found gone still has its row here, with Unlink', async () => {
+      controller.set({ otherRequests: { [WORK]: { approvals: [], reachable: false, gone: true, at: 0 } } })
+      const tree = await show()
+      expect(tree.getByTestId(testIdWithKey('AgentOtherRow_1'))).toHaveTextContent(/Work/)
+      expect(tree.getByTestId(testIdWithKey('AgentSwitcherUnlink_1'))).toHaveTextContent('VtaLink.UnlinkConfirm')
     })
 
     // IN-379: the row stayed as it was, with nothing on it, for the 5–10 s the unlink took.

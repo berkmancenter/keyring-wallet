@@ -802,3 +802,60 @@ describe('a record of another VTA than the one linked now', () => {
     expect(await revokeAgentConnection(s.deps, K_A)).toEqual({ kind: 'revoked' })
   })
 })
+
+describe('access that ended elsewhere: the entryGoneAt mark (12-05)', () => {
+  const AT = new Date(NOW).toISOString()
+  const goneFromTheVta = (s: Awaited<ReturnType<typeof setup>>) => {
+    s.entries.delete(K_A)
+    s.devices.delete('dev-1')
+  }
+
+  it('a full listing with no entry marks an active record, in the same update as the stamp, and the state stays', async () => {
+    const s = await setup()
+    goneFromTheVta(s)
+    expect(await reconcileAgents(s.deps)).toEqual([{ id: K_A, kind: 'gone' }])
+    expect(await s.store.get(K_A)).toMatchObject({ state: 'active', entryGoneAt: AT, lastReconciledAt: AT })
+    // The put of the setup, then one update: the mark and the stamp together.
+    expect(s.store.writes).toHaveLength(2)
+    expect(s.revokes()).toEqual([])
+  })
+
+  it('CONTROL: a partial listing, or none at all, writes nothing and leaves no mark', async () => {
+    for (const how of ['partial', 'down'] as const) {
+      const s = await setup()
+      goneFromTheVta(s)
+      s.vtaState[how] = true
+      expect([how, await reconcileAgents(s.deps)]).toEqual([how, [{ id: K_A, kind: 'unknown' }]])
+      expect(await s.store.get(K_A)).not.toHaveProperty('entryGoneAt')
+      expect(s.store.writes).toHaveLength(1)
+    }
+  })
+
+  it('a later reconcile that lists the entry again takes the mark off: unchanged, or under a changed key', async () => {
+    for (const found of ['unchanged', 'keyChanged'] as const) {
+      const s = await setup({ entryGoneAt: '2026-11-26T11:00:00.000Z' })
+      if (found === 'keyChanged') s.swap('dev-1', K_B)
+      const results = await reconcileAgents(s.deps)
+      expect([found, results.map((r) => r.kind)]).toEqual([found, [found]])
+      const after = await s.store.get(K_A)
+      expect(after).not.toHaveProperty('entryGoneAt')
+      expect(after).toMatchObject({ state: 'active', lastReconciledAt: AT })
+    }
+  })
+
+  it('CONTROL: a partial listing that would show the entry again leaves the mark as it is', async () => {
+    const s = await setup({ entryGoneAt: '2026-11-26T11:00:00.000Z' })
+    s.vtaState.partial = true
+    expect(await reconcileAgents(s.deps)).toEqual([{ id: K_A, kind: 'unknown' }])
+    expect((await s.store.get(K_A))?.entryGoneAt).toBe('2026-11-26T11:00:00.000Z')
+  })
+
+  it('CONTROL: expired, revoked, revoking, pairing and not finished records are never marked', async () => {
+    for (const state of ['expired', 'revoked', 'revoking', 'pairing', 'notFinished'] as const) {
+      const s = await setup({ state })
+      goneFromTheVta(s)
+      await reconcileAgents(s.deps)
+      expect([state, (await s.store.get(K_A))?.entryGoneAt]).toEqual([state, undefined])
+    }
+  })
+})

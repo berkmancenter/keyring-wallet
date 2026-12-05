@@ -122,6 +122,8 @@ export enum Screens {
   HcpWhatItSaw = 'What it saw (HCP)',
   HcpAgentDetails = 'Agent details (HCP)',
   AgentMemories = 'Your memories',
+  // One memory's items, read only (step 7.31 part 2), opened from a row of "Your memories".
+  MemoryItems = 'Memory items',
   // An agent's chat (§7.9), in Messages and in My Agent.
   AgentChat = 'Agent chat',
   // The VTA's own screens, under Settings once agent connect is on (§7.8).
@@ -258,6 +260,8 @@ export type MyAgentStackParams = {
   // An HCP connection's details (HCP on only): `connectionId` is the record's id, the client's VID.
   [Screens.HcpAgentDetails]: { connectionId: string; name: string }
   [Screens.AgentMemories]: { agentId?: string } | undefined
+  // The memory's context id, and its name for the title (absent: "Unnamed memory"; never its id).
+  [Screens.MemoryItems]: { memoryId: string; name?: string }
   [Screens.AgentChat]: { agentId: string; name: string }
 } & RoomScreenParams
 

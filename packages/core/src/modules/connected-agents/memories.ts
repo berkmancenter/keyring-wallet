@@ -1,6 +1,6 @@
 /**
- * Memories for agent connect (docs/plans/agent-connect-plan.md §3.15, §2.6, §7.7): what the picker offers, "New
- * memory", the count the details show, and the guard a connect starts with. Everything goes through a narrow port
+ * Memories for agent connect (docs/plans/agent-connect-plan.md §3.15, §2.6, §7.7): what the picker offers, what "Your
+ * memories" lists (§3.19), "New memory", the count the details show, and the guard a connect starts with. Everything goes through a narrow port
  * over the owner's VTA session (`VtaClient`), so the rules are tested against fakes held to the specification's
  * schemas.
  *
@@ -81,6 +81,34 @@ export async function pickerMemories(port: Pick<MemoryPort, 'listContexts'>): Pr
       containsOthers: ids.some((o) => o.startsWith(`${c.id}/`)),
     }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+}
+
+/**
+ * A memory as "Your memories" lists it (§3.19 "Showing memories", step 7.31 part 1): its id, and its name when it has
+ * one. No `name` means an unnamed memory, which the list words as "Unnamed memory"; the id is never a label.
+ */
+export type ListedMemory = { id: string; name?: string }
+
+/**
+ * The memories "Your memories" lists (§3.19, §6): the same contexts as the picker (every context but the persona
+ * context, the VTA's default and agents' own contexts), but none is left out for its name, so an unnamed memory can
+ * still be opened and deleted. A context with no name, a blank one, or one whose name equals its id is unnamed (no
+ * `name`). The named ones come first, sorted by name; the unnamed ones follow, in id order so the list does not move.
+ * Only this list keeps unnamed memories: the picker ({@link pickerMemories}) offers named ones only.
+ */
+export async function listedMemories(port: Pick<MemoryPort, 'listContexts'>): Promise<ListedMemory[]> {
+  const contexts = await port.listContexts()
+  const listed = contexts
+    .filter((c) => isMemoryContext(c.id))
+    .map((c): ListedMemory => {
+      const name = typeof c.name === 'string' ? c.name.trim() : ''
+      return name !== '' && name !== c.id ? { id: c.id, name } : { id: c.id }
+    })
+  const named = listed
+    .filter((m) => m.name !== undefined)
+    .sort((a, b) => (a.name as string).localeCompare(b.name as string) || a.id.localeCompare(b.id))
+  const unnamed = listed.filter((m) => m.name === undefined).sort((a, b) => a.id.localeCompare(b.id))
+  return [...named, ...unnamed]
 }
 
 /** The most ids drawn for one new memory or agent context: a collision is a redraw (§3.15), and 50 bits make a second one vanishingly rare. */

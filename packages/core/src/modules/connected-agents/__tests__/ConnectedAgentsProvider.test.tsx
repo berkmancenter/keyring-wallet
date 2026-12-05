@@ -16,6 +16,7 @@ import {
   useAgentActions,
   useDeleteMemory,
   useKeepConnectedOffered,
+  useListedMemories,
   useMemories,
   useMemoryCounts,
   useMemoryNamesFailed,
@@ -716,6 +717,55 @@ describe('memories', () => {
 })
 
 // A failed read is not "none" (#1173's review): the connect form says a persona is needed only once the read says so.
+describe('useListedMemories: "Your memories" (§3.19, step 7.31 part 1)', () => {
+  const NAMED = { id: 'keyring-memory-hea1thcar', name: 'Health' }
+  const UNNAMED = { id: 'keyring-memory-n0nameyet' }
+
+  it("lists the services' every memory, the unnamed one too, and never asks the picker's", async () => {
+    const pickerMemories = jest.fn(async () => [{ ...NAMED, containsOthers: false }])
+    const listedMemories = jest.fn(async () => [NAMED, UNNAMED])
+    const { services } = fakeServices({ pickerMemories, listedMemories })
+    const { result } = renderHook(() => useListedMemories(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current).toMatchObject({ memories: [NAMED, UNNAMED], failed: false })
+    expect(pickerMemories).not.toHaveBeenCalled()
+  })
+
+  it("CONTROL: the picker's hook still lists the picker's memories only", async () => {
+    const pickerMemories = jest.fn(async () => [{ ...NAMED, containsOthers: false }])
+    const listedMemories = jest.fn(async () => [NAMED, UNNAMED])
+    const { services } = fakeServices({ pickerMemories, listedMemories })
+    const { result } = renderHook(() => useMemories(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.memories).toEqual([{ ...NAMED, containsOthers: false }])
+    expect(listedMemories).not.toHaveBeenCalled()
+  })
+
+  it("services built without it list the picker's memories, by id and name only", async () => {
+    const { services } = fakeServices({ pickerMemories: async () => [{ ...NAMED, containsOthers: true }] })
+    const { result } = renderHook(() => useListedMemories(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.memories).toEqual([NAMED])
+  })
+
+  it('a listing that failed is never an empty list, and a later failure keeps what the last one gave', async () => {
+    const DOWN = new Error('the VTA did not answer')
+    const listedMemories = jest
+      .fn()
+      .mockRejectedValueOnce(DOWN)
+      .mockResolvedValueOnce([NAMED, UNNAMED])
+      .mockRejectedValue(DOWN)
+    const { services } = fakeServices({ listedMemories })
+    const { result } = renderHook(() => useListedMemories(), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current).toMatchObject({ memories: [], failed: true })
+    await act(async () => result.current.refresh())
+    expect(result.current).toMatchObject({ memories: [NAMED, UNNAMED], failed: false })
+    await act(async () => result.current.refresh())
+    expect(result.current).toMatchObject({ memories: [NAMED, UNNAMED], failed: false, loading: false })
+  })
+})
+
 describe('usePersonaList', () => {
   it('a read that fails says failed, with no personas, and never reads as loaded-empty', async () => {
     const { services } = fakeServices({

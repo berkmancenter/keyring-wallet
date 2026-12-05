@@ -238,6 +238,12 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
           {t('ConnectedAgents.RevokedOutcome', { name: agent.name, ...RAW })}
         </ThemedText>
       ) : null}
+      {/* Its access ended outside this list (12-05): the VTA no longer lists it, and the row says what is left to do. */}
+      {agent.status === 'accessEnded' ? (
+        <ThemedText style={styles.line} testID={testIdWithKey('AgentDetailsAccessEnded')}>
+          {t('ConnectedAgents.AccessEndedBody')}
+        </ThemedText>
+      ) : null}
 
       {onMessage ? (
         <Button
@@ -400,7 +406,7 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
           <Icon name="shield-outline" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
           <ThemedText style={styles.factText}>{t('ConnectedAgents.VtaKeepsItToThese')}</ThemedText>
         </View>
-        {agent.status === 'expired' || agent.status === 'revoked' ? null : (
+        {agent.status === 'expired' || agent.status === 'accessEnded' || agent.status === 'revoked' ? null : (
           <TouchableOpacity
             style={[styles.fact, styles.rule]}
             onPress={onChangeMemories}

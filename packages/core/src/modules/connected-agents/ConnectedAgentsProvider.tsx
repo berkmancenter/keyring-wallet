@@ -19,8 +19,9 @@ import type { RoomAgentsPort } from './rooms/addToRoom'
 import type { BoundControl } from './services'
 import type { DeleteMemoryResult, DeletePreview } from './deleteMemory'
 import type { KeepConnectedResult } from './keepConnected'
-import type { ConnectGuard, MemoryCount } from './memories'
+import type { ConnectGuard, ListedMemory, MemoryCount } from './memories'
 import { countNotice } from './memories'
+import { boundToAnAgent, type MemoryItemsResult, type MemoryItemView } from './memoryItems'
 import type { AgentConnectChoice, NumberEntry, PairingLink, PairingState } from './pairing'
 import { personaInText } from './personaNames'
 import type { RevokeDeps } from './revoke'
@@ -57,8 +58,18 @@ export interface ConnectedAgentsServices {
   /** The memory names by context id, for views (a context id is never shown as a name). */
   memoryNames(): Promise<Record<string, string>>
   pickerMemories(): Promise<PickerMemory[]>
+  /**
+   * What "Your memories" lists (§3.19, step 7.31 part 1): every memory, an unnamed one too, never named by its id.
+   * Services built without it (test fakes) list the picker's memories instead (`useListedMemories`).
+   */
+  listedMemories?(): Promise<ListedMemory[]>
   createMemory(name: string): Promise<CreateMemoryResult>
   countMemory(contextId: string): Promise<MemoryCount>
+  /**
+   * One memory's items, read only (§3.19, step 7.31 part 2): every page, deleted items, `archive/` and `credential/`
+   * keys left out, newest first (`memoryItems.ts`). Services built without it (test fakes) answer a failed read.
+   */
+  listMemoryItems?(contextId: string): Promise<MemoryItemsResult>
   /** The count stored at the last opening, and storing this one. */
   lastCount(agentId: string, contextId: string): Promise<number | undefined>
   saveCount(agentId: string, contextId: string, count: number): Promise<void>
@@ -813,6 +824,83 @@ export function useMemories(): {
     [services, refresh]
   )
   return { memories: value.memories, loading, failed: value.failed && !loading, refresh, create }
+}
+
+/**
+ * "Your memories"' rows (§3.19 "Showing memories", step 7.31 part 1): every memory on the VTA but the persona context,
+ * the VTA's default and the agents' own contexts, an unnamed one too (no `name`: the list says "Unnamed memory"), so
+ * each can be deleted. The picker keeps {@link useMemories}, which offers named memories only.
+ *
+ * - `failed`: the last listing failed and none has succeeded, as `useMemories`. Once one has succeeded, a later failure
+ *   keeps what it gave.
+ */
+export function useListedMemories(): {
+  memories: ListedMemory[]
+  loading: boolean
+  failed: boolean
+  refresh: () => Promise<void>
+} {
+  const services = useConnectedAgentsServices()
+  const known = useRef<{ services: ConnectedAgentsServices; memories: ListedMemory[] } | undefined>(undefined)
+  const asked = useRef(0)
+  const load = useCallback(async (): Promise<{ memories: ListedMemory[]; failed: boolean }> => {
+    const mine = ++asked.current
+    try {
+      const memories: ListedMemory[] = services.listedMemories
+        ? await services.listedMemories()
+        : (await services.pickerMemories()).map(({ id, name }) => ({ id, name }))
+      if (mine === asked.current) known.current = { services, memories }
+      return { memories, failed: false }
+    } catch {
+      const kept = known.current?.services === services ? known.current.memories : undefined
+      return { memories: kept ?? [], failed: kept === undefined }
+    }
+  }, [services])
+  const { value, loading, refresh } = useLoaded(load, { memories: [] as ListedMemory[], failed: false })
+  return { memories: value.memories, loading, failed: value.failed && !loading, refresh }
+}
+
+/**
+ * One memory's items (§3.19, step 7.31 part 2), read when the screen opens and on `refresh`. `items` is undefined
+ * while the first read runs; `failed` when the last read failed (a refresh that fails keeps no stale list).
+ */
+export function useMemoryItems(memoryId: string): {
+  items?: MemoryItemView[]
+  failed: boolean
+  refresh: () => Promise<void>
+} {
+  const services = useConnectedAgentsServices()
+  const load = useCallback(async (): Promise<{ items?: MemoryItemView[]; failed: boolean }> => {
+    let answer: MemoryItemsResult
+    try {
+      answer = services.listMemoryItems ? await services.listMemoryItems(memoryId) : { ok: false }
+    } catch {
+      answer = { ok: false }
+    }
+    return answer.ok ? { items: answer.items, failed: false } : { failed: true }
+  }, [services, memoryId])
+  const { value, loading, refresh } = useLoaded(load, { failed: false } as {
+    items?: MemoryItemView[]
+    failed: boolean
+  })
+  return { items: loading ? undefined : value.items, failed: !loading && value.failed, refresh }
+}
+
+/**
+ * Whether the memory is bound to at least one of this phone's agents (`boundToAnAgent`, from the connection records,
+ * for the VTA these services ask). False while the records are read and when they cannot be read: "Add to my
+ * profile" fails closed.
+ */
+export function useMemoryBoundToAgent(memoryId: string): boolean {
+  const services = useConnectedAgentsServices()
+  const load = useCallback(async () => {
+    try {
+      return boundToAnAgent(await services.listConnections(), memoryId, services.vtaDid)
+    } catch {
+      return false
+    }
+  }, [services, memoryId])
+  return useLoaded(load, false).value
 }
 
 /** The guard before the picker shows (§3.15): `checking` until whoami answers. */

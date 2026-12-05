@@ -68,9 +68,11 @@ import {
   countMemory,
   createAgentContext,
   createMemory,
+  listedMemories,
   pickerMemories,
   type MemoryPort,
 } from './memories'
+import { listMemoryItems } from './memoryItems'
 import { reconcileAgents, removeAgentEntries, type RevokeDeps, type RevokeVta } from './revoke'
 import { addAgentToRoom, type RoomAddPorts, type RoomAgentsPort, settleRoomAdds } from './rooms/addToRoom'
 import { roomRecordAgentsSetting } from './rooms/communitySetting'
@@ -786,8 +788,10 @@ export function connectedAgentsServices(
         (await memory.listContexts()).filter((c) => typeof c.name === 'string').map((c) => [c.id, c.name as string])
       ),
     pickerMemories: () => pickerMemories(memory),
+    listedMemories: () => listedMemories(memory),
     createMemory: (name) => createMemory(memory, name, randomBytes, (error) => consentPendingOf(error) !== undefined),
     countMemory: (contextId) => countMemory(memory, contextId),
+    listMemoryItems: (contextId) => listMemoryItems(memory, contextId),
     lastCount: async (agentId, contextId) =>
       (await getKeyed<{ count?: number }>(agent, COUNT_RECORD_TYPE, COUNT_KIND, `${agentId}|${contextId}`))?.count,
     saveCount: (agentId, contextId, count) =>

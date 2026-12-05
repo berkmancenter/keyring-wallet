@@ -496,6 +496,14 @@ describe('ConnectedAgents words', () => {
       'screens/agents/LinkedAgentsPreviewScreen.tsx -> linked/screens/LinkedAgentDetailsView',
       'screens/agents/LinkedAgentsPreviewScreen.tsx -> linked/screens/LinkedAgentRow',
       'screens/agents/LinkedAgentsPreviewScreen.tsx -> linked/screens/LinkedRevokeSheet',
+      // A memory's items (step 7.31 part 2), and "Add to my profile" (§3.19): drawn only where the VTA serves HCP, and
+      // sent only through "Add a note"'s own save.
+      'screens/agents/MemoryItemsScreen.tsx -> ConnectedAgentsProvider',
+      'screens/agents/MemoryItemsScreen.tsx -> hcp/hooks',
+      'screens/agents/MemoryItemsScreen.tsx -> hcp/useHcpLane',
+      'screens/agents/MemoryItemsScreen.tsx -> memoryItems',
+      'screens/agents/MemoryItemsScreen.tsx -> screens/AddToProfileSheet',
+      'screens/agents/MemoryItemsScreen.tsx -> screens/MemoryItemsView',
       // 283.9 (eb): a room's persona held by another VTA, named as the picker names one.
       'screens/agents/actingAsOtherVta.ts -> personaNames',
       // The owner's confirmation helper, in its own file since #1327: it answers with the line's type and words.
@@ -622,7 +630,7 @@ describe('AgentContactCard', () => {
 })
 
 describe('AgentStatusChip', () => {
-  it('says each of the seven statuses in words', () => {
+  it('says each of the eight statuses in words', () => {
     const words = AGENT_STATUSES.map((status) => {
       const tree = show(
         status === 'connectedUntil' ? (
@@ -638,6 +646,7 @@ describe('AgentStatusChip', () => {
       'ConnectedAgents.ConnectedUntil',
       'ConnectedAgents.StatusUnreachable',
       'ConnectedAgents.StatusExpired',
+      'ConnectedAgents.StatusAccessEnded',
       'ConnectedAgents.StatusNotFinished',
       'ConnectedAgents.StatusRevokeNotConfirmed',
       'ConnectedAgents.StatusRevoked',

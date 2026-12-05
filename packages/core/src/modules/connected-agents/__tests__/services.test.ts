@@ -201,6 +201,28 @@ describe('connectedAgentsServices', () => {
     expect(await services.memoryNames()).toEqual({ 'keyring-memory-educat1on': 'Education' })
   })
 
+  it('"Your memories" lists the unnamed memory the names leave out, never by its id (§3.19)', async () => {
+    const { session } = fakeSession('did:peer:2.admin', {
+      listContexts: () => [
+        { id: 'keyring-memory-educat1on', name: 'Education' },
+        { id: 'keyring-memory-n0nameyet' },
+        { id: 'keyring-memory-asitsid00', name: 'keyring-memory-asitsid00' },
+        { id: 'vta' },
+      ],
+    })
+    const services = connectedAgentsServices(agent(), VTA, session, async () => [])
+    expect(await services.listedMemories?.()).toEqual([
+      { id: 'keyring-memory-educat1on', name: 'Education' },
+      { id: 'keyring-memory-asitsid00' },
+      { id: 'keyring-memory-n0nameyet' },
+    ])
+    // Control: the picker over the same session still offers named memories only.
+    expect((await services.pickerMemories()).map((m) => m.id)).toEqual([
+      'keyring-memory-educat1on',
+      'keyring-memory-asitsid00',
+    ])
+  })
+
   // The pairing's driver is given the actions' own Remove for an entry that came back differing from the grant: the
   // port is there, and it is that Remove (found by the id it is asked for), not a stand-in.
   it("gives the pairing's driver the actions' Remove, for a changed entry to be removed at once", async () => {
@@ -359,7 +381,12 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
   })
 
   it("sends each re-issued grant through the chat's control, the vdc repair's last step (fb-P1c)", async () => {
-    const { session } = fakeSession('did:peer:2.admin')
+    // The VTA still lists the agent's entry: with none, the reconcile would mark it "Access ended" (12-05).
+    const listed = { entry: { subject: 'did:key:z6MkA', role: 'application' }, deviceId: agentRecord().deviceId }
+    const vta = { matches: [listed] }
+    const { session } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: () => ({ complete: true, matches: vta.matches }),
+    })
     const a = agent()
     // The re-issued agent has taken its introduction: a grant send asks that first (IN-1230).
     await new AgentConnectionStore(a).put(agentRecord({ id: 'did:key:z6MkA', ...answeredIntroduction() }))
@@ -378,6 +405,13 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
     // control: with nothing re-issued, nothing is sent.
     sendVdcGrant.mockClear()
     await services.reconcile()
+    expect(sendVdcGrant).not.toHaveBeenCalled()
+    // 12-05: once a full listing no longer shows the entry, the agent is marked "Access ended", and a grant re-issued
+    // for it is not sent.
+    vta.matches = []
+    ;(reissueDueGrants as jest.Mock).mockImplementationOnce(async () => ({ reissued: ['did:key:z6MkA'], failed: [] }))
+    await services.reconcile()
+    expect(await new AgentConnectionStore(a).get('did:key:z6MkA')).toHaveProperty('entryGoneAt')
     expect(sendVdcGrant).not.toHaveBeenCalled()
   })
 

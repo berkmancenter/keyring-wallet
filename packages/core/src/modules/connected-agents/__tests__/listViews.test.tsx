@@ -36,6 +36,7 @@ describe('rowActions', () => {
       ['connectedUntil', ['extend', 'revoke']],
       ['unreachable', ['extend', 'revoke']],
       ['expired', ['connectAgain', 'remove']],
+      ['accessEnded', ['connectAgain', 'remove']],
       ['notFinished', ['remove']],
       ['revokeNotConfirmed', []],
       ['revoked', ['connectAgain', 'remove']],
