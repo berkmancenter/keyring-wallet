@@ -6,8 +6,9 @@
  *
  * The flow is Keyring's proposal and is not in the VTI links specification. Its link names a `did:peer` of the site
  * (reached through the mediator its document names), a one-time id, an expiry of at most 10 minutes and the site's
- * name (`_label`), and may say the site is a website (`_c=site`; an AI agent's code, from the plugin, does not). Nothing
- * is sent for No: the code simply expires.
+ * name (`_label`), and may say the site is a website (`_c=site`; an AI agent's code, from the plugin, does not). On No
+ * the site is told no and nothing else (`{ id, decision: 'no' }`, vtaAsk.ts), so it can stop waiting; if that cannot be
+ * sent, the code simply expires.
  *
  * Its switch: on in this build, and only while agent connect is on. An update can turn it off with
  * {@link VTA_ASK_ON}; a test turns it with {@link setVtaAskEnabled}.

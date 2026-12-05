@@ -1,8 +1,9 @@
 /**
  * The agent's HCP binding, `keyring/agent/hcp-binding/1.0` (plan §11 Q11; plugin PR #98): the plugin's own vector
  * (`vectors/hcp-binding.json`) read as written. Its valid message is stored on the agent's record as `hcpBinding`;
- * each of its fourteen refusals is refused for its own reason, in the vector's order, and stores nothing. The envelope's
- * signer and the inner document's signer are each checked with real Ed25519 proofs.
+ * each of its fourteen refusals is refused for its own reason, in the vector's order, and stores nothing; each of its two
+ * envelope refusals (`refuseEnvelope`) fails the agent's signature and stores nothing. The envelope's signer and the
+ * inner document's signer are each checked with real Ed25519 proofs.
  */
 import { createHash } from 'crypto'
 import { readFileSync } from 'fs'
@@ -32,6 +33,8 @@ type Vector = {
   seeds: { note: string }
   valid: { name: string; payload: Payload; envelope: SignedEnvelope }
   refuse: { name: string; payload: Payload; reason: string }[]
+  /** Envelopes the plugin made from the valid one by one change each, that the agent's signature no longer covers. */
+  refuseEnvelope: { name: string; envelope: SignedEnvelope; reason: 'signature' }[]
 }
 
 const VECTOR: Vector = JSON.parse(readFileSync(join(__dirname, '..', '..', 'vectors', 'hcp-binding.json'), 'utf8'))
@@ -91,6 +94,7 @@ describe('the vector itself', () => {
       recipient: dids.keyringChat,
     })
     expect(VECTOR.refuse).toHaveLength(14)
+    expect(VECTOR.refuseEnvelope).toHaveLength(2)
   })
 })
 
@@ -208,6 +212,22 @@ describe('AgentControl receives the binding', () => {
     expect(await t.receive(await t.envelopeOf(VECTOR.valid.payload))).toMatchObject({ result: 'hcpBinding' })
     expect(await t.stored()).toMatchObject({ hcpDid: dids.hcpClient })
   })
+
+  it.each(VECTOR.refuseEnvelope.map((r, i) => [i + 1, r.name, r.envelope] as const))(
+    "envelope refusal %i, %s: the agent's signature fails, and nothing is stored",
+    async (_n, _name, envelope) => {
+      const t = await setup()
+      // Each is the valid envelope with one change, so it reaches the proof check as the valid one does.
+      expect(envelope).toMatchObject({
+        type: ENVELOPE_TYPE.hcpBinding,
+        issuer: dids.agent,
+        recipient: dids.keyringChat,
+      })
+      expect(await t.receive(envelope)).toMatchObject({ result: 'refused', refusal: 'proof' })
+      expect(await t.stored()).toBeUndefined()
+      expect(await t.store.get(t.record.id)).toEqual(t.record)
+    }
+  )
 
   it("the envelope must come from the paired agent's chat key: the valid payload signed by another key is refused", async () => {
     const t = await setup()
