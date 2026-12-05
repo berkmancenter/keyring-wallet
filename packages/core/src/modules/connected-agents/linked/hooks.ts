@@ -36,8 +36,9 @@ export interface AiAgentsList {
 const NO_RECORDS: { records: AgentConnection[]; read: boolean } = { records: [], read: false }
 
 /**
- * The AI agents list: `aiAgentRows` over both sides, with the linked switch as it is now. A linked pair is one row,
- * in its agent-connect record's place; with the switch off every record is its own row.
+ * The AI agents list: `aiAgentRows` over both sides, with the linked switch as it is now. An HCP connection a binding
+ * joins to an agent is that agent's row, for everyone; with the switch on a linked pair is one row too, in its
+ * agent-connect record's place.
  *
  * The agent-connect rows are the agents `useAgentConnections()` draws, in its order. Its views carry no link fields, so
  * the records behind them are read from the store again each time its list changes.
@@ -72,8 +73,8 @@ export function useAiAgentsList(): AiAgentsList {
   const rows = useMemo(() => {
     const byId = new Map(stored.value.records.map((r) => [r.id, r] as const))
     const records = base.agents.map((view) => byId.get(view.id)).filter((r): r is AgentConnection => r !== undefined)
-    return aiAgentRows(records, hcp.connections, linkedOn)
-  }, [base.agents, stored.value.records, hcp.connections, linkedOn])
+    return aiAgentRows(records, hcp.connections, linkedOn, services.clock())
+  }, [base.agents, stored.value.records, hcp.connections, linkedOn, services])
 
   const baseFailed = (!base.loading && !base.read) || (!stored.loading && !stored.value.read)
   const refreshBase = base.refresh

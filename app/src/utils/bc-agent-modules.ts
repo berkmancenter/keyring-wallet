@@ -31,6 +31,7 @@ import {
   DidCommProofV2Protocol,
 } from '@credo-ts/didcomm'
 import { IndyVdrAnonCredsRegistry, IndyVdrModule, IndyVdrPoolConfig } from '@credo-ts/indy-vdr'
+import { OpenId4VcModule } from '@credo-ts/openid4vc'
 import { SecureEnvironmentKeyManagementService } from '@credo-ts/react-native'
 import { WebVhAnonCredsRegistry } from '@credo-ts/webvh'
 import { anoncreds } from '@hyperledger/anoncreds-react-native'
@@ -55,9 +56,13 @@ interface GetBCAgentModulesOptions {
 
 /**
  * Constructs the modules to be used in the agent setup (credo 0.6).
- * Mirrors @bifold/core getAgentModules, plus the Keyring additions:
- * JSON-LD credential format (VRC), VRC document loader, RelationshipDidModule
- * and AttestationStorageModule.
+ * The phone builds its agent from this list, never from @bifold/core's
+ * getAgentModules (container-imp.ts registers useBCAgentSetup). It differs
+ * from that one: the Keyring additions (JSON-LD credential format for VRC,
+ * the VRC document loader, RelationshipDidModule, AttestationStorageModule,
+ * the data-integrity suite), no X509Module of its own (Credo adds x509, with
+ * no trusted certificates, and dcql as default modules), and openid4vc as a
+ * holder only.
  * @returns modules to be used in agent setup
  */
 export function getBCAgentModules({
@@ -229,6 +234,10 @@ export function getBCAgentModules({
     w3cCredentials: new W3cCredentialsModule({
       documentLoader: (BifoldCore as any).createVrcDocumentLoader,
     }),
+    // The OpenID holder (OID4VCI offers, OID4VP requests), no issuer or verifier: it only registers its services and
+    // does nothing at start. Until 2026-12-05 it was missing, so every OpenID screen failed at its first call. Opening
+    // an OpenID link still waits on its Developer switch (bifold's setOpenIdLinksEnabled), off by default.
+    openid4vc: new OpenId4VcModule(),
     relationshipDid: new RelationshipDidModule(),
     attestationStorage: new AttestationStorageModule(),
     // Registers DataIntegrityProof/eddsa-rdfc-2022 in the signature suite

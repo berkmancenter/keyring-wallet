@@ -16,6 +16,7 @@ import {
   setSharedConnectEnabled,
   setSharedConnectInviteEnabled,
   setD63PairingEnabled,
+  setOpenIdLinksEnabled,
   setRoomNameWritingEnabled,
   setTrustedApproversEnabled,
   setStateVerifiedApproversEnabled,
@@ -133,6 +134,7 @@ const Developer: React.FC = () => {
     !!store.developer.enableSharedConnectInvite
   )
   const [enableD63Pairing, setEnableD63Pairing] = useState(!!store.developer.enableD63Pairing)
+  const [enableOpenIdLinks, setEnableOpenIdLinks] = useState(!!store.developer.enableOpenIdLinks)
   const [enableRoomNameWriting, setEnableRoomNameWriting] = useState(!!store.developer.enableRoomNameWriting)
   const [enableTrustedApprovers, setEnableTrustedApprovers] = useState(!!store.developer.enableTrustedApprovers)
   const [enableStateVerifiedApprovers, setEnableStateVerifiedApprovers] = useState(
@@ -537,6 +539,17 @@ const Developer: React.FC = () => {
     // Read when the connect screen opens: the next scan uses it, no restart.
     setD63PairingEnabled(next)
     setEnableD63Pairing(next)
+  }
+
+  const toggleEnableOpenIdLinksSwitch = () => {
+    const next = !enableOpenIdLinks
+    dispatch({
+      type: BCDispatchAction.TOGGLE_OPENID_LINKS,
+      payload: [next],
+    })
+    // Read when an OpenID link is opened: the next one uses it, no restart.
+    setOpenIdLinksEnabled(next)
+    setEnableOpenIdLinks(next)
   }
 
   const toggleEnableRoomNameWritingSwitch = () => {
@@ -1288,6 +1301,22 @@ const Developer: React.FC = () => {
             ios_backgroundColor={ColorPalette.grayscale.lightGrey}
             onValueChange={toggleEnableD63PairingSwitch}
             value={enableD63Pairing}
+          />
+        </SectionRow>
+        <SectionRow
+          title={t('Developer.EnableOpenIdLinks')}
+          accessibilityLabel={t('Developer.EnableOpenIdLinks')}
+          testID={testIdWithKey('ToggleEnableOpenIdLinks')}
+          showRowSeparator
+          // The row toggles too, as the rows above (iOS hides the Switch from automation).
+          onPress={toggleEnableOpenIdLinksSwitch}
+        >
+          <Switch
+            trackColor={{ false: ColorPalette.grayscale.lightGrey, true: ColorPalette.brand.primaryDisabled }}
+            thumbColor={enableOpenIdLinks ? ColorPalette.brand.primary : ColorPalette.grayscale.mediumGrey}
+            ios_backgroundColor={ColorPalette.grayscale.lightGrey}
+            onValueChange={toggleEnableOpenIdLinksSwitch}
+            value={enableOpenIdLinks}
           />
         </SectionRow>
         <SectionRow

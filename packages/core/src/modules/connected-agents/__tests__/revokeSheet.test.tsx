@@ -9,12 +9,15 @@
  */
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import { readdirSync, readFileSync } from 'fs'
+import i18next from 'i18next'
 import path from 'path'
 import React from 'react'
 import { StyleSheet } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import en from '../../../localization/en/en.json'
+import fr from '../../../localization/fr/fr.json'
+import ptBr from '../../../localization/pt-br/pt-br.json'
 import { testIdWithKey } from '../../../utils/testable'
 import { AGENT_COLORS } from '../components/agentStyle'
 import RevokeOutcomeNotice, { RevokeViewOutcome } from '../components/RevokeOutcomeNotice'
@@ -30,6 +33,31 @@ const show = (node: React.ReactElement) => render(<BasicAppContext>{node}</Basic
 const NAME = 'Notes helper'
 const answers = (o: RevokeViewOutcome) => jest.fn(async () => o)
 
+// The mocked react-i18next (packages/core/__mocks__) answers keys. To read the words a person sees, these tests swap in
+// a real i18next with the app's defaults (escaping on, as `initLanguages` leaves it), so the name, its apostrophe and
+// the body picked are all checked as printed. jest.config maps 'react-i18next' to that file, so `requireActual` is the
+// very module the sheet imports (no jest.mock is involved), and swapping its `useTranslation` reaches the sheet.
+const i18nMock = jest.requireActual<{ useTranslation: () => unknown }>('react-i18next')
+const inWords = async (lng: string, resources: object, node: React.ReactElement) => {
+  const i18n = i18next.createInstance()
+  await i18n.init({ lng, resources: { [lng]: { translation: resources } } })
+  const before = i18nMock.useTranslation
+  i18nMock.useTranslation = () => ({ t: i18n.t.bind(i18n), i18n })
+  try {
+    return show(node)
+  } finally {
+    i18nMock.useTranslation = before
+  }
+}
+const sheet = (hasRooms: boolean) => (
+  <RevokeAgentSheet
+    name="Maya's tutor"
+    hasRooms={hasRooms}
+    onRevoke={answers({ kind: 'revoked' })}
+    onKeep={jest.fn()}
+  />
+)
+
 describe('RevokeAgentSheet', () => {
   it('names the agent and, with rooms, the 4-hour tail', () => {
     const view = show(
@@ -44,6 +72,53 @@ describe('RevokeAgentSheet', () => {
       <RevokeAgentSheet name={NAME} hasRooms={false} onRevoke={answers({ kind: 'revoked' })} onKeep={jest.fn()} />
     )
     expect(view.getByTestId(id('RevokeAgentBody'))).toHaveTextContent(/^ConnectedAgents\.RevokeBodyNoRooms$/)
+  })
+
+  // 12-05: a person revoked their working agent when they meant another row. The body names the agent and says what
+  // stops, so the person sees which one they are cutting, and that "Connect again" is the way back.
+  it('names the agent as typed in the body and says what stops: "Maya\'s tutor", not "Maya&#39;s tutor"', async () => {
+    const view = await inWords('en', en, sheet(true))
+    expect(view.getByText('Revoke "Maya\'s tutor"?')).toBeTruthy()
+    expect(view.getByTestId(id('RevokeAgentBody'))).toHaveTextContent(
+      '"Maya\'s tutor" will stop chatting with you and lose access to your memory and rooms. A room permission it already holds can work for up to 4 hours. Past messages stay. You can connect it again later.'
+    )
+  })
+
+  it('CONTROL: without rooms the body is the no-room form, with the name as typed', async () => {
+    const view = await inWords('en', en, sheet(false))
+    expect(view.getByTestId(id('RevokeAgentBody'))).toHaveTextContent(
+      '"Maya\'s tutor" will stop chatting with you and lose access to your memory. Past messages stay. You can connect it again later.'
+    )
+  })
+
+  it.each([
+    [
+      'fr',
+      true,
+      fr,
+      "« Maya's tutor » cessera de discuter avec vous et perdra l'accès à votre mémoire et à vos salons. Une permission de salon qu'il détient déjà peut fonctionner jusqu'à 4 heures. Les messages passés restent. Vous pourrez le connecter à nouveau plus tard.",
+    ],
+    [
+      'fr',
+      false,
+      fr,
+      "« Maya's tutor » cessera de discuter avec vous et perdra l'accès à votre mémoire. Les messages passés restent. Vous pourrez le connecter à nouveau plus tard.",
+    ],
+    [
+      'pt-BR',
+      true,
+      ptBr,
+      '"Maya\'s tutor" vai parar de conversar com você e perder o acesso à sua memória e às suas salas. Uma permissão de sala que ele já tem pode funcionar por até 4 horas. As mensagens anteriores continuam. Você pode conectá-lo novamente depois.',
+    ],
+    [
+      'pt-BR',
+      false,
+      ptBr,
+      '"Maya\'s tutor" vai parar de conversar com você e perder o acesso à sua memória. As mensagens anteriores continuam. Você pode conectá-lo novamente depois.',
+    ],
+  ])('%s, rooms %s: the body names the agent as typed', async (lng, hasRooms, resources, body) => {
+    const view = await inWords(lng, resources, sheet(hasRooms))
+    expect(view.getByTestId(id('RevokeAgentBody'))).toHaveTextContent(body)
   })
 
   it('the P0 sheet has no "Also delete what it remembered" row (P2, step 7.18): only Revoke and Keep', () => {
@@ -225,9 +300,11 @@ describe("the five keys' English (§6)", () => {
   it('says "up to 4 hours" with rooms, the no-room form without, and the two not-confirmed lines', () => {
     expect(words.RevokeTitle).toBe('Revoke "{{name}}"?')
     expect(words.RevokeBody).toBe(
-      'It loses access to your memory and rooms. A room permission it already holds can work for up to 4 hours. Past messages stay.'
+      '"{{name}}" will stop chatting with you and lose access to your memory and rooms. A room permission it already holds can work for up to 4 hours. Past messages stay. You can connect it again later.'
     )
-    expect(words.RevokeBodyNoRooms).toBe('It loses access to your memory. Past messages stay.')
+    expect(words.RevokeBodyNoRooms).toBe(
+      '"{{name}}" will stop chatting with you and lose access to your memory. Past messages stay. You can connect it again later.'
+    )
     expect(words.RevokeUnreachable).toBe('We couldn\'t reach your VTA, so "{{name}}" is still connected.')
     expect(words.RevokeNotConfirmedBody).toBe('"{{name}}" may still have access. Keyring will check again.')
   })

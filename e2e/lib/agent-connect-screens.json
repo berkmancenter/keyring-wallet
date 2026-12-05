@@ -716,6 +716,12 @@
           "what": "\"Also delete what it remembered\"",
           "why": "P2 (step 7.18); not shown in P0"
         }
+      ],
+      "appOnly": [
+        {
+          "what": "the body names the agent and says what stops (\"<name>\" will stop chatting with you…) and ends \"You can connect it again later.\"",
+          "why": "12-05: a person revoked the wrong agent; frame 19 draws the earlier body, \"It loses access…\" (plan §6; companion 2026-12-05-al-38.md)"
+        }
       ]
     },
     {
@@ -738,6 +744,12 @@
         {
           "what": "the room sentence of the body (\"…and rooms. A room permission it already holds can work for up to 4 hours.\")",
           "why": "the no-room form: P0 has no rooms (§6)"
+        }
+      ],
+      "appOnly": [
+        {
+          "what": "the body names the agent and says what stops (\"<name>\" will stop chatting with you…) and ends \"You can connect it again later.\"",
+          "why": "12-05: a person revoked the wrong agent; frame 19 draws the earlier body, \"It loses access…\" (plan §6; companion 2026-12-05-al-38.md)"
         }
       ]
     },
@@ -770,6 +782,10 @@
         {
           "what": "the outcome notice: ConnectedAgents.RevokeUnreachable with ConnectedAgents.TryAgain",
           "why": "§6 \"Revoke incomplete\"; frame 19 draws the sheet before Revoke is pressed. No title: option A, agreed by relay from the plan owner (§6 gives the case only its line)"
+        },
+        {
+          "what": "the body names the agent and says what stops (\"<name>\" will stop chatting with you…) and ends \"You can connect it again later.\"",
+          "why": "12-05: a person revoked the wrong agent; frame 19 draws the earlier body, \"It loses access…\" (plan §6; companion 2026-12-05-al-38.md)"
         }
       ]
     },
@@ -803,6 +819,10 @@
         {
           "what": "the outcome notice: ConnectedAgents.StatusRevokeNotConfirmed, ConnectedAgents.RevokeNotConfirmedBody, ConnectedAgents.TryAgain",
           "why": "§6 \"Revoke not confirmed\"; frame 19 draws the sheet before Revoke is pressed"
+        },
+        {
+          "what": "the body names the agent and says what stops (\"<name>\" will stop chatting with you…) and ends \"You can connect it again later.\"",
+          "why": "12-05: a person revoked the wrong agent; frame 19 draws the earlier body, \"It loses access…\" (plan §6; companion 2026-12-05-al-38.md)"
         }
       ]
     }

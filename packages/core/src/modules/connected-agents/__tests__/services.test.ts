@@ -489,6 +489,60 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
     expect(sendSettings).toHaveBeenCalledWith(agentRecord().id, { locale: 'en' })
   })
 
+  describe('settings name the memories (settings 1.0 memories, the plugin recall)', () => {
+    const EDU = 'keyring-memory-educat1on'
+    const HEALTH = 'keyring-memory-hea1thcar'
+    const setupWith = async (told: unknown) => {
+      const { session } = fakeSession('did:peer:2.admin')
+      const a = agent()
+      const record = agentRecord({ memoryContexts: [EDU, HEALTH] })
+      await new AgentConnectionStore(a).put(record)
+      const services = connectedAgentsServices(
+        a,
+        VTA,
+        session,
+        async () => [],
+        () => FIXTURE_NOW
+      )
+      const sendSettings = jest.fn(async () => ({ result: 'sent' }))
+      const intentFor = jest.fn(async () =>
+        told === undefined
+          ? undefined
+          : { payload: { answersOthers: record.answersOthers, locale: 'en', handle: record.handle, memories: told } }
+      )
+      services.bindControl!({ sendSettings, intentFor } as never)
+      await new Promise((r) => setTimeout(r, 10))
+      sendSettings.mockClear()
+      return { services, record, sendSettings }
+    }
+
+    it('after a memory action, settings go when the memories differ from what the agent was last told', async () => {
+      const t = await setupWith([EDU])
+      // The VTA lists no entry, so the action itself fails; the memories on the record still differ from the told.
+      await t.services.actions.narrow(t.record.id, HEALTH)
+      await new Promise((r) => setTimeout(r, 10))
+      expect(t.sendSettings).toHaveBeenCalledWith(t.record.id, { locale: 'en' })
+    })
+
+    it('CONTROL: after a memory action that leaves the memories as told, nothing is sent', async () => {
+      const t = await setupWith([EDU, HEALTH])
+      await t.services.actions.narrow(t.record.id, HEALTH)
+      await t.services.actions.widen(t.record.id, 'keyring-memory-n3wmemory')
+      await new Promise((r) => setTimeout(r, 10))
+      expect(t.sendSettings).not.toHaveBeenCalled()
+    })
+
+    it('the reconcile sends settings whose memories differ from the told, as it does a changed setting', async () => {
+      const t = await setupWith([EDU])
+      await t.services.reconcile()
+      expect(t.sendSettings).toHaveBeenCalledWith(t.record.id, { locale: 'en' })
+      // control: told the same memories, the reconcile sends nothing.
+      const same = await setupWith([EDU, HEALTH])
+      await same.services.reconcile()
+      expect(same.sendSettings).not.toHaveBeenCalled()
+    })
+  })
+
   it('a change stored and lost before its intent (a crash) is sent by the next bind (fb-P1e)', async () => {
     const { session } = fakeSession('did:peer:2.admin')
     const a = agent()
@@ -556,6 +610,8 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
               answersOthers: false,
               locale: id === 'did:key:z6MkFr' ? 'fr' : 'en',
               handle: agentRecord().handle,
+              // As the control's settings now carry them: the same memories, so only the locale differs.
+              memories: agentRecord().memoryContexts,
             },
           }
     )
@@ -582,7 +638,12 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
     )
     const sendSettings = jest.fn(async () => ({ result: 'sent' }))
     const intentFor = jest.fn(async (id: string) => ({
-      payload: { answersOthers: false, locale: 'en', handle: id === 'did:key:z6MkRenamed' ? 'old-name' : 'same-name' },
+      payload: {
+        answersOthers: false,
+        locale: 'en',
+        handle: id === 'did:key:z6MkRenamed' ? 'old-name' : 'same-name',
+        memories: agentRecord().memoryContexts,
+      },
     }))
     services.bindControl!({ sendSettings, intentFor } as never)
     await new Promise((r) => setTimeout(r, 10))
@@ -2304,7 +2365,14 @@ describe('the introduction is asked for wherever an agent can have become connec
       // As the control does: once settings are sent, their intent is what the sync reads.
       let carried: { payload: Record<string, unknown> } | undefined
       const sendSettings = jest.fn(async () => {
-        carried = { payload: { answersOthers: true, locale: 'en', handle: agentRecord().handle } }
+        carried = {
+          payload: {
+            answersOthers: true,
+            locale: 'en',
+            handle: agentRecord().handle,
+            memories: agentRecord().memoryContexts,
+          },
+        }
         return taken
       })
       const intentFor = jest.fn(async () => carried)
