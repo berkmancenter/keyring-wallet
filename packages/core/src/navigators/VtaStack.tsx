@@ -16,11 +16,14 @@
  */
 import type { ParamListBase, RouteProp } from '@react-navigation/native'
 import { createStackNavigator } from '@react-navigation/stack'
-import React, { useSyncExternalStore } from 'react'
+import React, { useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { TOKENS, useServices, type TokenMapping } from '../container-api'
 import { useTheme } from '../contexts/theme'
+import { isHcpEnabled } from '../modules/connected-agents/hcp/hcpFlag'
+import { hcpLanguageOf } from '../modules/connected-agents/hcp/screens/useHcpCopy'
+import { hcpWhatItSawText } from '../modules/connected-agents/hcp/whatItSaw/view'
 import BadgeDetail from '../modules/badges/screens/BadgeDetail'
 import CommunityCard from '../modules/directory/screens/CommunityCard'
 import CommunityMemberCard from '../modules/directory/screens/CommunityMemberCard'
@@ -56,6 +59,10 @@ import VtiJoin from '../modules/trust-tasks/screens/VtiJoin'
 import VtiVetting from '../modules/trust-tasks/screens/VtiVetting'
 import EditRCard from '../modules/vrc/screens/EditRCard'
 import AgentMemoriesScreen from '../screens/agents/AgentMemoriesScreen'
+import HcpAgentDetailsScreen from '../screens/agents/HcpAgentDetailsScreen'
+import HcpNewMemoryScreen from '../screens/agents/HcpNewMemoryScreen'
+import HcpWhatItSawScreen from '../screens/agents/HcpWhatItSawScreen'
+import YourProfileScreen from '../screens/agents/YourProfileScreen'
 import { MyAgentStackParams, Screens } from '../types/navigators'
 
 import { useDefaultStackOptions } from './defaultStackOptions'
@@ -315,6 +322,11 @@ export function roomScreens(
 
 /** "Your memories" (step 7.16) in the moved stack, inside the agent-connect services as in `MyAgentStack`. */
 const AgentMemories = inConnectedAgentsRoot(AgentMemoriesScreen)
+/** "Your profile" (12-05) in the moved stack, and the HCP screens it opens, inside the agent-connect services too. */
+const YourProfile = inConnectedAgentsRoot(YourProfileScreen)
+const HcpNewMemory = inConnectedAgentsRoot(HcpNewMemoryScreen)
+const HcpWhatItSaw = inConnectedAgentsRoot(HcpWhatItSawScreen)
+const HcpAgentDetails = inConnectedAgentsRoot(HcpAgentDetailsScreen)
 
 interface VtaStackProps {
   route?: RouteProp<ParamListBase>
@@ -329,14 +341,19 @@ interface VtaStackProps {
  * After them, "Your memories" (plan §7.16; backlog 4 part 1): the memories are the VTA's, so its home opens the list
  * here, the second of the plan's two entrances (the agent details are the first). This stack is mounted only with the
  * switch on, so the screen is never registered with it off.
+ *
+ * With the HCP switch on, "Your profile" (12-05) too, as in the My Agent tab, with the screens it opens (a new note, what
+ * a reader read, a reader's details), so My VTA's row opens it here. Off, none of them is registered.
  */
 const VtaStack: React.FC<VtaStackProps> = () => {
   const Stack = createStackNavigator<MyAgentStackParams>()
   const { link } = useSyncExternalStore(vtaAgent.subscribe, vtaAgent.getState)
   const theme = useTheme()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const defaultStackOptions = useDefaultStackOptions(theme)
   const [ScreenOptionsDictionary, config] = useServices([TOKENS.OBJECT_SCREEN_CONFIG, TOKENS.CONFIG])
+  // The HCP switch, read once when the stack mounts, as in MyAgentStack: a change applies on the next launch.
+  const [hcp] = useState(isHcpEnabled)
   // Requests is the My Agent tab's (`MyAgentStack`): the VTA home's card and a notification open it there.
   const deps = { title: movedTitle(t), options: ScreenOptionsDictionary, config, requests: false }
   return (
@@ -348,6 +365,33 @@ const VtaStack: React.FC<VtaStackProps> = () => {
         component={AgentMemories}
         options={{ title: t('ConnectedAgents.MemoriesTitle'), ...ScreenOptionsDictionary[Screens.AgentMemories] }}
       />
+      {hcp ? (
+        <>
+          <Stack.Screen
+            name={Screens.YourProfile}
+            component={YourProfile}
+            options={{ title: t('ConnectedAgents.YourProfile'), ...ScreenOptionsDictionary[Screens.YourProfile] }}
+          />
+          <Stack.Screen
+            name={Screens.HcpNewMemory}
+            component={HcpNewMemory}
+            options={{ title: t('ConnectedAgents.HcpAddNote'), ...ScreenOptionsDictionary[Screens.HcpNewMemory] }}
+          />
+          <Stack.Screen
+            name={Screens.HcpWhatItSaw}
+            component={HcpWhatItSaw}
+            options={{
+              title: hcpWhatItSawText({ key: 'WhatItSawAction' }, hcpLanguageOf(i18n?.language ?? 'en')),
+              ...ScreenOptionsDictionary[Screens.HcpWhatItSaw],
+            }}
+          />
+          <Stack.Screen
+            name={Screens.HcpAgentDetails}
+            component={HcpAgentDetails}
+            options={({ route }) => ({ title: route.params.name, ...ScreenOptionsDictionary[Screens.HcpAgentDetails] })}
+          />
+        </>
+      ) : null}
     </Stack.Navigator>
   )
 }

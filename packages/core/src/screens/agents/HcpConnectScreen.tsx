@@ -14,9 +14,9 @@
  *   flow again if it never got past its start (a read it needed failed), and otherwise asks the VTA connection to
  *   reconnect now, as Requests' "Try again" does (`vtaAgent.tryAgainNow`): the request reaches the phone through it.
  *   Already online, that sends nothing, and the flow simply keeps waiting.
- * - Cancel, Close, and the flow's `cancelled` all go back to "AI agents". "See details" on Done opens the new
- *   connection's details (`HcpAgentDetails`) in place of this screen, as the base path's "See details" does, so Back
- *   from the details is the list (backlog 5 part 5).
+ * - Cancel, Close, and the flow's `cancelled` all go back to "AI agents". "See details" on Done puts "Your profile"
+ *   in place of this screen and opens the new connection's details (`HcpAgentDetails`) over it, so Back from the
+ *   details lands on Your profile, where the reader is listed, never on the AI agents (12-05).
  *
  * Registered only when `isHcpEnabled()` (`MyAgentStack.tsx`), which is also when `ConnectedAgentsRoot` mounts the
  * HCP ports this screen's hook needs.
@@ -172,6 +172,15 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
     if (agent) void vtaAgent.tryAgainNow(agent).catch(() => undefined)
   }, [state.state, flow, link, name, agent])
 
+  // A finished connect lands on Your profile, with the new reader's details over it (12-05).
+  const seeDetails = useCallback(
+    (connectionId: string) => {
+      navigation.replace(Screens.YourProfile)
+      navigation.navigate(Screens.HcpAgentDetails, { connectionId, name: name ?? '' })
+    },
+    [navigation, name]
+  )
+
   // The end of the grant, for Done's "Connected until": the `hcpGrantTerm` effect's `expiresAt` (#1130's view model),
   // the same instant the record keeps.
   const until = state.state === 'approved' ? formatAgentTime(Date.parse(state.view.expiresAt)) : ''
@@ -194,11 +203,7 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
       onCancel={() => void flow.cancel().catch(() => undefined)}
       onClose={back}
       onTryAgain={tryAgain}
-      onSeeDetails={() =>
-        state.state === 'approved'
-          ? navigation.replace(Screens.HcpAgentDetails, { connectionId: state.view.clientVid, name })
-          : back()
-      }
+      onSeeDetails={() => (state.state === 'approved' ? seeDetails(state.view.clientVid) : back())}
     />
   )
 }

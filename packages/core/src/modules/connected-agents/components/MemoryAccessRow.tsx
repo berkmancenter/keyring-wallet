@@ -8,27 +8,34 @@ import { testIdWithKey } from '../../../utils/testable'
 import { HCP_CHIP_TONE } from '../hcp/screens/chipTone'
 import HcpNoticeLine from '../hcp/screens/HcpNoticeLine'
 import { hcpLanguageOf, useHcpCopy } from '../hcp/screens/useHcpCopy'
-import { hcpHandle, hcpStatusKept, hcpStatusLive } from '../hcp/status'
+import { hcpHandle, hcpStatusKept, hcpStatusLive, type HcpStatusKept } from '../hcp/status'
 import type { HcpConnection } from '../hcp/types'
 import { hcpWhatItSawText } from '../hcp/whatItSaw/view'
 
-import { AgentAvatar } from './AgentMark'
 import { AGENT_COLORS } from './agentStyle'
 
-// As the list's own cards (screens/AgentListView), so the two kinds read as one list.
+// A plain card with a solid edge: a reader of the profile is not an AI agent, so it has neither the agent's dashed edge
+// nor its mark (Your profile, 12-05).
 const styles = StyleSheet.create({
   card: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: AGENT_COLORS.edge,
+    borderWidth: 1,
+    borderColor: '#D6D6DA',
     paddingHorizontal: 14,
     paddingTop: 12,
     gap: 8,
   },
-  ended: { borderColor: '#B9B9C0' },
+  ended: { borderColor: '#E7E7E9' },
   top: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
+  mark: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: AGENT_COLORS.quietBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   who: { flex: 1, gap: 4 },
   name: { fontFamily: 'SourceSans3-Bold', fontSize: 18, color: AGENT_COLORS.text },
   sub: { fontFamily: 'SourceSans3-Regular', fontSize: 15, lineHeight: 20, color: AGENT_COLORS.muted },
@@ -60,10 +67,25 @@ export interface MemoryAccessRowProps {
   removing?: boolean
 }
 
+/** What a reader's status says (Your profile, 12-05): until when it can read, or that its access ended. */
+export function readerStatusWords(
+  t: (key: string, params?: Record<string, string>) => string,
+  status: HcpStatusKept,
+  formatTime: (iso: string) => string
+): string {
+  if (status.key === 'StatusConnected') return t('ConnectedAgents.ReaderKept')
+  if (status.key === 'StatusConnectedUntil')
+    return t('ConnectedAgents.ReaderUntil', { time: formatTime(status.params.time) })
+  return t('ConnectedAgents.ReaderEnded')
+}
+
 /**
- * One agent with Memory access (an HCP connection) in the AI agents list: its name, that it has memory access, its
- * status and what can be done, in the words and by the rules of the HCP lane's own (`hcp/`, read and not changed here). Each row is one connection, by its handle: never joined with
- * another by name, and its Revoke ends only its own access.
+ * One reader of the person's profile (an HCP connection) on "Your profile" (12-05): an app, a school, or an AI agent
+ * that reads by HCP. Never in the AI agents list, and never drawn with the AI agent mark or tag: it is not an agent the
+ * person paired. Its name as the person gave it ("An app you approved" with none), that anyone can type any name, until
+ * when it can read or that its access ended, and what can be done, by the rules of the HCP lane's own (`hcp/`, read and
+ * not changed here). Each row is one connection, by its handle: never joined with another by name, and its Revoke ends
+ * only its own access.
  */
 const MemoryAccessRow: React.FC<MemoryAccessRowProps> = ({
   connection: c,
@@ -80,14 +102,10 @@ const MemoryAccessRow: React.FC<MemoryAccessRowProps> = ({
   const hcp = useHcpCopy()
   const lang = hcpLanguageOf(i18n?.language ?? 'en')
   const id = hcpHandle(c)
-  // A grant kept connected reads "Connected" with no end time, and is live: Revoke, never Remove.
+  const name = c.name.trim() || t('ConnectedAgents.ReaderUnnamed')
+  // A grant kept connected can read until it is revoked, and is live: Revoke, never Remove.
   const status = hcpStatusKept(c, now)
-  const words =
-    status.key === 'StatusConnected'
-      ? t('ConnectedAgents.StatusConnected')
-      : status.key === 'StatusConnectedUntil'
-        ? hcp(status.key, { time: formatTime(status.params.time) })
-        : hcp(status.key)
+  const words = readerStatusWords((key, params) => t(key, params), status, formatTime)
   const tone = HCP_CHIP_TONE[status.key]
   const connected = hcpStatusLive(status)
   const revokeWord = hcp('Revoke')
@@ -100,16 +118,23 @@ const MemoryAccessRow: React.FC<MemoryAccessRowProps> = ({
         style={styles.top}
         onPress={() => onOpen(id)}
         accessibilityRole="button"
-        accessibilityLabel={`${c.name}, ${t('Rooms.AgentBadge')}, ${t('ConnectedAgents.RowMemoryAccess')}`}
+        accessibilityLabel={`${name}, ${words}`}
         testID={testIdWithKey('HcpAgentRowOpen')}
       >
-        <AgentAvatar />
+        <View style={styles.mark} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Icon name="account-eye" size={24} color={AGENT_COLORS.muted} />
+        </View>
         <View style={styles.who}>
-          <ThemedText style={styles.name}>{c.name}</ThemedText>
-          <ThemedText style={styles.sub} testID={testIdWithKey('HcpAgentRowKind')}>
-            {t('ConnectedAgents.RowMemoryAccess')}
+          <ThemedText style={styles.name}>{name}</ThemedText>
+          <ThemedText style={styles.sub} testID={testIdWithKey('HcpAgentRowUnverified')}>
+            {t('VtaAsk.Unverified')}
           </ThemedText>
-          <View style={[styles.chip, { backgroundColor: tone.bg }]} accessible accessibilityLabel={words}>
+          <View
+            style={[styles.chip, { backgroundColor: tone.bg }]}
+            accessible
+            accessibilityLabel={words}
+            testID={testIdWithKey('HcpAgentRowStatus')}
+          >
             <ThemedText style={[styles.chipText, { color: tone.fg }]}>{words}</ThemedText>
           </View>
         </View>
@@ -123,7 +148,7 @@ const MemoryAccessRow: React.FC<MemoryAccessRowProps> = ({
       {status.key === 'StatusRevoked' ? <HcpNoticeLine line={status.notice} formatTime={formatTime} /> : null}
       {c.unchecked ? (
         <ThemedText style={styles.unchecked} testID={testIdWithKey('HcpAgentRowUnchecked')}>
-          {hcp(c.listed ? 'ConnectionListed' : 'ConnectionUnchecked', { name: c.name })}
+          {hcp(c.listed ? 'ConnectionListed' : 'ConnectionUnchecked', { name })}
         </ThemedText>
       ) : null}
       {removing ? (
@@ -139,7 +164,7 @@ const MemoryAccessRow: React.FC<MemoryAccessRowProps> = ({
             style={styles.action}
             onPress={() => onWhatItSaw(id)}
             accessibilityRole="button"
-            accessibilityLabel={hcpWhatItSawText({ key: 'WhatItSawTitle', params: { name: c.name } }, lang)}
+            accessibilityLabel={hcpWhatItSawText({ key: 'WhatItSawTitle', params: { name } }, lang)}
             testID={testIdWithKey('HcpAgentRowWhatItSaw')}
           >
             <ThemedText style={styles.link}>{hcpWhatItSawText({ key: 'WhatItSawAction' }, lang)}</ThemedText>
@@ -149,7 +174,7 @@ const MemoryAccessRow: React.FC<MemoryAccessRowProps> = ({
               style={[styles.action, styles.rule]}
               onPress={() => onRevoke(id)}
               accessibilityRole="button"
-              accessibilityLabel={`${revokeWord}, ${c.name}`}
+              accessibilityLabel={`${revokeWord}, ${name}`}
               testID={testIdWithKey('HcpAgentRowRevoke')}
             >
               <ThemedText style={styles.danger}>{revokeWord}</ThemedText>
@@ -160,7 +185,7 @@ const MemoryAccessRow: React.FC<MemoryAccessRowProps> = ({
               style={[styles.action, styles.rule]}
               onPress={() => onRemove?.(id)}
               accessibilityRole="button"
-              accessibilityLabel={`${removeWord}, ${c.name}`}
+              accessibilityLabel={`${removeWord}, ${name}`}
               testID={testIdWithKey('HcpAgentRowRemove')}
             >
               <ThemedText style={styles.danger}>{removeWord}</ThemedText>

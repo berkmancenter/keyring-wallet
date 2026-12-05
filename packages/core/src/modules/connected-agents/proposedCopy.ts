@@ -78,11 +78,6 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   CodeNotChecked: '283.x (eb, 12-03; IN-1283): a Memory access code where the VTA gave no list, so it is not known',
   MemoriesLoadFailed:
     '283.x (eb, 12-03): the memory pickers and Your memories, where the memories could not be listed; with TryAgain',
-  ListLoadPartly:
-    '283.x (eb, 12-03): the one list, where some agents are shown and the others could not be loaded; with TryAgain',
-  RowChatRooms: "283.x (eb, 12-03; Alberto picked one list): under a base agent's name, what it is here for",
-  RowChat: '283.x (eb, 12-03): the same where rooms are off',
-  RowMemoryAccess: '283.x (eb, 12-03; Alberto picked "Memory access"): the same on a Memory access agent\'s row',
   ListLoadFailed:
     '283.7 (eb, 12-02): the AI agents list could not be read, or not within its wait; with "Try again", never a cause',
   MemoryNamesFailed:
@@ -121,9 +116,19 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   MemoryCountNoDate_zero: 'run 1 F9 (approved 12-01): as above, with no last change',
   KeyChanged:
     '12-04: the changed-key line on the list row, the details and the chat, saying what the chat does with new messages from that key',
-  // Approved 12-04: memory access entries are "notes about you", apart from an agent's own memories.
-  HcpNotesTitle: '12-04: the heading over notes about you, under the Memory access rows of the AI agents list',
-  HcpNotesHelper: '12-04: under it, who can read a note: any tool whose access covers general preferences',
+  // Your profile (12-05, the project lead's decision): HCP readers are never listed as AI agents; their screen says what
+  // is on the person's profile and who can read it.
+  YourProfile: "Your profile (12-05): the screen's title, and its row on the AI agents list and on My VTA",
+  YourProfileRowSub: 'Your profile (12-05): under the row on the AI agents list',
+  ProfileOnIt: "Your profile (12-05): the heading over the person's HCP notes",
+  ProfileEmpty: 'Your profile (12-05): the profile was read and holds no note',
+  ProfileWhoReads: 'Your profile (12-05): the heading over the readers (apps, schools, an AI agent reading by HCP)',
+  ProfileNoReaders: 'Your profile (12-05): the readers were read and there is none',
+  ProfileLoadFailed: 'Your profile (12-05): the readers could not be read, or not within their wait; with TryAgain',
+  ReaderUntil: "Your profile (12-05): a reader's temporary access, with its end time",
+  ReaderKept: 'Your profile (12-05): a reader kept connected, with no end time',
+  ReaderEnded: 'Your profile (12-05): a revoked or expired reader, with Remove',
+  ReaderUnnamed: 'Your profile (12-05): a reader stored with no name',
   // Remove past agents, 12-05: Remove on a revoked agent, asked first, and one link for every past row.
   RemovePastTitle: 'remove past agents, 12-05: the question before a revoked or expired agent is removed',
   RemovePastBody: 'remove past agents, 12-05: its body',

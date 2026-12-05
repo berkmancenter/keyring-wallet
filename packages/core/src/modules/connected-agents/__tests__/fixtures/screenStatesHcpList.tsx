@@ -1,6 +1,6 @@
 /**
- * The agents list with Memory access rows, their notice lines and the HCP Revoke sheet (backlog Section C, U2), drawn
- * from props for the
+ * Your profile (12-05) with its readers' rows (HCP connections, never drawn as AI agents), their notice lines and the
+ * HCP Revoke sheet (backlog Section C, U2), drawn from props for the
  * screen catalogue (screenCatalogue.test.tsx), one per entry of e2e/lib/agent-connect-screens.hcp-list.json. Test
  * support, not a test.
  */
@@ -11,7 +11,7 @@ import HcpRevokeSheet from '../../hcp/screens/HcpRevokeSheet'
 import { hcpHandle } from '../../hcp/status'
 import type { HcpConnection } from '../../hcp/types'
 import MemoryAccessRow from '../../components/MemoryAccessRow'
-import AgentListView from '../../screens/AgentListView'
+import YourProfileView, { type ProfileNote } from '../../screens/YourProfileView'
 
 import { HCP_WORD_SOURCE } from './hcpWordSource'
 import type { WordSource } from './wordSource'
@@ -59,31 +59,26 @@ export const HCP_REVOKED: Record<'telling' | 'told' | 'notTold' | 'nothingDisclo
   nothingDisclosed: { ...HCP_CONNECTED, revokedAt: REVOKED_AT, notice: { state: 'nothingDisclosed' } },
 }
 
-// The one list (AI agents on a VTA serving HCP), with these as its Memory access rows and no other agent.
-const list = (connections: HcpConnection[]) => (
-  <AgentListView
-    agents={[]}
-    read
-    onOpen={none}
-    onExtend={none}
-    onRemove={none}
-    onConnectAgain={none}
-    onConnect={none}
-    other={{
-      count: connections.length,
-      failed: false,
-      rows: connections.map((c) => (
-        <MemoryAccessRow
-          key={hcpHandle(c)}
-          connection={c}
-          now={HCP_LIST_NOW}
-          formatTime={formatSampleTime}
-          onOpen={none}
-          onRevoke={none}
-          onWhatItSaw={none}
-        />
-      )),
-    }}
+/** Kept connected ("Keep it connected"), and stored with no name: "An app you approved". */
+export const HCP_KEPT: HcpConnection = { ...HCP_CONNECTED, id: 'did:key:z6MkKept', name: '', persistence: 'persistent' }
+
+// Your profile, with these notes (none by default) and these connections as its readers.
+const list = (connections: HcpConnection[], notes: ProfileNote[] = []) => (
+  <YourProfileView
+    notes={notes}
+    onAddNote={none}
+    readers={connections.length}
+    readerRows={connections.map((c) => (
+      <MemoryAccessRow
+        key={hcpHandle(c)}
+        connection={c}
+        now={HCP_LIST_NOW}
+        formatTime={formatSampleTime}
+        onOpen={none}
+        onRevoke={none}
+        onWhatItSaw={none}
+      />
+    ))}
   />
 )
 
@@ -97,6 +92,11 @@ export const SCREEN_STATES: Record<string, () => React.ReactElement> = {
   'hcp-list-revoked-told': () => list([HCP_REVOKED.told]),
   'hcp-list-revoked-not-told': () => list([HCP_REVOKED.notTold]),
   'hcp-list-revoked-nothing-disclosed': () => list([HCP_REVOKED.nothingDisclosed]),
+  'your-profile-notes': () => list([], [{ id: 'urn:uuid:note-1', text: 'I prefer short answers.' }]),
+  'your-profile-kept': () => list([HCP_KEPT]),
+  'your-profile-failed': () => (
+    <YourProfileView notesFailed onNotesTryAgain={none} onAddNote={none} readersFailed onReadersTryAgain={none} />
+  ),
   'hcp-revoke': () => sheet({ ok: true, connection: HCP_REVOKED.telling }),
   'hcp-revoke-unreachable': () =>
     sheet({ ok: false, unreachable: true, message: { key: 'RevokeUnreachable', params: { name: 'Notes helper' } } }),

@@ -121,6 +121,8 @@ export enum Screens {
   HcpNewMemory = 'New memory (HCP)',
   HcpWhatItSaw = 'What it saw (HCP)',
   HcpAgentDetails = 'Agent details (HCP)',
+  // What is on the person's profile (their HCP notes) and who can read it: every HCP reader, never an AI agent row.
+  YourProfile = 'Your profile',
   AgentMemories = 'Your memories',
   // An agent's chat (§7.9), in Messages and in My Agent.
   AgentChat = 'Agent chat',
@@ -251,6 +253,8 @@ export type MyAgentStackParams = {
   [Screens.HcpWhatItSaw]: { id: string; name: string }
   // An HCP connection's details (HCP on only): `connectionId` is the record's id, the client's VID.
   [Screens.HcpAgentDetails]: { connectionId: string; name: string }
+  // The person's profile (HCP on, and the VTA serves it): their notes, and every app or school that can read them.
+  [Screens.YourProfile]: undefined
   [Screens.AgentMemories]: { agentId?: string } | undefined
   [Screens.AgentChat]: { agentId: string; name: string }
 } & RoomScreenParams

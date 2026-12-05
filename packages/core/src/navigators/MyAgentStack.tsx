@@ -17,6 +17,7 @@ import HcpAgentDetailsScreen from '../screens/agents/HcpAgentDetailsScreen'
 import HcpConnectScreen from '../screens/agents/HcpConnectScreen'
 import HcpNewMemoryScreen from '../screens/agents/HcpNewMemoryScreen'
 import HcpWhatItSawScreen from '../screens/agents/HcpWhatItSawScreen'
+import YourProfileScreen from '../screens/agents/YourProfileScreen'
 import { vtaAgent } from '../modules/trust-tasks/module/vtaAgent'
 import { agentHomeScreen } from '../modules/trust-tasks/screens/agentHome'
 import VtaRequests from '../modules/trust-tasks/screens/VtaRequests'
@@ -43,6 +44,7 @@ const HcpConnect = inConnectedAgentsRoot(HcpConnectScreen)
 const HcpNewMemory = inConnectedAgentsRoot(holdingAgentCode(HcpNewMemoryScreen))
 const HcpWhatItSaw = inConnectedAgentsRoot(holdingAgentCode(HcpWhatItSawScreen))
 const HcpAgentDetails = inConnectedAgentsRoot(holdingAgentCode(HcpAgentDetailsScreen))
+const YourProfile = inConnectedAgentsRoot(holdingAgentCode(YourProfileScreen))
 // Requests inside the root: approving an HCP grant there runs the grant's record hook, which the root registers.
 const Requests = inConnectedAgentsRoot(VtaRequests)
 
@@ -88,7 +90,8 @@ const MyAgentStack: React.FC<MyAgentStackProps> = ({ route, navigation }) => {
   // Agent connect's developer switch, read once when the stack mounts: a change applies on the next launch.
   const [agentConnect] = useState(isAgentConnectEnabled)
   // The HCP demo's switch (it needs agent connect's too), read the same way. Off, HcpConnect, HcpNewMemory,
-  // HcpWhatItSaw and HcpAgentDetails are not registered, so the stack is as it was before the HCP lane had a route.
+  // HcpWhatItSaw, HcpAgentDetails and YourProfile are not registered, so the stack is as it was before the HCP lane had
+  // a route.
   const [hcp] = useState(isHcpEnabled)
 
   if (!agentConnect)
@@ -164,6 +167,14 @@ const MyAgentStack: React.FC<MyAgentStackProps> = ({ route, navigation }) => {
           component={HcpAgentDetails}
           // The agent's own name, as the base details.
           options={({ route }) => ({ title: route.params.name, ...ScreenOptionsDictionary[Screens.HcpAgentDetails] })}
+        />
+      ) : null}
+      {/* What is on the person's profile and who can read it (12-05): every HCP reader, never in the AI agents. */}
+      {hcp ? (
+        <Stack.Screen
+          name={Screens.YourProfile}
+          component={YourProfile}
+          options={{ title: t('ConnectedAgents.YourProfile'), ...ScreenOptionsDictionary[Screens.YourProfile] }}
         />
       ) : null}
       {/* What waits for this phone's decision, where the tab's badge points: over the AI agents, so Back reaches them. */}

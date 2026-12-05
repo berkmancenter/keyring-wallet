@@ -1,0 +1,252 @@
+/**
+ * "Your profile" (12-05): `YourProfileView` over the HCP hooks. A container only: it reads hooks and passes props.
+ *
+ * Websites, schools and any other HCP (memory-access) reader are listed here, never among the AI agents: an AI agent is
+ * one the person paired. An AI agent that reads by HCP is a reader here too.
+ *
+ * - "On your profile": the person's notes, listed through the HCP management port (`management.list()`, which reads
+ *   every entry not withdrawn); "Add a note" opens the new note screen with no tool named. Read again on each return.
+ * - "Who can read it": one `MemoryAccessRow` per HCP connection (`useHcpConnections()`). A tap opens its details
+ *   (`HcpAgentDetails`), "What it read" opens `HcpWhatItSaw`, Revoke opens `HcpRevokeSheet` over
+ *   `useHcpActions().revoke` (it ends that connection's access and nothing else), and an ended row offers Remove.
+ * - The readers are read again on each return, every {@link HCP_LIST_POLL_MS} while the screen is shown, and after
+ *   each revoke. While it is shown, each revoked connection's notice is polled (`HcpNoticePoll`), so its line moves from
+ *   "Telling…" to "was told at <time>".
+ * - **Stored first (283.7).** `useHcpConnections` reconciles before its first read, and a reconcile held up behind the
+ *   VTA left the list spinning. Until that read lands, the phone's own records (`store.list()`, no VTA) are drawn; the
+ *   reconciled list replaces them when it does. With none to show past the AI agents list's wait
+ *   (`LIST_LOAD_WAIT_MS`), they could not be read.
+ * - **None is said only of a read that succeeded:** the hook's list is empty also after a read that failed, so "none" is
+ *   taken from the phone's own records having been read here.
+ *
+ * Registered only when `isHcpEnabled()`, which is also when `ConnectedAgentsRoot` mounts the HCP ports, and opened only
+ * where the VTA serves HCP (the AI agents' row and My VTA's).
+ */
+import { useIsFocused } from '@react-navigation/native'
+import type { StackScreenProps } from '@react-navigation/stack'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Alert, Modal } from 'react-native'
+
+import { useConnectedAgentsServices } from '../../modules/connected-agents/ConnectedAgentsProvider'
+import { useHoldsAgentCode } from '../../modules/connected-agents/agentCodeHooks'
+import MemoryAccessRow from '../../modules/connected-agents/components/MemoryAccessRow'
+import { useHcpActions, useHcpConnections, useHcpPorts } from '../../modules/connected-agents/hcp/hooks'
+import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
+import { useHcpCopy } from '../../modules/connected-agents/hcp/screens/useHcpCopy'
+import { hcpHandle } from '../../modules/connected-agents/hcp/status'
+import type { HcpConnection } from '../../modules/connected-agents/hcp/types'
+import { belongsToOtherVta } from '../../modules/connected-agents/revoke'
+import YourProfileView, { type ProfileNote } from '../../modules/connected-agents/screens/YourProfileView'
+import { MyAgentStackParams, Screens } from '../../types/navigators'
+
+import { formatAgentTime } from './AgentDetailsScreen'
+import { useWaitedTooLong } from './AiAgentsScreen'
+import HcpNoticePoll from './HcpNoticePoll'
+
+/** How often the readers are read again while the screen is shown (10 s). */
+export const HCP_LIST_POLL_MS = 10 * 1000
+
+type YourProfileScreenProps = StackScreenProps<MyAgentStackParams, Screens.YourProfile>
+
+/** True while the component is mounted: an answer that lands after it is gone sets nothing. */
+const useLive = () => {
+  const live = useRef(true)
+  useEffect(() => {
+    live.current = true
+    return () => {
+      live.current = false
+    }
+  }, [])
+  return live
+}
+
+/**
+ * The notes on the profile, through the management port. `notes` is undefined until a read succeeds; `failed` once a
+ * read did not (no port, a refusal, an unreachable VTA, or a throw). A read again keeps what is drawn meanwhile.
+ */
+const useProfileNotes = () => {
+  const { management } = useHcpPorts()
+  const live = useLive()
+  const [notes, setNotes] = useState<ProfileNote[]>()
+  const [failed, setFailed] = useState(false)
+  const read = useCallback(async () => {
+    const result = management ? await management.list().catch(() => undefined) : undefined
+    if (!live.current) return
+    if (result?.ok) {
+      setNotes(result.value.map((e) => ({ id: e.id, text: e.text })))
+      setFailed(false)
+    } else setFailed(true)
+  }, [management, live])
+  useEffect(() => {
+    void read()
+  }, [read])
+  return { notes, failed, read }
+}
+
+/** The readers (HCP connections): stored first, then reconciled, and how to read them again. */
+const useProfileReaders = () => {
+  const { connections, loading, refresh: refreshReconciled, pull: pullReconciled } = useHcpConnections()
+  const { store } = useHcpPorts()
+  const live = useLive()
+  const [stored, setStored] = useState<HcpConnection[]>()
+  const readStored = useCallback(async () => {
+    try {
+      const read = await store.list()
+      if (live.current) setStored(read)
+    } catch {
+      // Not read: the reconciled list, or the wait's line, still comes.
+    }
+  }, [store, live])
+  useEffect(() => {
+    void readStored()
+  }, [readStored])
+  // Whether the reconciled read has ended once. The hook's list is empty also after one that failed, so with none there
+  // the phone's own records say whether there are any.
+  const landed = useRef(false)
+  if (!loading) landed.current = true
+  const shown: HcpConnection[] | undefined =
+    connections.length > 0 ? connections : landed.current || (stored && stored.length > 0) ? stored : undefined
+  // A refresh reads the phone's own records again too (a revoke, or one removed, shows at once).
+  const refresh = useCallback(async () => {
+    await Promise.all([refreshReconciled(), readStored()])
+  }, [refreshReconciled, readStored])
+  // Pull to refresh: the same, resolving once the stored list is drawn again (the reconcile goes on).
+  const pull = useCallback(async () => {
+    await Promise.all([pullReconciled(), readStored()])
+  }, [pullReconciled, readStored])
+  const [attempt, setAttempt] = useState(0)
+  const failed = useWaitedTooLong(shown === undefined, attempt)
+  const tryAgain = useCallback(() => {
+    setAttempt((n) => n + 1)
+    void refresh().catch(() => undefined)
+  }, [refresh])
+  return { shown, failed: failed && shown === undefined, refresh, pull, tryAgain }
+}
+
+const YourProfileScreen: React.FC<YourProfileScreenProps> = ({ navigation }) => {
+  const { t } = useTranslation()
+  const hcpWords = useHcpCopy()
+  const notes = useProfileNotes()
+  const readers = useProfileReaders()
+  const { refresh } = readers
+  const list = readers.shown ?? []
+  // The VTA linked now: a row made through another says so.
+  const { vtaDid } = useConnectedAgentsServices()
+  const actions = useHcpActions()
+  const live = useLive()
+  const [revoking, setRevoking] = useState<string | undefined>()
+  // Remove, on an ended row: the row shows "Removing…" while it runs, and is drawn again on anything but `ok`.
+  const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set())
+  // The rows as last drawn, for the name in the question: read when Remove is tapped, not a reason to rebuild it.
+  const drawn = useRef(list)
+  drawn.current = list
+  const removeEnded = useCallback(
+    (id: string) => {
+      const name = drawn.current.find((c) => hcpHandle(c) === id)?.name ?? ''
+      const run = async (discardNotice: boolean): Promise<void> => {
+        setRemoving((now) => new Set(now).add(id))
+        const result = await actions
+          .remove(id, discardNotice ? { discardNotice: true } : undefined)
+          .catch(() => undefined)
+        if (!live.current) return
+        setRemoving((now) => {
+          const next = new Set(now)
+          next.delete(id)
+          return next
+        })
+        // The notice to the reader is still going out: removed only once the person says so.
+        if (result && !result.ok && result.code === 'noticePending' && !discardNotice) {
+          Alert.alert(hcpWords('RemoveNoticeTitle', { name }), hcpWords('RemoveNoticeBody'), [
+            { text: t('Global.Cancel'), style: 'cancel' },
+            { text: hcpWords('RemoveAnyway'), style: 'destructive', onPress: () => void run(true) },
+          ])
+        }
+        void refresh()
+      }
+      void run(false)
+    },
+    [actions, hcpWords, t, refresh, live]
+  )
+
+  // Read again on each return (a connect, a new note or the details may have changed something); the first focus is
+  // the mount's own read.
+  const focused = useRef(navigation.isFocused?.() ?? false)
+  const readNotes = notes.read
+  useEffect(
+    () =>
+      navigation.addListener('focus', () => {
+        if (focused.current) {
+          void refresh().catch(() => undefined)
+          void readNotes()
+        }
+        focused.current = true
+      }),
+    [navigation, refresh, readNotes]
+  )
+  // And the readers again every HCP_LIST_POLL_MS while the screen is shown, so a connection made elsewhere (the
+  // reader's side finishing after the phone's approval) appears without a return.
+  const shownNow = useIsFocused()
+  useEffect(() => {
+    if (!shownNow) return
+    const timer = setInterval(() => void refresh().catch(() => undefined), HCP_LIST_POLL_MS)
+    return () => clearInterval(timer)
+  }, [shownNow, refresh])
+
+  const closeRevoke = useCallback(() => {
+    setRevoking(undefined)
+    void refresh().catch(() => undefined)
+  }, [refresh])
+  const open = revoking ? list.find((c) => hcpHandle(c) === revoking) : undefined
+  useHoldsAgentCode(open !== undefined)
+  const pull = useCallback(async () => {
+    await Promise.all([readers.pull().catch(() => undefined), readNotes()])
+  }, [readers, readNotes])
+  const now = new Date()
+
+  return (
+    <>
+      <YourProfileView
+        notes={notes.notes}
+        notesFailed={notes.failed}
+        onNotesTryAgain={() => void readNotes()}
+        onAddNote={() => navigation.navigate(Screens.HcpNewMemory)}
+        readers={readers.shown?.length}
+        readersFailed={readers.failed}
+        onReadersTryAgain={readers.tryAgain}
+        onPull={pull}
+        readerRows={list.map((c) => (
+          <MemoryAccessRow
+            key={hcpHandle(c)}
+            connection={c}
+            now={now}
+            formatTime={(iso) => formatAgentTime(Date.parse(iso))}
+            onOpen={(id) => navigation.navigate(Screens.HcpAgentDetails, { connectionId: id, name: c.name })}
+            onRevoke={setRevoking}
+            onWhatItSaw={(id) => navigation.navigate(Screens.HcpWhatItSaw, { id, name: c.name })}
+            otherVta={belongsToOtherVta(c, vtaDid)}
+            onRemove={removeEnded}
+            removing={removing.has(hcpHandle(c))}
+          />
+        ))}
+      />
+      {list
+        .filter((c) => c.revokedAt)
+        .map((c) => (
+          <HcpNoticePoll key={hcpHandle(c)} id={hcpHandle(c)} onChange={refresh} />
+        ))}
+      {open ? (
+        <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={closeRevoke}>
+          <HcpRevokeSheet
+            name={open.name}
+            onRevoke={() => actions.revoke(hcpHandle(open))}
+            onKeep={closeRevoke}
+            onDone={closeRevoke}
+          />
+        </Modal>
+      ) : null}
+    </>
+  )
+}
+
+export default YourProfileScreen

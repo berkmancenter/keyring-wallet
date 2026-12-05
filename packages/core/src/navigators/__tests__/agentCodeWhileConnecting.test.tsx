@@ -33,6 +33,7 @@ jest.mock('../../screens/agents/AgentMemoriesScreen', () => mockOpen())
 jest.mock('../../screens/agents/HcpAgentDetailsScreen', () => mockOpen())
 jest.mock('../../screens/agents/HcpNewMemoryScreen', () => mockOpen())
 jest.mock('../../screens/agents/HcpWhatItSawScreen', () => mockOpen())
+jest.mock('../../screens/agents/YourProfileScreen', () => mockOpen())
 jest.mock('../../screens/agents/AiAgentsScreen', () => {
   const R = jest.requireActual('react')
   const { Text } = jest.requireActual('react-native')
@@ -175,6 +176,7 @@ describe.each([
   ['the memories', Screens.AgentMemories],
   ["a Memory access agent's details", Screens.HcpAgentDetails],
   ['what it read', Screens.HcpWhatItSaw],
+  ['Your profile', Screens.YourProfile],
 ])('%s, when a link is opened from outside', (_, screen) => {
   it('stays open; the code waits until it is closed', async () => {
     const { view, nav, navRef } = await open(screen)

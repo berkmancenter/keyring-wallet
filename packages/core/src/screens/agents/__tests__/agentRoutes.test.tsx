@@ -67,6 +67,7 @@ import HcpAgentDetailsScreen from '../HcpAgentDetailsScreen'
 import HcpConnectScreen from '../HcpConnectScreen'
 import HcpNewMemoryScreen, { hcpMemoryLanguageOf } from '../HcpNewMemoryScreen'
 import HcpWhatItSawScreen from '../HcpWhatItSawScreen'
+import YourProfileScreen from '../YourProfileScreen'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 jest.mock('react-native-toast-message', () => ({ __esModule: true, default: { show: jest.fn(), hide: jest.fn() } }))
@@ -1240,7 +1241,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       const nav = navigation()
       const view = show(<AiAgentsScreen {...screenProps(nav)} />)
       expect(view.getByTestId(id('AgentList'))).toBeTruthy()
-      expect(view.queryByTestId(id('HcpAgentList'))).toBeNull()
+      expect(view.queryByTestId(id('AiAgentsYourProfile'))).toBeNull()
       expect(mockHooks.useAgentConnections).toHaveBeenCalled()
       expect(mockHooks.useHcpConnections).not.toHaveBeenCalled()
       expect(mockHooks.useHcpActions).not.toHaveBeenCalled()
@@ -1280,15 +1281,55 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         mockHooks.useHcpConnections = jest.fn(() => value)
         return value
       }
-      /** The phone's own records of the Memory access agents. */
-      const hcpStored = (list: () => Promise<object[]>) => {
-        const ports = { store: { list: jest.fn(list) } }
-        mockHooks.useHcpPorts = jest.fn(() => ports)
-        return ports
-      }
 
-      it('a pull reads both kinds, and the spinner stops when both are drawn again', async () => {
+      // 12-05 (the project lead's decision): websites, schools and any other HCP reader are never listed as AI agents,
+      // which would say the person paired them. They are on Your profile.
+      it('lists only the paired agents: no reader row and no "Notes about you"; CONTROL: the paired agent is listed', async () => {
         on()
+        baseList([baseAgent])
+        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+        await act(async () => undefined)
+        expect(view.getAllByTestId(id('AgentRow'))).toHaveLength(1)
+        expect(view.getByText('Base helper')).toBeTruthy()
+        expect(view.queryByTestId(id('HcpAgentRow'))).toBeNull()
+        expect(view.queryByText('Notes helper')).toBeNull()
+        expect(view.queryByText(/HcpNotesTitle|HcpAddNote|RowMemoryAccess|RowChat/)).toBeNull()
+        // The readers are not even read here.
+        expect(mockHooks.useHcpConnections).not.toHaveBeenCalled()
+        expect(mockHooks.useHcpActions).not.toHaveBeenCalled()
+      })
+
+      it('"Your profile" is a card at the top, above the agents, with its line, and opens Your profile', async () => {
+        on()
+        baseList([baseAgent])
+        const nav = navigation()
+        const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+        await act(async () => undefined)
+        // At the top: drawn before the list and its first agent.
+        const drawn = JSON.stringify(view.toJSON())
+        const at = (key: string) => drawn.indexOf(`"testID":"${id(key)}"`)
+        expect(at('AiAgentsYourProfile')).toBeGreaterThan(-1)
+        expect(at('AiAgentsYourProfile')).toBeLessThan(at('AgentList'))
+        expect(at('AgentList')).toBeLessThan(at('AgentRow'))
+        const row = view.getByTestId(id('AiAgentsYourProfile'))
+        expect(row).toHaveTextContent(/^ConnectedAgents\.YourProfileConnectedAgents\.YourProfileRowSub$/)
+        fireEvent.press(row)
+        expect(nav.navigate).toHaveBeenCalledWith(Screens.YourProfile)
+      })
+
+      it('with no paired agent: the first-time steps, whoever reads the profile', async () => {
+        on()
+        baseList([])
+        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+        await act(async () => undefined)
+        expect(view.getByTestId(id('AgentListSetup'))).toBeTruthy()
+        expect(view.queryByTestId(id('HcpAgentRow'))).toBeNull()
+        expect(view.getByTestId(id('AiAgentsYourProfile'))).toBeTruthy()
+      })
+
+      it('a pull reads the agents and asks the lane again, never the readers', async () => {
+        on()
+        mockPullRecheck.mockClear()
         const base = heldPull()
         const hcp = heldPull()
         mockHooks.useAgentConnections = jest.fn(() => ({
@@ -1301,281 +1342,12 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         hcpList({ connections: [HCP_CONNECTION], pull: hcp.pull })
         const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
         await act(async () => undefined)
-        const refreshing = () => pullable(view)[0].props.refreshControl.props.refreshing
         act(() => pullable(view)[0].props.refreshControl.props.onRefresh())
-        expect([base.pull.mock.calls.length, hcp.pull.mock.calls.length]).toEqual([1, 1])
-        await act(async () => base.release())
-        expect(refreshing()).toBe(true)
-        await act(async () => hcp.release())
-        await waitFor(() => expect(refreshing()).toBe(false))
-      })
-
-      it('one list, no tabs: the base agents, then the Memory access ones, and each row says which it is', async () => {
-        on()
-        baseList([baseAgent])
-        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-        await act(async () => undefined)
-        expect(view.getAllByTestId(id('AgentList'))).toHaveLength(1)
-        expect(view.getByTestId(id('HcpAgentList'))).toBeTruthy()
-        expect(view.getAllByTestId(id('AgentListConnect'))).toHaveLength(1)
-        const names = view.getAllByText(/^(Base|Notes) helper$/).map((node) => node.props.children)
-        expect(names).toEqual(['Base helper', 'Notes helper'])
-        const base = within(view.getByTestId(id('AgentRow')))
-        const memory = within(view.getByTestId(id('HcpAgentRow')))
-        expect(base.getByTestId(id('AgentRowKind'))).toHaveTextContent('ConnectedAgents.RowChat')
-        expect(memory.getByTestId(id('HcpAgentRowKind'))).toHaveTextContent('ConnectedAgents.RowMemoryAccess')
-        // Read aloud too.
-        expect(base.getByLabelText('Base helper, Rooms.AgentBadge, ConnectedAgents.RowChat')).toBeTruthy()
-        expect(memory.getByLabelText('Notes helper, Rooms.AgentBadge, ConnectedAgents.RowMemoryAccess')).toBeTruthy()
-      })
-
-      it('the one list has "Notes about you", and "Add a note" opens the new note screen with no tool named', async () => {
-        on()
-        baseList([baseAgent])
-        const nav = navigation()
-        const view = show(<AiAgentsScreen {...screenProps(nav)} />)
-        await act(async () => undefined)
-        const notes = view.getByTestId(id('NotesAboutYou'))
-        expect(notes).toHaveTextContent(/ConnectedAgents\.HcpNotesTitle/)
-        expect(notes).toHaveTextContent(/ConnectedAgents\.HcpNotesHelper/)
-        fireEvent.press(view.getByTestId(id('NotesAboutYouAdd')))
-        expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpNewMemory)
-      })
-
-      it('a base agent says "Chat, rooms" where the rooms are on', async () => {
-        on()
-        setAgentRoomsEnabled(true)
-        try {
-          baseList([baseAgent])
-          const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-          await act(async () => undefined)
-          expect(view.getByTestId(id('AgentRowKind'))).toHaveTextContent('ConnectedAgents.RowChatRooms')
-        } finally {
-          setAgentRoomsEnabled(false)
-        }
-      })
-
-      it('an agent with both is two rows, never joined by its name, and each Revoke is its own', async () => {
-        on()
-        baseList([agentView({ id: 'did:key:base-1', name: HCP_CONNECTION.name })])
-        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-        await act(async () => undefined)
-        expect([view.getAllByTestId(id('AgentRow')).length, view.getAllByTestId(id('HcpAgentRow')).length]).toEqual([
-          1, 1,
+        expect([base.pull.mock.calls.length, hcp.pull.mock.calls.length, mockPullRecheck.mock.calls.length]).toEqual([
+          1, 0, 1,
         ])
-        // The Memory access row's: the HCP sheet, for that connection only.
-        fireEvent.press(view.getByTestId(id('HcpAgentRowRevoke')))
-        expect(view.getByTestId(id('HcpRevokeSheet'))).toBeTruthy()
-        expect(view.queryByTestId(id('RevokeConfirm'))).toBeNull()
-        await act(async () => fireEvent.press(view.getByTestId(id('HcpRevokeConfirm'))))
-        expect(hcpActions.revoke.mock.calls).toEqual([[HCP_CONNECTION.id]])
-        expect(revokeAgentConnection).not.toHaveBeenCalled()
-      })
-
-      // "None" is said of the list as a whole, and only once both kinds were read.
-      describe('what is said with nothing to show', () => {
-        const said = (view: ReturnType<typeof show>) =>
-          ['AgentListSetup', 'AgentListNone', 'AgentListFailed', 'AgentListLoading'].filter(
-            (key) => view.queryByTestId(id(key)) !== null
-          )
-
-        it('both read, with none: the first-time steps, and no row', async () => {
-          on()
-          baseList([])
-          hcpList({})
-          hcpStored(async () => [])
-          const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-          await act(async () => undefined)
-          expect(said(view)).toEqual(['AgentListSetup', 'AgentListNone'])
-        })
-
-        it('base agents, and no Memory access ones: their rows, and nothing about none', async () => {
-          on()
-          baseList([baseAgent])
-          hcpList({})
-          hcpStored(async () => [])
-          const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-          await act(async () => undefined)
-          expect([said(view), view.queryByTestId(id('HcpAgentRow'))]).toEqual([[], null])
-          expect(view.getByTestId(id('AgentRow'))).toBeTruthy()
-          expect(view.queryByTestId(id('AgentListPartly'))).toBeNull()
-          expect(view.queryByTestId(id('AgentListReadingMore'))).toBeNull()
-        })
-
-        it('Memory access agents, and no base ones: the same', async () => {
-          on()
-          baseList([])
-          const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-          await act(async () => undefined)
-          expect([said(view), view.queryByTestId(id('AgentRow'))]).toEqual([[], null])
-          expect(view.getByTestId(id('HcpAgentRow'))).toBeTruthy()
-        })
-
-        it('base read with none, and the Memory access ones could not be read: never "none"', async () => {
-          on()
-          baseList([])
-          hcpList({})
-          hcpStored(async () => {
-            throw new Error('not readable')
-          })
-          jest.useFakeTimers()
-          try {
-            const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-            await act(async () => undefined)
-            expect(said(view)).toEqual(['AgentListLoading'])
-            await act(async () => void jest.advanceTimersByTime(LIST_LOAD_WAIT_MS))
-            expect(said(view)).toEqual(['AgentListFailed'])
-          } finally {
-            jest.useRealTimers()
-          }
-        })
-
-        it('Memory access read with none, and the base ones could not be read: never "none"', async () => {
-          on()
-          mockHooks.useAgentConnections = jest.fn(() => ({
-            agents: [],
-            loading: false,
-            read: false,
-            refresh: jest.fn(),
-          }))
-          hcpList({})
-          hcpStored(async () => [])
-          const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-          await act(async () => undefined)
-          expect(said(view)).toEqual(['AgentListFailed'])
-        })
-      })
-
-      describe('one kind shown, the other not read', () => {
-        it('still being read: the rows, and a spinner after them', async () => {
-          on()
-          baseList([baseAgent])
-          hcpList({ loading: true })
-          hcpStored(async () => [])
-          const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-          await act(async () => undefined)
-          expect(view.getByTestId(id('AgentRow'))).toBeTruthy()
-          expect(view.getByTestId(id('AgentListReadingMore'))).toBeTruthy()
-          expect(view.queryByTestId(id('AgentListPartly'))).toBeNull()
-        })
-
-        it('the Memory access ones could not be read: the rows stay, a line says so, and Try again reads both', async () => {
-          on()
-          const baseRefresh = jest.fn(async () => undefined)
-          mockHooks.useAgentConnections = jest.fn(() => ({
-            agents: [baseAgent],
-            loading: false,
-            read: true,
-            refresh: baseRefresh,
-          }))
-          const hcp = hcpList({ loading: true })
-          hcpStored(async () => [])
-          jest.useFakeTimers()
-          try {
-            const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-            await act(async () => undefined)
-            await act(async () => void jest.advanceTimersByTime(LIST_LOAD_WAIT_MS))
-            expect(view.getByTestId(id('AgentRow'))).toBeTruthy()
-            expect(view.getByText('ConnectedAgents.ListLoadPartly')).toBeTruthy()
-            expect(view.queryByTestId(id('AgentListFailed'))).toBeNull()
-            // The list's own poll read it meanwhile: only the press is counted.
-            baseRefresh.mockClear()
-            hcp.refresh.mockClear()
-            await act(async () => fireEvent.press(view.getByTestId(id('AgentListPartlyTryAgain'))))
-            expect([baseRefresh.mock.calls.length, hcp.refresh.mock.calls.length]).toEqual([1, 1])
-          } finally {
-            jest.useRealTimers()
-          }
-        })
-
-        it('the base ones could not be read: the Memory access rows stay, and the line says so', async () => {
-          on()
-          mockHooks.useAgentConnections = jest.fn(() => ({
-            agents: [],
-            loading: false,
-            read: false,
-            refresh: jest.fn(),
-          }))
-          const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-          await act(async () => undefined)
-          expect(view.getByTestId(id('HcpAgentRow'))).toBeTruthy()
-          expect(view.getByTestId(id('AgentListPartly'))).toBeTruthy()
-          expect(view.queryByTestId(id('AgentListFailed'))).toBeNull()
-        })
-      })
-
-      it('a Memory access agent made through another VTA says so; CONTROL: one made through this VTA does not', async () => {
-        on()
-        baseList([])
-        const services = { vtaDid: 'did:web:vta-now', listConnections: async () => [], clock: () => Date.now() }
-        mockHooks.useConnectedAgentsServices = jest.fn(() => services)
-        hcpList({
-          connections: [
-            { ...HCP_CONNECTION, vtaDid: 'did:web:vta-before' },
-            { ...HCP_CONNECTION, id: 'did:key:z6MkHere', name: 'Here helper', vtaDid: 'did:web:vta-now' },
-          ],
-        })
-        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-        await act(async () => undefined)
-        const [before, here] = view.getAllByTestId(id('HcpAgentRow'))
-        expect(within(before).getByTestId(id('HcpAgentRowOtherVta'))).toHaveTextContent('ConnectedAgents.OtherVtaLine')
-        expect(within(here).queryByTestId(id('HcpAgentRowOtherVta'))).toBeNull()
-      })
-
-      it('the hook\'s list came back empty while the phone has one: its row, never "none"', async () => {
-        on()
-        baseList([])
-        hcpList({})
-        hcpStored(async () => [HCP_CONNECTION])
-        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-        await waitFor(() => expect(view.getByTestId(id('HcpAgentRow'))).toBeTruthy())
-      })
-
-      // 283.7 (d3's log 4F7N-F3HS): after an HCP approve the list spun for good, its reconcile never answering.
-      describe('the Memory access agents while their reconciled read has not answered', () => {
-        const stuck = () => {
-          mockHooks.useHcpConnections = jest.fn(() => ({ connections: [], loading: true, refresh: jest.fn() }))
-        }
-        const storeWith = (rows: object[]) => {
-          const ports = { store: { list: jest.fn(async () => rows) } }
-          mockHooks.useHcpPorts = jest.fn(() => ports)
-          return ports
-        }
-
-        it("draws the phone's own HCP records at once", async () => {
-          on()
-          baseList([])
-          stuck()
-          storeWith([HCP_CONNECTION])
-          const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-          await waitFor(() => expect(view.getByTestId(id('HcpAgentRow'))).toBeTruthy())
-        })
-
-        it('with none stored: the spinner, then after the wait "Couldn\'t load" with Try again, which reads again', async () => {
-          jest.useFakeTimers()
-          try {
-            on()
-            baseList([])
-            const refresh = jest.fn(async () => undefined)
-            mockHooks.useHcpConnections = jest.fn(() => ({ connections: [], loading: true, refresh }))
-            const ports = storeWith([])
-            const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-            await act(async () => undefined)
-            expect(view.queryByTestId(id('AgentListFailed'))).toBeNull()
-            await act(async () => {
-              jest.advanceTimersByTime(LIST_LOAD_WAIT_MS)
-            })
-            expect(view.getByTestId(id('AgentListFailed'))).toBeTruthy()
-            const reads = ports.store.list.mock.calls.length
-            // The list's own poll read it again while the wait ran; only the press is counted.
-            refresh.mockClear()
-            fireEvent.press(view.getByTestId(id('AgentListTryAgain')))
-            expect(refresh).toHaveBeenCalledTimes(1)
-            expect(ports.store.list.mock.calls.length).toBeGreaterThan(reads)
-          } finally {
-            jest.useRealTimers()
-          }
-        })
+        await act(async () => base.release())
+        await waitFor(() => expect(pullable(view)[0].props.refreshControl.props.refreshing).toBe(false))
       })
 
       // d3's walk (API 33, Gboard): inside the scanner sheet (a Modal) the paste panel never moved, and Continue stayed
@@ -1721,12 +1493,9 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
         expect(view.getByTestId(id('AgentList'))).toBeTruthy()
         expect(view.getAllByTestId(id('AgentListConnect'))).toHaveLength(1)
-        expect(view.queryByTestId(id('HcpAgentList'))).toBeNull()
         expect(mockHooks.useHcpConnections).not.toHaveBeenCalled()
-        // One kind, so no row says which it is.
-        expect(view.queryByTestId(id('AgentRowKind'))).toBeNull()
-        // No notes about you either: they belong to memory access.
-        expect(view.queryByTestId(id('NotesAboutYou'))).toBeNull()
+        // No way to Your profile either: the VTA does not serve it.
+        expect(view.queryByTestId(id('AiAgentsYourProfile'))).toBeNull()
       })
 
       it('a VTA without the lane: a pull also asks it again whether it serves the lane, once', async () => {
@@ -1760,19 +1529,19 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
         expect(view.getByTestId(id('AiAgentsChecking'))).toBeTruthy()
         expect(view.queryByTestId(id('AgentList'))).toBeNull()
-        expect(view.queryByTestId(id('HcpAgentList'))).toBeNull()
+        expect(view.queryByTestId(id('AiAgentsYourProfile'))).toBeNull()
         expect(mockHooks.useAgentConnections).not.toHaveBeenCalled()
         expect(mockHooks.useHcpConnections).not.toHaveBeenCalled()
       })
 
-      it('CONTROL: a VTA that serves it: the one list, of both kinds', () => {
+      it('CONTROL: a VTA that serves it: the list, with the row to Your profile; the readers are read there, not here', () => {
         setAgentConnectEnabled(true)
         setHcpEnabled(true)
         mockLane.current = 'hcp'
         const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-        expect(view.getByTestId(id('HcpAgentList'))).toBeTruthy()
+        expect(view.getByTestId(id('AiAgentsYourProfile'))).toBeTruthy()
         expect(view.getByTestId(id('AgentList'))).toBeTruthy()
-        expect(mockHooks.useHcpConnections).toHaveBeenCalled()
+        expect(mockHooks.useHcpConnections).not.toHaveBeenCalled()
       })
     })
 
@@ -1873,12 +1642,12 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       }
     })
 
-    it("with HCP on, a tap on a card opens that connection's HCP details, never the base details", () => {
+    it("on Your profile, a tap on a reader opens that connection's HCP details, never the base details", () => {
       setAgentConnectEnabled(true)
       setHcpEnabled(true)
       const nav = navigation()
-      const view = show(<AiAgentsScreen {...screenProps(nav)} />)
-      fireEvent.press(view.getByLabelText('Notes helper, Rooms.AgentBadge, ConnectedAgents.RowMemoryAccess'))
+      const view = show(<YourProfileScreen {...screenProps(nav)} />)
+      fireEvent.press(view.getByLabelText('Notes helper, ConnectedAgents.ReaderUntil'))
       expect(nav.navigate).toHaveBeenCalledTimes(1)
       expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpAgentDetails, {
         connectionId: HCP_CONNECTION.id,
@@ -1887,10 +1656,10 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(nav.navigate).not.toHaveBeenCalledWith(Screens.AgentDetails, expect.anything())
     })
 
-    it('with HCP on, the revoke sheet holds a code that arrives, for as long as it is open', () => {
+    it('on Your profile, the revoke sheet holds a code that arrives, for as long as it is open', () => {
       setAgentConnectEnabled(true)
       setHcpEnabled(true)
-      const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      const view = show(<YourProfileScreen {...screenProps(navigation())} />)
       expect(agentCodeOnHold()).toBe(false)
       fireEvent.press(view.getByTestId(id('HcpAgentRowRevoke')))
       expect(view.getByTestId(id('HcpRevokeSheet'))).toBeTruthy()
@@ -1899,10 +1668,10 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(agentCodeOnHold()).toBe(false)
     })
 
-    it('with HCP on, Revoke on a row opens the HCP revoke sheet, whose Revoke is useHcpActions().revoke', async () => {
+    it('on Your profile, Revoke on a row opens the HCP revoke sheet, whose Revoke is useHcpActions().revoke', async () => {
       setAgentConnectEnabled(true)
       setHcpEnabled(true)
-      const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      const view = show(<YourProfileScreen {...screenProps(navigation())} />)
       fireEvent.press(view.getByTestId(id('HcpAgentRowRevoke')))
       expect(view.getByTestId(id('HcpRevokeSheet'))).toBeTruthy()
       expect(hcpActions.revoke).not.toHaveBeenCalled()
@@ -1916,7 +1685,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(revokeAgentConnection).not.toHaveBeenCalled()
     })
 
-    it("with HCP on, each revoked connection's notice is polled, and a change reads the list again", async () => {
+    it("on Your profile, each revoked connection's notice is polled, and a change reads the list again", async () => {
       setAgentConnectEnabled(true)
       setHcpEnabled(true)
       const revoked = { ...HCP_CONNECTION, revokedAt: '2099-01-01T09:00:00.000Z', notice: { state: 'telling' } }
@@ -1928,7 +1697,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       }))
       let read: object = revoked
       mockHooks.useHcpNoticePoll = jest.fn(() => read)
-      const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      const view = show(<YourProfileScreen {...screenProps(navigation())} />)
       // only the revoked one is polled (once per render)
       expect([...new Set(mockHooks.useHcpNoticePoll.mock.calls.map((c) => c[0]))]).toEqual([HCP_CONNECTION.id])
       // control: the first read is what the list shows, so it reads nothing again
@@ -1936,13 +1705,13 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       read = { ...revoked, notice: { state: 'told', at: '2099-01-01T09:00:05.000Z' } }
       view.rerender(
         <BasicAppContext>
-          <AiAgentsScreen {...screenProps(navigation())} />
+          <YourProfileScreen {...screenProps(navigation())} />
         </BasicAppContext>
       )
       await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
     })
 
-    // The HCP lane's "the VTA lists it revoked" line (its notice poll, then the list read again) on the one list.
+    // The HCP lane's "the VTA lists it revoked" line (its notice poll, then the list read again) on Your profile.
     it("a revoked connection's row says the VTA lists it revoked once its notice says so", async () => {
       setAgentConnectEnabled(true)
       setHcpEnabled(true)
@@ -1953,7 +1722,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       mockHooks.useHcpConnections = jest.fn(() => ({ connections: records, loading: false, refresh }))
       let read: object = telling
       mockHooks.useHcpNoticePoll = jest.fn(() => read)
-      const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      const view = show(<YourProfileScreen {...screenProps(navigation())} />)
       await act(async () => undefined)
       expect(view.getByTestId(id('HcpNoticeLine')).props.accessibilityLabel).toBe('Revoked. Telling "Notes helper"…')
       // The poll reads the notice with the VTA's answer: the list is read again, and the row says so.
@@ -1961,7 +1730,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       records = [listed]
       view.rerender(
         <BasicAppContext>
-          <AiAgentsScreen {...screenProps(navigation())} />
+          <YourProfileScreen {...screenProps(navigation())} />
         </BasicAppContext>
       )
       await waitFor(() => expect(refresh).toHaveBeenCalled())
@@ -1972,17 +1741,221 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       )
     })
 
-    it('with HCP on, "What it saw" on an agent card opens what it saw, by its id and name', () => {
+    it('on Your profile, "What it saw" on a reader opens what it saw, by its id and name', () => {
       setAgentConnectEnabled(true)
       setHcpEnabled(true)
       const nav = navigation()
-      const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+      const view = show(<YourProfileScreen {...screenProps(nav)} />)
       fireEvent.press(view.getByTestId(id('HcpAgentRowWhatItSaw')))
       expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: HCP_CONNECTION.id, name: 'Notes helper' })
       // frame 52's short label, read aloud as the screen's title, which names the agent
       expect(view.getByText('What it read')).toBeTruthy()
       expect(view.getByLabelText('What "Notes helper" read')).toBeTruthy()
       expect(nav.navigate).not.toHaveBeenCalledWith(Screens.HcpNewMemory, expect.anything())
+    })
+  })
+
+  // 12-05: Your profile, where every HCP reader is listed (never among the AI agents), with the person's notes.
+  describe('YourProfileScreen', () => {
+    beforeEach(() => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+    })
+    const readers = (over: object) => {
+      const value = { connections: [], loading: false, refresh: jest.fn(async () => undefined), ...over }
+      mockHooks.useHcpConnections = jest.fn(() => value)
+      return value
+    }
+    type Listed = { ok: boolean; value?: object[]; kind?: string }
+    /** The phone's own records of the readers, and the notes' port (`management.list()`): one object, as the root mounts. */
+    const ports = (
+      stored: () => Promise<object[]>,
+      notes: () => Promise<Listed> = async () => ({ ok: true, value: [] })
+    ) => {
+      const value = { store: { list: jest.fn(stored) }, management: { list: jest.fn(notes) } }
+      mockHooks.useHcpPorts = jest.fn(() => value)
+      return value
+    }
+    const note = (id: string, text?: string) => ({ id, version: 1, status: 'active', ...(text ? { text } : {}) })
+    const profile = (nav: Nav = navigation()) => show(<YourProfileScreen {...screenProps(nav)} />)
+    const statuses = (view: ReturnType<typeof show>) =>
+      view.getAllByTestId(id('HcpAgentRowStatus')).map((n) => n.props.accessibilityLabel)
+
+    it('each reader by its name, "An app you approved" with none, each with "Anyone can type any name."', async () => {
+      ports(async () => [])
+      readers({ connections: [HCP_CONNECTION, { ...HCP_CONNECTION, id: 'did:key:z6MkSchool', name: '' }] })
+      const view = profile()
+      await act(async () => undefined)
+      expect(view.getAllByTestId(id('HcpAgentRow'))).toHaveLength(2)
+      expect(view.getByText('Notes helper')).toBeTruthy()
+      expect(view.getByText('ConnectedAgents.ReaderUnnamed')).toBeTruthy()
+      expect(view.getAllByText('VtaAsk.Unverified')).toHaveLength(2)
+      // Never the AI agent tag.
+      expect(view.queryByText('Rooms.AgentBadge')).toBeNull()
+      expect(view.queryByLabelText(/Rooms\.AgentBadge/)).toBeNull()
+    })
+
+    it('a temporary reader can read until its end, a kept one until revoked, and an ended one says "Access ended" with Remove', async () => {
+      ports(async () => [])
+      const hcp = { revoke: jest.fn(), remove: jest.fn(async () => ({ ok: true })) }
+      mockHooks.useHcpActions = jest.fn(() => hcp)
+      const ended = {
+        ...HCP_CONNECTION,
+        id: 'did:key:z6MkEnded',
+        name: 'Old school',
+        expiresAt: '2000-01-01T00:00:00.000Z',
+      }
+      readers({
+        connections: [
+          HCP_CONNECTION,
+          { ...HCP_CONNECTION, id: 'did:key:z6MkKept', name: 'Kept site', persistence: 'persistent' },
+          ended,
+        ],
+      })
+      const view = profile()
+      await act(async () => undefined)
+      expect(statuses(view)).toEqual([
+        'ConnectedAgents.ReaderUntil',
+        'ConnectedAgents.ReaderKept',
+        'ConnectedAgents.ReaderEnded',
+      ])
+      // Revoke on the two that can still read; Remove on the ended one only.
+      expect(view.getAllByTestId(id('HcpAgentRowRevoke'))).toHaveLength(2)
+      const remove = view.getAllByTestId(id('HcpAgentRowRemove'))
+      expect(remove.map((r) => r.props.accessibilityLabel)).toEqual([`${hcpText('Remove', 'en')}, Old school`])
+      await act(async () => fireEvent.press(remove[0]))
+      expect(hcp.remove.mock.calls).toEqual([[ended.id, undefined]])
+    })
+
+    it('lists each note\'s text, never a note with no text; "Add a note" opens the new note screen', async () => {
+      ports(
+        async () => [],
+        async () => ({ ok: true, value: [note('urn:uuid:n1', "I'm vegetarian"), note('urn:uuid:n2')] })
+      )
+      readers({ connections: [] })
+      const nav = navigation()
+      const view = profile(nav)
+      await waitFor(() => expect(view.getAllByTestId(id('YourProfileNote'))).toHaveLength(1))
+      expect(view.getByText("I'm vegetarian")).toBeTruthy()
+      expect(view.queryByTestId(id('YourProfileEmpty'))).toBeNull()
+      fireEvent.press(view.getByTestId(id('YourProfileAddNote')))
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpNewMemory)
+    })
+
+    it('"Nothing on your profile yet." only of a read that succeeded with none', async () => {
+      ports(async () => [])
+      readers({ connections: [] })
+      const view = profile()
+      await waitFor(() =>
+        expect(view.getByTestId(id('YourProfileEmpty'))).toHaveTextContent('ConnectedAgents.ProfileEmpty')
+      )
+      expect(view.queryByTestId(id('MemoriesFailed'))).toBeNull()
+    })
+
+    it('CONTROL: a notes read that failed says so, never "nothing", and Try again reads them again', async () => {
+      const port = ports(
+        async () => [],
+        async () => ({ ok: false, kind: 'unreachable' })
+      )
+      readers({ connections: [] })
+      const view = profile()
+      await waitFor(() => expect(view.getByTestId(id('MemoriesFailed'))).toBeTruthy())
+      expect(view.queryByTestId(id('YourProfileEmpty'))).toBeNull()
+      const reads = port.management.list.mock.calls.length
+      await act(async () => fireEvent.press(view.getByTestId(id('MemoriesTryAgain'))))
+      expect(port.management.list.mock.calls).toHaveLength(reads + 1)
+    })
+
+    it('readers read with none: "No app or school can read your profile."; CONTROL: not while they are read', async () => {
+      ports(async () => [])
+      readers({ connections: [] })
+      const view = profile()
+      await waitFor(() => expect(view.getByTestId(id('YourProfileNoReaders'))).toBeTruthy())
+      view.unmount()
+      readers({ connections: [], loading: true })
+      ports(() => new Promise(() => undefined))
+      const reading = profile()
+      await act(async () => undefined)
+      expect(reading.queryByTestId(id('YourProfileNoReaders'))).toBeNull()
+      expect(reading.getByTestId(id('YourProfileReadersLoading'))).toBeTruthy()
+    })
+
+    it('the hook\'s list came back empty while the phone has one: its row, never "none"', async () => {
+      ports(async () => [HCP_CONNECTION])
+      readers({ connections: [] })
+      const view = profile()
+      await waitFor(() => expect(view.getByTestId(id('HcpAgentRow'))).toBeTruthy())
+      expect(view.queryByTestId(id('YourProfileNoReaders'))).toBeNull()
+    })
+
+    // 283.7 (d3's log 4F7N-F3HS): after an HCP approve the list spun for good, its reconcile never answering.
+    it("while the reconciled read has not answered: the phone's own records at once", async () => {
+      ports(async () => [HCP_CONNECTION])
+      readers({ connections: [], loading: true })
+      const view = profile()
+      await waitFor(() => expect(view.getByTestId(id('HcpAgentRow'))).toBeTruthy())
+    })
+
+    it('with none stored and the reconcile stuck: the spinner, then "Couldn\'t load your profile." with Try again', async () => {
+      jest.useFakeTimers()
+      try {
+        const port = ports(async () => [])
+        const refresh = jest.fn(async () => undefined)
+        readers({ connections: [], loading: true, refresh })
+        const view = profile()
+        await act(async () => undefined)
+        expect(view.queryByTestId(id('YourProfileReadersFailed'))).toBeNull()
+        await act(async () => void jest.advanceTimersByTime(LIST_LOAD_WAIT_MS))
+        expect(view.getByTestId(id('YourProfileReadersFailed'))).toHaveTextContent(/ConnectedAgents\.ProfileLoadFailed/)
+        const reads = port.store.list.mock.calls.length
+        // The screen's own poll read it again while the wait ran; only the press is counted.
+        refresh.mockClear()
+        fireEvent.press(view.getByTestId(id('YourProfileReadersTryAgain')))
+        expect(refresh).toHaveBeenCalledTimes(1)
+        expect(port.store.list.mock.calls.length).toBeGreaterThan(reads)
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+
+    it('a reader made through another VTA says so; CONTROL: one made through this VTA does not', async () => {
+      ports(async () => [])
+      const services = { vtaDid: 'did:web:vta-now', listConnections: async () => [], clock: () => Date.now() }
+      mockHooks.useConnectedAgentsServices = jest.fn(() => services)
+      readers({
+        connections: [
+          { ...HCP_CONNECTION, vtaDid: 'did:web:vta-before' },
+          { ...HCP_CONNECTION, id: 'did:key:z6MkHere', name: 'Here helper', vtaDid: 'did:web:vta-now' },
+        ],
+      })
+      const view = profile()
+      await act(async () => undefined)
+      const [before, here] = view.getAllByTestId(id('HcpAgentRow'))
+      expect(within(before).getByTestId(id('HcpAgentRowOtherVta'))).toHaveTextContent('ConnectedAgents.OtherVtaLine')
+      expect(within(here).queryByTestId(id('HcpAgentRowOtherVta'))).toBeNull()
+    })
+
+    it('a pull reads the readers and the notes, and the spinner stops when both are drawn again', async () => {
+      const held = heldPull()
+      let releaseNotes: () => void = () => undefined
+      const port = ports(
+        async () => [],
+        () =>
+          new Promise<Listed>((resolve) => {
+            releaseNotes = () => resolve({ ok: true, value: [] })
+          })
+      )
+      readers({ connections: [HCP_CONNECTION], pull: held.pull })
+      const view = profile()
+      await act(async () => undefined)
+      const reads = port.management.list.mock.calls.length
+      const refreshing = () => pullable(view)[0].props.refreshControl.props.refreshing
+      act(() => pullable(view)[0].props.refreshControl.props.onRefresh())
+      expect([held.pull.mock.calls.length, port.management.list.mock.calls.length]).toEqual([1, reads + 1])
+      await act(async () => held.release())
+      expect(refreshing()).toBe(true)
+      await act(async () => releaseNotes())
+      await waitFor(() => expect(refreshing()).toBe(false))
     })
   })
 
@@ -2106,16 +2079,18 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(view.UNSAFE_getByType(ConnectedView).props.until).toBe(formatAgentTime(Date.parse(HCP_VIEW.expiresAt)))
     })
 
-    it("Done is the base Connected view, and See details opens the new connection's details in its place", () => {
+    it("Done is the base Connected view; See details lands on Your profile, with the new reader's details over it", () => {
       const { view, nav } = named({ state: 'approved', view: HCP_VIEW })
       fireEvent.press(view.getByTestId(id('ConnectSeeDetails')))
-      expect(nav.replace).toHaveBeenCalledWith(Screens.HcpAgentDetails, {
+      // Your profile in place of the connect screen, so Back from the details is Your profile (12-05).
+      expect(nav.replace.mock.calls).toEqual([[Screens.YourProfile]])
+      expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpAgentDetails, {
         connectionId: HCP_CLIENT,
         name: 'Notes helper',
       })
-      // not the list, and not the base details
+      // not the AI agents list, and not the base details
       expect(nav.navigate).not.toHaveBeenCalledWith(Screens.AiAgents)
-      expect(nav.replace).not.toHaveBeenCalledWith(Screens.AgentDetails, expect.anything())
+      expect(nav.navigate).not.toHaveBeenCalledWith(Screens.AgentDetails, expect.anything())
     })
 
     it('an end (expired) draws its notice, and Close goes back to the list', () => {
@@ -4919,92 +4894,25 @@ describe('Remove past agents', () => {
       expect(within(rowOf(view, 'Inbox triage')).getByTestId(id('AgentRowRevoke'))).toBeTruthy()
     })
 
-    describe('with Memory access rows', () => {
-      const HOUR = 3_600_000
-      const hcp = (key: string, over: object) => ({ ...HCP_CONNECTION, id: key, name: key, ...over })
-      const hcpEnded = hcp('did:key:z6MkEnded', { expiresAt: new Date(NOW - HOUR).toISOString() })
-      const hcpTelling = hcp('did:key:z6MkTelling', {
-        revokedAt: new Date(NOW - HOUR).toISOString(),
-        notice: { state: 'telling' },
-      })
-      const hcpLive = hcp('did:key:z6MkLive', {})
-      let hcpActions: { remove: jest.Mock; revoke: jest.Mock }
-      const memoryOf = (connections: unknown[]) => {
-        mockHooks.useHcpConnections = jest.fn(() => ({
-          connections,
-          loading: false,
-          refresh: jest.fn(async () => undefined),
-        }))
-      }
-      beforeEach(() => {
-        mockLane.current = 'hcp'
-        hcpActions = {
-          remove: jest.fn(async (handle: string) =>
-            handle === hcpTelling.id ? { ok: false, code: 'noticePending' } : { ok: true }
-          ),
-          revoke: jest.fn(),
-        }
-        const ports = { store: { list: jest.fn(async () => []) } }
-        mockHooks.useHcpPorts = jest.fn(() => ports)
-        mockHooks.useHcpActions = jest.fn(() => hcpActions)
-        mockHooks.useHcpNoticePoll = jest.fn(() => undefined)
-      })
-      afterEach(() => {
-        mockLane.current = undefined
-      })
-
-      it('an ended Memory access row alone shows it; CONTROL: connected rows of both kinds do not', async () => {
+    // 12-05: an ended reader of the profile is not an agent: it is removed on Your profile, never counted here.
+    it('on a VTA serving HCP, an ended reader never shows "Remove all past agents"; CONTROL: an ended agent does', async () => {
+      mockLane.current = 'hcp'
+      try {
+        const ended = { ...HCP_CONNECTION, expiresAt: new Date(NOW - 3_600_000).toISOString() }
+        mockHooks.useHcpConnections = jest.fn(() => ({ connections: [ended], loading: false, refresh: jest.fn() }))
         listOf([connected])
-        memoryOf([hcpEnded])
+        const none = list()
+        await act(async () => undefined)
+        expect(none.queryByTestId(id('AgentListRemoveAllPast'))).toBeNull()
+        expect(none.queryByTestId(id('HcpAgentRow'))).toBeNull()
+        none.unmount()
+        listOf([connected, revoked])
         const shown = list()
         await act(async () => undefined)
         expect(shown.getByTestId(id('AgentListRemoveAllPast'))).toBeTruthy()
-        shown.unmount()
-        memoryOf([hcpLive])
-        const none = list()
-        await act(async () => undefined)
-        expect(none.getAllByTestId(id('HcpAgentRow'))).toHaveLength(1)
-        expect(none.queryByTestId(id('AgentListRemoveAllPast'))).toBeNull()
-      })
-
-      it('removes every past row of both kinds, never asking to discard a notice, and leaves the connected ones', async () => {
-        const spy = withKeyParams()
-        try {
-          listOf([revoked, connected])
-          memoryOf([hcpEnded, hcpLive, hcpTelling])
-          const view = list()
-          await act(async () => undefined)
-          fireEvent.press(view.getByTestId(id('AgentListRemoveAllPast')))
-          expect(lastQuestion().body).toBe(`ConnectedAgents.RemoveAllPastBody ${JSON.stringify({ count: 3 })}`)
-          await lastQuestion().press('ConnectedAgents.Remove')
-          await waitFor(() => expect(hcpActions.remove).toHaveBeenCalledTimes(2))
-          await act(async () => undefined)
-          expect(removed()).toEqual([A])
-          // Each ended row with no options: the one still telling its agent answers noticePending, and stays unasked.
-          expect(hcpActions.remove.mock.calls).toEqual([
-            [hcpEnded.id, undefined],
-            [hcpTelling.id, undefined],
-          ])
-          expect(alert).toHaveBeenCalledTimes(1)
-          expect(view.getAllByTestId(id('HcpAgentRow'))).toHaveLength(3)
-        } finally {
-          spy.mockRestore()
-        }
-      })
-
-      it('one Memory access row that fails does not stop the rest', async () => {
-        hcpActions.remove.mockImplementationOnce(async () => {
-          throw new Error('no answer')
-        })
-        listOf([connected])
-        memoryOf([hcpEnded, hcpTelling])
-        const view = list()
-        await act(async () => undefined)
-        await removeAll(view)
-        await waitFor(() => expect(hcpActions.remove).toHaveBeenCalledTimes(2))
-        expect(hcpActions.remove.mock.calls.map(([handle]) => handle)).toEqual([hcpEnded.id, hcpTelling.id])
-        expect(agentActions.remove).not.toHaveBeenCalled()
-      })
+      } finally {
+        mockLane.current = undefined
+      }
     })
   })
 })

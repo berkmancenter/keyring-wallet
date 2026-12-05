@@ -160,12 +160,17 @@ export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinA
     },
 
     async openAgent(name) {
-      if (!(await existsTestId(d, "HcpAgentList", 3000))) await tapTestId(d, "MyAgent", 30000);
+      // The readers (HCP connections) are on Your profile, never in the AI agents list (12-05): open it from the AI
+      // agents' row.
+      if (!(await existsTestId(d, "YourProfile", 3000))) {
+        if (!(await existsTestId(d, "AiAgentsYourProfile", 3000))) await tapTestId(d, "MyAgent", 30000);
+        await tapTestId(d, "AiAgentsYourProfile", 30000);
+        await waitForTestId(d, "YourProfile", 30000);
+      }
       await waitForTestId(d, "HcpAgentRow", 60000);
-      // A Memory access row's top is one accessible pressable (HcpAgentRowOpen in MemoryAccessRow), labelled
-      // "<name>, AI agent, Memory access", so its texts are not nodes of their own: it is found by its testID and that
-      // label. An agent of both kinds also has a base row with the same name; the testID keeps to the Memory access
-      // one. The name is this run's, so an earlier run's row never matches.
+      // A reader's row top is one accessible pressable (HcpAgentRowOpen in MemoryAccessRow), labelled
+      // "<name>, <until when it can read>", so its texts are not nodes of their own: it is found by its testID and that
+      // label. The name is this run's, so an earlier run's row never matches.
       const label = JSON.stringify(`${name},`);
       const openId = JSON.stringify(`${PREFIX}HcpAgentRowOpen`);
       // Earlier runs' rows show at once; this run's can come a moment later, so look for up to 30 s.
@@ -223,8 +228,8 @@ export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinA
     },
 
     async toList() {
-      for (let i = 0; i < 3 && !(await existsTestId(d, "HcpAgentList", 1000)); i++) await d.back();
-      await waitForTestId(d, "HcpAgentList", 30000);
+      for (let i = 0; i < 3 && !(await existsTestId(d, "YourProfile", 1000)); i++) await d.back();
+      await waitForTestId(d, "YourProfile", 30000);
     },
 
     async noticeLine(name) {

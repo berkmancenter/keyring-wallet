@@ -1,5 +1,5 @@
 /**
- * The Temporary access list on My Agent, over a real `HcpConnectionStore` on in-memory records and a fake VTA: a
+ * The readers on Your profile (12-05), over a real `HcpConnectionStore` on in-memory records and a fake VTA: a
  * connection recorded while the screen stays mounted appears on the return from the connect, and while the screen is
  * shown without one.
  */
@@ -25,7 +25,7 @@ import {
   THREAD,
 } from '../../../modules/connected-agents/hcp/__tests__/fixtures/hcpApproval'
 import { testIdWithKey } from '../../../utils/testable'
-import AiAgentsScreen, { HCP_LIST_POLL_MS } from '../AiAgentsScreen'
+import YourProfileScreen, { HCP_LIST_POLL_MS } from '../YourProfileScreen'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 jest.mock('../../../modules/connected-agents/hcp/useHcpLane', () => ({
@@ -70,7 +70,7 @@ function setup() {
     clock: () => NOW,
   } as unknown as ConnectedAgentsServices
   const listeners: Record<string, (() => void)[]> = {}
-  // The screen is focused when the list mounts (it follows the lane check), so no focus event reaches it first.
+  // The screen is focused when it mounts, so no focus event reaches it first.
   const nav = {
     navigate: jest.fn(),
     replace: jest.fn(),
@@ -85,7 +85,7 @@ function setup() {
     <BasicAppContext>
       <ConnectedAgentsProvider services={services}>
         <HcpPortsProvider ports={ports}>
-          <AiAgentsScreen
+          <YourProfileScreen
             {...({ navigation: nav, route: { key: 'r', name: 'r' } } as unknown as { navigation: never; route: never })}
           />
         </HcpPortsProvider>
@@ -95,7 +95,7 @@ function setup() {
   return { store, view, focus: () => act(() => listeners.focus?.forEach((fn) => fn())) }
 }
 
-describe('the Temporary access list refreshes while My Agent stays mounted', () => {
+describe('the readers on Your profile refresh while it stays mounted', () => {
   beforeEach(() => {
     setAgentConnectEnabled(true)
     setHcpEnabled(true)
@@ -108,7 +108,7 @@ describe('the Temporary access list refreshes while My Agent stays mounted', () 
 
   it('a connection recorded while away shows on the first return from the connect', async () => {
     const { store, view, focus } = setup()
-    await waitFor(() => expect(view.getByTestId(id('AgentListNone'))).toBeTruthy())
+    await waitFor(() => expect(view.getByTestId(id('YourProfileNoReaders'))).toBeTruthy())
     await store.put(connection())
     expect(view.queryByTestId(id('HcpAgentRow'))).toBeNull()
     await focus()
@@ -118,7 +118,7 @@ describe('the Temporary access list refreshes while My Agent stays mounted', () 
   it('a connection recorded with no return shows within one poll while the screen is shown', async () => {
     jest.useFakeTimers()
     const { store, view } = setup()
-    await waitFor(() => expect(view.getByTestId(id('AgentListNone'))).toBeTruthy())
+    await waitFor(() => expect(view.getByTestId(id('YourProfileNoReaders'))).toBeTruthy())
     await store.put(connection())
     await act(async () => {
       jest.advanceTimersByTime(HCP_LIST_POLL_MS)
