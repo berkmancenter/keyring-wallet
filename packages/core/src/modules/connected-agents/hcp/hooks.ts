@@ -9,6 +9,8 @@
  * - {@link useHcpActions}: Revoke (`./revoke.ts`) and a new memory (`./newMemory.ts`).
  * - {@link useHcpNoticePoll}: after a revoke, whether the client was told (`./revoke.ts`'s `useHcpNotice`).
  * - {@link useHcpWhatItSaw}: "What <name> saw", the audit and summary reads as `./whatItSaw/view.ts`'s view model.
+ * - {@link useHcpReadNotes}: the notes behind a read on that screen, fetched only when the person opens the read
+ *   (`./whatItSaw/notes.ts`).
  * - {@link useHcpAnswers}: "Answers other people" on the agent's details (`./answersOn/view.ts`, C5).
  * - {@link useHcpKeepConnected}: "Keep it connected" (`./keepConnected.ts`): whether the VTA serves the act, and the act.
  *
@@ -62,6 +64,7 @@ import type { HcpConnection, HcpConnectLink } from './types'
 import { hcpVtaPort, type HcpVtaPort } from './vtaPort'
 import { readHcpAudit } from './whatItSaw/audit'
 import { type HcpManagementPort, hcpManagementPort } from './memories/managementPort'
+import { createHcpNotesCache, type HcpNoteState, type HcpWhatItSawNotes } from './whatItSaw/notes'
 import { readHcpSummary } from './whatItSaw/summary'
 import { hcpWhatItSawView, type HcpWhatItSawResult } from './whatItSaw/view'
 
@@ -428,6 +431,24 @@ export function useHcpWhatItSaw(id: string, name: string): { view?: HcpWhatItSaw
   }, [port, store, clock, id, name, round])
   const retry = useCallback(() => setRound((r) => r + 1), [])
   return { view, retry }
+}
+
+const NO_NOTES: ReadonlyMap<string, HcpNoteState> = new Map()
+const noSubscription = () => () => undefined
+
+/**
+ * The notes behind the reads of "What <name> saw" (`./whatItSaw/notes.ts`), over this phone's management port: one
+ * cache per screen, so a note is fetched once while the screen is open and never again on a redraw, and dropped with
+ * the screen. Nothing is fetched until the view asks, which it does only when the person opens a read. Undefined
+ * without a management port: then no read opens.
+ */
+export function useHcpReadNotes(): HcpWhatItSawNotes | undefined {
+  const { management } = useHcpPorts()
+  const cache = useMemo(() => (management ? createHcpNotesCache(management) : undefined), [management])
+  const subscribe = useMemo(() => (cache ? cache.subscribe : noSubscription), [cache])
+  const snapshot = useMemo(() => (cache ? cache.snapshot : () => NO_NOTES), [cache])
+  const states = useSyncExternalStore(subscribe, snapshot)
+  return useMemo(() => (cache ? { states, load: cache.load, retry: cache.retry } : undefined), [cache, states])
 }
 
 /**

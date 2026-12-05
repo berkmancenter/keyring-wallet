@@ -35,7 +35,21 @@ const ADDED: WhatItSawCopyKey[] = [
 ]
 /** The design's own words, beyond the brief: frame 52's shorter label for the action that opens the screen. */
 const DESIGN: [WhatItSawCopyKey, string][] = [['WhatItSawAction', 'What it read']]
-const KEYS = [...BRIEF.map(([k]) => k), ...ADDED, ...DESIGN.map(([k]) => k)]
+/** The notes behind an opened read: two lines of approved English, and two small PROPOSED ones. */
+const NOTES_APPROVED: [WhatItSawCopyKey, string][] = [
+  ['WhatItSawNoteChanged', 'Changed since it was read'],
+  ['WhatItSawNoteDeleted', "A note you've since deleted"],
+]
+const NOTES_PROPOSED: [WhatItSawCopyKey, string][] = [
+  ['WhatItSawNoteFailed', "Couldn't load this note"],
+  ['WhatItSawShowAll', 'Show all'],
+]
+const KEYS = [
+  ...BRIEF.map(([k]) => k),
+  ...ADDED,
+  ...DESIGN.map(([k]) => k),
+  ...[...NOTES_APPROVED, ...NOTES_PROPOSED].map(([k]) => k),
+]
 const RETRY = /try again|again|retry|réessa|relance|de nouveau|à nouveau|tente de novo|novamente|de novo/i
 const FORBIDDEN = /instant|encrypted|private|no trace/i
 
@@ -68,6 +82,14 @@ describe('WHAT_IT_SAW_COPY', () => {
       expect(WHAT_IT_SAW_COPY[key].source).toBe('canvas frame 52')
       expect(WHAT_IT_SAW_COPY[key].en).toBe(english)
     }
+  })
+
+  it('the notes lines hold their English: the two approved ones as approved, the two small ones PROPOSED', () => {
+    for (const [key, english] of NOTES_APPROVED) {
+      expect(WHAT_IT_SAW_COPY[key]).toMatchObject({ en: english, source: 'approved English (2026-12-05)' })
+    }
+    for (const [key, english] of NOTES_PROPOSED)
+      expect(WHAT_IT_SAW_COPY[key]).toMatchObject({ en: english, source: 'PROPOSED' })
   })
 
   it('the refusal is a key of its own, distinct from unreachable, and offers no retry in any language', () => {
