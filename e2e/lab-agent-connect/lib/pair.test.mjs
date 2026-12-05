@@ -22,7 +22,7 @@ const ctx = { ...DRY_CONTEXT, runDir: "/lab/runs/1", vtaDid: "did:webvh:QmV:vta.
 
 const TEMP = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
 const LINK = `https://link.trustoverip.org/t#_from=${encodeURIComponent(TEMP)}&_id=Q1x2&_exp=1796000000&_type=/vti/flow/agent-connect/0.1`;
-/** What the plugin's `pair` printed before b787eb2db (src/main.rs at 0dea8ca), the QR drawn as block characters. */
+/** What the plugin's default `pair` prints (src/main.rs at f00e427; the same as before b787eb2db), the QR drawn as block characters. */
 const PRINTED_OLD = [
   "Scan this with Keyring on your phone, or open the link there:",
   "",
@@ -36,7 +36,7 @@ const PRINTED_OLD = [
   "",
   "Waiting for your approval on the phone. The link works for 300 s.",
 ].join("\n");
-/** What the pinned `pair` prints (src/main.rs and src/connect/pair_protocol/terminal.rs at b787eb2db) once the phone has scanned. */
+/** What the pinned `pair --d63` prints (src/main.rs and src/connect/pair_protocol/terminal.rs at f00e427) once the phone has scanned. */
 const PRINTED = [
   "Scan this with Keyring on your phone, or open the link there:",
   "",
@@ -56,7 +56,7 @@ const PRINTED = [
 
 // ---- the terminal -----------------------------------------------------------------------------------------------------
 
-test("the pinned pair's output: the link, the temporary DID and the six-digit number as printed, '004 217'", () => {
+test("the pinned pair --d63 output: the link, the temporary DID and the six-digit number as printed, '004 217'", () => {
   const o = readPairOutput(PRINTED);
   assert.equal(o.link, LINK);
   assert.equal(o.flow, "agent-connect");
@@ -70,7 +70,7 @@ test("the pinned pair's output: the link, the temporary DID and the six-digit nu
   assert.deepEqual(nextAfterLink("number", o), { action: "typeNumber", number: "004217" });
 });
 
-test("the plugin's output before b787eb2db: the link, the VTA, the temporary DID, and no number (the P0 fallback)", () => {
+test("the plugin's default pair output (and before b787eb2db): the link, the VTA, the temporary DID, and no number (the P0 fallback)", () => {
   const o = readPairOutput(PRINTED_OLD);
   assert.equal(o.link, LINK);
   assert.equal(o.vtaDid, "did:webvh:QmV:vta.lab.example");
@@ -103,6 +103,8 @@ test("the plugin's own refusals are read in its words", () => {
   assert.equal(refusalOf("Error: this machine is set up for the VTA did:a, not did:b. A pairing ...").why, "the plugin is set up for another VTA");
   assert.equal(refusalOf("Error: a pairing is already under way for did:key:x at did:a.").why, "a pairing is already under way (the plugin's own state; never --force here)");
   assert.equal(refusalOf("Error: the two VTA DIDs you typed differ, so nothing was started.").why, "the VTA DID typed again differs");
+  const second = refusalOf("Error: this machine already has a finished pairing with did:webvh:QmV:vta (the agent Lab agent (paired 2026-12-05), did:key:z6MkOld). Pairing again would give it a new key. Nothing was changed. Run `vta-agent-memory pair --force` to replace it, or `vta-agent-memory pair --name <other name>` to add a second agent.");
+  assert.match(second.why, /already has a working pairing.*never --force/);
   assert.equal(refusalOf("Error: something else").why, "the plugin stopped");
   assert.equal(refusalOf(PRINTED_OLD), null);
 });
