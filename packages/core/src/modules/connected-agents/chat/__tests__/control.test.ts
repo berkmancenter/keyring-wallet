@@ -238,6 +238,7 @@ describe("Keyring's four types round-trip through the envelope", () => {
       answersOthers: true,
       handle: t.record.handle,
       locale: 'en',
+      memories: ['keyring-memory-educat1on', 'keyring-memory-hea1thcar'],
     })
   })
 
@@ -248,6 +249,48 @@ describe("Keyring's four types round-trip through the envelope", () => {
     const [{ plaintext }] = t.sent
     expect((await t.agentReads(plaintext)).result).toBe('ok')
     expect(body(plaintext).payload).toMatchObject({ defaultMemory: 'keyring-agent-bbbbbbbbbb' })
+  })
+
+  it('settings: memories lists every memory the record holds, its own and any granted later, in order', async () => {
+    const t = setup()
+    await connectedWithGrant(t, { memoryContexts: ['keyring-agent-bbbbbbbbbb', 'keyring-memory-aaaaaaaaaa'] })
+    await t.control.sendSettings(t.record.id, { locale: 'en' })
+    const [{ plaintext }] = t.sent
+    expect((await t.agentReads(plaintext)).result).toBe('ok')
+    expect(body(plaintext).payload).toMatchObject({
+      memories: ['keyring-agent-bbbbbbbbbb', 'keyring-memory-aaaaaaaaaa'],
+    })
+  })
+
+  it('settings, CONTROL: a room persona context on the entry is never in memories, nor the persona or VTA context', async () => {
+    const t = setup()
+    const room = {
+      roomId: 'did:webvh:QmRoom:rooms.example',
+      hostDid: 'did:webvh:QmHost:h.example',
+      name: 'Book club',
+      tier: 'open' as const,
+      addedAt: '2026-12-05T08:00:00.000Z',
+      personaDid: 'did:webvh:QmAda:ada.example',
+      // A persona's context can be whatever the VTA lists first, so it is excluded by name, not only by its form.
+      personaContext: 'did-git-sign',
+    }
+    await connectedWithGrant(t, {
+      rooms: [room],
+      contexts: ['keyring-memory-aaaaaaaaaa', 'did-git-sign', 'keyring'],
+      // Contexts that must never reach the plugin's recall, even were they on the record's memories.
+      memoryContexts: ['keyring-memory-aaaaaaaaaa', 'did-git-sign', 'keyring', 'keyring/child', 'vta'],
+    })
+    await t.control.sendSettings(t.record.id, { locale: 'en' })
+    const [{ plaintext }] = t.sent
+    expect(body(plaintext).payload).toMatchObject({ memories: ['keyring-memory-aaaaaaaaaa'] })
+  })
+
+  it('settings, CONTROL: an agent with no memory gets an empty list, so the plugin recalls nothing it was not given', async () => {
+    const t = setup()
+    await connectedWithGrant(t, { memoryContexts: [] })
+    await t.control.sendSettings(t.record.id, { locale: 'en' })
+    const [{ plaintext }] = t.sent
+    expect(body(plaintext).payload).toMatchObject({ memories: [] })
   })
 
   it('settings, control: an agent with no memory of its own (paired before) gets no defaultMemory', async () => {
@@ -1114,7 +1157,12 @@ describe('settings with an intent (fb-P1e)', () => {
     t.advance(200)
     await t.control.sendSettings(t.record.id)
     const off = await t.control.intentFor(t.record.id, ENVELOPE_TYPE.settings)
-    expect(off?.payload).toEqual({ answersOthers: false, locale: 'fr', handle: t.record.handle })
+    expect(off?.payload).toEqual({
+      answersOthers: false,
+      locale: 'fr',
+      handle: t.record.handle,
+      memories: t.record.memoryContexts,
+    })
     expect(off?.sentAt).toBeUndefined()
 
     t.answerWith(async (plaintext) => ({ result: 'sent', id: plaintext.id!, settled: 'fenced' as const }))
@@ -1132,7 +1180,7 @@ describe('settings with an intent (fb-P1e)', () => {
     expect(await t.control.resendPending()).toEqual({ sent: [], pending: [], dropped: [] })
   })
 
-  it('every send carries all four members, locale always: the one given, else the one last intended, else en', async () => {
+  it('every send carries all its members, locale always: the one given, else the one last intended, else en', async () => {
     const t = setup()
     await connectedWithGrant(t)
     await t.control.sendSettings(t.record.id)
@@ -1141,6 +1189,7 @@ describe('settings with an intent (fb-P1e)', () => {
       answersOthers: false,
       locale: 'en',
       handle: t.record.handle,
+      memories: t.record.memoryContexts,
     })
     await t.control.sendSettings(t.record.id, { locale: 'pt-br' })
     t.advance(MINUTE)
