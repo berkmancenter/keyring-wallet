@@ -32,11 +32,38 @@
 // server-side packages) raises nothing, whatever its lines say.
 // policy "store" moves an "ota" change to "store" (listed under "held"); policy "strict" moves it to "ota-strict"
 // (listed under "strict"); policy "advisory" (or none) is shown only. Store wins over strict.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { shadow as storedDeletesShadow, wouldHold } from './storedDeletes.mjs';
+import { FLAG as STORED_DELETES } from './storedDeletes.mjs';
+
+/**
+ * The stored-deletes shadow (storedDeletes.mjs), run as a child process with a heap cap and a timeout, so neither can
+ * end tier.mjs: a non-zero exit, a signal, a timeout or output that is not its JSON is { available: false, reason }.
+ * TIER_SHADOW_HEAP_MB and TIER_SHADOW_TIMEOUT_MS change the two limits (tests force a timeout with them).
+ */
+export function storedDeletesShadow(range, { repo = repoRoot } = {}) {
+  const heap = Number(process.env.TIER_SHADOW_HEAP_MB) || 3072;
+  const timeout = Number(process.env.TIER_SHADOW_TIMEOUT_MS) || 180_000;
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const r = spawnSync(process.execPath, [`--max-old-space-size=${heap}`, path.join(repo, 'scripts', 'release', 'storedDeletes.mjs'), '--range', range], {
+    encoding: 'utf8',
+    timeout,
+    maxBuffer: 64 * 1024 * 1024,
+    env,
+  });
+  if (r.error && r.error.code === 'ETIMEDOUT') return { available: false, reason: `the type pass ran past ${timeout} ms` };
+  if (r.error) return { available: false, reason: `the type pass could not start: ${r.error.message}` };
+  if (r.signal) return { available: false, reason: `the type pass ended on ${r.signal}` };
+  if (r.status !== 0) return { available: false, reason: `the type pass exited ${r.status}: ${String(r.stderr).trim().split('\n').pop() || 'no message'}` };
+  try {
+    return JSON.parse(r.stdout);
+  } catch {
+    return { available: false, reason: 'the type pass printed something other than its JSON' };
+  }
+}
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -290,12 +317,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     // SHADOW (12-05): the type-aware "deletes stored records" pass (storedDeletes.mjs), printed beside the verdict and
     // never changing it, so the next cuts can compare the two. It needs typescript and the range's tip on disk.
     if (arg('--range')) {
-      try {
-        const s = storedDeletesShadow(arg('--range'), { repo: repoRoot });
-        r.shadow = { ...s, wouldHold: wouldHold(s) };
-      } catch (e) {
-        r.shadow = { available: false, reason: `the type pass failed: ${String(e.message).split('\n')[0]}` };
-      }
+      r.shadow = storedDeletesShadow(arg('--range'));
     }
     if (process.argv.includes('--json')) console.log(JSON.stringify(r, null, 2));
     else {
@@ -308,10 +330,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       console.log(`tier=${r.tier}${why}`);
       if (r.shadow) {
         const s = r.shadow;
-        if (!s.available) console.log(`shadow ${'deletes stored records'} (type pass): unavailable, ${s.reason}; the verdict above is the regex's`);
+        if (!s.available) console.log(`shadow ${STORED_DELETES} (type pass): unavailable, ${s.reason}; the verdict above is the regex's`);
         else {
           for (const f of s.findings) console.log(`shadow   ${f.file}:${f.line} via ${f.via}${f.exempt ? ` (exempt: ${f.exempt})` : f.transient ? ` (${f.transient})` : ''}`);
-          console.log(`shadow deletes stored records (type pass, ${s.ms} ms): ${s.findings.length} call(s); would ${s.wouldHold ? '' : 'not '}hold; the verdict above is the regex's`);
+          console.log(`shadow ${STORED_DELETES} (type pass, ${s.ms} ms): ${s.findings.length} call(s); would ${s.wouldHold ? '' : 'not '}hold; the verdict above is the regex's`);
         }
       }
     }

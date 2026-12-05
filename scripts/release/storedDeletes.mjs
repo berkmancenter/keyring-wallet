@@ -19,6 +19,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const FLAG = 'deletes stored records';
 
@@ -243,3 +244,21 @@ export function shadow(range, { repo }) {
 
 /** Whether the shadow's findings would hold a change back: any flagged line with no exemption. */
 export const wouldHold = (r) => !!(r && r.available && r.findings.some((f) => !f.exempt && !f.transient));
+
+/**
+ * As a command, `node storedDeletes.mjs --range <a>..<b>`: the shadow as JSON on stdout. tier.mjs runs it as a child
+ * process (a heap cap and a timeout), so running out of memory or time ends the child and leaves tier.mjs's verdict
+ * standing: in-process, a V8 out-of-memory error cannot be caught.
+ */
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const i = process.argv.indexOf('--range');
+  const range = i > 0 ? process.argv[i + 1] : undefined;
+  if (!range) {
+    console.error('usage: storedDeletes.mjs --range <a>..<b>');
+    process.exitCode = 64;
+  } else {
+    const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+    const r = shadow(range, { repo });
+    process.stdout.write(JSON.stringify({ ...r, wouldHold: wouldHold(r) }));
+  }
+}

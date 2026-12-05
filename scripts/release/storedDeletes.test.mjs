@@ -122,7 +122,8 @@ test("the type pass reads the working tree only when it is the range's tip", (t)
   assert.match(treeIsTip(dir, tip), /not the range's tip/);
 });
 
-test('tier.mjs: the shadow is printed beside the verdict and never changes it (here, the pass cannot run)', (t) => {
+/** tier.mjs --range --json in a throwaway repository with the release tooling, a store delete by name added. */
+function tierRun(t, extraEnv = {}) {
   const { dir, git } = tempRepo(t);
   // A copy of the release tooling in a repository with no node_modules: the type pass is unavailable there.
   const release = path.join(dir, 'scripts', 'release');
@@ -143,18 +144,36 @@ test('tier.mjs: the shadow is printed beside the verdict and never changes it (h
   let out = '';
   try {
     // Without the test runner's own variable: a child node that inherits it reports to the runner, not to stdout.
-    const env = { ...process.env };
+    const env = { ...process.env, ...extraEnv };
     delete env.NODE_TEST_CONTEXT;
     out = execFileSync('node', [path.join(release, 'tier.mjs'), '--range', `${base}..${tip}`, '--json'], { encoding: 'utf8', env });
   } catch (e) {
     out = e.stdout;
     if (!out) throw new Error(`tier.mjs printed nothing: ${e.stderr}`);
   }
-  const r = JSON.parse(out);
+  return JSON.parse(out);
+}
+
+test('tier.mjs: the shadow is printed beside the verdict and never changes it (here, the pass cannot run)', (t) => {
+  const r = tierRun(t);
   assert.equal(r.tier, 'store', "the regex's verdict, unchanged: store.remove( reads as a stored delete");
   assert.deepEqual(r.held, ['deletes stored records']);
   // Unavailable either way: no typescript reachable from this repository, or (one found above it) no core tsconfig here.
   assert.equal(r.shadow.available, false);
   assert.match(r.shadow.reason, /typescript is not installed|no packages\/core\/tsconfig\.json/);
   assert.equal(r.shadow.wouldHold, false);
+});
+
+test('tier.mjs: a type pass that dies (out of memory) or runs out of time reads unavailable; the verdict stands', (t) => {
+  for (const [env, why] of [
+    [{ TIER_SHADOW_HEAP_MB: '1' }, /exited|ended on/],
+    [{ TIER_SHADOW_TIMEOUT_MS: '1' }, /ran past 1 ms/],
+  ]) {
+    const r = tierRun(t, env);
+    assert.equal(r.tier, 'store', `the regex's verdict, unchanged (${JSON.stringify(env)})`);
+    assert.deepEqual(r.held, ['deletes stored records']);
+    assert.equal(r.shadow.available, false);
+    assert.match(r.shadow.reason, why);
+    assert.equal(r.error, undefined, 'tier.mjs itself did not fail');
+  }
 });
