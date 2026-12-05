@@ -2903,7 +2903,7 @@
   },
   "VtaAsk": {
     "ConfirmTitle": "Dizer a {{site}} qual VTA consultar?",
-    "ConfirmBody": "O Keyring envia agora ao site o endereço do seu VTA, antes de você aprovar qualquer coisa. O site ainda não pode ver nada no seu VTA até você aprovar. Nada é enviado antes de você tocar em Sim.",
+    "ConfirmBody": "O Keyring envia agora ao site o endereço do seu VTA, antes de você aprovar qualquer coisa. O site ainda não pode ver nada no seu VTA até você aprovar. Se você tocar em Não, o site só fica sabendo que a resposta é não.",
     "ThisSite": "este site",
     "Name": "O nome do site",
     "NameChecked": "Este nome foi verificado?",

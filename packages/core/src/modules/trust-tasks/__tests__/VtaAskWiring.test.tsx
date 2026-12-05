@@ -101,7 +101,11 @@ it('Yes sends through the one-time address, never through the shared session', a
   expect(mockSent).toHaveLength(1)
   expect(mockSent[0].from).toBe(ONE_TIME)
   expect(mockSent[0].to).toBe(SITE)
-  expect(mockSent[0].message).toMatchObject({ from: ONE_TIME, body: { id: ID, vtaDid: VTA } })
+  expect(mockSent[0].message).toMatchObject({
+    type: 'keyring/hcp/vta-answer/1.0',
+    from: ONE_TIME,
+    body: { id: ID, vtaDid: VTA, decision: 'yes' },
+  })
   expect(JSON.stringify(mockSent[0].message)).not.toContain(PERSONA)
   expect(tree.getByText('VtaAsk.Sent')).toBeTruthy()
   // The one-time address was made on the mediator the site's document names.

@@ -34,10 +34,12 @@ import { TRIGGER_UI_MESSAGE_KEYS } from '../module/triggerLink'
 import { vtaAgent } from '../module/vtaAgent'
 import {
   answerVtaAsk,
+  declineVtaAsk,
   appUsedVtaAskIds,
   previewVtaAsk,
   type VtaAskPreview,
   type VtaAskPreviewResult,
+  type VtaAskDeps,
   type VtaAskSendResult,
 } from '../module/vtaAsk'
 import { sendFromOneTimeAddress } from '../module/vtaAskSend'
@@ -46,25 +48,30 @@ import { VtaAskIds } from './VtaAsk.ids'
 
 const id = (key: string) => testIdWithKey(key)
 
-/** The two things the screen does, so a test can stand in for both. */
+/** The three things the screen does, so a test can stand in for them. */
 export interface VtaAskSteps {
   preview: (link: string) => VtaAskPreviewResult
   answer: (link: string) => Promise<VtaAskSendResult>
+  /** No: tell the site no, so it can stop waiting. */
+  decline: (link: string) => Promise<unknown>
 }
 
 /** The real steps: the VTA this phone is linked to, sent from a one-time address (vtaAskSend.ts). */
-export const appVtaAskSteps = (agent: Agent): VtaAskSteps => ({
-  preview: (link) => previewVtaAsk(link),
-  answer: (link) =>
-    answerVtaAsk(link, {
-      vtaDid: () => {
-        const { link: vtaLink } = vtaAgent.getState()
-        return vtaLink.kind === 'linked' ? vtaLink.vtaDid : undefined
-      },
-      sendOnce: (siteDid, type, body, options) => sendFromOneTimeAddress(agent, siteDid, type, body, options),
-      used: appUsedVtaAskIds,
-    }),
-})
+export const appVtaAskSteps = (agent: Agent): VtaAskSteps => {
+  const deps: VtaAskDeps = {
+    vtaDid: () => {
+      const { link: vtaLink } = vtaAgent.getState()
+      return vtaLink.kind === 'linked' ? vtaLink.vtaDid : undefined
+    },
+    sendOnce: (siteDid, type, body, options) => sendFromOneTimeAddress(agent, siteDid, type, body, options),
+    used: appUsedVtaAskIds,
+  }
+  return {
+    preview: (link) => previewVtaAsk(link),
+    answer: (link) => answerVtaAsk(link, deps),
+    decline: (link) => declineVtaAsk(link, deps),
+  }
+}
 
 /** The words for how a Yes ended. */
 const RESULT_KEYS: Record<VtaAskSendResult['kind'], string> = {
@@ -131,6 +138,15 @@ export const VtaAskFlow: React.FC<{
     } catch {
       setStep({ kind: 'ended', messageKey: RESULT_KEYS.failed })
     }
+  }
+
+  // No: the site is told no, then the screen closes. A "no" that cannot be sent still closes: the code expires.
+  const no = async () => {
+    if (!link || pressed.current) return
+    pressed.current = true
+    // The question stays on screen meanwhile: "Sending your VTA's address" would be wrong for a no.
+    await steps.decline(link).catch(() => undefined)
+    onClose()
   }
 
   const styles = useMemo(
@@ -210,7 +226,7 @@ export const VtaAskFlow: React.FC<{
                 accessibilityLabel={t('VtaAsk.No')}
                 testID={id(VtaAskIds.no)}
                 buttonType={ButtonType.Secondary}
-                onPress={onClose}
+                onPress={no}
               />
             </View>
           </View>

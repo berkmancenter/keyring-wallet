@@ -10,7 +10,8 @@
  *   the person reaches the site.
  * - **Once per code:** the phone keeps each answered code's id until the code expires, so scanning the same code
  *   again cannot send a second answer. A send that fails frees its id, so the person can try again.
- * - **No:** nothing is sent. The code expires on the site's side.
+ * - **No:** the site is told no, and nothing else: `{ id, decision: 'no' }`, from a one-time address too, so it can
+ *   stop waiting. If that cannot be sent, the code simply expires on the site's side.
  * - **One scan for an agent:** a code may also name the agent the site connects, by its `did:key` in `_agent`, with the
  *   agent's request id (a lower-case v4 UUID) as the code's `_id`. Then, once the address is sent, the answer carries
  *   the HCP connect link for that agent and request ({@link hcpConnectLink}), and the screen goes straight on to
@@ -110,7 +111,18 @@ export const appUsedVtaAskIds: UsedVtaAskIds = {
 }
 
 /** The answer's body: the code's one-time id and the VTA's DID, nothing else. */
-export const vtaAskAnswer = (id: string, vtaDid: string): Record<string, unknown> => ({ id, vtaDid })
+export const vtaAskAnswer = (id: string, vtaDid: string): Record<string, unknown> => ({ id, vtaDid, decision: 'yes' })
+
+/** The answer to No: the code's one-time id and the decision, with no VTA address. */
+export const vtaAskDecline = (id: string): Record<string, unknown> => ({ id, decision: 'no' })
+
+/** How a No ended. */
+export type VtaAskDeclineResult =
+  | { kind: 'declined' }
+  | { kind: 'expired' }
+  | { kind: 'invalid' }
+  | { kind: 'used' }
+  | { kind: 'failed' }
 
 /** The value of one fragment member, decoded, or undefined (absent, twice, or not decodable). */
 function fragmentValue(link: string, name: string): string | undefined {
@@ -178,6 +190,28 @@ export function previewVtaAsk(link: string, now: number = nowSeconds()): VtaAskP
   }
 }
 
+/**
+ * Send one answer for a code that was read: once per code (the id is kept before sending, so a second scan cannot
+ * send while the first is on its way), from a one-time address, living no longer than the code. A send that fails
+ * frees the id, so the person can scan the code and try once more.
+ */
+async function sendAnswer(
+  read: { from: string; id: string; exp: number },
+  body: Record<string, unknown>,
+  deps: VtaAskDeps,
+  now: number
+): Promise<'sent' | 'used' | 'failed'> {
+  if (await deps.used.has(read.id, now)) return 'used'
+  await deps.used.add(read.id, read.exp, now)
+  try {
+    await deps.sendOnce(read.from, VTA_ASK_ANSWER_TYPE, body, { expiresInSec: Math.max(1, read.exp - now) })
+    return 'sent'
+  } catch {
+    await deps.used.remove(read.id).catch(() => undefined)
+    return 'failed'
+  }
+}
+
 /** The person said Yes: read the code again and send the site the VTA's address. */
 export async function answerVtaAsk(link: string, deps: VtaAskDeps): Promise<VtaAskSendResult> {
   const now = (deps.now ?? nowSeconds)()
@@ -185,18 +219,16 @@ export async function answerVtaAsk(link: string, deps: VtaAskDeps): Promise<VtaA
   if (!read.ok) return read.ui === 'expired' ? { kind: 'expired' } : { kind: 'invalid' }
   const vtaDid = deps.vtaDid()
   if (!vtaDid) return { kind: 'no-vta' }
-  // Kept before sending, so a second scan of the same code cannot send while the first is on its way.
-  if (await deps.used.has(read.id, now)) return { kind: 'used' }
-  await deps.used.add(read.id, read.exp, now)
-  try {
-    // The message lives no longer than the code: an answer that arrives after it is of no use to the site.
-    await deps.sendOnce(read.from, VTA_ASK_ANSWER_TYPE, vtaAskAnswer(read.id, vtaDid), {
-      expiresInSec: Math.max(1, read.exp - now),
-    })
-    return read.hcpLink ? { kind: 'sent', hcpLink: read.hcpLink } : { kind: 'sent' }
-  } catch {
-    // Not sent: the id is free again, so the person can scan the code and try once more.
-    await deps.used.remove(read.id).catch(() => undefined)
-    return { kind: 'failed' }
-  }
+  const sent = await sendAnswer(read, vtaAskAnswer(read.id, vtaDid), deps, now)
+  if (sent !== 'sent') return { kind: sent }
+  return read.hcpLink ? { kind: 'sent', hcpLink: read.hcpLink } : { kind: 'sent' }
+}
+
+/** The person said No: tell the site no, so it can stop waiting. No VTA address goes with it. */
+export async function declineVtaAsk(link: string, deps: VtaAskDeps): Promise<VtaAskDeclineResult> {
+  const now = (deps.now ?? nowSeconds)()
+  const read = readVtaAsk(link, now)
+  if (!read.ok) return read.ui === 'expired' ? { kind: 'expired' } : { kind: 'invalid' }
+  const sent = await sendAnswer(read, vtaAskDecline(read.id), deps, now)
+  return sent === 'sent' ? { kind: 'declined' } : { kind: sent }
 }

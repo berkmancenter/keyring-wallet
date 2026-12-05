@@ -2987,7 +2987,7 @@
   },
   "VtaAsk": {
     "ConfirmTitle": "Indiquer à {{site}} quel VTA interroger ?",
-    "ConfirmBody": "Keyring envoie tout de suite au site l'adresse de votre VTA, avant que vous approuviez quoi que ce soit. Le site ne peut toujours rien voir dans votre VTA tant que vous ne l'avez pas approuvé. Rien n'est envoyé avant que vous touchiez Oui.",
+    "ConfirmBody": "Keyring envoie tout de suite au site l'adresse de votre VTA, avant que vous approuviez quoi que ce soit. Le site ne peut toujours rien voir dans votre VTA tant que vous ne l'avez pas approuvé. Si vous touchez Non, le site apprend seulement que c'est non.",
     "ThisSite": "ce site",
     "Name": "Le nom du site",
     "NameChecked": "Ce nom est-il vérifié ?",

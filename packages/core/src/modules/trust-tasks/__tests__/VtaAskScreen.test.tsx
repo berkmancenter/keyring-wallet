@@ -21,6 +21,7 @@ const steps = (over: Partial<VtaAskSteps> = {}): jest.Mocked<VtaAskSteps> =>
   ({
     preview: jest.fn(() => ({ kind: 'ready', preview: PREVIEW })),
     answer: jest.fn(async () => ({ kind: 'sent' })),
+    decline: jest.fn(async () => ({ kind: 'declined' })),
     ...over,
   }) as jest.Mocked<VtaAskSteps>
 
@@ -77,12 +78,24 @@ describe('the question', () => {
 })
 
 describe('the answer', () => {
-  it('No closes the screen and sends nothing', async () => {
+  it('No tells the site no once, sends no address, and closes the screen', async () => {
     const s = steps()
     const tree = await show(s)
+    const no = tree.getByTestId(id(VtaAskIds.no))
+    await act(async () => {
+      fireEvent.press(no)
+      fireEvent.press(no)
+    })
+    expect(s.decline).toHaveBeenCalledTimes(1)
+    expect(s.decline).toHaveBeenCalledWith(LINK)
+    expect(s.answer).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('No still closes the screen when the no cannot be sent', async () => {
+    const tree = await show(steps({ decline: jest.fn(async () => Promise.reject(new Error('no route'))) }))
     await press(tree, VtaAskIds.no)
     expect(onClose).toHaveBeenCalledTimes(1)
-    expect(s.answer).not.toHaveBeenCalled()
   })
 
   it('Yes sends once, even when pressed twice', async () => {

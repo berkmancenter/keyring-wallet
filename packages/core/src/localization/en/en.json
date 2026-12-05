@@ -3029,7 +3029,7 @@
   },
   "VtaAsk": {
     "ConfirmTitle": "Tell {{site}} which VTA to ask?",
-    "ConfirmBody": "Keyring sends the site your VTA's address right now, before you approve anything. The site still can't see anything in your VTA until you approve it. Nothing is sent until you tap Yes.",
+    "ConfirmBody": "Keyring sends the site your VTA's address right now, before you approve anything. The site still can't see anything in your VTA until you approve it. If you tap No, the site is only told no.",
     "ThisSite": "this site",
     "Name": "The site's name",
     "NameChecked": "Is this name checked?",
