@@ -243,6 +243,29 @@ describe('HcpApproveView', () => {
       expect(tree.queryByTestId(id('HcpApproveDetails'))).toBeNull()
     })
 
+    it('selfName (the code’s own name): "It calls itself" says it, with the key, under Details', () => {
+      const { tree } = simple({ selfName: 'Riverside School' })
+      expect(
+        within(openDetails(tree)).getByText(
+          en('ApproveClientName', { name: 'Riverside School', key: 'did:key:z6MkNotes' })
+        )
+      ).toBeTruthy()
+      expect(tree.queryByText(en('ApproveClientName', { name: 'Notes helper', key: 'did:key:z6MkNotes' }))).toBeNull()
+    })
+
+    // control: no selfName (or one that cleans to nothing), the client name the VTA reports.
+    it('control: without selfName, "It calls itself" says the VTA’s client name', () => {
+      for (const over of [{}, { selfName: ' \u200B ' }]) {
+        const { tree } = simple(over)
+        expect(
+          within(openDetails(tree)).getByText(
+            en('ApproveClientName', { name: 'Notes helper', key: 'did:key:z6MkNotes' })
+          )
+        ).toBeTruthy()
+        tree.unmount()
+      }
+    })
+
     it('a request that says it does not follow the instructions has that line under Details', () => {
       const details: HcpRowDetail[] = (HCP_APPROVAL_VIEW_WORDED.details ?? []).map((d) =>
         d.kind === 'directives' ? { kind: 'directives', detail: { followsDirectives: false } } : d

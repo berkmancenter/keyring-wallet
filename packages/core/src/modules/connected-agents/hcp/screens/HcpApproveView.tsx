@@ -11,7 +11,7 @@ import { AgentAvatar } from '../../components/AgentMark'
 import { AGENT_COLORS } from '../../components/agentStyle'
 import ConnectNotice from '../../components/ConnectNotice'
 import type { HcpCopyKey } from '../copy'
-import type { HcpApprovalView } from '../types'
+import type { HcpApprovalView, HcpRowDetail } from '../types'
 
 import {
   approveLayout,
@@ -93,6 +93,11 @@ export interface HcpApproveViewProps {
   lockKind?: OwnerLockKind
   /** The phone's clock, for how long until the grant ends (the "Until" row). `Date.now` by default. */
   now?: () => number
+  /**
+   * The name the scanned code gave for itself (`route.params.label`, a site's own name, unverified): "It calls itself"
+   * says this one instead of the client name the VTA reports, the key always beside it. Left out, the VTA's, as before.
+   */
+  selfName?: string
 }
 
 /**
@@ -118,6 +123,7 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({
   fromOwnScan = false,
   lockKind,
   now = Date.now,
+  selfName,
 }) => {
   const { t } = useTranslation()
   const hcp = useHcpCopy()
@@ -153,11 +159,14 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({
   const clientSummary = client ? view.rows[client.row] : undefined
   const clientRow =
     client && clientSummary !== undefined ? readableClientRow(clientSummary, client.clientId) : undefined
+  // The code's own name for itself, when it gave one that cleans to something.
+  const codeName = selfName !== undefined && cleanName(selfName) !== '\u2014' ? selfName : undefined
   const clientSaysName =
     client &&
     clientRow !== undefined &&
-    !(cleanName(client.name).length >= NAME_MATCH_MIN && clientRow.includes(cleanName(client.name)))
-      ? hcp('ApproveClientName', { name: nameForLine(client.name), key: shortClientId(client.clientId) })
+    (codeName !== undefined ||
+      !(cleanName(client.name).length >= NAME_MATCH_MIN && clientRow.includes(cleanName(client.name))))
+      ? hcp('ApproveClientName', { name: nameForLine(codeName ?? client.name), key: shortClientId(client.clientId) })
       : undefined
   const layout = approveLayout(view.rows, view.details, client?.row, hcp, formatTime, now())
   const warning = <ConnectNotice tone="warn" text={hcp(view.warning.key)} />
@@ -169,8 +178,14 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({
   const effectRow = (i: number, first: boolean) => {
     const row = view.rows[i]
     const isClient = client !== undefined && i === client.row
-    // Keyring's words from the effect's detail; the summary as sent only where none can be made.
-    const words = rowWords(view.details?.[i], hcp, formatTime)
+    // Keyring's words from the effect's detail; the summary as sent only where none can be made. The client's row names
+    // the code's own name when it gave one.
+    const given = view.details?.[i]
+    const detail: HcpRowDetail | undefined =
+      codeName !== undefined && given?.kind === 'client'
+        ? { kind: 'client', detail: { ...given.detail, name: codeName } }
+        : given
+    const words = rowWords(detail, hcp, formatTime)
     const shown = isClient
       ? (clientRow ?? row)
       : term && i === term.row

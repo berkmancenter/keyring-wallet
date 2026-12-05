@@ -60,6 +60,8 @@ export interface HcpConnectFlowViewProps {
   lockKind?: OwnerLockKind
   /** The phone's clock for the approve screen's "Until" row (HcpApproveView's `now`). */
   now?: () => number
+  /** The name the scanned code gave for itself (HcpApproveView's `selfName`). */
+  selfName?: string
 }
 
 /** How a connect ends when it does not connect: one notice, and "Close" (the base path's ConnectFailureView layout). */
@@ -149,6 +151,7 @@ const HcpConnectFlowView: React.FC<HcpConnectFlowViewProps> = ({
   fromOwnScan = false,
   lockKind,
   now,
+  selfName,
 }) => {
   const hcp = useHcpCopy()
   switch (state.state) {
@@ -183,6 +186,7 @@ const HcpConnectFlowView: React.FC<HcpConnectFlowViewProps> = ({
           fromOwnScan={fromOwnScan}
           lockKind={lockKind}
           now={now}
+          selfName={selfName}
         />
       )
     case 'approved':

@@ -23,9 +23,11 @@
  *   reconnect now, as Requests' "Try again" does (`vtaAgent.tryAgainNow`): the request reaches the phone through it.
  *   Already online, that sends nothing, and the flow simply keeps waiting.
  * - Approve names the phone's own lock (`ownerLockKind`: "Approve with Face ID"), read once when the screen opens.
- * - The approve screen's "Only continue if…" warning goes under Details only when `route.params.fromOwnScan` is true,
- *   which only the AI agents camera sets (`openConnectFor`). Opened from Requests (`{ link }` alone), a pasted link, or a
- *   link from outside, it stays on the main screen.
+ * - The approve screen's "Only continue if…" warning goes under Details only after the person's own scan on this phone:
+ *   `route.params.fromOwnScan` (the AI agents camera, `openConnectFor`), or this flow's own request held for a scan
+ *   (`isHeldForScan`: a one-scan code, scanned or pasted, `VtaAsk`). Opened from Requests (`{ link }` alone, nothing
+ *   held for it), or from a link from outside, it stays on the main screen.
+ * - "It calls itself" names the code's own name (`route.params.label`, as the name step offers it) when it gave one.
  * - Cancel, Decline, Close, and the flow's `cancelled` all go back to "AI agents". "See details" on Done opens the new
  *   connection's details (`HcpAgentDetails`) in place of this screen, as the base path's "See details" does, so Back
  *   from the details is the list (backlog 5 part 5).
@@ -36,7 +38,7 @@
 import { useAgent } from '@bifold/react-hooks'
 import { HeaderHeightContext } from '@react-navigation/elements'
 import type { StackScreenProps } from '@react-navigation/stack'
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
@@ -45,11 +47,12 @@ import Button, { ButtonType } from '../../components/buttons/Button'
 import { ThemedText } from '../../components/texts/ThemedText'
 import { useTheme } from '../../contexts/theme'
 import { useConnectRunning } from '../../modules/connected-agents/agentCodeHooks'
+import { findHcpApproval } from '../../modules/connected-agents/hcp/approvals'
 import { readHcpConnectLink } from '../../modules/connected-agents/hcp/connectLink'
 import { useHcpApproveFlow } from '../../modules/connected-agents/hcp/hooks'
 import HcpConnectFlowView from '../../modules/connected-agents/hcp/screens/HcpConnectFlowView'
 import { ownerLockKind, type OwnerLockKind } from '../../modules/trust-tasks/module/ownerConfirm'
-import { releaseScanHold } from '../../modules/trust-tasks/module/scanHeldRequests'
+import { isHeldForScan, releaseScanHold, useScanHold } from '../../modules/trust-tasks/module/scanHeldRequests'
 import { sanitizeLabel } from '../../modules/trust-tasks/module/triggerLink'
 import { vtaAgent } from '../../modules/trust-tasks/module/vtaAgent'
 import { useMeasuredKeyboardOffset } from '../../modules/trust-tasks/screens/keyboardOffset'
@@ -264,6 +267,14 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
   }, [link, running])
   useEffect(() => (link ? () => releaseScanHold(link) : undefined), [link])
 
+  // Whether this flow's own request (the pending one its link names, `findHcpApproval`, as the flow finds it) is the one
+  // a scan holds: read again on every hold and release, and as the VTA's approvals change.
+  useScanHold()
+  const approvals = useSyncExternalStore(vtaAgent.subscribe, () => vtaAgent.getState().approvals)
+  const approving = state.state === 'approve' || state.state === 'approving'
+  const ownRequest = link && approving ? findHcpApproval(approvals, link, new Date()) : undefined
+  const heldForThisScan = ownRequest !== undefined && isHeldForScan(ownRequest)
+
   const back = useCallback(() => navigation.navigate(Screens.AiAgents), [navigation])
   useEffect(() => {
     if (state.state === 'cancelled') back()
@@ -317,7 +328,8 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
       onCancel={() => void flow.cancel().catch(() => undefined)}
       onClose={back}
       onTryAgain={tryAgain}
-      fromOwnScan={route.params.fromOwnScan === true}
+      fromOwnScan={route.params.fromOwnScan === true || heldForThisScan}
+      selfName={suggested}
       lockKind={lockKind}
       onSeeDetails={() =>
         state.state === 'approved'

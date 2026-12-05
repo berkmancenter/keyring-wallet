@@ -475,6 +475,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/status',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/useHcpTaskServed',
       'screens/agents/HcpConnectScreen.tsx -> agentCodeHooks',
+      // The approve's warning folds when this flow's own request is the one a scan holds: found as the flow finds it.
+      'screens/agents/HcpConnectScreen.tsx -> hcp/approvals',
       'screens/agents/HcpConnectScreen.tsx -> hcp/connectLink',
       'screens/agents/HcpConnectScreen.tsx -> hcp/hooks',
       'screens/agents/HcpConnectScreen.tsx -> hcp/screens/HcpConnectFlowView',

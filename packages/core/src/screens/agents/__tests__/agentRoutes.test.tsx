@@ -53,7 +53,7 @@ import AgentDetailsScreen from '../AgentDetailsScreen'
 import AgentMemoriesScreen from '../AgentMemoriesScreen'
 import AiAgentsScreen, { LIST_LOAD_WAIT_MS } from '../AiAgentsScreen'
 import ConnectAgentScreen, { AgentScanCamera } from '../ConnectAgentScreen'
-import { vtaAgent } from '../../../modules/trust-tasks/module/vtaAgent'
+import { vtaAgent, type VtiApproval } from '../../../modules/trust-tasks/module/vtaAgent'
 import { holdForScan, isHeldForScan, releaseScanHold } from '../../../modules/trust-tasks/module/scanHeldRequests'
 import { hcpApproval } from '../../../modules/connected-agents/hcp/__tests__/fixtures/hcpApproval'
 import AgentDetailsView from '../../../modules/connected-agents/screens/AgentDetailsView'
@@ -2183,6 +2183,49 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(isHeldForScan(REQUEST)).toBe(false)
       })
 
+      // The approve's warning folds for this flow's own request held for a scan: VtaAsk holds it for a one-scan code,
+      // scanned or pasted alike, so the screen folds either. Found as the flow finds it (pending, not expired).
+      const pendingRequest = hcpApproval({ expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString() })
+      const withApprovals = (approvals: VtiApproval[]) =>
+        jest.spyOn(vtaAgent, 'getState').mockReturnValue({ ...vtaAgent.getState(), approvals })
+
+      it('a held request (a one-scan code, scanned or pasted): the warning is under Details', () => {
+        const state = withApprovals([pendingRequest])
+        try {
+          const view = named({ state: 'approve', view: HCP_VIEW })
+          expect(view.queryByTestId(id('ConnectNotice'))).toBeNull()
+          fireEvent.press(view.getByTestId(id('HcpApproveDetailsToggle')))
+          expect(within(view.getByTestId(id('HcpApproveDetails'))).getByTestId(id('ConnectNotice'))).toBeTruthy()
+          view.unmount()
+        } finally {
+          state.mockRestore()
+        }
+      })
+
+      it('control: nothing held for it, and no fromOwnScan, the warning stays on the main screen', () => {
+        const state = withApprovals([pendingRequest])
+        try {
+          mockHooks.useHcpApproveFlow = jest.fn(() => hcpFlow({ state: 'approve', view: HCP_VIEW }))
+          const view = show(
+            <HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK, label: 'Notes site' })} />
+          )
+          releaseScanHold()
+          fireEvent.press(view.getByTestId(id('HcpConnectLabelContinue')))
+          expect(view.getByTestId(id('ConnectNotice'))).toBeTruthy()
+          view.unmount()
+          // Nor when another scan's request is the one held.
+          holdForScan(
+            { clientVid: HCP_CLIENT, uuid: 'x', threadId: 'urn:uuid:0f8c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f' },
+            Date.now() + 5 * 60 * 1000
+          )
+          const other = named({ state: 'approve', view: HCP_VIEW })
+          expect(other.getByTestId(id('ConnectNotice'))).toBeTruthy()
+          other.unmount()
+        } finally {
+          state.mockRestore()
+        }
+      })
+
       it("control: another scan's hold is left as it is", () => {
         releaseScanHold()
         const other = { clientVid: HCP_CLIENT, uuid: 'x', threadId: 'urn:uuid:0f8c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f' }
@@ -2260,6 +2303,34 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       )
       fireEvent.press(view.getByTestId(id('HcpApproveDetailsToggle')))
       expect(within(view.getByTestId(id('HcpApproveDetails'))).queryByTestId(id('ConnectNotice'))).toBeNull()
+    })
+
+    // "It calls itself" names the code's own name (the label the name step offers) when the code gave one.
+    const READABLE_VIEW = {
+      ...HCP_VIEW,
+      readable: {
+        client: { row: 0, name: 'Agent helper', clientId: HCP_CLIENT },
+        term: { row: 1, expiresAt: HCP_CONNECTION.expiresAt },
+      },
+    }
+    it('a code with a label: "It calls itself" names that label, with the key, under Details', () => {
+      mockHooks.useHcpApproveFlow = jest.fn(() => hcpFlow({ state: 'approve', view: READABLE_VIEW }))
+      const view = show(
+        <HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK, label: 'Riverside School' })} />
+      )
+      fireEvent.press(view.getByTestId(id('HcpConnectLabelContinue')))
+      fireEvent.press(view.getByTestId(id('HcpApproveDetailsToggle')))
+      const details = within(view.getByTestId(id('HcpApproveDetails')))
+      expect(details.getByText(/^It calls itself "Riverside School" \(did:key:/)).toBeTruthy()
+      expect(details.queryByText(/^It calls itself "Agent helper"/)).toBeNull()
+    })
+
+    // control: with no label, the client name the VTA reports, as before.
+    it('control: no label, and "It calls itself" names the VTA\'s client name', () => {
+      const { view } = named({ state: 'approve', view: READABLE_VIEW })
+      fireEvent.press(view.getByTestId(id('HcpApproveDetailsToggle')))
+      const details = within(view.getByTestId(id('HcpApproveDetails')))
+      expect(details.getByText(/^It calls itself "Agent helper" \(did:key:/)).toBeTruthy()
     })
 
     // control: the AI agents camera's own scan (`fromOwnScan: true`) folds it under Details.
