@@ -11,8 +11,9 @@ export interface RevokeAgentSheetProps {
   /** The name the owner gave the agent. */
   name: string
   /**
-   * Whether the agent was added to any room. Without rooms (all of P0) the body is §6's no-room form, "It loses access
-   * to your memory. Past messages stay."; with rooms it names the 4-hour tail of a room permission already held.
+   * Whether the agent was added to any room. Without rooms (all of P0) the body is §6's no-room form, ""<name>" will
+   * stop chatting with you and lose access to your memory. Past messages stay. You can connect it again later."; with
+   * rooms it also names the 4-hour tail of a room permission already held.
    */
   hasRooms: boolean
   /**
@@ -28,6 +29,9 @@ export interface RevokeAgentSheetProps {
 // Canvas frame 19 (docs/plans/agent-connect-plan/canvas/19-revoke.png), drawn at 2x: 16 pt sides, a 22 pt title, a
 // 17 pt body, and two full-width 52 pt buttons, "Revoke" filled in the danger red and "Keep" outlined in Keyring's
 // purple.
+// The name is shown as typed: i18next's default escaping would print "Maya's tutor" as "Maya&#39;s tutor".
+const RAW = { interpolation: { escapeValue: false } }
+
 const styles = StyleSheet.create({
   sheet: { gap: 16, paddingHorizontal: 16, paddingTop: 20, paddingBottom: 16 },
   title: { fontFamily: 'SourceSans3-Bold', fontSize: 22, lineHeight: 28, color: AGENT_COLORS.text },
@@ -41,7 +45,9 @@ const styles = StyleSheet.create({
 })
 
 /**
- * The Revoke sheet (§6 mockup 17, canvas frame 19; §3.9): "Revoke "<name>"?", what remains after it, and "Revoke" /
+ * The Revoke sheet (§6 mockup 17, canvas frame 19; §3.9): "Revoke "<name>"?", a body that names the agent again and
+ * says what stops (so the person sees which agent they are cutting) and that it can be connected again, what remains
+ * after it, and "Revoke" /
  * "Keep". A view: "Revoke" calls `onRevoke`, and when the revoke is not confirmed the sheet shows §6's Revoke
  * incomplete or Revoke not confirmed line with "Try again". The contents only: the agent details present it in their
  * bottom sheet. It never says the revoke is immediate: a room permission already held can work for up to 4 hours
@@ -74,10 +80,10 @@ const RevokeAgentSheet: React.FC<RevokeAgentSheetProps> = ({ name, hasRooms, onR
   return (
     <View style={styles.sheet} testID={testIdWithKey('RevokeAgentSheet')}>
       <ThemedText style={styles.title} accessibilityRole="header">
-        {t('ConnectedAgents.RevokeTitle', { name })}
+        {t('ConnectedAgents.RevokeTitle', { name, ...RAW })}
       </ThemedText>
       <ThemedText style={styles.body} testID={testIdWithKey('RevokeAgentBody')}>
-        {t(hasRooms ? 'ConnectedAgents.RevokeBody' : 'ConnectedAgents.RevokeBodyNoRooms')}
+        {t(hasRooms ? 'ConnectedAgents.RevokeBody' : 'ConnectedAgents.RevokeBodyNoRooms', { name, ...RAW })}
       </ThemedText>
       {outcome && outcome.kind !== 'revoked' ? (
         <RevokeOutcomeNotice name={name} outcome={outcome} onTryAgain={busy ? undefined : revoke} />
