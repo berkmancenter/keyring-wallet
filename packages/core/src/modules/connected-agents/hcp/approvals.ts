@@ -21,6 +21,7 @@ import {
   type HcpGrantTermDetail,
   type HcpOperator,
   type HcpPurposeDetail,
+  type HcpRowDetail,
   type HcpUseUntilDetail,
 } from './types'
 
@@ -67,6 +68,8 @@ export interface HcpEffects {
   term: HcpGrantTermDetail
   directives?: HcpDirectivesDetail
   rows: string[]
+  /** What each of `rows` says, read from its effect's detail, in the same order (`asSent` when none reads). */
+  details: HcpRowDetail[]
   /** Where the `hcpClient` and `hcpGrantTerm` effects' summaries sit in `rows` (each is exactly one, never dropped). */
   rowAt: { client: number; term: number }
 }
@@ -153,7 +156,7 @@ export function hcpOperatorId(operator: HcpOperator | undefined): string | undef
 export function readHcpEffects(approval: Pick<VtiApproval, 'effects'>): HcpEffects | undefined {
   const effects = approval.effects
   if (!Array.isArray(effects) || effects.length === 0) return undefined
-  const read: { summary: string; isChoice: boolean; kind?: 'client' | 'term' }[] = []
+  const read: { summary: string; isChoice: boolean; kind?: 'client' | 'term'; detail: HcpRowDetail }[] = []
   const clients: HcpClientDetail[] = []
   const terms: HcpGrantTermDetail[] = []
   const categories: HcpCategoryDetail[] = []
@@ -170,12 +173,14 @@ export function readHcpEffects(approval: Pick<VtiApproval, 'effects'>): HcpEffec
     const summary = e.summary
     let isChoice = false
     let rowKind: 'client' | 'term' | undefined
+    let rowDetail: HcpRowDetail = { kind: 'asSent' }
     switch (e.kind) {
       case 'hcpClient': {
         const c = clientDetail(e.detail)
         if (!c) return undefined
         clients.push(c)
         rowKind = 'client'
+        rowDetail = { kind: 'client', detail: c }
         break
       }
       case 'hcpGrantTerm': {
@@ -183,12 +188,16 @@ export function readHcpEffects(approval: Pick<VtiApproval, 'effects'>): HcpEffec
         if (!t) return undefined
         terms.push(t)
         rowKind = 'term'
+        rowDetail = { kind: 'term', detail: t }
         break
       }
       case 'hcpCategory': {
         categoryCount++
         const c = categoryDetail(e.detail)
-        if (c) categories.push(c)
+        if (c) {
+          categories.push(c)
+          rowDetail = { kind: 'category', detail: c }
+        }
         break
       }
       case 'hcpPurpose': {
@@ -204,22 +213,31 @@ export function readHcpEffects(approval: Pick<VtiApproval, 'effects'>): HcpEffec
         }
         namedPurposeCount++
         const p = purposeDetail(e.detail)
-        if (p) purposes.push(p)
+        if (p) {
+          purposes.push(p)
+          rowDetail = { kind: 'purpose', detail: p }
+        }
         break
       }
-      case 'hcpUseUntil':
+      case 'hcpUseUntil': {
         useUntilCount++
-        useUntil = readUseUntilDetail(e.detail) ?? useUntil
+        const u = readUseUntilDetail(e.detail)
+        if (u) rowDetail = { kind: 'useUntil', detail: u }
+        useUntil = u ?? useUntil
         break
-      case 'hcpDirectives':
+      }
+      case 'hcpDirectives': {
         directivesCount++
-        directives = directivesDetail(e.detail) ?? directives
+        const d = directivesDetail(e.detail)
+        if (d) rowDetail = { kind: 'directives', detail: d }
+        directives = d ?? directives
         break
+      }
       default:
         // An unknown kind (or none): its summary is the row, and nothing is refused.
         break
     }
-    read.push({ summary, isChoice, kind: rowKind })
+    read.push({ summary, isChoice, kind: rowKind, detail: rowDetail })
   }
   if (clients.length !== 1 || terms.length !== 1 || useUntilCount > 1 || directivesCount > 1) return undefined
   if (categoryCount === 0) return undefined
@@ -227,6 +245,7 @@ export function readHcpEffects(approval: Pick<VtiApproval, 'effects'>): HcpEffec
   const mixed = choices.length > 0 && namedPurposeCount > 0
   const shown = read.filter((r) => mixed || !r.isChoice)
   const rows = shown.map((r) => r.summary)
+  const details = shown.map((r) => r.detail)
   const rowAt = { client: shown.findIndex((r) => r.kind === 'client'), term: shown.findIndex((r) => r.kind === 'term') }
   return {
     client: clients[0],
@@ -237,6 +256,7 @@ export function readHcpEffects(approval: Pick<VtiApproval, 'effects'>): HcpEffec
     term: terms[0],
     ...(directives ? { directives } : {}),
     rows,
+    details,
     rowAt,
   }
 }

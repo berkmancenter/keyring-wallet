@@ -49,6 +49,7 @@ import { hcpWhatItSawText } from '../../../modules/connected-agents/hcp/whatItSa
 import {
   CLIENT_VID,
   GRANT,
+  GRANT_EXPIRES_AT,
   HELD_AT,
   hcpApproval,
   NUMBER,
@@ -325,11 +326,22 @@ describe('the HCP V0 demo script, on Keyring', () => {
     fireEvent.changeText(connect.getByTestId(id('ConnectNumberField')), NUMBER)
     fireEvent.press(connect.getByTestId(id('ConnectNumberContinue')))
 
-    // 4. Approve: the VTA's six summaries verbatim and in order, then Keyring's own not-signing-in line.
+    // 4. Approve: the six effects in order, each in Keyring's words from its detail (none of the VTA's summaries),
+    // then Keyring's own not-signing-in line.
     await waitFor(() => expect(connect.getByTestId(id('HcpApprove'))).toBeTruthy())
     const rows = connect.getAllByTestId(id('HcpApproveRow'))
     expect(rows).toHaveLength(6)
-    ROWS.forEach((row) => expect(connect.getByText(row)).toBeTruthy())
+    const worded = [
+      en('ApproveRunBy', { operator: 'Example Labs' }),
+      en('ApproveCanRead', { what: 'General preferences' }),
+      en('ApprovePurpose', { why: 'tailor its answers' }),
+      en('ApproveKeepMinutes', { n: '10' }),
+      en('ApproveTermEnds', { time: formatAgentTime(Date.parse(GRANT_EXPIRES_AT)) }),
+      en('ApproveFollowsDirectives'),
+    ]
+    worded.forEach((line) => expect(connect.getByText(line)).toBeTruthy())
+    // The fixture's client summary happens to read as Keyring's own operator line; every other summary is gone.
+    ROWS.filter((row) => !worded.includes(row)).forEach((row) => expect(connect.queryByText(row)).toBeNull())
     expect(connect.getByText(en('ApproveNotSignIn'))).toBeTruthy()
     expect(vta.source.decide).not.toHaveBeenCalled()
     await act(async () => {

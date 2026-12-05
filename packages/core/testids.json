@@ -1276,6 +1276,7 @@
     "MemoriesListRow": ["src/modules/connected-agents/screens/MemoriesListView.tsx"],
     "MemoriesTryAgain": ["src/modules/connected-agents/components/MemoriesFailed.tsx"],
     "MemoryAccessNotice": ["src/modules/connected-agents/components/MemoryAccessNotice.tsx"],
+    "MemoryAccessRequest": ["src/modules/trust-tasks/screens/VtaRequests.tsx"],
     "MemoryAccessRestore": ["src/modules/connected-agents/components/MemoryAccessNotice.tsx"],
     "MemoryAccessRevoke": ["src/modules/connected-agents/components/MemoryAccessNotice.tsx"],
     "MemoryPicker": ["src/modules/connected-agents/components/MemoryPicker.tsx"],
@@ -1546,7 +1547,10 @@
     "RemoteVrcNotificationsTurnOn": ["src/modules/vrc/components/RemoteVrcNotificationsAsk.tsx"],
     "RemoveFromWallet": ["src/components/record/RecordRemove.tsx"],
     "RemovedPhone": ["src/modules/trust-tasks/screens/RemovedPhoneCard.tsx"],
-    "RequestAsks": ["src/modules/trust-tasks/screens/RequestCard.tsx"],
+    "RequestAsks": [
+      "src/modules/trust-tasks/screens/RequestCard.tsx",
+      "src/modules/trust-tasks/screens/VtaRequests.tsx"
+    ],
     "RequestExpired": ["src/modules/trust-tasks/screens/RequestCard.tsx"],
     "RequestForAgent": ["src/modules/trust-tasks/screens/RequestCard.tsx"],
     "RequestNotTaken": ["src/modules/trust-tasks/screens/RequestCard.tsx"],
@@ -2308,6 +2312,7 @@
     "JoinWay_": ["src/modules/trust-tasks/screens/JoinWaysCard.tsx"],
     "KeepMessages_": ["src/screens/Settings.tsx"],
     "MemberCardField_": ["src/modules/directory/screens/CommunityMemberCard.tsx"],
+    "MemoryAccessRequest_": ["src/modules/trust-tasks/screens/VtaRequests.tsx"],
     "MessagesChip": ["src/screens/Messages.tsx"],
     "MyProfilesRow-": ["src/modules/vrc/screens/MyProfiles.tsx"],
     "OfferChoice_": ["src/modules/trust-tasks/screens/NewPhoneOffer.tsx"],

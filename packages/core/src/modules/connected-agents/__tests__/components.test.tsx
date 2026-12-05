@@ -341,6 +341,11 @@ describe('ConnectedAgents words', () => {
       // records behind the agent-connect switch, and the list row's own rule for what it offers (`rowActions`, a pure
       // function in the list view's file). No words, and nothing drawn.
       'modules/trust-tasks/screens/VtaDevices.tsx -> listedAgents',
+      // A memory-access request in Requests opens the memory-access approval screen: the connect link that screen
+      // finds the request by, written from the request (read, nothing changed). No words.
+      'modules/trust-tasks/screens/memoryAccessRequest.ts -> hcp/approvals',
+      'modules/trust-tasks/screens/memoryAccessRequest.ts -> hcp/connectLink',
+      'modules/trust-tasks/screens/memoryAccessRequest.ts -> hcp/types',
       // A memory access request in Requests says what it asks for, by the agent's own name (read, nothing changed).
       'modules/trust-tasks/screens/requestWords.ts -> hcp/approvals',
       'modules/trust-tasks/screens/requestWords.ts -> hcp/types',

@@ -21,10 +21,10 @@ const yes = async () => true
 export const HCP_APPROVAL_VIEW: HcpApprovalView = {
   title: { key: 'ApproveTitle', params: { name: 'Notes helper' } },
   rows: [
-    'Run by Example Labs.',
+    'Operated by Example Labs.',
     'It can read your general preferences.',
     'To personalise its answers for you.',
-    'It can keep what it reads for up to 15 minutes after reading it.',
+    'A copy may be used for 15 minutes after reading.',
     'For 4 hours, until 14:30.',
     'It follows the instructions you give it about answering.',
   ],
@@ -56,11 +56,42 @@ export const HCP_APPROVAL_VIEW_NO_PURPOSE: HcpApprovalView = {
   },
 }
 
+/**
+ * The view as the flow gives it: each row with its effect's detail, so the screen words every row in Keyring's own
+ * copy (the screen catalogue draws this one).
+ */
+const DETAILS: NonNullable<HcpApprovalView['details']> = [
+  {
+    kind: 'client',
+    detail: { clientId: 'did:key:z6MkNotes', name: 'Notes helper', operator: { name: 'Example Labs' } },
+  },
+  {
+    kind: 'category',
+    detail: { category: 'general_preferences', description: 'general preferences', actions: ['read'] },
+  },
+  {
+    kind: 'purpose',
+    detail: {
+      purpose: 'https://registry.trustoverip.org/dtg/purpose/personalisation/1',
+      description: 'personalise its answers for you',
+    },
+  },
+  { kind: 'useUntil', detail: { maxUseSeconds: 15 * 60 } },
+  { kind: 'term', detail: { persistence: 'temporary', expiresAt: '2026-11-27T14:30:00Z' } },
+  { kind: 'directives', detail: { followsDirectives: true } },
+]
+export const HCP_APPROVAL_VIEW_WORDED: HcpApprovalView = { ...HCP_APPROVAL_VIEW, details: DETAILS }
+export const HCP_APPROVAL_VIEW_NO_PURPOSE_WORDED: HcpApprovalView = {
+  ...HCP_APPROVAL_VIEW_NO_PURPOSE,
+  details: DETAILS.filter((_, i) => i !== 2),
+}
+
 const flow = (state: HcpApproveState) => (
   <HcpConnectFlowView
     state={state}
     name="Notes helper"
     until="14:30"
+    formatTime={() => '14:30'}
     confirm={yes}
     onApprove={none}
     onSubmitNumber={none}
@@ -75,9 +106,9 @@ export const SCREEN_STATES: Record<string, () => React.ReactElement> = {
   'hcp-approve-idle': () => flow({ state: 'idle' }),
   'hcp-approve-waiting': () => flow({ state: 'waiting' }),
   'hcp-approve-number': () => flow({ state: 'numberEntry' }),
-  'hcp-approve-approve': () => flow({ state: 'approve', view: HCP_APPROVAL_VIEW }),
-  'hcp-approve-approve-no-purpose': () => flow({ state: 'approve', view: HCP_APPROVAL_VIEW_NO_PURPOSE }),
-  'hcp-approve-approving': () => flow({ state: 'approving', view: HCP_APPROVAL_VIEW }),
+  'hcp-approve-approve': () => flow({ state: 'approve', view: HCP_APPROVAL_VIEW_WORDED }),
+  'hcp-approve-approve-no-purpose': () => flow({ state: 'approve', view: HCP_APPROVAL_VIEW_NO_PURPOSE_WORDED }),
+  'hcp-approve-approving': () => flow({ state: 'approving', view: HCP_APPROVAL_VIEW_WORDED }),
   'hcp-approve-approved': () => flow({ state: 'approved', view: HCP_APPROVAL_VIEW }),
   'hcp-approve-expired': () => flow({ state: 'expired', message: { key: 'CodeExpired' } }),
   'hcp-approve-wrong-number': () => flow({ state: 'wrongNumber', message: { key: 'WrongNumber' } }),

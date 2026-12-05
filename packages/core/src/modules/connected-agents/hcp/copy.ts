@@ -69,6 +69,18 @@ export type HcpCopyKey =
   | 'ApproveClientName'
   | 'ApproveShowFullId'
   | 'ApproveHideFullId'
+  | 'ApproveRunBy'
+  | 'ApproveCanRead'
+  | 'ApprovePurpose'
+  | 'ApproveKeepHour'
+  | 'ApproveKeepHours'
+  | 'ApproveKeepMinute'
+  | 'ApproveKeepMinutes'
+  | 'ApproveKeepSecond'
+  | 'ApproveKeepSeconds'
+  | 'ApproveTermEnds'
+  | 'ApproveFollowsDirectives'
+  | 'ApproveNoDirectives'
   | 'WaitingTooLong'
 
 /**
@@ -248,6 +260,81 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     en: 'Hide full ID',
     fr: "Masquer l'identifiant complet",
     ptBr: 'Ocultar o ID completo',
+    source: 'PROPOSED',
+  },
+  // The approve rows in Keyring's words, made from each effect's detail (`screens/approveRows.ts`, `rowWords`).
+  // The operator line is left out when the VTA has no operator configured.
+  ApproveRunBy: {
+    en: 'Run by {{operator}}.',
+    fr: 'Géré par {{operator}}.',
+    ptBr: 'Operado por {{operator}}.',
+    source: 'PROPOSED',
+  },
+  ApproveCanRead: {
+    en: 'It can read: {{what}}.',
+    fr: 'Il peut lire : {{what}}.',
+    ptBr: 'Ele pode ler: {{what}}.',
+    source: 'PROPOSED',
+  },
+  ApprovePurpose: {
+    en: 'What for: {{why}}.',
+    fr: 'Dans quel but : {{why}}.',
+    ptBr: 'Para quê: {{why}}.',
+    source: 'PROPOSED',
+  },
+  // One key per unit and number, so each language says "1 hour" and "2 hours" its own way.
+  ApproveKeepHour: {
+    en: 'It can keep what it reads for up to 1 hour after reading it.',
+    fr: "Il peut garder ce qu'il lit jusqu'à 1 heure après l'avoir lu.",
+    ptBr: 'Ele pode guardar o que lê por até 1 hora depois de ler.',
+    source: 'PROPOSED',
+  },
+  ApproveKeepHours: {
+    en: 'It can keep what it reads for up to {{n}} hours after reading it.',
+    fr: "Il peut garder ce qu'il lit jusqu'à {{n}} heures après l'avoir lu.",
+    ptBr: 'Ele pode guardar o que lê por até {{n}} horas depois de ler.',
+    source: 'PROPOSED',
+  },
+  ApproveKeepMinute: {
+    en: 'It can keep what it reads for up to 1 minute after reading it.',
+    fr: "Il peut garder ce qu'il lit jusqu'à 1 minute après l'avoir lu.",
+    ptBr: 'Ele pode guardar o que lê por até 1 minuto depois de ler.',
+    source: 'PROPOSED',
+  },
+  ApproveKeepMinutes: {
+    en: 'It can keep what it reads for up to {{n}} minutes after reading it.',
+    fr: "Il peut garder ce qu'il lit jusqu'à {{n}} minutes après l'avoir lu.",
+    ptBr: 'Ele pode guardar o que lê por até {{n}} minutos depois de ler.',
+    source: 'PROPOSED',
+  },
+  ApproveKeepSecond: {
+    en: 'It can keep what it reads for up to 1 second after reading it.',
+    fr: "Il peut garder ce qu'il lit jusqu'à 1 seconde après l'avoir lu.",
+    ptBr: 'Ele pode guardar o que lê por até 1 segundo depois de ler.',
+    source: 'PROPOSED',
+  },
+  ApproveKeepSeconds: {
+    en: 'It can keep what it reads for up to {{n}} seconds after reading it.',
+    fr: "Il peut garder ce qu'il lit jusqu'à {{n}} secondes après l'avoir lu.",
+    ptBr: 'Ele pode guardar o que lê por até {{n}} segundos depois de ler.',
+    source: 'PROPOSED',
+  },
+  ApproveTermEnds: {
+    en: 'Temporary: it ends by {{time}} at the latest.',
+    fr: "Temporaire : jusqu'à {{time}} au plus tard.",
+    ptBr: 'Temporário: vale até {{time}}, no máximo.',
+    source: 'PROPOSED',
+  },
+  ApproveFollowsDirectives: {
+    en: 'It says it follows the instructions you give it about answering.',
+    fr: 'Il dit suivre les consignes que vous lui donnez pour répondre.',
+    ptBr: 'Ele diz que segue as instruções que você der para responder.',
+    source: 'PROPOSED',
+  },
+  ApproveNoDirectives: {
+    en: "It doesn't say it follows the instructions you give it about answering.",
+    fr: 'Il ne dit pas suivre les consignes que vous lui donnez pour répondre.',
+    ptBr: 'Ele não diz que segue as instruções que você der para responder.',
     source: 'PROPOSED',
   },
   // Added at review: V0 approves a temporary grant only, so a request to stay connected is declined.
