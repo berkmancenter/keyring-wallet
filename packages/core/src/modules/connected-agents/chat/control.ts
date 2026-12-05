@@ -83,6 +83,7 @@ import { ChatEventRecord } from '../../chat/records/ChatEventRecord'
 import { verifyDocumentProof } from '../../trust-tasks/documentProof'
 import { deleteKeyed, getKeyed, listKeyed, putKeyed, withKeyLock } from '../../trust-tasks/module/keyedRecords'
 import { isAgentRoomsEnabled } from '../agentRoomsFlag'
+import { isOwnMemory } from '../memories'
 import type { AgentConnectionStore } from '../store'
 import type { AgentConnection } from '../types'
 import { type VdcProblem, type VdcProofVerifier, verifyVdcPair } from '../vdc'
@@ -620,7 +621,15 @@ export class AgentControl {
         if (record.state !== 'active') return { result: 'notActive' }
         const kept = existing?.payload.locale
         const locale = options.locale ?? (isSettingsLocale(kept) ? kept : 'en')
-        const payload = { answersOthers: record.answersOthers, locale, handle: record.handle }
+        // `defaultMemory` (settings 1.0, plugin #107): the agent's own memory, where its saves go. An agent paired
+        // before own memories has none listed as a memory, and the plugin keeps its own rule ("General", else the first).
+        const own = record.memoryContexts.find(isOwnMemory)
+        const payload = {
+          answersOthers: record.answersOthers,
+          locale,
+          handle: record.handle,
+          ...(own ? { defaultMemory: own } : {}),
+        }
         return {
           id: existing && canonicalOf(existing.payload) === canonicalOf(payload) ? existing.id : newEnvelopeId(),
           payload,

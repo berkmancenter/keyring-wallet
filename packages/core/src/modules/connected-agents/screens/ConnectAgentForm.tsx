@@ -11,7 +11,6 @@ import { testIdWithKey } from '../../../utils/testable'
 import { useMeasuredKeyboardOffset } from '../../trust-tasks/screens/keyboardOffset'
 import ActingAsRow, { ActingAsPersona } from '../components/ActingAsRow'
 import { AGENT_COLORS } from '../components/agentStyle'
-import MemoryPicker, { CreateMemoryResult, PickerMemory } from '../components/MemoryPicker'
 import { AGENT_PURPOSES, AgentPurpose } from '../pairing'
 
 import AgentPrerequisiteView from './AgentPrerequisiteView'
@@ -43,7 +42,6 @@ export type ConnectFormChoice = {
 }
 
 const NO_PERSONAS: ActingAsPersona[] = []
-const NO_MEMORIES: PickerMemory[] = []
 
 const PURPOSE_KEY: Record<AgentPurpose, string> = {
   personalisation: 'ConnectedAgents.PurposePersonalisation',
@@ -78,18 +76,11 @@ const styles = StyleSheet.create({
 
 export interface ConnectAgentFormProps {
   guard: ConnectGuard
-  /** The owner's memories; undefined until they are listed. */
-  memories?: PickerMemory[]
-  /** They could not be listed: "Continue" does not wait for them, and the agent has no memory until one is added. */
-  memoriesFailed?: boolean
-  /** Lists them again. */
-  onReadMemories?: () => void
   /**
    * The owner's personas. With more than one, "Acting as" asks which; with 0 or 1 from the start nothing is asked. Once
    * it has asked, it keeps asking for this connect even if the list shrinks.
    */
   personas?: ActingAsPersona[]
-  onCreateMemory: (name: string) => Promise<CreateMemoryResult>
   onContinue: (choice: ConnectFormChoice) => void
   onClose: () => void
   /**
@@ -115,23 +106,20 @@ export interface ConnectAgentFormProps {
 }
 
 /**
- * Connect, the first step (§6 "Connect, name step"; canvas frames 1 and 1b): "Name this agent"; "Memory it can use"
- * as the memory picker, with its helper; "What it can use them for", the two purposes shown, not picked (D44); "For 4
- * hours" with its helper, with no expiry choice (D42); the terminal helper; and "Continue". With more than one persona,
- * "Acting as" sits above "Memory it can use" (finding 18, §7.7; canvas frame 58), nothing is pre-selected, and
+ * Connect, the first step (§6 "Connect, name step"; canvas frames 1 and 1b): "Name this agent"; once named, "<name>
+ * gets its own memory. You can let it use others later." (no memory is chosen here: each new agent gets its own, made
+ * at pairing; Alberto, 12-05); "What it can use them for", the two purposes shown, not picked (D44); "For 4 hours"
+ * with its helper, with no expiry choice (D42); the terminal helper; and "Continue". With more than one persona,
+ * "Acting as" sits under the name (finding 18, §7.7; canvas frame 58), nothing is pre-selected, and
  * "Continue" waits for a choice that is in the current list, which it hands on as `ownerPersonaDid`. Once asked, the
  * row stays for the rest of the connect: a list that shrinks, even to one, does not end the question.
  *
  * Before any of that the connect guard runs: a phone that is not a full administrator, a VTA too old for agents, or a
- * VTA it cannot reach, ends the connect here, with no name field, no picker and no "New memory" (canvas frame K23).
+ * VTA it cannot reach, ends the connect here, with no name field (canvas frame K23).
  */
 const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
   guard,
-  memories,
-  memoriesFailed = false,
-  onReadMemories,
   personas = NO_PERSONAS,
-  onCreateMemory,
   onContinue,
   onClose,
   onOpenMyVta,
@@ -142,8 +130,6 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
 }) => {
   const { t } = useTranslation()
   const [name, setName] = useState('')
-  const [selected, setSelected] = useState<string[]>([])
-  const [naming, setNaming] = useState(false)
   const [personaDid, setPersonaDid] = useState<string | undefined>()
   // Once this connect has asked "Acting as" (more than one persona at any point), it keeps asking until it ends; a
   // chosen persona that leaves the list clears the choice, so a shrinking list never drops a choice silently (§7.7).
@@ -188,21 +174,17 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
   }
 
   const trimmed = name.trim()
-  // Memories still being listed: wait for them, so a memory cannot be missed by a quick "Continue".
   // Once the connect has asked, "Continue" waits for a choice that is in the current list (§7.7).
   const ownerPersonaDid = asksPersona ? personas.find((p) => p.did === personaDid)?.did : undefined
-  const ready =
-    trimmed.length > 0 &&
-    !naming &&
-    (memories !== undefined || memoriesFailed) &&
-    (!asksPersona || ownerPersonaDid !== undefined)
+  const ready = trimmed.length > 0 && (!asksPersona || ownerPersonaDid !== undefined)
+  // No memory is chosen here (Alberto, 12-05): every new agent gets its own, made at pairing (`pairing.ts`). Others can
+  // be added later, from the agent's details.
   const choice = (): ConnectFormChoice => ({
     name: trimmed,
-    memoryContexts: selected,
+    memoryContexts: [],
     purposes: [...AGENT_PURPOSES],
     ...(ownerPersonaDid !== undefined ? { ownerPersonaDid } : {}),
   })
-  const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
 
   return (
     <KeyboardAvoidingView
@@ -241,18 +223,11 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
         ) : null}
         <ActingAsRow personas={personas} selected={ownerPersonaDid} onSelect={setPersonaDid} ask={asksPersona} />
 
-        <ThemedText style={styles.section}>{t('ConnectedAgents.MemoryItCanUse')}</ThemedText>
-        <MemoryPicker
-          memories={memories ?? NO_MEMORIES}
-          loading={memories === undefined && !memoriesFailed}
-          failed={memories === undefined && memoriesFailed}
-          onTryAgain={onReadMemories}
-          selected={selected}
-          onToggle={toggle}
-          onCreate={onCreateMemory}
-          onNamingChange={setNaming}
-        />
-        <ThemedText style={styles.helper}>{t('ConnectedAgents.NameHelper')}</ThemedText>
+        {trimmed ? (
+          <ThemedText style={styles.helper} testID={testIdWithKey('ConnectAgentOwnMemory')}>
+            {t('ConnectedAgents.ConnectOwnMemory', { name: trimmed })}
+          </ThemedText>
+        ) : null}
 
         <ThemedText style={styles.section}>{t('ConnectedAgents.PurposesTitle')}</ThemedText>
         <View style={styles.box} testID={testIdWithKey('ConnectAgentPurposes')}>

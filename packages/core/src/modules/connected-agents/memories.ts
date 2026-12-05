@@ -26,6 +26,26 @@ export const MEMORY_ID_PREFIX = 'keyring-memory-'
  */
 export const AGENT_CONTEXT_PREFIX = 'keyring-agent-'
 
+/** Whether `id` is an agent's own top-level context (`keyring-agent-<10 base32>`), made at its pairing. */
+export const isOwnMemory = (id: string): boolean => id.startsWith(AGENT_CONTEXT_PREFIX) && !id.includes('/')
+
+/** The longest name a context is created with (`createMemory`, `createAgentContext`). */
+export const CONTEXT_NAME_MAX = 64
+
+/**
+ * The name an agent's own memory is created with: "<name>'s memory" in the app's language (`ConnectedAgents.
+ * AgentOwnMemory`), so it reads as a memory everywhere a memory is listed, and the agent's tools show it by that name.
+ * Within {@link CONTEXT_NAME_MAX}: a long agent name is cut, with an ellipsis, so the words around it stay whole.
+ */
+export function ownMemoryName(agentName: string, t: (key: string, options: { name: string }) => string): string {
+  const name = agentName.trim()
+  const full = t('ConnectedAgents.AgentOwnMemory', { name })
+  if (full.length <= CONTEXT_NAME_MAX) return full
+  const around = full.length - name.length
+  const room = Math.max(1, CONTEXT_NAME_MAX - around - 1)
+  return t('ConnectedAgents.AgentOwnMemory', { name: `${name.slice(0, room).trimEnd()}…` })
+}
+
 /** Contexts that are never a memory: the persona context (§3.15, "never create under the persona context") and the VTA's default. */
 export const NOT_MEMORIES: readonly string[] = ['keyring', 'vta']
 

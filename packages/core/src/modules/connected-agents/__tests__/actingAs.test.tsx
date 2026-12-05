@@ -10,7 +10,6 @@ import { StyleProp, StyleSheet, TextStyle } from 'react-native'
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { testIdWithKey } from '../../../utils/testable'
 import ActingAsRow, { ActingAsPersona } from '../components/ActingAsRow'
-import { PickerMemory } from '../components/MemoryPicker'
 import ConnectAgentForm from '../screens/ConnectAgentForm'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
@@ -20,7 +19,6 @@ const show = (node: React.ReactElement) => render(<BasicAppContext>{node}</Basic
 
 const ADA: ActingAsPersona = { did: 'did:example:persona-ada', name: 'Ada' }
 const COLLEGE: ActingAsPersona = { did: 'did:example:persona-ada-college', name: 'Ada at Example College' }
-const MEMORIES: PickerMemory[] = [{ id: 'keyring-memory-aaaa', name: 'Education', containsOthers: false }]
 
 describe('ActingAsRow', () => {
   const row = (personas: ActingAsPersona[], selected?: string) => {
@@ -154,16 +152,7 @@ describe('ActingAsRow', () => {
 describe('ConnectAgentForm with "Acting as"', () => {
   const form = (personas?: ActingAsPersona[]) => {
     const onContinue = jest.fn()
-    const tree = show(
-      <ConnectAgentForm
-        guard="ok"
-        memories={MEMORIES}
-        personas={personas}
-        onCreateMemory={jest.fn()}
-        onContinue={onContinue}
-        onClose={jest.fn()}
-      />
-    )
+    const tree = show(<ConnectAgentForm guard="ok" personas={personas} onContinue={onContinue} onClose={jest.fn()} />)
     fireEvent.changeText(tree.getByTestId(id('ConnectAgentName')), 'Notes helper')
     return { tree, onContinue }
   }
@@ -242,8 +231,6 @@ describe('ConnectAgentForm with "Acting as"', () => {
       const onContinue = jest.fn()
       const props = {
         guard: 'ok' as const,
-        memories: MEMORIES,
-        onCreateMemory: jest.fn(),
         onContinue,
         onClose: jest.fn(),
       }

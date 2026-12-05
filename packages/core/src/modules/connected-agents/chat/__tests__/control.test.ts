@@ -241,6 +241,23 @@ describe("Keyring's four types round-trip through the envelope", () => {
     })
   })
 
+  it('settings: an agent with its own memory names it as defaultMemory, whatever else it may use (12-05)', async () => {
+    const t = setup()
+    await connectedWithGrant(t, { memoryContexts: ['keyring-memory-aaaaaaaaaa', 'keyring-agent-bbbbbbbbbb'] })
+    await t.control.sendSettings(t.record.id, { locale: 'en' })
+    const [{ plaintext }] = t.sent
+    expect((await t.agentReads(plaintext)).result).toBe('ok')
+    expect(body(plaintext).payload).toMatchObject({ defaultMemory: 'keyring-agent-bbbbbbbbbb' })
+  })
+
+  it('settings, control: an agent with no memory of its own (paired before) gets no defaultMemory', async () => {
+    const t = setup()
+    await connectedWithGrant(t, { memoryContexts: ['keyring-memory-aaaaaaaaaa'] })
+    await t.control.sendSettings(t.record.id, { locale: 'en' })
+    const [{ plaintext }] = t.sent
+    expect(Object.keys(body(plaintext).payload)).not.toContain('defaultMemory')
+  })
+
   it('room offer: the offer as given (P1, no caller yet)', async () => {
     const t = setup()
     await connectedWithGrant(t)

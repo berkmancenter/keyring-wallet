@@ -47,7 +47,7 @@ import { readTrigger } from '../../modules/trust-tasks/module/triggerLink'
 import { vtaAgent } from '../../modules/trust-tasks/module/vtaAgent'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 
-import { AgentKeepConnectedSheet, askOwnerQuietly, formatAgentTime, pickerCreate } from './AgentDetailsScreen'
+import { AgentKeepConnectedSheet, askOwnerQuietly, formatAgentTime } from './AgentDetailsScreen'
 import { otherVtaLine } from './actingAsOtherVta'
 import { useOpenJoinCommunity, useOpenMyVta } from './AgentNoVta'
 
@@ -143,7 +143,8 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
   const guard = useConnectGuard()
   const openMyVta = useOpenMyVta()
   const openJoinCommunity = useOpenJoinCommunity()
-  const { memories, loading: memoriesLoading, failed: memoriesFailed, refresh: readMemories, create } = useMemories()
+  // Read for the approve step's names only: the connect form offers no memory (each new agent gets its own).
+  const { memories } = useMemories()
   const { personas, loading: personasLoading, failed: personasFailed, refresh: readPersonasAgain } = usePersonaList()
   // Named for the person, never by their labels (283.9, eb): this VTA's personas, as `usePersonaList` gives them, each by
   // the name joined as and its community.
@@ -250,7 +251,10 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
     const until = formatAgentTime(Date.parse(aclScopeFor(choice, Date.now()).expiresAt))
     return {
       name: choice.name,
-      memoryNames: choice.memoryContexts.map((id) => names.get(id) ?? id),
+      // The agent's own memory, made at this pairing, is in no list yet: named as it was created.
+      memoryNames: choice.memoryContexts.map((id) =>
+        id === choice.agentContext ? t('ConnectedAgents.AgentOwnMemory', { name: choice.name }) : (names.get(id) ?? id)
+      ),
       purposes: choice.purposes,
       until,
       requester: disclosure?.requester,
@@ -305,10 +309,6 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
           // acts for a persona), so the form says so and where to get one instead of "checking" for good (the 7.11 walk,
           // companion 2026-11-28-al-2, finding 8).
           guard={formGuard}
-          memories={memoriesFailed || (memoriesLoading && memories.length === 0) ? undefined : memories}
-          memoriesFailed={memoriesFailed}
-          onReadMemories={() => void readMemories()}
-          onCreateMemory={pickerCreate(create)}
           onContinue={onContinue}
           onClose={back}
           onOpenMyVta={openMyVta}
