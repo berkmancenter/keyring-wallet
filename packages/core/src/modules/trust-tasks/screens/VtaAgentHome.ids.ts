@@ -42,6 +42,7 @@ export const VtaAgentHomeIds = {
   joinAnother: 'AgentJoinAnother',
   /** "Your memories" (agent-connect §7.16): the list of the VTA's memories, only with the agent connect switch on. */
   memories: 'AgentHomeMemories',
+  yourProfile: 'AgentHomeYourProfile',
   /** Row V5 (Alberto, 11-17): Stop this vetting, under Continue your vetting. */
   stopVetting: 'AgentStopVetting',
   /** Why Stop this vetting cleared nothing (sent, or unreadable). */

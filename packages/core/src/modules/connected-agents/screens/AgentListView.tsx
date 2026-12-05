@@ -41,25 +41,11 @@ export type AgentRowData = {
   answersOthers?: boolean
   /** Connected through a VTA other than the one linked now: a line says so. */
   otherVta?: boolean
-  /** What the agent is here for ("Chat, rooms"), said under its name; only where the list has agents of two kinds. */
-  kind?: string
   /**
    * ISO 8601: when it was connected. Said as "Connected <date>" only on a row whose name another row of this list
    * shares ({@link connectedOnDates}); left out, or unreadable, no line.
    */
   createdAt?: string
-}
-
-/**
- * The list's rows of another kind (the Memory access agents), drawn after its own by whoever gives them. The two are read
- * on their own: either may be slow, or fail, while the other is shown.
- */
-export interface OtherRows {
-  /** How many there are; undefined while they are not read. */
-  count?: number
-  /** They could not be read, or not within their wait. */
-  failed: boolean
-  rows: React.ReactNode
 }
 
 /** Which actions a row offers (§6 "Agent list rows"; #1060 findings 12 and 13 for Expired and Not finished). */
@@ -253,11 +239,9 @@ export interface AgentListViewProps {
   firstTime?: FirstTimeAgents
   /** Pull to refresh: resolves once the list is drawn again. Left out, no pull. */
   onPull?: () => Promise<void>
-  /** Agents of another kind in the same list ({@link OtherRows}). Left out, the list is its own rows alone. */
-  other?: OtherRows
   /**
    * "Remove all past agents" (12-05), above "Connect an agent". Given only while some row is past (a revoked or expired
-   * agent, or an ended Memory access row); left out, no link.
+   * agent); left out, no link.
    */
   onRemoveAllPast?: () => void
 }
@@ -267,7 +251,8 @@ export interface AgentListViewProps {
  * its status in words; "changed its key" as a warning line; a changed memory set as the notice, without its buttons
  * (they are on the details); and the actions the status allows. "Connect an agent" at the bottom. A tap on a card
  * opens the agent's details. The "Answers other people" line is P1 (step 7.14; frame 12): drawn under the status only
- * for a row whose `answersOthers` is given. This list is the base path's; the HCP list is its own.
+ * for a row whose `answersOthers` is given. Only agents the person paired: the readers of the person's profile (HCP) are
+ * on Your profile, never here (12-05).
  */
 const AgentListView: React.FC<AgentListViewProps> = ({
   agents,
@@ -284,7 +269,6 @@ const AgentListView: React.FC<AgentListViewProps> = ({
   onTryAgain,
   firstTime,
   onPull,
-  other,
   onRemoveAllPast,
 }) => {
   const { t } = useTranslation()
@@ -317,14 +301,12 @@ const AgentListView: React.FC<AgentListViewProps> = ({
   const use24h = useUses24HourClock()
   const connectedOn = useMemo(() => connectedOnDates(agents ?? [], words, use24h), [agents, words, use24h])
 
-  // With rows of another kind, "none" and "couldn't load" are said of the list as a whole: never "No agents" while either
-  // kind is not read, and never a failure in place of rows that are there.
-  const rowsShown = (agents?.length ?? 0) + (other?.count ?? 0)
-  const anyFailed = failed === true || other?.failed === true
-  const reading = agents === undefined || (other !== undefined && other.count === undefined && !other.failed)
+  // Never "No agents" while the list is not read, and never a failure in place of rows that are there.
+  const rowsShown = agents?.length ?? 0
+  const reading = agents === undefined
   const body = (
     <>
-      {anyFailed && rowsShown === 0 ? (
+      {failed === true && rowsShown === 0 ? (
         <View style={styles.body}>
           <ThemedText style={styles.empty} accessibilityRole="alert" testID={testIdWithKey('AgentListFailed')}>
             {t('ConnectedAgents.ListLoadFailed')}
@@ -412,19 +394,12 @@ const AgentListView: React.FC<AgentListViewProps> = ({
                   style={styles.top}
                   onPress={() => onOpen(agent.id)}
                   accessibilityRole="button"
-                  accessibilityLabel={[agent.name, t('Rooms.AgentBadge'), agent.kind, connectedLine]
-                    .filter(Boolean)
-                    .join(', ')}
+                  accessibilityLabel={[agent.name, t('Rooms.AgentBadge'), connectedLine].filter(Boolean).join(', ')}
                   testID={testIdWithKey('AgentRowOpen')}
                 >
                   <AgentAvatar />
                   <View style={{ flex: 1, gap: 4 }}>
                     <ThemedText style={styles.name}>{agent.name}</ThemedText>
-                    {agent.kind ? (
-                      <ThemedText style={styles.sub} testID={testIdWithKey('AgentRowKind')}>
-                        {agent.kind}
-                      </ThemedText>
-                    ) : null}
                     <AgentStatusChip {...chipProps(agent)} />
                     {connectedLine ? (
                       <ThemedText style={styles.sub} testID={testIdWithKey('AgentRowConnectedOn')}>
@@ -509,28 +484,6 @@ const AgentListView: React.FC<AgentListViewProps> = ({
               </View>
             )
           })}
-          {other?.rows}
-          {/* One kind is drawn and the other is not read yet, or could not be. */}
-          {other && anyFailed ? (
-            <View testID={testIdWithKey('AgentListPartly')}>
-              <ThemedText style={styles.empty} accessibilityRole="alert">
-                {t('ConnectedAgents.ListLoadPartly')}
-              </ThemedText>
-              {onTryAgain ? (
-                <TouchableOpacity
-                  style={styles.tryAgain}
-                  onPress={onTryAgain}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('ConnectedAgents.TryAgain')}
-                  testID={testIdWithKey('AgentListPartlyTryAgain')}
-                >
-                  <ThemedText style={styles.actionText}>{t('ConnectedAgents.TryAgain')}</ThemedText>
-                </TouchableOpacity>
-              ) : null}
-            </View>
-          ) : other && reading && rowsShown > 0 ? (
-            <ActivityIndicator testID={testIdWithKey('AgentListReadingMore')} />
-          ) : null}
         </ScrollView>
       )}
     </>
@@ -538,14 +491,7 @@ const AgentListView: React.FC<AgentListViewProps> = ({
 
   return (
     <View style={styles.screen} testID={testIdWithKey('AgentList')}>
-      {/* The whole list, so it is found whichever rows are in view. */}
-      {other ? (
-        <View style={styles.screen} testID={testIdWithKey('HcpAgentList')}>
-          {body}
-        </View>
-      ) : (
-        body
-      )}
+      {body}
       <View style={styles.bar}>
         {onRemoveAllPast ? (
           <TouchableOpacity

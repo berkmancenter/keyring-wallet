@@ -1,7 +1,7 @@
 /**
- * One agent with Memory access in the AI agents list (`MemoryAccessRow`): its name, what it is here for, its status in
- * the HCP lane's words, its notice line once revoked, and Revoke and "What it read". Each row is one connection, by its
- * handle.
+ * One reader of the profile on Your profile (`MemoryAccessRow`, 12-05): its name ("An app you approved" with none), that
+ * anyone can type any name, until when it can read or that its access ended, its notice line once revoked, and Revoke,
+ * "What it read" and Remove. Never the AI agent mark or tag. Each row is one connection, by its handle.
  */
 import { fireEvent, render } from '@testing-library/react-native'
 import { readFileSync } from 'fs'
@@ -10,10 +10,11 @@ import React from 'react'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { testIdWithKey } from '../../../utils/testable'
-import MemoryAccessRow, { type MemoryAccessRowProps } from '../components/MemoryAccessRow'
+import { AgentAvatar } from '../components/AgentMark'
+import MemoryAccessRow, { type MemoryAccessRowProps, readerStatusWords } from '../components/MemoryAccessRow'
 import { hcpText } from '../hcp/copy'
 import { hcpConnectionFromListedGrant } from '../hcp/listedGrants'
-import { hcpHandle } from '../hcp/status'
+import { hcpHandle, hcpStatusKept } from '../hcp/status'
 import type { HcpConnection } from '../hcp/types'
 
 import { formatSampleTime, HCP_CONNECTED, HCP_EXPIRED, HCP_LIST_NOW, HCP_REVOKED } from './fixtures/screenStatesHcpList'
@@ -23,6 +24,10 @@ jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 const id = testIdWithKey
 const en = (key: Parameters<typeof hcpText>[0], params?: Record<string, string>) => hcpText(key, 'en', params)
 const formatTime = (iso: string) => `at ${iso.slice(11, 16)}`
+// The test app shows i18n keys as they are.
+const UNTIL = 'ConnectedAgents.ReaderUntil'
+const KEPT = 'ConnectedAgents.ReaderKept'
+const ENDED = 'ConnectedAgents.ReaderEnded'
 
 /** Rows as the list draws them, one per connection. */
 const rows = (connections: HcpConnection[], over: Partial<MemoryAccessRowProps> = {}) => {
@@ -44,53 +49,91 @@ const rows = (connections: HcpConnection[], over: Partial<MemoryAccessRowProps> 
   return { tree, ...on, onRemove: (over.onRemove ?? jest.fn()) as jest.Mock }
 }
 
-it("draws one row per connection, with its name, what it is here for, and hcpStatus's words", () => {
+it('draws one row per connection, with its name, "Anyone can type any name." and until when it can read', () => {
   const { tree } = rows([HCP_CONNECTED, HCP_EXPIRED])
   expect(tree.getAllByTestId(id('HcpAgentRow'))).toHaveLength(2)
   expect(tree.getByText('Notes helper')).toBeTruthy()
-  expect(tree.getByText(en('StatusConnectedUntil', { time: 'at 14:30' }))).toBeTruthy()
   expect(tree.getByText('Travel agent')).toBeTruthy()
-  expect(tree.getByText(en('StatusExpired'))).toBeTruthy()
-  expect(tree.getAllByText('ConnectedAgents.RowMemoryAccess')).toHaveLength(2)
+  expect(tree.getAllByTestId(id('HcpAgentRowUnverified')).map((n) => n.props.children)).toEqual([
+    'ConnectedAgents.ReaderNameUnchecked',
+    'ConnectedAgents.ReaderNameUnchecked',
+  ])
+  expect(tree.getAllByTestId(id('HcpAgentRowStatus')).map((n) => n.props.accessibilityLabel)).toEqual([UNTIL, ENDED])
+})
+
+it('is never drawn as an AI agent: no robot mark, no "AI agent" tag, no "Memory access"', () => {
+  const { tree } = rows([HCP_CONNECTED, HCP_EXPIRED])
+  // The mark is hidden from screen readers, so it is looked for among hidden elements too.
+  expect(tree.queryByTestId(id('AgentAvatar'), { includeHiddenElements: true })).toBeNull()
+  expect(tree.queryByText('Rooms.AgentBadge')).toBeNull()
+  expect(tree.queryByLabelText(/Rooms\.AgentBadge/)).toBeNull()
+  expect(tree.queryByText(/Memory access|RowMemoryAccess/)).toBeNull()
+  // CONTROL: the AI agent mark is found by that testID wherever it is drawn.
+  const mark = render(
+    <BasicAppContext>
+      <AgentAvatar />
+    </BasicAppContext>
+  )
+  expect(mark.getByTestId(id('AgentAvatar'), { includeHiddenElements: true })).toBeTruthy()
+})
+
+it('a reader stored with no name reads "An app you approved"; CONTROL: a named one reads its name', () => {
+  const unnamed = rows([{ ...HCP_CONNECTED, name: '  ' }]).tree
+  expect(unnamed.getByText('ConnectedAgents.ReaderUnnamed')).toBeTruthy()
+  expect(unnamed.getByTestId(id('HcpAgentRowOpen')).props.accessibilityLabel).toBe(
+    `ConnectedAgents.ReaderUnnamed, ${UNTIL}`
+  )
+  const named = rows([HCP_CONNECTED]).tree
+  expect(named.queryByText('ConnectedAgents.ReaderUnnamed')).toBeNull()
+  expect(named.getByText('Notes helper')).toBeTruthy()
+})
+
+describe('readerStatusWords', () => {
+  const t = (key: string, params?: Record<string, string>) => (params ? `${key} ${JSON.stringify(params)}` : key)
+  it('a temporary grant: "Can read until <time>", with its end time; kept: until you revoke it; ended: access ended', () => {
+    expect(readerStatusWords(t, hcpStatusKept(HCP_CONNECTED, HCP_LIST_NOW), formatSampleTime)).toBe(
+      `${UNTIL} {"time":"14:30"}`
+    )
+    expect(
+      readerStatusWords(
+        t,
+        hcpStatusKept({ ...HCP_CONNECTED, persistence: 'persistent' }, HCP_LIST_NOW),
+        formatSampleTime
+      )
+    ).toBe(KEPT)
+    expect(readerStatusWords(t, hcpStatusKept(HCP_EXPIRED, HCP_LIST_NOW), formatSampleTime)).toBe(ENDED)
+    expect(readerStatusWords(t, hcpStatusKept(HCP_REVOKED.told, HCP_LIST_NOW), formatSampleTime)).toBe(ENDED)
+  })
 })
 
 it.each<[string, HcpConnection, string, string | undefined]>([
-  ['connected', HCP_CONNECTED, en('StatusConnectedUntil', { time: 'at 14:30' }), undefined],
-  ['expired', HCP_EXPIRED, en('StatusExpired'), undefined],
-  ['revoked, telling', HCP_REVOKED.telling, en('StatusRevoked'), en('RevokeTelling', { name: 'Notes helper' })],
-  [
-    'revoked, told',
-    HCP_REVOKED.told,
-    en('StatusRevoked'),
-    en('RevokeTold', { name: 'Notes helper', time: 'at 14:02' }),
-  ],
-  [
-    'revoked, not told',
-    HCP_REVOKED.notTold,
-    en('StatusRevoked'),
-    en('RevokeNotTold', { name: 'Notes helper', time: 'at 14:17' }),
-  ],
-  ['revoked, nothing disclosed', HCP_REVOKED.nothingDisclosed, en('StatusRevoked'), en('RevokeNothingDisclosed')],
+  ['connected', HCP_CONNECTED, UNTIL, undefined],
+  ['expired', HCP_EXPIRED, ENDED, undefined],
+  ['revoked, telling', HCP_REVOKED.telling, ENDED, en('RevokeTelling', { name: 'Notes helper' })],
+  ['revoked, told', HCP_REVOKED.told, ENDED, en('RevokeTold', { name: 'Notes helper', time: 'at 14:02' })],
+  ['revoked, not told', HCP_REVOKED.notTold, ENDED, en('RevokeNotTold', { name: 'Notes helper', time: 'at 14:17' })],
+  ['revoked, nothing disclosed', HCP_REVOKED.nothingDisclosed, ENDED, en('RevokeNothingDisclosed')],
   [
     'revoked, the VTA lists it revoked',
     { ...HCP_REVOKED.telling, notice: { state: 'telling', vtaRevoked: true } },
-    en('StatusRevoked'),
+    ENDED,
     // The notice still waits: "Telling…", as before the later line (12-05).
     en('RevokeTelling', { name: 'Notes helper' }),
   ],
 ])('a %s row shows its status, and a revoked one its notice line', (_, connection, status, notice) => {
   const { tree } = rows([connection])
-  expect(tree.getByText(status)).toBeTruthy()
+  expect(tree.getByTestId(id('HcpAgentRowStatus')).props.accessibilityLabel).toBe(status)
   if (notice) expect(tree.getByTestId(id('HcpNoticeLine')).props.accessibilityLabel).toBe(notice)
   else expect(tree.queryByTestId(id('HcpNoticeLine'))).toBeNull()
 })
 
-it('a revoked row reads revoked even past its end, and a row at its end reads expired', () => {
-  const { tree } = rows([HCP_REVOKED.told, { ...HCP_CONNECTED, id: 'did:key:z6MkOther', name: 'Other' }], {
-    now: new Date(HCP_CONNECTED.expiresAt),
-  })
-  expect(tree.getByText(en('StatusRevoked'))).toBeTruthy()
-  expect(tree.getByText(en('StatusExpired'))).toBeTruthy()
+it('a revoked row and a row at its end both read "Access ended"; CONTROL: just before its end, "Can read until"', () => {
+  const at = (now: Date) =>
+    rows([HCP_REVOKED.told, { ...HCP_CONNECTED, id: 'did:key:z6MkOther', name: 'Other' }], { now })
+      .tree.getAllByTestId(id('HcpAgentRowStatus'))
+      .map((n) => n.props.accessibilityLabel)
+  expect(at(new Date(HCP_CONNECTED.expiresAt))).toEqual([ENDED, ENDED])
+  expect(at(new Date(Date.parse(HCP_CONNECTED.expiresAt) - 1))).toEqual([ENDED, UNTIL])
 })
 
 it('Revoke shows on a connected row only, and calls back with its handle', () => {
@@ -110,15 +153,10 @@ it('CONTROL: the same connection revoked has no Revoke; connected, it has one', 
 
 it('a tap on a row opens it, and "What it read" opens what it read', () => {
   const { tree, onOpen, onWhatItSaw } = rows([HCP_CONNECTED, HCP_EXPIRED])
-  fireEvent.press(tree.getByLabelText('Travel agent, Rooms.AgentBadge, ConnectedAgents.RowMemoryAccess'))
+  fireEvent.press(tree.getByLabelText(`Travel agent, ${ENDED}`))
   expect(onOpen.mock.calls).toEqual([[hcpHandle(HCP_EXPIRED)]])
   fireEvent.press(tree.getAllByTestId(id('HcpAgentRowWhatItSaw'))[0])
   expect(onWhatItSaw.mock.calls).toEqual([[hcpHandle(HCP_CONNECTED)]])
-})
-
-it('with the fixtures\' format, the frame\'s "Connected until 14:30"', () => {
-  const { tree } = rows([HCP_CONNECTED], { formatTime: formatSampleTime })
-  expect(tree.getByText('Connected until 14:30')).toBeTruthy()
 })
 
 it('made through another VTA: says so, as the base rows do; CONTROL: not otherwise', () => {
@@ -180,8 +218,8 @@ it('a row being removed shows "Removing…" in place of its actions; another kee
 })
 
 describe('a grant kept connected (no end time)', () => {
-  // The base list's word (`ConnectedAgents.StatusConnected`, "Connected"); the test app shows i18n keys as they are.
-  const CONNECTED = 'ConnectedAgents.StatusConnected'
+  // "Can read until you revoke it"; the test app shows i18n keys as they are.
+  const CONNECTED = KEPT
   /** As "Keep it connected" leaves a record: its old end date, which has passed by now. */
   const kept: HcpConnection = { ...HCP_EXPIRED, persistence: 'persistent' }
   /** A listed grant with no end, as `adoptListedHcpGrants` keeps it. */
@@ -200,18 +238,22 @@ describe('a grant kept connected (no end time)', () => {
   it.each([
     ['kept connected on this phone (old end date, now past)', kept],
     ['listed by the VTA with no end', listed],
-  ])('%s reads "Connected" with no end time, offers Revoke, and never Remove', (_case, connection) => {
-    const { tree } = rows([connection], { onRemove: jest.fn() })
-    expect(tree.getByText(CONNECTED)).toBeTruthy()
-    expect(tree.queryByText(/until|9999/i)).toBeNull()
-    expect(tree.queryByText(en('StatusExpired'))).toBeNull()
-    expect(tree.getByTestId(id('HcpAgentRowRevoke'))).toBeTruthy()
-    expect(tree.queryByTestId(id('HcpAgentRowRemove'))).toBeNull()
-  })
+  ])(
+    '%s reads "Can read until you revoke it" with no end time, offers Revoke, and never Remove',
+    (_case, connection) => {
+      const { tree } = rows([connection], { onRemove: jest.fn() })
+      expect(tree.getByText(CONNECTED)).toBeTruthy()
+      expect(tree.queryByText(/9999/)).toBeNull()
+      expect(tree.queryByText(UNTIL)).toBeNull()
+      expect(tree.queryByText(ENDED)).toBeNull()
+      expect(tree.getByTestId(id('HcpAgentRowRevoke'))).toBeTruthy()
+      expect(tree.queryByTestId(id('HcpAgentRowRemove'))).toBeNull()
+    }
+  )
 
   it('control: the same grant without "kept connected", past its end, reads expired: Remove, no Revoke', () => {
     const { tree } = rows([HCP_EXPIRED], { onRemove: jest.fn() })
-    expect(tree.getByText(en('StatusExpired'))).toBeTruthy()
+    expect(tree.getByText(ENDED)).toBeTruthy()
     expect(tree.queryByText(CONNECTED)).toBeNull()
     expect(tree.queryByTestId(id('HcpAgentRowRevoke'))).toBeNull()
     expect(tree.getByTestId(id('HcpAgentRowRemove'))).toBeTruthy()
@@ -221,7 +263,7 @@ describe('a grant kept connected (no end time)', () => {
     const { tree } = rows([{ ...kept, revokedAt: '2026-11-27T12:00:00.000Z', notice: { state: 'nothingDisclosed' } }], {
       onRemove: jest.fn(),
     })
-    expect(tree.getByText(en('StatusRevoked'))).toBeTruthy()
+    expect(tree.getByText(ENDED)).toBeTruthy()
     expect(tree.queryByTestId(id('HcpAgentRowRevoke'))).toBeNull()
     expect(tree.getByTestId(id('HcpAgentRowRemove'))).toBeTruthy()
   })

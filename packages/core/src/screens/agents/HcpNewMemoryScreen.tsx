@@ -6,8 +6,8 @@
  *   the session's manager DID), in the language the app is showing.
  * - Once saved, the screen goes back to where it was opened from and a short "Note saved." toast shows.
  *
- * It opens from "Add a note", under "Notes about you" on the Memory access side of the AI agents screen
- * (`NotesAboutYou`), with no tool named.
+ * It opens from "Add a note", under "On your profile" on Your profile (`YourProfileScreen`, 12-05), with no tool
+ * named.
  *
  * Registered only when `isHcpEnabled()` (`MyAgentStack.tsx`), which is also when `ConnectedAgentsRoot` mounts the HCP
  * ports this screen's hook needs.

@@ -2,7 +2,7 @@
  * A grant kept connected (`persistence: 'persistent'`) on the HCP details: it reads "Connected", with no end time, and
  * offers Revoke, whatever its `expiresAt` says. A timed grant past its end still reads expired (the control). Both the
  * record "Keep it connected" leaves (its old end date, now past) and the row a listed grant with no end makes
- * (`../../listedGrants.ts`) are drawn. The same on the AI agents list's row is in `MemoryAccessRow.test.tsx`.
+ * (`../../listedGrants.ts`) are drawn. The same on Your profile's reader row is in `MemoryAccessRow.test.tsx`.
  */
 import { render } from '@testing-library/react-native'
 import React from 'react'

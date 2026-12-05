@@ -2,7 +2,7 @@
  * The HCP V0 demo script, driven through Keyring's own screens (step 7.27; the lab-run doc's "The script", steps 3,
  * 4, 6 and 8): scan the agent's link on "AI agents", name it, type the number, approve the six §5.1 effects behind the
  * phone's face or fingerprint check, see its details, turn "Answers on" on there, add the memory "I'm vegetarian"
- * from its details, see the agent in the list, revoke it, see "Telling…" become "was told at <time>", open its details
+ * from its details, see the agent among the readers on Your profile (never in the AI agents list), revoke it, see "Telling…" become "was told at <time>", open its details
  * again from its card, and open "What <name> saw" from there: the read, for its purpose, and the told notice.
  *
  * Nothing about the HCP lane is mocked: the screens run the real hooks over the real `HcpConnectionStore` (in-memory
@@ -68,6 +68,7 @@ import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
 import { formatAgentTime } from '../AgentDetailsScreen'
 import AiAgentsScreen from '../AiAgentsScreen'
+import YourProfileScreen from '../YourProfileScreen'
 import HcpAgentDetailsScreen from '../HcpAgentDetailsScreen'
 import HcpConnectScreen from '../HcpConnectScreen'
 import HcpNewMemoryScreen from '../HcpNewMemoryScreen'
@@ -308,8 +309,9 @@ describe('the HCP V0 demo script, on Keyring', () => {
     // 3. "AI agents" (HCP on): Connect opens the scanner; the scanned link goes to HcpConnect.
     const listNav = navigation()
     const list = show(<AiAgentsScreen {...screenProps(listNav)} />)
-    // No agent of either kind yet: the one list says so, with its Connect (the one scanner).
+    // No agent yet: the list says so, with its Connect (the one scanner), and the row to Your profile above it.
     await waitFor(() => expect(list.getByTestId(id('AgentListNone'))).toBeTruthy())
+    expect(list.getByTestId(id('AiAgentsYourProfile'))).toBeTruthy()
     fireEvent.press(list.getByTestId(id('AgentListConnect')))
     fireEvent.press(list.getByTestId(id('ConnectScanPaste')))
     fireEvent.changeText(list.getByTestId(id('ConnectScanLink')), LINK)
@@ -365,9 +367,10 @@ describe('the HCP V0 demo script, on Keyring', () => {
     await waitFor(() => expect(connect.getByTestId(id('ConnectConnected'))).toBeTruthy())
     const recorded = await store.list()
     expect(recorded.map((c) => [c.id, c.name, c.threadId])).toEqual([[CLIENT_VID, NAME, THREAD]])
-    // See details opens the new connection's details in place of the connect screen.
+    // See details puts Your profile in place of the connect screen, and opens the new connection's details over it.
     fireEvent.press(connect.getByTestId(id('ConnectSeeDetails')))
-    expect(connectNav.replace).toHaveBeenCalledWith(Screens.HcpAgentDetails, { connectionId: CLIENT_VID, name: NAME })
+    expect(connectNav.replace).toHaveBeenCalledWith(Screens.YourProfile)
+    expect(connectNav.navigate).toHaveBeenCalledWith(Screens.HcpAgentDetails, { connectionId: CLIENT_VID, name: NAME })
     connect.unmount()
 
     // Its details: connected, "What it saw" and Revoke.
@@ -424,13 +427,13 @@ describe('the HCP V0 demo script, on Keyring', () => {
       ],
     })
 
-    // 8. Revoke from the list: "Revoked. Telling…" at once.
+    // 8. Revoke from Your profile: "Revoked. Telling…" at once.
     now += 60 * 1000
     jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })
     // The list reads its statuses at the phone's time: the fixture's day, not today's.
     jest.setSystemTime(now)
     const list3Nav = navigation()
-    const list3 = show(<AiAgentsScreen {...screenProps(list3Nav)} />)
+    const list3 = show(<YourProfileScreen {...screenProps(list3Nav)} />)
     await waitFor(() => expect(list3.getByTestId(id('HcpAgentRowRevoke'))).toBeTruthy())
     const revokedAt = now
     fireEvent.press(list3.getByTestId(id('HcpAgentRowRevoke')))
@@ -464,7 +467,7 @@ describe('the HCP V0 demo script, on Keyring', () => {
     // The card's "What it saw" carries frame 52's short label; a tap on the card opens its details.
     expect(list3.getByTestId(id('HcpAgentRowWhatItSaw')).props.accessibilityLabel).toBe(`What "${NAME}" read`)
     expect(list3.getByText('What it read')).toBeTruthy()
-    fireEvent.press(list3.getByLabelText(`${NAME}, Rooms.AgentBadge, ConnectedAgents.RowMemoryAccess`))
+    fireEvent.press(list3.getByLabelText(`${NAME}, ConnectedAgents.ReaderEnded`))
     expect(list3Nav.navigate).toHaveBeenCalledWith(Screens.HcpAgentDetails, { connectionId: CLIENT_VID, name: NAME })
     list3.unmount()
 

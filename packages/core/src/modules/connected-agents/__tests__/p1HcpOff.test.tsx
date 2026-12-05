@@ -247,17 +247,17 @@ const HCP_TEST_IDS: string[] = [
   'HcpAgentDetailsStatus',
   'HcpAgentDetailsUnchecked',
   'HcpAgentDetailsWhatItSaw',
-  'HcpAgentList',
   'HcpAgentRow',
-  'HcpAgentRowKind',
   'HcpAgentRowOpen',
   'HcpAgentRowOtherVta',
   'HcpAgentRowRemove',
   'HcpAgentRowRemoving',
   'HcpAgentRowRevoke',
+  'HcpAgentRowStatus',
   // The HCP half of a linked agent's details (linked/screens/LinkedAgentDetailsView.tsx).
   'LinkedAgentDetailsHcp',
   'HcpAgentRowUnchecked',
+  'HcpAgentRowUnverified',
   'HcpAgentRowWhatItSaw',
   'HcpAnswersConfirm',
   'HcpAnswersHelp',
@@ -323,13 +323,20 @@ const HCP_TEST_IDS: string[] = [
   'HcpWhatItSawShowAll',
   'HcpWhatItSawSummary',
   'HcpWhatItSawUnknown',
+  // Your profile's ways in (12-05): the HCP readers' screen, never drawn with HCP off, though no "hcp" is in the name.
+  'AiAgentsYourProfile',
+  'AgentHomeYourProfile',
 ]
 const HCP_PATTERN = /hcp/i
 
 /** The HCP routes in `Screens`, by their keys (`HcpConnect` on the tip). */
-const HCP_ROUTES = Object.entries(Screens)
-  .filter(([key]) => HCP_PATTERN.test(key))
-  .map(([, name]) => name as string)
+/** Your profile (12-05) is the HCP readers' screen, though its name has no "hcp": with HCP off it is never registered. */
+const HCP_ROUTES = [
+  ...Object.entries(Screens)
+    .filter(([key]) => HCP_PATTERN.test(key))
+    .map(([, name]) => name as string),
+  Screens.YourProfile as string,
+]
 
 /** The wallet record types under `hcp/` (`hcp/store.ts`, whose type `hcp/subject.ts` shares; `hcp/answersOn/store.ts`). */
 const HCP_RECORD_TYPE = /^keyring\/hcp-/

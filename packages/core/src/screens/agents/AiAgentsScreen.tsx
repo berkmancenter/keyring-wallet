@@ -10,13 +10,12 @@
  *   {@link LIST_LOAD_WAIT_MS} with nothing to show, or that failed with nothing read, draws "Couldn't load your agents."
  *   with "Try again", which reads the list again. A read that lands later replaces the line with the list.
  *
- * Where the administered VTA serves the HCP lane (`useHcpLane()`, Alberto 2026-12-02), this screen draws one list of both
- * kinds of agent (`OneList`): the base agents, then those with Memory access (`MemoryAccessRow` over
- * `useHcpConnections()`), whose rows open `HcpAgentDetails`. An HCP connection that an agent's own binding joins to it
- * (`linked/rows.ts`, 12-05) is that agent's row and is not drawn again there. One Connect opens one scanner, and the
- * code read decides the path. Elsewhere (no VTA, a VTA without the lane, or no answer in time) the base list is drawn exactly as before, and no
- * HCP hook is called. While the answer for this VTA is not in, a neutral loading state, so the tab never draws one list
- * and then the other.
+ * Only the agents the person paired are listed here. Where the administered VTA serves the HCP lane (`useHcpLane()`,
+ * Alberto 2026-12-02), a "Your profile" card is at the top, above the agents (12-05): the apps, schools and other HCP
+ * readers are listed there (`YourProfileScreen`), never here, since a row here would say it is an agent the person
+ * paired. There one Connect opens one scanner, and the code read decides the path (`HcpLaneList`). Elsewhere (no VTA,
+ * a VTA without the lane, or no answer in time) the list is drawn with neither, and no HCP hook is called. While the
+ * answer for this VTA is not in, a neutral loading state, so the tab never draws one list and then the other.
  */
 import { useIsFocused } from '@react-navigation/native'
 import type { StackScreenProps } from '@react-navigation/stack'
@@ -32,21 +31,10 @@ import {
 } from '../../modules/connected-agents/ConnectedAgentsProvider'
 import { isAgentRoomsEnabled } from '../../modules/connected-agents/agentRoomsFlag'
 import { answersOthersOffered } from '../../modules/connected-agents/answersOthers'
-import { useHcpActions, useHcpConnections, useHcpPorts } from '../../modules/connected-agents/hcp/hooks'
-import { belongsToOtherVta } from '../../modules/connected-agents/revoke'
-import { hcpHandle, hcpStatusKept, hcpStatusLive } from '../../modules/connected-agents/hcp/status'
 import { useHoldsAgentCode } from '../../modules/connected-agents/agentCodeHooks'
 import { useHcpLane, useHcpPullRecheck } from '../../modules/connected-agents/hcp/useHcpLane'
-import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
-import { useHcpCopy } from '../../modules/connected-agents/hcp/screens/useHcpCopy'
-import type { HcpConnection } from '../../modules/connected-agents/hcp/types'
-import { aiAgentRows } from '../../modules/connected-agents/linked/rows'
-import type { AgentConnection } from '../../modules/connected-agents/types'
-import MemoryAccessRow from '../../modules/connected-agents/components/MemoryAccessRow'
-import AgentListView, {
-  type FirstTimeAgents,
-  type OtherRows,
-} from '../../modules/connected-agents/screens/AgentListView'
+import YourProfileRow from '../../modules/connected-agents/components/YourProfileRow'
+import AgentListView, { type FirstTimeAgents } from '../../modules/connected-agents/screens/AgentListView'
 import SheetKeyboardLift from '../../modules/trust-tasks/components/SheetKeyboardLift'
 import type { AgentActionLine } from '../../modules/connected-agents/components/AgentActionNotice'
 import { AGENT_COLORS } from '../../modules/connected-agents/components/agentStyle'
@@ -57,10 +45,8 @@ import { MyAgentStackParams, Screens } from '../../types/navigators'
 import { ThemedText } from '../../components/texts/ThemedText'
 import { testIdWithKey } from '../../utils/testable'
 
-import { AgentExtendSheet, AgentRevokeSheet, agentRow, formatAgentTime, removeAsking } from './AgentDetailsScreen'
+import { AgentExtendSheet, AgentRevokeSheet, agentRow, removeAsking } from './AgentDetailsScreen'
 import { AgentScanCamera } from './ConnectAgentScreen'
-import HcpNoticePoll from './HcpNoticePoll'
-import NotesAboutYou from '../../modules/connected-agents/screens/NotesAboutYou'
 import { useOpenJoinCommunity, useOpenMyVta } from './AgentNoVta'
 import { openConnectFor } from './connectRoute'
 import { type AgentCodeRefusal, useAgentCodeArrival } from './useAgentCodeArrival'
@@ -72,11 +58,8 @@ import { type AgentCodeRefusal, useAgentCodeArrival } from './useAgentCodeArriva
  */
 export const LIST_LOAD_WAIT_MS = 30 * 1000
 
-/** How often the HCP list is read again while its screen is shown (10 s). */
-export const HCP_LIST_POLL_MS = 10 * 1000
-
 /** True once `waiting` has held for `LIST_LOAD_WAIT_MS`; false whenever it stops, and again from each new `attempt`. */
-function useWaitedTooLong(waiting: boolean, attempt: number): boolean {
+export function useWaitedTooLong(waiting: boolean, attempt: number): boolean {
   const [tooLong, setTooLong] = useState(false)
   useEffect(() => {
     setTooLong(false)
@@ -108,7 +91,6 @@ type AiAgentsScreenProps = StackScreenProps<MyAgentStackParams, Screens.AiAgents
 type Sheet = { kind: 'extend' | 'revoke'; id: string } | undefined
 
 type ListedAgents = ReturnType<typeof useAgentConnections>['agents']
-type ListedAgent = ListedAgents[number]
 
 /**
  * Each listed agent's "Answers other people" line (step 7.14; backlog 3 T3, frame 12): the record's `answersOthers &&
@@ -218,23 +200,11 @@ const useScanNotice = (close: () => void, navigation: AiAgentsScreenProps['navig
   ) : undefined
 }
 
-/**
- * The Memory access agents as the one list takes them: their rows, how they are read again with it, and their ended
- * rows (`past`, by handle) with how "Remove all past agents" removes them (`removePast`).
- */
-type MemoryAccess = OtherRows & {
-  refresh: () => Promise<void>
-  pull: () => Promise<void>
-  tryAgain: () => void
-  past: readonly string[]
-  removePast: () => void
-}
+/** What the list gets on a VTA serving HCP: its Connect opens the one scanner that routes by the code. */
+type HcpLaneListProps = { onConnect?: () => void }
 
-/** What the list gets on a VTA serving HCP: its Connect opens the one scanner that routes by the code, and it has more rows. */
-type OneListProps = { onConnect?: () => void; memory?: MemoryAccess }
-
-/** The agents' list: alone where the VTA does not serve the HCP lane; with the Memory access agents where it does. */
-const BaseAgentList: React.FC<AiAgentsScreenProps & OneListProps> = ({ navigation, onConnect, memory }) => {
+/** The agents' list: the agents the person paired, and only those. */
+const BaseAgentList: React.FC<AiAgentsScreenProps & HcpLaneListProps> = ({ navigation, onConnect }) => {
   const { t } = useTranslation()
   const { agents: listed, loading, read, refresh, pull } = useAgentConnections({ namesFor: 'list' })
   // One that was removed is not drawn from a read made before it was.
@@ -311,29 +281,17 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & OneListProps> = ({ navigatio
   const [attempt, setAttempt] = useState(0)
   const waitedTooLong = useWaitedTooLong(spinning, attempt)
   const failed = listed.length === 0 && (waitedTooLong || (!read && !loading))
-  const memoryTryAgain = memory?.tryAgain
   const tryAgain = useCallback(() => {
     setAttempt((n) => n + 1)
     void refresh()
-    memoryTryAgain?.()
-  }, [refresh, memoryTryAgain])
-  // Pull to refresh reads both kinds, and ends once both are drawn again; one that cannot be read does not hold the other.
-  const memoryPull = memory?.pull
-  const pullAll = useCallback(async () => {
-    await Promise.all([pull(), memoryPull?.().catch(() => undefined)])
-  }, [pull, memoryPull])
-  // Without the Memory access side, a pull also asks the VTA again whether it serves it now (after an upgrade). The
-  // spinner does not wait for that answer; the list stays drawn meanwhile.
+  }, [refresh])
+  // A pull also asks the VTA again whether it serves the HCP lane now (after an upgrade), so "Your profile" can appear.
+  // The spinner does not wait for that answer; the list stays drawn meanwhile.
   const recheckLane = useHcpPullRecheck()
   const pullBase = useCallback(async () => {
     recheckLane()
     await pull()
   }, [pull, recheckLane])
-  // What each agent is here for, where the list has two kinds.
-  const kind = memory
-    ? (t(isAgentRoomsEnabled() ? 'ConnectedAgents.RowChatRooms' : 'ConnectedAgents.RowChat') as string)
-    : undefined
-  const row = (a: ListedAgent) => (kind ? { ...agentRow(a), kind } : agentRow(a))
   const removeOne = (id: string) => {
     const agent = agents.find((a) => a.id === id)
     const go = () => startRemoval(id, agent?.name, () => actions.remove(id))
@@ -341,10 +299,11 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & OneListProps> = ({ navigatio
     else go()
   }
 
-  // "Remove all past agents" (12-05): every revoked or expired agent here, every one whose access ended, and every
-  // ended Memory access row; never a connected one. Asked once, for all of them.
+  // "Remove all past agents" (12-05): every revoked or expired agent here, and every one whose access ended; never a
+  // connected one. Asked once, for all of them. The readers of the profile are not agents: their ended rows are on
+  // Your profile.
   const past = agents.filter((a) => a.status === 'revoked' || a.status === 'expired' || a.status === 'accessEnded')
-  const pastCount = past.length + (memory?.past.length ?? 0)
+  const pastCount = past.length
   const removeAllPast = () =>
     Alert.alert(t('ConnectedAgents.RemoveAllPastTitle'), t('ConnectedAgents.RemoveAllPastBody', { count: pastCount }), [
       { text: t('Global.Cancel'), style: 'cancel' },
@@ -354,7 +313,6 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & OneListProps> = ({ navigatio
         onPress: () => {
           // Each its own removal, as its own Remove starts it: one that fails says why on its row, and the rest go on.
           for (const a of past) startRemoval(a.id, a.name, () => actions.remove(a.id))
-          memory?.removePast()
         },
       },
     ])
@@ -367,15 +325,16 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & OneListProps> = ({ navigatio
         loading && listed.length === 0
           ? undefined
           : answersOthers
-            ? agents.map((a) => (a.id in answersOthers ? { ...row(a), answersOthers: answersOthers[a.id] } : row(a)))
-            : agents.map(row)
+            ? agents.map((a) =>
+                a.id in answersOthers ? { ...agentRow(a), answersOthers: answersOthers[a.id] } : agentRow(a)
+              )
+            : agents.map((a) => agentRow(a))
       }
       read={read}
       failed={failed}
       onTryAgain={tryAgain}
       // A list given no pull offers none (the hook's own type always has one, but a list can be drawn without it).
-      onPull={memory ? pullAll : typeof pull === 'function' ? pullBase : undefined}
-      other={memory}
+      onPull={typeof pull === 'function' ? pullBase : undefined}
       actionLines={lines}
       onOpen={(id) => {
         const agent = agents.find((a) => a.id === id)
@@ -405,220 +364,6 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & OneListProps> = ({ navigatio
   )
 }
 
-/**
- * The Memory access agents (HCP connections) for the one list, over `useHcpConnections()`: their rows (`MemoryAccessRow`,
- * ours), how many, whether they could be read, and how to read them again. `children` draws the list with them.
- *
- * - Revoke opens `HcpRevokeSheet` over `useHcpActions().revoke`: it ends that connection's memory access and nothing else.
- * - "What it read" on each row opens `HcpWhatItSaw`; a tap on a row opens its details (`HcpAgentDetails`).
- * - The listing is read again on each return to this screen, every {@link HCP_LIST_POLL_MS} while it is shown, and
- *   after each revoke. While the list is open, each
- *   revoked connection's notice is polled (`HcpNoticePoll`), so its line moves from "Telling…" to "was told at <time>".
- * - **Stored first (283.7).** `useHcpConnections` reconciles before its first read, and a reconcile held up behind the
- *   VTA left the list spinning. Until that read lands, the phone's own records (`store.list()`, no VTA) are drawn; the
- *   reconciled list replaces them when it does. With none to show past {@link LIST_LOAD_WAIT_MS}, they could not be read.
- * - **None is said only of a read that succeeded:** the hook's list is empty also after a read that failed, so "none" is
- *   taken from the phone's own records having been read here.
- * - **One agent, one row (12-05).** A connection that an agent's binding joins to it (`aiAgentRows`, `linked/rows.ts`)
- *   is drawn as that agent's row in the base list, and not here: it is neither a row, nor counted, nor a past row. The
- *   agent-connect records are read with the phone's own HCP records, each time; until they are read, or when their
- *   read fails, no connection is joined and each is drawn as its own row.
- */
-const WithMemoryAccess: React.FC<
-  Pick<AiAgentsScreenProps, 'navigation'> & { children: (memory: MemoryAccess) => React.ReactElement }
-> = ({ navigation, children }) => {
-  const { connections, loading, refresh: refreshReconciled, pull: pullReconciled } = useHcpConnections()
-  const { store } = useHcpPorts()
-  // The VTA linked now: a row made through another says so (as the base list's rows do).
-  const services = useConnectedAgentsServices()
-  const { vtaDid } = services
-  const live = useRef(true)
-  useEffect(() => {
-    live.current = true
-    return () => {
-      live.current = false
-    }
-  }, [])
-  const [stored, setStored] = useState<HcpConnection[]>()
-  // The agent-connect records, for the bindings that join a connection to its agent.
-  const [records, setRecords] = useState<AgentConnection[]>([])
-  const readRecords = useCallback(async () => {
-    try {
-      const read = await services.listConnections()
-      if (live.current) setRecords(read)
-    } catch {
-      // Not read: the last records read stand (none at first), so a connection is never hidden on a failed read.
-    }
-  }, [services])
-  const readStored = useCallback(async () => {
-    const hcp = async () => {
-      try {
-        const read = await store.list()
-        if (live.current) setStored(read)
-      } catch {
-        // Not read: the reconciled list, or the wait's line, still comes.
-      }
-    }
-    await Promise.all([hcp(), readRecords()])
-  }, [store, readRecords])
-  useEffect(() => {
-    void readStored()
-  }, [readStored])
-  // Whether the reconciled read has ended once. The hook's list is empty also after one that failed, so with none there
-  // the phone's own records say whether there are any.
-  const landed = useRef(false)
-  if (!loading) landed.current = true
-  const shown: HcpConnection[] | undefined =
-    connections.length > 0 ? connections : landed.current || (stored && stored.length > 0) ? stored : undefined
-  const list = shown ?? []
-  const now = new Date()
-  // The rows of their own: every connection but those an agent's binding joins to it. This list draws no linked row,
-  // so the linked switch's pair of link fields is not asked here (its own views are `linked/screens`).
-  const own = aiAgentRows(records, list, false, now.getTime()).flatMap((row) =>
-    row.kind === 'hcp' ? [row.connection] : []
-  ) // A refresh reads the phone's own records again too (a revoke, or one removed, shows at once).
-  const refresh = useCallback(async () => {
-    await Promise.all([refreshReconciled(), readStored()])
-  }, [refreshReconciled, readStored])
-  // Pull to refresh: the same, resolving once the stored list is drawn again (the reconcile goes on).
-  const pull = useCallback(async () => {
-    await Promise.all([pullReconciled(), readStored()])
-  }, [pullReconciled, readStored])
-  const [attempt, setAttempt] = useState(0)
-  const failed = useWaitedTooLong(shown === undefined, attempt)
-  const tryAgain = useCallback(() => {
-    setAttempt((n) => n + 1)
-    void refresh().catch(() => undefined)
-  }, [refresh])
-  const actions = useHcpActions()
-  const [revoking, setRevoking] = useState<string | undefined>()
-  // Remove, on an ended row: the row shows "Removing…" while it runs, and is drawn again on anything but `ok`.
-  const { t } = useTranslation()
-  const hcpWords = useHcpCopy()
-  const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set())
-  // The rows as last drawn, for the name in the question: read when Remove is tapped, not a reason to rebuild it.
-  const drawn = useRef(list)
-  drawn.current = list
-  // One ended row's removal: "Removing…" while it runs. Never rejects: a throw answers undefined.
-  const removeOne = useCallback(
-    async (id: string, discardNotice: boolean) => {
-      setRemoving((now) => new Set(now).add(id))
-      const result = await actions
-        .remove(id, discardNotice ? { discardNotice: true } : undefined)
-        .catch(() => undefined)
-      if (live.current) {
-        setRemoving((now) => {
-          const next = new Set(now)
-          next.delete(id)
-          return next
-        })
-      }
-      return result
-    },
-    [actions]
-  )
-  const removeEnded = useCallback(
-    (id: string) => {
-      const name = drawn.current.find((c) => hcpHandle(c) === id)?.name ?? ''
-      const run = async (discardNotice: boolean): Promise<void> => {
-        const result = await removeOne(id, discardNotice)
-        // The notice to the agent is still going out: removed only once the person says so.
-        if (result && !result.ok && result.code === 'noticePending' && !discardNotice && live.current) {
-          Alert.alert(hcpWords('RemoveNoticeTitle', { name }), hcpWords('RemoveNoticeBody'), [
-            { text: t('Global.Cancel'), style: 'cancel' },
-            { text: hcpWords('RemoveAnyway'), style: 'destructive', onPress: () => void run(true) },
-          ])
-        }
-        void refresh()
-      }
-      void run(false)
-    },
-    [removeOne, hcpWords, t, refresh]
-  )
-  // "Remove all past agents" (12-05): each ended row in turn, never with `discardNotice`, so one whose notice to its
-  // agent is still going out answers `noticePending` and stays, unasked. One that fails stays too; the rest go on.
-  const removePast = useCallback(
-    async (ids: readonly string[]) => {
-      for (const id of ids) await removeOne(id, false)
-      void refresh().catch(() => undefined)
-    },
-    [removeOne, refresh]
-  )
-
-  // Read again on each return (a connect may have added one); the first focus is the mount's own read.
-  const focused = useRef(navigation.isFocused?.() ?? false)
-  useEffect(
-    () =>
-      navigation.addListener('focus', () => {
-        if (focused.current) void refresh().catch(() => undefined)
-        focused.current = true
-      }),
-    [navigation, refresh]
-  )
-  // And again every HCP_LIST_POLL_MS while the screen is shown, so a connection made elsewhere (the agent's side
-  // finishing after the phone's approval) appears without a return.
-  const shownNow = useIsFocused()
-  useEffect(() => {
-    if (!shownNow) return
-    const timer = setInterval(() => void refresh().catch(() => undefined), HCP_LIST_POLL_MS)
-    return () => clearInterval(timer)
-  }, [shownNow, refresh])
-
-  const closeRevoke = useCallback(() => {
-    setRevoking(undefined)
-    void refresh().catch(() => undefined)
-  }, [refresh])
-  const open = revoking ? list.find((c) => hcpHandle(c) === revoking) : undefined
-  useHoldsAgentCode(open !== undefined)
-  // Ended rows (revoked or expired), as each row reads its own status.
-  const past = own.filter((c) => !hcpStatusLive(hcpStatusKept(c, now))).map(hcpHandle)
-
-  const memory: MemoryAccess = {
-    count: shown === undefined ? undefined : own.length,
-    failed: failed && shown === undefined,
-    refresh,
-    pull,
-    tryAgain,
-    past,
-    removePast: () => void removePast(past),
-    rows: own.map((c) => (
-      <MemoryAccessRow
-        key={hcpHandle(c)}
-        connection={c}
-        now={now}
-        formatTime={(iso) => formatAgentTime(Date.parse(iso))}
-        onOpen={(id) => navigation.navigate(Screens.HcpAgentDetails, { connectionId: id, name: c.name })}
-        onRevoke={setRevoking}
-        onWhatItSaw={(id) => navigation.navigate(Screens.HcpWhatItSaw, { id, name: c.name })}
-        otherVta={belongsToOtherVta(c, vtaDid)}
-        onRemove={removeEnded}
-        removing={removing.has(hcpHandle(c))}
-      />
-    )),
-  }
-
-  return (
-    <>
-      {children(memory)}
-      {list
-        .filter((c) => c.revokedAt)
-        .map((c) => (
-          <HcpNoticePoll key={hcpHandle(c)} id={hcpHandle(c)} onChange={refresh} />
-        ))}
-      {open ? (
-        <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={closeRevoke}>
-          <HcpRevokeSheet
-            name={open.name}
-            onRevoke={() => actions.revoke(hcpHandle(open))}
-            onKeep={closeRevoke}
-            onDone={closeRevoke}
-          />
-        </Modal>
-      ) : null}
-    </>
-  )
-}
-
 /** While the lane is being asked about: nothing that a list would replace. */
 const LaneChecking: React.FC = () => {
   const { t } = useTranslation()
@@ -635,13 +380,10 @@ const LaneChecking: React.FC = () => {
 }
 
 /**
- * On a VTA serving HCP: one list of every agent, with no tabs (Alberto, 2026-12-03). The agents that chat and join rooms
- * first, then those with Memory access; each row says which it is. An agent with both is one row, its agent-connect
- * row, once its own signed binding names its HCP identity (12-05); never joined by name. Each Revoke ends only its own.
- *
- * "Connect an agent" opens one scanner, and the code decides the path (`openConnectFor`).
+ * On a VTA serving HCP: the agents the person paired, as elsewhere. "Connect an agent" opens one scanner, and the code
+ * decides the path (`openConnectFor`): a memory-access code goes to HcpConnect, whose reader is then on Your profile.
  */
-const OneList: React.FC<AiAgentsScreenProps> = (props) => {
+const HcpLaneList: React.FC<AiAgentsScreenProps> = (props) => {
   const { navigation } = props
   const pairCommand = usePairCommand()
   const [scanning, setScanning] = useState(false)
@@ -666,24 +408,7 @@ const OneList: React.FC<AiAgentsScreenProps> = (props) => {
   )
   return (
     <View style={{ flex: 1 }}>
-      <WithMemoryAccess navigation={navigation}>
-        {(memory) => (
-          <BaseAgentList
-            {...props}
-            onConnect={scan}
-            // Notes about you, after the Memory access rows: memory access's own section of the one list.
-            memory={{
-              ...memory,
-              rows: (
-                <>
-                  {memory.rows}
-                  <NotesAboutYou onAdd={() => navigation.navigate(Screens.HcpNewMemory)} />
-                </>
-              ),
-            }}
-          />
-        )}
-      </WithMemoryAccess>
+      <BaseAgentList {...props} onConnect={scan} />
       {scanning ? (
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setScanning(false)}>
           <ScanSheetLift>
@@ -734,11 +459,14 @@ const AiAgentsScreen: React.FC<AiAgentsScreenProps> = (props) => {
   // A code from the main scanner, a paste or a link opened from outside (agentCode.ts), once the lane is known.
   const { refusal, dismiss } = useAgentCodeArrival(props.navigation, lane, shown)
   const list =
-    lane === 'checking' ? <LaneChecking /> : lane === 'hcp' ? <OneList {...props} /> : <BaseAgentList {...props} />
+    lane === 'checking' ? <LaneChecking /> : lane === 'hcp' ? <HcpLaneList {...props} /> : <BaseAgentList {...props} />
   // One tree, with the words or without: the list is never rebuilt, with its reads and its state, when they come or go.
+  // "Your profile", a card at the top above the agents, only where the VTA serves HCP: the readers of the profile are
+  // listed there, never in this list.
   return (
     <View style={{ flex: 1 }}>
       {refusal ? <AgentCodeRefused why={refusal} onClose={dismiss} /> : null}
+      {lane === 'hcp' ? <YourProfileRow onOpen={() => props.navigation.navigate(Screens.YourProfile)} /> : null}
       {list}
     </View>
   )

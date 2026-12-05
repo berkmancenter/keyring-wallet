@@ -1,7 +1,8 @@
 /**
  * Two base agents of one name on the AI agents list (eb, 12-05): each such row says when it was connected ("Connected
  * 3 Mar"), with the time when the two were connected on the same local day, so the owner can tell them apart. A row
- * whose name no other row shares says nothing, and the Memory access rows are left as they are. The dates are our own
+ * whose name no other row shares says nothing. The readers of the profile (HCP) are not on this list (Your profile,
+ * 12-05), so their names never count. The dates are our own
  * locale files' words (`utils/localDay`), never the engine's.
  */
 import { render, within } from '@testing-library/react-native'
@@ -16,12 +17,9 @@ import ptBr from '../../../localization/pt-br/pt-br.json'
 import { agentRow } from '../../../screens/agents/AgentDetailsScreen'
 import { dateWords } from '../../../utils/localDay'
 import { testIdWithKey } from '../../../utils/testable'
-import MemoryAccessRow from '../components/MemoryAccessRow'
 import AgentListView, { AgentRowData, connectedOnDates } from '../screens/AgentListView'
 import { viewOf } from '../status'
 import { agentRecord, FIXTURE_NOW, fixtureNames } from '../testing/fixtures'
-
-import { formatSampleTime, HCP_CONNECTED, HCP_LIST_NOW } from './fixtures/screenStatesHcpList'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
@@ -138,7 +136,7 @@ describe('AgentListView: the "Connected <date>" line', () => {
   })
 
   const none = () => undefined
-  const show = (agents: AgentRowData[], other?: React.ComponentProps<typeof AgentListView>['other']) =>
+  const show = (agents: AgentRowData[]) =>
     render(
       <BasicAppContext>
         <AgentListView
@@ -149,7 +147,6 @@ describe('AgentListView: the "Connected <date>" line', () => {
           onExtend={none}
           onRemove={none}
           onConnectAgain={none}
-          other={other}
         />
       </BasicAppContext>
     )
@@ -207,38 +204,5 @@ describe('AgentListView: the "Connected <date>" line', () => {
       row({ id: 'b', createdAt: at(2, 5, 9, 5) }),
     ]).getAllByTestId(id('AgentRow'))
     expect(lineOf(rows[0])?.props.children).toBe('Conectado em 3 de mar.')
-  })
-
-  it('the Memory access rows are untouched: their names do not count, and they get no line', async () => {
-    await speak('en')
-    const memoryRows = {
-      count: 1,
-      failed: false,
-      rows: (
-        <MemoryAccessRow
-          connection={HCP_CONNECTED}
-          now={HCP_LIST_NOW}
-          formatTime={formatSampleTime}
-          onOpen={none}
-          onRevoke={none}
-          onWhatItSaw={none}
-        />
-      ),
-    }
-    // One base "Notes helper" beside a Memory access "Notes helper": no line anywhere.
-    const alone = show([row({ id: 'a', createdAt: at(2, 3, 9, 5) })], memoryRows)
-    expect(alone.getByTestId(id('HcpAgentRow'))).toBeTruthy()
-    expect(alone.queryByTestId(id('AgentRowConnectedOn'))).toBeNull()
-    // Two base rows of that name: the two base rows have their lines, the Memory access row none.
-    const twins = show(
-      [row({ id: 'a', createdAt: at(2, 3, 9, 5) }), row({ id: 'b', createdAt: at(2, 5, 9, 5) })],
-      memoryRows
-    )
-    expect(twins.getAllByTestId(id('AgentRowConnectedOn'))).toHaveLength(2)
-    expect(twins.getAllByTestId(id('AgentRow')).map((r) => lineOf(r)?.props.children)).toEqual([
-      'Connected 3 Mar',
-      'Connected 5 Mar',
-    ])
-    expect(within(twins.getByTestId(id('HcpAgentRow'))).queryByTestId(id('AgentRowConnectedOn'))).toBeNull()
   })
 })

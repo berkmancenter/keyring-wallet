@@ -179,11 +179,10 @@ describe('ConnectedAgents words', () => {
   // agents end too until they are kept, so a Memory access agent is not the "temporary" one.
   it('the memory access words never say it can only read, nor call it the temporary kind', () => {
     for (const words of [EN, FR, PT])
-      for (const key of ['RowMemoryAccess', 'ScanNeedsCommunity'] as const) {
+      for (const key of ['ScanNeedsCommunity'] as const) {
         expect(words[key]).not.toMatch(ONLY_OR_READ)
         expect(words[key]).not.toMatch(/tempor/i)
       }
-    expect([EN.RowMemoryAccess, EN.RowChatRooms, EN.RowChat]).toEqual(['Memory access', 'Chat, rooms', 'Chat'])
     expect(EN.ScanNeedsCommunity).toMatch(/ Memory access works without one\.$/)
   })
 
@@ -341,6 +340,9 @@ describe('ConnectedAgents words', () => {
       'modules/trust-tasks/screens/DeviceRow.tsx -> components/AgentMark',
       // 7.16's second entrance (backlog 4 part 1): the VTA home's "Your memories" row, drawn only with the P1 switch on.
       'modules/trust-tasks/screens/VtaAgentHome.tsx -> agentRoomsFlag',
+      // Your profile (12-05): My VTA's row, only where the VTA serves HCP (the same gate as the AI agents' row).
+      'modules/trust-tasks/screens/VtaAgentHome.tsx -> hcp/hcpFlag',
+      'modules/trust-tasks/screens/VtaAgentHome.tsx -> hcp/useHcpLane',
       // The "which VTA?" screen goes on to "Connect an agent" only while HCP is on (it is registered only then). Just
       // before, it holds that link's request off Requests for the flow's longest wait. No words.
       'modules/trust-tasks/screens/VtaAsk.tsx -> hcp/approveFlow',
@@ -372,6 +374,10 @@ describe('ConnectedAgents words', () => {
       'navigators/SettingStack.tsx -> agentConnectFlag',
       // The tab's name follows agent connect: "AI agents" with it on, "My Agent" with it off.
       'navigators/TabStack.tsx -> agentConnectFlag',
+      // Your profile (12-05) under My VTA too, with the HCP screens it opens, registered only with the HCP switch on.
+      'navigators/VtaStack.tsx -> hcp/hcpFlag',
+      'navigators/VtaStack.tsx -> hcp/screens/useHcpCopy',
+      'navigators/VtaStack.tsx -> hcp/whatItSaw/view',
       // IN-1283: a screen a link opened from outside must not close says it is open.
       'navigators/holdingAgentCode.tsx -> agentCodeHooks',
       // The agent screens' root wrapper, moved out of MyAgentStack so VtaStack registers "Your memories" in it too.
@@ -445,30 +451,19 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AiAgentsScreen.tsx -> agentRoomsFlag',
       'screens/agents/AiAgentsScreen.tsx -> answersOthers',
       'screens/agents/AiAgentsScreen.tsx -> components/AgentActionNotice',
-      // One list (Alberto, 12-03): the Memory access rows, and whether each was made through the VTA linked now.
-      'screens/agents/AiAgentsScreen.tsx -> components/MemoryAccessRow',
+      // Your profile (12-05): its row above the list, only where the VTA serves HCP; the readers are listed there.
+      'screens/agents/AiAgentsScreen.tsx -> components/YourProfileRow',
       'screens/agents/AiAgentsScreen.tsx -> components/agentStyle',
-      'screens/agents/AiAgentsScreen.tsx -> hcp/hooks',
-      'screens/agents/AiAgentsScreen.tsx -> hcp/screens/HcpRevokeSheet',
-      'screens/agents/AiAgentsScreen.tsx -> hcp/screens/useHcpCopy',
-      // 283.9: the HCP side draws the phone's own HCP records first (a type only; the store is the ports').
-      'screens/agents/AiAgentsScreen.tsx -> hcp/status',
-      'screens/agents/AiAgentsScreen.tsx -> hcp/types',
       // HCP only where the VTA serves it (Alberto, 2026-12-02): the tab asks the lane, not the flag.
       'screens/agents/AiAgentsScreen.tsx -> hcp/useHcpLane',
       // One agent, one row (12-05): an HCP connection an agent's binding joins to it is drawn as that agent's row, not
       // again among the Memory access rows. The records are read, never written.
-      'screens/agents/AiAgentsScreen.tsx -> linked/rows',
       // The filled-in pairing command on the connect form and the scan view's paste step, a stopgap until D63
       // (Alberto 12-02): the screens read it with usePairCommand for the row's Share. TODO(D63): remove.
       'screens/agents/AiAgentsScreen.tsx -> pairCommand',
       'screens/agents/AiAgentsScreen.tsx -> removals',
-      'screens/agents/AiAgentsScreen.tsx -> revoke',
       'screens/agents/AiAgentsScreen.tsx -> screens/AgentListView',
       'screens/agents/AiAgentsScreen.tsx -> screens/ConnectScanView',
-      // Notes about you, under the Memory access rows of the one list.
-      'screens/agents/AiAgentsScreen.tsx -> screens/NotesAboutYou',
-      'screens/agents/AiAgentsScreen.tsx -> types',
       // The Requests row above the AI agents: the tab badge's target.
       'screens/agents/AiAgentsWithRequests.tsx -> components/RequestsWaitingRow',
       'screens/agents/ConnectAgentScreen.tsx -> ConnectedAgentsProvider',
@@ -528,6 +523,18 @@ describe('ConnectedAgents words', () => {
       'screens/agents/MemoryItemsScreen.tsx -> memoryItems',
       'screens/agents/MemoryItemsScreen.tsx -> screens/AddToProfileSheet',
       'screens/agents/MemoryItemsScreen.tsx -> screens/MemoryItemsView',
+      // Your profile (12-05): the person's notes and every HCP reader, with Revoke, What it read and Remove; never as AI
+      // agents. The readers' rows say whether each was made through the VTA linked now.
+      'screens/agents/YourProfileScreen.tsx -> ConnectedAgentsProvider',
+      'screens/agents/YourProfileScreen.tsx -> agentCodeHooks',
+      'screens/agents/YourProfileScreen.tsx -> components/MemoryAccessRow',
+      'screens/agents/YourProfileScreen.tsx -> hcp/hooks',
+      'screens/agents/YourProfileScreen.tsx -> hcp/screens/HcpRevokeSheet',
+      'screens/agents/YourProfileScreen.tsx -> hcp/screens/useHcpCopy',
+      'screens/agents/YourProfileScreen.tsx -> hcp/status',
+      'screens/agents/YourProfileScreen.tsx -> hcp/types',
+      'screens/agents/YourProfileScreen.tsx -> revoke',
+      'screens/agents/YourProfileScreen.tsx -> screens/YourProfileView',
       // 283.9 (eb): a room's persona held by another VTA, named as the picker names one.
       'screens/agents/actingAsOtherVta.ts -> personaNames',
       // The owner's confirmation helper, in its own file since #1327: it answers with the line's type and words.

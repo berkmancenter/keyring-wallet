@@ -1,5 +1,5 @@
 /**
- * Remove on an ended row of the Temporary access list, over a real `HcpConnectionStore` on in-memory records: an
+ * Remove on an ended reader's row on Your profile (12-05), over a real `HcpConnectionStore` on in-memory records: an
  * expired connection is taken off the phone; a revoked one whose notice to the agent is still going out asks first.
  */
 import type { Agent } from '@credo-ts/core'
@@ -26,7 +26,7 @@ import {
   THREAD,
 } from '../../../modules/connected-agents/hcp/__tests__/fixtures/hcpApproval'
 import { testIdWithKey } from '../../../utils/testable'
-import AiAgentsScreen from '../AiAgentsScreen'
+import YourProfileScreen from '../YourProfileScreen'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 jest.mock('../../../modules/connected-agents/hcp/useHcpLane', () => ({
@@ -93,7 +93,7 @@ function setup() {
       <BasicAppContext>
         <ConnectedAgentsProvider services={services}>
           <HcpPortsProvider ports={ports}>
-            <AiAgentsScreen
+            <YourProfileScreen
               {...({ navigation: nav, route: { key: 'r', name: 'r' } } as unknown as {
                 navigation: never
                 route: never

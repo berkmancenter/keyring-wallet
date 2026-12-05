@@ -28,9 +28,9 @@
  *   (`isHeldForScan`: a one-scan code, scanned or pasted, `VtaAsk`). Opened from Requests (`{ link }` alone, nothing
  *   held for it), or from a link from outside, it stays on the main screen.
  * - "It calls itself" names the code's own name (`route.params.label`, as the name step offers it) when it gave one.
- * - Cancel, Decline, Close, and the flow's `cancelled` all go back to "AI agents". "See details" on Done opens the new
- *   connection's details (`HcpAgentDetails`) in place of this screen, as the base path's "See details" does, so Back
- *   from the details is the list (backlog 5 part 5).
+ * - Cancel, Decline, Close, and the flow's `cancelled` all go back to "AI agents". "See details" on Done puts "Your
+ *   profile" in place of this screen and opens the new connection's details (`HcpAgentDetails`) over it, so Back from
+ *   the details lands on Your profile, where the reader is listed, never on the AI agents (12-05).
  *
  * Registered only when `isHcpEnabled()` (`MyAgentStack.tsx`), which is also when `ConnectedAgentsRoot` mounts the
  * HCP ports this screen's hook needs.
@@ -306,6 +306,15 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
     if (agent) void vtaAgent.tryAgainNow(agent).catch(() => undefined)
   }, [state.state, flow, link, name, agent])
 
+  // A finished connect lands on Your profile, with the new reader's details over it (12-05).
+  const seeDetails = useCallback(
+    (connectionId: string) => {
+      navigation.replace(Screens.YourProfile)
+      navigation.navigate(Screens.HcpAgentDetails, { connectionId, name: name ?? '' })
+    },
+    [navigation, name]
+  )
+
   // Done's "Connected until": the grant's own end as the VTA recorded it (`grantExpiresAt` on the stored connection,
   // `hcpGrantEnd`), the end the agent list, the details and What it read show. Never the request's `expiresAt`, nor the
   // approve screen's clock: until the grant's end is known, Done shows no time.
@@ -337,11 +346,7 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
       fromOwnScan={route.params.fromOwnScan === true || heldForThisScan}
       selfName={suggested}
       lockKind={lockKind}
-      onSeeDetails={() =>
-        state.state === 'approved'
-          ? navigation.replace(Screens.HcpAgentDetails, { connectionId: state.view.clientVid, name })
-          : back()
-      }
+      onSeeDetails={() => (state.state === 'approved' ? seeDetails(state.view.clientVid) : back())}
     />
   )
 }

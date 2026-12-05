@@ -19,6 +19,7 @@ import { AuthContext } from '../../contexts/auth'
 import { StoreContext } from '../../contexts/store'
 import en from '../../localization/en/en.json'
 import { setAgentConnectEnabled } from '../../modules/connected-agents/agentConnectFlag'
+import { setHcpEnabled } from '../../modules/connected-agents/hcp/hcpFlag'
 import { openInMyAgent } from '../../modules/rooms/roomLinks'
 import { openCommunityFrom } from '../../modules/trust-tasks/screens/CommunityCardDetails'
 import {
@@ -207,6 +208,37 @@ describe('"My VTA" under Settings', () => {
     expect(components(moved.screens.slice(0, MOVED.length + ROOMS.length))).toEqual(
       components(before.screens.filter((s) => s.name !== Screens.VtaRequests))
     )
+  })
+
+  // Your profile (12-05): My VTA's row opens it here, so it and the HCP screens it opens are registered here too.
+  it('with HCP on, VtaStack adds "Your profile" and the screens it opens, inside the root, titled as in the tab', () => {
+    setAgentConnectEnabled(true)
+    setHcpEnabled(true)
+    try {
+      const moved = stackOf(<VtaStack />)
+      const HCP = [Screens.YourProfile, Screens.HcpNewMemory, Screens.HcpWhatItSaw, Screens.HcpAgentDetails]
+      expect(moved.names).toEqual([...MOVED, ...ROOMS, Screens.AgentMemories, Screens.MemoryItems, ...HCP])
+      const named = (name: Screens) => moved.screens.find((s) => s.name === name)
+      expect((named(Screens.YourProfile)?.component as React.FC).displayName).toBe(
+        'InConnectedAgentsRoot(YourProfileScreen)'
+      )
+      for (const name of HCP)
+        expect((named(name)?.component as React.FC).displayName).toMatch(/^InConnectedAgentsRoot\(/)
+      expect(named(Screens.YourProfile)?.options).toEqual(
+        expect.objectContaining({ title: 'ConnectedAgents.YourProfile' })
+      )
+      // The tab registers Your profile under the same title.
+      const tab = stackOf(<MyAgentStack />).screens.find((s) => s.name === Screens.YourProfile)
+      expect(tab?.options).toEqual(named(Screens.YourProfile)?.options)
+    } finally {
+      setHcpEnabled(false)
+    }
+  })
+
+  it('CONTROL: with HCP off, neither stack registers "Your profile"', () => {
+    setAgentConnectEnabled(true)
+    expect(stackOf(<VtaStack />).names).not.toContain(Screens.YourProfile)
+    expect(stackOf(<MyAgentStack />).names).not.toContain(Screens.YourProfile)
   })
 
   it('"Your memories" in VtaStack is the agent screen inside the root, titled as in the My Agent tab', () => {
