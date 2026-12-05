@@ -46,6 +46,8 @@ const details = (connection: HcpConnection) =>
         formatTime={formatTime}
         onNewMemory={jest.fn()}
         onRevoke={jest.fn()}
+        // These tests are about the status and Revoke; the "Answers other people" switch is not shown.
+        answersOnOffered={false}
       />
     </BasicAppContext>
   )
