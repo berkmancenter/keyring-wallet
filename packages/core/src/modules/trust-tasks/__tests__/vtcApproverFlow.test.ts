@@ -11,7 +11,7 @@ import { Platform } from 'react-native'
 import { signWithKey, type SignInDidDocument } from '../module/oobSignIn'
 import { signInAgentDeps } from '../module/oobSignInAgent'
 import { vtaAgent } from '../module/vtaAgent'
-import { approveStepUp, declineStepUp, NotAnswered, type Answering } from '../vtcApprover/approveFlow'
+import { approveStepUp, declineStepUp, type Answering } from '../vtcApprover/approveFlow'
 import { ApproverKeys, ApproverKeyError } from '../vtcApprover/approverKey'
 import { CommunityReader, sendToTheCommunity } from '../vtcApprover/communityPost'
 import { isHeld } from '../vtcApprover/holds'
@@ -229,7 +229,7 @@ describe('approving', () => {
   test('the answer it sends is an approval carrying the approver’s statement', async () => {
     await approveStepUp(shown, answering(), 'Approve')
     const [sent] = jest.mocked(sendToTheCommunity).mock.calls[0]
-    const payload = (sent as { payload: Record<string, unknown> }).payload
+    const payload = sent.payload
     expect(payload).toMatchObject({ decision: 'approved', evidence: { kind: 'approverSigned' } })
   })
 
@@ -243,6 +243,21 @@ describe('approving', () => {
     }))
     await expect(approveStepUp(shown, answering(), 'Approve')).rejects.toMatchObject({ reason: 'cancelled' })
     expect(log).toEqual(['links read', 'session opens', 'agent answers', 'face id', 'session ends'])
+  })
+
+  test('the agent failing to sign: nothing is sent, and the session still ends', async () => {
+    jest.mocked(signInAgentDeps).mockReturnValue({
+      vta: {
+        signTrustTask: jest.fn(async () => {
+          log.push('agent signs')
+          throw new Error('the agent could not sign')
+        }),
+      },
+      resolveDid: async () => identityDocument,
+    } as never)
+    await expect(approveStepUp(shown, answering(), 'Approve')).rejects.toThrow()
+    expect(sendToTheCommunity).not.toHaveBeenCalled()
+    expect(log).toEqual(['links read', 'session opens', 'agent answers', 'face id', 'agent signs', 'session ends'])
   })
 
   test('a send that fails still ends the session, and its error comes through', async () => {
@@ -260,7 +275,7 @@ describe('declining', () => {
     expect(heldAtSend).toBe(false)
     expect(signer).not.toHaveBeenCalled()
     const [sent] = jest.mocked(sendToTheCommunity).mock.calls[0]
-    expect((sent as { payload: Record<string, unknown> }).payload).toMatchObject({ decision: 'denied' })
+    expect(sent.payload).toMatchObject({ decision: 'denied' })
   })
 })
 
@@ -269,9 +284,7 @@ describe('nothing is signed or sent', () => {
     ['approving', () => approveStepUp(shown, answering({ agent: wallet(false) }), 'Approve')],
     ['declining', () => declineStepUp(shown, answering({ agent: wallet(false) }))],
   ])('when the stored links can’t be read: %s', async (_name, run) => {
-    const error = await run().catch((e) => e)
-    expect(error).toBeInstanceOf(NotAnswered)
-    expect(error.reason).toBe('linksUnread')
+    await expect(run()).rejects.toMatchObject({ name: 'NotAnswered', reason: 'linksUnread' })
     expect(log).toEqual(['links read'])
   })
 
