@@ -246,7 +246,7 @@ export type MyAgentStackParams = {
   [Screens.ConnectAgent]: { againFrom?: string; actingAs?: string; link?: string } | undefined
   [Screens.HcpConnect]: { link: string }
   // The HCP lane's new memory, for the agent named (HCP switch on only).
-  [Screens.HcpNewMemory]: { id: string; name: string }
+  [Screens.HcpNewMemory]: { id?: string; name?: string } | undefined
   // What the HCP agent named read, and what happened to its grant (HCP switch on only).
   [Screens.HcpWhatItSaw]: { id: string; name: string }
   // An HCP connection's details (HCP on only): `connectionId` is the record's id, the client's VID.
@@ -296,8 +296,9 @@ export interface ContactCredentialDetails {
 
 export type ContactStackParams = {
   [Screens.Contacts]: undefined
-  // Agent connect (developer switch on only): an agent's chat, from its row in Contacts.
+  // Agent connect (developer switch on only): an agent's chat, from its row in Contacts, and its details from the chat.
   [Screens.AgentChat]: { agentId: string; name: string }
+  [Screens.AgentDetails]: { agentId: string; name: string }
   [Screens.Chat]: { connectionId: string }
   [Screens.ContactDetails]: { contact: ContactCredentialDetails }
   [Screens.RenameContact]: { connectionId: string }
@@ -325,8 +326,10 @@ export type MessageStackParams = {
   [Screens.ProofDetails]: { recordId: string; isHistory?: boolean }
   [Screens.ProofRequest]: { proofId: string }
   [Screens.JSONDetails]: { jsonBlob: any }
-  // Agent connect (developer switch on only): an agent's chat, from its row in Messages (§7.9).
+  // Agent connect (developer switch on only): an agent's chat, from its row in Messages (§7.9), and its details from
+  // the chat.
   [Screens.AgentChat]: { agentId: string; name: string }
+  [Screens.AgentDetails]: { agentId: string; name: string }
 } & RoomScreenParams
 
 export type ProofRequestsStackParams = {

@@ -1,8 +1,9 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native'
 
 import Button, { ButtonType } from '../../../../components/buttons/Button'
+import { ThemedText } from '../../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../../utils/testable'
 import ConnectNotice from '../../components/ConnectNotice'
 import ConnectedView from '../../screens/ConnectedView'
@@ -15,9 +16,17 @@ import { useHcpCopy } from './useHcpCopy'
 /** HCP's match number is four digits (`hcp/matchNumber.ts`), so the base number step draws four cells. */
 const HCP_NUMBER_CELLS = 4
 
+/**
+ * How long the wait for the agent's request shows only a spinner before it says nothing has arrived, with "Try again"
+ * (30 s, as the agent list's `LIST_LOAD_WAIT_MS`). The flow itself keeps waiting up to `HCP_SCAN_WAIT_MS`.
+ */
+export const HCP_WAIT_SHOWN_MS = 30 * 1000
+
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  late: { flex: 1, justifyContent: 'center', padding: 24, gap: 18 },
+  lateText: { fontFamily: 'SourceSans3-Regular', fontSize: 18, lineHeight: 24, textAlign: 'center' },
   body: { padding: 16, gap: 18 },
   bar: { padding: 16, borderTopWidth: 1, borderTopColor: '#E7E7E9' },
 })
@@ -38,6 +47,8 @@ export interface HcpConnectFlowViewProps {
   onCancel: () => void
   onClose: () => void
   onSeeDetails: () => void
+  /** "Try again" once the wait has shown for `HCP_WAIT_SHOWN_MS`; the spinner shows again, for as long again. */
+  onTryAgain?: () => void
 }
 
 /** How a connect ends when it does not connect: one notice, and "Close" (the base path's ConnectFailureView layout). */
@@ -62,6 +73,52 @@ const End: React.FC<{ text: string; onClose: () => void }> = ({ text, onClose })
 }
 
 /**
+ * The wait for the agent's request (`idle` and `waiting`): a spinner, and after `HCP_WAIT_SHOWN_MS` a line saying
+ * nothing has arrived yet, with "Try again". Never a spinner for ever. "Try again" calls `onTryAgain` and shows the
+ * spinner again for another `HCP_WAIT_SHOWN_MS`.
+ */
+const Waiting: React.FC<{ onTryAgain?: () => void }> = ({ onTryAgain }) => {
+  const { t } = useTranslation()
+  const hcp = useHcpCopy()
+  const [attempt, setAttempt] = useState(0)
+  const [late, setLate] = useState(false)
+  useEffect(() => {
+    setLate(false)
+    const timer = setTimeout(() => setLate(true), HCP_WAIT_SHOWN_MS)
+    return () => clearTimeout(timer)
+  }, [attempt])
+  if (late) {
+    return (
+      <View style={styles.late} testID={testIdWithKey('HcpConnectWaitLate')}>
+        <ThemedText style={styles.lateText} accessibilityLiveRegion="polite">
+          {hcp('WaitingTooLong')}
+        </ThemedText>
+        <Button
+          title={t('ConnectedAgents.TryAgain')}
+          buttonType={ButtonType.Primary}
+          onPress={() => {
+            onTryAgain?.()
+            setAttempt((a) => a + 1)
+          }}
+          testID={testIdWithKey('HcpConnectWaitTryAgain')}
+          accessibilityLabel={t('ConnectedAgents.TryAgain')}
+        />
+      </View>
+    )
+  }
+  return (
+    <View
+      style={styles.center}
+      testID={testIdWithKey('HcpConnectWaiting')}
+      accessible
+      accessibilityState={{ busy: true }}
+    >
+      <ActivityIndicator size="large" />
+    </View>
+  )
+}
+
+/**
  * The HCP approve flow (`hcp/approveFlow.ts`), one view per state (backlog Section C, U1). The number step and Done
  * reuse the base path's views; only Approve is HCP's own (frame 50). A view only: it draws the state it is given and
  * calls back, and never runs the flow itself.
@@ -77,21 +134,14 @@ const HcpConnectFlowView: React.FC<HcpConnectFlowViewProps> = ({
   onCancel,
   onClose,
   onSeeDetails,
+  onTryAgain,
 }) => {
   const hcp = useHcpCopy()
   switch (state.state) {
     case 'idle':
     case 'waiting':
-      return (
-        <View
-          style={styles.center}
-          testID={testIdWithKey('HcpConnectWaiting')}
-          accessible
-          accessibilityState={{ busy: true }}
-        >
-          <ActivityIndicator size="large" />
-        </View>
-      )
+      // One wait from idle to waiting: the same element in the same place, so its timer carries on.
+      return <Waiting onTryAgain={onTryAgain} />
     case 'numberEntry':
       return <ConnectNumberView cells={HCP_NUMBER_CELLS} onSubmit={onSubmitNumber} onCancel={onCancel} />
     case 'approve':

@@ -79,6 +79,7 @@ import { setLivePickupEnabled } from '@/utils/livePickup'
 import { BCDispatchAction, BCState } from '@/store'
 import IASEnvironment from './IASEnvironment'
 import RemoteLogWarning from './RemoteLogWarning'
+import VtaDiagnosticsRow from './VtaDiagnosticsRow'
 
 /** Which side of the SEDI demo this phone takes: the guardian (the approver, holds the card) or the ward. */
 type SediDemoSide = 'guardian' | 'ward'
@@ -1569,6 +1570,7 @@ const Developer: React.FC = () => {
             value={remoteLoggingEnabled}
           />
         </SectionRow>
+        <VtaDiagnosticsRow />
         <View style={styles.sectionSeparator}></View>
         <SectionHeader icon={'build'} title={'Agent tools (test)'} />
         <View style={styles.section}>

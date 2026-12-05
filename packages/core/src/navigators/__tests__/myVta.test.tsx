@@ -97,8 +97,17 @@ const VTA = [
   Screens.StateOfficeCodes,
 ]
 const ROOMS = [Screens.RoomsHome, Screens.Room, Screens.RoomInfo, Screens.RoomPart, Screens.RoomOffer]
-// With the agent chat (R3), registered here too.
-const AGENTS = [Screens.AiAgents, Screens.AgentDetails, Screens.ConnectAgent, Screens.AgentMemories, Screens.AgentChat]
+// With the agent chat (R3), registered here too, and Requests: the tab's badge counts what waits.
+const AGENTS = [
+  Screens.AiAgents,
+  Screens.AgentDetails,
+  Screens.ConnectAgent,
+  Screens.AgentMemories,
+  Screens.AgentChat,
+  Screens.VtaRequests,
+]
+// The VTA's screens in "My VTA": all but Requests, which stays in the My Agent tab.
+const MOVED = VTA.filter((name) => name !== Screens.VtaRequests)
 // Today's title keys, in the same order (RoomPart's title is a function of its part).
 const TODAY_TITLES = [
   'Screens.MyAgent',
@@ -179,22 +188,24 @@ describe('the My Agent tab', () => {
     const { initial, names } = stackOf(<MyAgentStack />)
     expect(initial).toBe(Screens.AiAgents)
     expect(names).toEqual([...AGENTS, ...ROOMS])
-    for (const name of VTA) expect(names).not.toContain(name)
+    for (const name of MOVED) expect(names).not.toContain(name)
   })
 })
 
 describe('"My VTA" under Settings', () => {
-  it('VtaStack is the VTA screens of today, the same order and first screen, with the rooms, then "Your memories"', () => {
+  it('VtaStack is the VTA screens of today but Requests, the same order and first screen, with the rooms, then "Your memories"', () => {
     setAgentConnectEnabled(false)
     const before = stackOf(<MyAgentStack />)
     setAgentConnectEnabled(true)
     const moved = stackOf(<VtaStack />)
     // §7.16's second entrance (backlog 4 part 1): the VTA home's "Your memories" opens the list in this stack.
-    expect(moved.names).toEqual([...VTA, ...ROOMS, Screens.AgentMemories])
+    expect(moved.names).toEqual([...MOVED, ...ROOMS, Screens.AgentMemories])
     expect(moved.initial).toBe(before.initial)
     // The same components: the list is one function both stacks call, not a copy.
     const components = (screens: Registered[]) => screens.map((s) => s.component)
-    expect(components(moved.screens.slice(0, VTA.length + ROOMS.length))).toEqual(components(before.screens))
+    expect(components(moved.screens.slice(0, MOVED.length + ROOMS.length))).toEqual(
+      components(before.screens.filter((s) => s.name !== Screens.VtaRequests))
+    )
   })
 
   it('"Your memories" in VtaStack is the agent screen inside the root, titled as in the My Agent tab', () => {
@@ -212,11 +223,11 @@ describe('"My VTA" under Settings', () => {
     const titles = titleKeys(stackOf(<VtaStack />).screens).map(english)
     expect(titles.filter(breaksTheRule)).toEqual([])
     // Its home screens' header is "My VTA".
-    expect(titles[VTA.indexOf(Screens.VtaAgent)]).toBe('My VTA')
-    expect(titles[VTA.indexOf(Screens.MyAgent)]).toBe('My VTA')
+    expect(titles[MOVED.indexOf(Screens.VtaAgent)]).toBe('My VTA')
+    expect(titles[MOVED.indexOf(Screens.MyAgent)]).toBe('My VTA')
     // The link and claim screens keep their own titles (#1418): the moved stack puts "My VTA" over neither.
-    expect(titles[VTA.indexOf(Screens.VtaLink)]).toBe('Link your VTA')
-    expect(titles[VTA.indexOf(Screens.VtaClaim)]).toBe('Set up your VTA')
+    expect(titles[MOVED.indexOf(Screens.VtaLink)]).toBe('Link your VTA')
+    expect(titles[MOVED.indexOf(Screens.VtaClaim)]).toBe('Set up your VTA')
   })
 
   it('control: the same rule over the tab of today finds the title the move changes', () => {
@@ -333,7 +344,12 @@ describe('every link that opened a VTA screen opens the same screen in the moved
 
   it('with it on, deep links and scans through myAgentLinkParams open "My VTA" with the same params', () => {
     setAgentConnectEnabled(true)
-    for (const destination of DESTINATIONS) {
+    // Requests is the exception: it stays in the My Agent tab (requestsUnderMyAgent.test.tsx).
+    expect(myAgentLinkRoute('VtaRequests')).toEqual({
+      name: Stacks.TabStack,
+      params: { screen: TabStacks.MyAgentStack, params: { screen: Screens.VtaRequests, initial: false } },
+    })
+    for (const destination of DESTINATIONS.filter((d) => d !== 'VtaRequests')) {
       const route = myAgentLinkRoute(destination)
       // Under the Settings tab, with Settings under My VTA (IN-1240), never the root's Settings stack.
       expect(route).toEqual({
@@ -345,7 +361,7 @@ describe('every link that opened a VTA screen opens the same screen in the moved
       })
       // And the screen it lands on is registered in the moved stack.
       const inner = (route.params as { params: { params: { screen: Screens } } }).params.params.screen
-      expect([...VTA, ...ROOMS]).toContain(inner)
+      expect([...MOVED, ...ROOMS]).toContain(inner)
     }
   })
 

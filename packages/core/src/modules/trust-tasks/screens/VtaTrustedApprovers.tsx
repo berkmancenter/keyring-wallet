@@ -68,6 +68,7 @@ import { isStateVerifiedApproversEnabled } from '../module/stateVerifiedApprover
 import { removalNeeds, trustedKeyOf, writableKeys } from '../module/trustedApprovers'
 import { isTrustedApproversEnabled } from '../module/trustedApproversFlag'
 import { vtaAgent, type TrustedApproversState, type VtiApproval } from '../module/vtaAgent'
+import { openRequests } from '../module/vtiLinks'
 import { waitingRequests } from '../module/waitingRequests'
 
 import { localClock, localDate } from './localTime'
@@ -1269,7 +1270,7 @@ const VtaTrustedApprovers: React.FC = () => {
               ) : null}
             </View>
             <Pressable
-              onPress={() => navigation.navigate(Screens.VtaRequests)}
+              onPress={() => openRequests(navigation as unknown as Parameters<typeof openRequests>[0])}
               accessibilityRole="button"
               accessibilityLabel={t('Approver.OpenRequest', { name: asker, interpolation: { escapeValue: false } })}
               testID={testIdWithKey(TrustedApproversIds.approvingOpen(prompt.connectionId))}

@@ -8,7 +8,7 @@ import { testIdWithKey } from '../../../utils/testable'
 import { HCP_CHIP_TONE } from '../hcp/screens/chipTone'
 import HcpNoticeLine from '../hcp/screens/HcpNoticeLine'
 import { hcpLanguageOf, useHcpCopy } from '../hcp/screens/useHcpCopy'
-import { hcpHandle, hcpStatus } from '../hcp/status'
+import { hcpHandle, hcpStatusKept, hcpStatusLive } from '../hcp/status'
 import type { HcpConnection } from '../hcp/types'
 import { hcpWhatItSawText } from '../hcp/whatItSaw/view'
 
@@ -45,7 +45,7 @@ const styles = StyleSheet.create({
 
 export interface MemoryAccessRowProps {
   connection: HcpConnection
-  /** The time the status is read at (`hcpStatus`). */
+  /** The time the status is read at (`hcpStatusKept`). */
   now: Date
   /** Formats an ISO-8601 instant for this phone. */
   formatTime: (iso: string) => string
@@ -80,14 +80,19 @@ const MemoryAccessRow: React.FC<MemoryAccessRowProps> = ({
   const hcp = useHcpCopy()
   const lang = hcpLanguageOf(i18n?.language ?? 'en')
   const id = hcpHandle(c)
-  const status = hcpStatus(c, now)
+  // A grant kept connected reads "Connected" with no end time, and is live: Revoke, never Remove.
+  const status = hcpStatusKept(c, now)
   const words =
-    status.key === 'StatusConnectedUntil' ? hcp(status.key, { time: formatTime(status.params.time) }) : hcp(status.key)
+    status.key === 'StatusConnected'
+      ? t('ConnectedAgents.StatusConnected')
+      : status.key === 'StatusConnectedUntil'
+        ? hcp(status.key, { time: formatTime(status.params.time) })
+        : hcp(status.key)
   const tone = HCP_CHIP_TONE[status.key]
-  const connected = status.key === 'StatusConnectedUntil'
+  const connected = hcpStatusLive(status)
   const revokeWord = hcp('Revoke')
   const removeWord = hcp('Remove')
-  const ended = status.key === 'StatusRevoked' || status.key === 'StatusExpired'
+  const ended = !connected
   const canRemove = ended && onRemove !== undefined && !removing
   return (
     <View style={[styles.card, !connected && styles.ended]} testID={testIdWithKey('HcpAgentRow')}>

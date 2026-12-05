@@ -23,7 +23,7 @@
 import { ensureAppium, stopAppium, tapTestId, existsTestId, scrollToTestId, screenshot, sleep, waitForTestId } from "./lib/driver.js";
 import { buttonsOnScreen } from "./lib/filledButtons.js";
 import { makeDriver } from "./lib/keyringRoles.js";
-import { unlockIfLocked, openMyVta } from "./lib/flows.js";
+import { unlockIfLocked, openMyVta, onAiAgents } from "./lib/flows.js";
 
 const platform = process.env.PLATFORM ?? "android";
 const person = process.env.PERSON ?? "person";
@@ -41,9 +41,10 @@ const mustNot = async (driver, id, where) => {
 
 /** The My Agent tab lands on "Your agent" once linked (as run-vta-link opens it). */
 /**
- * From the Requests screen back to Your agent. Its own button shows only when nothing
- * waits, last in the list (scroll to it); else the header back, which is a plain stack
- * back to Your agent (RequestsHeaderBack when the screen was opened from a link).
+ * Back from the Requests screen. Requests is in the My Agent tab, where the tab's badge
+ * is, with AI agents under it, so Back lands on AI agents (`onAiAgents`), not on Your
+ * agent. Its own button shows only when nothing waits, last in the list (scroll to it);
+ * else the header back (RequestsHeaderBack when nothing is under the screen).
  */
 async function backFromRequests(driver) {
   const own = await scrollToTestId(driver, "RequestsBackToAgent", 4).catch(() => undefined);
@@ -191,6 +192,10 @@ try {
     await tapTestId(driver, "AgentApprovalBanner", 5000);
     if (!(await existsTestId(driver, "Requests", 8000))) throw new Error("the approval banner did not open Requests");
     await backFromRequests(driver);
+    // Back lands on AI agents, whose Requests row stays while the request waits; Your agent's banner stays too.
+    if (!(await onAiAgents(driver))) throw new Error("Back from Requests did not land on AI agents");
+    await must(driver, "AiAgentsRequestsRow", "AI agents, back from Requests");
+    await openAgentHome(driver);
     await must(driver, "AgentApprovalBanner", "Your agent, back from Requests");
   }
   console.log(`✅  agent home walked for ${person} on ${platform}`);

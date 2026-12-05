@@ -18,9 +18,10 @@
  * - Only `active` grants are kept, whatever the VTA answered to the filter. A grant the phone revoked is listed
  *   `revoked` by the VTA, so it is never added back.
  * - A row is skipped when it names no client (or a client with `|`, which record keys use), no grant id (or one with
- *   `|`), no readable `issuedAt`, or an expiry that is unreadable or already past. A persistent grant (`expiresAt`
- *   null) is skipped too: TODO(hcp-listed-persistent): the follow-up PR keeps persistent grants, once the HCP list
- *   reads a persistent record as connected (`hcpStatusKept`) and a second grant beside one is told live.
+ *   `|`), no readable `issuedAt`, no expiry at all, or an expiry that is unreadable or already past.
+ * - A grant with no end (`expiresAt` null: kept connected) is kept as a kept-connected row, `persistence:
+ *   'persistent'`, which the HCP screens read as "Connected" (`hcpStatusKept`). Its `expiresAt`, which every record
+ *   must have, is {@link HCP_LISTED_NO_END}, so no code that reads only the date takes it as expired.
  *
  * Nothing here logs; the caller (`../services.ts`) says once, with no ids, that the list could not be read.
  *
@@ -28,6 +29,7 @@
  */
 import { hcpText } from './copy'
 import { isHcpEnabled } from './hcpFlag'
+import { HCP_PERSISTENT } from './keepConnected'
 import type { HcpGrantSummary, HcpManagementFailure, HcpManagementPort } from './memories/managementPort'
 import { hcpLanguageOf } from './screens/useHcpCopy'
 import type { HcpConnectionStore } from './store'
@@ -47,6 +49,13 @@ export const HCP_LISTED_EVERY_MS = 5 * 60 * 1000
  * equals a scanned request's thread (`urn:uuid:…`), so a scan of a new link is never taken as already approved.
  */
 export const HCP_LISTED_THREAD_PREFIX = 'listed:'
+
+/**
+ * The `expiresAt` kept for a listed grant that has no end. A grant made persistent on this phone keeps its old end
+ * date (`./keepConnected.ts`), but a listed one never had one; a date far in the future means that code reading only
+ * the date (not `persistence`) still sees the grant as live. Screens read `persistence` first and show no end time.
+ */
+export const HCP_LISTED_NO_END = '9999-12-31T23:59:59.000Z'
 
 export interface HcpListedDeps {
   management: Pick<HcpManagementPort, 'listGrants'>
@@ -90,7 +99,8 @@ async function readActiveGrants(
 /**
  * The record for one listed grant, or undefined when the row cannot make one (see the module comment). Its times are
  * the grant's own: `approvedAt` and `approvalStartedAt` are the issue time, so the notice poll reads the audit log
- * from the grant's start, and both expiries are the grant's expiry.
+ * from the grant's start, and both expiries are the grant's expiry. A grant with no end is kept connected (see the
+ * module comment).
  */
 export function hcpConnectionFromListedGrant(
   grant: HcpGrantSummary,
@@ -100,8 +110,9 @@ export function hcpConnectionFromListedGrant(
   if (grant.status !== 'active') return undefined
   if (!clientId || clientId.includes('|') || !grantId || grantId.includes('|')) return undefined
   if (!readable(issuedAt)) return undefined
-  // A persistent grant (null) is the follow-up's: TODO(hcp-listed-persistent).
-  if (!readable(expiresAt) || Date.parse(expiresAt) <= options.now.getTime()) return undefined
+  // `ends` is the grant's end; undefined only for a grant with no end (null), which is kept connected.
+  const ends = readable(expiresAt) ? expiresAt : undefined
+  if (expiresAt !== null && (ends === undefined || Date.parse(ends) <= options.now.getTime())) return undefined
   const thread = grant.requestThreadId
   const name = grant.clientName?.trim()
   return {
@@ -112,11 +123,11 @@ export function hcpConnectionFromListedGrant(
     name: name ? name : options.unnamed,
     grantId,
     grantIssuedAt: issuedAt,
-    grantExpiresAt: expiresAt,
+    ...(ends === undefined ? { persistence: HCP_PERSISTENT } : { grantExpiresAt: ends }),
     threadId: thread && !thread.includes('|') ? thread : `${HCP_LISTED_THREAD_PREFIX}${grantId}`,
     approvalStartedAt: issuedAt,
     approvedAt: issuedAt,
-    expiresAt,
+    expiresAt: ends ?? HCP_LISTED_NO_END,
   }
 }
 

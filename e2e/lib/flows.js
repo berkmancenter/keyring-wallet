@@ -2698,6 +2698,22 @@ export async function openMyVta(driver, timeoutMs = 30000) {
 }
 
 /**
+ * Whether the AI agents screen is on screen: the My Agent tab's first screen. Requests lives in the My Agent tab,
+ * where the tab's badge counts what waits, so Back from Requests lands here, not on Your agent. My VTA's Requests
+ * card and banner open that same Requests screen, so they switch to the My Agent tab. The screen shows its
+ * "Connect an agent" button once its list is drawn, and its loading view while it still asks the VTA which lists
+ * it serves.
+ */
+export async function onAiAgents(driver, timeoutMs = 8000) {
+  const until = Date.now() + timeoutMs;
+  while (Date.now() < until) {
+    if (await existsTestId(driver, "AgentListConnect", 500)) return true;
+    if (await existsTestId(driver, "AiAgentsChecking", 500)) return true;
+  }
+  return false;
+}
+
+/**
  * Tap the My Agent tab and land on the OPERATOR PANEL — the screen that
  * carries the `MyAgent*` ids.
  *

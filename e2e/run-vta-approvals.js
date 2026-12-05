@@ -50,7 +50,7 @@ import path from "node:path";
 
 import { dumpSource, ensureAppium, existsTestId, screenshot, scrollToTestId, sleep, stopAppium, tapTestId, waitForTestId } from "./lib/driver.js";
 import { makeDriver, textOf, unlockToHome } from "./lib/keyringRoles.js";
-import { unlockIfLocked, openMyVta } from "./lib/flows.js";
+import { unlockIfLocked, openMyVta, onAiAgents } from "./lib/flows.js";
 import { listAcl, ownedBy, removeRunKeys } from "./lib/aclCleanup.js";
 import { printFailure, printSuccess } from "./lib/banner.js";
 import { buildLacks } from "./lib/buildHas.js";
@@ -133,7 +133,10 @@ async function answerOwner(d, tag) {
   await sleep(2500);
   return true;
 }
-/** Into the approval card for a held request: the banner on Your agent, or the card on Requests. */
+/**
+ * Into the approval card for a held request: the banner on Your agent, which opens Requests in the My Agent tab,
+ * or the card already on Requests.
+ */
 async function awaitCard(d, ms) {
   let card = false;
   let homeChecked = false;
@@ -174,9 +177,10 @@ function pushCapableOf(did) {
 const setsOf = (list) => JSON.stringify(Object.fromEntries(Object.entries(list.approverSets ?? {}).sort(([a], [b]) => a.localeCompare(b))));
 
 /**
- * From the Requests screen back to Your agent. Its own button shows only when nothing
- * waits, last in the list (scroll to it); else the header back, which is a plain stack
- * back to Your agent (RequestsHeaderBack when the screen was opened from a link).
+ * Back from the Requests screen. Requests is in the My Agent tab, where the tab's badge
+ * is, with AI agents under it, so Back lands on AI agents (`onAiAgents`), not on Your
+ * agent. Its own button shows only when nothing waits, last in the list (scroll to it);
+ * else the header back (RequestsHeaderBack when nothing is under the screen).
  */
 async function backFromRequests(d) {
   const own = await scrollToTestId(d, "RequestsBackToAgent", 4).catch(() => undefined);
@@ -380,12 +384,17 @@ try {
   if (!/approved/i.test(decided)) throw new Error(`the phone did not show the approval as given: "${decided}"`);
   await sleep(1500);
   // Since keyring-bifold #260 the card sits on its own Requests screen, where
-  // the banner never is: go back to Your agent before checking it went away.
+  // the banner never is. Requests is in the My Agent tab, so Back lands on AI
+  // agents, whose Requests row goes once nothing waits; then Your agent, to
+  // check its banner went away too.
   if (await existsTestId(d, "Requests", 1500)) {
     await backFromRequests(d);
     await sleep(1000);
-    log("back from Requests to Your agent");
+    if (!(await onAiAgents(d))) throw new Error("Back from Requests did not land on AI agents");
+    log("back from Requests to AI agents");
+    if (await existsTestId(d, "AiAgentsRequestsRow", 1500)) throw new Error('AI agents still show the Requests row after the decision');
   }
+  await openMyVta(d, 15000);
   await scrollToTestId(d, "AgentHomeTitle", 6).catch(() => undefined);
   if (!(await existsTestId(d, "AgentHomeTitle", 5000))) throw new Error("not on Your agent: the banner check below would prove nothing");
   if (await existsTestId(d, "AgentApprovalBanner", 1500)) throw new Error('the "requests wait" banner is still shown after the decision');

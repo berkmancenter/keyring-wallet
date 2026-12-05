@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { useTheme } from '../contexts/theme'
 import { isAgentConnectEnabled } from '../modules/connected-agents/agentConnectFlag'
 import AgentChatScreen from '../screens/agents/AgentChatScreen'
+import AgentDetailsScreen from '../screens/agents/AgentDetailsScreen'
 import Messages from '../screens/Messages'
 import NewMessage from '../screens/NewMessage'
 import WhatAreConnections from '../modules/vrc/screens/WhatAreConnections'
@@ -23,6 +24,8 @@ import { TOKENS, useServices } from '../container-api'
 // agent was listed). The chat it opens carries its own root, as My Agent's does: the build is shared.
 const MessagesWithAgentChats = withAgentChats(Messages)
 const AgentChat = inConnectedAgentsRoot(AgentChatScreen)
+// The agent's details, opened from its chat here (its title and Details), so Back returns to the chat.
+const AgentDetails = inConnectedAgentsRoot(AgentDetailsScreen)
 
 interface MessageStackProps {
   route?: RouteProp<ParamListBase>
@@ -98,6 +101,15 @@ const MessageStack: React.FC<MessageStackProps> = ({ route, navigation }) => {
           name={Screens.AgentChat}
           component={AgentChat}
           options={{ ...ScreenOptionsDictionary[Screens.AgentChat] }}
+        />
+      ) : null}
+      {/* Its details, from the chat's title and Details: in this stack, so Back returns to the chat. */}
+      {agentConnect ? (
+        <Stack.Screen
+          name={Screens.AgentDetails}
+          component={AgentDetails}
+          // The agent's own name, as in My Agent.
+          options={({ route }) => ({ title: route.params.name, ...ScreenOptionsDictionary[Screens.AgentDetails] })}
         />
       ) : null}
     </Stack.Navigator>
