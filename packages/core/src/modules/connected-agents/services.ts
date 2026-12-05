@@ -790,7 +790,15 @@ export function connectedAgentsServices(
         (await memory.listContexts()).filter((c) => typeof c.name === 'string').map((c) => [c.id, c.name as string])
       ),
     pickerMemories: () => pickerMemories(memory),
-    listedMemories: () => listedMemories(memory),
+    // Each D68 agent's own memory is listed with the rest: the own contexts the records name as memories. The records
+    // unread, the rest is still listed.
+    listedMemories: async () => {
+      const own = await connections.list().then(
+        (records) => new Set(records.flatMap((r) => r.memoryContexts.filter(isOwnMemory))),
+        () => new Set<string>()
+      )
+      return listedMemories(memory, own)
+    },
     createMemory: (name) => createMemory(memory, name, randomBytes, (error) => consentPendingOf(error) !== undefined),
     countMemory: (contextId) => countMemory(memory, contextId),
     listMemoryItems: (contextId) => listMemoryItems(memory, contextId),

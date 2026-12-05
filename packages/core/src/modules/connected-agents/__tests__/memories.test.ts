@@ -189,6 +189,19 @@ describe('listedMemories: "Your memories" lists every memory, never by its id (Â
     }
   })
 
+  it("lists an agent's own context when an agent record names it as a memory (D68), by its name", async () => {
+    const own = new Set(['keyring-agent-abcdefghij'])
+    const memories = await listedMemories({ listContexts: async () => contexts }, own)
+    expect(memories).toContainEqual({ id: 'keyring-agent-abcdefghij', name: 'Notes helper' })
+    expect(memories.map((m) => m.id)).not.toContain('keyring-agent-unnamedxx')
+  })
+
+  it('CONTROL: `own` never lets in what is not an agent context: the persona context, its child, the VTA default', async () => {
+    const own = new Set(['vta', 'keyring', 'keyring/child'])
+    const ids = (await listedMemories({ listContexts: async () => contexts }, own)).map((m) => m.id)
+    for (const excluded of own) expect(ids).not.toContain(excluded)
+  })
+
   it('CONTROL: the picker is unchanged on the same contexts, named memories only, by name', async () => {
     const picker = await pickerMemories({ listContexts: async () => contexts })
     expect(picker).toEqual([

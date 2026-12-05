@@ -112,14 +112,19 @@ export type ListedMemory = { id: string; name?: string }
 /**
  * The memories "Your memories" lists (§3.19, §6): the same contexts as the picker (every context but the persona
  * context, the VTA's default and agents' own contexts), but none is left out for its name, so an unnamed memory can
- * still be opened and deleted. A context with no name, a blank one, or one whose name equals its id is unnamed (no
+ * still be opened and deleted. An agent's own context is listed too when it is that agent's memory (D68): `own`, the
+ * ids an agent record names among its `memoryContexts`. One an agent can only read (paired before D68, for chat) is
+ * not a memory, and is left out. A context with no name, a blank one, or one whose name equals its id is unnamed (no
  * `name`). The named ones come first, sorted by name; the unnamed ones follow, in id order so the list does not move.
  * Only this list keeps unnamed memories: the picker ({@link pickerMemories}) offers named ones only.
  */
-export async function listedMemories(port: Pick<MemoryPort, 'listContexts'>): Promise<ListedMemory[]> {
+export async function listedMemories(
+  port: Pick<MemoryPort, 'listContexts'>,
+  own: ReadonlySet<string> = new Set()
+): Promise<ListedMemory[]> {
   const contexts = await port.listContexts()
   const listed = contexts
-    .filter((c) => isMemoryContext(c.id))
+    .filter((c) => isMemoryContext(c.id) || (isOwnMemory(c.id) && own.has(c.id)))
     .map((c): ListedMemory => {
       const name = typeof c.name === 'string' ? c.name.trim() : ''
       return name !== '' && name !== c.id ? { id: c.id, name } : { id: c.id }

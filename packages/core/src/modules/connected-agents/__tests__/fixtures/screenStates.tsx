@@ -55,9 +55,7 @@ const COUNTS = {
   [HEALTH.id]: { count: 1240, lastChange: '26 November', rose: 830, failed: false },
 }
 
-const form = (guard: ConnectGuard) => (
-  <ConnectAgentForm guard={guard} memories={MEMORIES} onCreateMemory={never} onContinue={none} onClose={none} />
-)
+const form = (guard: ConnectGuard) => <ConnectAgentForm guard={guard} onContinue={none} onClose={none} />
 const end = (e: ConnectEnd) => <ConnectFailureView end={e} minutesLeft={3} typed="47" cells={2} onClose={none} />
 const detailsView = (agent: AgentDetailsData) => (
   <AgentDetailsView
@@ -87,7 +85,6 @@ const changeMemories = (
 /** One element per manifest state id. A state with steps is drawn first, then the steps are taken. */
 export const SCREEN_STATES: Record<string, () => React.ReactElement> = {
   'connect-name': () => form('ok'),
-  'connect-new-memory': () => form('ok'),
   'connect-checking': () => form('checking'),
   'connect-not-administrator': () => form('notAdministrator'),
   'connect-vta-too-old': () => form('vtaTooOld'),
