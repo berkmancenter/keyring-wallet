@@ -123,7 +123,7 @@ export const SCREEN_STATES: Record<string, () => React.ReactElement> = {
   'hcp-approve-expired': () => flow({ state: 'expired', message: { key: 'CodeExpiredStartAgain' } }),
   'hcp-approve-wrong-number': () => flow({ state: 'wrongNumber', message: { key: 'WrongNumberWhereStarted' } }),
   'hcp-approve-locked': () => flow({ state: 'locked', minutes: 3, message: { key: 'Locked', params: { n: '3' } } }),
-  'hcp-approve-failed-not-approved': () => failed({ key: 'ApproveNotApproved' }),
+  'hcp-approve-failed-not-approved': () => failed({ key: 'ApproveNotApprovedStartAgain' }),
   'hcp-approve-failed-not-recorded': () => failed({ key: 'ApproveNotRecorded', params: { name: 'Notes helper' } }),
   'hcp-approve-failed-declined': () => failed({ key: 'ApproveDeclined' }),
   'hcp-approve-failed-answered-elsewhere': () => failed({ key: 'ApproveAnsweredElsewhere' }),

@@ -432,7 +432,7 @@ describe('createHcpApproveFlow', () => {
     expect(t.flow.state()).toEqual({
       state: 'failed',
       error: 'not recorded, so not approved: disk full',
-      message: { key: 'ApproveNotApproved' },
+      message: { key: 'ApproveNotApprovedStartAgain' },
     })
     expect(t.fake.decide).not.toHaveBeenCalled()
     expect(t.onApproved).not.toHaveBeenCalled()
@@ -495,7 +495,11 @@ describe('createHcpApproveFlow', () => {
   it('a blank name fails before anything is sent, as not approved (another try is safe)', async () => {
     const t = setup({ approvals: [hcpApproval()] })
     await t.flow.start({ name: '   ', link: LINK })
-    expect(t.flow.state()).toEqual({ state: 'failed', error: 'invalid-name', message: { key: 'ApproveNotApproved' } })
+    expect(t.flow.state()).toEqual({
+      state: 'failed',
+      error: 'invalid-name',
+      message: { key: 'ApproveNotApprovedStartAgain' },
+    })
     expect(t.lockout.state).not.toHaveBeenCalled()
   })
 

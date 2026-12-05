@@ -109,9 +109,12 @@ const KEYS: HcpCopyKey[] = [
   'NumberFieldWhereStarted',
   'WrongNumberWhereStarted',
   'CodeExpiredStartAgain',
+  // Added at the same time: "not approved" on the memory-access path, in the same neutral words.
+  'ApproveNotApprovedStartAgain',
 ]
 const APPROVE_ENDINGS = [
   'ApproveNotApproved',
+  'ApproveNotApprovedStartAgain',
   'ApproveNotRecorded',
   'ApproveDeclined',
   'ApproveAnsweredElsewhere',
@@ -253,7 +256,7 @@ describe('HCP_COPY', () => {
     for (const key of APPROVE_ENDINGS) {
       const { en, fr, ptBr } = HCP_COPY[key]
       for (const text of [en, fr, ptBr]) {
-        if (key === 'ApproveNotApproved') expect(text).toMatch(RETRY)
+        if (key === 'ApproveNotApproved' || key === 'ApproveNotApprovedStartAgain') expect(text).toMatch(RETRY)
         else expect(text).not.toMatch(RETRY)
       }
     }

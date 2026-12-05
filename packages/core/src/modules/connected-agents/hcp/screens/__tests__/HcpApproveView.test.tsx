@@ -660,8 +660,8 @@ describe('HcpConnectFlowView', () => {
     ],
     [
       'failed, not approved',
-      { state: 'failed', error: 'x', message: { key: 'ApproveNotApproved' } },
-      en('ApproveNotApproved'),
+      { state: 'failed', error: 'x', message: { key: 'ApproveNotApprovedStartAgain' } },
+      en('ApproveNotApprovedStartAgain'),
     ],
     [
       'failed, not recorded',

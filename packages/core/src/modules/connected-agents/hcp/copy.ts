@@ -102,6 +102,7 @@ export type HcpCopyKey =
   | 'NumberFieldWhereStarted'
   | 'WrongNumberWhereStarted'
   | 'CodeExpiredStartAgain'
+  | 'ApproveNotApprovedStartAgain'
 
 /**
  * The keys for a refusal (added after the brief, at review): unlike `RevokeUnreachable` and `MemoryNotSaved`, the
@@ -692,6 +693,13 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     en: 'This code has expired. Start again where you began.',
     fr: 'Ce code a expiré. Recommencez là où vous avez commencé.',
     ptBr: 'Este código expirou. Comece de novo onde você começou.',
+    source: 'PROPOSED',
+  },
+  // `ApproveNotApproved` in the same neutral words: nothing was approved, and another attempt is safe, so it offers one.
+  ApproveNotApprovedStartAgain: {
+    en: 'Nothing was approved, so nothing was connected. Start again where you began.',
+    fr: "Rien n'a été approuvé, donc rien n'a été connecté. Relancez la démarche là où vous l'avez commencée.",
+    ptBr: 'Nada foi aprovado, então nada foi conectado. Comece de novo onde você começou.',
     source: 'PROPOSED',
   },
 }

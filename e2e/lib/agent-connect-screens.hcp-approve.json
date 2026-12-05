@@ -347,7 +347,7 @@
       "frame": null,
       "noFrame": "no frame draws this state; it uses the base path's notice layout (ConnectNotice and Close)",
       "kit": null,
-      "words": ["Hcp.ApproveNotApproved", "Global.Close"]
+      "words": ["Hcp.ApproveNotApprovedStartAgain", "Global.Close"]
     },
     {
       "id": "hcp-approve-failed-not-recorded",

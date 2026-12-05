@@ -67,7 +67,7 @@ export type HcpApproveState =
 /**
  * What a `failed` state shows, chosen by case, never from the error: `error` is the raw text (a thrown message, the
  * VTA's own error or status) for logs and tests, and is never what the person reads.
- * - `ApproveNotApproved`: nothing was approved (no name, or the record before `decide` failed); another try is safe.
+ * - `ApproveNotApprovedStartAgain`: nothing was approved (no name, or the record before `decide` failed); another try is safe.
  * - `ApproveNotRecorded`: approved, the grant exists, only the record failed; the reconcile completes it, and no other
  *   try may be offered (a second approval creates a second grant).
  * - `ApproveDeclined`: the VTA did not approve (`decide` failed, or the request settled other than approved).
@@ -75,7 +75,7 @@ export type HcpApproveState =
  * - `ApproveNotTemporary`, `ApproveBadTerm`: Keyring declined terms it cannot approve in V0 (and denied the request).
  */
 export type HcpApproveFailure =
-  | { key: 'ApproveNotApproved' }
+  | { key: 'ApproveNotApprovedStartAgain' }
   | { key: 'ApproveNotRecorded'; params: { name: string } }
   | { key: 'ApproveDeclined' }
   | { key: 'ApproveAnsweredElsewhere' }
@@ -255,7 +255,7 @@ export function createHcpApproveFlow(deps: HcpApproveFlowDeps): HcpApproveFlow {
       // Nothing runs unless both flags are on.
       if (!isHcpEnabled()) return current
       const given = input.name.trim()
-      if (!given) return set(failed('invalid-name', { key: 'ApproveNotApproved' }))
+      if (!given) return set(failed('invalid-name', { key: 'ApproveNotApprovedStartAgain' }))
       starting = true
       try {
         const lock = await deps.lockout.state()
@@ -319,7 +319,9 @@ export function createHcpApproveFlow(deps: HcpApproveFlowDeps): HcpApproveFlow {
         // The record first, then the approval: from here on a failure leaves a record naming the grant, not a gap.
         await deps.beforeApprove(view, { id, expiresAt: approval.expiresAt }, deps.clock())
       } catch (error) {
-        return set(failed(`not recorded, so not approved: ${errorText(error)}`, { key: 'ApproveNotApproved' }))
+        return set(
+          failed(`not recorded, so not approved: ${errorText(error)}`, { key: 'ApproveNotApprovedStartAgain' })
+        )
       }
       try {
         // `decide` runs the phone's owner check (face or fingerprint) itself; none is added here.
