@@ -412,6 +412,8 @@ describe('room info, wired to the room hooks (both switches on)', () => {
       )
     ).toBeTruthy()
     expect(tree.getByText(`ConnectedAgents.CanUseEveryRoomAs {"persona":"${PERSONA}"}`)).toBeTruthy()
+    // Study buddy widened nothing and the room has not listed it yet: no context to name, so no line about one.
+    expect(tree.queryByTestId(id('WhatItRemembersRoomAccess'))).toBeNull()
     expect(mockRoomAgents.refresh).toHaveBeenCalled()
     // "Connect another agent" goes to R1's ConnectAgent, in the My Agent stack.
     fireEvent.press(tree.getByTestId(id('WhatItRemembersConnectAnother')))
@@ -559,6 +561,21 @@ describe('room info, wired to the room hooks (both switches on)', () => {
     expect(mockAdd).not.toHaveBeenCalled()
   })
 
+  test("'added' for an agent whose add put the persona's context in its access names that context", async () => {
+    const spy = withParams()
+    mockAdd.mockResolvedValue('added')
+    const tree = await openRoomInfo({ addable: [INBOX_TRIAGE] })
+    pressAdd(tree)
+    fireEvent.press(tree.getByTestId(id('AgentRoomSheetAdd')))
+    await waitFor(() => tree.getByTestId(id('WhatItRemembersDone')))
+    expect(
+      tree.getByText(
+        `ConnectedAgents.WhatItRemembersRoomAccess {"persona":"${PERSONA}","context":"Personal","interpolation":{"escapeValue":false}}`
+      )
+    ).toBeTruthy()
+    spy.mockRestore()
+  })
+
   test('a row opens What it remembers on that agent', async () => {
     const spy = withParams()
     const tree = await openRoomInfo()
@@ -566,6 +583,12 @@ describe('room info, wired to the room hooks (both switches on)', () => {
     expect(
       tree.getByText(
         'ConnectedAgents.WhatItRemembersBody {"name":"Notes helper","names":"Education, Healthcare","interpolation":{"escapeValue":false}}'
+      )
+    ).toBeTruthy()
+    // The room's listing carries the context the add put in its access: the same one the add sheet named.
+    expect(
+      tree.getByText(
+        `ConnectedAgents.WhatItRemembersRoomAccess {"persona":"${PERSONA}","context":"Personal","interpolation":{"escapeValue":false}}`
       )
     ).toBeTruthy()
     fireEvent.press(tree.getByTestId(id('WhatItRemembersDone')))
@@ -736,7 +759,6 @@ describe('the add sheet', () => {
       'ConnectedAgents.AddToRoomTitle',
       'ConnectedAgents.AddToRoomBodyAllRooms',
       'ConnectedAgents.AddRoomMemoryNotice',
-      'ConnectedAgents.MembersWillSee',
       'ConnectedAgents.AddToRoom',
       'Global.NotNow',
     ])
@@ -746,8 +768,29 @@ describe('the add sheet', () => {
     const spy = withParams()
     const { tree } = drawSheet()
     expect(tree.getByText(`ConnectedAgents.AddToRoomBodyAllRooms {"persona":"${PERSONA}"}`)).toBeTruthy()
-    expect(tree.getByText('ConnectedAgents.AddRoomMemoryNotice {"context":"Personal"}')).toBeTruthy()
+    // The persona and its context, the same pair "What it remembers" names once the agent is in (12-05).
+    expect(
+      tree.getByText(`ConnectedAgents.AddRoomMemoryNotice {"persona":"${PERSONA}","context":"Personal"}`)
+    ).toBeTruthy()
     expect(tree.getByText('ConnectedAgents.AddToRoomTitle {"name":"Inbox triage"}')).toBeTruthy()
+    spy.mockRestore()
+  })
+
+  test('a context named as the persona (case and spacing aside): the notice names the persona once', () => {
+    const spy = withParams()
+    const { tree } = drawSheet({ widensContext: `  ${PERSONA.toUpperCase().replace(' ', '  ')} ` })
+    expect(tree.getByText(`ConnectedAgents.AddRoomMemoryNoticePersona {"persona":"${PERSONA}"}`)).toBeTruthy()
+    expect(tree.queryByText(/ConnectedAgents\.AddRoomMemoryNotice /)).toBeNull()
+    spy.mockRestore()
+  })
+
+  test("control: a context that only starts with the persona's name keeps the quoted form", () => {
+    const spy = withParams()
+    const { tree } = drawSheet({ widensContext: `${PERSONA} notes` })
+    expect(
+      tree.getByText(`ConnectedAgents.AddRoomMemoryNotice {"persona":"${PERSONA}","context":"${PERSONA} notes"}`)
+    ).toBeTruthy()
+    expect(tree.queryByText(/AddRoomMemoryNoticePersona/)).toBeNull()
     spy.mockRestore()
   })
 
@@ -756,7 +799,6 @@ describe('the add sheet', () => {
     expect(texts(tree)).toEqual([
       'ConnectedAgents.AddToRoomTitle',
       'ConnectedAgents.AddToRoomBodyAlready',
-      'ConnectedAgents.MembersWillSee',
       'ConnectedAgents.AddToRoom',
       'Global.NotNow',
     ])
@@ -895,6 +937,52 @@ describe('"What it remembers"', () => {
     expect(props.onConnectAnother).toHaveBeenCalledTimes(1)
     spy.mockRestore()
   })
+
+  test('with a room context: the access line comes after the rooms line and before the note', () => {
+    const tree = show(
+      <WhatItRemembersSheet
+        name={NOTES_HELPER.name}
+        persona={PERSONA}
+        memoryNames={NOTES_HELPER.memoryNames}
+        roomContext="Personal"
+        onDone={jest.fn()}
+        onConnectAnother={jest.fn()}
+      />
+    )
+    expect(texts(tree)).toEqual([
+      'ConnectedAgents.WhatItRemembers',
+      'ConnectedAgents.WhatItRemembersBody',
+      'ConnectedAgents.CanUseEveryRoomAs',
+      'ConnectedAgents.WhatItRemembersRoomAccess',
+      'ConnectedAgents.MemoryIsText',
+      'Global.Done',
+      'ConnectedAgents.ConnectAnotherAgent',
+    ])
+  })
+
+  test.each([
+    ['named as the persona', 'Ada  AT example college', 'ConnectedAgents.WhatItRemembersRoomAccessPersona', false],
+    ['named on its own', 'Personal', 'ConnectedAgents.WhatItRemembersRoomAccess', true],
+  ])(
+    'a room context %s: the access line names the persona once, and the context only when it differs',
+    (_, ctx, key, quoted) => {
+      const spy = withParams()
+      const tree = show(
+        <WhatItRemembersSheet
+          name={NOTES_HELPER.name}
+          persona="Ada at Example College"
+          memoryNames={NOTES_HELPER.memoryNames}
+          roomContext={ctx}
+          onDone={jest.fn()}
+          onConnectAnother={jest.fn()}
+        />
+      )
+      const line = tree.getByTestId(id('WhatItRemembersRoomAccess')).props.children as string
+      expect(line.startsWith(`${key} `)).toBe(true)
+      expect(line.includes('"context"')).toBe(quoted)
+      spy.mockRestore()
+    }
+  )
 
   test('an agent with no memory: WhatItRemembersNone, and no rows', () => {
     const tree = show(

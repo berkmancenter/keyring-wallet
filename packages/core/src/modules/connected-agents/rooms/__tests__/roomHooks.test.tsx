@@ -155,6 +155,8 @@ describe('useRoomAgents', () => {
         memoryNames: ['Education', 'Healthcare'],
         owner: 'Ada at work',
         ownerPersonaDid: PERSONA,
+        // The persona's context its add put in its VTA access, named as the add sheet's notice names it (12-05).
+        roomContext: 'Ada',
       },
     ])
     expect(result.current.addable.map((a) => [a.agentId, a.widens])).toEqual([
@@ -163,6 +165,23 @@ describe('useRoomAgents', () => {
       [elsewhere.id, null],
       // control: act already holding the persona's context, with no room of the persona on the record: widens set.
       [widenedButNoRoom.id, { context: 'Ada' }],
+    ])
+  })
+
+  it("names no room context for an agent in the room that belongs to another persona: its access holds that persona's", async () => {
+    const bobsHere = agentRecord({
+      id: 'did:key:z6MkBobsHere',
+      name: 'Bobs here',
+      ownerPersonaDid: OTHER_PERSONA,
+      rooms: [row()],
+    })
+    const { services } = fakeServices({ records: [here, bobsHere] })
+    const { result } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.inRoom).toHaveLength(2))
+    // control: the agent of the persona acted as here carries it.
+    expect(result.current.inRoom.map((a) => [a.agentId, a.roomContext])).toEqual([
+      [here.id, 'Ada'],
+      [bobsHere.id, undefined],
     ])
   })
 

@@ -14,6 +14,11 @@ export interface WhatItRemembersSheetProps {
   persona: string
   /** The names of the memories the agent can use, in the order to draw them. */
   memoryNames: string[]
+  /**
+   * The persona's context, by its name, that being in the persona's rooms put in the agent's VTA access: the same one
+   * the add sheet's memory notice names. Absent: no line about it.
+   */
+  roomContext?: string
   /** "Done": closes the sheet. */
   onDone: () => void
   /** "Connect another agent": the caller opens the connect (R1's ConnectAgent route, through the My Agent stack). */
@@ -22,6 +27,14 @@ export interface WhatItRemembersSheetProps {
 
 /** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the agent list does). */
 const RAW = { interpolation: { escapeValue: false } }
+
+/** The same rule as rooms' `sameNameKey`, which the add sheet's notice uses; kept here so no module reaches the other. */
+const nameKey = (name: string) => name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase()
+/**
+ * True when the persona's context is named as the persona itself (case and spacing aside), as the room hooks name a
+ * context with no name of its own: the words then name the persona once, never "as Ada ("Ada")" (12-05).
+ */
+const contextIsPersona = (context: string, persona: string) => nameKey(context) === nameKey(persona)
 
 // Canvas frame 36, drawn at 2x like the other agent sheets: 16 pt sides, a 22 pt title, a 17 pt body, the memories in
 // a bordered card, a grey note, and two full-width 52 pt buttons, "Done" filled in Keyring's purple and "Connect
@@ -45,8 +58,9 @@ const styles = StyleSheet.create({
 })
 
 /**
- * "What <name> remembers" (step 7.13; canvas frame 36): the memories the agent can use, in every room it is in, and
- * that it can use every open room the owner is in as the persona (backlog 3, ruling 6). Shown after an agent is added
+ * "What <name> remembers" (step 7.13; canvas frame 36): the memories the agent can use when the owner chats with it,
+ * never when it answers in a room (D55/D56, Alberto 12-05), that it can use every open room the owner is in as the
+ * persona (backlog 3, ruling 6), and the persona's context its VTA access also holds because it is in those rooms. Shown after an agent is added
  * to a room (PLAN:596) and from a row of room info's "Agents in this room"; not from the agent's details in this
  * backlog, whose memory group already shows the same set.
  *
@@ -58,6 +72,7 @@ const WhatItRemembersSheet: React.FC<WhatItRemembersSheetProps> = ({
   name,
   persona,
   memoryNames,
+  roomContext,
   onDone,
   onConnectAnother,
 }) => {
@@ -94,6 +109,13 @@ const WhatItRemembersSheet: React.FC<WhatItRemembersSheetProps> = ({
         <ThemedText style={styles.body}>{t('ConnectedAgents.WhatItRemembersNone', { name, ...RAW })}</ThemedText>
       )}
       <ThemedText style={styles.body}>{t('ConnectedAgents.CanUseEveryRoomAs', { persona })}</ThemedText>
+      {roomContext !== undefined ? (
+        <ThemedText style={styles.body} testID={testIdWithKey('WhatItRemembersRoomAccess')}>
+          {contextIsPersona(roomContext, persona)
+            ? t('ConnectedAgents.WhatItRemembersRoomAccessPersona', { persona, ...RAW })
+            : t('ConnectedAgents.WhatItRemembersRoomAccess', { persona, context: roomContext, ...RAW })}
+        </ThemedText>
+      ) : null}
       <View style={styles.note}>
         <Icon name="information-outline" size={22} color={AGENT_COLORS.muted} accessibilityElementsHidden />
         <ThemedText style={styles.noteText}>{t('ConnectedAgents.MemoryIsText')}</ThemedText>

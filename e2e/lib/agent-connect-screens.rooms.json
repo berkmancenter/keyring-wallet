@@ -79,7 +79,6 @@
         "ConnectedAgents.AddToRoomTitle",
         "ConnectedAgents.AddToRoomBodyAllRooms",
         "ConnectedAgents.AddRoomMemoryNotice",
-        "ConnectedAgents.MembersWillSee",
         "ConnectedAgents.AddToRoom",
         "Global.NotNow"
       ],
@@ -104,7 +103,6 @@
       "words": [
         "ConnectedAgents.AddToRoomTitle",
         "ConnectedAgents.AddToRoomBodyAlready",
-        "ConnectedAgents.MembersWillSee",
         "ConnectedAgents.AddToRoom",
         "Global.NotNow"
       ]
@@ -119,7 +117,6 @@
       "words": [
         "ConnectedAgents.AddToRoomTitle",
         "ConnectedAgents.AddToRoomBodyAlready",
-        "ConnectedAgents.MembersWillSee",
         "ConnectedAgents.AddRoomNotAddable",
         "Global.Done"
       ]
@@ -134,7 +131,6 @@
       "words": [
         "ConnectedAgents.AddToRoomTitle",
         "ConnectedAgents.AddToRoomBodyAlready",
-        "ConnectedAgents.MembersWillSee",
         "ConnectedAgents.AddRoomRefused",
         "Global.Done"
       ]
@@ -149,6 +145,7 @@
         "ConnectedAgents.WhatItRemembers",
         "ConnectedAgents.WhatItRemembersBody",
         "ConnectedAgents.CanUseEveryRoomAs",
+        "ConnectedAgents.WhatItRemembersRoomAccess",
         "ConnectedAgents.MemoryIsText",
         "Global.Done",
         "ConnectedAgents.ConnectAnotherAgent"
@@ -181,6 +178,7 @@
         "ConnectedAgents.WhatItRemembers",
         "ConnectedAgents.WhatItRemembersNone",
         "ConnectedAgents.CanUseEveryRoomAs",
+        "ConnectedAgents.WhatItRemembersRoomAccess",
         "ConnectedAgents.MemoryIsText",
         "Global.Done",
         "ConnectedAgents.ConnectAnotherAgent"
