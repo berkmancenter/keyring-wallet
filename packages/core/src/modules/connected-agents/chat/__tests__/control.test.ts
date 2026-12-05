@@ -466,6 +466,107 @@ describe("Keyring's four types round-trip through the envelope", () => {
   })
 })
 
+/**
+ * The plugin's `settings-memories.json` (plugin #117), copied unchanged into `vectors/`: what the plugin keeps of the
+ * settings' `memories` and `defaultMemory`, case by case, and the slot a save goes to. Its reading is written out here
+ * from the vector's own description and must give every case's `expect`, so a change of rule on the plugin's side fails
+ * this file when the vector is copied again. Then each payload Keyring's sender writes is read that way: the plugin
+ * keeps exactly the memories Keyring sent and the default it named, and saves go to the agent's own memory.
+ */
+type SettingsMemoriesCase = {
+  name: string
+  payload: Record<string, unknown>
+  expect: { defaultMemory: string | null; memories: string[] | null; defaultSlot: string }
+}
+const SETTINGS_MEMORIES: { version: number; own: string; bound: string[]; cases: SettingsMemoriesCase[] } = JSON.parse(
+  readFileSync(join(__dirname, '..', '..', 'vectors', 'settings-memories.json'), 'utf8')
+)
+
+/** The plugin's reading, from the vector's description: trimmed, blanks and non-strings left out, sorted, each once. */
+const pluginKeeps = (payload: Record<string, unknown>, bound: readonly string[], own: string) => {
+  const d = typeof payload.defaultMemory === 'string' ? payload.defaultMemory.trim() : ''
+  const defaultMemory = d === '' ? null : d
+  const memories = Array.isArray(payload.memories)
+    ? [
+        ...new Set(
+          payload.memories.filter((m): m is string => typeof m === 'string' && m.trim() !== '').map((m) => m.trim())
+        ),
+      ].sort()
+    : null
+  const defaultSlot = defaultMemory !== null && bound.includes(defaultMemory) ? defaultMemory : own
+  return { defaultMemory, memories, defaultSlot }
+}
+
+describe("settings against the plugin's settings-memories vector (plugin #117)", () => {
+  it('the vector is version 1, with its ten cases', () => {
+    expect(SETTINGS_MEMORIES.version).toBe(1)
+    expect(SETTINGS_MEMORIES.cases).toHaveLength(10)
+  })
+
+  it.each(SETTINGS_MEMORIES.cases.map((c) => [c.name, c] as const))(
+    'the reading here gives the vector: %s',
+    (_name, c) => {
+      expect(pluginKeeps(c.payload, SETTINGS_MEMORIES.bound, SETTINGS_MEMORIES.own)).toEqual(c.expect)
+    }
+  )
+
+  /** What the plugin keeps of what Keyring sends for `memoryContexts`; the VTA binds every memory the record holds. */
+  const keyringSends = async (memoryContexts: string[]) => {
+    const t = setup()
+    await connectedWithGrant(t, { memoryContexts })
+    await t.control.sendSettings(t.record.id, { locale: 'en' })
+    const [{ plaintext }] = t.sent
+    expect((await t.agentReads(plaintext)).result).toBe('ok')
+    const payload = body(plaintext).payload as Record<string, unknown>
+    return { payload, kept: pluginKeeps(payload, memoryContexts, SETTINGS_MEMORIES.own) }
+  }
+
+  it('an agent with its own memory and a granted one: both kept, the own one is the default and the save slot', async () => {
+    const own = 'keyring-agent-bbbbbbbbbb'
+    const { payload, kept } = await keyringSends(['keyring-memory-aaaaaaaaaa', own])
+    expect(kept).toEqual({
+      defaultMemory: own,
+      memories: ['keyring-agent-bbbbbbbbbb', 'keyring-memory-aaaaaaaaaa'],
+      defaultSlot: own,
+    })
+    // Nothing Keyring sent is dropped or changed by the plugin's reading, only its order.
+    expect(kept.memories).toEqual([...(payload.memories as string[])].sort())
+  })
+
+  it('an agent with no memory of its own (paired before): no default, the memories kept, saves by the plugin rule', async () => {
+    const { payload, kept } = await keyringSends(['keyring-memory-aaaaaaaaaa'])
+    expect(payload).not.toHaveProperty('defaultMemory')
+    expect(kept).toEqual({
+      defaultMemory: null,
+      memories: ['keyring-memory-aaaaaaaaaa'],
+      defaultSlot: SETTINGS_MEMORIES.own,
+    })
+  })
+
+  it('an agent with no memory: the empty list is said, so the plugin adds none (the vector\'s "empty list is said")', async () => {
+    const { kept } = await keyringSends([])
+    expect(kept).toEqual({ defaultMemory: null, memories: [], defaultSlot: SETTINGS_MEMORIES.own })
+  })
+
+  it('CONTROL: Keyring never sends a form the plugin has to repair: no blank, non-string, repeated or unlisted value', async () => {
+    for (const contexts of [
+      ['keyring-memory-aaaaaaaaaa', 'keyring-agent-bbbbbbbbbb'],
+      ['keyring-agent-bbbbbbbbbb'],
+      ['keyring-memory-aaaaaaaaaa'],
+      [],
+    ]) {
+      const { payload } = await keyringSends(contexts)
+      // `memories` is always said, as a list of distinct, trimmed, non-blank ids.
+      expect(Array.isArray(payload.memories)).toBe(true)
+      const memories = payload.memories as unknown[]
+      expect(memories.every((m) => typeof m === 'string' && m !== '' && m === m.trim())).toBe(true)
+      expect(new Set(memories).size).toBe(memories.length)
+      // `defaultMemory` is absent, or one of those ids.
+      if ('defaultMemory' in payload) expect(memories).toContain(payload.defaultMemory)
+    }
+  })
+})
+
 describe("settings and the room offer: newest wins at the agent's side", () => {
   it('two settings sent within one second are stamped a second apart, so the second is not olderState', async () => {
     const t = setup()

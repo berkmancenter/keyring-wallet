@@ -1,0 +1,58 @@
+{
+  "description": "The `memories` and `defaultMemory` members of the owner's `settings` payload (settings 1.x), and what the plugin makes of each. Written by the plugin (vta-agent-memory) in tests/fixtures/agent-connect/; KEYRING COPIES THIS FILE unchanged into its own vectors directory and checks what its settings sender writes (and what it reads back) against it, so a rename of either member on either side fails a test instead of silently turning recall of later grants and the default save slot back into the old behaviour. `payload` is the settings payload as it arrives (only the members under test, plus `answersOthers`, which the envelope requires). `bound` is the agent's bound memory ids as the plugin knows them, `own` its own memory. `expect.defaultMemory` is the id kept as the owner's default (null: none); `expect.memories` is the list kept (null: the phone has not said, so no memory is added; a list is trimmed, blank and non-string entries left out, sorted, each once); `expect.defaultSlot` is the slot a save goes to when none is named, after the plugin checks the default against `bound` (an id that is not bound is ignored). Test ids only.",
+  "version": 1,
+  "own": "ctx-own",
+  "bound": ["ctx-own", "ctx-a", "ctx-b"],
+  "cases": [
+    {
+      "name": "present: both named, the default is bound",
+      "payload": { "answersOthers": false, "defaultMemory": "ctx-a", "memories": ["ctx-own", "ctx-a", "ctx-b"] },
+      "expect": { "defaultMemory": "ctx-a", "memories": ["ctx-a", "ctx-b", "ctx-own"], "defaultSlot": "ctx-a" }
+    },
+    {
+      "name": "present: whitespace around ids is trimmed, repeats are taken once",
+      "payload": { "answersOthers": false, "defaultMemory": " ctx-b ", "memories": [" ctx-b ", "ctx-a", "ctx-b"] },
+      "expect": { "defaultMemory": "ctx-b", "memories": ["ctx-a", "ctx-b"], "defaultSlot": "ctx-b" }
+    },
+    {
+      "name": "absent: neither member, so no default and the phone has not said which memories",
+      "payload": { "answersOthers": false },
+      "expect": { "defaultMemory": null, "memories": null, "defaultSlot": "ctx-own" }
+    },
+    {
+      "name": "empty list is said: no memories",
+      "payload": { "answersOthers": false, "memories": [] },
+      "expect": { "defaultMemory": null, "memories": [], "defaultSlot": "ctx-own" }
+    },
+    {
+      "name": "blank default is no default",
+      "payload": { "answersOthers": false, "defaultMemory": "   ", "memories": ["ctx-a"] },
+      "expect": { "defaultMemory": null, "memories": ["ctx-a"], "defaultSlot": "ctx-own" }
+    },
+    {
+      "name": "non-string default is no default",
+      "payload": { "answersOthers": false, "defaultMemory": 7, "memories": ["ctx-a"] },
+      "expect": { "defaultMemory": null, "memories": ["ctx-a"], "defaultSlot": "ctx-own" }
+    },
+    {
+      "name": "memories that is not a list is not said",
+      "payload": { "answersOthers": false, "defaultMemory": "ctx-a", "memories": "ctx-a" },
+      "expect": { "defaultMemory": "ctx-a", "memories": null, "defaultSlot": "ctx-a" }
+    },
+    {
+      "name": "non-string and blank entries in the list are left out",
+      "payload": { "answersOthers": false, "memories": ["ctx-a", "", "  ", 7, null, {"id": "ctx-b"}] },
+      "expect": { "defaultMemory": null, "memories": ["ctx-a"], "defaultSlot": "ctx-own" }
+    },
+    {
+      "name": "unbound default id is kept as said but never becomes the save slot",
+      "payload": { "answersOthers": false, "defaultMemory": "ctx-not-bound", "memories": ["ctx-a"] },
+      "expect": { "defaultMemory": "ctx-not-bound", "memories": ["ctx-a"], "defaultSlot": "ctx-own" }
+    },
+    {
+      "name": "extra unknown keys change nothing",
+      "payload": { "answersOthers": false, "defaultMemory": "ctx-a", "memories": ["ctx-a"], "futureKey": { "x": 1 }, "memoriesV2": ["ctx-b"] },
+      "expect": { "defaultMemory": "ctx-a", "memories": ["ctx-a"], "defaultSlot": "ctx-a" }
+    }
+  ]
+}
