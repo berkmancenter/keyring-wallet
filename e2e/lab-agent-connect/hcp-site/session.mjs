@@ -184,6 +184,10 @@ export function createSession({
         ? ["hcp", "connect", "--vta-did", vtaDid]
         : ["hcp", "connect", "--await-vta", "--label", label, "--mediator-did", mediatorDid];
       child = spawn(plugin, args, { env, stdio: ["pipe", "pipe", "pipe"] });
+      // Decoded as UTF-8 across reads: a QR block (█ ▀ ▄) is 3 bytes, and a read that ends inside one, added to a
+      // string on its own, turns both halves into U+FFFD, so the drawing never parses and the page waits forever.
+      child.stdout.setEncoding("utf8");
+      child.stderr.setEncoding("utf8");
       child.stdout.on("data", (d) => (stdout += d));
       child.stderr.on("data", (d) => (stderr += d));
       child.on("exit", (code) => {

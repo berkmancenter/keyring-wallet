@@ -310,6 +310,24 @@ test("one scan: the CLI waits for the phone; its code is shown, then the number,
   await until(s, (x) => x.phase === "approved");
 });
 
+test("one scan: a read that ends inside a block character still draws the code (UTF-8 across reads)", async (t) => {
+  // The drawing's top half, then one byte of the next block character alone, then its other two bytes and the rest.
+  const s = oneScanVisit(t, { FAKE_QR_SPLIT_MS: "40", FAKE_QR_SPLIT_BYTE_MS: "40", FAKE_VTA_ANSWER_MS: "400" });
+  s.start();
+  const asking = await until(s, (x) => x.phase === "asking" && x.qr);
+  assert.ok(asking.qr, "its QR is drawn");
+  assert.match(asking.link, /_type=\/vti\/flow\/vta-ask\/0\.1/);
+});
+
+test("CONTROL: the same split, each read added to a string on its own, breaks the character for good", () => {
+  const bytes = Buffer.from("█\n", "utf8");
+  assert.equal(bytes.length, 4, "a block character is 3 bytes");
+  let text = "";
+  for (const read of [bytes.subarray(0, 1), bytes.subarray(1)]) text += read;
+  assert.ok(text.includes("\ufffd"), "each half became U+FFFD");
+  assert.equal(parseTerminalQr(Array(11).fill(text.trim().repeat(21)).join("\n")), null);
+});
+
 test("one scan: the phone says no, or does not answer, and the visit ends in those words", async (t) => {
   const no = oneScanVisit(t, { FAKE_VTA_ANSWER: "no" });
   no.start();
