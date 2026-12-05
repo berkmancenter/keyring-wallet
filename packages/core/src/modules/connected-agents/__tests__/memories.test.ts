@@ -14,12 +14,15 @@ import {
   countNotice,
   createAgentContext,
   createMemory,
+  CONTEXT_NAME_MAX,
+  isOwnMemory,
   isUnrestrictedAdministrator,
   listedMemories,
   MEMORY_COUNT_MAX_PAGES,
   MEMORY_COUNT_WARNING,
   MEMORY_LIST_TASK,
   MemoryPort,
+  ownMemoryName,
   pickerMemories,
   randomContextSuffix,
 } from '../memories'
@@ -184,6 +187,19 @@ describe('listedMemories: "Your memories" lists every memory, never by its id (Â
     for (const excluded of ['vta', 'keyring', 'keyring/child', 'keyring-agent-abcdefghij', 'keyring-agent-unnamedxx']) {
       expect(ids).not.toContain(excluded)
     }
+  })
+
+  it("lists an agent's own context when an agent record names it as a memory (D68), by its name", async () => {
+    const own = new Set(['keyring-agent-abcdefghij'])
+    const memories = await listedMemories({ listContexts: async () => contexts }, own)
+    expect(memories).toContainEqual({ id: 'keyring-agent-abcdefghij', name: 'Notes helper' })
+    expect(memories.map((m) => m.id)).not.toContain('keyring-agent-unnamedxx')
+  })
+
+  it('CONTROL: `own` never lets in what is not an agent context: the persona context, its child, the VTA default', async () => {
+    const own = new Set(['vta', 'keyring', 'keyring/child'])
+    const ids = (await listedMemories({ listContexts: async () => contexts }, own)).map((m) => m.id)
+    for (const excluded of own) expect(ids).not.toContain(excluded)
   })
 
   it('CONTROL: the picker is unchanged on the same contexts, named memories only, by name', async () => {
@@ -409,5 +425,32 @@ describe('the vendored vta/memory/list schemas still match the registry', () => 
       },
       { as: 'json' }
     )
+  })
+})
+
+describe("an agent's own memory (12-05)", () => {
+  // The app's words, as the locale gives them: "<name>'s memory".
+  const t = (_key: string, { name }: { name: string }) => `${name}'s memory`
+
+  it('is the top-level keyring-agent- context, and nothing else', () => {
+    expect(isOwnMemory('keyring-agent-aaaaaaaaaa')).toBe(true)
+    // Controls: a memory, a context under the agent's, and a name that only contains the prefix.
+    expect(isOwnMemory('keyring-memory-aaaaaaaaaa')).toBe(false)
+    expect(isOwnMemory('keyring-agent-aaaaaaaaaa/notes')).toBe(false)
+    expect(isOwnMemory('x-keyring-agent-aaaaaaaaaa')).toBe(false)
+  })
+
+  it('is named "<name>\'s memory", the agent\'s name trimmed', () => {
+    expect(ownMemoryName('  Tutor ', t)).toBe("Tutor's memory")
+  })
+
+  it('fits the 64 characters a context name may have: a long name is cut, the words around it kept whole', () => {
+    const long = 'A'.repeat(64)
+    const named = ownMemoryName(long, t)
+    expect(named.length).toBeLessThanOrEqual(CONTEXT_NAME_MAX)
+    expect(named.endsWith("â€¦'s memory")).toBe(true)
+    // Control: a name that fits is not cut.
+    const fits = 'B'.repeat(CONTEXT_NAME_MAX - "'s memory".length)
+    expect(ownMemoryName(fits, t)).toBe(`${fits}'s memory`)
   })
 })

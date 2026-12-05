@@ -4870,7 +4870,7 @@ describe('"Try again" on memories a grant has not reached', () => {
 })
 
 // Until the memories are listed, the picker shows that it is reading, and never an empty list.
-describe('the memory picker before the memories are listed', () => {
+describe('the memory picker before the memories are listed (Change memories; Connect has none, D68)', () => {
   const listing = (loading: boolean, memories: Array<{ id: string; name: string; containsOthers: boolean }>) => {
     mockHooks.useMemories = jest.fn(() => ({
       memories,
@@ -4899,33 +4899,36 @@ describe('the memory picker before the memories are listed', () => {
     return show(<ConnectAgentScreen {...screenProps(navigation())} />)
   }
 
-  it.each([
-    ['Change memories', details],
-    ['Connect an agent', connect],
-  ] as const)('%s: a spinner, and "New memory" that cannot be pressed', (_name, open) => {
-    listing(true, [])
-    const view = open()
-    expect(view.getByTestId(id('MemoryPickerLoading'))).toBeTruthy()
-    expect(view.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(true)
-  })
+  it.each([['Change memories', details]] as const)(
+    '%s: a spinner, and "New memory" that cannot be pressed',
+    (_name, open) => {
+      listing(true, [])
+      const view = open()
+      expect(view.getByTestId(id('MemoryPickerLoading'))).toBeTruthy()
+      expect(view.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(true)
+    }
+  )
 
-  it.each([
-    ['Change memories', details],
-    ['Connect an agent', connect],
-  ] as const)('%s: a list that could not be read says so, and "Try again" reads it', (_name, open) => {
-    const refresh = jest.fn(async () => undefined)
-    mockHooks.useMemories = jest.fn(() => ({ memories: [], loading: false, failed: true, refresh, create: jest.fn() }))
-    const view = open()
-    expect(view.queryByTestId(id('MemoryPickerLoading'))).toBeNull()
-    expect(view.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(true)
-    fireEvent.press(view.getByTestId(id('MemoriesTryAgain')))
-    expect(refresh).toHaveBeenCalledTimes(1)
-  })
+  it.each([['Change memories', details]] as const)(
+    '%s: a list that could not be read says so, and "Try again" reads it',
+    (_name, open) => {
+      const refresh = jest.fn(async () => undefined)
+      mockHooks.useMemories = jest.fn(() => ({
+        memories: [],
+        loading: false,
+        failed: true,
+        refresh,
+        create: jest.fn(),
+      }))
+      const view = open()
+      expect(view.queryByTestId(id('MemoryPickerLoading'))).toBeNull()
+      expect(view.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(true)
+      fireEvent.press(view.getByTestId(id('MemoriesTryAgain')))
+      expect(refresh).toHaveBeenCalledTimes(1)
+    }
+  )
 
-  it.each([
-    ['Change memories', details],
-    ['Connect an agent', connect],
-  ] as const)('%s: a list read again keeps what is shown', (_name, open) => {
+  it.each([['Change memories', details]] as const)('%s: a list read again keeps what is shown', (_name, open) => {
     listing(true, WORK)
     const view = open()
     expect(view.queryByTestId(id('MemoryPickerLoading'))).toBeNull()
@@ -4933,14 +4936,41 @@ describe('the memory picker before the memories are listed', () => {
     expect(view.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(false)
   })
 
+  it.each([['Change memories', details]] as const)(
+    '%s: an owner with no memories, once read, can make one',
+    (_name, open) => {
+      listing(false, [])
+      const view = open()
+      expect(view.queryByTestId(id('MemoryPickerLoading'))).toBeNull()
+      expect(view.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(false)
+    }
+  )
+
+  // D68: Connect an agent makes the agent a memory of its own and asks for none. CONTROL for the cases above: the
+  // form never draws the picker, whether the list is loading, could not be read, is empty or has memories.
   it.each([
-    ['Change memories', details],
-    ['Connect an agent', connect],
-  ] as const)('%s: an owner with no memories, once read, can make one', (_name, open) => {
-    listing(false, [])
-    const view = open()
-    expect(view.queryByTestId(id('MemoryPickerLoading'))).toBeNull()
-    expect(view.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(false)
+    ['loading', () => listing(true, [])],
+    [
+      'not read',
+      () =>
+        (mockHooks.useMemories = jest.fn(() => ({
+          memories: [],
+          loading: false,
+          failed: true,
+          refresh: jest.fn(),
+          create: jest.fn(),
+        }))),
+    ],
+    ['empty', () => listing(false, [])],
+    ['with a memory', () => listing(false, WORK)],
+  ] as const)('Connect an agent never draws the memory picker (list %s)', (_name, set) => {
+    set()
+    const view = connect()
+    // The form is drawn, so an absent picker is the form's, not an empty screen's.
+    expect(view.getByTestId(id('ConnectAgentForm'))).toBeTruthy()
+    for (const key of ['MemoryPickerLoading', 'MemoryPickerNew', 'MemoryPickerRow', 'MemoriesTryAgain'])
+      expect([key, view.queryAllByTestId(id(key)).length]).toEqual([key, 0])
+    expect(view.queryByText('ConnectedAgents.MemoryItCanUse')).toBeNull()
   })
 })
 

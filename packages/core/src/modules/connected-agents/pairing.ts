@@ -80,7 +80,11 @@ export type AgentConnectChoice = {
   ownerPersonaDid: string
   /** The memories the agent is bound to (exact context ids, §3.15). May be empty. */
   memoryContexts: string[]
-  /** With no memory chosen: the new empty context Keyring created for the agent (§3.3, `act`). */
+  /**
+   * The new context Keyring created for the agent (§3.3, `act`). Since 12-05 (Alberto: each newly paired agent gets its
+   * own memory) it is also the agent's one memory, in {@link memoryContexts}, so the agent reads and changes it. An
+   * agent paired before that holds it as a context only, read-only (`NO_MEMORY_CAPABILITIES`).
+   */
   agentContext?: string
   purposes: AgentPurpose[]
   /**
@@ -683,7 +687,11 @@ export class PairingMachine {
       const made = await this.deps.createAgentContext(sanitizeLabel(choice.name) as string)
       if (!made.ok) return this.fail(made.code === 'heldForApproval' ? 'memory-held-for-approval' : 'vta-unreachable')
       this.madeContext = made.id
-      return this.set({ phase: 'awaitingScan', choice: { ...choice, agentContext: made.id } })
+      // The agent's own memory: its one memory, read and changed by it (the grant's MEMORY_CAPABILITIES).
+      return this.set({
+        phase: 'awaitingScan',
+        choice: { ...choice, agentContext: made.id, memoryContexts: [made.id] },
+      })
     }
     return this.set({ phase: 'awaitingScan', choice })
   }

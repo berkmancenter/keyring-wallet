@@ -33,10 +33,8 @@ const STEPS = {
       <ConnectAgentForm
         {...({
           guard: 'ok',
-          memories: [],
           personas: [],
           onContinue,
-          onCreateMemory: jest.fn(),
           onClose: jest.fn(),
           onOpenMyVta: jest.fn(),
           onJoinCommunity: jest.fn(),

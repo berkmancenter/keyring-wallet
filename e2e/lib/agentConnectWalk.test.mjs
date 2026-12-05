@@ -173,7 +173,7 @@ test("without WALK_P1 a P1 route is not walked, and says it needs the P1 lab and
   // The P0 walk walks what it walked before: no P1 state, and the same P0 states.
   assert.deepEqual(
     p0.filter((x) => x.status === "walk" && x.manifest).map((x) => x.id),
-    ["connect-name", "connect-new-memory", "scan", "scan-paste"]
+    ["connect-name", "scan", "scan-paste"]
   );
 });
 

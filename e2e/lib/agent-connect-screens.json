@@ -11,37 +11,6 @@
       "kit": "01-connect-name.svg",
       "words": [
         "ConnectedAgents.NameThisAgent",
-        "ConnectedAgents.MemoryItCanUse",
-        "ConnectedAgents.ContainsOtherMemories",
-        "ConnectedAgents.NewMemory",
-        "ConnectedAgents.NameHelper",
-        "ConnectedAgents.PurposesTitle",
-        "ConnectedAgents.PurposePersonalisation",
-        "ConnectedAgents.PurposeTaskExecution",
-        "ConnectedAgents.ForFourHours",
-        "ConnectedAgents.ForFourHoursHelper",
-        "Global.Continue"
-      ]
-    },
-    {
-      "id": "connect-new-memory",
-      "step": "7.7",
-      "marker": "ConnectAgentForm",
-      "steps": [
-        {
-          "press": "MemoryPickerNew"
-        }
-      ],
-      "frame": "03-new-memory.png",
-      "kit": "01-connect-name.svg",
-      "words": [
-        "ConnectedAgents.NameThisAgent",
-        "ConnectedAgents.MemoryItCanUse",
-        "ConnectedAgents.ContainsOtherMemories",
-        "ConnectedAgents.NewMemory",
-        "ConnectedAgents.NameThisMemory",
-        "ConnectedAgents.CreateMemory",
-        "ConnectedAgents.NameHelper",
         "ConnectedAgents.PurposesTitle",
         "ConnectedAgents.PurposePersonalisation",
         "ConnectedAgents.PurposeTaskExecution",
