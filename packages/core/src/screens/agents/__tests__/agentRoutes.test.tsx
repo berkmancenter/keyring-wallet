@@ -2009,15 +2009,18 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         ['the agent revoked', { state: 'revoked' }, ['agent', 'site']],
         ["the agent's access ended", { entryGoneAt: '2026-12-05T09:00:00.000Z' }, ['agent', 'site']],
       ]
-      it.each(ends)('%s: its connection is listed again as a reader once the agent has ended', async (_, over, listed) => {
-        ports(async () => [])
-        const services = withRecords(async () => [bound(over)])
-        readers({ connections: [HCP_CONNECTION, SITE] })
-        const view = profile()
-        await act(async () => undefined)
-        expect(services.listConnections).toHaveBeenCalled()
-        await waitFor(() => expect(names(view)).toEqual(listed))
-      })
+      it.each(ends)(
+        '%s: its connection is listed again as a reader once the agent has ended',
+        async (_, over, listed) => {
+          ports(async () => [])
+          const services = withRecords(async () => [bound(over)])
+          readers({ connections: [HCP_CONNECTION, SITE] })
+          const view = profile()
+          await act(async () => undefined)
+          expect(services.listConnections).toHaveBeenCalled()
+          await waitFor(() => expect(names(view)).toEqual(listed))
+        }
+      )
 
       it('the records read failing hides nothing', async () => {
         ports(async () => [])
