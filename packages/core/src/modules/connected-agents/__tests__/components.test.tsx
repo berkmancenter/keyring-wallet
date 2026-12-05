@@ -353,6 +353,8 @@ describe('ConnectedAgents words', () => {
       'navigators/MyAgentStack.tsx -> hcp/screens/useHcpCopy',
       'navigators/MyAgentStack.tsx -> hcp/whatItSaw/view',
       'navigators/SettingStack.tsx -> agentConnectFlag',
+      // The tab's name follows agent connect: "AI agents" with it on, "My Agent" with it off.
+      'navigators/TabStack.tsx -> agentConnectFlag',
       // IN-1283: a screen a link opened from outside must not close says it is open.
       'navigators/holdingAgentCode.tsx -> agentCodeHooks',
       // The agent screens' root wrapper, moved out of MyAgentStack so VtaStack registers "Your memories" in it too.

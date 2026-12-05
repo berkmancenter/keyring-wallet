@@ -1028,6 +1028,7 @@
     "Wallet": "Carteira",
     "Contacts": "Contatos",
     "MyAgent": "Meu agente",
+    "AiAgents": "Agentes de IA",
     "RequestsWaiting_one": "1 pedido aguardando",
     "RequestsWaiting_other": "{{count}} pedidos aguardando"
   },
