@@ -12,7 +12,8 @@ import { hcpHandle, hcpStatusKept, hcpStatusLive, type HcpStatusKept } from '../
 import type { HcpConnection } from '../hcp/types'
 import { hcpWhatItSawText } from '../hcp/whatItSaw/view'
 
-import { AGENT_COLORS } from './agentStyle'
+import { SiteTag } from './AgentMark'
+import { AGENT_COLORS, SITE_ICON } from './agentStyle'
 
 // A plain card with a solid edge: a reader of the profile is not an AI agent, so it has neither the agent's dashed edge
 // nor its mark (Your profile, 12-05).
@@ -37,6 +38,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   who: { flex: 1, gap: 4 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   name: { fontFamily: 'SourceSans3-Bold', fontSize: 18, color: AGENT_COLORS.text },
   sub: { fontFamily: 'SourceSans3-Regular', fontSize: 15, lineHeight: 20, color: AGENT_COLORS.muted },
   chip: { alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 9, paddingVertical: 2 },
@@ -86,6 +88,10 @@ export function readerStatusWords(
  * when it can read or that its access ended, and what can be done, by the rules of the HCP lane's own (`hcp/`, read and
  * not changed here). Each row is one connection, by its handle: never joined with another by name, and its Revoke ends
  * only its own access.
+ *
+ * A website (`kind: 'site'`: the code the person scanned said `_c=site`) has a globe in place of the reader's eye, a
+ * small "Website" beside its name (the existing `SignIn.Website`), and is read aloud as one. That is the code's own
+ * word, so its name is still said to be unchecked. A reader without the marker is drawn as before.
  */
 const MemoryAccessRow: React.FC<MemoryAccessRowProps> = ({
   connection: c,
@@ -112,20 +118,29 @@ const MemoryAccessRow: React.FC<MemoryAccessRowProps> = ({
   const removeWord = hcp('Remove')
   const ended = !connected
   const canRemove = ended && onRemove !== undefined && !removing
+  const site = c.kind === 'site'
   return (
     <View style={[styles.card, !connected && styles.ended]} testID={testIdWithKey('HcpAgentRow')}>
       <TouchableOpacity
         style={styles.top}
         onPress={() => onOpen(id)}
         accessibilityRole="button"
-        accessibilityLabel={`${name}, ${words}`}
+        accessibilityLabel={site ? `${name}, ${t('SignIn.Website')}, ${words}` : `${name}, ${words}`}
         testID={testIdWithKey('HcpAgentRowOpen')}
       >
         <View style={styles.mark} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <Icon name="account-eye" size={24} color={AGENT_COLORS.muted} />
+          <Icon
+            name={site ? SITE_ICON : 'account-eye'}
+            size={24}
+            color={AGENT_COLORS.muted}
+            testID={testIdWithKey(site ? 'ReaderMarkSite' : 'ReaderMark')}
+          />
         </View>
         <View style={styles.who}>
-          <ThemedText style={styles.name}>{name}</ThemedText>
+          <View style={styles.nameRow}>
+            <ThemedText style={styles.name}>{name}</ThemedText>
+            {site ? <SiteTag /> : null}
+          </View>
           <ThemedText style={styles.sub} testID={testIdWithKey('HcpAgentRowUnverified')}>
             {t('ConnectedAgents.ReaderNameUnchecked')}
           </ThemedText>

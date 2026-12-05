@@ -11,8 +11,11 @@
  *   "agent": the step reads "Name this site", and the header is "Connect" (MyAgentStack). After a site's "which VTA?"
  *   code (`VtaAsk`), the name that code gave (`route.params.label`, never the plugin's default "AI agent") is the name
  *   with nothing to type: "Connect “<name>”" (`HcpLabelStep`), with "Change name" opening the field pre-filled, and a
- *   line that says the name is not checked. `route.params.site` (the code said `_c=site`) is carried
- *   as the code's word only: nothing here reads it yet.
+ *   line that says the name is not checked.
+ * - A website: the scanned code said `_c=site`, either this link's own (`readHcpConnectLinkClaims`, a site's code scanned
+ *   directly) or the "which VTA?" code's (`route.params.site`). The flow is started with `site`, so the connection is
+ *   kept, and drawn on "Your profile", as a website. It is the code's own word: the name is still said to be unchecked.
+ *   A code that does not say it (an AI agent's) is started as before.
  * - The request that code brings is held off Requests (`holdForScan`, scanHeldRequests.ts) while this screen answers
  *   it. The hold ends when this screen's flow ends (done, cancelled, failed, expired) and when the screen closes for
  *   any reason, so a request not answered here shows in Requests again.
@@ -48,7 +51,7 @@ import { ThemedText } from '../../components/texts/ThemedText'
 import { useTheme } from '../../contexts/theme'
 import { useConnectRunning } from '../../modules/connected-agents/agentCodeHooks'
 import { findHcpApproval } from '../../modules/connected-agents/hcp/approvals'
-import { readHcpConnectLink } from '../../modules/connected-agents/hcp/connectLink'
+import { readHcpConnectLink, readHcpConnectLinkClaims } from '../../modules/connected-agents/hcp/connectLink'
 import { useHcpApproveFlow } from '../../modules/connected-agents/hcp/hooks'
 import { hcpGrantEnd } from '../../modules/connected-agents/hcp/status'
 import HcpConnectFlowView from '../../modules/connected-agents/hcp/screens/HcpConnectFlowView'
@@ -244,7 +247,10 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
   const { agent } = useAgent()
   const link = useMemo(() => readHcpConnectLink(route.params.link), [route.params.link])
   // The name a "which VTA?" code gave, offered in the field (never "AI agent").
-  const suggested = hcpNamePrefill(route.params.label)
+  const claims = useMemo(() => readHcpConnectLinkClaims(route.params.link), [route.params.link])
+  // A website only when the scanned code said `_c=site`: this link's own, or the "which VTA?" code's.
+  const site = route.params.site === true || claims?.site === true
+  const suggested = hcpNamePrefill(route.params.label ?? claims?.label)
   const [name, setName] = useState<string | undefined>()
   // The lock Approve names; until it is read (or where it cannot be named), "Approve".
   const [lockKind, setLockKind] = useState<OwnerLockKind>('unknown')
@@ -291,20 +297,20 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
       if (!link || started.current) return
       started.current = true
       setName(given)
-      void flow.start({ name: given, link }).catch(() => undefined)
+      void flow.start({ name: given, link, ...(site ? { site } : {}) }).catch(() => undefined)
     },
-    [flow, link]
+    [flow, link, site]
   )
 
   // "Try again" on a wait that has shown too long. Still idle, the start never got as far as waiting: start again.
   // Waiting, the request comes through the VTA connection: reconnect it now if it is down.
   const tryAgain = useCallback(() => {
     if (state.state === 'idle' && link && name !== undefined) {
-      void flow.start({ name, link }).catch(() => undefined)
+      void flow.start({ name, link, ...(site ? { site } : {}) }).catch(() => undefined)
       return
     }
     if (agent) void vtaAgent.tryAgainNow(agent).catch(() => undefined)
-  }, [state.state, flow, link, name, agent])
+  }, [state.state, flow, link, name, agent, site])
 
   // A finished connect lands on Your profile, with the new reader's details over it (12-05).
   const seeDetails = useCallback(

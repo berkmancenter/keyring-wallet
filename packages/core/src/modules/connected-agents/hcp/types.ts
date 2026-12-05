@@ -129,6 +129,11 @@ export type HcpApprovalView = {
    * and shows the VTA's summary only for an `asSent` row (a kind Keyring does not know, or a detail that did not read).
    */
   details?: HcpRowDetail[]
+  /**
+   * `site`: the flow was started for a website (its scanned code said `_c=site`), not an AI agent. Set by the approve
+   * flow, never from the request; absent, an agent.
+   */
+  kind?: 'site'
 }
 
 /** One row's effect, read: its kind and its detail, or `asSent` when Keyring has nothing to word it from. */
@@ -249,6 +254,12 @@ export type HcpConnection = {
    * link. Absent on every connection that is not linked, so older records read as before.
    */
   agentLink?: { agentId: string; boundAt: string }
+  /**
+   * `site`: a website, not an AI agent: the connection was made from a scan whose code said `_c=site`
+   * (`./connectLink.ts`, `readHcpConnectLinkClaims`). Nothing else makes it one: a record without it (an older one, one
+   * approved from Requests, one read from the VTA's own grant list) is an AI agent. The screens draw a site apart.
+   */
+  kind?: 'site'
 }
 
 /** What the notice poll read once from the audit log for a revoked grant (`./revoke.ts`). */
@@ -293,6 +304,8 @@ export type HcpApprovalInFlight = {
   operator?: HcpOperator
   persistence?: string
   maxUseSeconds?: number
+  /** As on {@link HcpConnection.kind}: kept for the connection the reconcile may write. */
+  kind?: 'site'
   /** When this record was written, just before `decide(approve)`. */
   startedAt: string
 }

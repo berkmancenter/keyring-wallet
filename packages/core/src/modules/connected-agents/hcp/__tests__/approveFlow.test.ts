@@ -342,6 +342,34 @@ describe('createHcpApproveFlow', () => {
     expect(t.fake.decide).toHaveBeenCalledTimes(1)
   })
 
+  // A website: the scanned code said `_c=site`. Only the flow's own `site` makes the view (and so the records) say so.
+  it('started with site, the view says kind site, and both records are written from it', async () => {
+    const t = setup({ approvals: [hcpApproval()] })
+    await t.flow.start({ name: 'My helper', link: LINK, site: true })
+    await t.flow.typeNumber(NUMBER)
+    await t.flow.approve()
+    const SITE_VIEW: HcpApprovalView = { ...EXPECTED_VIEW, kind: 'site' }
+    expect(t.beforeApprove).toHaveBeenCalledWith(
+      SITE_VIEW,
+      { id: 'consent-1', expiresAt: hcpApproval().expiresAt },
+      new Date(SCAN_AT)
+    )
+    expect(t.onApproved).toHaveBeenCalledWith(SITE_VIEW, new Date(SCAN_AT))
+    expect(t.flow.state()).toEqual({ state: 'approved', view: SITE_VIEW })
+  })
+
+  it.each([
+    ['without site', {}],
+    ['with site false', { site: false }],
+  ])('control: started %s, the view has no kind (an agent)', async (_how, extra) => {
+    const t = setup({ approvals: [hcpApproval()] })
+    await t.flow.start({ name: 'My helper', link: LINK, ...extra })
+    await t.flow.typeNumber(NUMBER)
+    await t.flow.approve()
+    expect(t.onApproved).toHaveBeenCalledWith(EXPECTED_VIEW, new Date(SCAN_AT))
+    expect(t.onApproved.mock.calls[0][0]).not.toHaveProperty('kind')
+  })
+
   it('B3: a request that names no purpose shows the purposes approving allows, with no picker, and approves', async () => {
     const t = setup({ approvals: [choosing()] })
     await t.flow.start({ name: 'My helper', link: LINK })
