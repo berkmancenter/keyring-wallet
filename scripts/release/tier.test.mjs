@@ -43,6 +43,8 @@ test('stored-data migrations are never OTA, by policy', () => {
 
 test('what the app never ships is none, even a manifest there', () => {
   assert.equal(tierOf('e2e/package.json', 'docs/plans/x.md', '.gitignore', 'app/.env.sample'), 'none');
+  assert.equal(tierOf('CODEOWNERS'), 'none');
+  assert.equal(tierOf('.github/CODEOWNERS'), 'none');
   assert.equal(tierOf('packages/witness-server/package.json', 'packages/core/jest.config.js'), 'none');
   // The e2e test-id manifest: a pin range that changes only it is `none`, like the wallet's own e2e manifests.
   assert.equal(tierOf('packages/core/testids.json'), 'none');
