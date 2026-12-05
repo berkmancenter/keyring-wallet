@@ -1275,7 +1275,7 @@
     "SignIn": "Sign in",
     "VtaClaim": "Set up your VTA",
     "SharedConnect": "Connect with someone",
-    "VtaAsk": "Which VTA?",
+    "VtaAsk": "Connect a site",
     "VtaTrustedApprovers": "Who approves",
     "VtaApproverPerson": "Approver",
     "GuardianCardReceive": "Guardian card",
@@ -3029,8 +3029,8 @@
     "Done": "Done"
   },
   "VtaAsk": {
-    "ConfirmTitle": "Tell {{site}} which VTA to ask?",
-    "ConfirmBody": "Keyring sends the site your VTA's address right now, before you approve anything. The site still can't see anything in your VTA until you approve it. If you tap No, the site is only told no.",
+    "ConfirmTitle": "Connect {{site}} to your VTA?",
+    "ConfirmBody": "Keyring gives {{site}} the address of your VTA, the one this phone is linked to, right now, before you approve anything. The site still can't see anything in your VTA until you approve it. If you tap No, the site is only told no.",
     "ThisSite": "this site",
     "Name": "The site's name",
     "NameChecked": "Is this name checked?",

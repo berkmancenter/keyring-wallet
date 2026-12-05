@@ -9,7 +9,8 @@ What it does:
 1. **Connect, with one scan.** Press Connect. The site's server runs the agent's CLI,
    `vta-agent-memory hcp connect --await-vta` (fork.11 or later, built with HCP), and the page shows its one code
    (a QR code, and the link to paste instead). In Keyring: AI agents → Memory access → Connect an agent, then scan it.
-   Keyring asks whether to tell the site which VTA to ask. **Yes** gives the site your VTA's address and nothing else,
+   Keyring asks whether to connect the site to your VTA. **Yes** gives the site your VTA's address (the one the phone
+   is linked to) and nothing else,
    and the CLI asks that VTA. **No** tells the site no, and the page says so. No answer within the code's 10 minutes
    ends the visit too.
 2. **Approve.** After Yes, the page shows the 4-digit number. On your phone, name the agent, type the number and
