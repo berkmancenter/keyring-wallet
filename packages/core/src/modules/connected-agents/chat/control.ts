@@ -7,7 +7,7 @@
  *
  * | Type | Direction | What Keyring does |
  * |---|---|---|
- * | `keyring/agent/settings/1.0` | to the agent | {@link AgentControl.sendSettings}, on a change of `answersOthers`; intent first; newest wins |
+ * | `keyring/agent/settings/1.0` | to the agent | {@link AgentControl.sendSettings}, on a change of `answersOthers` or the memories; intent first; newest wins |
  * | `keyring/agent/room-offer/1.1` | to the agent | {@link AgentControl.sendRoomOffer}, from a room add (P1, fb-P1c); 1.1 adds the optional `roomName` (WO-67) |
  * | `keyring/agent/revoked/1.0` | to the agent | {@link AgentControl.tellAgent}, `revokeAgentConnection`'s `tellAgent`; intent first |
  * | `keyring/agent/vdc-grant/1.0` | to the agent | {@link AgentControl.sendVdcGrant}, the stored `vdcGrant`; intent first |
@@ -88,7 +88,7 @@ import { ChatEventRecord } from '../../chat/records/ChatEventRecord'
 import { verifyDocumentProof } from '../../trust-tasks/documentProof'
 import { deleteKeyed, getKeyed, listKeyed, putKeyed, withKeyLock } from '../../trust-tasks/module/keyedRecords'
 import { isAgentRoomsEnabled } from '../agentRoomsFlag'
-import { isOwnMemory } from '../memories'
+import { isAgentMemoryId, isOwnMemory } from '../memories'
 import type { AgentConnectionStore } from '../store'
 import type { AgentConnection } from '../types'
 import { type VdcProblem, type VdcProofVerifier, verifyVdcPair } from '../vdc'
@@ -181,6 +181,18 @@ const BASE = {
   mentionReport: envelopeBaseType(ENVELOPE_TYPE.mentionReport),
   suggestNote: envelopeBaseType(ENVELOPE_TYPE.suggestNote),
 } as const
+
+/**
+ * The settings' `memories` (1.0, an optional member; the plugin's recall): the memories the record holds, its own and
+ * any granted later, in the record's order. The plugin recalls from a context only when it is both here and in the
+ * VTA's answer of what the agent may read, so a context that is not a memory is never listed, whatever the record or
+ * the entry holds: not the persona context or its children, nor the VTA's default, and never a room's persona
+ * context by name, since a persona's context can be whatever context the VTA lists first (`VtaClient`).
+ */
+export const settingsMemories = (record: Pick<AgentConnection, 'memoryContexts' | 'rooms'>): string[] => {
+  const roomPersonas = new Set((record.rooms ?? []).map((r) => r.personaContext))
+  return record.memoryContexts.filter((c) => isAgentMemoryId(c) && !roomPersonas.has(c))
+}
 
 /** What the chat adds to an agent's record (§3.11 has `lastSeenAt`; the brief names these two). ISO instants. */
 export type ChatLiveness = {
@@ -666,6 +678,8 @@ export class AgentControl {
           locale,
           handle: record.handle,
           ...(own ? { defaultMemory: own } : {}),
+          // Every memory it holds, for the plugin's recall (an optional 1.x member; an older plugin ignores it).
+          memories: settingsMemories(record),
         }
         return {
           id: existing && canonicalOf(existing.payload) === canonicalOf(payload) ? existing.id : newEnvelopeId(),
