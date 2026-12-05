@@ -188,6 +188,37 @@ describe('useHcpConnections', () => {
       await waitFor(() => expect(result.current.loading).toBe(false))
     })
 
+    it("a pull asks for the VTA's grant list before its reconcile; opening the list does not", async () => {
+      const s = setup()
+      const order: string[] = []
+      const services = {
+        reconcile: jest.fn(async () => {
+          order.push('reconcile')
+        }),
+        askListedGrantsNow: jest.fn(() => {
+          order.push('askListedGrantsNow')
+        }),
+      } as unknown as ConnectedAgentsServices
+      const wrapper = ({ children }: { children: React.ReactNode }) => (
+        <ConnectedAgentsProvider services={services}>
+          <HcpPortsProvider ports={s.ports}>{children}</HcpPortsProvider>
+        </ConnectedAgentsProvider>
+      )
+      const { result } = renderHook(() => useHcpConnections(), { wrapper })
+      await waitFor(() => expect(result.current.loading).toBe(false))
+      // control: opening the list reconciles without asking for the grant list out of turn.
+      expect(order).toEqual(['reconcile'])
+      await act(async () => {
+        await result.current.pull()
+      })
+      await waitFor(() => expect(order).toEqual(['reconcile', 'askListedGrantsNow', 'reconcile']))
+      // A plain refresh does not ask either.
+      await act(async () => {
+        await result.current.refresh()
+      })
+      expect(order.filter((o) => o === 'askListedGrantsNow')).toHaveLength(1)
+    })
+
     it('draws the stored rows before the reconcile settles', async () => {
       const { store, wrapper, services } = held()
       await store.put(connection())

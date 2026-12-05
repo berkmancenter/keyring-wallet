@@ -69,6 +69,11 @@ export interface ConnectedAgentsServices {
    * the HCP ports, HCP approvals left in flight are completed or revoked too. One asked while another runs joins it.
    */
   reconcile(): Promise<void>
+  /**
+   * With the HCP ports: the next reconcile asks the VTA for its grant list (`hcp/listedGrants.ts`) even inside its
+   * 5-minute limit. A pull to refresh of the HCP list calls this before it reconciles.
+   */
+  askListedGrantsNow?(): void
   /** The contexts the agent's entry held at the last reconcile, for drift; undefined when nothing was proved. */
   entryContexts?(agentId: string): readonly string[] | undefined
   /** Step 7.16's confirmation: the memory's count and the agents bound to it. Sends no delete. */

@@ -118,7 +118,7 @@ const MemoryAccessRow: React.FC<MemoryAccessRowProps> = ({
       {status.key === 'StatusRevoked' ? <HcpNoticeLine line={status.notice} formatTime={formatTime} /> : null}
       {c.unchecked ? (
         <ThemedText style={styles.unchecked} testID={testIdWithKey('HcpAgentRowUnchecked')}>
-          {hcp('ConnectionUnchecked', { name: c.name })}
+          {hcp(c.listed ? 'ConnectionListed' : 'ConnectionUnchecked', { name: c.name })}
         </ThemedText>
       ) : null}
       {removing ? (

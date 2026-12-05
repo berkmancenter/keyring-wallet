@@ -191,6 +191,14 @@ describe('a grant approved from Requests', () => {
     )
   })
 
+  it("a row read from the VTA's grant list says it was found there, not approved on this phone", () => {
+    const listed: HcpConnection = { ...first, listed: true }
+    const { tree } = rows([listed])
+    expect(tree.getByTestId(id('HcpAgentRowUnchecked'))).toHaveTextContent(en('ConnectionListed', { name: first.name }))
+    // control: the Requests line is not the one drawn.
+    expect(tree.queryByText(en('ConnectionUnchecked', { name: first.name }))).toBeNull()
+  })
+
   it('says nothing of the kind on a grant from the scan', () => {
     expect(rows([HCP_CONNECTED]).tree.queryByTestId(id('HcpAgentRowUnchecked'))).toBeNull()
   })

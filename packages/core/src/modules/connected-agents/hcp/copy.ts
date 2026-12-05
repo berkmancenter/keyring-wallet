@@ -21,6 +21,8 @@ export type HcpCopyKey =
   | 'CodeExpired'
   | 'AlreadyApproved'
   | 'ConnectionUnchecked'
+  | 'ConnectionListed'
+  | 'UnnamedAgent'
   | 'WrongNumber'
   | 'Locked'
   | 'StatusConnectedUntil'
@@ -117,6 +119,20 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     en: 'Approved from Requests, so no number was checked. "{{name}}" is the name the agent gave itself.',
     fr: "Approuvé depuis les demandes, donc aucun numéro n'a été vérifié. « {{name}} » est le nom que l'agent s'est donné.",
     ptBr: 'Aprovado pelos pedidos, então nenhum número foi conferido. "{{name}}" é o nome que o próprio agente se deu.',
+    source: 'PROPOSED',
+  },
+  // On the card of a grant read from the VTA's own grant list (`./listedGrants.ts`): it was not approved on this phone.
+  ConnectionListed: {
+    en: 'Found on your VTA, not approved on this phone, so no number was checked. "{{name}}" is the name the agent gave itself.',
+    fr: "Trouvé sur votre VTA, pas approuvé sur ce téléphone, donc aucun numéro n'a été vérifié. « {{name}} » est le nom que l'agent s'est donné.",
+    ptBr: 'Encontrado no seu VTA, não aprovado neste telefone, então nenhum número foi conferido. "{{name}}" é o nome que o próprio agente se deu.',
+    source: 'PROPOSED',
+  },
+  // The name kept for a grant the VTA lists with no client name, so its card can still be drawn and revoked.
+  UnnamedAgent: {
+    en: 'Unnamed agent',
+    fr: 'Agent sans nom',
+    ptBr: 'Agente sem nome',
     source: 'PROPOSED',
   },
   WrongNumber: {

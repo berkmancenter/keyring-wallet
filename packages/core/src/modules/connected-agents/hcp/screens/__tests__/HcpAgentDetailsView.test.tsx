@@ -186,6 +186,15 @@ describe('HcpAgentDetailsView', () => {
     )
   })
 
+  it("a grant read from the VTA's grant list says it was found there, not the Requests line", () => {
+    const { tree } = details({ ...HCP_CONNECTED, unchecked: true, listed: true })
+    expect(tree.getByTestId(id('HcpAgentDetailsUnchecked'))).toHaveTextContent(
+      en('ConnectionListed', { name: HCP_CONNECTED.name })
+    )
+    // control: the Requests line is not the one drawn.
+    expect(tree.queryByText(en('ConnectionUnchecked', { name: HCP_CONNECTED.name }))).toBeNull()
+  })
+
   it('a grant approved by the scan says nothing of the kind', () => {
     const { tree } = details(HCP_CONNECTED)
     expect(tree.queryByTestId(id('HcpAgentDetailsUnchecked'))).toBeNull()

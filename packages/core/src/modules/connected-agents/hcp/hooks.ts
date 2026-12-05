@@ -216,7 +216,11 @@ export function useHcpConnections(): {
     return { stored, done: stored.then(() => afterStored(current)) }
   }, [store, afterStored])
   const refresh = useCallback(() => start().done, [start])
-  const pull = useCallback(() => start().stored, [start])
+  // A pull is the person asking for a fresh list: the VTA's grant list is asked too, whatever its 5-minute limit.
+  const pull = useCallback(() => {
+    services.askListedGrantsNow?.()
+    return start().stored
+  }, [services, start])
   useEffect(() => {
     live.current = true
     void refresh().catch(() => undefined)

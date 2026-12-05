@@ -12,7 +12,9 @@ import { GIVEN_STATUS_FILTERS, isFilteredQuery } from '../credentials/reconcile'
 import { AgentConnectDriver } from '../driver'
 import { ACL_UPDATE_03, KeepConnectedIntentStore } from '../keepConnected'
 import type { HcpApprovalSource } from '../hcp/approvals'
+import { setHcpEnabled } from '../hcp/hcpFlag'
 import { hcpPorts } from '../hcp/hooks'
+import { adoptListedHcpGrants, HCP_LISTED_EVERY_MS } from '../hcp/listedGrants'
 import { reconcileHcpApprovals } from '../hcp/reconcile'
 import { readAgentEntries } from '../entryRead'
 import { MEMORY_LIST_TASK } from '../memories'
@@ -57,6 +59,10 @@ jest.mock('../revoke', () => {
 jest.mock('../hcp/reconcile', () => {
   const actual = jest.requireActual('../hcp/reconcile')
   return { ...actual, reconcileHcpApprovals: mockStep('reconcileHcpApprovals', actual.reconcileHcpApprovals) }
+})
+jest.mock('../hcp/listedGrants', () => {
+  const actual = jest.requireActual('../hcp/listedGrants')
+  return { ...actual, adoptListedHcpGrants: mockStep('adoptListedHcpGrants', actual.adoptListedHcpGrants) }
 })
 jest.mock('../entryRead', () => {
   const actual = jest.requireActual('../entryRead')
@@ -106,6 +112,7 @@ afterEach(() => {
 
 const mockReadAgentEntries = readAgentEntries as jest.MockedFunction<typeof readAgentEntries>
 const mockReconcileHcpApprovals = reconcileHcpApprovals as jest.MockedFunction<typeof reconcileHcpApprovals>
+const mockAdoptListedHcpGrants = adoptListedHcpGrants as jest.MockedFunction<typeof adoptListedHcpGrants>
 
 const fakeApprovalSource = (): HcpApprovalSource => ({
   list: () => [],
@@ -307,7 +314,7 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
     'readAgentEntries',
     'reissueDueGrants',
   ]
-  const HCP_ORDER = [ORDER[0], ORDER[1], 'reconcileHcpApprovals', ...ORDER.slice(2)]
+  const HCP_ORDER = [ORDER[0], ORDER[1], 'reconcileHcpApprovals', 'adoptListedHcpGrants', ...ORDER.slice(2)]
 
   it('runs the pairing, the revoke reconcile, the sweep, the Keep it connected settle, the entry reads and the VDC re-issue, in that order', async () => {
     const { session } = fakeSession('did:peer:2.admin')
@@ -638,6 +645,99 @@ describe('the reconcile (§3.4, §3.9, §3.10)', () => {
     const { session } = fakeSession('did:peer:2.admin')
     await connectedAgentsServices(agent(), VTA, session, async () => []).reconcile()
     expect(mockSteps).not.toContain('reconcileHcpApprovals')
+    expect(mockSteps).not.toContain('adoptListedHcpGrants')
+  })
+
+  it("with the HCP ports, the VTA's grant list step gets the ports' grant list, store and clock, and the session's VTA", async () => {
+    const { session } = fakeSession('did:peer:2.admin')
+    const a = agent()
+    const ports = hcpPorts(a, VTA, session, () => FIXTURE_NOW, fakeApprovalSource())
+    mockAdoptListedHcpGrants.mockClear()
+    await connectedAgentsServices(a, VTA, session, async () => [], Date.now, ports).reconcile()
+    expect(mockAdoptListedHcpGrants).toHaveBeenCalledTimes(1)
+    const given = mockAdoptListedHcpGrants.mock.calls[0][0]
+    expect(Object.keys(given).sort()).toEqual(['clock', 'language', 'management', 'store', 'vtaDid'])
+    expect(given.vtaDid).toBe(VTA)
+    const listGrants = jest.spyOn(ports.management!, 'listGrants').mockResolvedValue({ ok: false, kind: 'unsupported' })
+    expect(await given.management.listGrants()).toEqual({ ok: false, kind: 'unsupported' })
+    expect(listGrants).toHaveBeenCalledTimes(1)
+    expect(typeof given.language?.()).toBe('string')
+  })
+
+  it("asks the VTA's grant list at most once per 5 minutes, unless a pull to refresh asked for it", async () => {
+    const { session } = fakeSession('did:peer:2.admin')
+    const a = agent()
+    const ports = hcpPorts(a, VTA, session, () => FIXTURE_NOW, fakeApprovalSource())
+    let now = FIXTURE_NOW
+    const services = connectedAgentsServices(
+      a,
+      VTA,
+      session,
+      async () => [],
+      () => now,
+      ports
+    )
+    const asks = () => mockSteps.filter((s) => s === 'adoptListedHcpGrants').length
+    const reconciles = () => mockSteps.filter((s) => s === 'reconcileHcpApprovals').length
+    await services.reconcile()
+    await services.reconcile()
+    expect(asks()).toBe(1)
+    // control: the HCP step beside it ran both times, so the second run did reach this point.
+    expect(reconciles()).toBe(2)
+    // A pull asks at once, once.
+    services.askListedGrantsNow?.()
+    await services.reconcile()
+    await services.reconcile()
+    expect(asks()).toBe(2)
+    // Just short of 5 minutes after the last ask: not yet; at 5 minutes: again.
+    now += HCP_LISTED_EVERY_MS - 1
+    await services.reconcile()
+    expect(asks()).toBe(2)
+    now += 1
+    await services.reconcile()
+    expect(asks()).toBe(3)
+    expect(reconciles()).toBe(6)
+  })
+
+  it("says once, with no ids, that the VTA's grant list was not read; silent for a VTA that does not list the task", async () => {
+    setHcpEnabled(true)
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const { session } = fakeSession('did:peer:2.admin')
+      const a = agent()
+      const ports = hcpPorts(a, VTA, session, () => FIXTURE_NOW, fakeApprovalSource())
+      const listGrants = jest.spyOn(ports.management!, 'listGrants')
+      const services = connectedAgentsServices(
+        a,
+        VTA,
+        session,
+        async () => [],
+        () => FIXTURE_NOW,
+        ports
+      )
+      const lines = () =>
+        warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('grant list') || l.includes('hcpListed'))
+      // An old VTA (0.90.0): the step runs and says nothing.
+      listGrants.mockResolvedValue({ ok: false, kind: 'unsupported' })
+      await services.reconcile()
+      expect(listGrants).toHaveBeenCalledTimes(1)
+      expect(lines()).toEqual([])
+      // control: a VTA that does not answer is said, as one fixed line naming no VTA, grant or client.
+      listGrants.mockResolvedValue({ ok: false, kind: 'unreachable' })
+      services.askListedGrantsNow?.()
+      await services.reconcile()
+      expect(lines()).toEqual([`${RECONCILE_LOG_PREFIX} the VTA's grant list was not read`])
+      expect(lines().join(' ')).not.toMatch(/did:|urn:/)
+      // Once per build: a second failure adds no line.
+      listGrants.mockResolvedValue({ ok: false, kind: 'error', code: 'did:key:zLeak' })
+      services.askListedGrantsNow?.()
+      await services.reconcile()
+      expect(listGrants).toHaveBeenCalledTimes(3)
+      expect(lines()).toHaveLength(1)
+    } finally {
+      warn.mockRestore()
+      setHcpEnabled(false)
+    }
   })
 
   it('a reconcile asked while one runs joins it: each step runs once', async () => {
