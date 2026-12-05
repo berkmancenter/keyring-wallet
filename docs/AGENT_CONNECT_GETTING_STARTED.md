@@ -84,7 +84,7 @@ It prints a QR code and a link, and waits for your phone. On the phone, follow t
 the build. They ask you to:
 
 - scan the code (or tap "Paste the link instead" and paste the link);
-- give the agent a name, and choose the memories it may use;
+- give the agent a name (it gets its own memory; you can let it use others later);
 - read what it asks for, then tap **Approve** and unlock with your phone's lock.
 
 Scan the code with Keyring's own scanner, or paste the link into Keyring. Don't open the link in a browser or with
