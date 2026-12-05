@@ -3,7 +3,7 @@
  * document, for that identity, counts. Anything else is "can't tell", and the caller says it may have gone through.
  *
  * Every reply the community sends is signed for `authentication` (VTI 97fda9813, vtc-service `sign_response`). A
- * success is the sent type with `#response`; an error is a `trust-task-error`. Both name the sent document as their
+ * success is the sent type with `#response` (`replyType`); an error is a `trust-task-error`. Both name the sent document as their
  * `threadId`, the community as `issuer`, and the identity as `recipient` (trust-tasks-rs `respond_with`,
  * `reject_with`).
  *
@@ -17,8 +17,11 @@ import type { CommunityReader } from './communityPost'
 
 const ERROR_TYPE_PREFIX = 'https://trusttasks.org/spec/trust-task-error/'
 
-/** The document this phone sent: its type, its own id, and its thread if it named one. */
-export type SentDocument = { type: string; id: string; threadId?: string }
+/**
+ * The document this phone sent, as its reply is matched to it: the reply's type (the sent type with `#response`), the
+ * sent document's own id, and its thread if it named one.
+ */
+export type SentDocument = { replyType: string; id: string; threadId?: string }
 
 export type CommunityReply =
   /** A signed success: its payload. */
@@ -59,7 +62,7 @@ export async function readCommunityReply(
     if (typeof reply.type === 'string' && reply.type.startsWith(ERROR_TYPE_PREFIX)) {
       return { kind: 'error', message: text(reply.payload.message) }
     }
-    if (reply.type !== `${sent.type}#response`) return UNKNOWN
+    if (reply.type !== sent.replyType) return UNKNOWN
     return { kind: 'response', payload: reply.payload }
   } catch {
     return UNKNOWN

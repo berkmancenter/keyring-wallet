@@ -42,7 +42,7 @@ export async function checkAnswer(
 ): Promise<CheckedAnswer> {
   const read = await readCommunityReply(
     reply,
-    { type: APPROVE_RESPONSE_TYPE, id: sent.id, threadId: sent.threadId },
+    { replyType: `${APPROVE_RESPONSE_TYPE}#response`, id: sent.id, threadId: sent.threadId },
     { communityDid: shown.communityDid, identityDid: shown.subject },
     communities
   )

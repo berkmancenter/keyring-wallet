@@ -120,7 +120,11 @@ function enrolmentOf(
 
 const sentOf = (type: string, signed: Readonly<Record<string, unknown>>): SentDocument | undefined =>
   typeof signed.id === 'string'
-    ? { type, id: signed.id, ...(typeof signed.threadId === 'string' ? { threadId: signed.threadId } : {}) }
+    ? {
+        replyType: `${type}#response`,
+        id: signed.id,
+        ...(typeof signed.threadId === 'string' ? { threadId: signed.threadId } : {}),
+      }
     : undefined
 
 /**
@@ -144,7 +148,7 @@ export async function enrolApprover(
     const startSent = sentOf(ENROL_TYPE.redeemStart, startSigned)
     const startReply = await readCommunityReply(
       await sendToTheCommunity(startSigned, { communities, keys, clock }),
-      startSent ?? { type: '', id: '' },
+      startSent ?? { replyType: '', id: '' },
       place,
       communities
     )
@@ -164,7 +168,7 @@ export async function enrolApprover(
     const finishSent = sentOf(ENROL_TYPE.redeemFinish, finishSigned)
     const finishReply = await readCommunityReply(
       await sendToTheCommunity(finishSigned, { communities, keys, clock }),
-      finishSent ?? { type: '', id: '' },
+      finishSent ?? { replyType: '', id: '' },
       place,
       communities
     )
