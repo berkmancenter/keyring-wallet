@@ -10,7 +10,7 @@ import { NotSent, OutcomeUnknown } from '../vtcApprover/communityPost'
 import { NotAllowed } from '../vtcApprover/gate'
 import { IdentitySignError } from '../vtcApprover/identitySignature'
 import { approvalText } from '../vtcApprover/screens/copy'
-import { resultOfError, type RefusalKey } from '../vtcApprover/screens/resultOf'
+import { resultOfAnswer, resultOfError, type RefusalKey } from '../vtcApprover/screens/resultOf'
 import { StepUpRefused } from '../vtcApprover/shownStepUp'
 
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
@@ -68,6 +68,32 @@ test('an error only named like the agent’s takes its reason, and an unknown re
   expect(resultOfError(unknown)).toEqual({ kind: 'refused', words: 'refusalOther' })
 })
 
+describe('the community’s reply, once checked', () => {
+  test('approved and declined come only from a checked reply', () => {
+    expect(resultOfAnswer({ kind: 'approved' })).toEqual({ kind: 'approved' })
+    expect(resultOfAnswer({ kind: 'declined' })).toEqual({ kind: 'declined' })
+  })
+
+  test('not accepted, with the community’s own words when it gave some', () => {
+    expect(resultOfAnswer({ kind: 'notAccepted', theirWords: 'quorum not met' })).toEqual({
+      kind: 'refused',
+      words: 'refusalNotAccepted',
+      theirWords: 'quorum not met',
+    })
+    expect(resultOfAnswer({ kind: 'notAccepted' })).toEqual({ kind: 'refused', words: 'refusalNotAccepted' })
+  })
+
+  test('anything else may have gone through', () => {
+    expect(resultOfAnswer({ kind: 'mayHaveGone' })).toEqual({ kind: 'mayHaveGone' })
+  })
+
+  test('no error ever reads as approved or declined', () => {
+    for (const error of [new OutcomeUnknown(1), new Error('x'), 'x', undefined]) {
+      expect(['approved', 'declined']).not.toContain(resultOfError(error).kind)
+    }
+  })
+})
+
 test('every refusal has words in every language', () => {
   const keys: RefusalKey[] = [
     'refusalExpired',
@@ -82,6 +108,7 @@ test('every refusal has words in every language', () => {
     'refusalAgentLeaving',
     'refusalAgentNeedsUpdate',
     'refusalCommunityUnread',
+    'refusalNotAccepted',
     'refusalOther',
   ]
   for (const key of keys) {

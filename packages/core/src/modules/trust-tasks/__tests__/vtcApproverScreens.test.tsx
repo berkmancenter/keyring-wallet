@@ -169,6 +169,20 @@ describe('Result', () => {
     expect(getByTestId(id('ApprovalResultDone'))).toBeTruthy()
   })
 
+  test('not accepted: the community’s reason, marked as theirs', () => {
+    const { getByTestId } = show(
+      <ApprovalResultView
+        result={{ kind: 'refused', words: 'refusalNotAccepted', theirWords: 'quorum not met' }}
+        communityName={community}
+        onDone={jest.fn()}
+      />
+    )
+    expect(readable(getByTestId(id('ApprovalResultLine')))).toBe(en('refusalNotAccepted', { community }))
+    const theirs = readable(getByTestId(id('ApprovalResultTheirWords')))
+    expect(theirs).toContain('“quorum not met”')
+    expect(theirs).toContain(en('theirWords'))
+  })
+
   test('"may have gone through" never offers a way to approve again', () => {
     const { queryByTestId, queryByText } = show(
       <ApprovalResultView
