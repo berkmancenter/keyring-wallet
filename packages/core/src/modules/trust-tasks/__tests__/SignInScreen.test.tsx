@@ -558,8 +558,9 @@ describe('5. the request, as the community reports it', () => {
 
     let lastShort = ''
 
-    // The app's own i18next: no `interpolation` option, so values are escaped (localization/index.ts). Most word
-    // tests here init with escapeValue off, which hides exactly this.
+    // i18next's own default: no `interpolation` option, so values are escaped. The app turns escaping off at init
+    // (localization/index.ts); this stays stricter, so the call's own flag is what passes it. Most word tests here
+    // init with escapeValue off, which would hide exactly that.
     const reviewIn = async (lng: string, resources: object, signingScope: string[]) => {
       const i = i18n.createInstance()
       await i.init({ lng, resources: { [lng]: { translation: resources } } })

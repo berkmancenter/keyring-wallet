@@ -51,6 +51,11 @@ const initLanguages = (resources: TranslationResources, fallbackLng: Locales = L
     lng: translationToUse,
     fallbackLng,
     resources,
+    // React Native draws text, not markup, so a value is never HTML-escaped: a name with an apostrophe reads "Maya's
+    // room", never "Maya&#39;s room". No t() result reaches HTML or script (the sinks are checked by
+    // __tests__/localization/noHtmlSinks.test.ts), and i18next's skipOnVariables (on by default) keeps a value from
+    // being read as a nested key.
+    interpolation: { escapeValue: false },
   })
 }
 
