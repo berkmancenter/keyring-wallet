@@ -98,6 +98,7 @@
     ],
     "AgentDetailsChangeMemories": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],
     "AgentDetailsConnectAgain": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],
+    "AgentDetailsCopyAgent": ["src/modules/trust-tasks/screens/VtaAgentSettings.ids.ts"],
     "AgentDetailsCountWarning": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],
     "AgentDetailsExtend": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],
     "AgentDetailsExtendLine": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],
@@ -3366,6 +3367,9 @@
     },
     {
       "src/modules/trust-tasks/screens/VtaAgentSettings.tsx": "VtaAgentSettingsIds.details"
+    },
+    {
+      "src/modules/trust-tasks/screens/VtaAgentSettings.tsx": "VtaAgentSettingsIds.detailsCopyAgent"
     },
     {
       "src/modules/trust-tasks/screens/VtaAgentSettings.tsx": "VtaAgentSettingsIds.detailsToggle"
