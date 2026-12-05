@@ -52,6 +52,8 @@ import AgentDetailsView from '../../../modules/connected-agents/screens/AgentDet
 import ConnectedView from '../../../modules/connected-agents/screens/ConnectedView'
 import { formatAgentTime, retryPendingTitle } from '../AgentDetailsScreen'
 import { hcpAnswersView } from '../../../modules/connected-agents/hcp/answersOn/view'
+import { HCP_DIRECTIVES_SET } from '../../../modules/connected-agents/hcp/answersOn/directive'
+import { HCP_LANE_TASKS } from '../../../modules/connected-agents/hcp/hcpServed'
 import { removalsForTests } from '../../../modules/connected-agents/removals'
 import HcpAgentDetailsScreen from '../HcpAgentDetailsScreen'
 import HcpConnectScreen from '../HcpConnectScreen'
@@ -118,6 +120,7 @@ jest.mock('../../../modules/connected-agents/ConnectedAgentsProvider', () => {
     'useAnswersOthers',
     'useRevokeDeps',
     'useDeleteMemory',
+    'useConnectedAgentsServices',
   ]
   return Object.fromEntries(names.map((n) => [n, (...args: unknown[]) => mockHooks[n](...args)]))
 })
@@ -295,6 +298,10 @@ let agentActions: ReturnType<typeof actions>
 
 beforeEach(() => {
   ;(Toast.show as jest.Mock).mockClear()
+  // The VTA linked now: none, unless a test says otherwise.
+  // One services object, as the root mounts one: a new object each render would read the records again each render.
+  const services = { listConnections: async () => [], clock: () => Date.now() }
+  mockHooks.useConnectedAgentsServices = jest.fn(() => services)
   mockChatService = undefined
   agentActions = actions()
   removalsForTests()
@@ -1170,8 +1177,8 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       loading: false,
       refresh: jest.fn(async () => undefined),
     }))
-    // On a VTA serving HCP both lists are mounted (283.9). Here the base list is read with none, so the HCP side is
-    // the one shown; the switch's own tests give the base list an agent.
+    // On a VTA serving HCP one list has both kinds. Here the base agents are read with none; the one list's own tests
+    // give it one.
     mockHooks.useAgentConnections = jest.fn(() => ({
       agents: [],
       loading: false,
@@ -1227,11 +1234,8 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(mockHooks.useHcpConnections).not.toHaveBeenCalled()
     })
 
-    // 283.9 (Alberto: "Show both, route by code"): on a VTA serving HCP the tab drew only the HCP list, and an agent
-    // connected with the pairing code vanished from it.
-    describe('a VTA serving HCP: both lists, under a two-way switch', () => {
-      const shown = (view: ReturnType<typeof show>, side: 'AiAgentsSideBase' | 'AiAgentsSideHcp') =>
-        StyleSheet.flatten(view.getByTestId(id(side), { includeHiddenElements: true }).props.style).display !== 'none'
+    // 283.9 (Alberto: "Show both, route by code"), and one list of both (Alberto, 12-03).
+    describe('a VTA serving HCP: one list of both kinds', () => {
       const on = () => {
         setAgentConnectEnabled(true)
         setHcpEnabled(true)
@@ -1241,108 +1245,264 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         mockHooks.useAgentConnections = jest.fn(() => ({ agents, loading: false, read: true, refresh: jest.fn() }))
       }
 
-      it("a pull on Memory access calls the HCP hook's pull, and the spinner stops when it resolves", async () => {
+      const hcpList = (over: object) => {
+        const value = { connections: [], loading: false, refresh: jest.fn(async () => undefined), ...over }
+        mockHooks.useHcpConnections = jest.fn(() => value)
+        return value
+      }
+      /** The phone's own records of the Memory access agents. */
+      const hcpStored = (list: () => Promise<object[]>) => {
+        const ports = { store: { list: jest.fn(list) } }
+        mockHooks.useHcpPorts = jest.fn(() => ports)
+        return ports
+      }
+
+      it('a pull reads both kinds, and the spinner stops when both are drawn again', async () => {
         on()
-        baseList([])
-        const held = heldPull()
-        const refresh = jest.fn(async () => undefined)
-        mockHooks.useHcpConnections = jest.fn(() => ({
-          connections: [HCP_CONNECTION],
+        const base = heldPull()
+        const hcp = heldPull()
+        mockHooks.useAgentConnections = jest.fn(() => ({
+          agents: [baseAgent],
           loading: false,
-          refresh,
-          pull: held.pull,
+          read: true,
+          refresh: jest.fn(async () => undefined),
+          pull: base.pull,
         }))
+        hcpList({ connections: [HCP_CONNECTION], pull: hcp.pull })
         const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
         await act(async () => undefined)
-        // The base list here was given no pull: the one offered is the HCP list's.
-        const [scroll] = pullable(view)
-        refresh.mockClear()
-        act(() => scroll.props.refreshControl.props.onRefresh())
-        expect(held.pull).toHaveBeenCalledTimes(1)
-        expect(refresh).not.toHaveBeenCalled()
-        expect(pullable(view)[0].props.refreshControl.props.refreshing).toBe(true)
-        await act(async () => held.release())
-        await waitFor(() => expect(pullable(view)[0].props.refreshControl.props.refreshing).toBe(false))
+        const refreshing = () => pullable(view)[0].props.refreshControl.props.refreshing
+        act(() => pullable(view)[0].props.refreshControl.props.onRefresh())
+        expect([base.pull.mock.calls.length, hcp.pull.mock.calls.length]).toEqual([1, 1])
+        await act(async () => base.release())
+        expect(refreshing()).toBe(true)
+        await act(async () => hcp.release())
+        await waitFor(() => expect(refreshing()).toBe(false))
       })
 
-      it('both lists are read, the switch has both sides, and a stored base agent is listed', () => {
+      it('one list, no tabs: the base agents, then the Memory access ones, and each row says which it is', async () => {
         on()
         baseList([baseAgent])
         const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-        expect(view.getByTestId(id('AiAgentsSwitchBase'))).toBeTruthy()
-        expect(view.getByTestId(id('AiAgentsSwitchHcp'))).toBeTruthy()
-        expect(mockHooks.useAgentConnections).toHaveBeenCalled()
-        expect(mockHooks.useHcpConnections).toHaveBeenCalled()
-        expect(view.getByText('Base helper')).toBeTruthy()
-        // Both have rows: the base side first.
-        expect([shown(view, 'AiAgentsSideBase'), shown(view, 'AiAgentsSideHcp')]).toEqual([true, false])
-        fireEvent.press(view.getByTestId(id('AiAgentsSwitchHcp')))
-        expect([shown(view, 'AiAgentsSideBase'), shown(view, 'AiAgentsSideHcp')]).toEqual([false, true])
-        expect(view.getByText('Notes helper')).toBeTruthy()
+        await act(async () => undefined)
+        expect(view.getAllByTestId(id('AgentList'))).toHaveLength(1)
+        expect(view.getByTestId(id('HcpAgentList'))).toBeTruthy()
+        expect(view.getAllByTestId(id('AgentListConnect'))).toHaveLength(1)
+        const names = view.getAllByText(/^(Base|Notes) helper$/).map((node) => node.props.children)
+        expect(names).toEqual(['Base helper', 'Notes helper'])
+        const base = within(view.getByTestId(id('AgentRow')))
+        const memory = within(view.getByTestId(id('HcpAgentRow')))
+        expect(base.getByTestId(id('AgentRowKind'))).toHaveTextContent('ConnectedAgents.RowChat')
+        expect(memory.getByTestId(id('HcpAgentRowKind'))).toHaveTextContent('ConnectedAgents.RowMemoryAccess')
+        // Read aloud too.
+        expect(base.getByLabelText('Base helper, Rooms.AgentBadge, ConnectedAgents.RowChat')).toBeTruthy()
+        expect(memory.getByLabelText('Notes helper, Rooms.AgentBadge, ConnectedAgents.RowMemoryAccess')).toBeTruthy()
       })
 
-      it('the Memory access side has "Notes about you", and "Add a note" opens the new note screen with no tool named', () => {
+      it('the one list has "Notes about you", and "Add a note" opens the new note screen with no tool named', async () => {
         on()
         baseList([baseAgent])
         const nav = navigation()
         const view = show(<AiAgentsScreen {...screenProps(nav)} />)
-        fireEvent.press(view.getByTestId(id('AiAgentsSwitchHcp')))
+        await act(async () => undefined)
         const notes = view.getByTestId(id('NotesAboutYou'))
         expect(notes).toHaveTextContent(/ConnectedAgents\.HcpNotesTitle/)
         expect(notes).toHaveTextContent(/ConnectedAgents\.HcpNotesHelper/)
         fireEvent.press(view.getByTestId(id('NotesAboutYouAdd')))
         expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpNewMemory)
-        // It is on the Memory access side only: the side "Your agents" holds no such section.
-        fireEvent.press(view.getByTestId(id('AiAgentsSwitchBase')))
-        expect(view.queryByTestId(id('NotesAboutYou'))).toBeNull()
       })
 
-      // Alberto picked A (12-02): one muted line under the switch says the difference, whichever side is chosen.
-      it('one line under the switch says the difference, on either side', () => {
+      it('a base agent says "Chat, rooms" where the rooms are on', async () => {
         on()
-        baseList([baseAgent])
-        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-        expect(view.getByTestId(id('AiAgentsSwitchHelper'))).toHaveTextContent('ConnectedAgents.ListSwitchHelper')
-        expect(view.getAllByText('ConnectedAgents.ListSwitchHelper')).toHaveLength(1)
-        fireEvent.press(view.getByTestId(id('AiAgentsSwitchHcp')))
-        expect(view.getByTestId(id('AiAgentsSwitchHelper'))).toHaveTextContent('ConnectedAgents.ListSwitchHelper')
-        // The sides keep their own words and read-aloud names.
-        expect(view.getByTestId(id('AiAgentsSwitchBase'))).toHaveTextContent('ConnectedAgents.ListSwitchBase')
-        expect(view.getByTestId(id('AiAgentsSwitchHcp')).props.accessibilityLabel).toBe(
-          'ConnectedAgents.ListSwitchHcpA11y'
-        )
+        setAgentRoomsEnabled(true)
+        try {
+          baseList([baseAgent])
+          const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+          await act(async () => undefined)
+          expect(view.getByTestId(id('AgentRowKind'))).toHaveTextContent('ConnectedAgents.RowChatRooms')
+        } finally {
+          setAgentRoomsEnabled(false)
+        }
       })
 
-      it('the base list read with none and the HCP list with some: the HCP side first; both sides stay offered', () => {
+      it('an agent with both is two rows, never joined by its name, and each Revoke is its own', async () => {
+        on()
+        baseList([agentView({ id: 'did:key:base-1', name: HCP_CONNECTION.name })])
+        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+        await act(async () => undefined)
+        expect([view.getAllByTestId(id('AgentRow')).length, view.getAllByTestId(id('HcpAgentRow')).length]).toEqual([
+          1, 1,
+        ])
+        // The Memory access row's: the HCP sheet, for that connection only.
+        fireEvent.press(view.getByTestId(id('HcpAgentRowRevoke')))
+        expect(view.getByTestId(id('HcpRevokeSheet'))).toBeTruthy()
+        expect(view.queryByTestId(id('RevokeConfirm'))).toBeNull()
+        await act(async () => fireEvent.press(view.getByTestId(id('HcpRevokeConfirm'))))
+        expect(hcpActions.revoke.mock.calls).toEqual([[HCP_CONNECTION.id]])
+        expect(revokeAgentConnection).not.toHaveBeenCalled()
+      })
+
+      // "None" is said of the list as a whole, and only once both kinds were read.
+      describe('what is said with nothing to show', () => {
+        const said = (view: ReturnType<typeof show>) =>
+          ['AgentListSetup', 'AgentListNone', 'AgentListFailed', 'AgentListLoading'].filter(
+            (key) => view.queryByTestId(id(key)) !== null
+          )
+
+        it('both read, with none: the first-time steps, and no row', async () => {
+          on()
+          baseList([])
+          hcpList({})
+          hcpStored(async () => [])
+          const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+          await act(async () => undefined)
+          expect(said(view)).toEqual(['AgentListSetup', 'AgentListNone'])
+        })
+
+        it('base agents, and no Memory access ones: their rows, and nothing about none', async () => {
+          on()
+          baseList([baseAgent])
+          hcpList({})
+          hcpStored(async () => [])
+          const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+          await act(async () => undefined)
+          expect([said(view), view.queryByTestId(id('HcpAgentRow'))]).toEqual([[], null])
+          expect(view.getByTestId(id('AgentRow'))).toBeTruthy()
+          expect(view.queryByTestId(id('AgentListPartly'))).toBeNull()
+          expect(view.queryByTestId(id('AgentListReadingMore'))).toBeNull()
+        })
+
+        it('Memory access agents, and no base ones: the same', async () => {
+          on()
+          baseList([])
+          const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+          await act(async () => undefined)
+          expect([said(view), view.queryByTestId(id('AgentRow'))]).toEqual([[], null])
+          expect(view.getByTestId(id('HcpAgentRow'))).toBeTruthy()
+        })
+
+        it('base read with none, and the Memory access ones could not be read: never "none"', async () => {
+          on()
+          baseList([])
+          hcpList({})
+          hcpStored(async () => {
+            throw new Error('not readable')
+          })
+          jest.useFakeTimers()
+          try {
+            const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+            await act(async () => undefined)
+            expect(said(view)).toEqual(['AgentListLoading'])
+            await act(async () => void jest.advanceTimersByTime(LIST_LOAD_WAIT_MS))
+            expect(said(view)).toEqual(['AgentListFailed'])
+          } finally {
+            jest.useRealTimers()
+          }
+        })
+
+        it('Memory access read with none, and the base ones could not be read: never "none"', async () => {
+          on()
+          mockHooks.useAgentConnections = jest.fn(() => ({
+            agents: [],
+            loading: false,
+            read: false,
+            refresh: jest.fn(),
+          }))
+          hcpList({})
+          hcpStored(async () => [])
+          const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+          await act(async () => undefined)
+          expect(said(view)).toEqual(['AgentListFailed'])
+        })
+      })
+
+      describe('one kind shown, the other not read', () => {
+        it('still being read: the rows, and a spinner after them', async () => {
+          on()
+          baseList([baseAgent])
+          hcpList({ loading: true })
+          hcpStored(async () => [])
+          const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+          await act(async () => undefined)
+          expect(view.getByTestId(id('AgentRow'))).toBeTruthy()
+          expect(view.getByTestId(id('AgentListReadingMore'))).toBeTruthy()
+          expect(view.queryByTestId(id('AgentListPartly'))).toBeNull()
+        })
+
+        it('the Memory access ones could not be read: the rows stay, a line says so, and Try again reads both', async () => {
+          on()
+          const baseRefresh = jest.fn(async () => undefined)
+          mockHooks.useAgentConnections = jest.fn(() => ({
+            agents: [baseAgent],
+            loading: false,
+            read: true,
+            refresh: baseRefresh,
+          }))
+          const hcp = hcpList({ loading: true })
+          hcpStored(async () => [])
+          jest.useFakeTimers()
+          try {
+            const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+            await act(async () => undefined)
+            await act(async () => void jest.advanceTimersByTime(LIST_LOAD_WAIT_MS))
+            expect(view.getByTestId(id('AgentRow'))).toBeTruthy()
+            expect(view.getByText('ConnectedAgents.ListLoadPartly')).toBeTruthy()
+            expect(view.queryByTestId(id('AgentListFailed'))).toBeNull()
+            // The list's own poll read it meanwhile: only the press is counted.
+            baseRefresh.mockClear()
+            hcp.refresh.mockClear()
+            await act(async () => fireEvent.press(view.getByTestId(id('AgentListPartlyTryAgain'))))
+            expect([baseRefresh.mock.calls.length, hcp.refresh.mock.calls.length]).toEqual([1, 1])
+          } finally {
+            jest.useRealTimers()
+          }
+        })
+
+        it('the base ones could not be read: the Memory access rows stay, and the line says so', async () => {
+          on()
+          mockHooks.useAgentConnections = jest.fn(() => ({
+            agents: [],
+            loading: false,
+            read: false,
+            refresh: jest.fn(),
+          }))
+          const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+          await act(async () => undefined)
+          expect(view.getByTestId(id('HcpAgentRow'))).toBeTruthy()
+          expect(view.getByTestId(id('AgentListPartly'))).toBeTruthy()
+          expect(view.queryByTestId(id('AgentListFailed'))).toBeNull()
+        })
+      })
+
+      it('a Memory access agent made through another VTA says so; CONTROL: one made through this VTA does not', async () => {
         on()
         baseList([])
+        const services = { vtaDid: 'did:web:vta-now', listConnections: async () => [], clock: () => Date.now() }
+        mockHooks.useConnectedAgentsServices = jest.fn(() => services)
+        hcpList({
+          connections: [
+            { ...HCP_CONNECTION, vtaDid: 'did:web:vta-before' },
+            { ...HCP_CONNECTION, id: 'did:key:z6MkHere', name: 'Here helper', vtaDid: 'did:web:vta-now' },
+          ],
+        })
         const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-        expect([shown(view, 'AiAgentsSideBase'), shown(view, 'AiAgentsSideHcp')]).toEqual([false, true])
-        expect(view.getByTestId(id('AiAgentsSwitchBase'))).toBeTruthy()
+        await act(async () => undefined)
+        const [before, here] = view.getAllByTestId(id('HcpAgentRow'))
+        expect(within(before).getByTestId(id('HcpAgentRowOtherVta'))).toHaveTextContent('ConnectedAgents.OtherVtaLine')
+        expect(within(here).queryByTestId(id('HcpAgentRowOtherVta'))).toBeNull()
       })
 
-      it('the "Memory access" side read with none says so, never a blank; CONTROL: with one, its card', () => {
+      it('the hook\'s list came back empty while the phone has one: its row, never "none"', async () => {
         on()
-        baseList([baseAgent])
-        mockHooks.useHcpConnections = jest.fn(() => ({ connections: [], loading: false, refresh: jest.fn() }))
+        baseList([])
+        hcpList({})
+        hcpStored(async () => [HCP_CONNECTION])
         const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-        fireEvent.press(view.getByTestId(id('AiAgentsSwitchHcp')))
-        expect(view.getByText('ConnectedAgents.NoAgentsYet')).toBeTruthy()
-        expect(view.queryByTestId(id('HcpAgentRow'))).toBeNull()
-        view.unmount()
-        mockHooks.useHcpConnections = jest.fn(() => ({
-          connections: [HCP_CONNECTION],
-          loading: false,
-          refresh: jest.fn(),
-        }))
-        const withOne = show(<AiAgentsScreen {...screenProps(navigation())} />)
-        fireEvent.press(withOne.getByTestId(id('AiAgentsSwitchHcp')))
-        expect(withOne.getByTestId(id('HcpAgentRow'))).toBeTruthy()
-        expect(withOne.queryByText('ConnectedAgents.NoAgentsYet')).toBeNull()
+        await waitFor(() => expect(view.getByTestId(id('HcpAgentRow'))).toBeTruthy())
       })
 
       // 283.7 (d3's log 4F7N-F3HS): after an HCP approve the list spun for good, its reconcile never answering.
-      describe('the "Memory access" side while its reconciled read has not answered', () => {
+      describe('the Memory access agents while their reconciled read has not answered', () => {
         const stuck = () => {
           mockHooks.useHcpConnections = jest.fn(() => ({ connections: [], loading: true, refresh: jest.fn() }))
         }
@@ -1358,7 +1518,6 @@ describe('the HCP routes (backlog 4 part 5)', () => {
           stuck()
           storeWith([HCP_CONNECTION])
           const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-          fireEvent.press(view.getByTestId(id('AiAgentsSwitchHcp')))
           await waitFor(() => expect(view.getByTestId(id('HcpAgentRow'))).toBeTruthy())
         })
 
@@ -1371,7 +1530,6 @@ describe('the HCP routes (backlog 4 part 5)', () => {
             mockHooks.useHcpConnections = jest.fn(() => ({ connections: [], loading: true, refresh }))
             const ports = storeWith([])
             const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-            fireEvent.press(view.getByTestId(id('AiAgentsSwitchHcp')))
             await act(async () => undefined)
             expect(view.queryByTestId(id('AgentListFailed'))).toBeNull()
             await act(async () => {
@@ -1506,7 +1664,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
           fireEvent.changeText(view.getByTestId(id('ConnectScanLink')), code)
           fireEvent.press(view.getByTestId(id('ConnectScanLinkContinue')))
         }
-        // The base side's Connect, with a base pairing code: the base connect, carrying the code.
+        // Connect, with a base pairing code: the base connect, carrying the code.
         fireEvent.press(view.getByTestId(id('AgentListConnect')))
         expect(view.getByTestId(id('ConnectScan'))).toBeTruthy()
         paste(BASE_CODE())
@@ -1535,12 +1693,10 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(view.getAllByTestId(id('AgentListConnect'))).toHaveLength(1)
         expect(view.queryByTestId(id('HcpAgentList'))).toBeNull()
         expect(mockHooks.useHcpConnections).not.toHaveBeenCalled()
-        // No switch: one list, and no line about two kinds.
-        expect(view.queryByTestId(id('AiAgentsSwitch'))).toBeNull()
-        expect(view.queryByTestId(id('AiAgentsSwitchHelper'))).toBeNull()
-        expect(view.queryByText('ConnectedAgents.ListSwitchHelper')).toBeNull()
+        // One kind, so no row says which it is.
+        expect(view.queryByTestId(id('AgentRowKind'))).toBeNull()
         // No notes about you either: they belong to memory access.
-        expect(view.queryByTestId(id('NotesAboutYou'), { includeHiddenElements: true })).toBeNull()
+        expect(view.queryByTestId(id('NotesAboutYou'))).toBeNull()
       })
 
       it('the answer not in yet: a neutral check, neither list, no list hook', () => {
@@ -1555,16 +1711,14 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(mockHooks.useHcpConnections).not.toHaveBeenCalled()
       })
 
-      it('CONTROL: a VTA that serves it: both lists, under the switch', () => {
+      it('CONTROL: a VTA that serves it: the one list, of both kinds', () => {
         setAgentConnectEnabled(true)
         setHcpEnabled(true)
         mockLane.current = 'hcp'
         const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-        // Both mounted; the one not chosen is hidden.
-        expect(view.getByTestId(id('HcpAgentList'), { includeHiddenElements: true })).toBeTruthy()
-        expect(view.getByTestId(id('AgentList'), { includeHiddenElements: true })).toBeTruthy()
-        expect(view.getByTestId(id('AiAgentsSwitch'))).toBeTruthy()
-        expect(view.getByTestId(id('AiAgentsSwitchHelper'))).toBeTruthy()
+        expect(view.getByTestId(id('HcpAgentList'))).toBeTruthy()
+        expect(view.getByTestId(id('AgentList'))).toBeTruthy()
+        expect(mockHooks.useHcpConnections).toHaveBeenCalled()
       })
     })
 
@@ -1574,7 +1728,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       const nav = navigation()
       const view = show(<AiAgentsScreen {...screenProps(nav)} />)
       expect(view.queryByTestId(id('ConnectScan'))).toBeNull()
-      fireEvent.press(view.getByTestId(id('HcpAgentListConnect')))
+      fireEvent.press(view.getByTestId(id('AgentListConnect')))
       expect(view.getByTestId(id('ConnectScan'))).toBeTruthy()
       fireEvent.press(view.getByTestId(id('ConnectScanPaste')))
       fireEvent.changeText(view.getByTestId(id('ConnectScanLink')), HCP_LINK)
@@ -1591,7 +1745,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       const nav = navigation()
       const view = show(<AiAgentsScreen {...screenProps(nav)} />)
       expect(agentCodeOnHold()).toBe(false)
-      fireEvent.press(view.getByTestId(id('HcpAgentListConnect')))
+      fireEvent.press(view.getByTestId(id('AgentListConnect')))
       expect(agentCodeOnHold()).toBe(true)
       const outside = { navigate: jest.fn() }
       act(() => void expect(openAgentCode(BASE_CODE(), outside, 'outside')).toBe('waits'))
@@ -1670,7 +1824,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       setHcpEnabled(true)
       const nav = navigation()
       const view = show(<AiAgentsScreen {...screenProps(nav)} />)
-      fireEvent.press(view.getByLabelText('Notes helper, Rooms.AgentBadge'))
+      fireEvent.press(view.getByLabelText('Notes helper, Rooms.AgentBadge, ConnectedAgents.RowMemoryAccess'))
       expect(nav.navigate).toHaveBeenCalledTimes(1)
       expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpAgentDetails, {
         connectionId: HCP_CONNECTION.id,
@@ -1721,7 +1875,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       let read: object = revoked
       mockHooks.useHcpNoticePoll = jest.fn(() => read)
       const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-      // only the revoked one is polled (on each render: the switch's row count draws the list once more)
+      // only the revoked one is polled (once per render)
       expect([...new Set(mockHooks.useHcpNoticePoll.mock.calls.map((c) => c[0]))]).toEqual([HCP_CONNECTION.id])
       // control: the first read is what the list shows, so it reads nothing again
       expect(refresh).not.toHaveBeenCalled()
@@ -1732,6 +1886,36 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         </BasicAppContext>
       )
       await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+    })
+
+    // The HCP lane's "the VTA lists it revoked" line (its notice poll, then the list read again) on the one list.
+    it("a revoked connection's row says the VTA lists it revoked once its notice says so", async () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      const telling = { ...HCP_CONNECTION, revokedAt: '2099-01-01T09:00:00.000Z', notice: { state: 'telling' } }
+      const listed = { ...telling, notice: { state: 'telling', vtaRevoked: true } }
+      let records: object[] = [telling]
+      const refresh = jest.fn(async () => undefined)
+      mockHooks.useHcpConnections = jest.fn(() => ({ connections: records, loading: false, refresh }))
+      let read: object = telling
+      mockHooks.useHcpNoticePoll = jest.fn(() => read)
+      const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      await act(async () => undefined)
+      expect(view.getByTestId(id('HcpNoticeLine')).props.accessibilityLabel).toBe('Revoked. Telling "Notes helper"…')
+      // The poll reads the notice with the VTA's answer: the list is read again, and the row says so.
+      read = listed
+      records = [listed]
+      view.rerender(
+        <BasicAppContext>
+          <AiAgentsScreen {...screenProps(navigation())} />
+        </BasicAppContext>
+      )
+      await waitFor(() => expect(refresh).toHaveBeenCalled())
+      await waitFor(() =>
+        expect(view.getByTestId(id('HcpNoticeLine')).props.accessibilityLabel).toBe(
+          'Revoked. Waiting for the agent to confirm.'
+        )
+      )
     })
 
     it('with HCP on, "What it saw" on an agent card opens what it saw, by its id and name', () => {
@@ -1902,6 +2086,19 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       fireEvent.press(view.getByTestId(id('HcpNewMemorySave')))
     }
 
+    it('opens with no tool named, from "Add a note", and saves the same way', async () => {
+      hcpActions.newMemory.mockResolvedValue({ ok: true, entry: {} })
+      const nav = navigation()
+      const view = show(<HcpNewMemoryScreen {...screenProps(nav)} />)
+      save(view, "I'm vegetarian")
+      await waitFor(() => expect(nav.goBack).toHaveBeenCalledTimes(1))
+      expect(hcpActions.newMemory).toHaveBeenCalledWith({
+        text: "I'm vegetarian",
+        language: 'en',
+        now: expect.any(Date),
+      })
+    })
+
     it("Save adds the text through useHcpActions().newMemory, in the app's language, and goes back once saved", async () => {
       hcpActions.newMemory.mockResolvedValue({ ok: true, entry: {} })
       const { view, nav } = memory()
@@ -1911,19 +2108,6 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(Toast.show).toHaveBeenCalledTimes(1)
       expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ text1: 'Note saved.' }))
       expect(hcpActions.newMemory).toHaveBeenCalledTimes(1)
-      expect(hcpActions.newMemory).toHaveBeenCalledWith({
-        text: "I'm vegetarian",
-        language: 'en',
-        now: expect.any(Date),
-      })
-    })
-
-    it('opens with no tool named, from "Add a note", and saves the same way', async () => {
-      hcpActions.newMemory.mockResolvedValue({ ok: true, entry: {} })
-      const nav = navigation()
-      const view = show(<HcpNewMemoryScreen {...screenProps(nav)} />)
-      save(view, "I'm vegetarian")
-      await waitFor(() => expect(nav.goBack).toHaveBeenCalledTimes(1))
       expect(hcpActions.newMemory).toHaveBeenCalledWith({
         text: "I'm vegetarian",
         language: 'en',
@@ -1953,6 +2137,10 @@ describe('the HCP routes (backlog 4 part 5)', () => {
 
   describe('HcpAgentDetailsScreen (backlog 5 part 5)', () => {
     let hcpAnswers: { change: jest.Mock }
+    // The VTA's task list, as `vtaAgent.servedTypes` gives it (the same list hcpServed.ts reads): by default it lists
+    // `hcp/directives/set/0.1`, so "Answers other people" may be drawn; a test may change it. It answers on a timer, so
+    // a test that never waits for it has unmounted before it lands.
+    let served: jest.SpyInstance
     beforeEach(() => {
       hcpAnswers = {
         change: jest.fn(async () => ({ ok: true, view: hcpAnswersView('on', 'Notes helper'), sent: true })),
@@ -1962,6 +2150,14 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         change: hcpAnswers.change,
         reload: jest.fn(),
       }))
+      mockVta.did = 'did:web:vta'
+      served = jest
+        .spyOn(vtaAgent, 'servedTypes')
+        .mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve([HCP_DIRECTIVES_SET]), 0)))
+    })
+    afterEach(() => {
+      served.mockRestore()
+      mockVta.did = undefined
     })
     const details = (nav = navigation(), connectionId = HCP_CONNECTION.id) =>
       show(<HcpAgentDetailsScreen {...screenProps(nav, { connectionId, name: 'Notes helper' })} />)
@@ -1989,14 +2185,14 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: HCP_CONNECTION.id, name: 'Notes helper' })
     })
 
-    it('draws "Answers on" from useHcpAnswers for the grant\'s Client Operator, in the app\'s language', () => {
+    it('draws "Answers on" from useHcpAnswers for the grant\'s Client Operator, in the app\'s language', async () => {
       mockHooks.useHcpConnections = jest.fn(() => ({
         connections: [{ ...HCP_CONNECTION, operator: { id: 'did:web:labs.example', name: 'Example Labs' } }],
         loading: false,
         refresh: jest.fn(async () => undefined),
       }))
       const view = details()
-      expect(view.getByTestId(id('HcpAnswersRow'))).toBeTruthy()
+      expect(await view.findByTestId(id('HcpAnswersRow'))).toBeTruthy()
       expect(mockHooks.useHcpAnswers).toHaveBeenCalledWith(
         { connectionId: HCP_CONNECTION.id, name: 'Notes helper', operatorId: 'did:web:labs.example' },
         'en'
@@ -2024,7 +2220,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
 
     it('"Answers on" asks first, then turns on through useHcpAnswers().change', async () => {
       const view = details()
-      fireEvent.press(view.getByTestId(id('HcpAnswersSwitch')))
+      fireEvent.press(await view.findByTestId(id('HcpAnswersSwitch')))
       expect(view.getByTestId(id('HcpAnswersSheet'))).toBeTruthy()
       expect(hcpAnswers.change).not.toHaveBeenCalled()
       await act(async () => {
@@ -2032,6 +2228,54 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       })
       expect(hcpAnswers.change).toHaveBeenCalledTimes(1)
       expect(hcpAnswers.change).toHaveBeenCalledWith('on')
+    })
+
+    // What else the details draw while connected: none of it hangs on whether the VTA lists the directive's task.
+    const others = ['HcpAgentDetails', 'HcpAgentDetailsStatus', 'HcpAgentDetailsWhatItSaw', 'HcpAgentDetailsRevoke']
+
+    it('the VTA lists hcp/directives/set/0.1: "Answers other people" is drawn, with the rest of the details', async () => {
+      const view = details()
+      expect(await view.findByTestId(id('HcpAnswersRow'))).toBeTruthy()
+      for (const key of others) expect(view.getByTestId(id(key))).toBeTruthy()
+      expect(served).toHaveBeenCalled()
+    })
+
+    it.each([
+      [
+        'lists other tasks but not hcp/directives/set/0.1 (an older VTA)',
+        () => served.mockResolvedValue([...HCP_LANE_TASKS]),
+      ],
+      ['answers with no list', () => served.mockResolvedValue(undefined)],
+      ['cannot be asked (the ask fails)', () => served.mockRejectedValue(new Error('unreachable'))],
+    ])('the VTA %s: no "Answers other people" row, and the rest of the details stay', async (_, set) => {
+      set()
+      const view = details()
+      await act(async () => undefined)
+      expect(served).toHaveBeenCalled()
+      expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+      expect(view.queryByTestId(id('HcpAnswersSwitch'))).toBeNull()
+      for (const key of others) expect(view.getByTestId(id(key))).toBeTruthy()
+    })
+
+    it('while the VTA\'s list is still being read, no "Answers other people" row; it comes once the list names the task', async () => {
+      let answer: (types: string[] | undefined) => void = () => undefined
+      served.mockReturnValue(new Promise<string[] | undefined>((resolve) => (answer = resolve)))
+      const view = details()
+      await waitFor(() => expect(served).toHaveBeenCalled())
+      expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+      for (const key of others) expect(view.getByTestId(id(key))).toBeTruthy()
+      // control: the same screen draws the row once the list comes back with the task in it.
+      await act(async () => answer([HCP_DIRECTIVES_SET]))
+      expect(view.getByTestId(id('HcpAnswersRow'))).toBeTruthy()
+    })
+
+    it('with no VTA administered, the list is not asked and no "Answers other people" row is drawn', async () => {
+      mockVta.did = undefined
+      const view = details()
+      await act(async () => undefined)
+      expect(served).not.toHaveBeenCalled()
+      expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+      for (const key of others) expect(view.getByTestId(id(key))).toBeTruthy()
     })
 
     it('control: no answers view (no operator id, or still reading) draws no "Answers on" row', () => {

@@ -223,16 +223,16 @@ describe('an abandoned client', () => {
     return { vta, internals: vta as unknown as Internals }
   }
 
-  it('delivers nothing: inbound, consent and step-up callbacks are ignored, a live one still acts', async () => {
+  it('delivers nothing: a late message is refused so it stays queued, consent is ignored, a step-up is not asked, a live one still acts', async () => {
     const { vta, internals } = await abandoned()
     const inbound = jest.spyOn(internals, 'inbound').mockImplementation(() => undefined)
-    built[0].onInbound({} as never)
+    expect(() => built[0].onInbound({} as never)).toThrow(/abandoned/)
     expect(inbound).not.toHaveBeenCalled()
     built[0].onConsentPending({ taskType: 'x', payloadDigest: 'd' } as never)
     expect(vta.getState().awaitingConsentFor).toBeUndefined()
     built[0].onConsentNotGiven({ taskType: 'x' } as never)
     expect(vta.getState().consentNotGiven).toBeUndefined()
-    await expect(built[0].onStepUp({} as never)).resolves.toBe('deny')
+    await expect(built[0].onStepUp({} as never)).rejects.toThrow(/abandoned/)
     built[1].onInbound({} as never)
     expect(inbound).toHaveBeenCalledTimes(1)
     built[1].onConsentPending({ taskType: 'x', payloadDigest: 'd' } as never)

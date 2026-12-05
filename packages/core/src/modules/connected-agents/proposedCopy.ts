@@ -77,16 +77,13 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
     '283.x (eb, 12-03; IN-1283): an agent code opened from outside while something else is open on the AI agents tab',
   CodeNotServed: '283.x (eb, 12-03; IN-1283): a Memory access code where the VTA answered that it lacks the lane',
   CodeNotChecked: '283.x (eb, 12-03; IN-1283): a Memory access code where the VTA gave no list, so it is not known',
-  ListSwitchLabel: "283.9 (eb, 12-02): the AI agents tab's switch on a VTA serving HCP, as a whole",
-  ListSwitchBaseA11y: '283.9 (eb, 12-02): the base side, read aloud with its noun',
-  ListSwitchBase: '283.9 (eb, 12-02; Alberto picked A): the base side, agents that chat with you and join rooms',
-  ListSwitchHcp:
-    '283.20 (eb, 12-03; Alberto picked "Memory access"): the HCP side, named by what it gives a tool; base agents are temporary too until kept, so never "temporary", and never "HCP"',
-  ListSwitchHelper:
-    '283.20 (eb, 12-03): one muted line under the switch saying what each side does: chat + rooms vs a tool using approved memories, until the time shown; never that it can only read (not measured)',
-  ListSwitchHcpA11y: '283.20 (eb, 12-03): the HCP side, read aloud as what it lists',
   MemoriesLoadFailed:
     '283.x (eb, 12-03): the memory pickers and Your memories, where the memories could not be listed; with TryAgain',
+  ListLoadPartly:
+    '283.x (eb, 12-03): the one list, where some agents are shown and the others could not be loaded; with TryAgain',
+  RowChatRooms: "283.x (eb, 12-03; Alberto picked one list): under a base agent's name, what it is here for",
+  RowChat: '283.x (eb, 12-03): the same where rooms are off',
+  RowMemoryAccess: '283.x (eb, 12-03; Alberto picked "Memory access"): the same on a Memory access agent\'s row',
   ListLoadFailed:
     '283.7 (eb, 12-02): the AI agents list could not be read, or not within its wait; with "Try again", never a cause',
   MemoryNamesFailed:
@@ -123,8 +120,10 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   RevokedOutcome: 'run 1 F11 (approved 12-01): what revoking did, on the details once revoked',
   MemoryCount_zero: 'run 1 F9 (approved 12-01): an empty memory reads "Empty", not "0 items"',
   MemoryCountNoDate_zero: 'run 1 F9 (approved 12-01): as above, with no last change',
+  KeyChanged:
+    '12-04: the changed-key line on the list row, the details and the chat, saying what the chat does with new messages from that key',
   // Approved 12-04: memory access entries are "notes about you", apart from an agent's own memories.
-  HcpNotesTitle: '12-04: the heading over notes about you, on the Memory access side of the AI agents screen',
+  HcpNotesTitle: '12-04: the heading over notes about you, under the Memory access rows of the AI agents list',
   HcpNotesHelper: '12-04: under it, who can read a note: any tool whose access covers general preferences',
   HcpAddNote: "12-04: the row that opens the new note screen, and that screen's header title",
 }

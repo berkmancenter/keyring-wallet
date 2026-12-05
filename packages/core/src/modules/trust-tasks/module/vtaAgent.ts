@@ -974,17 +974,23 @@ export class VtaAgentController {
     const client = new VtaClient(agent, vtaDid, identityStore, {
       breaker,
       onError: (error) => {
+        // An abandoned client (a sign-in given up, or the agent replaced at an unlock): nothing it reports moves
+        // this phone's state.
+        if (this.abandonedClients.has(client)) return
         this.set({ error: error.message })
         // A socket that went away while linked is a drop, not a failure to
         // show: go offline quietly and let the backoff bring it back.
-        if (this.state.link.kind === 'linked' && !client.isConnected && !this.abandonedClients.has(client)) {
+        if (this.state.link.kind === 'linked' && !client.isConnected) {
           this.dropped(error.message)
           this.scheduleReconnect(agent)
         }
       },
-      // An abandoned sign-in's client (`abandonSignIn`) may still deliver or ask late: none of it reaches the phone.
+      // An abandoned client may still deliver late: none of it reaches the phone. Thrown, so the session does not
+      // acknowledge it and the message stays queued for the client in use.
       onInbound: (plaintext) => {
-        if (!this.abandonedClients.has(client)) this.inbound(plaintext)
+        if (this.abandonedClients.has(client))
+          throw new Error('[VTA] this client was abandoned: the message stays queued')
+        this.inbound(plaintext)
       },
       onConsentPending: ({ taskType, payloadDigest }) =>
         this.abandonedClients.has(client) ||
@@ -1001,8 +1007,12 @@ export class VtaAgentController {
           awaitingConsentCode: undefined,
           consentNotGiven: { taskType, at: Date.now() },
         }),
+      // A step-up reaching an abandoned client is refused before the person is asked, and no answer is sent: the
+      // client sends nothing when this throws, while any answer other than approve is sent as a denial.
       onStepUp: (request, context): Promise<'approve' | 'deny'> =>
-        this.abandonedClients.has(client) ? Promise.resolve('deny' as const) : this.askStepUp(request, context),
+        this.abandonedClients.has(client)
+          ? Promise.reject(new Error('[VTA] this client was abandoned: the person is not asked'))
+          : this.askStepUp(request, context),
       onRepliesStalled: (stalled) => {
         if (this.current?.client === client) this.set({ repliesStalled: stalled })
       },
@@ -3089,7 +3099,8 @@ export class VtaAgentController {
       try {
         await client.connect()
       } catch (error) {
-        if (connectFailureRevokes(error)) throw this.refused(error)
+        // Worded as this agent's refusal, and kept to it: the current link is another agent's.
+        if (connectFailureRevokes(error)) throw this.refused(error, vtaDid)
         throw new DeviceActionRefused('unreachable', error instanceof Error ? error.message : String(error))
       }
       return await use(client)
@@ -3738,12 +3749,17 @@ export class VtaAgentController {
     if (answer?.ok !== true) throw new OwnerNotConfirmed(answer?.reason ?? 'failed')
   }
 
-  /** An owner act's failure, worded; an agent that no longer knows this phone also moves the link. */
-  private refused(error: unknown): DeviceActionRefused {
+  /**
+   * An owner act's failure, worded; an agent that no longer knows this phone also moves the link, when it is the
+   * linked agent. `from` is the agent whose session refused: a refusal from any other agent leaves the link as it is.
+   * Without `from`, the refusal came from the link's own session.
+   */
+  private refused(error: unknown, from?: string): DeviceActionRefused {
     const refusal = deviceRefusalOf(error)
+    const link = this.state.link
     // Only a working link is ended: while a phone is being linked its key is not on the ACL yet, and a refusal then is
     // the link's own business (not yet granted), never a removal.
-    if (refusal.reason === 'accessRevoked' && this.state.link.kind === 'linked') {
+    if (refusal.reason === 'accessRevoked' && link.kind === 'linked' && (from === undefined || from === link.vtaDid)) {
       this.dispatch({ type: 'accessRevoked', reason: refusal.detail ?? refusal.message })
     }
     return refusal

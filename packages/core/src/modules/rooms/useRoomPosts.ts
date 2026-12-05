@@ -61,6 +61,28 @@ import {
  * whole first page. At 30 the act took 40 s to reach the host on the lab's open room (S0.7, 10-29).
  */
 export const POSTS_PAGE = 10
+
+/**
+ * How far from the top of the list, in screen heights, the next older page starts loading. At a quarter of a screen
+ * the person almost always waited for it; at two it is usually on screen before they get there.
+ */
+export const OLDER_PAGE_AHEAD_SCREENS = 2
+
+/** The most records one "load older" reads at once: one batch read takes up to 32. */
+export const OLDER_RECORDS_MAX = 30
+
+/**
+ * How many records "load older" reads to show `posts` more posts, given the share of records that were posts in what
+ * was drawn so far. In a room full of reactions or notes, 10 records hold fewer than 10 posts, and each shortfall
+ * cost one more read round; reading enough at once avoids most of them. At least `posts`, at most
+ * {@link OLDER_RECORDS_MAX}.
+ */
+export function olderRecordsFor(posts: number, postShare: number): number {
+  const share = Number.isFinite(postShare) && postShare > 0 ? Math.min(1, postShare) : 1
+  return Math.max(posts, Math.min(OLDER_RECORDS_MAX, Math.ceil(posts / share)))
+}
+// The same empty list while a listing names no one, so a screen's memo does not rerun for nothing.
+const NO_AUTHORS: readonly string[] = []
 /** How often a room in view asks for new posts. */
 export const ROOM_POLL_MS = 10_000
 /**
@@ -84,6 +106,13 @@ interface Listing {
 export interface RoomPosts {
   /** Newest first. Undefined until the first page is read. */
   posts?: RoomPost[]
+  /**
+   * The DIDs of everyone the room's listing names as a record's writer (its author, or who wrote its first version),
+   * newest first, each once: also of records not drawn, such as older posts, reactions and notes. Taken from what the
+   * listing already says; nothing more is read. Never the member's own identity, an agent's record, or the owner's
+   * agents. Empty until there is a listing, and on a private room, whose listing names no one.
+   */
+  listedAuthors: readonly string[]
   /** More, older posts can be loaded. */
   hasOlder: boolean
   /** The agent's check of the host's answer; a `conflict` is shown above the posts. */
@@ -400,6 +429,8 @@ export function useRoomPosts(
   const olderLoad = useRef<{ at: number; drawnBefore: number; rounds: number; windows: number } | undefined>(undefined)
   /** How many posts the last draw showed, read by "load older" for its line. */
   const drawnCount = useRef(0)
+  /** The share of records that were posts in the last page drawn: how many records the next "load older" reads. */
+  const postShare = useRef(1)
   // Coming back into view catches up at once instead of a tick later.
   const resumed = useRef(false)
   // Ticks still to pass after a failed poll. Kept across leaving and coming back, so a member whose agent is failing
@@ -632,6 +663,8 @@ export function useRoomPosts(
         () => undefined
       )
     olderAsked.current = undefined
+    // A fresh listing (another room, or a refresh) starts again from "every record is a post".
+    postShare.current = 1
     counted(listingsInFlight, () => listHead(service, roomId), afterListings).then(
       (list) => {
         skips.current = 0
@@ -892,6 +925,7 @@ export function useRoomPosts(
       // is read: on a private room a note's title is sealed with its body, so the listing cannot tell one. On an open
       // room the notes it can tell were never read, so a shortfall round reads only what may be a chat post.
       const counted = countsNow.current ? drawn.filter(countsNow.current).length : drawn.length
+      if (page.length > 0) postShare.current = counted / page.length
       if (counted < wanted.current && listing.notes.length > page.length) {
         setShown(page.length + wanted.current - counted)
         return
@@ -910,6 +944,9 @@ export function useRoomPosts(
         )
       setRefreshing(false)
       setLoadingOlder(false)
+      // Less than a page of records is held below what is drawn: the next window of keys is asked now, so the next
+      // "load older" finds it here instead of waiting for it. Once per lowest version, as readOlder always asks.
+      if (listing.older && listing.notes.length - page.length < POSTS_PAGE) readOlder(listing)
     }
     // A record its listing already shows is not counted is not read for this page: an open room lists a note's title
     // in cleartext, and the chat leaves notes out (the Notes part reads them for itself). Where a listing carries no
@@ -988,6 +1025,20 @@ export function useRoomPosts(
     return changed ? out : posts
   }, [posts, ownDids])
 
+  // Everyone the listing names as a writer, also of records not drawn: what the listing already says, nothing read.
+  const listedAuthors = useMemo(() => {
+    if (!listing) return NO_AUTHORS
+    const me = drawnAs?.did
+    const found: string[] = []
+    for (const note of listing.notes) {
+      if (note.byAgent) continue
+      for (const did of [note.author?.did, note.createdBy?.did]) {
+        if (did && did !== me && !ownDids.has(did) && !found.includes(did)) found.push(did)
+      }
+    }
+    return found.length > 0 ? found : NO_AUTHORS
+  }, [listing, drawnAs, ownDids])
+
   // The opening's line, said only when the screen says it drew the posts (`painted`, from its list's layout), never
   // when they are set: 279.4 said "9 posts shown in 135 ms" while the room screen still showed its spinner (YJPT-6WC8).
   const sayOpened = useCallback(() => {
@@ -1052,7 +1103,7 @@ export function useRoomPosts(
     wanted.current += POSTS_PAGE
     olderLoad.current = { at: Date.now(), drawnBefore: drawnCount.current, rounds: 0, windows: 0 }
     service?.note?.(`[Room] ${logRef(roomId)} older page asked: ${POSTS_PAGE} more after ${drawnCount.current}`)
-    setShown((n) => n + POSTS_PAGE)
+    setShown((n) => n + olderRecordsFor(POSTS_PAGE, postShare.current))
   }, [service, roomId])
   const refresh = useCallback(() => {
     // A refresh is not a "load older": its page is not said as one.
@@ -1114,6 +1165,7 @@ export function useRoomPosts(
   return {
     // Of a listing only: never posts still held, or about to be drawn, when there is none.
     posts: listing ? marked : undefined,
+    listedAuthors,
     hasOlder: !!listing && (listing.notes.length > shown || !!listing.older),
     check: listing?.check,
     incomplete: !!listing && !listing.complete,

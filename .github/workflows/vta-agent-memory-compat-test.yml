@@ -1,0 +1,110 @@
+name: Agent plugin compat tests
+
+# Runs the agent-connect plugin's own test suite (vta-agent-memory, Alberto's fork) at a pinned commit, the way the
+# plugin's CI runs it on macOS, before the getting-started page points people at that commit. The fork's CI builds only
+# main, integration/agent-connect, v* tags and pull requests, so a compat tag such as compat/283-78947ee is never tested
+# there. Read-only: nothing is built for release, uploaded or pushed, and the fork is only read.
+#
+# A pull request that changes this file tests the pinned commit, so the result exists before the file is on main.
+#
+#   gh workflow run vta-agent-memory-compat-test.yml -R berkmancenter/keyring-wallet -f plugin-ref=<full commit sha>
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/vta-agent-memory-compat-test.yml
+  workflow_dispatch:
+    inputs:
+      plugin-ref:
+        description: "vta-agent-memory commit, a full sha (default: compat/283-78947ee)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  PLUGIN_REPO: albertoleon7794/vta-agent-memory
+  # compat/283-78947ee: dfaa202 plus ULID reply eventIds and room inReplyTo as a record reference (store build 283).
+  PLUGIN_REF: 78947eeef4e19e7af5f4dcb8044ae9c191131f1f
+  PLUGIN_TAG: compat/283-78947ee
+
+jobs:
+  test:
+    # macOS, as the plugin's own `test` job: two of its shipped bugs were macOS-only paths.
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - name: Which commit
+        id: name
+        shell: bash
+        # The input travels as an env value, never interpolated into the script; only a full commit sha is accepted.
+        env:
+          REF: ${{ inputs.plugin-ref }}
+        run: |
+          ref="${REF:-$PLUGIN_REF}"
+          [[ $ref =~ ^[0-9a-f]{40}$ ]] || { echo "::error::plugin-ref must be a full 40-character commit sha, not \"$ref\""; exit 1; }
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      # The pin is the tag's commit, never a stray one: PLUGIN_TAG must point at PLUGIN_REF.
+      - name: The pin is the tag's commit
+        if: steps.name.outputs.ref == env.PLUGIN_REF
+        shell: bash
+        run: |
+          refs=$(git ls-remote "https://github.com/$PLUGIN_REPO" "refs/tags/$PLUGIN_TAG^{}" "refs/tags/$PLUGIN_TAG")
+          sha=$(echo "$refs" | awk '$2 ~ /\^\{\}$/ {print $1}' | head -1)
+          [ -n "$sha" ] || sha=$(echo "$refs" | awk '{print $1}' | head -1)
+          [ -n "$sha" ] || { echo "::error::no tag $PLUGIN_TAG in $PLUGIN_REPO"; exit 1; }
+          [ "$sha" = "$PLUGIN_REF" ] || { echo "::error::$PLUGIN_TAG is $sha, but PLUGIN_REF is $PLUGIN_REF: move both together"; exit 1; }
+          echo "$PLUGIN_TAG = $PLUGIN_REF"
+
+      - name: Check out the plugin at that commit
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.PLUGIN_REPO }}
+          ref: ${{ steps.name.outputs.ref }}
+          path: plugin
+          persist-credentials: false
+
+      # The toolchain the plugin declares (`rust-version` in its Cargo.toml), as its own CI installs it.
+      - name: Install Rust
+        working-directory: plugin
+        shell: bash
+        run: |
+          v=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [ -n "$v" ] || { echo "::error::no rust-version in the plugin's Cargo.toml"; exit 1; }
+          rustup toolchain install "$v" --profile minimal
+          rustup default "$v"
+          rustc --version
+
+      - name: Lockfile
+        working-directory: plugin
+        run: cargo metadata --locked --format-version 1 > /dev/null
+
+      # The plugin's own two test runs: every feature on, then the default build (hcp off).
+      - name: Test, all features
+        working-directory: plugin
+        # bash on Actions runs with -o pipefail, so a failed cargo test fails the step through the tee.
+        shell: bash
+        run: cargo test --locked --all-features 2>&1 | tee ../test-all.log
+
+      - name: Test, default features
+        working-directory: plugin
+        # bash on Actions runs with -o pipefail, so a failed cargo test fails the step through the tee.
+        shell: bash
+        run: cargo test --locked 2>&1 | tee ../test-default.log
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "plugin ${{ steps.name.outputs.ref }}"
+            for f in test-all.log test-default.log; do
+              [ -f "$f" ] || continue
+              echo "### $f"
+              grep -E '^test result:' "$f" | awk '{p+=$4; fl+=$6; ig+=$8} END {print "passed " p ", failed " fl ", ignored " ig}'
+              grep -E '^test .*(ulid|conformance|in_reply_to|reply).* \.\.\. ' "$f" | sed 's/^/    /' | head -40
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"

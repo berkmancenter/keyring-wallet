@@ -57,6 +57,7 @@ describe('what the rule takes', () => {
   it.each([
     ['an HCP connect link', HCP, 'hcp'],
     ['an HCP connect link with space around it', `  ${HCP}\n`, 'hcp'],
+    ["an HCP connect link with the plugin's _c=site", `${HCP}&_c=site`, 'hcp'],
     ['an agent-connect link', BASE, 'base'],
     ['an expired agent-connect link (Connect says so)', flow('agent-connect', KEY, 1000), 'base'],
     [
@@ -112,7 +113,7 @@ describe('every other kind of code keeps its route', () => {
       undefined,
       'https://x.example/?_type=/vti/flow/agent-connect/0.1',
     ],
-    ['an HCP link with one more member', 'triggerLink', `${HCP}&_extra=1`],
+    ['an HCP link with one more part, not named _…', 'triggerLink', `${HCP}&extra=1`],
     ['an agent-connect code of a later version', 'triggerLink', BASE.replace('%2F0.1', '%2F0.2')],
     ['an agent-connect code of another major version', 'triggerLink', BASE.replace('%2F0.1', '%2F1.0')],
     ['an agent-connect code with more after its version', 'triggerLink', BASE.replace('%2F0.1', '%2F0.1%2Fx')],

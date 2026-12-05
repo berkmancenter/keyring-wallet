@@ -75,7 +75,7 @@ const RoomPartScreen: React.FC = () => {
   const me = useMyName(room?.communityDid)
   const petnames = usePetnames(room?.communityDid)
   // The members the Members part lists (283.14): asked about in the community's directory, so each one who shows a card
-  // to members is named by it and their sheet offers "View card". The other parts ask about no one, as before.
+  // to members is named by it, and their row and their sheet offer "View card". The other parts ask about no one.
   const [memberDids, setMemberDids] = useState<readonly string[]>(NO_DIDS)
   const directoryNames = useDirectoryNames(
     useDirectoryService(),
@@ -141,6 +141,14 @@ const RoomPartScreen: React.FC = () => {
   // As the composer's "+": where the room takes a file and its files can be listed (see Room).
   const canAttach =
     roomCapabilities.uploadFile.status === 'available' && roomCapabilities.listFiles.status === 'available'
+  // A member's card in the community's directory, by their DID: from their sheet, or from their row in Members.
+  const communityDid = room.communityDid
+  const viewCard = communityDid
+    ? (memberDid: string, standIn: string) => {
+        setSheetFor(undefined)
+        openInMyAgent(navigation, Screens.CommunityMemberCard, { communityDid, memberDid, standIn })
+      }
+    : undefined
 
   return (
     <PetnamesProvider names={petnames} directoryNames={directoryNames}>
@@ -181,6 +189,7 @@ const RoomPartScreen: React.FC = () => {
             onOpenIdentity={setSheetFor}
             agents={agents}
             onMembers={setMemberDids}
+            onViewCard={viewCard}
             service={service}
             room={room}
             status={roomCapabilities.listCommunityMembers}
@@ -202,18 +211,7 @@ const RoomPartScreen: React.FC = () => {
           me={me}
           onClose={() => setSheetFor(undefined)}
           onOpenProfile={(profileId) => openInMyAgent(navigation, Screens.EditRCard, profileId ? { profileId } : {})}
-          onViewCard={
-            room.communityDid
-              ? (memberDid, standIn) => {
-                  setSheetFor(undefined)
-                  openInMyAgent(navigation, Screens.CommunityMemberCard, {
-                    communityDid: room.communityDid,
-                    memberDid,
-                    standIn,
-                  })
-                }
-              : undefined
-          }
+          onViewCard={viewCard}
         />
         <RoomNoteEditor
           service={service}

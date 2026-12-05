@@ -13,6 +13,8 @@ export const VtaAgentSettingsIds = {
   activity: 'AgentActivity',
   detailsToggle: 'AgentDetailsToggle',
   details: 'AgentDetails',
+  /** Copy, under the agent's address in Details: puts the current agent's DID on the clipboard. */
+  detailsCopyAgent: 'AgentDetailsCopyAgent',
   unlink: 'AgentUnlink',
   unlinkCard: 'AgentUnlinkCard',
   unlinkTitle: 'AgentUnlinkTitle',

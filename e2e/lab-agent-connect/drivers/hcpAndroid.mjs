@@ -19,12 +19,6 @@ import { authWindowIn, pinCommands, touchCommands } from "../lib/fingerprint.mjs
 
 const PREFIX = "com.ariesbifold:id/";
 
-// My Agent holds two lists behind a switch (AiAgentsScreen's BothLists); the HCP one is display:none until picked, so
-// its testIDs are not on the screen. Pick it when the switch is there.
-async function pickHcpSide(d) {
-  if (await existsTestId(d, "AiAgentsSwitchHcp", 3000)) await tapTestId(d, "AiAgentsSwitchHcp", 10000);
-}
-
 /**
  * `{ serial, finger, pin, usePinAt }`: the emulator and its enrolled finger; with `pin` and `usePinAt`, the system's
  * prompt is answered with the device PIN first (lib/fingerprint.mjs, pinCommands), the finger only if it stays up.
@@ -118,11 +112,8 @@ export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinA
     async startConnect(name) {
       agentName = name;
       await tapTestId(d, "MyAgent", 30000);
-      await pickHcpSide(d);
-      // With no HCP connection yet the HCP side draws the base list's empty view (AiAgentsScreen), whose button is
-      // AgentListConnect; with some, HcpAgentListView's is HcpAgentListConnect. Both open the one scanner.
-      const connectId = (await existsTestId(d, "HcpAgentListConnect", 5000)) ? "HcpAgentListConnect" : "AgentListConnect";
-      await tapTestId(d, connectId, 60000);
+      // My Agent shows one list of every agent (AiAgentsScreen's OneList); its one Connect opens the one scanner.
+      await tapTestId(d, "AgentListConnect", 60000);
       await waitForTestId(d, "ConnectScan", 60000);
     },
 
@@ -170,15 +161,17 @@ export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinA
 
     async openAgent(name) {
       if (!(await existsTestId(d, "HcpAgentList", 3000))) await tapTestId(d, "MyAgent", 30000);
-      await pickHcpSide(d);
       await waitForTestId(d, "HcpAgentRow", 60000);
-      // The row is one accessible pressable labelled "<name>, AI agent" (HcpAgentListView), so its texts are not nodes
-      // of their own: it is found by that label. The name is this run's, so an earlier run's row never matches.
+      // A Memory access row's top is one accessible pressable (HcpAgentRowOpen in MemoryAccessRow), labelled
+      // "<name>, AI agent, Memory access", so its texts are not nodes of their own: it is found by its testID and that
+      // label. An agent of both kinds also has a base row with the same name; the testID keeps to the Memory access
+      // one. The name is this run's, so an earlier run's row never matches.
       const label = JSON.stringify(`${name},`);
+      const openId = JSON.stringify(`${PREFIX}HcpAgentRowOpen`);
       // Earlier runs' rows show at once; this run's can come a moment later, so look for up to 30 s.
       let open = [];
       for (const until = Date.now() + 30000; !open.length && Date.now() < until; await sleep(1000))
-        open = await d.$$(`android=new UiSelector().descriptionStartsWith(${label})`);
+        open = await d.$$(`android=new UiSelector().resourceId(${openId}).descriptionStartsWith(${label})`);
       if (!open.length) throw new Error(`no agent row labelled "${name}, …"`);
       await open[0].click();
       await waitForTestId(d, "HcpAgentDetails", 30000);
@@ -230,13 +223,7 @@ export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinA
     },
 
     async toList() {
-      for (let i = 0; i < 3 && !(await existsTestId(d, "HcpAgentList", 1000)); i++) {
-        if (await existsTestId(d, "AiAgentsSwitchHcp", 500)) {
-          await pickHcpSide(d);
-          continue;
-        }
-        await d.back();
-      }
+      for (let i = 0; i < 3 && !(await existsTestId(d, "HcpAgentList", 1000)); i++) await d.back();
       await waitForTestId(d, "HcpAgentList", 30000);
     },
 

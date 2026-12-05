@@ -98,6 +98,7 @@ export enum Screens {
   SignIn = 'Sign in to a community',
   VtaClaim = 'Set up your agent',
   SharedConnect = 'Connect with someone',
+  VtaAsk = 'Which VTA?',
   GuardianCardReceive = 'Guardian card from a state office',
   StateOfficeCodes = 'Your codes for a state office',
   SharedConnectInvite = 'Show a code',
@@ -125,6 +126,8 @@ export enum Screens {
   AgentChat = 'Agent chat',
   // The VTA's own screens, under Settings once agent connect is on (§7.8).
   MyVta = 'My VTA',
+  // The linked agent views over example data (plan §11 Q11), opened only from Developer options.
+  LinkedAgentsPreview = 'Linked agents preview',
 }
 
 export enum Stacks {
@@ -228,6 +231,7 @@ export type MyAgentStackParams = {
   [Screens.VtaClaim]: { link: string; scanId: string } | undefined
   // A shared-connect link (developer flag), and the scan it came from.
   [Screens.SharedConnect]: { link: string; scanId: string } | undefined
+  [Screens.VtaAsk]: { link: string; scanId: string } | undefined
   // A Guardian card link from a state office (SEDI switches), and the scan it came from.
   [Screens.GuardianCardReceive]: { link: string; scanId: string } | undefined
   // This phone's holder and ward codes for a state office (SEDI switches).
@@ -385,6 +389,8 @@ export type SettingStackParams = {
   [Screens.MyProfiles]: undefined
   // "My VTA" (agent connect on only): the VTA's screens, moved here from the My Agent tab (§7.8).
   [Screens.MyVta]: NavigatorScreenParams<MyAgentStackParams> | undefined
+  // The linked agent views over example data (Developer options only).
+  [Screens.LinkedAgentsPreview]: undefined
 }
 
 export type NotificationStackParams = {

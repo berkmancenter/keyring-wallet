@@ -21,7 +21,7 @@ export interface NotesAboutYouProps {
 }
 
 /**
- * "Notes about you", on the Memory access side of the AI agents screen: a heading, one line saying who can read a
+ * "Notes about you", under the Memory access rows of the AI agents list: a heading, one line saying who can read a
  * note, and "Add a note". A note is about the person, not for one tool, so it lives here and not on one tool's
  * details. A view: it reads nothing and saves nothing.
  */

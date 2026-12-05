@@ -1,0 +1,9 @@
+# Code owners for keyring-wallet.
+#
+# Either owner's approval satisfies the code-owner review requirement on a
+# pull request from anyone else. Pattern order matters: the last matching
+# pattern wins, so add more specific paths below the default.
+#
+# Docs: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+
+* @bmiller59 @albertoleon7794

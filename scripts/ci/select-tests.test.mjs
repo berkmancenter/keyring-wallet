@@ -71,6 +71,7 @@ test("the wallet's own trees run nothing: the app, the e2e harness, its scripts,
     'tsp-reference/README.md',
     'packages/.prettierrc',
     'packages/.gitignore',
+    'CODEOWNERS',
   ]) {
     const r = run(M(p))
     assert.equal(r.everything, false, p)

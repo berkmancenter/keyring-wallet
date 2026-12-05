@@ -6,7 +6,8 @@
  * screen, where every case of leaving is already handled, rather than by a second, lesser path here.
  *
  * The community's list is read when the tab is first shown, and only where the service says it can be; a refusal
- * (only administrators may see it) is said in the rooms screens' usual words.
+ * (only administrators may see it) is said in the rooms screens' usual words. A member who shows a card to members
+ * has "View card" on their row, as in their sheet.
  *
  * With agent connect's rooms tier on (`isAgentRoomsEnabled()`, step 7.14), the agents in the room come first, in their
  * own section, and the people then get the heading "Members". The agents are given by RoomPart
@@ -34,8 +35,8 @@ import { type AgentRow, AgentsSection } from './AgentsSection'
 import { roomHandle } from './RoomRow'
 import { isComingSoon, RoomFeatureCard } from './RoomFeatureCard'
 import { roomsStatusText } from './roomsStatusText'
-import { useMemberWords } from './memberWords'
-import { accessText, identityText } from './roomWords'
+import { useDirectoryName, useMemberWords } from './memberWords'
+import { accessText, identityText, memberText } from './roomWords'
 
 /** A member's role in words, from the most a member's rights allow. */
 export const roleText = (t: TFunction, verbs: RoomVerb[]): string => {
@@ -69,6 +70,11 @@ export interface RoomMembersTabProps {
    * read "Member …xxxx", with no "View card" in their sheet).
    */
   onMembers?: (dids: string[]) => void
+  /**
+   * Opens a member's card in the community's directory, by their DID, as their sheet's "View card" does. Offered on a
+   * row only where the member shows a card to members (the screen has the name on it); never on the member's own row.
+   */
+  onViewCard?: (did: string, standIn: string) => void
 }
 
 export const RoomMembersTab: React.FC<RoomMembersTabProps> = ({
@@ -80,6 +86,7 @@ export const RoomMembersTab: React.FC<RoomMembersTabProps> = ({
   onOpenIdentity,
   agents,
   onMembers,
+  onViewCard,
 }) => {
   const { t } = useTranslation()
   const memberWords = useMemberWords()
@@ -135,6 +142,7 @@ export const RoomMembersTab: React.FC<RoomMembersTabProps> = ({
     unbroken: { minWidth: 220 },
     muted: { color: ColorPalette.grayscale.mediumGrey },
     row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
+    rowMain: { flex: 1 },
     idWords: { flex: 1 },
     unavailable: {
       flexDirection: 'row',
@@ -210,24 +218,26 @@ export const RoomMembersTab: React.FC<RoomMembersTabProps> = ({
           const you = member.identity.did === room.actingAs.did
           const words = you ? (me?.name ?? (t('Rooms.You') as string)) : memberWords(member.identity)
           return (
-            <Pressable
-              key={member.identity.did}
-              style={styles.row}
-              onPress={onOpenIdentity ? () => onOpenIdentity(member.identity) : undefined}
-              disabled={!onOpenIdentity}
-              accessibilityRole={onOpenIdentity ? 'button' : undefined}
-              accessibilityLabel={`${words}${you && me?.name ? `, ${t('Rooms.You')}` : ''}, ${roleText(t, member.verbs)}`}
-              testID={testIdWithKey(`RoomMember_${roomHandle(member.identity.did)}`)}
-            >
-              <Icon name="account-outline" size={22} color={ColorPalette.brand.primary} />
-              <ThemedText style={styles.idWords}>
-                {words}
-                {you && me?.name ? <ThemedText style={styles.muted}>{` · ${t('Rooms.You')}`}</ThemedText> : null}
-              </ThemedText>
-              <ThemedText variant="caption" style={styles.muted}>
-                {roleText(t, member.verbs)}
-              </ThemedText>
-            </Pressable>
+            <View key={member.identity.did} style={styles.row}>
+              <Pressable
+                style={[styles.row, styles.rowMain]}
+                onPress={onOpenIdentity ? () => onOpenIdentity(member.identity) : undefined}
+                disabled={!onOpenIdentity}
+                accessibilityRole={onOpenIdentity ? 'button' : undefined}
+                accessibilityLabel={`${words}${you && me?.name ? `, ${t('Rooms.You')}` : ''}, ${roleText(t, member.verbs)}`}
+                testID={testIdWithKey(`RoomMember_${roomHandle(member.identity.did)}`)}
+              >
+                <Icon name="account-outline" size={22} color={ColorPalette.brand.primary} />
+                <ThemedText style={styles.idWords}>
+                  {words}
+                  {you && me?.name ? <ThemedText style={styles.muted}>{` · ${t('Rooms.You')}`}</ThemedText> : null}
+                </ThemedText>
+                <ThemedText variant="caption" style={styles.muted}>
+                  {roleText(t, member.verbs)}
+                </ThemedText>
+              </Pressable>
+              {you ? null : <ViewCardLink identity={member.identity} words={words} onViewCard={onViewCard} />}
+            </View>
           )
         })}
       </View>
@@ -278,6 +288,34 @@ export const RoomMembersTab: React.FC<RoomMembersTabProps> = ({
         </View>
       ) : null}
     </ScrollView>
+  )
+}
+
+/**
+ * A row's "View card": only where the member shows a card to members, which the screen knows by the name on it. The
+ * link names whose card it opens, as a list of rows each saying only "View card" would not.
+ */
+const ViewCardLink: React.FC<{
+  identity: Identity
+  words: string
+  onViewCard?: (did: string, standIn: string) => void
+}> = ({ identity, words, onViewCard }) => {
+  const { t } = useTranslation()
+  const { ColorPalette } = useTheme()
+  const theirOwn = useDirectoryName(identity.did)
+  if (!theirOwn || !onViewCard) return null
+  return (
+    <Pressable
+      style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 }}
+      onPress={() => onViewCard(identity.did, memberText(t, identity))}
+      accessibilityRole="button"
+      accessibilityLabel={`${t('Directory.ViewCard')}, ${words}`}
+      testID={testIdWithKey(`RoomMemberViewCard_${roomHandle(identity.did)}`)}
+    >
+      <ThemedText variant="bold" style={{ color: ColorPalette.brand.primary }}>
+        {t('Directory.ViewCard')}
+      </ThemedText>
+    </Pressable>
   )
 }
 

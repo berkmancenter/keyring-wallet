@@ -338,7 +338,7 @@
       "step": "7.7",
       "marker": "ConnectApprove",
       "frame": null,
-      "noFrame": "the Approve layout with \"It will have no memory.\" and no purposes (§6)",
+      "noFrame": "the Approve layout with \"It won't be able to use any of your memories.\" and no purposes (§6)",
       "kit": null,
       "words": [
         "ConnectedAgents.ApproveTitle",

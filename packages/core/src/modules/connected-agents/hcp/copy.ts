@@ -37,6 +37,11 @@ export type HcpCopyKey =
   | 'RevokeTitle'
   | 'RevokeBody'
   | 'Revoke'
+  | 'Remove'
+  | 'Removing'
+  | 'RemoveNoticeTitle'
+  | 'RemoveNoticeBody'
+  | 'RemoveAnyway'
   | 'Keep'
   | 'RevokeUnreachable'
   | 'RevokeRefused'
@@ -259,6 +264,39 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     fr: 'Révoquer',
     ptBr: 'Revogar',
     source: 'companion finding 6',
+  },
+  // On an ended row (revoked or expired): takes the connection off this phone. Only an ended one is offered.
+  Remove: {
+    en: 'Remove',
+    fr: 'Retirer',
+    ptBr: 'Remover',
+    source: 'PROPOSED',
+  },
+  // On the row while its removal runs.
+  Removing: {
+    en: 'Removing…',
+    fr: 'Retrait…',
+    ptBr: 'Removendo…',
+    source: 'PROPOSED',
+  },
+  // Asked before removing a revoked connection whose notice to the agent is still being sent.
+  RemoveNoticeTitle: {
+    en: 'Remove "{{name}}"?',
+    fr: 'Retirer « {{name}} » ?',
+    ptBr: 'Remover "{{name}}"?',
+    source: 'PROPOSED',
+  },
+  RemoveNoticeBody: {
+    en: "Keyring is still telling the agent that its access ended. If you remove it now, you won't see whether the agent was told.",
+    fr: "Keyring est encore en train de dire à l'agent que son accès a pris fin. Si vous le retirez maintenant, vous ne verrez pas si l'agent a été prévenu.",
+    ptBr: 'O Keyring ainda está avisando o agente de que o acesso dele terminou. Se você remover agora, não vai ver se o agente foi avisado.',
+    source: 'PROPOSED',
+  },
+  RemoveAnyway: {
+    en: 'Remove anyway',
+    fr: 'Retirer quand même',
+    ptBr: 'Remover mesmo assim',
+    source: 'PROPOSED',
   },
   Keep: {
     en: 'Keep',

@@ -100,7 +100,7 @@ const sediDemoResultKey = (side: SediDemoSide, result: SediDemoOutcome['result']
     cardNotRemoved: 'Developer.SediDemoCardNotRemoved',
     wardNotCleared: 'Developer.SediDemoWardNotCleared',
     failed: 'Developer.SediDemoFailed',
-  }[result] ?? 'Developer.SediDemoOff')
+  })[result] ?? 'Developer.SediDemoOff'
 
 const Developer: React.FC = () => {
   const { t } = useTranslation()
@@ -113,7 +113,7 @@ const Developer: React.FC = () => {
   const [useVerifierCapability, setUseVerifierCapability] = useState<boolean>(!!store.preferences.useVerifierCapability)
   const [acceptDevCredentials, setAcceptDevCredentials] = useState<boolean>(!!store.preferences.acceptDevCredentials)
   const [useConnectionInviterCapability, setConnectionInviterCapability] = useState(
-    !!store.preferences.useConnectionInviterCapability
+    !!store.preferences.useConnectionInviterCapability,
   )
   const [remoteLoggingWarningModalVisible, setRemoteLoggingWarningModalVisible] = useState(false)
   const [useDevVerifierTemplates, setDevVerifierTemplates] = useState(!!store.preferences.useDevVerifierTemplates)
@@ -128,12 +128,12 @@ const Developer: React.FC = () => {
   const [enableLivePickup, setEnableLivePickup] = useState(!!store.developer.enableLivePickup)
   const [enableSharedConnect, setEnableSharedConnect] = useState(!!store.developer.enableSharedConnect)
   const [enableSharedConnectInvite, setEnableSharedConnectInvite] = useState(
-    !!store.developer.enableSharedConnectInvite
+    !!store.developer.enableSharedConnectInvite,
   )
   const [enableD63Pairing, setEnableD63Pairing] = useState(!!store.developer.enableD63Pairing)
   const [enableTrustedApprovers, setEnableTrustedApprovers] = useState(!!store.developer.enableTrustedApprovers)
   const [enableStateVerifiedApprovers, setEnableStateVerifiedApprovers] = useState(
-    !!store.developer.enableStateVerifiedApprovers
+    !!store.developer.enableStateVerifiedApprovers,
   )
   const [enableTrustTestState, setEnableTrustTestState] = useState(!!store.developer.enableTrustTestState)
   const [enableStateCard, setEnableStateCard] = useState(!!store.developer.enableStateCard)
@@ -585,7 +585,7 @@ const Developer: React.FC = () => {
   // 'tooLarge' (over the Guardian card's size cap), which is said as itself, never as "turn on the test state".
   const runTestStateAction = async (
     title: string,
-    action: (forAgent: NonNullable<typeof agent>) => Promise<'done' | 'off' | 'tooLarge'>
+    action: (forAgent: NonNullable<typeof agent>) => Promise<'done' | 'off' | 'tooLarge'>,
   ) => {
     if (!agent) {
       Alert.alert('Error', 'Agent not initialized')
@@ -598,8 +598,8 @@ const Developer: React.FC = () => {
         result === 'done'
           ? 'Done.'
           : result === 'tooLarge'
-          ? 'Not done: the card is too large to keep on this phone.'
-          : 'Not done: turn on Trust the test state (K0) first.'
+            ? 'Not done: the card is too large to keep on this phone.'
+            : 'Not done: turn on Trust the test state (K0) first.',
       )
     } catch (error) {
       Alert.alert(title, `Not done: ${error instanceof Error ? error.message : 'Unknown error'}`)
@@ -717,7 +717,7 @@ const Developer: React.FC = () => {
     // (utils/livePickup.ts, configureMessagePickup).
     if (agent) {
       configureMessagePickup(agent).catch((error) =>
-        logger.warn(`Could not restart message pickup after the switch: ${(error as Error)?.message ?? error}`)
+        logger.warn(`Could not restart message pickup after the switch: ${(error as Error)?.message ?? error}`),
       )
     }
   }
@@ -818,7 +818,7 @@ const Developer: React.FC = () => {
         mark(
           '[VTI-PROBE] manifest received',
           String(answer.type),
-          Array.isArray(criteria) ? `${criteria.length} criterion(a)` : 'no criteria listed'
+          Array.isArray(criteria) ? `${criteria.length} criterion(a)` : 'no criteria listed',
         )
         for (const criterion of criteria ?? []) {
           mark('[VTI-PROBE] criterion:', String(criterion.description ?? 'unnamed'))
@@ -884,7 +884,7 @@ const Developer: React.FC = () => {
           mark(
             '[VTI-PROBE] verdict',
             String(payload.verdict.effect ?? 'unstated'),
-            `needs: ${(payload.verdict.with?.needs ?? []).join(', ') || 'nothing stated'}`
+            `needs: ${(payload.verdict.with?.needs ?? []).join(', ') || 'nothing stated'}`,
           )
           mark('[VTI-PROBE] request id', String(payload.requestId ?? 'none'))
           Alert.alert('VTI probe', `Join verdict: ${String(payload.verdict.effect ?? 'unstated')}`)
@@ -986,7 +986,7 @@ const Developer: React.FC = () => {
       const base = Config.VTI_PERSONA_BASE_URL
       const label = `keyring-${Date.now().toString(36)}`
       const persona = await client.mintPersona(
-        servers[0] ? { contextId, serverId: servers[0].id, label } : { contextId, didUrl: `${base}/${label}`, label }
+        servers[0] ? { contextId, serverId: servers[0].id, label } : { contextId, didUrl: `${base}/${label}`, label },
       )
       mark('[VTA-PROBE] persona minted', persona.did)
       mark('[VTA-PROBE] persona keys', `signing=${persona.signingKeyId}`, `ka=${persona.kaKeyId}`)
@@ -1074,7 +1074,7 @@ const Developer: React.FC = () => {
           } catch (error) {
             Alert.alert(
               'Error',
-              `Failed to clear test contacts: ${error instanceof Error ? error.message : 'Unknown error'}`
+              `Failed to clear test contacts: ${error instanceof Error ? error.message : 'Unknown error'}`,
             )
           } finally {
             setIsClearingContacts(false)
@@ -1275,6 +1275,17 @@ const Developer: React.FC = () => {
             onValueChange={toggleEnableD63PairingSwitch}
             value={enableD63Pairing}
           />
+        </SectionRow>
+        {/* The linked agent views (plan §11 Q11) over example data, before any real link exists. */}
+        <SectionRow
+          title={t('Developer.LinkedAgentsPreview')}
+          accessibilityLabel={t('Developer.LinkedAgentsPreview')}
+          testID={testIdWithKey('DeveloperLinkedAgentsPreview')}
+          showRowSeparator
+          wholeRow
+          onPress={() => navigation.navigate(Screens.LinkedAgentsPreview as never)}
+        >
+          <Icon name={'chevron-right'} size={24} color={TextTheme.normal.color} />
         </SectionRow>
         {/* Agent connect, its rooms and HCP were switches here until 2026-12-02: they are on for everyone now
             (container-imp). */}
