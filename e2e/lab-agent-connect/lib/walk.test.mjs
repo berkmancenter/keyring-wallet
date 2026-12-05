@@ -72,7 +72,7 @@ test("the lab walk with no agent paired keeps the plain walk's reasons for the p
 
 test("with no persona on the phone, everything behind Connect an agent waits on the community; the rest is walked", () => {
   const plan = byId(planLabWalk(manifests(), { paired: false, persona: false, community: false }));
-  for (const id of ["connect-name", "connect-new-memory", "scan", "scan-paste", "approve", "list", "details"]) {
+  for (const id of ["connect-name", "scan", "scan-paste", "approve", "list", "details"]) {
     assert.equal(plan.get(id).status, "waits", id);
     assert.match(plan.get(id).reason, /persona on the phone/);
   }

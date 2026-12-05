@@ -11,7 +11,6 @@ import { AccessibilityInfo, type LayoutChangeEvent, Platform, StyleSheet, Text, 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import en from '../../../localization/en/en.json'
 import { testIdWithKey } from '../../../utils/testable'
-import { PickerMemory } from '../components/MemoryPicker'
 import { CONNECT_END_KEY, ConnectEnd } from '../failureCopy'
 import { MATCH_NUMBER_DIGITS } from '../pairing'
 import ConnectAgentForm, { ConnectGuard } from '../screens/ConnectAgentForm'
@@ -28,17 +27,10 @@ const id = (key: string) => testIdWithKey(key)
 const show = (node: React.ReactElement) => render(<BasicAppContext>{node}</BasicAppContext>)
 const EN = (en as unknown as { ConnectedAgents: Record<string, string> }).ConnectedAgents
 
-const MEMORIES: PickerMemory[] = [
-  { id: 'keyring-memory-aaaa', name: 'Education', containsOthers: false },
-  { id: 'keyring-memory-bbbb', name: 'Work', containsOthers: true },
-]
-
 describe('ConnectAgentForm', () => {
   const form = (over: Partial<React.ComponentProps<typeof ConnectAgentForm>> = {}) => {
     const props = {
       guard: 'ok' as ConnectGuard,
-      memories: MEMORIES,
-      onCreateMemory: jest.fn(),
       onContinue: jest.fn(),
       onClose: jest.fn(),
       ...over,
@@ -57,22 +49,19 @@ describe('ConnectAgentForm', () => {
     ['notAdministrator', 'ConnectedAgents.NotAnAdministrator'],
     ['vtaTooOld', 'ConnectedAgents.VtaTooOld'],
     ['unreachable', 'ConnectedAgents.FailUnreachable'],
-  ] as const)('ends the connect for %s: its line and Close, no name, no picker, no "New memory"', (guard, words) => {
+  ] as const)('ends the connect for %s: its line and Close, no name, no picker', (guard, words) => {
     const { props, tree } = form({ guard })
     expect(tree.getByText(words)).toBeTruthy()
     expect(tree.queryByTestId(id('ConnectAgentName'))).toBeNull()
     expect(tree.queryByTestId(id('MemoryPicker'))).toBeNull()
-    expect(tree.queryByTestId(id('MemoryPickerNew'))).toBeNull()
     fireEvent.press(tree.getByTestId(id('ConnectFailureClose')))
     expect(props.onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('shows the §6 name step: the picker, both purposes shown not picked, 4 hours with no choice, the helpers', () => {
+  it('shows the §6 name step with no memory picker: each new agent gets its own memory (12-05)', () => {
     const { tree } = form()
     for (const key of [
       'NameThisAgent',
-      'MemoryItCanUse',
-      'NameHelper',
       'PurposesTitle',
       'PurposePersonalisation',
       'PurposeTaskExecution',
@@ -81,63 +70,37 @@ describe('ConnectAgentForm', () => {
     ]) {
       expect([key, tree.queryAllByText(`ConnectedAgents.${key}`).length]).toEqual([key, 1])
     }
+    // No memory is chosen here: no picker, no "New memory", and none of the picker's words.
+    expect(tree.queryByTestId(id('MemoryPicker'))).toBeNull()
+    expect(tree.queryByTestId(id('MemoryPickerNew'))).toBeNull()
+    expect(tree.queryByText('ConnectedAgents.MemoryItCanUse')).toBeNull()
     // The pairing command is no longer on the form (eb, 283.x): the scanner it leads to draws it, before the camera.
     expect(tree.queryByText('ConnectedAgents.PairCommandShareLine')).toBeNull()
-    expect(tree.getByTestId(id('MemoryPicker'))).toBeTruthy()
-    // The purposes are not checkboxes: nothing on this step picks them.
-    expect(tree.getAllByTestId(id('MemoryPickerRow'))).toHaveLength(MEMORIES.length)
   })
 
-  it('holds "Continue" until there is a name, then hands on the name, the memories picked and both purposes', () => {
+  it('says the agent gets its own memory, by its name, once it has one', () => {
+    const { tree } = form()
+    expect(tree.queryByTestId(id('ConnectAgentOwnMemory'))).toBeNull()
+    fireEvent.changeText(tree.getByTestId(id('ConnectAgentName')), '  Tutor ')
+    expect(tree.getByTestId(id('ConnectAgentOwnMemory')).props.children).toBe('ConnectedAgents.ConnectOwnMemory')
+    // Control: blank again, no line (a name of spaces is no name).
+    fireEvent.changeText(tree.getByTestId(id('ConnectAgentName')), '   ')
+    expect(tree.queryByTestId(id('ConnectAgentOwnMemory'))).toBeNull()
+  })
+
+  it('holds "Continue" until there is a name, then hands on the name, no memory and both purposes', () => {
     const { props, tree } = form()
     expect(continueButton(tree).props.accessibilityState.disabled).toBe(true)
     fireEvent.changeText(tree.getByTestId(id('ConnectAgentName')), '   ')
     expect(continueButton(tree).props.accessibilityState.disabled).toBe(true)
     fireEvent.changeText(tree.getByTestId(id('ConnectAgentName')), '  Notes helper ')
-    fireEvent.press(tree.getAllByTestId(id('MemoryPickerRow'))[0])
+    expect(continueButton(tree).props.accessibilityState.disabled).toBe(false)
     fireEvent.press(continueButton(tree))
     expect(props.onContinue).toHaveBeenCalledWith({
       name: 'Notes helper',
-      memoryContexts: ['keyring-memory-aaaa'],
+      memoryContexts: [],
       purposes: ['personalisation', 'taskExecution'],
     })
-  })
-
-  it('lets an agent go on with no memory picked (§6: nothing selected is allowed)', () => {
-    const { props, tree } = form()
-    fireEvent.changeText(tree.getByTestId(id('ConnectAgentName')), 'Notes helper')
-    fireEvent.press(continueButton(tree))
-    expect(props.onContinue).toHaveBeenCalledWith(expect.objectContaining({ memoryContexts: [] }))
-  })
-
-  it('memories that could not be listed: says so, and an agent can still be connected with none', () => {
-    const onReadMemories = jest.fn()
-    const { props, tree } = form({ memories: undefined, memoriesFailed: true, onReadMemories })
-    expect(tree.getByTestId(id('MemoriesFailed'))).toBeTruthy()
-    expect(tree.queryByTestId(id('MemoryPickerLoading'))).toBeNull()
-    expect(tree.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(true)
-    fireEvent.press(tree.getByTestId(id('MemoriesTryAgain')))
-    expect(onReadMemories).toHaveBeenCalledTimes(1)
-    fireEvent.changeText(tree.getByTestId(id('ConnectAgentName')), 'Notes helper')
-    fireEvent.press(continueButton(tree))
-    expect(props.onContinue).toHaveBeenCalledWith(expect.objectContaining({ memoryContexts: [] }))
-  })
-
-  it('holds "Continue" while the memories are listed and while a new memory is being named', () => {
-    const loading = form({ memories: undefined }).tree
-    fireEvent.changeText(loading.getByTestId(id('ConnectAgentName')), 'Notes helper')
-    expect(loading.getByTestId(id('MemoryPickerLoading'))).toBeTruthy()
-    expect(loading.getByTestId(id('MemoryPickerNew')).props.accessibilityState.disabled).toBe(true)
-    expect(continueButton(loading).props.accessibilityState.disabled).toBe(true)
-
-    const { tree } = form()
-    fireEvent.changeText(tree.getByTestId(id('ConnectAgentName')), 'Notes helper')
-    expect(continueButton(tree).props.accessibilityState.disabled).toBe(false)
-    fireEvent.press(tree.getByTestId(id('MemoryPickerNew')))
-    expect(continueButton(tree).props.accessibilityState.disabled).toBe(true)
-    // Control: closing the field frees it again.
-    fireEvent.press(tree.getByTestId(id('MemoryPickerNew')))
-    expect(continueButton(tree).props.accessibilityState.disabled).toBe(false)
   })
 })
 

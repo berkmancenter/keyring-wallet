@@ -141,7 +141,6 @@ export const NEEDS = {
 export const REACH = {
   // agent-connect-screens.json (step 7.7)
   "connect-name": { route: "connectForm" },
-  "connect-new-memory": { route: "connectForm" },
   "connect-checking": { needs: "transient" },
   "connect-not-administrator": { needs: "failure", note: "a phone whose VTA session is not a full administrator" },
   "connect-vta-too-old": { needs: "failure", note: "a VTA that serves none of the auth/oob versions" },

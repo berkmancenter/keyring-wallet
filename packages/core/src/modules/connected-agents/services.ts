@@ -68,7 +68,9 @@ import {
   countMemory,
   createAgentContext,
   createMemory,
+  isOwnMemory,
   listedMemories,
+  ownMemoryName,
   pickerMemories,
   type MemoryPort,
 } from './memories'
@@ -788,7 +790,15 @@ export function connectedAgentsServices(
         (await memory.listContexts()).filter((c) => typeof c.name === 'string').map((c) => [c.id, c.name as string])
       ),
     pickerMemories: () => pickerMemories(memory),
-    listedMemories: () => listedMemories(memory),
+    // Each D68 agent's own memory is listed with the rest: the own contexts the records name as memories. The records
+    // unread, the rest is still listed.
+    listedMemories: async () => {
+      const own = await connections.list().then(
+        (records) => new Set(records.flatMap((r) => r.memoryContexts.filter(isOwnMemory))),
+        () => new Set<string>()
+      )
+      return listedMemories(memory, own)
+    },
     createMemory: (name) => createMemory(memory, name, randomBytes, (error) => consentPendingOf(error) !== undefined),
     countMemory: (contextId) => countMemory(memory, contextId),
     listMemoryItems: (contextId) => listMemoryItems(memory, contextId),
@@ -1003,8 +1013,9 @@ export function connectedAgentsServices(
       }
     }
     // Settings are P1's, as in the sync: nothing is sent with the rooms switch off, and nothing marked, so they go at
-    // the first answer once it is on.
-    if (!done.settingsAt && isAgentRoomsEnabled() && typeof bound.sendSettings === 'function') {
+    // the first answer once it is on. An agent with its own memory gets them either way: they name its default memory.
+    const ownsMemory = record.memoryContexts.some(isOwnMemory)
+    if (!done.settingsAt && (isAgentRoomsEnabled() || ownsMemory) && typeof bound.sendSettings === 'function') {
       // The answersOthers, the locale and the handle the record and the app hold now, whatever they are.
       try {
         const sent = await bound.sendSettings(id, { locale })
@@ -1032,8 +1043,14 @@ export function connectedAgentsServices(
         lockoutStore: new KeyedLockoutStore(agent),
         spent: new KeyedSpentRequestStore(agent, clock),
         // A connect with no memory gets its own empty context (§3.3), made as a memory is (step 5).
+        // Named "<name>'s memory" in the app's language: it is the agent's own memory, listed and shown as one.
         createAgentContext: (name) =>
-          createAgentContext(memory, name, randomBytes, (error) => consentPendingOf(error) !== undefined),
+          createAgentContext(
+            memory,
+            ownMemoryName(name, (key, options) => i18n.t(key, options)),
+            randomBytes,
+            (error) => consentPendingOf(error) !== undefined
+          ),
         // A refused grant leaves that context named by nothing: removed at once, by the sweep's own delete and under
         // the sweep's own rule, that a context holding anything is a memory and is kept. Without `force`, so the VTA
         // refuses one an entry names. What is not removed here is the sweep's (#1143).

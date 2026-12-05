@@ -12,10 +12,6 @@
       "words": [
         "ConnectedAgents.NameThisAgent",
         "ConnectedAgents.ActingAs",
-        "ConnectedAgents.MemoryItCanUse",
-        "ConnectedAgents.ContainsOtherMemories",
-        "ConnectedAgents.NewMemory",
-        "ConnectedAgents.NameHelper",
         "ConnectedAgents.PurposesTitle",
         "ConnectedAgents.PurposePersonalisation",
         "ConnectedAgents.PurposeTaskExecution",
@@ -56,16 +52,17 @@
       "id": "connect-acting-as-chosen",
       "step": "7.7",
       "marker": "ActingAsOption",
-      "steps": [{ "pressLabel": "Ada", "within": "ActingAsOption" }],
+      "steps": [
+        {
+          "pressLabel": "Ada",
+          "within": "ActingAsOption"
+        }
+      ],
       "frame": "58-acting-as.png",
       "kit": "01-connect-name.svg",
       "words": [
         "ConnectedAgents.NameThisAgent",
         "ConnectedAgents.ActingAs",
-        "ConnectedAgents.MemoryItCanUse",
-        "ConnectedAgents.ContainsOtherMemories",
-        "ConnectedAgents.NewMemory",
-        "ConnectedAgents.NameHelper",
         "ConnectedAgents.PurposesTitle",
         "ConnectedAgents.PurposePersonalisation",
         "ConnectedAgents.PurposeTaskExecution",
