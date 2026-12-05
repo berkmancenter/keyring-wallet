@@ -103,7 +103,7 @@ import { usePetnames } from '../usePetname'
 import { useInViewAndActive } from '../useInViewAndActive'
 import { useRoomEntered } from '../useRoomEntered'
 import { type RoomListing, useRoom } from '../useRoom'
-import { POSTS_PAGE, ROOM_POLL_MS, useRoomPosts } from '../useRoomPosts'
+import { OLDER_PAGE_AHEAD_SCREENS, POSTS_PAGE, ROOM_POLL_MS, useRoomPosts } from '../useRoomPosts'
 import { markRoomSeen, useRoomRows } from '../useRoomRows'
 import { useRoomDraft } from '../useRoomDraft'
 import { listedKeyOf, type PendingPost, useRoomSend } from '../useRoomSend'
@@ -869,7 +869,7 @@ const RoomScreen: React.FC = () => {
               // Older posts load as the member scrolls up to them, as a chat's do: the end of a list drawn bottom up is
               // its top. No button.
               onEndReached={feed.hasOlder && !feed.loadingOlder ? feed.loadOlder : undefined}
-              onEndReachedThreshold={0.25}
+              onEndReachedThreshold={OLDER_PAGE_AHEAD_SCREENS}
               // Laid out with posts: they are on the screen, and only now is the opening said (useRoomPosts `painted`).
               onContentSizeChange={(_w, h) => {
                 if (h > 0 && shown.length > 0) feed.painted()
