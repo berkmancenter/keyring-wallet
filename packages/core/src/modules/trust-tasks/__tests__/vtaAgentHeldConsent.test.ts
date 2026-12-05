@@ -6,6 +6,7 @@
  */
 import { MAX_HELD_CONSENT_REQUESTS, VtaAgentController } from '../module/vtaAgent'
 import { VTA_TASK } from '../module/VtaClient'
+import type { VtaLink } from '../module/VtaLinkStore'
 import { memoryGenericRecords } from '../../../../__tests__/modules/vrc/fixtures/memoryGenericRecords'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
@@ -121,7 +122,9 @@ function phone(options: { refuse?: string[]; link?: string } = {}) {
         ? { ok: true as const }
         : { ok: false as const, reason: 'proof' as const }
   )
-  let link = options.link ? { vtaDid: options.link, linkedAt: new Date(START).toISOString() } : undefined
+  let link: VtaLink | undefined = options.link
+    ? { vtaDid: options.link, label: 'Lab agent', linkedAt: new Date(START).toISOString() }
+    : undefined
   const vta = new VtaAgentController()
   vta.configure({
     now: () => clock,
@@ -133,7 +136,7 @@ function phone(options: { refuse?: string[]; link?: string } = {}) {
       clear: async () => undefined,
       list: async () => (link ? [link] : []),
       use: async (vtaDid: string) => {
-        link = { vtaDid, linkedAt: new Date(START).toISOString() }
+        link = { vtaDid, label: 'Lab agent', linkedAt: new Date(START).toISOString() }
       },
     }),
   })
