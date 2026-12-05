@@ -112,7 +112,7 @@ export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinA
     async startConnect(name) {
       agentName = name;
       await tapTestId(d, "MyAgent", 30000);
-      // My Agent shows one list of every agent (AiAgentsScreen's OneList); its one Connect opens the one scanner.
+      // My Agent lists the paired agents (AiAgentsScreen's HcpLaneList); its one Connect opens the one scanner.
       await tapTestId(d, "AgentListConnect", 60000);
       await waitForTestId(d, "ConnectScan", 60000);
     },

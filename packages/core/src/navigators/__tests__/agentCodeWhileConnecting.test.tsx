@@ -30,6 +30,7 @@ jest.mock('../inConnectedAgentsRoot', () => ({ inConnectedAgentsRoot: (Screen: u
 jest.mock('../../screens/agents/AgentChatScreen', () => mockOpen())
 jest.mock('../../screens/agents/AgentDetailsScreen', () => mockOpen())
 jest.mock('../../screens/agents/AgentMemoriesScreen', () => mockOpen())
+jest.mock('../../screens/agents/MemoryItemsScreen', () => mockOpen())
 jest.mock('../../screens/agents/HcpAgentDetailsScreen', () => mockOpen())
 jest.mock('../../screens/agents/HcpNewMemoryScreen', () => mockOpen())
 jest.mock('../../screens/agents/HcpWhatItSawScreen', () => mockOpen())
@@ -174,6 +175,7 @@ describe.each([
   ['a new memory', Screens.HcpNewMemory],
   ['an agent chat', Screens.AgentChat],
   ['the memories', Screens.AgentMemories],
+  ['a memory', Screens.MemoryItems],
   ["a Memory access agent's details", Screens.HcpAgentDetails],
   ['what it read', Screens.HcpWhatItSaw],
   ['Your profile', Screens.YourProfile],

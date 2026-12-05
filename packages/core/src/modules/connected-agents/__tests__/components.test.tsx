@@ -319,6 +319,10 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/useRoomPosts.ts -> rooms/mentions',
       'modules/rooms/useRoomSend.ts -> rooms/hooks',
       'modules/rooms/useRoomSend.ts -> rooms/mentions',
+      // One scan: the one request a site's code brings is held off Requests while "Connect" answers it, matched as
+      // the HCP flow matches it (`isHcpApprovalFor`). Read only, no words.
+      'modules/trust-tasks/module/scanHeldRequests.ts -> hcp/approvals',
+      'modules/trust-tasks/module/scanHeldRequests.ts -> hcp/types',
       'modules/trust-tasks/module/triggerLink.ts -> agentConnectFlag',
       // The link reader takes an agent-connect 0.2 code only while the D63 switch is on, and reads its `_m` with the
       // pairing's own mediator list. No words.
@@ -328,6 +332,8 @@ describe('ConnectedAgents words', () => {
       'modules/trust-tasks/module/vtaAsk.ts -> hcp/connectLink',
       // The "which VTA?" code reads only while agent connect is on.
       'modules/trust-tasks/module/vtaAskFlow.ts -> agentConnectFlag',
+      // A tap on the approvals push opens nothing over a connect under way (`connectInProgress`). No words.
+      'modules/trust-tasks/module/vtiLinks.ts -> agentCode',
       'modules/trust-tasks/module/vtiLinks.ts -> agentConnectFlag',
       // My devices marks a row that reads as an AI agent with the same "AI agent" tag (the existing Rooms.AgentBadge
       // string); such a row is there only when the AI agents screen does not offer it. No new words.
@@ -337,7 +343,10 @@ describe('ConnectedAgents words', () => {
       // Your profile (12-05): My VTA's row, only where the VTA serves HCP (the same gate as the AI agents' row).
       'modules/trust-tasks/screens/VtaAgentHome.tsx -> hcp/hcpFlag',
       'modules/trust-tasks/screens/VtaAgentHome.tsx -> hcp/useHcpLane',
-      // The "which VTA?" screen goes on to "Connect an agent" only while HCP is on (it is registered only then).
+      // The "which VTA?" screen goes on to "Connect an agent" only while HCP is on (it is registered only then). Just
+      // before, it holds that link's request off Requests for the flow's longest wait. No words.
+      'modules/trust-tasks/screens/VtaAsk.tsx -> hcp/approveFlow',
+      'modules/trust-tasks/screens/VtaAsk.tsx -> hcp/connectLink',
       'modules/trust-tasks/screens/VtaAsk.tsx -> hcp/hcpFlag',
       // My devices leaves a row to "AI agents" when this phone lists it there (listedAgents.ts): a read of the stored
       // records behind the agent-connect switch, and the list row's own rule for what it offers (`rowActions`, a pure
@@ -482,6 +491,14 @@ describe('ConnectedAgents words', () => {
       'screens/agents/LinkedAgentsPreviewScreen.tsx -> linked/screens/LinkedAgentDetailsView',
       'screens/agents/LinkedAgentsPreviewScreen.tsx -> linked/screens/LinkedAgentRow',
       'screens/agents/LinkedAgentsPreviewScreen.tsx -> linked/screens/LinkedRevokeSheet',
+      // A memory's items (step 7.31 part 2), and "Add to my profile" (§3.19): drawn only where the VTA serves HCP, and
+      // sent only through "Add a note"'s own save.
+      'screens/agents/MemoryItemsScreen.tsx -> ConnectedAgentsProvider',
+      'screens/agents/MemoryItemsScreen.tsx -> hcp/hooks',
+      'screens/agents/MemoryItemsScreen.tsx -> hcp/useHcpLane',
+      'screens/agents/MemoryItemsScreen.tsx -> memoryItems',
+      'screens/agents/MemoryItemsScreen.tsx -> screens/AddToProfileSheet',
+      'screens/agents/MemoryItemsScreen.tsx -> screens/MemoryItemsView',
       // Your profile (12-05): the person's notes and every HCP reader, with Revoke, What it read and Remove; never as AI
       // agents. The readers' rows say whether each was made through the VTA linked now.
       'screens/agents/YourProfileScreen.tsx -> ConnectedAgentsProvider',
@@ -620,7 +637,7 @@ describe('AgentContactCard', () => {
 })
 
 describe('AgentStatusChip', () => {
-  it('says each of the seven statuses in words', () => {
+  it('says each of the eight statuses in words', () => {
     const words = AGENT_STATUSES.map((status) => {
       const tree = show(
         status === 'connectedUntil' ? (
@@ -636,6 +653,7 @@ describe('AgentStatusChip', () => {
       'ConnectedAgents.ConnectedUntil',
       'ConnectedAgents.StatusUnreachable',
       'ConnectedAgents.StatusExpired',
+      'ConnectedAgents.StatusAccessEnded',
       'ConnectedAgents.StatusNotFinished',
       'ConnectedAgents.StatusRevokeNotConfirmed',
       'ConnectedAgents.StatusRevoked',

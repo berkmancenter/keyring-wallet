@@ -104,6 +104,7 @@ const AGENTS = [
   Screens.AgentDetails,
   Screens.ConnectAgent,
   Screens.AgentMemories,
+  Screens.MemoryItems,
   Screens.AgentChat,
   Screens.VtaRequests,
 ]
@@ -200,7 +201,7 @@ describe('"My VTA" under Settings', () => {
     setAgentConnectEnabled(true)
     const moved = stackOf(<VtaStack />)
     // §7.16's second entrance (backlog 4 part 1): the VTA home's "Your memories" opens the list in this stack.
-    expect(moved.names).toEqual([...MOVED, ...ROOMS, Screens.AgentMemories])
+    expect(moved.names).toEqual([...MOVED, ...ROOMS, Screens.AgentMemories, Screens.MemoryItems])
     expect(moved.initial).toBe(before.initial)
     // The same components: the list is one function both stacks call, not a copy.
     const components = (screens: Registered[]) => screens.map((s) => s.component)
@@ -216,7 +217,7 @@ describe('"My VTA" under Settings', () => {
     try {
       const moved = stackOf(<VtaStack />)
       const HCP = [Screens.YourProfile, Screens.HcpNewMemory, Screens.HcpWhatItSaw, Screens.HcpAgentDetails]
-      expect(moved.names).toEqual([...MOVED, ...ROOMS, Screens.AgentMemories, ...HCP])
+      expect(moved.names).toEqual([...MOVED, ...ROOMS, Screens.AgentMemories, Screens.MemoryItems, ...HCP])
       const named = (name: Screens) => moved.screens.find((s) => s.name === name)
       expect((named(Screens.YourProfile)?.component as React.FC).displayName).toBe(
         'InConnectedAgentsRoot(YourProfileScreen)'
@@ -248,6 +249,20 @@ describe('"My VTA" under Settings', () => {
     // Control: the tab registers the same screen under the same title.
     const tab = stackOf(<MyAgentStack />).screens.find((s) => s.name === Screens.AgentMemories)
     expect(tab?.options).toEqual(memories?.options)
+  })
+
+  it('a memory (step 7.31 part 2) in VtaStack is the agent screen inside the root, titled by its name or "Unnamed memory", as in the tab', () => {
+    setAgentConnectEnabled(true)
+    const items = stackOf(<VtaStack />).screens.find((s) => s.name === Screens.MemoryItems)
+    expect((items?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(MemoryItemsScreen)')
+    const title = (screen: Registered | undefined, params: { memoryId: string; name?: string }) =>
+      (screen?.options as (o: { route: { params: typeof params } }) => { title?: string })({ route: { params } }).title
+    expect(title(items, { memoryId: 'keyring-memory-aaaa', name: 'Education' })).toBe('Education')
+    expect(title(items, { memoryId: 'keyring-memory-aaaa' })).toBe('ConnectedAgents.UnnamedMemory')
+    // Control: the tab registers it with the same titles, never the id.
+    const tab = stackOf(<MyAgentStack />).screens.find((s) => s.name === Screens.MemoryItems)
+    expect(title(tab, { memoryId: 'keyring-memory-aaaa', name: 'Education' })).toBe('Education')
+    expect(title(tab, { memoryId: 'keyring-memory-aaaa' })).toBe('ConnectedAgents.UnnamedMemory')
   })
 
   it('no screen in the moved stack calls the VTA "your agent" without its header saying "My VTA" (§7.8)', () => {

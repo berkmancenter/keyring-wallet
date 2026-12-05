@@ -299,9 +299,10 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & HcpLaneListProps> = ({ navig
     else go()
   }
 
-  // "Remove all past agents" (12-05): every revoked or expired agent here; never a connected one. Asked once, for all
-  // of them. The readers of the profile are not agents: their ended rows are on Your profile.
-  const past = agents.filter((a) => a.status === 'revoked' || a.status === 'expired')
+  // "Remove all past agents" (12-05): every revoked or expired agent here, and every one whose access ended; never a
+  // connected one. Asked once, for all of them. The readers of the profile are not agents: their ended rows are on
+  // Your profile.
+  const past = agents.filter((a) => a.status === 'revoked' || a.status === 'expired' || a.status === 'accessEnded')
   const pastCount = past.length
   const removeAllPast = () =>
     Alert.alert(t('ConnectedAgents.RemoveAllPastTitle'), t('ConnectedAgents.RemoveAllPastBody', { count: pastCount }), [

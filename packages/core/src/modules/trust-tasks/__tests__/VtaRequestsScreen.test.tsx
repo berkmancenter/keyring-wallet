@@ -175,12 +175,64 @@ describe('Requests', () => {
           { vtaDid: 'did:webvh:example:vta', label: 'Home' },
           { vtaDid: WORK, label: 'Work' },
         ],
+        otherRequests: { [WORK]: { approvals: [], reachable: false, at: 0 } },
+      })
+      const tree = await show()
+      fireEvent.press(tree.getByTestId(id(`RequestsUnlink_${WORK}`)))
+      expect(navigation.navigate).toHaveBeenCalledWith(Screens.VtaAgentSettings)
+    })
+
+    // An agent that no longer exists, with nothing waiting, is left to Agent settings (its "Other agents" row unlinks
+    // it); Requests lists only what can still be acted on here.
+    it('an agent found gone, with nothing waiting, is not on Requests', async () => {
+      jest.spyOn(vtaAgent, 'lookAtOtherAgents').mockResolvedValue(undefined)
+      controller.set({
+        agents: [
+          { vtaDid: 'did:webvh:example:vta', label: 'Home' },
+          { vtaDid: WORK, label: 'Work' },
+        ],
         otherRequests: { [WORK]: { approvals: [], reachable: false, gone: true, at: 0 } },
       })
       const tree = await show()
+      expect(tree.queryByTestId(id(`RequestsOther_${WORK}`))).toBeNull()
+      expect(tree.queryByTestId(id(`RequestsUnlink_${WORK}`))).toBeNull()
+      expect(tree.queryByTestId(id('RequestsOtherAgents'))).toBeNull()
+    })
+
+    it('CONTROL: a gone agent next to an unreachable one: only the unreachable one is listed, with its Unlink', async () => {
+      const ELSE = 'did:webvh:example:requests-else-vta'
+      jest.spyOn(vtaAgent, 'lookAtOtherAgents').mockResolvedValue(undefined)
+      controller.set({
+        agents: [
+          { vtaDid: 'did:webvh:example:vta', label: 'Home' },
+          { vtaDid: WORK, label: 'Work' },
+          { vtaDid: ELSE, label: 'Else' },
+        ],
+        otherRequests: {
+          [WORK]: { approvals: [], reachable: false, gone: true, at: 0 },
+          [ELSE]: { approvals: [], reachable: false, at: 0 },
+        },
+      })
+      const tree = await show()
+      expect(tree.queryByTestId(id(`RequestsOther_${WORK}`))).toBeNull()
+      expect(tree.getByTestId(id(`RequestsOther_${ELSE}`))).toHaveTextContent(/Requests\.OtherUnreachable/)
+      expect(tree.getByTestId(id(`RequestsUnlink_${ELSE}`))).toBeTruthy()
+    })
+
+    // The controller empties a gone agent's requests, so this is the screen's own rule, not a state seen today: only a
+    // gone agent with NOTHING waiting is left out.
+    it('CONTROL: a gone agent with a request still waiting stays on Requests, with its switch', async () => {
+      jest.spyOn(vtaAgent, 'lookAtOtherAgents').mockResolvedValue(undefined)
+      controller.set({
+        agents: [
+          { vtaDid: 'did:webvh:example:vta', label: 'Home' },
+          { vtaDid: WORK, label: 'Work' },
+        ],
+        otherRequests: { [WORK]: { approvals: [pendingAt('w1')], reachable: false, gone: true, at: 0 } },
+      })
+      const tree = await show()
       expect(tree.getByTestId(id(`RequestsOther_${WORK}`))).toHaveTextContent(/Requests\.OtherGone/)
-      fireEvent.press(tree.getByTestId(id(`RequestsUnlink_${WORK}`)))
-      expect(navigation.navigate).toHaveBeenCalledWith(Screens.VtaAgentSettings)
+      expect(tree.getByTestId(id(`RequestsSwitch_${WORK}`))).toBeTruthy()
     })
 
     it('CONTROL: an agent that was reached offers no Unlink', async () => {
@@ -437,8 +489,57 @@ describe('Requests', () => {
     await act(async () => {
       jest.advanceTimersByTime(QUIET_MS + 1000)
     })
+    expect(tree.getByTestId(id('RequestsBackToAgent'))).toHaveTextContent('Requests.BackToAgent')
     fireEvent.press(tree.getByTestId(id('RequestsBackToAgent')))
     expect(navigation.goBack).not.toHaveBeenCalled()
     expect(navigation.replace).toHaveBeenCalledWith(Screens.VtaAgent)
+  })
+
+  describe('the way back says where it goes', () => {
+    const quiet = async () => {
+      const tree = await show()
+      await act(async () => {
+        jest.advanceTimersByTime(QUIET_MS + 1000)
+      })
+      return tree
+    }
+
+    it('with nothing under it in a stack that has the AI agents: "Back to AI agents", and it goes there', async () => {
+      navigation.getState = jest.fn(() => ({ index: 0, routeNames: [Screens.AiAgents, Screens.VtaRequests] }))
+      const tree = await quiet()
+      expect(tree.getByTestId(id('RequestsBackToAgent'))).toHaveTextContent('Requests.BackToAiAgents')
+      fireEvent.press(tree.getByTestId(id('RequestsBackToAgent')))
+      expect(navigation.replace).toHaveBeenCalledWith(Screens.AiAgents)
+    })
+
+    it('over the AI agents: "Back to AI agents", and back goes to them', async () => {
+      navigation.getState = jest.fn(() => ({
+        index: 1,
+        routeNames: [Screens.AiAgents, Screens.VtaAgent, Screens.VtaRequests],
+        routes: [{ name: Screens.AiAgents }, { name: Screens.VtaRequests }],
+      }))
+      const tree = await quiet()
+      expect(tree.getByTestId(id('RequestsBackToAgent'))).toHaveTextContent('Requests.BackToAiAgents')
+      fireEvent.press(tree.getByTestId(id('RequestsBackToAgent')))
+      expect(navigation.goBack).toHaveBeenCalledTimes(1)
+    })
+
+    it('CONTROL: over "Your agent", in that same stack, it keeps "Back to your agent"', async () => {
+      navigation.getState = jest.fn(() => ({
+        index: 2,
+        routeNames: [Screens.AiAgents, Screens.VtaAgent, Screens.VtaRequests],
+        routes: [{ name: Screens.AiAgents }, { name: Screens.VtaAgent }, { name: Screens.VtaRequests }],
+      }))
+      const tree = await quiet()
+      expect(tree.getByTestId(id('RequestsBackToAgent'))).toHaveTextContent('Requests.BackToAgent')
+    })
+
+    it('after a decision, the button says it too', async () => {
+      navigation.getState = jest.fn(() => ({ index: 0, routeNames: [Screens.AiAgents, Screens.VtaRequests] }))
+      controller.set({ approvals: [request('a')] })
+      const tree = await show()
+      await act(async () => fireEvent.press(tree.getByTestId(id('ApproveConsentButton'))))
+      expect(tree.getByTestId(id('RequestsBackToAgent'))).toHaveTextContent('Requests.BackToAiAgents')
+    })
   })
 })

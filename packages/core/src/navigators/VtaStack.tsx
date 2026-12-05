@@ -62,6 +62,7 @@ import AgentMemoriesScreen from '../screens/agents/AgentMemoriesScreen'
 import HcpAgentDetailsScreen from '../screens/agents/HcpAgentDetailsScreen'
 import HcpNewMemoryScreen from '../screens/agents/HcpNewMemoryScreen'
 import HcpWhatItSawScreen from '../screens/agents/HcpWhatItSawScreen'
+import MemoryItemsScreen from '../screens/agents/MemoryItemsScreen'
 import YourProfileScreen from '../screens/agents/YourProfileScreen'
 import { MyAgentStackParams, Screens } from '../types/navigators'
 
@@ -322,6 +323,8 @@ export function roomScreens(
 
 /** "Your memories" (step 7.16) in the moved stack, inside the agent-connect services as in `MyAgentStack`. */
 const AgentMemories = inConnectedAgentsRoot(AgentMemoriesScreen)
+/** One memory, opened from a row of "Your memories" (step 7.31 part 2), in the same root. */
+const MemoryItems = inConnectedAgentsRoot(MemoryItemsScreen)
 /** "Your profile" (12-05) in the moved stack, and the HCP screens it opens, inside the agent-connect services too. */
 const YourProfile = inConnectedAgentsRoot(YourProfileScreen)
 const HcpNewMemory = inConnectedAgentsRoot(HcpNewMemoryScreen)
@@ -364,6 +367,14 @@ const VtaStack: React.FC<VtaStackProps> = () => {
         name={Screens.AgentMemories}
         component={AgentMemories}
         options={{ title: t('ConnectedAgents.MemoriesTitle'), ...ScreenOptionsDictionary[Screens.AgentMemories] }}
+      />
+      <Stack.Screen
+        name={Screens.MemoryItems}
+        component={MemoryItems}
+        options={({ route }) => ({
+          title: route.params.name ?? t('ConnectedAgents.UnnamedMemory'),
+          ...ScreenOptionsDictionary[Screens.MemoryItems],
+        })}
       />
       {hcp ? (
         <>

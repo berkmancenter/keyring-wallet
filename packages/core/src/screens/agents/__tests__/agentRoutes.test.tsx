@@ -54,6 +54,8 @@ import AgentMemoriesScreen from '../AgentMemoriesScreen'
 import AiAgentsScreen, { LIST_LOAD_WAIT_MS } from '../AiAgentsScreen'
 import ConnectAgentScreen from '../ConnectAgentScreen'
 import { vtaAgent } from '../../../modules/trust-tasks/module/vtaAgent'
+import { holdForScan, isHeldForScan, releaseScanHold } from '../../../modules/trust-tasks/module/scanHeldRequests'
+import { hcpApproval } from '../../../modules/connected-agents/hcp/__tests__/fixtures/hcpApproval'
 import AgentDetailsView from '../../../modules/connected-agents/screens/AgentDetailsView'
 import ConnectedView from '../../../modules/connected-agents/screens/ConnectedView'
 import { formatAgentTime, retryPendingTitle } from '../AgentDetailsScreen'
@@ -64,7 +66,7 @@ import { hcpText } from '../../../modules/connected-agents/hcp/copy'
 import { HCP_WAIT_SHOWN_MS } from '../../../modules/connected-agents/hcp/screens/HcpConnectFlowView'
 import { removalsForTests } from '../../../modules/connected-agents/removals'
 import HcpAgentDetailsScreen from '../HcpAgentDetailsScreen'
-import HcpConnectScreen from '../HcpConnectScreen'
+import HcpConnectScreen, { hcpNamePrefill } from '../HcpConnectScreen'
 import HcpNewMemoryScreen, { hcpMemoryLanguageOf } from '../HcpNewMemoryScreen'
 import HcpWhatItSawScreen from '../HcpWhatItSawScreen'
 import YourProfileScreen from '../YourProfileScreen'
@@ -124,6 +126,7 @@ jest.mock('../../../modules/connected-agents/ConnectedAgentsProvider', () => {
     'useAgentPairing',
     'useConnectGuard',
     'useMemories',
+    'useListedMemories',
     'useMemoryCounts',
     'useMemoryNamesFailed',
     'usePersonas',
@@ -342,6 +345,12 @@ beforeEach(() => {
     memories: [{ id: 'keyring-memory-a', name: 'Work', containsOthers: false }],
     loading: false,
     create: jest.fn(async () => ({ ok: false, code: 'failed' })),
+  }))
+  mockHooks.useListedMemories = jest.fn(() => ({
+    memories: [{ id: 'keyring-memory-a', name: 'Work' }],
+    loading: false,
+    failed: false,
+    refresh: jest.fn(async () => undefined),
   }))
   mockHooks.useMemoryCounts = jest.fn(() => [])
   mockHooks.useMemoryNamesFailed = jest.fn(() => ({ failed: false, retry: jest.fn(async () => undefined) }))
@@ -2016,6 +2025,139 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(view.getByTestId(id('HcpConnectWaiting'))).toBeTruthy()
     })
 
+    // After a site's "which VTA?" code (VtaAsk): the name that code gave is offered, never the plugin's default
+    // "AI agent", and the step says it is not checked. `site` is carried, and nothing reads it yet.
+    describe('the name a "which VTA?" code gave', () => {
+      const LINK_PARTS = { clientVid: HCP_CLIENT, uuid: HCP_UUID, threadId: `urn:uuid:${HCP_UUID}` }
+      const open = (params: Record<string, unknown>) => {
+        const flow = hcpFlow()
+        mockHooks.useHcpApproveFlow = jest.fn(() => flow)
+        const view = show(<HcpConnectScreen {...screenProps(navigation(), params)} />)
+        return { view, flow }
+      }
+      const field = (view: ReturnType<typeof show>) => view.getByTestId(id('HcpConnectNameField')).props.value
+      const go = (view: ReturnType<typeof show>) => fireEvent.press(view.getByTestId(id('HcpConnectNameContinue')))
+
+      const goLabel = (view: ReturnType<typeof show>) =>
+        fireEvent.press(view.getByTestId(id('HcpConnectLabelContinue')))
+
+      it('with a name: nothing to type, "Connect “…”", the unchecked line, and Continue starts with that name', () => {
+        const { view, flow } = open({ link: HCP_LINK, site: true, label: 'Notes site' })
+        expect(view.queryByTestId(id('HcpConnectNameField'))).toBeNull()
+        expect(view.getByTestId(id('HcpConnectLabelTitle')).props.children).toBe('ConnectedAgents.HcpConnectLabelTitle')
+        expect(view.getByTestId(id('HcpConnectNameUnverified'))).toBeTruthy()
+        expect(view.getByText('VtaAsk.Unverified')).toBeTruthy()
+        // Never "agent" on this path.
+        expect(view.queryByText('ConnectedAgents.NameThisAgent')).toBeNull()
+        expect(view.queryByText('ConnectedAgents.ConnectAnAgent')).toBeNull()
+        goLabel(view)
+        expect(flow.start).toHaveBeenCalledWith({ name: 'Notes site', link: LINK_PARTS })
+      })
+
+      it('"Change name" opens the field with the name in it, editable, and says it is not checked', () => {
+        const { view, flow } = open({ link: HCP_LINK, label: 'Notes site' })
+        fireEvent.press(view.getByTestId(id('HcpConnectChangeName')))
+        expect(view.queryByTestId(id('HcpConnectLabel'))).toBeNull()
+        expect(field(view)).toBe('Notes site')
+        expect(view.getByText('ConnectedAgents.HcpNameThisSite')).toBeTruthy()
+        expect(view.getByTestId(id('HcpConnectNameUnverified'))).toBeTruthy()
+        fireEvent.changeText(view.getByTestId(id('HcpConnectNameField')), 'My own name')
+        go(view)
+        expect(flow.start).toHaveBeenCalledWith({ name: 'My own name', link: LINK_PARTS })
+      })
+
+      it.each([
+        ['"AI agent"', 'AI agent'],
+        ['" ai AGENT "', ' ai AGENT '],
+        ['"AI AGENT"', 'AI AGENT'],
+      ])('the plugin\'s default name %s counts as no name: the empty field, "Name this site"', (_what, label) => {
+        const { view } = open({ link: HCP_LINK, label })
+        expect(view.queryByTestId(id('HcpConnectLabel'))).toBeNull()
+        expect(field(view)).toBe('')
+        expect(view.getByText('ConnectedAgents.HcpNameThisSite')).toBeTruthy()
+        expect(view.queryByTestId(id('HcpConnectNameUnverified'))).toBeNull()
+      })
+
+      it('control: with no name given (the AI agents scanner), the field starts empty under "Name this site"', () => {
+        const { view } = open({ link: HCP_LINK })
+        expect(view.queryByTestId(id('HcpConnectLabel'))).toBeNull()
+        expect(field(view)).toBe('')
+        expect(view.getByText('ConnectedAgents.HcpNameThisSite')).toBeTruthy()
+        expect(view.queryByText('ConnectedAgents.NameThisAgent')).toBeNull()
+        expect(view.queryByTestId(id('HcpConnectNameUnverified'))).toBeNull()
+      })
+
+      it('hcpNamePrefill: sanitised, trimmed, and never the default', () => {
+        expect(hcpNamePrefill(undefined)).toBeUndefined()
+        expect(hcpNamePrefill('')).toBeUndefined()
+        expect(hcpNamePrefill('AI agent')).toBeUndefined()
+        expect(hcpNamePrefill('  ai agent  ')).toBeUndefined()
+        expect(hcpNamePrefill('AI agents')).toBe('AI agents')
+        expect(hcpNamePrefill(' Test\u202esite ')).toBe('Testsite')
+      })
+    })
+
+    // The one-scan hold (VtaAsk sets it): the request is off Requests while this screen answers it, and back in
+    // Requests once the flow has ended, however, or the screen has closed.
+    describe("the one-scan hold on this link's request", () => {
+      const LINK_PARTS = { clientVid: HCP_CLIENT, uuid: HCP_UUID, threadId: `urn:uuid:${HCP_UUID}` }
+      const REQUEST = hcpApproval()
+      beforeEach(() => holdForScan(LINK_PARTS, Date.now() + 5 * 60 * 1000))
+      afterEach(() => releaseScanHold())
+      const named = (state: Record<string, unknown>) => {
+        mockHooks.useHcpApproveFlow = jest.fn(() => hcpFlow(state))
+        const view = show(<HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK, label: 'Notes site' })} />)
+        expect(isHeldForScan(REQUEST)).toBe(true)
+        fireEvent.press(view.getByTestId(id('HcpConnectLabelContinue')))
+        return view
+      }
+
+      it.each([
+        [{ state: 'cancelled', message: { key: 'ApproveCancelled' } }],
+        [{ state: 'failed', error: 'declined', message: { key: 'ApproveNotApproved' } }],
+        [{ state: 'expired', message: { key: 'CodeExpired' } }],
+        [{ state: 'wrongNumber', message: { key: 'WrongNumber' } }],
+        [{ state: 'approved', view: HCP_VIEW }],
+      ])('ends when the flow ends (%j): the request shows in Requests again', (state) => {
+        const view = named(state)
+        expect(isHeldForScan(REQUEST)).toBe(false)
+        view.unmount()
+      })
+
+      it.each(['waiting', 'numberEntry', 'approve', 'approving'])(
+        'control: lasts while the flow runs (%s), and ends when the screen closes',
+        (state) => {
+          const view = named({ state, view: HCP_VIEW })
+          expect(isHeldForScan(REQUEST)).toBe(true)
+          view.unmount()
+          expect(isHeldForScan(REQUEST)).toBe(false)
+        }
+      )
+
+      it('Cancel on the name step: the screen closes, and the request shows again', () => {
+        mockHooks.useHcpApproveFlow = jest.fn(() => hcpFlow())
+        const nav = navigation()
+        const view = show(<HcpConnectScreen {...screenProps(nav, { link: HCP_LINK })} />)
+        fireEvent.press(view.getByTestId(id('HcpConnectNameCancel')))
+        expect(nav.navigate).toHaveBeenCalledWith(Screens.AiAgents)
+        view.unmount()
+        expect(isHeldForScan(REQUEST)).toBe(false)
+      })
+
+      it("control: another scan's hold is left as it is", () => {
+        releaseScanHold()
+        const other = { clientVid: HCP_CLIENT, uuid: 'x', threadId: 'urn:uuid:0f8c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f' }
+        holdForScan(other, Date.now() + 5 * 60 * 1000)
+        const otherRequest = hcpApproval({ parentThreadId: other.threadId })
+        mockHooks.useHcpApproveFlow = jest.fn(() => hcpFlow({ state: 'expired', message: { key: 'CodeExpired' } }))
+        const view = show(<HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK })} />)
+        fireEvent.changeText(view.getByTestId(id('HcpConnectNameField')), 'Notes helper')
+        fireEvent.press(view.getByTestId(id('HcpConnectNameContinue')))
+        view.unmount()
+        expect(isHeldForScan(otherRequest)).toBe(true)
+      })
+    })
+
     it('an empty name does not start the flow, and Cancel goes back to AI agents', () => {
       const flow = hcpFlow()
       mockHooks.useHcpApproveFlow = jest.fn(() => flow)
@@ -3416,9 +3558,25 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
       const view = show(<ConnectAgentScreen {...screenProps(navigation(), params)} />)
       fireEvent.changeText(view.getByTestId(id('ConnectAgentName')), 'Notes helper')
       const started = () => (pairing.start as jest.Mock).mock.calls.map(([c]) => c.ownerPersonaDid)
+      const choices = () => (pairing.start as jest.Mock).mock.calls.map(([c]) => c)
       const press = () => fireEvent.press(view.getByTestId(id('ConnectAgentContinue')))
-      return { view, started, press }
+      return { view, started, choices, press }
     }
+
+    it('opened by Connect again: the old row the pairing comes from goes with it, as againFrom', () => {
+      const { choices, press } = open([BROOK], { againFrom: 'did:key:old-agent' })
+      press()
+      expect(choices()).toEqual([
+        expect.objectContaining({ againFrom: 'did:key:old-agent', ownerPersonaDid: BROOK.did }),
+      ])
+    })
+
+    it('CONTROL: opened by Connect, the pairing carries no againFrom', () => {
+      const { choices, press } = open([BROOK])
+      press()
+      expect(choices()).toHaveLength(1)
+      expect(choices()[0]).not.toHaveProperty('againFrom')
+    })
 
     it('two personas: "Acting as" is asked, and the one picked is the one the pairing acts for', () => {
       const { view, started, press } = open([BROOK, COLLEGE])
@@ -3738,6 +3896,13 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
 })
 
 describe('AgentMemoriesScreen', () => {
+  // A translation spy one test sets is put back whatever that test came to, so its failure fails nothing else.
+  let spy: jest.SpyInstance | undefined
+  afterEach(() => {
+    spy?.mockRestore()
+    spy = undefined
+  })
+
   it('draws the memories, and Delete previews, opens the sheet, and removes only from its Delete', async () => {
     const del = {
       preview: jest.fn(async () => ({
@@ -3761,6 +3926,58 @@ describe('AgentMemoriesScreen', () => {
       fireEvent.press(view.getByTestId(id('DeleteMemoryConfirm')))
     })
     await waitFor(() => expect(del.remove).toHaveBeenCalledWith('keyring-memory-a', true))
+  })
+
+  it('lists an unnamed memory as "Unnamed memory" and deletes it by its id, the sheet never naming the id (§3.19)', async () => {
+    spy = withKeyParams()
+    const UNNAMED = 'keyring-memory-n0nameyet'
+    mockHooks.useListedMemories = jest.fn(() => ({
+      memories: [{ id: 'keyring-memory-a', name: 'Work' }, { id: UNNAMED }],
+      loading: false,
+      failed: false,
+      refresh: jest.fn(async () => undefined),
+    }))
+    const del = {
+      preview: jest.fn(async () => ({
+        ok: true,
+        count: { ok: true, count: 2, complete: true },
+        overWarning: false,
+        agents: [],
+      })),
+      remove: jest.fn(async () => ({ ok: true, recordsNotUpdated: 0 })),
+    }
+    mockHooks.useDeleteMemory = jest.fn(() => del)
+    const view = show(<AgentMemoriesScreen {...screenProps(navigation())} />)
+    expect(view.getByText('ConnectedAgents.UnnamedMemory')).toBeTruthy()
+    expect(mockHooks.useMemoryCounts).toHaveBeenCalledWith('memories-list', ['keyring-memory-a', UNNAMED])
+    // The list is the screen's own hook: the picker's is not what it lists.
+    expect(mockHooks.useMemories).not.toHaveBeenCalled()
+    fireEvent.press(view.getAllByTestId(id('MemoriesListDelete'))[1])
+    await waitFor(() => expect(view.getByTestId(id('DeleteMemoryConfirm'))).toBeTruthy())
+    expect(del.preview).toHaveBeenCalledWith(UNNAMED)
+    expect(view.getByText('ConnectedAgents.DeleteMemoryTitle {"memory":"ConnectedAgents.UnnamedMemory"}')).toBeTruthy()
+    expect(view.queryByText(new RegExp(UNNAMED))).toBeNull()
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('DeleteMemoryConfirm')))
+    })
+    await waitFor(() => expect(del.remove).toHaveBeenCalledWith(UNNAMED, true))
+  })
+
+  it("CONTROL: a named memory's sheet names it by its name", async () => {
+    spy = withKeyParams()
+    mockHooks.useDeleteMemory = jest.fn(() => ({
+      preview: jest.fn(async () => ({
+        ok: true,
+        count: { ok: true, count: 1, complete: true },
+        overWarning: false,
+        agents: [],
+      })),
+      remove: jest.fn(async () => ({ ok: true, recordsNotUpdated: 0 })),
+    }))
+    const view = show(<AgentMemoriesScreen {...screenProps(navigation())} />)
+    fireEvent.press(view.getByTestId(id('MemoriesListDelete')))
+    await waitFor(() => expect(view.getByText('ConnectedAgents.DeleteMemoryTitle {"memory":"Work"}')).toBeTruthy())
+    expect(view.queryByText(/UnnamedMemory/)).toBeNull()
   })
 })
 
@@ -3796,7 +4013,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     setAgentConnectEnabled(false)
     const names = stack().map((s) => s.name)
     expect(names).toContain(Screens.MyAgent)
-    for (const name of [...AGENT_SCREENS, ...HCP_SCREENS]) expect(names).not.toContain(name)
+    for (const name of [...AGENT_SCREENS, Screens.MemoryItems, ...HCP_SCREENS]) expect(names).not.toContain(name)
   })
 
   it('control: with HCP on but agent connect off, the stack is still as it was', () => {
@@ -3804,7 +4021,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     setHcpEnabled(true)
     const names = stack().map((s) => s.name)
     expect(names).toContain(Screens.MyAgent)
-    for (const name of [...AGENT_SCREENS, ...HCP_SCREENS]) expect(names).not.toContain(name)
+    for (const name of [...AGENT_SCREENS, Screens.MemoryItems, ...HCP_SCREENS]) expect(names).not.toContain(name)
   })
 
   it('with HCP on too, HcpConnect is registered after the four and the chat, inside the root, titled as Connect', () => {
@@ -3812,11 +4029,15 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     setHcpEnabled(true)
     const screens = stack()
     const names = screens.map((s) => s.name)
-    // The base gained the agent chat (step 7.9) after the four since #1206 was written; HCP's routes follow it.
-    expect(names.slice(0, 6)).toEqual([...AGENT_SCREENS, Screens.AgentChat, Screens.HcpConnect])
+    // The base gained the agent chat (step 7.9) after the four since #1206 was written, and one memory's screen
+    // (MemoryItems) right after Your memories, which opens it; HCP's routes follow the chat.
+    expect(names.slice(0, 7)).toEqual([...AGENT_SCREENS, Screens.MemoryItems, Screens.AgentChat, Screens.HcpConnect])
     const hcp = screens.find((s) => s.name === Screens.HcpConnect)
     expect((hcp?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(HcpConnectScreen)')
-    expect((hcp?.options as { title: string }).title).toBe('ConnectedAgents.ConnectAnAgent')
+    // A neutral header: what was scanned may be a site. Control: the base pairing keeps "Connect an agent".
+    expect((hcp?.options as { title: string }).title).toBe('ConnectedAgents.HcpConnectHeader')
+    const base = screens.find((s) => s.name === Screens.ConnectAgent)
+    expect((base?.options as { title: string }).title).toBe('ConnectedAgents.ConnectAnAgent')
   })
 
   it('with HCP on too, HcpNewMemory is registered after HcpConnect, inside the root, titled Add a note', () => {
@@ -3939,7 +4160,10 @@ describe('ListContacts with the agents', () => {
     try {
       const view = show(<ListContacts />)
       const card = view.queryByTestId(id('AgentContactCard'))
-      expect([status, card !== null]).toEqual([status, !['expired', 'revoked', 'notFinished'].includes(status)])
+      expect([status, card !== null]).toEqual([
+        status,
+        !['expired', 'accessEnded', 'revoked', 'notFinished'].includes(status),
+      ])
       if (!card) return
       const nav = useNavigation()
       ;(nav.navigate as jest.Mock).mockClear()

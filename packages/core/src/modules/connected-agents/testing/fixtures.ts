@@ -133,6 +133,13 @@ export const RECORD_FOR_STATUS: Record<AgentStatus, { record: AgentConnection; r
       expiresAt: new Date(FIXTURE_NOW - HOUR).toISOString(),
     }),
   },
+  accessEnded: {
+    record: agentRecord({
+      id: 'did:key:z6MkAccessEnded',
+      name: 'Gone helper',
+      entryGoneAt: new Date(FIXTURE_NOW - HOUR).toISOString(),
+    }),
+  },
   notFinished: { record: agentRecord({ id: 'did:key:z6MkStudyBuddy', name: 'Study buddy', state: 'notFinished' }) },
   revokeNotConfirmed: {
     record: agentRecord({ id: 'did:key:z6MkNotConfirmed', name: 'Not confirmed', state: 'revoking' }),

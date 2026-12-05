@@ -8,14 +8,16 @@ import { testIdWithKey } from '../../../utils/testable'
 import { AGENT_COLORS } from './agentStyle'
 
 /**
- * The seven statuses an agent's row can show (§6, "Agent list rows"), in the plan's order. "connectedUntil" is a
- * temporary agent and needs its end time; "unreachable" reads "Not connected right now".
+ * The statuses an agent's row can show (§6, "Agent list rows"), in the plan's order, with "accessEnded" (12-05) after
+ * "expired". "connectedUntil" is a temporary agent and needs its end time; "unreachable" reads "Not connected right
+ * now"; "accessEnded" reads "Access ended".
  */
 export const AGENT_STATUSES = [
   'connected',
   'connectedUntil',
   'unreachable',
   'expired',
+  'accessEnded',
   'notFinished',
   'revokeNotConfirmed',
   'revoked',
@@ -31,6 +33,7 @@ export const STATUS_TONE: Record<AgentStatus, Tone> = {
   unreachable: 'warn',
   revokeNotConfirmed: 'warn',
   expired: 'quiet',
+  accessEnded: 'quiet',
   notFinished: 'quiet',
   revoked: 'quiet',
 }
@@ -95,6 +98,8 @@ export function statusLabel(
       return t('ConnectedAgents.StatusUnreachable')
     case 'expired':
       return t('ConnectedAgents.StatusExpired')
+    case 'accessEnded':
+      return t('ConnectedAgents.StatusAccessEnded')
     case 'notFinished':
       return t('ConnectedAgents.StatusNotFinished')
     case 'revokeNotConfirmed':

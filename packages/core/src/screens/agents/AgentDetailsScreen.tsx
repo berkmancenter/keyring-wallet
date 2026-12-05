@@ -85,6 +85,7 @@ export function agentRow(agent: ListedAgent): AgentDetailsData {
     ownerName: agent.ownerName ?? '',
     memories: agent.memories,
     pending: agent.pending,
+    ...(agent.createdAt ? { createdAt: agent.createdAt } : {}),
   }
 }
 
@@ -127,8 +128,8 @@ export function askKeepConnected(t: ReturnType<typeof useTranslation>['t'], name
 }
 
 /**
- * Remove, as the list and the details start it (12-05): a revoked or expired agent is asked about first, and `remove`
- * runs only on Remove; Cancel removes nothing. One not finished is removed at once, as before. The name is shown as
+ * Remove, as the list and the details start it (12-05): a revoked or expired agent, or one whose access ended, is asked
+ * about first, and `remove` runs only on Remove; Cancel removes nothing. One not finished is removed at once, as before. The name is shown as
  * typed (i18next's escaping would print an apostrophe as &#39;).
  */
 export function removeAsking(
@@ -136,7 +137,7 @@ export function removeAsking(
   agent: Pick<AgentDetailsData, 'name' | 'status'>,
   remove: () => void
 ): void {
-  if (agent.status !== 'revoked' && agent.status !== 'expired') {
+  if (agent.status !== 'revoked' && agent.status !== 'expired' && agent.status !== 'accessEnded') {
     remove()
     return
   }

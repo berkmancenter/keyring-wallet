@@ -124,6 +124,8 @@ export enum Screens {
   // What is on the person's profile (their HCP notes) and who can read it: every HCP reader, never an AI agent row.
   YourProfile = 'Your profile',
   AgentMemories = 'Your memories',
+  // One memory's items, read only (step 7.31 part 2), opened from a row of "Your memories".
+  MemoryItems = 'Memory items',
   // An agent's chat (§7.9), in Messages and in My Agent.
   AgentChat = 'Agent chat',
   // The VTA's own screens, under Settings once agent connect is on (§7.8).
@@ -244,9 +246,13 @@ export type MyAgentStackParams = {
   // Agent connect (developer switch on only): the owner's AI agents, one of them, connecting one, and the memories.
   [Screens.AiAgents]: undefined
   [Screens.AgentDetails]: { agentId: string; name: string }
-  // `againFrom`: "Connect again", from an expired agent's id.
+  // `againFrom`: "Connect again", from an expired or revoked agent's id.
   [Screens.ConnectAgent]: { againFrom?: string; actingAs?: string; link?: string } | undefined
-  [Screens.HcpConnect]: { link: string }
+  /**
+   * `label`: the name a "which VTA?" code gave (`VtaAsk`), unverified, offered as the agent's name; `site`: that code
+   * said `_c=site` (a website, not an AI agent). Both only from that code, and only as the code's own word.
+   */
+  [Screens.HcpConnect]: { link: string; site?: true; label?: string }
   // The HCP lane's new memory, for the agent named (HCP switch on only).
   [Screens.HcpNewMemory]: { id?: string; name?: string } | undefined
   // What the HCP agent named read, and what happened to its grant (HCP switch on only).
@@ -256,6 +262,8 @@ export type MyAgentStackParams = {
   // The person's profile (HCP on, and the VTA serves it): their notes, and every app or school that can read them.
   [Screens.YourProfile]: undefined
   [Screens.AgentMemories]: { agentId?: string } | undefined
+  // The memory's context id, and its name for the title (absent: "Unnamed memory"; never its id).
+  [Screens.MemoryItems]: { memoryId: string; name?: string }
   [Screens.AgentChat]: { agentId: string; name: string }
 } & RoomScreenParams
 

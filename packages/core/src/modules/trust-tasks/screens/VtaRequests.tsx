@@ -31,6 +31,7 @@ import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
 import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
+import { useScanHold } from '../module/scanHeldRequests'
 import { vtaAgent, type VtiApproval } from '../module/vtaAgent'
 import { openVtaScreen } from '../module/vtiLinks'
 import { shownApprovals } from '../module/waitingRequests'
@@ -45,7 +46,7 @@ import { requestsView } from './requestsView'
 import { useRoomAboveTabBar } from './aboveTabBar'
 
 type Nav = {
-  getState: () => { index?: number; routeNames?: string[] } | undefined
+  getState: () => { index?: number; routeNames?: string[]; routes?: { name: string }[] } | undefined
   goBack: () => void
   navigate: (name: string, params?: object) => void
   replace: (name: string) => void
@@ -93,6 +94,19 @@ export function requestsHome(routeNames: readonly string[] | undefined, home: Sc
   return routeNames?.includes(Screens.AiAgents) ? Screens.AiAgents : home
 }
 
+/**
+ * Where the way back from Requests leads: the screen under it in its stack, else {@link requestsHome}. Undefined when
+ * a screen is under it but the stack does not say which.
+ */
+export function requestsBackTo(
+  state: { index?: number; routeNames?: readonly string[]; routes?: readonly { name: string }[] } | undefined,
+  home: Screens
+): string | undefined {
+  const index = Number(state?.index ?? 0)
+  if (index > 0) return state?.routes?.[index - 1]?.name
+  return requestsHome(state?.routeNames, home)
+}
+
 const VtaRequests: React.FC = () => {
   // The tab bar draws over the page: the last line scrolls clear of it.
   const roomAboveTabBar = useRoomAboveTabBar()
@@ -101,6 +115,8 @@ const VtaRequests: React.FC = () => {
   const { ColorPalette } = useTheme()
   const navigation = useNavigation() as unknown as Nav
   const state = useSyncExternalStore(vtaAgent.subscribe, vtaAgent.getState)
+  // The request a one-scan code brings is off this list while its own screen answers it; back when that ends.
+  useScanHold()
   // Coming to Requests looks at the other agents too: a request there waits on
   // this phone as well. On every focus, not only the first mount: Requests left
   // open under another screen and returned to used to show what it saw then.
@@ -200,13 +216,18 @@ const VtaRequests: React.FC = () => {
     link: { color: ColorPalette.brand.link, textDecorationLine: 'underline' },
   })
 
+  // Its words say where it leads: "Back to AI agents" when that is where it goes, else "Back to your agent".
+  const backWords =
+    requestsBackTo(navigation.getState(), agentHomeScreen(state.link)) === Screens.AiAgents
+      ? t('Requests.BackToAiAgents')
+      : t('Requests.BackToAgent')
   // After a decision, going back is the next step, so it is a button. With
   // nothing to decide it is only a way out, so it is a link: the screen's one
   // button is then what can be done here (Alberto, 10-06).
   const backIsTheNextStep = Boolean(view.decided) || view.expired.length > 0
   const backToAgent = backIsTheNextStep ? (
     <Button
-      title={t('Requests.BackToAgent')}
+      title={backWords}
       buttonType={ButtonType.Secondary}
       onPress={toAgent}
       testID={testIdWithKey('RequestsBackToAgent')}
@@ -219,7 +240,7 @@ const VtaRequests: React.FC = () => {
       hitSlop={8}
       testID={testIdWithKey('RequestsBackToAgent')}
     >
-      <ThemedText style={styles.link}>{t('Requests.BackToAgent')}</ThemedText>
+      <ThemedText style={styles.link}>{backWords}</ThemedText>
     </Pressable>
   )
 

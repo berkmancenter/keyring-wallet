@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
@@ -6,6 +6,14 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 import Button, { ButtonType } from '../../../components/buttons/Button'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
+import {
+  dateTime,
+  type DateWords,
+  localDayKey,
+  shortDate,
+  useDateWords,
+  useUses24HourClock,
+} from '../../../utils/localDay'
 import { testIdWithKey } from '../../../utils/testable'
 import { AgentAvatar } from '../components/AgentMark'
 import { AgentStatus, AgentStatusChip, AgentStatusChipProps } from '../components/AgentStatusChip'
@@ -33,6 +41,11 @@ export type AgentRowData = {
   answersOthers?: boolean
   /** Connected through a VTA other than the one linked now: a line says so. */
   otherVta?: boolean
+  /**
+   * ISO 8601: when it was connected. Said as "Connected <date>" only on a row whose name another row of this list
+   * shares ({@link connectedOnDates}); left out, or unreadable, no line.
+   */
+  createdAt?: string
 }
 
 /** Which actions a row offers (§6 "Agent list rows"; #1060 findings 12 and 13 for Expired and Not finished). */
@@ -46,13 +59,18 @@ export function rowActions(agent: AgentRowData): Array<'extend' | 'revoke' | 're
       // Extend only for a temporary agent; a changed key is Revoke only (canvas frame 6b).
       return agent.temporary && !agent.keyChanged ? ['extend', 'revoke'] : ['revoke']
     case 'expired':
-      // The VTA sweeps an expired entry within minutes, so Extend cannot be relied on (measured): a new pairing.
+    case 'accessEnded':
+      // The VTA sweeps an expired entry within minutes, so Extend cannot be relied on (measured): a new pairing. Access
+      // ended (12-05): the VTA no longer lists its entry at all, so the same, a new pairing or this phone's record off.
       return ['connectAgain', 'remove']
     case 'notFinished':
-    case 'revoked':
-      // Revoked (12-05): taken off the phone, as an expired one is; asked first by whoever wires Remove.
       return ['remove']
+    case 'revoked':
+      // A new pairing, in full, as for an expired agent; the record it makes starts fresh (`driver.ts`). Or Remove
+      // (12-05): taken off the phone, as an expired one is; asked first by whoever wires Remove.
+      return ['connectAgain', 'remove']
     case 'revokeNotConfirmed':
+      // The VTA may still hold the agent's access: nothing is offered until the revoke is confirmed.
       return []
   }
 }
@@ -71,6 +89,41 @@ const chipProps = (agent: AgentRowData): AgentStatusChipProps =>
   agent.status === 'connectedUntil'
     ? { status: 'connectedUntil', until: agent.until ?? '' }
     : { status: agent.status as Exclude<AgentStatus, 'connectedUntil'> }
+
+/** A name as the list compares it: case and spacing aside, since two rows that read the same are the same to the owner. */
+const sameNameKey = (name: string): string => name.replace(/\s+/g, ' ').trim().toLowerCase()
+
+/**
+ * Per row id, the date its "Connected <date>" line says: only for rows whose name another row of `agents` shares (case
+ * and spacing aside), so two agents of one name can be told apart. The date is the short one ("3 Dec", with the year
+ * when not this year), and with the time when another row of that name was connected on the same local day. A row with
+ * a unique name, or with no readable `createdAt`, has none. Base rows only: the Memory access rows are not given here.
+ */
+export function connectedOnDates(
+  agents: readonly AgentRowData[],
+  words: DateWords,
+  use24h: boolean,
+  now: Date = new Date()
+): Record<string, string> {
+  const byName = new Map<string, Array<{ id: string; at?: Date }>>()
+  for (const agent of agents) {
+    const at = agent.createdAt === undefined ? undefined : new Date(agent.createdAt)
+    const key = sameNameKey(agent.name)
+    const rows = byName.get(key) ?? []
+    rows.push({ id: agent.id, at: at && Number.isFinite(at.getTime()) ? at : undefined })
+    byName.set(key, rows)
+  }
+  const dates: Record<string, string> = {}
+  for (const rows of byName.values()) {
+    if (rows.length < 2) continue
+    for (const { id, at } of rows) {
+      if (!at) continue
+      const sameDay = rows.some((other) => other.id !== id && other.at && localDayKey(other.at) === localDayKey(at))
+      dates[id] = sameDay ? dateTime(at, words, use24h, 'auto', now) : shortDate(at, words, 'auto', now)
+    }
+  }
+  return dates
+}
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
@@ -243,6 +296,10 @@ const AgentListView: React.FC<AgentListViewProps> = ({
     connectAgain: t('ConnectedAgents.ConnectAgain'),
   }
   const handler = { extend: onExtend, revoke: onRevoke, remove: onRemove, connectAgain: onConnectAgain }
+  // Two rows of one name each say when they were connected (eb, 12-05).
+  const words = useDateWords()
+  const use24h = useUses24HourClock()
+  const connectedOn = useMemo(() => connectedOnDates(agents ?? [], words, use24h), [agents, words, use24h])
 
   // Never "No agents" while the list is not read, and never a failure in place of rows that are there.
   const rowsShown = agents?.length ?? 0
@@ -322,20 +379,33 @@ const AgentListView: React.FC<AgentListViewProps> = ({
               (a) => handler[a] !== undefined && !((a === 'extend' || a === 'remove') && lines[a])
             )
             const busy = removing?.has(agent.id) ?? false
-            const ended = agent.status === 'expired' || agent.status === 'revoked' || agent.status === 'notFinished'
+            const ended =
+              agent.status === 'expired' ||
+              agent.status === 'accessEnded' ||
+              agent.status === 'revoked' ||
+              agent.status === 'notFinished'
+            const connectedLine =
+              connectedOn[agent.id] === undefined
+                ? undefined
+                : t('ConnectedAgents.ConnectedOn', { date: connectedOn[agent.id], ...RAW })
             return (
               <View key={agent.id} style={[styles.card, ended && styles.cardEnded]} testID={testIdWithKey('AgentRow')}>
                 <TouchableOpacity
                   style={styles.top}
                   onPress={() => onOpen(agent.id)}
                   accessibilityRole="button"
-                  accessibilityLabel={[agent.name, t('Rooms.AgentBadge')].filter(Boolean).join(', ')}
+                  accessibilityLabel={[agent.name, t('Rooms.AgentBadge'), connectedLine].filter(Boolean).join(', ')}
                   testID={testIdWithKey('AgentRowOpen')}
                 >
                   <AgentAvatar />
                   <View style={{ flex: 1, gap: 4 }}>
                     <ThemedText style={styles.name}>{agent.name}</ThemedText>
                     <AgentStatusChip {...chipProps(agent)} />
+                    {connectedLine ? (
+                      <ThemedText style={styles.sub} testID={testIdWithKey('AgentRowConnectedOn')}>
+                        {connectedLine}
+                      </ThemedText>
+                    ) : null}
                   </View>
                   <Icon name="chevron-right" size={24} color="#8E8E93" accessibilityElementsHidden />
                 </TouchableOpacity>
