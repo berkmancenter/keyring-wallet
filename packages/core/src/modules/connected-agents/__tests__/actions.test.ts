@@ -1098,12 +1098,10 @@ describe('Remove of an unfinished pairing whose key a connected agent holds (12-
     ['as its first key (the record id), after a rotation', connected({ id: SHARED, agentDid: 'did:key:z6MkRotated' })],
     ['persistent', connected({ grantType: 'persistent', expiresAt: undefined })],
   ] as const)
-    it(`a connected record holds the key ${how}: only the unfinished row goes, nothing is asked or revoked`, async () => {
+    it(`a connected record holds the key ${how}: only the unfinished row goes, and nothing is revoked`, async () => {
       const t = await withOther(other)
-      const asked = jest.spyOn(t.vta, 'findAgentEntries')
       expect(await t.actions.remove(unfinished.id)).toEqual({ ok: true })
       expect(await t.connections.get(unfinished.id)).toBeUndefined()
-      expect(asked).not.toHaveBeenCalled()
       expect(t.revoked).toEqual([])
       // The connected agent and its entry are untouched.
       expect(await t.connections.get(other.id)).toEqual(other)
@@ -1128,6 +1126,35 @@ describe('Remove of an unfinished pairing whose key a connected agent holds (12-
       expect(await t.actions.remove(unfinished.id)).toEqual({ ok: true })
       expect(t.revoked).toEqual([SHARED])
     })
+
+  it('the records cannot be read for the check: nothing is revoked, and the row stays', async () => {
+    const t = await withOther(connected())
+    let reads = 0
+    jest.spyOn(t.connections, 'list').mockImplementation(async () => {
+      reads += 1
+      throw new Error('the store could not be read')
+    })
+    expect(await t.actions.remove(unfinished.id)).toEqual({ ok: false, code: 'revokeNotConfirmed' })
+    expect(reads).toBe(1)
+    expect(t.revoked).toEqual([])
+    expect(t.vta.entries.has(SHARED)).toBe(true)
+    // CONTROL: the same Remove with the records read drops the row, still with no revoke.
+    jest.restoreAllMocks()
+    expect(await t.actions.remove(unfinished.id)).toEqual({ ok: true })
+    expect(await t.connections.get(unfinished.id)).toBeUndefined()
+    expect(t.revoked).toEqual([])
+  })
+
+  it('nothing listed under the key: the records are not read, and the row is kept as before (goneUnproven)', async () => {
+    const t = await withOther(connected())
+    t.vta.entries.clear()
+    const read = jest.spyOn(t.connections, 'list')
+    // Its recorded expiry has not passed, so an empty listing by key alone proves nothing.
+    expect(Date.parse(unfinished.expiresAt ?? '')).toBeGreaterThan(FIXTURE_NOW)
+    expect(await t.actions.remove(unfinished.id)).toEqual({ ok: false, code: 'goneUnproven' })
+    expect(read).not.toHaveBeenCalled()
+    expect(t.revoked).toEqual([])
+  })
 
   it('the sweep of unfinished pairings goes through the same Remove: no revoke of the connected key', async () => {
     const t = await withOther(connected())

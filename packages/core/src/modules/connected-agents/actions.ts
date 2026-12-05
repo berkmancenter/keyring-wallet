@@ -302,8 +302,9 @@ export class AgentActions {
    *   that device or key may belong to a newer pairing that is connected now. Ending them would disconnect that agent.
    * - **Not finished:** the pairing is ended first, then the entry under the record's own key, and only that key, is
    *   revoked if the VTA lists it; never by the device. The record is dropped once that entry is known gone. When
-   *   another record on this phone is connected under that key (its `agentDid` or its `id`), the entry is that agent's:
-   *   nothing is asked or revoked, and the unfinished record alone is dropped.
+   *   another record on this phone is connected under that key (its `agentDid` or its `id`), a listed entry is that
+   *   agent's: it is not revoked, and the unfinished record alone is dropped. If the records cannot be read for that
+   *   check, nothing is revoked and the row stays (`revokeNotConfirmed`).
    */
   public async remove(id: string): Promise<ActionResult> {
     const { connections, access, revokeEntry, clock } = this.ports
@@ -338,12 +339,6 @@ export class AgentActions {
       const claimStands = clock() - Date.parse(record.createdAt) < NOT_FINISHED_AFTER_MS
       if ((await endPairing(this.ports.pairings, pairingId, claimStands)) !== 'ended') return fail('notOffered')
     }
-    // The key's entry is a connected agent's (another pairing from the same computer that kept it, or the agent this
-    // pairing became under another record): revoking it would disconnect that agent. Only this row goes.
-    if (await this.keyHeldByConnected(record)) {
-      await connections.remove(id)
-      return ok
-    }
     let listed: boolean
     try {
       // By its own key only: the device's entries may be a newer pairing's.
@@ -358,6 +353,21 @@ export class AgentActions {
       return fail('unreachable')
     }
     if (listed) {
+      // The key's entry is a connected agent's (another pairing from the same computer that kept it, or the agent this
+      // pairing became under another record): revoking it would disconnect that agent, so only this row goes. Asked
+      // here, right before the one revoke it guards, so a Remove that revokes nothing reads no more than it did. A read
+      // of the records that fails proves nothing either way: nothing is revoked, the row stays, and the entry is still
+      // listed, so "may still have access" is what is true.
+      let heldByConnected: boolean
+      try {
+        heldByConnected = await this.keyHeldByConnected(record)
+      } catch {
+        return fail('revokeNotConfirmed')
+      }
+      if (heldByConnected) {
+        await connections.remove(id)
+        return ok
+      }
       if (!revokeEntry) return fail('revokeUnavailable')
       try {
         // With no device the port revokes the one key and lists by it (`revokeEntryPort`): never the device's entries.

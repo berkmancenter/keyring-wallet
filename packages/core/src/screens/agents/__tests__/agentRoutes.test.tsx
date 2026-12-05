@@ -3980,7 +3980,10 @@ describe('ListContacts with the agents', () => {
     try {
       const view = show(<ListContacts />)
       const card = view.queryByTestId(id('AgentContactCard'))
-      expect([status, card !== null]).toEqual([status, !['expired', 'revoked', 'notFinished'].includes(status)])
+      expect([status, card !== null]).toEqual([
+        status,
+        !['expired', 'accessEnded', 'revoked', 'notFinished'].includes(status),
+      ])
       if (!card) return
       const nav = useNavigation()
       ;(nav.navigate as jest.Mock).mockClear()
