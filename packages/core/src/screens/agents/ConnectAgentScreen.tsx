@@ -264,7 +264,7 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
       until,
       requester: disclosure?.requester,
       sameNetwork: disclosure?.sameNetwork,
-      confirm: askOwnerQuietly(t('ConnectedAgents.ApproveTitle', { name: choice.name })),
+      confirm: askOwnerQuietly(t('ConnectedAgents.ApproveTitle', { name: choice.name, ...RAW })),
     }
   }, [state, memories, t])
 

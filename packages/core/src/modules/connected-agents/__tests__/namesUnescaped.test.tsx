@@ -23,7 +23,8 @@ import { linkedExamples } from '../linked/examples'
 import { linkedStatus } from '../linked/rows'
 import LinkedAgentDetailsView from '../linked/screens/LinkedAgentDetailsView'
 import LinkedRevokeSheet from '../linked/screens/LinkedRevokeSheet'
-import type { MemoryCount } from '../memories'
+import { listedMemories, type MemoryCount, ownMemoryName, pickerMemories } from '../memories'
+import { displayMemoryName } from '../memoryName'
 import AgentChatView from '../screens/AgentChatView'
 import AgentDetailsView, { type AgentDetailsData } from '../screens/AgentDetailsView'
 import AnswersOthersConfirmSheet from '../screens/AnswersOthersConfirmSheet'
@@ -46,6 +47,12 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: mockT, i18n: { language: 'en', t: mockT } }),
 }))
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
+// The phone's lock check, as a sheet asks it: each prompt's title is recorded, and it does not confirm.
+const mockConfirmOwner = jest.fn(async (_reason: string) => ({ ok: false, reason: 'cancelled' }))
+jest.mock('../../trust-tasks/module/ownerConfirm', () => ({
+  ...jest.requireActual('../../trust-tasks/module/ownerConfirm'),
+  confirmOwner: (reason: string) => mockConfirmOwner(reason),
+}))
 
 // The app's default: values are escaped unless a call says otherwise.
 beforeAll(async () => {
@@ -338,5 +345,70 @@ describe('names are drawn as typed, with an apostrophe, not &#39;', () => {
       await waitFor(() => expect(tree.getByTestId(id('LinkedRevokeDone'))).toBeTruthy())
       expect(tree.getByText(typed('LinkedAgents.RevokeDone', { name: NAME }))).toBeTruthy()
     })
+  })
+})
+
+describe("the phone's lock prompt names the agent as typed", () => {
+  it('"Answers other people": Turn on asks with the sheet\'s title, the name as typed', async () => {
+    mockConfirmOwner.mockClear()
+    const sheet = show(<AnswersOthersConfirmSheet name={NAME} onTurnOn={never} onKeepOff={none} />)
+    await act(async () => {
+      fireEvent.press(sheet.getByTestId(id('AnswersOnTurnOn')))
+    })
+    expect(mockConfirmOwner.mock.calls).toEqual([[typed('ConnectedAgents.AnswersOnTitle', { name: NAME })]])
+  })
+})
+
+/**
+ * Memory names. New: an agent's own memory is named with its name as typed. Already stored: a name made before that,
+ * with i18next's escaping in it, is read for display as typed, each entity once (memoryName.ts).
+ */
+describe('memory names', () => {
+  const STORED = 'Maya&#39;s tutor&#39;s memory'
+  const SHOWN = "Maya's tutor's memory"
+
+  it("an agent's own memory is named with its name as typed", () => {
+    const t = (key: string, options: { name: string; interpolation: { escapeValue: boolean } }) =>
+      String(i18n.t(key, options))
+    expect(ownMemoryName(NAME, t)).toBe(SHOWN)
+    // CONTROL: the same words with the default escaping are what a name stored before held: the agent's name escaped,
+    // the words around it not (they are the message's own).
+    const before = i18n.t('ConnectedAgents.AgentOwnMemory', { name: NAME })
+    expect(before).toBe("Maya&#39;s tutor's memory")
+    expect(displayMemoryName(before)).toBe(SHOWN)
+  })
+
+  it('a stored name with the escaping in it reads as typed; every entity i18next writes is undone', () => {
+    expect(displayMemoryName(STORED)).toBe(SHOWN)
+    expect(displayMemoryName('Tom &amp; Jerry &lt;b&gt; &quot;notes&quot; 1&#x2F;2')).toBe(
+      'Tom & Jerry <b> "notes" 1/2'
+    )
+    // Each of them is exactly what i18next's own escape writes for its character.
+    for (const c of ['&', '<', '>', '"', "'", '/']) {
+      const stored = i18n.t('ConnectedAgents.AgentOwnMemory', { name: `a${c}b` })
+      expect(stored).not.toContain(`a${c}b`)
+      expect(displayMemoryName(stored)).toBe(`a${c}b's memory`)
+    }
+  })
+
+  it('CONTROL: each entity is undone once, never twice: an escaped "&#39;" reads "&#39;"', () => {
+    expect(displayMemoryName('&amp;#39;')).toBe('&#39;')
+    expect(displayMemoryName('Tom &amp;amp; Jerry')).toBe('Tom &amp; Jerry')
+  })
+
+  it('CONTROL: a plain name is as it was, and so is an "&" that is no entity', () => {
+    expect(displayMemoryName('Education')).toBe('Education')
+    expect(displayMemoryName("Kid's notes & more; &#40;")).toBe("Kid's notes & more; &#40;")
+  })
+
+  it('the picker and "Your memories" list a stored name as typed', async () => {
+    const port = {
+      listContexts: async () => [
+        { id: 'keyring-memory-aaaaaaaaaa', name: STORED },
+        { id: 'keyring-memory-bbbbbbbbbb', name: 'Education' },
+      ],
+    }
+    expect((await pickerMemories(port)).map((m) => m.name)).toEqual(['Education', SHOWN])
+    expect((await listedMemories(port)).map((m) => m.name)).toEqual(['Education', SHOWN])
   })
 })

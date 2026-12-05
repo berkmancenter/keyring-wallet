@@ -61,6 +61,9 @@ import { testIdWithKey } from '../../utils/testable'
 
 import { askOwner, formatAgentTime } from './AgentDetailsScreen'
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the agent list does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 type HcpConnectScreenProps = StackScreenProps<MyAgentStackParams, Screens.HcpConnect>
 
 const styles = StyleSheet.create({
@@ -307,7 +310,7 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
   const until = state.state === 'approved' ? formatAgentTime(Date.parse(state.view.expiresAt)) : ''
 
   // The base path's owner confirmation (`askOwner`: face, fingerprint or passcode); the prompt carries Approve's title.
-  const confirm = useMemo(() => askOwner(t, t('ConnectedAgents.ApproveTitle', { name: name ?? '' })), [name, t])
+  const confirm = useMemo(() => askOwner(t, t('ConnectedAgents.ApproveTitle', { name: name ?? '', ...RAW })), [name, t])
 
   if (!link) return <HandOffToBase navigation={navigation} code={route.params.link} />
   if (name === undefined && suggested && !changingName)

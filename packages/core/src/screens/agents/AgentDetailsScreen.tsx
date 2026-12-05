@@ -62,6 +62,9 @@ export { askOwner, askOwnerQuietly }
 /** An agent as the hooks give it (`AgentView`). */
 export type ListedAgent = ReturnType<typeof useAgentConnections>['agents'][number]
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the agent list does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 type PickerMemory = ReturnType<typeof useMemories>['memories'][number]
 type CreateMemoryResult = Awaited<ReturnType<ReturnType<typeof useMemories>['create']>>
 
@@ -113,7 +116,7 @@ export function retryPendingTitle(
   pending: ReadonlyArray<{ name: string }>
 ): string {
   return pending.length === 1 && pending[0].name
-    ? t('ConnectedAgents.WidenTitle', { name, memory: pending[0].name })
+    ? t('ConnectedAgents.WidenTitle', { name, memory: pending[0].name, ...RAW })
     : t('ConnectedAgents.ChangeMemories')
 }
 
@@ -124,7 +127,7 @@ export function retryPendingTitle(
  * access means". True only when it was confirmed; closing it leaves the agent temporary, as "Not now" does.
  */
 export function askKeepConnected(t: ReturnType<typeof useTranslation>['t'], name: string): () => Promise<OwnerAnswer> {
-  return askOwnerQuietly(t('ConnectedAgents.KeepConnectedTitle', { name }))
+  return askOwnerQuietly(t('ConnectedAgents.KeepConnectedTitle', { name, ...RAW }))
 }
 
 /**
@@ -267,7 +270,7 @@ export const AgentExtendSheet: React.FC<{
   const actions = useAgentActions()
   const until = formatAgentTime(Date.now() + TEMPORARY_GRANT_MS)
   const confirm = useMemo(
-    () => askOwnerQuietly(t('ConnectedAgents.ApproveTitle', { name: agent.name })),
+    () => askOwnerQuietly(t('ConnectedAgents.ApproveTitle', { name: agent.name, ...RAW })),
     [agent.name, t]
   )
   const onConfirmed = useCallback(async () => {

@@ -121,6 +121,24 @@ afterEach(() => {
 })
 
 describe('useRoomAgents', () => {
+  // What it remembers names the agent's memories: a name stored with i18next's escaping in it reads as typed.
+  it("a memory name stored with i18next's escaping in it reads as typed", async () => {
+    const { services: base } = fakeServices({ records: [here] })
+    const services: ConnectedAgentsServices = {
+      ...base,
+      memoryNames: async () => ({
+        ...FIXTURE_MEMORIES,
+        'keyring-memory-educat1on': 'Maya&#39;s tutor&#39;s memory',
+        [PERSONA_CONTEXT]: 'Ada',
+      }),
+    }
+    const { result } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    // CONTROL: the plain name beside it is as it was.
+    await waitFor(() =>
+      expect(result.current.inRoom.map((a) => a.memoryNames)).toEqual([["Maya's tutor's memory", 'Healthcare']])
+    )
+  })
+
   it('lists the agents in this room, and the addable ones with what each widens', async () => {
     const { services } = fakeServices({ records: [fresh, elsewhere, here, otherPersona, widenedButNoRoom] })
     const { result } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })

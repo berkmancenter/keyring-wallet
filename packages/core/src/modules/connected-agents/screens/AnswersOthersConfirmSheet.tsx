@@ -83,7 +83,7 @@ const AnswersOthersConfirmSheet: React.FC<AnswersOthersConfirmSheetProps> = ({ n
     setBusy(true)
     setOwnerFailure(undefined)
     try {
-      const answer = await askOwnerQuietly(t('ConnectedAgents.AnswersOnTitle', { name }))()
+      const answer = await askOwnerQuietly(t('ConnectedAgents.AnswersOnTitle', { name, ...RAW }))()
       if (answer !== true) {
         if (mounted.current) setOwnerFailure(ownerCheckFailureOf(answer))
         return

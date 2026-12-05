@@ -2307,6 +2307,23 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(requestBiometricConfirmationUI).not.toHaveBeenCalled()
     })
 
+    it("Approve's prompt names the agent as typed, never with &#39;", async () => {
+      jest.mocked(confirmOwner).mockClear()
+      const spy = withKeyParams()
+      try {
+        const { view, flow } = named({ state: 'approve', view: HCP_VIEW })
+        await act(async () => {
+          fireEvent.press(view.getByTestId(id('HcpApproveButton')))
+        })
+        await waitFor(() => expect(flow.approve).toHaveBeenCalledTimes(1))
+        expect(jest.mocked(confirmOwner).mock.calls[0][0]).toBe(
+          `ConnectedAgents.ApproveTitle ${JSON.stringify({ name: 'Notes helper', interpolation: { escapeValue: false } })}`
+        )
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
     // Since #1681 Requests opens this screen too, with `{ link }` alone: that approve keeps the warning in view.
     it('opened the Requests way ({ link } only): the "Only continue if…" warning is on the main screen', () => {
       const { view } = named({ state: 'approve', view: HCP_VIEW })
@@ -4570,6 +4587,23 @@ describe("the owner's confirmation gates each act that gives an agent something"
     Platform.OS === 'ios' ? 'ConnectedAgents.NeedsScreenLockIos' : 'ConnectedAgents.NeedsScreenLockAndroid'
   const lineOf = (view: ReturnType<typeof render>, line: string) => view.queryByTestId(id(line))
 
+  // The prompt names the agent (and a pending memory) as typed: its title asks i18next not to escape, as the sheet does.
+  it.each(ACTS.filter((a) => a.reason !== 'ConnectedAgents.ChangeMemories'))(
+    "$act: the prompt's title names the agent as typed, never with &#39;",
+    async ({ run, reason }) => {
+      const spy = withKeyParams()
+      try {
+        await run()
+        await waitFor(() => expect(ask()).toHaveBeenCalledTimes(1))
+        const title = String(ask().mock.calls[0][0])
+        expect(title.startsWith(`${reason} {"name":"Notes helper"`)).toBe(true)
+        expect(title.endsWith(',"interpolation":{"escapeValue":false}}')).toBe(true)
+      } finally {
+        spy.mockRestore()
+      }
+    }
+  )
+
   it.each(ACTS)('$act runs once the phone confirmed, asked once with its own words', async ({ run, reason, line }) => {
     const { sent, view } = await run()
     await waitFor(() => expect(sent).toHaveBeenCalledTimes(1))
@@ -4697,7 +4731,7 @@ describe('"Try again" on memories a grant has not reached', () => {
 
   it('one pending memory: the prompt names the agent and that memory', () => {
     expect(retryPendingTitle(t, 'Notes helper', [{ name: 'Health' }])).toBe(
-      'ConnectedAgents.WidenTitle {"name":"Notes helper","memory":"Health"}'
+      'ConnectedAgents.WidenTitle {"name":"Notes helper","memory":"Health","interpolation":{"escapeValue":false}}'
     )
   })
 
