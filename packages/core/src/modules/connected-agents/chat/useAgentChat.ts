@@ -33,6 +33,11 @@
  * shows again at the agent's next document), `waiting` (stopped at 20), `notConnected` (no
  * heartbeat or reply for 20 minutes, fb-C3's `connectionState`), else `connected`.
  *
+ * **`quietGrace`**: an agent never heard from is `notConnected` from the moment it is paired, though it may be running.
+ * The view's "hasn't answered yet" strip waits while `quietGrace` is true: for the pairing's first 2 minutes
+ * ({@link CHAT_STRIP_GRACE_MS}), or less once a message the person sent has waited at the mediator for more than a
+ * minute ({@link CHAT_STRIP_UNANSWERED_MS}). Once the agent has been heard from, it is false, as before.
+ *
  * **Who mounts it (not wired here; fb-C4 writes no existing file).** One {@link AgentChatService} per app, built with
  * fb-C3's `AgentControl` and started after it, mounted with {@link AgentChatProvider} where both the agent chat screen
  * (R3) and `Messages.tsx` (for `useAgentMessageRows`) are below it: fb-W1's `ConnectedAgentsRoot`, or above it, at the
@@ -233,13 +238,68 @@ const atMediator = (record: ChatEventRecord) => {
   return delivery === 'sending' || delivery === 'sent'
 }
 
-/** Messages at the mediator since the agent's last event (any type): what the stop at 20 counts. */
-export function unansweredOf(events: readonly ChatEventRecord[]): number {
+/** The messages at the mediator since the agent's last event (any type). */
+function unansweredSends(events: readonly ChatEventRecord[]): ChatEventRecord[] {
   let lastHeard = -Infinity
   for (const e of events) if (e.role === 'received') lastHeard = Math.max(lastHeard, e.sentTime.getTime())
   return events.filter(
     (e) => e.role === 'sent' && e.eventType === 'message' && atMediator(e) && e.sentTime.getTime() > lastHeard
-  ).length
+  )
+}
+
+/** Messages at the mediator since the agent's last event (any type): what the stop at 20 counts. */
+export function unansweredOf(events: readonly ChatEventRecord[]): number {
+  return unansweredSends(events).length
+}
+
+/** When the oldest of {@link unansweredOf}'s messages was sent, in ms; undefined when there is none. */
+export function oldestUnansweredAt(events: readonly ChatEventRecord[]): number | undefined {
+  const times = unansweredSends(events).map((e) => e.sentTime.getTime())
+  return times.length > 0 ? Math.min(...times) : undefined
+}
+
+/**
+ * How long a new pairing's agent, never heard from, has before the chat says it "hasn't answered yet": 2 minutes from
+ * the pairing (the record's `createdAt`). Right after pairing the agent has sent neither a heartbeat nor a reply, though
+ * it may be running.
+ */
+export const CHAT_STRIP_GRACE_MS = 2 * 60 * 1000
+
+/**
+ * Within that grace, how long a message the person sent may wait at the mediator with no answer before the chat says
+ * so all the same: more than 1 minute.
+ */
+export const CHAT_STRIP_UNANSWERED_MS = 60 * 1000
+
+const instantOf = (iso: string | undefined): number => {
+  const ms = iso === undefined ? NaN : Date.parse(iso)
+  return Number.isFinite(ms) ? ms : -Infinity
+}
+
+/**
+ * Until when the "not answered" strip is held back, in ms: only for an agent never heard from (neither a heartbeat nor
+ * a reply on its record, as `connectionState` reads them), while the pairing is under {@link CHAT_STRIP_GRACE_MS} old
+ * and no message has waited at the mediator for more than {@link CHAT_STRIP_UNANSWERED_MS}. The first moment either
+ * holds is the answer. Undefined when nothing is held back: the agent was heard from (the strip is as before), the
+ * pairing's time cannot be read, or one of the two already holds.
+ */
+export function quietGraceUntil(
+  record: LiveAgentConnection | undefined,
+  events: readonly ChatEventRecord[] | undefined,
+  now: number
+): number | undefined {
+  if (!record) return undefined
+  if (Math.max(instantOf(record.lastHeartbeatAt), instantOf(record.lastReplyAt)) !== -Infinity) return undefined
+  const created = instantOf(record.createdAt)
+  if (created === -Infinity) return undefined
+  // (a) The pairing is 2 minutes old or more.
+  const graceEnd = created + CHAT_STRIP_GRACE_MS
+  if (graceEnd <= now) return undefined
+  // (b) The oldest message at the mediator with no answer was sent more than a minute ago.
+  const oldest = events ? oldestUnansweredAt(events) : undefined
+  if (oldest === undefined) return graceEnd
+  if (now - oldest > CHAT_STRIP_UNANSWERED_MS) return undefined
+  return Math.min(graceEnd, oldest + CHAT_STRIP_UNANSWERED_MS + 1)
 }
 
 /**
@@ -271,6 +331,8 @@ export function agentChatView(
   unanswered: number
   stopped: boolean
   keyChanged: boolean
+  quietGrace: boolean
+  quietGraceUntil?: number
 } {
   const unanswered = events ? unansweredOf(events) : 0
   const stopped = unanswered >= AGENT_CHAT_STOP_AFTER
@@ -299,7 +361,16 @@ export function agentChatView(
       : !record || connectionState(record, options.now) === 'notConnected'
         ? 'notConnected'
         : 'connected'
-  return { messages, state, unanswered, stopped, keyChanged: record?.keyChanged === true }
+  const graceUntil = quietGraceUntil(record, events, options.now)
+  return {
+    messages,
+    state,
+    unanswered,
+    stopped,
+    keyChanged: record?.keyChanged === true,
+    quietGrace: graceUntil !== undefined,
+    ...(graceUntil !== undefined ? { quietGraceUntil: graceUntil } : {}),
+  }
 }
 
 /** A sent event's `keyring.chat/1` body, rebuilt from its record: what its envelope carries, on a resend too. */
@@ -837,6 +908,14 @@ export interface UseAgentChat {
    * and the view says so.
    */
   keyChanged: boolean
+  /**
+   * The agent has never been heard from and its pairing is new ({@link quietGraceUntil}): the "not answered" strip is
+   * not drawn yet, though `state` is `notConnected`. `state` itself is unchanged. The hook always gives it; left out
+   * (a stand-in's), nothing is held back.
+   */
+  quietGrace?: boolean
+  /** While {@link UseAgentChat.quietGrace}: when it ends, in ms. The hook draws again then, by itself. */
+  quietGraceUntil?: number
   react(targetEventId: string, emoji: string): Promise<AgentChatSendResult>
   removeReaction(reactionEventId: string): Promise<AgentChatSendResult>
   /** Offered only for a `notSent` message. */
@@ -850,7 +929,7 @@ export function useAgentChat(agentId: string): UseAgentChat {
   const version = useSyncExternalStore(chat.subscribe, chat.getVersion)
   const [record, setRecord] = useState<LiveAgentConnection | undefined>()
   // Only to draw again: `now` is read on every render.
-  const [, setTick] = useState(0)
+  const [tick, setTick] = useState(0)
   useEffect(() => {
     let live = true
     void chat.deps.store.get(agentId).then(
@@ -899,6 +978,14 @@ export function useAgentChat(agentId: string): UseAgentChat {
     now: (chat.deps.now ?? Date.now)(),
     versionMismatch: chat.versionMismatch(agentId),
   })
+  // The strip held back for a new pairing appears by itself at the moment the grace ends, if nothing came by then. Set
+  // again on each tick, so a timer that fired a little early is followed by another.
+  const graceUntil = view.quietGraceUntil
+  useEffect(() => {
+    if (graceUntil === undefined) return
+    const timer = setTimeout(() => setTick((t) => t + 1), Math.max(0, graceUntil - (chat.deps.now ?? Date.now)()))
+    return () => clearTimeout(timer)
+  }, [chat, graceUntil, tick])
   const send = useCallback(
     (text: string, options?: { inReplyTo?: string }) => chat.send(agentId, text, options),
     [chat, agentId]
