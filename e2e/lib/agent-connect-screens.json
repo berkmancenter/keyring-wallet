@@ -466,6 +466,7 @@
         "ConnectedAgents.NotFinishedLine",
         "ConnectedAgents.Remove",
         "ConnectedAgents.StatusRevoked",
+        "ConnectedAgents.ConnectAgain",
         "ConnectedAgents.ConnectAnAgent"
       ],
       "frameOnly": [
@@ -486,6 +487,10 @@
         {
           "what": "ConnectedAgents.NotFinishedLine and ConnectedAgents.Remove on Not finished",
           "why": "#1060 findings 4 and 13; drawn in canvas v43 (in #1060), not v40"
+        },
+        {
+          "what": "ConnectedAgents.ConnectAgain on the Revoked row",
+          "why": "a revoked agent can be paired again, in full, as an expired one is; not on Revoke not confirmed"
         }
       ]
     },

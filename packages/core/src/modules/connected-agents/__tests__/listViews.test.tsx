@@ -38,8 +38,17 @@ describe('rowActions', () => {
       ['expired', ['connectAgain', 'remove']],
       ['notFinished', ['remove']],
       ['revokeNotConfirmed', []],
-      ['revoked', ['remove']],
+      ['revoked', ['connectAgain', 'remove']],
     ])
+  })
+
+  it('offers Connect again on a revoked agent only: never while its revoke is not confirmed, nor to a connected one', () => {
+    expect(rowActions(row({ status: 'revoked', until: undefined }))).toEqual(['connectAgain', 'remove'])
+    // Control: the VTA may still hold a "Revoke not confirmed" agent's access.
+    expect(rowActions(row({ status: 'revokeNotConfirmed', until: undefined }))).not.toContain('connectAgain')
+    // Control: a connected agent, of either kind, is never offered it.
+    for (const status of ['connected', 'connectedUntil', 'unreachable'] as const)
+      expect(rowActions(row({ status }))).not.toContain('connectAgain')
   })
 
   it('never offers Extend to an agent that stays connected, nor to one whose key changed', () => {
@@ -189,6 +198,21 @@ describe('AgentListView', () => {
     expect(tree.getByText('ConnectedAgents.NotFinishedLine')).toBeTruthy()
     fireEvent.press(tree.getAllByTestId(id('AgentRowRemove'))[1])
     expect(props.onRemove).toHaveBeenCalledWith('n')
+  })
+
+  it('offers Connect again on a revoked row, and not on one whose revoke is not confirmed, nor on a connected one', () => {
+    const { props, tree } = list([
+      row({ id: 'r', status: 'revoked', until: undefined }),
+      row({ id: 'p', status: 'revokeNotConfirmed', until: undefined }),
+      row({ id: 'c', status: 'connected', temporary: false, until: undefined }),
+    ])
+    const rows = tree.getAllByTestId(id('AgentRow'))
+    fireEvent.press(within(rows[0]).getByTestId(id('AgentRowConnectAgain')))
+    expect(props.onConnectAgain).toHaveBeenCalledWith('r')
+    // Controls: the other two rows have none.
+    expect(within(rows[1]).queryByTestId(id('AgentRowConnectAgain'))).toBeNull()
+    expect(within(rows[2]).queryByTestId(id('AgentRowConnectAgain'))).toBeNull()
+    expect(tree.getAllByTestId(id('AgentRowConnectAgain'))).toHaveLength(1)
   })
 
   // Remove past agents (12-05): a revoked agent can be taken off the phone; one whose revoke is not confirmed cannot.
@@ -553,6 +577,17 @@ describe('AgentDetailsView', () => {
       onKeepConnected: jest.fn(),
     })
     expect(kept.tree.queryByTestId(id('AgentDetailsKeepConnected'))).toBeNull()
+  })
+
+  it('offers Connect again on a revoked agent; not while its revoke is not confirmed, nor on a connected one', () => {
+    const { props, tree } = details({ agent: agent({ status: 'revoked', until: undefined }) })
+    fireEvent.press(tree.getByTestId(id('AgentDetailsConnectAgain')))
+    expect(props.onConnectAgain).toHaveBeenCalledTimes(1)
+    // Controls.
+    const pending = details({ agent: agent({ status: 'revokeNotConfirmed', until: undefined }) }).tree
+    expect(pending.queryByTestId(id('AgentDetailsConnectAgain'))).toBeNull()
+    const live = details({ agent: agent({ status: 'connected', temporary: false, until: undefined }) }).tree
+    expect(live.queryByTestId(id('AgentDetailsConnectAgain'))).toBeNull()
   })
 
   it('offers Connect again and Remove on an expired agent, and no Change memories or Extend', () => {

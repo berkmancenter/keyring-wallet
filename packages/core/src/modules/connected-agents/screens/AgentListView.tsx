@@ -76,10 +76,13 @@ export function rowActions(agent: AgentRowData): Array<'extend' | 'revoke' | 're
       // The VTA sweeps an expired entry within minutes, so Extend cannot be relied on (measured): a new pairing.
       return ['connectAgain', 'remove']
     case 'notFinished':
-    case 'revoked':
-      // Revoked (12-05): taken off the phone, as an expired one is; asked first by whoever wires Remove.
       return ['remove']
+    case 'revoked':
+      // A new pairing, in full, as for an expired agent; the record it makes starts fresh (`driver.ts`). Or Remove
+      // (12-05): taken off the phone, as an expired one is; asked first by whoever wires Remove.
+      return ['connectAgain', 'remove']
     case 'revokeNotConfirmed':
+      // The VTA may still hold the agent's access: nothing is offered until the revoke is confirmed.
       return []
   }
 }
