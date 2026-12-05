@@ -338,8 +338,8 @@ export type PairingDeps = {
   entries: EntryReader
   spent: SpentRequestStore
   lockout: PairingLockout
-  /** The handles the owner's other agents hold. */
-  takenHandles: () => Iterable<string>
+  /** The handles the owner's other agents hold, asked for the agent's lasting key (`K_a`) as the entry names it. */
+  takenHandles: (agentDid: string) => Iterable<string>
   /**
    * Create the agent's own context, for a choice with no memory (§3.3's `act` row; `memories.ts`'s
    * `createAgentContext`). Without it such a choice cannot be granted and ends `invalid-choice`.
@@ -903,7 +903,7 @@ export class PairingMachine {
     }
     const lost = entryLimitLost(entry, limits, personaKeyId)
     if (lost) return this.fail('rotation-lost-limits', { cleanup: rotatedCleanup, lost })
-    const handle = deriveHandle(s.choice.name, entry.subject, this.deps.takenHandles())
+    const handle = deriveHandle(s.choice.name, entry.subject, this.deps.takenHandles(entry.subject))
     if (!handle.ok) return this.fail('handle-collision', { cleanup: rotatedCleanup })
     return this.set({
       phase: 'confirmed',

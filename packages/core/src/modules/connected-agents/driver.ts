@@ -177,22 +177,27 @@ export function recordFor(agent: ConfirmedAgent, now: number): AgentConnection {
 }
 
 /**
- * When an ended record's access ended, kept on the record that takes its place as `previousRevokedAt`. A revoked
- * record's revoke time is the `lastReconciledAt` the revoke stamped as it wrote `revoked` (nothing stamps a revoked
- * record after that; its `createdAt` if it has none); an expired one's is its `expiresAt`. Undefined for a record whose
- * access has not ended: a connected agent, one whose revoke is not confirmed, or a pairing's row.
+ * Whether a record's access has ended (Revoked or Expired), so that "Connect again" may drop its row once the new
+ * pairing's record is active. False for a connected agent, one whose revoke is not confirmed, or a pairing's row.
  */
-export function accessEndedAt(record: AgentConnection, now: number): string | undefined {
+export function accessEnded(record: AgentConnection, now: number): boolean {
   const status = statusOf(record, now)
-  if (status === 'revoked') return record.lastReconciledAt ?? record.createdAt
-  if (status === 'expired') return record.expiresAt ?? record.lastReconciledAt ?? record.createdAt
-  return undefined
+  return status === 'revoked' || status === 'expired'
+}
+
+/**
+ * A revoked record's revoke time, kept on the record that takes its place as `previousRevokedAt`: the
+ * `lastReconciledAt` the revoke stamped as it wrote `revoked` (nothing stamps a revoked record after that; its
+ * `createdAt` if it has none). Undefined for any other record: an expiry is not a revoke.
+ */
+export function revokedAtOf(record: AgentConnection): string | undefined {
+  return record.state === 'revoked' ? (record.lastReconciledAt ?? record.createdAt) : undefined
 }
 
 /** The time the record a write replaces leaves as history: a revoked one's revoke time, or the time it carried. */
-function historyOf(current: AgentConnection | undefined, now: number): string | undefined {
+function historyOf(current: AgentConnection | undefined): string | undefined {
   if (!current) return undefined
-  return current.state === 'revoked' ? accessEndedAt(current, now) : current.previousRevokedAt
+  return current.state === 'revoked' ? revokedAtOf(current) : current.previousRevokedAt
 }
 
 /** `record` with `previousRevokedAt`, when there is one: the only thing of an old record a new one keeps. */
@@ -234,7 +239,8 @@ export function leftoverRecordFor(
 /** The machine, wired to the owner's VTA, and the store a confirmed pairing lands in. */
 export class AgentConnectDriver {
   private readonly machine: PairingMachine
-  private handles: string[] = []
+  /** The owner's agents' handles, each with the keys of its record and whether that record is revoked. */
+  private handles: Array<{ handle: string; keys: string[]; revoked: boolean }> = []
   private choice: AgentConnectChoice | undefined
   private persisting: Promise<PersistOutcome | undefined> = Promise.resolve(undefined)
   /** The key this pairing's entry was made for (`K_t`), once its grant landed: its waiting row is kept under it. */
@@ -265,7 +271,7 @@ export class AgentConnectDriver {
       entries: accessEntryReader(ports.access),
       spent: ports.spent,
       lockout: new PairingLockout(ports.lockoutStore, ports.clock),
-      takenHandles: () => this.handles,
+      takenHandles: (agentDid) => this.takenHandles(agentDid),
       createAgentContext: ports.createAgentContext,
       removeAgentContext: ports.removeAgentContext,
       // The key a room add lists, which a rotated entry may have kept (`entryKeptLimits`' room-added key set).
@@ -274,14 +280,26 @@ export class AgentConnectDriver {
     })
   }
 
-  /**
-   * A driver whose handle check knows the owner's other agents. A revoked agent's handle is not one of them: its record
-   * is replaced when it pairs again with the same key, and its handle is then its own again, not a collision.
-   */
+  /** A driver whose handle check knows the owner's other agents. */
   public static async create(ports: DriverPorts, onState?: (state: PairingState) => void): Promise<AgentConnectDriver> {
     const driver = new AgentConnectDriver(ports, onState)
-    driver.handles = (await ports.connections.list()).filter((r) => r.state !== 'revoked').map((r) => r.handle)
+    driver.handles = (await ports.connections.list()).map((r) => ({
+      handle: r.handle,
+      keys: [r.id, r.agentDid],
+      revoked: r.state === 'revoked',
+    }))
     return driver
+  }
+
+  /**
+   * The handles taken for the agent with the lasting key `agentDid`. A revoked agent's handle is free only for its own
+   * pairing again: under the same key (its record's `id` or `agentDid`), or from its row by "Connect again"
+   * (`againFrom`). For any other agent it stays taken, so no new agent takes a revoked one's name in rooms.
+   */
+  private takenHandles(agentDid: string): string[] {
+    const againFrom = this.choice?.againFrom
+    const own = (keys: string[]) => keys.includes(agentDid) || (againFrom !== undefined && keys.includes(againFrom))
+    return this.handles.filter((h) => !(h.revoked && own(h.keys))).map((h) => h.handle)
   }
 
   public get state(): PairingState {
@@ -431,7 +449,7 @@ export class AgentConnectDriver {
     const written = await this.ports.connections.upsert(subject, (current) => {
       if (current && current.state !== 'pairing' && current.state !== 'notFinished' && current.state !== 'revoked')
         return current
-      wrote = withHistory(row, historyOf(current, this.ports.clock()))
+      wrote = withHistory(row, historyOf(current))
       return wrote
     })
     return written === wrote ? { state: 'waiting', subject } : { state: 'kept', subject }
@@ -454,16 +472,16 @@ export class AgentConnectDriver {
   }
 
   /**
-   * The history this pairing's record keeps (`previousRevokedAt`), read before it is written: when the access of the
-   * agent "Connect again" was pressed on ended, or the time this pairing's own waiting row kept from a revoked record
-   * it replaced under the same key.
+   * The history this pairing's record keeps (`previousRevokedAt`), read before it is written: when the agent "Connect
+   * again" was pressed on was revoked, or the time this pairing's own waiting row kept from a revoked record it
+   * replaced under the same key. An expired row leaves none: an expiry is not a revoke.
    */
   private async historyBeforeThisPairing(): Promise<string | undefined> {
-    const { connections, clock } = this.ports
+    const { connections } = this.ports
     const from = this.choice?.againFrom
     const old = from ? await connections.get(from) : undefined
-    const ended = old ? accessEndedAt(old, clock()) : undefined
-    if (ended) return ended
+    const revokedAt = old ? revokedAtOf(old) : undefined
+    if (revokedAt) return revokedAt
     const waiting = this.waitingSubject ? await connections.get(this.waitingSubject) : undefined
     return waiting?.pairingInFlight !== undefined && pairingIdOfRecord(waiting) === this.pairingId
       ? waiting.previousRevokedAt
@@ -471,16 +489,19 @@ export class AgentConnectDriver {
   }
 
   /**
-   * "Connect again" (`againFrom`), once the new pairing's record is saved under another key: the old row is dropped,
-   * so the list keeps one row for the agent. Only while that row's access has ended (Revoked or Expired); a connected
-   * agent's row, or one whose revoke is not confirmed, is never removed from here, whatever `againFrom` names.
+   * "Connect again" (`againFrom`), once this pairing's new record is active under another key: the old row is dropped,
+   * so the list keeps one row for the agent. Not before: a record that never becomes active ends "Not finished" and is
+   * swept, and the old row stays. Only this pairing's record (`activated`), and only while the old row's access has
+   * ended (Revoked or Expired); a connected agent's row, or one whose revoke is not confirmed, is never removed from
+   * here, whatever `againFrom` names. Known from the choice, which a pairing taken up from its row reads back from the
+   * kept snapshot; a grant issued later by a reconcile with no pairing in hand drops nothing, and the old row stays.
    */
-  private async dropAgainFrom(recordedUnder: string): Promise<void> {
+  private async dropAgainFrom(activated: AgentConnection): Promise<void> {
     const { connections, clock } = this.ports
     const from = this.choice?.againFrom
-    if (!from || from === recordedUnder) return
+    if (!from || from === activated.id || !this.pairingId || pairingIdOfRecord(activated) !== this.pairingId) return
     const old = await connections.get(from)
-    if (old && accessEndedAt(old, clock()) !== undefined) await connections.remove(from)
+    if (old && accessEnded(old, clock())) await connections.remove(from)
   }
 
   private async persist(agent: ConfirmedAgent): Promise<PersistOutcome> {
@@ -513,7 +534,7 @@ export class AgentConnectDriver {
         // The same question as the step's, asked again of the record as the write finds it: a row renamed onto this
         // key outside the pairing's lock since the step's read is not written over either.
         if (current && givenUpUnder(current, pairingId)) return current
-        fresh = withHistory(record, historyOf(current, clock()) ?? history)
+        fresh = withHistory(record, historyOf(current) ?? history)
         return fresh
       })
     )
@@ -536,9 +557,7 @@ export class AgentConnectDriver {
       return { state: 'notFinished', subject: record.id }
     }
     record = fresh
-    // "Connect again" under a new key: the ended agent's old row goes, now that the new record is saved.
-    await this.dropAgainFrom(record.id)
-    this.handles = [...this.handles, record.handle]
+    this.handles = [...this.handles, { handle: record.handle, keys: [record.id, record.agentDid], revoked: false }]
     if (record.pendingContexts.length > 0) {
       // `undefined`: the pairing's own entry was just written, so no expiry check applies here (completeEnrolment).
       const done = await completeEnrolment(access, agent, record.memoryContexts, undefined)
@@ -743,7 +762,12 @@ export class AgentConnectDriver {
         )
         return { state: 'notFinished', subject: record.id }
       }
-      return written.record?.state === 'active' ? { state: 'active' } : { state: 'pairing', reason: 'vdc' }
+      const active = written.record
+      if (!active || active.state !== 'active') return { state: 'pairing', reason: 'vdc' }
+      // "Connect again" under a new key: the ended agent's old row goes, now that the new record is active. A removal
+      // that fails leaves the old row, and the agent is still active.
+      await this.dropAgainFrom(active).catch(() => undefined)
+      return { state: 'active' }
     } catch (error) {
       // Said where a release build keeps it, by name only (Brendan's side, 01:54Z): a grant that cannot be issued left
       // the record `pairing` with no line, so an agent was never introduced and nothing said why (283.9).
