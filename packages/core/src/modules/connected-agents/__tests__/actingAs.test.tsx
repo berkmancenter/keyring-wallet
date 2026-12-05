@@ -173,12 +173,12 @@ describe('ConnectAgentForm with "Acting as"', () => {
     expect(options(tree)).toEqual([])
   })
 
-  it('draws "Acting as" above "Memory it can use"', () => {
+  it('draws "Acting as" above the line naming the agent\'s own memory (D68)', () => {
     const { tree } = form([ADA, COLLEGE])
     const text = JSON.stringify(tree.toJSON())
     const name = text.indexOf('ConnectedAgents.NameThisAgent')
     const actingAs = text.indexOf('ConnectedAgents.ActingAs')
-    const memory = text.indexOf('ConnectedAgents.MemoryItCanUse')
+    const memory = text.indexOf('ConnectedAgents.ConnectOwnMemory')
     expect(name).toBeGreaterThan(-1)
     expect(actingAs).toBeGreaterThan(name)
     expect(memory).toBeGreaterThan(actingAs)
