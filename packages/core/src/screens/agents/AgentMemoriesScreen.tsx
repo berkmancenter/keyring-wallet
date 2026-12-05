@@ -4,6 +4,8 @@
  * Every memory is listed, an unnamed one too (§3.19, step 7.31 part 1), and the sheet names that one "Unnamed memory",
  * never its id. The connect picker keeps `useMemories()`, named memories only.
  *
+ * A tap on a row opens that memory's items (`MemoryItemsScreen`, step 7.31 part 2).
+ *
  * "Delete" on a row previews the delete (`useDeleteMemory().preview`) and opens the sheet on that answer; the sheet's
  * own "Delete" is the only caller of `useDeleteMemory().remove(id, true)`. Once a memory is gone the list is read again.
  *
@@ -41,7 +43,10 @@ type Deleting = {
  */
 const LIST_COUNT_KEY = 'memories-list'
 
-const MemoriesList: React.FC<{ onDelete: (memory: { id: string; name: string }) => void }> = ({ onDelete }) => {
+const MemoriesList: React.FC<{
+  onDelete: (memory: { id: string; name: string }) => void
+  onOpen: (memory: { id: string; name?: string }) => void
+}> = ({ onDelete, onOpen }) => {
   const { t } = useTranslation()
   const { memories, loading, failed, refresh } = useListedMemories()
   const ids = useMemo(() => memories.map((m) => m.id), [memories])
@@ -69,11 +74,15 @@ const MemoriesList: React.FC<{ onDelete: (memory: { id: string; name: string }) 
         // The sheet's words for the memory are the row's: its name, or "Unnamed memory" (§3.19), never its id.
         if (memory) onDelete({ id: memory.id, name: memory.name ?? t('ConnectedAgents.UnnamedMemory') })
       }}
+      onOpen={(id) => {
+        const memory = memories.find((m) => m.id === id)
+        if (memory) onOpen(memory)
+      }}
     />
   )
 }
 
-const AgentMemoriesScreen: React.FC<AgentMemoriesScreenProps> = () => {
+const AgentMemoriesScreen: React.FC<AgentMemoriesScreenProps> = ({ navigation }) => {
   const { preview, remove } = useDeleteMemory()
   const [deleting, setDeleting] = useState<Deleting>()
   // Bumped once a memory is gone, so the list (and its counts) is read again.
@@ -95,7 +104,12 @@ const AgentMemoriesScreen: React.FC<AgentMemoriesScreenProps> = () => {
 
   return (
     <>
-      <MemoriesList key={generation} onDelete={onDelete} />
+      <MemoriesList
+        key={generation}
+        onDelete={onDelete}
+        // The memory's own screen (§3.19, step 7.31 part 2), titled with its name or "Unnamed memory".
+        onOpen={(memory) => navigation.navigate(Screens.MemoryItems, { memoryId: memory.id, name: memory.name })}
+      />
       {deleting ? (
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
           <DeleteMemorySheet

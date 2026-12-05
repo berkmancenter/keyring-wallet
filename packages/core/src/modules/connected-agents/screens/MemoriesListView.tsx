@@ -27,6 +27,8 @@ export interface MemoriesListViewProps {
    * unnamed memory is deleted like any other; the sheet names it "Unnamed memory" too, never by its id.
    */
   onDelete: (id: string) => void
+  /** A tap on a row's name opens that memory (§3.19, step 7.31 part 2); without it the row opens nothing. */
+  onOpen?: (id: string) => void
 }
 
 // Canvas frame 57 (docs/plans/agent-connect-plan/canvas/57-memories-list.png), drawn at 2x: a 26 pt heading, one
@@ -67,7 +69,7 @@ const styles = StyleSheet.create({
  * alone, or "Couldn't count its items"), the warning over MEMORY_COUNT_WARNING, and "Delete". A view: "Delete" calls
  * `onDelete` with the memory's id; the list sits in Settings and in the agent details, and placing it is the wiring's.
  * A count that is not `complete` is shown as counted: the logic decides completeness. A memory with no name reads
- * "Unnamed memory" (§3.19), never its id.
+ * "Unnamed memory" (§3.19), never its id. With `onOpen`, a tap on a row's name and count opens that memory.
  */
 const MemoriesListView: React.FC<MemoriesListViewProps> = ({
   memories,
@@ -76,6 +78,7 @@ const MemoriesListView: React.FC<MemoriesListViewProps> = ({
   counts,
   formatDate,
   onDelete,
+  onOpen,
 }) => {
   const { t } = useTranslation()
 
@@ -119,10 +122,22 @@ const MemoriesListView: React.FC<MemoriesListViewProps> = ({
           {memories.map((memory, i) => (
             <View key={memory.id} style={[styles.row, i > 0 && styles.rule]} testID={testIdWithKey('MemoriesListRow')}>
               <Icon name="layers-outline" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
-              <View style={styles.main} accessible>
-                <ThemedText style={styles.name}>{labelOf(memory)}</ThemedText>
-                {countLine(memory)}
-              </View>
+              {onOpen ? (
+                <TouchableOpacity
+                  style={styles.main}
+                  onPress={() => onOpen(memory.id)}
+                  accessibilityRole="button"
+                  testID={testIdWithKey('MemoriesListOpen')}
+                >
+                  <ThemedText style={styles.name}>{labelOf(memory)}</ThemedText>
+                  {countLine(memory)}
+                </TouchableOpacity>
+              ) : (
+                <View style={styles.main} accessible>
+                  <ThemedText style={styles.name}>{labelOf(memory)}</ThemedText>
+                  {countLine(memory)}
+                </View>
+              )}
               <TouchableOpacity
                 onPress={() => onDelete(memory.id)}
                 testID={testIdWithKey('MemoriesListDelete')}
