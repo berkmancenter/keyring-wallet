@@ -33,7 +33,7 @@ import { isAgentRoomsEnabled } from '../../modules/connected-agents/agentRoomsFl
 import { answersOthersOffered } from '../../modules/connected-agents/answersOthers'
 import { useHcpActions, useHcpConnections, useHcpPorts } from '../../modules/connected-agents/hcp/hooks'
 import { belongsToOtherVta } from '../../modules/connected-agents/revoke'
-import { hcpHandle } from '../../modules/connected-agents/hcp/status'
+import { hcpHandle, hcpStatusKept, hcpStatusLive } from '../../modules/connected-agents/hcp/status'
 import { useHoldsAgentCode } from '../../modules/connected-agents/agentCodeHooks'
 import { useHcpLane, useHcpPullRecheck } from '../../modules/connected-agents/hcp/useHcpLane'
 import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
@@ -54,7 +54,7 @@ import { MyAgentStackParams, Screens } from '../../types/navigators'
 import { ThemedText } from '../../components/texts/ThemedText'
 import { testIdWithKey } from '../../utils/testable'
 
-import { AgentExtendSheet, AgentRevokeSheet, agentRow, formatAgentTime } from './AgentDetailsScreen'
+import { AgentExtendSheet, AgentRevokeSheet, agentRow, formatAgentTime, removeAsking } from './AgentDetailsScreen'
 import { AgentScanCamera } from './ConnectAgentScreen'
 import HcpNoticePoll from './HcpNoticePoll'
 import NotesAboutYou from '../../modules/connected-agents/screens/NotesAboutYou'
@@ -215,8 +215,17 @@ const useScanNotice = (close: () => void, navigation: AiAgentsScreenProps['navig
   ) : undefined
 }
 
-/** The Memory access agents as the one list takes them: their rows, and how they are read again with it. */
-type MemoryAccess = OtherRows & { refresh: () => Promise<void>; pull: () => Promise<void>; tryAgain: () => void }
+/**
+ * The Memory access agents as the one list takes them: their rows, how they are read again with it, and their ended
+ * rows (`past`, by handle) with how "Remove all past agents" removes them (`removePast`).
+ */
+type MemoryAccess = OtherRows & {
+  refresh: () => Promise<void>
+  pull: () => Promise<void>
+  tryAgain: () => void
+  past: readonly string[]
+  removePast: () => void
+}
 
 /** What the list gets on a VTA serving HCP: its Connect opens the one scanner that routes by the code, and it has more rows. */
 type OneListProps = { onConnect?: () => void; memory?: MemoryAccess }
@@ -322,6 +331,30 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & OneListProps> = ({ navigatio
     ? (t(isAgentRoomsEnabled() ? 'ConnectedAgents.RowChatRooms' : 'ConnectedAgents.RowChat') as string)
     : undefined
   const row = (a: ListedAgent) => (kind ? { ...agentRow(a), kind } : agentRow(a))
+  const removeOne = (id: string) => {
+    const agent = agents.find((a) => a.id === id)
+    const go = () => startRemoval(id, agent?.name, () => actions.remove(id))
+    if (agent) removeAsking(t, agent, go)
+    else go()
+  }
+
+  // "Remove all past agents" (12-05): every revoked or expired agent here, and every ended Memory access row; never a
+  // connected one. Asked once, for all of them.
+  const past = agents.filter((a) => a.status === 'revoked' || a.status === 'expired')
+  const pastCount = past.length + (memory?.past.length ?? 0)
+  const removeAllPast = () =>
+    Alert.alert(t('ConnectedAgents.RemoveAllPastTitle'), t('ConnectedAgents.RemoveAllPastBody', { count: pastCount }), [
+      { text: t('Global.Cancel'), style: 'cancel' },
+      {
+        text: t('ConnectedAgents.Remove'),
+        style: 'destructive',
+        onPress: () => {
+          // Each its own removal, as its own Remove starts it: one that fails says why on its row, and the rest go on.
+          for (const a of past) startRemoval(a.id, a.name, () => actions.remove(a.id))
+          memory?.removePast()
+        },
+      },
+    ])
 
   // P1's list line (backlog 3 T3) only with the rooms switch: with it off, the rows are the tip's.
   const rooms = isAgentRoomsEnabled()
@@ -347,7 +380,8 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & OneListProps> = ({ navigatio
       }}
       onConnect={onConnect ?? (() => navigation.navigate(Screens.ConnectAgent))}
       onExtend={(id) => setSheet({ kind: 'extend', id })}
-      onRemove={(id) => startRemoval(id, agents.find((a) => a.id === id)?.name, () => actions.remove(id))}
+      onRemove={removeOne}
+      onRemoveAllPast={pastCount > 0 ? removeAllPast : undefined}
       removing={removing}
       onConnectAgain={(id) => navigation.navigate(Screens.ConnectAgent, { againFrom: id })}
       onRevoke={(id) => setSheet({ kind: 'revoke', id })}
@@ -439,21 +473,29 @@ const WithMemoryAccess: React.FC<
   // The rows as last drawn, for the name in the question: read when Remove is tapped, not a reason to rebuild it.
   const drawn = useRef(list)
   drawn.current = list
+  // One ended row's removal: "Removing…" while it runs. Never rejects: a throw answers undefined.
+  const removeOne = useCallback(
+    async (id: string, discardNotice: boolean) => {
+      setRemoving((now) => new Set(now).add(id))
+      const result = await actions
+        .remove(id, discardNotice ? { discardNotice: true } : undefined)
+        .catch(() => undefined)
+      if (live.current) {
+        setRemoving((now) => {
+          const next = new Set(now)
+          next.delete(id)
+          return next
+        })
+      }
+      return result
+    },
+    [actions]
+  )
   const removeEnded = useCallback(
     (id: string) => {
       const name = drawn.current.find((c) => hcpHandle(c) === id)?.name ?? ''
       const run = async (discardNotice: boolean): Promise<void> => {
-        setRemoving((now) => new Set(now).add(id))
-        const result = await actions
-          .remove(id, discardNotice ? { discardNotice: true } : undefined)
-          .catch(() => undefined)
-        if (live.current) {
-          setRemoving((now) => {
-            const next = new Set(now)
-            next.delete(id)
-            return next
-          })
-        }
+        const result = await removeOne(id, discardNotice)
         // The notice to the agent is still going out: removed only once the person says so.
         if (result && !result.ok && result.code === 'noticePending' && !discardNotice && live.current) {
           Alert.alert(hcpWords('RemoveNoticeTitle', { name }), hcpWords('RemoveNoticeBody'), [
@@ -465,7 +507,16 @@ const WithMemoryAccess: React.FC<
       }
       void run(false)
     },
-    [actions, hcpWords, t, refresh]
+    [removeOne, hcpWords, t, refresh]
+  )
+  // "Remove all past agents" (12-05): each ended row in turn, never with `discardNotice`, so one whose notice to its
+  // agent is still going out answers `noticePending` and stays, unasked. One that fails stays too; the rest go on.
+  const removePast = useCallback(
+    async (ids: readonly string[]) => {
+      for (const id of ids) await removeOne(id, false)
+      void refresh().catch(() => undefined)
+    },
+    [removeOne, refresh]
   )
 
   // Read again on each return (a connect may have added one); the first focus is the mount's own read.
@@ -494,6 +545,8 @@ const WithMemoryAccess: React.FC<
   const open = revoking ? list.find((c) => hcpHandle(c) === revoking) : undefined
   useHoldsAgentCode(open !== undefined)
   const now = new Date()
+  // Ended rows (revoked or expired), as each row reads its own status.
+  const past = list.filter((c) => !hcpStatusLive(hcpStatusKept(c, now))).map(hcpHandle)
 
   const memory: MemoryAccess = {
     count: shown?.length,
@@ -501,6 +554,8 @@ const WithMemoryAccess: React.FC<
     refresh,
     pull,
     tryAgain,
+    past,
+    removePast: () => void removePast(past),
     rows: list.map((c) => (
       <MemoryAccessRow
         key={hcpHandle(c)}

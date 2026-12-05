@@ -126,6 +126,12 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   HcpNotesTitle: '12-04: the heading over notes about you, under the Memory access rows of the AI agents list',
   HcpNotesHelper: '12-04: under it, who can read a note: any tool whose access covers general preferences',
   HcpAddNote: "12-04: the row that opens the new note screen, and that screen's header title",
+  // Remove past agents, 12-05: Remove on a revoked agent, asked first, and one link for every past row.
+  RemovePastTitle: 'remove past agents, 12-05: the question before a revoked or expired agent is removed',
+  RemovePastBody: 'remove past agents, 12-05: its body',
+  RemoveAllPast: 'remove past agents, 12-05: the link under the list, shown only while a past row is listed',
+  RemoveAllPastTitle: 'remove past agents, 12-05: the one question before every past row is removed',
+  RemoveAllPastBody: 'remove past agents, 12-05: its body, with how many past rows there are',
 }
 
 /**

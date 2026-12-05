@@ -18,7 +18,7 @@ import React from 'react'
 import { KeyboardEvents } from 'react-native-keyboard-controller'
 import Toast from 'react-native-toast-message'
 import type * as reactI18next from 'react-i18next'
-import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet } from 'react-native'
+import { ActivityIndicator, Alert, type AlertButton, Platform, ScrollView, StyleSheet } from 'react-native'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { requestBiometricConfirmationUI } from '../../../contexts/biometric-confirmation'
@@ -256,6 +256,11 @@ const withKeyParams = () => {
   return jest
     .spyOn(i18nModule, 'useTranslation')
     .mockReturnValue({ t, i18n: { language: 'en' } } as unknown as ReturnType<typeof reactI18next.useTranslation>)
+}
+
+/** An Alert.alert that presses its destructive button at once: a question confirmed as soon as it is asked. */
+const confirmRemove = (_title: string, _body?: string, buttons?: AlertButton[]) => {
+  buttons?.find((b) => b.style === 'destructive')?.onPress?.()
 }
 
 const navigation = () => ({
@@ -613,14 +618,28 @@ describe('AiAgentsScreen', () => {
     const view = show(<AiAgentsScreen {...screenProps(nav)} />)
     fireEvent.press(view.getByTestId(id('AgentRowConnectAgain')))
     expect(nav.navigate).toHaveBeenCalledWith(Screens.ConnectAgent, { againFrom: 'did:key:agent-1' })
-    fireEvent.press(view.getByTestId(id('AgentRowRemove')))
-    expect(agentActions.remove).toHaveBeenCalledWith('did:key:agent-1')
+    // Remove on an expired agent asks first (12-05): confirmed here.
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(confirmRemove)
+    try {
+      fireEvent.press(view.getByTestId(id('AgentRowRemove')))
+      expect(alert).toHaveBeenCalledTimes(1)
+      expect(agentActions.remove).toHaveBeenCalledWith('did:key:agent-1')
+    } finally {
+      alert.mockRestore()
+    }
   })
 })
 
 // IN-1281: Remove took a while and showed nothing, and a second press sent it again. One state per record, for every
 // screen that draws it (removals.ts).
 describe('Remove, while it runs', () => {
+  // Remove on an expired agent asks first (12-05): always confirmed here, so what is under test is the removal itself.
+  let confirmed: jest.SpyInstance
+  beforeEach(() => {
+    confirmed = jest.spyOn(Alert, 'alert').mockImplementation(confirmRemove)
+  })
+  afterEach(() => confirmed.mockRestore())
+
   const A = 'did:key:agent-1'
   const B = 'did:key:agent-2'
   const expired = (over: object = {}) => agentView({ status: 'expired', expiresAt: NOW - 1, ...over })
@@ -2916,7 +2935,10 @@ describe('AgentDetailsScreen', () => {
       }))
       const nav = navigation()
       const view = details(nav)
+      // Remove on an expired agent asks first (12-05): confirmed here.
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(confirmRemove)
       fireEvent.press(view.getByTestId(id('AgentDetailsRemove')))
+      alert.mockRestore()
       await waitFor(() => expect(nav.goBack).toHaveBeenCalledTimes(1))
       gone()
       view.rerender(
@@ -4642,6 +4664,303 @@ describe('Change memories on the details: what each outcome of a change shows', 
     // The re-read was asked for and has not come back: the tick is there all the same.
     expect(refresh).toHaveBeenCalled()
     expect(ticked(view, HEALTH)).toBe(true)
+  })
+})
+
+// Remove past agents (12-05): Remove on a revoked agent, asked first on a revoked or expired one, and one "Remove all
+// past agents" for every revoked or expired agent and every ended Memory access row.
+describe('Remove past agents', () => {
+  const A = 'did:key:agent-1'
+  const B = 'did:key:agent-2'
+  const C = 'did:key:agent-3'
+  const D = 'did:key:agent-4'
+  const revoked = agentView({ id: A, name: 'Old laptop', status: 'revoked', expiresAt: undefined })
+  const expired = agentView({ id: B, name: 'Travel agent', status: 'expired', expiresAt: NOW - 1 })
+  const connected = agentView({ id: C, name: 'Inbox triage' })
+  const notFinished = agentView({ id: D, name: 'Study buddy', status: 'notFinished', expiresAt: undefined })
+  const unconfirmed = agentView({ id: D, name: 'Study buddy', status: 'revokeNotConfirmed', expiresAt: undefined })
+  const listOf = (agents: unknown[]) => {
+    mockHooks.useAgentConnections = jest.fn(() => ({
+      agents,
+      loading: false,
+      read: true,
+      refresh: jest.fn(async () => undefined),
+    }))
+  }
+  const list = () => show(<AiAgentsScreen {...screenProps(navigation())} />)
+  const details = (agent: { id: string }) => {
+    mockHooks.useAgentConnection = jest.fn(() => ({
+      agent,
+      loading: false,
+      refresh: jest.fn(async () => undefined),
+      actNames: [],
+      rooms: [],
+    }))
+    return show(<AgentDetailsScreen {...screenProps(navigation(), { agentId: agent.id, name: 'Old laptop' })} />)
+  }
+  const rowOf = (view: ReturnType<typeof render>, name: string) => {
+    const row = view.getAllByTestId(id('AgentRow')).find((each) => within(each).queryByText(name))
+    if (!row) throw new Error(`no row for ${name}`)
+    return row
+  }
+  const removed = () => (agentActions.remove as jest.Mock).mock.calls.map(([agentId]) => agentId)
+
+  let alert: jest.SpyInstance
+  beforeEach(() => {
+    removalsForTests()
+    actWaitForTests()
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined)
+  })
+  afterEach(() => {
+    alert.mockRestore()
+    removalsForTests()
+    actWaitForTests()
+  })
+  /** The last question asked, and its buttons pressed by their words. */
+  const lastQuestion = () => {
+    const [title, body, buttons] = alert.mock.calls[alert.mock.calls.length - 1] as [string, string, AlertButton[]]
+    const press = (text: string) =>
+      act(async () => {
+        buttons.find((b) => b.text === text)?.onPress?.()
+      })
+    return { title, body, buttons, press }
+  }
+
+  describe('Remove on one agent', () => {
+    it('a revoked row offers Remove; one whose revoke is not confirmed and a connected one do not (control)', () => {
+      listOf([revoked, unconfirmed, connected])
+      const view = list()
+      expect(within(rowOf(view, 'Old laptop')).getByTestId(id('AgentRowRemove'))).toBeTruthy()
+      expect(within(rowOf(view, 'Study buddy')).queryByTestId(id('AgentRowRemove'))).toBeNull()
+      expect(within(rowOf(view, 'Inbox triage')).queryByTestId(id('AgentRowRemove'))).toBeNull()
+    })
+
+    it("a revoked agent's details offer Remove; one whose revoke is not confirmed and a connected one do not (control)", () => {
+      expect(details(revoked).getByTestId(id('AgentDetailsRemove'))).toBeTruthy()
+      expect(details(unconfirmed).queryByTestId(id('AgentDetailsRemove'))).toBeNull()
+      expect(details(connected).queryByTestId(id('AgentDetailsRemove'))).toBeNull()
+    })
+
+    it.each([
+      ['revoked', revoked],
+      ['expired', expired],
+    ])('a %s row asks first: Cancel removes nothing (control), Remove runs the removal', async (_, agent) => {
+      listOf([agent])
+      const view = list()
+      fireEvent.press(view.getByTestId(id('AgentRowRemove')))
+      expect(alert).toHaveBeenCalledTimes(1)
+      const question = lastQuestion()
+      expect([question.title, question.body]).toEqual([
+        'ConnectedAgents.RemovePastTitle',
+        'ConnectedAgents.RemovePastBody',
+      ])
+      expect(question.buttons.map((b) => [b.text, b.style])).toEqual([
+        ['Global.Cancel', 'cancel'],
+        ['ConnectedAgents.Remove', 'destructive'],
+      ])
+      await question.press('Global.Cancel')
+      expect(agentActions.remove).not.toHaveBeenCalled()
+      fireEvent.press(view.getByTestId(id('AgentRowRemove')))
+      await lastQuestion().press('ConnectedAgents.Remove')
+      expect(removed()).toEqual([agent.id])
+    })
+
+    it.each([
+      ['revoked', revoked],
+      ['expired', expired],
+    ])('the details of a %s agent ask first: Cancel removes nothing (control), Remove runs it', async (_, agent) => {
+      const view = details(agent)
+      fireEvent.press(view.getByTestId(id('AgentDetailsRemove')))
+      expect(alert).toHaveBeenCalledTimes(1)
+      expect(lastQuestion().title).toBe('ConnectedAgents.RemovePastTitle')
+      await lastQuestion().press('Global.Cancel')
+      expect(agentActions.remove).not.toHaveBeenCalled()
+      fireEvent.press(view.getByTestId(id('AgentDetailsRemove')))
+      await lastQuestion().press('ConnectedAgents.Remove')
+      expect(removed()).toEqual([agent.id])
+    })
+
+    it('the question names the agent as typed, so an apostrophe is not &#39;', () => {
+      const spy = withKeyParams()
+      try {
+        listOf([{ ...revoked, name: "Ada's laptop" }])
+        fireEvent.press(list().getByTestId(id('AgentRowRemove')))
+        expect(lastQuestion().title).toBe(
+          `ConnectedAgents.RemovePastTitle ${JSON.stringify({ name: "Ada's laptop", interpolation: { escapeValue: false } })}`
+        )
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
+    it('CONTROL: an unfinished one is removed at once, with nothing asked, on the list and on its details', async () => {
+      listOf([notFinished])
+      fireEvent.press(list().getByTestId(id('AgentRowRemove')))
+      await act(async () => undefined)
+      expect(removed()).toEqual([D])
+      removalsForTests()
+      actWaitForTests()
+      fireEvent.press(details(notFinished).getByTestId(id('AgentDetailsRemove')))
+      await act(async () => undefined)
+      expect(removed()).toEqual([D, D])
+      expect(alert).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('"Remove all past agents"', () => {
+    const removeAll = async (view: ReturnType<typeof render>) => {
+      fireEvent.press(view.getByTestId(id('AgentListRemoveAllPast')))
+      expect(alert).toHaveBeenCalledTimes(1)
+      await lastQuestion().press('ConnectedAgents.Remove')
+      await act(async () => undefined)
+      await act(async () => undefined)
+    }
+
+    it('is shown with a revoked or an expired row', () => {
+      for (const agent of [revoked, expired]) {
+        listOf([connected, agent])
+        const view = list()
+        expect(view.getByTestId(id('AgentListRemoveAllPast'))).toBeTruthy()
+        view.unmount()
+      }
+    })
+
+    it('CONTROL: not shown when no row is past: connected, not finished, or a revoke not confirmed', () => {
+      listOf([connected, notFinished])
+      expect(list().queryByTestId(id('AgentListRemoveAllPast'))).toBeNull()
+      listOf([connected, unconfirmed])
+      expect(list().queryByTestId(id('AgentListRemoveAllPast'))).toBeNull()
+    })
+
+    it('asks once, with how many; Cancel removes nothing (control)', async () => {
+      const spy = withKeyParams()
+      try {
+        listOf([revoked, connected, expired])
+        const view = list()
+        fireEvent.press(view.getByTestId(id('AgentListRemoveAllPast')))
+        expect(alert).toHaveBeenCalledTimes(1)
+        const question = lastQuestion()
+        expect([question.title, question.body]).toEqual([
+          'ConnectedAgents.RemoveAllPastTitle',
+          `ConnectedAgents.RemoveAllPastBody ${JSON.stringify({ count: 2 })}`,
+        ])
+        expect(question.buttons.map((b) => [b.text, b.style])).toEqual([
+          ['Global.Cancel', 'cancel'],
+          ['ConnectedAgents.Remove', 'destructive'],
+        ])
+        await question.press('Global.Cancel')
+        expect(agentActions.remove).not.toHaveBeenCalled()
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
+    it('removes every past row, asking nothing more, and leaves the connected and unfinished ones', async () => {
+      listOf([revoked, connected, expired, notFinished])
+      await removeAll(list())
+      expect(removed()).toEqual([A, B])
+      expect(alert).toHaveBeenCalledTimes(1)
+    })
+
+    it('one that fails does not stop the rest, and says why on its row', async () => {
+      ;(agentActions.remove as jest.Mock).mockImplementationOnce(async () => ({
+        ok: false,
+        code: 'revokeNotConfirmed',
+      }))
+      listOf([revoked, expired])
+      const view = list()
+      await removeAll(view)
+      expect(removed()).toEqual([A, B])
+      expect(within(rowOf(view, 'Old laptop')).getByTestId(id('AgentRowRemoveLine'))).toBeTruthy()
+    })
+
+    describe('with Memory access rows', () => {
+      const HOUR = 3_600_000
+      const hcp = (key: string, over: object) => ({ ...HCP_CONNECTION, id: key, name: key, ...over })
+      const hcpEnded = hcp('did:key:z6MkEnded', { expiresAt: new Date(NOW - HOUR).toISOString() })
+      const hcpTelling = hcp('did:key:z6MkTelling', {
+        revokedAt: new Date(NOW - HOUR).toISOString(),
+        notice: { state: 'telling' },
+      })
+      const hcpLive = hcp('did:key:z6MkLive', {})
+      let hcpActions: { remove: jest.Mock; revoke: jest.Mock }
+      const memoryOf = (connections: unknown[]) => {
+        mockHooks.useHcpConnections = jest.fn(() => ({
+          connections,
+          loading: false,
+          refresh: jest.fn(async () => undefined),
+        }))
+      }
+      beforeEach(() => {
+        mockLane.current = 'hcp'
+        hcpActions = {
+          remove: jest.fn(async (handle: string) =>
+            handle === hcpTelling.id ? { ok: false, code: 'noticePending' } : { ok: true }
+          ),
+          revoke: jest.fn(),
+        }
+        const ports = { store: { list: jest.fn(async () => []) } }
+        mockHooks.useHcpPorts = jest.fn(() => ports)
+        mockHooks.useHcpActions = jest.fn(() => hcpActions)
+        mockHooks.useHcpNoticePoll = jest.fn(() => undefined)
+      })
+      afterEach(() => {
+        mockLane.current = undefined
+      })
+
+      it('an ended Memory access row alone shows it; CONTROL: connected rows of both kinds do not', async () => {
+        listOf([connected])
+        memoryOf([hcpEnded])
+        const shown = list()
+        await act(async () => undefined)
+        expect(shown.getByTestId(id('AgentListRemoveAllPast'))).toBeTruthy()
+        shown.unmount()
+        memoryOf([hcpLive])
+        const none = list()
+        await act(async () => undefined)
+        expect(none.getAllByTestId(id('HcpAgentRow'))).toHaveLength(1)
+        expect(none.queryByTestId(id('AgentListRemoveAllPast'))).toBeNull()
+      })
+
+      it('removes every past row of both kinds, never asking to discard a notice, and leaves the connected ones', async () => {
+        const spy = withKeyParams()
+        try {
+          listOf([revoked, connected])
+          memoryOf([hcpEnded, hcpLive, hcpTelling])
+          const view = list()
+          await act(async () => undefined)
+          fireEvent.press(view.getByTestId(id('AgentListRemoveAllPast')))
+          expect(lastQuestion().body).toBe(`ConnectedAgents.RemoveAllPastBody ${JSON.stringify({ count: 3 })}`)
+          await lastQuestion().press('ConnectedAgents.Remove')
+          await waitFor(() => expect(hcpActions.remove).toHaveBeenCalledTimes(2))
+          await act(async () => undefined)
+          expect(removed()).toEqual([A])
+          // Each ended row with no options: the one still telling its agent answers noticePending, and stays unasked.
+          expect(hcpActions.remove.mock.calls).toEqual([
+            [hcpEnded.id, undefined],
+            [hcpTelling.id, undefined],
+          ])
+          expect(alert).toHaveBeenCalledTimes(1)
+          expect(view.getAllByTestId(id('HcpAgentRow'))).toHaveLength(3)
+        } finally {
+          spy.mockRestore()
+        }
+      })
+
+      it('one Memory access row that fails does not stop the rest', async () => {
+        hcpActions.remove.mockImplementationOnce(async () => {
+          throw new Error('no answer')
+        })
+        listOf([connected])
+        memoryOf([hcpEnded, hcpTelling])
+        const view = list()
+        await act(async () => undefined)
+        await removeAll(view)
+        await waitFor(() => expect(hcpActions.remove).toHaveBeenCalledTimes(2))
+        expect(hcpActions.remove.mock.calls.map(([handle]) => handle)).toEqual([hcpEnded.id, hcpTelling.id])
+        expect(agentActions.remove).not.toHaveBeenCalled()
+      })
+    })
   })
 })
 
