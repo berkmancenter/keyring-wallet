@@ -144,6 +144,11 @@ function setup(
 const EXPECTED_VIEW: HcpApprovalView = {
   title: { key: 'ApproveTitle', params: { name: 'My helper' } },
   rows: ROWS,
+  // Each row's effect detail, in the fixture's order of kinds.
+  details: hcpEffects().map((e, i) => ({
+    kind: (['client', 'category', 'purpose', 'useUntil', 'term', 'directives'] as const)[i],
+    detail: e.detail,
+  })) as HcpApprovalView['details'],
   readable: {
     client: { row: 0, name: 'hcp-cli', clientId: CLIENT_VID },
     term: { row: 4, expiresAt: GRANT_EXPIRES_AT },

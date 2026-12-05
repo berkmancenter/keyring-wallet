@@ -110,6 +110,8 @@ const LOGGED_REFUSAL_CODES = new Set([
   'memberLimitsUnavailable',
   'memberNotPrincipal',
   'memberUsageUnavailable',
+  // The member's own name in a room (rooms/_shared/0.3 memberProfile): switched off, and a name a reader would not show.
+  'namesOff',
   'noAuthority',
   'noGroup',
   'noKeyHolder',
@@ -119,6 +121,7 @@ const LOGGED_REFUSAL_CODES = new Set([
   'noSigningKey',
   'notAhead',
   'notAMember',
+  'notAName',
   'notAppendOnly',
   'notAttempted',
   'notAvailable',

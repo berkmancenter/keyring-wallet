@@ -26,19 +26,41 @@ const clock = (iso) => (iso ? `${new Date(iso).toISOString().slice(11, 16)} UTC`
 
 function body(s) {
   switch (s.phase) {
-    case "idle":
-      return `<p>This test site asks your VTA for permission to read your <b>general preferences</b>. You approve on your phone in Keyring.</p>
-<form method="post" action="/start">
+    case "idle": {
+      const paste = `<form method="post" action="/start">
 <label for="vta"><b>Your VTA's address</b></label><br>
 <input id="vta" name="vta" type="text" required autocomplete="off" spellcheck="false" placeholder="did:webvh:…" style="width:100%;font-family:monospace">
-<p class="note">It starts with did:webvh:. Copy it from your VTA host's page (on the Farm, your agent's page). Keyring does not show it yet. The site uses it for this visit only and keeps nothing.</p>
-${s.error ? `<p class="error">${esc(s.error)}</p>` : ""}
+<p class="note">It starts with did:webvh:. Copy it from your VTA host's page (on the Farm, your agent's page). The site uses it for this visit only and keeps nothing.</p>
 <button type="submit">Connect</button></form>`;
+      const intro = `<p>This test site asks your VTA for permission to read your <b>general preferences</b>. You approve on your phone in Keyring.</p>`;
+      const error = s.error ? `<p class="error">${esc(s.error)}</p>` : "";
+      if (!s.oneScan) return `${intro}\n${error}\n${paste}`;
+      return `${intro}
+<form method="post" action="/start"><input type="hidden" name="how" value="one-scan">
+<button type="submit">Connect</button></form>
+<p class="note">One code to scan: your phone connects this site to your VTA, then you approve with a number.</p>
+${error}
+<details><summary>Paste your VTA's address instead</summary>
+${paste}
+</details>`;
+    }
     case "starting":
-      return `<p>Asking your VTA… the code appears here in a few seconds.</p>`;
-    case "waiting":
+      return `<p>${s.mode === "one-scan" ? "Making your code…" : "Asking your VTA…"} the code appears here in a few seconds.</p>`;
+    case "asking":
       return `<h2>Scan with Keyring</h2>
-<p>In Keyring: <b>My Agent → AI agents → Memory access → Connect an agent</b>, then scan this code (or paste the link below).</p>
+<p>In Keyring: <b>AI agents → Memory access → Connect an agent</b>, then scan this code (or paste the link below).</p>
+${s.qr ? `<div class="qr">${qrSvg(s.qr, 5)}</div>` : `<p>(The code's picture is not ready yet.)</p>`}
+<p>Keyring asks whether to connect this site to your VTA. <b>Yes</b> gives this site your VTA's address (the one your phone is linked to), and nothing else; then you name the agent and type a number. <b>No</b> tells the site no.</p>
+<details><summary>Link (to paste instead of scanning)</summary><textarea readonly rows="4">${esc(s.link)}</textarea></details>
+<p>Waiting for your phone…</p>`;
+    case "waiting":
+      if (s.mode === "one-scan")
+        return `<h2>Type this number on your phone</h2>
+<p>Your phone named your VTA. On your phone, name the agent, then type this number:</p>
+<p class="number">${esc(s.matchNumber ?? "····")}</p>
+<p>Waiting for approval on your phone…</p>`;
+      return `<h2>Scan with Keyring</h2>
+<p>In Keyring: <b>AI agents → Memory access → Connect an agent</b>, then scan this code (or paste the link below).</p>
 ${s.qr ? `<div class="qr">${qrSvg(s.qr, 5)}</div>` : `<p>(The code's picture is not ready yet.)</p>`}
 <p>Then type this number on your phone:</p>
 <p class="number">${esc(s.matchNumber ?? "····")}</p>
@@ -85,6 +107,7 @@ ${refused ? `<ul>${refused}</ul>` : ""}
 export function renderPage(s) {
   const pending =
     s.phase === "starting" ||
+    s.phase === "asking" ||
     s.phase === "waiting" ||
     (s.phase === "approved" && s.answers.length === 0) ||
     Boolean(s.asking);

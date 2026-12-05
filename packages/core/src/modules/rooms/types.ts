@@ -547,6 +547,12 @@ export type RecordWrite =
   | { type: 'withdraw'; key: string }
   /** New words on this member's own message. */
   | { type: 'edit'; key: string; body: string }
+  /**
+   * The member's own name in this room (a `memberProfile` record): created once, then a new version of that same
+   * record. An empty name removes it. Only where the room's profile lists `kind` and `memberProfile`, and only with
+   * `isRoomNameWritingOn()`.
+   */
+  | { type: 'memberName'; name: string }
 
 /** What a room lets this member write now. */
 export interface RecordFeatures {

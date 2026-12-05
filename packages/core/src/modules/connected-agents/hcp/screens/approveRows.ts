@@ -1,10 +1,13 @@
 /**
- * The approve screen's two readable rows (the VTA's `hcpClient` and `hcpGrantTerm` summaries), made from the effects'
- * structured detail. Each returns the VTA's summary unchanged whenever the detail does not match it, so a summary
- * this cannot improve is shown exactly as sent; nothing is ever dropped or reworded.
+ * The approve screen's rows, made from the effects' structured detail. `rowWords` words a row from its effect's
+ * detail in Keyring's own copy; where it cannot, the row is the VTA's summary, and the two readable forms below
+ * (`readableClientRow`, `readableTermRow`) change only what they can match in it, returning it unchanged otherwise.
  *
  * @module connected-agents/hcp/screens/approveRows
  */
+import type { HcpCopyKey } from '../copy'
+import type { HcpOperator, HcpRowDetail } from '../types'
+
 const RFC3339_TOKEN = /\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})/g
 
 /**
@@ -61,3 +64,79 @@ export function nameForLine(name: string): string {
 
 /** A name shorter than this is too likely to sit inside any summary to count as "the summary names the agent". */
 export const NAME_MATCH_MIN = 4
+
+/** The HCP copy in the screen's language (`useHcpCopy`). */
+export type HcpWords = (key: HcpCopyKey, params?: Record<string, string>) => string
+
+/**
+ * The Client Operator's name to show, or none: an operator the VTA reports as not configured, one given only by an id,
+ * or one whose name cleans to nothing, gives no line.
+ */
+export function operatorName(operator: HcpOperator | undefined): string | undefined {
+  const name = typeof operator === 'string' ? (operator.startsWith('did:') ? undefined : operator) : operator?.name
+  if (!name || /not configured/i.test(name)) return undefined
+  const clean = cleanName(name)
+  return clean === '—' ? undefined : nameForLine(name)
+}
+
+/** How long a copy may be kept, in the largest whole unit, with the singular for 1 ("1 hour", "2 hours"). */
+function keepWords(seconds: number, hcp: HcpWords): string {
+  const [n, one, many]: [number, HcpCopyKey, HcpCopyKey] =
+    seconds % 3600 === 0
+      ? [seconds / 3600, 'ApproveKeepHour', 'ApproveKeepHours']
+      : seconds % 60 === 0
+        ? [seconds / 60, 'ApproveKeepMinute', 'ApproveKeepMinutes']
+        : [seconds, 'ApproveKeepSecond', 'ApproveKeepSeconds']
+  return n === 1 ? hcp(one) : hcp(many, { n: String(n) })
+}
+
+/** A description as the middle of a sentence: one clean line, without its own closing full stop. */
+const phrase = (text: string) => cleanName(text).replace(/[.\s]+$/u, '')
+
+/**
+ * A row in Keyring's words, made from its effect's detail (`HcpApprovalView.details`): one line, or for the client
+ * the name line and, when an operator is configured, the operator line. Undefined where the screen shows the VTA's
+ * summary instead: a row with no detail, a category asking for more than reading, a grant that is not temporary
+ * (Approve declines it), or a term with no formatter for its end.
+ */
+export function rowWords(
+  detail: HcpRowDetail | undefined,
+  hcp: HcpWords,
+  formatTime?: (iso: string) => string
+): string[] | undefined {
+  switch (detail?.kind) {
+    case 'client': {
+      const { name, clientId, operator } = detail.detail
+      const by = operatorName(operator)
+      return [
+        hcp('ApproveClientName', { name: nameForLine(name), key: shortClientId(clientId) }),
+        ...(by ? [hcp('ApproveRunBy', { operator: by })] : []),
+      ]
+    }
+    case 'category': {
+      const { actions, description } = detail.detail
+      if (!actions.every((a) => a === 'read') || !phrase(description)) return undefined
+      return [hcp('ApproveCanRead', { what: phrase(description) })]
+    }
+    case 'purpose':
+      return phrase(detail.detail.description)
+        ? [hcp('ApprovePurpose', { why: phrase(detail.detail.description) })]
+        : undefined
+    case 'useUntil':
+      return [keepWords(detail.detail.maxUseSeconds, hcp)]
+    case 'term': {
+      if (detail.detail.persistence !== 'temporary' || !formatTime) return undefined
+      let time = ''
+      try {
+        time = formatTime(detail.detail.expiresAt)
+      } catch {
+        time = ''
+      }
+      return time ? [hcp('ApproveTermEnds', { time })] : undefined
+    }
+    case 'directives':
+      return [hcp(detail.detail.followsDirectives ? 'ApproveFollowsDirectives' : 'ApproveNoDirectives')]
+    default:
+      return undefined
+  }
+}

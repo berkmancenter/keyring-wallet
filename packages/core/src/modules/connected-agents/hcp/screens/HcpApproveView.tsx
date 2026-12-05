@@ -16,6 +16,7 @@ import {
   nameForLine,
   readableClientRow,
   readableTermRow,
+  rowWords,
   shortClientId,
 } from './approveRows'
 
@@ -37,9 +38,9 @@ const styles = StyleSheet.create({
 })
 
 /**
- * The rows are the VTA's effect summaries, verbatim and in the order it sent them (VTI hcp.md §5.1: six kinds today,
- * and a kind Keyring does not know is still a row). Keyring cannot tell from a summary which effect it states, so every
- * effect row takes the same mark; only Keyring's own "not signing in" line, always last, takes the key (frame 50).
+ * The rows are the VTA's effects in the order it sent them (VTI hcp.md §5.1: six kinds today, and a kind Keyring does
+ * not know is still a row), each worded from its detail (`rowWords`), else its summary as sent. Every effect row takes
+ * the same mark; only Keyring's own "not signing in" line, always last, takes the key (frame 50).
  */
 const ROW_ICON = 'check-circle-outline'
 const NOT_SIGN_IN_ICON = 'key-outline'
@@ -63,8 +64,9 @@ export interface HcpApproveViewProps {
 }
 
 /**
- * HCP Approve (canvas frame 50; plan §6 "HCP lane screens"): "Connect "<name>"?", the VTA's effect summaries as rows,
- * verbatim and in order (data, not words: drawn as plain text, never interpreted), then, when the request named no
+ * HCP Approve (canvas frame 50; plan §6 "HCP lane screens"): "Connect "<name>"?", the request's effects as rows, in
+ * order, each in Keyring's words from its detail or else its summary as sent (drawn as plain text, never
+ * interpreted), then, when the request named no
  * purpose, "<name> didn't say what it needs this for…" with the purposes it may use, then Keyring's own "Approving
  * gives access. It is not signing in.", the "Only continue if…"
  * warning box, and Approve. Approve asks the phone's face or fingerprint check and approves only when it resolves
@@ -118,6 +120,8 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({ name, view, busy, confi
         <View style={styles.card}>
           {view.rows.map((row, i) => {
             const isClient = client !== undefined && i === client.row
+            // Keyring's words from the effect's detail; the summary as sent only where none can be made.
+            const words = rowWords(view.details?.[i], hcp, formatTime)
             const shown = isClient
               ? (clientRow ?? row)
               : term && i === term.row
@@ -134,8 +138,18 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({ name, view, busy, confi
                 <Icon name={ROW_ICON} size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
                 {isClient && client ? (
                   <View style={styles.list}>
-                    <ThemedText style={styles.text}>{shown}</ThemedText>
-                    {clientSaysName ? <ThemedText style={styles.text}>{clientSaysName}</ThemedText> : null}
+                    {words ? (
+                      words.map((line, j) => (
+                        <ThemedText key={j} style={styles.text}>
+                          {line}
+                        </ThemedText>
+                      ))
+                    ) : (
+                      <>
+                        <ThemedText style={styles.text}>{shown}</ThemedText>
+                        {clientSaysName ? <ThemedText style={styles.text}>{clientSaysName}</ThemedText> : null}
+                      </>
+                    )}
                     <Pressable
                       onPress={() => setFull((v) => !v)}
                       accessibilityRole="button"
@@ -154,7 +168,7 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({ name, view, busy, confi
                         <ThemedText style={styles.full} selectable>
                           {client.clientId}
                         </ThemedText>
-                        {row !== shown ? (
+                        {!words && row !== shown ? (
                           <ThemedText style={styles.full} selectable>
                             {row}
                           </ThemedText>
@@ -163,7 +177,7 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({ name, view, busy, confi
                     ) : null}
                   </View>
                 ) : (
-                  <ThemedText style={styles.text}>{shown}</ThemedText>
+                  <ThemedText style={styles.text}>{words ? words.join(' ') : shown}</ThemedText>
                 )}
               </View>
             )

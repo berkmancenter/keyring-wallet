@@ -121,7 +121,22 @@ export type HcpApprovalView = {
    * purposes a `choose: true` effect is an ordinary row instead (`./approvals.ts`).
    */
   purposesAllowed?: { key: 'ApproveAllowsPurposes'; params: { name: string }; rows: string[] }
+  /**
+   * What each of `rows` says, read from its effect's `detail`, in the same order: the screen words a row from this
+   * and shows the VTA's summary only for an `asSent` row (a kind Keyring does not know, or a detail that did not read).
+   */
+  details?: HcpRowDetail[]
 }
+
+/** One row's effect, read: its kind and its detail, or `asSent` when Keyring has nothing to word it from. */
+export type HcpRowDetail =
+  | { kind: 'client'; detail: HcpClientDetail }
+  | { kind: 'category'; detail: HcpCategoryDetail }
+  | { kind: 'purpose'; detail: HcpPurposeDetail }
+  | { kind: 'useUntil'; detail: HcpUseUntilDetail }
+  | { kind: 'term'; detail: HcpGrantTermDetail }
+  | { kind: 'directives'; detail: HcpDirectivesDetail }
+  | { kind: 'asSent' }
 
 /**
  * Whether the client has been told of a revoke (part 3). Times are ISO-8601 instants. Read from the audit log by our

@@ -132,6 +132,16 @@ describe('hcpApprovalThread', () => {
   })
 })
 
+/** The row detail's kind for each effect kind. */
+const ROW_KIND: Record<string, string> = {
+  hcpClient: 'client',
+  hcpCategory: 'category',
+  hcpPurpose: 'purpose',
+  hcpUseUntil: 'useUntil',
+  hcpGrantTerm: 'term',
+  hcpDirectives: 'directives',
+}
+
 describe('readHcpEffects', () => {
   // control: the well-formed effects are read, summaries verbatim and in order.
   it('reads the well-formed effects', () => {
@@ -150,8 +160,26 @@ describe('readHcpEffects', () => {
       term: { persistence: 'temporary', expiresAt: GRANT_EXPIRES_AT },
       directives: { followsDirectives: true },
       rows: ROWS,
+      // What each row says, from its effect's detail, in the rows' order.
+      details: hcpEffects().map((e) => ({ kind: ROW_KIND[e.kind as string], detail: e.detail })),
       rowAt: { client: 0, term: 4 },
     })
+  })
+
+  it('reads each row’s detail in the rows’ order, and a row with no detail that reads as sent', () => {
+    const effects = [...hcpEffects()].reverse()
+    effects.splice(2, 0, { kind: 'hcpSomethingNew', summary: 'Something new.', detail: { x: 1 } })
+    effects[0] = { ...effects[0], detail: { followsDirectives: 'yes' } }
+    const details = readHcpEffects(hcpApproval({ effects }))?.details
+    expect(details?.map((d) => d.kind)).toEqual([
+      'asSent',
+      'term',
+      'asSent',
+      'useUntil',
+      'purpose',
+      'category',
+      'client',
+    ])
   })
 
   it('keeps the order sent for the rows, whatever it is', () => {

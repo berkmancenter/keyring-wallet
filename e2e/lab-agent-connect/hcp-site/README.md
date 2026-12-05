@@ -6,16 +6,23 @@ says **"Test site, not OAuth"**.
 
 What it does:
 
-1. **Connect.** The page asks for your VTA's address first (it starts with `did:webvh:`). Copy it from your VTA host's
-   page; Keyring does not show it yet. The site uses it for this visit only and keeps nothing. Its server then runs the
-   agent's CLI, `vta-agent-memory hcp connect` (fork.10 or later, built with HCP), with that address. The page shows
-   the CLI's QR code, the 4-digit number, and the link to paste instead of scanning.
-2. **Approve.** In Keyring: My Agent → AI agents → Memory access → Connect an agent, then scan or paste, type the
-   number and Approve.
+1. **Connect, with one scan.** Press Connect. The site's server runs the agent's CLI,
+   `vta-agent-memory hcp connect --await-vta` (fork.11 or later, built with HCP), and the page shows its one code
+   (a QR code, and the link to paste instead). In Keyring: AI agents → Memory access → Connect an agent, then scan it.
+   Keyring asks whether to connect the site to your VTA. **Yes** gives the site your VTA's address (the one the phone
+   is linked to) and nothing else,
+   and the CLI asks that VTA. **No** tells the site no, and the page says so. No answer within the code's 10 minutes
+   ends the visit too.
+2. **Approve.** After Yes, the page shows the 4-digit number. On your phone, name the agent, type the number and
+   Approve.
 3. **Read.** The site asks two fixed questions and shows the answers, each with its "may be used until" time.
    "Read again" asks the same questions once more and shows the new answers in place of the old ones.
 4. **Revoke.** Revoke in Keyring. The agent's tool stops, so the site has no access left. The page says "Access
    ended", and a question asked after that is not sent to the VTA at all.
+
+**Paste instead.** Under "Paste your VTA's address instead", the page still takes your VTA's address (it starts with
+`did:webvh:`, from your VTA host's page) and runs `hcp connect --vta-did <that address>`, as before. Then scan the
+code it shows, type the number and Approve. It is the only way in when one scan is not set up.
 
 ## Run it
 
@@ -24,18 +31,25 @@ On the Mac that runs the lab, with a VTA that serves HCP (its `[hcp]` settings n
 ```sh
 HCP_SITE_PLUGIN=/path/to/vta-agent-memory \
 HCP_SITE_HOME=<an empty folder of its own> \
+HCP_SITE_MEDIATOR_DID=<the mediator for the one-scan code> \
 node e2e/lab-agent-connect/hcp-site/server.mjs
 ```
+
+`HCP_SITE_MEDIATOR_DID` turns one scan on: the CLI's one-time address for the phone's answer lives on that mediator,
+and the phone answers through it. Without it, the page offers only the paste way.
 
 It listens on `127.0.0.1:8787` only (`HCP_SITE_PORT` changes the port). To open it from another Mac:
 `ssh -L 8787:127.0.0.1:8787 <the lab Mac>`, then browse to `http://127.0.0.1:8787/`.
 
-The site has no VTA of its own: each visit uses the address typed on the page. Tunnel addresses and folders live in
+The site has no VTA of its own: each visit uses the address the phone names, or the one typed on the page. Tunnel addresses and folders live in
 the environment only, never in this repository. Each visit gets a new home folder under `HCP_SITE_HOME`. One visit runs at a time, because only one CLI process can connect as the
 site's HCP identity.
 
 ## How it reads the CLI
 
+- **One scan's code:** its `link` line on stderr, before any event. The phone's answer: on yes, `link-shown` with the
+  number (and no link: the phone already has it); on no, exit status 3; with no answer by the code's expiry, exit
+  status 4.
 - **Link and number:** the `link-shown` event in `$HOME/.config/vta-agent-memory/hcp-events.jsonl`.
 - **QR code:** the CLI's terminal drawing on stderr, redrawn as an SVG (`qr.mjs`). No QR library is needed.
 - **Grant:** the `granted` event.

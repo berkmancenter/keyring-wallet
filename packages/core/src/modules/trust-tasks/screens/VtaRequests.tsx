@@ -7,6 +7,9 @@
  * them, nothing waiting, can't reach the agent, done — is decided by
  * `requestsView`.
  *
+ * A memory-access request opens the memory-access approval screen (`HcpConnect`) when tapped, where that screen is in
+ * this screen's stack (the My Agent tab with memory access on): {@link MemoryAccessRequestCard}.
+ *
  * Back always leads to the screen this one opened over: "Your agent", or the
  * AI agents where Requests is in the My Agent tab (agent connect on, where the
  * tab's badge counts what waits). A link that opens this screen with nothing
@@ -21,19 +24,23 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSy
 import { useTranslation } from 'react-i18next'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import Button, { ButtonType } from '../../../components/buttons/Button'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
 import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
-import { vtaAgent } from '../module/vtaAgent'
+import { vtaAgent, type VtiApproval } from '../module/vtaAgent'
 import { openVtaScreen } from '../module/vtiLinks'
 import { shownApprovals } from '../module/waitingRequests'
 
 import { agentHomeScreen } from './agentHome'
+import { localDateTime } from './localTime'
+import { memoryAccessLink } from './memoryAccessRequest'
 import { OtherAgentsRequests } from './OtherAgentsRequests'
-import { RequestCard } from './RequestCard'
+import { RequestCard, requestHandle } from './RequestCard'
+import { requestLine } from './requestWords'
 import { requestsView } from './requestsView'
 import { useRoomAboveTabBar } from './aboveTabBar'
 
@@ -43,6 +50,39 @@ type Nav = {
   navigate: (name: string, params?: object) => void
   replace: (name: string) => void
   setOptions: (options: object) => void
+}
+
+/**
+ * A memory-access request waiting in Requests: who asks and until when, as a row that opens the memory-access
+ * approval screen. Its test ids carry the request's handle, as the request card's do.
+ */
+export const MemoryAccessRequestCard: React.FC<{ approval: VtiApproval; onOpen: () => void }> = ({
+  approval,
+  onOpen,
+}) => {
+  const { t } = useTranslation()
+  const { ColorPalette } = useTheme()
+  const state = useSyncExternalStore(vtaAgent.subscribe, vtaAgent.getState)
+  const line = requestLine(approval, { managerDid: state.managerDid, knownDevices: state.knownDevices }, t)
+  return (
+    <View testID={testIdWithKey(`MemoryAccessRequest_${requestHandle(approval)}`)}>
+      <Pressable
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 }}
+        onPress={onOpen}
+        accessibilityRole="button"
+        accessibilityLabel={line}
+        testID={testIdWithKey('MemoryAccessRequest')}
+      >
+        <View style={{ flex: 1, gap: 4 }}>
+          <ThemedText testID={testIdWithKey('RequestAsks')}>{line}</ThemedText>
+          <ThemedText style={{ color: ColorPalette.grayscale.mediumGrey }}>
+            {t('MyAgent.ApprovalExpires', { when: localDateTime(approval.expiresAt) })}
+          </ThemedText>
+        </View>
+        <Icon name="chevron-right" size={24} color={ColorPalette.brand.link} accessibilityElementsHidden />
+      </Pressable>
+    </View>
+  )
 }
 
 /**
@@ -107,6 +147,10 @@ const VtaRequests: React.FC = () => {
     decided,
     linkRestored: state.linkRestored,
   })
+
+  // A memory-access request opens its own approval screen where this stack has it (registered only with memory access
+  // on); elsewhere it stays the request card.
+  const opensMemoryAccess = Boolean(navigation.getState()?.routeNames?.includes(Screens.HcpConnect))
 
   // Whether a screen of this stack is under this one. Not `canGoBack()`: that
   // is true whenever the tabs can go back, and their "back" is the first tab.
@@ -238,16 +282,26 @@ const VtaRequests: React.FC = () => {
           </View>
         ) : null}
 
-        {view.waiting.map((approval) => (
-          <View key={approval.id} style={styles.card}>
-            <RequestCard
-              approval={approval}
-              shows="waiting"
-              busy={deciding !== undefined}
-              onDecide={(id, decision) => void onDecide(id, decision)}
-            />
-          </View>
-        ))}
+        {view.waiting.map((approval) => {
+          const link = opensMemoryAccess ? memoryAccessLink(approval) : undefined
+          return (
+            <View key={approval.id} style={styles.card}>
+              {link ? (
+                <MemoryAccessRequestCard
+                  approval={approval}
+                  onOpen={() => navigation.navigate(Screens.HcpConnect, { link })}
+                />
+              ) : (
+                <RequestCard
+                  approval={approval}
+                  shows="waiting"
+                  busy={deciding !== undefined}
+                  onDecide={(id, decision) => void onDecide(id, decision)}
+                />
+              )}
+            </View>
+          )
+        })}
 
         {/* The other agents' requests, decided after switching (several agents, step 3). */}
         <OtherAgentsRequests shape="rows" />

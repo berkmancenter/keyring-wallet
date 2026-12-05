@@ -1,5 +1,5 @@
 {
-  "about": "The HCP approve flow's states (step 7.27, backlog Section C part U1): one per state of hcp/approveFlow.ts's HcpApproveState that draws something (cancelled draws nothing: the caller has closed), and one per failure case. Read with agent-connect-screens.json by the screen catalogue, with the same fields. HCP words are the Hcp.<key> ids of hcp/copy.ts, read back through __tests__/fixtures/hcpWordSource.ts. Approve's rows are the VTA's effect summaries, data rather than words, so no entry lists them.",
+  "about": "The HCP approve flow's states (step 7.27, backlog Section C part U1): one per state of hcp/approveFlow.ts's HcpApproveState that draws something (cancelled draws nothing: the caller has closed), and one per failure case. Read with agent-connect-screens.json by the screen catalogue, with the same fields. HCP words are the Hcp.<key> ids of hcp/copy.ts, read back through __tests__/fixtures/hcpWordSource.ts. Approve's rows are in Keyring's words, made from each effect's detail (Hcp.Approve* keys, listed); a row Keyring cannot word from its detail is the VTA's summary, data rather than words, which no entry lists.",
   "canvas": "docs/plans/agent-connect-plan/canvas/",
   "kit": "docs/plans/agent-connect-plan/mockups/",
   "states": [
@@ -47,6 +47,12 @@
         "Hcp.ApproveTitle",
         "Hcp.ApproveClientName",
         "Hcp.ApproveShowFullId",
+        "Hcp.ApproveRunBy",
+        "Hcp.ApproveCanRead",
+        "Hcp.ApprovePurpose",
+        "Hcp.ApproveKeepMinutes",
+        "Hcp.ApproveTermEnds",
+        "Hcp.ApproveFollowsDirectives",
         "Hcp.ApproveNotSignIn",
         "Hcp.ApproveOwnTerminal",
         "Hcp.Approve"
@@ -62,7 +68,7 @@
         },
         {
           "what": "the \"<categories>\" stand-in in the second row",
-          "why": "the rows are the VTA's effect summaries, verbatim (data, not words); the drawing passes a sample row"
+          "why": "the canvas shows a sample row; the phone words each row from its effect's detail"
         }
       ]
     },
@@ -76,6 +82,11 @@
         "Hcp.ApproveTitle",
         "Hcp.ApproveClientName",
         "Hcp.ApproveShowFullId",
+        "Hcp.ApproveRunBy",
+        "Hcp.ApproveCanRead",
+        "Hcp.ApproveKeepMinutes",
+        "Hcp.ApproveTermEnds",
+        "Hcp.ApproveFollowsDirectives",
         "Hcp.ApproveAllowsPurposes",
         "Hcp.ApproveNotSignIn",
         "Hcp.ApproveOwnTerminal",
@@ -92,7 +103,7 @@
         },
         {
           "what": "the \"<categories>\" stand-in in the second row",
-          "why": "the rows are the VTA's effect summaries, verbatim (data, not words); the drawing passes a sample row"
+          "why": "the canvas shows a sample row; the phone words each row from its effect's detail"
         }
       ],
       "appOnly": [
@@ -112,6 +123,12 @@
         "Hcp.ApproveTitle",
         "Hcp.ApproveClientName",
         "Hcp.ApproveShowFullId",
+        "Hcp.ApproveRunBy",
+        "Hcp.ApproveCanRead",
+        "Hcp.ApprovePurpose",
+        "Hcp.ApproveKeepMinutes",
+        "Hcp.ApproveTermEnds",
+        "Hcp.ApproveFollowsDirectives",
         "Hcp.ApproveNotSignIn",
         "Hcp.ApproveOwnTerminal",
         "Hcp.Approve"
@@ -127,7 +144,7 @@
         },
         {
           "what": "the \"<categories>\" stand-in in the second row",
-          "why": "the rows are the VTA's effect summaries, verbatim (data, not words); the drawing passes a sample row"
+          "why": "the canvas shows a sample row; the phone words each row from its effect's detail"
         }
       ],
       "appOnly": [

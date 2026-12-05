@@ -19,6 +19,7 @@ describe('hcpApproveView', () => {
     expect(hcpApproveView('My helper', read(), THREAD)).toEqual({
       title: { key: 'ApproveTitle', params: { name: 'My helper' } },
       rows: ROWS,
+      details: read().details,
       readable: {
         client: { row: 0, name: 'hcp-cli', clientId: CLIENT_VID },
         term: { row: 4, expiresAt: GRANT_EXPIRES_AT },
