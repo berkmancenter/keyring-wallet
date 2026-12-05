@@ -59,23 +59,41 @@ async function until(session, ok, ms = 5000) {
 }
 
 test("qr: the CLI's drawing becomes squares, two rows per line, the border light", () => {
-  const art = ["██████████", "█ ▀▀ ▄▄ ██", "█ ██ █▄ ██", ...Array(7).fill("██████████")].join("\n");
+  // Square, as a QR code is: 20 wide and 10 lines (two rows of squares per line).
+  const art = [
+    "████████████████████",
+    "█ ▀▀ ▄▄ ████████████",
+    "█ ██ █▄ ████████████",
+    ...Array(7).fill("████████████████████"),
+  ].join("\n");
   const rows = parseTerminalQr(`log line\n\n${art}\n\n  link  x\n`);
   assert.equal(rows.length, 20);
-  assert.equal(rows[0].length, 10);
+  assert.equal(rows[0].length, 20);
   assert.ok(
     rows[0].every((d) => !d),
     "the top border is light",
   );
   assert.deepEqual(rows[2].slice(1, 4), [true, false, false], "space dark, upper half light on top");
   assert.deepEqual(rows[3].slice(1, 4), [true, true, true], "space dark, upper half dark below");
-  assert.match(qrSvg(rows, 2), /^<svg [^>]*width="20" height="40"/);
+  assert.match(qrSvg(rows, 2), /^<svg [^>]*width="40" height="40"/);
 });
 
 test("qr: no drawing, or a short or ragged one, is null", () => {
   assert.equal(parseTerminalQr("Waiting for your approval…"), null);
   assert.equal(parseTerminalQr(Array(5).fill("████").join("\n")), null);
   assert.equal(parseTerminalQr([...Array(9).fill("████"), "█████"].join("\n")), null);
+});
+
+test("qr: a drawing read before all of it arrived is null, so the site reads again; the whole one is square", () => {
+  // A long code's drawing comes in more than one read: its top part alone has whole, equal lines, but is not square.
+  const line = "█".repeat(40);
+  const whole = Array(20).fill(line);
+  assert.equal(parseTerminalQr(`${whole.slice(0, 13).join("\n")}\n`), null, "the top 13 of 20 lines");
+  const rows = parseTerminalQr(`${whole.join("\n")}\n  link  x\n`);
+  assert.equal(rows.length, 40);
+  assert.equal(rows[0].length, 40);
+  // An odd number of squares: the last line's lower half is the quiet zone, one row more than the width.
+  assert.ok(parseTerminalQr(Array(11).fill("█".repeat(21)).join("\n")), "21 wide, 11 lines");
 });
 
 test("page: every state says test site, not OAuth, with the fictional operator; text is escaped", () => {
@@ -109,7 +127,8 @@ test("visit: link and number shown, approved, both questions read, then revoked;
   const waiting = await until(s, (x) => x.phase === "waiting" && x.qr);
   assert.equal(waiting.matchNumber, "1234");
   assert.match(waiting.link, /^https:\/\/link\.example\.invalid\//);
-  assert.equal(waiting.qr.length, 24);
+  assert.equal(waiting.qr.length, 48);
+  assert.equal(waiting.qr[0].length, 48, "square");
   const ended = await until(s, (x) => x.phase === "ended");
   assert.equal(ended.grant.id, "urn:uuid:00000000-0000-4000-8000-0000000000aa");
   assert.deepEqual(
@@ -372,4 +391,17 @@ test("site: Connect starts one scan only when it is set up; the paste box still 
   assert.equal(made.length, 1);
   assert.equal(made[0].vtaDid, undefined, "one scan: no address, the phone names it");
   assert.ok(made[0].started);
+});
+
+test("one scan: a drawing that arrives in two parts is shown only whole, and square", async (t) => {
+  // As on a real run: the long code's drawing reached the site in two reads, and the top part alone was drawn (squashed).
+  const s = oneScanVisit(t, { FAKE_QR_SPLIT_MS: "400", FAKE_VTA_ANSWER_MS: "5000" });
+  s.start();
+  await new Promise((r) => setTimeout(r, 150));
+  const early = s.snapshot();
+  assert.equal(early.qr, null, "only the top half has arrived: no picture yet");
+  const asking = await until(s, (x) => x.phase === "asking" && x.qr);
+  assert.equal(asking.qr.length, 48, "all 24 lines, two rows each");
+  assert.equal(asking.qr[0].length, 48, "as wide as it is tall");
+  assert.match(renderPage(asking), /<svg [^>]*width="240" height="240"/);
 });

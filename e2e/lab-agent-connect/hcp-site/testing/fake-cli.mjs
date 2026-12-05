@@ -12,6 +12,9 @@
  * answer, by FAKE_VTA_ANSWER=yes (default) | no | none, after FAKE_VTA_ANSWER_MS (default 50). yes goes on as above,
  * with `link-shown` carrying no link; no exits 3; none exits 4.
  *
+ * FAKE_QR_SPLIT_MS=<ms> writes the one-scan drawing in two parts, that long apart, as a long code's drawing reaches the
+ * site in more than one read.
+ *
  * @module e2e/lab-agent-connect/hcp-site/testing/fake-cli
  */
 import { appendFileSync, mkdirSync } from "node:fs";
@@ -39,20 +42,33 @@ const thread = "urn:uuid:00000000-0000-4000-8000-000000000001";
 const link =
   "https://link.example.invalid/t#_from=did:example:test-client&_id=00000000-0000-4000-8000-000000000001&_type=/vti/flow/hcp-connect/0.1";
 
-// A made-up drawing in the CLI's characters (not a real QR): 12 lines, 12 wide, light border.
+// A made-up drawing in the CLI's characters (not a real QR): square like a QR code, 48 wide and 24 lines (two rows of
+// squares per line), light border. Its top half alone is 12 whole, equal lines: only its shape says it is not done.
 const art = [
-  "████████████",
-  "█ ▄▄ █ ▀▀ ██",
-  "█ ██ █▄ ▄ ██",
-  "█▄▄▄▄█ ▀▄ ██",
-  "██ ▀ ▄▄█ ▀██",
-  "█▀▄ ▀ ▄ ▄ ██",
-  "█ ▄▄ █ ▀▀▄██",
-  "█ ██ █▄▄ ▀██",
-  "█▄▄▄▄█ ▀ ▄██",
-  "██▀▄▀ ▄▀▄ ██",
-  "█▄ ▀▄▀▄ ▀▄██",
-  "████████████",
+  "████████████████████████████████████████████████",
+  "██ ▄▄ █ ▀▀  ▀▀ █ ▄▄ ██ ▄▄ █ ▀▀  ▀▀ █ ▄▄ ██ ▄▄ ██",
+  "██ ██ █▄ ▄  ▄ ▄█ ██ ██ ██ █▄ ▄  ▄ ▄█ ██ ██ ██ ██",
+  "██▄▄▄▄█ ▀▄  ▄▀ █▄▄▄▄██▄▄▄▄█ ▀▄  ▄▀ █▄▄▄▄██▄▄▄▄██",
+  "███ ▀ ▄▄█ ▀▀ █▄▄ ▀ ████ ▀ ▄▄█ ▀▀ █▄▄ ▀ ████ ▀ ▄█",
+  "██▀▄ ▀ ▄ ▄  ▄ ▄ ▀ ▄▀██▀▄ ▀ ▄ ▄  ▄ ▄ ▀ ▄▀██▀▄ ▀ █",
+  "██ ▄▄ █ ▀▀▄▄▀▀ █ ▄▄ ██ ▄▄ █ ▀▀▄▄▀▀ █ ▄▄ ██ ▄▄ ██",
+  "██ ██ █▄▄ ▀▀ ▄▄█ ██ ██ ██ █▄▄ ▀▀ ▄▄█ ██ ██ ██ ██",
+  "██▄▄▄▄█ ▀ ▄▄ ▀ █▄▄▄▄██▄▄▄▄█ ▀ ▄▄ ▀ █▄▄▄▄██▄▄▄▄██",
+  "███▀▄▀ ▄▀▄  ▄▀▄ ▀▄▀████▀▄▀ ▄▀▄  ▄▀▄ ▀▄▀████▀▄▀ █",
+  "██▄ ▀▄▀▄ ▀▄▄▀ ▄▀▄▀ ▄██▄ ▀▄▀▄ ▀▄▄▀ ▄▀▄▀ ▄██▄ ▀▄▀█",
+  "██ ▄▄ █ ▀▀  ▀▀ █ ▄▄ ██ ▄▄ █ ▀▀  ▀▀ █ ▄▄ ██ ▄▄ ██",
+  "██ ██ █▄ ▄  ▄ ▄█ ██ ██ ██ █▄ ▄  ▄ ▄█ ██ ██ ██ ██",
+  "██▄▄▄▄█ ▀▄  ▄▀ █▄▄▄▄██▄▄▄▄█ ▀▄  ▄▀ █▄▄▄▄██▄▄▄▄██",
+  "███ ▀ ▄▄█ ▀▀ █▄▄ ▀ ████ ▀ ▄▄█ ▀▀ █▄▄ ▀ ████ ▀ ▄█",
+  "██▀▄ ▀ ▄ ▄  ▄ ▄ ▀ ▄▀██▀▄ ▀ ▄ ▄  ▄ ▄ ▀ ▄▀██▀▄ ▀ █",
+  "██ ▄▄ █ ▀▀▄▄▀▀ █ ▄▄ ██ ▄▄ █ ▀▀▄▄▀▀ █ ▄▄ ██ ▄▄ ██",
+  "██ ██ █▄▄ ▀▀ ▄▄█ ██ ██ ██ █▄▄ ▀▀ ▄▄█ ██ ██ ██ ██",
+  "██▄▄▄▄█ ▀ ▄▄ ▀ █▄▄▄▄██▄▄▄▄█ ▀ ▄▄ ▀ █▄▄▄▄██▄▄▄▄██",
+  "███▀▄▀ ▄▀▄  ▄▀▄ ▀▄▀████▀▄▀ ▄▀▄  ▄▀▄ ▀▄▀████▀▄▀ █",
+  "██▄ ▀▄▀▄ ▀▄▄▀ ▄▀▄▀ ▄██▄ ▀▄▀▄ ▀▄▄▀ ▄▀▄▀ ▄██▄ ▀▄▀█",
+  "██ ▄▄ █ ▀▀  ▀▀ █ ▄▄ ██ ▄▄ █ ▀▀  ▀▀ █ ▄▄ ██ ▄▄ ██",
+  "██ ██ █▄ ▄  ▄ ▄█ ██ ██ ██ █▄ ▄  ▄ ▄█ ██ ██ ██ ██",
+  "████████████████████████████████████████████████",
 ];
 
 /** The rest of a connect, once the VTA is known: the number, then approval as FAKE_HCP_MODE says. */
@@ -75,12 +91,17 @@ function connect({ withLink }) {
 if (awaitVta) {
   const askLink =
     "https://link.example.invalid/t#_from=did:peer:2.Ez6LSfake.Vz6Mkfake&_id=00000000-0000-4000-8000-000000000001&_agent=did:key:z6MkFakeAgent&_exp=1&_label=Example&_type=/vti/flow/vta-ask/0.1";
+  // The drawing's top half, then (FAKE_QR_SPLIT_MS later, when set) the rest and the link.
   process.stderr.write(
-    "Scan this with your phone (AI agents, Connect) to say which VTA to ask:\n\n" + art.join("\n") + "\n",
+    "Scan this with your phone (AI agents, Connect) to say which VTA to ask:\n\n" + art.slice(0, 12).join("\n") + "\n",
   );
-  process.stderr.write(
-    `  link          ${askLink}\n  agent         did:key:z6MkFakeAgent\n\nWaiting for your phone to answer…\n`,
-  );
+  const rest = () =>
+    process.stderr.write(
+      `${art.slice(12).join("\n")}\n  link          ${askLink}\n  agent         did:key:z6MkFakeAgent\n\nWaiting for your phone to answer…\n`,
+    );
+  const split = Number(process.env.FAKE_QR_SPLIT_MS || 0);
+  if (split) setTimeout(rest, split);
+  else rest();
   const answer = process.env.FAKE_VTA_ANSWER || "yes";
   setTimeout(
     () => {
