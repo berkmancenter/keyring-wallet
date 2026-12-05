@@ -52,8 +52,8 @@ import { testIdWithKey } from '../../../utils/testable'
 import AgentDetailsScreen from '../AgentDetailsScreen'
 import AgentMemoriesScreen from '../AgentMemoriesScreen'
 import AiAgentsScreen, { LIST_LOAD_WAIT_MS } from '../AiAgentsScreen'
-import ConnectAgentScreen from '../ConnectAgentScreen'
-import { vtaAgent } from '../../../modules/trust-tasks/module/vtaAgent'
+import ConnectAgentScreen, { AgentScanCamera } from '../ConnectAgentScreen'
+import { vtaAgent, type VtiApproval } from '../../../modules/trust-tasks/module/vtaAgent'
 import { holdForScan, isHeldForScan, releaseScanHold } from '../../../modules/trust-tasks/module/scanHeldRequests'
 import { hcpApproval } from '../../../modules/connected-agents/hcp/__tests__/fixtures/hcpApproval'
 import AgentDetailsView from '../../../modules/connected-agents/screens/AgentDetailsView'
@@ -169,6 +169,8 @@ jest.mock('../../../modules/connected-agents/chat/useAgentChat', () => ({
 // too, as one that would confirm, so that a container going back to it is caught: it must never be asked here.
 jest.mock('../../../modules/trust-tasks/module/ownerConfirm', () => ({
   confirmOwner: jest.fn(async () => ({ ok: true })),
+  // The lock HcpConnect's Approve names ("Approve with Face ID").
+  ownerLockKind: jest.fn(async () => 'faceId'),
 }))
 jest.mock('../../../contexts/biometric-confirmation', () => ({
   requestBiometricConfirmationUI: jest.fn(async () => ({ status: 'confirmed', timestamp: '' })),
@@ -1182,7 +1184,7 @@ const BASE_CODE = () =>
 const HCP_VIEW = {
   title: { key: 'ApproveTitle', params: { name: 'Notes helper' } },
   rows: ['Run by Example Labs.', 'For 4 hours.'],
-  warning: { key: 'ApproveOwnTerminal' },
+  warning: { key: 'ApproveStartedYourself' },
   notSignIn: { key: 'ApproveNotSignIn' },
   approve: { key: 'Approve' },
   clientVid: HCP_CLIENT,
@@ -1801,6 +1803,23 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(view.queryByTestId(id('ConnectScan'))).toBeNull()
     })
 
+    // The camera's scan on this phone is the person's own: only it carries `fromOwnScan`, so its approve folds the
+    // "Only continue if…" warning under Details. A pasted link (above) goes as `{ link }` alone.
+    it('a code the AI agents camera reads goes to HcpConnect with fromOwnScan; a pasted one without (control)', () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      const nav = navigation()
+      const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+      fireEvent.press(view.getByTestId(id('AgentListConnect')))
+      act(() => view.UNSAFE_getByType(AgentScanCamera).props.onLink(HCP_LINK))
+      expect(nav.navigate.mock.calls).toEqual([[Screens.HcpConnect, { link: HCP_LINK, fromOwnScan: true }]])
+      fireEvent.press(view.getByTestId(id('AgentListConnect')))
+      fireEvent.press(view.getByTestId(id('ConnectScanPaste')))
+      fireEvent.changeText(view.getByTestId(id('ConnectScanLink')), HCP_LINK)
+      fireEvent.press(view.getByTestId(id('ConnectScanLinkContinue')))
+      expect(nav.navigate.mock.calls[1]).toEqual([Screens.HcpConnect, { link: HCP_LINK }])
+    })
+
     // IN-1283: no Connect opens under the scanner, and of two codes the one scanned here is what was asked for last.
     it('with the scanner open, a link from outside waits; a code scanned in it opens alone', () => {
       setAgentConnectEnabled(true)
@@ -1837,9 +1856,9 @@ describe('the HCP routes (backlog 4 part 5)', () => {
     )
 
     it.each([
-      [{ state: 'expired', message: { key: 'CodeExpired' } }],
+      [{ state: 'expired', message: { key: 'CodeExpiredStartAgain' } }],
       [{ state: 'alreadyApproved', message: { key: 'AlreadyApproved' } }],
-      [{ state: 'wrongNumber', message: { key: 'WrongNumber' } }],
+      [{ state: 'wrongNumber', message: { key: 'WrongNumberWhereStarted' } }],
       [{ state: 'approved', view: HCP_VIEW }],
       [{ state: 'cancelled', message: { key: 'ApproveCancelled' } }],
     ])('HcpConnect that ended (%j) is not a connect in progress', (state) => {
@@ -2171,6 +2190,54 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(isHeldForScan(REQUEST)).toBe(false)
       })
 
+      // The approve's warning folds for this flow's own request held for a scan: VtaAsk holds it for a one-scan code,
+      // scanned or pasted alike, so the screen folds either. Found as the flow finds it (pending, not expired).
+      const pendingRequest = hcpApproval({ expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString() })
+      const withApprovals = (approvals: VtiApproval[]) =>
+        jest.spyOn(vtaAgent, 'getState').mockReturnValue({ ...vtaAgent.getState(), approvals })
+
+      it('a held request (a one-scan code, scanned or pasted): the warning is under Details', () => {
+        const state = withApprovals([pendingRequest])
+        try {
+          const view = named({ state: 'approve', view: HCP_VIEW })
+          expect(view.queryByTestId(id('ConnectNotice'))).toBeNull()
+          fireEvent.press(view.getByTestId(id('HcpApproveDetailsToggle')))
+          expect(within(view.getByTestId(id('HcpApproveDetails'))).getByTestId(id('ConnectNotice'))).toBeTruthy()
+          view.unmount()
+        } finally {
+          state.mockRestore()
+        }
+      })
+
+      it('control: nothing held for it, and no fromOwnScan, the warning stays on the main screen', () => {
+        const state = withApprovals([pendingRequest])
+        try {
+          mockHooks.useHcpApproveFlow = jest.fn(() => hcpFlow({ state: 'approve', view: HCP_VIEW }))
+          const view = show(
+            <HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK, label: 'Notes site' })} />
+          )
+          releaseScanHold()
+          fireEvent.press(view.getByTestId(id('HcpConnectLabelContinue')))
+          expect(view.getByTestId(id('ConnectNotice'))).toBeTruthy()
+          view.unmount()
+          // Nor when another scan's request is the one held.
+          holdForScan(
+            { clientVid: HCP_CLIENT, uuid: 'x', threadId: 'urn:uuid:0f8c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f' },
+            Date.now() + 5 * 60 * 1000
+          )
+          mockHooks.useHcpApproveFlow = jest.fn(() => hcpFlow({ state: 'approve', view: HCP_VIEW }))
+          const other = show(
+            <HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK, label: 'Notes site' })} />
+          )
+          fireEvent.press(other.getByTestId(id('HcpConnectLabelContinue')))
+          expect(isHeldForScan(pendingRequest)).toBe(false)
+          expect(other.getByTestId(id('ConnectNotice'))).toBeTruthy()
+          other.unmount()
+        } finally {
+          state.mockRestore()
+        }
+      })
+
       it("control: another scan's hold is left as it is", () => {
         releaseScanHold()
         const other = { clientVid: HCP_CLIENT, uuid: 'x', threadId: 'urn:uuid:0f8c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f' }
@@ -2209,8 +2276,15 @@ describe('the HCP routes (backlog 4 part 5)', () => {
     it('draws the four-digit number step, and the digits go to typeNumber', () => {
       const { view, flow } = named({ state: 'numberEntry' })
       expect(view.getByTestId(id('ConnectNumber'))).toBeTruthy()
-      // HCP's number is four digits (`hcp/matchNumber.ts`): the base view's four-digit words.
-      expect(view.getByText('ConnectedAgents.NumberBodyFourDigits')).toBeTruthy()
+      // Neutral words for a site's code and a terminal's alike (12-05), not the base pairing's terminal title.
+      expect(view.getByText('Enter the number shown where you started this.')).toBeTruthy()
+      expect(view.queryByText('ConnectedAgents.NumberTitle')).toBeNull()
+      // HCP's number is four digits (`hcp/matchNumber.ts`), said in neutral words, as the title (12-05).
+      expect(view.getByText('Type the four digits shown where you started this. You get one try.')).toBeTruthy()
+      expect(view.queryByText('ConnectedAgents.NumberBodyFourDigits')).toBeNull()
+      expect(view.getByTestId(id('ConnectNumberField')).props.accessibilityLabel).toBe(
+        'Number shown where you started this'
+      )
       expect(view.getAllByTestId(id('ConnectNumberCell'), { includeHiddenElements: true })).toHaveLength(4)
       expect(flow.typeNumber).not.toHaveBeenCalled()
       fireEvent.changeText(view.getByTestId(id('ConnectNumberField')), '4821')
@@ -2233,6 +2307,70 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(requestBiometricConfirmationUI).not.toHaveBeenCalled()
     })
 
+    // Since #1681 Requests opens this screen too, with `{ link }` alone: that approve keeps the warning in view.
+    it('opened the Requests way ({ link } only): the "Only continue if…" warning is on the main screen', () => {
+      const { view } = named({ state: 'approve', view: HCP_VIEW })
+      expect(view.getByTestId(id('ConnectNotice')).props.accessibilityLabel).toBe(
+        'Only continue if you started this yourself, just now.'
+      )
+      fireEvent.press(view.getByTestId(id('HcpApproveDetailsToggle')))
+      expect(within(view.getByTestId(id('HcpApproveDetails'))).queryByTestId(id('ConnectNotice'))).toBeNull()
+    })
+
+    // "It calls itself" names the code's own name (the label the name step offers) when the code gave one.
+    const READABLE_VIEW = {
+      ...HCP_VIEW,
+      readable: {
+        client: { row: 0, name: 'Agent helper', clientId: HCP_CLIENT },
+        term: { row: 1, expiresAt: HCP_CONNECTION.expiresAt },
+      },
+    }
+    it('a code with a label: "It calls itself" names that label, with the key, under Details', () => {
+      mockHooks.useHcpApproveFlow = jest.fn(() => hcpFlow({ state: 'approve', view: READABLE_VIEW }))
+      const view = show(
+        <HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK, label: 'Riverside School' })} />
+      )
+      fireEvent.press(view.getByTestId(id('HcpConnectLabelContinue')))
+      fireEvent.press(view.getByTestId(id('HcpApproveDetailsToggle')))
+      const details = within(view.getByTestId(id('HcpApproveDetails')))
+      expect(details.getByText(/^It calls itself "Riverside School" \(did:key:/)).toBeTruthy()
+      expect(details.queryByText(/^It calls itself "Agent helper"/)).toBeNull()
+    })
+
+    // control: with no label, the client name the VTA reports, as before.
+    it('control: no label, and "It calls itself" names the VTA\'s client name', () => {
+      const { view } = named({ state: 'approve', view: READABLE_VIEW })
+      fireEvent.press(view.getByTestId(id('HcpApproveDetailsToggle')))
+      const details = within(view.getByTestId(id('HcpApproveDetails')))
+      expect(details.getByText(/^It calls itself "Agent helper" \(did:key:/)).toBeTruthy()
+    })
+
+    // control: the AI agents camera's own scan (`fromOwnScan: true`) folds it under Details.
+    it("control: opened from the AI agents camera's scan, the warning is under Details", () => {
+      const flow = hcpFlow({ state: 'approve', view: HCP_VIEW })
+      mockHooks.useHcpApproveFlow = jest.fn(() => flow)
+      const view = show(<HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK, fromOwnScan: true })} />)
+      fireEvent.changeText(view.getByTestId(id('HcpConnectNameField')), 'Notes helper')
+      fireEvent.press(view.getByTestId(id('HcpConnectNameContinue')))
+      expect(view.queryByTestId(id('ConnectNotice'))).toBeNull()
+      fireEvent.press(view.getByTestId(id('HcpApproveDetailsToggle')))
+      expect(within(view.getByTestId(id('HcpApproveDetails'))).getByTestId(id('ConnectNotice'))).toBeTruthy()
+    })
+
+    it('Approve names the phone’s lock, read once on opening (ownerLockKind)', async () => {
+      const { view } = named({ state: 'approve', view: HCP_VIEW })
+      await waitFor(() =>
+        expect(view.getByTestId(id('HcpApproveButton')).props.accessibilityLabel).toBe('Approve with Face ID')
+      )
+    })
+
+    it('Decline cancels the flow (it denies the request), as leaving the screen does', () => {
+      const { view, flow } = named({ state: 'approve', view: HCP_VIEW })
+      fireEvent.press(view.getByTestId(id('HcpApproveDecline')))
+      expect(flow.cancel).toHaveBeenCalledTimes(1)
+      expect(flow.approve).not.toHaveBeenCalled()
+    })
+
     it('control: an owner confirmation that is not ok does not approve', async () => {
       ;(confirmOwner as jest.Mock).mockResolvedValueOnce({ ok: false, reason: 'cancelled' })
       const { view, flow } = named({ state: 'approve', view: HCP_VIEW })
@@ -2250,6 +2388,8 @@ describe('the HCP routes (backlog 4 part 5)', () => {
 
     it("Done is the base Connected view, and See details opens the new connection's details in its place", () => {
       const { view, nav } = named({ state: 'approved', view: HCP_VIEW })
+      // A memory-access reader is no "AI agent" (12-05): Done draws no such mark. The base Done keeps it (above).
+      expect(view.queryByTestId(id('AgentTag'))).toBeNull()
       fireEvent.press(view.getByTestId(id('ConnectSeeDetails')))
       expect(nav.replace).toHaveBeenCalledWith(Screens.HcpAgentDetails, {
         connectionId: HCP_CLIENT,
@@ -2261,7 +2401,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
     })
 
     it('an end (expired) draws its notice, and Close goes back to the list', () => {
-      const { view, nav } = named({ state: 'expired', message: { key: 'CodeExpired' } })
+      const { view, nav } = named({ state: 'expired', message: { key: 'CodeExpiredStartAgain' } })
       fireEvent.press(view.getByTestId(id('HcpConnectEndClose')))
       expect(nav.navigate).toHaveBeenCalledWith(Screens.AiAgents)
     })
@@ -2441,14 +2581,18 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: HCP_CONNECTION.id, name: 'Notes helper' })
     })
 
-    it('draws "Answers on" from useHcpAnswers for the grant\'s Client Operator, in the app\'s language', async () => {
+    // 12-05: a memory-access reader's details draw no "Answers other people" row and no "AI agent" mark. The wiring
+    // (useHcpAnswers for the grant's Client Operator) is kept for when the row comes back.
+    it('reads useHcpAnswers for the grant\'s Client Operator, but draws no "Answers on" row and no "AI agent" mark', async () => {
       mockHooks.useHcpConnections = jest.fn(() => ({
         connections: [{ ...HCP_CONNECTION, operator: { id: 'did:web:labs.example', name: 'Example Labs' } }],
         loading: false,
         refresh: jest.fn(async () => undefined),
       }))
       const view = details()
-      expect(await view.findByTestId(id('HcpAnswersRow'))).toBeTruthy()
+      await act(async () => undefined)
+      expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+      expect(view.queryByTestId(id('AgentTag'))).toBeNull()
       expect(mockHooks.useHcpAnswers).toHaveBeenCalledWith(
         { connectionId: HCP_CONNECTION.id, name: 'Notes helper', operatorId: 'did:web:labs.example' },
         'en'
@@ -2474,24 +2618,21 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(reload).toHaveBeenCalledTimes(1)
     })
 
-    it('"Answers on" asks first, then turns on through useHcpAnswers().change', async () => {
+    it('no "Answers on" switch to press, so nothing is turned on', async () => {
       const view = details()
-      fireEvent.press(await view.findByTestId(id('HcpAnswersSwitch')))
-      expect(view.getByTestId(id('HcpAnswersSheet'))).toBeTruthy()
+      await act(async () => undefined)
+      expect(view.queryByTestId(id('HcpAnswersSwitch'))).toBeNull()
+      expect(view.queryByTestId(id('HcpAnswersSheet'))).toBeNull()
       expect(hcpAnswers.change).not.toHaveBeenCalled()
-      await act(async () => {
-        fireEvent.press(view.getByTestId(id('HcpAnswersConfirm')))
-      })
-      expect(hcpAnswers.change).toHaveBeenCalledTimes(1)
-      expect(hcpAnswers.change).toHaveBeenCalledWith('on')
     })
 
     // What else the details draw while connected: none of it hangs on whether the VTA lists the directive's task.
     const others = ['HcpAgentDetails', 'HcpAgentDetailsStatus', 'HcpAgentDetailsWhatItSaw', 'HcpAgentDetailsRevoke']
 
-    it('the VTA lists hcp/directives/set/0.1: "Answers other people" is drawn, with the rest of the details', async () => {
+    it('the VTA lists hcp/directives/set/0.1: still no "Answers other people" row (12-05), and the rest of the details', async () => {
       const view = details()
-      expect(await view.findByTestId(id('HcpAnswersRow'))).toBeTruthy()
+      await act(async () => undefined)
+      expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
       for (const key of others) expect(view.getByTestId(id(key))).toBeTruthy()
       expect(served).toHaveBeenCalled()
     })
@@ -2513,16 +2654,16 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       for (const key of others) expect(view.getByTestId(id(key))).toBeTruthy()
     })
 
-    it('while the VTA\'s list is still being read, no "Answers other people" row; it comes once the list names the task', async () => {
+    it('while the VTA\'s list is still being read, no "Answers other people" row, nor once the list names the task', async () => {
       let answer: (types: string[] | undefined) => void = () => undefined
       served.mockReturnValue(new Promise<string[] | undefined>((resolve) => (answer = resolve)))
       const view = details()
       await waitFor(() => expect(served).toHaveBeenCalled())
       expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
       for (const key of others) expect(view.getByTestId(id(key))).toBeTruthy()
-      // control: the same screen draws the row once the list comes back with the task in it.
+      // Nor once the list comes back with the task in it (12-05: the row is not drawn on these details).
       await act(async () => answer([HCP_DIRECTIVES_SET]))
-      expect(view.getByTestId(id('HcpAnswersRow'))).toBeTruthy()
+      expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
     })
 
     it('with no VTA administered, the list is not asked and no "Answers other people" row is drawn', async () => {
@@ -3364,6 +3505,17 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     expect(view.getByTestId(id(testId))).toBeTruthy()
   })
 
+  // The memory-access connect's number step has neutral words (12-05); the base pairing keeps its terminal title.
+  it("the base number step keeps its terminal words, not the memory-access connect's neutral title", () => {
+    pairingIn({ phase: 'awaitingNumber', ...pending })
+    const view = connect()
+    expect(view.getByText('ConnectedAgents.NumberTitle')).toBeTruthy()
+    expect(view.queryByText('Enter the number shown where you started this.')).toBeNull()
+    // The body and the field's label keep the terminal words too.
+    expect(view.getByText('ConnectedAgents.NumberBodyTwoDigits')).toBeTruthy()
+    expect(view.getByTestId(id('ConnectNumberField')).props.accessibilityLabel).toBe('ConnectedAgents.NumberFieldLabel')
+  })
+
   // IN-1283: only a running connect stands in the way of a code that arrives (agentCode.ts).
   it.each([
     [{ phase: 'idle' }, true],
@@ -3772,6 +3924,8 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     const nav = navigation()
     const view = connect(nav)
     expect(view.getByTestId(id('ConnectConnected'))).toBeTruthy()
+    // A base agent keeps its "AI agent" mark on Done (only a memory-access reader's Done leaves it out, 12-05).
+    expect(view.getByTestId(id('AgentTag'))).toBeTruthy()
     fireEvent.press(view.getByTestId(id('ConnectSeeDetails')))
     expect(nav.replace).toHaveBeenCalledWith(Screens.AgentDetails, { agentId: 'did:key:agent-1', name: 'Notes helper' })
   })

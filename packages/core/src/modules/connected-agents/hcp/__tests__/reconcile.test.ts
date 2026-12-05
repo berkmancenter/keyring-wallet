@@ -281,7 +281,7 @@ describe('reconcileHcpApprovals', () => {
         client: { row: 0, name: 'My notes agent', clientId: CLIENT_VID },
         term: { row: 0, expiresAt: GRANT_EXPIRES_AT },
       },
-      warning: { key: 'ApproveOwnTerminal' },
+      warning: { key: 'ApproveStartedYourself' },
       notSignIn: { key: 'ApproveNotSignIn' },
       approve: { key: 'Approve' },
       clientVid: CLIENT_VID,

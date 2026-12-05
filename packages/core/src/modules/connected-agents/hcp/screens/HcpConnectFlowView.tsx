@@ -8,6 +8,7 @@ import { testIdWithKey } from '../../../../utils/testable'
 import ConnectNotice from '../../components/ConnectNotice'
 import ConnectedView from '../../screens/ConnectedView'
 import ConnectNumberView from '../../screens/ConnectNumberView'
+import type { OwnerLockKind } from '../../../trust-tasks/module/ownerConfirm'
 import type { HcpApproveState } from '../approveFlow'
 
 import HcpApproveView from './HcpApproveView'
@@ -49,6 +50,18 @@ export interface HcpConnectFlowViewProps {
   onSeeDetails: () => void
   /** "Try again" once the wait has shown for `HCP_WAIT_SHOWN_MS`; the spinner shows again, for as long again. */
   onTryAgain?: () => void
+  /**
+   * This connect was started by the person's own scan with the AI agents camera on this phone (HcpApproveView's
+   * `fromOwnScan`): the "Only continue if…" warning then sits under Details. False by default: opened from Requests, a
+   * pasted link, or any other way in, the warning stays on the main screen.
+   */
+  fromOwnScan?: boolean
+  /** The phone's lock, which Approve names (HcpApproveView's `lockKind`). */
+  lockKind?: OwnerLockKind
+  /** The phone's clock for the approve screen's "Until" row (HcpApproveView's `now`). */
+  now?: () => number
+  /** The name the scanned code gave for itself (HcpApproveView's `selfName`). */
+  selfName?: string
 }
 
 /** How a connect ends when it does not connect: one notice, and "Close" (the base path's ConnectFailureView layout). */
@@ -135,6 +148,10 @@ const HcpConnectFlowView: React.FC<HcpConnectFlowViewProps> = ({
   onClose,
   onSeeDetails,
   onTryAgain,
+  fromOwnScan = false,
+  lockKind,
+  now,
+  selfName,
 }) => {
   const hcp = useHcpCopy()
   switch (state.state) {
@@ -143,7 +160,17 @@ const HcpConnectFlowView: React.FC<HcpConnectFlowViewProps> = ({
       // One wait from idle to waiting: the same element in the same place, so its timer carries on.
       return <Waiting onTryAgain={onTryAgain} />
     case 'numberEntry':
-      return <ConnectNumberView cells={HCP_NUMBER_CELLS} onSubmit={onSubmitNumber} onCancel={onCancel} />
+      // Neutral words for every scanned memory-access connect, a site's or a terminal's (the base path keeps its own).
+      return (
+        <ConnectNumberView
+          title={hcp('NumberWhereStarted')}
+          body={hcp('NumberBodyWhereStarted')}
+          fieldLabel={hcp('NumberFieldWhereStarted')}
+          cells={HCP_NUMBER_CELLS}
+          onSubmit={onSubmitNumber}
+          onCancel={onCancel}
+        />
+      )
     case 'approve':
     case 'approving':
       return (
@@ -154,10 +181,17 @@ const HcpConnectFlowView: React.FC<HcpConnectFlowViewProps> = ({
           confirm={confirm}
           formatTime={formatTime}
           onApprove={onApprove}
+          // Decline is the flow's cancel, as the number step's Cancel and leaving the screen: it denies the request.
+          onDecline={onCancel}
+          fromOwnScan={fromOwnScan}
+          lockKind={lockKind}
+          now={now}
+          selfName={selfName}
         />
       )
     case 'approved':
-      return <ConnectedView name={name} until={until} onSeeDetails={onSeeDetails} />
+      // A memory-access reader is not an "AI agent" that chats or joins rooms: no such mark here (12-05).
+      return <ConnectedView name={name} until={until} onSeeDetails={onSeeDetails} showAgentTag={false} />
     case 'expired':
     case 'alreadyApproved':
     case 'wrongNumber':

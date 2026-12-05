@@ -32,7 +32,7 @@ export const HCP_APPROVAL_VIEW: HcpApprovalView = {
     client: { row: 0, name: 'Notes helper', clientId: 'did:key:z6MkNotes' },
     term: { row: 4, expiresAt: '2026-11-27T14:30:00Z' },
   },
-  warning: { key: 'ApproveOwnTerminal' },
+  warning: { key: 'ApproveStartedYourself' },
   notSignIn: { key: 'ApproveNotSignIn' },
   approve: { key: 'Approve' },
   clientVid: 'did:key:z6MkNotes',
@@ -86,7 +86,10 @@ export const HCP_APPROVAL_VIEW_NO_PURPOSE_WORDED: HcpApprovalView = {
   details: DETAILS.filter((_, i) => i !== 2),
 }
 
-const flow = (state: HcpApproveState) => (
+/** Four hours before the views' end (2026-11-27T14:30:00Z): the "Until" line reads "(4 hours)". */
+const NOW = () => Date.parse('2026-11-27T10:30:00Z')
+
+const flow = (state: HcpApproveState, fromOwnScan = false) => (
   <HcpConnectFlowView
     state={state}
     name="Notes helper"
@@ -98,6 +101,9 @@ const flow = (state: HcpApproveState) => (
     onCancel={none}
     onClose={none}
     onSeeDetails={none}
+    fromOwnScan={fromOwnScan}
+    lockKind="faceId"
+    now={NOW}
   />
 )
 const failed = (message: HcpApproveFailure) => flow({ state: 'failed', error: 'sample', message })
@@ -108,12 +114,16 @@ export const SCREEN_STATES: Record<string, () => React.ReactElement> = {
   'hcp-approve-number': () => flow({ state: 'numberEntry' }),
   'hcp-approve-approve': () => flow({ state: 'approve', view: HCP_APPROVAL_VIEW_WORDED }),
   'hcp-approve-approve-no-purpose': () => flow({ state: 'approve', view: HCP_APPROVAL_VIEW_NO_PURPOSE_WORDED }),
+  // Details opened (the manifest's step presses it); then the person's own scan, closed and opened.
+  'hcp-approve-approve-details': () => flow({ state: 'approve', view: HCP_APPROVAL_VIEW_WORDED }),
+  'hcp-approve-approve-own-scan': () => flow({ state: 'approve', view: HCP_APPROVAL_VIEW_WORDED }, true),
+  'hcp-approve-approve-own-scan-details': () => flow({ state: 'approve', view: HCP_APPROVAL_VIEW_WORDED }, true),
   'hcp-approve-approving': () => flow({ state: 'approving', view: HCP_APPROVAL_VIEW_WORDED }),
   'hcp-approve-approved': () => flow({ state: 'approved', view: HCP_APPROVAL_VIEW }),
-  'hcp-approve-expired': () => flow({ state: 'expired', message: { key: 'CodeExpired' } }),
-  'hcp-approve-wrong-number': () => flow({ state: 'wrongNumber', message: { key: 'WrongNumber' } }),
+  'hcp-approve-expired': () => flow({ state: 'expired', message: { key: 'CodeExpiredStartAgain' } }),
+  'hcp-approve-wrong-number': () => flow({ state: 'wrongNumber', message: { key: 'WrongNumberWhereStarted' } }),
   'hcp-approve-locked': () => flow({ state: 'locked', minutes: 3, message: { key: 'Locked', params: { n: '3' } } }),
-  'hcp-approve-failed-not-approved': () => failed({ key: 'ApproveNotApproved' }),
+  'hcp-approve-failed-not-approved': () => failed({ key: 'ApproveNotApprovedStartAgain' }),
   'hcp-approve-failed-not-recorded': () => failed({ key: 'ApproveNotRecorded', params: { name: 'Notes helper' } }),
   'hcp-approve-failed-declined': () => failed({ key: 'ApproveDeclined' }),
   'hcp-approve-failed-answered-elsewhere': () => failed({ key: 'ApproveAnsweredElsewhere' }),

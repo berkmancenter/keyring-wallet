@@ -1,9 +1,10 @@
 /**
  * Agent connect, the HCP agent's details as a view (backlog 5 part 5, HCP-DET; plan §6 "HCP lane screens"): the status,
- * the revoke's status line, "What <name> remembers" with "New memory" (only when the wiring gives it), "Answers on", "What it saw" (frame 52's label),
+ * the revoke's status line, "What <name> remembers" with "New memory" (only when the wiring gives it), no "Answers on"
+ * (12-05), "What it saw" (frame 52's label),
  * and Revoke. A view only: nothing here reads the store, revokes or saves.
  */
-import { act, fireEvent, render, within } from '@testing-library/react-native'
+import { fireEvent, render, within } from '@testing-library/react-native'
 import React from 'react'
 
 import { BasicAppContext } from '../../../../../../__tests__/helpers/app'
@@ -65,10 +66,11 @@ const details = (
 }
 
 describe('HcpAgentDetailsView', () => {
-  it('draws the name, "AI agent" and the status in words, with the time formatted', () => {
+  it('draws the name and the status in words, with the time formatted, and no "AI agent" mark', () => {
     const { tree } = details(HCP_CONNECTED)
     expect(tree.getByText('Notes helper')).toBeTruthy()
-    expect(tree.getByTestId(id('AgentTag'))).toBeTruthy()
+    // A memory-access reader is no agent that chats or joins rooms (12-05): no mark. The base details keep theirs.
+    expect(tree.queryByTestId(id('AgentTag'))).toBeNull()
     const words = en('StatusConnectedUntil', { time: 'at 14:30' })
     expect(tree.getByText(words)).toBeTruthy()
     expect(tree.getByTestId(id('HcpAgentDetailsStatus')).props.accessibilityLabel).toBe(words)
@@ -143,28 +145,13 @@ describe('HcpAgentDetailsView', () => {
     expect(details(HCP_CONNECTED).tree.queryByTestId(id('HcpAgentDetailsWhatItSaw'))).toBeNull()
   })
 
-  it('"Answers on": the row while connected, asking first, then the change through onChange', async () => {
-    const { tree, onAnswersChange } = details(HCP_CONNECTED, { answers: 'off' })
-    expect(tree.getByTestId(id('HcpAnswersRow'))).toBeTruthy()
-    fireEvent.press(tree.getByTestId(id('HcpAnswersSwitch')))
-    expect(tree.getByTestId(id('HcpAnswersSheet'))).toBeTruthy()
-    expect(onAnswersChange).not.toHaveBeenCalled()
-    await act(async () => {
-      fireEvent.press(tree.getByTestId(id('HcpAnswersConfirm')))
-    })
-    expect(onAnswersChange).toHaveBeenCalledWith('on')
-  })
-
-  it('"Answers on" is not drawn without an answers view, nor on an ended connection', () => {
-    expect(details(HCP_CONNECTED).tree.queryByTestId(id('HcpAnswersRow'))).toBeNull()
-    expect(details(HCP_REVOKED.told, { answers: 'on' }).tree.queryByTestId(id('HcpAnswersRow'))).toBeNull()
-    expect(details(HCP_EXPIRED, { answers: 'offForGood' }).tree.queryByTestId(id('HcpAnswersRow'))).toBeNull()
-  })
-
-  it('"Answers on" is not drawn when the VTA does not list its task; everything else stays', () => {
-    const { tree } = details(HCP_CONNECTED, { answers: 'off', whatItSaw: true, offered: false })
+  // "Answers other people" is not drawn on a memory-access reader's details (12-05), even connected, with an answers
+  // view and the task listed: the case that drew it before. HcpAnswersRow itself is kept (its own tests).
+  it('draws no "Answers other people" row, even where it was drawn before; everything else stays', () => {
+    const { tree } = details(HCP_CONNECTED, { answers: 'off', whatItSaw: true, offered: true })
     expect(tree.queryByTestId(id('HcpAnswersRow'))).toBeNull()
     expect(tree.queryByTestId(id('HcpAnswersSwitch'))).toBeNull()
+    expect(tree.queryByText('Answers other people')).toBeNull()
     for (const key of [
       'HcpAgentDetails',
       'HcpAgentDetailsStatus',
@@ -174,9 +161,6 @@ describe('HcpAgentDetailsView', () => {
       'HcpAgentDetailsRevoke',
     ])
       expect(tree.getByTestId(id(key))).toBeTruthy()
-    // control: the same details, with the task listed, draw the row.
-    const shown = details(HCP_CONNECTED, { answers: 'off', whatItSaw: true, offered: true }).tree
-    expect(shown.getByTestId(id('HcpAnswersRow'))).toBeTruthy()
   })
 
   it("a grant approved from Requests says no number was checked and that the name is the agent's own", () => {

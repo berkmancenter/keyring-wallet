@@ -3,7 +3,7 @@
  * or fingerprint check, HcpConnectFlowView's one view per state, the HCP copy's language, and the catalogue's HCP word
  * source. Views only: nothing here runs the flow.
  */
-import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react-native'
+import { act, fireEvent, render, renderHook, waitFor, within } from '@testing-library/react-native'
 import { readFileSync } from 'fs'
 import path from 'path'
 import React from 'react'
@@ -12,9 +12,16 @@ import type * as reactI18next from 'react-i18next'
 import { BasicAppContext } from '../../../../../../__tests__/helpers/app'
 import { testIdWithKey } from '../../../../../utils/testable'
 import { buildHcpWordSource, HCP_WORD_SOURCE } from '../../../__tests__/fixtures/hcpWordSource'
-import { HCP_APPROVAL_VIEW, HCP_APPROVAL_VIEW_NO_PURPOSE } from '../../../__tests__/fixtures/screenStatesHcpApprove'
+import {
+  HCP_APPROVAL_VIEW,
+  HCP_APPROVAL_VIEW_NO_PURPOSE,
+  HCP_APPROVAL_VIEW_WORDED,
+} from '../../../__tests__/fixtures/screenStatesHcpApprove'
+import type { OwnerLockKind } from '../../../../trust-tasks/module/ownerConfirm'
 import type { HcpApproveState } from '../../approveFlow'
 import { HCP_COPY, hcpText } from '../../copy'
+import type { HcpRowDetail } from '../../types'
+import ConnectedView from '../../../screens/ConnectedView'
 import HcpApproveView, { HcpApproveViewProps } from '../HcpApproveView'
 import HcpConnectFlowView, { HcpConnectFlowViewProps } from '../HcpConnectFlowView'
 import { cleanName, nameForLine, shortClientId } from '../approveRows'
@@ -43,6 +50,22 @@ const textsOf = (node: unknown, out: string[] = []): string[] => {
   return out
 }
 
+/** Opens "Details" once: pressed only while it is closed, so a second call keeps it open. */
+const openDetails = (tree: ReturnType<typeof show>) => {
+  if (!tree.queryByTestId(id('HcpApproveDetails'))) fireEvent.press(tree.getByTestId(id('HcpApproveDetailsToggle')))
+  return tree.getByTestId(id('HcpApproveDetails'))
+}
+
+/**
+ * The effect rows with Details open, in the view's row order for a view whose only folded row is the client's at 0 (or
+ * none): the rows under Details first, then those still on the main screen.
+ */
+const effectRows = (tree: ReturnType<typeof show>) => {
+  const folded = within(openDetails(tree)).queryAllByTestId(id('HcpApproveRow'))
+  const main = tree.getAllByTestId(id('HcpApproveRow')).filter((row) => !folded.includes(row))
+  return [...folded, ...main]
+}
+
 describe('HcpApproveView', () => {
   const approve = (over: Partial<HcpApproveViewProps> = {}) => {
     const props: HcpApproveViewProps = {
@@ -58,21 +81,248 @@ describe('HcpApproveView', () => {
   const disabled = (tree: ReturnType<typeof show>) =>
     tree.getByTestId(id('HcpApproveButton')).props.accessibilityState.disabled
 
-  it('draws the title, the six rows verbatim and in order, the not-signing-in line, the warning box, then Approve', () => {
+  it('with no detail to make the three lines from: the title, every other row verbatim, the warning, Details, then Approve', () => {
     const { tree } = approve()
-    expect(tree.getAllByTestId(id('HcpApproveRow'))).toHaveLength(6)
+    // The client's row is under Details (closed): the other five are on the main screen, as sent.
+    expect(tree.getAllByTestId(id('HcpApproveRow'))).toHaveLength(5)
     expect(textsOf(tree.toJSON())).toEqual([
-      en('ApproveTitle', { name: 'Notes helper' }),
-      ...HCP_APPROVAL_VIEW.rows.slice(0, 1),
-      en('ApproveClientName', { name: 'Notes helper', key: 'did:key:z6MkNotes' }),
-      en('ApproveShowFullId'),
+      en('ApproveSiteTitle', { site: 'Notes helper' }),
       ...HCP_APPROVAL_VIEW.rows.slice(1),
-      en('ApproveNotSignIn'),
-      en('ApproveOwnTerminal'),
+      en('ApproveStartedYourself'),
+      'VtaLink.Details',
       en('Approve'),
     ])
-    expect(tree.getByTestId(id('ConnectNotice')).props.accessibilityLabel).toBe(en('ApproveOwnTerminal'))
+    expect(tree.getByTestId(id('ConnectNotice')).props.accessibilityLabel).toBe(en('ApproveStartedYourself'))
     expect(tree.getByTestId(id('HcpApproveButton')).props.accessibilityLabel).toBe(en('Approve'))
+    // Opened, Details holds the client's row with its key, and the not-signing-in line.
+    expect(textsOf(openDetails(tree))).toEqual([
+      HCP_APPROVAL_VIEW.rows[0],
+      en('ApproveClientName', { name: 'Notes helper', key: 'did:key:z6MkNotes' }),
+      en('ApproveShowFullId'),
+      en('ApproveNotSignIn'),
+    ])
+  })
+
+  describe('made simpler (12-05)', () => {
+    // 2026-11-27T14:30:00Z is the worded view's end: four hours after this clock.
+    const clock = () => Date.parse('2026-11-27T10:30:00Z')
+    const formatTime = (iso: string) => `LOCAL(${iso})`
+    const simple = (over: Partial<HcpApproveViewProps> = {}) =>
+      approve({ view: HCP_APPROVAL_VIEW_WORDED, formatTime, now: clock, onDecline: jest.fn(), ...over })
+    const UNTIL = en('ApproveUntilHours', { time: 'LOCAL(2026-11-27T14:30:00Z)', n: '4' })
+
+    it('titles the screen with the name confirmed on the name step', () => {
+      const { tree } = simple({ name: 'Riverside School' })
+      expect(tree.getByText(en('ApproveSiteTitle', { site: 'Riverside School' }))).toBeTruthy()
+      expect(en('ApproveSiteTitle', { site: 'Riverside School' })).toBe('Let “Riverside School” read your profile?')
+    })
+
+    // control: the agent's own name (the request's) is never the title, whatever it calls itself.
+    it('control: not the name the agent gives itself', () => {
+      const { tree } = simple({ name: 'Riverside School' })
+      expect(tree.queryByText(en('ApproveSiteTitle', { site: 'Notes helper' }))).toBeNull()
+    })
+
+    it('shows the three lines, what the site says it wants, Reads and Until, and no effect row on the main screen', () => {
+      const { tree } = simple()
+      expect(textsOf(tree.getByTestId(id('HcpApproveWants')))).toEqual([
+        en('ApproveSiteWants', { site: 'Notes helper', description: 'personalise its answers for you' }),
+      ])
+      expect(textsOf(tree.getByTestId(id('HcpApproveReads')))).toEqual([
+        en('ApproveReads', { what: 'general preferences' }),
+      ])
+      expect(textsOf(tree.getByTestId(id('HcpApproveUntil')))).toEqual([UNTIL])
+      expect(UNTIL).toBe('Until: LOCAL(2026-11-27T14:30:00Z) (4 hours)')
+      expect(tree.queryAllByTestId(id('HcpApproveRow'))).toHaveLength(0)
+    })
+
+    /** The worded view with its purpose detail replaced (`undefined`: a purpose Keyring has no detail for). */
+    const withPurpose = (detail: HcpRowDetail) => ({
+      ...HCP_APPROVAL_VIEW_WORDED,
+      details: (HCP_APPROVAL_VIEW_WORDED.details ?? []).map((d) => (d.kind === 'purpose' ? detail : d)),
+    })
+    const SCHOOL = 'Transfer enrollment: your name, grade and courses'
+    const schoolPurpose: HcpRowDetail = {
+      kind: 'purpose',
+      detail: { purpose: 'https://school.example/purpose/transfer', description: SCHOOL },
+    }
+
+    it('shows the site’s own description, as sent, as the site’s claim (“<site>” says it wants: …)', () => {
+      const { tree } = simple({ name: 'Riverside School', view: withPurpose(schoolPurpose) })
+      const line = textsOf(tree.getByTestId(id('HcpApproveWants')))
+      expect(line).toEqual(['“Riverside School” says it wants: Transfer enrollment: your name, grade and courses'])
+      expect(line).toEqual([en('ApproveSiteWants', { site: 'Riverside School', description: SCHOOL })])
+      // The first of the main lines, and short enough to need nothing under Details.
+      expect(tree.getAllByTestId(/HcpApprove(Wants|Reads|Until)$/).map((n) => n.props.testID)).toEqual([
+        id('HcpApproveWants'),
+        id('HcpApproveReads'),
+        id('HcpApproveUntil'),
+      ])
+      expect(within(openDetails(tree)).queryByTestId(id('HcpApproveWantsFull'))).toBeNull()
+    })
+
+    // control: with no purpose description to show, no "says it wants" line: the purpose's own row, as before.
+    it('control: a purpose with no description to show keeps today’s purpose row, and no "says it wants" line', () => {
+      const { tree } = simple({ view: withPurpose({ kind: 'asSent' }) })
+      expect(tree.queryByTestId(id('HcpApproveWants'))).toBeNull()
+      expect(textsOf(tree.getByTestId(id('HcpApproveRow')))).toEqual([HCP_APPROVAL_VIEW_WORDED.rows[2]])
+      const blank = simple({
+        view: withPurpose({ ...schoolPurpose, detail: { ...schoolPurpose.detail, description: ' \u200B ' } }),
+      })
+      expect(blank.tree.queryByTestId(id('HcpApproveWants'))).toBeNull()
+    })
+
+    it('a long description is cut on the main screen, and whole under Details', () => {
+      const long = `${'Transfer enrollment: your name, grade and courses, '.repeat(6)}and the rest.`
+      const { tree } = simple({
+        name: 'Riverside School',
+        view: withPurpose({ ...schoolPurpose, detail: { ...schoolPurpose.detail, description: long } }),
+      })
+      const main = tree.getByTestId(id('HcpApproveWants'))
+      const [shown] = textsOf(main)
+      expect(shown.startsWith('“Riverside School” says it wants: Transfer enrollment')).toBe(true)
+      expect(shown.endsWith('…')).toBe(true)
+      expect(shown).not.toContain('and the rest.')
+      expect(within(main).getByText(shown).props.numberOfLines).toBe(4)
+      expect(textsOf(within(openDetails(tree)).getByTestId(id('HcpApproveWantsFull')))).toEqual([
+        en('ApproveSiteWants', { site: 'Riverside School', description: long.trim() }),
+      ])
+    })
+
+    it('draws the description as plain text, never interpreted', () => {
+      const odd = '<b>Everything</b> {{site}} & more'
+      const { tree } = simple({
+        view: withPurpose({ ...schoolPurpose, detail: { ...schoolPurpose.detail, description: odd } }),
+      })
+      expect(textsOf(tree.getByTestId(id('HcpApproveWants')))).toEqual([`“Notes helper” says it wants: ${odd}`])
+    })
+
+    it.each([
+      [60 * 60_000, en('ApproveUntilHour', { time: 'T' })],
+      [90 * 60_000 + 1, en('ApproveUntilHours', { time: 'T', n: '2' })],
+      [45 * 60_000, en('ApproveUntilMinutes', { time: 'T', n: '45' })],
+      [60_000, en('ApproveUntilMinute', { time: 'T' })],
+    ])('says an end %i ms ahead as "%s"', (ahead, words) => {
+      const end = Date.parse('2026-11-27T14:30:00Z')
+      const { tree } = simple({ now: () => end - ahead, formatTime: () => 'T' })
+      expect(textsOf(tree.getByTestId(id('HcpApproveUntil')))).toEqual([words])
+    })
+
+    // control: an end that is not ahead, or no formatter, gives no Until line: the term row is drawn as before.
+    it('control: no Until line for an end already past, or with no formatter; the term row stays on the main screen', () => {
+      for (const over of [{ now: () => Date.parse('2026-11-27T15:00:00Z') }, { formatTime: undefined }]) {
+        const { tree } = simple(over)
+        expect(tree.queryByTestId(id('HcpApproveUntil'))).toBeNull()
+        expect(tree.getAllByTestId(id('HcpApproveRow'))).toHaveLength(1)
+        tree.unmount()
+      }
+    })
+
+    it('Details is closed: one tap opens it with the key, the copy rule, the directives line and "not signing in"', () => {
+      const { tree } = simple()
+      const toggle = tree.getByTestId(id('HcpApproveDetailsToggle'))
+      expect(toggle.props.accessibilityState).toEqual({ expanded: false })
+      expect(tree.queryByTestId(id('HcpApproveDetails'))).toBeNull()
+      const folded = [
+        en('ApproveClientName', { name: 'Notes helper', key: 'did:key:z6MkNotes' }),
+        en('ApproveRunBy', { operator: 'Example Labs' }),
+        en('ApproveShowFullId'),
+        en('ApproveKeepMinutes', { n: '15' }),
+        en('ApproveFollowsDirectives'),
+        en('ApproveNotSignIn'),
+      ]
+      for (const line of folded) expect(tree.queryByText(line)).toBeNull()
+      fireEvent.press(toggle)
+      expect(tree.getByTestId(id('HcpApproveDetailsToggle')).props.accessibilityState).toEqual({ expanded: true })
+      expect(textsOf(tree.getByTestId(id('HcpApproveDetails')))).toEqual(folded)
+      // The full key is still one more tap away, inside Details.
+      fireEvent.press(tree.getByTestId(id('HcpApproveFullId')))
+      expect(textsOf(tree.getByTestId(id('HcpApproveFullIdText')))).toEqual(['Notes helper', 'did:key:z6MkNotes'])
+      // And a tap closes it again.
+      fireEvent.press(tree.getByTestId(id('HcpApproveDetailsToggle')))
+      expect(tree.queryByTestId(id('HcpApproveDetails'))).toBeNull()
+    })
+
+    it('selfName (the code’s own name): "It calls itself" says it, with the key, under Details', () => {
+      const { tree } = simple({ selfName: 'Riverside School' })
+      expect(
+        within(openDetails(tree)).getByText(
+          en('ApproveClientName', { name: 'Riverside School', key: 'did:key:z6MkNotes' })
+        )
+      ).toBeTruthy()
+      expect(tree.queryByText(en('ApproveClientName', { name: 'Notes helper', key: 'did:key:z6MkNotes' }))).toBeNull()
+    })
+
+    // control: no selfName (or one that cleans to nothing), the client name the VTA reports.
+    it('control: without selfName, "It calls itself" says the VTA’s client name', () => {
+      for (const over of [{}, { selfName: ' \u200B ' }]) {
+        const { tree } = simple(over)
+        expect(
+          within(openDetails(tree)).getByText(
+            en('ApproveClientName', { name: 'Notes helper', key: 'did:key:z6MkNotes' })
+          )
+        ).toBeTruthy()
+        tree.unmount()
+      }
+    })
+
+    it('a request that says it does not follow the instructions has that line under Details', () => {
+      const details: HcpRowDetail[] = (HCP_APPROVAL_VIEW_WORDED.details ?? []).map((d) =>
+        d.kind === 'directives' ? { kind: 'directives', detail: { followsDirectives: false } } : d
+      )
+      const { tree } = simple({ view: { ...HCP_APPROVAL_VIEW_WORDED, details } })
+      expect(tree.queryByText(en('ApproveNoDirectives'))).toBeNull()
+      expect(within(openDetails(tree)).getByText(en('ApproveNoDirectives'))).toBeTruthy()
+    })
+
+    it('fromOwnScan: the warning is under Details, not on the main screen', () => {
+      const { tree } = simple({ fromOwnScan: true })
+      expect(tree.queryByTestId(id('ConnectNotice'))).toBeNull()
+      expect(within(openDetails(tree)).getByTestId(id('ConnectNotice')).props.accessibilityLabel).toBe(
+        en('ApproveStartedYourself')
+      )
+    })
+
+    // control: without it (Requests, a notification, a request nobody here scanned for) the warning is on the main
+    // screen, and not repeated under Details.
+    it('control: without fromOwnScan the warning is on the main screen, closed or open', () => {
+      const { tree } = simple()
+      expect(tree.getByTestId(id('ConnectNotice')).props.accessibilityLabel).toBe(en('ApproveStartedYourself'))
+      expect(en('ApproveStartedYourself')).toBe('Only continue if you started this yourself, just now.')
+      expect(within(openDetails(tree)).queryByTestId(id('ConnectNotice'))).toBeNull()
+      expect(tree.getAllByTestId(id('ConnectNotice'))).toHaveLength(1)
+    })
+
+    it('Approve names the phone’s lock, and still goes through the check; Decline calls onDecline', async () => {
+      const { tree, props } = simple({ lockKind: 'faceId' })
+      expect(tree.getByTestId(id('HcpApproveButton')).props.accessibilityLabel).toBe('Approve with Face ID')
+      fireEvent.press(tree.getByTestId(id('HcpApproveDecline')))
+      expect(props.onDecline).toHaveBeenCalledTimes(1)
+      expect(props.confirm).not.toHaveBeenCalled()
+      press(tree)
+      await waitFor(() => expect(props.onApprove).toHaveBeenCalledTimes(1))
+      expect(props.confirm).toHaveBeenCalledTimes(1)
+      expect(props.onDecline).toHaveBeenCalledTimes(1)
+    })
+
+    it.each<[OwnerLockKind, string]>([
+      ['touchId', 'Approve with Touch ID'],
+      ['fingerprint', 'Approve with fingerprint'],
+      ['screenLock', 'Approve with screen lock'],
+      ['unknown', 'Approve'],
+    ])('names a %s lock "%s"', (lockKind, words) => {
+      const { tree } = simple({ lockKind })
+      expect(tree.getByTestId(id('HcpApproveButton')).props.accessibilityLabel).toBe(words)
+    })
+
+    it('Decline is "Decline", and is disabled while approving', () => {
+      const { tree, props } = simple({ busy: true })
+      const decline = tree.getByTestId(id('HcpApproveDecline'))
+      expect(decline.props.accessibilityLabel).toBe('Global.Decline')
+      expect(decline.props.accessibilityState.disabled).toBe(true)
+      fireEvent.press(decline)
+      expect(props.onDecline).not.toHaveBeenCalled()
+    })
   })
 
   describe('readable rows', () => {
@@ -94,7 +344,7 @@ describe('HcpApproveView', () => {
       },
     }
     const formatTime = (iso: string) => `LOCAL(${iso})`
-    const rowTexts = (tree: ReturnType<typeof show>) => tree.getAllByTestId(id('HcpApproveRow')).map((r) => textsOf(r))
+    const rowTexts = (tree: ReturnType<typeof show>) => effectRows(tree).map((r) => textsOf(r))
 
     it('shows the end in the phone format and the agent by name with a shortened key', () => {
       const { tree } = approve({ view, formatTime })
@@ -114,6 +364,7 @@ describe('HcpApproveView', () => {
 
     it('keeps the full key and the summary as sent one tap away', () => {
       const { tree } = approve({ view, formatTime })
+      openDetails(tree)
       expect(tree.queryByTestId(id('HcpApproveFullIdText'))).toBeNull()
       fireEvent.press(tree.getByTestId(id('HcpApproveFullId')))
       const full = textsOf(tree.getByTestId(id('HcpApproveFullIdText')))
@@ -218,6 +469,7 @@ describe('HcpApproveView', () => {
   it('draws the not-signing-in line on every consent, whatever rows arrive (none included)', () => {
     for (const rows of [[], ['A kind Keyring does not know.'], HCP_APPROVAL_VIEW.rows]) {
       const { tree } = approve({ view: { ...HCP_APPROVAL_VIEW, rows } })
+      openDetails(tree)
       expect(textsOf(tree.getByTestId(id('HcpApproveNotSignIn')))).toEqual([en('ApproveNotSignIn')])
       tree.unmount()
     }
@@ -225,6 +477,7 @@ describe('HcpApproveView', () => {
 
   it('draws the purposes it may use when the request named none, before the not-signing-in line', () => {
     const { tree } = approve({ view: HCP_APPROVAL_VIEW_NO_PURPOSE })
+    openDetails(tree)
     expect(textsOf(tree.getByTestId(id('HcpApprovePurposes')))).toEqual([
       en('ApproveAllowsPurposes', { name: 'Notes helper' }),
       ...HCP_APPROVAL_VIEW_NO_PURPOSE.purposesAllowed!.rows,
@@ -254,6 +507,7 @@ describe('HcpApproveView', () => {
   it('draws a row as plain text, never interpreted', () => {
     const view = { ...HCP_APPROVAL_VIEW, rows: ['<b>Run by</b> {{name}} & co.', ...HCP_APPROVAL_VIEW.rows.slice(1)] }
     const { tree } = approve({ view })
+    openDetails(tree)
     expect(tree.getByText('<b>Run by</b> {{name}} & co.')).toBeTruthy()
   })
 
@@ -352,7 +606,12 @@ describe('HcpConnectFlowView', () => {
 
   it('numberEntry draws the base number step with four cells, and sends the digits once', async () => {
     const { props, tree } = flow({ state: 'numberEntry' })
-    expect(tree.getByText('ConnectedAgents.NumberBodyFourDigits')).toBeTruthy()
+    // Neutral words, true for a site and a terminal alike: not the base pairing's "from your terminal".
+    expect(tree.getByText('Enter the number shown where you started this.')).toBeTruthy()
+    expect(tree.queryByText('ConnectedAgents.NumberTitle')).toBeNull()
+    expect(tree.getByText(en('NumberBodyWhereStarted'))).toBeTruthy()
+    expect(tree.queryByText('ConnectedAgents.NumberBodyFourDigits')).toBeNull()
+    expect(tree.getByTestId(id('ConnectNumberField')).props.accessibilityLabel).toBe(en('NumberFieldWhereStarted'))
     expect(tree.getAllByTestId(id('ConnectNumberCell'), { includeHiddenElements: true })).toHaveLength(4)
     fireEvent.changeText(tree.getByTestId(id('ConnectNumberField')), '2644')
     fireEvent.press(tree.getByTestId(id('ConnectNumberContinue')))
@@ -372,6 +631,24 @@ describe('HcpConnectFlowView', () => {
     expect(props.confirm).toHaveBeenCalledTimes(1)
   })
 
+  it('approve: Decline is the flow’s cancel (as the number step’s Cancel), and approves nothing', () => {
+    const { props, tree } = flow({ state: 'approve', view: HCP_APPROVAL_VIEW })
+    fireEvent.press(tree.getByTestId(id('HcpApproveDecline')))
+    expect(props.onCancel).toHaveBeenCalledTimes(1)
+    expect(props.onApprove).not.toHaveBeenCalled()
+    expect(props.confirm).not.toHaveBeenCalled()
+  })
+
+  it('approve: the warning is on the main screen by default, and under Details with fromOwnScan', () => {
+    const plain = flow({ state: 'approve', view: HCP_APPROVAL_VIEW })
+    expect(plain.tree.getByTestId(id('ConnectNotice'))).toBeTruthy()
+    plain.tree.unmount()
+    const props: HcpConnectFlowViewProps = { ...plain.props, fromOwnScan: true }
+    const own = show(<HcpConnectFlowView {...props} />)
+    expect(own.queryByTestId(id('ConnectNotice'))).toBeNull()
+    expect(within(openDetails(own)).getByTestId(id('ConnectNotice'))).toBeTruthy()
+  })
+
   it('approving draws HcpApproveView busy, its button disabled', async () => {
     const { props, tree } = flow({ state: 'approving', view: HCP_APPROVAL_VIEW })
     expect(tree.getByTestId(id('HcpApprove'))).toBeTruthy()
@@ -381,9 +658,11 @@ describe('HcpConnectFlowView', () => {
     expect(props.confirm).not.toHaveBeenCalled()
   })
 
-  it('approved draws Done with "See details", and no chat or "Keep it connected"', () => {
+  it('approved draws Done with "See details", and no chat, "Keep it connected" or "AI agent" mark', () => {
     const { props, tree } = flow({ state: 'approved', view: HCP_APPROVAL_VIEW })
     expect(tree.getByTestId(id('ConnectConnected'))).toBeTruthy()
+    expect(tree.queryByTestId(id('AgentTag'))).toBeNull()
+    expect(tree.queryByTestId(id('HcpAnswersRow'))).toBeNull()
     expect(tree.queryByTestId(id('ConnectOpenChat'))).toBeNull()
     expect(tree.queryByTestId(id('ConnectKeepConnected'))).toBeNull()
     fireEvent.press(tree.getByTestId(id('ConnectSeeDetails')))
@@ -391,8 +670,12 @@ describe('HcpConnectFlowView', () => {
   })
 
   it.each<[string, HcpApproveState, string]>([
-    ['expired', { state: 'expired', message: { key: 'CodeExpired' } }, en('CodeExpired')],
-    ['wrongNumber', { state: 'wrongNumber', message: { key: 'WrongNumber' } }, en('WrongNumber')],
+    ['expired', { state: 'expired', message: { key: 'CodeExpiredStartAgain' } }, en('CodeExpiredStartAgain')],
+    [
+      'wrongNumber',
+      { state: 'wrongNumber', message: { key: 'WrongNumberWhereStarted' } },
+      en('WrongNumberWhereStarted'),
+    ],
     [
       'locked',
       { state: 'locked', minutes: 7, message: { key: 'Locked', params: { n: '7' } } },
@@ -400,8 +683,8 @@ describe('HcpConnectFlowView', () => {
     ],
     [
       'failed, not approved',
-      { state: 'failed', error: 'x', message: { key: 'ApproveNotApproved' } },
-      en('ApproveNotApproved'),
+      { state: 'failed', error: 'x', message: { key: 'ApproveNotApprovedStartAgain' } },
+      en('ApproveNotApprovedStartAgain'),
     ],
     [
       'failed, not recorded',
@@ -423,6 +706,12 @@ describe('HcpConnectFlowView', () => {
     expect(props.onClose).toHaveBeenCalledTimes(1)
   })
 
+  // control: the shared Done, as the base path draws it (no `showAgentTag`), keeps its mark.
+  it('control: ConnectedView keeps its "AI agent" mark by default', () => {
+    const tree = show(<ConnectedView name="Notes helper" until="14:30" onSeeDetails={() => undefined} />)
+    expect(tree.getByTestId(id('AgentTag'))).toBeTruthy()
+  })
+
   it('failed never shows the error text', () => {
     const { tree } = flow({ state: 'failed', error: 'vta said 503', message: { key: 'ApproveDeclined' } })
     expect(tree.queryByText(/503/)).toBeNull()
@@ -442,8 +731,10 @@ describe('HcpConnectFlowView', () => {
       i18n: { language: 'fr-FR' },
     } as unknown as ReturnType<typeof reactI18next.useTranslation>)
     try {
-      const { tree } = flow({ state: 'expired', message: { key: 'CodeExpired' } })
-      expect(tree.getByTestId(id('ConnectNotice')).props.accessibilityLabel).toBe(hcpText('CodeExpired', 'fr'))
+      const { tree } = flow({ state: 'expired', message: { key: 'CodeExpiredStartAgain' } })
+      expect(tree.getByTestId(id('ConnectNotice')).props.accessibilityLabel).toBe(
+        hcpText('CodeExpiredStartAgain', 'fr')
+      )
     } finally {
       spy.mockRestore()
     }

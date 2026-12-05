@@ -140,3 +140,138 @@ export function rowWords(
       return undefined
   }
 }
+
+/**
+ * The main screen's "Until" row: the grant's end in this phone's format and how long from `now`, in the largest unit
+ * that reads ("4 hours" from an hour up, rounded to the nearest hour; minutes below that), with the singular for 1.
+ * Undefined where it cannot be said: no formatter, an end that does not read or is not ahead, or a formatter that gives
+ * nothing. The term row is then drawn as before.
+ */
+export function untilWords(
+  expiresAt: string,
+  hcp: HcpWords,
+  formatTime: ((iso: string) => string) | undefined,
+  now: number
+): string | undefined {
+  if (!formatTime) return undefined
+  const end = Date.parse(expiresAt)
+  if (Number.isNaN(end) || end <= now) return undefined
+  let time = ''
+  try {
+    time = formatTime(expiresAt)
+  } catch {
+    time = ''
+  }
+  if (!time) return undefined
+  const minutes = Math.max(1, Math.round((end - now) / 60_000))
+  if (minutes < 60) {
+    return minutes === 1
+      ? hcp('ApproveUntilMinute', { time })
+      : hcp('ApproveUntilMinutes', { time, n: String(minutes) })
+  }
+  const hours = Math.round(minutes / 60)
+  return hours === 1 ? hcp('ApproveUntilHour', { time }) : hcp('ApproveUntilHours', { time, n: String(hours) })
+}
+
+/**
+ * A description the request gives, as one line to draw: its own words and punctuation, with only what cannot be part of
+ * one readable line taken out (control characters, invisible and reordering marks; whitespace collapsed, as `cleanName`).
+ * Empty when nothing is left.
+ */
+export function oneLine(text: string): string {
+  return text.replace(INVISIBLE, '').replace(SPACES, ' ').replace(/\s+/g, ' ').trim()
+}
+
+/** How much of the site's description the main screen draws; past it, cut with "…", and whole under Details. */
+export const WANTS_LINE_MAX = 140
+
+/** `text` cut at `max` characters with "…" (whole when it fits), and whether it was cut. */
+export function capLine(text: string, max: number = WANTS_LINE_MAX): { shown: string; cut: boolean } {
+  const chars = [...text]
+  return chars.length > max
+    ? { shown: `${chars.slice(0, max).join('').trimEnd()}…`, cut: true }
+    : { shown: text, cut: false }
+}
+
+/**
+ * Where each of the approve screen's rows goes (12-05, "make it simpler"):
+ * - `wants`, `reads`, `until`: the three main lines. `wants` is the purpose description the request gives (the
+ *   `hcpPurpose` effects' `detail.description`, as sent, several joined by "; "): the screen draws it as the site's own
+ *   claim. `reads` is made from the category details, several joined; `until` from the term.
+ * - `folded`: the rows under "Details": the client (its name and key), the copy rule (use-until) and the directives.
+ * - `main`: every other row, still on the main screen as before (a kind Keyring does not know, a category asking for
+ *   more than reading, a detail that does not read, a term it cannot say as "Until"). Nothing is dropped, and nothing
+ *   Keyring cannot word is folded away.
+ */
+export interface ApproveLayout {
+  wants?: string
+  reads?: string
+  until?: string
+  main: number[]
+  folded: number[]
+}
+
+export function approveLayout(
+  rows: readonly string[],
+  details: readonly (HcpRowDetail | undefined)[] | undefined,
+  clientRow: number | undefined,
+  hcp: HcpWords,
+  formatTime: ((iso: string) => string) | undefined,
+  now: number
+): ApproveLayout {
+  const reads: string[] = []
+  const purposes: string[] = []
+  let until: string | undefined
+  const main: number[] = []
+  const folded: number[] = []
+  rows.forEach((_, i) => {
+    const detail = details?.[i]
+    if (i === clientRow || detail?.kind === 'client') {
+      folded.push(i)
+      return
+    }
+    switch (detail?.kind) {
+      case 'category': {
+        const what = phrase(detail.detail.description)
+        if (detail.detail.actions.every((a) => a === 'read') && what) {
+          reads.push(what)
+          return
+        }
+        break
+      }
+      case 'purpose': {
+        const wants = oneLine(detail.detail.description)
+        if (wants) {
+          purposes.push(wants)
+          return
+        }
+        break
+      }
+      case 'term': {
+        const words =
+          until === undefined && detail.detail.persistence === 'temporary'
+            ? untilWords(detail.detail.expiresAt, hcp, formatTime, now)
+            : undefined
+        if (words) {
+          until = words
+          return
+        }
+        break
+      }
+      case 'useUntil':
+      case 'directives':
+        folded.push(i)
+        return
+      default:
+        break
+    }
+    main.push(i)
+  })
+  return {
+    ...(purposes.length > 0 ? { wants: purposes.join('; ') } : {}),
+    ...(reads.length > 0 ? { reads: hcp('ApproveReads', { what: reads.join(', ') }) } : {}),
+    ...(until ? { until } : {}),
+    main,
+    folded,
+  }
+}

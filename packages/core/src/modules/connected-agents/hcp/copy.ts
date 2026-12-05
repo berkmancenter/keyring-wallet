@@ -82,6 +82,27 @@ export type HcpCopyKey =
   | 'ApproveFollowsDirectives'
   | 'ApproveNoDirectives'
   | 'WaitingTooLong'
+  | 'ApproveSiteTitle'
+  | 'ApproveReads'
+  | 'ApproveSiteWants'
+  | 'ApproveUntilHour'
+  | 'ApproveUntilHours'
+  | 'ApproveUntilMinute'
+  | 'ApproveUntilMinutes'
+  | 'ApproveWithFaceId'
+  | 'ApproveWithTouchId'
+  | 'ApproveWithOpticId'
+  | 'ApproveWithFingerprint'
+  | 'ApproveWithFace'
+  | 'ApproveWithIris'
+  | 'ApproveWithScreenLock'
+  | 'ApproveStartedYourself'
+  | 'NumberWhereStarted'
+  | 'NumberBodyWhereStarted'
+  | 'NumberFieldWhereStarted'
+  | 'WrongNumberWhereStarted'
+  | 'CodeExpiredStartAgain'
+  | 'ApproveNotApprovedStartAgain'
 
 /**
  * The keys for a refusal (added after the brief, at review): unlike `RevokeUnreachable` and `MemoryNotSaved`, the
@@ -541,6 +562,144 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     en: "Keyring hasn't heard from the agent yet. Check that this phone is online, then try again.",
     fr: "Keyring n'a encore rien reçu de l'agent. Vérifiez que ce téléphone est en ligne, puis réessayez.",
     ptBr: 'O Keyring ainda não recebeu nada do agente. Verifique se este telefone está online e tente de novo.',
+    source: 'PROPOSED',
+  },
+  // The simpler approve screen (12-05: "too dense on the eyes, make it simpler"). The title names the site or agent by
+  // the name the person confirmed on the name step, never the request's own.
+  ApproveSiteTitle: {
+    en: 'Let “{{site}}” read your profile?',
+    fr: 'Autoriser « {{site}} » à lire votre profil ?',
+    ptBr: 'Permitir que “{{site}}” leia seu perfil?',
+    source: 'PROPOSED',
+  },
+  // The three rows on the main screen, made from the effects' details (`screens/approveRows.ts`, `approveLayout`). The
+  // first is the purpose description the request gives, as sent: the site's own claim, so it is said as the site's
+  // words, never as something Keyring checked.
+  ApproveSiteWants: {
+    en: '“{{site}}” says it wants: {{description}}',
+    fr: '« {{site}} » dit vouloir : {{description}}',
+    ptBr: '“{{site}}” diz que quer: {{description}}',
+    source: 'PROPOSED',
+  },
+  ApproveReads: {
+    en: 'Reads: {{what}}',
+    fr: 'Lit : {{what}}',
+    ptBr: 'Lê: {{what}}',
+    source: 'PROPOSED',
+  },
+  // The grant's end on this phone, and how long from now. One key per unit and number, as the copy rule's keys.
+  ApproveUntilHour: {
+    en: 'Until: {{time}} (1 hour)',
+    fr: "Jusqu'à : {{time}} (1 heure)",
+    ptBr: 'Até: {{time}} (1 hora)',
+    source: 'PROPOSED',
+  },
+  ApproveUntilHours: {
+    en: 'Until: {{time}} ({{n}} hours)',
+    fr: "Jusqu'à : {{time}} ({{n}} heures)",
+    ptBr: 'Até: {{time}} ({{n}} horas)',
+    source: 'PROPOSED',
+  },
+  ApproveUntilMinute: {
+    en: 'Until: {{time}} (1 minute)',
+    fr: "Jusqu'à : {{time}} (1 minute)",
+    ptBr: 'Até: {{time}} (1 minuto)',
+    source: 'PROPOSED',
+  },
+  ApproveUntilMinutes: {
+    en: 'Until: {{time}} ({{n}} minutes)',
+    fr: "Jusqu'à : {{time}} ({{n}} minutes)",
+    ptBr: 'Até: {{time}} ({{n}} minutos)',
+    source: 'PROPOSED',
+  },
+  // Approve names the phone's own lock (`ownerLockKind`, as the confirm sheets do); a lock it cannot name is "Approve".
+  ApproveWithFaceId: {
+    en: 'Approve with Face ID',
+    fr: 'Approuver avec Face ID',
+    ptBr: 'Aprovar com Face ID',
+    source: 'PROPOSED',
+  },
+  ApproveWithTouchId: {
+    en: 'Approve with Touch ID',
+    fr: 'Approuver avec Touch ID',
+    ptBr: 'Aprovar com Touch ID',
+    source: 'PROPOSED',
+  },
+  ApproveWithOpticId: {
+    en: 'Approve with Optic ID',
+    fr: 'Approuver avec Optic ID',
+    ptBr: 'Aprovar com Optic ID',
+    source: 'PROPOSED',
+  },
+  ApproveWithFingerprint: {
+    en: 'Approve with fingerprint',
+    fr: "Approuver avec l'empreinte digitale",
+    ptBr: 'Aprovar com a impressão digital',
+    source: 'PROPOSED',
+  },
+  ApproveWithFace: {
+    en: 'Approve with face unlock',
+    fr: 'Approuver avec le déverrouillage facial',
+    ptBr: 'Aprovar com o desbloqueio facial',
+    source: 'PROPOSED',
+  },
+  ApproveWithIris: {
+    en: 'Approve with iris scan',
+    fr: "Approuver avec la lecture de l'iris",
+    ptBr: 'Aprovar com a leitura da íris',
+    source: 'PROPOSED',
+  },
+  ApproveWithScreenLock: {
+    en: 'Approve with screen lock',
+    fr: "Approuver avec le verrouillage de l'écran",
+    ptBr: 'Aprovar com o bloqueio de tela',
+    source: 'PROPOSED',
+  },
+  // Neutral for every scanned memory-access connect, a site's or a terminal's: the warning, and the number step's title.
+  ApproveStartedYourself: {
+    en: 'Only continue if you started this yourself, just now.',
+    fr: "Continuez seulement si c'est vous qui venez de lancer ceci.",
+    ptBr: 'Só continue se você mesmo começou isto, agora há pouco.',
+    source: 'PROPOSED',
+  },
+  NumberWhereStarted: {
+    en: 'Enter the number shown where you started this.',
+    fr: 'Saisissez le numéro affiché là où vous avez commencé.',
+    ptBr: 'Digite o número mostrado onde você começou.',
+    source: 'PROPOSED',
+  },
+  // The rest of the number step, and its two ends, in the same neutral words (12-05): the base pairing keeps its
+  // terminal words (`ConnectedAgents.NumberBodyFourDigits`, `NumberFieldLabel`); `WrongNumber` and `CodeExpired` above are
+  // no longer drawn.
+  NumberBodyWhereStarted: {
+    en: 'Type the four digits shown where you started this. You get one try.',
+    fr: "Saisissez les quatre chiffres affichés là où vous avez commencé. Vous n'avez qu'un essai.",
+    ptBr: 'Digite os quatro dígitos mostrados onde você começou. Você tem uma tentativa.',
+    source: 'PROPOSED',
+  },
+  NumberFieldWhereStarted: {
+    en: 'Number shown where you started this',
+    fr: 'Numéro affiché là où vous avez commencé',
+    ptBr: 'Número mostrado onde você começou',
+    source: 'PROPOSED',
+  },
+  WrongNumberWhereStarted: {
+    en: "That isn't the number shown where you started this. Nothing was connected.",
+    fr: "Ce n'est pas le numéro affiché là où vous avez commencé. Rien n'a été connecté.",
+    ptBr: 'Esse não é o número mostrado onde você começou. Nada foi conectado.',
+    source: 'PROPOSED',
+  },
+  CodeExpiredStartAgain: {
+    en: 'This code has expired. Start again where you began.',
+    fr: 'Ce code a expiré. Recommencez là où vous avez commencé.',
+    ptBr: 'Este código expirou. Comece de novo onde você começou.',
+    source: 'PROPOSED',
+  },
+  // `ApproveNotApproved` in the same neutral words: nothing was approved, and another attempt is safe, so it offers one.
+  ApproveNotApprovedStartAgain: {
+    en: 'Nothing was approved, so nothing was connected. Start again where you began.',
+    fr: "Rien n'a été approuvé, donc rien n'a été connecté. Relancez la démarche là où vous l'avez commencée.",
+    ptBr: 'Nada foi aprovado, então nada foi conectado. Comece de novo onde você começou.',
     source: 'PROPOSED',
   },
 }

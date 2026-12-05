@@ -54,9 +54,9 @@ export type HcpApproveState =
   | { state: 'idle' }
   | { state: 'locked'; minutes: number; message: { key: 'Locked'; params: { n: string } } }
   | { state: 'waiting' }
-  | { state: 'expired'; message: { key: 'CodeExpired' } }
+  | { state: 'expired'; message: { key: 'CodeExpiredStartAgain' } }
   | { state: 'alreadyApproved'; message: { key: 'AlreadyApproved' } }
-  | { state: 'wrongNumber'; message: { key: 'WrongNumber' } }
+  | { state: 'wrongNumber'; message: { key: 'WrongNumberWhereStarted' } }
   | { state: 'numberEntry' }
   | { state: 'approve'; view: HcpApprovalView }
   | { state: 'approving'; view: HcpApprovalView }
@@ -67,7 +67,7 @@ export type HcpApproveState =
 /**
  * What a `failed` state shows, chosen by case, never from the error: `error` is the raw text (a thrown message, the
  * VTA's own error or status) for logs and tests, and is never what the person reads.
- * - `ApproveNotApproved`: nothing was approved (no name, or the record before `decide` failed); another try is safe.
+ * - `ApproveNotApprovedStartAgain`: nothing was approved (no name, or the record before `decide` failed); another try is safe.
  * - `ApproveNotRecorded`: approved, the grant exists, only the record failed; the reconcile completes it, and no other
  *   try may be offered (a second approval creates a second grant).
  * - `ApproveDeclined`: the VTA did not approve (`decide` failed, or the request settled other than approved).
@@ -75,7 +75,7 @@ export type HcpApproveState =
  * - `ApproveNotTemporary`, `ApproveBadTerm`: Keyring declined terms it cannot approve in V0 (and denied the request).
  */
 export type HcpApproveFailure =
-  | { key: 'ApproveNotApproved' }
+  | { key: 'ApproveNotApprovedStartAgain' }
   | { key: 'ApproveNotRecorded'; params: { name: string } }
   | { key: 'ApproveDeclined' }
   | { key: 'ApproveAnsweredElsewhere' }
@@ -135,7 +135,7 @@ const TERMINAL = new Set<HcpApproveState['state']>([
   'cancelled',
 ])
 
-const EXPIRED: HcpApproveState = { state: 'expired', message: { key: 'CodeExpired' } }
+const EXPIRED: HcpApproveState = { state: 'expired', message: { key: 'CodeExpiredStartAgain' } }
 const ALREADY_APPROVED: HcpApproveState = { state: 'alreadyApproved', message: { key: 'AlreadyApproved' } }
 
 const defaultTimer = (run: () => void, ms: number) => {
@@ -255,7 +255,7 @@ export function createHcpApproveFlow(deps: HcpApproveFlowDeps): HcpApproveFlow {
       // Nothing runs unless both flags are on.
       if (!isHcpEnabled()) return current
       const given = input.name.trim()
-      if (!given) return set(failed('invalid-name', { key: 'ApproveNotApproved' }))
+      if (!given) return set(failed('invalid-name', { key: 'ApproveNotApprovedStartAgain' }))
       starting = true
       try {
         const lock = await deps.lockout.state()
@@ -294,7 +294,7 @@ export function createHcpApproveFlow(deps: HcpApproveFlowDeps): HcpApproveFlow {
       if (hcpNumberMatches(digits, link.threadId, link.clientVid)) return set({ state: 'approve', view: found.view })
       // One try (plan §6): a mismatch ends the flow, denies the request and counts toward the lockout.
       const id = found.id
-      set({ state: 'wrongNumber', message: { key: 'WrongNumber' } })
+      set({ state: 'wrongNumber', message: { key: 'WrongNumberWhereStarted' } })
       await deny(id, HCP_WRONG_NUMBER_REASON)
       await deps.lockout.recordWrongNumber()
       return current
@@ -319,7 +319,9 @@ export function createHcpApproveFlow(deps: HcpApproveFlowDeps): HcpApproveFlow {
         // The record first, then the approval: from here on a failure leaves a record naming the grant, not a gap.
         await deps.beforeApprove(view, { id, expiresAt: approval.expiresAt }, deps.clock())
       } catch (error) {
-        return set(failed(`not recorded, so not approved: ${errorText(error)}`, { key: 'ApproveNotApproved' }))
+        return set(
+          failed(`not recorded, so not approved: ${errorText(error)}`, { key: 'ApproveNotApprovedStartAgain' })
+        )
       }
       try {
         // `decide` runs the phone's owner check (face or fingerprint) itself; none is added here.
