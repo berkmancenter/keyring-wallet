@@ -121,6 +121,7 @@ export function viewOf(
     ...(opts.ownerName ? { ownerName: opts.ownerName } : {}),
     ...(belongsToOtherVta(record, opts.vtaDid) ? { otherVta: true } : {}),
     ...((record.rooms ?? []).length > 0 ? { hasRooms: true } : {}),
+    ...(record.createdAt ? { createdAt: record.createdAt } : {}),
   }
 }
 

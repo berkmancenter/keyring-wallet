@@ -4074,6 +4074,7 @@
     "RevokeNotConfirmedBody": "\"{{name}}\" talvez ainda tenha acesso. O Keyring vai verificar de novo.",
     "RevokeOtherVta": "\"{{name}}\" pertence a outro VTA, diferente do vinculado agora. Vincule esse VTA para revogá-lo.",
     "OtherVtaLine": "Conectado por outro VTA, diferente do vinculado agora.",
+    "ConnectedOn": "Conectado em {{date}}",
     "Remove": "Remover",
     "Removing": "Removendo…",
     "NotFinishedLine": "A conexão não foi concluída.",

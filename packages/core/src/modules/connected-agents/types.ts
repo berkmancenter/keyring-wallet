@@ -177,4 +177,9 @@ export type AgentView = {
   otherVta?: boolean
   /** True when the agent was added to at least one room (`record.rooms`). */
   hasRooms?: boolean
+  /**
+   * ISO 8601: when the connection was made (the record's `createdAt`). The list says it only on rows whose name another
+   * row shares, so two agents of one name can be told apart.
+   */
+  createdAt?: string
 }

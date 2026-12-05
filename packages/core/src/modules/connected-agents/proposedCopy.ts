@@ -126,6 +126,9 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   HcpNotesTitle: '12-04: the heading over notes about you, under the Memory access rows of the AI agents list',
   HcpNotesHelper: '12-04: under it, who can read a note: any tool whose access covers general preferences',
   HcpAddNote: "12-04: the row that opens the new note screen, and that screen's header title",
+  // eb (12-05): two base agents of one name are told apart by when each was connected.
+  ConnectedOn:
+    '12-05 (eb): on the list, only on base rows whose name another row shares; with the time when they share the day too',
 }
 
 /**
