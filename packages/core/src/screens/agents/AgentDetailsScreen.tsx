@@ -12,7 +12,7 @@
 import type { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Modal, StyleSheet, View } from 'react-native'
+import { Alert, Modal, StyleSheet, View } from 'react-native'
 
 import {
   useAgentActions,
@@ -124,6 +124,30 @@ export function retryPendingTitle(
  */
 export function askKeepConnected(t: ReturnType<typeof useTranslation>['t'], name: string): () => Promise<OwnerAnswer> {
   return askOwnerQuietly(t('ConnectedAgents.KeepConnectedTitle', { name }))
+}
+
+/**
+ * Remove, as the list and the details start it (12-05): a revoked or expired agent is asked about first, and `remove`
+ * runs only on Remove; Cancel removes nothing. One not finished is removed at once, as before. The name is shown as
+ * typed (i18next's escaping would print an apostrophe as &#39;).
+ */
+export function removeAsking(
+  t: ReturnType<typeof useTranslation>['t'],
+  agent: Pick<AgentDetailsData, 'name' | 'status'>,
+  remove: () => void
+): void {
+  if (agent.status !== 'revoked' && agent.status !== 'expired') {
+    remove()
+    return
+  }
+  Alert.alert(
+    t('ConnectedAgents.RemovePastTitle', { name: agent.name, interpolation: { escapeValue: false } }),
+    t('ConnectedAgents.RemovePastBody'),
+    [
+      { text: t('Global.Cancel'), style: 'cancel' },
+      { text: t('ConnectedAgents.Remove'), style: 'destructive', onPress: remove },
+    ]
+  )
 }
 
 const keepStyles = StyleSheet.create({
@@ -575,7 +599,7 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
       namesFailed={memoryNames.failed}
       onRetryNames={retryNames}
       onExtend={() => openSheet('extend')}
-      onRemove={remove}
+      onRemove={() => removeAsking(t, row, remove)}
       removing={removing}
       // The tab's own Connect, also from the details opened in Messages or Contacts.
       onConnectAgain={() => openInAgentsTab(tabNavigation, Screens.ConnectAgent, { againFrom: agentId })}

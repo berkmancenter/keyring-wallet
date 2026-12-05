@@ -191,6 +191,16 @@ describe('what a room lets its member write', () => {
     ])
   })
 
+  // So a tester's log says which rooms let members give themselves a name. Control: before, it was counted as "+1 other".
+  it('names memberProfile in the log line when the room lists it', async () => {
+    const s = setup({ listed: ['kind', 'memberProfile', 'mood'] })
+    await s.service.recordFeaturesIn(ROOM)
+    const lines = (s.warn.mock.calls as string[][]).map(([line]) => line).filter((l) => l.includes('record members'))
+    expect(lines).toEqual([
+      expect.stringMatching(/record members read: lists kind,memberProfile \(\+1 other\); agent seals yes$/),
+    ])
+  })
+
   it('control: reads what the profile lists, and that the agent seals it', async () => {
     const s = setup({ listed: ['kind', 'writtenAt'] })
     expect(await s.service.recordFeaturesIn(ROOM)).toEqual({

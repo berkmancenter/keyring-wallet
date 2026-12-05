@@ -42,7 +42,9 @@ import { useInViewAndActive } from '../useInViewAndActive'
 import { useMyName } from '../useMyName'
 import { usePetnames } from '../usePetname'
 import { type RoomListing, useRoom } from '../useRoom'
+import { keptRoomNames } from '../roomNames'
 import { useRoomPosts } from '../useRoomPosts'
+import { useRoomNameWrite } from '../useRoomNameWrite'
 import { useRoomsService } from '../useRoomsService'
 
 export type RoomPartName = 'files' | 'notes' | 'members'
@@ -74,6 +76,18 @@ const RoomPartScreen: React.FC = () => {
   const [sheetFor, setSheetFor] = useState<Identity>()
   const me = useMyName(room?.communityDid)
   const petnames = usePetnames(room?.communityDid)
+  // The names members gave themselves in this room: this part's own read (Notes), else what the room's chat kept this
+  // run (rooms/roomNames), so the Members and Files parts name people too without reading the room again.
+  const kept = keptRoomNames(service, roomId)
+  const roomNames = feed.roomNames.size > 0 ? feed.roomNames : kept
+  // The member's own name in this room, for their sheet: undefined where none can be sent (useRoomNameWrite).
+  const nameWrite = useRoomNameWrite(
+    service,
+    roomId,
+    room?.tier,
+    room ? roomNames.get(room.actingAs.did) : undefined,
+    feed.refresh
+  )
   // The members the Members part lists (283.14): asked about in the community's directory, so each one who shows a card
   // to members is named by it, and their row and their sheet offer "View card". The other parts ask about no one.
   const [memberDids, setMemberDids] = useState<readonly string[]>(NO_DIDS)
@@ -151,7 +165,7 @@ const RoomPartScreen: React.FC = () => {
     : undefined
 
   return (
-    <PetnamesProvider names={petnames} directoryNames={directoryNames}>
+    <PetnamesProvider names={petnames} directoryNames={directoryNames} roomNames={roomNames}>
       <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']} testID={testIdWithKey('RoomPart')}>
         {part === 'files' ? (
           <RoomFilesTab
@@ -202,6 +216,7 @@ const RoomPartScreen: React.FC = () => {
         ) : null}
         <RoomFileSheet service={service} roomId={roomId} file={openedFile} onClose={() => setOpenedFile(undefined)} />
         <RoomIdentitySheet
+          roomName={nameWrite}
           identity={sheetFor}
           roomId={roomId}
           byAgent={sheetAgent ? true : undefined}

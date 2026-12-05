@@ -72,6 +72,14 @@ export function requirePermitted(members: WrittenMembers, features: RecordFeatur
   if (refused.length > 0) throw new RecordMembersNotPermitted(refused, features)
 }
 
+/**
+ * Whether the room takes members' names: its profile lists both `kind` and `memberProfile` (`rooms/_shared/0.3`
+ * `MemberProfileRecord`, "When a writer may write one"). No profile, or one that can't be read, takes none.
+ */
+export function listsMemberNames(features: RecordFeatures): boolean {
+  return features.listed.includes('kind') && features.listed.includes('memberProfile')
+}
+
 /** A value a reader would show, or a refusal: empty means a withdrawal, which has its own write. */
 export function requireReactionValue(value: string): void {
   if (reactionValueOfBody(value) === undefined) throw new RangeError('not a reaction value a reader would show')

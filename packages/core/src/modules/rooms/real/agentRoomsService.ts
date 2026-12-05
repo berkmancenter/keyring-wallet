@@ -98,6 +98,7 @@ import {
   GOVERNED_BODY_MEMBERS,
   governedMembersIn,
   keptMembers,
+  listsMemberNames,
   messageMembers,
   RecordMembersNotPermitted,
   recordTime,
@@ -107,6 +108,13 @@ import {
   type WrittenMembers,
 } from './recordWrites'
 import { mentionsMember } from '../../connected-agents/rooms/mentions'
+import { memberNameOf } from '../roomNames'
+import {
+  isRoomNameWritingOn,
+  ROOM_NAME_RESEND_DISTANCE,
+  ROOM_NAME_RESENDS_ON_ITS_OWN,
+  ROOM_NAMES_IN_OPEN_ROOMS,
+} from '../roomNameWritingSwitch'
 import { holdRoomFileTransfer, sweepRoomFileCopiesOnce } from './files/tempCopies'
 import {
   KEYS_ACT_TYPES,
@@ -459,6 +467,21 @@ const listedKey = (roomId: string, key: string) => `${roomId}\n${key}`
  */
 export const MAX_OPENED_RECORDS = 500
 
+/** The record members the room-profile log line names: those Keyring writes, and the name record's. */
+const LOGGED_RECORD_MEMBERS: readonly string[] = [...GOVERNED_BODY_MEMBERS, MEMBER_PROFILE_KIND]
+
+/** The member's own name record in a room: what a new version of it starts from. */
+interface OwnName {
+  key: string
+  version: number
+  /** The name as written; empty when the member removed it. */
+  title: string
+  /** The epoch its current version was sealed under, where known (sealed rooms). */
+  epoch?: number
+  writtenAt?: string
+  editedAt?: string
+}
+
 /** The most of one author's records `memberProfileOf` opens looking for its name record (decided there). */
 export const MEMBER_PROFILE_READS = 50
 
@@ -554,6 +577,11 @@ export class AgentRoomsService implements RoomsService {
    * Kept through a lock: it says what the host holds, nothing that was read.
    */
   private readonly wrongSeals = new Map<string, number>()
+  /**
+   * The member's own name record in each room, by room and member, once found or written this run: what the next
+   * change of name rewrites, and what {@link keepNameCurrent} checks. Its title is the member's own words.
+   */
+  private readonly ownNames = new Map<string, OwnName>()
   /**
    * Which of this phone's identities the agent holds each room's keys as, from its last key list (`rooms/keys/list`
    * 0.2 names the member). A room held as two of them is one the agent cannot pick a member for by itself.
@@ -1333,6 +1361,7 @@ export class AgentRoomsService implements RoomsService {
         version: r.version,
         title: r.title !== undefined ? toInertText(r.title) : undefined,
         author: r.author ? { did: r.author } : undefined,
+        ...(r.kind ? { kind: r.kind } : {}),
         updatedAt: r.updatedAt,
         ...hostTimesOf(r),
         status: r.status,
@@ -1498,15 +1527,156 @@ export class AgentRoomsService implements RoomsService {
     records: readonly RecordMeta[],
     authorDid: string
   ): Promise<Record<string, unknown> | undefined> {
+    return (await this.nameRecordAmong(room, roomId, records, authorDid))?.read.profileBody
+  }
+
+  /** The author's name record among one listing's rows, as {@link memberProfileOf} picks it: its row and its read. */
+  private async nameRecordAmong(
+    room: KnownRoom,
+    roomId: string,
+    records: readonly RecordMeta[],
+    authorDid: string
+  ): Promise<{ row: RecordMeta; read: OpenedRecord } | undefined> {
     const rows = records
       .filter((r) => r.status !== 'retracted' && r.author === authorDid)
       .sort(newestStoredFirst)
       .slice(0, MEMBER_PROFILE_READS)
     for (const row of rows) {
       const read = this.openedAt(roomId, row.key, row.version) ?? (await this.readRecord(room, roomId, row.key))
-      if (read.kind === MEMBER_PROFILE_KIND && read.author === authorDid && read.profileBody) return read.profileBody
+      if (read.kind === MEMBER_PROFILE_KIND && read.author === authorDid && read.profileBody) return { row, read }
     }
     return undefined
+  }
+
+  /**
+   * The member's own name record in this room, if they have one: kept from this run once found or written, else
+   * looked for as {@link memberProfileOf} looks (a listing, then the member's own records, newest stored first).
+   */
+  private async ownName(room: KnownRoom, community: RoomsCommunity): Promise<OwnName | undefined> {
+    const k = `${room.roomId}\n${community.personaDid}`
+    const kept = this.ownNames.get(k)
+    if (kept) return kept
+    const listing = parseBrowse(await this.agentTask(this.browseType(), { roomId: room.roomId, host: room.host }))
+    const found = await this.nameRecordAmong(room, room.roomId, listing.records, community.personaDid)
+    if (!found) return undefined
+    const { row, read } = found
+    const own: OwnName = {
+      key: row.key,
+      version: row.version,
+      title: typeof read.title === 'string' ? read.title : '',
+      ...(row.epoch !== undefined ? { epoch: row.epoch } : {}),
+      ...(read.writtenAt ? { writtenAt: read.writtenAt } : {}),
+      ...(read.editedAt ? { editedAt: read.editedAt } : {}),
+    }
+    this.ownNames.set(k, own)
+    return own
+  }
+
+  /** The room's current epoch as the agent's key list says, or undefined where it can't say. */
+  private async heldEpoch(room: KnownRoom, community: RoomsCommunity): Promise<number | undefined> {
+    const recent = this.heldLast && this.now() - this.heldLast.at < HELD_FRESH_MS ? this.heldLast.rooms : undefined
+    return (recent ? Promise.resolve(recent) : this.heldRooms()).then(
+      (held) => held.find((h) => h.roomId === room.roomId && (!h.member || h.member === community.personaDid))?.epoch,
+      () => undefined
+    )
+  }
+
+  /**
+   * Writes the member's own name in this room (`rooms/_shared/0.3` `MemberProfileRecord`): a new version of the name
+   * record they already have, or a first one, create-only, so a retry after a lost answer leaves one record. An empty
+   * name removes it (an empty `title`). The name's members: `kind: memberProfile`, `writtenAt` from the first version,
+   * and `editedAt` on a change, each only where the room's profile lists it. On a sealed room it carries no `body`; on
+   * an open one `body` is empty, as the spec says.
+   *
+   * `again`: the same name sent again by Keyring on its own (see {@link keepNameCurrent}), with the members its last
+   * version had and no new `editedAt`.
+   */
+  private async writeName(roomId: string, name: string, again?: OwnName): Promise<{ key: string; version: number }> {
+    if (!isRoomNameWritingOn())
+      throw new RoomsRefused('write', 'namesOff', false, 'sending a name in a room is not switched on')
+    const room = await this.requireInRoom(roomId, 'write')
+    if (room.tier === 'open' ? !ROOM_NAMES_IN_OPEN_ROOMS : room.tier !== 'attributed')
+      throw new RoomsRefused('write', 'tierNotYet', false, `names are not sent in a ${room.tier} room`)
+    const { community, host } = this.hostOf(room, 'write')
+    const features = await this.recordFeaturesIn(roomId)
+    if (!listsMemberNames(features)) throw new RecordMembersNotPermitted([MEMBER_PROFILE_KIND], features)
+    const title = name.trim() === '' ? '' : memberNameOf(name)
+    if (title === undefined) throw new RoomsRefused('write', 'notAName', false, 'not a name a reader would show')
+    const now = this.now()
+    const prior = again ?? (await this.ownName(room, community))
+    const key = prior?.key ?? this.backend.newId()
+    const expectedVersion = prior?.version ?? 0
+    const listed = features.listed
+    const members: WrittenMembers = again
+      ? {
+          kind: MEMBER_PROFILE_KIND,
+          ...(again.writtenAt ? { writtenAt: again.writtenAt } : {}),
+          ...(again.editedAt ? { editedAt: again.editedAt } : {}),
+        }
+      : prior
+        ? {
+            kind: MEMBER_PROFILE_KIND,
+            ...(prior.writtenAt ? { writtenAt: prior.writtenAt } : {}),
+            ...(listed.includes('editedAt') ? { editedAt: recordTime(now) } : {}),
+          }
+        : { kind: MEMBER_PROFILE_KIND, ...(listed.includes('writtenAt') ? { writtenAt: recordTime(now) } : {}) }
+    const written =
+      room.tier === 'open'
+        ? await this.putOpenRecord(
+            room,
+            community,
+            host,
+            features,
+            key,
+            expectedVersion,
+            false,
+            { body: '', title },
+            members
+          )
+        : (requirePermitted(members, features),
+          await this.writeSealed(room, community, host, key, expectedVersion, { title, members }, false, {
+            titleAlways: true,
+          }))
+    const epoch = room.tier === 'open' ? undefined : await this.heldEpoch(room, community)
+    this.ownNames.set(`${roomId}\n${community.personaDid}`, {
+      key,
+      version: written.version,
+      title,
+      ...(epoch !== undefined ? { epoch } : {}),
+      ...(members.writtenAt ? { writtenAt: members.writtenAt } : {}),
+      ...(members.editedAt ? { editedAt: members.editedAt } : {}),
+    })
+    return written
+  }
+
+  /**
+   * After one of the member's own writes lands at `version`, their name is sent again where the spec says a writer
+   * SHOULD (trust-tasks-tf `rooms/_shared/0.3` `MemberProfileRecord`, "Under a new epoch" and "Near the room's head"):
+   * the room's epoch moved past the one the name was sealed under, or the write is more than
+   * {@link ROOM_NAME_RESEND_DISTANCE} versions after the name record. Only with {@link ROOM_NAME_RESENDS_ON_ITS_OWN},
+   * only a name the member has (none, or one they removed, is never sent), and only where names may be sent. A failure
+   * is logged and never fails the write it followed.
+   */
+  private async keepNameCurrent(roomId: string, version: number): Promise<void> {
+    if (!ROOM_NAME_RESENDS_ON_ITS_OWN || !isRoomNameWritingOn()) return
+    try {
+      const room = await this.requireInRoom(roomId, 'write')
+      if (room.tier === 'open' ? !ROOM_NAMES_IN_OPEN_ROOMS : room.tier !== 'attributed') return
+      if (!listsMemberNames(await this.recordFeaturesIn(roomId))) return
+      const { community } = this.hostOf(room, 'write')
+      const own = await this.ownName(room, community)
+      if (!own || !memberNameOf(own.title)) return
+      const far = version - own.version > ROOM_NAME_RESEND_DISTANCE
+      const held = room.tier === 'open' || own.epoch === undefined ? undefined : await this.heldEpoch(room, community)
+      const newEpoch = held !== undefined && own.epoch !== undefined && held > own.epoch
+      if (!far && !newEpoch) return
+      await this.writeName(roomId, own.title, own)
+      this.backend.warn(`rooms: ${logRef(roomId)} name sent again (${newEpoch ? 'new epoch' : 'far from the head'})`)
+    } catch (e) {
+      // Looked up afresh next time: what was kept may be what went wrong.
+      for (const k of [...this.ownNames.keys()]) if (k.startsWith(`${roomId}\n`)) this.ownNames.delete(k)
+      this.backend.warn(`rooms: ${logRef(roomId)} name not sent again (${e instanceof Error ? e.name : 'error'})`)
+    }
   }
 
   /**
@@ -2373,10 +2543,28 @@ export class AgentRoomsService implements RoomsService {
     } else {
       throw new RoomsRefused('write', 'tierNotYet', false, 'an open room takes replies and reactions only, as records')
     }
+    return this.putOpenRecord(room, community, host, features, key, expectedVersion, ownKey, { body }, members)
+  }
+
+  /**
+   * Puts one record in an open room (`rooms/records/put/0.5`), its members in `cleartext` beside `text` (its `body`,
+   * and a `title` where it has one), by the writer's rule. Refusals are said as `sendOpenRecord` says them.
+   */
+  private async putOpenRecord(
+    room: KnownRoom,
+    community: RoomsCommunity,
+    host: string,
+    features: RecordFeatures,
+    key: string,
+    expectedVersion: number,
+    ownKey: boolean,
+    text: { body: string; title?: string },
+    members: WrittenMembers
+  ): Promise<{ key: string; version: number }> {
     requirePermitted(members, features)
     const governed = governedMembersIn(members)
     if (!this.takesOpenRecords()) throw new RecordMembersNotPermitted(governed, { ...features, canSeal: false })
-    const payload = { roomId: room.roomId, key, expectedVersion, cleartext: { body, ...members } }
+    const payload = { roomId: room.roomId, key, expectedVersion, cleartext: { ...text, ...members } }
     let answer: unknown
     try {
       // version-pinned: only put 0.5 carries `inReplyTo` in an open room's cleartext; a reply never steps down to a plain post
@@ -2697,7 +2885,9 @@ export class AgentRoomsService implements RoomsService {
     // and listing nothing, or the agent not sealing. Governed members by name (the spec's words), any others counted.
     const said = (how: string, read: RecordFeatures): RecordFeatures => {
       const features: RecordFeatures = hostTakesNone ? { ...read, hostTakesNone: true } : read
-      const named = features.listed.filter((m) => (GOVERNED_BODY_MEMBERS as readonly string[]).includes(m))
+      // The members Keyring writes, and a member's name record (`memberProfile`), each by name; the rest counted. So a
+      // tester's log says which rooms let members give themselves a name.
+      const named = features.listed.filter((m) => LOGGED_RECORD_MEMBERS.includes(m))
       const others = features.listed.length - named.length
       this.backend.warn(
         `rooms: ${logRef(room.roomId)} record members ${how}: lists ${named.length ? named.join(',') : 'none'}${
@@ -2781,7 +2971,10 @@ export class AgentRoomsService implements RoomsService {
    */
   public async sendRecord(roomId: string, write: RecordWrite): Promise<{ key: string; version: number }> {
     try {
-      return await this.sendRecordOnce(roomId, write)
+      const written = await this.sendRecordOnce(roomId, write)
+      // Any other write of the member's own may call for their name to be sent again; never waited for.
+      if (write.type !== 'memberName') void this.keepNameCurrent(roomId, written.version)
+      return written
     } catch (e) {
       this.heldLast = undefined
       this.heads.delete(roomId)
@@ -2795,6 +2988,8 @@ export class AgentRoomsService implements RoomsService {
    */
   private async sendRecordOnce(roomId: string, write: RecordWrite): Promise<{ key: string; version: number }> {
     if (!this.backend.recordSending) throw new RecordSendingOff()
+    // The member's own name: its own rules (writeName), on the same sending switch as replies and reactions.
+    if (write.type === 'memberName') return this.writeName(roomId, write.name)
     // A message's words are held to a post's own rules: an empty one would read as withdrawn, a long one as no post did.
     if (write.type === 'message' || write.type === 'edit') {
       if (write.body.trim().length === 0) throw new RoomsRefused('write', 'empty', false, 'the message has no text')
@@ -2896,7 +3091,8 @@ export class AgentRoomsService implements RoomsService {
     expectedVersion: number,
     note: { title: string; body?: string; file?: FileManifest; members?: WrittenMembers },
     ownKey: boolean,
-    options: { blobs?: string[] } = {}
+    // `titleAlways`: the title is written even when empty. A name record needs one: an empty title removes the name.
+    options: { blobs?: string[]; titleAlways?: boolean } = {}
   ): Promise<{ key: string; version: number }> {
     // The room's head as a listing found it, while the room is watched and that listing is recent: a change since would
     // have been signalled and read. Else the whole room is listed for it, as before. A wrong guess is a race, below.
@@ -2920,7 +3116,7 @@ export class AgentRoomsService implements RoomsService {
         key,
         version: intended,
         author: community.personaDid,
-        ...(note.title.trim() ? { title: note.title } : {}),
+        ...(note.title.trim() || options.titleAlways ? { title: note.title } : {}),
         ...(note.body !== undefined ? { body: note.body } : {}),
         ...(note.file ? { file: note.file } : {}),
         ...note.members,

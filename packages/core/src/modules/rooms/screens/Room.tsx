@@ -104,6 +104,7 @@ import { useInViewAndActive } from '../useInViewAndActive'
 import { useRoomEntered } from '../useRoomEntered'
 import { type RoomListing, useRoom } from '../useRoom'
 import { OLDER_PAGE_AHEAD_SCREENS, POSTS_PAGE, ROOM_POLL_MS, useRoomPosts } from '../useRoomPosts'
+import { useRoomNameWrite } from '../useRoomNameWrite'
 import { markRoomSeen, useRoomRows } from '../useRoomRows'
 import { useRoomDraft } from '../useRoomDraft'
 import { listedKeyOf, type PendingPost, useRoomSend } from '../useRoomSend'
@@ -425,17 +426,27 @@ const RoomScreen: React.FC = () => {
     return drawn.concat(writers.filter((did) => !drawn.includes(did)))
   }, [feed.posts, writers])
   const directoryNames = useDirectoryNames(directory, communityDid, authors)
-  // The people "@" offers (283.14): the room's other writers this phone has a name for, the member's own name for them
-  // first, else the one on their directory card. One known only as "Member …xxxx" is left out: that is not a name
-  // anyone would write. Plain text when picked.
+  // The names members gave themselves in this room (their `memberProfile` records the screen holds).
+  const { roomNames } = feed
+  // The member's own name in this room, for their sheet: undefined where none can be sent (useRoomNameWrite).
+  const nameWrite = useRoomNameWrite(
+    service,
+    roomId,
+    room?.tier,
+    room ? roomNames.get(room.actingAs.did) : undefined,
+    feed.refresh
+  )
+  // The people "@" offers (283.14): the room's other writers this phone has a name for: the member's own name for them
+  // first, then the name they gave themselves in this room, then the one on their directory card. One known only as
+  // "Member …xxxx" is left out: that is not a name anyone would write. Plain text when picked.
   const mentionPeople = useMemo(() => {
     const people: { name: string }[] = []
     for (const did of writers) {
-      const name = petnames.get(did) ?? directoryNames.get(did)
+      const name = petnames.get(did) ?? roomNames.get(did) ?? directoryNames.get(did)
       if (name) people.push({ name })
     }
     return people.length > 0 ? people : undefined
-  }, [writers, petnames, directoryNames])
+  }, [writers, petnames, roomNames, directoryNames])
   const { reload } = state
   // A room that could not be read is read again while it is in view, at the posts' pace: nothing else reads it (the
   // posts poll waits for the room). useRoom reads it again the moment the agent's session opens; this is the fallback
@@ -700,7 +711,13 @@ const RoomScreen: React.FC = () => {
           name: replyTo.mine
             ? (t('Rooms.You') as string)
             : replyTo.author
-              ? memberText(t, replyTo.author, petnames.get(replyTo.author.did), directoryNames.get(replyTo.author.did))
+              ? memberText(
+                  t,
+                  replyTo.author,
+                  petnames.get(replyTo.author.did),
+                  directoryNames.get(replyTo.author.did),
+                  roomNames.get(replyTo.author.did)
+                )
               : (t('Rooms.QuoteNoAuthor') as string),
           text: quotedWords(replyTo),
           onCancel: () => setReplyTo(undefined),
@@ -771,7 +788,7 @@ const RoomScreen: React.FC = () => {
   )
 
   return (
-    <PetnamesProvider names={petnames} directoryNames={directoryNames}>
+    <PetnamesProvider names={petnames} directoryNames={directoryNames} roomNames={roomNames}>
       <SafeAreaView style={styles.container} edges={edges} testID={testIdWithKey('RoomScreen')}>
         <SampleDataBanner service={service} />
         {feed.check?.verdict === 'conflict' ? (
@@ -1039,6 +1056,7 @@ const RoomScreen: React.FC = () => {
         <RoomThreadReactions tallies={reactionsFor} onClose={() => setReactionsFor(undefined)} />
         {known ? (
           <RoomIdentitySheet
+            roomName={nameWrite}
             identity={sheetFor}
             // Step 7.14: the room, and whether this author's posts here are an agent's, so the sheet can tell another
             // party's agent from a person (fb's useAgentIdentity). Read by the sheet only with the rooms switch on.

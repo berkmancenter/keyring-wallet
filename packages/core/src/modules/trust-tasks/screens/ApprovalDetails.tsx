@@ -19,6 +19,7 @@ import { testIdWithKey } from '../../../utils/testable'
 import { mayApprove } from '../module/afterStepDown'
 import type { VtiApproval } from '../module/vtaAgent'
 
+import { isMemoryAccessRequest } from './memoryAccessRequest'
 import { taskWords } from './requestWords'
 
 export interface ApprovalDetailsProps {
@@ -58,6 +59,9 @@ export const ApprovalDetails: React.FC<ApprovalDetailsProps> = ({ approval }) =>
   // is, not who started it.
   const asker = approval.forAgent ? approval.forAgent.asker || t('Approver.UnnamedContact') : undefined
   const forWords = { asker, interpolation: { escapeValue: false } }
+  // A memory-access request can be approved only on the memory-access approval screen, so no line here says when to
+  // approve it: the card says where to approve it instead.
+  const memoryAccess = approval.taskType !== undefined && isMemoryAccessRequest({ taskType: approval.taskType })
   return (
     <View style={styles.block}>
       {/* This phone's person stepped down from approving for them: the agent still waits for this phone until removed. */}
@@ -79,11 +83,13 @@ export const ApprovalDetails: React.FC<ApprovalDetailsProps> = ({ approval }) =>
         </ThemedText>
       ) : null}
       {outcome.from === 'unknown' ? (
-        <ThemedText testID={testIdWithKey('ApprovalOutcomeUnknown')}>
-          {asker
-            ? t(action ? 'Requests.ForAgentApproveIf' : 'Requests.ForAgentOutcomeUnknown', forWords)
-            : t(action ? 'Requests.ApproveIfYouStartedIt' : 'MyAgent.ApprovalOutcomeUnknown')}
-        </ThemedText>
+        memoryAccess ? null : (
+          <ThemedText testID={testIdWithKey('ApprovalOutcomeUnknown')}>
+            {asker
+              ? t(action ? 'Requests.ForAgentApproveIf' : 'Requests.ForAgentOutcomeUnknown', forWords)
+              : t(action ? 'Requests.ApproveIfYouStartedIt' : 'MyAgent.ApprovalOutcomeUnknown')}
+          </ThemedText>
+        )
       ) : (
         <View testID={testIdWithKey('ApprovalOutcome')}>
           <ThemedText>{t('MyAgent.ApprovalWouldDo')}</ThemedText>

@@ -254,6 +254,8 @@ describe('connectedAgentsServices', () => {
         agentDid: 'did:key:z6MkOld',
         state: 'notFinished',
         createdAt: at(NOT_FINISHED_AFTER_MS),
+        // Asked by its key alone, an empty listing proves it gone only once its recorded expiry has passed.
+        expiresAt: at(1),
       })
     )
     await store.put(
@@ -997,11 +999,30 @@ describe("Remove's revoke (step 7.10, #1077)", () => {
     await expect(revokeEntryPort(vta(new Error('timeout')).port)(record)).rejects.toThrow(/did not answer/)
   })
 
-  it('Remove of an expired agent with no deviceId whose entry is listed: revoked, then the record is dropped', async () => {
-    const record = agentRecord({
-      deviceId: '',
-      expiresAt: new Date(FIXTURE_NOW - 60_000).toISOString(),
+  // 12-05: what the VTA lists for an ended row's device or key may be a newer pairing's, so Remove of an expired row
+  // is this phone's record alone.
+  it('Remove of an expired agent whose entry is listed: the record is dropped, and no VTA is asked', async () => {
+    const record = agentRecord({ expiresAt: new Date(FIXTURE_NOW - 60_000).toISOString() })
+    const { session, calls } = fakeSession('did:peer:2.admin', {
+      findAgentEntries: () => listed(record.agentDid),
     })
+    const a = agent()
+    const store = new AgentConnectionStore(a)
+    await store.put(record)
+    const services = connectedAgentsServices(
+      a,
+      VTA,
+      session,
+      async () => [],
+      () => FIXTURE_NOW
+    )
+    expect(await services.actions.remove(record.id)).toEqual({ ok: true })
+    expect(await store.get(record.id)).toBeUndefined()
+    expect(calls).toEqual([])
+  })
+
+  it('Remove of an unfinished pairing with a deviceId: asked and revoked by its own key only, never by the device', async () => {
+    const record = agentRecord({ state: 'notFinished' })
     let revoked = false
     const { session, calls } = fakeSession('did:peer:2.admin', {
       findAgentEntries: () => (revoked ? { complete: true, matches: [] } : listed(record.agentDid)),
@@ -1023,6 +1044,11 @@ describe("Remove's revoke (step 7.10, #1077)", () => {
     expect(await services.actions.remove(record.id)).toEqual({ ok: true })
     expect(await store.get(record.id)).toBeUndefined()
     expect(calls.filter((c) => c.method === 'revokeSubject').map((c) => c.args)).toEqual([[record.agentDid]])
+    // Every lookup by that key alone: the device is never named.
+    const lookups = calls.filter((c) => c.method === 'findAgentEntries').map((c) => c.args)
+    expect(lookups.length).toBeGreaterThan(0)
+    expect(lookups).toEqual(lookups.map(() => [{ subject: record.agentDid }]))
+    expect([...new Set(calls.map((c) => c.method))].sort()).toEqual(['findAgentEntries', 'revokeSubject'])
   })
 
   it('a record of another VTA than the one these services ask is not asked about or revoked; an expired row stays and a revoked one is just dropped', async () => {

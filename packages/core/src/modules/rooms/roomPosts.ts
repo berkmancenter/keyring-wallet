@@ -14,7 +14,15 @@ import { CHAT_PROFILE, type ChatMessageEvent, parseChatEvent } from '../chat/cha
 
 import { toInertText, type InertText } from './inertText'
 import type { PostRefusal } from './postRefusal'
-import type { Identity, Note, NoteSummary, RecordUnopenedReason, RoomFile, RoomReadMarker } from './types'
+import {
+  MEMBER_PROFILE_KIND,
+  type Identity,
+  type Note,
+  type NoteSummary,
+  type RecordUnopenedReason,
+  type RoomFile,
+  type RoomReadMarker,
+} from './types'
 
 export interface RoomPost {
   key: string
@@ -159,7 +167,8 @@ export function postOf(note: Note | NoteSummary, actingAs?: Identity, now: numbe
     pinned: note.pinned,
     unread: !read && !retracted,
     files: retracted ? [] : (note.files ?? []),
-    ...(read && note.kind ? { kind: note.kind } : {}),
+    // A listing's kind is kept only for a name record (`NoteSummary.kind`), so nothing else moves before it is read.
+    ...(note.kind && (read || note.kind === MEMBER_PROFILE_KIND) ? { kind: note.kind } : {}),
     ...(read && note.inReplyTo ? { inReplyTo: note.inReplyTo } : {}),
     ...(read && note.writtenAt ? { writtenAt: note.writtenAt } : {}),
     ...(read && note.editedAt ? { editedAt: note.editedAt } : {}),
@@ -190,6 +199,9 @@ export const isWithdrawn = (post: Placed): boolean =>
  * - `message`: the chat, but a titled one goes to Notes for now. An open room's listing shows a title and not a kind, so
  *   `useRoomPosts` doesn't read a titled record for the chat, and the chat would never have it.
  * - `reaction`: neither. A reader must not show one as a note or a message.
+ * - `memberProfile`: neither. It is a member's name for themselves in the room (`rooms/_shared/0.3`
+ *   `MemberProfileRecord`): never a note, a message or a reaction, and never counted. It is hidden because its own
+ *   spec says so; a kind this client does not know at all is still a note, as `RecordKind` requires.
  */
 export function placeOf(post: Placed): RoomPlace {
   if (post.retracted) return 'notes'
@@ -198,6 +210,7 @@ export function placeOf(post: Placed): RoomPlace {
     case undefined:
       return post.title ? 'notes' : 'chat'
     case 'reaction':
+    case MEMBER_PROFILE_KIND:
       return 'nowhere'
     case 'message':
       if (post.title) return 'notes'

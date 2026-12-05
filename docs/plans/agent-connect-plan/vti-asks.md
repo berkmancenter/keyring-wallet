@@ -31,6 +31,8 @@ Fields: **id**; **what we hit**; **evidence** (a path at a named commit, or a me
 | AC-35 | VTI-Q48 |
 | AC-39 | VTI-Q49 |
 | AC-40 | VTI-Q51 |
+| AC-41 | VTI-Q53 |
+| AC-42 | VTI-Q54 |
 | AC-25 | VTI-Q38 |
 | AC-09, AC-10, AC-11 | VTI-Q36 |
 
@@ -350,3 +352,23 @@ Added with plan D53: the agent reads the rooms it is in from each room's host di
 - **Evidence:** `docs/02-vta/data-rooms.md:2506-2507` (`rooms/keys/watch/0.1`, "refused to a delegate"; `0.2`, "as 0.1"), `:2514-2515` (`browse` and `read`, "`roomOpen` capability") and `:2518` (`present`, "`roomPresent` capability"), at `origin/main` (`0a749f27f`).
 - **Extension:** a room watch, or a read or browse, open to a delegate holding `roomPresent` for the rooms it is present in.
 - **Severity:** P0 works around. The agent lists the room's records from its host itself, polling each room at a fixed, modest interval with a per-room watermark (D53), so a mention is seen up to one interval late. Live watching replaces polling once this is offered. Registered as VTI-Q51. **Not yet raised** upstream.
+
+## Shared memory (2026-12-05)
+
+Added with plan D67 (§3.19): memories live in one store, `vta/memory/*`, and HCP reads one of them, the person's shared memory, as VTI's design note `docs/05-design-notes/hcp-memory-one-store.md` describes (VTI #3027, `bd7d6dff8` on VTI `main`, after the pin; "accepted 2026-12-05; nothing here is built yet"). D67 and its companion, `2026-12-05-al-36.md`, are on `feat/agent-connect`. The code evidence is the pinned VTI clone (`97fda9813`), read with `git show`.
+
+### AC-41 Nobody can tell who wrote a memory item
+
+- **Hit:** Keyring shows who saved each item, offers "Keep as mine" only for an item an agent wrote, and reviews once the items whose writer is unknown. The VTA does not record or return a writer: a `vta/memory/list/0.3` item carries `contextId`, `key`, `version`, `deleted`, `updatedAt`, and the value and its size, and nothing more.
+- **Evidence:** `vta-service/src/trust_tasks/memory.rs:239-256` (`memory_record`) at `97fda9813`; VTI's design note §3.1 ("Who wrote it | not recorded") and §9 phase 1 at `bd7d6dff8`.
+- **Extension:** the writer of every `vta/memory` write recorded by the VTA (the note's phase 1), and the writer's DID returned by `vta/memory/list` and `get` as a read-only member, in new task versions.
+- **Severity:** P1 works around (plan step 7.31). Keyring labels only its own writes, from a record on the phone ("Saved by you on this phone"); Keep as mine and the review wait. Registered as VTI-Q53.
+- **Status (2026-12-05):** asked of VTI with the HCP lane's answers on #3027. VTI answered that recording the writer changes no wire and lands first, and that a writer on `list` and `get` needs new task versions, which go to the Trust Tasks working group with the shared-memory setting (AC-42).
+
+### AC-42 The shared-memory setting, and who counts as the person
+
+- **Hit:** HCP reads exactly one memory, the person's HCP context, with a prefix map from keys to HCP categories, both set by Keyring and stored in the VTA; neither exists yet. The map Keyring sets excludes `archive/` (the plugin's history copies) and `credential/` (credentials Keyring presented to an agent and wrote into one of its memories, which must never reach a site). Only the Management Client DID's writes count as the person's, and today the Management Client is set in the VTA's config file, by hand. A second administrator phone of the same person is not the Management Client, so its writes would count as an agent's.
+- **Evidence:** VTI's design note §4.1, §4.2, §5 and §8 at `bd7d6dff8` (the setting "as members of `hcp/management-client/set` or a sibling task"; "The person: the Management Client DID, through `vta/memory` or `hcp/*`"; "Any other ACL identity through `vta/memory` … `model-inferred`"). Keyring's `credential/` writes: plan §3.15, "The flow (step 7.23)".
+- **Extension:** (a) the setting, as a list with one entry, carrying the context and the map, with `credential/` supported as an excluded prefix beside `archive/`; (b) the Management Client set by the phone through a task, with no config edit; (c) an answer on whether another unrestricted administrator of the same person may count as the person.
+- **Severity:** P1 blocks plan step 7.31's part 7 (sharing). Meanwhile Keyring keeps the shared memory's choice on the phone, nothing is shared from a memory, and the HCP lane's "Add a note" stays on `hcp/entries/create`. Registered as VTI-Q54.
+- **Status (2026-12-05):** (a) asked, with `archive/` agreed by VTI; the `credential/` exclusion is being asked by the HCP lane's owners. (b) asked by the HCP lane's owners. (c) **not yet raised** upstream.

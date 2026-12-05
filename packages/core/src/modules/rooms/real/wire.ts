@@ -7,6 +7,7 @@
  * answer can at worst lose a row, never inject one.
  */
 import {
+  MEMBER_PROFILE_KIND,
   RECORD_UNOPENED_REASONS,
   type HostCheck,
   type RecordPrune,
@@ -451,6 +452,14 @@ export interface RecordMeta {
   updatedAt?: string
   title?: string
   author?: string
+  /** The epoch the record's current version was sealed under, where the listing says (sealed rooms). */
+  epoch?: number
+  /**
+   * Only a member's name record: an open room's listing names each record's `kind` (browse 0.4, `RecordMetadataV3`),
+   * and only {@link MEMBER_PROFILE_KIND} is kept, so such a record is never drawn as a note before it is read. A read
+   * record (`OpenedRecord`) carries its own kind here.
+   */
+  kind?: string
   /**
    * The host's own times and writer, passed through exactly as served (browse 0.4, read 0.2; the host's
    * `rooms/records/list/0.6` and `get/0.3`). `createdAt`: when the host first stored the record, which no edit or
@@ -510,6 +519,8 @@ export function parseBrowse(payload: unknown): {
         updatedAt: str(r.updatedAt),
         title: str(r.title),
         author: str(r.author),
+        ...(r.kind === MEMBER_PROFILE_KIND ? { kind: MEMBER_PROFILE_KIND } : {}),
+        ...(int(r.epoch) !== undefined ? { epoch: int(r.epoch) } : {}),
         ...hostMeta(r),
       },
     ]
@@ -677,11 +688,8 @@ export interface RecordMembers {
   editedAt?: string
 }
 
-/**
- * The record kind of a member's name in a room (`rooms/_shared/0.3` `MemberProfileRecord`; VTI `vta-sdk`
- * `MEMBER_PROFILE_KIND`): the name in `title`, written by the member and naming only its author.
- */
-export const MEMBER_PROFILE_KIND = 'memberProfile'
+// The record kind of a member's name in a room: defined beside the room types, and exported here as before.
+export { MEMBER_PROFILE_KIND }
 
 const RECORD_KIND = /^[a-z][A-Za-z0-9]*$/
 const RECORD_KIND_MAX = 64

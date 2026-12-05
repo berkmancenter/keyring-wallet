@@ -77,7 +77,8 @@ describe('the AI agents this phone lists, as My devices needs them', () => {
     { name: 'Expired', stored: { state: 'expired', expiresAt: past }, offers: ['connectAgain', 'remove'], hides: true },
     { name: 'Not finished', stored: { state: 'notFinished' }, offers: ['remove'], hides: true },
     { name: 'Revoke not confirmed', stored: { state: 'revoking' }, offers: [], hides: false },
-    { name: 'Revoked', stored: { state: 'revoked' }, offers: ['connectAgain'], hides: false },
+    // Remove (12-05) takes the record off the phone; its access has already ended, so the device is not hidden.
+    { name: 'Revoked', stored: { state: 'revoked' }, offers: ['connectAgain', 'remove'], hides: false },
   ]
   it.each(ROWS)(
     'a "$name" row offers $offers, and its device is left to the AI agents screen: $hides',
@@ -148,7 +149,8 @@ describe('the AI agents this phone lists, as My devices needs them', () => {
                 status === undefined
                   ? []
                   : rowActions({ id: r.id, name: r.name, status, temporary: grantType === 'temporary', keyChanged })
-              const expected = offers.includes('revoke') || offers.includes('remove')
+              // A revoked row's Remove ends no access (12-05): it never hides a device.
+              const expected = status !== 'revoked' && (offers.includes('revoke') || offers.includes('remove'))
               expect([state, grantType, keyChanged, expiresAt, await hidden(r)]).toEqual([
                 state,
                 grantType,
@@ -176,10 +178,12 @@ describe('the AI agents this phone lists, as My devices needs them', () => {
       // The row is asked with what the screens give it.
       offered.mockClear()
       offered.mockReturnValue(['remove'])
-      expect(await hidden(record({ state: 'revoked', grantType: 'persistent', keyChanged: true }))).toBe(true)
+      expect(await hidden(record({ state: 'revoking', grantType: 'persistent', keyChanged: true }))).toBe(true)
       expect(offered).toHaveBeenCalledWith(
-        expect.objectContaining({ id: KEY, status: 'revoked', temporary: false, keyChanged: true })
+        expect.objectContaining({ id: KEY, status: 'revokeNotConfirmed', temporary: false, keyChanged: true })
       )
+      // A revoked row's Remove (12-05) ends no access: it never hides a device.
+      expect(await hidden(record({ state: 'revoked' }))).toBe(false)
       offered.mockReturnValue(['revoke'])
       expect(await hidden(record({ state: 'revoking' }))).toBe(true)
       // A temporary grant is said to be one, and a grant past its end is asked as "Expired", by the clock given.

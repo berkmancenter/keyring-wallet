@@ -18,6 +18,7 @@ import { VtaAgentController } from '../module/vtaAgent'
 import { ApprovalDetails } from '../screens/ApprovalDetails'
 import { requestLine, requesterName, TASK_THINGS, TASK_WORDS, taskPath, taskWords } from '../screens/requestWords'
 import { hcpApproval, hcpEffects } from '../../connected-agents/hcp/__tests__/fixtures/hcpApproval'
+import { HCP_GRANTS_REQUEST } from '../../connected-agents/hcp/types'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 
@@ -151,6 +152,36 @@ describe('what approving would do, when the agent did not say', () => {
     expect(tree.getByTestId(testIdWithKey('ApprovalOutcomeUnknown'))).toHaveTextContent(
       /Requests\.ApproveIfYouStartedIt/
     )
+  })
+
+  it('a memory-access request can be approved only on the memory-access approval screen: no line here says when to approve it (control: the row above)', () => {
+    const tree = render(
+      <BasicAppContext>
+        <ApprovalDetails approval={{ ...approval, taskType: HCP_GRANTS_REQUEST }} />
+      </BasicAppContext>
+    )
+    expect(tree.queryByTestId(testIdWithKey('ApprovalOutcomeUnknown'))).toBeNull()
+    expect(tree.queryByText(/ApproveIfYouStartedIt|ApprovalOutcomeUnknown|ForAgentApproveIf/)).toBeNull()
+    // Still shows the code to compare.
+    expect(tree.getByTestId(testIdWithKey('ApprovalMatchCode'))).toHaveTextContent('0af466')
+  })
+
+  it('a memory-access request for an agent this phone stopped approving for says only that it can be declined, as before (control: the rule change that removes this phone)', () => {
+    const stopped = { agentDid: 'did:webvh:sams-agent.example', asker: 'Sam', stopAsked: true as const }
+    const changeApprovers = render(
+      <BasicAppContext>
+        <ApprovalDetails approval={{ ...approval, taskType: `${SPEC}policy/upsert/0.3`, forAgent: stopped }} />
+      </BasicAppContext>
+    )
+    const memory = render(
+      <BasicAppContext>
+        <ApprovalDetails approval={{ ...approval, taskType: HCP_GRANTS_REQUEST, forAgent: stopped }} />
+      </BasicAppContext>
+    )
+    expect(memory.queryByText(/ForAgentAfterStopRemoval/)).toBeNull()
+    expect(memory.getByText(/ForAgentAfterStop/)).toBeTruthy()
+    // Control: the rule change that removes this phone may still be approved here, and says so.
+    expect(changeApprovers.getByText(/ForAgentAfterStopRemoval/)).toBeTruthy()
   })
 
   it("for someone else's agent: their agent and their intent, and no screen of theirs to compare the code with (control: the row above)", () => {

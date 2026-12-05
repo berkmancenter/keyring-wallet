@@ -38,12 +38,12 @@ describe('rowActions', () => {
       ['expired', ['connectAgain', 'remove']],
       ['notFinished', ['remove']],
       ['revokeNotConfirmed', []],
-      ['revoked', ['connectAgain']],
+      ['revoked', ['connectAgain', 'remove']],
     ])
   })
 
   it('offers Connect again on a revoked agent only: never while its revoke is not confirmed, nor to a connected one', () => {
-    expect(rowActions(row({ status: 'revoked', until: undefined }))).toEqual(['connectAgain'])
+    expect(rowActions(row({ status: 'revoked', until: undefined }))).toEqual(['connectAgain', 'remove'])
     // Control: the VTA may still hold a "Revoke not confirmed" agent's access.
     expect(rowActions(row({ status: 'revokeNotConfirmed', until: undefined }))).not.toContain('connectAgain')
     // Control: a connected agent, of either kind, is never offered it.
@@ -213,6 +213,36 @@ describe('AgentListView', () => {
     expect(within(rows[1]).queryByTestId(id('AgentRowConnectAgain'))).toBeNull()
     expect(within(rows[2]).queryByTestId(id('AgentRowConnectAgain'))).toBeNull()
     expect(tree.getAllByTestId(id('AgentRowConnectAgain'))).toHaveLength(1)
+  })
+
+  // Remove past agents (12-05): a revoked agent can be taken off the phone; one whose revoke is not confirmed cannot.
+  it('offers Remove on a revoked agent, and not on one whose revoke is not confirmed, nor on a connected one', () => {
+    const { props, tree } = list([
+      row({ id: 'r', status: 'revoked', until: undefined }),
+      row({ id: 'u', status: 'revokeNotConfirmed', until: undefined }),
+      row({ id: 'c', status: 'connected', until: undefined, temporary: false }),
+    ])
+    const [revoked, unconfirmed, connected] = tree.getAllByTestId(id('AgentRow'))
+    fireEvent.press(within(revoked).getByTestId(id('AgentRowRemove')))
+    expect(props.onRemove).toHaveBeenCalledWith('r')
+    // Control: neither of the others offers it.
+    expect(within(unconfirmed).queryByTestId(id('AgentRowRemove'))).toBeNull()
+    expect(within(connected).queryByTestId(id('AgentRowRemove'))).toBeNull()
+    expect(tree.getAllByTestId(id('AgentRowRemove'))).toHaveLength(1)
+  })
+
+  it('draws "Remove all past agents" above "Connect an agent" when it is given, and calls it', () => {
+    const onRemoveAllPast = jest.fn()
+    const { tree } = list([row({ id: 'r', status: 'revoked', until: undefined })], { onRemoveAllPast })
+    const link = tree.getByTestId(id('AgentListRemoveAllPast'))
+    expect(link).toHaveTextContent('ConnectedAgents.RemoveAllPast')
+    fireEvent.press(link)
+    expect(onRemoveAllPast).toHaveBeenCalledTimes(1)
+  })
+
+  it('CONTROL: no "Remove all past agents" when it is not given', () => {
+    const { tree } = list([row({ id: 'r', status: 'revoked', until: undefined })])
+    expect(tree.queryByTestId(id('AgentListRemoveAllPast'))).toBeNull()
   })
 
   it('says a changed key on the row, naming the agent as typed, so an apostrophe is not &#39;', () => {
@@ -385,6 +415,16 @@ describe('AgentDetailsView', () => {
     const { tree } = details()
     expect(tree.queryByTestId(id('AgentDetailsKeyChanged'))).toBeNull()
     expect(tree.queryByText(/ConnectedAgents\.KeyChanged/)).toBeNull()
+  })
+
+  it('offers Remove on a revoked agent, and not on one whose revoke is not confirmed, nor on a connected one', () => {
+    const revoked = details({ agent: agent({ status: 'revoked', until: undefined }) })
+    fireEvent.press(revoked.tree.getByTestId(id('AgentDetailsRemove')))
+    expect(revoked.props.onRemove).toHaveBeenCalledTimes(1)
+    // Control: neither of the others offers it.
+    const unconfirmed = details({ agent: agent({ status: 'revokeNotConfirmed', until: undefined }) }).tree
+    expect(unconfirmed.queryByTestId(id('AgentDetailsRemove'))).toBeNull()
+    expect(details().tree.queryByTestId(id('AgentDetailsRemove'))).toBeNull()
   })
 
   it('says what revoking did once the agent is revoked, and not before', () => {
