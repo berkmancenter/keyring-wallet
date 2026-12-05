@@ -304,7 +304,13 @@ export type HcpManagementResult<T> = { ok: true; value: T } | HcpManagementFailu
 export interface HcpManagementPort {
   /** Every memory not withdrawn, in the VTA's order. */
   list(): Promise<HcpManagementResult<HcpMemoryEntry[]>>
-  get(entryId: string): Promise<HcpManagementResult<HcpMemoryEntry>>
+  /**
+   * One entry, in any status (a withdrawn one has `status` `deleted`). With `version`, that version instead of the
+   * current one (`entries/get`'s `version`, in 0.1 to 0.3): the answer is the version asked for and does not say which
+   * version is current. A version the entry does not have answers `notAvailable`, as an unknown entry does. A `version`
+   * that is not an integer of at least 1 is `invalidInput`, nothing sent.
+   */
+  get(entryId: string, version?: number): Promise<HcpManagementResult<HcpMemoryEntry>>
   /** The revised entry, its `version` incremented. */
   revise(
     entryId: string,
@@ -647,11 +653,16 @@ export function hcpManagementPort(deps: { port: HcpVtaPort }): HcpManagementPort
   }
 
   /** @versionLadder hcp/entries/get */
-  const getEntry = async (entryId: string): Promise<HcpManagementResult<HcpMemoryEntry>> => {
+  const getEntry = async (entryId: string, version?: number): Promise<HcpManagementResult<HcpMemoryEntry>> => {
+    if (version !== undefined && !versionValid(version)) return fail('invalidInput')
     const types = await supported()
     const type = HCP_ENTRIES_GET_VERSIONS.find((v) => types?.has(v))
     if (!type) return fail('unsupported')
-    const payload = type === HCP_ENTRIES_GET_02 ? { entryId, purpose: HCP_MANAGEMENT_PURPOSE } : { entryId }
+    const payload = {
+      entryId,
+      ...(type === HCP_ENTRIES_GET_02 ? { purpose: HCP_MANAGEMENT_PURPOSE } : {}),
+      ...(version !== undefined ? { version } : {}),
+    }
     return send(type, payload, readEntryAnswer)
   }
 

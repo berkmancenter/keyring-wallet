@@ -21,9 +21,37 @@ import {
 } from './labels'
 import type { HcpClientSummary } from './summary'
 
+/** One note a read disclosed, by the entry's id and the version read: what the person's own `entries/get` names. */
+export interface WhatItSawNote {
+  entryId: string
+  version: number
+}
+
+/** The one key of a note read at a version: the same for every row and read that disclosed it. */
+export const whatItSawNoteKey = (note: WhatItSawNote): string => `${note.version} ${note.entryId}`
+
+/** How many of an opened read's notes are fetched and shown at first; "Show all" fetches and shows the rest. */
+export const WHAT_IT_SAW_NOTES_FIRST = 5
+
+/**
+ * The notes shown of an opened read: the first {@link WHAT_IT_SAW_NOTES_FIRST}, or all of them once "Show all" was
+ * pressed. What is shown is what is fetched: nothing past these.
+ */
+export const whatItSawNotesShown = (notes: readonly WhatItSawNote[], all: boolean): readonly WhatItSawNote[] =>
+  all ? notes : notes.slice(0, WHAT_IT_SAW_NOTES_FIRST)
+
+/**
+ * A read's notes, when its `disclosed` names any by both `entryId` and `version`: references only, fetched by the
+ * screen when the person opens the read, never with the list.
+ */
+type ReadNotes = { notes?: WhatItSawNote[] }
+
 export type WhatItSawRow =
-  | { key: 'WhatItSawRead'; params: { category: HcpCategoryLabel; purpose: HcpPurposeLabel; time: string } }
-  | { key: 'WhatItSawReadOther'; params: { category: HcpCategoryLabel; time: string } }
+  | ({
+      key: 'WhatItSawRead'
+      params: { category: HcpCategoryLabel; purpose: HcpPurposeLabel; time: string }
+    } & ReadNotes)
+  | ({ key: 'WhatItSawReadOther'; params: { category: HcpCategoryLabel; time: string } } & ReadNotes)
   | { key: GrantEventKey; params: { time: string } }
 
 type GrantEventKey = 'WhatItSawConnected' | 'WhatItSawRevoked' | 'WhatItSawTold' | 'WhatItSawNotTold'
@@ -90,8 +118,20 @@ const EVENT_ROWS: Record<string, (event: HcpAuditEvent) => GrantEventKey> = {
   'revocation.notified': (event) => (event.outcome === 'delivered' ? 'WhatItSawTold' : 'WhatItSawNotTold'),
 }
 
+/** The notes a read disclosed, each once, in the log's order: only items naming both an entry and a version. */
+function notesOf(event: HcpAuditEvent): WhatItSawNote[] {
+  const notes = new Map<string, WhatItSawNote>()
+  for (const d of event.disclosed ?? []) {
+    if (d.entryId === undefined || d.version === undefined) continue
+    const note = { entryId: d.entryId, version: d.version }
+    if (!notes.has(whatItSawNoteKey(note))) notes.set(whatItSawNoteKey(note), note)
+  }
+  return [...notes.values()]
+}
+
 /**
- * The rows of one event. `context.read` gives one row per category (one `other` row if it names none); the three
+ * The rows of one event. `context.read` gives one row per category (one `other` row if it names none), each carrying
+ * the read's notes when it names any (a read over two categories gives two rows that open the same notes); the three
  * grant events one row each; every other event type none, as the brief decides: they belong to other features.
  */
 function rowsOf(event: HcpAuditEvent): WhatItSawRow[] {
@@ -99,11 +139,13 @@ function rowsOf(event: HcpAuditEvent): WhatItSawRow[] {
   if (event.eventType === 'context.read') {
     const purpose = hcpPurposeLabel(event.purpose)
     const categories = event.categories.length > 0 ? event.categories : ['']
+    const notes = notesOf(event)
+    const withNotes = notes.length > 0 ? { notes } : {}
     return categories.map((c): WhatItSawRow => {
       const category = hcpCategoryLabel(c)
       return purpose
-        ? { key: 'WhatItSawRead', params: { category, purpose, time } }
-        : { key: 'WhatItSawReadOther', params: { category, time } }
+        ? { key: 'WhatItSawRead', params: { category, purpose, time }, ...withNotes }
+        : { key: 'WhatItSawReadOther', params: { category, time }, ...withNotes }
     })
   }
   const key = Object.prototype.hasOwnProperty.call(EVENT_ROWS, event.eventType)

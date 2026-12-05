@@ -23,13 +23,16 @@ import {
   useHcpConnections,
   HCP_LIST_RECONCILE_WAIT_MS,
   useHcpPorts,
+  useHcpReadNotes,
   type HcpPorts,
 } from '../hooks'
+import { HCP_ENTRIES_GET_03, hcpManagementPort } from '../memories/managementPort'
 import { hcpStatus } from '../status'
 import { HcpConnectionStore } from '../store'
 import { hcpSubjectStore } from '../subject'
 import { HCP_AUDIT_READ } from '../whatItSaw/audit'
 import { auditEvent } from '../whatItSaw/__tests__/fixtures/fakeVta'
+import { whatItSawNoteKey } from '../whatItSaw/view'
 import { HCP_ENTRIES_CREATE, HCP_GRANTS_REVOKE, type HcpConnection } from '../types'
 import { CLIENT_VID, GRANT, HELD_AT, hcpApproval, LINK, NUMBER, THREAD } from './fixtures/hcpApproval'
 
@@ -583,5 +586,47 @@ describe('useHcpAnswers', () => {
     act(() => result.current.reload())
     await waitFor(() => expect(result.current.view?.state).toBe('off'))
     expect(read).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('useHcpReadNotes', () => {
+  const NOTE = { entryId: 'urn:uuid:6a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d', version: 1 }
+
+  it('fetches nothing until asked, then each note once, through the management port, by entryId and version', async () => {
+    const s = setup()
+    const asked: Record<string, unknown>[] = []
+    s.ports.management = hcpManagementPort({
+      port: {
+        supportedTypes: async () => [HCP_ENTRIES_GET_03],
+        task: async (_type, payload) => {
+          asked.push(payload)
+          return {
+            entry: { id: payload.entryId, record: { version: 1, status: 'active' }, content: { value: 'Grade: 10' } },
+          }
+        },
+      },
+    })
+    const { result, rerender } = renderHook(() => useHcpReadNotes(), { wrapper: s.wrapper })
+    rerender({})
+    expect(result.current?.states.size).toBe(0)
+    expect(asked).toEqual([])
+    act(() => result.current?.load([NOTE]))
+    await waitFor(() =>
+      expect(result.current?.states.get(whatItSawNoteKey(NOTE))).toEqual({
+        kind: 'text',
+        text: 'Grade: 10',
+        changed: false,
+      })
+    )
+    act(() => result.current?.load([NOTE]))
+    rerender({})
+    expect(asked).toEqual([{ entryId: NOTE.entryId, version: 1 }])
+  })
+
+  // control: with no management port in the ports, there are no notes, and no read opens.
+  it('control: undefined without a management port', () => {
+    const s = setup()
+    const { result } = renderHook(() => useHcpReadNotes(), { wrapper: s.wrapper })
+    expect(result.current).toBeUndefined()
   })
 })

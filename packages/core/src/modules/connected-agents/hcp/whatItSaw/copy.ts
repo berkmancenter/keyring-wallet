@@ -13,7 +13,11 @@
 import type { HcpCopyLanguage, HcpCopySource } from '../copy'
 
 /** Where an English string comes from; the row strings take the word from the companion and the time is PROPOSED. */
-export type WhatItSawCopySource = HcpCopySource | 'companion finding 6, the time PROPOSED' | 'canvas frame 52'
+export type WhatItSawCopySource =
+  | HcpCopySource
+  | 'companion finding 6, the time PROPOSED'
+  | 'canvas frame 52'
+  | 'approved English (2026-12-05)'
 
 export type WhatItSawCopyKey =
   | 'WhatItSawTitle'
@@ -33,6 +37,10 @@ export type WhatItSawCopyKey =
   | 'WhatItSawUnreachable'
   | 'WhatItSawRefused'
   | 'WhatItSawMore'
+  | 'WhatItSawNoteChanged'
+  | 'WhatItSawNoteDeleted'
+  | 'WhatItSawNoteFailed'
+  | 'WhatItSawShowAll'
 
 /** The refusal: the same read fails the same way every time, so it never offers another attempt. */
 export const WHAT_IT_SAW_REFUSAL_KEYS = ['WhatItSawRefused'] as const satisfies readonly WhatItSawCopyKey[]
@@ -154,6 +162,36 @@ export const WHAT_IT_SAW_COPY: Record<
     en: 'Showing the earliest 500.',
     fr: 'Affichage des 500 premiers.',
     ptBr: 'Mostrando os 500 primeiros.',
+    source: 'PROPOSED',
+  },
+  // The notes an opened read disclosed. The two lines about a note are approved English; their French and Portuguese,
+  // and the two smaller lines, are PROPOSED.
+  // Under a note whose version now is not the one read: its text is the one read where the VTA gave that version.
+  WhatItSawNoteChanged: {
+    en: 'Changed since it was read',
+    fr: "Modifiée depuis qu'elle a été lue",
+    ptBr: 'Alterada desde que foi lida',
+    source: 'approved English (2026-12-05)',
+  },
+  // In place of a note the person withdrew: their own VTA answers it as `deleted`.
+  WhatItSawNoteDeleted: {
+    en: "A note you've since deleted",
+    fr: 'Une note que vous avez supprimée depuis',
+    ptBr: 'Uma nota que você excluiu desde então',
+    source: 'approved English (2026-12-05)',
+  },
+  // In place of a note that could not be fetched (no answer, or one that could not be read); "Try again" beside it.
+  WhatItSawNoteFailed: {
+    en: "Couldn't load this note",
+    fr: 'Impossible de charger cette note',
+    ptBr: 'Não foi possível carregar esta nota',
+    source: 'PROPOSED',
+  },
+  // Under the first notes of an opened read that disclosed more: fetches and shows the rest.
+  WhatItSawShowAll: {
+    en: 'Show all',
+    fr: 'Tout afficher',
+    ptBr: 'Mostrar tudo',
     source: 'PROPOSED',
   },
 }

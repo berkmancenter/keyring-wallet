@@ -57,6 +57,48 @@ const notified = (timestamp: string, outcome: string) =>
     data: { outcome, attempts: outcome === 'delivered' ? 1 : 5, lastUseUntil: '2026-11-27T12:05:00.000Z' },
   })
 
+const NOTE_A = 'urn:uuid:6a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
+const NOTE_B = 'urn:uuid:7b2e3d4c-5f6a-4b7c-9d8e-0f1a2b3c4d5e'
+/** As `auditOf`, unchecked: an item with an invalid version is one the schema refuses, and the reader must drop. */
+const auditUnchecked = (events: unknown[]) => readHcpAudit(fakeVta(() => ({ events })).port, { client: CLIENT })
+
+describe('hcpWhatItSawView: the notes a read names', () => {
+  it("gives each of a read's rows its notes, each once, only those naming an entry and a version", async () => {
+    const read = auditEvent('context.read', '2026-11-27T10:05:00.000Z', {
+      categories: ['general_preferences', 'work_context'],
+      purpose: PERSONALISATION,
+      disclosed: [
+        { entryId: NOTE_A, version: 2, useUntil: '2026-11-27T11:05:00.000Z' },
+        { entryId: NOTE_B, version: 1, useUntil: '2026-11-27T11:05:00.000Z' },
+        { entryId: NOTE_A, version: 2, useUntil: '2026-11-27T11:05:00.000Z' },
+        { entryId: NOTE_B, version: 0, useUntil: '2026-11-27T11:05:00.000Z' },
+      ],
+    })
+    const view = asView(hcpWhatItSawView(AGENT, await auditUnchecked([read]), await summaryOf(), NOW))
+    const notes = [
+      { entryId: NOTE_A, version: 2 },
+      { entryId: NOTE_B, version: 1 },
+    ]
+    expect(view.rows).toEqual([
+      { key: 'WhatItSawRead', params: expect.objectContaining({ category: 'general_preferences' }), notes },
+      { key: 'WhatItSawRead', params: expect.objectContaining({ category: 'work_context' }), notes },
+    ])
+  })
+
+  // control: a read naming no note by both entry and version has no `notes`, so its row does not open.
+  it('control: a read with no usable note references carries no notes', async () => {
+    const read = auditEvent('context.read', '2026-11-27T10:05:00.000Z', {
+      categories: ['general_preferences'],
+      purpose: PERSONALISATION,
+      disclosed: [{ entryId: NOTE_A, version: 0, useUntil: '2026-11-27T11:05:00.000Z' }],
+    })
+    const audit = await auditUnchecked([readEvent('2026-11-27T10:04:00.000Z', []), read])
+    const view = asView(hcpWhatItSawView(AGENT, audit, await summaryOf(), NOW))
+    expect(view.rows).toHaveLength(2)
+    for (const row of view.rows) expect('notes' in row).toBe(false)
+  })
+})
+
 describe('hcpWhatItSawView', () => {
   it('maps each event type to its row, newest first, and leaves other event types out', async () => {
     const audit = await auditOf([
