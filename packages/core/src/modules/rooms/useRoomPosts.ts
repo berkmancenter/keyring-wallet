@@ -81,6 +81,8 @@ export function olderRecordsFor(posts: number, postShare: number): number {
   const share = Number.isFinite(postShare) && postShare > 0 ? Math.min(1, postShare) : 1
   return Math.max(posts, Math.min(OLDER_RECORDS_MAX, Math.ceil(posts / share)))
 }
+// The same empty list while a listing names no one, so a screen's memo does not rerun for nothing.
+const NO_AUTHORS: readonly string[] = []
 /** How often a room in view asks for new posts. */
 export const ROOM_POLL_MS = 10_000
 /**
@@ -104,6 +106,13 @@ interface Listing {
 export interface RoomPosts {
   /** Newest first. Undefined until the first page is read. */
   posts?: RoomPost[]
+  /**
+   * The DIDs of everyone the room's listing names as a record's writer (its author, or who wrote its first version),
+   * newest first, each once: also of records not drawn, such as older posts, reactions and notes. Taken from what the
+   * listing already says; nothing more is read. Never the member's own identity, an agent's record, or the owner's
+   * agents. Empty until there is a listing, and on a private room, whose listing names no one.
+   */
+  listedAuthors: readonly string[]
   /** More, older posts can be loaded. */
   hasOlder: boolean
   /** The agent's check of the host's answer; a `conflict` is shown above the posts. */
@@ -1016,6 +1025,20 @@ export function useRoomPosts(
     return changed ? out : posts
   }, [posts, ownDids])
 
+  // Everyone the listing names as a writer, also of records not drawn: what the listing already says, nothing read.
+  const listedAuthors = useMemo(() => {
+    if (!listing) return NO_AUTHORS
+    const me = drawnAs?.did
+    const found: string[] = []
+    for (const note of listing.notes) {
+      if (note.byAgent) continue
+      for (const did of [note.author?.did, note.createdBy?.did]) {
+        if (did && did !== me && !ownDids.has(did) && !found.includes(did)) found.push(did)
+      }
+    }
+    return found.length > 0 ? found : NO_AUTHORS
+  }, [listing, drawnAs, ownDids])
+
   // The opening's line, said only when the screen says it drew the posts (`painted`, from its list's layout), never
   // when they are set: 279.4 said "9 posts shown in 135 ms" while the room screen still showed its spinner (YJPT-6WC8).
   const sayOpened = useCallback(() => {
@@ -1142,6 +1165,7 @@ export function useRoomPosts(
   return {
     // Of a listing only: never posts still held, or about to be drawn, when there is none.
     posts: listing ? marked : undefined,
+    listedAuthors,
     hasOlder: !!listing && (listing.notes.length > shown || !!listing.older),
     check: listing?.check,
     incomplete: !!listing && !listing.complete,

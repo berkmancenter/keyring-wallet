@@ -115,3 +115,33 @@ describe('the Members part asks the directory about the members it lists (283.14
     for (const call of mockUseDirectoryNames.mock.calls) expect(call[2]).toEqual([])
   })
 })
+
+describe('"View card" on a member\'s row', () => {
+  // control: drawing no link on the row (as before) fails this.
+  test('a member who shows a card has "View card" on their row, which opens their card by DID', async () => {
+    mockCards = new Map([[RIVER.did, 'River Q']])
+    const tree = show()
+    const link = id(`RoomMemberViewCard_${roomHandle(RIVER.did)}`)
+    await waitFor(() => tree.getByTestId(link))
+    expect(tree.getByTestId(link).props.accessibilityLabel).toMatch(/^Directory\.ViewCard, /)
+    fireEvent.press(tree.getByTestId(link))
+    expect(navigation.navigate).toHaveBeenCalledWith(Stacks.TabStack, {
+      screen: TabStacks.MyAgentStack,
+      params: {
+        screen: Screens.CommunityMemberCard,
+        params: { communityDid: COMMUNITY, memberDid: RIVER.did, standIn: '…river-stone' },
+        initial: false,
+      },
+    })
+  })
+
+  test("control: no link for a member with no card, nor on the member's own row even with one", async () => {
+    mockCards = new Map([[ME.did, 'Me on my card']])
+    const tree = show()
+    await waitFor(() =>
+      expect(tree.getByTestId(id(`RoomMember_${roomHandle(RIVER.did)}`))).toHaveTextContent(/…river-stone/)
+    )
+    expect(tree.queryByTestId(id(`RoomMemberViewCard_${roomHandle(RIVER.did)}`))).toBeNull()
+    expect(tree.queryByTestId(id(`RoomMemberViewCard_${roomHandle(ME.did)}`))).toBeNull()
+  })
+})
