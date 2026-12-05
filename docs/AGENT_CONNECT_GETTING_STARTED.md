@@ -8,8 +8,7 @@ You need:
 
 - Keyring on your phone, with your VTA linked (Menu > My VTA).
 - Membership in a community. To connect an agent, you need to be a member of a community. Join one in Keyring first.
-- A computer with [Claude Code](https://claude.com/claude-code). On a Mac with Apple silicon, also Rosetta 2 or Rust
-  1.95 or newer: this release has no prebuilt plugin for it (step 1).
+- A computer with [Claude Code](https://claude.com/claude-code).
 - Your VTA's DID, the address you linked it with.
 
 Agent connect and agents in rooms are on in Keyring; there is nothing to turn on. If you don't see them, close Keyring
@@ -20,11 +19,11 @@ and open it again, so it picks up the latest update.
 ```bash
 git clone https://github.com/albertoleon7794/vta-agent-memory ~/src/vta-agent-memory
 cd ~/src/vta-agent-memory
-git checkout ddfca4ced24b5765ed15e857c6aab2dd083e1f35
-VTA_AGENT_MEMORY_REPO=albertoleon7794/vta-agent-memory scripts/install.sh --version v0.8.3-fork.3
+git checkout d0b44782535b156c2ed876de5d7ea7e336e5840c
+VTA_AGENT_MEMORY_REPO=albertoleon7794/vta-agent-memory scripts/install.sh --version v0.8.4-fork.12
 ```
 
-This is the plugin's release `v0.8.3-fork.3`, the version that pairs with the Keyring testers have now. A newer plugin
+This is the plugin's release `v0.8.4-fork.12`, the version that pairs with the Keyring testers have now. A newer plugin
 needs a Keyring update first. If you already installed a newer one, check out this commit and run the install line
 again.
 
@@ -32,19 +31,9 @@ again.
 `SHA256SUMS`, and puts it in `~/.cargo/bin`. Keep both settings on the line: without them it looks for a different
 release. Everything else stays in this one folder.
 
-This release has prebuilt plugins for Linux (Intel or ARM) and for Macs with Intel, but not for Macs with Apple silicon
-(M1 or later). On a Mac with Apple silicon, take one of these two routes:
-
-- **The Intel Mac build, under Rosetta 2.** It runs there (tested). Install Rosetta once, then install with this line
-  instead of the one above; it asks for the Intel Mac build by name:
-
-  ```bash
-  softwareupdate --install-rosetta --agree-to-license
-  VTA_AGENT_MEMORY_TARGET=x86_64-apple-darwin VTA_AGENT_MEMORY_REPO=albertoleon7794/vta-agent-memory scripts/install.sh --version v0.8.3-fork.3
-  ```
-
-- **Build it from this folder.** Install Rust 1.95 or newer first ([rustup.rs](https://rustup.rs)), then run the install
-  line above: it says it could not download a prebuilt plugin, and builds one instead. It takes a few minutes.
+This release has prebuilt plugins for Linux (Intel or ARM) and for Macs (Intel or Apple silicon). On any other
+computer, install Rust 1.95 or newer first ([rustup.rs](https://rustup.rs)), then run the install line above: it says it
+could not download a prebuilt plugin, and builds one instead. It takes a few minutes.
 
 ## 2. Add it to Claude Code
 
@@ -68,14 +57,21 @@ If you installed it for every folder before (user scope), remove that first:
 
 On the phone, open **My Agent > AI agents > Connect an agent**. Keep Keyring open until the agent is connected.
 
-Keyring has the command to run, already filled in: on the connect form, and after **"Paste the link instead"**, the
+Keyring has the commands to run, already filled in: on the connect form, and after **"Paste the link instead"**, the
 line "Send the pairing command to your computer and run it. It shows a code to scan." has a **Share** button. Tap it
-and send the command to your computer (AirDrop, or a message to yourself), then paste it into a terminal you can see
-there. Run it before you start Claude Code. It looks like this:
+and send the text to your computer (AirDrop, or a message to yourself). It has two numbered steps, each with its
+command on a line of its own:
 
-```bash
-vta-agent-memory pair --vta-did <your VTA's DID> --granter-did <this phone's DID>
-```
+1. Pair it with Keyring, in a terminal you can see:
+
+   ```bash
+   vta-agent-memory pair --vta-did <your VTA's DID> --granter-did <this phone's DID>
+   ```
+
+2. When that finishes, start your agent in the folder where you added the plugin to Claude Code (step 2), not the
+   plugin's own folder, then say hi (step 4).
+
+Run the pairing command before you start Claude Code.
 
 If your Keyring has no Share there, type it yourself. Your VTA's DID is the address you linked it with. For this
 phone's DID, open **Menu > My VTA > My devices**, tap **Details** on the row marked "This phone", and copy the DID
@@ -91,6 +87,9 @@ the build. They ask you to:
 - give the agent a name, and choose the memories it may use;
 - read what it asks for, then tap **Approve** and unlock with your phone's lock.
 
+Scan the code with Keyring's own scanner, or paste the link into Keyring. Don't open the link in a browser or with
+the phone's camera app: it does not reach Keyring that way.
+
 The terminal prints "Approved", and the phone says the agent is connected. On a Mac, the first run may ask for
 Keychain access: choose **Always Allow**, or it waits.
 
@@ -100,7 +99,8 @@ Keychain access: choose **Always Allow**, or it waits.
 claude --dangerously-load-development-channels plugin:vta-agent-memory@vta-agent-memory
 ```
 
-Start Claude Code in that folder once `pair` has finished: its last lines say "This agent is registered with your VTA as
+Start Claude Code in the folder from step 2, where you added the plugin to Claude Code, not the plugin's own folder
+(`~/src/vta-agent-memory`), once `pair` has finished: its last lines say "This agent is registered with your VTA as
 an AI agent." and give its config, and the prompt comes back. The plugin starts with Claude Code. If Claude Code was
 already running before your first pairing, quit it (`/exit`) and start it again. A later pairing is picked up while it
 runs, within about 20 seconds. Then leave Claude Code running. If your phone sent something before the plugin had
