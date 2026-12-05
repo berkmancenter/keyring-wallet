@@ -36,6 +36,8 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { shadow as storedDeletesShadow, wouldHold } from './storedDeletes.mjs';
+
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 /** Stored-data migration code (the OTA report's "no, by policy" row). Extend when a migration moves or is added. */
@@ -285,6 +287,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     const files = arg('--files') ? arg('--files').split(',').map((s) => s.trim()).filter(Boolean) : changedFiles(arg('--range'));
     const r = verdict(files, { added: arg('--range') ? addedLines(arg('--range')) : undefined });
+    // SHADOW (12-05): the type-aware "deletes stored records" pass (storedDeletes.mjs), printed beside the verdict and
+    // never changing it, so the next cuts can compare the two. It needs typescript and the range's tip on disk.
+    if (arg('--range')) {
+      try {
+        const s = storedDeletesShadow(arg('--range'), { repo: repoRoot });
+        r.shadow = { ...s, wouldHold: wouldHold(s) };
+      } catch (e) {
+        r.shadow = { available: false, reason: `the type pass failed: ${String(e.message).split('\n')[0]}` };
+      }
+    }
     if (process.argv.includes('--json')) console.log(JSON.stringify(r, null, 2));
     else {
       for (const [f, why] of Object.entries(r.reasons)) if (!why.startsWith('none')) console.log(`${why.split(':')[0].padEnd(5)} ${f} (${why.split(': ')[1]})`);
@@ -294,6 +306,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         : r.unchecked.length ? ` (ota by its paths; not checked without --range: ${r.unchecked.join('; ')})`
         : r.strict.length ? ` (OTA, labelled: touches ${r.strict.join('; ')})` : '';
       console.log(`tier=${r.tier}${why}`);
+      if (r.shadow) {
+        const s = r.shadow;
+        if (!s.available) console.log(`shadow ${'deletes stored records'} (type pass): unavailable, ${s.reason}; the verdict above is the regex's`);
+        else {
+          for (const f of s.findings) console.log(`shadow   ${f.file}:${f.line} via ${f.via}${f.exempt ? ` (exempt: ${f.exempt})` : f.transient ? ` (${f.transient})` : ''}`);
+          console.log(`shadow deletes stored records (type pass, ${s.ms} ms): ${s.findings.length} call(s); would ${s.wouldHold ? '' : 'not '}hold; the verdict above is the regex's`);
+        }
+      }
     }
     // exitCode, not exit(): a large --json written to a pipe must finish before the process ends.
     process.exitCode = { ota: 0, none: 1, store: 2, unchecked: 4, 'ota-strict': 5 }[r.tier];

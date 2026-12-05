@@ -225,6 +225,11 @@ jobs:
       - name: test selector tests
         run: node --test scripts/ci/select-tests.test.mjs
 
+      - name: stored-deletes type pass tests
+        # The release tier check's type-aware "deletes stored records" pass (scripts/release/storedDeletes.mjs) needs
+        # typescript, which this job installs; quality.yml's scripts job does not (tests-need-install.json says so).
+        run: node --test scripts/release/storedDeletes.test.mjs
+
       - name: every other framework node test
         run: |
           # A *.test.mjs under packages/ or eslint-rules/ that no step names still runs here: an explicit
